@@ -452,16 +452,32 @@ it('exposes rolledBackFrom on /v1/catalog and /v1/models/:model/latest until a n
 });
 
 /** Every configured model published in one bucket no request has read yet. */
-function allModels() {
+function allModels(options?: Parameters<typeof createV5Fixture>[0]) {
   const fixture = createV5Fixture(), models = PRODUCTS.map(product => product.modelId);
   const products = Object.fromEntries(models.map(modelId => {
-    const model = createV5Fixture({ product: { ...fixture.product, modelId } });
+    const model = createV5Fixture({ ...options, product: { ...fixture.product, modelId } });
     for (const [key, value] of model.objects) fixture.objects.set(key, value);
     return [modelId, model.product];
   }));
   return { fixture, models, app: createApp({ products }) };
 }
 const pointerReads = (fixture: Fixture, model: string) => fixture.get.mock.calls.filter(([key]) => key === `catalog/${model}/latest.json`).length;
+
+it('keeps all configured live-sized manifests in memory across catalog requests without storage or Cache API reads', async () => {
+  const { fixture, models, app } = allModels({ frameHours: Array.from({ length: 120 }, (_, i) => i + 1), sampleGroupFrames: 1 });
+  const first = await call(fixture, '/v1/catalog', { app });
+  expect(first.status).toBe(200);
+  expect((await first.json() as { models: { available: boolean }[] }).models.map(row => row.available)).toEqual(models.map(() => true));
+
+  const readsAfterFirst = fixture.get.mock.calls.length;
+  const matchSpy = vi.spyOn(cache, 'match');
+  vi.setSystemTime(NOW + 1000);
+  const second = await call(fixture, '/v1/catalog', { app });
+  expect(second.status).toBe(200);
+  expect(second.headers.get('x-av-response-cache')).toBe('hit');
+  expect(fixture.get.mock.calls.slice(readsAfterFirst)).toEqual([]);
+  expect(matchSpy.mock.calls.map(([request]) => new URL(request.url).pathname).filter(pathname => pathname.startsWith('/__av-storage/'))).toEqual([]);
+});
 
 it('answers a burst of catalogs on a new isolate from one read of each pointer and manifest', async () => {
   const { fixture, models, app } = allModels();
