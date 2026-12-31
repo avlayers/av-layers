@@ -5,6 +5,7 @@ import { ALL_GOOD, assessLaunchFit, CALM_MPS, FIT_CROSS, FIT_OFF, FIT_ON, GUST_C
 import type { Site } from '@av/client/sites';
 import { CLOUD_SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
 import { KPH_PER_MPS, cloudBaseM } from '@av/contracts/units';
+import type { Light } from '@av/pilot';
 
 /** Never assessed. `launch-fit` leaves the list where the launch's facing is known; `compare` assesses model agreement and run change. */
 export const NOT_ASSESSED = ['launch-fit', 'model-agreement', 'run-change', 'true-terrain', 'foehn', 'lee', 'wave', 'wind-shear-aloft', 'valley-wind', 'airspace'] as const;
@@ -69,7 +70,7 @@ export const degrees = (deg: number | null | undefined): number | null => deg ==
  * One hour as the point card reads it (`pointCardValues`, without the map's 750 m override), plus the app's hour verdict.
  * An outlook hour skips the launch gust check, so it reads clear only as unknown.
  */
-export function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFrame: boolean, now: number, card = pointCardValues(frame, build), dark = false) {
+export function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFrame: boolean, now: number, card = pointCardValues(frame, build), light: Light = 'day') {
   const stars = card.stars, cloud = nativeCloud(frame), visibility = surfaceVisibilityM(frame.layers.visibility);
   // A storm search cut short at a grid edge leaves the hour unchecked, though the app's verdict ignores it.
   const edge = !!stars?.boundaryIncomplete, verdict = stars ? checkedHour(stars) : 'unknown' as const;
@@ -80,7 +81,8 @@ export function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, 
     // The hour the pilot is in stays current until it ends.
     ...(Date.parse(frame.validTime) + HOUR_MS <= now ? { past: true } : {}),
     ...(mapFrame ? {} : { outlook: true }),
-    ...(dark ? { dark: true } : {}),
+    ...(light === 'dusk' ? { dusk: true } : {}),
+    ...(light === 'dark' ? { dark: true } : {}),
     checked: (!mapFrame || edge) && verdict === 'clear' ? 'unknown' as const : verdict,
     stars: stars?.status === 'valid' ? stars.stars : null,
     limit: stars?.limit ?? null,

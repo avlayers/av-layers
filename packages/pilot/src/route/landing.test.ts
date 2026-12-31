@@ -25,7 +25,8 @@ describe('weather at the landing', () => {
     ['no gust-far', over(noon({ gust: kmh(50) }))],
     ['no storm', over(noon({ storm: 2 }))],
     ['no rain', over(noon({ rain: 2 }))],
-    ['no dark', over(noon(), { dark: true })],
+    ['care dusk', over(noon(), { light: 'dusk' })],
+    ['no dark', over(noon(), { light: 'dark' })],
     ['unknown missing', null]
   ])('checks the last point itself: %s', (words, there) => {
     const result = trip(([x]) => (x > points.at(-1)![0] - 1 ? there : FINE));

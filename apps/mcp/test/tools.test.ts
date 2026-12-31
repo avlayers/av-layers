@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { ApiError, ExpiredBuildError, siteDay } from '@av/client';
+import { call, DEFAULT_LIMITS, facts, xy, type Spot } from '@av/pilot';
 import { SITE_TILES } from '@av/client/site-version';
 import { renderedFrames } from '@av/contracts/publication';
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
@@ -52,7 +53,7 @@ describe('point', () => {
     expect(hours[0]).not.toHaveProperty('outlook');
     expect(first.summary).toMatchObject({ max_wind_10m_mps: 5, max_lift_top_msl_m: hours[0]!.lift_top_msl_m });
     expect(first.summary.unchecked_hours).toEqual(hours.filter(hour => hour.checked === 'unknown').map(hour => hour.local_time));
-    expect(first.summary.clear_hours).toEqual(hours.filter(hour => hour.checked === 'clear' && !hour.dark).map(hour => hour.local_time));
+    expect(first.summary.clear_hours).toEqual(hours.filter(hour => hour.checked === 'clear' && !hour.dark && !hour.dusk).map(hour => hour.local_time));
     expect(first.summary.low_cloud_hours).toEqual(hours.filter(hour => hour.low_cloud).map(hour => hour.local_time));
     if (!first.app_url) throw new Error('missing mapped hour link');
     const link = new URL(first.app_url);
@@ -249,7 +250,7 @@ describe('point', () => {
     expect(day.hours!.length).toBe(16);
     // The run's first hour is 02:00 here.
     expect(night.hours!.length).toBe(22);
-    for (const hour of night.hours!) expect(!!hour.dark, hour.local_time!).toBe(!lit(hour.local_time));
+    for (const hour of night.hours!) expect(Boolean(hour.dark || hour.dusk), hour.local_time!).toBe(!lit(hour.local_time));
     expect(night.hours!.every(hour => hour.temp_c === 3.5)).toBe(true);
     expect(day.hours!.some(hour => hour.dark && hour.checked === 'clear')).toBe(true);
     expect(day.summary.clear_hours.length).toBeGreaterThan(0);
@@ -322,6 +323,80 @@ describe('point', () => {
     const adelaideAt = (await pointForecast(client([], adelaideBuild, good, adelaideSunset), { ...adelaide, model: 'gfs', date: '2026-10-30', days: 1, detail: 'day' }, { ...options, now: () => adelaideSunset })).days[0]!;
     expect(adelaideAt).toMatchObject({ kind: 'map', windows: [], kept_out: 'no-daylight-left' });
   });
+
+  it('calls civil twilight dusk (Marginal) in v2 and MCP across five places, never In limits after sunset', async () => {
+    const good = ({ layers }: PointFrame) => {
+      const set = (layer: string, value: number) => { const cell = (layers as Record<string, { value: number | null }>)[layer]; if (cell && cell.value !== null) cell.value = value; };
+      set('star-rating', 3); set('star-rating-reason', reasonCode('climb', 0)); set('storm-level', 0); set('cape-jkg', 100);
+      set('precip-rate', 0); set('wind-gust-10m', 6); set('usable-lift-msl', 3500); set('usable-lift-agl', 2000);
+      set('surface-lcl-msl', 4000); set('visibility', 20_000);
+    };
+    const shifted = (cycleIso: string, frameCount = 48) => {
+      const base = fixtureProfileBuild({ frameHours: Array.from({ length: frameCount }, (_, i) => i + 1), mapFrameCount: frameCount });
+      const copy = JSON.parse(JSON.stringify(base)) as typeof base, cycleMs = Date.parse(cycleIso);
+      copy.manifest.cycle = cycleIso;
+      copy.manifest.createdAt = cycleIso;
+      copy.manifest.expiresAt = new Date(cycleMs + 72 * 3_600_000).toISOString();
+      copy.manifest.mapData = fixtureManifestV5().mapData;
+      copy.manifest.frames = copy.manifest.frames.map((frame, i) => {
+        const ms = cycleMs + (i + 1) * 3_600_000;
+        return { ...frame, validTime: new Date(ms).toISOString(), intervalStart: new Date(ms - 3_600_000).toISOString(), intervalEnd: new Date(ms).toISOString() };
+      });
+      return copy;
+    };
+    const calmHour = (at: number): Parameters<typeof facts>[0] => ({
+      at, hour: 12, validAt: at, rough: null, ground: 1000, pressure: 900, temp: 20, dew: 5,
+      u: 0, v: 0, gust: 2, rain: 0, storm: 0,
+      risks: { storm: 0, grows: false, showers: 0, gust: 0, wind: 0, lowCloud: false },
+      cape: 0, stars: 3, sight: 40_000,
+      cover: { all: 0, low: 0, mid: 0, high: 0 }, bands: { low: 3400, mid: 7000 },
+      lift: { top: 2900, climb: 2, base: null, cloudTop: null, clouds: 'none' },
+      levels: [1100, 1500, 2100, 2800].map(z => ({ z, temp: 20 - (z - 1000) * 0.0065, dew: 2, up: 0, u: 0, v: 0 }))
+    });
+    const spotAt = (lat: number, lon: number): Spot => ({
+      id: 'p', name: 'Site', area: '', lat, lon, at: xy(lat, lon), alt: 1050,
+      sectors: [2, 2, 2, 2, 2, 2, 2, 2], guessed: false, flat: true, faces: null, kind: 'launch', closed: false
+    });
+    const places = [
+      { name: 'Woodstock', lat: 38.88, lon: -78.51, date: '2026-06-21', cycle: '2026-06-20T18:00:00Z' },
+      { name: 'Annecy', lat: 45.81, lon: 6.24, date: '2026-06-21', cycle: '2026-06-20T18:00:00Z' },
+      { name: 'Voss summer', lat: 60.63, lon: 6.42, date: '2026-06-21', cycle: '2026-06-20T18:00:00Z' },
+      { name: 'Voss winter', lat: 60.63, lon: 6.42, date: '2026-12-30', cycle: '2026-12-29T18:00:00Z' },
+      { name: 'Bir', lat: 32.04, lon: 76.72, date: '2026-09-21', cycle: '2026-09-20T12:00:00Z' },
+      { name: 'Coronet Peak', lat: -44.93, lon: 168.73, date: '2026-12-21', cycle: '2026-12-20T06:00:00Z' }
+    ] as const;
+
+    for (const { name, lat, lon, date, cycle } of places) {
+      const run = shifted(cycle), atNow = Date.parse(cycle);
+      const answer = await pointForecast(
+        client([], run, good, atNow),
+        { lat, lon, model: 'gfs', date, days: 1, detail: 'hours', include_night: true },
+        { ...options, now: () => atNow }
+      );
+      const day = answer.days[0]!;
+      if (day.kind !== 'map') throw new Error(`${name}: expected map day, got ${day.kind}`);
+      const spot = spotAt(lat, lon);
+      const light = siteDay(date, answer.place.time_zone, { lat, lon });
+      const duskHours: string[] = [];
+      for (const hour of day.hours!) {
+        const ms = Date.parse(hour.valid_utc);
+        const verdict = call(facts(calmHour(ms), spot), spot, DEFAULT_LIMITS, { airspace: null });
+        if (light.sun && ms > light.sun.sunset) expect(verdict.verdict, `${name} ${hour.local_time}`).not.toBe('ok');
+        if (hour.dusk) {
+          duskHours.push(hour.local_time!);
+          expect(verdict, `${name} ${hour.local_time}`).toMatchObject({ verdict: 'care', reason: 'dusk' });
+          expect(hour.dark, `${name} ${hour.local_time}`).toBeUndefined();
+          expect(day.summary.clear_hours, `${name} ${hour.local_time}`).not.toContain(hour.local_time);
+        } else if (hour.dark) {
+          expect(verdict, `${name} ${hour.local_time}`).toMatchObject({ verdict: 'no', reason: 'dark' });
+          expect(day.summary.clear_hours, `${name} ${hour.local_time}`).not.toContain(hour.local_time);
+        } else {
+          expect(verdict, `${name} ${hour.local_time}`).toMatchObject({ verdict: 'ok', reason: null });
+        }
+      }
+      expect(duskHours.length, `${name} should have at least one dusk hour`).toBeGreaterThan(0);
+    }
+  });
 });
 
 describe('catalog', () => {
@@ -363,7 +438,7 @@ describe('catalog', () => {
     const verdicts = await catalogAnswer(client(), { place: null, words: ['cross', 'storm', 'Calm'] }, options);
     expect(Object.keys((await catalogAnswer(client(), { place: null, words: ['window'] }, options)).glossary!)).toEqual(['windows']);
     expect(Object.keys(verdicts.glossary!).sort()).toEqual(['hazards', 'launch_fit']);
-    const many = await catalogAnswer(client(), { place: null, words: ['from_deg', 'storm_level', 'wind_10m', 'hazard_hours', 'windows', 'find', 'kept_out', 'hourly-forecast-ends', 'column', 'not_assessed', 'summary', 'dark'] }, options);
+    const many = await catalogAnswer(client(), { place: null, words: ['from_deg', 'storm_level', 'wind_10m', 'hazard_hours', 'windows', 'find', 'kept_out', 'hourly-forecast-ends', 'column', 'not_assessed', 'summary', 'dusk', 'dark'] }, options);
     expect(JSON.stringify(many).length).toBeLessThan(4096);
     expect(many.ask_again!.length).toBeGreaterThan(0);
     const values = await catalogAnswer(client(), { place: null, words: ['lee', 'unchecked', 'airspace'] }, options);

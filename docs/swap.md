@@ -52,6 +52,7 @@ has the same links on a phone and a desktop, and the steps for each question of 
 | Verdict | Stars, the same for everyone | The pilot's limits for wind and gusts, fixed rules for the rest. Names what decides |
 | Storm risk | Marked at any number of stars | Marginal, up to three stars |
 | Visibility | A caution | Marginal below 5 km, a no-go below 1.5 km near the ground |
+| Daylight | Night after sunset, no verdict | In limits from sunrise to sunset, marginal during civil twilight (to 6° below the horizon), no-go after it |
 | Units | Those of a link, if none are saved | Those of the settings |
 | Newer run | Asks first | Looks every 5 min and changes once everything on the screen has loaded from it |
 | `run=` in a link | Opens that run | Ignored |

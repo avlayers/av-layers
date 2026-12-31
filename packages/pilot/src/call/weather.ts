@@ -1,7 +1,7 @@
 /** Checks for the launch itself, daylight, storms, rain and visibility. */
 import { isWet, RULES, type Hour } from '@av/air';
 import { SURFACE_VISIBILITY_BANDS_M } from '@av/soaring';
-import type { Spot } from '../facts.ts';
+import type { Light, Spot } from '../facts.ts';
 import { shownRain } from '../units.ts';
 import { care, FINE, MISSING, no, settle, unchecked, type Judgement, type Settled } from './judge.ts';
 
@@ -10,7 +10,10 @@ export function siteCheck({ closed }: Pick<Spot, 'closed'>): Judgement | null {
   if (closed === null) return unchecked('unlisted');
   return closed ? no('closed') : null;
 }
-export const lightCheck = (dark: boolean): Judgement => (dark ? no('dark') : FINE);
+export function lightCheck(light: Light): Judgement {
+  if (light === 'dark') return no('dark');
+  return light === 'dusk' ? care('dusk') : FINE;
+}
 
 /** Storms here and nearby. */
 export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Judgement {

@@ -49,8 +49,8 @@ export interface Spot {
 /** The air over a place in one hour. */
 export interface AirAt {
   readonly air: Air;
-  /** After the end of civil twilight. */
-  readonly dark: boolean;
+  /** Sun above the horizon, in civil twilight, or after it. */
+  readonly light: Light;
 }
 export interface Facts extends AirAt {
   readonly hour: Hour;
@@ -76,14 +76,20 @@ export interface Facts extends AirAt {
   readonly jump: number | null;
 }
 
-/** Flying is legal until the end of civil twilight, with the sun 6° below the horizon. */
+/** Civil twilight ends with the sun 6° below the horizon. */
 export const TWILIGHT_DEG = -6;
-export const isDark = ({ lat, lon }: LatLon, at: number): boolean =>
-  !solarPosition(lat, lon, at, TWILIGHT_DEG).isDaylight;
+/** Sun above the horizon, in civil twilight, or after it. */
+export type Light = 'day' | 'dusk' | 'dark';
+export function lightAt({ lat, lon }: LatLon, at: number): Light {
+  const { elevationDeg, isDaylight } = solarPosition(lat, lon, at);
+  if (isDaylight) return 'day';
+  return Number.isFinite(elevationDeg) && elevationDeg > TWILIGHT_DEG ? 'dusk' : 'dark';
+}
+export const isDark = (place: LatLon, at: number): boolean => lightAt(place, at) === 'dark';
 /** `ms` is the moment, if it is not the one of the hour. */
 export const airOver = (hour: Hour, place: LatLon, ms = hour.at): AirAt => ({
   air: read(hour),
-  dark: isDark(place, ms)
+  light: lightAt(place, ms)
 });
 /** The lowest closed cloud layer. */
 const closedDeck = ({ decks }: Air): Deck | null =>
@@ -104,7 +110,7 @@ type Stand = Pick<Spot, 'lat' | 'lon' | 'alt' | 'sectors' | 'flat'>;
 export const standAt = ({ lat, lon }: LatLon, alt: number): Stand => ({ lat, lon, alt, sectors: [], flat: true });
 
 export function facts(hour: Hour, spot: Stand): Facts {
-  const { air, dark } = airOver(hour, spot);
+  const { air, light } = airOver(hour, spot);
   const wind = windAt(hour, spot.alt + RULES.overLaunch);
   /* the ground of a coarse model can be above the launch */
   const ground = Math.max(spot.alt, hour.ground);
@@ -125,7 +131,7 @@ export function facts(hour: Hour, spot: Stand): Facts {
     rain: hour.rain,
     storm: hour.storm,
     risks: hour.risks,
-    dark,
+    light,
     jump: spot.flat ? jump(hour, ground) : null
   };
 }

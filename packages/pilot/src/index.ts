@@ -62,7 +62,7 @@ export {
   type ValueRange
 } from './limits.ts';
 export { daylightInBox } from './daylight-box.ts';
-export { airOver, facts, isDark, isLifting, standAt, type Facts, type Spot } from './facts.ts';
+export { airOver, facts, isDark, isLifting, standAt, type Facts, type Light, type Spot } from './facts.ts';
 export { bareSpot, isBare, isOnlyNamed, placeId } from './bare.ts';
 export { isTowField, spotOn, spotReach, type Listed } from './spot.ts';
 export {
