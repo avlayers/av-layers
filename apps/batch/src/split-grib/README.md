@@ -32,5 +32,7 @@ The mesh and mapping are those of ICON. The delivery differs:
 
 - Winds follow the rotated grid until they are turned to true north.
 - The shards of a build share one terrain analysis.
-- Each file gets one try at ECCC's mirror, then retries at the primary host. A
-  session drops a mirror that keeps failing. Receipts always name the primary URL.
+- Each file tries ECCC's mirror once before falling back to the primary host. If the
+  primary has never connected and fails to connect, a usable mirror gets two more
+  tries. A session drops a mirror that keeps failing. Receipts always name the
+  primary URL.
