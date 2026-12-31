@@ -10,6 +10,8 @@ const TILES = 1 << AIRSPACE_TILE_ZOOM, BUF_M = 30, RAD = Math.PI / 180;
 type ZoneKind = 'nogo' | 'ctl' | 'free' | 'danger';
 
 interface ParsedLimit { readonly mode: 0 | 1 | 2 | 3; readonly m: number; readonly fl?: number; }
+/** A closed ring, and the box of every 16 edges (`x0, y0, x1, y1`), so that a test reads only the edges near it. */
+interface AirspaceRing { readonly pts: Int32Array; readonly boxes: Int32Array; }
 interface AirspacePoly {
   readonly kind: ZoneKind;
   readonly floor: ParsedLimit;
@@ -18,7 +20,7 @@ interface AirspacePoly {
   readonly y0: number;
   readonly x1: number;
   readonly y1: number;
-  readonly rings: readonly Int32Array[];
+  readonly rings: readonly AirspaceRing[];
 }
 
 export interface DecodedAirspaceTile {
@@ -102,6 +104,22 @@ function parseLim(raw: string, isCeil: boolean, free = false): ParsedLimit {
 const evalLim = (lim: ParsedLimit, g: number) => lim.mode === 0 ? g : lim.mode === 2 ? lim.m + g : lim.m;
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
 function malformed(): never { throw new Error('Invalid airspace tile'); }
+
+/** Values in `pts` that one box covers: 16 edges, each ending at a point of its own. */
+const BOX_PTS = 32;
+export function airspaceRing(pts: Int32Array): AirspaceRing {
+  const n = pts.length, boxes = new Int32Array(Math.ceil(n / BOX_PTS) * 4);
+  for (let i = 0, b = 0; i < n; b += 4) {
+    const from = i ? i - 2 : n - 2, end = Math.min(n, i + BOX_PTS);
+    let x0 = pts[from]!, y0 = pts[from + 1]!, x1 = x0, y1 = y0;
+    for (; i < end; i += 2) {
+      x0 = Math.min(x0, pts[i]!); x1 = Math.max(x1, pts[i]!);
+      y0 = Math.min(y0, pts[i + 1]!); y1 = Math.max(y1, pts[i + 1]!);
+    }
+    boxes[b] = x0; boxes[b + 1] = y0; boxes[b + 2] = x1; boxes[b + 3] = y1;
+  }
+  return { pts, boxes };
+}
 
 /** Minimal protobuf wire reader for Mapbox Vector Tile v2 `area` polygons. */
 export function decodeAirspaceMvtTile(bytes: Uint8Array): DecodedAirspaceTile {
@@ -201,9 +219,9 @@ export function decodeAirspaceMvtTile(bytes: Uint8Array): DecodedAirspaceTile {
       if (!kind) continue;
 
       pos = gs0;
-      const rings: Int32Array[] = [];
+      const rings: AirspaceRing[] = [];
       let cur: number[] = [], cx = 0, cy = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      const flush = () => { if (cur.length >= 6) rings.push(Int32Array.from(cur)); cur = []; };
+      const flush = () => { if (cur.length >= 6) rings.push(airspaceRing(Int32Array.from(cur))); cur = []; };
       while (pos < gs1) {
         const ci = varint(), cmd = ci & 7, cnt = ci >>> 3;
         if (cmd === 1 || cmd === 2) {
@@ -258,10 +276,14 @@ export function decodeAirspaceMvtTile(bytes: Uint8Array): DecodedAirspaceTile {
 function containsPt(p: AirspacePoly, px: number, py: number): boolean {
   if (px < p.x0 || py < p.y0 || px > p.x1 || py > p.y1) return false;
   let inside = false;
-  for (const ring of p.rings) {
-    for (let i = 0, n = ring.length, j = n - 2; i < n; j = i, i += 2) {
-      const ax = ring[i]!, ay = ring[i + 1]!, bx = ring[j]!, by = ring[j + 1]!;
-      if ((ay > py) !== (by > py) && px < ((bx - ax) * (py - ay)) / (by - ay) + ax) inside = !inside;
+  for (const { pts, boxes } of p.rings) {
+    for (let b = 0, n = pts.length; b < boxes.length; b += 4) {
+      // Only an edge that spans `py` to the right of the point counts. The extra unit is for rounding.
+      if (boxes[b + 1]! > py || boxes[b + 3]! <= py || boxes[b + 2]! + 1 < px) continue;
+      for (let i = b * (BOX_PTS / 4), end = Math.min(n, i + BOX_PTS), j = i ? i - 2 : n - 2; i < end; j = i, i += 2) {
+        const ax = pts[i]!, ay = pts[i + 1]!, bx = pts[j]!, by = pts[j + 1]!;
+        if ((ay > py) !== (by > py) && px < ((bx - ax) * (py - ay)) / (by - ay) + ax) inside = !inside;
+      }
     }
   }
   return inside;
@@ -304,22 +326,25 @@ function segsIntersect(ax: number, ay: number, bx: number, by: number, cx: numbe
 }
 
 function pushSegPolyTs(p: AirspacePoly, ax: number, ay: number, bx: number, by: number, out: number[]): void {
-  const sdx = bx - ax, sdy = by - ay;
-  for (const ring of p.rings) {
-    for (let i = 0, n = ring.length, j = n - 2; i < n; j = i, i += 2) {
-      const cx = ring[i]!, cy = ring[i + 1]!, dx = ring[j]!, dy = ring[j + 1]!;
-      if (!segsIntersect(ax, ay, bx, by, cx, cy, dx, dy)) continue;
-      const rdx = dx - cx, rdy = dy - cy, den = sdx * rdy - sdy * rdx;
-      if (Math.abs(den) > 1e-9) {
-        // Held to the edge: a near-parallel edge meets the leg's line far away.
-        const u = Math.max(0, Math.min(1, ((cx - ax) * sdy - (cy - ay) * sdx) / den));
-        out.push(Math.max(0, Math.min(1, ((cx + rdx * u - ax) * sdx + (cy + rdy * u - ay) * sdy) / (sdx * sdx + sdy * sdy))));
-      } else if (Math.abs(sdx) >= Math.abs(sdy) && Math.abs(sdx) > 1e-9) {
-        out.push(Math.max(0, Math.min(1, (cx - ax) / sdx)), Math.max(0, Math.min(1, (dx - ax) / sdx)));
-      } else if (Math.abs(sdy) > 1e-9) {
-        out.push(Math.max(0, Math.min(1, (cy - ay) / sdy)), Math.max(0, Math.min(1, (dy - ay) / sdy)));
-      } else {
-        out.push(0);
+  const sdx = bx - ax, sdy = by - ay, x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), y0 = Math.min(ay, by), y1 = Math.max(ay, by);
+  for (const { pts, boxes } of p.rings) {
+    for (let b = 0, n = pts.length; b < boxes.length; b += 4) {
+      if (x1 < boxes[b]! || y1 < boxes[b + 1]! || x0 > boxes[b + 2]! || y0 > boxes[b + 3]!) continue;
+      for (let i = b * (BOX_PTS / 4), end = Math.min(n, i + BOX_PTS), j = i ? i - 2 : n - 2; i < end; j = i, i += 2) {
+        const cx = pts[i]!, cy = pts[i + 1]!, dx = pts[j]!, dy = pts[j + 1]!;
+        if (!segsIntersect(ax, ay, bx, by, cx, cy, dx, dy)) continue;
+        const rdx = dx - cx, rdy = dy - cy, den = sdx * rdy - sdy * rdx;
+        if (Math.abs(den) > 1e-9) {
+          // Held to the edge: a near-parallel edge meets the leg's line far away.
+          const u = Math.max(0, Math.min(1, ((cx - ax) * sdy - (cy - ay) * sdx) / den));
+          out.push(Math.max(0, Math.min(1, ((cx + rdx * u - ax) * sdx + (cy + rdy * u - ay) * sdy) / (sdx * sdx + sdy * sdy))));
+        } else if (Math.abs(sdx) >= Math.abs(sdy) && Math.abs(sdx) > 1e-9) {
+          out.push(Math.max(0, Math.min(1, (cx - ax) / sdx)), Math.max(0, Math.min(1, (dx - ax) / sdx)));
+        } else if (Math.abs(sdy) > 1e-9) {
+          out.push(Math.max(0, Math.min(1, (cy - ay) / sdy)), Math.max(0, Math.min(1, (dy - ay) / sdy)));
+        } else {
+          out.push(0);
+        }
       }
     }
   }
@@ -328,10 +353,11 @@ function pushSegPolyTs(p: AirspacePoly, ax: number, ay: number, bx: number, by: 
 /** A stretch of a leg inside a polygon, both ends included. A corner touch has no length. */
 interface Span { readonly p: AirspacePoly; readonly t0: number; t1: number; }
 
+const cuts: number[] = [];
 /** Append the stretches of `a` to `b` inside `p`, scaled to `tA..tB` of the leg. */
 function pushSpans(p: AirspacePoly, ax: number, ay: number, bx: number, by: number, tA: number, tB: number, out: Span[]): void {
   if (Math.max(ax, bx) < p.x0 || Math.min(ax, bx) > p.x1 || Math.max(ay, by) < p.y0 || Math.min(ay, by) > p.y1) return;
-  const cuts: number[] = [];
+  cuts.length = 0;
   pushSegPolyTs(p, ax, ay, bx, by, cuts);
   if (!cuts.length) {
     if (containsPt(p, 0.5 * (ax + bx), 0.5 * (ay + by))) out.push({ p, t0: tA, t1: tB });
@@ -358,15 +384,13 @@ function pushSpans(p: AirspacePoly, ax: number, ay: number, bx: number, by: numb
   }
 }
 
-/** In leg order, with the stretches that bin borders and pieces split joined again. */
-function joined(spans: Span[]): Span[] {
-  const last = new Map<AirspacePoly, Span>();
-  return spans.sort((a, b) => a.t0 - b.t0).filter(s => {
+/** Add the stretches of the next piece to `spans` in leg order, joining those that a bin border or a piece split. */
+function join(next: Span[], spans: Span[], last: Map<AirspacePoly, Span>): void {
+  for (const s of next.sort((a, b) => a.t0 - b.t0)) {
     const l = last.get(s.p);
-    if (l && s.t0 - l.t1 <= 1e-9) { l.t1 = Math.max(l.t1, s.t1); return false; }
-    last.set(s.p, s);
-    return true;
-  });
+    if (l && s.t0 - l.t1 <= 1e-9) l.t1 = Math.max(l.t1, s.t1);
+    else { last.set(s.p, s); spans.push(s); }
+  }
 }
 
 /** Height limit where free-flight sectors open a control zone over all of `t0..t1`, else `-Infinity`. A sector that is only touched stays shut. */
@@ -501,25 +525,36 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
       return Number.isFinite(idx.maxAltitudeM(lat, lon, groundM)) && lastFree;
     },
     traceLeg(lat0: number, lon0: number, lat1: number, lon1: number): LegAirspace {
-      let caps: Span[] = [], frees: Span[] = [], dangers: Span[] = [];
+      const caps: Span[] = [], frees: Span[] = [], dangers: Span[] = [], last = new Map<AirspacePoly, Span>();
       const dLat = lat1 - lat0, dLon = ((((lon1 - lon0 + 180) % 360) + 360) % 360) - 180;
       // Short enough that a straight piece on the tile stays within 3 m of the leg.
       const n = empty ? 0 : Math.max(1, Math.ceil(Math.abs(dLat) / 0.05));
-      for (let i = 0; i < n; i++) {
-        const tA = i / n, tB = (i + 1) / n;
+      let pieces = 0, at = 0, cap0 = 0, danger0 = 0;
+      /** Trace past `t1`, where most flights end, and leave behind what ended before `t0`. */
+      const advance = (t0: number, t1: number) => {
+        while (pieces < n && pieces / n <= t1 + 1e-9) trace(pieces++);
+        if (t0 < at) cap0 = danger0 = 0;
+        at = t0;
+        while (cap0 < caps.length && caps[cap0]!.t1 < t0) cap0++;
+        while (danger0 < dangers.length && dangers[danger0]!.t1 < t0) danger0++;
+      };
+      const trace = (i: number) => {
+        const tA = i / n, tB = (i + 1) / n, c: Span[] = [], f: Span[] = [], d: Span[] = [];
         visitSegBins(lat0 + dLat * tA, lon0 + dLon * tA, lat0 + dLat * tB, lon0 + dLon * tB, (tile, i0, i1, ax, ay, bx, by, u0, u1) => {
           for (let k = i0; k < i1; k++) {
-            const p = tile.polys[tile.indices[k]!]!, out = p.kind === 'danger' ? dangers : p.kind === 'free' ? frees : limits(p.kind) ? caps : null;
+            const p = tile.polys[tile.indices[k]!]!, out = p.kind === 'danger' ? d : p.kind === 'free' ? f : limits(p.kind) ? c : null;
             if (out) pushSpans(p, ax, ay, bx, by, tA + (tB - tA) * u0, tA + (tB - tA) * u1, out);
           }
         });
-      }
-      caps = joined(caps); frees = joined(frees); dangers = joined(dangers);
+        join(c, caps, last); join(f, frees, last); join(d, dangers, last);
+      };
       return {
         maxAltitudeM(t0: number, t1: number, groundM: number): number {
           const g = Number.isFinite(groundM) ? groundM : 0;
           let cap = Infinity;
-          for (const s of caps) {
+          advance(t0, t1);
+          for (let i = cap0; i < caps.length; i++) {
+            const s = caps[i]!;
             if (s.t0 > t1) break;
             if (s.t1 < t0) continue;
             const fM = evalLim(s.p.floor, g), cM = evalLim(s.p.ceil, g);
@@ -532,7 +567,9 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
         },
         touchesDanger(t0: number, t1: number, groundM: number, altLoM: number, altHiM: number): boolean {
           const g = Number.isFinite(groundM) ? groundM : 0;
-          for (const s of dangers) {
+          advance(t0, t1);
+          for (let i = danger0; i < dangers.length; i++) {
+            const s = dangers[i]!;
             if (s.t0 > t1) break;
             const cM = evalLim(s.p.ceil, g);
             if (s.t1 >= t0 && cM > g && altHiM >= evalLim(s.p.floor, g) && altLoM <= cM) return true;

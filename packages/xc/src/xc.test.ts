@@ -15,7 +15,7 @@ import type { XcAirspaceIndex } from './airspace.ts';
 import { buildCandidateGraph, linkVertices } from './candidate-graph.ts';
 import { createChainEvaluator, resolveOriginAir } from './leg-evaluator.ts';
 import {
-  airspaceTilesAround, airspaceTilesForBox, buildMapDataXcLattice, classifyHardHazard, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
+  airspaceRing, airspaceTilesAround, airspaceTilesForBox, buildMapDataXcLattice, classifyHardHazard, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
   getLatticeMetricBasis, isHardHazard, locateLatticePoint, oct8, selectSolarDayFrames, solarDayIndex, xcHazardInputs,
   DIRS, effectiveXcAirspeedMps, prepareSolvedLattice, solveXcGrid, solveXcOpenGrid, suggestXcRoutes, wingFromSpeedKmh,
   XC_HAZ_GUST, XC_HAZ_LOW_CLOUD, XC_HAZ_RAIN, XC_HAZ_STAR, XC_HAZ_STORM, XC_HAZ_WIND_ALOFT,
@@ -1168,7 +1168,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const seen = new Set<string>();
       for (let i = 0; i < 60; i++) {
         const la0 = random(-45.4, -44.5), lo0 = random(168.2, 169.4), dLa = random(-45.4, -44.5) - la0, dLo = random(168.2, 169.4) - lo0;
-        const leg = air.traceLeg(la0, lo0, la0 + dLa, lo0 + dLo), n = 40, samples = 24;
+        const leg = air.traceLeg(la0, lo0, la0 + dLa, lo0 + dLo), n = 40, samples = 24, ahead: [number, boolean][] = [];
         for (let k = 0; k < n; k++) {
           let cap = Infinity, danger = false;
           for (let j = 0; j <= samples; j++) {
@@ -1183,7 +1183,11 @@ describe('@av/xc space-time solver & task optimizer', () => {
           seen.add(`${got === -Infinity ? 'blocked' : Math.round(got)}`).add(`danger ${hit}`);
           steps++;
           if (got === cap && hit === danger) equal++;
+          ahead.push([got, hit]);
         }
+        // Tracing follows the flight. Read from the end back, a leg is the same.
+        const back = air.traceLeg(la0, lo0, la0 + dLa, lo0 + dLo);
+        for (let k = n - 1; k >= 0; k--) expect([back.maxAltitudeM(k / n, (k + 1) / n, 400), back.touchesDanger(k / n, (k + 1) / n, 400, 900, 1200)]).toEqual(ahead[k]);
       }
       expect(equal / steps).toBeGreaterThan(0.99);
       expect(seen).toEqual(new Set(['Infinity', 'blocked', '1646', '2866', 'danger true', 'danger false']));
@@ -1195,7 +1199,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const blocked = (rings: number[][], [ax, ay]: [number, number], [bx, by]: [number, number]) => {
         const xs = rings.flat().filter((_, i) => i % 2 === 0), ys = rings.flat().filter((_, i) => i % 2 === 1);
         const poly = {
-          ...tile.polys[0]!, rings: rings.map(ring => Int32Array.from(ring)),
+          ...tile.polys[0]!, rings: rings.map(ring => airspaceRing(Int32Array.from(ring))),
           x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys)
         };
         const everyBin = { polys: [poly], offsets: Uint32Array.from({ length: 257 }, (_, i) => i), indices: new Uint16Array(256) };
@@ -1223,6 +1227,17 @@ describe('@av/xc space-time solver & task optimizer', () => {
         const ring = [3024, 3715, 3204, 3795, 3204, 3965, 3024, 3965];
         const steps = blocked([ring], [2904.6040124370224, 3661.9351166386764], [3333.368335754559, 3852.4970381131375]);
         expect(steps).toEqual([0, 0, 1, 1, 1, 1, 1, 0, 0, 0].map(Boolean));
+      });
+
+      it('ends at each edge of a zone with 100 edges', () => {
+        const at = (r: number, i: number): [number, number] => [4000 + r * Math.cos(i * Math.PI / 50), 4000 + r * Math.sin(i * Math.PI / 50)];
+        const ring = Array.from({ length: 100 }, (_, i) => at(2000, i).map(Math.round)).flat();
+        // From the centre through the middle of each edge, a little past half way and a little short of it.
+        for (let i = 0; i < 100; i++) {
+          for (const [r, last] of [[3940, 6], [4070, 5]] as const) {
+            expect(blocked([ring], [4000, 4000], at(r, i + 0.5)), `edge ${i}`).toEqual(Array.from({ length: 10 }, (_, k) => k < last));
+          }
+        }
       });
 
       it('keeps it shut across an edge that two of its parts share', () => {
@@ -2932,6 +2947,14 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(across()).toMatchObject({ cruxClearanceM: 268, distanceKm: 28 });
     expect(across({ airspace: shelf(6600, 7900) })).toBeNull();
     expect(across({ airspace: shelf(6600, 6900, 1700) })).toBeNull();
+    // 160 m over the crest at the end of the leg is too low for a turn and enough for a goal, also after the turn was refused.
+    const lowEnd = createChainEvaluator({ ...shelfLat, airspace: shelf(27_700, 27_900, 1560) }, sport, aroundGraph, uCell, 1200, [0, 1, 2, 3]);
+    expect([[0, 1, 2], [0, 1]].map(chain => lowEnd.evalChain(chain, 0, 'open') !== null)).toEqual([false, true]);
+    // Surface gusts of 30 m/s stop a landing. A turn high above them stands.
+    const gusty = new Uint8Array(F * cells), gustQ = new Uint8Array(F * cells);
+    for (let f = 0; f < F; f++) { gusty[f * cells + vCell] = 1; gustQ[f * cells + vCell] = 30 * 4; }
+    const gusts = createChainEvaluator({ ...shelfLat, hazard: gusty, windOnlyHazard: gusty, windTermQ: gustQ }, sport, aroundGraph, uCell, 1200, [0, 1, 2, 3]);
+    expect([[0, 1], [0, 1, 2]].map(chain => gusts.evalChain(chain, 0, 'open') !== null)).toEqual([false, true]);
     expect(across({ windU: shelfLat.windU.slice().fill(-5) })).toBeNull();
     const overShelf = uCell + 1;
     for (const [field, value] of [['climbMps', 0], ['ceilingM', 1749], ['hazard', 1], ['unavailable', 1], ['daylight', 0]] as const) {
