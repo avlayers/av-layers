@@ -235,6 +235,8 @@ export interface Route3DCallbacks {
   readonly onLandmarkClick?: (landmark: Route3DLandmark) => void;
   readonly onTerrainTap?: (lat: number, lon: number) => void;
   readonly onError?: (reason: string) => void;
+  /** Once, after the first frame that draws every terrain tile in view. */
+  readonly onDrawn?: () => void;
 }
 
 export interface Route3DJumpTarget {

@@ -191,7 +191,6 @@ export function prepareRoute3DView(): ReliefSessionState {
 function initMountedViewer(next: Route3DController): void {
   ctrl = next;
   setRoute3DController(next);
-  R3D.ready = true;
   const initial = buildActiveData(R3D.basemap, R3D.showLift);
   R3D.isPoint = initial.isPoint;
   R3D.data = initial.data;
@@ -263,7 +262,11 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
           if (kind === 'launch') act(opening(xy(lat, lon), `pin:${id.slice('launch-'.length)}`));
         },
         onTerrainTap: (lat, lon) => act(`tap:${placeText(xy(lat, lon))}`),
-        onError: giveUp
+        onError: giveUp,
+        onDrawn() {
+          R3D.ready = true;
+          render();
+        }
       });
       if (next.works3d) initMountedViewer(next);
     })

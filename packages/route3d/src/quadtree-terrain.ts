@@ -709,6 +709,11 @@ export class QuadtreeTerrain {
    * imagery near one texel per pixel. Nodes outside the view stay coarse. `pxPerRadian` is the viewport height over
    * 2·tan(fov/2), CSS px.
    */
+  /** No tile is loading and the last walk asked for none. */
+  get settled(): boolean {
+    return this.inFlight === 0 && !this.needsQuadWalk;
+  }
+
   update(camera: THREE.PerspectiveCamera, focusPos: THREE.Vector3 | undefined, pxPerRadian: number): void {
     const cameraPos = camera.position;
     if (this.disposed) return;

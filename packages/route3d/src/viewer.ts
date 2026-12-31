@@ -348,6 +348,7 @@ export function createRoute3DViewer(
   let track: BuiltTrack | null = null;
   let isPointMode = false;
   let terrain: QuadtreeTerrain | null = null;
+  let drawn = false;
   let terrainKey = '';
   let ribbonGroup: THREE.Group | null = null;
   let liftEnvelopeVisual: LiftEnvelopeVisual | null = null;
@@ -1539,6 +1540,10 @@ export function createRoute3DViewer(
     scene.overrideMaterial = null;
     renderer.render(overlayScene, camera);
     renderer.autoClear = prevAutoClear;
+    if (!drawn && terrain?.settled) {
+      drawn = true;
+      callbacks.onDrawn?.();
+    }
   };
 
   rafId = requestAnimationFrame(frame);

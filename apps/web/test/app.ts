@@ -118,6 +118,7 @@ export function createStubRoute3D(container: HTMLElement, callbacks: Route3DCall
       route3dStub.data = next;
       const tp = next.turnpoints[0];
       if (tp) Object.assign(route3dStub, { middleLat: tp.lat, middleLon: tp.lon });
+      queueMicrotask(() => callbacks.onDrawn?.());
     },
     setState(patch: Partial<Route3DViewState>) {
       if (patch.padding) route3dStub.paddingUpdates++;
