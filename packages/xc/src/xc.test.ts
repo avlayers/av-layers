@@ -6670,4 +6670,50 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(gfsWinHits).toHaveLength(1);
     expect(gfsWinHits[0]).toBe(locateLatticePoint(gfsWin, gfsPt.lat, gfsPt.lon).cell);
   });
+
+  it('flies in-between headings along an 18 km walled valley at 22.5 and 337.5 deg', () => {
+    const cols = 64, rows = 64, cells = cols * rows, stepM = 6000;
+    const lat0 = 45.8, lon0 = 6.2;
+    const dLat = stepM / 111_195, dLon = stepM / (111_195 * Math.cos(lat0 * Math.PI / 180));
+    const c0 = 32, r0 = 8, startCell = r0 * cols + c0;
+    const solveValley = (bearing: number) => {
+      const rad = bearing * Math.PI / 180, ux = Math.sin(rad), uy = Math.cos(rad);
+      const frames: XcFrameMeta[] = Array.from({ length: 8 }, (_, i) => {
+        const validMs = Date.UTC(2026, 6, 15, 10 + i, 0, 0);
+        return { id: `f0${10 + i}`, validTime: new Date(validMs).toISOString(), validMs };
+      });
+      const lats = new Float64Array(cells), lons = new Float64Array(cells);
+      const groundM = new Float32Array(cells).fill(600), crestM = new Float32Array(cells).fill(750);
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const i = r * cols + c;
+          lats[i] = lat0 + (r - rows / 2) * dLat;
+          lons[i] = lon0 + (c - cols / 2) * dLon;
+          const eastM = (c - c0) * stepM, northM = (r - r0) * stepM;
+          if (Math.abs(eastM * uy - northM * ux) > 9000) crestM[i] = 3500;
+        }
+      }
+      const F = frames.length;
+      const lattice: XcLattice = {
+        model: 'icon-eu', buildId: 'valley-test', localSolarDate: '2026-07-15',
+        columns: cols, rows, dxM: stepM, dyM: stepM,
+        rowInvDx: computeRowInvDx(cols, rows, lats, lons, stepM),
+        wrapLongitude: false, frames, lats, lons, groundM, crestM,
+        covered: new Uint8Array(cells).fill(1), land: new Uint8Array(cells).fill(1),
+        ceilingM: new Float32Array(F * cells).fill(2800),
+        climbMps: new Float32Array(F * cells).fill(2.0),
+        windU: new Float32Array(F * cells), windV: new Float32Array(F * cells),
+        hazard: new Uint8Array(F * cells), unavailable: new Uint8Array(F * cells),
+        daylight: new Uint8Array(F * cells).fill(1)
+      };
+      return solveXcOpenGrid(lattice).dayPeakOpenM[startCell]!;
+    };
+
+    const open0 = solveValley(0);
+    const open225 = solveValley(22.5);
+    const open3375 = solveValley(337.5);
+    expect(open0).toBeGreaterThan(150_000);
+    expect(open225).toBeGreaterThanOrEqual(open0 * 0.9);
+    expect(open3375).toBeGreaterThanOrEqual(open0 * 0.9);
+  });
 });
