@@ -441,8 +441,11 @@ export function solveXcOpenGrid(
   raw: XcLattice,
   polar: XcWingPolar = wingFromSpeedKmh(),
   opts?: SolveXcGridOptions,
-  /** Closed triangle at frame `f` from `cell`, capped by `openMaxM`, the Open reach after the climb from launch (#2388). */
-  evalTri?: (ctx: OpenReachFrameContext, f: number, cell: number, openMaxM: number) => number
+  /**
+   * Closed triangle at frame `f` from `cell`, capped by `openMaxM`, the Open reach after the climb from launch (#2388),
+   * and flown in the time left after that climb's `climbS` seconds (#2405).
+   */
+  evalTri?: (ctx: OpenReachFrameContext, f: number, cell: number, openMaxM: number, climbS: number) => number
 ): SolvedXcFields {
   const sB = 8 * DIRS + 35 + (raw.airspace ? 5 : 0), fB = 19 + (opts?.allowWindHazard && raw.windTermQ ? 1 : 0) + (raw.airspace ? 4 : 0);
   opts?.onAllocateBytes?.(raw.columns * raw.rows * (sB + raw.frames.length * fB) + 4 * raw.frames.length + 48);
@@ -466,15 +469,20 @@ export function solveXcOpenGrid(
     if (sunF[cell] !== f) { sunF[cell] = f; sunS[cell] = (cellSunsetMs(lattice, f, cell) - frames[f]!.validMs) / 1000; }
     return Math.min(dt, sunS[cell]!);
   };
+  /** Seconds to climb from launch to cloud base at frame-cell `fc`, at that frame's lift. */
+  const climbSec = (fc: number, cell: number): number => {
+    const g = lattice.groundM[cell]!;
+    return Math.max(0, ceilM[fc]! - (Number.isFinite(g) ? g : crM[cell]!)) / clM[fc]!;
+  };
   /**
    * Reach from a launch at frame `f` (#2322): the reach from cloud base when the climb from the ground at the frame's lift
    * tops out, read between this frame's `fromBaseM` and the next frame's `nextFromBaseM` by the climb's share of the step,
    * or toward 0 at sunset.
    */
   const launchReachM = (f: number, cell: number, fromBaseM: number, nextFromBaseM: number): number => {
-    const fc = f * cells + cell, cl = clM[fc]!, g = lattice.groundM[cell]!;
-    if (!(cl > MIN_THERMAL_MPS) || !(fromBaseM > 0)) return 0;
-    const climbS = Math.max(0, ceilM[fc]! - (Number.isFinite(g) ? g : crM[cell]!)) / cl, flyS = flightSec(f, cell);
+    const fc = f * cells + cell;
+    if (!(clM[fc]! > MIN_THERMAL_MPS) || !(fromBaseM > 0)) return 0;
+    const climbS = climbSec(fc, cell), flyS = flightSec(f, cell);
     const nextM = f + 1 < F && flyS >= frameDtSec[f]! && dayIds[fc] === dayIds[fc + cells] ? nextFromBaseM : 0;
     return fromBaseM + Math.min(1, climbS / flyS) * (nextM - fromBaseM);
   };
@@ -534,7 +542,7 @@ export function solveXcOpenGrid(
       if (bestM >= 0 && openD >= 1000) bearingDeg[fc] = Math.round((bestM * 360) / DIRS) % 360;
       if (openD > dayPeakOpenM[cell]!) { dayPeakOpenM[cell] = openD; bestStartFrameIdx[cell] = f; bestDayBearingDeg[cell] = bearingDeg[fc]!; }
       if (evalTri) {
-        const triM = evalTri(ctx, f, cell, openD);
+        const triM = evalTri(ctx, f, cell, openD, climbSec(fc, cell));
         triangleM[fc] = triM;
         if (triM > dayPeakTriangleM[cell]!) dayPeakTriangleM[cell] = triM;
       }
