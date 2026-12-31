@@ -1,6 +1,5 @@
 import { frameChunkPath, framePackPath, frameSpan } from '@av/contracts/paths';
-import pRetry from 'p-retry';
-import { retryDelayMs, waitForRetry } from './client-retry.ts';
+import { retryAttempt, retryDelayMs, waitForRetry } from './client-retry.ts';
 import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus } from '@av/contracts/format';
 import { WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_BYTES, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
 import type { PackedWindChunk } from '@av/records/wind';
@@ -31,7 +30,7 @@ export const spanStripe = (bytes: number): number => 2 ** Math.floor(Math.log2(M
 const DEMOTED_REQUEST = new Error('Demoted wind request');
 
 class WindTransientError extends Error {
-  constructor(message: string, readonly retryAfterMs = 0) { super(message); this.name = 'WindTransientError'; }
+  constructor(message: string, readonly retryAfterMs = 0, options?: ErrorOptions) { super(message, options); this.name = 'WindTransientError'; }
 }
 
 /** Whether a numeric load failed on the network (offline, 429/502/503/504, timeout, cooldown) and may succeed later. */
@@ -125,10 +124,7 @@ export class WindTransport implements WindOwner {
     let spent = 0;
     for (;;) {
       try {
-        // p-retry gives up at once on a TypeError it does not recognise as a network failure.
-        return await pRetry(() => this.readOnce(url, type, targets, pending).catch((error: unknown) => {
-          throw error instanceof TypeError && !attemptSignal.aborted ? Object.assign(new WindTransientError(error.message), { cause: error }) : error;
-        }), {
+        return await retryAttempt(() => this.readOnce(url, type, targets, pending), {
           retries: Math.max(0, retries - spent), minTimeout, factor: 4, randomize: true, signal: attemptSignal,
           shouldRetry: ({ error }) => transient(error),
           onFailedAttempt: ({ error, retriesLeft }) => {
@@ -142,7 +138,7 @@ export class WindTransport implements WindOwner {
         if (error === DEMOTED_REQUEST) { attemptSignal.throwIfAborted(); continue; }
         // Only a read a foreground owner waits on starts a cooldown: a failed background read (horizon or warm-ahead) must not block the switch to it.
         if (transient(error) && pendingForeground(pending)) this.cache.recordFailure(url);
-        throw error;
+        throw error instanceof TypeError && !attemptSignal.aborted ? new WindTransientError(error.message, 0, { cause: error }) : error;
       }
     }
   }
