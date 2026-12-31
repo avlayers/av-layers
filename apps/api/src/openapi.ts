@@ -25,6 +25,7 @@ export function openApiDocument() {
     400: 'Invalid request',
     404: 'Unknown or not-retained resource',
     409: 'Product unavailable in this retained build',
+    413: 'Request body exceeds its byte limit',
     429: 'Sample selection or request rate exceeds limits',
     500: 'Unexpected server error',
     503: 'Publication, coverage, archive, rate limiter or serving budget unavailable'
@@ -38,8 +39,12 @@ export function openApiDocument() {
       ...Object.entries(route.query.shape).map(([name, schema]) => ({ in: 'query', name, required: !(schema as z.ZodMiniType).safeParse(undefined).success, schema: json(schema as z.ZodMiniType) }))
     ];
     const { status, description, type, schema } = response.ok;
+    const requestBody = route.body
+      ? { required: true, content: { 'application/json': { schema: json(route.body) }, 'text/plain': { schema: json(route.body) } } }
+      : undefined;
     return {
       ...(parameters.length ? { parameters } : {}),
+      ...(requestBody ? { requestBody } : {}),
       responses: {
         [status]: { description, ...(type && schema ? { content: { [type]: { schema: json(schema) } } } : {}) },
         ...(response.etag ? { 304: { description: 'Not modified' } } : {}),
@@ -48,6 +53,6 @@ export function openApiDocument() {
     };
   };
   const keys = Object.keys(ROUTES) as (keyof typeof ROUTES)[];
-  const paths = Object.fromEntries(keys.map(key => [ROUTES[key].path.replace(/:(\w+)/g, '{$1}'), { get: operation(key) }]));
+  const paths = Object.fromEntries(keys.map(key => [ROUTES[key].path.replace(/:(\w+)/g, '{$1}'), { [ROUTES[key].method === 'POST' ? 'post' : 'get']: operation(key) }]));
   return { openapi: '3.1.0', info: { title: 'AV Layers API', version: '1.0.0' }, paths, components: { schemas, responses } };
 }

@@ -50,7 +50,8 @@ report from v1 is public and has the place in its link, so check it before you p
 
 A forecast for a point sends its coordinates to the forecast API, and the page of a launch
 that is not in the catalogue has them in its address. Visits are counted with Cloudflare Web
-Analytics, except on those pages. There are no cookies.
+Analytics, and browser errors are counted with release, browser family, message and script
+frames (stripped of coordinates and paths), except on those pages. There are no cookies.
 
 Saved places, routes and offline areas stay in the browser, and on iPhone each Home Screen app
 has its own. In v1, **Clear location data** under About removes the last position, the map view

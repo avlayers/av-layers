@@ -23,7 +23,8 @@
     "./convergence-lines": "./src/client-convergence-lines.ts",
     "./route/*": "./src/route/*.ts",
     "./xc-sample": "./src/xc-sample.ts",
-    "./xc": "./src/client-xc.ts"
+    "./xc": "./src/client-xc.ts",
+    "./error-report": "./src/client-error.ts"
   },
   "dependencies": {
     "@av/contracts": "workspace:*",

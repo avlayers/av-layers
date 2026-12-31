@@ -39,6 +39,7 @@
     "./models": "./src/products.ts",
     "./model-options": "./src/model-options.ts",
     "./fixture-product": "./src/fixture-product.ts",
+    "./client-error": "./src/client-error.ts",
     "./zod": "./src/zod.ts"
   },
   "dependencies": {

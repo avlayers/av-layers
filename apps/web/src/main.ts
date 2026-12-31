@@ -1,4 +1,5 @@
 /** The app with live data: stored settings first, then the link, then the view. Changes are stored from then on. */
+import { installClientErrorReporter } from '@av/client/error-report';
 import { loadWithRetry, waitingFeed } from '@av/feed';
 import { act, connect, feed, firstPlace, isCommand, render, S, startHour } from '@av/state';
 import { readLink } from '@av/state/link';
@@ -15,6 +16,8 @@ import './styles/index.css';
 
 /** Delay of the service worker after the first look, ms, because it downloads the app again. */
 const WORKER_DELAY_MS = 4000;
+const API_BASE = import.meta.env.AV_API_BASE ?? 'http://localhost:8787';
+const errorReporter = installClientErrorReporter({ app: 'web', apiBaseUrl: API_BASE });
 
 function run(root: HTMLElement): void {
   void openNewVersion().catch(() => {});
@@ -24,7 +27,7 @@ function run(root: HTMLElement): void {
   const settled = firstLook(link.site !== null);
   const live = loadWithRetry(async () => (await import('@av/feed/live')).createLiveFeed).then(createLiveFeed =>
     createLiveFeed({
-      api: import.meta.env.AV_API_BASE ?? 'http://localhost:8787',
+      api: API_BASE,
       airspace: import.meta.env.VITE_AIRSPACE ?? '',
       memory,
       landAfter: settled
@@ -63,6 +66,9 @@ function run(root: HTMLElement): void {
 const root = document.querySelector<HTMLElement>('#app')!;
 /* every request needs AbortSignal.any; browsers older than BROWSER_FLOOR (vite.config.ts) do not have it */
 if (typeof AbortSignal.any === 'function') run(root);
-else root.textContent = 'Browser too old';
+else {
+  errorReporter.report('start', new Error('BelowFloor'));
+  root.textContent = 'Browser too old';
+}
 
 if (import.meta.env.DEV) Object.assign(globalThis, { windmark: { act, isCommand, render, S, feed } });
