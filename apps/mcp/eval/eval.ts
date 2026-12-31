@@ -20,7 +20,7 @@ const OPEN = new URL('questions.json', import.meta.url).pathname;
 const { positionals, values: opt } = parseArgs({ allowPositionals: true, options: {
   freeze: { type: 'string' }, out: { type: 'string' }, cases: { type: 'string', multiple: true }, model: { type: 'string', default: 'claude-opus-5-6' },
   reps: { type: 'string', default: '1' }, only: { type: 'string' }, judge: { type: 'string', default: 'api' }, baseline: { type: 'string' }, force: { type: 'boolean', default: false },
-  api: { type: 'string', default: 'https://windy-av-api-production.jdorrance.workers.dev' }, app: { type: 'string', default: 'https://www.windmark.app' }, concurrency: { type: 'string', default: '4' }
+  api: { type: 'string', default: 'https://api.windmark.app' }, app: { type: 'string', default: 'https://www.windmark.app' }, concurrency: { type: 'string', default: '4' }
 } });
 const [command, ...rest] = positionals;
 const need = (value: string | undefined, name: string) => value ?? fail(`--${name} is required`);

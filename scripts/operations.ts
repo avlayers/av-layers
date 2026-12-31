@@ -20,7 +20,7 @@ import { ANALYTICS_ENV } from './analytics.js';
 import { probeCandidate } from './candidate-probe.js';
 import { assertCurrentMain, downloadForecastArtifact, isCurrentMain, servesRevision, SUPERSEDED, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
-import { apiHealth, availableModels, htmlAssetPaths, MAX_ASSET_BYTES, mcpOrigin, moduleAssetPaths, readResponseBytes, retryProbe, runPool, verifyApiDeployment, verifyMcpDeployment, verifyPublishedForecast, verifyWorkerReadiness, watchPagesAssets, type RetryOptions } from './smoke-api.js';
+import { apiHealth, availableModels, htmlAssetPaths, MAX_ASSET_BYTES, mcpOrigin, moduleAssetPaths, pageApiOrigin, readResponseBytes, retryProbe, runPool, verifyApiDeployment, verifyMcpDeployment, verifyPublishedForecast, verifyWorkerReadiness, watchPagesAssets, type RetryOptions } from './smoke-api.js';
 import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
 
 export type WranglerConfig = Record<Environment, { name: string; bucket: string }>;
@@ -391,6 +391,19 @@ export function pagesVerificationUrls(targetEnv: Environment, pagesUrl: string):
 export function deploymentMarker(expectedDeploymentId: string): string {
   if (!/^[0-9a-f]{40}-\d{1,20}-\d{1,10}$/i.test(expectedDeploymentId)) throw new Error('EXPECTED_DEPLOYMENT_ID must be a commit SHA, run ID and run attempt');
   return `name="build-deployment" content="${expectedDeploymentId}"`;
+}
+
+/** Read the live Pages revision marker and the API origin its CSP was built with. */
+export async function readPriorPage(
+  origin: string,
+  fallbackApi: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<{ revision: string; apiBaseUrl: string }> {
+  const response = await fetchImpl(origin, { cache: 'no-store', signal: AbortSignal.timeout(30_000) });
+  const marker = /name="build-deployment" content="([^"]+)"/.exec(new TextDecoder().decode(await readResponseBytes(response)))?.[1];
+  if (!response.ok || !marker) throw new Error('Missing prior Pages revision');
+  deploymentMarker(marker);
+  return { revision: marker, apiBaseUrl: pageApiOrigin(response.headers.get('content-security-policy')) ?? fallbackApi };
 }
 export async function verifyPagesRevision(options: RetryOptions & {
   url: string; expectedDeploymentId: string; apiBaseUrl: string; fetchImpl?: typeof fetch; timeoutMs?: number;
@@ -1066,6 +1079,7 @@ export async function runOperation(command: string): Promise<void> {
   const targetAirspaceUrl = process.env.VITE_AIRSPACE
     ? new URL(`/airspace/${process.env.VITE_AIRSPACE}`, pagesUrls.at(-1) ?? pages.url).href
     : undefined;
+  let priorApiBaseUrl = cloud.apiBaseUrl;
   const deployed = await deployPair(cloud.targetEnv, deploymentId, {
     repair,
     airspaceUrl: targetAirspaceUrl,
@@ -1073,16 +1087,14 @@ export async function runOperation(command: string): Promise<void> {
     pages: () => verifyPagesProduction(cloud),
     workerVersion: version => wrangler(['versions', 'view', version, '--json'], true),
     revision: async () => {
-      const response = await fetch(pages.url, { cache: 'no-store', signal: AbortSignal.timeout(30_000) });
-      const marker = /name="build-deployment" content="([^"]+)"/.exec(new TextDecoder().decode(await readResponseBytes(response)))?.[1];
-      if (!response.ok || !marker) throw new Error('Missing prior Pages revision');
-      deploymentMarker(marker);
-      return marker;
+      const prior = await readPriorPage(pages.url, cloud.apiBaseUrl);
+      priorApiBaseUrl = prior.apiBaseUrl;
+      return prior.revision;
     },
     superseded,
     compatible: async (revision, local) => {
       const { checkShell } = await import('./check-shell.js');
-      await checkShell(pages.url, cloud.apiBaseUrl, revision, local);
+      await checkShell(pages.url, local ? cloud.apiBaseUrl : priorApiBaseUrl, revision, local);
     },
     stagePages: async () => {
       const output = await pnpm(['exec', 'wrangler', 'pages', 'deploy', 'apps/preview/dist', '--project-name', cloud.pagesProjectName,
@@ -1108,9 +1120,10 @@ export async function runOperation(command: string): Promise<void> {
         '--branch', 'main', '--commit-hash', GITHUB_SHA, '--commit-message', deploymentId]);
     },
     verifyPages: async revision => {
+      const apiBaseUrl = revision === deploymentId ? cloud.apiBaseUrl : priorApiBaseUrl;
       for (const origin of pagesUrls) {
         for (const path of PAGES_VERIFICATION_PATHS) {
-          await verifyPagesRevision({ url: new URL(path, origin).href, expectedDeploymentId: revision, apiBaseUrl: cloud.apiBaseUrl });
+          await verifyPagesRevision({ url: new URL(path, origin).href, expectedDeploymentId: revision, apiBaseUrl });
         }
         if (revision === deploymentId && process.env.VITE_AIRSPACE) {
           const originAirspaceUrl = new URL(`/airspace/${process.env.VITE_AIRSPACE}`, origin).href;

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiClient } from '@av/client';
 import { FIXTURE_BUILD_ID as A, fixtureBuild } from '~tests/forecast-fixture';
-import { checkLiveSite, checkShell, readBuildMarker } from './check-shell.js';
+import { checkLiveSite, checkShell, readLivePage } from './check-shell.js';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -40,11 +40,11 @@ it.each([
 
 it('reads the live build-deployment marker and rejects missing or error pages', async () => {
   const ok: typeof fetch = async () => new Response('<head><meta name="build-deployment" content="rev-42" /></head>');
-  expect(await readBuildMarker('https://app.test', ok)).toBe('rev-42');
+  expect(await readLivePage('https://app.test', ok)).toEqual({ marker: 'rev-42', apiOrigin: null });
   const missing: typeof fetch = async () => new Response('<html><body>blank</body></html>');
-  await expect(readBuildMarker('https://app.test', missing)).rejects.toThrow('build-deployment');
+  await expect(readLivePage('https://app.test', missing)).rejects.toThrow('build-deployment');
   const down: typeof fetch = async () => new Response('bad gateway', { status: 502 });
-  await expect(readBuildMarker('https://app.test', down)).rejects.toThrow('status 502');
+  await expect(readLivePage('https://app.test', down)).rejects.toThrow('status 502');
 });
 
 it('checks the live site with v2 and retries once before failing', async () => {
@@ -64,4 +64,14 @@ it('checks the live site with v2 and retries once before failing', async () => {
   await expect(checkLiveSite('https://app.test', 'https://api.test', { fetchImpl, runShell: alwaysFail, minTimeoutMs: 1 }))
     .rejects.toThrow('still blank');
   expect(alwaysFail).toHaveBeenCalledTimes(2);
+});
+
+it('checks a live page against the API origin in its CSP when API_BASE_URL moves to a new host', async () => {
+  const oldApi = 'https://windy-av-api-production.jdorrance.workers.dev';
+  const fetchImpl: typeof fetch = async () => new Response('<meta name="build-deployment" content="rev-old" />', {
+    headers: { 'content-security-policy': `default-src 'self'; connect-src 'self' ${oldApi} https://tiles.openfreemap.org; frame-ancestors 'none'` }
+  });
+  const runShell = vi.fn<typeof checkShell>().mockResolvedValue(undefined);
+  expect(await checkLiveSite('https://www.windmark.app', 'https://api.windmark.app', { fetchImpl, runShell, minTimeoutMs: 1 })).toBe('rev-old');
+  expect(runShell).toHaveBeenCalledWith('https://www.windmark.app', oldApi, 'rev-old', false, { v2: true });
 });

@@ -20,6 +20,14 @@ function invariant(condition: unknown, message: string): asserts condition {
 export const readResponseBytes = (response: Response, limit = 1024 * 1024): Promise<Uint8Array> =>
   readBoundedBody(response, limit, reason => new Error(`Response body ${reason}`));
 
+/** Extract the API origin from a built page's `Content-Security-Policy` `connect-src` directive. */
+export function pageApiOrigin(policy: string | null): string | null {
+  const connect = /(?:^|;)\s*connect-src ([^;]*)/.exec(policy ?? '')?.[1].split(/\s+/) ?? [];
+  const origin = connect.find(token => /^https?:\/\//i.test(token));
+  if (!origin) return null;
+  try { return new URL(origin).origin; } catch { return null; }
+}
+
 export interface RetryOptions { retries?: number; delayMs?: number; signal?: AbortSignal }
 export async function retryProbe(label: string, check: () => Promise<void>, options: RetryOptions = {}): Promise<void> {
   try {

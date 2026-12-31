@@ -34,7 +34,7 @@ def _check_id(name):
 
 
 def _fetch(name):
-    url = f"https://windy-av-api-production.jdorrance.workers.dev/v1/terrain/ridge/{name}/manifest"
+    url = f"https://api.windmark.app/v1/terrain/ridge/{name}/manifest"
     request = urllib.request.Request(url, headers={"User-Agent": "ridge-build/1"})
     with urllib.request.urlopen(request, timeout=60) as response:
         data = response.read(MAX_BYTES + 1)

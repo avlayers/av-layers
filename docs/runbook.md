@@ -102,7 +102,7 @@ whose reader differs from the one in production. Either `ref` pinned it, the pla
 
 ```sh
 gh run list --workflow deploy.yml --limit 3
-curl -s https://windy-av-api-production.jdorrance.workers.dev/healthz | jq -r .deploymentId
+curl -s https://api.windmark.app/healthz | jq -r .deploymentId
 git rev-parse origin/main
 ```
 
@@ -138,7 +138,7 @@ the rerun by av-clock fails too. `gh run rerun` would repeat the broken commit.
 List the builds and see when the map of one ends:
 
 ```sh
-api=https://windy-av-api-production.jdorrance.workers.dev
+api=https://api.windmark.app
 curl -s "$api/v1/models/gfs/runs"
 curl -s "$api/v1/models/gfs/runs/BUILD_ID" \
   | jq -r '.frames[(.mapFrameCount // (.frames | length)) - 1].validTime'

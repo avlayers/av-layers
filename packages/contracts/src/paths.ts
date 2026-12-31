@@ -1,6 +1,22 @@
 /** Forecast API paths. Offline lookups use the same strings as network reads. */
 interface Run { readonly model: string; readonly buildId: string }
 
+/** Production API origins: the custom domain and the workers.dev host retained for installed apps and saved areas. */
+export const PRODUCTION_API_ORIGINS: readonly string[] = [
+  'https://api.windmark.app',
+  'https://windy-av-api-production.jdorrance.workers.dev'
+];
+
+/** Candidate cache URLs for `input`, adding the other production API origin when `input` names one. */
+export function apiOriginAliases(input: string | URL): readonly string[] {
+  const url = typeof input === 'string' ? new URL(input) : input;
+  const href = url.href;
+  const other = PRODUCTION_API_ORIGINS.find(origin => origin !== url.origin);
+  return other && PRODUCTION_API_ORIGINS.includes(url.origin)
+    ? [href, other + href.slice(url.origin.length)]
+    : [href];
+}
+
 const modelPath = (model: string) => `/v1/models/${encodeURIComponent(model)}`;
 export const latestPath = (model: string) => `${modelPath(model)}/latest`;
 export const latestManifestPath = (model: string) => `${latestPath(model)}?expand=manifest`;

@@ -12,8 +12,8 @@ function tile(east = 6) {
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
-async function harness(production = true) {
-  vi.stubEnv('AV_API_BASE', production ? 'https://windy-av-api-production.jdorrance.workers.dev' : 'https://api.test');
+async function harness(apiBase: string | boolean = true) {
+  vi.stubEnv('AV_API_BASE', typeof apiBase === 'string' ? apiBase : apiBase ? 'https://api.windmark.app' : 'https://api.test');
   vi.resetModules();
   const terrain = await import('./ridge-tile');
   const all = new Uint8Array(1024 ** 2 / 8).fill(255);
@@ -210,4 +210,12 @@ it.each(['budget', 'manifest', 'tile'] as const)('rejects the entire upgrade whe
   reads.length = 0;
   expect(await render(0, view, 11)).toMatchObject({ image: base.image, detail: false });
   expect(reads).toEqual([]);
+});
+
+it.each(['https://api.windmark.app', 'https://windy-av-api-production.jdorrance.workers.dev'])('enables fine ridge detail for production host %s', async apiBase => {
+  const { thread, render, refine } = await harness(apiBase);
+  thread.keep = 3;
+  const view = [{ ...tile(), y: 736 }];
+  expect((await render(undefined, view, 11)).refine).toBe(true);
+  expect(await refine(view)).toMatchObject({ terrainReady: true, detail: true });
 });

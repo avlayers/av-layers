@@ -3,7 +3,7 @@ import pRetry from 'p-retry';
 import { chromium, type Page } from 'playwright';
 import { preview } from 'vite';
 import { ApiClient } from '@av/client';
-import { coveredPoint, readResponseBytes } from './smoke-api.js';
+import { coveredPoint, pageApiOrigin, readResponseBytes } from './smoke-api.js';
 
 const BUILD_MARKER_RE = /name="build-deployment" content="([^"]+)"/;
 // The Clock's tape, or the timeline of the shell before it: the still-live shell a deploy checks can be either until the Clock's first deploy is the one being replaced. v2 has a time bar (docs/swap.md).
@@ -80,8 +80,8 @@ export async function checkShell(origin: string, api: string, revision: string, 
   } finally { await Promise.all([browser.close(), server?.close()]); }
 }
 
-/** Read the live `build-deployment` meta tag from `origin`. */
-export async function readBuildMarker(origin: string, fetchImpl: typeof fetch = fetch): Promise<string> {
+/** Read the live page's `build-deployment` marker and the API origin its CSP was built with. */
+export async function readLivePage(origin: string, fetchImpl: typeof fetch = fetch): Promise<{ marker: string; apiOrigin: string | null }> {
   const response = await fetchImpl(origin, { cache: 'no-store', headers: { accept: 'text/html' }, signal: AbortSignal.timeout(30_000) });
   if (!response.ok) {
     await response.body?.cancel();
@@ -90,7 +90,7 @@ export async function readBuildMarker(origin: string, fetchImpl: typeof fetch = 
   const html = new TextDecoder().decode(await readResponseBytes(response));
   const marker = BUILD_MARKER_RE.exec(html)?.[1];
   if (!marker) throw new Error(`Missing build-deployment marker at ${origin}`);
-  return marker;
+  return { marker, apiOrigin: pageApiOrigin(response.headers.get('content-security-policy')) };
 }
 
 /**
@@ -107,8 +107,8 @@ export async function checkLiveSite(
   const fetchImpl = deps?.fetchImpl ?? fetch;
   const runShell = deps?.runShell ?? checkShell;
   return pRetry(async () => {
-    const marker = await readBuildMarker(normalizedOrigin, fetchImpl);
-    await runShell(normalizedOrigin, normalizedApi, marker, false, { v2: true });
+    const { marker, apiOrigin } = await readLivePage(normalizedOrigin, fetchImpl);
+    await runShell(normalizedOrigin, apiOrigin ?? normalizedApi, marker, false, { v2: true });
     return marker;
   }, { retries: 1, minTimeout: deps?.minTimeoutMs ?? 5_000 });
 }

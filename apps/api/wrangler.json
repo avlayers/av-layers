@@ -55,6 +55,13 @@
   "env": {
     "staging": {
       "name": "windy-av-api-staging",
+      "routes": [
+        {
+          "pattern": "api-staging.windmark.app",
+          "custom_domain": true
+        }
+      ],
+      "workers_dev": true,
       "r2_buckets": [
         {
           "binding": "BUCKET",
@@ -116,6 +123,13 @@
     },
     "production": {
       "name": "windy-av-api-production",
+      "routes": [
+        {
+          "pattern": "api.windmark.app",
+          "custom_domain": true
+        }
+      ],
+      "workers_dev": true,
       "r2_buckets": [
         {
           "binding": "BUCKET",

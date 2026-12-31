@@ -1,5 +1,5 @@
 import { TILE_FORMAT } from '@av/contracts/airspace';
-import { latestManifestPath, legacyRoutePackUrls } from '@av/contracts/paths';
+import { apiOriginAliases, latestManifestPath, legacyRoutePackUrls } from '@av/contracts/paths';
 import { expireDecisions, latestPointer, mergeDecision, rollbackDecisions, type Decisions, type Rollback } from '@av/client/rollback';
 import { retryDelayMs } from '@av/client/retry';
 import { packTileUnder } from './sources';
@@ -23,7 +23,13 @@ const versionlessAsset = (url: string) => {
 };
 
 const heldExpiry = (build: PackBuild) => new Date(keptUntil(build)).toISOString();
-const matchPack = (cache: Cache, url: string) => cache.match(url, { ignoreVary: true });
+async function matchPack(cache: Cache, url: string): Promise<Response | undefined> {
+  for (const candidate of apiOriginAliases(url)) {
+    const hit = await cache.match(candidate, { ignoreVary: true });
+    if (hit) return hit;
+  }
+  return undefined;
+}
 
 const deviceReply = (body: string | Uint8Array): Response =>
   new Response(body as BodyInit, { headers: typeof body === 'string'

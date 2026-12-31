@@ -6,12 +6,13 @@ import { ApiClient } from '@av/client';
 import { deferred } from '~tests/client-fetch';
 import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse } from '~tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest } from '~tests/forecast-fixture';
-import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from './store';
+import { ASSET_CACHE, buildCache, heldBuilds, markPoint, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from './store';
 import { createPacks } from './session';
 import { SITE_TILES } from '@av/client/site-version';
 import { TILE_FORMAT } from '@av/contracts/airspace';
 import { DEM_TILES } from './sources';
 import { createHeldResponder } from './worker';
+import { fromPack } from './parent';
 import { DEVICE_HEADER, MISS_HEADER, PACK_CHANNEL } from './reply';
 
 const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
@@ -1832,4 +1833,54 @@ it('serves held launches and airspace across a shell update offline, prefers the
   await rankedHeld.refresh();
   expect(await (await rankedHeld.asset(new Request(siteB))).text()).toBe('site-newer');
   expect(await (await rankedHeld.asset(new Request(airTileB))).text()).toBe('air-newer');
+});
+
+it('serves an area stored under the old production API host offline under api.windmark.app', async () => {
+  const oldApi = 'https://windy-av-api-production.jdorrance.workers.dev';
+  const newApi = 'https://api.windmark.app';
+  const manifest = fixtureBuild().manifest;
+  const { model, buildId } = manifest;
+  await db.clear('packs');
+  await db.put('packs', pack([build({ model, buildId, cycle: manifest.cycle })], 'prod-pack'));
+  const oldRun = `${oldApi}/v1/models/${model}/runs/${buildId}`;
+  const newRun = `${newApi}/v1/models/${model}/runs/${buildId}`;
+  const latestPayload = JSON.stringify(fixtureLatest(manifest, oldApi));
+  const caches = cacheStorage({
+    [buildCache(buildId)]: {
+      [`${oldApi}/v1/models/${model}/latest?expand=manifest`]: latestPayload,
+      [`${oldRun}/data-layout`]: '{"layout":1}',
+      [`${oldRun}/route-pack?block=90,45&day=1&version=2`]: '{"route":2}',
+      [`${oldRun}/route-pack?block=91,45&day=1`]: '{"route":1}',
+      [`${oldRun}/xc/0/0/0`]: 'xc-root'
+    }
+  });
+  const held = responder(offline, caches);
+  const latest = await get(held, `${newApi}/v1/models/${model}/latest?expand=manifest`);
+  expect(latest.status).toBe(200);
+  expect(latest.headers.get(DEVICE_HEADER)).toBe('1');
+  expect((await latest.json()).manifest.buildId).toBe(buildId);
+
+  const run = await get(held, newRun);
+  expect(run.status).toBe(200);
+  expect((await run.json()).buildId).toBe(buildId);
+
+  expect(await (await get(held, `${newRun}/data-layout`)).json()).toEqual({ layout: 1 });
+  expect(await (await get(held, `${newRun}/route-pack?block=90,45&day=1&version=2`)).json()).toEqual({ route: 2 });
+  expect(await (await get(held, `${newRun}/route-pack?block=91,45&day=1&version=2`)).json()).toEqual({ route: 1 });
+  expect(await (await get(held, `${newRun}/xc/0/0/0`)).text()).toBe('xc-root');
+
+  // Parent-model offline lookup also resolves a build stored under the old production host.
+  const point = { lat: 45, lon: 6 }, frame = manifest.frames[0]!;
+  const parentBuild = fixtureBuild();
+  const sample = fixturePointSample(parentBuild, `${oldRun}/sample?lat=${point.lat}&lon=${point.lon}&frame=${frame.id}&layers=${manifest.layers.join(',')}`);
+  await writePoint(db, buildId, 'sample', point, sample);
+  await markPoint(db, buildId, point);
+  vi.stubGlobal('caches', caches);
+  try {
+    const child = fixtureBuild();
+    child.manifest.source = { ...child.manifest.source, forcingModel: model };
+    const readings = [{ model: 'GFS', child: 'WRF', state: 'unknown' as const, cycle: null, forcing: null, exactForcing: false, gustType: '', assessment: null }];
+    const out = await fromPack(newApi)(child, [{ ...point, validMs: Date.parse(frame.validTime) }], readings, new AbortController().signal);
+    expect(out[0]?.assessment?.rain.state).toBe('value');
+  } finally { vi.unstubAllGlobals(); }
 });
