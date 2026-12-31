@@ -43,6 +43,7 @@ export function Route3DStage() {
   const hostRef = useRef<HTMLDivElement>(null);
   const s = prepareRoute3DView();
   const geo = free3DGeometry(s.layout);
+  const lacks = s.hasGround ? s.data?.lacks : 'No terrain data';
 
   useEffect(() => {
     const host = hostRef.current;
@@ -58,7 +59,7 @@ export function Route3DStage() {
       ref={hostRef}
     >
       {!s.ready && <Loading label="Loading 3D view" />}
-      {s.data?.lacks && <span class="relief-lack">{s.data.lacks}</span>}
+      {lacks && <span class="relief-lack">{lacks}</span>}
       {s.ready && <Dock s={s} width={geo.w} />}
     </div>
   );

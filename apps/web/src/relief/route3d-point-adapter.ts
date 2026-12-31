@@ -1,18 +1,9 @@
 /** Maps Windmark v2 Launch, Glide (with full 3D draped reach shading & contours!) & Map views into `@av/route3d`. */
 import { read, type Hour } from '@av/air';
+import { vector } from '@av/air/math';
 import { valueOf } from '@av/feed';
 import { strokeOn } from '@av/map';
-import {
-  boxAround,
-  GROUND_CELL,
-  latLon,
-  REASONS,
-  type GlideMap,
-  type Pos,
-  type Relief,
-  type Spot,
-  type Verdict
-} from '@av/pilot';
+import { boxAround, GROUND_CELL, latLon, REASONS, type GlideMap, type Pos, type Relief, type Spot } from '@av/pilot';
 import { drawn, type Stroke } from '@av/tokens';
 import type {
   Route3DAnchor,
@@ -55,7 +46,8 @@ interface HourSampleInput {
   readonly t: number;
   readonly metres: number;
   readonly hr: Hour | null | undefined;
-  readonly verdict: Verdict;
+  /** The launch's assessment at the hour; null away from a launch. */
+  readonly call: ReturnType<typeof assess> | null;
 }
 
 let cachedReachMap: GlideMap | null = null;
@@ -119,9 +111,12 @@ function buildGlideGroundOverlay(open: OpenView): Route3DGroundOverlay | null {
   return cachedReachOverlay;
 }
 
-function sampleForHour({ lat, lon, groundM, t, metres, hr, verdict }: HourSampleInput): Route3DSample {
+function sampleForHour({ lat, lon, groundM, t, metres, hr, call }: HourSampleInput): Route3DSample {
   const air = hr ? read(hr) : null;
   const lift = liftOf(air, hr);
+  // The wind at launch, as its pane shows it, and elsewhere the wind at 10 m.
+  const facts = call?.facts ?? null;
+  const [windU, windV] = facts?.wind ? vector(facts.wind) : [hr?.u ?? null, hr?.v ?? null];
   return {
     lat,
     lon,
@@ -130,12 +125,12 @@ function sampleForHour({ lat, lon, groundM, t, metres, hr, verdict }: HourSample
     groundM,
     altM: Math.max(groundM + 100, lift.topM ?? groundM),
     ...lift,
-    windU: hr?.u ?? null,
-    windV: hr?.v ?? null,
-    gustMps: hr?.gust ?? null,
+    windU,
+    windV,
+    gustMps: facts ? facts.gust : (hr?.gust ?? null),
     windAtAlt: windAtOf(hr),
     ...skyOf(hr, air),
-    verdict
+    verdict: call?.call.verdict ?? 'unknown'
   };
 }
 
@@ -245,8 +240,9 @@ function buildDaySeries(
     const t = day * 24 + allHours[i]!;
     const metres = i * HOUR_METRES;
     const hr = hourAt(place, t);
-    const verdict: Verdict = spot ? assess(spot, t).call.verdict : 'unknown';
-    samples.push(sampleForHour({ lat: place.lat, lon: place.lon, groundM, t, metres, hr, verdict }));
+    samples.push(
+      sampleForHour({ lat: place.lat, lon: place.lon, groundM, t, metres, hr, call: spot ? assess(spot, t) : null })
+    );
     hours.push({ t, metres });
     const diff = Math.abs(t - nowHour);
     if (diff < bestDiff) {

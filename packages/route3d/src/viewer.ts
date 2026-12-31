@@ -82,8 +82,11 @@ import {
 const RAD = THREE.MathUtils.DEG2RAD;
 /** Distance outside a cloud layer over which it returns to full density, m. */
 const CLOUD_CLEAR_M = 250;
+/** The camera's least height above the ground, m; a drag out of the Launch view keeps that view's own. */
+const GROUND_CLEAR_M = 150;
+const STAND_CLEAR_M = 42;
 /** Shares of the way from the camera to its target where a ridge may hide the target. */
-const SIGHT_STEPS = [0.2, 0.4, 0.6, 0.8] as const;
+const SIGHT_STEPS = [0.06, 0.2, 0.4, 0.6, 0.8] as const;
 /** Distances at which the Launch view looks for a hill in its way, m, and the slope from which one is. */
 const OUTLOOK_M = [150, 400, 1000] as const;
 const OUTLOOK_RISE = 0.3;
@@ -602,7 +605,8 @@ export function createRoute3DViewer(
           emitCamera(true);
         } else if (anchor.landmark) {
           focusOverride = { target: anchor.pos.clone(), distM: 3400, pitchDeg: 20 };
-          viewState.cameraMode = 'free';
+          // A launch opens as the place in view, with the camera around it.
+          viewState.cameraMode = anchor.landmark.kind === 'launch' ? 'overview' : 'free';
           markDirty(35);
           callbacks.onLandmarkClick?.(anchor.landmark);
           emitCamera(true);
@@ -658,6 +662,7 @@ export function createRoute3DViewer(
       if (camInit) toLocalInto(heldLat, heldLon, camTarget.y / TERRAIN_EXAG, camTarget);
       camInit = false;
       eyeLift = null;
+      isOverCloud = false;
       focusOverride = null;
     }
     // The ground rebuilds only when it moves or its tiles change: a new day, hour or glide keeps every loaded tile.
@@ -920,6 +925,7 @@ export function createRoute3DViewer(
         const ahead = Math.cos(pitchR) * camDistM;
         camTarget.set(Math.sin(yawR) * ahead, -Math.sin(pitchR) * camDistM, -Math.cos(yawR) * ahead).add(camera.position);
         eyeLift = 0;
+        groundClearM = STAND_CLEAR_M;
       }
       viewState.cameraMode = 'free';
       emitCamera(true);
@@ -1112,9 +1118,11 @@ export function createRoute3DViewer(
    */
   let eyeLift: number | null = null;
   let isOverCloud = false;
+  let groundClearM = GROUND_CLEAR_M;
   const clearEyeY = (eyeX: number, eyeY: number, eyeZ: number, target: THREE.Vector3, s: Route3DSample, gndM: number, isUnderCloud: boolean, dtS: number): number => {
     const groundY = (x: number, z: number) => (terrain ? terrain.sampleElevationM(...localToLatLon(x, z)) * TERRAIN_EXAG : -Infinity);
-    const floorY = groundY(eyeX, eyeZ) + 150;
+    if (viewState.cameraMode !== 'free') groundClearM = GROUND_CLEAR_M;
+    const floorY = groundY(eyeX, eyeZ) + groundClearM;
     let y = eyeY;
     if (isUnderCloud) {
       const isLow = s.lowBaseM !== null && (s.cloudLow ?? 0) >= 0.2;
@@ -1520,7 +1528,7 @@ export function createRoute3DViewer(
           metres: pt.metres,
           altM: safeAltM,
           groundM: terrainAtGlider,
-          aglM: Math.max(0, safeAltM - terrainAtGlider),
+          aglM: Math.max(0, safeAltM - (data.theme.fallbackElevationAt?.(pt.lat, pt.lon) ?? terrainAtGlider)),
           groundSpeedMps,
           headingDeg: pt.headingDeg,
           courseDeg: pt.courseDeg,
@@ -1853,8 +1861,8 @@ export function createRoute3DViewer(
       drawn = true;
       callbacks.onDrawn?.();
     }
-    if (terrain && terrain.hasGround !== hadGround) {
-      hadGround = terrain.hasGround;
+    if (terrain && terrain.isBare === hadGround) {
+      hadGround = !terrain.isBare;
       callbacks.onGround?.(hadGround);
     }
   };

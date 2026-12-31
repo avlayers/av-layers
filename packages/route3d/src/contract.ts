@@ -253,7 +253,7 @@ export interface Route3DCallbacks {
   readonly onError?: (reason: string) => void;
   /** Once, after the first frame: ground fills the view, or its tiles took too long. */
   readonly onDrawn?: () => void;
-  /** False where no ground could be drawn, and true once some is. */
+  /** False once ground has had its time and none could be drawn, and true when some is. */
   readonly onGround?: (hasGround: boolean) => void;
 }
 

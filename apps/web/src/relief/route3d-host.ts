@@ -26,6 +26,7 @@ import { buildV2Point3DData, clearReachOverlayCache } from './route3d-point-adap
 
 interface ReliefSessionState {
   ready: boolean;
+  hasGround: boolean;
   playing: boolean;
   speedX: number;
   cameraMode: Route3DCameraMode;
@@ -64,6 +65,7 @@ function buildActiveData(basemap: Route3DBasemap | null, showLift: boolean): Bui
 
 const R3D: ReliefSessionState = {
   ready: false,
+  hasGround: true,
   playing: false,
   speedX: 32,
   cameraMode: 'overview',
@@ -223,6 +225,7 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
   let alive = true;
   Object.assign(R3D, {
     ready: false,
+    hasGround: true,
     playing: openView().kind === 'route' && S.play,
     speedX: 32,
     cameraMode: 'overview' as Route3DCameraMode,
@@ -270,6 +273,10 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
         onError: () => giveUp('3D unavailable'),
         onDrawn() {
           R3D.ready = true;
+          render();
+        },
+        onGround(hasGround) {
+          R3D.hasGround = hasGround;
           render();
         }
       });

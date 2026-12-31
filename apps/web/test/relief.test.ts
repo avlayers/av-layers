@@ -1,7 +1,7 @@
 /** The unified V2 3D view (`@av/route3d`): lifecycle, camera/compass/stand controls, route playback, and glide handoff. */
 import { describe, expect, it } from 'vitest';
 import { xy } from '@av/pilot';
-import { S } from '@av/state';
+import { assessAt, S } from '@av/state';
 import { mapStage } from '../src/map/MapView.tsx';
 import { route3dController } from '../src/relief/bridge.ts';
 import { openView } from '../src/relief/open.ts';
@@ -29,6 +29,17 @@ describe('opens and closes', () => {
     route3dStub.failNext = true;
     await open('open:elfer', 'relief');
     expect([S.relief, said.length]).toEqual([null, 1]);
+  });
+
+  it('shows the wind and gust that the launch pane judges', async () => {
+    await open('open:elfer', 'relief');
+    const { samples } = route3dStub.data!;
+    const facts = samples.map(({ timeMs }) => assessAt(S.site!, timeMs).facts!);
+    expect(facts.length).toBeGreaterThan(5);
+    samples.forEach(({ windU, windV, gustMps }, i) => {
+      expect(Math.hypot(windU!, windV!)).toBeCloseTo(facts[i]!.wind!.speed);
+      expect(gustMps).toBe(facts[i]!.gust);
+    });
   });
 
   it('opens a launch tapped in 3D', async () => {

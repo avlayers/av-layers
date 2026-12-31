@@ -861,9 +861,9 @@ export class QuadtreeTerrain {
     this.onChange(true);
   }
 
-  /** Any ground is drawn. */
-  get hasGround(): boolean {
-    return this.group.children.length > 0;
+  /** No ground came in the time it had. */
+  get isBare(): boolean {
+    return this.hasCovered && this.group.children.length === 0;
   }
 
   /** Ground has filled the view once. Sharper tiles may still be on their way. */

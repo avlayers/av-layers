@@ -180,11 +180,13 @@ it('gives up a stalled picture, asks again, and frees each picture once with the
       await vi.advanceTimersByTimeAsync(1000);
     }
   };
-  await run(40_000);
-  expect([terrain.hasGround, pictures.length]).toEqual([false, 0]);
+  await run(5000);
+  expect(terrain.isBare).toBe(false);
+  await run(35_000);
+  expect([terrain.isBare, pictures.length]).toEqual([true, 0]);
   isStalled = false;
   await run(120_000);
-  expect(terrain.hasGround).toBe(true);
+  expect(terrain.isBare).toBe(false);
   expect(pictures.length).toBeGreaterThan(1);
   expect(new Set(pictures.map(({ url }) => url)).size).toBe(pictures.length);
   expect(pictures.filter(({ close }) => vi.mocked(close).mock.calls.length > 0)).toEqual([]);
