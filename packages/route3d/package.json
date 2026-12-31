@@ -4,10 +4,14 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "*.css"
+  ],
   "exports": {
     ".": "./src/index.ts",
-    "./contract": "./src/contract.ts"
+    "./contract": "./src/contract.ts",
+    "./console": "./src/console.tsx",
+    "./console.css": "./src/console.css"
   },
   "dependencies": {
     "@av/client": "workspace:*",
@@ -16,6 +20,7 @@
     "@takram/three-clouds": "0.7.6",
     "@takram/three-geospatial": "0.9.1",
     "postprocessing": "6.39.6",
+    "preact": "10.29.8",
     "three": "0.172.0"
   },
   "devDependencies": {

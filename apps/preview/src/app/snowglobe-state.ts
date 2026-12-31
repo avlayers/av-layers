@@ -72,6 +72,11 @@ export const snowglobeOpen = signal(initialOpen);
 export const snowglobeGlide = signal<SnowglobeGlideState | null>(null);
 export const snowglobeRoute = signal<SnowglobeRouteState | null>(null);
 export const snowglobeZoom = signal<((factor: number) => void) | null>(null);
+let menuCloser: (() => boolean) | null = null;
+/** The 3D view's open popover, which Back closes before the view. */
+export const setSnowglobeMenuCloser = (close: (() => boolean) | null): void => { menuCloser = close; };
+/** Closes the 3D view's open popover; true when one was open. */
+export const closeSnowglobeMenu = (): boolean => menuCloser?.() ?? false;
 
 let latestGlideSnapshot: SnowglobeGlideState | null = null;
 let latestRouteSnapshot: SnowglobeRouteState | null = null;
@@ -132,7 +137,7 @@ export function closeSnowglobe(fromPopState = false): void {
 export function resetSnowglobeState(): void {
   urlSyncReady = false;
   latestGlideSnapshot = null; latestRouteSnapshot = null;
-  openerElement = null; urlFlushHook = null;
+  openerElement = null; urlFlushHook = null; menuCloser = null;
   snowglobeZoom.value = null; snowglobeRoute.value = null;
   snowglobeGlide.value = null;
   snowglobeOpen.value = false;

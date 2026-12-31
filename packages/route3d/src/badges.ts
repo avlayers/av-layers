@@ -129,6 +129,16 @@ export interface TolBadgeEntry {
   readonly priority: number;
 }
 
+/** Badge heights on screen, px: text of 30 px in 64 and 24 px in 56 draws at 12 px or more. */
+export const WIND_BADGE_PX = 26;
+const TOL_BADGE_PX = 28;
+
+/** World height that draws `px` tall at `dist`, m. The viewer keeps `camera.userData.viewportPx`, the canvas height. */
+export function badgeWorldH(camera: THREE.PerspectiveCamera, dist: number, px: number): number {
+  const viewportPx = (camera.userData['viewportPx'] as number | undefined) ?? 800;
+  return (px * 2 * dist * Math.tan((camera.fov * Math.PI) / 360)) / viewportPx;
+}
+
 const tmpSpriteWorld = new THREE.Vector3();
 const tmpCamRight = new THREE.Vector3();
 const tmpTolPos = new THREE.Vector3();
@@ -158,7 +168,7 @@ export function updateWindBadgesForCamera(
       continue;
     }
     e.sprite.visible = true;
-    const worldH = Math.max(44, Math.min(310, dist * 0.02));
+    const worldH = badgeWorldH(camera, dist, WIND_BADGE_PX);
     e.sprite.scale.set(worldH * 2.0, worldH, 1);
     const fade = dist <= fadeStartM ? 1 : Math.max(0, 1 - (dist - fadeStartM) / (maxDistM - fadeStartM));
     e.mat.opacity = 0.92 * fade;
@@ -215,7 +225,7 @@ export function updateTolBadgesForCamera(
     }
     placedLen++;
     e.sprite.visible = true;
-    const worldH = Math.max(46, Math.min(340, dist * 0.02));
+    const worldH = badgeWorldH(camera, dist, TOL_BADGE_PX);
     e.sprite.scale.set(worldH * (192 / 56), worldH, 1);
     const fade = dist <= fadeStartM ? 1 : Math.max(0, 1 - (dist - fadeStartM) / (maxDistM - fadeStartM));
     e.mat.opacity = 0.9 * fade;

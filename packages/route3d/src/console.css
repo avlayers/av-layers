@@ -1,0 +1,254 @@
+/* The 3D console (`console.tsx`). Each app maps its tokens to the `--r3d-*` variables on its 3D view. */
+@layer ui {
+  .r3d-bottom-stack {
+    position: absolute;
+    bottom: var(--r3d-bottom, 14px);
+    left: var(--r3d-cx, 50%);
+    z-index: var(--r3d-z, 5);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--r3d-gap);
+    width: max-content;
+    max-width: calc(var(--r3d-free-w, 100%) - 16px);
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+  .r3d-console,
+  .r3d-pop {
+    max-width: 100%;
+    border: 1px solid var(--r3d-line);
+    border-radius: var(--r3d-radius-lg);
+    background: var(--r3d-panel);
+    backdrop-filter: blur(20px);
+    box-shadow: var(--r3d-shadow);
+    color: var(--r3d-ink);
+    font-size: var(--r3d-text);
+    pointer-events: auto;
+  }
+  .r3d-console {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .r3d-console[data-live] {
+    border-color: color-mix(in srgb, var(--r3d-time) 42%, var(--r3d-line));
+  }
+  .r3d-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--r3d-gap) * 1.5);
+    padding: calc(var(--r3d-gap) * 0.75) calc(var(--r3d-gap) * 1.5);
+    border-bottom: 1px solid var(--r3d-line);
+    white-space: nowrap;
+  }
+  .r3d-clock,
+  .r3d-metrics,
+  .r3d-metrics > span,
+  .r3d-group {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--r3d-gap) / 2);
+  }
+  .r3d-metrics {
+    gap: var(--r3d-gap);
+  }
+  .r3d-metrics > span {
+    align-items: baseline;
+    gap: 0.2em;
+  }
+  .r3d-strip small {
+    color: var(--r3d-ink-soft);
+    font-size: var(--r3d-text-sm);
+  }
+  .r3d-vario[data-vario='up'] b {
+    color: var(--r3d-up);
+  }
+  .r3d-vario[data-vario='down'] b {
+    color: var(--r3d-down);
+  }
+  .r3d-live {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--r3d-ink-soft);
+    opacity: 0.45;
+  }
+  .r3d-live[data-on] {
+    background: var(--r3d-time);
+    opacity: 1;
+    animation: r3d-pulse 1.1s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .r3d-live[data-on] {
+      animation: none;
+    }
+  }
+  @keyframes r3d-pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  .r3d-hours {
+    justify-content: safe center;
+    gap: 2px;
+    padding: 2px calc(var(--r3d-gap) / 2);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .r3d-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: calc(var(--r3d-gap) / 2) var(--r3d-gap);
+    padding: calc(var(--r3d-gap) / 2);
+  }
+  .r3d-btn,
+  .r3d-hour,
+  .r3d-chip,
+  .r3d-seg button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: calc(var(--r3d-gap) / 2);
+    min-width: var(--r3d-hit);
+    min-height: var(--r3d-hit);
+    padding: 0 calc(var(--r3d-gap) * 1.25);
+    border: 1px solid transparent;
+    border-radius: var(--r3d-radius);
+    background: transparent;
+    color: var(--r3d-ink);
+    font: inherit;
+    font-weight: var(--r3d-weight);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .r3d-btn,
+  .r3d-chip {
+    border-color: var(--r3d-line);
+  }
+  .r3d-hour {
+    color: var(--r3d-ink-soft);
+    font-variant-numeric: tabular-nums;
+  }
+  .r3d-btn:hover,
+  .r3d-hour:hover,
+  .r3d-chip:hover {
+    background: var(--r3d-tile);
+  }
+  .r3d-btn[data-on],
+  .r3d-hour[data-on],
+  .r3d-chip[data-on] {
+    border-color: var(--r3d-accent);
+    background: var(--r3d-accent);
+    color: var(--r3d-on-accent);
+  }
+  .r3d-play {
+    border: 1.5px solid var(--r3d-time);
+  }
+  .r3d-play svg {
+    color: var(--r3d-time);
+  }
+  .r3d-play[data-on] {
+    border-color: var(--r3d-time);
+    background: var(--r3d-time);
+    color: var(--r3d-on-time);
+  }
+  .r3d-play[data-on] svg {
+    color: currentcolor;
+  }
+  .r3d-speed {
+    color: var(--r3d-ink-soft);
+  }
+  .r3d-speed[data-live] {
+    color: var(--r3d-time);
+  }
+  .r3d-icon {
+    padding: 0;
+  }
+  .r3d-alerts:not([data-on]) {
+    border-color: var(--r3d-care);
+  }
+  .r3d-alerts[data-tone='no']:not([data-on]) {
+    border-color: var(--r3d-no);
+  }
+  .r3d-alerts:not([data-on]) svg {
+    color: var(--r3d-care);
+  }
+  .r3d-alerts[data-tone='no']:not([data-on]) svg {
+    color: var(--r3d-no);
+  }
+  .r3d-seg {
+    display: inline-flex;
+    border-radius: var(--r3d-radius);
+    background: var(--r3d-tile);
+  }
+  .r3d-seg button {
+    color: var(--r3d-ink-soft);
+  }
+  .r3d-seg button[data-on] {
+    background: var(--r3d-panel);
+    color: var(--r3d-ink);
+    box-shadow: var(--r3d-shadow);
+  }
+  .r3d-seg button[data-cue] {
+    border-color: var(--r3d-accent);
+  }
+  /* Verdict in shape and colour: a dot, a triangle, a square, a ring. */
+  .r3d-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--r3d-ok);
+  }
+  [data-tone='care'] > .r3d-dot {
+    width: 10px;
+    border-radius: 0;
+    background: var(--r3d-care);
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+  [data-tone='no'] > .r3d-dot {
+    border-radius: 1.5px;
+    background: var(--r3d-no);
+  }
+  [data-tone='unknown'] > .r3d-dot {
+    border: 1.5px solid var(--r3d-none);
+    background: transparent;
+  }
+  .r3d-pop {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--r3d-gap) / 2);
+    width: min(360px, 100%);
+    padding: var(--r3d-gap);
+  }
+  .r3d-pop-opts {
+    width: min(300px, 100%);
+  }
+  .r3d-stop-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--r3d-gap) / 2);
+  }
+  .r3d-chip {
+    border-radius: 999px;
+  }
+  .r3d-chip span {
+    color: var(--r3d-ink-soft);
+  }
+  .r3d-chip[data-on] span {
+    color: inherit;
+  }
+  .r3d-opt-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--r3d-gap);
+  }
+  .r3d-mono {
+    font-variant-numeric: tabular-nums;
+  }
+}

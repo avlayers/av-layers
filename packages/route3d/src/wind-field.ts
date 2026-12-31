@@ -1,7 +1,15 @@
 /** Terrain-following GPU-animated surface wind streamlines & stacked multi-altitude 3D wind shear masts. */
 import * as THREE from 'three';
 import { KPH_PER_MPS } from '@av/contracts/units';
-import { getWindSpeedTexture, overlayColor, TERRAIN_EXAG, updateWindBadgesForCamera, type WindBadgeEntry } from './badges.ts';
+import {
+  badgeWorldH,
+  getWindSpeedTexture,
+  overlayColor,
+  TERRAIN_EXAG,
+  updateWindBadgesForCamera,
+  WIND_BADGE_PX,
+  type WindBadgeEntry
+} from './badges.ts';
 import type { Route3DFormat, Route3DSample, Route3DTurnpoint } from './contract.ts';
 import { interpolateSample, sampleWindAtAltitude } from './track.ts';
 
@@ -425,7 +433,7 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
         }
         placedLen++;
         b.sprite.visible = true;
-        const worldH = Math.max(36, Math.min(205, dist * 0.0165));
+        const worldH = badgeWorldH(camera, dist, WIND_BADGE_PX);
         b.sprite.scale.set(worldH * 2.0, worldH, 1);
         const fade = dist <= fadeStartM ? 1 : Math.max(0, 1 - (dist - fadeStartM) / (maxDistM - fadeStartM));
         b.mat.opacity = 0.84 * fade;

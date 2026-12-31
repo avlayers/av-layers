@@ -13,6 +13,7 @@
     "@av/client": "workspace:*",
     "@av/contracts": "workspace:*",
     "@av/packs": "workspace:*",
+    "@av/pilot": "workspace:*",
     "@av/route3d": "workspace:*",
     "@av/soaring": "workspace:*",
     "@av/solar": "workspace:*",

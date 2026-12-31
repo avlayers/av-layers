@@ -16,7 +16,8 @@ const mockViewer = {
   statePatches: [] as Partial<Route3DViewState>[],
   jumps: [] as unknown[],
   disposed: false,
-  failNext: false
+  failNext: false,
+  draws: true
 };
 
 vi.mock('@av/route3d', () => ({
@@ -29,6 +30,7 @@ vi.mock('@av/route3d', () => ({
       works3d,
       updateData(next: Route3DData) {
         mockViewer.lastData = next;
+        if (mockViewer.draws) queueMicrotask(() => callbacks.onDrawn?.());
       },
       setState(patch: Partial<Route3DViewState>) {
         mockViewer.statePatches.push(patch);
@@ -92,6 +94,7 @@ describe('V1 shared @av/route3d view & adapter', () => {
     mockViewer.jumps = [];
     mockViewer.disposed = false;
     mockViewer.failNext = false;
+    mockViewer.draws = true;
     host = document.createElement('div');
     document.body.appendChild(host);
   });
@@ -104,8 +107,8 @@ describe('V1 shared @av/route3d view & adapter', () => {
   });
 
   it('extracts multi-altitude windAtAlt, forecast cloud bands, and offline lacks in buildV1Point3DData', () => {
-    const f1 = makePointFrame('f1', '2026-07-01T10:00:00Z', 2, 0, 12, 0);
-    const f2 = makePointFrame('f2', '2026-07-01T12:00:00Z', 3, 1, 14, 2);
+    const f1 = makePointFrame('f1', '2026-07-01T00:00:00Z', 2, 0, 12, 0);
+    const f2 = makePointFrame('f2', '2026-07-01T02:00:00Z', 3, 1, 14, 2);
     const series: PointSeries = { layers: [], frames: [f1, f2] };
 
     const built = buildV1Point3DData({
@@ -115,9 +118,10 @@ describe('V1 shared @av/route3d view & adapter', () => {
       series,
       build: null,
       selectedFrameId: 'f2',
-      validMs: Date.parse('2026-07-01T12:00:00Z'),
+      validMs: Date.parse('2026-07-01T02:00:00Z'),
       timeZone: 'Pacific/Auckland',
       units: 'metric',
+      reference: 'msl',
       basemap: 'satellite',
       isOnline: false,
       cloudsOn: true,
@@ -152,6 +156,7 @@ describe('V1 shared @av/route3d view & adapter', () => {
       validMs: null,
       timeZone: 'UTC',
       units: 'metric',
+      reference: 'msl',
       basemap: 'satellite',
       isOnline: true,
       cloudsOn: true,
@@ -197,7 +202,7 @@ describe('V1 shared @av/route3d view & adapter', () => {
 
     render(<Route3DV1View store={store} onClose={onClose} />, host);
     await vi.waitFor(() => {
-      expect(host.querySelector('.v1-r3d-console')).not.toBeNull();
+      expect(host.querySelector('.r3d-console')).not.toBeNull();
     });
 
     expect(mockViewer.lastData?.mode).toBe('route');
@@ -209,7 +214,7 @@ describe('V1 shared @av/route3d view & adapter', () => {
     expect(host.querySelector('.v1-r3d-rail')).toBeNull();
 
     // Playback + speed cycle (32× -> 64× -> 128×)
-    const playBtn = host.querySelector<HTMLButtonElement>('.v1-r3d-play')!;
+    const playBtn = host.querySelector<HTMLButtonElement>('.r3d-play')!;
     expect(playBtn.textContent).toContain('Fly');
     act(() => playBtn.click());
     expect(playBtn.textContent).toContain('Pause');
@@ -222,20 +227,20 @@ describe('V1 shared @av/route3d view & adapter', () => {
     expect(speedBtn.textContent).toBe('128×');
 
     // Camera buttons expose aria-pressed
-    const followBtn = [...host.querySelectorAll<HTMLButtonElement>('.v1-r3d-seg button')].find(b => b.textContent === 'Follow')!;
+    const followBtn = [...host.querySelectorAll<HTMLButtonElement>('.r3d-seg button')].find(b => b.textContent === 'Follow')!;
     expect(followBtn.getAttribute('aria-pressed')).toBe('true');
 
     // Stops popover
-    const stopsBtn = [...host.querySelectorAll<HTMLButtonElement>('.v1-r3d-btn')].find(b => b.textContent === 'Stops')!;
+    const stopsBtn = [...host.querySelectorAll<HTMLButtonElement>('.r3d-btn')].find(b => b.textContent === 'Stops')!;
     act(() => stopsBtn.click());
-    expect(host.querySelector('.v1-r3d-pop[aria-label="Route stops"]')).not.toBeNull();
+    expect(host.querySelector('.r3d-pop[aria-label="Stops"]')).not.toBeNull();
 
     // Display options popover toggles Top of lift rings
-    const optsBtn = host.querySelector<HTMLButtonElement>('button[aria-label="3D display options"]')!;
+    const optsBtn = host.querySelector<HTMLButtonElement>('button[aria-label="3D display"]')!;
     act(() => optsBtn.click());
-    const pop = host.querySelector('.v1-r3d-pop[aria-label="3D display options"]');
+    const pop = host.querySelector('.r3d-pop[aria-label="3D display"]');
     expect(pop).not.toBeNull();
-    const liftToggle = pop!.querySelector<HTMLButtonElement>('.v1-r3d-toggle')!;
+    const liftToggle = pop!.querySelector<HTMLButtonElement>('.r3d-btn')!;
     expect(liftToggle.textContent).toBe('On');
     act(() => liftToggle.click());
     await vi.waitFor(() => {
@@ -256,12 +261,12 @@ describe('V1 shared @av/route3d view & adapter', () => {
 
     render(<Route3DV1View store={store} commands={{ selectFrameId } as never} onClose={() => {}} />, host);
     await vi.waitFor(() => {
-      expect(host.querySelector('.v1-r3d-console')).not.toBeNull();
+      expect(host.querySelector('.r3d-console')).not.toBeNull();
     });
 
     expect(host.querySelector('.v1-r3d-lack')?.textContent).toBe('Offline');
-    const modeLabels = [...host.querySelectorAll('.v1-r3d-seg button')].map(b => b.textContent);
-    expect(modeLabels).toEqual(['Orbit', 'Launch', 'Aloft']);
+    const modeLabels = [...host.querySelectorAll('.r3d-seg button')].map(b => b.textContent);
+    expect(modeLabels).toEqual(['Orbit', 'Launch', 'Follow']);
   });
 
   it('picks a tapped point or launch and credits heights in V1 Point 3D mode', async () => {
@@ -282,6 +287,36 @@ describe('V1 shared @av/route3d view & adapter', () => {
     expect(pickPoint).toHaveBeenCalledTimes(2);
   });
 
+  it('shows a loading bar until the terrain is drawn', async () => {
+    mockViewer.draws = false;
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    render(<Route3DV1View store={store} commands={{ selectFrameId: vi.fn() } as never} onClose={() => {}} />, host);
+    await vi.waitFor(() => {
+      expect(mockViewer.lastData).not.toBeNull();
+    });
+    expect([Boolean(host.querySelector('.v1-r3d-loading')), Boolean(host.querySelector('.r3d-console'))]).toEqual([true, false]);
+    act(() => mockViewer.lastCallbacks!.onDrawn!());
+    expect([Boolean(host.querySelector('.v1-r3d-loading')), Boolean(host.querySelector('.r3d-console'))]).toEqual([false, true]);
+  });
+
+  it('closes the open popover on Escape and keeps the 3D view', async () => {
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    const onClose = vi.fn();
+    const appKeys = vi.fn();
+    render(<Route3DV1View store={store} commands={{ selectFrameId: vi.fn() } as never} onClose={onClose} />, host);
+    await vi.waitFor(() => {
+      expect(host.querySelector('.r3d-console')).not.toBeNull();
+    });
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="3D display"]')!.click());
+    expect(host.querySelector('.r3d-pop')).not.toBeNull();
+    document.addEventListener('keydown', appKeys);
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    document.removeEventListener('keydown', appKeys);
+    expect([host.querySelector('.r3d-pop'), appKeys.mock.calls.length, onClose.mock.calls.length]).toEqual([null, 0, 0]);
+  });
+
   it('closes with a hint where WebGL fails', async () => {
     mockViewer.failNext = true;
     const store = createPreviewStore(createStartup('', null, false).initial);
@@ -292,6 +327,6 @@ describe('V1 shared @av/route3d view & adapter', () => {
       expect(onClose).toHaveBeenCalledOnce();
     });
     expect(hint).toHaveBeenCalledWith('3D unavailable', 'warn');
-    expect(host.querySelector('.v1-r3d-console')).toBeNull();
+    expect(host.querySelector('.r3d-console')).toBeNull();
   });
 });

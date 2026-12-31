@@ -22,9 +22,13 @@ const filesIn = (folder: string, name: RegExp): readonly string[] =>
     .filter(file => name.test(file) && !file.includes('.test.') && !file.includes('node_modules'))
     .map(file => `${folder}/${file}`);
 const read = (file: string): string => readFileSync(`${ROOT}${file}`, 'utf8');
-const SHEETS = ['apps/web/src/styles', 'apps/web/src/relief', 'packages/sky', 'packages/ui/src/styles'].flatMap(
-  folder => filesIn(folder, /\.css$/)
-);
+const SHEETS = [
+  'apps/web/src/styles',
+  'apps/web/src/relief',
+  'packages/sky',
+  'packages/ui/src/styles',
+  'packages/route3d/src'
+].flatMap(folder => filesIn(folder, /\.css$/));
 const css = new Map(SHEETS.map(file => [file, read(file).replace(/\/\*.*?\*\//gs, '')]));
 
 /** Selectors that consist of a class with attributes or pseudo-classes, so they define the class. */
