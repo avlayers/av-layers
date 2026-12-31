@@ -22,6 +22,7 @@ import { SiteIndexUnavailable } from './site-catalogue.ts';
 import { INSTRUCTIONS } from './instructions.ts';
 import { TIMESTAMP } from './plan.ts';
 import { task } from './task.ts';
+import { usesLinkRun } from './task-link.ts';
 import { reach, suggest } from './xc.ts';
 import { AskError, type Options } from './runs.ts';
 import { ROUTE_UNITS, SEARCH_UNITS, type LaunchClient, UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
@@ -99,14 +100,17 @@ function result(value: object) {
 }
 const failure = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
 
+type PinnedRun = boolean | 'link';
+
 /** An error as the assistant can act on it; every one is logged. A latest run gone means publishing stalls: busy. */
-function explain(error: unknown, pinnedRun: boolean, tool: string): string {
+function explain(error: unknown, pinnedRun: PinnedRun, tool: string): string {
   console.error('MCP tool failed', { tool, error: String(error) });
   if (error instanceof SiteIndexUnavailable) return 'The site catalogue is unavailable. Try again; point needs only coordinates';
   if (error instanceof UpstreamLimitError || error instanceof AreaBusyError || error instanceof AskError) return error.message;
   if (error instanceof CompareDateError) return error.message;
+  if (pinnedRun === 'link' && isGoneRun(error)) return 'The forecast of this link is no longer kept. Call again with model auto, start, speed_kmh and speed_basis';
   if (pinnedRun && isGoneRun(error)) return 'That run is no longer kept. Call again without run to read the latest one';
-  if (isGoneRun(error) || error instanceof UpstreamUnreachableError || error instanceof LedgerUnavailableError || (error instanceof ApiError && (error.status === 408 || error.status === 429 || error.status >= 500))) {
+  if (isGoneRun(error) || (error instanceof DOMException && error.name === 'TimeoutError') || error instanceof UpstreamUnreachableError || error instanceof LedgerUnavailableError || (error instanceof ApiError && (error.status === 408 || error.status === 429 || error.status >= 500))) {
     return 'The forecast service is busy or unreachable. Try again in a minute';
   }
   return 'The forecast could not be read for this request';
@@ -115,7 +119,7 @@ function explain(error: unknown, pinnedRun: boolean, tool: string): string {
 /** The MCP server for one request. Every tool is read-only, so retries and parallel calls are harmless. */
 export function createServer(deps: ToolDeps): McpServer {
   const server = new McpServer({ name: 'av-layers', title: 'AV Layers forecast', version: '1.0.0' }, { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } });
-  const run = async (tool: string, work: (api: LaunchClient) => Promise<object>, pinnedRun = false, units?: number) => {
+  const run = async (tool: string, work: (api: LaunchClient) => Promise<object>, pinnedRun: PinnedRun = false, units?: number) => {
     try {
       const outcome = await deps.gate(work, units, tool);
       return 'refused' in outcome ? failure(outcome.refused) : result(outcome.value);
@@ -126,7 +130,7 @@ export function createServer(deps: ToolDeps): McpServer {
 
   // Route and lined-reach calls may hold up to MAX_PACK_BYTES (16 MiB) of packs, so two leases cap them at two per isolate.
   const PLANNING_MS = 20_000, PLANNING_WAIT_MS = PLANNING_MS - 2_000, ROUTE_LEASES = 2;
-  const planning = (tool: string, signal: AbortSignal, pinnedRun: boolean, work: (api: LaunchClient, options: Options) => Promise<object>, units?: number, leases = 1) =>
+  const planning = (tool: string, signal: AbortSignal, pinnedRun: PinnedRun, work: (api: LaunchClient, options: Options) => Promise<object>, units?: number, leases = 1) =>
     run(tool, api => {
       const options = { appOrigin: deps.appOrigin, now: deps.now, signal: AbortSignal.any([signal, AbortSignal.timeout(PLANNING_MS)]) };
       return slot(options.signal, () => work(api, options), { leases, waitMs: PLANNING_WAIT_MS });
@@ -307,6 +311,6 @@ export function createServer(deps: ToolDeps): McpServer {
       .refine(paired, 'Give speed_kmh and speed_basis together')
       .refine(a => !a.fixed_hour || !(a.speed_kmh || a.pickup || a.land_by), 'Use a timed route for pace, pickup or deadline'),
     annotations: READ_ONLY
-  }, (args, ctx) => planning('route', ctx.mcpReq.signal, !!(args.run || args.url), (api, options) => task(api, args, { ...options, airspaceTag: deps.airspaceTag }), ROUTE_UNITS, ROUTE_LEASES));
+  }, (args, ctx) => planning('route', ctx.mcpReq.signal, args.run ? true : usesLinkRun(args, deps.appOrigin) ? 'link' : false, (api, options) => task(api, args, { ...options, airspaceTag: deps.airspaceTag }), ROUTE_UNITS, ROUTE_LEASES));
   return server;
 }
