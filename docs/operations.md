@@ -218,12 +218,12 @@ own, in the [archive format](data.md#historical-archive-format-windy-av-archive)
 which GitHub often skips.
 
 Each run records new publications, then archives builds within 35 min, those closest to
-expiry first. `summary.json` lists the builds it put off or lost. Days are compacted by the
-hourly runs that start during 06 or 18 UTC, and a missed day waits for the next. To repeat one:
+expiry first. `summary.json` lists the builds it put off or lost.
+
+To run it by hand:
 
 ```sh
-gh workflow run forecast-archive.yml --ref main -f environment=production \
-  -f models=gfs -f compact-date=2026-12-14
+gh workflow run forecast-archive.yml --ref main -f environment=production -f models=gfs
 ```
 
 `-f extract-profiles=true` also keeps native profiles.

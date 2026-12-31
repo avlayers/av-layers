@@ -99,10 +99,9 @@ JSON, most of it compressed with Zstandard; the WRF grids are binary. The manife
 | Points of a build | `runs/{env}/{model}/{buildId}/{generationHash}/` |
 | Native profiles | `profiles/v1/{env}/{model}/{buildId}/gen-{generationHash}/` |
 | Regional WRF grids | `grids/v1/{env}/{model}/{buildId}/`, `assets/{coverage,terrain}/{hash}/` |
-| Compacted days | `compacted/v1/{env}/{model}/{partitionKey}/gen-{compactionId}/` |
 | Places, stations and credits | `rosters/v1/{env}/` |
 | Station observations | `observations/v1/{env}/{YYYY-MM-DD}/{sha256}.json.zst` |
-| Checkpoints of ledger and compaction | `ledger/…/checkpoints/`, `compacted/…/checkpoints/` |
+| Ledger checkpoints | `ledger/…/checkpoints/` |
 
 ## Numeric wind map data
 

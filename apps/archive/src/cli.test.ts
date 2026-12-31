@@ -187,7 +187,7 @@ describe('archive CLI run-cycle summary and permanently_lost gating', () => {
       expect(stepSummary1).toContain('Recoverable: 2 (expiring soon: 1)');
       expect(stepSummary1).toContain('Deferred: 0');
       expect(stepSummary1).toContain('Permanently lost: 0 (newly lost: 0)');
-      expect(stepSummary1).toContain('| gfs | 2 | 0 | 0 | 0 | 0 | 0 | 2 | 1 | 0 | 0 |');
+      expect(stepSummary1).toContain('| gfs | 2 | 0 | 0 | 0 | 0 | 2 | 1 | 0 | 0 |');
 
       // Run 2: buildA expires from live storage before being archived -> newly enters permanently_lost -> exits non-zero!
       await rm(join(liveDir, `builds/gfs/${buildA}/manifest.json`));
@@ -371,12 +371,10 @@ describe('archive CLI strict option parsing before I/O', () => {
     ['restore-grid', ['restore-grid', '--archive', R2_ARCHIVE, '--env', 'production', '--model', 'gfs', '--build', BUILD_ID, '--lat', '-45.2', '--lon', '-119']],
     ['extract-profiles', ['extract-profiles', '--archive', R2_ARCHIVE, '--live', R2_LIVE, '--roster', MISSING_FILE, '--env', 'production', '--model', 'gfs', '--build', BUILD_ID]],
     ['benchmark-profiles', ['benchmark-profiles', '--live', R2_LIVE, '--roster', MISSING_FILE, '--env', 'production', '--model', 'gfs', '--build', BUILD_ID]],
-    ['compact', ['compact', '--archive', R2_ARCHIVE, '--input', MISSING_FILE, '--env', 'production', '--model', 'gfs']],
     ['run-cycle', ['run-cycle', '--live', R2_LIVE, '--archive', R2_ARCHIVE, '--env', 'production']],
     ['eligibility-matrix', ['eligibility-matrix']],
     ['generate-splits', ['generate-splits', '--input', MISSING_FILE]],
     ['inspect-profiles', ['inspect-profiles', '--archive', R2_ARCHIVE, '--manifest', 'profiles/v1/production/gfs/manifest.json']],
-    ['inspect-compacted', ['inspect-compacted', '--archive', R2_ARCHIVE, '--part', 'compacted/part-0.json.zst']],
     ['inspect', ['inspect', '--archive', R2_ARCHIVE, '--points', 'runs/production/gfs/points.json.zst']]
   ];
 
@@ -579,11 +577,6 @@ describe('archive CLI strict option parsing before I/O', () => {
       /Unexpected argument: extra/
     ],
     [
-      'wrong-command --compact-date on extract-profiles',
-      ['extract-profiles', '--archive', R2_ARCHIVE, '--live', R2_LIVE, '--roster', MISSING_FILE, '--env', 'production', '--model', 'gfs', '--build', BUILD_ID, '--compact-date', '2026-12-15'],
-      /extract-profiles does not take --compact-date/
-    ],
-    [
       'wrong-command signed --lon on extract-profiles',
       ['extract-profiles', '--archive', R2_ARCHIVE, '--live', R2_LIVE, '--roster', MISSING_FILE, '--env', 'production', '--model', 'gfs', '--build', BUILD_ID, '--lon', '-119'],
       /extract-profiles does not take --lon/
@@ -609,9 +602,9 @@ describe('archive CLI strict option parsing before I/O', () => {
       /benchmark-profiles does not take --archive/
     ],
     [
-      'wrong-command --part on inspect',
-      ['inspect', '--archive', R2_ARCHIVE, '--points', 'p.zst', '--part', 'c.zst'],
-      /inspect does not take --part/
+      'wrong-command --profiles on inspect',
+      ['inspect', '--archive', R2_ARCHIVE, '--points', 'p.zst', '--profiles', 'c.zst'],
+      /inspect does not take --profiles/
     ],
     [
       'wrong-command --env on gust-study',
@@ -838,7 +831,6 @@ describe('archive CLI strict option parsing before I/O', () => {
         '--archive', archiveDir,
         '--env', 'production',
         '--extract-profiles', 'false',
-        '--auto-compact-yesterday', 'true',
         '--max-duration-seconds', '2100',
         '--summary-path', summaryPath,
         '--models', 'gfs',
