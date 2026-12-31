@@ -78,10 +78,13 @@ Background: [TopoSCALE](https://doi.org/10.5194/gmd-7-387-2014) and a
 
 ## Temperature at launch
 
-[`groundTemp`](../packages/air/src/read/ground.ts) moves the 2 m temperature from the model's ground
-to launch along the free air, and dry adiabatically where launch is lower. A launch more than 1,000 m
-below the model's ground keeps the model's value, and the trigger temperature its distance from it. The Windgram's bottom row and the values line at
-launch show it.
+[`groundAir`](../packages/air/src/read/ground.ts) moves the 2 m temperature from the model's ground
+to launch along the free air, and dry adiabatically where launch is lower. The dew point is the
+profile's at or above the model's ground; below it, the model's 2 m dew point at constant mixing
+ratio, which dry descent keeps ([Stull, Practical Meteorology, eq. 4.4](https://www.eoas.ubc.ca/books/Practical_Meteorology/mse3/Ch04-Moist.pdf#page=9)),
+about 1.8 °C warmer per km. More than 1,000 m below the model's ground both are unknown, and the
+trigger temperature keeps its distance from the model's value. The Windgram's bottom row and the
+values line at launch show them.
 
 The Sounding's trigger temperature is at the same height. Thermals then rise dry adiabatically to
 250 m above launch ([`triggerOf`](../packages/sky/src/paint/column.ts)). It shows at hours without

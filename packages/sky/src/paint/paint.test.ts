@@ -3,7 +3,7 @@ import { DRY_LAPSE_K_PER_KM } from '@av/thermodynamics/constants';
 import { describe, expect, it } from 'vitest';
 import { airWith, EDGES, hill, hour as fairHour, levelsAt } from '../../../air/test/make.ts';
 import { EXAMPLES } from '../../../air/test/skies.ts';
-import { airAt, groundTemp, read, readDay, RULES, type Feature, type Hour } from '@av/air';
+import { airAt, groundAir, read, readDay, RULES, type Feature, type Hour } from '@av/air';
 import { paintColumn, paintDay, paintField, paintNow, paintWind } from '../index.ts';
 import type { Frame } from './day/index.ts';
 import { paintLift } from './lift.ts';
@@ -173,14 +173,14 @@ it('the trigger temperature is that of launch, whatever ground the model has, an
     return paintColumn(read({ ...hour, temp: hour.temp! - cooler, lift: NO_LIFT }), hill(VALLEY, { launch }), frame)
       .trigger!.temp;
   };
-  expect(trigger(VALLEY)).toBeGreaterThan(groundTemp(morning(VALLEY), LAUNCH)!);
+  expect(trigger(VALLEY)).toBeGreaterThan(groundAir(morning(VALLEY), LAUNCH).temp!);
   expect(trigger(1000)).toBeCloseTo(trigger(VALLEY), 0);
   /* below the ground of the model it is on the same dry adiabat as at that ground */
   expect(trigger(1000, 800, 2) - trigger(1000, 1000, 2)).toBeCloseTo((DRY_LAPSE_K_PER_KM * 200) / 1000, 6);
   /* as far from the temperature at launch where that is no longer moved to launch */
   const hour = morning(1700);
   const warming = (launch: number): number =>
-    trigger(1700, launch, 2) - groundTemp({ ...hour, temp: hour.temp! - 2 }, launch)!;
+    trigger(1700, launch, 2) - (groundAir({ ...hour, temp: hour.temp! - 2 }, launch).temp ?? hour.temp! - 2);
   expect(warming(699)).toBeCloseTo(warming(701), 6);
 });
 it('a dew point outside of the sounding is not drawn along its edge', () => {
