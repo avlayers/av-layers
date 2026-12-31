@@ -25,6 +25,12 @@
   --wm-on-lift-4: #15304f;
   --wm-on-lift-5: #ffffff;
   --wm-on-lift-6: #ffffff;
+  --wm-lift-chip-1: #377ab8;
+  --wm-lift-chip-2: #3ec483;
+  --wm-lift-chip-3: #f2c12e;
+  --wm-lift-chip-4: #f58220;
+  --wm-lift-chip-5: #d34247;
+  --wm-lift-chip-6: #b91c5c;
   --wm-lift-top: #15304f;
   --wm-sky-dawn: #f2b27c;
   --wm-sky-night-low: #24405e;
@@ -150,31 +156,37 @@
 [data-lift='1'] {
   --lift: var(--wm-lift-1);
   --on-lift: var(--wm-on-lift-1);
+  --lift-chip: var(--wm-lift-chip-1);
   --lift-text: var(--wm-lift-text-1);
 }
 [data-lift='2'] {
   --lift: var(--wm-lift-2);
   --on-lift: var(--wm-on-lift-2);
+  --lift-chip: var(--wm-lift-chip-2);
   --lift-text: var(--wm-lift-text-2);
 }
 [data-lift='3'] {
   --lift: var(--wm-lift-3);
   --on-lift: var(--wm-on-lift-3);
+  --lift-chip: var(--wm-lift-chip-3);
   --lift-text: var(--wm-lift-text-3);
 }
 [data-lift='4'] {
   --lift: var(--wm-lift-4);
   --on-lift: var(--wm-on-lift-4);
+  --lift-chip: var(--wm-lift-chip-4);
   --lift-text: var(--wm-lift-text-4);
 }
 [data-lift='5'] {
   --lift: var(--wm-lift-5);
   --on-lift: var(--wm-on-lift-5);
+  --lift-chip: var(--wm-lift-chip-5);
   --lift-text: var(--wm-lift-text-5);
 }
 [data-lift='6'] {
   --lift: var(--wm-lift-6);
   --on-lift: var(--wm-on-lift-6);
+  --lift-chip: var(--wm-lift-chip-6);
   --lift-text: var(--wm-lift-text-6);
 }
 [data-zone='ctl'] {
