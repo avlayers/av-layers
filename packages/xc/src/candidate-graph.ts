@@ -115,7 +115,7 @@ export function buildCandidateGraph(
     return en;
   };
   const dngFac = (cell: number, lat: number, lon: number, airMax: number): number => {
-    if (!air?.touchesDanger) return 1;
+    if (!air) return 1;
     let peak = -Infinity;
     for (let k = 0; k < dayF.length; k++) {
       const c = Math.min(ceilM[dayF[k]! * cells + cell]!, airMax);

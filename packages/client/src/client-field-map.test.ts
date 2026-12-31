@@ -23,7 +23,7 @@ function mapData(withFields = true) {
   });
   const wind = windLayout(native.width, native.height, 16, 1), fineCount = windLayout(fine.width, fine.height, 64).count;
   const levels = fieldStrides(native).map(stride => ({ stride }));
-  const descriptor = { version: 5, frame, levels: 1, tileSize: 16, fineTileSize: 64,
+  const descriptor = { version: 6, frame, levels: 1, tileSize: 16, fineTileSize: 64,
     wind: shards(wind.count, wind.chunkBytes), fine: shards(fineCount, 64 * 64 * WIND_FINE_CELL_BYTES),
     lift: liftOverviewStrides(fine).map(stride => ({ stride, shards: shards(liftOverviewLayout(fine, stride).total, 6144) })),
     ...(withFields ? { fields: [{ layer: 'precip-rate', scale: 100, offset: 0, levels, shards: shards(fieldLevelOffsets(native, levels).at(-1)!, FIELD_CHUNK_BYTES) }] } : {}) };

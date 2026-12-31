@@ -1,14 +1,15 @@
 /** Tools for the route, or for the selected place on it. */
 import { format, isIn3d, isWide, S, type Command } from '@av/state';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import { Icon, spoken, Word } from '@av/ui';
 import { useBeat } from '../parts/hooks.ts';
 import { hasSelection } from './commands.ts';
 import { routeSpeedNow } from './flight.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 interface ToolProps {
   readonly act: Command;
-  readonly icon: IconName;
+  readonly icon: IconRef;
   readonly label: string;
   /** Below the icon with labels on. The default is the label. */
   readonly word?: string;
@@ -43,7 +44,7 @@ const PlaceTools = () => (
     <Tool act="route-here" icon="lift" label="Forecast here" word="Forecast" />
     {S.route.selected !== null && <Tool act="route-drop" icon="trash" label="Delete turnpoint" word="Delete" />}
     {S.route.along !== null && S.route.history.length > 0 && <Tool act="route-undo" icon="undo" label="Undo" />}
-    <Tool act="route-pick:" icon="check" label="Done" />
+    <Tool act="route-pick:" icon={paneIcons.check} label="Done" />
   </div>
 );
 export function Tools() {
@@ -52,12 +53,12 @@ export function Tools() {
   if (hasSelection()) return isIn3d() && S.play ? null : <PlaceTools />;
   return (
     <div class="route-tools">
-      <Tool act="route-speed:-1" icon="minus" label="Slower" />
+      <Tool act="route-speed:-1" icon={paneIcons.minus} label="Slower" />
       <SpeedButton />
       <Tool act="route-speed:1" icon="plus" label="Faster" />
       <Tool act="route-undo" icon="undo" label="Undo" disabled={!S.route.history.length} />
       <Tool act="route-loop" icon="loop" label="Return to start" word="Return" disabled={S.route.points.length < 3} />
-      <Tool act="route-turn" icon="swap" label="Reverse" />
+      <Tool act="route-turn" icon={paneIcons.swap} label="Reverse" />
       <Tool act="route-clear" icon="trash" label="Clear" />
     </div>
   );

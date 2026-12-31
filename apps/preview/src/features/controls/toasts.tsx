@@ -5,7 +5,7 @@ import { online } from '../../platform/network';
 import type { PreviewStore } from '../../stores/app-store';
 import { useSelect } from '../../stores/use-select';
 import { Glyph } from '../../ui/glyphs';
-import { overlayTileError, toastList } from './notices-model';
+import { modelSwitchNotice, overlayTileError, toastList } from './notices-model';
 
 /** Every notice as a toast in one stack under the top bar. */
 export function Toasts({ store, commands, children }: { store: PreviewStore; commands: PreviewCommands; children?: ComponentChildren }) {
@@ -24,6 +24,7 @@ export function Toasts({ store, commands, children }: { store: PreviewStore; com
       error: notices.error,
       errorLink: notices.errorLink,
       tileError: overlayTileError(store.view),
+      switching: modelSwitchNotice(store.view.forecast.value),
       location: store.view.location.value,
       isOnline: online.value
     };
@@ -31,7 +32,7 @@ export function Toasts({ store, commands, children }: { store: PreviewStore; com
   return (
     <div id="toasts" class="toasts">
       {children}
-      {toastList(snap, snap.tileError, snap.location, fixture !== null, snap.isOnline).map(toast => (
+      {toastList(snap, snap.tileError, snap.switching, snap.location, fixture !== null, snap.isOnline).map(toast => (
         <p key={toast.id ?? 'fixture'} id={toast.id} class="toast glass" data-tone={toast.tone} role={toast.tone === 'error' ? 'alert' : 'status'} hidden={!toast.text} title={toast.title || undefined}>
           <Glyph id={toast.tone} class="toast-glyph" width={16} height={16} />
           <span class="toast-text">

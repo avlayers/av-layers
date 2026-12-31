@@ -10,6 +10,7 @@ import { ClimbRate } from '../../parts/Climb.tsx';
 import { flownPath } from '../../route/way.ts';
 import { Art, Line, Sign, Text } from '../parts.tsx';
 import { BAR, CALLS, NUMBERS, ON_MAP, WARNINGS, type NumberId } from '../words.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 const Call = ({ kind, isSoft }: { readonly kind: MarkKind; readonly isSoft?: boolean }) => (
   <Svg of={markSvg(kind, 'lg', { soft: isSoft })} />
@@ -87,7 +88,7 @@ const SIGNS: Readonly<Record<NumberId, ComponentType>> = {
   base: () => <Art w={40} h={26} of={shapes.cloud(20, 22, 32, 15, { seed: 3 })} />,
   freeze: () => <Art w={30} h={30} from={[-15, -15]} of={shapes.flake(0, 0, 11)} />,
   get: () => <Art w={40} h={30} from={[-20, -20]} of={wing(1.7)} />,
-  need: () => <Sign id="flag" />,
+  need: () => <Sign id={paneIcons.flag} />,
   tight: () => <b class="guide-number">130</b>,
   flown: () => <Art w={64} h={30} of={path('route-line', CLIMBS)} />,
   along: () => <b class="guide-number">−3</b>,

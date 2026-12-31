@@ -76,7 +76,7 @@ export function resolveOriginAir(
       : rawGnd;
   } else gnd = Number.isFinite(gC) ? Math.round(gC) : null;
   const lGnd = gnd ?? FALLBACK_GROUND_M, airMax = air ? air.maxAltitudeM(lat, lon, lGnd) : Infinity, minClr = Math.max(MIN_LAUNCH_CLEARANCE_M, polar.minClearanceM);
-  const carveoutFlank = Number.isFinite(airMax) && airMax >= lGnd + minClr && airMax < cC + minClr && Boolean(air?.hasFreeCarveout?.(lat, lon, lGnd));
+  const carveoutFlank = Number.isFinite(airMax) && airMax >= lGnd + minClr && airMax < cC + minClr && Boolean(air?.hasFreeCarveout(lat, lon, lGnd));
   let flank = carveoutFlank, safeExitMask = carveoutFlank ? 0xff : 0;
   let effCrest = carveoutFlank ? Math.min(cC, Math.max(lGnd, Number.isFinite(gC) ? gC : lGnd)) : cC;
   if (!carveoutFlank && cov[cell] === 1 && airMax >= lGnd + minClr && cC - lGnd >= STEEP_FLANK_M) {
@@ -177,7 +177,7 @@ export function prepareLaunch(
     let windHaz = false, tMs = depMs, altM = lGnd;
     const done = (readyMs: number, topAltM: number) => ({
       readyMs, topAltM, minClearM: topAltM - oCrest, windHaz,
-      danger: Boolean(air && !air.empty && air.touchesDanger?.(oTp.lat, oTp.lon, lGnd, lGnd, topAltM))
+      danger: Boolean(air && !air.empty && air.touchesDanger(oTp.lat, oTp.lon, lGnd, lGnd, topAltM))
     });
     for (let g = 0; g < MAX_CLIMB_OUT_STEPS; g++) {
       if (tMs > sunsetMs) return null;
@@ -394,7 +394,7 @@ export function createChainEvaluator(
     if (shelfGlide) return null;
     if (isGoal && v && legAir) {
       const g = Number.isFinite(gM[endCell]!) ? gM[endCell]! : crM[endCell]!;
-      if (air!.touchesDanger?.(vv.tp.lat, vv.tp.lon, g, g, altM)) dngM += LAUNCH_WEIGHT_M;
+      if (air!.touchesDanger(vv.tp.lat, vv.tp.lon, g, g, altM)) dngM += LAUNCH_WEIGHT_M;
     }
     return { arr: tMs, alt: altM, clr: minClear < UNSET_CLEARANCE_M ? Math.round(minClear) : FALLBACK_CLEARANCE_M, clW: clSum, whM: whDist, dangerM: dngM, dist: distM, clip: clipped };
   };

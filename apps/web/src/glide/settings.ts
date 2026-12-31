@@ -2,15 +2,16 @@
 import { compact, GLIDE_RANGES, WING_RANGES, type ValueRange } from '@av/pilot';
 import { clamp, stepped } from '@av/air/math';
 import { define, format, glideWing, named, render, S, type GlideSettings } from '@av/state';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import { DIAL_PX, inSteps, slider } from '../dom/touch.ts';
 import { glideStart } from './start.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 export const DIAL_IDS = ['ratio', 'speed', 'sink', 'startHeight', 'goalHeight'] as const;
 export type DialId = (typeof DIAL_IDS)[number];
 interface Dial {
   /** On the dial. A long press shows the name, and labels the short one. */
-  readonly icon: IconName;
+  readonly icon: IconRef;
   readonly short: string;
   readonly name: string;
   readonly range: ValueRange;
@@ -55,7 +56,7 @@ export const DIALS: Readonly<Record<DialId, Dial>> = {
     say: () => [`${glideWing(S).ratio}:1`, '']
   },
   speed: {
-    icon: 'gauge',
+    icon: paneIcons.gauge,
     short: 'Speed',
     name: 'Airspeed',
     range: WING_RANGES.speed,
@@ -88,7 +89,7 @@ export const DIALS: Readonly<Record<DialId, Dial>> = {
     }
   },
   goalHeight: {
-    icon: 'flag',
+    icon: paneIcons.flag,
     short: 'Arrival',
     name: 'Minimum arrival height',
     range: GLIDE_RANGES.goal,

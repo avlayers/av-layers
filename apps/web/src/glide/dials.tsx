@@ -1,11 +1,12 @@
 /** The settings of a glide as dials, dragged sideways or tapped at the ends. */
 import { asSlider } from '@av/sky/svg';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import { Icon, Word } from '@av/ui';
 import { DIAL_IDS, DIALS, type DialId } from './settings.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 interface FaceProps {
-  readonly icon: IconName;
+  readonly icon: IconRef;
   readonly name: string;
   readonly value: string;
   readonly unit: string;
@@ -34,11 +35,11 @@ function DialView({ id }: { readonly id: DialId }) {
       {...asSlider({ label: name, now: Math.round(value() * 10) / 10, range, text: `${words} ${unit}` })}
     >
       <button data-act={`dial:${id},-1`} data-hold={name} aria-label={`${name}: less`} tabIndex={-1}>
-        <Icon id="prev" size="xs" />
+        <Icon id={paneIcons.prev} size="xs" />
       </button>
       <Face icon={icon} name={short} value={words} unit={unit} />
       <button data-act={`dial:${id},1`} data-hold={name} aria-label={`${name}: more`} tabIndex={-1}>
-        <Icon id="next" size="xs" />
+        <Icon id={paneIcons.next} size="xs" />
       </button>
     </div>
   );

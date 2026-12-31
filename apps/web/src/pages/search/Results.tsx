@@ -2,15 +2,16 @@
 import { valueOf, type Found } from '@av/feed';
 import { WAITING, xy, type Spot } from '@av/pilot';
 import { assessAll, format, launchAt, markOf, positionNow, timeText, type Assessment } from '@av/state';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import { Icon, Mark } from '@av/ui';
 import { mapHour } from '../../map/tools.ts';
 import type { Result } from './found.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
-const ICONS: Readonly<Record<Found['kind'], IconName>> = {
-  launch: 'flag',
-  town: 'home',
-  summit: 'pyramid',
+const ICONS: Readonly<Record<Found['kind'], IconRef>> = {
+  launch: paneIcons.flag,
+  town: paneIcons.home,
+  summit: paneIcons.pyramid,
   spot: 'pin'
 };
 /** The launch of a result; null while the map around it is loading. */

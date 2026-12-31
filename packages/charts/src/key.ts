@@ -92,7 +92,7 @@ function filled(pattern: (id: string, gap: number) => string, gap: number): stri
 /** The top of the lift has the colour of the lift below it. */
 const LIFTED: readonly string[] = ['lift-edge', 'dry-top'];
 export function lineSample(name: string): string {
-  const lift = LIFTED.includes(name) ? rect('climb-chip', { y: 7, width: 40, height: 7 }, { lift: liftStep(0) }) : '';
+  const lift = LIFTED.includes(name) ? rect('climb-band', { y: 7, width: 40, height: 7 }, { lift: liftStep(0) }) : '';
   return sample(40, 14, lift + path(name, 'M2 7H38', name === 'inversion' ? { strength: 1 } : {}));
 }
 const STRONG = { speed: 9, from: 250 };

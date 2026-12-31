@@ -1,21 +1,11 @@
-import { publishedStar } from '~tests/legacy-stars.js';
 import { expect, it } from 'vitest';
-import { createWholeDomainDescriptors, LEGACY_STARS } from './descriptors.js';
+import { createWholeDomainDescriptors } from './descriptors.js';
 import { cloudBandTops, lowCloudBandTop, renderedLayers } from './layers.js';
 import { weatherFieldDefinition } from './field-definitions.js';
 import { methodDescriptorSchema } from './method-schemas.js';
 import { getProduct, PRODUCTS } from './products.js';
 
 const starModels = ['gfs', 'icon', 'hrdps'] as const;
-
-it.each(LEGACY_STARS)('regenerates the published star descriptors for %s', generation => {
-  for (const model of starModels) {
-    const { layers, methods } = createWholeDomainDescriptors(getProduct(model)!, { legacyStar: generation });
-    const rating = layers['star-rating']!;
-    expect({ layers: { 'star-rating': rating, 'star-rating-reason': layers['star-rating-reason'] }, method: methods[rating.methodId] }, model)
-      .toEqual(publishedStar(model, generation));
-  }
-});
 
 it('publishes the current star method for each vertical coordinate', () => {
   for (const model of starModels) {
@@ -87,11 +77,6 @@ it('gives the storm level the most-unstable CAPE and lightning inputs each produ
   expect(rrfsCurrent.layers['storm-level']!.methodId).toBe('native-storm-level-v2');
   expect(rrfsCurrent.methods['native-storm-level-v2']!.parameters).toMatchObject({ dryLtngMinimum: 0.015, dryCapeJkg: 400 });
   expect(rrfsCurrent.methods[rrfsCurrent.layers['star-rating']!.methodId]!.requiredInputs).toContain('lightningThreat');
-  const rrfsLegacy = createWholeDomainDescriptors(getProduct('rrfs')!, { legacyStar: 'v16', legacyStormLevel: 'v1' });
-  expect(rrfsLegacy.layers['storm-level']!.methodId).toBe('native-storm-level-v1');
-  expect(rrfsLegacy.methods['native-storm-level-v1']!.parameters).not.toHaveProperty('dryLtngMinimum');
-  expect(rrfsLegacy.methods['native-storm-level-v1']!.parameters).not.toHaveProperty('dryCapeJkg');
-  expect(rrfsLegacy.methods[rrfsLegacy.layers['star-rating']!.methodId]!.requiredInputs).not.toContain('lightningThreat');
 });
 
 it('admits a build published before the storm level against today\'s descriptors', () => {

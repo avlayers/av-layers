@@ -15,36 +15,34 @@ import { bracket, RouteWinds } from './route-winds';
 const DIGEST = 'a'.repeat(64);
 const GRID: RegularLatLonGrid = { kind: 'regular-latlon', width: 16, height: 16, lon0: 5, lat0: 45, dx: 0.25, dy: 0.25, earthRadiusM: 6371000, wrapLongitude: false };
 
-function makeBuild(withOverviewTerrain: boolean, version: 5 | 6 = 5) {
+function makeBuild() {
   const wind = windLayout(GRID.width, GRID.height, 16, 2), fine = windLayout(GRID.width, GRID.height, 64);
   const overview = overviewStrides(GRID).map(stride => {
-    const layout = windOverviewLayout(GRID, stride, version);
+    const layout = windOverviewLayout(GRID, stride);
     return { stride, shards: [{ sha256: DIGEST, indexSha256: DIGEST, count: layout.count, bytes: layout.count * layout.chunkBytes }] };
   });
   const lift = liftOverviewStrides(GRID).map(stride => {
     const layout = liftOverviewLayout(GRID, stride);
     return { stride, shards: [{ sha256: DIGEST, indexSha256: DIGEST, count: layout.count, bytes: layout.count * LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES }] };
   });
-  const fields = withOverviewTerrain
-    ? [{
-        layer: OVERVIEW_TERRAIN_FIELD,
-        scale: OVERVIEW_TERRAIN_ENCODING.scale,
-        offset: OVERVIEW_TERRAIN_ENCODING.offset,
-        levels: fieldStrides(GRID).map(stride => ({ stride })),
-        shards: [{ sha256: DIGEST, indexSha256: DIGEST, count: fieldStrides(GRID).length, bytes: fieldStrides(GRID).length * FIELD_CHUNK_BYTES }]
-      }]
-    : undefined;
+  const fields = [{
+    layer: OVERVIEW_TERRAIN_FIELD,
+    scale: OVERVIEW_TERRAIN_ENCODING.scale,
+    offset: OVERVIEW_TERRAIN_ENCODING.offset,
+    levels: fieldStrides(GRID).map(stride => ({ stride })),
+    shards: [{ sha256: DIGEST, indexSha256: DIGEST, count: fieldStrides(GRID).length, bytes: fieldStrides(GRID).length * FIELD_CHUNK_BYTES }]
+  }];
   const descriptor: WindFrame = {
-    version, frame: 'f001', levels: 2, tileSize: 16, fineTileSize: 64,
+    version: 6, frame: 'f001', levels: 2, tileSize: 16, fineTileSize: 64,
     wind: [{ sha256: DIGEST, indexSha256: DIGEST, count: wind.count, bytes: wind.count * wind.chunkBytes }],
     fine: [{ sha256: DIGEST, indexSha256: DIGEST, count: fine.count, bytes: fine.count * 64 * 64 * WIND_FINE_CELL_BYTES }],
-    overview, lift, ...(fields ? { fields } : {})
+    overview, lift, fields
   };
   const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
   const build = {
     expiresAtMs: Date.parse(expiresAt),
     manifest: {
-      model: 'icon-eu', buildId: withOverviewTerrain ? 'b-terrain' : 'b-legacy', expiresAt,
+      model: 'icon-eu', buildId: 'b-terrain', expiresAt,
       mapData: { bytes: 128, sha256: DIGEST },
       frames: [{ id: 'f001' }],
       surfaces: [{ kind: 'native', grid: GRID }, { kind: 'fine', grid: GRID }],
@@ -103,62 +101,16 @@ function makeFetch(descriptor: WindFrame, overviewTerrainM: number) {
 
 describe('route winds', () => {
   it('reads between the published heights, exact at the lowest, and null below lowest or above highest', () => {
-    expect(bracket(WIND_HEIGHTS[0] - 1)).toBeNull();
-    expect(bracket(-300)).toBeNull();
-    expect(bracket(WIND_HEIGHTS[0])).toEqual({ low: WIND_HEIGHTS[0], high: WIND_HEIGHTS[0], t: 0 });
-    expect(bracket(300)).toEqual({ low: 250, high: 500, t: 0.2 });
-    expect(bracket(WIND_HEIGHTS.at(-1)!)).toMatchObject({ high: WIND_HEIGHTS.at(-1) });
-    expect(bracket(WIND_HEIGHTS.at(-1)! + 1)).toBeNull();
+    expect(bracket(WIND_HEIGHTS[0] - 1, WIND_HEIGHTS)).toBeNull();
+    expect(bracket(-300, WIND_HEIGHTS)).toBeNull();
+    expect(bracket(WIND_HEIGHTS[0], WIND_HEIGHTS)).toEqual({ low: WIND_HEIGHTS[0], high: WIND_HEIGHTS[0], t: 0 });
+    expect(bracket(300, WIND_HEIGHTS)).toEqual({ low: 250, high: 500, t: 0.2 });
+    expect(bracket(WIND_HEIGHTS.at(-1)!, WIND_HEIGHTS)).toMatchObject({ high: WIND_HEIGHTS.at(-1) });
+    expect(bracket(WIND_HEIGHTS.at(-1)! + 1, WIND_HEIGHTS)).toBeNull();
   });
 
-  it('indexes overview WIND_HEIGHTS against overview terrain rather than fine DEM ground while keeping fine ground clearance', async () => {
-    const { build, descriptor } = makeBuild(true);
-    const { fetchImpl, requested } = makeFetch(descriptor, 1800);
-    const reader = new RouteWinds('https://api.test', new WindDataCache(), fetchImpl);
-    const samples: RouteSample[] = [
-      // Valley point (fine DEM 800 m vs overview terrain 1800 m: +1,000 m offset)
-      { atM: 0, lat: 46.5, lon: 6.5, frame: 'f001', leg: 0, etaMs: 0 },
-      // Peak point (fine DEM 2800 m vs overview terrain 1800 m: -1,000 m offset)
-      { atM: 10000, lat: 46.75, lon: 6.75, frame: 'f001', leg: 0, etaMs: 0 }
-    ];
-    const groundM = (atM: number) => atM === 0 ? 800 : 2800;
-    const winds = await reader.read(build, samples, groundM, [1500, 2050, 2830, 3000], new AbortController().signal);
-    const byPoint = (atM: number) => winds.filter(w => w.atM === atM).map(w => ({ heightM: w.heightM, mps: Number(w.mps.toFixed(2)) }));
-
-    // Valley (fine 800 m, overview 1800 m):
-    // - 1500 m MSL is below overview terrain + 20 m -> skipped (no underground barb).
-    // - 2050 m MSL -> 250 m above overview terrain -> u = 2.5 m/s (NOT 12.5 m/s from fine ground).
-    // - 2830 m MSL -> 1030 m above overview terrain -> u = 10.3 m/s.
-    // - 3000 m MSL -> 1200 m above overview terrain -> u = 12.0 m/s.
-    expect(byPoint(0)).toEqual([
-      { heightM: 2050, mps: 2.5 },
-      { heightM: 2830, mps: 10.3 },
-      { heightM: 3000, mps: 12 }
-    ]);
-
-    // Peak (fine 2800 m, overview 1800 m):
-    // - 1500, 2050, 2830 m MSL are within MIN_AGL_M (60 m) of fine ground 2800 m -> skipped.
-    // - 3000 m MSL -> 1200 m above overview terrain -> u = 12.0 m/s (NOT 2.0 m/s from fine ground).
-    expect(byPoint(10000)).toEqual([{ heightM: 3000, mps: 12 }]);
-    expect(requested.some(url => url.includes(`/field-${OVERVIEW_TERRAIN_FIELD}/`))).toBe(true);
-  });
-
-  it('keeps retained builds without overview-terrain-m readable by falling back to fine ground', async () => {
-    const { build, descriptor } = makeBuild(false);
-    const { fetchImpl, requested } = makeFetch(descriptor, 1800);
-    const reader = new RouteWinds('https://api.test', new WindDataCache(), fetchImpl);
-    const samples: RouteSample[] = [{ atM: 0, lat: 46.5, lon: 6.5, frame: 'f001', leg: 0, etaMs: 0 }];
-    const winds = await reader.read(build, samples, () => 800, [2050], new AbortController().signal);
-
-    // Without overview-terrain-m, falls back to fine ground 800 m -> 2050 - 800 = 1250 m -> u = 12.5 m/s.
-    expect(winds).toHaveLength(1);
-    expect(winds[0]!.heightM).toBe(2050);
-    expect(winds[0]!.mps).toBeCloseTo(12.5, 2);
-    expect(requested.some(url => url.includes(`/field-${OVERVIEW_TERRAIN_FIELD}/`))).toBe(false);
-  });
-
-  it('reads route winds directly from v6 MSL overview modes without fetching overview-terrain-m', async () => {
-    const { build, descriptor } = makeBuild(true, 6);
+  it('reads route winds directly from MSL overview modes without fetching overview-terrain-m', async () => {
+    const { build, descriptor } = makeBuild();
     const { fetchImpl, requested } = makeFetch(descriptor, 1800);
     const reader = new RouteWinds('https://api.test', new WindDataCache(), fetchImpl);
     const samples: RouteSample[] = [
@@ -169,7 +121,7 @@ describe('route winds', () => {
     const winds = await reader.read(build, samples, groundM, [1500, 2050, 2830, 5000], new AbortController().signal);
     const byPoint = (atM: number) => winds.filter(w => w.atM === atM).map(w => ({ heightM: w.heightM, mps: Number(w.mps.toFixed(2)) }));
 
-    // Valley (fine DEM 800 m, coarse terrain 1800 m): v6 constant-MSL overview reads open valley air at 1500 m MSL
+    // Valley (fine DEM 800 m, coarse terrain 1800 m): the constant-MSL overview reads open valley air at 1500 m MSL
     // and true un-shifted 2050/2830/5000 m MSL without coarse-terrain distortion or 4000 m AGL cap.
     expect(byPoint(0)).toEqual([
       { heightM: 1500, mps: 15 },

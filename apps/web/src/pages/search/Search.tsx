@@ -7,6 +7,7 @@ import './commands.ts';
 import { placeIn } from './coords.ts';
 import { findsSummits, foundNow, goTo } from './found.ts';
 import { Results } from './Results.tsx';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 const Field = () => (
   <header class="page-head">
@@ -32,7 +33,7 @@ const Field = () => (
 const NoneFound = () => (
   <div class="empty">
     <p>Nothing found</p>
-    {!findsSummits() && <Blank icon="pyramid" label="Summits: no data" />}
+    {!findsSummits() && <Blank icon={paneIcons.pyramid} label="Summits: no data" />}
     <Button act="search:" label="Clear">
       Clear
     </Button>

@@ -36,6 +36,7 @@ import { WavePage } from './wave/WavePage.tsx';
 import { RouteValues } from './Values.tsx';
 import { asWing } from './wing.ts';
 import { XcWait } from './XcWait.tsx';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 interface PageProps {
   /** Null while the ground or the forecast is loading. */
@@ -118,7 +119,7 @@ function NoLine() {
         title={title}
         sub={
           drawing ? (
-            <Sign icon="edit" name="Draw the line on the map" />
+            <Sign icon={paneIcons.edit} name="Draw the line on the map" />
           ) : (
             <TapHint
               {...(inView && (open !== 'xc' || S.route.given)
@@ -128,7 +129,7 @@ function NoLine() {
           )
         }
       >
-        <IconButton act="route-draw" icon="edit" label="Freehand" pressed={drawing} />
+        <IconButton act="route-draw" icon={paneIcons.edit} label="Freehand" pressed={drawing} />
         {history.length > 0 && <IconButton act="route-undo" icon="undo" label="Undo" />}
       </Head>
       <Section of={NO_LINE_TABS} open={open} />
@@ -186,9 +187,14 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
         pressed={!!kept}
         filled={!!kept}
       />
-      <IconButton act="show:share" icon="share" label="Share" />
+      <IconButton act="show:share" icon={paneIcons.share} label="Share" />
       {!isWide() && (
-        <IconButton act={more} icon={isOpen ? 'down' : 'chart'} label={isOpen ? 'Collapse' : 'Legs'} bold={isOpen} />
+        <IconButton
+          act={more}
+          icon={isOpen ? paneIcons.down : paneIcons.chart}
+          label={isOpen ? 'Collapse' : 'Legs'}
+          bold={isOpen}
+        />
       )}
     </Head>
   );

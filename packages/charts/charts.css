@@ -5,7 +5,7 @@
 @layer drawing {
   /* ---- above and below the weather of a day ---- */
   .climb-chip {
-    fill: var(--lift);
+    fill: var(--lift-chip);
   }
   .climb-number {
     fill: var(--on-lift);

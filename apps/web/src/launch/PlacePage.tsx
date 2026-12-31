@@ -5,10 +5,11 @@ import { rose } from '@av/sky';
 import { drawing, words } from '@av/sky/svg';
 import { sunriseSunsetInRange } from '@av/solar';
 import { assess, clockNow, dayOf, format, momentText, runAt, S } from '@av/state';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
 import { directions } from '../places/elsewhere.ts';
 import { Tile } from './Tile.tsx';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 /* ---- the compass ---- */
 const SIZE = 112;
@@ -34,7 +35,7 @@ function compass(spot: Spot): string {
 
 /* ---- parts ---- */
 interface FactProps {
-  readonly icon: IconName;
+  readonly icon: IconRef;
   readonly name: string;
   /** Null: not known. */
   readonly value: string | null;
@@ -57,7 +58,7 @@ function SunFact({ spot }: { readonly spot: Spot }) {
   const midnight = dayOf(S.t) * 24;
   const sun = sunriseSunsetInRange(spot.lat, spot.lon, clock.ms(midnight), clock.ms(midnight + 24));
   const at = (ms: number): string => format().clock(clock.t(ms));
-  return <Fact icon="sun" name="Sunrise and sunset" value={sun && `${at(sun.sunrise)}–${at(sun.sunset)}`} />;
+  return <Fact icon={paneIcons.sun} name="Sunrise and sunset" value={sun && `${at(sun.sunrise)}–${at(sun.sunset)}`} />;
 }
 function SourceFact({ spot }: { readonly spot: Spot }) {
   const run = runAt(spot, S.t);
@@ -82,7 +83,7 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
       </div>
       <div class="tiles">
         <Tile icon="route" label="Route" name="Plan a route from here" act="route-from" />
-        <Tile icon="car" label="Directions" name="Directions to the launch" href={directions(spot.at)} />
+        <Tile icon={paneIcons.car} label="Directions" name="Directions to the launch" href={directions(spot.at)} />
         {page && <Tile icon="globe" label="Site info" name="ParaglidingEarth: rules, access, contacts" href={page} />}
         <Tile
           icon="copy"

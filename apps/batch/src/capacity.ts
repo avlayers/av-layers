@@ -4,7 +4,6 @@ import { CELL_BYTES, LAYERS, MAX_GRID_CELLS, MAX_RETAINED_BUILDS, sameGrid, RETE
 /** Admission budgets, not predictions about an unknown runner or upstream service. */
 export const BUILD_BUDGETS = {
   gridCells: MAX_GRID_CELLS,
-  tiles: 5_000_000,
   samplePackBytes: 256 * 1024 * 1024,
   numericBytes: 128 * 1024 ** 3,
   elapsedMs: 180 * MINUTE_MS,
@@ -73,19 +72,6 @@ export function assertForecastInputs(mask: CoverageMask, product: ProductDefinit
   if (mask.grid.width * mask.grid.height > BUILD_BUDGETS.gridCells) throw new Error('Grid-cell budget exceeded');
 }
 
-/** Sums native and fine tiles over one renderer record or its `shards`; throws on a missing or invalid count. */
-export function rendererTotals(renderer: unknown) {
-  const shards: unknown = renderer && typeof renderer === 'object' && 'shards' in renderer ? renderer.shards : [renderer];
-  if (!Array.isArray(shards) || !shards.length) throw new Error('Missing renderer metrics');
-  const result = { native: { tiles: 0 }, fine: { tiles: 0 } };
-  for (const shard of shards as (Partial<Record<'native' | 'fine', { tiles?: unknown }>> | null)[]) for (const kind of ['native', 'fine'] as const) {
-    const count = shard?.[kind]?.tiles;
-    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error('Invalid renderer tile count');
-    result[kind].tiles += count;
-  }
-  return result;
-}
-
 /** Check observed build resources before publication. */
 export function checkPerformance(manifest: ManifestV5) {
   const failures: string[] = [];
@@ -95,15 +81,6 @@ export function checkPerformance(manifest: ManifestV5) {
     return value;
   };
   const elapsedMs = metric('elapsedMs'), peakRssBytes = metric('peakRssBytes');
-  let tiles = NaN;
-  try {
-    const totals = rendererTotals(manifest.metrics.renderer);
-    tiles = totals.native.tiles + totals.fine.tiles;
-  } catch { /* reported below */ }
-  if (!Number.isSafeInteger(tiles) || tiles < manifest.artifacts.length) failures.push('missing or invalid renderer tile counts');
-  const capacity = manifest.metrics.capacity;
-  if (capacity && typeof capacity === 'object' && 'tiles' in capacity &&
-      (!Number.isSafeInteger(capacity.tiles) || capacity.tiles !== tiles)) failures.push('rendered tile count differs from admitted coverage');
   let samplePackBytes = 0, emittedSampleBytes = 0, profileBytes = 0, gridCells = 0, fineGridCells = 0;
   for (const surface of manifest.surfaces) {
     const cells = surface.grid.width * surface.grid.height;
@@ -128,8 +105,8 @@ export function checkPerformance(manifest: ManifestV5) {
   }
   const numericBytes = emittedSampleBytes + profileBytes;
   if (!Number.isSafeInteger(numericBytes)) failures.push('unsafe v5 numeric bytes');
-  const observed = { elapsedMs, peakRssBytes, tiles, samplePackBytes, emittedSampleBytes, profileBytes, numericBytes, gridCells, fineGridCells };
-  for (const key of ['gridCells', 'tiles', 'elapsedMs', 'peakRssBytes', 'numericBytes'] as const) {
+  const observed = { elapsedMs, peakRssBytes, samplePackBytes, emittedSampleBytes, profileBytes, numericBytes, gridCells, fineGridCells };
+  for (const key of ['gridCells', 'elapsedMs', 'peakRssBytes', 'numericBytes'] as const) {
     if (observed[key] > BUILD_BUDGETS[key]) failures.push(`${key}: ${observed[key]} exceeds ${BUILD_BUDGETS[key]}`);
   }
   return { version: 1, buildId: manifest.buildId, cycle: manifest.cycle, observed, budgets: { ...BUILD_BUDGETS, samplePackBytes: MAX_V5_SHARD_BYTES }, passed: failures.length === 0, failures };

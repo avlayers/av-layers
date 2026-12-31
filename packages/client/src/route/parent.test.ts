@@ -58,11 +58,13 @@ describe('readParent', () => {
     samples.mockResolvedValueOnce(page).mockImplementationOnce(() => {
       started.resolve();
       return stalled.promise;
-    });
+    }).mockImplementationOnce(() => stalled.promise);
     const points = Array.from({ length: 5 }, (_, i) => ({ ...point, lat: point.lat + i }));
     const invalidate = vi.fn(), onIncomplete = vi.fn();
     const pending = readParent(api, child, points, active.signal, invalidate, undefined, onIncomplete);
     await started.promise;
+    // All pages start together: the first page's answer lands before the deadline.
+    await new Promise(resolve => setTimeout(resolve));
     const io = vi.mocked(api.latest).mock.calls[0]![1]!.signal!;
     expect(timeout).toHaveBeenCalledExactlyOnceWith(3_000);
     expect(latest).toHaveBeenCalledWith('rrfs', expect.objectContaining({ signal: io }));
@@ -74,7 +76,7 @@ describe('readParent', () => {
     expect(active.signal.aborted).toBe(false);
     expect(result.map(r => r.state)).toEqual(['warning', 'warning', 'unknown', 'unknown', 'unknown']);
     expect(onIncomplete).toHaveBeenCalledOnce();
-    expect(samples).toHaveBeenCalledTimes(2);
+    expect(samples).toHaveBeenCalledTimes(3);
     stalled.resolve(page);
     await api.catalog();
     expect(result[2]?.state).toBe('unknown');
@@ -143,10 +145,36 @@ describe('readParent', () => {
   it('drops earlier route pages when the parent is withdrawn during a batch', async () => {
     const { api, child, samples } = rollback();
     const page = { points: [0, 1].map(index => ({ index, sample: { frames: [clear] } })) };
-    samples.mockResolvedValueOnce(page).mockImplementationOnce(async () => { await api.catalog(); return page; });
-    const points = Array.from({ length: 5 }, (_, i) => ({ ...point, lat: point.lat + i }));
+    // The first four pages learn of the rollback; the fifth is never sent.
+    samples.mockImplementation(async () => { await api.catalog(); return page; });
+    const points = Array.from({ length: 10 }, (_, i) => ({ ...point, lat: point.lat + i }));
     expect((await readParent(api, child, points, signal)).map(r => r.state)).toEqual(points.map(() => 'unknown'));
-    expect(samples).toHaveBeenCalledTimes(2);
+    expect(samples).toHaveBeenCalledTimes(4);
+  });
+
+  it('reads six slow pages within the deadline, four at a time', async () => {
+    vi.useFakeTimers();
+    const { api, child, samples } = setup();
+    const expiry = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementationOnce(ms => { setTimeout(() => expiry.abort(), ms); return expiry.signal; });
+    let open = 0, most = 0;
+    samples.mockImplementation(((_: PinnedBuild, { points }: { points: unknown[] }) => {
+      most = Math.max(most, ++open);
+      return new Promise(resolve => setTimeout(() => {
+        open--;
+        resolve({ points: points.map((_, index) => ({ index, sample: { frames: [wind] } })) });
+      }, 600));
+    }) as never);
+    const points = Array.from({ length: 12 }, (_, i) => ({ ...point, lat: point.lat + i / 10 }));
+    const onIncomplete = vi.fn();
+    const pending = readParent(api, child, points, signal, undefined, undefined, onIncomplete);
+    await vi.advanceTimersByTimeAsync(2_999);
+    const result = await Promise.race([pending, []]);
+    vi.useRealTimers();
+    expect(samples).toHaveBeenCalledTimes(6);
+    expect(most).toBe(4);
+    expect(result.map(r => r.state)).toEqual(points.map(() => 'warning'));
+    expect(onIncomplete).not.toHaveBeenCalled();
   });
 
   it('deduplicates a route, splits batches at the value limit and keeps failed samples in place', async () => {

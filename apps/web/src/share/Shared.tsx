@@ -8,12 +8,13 @@ import { TimeBar } from '../timebar/TimeBar.tsx';
 import { limitsText } from './limits.ts';
 import './openshared.ts';
 import { launchShot, SHOT_W } from './shot/index.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 function Note({ sent }: { readonly sent: number }) {
   const missed = missedMoment();
   return (
     <p class="pickup-note">
-      <Icon id={missed === null ? 'message' : 'history'} />
+      <Icon id={missed === null ? paneIcons.message : 'history'} />
       {missed === null ? `Sent ${momentText(sent)}` : `${missedText(missed)}. Showing today`}
     </p>
   );

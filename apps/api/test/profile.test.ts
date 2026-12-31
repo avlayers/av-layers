@@ -19,7 +19,7 @@ import { coverageMemory } from '../src/coverage';
 import { inFlightAllocationBytes, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST } from '../src/resources';
 import { readPointFineTerrainM } from '../src/wind-data';
 import { createApp } from '../src/index';
-import { apiRequest, bodyOf, fetchApi, gate, limiter, MemoryCache, rangeCalls, sha256Hex, storeManifest, waitContext, workerEnv, wrapGet } from './api-env';
+import { apiRequest, bodyOf, fetchApi, gate, limiter, MemoryCache, rangeCalls, sha256Hex, storeManifest, storeMapData, waitContext, workerEnv, wrapGet } from './api-env';
 import { NOW, attachNativeProfiles, createGroupedV5Fixture, createV5Fixture, finePoint, nativePoint } from './v5-fixture';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
@@ -556,7 +556,7 @@ describe('native profile API', () => {
     assertReleased(legacy);
   });
 
-  function attachTerrain(f: Fixture, version = 5, mask?: number) {
+  function attachTerrain(f: Fixture, mask?: number) {
     const native = f.manifest.surfaces.find(s => s.kind === 'native')!;
     const fine = f.manifest.surfaces.find(s => s.kind === 'fine')!;
     const prefix = `builds/gfs/${f.buildId}/map-data`;
@@ -605,7 +605,7 @@ describe('native profile API', () => {
     }
     const fineMask = mask === undefined ? undefined : encodeTileMask(Uint8Array.of(mask), fineLayout.count);
     const stored = fineChunks.filter((_, i) => mask === undefined || mask & (1 << i));
-    const finePlanes = version === 4 ? stored : stored.map(chunk => toBytePlanes(chunk, WIND_FINE_CELL_BYTES));
+    const finePlanes = stored.map(chunk => toBytePlanes(chunk, WIND_FINE_CELL_BYTES));
     const fineBin = new Uint8Array(finePlanes.reduce((sum, c) => sum + c.byteLength, 0));
     const fineIdx = new Uint8Array(finePlanes.length * 32);
     for (let i = 0, off = 0; i < finePlanes.length; i++) {
@@ -627,7 +627,7 @@ describe('native profile API', () => {
       const windBinRef = putObj(`${prefix}/${frame.id}/wind-0.bin`, dummyWind);
       const windIdxRef = putObj(`${prefix}/${frame.id}/wind-0.idx`, dummyWindIdx);
       const descBytes = new TextEncoder().encode(JSON.stringify({
-        version, fineMask, frame: frame.id, levels: 2, tileSize: windTileSize, fineTileSize: WIND_FINE_TILE_SIZE,
+        version: 6, fineMask, frame: frame.id, levels: 2, tileSize: windTileSize, fineTileSize: WIND_FINE_TILE_SIZE,
         wind: [{ ...windBinRef, indexSha256: windIdxRef.sha256, count: windLayoutInfo.count }],
         fine: [{ ...fineBinRef, indexSha256: fineIdxRef.sha256, count: stored.length }],
         lift
@@ -635,8 +635,7 @@ describe('native profile API', () => {
       const descRef = putObj(`${prefix}/${frame.id}.json`, descBytes);
       return { id: frame.id, ...descRef };
     });
-    const rootBytes = new TextEncoder().encode(JSON.stringify({ version: 1, model: 'gfs', buildId: f.buildId, frames: frameRefs }));
-    const mapDataRef = putObj(`${prefix}.json`, rootBytes);
+    const mapDataRef = storeMapData(f, frameRefs);
     f.manifest.mapData = mapDataRef;
     storeManifest(f);
     const ptrKey = 'catalog/gfs/latest.json';
@@ -674,10 +673,10 @@ describe('native profile API', () => {
   });
 
 
-  it.each([undefined, 0b0101])('reads only stored v4 tiles at a four-way corner with mask %s', async mask => {
+  it.each([undefined, 0b0101])('reads only stored tiles at a four-way corner with mask %s', async mask => {
     const grid = { ...column, width: 64, height: 34, dx: 360 / 64, dy: -0.5 };
     const f = attachNativeProfiles(createV5Fixture({ grid, nativeLayers: layers, nativeValue }));
-    const { entry } = attachTerrain(f, 4, mask);
+    const { entry } = attachTerrain(f, mask);
     const { ctx } = waitContext(), signal = new AbortController().signal;
     const at = (col: number) => readPointFineTerrainM(f.bucket, f.manifest, entry, 17 - 63.5 * 0.25, -180 + col * 360 / 128, ctx, signal);
     expect(await at(63.5)).toBe(mask ? 2100 : 2297);

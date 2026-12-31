@@ -50,7 +50,7 @@ export class MemoryStorage implements ObjectStorage {
     const result = object ? { size: object.bytes.length, etag: this.etag(key)!, ...(object.metadata ? { metadata: object.metadata } : {}) } : null;
     return this.headOverride ? this.headOverride(key, result) : result;
   }
-  async put(key: string, bytes: Uint8Array, condition: { ifMatch?: string; ifNoneMatch?: '*' }, _contentType?: string, contentMd5?: string, metadata?: Record<string, string>) {
+  async put(key: string, bytes: Uint8Array, condition: { ifMatch?: string; ifNoneMatch?: '*' }, _contentType?: string, contentMd5?: string, metadata?: Record<string, string>): Promise<string | void> {
     if (key === this.failKey) throw new Error('injected failure');
     await this.beforePut?.(key);
     const md5 = createHash('md5').update(bytes).digest();
@@ -64,6 +64,7 @@ export class MemoryStorage implements ObjectStorage {
     }
     this.objects.set(key, { bytes: copy(bytes), etag: `"${md5.toString('hex')}"`, lastModified: this.clock(), ...(metadata ? { metadata: { ...metadata } } : {}) });
     await this.afterPut?.(key);
+    return this.etag(key);
   }
   async list(prefix: string): ReturnType<ObjectStorage['list']> {
     return [...this.objects].filter(([key]) => key.startsWith(prefix)).map(([key, object]) => ({ key, size: object.bytes.length, etag: this.etag(key)!, lastModified: object.lastModified ?? new Date(0) }));

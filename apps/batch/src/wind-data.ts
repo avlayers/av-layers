@@ -249,7 +249,7 @@ async function encodeLiftTile(fine: WholeDomainGrid['fine'], stride: number, tx:
   return bytes;
 }
 
-// Scalar fields: native-grid layers published as numeric pyramids (map-data version 5), stored as `FIELD_ENCODINGS` says.
+// Scalar fields: native-grid layers published as numeric pyramids, stored as `FIELD_ENCODINGS` says.
 
 /** Stored tiles of each field level: native tiles over acquired cells, then every level tile over a stored one below. */
 function selectFieldLevels(native: WholeDomainGrid['native'], sparsity?: WindSparsity): TileSelection[] {
@@ -812,7 +812,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
               const slot = x < grid.width && y < grid.height ? slotFor(y * grid.width + x) : -1;
               return slot < 0 ? null : normalizedWindColumn(frame, slot);
             }), frame.hgtM.length + 1) : encodeFineTargets(prepared, terrain, lift, x0, y0);
-            // Version 5 stores fine and lift chunks as byte planes.
+            // Fine and lift chunks are stored as byte planes.
             return liftLayout ? toBytePlanes(cells, LIFT_OVERVIEW_CELL_BYTES) : kind === 'fine' ? toBytePlanes(cells, WIND_FINE_CELL_BYTES) : cells;
       });
     };
@@ -952,7 +952,7 @@ export function parseWindRoot(bytes: Uint8Array, manifest: Pick<ManifestV5, 'mod
 
 /** Layout object key and receipt when the root names a shared layout; otherwise empty. */
 export function windLayoutObjects(prefix: string, layout: ReturnType<typeof parseWindRoot>['layout'], bytes?: Uint8Array): WindObject[] {
-  if (!layout || layout === 'heterogeneous') return [];
+  if (layout === 'heterogeneous') return [];
   if (!bytes || bytes.length !== layout.bytes || sha256(bytes) !== layout.sha256) throw new Error('Wind layout digest mismatch');
   return [{ key: `${prefix}/map-data/layout.json`, sha256: layout.sha256, bytes: layout.bytes, contentType: 'application/json' }];
 }
@@ -979,7 +979,7 @@ export async function localWindData(root: string, manifest: ManifestV5, signal?:
   if (!rootBytes) return null;
   const { frames, layout, grids } = parseWindRoot(rootBytes, manifest), objects: WindObject[] = [];
   const layoutKey = `${prefix}/map-data/layout.json`;
-  const layoutBytes = layout && layout !== 'heterogeneous'
+  const layoutBytes = layout !== 'heterogeneous'
     ? await readLocalFile(resolve(root, layoutKey), WIND_FRAME_LIMIT, layout.bytes)
     : undefined;
   objects.push(...windLayoutObjects(prefix, layout, layoutBytes));

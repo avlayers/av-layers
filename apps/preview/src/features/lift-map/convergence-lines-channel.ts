@@ -70,7 +70,6 @@ export class ConvergenceLinesChannel implements MapChannel {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private lastChange = Number.NEGATIVE_INFINITY;
   private view: ReturnType<typeof liftViewOf> = null;
-  private readonly geometries = new WeakMap<Grid, GridGeometry>();
   private disposed = false;
   private readonly offSettle: () => void;
 
@@ -199,9 +198,7 @@ export class ConvergenceLinesChannel implements MapChannel {
       if (result === 'unavailable') { this.fail(key); this.hide(true); return; }
       try {
         this.traced = key; this.tracedHour = hour; this.retried = ''; this.fail('');
-        let geometry = this.geometries.get(grid);
-        if (!geometry) this.geometries.set(grid, geometry = prepareGridGeometry(grid));
-        this.lines.show({ mosaic: result, layer: LAYER, grid, geometry });
+        this.lines.show({ mosaic: result, layer: LAYER, grid, geometry: prepareGridGeometry(grid) });
         this.trace.mark('av:uploaded', { build: target.build, layer: 'conv-lines', frame: target.frame }, view.key);
       } finally { result.release(); }
       if (!constrainedNetwork()) void this.warm(target, view);

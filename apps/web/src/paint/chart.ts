@@ -17,7 +17,7 @@ import {
   scrubTo,
   startScrub
 } from '@av/state';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
 import { EDGE, GUTTER, hourRow } from '@av/charts';
 import { slider, type Slider, type Touch } from '../dom/touch.ts';
@@ -60,7 +60,7 @@ interface RowName {
 const LINE_H = 13;
 /** The icon left of a row. */
 export function rowIcon(
-  icon: IconName,
+  icon: IconRef,
   y: number,
   height: number,
   { name, verdict = null, under = [] }: RowName

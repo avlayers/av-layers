@@ -7,6 +7,7 @@ import { useBeat } from '../parts/hooks.ts';
 import { ZoneAt } from '../parts/ZoneAt.tsx';
 import { windOnPath, type GlideNow } from './model.ts';
 import { heightOf, wingOn } from './wing.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 const ratio = (value: number): string => (value > 99 || !Number.isFinite(value) ? '–' : value.toFixed(1));
 /** The glide ratio that the goal needs, and the one of the wing in this air. */
@@ -15,7 +16,7 @@ function Ratios({ line: { ok, neededRatio, wingRatio, hasWind } }: { readonly li
   const label = `Required glide ratio ${needed}, achievable ${own}`;
   return (
     <span class="ratios" role="img" aria-label={label} data-hold={label}>
-      <Icon id="flag" size="xs" />
+      <Icon id={paneIcons.flag} size="xs" />
       <b data-verdict={hasWind && !ok ? 'no' : undefined}>{needed}</b>
       <Icon id="glide" size="xs" />
       {own}
@@ -38,7 +39,7 @@ export function GlideValues({ now, line }: { readonly now: GlideNow; readonly li
         </span>
         <WindValue format={format()} wind={windOnPath(now, here)} />
         <span data-hold="Ground speed">
-          <Icon id="gauge" size="xs" />
+          <Icon id={paneIcons.gauge} size="xs" />
           {line.hasWind ? (
             <>
               {wind(speed)} <small>{units.wind}</small>

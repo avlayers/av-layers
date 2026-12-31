@@ -45,7 +45,7 @@ function mapData(fine: Grid, options: { fineTiles?: number[]; version?: number; 
     return { sha256: 'b'.repeat(64), indexSha256: 'c'.repeat(64), count: n, bytes: n * bytes };
   });
   const wind = windLayout(native.width, native.height, 16, 1), fineCount = fineSlots?.count ?? total;
-  const descriptor = { version: options.version ?? 4, frame, levels: 1, tileSize: 16, fineTileSize: 64, ...(fineMask ? { fineMask } : {}),
+  const descriptor = { version: options.version ?? 6, frame, levels: 1, tileSize: 16, fineTileSize: 64, ...(fineMask ? { fineMask } : {}),
     wind: shards(wind.count, wind.chunkBytes), fine: shards(fineCount, 64 * 64 * WIND_FINE_CELL_BYTES),
     lift: liftOverviewStrides(fine).map(stride => {
       const mask = liftMasks.get(stride), layout = liftOverviewLayout(fine, stride);
@@ -79,8 +79,8 @@ function mapData(fine: Grid, options: { fineTiles?: number[]; version?: number; 
     if (path.endsWith('/data-layout')) return jsonResponse(windFrameLayout(descriptor as WindFrame));
     const [kind, tile] = path.split('/').slice(-2) as [string, string];
     const cells = kind === 'wind' ? windChunk : kind === 'fine' ? fineChunk(Number(tile)) : liftChunk(Number(kind.slice(5)), Number(tile));
-    // Version 5 serves fine and lift chunks as byte planes.
-    const bytes = kind !== 'wind' && (options.version ?? 4) >= 5 ? toBytePlanes(cells, kind === 'fine' ? WIND_FINE_CELL_BYTES : LIFT_OVERVIEW_CELL_BYTES) : cells;
+    // Fine and lift chunks are stored as byte planes.
+    const bytes = kind === 'wind' ? cells : toBytePlanes(cells, kind === 'fine' ? WIND_FINE_CELL_BYTES : LIFT_OVERVIEW_CELL_BYTES);
     return bytesResponse(bytes);
   });
   return { pinned, frame, fetchImpl, requests, chunkRequests: () => requests.filter(path => !path.endsWith(`/data/${frame}`) && !path.endsWith('/data-layout')) };
@@ -318,7 +318,7 @@ it('does not remember a transient descriptor failure as unsupported', async () =
 });
 
 it('stops a load disposed while its descriptor is pending, fetching no chunks and remembering nothing', async () => {
-  for (const version of [4, 3]) {
+  for (const version of [6, 3]) {
     const fixture = mapData(regional, version === 3 ? { version: 3 } : undefined);
     const gate = deferred();
     const fetchImpl = vi.fn<typeof fetch>(async (input, init) => { await gate.promise; return fixture.fetchImpl(input, init); });
@@ -397,17 +397,12 @@ it('coarsens a request by at least the factor asked, capped at the coarsest leve
   expect(await stride(50_000)).toBe(4);
 });
 
-it('reads byte-plane fine and lift chunks from version 5 map-data as it reads version 4', async () => {
-  const texels = async (version: number) => {
-    const fixture = mapData(regional, { version }), source = liftSource(fixture.fetchImpl);
-    const fine = await loaded(source.load(view(fixture, [20, 5, 30, 10], 20_000))), coarse = await loaded(source.load(view(fixture, [0, 0, 120, 60], 1e7)));
-    fine.release(); coarse.release();
-    return [texel(fine, 100, 40), texel(fine, fine.originX, fine.originY), texel(coarse, 5, 3)];
-  };
-  const planar = await texels(5);
-  expect(planar[0]).toEqual({ msl: 200, agl: 90, mslFlags: STATUS_VALID, aglFlags: STATUS_VALID });
-  expect(planar[2]).toMatchObject({ msl: 16_005, agl: 16_003 });
-  expect(planar).toEqual(await texels(4));
+it('reads byte-plane fine and lift chunks back into cells', async () => {
+  const fixture = mapData(regional), source = liftSource(fixture.fetchImpl);
+  const fine = await loaded(source.load(view(fixture, [20, 5, 30, 10], 20_000))), coarse = await loaded(source.load(view(fixture, [0, 0, 120, 60], 1e7)));
+  fine.release(); coarse.release();
+  expect(texel(fine, 100, 40)).toEqual({ msl: 200, agl: 90, mslFlags: STATUS_VALID, aglFlags: STATUS_VALID });
+  expect(texel(coarse, 5, 3)).toMatchObject({ msl: 16_005, agl: 16_003 });
 });
 
 it('draws the chunks it has when some are missing, and fails when all are', async () => {
@@ -429,7 +424,7 @@ it('draws the chunks it has when some are missing, and fails when all are', asyn
 
 it('keeps the foreground hour on single-frame reads and serves a warmed hour from the series window', async () => {
   resetSeriesWarmCache();
-  const fixture = mapData(regional, { version: 5 }), frame = fixture.frame, frame2 = fixture.pinned.manifest.frames[1]!.id;
+  const fixture = mapData(regional), frame = fixture.frame, frame2 = fixture.pinned.manifest.frames[1]!.id;
   fixture.pinned.manifest.mapFrameCount = 2;
   const bounds = [20, 5, 30, 10] as const, metresPerPixel = 20_000, stored = new Map<string, Uint8Array>(), requests: string[] = [];
   const painted = encodeLift(4000);

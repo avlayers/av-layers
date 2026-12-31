@@ -58,7 +58,7 @@ function Scale({ store }: { store: PreviewStore }) {
 
 /** What the map draws, for screen readers. */
 function FrameStatus({ store }: { store: PreviewStore }) {
-  return <p id="frame-status" class="sr-only" role="status" aria-live="polite" data-quality={store.view.overlay.value.quality ?? 'none'}>{overlayStatus(store.view).frameStatus}</p>;
+  return <p id="frame-status" class="sr-only" role="status" aria-live="polite" data-quality={store.view.overlay.value.quality ?? 'none'}>{overlayStatus(store.view)}</p>;
 }
 
 /** The bottom of the screen, which knows whether a place is open; its children come from `App`, so a point update redraws none of them here. */

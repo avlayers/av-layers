@@ -200,7 +200,6 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
 }
 
 const VERIFY_SHARD_CONCURRENCY = 4;
-const VERIFY_ARTIFACT_CONCURRENCY = 8;
 const VERIFY_PROVENANCE_CONCURRENCY = 8;
 
 /** Runs `fn` over `items` with bounded concurrency, aborting sibling in-flight work on the first error while rethrowing that root cause. */
@@ -271,9 +270,6 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
       assertTerrainManifestBinding(manifest, terrain, verified.descriptor, ref.arrayBytes, product);
     }
   }
-  await verifyConcurrent(manifest.artifacts, VERIFY_ARTIFACT_CONCURRENCY, signal, (artifact, batchSignal) =>
-    verifyRemoteHash(store, artifact.tilesKey, artifact.tilesSha256, MAX_ARTIFACT_BYTES, undefined, batchSignal)
-  );
 }
 
 const ROLLBACK_MIN_AHEAD_MS = 10 * MINUTE_MS;
@@ -382,7 +378,7 @@ async function verifyRemoteWind(store: ObjectStorage, manifest: ManifestV5, refe
   const { frames, layout, grids } = parseWindRoot(root.bytes, manifest), parts = new Array<ReturnType<typeof windFrameObjects>>(frames.length);
   const expectedExtra = new Set<string>();
   let shared: FrameLayout | undefined;
-  if (layout && layout !== 'heterogeneous') {
+  if (layout !== 'heterogeneous') {
     const layoutKey = `${prefix}/map-data/layout.json`;
     const object = await store.get(layoutKey, undefined, layout.bytes, signal);
     if (!object) throw new Error('Remote wind layout missing');

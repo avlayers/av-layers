@@ -336,3 +336,52 @@ describe('verifyPrefixReceipts', () => {
     await expect(verifyPrefixReceipts({ list: async () => listedOf([...base, base[0]!]) }, prefix, sample)).rejects.toThrow('Invalid remote object listing');
   });
 });
+
+describe('a createFirst write sends the PUT first', () => {
+  const type = { contentType: 'application/octet-stream', requireDigestMetadata: true, createFirst: true };
+  const counted = (store: MemoryStorage) => ({ head: vi.spyOn(store, 'head'), put: vi.spyOn(store, 'put'), get: vi.spyOn(store, 'get') });
+  it('costs one request for a new object and sends its sha256 metadata', async () => {
+    const store = new MemoryStorage(), calls = counted(store), bytes = Buffer.from('new map object');
+    await expect(writeImmutable(store, 'builds/gfs/1/a.bin', bytes, type)).resolves.toEqual({ key: 'builds/gfs/1/a.bin', bytes: bytes.length, sha256: sha256(bytes), etag: md5Etag(bytes) });
+    expect([calls.head.mock.calls.length, calls.put.mock.calls.length, calls.get.mock.calls.length]).toEqual([0, 1, 0]);
+    expect(calls.put.mock.calls[0]![5]).toEqual({ sha256: sha256(bytes) });
+  });
+  it('keeps the HEAD first without createFirst and sends no PUT for an existing object', async () => {
+    const store = new MemoryStorage(), bytes = Buffer.from('coverage');
+    await store.put('coverage/x.bin', bytes, { ifNoneMatch: '*' }, undefined, undefined, { sha256: sha256(bytes) });
+    const calls = counted(store);
+    await expect(writeImmutable(store, 'coverage/x.bin', bytes, { ...type, createFirst: false })).resolves.toMatchObject({ etag: md5Etag(bytes) });
+    expect(calls.put).not.toHaveBeenCalled();
+  });
+  it('proves an existing identical object by content, then puts the HEAD first for the rest of that store', async () => {
+    const store = new MemoryStorage(), bytes = Buffer.from('resumed'), other = Buffer.from('second');
+    await store.put('builds/gfs/1/a.bin', bytes, { ifNoneMatch: '*' }, undefined, undefined, { sha256: sha256(bytes) });
+    const calls = counted(store);
+    await expect(writeImmutable(store, 'builds/gfs/1/a.bin', bytes, type)).resolves.toMatchObject({ sha256: sha256(bytes), etag: md5Etag(bytes) });
+    expect(calls.put).toHaveBeenCalledOnce();
+    expect(store.gets).toEqual(['builds/gfs/1/a.bin']);
+    calls.put.mockClear(); calls.head.mockClear();
+    await writeImmutable(store, 'builds/gfs/1/b.bin', other, type);
+    expect(calls.head.mock.invocationCallOrder[0]).toBeLessThan(calls.put.mock.invocationCallOrder[0]!);
+  });
+  it('throws for an existing different object', async () => {
+    const store = new MemoryStorage(), bytes = Buffer.from('ours!');
+    await store.put('builds/gfs/1/a.bin', Buffer.from('other'), { ifNoneMatch: '*' }, undefined, undefined, { sha256: sha256(bytes) });
+    await expect(writeImmutable(store, 'builds/gfs/1/a.bin', bytes, type)).rejects.toThrow('Immutable object hash mismatch');
+  });
+  it('reconciles a lost PUT response', async () => {
+    const store = new MemoryStorage(), bytes = Buffer.from('lost reply'), put = store.put.bind(store);
+    store.put = async (...args) => { await put(...args); throw new Error('socket hang up'); };
+    await expect(writeImmutable(store, 'builds/gfs/1/a.bin', bytes, type)).resolves.toMatchObject({ sha256: sha256(bytes), etag: md5Etag(bytes) });
+  });
+  it('throws when the returned ETag is not the local MD5', async () => {
+    const store = new MemoryStorage(), put = store.put.bind(store);
+    store.put = async (...args) => { await put(...args); return '"00000000000000000000000000000000"'; };
+    await expect(writeImmutable(store, 'builds/gfs/1/a.bin', Buffer.from('x'), type)).rejects.toThrow('single-PUT MD5 ETag mismatch');
+  });
+  it('keeps the HEAD first above 8 MiB', async () => {
+    const store = new MemoryStorage(), calls = counted(store);
+    await writeImmutable(store, 'builds/gfs/1/big.bin', new Uint8Array(8 * 1024 * 1024 + 1), type);
+    expect(calls.head.mock.invocationCallOrder[0]).toBeLessThan(calls.put.mock.invocationCallOrder[0]!);
+  });
+});

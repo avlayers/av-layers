@@ -28,7 +28,7 @@ export const gridsOf = (manifest: ReturnType<typeof manifestOf>) => ({
 export const layoutOf = (manifest: ReturnType<typeof manifestOf>): FrameLayout => {
   const { native, fine } = gridsOf(manifest);
   return {
-    version: 5, levels: 4, tileSize: 16, fineTileSize: 64, wind: shards, fine: shards,
+    version: 6, levels: 4, tileSize: 16, fineTileSize: 64, wind: shards, fine: shards,
     overview: overviewStrides(native).map(stride => ({ stride, shards })),
     lift: liftOverviewStrides(fine).map(stride => ({ stride, shards })),
     fields: [{ layer: 'precip-rate', scale: 100, offset: 0, levels: fieldStrides(native).map(stride => ({ stride })), shards }]

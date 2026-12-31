@@ -441,7 +441,7 @@
     min-width: 28px;
     padding: 0 var(--wm-space-xs);
     border-radius: var(--wm-radius-sm);
-    background: var(--lift);
+    background: var(--lift-chip);
     color: var(--on-lift);
     font-weight: var(--wm-weight-strong);
     line-height: 1.35;

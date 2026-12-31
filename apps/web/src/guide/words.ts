@@ -9,9 +9,10 @@ import { RULES as R } from '@av/air';
 import { MIN_CHANGE } from '@av/state';
 import { CLIMB_RATE, SOUNDING_ROWS, TOP_OF_LIFT, type Entry, type SoundingRow } from '@av/charts';
 import { slopeLines } from '@av/tokens';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import type { Colour } from '../map/layers.ts';
 import type { View } from './skies/paint.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 /* ---- sky: every topic with an example ---- */
 export type SkyTopic = readonly [topic: Topic, sky: string, view: View];
@@ -273,9 +274,9 @@ export const CLOUDY = [
   ['Cumulus', 57],
   ['Spreading', 73]
 ] as const;
-export const NOT_FORECAST: readonly (readonly [IconName, ...Entry])[] = [
+export const NOT_FORECAST: readonly (readonly [IconRef, ...Entry])[] = [
   ['lee', 'Rotor and lee turbulence', 'Rule: strong wind over the ridge is a no-go'],
-  ['flag', 'Local valley wind strength'],
+  [paneIcons.flag, 'Local valley wind strength'],
   ['storm', 'Outflow of single cells'],
   ['wind', 'Dust devils, cables, traffic']
 ];
@@ -283,7 +284,7 @@ export const NOT_FORECAST: readonly (readonly [IconName, ...Entry])[] = [
 /* ---- controls ---- */
 export type Gesture = 'tap' | 'hold' | 'swipe' | 'pull-up' | 'pull-down' | 'move';
 /** `mouse`: the text in the wide layout if it differs, null for what that layout does not have. */
-export type ControlRow = readonly [sign: Gesture | IconName, text: string, mouse?: string | null];
+export type ControlRow = readonly [sign: Gesture | IconRef, text: string, mouse?: string | null];
 export const CONTROLS: readonly (readonly [title: string, rows: readonly ControlRow[]])[] = [
   [
     'Timeline',
@@ -327,7 +328,7 @@ export const CONTROLS: readonly (readonly [title: string, rows: readonly Control
       ['move', 'Drag start, goal or turnpoint. Small handle: new turnpoint'],
       ['swipe', 'Drag along the route profile: time, altitude, wind, climb rate'],
       ['swipe', 'Drag a value sideways: adjust'],
-      ['edit', 'Freehand route']
+      [paneIcons.edit, 'Freehand route']
     ]
   ]
 ];

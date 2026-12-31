@@ -1,6 +1,6 @@
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_OUTSIDE } from '@av/contracts/layers';
-import { FINE_CELL, FINE_CELL_OUTPUT, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_FINE_TILE_SIZE, decodeTileMask, liftOverviewLayout, planarChunks, windLayout, type FrameLayout } from '@av/contracts/wind-data';
+import { FINE_CELL, FINE_CELL_OUTPUT, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_FINE_TILE_SIZE, decodeTileMask, liftOverviewLayout, windLayout, type FrameLayout } from '@av/contracts/wind-data';
 import type { PinnedBuild } from './client-types.ts';
 import { NumericMosaicSource, type MosaicBox, type MosaicLevel, type MosaicPlan, type MosaicViewRequest, type Placement } from './client-numeric-mosaic.ts';
 import { validateChunk, validateLiftChunk } from './client-wind-sampling.ts';
@@ -21,7 +21,7 @@ const FINE_CHUNK_BYTES = WIND_FINE_TILE_SIZE ** 2 * WIND_FINE_CELL_BYTES;
 const LIFT_CHUNK_BYTES = LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES;
 
 /**
- * Loads lift mosaics from v4 or v5 map-data: the fine cells near the ground, or a `lift-{stride}`
+ * Loads lift mosaics from map-data: the fine cells near the ground, or a `lift-{stride}`
  * pyramid level when zoomed out. Chunks share the wind cache, so fine chunks the wind layer
  * already fetched are not fetched again.
  */
@@ -45,8 +45,7 @@ export class LiftMapSource extends NumericMosaicSource<LiftViewRequest, LiftMosa
   }
 
   protected decode(plan: MosaicPlan, kind: string, bytes: Uint8Array): DataView {
-    const planar = planarChunks(plan.descriptor);
-    return kind === 'fine' ? validateChunk('fine', bytes, 0, 0, false, planar) as DataView : validateLiftChunk(bytes, planar);
+    return kind === 'fine' ? validateChunk('fine', bytes, 0, 0, false) as DataView : validateLiftChunk(bytes);
   }
 
   protected texelBytes(texels: number): number { return texels * 6; }

@@ -1,4 +1,4 @@
-import { fineTerrainSlots, sampleFineTerrain, validFineTerrain, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseFrameLayout, planarChunks, windFrameLayout, windFrameParts, windDataSchema, windLayout, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
+import { fineTerrainSlots, sampleFineTerrain, validFineTerrain, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseFrameLayout, windFrameParts, windDataSchema, windLayout, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
 import { planPreparedSample } from '@av/contracts/sample-reduction';
 import { hexSlice, prepareGridGeometry, sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { renderedFrames } from '@av/contracts/publication';
@@ -23,10 +23,9 @@ export const windObjects = (bucket: R2Bucket) => perBucket(caches, bucket, () =>
 const parsedRoots = new WeakMap<R2Bucket, ByteCache<string, ParsedRoot>>();
 const parsedFrames = new WeakMap<R2Bucket, ByteCache<string, ParsedFrame>>();
 const layouts = new WeakMap<R2Bucket, ByteCache<string, Uint8Array>>();
-const LAYOUT_READS = 8;
 
 /** A stored object whole, checked against the size and digest its parent names; 503 when it is missing or differs. */
-export async function verified(bucket: R2Bucket, key: string, ref: { bytes: number; sha256: string }, limit: number, expiresAt: string, ctx: WaitContext, signal: AbortSignal, remember = true): Promise<Uint8Array> {
+export async function verified(bucket: R2Bucket, key: string, ref: { bytes: number; sha256: string }, limit: number, expiresAt: string, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array> {
   signal.throwIfAborted();
   const cache = windObjects(bucket);
   const cacheKey = JSON.stringify(['wind-object', key, ref.sha256, ref.bytes, limit]);
@@ -40,26 +39,23 @@ export async function verified(bucket: R2Bucket, key: string, ref: { bytes: numb
       return hit && hit.until === until && hit.bytes.length === ref.bytes ? hit.bytes : new Uint8Array(0);
     }, ctx, signal);
     if (shared.length) {
-      if (remember) cache.set(cacheKey, shared, shared.byteLength, until);
+      cache.set(cacheKey, shared, shared.byteLength, until);
       countCacheHit(ctx);
       return shared;
     }
   }
-  const bytes = await binaryRead(bucket, cacheKey, async ownerSignal => {
+  return binaryRead(bucket, cacheKey, async ownerSignal => {
     const cached = cache.get(cacheKey);
     if (cached) return cached;
     const bytes = await readVerifiedObject(bucket, key, ref, limit, ctx, ownerSignal, {
       missing: () => fail(503, 'publication-incomplete', 'Wind data object missing'),
       invalid: () => fail(503, 'publication-invalid', 'Wind data digest mismatch')
     });
-    if (remember) cache.set(cacheKey, bytes, bytes.byteLength, until);
+    cache.set(cacheKey, bytes, bytes.byteLength, until);
     // A stalled optional cache fill would hold a route estimate's read slot indefinitely.
     if (!ctx.limitIO) ctx.waitUntil(storeStorageBytes(sharedKey, { bytes, until, verifiedSha256: ref.sha256 }, ctx));
     return bytes;
   }, ctx, signal);
-  // A remembering caller may have joined a read a layout build started.
-  if (remember && !cache.get(cacheKey)) cache.set(cacheKey, bytes, bytes.byteLength, Date.parse(expiresAt));
-  return bytes;
 }
 
 function mapSource(m: ManifestV5, entry: Entry) {
@@ -92,8 +88,7 @@ function rootFor(bucket: R2Bucket, rootKey: string, rootBytes: Uint8Array, until
   return root;
 }
 
-/** `remember` false reads and checks a frame without filling the isolate caches chunk reads rely on. */
-async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, ctx: WaitContext, signal: AbortSignal, remember = true) {
+async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, ctx: WaitContext, signal: AbortSignal) {
   const { mapData, rootKey, prefix } = mapSource(m, entry);
   const expectedFrames = renderedFrames(m).map(item => item.id);
   if (!expectedFrames.includes(frame)) return fail(404, 'unknown-resource', 'Unknown numeric frame');
@@ -102,7 +97,7 @@ async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: s
   const rootBytes = await verified(bucket, `${prefix}/map-data.json`, mapData, WIND_ROOT_LIMIT, entry.expiresAt, ctx, signal);
   const root = rootFor(bucket, rootKey, rootBytes, until, m, expectedFrames);
   const ref = root.framesById.get(frame)!;
-  const bytes = await verified(bucket, `${prefix}/map-data/${frame}.json`, ref, WIND_FRAME_LIMIT, entry.expiresAt, ctx, signal, remember);
+  const bytes = await verified(bucket, `${prefix}/map-data/${frame}.json`, ref, WIND_FRAME_LIMIT, entry.expiresAt, ctx, signal);
   const { native, fine } = gridsOf(m);
   const frameCache = perBucket(parsedFrames, bucket, () => new ByteCache(128, ISOLATE_CACHE_BUDGETS.windFrames));
   const frameKey = `${ref.sha256}:${ref.bytes}:${native.gridHash}:${fine.gridHash}`;
@@ -115,7 +110,7 @@ async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: s
     } catch { return fail(503, 'publication-invalid', UNREADABLE_MAP_DATA.frame); }
     if (descriptor.frame !== frame) return fail(503, 'publication-invalid', 'Wind frame identity mismatch');
     parsedFrame = { descriptor, parts: new Map(windFrameParts(descriptor).map(part => [part.kind, part.shards])) };
-    if (remember) frameCache.set(frameKey, parsedFrame, bytes.byteLength + 512, until);
+    frameCache.set(frameKey, parsedFrame, bytes.byteLength + 512, until);
   } else if (parsedFrame.descriptor.frame !== frame) {
     return fail(503, 'publication-invalid', 'Wind frame identity mismatch');
   }
@@ -129,7 +124,7 @@ export async function windFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
   return { descriptor: result.descriptor, bytes: result.bytes.slice(), sha256: result.sha256, prefix: result.prefix };
 }
 
-/** The build's frame layout. Prefers `map-data/layout.json` when the root names it; otherwise reads every map frame. */
+/** The build's frame layout, `map-data/layout.json`; 404 when its frames' layouts differ. */
 export async function frameLayout(bucket: R2Bucket, m: ManifestV5, entry: Entry, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
   signal.throwIfAborted();
   ensureLive(entry.expiresAt);
@@ -144,19 +139,12 @@ export async function frameLayout(bucket: R2Bucket, m: ManifestV5, entry: Entry,
   const until = Date.parse(entry.expiresAt);
   const rootBytes = await verified(bucket, `${prefix}/map-data.json`, mapData, WIND_ROOT_LIMIT, entry.expiresAt, ctx, signal);
   const { layout } = rootFor(bucket, rootKey, rootBytes, until, m, expectedFrames);
-  let bytes: Uint8Array;
-  if (layout === 'heterogeneous') {
-    bytes = new Uint8Array(0);
-  } else if (layout) {
-    const layoutBytes = await verified(bucket, `${prefix}/map-data/layout.json`, layout, WIND_FRAME_LIMIT, entry.expiresAt, ctx, signal);
+  let bytes: Uint8Array = new Uint8Array(0);
+  if (layout !== 'heterogeneous') {
+    bytes = await verified(bucket, `${prefix}/map-data/layout.json`, layout, WIND_FRAME_LIMIT, entry.expiresAt, ctx, signal);
     try {
-      assertWindFrameLayout(parseFrameLayout(layoutBytes), { native: native.grid, fine: fine.grid });
+      assertWindFrameLayout(parseFrameLayout(bytes), { native: native.grid, fine: fine.grid });
     } catch { return fail(503, 'publication-invalid', 'Invalid wind layout'); }
-    bytes = layoutBytes;
-  } else {
-    const texts = await mapBounded(expectedFrames, LAYOUT_READS, signal, async (frame, reads) =>
-      JSON.stringify(windFrameLayout((await loadFrame(bucket, m, entry, frame, ctx, reads, false)).descriptor)));
-    bytes = texts.every(text => text === texts[0]) ? new TextEncoder().encode(texts[0]) : new Uint8Array(0);
   }
   ensureLive(entry.expiresAt);
   signal.throwIfAborted();
@@ -295,7 +283,6 @@ export async function readPointFineTerrainM(
   const mask = decodeTileMask(descriptor.fineMask, fineTotal.count);
   const neededSlots = fineTerrainSlots(fine.grid, plan, mask);
   const tileBytes = fineTotal.chunkBytes;
-  const planar = planarChunks(descriptor);
   const chunkCache = windObjects(bucket);
   const until = Date.parse(entry.expiresAt);
   const views = new Map<number, DataView>();
@@ -307,7 +294,7 @@ export async function readPointFineTerrainM(
     } else {
       const raw = await windChunk(bucket, m, entry, firstFrame, 'fine', slot, ctx, reads);
       if (raw.byteLength !== tileBytes) fail(503, 'publication-invalid', 'Invalid fine terrain chunk length');
-      bytes = planar ? interleaveBytePlanesInPlace(raw, WIND_FINE_CELL_BYTES) : raw;
+      bytes = interleaveBytePlanesInPlace(raw, WIND_FINE_CELL_BYTES);
       chunkCache.set(chunkKey, bytes, bytes.byteLength, until);
     }
     views.set(slot, new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength));

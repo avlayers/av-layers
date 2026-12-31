@@ -79,8 +79,8 @@ type ListedObject = { key: string; lastModified: Date; size?: number; etag?: str
 export interface ObjectStorage {
   get(key: string, range?: { offset: number; length: number }, maxBytes?: number, signal?: AbortSignal, onRetry?: () => void, identity?: ObjectReadIdentity): Promise<{ bytes: Uint8Array; etag: string } | null>;
   head(key: string, signal?: AbortSignal): Promise<{ size: number; etag: string; metadata?: Record<string, string>; computedSha256?: string } | null>;
-  /** `condition.signal` aborts the request and its retries; an aborted PUT may still have committed. */
-  put(key: string, bytes: Uint8Array, condition: { ifMatch?: string; ifNoneMatch?: '*'; signal?: AbortSignal }, contentType?: string, contentMd5?: string, metadata?: Record<string, string>): Promise<void>;
+  /** Resolves to the stored object's ETag when the store returns one. `condition.signal` aborts the request and its retries; an aborted PUT may still have committed. */
+  put(key: string, bytes: Uint8Array, condition: { ifMatch?: string; ifNoneMatch?: '*'; signal?: AbortSignal }, contentType?: string, contentMd5?: string, metadata?: Record<string, string>): Promise<string | void>;
   list(prefix: string, signal?: AbortSignal): Promise<ListedObject[]>;
   /** Each build prefix must be complete within one batch. */
   listBuilds?(prefix: string, signal?: AbortSignal): AsyncIterable<ListedObject[]>;
@@ -331,7 +331,7 @@ export function r2Storage(env: NodeJS.ProcessEnv = process.env): ObjectStorage {
     },
     async put(key, bytes, { ifMatch, ifNoneMatch, signal }, contentType, contentMd5, metadata) {
       signal?.throwIfAborted();
-      await retried('put', key, () => client.send(new PutObjectCommand({ Bucket: R2_BUCKET, Key: key, Body: bytes, IfMatch: ifMatch, IfNoneMatch: ifNoneMatch, ContentType: contentType, ContentMD5: contentMd5, Metadata: metadata }), { abortSignal: signal }), signal);
+      return (await retried('put', key, () => client.send(new PutObjectCommand({ Bucket: R2_BUCKET, Key: key, Body: bytes, IfMatch: ifMatch, IfNoneMatch: ifNoneMatch, ContentType: contentType, ContentMD5: contentMd5, Metadata: metadata }), { abortSignal: signal }), signal)).ETag;
     },
     list: (prefix, signal) => collect(prefix, signal, { pages: 0 }),
     async *listBuilds(prefix, signal) {

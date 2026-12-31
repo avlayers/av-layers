@@ -19,7 +19,7 @@ import {
   fieldKind, fieldLayout, fieldLevelOffsets, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE,
   LIFT_VALUE_OFFSET, liftOverviewLayout, OVERVIEW_TERRAIN_CREST_SHIFT, OVERVIEW_TERRAIN_CREST_STEP_M, OVERVIEW_TERRAIN_FIELD,
   overviewChunkId, overviewStatus, overviewU, overviewV,
-  planarChunks, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_MAX, STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT,
+  PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_MAX, STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT,
   validateOverviewMode, WIND_INDEX_ENTRIES, WIND_LIFT_MODE, WIND_OVERVIEW_TILE_SIZE, WIND_SPAN_MAX_TILES,
   windOverviewLayout, type TileMask, type WindFrame
 } from '@av/contracts/wind-data';
@@ -785,7 +785,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
     }
 
     const mapInputs = async (fr: XcFrameMeta, f: number, fSig: AbortSignal) => {
-      const frame = f === 0 ? f0Desc! : await provider.readFrame(fr.id, fSig), planar = planarChunks(frame);
+      const frame = f === 0 ? f0Desc! : await provider.readFrame(fr.id, fSig);
       const lLvl = frame.lift.find(l => l.stride === liftS) ?? frame.lift[0]!, lLay = liftOverviewLayout(fineG, lLvl.stride);
       const lMask = decodeTileMask(lLvl.stride === 2 ? frame.fineMask : lLvl.mask, lLay.total);
       const mkFine = (n0: Int32Array, n1: Int32Array, nc: Float64Array, k: number, al: boolean, gMax: number, lMax: number) => {
@@ -819,7 +819,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
         if (!v) {
           const raw = lChunks.get(slot);
           if (!raw) return [0, 0, STATUS_UNAVAILABLE];
-          const b = planar ? fromBytePlanes(raw, lCb) : raw;
+          const b = fromBytePlanes(raw, lCb);
           v = new DataView(b.buffer, b.byteOffset, b.byteLength); lCache.set(slot, v);
         }
         const pos = ((ly % lTs) * lTs + (lx % lTs)) * lCb, st = v.getUint8(pos + 4) & STATUS_MASK;
@@ -829,7 +829,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       let wLay: ReturnType<typeof windOverviewLayout> | null = null, wChunks: ReadonlyMap<number, Uint8Array> | null = null;
       const wCache = new Map<number, DataView>(), wLvl = windS ? frame.overview?.find(o => o.stride === windS) ?? frame.overview?.[0] : undefined;
       if (wLvl) {
-        wLay = windOverviewLayout(natG, wLvl.stride, frame.version);
+        wLay = windOverviewLayout(natG, wLvl.stride);
         const wCols = Math.ceil(wLay.width / wTs), wWant = new Set<number>();
         const addW = (t: number) => (wWant.add(overviewChunkId(WIND_500M_AGL_MODE, t, wLay!.tiles)), wWant.add(overviewChunkId(WIND_LIFT_MODE, t, wLay!.tiles)));
         if (full) for (let t = 0; t < wLay.tiles; t++) addW(t);

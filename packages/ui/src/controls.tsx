@@ -3,12 +3,12 @@ import type { ComponentChildren } from 'preact';
 import { asSlider } from '@av/sky/svg';
 import type { Command } from '@av/state';
 import type { IconSize, MarkSize } from '@av/tokens';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import { iconSvg, markSvg, type IconLook, type MarkKind, type MarkLook } from './signs.ts';
 import { Svg } from './svg.tsx';
 
 interface IconProps extends IconLook {
-  readonly id: IconName;
+  readonly id: IconRef;
   readonly size?: IconSize;
 }
 export const Icon = ({ id, size, ...look }: IconProps) => <Svg of={iconSvg(id, size, look)} />;
@@ -37,7 +37,7 @@ export const Word = ({ is }: { readonly is: string }) =>
   ) : null;
 
 interface SignProps {
-  readonly icon: IconName;
+  readonly icon: IconRef;
   /** The word that it stands for. */
   readonly name: string;
   /** The word with its details, for example a number. */
@@ -64,7 +64,7 @@ export function Fab({
 }: Act & {
   /** Starts at the open place: has its name and the ring of the pin. */
   readonly from?: boolean;
-  readonly icon?: IconName;
+  readonly icon?: IconRef;
   readonly on?: boolean;
   readonly word?: string;
   readonly children?: ComponentChildren;
@@ -78,7 +78,7 @@ export function Fab({
 }
 
 interface IconButtonProps extends Act, IconLook {
-  readonly icon: IconName;
+  readonly icon: IconRef;
   readonly size?: IconSize;
   readonly pressed?: boolean;
   /** '' for none. The default is the label. */
@@ -207,7 +207,7 @@ export function Blank({
   size = 'row',
   verdict
 }: {
-  readonly icon?: IconName;
+  readonly icon?: IconRef;
   readonly label: string;
   /** The command that tries again. */
   readonly retry?: Command | undefined;

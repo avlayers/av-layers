@@ -1,5 +1,6 @@
 /** Decode the published area layer and trace each leg once against the ceilings and danger areas that constrain XC routes. */
 import { AIRSPACE_M_PER_DEGREE } from '@av/contracts/geometry';
+import { MAX_FLIGHT_LEVEL, MIN_FLIGHT_LEVEL } from '@av/contracts/route-limits';
 import {
   AIRSPACE_KINDS, ceilingHighM, floorLowM, limitMetres, nzLegacy, parseLimitKey, tileKey as airspaceTileKey,
   TILE_EXTENT as EXTENT, TILE_ZOOM as AIRSPACE_TILE_ZOOM
@@ -45,10 +46,10 @@ export interface LegAirspace {
 export interface XcAirspaceIndex {
   readonly empty?: boolean;
   maxAltitudeM(lat: number, lon: number, groundM: number): number;
-  readonly blockingCeiling?: (lat: number, lon: number, groundM: number) => BlockingAirspace | null;
-  readonly hasFreeCarveout?: (lat: number, lon: number, groundM: number) => boolean;
+  readonly blockingCeiling: (lat: number, lon: number, groundM: number) => BlockingAirspace | null;
+  readonly hasFreeCarveout: (lat: number, lon: number, groundM: number) => boolean;
   readonly traceLeg: (lat0: number, lon0: number, lat1: number, lon1: number) => LegAirspace;
-  readonly touchesDanger?: (lat: number, lon: number, groundM: number, altM: number, altHiM?: number) => boolean;
+  readonly touchesDanger: (lat: number, lon: number, groundM: number, altM: number, altHiM?: number) => boolean;
 }
 
 function worldTile(lat: number, lon: number) {
@@ -523,7 +524,7 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
       if (cap === -Infinity) return { kind: 'surface' };
       if (!Number.isFinite(cap) || !lastLim) return null;
       if (lastLim.fl !== undefined) {
-        return lastLim.fl >= 1 && lastLim.fl <= 999 ? { kind: 'ceiling', flightLevel: lastLim.fl } : null;
+        return lastLim.fl >= MIN_FLIGHT_LEVEL && lastLim.fl <= MAX_FLIGHT_LEVEL ? { kind: 'ceiling', flightLevel: lastLim.fl } : null;
       }
       return { kind: 'ceiling', floorM: lastLim.m, datum: lastLim.mode === 2 ? 'AGL' : 'MSL' };
     },

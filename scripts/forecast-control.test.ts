@@ -67,9 +67,9 @@ function payloadReceipt(plan: BuildPlan, objects: readonly ObjectReceipt[]) {
   const prefix = `builds/${plan.model}/${plan.buildId}`;
   const sample = { firstBlock: 0, blockCount: 1, storedCells: 1, bytes: 5, key: `${prefix}/surfaces/native/samples/src-g0-b0.bin`, sha256: 'a'.repeat(64) };
   return { version: 2, planHash: sha256(encodeBoundedJson(plan, MAX_MANIFEST_BYTES)), shard: 0,
-    artifacts: [], provenance: [{ hour: 1, frame: 'f001', bytes: 8, key: `${prefix}/provenance/f001.json`, sha256: 'b'.repeat(64) }],
+    provenance: [{ hour: 1, frame: 'f001', bytes: 8, key: `${prefix}/provenance/f001.json`, sha256: 'b'.repeat(64) }],
     surfaces: [{ id: 'native', channelCount: 1, shards: [sample] }], objects,
-    metrics: { frames: {}, phasesMs: { acquireMs: 0, deriveMs: 0, packMs: 0, renderMs: 0, uploadMs: 0 }, renderer: {}, acquisition: {}, elapsedMs: 0, peakRssBytes: 0 } };
+    metrics: { frames: {}, phasesMs: { acquireMs: 0, deriveMs: 0, packMs: 0, uploadMs: 0 }, packFinishWallMs: 0, acquisition: {}, elapsedMs: 0, peakRssBytes: 0 } };
 }
 
 async function payloadFixture() {

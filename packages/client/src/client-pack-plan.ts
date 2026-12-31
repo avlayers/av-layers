@@ -50,7 +50,7 @@ export function packTiles(layout: FrameLayout, grids: { native: Grid; fine: Grid
   }
   // The wind source loads the finest overview level whose view fits `MAX_CHUNKS` tiles, so coarser levels join until one fits the whole pack.
   for (const level of layout.overview ?? []) {
-    const shape = windOverviewLayout(native, level.stride, layout.version), cells = cover(native, bounds, WIND_OVERVIEW_TILE_SIZE * level.stride, 2 * level.stride, undefined, shape.tiles);
+    const shape = windOverviewLayout(native, level.stride), cells = cover(native, bounds, WIND_OVERVIEW_TILE_SIZE * level.stride, 2 * level.stride, undefined, shape.tiles);
     for (const cell of cells) for (let mode = 0; mode < shape.modes; mode++) add(`overview-${level.stride}`, overviewChunkId(mode, cell.slot, shape.tiles), shape.chunkBytes);
     if (cells.length <= MAX_CHUNKS) break;
   }

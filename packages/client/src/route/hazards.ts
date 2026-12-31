@@ -2,7 +2,7 @@ import { HOUR_MS } from '@av/contracts/time';
 import type { PinnedBuild } from '../client-types.ts';
 import type { RouteSampleValues } from '../client-route.ts';
 import {
-  clampGridCol, clampGridRow, ddaGridSegment, prepareGridGeometry, startVoronoiCell,
+  clampGridCol, clampGridRow, ddaGridSegment, sampleGeometry, startVoronoiCell,
   type Grid, type GridGeometry
 } from '@av/contracts/geometry';
 import { PROJECTED_STEP_M } from '@av/contracts/route-limits';
@@ -46,17 +46,6 @@ interface HazardTraversal {
   readonly truncated: boolean;
   readonly truncatedFromM: number | null;
   readonly reachedEndM: number;
-}
-
-const geometries = new WeakMap<Grid, GridGeometry | null>();
-
-function gridGeometry(grid: Grid): GridGeometry | null {
-  let cached = geometries.get(grid);
-  if (cached === undefined) {
-    try { cached = prepareGridGeometry(grid); } catch { cached = null; }
-    geometries.set(grid, cached);
-  }
-  return cached;
 }
 
 function nativeGridOf(build: PinnedBuild): Grid | null {
@@ -230,7 +219,7 @@ export function traverseRouteHazardCells(
   const nullLegAtM = nullLeg >= 0 ? cumulative[nullLeg]! : Infinity;
   const nullSpanAtM = options.speedSpans?.find(span => span.speedMps === null)?.startM ?? Infinity;
   const reachedEndM = Math.max(0, Math.min(length, nullLegAtM, nullSpanAtM, options.blockedAtM ?? Infinity));
-  const grid = nativeGridOf(build), geometry = grid ? gridGeometry(grid) : null;
+  const grid = nativeGridOf(build), geometry = grid ? sampleGeometry(grid) : null;
   if (!grid || !geometry) {
     return { samples, spans: [{ startM: 0, endM: reachedEndM, sampleIndex: -1 }], trailingSpans, precipTrailing, gustTrailing, zeroDurationFrames, truncated: false, truncatedFromM: null, reachedEndM };
   }

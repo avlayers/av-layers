@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest';
-import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, decodeTileMask, encodeLift, encodeTileMask } from '@av/contracts/wind-data';
+import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, decodeTileMask, encodeLift, encodeTileMask, toBytePlanes } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { planSample, type SamplePlan } from '@av/contracts/sample-reduction';
 import { flags, samplingPlan, targetHeight, tileCellsForBounds, tilesForBounds, tilesForSamples, validFineCell, validateChunk, values } from './client-wind-sampling.ts';
 
+/** Lift tile cells, interleaved; `stored` gives them as byte planes. */
 const liftTile = () => {
   const bytes = new Uint8Array(LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES), view = new DataView(bytes.buffer);
   for (let pos = 0; pos < bytes.length; pos += LIFT_OVERVIEW_CELL_BYTES) {
@@ -13,17 +14,18 @@ const liftTile = () => {
   }
   return bytes;
 };
+const stored = (cells: Uint8Array) => toBytePlanes(cells, LIFT_OVERVIEW_CELL_BYTES);
 
 it('accepts lift pyramid tiles with valid flag bytes and rejects bad sizes and flags', () => {
-  expect(validateChunk('lift-4', liftTile(), 16, 2, false)).toBeInstanceOf(DataView);
-  expect(() => validateChunk('lift-4', liftTile().subarray(6), 16, 2, false)).toThrow('Invalid lift chunk size');
+  expect(validateChunk('lift-4', stored(liftTile()), 16, 2, false)).toBeInstanceOf(DataView);
+  expect(() => validateChunk('lift-4', stored(liftTile()).subarray(6), 16, 2, false)).toThrow('Invalid lift chunk size');
   for (const [offset, flags] of [[4, STATUS_OUTSIDE | SUPPORT_CUMULUS], [5, STATUS_OUTSIDE | 0x04], [6 * 1023 + 5, 0x80 | 0x40 | 0x03]] as const) {
     const bytes = liftTile(); bytes[offset] = flags;
-    expect(() => validateChunk('lift-4', bytes, 16, 2, false)).toThrow('Invalid lift chunk');
+    expect(() => validateChunk('lift-4', stored(bytes), 16, 2, false)).toThrow('Invalid lift chunk');
   }
 });
 
-it('validates v4 fine cells by their packed status, reserved byte and both lift flag bytes', () => {
+it('validates fine cells by their packed status, reserved byte and both lift flag bytes', () => {
   const bytes = new Uint8Array(WIND_FINE_CELL_BYTES), view = new DataView(bytes.buffer);
   view.setUint8(FINE_CELL.packed, STATUS_VALID | 16); view.setUint8(FINE_CELL.mslFlags, STATUS_VALID); view.setUint8(FINE_CELL.aglFlags, STATUS_NO_LIFT);
   expect(validFineCell(view, 0)).toBe(true);

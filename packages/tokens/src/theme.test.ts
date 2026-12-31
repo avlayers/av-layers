@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { rgb } from './color.ts';
 import { tokensCss } from './css.ts';
 import { icons } from './icons.ts';
+import { paneIcons } from './pane-icons.ts';
 import { land, landNames } from './land.ts';
 import { scales, type Scale } from './scales.ts';
 import { dark, light, type ColorName } from './theme.ts';
@@ -47,10 +48,12 @@ it('has a contrast of at least 4.5 for text on its surfaces, in both looks', () 
     ['lift-text-4', 'paper'],
     ['lift-text-5', 'paper'],
     ['lift-text-6', 'paper'],
-    ['on-lift-2', 'lift-2'],
-    ['on-lift-3', 'lift-3'],
-    ['on-lift-4', 'lift-4'],
-    ['on-lift-6', 'lift-6']
+    ['on-lift-1', 'lift-chip-1'],
+    ['on-lift-2', 'lift-chip-2'],
+    ['on-lift-3', 'lift-chip-3'],
+    ['on-lift-4', 'lift-chip-4'],
+    ['on-lift-5', 'lift-chip-5'],
+    ['on-lift-6', 'lift-chip-6']
   ];
   const weak = Object.entries({ light, dark }).flatMap(([name, look]) =>
     pairs
@@ -89,7 +92,7 @@ it('has one colour per step of a scale, and warm colours of decreasing luminance
   }
 });
 it('has no colours in icons', () => {
-  for (const [name, body] of Object.entries(icons))
+  for (const [name, body] of Object.entries({ ...icons, ...paneIcons }))
     expect(body.replaceAll('currentColor', ''), name).not.toMatch(/#[0-9a-f]{3}|rgb|stroke="(?!none)/i);
 });
 it('knows of every style of the land whether it is dark', () => {

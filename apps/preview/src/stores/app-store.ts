@@ -83,6 +83,8 @@ interface ForecastView {
   readonly pendingModel: ModelId | null;
   /** Auto is resolving a first build for this view. */
   readonly resolving: boolean;
+  /** A switch to Auto is resolving while the model before it stays on screen. */
+  readonly autoSwitching?: boolean;
   readonly expired: boolean;
   readonly mapReady: boolean;
   readonly mapFailed: boolean;

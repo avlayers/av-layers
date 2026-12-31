@@ -12,6 +12,7 @@ import './commands.ts';
 import { cutNow, zoneIn } from './cut.ts';
 import './onmap.ts';
 import { cutPicture } from './picture.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 /** Height of the picture, px. */
 const HIGH = 196;
@@ -52,8 +53,8 @@ function ZoneRow({ zone: { cls, name, hours }, children }: ZoneRowProps) {
 }
 const Others = () => (
   <>
-    <IconButton act="zone-next:-1" icon="prev" label="Previous zone" word="" bold />
-    <IconButton act="zone-next:1" icon="next" label="Next zone" word="" bold />
+    <IconButton act="zone-next:-1" icon={paneIcons.prev} label="Previous zone" word="" bold />
+    <IconButton act="zone-next:1" icon={paneIcons.next} label="Next zone" word="" bold />
   </>
 );
 /** The open place, or the one on a route or a glide. */

@@ -3,12 +3,13 @@ import { passingAt, pointName, signed } from '@av/pilot';
 import { Route3DConsole, type Route3DIcon, type Route3DReadout } from '@av/route3d/console';
 import type { Route3DTelemetry } from '@av/route3d/contract';
 import { format, S } from '@av/state';
+import { paneIcons } from '@av/tokens/pane-icons';
 import { Icon } from '@av/ui';
 import { Credit } from '../map/Credit.tsx';
 import { metresNow, routeNow } from '../route/flight.ts';
 import { v2Format } from './route3d-adapter.ts';
 
-const ICON = { play: 'play', pause: 'pause', settings: 'settings', warn: 'hazard' } as const;
+const ICON = { play: 'play', pause: 'pause', settings: 'settings', warn: paneIcons.hazard } as const;
 const icon = (id: Route3DIcon) => <Icon id={ICON[id]} size="sm" />;
 
 function readout(t: Route3DTelemetry): Route3DReadout {

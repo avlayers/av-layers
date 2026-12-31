@@ -56,19 +56,17 @@ const columnOf = ({ ground, sight, cover, risks, stars }: Hour): Column => ({
 });
 
 function overviewFixture({
-  version = 6,
   ground = 1000,
   windByMode,
   corruptMode,
   cacheBudget
 }: {
-  readonly version?: 5 | 6;
   readonly ground?: number;
   readonly windByMode: (mode: number) => Wind;
   readonly corruptMode?: number;
   readonly cacheBudget?: number;
 }) {
-  const base = buildOf({ model: 'icon-eu', id: `b-v${version}`, cycle: CYCLE, hours: [12, 13], grid: GRID });
+  const base = buildOf({ model: 'icon-eu', id: 'b', cycle: CYCLE, hours: [12, 13], grid: GRID });
   const expiresAtMs = Date.now() + 3_600_000;
   const build = {
     ...base,
@@ -86,7 +84,7 @@ function overviewFixture({
   };
   const wLayout = windLayout(GRID.width, GRID.height, 16, 1);
   const fLayout = windLayout(GRID.width, GRID.height, WIND_FINE_TILE_SIZE);
-  const ovLayout = windOverviewLayout(GRID, 2, version);
+  const ovLayout = windOverviewLayout(GRID, 2);
   const terrainLevels = fieldStrides(GRID).map(stride => ({ stride }));
   const terrainCount = fieldLevelOffsets(GRID, terrainLevels).at(-1)!;
   const shard = (count: number, chunkBytes: number) => ({
@@ -96,7 +94,7 @@ function overviewFixture({
     count
   });
   const descriptorFor = (frameId: string) => ({
-    version,
+    version: 6,
     frame: frameId,
     levels: 1,
     tileSize: 16,
@@ -185,7 +183,7 @@ function overviewFixture({
   });
   const at = CYCLE + 12 * 3_600_000;
   const frame = {
-    name: `noon-v${version}`,
+    name: 'noon',
     at,
     moment: { now: { id: 'f12', at, shown: true }, next: { id: 'f12', at, shown: true } },
     run: { build, model: 'icon-eu', isStored: false, isWithdrawn: () => false }
@@ -201,38 +199,34 @@ describe('encoded overview tiles, validation and cache recovery', () => {
     vi.useRealTimers();
   });
 
-  it.each([5, 6] as const)(
-    'reads mode 5 in one contiguous span on v%i overview tiles and detects the 24 km/h lee wind',
-    async version => {
-      const ne10 = blow(45, 10);
-      const sw16 = blow(225, 16);
-      const sw24 = blow(225, 24);
-      const windByMode = (mode: number): Wind => {
-        if (mode === 5) return [sw24.u, sw24.v];
-        if (mode === 4 || mode === 6) return [sw16.u, sw16.v];
-        return [ne10.u, ne10.v];
-      };
-      const { maps, cache, frame, requestsLog } = overviewFixture({ version, ground: 1000, windByMode });
-      const detail = noon({ from: 45, speed: 10, ground: 1000 });
-      const spot = slope({ lat: PLACE.lat, lon: PLACE.lon, alt: 1000 });
-      const hours = createHours(maps, () => ({ at: () => columnOf(detail), lack: null }));
-      const reading = await answerOf(() => hours({ box: BOX, step: 4000, frame, places: [spot], repeat() {} }));
-      expect(reading).toMatchObject({ state: 'ready' });
-      const hour = valueOf(reading)!(spot)!;
+  it('reads mode 5 in one contiguous span on overview tiles and detects the 24 km/h lee wind', async () => {
+    const ne10 = blow(45, 10);
+    const sw16 = blow(225, 16);
+    const sw24 = blow(225, 24);
+    const windByMode = (mode: number): Wind => {
+      if (mode === 5) return [sw24.u, sw24.v];
+      if (mode === 4 || mode === 6) return [sw16.u, sw16.v];
+      return [ne10.u, ne10.v];
+    };
+    const { maps, cache, frame, requestsLog } = overviewFixture({ ground: 1000, windByMode });
+    const detail = noon({ from: 45, speed: 10, ground: 1000 });
+    const spot = slope({ lat: PLACE.lat, lon: PLACE.lon, alt: 1000 });
+    const hours = createHours(maps, () => ({ at: () => columnOf(detail), lack: null }));
+    const reading = await answerOf(() => hours({ box: BOX, step: 4000, frame, places: [spot], repeat() {} }));
+    expect(reading).toMatchObject({ state: 'ready' });
+    const hour = valueOf(reading)!(spot)!;
 
-      const spanReq = requestsLog.find(({ url }) => url.endsWith('/overview-2/1-9'));
-      expect(spanReq?.bytes).toBe(9 * WIND_OVERVIEW_CHUNK_BYTES);
-      expect(hour.levels.map(({ z }) => z)).toEqual(WIND_HEIGHTS.slice(0, -1).map(h => 1000 + h));
-      expect(facts(hour, spot).aloft!.speed * 3.6).toBeCloseTo(23.98, 1);
-      expect(callOf(hour, spot)).toMatchObject({ verdict: 'no', reason: 'lee' });
-      expect(cache.allocatedBytes).toBeGreaterThanOrEqual(10 * WIND_OVERVIEW_CHUNK_BYTES);
-    }
-  );
+    const spanReq = requestsLog.find(({ url }) => url.endsWith('/overview-2/1-9'));
+    expect(spanReq?.bytes).toBe(9 * WIND_OVERVIEW_CHUNK_BYTES);
+    expect(hour.levels.map(({ z }) => z)).toEqual(WIND_HEIGHTS.slice(0, -1).map(h => 1000 + h));
+    expect(facts(hour, spot).aloft!.speed * 3.6).toBeCloseTo(23.98, 1);
+    expect(callOf(hour, spot)).toMatchObject({ verdict: 'no', reason: 'lee' });
+    expect(cache.allocatedBytes).toBeGreaterThanOrEqual(10 * WIND_OVERVIEW_CHUNK_BYTES);
+  });
 
   it('rejects an invalid 750 m overview chunk cleanly without leaking cache bytes', async () => {
     const ne10 = blow(45, 10);
     const { maps, cache, frame } = overviewFixture({
-      version: 6,
       windByMode: () => [ne10.u, ne10.v],
       corruptMode: 5
     });
@@ -249,7 +243,6 @@ describe('encoded overview tiles, validation and cache recovery', () => {
     const ne10 = blow(45, 10);
     /* Fits one 10-mode stack + terrain (~65 KiB + fetch headroom), not two frames' stacks (~130 KiB) */
     const { maps, cache, requests, frame } = overviewFixture({
-      version: 6,
       windByMode: mode => (mode === 5 ? [sw24.u, sw24.v] : [ne10.u, ne10.v]),
       cacheBudget: 112 * 1024
     });
@@ -273,7 +266,6 @@ describe('encoded overview tiles, validation and cache recovery', () => {
 
     /* Budget smaller than 10 overview modes + descriptor (fits 9 modes, not 10): fails cleanly */
     const tight = overviewFixture({
-      version: 6,
       windByMode: mode => (mode === 5 ? [sw24.u, sw24.v] : [ne10.u, ne10.v]),
       cacheBudget: WIND_FRAME_LIMIT + 9 * WIND_OVERVIEW_CHUNK_BYTES
     });

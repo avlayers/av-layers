@@ -105,7 +105,6 @@ export class RainFieldSource {
   private readonly leases = new Map<string, PreparationLease>();
   private readonly budget: PreparationBudget | undefined;
   private readonly fields: FieldMapSource;
-  private readonly geometries = new WeakMap<Grid, GridGeometry>();
 
   constructor(private readonly map: MapLibreMap, options: { fields: FieldMapSource; budget?: PreparationBudget }) {
     this.budget = options.budget;
@@ -176,8 +175,7 @@ export class RainFieldSource {
     if (mosaic === 'unavailable') return null;
     try {
       if (!isCurrent()) return null;
-      let geometry = this.geometries.get(grid);
-      if (!geometry) { geometry = prepareGridGeometry(grid); this.geometries.set(grid, geometry); }
+      const geometry = prepareGridGeometry(grid);
       const rates = ratesFromMosaic(mosaic, grid, geometry, bounds, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE);
       if (!rates) return null;
       const bolts = stormCandidates(mosaic, grid, geometry, bounds);

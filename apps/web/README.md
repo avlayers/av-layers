@@ -101,6 +101,7 @@ do the rest. [Lint](../../scripts/lint-views.ts) keeps it so, except in `map/Map
    the one that opens it. Any other command loads every part first.
 4. Optional for a pane: `provideBars` for its hours on the time bar, and `tool` for
    its drawings and gestures on the map.
+   A new icon that only it draws goes in `paneIcons` ([`@av/tokens`](../../packages/tokens/README.md)).
 5. Add its screens to `SCREENS`, which the tests and `pnpm smoke:screens` open, and the
    question that it answers to `JOURNEYS`. The tests fail for a pane or a page without a
    question.
