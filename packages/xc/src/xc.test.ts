@@ -289,6 +289,20 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(Math.max(...solved.triangleM.map((t, fc) => t - 1.5 * solved.openM[fc]!))).toBeLessThanOrEqual(1);
   });
 
+  it('flies a time-bound triangle in the window left after the climb from launch (#2405)', () => {
+    const triangleAt = (groundM: number) => {
+      const lattice = makeSyntheticLattice({ windU: 0, windV: 0, climbMps: 2.0, ceilingM: 2700 });
+      const cells = lattice.columns * lattice.rows, center = 16 * 32 + 16;
+      lattice.daylight.fill(0, cells); // a one-hour window, so time binds
+      lattice.groundM[center] = groundM;
+      return solveXcGrid(lattice, XC_POLAR_PRESETS['pg-sport']).triangleM[center]!;
+    };
+    // 1,400 m less to climb at 2 m/s gives the circuit 700 s more, at no less than 5 m/s round the course.
+    const low = triangleAt(600), high = triangleAt(2000);
+    expect(low).toBeGreaterThan(10_000);
+    expect(high - low).toBeGreaterThan(700 * 5);
+  });
+
   it('preserves low-speed headwind penetration and the water reserve for both XC solvers', () => {
     expect(wingFromSpeedKmh(5).trimSpeedKmh).toBe(34.5);
     expect(wingFromSpeedKmh(36)).toBe(XC_POLAR_PRESETS['pg-club']);
@@ -683,7 +697,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       if (y < 0 || Math.abs(x) > y + 1) grid.hazard[i] = 1;
     }
     const distance = () => solveXcGrid(grid, XC_POLAR_PRESETS['pg-sport']).triangleM[origin]!;
-    expect(distance()).toBeGreaterThan(35_000);
+    expect(distance()).toBeGreaterThan(32_000);
     for (let f = 0; f < 3; f++) for (const row of [4, 5]) grid.hazard[f * cells + origin + row * columns] = 1;
     expect(distance()).toBeLessThan(25_000);
   });
@@ -4298,7 +4312,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
         }
         return solveXcGrid(lattice, polar).triangleM[middle]!;
       };
-      for (const [gapM, fitsM] of [[10_000, 34_000], [14_000, 35_000]] as const) {
+      for (const [gapM, fitsM] of [[10_000, 33_000], [14_000, 34_000]] as const) {
         expect(triangleM(gapM)).toBeGreaterThan(fitsM);
         expect(triangleM(gapM)).toBeLessThan(3 * (gapM + step));
       }
@@ -4320,6 +4334,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
     grid.crestM.fill(750);
     grid.windU.fill(0);
     grid.windV.fill(0);
+    // A quick climb from launch leaves the circuit nearly the whole window (#2405).
+    grid.groundM[origin] = grid.crestM[origin] = 2600;
     // North wedge (d0=0, evaluated first) gets a modest tailwind on Leg 1 & Leg 3 (~117 km baseline, above the old 1.6x bound).
     // South-west wedge (d0=6 -> d2=8, Leg 2 heading 300° WNW) gets a 7.5 m/s tailwind along 300° (ux=-0.866, uy=+0.5)
     // on f=1 at origin (midFc=s2) and on f=1..2 across the Leg-2 chord zone (dr <= -5 && dc <= -1 && -dr > -dc * 0.65):
