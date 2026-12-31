@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { routeAside } from '../../app/route-wiring';
 import { waitFor } from '~tests/wait-for.js';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { options, render, type VNode } from 'preact';
@@ -397,9 +398,14 @@ it('puts Sounding and Meteogram as named icons under Windgram; a long press name
   store.writer.point({ open: true, card: { ...values, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null } });
   render(<PointCard store={store} commands={{ hint, pointAction, pointElsewhere: () => null } as never} />, host);
   const actions = host.querySelector('.point-actions')!;
-  expect([...actions.children].map(child => child.className)).toEqual(['point-action', 'point-action-icons']);
+  expect([...actions.children].map(child => child.className)).toEqual(['point-action', 'point-action', 'point-action-icons']);
   const icons = [...actions.querySelectorAll<HTMLButtonElement>('.point-action-icons > button')];
-  expect(icons.map(icon => [icon.dataset.pointAction, icon.getAttribute('aria-label'), icon.textContent])).toEqual([['sounding', 'Sounding (Skew-T)', ''], ['meteogram', 'Meteogram', ''], ['route', 'Start or add to route', '']]);
+  expect(icons.map(icon => [icon.dataset.pointAction, icon.getAttribute('aria-label'), icon.textContent])).toEqual([['sounding', 'Sounding (Skew-T)', ''], ['meteogram', 'Meteogram', '']]);
+  expect(actions.querySelector('[data-point-action="route"]')!.textContent).toBe('Route');
+  routeAside.value = true;
+  render(<PointCard store={store} commands={{ hint, pointAction, pointElsewhere: () => null } as never} />, host);
+  expect(actions.querySelector('[data-point-action="route"]')!.textContent).toBe('Add');
+  routeAside.value = false;
   const meteogram = icons[1]!;
   meteogram.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
   vi.advanceTimersByTime(500);

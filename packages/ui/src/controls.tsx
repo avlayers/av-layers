@@ -57,16 +57,19 @@ export function Fab({
   label,
   icon,
   on,
+  from,
   word = '',
   children
 }: Act & {
+  /** Starts at the open place: has its name and the ring of the pin. */
+  readonly from?: boolean;
   readonly icon?: IconName;
   readonly on?: boolean;
   readonly word?: string;
   readonly children?: ComponentChildren;
 }) {
   return (
-    <button class="fab" data-act={act} aria-label={spoken(word, label)} aria-pressed={on}>
+    <button class="fab" data-act={act} data-from={from || undefined} aria-label={spoken(word, label)} aria-pressed={on}>
       {children ?? <Icon id={icon!} />}
       <Word is={word} />
     </button>

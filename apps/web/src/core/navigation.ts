@@ -43,6 +43,8 @@ export function showMap(): void {
 /** Only a route can start between two full hours. */
 const showsRoute = (pane: Pane | null, history: readonly Opener[]): boolean =>
   pane === 'route' || history.some(opener => opener.pane === 'route' && opener.t === null);
+/** Whether the open pane was opened from a route. */
+export const hasRouteBelow = (): boolean => S.paneHistory.some(({ pane }) => pane === 'route');
 /** How a pane opens. */
 const NEW = {
   ...{ page: null, tall: false, folded: false, isPicking: false },

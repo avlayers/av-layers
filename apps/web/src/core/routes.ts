@@ -90,7 +90,10 @@ export function keepRoute(points: readonly Pos[], name: string): void {
 
 /** The map shows the whole line. */
 export const showLine = (): void => {
-  S.extent = S.route.points.length ? { points: () => S.route.points, pad: 44, max: 7 } : null;
+  /* a start alone keeps the scale, so the goal is in reach */
+  S.extent = S.route.points.length
+    ? { points: () => S.route.points, pad: 44, max: S.route.points[1] ? 7 : S.map.k }
+    : null;
 };
 
 /** Selects a turnpoint, or nothing. */

@@ -149,6 +149,8 @@ export interface RouteState {
   along: number | null;
   /** Drawing by hand is on. */
   drawing: boolean;
+  /** The route has only its start, which was chosen: the next tap on the map sets the goal. */
+  given: boolean;
   /** The line or a turnpoint is being dragged. */
   isDragged: boolean;
   /** Earlier versions for undo, newest last. */
@@ -416,6 +418,7 @@ const initial = (): State => ({
     selected: null,
     along: null,
     drawing: false,
+    given: false,
     isDragged: false,
     history: []
   },

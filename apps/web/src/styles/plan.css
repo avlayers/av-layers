@@ -25,10 +25,15 @@
     padding: var(--wm-space-lg) var(--wm-space-lg) var(--wm-space-sm);
     color: var(--wm-ink-soft);
   }
+  /* in the colour of the marks that it sets */
   .tap-hint {
     display: inline-flex;
     align-items: center;
     gap: var(--wm-space-sm);
+    padding: var(--wm-space-2xs) var(--wm-space-lg);
+    border-radius: var(--wm-radius-lg);
+    background: var(--wm-plan);
+    color: var(--wm-on-strong);
   }
   .grip {
     cursor: grab;

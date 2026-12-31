@@ -11,13 +11,12 @@ import { foldPages } from '../core/navigation.ts';
 import { define, named } from '../core/run.ts';
 import { isLandscape, isPaneBeside, isWide, paneWidth } from '../core/size.ts';
 import { LAUNCH_PAGES, launchPage, S, SPANS, type LaunchPage } from '../core/state.ts';
-import { offerBelow } from '../map/tools.ts';
 import { Nothing } from '../parts/Nothing.tsx';
 import { isDeep, scrollTo, showPage } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
 import { Away } from './Away.tsx';
-import { GlideButton, LaunchHead, OfferButton, RouteButton, SaveButton, ShareButton } from './LaunchHead.tsx';
+import { FromHead, FromHere, LaunchHead, SaveButton, ShareButton } from './LaunchHead.tsx';
 import { LoadingPlace } from './LoadingPlace.tsx';
 import { Page, pageTabs } from './pages.tsx';
 
@@ -33,14 +32,7 @@ const ROOMY = 350;
 const PhoneHead = ({ spot }: { readonly spot: Spot }) => (
   <LaunchHead spot={spot} act={`page:${S.page ? '' : S.lastPage}`}>
     <SaveButton spot={spot} />
-    {offerBelow() ? (
-      <OfferButton />
-    ) : (
-      <>
-        <GlideButton />
-        {paneWidth() >= (S.words ? 380 : ROOMY) && <RouteButton />}
-      </>
-    )}
+    <FromHead />
     <ShareButton />
     {paneWidth() >= ROOMY && <StepButton />}
   </LaunchHead>
@@ -137,4 +129,4 @@ define({
     if (!isWide()) S.page = 'windgram';
   }
 });
-export const launchPane: PaneView = { Body: Launch, Left: Away, scrolls: true };
+export const launchPane: PaneView = { Body: Launch, Left: Away, Right: FromHere, scrolls: true };
