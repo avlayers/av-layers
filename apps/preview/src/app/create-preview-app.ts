@@ -59,7 +59,7 @@ import { installMapReticle, reticleParts, visibleCentre, type MapReticle } from 
 import { COARSE_MEDIA } from '../platform/layout';
 import type { GlideOpenOptions } from '../features/glide/glide-settings';
 import { createPointWiring } from './point-wiring';
-import { closeSnowglobe, flushSnowglobeBrowserUrl, resetSnowglobeState, setSnowglobeUrlFlushHook, snowglobeOpen } from './snowglobe-state';
+import { closeSnowglobe, closeSnowglobeMenu, flushSnowglobeBrowserUrl, resetSnowglobeState, setSnowglobeUrlFlushHook, snowglobeOpen } from './snowglobe-state';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
 import { singleKeysEnabled } from '../features/controls/single-keys';
@@ -925,7 +925,7 @@ export function createPreviewApp(options: {
       get depth() { return popovers.depth + (snowglobeOpen.peek() ? 1 : 0); },
       closeTop(target?: EventTarget | null) {
         if (popovers.closeTop(target)) return true;
-        if (snowglobeOpen.peek()) { closeSnowglobe(true); return true; }
+        if (snowglobeOpen.peek()) { if (!closeSnowglobeMenu()) closeSnowglobe(true); return true; }
         return false;
       }
     };

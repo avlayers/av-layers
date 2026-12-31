@@ -267,7 +267,7 @@ export interface State {
   /** Side of the square to save for offline use, px. */
   areaSize: number;
   /** The 3D view. While it closes it tilts back to the map. */
-  relief: 'open' | 'closing' | null;
+  relief: 'open' | null;
   /** The open pane was opened in the 3D view. A step back closes what was opened last. */
   isOverRelief: boolean;
   /** The 3D view is the view from launch. */

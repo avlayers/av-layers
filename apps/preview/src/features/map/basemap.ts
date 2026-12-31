@@ -152,6 +152,18 @@ export function resolveSatelliteMode(
   return QUARTERS[Math.floor(month / 3)] ?? 'q3';
 }
 
+/** The satellite tiles the 2D map draws in `mode`, so another view reads the same cached tiles; null until the server has answered. */
+export function satelliteImagery(mode: SatelliteTileMode, tilesUrl = SATELLITE_TILES): { url: string; size: 256 | 512; deepest: number } | null {
+  if (!tilesUrl) return null;
+  void metaStore().revision.value;
+  const meta = getMeta(tilesUrl);
+  if (!meta) {
+    void ensureSatelliteMeta(undefined, tilesUrl);
+    return null;
+  }
+  return { url: satelliteTileUrl(tilesUrl, mode), size: meta.tileSize, deepest: mode === 'base' ? meta.maxZoom : meta.seasonalMaxZoom };
+}
+
 export function satelliteTileUrl(template: string, mode: SatelliteTileMode): string {
   if (template.includes('{mode}')) return template.replaceAll('{mode}', mode);
   if (mode !== 'base' && template.includes('/v1/satellite/{z}/')) {
@@ -1000,12 +1012,4 @@ export class BasemapChannel implements MapChannel {
       map.setLayoutProperty?.(WEATHER_CEILING_ID, 'visibility', 'visible');
     }
   }
-}
-
-/** Maximum published satellite zoom for `mode` from `/v1/satellite/meta` (single owner with `BasemapChannel`). */
-export function satelliteMaxZoom(mode: string, tilesUrl = SATELLITE_TILES): number {
-  const meta = getMeta(tilesUrl);
-  const baseMax = meta?.maxZoom ?? DEFAULT_SATELLITE_MAX_ZOOM;
-  const seasonalMax = meta?.seasonalMaxZoom ?? Math.min(baseMax, DEFAULT_SEASONAL_MAX_ZOOM);
-  return mode === 'base' ? baseMax : seasonalMax;
 }

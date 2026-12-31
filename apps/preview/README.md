@@ -33,7 +33,7 @@ rollback every five minutes.
 - [Design system](DESIGN.md): styles, state, and how views, commands and models divide
   the work
 - [Glide reach](src/features/glide/README.md)
-- [3D launch view](src/features/snowglobe/README.md)
+- [3D route & launch view](src/features/route/route-3d-view.tsx)
 - [Flying sites](src/features/sites/README.md)
 - [Airspace](src/features/airspace/README.md)
 - [Map themes](src/themes/README.md)

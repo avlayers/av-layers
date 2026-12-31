@@ -28,7 +28,6 @@ import {
 } from '@av/soaring/parameters';
 import type { Sky as ExampleSky } from '@av/windgram/guide';
 import type { Sky } from '@av/windgram/sky';
-import { SNOWGLOBE_RADIUS_M } from '../../app/snowglobe-state';
 import { fieldButton } from '../../layers/channels';
 import { CLIMB_DRAWN_MPS, CLOUD_COVER_CLEAR_PCT, scalarLayer } from '../../layers/registry';
 import { visibilityThresholds } from '../../layers/visibility';
@@ -317,12 +316,11 @@ export function mapOverlayRows(units: DisplayUnits): readonly GuideRow[] {
   ];
 }
 
-export function windControlRows(units: DisplayUnits): readonly GuideRow[] {
-  const basin = distText(2 * SNOWGLOBE_RADIUS_M, units);
+export function windControlRows(): readonly GuideRow[] {
   return [
     { id: 'wind-style', title: 'Trails · Barbs · Both', body: 'Switch animated wind streams and WMO barbs in Layers', detail: 'Map barbs draw monochrome with speed labels' },
     { id: 'wind-column', title: 'Wind column', body: `Drag from TOL (top of lift) down through height rungs to SFC (${SURFACE_WIND_M} m)`, detail: 'Tap AGL / MSL to switch reference; underground MSL rungs dim' },
-    { id: 'terrain-3d', title: '3D terrain and 3D view', body: `3D tilts terrain under the map; Point card ··· → 3D view opens the ${basin} launch basin`, detail: 'Basin shows thermal columns, clouds, ridge arrows, glide ring, and airspace' }
+    { id: 'terrain-3d', title: '3D terrain and 3D view', body: `3D tilts terrain under the map; the point card’s ··· and a route’s 3D button open the 3D view`, detail: 'Shows clouds, wind by height, top of lift, storms, and airspace' }
   ];
 }
 

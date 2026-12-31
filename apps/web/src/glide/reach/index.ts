@@ -90,6 +90,7 @@ export function reachPaint() {
     ? { key: map, paint: (c: CanvasRenderingContext2D, sheet: Sheet) => paintReach(c, sheet, map) }
     : null;
 }
+/** Draws the reach and the glide line on the map. */
 export function drawReach(stage: Stage): void {
   const now = glideNow();
   if (!now) return;

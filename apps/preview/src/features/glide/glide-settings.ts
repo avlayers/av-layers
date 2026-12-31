@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals';
 import { GLIDE_DEFAULT_POLAR } from '@av/versions';
 import type { Settings } from './glide-model';
 
@@ -5,6 +6,8 @@ import type { Settings } from './glide-model';
 export type GlideSettings = Readonly<Required<Settings>>;
 const [ratio, speedKmh, extraM, extraSinkMs, minArrival] = GLIDE_DEFAULT_POLAR;
 export const GLIDE_DEFAULT_SETTINGS: GlideSettings = { ratio, speedKmh, extraM, extraSinkMs, minArrival };
+/** The pilot's wing as Glide has it, also for the 3D route's glide ratio. */
+export const glideSettings = signal<GlideSettings>(GLIDE_DEFAULT_SETTINGS);
 export type GlideMode = 'Forecast' | 'Still air';
 export const DEFAULT_GLIDE_MODE: GlideMode = 'Forecast';
 

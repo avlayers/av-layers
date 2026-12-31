@@ -103,6 +103,9 @@
       opacity: 0;
     }
   }
+  .credit > span:not(.sr-only)::before {
+    content: ' · ';
+  }
   .credit > b {
     margin-left: var(--wm-space-sm);
     padding: var(--wm-space-2xs) var(--wm-space-sm);

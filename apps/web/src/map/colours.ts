@@ -26,7 +26,7 @@ interface Sampled {
   readonly grid: ValueGrid;
 }
 /** A picture and the area of the map it covers. Each picture is another object. */
-export interface Drawn {
+interface Drawn {
   /** The moment that it shows, and the samples of its hour. */
   readonly at: number;
   readonly grid: ValueGrid;
@@ -67,7 +67,7 @@ function samplesAt(places: Places): Samples {
   };
 }
 /** Keeps the samples of every hour, as long as they cover the view, and the last picture. */
-export function createColours() {
+function createColours() {
   const drawings = new Cache<'last', Drawn>(1);
   let picture: HTMLCanvasElement | null = null;
   let samples: Samples | null = null;

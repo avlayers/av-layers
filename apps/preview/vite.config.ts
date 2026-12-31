@@ -3,16 +3,15 @@ import { SITE_PRIOR_VERSIONS, SITE_TILES } from '@av/client/site-version';
 import { AIRSPACE_PRODUCTION_TAG_RE } from '../../packages/contracts/src/airspace';
 import preact from '@preact/preset-vite';
 import { analyticsTag, webAnalytics } from '../../scripts/analytics.js';
-import { browserBundleBudget, bundleOverrun, reportBundle } from '../../scripts/browser-bundle.js';
+import { browserBundleBudget, bundleOverrun, chunkNames, compactShaders, ON_OPEN, reportBundle } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 import { bundledNotices } from '../../scripts/licenses.js';
+import { localTiles } from '../../scripts/local-tiles.js';
 import { readSlugAliases, readSlugIndex } from '../../scripts/site-slugs.js';
 import { build, defaultClientConditions, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
-import { createTilesWorker, resolveCatalog, type TilesEnv } from '../tiles/src/index';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -298,7 +297,7 @@ function preloadFirstForecast(): Plugin {
 
 /**
  * Builds `src/sw/sw.ts` to `/sw.js` after the app, with the precache list:
- * the page, the web manifest and icons by content hash, and every hashed script and stylesheet
+ * the page, the web manifest and icons by content hash, and every hashed script and stylesheet except the 3D view's
  * (docs/decisions/0006-service-worker.md).
  */
 function serviceWorker(base: string | undefined, preload: LaunchPreload): Plugin {
@@ -315,7 +314,7 @@ function serviceWorker(base: string | undefined, preload: LaunchPreload): Plugin
       const cssAssets = Object.keys(bundle).filter(file => bundle[file]?.type === 'asset' && file.endsWith('.css'));
       const files = new Set<string>(), visit = (file: string) => {
         const item = bundle[file];
-        if (files.has(file) || item?.type !== 'chunk') return;
+        if (files.has(file) || item?.type !== 'chunk' || file.startsWith(`assets/${ON_OPEN}`)) return;
         files.add(file);
         for (const style of item.viteMetadata?.importedCss ?? []) files.add(style);
         for (const style of cssAssets) if (item.code.includes(style)) files.add(style);
@@ -348,6 +347,9 @@ export async function buildWorker(
   const pages = ['index.html', 'launches.html', 'manifest.webmanifest', 'boot-error.js', 'icons/icon-192.png', 'icons/icon-512.png', ...(options.pages ?? [])];
   const precache = await Promise.all(pages.map(revised));
   const sortedFiles = [...files].sort();
+  const onOpen = (await readdir(join(dist, 'assets'))).filter(name => name.startsWith(ON_OPEN) && name.endsWith('.js')).sort();
+  const chunks = await Promise.all(sortedFiles.filter(file => file.endsWith('.js')).map(file => readFile(join(dist, file), 'utf8')));
+  const ahead = onOpen.filter(name => chunks.some(code => code.includes(name)));
   const assets = sortedFiles.map(file => `/${file}`);
   const packedAssets = sortedFiles.map(file => file.startsWith('assets/') ? file.slice(7) : `/${file}`).join(' ');
   if (process.env.AV_BUNDLE_REPORT) {
@@ -363,7 +365,9 @@ export async function buildWorker(
     configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
     define: {
       'self.__SHELL_PAGES': JSON.stringify(precache),
-      'self.__SHELL_ASSETS': JSON.stringify(packedAssets)
+      'self.__SHELL_ASSETS': JSON.stringify(packedAssets),
+      'self.__ON_OPEN': JSON.stringify(onOpen.join(' ')),
+      'self.__ON_OPEN_AHEAD': JSON.stringify(ahead.join(' '))
     },
     plugins: [swBudget(SW_BUDGET_BYTES)],
     build: { outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, sourcemap: true,
@@ -479,69 +483,6 @@ const apiBase = (mode: string): string | undefined => process.env.AV_API_BASE ??
 const satelliteTilesEnv = (mode: string): string | undefined =>
   process.env.VITE_SATELLITE_TILES ?? loadEnv(mode, APP_ROOT, 'VITE_').VITE_SATELLITE_TILES;
 
-/** Mounts `@av/tiles` at `/tiles/` during local `vite` development. */
-function localTilesProxy(mode: string): Plugin {
-  const rawEnv = { ...loadEnv(mode, APP_ROOT, ''), ...process.env };
-  const workerEnv: TilesEnv = {
-    AV_LOCAL_DEVELOPMENT: 'true',
-    AV_REGIONAL_ORTHO: rawEnv.AV_REGIONAL_ORTHO,
-    AV_SEASONAL_PRESET: rawEnv.AV_SEASONAL_PRESET,
-    SATELLITE_CONFIG: rawEnv.SATELLITE_CONFIG,
-    LINZ_API_KEY: rawEnv.LINZ_API_KEY,
-    MAPTILER_API_KEY: rawEnv.MAPTILER_API_KEY,
-    MAPBOX_ACCESS_TOKEN: rawEnv.MAPBOX_ACCESS_TOKEN,
-    CDSE_WMTS_INSTANCE_ID: rawEnv.CDSE_WMTS_INSTANCE_ID,
-    SATELLITE_TILE_URL: rawEnv.SATELLITE_TILE_URL,
-    SATELLITE_API_KEY: rawEnv.SATELLITE_API_KEY,
-    SATELLITE_MAX_ZOOM: rawEnv.SATELLITE_MAX_ZOOM,
-    SATELLITE_TILE_SIZE: rawEnv.SATELLITE_TILE_SIZE,
-    SATELLITE_ATTRIBUTION: rawEnv.SATELLITE_ATTRIBUTION,
-    SATELLITE_SEASONAL_URL: rawEnv.SATELLITE_SEASONAL_URL,
-    SATELLITE_SEASONAL_KEY: rawEnv.SATELLITE_SEASONAL_KEY,
-    SATELLITE_SEASONAL_ATTRIBUTION: rawEnv.SATELLITE_SEASONAL_ATTRIBUTION,
-    SATELLITE_SEASONAL_MAX_ZOOM: rawEnv.SATELLITE_SEASONAL_MAX_ZOOM
-  };
-  const resolved = resolveCatalog(workerEnv);
-  const catalog = resolved.ok ? resolved.catalog : null;
-  const worker = createTilesWorker({ cache: null });
-  const handle = (req: IncomingMessage, res: ServerResponse, next: () => void) => {
-    if (!req.url || !req.url.startsWith('/tiles/')) { next(); return; }
-    const target = new URL(req.url.slice('/tiles'.length) || '/', `http://${req.headers.host ?? 'localhost:5173'}`);
-    const headers = new Headers();
-    for (const [k, v] of Object.entries(req.headers)) {
-      if (typeof v === 'string') headers.set(k, v);
-      else if (Array.isArray(v)) headers.set(k, v.join(', '));
-    }
-    const abort = new AbortController();
-    res.on('close', () => { if (!res.writableEnded) abort.abort(); });
-    void worker.fetch(new Request(target.href, { method: req.method ?? 'GET', headers, signal: abort.signal }), workerEnv)
-      .then(async reply => {
-        if (res.writableEnded || res.destroyed) return;
-        res.statusCode = reply.status;
-        reply.headers.forEach((value, key) => res.setHeader(key, value));
-        res.end(Buffer.from(await reply.arrayBuffer()));
-      }, () => {
-        if (!res.headersSent && !res.writableEnded && !res.destroyed) { res.statusCode = 502; res.end(); }
-      });
-  };
-  return {
-    name: 'local-tiles-proxy',
-    config(_userConfig, { command }) {
-      if (command !== 'serve' || rawEnv.VITE_OFFLINE_FIXTURE === 'true') return;
-      if (!rawEnv.VITE_SATELLITE_TILES && catalog) {
-        return {
-          define: {
-            'import.meta.env.VITE_SATELLITE_TILES': JSON.stringify('/tiles/v1/satellite/{mode}/{z}/{x}/{y}'),
-            'import.meta.env.VITE_SATELLITE_CREDIT': JSON.stringify(rawEnv.VITE_SATELLITE_CREDIT ?? catalog.attribution)
-          }
-        };
-      }
-      return undefined;
-    },
-    configureServer(server) { server.middlewares.use(handle); }
-  };
-}
-
 const airspaceTagEnv = (mode: string): string | undefined =>
   process.env.VITE_AIRSPACE ?? loadEnv(mode, APP_ROOT, 'VITE_').VITE_AIRSPACE;
 const priorAirspaceEnv = (): string[] =>
@@ -561,10 +502,10 @@ export default defineConfig(({ mode }) => {
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), inlineTokens(), webglFp64(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(base), basemapPreconnect(), webAnalytics(), contentSecurityPolicy(base, satelliteTilesEnv(mode), launchPreload), versionRedirects(airspaceTagEnv(mode), priorAirspaceEnv()), browserBundleBudget({ entry: 74_000, firstForecast: 802_700, lazy: 274_800,
+  plugins: [preact(), compactShaders(), inlineTokens(), webglFp64(), localTiles(APP_ROOT, mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(base), basemapPreconnect(), webAnalytics(), contentSecurityPolicy(base, satelliteTilesEnv(mode), launchPreload), versionRedirects(airspaceTagEnv(mode), priorAirspaceEnv()), browserBundleBudget({ entry: 74_000, firstForecast: 802_700, lazy: 274_800,
     features: [
-      { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_100, css: 2_900 },
-      { entries: [/\/features\/snowglobe\/snowglobe-view\.tsx$/], label: 'Snowglobe', limit: 58_500, css: 2_800 },
+      { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_800, css: 2_900 },
+      { entries: [/\/packages\/route3d\/src\/index\.ts$/, /\/features\/route\/route-3d-view\.tsx$/], label: '3D view', limit: 250_000, css: 2_800 },
       { entries: [/\/features\/airspace\/airspace-inspector\.tsx$/], label: 'Airspace inspector', limit: 6_000, css: 1_200 },
       { entries: [/\/features\/route\/wave-transect\.tsx$/], label: 'Wave transect', limit: 6_500 },
       { entries: [/\/features\/ridge\/ridge-install\.ts$/], label: 'Ridge', limit: 5_100 },
@@ -589,7 +530,7 @@ export default defineConfig(({ mode }) => {
       input: fileURLToPath(new URL('index.html', import.meta.url)),
       output: {
         assetFileNames,
-        chunkFileNames: 'assets/m-[hash].js',
+        chunkFileNames: chunkNames('m'),
         experimentalMinChunkSize: 2048,
         // Vite preloads static dependencies from the HTML and at each dynamic import.
         hoistTransitiveImports: false,

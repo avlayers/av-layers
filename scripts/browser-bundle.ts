@@ -10,6 +10,12 @@ const serverModules = [
   /\/packages\/forecast\/src\/(?:frame|refinement|terrain-column|science)\.ts/
 ];
 
+/** The 3D view's chunk prefix. It loads on first open, so the precache leaves it out. */
+export const ON_OPEN = '3d-';
+/** `chunkFileNames` that puts the 3D view's dynamic entry under `ON_OPEN` and the rest under `prefix`. @public (Vite config) */
+export const chunkNames = (prefix: string) => (chunk: { facadeModuleId: string | null }): string =>
+  chunk.facadeModuleId?.replaceAll('\\', '/').endsWith('/packages/route3d/src/index.ts') ? `assets/${ON_OPEN}[hash].js` : `assets/${prefix}-[hash].js`;
+
 interface FeatureBudget { entries: readonly RegExp[]; label: string; limit: number; css?: number }
 
 interface BundleLimits {
@@ -94,7 +100,8 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
       const featureList = limits.features ?? [];
       const featureRoots = featureList.map(({ entries, label }) => new Set(entries.flatMap(pattern => {
         const matches = chunks.filter(c => counted.has(c.fileName) && !first.has(c.fileName) && c.isDynamicEntry
-          && pattern.test(c.facadeModuleId?.replaceAll('\\', '/') ?? ''));
+          // Rollup clears the facade of an entry it merges with a small chunk.
+          && (c.facadeModuleId ? [c.facadeModuleId] : c.moduleIds).some(id => pattern.test(id.replaceAll('\\', '/'))));
         if (!matches.length) this.error(`${label} missing dynamic entry ${pattern}`);
         return matches.map(c => c.fileName);
       })));
@@ -162,3 +169,35 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
     }
   };
 }
+
+const SHADER_LIBRARY = /\/node_modules\/@takram\/three-[^/]+\/build\/[^/]+\.js$/;
+const GLSL = /\b(?:uniform|vec[234]|float|#include|#define)\b/;
+/** Drops the comments and indentation of the 3D view's library shaders. Their licences are in the notices file. @public (Vite config) */
+export function compactShaders(): Plugin {
+  return {
+    name: 'compact-shaders',
+    apply: 'build',
+    transform(code, id) {
+      if (!SHADER_LIBRARY.test(id.replaceAll('\\', '/'))) return null;
+      const edits: [start: number, end: number, text: string][] = [];
+      const walk = (node: unknown): void => {
+        if (Array.isArray(node)) { node.forEach(walk); return; }
+        if (!node || typeof node !== 'object') return;
+        const { type, start, end } = node as { type?: string; start: number; end: number };
+        if (type === 'TemplateElement') {
+          const text = code.slice(start, end);
+          if (GLSL.test(text)) edits.push([start, end, compactGlsl(text)]);
+          return;
+        }
+        Object.values(node).forEach(walk);
+      };
+      walk(this.parse(code));
+      let out = '', from = 0;
+      for (const [start, end, text] of edits.sort((a, b) => a[0] - b[0])) { out += code.slice(from, start) + text; from = end; }
+      return { code: out + code.slice(from), map: null };
+    }
+  };
+}
+/** @internal */
+export const compactGlsl = (source: string): string =>
+  source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, '').replace(/[ \t]*\n[ \t\n]*/g, '\n');

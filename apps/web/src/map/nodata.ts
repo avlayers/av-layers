@@ -36,7 +36,7 @@ interface Lost {
   /** Whether one of them has no value at a place. Null is none: no lift, or the ground above the wind. */
   at(x: number, y: number): boolean;
 }
-export function lostIn(area: Area): Lost {
+function lostIn(area: Area): Lost {
   const fields = [
     ...readValues().map(id => valueOf(layerAt(id, id === 'xc' ? xcHour() : mapHour(), area))),
     /* the wind that is drawn, as that covers the view; a neighbour's stands in while it loads, and has no value beyond its own */

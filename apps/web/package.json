@@ -16,6 +16,7 @@
     "@av/feed": "workspace:*",
     "@av/map": "workspace:*",
     "@av/pilot": "workspace:*",
+    "@av/route3d": "workspace:*",
     "@av/sky": "workspace:*",
     "@av/solar": "workspace:*",
     "@av/state": "workspace:*",

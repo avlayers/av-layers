@@ -35,6 +35,7 @@ import './route.css';
 import { traceRoute as mark } from '../../platform/trace';
 import { readStored, writeStored } from '../../platform/storage';
 import { distanceM } from '../map/mercator';
+import { snowglobeOpen } from '../../app/snowglobe-state';
 import { effectiveMapTheme } from '../map/basemap';
 import { online } from '../../platform/network';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
@@ -479,10 +480,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       scrubFrame = requestAnimationFrame(() => {
         scrubFrame = 0;
         const p = points.value, ready = complete.peek();
-        editor.setCursor(scrubAt === null || p.length < 2 ? null : pointAlong(p, ready?.cumulative ?? cumulativeM(p), scrubAt));
+        if (!snowglobeOpen.peek()) editor.setCursor(scrubAt === null || p.length < 2 ? null : pointAlong(p, ready?.cumulative ?? cumulativeM(p), scrubAt));
         if (scrubAt !== null) followArrival(scrubAt, scenarioFrame);
       });
     },
+    fly(atM, timeMs) { actions.scrub(atM, timeMs === undefined ? undefined : timeMs === null ? null : nearestFrame(runFrames.peek(), timeMs)); },
     close() { host.closed(); },
     retry() { if (!loading.peek()) retries.value++; },
     hint: host.hint,
@@ -637,7 +639,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
 
   const stopWinds = effect(() => {
     const p = complete.value;
-    if (!p || sheet.value === 'peek' || winds.peek()) return;
+    // The 3D view draws the winds aloft, whatever the sheet shows.
+    if (!p || (sheet.value === 'peek' && !snowglobeOpen.value) || winds.peek()) return;
     const ctrl = new AbortController();
     void readWinds(p, build.peek()!, ctrl.signal);
     return () => ctrl.abort();

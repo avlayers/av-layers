@@ -8,6 +8,7 @@ import { appendFile, copyFile, mkdir, readdir, readFile, rename, rm, writeFile }
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { WorkerOptions } from '../apps/preview/vite.config.js';
+import { ON_OPEN } from './browser-bundle.js';
 import { VERSIONS_FILE, type AppVersion } from '../packages/versions/src/index.js';
 
 type Front = 'v1' | 'v2';
@@ -25,9 +26,11 @@ const exists = (file: string): Promise<boolean> =>
     () => false
   );
 
-/** All files in `assets` that a page can load. Their names contain hashes, so a file loads those that its text contains. @internal */
+/** All files in `assets` that a page can load, less the 3D view (`ON_OPEN`). Their names contain hashes, so a file loads those that its text contains. @internal */
 export async function assetsOf(site: string, page: string): Promise<ReadonlySet<string>> {
-  const names = (await readdir(join(site, 'assets'))).filter(name => !name.endsWith('.map'));
+  const names = (await readdir(join(site, 'assets'))).filter(
+    name => !name.endsWith('.map') && !name.startsWith(ON_OPEN)
+  );
   const found = new Set<string>();
   const unread = [page];
   for (let file = unread.pop(); file !== undefined; file = unread.pop()) {

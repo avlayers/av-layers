@@ -4,6 +4,7 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { Window } from 'happy-dom';
 import { renderToString } from 'preact-render-to-string';
+import { openRouteSnowglobe, resetSnowglobeState, snowglobeRoute } from '../../app/snowglobe-state';
 import { createStartup } from '../../app/startup';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '@av/client/site-version';
@@ -1349,5 +1350,31 @@ it('renders a terse Windy badge on suggested routes with windAdvisory and omits 
     expect(faiBtn.getAttribute('aria-label')).toContain('Windy');
   } finally {
     void win.happyDOM.close();
+  }
+});
+
+it('keeps the route in an open 3D view while its forecast is checked again, and clears it with the route', () => {
+  const window = new Window();
+  vi.stubGlobal('document', window.document);
+  vi.stubGlobal('HTMLElement', window.HTMLElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const theme = createStartup('', null, false).initial.intent.windgramTheme!;
+  const two = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const draw = (points: typeof two, loading: boolean) => act(() => render(<RouteStrip
+    points={points} profile={null} verdict={null} current={!loading} taskBlocked={false} loading={loading} speedKmh={36} units="metric" theme={theme}
+    airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame={null}
+    hours={{ day: '2026-12-08', days: [], hours: [] }} hourConditions={[]} hoursStale={false} actions={{} as RouteActions}
+  />, host));
+  try {
+    draw(two, false);
+    openRouteSnowglobe({ points: two, speedMps: 10 });
+    draw(two, true);
+    expect(snowglobeRoute.value?.points).toBe(two);
+    draw([], false);
+    expect(snowglobeRoute.value).toBeNull();
+  } finally {
+    act(() => render(null, host));
+    resetSnowglobeState();
+    vi.unstubAllGlobals();
   }
 });

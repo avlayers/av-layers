@@ -35,7 +35,7 @@ interface BootOptions {
   shell?: Map<string, Response>;
   pages?: { url: string; revision: string }[];
   assets?: string[];
-  v2Rev?: string;
+  onOpen?: string[]; onOpenAhead?: string[]; v2Rev?: string;
   windows?: { id: string; visibilityState: string; url?: string }[];
   caches?: Record<string, Record<string, string>>;
 }
@@ -122,6 +122,8 @@ async function bootWorker(fetchImpl: typeof fetch, options: BootOptions = {}): P
   const swSelf = {
     __SHELL_PAGES: options.pages ?? [{ url: '/index.html', revision: 'rev-old' }, LAUNCH_PAGE],
     __SHELL_ASSETS: (options.assets ?? [OLD_CHUNK]).map(path => path.replace(/^\/assets\//, '')).join(' '),
+    __ON_OPEN: (options.onOpen ?? []).join(' '),
+    __ON_OPEN_AHEAD: (options.onOpenAhead ?? options.onOpen ?? []).join(' '),
     __V2_REV: options.v2Rev ?? '',
     location: new URL(ORIGIN),
     clients: {
@@ -282,6 +284,43 @@ function redirected(target: string, body = LIVE_SITE) {
   Object.defineProperty(response, 'url', { value: new URL(target, ORIGIN).href });
   return response;
 }
+
+describe('files of the 3D view', () => {
+  const VIEW = '/assets/3d-new.js';
+  const viewNet = () => vi.fn(async (input: RequestInfo | URL) => {
+    if (input === VIEW) return new Response('3d');
+    throw new TypeError('offline');
+  });
+
+  it('stores them on first opening, then answers from the device and drops the old ones', async () => {
+    const net = viewNet();
+    const worker = await bootWorker(net, { onOpen: ['3d-new.js'] });
+    worker.cacheStore.get('av-shell-v1')!.set('/assets/3d-old.js', new Response('old'));
+    for (let i = 0; i < 2; i++) expect(await (await worker.dispatchFetch(new Request(ORIGIN + VIEW)).response!).text()).toBe('3d');
+    expect(net.mock.calls.filter(([input]) => input === VIEW)).toHaveLength(1);
+    await Promise.all(worker.dispatchActivate());
+    const shell = worker.cacheStore.get('av-shell-v1')!;
+    expect([shell.has(VIEW), shell.has('/assets/3d-old.js')]).toEqual([true, false]);
+  });
+
+  it('stores only the front app\'s ahead with a pack', async () => {
+    const worker = await bootWorker(viewNet(), { onOpen: ['3d-new.js', '3d-other.js'], onOpenAhead: ['3d-new.js'] });
+    const { openPackStore } = await import('@av/packs/store');
+    const db = await openPackStore();
+    await db.put('packs', { id: 'a' } as never);
+    db.close();
+    await Promise.all(worker.dispatchInstall());
+    const shell = worker.cacheStore.get('av-shell-v1')!;
+    expect(shell.has(VIEW)).toBe(true);
+    expect(shell.has('/assets/3d-other.js')).toBe(false);
+  });
+
+  it('stays out of the install of a device without a pack', async () => {
+    const worker = await bootWorker(viewNet(), { onOpen: ['3d-new.js'] });
+    await Promise.all(worker.dispatchInstall());
+    expect(worker.cacheStore.get('av-shell-v1')!.has(VIEW)).toBe(false);
+  });
+});
 
 describe('service worker shell() precache-first', () => {
   const launchWorker = (fetchPage: (request: Request) => Promise<Response>) =>

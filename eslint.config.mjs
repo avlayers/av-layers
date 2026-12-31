@@ -116,7 +116,7 @@ export default tseslint.config(
   {
     files: ['apps/web/src/**/*.tsx'],
     // These draw on a canvas or hold one.
-    ignores: ['**/*.test.tsx', 'apps/web/src/map/{MapView,scene}.tsx', 'apps/web/src/relief/host.tsx'],
+    ignores: ['**/*.test.tsx', 'apps/web/src/map/{MapView,scene}.tsx'],
     rules: { 'av/views': 'error' }
   },
   {

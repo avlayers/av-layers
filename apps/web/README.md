@@ -69,8 +69,8 @@ value that looks fine, a lost place, a link that opens something else.
 ## Write a view
 
 A `.tsx` file only draws: it reads values and returns markup. The `.ts` files beside it
-do the rest. [Lint](../../scripts/lint-views.ts) keeps it so, except in `map/MapView`,
-`map/scene` and `relief/host`, which hold a canvas. The [glide](src/glide/Glide.tsx) is the example:
+do the rest. [Lint](../../scripts/lint-views.ts) keeps it so, except in `map/MapView` and
+`map/scene`, which hold a canvas. The [glide](src/glide/Glide.tsx) is the example:
 
 | File | Has |
 | --- | --- |

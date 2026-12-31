@@ -1,0 +1,237 @@
+import { describe, expect, it } from 'vitest';
+import { MARGINAL_CLIMB_MPS } from '@av/contracts/units';
+import { WEATHER_DISPLAY } from '@av/contracts/weather';
+import { liftColorHexFor } from './badges.ts';
+import { dataKey, DEFAULT_ROUTE3D_THEME, type Route3DData, type Route3DSample } from './contract.ts';
+import { buildFlightTrack, elapsedForMetres, hasLightning, interpolateSample, interpolateTrackByTime, isWet, sampleWindAtAltitude, glideRatioOf, planClimbMps } from './track.ts';
+
+const START_MS = Date.UTC(2026, 6, 1, 10);
+/** 0.09° of latitude is about 10 km. */
+const LAT_PER_M = 0.09 / 10_000;
+
+/** A northbound station `metres` from launch, flown at 10 m/s. */
+function sample(metres: number, wind: readonly [number, number] = [0, 0]): Route3DSample {
+  return {
+    lat: 46 + metres * LAT_PER_M,
+    lon: 8,
+    metres,
+    timeMs: START_MS + metres * 100,
+    groundM: 600,
+    altM: 1500,
+    topM: 2200,
+    lclM: 2400,
+    lowBaseM: 2100,
+    climbMps: 2,
+    windU: wind[0],
+    windV: wind[1],
+    waveW: 0,
+    cloudLow: 0,
+    cloudMid: 0,
+    cloudHigh: 0,
+    cape: 0,
+    precipRate: 0,
+    stormLevel: 0,
+    fogTopM: null,
+    visibilityM: null,
+    verdict: 'ok'
+  };
+}
+const samples = (wind?: readonly [number, number]) => [0, 2500, 5000, 7500, 10_000].map(m => sample(m, wind));
+const SAWTOOTH: readonly (readonly [number, number])[] = [
+  [0, 1000],
+  [0, 1600],
+  [5000, 1200],
+  [5000, 1800],
+  [10_000, 1300]
+];
+
+describe('buildFlightTrack', () => {
+  it('crabs into a crosswind', () => {
+    const glideHeading = (wind: readonly [number, number]) =>
+      buildFlightTrack(samples(wind), 10_000).points.find(p => p.phase === 'glide')!.headingDeg;
+    // Northbound with wind towards the east: nose points west of north.
+    expect(glideHeading([5, 0])).toBeGreaterThan(300);
+    expect(glideHeading([5, 0])).toBeLessThan(360);
+    expect(glideHeading([-5, 0])).toBeGreaterThan(0);
+    expect(glideHeading([-5, 0])).toBeLessThan(60);
+  });
+
+  it('follows the sawtooth: climbs in thermals, sinks on glides', () => {
+    const track = buildFlightTrack(samples(), 10_000, 0, SAWTOOTH);
+    expect(track.thermals.map(t => t.metres)).toEqual([0, 5000]);
+    const phases = new Set(track.points.map(p => p.phase));
+    expect(phases).toContain('thermal');
+    expect(phases).toContain('glide');
+    for (const [i, p] of track.points.entries()) {
+      const next = track.points[i + 1];
+      if (!next || next.phase !== p.phase) continue;
+      if (p.phase === 'thermal') expect(next.altM).toBeGreaterThanOrEqual(p.altM);
+      if (p.phase === 'glide') expect(next.altM).toBeLessThanOrEqual(p.altM);
+    }
+    expect(track.points.at(-1)!.metres).toBe(10_000);
+  });
+});
+
+describe('track time and distance', () => {
+  const tracks = [buildFlightTrack(samples(), 10_000, 0, SAWTOOTH), buildFlightTrack(samples([3, 2]), 10_000)];
+
+  it.each(tracks)('keeps elapsed time increasing with distance', track => {
+    const times = Array.from({ length: 41 }, (_, i) => elapsedForMetres(track, i * 250));
+    for (let i = 1; i < times.length; i++) expect(times[i]!).toBeGreaterThanOrEqual(times[i - 1]!);
+    expect(times[0]).toBe(0);
+    expect(times.at(-1)).toBe(track.points.at(-1)!.elapsedS);
+  });
+
+  it.each(tracks)('lands on the asked distance', track => {
+    for (const metres of [1200, 3700, 6100, 9400]) {
+      expect(interpolateTrackByTime(track, elapsedForMetres(track, metres)).metres).toBeCloseTo(metres, 0);
+    }
+  });
+
+  it.each(tracks)('moves forward in time and distance', track => {
+    const step = track.totalDurationS / 50;
+    const points = Array.from({ length: 51 }, (_, i) => interpolateTrackByTime(track, i * step));
+    for (let i = 1; i < points.length; i++) {
+      expect(points[i]!.timeMs).toBeGreaterThanOrEqual(points[i - 1]!.timeMs - 1e-3);
+      expect(points[i]!.metres).toBeGreaterThanOrEqual(points[i - 1]!.metres - 1e-6);
+    }
+  });
+});
+
+const THEME = { ...DEFAULT_ROUTE3D_THEME, heightTiles: 'https://tiles.example/{z}/{x}/{y}.webp', imagery: null };
+const known: Route3DSample = {
+  lat: 46,
+  lon: 8,
+  metres: 0,
+  timeMs: 0,
+  groundM: 800,
+  altM: 1800,
+  topM: 2000,
+  lclM: 2400,
+  lowBaseM: 2100,
+  climbMps: 2,
+  windU: 4,
+  windV: 0,
+  waveW: 0,
+  cloudLow: 0.4,
+  cloudMid: 0.2,
+  cloudHigh: 0.1,
+  cape: 300,
+  precipRate: 0,
+  stormLevel: 0,
+  fogTopM: null,
+  visibilityM: 20_000,
+  verdict: 'ok'
+};
+const gap: Route3DSample = {
+  ...known,
+  metres: 1000,
+  topM: null,
+  lclM: null,
+  lowBaseM: 2100,
+  climbMps: null,
+  windU: null,
+  windV: null,
+  cloudLow: null,
+  cloudMid: null,
+  cloudHigh: null,
+  cape: null,
+  precipRate: null,
+  stormLevel: null,
+  visibilityM: null
+};
+
+const data = (samples: readonly Route3DSample[]): Route3DData => ({
+  routeKey: 'r',
+  totalMetres: 1000,
+  startMs: 0,
+  endMs: 1,
+  format: { key: 'm', wind: String, top: String, windColour: () => '#fff' },
+  turnpoints: [],
+  samples,
+  airspace: [],
+  landmarks: [],
+  anchors: [],
+  theme: THEME,
+  layers: { clouds: true, rain: true, wind: true, airspace: true, ribbon: true, labels: true }
+});
+
+describe('interpolateSample', () => {
+  it('blends known values and keeps the nearer station where one is missing', () => {
+    const both = interpolateSample([known, { ...known, metres: 1000, topM: 3000 }], 250);
+    expect(both.topM).toBe(2250);
+    const nearKnown = interpolateSample([known, gap], 400);
+    expect(nearKnown).toMatchObject({ topM: 2000, climbMps: 2, windU: 4, cloudLow: 0.4, cape: 300 });
+    const nearGap = interpolateSample([known, gap], 600);
+    expect(nearGap).toMatchObject({ topM: null, lclM: null, climbMps: null, windU: null, cloudLow: null, precipRate: null });
+    expect(sampleWindAtAltitude(nearGap, 1500)).toBeNull();
+  });
+
+  it('skips wind aloft where a height has none', () => {
+    const aloft = { ...known, windAtAlt: (altM: number) => (altM < 3000 ? ([2, 2] as const) : null) };
+    expect(sampleWindAtAltitude(aloft, 2000)).toEqual([2, 2]);
+    expect(sampleWindAtAltitude(aloft, 3500)).toBeNull();
+  });
+
+  it('takes the nearer storm level', () => {
+    const storm = { ...known, metres: 1000, stormLevel: 3 };
+    expect(interpolateSample([known, storm], 400).stormLevel).toBe(0);
+    expect(interpolateSample([known, storm], 600).stormLevel).toBe(3);
+  });
+});
+
+describe('weather gates', () => {
+  it('rains above the apps rain minimum only', () => {
+    expect(isWet({ ...known, precipRate: WEATHER_DISPLAY.rainMinMmH })).toBe(false);
+    expect(isWet({ ...known, precipRate: WEATHER_DISPLAY.rainMinMmH + 0.01 })).toBe(true);
+    expect(isWet(gap)).toBe(false);
+  });
+
+  it('draws lightning from the storm level alone', () => {
+    expect(hasLightning({ ...known, cape: 3000, stormLevel: 0 })).toBe(false);
+    expect(hasLightning({ ...known, stormLevel: 1 })).toBe(true);
+    expect(hasLightning(gap)).toBe(false);
+  });
+
+  it('names a lift colour only from the climb minimum', () => {
+    expect(liftColorHexFor(null)).toBeNull();
+    expect(liftColorHexFor(MARGINAL_CLIMB_MPS - 0.01)).toBeNull();
+    expect(liftColorHexFor(2)).toMatch(/^#/);
+  });
+});
+
+describe('dataKey', () => {
+  it('changes when forecast values arrive and holds for equal data', () => {
+    const empty = dataKey(data([known, gap]));
+    expect(dataKey(data([known, gap]))).toBe(empty);
+    expect(dataKey(data([known, { ...gap, topM: 2100 }]))).not.toBe(empty);
+    expect(dataKey(data([known, { ...gap, windAtAlt: () => [1, 1] }]))).not.toBe(empty);
+    expect(dataKey({ ...data([known, gap]), format: { ...data([]).format, key: 'ft' } })).not.toBe(empty);
+    expect(dataKey({ ...data([known, gap]), theme: { ...THEME, basemap: 'topo' } })).not.toBe(empty);
+  });
+});
+
+describe('buildFlightTrack without a way', () => {
+  it('stays bounded when an arrival time is unknown', () => {
+    const route = samples();
+    const open = [...route.slice(0, -1), { ...route.at(-1)!, timeMs: Number.POSITIVE_INFINITY }];
+    const track = buildFlightTrack(open, 10_000);
+    expect(track.points.length).toBeLessThanOrEqual(961);
+    expect(Number.isFinite(track.totalDurationS)).toBe(true);
+  });
+});
+
+describe('telemetry', () => {
+  const at = { phase: 'glide', varioMps: -1.2, sample: known } as const;
+  it('names a glide ratio only while the wing sinks', () => {
+    expect(glideRatioOf(at, 10, 1.25, true)).toBeCloseTo(8);
+    expect(glideRatioOf({ ...at, varioMps: 1 }, 10, 1.25, true)).toBeNull();
+    expect(glideRatioOf({ ...at, phase: 'thermal' }, 10, 1.25, false)).toBeNull();
+  });
+  it('shows no climb where the plan only follows rising ground', () => {
+    const still = { ...known, climbMps: 0, waveW: 0 };
+    expect(planClimbMps({ ...at, varioMps: 2, sample: still })).toBeNull();
+    expect(planClimbMps({ ...at, varioMps: 2, sample: { ...still, waveW: 1 } })).toBe(2);
+    expect(planClimbMps({ ...at, sample: still })).toBe(-1.2);
+  });
+});

@@ -128,4 +128,3 @@ export const liftStep = (climb: number): string =>
 export const liftFrom = (step: number): number => (Math.ceil(step * 10) - 0.5) / 10;
 /** The number of arrows of a climb: one for each m/s, as far as there is room. */
 export const liftArrows = (climb: number, most: number): number => Math.min(most, Math.max(1, Math.round(climb)));
-export const liftColor = (climb: number): string => CLIMB[Number(liftStep(climb)) - 1]!;

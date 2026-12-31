@@ -1,4 +1,5 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
+import { snowglobeOpen } from './snowglobe-state';
 import { formatAltitude, samePoint, type ApiClient, type DisplayUnits, type PinnedBuild, type PointHorizon, type PointSeriesController } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import type { ModelId } from '@av/contracts/publication';
@@ -234,8 +235,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   const easeAfterLayout = (token: { point: Coords; settled: boolean }): void => afterSpot(() => {
     scheduleFrame(() => {
       anchor.sync();
-      const inSnowglobe = typeof root.hasAttribute === 'function' && root.hasAttribute('data-snowglobe');
-      if (!options.destroyed() && ease === token && view.point.value.open && !inSnowglobe) {
+      if (!options.destroyed() && ease === token && view.point.value.open && !snowglobeOpen.peek()) {
         afterSpot(() => easePointIntoClearView(map, root, token.point));
       }
     });

@@ -1,0 +1,29 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_ROUTE3D_THEME, type Route3DAirspaceZone } from './contract.ts';
+import { buildAirspaceGroup } from './objects.ts';
+
+/** Heights of the wall's corners, m, over ground that rises 1,000 m from west to east. */
+function wallOf(limits: Pick<Route3DAirspaceZone, 'floorM' | 'ceilingM' | 'floorAgl' | 'ceilingAgl'>): readonly number[] {
+  const ring = [[0, 0], [1, 0], [1, 1], [0, 0]] as const;
+  const group = buildAirspaceGroup(
+    [{ id: 'z', name: 'Z', kind: 'ctl', rings: [ring], ...limits }],
+    (lat, lon, altM) => new THREE.Vector3(lon, altM, lat),
+    (_lat, lon) => lon * 1000,
+    DEFAULT_ROUTE3D_THEME.airspace
+  );
+  const wall = group.children[0] as THREE.Mesh | undefined;
+  const at = wall?.geometry.getAttribute('position');
+  return at ? [0, 1, 2, 3].map(i => at.getY(i)) : [];
+}
+
+describe('buildAirspaceGroup', () => {
+  it('follows the ground with limits above it, and holds limits above the sea', () => {
+    expect(wallOf({ floorM: 0, floorAgl: false, ceilingM: 300, ceilingAgl: true })).toEqual([0, 300, 1000, 1300]);
+    expect(wallOf({ floorM: 300, floorAgl: true, ceilingM: 2000, ceilingAgl: false })).toEqual([300, 2000, 1300, 2000]);
+  });
+
+  it('draws nothing for a zone that ends below the ground', () => {
+    expect(wallOf({ floorM: -200, floorAgl: false, ceilingM: -10, ceilingAgl: false })).toEqual([]);
+  });
+});
