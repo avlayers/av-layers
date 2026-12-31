@@ -3,7 +3,7 @@
  * area without data. To add one: serve the data, return it in `live/`, and delete the row here. The compiler then reports every use.
  *
  * Smaller gaps are null within an answer: gusts at launch height (served only 10 m above the ground of the model), lightning outside of
- * the United States (only RRFS has it), and visibility at a launch from models without it (all but GFS and RRFS). The search has launches and the towns near them, but no summits and no small villages.
+ * the United States (only `LIGHTNING_MODELS` have it), and visibility at a launch from models without it (all but `VISIBILITY_MODELS`). The search has launches and the towns near them, but no summits and no small villages.
  */
 export type GapId =
   /** Map layers after the last map hour, `mapEndHour` in models.json. Issue 1546. */
