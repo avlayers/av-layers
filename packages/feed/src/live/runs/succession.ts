@@ -74,7 +74,8 @@ export function createSuccession(
     if (before && (isWhole || !isOlderList(next.entries, before.entries)))
       await attempt(switchTo({ listed: next }, () => requests.replace('catalog', '', next)));
     if (errors.length) throw errors[0];
-    const isFromPhone = next.isStored || requests.held<LiveRun>('run').some(([, run]) => run.isStored && !run.isWithdrawn());
+    const isFromPhone =
+      next.isStored || requests.held<LiveRun>('run').some(([, run]) => run.isStored && !run.isWithdrawn());
     return !isFromPhone && !entries.some(isUnread);
   }
   return renew;
