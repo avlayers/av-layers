@@ -1,5 +1,6 @@
 /** The panes: their heights, the way back from one to another, and one that fails. */
 import { describe, expect, it, vi } from 'vitest';
+import { xy } from '@av/pilot';
 import { drawNow, endScrub, inPane, onBeat, render, S, scrubTo, shownT, startScrub } from '@av/state';
 import { stops } from '../src/parts/pane/stops.ts';
 import { changed, DESKTOP, feed, find, findAll, go, has, nameOf, open, pass, resize, settle, use } from './app.ts';
@@ -25,6 +26,12 @@ describe('a pane', () => {
     expect(await closing('open:elfer', 'route', 'layers', 'glide')).toEqual(['glide', 'route', 'launch']);
     await open('open:elfer', 'glide', 'layers', 'close');
     expect([inPane(), S.paneHistory]).toEqual([null, []]);
+  });
+  it('returns to the start of a route from a place with other daylight hours', async () => {
+    await open('route', 'route-load:stubai');
+    S.t = 6.25;
+    await go(`here:${xy(47, -5).join()}`, 'leave');
+    expect([S.pane, S.t]).toEqual(['route', 6.25]);
   });
   it('that was lowered to the picture of the hour opens again on the page it had', async () => {
     for (const lowers of ['lower', 'back', 'page:', 'rest:1']) {
