@@ -26,11 +26,12 @@ import type { PinnedBuild } from '@av/client';
 import { attachNativeProfiles, createV5Fixture, finePoint, NOW } from './v5-fixture';
 import { apiRequest, fetchApi, gate, limiter, MemoryCache, storeManifest, waitContext, workerEnv } from './api-env';
 
-// `steps` lengthens the next solves to that many without changing their answers.
-const solver = vi.hoisted(() => ({ steps: 0 }));
+// `steps` lengthens the next solves to that many without changing their answers. `heldBytes` is what the last one had reserved.
+const solver = vi.hoisted(() => ({ steps: 0, heldBytes: 0 }));
 vi.mock('@av/xc', async load => {
   const actual = await load<typeof import('@av/xc')>();
   const suggest: typeof actual.suggestXcRoutes = (lattice, origin, options) => {
+    solver.heldBytes = inFlightAllocationBytes();
     let steps = 0;
     const checkpoint = () => { steps++; options?.checkpoint?.(); };
     const answer = actual.suggestXcRoutes(lattice, origin, { ...options, checkpoint });
@@ -1172,6 +1173,10 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(refreshedBody.summary.unflyableReason).toBe('hazard');
       expect(indexFetches).toBe(2);
       expect(tileFetches).toBe(ctrTiles.length * 2);
+      // Decoded tiles count while a search holds them.
+      const withAirspace = solver.heldBytes;
+      expect((await fetchApi(f.app, path, { ...env, AV_AIRSPACE_URL: undefined })).status).toBe(200);
+      expect(withAirspace - solver.heldBytes).toBeGreaterThan(1000);
       expect(inFlightAllocationBytes()).toBe(0);
     } finally {
       vi.unstubAllGlobals();

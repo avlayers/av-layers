@@ -32,7 +32,7 @@ const FRAME_CONCURRENCY = 2, FIELD_CONCURRENCY = 2, BATCH_CONCURRENCY = 2, AIRSP
 const MAX_BATCH_GAP_BYTES = 512 * 1024;
 /** Estimates one isolate builds at a time. A solve computes without yielding, so more would only hold memory. */
 const MAX_ESTIMATES = 4;
-/** Solver checkpoints. The clock stands still while a Worker computes, so this ends a long solve. Measured solves take up to 31,900. */
+/** Solver checkpoints. The clock stands still while a Worker computes, so this ends a long solve. The longest measured solve takes 36,900. */
 const MAX_SOLVE_STEPS = 40_000;
 const BARE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const STRICT_ISO_TIME_RE = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(Z|([+-])(\d{2}):(\d{2}))$/;
@@ -45,7 +45,7 @@ const airTileCache = new ByteCache<string, DecodedAirspaceTile>(128, ISOLATE_CAC
 const airKeyCache = new Map<string, string>();
 
 type AirspaceLoadResult =
-  | { readonly status: 'complete'; readonly index?: XcAirspaceIndex }
+  | { readonly status: 'complete'; readonly index?: XcAirspaceIndex; readonly bytes: number }
   | { readonly status: 'unavailable' };
 
 function normalizeAirspaceUrl(raw?: string): string | undefined {
@@ -68,6 +68,13 @@ async function airspaceRepresentation(url?: string): Promise<string> {
   if (airKeyCache.size >= 16) airKeyCache.clear();
   airKeyCache.set(url, h);
   return h;
+}
+
+/** Memory of a decoded tile, about 15 % low. */
+function tileBytes(tile: DecodedAirspaceTile): number {
+  let bytes = 128 + tile.polys.length * 320 + tile.offsets.byteLength + tile.indices.byteLength;
+  for (const poly of tile.polys) for (const ring of poly.rings) bytes += 168 + ring.pts.byteLength + (ring.boxes.length > 4 ? 200 + ring.boxes.byteLength : 0);
+  return bytes;
 }
 
 async function loadWindowAirspace(base: string, tilesInWindow: ReturnType<typeof airspaceTilesAround>, signal: AbortSignal, limitIO: NonNullable<WaitContext['limitIO']>, controlled?: RouteEstimateResponse['controlled']): Promise<AirspaceLoadResult> {
@@ -96,24 +103,23 @@ async function loadWindowAirspace(base: string, tilesInWindow: ReturnType<typeof
       let tile = airTileCache.get(key);
       if (!tile) {
         tile = decodeAirspaceMvtTile(await read(`${AIRSPACE_TILE_ZOOM}/${t.x}/${t.y}.pbf`, 512 * 1024, sig));
-        let bytes = 128 + tile.polys.length * 320 + tile.offsets.byteLength + tile.indices.byteLength;
-        for (const poly of tile.polys) for (const ring of poly.rings) bytes += 168 + ring.pts.byteLength + (ring.boxes.length > 4 ? 200 + ring.boxes.byteLength : 0);
-        airTileCache.set(key, tile, bytes, Date.now() + AIRSPACE_TTL_MS);
+        airTileCache.set(key, tile, tileBytes(tile), Date.now() + AIRSPACE_TTL_MS);
       }
       tiles.set(t.key, tile);
     });
-    return { status: 'complete', index: tiles.size ? createXcAirspaceIndex(tiles, controlled) : undefined };
+    return { status: 'complete', index: tiles.size ? createXcAirspaceIndex(tiles, controlled) : undefined, bytes: [...tiles.values()].reduce((sum, tile) => sum + tileBytes(tile), 0) };
   } catch {
     signal.throwIfAborted();
     return { status: 'unavailable' };
   }
 }
 
-interface EstimatePlace { until: number; releaseLattice?: () => void; releaseSolve?: () => void }
+interface EstimatePlace { until: number; releaseLattice?: () => void; releaseAirspace?: () => void; releaseSolve?: () => void }
 const estimates = new Set<EstimatePlace>();
 function leaveEstimate(place: EstimatePlace): void {
   estimates.delete(place);
   place.releaseSolve?.();
+  place.releaseAirspace?.();
   place.releaseLattice?.();
 }
 /** A place among `MAX_ESTIMATES`. It lapses with its memory if the platform ends the request before it leaves. */
@@ -373,6 +379,7 @@ export async function serveRouteEstimate(
           const tiles = airspaceTilesAround(lat, lon, radiusM, grid);
           coverage = loadWindowAirspace(normalizedAirspaceUrl, tiles, execSignal, limitIO, controlled).then(result => {
             if (result.status !== 'complete') fail(503, 'airspace-unavailable', 'Airspace unavailable');
+            if (result.bytes) held.releaseAirspace = reserveLatticeAllocation(result.bytes);
             return result;
           }).finally(() => { if (metrics) metrics.airspaceMs = performance.now() - miss; });
         },

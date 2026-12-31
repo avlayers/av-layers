@@ -611,12 +611,11 @@ function fillLatticeDaylight({ columns: C, rows: R, lats, lons, frames, daylight
   }
 }
 
-const WINDOW_M = 250_000, WIDE_WINDOW_M = 450_000, WIDE_FROM_SPACING_M = 12_000;
-/**
- * How far from the launch a search reads the forecast. A fine grid fills its memory at 250 km. A coarse one has few cells
- * there and goes on to 450 km, where nearly every open route of a strong day ends.
- */
-export const searchRadiusM = (nativeGrid: Grid): number => gridSpacingM(nativeGrid) < WIDE_FROM_SPACING_M ? WINDOW_M : WIDE_WINDOW_M;
+const WINDOW_M = 250_000, WIDE_WINDOW_M = 450_000;
+/** Cells of this size are few enough to search 450 km around the launch, where nearly every open route of a strong day ends. */
+export const WIDE_CELL_M = 20_000;
+/** How far from the launch a search reads the forecast. */
+export const searchRadiusM = (nativeGrid: Grid): number => gridSpacingM(nativeGrid) < WIDE_CELL_M ? WINDOW_M : WIDE_WINDOW_M;
 
 /**
  * Streams whole-domain or windowed `map-data` pyramids into a uniform `XcLattice`:

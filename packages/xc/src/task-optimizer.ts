@@ -95,6 +95,8 @@ const START_MIN_TIME_S = 1800, START_MAX_TIME_S = 14_400, EARLY_START_SHARE = 0.
 const DEFAULT_EVALUATIONS = 36_000, FALLBACK_SHARE = 0.65, MIN_RETRY_EVALUATIONS = 1500;
 const MAX_BASE_SHARE = 0.52, MIN_BASE_ANGLE_DEG = 148;
 const MIN_VERTEX_ANGLE_DEG = 22, MAX_VERTEX_ANGLE_DEG = 172;
+/** Whether two turnpoints and the launch make a triangle, and not nearly a line. */
+const isWide = (azDeg: number): boolean => azDeg >= MIN_VERTEX_ANGLE_DEG && azDeg <= MAX_VERTEX_ANGLE_DEG;
 
 function rankRoute(r: SuggestedXcRoute, lastDaylightMs: number, robust: boolean, windHazShare: number, dangerShare: number): number {
   const dangerFactor = r.dangerAirspace ? DANGER_FACTOR - DANGER_PENALTY * dangerShare : 1;
@@ -555,7 +557,7 @@ export function suggestXcRoutes(
       }
       if (v >= maxTriV) continue;
       const d3 = pairDistM[u * V + v]!;
-      if (dAz >= MIN_VERTEX_ANGLE_DEG && dAz <= MAX_VERTEX_ANGLE_DEG) {
+      if (isWide(dAz)) {
         const perimM = du + dv + d3;
         if (perimM <= maxRouteM) {
           const minSh = Math.min(du, dv, d3) / perimM;
@@ -692,7 +694,12 @@ export function suggestXcRoutes(
     for (const places of near) { own.push(local.length); local.push(...places); }
     if (near.some(places => !places.length)) return;
     const ev = evaluatorOf(local);
-    near.forEach((places, i) => { for (let k = 1; k < places.length; k++) consider([0, ...own.with(i, own[i]! + k), 0], f0, route.mode, ev); });
+    near.forEach((places, i) => {
+      for (let k = 1; k < places.length; k++) {
+        const moved = own.with(i, own[i]! + k);
+        if (moved.length !== 2 || isWide(turnDeg(local[moved[0]!]!, local[moved[1]!]!))) consider([0, ...moved, 0], f0, route.mode, ev);
+      }
+    });
   };
   /** Move the turnpoints of the best routes of a type off the candidate rings while that ranks higher. */
   const refine = (mode: XcRouteMode) => {
@@ -712,8 +719,7 @@ export function suggestXcRoutes(
     evalTriCands(starts, ALTERNATIVE_RANK);
     evalCap = maxEvals;
   }
-  for (const mode of best.keys()) if (mode !== 'open') refine(mode);
-  if (best.has('open')) refine('open');
+  for (const mode of best.keys()) refine(mode);
 
   const byRank = (list: Iterable<FlownRoute>) => [...list].sort((a, b) => b.rank - a.rank).map(entry => entry.route);
   const routes = byRank(best.values());

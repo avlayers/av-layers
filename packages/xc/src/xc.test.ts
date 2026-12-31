@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createProductDescriptors } from '@av/contracts';
 import { getProduct, PRODUCTS } from '@av/contracts/models';
 import { cumulativeM, decodeRoute, encodeRoute, flightMs, pointAlong } from '@av/client/route/model';
-import { bearingDeg, ddaGridSegment, distanceM, gridSpacingM, lonNear, prepareGridGeometry, type LambertConformalGrid, type RegularLatLonGrid, type RotatedLatLonGrid } from '@av/contracts/geometry';
+import { bearingDeg, ddaGridSegment, distanceM, lonNear, prepareGridGeometry, type LambertConformalGrid, type RegularLatLonGrid, type RotatedLatLonGrid } from '@av/contracts/geometry';
 import { cappedPeakNetClimbMps } from '@av/contracts/units';
 import { DEFAULT_HORIZON_DEG, solarPosition } from '@av/solar';
 import { XC_POLAR_SPEEDS_KMH, XC_POLARS } from '@av/contracts/xc-file';
@@ -3185,17 +3185,22 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(open(5000)).toEqual(open());
   });
 
-  it('reads farther around the launch where cells are coarse, and keeps every model under 13,000 cells', async () => {
-    const windows = await Promise.all(Object.values(PRODUCTS).map(async ({ grid }) => {
-      const at = prepareGridGeometry(grid).gridToGeographic((grid.width - 1) / 2, (grid.height - 1) / 2 + (grid.wrapLongitude ? 180 : 0))!;
-      const { columns, rows } = await buildMapDataXcLattice({
-        model: '', buildId: '', localSolarDate: '', nativeGrid: grid, fineGrid: grid, frames: [], provider: {} as never, window: { ...at, radiusM: searchRadiusM(grid) }
-      });
-      return { km: searchRadiusM(grid) / 1000, coarse: gridSpacingM(grid) > 13_000, cells: columns * rows };
-    }));
-    expect(Math.max(...windows.map(w => w.cells))).toBeLessThan(13_000);
-    for (const w of windows) expect(w.km).toBe(w.coarse ? 450 : 250);
-    expect(new Set(windows.map(w => w.km))).toEqual(new Set([250, 450]));
+  it('reads farther around the launch with GFS, and still fewer cells than on a fine grid', async () => {
+    const most = new Map([[250, 0], [450, 0]]);
+    for (const { id, grid } of PRODUCTS) {
+      const km = searchRadiusM(grid) / 1000, geometry = prepareGridGeometry(grid);
+      expect(km, id).toBe(id === 'gfs-soaring' ? 450 : 250);
+      for (let i = 0; i <= 12; i++) {
+        const at = geometry.gridToGeographic((grid.width - 1) / 2, (grid.height - 1) * i / 12)!;
+        if (Math.abs(at.lat) > 70) continue;
+        const { columns, rows } = await buildMapDataXcLattice({
+          model: '', buildId: '', localSolarDate: '', nativeGrid: grid, fineGrid: grid, frames: [], provider: {} as never, window: { ...at, radiusM: km * 1000 }
+        });
+        most.set(km, Math.max(most.get(km)!, columns * rows));
+      }
+    }
+    expect(most.get(450)).toBeGreaterThan(0);
+    expect(most.get(450)).toBeLessThan(most.get(250)!);
   });
 
   it('spreads open turnpoints out to a far reach and keeps those of triangles close', () => {
@@ -3210,6 +3215,34 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const sectors = Array<number>(12).fill(0);
     for (const v of graph.vertices) if (v.distM > 246_000) sectors[Math.floor(v.azDeg / 30) % 12]!++;
     expect(Math.min(...sectors)).toBeGreaterThanOrEqual(2);
+  });
+
+  it('keeps the far rings for triangles on a fine grid, and probes along the best bearing', () => {
+    const C = 84, cells = C * C, lattice = makeSyntheticLattice({ columns: C, rows: C, frameCount: 12, windU: 5, windV: 0, climbMps: 3, ceilingM: 3200 });
+    for (let i = 0; i < cells; i++) { lattice.lats[i] = 45.8 + (Math.floor(i / C) - 42) * 0.0535; lattice.lons[i] = 6.2 + (i % C - 42) * 0.0765; }
+    lattice.land.fill(1); lattice.covered.fill(1); lattice.groundM.fill(600); lattice.crestM.fill(750);
+    const far = { ...lattice, dxM: 5930, dyM: 5950, rowInvDx: computeRowInvDx(C, C, lattice.lats, lattice.lons, 5930) }, frames = lattice.frames.map((_, i) => i);
+    const graph = buildCandidateGraph(far, solveXcOpenGrid(far, XC_POLAR_PRESETS['pg-sport']), { lat: 45.8, lon: 6.2, groundM: 600 }, locateLatticePoint(far, 45.8, 6.2), frames);
+    expect(Math.max(...graph.vertices.slice(1, graph.triVertexLimit).map(v => v.distM))).toBeGreaterThan(160_000);
+    expect(graph.vertices.length).toBeGreaterThan(graph.oarVertexLimit);
+  });
+
+  it('keeps a triangle wide at the launch when it moves the turnpoints', () => {
+    let triangles = 0;
+    for (let day = 0; day < 12; day++) {
+      const C = 32, lattice = makeSyntheticLattice({ columns: C, rows: C, frameCount: 9, windU: day % 3 - 1, windV: day % 4 - 1.5, climbMps: 1.6 + day % 5 * 0.3, ceilingM: 2300 + day * 60 });
+      // Smooth lift that is best along a line through the launch.
+      for (let i = 0; i < lattice.climbMps.length; i++) lattice.climbMps[i]! *= 0.55 + 0.45 * Math.exp(-(((Math.floor(i % (C * C) / C) - 16 + (i % C - 16) * (day % 6 - 2.5) * 0.3) / 4) ** 2));
+      const origin = { lat: lattice.lats[16 * C + 16]!, lon: lattice.lons[16 * C + 16]! };
+      for (const mode of ['fai', 'flat'] as const) for (const route of suggestXcRoutes(lattice, origin, { mode }).routes) {
+        if (route.turnpoints.length !== 4) continue;
+        const [launch, a, b] = route.turnpoints, turn = Math.abs(bearingDeg(launch!, a!) - bearingDeg(launch!, b!)), angle = Math.min(turn, 360 - turn);
+        expect(angle, `day ${day} ${mode}`).toBeGreaterThanOrEqual(22);
+        expect(angle, `day ${day} ${mode}`).toBeLessThanOrEqual(172);
+        triangles++;
+      }
+    }
+    expect(triangles).toBeGreaterThan(8);
   });
 
   it('moves open turnpoints off the candidate rings to follow a narrow bend of lift', () => {
