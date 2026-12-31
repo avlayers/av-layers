@@ -111,8 +111,8 @@ export interface PointWiring {
   site(): Coords | null;
   /** The point the map clock follows: the open point, launch or not. */
   clockPoint(): Coords | null;
-  /** The open point and its name, or null. */
-  at(): (Coords & { readonly name?: string }) | null;
+  /** The open point, its name and launch altitude, or null. */
+  at(): (Coords & { readonly name?: string; readonly altitude?: number }) | null;
   /** Monotonic id for the currently open point; increments on close or opening another point. */
   openSession(): number;
   /** Re-renders the location labels in `units`, naming a site whose tile has arrived since the point opened. */
@@ -490,7 +490,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     expandedPushed: () => expandedPushed,
     fullPushed: () => fullPushed,
     setFullPushed: pushed => { fullPushed = pushed; },
-    at: () => coords && view.point.value.open ? { ...coords, ...(site ? { name: site } : {}) } : null,
+    at: () => coords && view.point.value.open ? { ...coords, ...(site ? { name: site } : {}), ...(spot?.altitude !== undefined ? { altitude: spot.altitude } : {}) } : null,
     syncPosition() { marker.sync(); anchor.sync(); },
     open, shownAs,
     activeView: () => comparing ? 'models' : (wanted ?? activeChart),
