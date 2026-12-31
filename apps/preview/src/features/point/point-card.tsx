@@ -273,7 +273,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSno
     {fallback && <span aria-hidden={approx}>Ground </span>}
     <span>{approx && <><span class="sr-only">Model ground </span>≈</>}{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></span>
   </>;
-  const cue = stars ? hazardCue(stars, values, units, hour.rough, visibility) : null;
+  const cue = stars ? hazardCue(stars, values, units, hour.rough) : null;
   const parentKey = values && validMs !== null && child?.manifest.source?.forcingModel && point.parent
     ? `${child.manifest.buildId}/${point.parent.point.lat}/${point.parent.point.lon}/${validMs}` : '';
   const openChart = () => { setCueAt(''); setInspectorAt(''); commands.pointAction('windgram'); };
@@ -469,6 +469,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSno
         <div id="point-cue" class="point-cue pop-body" role="region" aria-label={stars && (stars.status === 'hazard' || stars.hazards.length > 0) ? 'Hazard' : 'Caution'} onClick={event => event.stopPropagation()}>
           <strong>{cue.lead}</strong>
           {cue.details.map(item => <span key={item}>{item}</span>)}
+          {visibility && <span>{visibility}</span>}
           {!actionsOff ? actionButton(POINT_ACTIONS[0]) : null}
         </div>
       ) : null}
