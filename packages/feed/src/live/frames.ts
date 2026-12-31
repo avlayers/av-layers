@@ -22,11 +22,13 @@ export interface Pair<T> {
   readonly next: T;
 }
 export type Moment = Pair<Frame>;
-/** The one of the two that a layer uses. */
-export function sideOf<T>(layer: LayerId, { now, next }: Pair<T>, { manifest }: PinnedBuild): T {
+const isInterval = (layer: LayerId, { manifest }: PinnedBuild): boolean => {
   const support = manifest.descriptors.layers[layer]?.timeSupport;
-  return support === 'interval-mean' || support === 'interval-maximum' ? next : now;
-}
+  return support === 'interval-mean' || support === 'interval-maximum';
+};
+/** The one of the two that a layer uses. */
+export const sideOf = <T>(layer: LayerId, { now, next }: Pair<T>, build: PinnedBuild): T =>
+  isInterval(layer, build) ? next : now;
 /** Longest step between two frames, ms. A longer gap has no data. */
 const LONGEST_MS = 6 * HOUR_MS;
 
@@ -34,6 +36,8 @@ interface Schedule {
   readonly frames: readonly Frame[];
   /** Start of the interval of the first frame. */
   readonly from: number;
+  /** Start of the interval of each frame, by id. */
+  readonly since: ReadonlyMap<string, number>;
 }
 const scheduleOf = perObject(({ manifest }: PinnedBuild): Schedule => {
   const shown = renderedFrames(manifest).length;
@@ -45,9 +49,23 @@ const scheduleOf = perObject(({ manifest }: PinnedBuild): Schedule => {
       shown: index < shown,
       hourly: index < hourly
     })),
-    from: Date.parse(manifest.frames[0]?.intervalStart ?? '')
+    from: Date.parse(manifest.frames[0]?.intervalStart ?? ''),
+    since: new Map(manifest.frames.map(({ id, intervalStart }) => [id, Date.parse(intervalStart)]))
   };
 });
+/**
+ * The frame that a layer reads at a moment. Null where the interval of a value before the frame leaves the moment out: after hour 72
+ * ICON-CH2 has a frame every 3 h, but its rain and gusts are of the last hour alone.
+ */
+export function sideAt<T extends { readonly id: string }>(
+  layer: LayerId,
+  pair: Pair<T>,
+  build: PinnedBuild,
+  ms: number
+): T | null {
+  if (!isInterval(layer, build)) return pair.now;
+  return ms > (scheduleOf(build).since.get(pair.next.id) ?? -Infinity) ? pair.next : null;
+}
 /** Index of the first frame at or after a moment. The frames are in ascending order. */
 function firstFrom(frames: readonly Frame[], ms: number): number {
   let low = 0;

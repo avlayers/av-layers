@@ -58,7 +58,8 @@ every 3 h:
 
 - **GFS** has means over 3 h. They dilute short showers, and on a clear day
   put the peak heating 5–14 % low and about 1.5 h late, which takes 2–5 % off $w_*$.
-- **ICON-CH2** has rain, fluxes and gusts of the last hour alone.
+- **ICON-CH2** has rain, fluxes and gusts of the last hour alone. The apps show rain and gusts
+  of the two hours before as unknown, and an outlook launch call there says `No rain data`.
 
 `/profile` answers with the nearest covered cell of the model. `/sample` and `/samples`
 [blend cells](science.md#sampling) at the coordinates.

@@ -67,7 +67,7 @@ describe('the frames of a moment', () => {
 
 describe('an hour from the API', () => {
   const build = buildOf({ model: 'gfs', id: 'b', cycle: CYCLE, hours: [1] });
-  const when = { at: CYCLE, hour: 14, validAt: CYCLE, rough: null };
+  const when = { at: CYCLE + HOUR, hour: 14, validAt: CYCLE + HOUR, rough: null };
   /** The hour from a single frame, or between two. */
   const hourOf = (now: PointFrame, of = build, next = now) => hourFrom({ now, next }, of, when);
   it('is converted to m and m/s', () => {
@@ -157,6 +157,25 @@ describe('an hour from the API', () => {
     const now = frameOf('f3', { 'precip-rate': valid(2), 'wind-gust-10m': valid(4), 'sfc-temp-c': valid(18) });
     const next = frameOf('f6', { 'precip-rate': valid(0), 'wind-gust-10m': valid(9), 'sfc-temp-c': valid(25) });
     expect(hourFrom({ now, next }, build, when)).toMatchObject({ rain: 0, gust: 9, temp: 18 });
+  });
+  it('has no rain and gusts in the hours that a step of 3 h with values of 1 h leaves out', () => {
+    const values = { 'precip-rate': valid(0), 'wind-gust-10m': valid(9), 'sfc-temp-c': valid(18) };
+    const hoursOf = (window?: number) => {
+      const run = buildOf({ model: 'gfs', id: 'b', cycle: CYCLE, hours: [72, 75, 78], ...(window && { window }) });
+      return [73, 74, 75, 76.5, 77.5, 78].map(hours => {
+        const ms = CYCLE + hours * HOUR;
+        const moment = momentIn(run, ms)!;
+        const frames = { now: frameOf(moment.now.id, values), next: frameOf(moment.next.id, values) };
+        const { rain, gust, temp } = hourFrom(frames, run, { ...when, at: ms })!;
+        return [rain, gust, temp];
+      });
+    };
+    const [known, unknown] = [
+      [0, 9, 18],
+      [null, null, 18]
+    ];
+    expect(hoursOf(1)).toEqual([unknown, unknown, known, unknown, known, known]);
+    expect(hoursOf()).toEqual(Array(6).fill(known));
   });
 
   describe('has the hazard checks of the forecast', () => {

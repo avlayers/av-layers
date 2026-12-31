@@ -287,9 +287,16 @@ describe('a wave', () => {
     expect([layer!.includes('class="lens"'), layer!.includes('class="cloud-layer"')]).toEqual([false, true]);
   });
 });
-it('missing sky is hatched', () => {
-  const day = readDay(EDGES['levels-from-noon'][1]);
-  expect(paintDay(day, hill(600), DAY)).toMatch(/url\(#xh\)/);
+it('missing sky is hatched, and missing rain at the bottom alone, so it does not read as dry', () => {
+  expect(paintDay(readDay(EDGES['levels-from-noon'][1]), hill(600), DAY)).toMatch(/url\(#xh\)/);
+  const hatches = (rain: number | null) => {
+    const day = readDay([12, 13, 14].map(at => fairHour(at, { rain: at === 13 ? rain : 0 })));
+    const svg = paintDay(day, hill(600), DAY);
+    return [...svg.matchAll(/<rect fill="url\(#xh\)"[^>]* y="([\d.]+)"[^>]* height="([\d.]+)"/g)].map(
+      m => +m[1]! + +m[2]!
+    );
+  };
+  expect([hatches(0), hatches(null)]).toEqual([[], [DAY.floor]]);
 });
 describe('an hour', () => {
   const pictures = (more: Partial<Hour>) => {
