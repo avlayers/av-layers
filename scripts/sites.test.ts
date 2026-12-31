@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { FIT_OFF, leeSide, tailWind, launchFit } from '../apps/preview/src/features/sites/launch-fit';
 import { siteTileAt as tileKey } from '@av/client/sites';
 import { launchGround, launchTerrain, patchWindow } from './site-terrain';
-import { launchWind, oDirection, regionFinder, repaired, siteIndex, siteTiles, writtenSectors } from './sites';
+import { formatSiteVersionModule, launchWind, nextPriorSiteVersions, oDirection, regionFinder, repaired, siteIndex, siteTiles, writtenSectors } from './sites';
 
 const temp = useTempDirs();
 
@@ -346,4 +346,19 @@ it('reuses a terrain cache made with the same settings and drops one made with o
   } finally {
     fetch.mockRestore();
   }
+});
+
+it('records the replaced catalogue version in prior versions without duplicates or self-references', () => {
+  expect(nextPriorSiteVersions(['8b1e4c2e9207', '29e9e0ade4be'], '720f36c91a89', 'abcdef123456')).toEqual([
+    '8b1e4c2e9207', '29e9e0ade4be', '720f36c91a89'
+  ]);
+  expect(nextPriorSiteVersions(['8b1e4c2e9207', '29e9e0ade4be'], '720f36c91a89', '720f36c91a89')).toEqual([
+    '8b1e4c2e9207', '29e9e0ade4be'
+  ]);
+  expect(nextPriorSiteVersions(['8b1e4c2e9207', '29e9e0ade4be'], '720f36c91a89', '29e9e0ade4be')).toEqual([
+    '8b1e4c2e9207', '720f36c91a89'
+  ]);
+  expect(formatSiteVersionModule('abcdef123456', '0'.repeat(64), ['8b1e4c2e9207', '720f36c91a89'])).toContain(
+    "export const SITE_PRIOR_VERSIONS: readonly string[] = ['8b1e4c2e9207', '720f36c91a89'];"
+  );
 });

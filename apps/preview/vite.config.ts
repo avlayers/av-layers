@@ -1,7 +1,8 @@
 import { decodeIndex } from '@av/client/sites';
 import { createSiteSlugIndex, slugShards } from './src/features/sites/site-slug';
 import { enrichSitesFromTiles } from './src/features/sites/site-slug-tiles';
-import { SITE_TILES } from '@av/client/site-version';
+import { SITE_PRIOR_VERSIONS, SITE_TILES } from '@av/client/site-version';
+import { AIRSPACE_PRODUCTION_TAG_RE } from '../../packages/contracts/src/airspace';
 import preact from '@preact/preset-vite';
 import { browserBundleBudget, bundleOverrun, reportBundle } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
@@ -95,6 +96,87 @@ export function pagesPolicy(base: string | undefined, satelliteTiles?: string): 
     `connect-src 'self' ${hosts} https://cloudflareinsights.com`, `img-src 'self' data: blob: ${hosts}`,
     "font-src 'self' data:", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"
   ].join('; ');
+}
+
+/** Cloudflare Pages allows at most 100 dynamic redirect rules (splats or placeholders) and 2,000 static rules. @internal */
+export const PAGES_MAX_DYNAMIC_REDIRECTS = 100;
+const PAGES_MAX_STATIC_REDIRECTS = 2_000;
+const SITE_VERSION_RE = /^[0-9a-f]{12}$/;
+
+/**
+ * Builds the deployed `_redirects` file with explicit 302 rules from earlier compatible launch catalogue versions
+ * and earlier same-format airspace releases to the current ones. Fails closed if any identifier is malformed or
+ * if the total exceeds Cloudflare Pages limits.
+ * @internal
+ */
+export function buildRedirects(input: {
+  readonly base: string;
+  readonly siteVersion: string;
+  readonly priorSiteVersions: readonly string[];
+  readonly airspaceTag?: string;
+  readonly priorAirspaceTags?: readonly string[];
+}): string {
+  if (!SITE_VERSION_RE.test(input.siteVersion)) throw new Error(`Invalid site version: ${input.siteVersion}`);
+  const lines: string[] = [];
+  const seenSites = new Set<string>([input.siteVersion]);
+  for (const version of input.priorSiteVersions) {
+    if (!SITE_VERSION_RE.test(version)) throw new Error(`Invalid site version: ${version}`);
+    if (seenSites.has(version)) continue;
+    seenSites.add(version);
+    lines.push(`/sites/${version}/* /sites/${input.siteVersion}/:splat 302`);
+  }
+  const priorAirspace = (input.priorAirspaceTags ?? []).filter(Boolean);
+  if (priorAirspace.length > 0) {
+    if (!input.airspaceTag) throw new Error('Missing current airspace tag for AV_AIRSPACE_REDIRECTS');
+    if (!AIRSPACE_PRODUCTION_TAG_RE.test(input.airspaceTag)) throw new Error(`Invalid airspace tag: ${input.airspaceTag}`);
+    const seenAirspace = new Set<string>([input.airspaceTag]);
+    for (const tag of priorAirspace) {
+      if (!AIRSPACE_PRODUCTION_TAG_RE.test(tag)) throw new Error(`Invalid airspace tag: ${tag}`);
+      if (seenAirspace.has(tag)) continue;
+      seenAirspace.add(tag);
+      lines.push(`/airspace/${tag}/* /airspace/${input.airspaceTag}/:splat 302`);
+    }
+  }
+  const baseTrimmed = input.base.trimEnd();
+  const body = [...(baseTrimmed ? [baseTrimmed] : []), ...lines].join('\n') + '\n';
+  let dynamicCount = 0, staticCount = 0;
+  for (const raw of body.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const [source = '', target = ''] = line.split(/\s+/);
+    if (/[*:]/.test(source) || /[*:]/.test(target)) dynamicCount++;
+    else staticCount++;
+  }
+  if (dynamicCount > PAGES_MAX_DYNAMIC_REDIRECTS) {
+    throw new Error(`_redirects has ${dynamicCount} dynamic rules, exceeding Cloudflare Pages limit of ${PAGES_MAX_DYNAMIC_REDIRECTS}`);
+  }
+  if (staticCount > PAGES_MAX_STATIC_REDIRECTS) {
+    throw new Error(`_redirects has ${staticCount} static rules, exceeding Cloudflare Pages limit of ${PAGES_MAX_STATIC_REDIRECTS}`);
+  }
+  return body;
+}
+
+function versionRedirects(airspaceTag: string | undefined, priorAirspaceTags: readonly string[]): Plugin {
+  let outDir: string;
+  return {
+    name: 'version-redirects',
+    apply: 'build',
+    configResolved(resolved) { outDir = resolve(resolved.root, resolved.build.outDir); },
+    writeBundle: {
+      order: 'post', sequential: true,
+      async handler() {
+        const path = join(outDir, '_redirects');
+        const base = await readFile(path, 'utf8');
+        await writeFile(path, buildRedirects({
+          base,
+          siteVersion: SITE_TILES.version,
+          priorSiteVersions: SITE_PRIOR_VERSIONS,
+          airspaceTag,
+          priorAirspaceTags
+        }));
+      }
+    }
+  };
 }
 
 function contentSecurityPolicy(base: string | undefined, satelliteTiles?: string): Plugin {
@@ -451,6 +533,11 @@ function localTilesProxy(mode: string): Plugin {
   };
 }
 
+const airspaceTagEnv = (mode: string): string | undefined =>
+  process.env.VITE_AIRSPACE ?? loadEnv(mode, APP_ROOT, 'VITE_').VITE_AIRSPACE;
+const priorAirspaceEnv = (): string[] =>
+  (process.env.AV_AIRSPACE_REDIRECTS ?? '').split(',').map(tag => tag.trim()).filter(Boolean);
+
 export default defineConfig(({ mode }) => ({
   // MapLibre uses WebGL2 for both interleaved and overlaid rendering.
   resolve: { conditions: [...defaultClientConditions, 'visgl:webgl-only'] },
@@ -458,7 +545,7 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), fixedMetrics(TOKENS), webglFp64(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 802_700, lazy: 274_800,
+  plugins: [preact(), fixedMetrics(TOKENS), webglFp64(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), versionRedirects(airspaceTagEnv(mode), priorAirspaceEnv()), browserBundleBudget({ entry: 74_000, firstForecast: 802_700, lazy: 274_800,
     features: [
       { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_100, css: 2_900 },
       { entries: [/\/features\/snowglobe\/snowglobe-view\.tsx$/], label: 'Snowglobe', limit: 58_500, css: 2_800 },

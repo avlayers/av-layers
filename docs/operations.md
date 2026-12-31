@@ -260,8 +260,12 @@ Monday into a draft release. From 2027-01-13 it publishes them itself. If it sto
 airspace shrank, review the loss, then run it with `-f accept-shrink=true`.
 
 Publishing a release starts a deploy. A deploy serves the newest release that passes its
-checks and is in the current tile format, and keeps a second one for open tabs. It fails when
-none qualifies, so publish a release in the new format before you deploy a change of format.
+checks in the current tile format, keeps a second one staged, and writes 302 rules in
+`_redirects` from earlier published releases in the same format to the current one. The build
+also writes 302 rules from prior compatible launch catalogue versions recorded by `pnpm sites:build`
+in `packages/client/src/site-version.ts` (clear `SITE_PRIOR_VERSIONS` on a format break). The
+deploy fails if no airspace release qualifies, or if `_redirects` passes Cloudflare Pages' 100
+dynamic-rule limit. Publish a release in the new format before deploying a change of format.
 
 ## Set up an environment
 

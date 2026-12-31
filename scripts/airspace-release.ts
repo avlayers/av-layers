@@ -75,6 +75,8 @@ export interface FetchAirspaceOptions {
 export interface FetchAirspaceResult {
   readonly primaryTag: string;
   readonly stagedTags: readonly string[];
+  /** Earlier published releases in the primary tile format that are not staged and should 302-redirect to `primaryTag`. */
+  readonly redirectTags: readonly string[];
   readonly warnings: readonly string[];
   readonly manifests: Readonly<Record<string, AirspaceReleaseManifest>>;
   /** The primary is not the newest published release of its format, or is older than MAX_STALE_DAYS. */
@@ -391,6 +393,10 @@ export async function fetchAirspaceReleases(options: FetchAirspaceOptions): Prom
     if (!complete) continue;
 
     const stagedTags = selected.map(release => release.tag_name);
+    const stagedSet = new Set(stagedTags);
+    const redirectTags = newestFirst(releases)
+      .filter(release => !stagedSet.has(release.tag_name) && !rejected.has(release.tag_name) && releaseFormat(release, primaryFormat, false) !== undefined)
+      .map(release => release.tag_name);
     const warnings = [
       ...[...rejected].map(([tag, error]) => `Skipping airspace release ${tag}: ${error.message}`),
       ...skippedLegacy.map(tag => skippedWarning(tag, releases, requested))
@@ -402,7 +408,7 @@ export async function fetchAirspaceReleases(options: FetchAirspaceOptions): Prom
     }
     const newest = newestFirst(releases).find(release => releaseFormat(release, primaryFormat, false) !== undefined);
     const stale = newest?.tag_name !== primaryTag || ageDays > MAX_STALE_DAYS;
-    return { primaryTag, stagedTags, warnings, manifests: Object.fromEntries(stagedTags.map(tag => [tag, manifests[tag]!])), stale };
+    return { primaryTag, stagedTags, redirectTags, warnings, manifests: Object.fromEntries(stagedTags.map(tag => [tag, manifests[tag]!])), stale };
   }
 }
 
@@ -476,7 +482,7 @@ export async function runCli(argv: readonly string[], client?: ReleaseClient): P
     const result = await fetchAirspaceReleases({ repo, destRoot, ...version, client });
     for (const warning of result.warnings) console.log(`::warning::${warning}`);
     if (process.env.GITHUB_ENV) {
-      appendFileSync(process.env.GITHUB_ENV, `VITE_AIRSPACE=${result.primaryTag}\n`);
+      appendFileSync(process.env.GITHUB_ENV, `VITE_AIRSPACE=${result.primaryTag}\nAV_AIRSPACE_REDIRECTS=${result.redirectTags.join(',')}\n`);
     }
     if (process.env.GITHUB_OUTPUT && result.stale) {
       appendFileSync(process.env.GITHUB_OUTPUT, `stale=${result.primaryTag}\n`);
