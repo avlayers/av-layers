@@ -181,8 +181,6 @@ function surfacePressure(input: NativeDiagnosticInput, levelCount: number): numb
   return pressure;
 }
 
-const SATURATED_DECK_MIN_DEPTH_M = 150;
-
 function cloudDiagnostics(input: NativeDiagnosticInput, levelCount: number, top: number | null, pressure: number | null) {
   const { terrainM, surfaceTemperatureC: t, surfaceDewPointC: td } = input;
   const surfaceLclM = finite(terrainM) && finite(td) ? value(terrainM + boltonLclHeightMetersAgl(t, td)) : null;
@@ -196,7 +194,7 @@ function cloudDiagnostics(input: NativeDiagnosticInput, levelCount: number, top:
       if (saturatedLayerM === null) saturatedLayerM = l.heightM;
       if (runStartM === null) { runStartM = l.heightM; runCount = 1; }
       else { runCount++; }
-      if (saturatedDeckM === null && (runCount >= 2 || l.heightM - runStartM >= SATURATED_DECK_MIN_DEPTH_M)) {
+      if (saturatedDeckM === null && runCount >= 2) {
         saturatedDeckM = runStartM;
       }
     } else {
@@ -204,7 +202,7 @@ function cloudDiagnostics(input: NativeDiagnosticInput, levelCount: number, top:
     }
   }
   // A stratus or fog layer below cloud base never caps the climb: the cloud limit is the surface LCL.
-  // `saturatedLayerM` (first near-saturated level) and `saturatedDeckM` (multi-level / >= 150 m deck) feed only the star rating.
+  // `saturatedLayerM` (first near-saturated level) and `saturatedDeckM` (base of the first run of two or more) feed only the star rating.
   return { surfaceLclM, mixedLayerLclM: mixedLayerLcl(input, levelCount, top, pressure), effectiveCloudLimitM: surfaceLclM, saturatedLayerM, saturatedDeckM };
 }
 

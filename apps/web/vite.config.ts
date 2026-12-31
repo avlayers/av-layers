@@ -82,7 +82,7 @@ export default defineConfig(({ command, mode }) => ({
             /\/apps\/web\/src\/route\/XcFinder\.tsx$/
           ],
           label: 'XC reach',
-          limit: 11_400
+          limit: 11_800
         }
       ],
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),

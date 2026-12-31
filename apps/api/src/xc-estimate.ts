@@ -120,15 +120,17 @@ const cleanCoord = (n: number, digits: number): number => {
 };
 
 function attachOriginName(est: RouteEstimateResponse, name: string): RouteEstimateResponse {
+  const named = (routes: RouteEstimateResponse['routes']) => routes.map(r => ({
+    ...r,
+    turnpoints: r.turnpoints.map((tp, i) =>
+      !i || (r.closed && i === r.turnpoints.length - 1) ? { ...tp, name } : tp
+    )
+  }));
   return {
     ...est,
     origin: { ...est.origin, name },
-    routes: est.routes.map(r => ({
-      ...r,
-      turnpoints: r.turnpoints.map((tp, i) =>
-        !i || (r.closed && i === r.turnpoints.length - 1) ? { ...tp, name } : tp
-      )
-    }))
+    routes: named(est.routes),
+    ...(est.alternatives && { alternatives: named(est.alternatives) })
   };
 }
 
@@ -381,7 +383,7 @@ export async function serveRouteEstimate(
       solveRelease?.();
       latticeRelease?.();
     }
-  }, mapCacheRepresentation(mapData, `route-estimate-v17-${airspaceRep}`), undefined, MAX_XC_RESPONSE_BYTES);
+  }, mapCacheRepresentation(mapData, `route-estimate-v18-${airspaceRep}`), undefined, MAX_XC_RESPONSE_BYTES);
   if (metrics) metrics.estimateLookupMs ??= performance.now() - started;
   if (!name || baseRes.status !== 200 || !baseRes.body) return baseRes;
   const rawBytes = await readBoundedStream(baseRes.body, MAX_XC_RESPONSE_BYTES, undefined, { signal: req.signal });
