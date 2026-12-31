@@ -12,7 +12,7 @@ change. Number sequentially, keep numbers permanent, and mark replaced records
 | [0003](0003-four-map-themes.md) | Ship four map themes as data records |
 | [0004](0004-raster-stays-on-maplibre.md) | Keep the lift and rain raster on MapLibre sources (superseded: numeric map data replaced it and the reader is retired) |
 | [0005](0005-route-editor-is-custom.md) | Edit the route planner's line with a purpose-built MapLibre editor |
-| [0006](0006-service-worker.md) | Serve the app shell and held forecast builds from one service worker built around `workbox-precaching` |
+| [0006](0006-service-worker.md) | Serve the app shell and held forecast builds from one service worker using the Cache API |
 | [0007](0007-profile-groups-follow-shards.md) | Keep atmospheric profiles in their build shard's frame groups |
 | [0008](0008-one-shell.md) | Replace the preview's controls with one shell: Clock, Field dock, wind column, sheets |
 | [0009](0009-ridge-tiles-are-r2-objects.md) | Store Ridge responses per tile and zoom in R2, with a write-once manifest per build |
