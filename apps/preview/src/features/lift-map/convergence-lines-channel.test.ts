@@ -32,10 +32,10 @@ function fixture(scene: () => FieldScene | null = () => null) {
   };
   const requests: FieldViewRequest[] = [], resolves: ((mosaic: FieldMosaic) => void)[] = [];
   const source = { load: vi.fn((request: FieldViewRequest) => { requests.push(request); return new Promise<FieldMosaic>(resolve => resolves.push(resolve)); }), warm: vi.fn(async (_request: FieldViewRequest) => {}) };
-  const lines: unknown[] = [];
-  const channel = new ConvergenceLinesChannel(map as unknown as Map, source, scene, view, { show: shown => lines.push(shown), destroy: () => {} });
+  const lines: unknown[] = [], failed: boolean[] = [];
+  const channel = new ConvergenceLinesChannel(map as unknown as Map, source, scene, view, state => failed.push(state), { show: shown => lines.push(shown), destroy: () => {} });
   const mosaic = (frame: string, release = vi.fn()): FieldMosaic => ({ buildId: 'b', frame, layer: 'bl-convergence', stride: 1, originX: 0, originY: 0, width: 2, height: 2, scale: 1000, offset: 32768, values: new Uint16Array(4).fill(33000), flags: new Uint8Array(4), bytes: 12, release });
-  return { channel, requests, resolves, lines, mosaic, source, pan: (west: number) => { at.west = west; handlers.moveend!(); } };
+  return { channel, requests, resolves, lines, failed, mosaic, source, pan: (west: number) => { at.west = west; handlers.moveend!(); } };
 }
 
 const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
@@ -102,6 +102,50 @@ it('does not retry a failed hour until the hour changes', async () => {
   vi.advanceTimersByTime(200);
   f.channel.follow({ build: b, layer: 'usable-lift-agl', frame: frames[1]! });
   expect(f.requests).toHaveLength(2);
+});
+
+it('loads a failed hour again on its return, on retry, and once per failure on a live answer, and reports the failure (#2000)', async () => {
+  const f = fixture(), b = build(), frames = b.manifest.frames.map(frame => frame.id!);
+  f.channel.update({ ...view, convergenceLinesVisible: true });
+  f.channel.follow({ build: b, layer: 'usable-lift-agl', frame: frames[0]! });
+  f.resolves[0]!('unavailable' as never);
+  await settle();
+  expect(f.failed).toEqual([true]);
+  // Another hour, then back: the first hour loads again.
+  vi.advanceTimersByTime(200);
+  f.channel.follow({ build: b, layer: 'usable-lift-agl', frame: frames[1]! });
+  expect(f.failed).toEqual([true, false]);
+  f.resolves[1]!(f.mosaic(frames[1]!));
+  await settle();
+  vi.advanceTimersByTime(200);
+  f.channel.follow({ build: b, layer: 'usable-lift-agl', frame: frames[0]! });
+  expect(f.requests).toHaveLength(3);
+  f.resolves[2]!('unavailable' as never);
+  await settle();
+  // A live answer asks once; its failure waits for the link's return.
+  f.channel.retry(true);
+  expect(f.requests).toHaveLength(4);
+  f.resolves[3]!('unavailable' as never);
+  await settle();
+  f.channel.retry(true);
+  expect(f.requests).toHaveLength(4);
+  expect(f.failed.at(-1)).toBe(true);
+  f.channel.retry();
+  expect(f.requests).toHaveLength(5);
+  f.resolves[4]!(f.mosaic(frames[0]!));
+  await settle();
+  expect(f.lines.at(-1)).toMatchObject({ layer: 'bl-convergence' });
+  expect(f.failed.at(-1)).toBe(false);
+  // Nothing failed: no request.
+  f.channel.retry(); f.channel.retry(true);
+  expect(f.requests).toHaveLength(5);
+  // The Convergence Field draws the hour itself: a failure of the lines' own load no longer stands.
+  f.pan(-110);
+  f.resolves[5]!('unavailable' as never);
+  await settle();
+  expect(f.failed.at(-1)).toBe(true);
+  f.channel.follow({ build: b, layer: 'bl-convergence', frame: frames[0]! });
+  expect(f.failed.at(-1)).toBe(false);
 });
 
 it('waits for a scrub to settle before loading, and drops a late hour', async () => {

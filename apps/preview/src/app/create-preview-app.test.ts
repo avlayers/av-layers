@@ -61,7 +61,8 @@ vi.mock('../features/map/map-controller', () => ({
   maplibregl: { GPUInitializationError: class extends Error {} }
 }));
 vi.mock('../features/lift-map/lift-map-overlay', () => ({ LiftMapOverlay: class { constructor(_map: unknown, kinds: { source: unknown }[], onState: (state: OverlayState) => void, options: typeof mocks.liftOptions) { mocks.liftState = onState; mocks.liftKinds = kinds; mocks.liftOptions = options; } get deviceUnavailable() { return mocks.liftDevice; } get retryable() { return mocks.liftRetryable; } draws(layer: string) { return layer.startsWith('usable-lift'); } groupFor(layer: string) { return layer.startsWith('usable-lift') ? 'lift' : null; } unavailable(build: { manifest: { mapData?: unknown } }) { return mocks.liftUnavailable || !build.manifest.mapData; } hold() {} retry() { mocks.liftRetry(); } select(...args: unknown[]) { mocks.liftSelect(...args); } update(view: unknown) { mocks.liftUpdate(view); } isPrepared() { return false; } prepare() {} preferPreviewFrames() {} drawPreview() { return 'pending'; } refresh() {} setOpacity() {} setTheme() {} relievePressure() { return false; } clear() { mocks.liftClear(); } destroy() {} } }));
-vi.mock('../features/lift-map/convergence-lines-channel', async original => ({ ...await original<object>(), ConvergenceLinesChannel: class { follow() {} update() {} preferFrames() {} clear() {} destroy() {} } }));
+const convergenceRetry = vi.hoisted(() => vi.fn());
+vi.mock('../features/lift-map/convergence-lines-channel', async original => ({ ...await original<object>(), ConvergenceLinesChannel: class { follow() {} update() {} preferFrames() {} clear() {} destroy() {} retry(once?: boolean) { convergenceRetry(once); } } }));
 let reportSky: (status: SkyStatus) => void;
 const skyPrefer = vi.fn();
 vi.mock('../features/sky/sky-composite', () => ({ SkyComposite: class {
@@ -1766,6 +1767,18 @@ it('asks the launches again when the link returns and on a live API answer (#200
   vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 200 }));
   await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
   expect(sitesRetry).toHaveBeenLastCalledWith(true);
+});
+
+it('asks the convergence lines again when the link returns and on a live API answer (#2000)', async () => {
+  const { createServices } = await import('./services');
+  const services = createServices();
+  await harness(false, undefined, true, { services });
+  convergenceRetry.mockClear();
+  window.dispatchEvent(new Event('online'));
+  expect(convergenceRetry).toHaveBeenCalledWith(undefined);
+  vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 200 }));
+  await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+  expect(convergenceRetry).toHaveBeenLastCalledWith(true);
 });
 
 it('skips automatic retries while hidden, offline, disposed, or when the failure is not retryable', async () => {

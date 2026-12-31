@@ -4,6 +4,7 @@ import { options, render, type VNode } from 'preact';
 import { act } from 'preact/test-utils';
 import { renderToString } from 'preact-render-to-string';
 import { fixtureBuild } from '~tests/forecast-fixture';
+import { NORTHERN_LAMBERT } from '~tests/lambert-fixtures';
 import { createDismissStack } from '../app/dismiss-stack';
 import type { PreviewCommands } from '../app/preview-commands';
 import { firstVisitArea } from '../app/first-visit';
@@ -724,6 +725,15 @@ describe('sheets', () => {
     render(<LayersSheet store={w.store} commands={commands as unknown as PreviewCommands} onClose={vi.fn()} onKey={vi.fn()} />, host);
     host.querySelector<HTMLButtonElement>('#toggle-convergence-lines')!.click();
     expect(commands.hint).not.toHaveBeenCalled();
+  });
+
+  it('says on the Convergence lines switch that the hour failed to load (#2000)', () => {
+    const w = world(['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'], { convergenceLinesVisible: true });
+    Object.assign(w.build.manifest.surfaces.find(surface => surface.kind === 'native')!, { grid: { ...NORTHERN_LAMBERT, dxM: 3000, dyM: 3000 } });
+    const lines = () => { render(<LayersSheet store={w.store} commands={w.as} onClose={vi.fn()} onKey={vi.fn()} />, host); return host.querySelector('#toggle-convergence-lines')!.getAttribute('aria-description'); };
+    expect(lines()).toBeNull();
+    w.store.writer.notices({ convergenceFailed: true });
+    expect(lines()).toBe("Convergence lines didn't load");
   });
 
   it('opens the key from the chosen expert Field, chooses another, and offers Help from Settings', () => {

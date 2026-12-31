@@ -212,6 +212,79 @@ describe('XC reach Field & status formatting', () => {
     }
   });
 
+  it('retries an overview the network or server failed every 30 s and on retry(), and leaves refused and missing ones (#2000)', async () => {
+    const build = makeBuild('20261227T060000Z-00000000-0000-0000-0000-000000000001');
+    const bytes = deflateRawSync(encodeXcTile({
+      model: build.manifest.model, buildId: build.manifest.buildId, z: 0, x: 0, y: 0,
+      columns: 2, rows: 2, bounds: [-10, 40, 10, 50], polars: XC_POLARS,
+      frames: ['f001'], activeFrames: [0],
+      cellFlags: new Uint8Array(4).fill(XC_CELL_COVERED | XC_CELL_LAND),
+      frameFlags: new Uint8Array(4).fill(XC_FRAME_DAYLIGHT),
+      openCodes: XC_POLARS.map(() => new Uint8Array(4).fill(encodeXcKm(120))),
+      closedCodes: XC_POLARS.map(() => new Uint8Array(4).fill(encodeXcKm(120)))
+    }));
+    if (typeof globalThis.ImageData === 'undefined') {
+      (globalThis as unknown as { ImageData: unknown }).ImageData = class {
+        readonly data: Uint8ClampedArray;
+        constructor(readonly width: number, readonly height: number) { this.data = new Uint8ClampedArray(width * height * 4); }
+      };
+    }
+    const layers = new Set<string>(), sources = new Map<string, { updateImage: ReturnType<typeof vi.fn> }>();
+    const map = {
+      getBounds: () => ({ getWest: () => -5, getSouth: () => 42, getEast: () => 5, getNorth: () => 48 }), getZoom: () => 5, getStyle: () => ({ layers: [] }),
+      getSource: (id: string) => sources.get(id), addSource: (id: string) => { sources.set(id, { updateImage: vi.fn() }); }, removeSource: (id: string) => { sources.delete(id); },
+      getLayer: (id: string) => (layers.has(id) ? { id } : undefined), addLayer: (spec: { id: string }) => { layers.add(spec.id); }, removeLayer: (id: string) => { layers.delete(id); },
+      setPaintProperty: vi.fn(), isMoving: () => false, on: vi.fn(), off: vi.fn()
+    } as unknown as MapLibreMap;
+    let answer: () => Response = () => new Response(null, { status: 503 });
+    const origFetch = globalThis.fetch, fetched = vi.fn(async () => answer());
+    globalThis.fetch = fetched as unknown as typeof fetch;
+    vi.useFakeTimers();
+    const install = (budget?: PreparationBudget) => {
+      const failures: unknown[] = [];
+      const field = installXcField({
+        map, ...(budget ? { budget } : {}), baseUrl: 'https://api.windmark.test', build: signal(build), frame: signal('f001'), timeZone: signal('UTC'), active: signal(true),
+        shape: signal('open'), windowMode: signal('hour'), polar: signal('pg-sport'), opacity: signal(0.75), onDisplay: vi.fn(), onFailed: state => failures.push(state), onVisible: vi.fn()
+      });
+      return { field, failures };
+    };
+    try {
+      // Each attempt is the client's request and its one transient retry 400 ms later.
+      const server = install();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(server.failures.at(-1)).toBe('failed');
+      expect(fetched).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(fetched).toHaveBeenCalledTimes(4);
+      answer = () => new Response(bytes.slice(), { status: 200 });
+      server.field.retry();
+      await waitFor(() => expect(layers.has('av-xc-distance')).toBe(true));
+      expect(fetched).toHaveBeenCalledTimes(5);
+      // Loaded: neither the timer nor retry() asks again.
+      server.field.retry();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetched).toHaveBeenCalledTimes(5);
+      server.field();
+
+      for (const [label, respond, budget] of [
+        ['missing', () => new Response(JSON.stringify({ title: 'no-xc' }), { status: 404 }), undefined],
+        ['refused for room', () => new Response(bytes.slice(), { status: 200 }), createPreparationBudget(1)]
+      ] as const) {
+        answer = respond;
+        fetched.mockClear();
+        const { field, failures } = install(budget);
+        await waitFor(() => expect(failures.at(-1), label).toBe('failed'));
+        field.retry();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(fetched, label).toHaveBeenCalledTimes(1);
+        field();
+      }
+    } finally {
+      vi.useRealTimers();
+      globalThis.fetch = origFetch;
+    }
+  });
+
   it('evaluates Day peak from a single eligible hour, preserves unavailable cells and per-wing bearings, caches same-day paints, and enforces budget leases', async () => {
     const multiFrameBuild: PinnedBuild = {
       manifest: {

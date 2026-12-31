@@ -114,5 +114,5 @@ export function installXcDistance(
     active.value = !!cur.xcDistance && cur.liftVisible && !cur.peeking && !live.glide?.active.peek();
   };
   update();
-  return { update, clear() { active.value = false; }, destroy: stop };
+  return { update, retry: stop.retry, clear() { active.value = false; }, destroy: stop };
 }

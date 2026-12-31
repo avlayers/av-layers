@@ -1,7 +1,7 @@
 /**
  * Zero-PNG `Uint32Array` -> `ImageData` WebGL renderer for precomputed 4-polar `XcTile`s (`0/0/0` overview + `5/x/y` detail):
  * - Web Mercator row sampling matching MapLibre `ImageSource` projection across regional and global views.
- * - Progressive coarse-to-fine compositing bounded to 6 detail tiles under `PreparationBudget`, with 30 s `not-ready` retry.
+ * - Progressive coarse-to-fine compositing bounded to 6 detail tiles under `PreparationBudget`, with a 30 s overview retry while not ready or after a network or server failure.
  * - `0` HTTP requests when scrubbing hours or switching `Open / Triangle`, `From hour / Day peak`, or `Club / Sport / Comp / HG`.
  */
 import type { ImageSource, Map as MapLibreMap } from 'maplibre-gl';
@@ -37,7 +37,7 @@ const SOURCE_ID = 'av-xc-distance';
 const DETAIL_VIEW_MIN_ZOOM = 5.6;
 const MAX_CACHED_DETAIL_TILES = 6;
 const MAX_CONCURRENT_DETAIL_FETCHES = 2;
-const NOT_READY_RETRY_MS = 30_000;
+const OVERVIEW_RETRY_MS = 30_000;
 const SPRITE_HALF = 7;
 
 const DETAIL_N = 1 << XC_DETAIL_ZOOM;
@@ -97,7 +97,7 @@ interface XcFieldOptions {
   readonly onVisible: () => void;
 }
 
-export function installXcField(options: XcFieldOptions): () => void {
+export function installXcField(options: XcFieldOptions): (() => void) & { retry(): void } {
   const {
     map, baseUrl, request, budget, relieve, build: buildSig, frame: frameSig, timeZone, active,
     shape: shapeSig, windowMode: windowSig, polar: polarSig, hatches: hatchesSig, theme: themeSig,
@@ -432,9 +432,10 @@ export function installXcField(options: XcFieldOptions): () => void {
         err instanceof TypeError || (err instanceof DOMException && err.name === 'TimeoutError')
       ));
       onFailed(notReady ? 'not-ready' : offlineMiss ? 'offline' : 'failed');
-      if (notReady) {
+      // Refused for room, a 4xx other than not-ready, or an offline miss: waits for a pan or the link's return.
+      if (notReady || !offlineMiss && !(err instanceof XcTileCapacityError) && !(err instanceof ApiError && err.status < 500)) {
         stopRetry();
-        retryTimer = setTimeout(() => { retryTimer = null; if (active.peek()) syncView(); }, NOT_READY_RETRY_MS);
+        retryTimer = setTimeout(() => { retryTimer = null; if (active.peek()) syncView(); }, OVERVIEW_RETRY_MS);
       }
     });
   };
@@ -470,9 +471,16 @@ export function installXcField(options: XcFieldOptions): () => void {
     effect(() => { setLayerOpacity(opacity.value); })
   ];
 
-  return () => {
+  const destroy = () => {
     for (const s of stops) s();
     map.off('styledata', onStyleData);
     clearLayer(true);
   };
+  /** Loads an overview waiting on its retry, and failed detail tiles in view, now. */
+  const retry = () => {
+    if (!active.peek() || retryTimer === null && !failed.size) return;
+    failed.clear();
+    syncView();
+  };
+  return Object.assign(destroy, { retry });
 }

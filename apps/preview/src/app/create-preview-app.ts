@@ -215,7 +215,7 @@ export function createPreviewApp(options: {
     const liftSource = { ...services.mapSource, onUnsupported: (buildId: string) => dropFields(buildId, () => markLiftUnsupported(buildId)) };
     // Bound once the router exists: lines over a convergence Field trace the Field's own picture.
     let fieldScene: () => ReturnType<LiftRouter['scene']> = () => null;
-    const convergence = new ConvergenceLinesChannel(map, new FieldMapSource(fieldSource), () => fieldScene(), ctx.intent());
+    const convergence = new ConvergenceLinesChannel(map, new FieldMapSource(fieldSource), () => fieldScene(), ctx.intent(), convergenceFailed => writer.notices({ convergenceFailed }));
     // Cloud base note channel loads with the Field's first pick.
     let cloudBase: CloudBaseLinesChannel | 'loading' | null = null;
     const cloudLines = {
@@ -885,6 +885,7 @@ export function createPreviewApp(options: {
       }
       clockStars.retry(true);
       sites?.retry(true);
+      convergence.retry(true);
     });
     signal.addEventListener('abort', () => { clearRetryTimer(); stopApiRetry(); }, { once: true });
     const retry = (): void => {
@@ -898,13 +899,15 @@ export function createPreviewApp(options: {
         runSessionRetry();
       }
       if (state.pendingSite && !ctx.forecast().resolving) void ops.openPendingSite();
-      // The hour on the map, airspace over the open point, map tiles in view, and launches, that failed to load (no-ops otherwise).
+      // The hour on the map, airspace over the open point, map tiles in view, launches, convergence lines and XC reach, that failed to load (no-ops otherwise).
       overlay.retry();
       wind.session.retry();
       live.point?.syncAirspace();
       airspaceChannel?.retry();
       live.sky?.retry();
       sites?.retry();
+      convergence.retry();
+      live.xc?.retry();
       if (view.intent.peek().satelliteActive) {
         ensureSatelliteMeta(updateCredits);
         if (view.notices.peek().satelliteFailed && map.getSource?.(SATELLITE_SOURCE_ID)) map.refreshTiles?.(SATELLITE_SOURCE_ID);
