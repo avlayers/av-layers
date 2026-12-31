@@ -16,7 +16,6 @@ import {
   setOnBeforeSnowglobeClose, setSnowglobeLiveUrlConfig, snowglobeGlide, snowglobeRoute,
   snowglobeUrlConfig, snowglobeZoom, withSnowglobeUrl, type SnowglobeGlideState
 } from '../../app/snowglobe-state';
-import { formatVisibility, REDUCED_VISIBILITY_M } from '../../layers/visibility';
 import { COARSE_MEDIA, prefersReducedMotion } from '../../platform/layout';
 import { lruSet } from '../../platform/lru';
 import { online } from '../../platform/network';
@@ -27,7 +26,7 @@ import { formatShareText, shareLink } from '../navigation/share-link';
 import { previewQuery } from '../navigation/url-state';
 import { crestWind } from '../point/point-crest';
 import { pointHourFrame } from '../point/point-weather';
-import { assessedHourPresentation, gustWindowLabel, hazardCue, roseFit } from '../point/point-widgets';
+import { assessedHourPresentation, gustWindowLabel, hazardCue } from '../point/point-widgets';
 import { climbSwatch, gustSwatch, HAZARD_SWATCH } from '../point/tier-colours';
 import { GUST_CROSS_KMH, tailWind } from '../sites/launch-fit';
 import type { SiteCatalog } from '../sites/site-catalog';
@@ -623,19 +622,19 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   const climbMps = routeTpUnreached ? null : (cardValues ? cardValues.climbMps : (localSpatial?.climb ?? null));
   const ceilingIsBase = Boolean(cardValues?.cloudBase || (lclMsl !== null && liftMsl !== null && Math.abs(lclMsl - liftMsl) < 25));
 
-  const hour = useMemo(() => assessedHourPresentation({ values: cardValues, units: intent.units, sectors: activeSite?.wind, sectorsEstimated: activeSite?.windEstimated }), [cardValues, intent.units, activeSite?.wind, activeSite?.windEstimated]);
+  const visibilityCell = forecast.expired || outsideHere || seriesFailedHere || routeTpUnreached ? undefined : authSeriesFrame?.layers.visibility;
+  const hour = useMemo(() => assessedHourPresentation({
+    values: cardValues,
+    units: intent.units,
+    sectors: activeSite?.wind,
+    sectorsEstimated: activeSite?.windEstimated,
+    visibility: visibilityCell
+  }), [cardValues, intent.units, activeSite?.wind, activeSite?.windEstimated, visibilityCell]);
   const activeSiteName = activeSite && 'name' in activeSite && activeSite.name ? activeSite.name : '';
   const fallbackWindSpd = localSpatial?.wU != null && localSpatial.wV !== null ? Math.hypot(localSpatial.wU, localSpatial.wV) : null;
   const fallbackWindDir = fallbackWindSpd !== null && fallbackWindSpd > WIND_DIRECTION_MIN_MPS ? ((Math.atan2(-localSpatial!.wU!, -localSpatial!.wV!) * 180) / Math.PI + 360) % 360 : null;
 
-  const visibility = useMemo(() => {
-    if (forecast.expired || outsideHere || seriesFailedHere || routeTpUnreached) return null;
-    const vis = authSeriesFrame?.layers.visibility;
-    return vis?.status === 'valid' && !vis.interpolated && vis.value !== null && vis.value >= 0 && vis.value < REDUCED_VISIBILITY_M
-      ? `Surface visibility ${formatVisibility(vis.value, intent.units).text}`
-      : null;
-  }, [forecast.expired, outsideHere, seriesFailedHere, routeTpUnreached, authSeriesFrame, intent.units]);
-  const cueText = useMemo(() => (hour.stars ? [hazardCue(hour.stars, cardValues, intent.units, hour.rough).text, visibility].filter(Boolean).join(' · ') : null), [hour.stars, hour.rough, cardValues, intent.units, visibility]);
+  const cueText = useMemo(() => (hour.stars ? hazardCue(hour.stars, cardValues, intent.units, hour.rough, hour.visibility).text : null), [hour.stars, hour.rough, hour.visibility, cardValues, intent.units]);
 
   const placeTitle = glideState
     ? (glideState.from.name || `${glideState.from.lat.toFixed(3)}°, ${glideState.from.lon.toFixed(3)}°`)
@@ -656,14 +655,13 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   const spdUnit = windSpeedUnitLabel(intent.units);
   const dispSpd = windSpd !== null && Number.isFinite(windSpd) ? displayedWindSpeed(windSpd, intent.units) : null;
   const dispGust = gustSpd !== null && Number.isFinite(gustSpd) ? displayedGustSpeed(gustSpd, intent.units) : null;
-  const fitInfo = useMemo(() => (cardValues ? roseFit(cardValues, { wind: activeSite?.wind, windEstimated: activeSite?.windEstimated }) : null), [cardValues, activeSite?.wind, activeSite?.windEstimated]);
-  const isTail = useMemo(() => Boolean(!fitInfo?.lee && windDir !== null && windSpd !== null && tailWind({ wind: activeSite?.wind, windEstimated: activeSite?.windEstimated }, { mps: windSpd, fromDeg: windDir })), [fitInfo?.lee, windDir, windSpd, activeSite?.wind, activeSite?.windEstimated]);
-  const windOffSuffix = fitInfo?.lee ? ' · Lee' : isTail ? ' · Tailwind' : '';
+  const isTail = hour.tail || (!hour.lee && (cardValues?.windMps == null || cardValues?.windFromDeg == null) && windDir !== null && windSpd !== null && tailWind({ wind: activeSite?.wind, windEstimated: activeSite?.windEstimated }, { mps: windSpd, fromDeg: windDir }));
+  const windOffSuffix = hour.lee ? ' · Lee' : isTail ? ' · Tailwind' : '';
   const windText = dispSpd !== null || dispGust !== null
     ? `${windDir !== null ? `${compassPoint(windDir)} ` : ''}${dispSpd ?? ''}${dispGust !== null ? `${dispSpd !== null ? ' ' : ''}G${dispGust}` : ''} ${spdUnit}${windOffSuffix}`
     : null;
   const windTitle = useMemo(() => { const gw = gustSpd !== null ? gustWindowLabel(cardValues?.gustWindowH) : null; return gw ? `Gusts ${gw}` : undefined; }, [gustSpd, cardValues?.gustWindowH]);
-  const windSw = useMemo(() => (windSpd === null && gustSpd === null ? null : fitInfo?.off ? HAZARD_SWATCH : gustSwatch(gustSpd ?? windSpd ?? 0, cardValues?.launchGustKmh, GUST_CROSS_KMH)), [windSpd, gustSpd, fitInfo?.off, cardValues?.launchGustKmh]);
+  const windSw = useMemo(() => (windSpd === null && gustSpd === null ? null : hour.off ? HAZARD_SWATCH : gustSwatch(gustSpd ?? windSpd ?? 0, cardValues?.launchGustKmh, GUST_CROSS_KMH)), [windSpd, gustSpd, hour.off, cardValues?.launchGustKmh]);
 
   const liftLabel = formatMslAlt(liftMsl, intent.units), lclLabel = formatMslAlt(lclMsl, intent.units);
   const climbSw = climbSwatch(climbMps), climbText = climbMps !== null && climbMps > CLIMB_LABEL_MIN_MPS ? formatClimbRate(climbMps, intent.units) : null;
@@ -792,7 +790,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
         isOffline={isOffline} runAge={runAge} isLateRun={isLateRun} busy={(loadingTerrain || loadingForecast || seriesBusyForHour) && !terrainError}
         expired={forecast.expired} outsideHere={outsideHere} forecastMissing={forecastMissing} onRetryForecast={handleRetryForecast}
         routePlan={routePlan} activeTp={activeTp} routeIdx={routeIdx} routeTpUnreached={routeTpUnreached}
-        onStepTurnpoint={d => stepTurnpoint(d)} stars={hour.stars} rough={hour.rough} visibility={visibility}
+        onStepTurnpoint={d => stepTurnpoint(d)} stars={hour.stars} rough={hour.rough} visibility={hour.visibility}
         cueText={cueText} assessmentPending={assessmentPending} sheared={Boolean(cardValues?.sheared)}
         windText={windText} windTitle={windTitle} windSw={windSw} showGlide={showGlide} glideRatio={glideRatio}
         activeGlide={activeGlide} onCycleGlideRatio={cycleGlideRatio} canGlideFromTol={canGlideFromTol}

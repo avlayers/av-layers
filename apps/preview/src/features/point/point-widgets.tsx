@@ -1,12 +1,13 @@
 import { MINUTE_MS } from '@av/contracts/time';
 import type { ComponentChildren } from 'preact';
-import { baseUnitSystem, checkedHour, formatAltitude, formatNumber, LOW_WIND_DEPTH_M, timeZoneOffsetMinutesAt, type DisplayUnits, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues } from '@av/client';
+import { baseUnitSystem, checkedHour, formatAltitude, formatNumber, LOW_WIND_DEPTH_M, surfaceVisibilityM, timeZoneOffsetMinutesAt, type DisplayUnits, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues, type PointFrame } from '@av/client';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, formatPrecipitation, METRES_PER_FOOT, windSpeedUnitLabel } from '@av/contracts/units';
 import type { CardAirspace } from '@av/windgram/airspace';
 import { Glyph } from '../../ui/glyphs';
 import { TermTip } from '../../ui/term-tip';
 import { themeChrome, type MapTheme } from '../../themes/registry';
 import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
+import { formatVisibility, REDUCED_VISIBILITY_M } from '../../layers/visibility';
 import { formatLateralDist } from '../airspace/airspace-inspector-model';
 import { ALOFT_M, GUST_CROSS_KMH, GUST_OFF_KMH, LAUNCH_GREEN, leeSide, ROUGH_MPS, sectorLevel, STRONG_MPS, tailWind } from '../sites/launch-fit';
 import { formatWind } from '../sites/site-search';
@@ -128,7 +129,7 @@ const NO_STORM_DATA = 'No storm data', STORM_RISK = 'Storm risk', ROUGH_ALOFT = 
 const MISSING_LABEL: Partial<Record<MissingCheck, string>> = { gust: 'gusts', cape: 'CAPE', reason: 'rating reason' };
 
 /** Detailed tap readout for the point card's verdict line and hazard badge. */
-export function hazardCue(stars: PointCardStars, values: PointCardValues | null, units: DisplayUnits = 'metric', rough = false) {
+export function hazardCue(stars: PointCardStars, values: PointCardValues | null, units: DisplayUnits = 'metric', rough = false, visibility?: string | null) {
   const details: string[] = [], unit = windSpeedUnitLabel(units);
   const flagged = (id: HazardId) => stars.hazards.some(h => h.id === id) || (stars.cautions as readonly string[] | undefined)?.includes(id) === true;
   const has = (id: HazardId) => stars.limit === id || flagged(id);
@@ -159,6 +160,7 @@ export function hazardCue(stars: PointCardStars, values: PointCardValues | null,
   }
   if (stars.lowCloud && !/\blow cloud\b/i.test(stars.text)) details.push(LOW_CLOUD);
   if (stars.missing.length) details.push(`Missing: ${stars.missing.map(c => MISSING_LABEL[c] ?? c.replace('-', ' ')).join(', ')}`);
+  if (visibility) details.push(visibility);
   return { lead: stars.text, details, text: [stars.text, ...details].join(' · ') };
 }
 
@@ -332,31 +334,31 @@ export function roseLabel(values: PointCardValues | null, units: DisplayUnits, s
   return `${wind}${tail ? '. Tailwind' : ''}${above}${sectors ? `. ${formatWind(sectors, sectorsEstimated)}` : sectorsUnknown ? '. Launch directions unknown' : ''}`;
 }
 
-/** Shared WindRose and verdict presentation for an assessed hour across PointCard and LaunchPage. */
+/** Shared WindRose and verdict presentation for an assessed hour across PointCard, LaunchPage and Snowglobe. */
 export function assessedHourPresentation(options: {
   readonly values: PointCardValues | null;
   readonly units: DisplayUnits;
   readonly sectors?: number;
   readonly sectorsEstimated?: boolean;
   readonly sectorsUnknown?: boolean;
+  readonly visibility?: PointFrame['layers']['visibility'];
   readonly suppressAssessment?: boolean;
 }) {
-  const { values, units, sectors, sectorsEstimated = false, sectorsUnknown = false, suppressAssessment = false } = options;
+  const { values, units, sectors, sectorsEstimated = false, sectorsUnknown = false, visibility: visCell, suppressAssessment = false } = options;
   const stars = suppressAssessment ? null : values?.stars ?? null;
   const status = stars?.status ?? null;
-  const lee = leeSide({ wind: sectors, windEstimated: sectorsEstimated }, values?.aloft);
-  const hazard = Boolean(stars && (stars.status === 'hazard' || stars.hazards.length > 0)) || lee;
-  const ariaLabel = roseLabel(values, units, sectors, sectorsEstimated, sectorsUnknown);
-  const rough = !lee && (values?.aloft?.mps ?? 0) >= ROUGH_MPS;
-  return { stars, status, hazard, ariaLabel, rough } as const;
-}
-
-/** Whether the dial reads off (strong wind or gust, lee or tailwind) and whether the launch is in the 750 m lee. */
-export function roseFit(values: PointCardValues | null, site: { wind?: number; windEstimated?: boolean }): { off: boolean; lee: boolean } {
+  const site = { wind: sectors, windEstimated: sectorsEstimated };
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null;
   const lee = leeSide(site, values?.aloft);
   const tail = from !== null && mps !== null && tailWind(site, { mps, fromDeg: from });
-  return { lee, off: mps !== null && mps >= STRONG_MPS || values?.launchGustKmh != null && values.launchGustKmh >= GUST_OFF_KMH || lee || tail };
+  const off = mps !== null && mps >= STRONG_MPS || values?.launchGustKmh != null && values.launchGustKmh >= GUST_OFF_KMH || lee || tail;
+  const hazard = Boolean(stars && (stars.status === 'hazard' || stars.hazards.length > 0)) || lee;
+  const ariaLabel = roseLabel(values, units, sectors, sectorsEstimated, sectorsUnknown);
+  const rough = !lee && (values?.aloft?.mps ?? 0) >= ROUGH_MPS;
+  const visM = suppressAssessment ? null : surfaceVisibilityM(visCell);
+  const visibility = visM !== null && visM < REDUCED_VISIBILITY_M
+    ? `Surface visibility ${formatVisibility(visM, units).text}` : null;
+  return { stars, status, hazard, ariaLabel, rough, lee, off, tail, visibility } as const;
 }
 
 /** The ground-wind dial with launch good/possible sectors around the rim. */
@@ -377,8 +379,8 @@ export function WindRose({ values, units, sectors, sectorsEstimated, sectorsUnkn
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = effectiveGust(values);
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const unknownSectors = Boolean(sectorsUnknown && !sectors);
-  const label = (showSurface ? 'SFC (surface) · ' : '') + (ariaLabel ?? roseLabel(values, units, sectors, sectorsEstimated, unknownSectors));
-  const { off, lee } = roseFit(values, { wind: sectors, windEstimated: sectorsEstimated });
+  const { off, lee, ariaLabel: defaultLabel } = assessedHourPresentation({ values, units, sectors, sectorsEstimated, sectorsUnknown: unknownSectors });
+  const label = (showSurface ? 'SFC (surface) · ' : '') + (ariaLabel ?? defaultLabel);
   const face = off ? HAZARD_SWATCH : gustSwatch(mps === null ? null : gust ?? mps, values?.launchGustKmh, GUST_CROSS_KMH);
   const interactive = Boolean(onToggle);
   const hatchId = `${idPrefix}-rose-hatch`;

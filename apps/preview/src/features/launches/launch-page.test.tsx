@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   latest: vi.fn(),
   run: vi.fn(),
   sample: vi.fn(),
+  pointSeries: vi.fn(),
   resolveAutoBuild: vi.fn(),
   seriesDispose: vi.fn(),
   seriesLoad: vi.fn(),
@@ -57,11 +58,17 @@ vi.mock('@av/client', async importOriginal => {
     constructor() { Object.assign(this, mockDiscovery(mocks.catalog, mocks.latest)); }
     run = mocks.run;
     sample = mocks.sample;
+    pointSeries = mocks.pointSeries;
   }
   class MockPointSeriesController {
+    readonly api: { pointSeries: (build: PinnedBuild, point: { lat: number; lon: number }) => unknown };
     current: { build: PinnedBuild; point: { lat: number; lon: number } } | null = null;
     frameId: string | null = null;
-    open(build: PinnedBuild, point: { lat: number; lon: number }) { this.current = { build, point }; }
+    constructor(api: { pointSeries: (build: PinnedBuild, point: { lat: number; lon: number }) => unknown }) { this.api = api; }
+    open(build: PinnedBuild, point: { lat: number; lon: number }) {
+      this.current = { build, point };
+      this.api.pointSeries(build, point);
+    }
     followMapFrame(frameId: string | null) { this.frameId = frameId; }
     load(
       horizon: string,
@@ -1510,6 +1517,113 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     toggle.click();
     await flushEffects();
     expect(rows()).toHaveLength(0);
+  });
+
+  it('requests visibility and shows low visibility and rough aloft in the summary and Day wind rows (#1937)', async () => {
+    const build = makeBuild(), frames = build.manifest.frames;
+    const valid = (value: number) => ({ value, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+    const site: Site = { ...SITE, wind: 2 << 12 }; // West-facing launch (sector 6)
+    const aloftProfile = (u: number, v = 0) => ({
+      status: 'valid' as const,
+      modelTerrainM: site.altitude!,
+      surfacePressureHpa: 880,
+      levels: [
+        { pressureHpa: 860, heightM: site.altitude! + 200, temperatureC: 12, dewPointC: 5, uWindMps: 4, vWindMps: 0, omegaPaS: null },
+        { pressureHpa: 800, heightM: site.altitude! + 750, temperatureC: 10, dewPointC: 5, uWindMps: u, vWindMps: v, omegaPaS: null }
+      ]
+    });
+    const checkedFrame = (manifestFrame: PinnedBuild['manifest']['frames'][number], stars: number, factor: StarFactor = 'climb', extra: Record<string, number> = {}): PointFrame => ({
+      ...starHour(stars, factor, 0, {
+        'usable-lift-agl': 1500,
+        'usable-lift-msl': 2700,
+        'thermal-velocity': 2.1,
+        'wind-10m-u': 5,
+        'wind-10m-v': 0,
+        'wind-gust-10m': 9,
+        'precip-rate': 0,
+        'cape-jkg': 0,
+        'storm-level': 0,
+        ...extra
+      }),
+      ...manifestFrame
+    });
+
+    // 1. Visibility 200 m shows "Surface visibility 200 m" in the summary and in its Day wind row.
+    mocks.latest.mockResolvedValue(build);
+    mocks.seriesLoad.mockImplementation(async (_, __, { onProgress }) => {
+      const foggy = checkedFrame(frames[2]!, 0, 'climb');
+      foggy.layers.visibility = valid(200);
+      const clear = checkedFrame(frames[3]!, 3);
+      clear.layers.visibility = valid(10_000);
+      onProgress({ frames: [foggy, clear] }, frames.length, false);
+    });
+    mountPage({ route: makeRoute({ validTime: frames[2]!.validTime }), lookup: Promise.resolve(site) });
+    await flushEffects();
+
+    expect(mocks.pointSeries).toHaveBeenCalledWith(build, { lat: site.lat, lon: site.lon }, { visibility: true });
+    const summaryBadge = host.querySelector<HTMLElement>('.launch-summary summary.point-hazard')!;
+    expect(summaryBadge.getAttribute('aria-label')).toBe('Caution: Surface visibility 200 m');
+    expect(host.querySelector('.launch-summary .point-cue')?.textContent).toContain('Surface visibility 200 m');
+
+    host.querySelector<HTMLButtonElement>('#point-rose')!.click();
+    await flushEffects();
+    const fogRows = [...host.querySelectorAll('#point-wind-ribbon tbody tr')];
+    expect(fogRows[0]!.querySelector('.point-hazard')?.getAttribute('aria-label')).toBe('Caution: Surface visibility 200 m');
+    expect(fogRows[1]!.querySelector('.point-hazard')).toBeNull();
+
+    // 2. Build without visibility layer (ICON-EU) shows nothing new and no "?".
+    render(null, host);
+    const iconBuild = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000009', BASE_TIME_MS + 300_000, 'icon-eu');
+    mocks.latest.mockResolvedValue(iconBuild);
+    mocks.seriesLoad.mockImplementation(async (_, __, { onProgress }) => {
+      onProgress({ frames: [checkedFrame(iconBuild.manifest.frames[2]!, 3)] }, iconBuild.manifest.frames.length, false);
+    });
+    mountPage({ route: makeRoute({ model: 'icon-eu', validTime: iconBuild.manifest.frames[2]!.validTime }), lookup: Promise.resolve(site) });
+    await flushEffects();
+    expect(host.querySelector('.launch-summary .point-hazard')).toBeNull();
+    host.querySelector<HTMLButtonElement>('#point-rose')!.click();
+    await flushEffects();
+    const iconRow = host.querySelector('#point-wind-ribbon tbody tr')!;
+    expect(iconRow.querySelector('.point-hazard')).toBeNull();
+    expect(iconRow.textContent).not.toContain('?');
+
+    // 3. With 45 km/h (12.5 m/s) at 750 m AGL each Day wind row carries "Rough aloft", while LEE and "!" rows stay as they are.
+    render(null, host);
+    mocks.latest.mockResolvedValue(build);
+    mocks.seriesLoad.mockImplementation(async (_, __, { onProgress }) => {
+      const roughFrames = [2, 3, 4].map(i => ({
+        ...checkedFrame(frames[i]!, 3),
+        profile: aloftProfile(45 / 3.6)
+      }));
+      onProgress({ frames: roughFrames }, frames.length, false);
+    });
+    mountPage({ route: makeRoute({ validTime: frames[2]!.validTime }), lookup: Promise.resolve(site) });
+    await flushEffects();
+    expect(host.querySelector('.launch-summary')?.textContent).toContain('Rough aloft');
+    host.querySelector<HTMLButtonElement>('#point-rose')!.click();
+    await flushEffects();
+    const roughRows = [...host.querySelectorAll('#point-wind-ribbon tbody tr')];
+    expect(roughRows).toHaveLength(3);
+    for (const row of roughRows) expect(row.textContent).toContain('Rough aloft');
+
+    // LEE (east aloft over west launch) and "!" (strong surface wind) stay LEE and "!".
+    render(null, host);
+    mocks.seriesLoad.mockImplementation(async (_, __, { onProgress }) => {
+      const leeFrame = {
+        ...checkedFrame(frames[2]!, 3),
+        profile: aloftProfile(-45 / 3.6)
+      };
+      const offFrame = checkedFrame(frames[3]!, 3, 'climb', { 'wind-10m-u': 10, 'wind-10m-v': 0 });
+      onProgress({ frames: [leeFrame, offFrame] }, frames.length, false);
+    });
+    mountPage({ route: makeRoute({ validTime: frames[2]!.validTime }), lookup: Promise.resolve(site) });
+    await flushEffects();
+    host.querySelector<HTMLButtonElement>('#point-rose')!.click();
+    await flushEffects();
+    const specialRows = [...host.querySelectorAll('#point-wind-ribbon tbody tr')];
+    expect(specialRows[0]!.textContent).toContain('LEE');
+    expect(specialRows[0]!.textContent).not.toContain('Rough aloft');
+    expect(specialRows[1]!.querySelector('[aria-label="Wind off"]')?.textContent).toBe('!');
   });
 
   it('returns to the map at the searched launch and hour after a failed switch, sleep and retry', async () => {

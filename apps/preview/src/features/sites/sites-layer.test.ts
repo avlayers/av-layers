@@ -6,7 +6,7 @@ import { STAR_CHECK_HAZARD_INPUT_MISSING } from '@av/soaring';
 import { starHour } from '~tests/hour-fixture';
 import { metresPerPixel } from '../map/mercator';
 import type { ChannelView } from '../../channels/channel';
-import { roseFit } from '../point/point-widgets';
+import { assessedHourPresentation } from '../point/point-widgets';
 import { siteTileAt as tileKey } from '@av/client/sites';
 import { SiteCatalog } from './site-catalog';
 import { inBounds, SitesChannel, snapRadius } from './sites-layer';
@@ -724,7 +724,8 @@ describe('Option A launch-fit, map mark, and PointCard WindRose agreement (#465)
   // The map's fit owns the search mark (site-search-box.test maps it); the card's dial reads the same verdict from its own values.
   const verdicts = (frame: PointFrame, aloft: { mps: number; fromDeg: number } | null) => {
     const card = pointCardValues(frame, build, { aloft });
-    return { card, rose: roseFit(card, { wind: southSite.wind }) };
+    const { off, lee } = assessedHourPresentation({ values: card, units: 'metric', sectors: southSite.wind });
+    return { card, rose: { off, lee } };
   };
 
   it('reconciles northerly donor vs southerly neighbors, 38 km/h donor gust vs 29.79 km/h blend, uniform southerly, tailwind, 750 m lee, absent aloft, and missing gust', async () => {
