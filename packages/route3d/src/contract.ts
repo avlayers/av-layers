@@ -177,6 +177,8 @@ export interface Route3DData {
   readonly way?: readonly (readonly [metres: number, altM: number])[];
   /** Pilot cruise airspeed in still air, m/s (used for wind-triangle crab & altitude-wind ground speed). */
   readonly airspeedMps?: number;
+  /** Airspeed that the samples' `speedMps` were planned at, m/s; left out where it varies. */
+  readonly planAirspeedMps?: number;
   /** Sink of the pilot's wing in still air, m/s. */
   readonly sinkMps?: number;
   /** Where headwind stops the wing, m from the start. No clock runs past it. */
@@ -408,7 +410,7 @@ export function dataKey(d: Route3DData): string {
   any(theme);
   any(layers);
   for (const v of [d.mode, d.routeKey, d.lacks, d.format.key, d.glideColor, d.groundOverlay?.key]) str(v);
-  for (const v of [d.totalMetres, d.startMs, d.endMs, d.launchDwellS, d.airspeedMps, d.sinkMps, d.reachM ?? null]) num(v);
+  for (const v of [d.totalMetres, d.startMs, d.endMs, d.launchDwellS, d.airspeedMps, d.planAirspeedMps, d.sinkMps, d.reachM ?? null]) num(v);
   for (const s of d.samples) {
     for (const v of [s.lat, s.lon, s.metres, s.timeMs, s.groundM, s.altM, s.speedMps, s.topM, s.lclM, s.lowBaseM, s.climbMps]) num(v);
     for (const v of [s.windU, s.windV, s.gustMps, s.waveW, s.cloudLow, s.cloudMid, s.cloudHigh, s.cape, s.precipRate]) num(v);

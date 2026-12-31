@@ -107,12 +107,23 @@ interface Route3DConsoleProps {
 }
 
 /**
- * Closes an open popover on a tap outside the console or on Escape, which stops there so the 3D view stays open.
+ * Closes an open popover on a tap outside the console or on Escape. Both stop there: the view stays open, and a tap on
+ * the ground or a label does nothing else.
  * `root` is the 3D view; returns the teardown.
  */
 export function dismissMenuOn(root: HTMLElement, isOpen: () => boolean, close: () => void): () => void {
   const onDown = (e: PointerEvent) => {
-    if (isOpen() && !root.querySelector('.r3d-bottom-stack')?.contains(e.target as Node)) close();
+    const at = e.target as Element;
+    if (!isOpen() || root.querySelector('.r3d-bottom-stack')?.contains(at)) return;
+    close();
+    if (!at.closest('.route3d-canvas, .r3d-pin')) return;
+    e.stopPropagation();
+    const eat = (click: Event) => {
+      click.stopPropagation();
+      click.preventDefault();
+    };
+    window.addEventListener('click', eat, { capture: true, once: true });
+    window.addEventListener('pointerdown', () => window.removeEventListener('click', eat, true), { capture: true, once: true });
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || !isOpen()) return;
@@ -120,10 +131,10 @@ export function dismissMenuOn(root: HTMLElement, isOpen: () => boolean, close: (
     e.stopPropagation();
     close();
   };
-  window.addEventListener('pointerdown', onDown);
+  window.addEventListener('pointerdown', onDown, true);
   window.addEventListener('keydown', onKey, true);
   return () => {
-    window.removeEventListener('pointerdown', onDown);
+    window.removeEventListener('pointerdown', onDown, true);
     window.removeEventListener('keydown', onKey, true);
   };
 }

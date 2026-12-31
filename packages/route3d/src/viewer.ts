@@ -84,6 +84,9 @@ const RAD = THREE.MathUtils.DEG2RAD;
 const CLOUD_CLEAR_M = 250;
 /** Shares of the way from the camera to its target where a ridge may hide the target. */
 const SIGHT_STEPS = [0.2, 0.4, 0.6, 0.8] as const;
+/** Distances at which the Launch view looks for a hill in its way, m, and the slope from which one is. */
+const OUTLOOK_M = [150, 400, 1000] as const;
+const OUTLOOK_RISE = 0.3;
 /** Share of a cloud that stays drawn around a pilot standing in it. */
 const IN_CLOUD_SHARE = 0.3;
 /** The camera stays above the cloud until the ground under it is this far below the base, m. */
@@ -911,6 +914,13 @@ export function createRoute3DViewer(
   const detachCamera = () => {
     focusOverride = null;
     if (viewState.cameraMode !== 'free') {
+      if (viewState.cameraMode === 'stand') {
+        // Looking around from the launch starts from the view it had.
+        const [yawR, pitchR] = [camYawDeg * RAD, camPitchDeg * RAD];
+        const ahead = Math.cos(pitchR) * camDistM;
+        camTarget.set(Math.sin(yawR) * ahead, -Math.sin(pitchR) * camDistM, -Math.cos(yawR) * ahead).add(camera.position);
+        eyeLift = 0;
+      }
       viewState.cameraMode = 'free';
       emitCamera(true);
     }
@@ -1126,6 +1136,15 @@ export function createRoute3DViewer(
       markDirty(2);
     }
     return Math.max(eyeY + eyeLift, floorY);
+  };
+
+  /** Where a pilot on the ground at `eyeM` looks out: upwind, or over the lowest ground where the hill rises that way. */
+  const outlookDeg = (upwindDeg: number, eyeM: number): number => {
+    const rise = (deg: number) =>
+      Math.max(...OUTLOOK_M.map(m => ((terrain?.sampleElevationM(...localToLatLon(Math.sin(deg * RAD) * m, -Math.cos(deg * RAD) * m)) ?? 0) - eyeM) / m));
+    if (rise(upwindDeg) < OUTLOOK_RISE) return upwindDeg;
+    const [best] = Array.from({ length: 16 }, (_, i) => [i * 22.5, rise(i * 22.5)] as const).reduce((a, b) => (b[1] < a[1] ? b : a));
+    return best;
   };
 
   const syncAtmosphere = (s: Route3DSample, gndM: number, cloudsOn: boolean, isRoute: boolean) => {
@@ -1396,7 +1415,7 @@ export function createRoute3DViewer(
         } else if (viewState.cameraMode === 'stand') {
           desiredDist = 350;
           desiredPitch = 4;
-          desiredYaw = glideCourseDeg !== null ? glideCourseDeg : (windDownDeg + 180) % 360;
+          desiredYaw = glideCourseDeg ?? outlookDeg((windDownDeg + 180) % 360, gnd + 42);
         }
 
         if (!camInit || !Number.isFinite(camTarget.y + camDistM) || viewState.reducedMotion) {
@@ -1431,6 +1450,7 @@ export function createRoute3DViewer(
         eyeZ = 0;
         tmpLookTarget.set(Math.sin(yawR) * 2000, eyeY - Math.sin(pitchR) * 240, -Math.cos(yawR) * 2000);
         lookTarget = tmpLookTarget;
+        eyeLift = null;
       } else {
         const horiz = Math.cos(pitchR) * camDistM;
         eyeX = camTarget.x - Math.sin(yawR) * horiz;
@@ -1488,7 +1508,13 @@ export function createRoute3DViewer(
       if (now - lastTelemetryNow >= 120) {
         lastTelemetryNow = now;
         const hasWind = pt.windU !== null && pt.windV !== null;
-        const groundSpeedMps = pt.sample.speedMps ?? pt.groundSpeedKmh / KPH_PER_MPS;
+        const trackMps = pt.groundSpeedKmh / KPH_PER_MPS;
+        const groundSpeedMps = pt.sample.speedMps ?? trackMps;
+        // At the wing's speed in the planner's own wind, so the ratio agrees with the ground speed beside it.
+        const wingGroundMps =
+          pt.sample.speedMps !== undefined && data.planAirspeedMps !== undefined && data.airspeedMps !== undefined
+            ? Math.max(0, pt.sample.speedMps + data.airspeedMps - data.planAirspeedMps)
+            : trackMps;
         tell({
           timeMs: clockAt(pt.metres, pt.timeMs),
           metres: pt.metres,
@@ -1499,7 +1525,7 @@ export function createRoute3DViewer(
           headingDeg: pt.headingDeg,
           courseDeg: pt.courseDeg,
           varioMps: data.way ? planClimbMps(pt) : pt.sample.climbMps,
-          glideRatio: data.sinkMps ? glideRatioOf(pt, data.sinkMps, !!data.way) : null,
+          glideRatio: data.sinkMps ? glideRatioOf(pt, wingGroundMps, data.sinkMps, !!data.way) : null,
           windSpeedMps: hasWind ? Math.hypot(pt.windU!, pt.windV!) : null,
           windFromDeg: hasWind ? windFromDeg(pt.windU!, pt.windV!) : null,
           phase: pt.phase,
@@ -1597,7 +1623,7 @@ export function createRoute3DViewer(
           tmpDesiredTarget.lerpVectors(tmpMidPos, tmpOverviewPos, longBlend);
           desiredYaw = (pt.courseDeg + 26) % 360;
           desiredPitch = 19;
-          desiredDist = Math.min(16_500, Math.max(7_500, data.totalMetres * 0.28)) / Math.max(0.6, Math.min(1, camera.aspect));
+          desiredDist = Math.min(16_500, Math.max(7_500, data.totalMetres * 0.28));
         } else if (viewState.cameraMode === 'chase') {
           tmpDesiredTarget.lerpVectors(gliderPos, tmpAheadPos, 0.36);
           const sway = viewState.playing && !viewState.reducedMotion && (pt.phase === 'thermal' || pt.phase === 'dwell') ? Math.sin(animTimeS * 0.16) * 20 : 0;
@@ -1656,6 +1682,7 @@ export function createRoute3DViewer(
           eyeZ - Math.cos(yawR) * 2000
         );
         lookTarget = tmpLookTarget;
+        eyeLift = null;
       } else {
         const horiz = Math.cos(pitchR) * camDistM;
         eyeX = camTarget.x - Math.sin(yawR) * horiz;

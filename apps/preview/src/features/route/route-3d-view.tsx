@@ -294,6 +294,7 @@ function buildV1Route3DData(
     startMs,
     endMs: samples.at(-1)?.timeMs ?? startMs + 3_600_000,
     airspeedMps: wing.speedKmh / KPH_PER_MPS,
+    planAirspeedMps: speedMps,
     sinkMps: wing.speedKmh / KPH_PER_MPS / wing.ratio + wing.extraSinkMs,
     reachM,
     format: v1Format(units, reference),
@@ -556,11 +557,19 @@ export function Route3DV1View({
     };
   }, []);
 
-  // The camera centres its target above the console, which wraps on a phone.
+  const hasPlayback = !isRoute || data?.mode === 'route';
+
+  // The camera centres its target above the console, which grows with the forecast and wraps on a phone.
   useEffect(() => {
-    const stage = hostRef.current?.getBoundingClientRect(), console = hostRef.current?.parentElement?.querySelector('.r3d-bottom-stack')?.getBoundingClientRect();
-    if (stage && console) ctrlRef.current?.setState({ padding: { bottom: stage.bottom - console.top } });
-  }, [ready, drawn, width, footPx, isRoute]);
+    const stage = hostRef.current, overlay = stage?.parentElement;
+    const dock = overlay?.querySelector('.r3d-console') ?? overlay?.querySelector('.r3d-bottom-stack');
+    if (!stage || !dock || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() =>
+      ctrlRef.current?.setState({ padding: { bottom: stage.getBoundingClientRect().bottom - dock.getBoundingClientRect().top } }));
+    ro.observe(dock);
+    ro.observe(stage);
+    return () => ro.disconnect();
+  }, [ready, drawn, footPx, isRoute, hasPlayback]);
 
   const dataSig = useMemo(() => (data ? dataKey(data) : ''), [data]);
   useEffect(() => {
@@ -571,7 +580,6 @@ export function Route3DV1View({
   }, [ready, data, dataSig]);
 
   const lacks = hasGround ? (data?.lacks ?? (airspace.isComplete ? null : 'No airspace data')) : LACKS.terrain;
-  const hasPlayback = !isRoute || data?.mode === 'route';
   const model = forecast.expired ? null : (forecast.build?.manifest.model ?? null);
   const pickMode = (mode: Route3DCameraMode) => {
     setCameraMode(mode);

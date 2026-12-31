@@ -7,6 +7,7 @@ import type { Route3DCallbacks, Route3DController, Route3DData, Route3DViewState
 import { closeSnowglobe, resetSnowglobeState, snowglobe3D, snowglobeGlide, snowglobeRoute } from '../../app/snowglobe-state';
 import { createPreviewStore } from '../../stores/app-store';
 import { createStartup } from '../../app/startup';
+import { dismissMenuOn } from '@av/route3d/console';
 import { buildV1Point3DData } from './route-3d-point';
 import { Route3DV1View } from './route-3d-view';
 
@@ -426,6 +427,24 @@ describe('V1 shared @av/route3d view & adapter', () => {
     expect([Boolean(host.querySelector('.v1-r3d-loading')), Boolean(host.querySelector('.r3d-console'))]).toEqual([true, false]);
     act(() => mockViewer.lastCallbacks!.onDrawn!());
     expect([Boolean(host.querySelector('.v1-r3d-loading')), Boolean(host.querySelector('.r3d-console'))]).toEqual([false, true]);
+  });
+
+  it('spends the tap that closes a popover, on the ground or on a label', () => {
+    let isOpen = true;
+    host.innerHTML = '<canvas class="route3d-canvas"></canvas><button class="r3d-pin"></button>';
+    const stop = dismissMenuOn(host, () => isOpen, () => { isOpen = false; });
+    for (const at of host.children) {
+      const down = vi.fn(), click = vi.fn();
+      at.addEventListener('pointerdown', down);
+      at.addEventListener('click', click);
+      const tap = () => ['pointerdown', 'click'].forEach(type => at.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })));
+      isOpen = true;
+      tap();
+      expect([isOpen, down.mock.calls.length, click.mock.calls.length]).toEqual([false, 0, 0]);
+      tap();
+      expect([down.mock.calls.length, click.mock.calls.length]).toEqual([1, 1]);
+    }
+    stop();
   });
 
   it('closes the open popover on Escape and keeps the 3D view', async () => {

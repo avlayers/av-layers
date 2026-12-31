@@ -222,11 +222,11 @@ describe('buildFlightTrack without a way', () => {
 });
 
 describe('telemetry', () => {
-  const at = { phase: 'glide', varioMps: -1.2, groundSpeedKmh: 36, sample: known } as const;
+  const at = { phase: 'glide', varioMps: -1.2, sample: known } as const;
   it('names a glide ratio only while the wing sinks', () => {
-    expect(glideRatioOf(at, 1.25, true)).toBeCloseTo(8);
-    expect(glideRatioOf({ ...at, varioMps: 1 }, 1.25, true)).toBeNull();
-    expect(glideRatioOf({ ...at, phase: 'thermal' }, 1.25, false)).toBeNull();
+    expect(glideRatioOf(at, 10, 1.25, true)).toBeCloseTo(8);
+    expect(glideRatioOf({ ...at, varioMps: 1 }, 10, 1.25, true)).toBeNull();
+    expect(glideRatioOf({ ...at, phase: 'thermal' }, 10, 1.25, false)).toBeNull();
   });
   it('shows no climb where the plan only follows rising ground', () => {
     const still = { ...known, climbMps: 0, waveW: 0 };
