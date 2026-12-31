@@ -123,9 +123,7 @@
     align-items: center;
     gap: var(--wm-space-xs);
   }
-  .guide-read em {
-    color: var(--wm-strap-care);
-  }
+  .guide-read em,
   .guide-read [data-verdict='care'] {
     color: var(--wm-strap-care);
   }
@@ -181,14 +179,12 @@
   .guide-clouds figure {
     display: grid;
     justify-items: center;
-    margin: 0;
   }
   .guide-signs {
+    margin: 0;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
     gap: var(--wm-space-md) var(--wm-space-xl);
-    margin: 0;
-    padding: 0;
     list-style: none;
   }
   .guide-signs > li {

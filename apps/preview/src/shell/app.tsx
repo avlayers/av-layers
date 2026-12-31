@@ -1,13 +1,12 @@
 import { loadVersions, type AppVersion } from '@av/versions';
-import type { ComponentChildren } from 'preact';
+import { render, type ComponentChildren } from 'preact';
 import { effect, useComputed } from '@preact/signals';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import type { PreviewApp } from '../app/create-preview-app';
 import { packsFailed, packsProgress } from '../app/pack-wiring';
-import type { FirstVisitArea } from '../app/first-visit';
 import type { PreviewCommands } from '../app/preview-commands';
-import { offlineFixture, type Services } from '../app/services';
+import { offlineFixture } from '../app/services';
 import { closeSnowglobe, openSnowglobe, snowglobeOpen } from '../app/snowglobe-state';
-import type { SiteCatalog } from '../features/sites/site-catalog';
 import { routeOpen } from '../app/route-wiring';
 import { PeekButton } from '../features/controls/peek-button';
 import { DayViewSwitch } from '../features/point/day-view-switch';
@@ -26,7 +25,22 @@ import { register } from '../app/dismiss-stack';
 import { ClockRamp, FieldDock } from './field-dock';
 import { HOVER_PEEK_MS } from './gesture-tokens';
 import { WindColumn } from './wind-column';
+import '../features/controls/model-picker.css';
+import '../features/controls/right-rail.css';
+import '../features/sites/site-search.css';
+import '../features/location/location.css';
+import '../features/controls/map-controls.css';
+import '../features/point/point-widgets.css';
+import '../features/point/point-card.css';
+import '../features/point/point-card-map.css';
+import '../features/lift-map/reticle.css';
 import './shell.css';
+
+/** Mount the first view once its code and styles are ready. */
+export function mountApp(app: PreviewApp, root: HTMLElement) {
+  render(<App {...app} />, root);
+  return () => render(null, root);
+}
 
 /** The run's freshness for screen readers; its own component, so a notices change re-renders only this line. */
 function Freshness({ store }: { store: PreviewStore }) {
@@ -331,12 +345,7 @@ function useSheets(store: PreviewStore, wanted: boolean, onFail: () => void): Sh
  * right, peek at the left thumb, the wind column at the right thumb, and one bottom stack of Field dock, Place
  * sheet and Clock. The controllers find their hosts by the ids given here.
  */
-export function App({ store, commands, services, Example }: {
-  store: PreviewStore;
-  commands: PreviewCommands;
-  services?: Pick<Services, 'api' | 'mapSource'> & Partial<Pick<Services, 'pointSeries'>> & { readonly sites?: () => SiteCatalog | null };
-  Example?: FirstVisitArea['Example'];
-}) {
+export function App({ store, commands, services, Example }: Pick<PreviewApp, 'store' | 'commands' | 'services' | 'Example'>) {
   const [sheet, setSheet] = useState<SheetId | null>(null);
   const [guideOrigin, setGuideOrigin] = useState<'settings' | 'help'>('settings');
   const [versions, setVersions] = useState<readonly AppVersion[]>([]);
