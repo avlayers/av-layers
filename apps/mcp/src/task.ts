@@ -3,27 +3,26 @@ import { resolveSiteTimeZone } from '@av/client/timezone';
 import { arrivalInterval, intervalFields, isTrailingHazard } from '@av/client/route/hazards';
 import { renderedFrames } from '@av/contracts/publication';
 import { DEFAULT_SPEED_KMH } from '@av/client/route/model';
-import { hourOf, localTime } from './hours.ts';
+import { hourOf, localDateTime, utcMinute } from './hours.ts';
 import { readAirspace, readWave } from './overlays.ts';
-import { iso, mapLink, plan } from './plan.ts';
+import { mapLink, plan } from './plan.ts';
 import { readRoute } from './route.ts';
-import { AskError, instant, today, type Options, type Place } from './runs.ts';
+import { AskError, instant, type Options, type Place } from './runs.ts';
 import { clearanceWarning, driverLink, geometry, taskInput, taskLink, type Task } from './task-link.ts';
 import type { LaunchClient } from './upstream.ts';
 
 /** Snapshot wind and the rain and gust interval containing arrival. */
-async function pickupAt(api: LaunchClient, build: PinnedBuild, destination: Place, eta: string, valid: string, options: Options) {
+async function pickupAt(api: LaunchClient, build: PinnedBuild, destination: Place, etaMs: number, validMs: number, options: Options) {
   const { lat, lon } = destination, { timeZone, isUtcFallback } = resolveSiteTimeZone(lat, lon);
-  const ms = Date.parse(eta);
   const pickup = {
-    available: true, lat, lon, arrival_utc: eta, arrival_local: today(ms, timeZone) + 'T' + localTime(ms, timeZone),
+    available: true, lat, lon, arrival_utc: utcMinute(etaMs), arrival_local: localDateTime(etaMs, timeZone),
     time_zone: timeZone, time_zone_is_utc_fallback: isUtcFallback,
     directions_url: 'https://www.google.com/maps/dir/?api=1&destination=' + lat + ',' + lon
   };
   const loader = api.pointSeries(build, { lat, lon }, { terrain: false, visibility: true });
   try {
-    const support = intervalFields(build), mapped = renderedFrames(build.manifest), validMs = Date.parse(valid);
-    const interval = support.precipTrailing || support.gustTrailing ? arrivalInterval(mapped, ms, validMs) : undefined;
+    const support = intervalFields(build), mapped = renderedFrames(build.manifest);
+    const interval = support.precipTrailing || support.gustTrailing ? arrivalInterval(mapped, etaMs, validMs) : undefined;
     const only = new Set(mapped.filter(f => Date.parse(f.validTime) === validMs || f === interval).map(f => f.id));
     const { frames } = await loader.load('forecast', options.signal, { only });
     const row = frames.find(f => Date.parse(f.validTime) === validMs);
@@ -62,23 +61,27 @@ export async function task(api: LaunchClient, args: Task, options: Options & { a
   }
   const landByMs = args.land_by ? instant(args.land_by, timeZone) : undefined;
   if (landByMs !== undefined && landByMs <= ms) throw new AskError('land_by must follow departure');
-  const route = await readRoute(api, build, { points, startMs: ms, speedKmh: speed_kmh ?? DEFAULT_SPEED_KMH,
-    speedBasis: speed_basis, legSpeedsKmh: legSpeeds, dwellS, detail: args.detail, fixed: args.fixed_hour, landByMs }, options);
+  const { arrivalMs, ...route } = await readRoute(api, build, { points, startMs: ms, speedKmh: speed_kmh ?? DEFAULT_SPEED_KMH,
+    speedBasis: speed_basis, legSpeedsKmh: legSpeeds, dwellS, detail: args.detail, fixed: args.fixed_hour, landByMs, timeZone }, options);
   const last = route.turnpoints.at(-1)!;
   const app_url = taskLink(options, build, frame.validTime, points, args.fixed_hour ? { units, routeControlled: input.routeControlled } : input, ms, legSpeeds, dwellS, input.wing);
-  const pickup = !args.pickup ? undefined : route.supported && last.eta_utc && last.valid_utc && Date.parse(last.eta_utc) >= options.now()
-    ? { ...await pickupAt(api, build, last, last.eta_utc, last.valid_utc, options), ...driverLink(app_url, build) } : { available: false, reason: 'arrival_unconfirmed' };
+  const pickup = !args.pickup ? undefined : route.supported && arrivalMs !== undefined && last.valid_utc && arrivalMs >= options.now()
+    ? { ...await pickupAt(api, build, last, arrivalMs, Date.parse(last.valid_utc), options), ...driverLink(app_url, build) } : { available: false, reason: 'arrival_unconfirmed' };
   const wave = args.wave ? await readWave(api, build, points, frame.id, options) : undefined;
   const airspace = args.airspace ? await readAirspace(points, options, options.airspaceTag
     ? api.airspaceSource(options.appOrigin + '/airspace/' + options.airspaceTag) : undefined) : undefined;
+  const frameByMs = args.detail === 'legs' ? new Map(renderedFrames(build.manifest).map(f => [Date.parse(f.validTime), f.validTime])) : undefined;
   return {
     ...head, kind: 'route', ...route, ...warning, pickup, wave, airspace,
     ...airspace?.available ? { not_assessed: route.not_assessed.filter(v => v !== 'airspace').concat(airspace.not_assessed) } : {},
     ...!args.fixed_hour ? { speed_kmh, speed_basis, leg_speeds_kmh: legSpeeds, launch_dwell_s: dwellS,
       schedule_source: legSpeeds || dwellS ? 'link' : undefined } : {},
-    land_by_utc: landByMs !== undefined ? iso(landByMs) : undefined,
-    turnpoints: route.turnpoints.map((tp, i) => ({ ...tp, name: points[i]!.name,
-      app_url: args.detail === 'legs' && tp.valid_utc ? mapLink(options, build, tp, tp.valid_utc, units).href : undefined })),
+    land_by_utc: landByMs !== undefined ? utcMinute(landByMs) : undefined,
+    land_by_local: landByMs !== undefined ? localDateTime(landByMs, timeZone) : undefined,
+    turnpoints: route.turnpoints.map((tp, i) => {
+      const valid = tp.valid_utc ? frameByMs?.get(Date.parse(tp.valid_utc)) : undefined;
+      return { ...tp, name: points[i]!.name, app_url: valid ? mapLink(options, build, tp, valid, units).href : undefined };
+    }),
     geometry: args.detail === 'legs' ? geometry(points) : undefined,
     app_url
   };
