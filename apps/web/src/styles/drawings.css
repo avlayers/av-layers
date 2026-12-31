@@ -4,7 +4,9 @@
  */
 @layer drawing {
   /* ---- above and below the weather of a day ---- */
-  .climb-chip {
+  .climb-chip,
+  .hill,
+  .thumb-lift {
     fill: var(--lift);
   }
   .climb-number {
@@ -15,13 +17,17 @@
     fill: var(--wm-storm-top);
     fill-opacity: calc(0.75 * var(--share));
   }
-  .ground-number {
+  .ground-number,
+  .on-zone {
     fill: var(--wm-on-strong);
     font-weight: var(--wm-weight-strong);
   }
 
   /* ---- text and lines that several drawings use ---- */
-  .label {
+  .label,
+  .hour-number,
+  .day-name,
+  .compass-north {
     fill: var(--wm-ink-soft);
   }
   .value {
@@ -92,9 +98,6 @@
     stroke: var(--wm-on-strong);
     stroke-width: 1.8;
   }
-  .hour-number {
-    fill: var(--wm-ink-soft);
-  }
   .hour-number[data-on='pale'] {
     fill: var(--wm-ink);
   }
@@ -113,9 +116,6 @@
   }
 
   /* ---- hours as hills ---- */
-  .hill {
-    fill: var(--lift);
-  }
   .hill[data-lift='none'] {
     fill: var(--wm-overcast-low);
     fill-opacity: 0.5;
@@ -183,11 +183,12 @@
   .day-card {
     fill: var(--wm-raised);
   }
-  .day-turn {
+  .day-turn,
+  .cut-needle-tip,
+  .route-thumb-start,
+  .height-number,
+  .shot-text {
     fill: var(--wm-ink);
-  }
-  .day-name {
-    fill: var(--wm-ink-soft);
   }
   .day-name:is([data-open], [data-weekend]) {
     fill: var(--wm-ink);
@@ -217,10 +218,6 @@
     stroke: var(--wm-on-strong);
     stroke-width: 1.5;
   }
-  .on-zone {
-    fill: var(--wm-on-strong);
-    font-weight: var(--wm-weight-strong);
-  }
   .zone-chip {
     color: var(--wm-on-strong);
     pointer-events: auto;
@@ -240,7 +237,8 @@
   }
 
   /* ---- a wing ---- */
-  .wing-halo {
+  .wing-halo,
+  .thumb-road {
     stroke: var(--wm-on-strong);
     stroke-width: 4;
   }
@@ -264,21 +262,20 @@
   }
 
   /* ---- meteogram ---- */
-  .wind-bar,
-  .gust-bar {
+  .wind-bar {
     fill: var(--wm-bar-strong);
   }
   .gust-bar {
     fill: var(--wm-bar);
   }
+  .hour-box,
+  .warning-bar,
+  .cloud-cover[data-verdict],
   :is(.wind-bar, .gust-bar)[data-verdict] {
     fill: var(--verdict);
   }
   .wind-bar.below[data-verdict] {
     fill: var(--verdict-edge);
-  }
-  .hour-box {
-    fill: var(--verdict);
   }
   .hour-box.unknown {
     fill: none;
@@ -293,9 +290,6 @@
   .cloud-cover {
     fill: var(--wm-bar-strong);
     fill-opacity: var(--cover);
-  }
-  .cloud-cover[data-verdict] {
-    fill: var(--verdict);
   }
   .check-cloud[data-verdict] {
     --wm-cloud: var(--verdict);
@@ -313,7 +307,8 @@
     fill-opacity: 0.55;
   }
   .chart-ground,
-  .thumb-ground {
+  .thumb-ground,
+  .height-ground {
     fill: var(--wm-ground);
   }
   .model-lift {
@@ -422,9 +417,6 @@
   .warning[data-verdict='no'] {
     fill-opacity: 0.24;
   }
-  .warning-bar {
-    fill: var(--verdict);
-  }
   .turn-line {
     stroke: var(--wm-on-strong);
     stroke-dasharray: 1 4;
@@ -470,15 +462,9 @@
     stroke-dasharray: 2 5;
     stroke-width: 1.8;
   }
-  .compass-north {
-    fill: var(--wm-ink-soft);
-  }
   .cut-needle {
     stroke: var(--wm-ink);
     stroke-width: 3;
-  }
-  .cut-needle-tip {
-    fill: var(--wm-ink);
   }
   .cut-needle-hub {
     fill: var(--wm-paper);
@@ -536,9 +522,6 @@
   .route-thumb {
     stroke: var(--wm-plan-text);
     stroke-width: 3;
-  }
-  .route-thumb-start {
-    fill: var(--wm-ink);
   }
 
   .wind-sign {
@@ -618,9 +601,6 @@
   .thumb-line[data-faint] {
     --seen: 0.35;
   }
-  .thumb-lift {
-    fill: var(--lift);
-  }
   .thumb-star {
     fill: var(--wm-on-strong);
     fill-opacity: 0.55;
@@ -650,10 +630,6 @@
   .thumb-bolt {
     opacity: calc(0.35 + 0.65 * var(--share));
   }
-  .thumb-road {
-    stroke: var(--wm-on-strong);
-    stroke-width: 4;
-  }
   .thumb-trails {
     stroke: var(--wm-outline);
     stroke-width: 3;
@@ -672,12 +648,6 @@
     stroke: var(--zone-line);
     stroke-width: 3;
   }
-  .height-ground {
-    fill: var(--wm-ground);
-  }
-  .height-number {
-    fill: var(--wm-ink);
-  }
 
   /* ---- the 3D view ---- */
   .north {
@@ -693,9 +663,6 @@
   }
 
   /* ---- shared pictures ---- */
-  .shot-text {
-    fill: var(--wm-ink);
-  }
   .shot-text[data-verdict] {
     fill: var(--verdict-text);
   }
