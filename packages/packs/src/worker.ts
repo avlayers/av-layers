@@ -1,9 +1,10 @@
+import { TILE_FORMAT } from '@av/contracts/airspace';
 import { latestManifestPath, legacyRoutePackUrls } from '@av/contracts/paths';
 import { expireDecisions, latestPointer, mergeDecision, rollbackDecisions, type Decisions, type Rollback } from '@av/client/rollback';
 import { retryDelayMs } from '@av/client/retry';
 import { packTileUnder } from './sources';
 import { DEVICE_HEADER, deviceMiss } from './reply';
-import { ASSET_CACHE, assetKey, buildCache, keptUntil, boundDecisions, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, withdrawHeld, type PackBuild, type PackStore, type PointRoute } from './store';
+import { ASSET_CACHE, assetKey, buildCache, keptUntil, boundDecisions, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, withdrawHeld, type Pack, type PackBuild, type PackStore, type PointRoute } from './store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
@@ -15,6 +16,11 @@ type Target =
 type Discovery = { readonly type: 'catalog'; readonly model?: never } | { readonly type: 'latest'; readonly model: string };
 
 const MODEL = /^\/v1\/models\/([^/]+)\/(latest|runs\/([^/]+)(?:\/(.+))?)$/, TILES = /^data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/, dec = decodeURIComponent;
+const VERSIONED_ASSET = /^(https?:\/\/[^/?#]+\/(sites|airspace)\/)([^/?#]+)\/([^?#]+)$/;
+const versionlessAsset = (url: string) => {
+  const match = VERSIONED_ASSET.exec(url);
+  return match ? { key: match[1]! + match[4]!, kind: match[2]!, version: match[3]! } : null;
+};
 
 const heldExpiry = (build: PackBuild) => new Date(keptUntil(build)).toISOString();
 const matchPack = (cache: Cache, url: string) => cache.match(url, { ignoreVary: true });
@@ -117,8 +123,8 @@ interface HeldResponder {
 export function createHeldResponder(deps: { store: () => Promise<PackStore>; caches: Pick<CacheStorage, 'open'>; fetch: typeof fetch; now?: () => number; channel?: BroadcastChannel }): HeldResponder {
   const { caches, channel, fetch, now = Date.now, store } = deps;
   const openAssets = () => caches.open(ASSET_CACHE);
-  type Held = ReturnType<typeof selectHeldBuilds>;
-  let held = selectHeldBuilds([], now()), nextExpiry = Infinity;
+  type Held = ReturnType<typeof selectHeldBuilds<Pack>>;
+  let held = selectHeldBuilds<Pack>([], now()), nextExpiry = Infinity;
   /** Hosts that failed lately, and until when their stored copies answer first. */
   const down = new Map<string, number>();
   /** Runs whose latest discovery was answered from the device, persisted across worker restarts. */
@@ -139,6 +145,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   const pending: Decisions = new Map();
   /** Stored map files by `assetKey`, each with the address it is stored under: a build before keys stored tiles under their dated one. */
   const assets = new Map<string, string>();
+  /** Held `/sites/<version>/` and `/airspace/<tag>/` files keyed without their version, for offline fallback after a shell update. */
+  const fallbackAssets = new Map<string, string>();
   let turn = 0, registry: Promise<void> | undefined, indexing: Promise<void> | undefined;
   const expiryOf = (build: PackBuild): number => build.held ? keptUntil(build) : build.throughMs;
   const track = (packs: Held['packs'], at = now()): Held => {
@@ -194,12 +202,38 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       const files = held.packs.length ? keys : [];
       if (!files) return;
       assets.clear();
-      for (const { url } of files) assets.set(assetKey(url), url);
+      fallbackAssets.clear();
+      const siteRank = new Map<string, number>(), airspaceRank = new Map<string, number>();
+      const bump = (map: Map<string, number>, key: string | undefined, rank: number) => {
+        if (key) map.set(key, Math.max(map.get(key) ?? -Infinity, rank));
+      };
+      for (const pack of held.packs) {
+        const rank = pack.checkedAt ?? pack.syncedAt ?? pack.createdAt;
+        bump(siteRank, pack.siteVersion, rank);
+        if (pack.airspaceFormat === TILE_FORMAT) bump(airspaceRank, pack.airspaceTag, rank);
+      }
+      const best = new Map<string, [number, string]>();
+      for (const { url } of files) {
+        assets.set(assetKey(url), url);
+        const versioned = versionlessAsset(url);
+        if (!versioned) continue;
+        const rank = versioned.kind === 'sites' ? (siteRank.get(versioned.version) ?? -Infinity) : airspaceRank.get(versioned.version);
+        if (rank === undefined) continue;
+        const prev = best.get(versioned.key);
+        if (!prev || rank > prev[0] || (rank === prev[0] && versioned.version > prev[1])) {
+          best.set(versioned.key, [rank, versioned.version]);
+          fallbackAssets.set(versioned.key, url);
+        }
+      }
     });
     return indexing;
   }
   refresh();
 
+  const fallbackFor = (url: string): string | undefined => {
+    const versioned = versionlessAsset(url);
+    return versioned ? fallbackAssets.get(versioned.key) : undefined;
+  };
   const heldUnder = (url: string): boolean => { const under = packTileUnder(url); return under !== undefined && assets.has(under); };
   const activeBuild = (item: Pick<PackBuild, 'model' | 'buildId'>, at = now()): PackBuild | undefined => {
     const build = current(at).builds.get(item.buildId);
@@ -396,14 +430,24 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       try { return await fetch(request); }
       catch (error) { if (request.signal.aborted) throw error; return deviceMiss(); }
     },
-    holdsAsset: url => !!indexing || assets.has(assetKey(url)) || heldUnder(url),
+    holdsAsset: url => !!indexing || assets.has(assetKey(url)) || fallbackFor(url) !== undefined || heldUnder(url),
     async asset(request) {
       while (indexing) await indexing;
-      const stored = assets.get(assetKey(request.url)), hit = stored ? await matchPack(await openAssets(), stored).catch(() => undefined) : undefined;
+      const exact = assets.get(assetKey(request.url));
+      if (exact) {
+        const hit = await matchPack(await openAssets(), exact).catch(() => undefined);
+        if (hit) return hit.headers.has(REVALIDATE_HEADER) ? network(request, async () => hit) : hit;
+      }
+      const fallback = fallbackFor(request.url);
+      if (fallback) {
+        return network(request, async () => {
+          const hit = await matchPack(await openAssets(), fallback).catch(() => undefined);
+          return hit ? markDevice(hit) : deviceMiss();
+        });
+      }
       // Terrain over a held tile reads as missing when the network fails or stalls, so the map climbs to the held one;
       // a stall marks the host down, or each finer zoom pays the wait in turn.
-      if (!hit) return heldUnder(request.url) ? network(request, async () => new Response(null, { status: 404 }), 'terrain') : fetch(request);
-      return hit.headers.has(REVALIDATE_HEADER) ? network(request, async () => hit) : hit;
+      return heldUnder(request.url) ? network(request, async () => new Response(null, { status: 404 }), 'terrain') : fetch(request);
     },
     refresh
   };

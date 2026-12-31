@@ -1,3 +1,4 @@
+import { TILE_FORMAT } from '@av/contracts/airspace';
 import { frameChunkPath, frameLayoutPath, framePackPath, framePath, latestManifestPath, runPath, seriesPackPath, seriesPath } from '@av/contracts/paths';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { renderedFrames } from '@av/contracts/publication';
@@ -498,7 +499,9 @@ async function fetchAsset(deps: PackDownloadDeps, cache: Cache, key: string, { u
     try {
       // Workers may see a normal request even with no-store. Only a repair needs a distinct lookup key.
       const repair = damaged?.has(key);
-      const response = await reach(deps, repair ? `${url}?repair` : url, repair ? FRESH : {}, signal);
+      const bypass = repair || /\/(sites|airspace)\//.test(url);
+      const response = fromApi(await reach(deps, repair ? `${url}?repair` : url, bypass ? FRESH : {}, signal));
+      if (response.headers.has(DEVICE_HEADER)) { drop(response); throw new TypeError('Failed to fetch'); }
       if (response.ok && response.status !== 204) {
         const index = parse?.(await response.clone().json());
         if (damaged && !await validTerrain(response.clone())) {
@@ -592,7 +595,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
   const required = new Set<string>();
   const pendingXc: Array<{ readonly buildId: string; readonly root: string; readonly manifest: Run['manifest'] }> = [];
   /** Rewrites the pack's runs in one transaction, unless another tab deleted or moved the pack meanwhile; `patch` records how far the area is filled. */
-  const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'airspaceTag' | 'siteVersion' | 'syncedAt' | 'checkedAt'> = {}) => {
+  const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'airspaceTag' | 'airspaceFormat' | 'siteVersion' | 'syncedAt' | 'checkedAt'> = {}) => {
     const tx = deps.store.transaction(['packs', 'meta'], 'readwrite'), store = tx.objectStore('packs');
     const [current, text] = await Promise.all([store.get(id), tx.objectStore('meta').get('withdrawn')]);
     signal.throwIfAborted();
@@ -758,6 +761,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
       whole: !pointsMissed && !stale && !incomplete,
       map: true,
       airspaceTag: deps.airspaceTag,
+      airspaceFormat: deps.airspaceTag ? TILE_FORMAT : undefined,
       siteVersion: SITE_TILES.version,
       checkedAt: checked,
       ...(hasRetained || unpromoted ? {} : { syncedAt: checked })

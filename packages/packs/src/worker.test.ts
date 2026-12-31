@@ -9,6 +9,7 @@ import { fixtureBuild, fixtureLatest } from '~tests/forecast-fixture';
 import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from './store';
 import { createPacks } from './session';
 import { SITE_TILES } from '@av/client/site-version';
+import { TILE_FORMAT } from '@av/contracts/airspace';
 import { DEM_TILES } from './sources';
 import { createHeldResponder } from './worker';
 import { DEVICE_HEADER, MISS_HEADER, PACK_CHANNEL } from './reply';
@@ -1682,4 +1683,153 @@ it.each([
   expect(res.status).toBe(404);
   expect(res.headers.get(MISS_HEADER)).toBe('1');
   expect(res.headers.has(DEVICE_HEADER)).toBe(false);
+});
+
+it('serves held launches and airspace across a shell update offline, prefers the network online, and rejects a different airspace format (#1932)', async () => {
+  const siteA = 'https://app.test/sites/aaaaaaaaaaaa/856.json';
+  const siteB = 'https://app.test/sites/bbbbbbbbbbbb/856.json';
+  const siteIndexA = 'https://app.test/sites/aaaaaaaaaaaa/index.json';
+  const siteIndexB = 'https://app.test/sites/bbbbbbbbbbbb/index.json';
+  const airIdxA = 'https://app.test/airspace/airspace-2026-12-01-1/tiles.json';
+  const airIdxB = 'https://app.test/airspace/airspace-2026-12-20-1/tiles.json';
+  const airTileA = 'https://app.test/airspace/airspace-2026-12-01-1/7/66/45.pbf';
+  const airTileB = 'https://app.test/airspace/airspace-2026-12-20-1/7/66/45.pbf';
+  const airMissingB = 'https://app.test/airspace/airspace-2026-12-20-1/7/66/99.pbf';
+
+  const caches = cacheStorage({
+    [ASSET_CACHE]: {
+      [siteA]: 'site-a',
+      [siteIndexA]: 'index-a',
+      [airIdxA]: '[8493]',
+      [airTileA]: 'air-a'
+    }
+  });
+  await db.put('packs', {
+    ...pack([build()]),
+    whole: true,
+    map: true,
+    siteVersion: 'aaaaaaaaaaaa',
+    airspaceTag: 'airspace-2026-12-01-1',
+    airspaceFormat: TILE_FORMAT
+  });
+
+  // Exact version is cache-first without hitting the network.
+  const exactFetch = vi.fn<typeof fetch>(async () => new Response('net'));
+  const exactHeld = responder(exactFetch, caches);
+  await exactHeld.refresh();
+  expect(exactHeld.holdsAsset(siteA)).toBe(true);
+  expect(exactHeld.holdsAsset(airTileA)).toBe(true);
+  expect(await (await exactHeld.asset(new Request(siteA))).text()).toBe('site-a');
+  expect(await (await exactHeld.asset(new Request(airTileA))).text()).toBe('air-a');
+  expect(exactFetch).not.toHaveBeenCalled();
+
+  // Different version offline: falls back to held copies from shell A, marked as from-device.
+  const offHeld = responder(offline, caches);
+  await offHeld.refresh();
+  expect(offHeld.holdsAsset(siteB)).toBe(true);
+  expect(offHeld.holdsAsset(siteIndexB)).toBe(true);
+  expect(offHeld.holdsAsset(airIdxB)).toBe(true);
+  expect(offHeld.holdsAsset(airTileB)).toBe(true);
+  expect(offHeld.holdsAsset(airMissingB)).toBe(false);
+  for (const [url, expected] of [
+    [siteB, 'site-a'],
+    [siteIndexB, 'index-a'],
+    [airIdxB, '[8493]'],
+    [airTileB, 'air-a']
+  ] as const) {
+    const res = await offHeld.asset(new Request(url));
+    expect(res.status, url).toBe(200);
+    expect(res.headers.get(DEVICE_HEADER), url).toBe('1');
+    expect(await res.text(), url).toBe(expected);
+  }
+
+  // Online: B fetches and uses its own files (never prefers older version while network answers).
+  const onlineFetch = vi.fn<typeof fetch>(async input => new Response(`net:${typeof input === 'string' ? input : input instanceof URL ? input.href : input.url}`));
+  const onHeld = responder(onlineFetch, caches);
+  await onHeld.refresh();
+  const siteRes = await onHeld.asset(new Request(siteB));
+  expect(await siteRes.text()).toBe(`net:${siteB}`);
+  expect(siteRes.headers.has(DEVICE_HEADER)).toBe(false);
+  const airRes = await onHeld.asset(new Request(airTileB));
+  expect(await airRes.text()).toBe(`net:${airTileB}`);
+  expect(airRes.headers.has(DEVICE_HEADER)).toBe(false);
+  expect(onlineFetch).toHaveBeenCalledTimes(2);
+
+  // Stalled network (> 3 s discovery wait): falls back to held copy, and a later fast response still wins.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    let stall = true;
+    const flakyFetch = vi.fn<typeof fetch>((input, init) => {
+      if (!stall) return Promise.resolve(new Response('fresh-b'));
+      return new Promise((_resolve, reject) => {
+        init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      });
+    });
+    const flakyHeld = responder(flakyFetch, caches);
+    await flakyHeld.refresh();
+    const slow = flakyHeld.asset(new Request(airTileB));
+    await vi.advanceTimersByTimeAsync(3_000);
+    const fallbackRes = await slow;
+    expect(await fallbackRes.text()).toBe('air-a');
+    expect(fallbackRes.headers.get(DEVICE_HEADER)).toBe('1');
+    stall = false;
+    expect(await (await flakyHeld.asset(new Request(airTileB))).text()).toBe('fresh-b');
+  } finally {
+    vi.useRealTimers();
+  }
+
+  // A held airspace file of a different TILE_FORMAT (or unrecorded format) is never used.
+  for (const wrongFormat of [TILE_FORMAT - 1, TILE_FORMAT + 1, undefined]) {
+    await db.put('packs', {
+      ...pack([build()]),
+      whole: true,
+      map: true,
+      siteVersion: 'aaaaaaaaaaaa',
+      airspaceTag: 'airspace-2026-12-01-1',
+      ...(wrongFormat === undefined ? {} : { airspaceFormat: wrongFormat })
+    });
+    const wrongHeld = responder(offline, caches);
+    await wrongHeld.refresh();
+    expect(wrongHeld.holdsAsset(airTileB), `format=${String(wrongFormat)}`).toBe(false);
+    expect(wrongHeld.holdsAsset(airIdxB), `format=${String(wrongFormat)}`).toBe(false);
+    await expect(wrongHeld.asset(new Request(airTileB))).rejects.toThrow();
+    // Launches still fall back offline regardless of airspace format.
+    expect(wrongHeld.holdsAsset(siteB)).toBe(true);
+    expect(await (await wrongHeld.asset(new Request(siteB))).text()).toBe('site-a');
+  }
+
+  // With two packs of different formats, only the compatible format's airspace tag is eligible.
+  const airTileOldFmt = 'https://app.test/airspace/airspace-2026-11-01-1/7/66/45.pbf';
+  const mixedCaches = cacheStorage({
+    [ASSET_CACHE]: {
+      [airTileA]: 'air-compatible',
+      [airTileOldFmt]: 'air-incompatible'
+    }
+  });
+  await db.put('packs', { ...pack([build()], 'p-good'), airspaceTag: 'airspace-2026-12-01-1', airspaceFormat: TILE_FORMAT });
+  await db.put('packs', { ...pack([build()], 'p-old'), airspaceTag: 'airspace-2026-11-01-1', airspaceFormat: TILE_FORMAT - 1 });
+  const mixedHeld = responder(offline, mixedCaches);
+  await mixedHeld.refresh();
+  expect(await (await mixedHeld.asset(new Request(airTileB))).text()).toBe('air-compatible');
+
+  // With two compatible packs where the older version is inserted after the newer in ASSET_CACHE, the newer pack's version wins.
+  await db.clear('packs');
+  const siteOlder = 'https://app.test/sites/111111111111/856.json';
+  const siteNewer = 'https://app.test/sites/222222222222/856.json';
+  const airOlder = 'https://app.test/airspace/airspace-2026-12-05-1/7/66/45.pbf';
+  const airNewer = 'https://app.test/airspace/airspace-2026-12-15-1/7/66/45.pbf';
+  const orderedCaches = cacheStorage({
+    [ASSET_CACHE]: {
+      [siteNewer]: 'site-newer',
+      [siteOlder]: 'site-older',
+      [airNewer]: 'air-newer',
+      [airOlder]: 'air-older'
+    }
+  });
+  await db.put('packs', { ...pack([build()], 'p-newer'), siteVersion: '222222222222', airspaceTag: 'airspace-2026-12-15-1', airspaceFormat: TILE_FORMAT, checkedAt: 2_000 });
+  await db.put('packs', { ...pack([build()], 'p-older'), siteVersion: '111111111111', airspaceTag: 'airspace-2026-12-05-1', airspaceFormat: TILE_FORMAT, checkedAt: 1_000 });
+  const rankedHeld = responder(offline, orderedCaches);
+  await rankedHeld.refresh();
+  expect(await (await rankedHeld.asset(new Request(siteB))).text()).toBe('site-newer');
+  expect(await (await rankedHeld.asset(new Request(airTileB))).text()).toBe('air-newer');
 });
