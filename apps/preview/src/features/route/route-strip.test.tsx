@@ -187,7 +187,7 @@ it('shows the verdict\'s words as a hint on a tap of its badge, without toggling
   }
 });
 
-it.each([undefined, { atM: 39_855, m: 2320 }])('draws the least clearance from terrain to ceiling with approach %j', approach => {
+it.each([undefined, { fromM: 39_855, toM: 39_925, m: 2320 }])('draws the least clearance from terrain to ceiling with approach %j', approach => {
   // 40 km over a 2,430 m crest at 26 km; the ceiling falls from 2,600 m to 2,300 m across it, so the least room lies between samples.
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.36 }], groundAt = Array.from({ length: 81 }, (_, i) => i * 500);
   const ground = Float32Array.from(groundAt, atM => 600 + 1830 * Math.max(0, 1 - Math.abs(atM - 26_000) / 9000));
@@ -196,12 +196,12 @@ it.each([undefined, { atM: 39_855, m: 2320 }])('draws the least clearance from t
   if (approach) ground[ground.length - 1] = approach.m;
   const profile: RouteProfile = {
     points, cumulative: [0, 40_000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
-    legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples, values, approach, groundAt, ground, groundLow: ground, groundMid: ground, turnpointGround: [600, 600]
+    legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples, values, approach: approach && [approach], groundAt, ground, groundLow: ground, groundMid: ground, turnpointGround: [600, 600]
   };
   const least = crux(profile, samples, values)!, verdict = routeVerdict(samples, values, clearedGround(profile, samples.map(item => item.atM)), profile.legs, 40_000, 10, least);
   expect(chartGround(profile).at(-1)).toEqual({ atM: 40_000, m: 600 });
   expect(least).toEqual(approach
-    ? { atM: approach.atM, groundM: approach.m, clearanceM: -20, drawn: true }
+    ? { atM: approach.fromM, groundM: approach.m, clearanceM: -20, drawn: true }
     : { atM: 26_000, groundM: 2430, clearanceM: -10, drawn: true });
   for (const units of ['metric', 'imperial'] as const) {
     const svg = routeSectionSvg({

@@ -65,10 +65,13 @@ export function groundNear(groundAt: readonly number[], ground: ArrayLike<number
   return ground[i] ?? NaN;
 }
 
+/** One height of ground (m MSL, NaN unknown) from `fromM` to `toM` metres along a route. */
+export interface GroundStretch { readonly fromM: number; readonly toM: number; readonly m: number }
+
 /** The ground along a route: the evenly spaced line and the turnpoints (m MSL, NaN unknown). */
 export interface GroundLine {
-  /** Highest ground in the final half-spacing before the landing (m MSL). */
-  readonly approach?: { readonly atM: number; readonly m: number };
+  /** The ground crossed in the final half-spacing before the landing, in order (m MSL, NaN unknown). */
+  readonly approach?: readonly GroundStretch[];
   readonly groundAt: readonly number[];
   readonly ground: ArrayLike<number>;
   readonly cumulative: readonly number[];
@@ -87,8 +90,7 @@ export function groundOver(line: GroundLine, startM: number, endM: number, landi
     if (m === undefined || !Number.isFinite(m)) complete = false; else high = Math.max(high, m);
   };
   if (last >= 0) for (let i = Math.max(0, Math.floor(startM / (step || 1))); i <= Math.min(last, Math.ceil(endM / (step || 1))); i++) take(ground[i], groundAt[i]!);
-  const crest = line.approach;
-  if (crest && crest.atM >= startM && crest.atM <= endM) take(crest.m, crest.atM);
+  for (const { fromM, toM, m } of line.approach ?? []) if (toM >= startM && fromM <= endM) take(m, fromM);
   line.cumulative.forEach((atM, i) => { if (atM >= startM && atM <= endM) take(line.turnpointGround[i], atM); });
   return !complete || high === -Infinity ? NaN : high;
 }
@@ -131,7 +133,7 @@ export function crux(line: GroundLine, samples: readonly RouteSample[], values: 
   };
   line.groundAt.forEach((atM, i) => take(atM, line.ground[i]));
   b = 0;
-  if (line.approach) take(line.approach.atM, line.approach.m);
+  for (const { fromM, toM, m } of line.approach ?? []) { take(fromM, m); take(toM, m); }
   b = 0;
   line.cumulative.forEach((atM, i) => take(atM, line.turnpointGround[i]));
   return least;

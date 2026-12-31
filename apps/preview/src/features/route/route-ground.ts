@@ -3,6 +3,7 @@ import { decodeTerrarium } from '@av/client/terrain';
 import { lruGet, lruSet } from '../../platform/lru';
 import { lonNear } from '../map/mercator';
 import { pointAlong } from '@av/client/route/model';
+import type { GroundStretch } from '@av/client/route/reading';
 
 /** Decoded tiles kept between edits; each is 512 KB. Dropped with `releaseGround`. */
 const MAX_TILES = 8;
@@ -43,8 +44,8 @@ export function groundPixels(points: readonly { lat: number; lon: number }[]): {
 export interface GroundEnvelope {
   /** The highest ground the line crosses within half an entry's spacing: what a ceiling must clear. */
   readonly high: Float32Array;
-  /** Highest terrain in the final half-spacing before the touchdown pixel, at the middle of its stretch there. */
-  readonly approach?: { readonly atM: number; readonly m: number };
+  /** The terrain crossed in the final half-spacing before the touchdown pixel. */
+  readonly approach?: readonly GroundStretch[];
   /** The lowest ground there: what an airspace floor counts AGL from. */
   readonly low: Float32Array;
   /** Ground under the entry's own point. */
@@ -83,13 +84,11 @@ export async function groundEnvelope(points: readonly { lat: number; lon: number
   const step = count > 1 ? length / (count - 1) : 0, finalM = length - step / 2;
   const goal = turnpointPixels.at(-1)!;
   const lastApproach = visits.findLastIndex(p => p.x !== goal.x || p.y !== goal.y || p.key !== goal.key);
-  let approach: GroundEnvelope['approach'];
+  const approach: GroundStretch[] = [];
   for (let i = 0; i < visits.length; i++) {
     const visit = visits[i]!;
     const m = height(visit);
-    if (i <= lastApproach && visit.toM > finalM && (!approach || m > approach.m || Number.isNaN(m))) {
-      approach = { atM: (Math.max(visit.fromM, finalM) + visit.toM) / 2, m };
-    }
+    if (i <= lastApproach && visit.toM > finalM) approach.push({ fromM: Math.max(visit.fromM, finalM), toM: visit.toM, m });
     // The entries whose half-spacing this stretch reaches; one on a boundary counts for both, a route with no length for all.
     const from = step > 0 ? Math.max(0, Math.ceil(visit.fromM / step - 0.5 - 1e-9)) : 0, to = step > 0 ? Math.min(count - 1, Math.floor(visit.toM / step + 0.5 + 1e-9)) : count - 1;
     for (let j = from; j <= to; j++) {

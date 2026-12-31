@@ -253,9 +253,11 @@ describe('groundEnvelope', () => {
     serve({ [height(length - 145)]: m, [height(length)]: 1900 });
     const result = await groundEnvelope(points, along, at, new AbortController().signal);
     expect(result.turnpoints[1]).toBe(1900);
-    expect(result.approach?.m).toBe(m);
-    expect(result.approach!.atM).toBeGreaterThanOrEqual(length - 250);
-    expect(result.approach!.atM).toBeLessThan(length);
+    const ridge = result.approach!.find(stretch => stretch.fromM <= length - 145 && stretch.toM >= length - 145)!;
+    expect(ridge.m).toBe(m);
+    expect(result.approach!.every(stretch => stretch.m !== 1900)).toBe(true);
+    expect(result.approach![0]!.fromM).toBeCloseTo(length - 250, 6);
+    expect(result.approach!.at(-1)!.toM).toBeLessThan(length);
   });
 
   it('gives every entry of a short route a height, and still catches a crest between two', async () => {
@@ -281,8 +283,8 @@ describe('groundEnvelope', () => {
     const { high } = await groundEnvelope(line, along, [0, along[1]! / 2, along[1]!], new AbortController().signal);
     expect(Array.from(high)).toEqual([100, 3000, 100]);
     const reverse = await groundEnvelope(line.reverse(), along, [0, along[1]!], new AbortController().signal);
-    expect(reverse.approach?.m).toBe(3000);
-    expect(reverse.approach!.atM).toBeLessThan(along[1]!);
+    expect(reverse.approach!.map(stretch => stretch.m)).toContain(3000);
+    expect(reverse.approach!.at(-1)!.toM).toBeLessThan(along[1]!);
   });
 
   /* World pixels at the pack zoom near Interlaken, clear of tile edges, and the degrees of a position in them. */
@@ -339,8 +341,8 @@ describe('groundEnvelope', () => {
     for (const points of [line, line.toReversed()]) {
       expect(Math.max(...(await read(points, 3)).high)).toBe(900);
     }
-    // The clip lies in the final half of the line, just before the landing pixel.
-    expect((await read(line, 2)).approach?.m).toBe(900);
+    // The final half of the line starts in the first pixel and clips (1, 0) just before the landing pixel.
+    expect((await read(line, 2)).approach!.map(stretch => stretch.m)).toEqual([100, 900]);
   });
 
   it.each([1, -1])('passes through a pixel corner without its two neighbours (%i)', async slope => {
@@ -374,9 +376,10 @@ describe('groundEnvelope', () => {
     const goal = geo(X0 + 0.5, Y0 + 0.5), points = [goal, geo(X0 + 1.5, Y0 + 0.5), goal], length = cumulativeM(points).at(-1)!;
     serve({ [named(X0 + 1, Y0)]: 2000, [named(X0, Y0)]: 2500 });
     const { approach } = await read(points, 2);
-    expect(approach?.m).toBe(2000);
     // The final half-spacing starts at the turnpoint, inside the peak; the line leaves it halfway home.
-    expect(approach!.atM).toBeCloseTo(length * 0.625, 0);
+    expect(approach!.map(stretch => stretch.m)).toEqual([2000]);
+    expect(approach![0]!.fromM).toBeCloseTo(length * 0.5, 6);
+    expect(approach![0]!.toM).toBeCloseTo(length * 0.75, 6);
   });
 
   it('ends on a position that is not a number, with that ground unknown', async () => {
