@@ -5,39 +5,36 @@ import { routePackDays, routePackSurface } from '@av/contracts/route-pack';
 import { selectHostFrame } from '@av/client';
 import { packTiles } from '@av/client/pack-plan';
 import { deferred } from '~tests/client-fetch';
-import { frameIndexFor } from '../timeline/timeline-model';
-import { routePackReads } from '../../../../../packages/client/src/client-route';
+import { routePackReads } from '../../client/src/client-route';
 import { renderedFrames } from '@av/contracts/publication';
 import { fixturePointSample } from '~tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { A, API, B, BOUNDS, cacheStorage, createPackNetwork, gridsOf, layoutOf, live, manifestOf, manifests, NOW, sha } from '~tests/pack-download-fixture';
-import { fromPack } from './held-parent';
-import { createHeldResponder } from '../../sw/held';
-import * as staticAssets from './pack-assets';
-import { VECTOR_TILEJSON_URL } from '../map/basemap';
+import { fromPack } from './parent';
+import { createHeldResponder } from './worker';
+import * as staticAssets from './assets';
+import { VECTOR_TILEJSON_URL } from './sources';
 import { SITE_TILES } from '@av/client/site-version';
-import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './pack-download';
-import { ASSET_CACHE, buildCache, buildMissing, hasPoint, heldBuilds, openPackStore, packAge, PackQuotaError, packRetained, packWhole, readPoint, readTiles, servedBuilds, storedTiles, trimPacks, type PackBuildMissing, type PackStore } from './pack-store';
+import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './download';
+import { ASSET_CACHE, buildCache, buildMissing, hasPoint, heldBuilds, openPackStore, packAsOf, PackQuotaError, packRetained, packWhole, readPoint, readTiles, servedBuilds, storedTiles, trimPacks, type PackBuildMissing, type PackStore } from './store';
 
-vi.mock('../../app/services', () => ({ get apiBaseUrl() { return API; } }));
 vi.mock('@av/client/terrain', async original => ({
   ...(await original<typeof import('@av/client/terrain')>()),
   validateTerrarium: async (blob: Blob) => await blob.text() === 'asset'
 }));
-vi.mock('../airspace/airspace-release', () => ({ AIRSPACE_TAG: '', AIRSPACE_MIN_ZOOM: 7 }));
 
 const network = createPackNetwork(VECTOR_TILEJSON_URL);
 let db: PackStore;
-// Chunks stored raw: deflate belongs to pack-store.test and the resume case in pack-download-forecast.
+// Chunks stored raw: deflate belongs to store.test and the resume case in download-forecast.
 beforeEach(async () => {
   vi.stubGlobal('CompressionStream', undefined);
   db = await openPackStore();
-  // pack-download-assets exercises the basemap and terrain pyramids.
+  // download-assets exercises the basemap and terrain pyramids.
   vi.spyOn(staticAssets, 'packAssets').mockReturnValue([]);
   vi.spyOn(staticAssets, 'packAssetUrls').mockReturnValue([]);
 });
 afterEach(async () => { db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
-const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW, busyMs: 0 });
+const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', airspaceTag: '', store: db, caches, fetch: fetchImpl, now: () => NOW, busyMs: 0 });
 
 it('saving a launch during a rollback preserves the replacement and drops the displaced run', async () => {
   const area = { id: 'site', name: 'Site', bounds: BOUNDS };
@@ -335,7 +332,7 @@ async function expectColdRead(caches: CacheStorage, manifest: ReturnType<typeof 
     const child = { ...fixtureBuild(), manifest: { ...manifest, source: { ...manifest.source, forcingModel: 'gfs' } } };
     const unknown = { model: 'GFS', child: 'WRF', state: 'unknown' as const, cycle: null, forcing: null, exactForcing: false, gustType: '', assessment: null };
     const point = { ...at, validMs: Date.parse(manifest.frames[0]!.validTime) };
-    const read = await fromPack(child, [point, { ...point, lat: 46 }, { ...point, validMs: point.validMs + 1 }], [unknown, unknown, unknown], live);
+    const read = await fromPack(API)(child, [point, { ...point, lat: 46 }, { ...point, validMs: point.validMs + 1 }], [unknown, unknown, unknown], live);
     expect(read[0]?.assessment?.rain.state).toBe('value');
     expect(read.slice(1)).toEqual([unknown, unknown]);
   } finally { clock.mockRestore(); vi.unstubAllGlobals(); }
@@ -436,7 +433,7 @@ it('keeps the held run of a model the catalog lists as unavailable', async () =>
   expect(retained.syncedAt).toBe(NOW);
   expect(retained.builds).toEqual([expect.objectContaining({ model: 'gfs', buildId: A, held: true, heldAt: NOW, retained: true })]);
   expect(packRetained(retained)).toBe(true);
-  expect(packAge(retained, later)).toBe('6 h ago');
+  expect(packAsOf(retained)).toBe(NOW);
 
   // Once the model returns to the catalog (even with the same build), retained clears and syncedAt advances.
   const backAt = later + 3_600_000;
@@ -502,13 +499,11 @@ it('late 3-hourly run includes selected cold host frame', async () => {
     const t2530 = cycleMs + 25.5 * 3_600_000;
     const t2700 = cycleMs + 27 * 3_600_000;
 
-    // Fresh sync at +24:30, +25:30, and +27:00 stores and serves the cold host frame (Auto and explicit GFS)
+    // Fresh sync at +24:30, +25:30, and +27:00 stores and serves the cold host frame (Auto and explicit GFS, timeline-model.test.ts)
     // without downloading historical frames prior to host or star-only outlook tail frames.
     for (const [at, expectedHostId] of [[t2430, 'f024'], [t2530, 'f024'], [t2700, 'f027']] as const) {
       const autoHost = selectHostFrame(rendered, at);
-      const explicitHost = rendered[frameIndexFor(rendered, null, at)];
       expect(autoHost?.id).toBe(expectedHostId);
-      expect(explicitHost?.id).toBe(expectedHostId);
 
       const net = network({ buildId: LATE, cycle, routePacks: true });
       const env = { ...deps(net.fetchImpl), now: () => at };
@@ -524,7 +519,7 @@ it('late 3-hourly run includes selected cold host frame', async () => {
         expect(net.seen.some(url => url.includes(`/data/${tail.id}`))).toBe(false);
       }
 
-      // Cold offline open via sw/held.ts serves manifest, host frame descriptor, map tiles, and route-pack day.
+      // Cold offline open via worker.ts serves manifest, host frame descriptor, map tiles, and route-pack day.
       const held = createHeldResponder({ store: async () => db, caches: env.caches, fetch: async () => { throw new TypeError('Failed to fetch'); }, now: () => at });
       const latestRes = await held.respond(new Request(`${API}/v1/models/gfs/latest?expand=manifest`), new URL(`${API}/v1/models/gfs/latest?expand=manifest`));
       expect(latestRes.status).toBe(200);
@@ -620,7 +615,7 @@ it('withholds whole when all lift-* chunks 404, keeps partial valid data usable,
 
   // Partial valid data (fine, overview, field, route packs) is stored and usable, while whole is withheld.
   expect(incomplete.whole).toBe(false);
-  expect(packWhole(incomplete, NOW)).toBe(false);
+  expect(packWhole(incomplete, '', NOW)).toBe(false);
   expect(incomplete.builds).toHaveLength(1);
   expect(incomplete.builds[0]!.held).toBe(true);
   expect(incomplete.builds[0]!.missing?.lift?.length).toBe(liftTiles.length * manifest.frames.length);
@@ -632,7 +627,7 @@ it('withholds whole when all lift-* chunks 404, keeps partial valid data usable,
   const repairNet = network({ buildId: A });
   const repaired = await syncPack(deps(repairNet.fetchImpl, caches), pack.id, live);
   expect(repaired.whole).toBe(true);
-  expect(packWhole(repaired, NOW)).toBe(true);
+  expect(packWhole(repaired, '', NOW)).toBe(true);
   expect(repaired.builds[0]!.missing).toBeUndefined();
   const dataRequests = repairNet.seen.filter(url => /\/data\/[^/]+\/(?:pack\?|[a-z0-9-]+\/\d)/.test(url));
   expect(dataRequests.length).toBeGreaterThan(0);
@@ -653,14 +648,14 @@ it('marks pack whole when upgrading from an incomplete build A to a complete bui
   const pack = await createPack(db, { id: 'upgrade', name: 'Alps', bounds: BOUNDS }, NOW);
   const first = await syncPack(deps(incompleteNet.fetchImpl, caches), pack.id, live);
   expect(first.whole).toBe(false);
-  expect(packWhole(first, NOW)).toBe(false);
+  expect(packWhole(first, '', NOW)).toBe(false);
   expect(first.builds[0]!.missing?.lift?.length).toBeGreaterThan(0);
 
   // Upgrading directly to newer complete build B clears whole: false and sweeps superseded A.
   const completeNet = network({ buildId: B, cycle: '2026-10-30T06:00:00.000Z' });
   const upgraded = await syncPack(deps(completeNet.fetchImpl, caches), pack.id, live);
   expect(upgraded.whole).toBe(true);
-  expect(packWhole(upgraded, NOW)).toBe(true);
+  expect(packWhole(upgraded, '', NOW)).toBe(true);
   expect(upgraded.builds).toHaveLength(1);
   expect(upgraded.builds[0]).toMatchObject({ buildId: B, held: true });
   expect(upgraded.builds[0]!.missing).toBeUndefined();
@@ -703,7 +698,7 @@ it('syncLaunchPack stores a standalone launch forecast, map tiles, and box route
   const net = network({ buildId: A, routePacks: true, area: { bounds: BOUNDS, detail } }), env = deps(net.fetchImpl), launch = { lat: 45.5, lon: 6.5 };
   const pack = await createPack(db, { id: 'site:45.5,6.5', name: 'Verbier', bounds: BOUNDS, detail, points: [launch], launch: { slug: 'verbier', version: SITE_TILES.version, site: { name: 'Verbier', ...launch } } }, NOW);
   const done = await syncLaunchPack(env, pack.id, live);
-  expect(packWhole(done, NOW)).toBe(true);
+  expect(packWhole(done, '', NOW)).toBe(true);
   expect(await hasPoint(db, A, launch)).toBe(true);
   expect(net.seen.some(url => url.includes('/route-pack'))).toBe(true);
 });
@@ -826,7 +821,7 @@ it('keeps complete build A active and intact across all replacement fault-inject
       const faulty = network({ buildId: B, cycle: cycleB, status: scenario.status });
       const afterFault = await syncPack({ ...deps(faulty.fetchImpl, caches), now: () => FAULT_AT }, pack.id, live);
       expect(afterFault.whole, scenario.name).toBe(false);
-      expect(packWhole(afterFault, FAULT_AT), scenario.name).toBe(false);
+      expect(packWhole(afterFault, '', FAULT_AT), scenario.name).toBe(false);
       expect(afterFault.checkedAt, scenario.name).toBe(FAULT_AT);
     }
 
@@ -854,7 +849,7 @@ it('keeps complete build A active and intact across all replacement fault-inject
     const repaired = await syncPack({ ...deps(healthy.fetchImpl, caches), now: () => REPAIR_AT }, pack.id, live);
     expect(repaired.whole, scenario.name).toBe(true);
     expect(repaired.syncedAt, scenario.name).toBe(REPAIR_AT);
-    expect(packWhole(repaired, REPAIR_AT), scenario.name).toBe(true);
+    expect(packWhole(repaired, '', REPAIR_AT), scenario.name).toBe(true);
     expect(repaired.builds, scenario.name).toHaveLength(1);
     expect(repaired.builds[0], scenario.name).toMatchObject({ buildId: B, held: true });
     expect(repaired.builds[0]!.missing, scenario.name).toBeUndefined();

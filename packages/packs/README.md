@@ -1,0 +1,25 @@
+# `@av/packs`
+
+Downloads an area for use without signal, keeps it on the device, and answers requests for it.
+
+```ts
+import { createPacks } from '@av/packs/session';
+
+const packs = createPacks({ api, origin: location.origin, airspaceTag, caches, fetch, locks: navigator.locks, settings, worker, off });
+packs.subscribe(({ packs: areas, active, failed }) => draw(areas, active, failed));
+await packs.add({ name: 'Annecy', bounds: [6, 45.6, 6.5, 46.1] });
+```
+
+| Import | Holds |
+| --- | --- |
+| `session` | The areas of the device and the one download that runs at a time |
+| `worker` | `createHeldResponder`: answers of the service worker for runs the device holds |
+| `store` | Database, caches, and which run the device serves |
+| `parent`, `route`, `inventory` | What the stored areas cover: parent readings, route days, saved points |
+| `cover`, `ids` | Boxes and names of areas |
+| `reply` | Headers of the worker's answers, and the channel that announces a change |
+| `sources` | Addresses of the map files, which the map and a pack share |
+
+The app passes its own origin, airspace release and storage, and chooses when to download. `worker`
+registers or removes its service worker, and `off` reads the switch that stops saved areas. [ADR 0006](../../docs/decisions/0006-service-worker.md) has the rules of the worker, and
+[pack sizes](../../docs/research/offline-pack-sizing.md) the measurements behind the lanes and estimates.

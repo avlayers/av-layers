@@ -1631,7 +1631,7 @@ it('retries a stalled hour with 10 s and 30 s backoff while on screen, then stop
 
 it('retries once on the next live 2xx API response, ignoring device cache and avoiding storms', async () => {
   const { createServices } = await import('./services');
-  const { DEVICE_HEADER } = await import('../platform/discovery');
+  const { DEVICE_HEADER } = await import('@av/packs/reply');
   vi.useFakeTimers();
   try {
     const services = createServices();

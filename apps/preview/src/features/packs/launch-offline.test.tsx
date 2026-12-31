@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Signal } from '@preact/signals';
 import { Window } from 'happy-dom';
 import type { Site } from '../sites/site-catalog';
-import type { Pack } from './pack-store';
-import type { Packs } from './packs';
+import type { Pack } from '@av/packs/store';
+import type { PacksState } from '@av/packs/session';
 import { KEEP_TEXT } from './ios-keep';
 
 const IOS_SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1';
@@ -44,7 +44,7 @@ describe('LaunchDownload iOS Safari tab keep warning', () => {
     initialPacks?: readonly Pack[];
     starred?: boolean;
     syncPolicy?: 'manual' | 'wifi' | 'any';
-    launchImpl?: (state: Signal<Packs['state']['value']>, stored: Map<string, string>) => Promise<void>;
+    launchImpl?: (state: Signal<PacksState>, stored: Map<string, string>) => Promise<void>;
   } = {}) {
     vi.resetModules();
     dom = new Window({ url: 'https://app.test/launches/interlaken' });
@@ -76,7 +76,7 @@ describe('LaunchDownload iOS Safari tab keep warning', () => {
       import('@preact/signals'),
       import('./launch-offline')
     ]);
-    const state = signal<Packs['state']['value']>({
+    const state = signal<PacksState>({
       packs: options.initialPacks ?? [],
       active: null,
       pass: null,

@@ -1,7 +1,7 @@
 import { LngLat, type Map, type RasterDEMTileSource } from 'maplibre-gl';
 import { worldY } from './mercator';
 import { TERRAIN_BACKDROP_ID, TERRAIN_RELIEF_ID, TERRAIN_SOURCE_ID } from './basemap';
-import { DEM_PACK_ZOOM } from './dem';
+import { DEM_PACK_ZOOM } from '@av/packs/sources';
 import { online } from '../../platform/network';
 
 /** Display only. Forecast levels and Glide heights stay in physical metres. */

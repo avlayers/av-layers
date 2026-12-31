@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Map as MapLibre, TerrainSpecification } from 'maplibre-gl';
 import { TERRAIN_BACKDROP_ID, TERRAIN_RELIEF_ID, TERRAIN_SOURCE_ID } from './basemap';
-import { DEM_PACK_ZOOM } from './dem';
+import { DEM_PACK_ZOOM } from '@av/packs/sources';
 import { drawnHeight, exitTerrain, installTerrainView, TERRAIN_EXAGGERATION } from './terrain-view';
 
 function mount(pitch = 48, prepare?: (signal: AbortSignal) => Promise<void>, offset?: () => [number, number] | undefined) {

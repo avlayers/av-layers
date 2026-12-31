@@ -7,7 +7,7 @@ import type { DisplayUnits, GeoPoint, PinnedBuild, PointCardStars } from '@av/cl
 export interface ParentRequest {
   api: ParentReader;
   withdrawn?: ReadonlyMap<string, unknown> | undefined;
-  cold?: () => Promise<typeof import('../packs/held-parent').fromPack>;
+  cold?: () => Promise<ReturnType<typeof import('@av/packs/parent').fromPack>>;
   child: PinnedBuild;
   point: GeoPoint;
   validMs: number;

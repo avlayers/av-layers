@@ -10,15 +10,13 @@ import {
 import { fetchXcTile } from '@av/client/xc';
 import type { PinnedBuild } from '@av/client';
 import { A, API, BOUNDS, cacheStorage, createPackNetwork, live, manifestOf, NOW } from '~tests/pack-download-fixture';
-import { createHeldResponder } from '../../sw/held';
-import * as assets from './pack-assets';
-import { VECTOR_TILEJSON_URL } from '../map/basemap';
-import { createPack, syncLaunchPack, syncPack, type PackDownloadDeps } from './pack-download';
-import { createEstimator } from './pack-estimate';
-import { buildCache, openPackStore, packWhole, type PackStore } from './pack-store';
+import { createHeldResponder } from './worker';
+import * as assets from './assets';
+import { VECTOR_TILEJSON_URL } from './sources';
+import { createPack, syncLaunchPack, syncPack, type PackDownloadDeps } from './download';
+import { createEstimator } from './estimate';
+import { buildCache, openPackStore, packWhole, type PackStore } from './store';
 
-vi.mock('../../app/services', () => ({ get apiBaseUrl() { return API; } }));
-vi.mock('../airspace/airspace-release', () => ({ AIRSPACE_TAG: '', AIRSPACE_MIN_ZOOM: 7 }));
 
 const network = createPackNetwork(VECTOR_TILEJSON_URL);
 let db: PackStore;
@@ -35,7 +33,7 @@ afterEach(async () => {
 });
 
 const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } =>
-  ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW, busyMs: 0 });
+  ({ api: API, origin: 'https://app.test', airspaceTag: '', store: db, caches, fetch: fetchImpl, now: () => NOW, busyMs: 0 });
 
 function xcBytes(
   buildId: string,
@@ -73,7 +71,7 @@ function xcBytes(
   return new Uint8Array(compressed.buffer.slice(compressed.byteOffset, compressed.byteOffset + compressed.byteLength));
 }
 
-it('downloads xc/0/0/0 + intersecting z5 detail tiles at <= 2 concurrency, dedupes on resync, and serves offline via sw/held', async () => {
+it('downloads xc/0/0/0 + intersecting z5 detail tiles at <= 2 concurrency, dedupes on resync, and serves offline via the worker', async () => {
   // Compact 150 km box straddling a 4-tile z5 corner (x=16..17, y=10..11) plus 1 unrelated distant tile in overview.detailTiles
   const cornerBounds: GeographicBounds = [10.5, 48.2, 12.0, 49.6];
   const expectedAddrs: number[] = [];
@@ -112,7 +110,7 @@ it('downloads xc/0/0/0 + intersecting z5 detail tiles at <= 2 concurrency, dedup
   const pack = await createPack(db, { id: 'xc-corner', name: 'Corner', bounds: cornerBounds }, NOW);
   const synced = await syncPack(deps(fetchImpl, caches), pack.id, live);
   expect(synced.whole).toBe(true);
-  expect(packWhole(synced, NOW)).toBe(true);
+  expect(packWhole(synced, '', NOW)).toBe(true);
   expect(synced.builds[0]!.pendingOptional).toBeUndefined();
 
   // Overview first, then only intersecting z5 tiles, strictly <= 2 concurrent fetches.
@@ -139,7 +137,7 @@ it('downloads xc/0/0/0 + intersecting z5 detail tiles at <= 2 concurrency, dedup
   await syncPack(deps(secondFetch, caches), second.id, live);
   expect(secondSeen).toEqual([]);
 
-  // Offline sw/held responder serves stored overview + detail tiles with x-av-device: 1 and 404 x-av-miss on uncached tile.
+  // Offline the worker responder serves stored overview + detail tiles with x-av-device: 1 and 404 x-av-miss on uncached tile.
   const held = createHeldResponder({
     store: async () => db,
     caches,
@@ -185,7 +183,7 @@ it('rejects mismatched XC tiles via shared validateXcTile without storing corrup
   const synced = await syncPack(deps(fetchImpl, caches), pack.id, live);
 
   expect(synced.whole).toBe(true);
-  expect(packWhole(synced, NOW)).toBe(true);
+  expect(packWhole(synced, '', NOW)).toBe(true);
   expect(synced.builds[0]).toMatchObject({ buildId: A, held: true, pendingOptional: { xc: true } });
   expect(seenXc).toHaveLength(1);
   // Corrupt/mismatched bytes must NOT be stored in buildCache.
@@ -211,7 +209,7 @@ it('stops immediately on 404 xc-not-ready and 404 no-xc, keeps whole/promotion u
   const pack = await createPack(db, { id: 'topup', name: 'Alps', bounds: BOUNDS }, NOW);
   const afterNotReady = await syncPack(deps(fetch1, caches), pack.id, live);
   expect(afterNotReady.whole).toBe(true);
-  expect(packWhole(afterNotReady, NOW)).toBe(true);
+  expect(packWhole(afterNotReady, '', NOW)).toBe(true);
   expect(afterNotReady.builds[0]).toMatchObject({ buildId: A, held: true, pendingOptional: { xc: true } });
   expect(xcCalls1).toEqual([`${API}/v1/models/gfs/runs/${A}/xc/0/0/0`]);
 

@@ -8,18 +8,16 @@ import { selectHostFrame } from '@av/client';
 import { latestPointer, rollbackDecisions, type Rollback } from '@av/client/rollback';
 import { batchFrameSpans, PACK_SPANS, packModels, packSpan, packSpans, packTiles, spanBytes, type CatalogEntry, type PackSpan } from '@av/client/pack-plan';
 import { retryDelayMs, waitForRetry } from '@av/client/retry';
-import { pool } from './pack-pool';
-import { downloadPoints } from './pack-points';
-import { boxRoutePackUrls, PAST_FRAME_MS, drop, hasValidRoutePack, routeKey, routePackUrls, routePackWork, type RoutePackPlanner, type RoutePackRead } from './pack-route';
-import { syncBuildXc, type XcSync } from './pack-xc';
-import { VECTOR_TILEJSON_URL } from '../map/basemap';
-import { isTerrain } from '../map/dem';
+import { pool } from './pool';
+import { downloadPoints } from './points';
+import { boxRoutePackUrls, PAST_FRAME_MS, drop, hasValidRoutePack, routeKey, routePackUrls, routePackWork, type RoutePackPlanner, type RoutePackRead } from './route';
+import { syncBuildXc, type XcSync } from './xc';
+import { isTerrain, VECTOR_TILEJSON_URL } from './sources';
 import { validateTerrarium } from '@av/client/terrain';
-import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '@av/client/site-version';
-import { airspaceIndexUrl, packAssets, packAssetUrls, terrainUrls, vectorMaxZoom, type PackAsset } from './pack-assets';
-import { DEVICE_HEADER, PACK_CHANNEL } from '../../platform/discovery';
-import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, keptUntil, packAssetsCurrent, packBasemap, PackQuotaError, pointKey, quota, readPacks, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, type Pack, type PackBuild, type PackBuildMissing, type PackStore } from './pack-store';
+import { airspaceIndexUrl, packAssets, packAssetUrls, terrainUrls, vectorMaxZoom, type PackAsset, type PackSite } from './assets';
+import { DEVICE_HEADER, PACK_CHANNEL } from './reply';
+import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, keptUntil, packAssetsCurrent, packBasemap, PackQuotaError, pointKey, quota, readPacks, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, type Pack, type PackBuild, type PackBuildMissing, type PackStore } from './store';
 
 /**
  * Parallel requests to the API, beside the map's own: as many as the connection turns into throughput. It starts where
@@ -31,10 +29,8 @@ const API_LANES = { min: 6, start: 12, max: 16 }, EXTRA_LANES = 3, ASSET_LANES =
 
 interface PackProgress { readonly done: number; readonly total: number }
 
-export interface PackDownloadDeps {
+export interface PackDownloadDeps extends PackSite {
   readonly api: string;
-  /** The app's own origin, which serves launches. */
-  readonly origin: string;
   readonly store: PackStore;
   readonly caches: CacheStorage;
   readonly fetch: typeof fetch;
@@ -84,7 +80,7 @@ export interface BuildPlan {
 
 type ApiDeps = Pick<PackDownloadDeps, 'api' | 'fetch' | 'now' | 'busyMs'>;
 /**
- * `no-store` reads past the worker (sw/held.ts): a refresh sees the run the API has now, and a chunk the
+ * `no-store` reads past the worker (worker.ts): a refresh sees the run the API has now, and a chunk the
  * network failed to deliver is a failure, never the worker's 404 for a chunk the device lacks.
  */
 const FRESH: RequestInit = { cache: 'no-store' };
@@ -262,7 +258,7 @@ async function reach(deps: ApiDeps, url: string, init: RequestInit, signal: Abor
   signal.addEventListener('abort', end);
   if (signal.aborted) end();
   try {
-    const response = await deps.fetch(url, { ...init, signal: stop.signal });
+    const { fetch } = deps, response = await fetch(url, { ...init, signal: stop.signal });
     if (!response.body) { done(); return response; }
     // Each chunk of the body puts the stall off. The pipe settles when the body ends, fails or is cancelled, which ends
     // the watch; the floor's browsers lack a transformer `cancel` hook.
@@ -466,9 +462,9 @@ async function downloadBuild(
 }
 
 /** An area or asset update still in progress needs the old generation until its replacement is complete. */
-async function dropAssets(cache: Cache, packs: readonly Pack[], origin: string, tiles?: string, airspace?: ReadonlySet<number>) {
-  if (!tiles || packs.some(pack => pack.moved || (packBasemap(pack) && !packAssetsCurrent(pack)))) return;
-  const needed = new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tiles, origin, airspace)).map(assetKey));
+async function dropAssets(cache: Cache, packs: readonly Pack[], site: PackSite, tiles?: string, airspace?: ReadonlySet<number>) {
+  if (!tiles || packs.some(pack => pack.moved || (packBasemap(pack) && !packAssetsCurrent(pack, site.airspaceTag)))) return;
+  const needed = new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tiles, site, airspace)).map(assetKey));
   await Promise.all((await cache.keys()).map(({ url }) => needed.has(assetKey(url)) || url === VECTOR_TILEJSON_URL ? undefined : cache.delete(url)));
 }
 
@@ -478,7 +474,7 @@ let tileJsonDown = 0;
 
 /** Reads the release's airspace tile index from cache or network, caching a fresh copy. Returns undefined when this build has no airspace release. */
 async function loadAirspaceTiles(deps: PackDownloadDeps, cache: Cache, signal: AbortSignal): Promise<ReadonlySet<number> | undefined> {
-  const indexUrl = airspaceIndexUrl(deps.origin);
+  const indexUrl = airspaceIndexUrl(deps);
   if (!indexUrl) return undefined;
   const parse = (value: unknown): ReadonlySet<number> => {
     if (!Array.isArray(value) || !value.every(item => typeof item === 'number' && Number.isInteger(item))) {
@@ -538,7 +534,7 @@ async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pa
   let tileJson: { tiles: string[]; maxzoom?: number }, fresh = false;
   try {
     if (nowOf(deps) < tileJsonDown && await cache.match(VECTOR_TILEJSON_URL)) throw new Error('basemap down');
-    const response = await deps.fetch(VECTOR_TILEJSON_URL, { ...FRESH, signal: AbortSignal.any([signal, AbortSignal.timeout(TILEJSON_MS)]) });
+    const { fetch } = deps, response = await fetch(VECTOR_TILEJSON_URL, { ...FRESH, signal: AbortSignal.any([signal, AbortSignal.timeout(TILEJSON_MS)]) });
     if (!response.ok) throw new Error(`basemap ${response.status}`);
     tileJson = await response.json() as { tiles: string[] };
     fresh = true;
@@ -551,8 +547,8 @@ async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pa
   }
   const airspaceTiles = await loadAirspaceTiles(deps, cache, signal);
   // Stored under `assetKey`: a tile the device holds is not fetched again when the basemap host dates a new version.
-  // This pack's files only: OpenFreeMap takes each area as its own download (pack-assets.ts). Other packs fetch theirs on their own turn.
-  const needed = new Map(packAssets(pack.bounds, tileJson.tiles[0]!, deps.origin, airspaceTiles).map(asset => [assetKey(asset.url), asset]));
+  // This pack's files only: OpenFreeMap takes each area as its own download (assets.ts). Other packs fetch theirs on their own turn.
+  const needed = new Map(packAssets(pack.bounds, tileJson.tiles[0]!, deps, airspaceTiles).map(asset => [assetKey(asset.url), asset]));
   // Older builds stored vector tiles under dated URLs. They stay there.
   const stored = new Set((await cache.keys()).map(({ url }) => assetKey(url)));
   const basemap = [...needed].filter(([key]) => !isTerrain(key) && !stored.has(key));
@@ -585,7 +581,7 @@ async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pa
       }
     },
     async prune() {
-      await dropAssets(cache, await deps.store.getAll('packs'), deps.origin, tileJson.tiles[0], airspaceTiles);
+      await dropAssets(cache, await deps.store.getAll('packs'), deps, tileJson.tiles[0], airspaceTiles);
     }
   };
 }
@@ -768,7 +764,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     await save(current => current, {
       whole: !pointsMissed && !stale && !incomplete,
       map: true,
-      airspaceTag: AIRSPACE_TAG,
+      airspaceTag: deps.airspaceTag,
       siteVersion: SITE_TILES.version,
       checkedAt: checked,
       ...(hasRetained || unpromoted ? {} : { syncedAt: checked })
@@ -818,7 +814,7 @@ const putTileJson = (cache: Cache, tileJson: { tiles?: string[]; maxzoom?: numbe
  * Removes the pack `id`, and with `sweep` everything only it held. The sweep drops every run no pack lists, so beside a
  * download that is recording one it waits: the pack goes first, and the sweep, without an `id`, once the download ends.
  */
-export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches' | 'now' | 'origin'>, id?: string, sweep = true): Promise<void> {
+export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches' | 'now' | keyof PackSite>, id?: string, sweep = true): Promise<void> {
   if (id) await deps.store.delete('packs', id);
   try {
     if (!sweep) return;
@@ -832,7 +828,7 @@ export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches'
       const maxzoom = vectorZoom(packs);
       if (Number.isFinite(maxzoom) && tileJson.maxzoom !== maxzoom) await putTileJson(cache, tileJson, maxzoom).catch(() => {});
       const tiles = tileJson.tiles?.[0];
-      await dropAssets(cache, packs, deps.origin, tiles).catch(() => {});
+      await dropAssets(cache, packs, deps, tiles).catch(() => {});
     }
   } finally { announce(); }
 }

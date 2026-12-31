@@ -17,7 +17,7 @@ pnpm pack:size --center 46.65,8.0 --side-km 60 --launch-detail --pack-models --c
 The [pack planner](../../packages/client/src/client-pack-plan.ts) selects models
 and batches map requests for both the measurement and the app. The route
 report counts every day. Its capped and omitted columns reproduce the former
-240-pack limit. The [live planner](../../apps/preview/src/features/packs/pack-route.ts)
+240-pack limit. The [live planner](../../packages/packs/src/route.ts)
 limits both pack count and compressed bytes. It skips past days and can drop
 a short overnight interval to fit the next flying day. Compare the
 ordered block and day pairs for an uncapped run at its first hour, including

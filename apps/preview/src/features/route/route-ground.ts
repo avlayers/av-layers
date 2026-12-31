@@ -1,5 +1,5 @@
-import { DEM_PACK_ZOOM, DEM_TILE_SIZE as SIZE, DEM_TILES } from '../map/dem';
-import { decodeTerrarium } from '@av/client/terrain';
+import { DEM_PACK_ZOOM, DEM_TILES } from '@av/packs/sources';
+import { TERRAIN_TILE_SIZE as SIZE, decodeTerrarium } from '@av/client/terrain';
 import { lruGet, lruSet } from '../../platform/lru';
 import { lonNear } from '../map/mercator';
 import { pointAlong } from '@av/client/route/model';

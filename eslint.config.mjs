@@ -113,7 +113,7 @@ export default tseslint.config(
     rules: { 'av/layers': 'error' }
   },
   {
-    files: ['packages/{client,records,windgram,xc}/src/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
+    files: ['packages/{client,packs,records,windgram,xc}/src/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.ts'],
     rules: {
       'no-restricted-imports': ['error', {
@@ -155,16 +155,16 @@ export default tseslint.config(
     rules: { 'no-restricted-imports': ['error', { patterns: ['**/web/**', '@av/web'] }] }
   },
   {
-    // Features request URLs; only the service worker and the pack feature know where bytes are stored (docs/decisions/0006-service-worker.md).
+    // Features request URLs; only the service worker and the packs know where bytes are stored (docs/decisions/0006-service-worker.md).
     files: ['packages/**/*.{ts,tsx}', 'apps/{preview,web}/src/**/*.{ts,tsx}'],
-    ignores: ['apps/preview/src/sw/**', 'apps/preview/src/features/packs/**', 'apps/web/src/shell/{wipe,worker}.ts'],
+    ignores: ['packages/packs/src/**', 'apps/preview/src/sw/**', 'apps/preview/src/features/packs/**', 'apps/web/src/shell/{wipe,worker}.ts'],
     rules: {
       'no-restricted-globals': ['error', 'caches', 'indexedDB'],
       'no-restricted-properties': ['error', { object: 'navigator', property: 'serviceWorker' }, { object: 'navigator', property: 'storage' }]
     }
   },
   {
-    files: ['packages/client/src/**/*.ts'],
+    files: ['packages/{client,packs}/src/**/*.ts'],
     ignores: ['**/*.test.ts'],
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...COPY_RULES] }
   },

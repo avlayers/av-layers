@@ -12,6 +12,7 @@
   "dependencies": {
     "@av/client": "workspace:*",
     "@av/contracts": "workspace:*",
+    "@av/packs": "workspace:*",
     "@av/solar": "workspace:*",
     "@av/versions": "workspace:*",
     "@av/windgram": "workspace:*",
@@ -21,7 +22,6 @@
     "@luma.gl/core": "9.4.2",
     "@luma.gl/engine": "9.4.2",
     "@preact/signals": "2.11.4",
-    "idb": "8.0.4",
     "maplibre-gl": "6.16.0",
     "preact": "10.29.8",
     "uqr": "0.1.3",

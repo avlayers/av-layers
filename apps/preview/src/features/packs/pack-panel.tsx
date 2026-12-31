@@ -6,19 +6,20 @@ import type { ModelId } from '@av/contracts/publication';
 import { onPolicyChange, setSyncPolicy, syncPolicy } from './pack-policy';
 import { offlineRoute, ROUTE_PACK, type PackPanelModule, type PackSessionDeps, type PackState, type PackStatus } from '../../app/pack-wiring';
 import { apiBaseUrl } from '../../app/services';
-import { browserPacks } from './browser-packs';
+import { browserPacks, type BrowserPacks } from './browser-packs';
+import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
 import { modelLabel } from '../controls/topbar-model';
 import { iosBrowserTab, keepNoted } from './ios-keep';
 import { KeepNote } from './keep-note';
-import { inventory, MAX_EXTRA_POINTS } from './point-inventory';
-export { nearestHeld } from './point-inventory';
-import { pointKey, type PackPoint, type RouteDays, keptUntil, packAge, packCoverage, packMap, packRetained, packWhole, selectHeldBuilds, servedBuilds, type Pack } from './pack-store';
-import { packRouteDays } from './pack-route';
-import { coverage, covers, uncovered } from './pack-cover';
+import { inventory, MAX_EXTRA_POINTS } from '@av/packs/inventory';
+export { nearestHeld } from '@av/packs/inventory';
+import { pointKey, type PackPoint, type RouteDays, keptUntil, packAsOf, packCoverage, packMap, packRetained, packWhole, selectHeldBuilds, servedBuilds, type Pack } from '@av/packs/store';
+import { packRouteDays } from '@av/packs/route';
+import { coverage, covers, uncovered } from '@av/packs/cover';
 import { hasPacks } from './pack-flag';
-import { followsSaved, type PackEstimate, type Packs, type SavedPlaces } from './packs';
+import { followsSaved, type PackEstimate, type Packs, type PacksState, type SavedPlaces } from '@av/packs/session';
 import { decodeRoute } from '@av/client/route/model';
 import { autoDownload, canDetectWifi, online, type SyncPolicy } from '../../platform/network';
 import './packs.css';
@@ -82,7 +83,7 @@ const boxes = (rects: readonly (readonly [number, number, number, number])[]): G
 
 /** What the whole packs cover, as boxes that do not overlap: areas downloaded over each other shade once. A refresh leaves the shade: it holds a stored run throughout. */
 export const shade = (packs: readonly Pack[], now: number, served: ReadonlyMap<string, string> = servedBuilds(packs, now)): GeoJSON.FeatureCollection =>
-  boxes(coverage(packs.filter(pack => packWhole(pack, now, served)).map(pack => pack.bounds)));
+  boxes(coverage(packs.filter(pack => packWhole(pack, AIRSPACE_TAG, now, served)).map(pack => pack.bounds)));
 /** Boxes whose stored run the device draws: the served run, and a moved pack's previous box until the new area is filled. */
 export const heldBoxes = (packs: readonly Pack[], now: number, model?: string | null, served: ReadonlyMap<string, string> = servedBuilds(packs, now)): readonly (readonly [number, number, number, number])[] =>
   packs.flatMap(pack => { const box = packCoverage(pack, served, now, model); return box ? [box] : []; });
@@ -105,17 +106,23 @@ const formatCycle = (cycle: string): string | null => {
   return Number.isFinite(hour) ? `${String(hour).padStart(2, '0')}Z` : null;
 };
 
+/** `just now`, `12 min ago`, `3 h ago`, `2 d ago`. */
+export function agoText(at: number, now: number): string {
+  const minutes = Math.max(0, now - at) / 60_000;
+  return minutes < 1 ? 'just now' : `${minutes < 60 ? `${Math.floor(minutes)} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`} ago`;
+}
+
 /** How old what a pack holds is, whether its last forecast hour has passed, and whether any held run was retained. */
 const age = (pack: Pack, now: number): { text: string; past: boolean; retained: boolean; cycle: string | null } | null => {
-  const text = packAge(pack, now);
-  if (text === null) return null;
+  const at = packAsOf(pack);
+  if (at === null) return null;
   const held = pack.builds.filter(build => build.held);
   const retained = packRetained(pack);
   const oldestRetained = retained
     ? held.filter(build => build.retained).reduce((oldest, build) => ((build.heldAt ?? 0) < (oldest.heldAt ?? 0) ? build : oldest))
     : null;
   return {
-    text,
+    text: agoText(at, now),
     past: Math.max(...held.map(build => build.throughMs)) < now,
     retained,
     cycle: oldestRetained ? formatCycle(oldestRetained.cycle) : null
@@ -130,19 +137,19 @@ const facts = ({ bounds: [west, south, east, north] }: Pack): string => {
 
 /** Whether `pack` is whole in the run the device serves. */
 const ready = (pack: Pack, packs: readonly Pack[], now = Date.now(), served: ReadonlyMap<string, string> = servedBuilds(packs, now)): boolean =>
-  packWhole(pack, now, served);
+  packWhole(pack, AIRSPACE_TAG, now, served);
 /**
  * Whether a worker is active for this scope, which serves what is stored on the next load. Without one (a registration that
  * failed, or one still installing) nothing draws offline, so no area shows its check.
  */
 const shell = signal(false);
-const statusOf = (pack: Pack, state: Packs['state']['value'], now = Date.now(), served: ReadonlyMap<string, string> = servedBuilds(state.packs, now)): PackStatus =>
+const statusOf = (pack: Pack, state: PacksState, now = Date.now(), served: ReadonlyMap<string, string> = servedBuilds(state.packs, now)): PackStatus =>
   state.active?.id === pack.id ? 'active' : shell.value && ready(pack, state.packs, now, served) ? 'whole' : state.busy ? 'waiting' : 'stopped';
 /** The list's order: what is downloading, what waits, what stopped, then the newest area first. */
 const ORDER: readonly PackStatus[] = ['active', 'waiting', 'stopped', 'whole'];
-const listed = (packs: readonly Pack[], state: Packs['state']['value'], now = Date.now(), served: ReadonlyMap<string, string> = servedBuilds(state.packs, now)): Pack[] =>
+const listed = (packs: readonly Pack[], state: PacksState, now = Date.now(), served: ReadonlyMap<string, string> = servedBuilds(state.packs, now)): Pack[] =>
   [...packs].sort((a, b) => ORDER.indexOf(statusOf(a, state, now, served)) - ORDER.indexOf(statusOf(b, state, now, served)) || b.createdAt - a.createdAt);
-const percent = (active: NonNullable<Packs['state']['value']['active']>): string => `${active.total ? Math.floor(active.done / active.total * 100) : 0}%`;
+const percent = (active: NonNullable<PacksState['active']>): string => `${active.total ? Math.floor(active.done / active.total * 100) : 0}%`;
 
 /** Delete takes two presses on the same spot: the first arms it for `ARMED_MS`. */
 function DeleteButton({ name, onDelete }: { name: string; onDelete(): void }) {
@@ -168,7 +175,7 @@ export const fallbackCycle = (pack: Pack, packs: readonly Pack[], now: number, s
 
 /** A row's state, in the slot beside its name: the percent over a bar, a waiting mark, the age of what it holds, or retry. */
 export function RowState({ pack, state, onRetry, now = Date.now(), served, status }: {
-  pack: Pack; state: Packs['state']['value']; onRetry(): void; now?: number; status?: PackStatus; served?: ReadonlyMap<string, string>;
+  pack: Pack; state: PacksState; onRetry(): void; now?: number; status?: PackStatus; served?: ReadonlyMap<string, string>;
 }) {
   const resolvedServed = served ?? (status === undefined || status === 'stopped' ? servedBuilds(state.packs, now) : undefined);
   const resolvedStatus = status ?? statusOf(pack, state, now, resolvedServed);
@@ -205,7 +212,7 @@ export function RowState({ pack, state, onRetry, now = Date.now(), served, statu
 }
 
 /** A pack's state at its corner on the map, so each area says where it stands with the panel closed: percent, waiting, held, or retry. */
-function Mark({ pack, state, pending, now, served, place, onRetry }: { pack: Pack; state: Packs['state']['value']; pending: boolean; now: number; served: ReadonlyMap<string, string>; place(mark: HTMLElement): void; onRetry(): void }) {
+function Mark({ pack, state, pending, now, served, place, onRetry }: { pack: Pack; state: PacksState; pending: boolean; now: number; served: ReadonlyMap<string, string>; place(mark: HTMLElement): void; onRetry(): void }) {
   const status = pending ? 'waiting' : statusOf(pack, state, now, served), [west, south, east, north] = pack.bounds, at = `${west},${north},${east < west ? east + 360 : east},${south}`;
   // An area that follows a star or the route says so only while it is not whole: the Settings button's mark covers the rest.
   if (status === 'whole' && followsSaved(pack)) return null;
@@ -224,7 +231,7 @@ export const hasRoom = (size: Pick<PackEstimate, 'map' | 'weather' | 'headroom'>
   size === null || usage === null || quota === null || size.map + size.weather + size.headroom < quota - usage;
 
 /** Storage bar and persistence status inside the downloads popover. */
-export function StorageStatus({ usage, quota, persisted, failed }: Pick<Packs['state']['value'], 'usage' | 'quota' | 'persisted' | 'failed'>) {
+export function StorageStatus({ usage, quota, persisted, failed }: Pick<PacksState, 'usage' | 'quota' | 'persisted' | 'failed'>) {
   if (usage === null && persisted === null) return null;
   return (
     <div class="packs-storage" data-tone={failed === 'full' ? 'warn' : undefined}>
@@ -314,7 +321,7 @@ function FrameEstimate({ size, bounds, deps, stale, now }: { size: PackEstimate;
   );
 }
 
-function Windgrams({ packs, pack, pin, deps }: { packs: Packs; pack: Pack; pin: PackPoint; deps: PackSessionDeps }) {
+function Windgrams({ packs, pack, pin, deps }: { packs: BrowserPacks; pack: Pack; pin: PackPoint; deps: PackSessionDeps }) {
   const [rows, setRows] = useState<Awaited<ReturnType<typeof inventory>>>([]);
   const [size, setSize] = useState<number | null>(null);
   const [replace, setReplace] = useState('');
@@ -374,7 +381,7 @@ function Windgrams({ packs, pack, pin, deps }: { packs: Packs; pack: Pack; pin: 
   );
 }
 
-function Transfer({ packs, pack, download }: { packs: Packs; pack: Pack; download(id: string): void }) {
+function Transfer({ packs, pack, download }: { packs: BrowserPacks; pack: Pack; download(id: string): void }) {
   const connected = online.value;
   const [size, setSize] = useState<PackEstimate | null>(null);
   useEffect(() => {
@@ -394,7 +401,7 @@ function Transfer({ packs, pack, download }: { packs: Packs; pack: Pack; downloa
 }
 
 function Panel({ packs, tab, pin, deps, onPolicy, bounds, bytes, stale, kept, listOpen, picked, clock, onFrame, onDownload, onClose, onFly, onRetry, onDelete }: {
-  packs: Packs; tab: boolean; bounds: Signal<GeographicBounds | null>; bytes: Signal<Size | null>; stale: Signal<boolean>; kept: Signal<Kept | null>; listOpen: Signal<boolean>; picked: Signal<string | null>; clock: Signal<number>;
+  packs: BrowserPacks; tab: boolean; bounds: Signal<GeographicBounds | null>; bytes: Signal<Size | null>; stale: Signal<boolean>; kept: Signal<Kept | null>; listOpen: Signal<boolean>; picked: Signal<string | null>; clock: Signal<number>;
   pin: Signal<PackPoint | null>; deps: PackSessionDeps;
   onPolicy(): void; onFrame(): void; onDownload(): void; onClose(): void; onFly(pack: Pack): void; onRetry(id?: string): void; onDelete(pack: Pack): void;
 }) {

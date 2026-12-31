@@ -31,7 +31,7 @@ function apiPreconnect(base: string | undefined) {
   };
 }
 
-/** Preconnect to the basemap host (features/map/basemap.ts). Optional satellite tiles stay idle until toggled on. */
+/** Preconnect to the basemap host (packages/packs/src/sources.ts). Optional satellite tiles stay idle until toggled on. */
 function basemapPreconnect(): Plugin {
   return {
     name: 'basemap-preconnect',
@@ -49,8 +49,8 @@ function externalOrigin(url: string | undefined): string | null {
 /**
  * The site's Content-Security-Policy, added to `/*` in the built `_headers` (Cloudflare Pages), the launch Pages
  * Function (`launch-worker.ts`), and `vite preview`, so the smoke run reads the app under it. It names the API origin
- * the build reads (`AV_API_BASE`, the app's same localhost fallback), the basemap hosts in features/map (basemap.ts,
- * dem.ts; OpenFreeMap's tile index names its tile host at runtime), any external `VITE_SATELLITE_TILES` proxy origin,
+ * the build reads (`AV_API_BASE`, the app's same localhost fallback), the basemap hosts in packages/packs/src/sources.ts
+ * (OpenFreeMap's tile index names its tile host at runtime), any external `VITE_SATELLITE_TILES` proxy origin,
  * and Cloudflare Web Analytics (`static.cloudflareinsights.com` script, `cloudflareinsights.com` beacon).
  * @internal
  */

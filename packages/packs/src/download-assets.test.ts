@@ -2,18 +2,17 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { A, API, BOUNDS, cacheStorage, createPackNetwork, live, NOW } from '~tests/pack-download-fixture';
-import { GLYPHS_URL, SPRITE_URL, VECTOR_TILEJSON_URL } from '../map/basemap';
-import { DEM_TILE_SIZE, isTerrain } from '../map/dem';
+import { GLYPHS_URL, SPRITE_URL, VECTOR_TILEJSON_URL, isTerrain } from './sources';
+import { TERRAIN_TILE_SIZE as DEM_TILE_SIZE } from '@av/client/terrain';
 import { tileKey as airspaceTileKey } from '@av/contracts/airspace';
 import { SITE_TILES } from '@av/client/site-version';
-import { estimateAssetBytes, packAssetUrls, terrainUrls, vectorMaxZoom } from './pack-assets';
-import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
-import { ASSET_CACHE, heldBuilds, openPackStore, packMap, PackQuotaError, packWhole, type PackStore } from './pack-store';
+import { estimateAssetBytes, packAssetUrls, terrainUrls, vectorMaxZoom } from './assets';
+import { createPack, deletePack, syncPack, type PackDownloadDeps } from './download';
+import { ASSET_CACHE, heldBuilds, openPackStore, packMap, PackQuotaError, packWhole, type PackStore } from './store';
 
-vi.mock('../../app/services', () => ({ get apiBaseUrl() { return API; } }));
-const airspaceRelease = vi.hoisted(() => ({ tag: '' }));
+const airspaceRelease = { tag: '' };
+const site = () => ({ origin: 'https://app.test', airspaceTag: airspaceRelease.tag });
 const siteRelease = vi.hoisted(() => ({ version: '' }));
-vi.mock('../airspace/airspace-release', () => ({ get AIRSPACE_TAG() { return airspaceRelease.tag; }, AIRSPACE_MIN_ZOOM: 7 }));
 vi.mock('@av/client/site-version', async () => {
   const actual = await vi.importActual<typeof import('@av/client/site-version')>('@av/client/site-version');
   siteRelease.version = actual.SITE_TILES.version;
@@ -23,7 +22,7 @@ const INITIAL_SITE_VERSION = SITE_TILES.version;
 
 const network = createPackNetwork(VECTOR_TILEJSON_URL);
 let db: PackStore;
-// Chunks stored raw: deflate belongs to pack-store.test and the resume case in pack-download-forecast.
+// Chunks stored raw: deflate belongs to store.test and the resume case in download-forecast.
 beforeEach(async () => {
   vi.stubGlobal('CompressionStream', undefined);
   // The fake host sends 'asset' for each valid tile. Exercise the real shape and opacity checks.
@@ -51,7 +50,7 @@ beforeEach(async () => {
   db = await openPackStore();
 });
 afterEach(async () => { airspaceRelease.tag = ''; siteRelease.version = INITIAL_SITE_VERSION; db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
-const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW, busyMs: 0 });
+const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, ...site(), store: db, caches, fetch: fetchImpl, now: () => NOW, busyMs: 0 });
 
 it('deletes a pack with everything it held, and reports a full device', async () => {
   const env = deps(network({ buildId: A }).fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
@@ -70,7 +69,7 @@ it('asks the basemap host for the area it syncs, and leaves another area\'s tile
   await createPack(db, { id: 'far', name: 'Far', bounds: [9, 45, 10, 46] }, NOW);
   const near = await createPack(db, { id: 'near', name: 'Near', bounds: BOUNDS }, NOW);
   await syncPack(env, near.id, live);
-  expect(tiles(net.seen).sort()).toEqual(tiles(packAssetUrls(BOUNDS, 'https://tiles.test/v1/{z}/{x}/{y}.pbf', 'https://app.test')).sort());
+  expect(tiles(net.seen).sort()).toEqual(tiles(packAssetUrls(BOUNDS, 'https://tiles.test/v1/{z}/{x}/{y}.pbf', site())).sort());
 });
 
 it('frees the map of a deleted area at once, and keeps what the other area shares', async () => {
@@ -119,7 +118,7 @@ it('downloads the basemap beside the forecasts, and holds both when the terrain 
   expect([...(await heldBuilds(db, NOW)).builds.values()].map(build => build.held)).toEqual([true]);
   expect((await db.get('packs', pack.id))?.whole).toBeFalsy();
   // Nor does it read as whole: the forecasts are held, the area is not done.
-  expect(packWhole((await db.get('packs', pack.id))!, NOW)).toBe(false);
+  expect(packWhole((await db.get('packs', pack.id))!, airspaceRelease.tag, NOW)).toBe(false);
   expect(packMap((await db.get('packs', pack.id))!)).toBe(false);
   // The terrain arrives: the map is held.
   const whole = await syncPack(deps(network({ buildId: A }).fetchImpl, env.caches), pack.id, live);
@@ -130,7 +129,7 @@ it('repairs only damaged terrain, including a changed body behind valid headers'
   const net = network({ buildId: A }), env = deps(net.fetchImpl);
   const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
   const cache = await env.caches.open(ASSET_CACHE);
-  const [good, small, translucentTile, broken, brokenType, brokenEncoding, brokenData] = packAssetUrls(BOUNDS, '', env.origin).filter(isTerrain);
+  const [good, small, translucentTile, broken, brokenType, brokenEncoding, brokenData] = packAssetUrls(BOUNDS, '', env).filter(isTerrain);
   await cache.put(good!, new Response('asset'));
   await cache.put(small!, new Response('small'));
   await cache.put(translucentTile!, new Response('translucent'));
@@ -158,7 +157,7 @@ it('repairs only damaged terrain, including a changed body behind valid headers'
 });
 
 it('rejects corrupt new terrain, keeps damaged entries retryable across a sparse answer and restores the pack', async () => {
-  const net = network({ buildId: A }), tile = packAssetUrls(BOUNDS, '', 'https://app.test').find(isTerrain)!;
+  const net = network({ buildId: A }), tile = packAssetUrls(BOUNDS, '', site()).find(isTerrain)!;
   let invalid = true, reads = 0;
   const env = deps(async (input, init) => {
     if (invalid && String(input).startsWith(tile)) { reads++; return new Response('wrong'); }
@@ -235,7 +234,7 @@ it('keeps the old bytes on quota failure and lets a shared pack recover the same
 });
 
 it.each([false, true])('stops after one successful response if the device cannot decode it (repair %s)', async repair => {
-  const net = network({ buildId: A }), tile = packAssetUrls(BOUNDS, '', 'https://app.test').find(isTerrain)!;
+  const net = network({ buildId: A }), tile = packAssetUrls(BOUNDS, '', site()).find(isTerrain)!;
   const reads: string[] = [];
   const env = deps(async (input, init) => {
     if (String(input).startsWith(tile)) { reads.push(String(input)); return new Response('device'); }
@@ -319,7 +318,7 @@ it('keeps the map when its host dates a new version, counts tiles stored under a
 
 it('includes both edges of each complete basemap level at the antimeridian', () => {
   const seam = [179.99, 0, -179.99, 0.001] as const;
-  const tiles = packAssetUrls(seam, 'https://tiles.test/{z}/{x}/{y}', 'https://app.test')
+  const tiles = packAssetUrls(seam, 'https://tiles.test/{z}/{x}/{y}', site())
     .filter(url => url.startsWith('https://tiles.test/'));
   expect(tiles[0]).toBe('https://tiles.test/0/0/0');
   expect(tiles.slice(-4)).toEqual([
@@ -360,7 +359,7 @@ it('restores stored basemap maxzoom in ASSET_CACHE when a wide pack is deleted',
 });
 
 it('fails pack completion on 404 or 204 for required site and sprite assets and recovers on resync', async () => {
-  const siteUrls = packAssetUrls(BOUNDS, 'https://tiles.test/v1/{z}/{x}/{y}.pbf', 'https://app.test')
+  const siteUrls = packAssetUrls(BOUNDS, 'https://tiles.test/v1/{z}/{x}/{y}.pbf', site())
     .filter(url => url.startsWith(`https://app.test/sites/${SITE_TILES.version}/`));
   const siteTile = siteUrls.find(url => !url.endsWith('/index.json'))!;
   const siteIndex = `https://app.test/sites/${SITE_TILES.version}/index.json`;
@@ -377,7 +376,7 @@ it('fails pack completion on 404 or 204 for required site and sprite assets and 
     await expect(syncPack(deps(failing.fetchImpl, caches), pack.id, live)).rejects.toThrow(`${status}`);
     const incomplete = (await db.get('packs', pack.id))!;
     expect(incomplete.whole).toBe(false);
-    expect(packWhole(incomplete, NOW)).toBe(false);
+    expect(packWhole(incomplete, airspaceRelease.tag, NOW)).toBe(false);
     expect(packMap(incomplete)).toBe(false);
     expect(caches.stores.get(ASSET_CACHE)?.has(missingUrl)).toBe(false);
 
@@ -385,7 +384,7 @@ it('fails pack completion on 404 or 204 for required site and sprite assets and 
     const recovered = network({ buildId: A });
     const done = await syncPack(deps(recovered.fetchImpl, caches), pack.id, live);
     expect(done.whole).toBe(true);
-    expect(packWhole(done, NOW)).toBe(true);
+    expect(packWhole(done, airspaceRelease.tag, NOW)).toBe(true);
     expect(packMap(done)).toBe(true);
     expect(recovered.seen).toContain(missingUrl);
     expect(caches.stores.get(ASSET_CACHE)?.has(missingUrl)).toBe(true);
@@ -406,7 +405,7 @@ it('filters airspace tiles by tiles.json, fails on 404 for listed airspace asset
   const pack = await createPack(db, { id: 'airspace', name: 'Alps', bounds: BOUNDS }, NOW);
   const missingIndex = network({ buildId: A, status: url => url === indexUrl ? 404 : undefined });
   await expect(syncPack(deps(missingIndex.fetchImpl, caches), pack.id, live)).rejects.toThrow('404');
-  expect(packWhole((await db.get('packs', pack.id))!, NOW)).toBe(false);
+  expect(packWhole((await db.get('packs', pack.id))!, airspaceRelease.tag, NOW)).toBe(false);
   expect(packMap((await db.get('packs', pack.id))!)).toBe(false);
   expect(missingIndex.seen).not.toContain(listedUrl);
   expect(missingIndex.seen).not.toContain(unlistedUrl);
@@ -429,7 +428,7 @@ it('filters airspace tiles by tiles.json, fails on 404 for listed airspace asset
   await expect(syncPack(deps(missingTile.fetchImpl, caches), pack.id, live)).rejects.toThrow('404');
   const incomplete = (await db.get('packs', pack.id))!;
   expect(incomplete.whole).toBe(false);
-  expect(packWhole(incomplete, NOW)).toBe(false);
+  expect(packWhole(incomplete, airspaceRelease.tag, NOW)).toBe(false);
   expect(packMap(incomplete)).toBe(false);
   expect(missingTile.seen).toContain(indexUrl);
   expect(missingTile.seen).toContain(listedUrl);
@@ -441,7 +440,7 @@ it('filters airspace tiles by tiles.json, fails on 404 for listed airspace asset
   const recovered = withIndex();
   const done = await syncPack(deps(recovered.fetchImpl, caches), pack.id, live);
   expect(done.whole).toBe(true);
-  expect(packWhole(done, NOW)).toBe(true);
+  expect(packWhole(done, airspaceRelease.tag, NOW)).toBe(true);
   expect(packMap(done)).toBe(true);
   expect(recovered.seen).toContain(listedUrl);
   expect(recovered.seen).not.toContain(indexUrl);
@@ -461,7 +460,7 @@ it('allows 404 and 204 on open-sea vector, terrain, and glyph assets while skipp
   const listedKeys = [airspaceTileKey(66, 45)];
   const glyphSample = GLYPHS_URL.replace('{fontstack}', encodeURIComponent('Noto Sans Regular')).replace('{range}', '1024-1279');
 
-  const urls = packAssetUrls(BOUNDS, 'https://tiles.test/v1/{z}/{x}/{y}.pbf', 'https://app.test');
+  const urls = packAssetUrls(BOUNDS, 'https://tiles.test/v1/{z}/{x}/{y}.pbf', site());
   const vector404 = urls.find(url => url.startsWith('https://tiles.test/v1/13/'))!;
   const vector204 = urls.find(url => url.startsWith('https://tiles.test/v1/13/') && url !== vector404)!;
   const terrain404 = urls.find(isTerrain)!;
@@ -490,7 +489,7 @@ it('allows 404 and 204 on open-sea vector, terrain, and glyph assets while skipp
   expect(caches.stores.get(ASSET_CACHE)?.has(terrain404)).toBe(false);
   expect(caches.stores.get(ASSET_CACHE)?.has(glyphSample)).toBe(false);
 
-  // When AIRSPACE_TAG is empty, zero airspace URLs are requested.
+  // Without an airspace release, zero airspace URLs are requested.
   airspaceRelease.tag = '';
   const noAirspaceNet = network({ buildId: A });
   const noAirspacePack = await createPack(db, { id: 'no-airspace', name: 'Alps', bounds: BOUNDS }, NOW);
@@ -499,7 +498,7 @@ it('allows 404 and 204 on open-sea vector, terrain, and glyph assets while skipp
   expect(noAirspaceNet.seen.some(url => url.includes('/airspace/'))).toBe(false);
 });
 
-it('re-fetches airspace assets on AIRSPACE_TAG change, preserves old cache on failed replacement, and prunes old cache after success', async () => {
+it('re-fetches airspace assets when the airspace release changes, preserves old cache on failed replacement, and prunes old cache after success', async () => {
   const tagV1 = 'airspace-2026-12-14-7';
   const tagV2 = 'airspace-2026-12-20-1';
   const listedKeys = [airspaceTileKey(66, 45)];
@@ -527,20 +526,20 @@ it('re-fetches airspace assets on AIRSPACE_TAG change, preserves old cache on fa
   const initial = await syncPack(deps(withAirspace().fetchImpl, caches), pack.id, live);
   expect(initial.airspaceTag).toBe(tagV1);
   expect(initial.siteVersion).toBe(INITIAL_SITE_VERSION);
-  expect(packWhole(initial, NOW)).toBe(true);
+  expect(packWhole(initial, airspaceRelease.tag, NOW)).toBe(true);
   expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(true);
   expect(caches.stores.get(ASSET_CACHE)?.has(v1Tile)).toBe(true);
 
-  // Shell upgrades to a new AIRSPACE_TAG: stored pack is immediately no longer whole.
+  // Shell upgrades to a new airspace release: stored pack is immediately no longer whole.
   airspaceRelease.tag = tagV2;
-  expect(packWhole(initial, NOW)).toBe(false);
+  expect(packWhole(initial, airspaceRelease.tag, NOW)).toBe(false);
 
   // Failed replacement (new tile 404): rejects, pack stays not whole, and v1 assets remain in ASSET_CACHE.
   const failed = withAirspace(url => url === v2Tile ? 404 : undefined);
   await expect(syncPack(deps(failed.fetchImpl, caches), pack.id, live)).rejects.toThrow('404');
   const afterFail = (await db.get('packs', pack.id))!;
   expect(afterFail.airspaceTag).toBe(tagV1);
-  expect(packWhole(afterFail, NOW)).toBe(false);
+  expect(packWhole(afterFail, airspaceRelease.tag, NOW)).toBe(false);
   expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(true);
   expect(caches.stores.get(ASSET_CACHE)?.has(v1Tile)).toBe(true);
 
@@ -548,27 +547,27 @@ it('re-fetches airspace assets on AIRSPACE_TAG change, preserves old cache on fa
   const upgradedNet = withAirspace();
   const upgraded = await syncPack(deps(upgradedNet.fetchImpl, caches), pack.id, live);
   expect(upgraded.airspaceTag).toBe(tagV2);
-  expect(packWhole(upgraded, NOW)).toBe(true);
+  expect(packWhole(upgraded, airspaceRelease.tag, NOW)).toBe(true);
   expect(upgradedNet.seen).toContain(v2Tile);
   expect(caches.stores.get(ASSET_CACHE)?.has(v2Index)).toBe(true);
   expect(caches.stores.get(ASSET_CACHE)?.has(v2Tile)).toBe(true);
   expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(false);
   expect(caches.stores.get(ASSET_CACHE)?.has(v1Tile)).toBe(false);
 
-  // Switching to empty AIRSPACE_TAG invalidates readiness, syncs without airspace requests, and prunes v2 assets.
+  // Switching to no airspace release invalidates readiness, syncs without airspace requests, and prunes v2 assets.
   airspaceRelease.tag = '';
-  expect(packWhole(upgraded, NOW)).toBe(false);
+  expect(packWhole(upgraded, airspaceRelease.tag, NOW)).toBe(false);
   const emptyNet = withAirspace();
   const cleared = await syncPack(deps(emptyNet.fetchImpl, caches), pack.id, live);
   expect(cleared.airspaceTag).toBe('');
-  expect(packWhole(cleared, NOW)).toBe(true);
+  expect(packWhole(cleared, airspaceRelease.tag, NOW)).toBe(true);
   expect(emptyNet.seen.some(url => url.includes('/airspace/'))).toBe(false);
   expect(caches.stores.get(ASSET_CACHE)?.has(v2Index)).toBe(false);
   expect(caches.stores.get(ASSET_CACHE)?.has(v2Tile)).toBe(false);
 });
 
 it('re-fetches site assets on SITE_TILES.version change and preserves old cache on failed replacement', async () => {
-  const siteV1Urls = packAssetUrls(BOUNDS, 'https://tiles.test/v1/{z}/{x}/{y}.pbf', 'https://app.test')
+  const siteV1Urls = packAssetUrls(BOUNDS, 'https://tiles.test/v1/{z}/{x}/{y}.pbf', site())
     .filter(url => url.startsWith(`https://app.test/sites/${INITIAL_SITE_VERSION}/`));
   const v1Index = `https://app.test/sites/${INITIAL_SITE_VERSION}/index.json`;
   const v1Tile = siteV1Urls.find(url => !url.endsWith('/index.json'))!;
@@ -578,7 +577,7 @@ it('re-fetches site assets on SITE_TILES.version change and preserves old cache 
   const initial = await syncPack(deps(network({ buildId: A }).fetchImpl, caches), pack.id, live);
   expect(initial.siteVersion).toBe(INITIAL_SITE_VERSION);
   expect(initial.airspaceTag).toBe('');
-  expect(packWhole(initial, NOW)).toBe(true);
+  expect(packWhole(initial, airspaceRelease.tag, NOW)).toBe(true);
   expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(true);
   expect(caches.stores.get(ASSET_CACHE)?.has(v1Tile)).toBe(true);
 
@@ -586,14 +585,14 @@ it('re-fetches site assets on SITE_TILES.version change and preserves old cache 
   siteRelease.version = 'site-v2-next';
   const v2Index = 'https://app.test/sites/site-v2-next/index.json';
   const v2Tile = v1Tile.replace(INITIAL_SITE_VERSION, 'site-v2-next');
-  expect(packWhole(initial, NOW)).toBe(false);
+  expect(packWhole(initial, airspaceRelease.tag, NOW)).toBe(false);
 
   // Failed replacement (new site index 404): rejects, pack stays not whole, and v1 site assets stay cached.
   const failed = network({ buildId: A, status: url => url === v2Index ? 404 : undefined });
   await expect(syncPack(deps(failed.fetchImpl, caches), pack.id, live)).rejects.toThrow('404');
   const afterFail = (await db.get('packs', pack.id))!;
   expect(afterFail.siteVersion).toBe(INITIAL_SITE_VERSION);
-  expect(packWhole(afterFail, NOW)).toBe(false);
+  expect(packWhole(afterFail, airspaceRelease.tag, NOW)).toBe(false);
   expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(true);
   expect(caches.stores.get(ASSET_CACHE)?.has(v1Tile)).toBe(true);
 
@@ -603,7 +602,7 @@ it('re-fetches site assets on SITE_TILES.version change and preserves old cache 
   const upgradedNet = network({ buildId: A });
   const upgraded = await syncPack(deps(upgradedNet.fetchImpl, caches), pack.id, live);
   expect(upgraded.siteVersion).toBe('site-v2-next');
-  expect(packWhole(upgraded, NOW)).toBe(true);
+  expect(packWhole(upgraded, airspaceRelease.tag, NOW)).toBe(true);
   expect(upgradedNet.seen).toContain(v2Index);
   expect(caches.stores.get(ASSET_CACHE)?.has(v2Index)).toBe(true);
   expect(caches.stores.get(ASSET_CACHE)?.has(v2Tile)).toBe(true);
@@ -640,19 +639,19 @@ it('keeps old generation assets in ASSET_CACHE while another pack has not yet up
 });
 
 it('estimates static assets including airspace, sites, fonts, and sprites, and dedupes cached assets', () => {
-  const origin = 'https://app.test', template = 'https://tiles.test/v1/{z}/{x}/{y}.pbf';
-  const withoutAirspace = estimateAssetBytes(BOUNDS, { origin, vectorTemplate: template });
+  const template = 'https://tiles.test/v1/{z}/{x}/{y}.pbf';
+  const withoutAirspace = estimateAssetBytes(BOUNDS, site(), { vectorTemplate: template });
   airspaceRelease.tag = 'airspace-v1';
-  const withAirspace = estimateAssetBytes(BOUNDS, { origin, vectorTemplate: template });
+  const withAirspace = estimateAssetBytes(BOUNDS, site(), { vectorTemplate: template });
   expect(withAirspace).toBeGreaterThan(withoutAirspace);
 
   // Caching all assets for the area reduces the incremental estimate to zero.
-  const allUrls = packAssetUrls(BOUNDS, template, origin);
-  expect(estimateAssetBytes(BOUNDS, { cached: new Set(allUrls), origin, vectorTemplate: template })).toBe(0);
+  const allUrls = packAssetUrls(BOUNDS, template, site());
+  expect(estimateAssetBytes(BOUNDS, site(), { cached: new Set(allUrls), vectorTemplate: template })).toBe(0);
 
   // Caching only shared assets (sites index, airspace index, fonts, sprites) still leaves tiles to download.
   const sharedOnly = new Set(allUrls.filter(url => url.includes('/index.json') || url.includes('/tiles.json') || url.includes('/fonts/') || url.includes('/sprites/')));
-  const delta = estimateAssetBytes(BOUNDS, { cached: sharedOnly, origin, vectorTemplate: template });
+  const delta = estimateAssetBytes(BOUNDS, site(), { cached: sharedOnly, vectorTemplate: template });
   expect(delta).toBeGreaterThan(0);
   expect(delta).toBeLessThan(withAirspace);
 });

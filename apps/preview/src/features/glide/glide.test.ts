@@ -9,7 +9,7 @@ import { launchHours } from './glide-hours';
 import { glideMap } from './glide-map';
 import { loadTerrain } from './glide-terrain';
 import { metresPerPixel } from '../map/mercator';
-import { DEM_TILE_SIZE as TILE } from '../map/dem';
+import { TERRAIN_TILE_SIZE as TILE } from '@av/client/terrain';
 
 vi.mock('./glide-map', () => ({
   glideMap: vi.fn(() => ({

@@ -35,6 +35,9 @@ export const layoutOf = (manifest: ReturnType<typeof manifestOf>): FrameLayout =
   };
 };
 
+/** Settings of an app that keeps none. */
+export const NO_SETTINGS = { read: () => null, write: () => {} };
+
 /** `caches` held in memory. */
 export function cacheStorage() {
   const stores = new Map<string, Map<string, Response>>();

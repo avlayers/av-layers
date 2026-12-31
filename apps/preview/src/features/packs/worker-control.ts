@@ -1,4 +1,6 @@
-import { flagPacks, SHELL_CACHE, SHOWN_MS } from './pack-shell';
+import { PACKS_KEY } from '@av/versions';
+import { writeStored } from '../../platform/storage';
+import { SHELL_CACHE, SHOWN_MS } from './pack-shell';
 
 interface Opening { activate(worker: ServiceWorker): void; reload(): void }
 
@@ -69,6 +71,6 @@ export async function ensureWorker(): Promise<void> {
     return;
   }
   // Switched off: the worker deletes what it stored; the page forgets its packs and removes the worker too.
-  flagPacks(false);
+  writeStored(PACKS_KEY, null);
   await removeWorker();
 }

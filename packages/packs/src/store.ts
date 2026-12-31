@@ -1,10 +1,9 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { PointFrame } from '@av/client';
 import { expireDecisions, mergeDecision, type Decision, type Decisions } from '@av/client/rollback';
-import type { Site } from '../sites/site-catalog';
+import type { Site } from '@av/client/sites';
 import type { GeographicBounds } from '@av/contracts/geometry';
-import { MISS_HEADER } from '../../platform/discovery';
-import { AIRSPACE_TAG } from '../airspace/airspace-release';
+import { MISS_HEADER } from './reply';
 import { SITE_TILES } from '@av/client/site-version';
 
 /** Forecast chunk, route-block, and point classes whose absence leaves a stored build incomplete. */
@@ -145,24 +144,22 @@ const buildStoredAt = (build: PackBuild, fallback: number): number => {
 };
 
 /**
- * How old what a pack holds is, as the list says it (`just now`, `12 min ago`, `3 h ago`, `2 d ago`).
- * When any held run was retained because its model was unavailable, reports the oldest retained run's age
- * instead of the last check time; otherwise uses the later of `syncedAt` and the newest held run, or `createdAt`
- * for older records. Null when it holds no run.
+ * When what a pack holds was last known current. When any held run was retained because its model was unavailable,
+ * the oldest retained run's time instead of the last check; otherwise the later of `syncedAt` and the newest held run,
+ * or `createdAt` for older records. Null when it holds no run.
  */
-export function packAge(pack: Pick<Pack, 'syncedAt' | 'createdAt' | 'builds'>, now: number): string | null {
+export function packAsOf(pack: Pick<Pack, 'syncedAt' | 'createdAt' | 'builds'>): number | null {
   const held = pack.builds.filter(build => build.held);
   if (!held.length) return null;
   const retained = held.filter(build => build.retained);
-  const reference = retained.length
+  return retained.length
     ? Math.min(...retained.map(build => buildStoredAt(build, pack.createdAt)))
     : (Math.max(pack.syncedAt ?? 0, ...held.map(build => build.heldAt ?? 0)) || pack.createdAt);
-  const minutes = Math.max(0, now - reference) / 60_000;
-  return minutes < 1 ? 'just now' : `${minutes < 60 ? `${Math.floor(minutes)} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`} ago`;
 }
-/** Whether the pack's stored airspace and site asset generations match the current shell. */
-export const packAssetsCurrent = (pack: Pick<Pack, 'airspaceTag' | 'siteVersion'>): boolean =>
-  (pack.airspaceTag ?? '') === AIRSPACE_TAG && pack.siteVersion === SITE_TILES.version;
+
+/** Whether the pack's stored airspace and site asset generations match the current shell, which serves `airspaceTag`. */
+export const packAssetsCurrent = (pack: Pick<Pack, 'airspaceTag' | 'siteVersion'>, airspaceTag: string): boolean =>
+  (pack.airspaceTag ?? '') === airspaceTag && pack.siteVersion === SITE_TILES.version;
 
 /** An intact forecast stays useful when a newer shell calls for fresh map assets. */
 export const packHeld = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: number): boolean =>
@@ -175,8 +172,8 @@ export const packHeld = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: nu
  * With `served` (`servedBuilds`), the run it draws must also be the one the device serves of each of its models: an area
  * framed while the others hold an older run waits until they catch up.
  */
-export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds' | 'airspaceTag' | 'siteVersion'>, now: number, served?: ReadonlyMap<string, string>): boolean =>
-  packAssetsCurrent(pack) && packHeld(pack, now)
+export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds' | 'airspaceTag' | 'siteVersion'>, airspaceTag: string, now: number, served?: ReadonlyMap<string, string>): boolean =>
+  packAssetsCurrent(pack, airspaceTag) && packHeld(pack, now)
   && (!served || pack.builds.every(build => !live(build, now) || pack.builds.some(other => other.buildId === served.get(build.model) && live(other, now))));
 
 /** Whether `pack` holds a later run than the one `served` names: the map is still drawing the earlier run, which fills `covered`. */

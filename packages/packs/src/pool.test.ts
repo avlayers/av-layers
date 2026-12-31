@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { pool } from './pack-pool';
+import { pool } from './pool';
 
 /**
  * Runs `count` items through a pool of 6 to 16 lanes, from `start` when given, on a clock the items move: each takes `latency(time, running)` ms.

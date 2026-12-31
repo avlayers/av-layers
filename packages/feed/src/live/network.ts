@@ -15,7 +15,7 @@ export const isUnsent = (error: unknown): boolean =>
   error instanceof Error &&
   (error.name === 'AbortError' || /queue is full/.test(error.message) || isUnsent(error.cause));
 
-/** Set by the service worker (apps/preview/src/platform/discovery.ts): the phone has the answer, or neither the phone nor the server. */
+/** Set by the service worker (packages/packs/src/reply.ts): the phone has the answer, or neither the phone nor the server. */
 const STORED_HEADER = 'x-av-device';
 const MISS_HEADER = 'x-av-miss';
 /** Its answer for terrain that neither the phone nor the server has. The answer of a server has headers. */

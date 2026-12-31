@@ -1,7 +1,11 @@
-/** Mapterhorn Terrarium tiles: the basemap's relief, and the route profile's ground. Apart from the basemap, so the service worker reads them alone. */
+/** The map files a pack stores. The map draws from the same addresses, so what a pack holds answers it. */
+export const VECTOR_TILEJSON_URL = 'https://tiles.openfreemap.org/planet';
+export const GLYPHS_URL = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
+export const SPRITE_URL = 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm';
+
+/** Mapterhorn Terrarium tiles: the basemap's relief, and the route profile's ground. */
 const ROOT = 'https://tiles.mapterhorn.com/';
 export const DEM_TILES = [`${ROOT}{z}/{x}/{y}.webp`];
-export { TERRAIN_TILE_SIZE as DEM_TILE_SIZE } from '@av/client/terrain';
 /** The finest terrain a pack holds and the route profile reads, so both work offline. Each zoom deeper quadruples a pack's terrain. */
 export const DEM_PACK_ZOOM = 10;
 

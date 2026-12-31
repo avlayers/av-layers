@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { weatherContourBeforeId } from '../sky/sky-layer-order';
 import { AirspaceChannel } from './airspace-channel';
 import { airspaceFailedIn, strongFloorM } from './airspace-layer';
-import { DEM_TILE_SIZE } from '../map/dem';
+import { TERRAIN_TILE_SIZE as DEM_TILE_SIZE } from '@av/client/terrain';
 import * as terrain from '@av/client/terrain';
 import * as connection from '../../platform/connection';
 import type { ChannelView } from '../../channels/channel';

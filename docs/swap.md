@@ -82,8 +82,9 @@ has the same links on a phone and a desktop, and the steps for each question of 
 
 ## Before the swap
 
-- [ ] Downloads in v2 ([#1696](https://github.com/avlayers/av-layers/issues/1696)): move
-      the offline areas of v1 into a package. Until then v2 only reads areas saved in v1.
+- [ ] Downloads in v2 ([#1696](https://github.com/avlayers/av-layers/issues/1696)): the
+      controls, over [`@av/packs`](../packages/packs/README.md). Until then v2 only reads areas
+      saved in v1.
 - [ ] A week of use on an iPhone and an Android phone: 3D view, dragging the time over
       several days, the installed app
       ([#1583](https://github.com/avlayers/av-layers/issues/1583)).

@@ -6,6 +6,7 @@ import { useComputed } from '@preact/signals';
 import { type ComponentType } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { register } from '../../app/dismiss-stack';
+import { apiBaseUrl } from '../../app/services';
 import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
@@ -22,7 +23,7 @@ import { pointHourFrame, PointSky } from './point-weather';
 import { buildAmbientHorizonSeries, resolveAmbientPlayhead } from './point-wind-model';
 import { aboveLaunch, AirspaceBox, AirspaceNearbyBadge, assessedHourPresentation, cardHour, cardWeekday, EdgeBadge, hazardCue, modelGround, roseLabel, Ceiling, ShearBadge, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
-const loadHeld = () => import('../packs/held-parent').then(m => m.fromPack);
+const loadHeld = () => import('@av/packs/parent').then(m => m.fromPack(apiBaseUrl));
 
 export { cardHour, cardWeekday, roseLabel, Verdict };
 

@@ -2,7 +2,7 @@ import { boundsOverlap, type GeographicBounds } from '@av/contracts/geometry';
 import type { projectClientManifest } from '@av/contracts/manifest-client';
 import { xcTileBounds } from '@av/contracts/xc-file';
 import { decodeValidatedXcTile } from '@av/client/xc';
-import { pool } from './pack-pool';
+import { pool } from './pool';
 
 /** Serialized to 1 lane: keeps peak transient memory to one 32 MiB raw inflate on iOS Jetsam and stays inside Worker 16 MiB response budget. */
 const XC_LANES = 1;

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest';
-import { DEVICE_HEADER, deviceMiss, discoveryFetch, MISS_HEADER, PACK_CHANNEL, windDetailMissed } from './discovery';
+import { DEVICE_HEADER, deviceMiss, MISS_HEADER, PACK_CHANNEL } from '@av/packs/reply';
+import { discoveryFetch, windDetailMissed } from './discovery';
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -93,7 +94,7 @@ it('clears missed chunks when a pack change arrives on BroadcastChannel', async 
   const mod = await import('./discovery');
   const url = 'https://api.test/v1/models/gfs/runs/pack/data/f/overview-2/3';
   let held = false;
-  const asked = vi.fn(async () => held ? new Response('bytes') : mod.deviceMiss());
+  const asked = vi.fn(async () => held ? new Response('bytes') : deviceMiss());
   vi.stubGlobal('fetch', asked);
 
   expect((await mod.discoveryFetch(url)).status).toBe(404);
@@ -112,7 +113,7 @@ it('clears missed chunks when a pack change arrives on BroadcastChannel', async 
 it('evicts cached misses once the table reaches 1024 entries', async () => {
   vi.resetModules();
   const mod = await import('./discovery');
-  const asked = vi.fn(async () => mod.deviceMiss());
+  const asked = vi.fn(async () => deviceMiss());
   vi.stubGlobal('fetch', asked);
 
   const base = 'https://api.test/v1/models/gfs/runs/cap/data/f/overview-2/';

@@ -44,13 +44,14 @@ Use the archive URL above as `PLANET`. Each centre needs four bounded ranges.
 ```ts
 import { it } from 'vitest';
 import { PMTiles } from 'pmtiles';
-import { packAssets } from '../preview/src/features/packs/pack-assets';
+import { packAssets } from '../../packages/packs/src/assets';
 
 it('reads two pack centres', async () => {
   const url = process.env.PLANET!;
   for (const [lat, lon, x, y] of [[45.95, 7.05, 4256, 2916], [-45.03, 168.66, 7933, 5246]] as const) {
     const h = 30 / 111.32, w = h / Math.cos(lat * Math.PI / 180);
-    const assets = packAssets([lon-w, lat-h, lon+w, lat+h], 'https://v.test/{z}/{x}/{y}', 'https://app.test');
+    const assets = packAssets([lon-w, lat-h, lon+w, lat+h], 'https://v.test/{z}/{x}/{y}',
+      { origin: 'https://app.test', airspaceTag: '' });
     const tiles = assets.filter(a => a.url.startsWith('https://v.test/'));
     console.log(tiles.length, tiles.filter(a => a.url.includes('/13/')).length);
     const saved = new Map<number, ArrayBuffer>();

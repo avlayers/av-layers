@@ -1,5 +1,6 @@
 import type { GeoPoint } from '@av/client';
-import { DEM_PACK_ZOOM, DEM_TILE_SIZE as TILE } from '../map/dem';
+import { DEM_PACK_ZOOM } from '@av/packs/sources';
+import { TERRAIN_TILE_SIZE as TILE } from '@av/client/terrain';
 import { lonNear, MAX_LAT, metresPerPixel, tileLat, worldY } from '../map/mercator';
 
 export const radiusM = 12000;

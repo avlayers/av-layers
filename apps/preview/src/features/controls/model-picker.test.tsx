@@ -6,7 +6,8 @@ import type { PinnedBuild } from '@av/client';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { heldModels } from '../../app/pack-wiring';
 import { createStartup } from '../../app/startup';
-import { DEVICE_HEADER, discoveryFetch } from '../../platform/discovery';
+import { discoveryFetch } from '../../platform/discovery';
+import { DEVICE_HEADER } from '@av/packs/reply';
 import { createPreviewStore } from '../../stores/app-store';
 import { ModelPicker } from './model-picker';
 

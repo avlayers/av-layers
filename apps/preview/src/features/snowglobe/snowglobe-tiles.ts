@@ -8,8 +8,8 @@ import {
   ensureSatelliteMeta, resolveSatelliteMode, sanitizeAttributionHtml, SATELLITE_CREDIT, SATELLITE_TILES,
   satelliteCreditsForView, satelliteMaxZoom, satelliteTileUrl, type SatelliteChoice
 } from '../map/basemap';
-import { DEM_TILE_SIZE, DEM_TILES } from '../map/dem';
-import { decodeTerrarium } from '@av/client/terrain';
+import { DEM_TILES } from '@av/packs/sources';
+import { TERRAIN_TILE_SIZE as DEM_TILE_SIZE, decodeTerrarium } from '@av/client/terrain';
 import { lonNear, METRES_PER_DEGREE, worldY } from '../map/mercator';
 import { RIDGE_BUILD, RIDGE_DETAIL_BUILD, RIDGE_MAX_ZOOM } from '../ridge/ridge-release';
 import { CLIFF_SLOPE, RELIEF_MIN_M } from '../ridge/ridge-rules';

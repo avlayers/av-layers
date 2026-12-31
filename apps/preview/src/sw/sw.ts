@@ -3,9 +3,9 @@
 import { setCacheNameDetails } from 'workbox-core';
 import { getCacheKeyForURL, matchPrecache, precache } from 'workbox-precaching';
 import { SHELL_CACHE_PARTS } from '../features/packs/pack-flag';
-import { clearPackStore, openPackStore, PACK_DATABASE, type PackStore } from '../features/packs/pack-store';
-import { PACK_CHANNEL } from '../platform/discovery';
-import { createHeldResponder, decodedResponse, readText } from './held';
+import { clearPackStore, openPackStore, PACK_DATABASE, type PackStore } from '@av/packs/store';
+import { PACK_CHANNEL } from '@av/packs/reply';
+import { createHeldResponder, decodedResponse, readText } from '@av/packs/worker';
 
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision: string }>;

@@ -9,7 +9,7 @@ import {
   markPoint,
   openPackStore,
   PACK_DATABASE,
-  packAge,
+  packAsOf,
   packAssetsCurrent,
   packRetained,
   packWhole,
@@ -29,10 +29,9 @@ import {
   type PackBuild,
   type PackPoint,
   type PackStore
-} from './pack-store';
+} from './store';
 
 const release = vi.hoisted(() => ({ airspaceTag: '', siteVersion: 'site-v1' }));
-vi.mock('../airspace/airspace-release', () => ({ get AIRSPACE_TAG() { return release.airspaceTag; }, AIRSPACE_MIN_ZOOM: 7 }));
 vi.mock('@av/client/site-version', () => ({ SITE_TILES: { get version() { return release.siteVersion; } } }));
 
 let db: PackStore;
@@ -243,37 +242,30 @@ it('withholds packWhole when a live build records missing lift chunks or route b
   const legacyRouteIncomplete = makePack('route', [6, 45, 7, 46], [], [missingRoute], now);
   const served = servedBuilds([wholePack], now);
 
-  expect(packWhole(wholePack, now, served)).toBe(true);
-  expect(packWhole({ ...wholePack, builds: [emptyMissing] }, now, served)).toBe(true);
-  expect(packWhole(liftIncomplete, now)).toBe(false);
-  expect(packWhole(liftIncomplete, now, served)).toBe(false);
-  expect(packWhole(routeIncomplete, now)).toBe(false);
-  expect(packWhole(routeIncomplete, now, served)).toBe(false);
-  expect(packWhole(legacyRouteIncomplete, now, served)).toBe(false);
+  expect(packWhole(wholePack, release.airspaceTag, now, served)).toBe(true);
+  expect(packWhole({ ...wholePack, builds: [emptyMissing] }, release.airspaceTag, now, served)).toBe(true);
+  expect(packWhole(liftIncomplete, release.airspaceTag, now)).toBe(false);
+  expect(packWhole(liftIncomplete, release.airspaceTag, now, served)).toBe(false);
+  expect(packWhole(routeIncomplete, release.airspaceTag, now)).toBe(false);
+  expect(packWhole(routeIncomplete, release.airspaceTag, now, served)).toBe(false);
+  expect(packWhole(legacyRouteIncomplete, release.airspaceTag, now, served)).toBe(false);
 });
 
 const H = 3_600_000, at = Date.UTC(2026, 11, 6, 12);
 const run = (heldAt: number | undefined, more: Partial<PackBuild> = {}): PackBuild => ({ model: 'gfs', buildId: `b${heldAt}`, cycle: '2026-12-06T06:00:00.000Z', throughMs: at, held: true, heldAt, ...more });
 const synced = (ago: number) => ({ createdAt: 0, syncedAt: at - ago, builds: [run(0)] });
 it.each([
-  ['20 s after its sync', synced(20_000), 'just now'],
-  ['a minute after', synced(60_000), '1 min ago'],
-  ['59 min 59 s after', synced(59 * 60_000 + 59_000), '59 min ago'],
-  ['an hour after', synced(H), '1 h ago'],
-  ['47 h after', synced(47 * H), '47 h ago'],
-  ['48 h after', synced(48 * H), '2 d ago'],
-  ['9 days after', synced(216 * H), '9 d ago'],
-  ['no timed sync: its newest held run', { createdAt: 0, builds: [run(at - 2 * H), run(at - 600_000), run(at - 1_000, { held: false })] }, '10 min ago'],
-  ['a run stored after its last finished sync', { createdAt: 0, syncedAt: at - 48 * H, builds: [run(at - 300_000)] }, '5 min ago'],
-  ['a run without heldAt: the pack\'s creation', { createdAt: at - 72 * H, builds: [run(undefined)] }, '3 d ago'],
+  ['its last sync', synced(20_000), at - 20_000],
+  ['no timed sync: its newest held run', { createdAt: 0, builds: [run(at - 2 * H), run(at - 600_000), run(at - 1_000, { held: false })] }, at - 600_000],
+  ['a run stored after its last finished sync', { createdAt: 0, syncedAt: at - 48 * H, builds: [run(at - 300_000)] }, at - 300_000],
+  ['a run without heldAt: the pack\'s creation', { createdAt: at - 72 * H, builds: [run(undefined)] }, at - 72 * H],
   ['no held run', { createdAt: at, syncedAt: at, builds: [run(at, { held: false })] }, null],
-  ['a clock set back', { createdAt: at, syncedAt: at + 5_000, builds: [run(at)] }, 'just now'],
   // A retained run (its model dropped out) gives its own age, whatever the sync stamp or a fresher model beside it.
-  ['a retained run checked now', { createdAt: 0, syncedAt: at, builds: [run(at - 6 * H, { retained: true })] }, '6 h ago'],
-  ['a retained run beside a fresh model', { createdAt: 0, syncedAt: at, builds: [run(at - 6 * H, { retained: true }), run(at, { model: 'icon-eu' })] }, '6 h ago'],
-  ['a retained run without heldAt: its cycle', { createdAt: 0, syncedAt: at, builds: [run(undefined, { retained: true, cycle: new Date(at - 6 * H).toISOString() })] }, '6 h ago']
-] as const)('packAge: %s', (_label, pack, age) => {
-  expect(packAge(pack, at)).toBe(age);
+  ['a retained run checked now', { createdAt: 0, syncedAt: at, builds: [run(at - 6 * H, { retained: true })] }, at - 6 * H],
+  ['a retained run beside a fresh model', { createdAt: 0, syncedAt: at, builds: [run(at - 6 * H, { retained: true }), run(at, { model: 'icon-eu' })] }, at - 6 * H],
+  ['a retained run without heldAt: its cycle', { createdAt: 0, syncedAt: at, builds: [run(undefined, { retained: true, cycle: new Date(at - 6 * H).toISOString() })] }, at - 6 * H]
+] as const)('packAsOf: %s', (_label, pack, asOf) => {
+  expect(packAsOf(pack)).toBe(asOf);
 });
 
 it('marks a pack retained while any of its runs is', () => {
@@ -282,7 +274,7 @@ it('marks a pack retained while any of its runs is', () => {
   expect(packRetained(pack(run(at)))).toBe(false);
 });
 
-it('invalidates packWhole when AIRSPACE_TAG or SITE_TILES.version changes and handles empty AIRSPACE_TAG', () => {
+it('invalidates packWhole when the airspace release or SITE_TILES.version changes and handles an app without one', () => {
   const now = Date.UTC(2026, 11, 3, 18, 0, 0);
   const complete = gfsBuild('gfs-20261203T120000Z', now);
   release.airspaceTag = 'airspace-2026-12-14-7';
@@ -290,41 +282,41 @@ it('invalidates packWhole when AIRSPACE_TAG or SITE_TILES.version changes and ha
 
   const currentPack: Pack = { ...makePack('alps', [6, 45, 7, 46], [], [complete], now), whole: true };
   const served = servedBuilds([currentPack], now);
-  expect(packAssetsCurrent(currentPack)).toBe(true);
-  expect(packWhole(currentPack, now, served)).toBe(true);
+  expect(packAssetsCurrent(currentPack, release.airspaceTag)).toBe(true);
+  expect(packWhole(currentPack, release.airspaceTag, now, served)).toBe(true);
 
-  // Changing AIRSPACE_TAG invalidates readiness.
+  // Changing the airspace release invalidates readiness.
   release.airspaceTag = 'airspace-2026-12-20-1';
-  expect(packAssetsCurrent(currentPack)).toBe(false);
-  expect(packWhole(currentPack, now)).toBe(false);
-  expect(packWhole(currentPack, now, served)).toBe(false);
+  expect(packAssetsCurrent(currentPack, release.airspaceTag)).toBe(false);
+  expect(packWhole(currentPack, release.airspaceTag, now)).toBe(false);
+  expect(packWhole(currentPack, release.airspaceTag, now, served)).toBe(false);
 
-  // Restoring AIRSPACE_TAG and changing SITE_TILES.version invalidates readiness.
+  // Restoring the airspace release and changing SITE_TILES.version invalidates readiness.
   release.airspaceTag = 'airspace-2026-12-14-7';
   release.siteVersion = 'site-v2';
-  expect(packAssetsCurrent(currentPack)).toBe(false);
-  expect(packWhole(currentPack, now)).toBe(false);
-  expect(packWhole(currentPack, now, served)).toBe(false);
+  expect(packAssetsCurrent(currentPack, release.airspaceTag)).toBe(false);
+  expect(packWhole(currentPack, release.airspaceTag, now)).toBe(false);
+  expect(packWhole(currentPack, release.airspaceTag, now, served)).toBe(false);
 
   // Pre-upgrade packs missing siteVersion or airspaceTag are not whole.
   release.siteVersion = 'site-v1';
   const legacyNoIds: Pack = { ...currentPack, airspaceTag: undefined, siteVersion: undefined };
-  expect(packWhole(legacyNoIds, now, served)).toBe(false);
-  expect(packWhole({ ...currentPack, airspaceTag: undefined }, now, served)).toBe(false);
-  expect(packWhole({ ...currentPack, siteVersion: undefined }, now, served)).toBe(false);
+  expect(packWhole(legacyNoIds, release.airspaceTag, now, served)).toBe(false);
+  expect(packWhole({ ...currentPack, airspaceTag: undefined }, release.airspaceTag, now, served)).toBe(false);
+  expect(packWhole({ ...currentPack, siteVersion: undefined }, release.airspaceTag, now, served)).toBe(false);
 
-  // Empty AIRSPACE_TAG matches packs synced without airspace ('' or omitted) and rejects mismatched tags.
+  // No airspace release matches packs synced without airspace ('' or omitted) and rejects mismatched tags.
   release.airspaceTag = '';
   const noAirspacePack: Pack = { ...currentPack, airspaceTag: '' };
   const omittedAirspacePack: Pack = { ...currentPack, airspaceTag: undefined };
-  expect(packWhole(noAirspacePack, now, served)).toBe(true);
-  expect(packWhole(omittedAirspacePack, now, served)).toBe(true);
-  expect(packWhole(currentPack, now, served)).toBe(false);
+  expect(packWhole(noAirspacePack, release.airspaceTag, now, served)).toBe(true);
+  expect(packWhole(omittedAirspacePack, release.airspaceTag, now, served)).toBe(true);
+  expect(packWhole(currentPack, release.airspaceTag, now, served)).toBe(false);
 
-  // Upgrading from empty AIRSPACE_TAG to a deployed tag invalidates readiness.
+  // Upgrading from no airspace release to a deployed one invalidates readiness.
   release.airspaceTag = 'airspace-2026-12-20-1';
-  expect(packWhole(noAirspacePack, now, served)).toBe(false);
-  expect(packWhole(omittedAirspacePack, now, served)).toBe(false);
+  expect(packWhole(noAirspacePack, release.airspaceTag, now, served)).toBe(false);
+  expect(packWhole(omittedAirspacePack, release.airspaceTag, now, served)).toBe(false);
 });
 
 it('prefers a complete eligible build over a newer incomplete replacement while keeping withdrawn quarantine unconditional', async () => {
