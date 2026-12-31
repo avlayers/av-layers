@@ -25,15 +25,32 @@ export class AirspaceChannel implements MapChannel {
   /** Loads the layer code or tiles that failed again, once the network is back. */
   retry(): void {
     if (this.layer) this.layer.retry();
-    else if (!this.destroyed && this.view) this.update(this.view);
+    else if (!this.destroyed && this.view?.airspaceVisible && !this.view.peeking) this.load();
   }
 
   update(view: ChannelView): void {
+    if (this.destroyed) return;
     this.view = view;
     const on = view.airspaceVisible && !view.peeking, theme = view.theme;
     if (this.layer) { this.layer.setTheme(theme); this.layer.show(on); this.check(); return; }
+    if (!view.airspaceVisible) this.codeFailed = false;
     this.check();
-    if (!on || this.loading) return;
+    if (!on || this.codeFailed) return;
+    this.load();
+  }
+
+  /** Airspace is static: it stays through suspension. */
+  clear(): void {}
+
+  destroy(): void {
+    this.destroyed = true;
+    this.map.off('moveend', this.check);
+    this.stopWatching?.();
+    this.layer?.destroy();
+  }
+
+  private load(): void {
+    if (this.loading) return;
     this.loading = true;
     void import('./airspace-layer').then(({ AirspaceLayer, airspaceFailedIn }) => {
       if (this.destroyed) return;
@@ -46,19 +63,9 @@ export class AirspaceChannel implements MapChannel {
     }, () => {
       if (this.destroyed) return;
       this.loading = false;
-      this.codeFailed = true;
+      if (this.view?.airspaceVisible) this.codeFailed = true;
       this.check();
     });
-  }
-
-  /** Airspace is static: it stays through suspension. */
-  clear(): void {}
-
-  destroy(): void {
-    this.destroyed = true;
-    this.map.off('moveend', this.check);
-    this.stopWatching?.();
-    this.layer?.destroy();
   }
 
   private readonly check = (): void => {
