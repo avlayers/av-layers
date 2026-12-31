@@ -27,7 +27,7 @@ const allWindows = () => self.clients.matchAll({ type: 'window', includeUncontro
 const dropCaches = (match: (name: string) => boolean) =>
   caches.keys().then(names => Promise.all(names.map(name => match(name) && caches.delete(name))));
 const isV2Nav = (p: string) => p === '/v2' || p === '/v2/' || p === V2_SHELL;
-const isV2Url = (u: string) => u === V2_SHELL || u === V2_MANIFEST || (u.startsWith('/assets/') && !u.includes('..'));
+const isV2Url = (u: string) => u === V2_SHELL || u === V2_MANIFEST || shellKeys.has(u) || (u.startsWith('/assets/') && !u.includes('..'));
 const matchV2 = (path: string) => caches.match(path, { cacheName: V2_CACHE }).catch(() => undefined);
 
 // Keep Workbox 7's revision keys so updates and rollbacks share the installed files.
