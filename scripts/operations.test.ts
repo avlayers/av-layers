@@ -1032,8 +1032,10 @@ describe('Pages deployment revision verification', () => {
   it('follows chunks named by entry and transitive modules and fails the release when a named chunk is missing', async () => {
     const imm = { 'cache-control': 'public, max-age=31536000, immutable' };
     const files: Record<string, Response | (() => Response)> = {
-      '/assets/index-abc123.js': () => new Response('import"./w-boot11.js";const d=["assets/w-lazy22.js","assets/s-lazy33.css"];', { headers: imm }),
+      '/assets/index-abc123.js': () => new Response('import"./w-boot11.js";import{a}from"./w-static00.js";const fallback="./worker.js";const d=["assets/w-lazy22.js","assets/s-lazy33.css"];', { headers: imm }),
       '/assets/w-boot11.js': () => new Response('const w="/assets/maplibre-gl-worker-44.js";', { headers: imm }),
+      '/assets/w-static00.js': () => new Response('export const a=()=>import("./w-dyn55.js");', { headers: imm }),
+      '/assets/w-dyn55.js': () => new Response('export const y=2;', { headers: imm }),
       '/assets/w-lazy22.js': () => new Response('export const x=1;', { headers: imm }),
       '/assets/s-lazy33.css': () => new Response('', { headers: imm }),
       '/assets/maplibre-gl-worker-44.js': () => new Response('self.onmessage=null;', { headers: imm })
@@ -1049,7 +1051,9 @@ describe('Pages deployment revision verification', () => {
     const okFetch = serve();
     await expect(verify(okFetch)).resolves.toBeUndefined();
     const fetchedPaths = new Set(okFetch.mock.calls.map(([input]) => new URL(String(input)).pathname));
+    // Non-import string literal `"./worker.js"` is ignored; real static/dynamic imports, preloads, and /assets/ workers are all fetched.
     expect(fetchedPaths).toEqual(new Set(['/', ...Object.keys(files)]));
+    expect(fetchedPaths.has('/assets/worker.js')).toBe(false);
 
     // Missing chunk named only by an entry module fails verifyPagesRevision and rolls back the release.
     await expect(verify(serve('/assets/w-lazy22.js'))).rejects.toThrow(/asset \/assets\/w-lazy22\.js status 404/);
@@ -1222,6 +1226,30 @@ describe('Pages deployment revision verification', () => {
       revision: 'rev-old',
       assets: ['l-old.js', 'm-chunk.js', 'm-old.js', 's-old.css', 'w-old.js']
     });
+  });
+
+  it('falls back cleanly when assets-manifest.json or /v2/precache.json contains malformed JSON', async () => {
+    const distDir = await makeDist({ 'w-new.js': 'new-code' });
+    const fetchImpl = vi.fn<typeof fetch>(async input => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === `/${ASSETS_MANIFEST_PATH}`) return new Response('{truncated', { headers: { 'content-type': 'application/json' } });
+      if (pathname === '/') return new Response('<meta name="build-deployment" content="rev-old" /><script src="/assets/m-old.js"></script>');
+      if (pathname === '/launches') return new Response('not found', { status: 404 });
+      if (pathname === '/v2/') return new Response('not found', { status: 404 });
+      if (pathname === '/v2/precache.json') return new Response('{bad-json', { headers: { 'content-type': 'application/json' } });
+      if (pathname === '/assets/m-old.js') return new Response('export const x = 1;');
+      return new Response('not found', { status: 404 });
+    });
+
+    const result = await stageRetainedAssets({
+      distDir,
+      revision: 'rev-new',
+      liveOrigin: 'https://windy-av-preview.pages.dev',
+      fetchImpl
+    });
+
+    expect(result.copied).toBe(1);
+    expect(existsSync(join(distDir, 'assets/m-old.js'))).toBe(true);
   });
 
   it('drops older retained releases to stay within maxPagesFiles and rejects a base build over the limit', async () => {

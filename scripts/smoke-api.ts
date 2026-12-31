@@ -440,12 +440,12 @@ export async function verifyMcpDeployment(options: RetryOptions & { origin: stri
 export const MAX_ASSET_BYTES = 8 * 1024 * 1024;
 
 const HTML_ASSET_RE = /\/assets\/([A-Za-z0-9._-]+\.(?:js|css))\b/g;
-const MODULE_ASSET_RE = /["'](?:\/assets\/|assets\/|\.\/)([A-Za-z0-9._-]+\.(?:js|css))["']/g;
+const MODULE_ASSET_RE = /(?:from|import)\s*\(?\s*["']\.\/([A-Za-z0-9._-]+\.(?:js|css))["']|["']\/?assets\/([A-Za-z0-9._-]+\.(?:js|css))["']/g;
 
 function extractAssets(text: string, pattern: RegExp): string[] {
   const found = new Set<string>();
   for (const match of text.matchAll(pattern)) {
-    const name = match[1]!;
+    const name = match[1] ?? match[2]!;
     if (!name.includes('..')) found.add(`/assets/${name}`);
   }
   return [...found];
@@ -476,12 +476,15 @@ export interface PagesWatchResult {
 
 const ASSET_CHECK_CONCURRENCY = 16;
 
-async function runPool<T>(items: readonly T[], concurrency: number, worker: (item: T) => Promise<void>): Promise<void> {
+/** Runs `worker` across `items` with at most `concurrency` in flight, stopping dispatch on the first rejection. */
+export async function runPool<T>(items: readonly T[], concurrency: number, worker: (item: T) => Promise<void>): Promise<void> {
   let index = 0;
+  let failed = false;
   const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (index < items.length) {
+    while (!failed && index < items.length) {
       const current = items[index++]!;
-      await worker(current);
+      try { await worker(current); }
+      catch (error) { failed = true; throw error; }
     }
   });
   await Promise.all(runners);

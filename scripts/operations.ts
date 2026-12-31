@@ -19,7 +19,7 @@ import { confirmActivation } from './activation-confirm.js';
 import { probeCandidate } from './candidate-probe.js';
 import { assertCurrentMain, downloadForecastArtifact, isCurrentMain, servesRevision, SUPERSEDED, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
-import { apiHealth, availableModels, htmlAssetPaths, MAX_ASSET_BYTES, mcpOrigin, moduleAssetPaths, readResponseBytes, retryProbe, verifyApiDeployment, verifyMcpDeployment, verifyPublishedForecast, verifyWorkerReadiness, watchPagesAssets, type RetryOptions } from './smoke-api.js';
+import { apiHealth, availableModels, htmlAssetPaths, MAX_ASSET_BYTES, mcpOrigin, moduleAssetPaths, readResponseBytes, retryProbe, runPool, verifyApiDeployment, verifyMcpDeployment, verifyPublishedForecast, verifyWorkerReadiness, watchPagesAssets, type RetryOptions } from './smoke-api.js';
 import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
 
 export type WranglerConfig = Record<Environment, { name: string; bucket: string }>;
@@ -166,17 +166,9 @@ const assetManifestSchema = z.object({
   }))
 });
 
-async function runAssetPool<T>(items: readonly T[], concurrency: number, worker: (item: T) => Promise<void>): Promise<void> {
-  let index = 0;
-  let failed = false;
-  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (!failed && index < items.length) {
-      const current = items[index++]!;
-      try { await worker(current); }
-      catch (error) { failed = true; throw error; }
-    }
-  });
-  await Promise.all(runners);
+function parseJsonOrNull(text: string): unknown {
+  try { return JSON.parse(text); }
+  catch { return null; }
 }
 
 async function countFiles(dir: string): Promise<number> {
@@ -222,7 +214,7 @@ async function discoverLiveAssets(liveOrigin: string, fetchImpl: typeof fetch, t
   if (precache) {
     if (precache.ok && !precache.headers.get('content-type')?.includes('text/html')) {
       const parsed = z.object({ urls: z.array(z.string()) }).safeParse(
-        JSON.parse(new TextDecoder().decode(await readResponseBytes(precache)))
+        parseJsonOrNull(new TextDecoder().decode(await readResponseBytes(precache)))
       );
       if (parsed.success) {
         for (const url of parsed.data.urls) {
@@ -241,7 +233,7 @@ async function discoverLiveAssets(liveOrigin: string, fetchImpl: typeof fetch, t
   while (wave.length > 0) {
     const jsWave = wave.filter(name => name.endsWith('.js'));
     const next: string[] = [];
-    await runAssetPool(jsWave, ASSET_CONCURRENCY, async name => {
+    await runPool(jsWave, ASSET_CONCURRENCY, async name => {
       const response = await fetchImpl(new URL(`/assets/${name}`, liveOrigin), { signal: AbortSignal.timeout(timeoutMs) });
       if (!response.ok || response.headers.get('content-type')?.includes('text/html') || !response.body) {
         await response.body?.cancel();
@@ -273,7 +265,7 @@ async function readLiveAssetReleases(
   });
   if (response.ok && !response.headers.get('content-type')?.includes('text/html')) {
     const parsed = assetManifestSchema.safeParse(
-      JSON.parse(new TextDecoder().decode(await readResponseBytes(response)))
+      parseJsonOrNull(new TextDecoder().decode(await readResponseBytes(response)))
     );
     if (parsed.success) return parsed.data.releases;
   } else {
@@ -341,7 +333,7 @@ export async function stageRetainedAssets(options: {
   const copied = new Set<string>();
   if (options.liveOrigin && planned.size > 0) {
     const origin = options.liveOrigin;
-    await runAssetPool([...planned], ASSET_CONCURRENCY, async name => {
+    await runPool([...planned], ASSET_CONCURRENCY, async name => {
       try {
         const response = await fetchImpl(new URL(`/assets/${name}`, origin), { signal: AbortSignal.timeout(timeoutMs) });
         if (!response.ok || response.headers.get('content-type')?.includes('text/html')) {
@@ -412,7 +404,7 @@ export async function verifyPagesRevision(options: RetryOptions & {
     let wave = initialAssets;
     while (wave.length > 0) {
       const next: string[] = [];
-      await runAssetPool(wave, ASSET_CONCURRENCY, async path => {
+      await runPool(wave, ASSET_CONCURRENCY, async path => {
         const isJs = path.endsWith('.js');
         const asset = await fetchImpl(new URL(path, options.url), {
           method: isJs ? 'GET' : 'HEAD',
@@ -1082,10 +1074,9 @@ export async function runOperation(command: string): Promise<void> {
       const output = await pnpm(['exec', 'wrangler', 'pages', 'deploy', 'apps/preview/dist', '--project-name', cloud.pagesProjectName,
         '--branch', PAGES_PREWARM_BRANCH, '--commit-hash', GITHUB_SHA, '--commit-message', deploymentId], process.env, true);
       const previewUrl = parsePagesDeployUrl(output, pages.url);
-      if (previewUrl) {
-        for (const path of PAGES_VERIFICATION_PATHS) {
-          await verifyPagesRevision({ url: new URL(path, previewUrl).href, expectedDeploymentId: deploymentId, apiBaseUrl: cloud.apiBaseUrl });
-        }
+      if (!previewUrl) throw new Error('Missing preview URL in Wrangler pages deploy output');
+      for (const path of PAGES_VERIFICATION_PATHS) {
+        await verifyPagesRevision({ url: new URL(path, previewUrl).href, expectedDeploymentId: deploymentId, apiBaseUrl: cloud.apiBaseUrl });
       }
     },
     watchPages: pages.id ? async signal => {
