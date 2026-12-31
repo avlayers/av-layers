@@ -17,6 +17,7 @@ export { launchSpot, launchTileHours, launchTileIndex, launchTilePath, launchTil
 export * from './client-seam.ts';
 
 export { createForecastRequestScheduler, createForecastFetch, ForecastCapacityError, type ForecastRequestHandle, type ForecastRequestSpec, type RequestPriority } from './client-request-scheduler.ts';
+export { createStallTimeout, MAX_REQUEST_MS } from './client-timeout.ts';
 export { createPreparationBudget, type PreparationBudget, type PreparationLease } from './client-preparation-budget.ts';
 export { WIND_FIELD_SAMPLER_BYTES, WindDataCache } from './client-wind-cache.ts';
 export { prefetchWindFrame } from './client-wind-descriptor.ts';

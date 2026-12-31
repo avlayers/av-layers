@@ -83,8 +83,23 @@ it('reads a run with a series copy window by window, each chunk stored under its
 
   // A download that stops keeps what it stored: the next asks only for the windows it lacks.
   const cut = network({ buildId: A, series: 3, fail: url => windows([url]).some(request => request.at === 6) });
+  let releaseCut!: () => void, released = false, checking = false, recheck = false;
+  const earlierStored = new Promise<void>(resolve => { releaseCut = () => { released = true; resolve(); }; });
+  const checkEarlier = () => {
+    if (released) return;
+    if (checking) { recheck = true; return; }
+    checking = true; recheck = false;
+    void Promise.all([
+      ...tiles.map(tile => readTiles(db, A, frames[0]!, tile.kind, tile.tile, tile.tile)),
+      ...tiles.filter(tile => tile.kind === 'fine').map(tile => readTiles(db, A, frames[3]!, tile.kind, tile.tile, tile.tile))
+    ]).then(held => { checking = false; if (held.every(Boolean)) releaseCut(); else if (recheck) checkEarlier(); });
+  };
+  const cutFetch: typeof fetch = async (input, init) => {
+    if (windows([String(input)]).some(request => request.at === 6)) await earlierStored;
+    return cut.fetchImpl(input, init);
+  };
   const again = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), cache = cacheStorage();
-  await expect(syncPack(deps(cut.fetchImpl, cache), again.id, live)).rejects.toThrow('Failed to fetch');
+  await expect(syncPack(deps(cutFetch, cache), again.id, live, checkEarlier)).rejects.toThrow('Failed to fetch');
   const rest = network({ buildId: A, series: 3 });
   expect((await syncPack(deps(rest.fetchImpl, cache), again.id, live)).whole).toBe(true);
   expect(new Set(windows(rest.seen).map(request => request.url))).toEqual(new Set(asked.filter(request => request.at === 6).map(request => request.url)));
