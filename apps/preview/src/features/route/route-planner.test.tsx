@@ -279,6 +279,8 @@ it('adds a point to a route set aside off the screen, and brings that route back
     map.getBounds = () => viewBounds(0, 0, 1, 1);
     point.value = { open: true };
     expect([route.encoded(), routeAside.value]).toEqual([null, true]);
+    // Clear location data keeps the route behind the card.
+    route.forget();
     route.toggle();
     await waitFor(() => expect(route.encoded()).toBe(encodeRoute([a, b])));
     expect(point.value.open).toBe(false);
