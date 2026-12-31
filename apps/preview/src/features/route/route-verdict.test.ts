@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
-import type { UnitSystem } from '@av/client';
+import type { StarFactor, UnitSystem } from '@av/client';
 import type { Verdict } from '@av/client/route/reading';
 import { verdictBadge } from './route-verdict';
+import { hazardWord } from '../point/hazard-items';
 
 const low = (clearanceM: number | null): Verdict => ({ kind: 'low', clearanceM });
 it.each<[Verdict, UnitSystem, string, string | null, string]>([
@@ -39,4 +40,8 @@ it.each<[Verdict, UnitSystem, string, string | null, string]>([
   [{ kind: 'ceiling', m: 2000, cloudBase: true }, 'metric', 'good', '2,000 m', 'Cloud base 2,000 m']
 ])('badges %j in %s as %s %s: %s', (verdict, units, tone, figure, label) => {
   expect(verdictBadge(verdict, units)).toMatchObject({ tone, figure, label });
+});
+
+it('names a hazard with its own word, missing data included, and Hazard for one without a word', () => {
+  expect(['storm', 'hazard-data-missing', 'climb', 'unknown', null].map(f => hazardWord(f as StarFactor | 'unknown' | null))).toEqual(['Storm', 'Missing data', 'Hazard', 'Hazard', 'Hazard']);
 });
