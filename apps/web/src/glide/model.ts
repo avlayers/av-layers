@@ -38,7 +38,7 @@ import {
   type KnownZones
 } from '@av/state';
 import { glideGoal, isDragged, lineAt, lineTo, reachNow } from './search.ts';
-import { AROUND, glideStart, reliefAround, type Start } from './start.ts';
+import { glideStart, radiusOf, reliefAround, type Start } from './start.ts';
 
 export const lineTone = (line: Glide | null): Exclude<Verdict, 'unknown'> =>
   arrivalVerdict(line, glideWing(S).goalHeight);
@@ -62,7 +62,7 @@ function startCall({ at, alt, ground, spot, isInAir }: Start, t: number): Settle
   ]);
 }
 /** The airspace over all the ground that is loaded. No path leaves it. */
-const zonesAround = ({ at }: Start): KnownZones => knownZones(feed().airspace(boxAround(at, AROUND)));
+const zonesAround = ({ at }: Start): KnownZones => knownZones(feed().airspace(boxAround(at, radiusOf(at))));
 let forecast: Reading<Along> | null = null;
 /** The forecast between the start and a goal, as for a route. One end that is dragged passes many places, so it stays the same meanwhile. */
 function airTo({ at }: Start, goal: Pos): Reading<Along> {

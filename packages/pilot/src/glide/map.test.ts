@@ -5,7 +5,7 @@ import { distance, metresPerUnit, type Pos } from '../geo.ts';
 import { kmh } from '../limits.ts';
 import type { Relief } from '../relief.ts';
 import { arrivalVerdict, flownSteps, glidingAt, heightCheck, isLow, type Glide } from './glide.ts';
-import { bestGlide, flyAlong, glideMap, glideTo, isInRange, type GlideMap } from './map.ts';
+import { bestGlide, flyAlong, glideMap, glideTo, isInRange, reachesPast, searchRadius, type GlideMap } from './map.ts';
 import { isReached } from './search.ts';
 import type { AreaWind } from './wind.ts';
 
@@ -115,6 +115,15 @@ describe('the grid of a glide', () => {
     expect([beyond.length > 0, beyond.some(isReached)]).toEqual([true, false]);
     expect(glideTo(own, eastOf(60))!.contact).not.toBeNull();
     expect(glideMap({ ...map, relief: { at: () => null } })).toBeNull();
+  });
+  it('tells a range that ends at the edge of the known ground from one that ends short of it', () => {
+    const within = (units: number): Relief => ({
+      at: (at, up) => (Math.max(Math.abs(at - x), Math.abs(up - y)) < units ? 600 : null)
+    });
+    const edge = (units: number): number => units * metresPerUnit(y);
+    expect(reachesPast(from(1600, within(50)), edge(50))).toBe(true);
+    expect(reachesPast(from(1600, within(150)), edge(150))).toBe(false);
+    expect(searchRadius([x, y]) / 1000).toBeCloseTo(51, 0);
   });
   it('includes ridges narrower than a cell', () => {
     const narrow: Relief = { at: at => (at > x + 30.4 && at < x + 31.6 ? 3000 : 600) };
