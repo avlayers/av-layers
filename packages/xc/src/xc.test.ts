@@ -238,9 +238,10 @@ describe('@av/xc space-time solver & task optimizer', () => {
       return 0;
     });
     // Metres clockwise from north. Both heading ties and the origin weight matter near the wall (`c <= 1` sea has 0 thermal airspeed).
+    // The final glide ends by sunset (#2322), so bearings whose flight runs to the end of the day lose it.
     expect(reach).toEqual([
-      153430, 75316, 90842, 93435, 104674, 152837, 179633, 203327,
-      211700, 189936, 178942, 141305, 137254, 121965, 142397, 142036
+      147967, 75316, 90842, 93435, 104674, 149725, 176521, 197639,
+      206054, 184128, 173078, 135544, 132188, 116073, 136597, 136238
     ]);
   });
 
@@ -1812,8 +1813,14 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const gSpacing = 4300;
     const pureGlideLat: XcLattice = { ...glideBase, dxM: gSpacing, dyM: gSpacing, metricBasis: uniformBasis(gCells, gSpacing) };
     const expectedPureGlideM = (1100 / polar.trimSinkMps) * (polar.trimSpeedKmh / 3.6);
-    const pureSolved = solveXcOpenGrid(pureGlideLat, polar);
-    expect(pureSolved.openM[gCenter]!).toBeCloseTo(expectedPureGlideM, -1);
+    // From cloud base the DP glides; a launch there has no lift to reach base, so the map reads no reach (#2322).
+    let pureGlideM = 0;
+    const pureSolved = solveXcOpenGrid(pureGlideLat, polar, undefined, ({ dpNext }, f, cell) => {
+      if (f === 0 && cell === gCenter) pureGlideM = Math.max(...dpNext.subarray(cell * DIRS, (cell + 1) * DIRS));
+      return 0;
+    });
+    expect(pureGlideM).toBeCloseTo(expectedPureGlideM, -1);
+    expect(pureSolved.openM[gCenter]).toBe(0);
 
     // Dead-air high launch gliding east into lower-valley thermals on frame 1 picks up DP continuation
     const glideToThermal: XcLattice = {
@@ -1840,7 +1847,9 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(glideEastContM).toBeGreaterThan(launchGlideM + 15_000);
 
     // 2. In-cell final-glide bonus returns `rawBonusM` (not `0`) when clear and stays strictly inside `dest`
-    const bonusBase = sliceFrames(makeSyntheticLattice({ columns: 8, rows: 8, windU: 0, windV: 0, climbMps: 1.8, ceilingM: 2600 }), 1);
+    // A second daylight hour with too low a base to go on: the final glide ends before sunset (#2322), so it needs one.
+    const bonusBase = sliceFrames(makeSyntheticLattice({ columns: 8, rows: 8, windU: 0, windV: 0, climbMps: 1.8, ceilingM: 2600 }), 2);
+    bonusBase.ceilingM.fill(1000, 64, 128);
     const bCols = bonusBase.columns, bCells = bCols * bonusBase.rows, bCenter = 4 * bCols + 4;
     bonusBase.covered.fill(1);
     bonusBase.land.fill(1);
@@ -1850,8 +1859,19 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const bonusLat: XcLattice = { ...bonusBase, dxM: bSpacing, dyM: bSpacing, metricBasis: uniformBasis(bCells, bSpacing) };
     const stepGainM = Math.fround(effectiveXcAirspeedMps(polar, 1.8) * 3600);
     const expectedBonusM = Math.min(8000, (2600 - 750 - 150 - 350) * polar.glideRatio * 0.45);
-    const bonusSolved = solveXcOpenGrid(bonusLat, polar);
-    expect(bonusSolved.openM[bCenter]! - stepGainM).toBeCloseTo(expectedBonusM, 0);
+    let bonusReachM = 0;
+    solveXcOpenGrid(bonusLat, polar, undefined, ({ dpNext }, f, cell) => {
+      if (f === 0 && cell === bCenter) bonusReachM = Math.max(...dpNext.subarray(cell * DIRS, (cell + 1) * DIRS));
+      return 0;
+    });
+    expect(bonusReachM - stepGainM).toBeCloseTo(expectedBonusM, 0);
+    // With no daylight hour after it the step flies to sunset, which leaves no time for the final glide (#2322).
+    let lastReachM = 0;
+    solveXcOpenGrid(sliceFrames(bonusLat, 1), polar, undefined, ({ dpNext }, f, cell) => {
+      if (f === 0 && cell === bCenter) lastReachM = Math.max(...dpNext.subarray(cell * DIRS, (cell + 1) * DIRS));
+      return 0;
+    });
+    expect(lastReachM).toBeCloseTo(stepGainM, 0);
 
     // 3. Terrain-blocked (mid-cell clearance loss) and hazard-blocked rays still return `lastLandOtherM` (never `null`)
     const terrainGlide: XcLattice = { ...pureGlideLat, crestM: pureGlideLat.crestM.slice() };
@@ -1923,8 +1943,9 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(contEastM).toBeGreaterThan(stepGainM + 20_000);
 
     // 5. Final-glide bonus terminating over covered coastal ocean credits 0 m past the coastline
-    const coastBase = sliceFrames(makeSyntheticLattice({ columns: 14, rows: 20, windU: 0, windV: 0, climbMps: 1.8, ceilingM: 2600 }), 1);
+    const coastBase = sliceFrames(makeSyntheticLattice({ columns: 14, rows: 20, windU: 0, windV: 0, climbMps: 1.8, ceilingM: 2600 }), 2);
     const kCols = coastBase.columns, kCells = kCols * coastBase.rows, kCenter = 10 * kCols + 3;
+    coastBase.ceilingM.fill(1000, kCells, 2 * kCells);
     coastBase.covered.fill(1);
     coastBase.land.fill(1);
     coastBase.groundM.fill(600);
@@ -1959,14 +1980,16 @@ describe('@av/xc space-time solver & task optimizer', () => {
       { id: 'f004', validTime: new Date(baseMs + 14_400_000).toISOString(), validMs: baseMs + 14_400_000 }
     ];
     const threeHourLat: XcLattice = { ...glideToThermal, frames: threeHourFrames };
-    let threeHourF0EastM = -1;
+    let threeHourF0EastM = -1, thermalF1M = 0;
+    const thermalCell = 7 * gCols + 5;
     const threeHourSolved = solveXcOpenGrid(threeHourLat, polar, undefined, ({ dpNext }, f, cell) => {
       if (f === 0 && cell === gCenter) threeHourF0EastM = dpNext[cell * DIRS + eastM]!;
+      if (f === 1 && cell === thermalCell) thermalF1M = Math.max(...dpNext.subarray(cell * DIRS, (cell + 1) * DIRS));
       return 0;
     });
     expect(threeHourF0EastM).toBeCloseTo(launchGlideM, -1);
-    expect(threeHourSolved.openM[gCenter]!).toBeCloseTo(launchGlideM, -1);
-    expect(threeHourSolved.openM[gCells + 7 * gCols + 5]!).toBeGreaterThan(25_000);
+    expect(threeHourSolved.openM[gCenter]).toBe(0); // no lift to climb to base from launch (#2322)
+    expect(thermalF1M).toBeGreaterThan(25_000);
   });
 
   it('preserves SUPPORT_CLOUD_CAPPED in wSup to cap ceiling and climb while keeping #1605 lowHills gating', async () => {
@@ -4559,7 +4582,31 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(Date.parse(lastGlide.arrivalTime)).toBeLessThanOrEqual(goalSunsetMs);
   });
 
-  it('ends the map and the finder at the same sunset in uniform weather, hourly and 3-hourly (#2075)', () => {
+  it('reads a launch from the reach from cloud base once the climb from the ground tops out (#2322)', () => {
+    const polar = XC_POLAR_PRESETS['pg-sport'];
+    const base = makeSyntheticLattice({ columns: 12, rows: 12, frameCount: 4, windU: 0, windV: 0, climbMps: 1.8, ceilingM: 2600 });
+    const cells = base.columns * base.rows, c = 6 * base.columns + 6, F = base.frames.length, spacing = 40_000;
+    base.covered.fill(1);
+    base.land.fill(1);
+    base.groundM.fill(600);
+    base.crestM.fill(750);
+    const axis = new Float32Array(cells).fill(1 / spacing), zero = new Float32Array(cells);
+    const lat: XcLattice = { ...base, dxM: spacing, dyM: spacing, metricBasis: { dFxEast: axis, dFyNorth: axis, dFyEast: zero, dFxNorth: zero } };
+    const fromBaseM: number[] = [];
+    const { openM } = solveXcOpenGrid(lat, polar, undefined, (_ctx, f, cell, maxD) => {
+      if (cell === c) fromBaseM[f] = maxD;
+      return 0;
+    });
+    const share = (2600 - 600) / 1.8 / 3600;
+    for (let f = 0; f < F - 2; f++) {
+      expect(fromBaseM[f]! - fromBaseM[f + 1]!).toBeGreaterThan(10_000); // the day shortens, so the timing matters
+      expect(openM[f * cells + c]).toBeCloseTo(fromBaseM[f]! + share * (fromBaseM[f + 1]! - fromBaseM[f]!), -1);
+    }
+    // At the last daylight frame the reach runs toward 0 at sunset, an hour away or less.
+    expect(openM[(F - 2) * cells + c]).toBeLessThanOrEqual(fromBaseM[F - 2]! * (1 - share) + 1);
+  });
+
+  it('ends the map and the finder at the same sunset in uniform weather, hourly and 3-hourly (#2075, #2322)', () => {
     const C = 60, cells = C * C, k = 3, dxM = 4300 * k, dyM = 4450 * k, sport = XC_POLAR_PRESETS['pg-sport'];
     const lats = new Float64Array(cells), lons = new Float64Array(cells);
     for (let r = 0; r < C; r++) for (let c = 0; c < C; c++) { lats[r * C + c] = 46 + (C / 2 - r) * 0.04 * k; lons[r * C + c] = 6.2 + (c - C / 2) * 0.055 * k; }
@@ -4582,11 +4629,9 @@ describe('@av/xc space-time solver & task optimizer', () => {
       };
       const map = solveXcOpenGrid(lattice, sport, { allowWindHazard: true });
       const open = suggestXcRoutes(lattice, { lat: lats[oCell]!, lon: lons[oCell]! }, { polar: 'pg-sport', mode: 'open' }).routes.find(r => r.mode === 'open')!;
-      // The map starts at cloud base, the finder on launch: compare the map from the end of the launch climb.
-      const f = frames.findIndex(x => x.validTime === open.startTime), share = (open.launchDwellSeconds ?? 0) / (stepH * 3600);
-      const mapKm = (map.openM[f * cells + oCell]! * (1 - share) + map.openM[(f + 1) * cells + oCell]! * share) / 1000;
-      // Within 5 % plus the map's final glide of up to 8 km. Before #2075 the 3-hourly map flew 25 % farther.
-      expect(Math.abs(mapKm - open.distanceKm)).toBeLessThan(0.05 * open.distanceKm + 8);
+      // The map times the climb from launch and ends its final glide by sunset (#2322): its peak reads as the finder's route.
+      // Before, hourly 445 vs 416 km and 3-hourly 389 vs 360 km; now 427 vs 416 and 373 vs 360.
+      expect(Math.abs(map.dayPeakOpenM[oCell]! / 1000 - open.distanceKm)).toBeLessThan(0.05 * open.distanceKm);
     }
   });
 
