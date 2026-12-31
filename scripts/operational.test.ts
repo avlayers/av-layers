@@ -154,9 +154,10 @@ describe('declarative workflows', () => {
     expect(readFileSync(new URL('../docs/operations.md', import.meta.url), 'utf8')).toContain(`From ${autoPublishFrom} it publishes them itself.`);
     expect(record(record(record(airspaceFile.on).workflow_dispatch).inputs)['accept-shrink']).toMatchObject({ type: 'boolean', default: false });
     const airspace = steps(record(airspaceFile.jobs).refresh);
-    const releaseRun = String(airspace.find(step => step.name === 'Release')?.run);
-    expect(releaseRun).toContain('node --import tsx scripts/airspace-release.ts manifest');
-    expect(releaseRun).toContain('manifest-v$format.json');
+    const manifestRun = String(airspace.find(step => step.name === 'Write the release manifest')?.run);
+    expect(manifestRun).toContain('node --import tsx scripts/airspace-release.ts manifest');
+    expect(manifestRun).toContain('manifest-v$format.json');
+    expect(String(airspace.find(step => step.name === 'Release')?.run)).toContain('manifest-v$format.json');
     const deploy = steps(record(workflow('deploy.yml').jobs).deploy);
     expect(deploy.find(step => step.name === 'Fetch airspace')?.run).toContain('scripts/airspace-release.ts fetch');
   });
@@ -200,6 +201,15 @@ describe('declarative workflows', () => {
     for (const [name, file] of workflows) {
       const scopes = [file.env, ...Object.values(record(file.jobs)).map(job => record(job).env)];
       for (const env of scopes) for (const [key, value] of Object.entries(env ? record(env) : {})) expect(String(value), `${name} ${key}`).not.toMatch(/secrets\s*[.[]/);
+    }
+  });
+
+  it('keeps a token with write access out of the env of every job that installs packages', () => {
+    const writes = (permissions: unknown) => permissions === 'write-all' || (!!permissions && typeof permissions === 'object' && Object.values(permissions).includes('write'));
+    for (const [name, file] of workflows) for (const [id, value] of Object.entries(record(file.jobs))) {
+      const job = record(value);
+      if (!job.steps || !writes(job.permissions ?? file.permissions) || !steps(job).some(step => step.uses === './.github/actions/setup')) continue;
+      for (const [key, token] of Object.entries({ ...record(file.env ?? {}), ...record(job.env ?? {}) })) expect(String(token), `${name} ${id} ${key}`).not.toMatch(/github\.token|secrets\s*[.[]/);
     }
   });
 
