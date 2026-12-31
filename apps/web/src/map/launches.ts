@@ -17,7 +17,6 @@ export const readLaunches = (box: Box): Reading<readonly Spot[]> =>
 /** The launches of the view and their hours, as far as they are shown. */
 export const launchReadings = (t: number): readonly Reading<unknown>[] =>
   isTooWide() ? [] : [viewFeed().launches(viewBox()), launchHoursReading(t)];
-const MAX = 260;
 /** The Tab key stops at this many launches. The list of launches has all of them. */
 export const TAB_STOPS = 12;
 
@@ -49,8 +48,8 @@ export function updateLaunches(isIn: (at: Pos) => boolean): readonly Shown[] {
     ({ spot }) => first(saved.has(spot.id)),
     ({ spot }) => first(spot.id === chosen)
   );
-  const byLast = by<Shown>(({ spot }) => places.get(spot.id) ?? MAX);
-  inView = shown.sort((a, b) => byPriority(a, b) || (isWaiting ? byLast : bestFirst)(a, b)).slice(0, MAX);
+  const byLast = by<Shown>(({ spot }) => places.get(spot.id) ?? shown.length);
+  inView = shown.sort((a, b) => byPriority(a, b) || (isWaiting ? byLast : bestFirst)(a, b));
   if (!isWaiting) places = new Map(inView.map(({ spot }, i) => [spot.id, i]));
   return inView;
 }

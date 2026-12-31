@@ -29,7 +29,7 @@ import { drawColours } from './colours.ts';
 import { coversNow } from './covers.ts';
 import { fieldAt, layerAt, sampleStep, xcHour } from './fields.ts';
 import { drawFlow } from './flow.ts';
-import { placeLaunches } from './launchmarks.ts';
+import { drawSmallLaunches, placeLaunches } from './launchmarks.ts';
 import { updateLaunches, type Shown } from './launches.ts';
 import { drawAirspace, drawConvergence } from './lines.ts';
 import { Marks, type PlacedExtra } from './Marks.tsx';
@@ -147,12 +147,15 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
   const below = toolsBelow().flatMap(one => one.marks?.() ?? []);
   const added = placeExtras(stage, room, [...below.map(still), ...(tool?.marks?.() ?? [])]);
   const launches = placeLaunches(stage, room, inView);
+  const buttons = launches.filter(({ placed }) => placed.form !== 'small');
+  const small = launches.filter(({ placed }) => placed.form === 'small');
   const others = placeExtras(stage, room, standingMarks());
-  const marks = <Marks launches={launches} extras={[...others, ...added]} />;
+  const marks = <Marks launches={buttons} extras={[...others, ...added]} />;
   keepFocus(() => renderInto(marks, stage.marks));
 
   stage.clear('top');
   const top = stage.sheet('top');
+  drawSmallLaunches(top, small);
   drawingsIf(hasBarbs() && isFlowing())?.drawBarbs(stage, 'top', onColours);
   drawingsIf(S.map.pressure)?.drawPressure(stage, top, onLand, room);
   drawingsIf(S.map.airspace)?.drawZoneNames(stage, top, onLand, room);
