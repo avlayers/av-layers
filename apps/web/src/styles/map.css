@@ -101,8 +101,12 @@
     left: auto;
     text-align: right;
   }
-  .mark-pin[data-form='dot'] > i {
+  /* the button around a small sign stays as large as a fingertip */
+  .mark-pin[data-form='full'] > i {
     inset: 11px;
+  }
+  .mark-pin[data-form='dot'] > i {
+    inset: 13px;
   }
   .mark-pin[data-form='point'] > i {
     inset: 16px;
@@ -126,18 +130,13 @@
   .mark-pin b {
     font-weight: var(--wm-weight-strong);
   }
-  .mark-pin[data-bars] > i {
-    box-shadow:
-      0 0 0 3px var(--wm-time),
-      var(--wm-shadow-mark);
-  }
   .mark-pin:is([aria-current], [data-kind='place']) {
     z-index: 3;
   }
-  .mark-pin:is([aria-current], [data-kind='place']) > i {
-    inset: 2px;
+  .mark-pin:is([aria-current], [data-bars], [data-kind='place']) > i {
+    inset: 8px;
     box-shadow:
-      0 0 0 4px var(--wm-time),
+      0 0 0 3px var(--wm-time),
       var(--wm-shadow-mark);
   }
   /* a cross without a ground */

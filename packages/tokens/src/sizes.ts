@@ -22,7 +22,7 @@ export const weights = { body: 500, text: 640, strong: 740, heavy: 800 } as cons
 export const iconSizes = { xs: 14, sm: 18, md: 22, lg: 26, xl: 34 } as const;
 export type IconSize = keyof typeof iconSizes;
 /** Marks of a call, px. */
-export const markSizes = { sm: 18, md: 24, lg: 32, xl: 92 } as const;
+export const markSizes = { xs: 14, sm: 18, md: 24, lg: 32, xl: 92 } as const;
 export type MarkSize = keyof typeof markSizes;
 
 /** Space inside of elements and between them, px. */

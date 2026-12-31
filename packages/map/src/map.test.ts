@@ -162,7 +162,7 @@ describe('marks of launches', () => {
   it('give the chosen launch its room before the others, with its name', () => {
     const [first, ...others] = place([wish('a', 100, 100), wish('b', 101, 100, { chosen: true, blank: true })]);
     expect([first, others]).toEqual([
-      { id: 'b', x: 101, y: 100, form: 'full', label: { side: 'right', from: 28 } },
+      { id: 'b', x: 101, y: 100, form: 'full', label: { side: 'right', from: 21 } },
       [{ id: 'a', x: 100, y: 100, form: 'small', label: null }]
     ]);
     expect(place([wish('a', 100, 100, { chosen: true, named: false })], true)[0]).toMatchObject({
@@ -180,7 +180,7 @@ describe('marks of launches', () => {
   it('shorten a name that fits on neither side', () => {
     const name = 'x'.repeat(40);
     expect(place([wish('a', 250, 100, { name, chosen: true })])[0]).toMatchObject({
-      label: { side: 'left', from: 28, max: 216 }
+      label: { side: 'left', from: 21, max: 223 }
     });
     expect(place([wish('a', 250, 100, { name })])[0]).toEqual({
       id: 'a',
@@ -191,7 +191,7 @@ describe('marks of launches', () => {
     });
   });
   it('have the name on the side with space', () => {
-    expect(place([wish('a', 370, 100)])[0]!.label).toEqual({ side: 'left', from: 20 });
+    expect(place([wish('a', 370, 100)])[0]!.label).toEqual({ side: 'left', from: 15 });
     expect(
       place(
         [wish('a', 100, 100)],

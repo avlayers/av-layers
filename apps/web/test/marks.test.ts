@@ -46,6 +46,19 @@ it('of launches are signs, except for the chosen one, which has its name and its
   await settle();
   expect(labels().filter(text => /^\d{4}$/.test(text ?? '')).length).toBeGreaterThan(5);
 });
+it('keeps launch signs small, smallest on a wide map, and the chosen one larger', async () => {
+  const widths = (which: string): readonly string[] => [
+    ...new Set(findAll(`.mark-pin[data-form]${which} svg.mark`).map(sign => sign.getAttribute('width')!))
+  ];
+  await open();
+  S.map.k = 0.4;
+  await settle();
+  expect(widths('[data-form="dot"]')).toEqual(['14']);
+  S.map.k = 1.5;
+  await settle();
+  expect(widths('[data-form="full"]:not([data-bars])')).toEqual(['18']);
+  expect(widths('[data-bars]')).toEqual(['24']);
+});
 it('keeps the rows of the layer picker in place, whatever is on the map', async () => {
   const options = (): readonly string[] =>
     [...document.querySelectorAll('.layers .layer-options button')].map(

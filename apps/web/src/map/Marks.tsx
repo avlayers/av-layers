@@ -2,6 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import type { LabelPlace } from '@av/map';
 import { markOf } from '@av/state';
+import type { MarkSize } from '@av/tokens';
 import { Mark, Svg } from '@av/ui';
 import { TAB_STOPS } from './launches.ts';
 import type { LaunchMark } from './launchmarks.ts';
@@ -20,6 +21,11 @@ const Label = ({ at: { from, max }, children }: { readonly at: LabelPlace; reado
   </span>
 );
 
+/** Signs stay small so that they do not hide the map. The chosen launch has a larger one. */
+const sizeOf = ({ placed, ring }: LaunchMark): MarkSize => {
+  if (ring) return 'md';
+  return placed.form === 'dot' ? 'xs' : 'sm';
+};
 function Launch({ mark, isStop }: { readonly mark: LaunchMark; readonly isStop: boolean }) {
   const { spot, call, placed, value, note, spoken, ring } = mark;
   const { form, label } = placed;
@@ -37,7 +43,7 @@ function Launch({ mark, isStop }: { readonly mark: LaunchMark; readonly isStop: 
       style={{ '--x': px(placed.x), '--y': px(placed.y) }}
     >
       <i>
-        {form !== 'point' && <Mark kind={markOf(call)} size={form === 'full' ? 'lg' : 'sm'} soft={call.soft} />}
+        {form !== 'point' && <Mark kind={markOf(call)} size={sizeOf(mark)} soft={call.soft} />}
         {form === 'value' && <b>{value}</b>}
       </i>
       {label && (

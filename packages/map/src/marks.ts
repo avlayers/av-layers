@@ -48,6 +48,9 @@ const VALUE = 14;
 /** From the centre of a mark to its label, and the same with a ring around the mark, px. */
 const BESIDE = 20;
 const BESIDE_RING = 28;
+/** The same as drawn for a launch, whose sign is smaller than its room, px. */
+const NAME = 15;
+const NAME_RING = 21;
 /** Distance of a name from the edges of the map, px. */
 const MARGIN = 2;
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
@@ -83,9 +86,10 @@ export function placeMarks(
     if (!named) return { form: 'full', label: null };
     const wide = Math.max(measure(name, 'name'), note ? measure(note, 'note') : 0) + 6;
     const label = placeLabel({ x, y, wide, lines: note ? 2 : 1, ring: chosen }, size, room);
-    if (label || !chosen) return { form: 'full', label };
+    const from = chosen ? NAME_RING : NAME;
+    if (label || !chosen) return { form: 'full', label: label && { ...label, from } };
     const side = x > edge / 2 ? 'left' : 'right';
-    return { form: 'full', label: { side, from: BESIDE_RING, max: Math.max(x, edge - x) - BESIDE_RING - 6 } };
+    return { form: 'full', label: { side, from, max: Math.max(x, edge - x) - from - 6 } };
   };
   const choose = (wish: MarkRequest): Place => {
     if (wish.chosen) return full(wish);
