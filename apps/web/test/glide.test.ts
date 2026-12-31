@@ -212,10 +212,10 @@ it('has the same result after its link is opened', async () => {
   for (const weather of [{}, { from: 225, speed: 20 }]) {
     await glideIn(weather);
     await go(`tap:${GOAL.join()}`);
-    const result = () => [headText(), Math.round(glideNow()!.line!.arrivalHeight)];
-    const own = result();
+    const own = { head: headText(), height: glideNow()!.line!.arrivalHeight };
     await open(writeLink(S, clockNow(), { sent: Date.now() }));
-    expect(result()).toEqual(own);
+    expect(headText()).toBe(own.head);
+    expect(glideNow()!.line!.arrivalHeight).toBeCloseTo(own.height, 0);
   }
 });
 it('keeps explicit linked wing settings even when close to the personal wing', async () => {

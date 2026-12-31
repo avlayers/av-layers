@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { destinationPoint, distanceM } from '@av/contracts/geometry';
 import {
   bearing,
   distance,
@@ -40,6 +41,19 @@ describe('world units', () => {
       const to = step(from, degrees, 5000);
       expect(distance(from, to)).toBeCloseTo(5000, -1);
       expect(bearing(from, to)).toBeCloseTo(degrees, 0);
+    }
+  });
+  it('matches great-circle distance within 0.02 % on legs up to 50 km across latitudes', () => {
+    for (const lat of [-45, 0, 30, 47, 61]) {
+      const a = { lat, lon: 11 };
+      for (const metres of [5_000, 50_000]) {
+        for (const deg of [0, 45, 90, 210]) {
+          const b = destinationPoint(a, deg, metres);
+          const got = distance(xy(a.lat, a.lon), xy(b.lat, b.lon));
+          const want = distanceM(a, b);
+          expect(Math.abs(got - want) / want, `lat=${lat} m=${metres} deg=${deg}`).toBeLessThan(0.0002);
+        }
+      }
     }
   });
 });
