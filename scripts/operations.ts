@@ -370,7 +370,7 @@ export async function stageRetainedAssets(options: {
   };
 }
 
-/** The Pages origins a deploy verifies after publishing: the canonical pages.dev host, plus the custom domain on production. */
+/** Environment for building the Pages front ends; enables Cloudflare Web Analytics only on production. */
 export function pagesBuildEnv(
   targetEnv: Environment,
   apiBaseUrl: string,
@@ -383,6 +383,7 @@ export function pagesBuildEnv(
   return env;
 }
 
+/** The Pages origins a deploy verifies after publishing: the canonical pages.dev host, plus the custom domain on production. */
 export function pagesVerificationUrls(targetEnv: Environment, pagesUrl: string): string[] {
   return targetEnv === 'production' ? [pagesUrl, PRODUCTION_PAGES_URL] : [pagesUrl];
 }
