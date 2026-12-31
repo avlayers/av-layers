@@ -1196,6 +1196,26 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     expect(inFlightAllocationBytes()).toBe(0);
   });
 
+  it('returns a finished route when the deadline comes due on the turn after the solve', async () => {
+    const { f } = makeFixtureWithMapData(), native = globalThis.setTimeout, held: (() => void)[] = [];
+    const perfSpy = vi.spyOn(performance, 'now').mockReturnValue(0);
+    // The deadline timer is held, then runs just ahead of the first zero-delay turn, as when the Worker clock catches up.
+    const timerSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number, ...rest: []) => {
+      if (ms === 12_000) { held.push(run); return native(() => {}, 0); }
+      if (ms === 0) for (const due of held.splice(0)) native(due, 0);
+      return native(run, ms, ...rest);
+    }) as typeof setTimeout);
+    try {
+      const res = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`,
+        workerEnv(estimateBucket(f), { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' }));
+      expect(res.status).toBe(200);
+      expect(held).toEqual([]);
+    } finally {
+      timerSpy.mockRestore();
+      perfSpy.mockRestore();
+    }
+  });
+
   it('matches bare-date ?time=YYYY-MM-DD on 12Z Day-0 eastern-longitude runs and rejects truly out-of-horizon bare dates', async () => {
     const { f } = makeFixtureWithMapData({ model: { frameHours: [12, 13, 14, 15, 16, 17, 18], mapFrameCount: 7 } });
     const env = workerEnv(estimateBucket(f), { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' });

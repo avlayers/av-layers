@@ -370,6 +370,8 @@ export async function serveRouteEstimate(
         }
       });
       execSignal.throwIfAborted();
+      // The Worker clock stands still during the solve and catches up on the next turn.
+      await new Promise(resolve => setTimeout(resolve, 0));
       if (metrics) metrics.solveMs = performance.now() - solve;
       return await taggedJson(controlled ? { ...est, controlled } : est, m.expiresAt, MAX_XC_RESPONSE_BYTES);
     } finally {

@@ -11,6 +11,7 @@ import {
   resolveXcEstimateTime, routeEstimateResponseSchema, xcEstimateStart
 } from '@av/contracts/xc-route';
 import { scoreRoute } from '@av/contracts/fai';
+import type { XcAirspaceIndex } from './airspace.ts';
 import { buildCandidateGraph } from './candidate-graph.ts';
 import { createChainEvaluator, resolveOriginAir } from './leg-evaluator.ts';
 import {
@@ -28,6 +29,16 @@ import {
   STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, toBytePlanes, WIND_LIFT_MODE, WIND_OVERVIEW_CELLS
 } from '@av/contracts/wind-data';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
+
+/** Airspace from a height limit at each point. A step of a leg takes the lower limit of its middle and its end. */
+const pointAir = (maxAltitudeM: XcAirspaceIndex['maxAltitudeM'], more: Partial<XcAirspaceIndex> = {}): XcAirspaceIndex => ({
+  maxAltitudeM,
+  traceLeg: (lat0, lon0, lat1, lon1) => {
+    const at = (t: number, groundM: number) => maxAltitudeM(lat0 + (lat1 - lat0) * t, lon0 + (lon1 - lon0) * t, groundM);
+    return { maxAltitudeM: (t0, t1, groundM) => Math.min(at(0.5 * (t0 + t1), groundM), at(t1, groundM)), touchesDanger: () => false };
+  },
+  ...more
+});
 
 function makeSyntheticLattice(opts: {
   lon0?: number;
@@ -129,7 +140,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
 
   it('checks just launch airspace when no start qualifies and prepares each covered grid cell once for both fields', () => {
     let calls = 0;
-    const airspace = { maxAltitudeM() { calls++; return Infinity; } };
+    const airspace = pointAir(() => { calls++; return Infinity; });
     const lattice = { ...makeSyntheticLattice({ columns: 12, rows: 12, climbMps: 0 }), airspace };
     const rejected = suggestXcRoutes(lattice, { lat: 45.8, lon: 6.2 });
     expect(rejected.summary.unflyableReason).toBe('no-lift');
@@ -1140,28 +1151,109 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const included = createXcAirspaceIndex(tiles, 'include');
       expect(included.empty).toBe(false);
       expect(included.maxAltitudeM(-44.9289, 168.735, 1130)).toBe(Infinity);
-      expect(included.segmentMaxAltitudeM!(-44.9289, 168.735, -45.02, 168.74, 1130)).toBe(Infinity);
+      expect(included.traceLeg(-44.9289, 168.735, -45.02, 168.74).maxAltitudeM(0, 1, 1130)).toBe(Infinity);
       expect(createXcAirspaceIndex(tiles).maxAltitudeM(-44.9289, 168.735, 1130)).toBe(-Infinity);
 
       tiles.set(124 * 128 + 81, decodeAirspaceMvtTile(encodeMvtTile(124, 81, [{ ...ctr, k: 'nogo' }])));
       const mixed = createXcAirspaceIndex(tiles, 'include');
-      expect(mixed.segmentMaxAltitudeM!(-44.9289, 168.735, -44.9289, 168.76, 1130)).toBe(-Infinity);
+      expect(mixed.traceLeg(-44.9289, 168.735, -44.9289, 168.76).maxAltitudeM(0, 1, 1130)).toBe(-Infinity);
+    });
+
+    it('gives each step of a traced leg the limits found at points along it', () => {
+      const stack: BoxZone[] = [
+        ...zones,
+        { k: 'nogo', c: 'P', n: 'P1', f: '0 ft GND', t: '4000 ft MSL', s: -45.24, nLat: -45.16, w: 168.4, e: 168.62 },
+        { k: 'danger', c: 'D', n: 'D1', f: '0 ft GND', t: '6000 ft MSL', s: -44.88, nLat: -44.7, w: 168.5, e: 168.95 }
+      ];
+      const air = createXcAirspaceIndex(new Map([123, 124].map(x => [x * 128 + 81, decodeAirspaceMvtTile(encodeMvtTile(x, 81, stack))])));
+      let seed = 1, equal = 0, steps = 0;
+      const random = (lo: number, hi: number) => { seed = (seed * 48271) % 2147483647; return lo + (hi - lo) * seed / 2147483647; };
+      const seen = new Set<string>();
+      for (let i = 0; i < 60; i++) {
+        const la0 = random(-45.4, -44.5), lo0 = random(168.2, 169.4), dLa = random(-45.4, -44.5) - la0, dLo = random(168.2, 169.4) - lo0;
+        const leg = air.traceLeg(la0, lo0, la0 + dLa, lo0 + dLo), n = 40, samples = 24;
+        for (let k = 0; k < n; k++) {
+          let cap = Infinity, danger = false;
+          for (let j = 0; j <= samples; j++) {
+            const t = (k + j / samples) / n;
+            cap = Math.min(cap, air.maxAltitudeM(la0 + dLa * t, lo0 + dLo * t, 400));
+            danger ||= air.touchesDanger!(la0 + dLa * t, lo0 + dLo * t, 400, 900, 1200);
+          }
+          const got = leg.maxAltitudeM(k / n, (k + 1) / n, 400), hit = leg.touchesDanger(k / n, (k + 1) / n, 400, 900, 1200);
+          // Points can only miss a corner that the leg cuts.
+          expect(got).toBeLessThanOrEqual(cap);
+          expect(hit || !danger).toBe(true);
+          seen.add(`${got === -Infinity ? 'blocked' : Math.round(got)}`).add(`danger ${hit}`);
+          steps++;
+          if (got === cap && hit === danger) equal++;
+        }
+      }
+      expect(equal / steps).toBeGreaterThan(0.99);
+      expect(seen).toEqual(new Set(['Infinity', 'blocked', '1646', '2866', 'danger true', 'danger false']));
+    });
+
+    describe('a leg through one odd-shaped no-go zone', () => {
+      const tiles = decoded([{ ...ctr, k: 'nogo' }]), tile = [...tiles.values()][0]!;
+      /** Limits over ten steps of a leg between two points of the tile. */
+      const blocked = (rings: number[][], [ax, ay]: [number, number], [bx, by]: [number, number]) => {
+        const xs = rings.flat().filter((_, i) => i % 2 === 0), ys = rings.flat().filter((_, i) => i % 2 === 1);
+        const poly = {
+          ...tile.polys[0]!, rings: rings.map(ring => Int32Array.from(ring)),
+          x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys)
+        };
+        const everyBin = { polys: [poly], offsets: Uint32Array.from({ length: 257 }, (_, i) => i), indices: new Uint16Array(256) };
+        const air = createXcAirspaceIndex(new Map([[66 * 128 + 40, everyBin]]));
+        const at = (x: number, y: number) => {
+          const north = Math.PI * (1 - (2 * (40 + y / 8192)) / 128);
+          return [Math.atan(Math.sinh(north)) * 180 / Math.PI, (66 + x / 8192) / 128 * 360 - 180] as const;
+        };
+        const leg = air.traceLeg(...at(ax, ay), ...at(bx, by));
+        return Array.from({ length: 10 }, (_, k) => leg.maxAltitudeM(k / 10, (k + 1) / 10, 500) === -Infinity);
+      };
+
+      it('counts a leg that starts on its corner', () => {
+        const ring = [5579, 4141, 5375, 4367, 5081, 4355, 4878, 4015, 4943, 3845, 5305, 3653, 5576, 3741];
+        const corners = Array.from({ length: 7 }, (_, i) => [ring[2 * i]!, ring[2 * i + 1]!] as [number, number]);
+        for (const corner of corners) expect(blocked([ring], corner, [5200, 4010])).toEqual(Array(10).fill(true));
+      });
+
+      it('keeps it shut past the end of an edge the leg runs along', () => {
+        const ring = [2900, 2000, 4900, 2100, 5700, 1400, 7000, 2100, 7000, 7000, 2900, 7000];
+        expect(blocked([ring], [3900, 2050], [5100, 2110])).toEqual(Array(10).fill(true));
+      });
+
+      it('leaves the leg open past an edge it runs almost along', () => {
+        const ring = [3024, 3715, 3204, 3795, 3204, 3965, 3024, 3965];
+        const steps = blocked([ring], [2904.6040124370224, 3661.9351166386764], [3333.368335754559, 3852.4970381131375]);
+        expect(steps).toEqual([0, 0, 1, 1, 1, 1, 1, 0, 0, 0].map(Boolean));
+      });
+
+      it('keeps it shut across an edge that two of its parts share', () => {
+        const parts = [[1000, 1000, 4200, 1000, 4200, 7000, 1000, 7000], [4200, 1000, 7000, 1000, 7000, 7000, 4200, 7000]];
+        expect(blocked(parts, [3700, 4000], [5200, 4100])).toEqual(Array(10).fill(true));
+      });
+    });
+
+    it('keeps a no-go zone shut where a gliding sector overlaps it', () => {
+      const air = index([{ ...ctr, k: 'nogo' }, gliding]);
+      expect(air.maxAltitudeM(-44.9289, 168.735, 1130)).toBe(-Infinity);
+      expect(air.traceLeg(-44.9289, 168.735, -44.93, 168.74).maxAltitudeM(0, 1, 1130)).toBe(-Infinity);
     });
 
     it('includes controlled zones only on request, preserving danger and overlapping no-go limits', () => {
       const point = [-44.9289, 168.735, 1130] as const;
-      const segment = [-44.9289, 168.735, -45.0211, 168.7392, 1130] as const;
+      const segment = [-44.9289, 168.735, -45.0211, 168.7392] as const;
       const stack = [ctr, gliding, { ...ctr, f: '1500 m MSL' }, { ...ctr, k: 'danger' }];
       const limits = (extra: BoxZone[], cap = 1470) => {
         const tiles = decoded([...stack, ...extra]);
         const included = createXcAirspaceIndex(tiles, 'include');
         expect(included.hasFreeCarveout!(...point)).toBe(false);
         expect(included.touchesDanger!(...point, 1200)).toBe(true);
-        expect(included.segmentTouchesDanger!(...segment, 1200)).toBe(true);
+        expect(included.traceLeg(...segment).touchesDanger(0, 1, 1130, 1200, 1200)).toBe(true);
         const strict = createXcAirspaceIndex(tiles);
         expect(strict.maxAltitudeM(...point)).toBe(cap);
-        expect(strict.segmentMaxAltitudeM!(...segment)).toBe(-Infinity);
-        return [included.maxAltitudeM(...point), included.segmentMaxAltitudeM!(...segment)];
+        expect(strict.traceLeg(...segment).maxAltitudeM(0, 1, 1130)).toBe(-Infinity);
+        return [included.maxAltitudeM(...point), included.traceLeg(...segment).maxAltitudeM(0, 1, 1130)];
       };
       expect(limits([])).toEqual([Infinity, Infinity]);
       expect(limits([{ ...ctr, k: 'nogo', f: '2000 m MSL' }])).toEqual([1970, 1970]);
@@ -1577,7 +1669,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(lateRes.summary.unflyableReason).toBe('hazard');
 
     // Launch airspace ceiling between `lGnd + 200` and `reqAlt` (`lGnd + 350`) must diagnose `'hazard'`
-    const lowAirRes = suggestXcRoutes({ ...coarseLat, airspace: { maxAltitudeM: () => 1950 } }, { lat: -44.85, lon: 168.75, groundM: 1700 });
+    const lowAirRes = suggestXcRoutes({ ...coarseLat, airspace: pointAir(() => 1950) }, { lat: -44.85, lon: 168.75, groundM: 1700 });
     expect(lowAirRes.routes).toHaveLength(0);
     expect(lowAirRes.summary.unflyableReason).toBe('hazard');
   });
@@ -2173,7 +2265,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const bLoc = locateLatticePoint(base, bOrig.lat, bOrig.lon);
     // Lower launch ceiling so glider climbs mid-leg and exercises the scaled 90 s climb budget across substeps
     for (let f = 0; f < base.frames.length; f++) base.ceilingM[f * bCells + bLoc.cell] = 1500;
-    const emptyAir = { ...base, airspace: { maxAltitudeM: () => Infinity } };
+    const emptyAir = { ...base, airspace: pointAir(() => Infinity) };
     const bSolved = solveXcOpenGrid(base, XC_POLAR_PRESETS['hang-glider'], { allowWindHazard: true });
     const bFrames = base.frames.map((_, i) => i);
     const bGraph = buildCandidateGraph(base, bSolved, bOrig, bLoc, bFrames);
@@ -2438,7 +2530,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(hitInf).toBeGreaterThan(50);
   });
 
-  it('keeps both midF/endF airspace probes and matches exact frame timing with O(1) frame cursor (#1681)', () => {
+  it('catches a thin airspace strip mid-step and matches exact frame timing with O(1) frame cursor (#1681)', () => {
     // 1. Multi-frame leg with non-uniform frame spacing (1h + 3h) + mid-leg trailing hazard at frame 3
     const cols = 12, rows = 5, cells = cols * rows, F = 5;
     const dxM = 12_000, dyM = 12_000;
@@ -2487,14 +2579,11 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const evHaz = createChainEvaluator({ ...lat, hazard: hazAtF3 }, XC_POLAR_PRESETS['pg-sport'], graph, uCell, 500, [0, 1, 2, 3, 4]);
     expect(evHaz.evalChain([0, 1], 0, 'open')).toBeNull();
 
-    // 2. Thin barrier centered strictly on a `midF` probe (between 500 m `endF` probes) MUST still block the leg!
-    // Cell 1 spans 0..6000 m with 500 m substeps -> `endF` at 500, 1000, ... and `midF` at 250, 750, 1250, ...
-    const midBarrierM = 2750; // strictly between endF=2500 m and endF=3000 m!
+    // 2. A strip between the 2500 m and 3000 m step ends blocks the leg.
+    const midBarrierM = 2750;
     const barrierLon = uTp.lon + (vTp.lon - uTp.lon) * (midBarrierM / dM);
     const halfBandDeg = 80 / (111_195 * Math.cos(45 * Math.PI / 180)); // ±80 m wide -> misses 2500 m & 3000 m, hits 2750 m!
-    const midOnlyAir = {
-      maxAltitudeM: (_la: number, lo: number) => Math.abs(lo - barrierLon) <= halfBandDeg ? 0 : Infinity
-    };
+    const midOnlyAir = pointAir((_la: number, lo: number) => Math.abs(lo - barrierLon) <= halfBandDeg ? 0 : Infinity);
     const evAir = createChainEvaluator({ ...lat, airspace: midOnlyAir }, XC_POLAR_PRESETS['pg-sport'], graph, uCell, 500, [0, 1, 2, 3, 4]);
     expect(evAir.evalChain([0, 1], 0, 'open')).toBeNull();
   });
@@ -2771,9 +2860,9 @@ describe('@av/xc space-time solver & task optimizer', () => {
     };
     const shelfMidLon = 0.5 * (uTp.lon + vTp.lon);
     const sport = XC_POLAR_PRESETS['pg-sport'];
-    const clearEv = createChainEvaluator({ ...shelfLat, airspace: { maxAltitudeM: () => Infinity } }, sport, shelfGraph, uCell, 1200, [0, 1, 2, 3]);
+    const clearEv = createChainEvaluator({ ...shelfLat, airspace: pointAir(() => Infinity) }, sport, shelfGraph, uCell, 1200, [0, 1, 2, 3]);
     const tmaEv = createChainEvaluator(
-      { ...shelfLat, airspace: { maxAltitudeM: (_la, lo) => lo >= shelfMidLon ? 1800 : Infinity } },
+      { ...shelfLat, airspace: pointAir((_la, lo) => lo >= shelfMidLon ? 1800 : Infinity) },
       sport, shelfGraph, uCell, 1200, [0, 1, 2, 3]
     );
     const rClear = clearEv.evalChain([0, 1], 0, 'open')!;
@@ -2787,9 +2876,9 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const tightLat: XcLattice = { ...shelfLat, frames: frames.slice(0, 2) };
     const clearDurMs = Date.parse(rClear.arrivalTime) - baseMs;
     const tightOffMs = Math.max(60_000, Math.round(4_800_000 - clearDurMs));
-    const tightClear = createChainEvaluator({ ...tightLat, airspace: { maxAltitudeM: () => Infinity } }, sport, shelfGraph, uCell, 1200, [0, 1]);
+    const tightClear = createChainEvaluator({ ...tightLat, airspace: pointAir(() => Infinity) }, sport, shelfGraph, uCell, 1200, [0, 1]);
     const tightTma = createChainEvaluator(
-      { ...tightLat, airspace: { maxAltitudeM: (_la, lo) => lo >= shelfMidLon ? 1800 : Infinity } },
+      { ...tightLat, airspace: pointAir((_la, lo) => lo >= shelfMidLon ? 1800 : Infinity) },
       sport, shelfGraph, uCell, 1200, [0, 1]
     );
     expect(tightClear.evalChain([0, 1], 0, 'open', tightOffMs)).not.toBeNull();
@@ -2799,21 +2888,37 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const midCell = 2 * cols + 3;
     descHaz[2 * cells + midCell] = 1;
     const hazClear = createChainEvaluator(
-      { ...shelfLat, hazard: descHaz, airspace: { maxAltitudeM: () => Infinity } },
+      { ...shelfLat, hazard: descHaz, airspace: pointAir(() => Infinity) },
       sport, shelfGraph, uCell, 1200, [0, 1, 2, 3]
     );
     const hazTma = createChainEvaluator(
-      { ...shelfLat, hazard: descHaz, airspace: { maxAltitudeM: (_la, lo) => lo >= shelfMidLon ? 1800 : Infinity } },
+      { ...shelfLat, hazard: descHaz, airspace: pointAir((_la, lo) => lo >= shelfMidLon ? 1800 : Infinity) },
       sport, shelfGraph, uCell, 1200, [0, 1, 2, 3]
     );
     expect(hazClear.evalChain([0, 1], 0, 'open', 300_000)).not.toBeNull();
     expect(hazTma.evalChain([0, 1], 0, 'open', 300_000)).toBeNull();
     // Terrain clearance violation (`airMax = 1550 m < crest 1400 + 180`) rejects the leg
     const lowShelfEv = createChainEvaluator(
-      { ...shelfLat, airspace: { maxAltitudeM: (_la, lo) => lo >= shelfMidLon ? 1550 : Infinity } },
+      { ...shelfLat, airspace: pointAir((_la, lo) => lo >= shelfMidLon ? 1550 : Infinity) },
       sport, shelfGraph, uCell, 1200, [0, 1, 2, 3]
     );
     expect(lowShelfEv.evalChain([0, 1], 0, 'open')).toBeNull();
+
+    // Two legs end at one turnpoint. Only the direct one meets the no-go band.
+    const viaCell = 4 * cols + 3, viaTp = { lat: lats[viaCell]!, lon: lons[viaCell]!, groundM: 1200 };
+    const around = [...shelfGraph.vertices, { tp: viaTp, fx: 3, fy: 4, clipped: false, distM: distanceM(uTp, viaTp), azDeg: 135, score: 1 }];
+    const pairs = around.flatMap(a => around.map(b => ({ m: distanceM(a.tp, b.tp), deg: bearingDeg(a.tp, b.tp) * Math.PI / 180 })));
+    const aroundGraph = {
+      vertices: around, triVertexLimit: 3, oarVertexLimit: 3,
+      pairDistM: Float64Array.from(pairs, p => p.m), pairUx: Float32Array.from(pairs, p => Math.sin(p.deg)), pairUy: Float32Array.from(pairs, p => Math.cos(p.deg))
+    };
+    for (const order of [[[0, 1], [0, 2, 1]], [[0, 2, 1], [0, 1]]]) {
+      const band = createChainEvaluator(
+        { ...shelfLat, airspace: pointAir((la, lo) => la > lats[3 * cols]! && Math.abs(lo - shelfMidLon) < 0.03 ? -Infinity : Infinity) },
+        sport, aroundGraph, uCell, 1200, [0, 1, 2, 3]
+      );
+      expect(order.map(chain => band.evalChain(chain, 0, 'open') !== null)).toEqual(order.map(chain => chain.length === 3));
+    }
 
     // A 1,750 m shelf over a 1,400 m crest leaves 320 m after the buffer. One 500 m glide costs 52 m.
     const shelf = (from = 6600, to = 6900, cap = 1720): NonNullable<XcLattice['airspace']> => {
@@ -2821,7 +2926,10 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const east = uTp.lon + (vTp.lon - uTp.lon) * to / legDistM;
       return {
         maxAltitudeM: (_, lon) => lon >= west && lon <= east ? cap : Infinity,
-        segmentMaxAltitudeM: (_, a, _lat, b) => Math.min(a, b) <= east && Math.max(a, b) >= west ? cap : Infinity
+        traceLeg: (_, a, _lat, b) => ({
+          maxAltitudeM: (t0, t1) => Math.min(a + (b - a) * t0, a + (b - a) * t1) <= east && Math.max(a + (b - a) * t0, a + (b - a) * t1) >= west ? cap : Infinity,
+          touchesDanger: () => false
+        })
       };
     };
     const across = (change: Partial<XcLattice> = {}) => createChainEvaluator(
@@ -3520,7 +3628,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       }
       // Exact segment-polygon intersection catches it and rejects the leg!
       const f0 = 2000 / legDistM, f1 = 2500 / legDistM;
-      expect(wedgeIdx.segmentMaxAltitudeM!(uTp.lat, uTp.lon + (vTp.lon - uTp.lon) * f0, uTp.lat, uTp.lon + (vTp.lon - uTp.lon) * f1, 500)).toBe(-Infinity);
+      expect(wedgeIdx.traceLeg(uTp.lat, uTp.lon + (vTp.lon - uTp.lon) * f0, uTp.lat, uTp.lon + (vTp.lon - uTp.lon) * f1).maxAltitudeM(0, 1, 500)).toBe(-Infinity);
       const ev = createChainEvaluator({ ...latGrid, airspace: wedgeIdx }, XC_POLAR_PRESETS['pg-sport'], graph, uCell, 500, [0, 1, 2, 3]);
       expect(ev.evalChain([0, 1], 0, 'open')).toBeNull();
     }
@@ -3536,9 +3644,9 @@ describe('@av/xc space-time solver & task optimizer', () => {
     ])]]));
     const [laIn, loIn] = tileToGeo(tx, ty, 4000, 2500);
     const [laNorthOut, loNorthOut] = tileToGeo(tx, ty, 4000, 1000);
-    expect(carveIdx.segmentMaxAltitudeM!(laIn, loIn, laNorthOut, loNorthOut, 1130)).toBeCloseTo(5500 * 0.3048 - 30, 1);
+    expect(carveIdx.traceLeg(laIn, loIn, laNorthOut, loNorthOut).maxAltitudeM(0, 1, 1130)).toBeCloseTo(5500 * 0.3048 - 30, 1);
     const [laEastUncarved, loEastUncarved] = tileToGeo(tx, ty, 6500, 2500);
-    expect(carveIdx.segmentMaxAltitudeM!(laIn, loIn, laEastUncarved, loEastUncarved, 1130)).toBe(-Infinity);
+    expect(carveIdx.traceLeg(laIn, loIn, laEastUncarved, loEastUncarved).maxAltitudeM(0, 1, 1130)).toBe(-Infinity);
 
     // 3. Antimeridian segment intersection (`179.99°E -> -179.99°E` and unwrapped `180.01°E`) detects nogo straddling tile 127 / tile 0
     const antiTiles = new Map<number, DecodedAirspaceTile>([
@@ -3547,8 +3655,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
     ]);
     const antiIdx = createXcAirspaceIndex(antiTiles);
     const [antiLat] = tileToGeo(0, 64, 6, 4100);
-    expect(antiIdx.segmentMaxAltitudeM!(antiLat, 179.95, antiLat, -179.95, 100)).toBe(-Infinity);
-    expect(antiIdx.segmentMaxAltitudeM!(antiLat, 179.95, antiLat, 180.05, 100)).toBe(-Infinity);
+    expect(antiIdx.traceLeg(antiLat, 179.95, antiLat, -179.95).maxAltitudeM(0, 1, 100)).toBe(-Infinity);
+    expect(antiIdx.traceLeg(antiLat, 179.95, antiLat, 180.05).maxAltitudeM(0, 1, 100)).toBe(-Infinity);
 
     // 4. Degenerate/zero-length segment on a south/east `ctl`+`free` boundary must never return `Infinity`
     const sharedEdgeIdx = createXcAirspaceIndex(new Map([[tileKey, makeTile([
@@ -3557,13 +3665,13 @@ describe('@av/xc space-time solver & task optimizer', () => {
     ])]]));
     const [laEastEdge, loEastEdge] = tileToGeo(tx, ty, 6000, 4000);
     const [laSouthEdge, loSouthEdge] = tileToGeo(tx, ty, 4000, 6000);
-    expect(sharedEdgeIdx.segmentMaxAltitudeM!(laEastEdge, loEastEdge, laEastEdge, loEastEdge, 1130)).toBe(-Infinity);
-    expect(sharedEdgeIdx.segmentMaxAltitudeM!(laSouthEdge, loSouthEdge, laSouthEdge, loSouthEdge, 1130)).toBe(-Infinity);
+    expect(sharedEdgeIdx.traceLeg(laEastEdge, loEastEdge, laEastEdge, loEastEdge).maxAltitudeM(0, 1, 1130)).toBe(-Infinity);
+    expect(sharedEdgeIdx.traceLeg(laSouthEdge, loSouthEdge, laSouthEdge, loSouthEdge).maxAltitudeM(0, 1, 1130)).toBe(-Infinity);
     const widerFreeIdx = createXcAirspaceIndex(new Map([[tileKey, makeTile([
       { k: 'ctl', c: 'C', n: 'INNER CTR', f: '0 ft GND', t: '7500 ft MSL', pts: [[2000, 2000], [6000, 2000], [6000, 6000], [2000, 6000]] },
       { k: 'notice', c: 'G', n: 'WIDER FREE', f: '0 ft GND', t: '5500 ft MSL', pts: [[1500, 1500], [6500, 1500], [6500, 6500], [1500, 6500]] }
     ])]]));
-    expect(widerFreeIdx.segmentMaxAltitudeM!(laEastEdge, loEastEdge, laEastEdge, loEastEdge, 1130)).toBeCloseTo(5500 * 0.3048 - 30, 1);
+    expect(widerFreeIdx.traceLeg(laEastEdge, loEastEdge, laEastEdge, loEastEdge).maxAltitudeM(0, 1, 1130)).toBeCloseTo(5500 * 0.3048 - 30, 1);
 
     // 5. Adjacent and overlapping `notice` carve-outs covering a `ctl` segment continuously never false-block at the join
     for (const [x1, x2] of [[4000, 4000], [4200, 3800]] as const) {
@@ -3574,7 +3682,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       ])]]));
       const [laW, loW] = tileToGeo(tx, ty, 2500, 3000);
       const [laE, loE] = tileToGeo(tx, ty, 5500, 3000);
-      expect(joinedIdx.segmentMaxAltitudeM!(laW, loW, laE, loE, 1000)).toBeCloseTo(5000 * 0.3048 - 30, 1);
+      expect(joinedIdx.traceLeg(laW, loW, laE, loE).maxAltitudeM(0, 1, 1000)).toBeCloseTo(5000 * 0.3048 - 30, 1);
     }
 
     // 6. Concave U-shaped `ctl` and multi-ring (hole) `ctl` with multiple disjoint `t`-intervals
@@ -3587,13 +3695,20 @@ describe('@av/xc space-time solver & task optimizer', () => {
       { k: 'ctl', c: 'C', n: 'U-CTR', f: '0 ft GND', t: '7500 ft MSL', pts: uShapePts },
       { k: 'notice', c: 'G', n: 'LEFT-ARM', f: '0 ft GND', t: '5500 ft MSL', pts: [[1800, 1800], [3200, 1800], [3200, 3200], [1800, 3200]] }
     ])]]));
-    expect(uOneArm.segmentMaxAltitudeM!(laU0, loU0, laU1, loU1, 1000)).toBe(-Infinity);
+    expect(uOneArm.traceLeg(laU0, loU0, laU1, loU1).maxAltitudeM(0, 1, 1000)).toBe(-Infinity);
     const uBothArms = createXcAirspaceIndex(new Map([[tileKey, makeTile([
       { k: 'ctl', c: 'C', n: 'U-CTR', f: '0 ft GND', t: '7500 ft MSL', pts: uShapePts },
       { k: 'notice', c: 'G', n: 'LEFT-ARM', f: '0 ft GND', t: '5500 ft MSL', pts: [[1800, 1800], [3200, 1800], [3200, 3200], [1800, 3200]] },
       { k: 'notice', c: 'G', n: 'RIGHT-ARM', f: '0 ft GND', t: '5000 ft MSL', pts: [[4800, 1800], [6200, 1800], [6200, 3200], [4800, 3200]] }
     ])]]));
-    expect(uBothArms.segmentMaxAltitudeM!(laU0, loU0, laU1, loU1, 1000)).toBeCloseTo(5000 * 0.3048 - 30, 1);
+    expect(uBothArms.traceLeg(laU0, loU0, laU1, loU1).maxAltitudeM(0, 1, 1000)).toBeCloseTo(5000 * 0.3048 - 30, 1);
+
+    // One sector the leg leaves and enters again, inside one bin.
+    const notched = createXcAirspaceIndex(new Map([[tileKey, makeTile([
+      { k: 'ctl', c: 'C', n: 'CTR', f: '0 ft GND', t: '7500 ft MSL', pts: [[1500, 1500], [6500, 1500], [6500, 6500], [1500, 6500]] },
+      { k: 'notice', c: 'G', n: 'U-SECTOR', f: '0 ft GND', t: '5500 ft MSL', pts: [[2060, 2060], [2160, 2060], [2160, 2260], [2360, 2260], [2360, 2060], [2460, 2060], [2460, 2360], [2060, 2360]] }
+    ])]]));
+    expect(notched.traceLeg(...tileToGeo(tx, ty, 2110, 2110), ...tileToGeo(tx, ty, 2410, 2110)).maxAltitudeM(0, 1, 1000)).toBe(-Infinity);
 
     const holeRings: readonly (readonly (readonly [number, number])[])[] = [
       [[1000, 1000], [7000, 1000], [7000, 7000], [1000, 7000]],
@@ -3605,11 +3720,11 @@ describe('@av/xc space-time solver & task optimizer', () => {
     ])]]));
     const [laHoleW, loHoleW] = tileToGeo(tx, ty, 3000, 4000);
     const [laHoleE, loHoleE] = tileToGeo(tx, ty, 5000, 4000);
-    expect(holeIdx.segmentMaxAltitudeM!(laHoleW, loHoleW, laHoleE, loHoleE, 1000)).toBe(Infinity);
+    expect(holeIdx.traceLeg(laHoleW, loHoleW, laHoleE, loHoleE).maxAltitudeM(0, 1, 1000)).toBe(Infinity);
     const [laOutW, loOutW] = tileToGeo(tx, ty, 500, 4000);
     const [laOutE, loOutE] = tileToGeo(tx, ty, 7500, 4000);
-    expect(holeIdx.segmentMaxAltitudeM!(laOutW, loOutW, laHoleE, loHoleE, 1000)).toBeCloseTo(5500 * 0.3048 - 30, 1);
-    expect(holeIdx.segmentMaxAltitudeM!(laOutW, loOutW, laOutE, loOutE, 1000)).toBe(-Infinity);
+    expect(holeIdx.traceLeg(laOutW, loOutW, laHoleE, loHoleE).maxAltitudeM(0, 1, 1000)).toBeCloseTo(5500 * 0.3048 - 30, 1);
+    expect(holeIdx.traceLeg(laOutW, loOutW, laOutE, loOutE).maxAltitudeM(0, 1, 1000)).toBe(-Infinity);
   });
 
   it('retains 3h late-day reach and propagates trace endAltM into continuation and terminal glide bonus (#1591)', () => {
@@ -3902,10 +4017,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const trackedEmpty = {
       ...emptyAir,
       maxAltitudeM: (la: number, lo: number, g: number) => { probeCalls++; return emptyAir.maxAltitudeM(la, lo, g); },
-      segmentMaxAltitudeM: (la0: number, lo0: number, la1: number, lo1: number, g: number) => {
-        probeCalls++;
-        return emptyAir.segmentMaxAltitudeM!(la0, lo0, la1, lo1, g);
-      }
+      traceLeg: (la0: number, lo0: number, la1: number, lo1: number) => { probeCalls++; return emptyAir.traceLeg(la0, lo0, la1, lo1); }
     };
     const evEmpty = createChainEvaluator({ ...base, airspace: trackedEmpty }, XC_POLAR_PRESETS['pg-sport'], {
       vertices: [
@@ -4365,7 +4477,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     nanLat.groundM[nanOrigCell] = Number.NaN;
     const seenGnds: number[] = [];
     const nanRes = suggestXcRoutes(
-      { ...nanLat, airspace: { maxAltitudeM: (_la, _lo, g) => { seenGnds.push(g); return g + 2200; } } },
+      { ...nanLat, airspace: pointAir((_la, _lo, g) => { seenGnds.push(g); return g + 2200; }) },
       { lat: nanLat.lats[nanOrigCell]!, lon: nanLat.lons[nanOrigCell]! },
       { mode: 'open', polar: 'pg-sport' }
     );
@@ -5247,11 +5359,11 @@ describe('@av/xc space-time solver & task optimizer', () => {
 
     // (b) Airspace start blocks: surface, MSL 6500 ft, FL75 (no ceilingM/datum), 500 ft AGL, Dead Sea -278 m, and mock fallback.
     const airCases = [
-      [{ maxAltitudeM: () => -Infinity, blockingCeiling: () => ({ kind: 'surface' as const }) }, { cause: 'airspace-surface', scope: 'start' }],
-      [{ maxAltitudeM: () => 1951, blockingCeiling: () => ({ kind: 'ceiling' as const, floorM: 1981.2, datum: 'MSL' as const }) }, { cause: 'airspace-ceiling', scope: 'start', ceilingM: 1981, ceilingDatum: 'MSL' }],
-      [{ maxAltitudeM: () => 1600, blockingCeiling: () => ({ kind: 'ceiling' as const, flightLevel: 75 }) }, { cause: 'airspace-ceiling', scope: 'start', flightLevel: 75 }],
-      [{ maxAltitudeM: () => 722, blockingCeiling: () => ({ kind: 'ceiling' as const, floorM: 152.4, datum: 'AGL' as const }) }, { cause: 'airspace-ceiling', scope: 'start', ceilingM: 152, ceilingDatum: 'AGL' }],
-      [{ maxAltitudeM: () => 900 }, { cause: 'airspace-ceiling', scope: 'start', ceilingM: 900, ceilingDatum: 'MSL' }]
+      [pointAir(() => -Infinity, { blockingCeiling: () => ({ kind: 'surface' as const }) }), { cause: 'airspace-surface', scope: 'start' }],
+      [pointAir(() => 1951, { blockingCeiling: () => ({ kind: 'ceiling' as const, floorM: 1981.2, datum: 'MSL' as const }) }), { cause: 'airspace-ceiling', scope: 'start', ceilingM: 1981, ceilingDatum: 'MSL' }],
+      [pointAir(() => 1600, { blockingCeiling: () => ({ kind: 'ceiling' as const, flightLevel: 75 }) }), { cause: 'airspace-ceiling', scope: 'start', flightLevel: 75 }],
+      [pointAir(() => 722, { blockingCeiling: () => ({ kind: 'ceiling' as const, floorM: 152.4, datum: 'AGL' as const }) }), { cause: 'airspace-ceiling', scope: 'start', ceilingM: 152, ceilingDatum: 'AGL' }],
+      [pointAir(() => 900), { cause: 'airspace-ceiling', scope: 'start', ceilingM: 900, ceilingDatum: 'MSL' }]
     ] as const;
     for (const [airspace, expected] of airCases) {
       const lat = makeBase();
@@ -5269,7 +5381,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       lat.groundM.fill(-400); lat.crestM.fill(-400);
       const res = suggestXcRoutes({
         ...lat,
-        airspace: { maxAltitudeM: () => -308, blockingCeiling: () => ({ kind: 'ceiling', floorM: -278, datum: 'MSL' }) }
+        airspace: pointAir(() => -308, { blockingCeiling: () => ({ kind: 'ceiling', floorM: -278, datum: 'MSL' }) })
       }, { ...origin, groundM: -400 }, { polar: 'pg-sport' });
       expect(res.summary.unflyableDetail).toEqual({ cause: 'airspace-ceiling', scope: 'start', ceilingM: -278, ceilingDatum: 'MSL' });
       expect(routeEstimateResponseSchema.safeParse(res).success).toBe(true);
@@ -5335,7 +5447,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const ringAirLat = makeBase();
       const surfRing = suggestXcRoutes({
         ...ringAirLat,
-        airspace: { maxAltitudeM: (la, lo) => nearOrigin(la, lo) ? Infinity : -Infinity }
+        airspace: pointAir((la, lo) => nearOrigin(la, lo) ? Infinity : -Infinity)
       }, origin, { polar: 'pg-sport' });
       expect(surfRing.routes).toHaveLength(0);
       expect(surfRing.summary.unflyableReason).toBe('hazard');
@@ -5343,7 +5455,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
 
       const ceilRing = suggestXcRoutes({
         ...ringAirLat,
-        airspace: { maxAltitudeM: (la, lo) => nearOrigin(la, lo) ? Infinity : 800 }
+        airspace: pointAir((la, lo) => nearOrigin(la, lo) ? Infinity : 800)
       }, origin, { polar: 'pg-sport' });
       expect(ceilRing.routes).toHaveLength(0);
       expect(ceilRing.summary.unflyableReason).toBe('hazard');
@@ -5401,7 +5513,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const nearOriginSunset = (la: number, lo: number) => Math.abs(la - origin.lat) < 0.03 && Math.abs(lo - origin.lon) < 0.03;
       const sunsetRes = suggestXcRoutes({
         ...sunsetLat,
-        airspace: { maxAltitudeM: (la, lo) => nearOriginSunset(la, lo) ? Infinity : -Infinity }
+        airspace: pointAir((la, lo) => nearOriginSunset(la, lo) ? Infinity : -Infinity)
       }, origin, { polar: 'pg-sport' });
       expect(sunsetRes.routes).toHaveLength(0);
       expect(sunsetRes.summary.unflyableReason).toBe('no-lift');
@@ -5412,10 +5524,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
         ...makeBase(),
         groundM: new Float32Array(cells).fill(-400),
         crestM: new Float32Array(cells).fill(-400),
-        airspace: {
-          maxAltitudeM: () => 0,
-          blockingCeiling: () => ({ kind: 'ceiling', flightLevel: 0 })
-        }
+        airspace: pointAir(() => 0, { blockingCeiling: () => ({ kind: 'ceiling', flightLevel: 0 }) })
       }, origin, { polar: 'pg-sport' });
       expect(fl0.summary.unflyableReason).toBe('hazard');
       expect(fl0.summary.unflyableDetail).toEqual({ cause: 'airspace-ceiling', scope: 'start' });
@@ -6003,7 +6112,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     // 5. Queenstown - Crown Terrace (lGnd = 600 m on 1600 m flank overlooking 310 m basin under 884 m buffered NZQN CTA = 284 m AGL < 350 m) stays 'hazard'!
     const crownLat: XcLattice = {
       ...diagLat,
-      airspace: { maxAltitudeM: (la, lo) => Math.hypot(la - diagLat.lats[oMid]!, lo - diagLat.lons[oMid]!) < 0.05 ? 884 : Infinity }
+      airspace: pointAir((la, lo) => Math.hypot(la - diagLat.lats[oMid]!, lo - diagLat.lons[oMid]!) < 0.05 ? 884 : Infinity)
     };
     crownLat.groundM.fill(310); crownLat.crestM.fill(310);
     crownLat.groundM[oMid] = 600; crownLat.crestM[oMid] = 1600;
