@@ -21,6 +21,6 @@
     "@av/sky": "workspace:*",
     "@av/tokens": "workspace:*",
     "@av/ui": "workspace:*",
-    "preact": "10.29.8"
+    "preact": "11.3.0"
   }
 }

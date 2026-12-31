@@ -29,7 +29,7 @@
     "@av/tokens": "workspace:*",
     "@av/ui": "workspace:*",
     "d3-contour": "4.0.2",
-    "preact": "10.29.8"
+    "preact": "11.3.0"
   },
   "devDependencies": {
     "@types/d3-contour": "3.0.6"
