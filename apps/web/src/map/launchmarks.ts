@@ -1,7 +1,9 @@
 /** The marks of the launches in view. One launch is chosen: its mark has a ring, its name and the value of the layer. The others are signs. */
 import { placeMarks, textWidth, type PlacedMark, type Room, type Stage } from '@av/map';
 import { callText, xNear, type Call, type Spot } from '@av/pilot';
-import { markFonts } from '@av/tokens';
+import { drawn, markFonts } from '@av/tokens';
+import type { MarkKind } from '@av/ui';
+import { markOf } from '../core/assessment.ts';
 import { representative } from '../core/bars.ts';
 import { openPlace, S, shownLayer } from '../core/state.ts';
 import { textReader } from './fields.ts';
@@ -12,6 +14,8 @@ import { isXcHazard, LAYERS, NOTHING, noteOf, withUnit } from './layers.ts';
 const DOTS_TO = 0.5;
 const SAVED_FROM = 0.7;
 const NAMES_FROM = 2.1;
+/** Most launches with a button on the map; further ones are drawn on a canvas. */
+const MAX_MARKS = 260;
 
 export interface LaunchMark {
   readonly spot: Spot;
@@ -68,9 +72,49 @@ export function placeLaunches(stage: Stage, room: Room, all: readonly Shown[]): 
   });
   const measure = (words: string, kind: keyof typeof markFonts) =>
     textWidth(stage.sheet('top'), words, markFonts[kind]);
-  return placeMarks(requests, size, room, { isFar: view.k <= DOTS_TO, measure }).map(placed => {
+  return placeMarks(requests, size, room, { isFar: view.k <= DOTS_TO, max: MAX_MARKS, measure }).map(placed => {
     const { one, ...texts } = marks.get(placed.id)!;
     const ring = S.pane === 'launch' ? 'open' : 'bars';
     return { spot: one.spot, call: one.assessment.call, placed, ...texts, ring: placed.id === chosen ? ring : null };
   });
+}
+
+/** Traces a small verdict sign centred on `(x, y)`: circle, triangle, or rounded square, matching `@av/ui`. */
+function traceVerdict(c: CanvasRenderingContext2D, kind: Exclude<MarkKind, 'wait'>, x: number, y: number): void {
+  c.beginPath();
+  if (kind === 'ok') c.arc(x, y, 4, 0, Math.PI * 2);
+  else if (kind === 'care') {
+    c.moveTo(x, y - 4.6);
+    c.lineTo(x + 4.8, y + 3.6);
+    c.lineTo(x - 4.8, y + 3.6);
+    c.closePath();
+  } else if (kind === 'no') c.roundRect(x - 3.6, y - 3.6, 7.2, 7.2, 1.4);
+  else c.arc(x, y, 3, 0, Math.PI * 2);
+}
+
+/** Draws launches without room for a button as small signs in their verdict's shape and colour. */
+export function drawSmallLaunches(c: CanvasRenderingContext2D, marks: readonly LaunchMark[]): void {
+  if (!marks.length) return;
+  c.save();
+  c.lineJoin = 'round';
+  for (const { call, placed } of marks) {
+    const kind = markOf(call);
+    if (kind === 'wait') continue;
+    const color = drawn.verdict[kind];
+    traceVerdict(c, kind, placed.x, placed.y);
+    if (call.soft && kind !== 'unknown') {
+      c.fillStyle = drawn.halo;
+      c.fill();
+      c.strokeStyle = color;
+      c.lineWidth = 1.6;
+      c.stroke();
+    } else {
+      c.strokeStyle = drawn.halo;
+      c.lineWidth = 2.4;
+      c.stroke();
+      c.fillStyle = color;
+      c.fill();
+    }
+  }
+  c.restore();
 }

@@ -141,19 +141,33 @@ describe('marks of launches', () => {
     named: true,
     ...more
   });
-  const place = (wishes: MarkRequest[], far = false, room = new Room()) =>
-    placeMarks(wishes, phone, room, { isFar: far, measure: text => text.length * 7 });
+  const place = (wishes: MarkRequest[], far = false, room = new Room(), max?: number) =>
+    placeMarks(wishes, phone, room, {
+      isFar: far,
+      ...(max !== undefined && { max }),
+      measure: text => text.length * 7
+    });
   it('are placed in order of priority, and get smaller where there is no space', () => {
     expect(
       place([wish('a', 100, 100), wish('b', 115, 104), wish('c', 101, 101)]).map(({ id, form }) => `${id} ${form}`)
-    ).toEqual(['a full']);
+    ).toEqual(['a full', 'b small', 'c small']);
     expect(place([wish('a', 100, 100), wish('b', 100, 134)]).map(({ form }) => form)).toEqual(['full', 'dot']);
+  });
+  it('become small once the button limit is reached', () => {
+    expect(
+      place(
+        [wish('a', 100, 100), wish('b', 101, 100), wish('c', 200, 100), wish('d', 300, 100)],
+        false,
+        new Room(),
+        2
+      ).map(({ id, form }) => `${id} ${form}`)
+    ).toEqual(['a full', 'b small', 'c full', 'd small']);
   });
   it('give the chosen launch its room before the others, with its name', () => {
     const [first, ...others] = place([wish('a', 100, 100), wish('b', 101, 100, { chosen: true, blank: true })]);
     expect([first, others]).toEqual([
       { id: 'b', x: 101, y: 100, form: 'full', label: { side: 'right', from: 28 } },
-      []
+      [{ id: 'a', x: 100, y: 100, form: 'small', label: null }]
     ]);
     expect(place([wish('a', 100, 100, { chosen: true, named: false })], true)[0]).toMatchObject({
       form: 'full',
