@@ -4,7 +4,7 @@ import { distance, lengthOf, type Pos } from '@av/pilot';
 import { act, beforeDraw, define, isLoadingCommand, missedMoment, openPage, pickupPlan, S, timeText } from '@av/state';
 import { glideNow } from '../glide/model.ts';
 import { nameOfTurn } from '../map/near.ts';
-import { landsAt, roughText, routeNow, routeSpeedNow } from '../route/flight.ts';
+import { landsAt, roughText, routeNow, routeSpeedNow, verdictAlong } from '../route/flight.ts';
 import { linkTo, sendLink } from './send.ts';
 
 export interface Arrival {
@@ -13,6 +13,8 @@ export interface Arrival {
   /** Where the time is from. */
   readonly source: string;
   readonly rough?: boolean;
+  /** The wind on the way is loading, so the time is one without it. */
+  readonly isWaiting?: boolean;
 }
 export type End = Arrival | { readonly at: Pos; readonly t: null };
 const FORECAST = 'Landing, with forecast wind';
@@ -34,7 +36,8 @@ function routeEnd(): End | null {
   const flown = routeNow();
   if (!flown) {
     const len = lengthOf(points);
-    return { at, t: S.t + len / speed / 3600, source: NO_WIND, rough: roughArrival(len, len) };
+    const isWaiting = !!verdictAlong(points).waiting;
+    return { at, t: S.t + len / speed / 3600, source: NO_WIND, rough: roughArrival(len, len), isWaiting };
   }
   const t = landsAt(flown);
   if (t === null) return { at, t: null };
@@ -45,7 +48,12 @@ function glideEnd(): End | null {
   const now = S.pane === 'glide' ? glideNow() : null;
   if (!now?.goal || !now.line?.ok) return null;
   const hasWind = !S.glide.still && now.wind !== null;
-  return { at: now.goal, t: S.t + now.line.minutes / 60, source: hasWind ? FORECAST : NO_WIND };
+  return {
+    at: now.goal,
+    t: S.t + now.line.minutes / 60,
+    source: hasWind ? FORECAST : NO_WIND,
+    isWaiting: !!now.waiting
+  };
 }
 /** The linked landing stays useful even when the linked day is outside the forecast. */
 export function endNow(): End | null {
@@ -77,10 +85,9 @@ define({
   },
   'send-driver'() {
     const end = endNow();
-    if (!end || end.t === null) return;
-    return sendLink(
-      linkTo({ toDriver: true }),
-      async () => `Pickup at ${nameOfTurn(end.at)}, ${roughText(timeText(inTens(end.t)), !!end.rough)}`
-    );
+    if (!end || end.t === null || end.isWaiting) return;
+    const time = roughText(timeText(inTens(end.t)), !!end.rough);
+    const mark = end.source === NO_WIND ? ', without wind' : '';
+    return sendLink(linkTo({ toDriver: true }), async () => `Pickup at ${nameOfTurn(end.at)}, ${time}${mark}`);
   }
 });
