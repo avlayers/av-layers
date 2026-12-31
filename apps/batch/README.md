@@ -17,8 +17,10 @@ every command.
 
 Weather arrives through one adapter per source format:
 [indexed GRIB2](src/indexed-grib/README.md), [split GRIB2](src/split-grib/README.md)
-and [WRF Zarr](src/wrf-zarr/README.md). The [terrain catalog](src/terrain/README.md)
-and the [ridge tiles](src/ridge/README.md) are built on their own.
+and [WRF Zarr](src/wrf-zarr/README.md). Each reader keeps its own tries and deadline
+and waits out a busy server's `Retry-After`, up to 60 s, through
+[one rule](src/retriable.ts). The [terrain catalog](src/terrain/README.md) and the
+[ridge tiles](src/ridge/README.md) are built on their own.
 
 ## Parallel builds
 

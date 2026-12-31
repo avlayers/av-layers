@@ -2,7 +2,7 @@ import pRetry, { AbortError } from 'p-retry';
 import * as z from 'zod';
 import { readBoundedBody } from '../http-body.js';
 import { runConcurrent } from '../concurrent.js';
-import { retriable } from '../retriable.js';
+import { retriable, retryableHttpStatus, RetryableHttpError, waitRetryAfter } from '../retriable.js';
 import { SPLIT_GRIB_USER_AGENT, splitGribCompanionFields, splitGribCompanionHour, type SplitSource } from './source.js';
 
 /**
@@ -73,12 +73,13 @@ async function stacJson(url: string, init: RequestInit, options: StacOptions): P
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
       const error = `HTTP ${response.status} for ${url}`;
-      throw [408, 429, 500, 502, 503, 504].includes(response.status) ? new Error(error) : new AbortError(new StacPermanentError(error));
+      throw retryableHttpStatus(response.status) ? new RetryableHttpError(error, response) : new AbortError(new StacPermanentError(error));
     }
     const body = await readBoundedBody(response, MAX_STAC_BYTES, reason => new AbortError(new StacPermanentError(`STAC response ${reason} from ${url}`)), signal);
     try { return JSON.parse(body.toString('utf8')) as unknown; } catch (error) { throw new AbortError(new StacPermanentError(`STAC response from ${url} is not JSON`, { cause: error })); }
   } catch (error) { throw error instanceof AbortError ? error : retriable(error); } },
-  { retries: STAC_ATTEMPTS - 1, minTimeout: 1_000, randomize: true, signal: options.signal }).catch((error: unknown) => {
+  { retries: STAC_ATTEMPTS - 1, minTimeout: 1_000, randomize: true, signal: options.signal,
+    onFailedAttempt: context => waitRetryAfter(context, { signal: options.signal }) }).catch((error: unknown) => {
     if (error instanceof StacPermanentError) throw error;
     options.signal?.throwIfAborted();
     throw new StacUnavailableError(`STAC ${url} unavailable: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
@@ -228,8 +229,8 @@ async function readRange(href: string, start: number, end: number | undefined, o
     const where = withoutQuery(href);
     if (response.status !== 206) {
       await response.body?.cancel().catch(() => {});
-      const error = new Error(`HTTP ${response.status} for ${where} ${range}`);
-      throw [408, 429, 500, 502, 503, 504].includes(response.status) ? error : new AbortError(error);
+      const error = `HTTP ${response.status} for ${where} ${range}`;
+      throw retryableHttpStatus(response.status) ? new RetryableHttpError(error, response) : new AbortError(error);
     }
     const parts = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') ?? '');
     const total = parts ? Number(parts[3]) : NaN, last = end ?? total - 1;
@@ -241,7 +242,8 @@ async function readRange(href: string, start: number, end: number | undefined, o
       reason => reason === 'oversized' ? new AbortError(`MeteoSwiss object ${where} oversized`) : new Error(`MeteoSwiss object ${where} ${reason}`), signal, last - start + 1);
     return { bytes, total };
   } catch (error) { throw error instanceof AbortError ? error : retriable(error); } },
-  { retries: OBJECT_ATTEMPTS - 1, minTimeout: 1_000, randomize: true, signal: options.signal });
+  { retries: OBJECT_ATTEMPTS - 1, minTimeout: 1_000, randomize: true, signal: options.signal,
+    onFailedAttempt: context => waitRetryAfter(context, { signal: options.signal }) });
 }
 
 /** Ranges read at once per object: one stream from MeteoSwiss runs at about 14 MB/s, four at about 40 MB/s. */
