@@ -6,13 +6,13 @@ What to do when production breaks. [Operations](operations.md) has the details.
 
 The summary of the deploy run names the Worker and Pages versions `before` and `after` it.
 
-1. Revert the bad commit on `main`. That redeploys the app and the API together.
-2. If the app can't wait, open Cloudflare **Workers & Pages → the Pages project → Deployments**
-   and choose **Rollback** on the last good one. The next Deploy run replaces it, from a push, by
-   hand, or by an [airspace release](operations.md#airspace-data), so merge the revert first.
-3. If only the API is bad and its deploy has not
-   [rolled it back](operations.md#deploy-the-api-and-clients), do that from `apps/api`, with
-   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set:
+1. If the app can't wait, or the live API is down, open Cloudflare
+   **Workers & Pages → the Pages project → Deployments** and choose **Rollback** on the last good
+   one. The next Deploy run replaces it, from a push, by hand, or by an
+   [airspace release](operations.md#airspace-data), so merge the revert after.
+2. If only the API is bad and its deploy has not
+   [rolled it back](operations.md#deploy-the-api-and-clients), roll the Worker back from
+   `apps/api`, with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set:
 
    ```sh
    pnpm exec wrangler deployments list --env production
@@ -21,6 +21,12 @@ The summary of the deploy run names the Worker and Pages versions `before` and `
 
    This can leave the app and the API out of step. A forecast build that was planned before it
    may be [refused](#a-forecast-refuses-the-deployed-api).
+3. Revert the bad commit on `main`. That redeploys the app and the API together. When the live
+   API is down or the live page has no build marker, run the deploy manually with `repair=true`:
+
+   ```sh
+   gh workflow run deploy.yml --ref main -f environment=production -f repair=true
+   ```
 
 A browser shows the shell it has first, and takes the new one at the next start, or while the app
 is hidden. To see it now, close every tab and open the app again
@@ -32,7 +38,9 @@ is hidden. To see it now, close every tab and open the app again
 2. A check that is red for a reason the urgent fix doesn't touch: merge the fix with that check
    skipped (`it.skip` and an issue), and restore it after. The deploy keeps its own checks and
    rollback.
-3. Nothing can merge: [roll back](#the-app-is-broken-after-a-deploy).
+3. The live API is down or the live page has no build marker: run `deploy.yml` with
+   `-f repair=true`.
+4. Nothing can merge: [roll back](#the-app-is-broken-after-a-deploy).
 
 ## Offline packs or the service worker misbehave
 

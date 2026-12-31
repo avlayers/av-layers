@@ -123,7 +123,9 @@ describe('declarative workflows', () => {
   });
 
   it('closes the deploy-failure issue only on a run that released and passed its /healthz check', () => {
-    const jobs = record(workflow('deploy.yml').jobs), deploy = record(jobs.deploy), alert = record(jobs.alert);
+    const deployFile = workflow('deploy.yml'), jobs = record(deployFile.jobs), deploy = record(jobs.deploy), alert = record(jobs.alert);
+    expect(record(record(record(deployFile.on).workflow_dispatch).inputs).repair).toMatchObject({ type: 'boolean', default: false });
+    expect(record(deploy.env).REPAIR).toBe('${{ inputs.repair || false }}');
     const release = steps(deploy).find(step => step.run === 'pnpm operations deploy')!;
     expect(release.id).toBe('release');
     expect(record(release.env)).toMatchObject({
@@ -369,6 +371,7 @@ describe('declarative workflows', () => {
     const terrainCatalog = String(record(record(record(workflow('forecast-model.yml').jobs).prepare).env).TERRAIN_CATALOG_REF);
     const values: Record<string, string> = {
       '${{ inputs.environment }}': environment, "${{ inputs.environment || 'production' }}": environment, '${{ inputs.model }}': DEFAULT_MODEL,
+      '${{ inputs.repair || false }}': flag,
       "${{ inputs.cycle || '' }}": '', "${{ inputs['allow-same-cycle'] || false }}": flag, "${{ inputs['resume-run-id'] || '' }}": resume,
       "${{ inputs['retain-full-artifacts'] || false }}": flag, "${{ inputs['wind-data'] }}": flag,
       '${{ inputs.action }}': build ? 'rollback' : 'cleanup', "${{ inputs['build-id'] }}": build, '${{ matrix.shard.id }}': '0',

@@ -390,6 +390,16 @@ it('seals the plan with the environment key only after the bucket lock and contr
   }
 });
 
+it('refuses a repair deploy triggered by a push event', async () => {
+  stubEnv({ ...inputs, ...workflow, GITHUB_EVENT_NAME: 'push', REPAIR: 'true', RESUME_RUN_ID: undefined });
+  vi.mocked(isCurrentMain).mockReset().mockResolvedValue(true);
+  vi.mocked(spawn).mockClear();
+  try {
+    await expect(runOperation('deploy')).rejects.toThrow('Repair deploys must be started manually');
+    expect(spawn).not.toHaveBeenCalled();
+  } finally { vi.unstubAllEnvs(); vi.mocked(isCurrentMain).mockReset(); }
+});
+
 it('stops deployment before Cloudflare when retained-writer admission fails', async () => {
   stubEnv({ ...inputs, ...workflow, RESUME_RUN_ID: undefined });
   vi.mocked(isCurrentMain).mockReset().mockResolvedValue(true);
@@ -457,9 +467,10 @@ describe('paired Worker and Pages release', () => {
     let id: string | null = first ? null : 'old', latest: { id: string; status: string; revision: string } | undefined;
     const writes: string[] = [];
     const steps = {
-      live: async () => worker, available: async () => new Map(),
+      repair: false,
+      live: async () => worker, available: vi.fn(async (_required: boolean) => new Map<string, string | undefined>()),
       pages: async () => ({ url: 'https://site.pages.dev', id, revision: id === 'new' ? 'revision' : undefined, latest }),
-      revision: async () => 'prior',
+      revision: vi.fn(async () => 'prior'),
       workerVersion: vi.fn(async (_version: string) => versionOutput()),
       deploy: async () => { writes.push('worker'); worker = { version: 'candidate' }; return worker.version; },
       verify: vi.fn(async () => {}),
@@ -479,7 +490,7 @@ describe('paired Worker and Pages release', () => {
   it('runs each shell with the other API before promotion and records both deployments', async () => {
     const { steps, deploy, writes } = release();
     await expect(deploy()).resolves.toBe(true);
-    expect(steps.compatible.mock.calls).toEqual([['revision', true], ['prior', false]]);
+    expect(steps.compatible.mock.calls).toEqual([['revision', true], ['prior', false], ['prior', false]]);
     expect(writes).toEqual(['worker', 'pages']);
     expect(steps.report.mock.calls).toEqual([
       ['before', 'old', { version: 'before' }, 'prior'], ['after', 'new', { version: 'candidate' }, 'revision']
@@ -535,11 +546,57 @@ describe('paired Worker and Pages release', () => {
     await expect(deploy()).rejects.toThrow('catalog');
     expect(writes).toEqual([]);
   });
-  it('reverts just the Worker if the old shell cannot open a held run', async () => {
+  it('reverts just the Worker if the old shell was healthy before and cannot open a held run after', async () => {
     const { steps, deploy, writes } = release();
-    steps.compatible.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('held run'));
+    steps.compatible.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('held run'));
     await expect(deploy()).rejects.toThrow('held run');
     expect(writes).toEqual(['worker', 'rollback:before']);
+    expect(steps.compatible.mock.calls).toEqual([['revision', true], ['prior', false], ['prior', false], ['prior', false]]);
+  });
+  it('releases and promotes when the live app already fails before the deploy, and skips old-shell checks on rollback too', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { steps, deploy, writes } = release();
+      steps.compatible.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('blank live app'));
+      await expect(deploy()).resolves.toBe(true);
+      expect(writes).toEqual(['worker', 'pages']);
+      expect(steps.compatible.mock.calls).toEqual([['revision', true], ['prior', false]]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('live app failed its pre-deploy check'));
+
+      const failedPages = release();
+      failedPages.steps.compatible.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('blank live app'));
+      failedPages.steps.verifyPages.mockRejectedValueOnce(new Error('bad asset'));
+      await expect(failedPages.deploy()).rejects.toThrow('bad asset');
+      expect(failedPages.writes).toEqual(['worker', 'pages', 'restore:old', 'rollback:before']);
+      expect(failedPages.steps.compatible.mock.calls).toEqual([['revision', true], ['prior', false]]);
+    } finally { warn.mockRestore(); }
+  });
+  it('releases in repair mode while the catalog does not answer, and still blocks without repair before the first write', async () => {
+    const blocked = release();
+    blocked.steps.available.mockRejectedValue(new Error('the catalog before the deploy did not answer'));
+    await expect(blocked.deploy()).rejects.toThrow('catalog before the deploy');
+    expect(blocked.writes).toEqual([]);
+
+    const repaired = release();
+    repaired.steps.repair = true;
+    repaired.steps.available.mockRejectedValue(new Error('the catalog before the deploy did not answer'));
+    repaired.steps.compatible.mockRejectedValue(new Error('live API down'));
+    await expect(repaired.deploy()).resolves.toBe(true);
+    expect(repaired.writes).toEqual(['worker', 'pages']);
+    expect(repaired.steps.available).not.toHaveBeenCalled();
+    expect(repaired.steps.compatible).not.toHaveBeenCalled();
+    expect(repaired.steps.verify).toHaveBeenCalledOnce();
+    expect(repaired.steps.verifyPages).toHaveBeenCalledWith('revision');
+  });
+  it('releases in repair mode when the live page has no build marker', async () => {
+    const { steps, deploy, writes } = release();
+    steps.repair = true;
+    steps.revision.mockRejectedValue(new Error('Missing prior Pages revision'));
+    await expect(deploy()).resolves.toBe(true);
+    expect(writes).toEqual(['worker', 'pages']);
+    expect(steps.revision).not.toHaveBeenCalled();
+    expect(steps.verify).toHaveBeenCalledOnce();
+    expect(steps.verifyPages).toHaveBeenCalledWith('revision');
   });
   it.each(['wrong revision', 'missing asset'])('restores Pages first on %s, checks both and still fails', async reason => {
     const { steps, deploy, writes } = release();
@@ -729,7 +786,7 @@ describe('paired Worker and Pages release', () => {
   });
   it('skips verifying prior Pages when recover(false) sees a newer live Worker', async () => {
     const { steps, deploy, writes, replaceWorker } = release();
-    steps.compatible.mockResolvedValueOnce(undefined).mockImplementationOnce(async () => {
+    steps.compatible.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined).mockImplementationOnce(async () => {
       steps.superseded.mockResolvedValue(true);
       replaceWorker();
       throw new Error('held run');
@@ -806,7 +863,7 @@ describe('paired Worker and Pages release', () => {
       const { steps, writes, deploy } = airspaceRelease();
       await expect(deploy()).resolves.toBe(true);
       expect(writes).toEqual([`worker:${oldAirspace}`, 'pages', `worker:${newAirspace}`]);
-      expect(steps.compatible.mock.calls).toEqual([['revision', true], ['prior', false]]);
+      expect(steps.compatible.mock.calls).toEqual([['revision', true], ['prior', false], ['prior', false]]);
       expect(await steps.live()).toEqual({ version: 'candidate-2' });
     });
 

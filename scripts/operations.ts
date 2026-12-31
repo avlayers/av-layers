@@ -328,6 +328,8 @@ function plainTextBinding(version: z.infer<typeof workerVersionSchema>, name: st
 type Pages = Awaited<ReturnType<typeof verifyPagesProduction>>;
 
 interface PairSteps extends Omit<ApiDeploySteps, 'deploy'> {
+  /** Skip pre-deploy checks against the live API and app (manual repair deploy). */
+  repair?: boolean;
   deploy(airspaceUrl?: string): Promise<string>;
   /** Target `AV_AIRSPACE_URL` for this release; deferred until Pages serves it live. */
   airspaceUrl?: string;
@@ -347,8 +349,10 @@ interface PairSteps extends Omit<ApiDeploySteps, 'deploy'> {
 
 /** A release owns both writes until a different version or production deployment appears. */
 export async function deployPair(environment: Environment, revision: string, steps: PairSteps): Promise<boolean> {
+  const repair = Boolean(steps.repair);
   const prior = await steps.pages(), worker = await steps.live();
-  const old = prior.id ? await steps.revision() : undefined;
+  const old = prior.id && !repair ? await steps.revision() : undefined;
+  let oldShellHealthy = Boolean(old);
   steps.report('before', prior.id, worker, old);
   const skipped = new Error('Deployment superseded');
   const replaced = new Error('Deployment ownership changed');
@@ -388,7 +392,7 @@ export async function deployPair(environment: Environment, revision: string, ste
       const restored = await steps.live();
       if (typeof restored !== 'object' || restored.version !== targetVersion) throw new Error('Previous Worker is not active');
     }, steps.retry);
-    if (checkCompatibility && old && (await steps.pages()).id === prior.id) await steps.compatible(old, false);
+    if (checkCompatibility && old && oldShellHealthy && (await steps.pages()).id === prior.id) await steps.compatible(old, false);
   };
   const rollback = (version: string) => rollbackFrom(candidate, version, true);
   const deployWorkerVersion = async (
@@ -452,7 +456,16 @@ export async function deployPair(environment: Environment, revision: string, ste
     if (typeof worker === 'object') await rollback(worker.version);
   };
   try {
-    if (typeof worker === 'object') await steps.compatible(revision, true);
+    if (!repair && typeof worker === 'object') {
+      await steps.compatible(revision, true);
+      if (old) {
+        try { await steps.compatible(old, false); }
+        catch (error) {
+          oldShellHealthy = false;
+          console.warn(`Deployment: live app failed its pre-deploy check (${String(error)}); skipping old-shell compatibility checks`);
+        }
+      }
+    }
     const targetAirspace = steps.airspaceUrl;
     const airspaceLiveBefore = targetAirspace
       ? (steps.airspaceReady ? await steps.airspaceReady(targetAirspace) : false)
@@ -469,7 +482,10 @@ export async function deployPair(environment: Environment, revision: string, ste
     }
     const needsAirspaceCutover = Boolean(targetAirspace && !airspaceLiveBefore && initialAirspace !== targetAirspace);
     await deployApi(environment, {
-      ...steps, live: async () => worker, rollback,
+      ...steps,
+      available: repair ? async () => new Map() : steps.available,
+      live: async () => worker,
+      rollback,
       deploy: async () => {
         candidate = await deployWorkerVersion(prior.id, worker, initialAirspace, false, true);
       }
@@ -478,7 +494,7 @@ export async function deployPair(environment: Environment, revision: string, ste
     let attempted = false;
     let cutoverStuck = false;
     try {
-      if (old) await steps.compatible(old, false);
+      if (old && oldShellHealthy) await steps.compatible(old, false);
       await checkLive(prior.id, { version: candidate });
       attempted = true;
       await steps.promote();
@@ -725,6 +741,8 @@ export async function runOperation(command: string): Promise<void> {
     return;
   }
   const cloud = validateCiEnvironment(process.env);
+  const { REPAIR: repair } = parseWorkflowEnv(['REPAIR']);
+  if (repair && process.env.GITHUB_EVENT_NAME === 'push') throw new Error('Repair deploys must be started manually');
   const { GITHUB_SHA, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT } = run();
   const deploymentId = `${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}`;
   deploymentMarker(deploymentId);
@@ -764,6 +782,7 @@ export async function runOperation(command: string): Promise<void> {
     ? new URL(`/airspace/${process.env.VITE_AIRSPACE}`, pagesUrls.at(-1) ?? pages.url).href
     : undefined;
   const deployed = await deployPair(cloud.targetEnv, deploymentId, {
+    repair,
     airspaceUrl: targetAirspaceUrl,
     airspaceReady: url => isAirspaceLive(url),
     pages: () => verifyPagesProduction(cloud),

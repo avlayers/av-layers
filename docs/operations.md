@@ -136,14 +136,19 @@ deploys, unless production already serves its commit or a later one.
 1. CI runs. The job fetches [airspace](#airspace-data) and builds both web apps.
 2. If `VITE_SATELLITE_TILES` is set, the [imagery Worker](../apps/tiles/README.md) goes first.
    A failure rolls it back and stops the deploy.
-3. The built app is checked in Chromium against the API that is live.
+3. The built app and the live app are checked in Chromium against the API that is live. If the
+   live app already fails there, the deploy warns and skips the later checks of the old app.
 4. The API deploys and has to serve every model that it served before. After a failed check
    it tries once more, then rolls back.
-5. The live app is checked against the new API.
+5. The live app is checked against the new API when it passed step 3.
 6. Pages is promoted and checked. A failure restores Pages, then the API. If Pages cannot be
    restored, the new API stays.
 7. The [MCP Worker](../apps/mcp/README.md#deploy) deploys and answers test calls. A failure
    rolls it back where possible and leaves the rest in place.
+
+When the live API is down or the live page has no build marker, run `deploy.yml` manually with
+`-f repair=true` to skip pre-deploy checks against the live API and app while keeping verification
+of the new Worker and Pages.
 
 In production a fault opens an issue for the pusher, and the next good deploy closes it:
 
