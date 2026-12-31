@@ -1,7 +1,7 @@
 /** The subject of the 3D view and its first camera position. */
 import type { Subject } from '@av/map/relief';
 import { bearing, boxOf, distance, metresPerUnit, type Pos, type Spot } from '@av/pilot';
-import { clamp, mix } from '@av/sky/math';
+import { clamp, mix } from '@av/air/math';
 import { frame } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { openView, type OpenView } from './open.ts';

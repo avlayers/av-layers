@@ -1,13 +1,21 @@
 /** One hour at one place: what every part of the picture is drawn from. */
 import { solarPosition } from '@av/solar';
 import { liftStep, type DrawnSize } from '@av/tokens';
-import { NO_GUSTS, type Place } from '../../hour.ts';
-import { by, clamp, type Wind } from '../../math.ts';
-import { windAt, type Air, type Lift } from '../../read/index.ts';
-import { isCeiling, isStormy, RULES } from '../../rules.ts';
+import {
+  isCeiling,
+  isStormy,
+  NO_GUSTS,
+  RULES,
+  sideOf,
+  windAt,
+  type Air,
+  type Lift,
+  type Place,
+  type Side,
+  type Strain
+} from '@av/air';
+import { by, clamp, type Wind } from '@av/air/math';
 import { plate, plateWidth, ROOM } from '../../shapes/index.ts';
-import { sideOf, type Side } from '../../slope.ts';
-import type { Strain } from '../../strain.ts';
 import { group, widthOf, words, type Data } from '../../svg.ts';
 import { isTall, nowGeo, type NowGeo } from './geo.ts';
 

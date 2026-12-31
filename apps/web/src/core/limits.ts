@@ -1,7 +1,7 @@
 /** The limits in use, for values as they are displayed. */
 import { formatter, strainAloft, strictest, windVerdict, type Limits, type Units, type Verdict } from '@av/pilot';
-import { verdictOf, type Strain } from '@av/sky';
-import { Cache } from '@av/sky/cache';
+import { verdictOf, type Strain } from '@av/air';
+import { Cache } from '@av/air/cache';
 import { S, type State } from './state.ts';
 
 /**

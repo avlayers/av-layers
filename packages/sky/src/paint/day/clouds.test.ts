@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { airWith, hill, hour } from '../../../test/make.ts';
-import { paintClouds, paintDay, read, readDay, type Air, type Hour } from '../../index.ts';
+import { airWith, hill, hour } from '../../../../air/test/make.ts';
+import { paintClouds, paintDay } from '../../index.ts';
+import { read, readDay, type Air, type Hour } from '@av/air';
 import type { Frame } from './index.ts';
 
 /** 20 px per hour, and 20 m per px. */

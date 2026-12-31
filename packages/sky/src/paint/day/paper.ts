@@ -1,10 +1,7 @@
 /** The sheet of one day. The host sets the frame, which maps hours and heights to px. */
-import { featureOf, type Day, type Feature, type Kind } from '../../day/index.ts';
-import type { Place } from '../../hour.ts';
-import { clamp } from '../../math.ts';
-import type { Air } from '../../read/index.ts';
+import { featureOf, type Air, type Day, type Feature, type Kind, type Place, type Strain } from '@av/air';
+import { clamp } from '@av/air/math';
 import type { Pt } from '../../shapes/index.ts';
-import type { Strain } from '../../strain.ts';
 
 export interface Frame {
   readonly id: string;

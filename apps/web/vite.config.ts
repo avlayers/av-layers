@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { preact } from '@preact/preset-vite';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { browserBundleBudget } from '../../scripts/browser-bundle.js';
+import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 
 /** The oldest supported browsers, the same as for v1. src/main.ts checks for them. */
 const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
@@ -68,6 +69,7 @@ function preloadFirstLook(api: string | undefined): Plugin {
 export default defineConfig(({ command, mode }) => ({
   plugins: [
     preact(),
+    fixedMetrics(fileURLToPath(new URL('../../packages/tokens/tokens.css', import.meta.url))),
     preloadFirstLook(loadEnv(mode, process.cwd(), 'AV_API_BASE')['AV_API_BASE']),
     /* slightly above the current size: enough for a fix, too little for another library */
     browserBundleBudget({
@@ -105,7 +107,7 @@ export default defineConfig(({ command, mode }) => ({
         chunkFileNames: 'assets/w-[hash].js',
         entryFileNames: 'assets/w-[hash].js',
         // Combine tiny shared chunks while keeping XC overlays separate.
-        experimentalMinChunkSize: 640,
+        experimentalMinChunkSize: 820,
         hoistTransitiveImports: false
       }
     }

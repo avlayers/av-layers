@@ -1,6 +1,6 @@
 /** The sample weather as hours of a point forecast: levels with temperature, dew point and wind, and surface values. */
-import { air as physics, rises, type Hour, type Level, type WindColumn } from '@av/sky';
-import { KMH, smoothstep } from '@av/sky/math';
+import { air as physics, rises, type Hour, type Level, type WindColumn } from '@av/air';
+import { KMH, smoothstep } from '@av/air/math';
 import { dayAt, hourOfDay, pressureAt } from './weather/days.ts';
 import type { Weather } from './weather/index.ts';
 

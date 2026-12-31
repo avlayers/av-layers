@@ -3,7 +3,7 @@ import type { Covers } from '@av/map';
 import { nearestTower, type FrameContext, type Puff } from '@av/map/relief';
 import { REASONS } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { by } from '@av/sky/math';
+import { by } from '@av/air/math';
 import { drawing } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { feed } from '../../core/feed.ts';

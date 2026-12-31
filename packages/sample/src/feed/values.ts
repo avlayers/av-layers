@@ -1,8 +1,8 @@
 /** The value of each layer at a place, in SI units. */
 import type { FieldId } from '@av/feed';
 import { HARD_LIMITS, metresPerUnit, toKmh } from '@av/pilot';
-import { rises } from '@av/sky';
-import { clamp, KMH, towards } from '@av/sky/math';
+import { rises } from '@av/air';
+import { clamp, KMH, towards } from '@av/air/math';
 import { ORIGIN } from '../ground.ts';
 import { dayAt, hourOfDay } from '../weather/days.ts';
 import type { Weather } from '../weather/index.ts';

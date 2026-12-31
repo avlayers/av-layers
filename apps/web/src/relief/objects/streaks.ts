@@ -2,7 +2,7 @@
 import { SURFACE_M } from '@av/feed';
 import { FINE, line, type Corners, type FrameContext, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
-import { KMH } from '@av/sky/math';
+import { KMH } from '@av/air/math';
 import { objects3d } from '@av/tokens';
 import { S } from '../../core/state.ts';
 import { windNow } from '../../map/fields.ts';

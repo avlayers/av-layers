@@ -1,7 +1,7 @@
 /** Weather that the sample week does not have, one kind for each hour: what the map says about a launch, compared with its page and with v1. */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { assessHour } from '@av/client';
-import type { Hour } from '@av/sky';
+import type { Hour } from '@av/air';
 import { blow, GROUND, judge, noon, say } from '../packages/pilot/test/noon.ts';
 import { openAlps, type Alps } from './fixtures/alps-feed.js';
 import type { Cell } from './fixtures/alps.js';

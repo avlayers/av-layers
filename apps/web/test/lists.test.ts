@@ -2,8 +2,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, ready, unserved, type Feed, type Found } from '@av/feed';
 import { bareSpot, xy, type Spot } from '@av/pilot';
-import type { Hour } from '@av/sky';
-import { HOUR_MS } from '@av/sky/math';
+import type { Hour } from '@av/air';
+import { HOUR_MS } from '@av/air/math';
 import { noon } from '../../../packages/pilot/test/noon.ts';
 import { rows } from '../src/board/rows.ts';
 import { act } from '../src/core/run.ts';

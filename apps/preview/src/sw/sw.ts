@@ -1,24 +1,20 @@
 /// <reference lib="webworker" />
 // The app's service worker: it serves the precached shell and the forecast builds packs hold (docs/decisions/0006-service-worker.md).
-import { setCacheNameDetails } from 'workbox-core';
-import { getCacheKeyForURL, matchPrecache, precache } from 'workbox-precaching';
-import { SHELL_CACHE_PARTS } from '../features/packs/pack-flag';
+import { SHELL_CACHE } from '../features/packs/pack-shell';
 import { clearPackStore, openPackStore, PACK_DATABASE, type PackStore } from '@av/packs/store';
 import { PACK_CHANNEL } from '@av/packs/reply';
 import { createHeldResponder, decodedResponse, readText } from '@av/packs/worker';
 
 declare const self: ServiceWorkerGlobalScope & {
-  __WB_MANIFEST: Array<{ url: string; revision: string }>;
-  __WB_ASSETS: string;
-  __WB_V2_REV?: string;
+  __SHELL_PAGES: Array<{ url: string; revision: string }>;
+  __SHELL_ASSETS: string;
+  __V2_REV?: string;
 };
 
 const SHELL = '/index.html', LAUNCH_SHELL = '/launches.html', V2_SHELL = '/v2/index.html', V2_MANIFEST = '/v2/manifest.webmanifest';
-const V2_PREFIX = 'av-v2-', V2_REV = self.__WB_V2_REV ?? '', V2_CACHE = V2_REV ? V2_PREFIX + V2_REV : '';
+const V2_PREFIX = 'av-v2-', V2_REV = self.__V2_REV ?? '', V2_CACHE = V2_REV ? V2_PREFIX + V2_REV : '';
 const NO_STORE: RequestInit = { cache: 'no-store' };
 const KILL_DELAY_MS = 2_000, LAUNCH_WAIT_MS = 3_000, MAX_LAUNCH_BYTES = 64 * 1024;
-setCacheNameDetails(SHELL_CACHE_PARTS);
-precache([...self.__WB_MANIFEST, ...(self.__WB_ASSETS ? self.__WB_ASSETS.split(' ').map(file => ({ url: file[0] === '/' ? file : `/assets/${file}`, revision: null })) : [])]);
 
 const API_ORIGIN = new URL(import.meta.env.AV_API_BASE ?? 'http://localhost:8787').origin;
 let store: Promise<PackStore> | undefined;
@@ -33,6 +29,49 @@ const dropCaches = (match: (name: string) => boolean) =>
 const isV2Nav = (p: string) => p === '/v2' || p === '/v2/' || p === V2_SHELL;
 const isV2Url = (u: string) => u === V2_SHELL || u === V2_MANIFEST || (u.startsWith('/assets/') && !u.includes('..'));
 const matchV2 = (path: string) => caches.match(path, { cacheName: V2_CACHE }).catch(() => undefined);
+
+// Keep Workbox 7's revision keys so updates and rollbacks share the installed files.
+const shellKeys = new Map<string, string>();
+for (const { url, revision } of self.__SHELL_PAGES) shellKeys.set(url, `${url}?__WB_REVISION__=${revision}`);
+for (const file of self.__SHELL_ASSETS.split(' ')) {
+  if (!file) continue;
+  const path = file.startsWith('/') ? file : `/assets/${file}`;
+  shellKeys.set(path, path);
+}
+
+function shellResponse(path: string, response: Response): Response {
+  if (response.status !== 200) throw new Error(`Cannot cache ${path}: ${response.status}`);
+  if (!response.redirected) return response;
+  const { origin, pathname } = new URL(response.url);
+  const canonical = pathname === path || (path === SHELL && pathname === '/')
+    || (path === LAUNCH_SHELL && (pathname === '/launches' || pathname === '/launches/'))
+    || (path === V2_SHELL && isV2Nav(pathname));
+  if (origin !== self.location.origin || !canonical) throw new Error(`Unexpected redirect for ${path}`);
+  // A navigation cannot use a cached response with the redirected flag.
+  return new Response(response.body, response);
+}
+
+/** Fill only missing keys, one body at a time. A failed install leaves the active worker's files intact. */
+async function installShell(): Promise<void> {
+  const cache = await caches.open(SHELL_CACHE);
+  for (const [path, key] of shellKeys) {
+    if (await cache.match(key)) continue;
+    const response = await fetch(path, { cache: path === key ? 'default' : 'reload', mode: 'same-origin' });
+    await cache.put(key, shellResponse(path, response));
+  }
+}
+
+/** Old pages and lazy chunks stay available until their worker hands over. */
+async function pruneShell(): Promise<void> {
+  const cache = await caches.open(SHELL_CACHE);
+  const keep = new Set(Array.from(shellKeys.values(), key => new URL(key, self.location.origin).href));
+  for (const request of await cache.keys()) if (!keep.has(request.url)) await cache.delete(request);
+}
+
+function matchShell(path: string): Promise<Response | undefined> {
+  const key = shellKeys.get(path);
+  return key ? caches.match(key, { cacheName: SHELL_CACHE }).catch(() => undefined) : Promise.resolve(undefined);
+}
 
 let v2Sync: Promise<void> | undefined, v2Abort: AbortController | undefined;
 function syncV2(strict = false): Promise<void> {
@@ -51,14 +90,10 @@ function syncV2(strict = false): Promise<void> {
       opened = true;
       const put = async (url: string) => {
         const r = await fetch(url, url[1] === 'a' ? { signal } : { ...NO_STORE, signal });
-        if (r.status !== 200 || off) throw 0;
-        if (r.redirected) {
-          const dest = new URL(r.url);
-          if (dest.origin !== self.location.origin || (url === V2_SHELL ? !isV2Nav(dest.pathname) : dest.pathname !== url)) throw 0;
-        }
-        await cache.put(url, r.redirected ? new Response(r.body, r) : r);
+        if (off) throw 0;
+        await cache.put(url, shellResponse(url, r));
       };
-      const rest = body.urls.filter(u => u !== V2_SHELL && !getCacheKeyForURL(u));
+      const rest = body.urls.filter(u => u !== V2_SHELL && !shellKeys.has(u));
       const settled = await Promise.allSettled(rest.map(u => put(u).catch(err => { abort.abort(); throw err; })));
       if (off || settled.some(result => result.status === 'rejected')) throw 0;
       await put(V2_SHELL);
@@ -75,6 +110,7 @@ function syncV2(strict = false): Promise<void> {
 }
 
 self.addEventListener('install', event => {
+  event.waitUntil(installShell());
   if (!V2_CACHE) return;
   event.waitUntil(Promise.all([allWindows(), caches.keys()])
     .then(([windows, names]) => (names.some(n => n.startsWith(V2_PREFIX)) || windows.some(w => w.url && isV2Nav(new URL(w.url).pathname))) ? syncV2(true) : undefined));
@@ -83,6 +119,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   // Claiming lets the page that installed the worker download packs without a reload.
   event.waitUntil(Promise.all([
+    pruneShell(),
     self.clients.claim(),
     self.registration.navigationPreload?.disable().catch(() => {}),
     dropCaches(name => name.startsWith(V2_PREFIX) && name !== V2_CACHE)
@@ -135,7 +172,7 @@ async function killSwitch(): Promise<void> {
  * worker's precached page in place.
  */
 async function shell(request: Request, path = SHELL): Promise<Response> {
-  return (await matchPrecache(path).catch(() => undefined)) ?? fetch(request);
+  return (await matchShell(path)) ?? fetch(request);
 }
 
 /**
@@ -147,7 +184,7 @@ async function launchPage(request: Request): Promise<Response> {
   const signal = AbortSignal.any([request.signal, deadline.signal]);
   const network = fetch(request, { signal });
   void network.catch(() => {});
-  const cached = await matchPrecache(LAUNCH_SHELL).catch(() => undefined);
+  const cached = await matchShell(LAUNCH_SHELL);
   if (!cached) return network;
   const timer = setTimeout(() => deadline.abort(), LAUNCH_WAIT_MS);
   try {
@@ -180,7 +217,7 @@ self.addEventListener('fetch', event => {
   }
   if (request.mode === 'navigate') {
     const launch = /^\/launches(?:\/(?:[\da-z-]+|(?:@|%40)-?\d+(?:\.\d+)?(?:,|%2c)-?\d+(?:\.\d+)?))?\/?$/i.test(url.pathname);
-    const v2 = isV2Nav(url.pathname) && (V2_CACHE || getCacheKeyForURL(V2_SHELL));
+    const v2 = isV2Nav(url.pathname) && (V2_CACHE || shellKeys.has(V2_SHELL));
     if (!launch && !v2 && url.pathname !== '/' && url.pathname !== SHELL) {
       event.waitUntil(killSwitch());
       return;
@@ -191,7 +228,7 @@ self.addEventListener('fetch', event => {
       : shell(request);
     event.respondWith(page);
     event.waitUntil(page.then(killSwitch, killSwitch).then(() => sync));
-  } else if (getCacheKeyForURL(url.pathname)) {
+  } else if (shellKeys.has(url.pathname)) {
     event.respondWith(shell(request, url.pathname));
   } else if (V2_CACHE && (url.pathname.startsWith('/assets/') || url.pathname === V2_MANIFEST)) {
     event.respondWith(matchV2(url.pathname + url.search).then(hit => hit ?? fetch(request)));

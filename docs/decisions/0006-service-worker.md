@@ -1,6 +1,7 @@
 # 0006. A service worker serves the app shell and held forecast builds
 
-**Status:** accepted, 2026-12-04; registration for every visitor, 2026-12-16 ([#974](https://github.com/avlayers/av-layers/issues/974))
+**Status:** accepted, 2026-12-04; registration for every visitor, 2026-12-16 ([#974](https://github.com/avlayers/av-layers/issues/974)),
+Cache API for the shell, 2026-12-31
 
 ## Context
 
@@ -16,11 +17,17 @@ patched `minimatch` override.
 
 ### Shell precaching and registration
 
-- There is one service worker, at `/`. `workbox-precaching` installs, versions,
-  and serves the shell.
+- One service worker at `/` uses the browser Cache API. With the same 107
+  precache URLs, its script weighed 9,214 bytes gzip against 12,304 with
+  Workbox 7. Vite supplies every key the app needs for routing.
 - The `serviceWorker` plugin of the Vite build builds both map and launch pages
   before emitting the worker, precaching both HTML shells, manifest, icons, and
   each reachable hashed asset once.
+- The worker keeps the existing `av-shell-v1` cache, Workbox revision keys
+  for pages and plain paths for hashed files. That lets an update or rollback
+  reuse unchanged entries. Install fills missing keys one at a time and fails
+  on a broken download or a redirect to another resource. Only activation
+  removes obsolete keys, so the old worker can serve its files while waiting.
 - Shell and hashed assets serve precache-first (falling back to network on a
   miss) so each worker serves `index.html` matched to its hashed chunks.
 - While v1 is in front, v2's page and chunks stay out of the precache. The
@@ -86,5 +93,5 @@ patched `minimatch` override.
 
 ## Revisit when
 
-`workbox-build` works with the repository's dependency overrides at acceptable
-install cost, or the worker needs Workbox routing strategies beyond precaching.
+The shell needs routing beyond Vite’s manifest or the browser cache keys
+need to change. Test upgrades and rollbacks with the previous worker.

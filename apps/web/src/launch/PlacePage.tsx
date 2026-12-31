@@ -1,6 +1,7 @@
 /** Facts about a launch that do not change with the weather: directions, height, access. */
 import type { Spot } from '@av/pilot';
-import { NO_DATA, rose } from '@av/sky';
+import { NO_DATA } from '@av/air';
+import { rose } from '@av/sky';
 import { drawing, words } from '@av/sky/svg';
 import { sunriseSunsetInRange } from '@av/solar';
 import type { IconName } from '@av/tokens/icons';

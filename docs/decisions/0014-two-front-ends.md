@@ -14,8 +14,9 @@ of stylesheets for months.
 
 - v2 is a separate app, [apps/web](../../apps/web/README.md), on new packages.
   v1 adds the switch in Settings and honours data deletion from a v2 tab.
-  Imports go in one direction: `tokens` →
-  `sky` → `pilot` → `feed` → `map`, `ui` → `web`.
+  Imports go in one direction: `air` → `pilot` → `feed` → `tokens` → `sky` →
+  `map`, `ui` → `web`. `air`, `pilot` and `feed` hold no design, so another
+  front end can use them.
 - One Pages deployment contains both apps. `FRONT` selects the one at `/`; the
   other is at `/v1/` or `/v2/`. [The swap](../swap.md) has the steps.
 - Both apps use the same API, launch files, airspace release, link format and

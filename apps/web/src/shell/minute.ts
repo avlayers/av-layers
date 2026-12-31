@@ -1,7 +1,7 @@
 /** Updates the time every minute and when the app becomes visible, and shows at once when the signal goes or comes back. */
 import { hasMissingParts } from '@av/feed';
 import type { LiveFeed } from '@av/feed/live';
-import { MINUTE_MS } from '@av/sky/math';
+import { MINUTE_MS } from '@av/air/math';
 import { tick } from '../core/clock.ts';
 import { render } from '../core/frames.ts';
 import { act } from '../core/run.ts';

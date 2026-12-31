@@ -1,6 +1,6 @@
 /** Airspace: which zones restrict a pilot, their limits over the ground, and whether a place is below one. */
-import type { Zone } from '@av/sky';
-import { perObject } from '@av/sky/cache';
+import type { Zone } from '@av/air';
+import { perObject } from '@av/air/cache';
 import { boxOf, doMeet, inRing, type Box, type Pos } from './geo.ts';
 
 /** A published limit, m above the sea or above the ground. */

@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, unserved, valueOf, type Choice, type Feed, type Run } from '@av/feed';
 import { kmh, type Verdict } from '@av/pilot';
-import type { Hour } from '@av/sky';
-import { mix } from '@av/sky/math';
+import type { Hour } from '@av/air';
+import { mix } from '@av/air/math';
 import { blow, QUIET } from '../../../packages/pilot/test/noon.ts';
 import { assess, assessAll, assessDay, assessSeen } from '../src/core/assessment.ts';
 import { viewBars } from '../src/core/bars.ts';

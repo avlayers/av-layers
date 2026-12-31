@@ -14,7 +14,7 @@ import {
   type Relief,
   type Spot
 } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 import { blank, LOADING, mapReading, ready, valueOf, type Reading } from '../../reading.ts';
 import type { RequestCache } from '../requests.ts';
 import { createFind } from './find.ts';

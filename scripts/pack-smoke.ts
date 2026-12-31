@@ -91,6 +91,7 @@ stage('fixture seeded');
 const stack = await startFixtureStack(data, undefined, true, false);
 stage('production build ready');
 const args = process.platform === 'linux' ? ['--no-sandbox'] : undefined;
+if (args && process.env.LIBGL_ALWAYS_SOFTWARE === '1') args.push('--use-gl=angle', '--use-angle=gl', '--ignore-gpu-blocklist');
 // Playwright's Chromium, else installed Chrome, as `smoke:wind` does.
 const browser = values.chrome ? await chromium.launch({ executablePath: values.chrome, args })
   : await chromium.launch({ args }).catch(() => chromium.launch({ channel: 'chrome', args }));

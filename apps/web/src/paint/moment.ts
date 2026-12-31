@@ -1,7 +1,7 @@
 /** The air between two hours, interpolated, for smooth scrubbing. Pictures of weather only show full hours. */
 import { facts, type Spot } from '@av/pilot';
-import { RULES, windAt, type Storm, type Wind } from '@av/sky';
-import { mix, polar, vector } from '@av/sky/math';
+import { RULES, windAt, type Storm, type Wind } from '@av/air';
+import { mix, polar, vector } from '@av/air/math';
 import { hourAt } from '../core/forecast.ts';
 
 export interface Moment {

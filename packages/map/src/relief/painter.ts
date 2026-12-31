@@ -1,5 +1,5 @@
 /** Draws the 3D view: sky, land, cloud layers, single clouds, and the shapes of the host. */
-import { clamp, mix, smoothstep } from '@av/sky/math';
+import { clamp, mix, smoothstep } from '@av/air/math';
 import { cloudLook, landLight, light3d } from '@av/tokens';
 import { asideOf, nearestTower, type Pose, type PictureSize } from './camera.ts';
 import { CLOUD_BOXES, CLOUD_SHEET } from './clouds.ts';

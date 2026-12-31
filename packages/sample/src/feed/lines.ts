@@ -1,7 +1,7 @@
 /** The forecast along lines: one for every 2 km. */
 import { choiceKey, ready, type Along, type Choice, type Reading } from '@av/feed';
 import { latLon, type Pos } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 import { isInside, type Outside } from './outside.ts';
 import type { createWeeks } from './weeks.ts';
 

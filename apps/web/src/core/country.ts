@@ -1,7 +1,7 @@
 /** The country below a glide or a route: its ground, and the forecast over it. */
 import type { Along } from '@av/feed';
 import { airOver, latLon, type Country, type Pos, type Relief } from '@av/pilot';
-import type { Hour } from '@av/sky';
+import type { Hour } from '@av/air';
 import { msOf } from './clock.ts';
 import { weatherTime } from './time.ts';
 

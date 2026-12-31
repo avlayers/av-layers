@@ -1,7 +1,7 @@
 /** What a mark of the map needs from the column of the model, and the tiles do not have. */
 import type { FrameSample, PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
-import type { Hour } from '@av/sky';
+import type { Hour } from '@av/air';
 import { boltonLclHeightMetersAgl } from '@av/thermodynamics';
 import { shareOf, valueIn } from '../air.ts';
 import type { Pair } from '../frames.ts';

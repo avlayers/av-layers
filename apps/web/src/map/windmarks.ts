@@ -1,7 +1,7 @@
 /** Barbs on an even grid over the map. */
 import { drawBarb, spread, type Stage } from '@av/map';
 import { latLon } from '@av/pilot';
-import { polar } from '@av/sky/math';
+import { polar } from '@av/air/math';
 import type { MapStyle } from '@av/tokens';
 import { format } from '../core/format.ts';
 import { windNow } from './fields.ts';

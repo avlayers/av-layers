@@ -63,6 +63,18 @@ describe('declarative workflows', () => {
     }
   });
 
+  it('checks the proposed merge on hosted runners even when the group has no PR metadata', () => {
+    const { on, jobs, permissions } = workflow('ci.yml');
+    expect(on).toMatchObject({ pull_request: null, merge_group: null });
+    expect(permissions).toEqual({ contents: 'read' });
+    for (const name of ['foundation', 'packs', 'integration']) {
+      const job = record(record(jobs)[name]);
+      expect(job['runs-on']).toContain("github.event_name == 'merge_group' && 'ubuntu-24.04'");
+      const checkout = steps(job).find(step => String(step.uses).startsWith('actions/checkout@'));
+      expect(checkout?.with).toMatchObject({ ref: '${{ github.sha }}', 'persist-credentials': false });
+    }
+  });
+
   it('gates deploy on every CI job, smokes included', () => {
     const deploy = record(workflow('deploy.yml').jobs);
     expect(record(deploy.verify).uses).toBe('./.github/workflows/ci.yml');

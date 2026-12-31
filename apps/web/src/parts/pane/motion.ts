@@ -1,5 +1,5 @@
 /** Movement of the pane: a spring, the drag with its resistance past the ends, and the sky that opens with its height. */
-import { clamp, mix } from '@av/sky/math';
+import { clamp, mix } from '@av/air/math';
 import { follow, rest, Speed, Spring } from '@av/ui';
 import { beat, nextFrame, render } from '../../core/frames.ts';
 import { isStill } from '../../core/motion.ts';

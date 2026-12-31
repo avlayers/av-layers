@@ -1,6 +1,7 @@
 /** The threshold of every rule of the call: the last value within it, and the first beyond it. */
 import { describe, expect, it } from 'vitest';
-import { read, SURFACE_VISIBILITY_BANDS_M, windAt, type Hour } from '@av/sky';
+import { read, windAt, type Hour } from '@av/air';
+import { SURFACE_VISIBILITY_BANDS_M } from '@av/soaring';
 import { solarPosition } from '@av/solar';
 import { blow, field, GROUND, judge, noon, say, slope } from '../../test/noon.ts';
 import { facts, isDark, isLifting, windOnGround } from '../facts.ts';

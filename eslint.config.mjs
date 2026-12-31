@@ -137,7 +137,7 @@ export default tseslint.config(
   },
   {
     // `svg.ts` writes the attributes of all drawings.
-    files: ['packages/{sky,pilot,feed,sample}/src/**/*.ts'],
+    files: ['packages/{air,sky,pilot,feed,sample}/src/**/*.ts'],
     ignores: ['**/*.test.ts', 'packages/sky/src/svg.ts'],
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...STYLE_RULES] }
   },

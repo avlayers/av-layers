@@ -1,7 +1,7 @@
 /** The line of values above the side view of a route: at the selected place, or without one what decides the verdict. */
 import { valueOf } from '@av/feed';
 import { isWarning, nameOf, passingAt, REASONS, wayReason, type Flight } from '@av/pilot';
-import { climbAt } from '@av/sky';
+import { climbAt } from '@av/air';
 import { Sign } from '@av/ui';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';

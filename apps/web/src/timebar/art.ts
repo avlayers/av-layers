@@ -1,5 +1,5 @@
 /** Drawings of the time bar: the hours of a day, a day as a tab, and the marker of the current time. */
-import { clamp, f } from '@av/sky/math';
+import { clamp, f } from '@av/air/math';
 import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch } from '@av/ui';

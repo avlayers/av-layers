@@ -1,6 +1,7 @@
 /** The first position of the marker on an example: at its topic. */
-import { topicOf, type Day, type Feature, type Found, type Frame, type Topic } from '@av/sky';
-import { clamp, minBy, mix } from '@av/sky/math';
+import { topicOf, type Frame, type Topic } from '@av/sky';
+import type { Day, Feature, Found } from '@av/air';
+import { clamp, minBy, mix } from '@av/air/math';
 import { dayOf } from './library.ts';
 import { frameOf, type Paper } from './paint.ts';
 

@@ -1,6 +1,6 @@
 /** The wide layout: its buttons, a pane over the map, and the list of launches. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NO_DATA } from '@av/sky';
+import { NO_DATA } from '@av/air';
 import { rows } from '../src/board/rows.ts';
 import { bestFirst } from '../src/core/assessment.ts';
 import { barsName } from '../src/core/bars.ts';

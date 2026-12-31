@@ -2,8 +2,8 @@
 import { bordersOf, valueOf, type Airspace } from '@av/feed';
 import { area as fill, FINE, line, quad, type Corners, type FrameContext, type Vec3, type World } from '@av/map/relief';
 import { areasOf, limitsOver, type Pos } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
-import { mix } from '@av/sky/math';
+import { Cache } from '@av/air/cache';
+import { mix } from '@av/air/math';
 import { objects3d } from '@av/tokens';
 import { feed } from '../../core/feed.ts';
 import { S } from '../../core/state.ts';

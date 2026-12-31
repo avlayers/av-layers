@@ -1,7 +1,7 @@
 /** Airspace seen from the side: which parts of a line are in a zone, and the edges of the zone above them. */
 import type { Airspace } from '@av/feed';
 import { isRestrictive, isUnder, limitsOver, meetsGround, type Heights, type Pos, type Spot } from '@av/pilot';
-import { clamp, f, minBy } from '@av/sky/math';
+import { clamp, f, minBy } from '@av/air/math';
 import { group, path, rect, widthOf, words } from '@av/sky/svg';
 import { format, isAbove } from '../core/format.ts';
 

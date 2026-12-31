@@ -1,5 +1,5 @@
 /** Flies along the corners of a path in short steps, measures it, and finds what is in the way. */
-import { minBy } from '@av/sky/math';
+import { minBy } from '@av/air/math';
 import { CLEARANCE, clearanceAfter, isLeaving, LAUNCH_BELOW, loss, STILL_AIR, type GlideSetup } from './search.ts';
 
 /** Metres east and north of the start. */

@@ -2,8 +2,8 @@
  * Trails that move with the wind, on a canvas of their own. The host supplies the wind on a grid in px and calls `step` for each frame.
  * Trails fade, so a frame only adds their new ends.
  */
-import { isCalm } from '@av/sky';
-import { bilinear, clamp } from '@av/sky/math';
+import { isCalm } from '@av/air';
+import { bilinear, clamp } from '@av/air/math';
 
 interface WindGrid {
   /** Columns, rows and the pixels between them. */

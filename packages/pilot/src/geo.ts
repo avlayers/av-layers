@@ -3,7 +3,7 @@
  * y to the south. One unit is about 73 m at 47° north, and one pixel at zoom 9.5.
  */
 import { lonNear } from '@av/contracts/longitude';
-import { clamp, compass, mix, octant, RAD, towards } from '@av/sky/math';
+import { clamp, compass, mix, octant, RAD, towards } from '@av/air/math';
 
 export type Pos = readonly [x: number, y: number];
 export interface LatLon {

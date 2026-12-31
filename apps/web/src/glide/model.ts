@@ -16,8 +16,8 @@ import {
   type Settled,
   type Verdict
 } from '@av/pilot';
-import { windAt, type Wind } from '@av/sky';
-import { Cache } from '@av/sky/cache';
+import { windAt, type Wind } from '@av/air';
+import { Cache } from '@av/air/cache';
 import { knownZones, type KnownZones } from '../core/airspace.ts';
 import { airCallAt, assess } from '../core/assessment.ts';
 import { fullHour } from '../core/clock.ts';

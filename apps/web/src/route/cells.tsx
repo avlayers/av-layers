@@ -1,6 +1,6 @@
 /** The air on the way: the wind along the route, and the climb rate. */
 import { isHeadwind, signed } from '@av/pilot';
-import { UNKNOWN } from '@av/sky';
+import { UNKNOWN } from '@av/air';
 import { liftStep } from '@av/tokens';
 import { Icon } from '@av/ui';
 import { format } from '../core/format.ts';

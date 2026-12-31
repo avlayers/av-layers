@@ -1,7 +1,7 @@
 /** Why something is missing: a sign, and the word for it. */
 import type { Reading } from '@av/feed';
 import { NO_CALL, NO_SIGNAL, REASONS, type Call } from '@av/pilot';
-import { NO_DATA } from '@av/sky';
+import { NO_DATA } from '@av/air';
 import type { IconName } from '@av/tokens/icons';
 
 export const isOffline = (of: Reading<unknown> | null): boolean => of?.state === 'blank' && of.why === 'offline';

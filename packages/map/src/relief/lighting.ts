@@ -1,5 +1,5 @@
 /** Colours of light and haze by the height of the sun. */
-import { mix, RAD, smoothstep, towards } from '@av/sky/math';
+import { mix, RAD, smoothstep, towards } from '@av/air/math';
 import { landLight, light3d } from '@av/tokens';
 import { blend } from './camera.ts';
 import type { Vec3 } from './gl.ts';

@@ -1,10 +1,5 @@
 /** Colours, line widths and light of the 3D view, which cannot use stylesheets. */
-import { light } from './theme.ts';
-
-const { outline: NAVY, 'on-strong': WHITE } = light;
-
-/** Lines on the slopes. The guide explains them in the same colours. */
-export const slopeLines = { lift: '#e8591f', base: '#5c6d83', freezing: '#1f62a8' } as const;
+import { NAVY, paint, WHITE } from './palette.ts';
 
 /**
  * Objects over the land. The width of a line, and `end`, its width at the far end, are shares of the distance between the subject and the camera.
@@ -17,7 +12,7 @@ export const objects3d = {
     line: { color: NAVY, opacity: 1, width: 0.0018 },
     lift: { opacity: 0.5, width: 0.012, end: 0.02 }
   },
-  wind: { ok: NAVY, care: '#c77700', no: light.no, unknown: NAVY, halo: WHITE },
+  wind: { ok: NAVY, care: '#c77700', no: paint.no, unknown: NAVY, halo: WHITE },
   /** The lift over every launch. */
   stem: {
     halo: { color: WHITE, opacity: 0.8, width: 0.0075, end: 0.011 },

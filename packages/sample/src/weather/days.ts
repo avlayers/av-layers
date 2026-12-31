@@ -1,5 +1,5 @@
 /** The weather of each day, and its versions in earlier runs and in the global model. */
-import { clamp, mix } from '@av/sky/math';
+import { clamp, mix } from '@av/air/math';
 
 export const hourOfDay = (t: number): number => ((t % 24) + 24) % 24;
 export const dayOf = (t: number): number => Math.floor(t / 24);

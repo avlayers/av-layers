@@ -1,8 +1,6 @@
 /** One hour over flat ground: the air above a tow strip or a landing field, with the wind at each height. */
-import { UNKNOWN, type Place } from '../hour.ts';
-import { clamp, f } from '../math.ts';
-import { windAt, type Air, type Deck } from '../read/index.ts';
-import { RULES } from '../rules.ts';
+import { RULES, UNKNOWN, verdictOf, windAt, type Air, type Deck, type Place } from '@av/air';
+import { clamp, f } from '@av/air/math';
 import {
   airspace,
   arrow,
@@ -20,7 +18,6 @@ import {
   windsock,
   type Pt
 } from '../shapes/index.ts';
-import { verdictOf } from '../strain.ts';
 import { circle, group, path, placed, rect, words } from '../svg.ts';
 import { haze, unknownCloud } from './now/before.ts';
 import { backdrop } from './now/behind.ts';

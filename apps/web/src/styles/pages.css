@@ -123,10 +123,6 @@
   .limit > .icon {
     justify-self: center;
   }
-  .limit > span {
-    font-size: var(--wm-text-base);
-    font-weight: var(--wm-weight-text);
-  }
   .limit output {
     font-size: var(--wm-text-2xl);
     font-weight: var(--wm-weight-heavy);
@@ -151,7 +147,8 @@
     padding: 0 var(--wm-space-2xl);
   }
   .setting > span,
-  .settings .switch {
+  .settings .switch,
+  .limit > span {
     font-size: var(--wm-text-base);
     font-weight: var(--wm-weight-text);
   }
@@ -168,7 +165,10 @@
     line-height: 1.45;
   }
 
-  .share {
+  .share,
+  .pickup,
+  .shared,
+  .keys {
     padding: 0 var(--wm-space-2xl);
   }
   .shot {
@@ -179,7 +179,8 @@
     border-radius: var(--wm-radius-lg);
     box-shadow: var(--wm-shadow);
   }
-  .shot > svg {
+  .shot > svg,
+  .pickup-map > svg {
     width: 100%;
     height: auto;
   }
@@ -205,10 +206,6 @@
     gap: var(--wm-space-xs);
     padding: var(--wm-space-md) 0;
   }
-  .pickup,
-  .shared {
-    padding: 0 var(--wm-space-2xl);
-  }
   .pickup h2 {
     font-size: var(--wm-text-3xl);
     font-weight: var(--wm-weight-heavy);
@@ -231,10 +228,6 @@
     overflow: hidden;
     max-width: 460px;
     border-radius: var(--wm-radius-lg);
-  }
-  .pickup-map > svg {
-    width: 100%;
-    height: auto;
   }
   .pickup-note {
     display: flex;
@@ -336,9 +329,6 @@
   }
   .install > img {
     border-radius: var(--wm-radius-2xl);
-  }
-  .keys {
-    padding: 0 var(--wm-space-2xl);
   }
   .keys > dl {
     columns: 2 330px;

@@ -1,5 +1,5 @@
 /** Flat shapes as triangles: areas, lines and arrows. A vertex is east, up, south, red, green, blue, opacity. */
-import { clamp } from '@av/sky/math';
+import { clamp } from '@av/air/math';
 import earcut, { flatten } from 'earcut';
 import type { Pose } from './camera.ts';
 import type { Vec3 } from './gl.ts';

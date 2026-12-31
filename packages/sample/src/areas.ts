@@ -1,7 +1,7 @@
 /** Offline areas of the sample. They load by a timer, without a server. */
 import type { Areas, Extent, SavedArea } from '@av/feed';
 import { distance, xy } from '@av/pilot';
-import { HOUR_MS } from '@av/sky/math';
+import { HOUR_MS } from '@av/air/math';
 import { ROUTES } from './region.ts';
 
 const MB = 1_000_000;
