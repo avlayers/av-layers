@@ -250,8 +250,13 @@ function stepSubframe(
                 } else if (canBonus) {
                   // Even an unobstructed terminal glide adds at most bonusM to this Float32 score.
                   if (Math.fround(gain + bonusM) < dpCur[cBase + m]!) continue;
-                  const bE = bonusM * ux, bN = bonusM * uy, bGs = Math.max(MIN_GROUND_SPEED_MPS, Math.hypot(tAir * ux + wu, tAir * uy + wv));
-                  tot += traceAdvectionRay(env, dest, eFx, eFy, eFx + bE * fxE + bN * fxN, eFy + bE * fyE + bN * fyN, bonusM, at.endAltM, tSink / bGs, bGs, GLIDE_CLEARANCE_M, true, true) ?? bonusM;
+                  const bGs = Math.max(MIN_GROUND_SPEED_MPS, Math.hypot(tAir * ux + wu, tAir * uy + wv));
+                  // The final glide ends by sunset where it starts (#2322).
+                  const glideM = f + 1 < F && day[nOff + dest] ? bonusM : Math.min(bonusM, (flightSec(f, dest) - subStartS - dt) * bGs);
+                  if (glideM > MIN_PROGRESS_M) {
+                    const bE = glideM * ux, bN = glideM * uy;
+                    tot += traceAdvectionRay(env, dest, eFx, eFy, eFx + bE * fxE + bN * fxN, eFy + bE * fyE + bN * fyN, glideM, at.endAltM, tSink / bGs, bGs, GLIDE_CLEARANCE_M, true, true) ?? glideM;
+                  }
                 }
               }
             }
@@ -438,7 +443,7 @@ export function solveXcOpenGrid(
   opts?: SolveXcGridOptions,
   evalTri?: (ctx: OpenReachFrameContext, f: number, cell: number, openMaxM: number) => number
 ): SolvedXcFields {
-  const sB = 8 * DIRS + 31 + (raw.airspace ? 5 : 0), fB = 19 + (opts?.allowWindHazard && raw.windTermQ ? 1 : 0) + (raw.airspace ? 4 : 0);
+  const sB = 8 * DIRS + 35 + (raw.airspace ? 5 : 0), fB = 19 + (opts?.allowWindHazard && raw.windTermQ ? 1 : 0) + (raw.airspace ? 4 : 0);
   opts?.onAllocateBytes?.(raw.columns * raw.rows * (sB + raw.frames.length * fB) + 4 * raw.frames.length + 48);
   const allowWindHazard = Boolean(opts?.allowWindHazard), rTri = opts?.triangleCell;
   const triC = rTri !== undefined && ((opts?.triangleCellCrestM !== undefined && opts.triangleCellCrestM < raw.crestM[rTri]!) || (opts?.triangleCellExitMask !== undefined && opts.triangleCellExitMask > 0 && opts.triangleCellExitMask < 0xff)) ? rTri : -1;
@@ -453,12 +458,24 @@ export function solveXcOpenGrid(
 
   const basis = getLatticeMetricBasis(lattice);
   const frameDtSec = Float32Array.from({ length: F }, (_, f) => f + 1 < F ? Math.max(MIN_FRAME_S, Math.min(MAX_FRAME_S, (frames[f + 1]!.validMs - frames[f]!.validMs) / 1000)) : 3600);
-  const sunF = new Int16Array(cells).fill(-1), sunS = new Float32Array(cells);
+  const sunF = new Int16Array(cells).fill(-1), sunS = new Float32Array(cells), baseM = new Float32Array(cells);
   const flightSec = (f: number, cell: number): number => {
     const dt = frameDtSec[f]!;
     if (f + 1 < F && day[(f + 1) * cells + cell]) return dt;
     if (sunF[cell] !== f) { sunF[cell] = f; sunS[cell] = (cellSunsetMs(lattice, f, cell) - frames[f]!.validMs) / 1000; }
     return Math.min(dt, sunS[cell]!);
+  };
+  /**
+   * Reach from a launch at frame `f` (#2322): the reach from cloud base when the climb from the ground at the frame's lift
+   * tops out, read between this frame's `fromBaseM` and the next frame's `nextFromBaseM` by the climb's share of the step,
+   * or toward 0 at sunset.
+   */
+  const launchReachM = (f: number, cell: number, fromBaseM: number, nextFromBaseM: number): number => {
+    const fc = f * cells + cell, cl = clM[fc]!, g = lattice.groundM[cell]!;
+    if (!(cl > MIN_THERMAL_MPS) || !(fromBaseM > 0)) return 0;
+    const climbS = Math.max(0, ceilM[fc]! - (Number.isFinite(g) ? g : crM[cell]!)) / cl, flyS = flightSec(f, cell);
+    const nextM = f + 1 < F && flyS >= frameDtSec[f]! && dayIds[fc] === dayIds[fc + cells] ? nextFromBaseM : 0;
+    return fromBaseM + Math.min(1, climbS / flyS) * (nextM - fromBaseM);
   };
   const normLons = Float64Array.from({ length: cells }, (_, i) => lonNear(lons[i]!, 0));
   const dayIds = new Int32Array(F * cells), vAirField = new Float32Array(F * cells);
@@ -503,15 +520,18 @@ export function solveXcOpenGrid(
       stepSubframe(lattice, basis, polar, vAirField, termBlocked, f, subDt, sub * subDt, flightSec, sub === subSteps - 1 ? nextOff : curOff, dpNext, dpCur, okNext, at, triC, rawTriCr, exitM, opts?.checkpoint);
     }
     for (let cell = 0; cell < cells; cell++) {
-      const fc = curOff + cell;
+      const fc = curOff + cell, nextBaseM = baseM[cell]!;
+      baseM[cell] = 0;
       if (!cov[cell] || !land[cell] || haz[fc] || unav[fc] || !day[fc] || termBlocked?.[fc] || (f + 1 < F && termBlocked?.[nextOff + cell])) continue;
       if (!Number.isFinite(ceilM[fc]!) || ceilM[fc]! - crM[cell]! < GLIDE_CLEARANCE_M) continue;
       const base = cell * DIRS;
       let maxD = 0, bestM = -1;
       for (let m = 0; m < DIRS; m++) { const d = dpNext[base + m]!; if (d > maxD) { maxD = d; bestM = m; } }
-      openM[fc] = maxD;
-      if (bestM >= 0 && maxD >= 1000) bearingDeg[fc] = Math.round((bestM * 360) / DIRS) % 360;
-      if (maxD > dayPeakOpenM[cell]!) { dayPeakOpenM[cell] = maxD; bestStartFrameIdx[cell] = f; bestDayBearingDeg[cell] = bearingDeg[fc]!; }
+      baseM[cell] = maxD;
+      const openD = launchReachM(f, cell, maxD, nextBaseM);
+      openM[fc] = openD;
+      if (bestM >= 0 && openD >= 1000) bearingDeg[fc] = Math.round((bestM * 360) / DIRS) % 360;
+      if (openD > dayPeakOpenM[cell]!) { dayPeakOpenM[cell] = openD; bestStartFrameIdx[cell] = f; bestDayBearingDeg[cell] = bearingDeg[fc]!; }
       if (evalTri) {
         const triM = evalTri(ctx, f, cell, maxD);
         triangleM[fc] = triM;
