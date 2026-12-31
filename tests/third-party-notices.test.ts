@@ -72,6 +72,30 @@ describe('bundledNotices', () => {
     ).rejects.toThrow(/unknown-spdx-pkg|not allowed/i);
   });
 
+  it('walks past nested type-only package.json files when falling back to README', async () => {
+    const dir = await makeTempDir();
+    const pkgDir = join(dir, 'node_modules', 'nested-esm-pkg');
+    const esmDir = join(pkgDir, 'dist', 'esm');
+    await mkdir(esmDir, { recursive: true });
+    await writeFile(join(pkgDir, 'package.json'), JSON.stringify({ name: 'nested-esm-pkg', version: '2.0.0', license: 'MIT', main: './dist/esm/index.js' }));
+    await writeFile(join(esmDir, 'package.json'), JSON.stringify({ type: 'module' }));
+    await writeFile(join(esmDir, 'index.js'), 'export const value = 7;\n');
+    await writeFile(join(pkgDir, 'README.md'), '# Nested\n\n## License\n\nCopyright (c) 2026 Nested Author\n');
+    await writeFile(join(dir, 'entry.js'), "import { value } from 'nested-esm-pkg';\nconsole.log(value);\n");
+    const built = await build({
+      configFile: false,
+      logLevel: 'silent',
+      root: dir,
+      plugins: [bundledNotices({ fileName: 'THIRD_PARTY_NOTICES.txt' })],
+      build: { write: false, rollupOptions: { input: join(dir, 'entry.js') } }
+    });
+    if (Array.isArray(built) || !('output' in built)) throw new Error('Expected in-memory bundle');
+    const asset = built.output.find(item => item.type === 'asset' && item.fileName === 'THIRD_PARTY_NOTICES.txt');
+    const text = asset?.type === 'asset' ? String(asset.source) : '';
+    expect(text).toContain('nested-esm-pkg@2.0.0 (MIT)');
+    expect(text).toContain('Copyright (c) 2026 Nested Author');
+  });
+
   it('fails the build when a permissive package ships no licence text', async () => {
     await expect(
       makeFixtureBuild({ name: 'no-text-pkg', version: '1.0.0', license: 'MIT' }, { 'README.md': '# No licence section\n' })

@@ -14,6 +14,7 @@ const ALLOWED_LICENSES =
 
 const BASE_NOTICES = fileURLToPath(new URL('../THIRD_PARTY_NOTICES.txt', import.meta.url));
 const MAPLIBRE_MAPS = ['dist/maplibre-gl.mjs.map', 'dist/maplibre-gl-worker.mjs.map'] as const;
+const SEPARATOR = `\n\n${'='.repeat(72)}\n\n`;
 
 /** Extracts external npm package names referenced in a source map's `sources` list. @internal */
 export function packagesFromSourceMap(mapPath: string): readonly string[] {
@@ -57,8 +58,10 @@ function recordPackageDir(moduleId: string, seenDirs: Set<string>, pkgDirs: Map<
     const pkgPath = join(dir, 'package.json');
     if (existsSync(pkgPath)) {
       const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { name?: string; version?: string };
-      if (pkg.name && pkg.version) pkgDirs.set(`${pkg.name}@${pkg.version}`, dir);
-      return;
+      if (pkg.name && pkg.version) {
+        pkgDirs.set(`${pkg.name}@${pkg.version}`, dir);
+        return;
+      }
     }
     const parent = dirname(dir);
     if (parent === dir) return;
@@ -136,12 +139,11 @@ export function bundledNotices({ fileName, baseNotices = BASE_NOTICES }: Bundled
         const mlDir = maplibreDirOf(id);
         if (!mlDir || seenMaplibre.has(mlDir)) continue;
         seenMaplibre.add(mlDir);
-        const mainMap = join(mlDir, MAPLIBRE_MAPS[0]);
-        if (!existsSync(mainMap)) throw new Error(`Missing MapLibre source map at ${mainMap}`);
         const bundled = new Set<string>();
         for (const rel of MAPLIBRE_MAPS) {
           const mapPath = join(mlDir, rel);
-          if (existsSync(mapPath)) for (const pkg of packagesFromSourceMap(mapPath)) bundled.add(pkg);
+          if (!existsSync(mapPath)) throw new Error(`Missing MapLibre source map at ${mapPath}`);
+          for (const pkg of packagesFromSourceMap(mapPath)) bundled.add(pkg);
         }
         const synthetic: Record<string, { isAsset: false; renderedLength: 1 }> = {};
         for (const pkgName of bundled) {
@@ -163,7 +165,6 @@ export function bundledNotices({ fileName, baseNotices = BASE_NOTICES }: Bundled
       );
       const entries = sorted.map(dep => formatDependency(dep, pkgDirs));
       const base = readFileSync(baseNotices, 'utf8').trimEnd();
-const SEPARATOR = '\n\n' + '='.repeat(72) + '\n\n';
       const source = `${base}\n\n3. Bundled packages\n\n${entries.join(SEPARATOR)}\n`;
       this.emitFile({ type: 'asset', fileName, source });
     }
