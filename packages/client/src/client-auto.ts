@@ -3,7 +3,7 @@ import type { LayerId } from '@av/contracts/layers';
 import { DEFAULT_MODEL, MODEL_OPTIONS, VISIBILITY_MODELS } from '@av/contracts/model-options';
 import { renderedFrames, type CatalogModelEntry } from '@av/contracts/publication';
 import type { ApiClient } from './client-api.js';
-import { lateRun, selectHostFrame, type FrameLike } from './client-time.js';
+import { drawableFrames, lateRun, selectHostFrame, type FrameLike } from './client-time.js';
 import type { GeoPoint, PinnedBuild } from './client-types.js';
 
 export const LIFT_LAYERS: readonly LayerId[] = ['usable-lift-agl', 'usable-lift-msl'];
@@ -142,7 +142,7 @@ export function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null,
     const cycleStr = heldBuild ? heldBuild.manifest.cycle : model.cycle;
     let earliestMs: number, latestMs: number, exhausted: boolean;
     if (heldBuild) {
-      const times = renderedFrames(heldBuild.manifest).map(frame => Date.parse(frame.validTime)).filter(Number.isFinite);
+      const times = drawableFrames(heldBuild).map(frame => Date.parse(frame.validTime)).filter(Number.isFinite);
       const fallbackMs = Date.parse(cycleStr ?? '');
       earliestMs = times.length ? Math.min(...times) : fallbackMs;
       latestMs = times.length ? Math.max(...times) : fallbackMs;

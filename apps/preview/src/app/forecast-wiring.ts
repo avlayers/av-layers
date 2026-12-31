@@ -1,5 +1,4 @@
-import { isGlobeView, normalizePoint, watchBuildExpiry, type PinnedBuild } from '@av/client';
-import { renderedFrames } from '@av/contracts/publication';
+import { drawableFrames, isGlobeView, normalizePoint, watchBuildExpiry, type PinnedBuild } from '@av/client';
 import { createForecastSession } from '../features/forecast/forecast-session';
 import { linkedHourNotice } from '../features/navigation/share-link';
 import { invMercY, MAX_LAT, mercY } from '../features/map/mercator';
@@ -64,7 +63,7 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
         if (linked) {
           state.pendingLinkedTime = null;
           if (!live.route?.encoded() && !ctx.store.view.notices.peek().hint) {
-            const frames = renderedFrames(next.manifest), frameId = ctx.selectedFrame();
+            const frames = drawableFrames(next), frameId = ctx.selectedFrame();
             void Promise.resolve(live.camera?.zoneReady).then(() => {
               if (ctx.aborted() || live.route?.encoded() || ctx.store.view.notices.peek().hint) return;
               const notice = linkedHourNotice(linked, frames, frameId, ctx.forecast().timeZone);
