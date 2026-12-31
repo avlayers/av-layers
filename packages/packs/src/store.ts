@@ -82,6 +82,8 @@ export interface Pack {
   readonly map?: boolean;
   /** Airspace release tag stored with this pack's assets; empty when built without airspace. */
   readonly airspaceTag?: string;
+  /** Airspace tile format (`TILE_FORMAT`) stored with this pack's assets. */
+  readonly airspaceFormat?: number;
   /** Site tiles version stored with this pack's assets. */
   readonly siteVersion?: string;
   readonly createdAt: number;
@@ -372,7 +374,7 @@ export async function readPacks(db: PackStore) {
  * Runs the worker answers for, by build id, and the run of each model the device serves at `now`.
  * Without a live held run, the first unexpired download in progress supplies the model's latest pointer.
  */
-export function selectHeldBuilds(packs: readonly Pick<Pack, 'builds'>[], now = Date.now(), blocked?: Blocked) {
+export function selectHeldBuilds<T extends Pick<Pack, 'builds'>>(packs: readonly T[], now = Date.now(), blocked?: Blocked) {
   packs = available(packs, blocked);
   const builds = new Map<string, PackBuild>(), latest = new Map<string, PackBuild>(), served = servedBuilds(packs, now);
   for (const pack of packs) for (const build of pack.builds) {

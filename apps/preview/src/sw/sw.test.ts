@@ -810,3 +810,56 @@ describe('service worker /v2/ offline lifecycle', () => {
     expect(harness.dispatchFetch(navigateRequest('/v2/')).response).toBeUndefined();
   });
 });
+
+describe('held launches and airspace across shell updates (#1932)', () => {
+  it('serves held launches and airspace offline for a newer shell version, prefers network online, and skips no-store requests', async () => {
+    const { TILE_FORMAT } = await import('@av/contracts/airspace');
+    const { openPackStore } = await import('@av/packs/store');
+    const db = await openPackStore();
+    await db.put('packs', {
+      id: 'alps',
+      name: 'Alps',
+      bounds: [6, 45, 7, 46],
+      detail: [],
+      whole: true,
+      map: true,
+      siteVersion: 'aaaaaaaaaaaa',
+      airspaceTag: 'airspace-2026-12-01-1',
+      airspaceFormat: TILE_FORMAT,
+      createdAt: 0,
+      builds: []
+    });
+    db.close();
+
+    let offline = false;
+    const harness = await bootWorker(async input => {
+      if (offline) throw new TypeError('Failed to fetch');
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      return new Response(`live:${new URL(url, ORIGIN).pathname}`);
+    }, {
+      caches: {
+        'av-assets-v1': {
+          '/sites/aaaaaaaaaaaa/856.json': 'held-site-a',
+          '/airspace/airspace-2026-12-01-1/7/66/45.pbf': 'held-air-a'
+        }
+      }
+    });
+
+    // Online: new shell gets its own files.
+    const liveSite = await harness.dispatchFetch(new Request(`${ORIGIN}/sites/bbbbbbbbbbbb/856.json`)).response!;
+    expect(await liveSite.text()).toBe('live:/sites/bbbbbbbbbbbb/856.json');
+    const liveAir = await harness.dispatchFetch(new Request(`${ORIGIN}/airspace/airspace-2026-12-20-1/7/66/45.pbf`)).response!;
+    expect(await liveAir.text()).toBe('live:/airspace/airspace-2026-12-20-1/7/66/45.pbf');
+
+    // Offline: new shell reads held files from the previous version.
+    offline = true;
+    const offSite = await harness.dispatchFetch(new Request(`${ORIGIN}/sites/bbbbbbbbbbbb/856.json`)).response!;
+    expect(await offSite.text()).toBe('held-site-a');
+    const offAir = await harness.dispatchFetch(new Request(`${ORIGIN}/airspace/airspace-2026-12-20-1/7/66/45.pbf`)).response!;
+    expect(await offAir.text()).toBe('held-air-a');
+
+    // Downloader requests with cache: 'no-store' bypass the worker.
+    const noStore = new Request(`${ORIGIN}/sites/bbbbbbbbbbbb/856.json`, { cache: 'no-store' });
+    expect(harness.dispatchFetch(noStore).response).toBeUndefined();
+  });
+});
