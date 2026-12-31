@@ -74,7 +74,7 @@ function glideLine(): Line {
   const start = parts?.glideStart();
   if (!parts || !start) return NO_FLIGHT;
   const { goal, line } = parts.glideNow() ?? {};
-  const steps = line ? flownSteps(line, GRAZES) : [];
+  const steps = line?.hasWind ? flownSteps(line, GRAZES) : [];
   const path = steps.map(({ at, z, ground, metres }) => ({ at, z, ground, metres, verdict: 'ok' }) as const);
   return { points: goal ? [start.at, goal] : [start.at], path, wing: wingAt(path, S.glide.along) };
 }

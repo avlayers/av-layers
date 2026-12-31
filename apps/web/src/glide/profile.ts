@@ -118,22 +118,23 @@ const directArt = ({ line, first, end, x, y }: Paper): string =>
     `M${f(x(0))} ${f(y(first.z))}L${f(x(line.metres))} ${f(y(end.ground + glideWing(S).goalHeight))}`
   );
 /** The ground, and the air between it and the path. */
-function groundArt({ line: { steps }, ground, air, w, h, x, y }: Paper): string {
+function groundArt({ line: { steps, hasWind }, ground, air, w, h, x, y }: Paper): string {
+  const terrain = shapes.ground(ground, w, h);
+  if (!hasWind) return terrain;
   const last = air.at(-1)!;
   const above = air.map(({ metres, z }): shapes.Pt => [x(metres), y(z)]);
   const below = steps.filter(({ metres }) => metres <= last.metres).reverse();
   const between = [...above, ...below.map(one => [x(one.metres), y(one.ground)] as const)];
-  return path('glide-air', `${shapes.polyline(between)}Z`) + shapes.ground(ground, w, h);
+  return path('glide-air', `${shapes.polyline(between)}Z`) + terrain;
 }
 const SOCK = 0.72;
 /** The launch with its windsock, and the path. */
-function lineArt({ start: { spot }, air, first, x, y }: Paper): string {
+function lineArt({ line: { hasWind }, start: { spot }, air, first, x, y }: Paper): string {
   const wind = spot && assess(spot, S.t).facts?.wind;
-  const d = shapes.polyline(air.map(({ metres, z }): shapes.Pt => [x(metres), y(z)]));
+  const d = hasWind ? shapes.polyline(air.map(({ metres, z }): shapes.Pt => [x(metres), y(z)])) : '';
   return (
     (wind ? shapes.windsock(LEFT, y(first.ground), { speed: wind.speed, side: 'front' }, { scale: SOCK }) : '') +
-    path('flight-line halo', d) +
-    path('flight-line', d) +
+    (d ? path('flight-line halo', d) + path('flight-line', d) : '') +
     shapes.launchDot(LEFT, y(first.z))
   );
 }
@@ -154,11 +155,10 @@ function handleArt({ first, end, h, y }: Paper): string {
 }
 /** The wing on the path, with a line down to the ground. */
 function wingArt({ line, x, y }: Paper, along: number): string {
-  const { metres, z, ground } = glidingAt(line, along);
+  const { metres, z, ground } = glidingAt(line, line.hasWind ? along : 0);
   const at = f(x(metres));
-  const isFlying = z > ground;
   return (
-    (along > 0 && isFlying ? path('height-line', `M${at} ${f(y(z) + 6)}V${f(y(ground))}`) : '') +
+    (metres > 0 && z > ground ? path('height-line', `M${at} ${f(y(z) + 6)}V${f(y(ground))}`) : '') +
     placed({ x: +at, y: y(Math.max(z, ground)) - 4 }, wing(1.15))
   );
 }
@@ -205,8 +205,10 @@ interface Look {
 /** Everything but the wing. */
 function sceneArt(paper: Paper, zones: readonly Airspace[], hasHandle: boolean): string {
   const { line } = paper;
-  const { contact } = line;
+  const { contact, hasWind } = line;
   const { areas, names } = airspaceAlong(line.steps, zones, paper);
+  let end: readonly string[] = [];
+  if (hasWind) end = contact ? [hitArt(contact, paper)] : [lowPlaceArt(paper), arriveArt(paper)];
   return [
     skyArt(paper),
     areas,
@@ -214,10 +216,10 @@ function sceneArt(paper: Paper, zones: readonly Airspace[], hasHandle: boolean):
     groundArt(paper),
     lineArt(paper),
     hasHandle ? handleArt(paper) : '',
-    contact ? '' : flagArt(paper),
+    hasWind && contact ? '' : flagArt(paper),
     heightLines(paper),
     ...names.map(({ art }) => art),
-    ...(contact ? [hitArt(contact, paper)] : [lowPlaceArt(paper), arriveArt(paper)])
+    ...end
   ].join('');
 }
 interface Scene {
@@ -225,6 +227,8 @@ interface Scene {
   readonly art: string;
   readonly svg: string;
 }
+const framed = (line: Glide, w: number, h: number, art: string): string =>
+  drawing('', { width: w, height: h, label: `Glide profile${line.hasWind ? `: ${arrivalText(line)}` : ''}` }, art);
 /** The last views. They stay the same while the wing moves. One on the page and one to share have different sizes. */
 const scenes = new Cache<string, Scene>(2);
 const sceneOf = (line: Glide, { start, relief, zones }: Land, w: number, h: number, hasHandle: boolean): Scene =>
@@ -233,8 +237,7 @@ const sceneOf = (line: Glide, { start, relief, zones }: Land, w: number, h: numb
     () => {
       const paper = paperOf(line, start, relief, w, h);
       const art = sceneArt(paper, zones, hasHandle);
-      const svg = drawing('', { width: w, height: h, label: `Glide profile: ${arrivalText(line)}` }, art);
-      return { paper, art, svg };
+      return { paper, art, svg: framed(line, w, h, art) };
     },
     [
       line,
@@ -264,11 +267,7 @@ export function glideProfile(
 ): string {
   const scene = sceneOf(line, land, w, h, hasHandle);
   if (along === undefined) return scene.svg;
-  return drawing(
-    '',
-    { width: w, height: h, label: `Glide profile: ${arrivalText(line)}` },
-    scene.art + wingArt(scene.paper, along)
-  );
+  return framed(line, w, h, scene.art + wingArt(scene.paper, along));
 }
 /** The wing for the same picture, `along` m from the start. */
 export const glideWingArt = (line: Glide, land: Land, along: number, w: number, h: number): string =>

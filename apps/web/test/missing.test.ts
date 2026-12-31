@@ -14,7 +14,9 @@ import { hourAt } from '../src/core/forecast.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
 import { glideNow } from '../src/glide/model.ts';
+import { reachPaint } from '../src/glide/reach/index.ts';
 import { launchesInView } from '../src/map/launches.ts';
+import { mapStage } from '../src/map/MapView.tsx';
 import { momentOf, windBetween } from '../src/paint/moment.ts';
 import { placeOf } from '../src/paint/place.ts';
 import { launchShot } from '../src/share/shot/index.ts';
@@ -37,6 +39,7 @@ import {
   use,
   withHours
 } from './app.ts';
+import { inkOn } from './pens.ts';
 import { calm, calmWeek, STORM, type Weather } from './weather.ts';
 
 const change = async (doors: Partial<Feed>): Promise<void> => {
@@ -219,9 +222,19 @@ describe('an hour that is not known', () => {
       use(eachHour(hour => calm(hour)));
       await open(...acts);
       expect([S.pane, headMark()]).toEqual(['glide', 'ok']);
-      use(eachHour(windless));
+      use(changed({ winds: () => ready({ at: () => null }) }, eachHour(windless)));
       await settle();
-      expect(headMark(), S.glide.from!.spot?.name).toBe('unknown');
+      expect(
+        [
+          headMark(),
+          textOf('.head .numbers small'),
+          has('.glide-picture .arrival-line'),
+          reachPaint(),
+          glideNow()!.map.wind
+        ],
+        S.glide.from!.spot?.name
+      ).toEqual(['unknown', '–', false, null, null]);
+      if (!acts.includes('glide-route')) expect(inkOn(mapStage()!.sheet('lines').canvas)).toEqual([]);
     }
   });
   it('of the ground under a glide is on the time bar too, and not loading for ever', async () => {

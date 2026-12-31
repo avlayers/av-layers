@@ -28,7 +28,7 @@ const NO_WIND = 0.3;
 function windText({ line, wind }: GlideNow): { readonly value: string; readonly label: string } {
   const { wind: speed } = format();
   if (S.glide.still) return { value: '0', label: 'Still air. Tap: forecast wind' };
-  if (wind === null) return { value: UNKNOWN, label: 'No wind forecast: still air' };
+  if (wind === null) return { value: UNKNOWN, label: 'No wind forecast. Tap: still air' };
   if (!line) return { value: speed(wind), label: 'Wind at the start. Tap: still air' };
   const { tailwind } = line;
   if (Math.abs(tailwind) < NO_WIND) return { value: '0', label: 'No wind along the path. Tap: still air' };
@@ -48,7 +48,7 @@ const restText = ({ minutes, arrivalHeight }: Line): string =>
 const Numbers = ({ now }: { readonly now: GlideNow }) => (
   <output class="numbers">
     {lengthText(now)}
-    {now.line?.ok && <small>{restText(now.line)}</small>}
+    {now.line && (now.line.ok || !now.line.hasWind) && <small>{now.line.hasWind ? restText(now.line) : '–'}</small>}
   </output>
 );
 /** Height of the picture, px. */

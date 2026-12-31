@@ -15,15 +15,16 @@ const SIDE_H = 150;
 const WING_AT = 0.5;
 /** The length of the glide, and the height at its goal. The verdict says why it does not arrive, and without a wind the height is not known. */
 function pathTexts(now: GlideNow): readonly string[] {
-  const { line, wind } = now;
+  const { line } = now;
   const length = lengthText(now);
   if (!length) return [];
-  return [line?.ok && wind !== null ? `${length}, ${arrivalText(line)}` : length];
+  return [line?.ok && line.hasWind ? `${length}, ${arrivalText(line)}` : length];
 }
 function sideOf({ line, start, map, zones }: GlideNow): readonly (readonly [string, number])[] {
   if (!line) return [];
   const land = { start, relief: map.relief, zones };
-  return [[glideProfile(line, land, SHOT_W, SIDE_H, { along: line.metres * WING_AT, hasHandle: false }), SIDE_H]];
+  const along = line.hasWind ? line.metres * WING_AT : undefined;
+  return [[glideProfile(line, land, SHOT_W, SIDE_H, { along, hasHandle: false }), SIDE_H]];
 }
 /** Null while it is loading. */
 export function glideShot(): Shot | null {

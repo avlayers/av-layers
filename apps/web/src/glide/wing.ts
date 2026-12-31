@@ -8,7 +8,8 @@ import { glideNow } from './model.ts';
 import { metresUnder } from './profile.ts';
 
 /** Where the wing is. It rests at the start. */
-export const wingOn = (line: Glide): ReturnType<typeof glidingAt> => glidingAt(line, S.glide.along ?? 0);
+export const wingOn = (line: Glide): ReturnType<typeof glidingAt> =>
+  glidingAt(line, line.hasWind ? (S.glide.along ?? 0) : 0);
 /** Its height above the ground, m. At the start it is the one that is set there, and not the one over the ground of the picture. */
 export const heightOf = ({ metres, z, ground }: ReturnType<typeof wingOn>): number =>
   metres ? Math.max(0, z - ground) : S.glide.startHeight;
