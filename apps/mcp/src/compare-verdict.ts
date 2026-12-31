@@ -36,7 +36,7 @@ export interface CompareModel {
   readonly gridKm: number;
   /** Late by its own cadence: vetoes, never makes agreement. */
   readonly stale: boolean;
-  /** Its ground stands within 300 m of the reference height. */
+  /** Its ground stands within `MAX_WIND_HEIGHT_ERROR_M` of the reference height. */
   readonly windChecked: boolean;
   /** The run's last frame; hours past it are beyond the run. */
   readonly lastMs: number;

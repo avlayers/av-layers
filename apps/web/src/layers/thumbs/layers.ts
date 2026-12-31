@@ -2,7 +2,7 @@
 import type { Spot } from '@av/pilot';
 import { isStormy, UNKNOWN } from '@av/air';
 import { drawing, words } from '@av/sky/svg';
-import { S, shownLayer, type Assessment } from '@av/state';
+import { isWindShown, shownLayer, type Assessment } from '@av/state';
 import { skySheet } from '@av/charts';
 import { textReader } from '../../map/fields.ts';
 import { LAYERS, type Colour } from '../../map/layers.ts';
@@ -39,7 +39,7 @@ function thumbValue(id: Colour, assessment: Assessment, spot: Spot): string | nu
   const { at, format, step } = LAYERS[id];
   if (at) return at(assessment, spot);
   if (id === 'speed') {
-    if (!isMapHidden() && (S.map.wind || shownLayer() === 'speed')) return textReader(id)(assessment, spot);
+    if (!isMapHidden() && isWindShown()) return textReader(id)(assessment, spot);
     const speed = speedFromFacts(assessment.facts);
     return speed === null ? null : step(speed);
   }

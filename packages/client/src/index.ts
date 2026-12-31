@@ -9,7 +9,7 @@ export * from './client-time.ts';
 export { classifyForecastDays, dayStars, daytime, outlookDayFigure, outlookDayName, wholeStars } from './client-outlook.ts';
 export { comparableRuns, eligibleRun, outlookShiftKit, previousRun, readableRun, readableRuns, type OutlookShift, type OutlookShiftKit } from './client-outlook-shift.ts';
 export * from './client-view.ts';
-export { assessHour, boltLevel, buildGustHazardKmh, checkedHour, GUST_CAUTION_KMH, STORM_WORD_FACTORS, type CautionId, type HazardId, type HourAssessment } from './client-assessment.ts';
+export { assessHour, boltLevel, buildGustHazardKmh, checkedHour, GUST_CAUTION_KMH, LEGACY_GUST_HAZARD_KMH, STORM_WORD_FACTORS, type CautionId, type HazardId, type HourAssessment } from './client-assessment.ts';
 /** @public The parts of an `HourAssessment`, for readers that name them. */
 export type { Advisory, Hazard, MissingCheck } from './client-assessment.ts';
 export { isHazard, routePackReads, routePackValues, routeSampleValues, type RouteSampleValues } from './client-route.ts';

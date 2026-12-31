@@ -10,13 +10,13 @@ import type { Light } from '@av/pilot';
 /** Never assessed. `launch-fit` leaves the list where the launch's facing is known; `compare` assesses model agreement and run change. */
 export const NOT_ASSESSED = ['launch-fit', 'model-agreement', 'run-change', 'true-terrain', 'foehn', 'lee', 'wave', 'wind-shear-aloft', 'valley-wind', 'airspace'] as const;
 // #1569. Ground mismatch qualifies the wind reading independently of headroom in the window score.
-const MAX_WIND_HEIGHT_ERROR_M = 300;
+export const MAX_WIND_HEIGHT_ERROR_M = 300;
 const WINDOW_RANK = { maxClearHours: 4, perClearHour: 0.5, penalty: 0.5 } as const;
 const XC_BRIDGE_HOURS = 2;
 export const windHeightUncertain = (groundM: number | null, heightM: number | undefined): boolean =>
   groundM === null || heightM === undefined || Math.abs(groundM - heightM) > MAX_WIND_HEIGHT_ERROR_M;
 /** Less lift than this above launch leaves little room to soar. */
-const LOW_LIFT_M = 300;
+export const LOW_LIFT_M = 300;
 /** Below this the app's visibility map marks the air as reduced. */
 const LOW_VISIBILITY_M = SURFACE_VISIBILITY_BANDS_M.reduced;
 /** Below this fog, or heavy rain or snow, hides the ground: such an hour never speaks for a window that has a clearer one. */

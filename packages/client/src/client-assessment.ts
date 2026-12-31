@@ -66,7 +66,9 @@ export interface HourAssessment {
  */
 const WIND_CHECKS_STAR_METHOD_VERSION = 8, LOW_CLOUD_CHECK_STAR_METHOD_VERSION = 13, V15_CHECKS_STAR_METHOD_VERSION = 15;
 // The v19 split between gust cautions and hard hazards is documented in docs/research/wind-hazard-replay.md.
-const GUST_CAUTION_VERSION = 19, LEGACY_GUST_HAZARD_KMH = 44;
+const GUST_CAUTION_VERSION = 19;
+/** Runs before v19 called gusts a hazard from this speed (km/h). */
+export const LEGACY_GUST_HAZARD_KMH = 44;
 const WIND_CHECKS: readonly (readonly [number, CautionId])[] = [[STAR_CHECK_WIND_LOW, 'wind-low'], [STAR_CHECK_GUSTS, 'gusts'], [STAR_CHECK_WIND_ALOFT, 'wind-aloft']];
 const CAUTION_FACTORS: ReadonlySet<StarFactor | null> = new Set<CautionId>(['gusts', 'wind-low', 'wind-aloft']);
 export const GUST_CAUTION_KMH = STAR_GUST_ANCHORS[2][0];
