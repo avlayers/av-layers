@@ -170,18 +170,22 @@ it('the trigger temperature is that of launch, whatever ground the model has, an
   const trigger = (ground: number, launch = LAUNCH, cooler = 0): number => {
     const hour = morning(ground);
     const frame = { id: 'c', x0: 0, x1: 300, y: (z: number) => 300 - z / 20, lo: VALLEY, hi: 4000, isotherms: [] };
-    return paintColumn(read({ ...hour, temp: hour.temp! - cooler, lift: NO_LIFT }), hill(VALLEY, { launch }), frame)
-      .trigger!.temp;
+    const air = { ...hour, temp: hour.temp! - cooler, lift: NO_LIFT };
+    return paintColumn(read(air), hill(VALLEY, { launch }), frame).trigger?.temp ?? NaN;
   };
   expect(trigger(VALLEY)).toBeGreaterThan(groundAir(morning(VALLEY), LAUNCH).temp!);
   expect(trigger(1000)).toBeCloseTo(trigger(VALLEY), 0);
   /* below the ground of the model it is on the same dry adiabat as at that ground */
   expect(trigger(1000, 800, 2) - trigger(1000, 1000, 2)).toBeCloseTo((DRY_LAPSE_K_PER_KM * 200) / 1000, 6);
-  /* as far from the temperature at launch where that is no longer moved to launch */
-  const hour = morning(1700);
-  const warming = (launch: number): number =>
-    trigger(1700, launch, 2) - (groundAir({ ...hour, temp: hour.temp! - 2 }, launch).temp ?? hour.temp! - 2);
-  expect(warming(699)).toBeCloseTo(warming(701), 6);
+  /* none more than 1,000 m below the model's ground, where the air at launch is unknown */
+  expect([701, 699].map(launch => Number.isNaN(trigger(1700, launch, 2)))).toEqual([false, true]);
+  /* in a cold pool the air at launch is no warmer than at the model's ground, and the rising air still dry */
+  const pool = morning(1000);
+  const cold = { ...pool, temp: airAt(pool, 1300)!.temp - 3 };
+  expect(groundAir(cold, 800).temp).toBeCloseTo(cold.temp, 6);
+  const gap = (launch: number) => trigger(1000, launch, pool.temp! - cold.temp);
+  expect(gap(800) - gap(1000)).toBeCloseTo((DRY_LAPSE_K_PER_KM * 200) / 1000, 6);
+  expect(gap(800)).toBeGreaterThan(groundAir(cold, 800).temp!);
 });
 it('a dew point outside of the sounding is not drawn along its edge', () => {
   const [ground, edge] = [600, 44];

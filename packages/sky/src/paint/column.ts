@@ -182,16 +182,16 @@ type Slope = Pick<Place, 'launch'>;
 function triggerOf({ air, frame, foot, lean, x }: Sounding, { launch }: Slope): Column['trigger'] {
   const { hour, lift } = air;
   const goal = Math.max(launch, foot) + TRIGGER.aboveLaunchM;
-  /* more than 1,000 m below the model's ground the trigger keeps its distance from the model's own value (docs/science.md) */
-  const now = groundAir(hour, launch).temp ?? hour.temp;
+  /* none where the air at launch is unknown, more than 1,000 m below the model's ground (docs/science.md) */
+  const now = groundAir(hour, launch).temp;
   if (lift || hour.temp === null || now === null || !airAt(hour, goal)) return null;
   let need: number = TRIGGER.floorC;
   for (let z = foot; z <= goal; z += TRIGGER.stepM) {
     const at = airAt(hour, z);
     if (at) need = Math.max(need, lean(at.temp, z));
   }
-  /* below the ground of the model as far from the temperature at launch as at that ground, also where `groundAir` ends */
-  const temp = launch < foot ? now + need - hour.temp : need + (DRY * (foot - launch)) / 1000;
+  /* the rising air is dry from the launch, whatever the air around it does below the model's ground */
+  const temp = need + (DRY * (foot - launch)) / 1000;
   const isPossible = need > hour.temp + TRIGGER.minWarmingC && need < hour.temp + TRIGGER.maxWarmingC;
   if (!isPossible || temp <= now) return null;
   return { temp, at: [inside(frame, x(need, foot)), frame.y(Math.max(launch, foot))] };

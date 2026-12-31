@@ -16,16 +16,28 @@ describe('the temperature at the ground of a launch', () => {
   it('is that of the forecast at its own ground', () => {
     expect(at(1000)).toBeCloseTo(15, 6);
   });
-  it('cools like the free air above it, and warms dry adiabatically below it', () => {
+  it('cools like the free air above it, and below it warms along the lapse of its lowest 300 m', () => {
     expect(at(1400)).toBeCloseTo(15 - 2.4, 6);
     expect(at(2100)).toBeCloseTo(15 - 6.6, 6);
-    expect(at(600)).toBeCloseTo(15 + 3.9, 1);
+    const lowest = (15 - airAt(hour(13, { ground: 1000, temp: 15, levels: AIR }), 1300)!.temp) / 298;
+    expect(lowest).toBeGreaterThan(0.006);
+    expect(at(600)).toBeCloseTo(15 + 400 * lowest, 6);
+  });
+  it('below its ground warms no less than not at all and no more than dry adiabatically', () => {
+    const below = (levels: ReturnType<typeof levelsAt>) =>
+      groundAir(hour(5, { ground: 1000, temp: 15, levels }), 600).temp;
+    /* a cold pool, 3 °C warmer 300 m up */
+    expect(below(levelsAt([1300, 18, 0], [2000, 14, 0]))).toBeCloseTo(15, 6);
+    /* cooling faster than dry, as over a heated ground */
+    expect(below(levelsAt([1300, 10, 0], [2000, 5, 0]))).toBeCloseTo(15 + 3.92, 6);
+    /* dry where the profile does not reach 300 m */
+    expect(below(levelsAt([1050, 14.9, 0], [1100, 14.8, 0]))).toBeCloseTo(15 + 3.92, 6);
   });
   it('is that of the forecast without a profile, and unknown far below its ground', () => {
     expect(groundAir(hour(13, { ground: 1000, temp: 15, levels: [] }), 1400).temp).toBe(15);
     expect(at(1400, null)).toBeNull();
     expect(air(-1)).toEqual({ temp: null, dew: null });
-    expect(air(0).temp).toBeCloseTo(15 + 9.8, 1);
+    expect(air(0).temp! - 15).toBeCloseTo((at(600)! - 15) * 2.5, 6);
   });
 });
 
