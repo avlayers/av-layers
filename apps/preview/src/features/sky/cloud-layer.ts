@@ -133,7 +133,7 @@ export function renderSmoothCloudRgba(
 ): void {
   const lut = getBillowLut();
   const cover = 'sample' in field ? field : null;
-  const readTotal = cover && texels?.reader(cover, 'paint', w * h), readLow = cover && texels?.reader(cover, 'paint', w * h, true);
+  const [readTotal, readLow] = cover && texels ? texels.readers(cover, 'paint', w, h) : [];
   const synoptic = 'sample' in field ? null : field;
   const cols = synoptic ? synoptic.cols : 0, rows = synoptic ? synoptic.rows : 0;
   const totalGrid = synoptic?.total, lowGrid = synoptic?.low;
@@ -264,7 +264,7 @@ export function buildCloudContourGeoJson(field: SynopticField | CloudCover, texe
   const width = cover ? CLOUD_CANVAS_W / 2 : CONTOUR_GRID_W;
   const height = cover ? CLOUD_CANVAS_H / 2 : CONTOUR_GRID_H;
   const grid = new Float32Array(width * height);
-  const read = cover && texels?.reader(cover, 'contour', width * height);
+  const [read] = cover && texels ? texels.readers(cover, 'contour', width, height, false) : [];
   const west = field.west, north = field.north, spanLon = field.east - west;
   const yNorth = mercY(north), ySouth = mercY(field.south);
   const ySpan = yNorth - ySouth;
@@ -332,6 +332,8 @@ export class CloudLayerController {
   }
 
   paint(field: SynopticField | CloudCover, styles: ChannelStyles, opacity: number, visible: boolean): void {
+    // Texel tables serve the numeric cover only.
+    if (!('sample' in field)) this.texels.release();
     if (!this.supported || !field.hasClouds) {
       this.syncVisibilityAndStyle(styles, opacity, false);
       return;
@@ -395,10 +397,13 @@ export class CloudLayerController {
     }
   }
 
-  /** Evicts offscreen cached cloud bitmaps to free at least `requiredBytes`, keeping the shown bitmap. */
+  /**
+   * Evicts offscreen cached cloud bitmaps to free at least `requiredBytes`, keeping the shown bitmap, then the view's
+   * texel tables when that is enough.
+   */
   relievePressure(requiredBytes = 1): number {
     const freed = this.images.relievePressure(requiredBytes, this.shownBitmapKey);
-    return freed >= requiredBytes ? freed : freed + this.texels.release();
+    return freed >= requiredBytes || freed + this.texels.bytes < requiredBytes ? freed : freed + this.texels.release();
   }
 
   clear(): void {

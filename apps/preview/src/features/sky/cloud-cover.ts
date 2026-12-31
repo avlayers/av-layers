@@ -21,33 +21,56 @@ export interface CloudCover extends ViewportBounds {
 
 const UNSET = -2;
 
+/** Packed cover of output pixel `pixel` at (`lat`, `lon`). */
+type CoverReader = (pixel: number, lat: number, lon: number) => number;
+
 /**
  * Texel numbers of each output pixel, kept for the view on screen. Every hour of a view projects its pixels onto the
- * same texels, so only the first hour pays for the projection. Tables lease the preparation budget at background
- * priority; without room a reader projects each pixel as before. All tables go when the view, build or level changes.
+ * same texels, so hours after the second skip the projection. The first paint of a layout projects as before, so a pan
+ * that paints once pays nothing extra; the second fills a table. Tables lease the preparation budget at background
+ * priority; without room a reader projects each pixel. All tables go when the view, build or level changes.
  */
 export class CoverTexels {
   private readonly tables = new Map<string, { table: Int32Array; lease: PreparationLease | null }>();
+  /** Keys painted once without a table. */
+  private readonly seen = new Set<string>();
   private view = '';
 
   constructor(private readonly budget?: PreparationBudget) {}
 
-  /** Packed cover of output pixel `pixel` of a `size`-pixel `kind` raster, at (`lat`, `lon`). */
-  reader(cover: CloudCover, kind: string, size: number, low = false): (pixel: number, lat: number, lon: number) => number {
-    const layout = cover.layout(low), table = layout ? this.table(`${kind}:${size}:${layout}`, layout, size) : null;
-    if (!table) return (_pixel, lat, lon) => cover.sample(lat, lon, low);
-    return (pixel, lat, lon) => {
-      let index = table[pixel]!;
-      if (index === UNSET) index = table[pixel] = cover.texel(lat, lon, low);
-      return cover.at(index, low);
+  /** Bytes the tables hold. */
+  get bytes(): number {
+    let bytes = 0;
+    for (const { table } of this.tables.values()) bytes += table.byteLength;
+    return bytes;
+  }
+
+  /**
+   * Readers of the total and low cover of output pixel `pixel` of a `width` x `height` `kind` raster, at (`lat`, `lon`),
+   * for one paint; `withLow` false reads total only. Total and low share a table when their mosaics share a layout.
+   */
+  readers(cover: CloudCover, kind: string, width: number, height: number, withLow = true): readonly [CoverReader, CoverReader?] {
+    const tables = new Map<string, Int32Array | null>();
+    const reader = (low: boolean): CoverReader => {
+      const layout = cover.layout(low), key = `${kind}:${width}x${height}:${layout}`;
+      if (layout && !tables.has(key)) tables.set(key, this.table(key, layout, width * height));
+      const table = layout ? tables.get(key) : null;
+      if (!table) return (_pixel, lat, lon) => cover.sample(lat, lon, low);
+      return (pixel, lat, lon) => {
+        let index = table[pixel]!;
+        if (index === UNSET) index = table[pixel] = cover.texel(lat, lon, low);
+        return cover.at(index, low);
+      };
     };
+    return withLow ? [reader(false), reader(true)] : [reader(false)];
   }
 
   /** Drops every table; returns the bytes it held. */
   release(): number {
-    let bytes = 0;
-    for (const { table, lease } of this.tables.values()) { bytes += table.byteLength; lease?.release(); }
+    const bytes = this.bytes;
+    for (const { lease } of this.tables.values()) lease?.release();
     this.tables.clear();
+    this.seen.clear();
     this.view = '';
     return bytes;
   }
@@ -57,7 +80,10 @@ export class CoverTexels {
     if (view !== this.view) { this.release(); this.view = view; }
     const held = this.tables.get(key);
     if (held) return held.table;
+    if (!this.seen.has(key)) { this.seen.add(key); return null; }
     const lease = this.budget?.reserve('sky-cloud-texels', size * Int32Array.BYTES_PER_ELEMENT, 'background') ?? null;
+    // A reclaimer run by `reserve` may have dropped the tables; the view stays this one.
+    this.view = view;
     if (this.budget && !lease) return null;
     const table = new Int32Array(size).fill(UNSET);
     this.tables.set(key, { table, lease });

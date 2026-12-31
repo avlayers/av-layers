@@ -3,9 +3,11 @@ import { createPreparationBudget, type FieldMapSource, type PinnedBuild } from '
 import type { Grid, RegularLatLonGrid, RotatedLatLonGrid } from '@av/contracts/geometry';
 import { STATUS_VALID } from '@av/contracts/layers';
 import { NORTHERN_LAMBERT } from '~tests/lambert-fixtures';
-import { buildCloudContourGeoJson, renderSmoothCloudRgba } from './cloud-layer';
+import type { Map as MapLibreMap } from 'maplibre-gl';
+import type { ChannelStyles } from '../../themes/theme';
+import { buildCloudContourGeoJson, CloudLayerController, renderSmoothCloudRgba } from './cloud-layer';
 import { CoverTexels, loadCloudCover, warmCloudCover, type CloudCover } from './cloud-cover';
-import type { ViewportBounds } from './synoptic-sampler';
+import type { SynopticField, ViewportBounds } from './synoptic-sampler';
 
 const grid: RegularLatLonGrid = { kind: 'regular-latlon', width: 360, height: 3, lat0: 0, lon0: -180, dx: 1, dy: 1, wrapLongitude: true, earthRadiusM: 6371000 };
 const view = { west: 179, east: 181, south: 0, north: 2 };
@@ -82,14 +84,16 @@ describe('kept texel tables (#2087)', () => {
   const hrdps: RotatedLatLonGrid = { kind: 'rotated-latlon', width: 2540, height: 1290, earthRadiusM: 6371229, lon0: -14.82122, lat0: -12.302501,
     dx: 0.0225, dy: 0.0225, southPoleLatDeg: -36.08852, southPoleLonDeg: -114.694858, wrapLongitude: false };
   const global: RegularLatLonGrid = { kind: 'regular-latlon', width: 360, height: 181, lat0: -90, lon0: -180, dx: 1, dy: 1, wrapLongitude: true, earthRadiusM: 6371000 };
+  // The regular case crosses the dateline with a mosaic narrower than the grid, so wrapped texels are read.
   const cases = [
-    { name: 'Lambert', grid: NORTHERN_LAMBERT as Grid, stride: 1, view: { west: 41.5, east: 47.5, south: 38.2, north: 42.2 } },
-    { name: 'rotated', grid: hrdps as Grid, stride: 4, view: { west: -105, east: -95, south: 47, north: 53 } },
-    { name: 'regular', grid: global as Grid, stride: 1, view: { west: 160, east: 200, south: -20, north: 20 } }
+    { name: 'Lambert', grid: NORTHERN_LAMBERT as Grid, box: { stride: 1, originX: 0, width: 180 }, view: { west: 41.5, east: 47.5, south: 38.2, north: 42.2 } },
+    { name: 'rotated', grid: hrdps as Grid, box: { stride: 4, originX: 0, width: 635 }, view: { west: -105, east: -95, south: 47, north: 53 } },
+    { name: 'regular', grid: global as Grid, box: { stride: 1, originX: 330, width: 60 }, view: { west: 160, east: 200, south: -20, north: 20 } }
   ];
+  type Box = (typeof cases)[number]['box'];
   // Pseudo-random cover, valid share and status per texel, different per hour.
-  const mosaic = (grid: Grid, stride: number, seed: number) => {
-    const width = Math.ceil(grid.width / stride), height = Math.ceil(grid.height / stride), n = width * height;
+  const mosaic = (grid: Grid, box: Box, seed: number) => {
+    const height = Math.ceil(grid.height / box.stride), n = box.width * height;
     const values = new Uint16Array(n), flags = new Uint8Array(n);
     let state = seed;
     const next = () => (state = (state * 1_103_515_245 + 12_345) >>> 0) / 2 ** 32;
@@ -98,44 +102,68 @@ describe('kept texel tables (#2087)', () => {
       values[i] = mean | Math.min(100, mean + Math.floor(next() * 40)) << 8;
       flags[i] = next() < 0.05 ? 0 : STATUS_VALID | Math.floor(1 + next() * 62) << 2;
     }
-    return { width, height, stride, originX: 0, originY: 0, values, flags, release() {} };
+    return { ...box, originY: 0, height, values, flags, release() {} };
   };
-  const hour = (grid: Grid, stride: number, view: ViewportBounds, frame: string, seed: number) => {
-    const load = vi.fn().mockResolvedValueOnce(mosaic(grid, stride, seed)).mockResolvedValueOnce(mosaic(grid, stride, seed + 1));
-    return loadCloudCover({ load } as unknown as FieldMapSource, grid, build, frame, view, 352, new AbortController().signal);
+  const hour = (grid: Grid, box: Box, view: ViewportBounds, seed: number) => {
+    const load = vi.fn().mockResolvedValueOnce(mosaic(grid, box, seed)).mockResolvedValueOnce(mosaic(grid, box, seed + 1));
+    return loadCloudCover({ load } as unknown as FieldMapSource, grid, build, `f${seed}`, view, 352, new AbortController().signal);
   };
   const paint = (cover: CloudCover, texels?: CoverTexels) => {
     const data = new Uint8ClampedArray(352 * 256 * 4);
     renderSmoothCloudRgba(cover, 'sunlit-veil', false, data, 352, 256, texels);
     return data;
   };
+  const same = (a: Uint8ClampedArray, b: Uint8ClampedArray) => Buffer.from(a.buffer).equals(Buffer.from(b.buffer));
+  const ONE_TABLE = 352 * 256 * 4;
 
-  it.each(cases)('paints and contours every hour of a $name view as without them, projecting only the first', async ({ grid, stride, view }) => {
+  it.each(cases)('paints and contours every hour of a $name view as without them; the second fills the table, later hours project nothing', async ({ grid, box, view }) => {
     const texels = new CoverTexels(createPreparationBudget(64 * 1024 * 1024));
-    for (const [i, frame] of ['f1', 'f2', 'f3'].entries()) {
-      const cover = (await hour(grid, stride, view, frame, 7 + i * 2))!;
+    // Total and low share a mosaic box, so one table: the second hour projects each pixel and contour cell once.
+    const projections = [0, 352 * 256 + 176 * 128, 0, 0];
+    // The last hour arrives in another box (a shifted level): a new layout, painted plain again.
+    const boxes = [box, box, box, { ...box, originX: box.originX + 1 }];
+    for (const [i, shape] of boxes.entries()) {
+      const cover = (await hour(grid, shape, view, 7 + i * 2))!;
       const projected = vi.spyOn(cover, 'texel');
-      const kept = paint(cover, texels), kepContours = buildCloudContourGeoJson(cover, texels);
+      const kept = paint(cover, texels), keptContours = buildCloudContourGeoJson(cover, texels);
       const calls = projected.mock.calls.length;
-      expect(Buffer.from(kept.buffer).equals(Buffer.from(paint(cover).buffer))).toBe(true);
-      expect(kepContours).toEqual(buildCloudContourGeoJson(cover));
+      expect(same(kept, paint(cover))).toBe(true);
+      expect(keptContours).toEqual(buildCloudContourGeoJson(cover));
       expect(kept.some((value, j) => j % 4 === 3 && value > 0)).toBe(true);
-      // Total and low share a mosaic layout, so one table: the first hour projects each pixel and contour cell once, later hours none.
-      expect(calls).toBe(i === 0 ? 352 * 256 + 176 * 128 : 0);
+      expect([i, calls]).toEqual([i, projections[i]]);
     }
   });
 
-  it('drops its tables when the view changes, and projects each pixel when the budget has no room', async () => {
-    const { grid, stride, view } = cases[0]!;
+  it('drops its tables when the view changes, and projects each pixel without budget room', async () => {
+    const { grid, box, view } = cases[0]!;
     const budget = createPreparationBudget(64 * 1024 * 1024), texels = new CoverTexels(budget);
-    paint((await hour(grid, stride, view, 'f1', 3))!, texels);
-    expect(budget.snapshot()['sky-cloud-texels']).toBe(352 * 256 * 4);
-    paint((await hour(grid, stride, { ...view, west: view.west + 0.5 }, 'f1', 3))!, texels);
-    expect(budget.snapshot()['sky-cloud-texels']).toBe(352 * 256 * 4);
-    expect(texels.release()).toBe(352 * 256 * 4);
+    const twice = async (bounds: ViewportBounds) => { const cover = (await hour(grid, box, bounds, 3))!; paint(cover, texels); paint(cover, texels); };
+    await twice(view);
+    expect(budget.snapshot()['sky-cloud-texels']).toBe(ONE_TABLE);
+    await twice({ ...view, west: view.west + 0.5 });
+    expect(budget.snapshot()['sky-cloud-texels']).toBe(ONE_TABLE);
+    expect(texels.release()).toBe(ONE_TABLE);
     expect(budget.snapshot()['sky-cloud-texels'] ?? 0).toBe(0);
-    const tight = createPreparationBudget(1024), cover = (await hour(grid, stride, view, 'f2', 5))!;
-    expect(Buffer.from(paint(cover, new CoverTexels(tight)).buffer).equals(Buffer.from(paint(cover).buffer))).toBe(true);
+
+    const tight = createPreparationBudget(1024), squeezed = new CoverTexels(tight), cover = (await hour(grid, box, view, 5))!;
+    paint(cover, squeezed);
+    expect(same(paint(cover, squeezed), paint(cover))).toBe(true);
     expect(tight.used).toBe(0);
+  });
+
+  it('gives up its tables to pressure only when they cover what bitmaps could not, and drops them for a coarse sky', async () => {
+    const { grid, box, view } = cases[0]!;
+    const budget = createPreparationBudget(64 * 1024 * 1024);
+    const map = { getLayer: () => undefined };
+    const clouds = new CloudLayerController(map as unknown as MapLibreMap, true, budget);
+    const cover = (await hour(grid, box, view, 3))!;
+    const texels = (clouds as unknown as { texels: CoverTexels }).texels;
+    paint(cover, texels); paint(cover, texels);
+    expect(clouds.relievePressure(2 * 1024 * 1024)).toBe(0);
+    expect(budget.snapshot()['sky-cloud-texels']).toBe(ONE_TABLE);
+    expect(clouds.relievePressure(1)).toBe(ONE_TABLE);
+    paint(cover, texels); paint(cover, texels);
+    clouds.paint({ id: 'coarse', hasClouds: false } as SynopticField, { cloudContours: {} } as ChannelStyles, 1, true);
+    expect(budget.snapshot()['sky-cloud-texels'] ?? 0).toBe(0);
   });
 });
