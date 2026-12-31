@@ -133,7 +133,7 @@ describe('a gust is compared as it is displayed, rounded up', () => {
     }
   });
   it('but a mean wind in place of unknown gusts is rounded to the nearest number', () => {
-    const limits = { wind: kmh(28), gust: kmh(28) };
+    const limits = { wind: kmh(36), gust: kmh(28) };
     const of = (speed: number, gust: number | null) => [
       windVerdict(limits, kmh(speed), gust),
       gustCheck({ gust, wind: { speed: kmh(speed), from: 0 }, risks: null }, limits).reason
