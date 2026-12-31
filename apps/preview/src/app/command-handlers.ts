@@ -77,6 +77,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   let unstashed: { place: SavedPlace; session: number } | null = null;
   /** The jump whose switch to Auto is loading, or null. */
   let autoJump: object | null = null;
+  /** Counts model choices: only the latest one restores what an away switch set aside. */
+  let modelTurn = 0;
 
   /** Stores the shown view's opacity beside earlier stored choices; a linked opacity for another view stays unsaved. */
   const saveOpacity = (): void => {
@@ -139,7 +141,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       state.routeRun = false;
       // A model that draws in the camera keeps the view and redraws the open point; one that doesn't takes the map to its region once its build commits.
       const away = !ops.inView(model), release = live.point?.hold(away ? null : model);
-      const { pendingSite, pendingPointView, arriving } = state, prev = { pendingSite, pendingPointView, arriving };
+      const { pendingSite, pendingPointView, arriving } = state, prev = { pendingSite, pendingPointView, arriving }, turn = ++modelTurn;
       if (away) { state.pendingSite = null; state.pendingPointView = null; state.pendingGlide = null; state.arriving = false; }
       // The next model opens on the hour on screen.
       if (model !== AUTO_MODEL_ID) pinShownHour(ctx);
@@ -148,7 +150,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const committed = switched === true || (switched === undefined && ctx.intent().model === model);
       if (away) {
         if (committed) ops.focusRegion(model);
-        else if (state.pendingSite === null) Object.assign(state, prev);
+        else if (state.pendingSite === null && turn === modelTurn) Object.assign(state, prev);
       }
       await live.point?.settled();
     },

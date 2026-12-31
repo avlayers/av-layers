@@ -365,6 +365,23 @@ it('stages focusRegion on regional model switches so a failed load keeps camera 
   expect(test.ctx.state.arriving).toBe(false);
 });
 
+it('keeps a waiting site set aside when a second away switch replaces the first', async () => {
+  const test = setupFieldSwitch();
+  test.inView.mockReturnValue(false);
+  test.ctx.state.pendingSite = { lat: -45.03, lon: 168.66 };
+  const finish: ((committed: boolean) => void)[] = [];
+  vi.spyOn(test.ctx.forecastSession, 'load').mockImplementation(() => new Promise<boolean>(resolve => { finish.push(resolve); }));
+  const first = test.commands.selectModel('icon-eu'), second = test.commands.selectModel('av-wrf');
+  // The second choice cancels the first: that load ends uncommitted while the second still loads.
+  finish[0]!(false);
+  await first;
+  expect(test.ctx.state.pendingSite).toBeNull();
+  finish[1]!(true);
+  await second;
+  expect(test.ctx.state.pendingSite).toBeNull();
+  expect(test.focusRegion).toHaveBeenCalledWith('av-wrf');
+});
+
 it('opens the next model on the hour Auto shows when no hour was asked (#985)', async () => {
   const test = setupFieldSwitch();
   const frames = test.store.view.forecast.value.build!.manifest.frames, shown = frames[2]!;

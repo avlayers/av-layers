@@ -202,3 +202,16 @@ it('indicates device-held models in the picker and dims unheld models offline wi
     expect(button('wrf-nz-alps-1p5km').hasAttribute('data-held')).toBe(false);
   });
 });
+
+it('keeps the model list open to a second choice while a model loads, and closes it once the map failed', async () => {
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const selectModel = vi.fn();
+  render(<ModelPicker store={store} commands={{ modelInView: () => true, selectModel } as unknown as PreviewCommands} />, host);
+  const button = () => host.querySelector<HTMLButtonElement>('.model-button[value="icon"]')!;
+  store.writer.forecast({ build: fakeBuild('gfs', '2026-12-14T06:00:00.000Z'), pendingModel: 'icon-eu' });
+  await waitFor(() => expect(button().disabled).toBe(false));
+  button().click();
+  expect(selectModel).toHaveBeenCalledWith('icon');
+  store.writer.forecast({ mapFailed: true });
+  await waitFor(() => expect(button().disabled).toBe(true));
+});
