@@ -96,6 +96,8 @@ has the same links on a phone and a desktop, and the steps for each question of 
 - [ ] Tow fields. `pnpm sites:build` reads `towing` and drops it. Keep it, then build the
       launch files once, which also adds closed launches and the last heights. v2 then judges
       the wind along the line there, and no lee side.
+- [ ] Deploy MCP with `/v1/` `app_url` links (`apps/mcp/src/runs.ts`) so pinned runs and task
+      schedules keep opening in v1 after the swap.
 
 ## The swap
 
@@ -113,5 +115,6 @@ When v1 is no longer needed, `apps/web` takes over what the site still gets else
   worker, the content security policy and the licences
 - from `pnpm fronts`: the page and the manifest at `/v2/`, where apps installed from there start
 
-Redirect `/v1` and `/v1/` to `/` for good. Then delete `apps/preview`, the parity tests,
-`pnpm fronts`, and the packages that `knip` reports as unused.
+Redirect `/v1` and `/v1/` to `/` for good; MCP `app_url` links then open the latest forecast in
+v2 and lose their run pin. Then delete `apps/preview`, the parity tests, `pnpm fronts`, and the
+packages that `knip` reports as unused.
