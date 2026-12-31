@@ -105,7 +105,7 @@ interface MemoryArchiveStore extends ArchiveWriteStore {
   readonly raw: Map<string, { bytes: Uint8Array; etag: string; metadata?: Record<string, string> }>;
 }
 
-/** In-memory append-only archive store for benchmarks and clean-room verification. */
+/** @internal In-memory append-only archive store for tests. */
 export function createMemoryArchiveStore(): MemoryArchiveStore {
   const raw = new Map<string, { bytes: Uint8Array; etag: string; metadata?: Record<string, string> }>();
   return {

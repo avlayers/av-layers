@@ -370,10 +370,7 @@ describe('archive CLI strict option parsing before I/O', () => {
     ['archive-grid', ['archive-grid', '--archive', R2_ARCHIVE, '--live', R2_LIVE, '--env', 'production', '--model', 'gfs', '--build', BUILD_ID]],
     ['restore-grid', ['restore-grid', '--archive', R2_ARCHIVE, '--env', 'production', '--model', 'gfs', '--build', BUILD_ID, '--lat', '-45.2', '--lon', '-119']],
     ['extract-profiles', ['extract-profiles', '--archive', R2_ARCHIVE, '--live', R2_LIVE, '--roster', MISSING_FILE, '--env', 'production', '--model', 'gfs', '--build', BUILD_ID]],
-    ['benchmark-profiles', ['benchmark-profiles', '--live', R2_LIVE, '--roster', MISSING_FILE, '--env', 'production', '--model', 'gfs', '--build', BUILD_ID]],
     ['run-cycle', ['run-cycle', '--live', R2_LIVE, '--archive', R2_ARCHIVE, '--env', 'production']],
-    ['eligibility-matrix', ['eligibility-matrix']],
-    ['generate-splits', ['generate-splits', '--input', MISSING_FILE]],
     ['inspect-profiles', ['inspect-profiles', '--archive', R2_ARCHIVE, '--manifest', 'profiles/v1/production/gfs/manifest.json']],
     ['inspect', ['inspect', '--archive', R2_ARCHIVE, '--points', 'runs/production/gfs/points.json.zst']]
   ];
@@ -398,7 +395,7 @@ describe('archive CLI strict option parsing before I/O', () => {
   );
 
   it('rejects double leading separator as unknown command before I/O', async () => {
-    await expect(main(['--', '--', 'eligibility-matrix'])).rejects.toThrow('Unknown command: --');
+    await expect(main(['--', '--', 'load-launches', '--input', MISSING_FILE])).rejects.toThrow('Unknown command: --');
     assertNoStoreOrFileIo();
   });
 
@@ -439,11 +436,6 @@ describe('archive CLI strict option parsing before I/O', () => {
     [
       'duplicate --models on run-cycle',
       ['run-cycle', '--live', R2_LIVE, '--archive', R2_ARCHIVE, '--env', 'production', '--models', 'gfs', '--models', 'icon-eu'],
-      /Duplicate flag: --models/
-    ],
-    [
-      'duplicate --models on eligibility-matrix',
-      ['eligibility-matrix', '--models', 'gfs', '--models', 'icon-eu'],
       /Duplicate flag: --models/
     ],
     [
@@ -492,11 +484,6 @@ describe('archive CLI strict option parsing before I/O', () => {
       /Missing value for --lat/
     ],
     [
-      'missing required --build on benchmark-profiles before store/roster',
-      ['benchmark-profiles', '--live', R2_LIVE, '--roster', MISSING_FILE, '--env', 'production', '--model', 'gfs'],
-      /Missing --build/
-    ],
-    [
       'missing required --model on drain before store',
       ['drain', '--archive', R2_ARCHIVE, '--live', R2_LIVE, '--env', 'production'],
       /Missing --model/
@@ -542,13 +529,13 @@ describe('archive CLI strict option parsing before I/O', () => {
       /Invalid --public-domain-only: 1/
     ],
     [
-      'extra positional on eligibility-matrix',
-      ['eligibility-matrix', 'extra'],
+      'extra positional on load-launches',
+      ['load-launches', '--input', MISSING_FILE, 'extra'],
       /Unexpected argument/
     ],
     [
       'stray -- terminator after command',
-      ['eligibility-matrix', '--'],
+      ['load-launches', '--input', MISSING_FILE, '--'],
       /Unexpected argument: --/
     ],
     [
@@ -592,14 +579,9 @@ describe('archive CLI strict option parsing before I/O', () => {
       /drain does not take --build/
     ],
     [
-      'wrong-command --model on eligibility-matrix',
-      ['eligibility-matrix', '--model', 'gfs'],
-      /eligibility-matrix does not take --model/
-    ],
-    [
-      'wrong-command --archive on benchmark-profiles',
-      ['benchmark-profiles', '--archive', R2_ARCHIVE, '--live', R2_LIVE, '--roster', MISSING_FILE, '--env', 'production', '--model', 'gfs', '--build', BUILD_ID],
-      /benchmark-profiles does not take --archive/
+      'wrong-command --model on load-launches',
+      ['load-launches', '--input', MISSING_FILE, '--model', 'gfs'],
+      /load-launches does not take --model/
     ],
     [
       'wrong-command --profiles on inspect',
@@ -756,7 +738,7 @@ describe('archive CLI strict option parsing before I/O', () => {
     assertNoStoreOrFileIo();
   });
 
-  it('supports leading -- separator and explicit boolean strings on compile-roster and eligibility-matrix', async () => {
+  it('supports leading -- separator and explicit boolean strings on compile-roster', async () => {
     const workDir = await mkdtemp(join(tmpdir(), 'av-archive-cli-roster-'));
     tempDirs.push(workDir);
     const stationsPath = join(workDir, 'stations.json');
@@ -792,10 +774,6 @@ describe('archive CLI strict option parsing before I/O', () => {
     ]));
     const logs: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((msg: unknown) => { logs.push(String(msg)); });
-
-    await main(['--', 'eligibility-matrix', '--models', 'gfs']);
-    const matrix = JSON.parse(logs.at(-1)!) as { models: { modelId: string }[] };
-    expect(matrix.models.map(m => m.modelId)).toEqual(['gfs']);
 
     await main(['--', 'compile-roster', '--input', stationsPath]);
     const rightsCleared = JSON.parse(logs.at(-1)!) as { coords: unknown[] };
