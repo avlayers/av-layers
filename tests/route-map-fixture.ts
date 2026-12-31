@@ -1,8 +1,7 @@
 /** Map bounds from west, south, east and north in degrees, as MapLibre's `getBounds()` gives them. */
 export function viewBounds(west: number, south: number, east: number, north: number) {
   return {
-    getWest: () => west, getSouth: () => south, getEast: () => east, getNorth: () => north,
-    contains: ([lon, lat]: [number, number]) => lon >= west && lon <= east && lat >= south && lat <= north
+    getWest: () => west, getSouth: () => south, getEast: () => east, getNorth: () => north
   };
 }
 
