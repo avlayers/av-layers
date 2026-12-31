@@ -1,6 +1,6 @@
-import { installExclusivePanels } from '../../app/exclusive-panels';
+import { glideOpen, installExclusivePanels } from '../../app/exclusive-panels';
 import { signal } from '@preact/signals';
-import { createRouteWiring, routeAside } from '../../app/route-wiring';
+import { createRouteWiring, routeAside, routeOpen } from '../../app/route-wiring';
 import { waitFor } from '~tests/wait-for.js';
 import { deferred } from '~tests/client-fetch';
 import { PointSeriesController, routeSampleValues, type ForecastRequestSpec, type RouteSampleValues } from '@av/client';
@@ -10,7 +10,7 @@ import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/co
 import { starReasonCode } from '@av/soaring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
-import { ROUTE_CONTROLLED_KEY, ROUTE_KEY } from '@av/versions';
+import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_RECENT_KEY } from '@av/versions';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
 import { mockMap, viewBounds } from '~tests/route-map-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
@@ -279,6 +279,8 @@ it('adds a point to a route set aside off the screen, and brings that route back
     map.getBounds = () => viewBounds(0, 0, 1, 1);
     point.value = { open: true };
     expect([route.encoded(), routeAside.value]).toEqual([null, true]);
+    // Clear location data keeps the route behind the card.
+    route.forget();
     route.toggle();
     await waitFor(() => expect(route.encoded()).toBe(encodeRoute([a, b])));
     expect(point.value.open).toBe(false);
@@ -431,6 +433,41 @@ it.each(['available', 'blocked', 'full'])('resumes an unchanged shared briefing 
     expect(session.briefing()).toEqual({ routeAt: validTime, routeSpeed: 20, routeSpeedMode: 'air' });
   } finally {
     session.restore(null, false);
+    vi.unstubAllGlobals();
+  }
+});
+
+it('forgets the closed route on Clear location data, so the Route button opens a new line', () => {
+  vi.stubGlobal('localStorage', win.localStorage);
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const session = createRouteSession(routeContext(store, mockMap(root)), { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: open => { routeOpen.value = open; }
+  });
+  const route = encodeRoute(northbound);
+  try {
+    session.restore(route, false);
+    session.forget();
+    expect([win.localStorage.getItem(ROUTE_KEY), session.encoded()]).toEqual([route, route]);
+    session.toggle();
+    expect(win.localStorage.getItem(ROUTE_RECENT_KEY)).not.toBeNull();
+    session.forget();
+    expect([ROUTE_KEY, ROUTE_CONTROLLED_KEY, ROUTE_RECENT_KEY].map(key => win.localStorage.getItem(key))).toEqual([null, null, null]);
+    session.toggle();
+    expect(session.encoded()).not.toBeNull();
+    expect(session.encoded()).not.toBe(route);
+    // Glide over the route: its Back still brings the route back.
+    session.restore(route, false);
+    glideOpen.value = true;
+    const back = session.suspend(false)!;
+    session.forget();
+    glideOpen.value = false;
+    back();
+    expect([win.localStorage.getItem(ROUTE_KEY), session.encoded()]).toEqual([route, route]);
+  } finally {
+    glideOpen.value = false;
+    session.restore(null, false);
+    win.localStorage.clear();
     vi.unstubAllGlobals();
   }
 });

@@ -56,9 +56,9 @@ Analytics, and browser errors are counted with release, browser family, message 
 frames (stripped of coordinates and paths), except on those pages. There are no cookies.
 
 Saved places, routes and offline areas stay in the browser, and on iPhone each Home Screen app
-has its own. In v1, **Clear location data** under About removes the last position, the map view
-and recent launches, and keeps what you saved. In v2, **Settings → Privacy → Delete all data**
-removes everything, in both versions.
+has its own. In v1, **Clear location data** under About removes the last position, the map
+view, recent launches and recent routes, and keeps what you saved. In v2,
+**Settings → Privacy → Delete all data** removes everything, in both versions.
 
 ## Quick start
 

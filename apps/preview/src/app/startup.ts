@@ -54,7 +54,8 @@ interface Preferences {
   setFields(fields: StoredFields): void;
   /** Stores the view a URL describes, which a bare open starts on (`stored-view.ts`). */
   setView(params: URLSearchParams, auto: ModelId | null): void;
-  clearView(): void;
+  /** Removes the stored view and, in this tab, stores none while the map stays at the camera of `params`. */
+  clearView(params: URLSearchParams): void;
   setRecentSites(sites: readonly Site[]): void;
   clearRecentSites(): void;
 }
@@ -174,6 +175,9 @@ export function createStartup(search: string, storage: StorageLike | null, offli
         .map(site => ({ name: site.name as string, lat: site.lat as number, lon: site.lon as number }));
     } catch { return []; }
   };
+  // The camera Clear location data left the map at: an hour or layer change there writes the same view back.
+  let clearedAt: string | null = null;
+  const cameraKey = (params: URLSearchParams) => ['lat', 'lon', 'z'].map(key => params.get(key)).join(' ');
   const preferences: Preferences = {
     units() { return readSavedUnitPreferences(storage); },
     defaultUnits: () => localeUnits(language, zone),
@@ -193,8 +197,12 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     clearRecentSites() { remove('preview-recent-sites'); },
     setWind(state, fixedHeight, fixedMslHeight, reference) { write(WIND_STORAGE_KEY, serializeWindPreferences(state, fixedHeight, fixedMslHeight, reference)); },
     setFields(fields) { write(FIELDS_STORAGE_KEY, JSON.stringify(fields)); },
-    setView(params, auto) { storeView(storage, params, auto); },
-    clearView() { clearStoredView(storage); }
+    setView(params, auto) {
+      if (cameraKey(params) === clearedAt) return;
+      clearedAt = null;
+      storeView(storage, params, auto);
+    },
+    clearView(params) { clearStoredView(storage); clearedAt = cameraKey(params); }
   };
   const query = previewQuery(search, offline);
   const bare = bareOpen(new URLSearchParams(search), offline), stored = bare ? readStoredView(storage)?.camera ?? null : null;
