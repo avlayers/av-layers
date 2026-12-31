@@ -13,8 +13,8 @@ import {
   type Stage,
   type Value
 } from '@av/map';
-import { Cache } from '@av/sky/cache';
-import { clamp, polar, towards } from '@av/sky/math';
+import { Cache } from '@av/air/cache';
+import { clamp, polar, towards } from '@av/air/math';
 import { drawn, type MapStyle } from '@av/tokens';
 import { format } from '../core/format.ts';
 import { S, shownLayer } from '../core/state.ts';

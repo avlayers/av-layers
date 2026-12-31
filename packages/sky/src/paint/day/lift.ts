@@ -1,8 +1,6 @@
 /** Lift through a day: its bands, its top as a line with a dot for each hour, and arrows. */
-import { dryTopOf, type Mixed } from '../../climb.ts';
-import type { Feature } from '../../day/index.ts';
-import { f, mix, smoothstep } from '../../math.ts';
-import type { Air } from '../../read/index.ts';
+import { dryTopOf, type Air, type Feature, type Mixed } from '@av/air';
+import { f, mix, smoothstep } from '@av/air/math';
 import { climbArrows, through, type Pt } from '../../shapes/index.ts';
 import { circle, path } from '../../svg.ts';
 import { paintLift, type LiftColumn } from '../lift.ts';

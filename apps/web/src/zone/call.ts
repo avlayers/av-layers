@@ -1,8 +1,8 @@
 /** The verdict of the airspace page: the air at the place, and whether its lift reaches into the zone. */
 import { mapReading, type Reading } from '@av/feed';
 import { latLon, LOW, reachCheck, settle, type Settled } from '@av/pilot';
-import { read, rises, type Hour } from '@av/sky';
-import { Cache } from '@av/sky/cache';
+import { read, rises, type Hour } from '@av/air';
+import { Cache } from '@av/air/cache';
 import { airCallAt, factsAt } from '../core/assessment.ts';
 import { barOf, type Bar, type Bars } from '../core/bar.ts';
 import { provideBars } from '../core/bars.ts';

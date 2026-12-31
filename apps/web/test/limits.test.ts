@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { ready, unserved, type Airspace } from '@av/feed';
 import { kmh, type Limits, type Pos } from '@av/pilot';
-import { KMH } from '@av/sky/math';
+import { KMH } from '@av/air/math';
 import { S } from '../src/core/state.ts';
 import { barNow, changed, find, go, open, settle, use } from './app.ts';
 import { finger } from './hand.ts';

@@ -1,6 +1,6 @@
 /** Links to other sites: directions, and the same place in other forecasts. */
 import { latLon, type Pos, type Spot } from '@av/pilot';
-import { HOUR_MS, minBy } from '@av/sky/math';
+import { HOUR_MS, minBy } from '@av/air/math';
 
 /** Directions in the maps app of the device. */
 export function directions(at: Pos): string {

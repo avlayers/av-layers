@@ -5,7 +5,7 @@
 import { valueOf, type Field } from '@av/feed';
 import { isCovering, paintGrid, placesOver, sampleGrid, type Places, type Stage, type ValueGrid } from '@av/map';
 import type { Box } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
 import { viewArea, type Area } from '../core/view.ts';

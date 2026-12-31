@@ -1,7 +1,7 @@
 /** The line of the side view through the airspace, on the ground. */
 import { line, type Corners, type FrameContext, type Vec3 } from '@av/map/relief';
 import { step } from '@av/pilot';
-import { mix } from '@av/sky/math';
+import { mix } from '@av/air/math';
 import { objects3d } from '@av/tokens';
 import { S } from '../../core/state.ts';
 import { HALF } from '../../zone/cut.ts';

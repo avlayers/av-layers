@@ -1,7 +1,7 @@
 /** An example sky as a card. The open card has a readout for a touched place, like the real picture. */
 import type { ComponentChildren } from 'preact';
 import type { Topic } from '@av/sky';
-import { clamp } from '@av/sky/math';
+import { clamp } from '@av/air/math';
 import { asSlider, circle, drawing } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
 import { render } from '../core/frames.ts';

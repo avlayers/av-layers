@@ -2,7 +2,7 @@
 import type { Rect } from '@av/map';
 import type { FrameContext } from '@av/map/relief';
 import { shapes } from '@av/sky';
-import { by } from '@av/sky/math';
+import { by } from '@av/air/math';
 import { circle, drawing, widthOf } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { format, heightText } from '../../core/format.ts';

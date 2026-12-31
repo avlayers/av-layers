@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { compass } from '@av/sky/math';
+import { compass } from '@av/air/math';
 import { mapStyle } from '@av/tokens';
 import { RecordedPath, recordingCanvas } from '../test/canvas.ts';
 import { drawBarb } from './winds.ts';

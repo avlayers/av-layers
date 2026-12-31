@@ -1,7 +1,8 @@
 /** Pictures of the layers about wind, clouds, storms and haze. */
 import type { Facts } from '@av/pilot';
-import { shapes, windAt } from '@av/sky';
-import { clamp, f, mix } from '@av/sky/math';
+import { shapes } from '@av/sky';
+import { windAt } from '@av/air';
+import { clamp, f, mix } from '@av/air/math';
 import { circle, group, path } from '@av/sky/svg';
 import { S, shownLayer } from '../../core/state.ts';
 import { valueReader } from '../../map/fields.ts';

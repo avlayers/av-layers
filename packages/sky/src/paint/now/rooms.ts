@@ -1,7 +1,6 @@
 /** The places of the wind on launch and of the wind over the ridge. The other numbers keep clear of them. */
-import { UNKNOWN, type Zone } from '../../hour.ts';
-import { clamp, minBy } from '../../math.ts';
-import { isLight } from '../../rules.ts';
+import { isLight, UNKNOWN, type Zone } from '@av/air';
+import { clamp, minBy } from '@av/air/math';
 import { plateWidth, type Pt } from '../../shapes/index.ts';
 import { widthOf } from '../../svg.ts';
 import { hidesLift, isLee, liftWidth, type Climbs, type Mark, type Scene } from './scene.ts';

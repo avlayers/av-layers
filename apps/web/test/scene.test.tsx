@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { blank, ready, unserved, type Airspace, type Field } from '@av/feed';
 import { World, type FrameContext, type Vec3 } from '@av/map/relief';
 import { facts, isUnder, kmh, type Bound, type Pos } from '@av/pilot';
-import { read, stormCloud, type Hour } from '@av/sky';
+import { read, stormCloud, type Hour } from '@av/air';
 import { noon, slope } from '../../../packages/pilot/test/noon.ts';
 import { S } from '../src/core/state.ts';
 import { createColours } from '../src/map/colours.ts';

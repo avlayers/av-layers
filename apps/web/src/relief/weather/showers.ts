@@ -1,8 +1,8 @@
 /** The places in the 3D view where it rains. */
 import { FINE, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
-import { isWet } from '@av/sky';
-import { cellRandom } from '@av/sky/math';
+import { isWet } from '@av/air';
+import { cellRandom } from '@av/air/math';
 import { fieldOver, type Weather } from './index.ts';
 
 interface Shower {

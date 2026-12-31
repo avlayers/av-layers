@@ -10,10 +10,10 @@
     "./live": "./src/live/index.ts"
   },
   "dependencies": {
+    "@av/air": "workspace:*",
     "@av/client": "workspace:*",
     "@av/contracts": "workspace:*",
     "@av/pilot": "workspace:*",
-    "@av/sky": "workspace:*",
     "@av/soaring": "workspace:*",
     "@av/thermodynamics": "workspace:*",
     "@mapbox/vector-tile": "3.0.0",

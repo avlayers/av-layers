@@ -1,7 +1,7 @@
 /** The page for the driver: where and when to pick up the pilot. */
 import { valueOf } from '@av/feed';
 import { distance, isWarning, latLon, lengthOf, NO_CALL, rainCall, REASONS, type Pos } from '@av/pilot';
-import { HOUR_MS } from '@av/sky/math';
+import { HOUR_MS } from '@av/air/math';
 import { drawing } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Button, Icon, Sign, Svg } from '@av/ui';

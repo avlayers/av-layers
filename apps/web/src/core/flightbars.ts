@@ -3,7 +3,7 @@
  * then the others. Nothing is calculated while something is dragged.
  */
 import { ready, type Reading } from '@av/feed';
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 import type { Bar, Bars } from './bar.ts';
 import { hillsBefore } from './bars.ts';
 import { clockNow } from './clock.ts';

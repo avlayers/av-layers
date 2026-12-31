@@ -1,6 +1,6 @@
 /** The wind by height as a column of chips, and beside the time line also the top of the lift. */
 import { isLifting } from '@av/pilot';
-import type { Wind } from '@av/sky';
+import type { Wind } from '@av/air';
 import { placed, widthOf, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { format, heightText } from '../../core/format.ts';

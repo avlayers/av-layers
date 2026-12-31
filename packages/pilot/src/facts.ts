@@ -13,8 +13,8 @@ import {
   type Fit,
   type Hour,
   type Wind
-} from '@av/sky';
-import { minBy, octant } from '@av/sky/math';
+} from '@av/air';
+import { minBy, octant } from '@av/air/math';
 import { solarPosition } from '@av/solar';
 import type { LatLon, Pos } from './geo.ts';
 

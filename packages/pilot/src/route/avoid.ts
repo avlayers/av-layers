@@ -1,5 +1,5 @@
 /** The way around airspace, below it or above it. */
-import { by } from '@av/sky/math';
+import { by } from '@av/air/math';
 import { isCrossed, isPassed, limitsOn, limitsOver, worstZone, type AirZone, type Heights } from '../airspace.ts';
 import { climbTo, LOW, within, type FlyingHeights } from './heights.ts';
 import type { Piece } from './pieces.ts';

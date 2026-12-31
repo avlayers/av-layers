@@ -1,5 +1,5 @@
 /** Reloads the page. The forecast is only in memory, so the page stays on the screen as long as the site does not answer. */
-import { MINUTE_MS } from '@av/sky/math';
+import { MINUTE_MS } from '@av/air/math';
 
 const RELOADED = 'wm.reloaded';
 /** Least time between two reloads, so that an outdated cache or a weak connection cannot cause a loop, ms. */

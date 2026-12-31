@@ -3,7 +3,7 @@
  * draws on the canvases.
  */
 import type { Pos } from '@av/pilot';
-import { clamp } from '@av/sky/math';
+import { clamp } from '@av/air/math';
 import { durations, type LandTheme } from '@av/tokens';
 import {
   clampView,

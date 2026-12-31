@@ -14,8 +14,8 @@ import {
   type Way
 } from '@av/pilot';
 import { paintClouds, paintLift, paintWinds, shapes, type LiftColumn } from '@av/sky';
-import { Cache } from '@av/sky/cache';
-import { clamp, f, minBy } from '@av/sky/math';
+import { Cache } from '@av/air/cache';
+import { clamp, f, minBy } from '@av/air/math';
 import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
 import { hatch, markAt, noDataAt } from '@av/ui';
 import { NO_BAR, wetOf } from '../core/bar.ts';

@@ -2,8 +2,7 @@
  * One hour at one place: a cut through the ground from the valley, over launch, to the ridge behind it, with the weather of the hour at its
  * real height.
  */
-import type { Place } from '../../hour.ts';
-import type { Air } from '../../read/index.ts';
+import type { Air, Place } from '@av/air';
 import { airspace } from '../../shapes/index.ts';
 import { group, words } from '../../svg.ts';
 import {

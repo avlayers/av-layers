@@ -17,7 +17,7 @@ import {
   type Week
 } from '@av/feed';
 import { xy, type LatLon } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 import { createAreas } from '../areas.ts';
 import { reliefFrom, type SampleAssets } from '../ground.ts';
 import { AIRSPACE } from '../region.ts';

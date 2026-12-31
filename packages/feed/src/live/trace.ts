@@ -1,5 +1,5 @@
 /** Lines in a grid of values: contours, and ridges of high values. Positions are in grid steps. */
-import { clamp } from '@av/sky/math';
+import { clamp } from '@av/air/math';
 
 export interface Lattice {
   readonly cols: number;

@@ -1,6 +1,6 @@
 /** The lift of an hour in the colour of its climb rate, as in the windgram. */
 import { isGrounded, type Facts, type Spot } from '@av/pilot';
-import { rises } from '@av/sky';
+import { rises } from '@av/air';
 import { liftStep } from '@av/tokens';
 import { format, heightText } from '../core/format.ts';
 

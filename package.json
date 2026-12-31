@@ -83,6 +83,7 @@
     "windgram:example": "node --import tsx scripts/windgram-example.ts"
   },
   "devDependencies": {
+    "@av/air": "workspace:*",
     "@av/client": "workspace:*",
     "@av/contracts": "workspace:*",
     "@av/feed": "workspace:*",
@@ -90,7 +91,6 @@
     "@av/pilot": "workspace:*",
     "@av/records": "workspace:*",
     "@av/sample": "workspace:*",
-    "@av/sky": "workspace:*",
     "@av/soaring": "workspace:*",
     "@av/solar": "workspace:*",
     "@av/thermodynamics": "workspace:*",

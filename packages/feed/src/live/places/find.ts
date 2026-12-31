@@ -1,7 +1,7 @@
 /** Search for launches and towns by name, or for launches near a place. */
 import { decodeIndex, type SiteIndex } from '@av/client/sites';
 import type { LatLon } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 import type { Found } from '../../feed.ts';
 import { mapReading, type Reading } from '../../reading.ts';
 import { loadWithRetry } from '../../retry.ts';

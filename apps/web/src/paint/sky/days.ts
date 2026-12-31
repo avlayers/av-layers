@@ -2,8 +2,8 @@
 import { lackOf } from '@av/feed';
 import type { Spot } from '@av/pilot';
 import { paintDay, type Frame } from '@av/sky';
-import { Cache } from '@av/sky/cache';
-import { f } from '@av/sky/math';
+import { Cache } from '@av/air/cache';
+import { f } from '@av/air/math';
 import { circle, placed, rect } from '@av/sky/svg';
 import { noDataAt } from '@av/ui';
 import { firstBarDay } from '../../core/clockwork.ts';

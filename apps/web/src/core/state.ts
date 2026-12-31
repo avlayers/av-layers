@@ -15,7 +15,7 @@ import {
   type ValueRange,
   type Wing
 } from '@av/pilot';
-import { MINUTE_MS } from '@av/sky/math';
+import { MINUTE_MS } from '@av/air/math';
 import { land, landUnderLayer, plainLand, type LandName, type LandTheme } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 

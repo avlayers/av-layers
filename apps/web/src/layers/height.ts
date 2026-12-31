@@ -1,6 +1,6 @@
 /** The altitudes of the wind on the map: the surface, steps above the ground or above the sea, and the top of the lift. */
 import { valueOf, type WindHeight } from '@av/feed';
-import { clamp } from '@av/sky/math';
+import { clamp } from '@av/air/math';
 import { placeNow } from '../core/bars.ts';
 import { S } from '../core/state.ts';
 

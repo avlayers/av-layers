@@ -1,6 +1,6 @@
 /** The limits of the pilot, as sliders. */
 import { DEFAULT_LIMITS, LIMIT_COLOURS, LIMIT_IDS, LIMIT_RANGES, type LimitId, type Limits } from '@av/pilot';
-import { clamp, mix, stepped } from '@av/sky/math';
+import { clamp, mix, stepped } from '@av/air/math';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Slider } from '@av/ui';
 import { format } from '../../core/format.ts';

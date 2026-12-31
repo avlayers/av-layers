@@ -14,7 +14,7 @@ import {
   type ValueRange,
   type Wing
 } from '@av/pilot';
-import { clamp } from '@av/sky/math';
+import { clamp } from '@av/air/math';
 import type { LandName } from '@av/tokens';
 import { readSchedule } from '@av/versions/schedule';
 import { GLIDE_DEFAULT_POLAR, parseGlidePolar } from '@av/versions';

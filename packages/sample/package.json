@@ -13,9 +13,9 @@
     "./valley.json": "./assets/valley.json"
   },
   "dependencies": {
+    "@av/air": "workspace:*",
     "@av/feed": "workspace:*",
-    "@av/pilot": "workspace:*",
-    "@av/sky": "workspace:*"
+    "@av/pilot": "workspace:*"
   },
   "devDependencies": {
     "@types/pngjs": "6.0.5",

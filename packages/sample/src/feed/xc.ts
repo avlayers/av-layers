@@ -16,8 +16,8 @@ import {
   type XcWindow
 } from '@av/feed';
 import { distance, isDark, kmh, latLon, step, xy, type Pos } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
-import { clamp } from '@av/sky/math';
+import { Cache } from '@av/air/cache';
+import { clamp } from '@av/air/math';
 import { dayOf } from '../weather/days.ts';
 import type { Weather } from '../weather/index.ts';
 import { HEIGHT, WIDTH } from '../weather/terrain.ts';

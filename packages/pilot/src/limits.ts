@@ -1,5 +1,5 @@
 /** The limits of a pilot, the wing, and the ranges of all values that a pilot can set. Speeds and climbs in m/s, heights in m. */
-import { KMH } from '@av/sky/math';
+import { KMH } from '@av/air/math';
 import type { Wing } from './glide/search.ts';
 
 /** From km/h to m/s, and back. */

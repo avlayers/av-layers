@@ -1,9 +1,9 @@
-/** Converts an hour from the API to an `Hour` of @av/sky. */
+/** Converts an hour from the API to an `Hour` of @av/air. */
 import { pointMapLift, type FrameSample, type PinnedBuild, type PointFrame } from '@av/client';
 import { cloudBandTops, lowCloudBandTop, type LayerId } from '@av/contracts/layers';
 import { cappedPeakNetClimbMps } from '@av/contracts/units';
-import { air, mixedUpTo, type Hour, type Level } from '@av/sky';
-import { clamp } from '@av/sky/math';
+import { air, mixedUpTo, type Hour, type Level } from '@av/air';
+import { clamp } from '@av/air/math';
 import { shearedLift, SINK_RATE_MPS, STAR_RATING_PARAMETERS, usableLiftTopM } from '@av/soaring';
 import { sideOf, type Pair } from './frames.ts';
 import { checksIn } from './risks.ts';

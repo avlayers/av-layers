@@ -1,7 +1,7 @@
 /** Finds places by id, or by a touch on the map. */
 import { xNear, type Pos, type Spot } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
-import { minBy } from '@av/sky/math';
+import { Cache } from '@av/air/cache';
+import { minBy } from '@av/air/math';
 import { S } from '../core/state.ts';
 import { viewScale } from '../core/view.ts';
 import { launchesInView } from '../map/launches.ts';

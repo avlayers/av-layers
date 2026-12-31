@@ -11,9 +11,10 @@ import {
   type Pos,
   type Relief
 } from '@av/pilot';
-import { isStormy, shapes } from '@av/sky';
-import { Cache } from '@av/sky/cache';
-import { clamp, f } from '@av/sky/math';
+import { isStormy } from '@av/air';
+import { shapes } from '@av/sky';
+import { Cache } from '@av/air/cache';
+import { clamp, f } from '@av/air/math';
 import { control, drawing, path, placed, rect } from '@av/sky/svg';
 import { markAt } from '@av/ui';
 import { assess } from '../core/assessment.ts';

@@ -1,7 +1,7 @@
 /** A wing on a line: a tap or a drag on the side view moves it, the arrow keys do so in steps, and it flies to the end while the pane plays. */
 import type { MapDrag } from '@av/map';
 import { metresTo, type Pos } from '@av/pilot';
-import { clamp } from '@av/sky/math';
+import { clamp } from '@av/air/math';
 import { film, stopPlay } from '../core/clockwork.ts';
 import { beat, render } from '../core/frames.ts';
 import { isIn3d, S, type Pane } from '../core/state.ts';
