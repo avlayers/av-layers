@@ -107,6 +107,21 @@ it('prefers queued foreground requests over speculative requests', async () => {
   scheduler.dispose();
 });
 
+it('sends a foreground estimate before queued speculative tiles and says when it leaves the queue', async () => {
+  const first = streamResponse(), fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(first.response).mockImplementation(async () => new Response(null));
+  const scheduler = createForecastRequestScheduler({ fetchImpl, maxActive: 1 });
+  const tile = (i: number) => scheduler.request(spec(`tile/${i}`, { priority: 'background', kind: 'raster' }));
+  const head = tile(0), tiles = [1, 2, 3].map(tile), onStart = vi.fn();
+  const response = await head.response;
+  const estimate = scheduler.request(spec('route-estimate', { kind: 'json', onStart }));
+  expect([estimate.started, onStart.mock.calls.length]).toEqual([false, 0]);
+  await response.body!.cancel();
+  await estimate.response;
+  expect([estimate.started, onStart.mock.calls.length]).toEqual([true, 1]);
+  expect(fetchImpl.mock.calls[1]![0]).toBe(url('route-estimate'));
+  await teardown(scheduler, head, estimate, ...tiles);
+});
+
 it('releases slots after fetch and body failures', async () => {
   const broken = streamResponse();
   const fetchImpl = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError('network')).mockResolvedValueOnce(broken.response).mockResolvedValueOnce(new Response('ok'));

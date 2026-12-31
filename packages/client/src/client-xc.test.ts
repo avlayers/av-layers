@@ -1,5 +1,7 @@
 import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
+import { streamResponse, untilAbort } from '~tests/client-fetch';
 import { cleanOriginName } from '@av/contracts/xc-route';
 import { encodeXcTile } from '@av/contracts/xc-file';
 import { createForecastRequestScheduler, ForecastCapacityError, type ForecastRequestSpec, type PinnedBuild } from './index.ts';
@@ -203,6 +205,30 @@ it('stops reading an XC problem when the caller aborts', async () => {
   const result = fetchXcTile({ baseUrl: '', fetchImpl: async () => response, now: () => NOW }, mockBuild, { z: 0, x: 0, y: 0, signal: ctrl.signal });
   await expect(result).rejects.toMatchObject({ status: 400, code: 'http-400' });
   expect(cancel).toHaveBeenCalledOnce();
+});
+
+it('counts the estimate deadline from when the scheduler sends it', async () => {
+  vi.useFakeTimers();
+  try {
+    const tile = streamResponse();
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(tile.response).mockImplementation(async (_input, init) => untilAbort(init));
+    const scheduler = createForecastRequestScheduler({ fetchImpl, maxActive: 1 });
+    const head = scheduler.request({ url: 'https://test/tile', priority: 'background', kind: 'raster', maxResponseBytes: 1024 });
+    const pending = fetchRouteEstimate({ baseUrl: 'https://test', fetchImpl, request: scheduler.request, now: () => NOW }, mockBuild, { lat: 1, lon: 2, priority: 'foreground' });
+    let outcome: unknown = null;
+    pending.catch((error: unknown) => { outcome = error; });
+    // 20 s behind a tile in the queue: no timeout yet.
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect([outcome, fetchImpl.mock.calls.length]).toEqual([null, 1]);
+    await (await head.response).body!.cancel();
+    await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS - 1);
+    expect([outcome, fetchImpl.mock.calls.length]).toEqual([null, 2]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(outcome).toMatchObject({ name: 'TimeoutError' });
+    scheduler.dispose();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('keeps the original XC deadline through the retry wait', async () => {

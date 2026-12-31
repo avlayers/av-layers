@@ -1711,11 +1711,17 @@ describe('XC route suggestions', () => {
     const map = { ...mockMap(root), getCenter: () => ({ lat: 45, lng: 8 }) };
     let respond!: (r: Response) => void;
     const pending = new Promise<Response>(resolve => { respond = resolve; });
+    // Every estimate goes in the foreground: the first one asked after a Suggest press waits for `respond`.
+    const asked: ForecastRequestSpec[] = [];
+    let pressed = false;
+    host.addEventListener('click', event => { if ((event.target as Element).closest?.('.route-suggest-btn, [title="Suggest XC route"]')) pressed = true; }, true);
     const request = vi.fn((spec: ForecastRequestSpec) => {
       const url = new URL(spec.url);
       const original = url.pathname.includes(build.manifest.buildId) && url.searchParams.get('lon') === '8.00000' && url.searchParams.get('ground') === '0';
+      const explicit = original && pressed;
+      if (explicit) { pressed = false; asked.push(spec); }
       const response = !original ? Promise.resolve(new Response(null, { status: 404 }))
-        : spec.priority === 'foreground' ? pending : Promise.resolve(Response.json(url.searchParams.get('controlled') === 'include'
+        : explicit ? pending : Promise.resolve(Response.json(url.searchParams.get('controlled') === 'include'
           ? { ...openEstimate(build.manifest.buildId, 120), controlled: 'include' }
           : openEstimate(build.manifest.buildId)));
       return { response, settled: response.then(() => {}), promote() {}, cancel() {} };
@@ -1738,11 +1744,7 @@ describe('XC route suggestions', () => {
       await settled(111);
       button('.route-suggest-btn').click();
       await waitFor(() => expect(host.querySelector('.route-suggest-bar[aria-busy=true]')).not.toBeNull());
-      const spec = await waitFor(() => {
-        const call = request.mock.calls.find(([r]) => r.priority === 'foreground');
-        expect(call).toBeDefined();
-        return call![0];
-      });
+      const spec = await waitFor(() => asked[0] ?? expect.fail('no estimate after Suggest'));
       expect(spec.url).toContain(`/runs/${build.manifest.buildId}/route-estimate?`);
       expect(Object.fromEntries(new URL(spec.url).searchParams)).toEqual({
         lat: '45.00000', lon: '8.00000', time: '2026-03-30', polar: 'pg-sport', ground: '0'
@@ -1750,7 +1752,7 @@ describe('XC route suggestions', () => {
       return spec.init!.signal!;
     };
     const finish = () => respond(Response.json(openEstimate(build.manifest.buildId, 222)));
-    return { build, store, map, session, planner, selectFrame, hint, request, button, settled, suggest, respond, finish };
+    return { build, store, map, session, planner, selectFrame, hint, request, asked, button, settled, suggest, respond, finish };
   }
 
   const include = () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Include controlled airspace')!;
@@ -1766,14 +1768,14 @@ describe('XC route suggestions', () => {
     } finally { session.restore(null, false); }
   });
 
-  it('keeps one background estimate across nonlaunch edits', async () => {
+  it('keeps one estimate across nonlaunch edits', async () => {
     const { session, planner, request, build, settled } = suggestionSession();
     const { promise: response, resolve } = deferred<Response>();
     request.mockImplementationOnce(() => ({ response, settled: response.then(() => {}), promote() {}, cancel() {} }));
     try {
       await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
       const [spec] = request.mock.calls[0]!;
-      expect(spec.priority).toBe('background');
+      expect(spec.priority).toBe('foreground');
       for (let i = 0; i < 5; i++) planner.add({ lat: 45.1 + i * 0.12, lon: 8.1 });
       expect(request).toHaveBeenCalledTimes(1);
       expect(spec.init!.signal!.aborted).toBe(false);
@@ -1885,17 +1887,13 @@ describe('XC route suggestions', () => {
   });
 
   it('cancels a controlled search on opt-out and never enables it from a route link', async () => {
-    const { session, button, settled, build, request, respond } = suggestionSession();
+    const { session, button, settled, build, asked, respond } = suggestionSession();
     try {
       await settled(111);
       include().click();
       await settled(120);
       button('.route-suggest-btn').click();
-      const spec = await waitFor(() => {
-        const call = request.mock.calls.find(([r]) => r.priority === 'foreground');
-        expect(call).toBeDefined();
-        return call![0];
-      });
+      const spec = await waitFor(() => asked[0] ?? expect.fail('no estimate after Suggest'));
       expect(new URL(spec.url).searchParams.get('controlled')).toBe('include');
       include().click();
       respond(Response.json({ ...openEstimate(build.manifest.buildId, 140), controlled: 'include' }));
