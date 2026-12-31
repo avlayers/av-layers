@@ -8,8 +8,8 @@ import { getProduct, MODEL_IDS } from '@av/contracts/models';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { windFromComponents } from '@av/soaring';
 import { agreement, trend, type CompareHour, type CompareModel, type TrendRun } from './compare-verdict.ts';
-import { LATE_DAY, autoPicker, basis, covers, today, weekday, type Api, type Options, type Place } from './runs.ts';
-import { daylightHourOpen, judgeHour, localTime, lowVisibility, MELLOW, minVisibility, NOT_ASSESSED, remainingDaylightHours, round, rulesOf, windHeightUncertain, type Rules } from './hours.ts';
+import { LATE_DAY, autoPicker, basis, covers, opening, today, weekday, type Api, type Options, type Place } from './runs.ts';
+import { consecutive, daylightHourOpen, judgeHour, localTime, lowVisibility, MELLOW, minVisibility, NOT_ASSESSED, remainingDaylightHours, round, rulesOf, windHeightUncertain, type Rules } from './hours.ts';
 import { launchByDeadline, launchAt, launchName, siteAt, type LaunchAt } from './launches.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
 import { UpstreamLimitError } from './upstream.ts';
@@ -242,8 +242,7 @@ export async function compareForecast(api: Api, request: CompareRequest, options
     trends.set(model, { runs: [...runs, ...got], ...reason ? { reason } : {}, ...skipped ? { skipped } : {} });
   }
 
-  const spansOf = (list: readonly CompareHour[]) => list.reduce<CompareHour[][]>((out, hour) => { const last = out.at(-1); if (last && hour.ms - last.at(-1)!.ms === HOUR) last.push(hour); else out.push([hour]); return out; }, [])
-    .map(run => ({ from: run[0]!.local, to: run.at(-1)!.local }));
+  const spansOf = (list: readonly CompareHour[]) => consecutive(list, (before, hour) => hour.ms - before.ms === HOUR).map(run => ({ from: run[0]!.local, to: run.at(-1)!.local }));
   const answerDays = days.map(({ date, light, daylightHours, lookaheadEnd }) => {
     const reference = references.get(date) ?? null, head = { date, weekday: weekday(date) };
     if (typeof reference === 'string') return { ...head, kind: 'not_read' as const, reason: reference, meaning: `The forecast point reads for this day could not be read (${reference}), so nothing was compared.` };
@@ -276,7 +275,7 @@ export async function compareForecast(api: Api, request: CompareRequest, options
       ...Object.keys(notRead).length ? { unread_models: notRead } : {}, agreement: voted, trend: moved };
   });
   return {
-    now_utc: new Date(now).toISOString(), place: { ...place, time_zone: timeZone, time_zone_is_utc_fallback: zone.isUtcFallback, today: localToday },
+    ...opening(now, place, zone, localToday),
     launch: { ...found?.launch ? launchName(found.launch) : {}, height, direction, reference_height_m: round(site.altitude ?? null) },
     not_assessed: NOT_ASSESSED.filter(item => item !== 'model-agreement' && item !== 'run-change' && (item !== 'launch-fit' || direction === 'your_directions' || direction === 'not_checked')),
     ...(found?.launch ? { attribution: ATTRIBUTION } : {}), requests_estimated: spent, days: answerDays

@@ -2,7 +2,7 @@ import { HOUR_MS as HOUR } from '@av/contracts/time';
 import { KPH_PER_MPS } from '@av/contracts/units';
 import { circularSpreadDeg, SPLIT, type ModelCore } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
-import { NO_STARS } from './hours.ts';
+import { consecutive, NO_STARS } from './hours.ts';
 
 /** One judged hour of one model, as `compare` weighs it. */
 export interface CompareHour {
@@ -58,7 +58,7 @@ const checked = (model: CompareModel, ms: number) => model.hours.get(ms)?.window
 /** A model's window hours on `hours`: a wind-unchecked model's are kept apart by the caller. */
 const windowHours = (model: CompareModel, hours: readonly number[]) => new Set(hours.filter(ms => model.hours.get(ms)?.window === true));
 /** Consecutive hours, as runs. */
-const spans = (list: readonly number[]) => { const out: number[][] = []; for (const ms of list) { const last = out.at(-1); if (last && ms - last.at(-1)! === HOUR) last.push(ms); else out.push([ms]); } return out; };
+const spans = (list: readonly number[]) => consecutive(list, (before, ms) => ms - before === HOUR);
 const range = (from: number, to: number) => { const list: number[] = []; for (let ms = from; ms <= to; ms += HOUR) list.push(ms); return list; };
 
 /** At `ms`, whether a core votes, or what stops it: a finer member missing or late. A core with nothing held is `unread`: it only does not vote. */

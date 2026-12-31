@@ -1,5 +1,8 @@
-import { MINUTE_MS } from '@av/contracts/time';
+import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
+import { lonNear } from '@av/contracts/geometry';
 import { EXTREME_ALOFT_KMH } from '@av/soaring/parameters';
+import { solarPosition } from '@av/solar';
+import type { XcLattice } from './lattice.ts';
 
 // Shared limits for the reach grid and suggested tasks. See docs/science.md#xc-reach.
 /** A segment no longer than this only touches a grid corner. */
@@ -24,3 +27,23 @@ export const SHORE_DIAGONALS = 0.55;
 const WATER_RESERVE_M = 150, WATER_GLIDE_SHARE = 0.7, MAX_CROSSING_M = 15_000;
 export const waterRangeM = (altM: number, glideRatio: number) =>
   Math.min(MAX_CROSSING_M, Math.max(0, altM - WATER_RESERVE_M) * glideRatio * WATER_GLIDE_SHARE);
+
+/** Within a minute of sunset: small beside the shortest step of either solver. */
+const SUNSET_TOLERANCE_MS = MINUTE_MS;
+/**
+ * When flight ends at `cell` after its daylight frame `f` (#2075): sunset (`solarPosition().isDaylight`, the lattice's
+ * daylight edge) before the next frame, else the next frame, or an hour after the last frame as the map has always
+ * flown it. The map and the finder both stop here.
+ */
+export function cellSunsetMs(lattice: Pick<XcLattice, 'frames' | 'lats' | 'lons'>, f: number, cell: number): number {
+  const { frames, lats, lons } = lattice, lat = lats[cell]!, lon = lonNear(lons[cell]!, 0);
+  let lo = frames[f]!.validMs,
+    hi = f + 1 < frames.length ? frames[f + 1]!.validMs : lo + HOUR_MS;
+  if (solarPosition(lat, lon, hi).isDaylight) return hi;
+  while (hi - lo > SUNSET_TOLERANCE_MS) {
+    const mid = 0.5 * (lo + hi);
+    if (solarPosition(lat, lon, mid).isDaylight) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
