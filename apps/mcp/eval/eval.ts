@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
 import { catalogue } from '../src/site-catalogue.ts';
 import { distanceKm } from '../src/launches.ts';
-import { askApi, systemPrompt, type Transcript } from './assistant.ts';
+import { askApi, MAX_TOOL_DESCRIPTION_CHARS, systemPrompt, type Transcript } from './assistant.ts';
 import { due, loadCases, resolveCase, type Case, type CaseSet } from './cases.ts';
 import { createFreeze, freezeFetch, openFreeze, type Freeze } from './freeze.ts';
 import { LaunchClient } from '../src/upstream.ts';
@@ -105,7 +105,8 @@ async function agentCommand() {
     rmSync(`${path}.calls.jsonl`, { force: true });
     const t: Transcript = { ...base(freeze, h, c, rep, commit()), driver: 'agent', model: opt.model, calls: [], answer: '', stop: 'open' };
     writeFileSync(path, JSON.stringify(t, null, 1));
-    console.log(`${t.system}\n\nTools (input schemas):\n${JSON.stringify(await h.tools())}\n\nThe pilot asks: ${t.question}`);
+    const tools = (await h.tools()).map(tool => ({ ...tool, description: tool.description.slice(0, MAX_TOOL_DESCRIPTION_CHARS) }));
+    console.log(`${t.system}\n\nTools (input schemas):\n${JSON.stringify(tools)}\n\nThe pilot asks: ${t.question}`);
     return;
   }
   // Calls append to a side file, so an agent's parallel calls all land; the answer folds them into the transcript.

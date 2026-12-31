@@ -15,6 +15,10 @@ import { hourColumn } from '../src/column.ts';
 import { resolveName, resolveNear } from '../src/resolve.ts';
 import { catalogue, SiteIndexUnavailable } from '../src/site-catalogue.ts';
 import { LedgerUnavailableError, spendGate } from '../src/gate.ts';
+import { MAX_INSTRUCTIONS_CHARS, MAX_TOOL_DESCRIPTION_CHARS, systemPrompt } from '../eval/assistant.ts';
+import type { Case } from '../eval/cases.ts';
+import type { Harness } from '../eval/harness.ts';
+import { INSTRUCTIONS } from '../src/instructions.ts';
 import { createServer } from '../src/server.ts';
 import { LaunchClient, UpstreamLimitError, UpstreamUnreachableError } from '../src/upstream.ts';
 
@@ -538,6 +542,28 @@ describe('server', () => {
     const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })));
     expect(result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(['area', 'catalog', 'column', 'compare', 'find', 'point', 'reach', 'resolve', 'route', 'suggest']);
     expect(result.tools.every((tool: { annotations: { readOnlyHint: boolean } }) => tool.annotations.readOnlyHint)).toBe(true);
+  });
+
+  it('fits instructions, lead safety rules and tool descriptions inside client limits (#1972)', async () => {
+    expect(INSTRUCTIONS.length).toBeLessThanOrEqual(MAX_INSTRUCTIONS_CHARS);
+    const lead = INSTRUCTIONS.slice(0, 512);
+    expect(lead).toMatch(/\bhazard/i);
+    expect(lead).toMatch(/\bunchecked\b|\bunknown\b/i);
+    expect(lead).toMatch(/\bsafe\b/i);
+    expect(lead).toMatch(/low[_ ]cloud/i);
+    expect(lead).toMatch(/\bsunrise\b/i);
+    expect(lead).toMatch(/\bsunset\b/i);
+    expect(lead).toMatch(/\bairspace\b/i);
+    expect(lead).toMatch(/\bnot_assessed\b/i);
+    expect(INSTRUCTIONS.slice(0, 1024)).toMatch(/no_paragliding/);
+    const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })));
+    for (const tool of result.tools as { name: string; description: string }[]) {
+      expect(tool.description.length, tool.name).toBeLessThanOrEqual(MAX_TOOL_DESCRIPTION_CHARS);
+    }
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(42_500);
+    const clipped = systemPrompt({ instructions: 'x'.repeat(MAX_INSTRUCTIONS_CHARS + 500) } as Harness,
+      { user: { place: null, units: 'metric' } } as Case, now);
+    expect(clipped.split('\n\nAbout the person asking')[0]).toHaveLength(MAX_INSTRUCTIONS_CHARS);
   });
 
   it.each([false, true])('serves XC tools with the modern protocol %s', async modern => {
