@@ -28,24 +28,21 @@ export function baseCivilZone(lat: number, lon: number): string | null {
 
 function siteZoneOverride(lat: number, lon: number): string | null {
   if (!SITE_ZONE_OVERRIDES) return null;
-  let best = OVERRIDE_DEG;
-  let match: string | null = null;
+  let best = OVERRIDE_DEG, match: string | null = null, i = SITE_ZONE_OVERRIDES.indexOf('|') + 1, y = 0, x = 0;
   const cos = Math.cos(lat * Math.PI / 180);
-  for (const entry of SITE_ZONE_OVERRIDES.split(';')) {
-    const sep = entry.indexOf(':');
-    const nums = entry.slice(sep + 1).split(',');
-    let y = 0;
-    let x = 0;
-    for (let i = 0; i < nums.length; i += 2) {
-      y += +nums[i]!;
-      x += +nums[i + 1]!;
+  const next = () => {
+    let u = 0, s = 0, c = 0;
+    do { c = SITE_ZONE_OVERRIDES.charCodeAt(i++) - 48; u |= (c & 31) << s; s += 5; } while (c >= 32);
+    return u & 1 ? -(u >>> 1) - 1 : u >>> 1;
+  };
+  for (const zone of SITE_ZONE_OVERRIDES.slice(0, i - 1).split(',')) {
+    for (let n = next(); n > 0; n--) {
+      y += next();
+      x += next();
       const dy = Math.abs(lat - y / 100);
       if (dy > best) continue;
       const d = Math.hypot(dy, (lon - x / 100) * cos);
-      if (d <= best) {
-        best = d;
-        match = entry.slice(0, sep);
-      }
+      if (d <= best) { best = d; match = zone; }
     }
   }
   return match;
@@ -62,9 +59,8 @@ export function resolveSiteTimeZone(lat: number, lon: number): SiteTimeZoneResol
 }
 
 function civilZone(lat: number, lon: number): string | null {
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90) return null;
-  const wrappedLon = normalizeLon(lon);
-  return siteZoneOverride(lat, wrappedLon) ?? baseCivilZone(lat, wrappedLon);
+  const base = baseCivilZone(lat, lon);
+  return base && (siteZoneOverride(lat, normalizeLon(lon)) ?? base);
 }
 
 /** Map clock zone: civil on land, nautical offshore, UTC when lookup fails. */

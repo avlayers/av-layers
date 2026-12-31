@@ -380,7 +380,7 @@ it('builds, formats and verifies border-launch time zone overrides', () => {
   const source = formatSiteZonesModule(overrides);
   expect(source).toContain('OpenStreetMap');
   expect(source).toContain('ODbL 1.0');
-  expect(source).toContain('Europe/Tirane:4020,1957');
+  expect(source).toContain('Europe/Tirane|');
 });
 
 it('resolves every listed launch to the UTC offset of geo-tz/all', () => {
