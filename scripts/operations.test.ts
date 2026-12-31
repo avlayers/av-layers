@@ -598,6 +598,14 @@ describe('paired Worker and Pages release', () => {
     expect(steps.verify).toHaveBeenCalledOnce();
     expect(steps.verifyPages).toHaveBeenCalledWith('revision');
   });
+  it('restores Pages and rolls back the Worker in repair mode when verifyPages fails after promotion', async () => {
+    const { steps, deploy, writes } = release();
+    steps.repair = true;
+    steps.verifyPages.mockRejectedValueOnce(new Error('missing asset'));
+    await expect(deploy()).rejects.toThrow('missing asset');
+    expect(writes).toEqual(['worker', 'pages', 'restore:old', 'rollback:before']);
+    expect(steps.verifyPages.mock.calls).toEqual([['revision']]);
+  });
   it.each(['wrong revision', 'missing asset'])('restores Pages first on %s, checks both and still fails', async reason => {
     const { steps, deploy, writes } = release();
     steps.verifyPages.mockRejectedValueOnce(new Error(reason));

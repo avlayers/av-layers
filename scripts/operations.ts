@@ -440,7 +440,7 @@ export async function deployPair(environment: Environment, revision: string, ste
       await retryProbe('Reconcile Pages', () => readCandidate(true), steps.retry);
     }
     if (pagesId) {
-      if (!prior.id || !old) throw new Error('First Pages deploy has no recovery target');
+      if (!prior.id) throw new Error('First Pages deploy has no recovery target');
       const current = await steps.pages();
       if (pendingPages(current)) throw new Error('Pending Pages deployment');
       if (current.id !== pagesId) {
@@ -451,7 +451,7 @@ export async function deployPair(environment: Environment, revision: string, ste
       await retryProbe('Restore Pages', async () => {
         if ((await steps.pages()).id !== prior.id) throw new Error('Previous Pages deployment is not active');
       }, steps.retry);
-      await steps.verifyPages(old);
+      if (old) await steps.verifyPages(old);
     }
     if (typeof worker === 'object') await rollback(worker.version);
   };
