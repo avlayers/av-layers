@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import type { FieldMapSource, PinnedBuild } from '@av/client';
 import type { RegularLatLonGrid } from '@av/contracts/geometry';
 import { buildCloudContourGeoJson, renderSmoothCloudRgba } from './cloud-layer';
-import { loadCloudCover, type CloudCover } from './cloud-cover';
+import { loadCloudCover, warmCloudCover, type CloudCover } from './cloud-cover';
 
 const grid: RegularLatLonGrid = { kind: 'regular-latlon', width: 360, height: 3, lat0: 0, lon0: -180, dx: 1, dy: 1, wrapLongitude: true, earthRadiusM: 6371000 };
 const view = { west: 179, east: 181, south: 0, north: 2 };
@@ -57,4 +57,20 @@ it.each([0, 0.37])('draws a 20 km patch at longitude %s, with stipple only for a
   expect(paint(field(100, 100))).toBeGreaterThan(dots);
   expect(buildCloudContourGeoJson(field(5, 100)).features).toEqual([]);
   expect(buildCloudContourGeoJson(field(100, 100)).features.length).toBeGreaterThan(0);
+});
+
+it('warms cloud-cover-total and cloud-cover-low at background priority using the same view geometry', async () => {
+  const warm = vi.fn().mockResolvedValue(undefined);
+  const { signal } = new AbortController();
+  await warmCloudCover({ warm }, build, 'f2', view, 352, signal);
+  expect(warm).toHaveBeenCalledTimes(2);
+  expect(warm.mock.calls[0]![0]).toMatchObject({ build, frame: 'f2', layer: 'cloud-cover-total', bounds: [179, 0, -179, 2], priority: 'background', signal });
+  expect(warm.mock.calls[1]![0]).toMatchObject({ build, frame: 'f2', layer: 'cloud-cover-low', bounds: [179, 0, -179, 2], priority: 'background', signal });
+  expect(warm.mock.calls[0]![0].metresPerPixel).toBeGreaterThan(0);
+
+  warm.mockClear();
+  const totalOnly = { manifest: { buildId: 'b', layers: ['cloud-cover-total'] } } as unknown as PinnedBuild;
+  await warmCloudCover({ warm }, totalOnly, 'f3', view, 352, signal);
+  expect(warm).toHaveBeenCalledOnce();
+  expect(warm.mock.calls[0]![0]).toMatchObject({ frame: 'f3', layer: 'cloud-cover-total', priority: 'background' });
 });
