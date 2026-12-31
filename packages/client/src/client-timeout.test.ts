@@ -72,6 +72,45 @@ it('cancels a trickling download that exceeds maxMs', async () => {
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it('allows a slow trickle past MAX_REQUEST_MS when maxMs is Infinity', async () => {
+  const pieces = ['a', 'b', 'c', 'd', 'e', 'f', 'g', '.'];
+  const answer = await slowly(pieces, 20_000, createStallTimeout({ stallMs: 30_000, maxMs: Infinity }))(
+    'https://files.test/pack'
+  );
+  const text = answer.text();
+  await vi.advanceTimersByTimeAsync(20_000 * pieces.length + 10);
+  expect(await text).toBe('abcdefg.');
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('does not eagerly pull before downstream reads, and honors Request.signal', async () => {
+  const pulled = vi.fn();
+  const server: typeof fetch = async () =>
+    new Response(
+      new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            pulled();
+            controller.enqueue(new Uint8Array([1]));
+          }
+        },
+        { highWaterMark: 0 }
+      ),
+      { status: 404 }
+    );
+  const answer = await createStallTimeout()(server)('https://files.test/missing');
+  expect(pulled).not.toHaveBeenCalled();
+  await answer.body!.cancel('discarded');
+  expect(pulled).not.toHaveBeenCalled();
+
+  const stop = new AbortController();
+  const req = new Request('https://files.test/req', { signal: stop.signal });
+  const pending = createStallTimeout()(neverAnswered)(req);
+  stop.abort(new Error('request aborted'));
+  await expect(pending).rejects.toThrow('request aborted');
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it('waits for one without a byte as long as others get some, which share a weak connection', async () => {
   const withTimeout = createStallTimeout();
   const every = STALL_MS / 2;

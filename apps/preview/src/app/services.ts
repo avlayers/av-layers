@@ -1,4 +1,4 @@
-import { ApiClient, AUTO_MODEL_ID, createForecastRequestScheduler, createPreparationBudget, createStallTimeout, PointSeriesController, WindDataCache, type ForecastRequestSpec } from '@av/client';
+import { ApiClient, AUTO_MODEL_ID, createForecastRequestScheduler, createPreparationBudget, createStallTimeout, MAX_REQUEST_MS, PointSeriesController, WindDataCache, type ForecastRequestSpec } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { withoutPackWorker } from '../features/packs/pack-flag';
 import { discoveryFetch } from '../platform/discovery';
@@ -34,7 +34,7 @@ export function createServices() {
     budget: preparationBudget, maxActive, maxBackgroundActive: requestLimits.maxPrefetchActive,
     maxInFlightBytes: maxActive * 1024 * 1024, maxBackgroundBytes: requestLimits.maxPrefetchActive * 1024 * 1024
   });
-  const api = new ApiClient({ baseUrl: apiBaseUrl, fetchImpl: forecastScheduler.fetch, budget: preparationBudget });
+  const api = new ApiClient({ baseUrl: apiBaseUrl, fetchImpl: forecastScheduler.fetch, budget: preparationBudget, requestTimeoutMs: MAX_REQUEST_MS });
   const windCache = new WindDataCache(WIND_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudget);
   const mapCache = new WindDataCache(MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudget);
   mapCache.shareFineWith(windCache, withoutPackWorker);

@@ -45,7 +45,8 @@ export function createStallTimeout(options: StallTimeoutOptions = {}) {
   return (outside: typeof fetch): typeof fetch =>
     async (input, init = {}) => {
       const stall = new AbortController();
-      const signal = init.signal ? AbortSignal.any([init.signal, stall.signal]) : stall.signal;
+      const callerSignal = init.signal ?? (input instanceof Request ? input.signal : undefined);
+      const signal = callerSignal ? AbortSignal.any([callerSignal, stall.signal]) : stall.signal;
       active++;
       let stopped = false;
       let streamAbort = (): void => {};
@@ -126,9 +127,10 @@ export function createStallTimeout(options: StallTimeoutOptions = {}) {
           stopTimer();
           return reader.cancel(reason).catch(() => {});
         }
-      });
+      }, { highWaterMark: 0 });
       const response = new Response(body, answer);
       if (answer.url) Object.defineProperty(response, 'url', { value: answer.url });
+      if (answer.redirected) Object.defineProperty(response, 'redirected', { value: true });
       return response;
     };
 }

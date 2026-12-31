@@ -730,6 +730,7 @@ it.each([
 
 it('reads a network failure as unreachable and an expired build as expired', () => {
   expect(failureKind(new TypeError('Failed to fetch'))).toBe('unreachable');
+  expect(failureKind(new DOMException('Download stalled', 'TimeoutError'))).toBe('unreachable');
   expect(failureKind(new ExpiredBuildError('2026-01-01T00:00:00Z'))).toBe('expired');
   expect(failureKind(new Error('bad payload'))).toBeNull();
 });
