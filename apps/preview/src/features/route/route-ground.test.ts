@@ -388,11 +388,15 @@ describe('groundEnvelope', () => {
     expect(approach![0]!.toM).toBeCloseTo(length * 0.75, 6);
   });
 
-  it('ends on a position that is not a number, with that ground unknown', async () => {
-    serve({});
-    const bad = await groundEnvelope([{ lat: 46, lon: 7 }, { lat: NaN, lon: 7.1 }], [0, 8000], [0, 4000, 8000], new AbortController().signal);
-    expect(bad.failed).toBe(true);
-    expect(bad.high[2]).toBeNaN();
+  it.each([{ lat: NaN, lon: 7.1 }, { lat: 46.1, lon: Infinity }])('ends on the position %j, with its ground unknown', async bad => {
+    const good = { lat: 46, lon: 7 };
+    for (const [points, at] of [[[good, bad], 2], [[bad, good], 0]] as const) {
+      stubDecoder({});
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => /\/\d+\/\d+\/\d+\.webp$/.test(url) ? new Response('tile') : new Response(null, { status: 404 })));
+      const { failed, high } = await groundEnvelope(points, [0, 8000], [0, 4000, 8000], new AbortController().signal);
+      expect(failed).toBe(true);
+      expect(high[at]).toBeNaN();
+    }
   });
 
   it('leaves the ground unknown where a tile failed, and says so', async () => {

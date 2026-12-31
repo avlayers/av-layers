@@ -132,7 +132,7 @@ function walk(points: readonly { lat: number; lon: number }[], cumulative: reado
       const next = Math.min(tx, ty), until = Math.max(t, Math.min(1, next));
       visit(px, py, from + span * t, from + span * until);
       // Past the last edge, or a position that is not a number.
-      if (!(next < Infinity)) break;
+      if (!(next < Infinity && corner < Infinity)) break;
       if (tx <= next + corner) px += east ? 1 : -1;
       if (ty <= next + corner) py += south ? 1 : -1;
       t = until;
