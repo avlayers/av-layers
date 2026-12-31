@@ -151,6 +151,10 @@ describe('route 3D fly-along & glide handoff', () => {
     await settle();
     expect(route3dStub.metres).toBeCloseTo(turnpoints[1]!.metres, 0);
     expect(route3dStub.mode).toBe('chase');
+    route3dController()!.setState({ cameraMode: 'free' });
+    S.route.along = null;
+    await settle();
+    expect(route3dStub.mode).toBe('free');
   });
 
   it('reads the height of a circling wing as it climbs', async () => {

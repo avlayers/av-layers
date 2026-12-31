@@ -183,8 +183,8 @@ export function prepareRoute3DView(): ReliefSessionState {
   if (switched) ctrl?.setState({ playing: false, cameraMode: 'overview', metres: active.selectedMetres });
   if (!R3D.playing && Math.abs(active.selectedMetres - lastFrom3dM) > 25) {
     lastFrom3dM = active.selectedMetres;
-    // A camera left at a stop goes with the wing.
-    if (!active.isPoint && R3D.cameraMode === 'free') R3D.cameraMode = 'chase';
+    // A camera left at a stop goes with the wing to a place picked on the line.
+    if (!active.isPoint && metresNow() !== null && R3D.cameraMode === 'free') R3D.cameraMode = 'chase';
     ctrl?.setState({ metres: active.selectedMetres, cameraMode: R3D.cameraMode });
   }
   if (!active.isPoint && S.play !== R3D.playing) {
