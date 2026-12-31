@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { calendar, due, loadCases, resolveCase } from '../eval/cases.ts';
 import { createFreeze, freezeFetch, OffCassette, openFreeze } from '../eval/freeze.ts';
 import { checkCalls, compare, flagWords, score, type Row } from '../eval/grade.ts';
-import { LaunchClient, meteredForecast, PLANNING_UNITS, UpstreamLimitError } from '../src/upstream.ts';
+import { LaunchClient, meteredForecast, ROUTE_UNITS, UpstreamLimitError } from '../src/upstream.ts';
 import type { Call } from '../eval/harness.ts';
 
 const open = loadCases(new URL('../eval/questions.json', import.meta.url).pathname);
@@ -158,16 +158,16 @@ describe('freeze', () => {
   it('stops frozen route and airspace reads at the same shared spend limit as the Worker', async () => {
     const freeze = createFreeze(dir(), monday, api, 'https://app.test');
     const reads = { count: 0, offCassette: [] as string[] };
-    const read = freezeFetch(freeze, 'cache', reads), meter = { units: 0, closed: false, held: PLANNING_UNITS };
+    const read = freezeFetch(freeze, 'cache', reads), meter = { units: 0, closed: false, held: ROUTE_UNITS };
     const get = meteredForecast(meter, read);
     const client = new LaunchClient({ baseUrl: api, fetchImpl: get }, meter, read);
     const pack = api + '/v1/models/gfs/runs/a/route-pack?block=0,0&day=0';
-    for (let i = 0; i < 150; i++) await expect(get(pack)).rejects.toBeInstanceOf(OffCassette);
-    expect(meter.units).toBe(PLANNING_UNITS);
+    for (let i = 0; i < 125; i++) await expect(get(pack)).rejects.toBeInstanceOf(OffCassette);
+    expect(meter.units).toBe(ROUTE_UNITS);
     await expect(get(pack)).rejects.toBeInstanceOf(UpstreamLimitError);
     const { fetchImpl, baseUrl } = client.airspaceSource('https://app.test/airspace/one');
     await expect(fetchImpl(baseUrl + '/tiles.json')).rejects.toBeInstanceOf(UpstreamLimitError);
-    expect(reads.count).toBe(150);
+    expect(reads.count).toBe(125);
   });
 
   it('refuses a freeze made on another site release', () => {

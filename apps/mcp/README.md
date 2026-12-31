@@ -44,7 +44,8 @@ redistribute the data.
 
 ## Spend cap
 
-One API request costs one unit, a route pack 8 and a search for tasks 1,000, retries
+One API request costs one unit, a route pack 8 and a search for tasks 4 plus its
+R2 reads (`x-av-r2-reads`, up to 290, or 290 without the header), retries
 included. Every tool call costs at least one.
 A call reserves its maximum before it runs and returns what it did not use, so
 calls running at once stay within the cap. Once the month, the UTC day or the

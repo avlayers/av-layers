@@ -24,7 +24,7 @@ import { TIMESTAMP } from './plan.ts';
 import { task } from './task.ts';
 import { reach, suggest } from './xc.ts';
 import { AskError, type Options } from './runs.ts';
-import { PLANNING_UNITS, type LaunchClient, UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
+import { ROUTE_UNITS, SEARCH_UNITS, type LaunchClient, UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
 
 /** What tool calls share: the app's origin, the clock, and the spend gate. */
 interface ToolDeps {
@@ -140,9 +140,9 @@ export function createServer(deps: ToolDeps): McpServer {
     }
   };
 
-  const planning = (signal: AbortSignal, pinnedRun: boolean, work: (api: LaunchClient, options: Options) => Promise<object>, heavy = true) => {
+  const planning = (signal: AbortSignal, pinnedRun: boolean, work: (api: LaunchClient, options: Options) => Promise<object>, units?: number) => {
     const options = { appOrigin: deps.appOrigin, now: deps.now, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]) };
-    return run(api => slot(options.signal, () => work(api, options), true), pinnedRun, heavy ? PLANNING_UNITS : undefined);
+    return run(api => slot(options.signal, () => work(api, options), true), pinnedRun, units);
   };
 
   server.registerTool('catalog', {
@@ -302,7 +302,7 @@ export function createServer(deps: ToolDeps): McpServer {
       .refine(paired, 'Give speed_kmh and speed_basis together')
       .refine(a => !(a.speed_kmh || a.headings) || !!(a.start && a.speed_kmh && a.shape !== 'triangle'), 'A line needs start, open shape and pace'),
     outputSchema: output, annotations: READ_ONLY
-  }, (args, ctx) => planning(ctx.mcpReq.signal, !!args.run, (api, options) => reach(api, args, options), !!args.speed_kmh));
+  }, (args, ctx) => planning(ctx.mcpReq.signal, !!args.run, (api, options) => reach(api, args, options), args.speed_kmh ? ROUTE_UNITS : undefined));
 
   server.registerTool('suggest', {
     title: 'Find XC tasks from a launch',
@@ -314,7 +314,7 @@ export function createServer(deps: ToolDeps): McpServer {
     }).refine(pinned, PINNED).refine(a => !(a.start && a.date), 'Give start or date')
       .refine(a => !(a.solver_speed_kmh && a.wing), 'Choose one wing or custom speed'),
     outputSchema: output, annotations: READ_ONLY
-  }, (args, ctx) => planning(ctx.mcpReq.signal, !!args.run, (api, options) => suggest(api, args, options)));
+  }, (args, ctx) => planning(ctx.mcpReq.signal, !!args.run, (api, options) => suggest(api, args, options), SEARCH_UNITS));
 
   server.registerTool('route', {
     title: 'Check a task and its arrival times',
@@ -331,6 +331,6 @@ export function createServer(deps: ToolDeps): McpServer {
       .refine(paired, 'Give speed_kmh and speed_basis together')
       .refine(a => !a.fixed_hour || !(a.speed_kmh || a.pickup || a.land_by), 'Use a timed route for pace, pickup or deadline'),
     outputSchema: output, annotations: READ_ONLY
-  }, (args, ctx) => planning(ctx.mcpReq.signal, !!(args.run || args.url), (api, options) => task(api, args, { ...options, airspaceTag: deps.airspaceTag })));
+  }, (args, ctx) => planning(ctx.mcpReq.signal, !!(args.run || args.url), (api, options) => task(api, args, { ...options, airspaceTag: deps.airspaceTag }), ROUTE_UNITS));
   return server;
 }
