@@ -55,6 +55,8 @@ const versionsWith = (front: Front): readonly AppVersion[] =>
 
 /** Files that `/v2/` needs offline when v2 is at `/`. */
 const V2_PAGES = ['v2/index.html', 'v2/manifest.webmanifest'] as const;
+/** Bundled package notices for v2, kept outside `assets/` so neither precache list pulls it in. */
+const V2_NOTICES = 'v2/THIRD_PARTY_NOTICES.txt';
 
 interface Joining {
   /** Builds v2. */
@@ -82,6 +84,7 @@ async function writeV2(web: string, site: string): Promise<void> {
   await mkdir(join(site, 'v2'), { recursive: true });
   await writeFile(join(site, 'v2/index.html'), page);
   await writeFile(join(site, 'v2/manifest.webmanifest'), JSON.stringify({ ...shared, ...V2_MANIFEST }));
+  await copyFile(join(web, V2_NOTICES), join(site, V2_NOTICES));
 }
 /** Sends links to an app that is not in this deploy to `/`. Cloudflare Pages keeps the query, so they open the same view. */
 const redirectToFront = (site: string, missing: Front): Promise<void> =>
