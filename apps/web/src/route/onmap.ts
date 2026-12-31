@@ -12,7 +12,6 @@ import { render } from '../core/frames.ts';
 import { selectTurn } from '../core/routes.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { isSurfaceDark } from '../core/view.ts';
 import { nameAround } from '../map/near.ts';
 import { dragWing, wingMark } from '../map/ride.ts';
 import { tool, type Extra } from '../map/tools.ts';
@@ -30,6 +29,7 @@ import {
   xcSpot
 } from './commands.ts';
 import { selectedPlace, reasonAt, routeNow, wingNow } from './flight.ts';
+import { isSurfaceDark } from '../paint/look.ts';
 import { ride } from './wing.ts';
 
 /** Distance on the screen, px. */

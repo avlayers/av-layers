@@ -1,6 +1,6 @@
 /** Satellite pictures. The tile server (apps/tiles) announces their size and lists the providers by area. */
-import { zoomOf, type Photo } from '@av/map';
-import { latLon } from '@av/pilot';
+import type { Photo } from '@av/map';
+import { latLon, zoomOf } from '@av/pilot';
 import { MINUTE_MS } from '@av/air/math';
 import { land, landNames, type LandName } from '@av/tokens';
 import { feed } from '../core/feed.ts';

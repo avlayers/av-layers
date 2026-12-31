@@ -38,6 +38,16 @@ export function xNear(x: number, near: number): number {
 export const validPosition = (lat: number, lon: number): LatLon | null =>
   Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : null;
 
+/** A section of the map: the world position at the centre of its free part, and px per world unit. */
+export interface View {
+  x: number;
+  y: number;
+  k: number;
+}
+/** Zoom as web maps count it, with 512 px tiles. */
+export const zoomOf = (k: number): number => Math.log2((k * WORLD) / 512);
+export const scaleOf = (zoom: number): number => (512 * 2 ** zoom) / WORLD;
+
 /** Metres per unit at row `y`. */
 export const metresPerUnit = (y: number): number =>
   (MERCATOR_WORLD_M / WORLD) * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / WORLD))));

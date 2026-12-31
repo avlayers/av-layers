@@ -5,7 +5,7 @@ import { render } from '../core/frames.ts';
 import { openPane } from '../core/navigation.ts';
 import { define, positionIn } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { slider } from '../core/touch.ts';
+import { slider } from '../dom/touch.ts';
 import { cutNow, zoneIn } from './cut.ts';
 
 const pick = (id: string): void => {

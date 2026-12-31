@@ -6,7 +6,7 @@ import { unfoldPages } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';
 import { inPane, isPaneFull, isWide } from '../core/size.ts';
 import { assign, isIn3d, S } from '../core/state.ts';
-import { sliderOf } from '../core/touch.ts';
+import { sliderOf } from '../dom/touch.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { paneView } from '../parts/panes.ts';
 

@@ -16,7 +16,7 @@ import {
 } from '@av/pilot';
 import { blow, noon } from '../../../packages/pilot/test/noon.ts';
 import { clockNow, msOf, timeText } from '../src/core/clock.ts';
-import * as files from '../src/core/files.ts';
+import * as files from '../src/dom/files.ts';
 import { beat, drawNow, render } from '../src/core/frames.ts';
 import { S } from '../src/core/state.ts';
 import { lastHour } from '../src/core/time.ts';

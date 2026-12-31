@@ -3,8 +3,8 @@ import { f } from '@av/air/math';
 import { feed } from '../core/feed.ts';
 import { format } from '../core/format.ts';
 import { isIn3d, S } from '../core/state.ts';
-import { isViewDark } from '../core/view.ts';
 import { photoCredits } from '../map/photo.ts';
+import { isViewDark } from '../paint/look.ts';
 
 /** Greatest width of the scale, px. */
 const SCALE_W = 92;

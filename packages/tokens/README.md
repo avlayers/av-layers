@@ -19,4 +19,6 @@ on its surface.
 `data-lift` colour an element by its call or its climb rate.
 
 To add a colour, give it a value for the light and the dark look. To add a map
-style, add it to `LANDS`; the compiler asks for its name in the picker.
+style, add it to `LANDS` and to
+`THEMES` of the [web app](../../apps/web/src/core/design.ts), which reads links and
+settings by these names. The compiler asks for its name in the picker.

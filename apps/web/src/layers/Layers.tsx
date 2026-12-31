@@ -10,7 +10,7 @@ import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
 import { whyMissing, type Lack } from '../core/lack.ts';
 import { middle, OPACITY, OVERLAYS, S, type Overlay } from '../core/state.ts';
-import { slider } from '../core/touch.ts';
+import { slider } from '../dom/touch.ts';
 import { viewArea } from '../core/view.ts';
 import { XC_SHAPES, XC_WING_OPTIONS, XC_WINDOWS } from '../core/xc-wings.ts';
 import { layerReading, windArea, xcHour } from '../map/fields.ts';

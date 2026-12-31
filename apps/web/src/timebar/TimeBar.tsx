@@ -11,7 +11,7 @@ import { named, splitCommand } from '../core/run.ts';
 import { frame } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf, DAYS, firstHour, hourOf, lastHour, offsetOf } from '../core/time.ts';
-import { explain, slider, type Touch } from '../core/touch.ts';
+import { explain, slider, type Touch } from '../dom/touch.ts';
 import { trendOf } from '../core/trend.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { passingArt } from './art.ts';

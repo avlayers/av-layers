@@ -5,7 +5,7 @@ import { shownT } from '../src/core/clockwork.ts';
 import { define, defineLazy, toast, watch } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { dayOf, hourOf } from '../src/core/time.ts';
-import { slider } from '../src/core/touch.ts';
+import { slider } from '../src/dom/touch.ts';
 import { heightAt } from '../src/paint/sky/index.ts';
 import { rests } from '../src/parts/pane/index.ts';
 import { fillScreen, finger, pointer } from './hand.ts';

@@ -1,6 +1,6 @@
 /** A long press, or the mouse at rest, shows the name of an element or the explanation of a position in a drawing. */
 import { HOLD_MS, TAP_PX } from '@av/map';
-import { explanationOf } from '../../core/touch.ts';
+import { explanationOf } from '../../dom/touch.ts';
 import { hideTip, showTip } from './tip.ts';
 
 /** Time until the text is hidden after the release, and after a tap, ms. */

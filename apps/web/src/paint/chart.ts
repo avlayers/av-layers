@@ -9,7 +9,7 @@ import { iconAt } from '@av/ui';
 import { endScrub, scrubTo, startScrub } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
 import { barHour, dayHours, dayOf, hourAtOffset, hourIndex, hourOf, offsetOf } from '../core/time.ts';
-import { slider, type Slider, type Touch } from '../core/touch.ts';
+import { slider, type Slider, type Touch } from '../dom/touch.ts';
 import { hourNumbers } from './hills.ts';
 import { runsOf, type Run } from './runs.ts';
 import { EDGE, GUTTER, SCALE_H } from './sheet.ts';

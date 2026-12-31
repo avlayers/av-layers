@@ -5,7 +5,7 @@ import { clamp } from '@av/air/math';
 import { film, stopPlay } from '../core/clockwork.ts';
 import { beat, render } from '../core/frames.ts';
 import { isIn3d, S, type Pane } from '../core/state.ts';
-import { slider, type Touch } from '../core/touch.ts';
+import { slider, type Touch } from '../dom/touch.ts';
 import { isInView } from '../core/view.ts';
 import { WING_MARK } from '../paint/wing.ts';
 import { flyTo, isFlying } from './camera.ts';

@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { frame, watchSize } from '../src/core/size.ts';
+import { frame } from '../src/core/size.ts';
 import { cover, NOTHING } from '../src/parts/pane/cover.ts';
 import { reliefView } from '../src/relief/host.tsx';
 import { go, open } from './app.ts';
+import { watchSize } from '../src/dom/measure.ts';
 
 describe('relief listeners', () => {
   it('unsubscribes its cover and resize listeners when closed', async () => {

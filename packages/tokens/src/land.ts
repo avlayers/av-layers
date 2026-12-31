@@ -1,4 +1,4 @@
-/** The styles of the land: colours by height, and colours of water, roads, borders and hill shading. A new style is a new entry here. */
+/** The styles of the land: colours by height, and colours of water, roads, borders and hill shading. */
 import { fade } from './color.ts';
 import { paint } from './palette.ts';
 

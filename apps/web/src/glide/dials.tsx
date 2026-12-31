@@ -8,7 +8,7 @@ import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
 import { define, named } from '../core/run.ts';
 import { glideWing, S, type GlideSettings } from '../core/state.ts';
-import { DIAL_PX, inSteps, slider } from '../core/touch.ts';
+import { DIAL_PX, inSteps, slider } from '../dom/touch.ts';
 import { glideStart } from './start.ts';
 
 const DIAL_IDS = ['ratio', 'speed', 'sink', 'startHeight', 'goalHeight'] as const;

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { drawing, path, placed } from '@av/sky/svg';
 import { Loading, Svg } from '@av/ui';
 import { onBeat } from '../core/frames.ts';
-import { onResize } from '../core/size.ts';
+import { onResize } from '../dom/measure.ts';
 import { onCover } from '../parts/pane/index.ts';
 import { giveUp, openedView, redraw, setLabels, setNeedle } from './host.tsx';
 

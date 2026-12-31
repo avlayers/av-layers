@@ -4,7 +4,7 @@ import { Icon, spoken, Word } from '@av/ui';
 import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
-import { DIAL_PX, inSteps, slider } from '../core/touch.ts';
+import { DIAL_PX, inSteps, slider } from '../dom/touch.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { changeSpeed, hasSelection } from './commands.ts';
 import { routeSpeedNow } from './flight.ts';

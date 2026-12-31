@@ -6,7 +6,7 @@
 import { drawNow, render } from '../../core/frames.ts';
 import { act, beforeDraw, isLoadingCommand } from '../../core/run.ts';
 import { isWide } from '../../core/size.ts';
-import { sliderOf } from '../../core/touch.ts';
+import { sliderOf } from '../../dom/touch.ts';
 import { onStoryScroll } from '../../parts/pane/index.ts';
 import { isOnMap, isStray, rememberTap } from './doubletap.ts';
 import type { Gesture } from './gesture.ts';

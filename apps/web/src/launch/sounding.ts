@@ -11,7 +11,7 @@ import { beat } from '../core/frames.ts';
 import { splitCommand } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf, wholeHour } from '../core/time.ts';
-import { explain, slider } from '../core/touch.ts';
+import { explain, slider } from '../dom/touch.ts';
 import { momentOf } from '../paint/moment.ts';
 import { airOf, placeOf } from '../paint/place.ts';
 import { GUTTER, ring } from '../paint/sheet.ts';

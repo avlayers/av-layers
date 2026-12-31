@@ -1,5 +1,5 @@
 /** The word of a sign, or the text of a long press. It is not part of the state, so it is outside of the drawn tree. */
-import { isDarkPage } from '../../core/state.ts';
+import { isDarkPage } from '../../paint/look.ts';
 
 /** Distance from the element, and least room above it, px. */
 const GAP = 8;

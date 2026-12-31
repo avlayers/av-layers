@@ -1,7 +1,7 @@
 /** Names of towns and summits, and the highest and lowest values in view. */
-import { xNear, type Pos } from '@av/pilot';
+import { xNear, type Pos, type View } from '@av/pilot';
 import { drawn, type MapStyle } from '@av/tokens';
-import { edges, toScreen, type Size, type View } from './camera.ts';
+import { edges, toScreen, type Size } from './camera.ts';
 import { textWidth, writeOn } from './pen.ts';
 import type { Room } from './room.ts';
 

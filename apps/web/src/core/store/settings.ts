@@ -1,7 +1,7 @@
 /** Settings of the pilot, which all windows share, and settings of the map in this window. */
 import { windHeight, type WindHeight } from '@av/feed';
 import { DEFAULT_LIMITS, GLIDE_RANGES, LIMIT_RANGES, WING_RANGES, type Limits } from '@av/pilot';
-import { landFrom, xcPolar, xcShape, xcWindow } from '../choices.ts';
+import { themeFrom, xcPolar, xcShape, xcWindow } from '../choices.ts';
 import { isLayer } from '../link/index.ts';
 import { assign, OPACITY, OVERLAYS, S, type GlideSettings, type State } from '../state.ts';
 import { ownValue } from './borrowed.ts';
@@ -34,7 +34,7 @@ const pilotReader = each<Pick<State, 'hasLimits' | 'wing' | 'words' | 'hasNoLett
   hasNoLetterKeys: flag
 });
 const lookReader = each<Pick<State, 'theme' | 'model' | 'above' | 'hasList'>>({
-  theme: landFrom,
+  theme: themeFrom,
   model: (value, now) => (value === null || typeof value === 'string' ? value : now),
   above: flag,
   hasList: flag

@@ -20,7 +20,7 @@ import {
 import { whyMissing, type Lack } from '../core/lack.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf, DAYS, firstHour, hourAtOffset, hourOf, lastHour, offsetOf } from '../core/time.ts';
-import { explain, slider, type Touch } from '../core/touch.ts';
+import { explain, slider, type Touch } from '../dom/touch.ts';
 import { trendOf, type Trend } from '../core/trend.ts';
 import { hillAt, hills, hourNumbers, NUMBERS, signs, verdicts, type Tall } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';

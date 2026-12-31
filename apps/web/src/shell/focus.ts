@@ -1,5 +1,5 @@
 /** Keyboard focus after a draw: into a page or pane that opens, into a field that asks for input, and back to the opener on closing. */
-import { findPresent } from '../core/present.ts';
+import { findPresent } from '../dom/present.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { hidesMap } from '../parts/pane/index.ts';

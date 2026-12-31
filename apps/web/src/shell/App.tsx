@@ -6,11 +6,12 @@ import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
 import { isStill } from '../core/motion.ts';
 import { isLoadingCommand } from '../core/run.ts';
 import { BIG, isLandscape, isShort, isWide, listWidth, paneWidth } from '../core/size.ts';
-import { isDarkPage, S, type Message } from '../core/state.ts';
+import { S, type Message } from '../core/state.ts';
 import { MapView } from '../map/MapView.tsx';
 import { ReliefView } from '../parts/doors.tsx';
 import { Cover } from './Cover.tsx';
 import { Phone } from './Phone.tsx';
+import { isDarkPage } from '../paint/look.ts';
 
 /** The wide layout is loaded only on wide screens. */
 const wide = lazyUntilLoaded(async () => (await import('./wide/Wide.tsx')).Wide);

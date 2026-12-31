@@ -7,7 +7,7 @@ import type { Assessment } from '../core/assessment.ts';
 import { format, heightText } from '../core/format.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S, type LayerId } from '../core/state.ts';
-import { isSurfaceDark } from '../core/view.ts';
+import { isSurfaceDark } from '../paint/look.ts';
 
 interface LayerInfo {
   readonly name: string;

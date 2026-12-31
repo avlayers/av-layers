@@ -1,8 +1,7 @@
 /** The camera of the 3D view and its movements: around a point, on launch, or behind a wing. */
-import { distance, type Pos } from '@av/pilot';
+import { distance, type Pos, type View } from '@av/pilot';
 import { clamp, mix } from '@av/air/math';
 import { durations } from '@av/tokens';
-import type { View } from '../camera.ts';
 import { Animation } from './animation.ts';
 import {
   between,

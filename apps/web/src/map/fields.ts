@@ -23,8 +23,9 @@ import { extentAt } from '../core/forecast.ts';
 import { beforeDraw } from '../core/run.ts';
 import { middle, S, shownLayer } from '../core/state.ts';
 import { dayOf, nearestHour, noonOf } from '../core/time.ts';
-import { isSurfaceDark, viewArea, viewBox, viewScale, type Area } from '../core/view.ts';
+import { viewArea, viewBox, viewScale, type Area } from '../core/view.ts';
 import { LAYERS, xcHazardText, type Colour } from './layers.ts';
+import { isSurfaceDark } from '../paint/look.ts';
 import { mapHour, mapMoment } from './tools.ts';
 
 /** Distance between two samples of the colours and of the storms, px. The feed gets it, so that nothing is lost between them. */

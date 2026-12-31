@@ -52,6 +52,17 @@ describe('the layers of v2', () => {
   });
 });
 
+describe('the logic of v2', () => {
+  it.each([
+    "import type { LandTheme } from '@av/tokens';",
+    "import type { Stage } from '@av/map';",
+    "import { h } from 'preact';",
+    'export const base = import.meta.env.AV_API_BASE;'
+  ])('does not contain %s', async code => {
+    expect(await problems('apps/web/src/core/view.ts', code)).toHaveLength(1);
+  });
+});
+
 describe('the packages that any front end can use', () => {
   it.each([
     ['packages/air/src/rules.ts', "import { scales } from '@av/tokens';"],

@@ -1,6 +1,5 @@
 /** Links and stored views share the same centre and zoom. */
-import { scaleOf, zoomOf, type View } from '@av/map';
-import { latLon } from '@av/pilot';
+import { latLon, scaleOf, zoomOf, type View } from '@av/pilot';
 import { clamp } from '@av/air/math';
 
 const MIN = 3;

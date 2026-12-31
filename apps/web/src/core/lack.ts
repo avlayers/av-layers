@@ -2,13 +2,13 @@
 import type { Reading } from '@av/feed';
 import { NO_CALL, NO_SIGNAL, REASONS, type Call } from '@av/pilot';
 import { NO_DATA } from '@av/air';
-import type { IconName } from '@av/tokens/icons';
+import type { SignName } from './design.ts';
 
 export const isOffline = (of: Reading<unknown> | null): boolean => of?.state === 'blank' && of.why === 'offline';
 /** The verdict where a forecast is missing. */
 export const callWithout = (hasSignal: boolean): Call => (hasSignal ? NO_CALL : NO_SIGNAL);
 export interface Lack {
-  readonly icon: IconName;
+  readonly icon: SignName;
   readonly name: string;
 }
 /** The data have loaded, and there is nothing. */

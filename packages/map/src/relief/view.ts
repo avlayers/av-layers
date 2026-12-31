@@ -2,9 +2,8 @@
  * The 3D view with the sun of the hour. One finger turns, two fingers zoom and move, as does the right mouse button; a tap selects a place. The host supplies a scene; this
  * file connects camera, input and painter.
  */
-import type { Pos } from '@av/pilot';
+import type { Pos, View } from '@av/pilot';
 import { clamp, RAD } from '@av/air/math';
-import type { View } from '../camera.ts';
 import { Gestures, type Point } from '../gestures.ts';
 import { scaleOf, type Pose, type PictureSize } from './camera.ts';
 import { project, type Mat4 } from './gl.ts';

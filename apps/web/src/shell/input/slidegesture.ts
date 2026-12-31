@@ -2,7 +2,7 @@
 import { TAP_PX } from '@av/map';
 import { render } from '../../core/frames.ts';
 import { remembered } from '../../core/state.ts';
-import { sliderOf, type Slider, type Touch } from '../../core/touch.ts';
+import { sliderOf, type Slider, type Touch } from '../../dom/touch.ts';
 import type { Gesture } from './gesture.ts';
 import { cancelHold, isHeld } from './hold.ts';
 
