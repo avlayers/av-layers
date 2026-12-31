@@ -162,7 +162,7 @@ function gustChart(w: number, told: readonly ModelRow[]): string {
   const answerOf = (assessment: Assessment): Answer => {
     const gust = gustOf(assessment);
     if (gust === null) return { value: undefined, text: UNKNOWN };
-    return { value: gust, text: format().wind(gust), verdict: verdictAtLaunch(0, gust) };
+    return { value: gust, text: format().gust(gust), verdict: verdictAtLaunch(0, gust) };
   };
   return chart(w, GUSTS_H, draw, { label, over: numbers(told, w, 15, answerOf) });
 }

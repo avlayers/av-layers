@@ -52,11 +52,12 @@ function marksOf({ call, facts }: Assessment): Marks {
 }
 function frameOf(spot: Spot, assessment: Assessment, hasUnits: boolean): Omit<NowFrame, 'id' | 'w' | 'h'> {
   const { facts } = assessment;
-  const { units, wind, climb, climbRate } = format();
+  const { units, wind, gust, climb, climbRate } = format();
   return {
     strain: strainNow(),
     height: z => heightText(z, spot) + (hasUnits ? ` ${units.height}` : ''),
     speed: wind,
+    gust,
     ...(hasUnits ? { speedUnit: units.wind } : {}),
     climb: hasUnits ? climbRate : climb,
     marks: marksOf(assessment),

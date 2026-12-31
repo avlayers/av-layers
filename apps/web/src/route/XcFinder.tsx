@@ -224,10 +224,7 @@ function detailLabel(d: XcUnflyableDetail, fallback: string, fmt: Format, agl: b
     }
   }
   if (d.windMps) {
-    if (d.cause === 'gusts') {
-      const n = Math.ceil(d.windMps / fmt.step - 1e-6);
-      return `Gusts ${fmt.units.wind === 'm/s' ? (n / 10).toFixed(1) : n} ${fmt.units.wind}`;
-    }
+    if (d.cause === 'gusts') return `Gusts ${fmt.gust(d.windMps)} ${fmt.units.wind}`;
     if (d.cause === 'wind-aloft') return `Wind aloft ${fmt.wind(d.windMps)} ${fmt.units.wind}`;
   }
   return fallback;

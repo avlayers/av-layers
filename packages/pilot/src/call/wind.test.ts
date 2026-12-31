@@ -3,10 +3,10 @@ import { verdictOf, type Hour, type Wind } from '@av/air';
 import { LOOSE } from '../../test/limits.ts';
 import { blow, field, GROUND, noon, say, slope } from '../../test/noon.ts';
 import { facts } from '../facts.ts';
-import { DEFAULT_LIMITS, kmh } from '../limits.ts';
-import { formatter, IMPERIAL, METRIC } from '../units.ts';
-import { strain } from './judge.ts';
-import { flyingWindCheck, gustCheck, strainAloft, windVerdict } from './wind.ts';
+import { DEFAULT_LIMITS, kmh, LIMIT_RANGES } from '../limits.ts';
+import { formatter, IMPERIAL, METRIC, UNITS } from '../units.ts';
+import { strain, strainIn } from './judge.ts';
+import { flyingWindCheck, gustCheck, launchBounds, strainAloft, windVerdict } from './wind.ts';
 
 /** A different wind from this height on, km/h. */
 const windFrom = (z: number, from: number, speed: number, hour: Hour = noon()): Hour => ({
@@ -105,6 +105,44 @@ describe('a wind is compared as it is displayed', () => {
       byText.set(text, (byText.get(text) ?? new Set()).add(windVerdict(limits, speed, null)));
     }
     expect([...byText].filter(([, verdicts]) => verdicts.size > 1)).toEqual([]);
+  });
+});
+
+describe('a gust is compared as it is displayed, rounded up', () => {
+  it.each(UNITS.wind)('in %s', unit => {
+    const { step, gust, wind } = formatter({ ...METRIC, wind: unit });
+    const [least, most] = LIMIT_RANGES.gust;
+    for (let n = Math.ceil(least / step); n * step <= most; n++) {
+      const limits = { wind: least, gust: n * step, step };
+      const edges = [n - 0.6, n - 0.4, n, n + 1e-7, n + 1e-5, n + 0.4, n + 0.6].map(steps => steps * step);
+      const gusts = [...Array.from({ length: 301 }, (_, i) => i / 10), ...edges];
+      const isOver = (ms: number): boolean => Number(gust(ms)) > Number(wind(limits.gust));
+      const judged = {
+        verdict: (ms: number) => windVerdict(limits, 0, ms),
+        check: (ms: number) => gustCheck({ gust: ms, wind: null, risks: null }, limits).verdict,
+        colour: (ms: number) => verdictOf(strainIn(ms, launchBounds(limits, 'gust')))
+      };
+      for (const [name, of] of Object.entries(judged))
+        expect(
+          gusts.filter(ms => (of(ms) !== 'ok') !== isOver(ms)),
+          `${name}, ${wind(limits.gust)}`
+        ).toEqual([]);
+      /* the same number is never a care here and a no there */
+      const said = new Set(gusts.map(ms => `${gust(ms)} ${judged.verdict(ms)}`));
+      expect(said.size, wind(limits.gust)).toBe(new Set(gusts.map(gust)).size);
+    }
+  });
+  it('but a mean wind in place of unknown gusts is rounded to the nearest number', () => {
+    const limits = { wind: kmh(28), gust: kmh(28) };
+    const of = (speed: number, gust: number | null) => [
+      windVerdict(limits, kmh(speed), gust),
+      gustCheck({ gust, wind: { speed: kmh(speed), from: 0 }, risks: null }, limits).reason
+    ];
+    expect([of(28.4, null), of(28.6, null), of(28.4, kmh(28.4))]).toEqual([
+      ['ok', 'gust-unchecked'],
+      ['care', 'wind'],
+      ['care', 'gust']
+    ]);
   });
 });
 
