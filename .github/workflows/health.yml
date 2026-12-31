@@ -77,7 +77,7 @@ jobs:
   # and `fix(api-ops): forecast model stale` for stale models. Comments while it lasts; closes on the next full green run.
   alert:
     needs: [check, site]
-    if: ${{ always() && github.ref == 'refs/heads/main' && (inputs.environment || 'production') == 'production' }}
+    if: ${{ always() && github.ref == 'refs/heads/main' && (inputs.environment || 'production') == 'production' && !inputs.origin }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

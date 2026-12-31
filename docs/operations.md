@@ -210,7 +210,7 @@ The logs of a run share its model, build, run and attempt, in `forecast-stage`,
 probes MCP, and opens `/` (with `/launches`) and `/v2/` in a browser against the live API. The
 browser check catches a page that fails to start, cannot read the API, or draws no time bar; it
 leaves WebGL canvas pixels unchecked and retries once before failing. Pass `-f origin=URL` on a
-manual run to override the public site origin.
+manual run to check another origin without opening or closing production issues.
 
 In production a red health run opens or comments on one issue via `scripts/track-issue.sh` and
 closes it on the next full green run:
