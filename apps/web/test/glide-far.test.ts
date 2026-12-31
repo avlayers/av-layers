@@ -1,6 +1,6 @@
 /** A long glide reads the ground, the wind and the airspace as far as its range goes, coarser beyond the ground around its start. */
 import { expect, it } from 'vitest';
-import { ready, type Feed, type Reading } from '@av/feed';
+import { LOADING, ready, type Feed, type Reading } from '@av/feed';
 import { boxAround, GROUND_CELL, kmh, metresPerUnit, type Box, type Pos, type Relief } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import { S } from '@av/state';
@@ -12,21 +12,36 @@ import { calmWeek } from './weather.ts';
 const FLAT = 1200;
 /* the same tiles give the same ground */
 const reliefs = new Cache<string, Reading<Relief>>(8);
-/** Flat ground in every box that is asked for, and none outside it, as from the tiles of a box. Records the boxes and their cells. */
-function flatIn(asked: (readonly [Box, number])[]): Partial<Feed> {
+/** A ridge across the way west, `km` from Elfer, that only the fine ground shows; none for null. */
+let ridgeKm: number | null = null;
+/** The coarse ground is still loading. */
+let isCoarseLoading = false;
+/**
+ * Flat ground in every box that is asked for, as from its tiles: the fine ground reaches past its box by half its width, and the coarse ground ends
+ * with its box. Records the boxes and their cells.
+ */
+function groundIn(asked: (readonly [Box, number])[]): Partial<Feed> {
   return {
     relief: (box, cell) => {
       asked.push([box, cell]);
-      const [x0, y0, x1, y1] = box;
-      return reliefs.of([...box, cell].join(), () =>
-        ready({ at: (x, y) => (x >= x0 && x <= x1 && y >= y0 && y <= y1 ? FLAT : null) })
-      );
+      const isFine = cell <= GROUND_CELL;
+      if (!isFine && isCoarseLoading) return LOADING;
+      const past = isFine ? (box[2] - box[0]) / 2 : 0;
+      const [x0, y0, x1, y1] = [box[0] - past, box[1] - past, box[2] + past, box[3] + past];
+      const [ex, ey] = elfer();
+      const ridge = isFine && ridgeKm !== null ? ex - (ridgeKm * 1000) / metresPerUnit(ey) : null;
+      const at = (x: number, y: number): number | null => {
+        if (!(x >= x0 && x <= x1 && y >= y0 && y <= y1)) return null;
+        return ridge !== null && Math.abs(x - ridge) < 2 ? FLAT + 3000 : FLAT;
+      };
+      return reliefs.of([...box, cell, ridge].join(), () => ready({ at }));
     }
   };
 }
+const elfer = (): Pos => S.site?.at ?? [0, 0];
 /** A 15:1 wing at 45 km/h, `height` m over flat ground beside Elfer in still air, and a goal `km` to the west. */
 async function glideWest(km: number, asked: (readonly [Box, number])[] = [], height = 2900): Promise<void> {
-  use(changed(flatIn(asked), calmWeek()));
+  use(changed(groundIn(asked), calmWeek()));
   await open('open:elfer', 'glide');
   await go('glide-wind');
   S.wing = { ...S.wing, ratio: 15, speed: kmh(45), goalHeight: 50 };
@@ -59,4 +74,19 @@ it('loads coarser ground beyond only for a range or a goal that goes past the gr
   const far: (readonly [Box, number])[] = [];
   await glideWest(36, far);
   expect([wentFar(near), wentFar(far)]).toEqual([false, true]);
+});
+
+it('reads the fine ground where its tiles reach past the box around the start', async () => {
+  ridgeKm = 30;
+  await glideWest(36);
+  const { line } = glideNow()!;
+  ridgeKm = null;
+  expect(line).toMatchObject({ ok: false, contact: expect.anything() });
+});
+it('has its start while the coarse ground loads, and waits for it', async () => {
+  isCoarseLoading = true;
+  await glideWest(36);
+  const now = [glideStart() !== null, glideNow()];
+  isCoarseLoading = false;
+  expect(now).toEqual([true, null]);
 });
