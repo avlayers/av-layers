@@ -2,53 +2,22 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mountLaunchDeck } from './launch-deck.ts';
 import { windgramClock } from './windgram-time-axis.ts';
-import { fixture, level, merged, point, set } from '~tests/windgram-harness.ts';
+import { fixture, merged, point } from '~tests/windgram-harness.ts';
 
 function createHosts() {
   const root = document.createElement('div');
   const windgram = document.createElement('div');
-  const windgramTools = document.createElement('div');
   const windgramKey = document.createElement('div');
   const meteogram = document.createElement('div');
   const meteogramKey = document.createElement('div');
   const sounding = document.createElement('div');
   const soundingHour = document.createElement('span');
-  const soundingReadout = document.createElement('p');
   const soundingKey = document.createElement('div');
-  root.append(windgram, windgramTools, windgramKey, meteogram, meteogramKey, sounding, soundingHour, soundingReadout, soundingKey);
-  return { root, windgram, windgramTools, windgramKey, meteogram, meteogramKey, sounding, soundingHour, soundingReadout, soundingKey };
+  root.append(windgram, windgramKey, meteogram, meteogramKey, sounding, soundingHour, soundingKey);
+  return { root, windgram, windgramKey, meteogram, meteogramKey, sounding, soundingHour, soundingKey };
 }
 
 describe('mountLaunchDeck', () => {
-  it('changes only the Windgram height on a stitched launch page', () => {
-    const hosts = createHosts();
-    const { build, sample, profile } = fixture([14, 20, 38, 39, 62, 68]);
-    const frames = merged({ sample, profile });
-    set(frames[3], { 'thermal-top-msl': 7300 });
-    frames[3].profile.levels.push(level(300, 9000, -36, -45, 8, 5));
-    const onFrame = vi.fn(), onViewModeChange = vi.fn(), onRequestFullHorizon = vi.fn();
-    const deck = mountLaunchDeck(hosts, { frames }, build, {
-      point, frameId: 'f039', unitSystem: 'metric', theme: 'paper', viewMode: '3d', onFrame, onViewModeChange, onRequestFullHorizon,
-    });
-    const toggle = hosts.windgramTools.querySelector('button')!;
-    const sounding = hosts.sounding.firstElementChild, meteogram = hosts.meteogram.firstElementChild;
-    expect(toggle.hidden).toBe(false);
-    expect(hosts.windgram.querySelector('[data-cloud-overflow]')).not.toBeNull();
-    toggle.click();
-    expect(toggle.ariaPressed).toBe('true');
-    expect(hosts.windgram.querySelector('[data-cloud-overflow]')).toBeNull();
-    expect(hosts.windgram.querySelectorAll('[data-windgram-day]')).toHaveLength(3);
-    expect(hosts.sounding.firstElementChild).toBe(sounding);
-    expect(hosts.meteogram.firstElementChild).toBe(meteogram);
-    toggle.click();
-    expect(hosts.windgram.querySelector('[data-cloud-overflow]')).not.toBeNull();
-    expect(onFrame).not.toHaveBeenCalled();
-    expect(onViewModeChange).not.toHaveBeenCalled();
-    expect(onRequestFullHorizon).not.toHaveBeenCalled();
-    deck.dispose();
-    expect(hosts.windgramTools.firstElementChild).toBeNull();
-  });
-
   it('mounts Windgram, Meteogram and Skew-T Sounding together and steps hours in lockstep', () => {
     const hosts = createHosts();
     const { build, sample, profile } = fixture([14, 15, 16]);
@@ -62,7 +31,7 @@ describe('mountLaunchDeck', () => {
       totalFrames: frames.length, onFrame, onVisibleDaysChange, onSoundingAvailable,
     });
 
-    expect(hosts.windgram.querySelector('svg.windgram')).not.toBeNull();
+    expect(hosts.windgram.querySelector('.sky-days')).not.toBeNull();
     expect(hosts.meteogram.querySelector('svg')).not.toBeNull();
     expect(hosts.sounding.querySelector('svg')).not.toBeNull();
     expect(hosts.windgramKey.innerHTML).not.toBe('');
@@ -79,11 +48,12 @@ describe('mountLaunchDeck', () => {
       point, frameId: 'f015', unitSystem: 'imperial', theme: 'navy', viewMode: '1d',
       totalFrames: frames.length, onFrame, onVisibleDaysChange, onSoundingAvailable,
     });
-    expect(hosts.windgram.querySelector('svg.windgram')?.getAttribute('data-wg-theme')).toBe('navy');
+    expect([hosts.windgram, hosts.sounding].map(host => host.dataset.look)).toEqual(['dark', 'dark']);
     expect(hosts.meteogram.querySelector('svg')?.getAttribute('data-wg-theme')).toBe('navy');
-    expect(hosts.sounding.querySelector('svg')?.getAttribute('data-wg-theme')).toBe('navy');
+    expect(hosts.windgram.querySelector('.values small')!.textContent).toBe('ft MSL');
 
     deck.dispose();
+    expect([hosts.windgram, hosts.meteogram, hosts.sounding].map(host => host.childElementCount)).toEqual([0, 0, 0]);
   });
 
   it('requests full horizon in 1d mode when the active day only holds partial map frames', async () => {
@@ -146,7 +116,7 @@ describe('mountLaunchDeck', () => {
     expect(events).toEqual(['f053', 'f063']);
   });
 
-  it('updates the Sounding reading on touch tap only, leaving vertical swipes steady and mouse hover unchanged', () => {
+  it('reads one height in both charts: a tap sets it, a mouse only shows it, a swipe leaves it', () => {
     const hosts = createHosts();
     const { build, sample, profile } = fixture([14, 15, 16]);
     const frames = merged({ sample, profile });
@@ -154,42 +124,40 @@ describe('mountLaunchDeck', () => {
       point, frameId: 'f014', unitSystem: 'metric', theme: 'paper', viewMode: '1d',
       totalFrames: frames.length, onFrame: vi.fn(),
     });
-    const svg = hosts.sounding.firstElementChild as SVGSVGElement;
-    const height = svg.viewBox.baseVal.height;
-    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, svg.viewBox.baseVal.width, height));
-    const cursor = () => hosts.sounding.querySelector('[data-sounding-cursor]')?.getAttribute('transform');
-    const restText = hosts.soundingReadout.textContent;
-    const restTransform = cursor();
-    const ptr = (type: string, y: number, pointerType: 'touch' | 'mouse', pointerId = 1) =>
-      hosts.sounding.dispatchEvent(new PointerEvent(type, { clientX: 120, clientY: y, pointerType, pointerId, isPrimary: true, bubbles: true }));
+    document.body.append(hosts.root);
+    const drawing = hosts.sounding.querySelector('.wg-drawing')!, svg = drawing.querySelector('svg')!;
+    const height = Number(svg.getAttribute('height')), width = Number(svg.getAttribute('width'));
+    vi.spyOn(drawing, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, height));
+    const heightIn = (host: Element) => host.querySelector('.values b')!.textContent, both = () => [heightIn(hosts.windgram), heightIn(hosts.sounding)];
+    const rest = heightIn(hosts.sounding);
+    const pointer = (type: string, y: number, pointerType: 'touch' | 'mouse', pointerId: number) =>
+      drawing.dispatchEvent(new PointerEvent(type, { clientX: 120, clientY: y, pointerType, pointerId, isPrimary: true, bubbles: true }));
+    const high = Math.round(height * 0.25), low = Math.round(height * 0.72);
 
-    // A vertical touch swipe neither flickers on down/move nor changes the reading on up/cancel.
-    const topY = Math.round(height * 0.25), lowY = Math.round(height * 0.72);
-    ptr('pointerdown', topY, 'touch', 7);
-    expect(hosts.soundingReadout.textContent).toBe(restText);
-    expect(cursor()).toBe(restTransform);
-    ptr('pointermove', lowY, 'touch', 7);
-    expect(hosts.soundingReadout.textContent).toBe(restText);
-    expect(cursor()).toBe(restTransform);
-    ptr('pointerup', lowY, 'touch', 7);
-    expect(hosts.soundingReadout.textContent).toBe(restText);
-    expect(cursor()).toBe(restTransform);
+    // happy-dom resolves no layered touch-action, so the swipe names its own.
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue({ touchAction: 'pan-y' } as CSSStyleDeclaration);
+    pointer('pointerdown', high, 'touch', 7);
+    pointer('pointermove', low, 'touch', 7);
+    pointer('pointerup', low, 'touch', 7);
+    expect(both()).toEqual([rest, rest]);
 
-    // A touch tap updates the Sounding reading on pointerup.
-    ptr('pointerdown', topY, 'touch', 8);
-    expect(hosts.soundingReadout.textContent).toBe(restText);
-    ptr('pointerup', topY + 2, 'touch', 8);
-    expect(hosts.soundingReadout.textContent).not.toBe(restText);
-    expect(cursor()).toBe(`translate(0 ${topY + 2})`);
+    pointer('pointermove', low, 'mouse', 1);
+    expect(heightIn(hosts.sounding)).not.toBe(rest);
+    expect(heightIn(hosts.windgram)).toBe(rest);
+    pointer('pointerleave', low, 'mouse', 1);
+    hosts.sounding.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+    expect(both()).toEqual([rest, rest]);
 
-    // Mouse hover still tracks pointermove and resets on pointerleave.
-    ptr('pointermove', lowY, 'mouse', 1);
-    expect(cursor()).toBe(`translate(0 ${lowY})`);
-    ptr('pointerleave', lowY, 'mouse', 1);
-    expect(hosts.soundingReadout.textContent).toBe(restText);
-    expect(cursor()).toBe(restTransform);
+    pointer('pointerdown', high, 'touch', 8);
+    pointer('pointerup', high + 2, 'touch', 8);
+    const set = heightIn(hosts.sounding);
+    expect(set).not.toBe(rest);
+    expect(both()).toEqual([set, set]);
 
+    hosts.sounding.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(both()).toEqual([rest, rest]);
     deck.dispose();
+    hosts.root.remove();
   });
 
   it('ignores touch pointermove on Meteogram while keeping mouse hover and tap selection', () => {

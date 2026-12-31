@@ -1,15 +1,14 @@
 // Unit conversions and formatting shared by the charts and readouts.
 
-export type { DisplayUnits, UnitSystem } from '@av/client';
+export type { DisplayUnits } from '@av/client';
 import { baseUnitSystem, formatNumber, resolvedClimbUnit, resolvedWindUnit, type DisplayUnits } from '@av/client';
 import { FEET_PER_MINUTE_TO_MPS, KNOTS_PER_MPS } from '@av/soaring';
 import { METRES_PER_FOOT, FAHRENHEIT_PER_CELSIUS, FREEZING_F, compassPoint, displayedGustSpeed, formatPrecipitation, KPH_PER_MPS, MM_PER_INCH, MPH_PER_MPS } from '@av/contracts/units';
-import type { SiteForecast } from './internal-meteo.ts';
 
 /** Conventional inch of mercury, keeping the chart's conversion precision. */
 const HPA_PER_INHG = 33.8638866667;
 const FEET_PER_METRE = 1 / METRES_PER_FOOT;
-export const METRES_PER_THOUSAND_FEET = 1000 * METRES_PER_FOOT;
+const METRES_PER_THOUSAND_FEET = 1000 * METRES_PER_FOOT;
 const FPM_PER_MPS = 1 / FEET_PER_MINUTE_TO_MPS;
 
 export const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
@@ -17,13 +16,7 @@ export const svgNumber = (value: number) => Number(value.toFixed(2));
 
 export const knotsToMps = (knots: number): number => knots / KNOTS_PER_MPS;
 export const mpsToKnots = (mps: number): number => mps * KNOTS_PER_MPS;
-export const celsiusToFahrenheit = (celsius: number): number => (celsius * 9) / 5 + FREEZING_F;
-export const fahrenheitToCelsius = (fahrenheit: number): number => (fahrenheit - FREEZING_F) / FAHRENHEIT_PER_CELSIUS;
-
 export const compass16 = (directionDeg: number): string => compassPoint(directionDeg, 16);
-/** `SW 225°` style wind-direction label. */
-export const compassDegrees = (direction: number) => `${compass16(direction)} ${((Math.round(direction) % 360) + 360) % 360}°`;
-
 export function finiteScalar(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
@@ -96,20 +89,6 @@ export function elevationTickMeters(floorM: number, topM: number, system: Displa
   return ticks;
 }
 
-/** An outlook hour's climb: on 0.5 m/s or 100 ft/min, never -0. */
-export function outlookClimbMps(mps: number, system: DisplayUnits): number {
-  const perStep = resolvedClimbUnit(system) === 'ft/min' ? FPM_PER_MPS / 100 : 2;
-  return Math.round(mps * perStep) / perStep + 0;
-}
-
-/** An outlook hour's height step: 250 m, or 1,000 ft. */
-export const outlookStepM = (system: DisplayUnits) => baseUnitSystem(system) === 'metric' ? 250 : 1000 * METRES_PER_FOOT;
-
-/** An outlook hour's height: on 250 m or 1,000 ft; `floor` keeps a clearance from growing. */
-export function outlookHeightM(metres: number, system: DisplayUnits, floor = false): number {
-  const step = outlookStepM(system);
-  return (floor ? Math.floor : Math.round)(metres / step) * step + 0;
-}
 
 /** Signed climb rate: ft/min rounded to 5, or m/s to one decimal. */
 export function formatClimbRate(mps: number, system: DisplayUnits): string {
@@ -137,13 +116,6 @@ export function surfaceGustMps(gust: number | null, wind: number | null): number
 export function formatGust(gustMps: number | null, system: DisplayUnits): string {
   const gust = gustMps === null ? null : displayedGustSpeed(gustMps, system);
   return gust === null ? '—' : `${formatNumber(gust)} ${unitLabel('wind', system)}`;
-}
-
-/** Noun for a surface gust reading from the document's declaration; defaults to "gust". */
-export function gustNoun(semantics: SiteForecast['semantics']['gust']): string {
-  if (semantics === 'hourMax') return 'hour-max gust';
-  if (semantics === 'instant') return 'gust sample';
-  return 'gust';
 }
 
 /** The hourly climb row: one decimal in m/s only when it is not whole (`2.5`, `1`), whole ft/min grouped (`1,020`). */

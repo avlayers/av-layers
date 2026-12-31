@@ -369,9 +369,9 @@ describe('an app that stays open', () => {
   const HOUR = 3_600_000;
   /** Ten minutes before midnight. */
   const NIGHT = Date.UTC(2026, 7, 13, 21, 50);
+  const at = (now: number): void => use(changed({ clock: () => clockAt('Europe/Vienna', now) }));
   /** Opens a screen at a time, then lets hours pass. */
   async function stay(hours: number, t: number, ...acts: readonly string[]): Promise<void> {
-    const at = (now: number): void => use(changed({ clock: () => clockAt('Europe/Vienna', now) }));
     at(NIGHT);
     await open(...acts);
     S.t = t;
@@ -392,6 +392,15 @@ describe('an app that stays open', () => {
     await stay(1, 24 + 11.25, 'route', 'route-load:stubai');
     await settle();
     expect(S.t).toBe(11.25);
+  });
+  it('keeps the start of a route below a launch over midnight', async () => {
+    await stay(0, 24 + 11.25, 'route', 'route-load:stubai');
+    await go('open:elfer');
+    at(NIGHT + HOUR);
+    tick();
+    await settle();
+    await go('leave');
+    expect([S.pane, S.t]).toEqual(['route', 11.25]);
   });
   it('has the right days in the first draw after midnight', async () => {
     const texts = (): readonly string[] =>

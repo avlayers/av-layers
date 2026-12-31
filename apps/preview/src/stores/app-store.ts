@@ -186,6 +186,8 @@ interface NoticeView {
   readonly airspaceFailed?: boolean;
   /** A satellite tile in view failed to load while Satellite is on. */
   readonly satelliteFailed?: boolean;
+  /** The hour on screen failed to load its convergence lines. */
+  readonly convergenceFailed?: boolean;
   /** The map is zoomed out past where Ridge draws. */
   readonly ridgeFar?: boolean;
   /** Ridge's build, hour or a tile in view failed to load. */

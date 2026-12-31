@@ -3,7 +3,7 @@ import {
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
-import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
+import type { ChartLaunch, PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
 import { cardAirspace, frameLimitHour, type CardAirspace, type ChartAirspace } from '@av/windgram/airspace';
 import { renderBuildDetails } from './build-details';
 import { pointHoursFor } from './day-strip';
@@ -47,7 +47,7 @@ function isOutsideDomain(payload: PointSeries | undefined): boolean {
 export interface PointSessionOptions {
   readonly series: PointSeriesController;
   readonly body: () => HTMLElement | null;
-  /** Where the Windgram's bar (Models, back to Top of Lift, key) goes: the dock's header. */
+  /** Where the Windgram's bar (Models, views, key) goes: the dock's header. */
   readonly barHost?: () => HTMLElement | null;
   readonly getBuild: () => PinnedBuild | null;
   readonly getSelectedFrame: () => string | null;
@@ -61,8 +61,8 @@ export interface PointSessionOptions {
   readonly idle?: (task: () => void) => () => void;
   readonly getMapOffset: () => number;
   readonly getDisplayedFrame: () => string | null;
-  /** The open launch's catalog elevation (m MSL); none for a point that is no launch or a launch without one. */
-  readonly getLaunchM?: () => number | undefined;
+  /** The open launch; none for any other point. Its elevation is that of the catalog, m MSL. */
+  readonly getLaunch?: () => ChartLaunch | null;
   /** Airspace over the point, while the map's switch is on. */
   readonly getAirspace?: () => readonly ChartAirspace[] | undefined;
   /** 4-donor bilinear 750 m AGL wind for the card when the map's wind layer holds this build and frame. */
@@ -265,14 +265,14 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       hours = { payload, list: pointHoursFor(payload, progress.context.build) };
     }
     const terrain = shownSiteTerrain(progress.context, payload);
-    const groundM = windGround(payload, progress.context.build, options.getLaunchM?.(), terrain);
+    const groundM = windGround(payload, progress.context.build, options.getLaunch?.()?.altitude, terrain);
     const aloft = readAloft(frame, groundM, payload);
     lastAloft = aloft;
     const values = frame ? pointCardValues(frame, progress.context.build, {
       aloft: aloft !== undefined ? aloft : crestWind(frame, groundM)
     }) : null;
     const list = options.getAirspace?.();
-    const airspace = frame && list?.length ? cardAirspace(list, frameLimitHour(frame, terrain), options.getLaunchM?.()) : null;
+    const airspace = frame && list?.length ? cardAirspace(list, frameLimitHour(frame, terrain), options.getLaunch?.()?.altitude) : null;
     const levels = frame?.profile?.status === 'valid' ? frame.profile.levels : undefined;
     options.publish.card({ values, validMs: Number.isFinite(validMs) ? validMs : null, failed: false, outside: isOutsideDomain(payload), hours: hours.list, airspace, levels, series: payload, seriesBuild: progress.context.build });
   }
@@ -280,7 +280,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     if (!progress) return;
     const frame = progress.payload.frames.find(candidate => candidate.id === series.frameId);
     const terrain = shownSiteTerrain(progress.context, progress.payload);
-    const groundM = windGround(progress.payload, progress.context.build, options.getLaunchM?.(), terrain);
+    const groundM = windGround(progress.payload, progress.context.build, options.getLaunch?.()?.altitude, terrain);
     if (!sameAloft(lastAloft, readAloft(frame, groundM, progress.payload))) publishCard();
   }
 
@@ -289,7 +289,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     if (windgram) return Promise.resolve();
     loadingWindgram ??= (async () => {
       const [mod, css] = await Promise.allSettled([
-        importWithStyles(() => import('@av/windgram'), 'windgram', ['guide-examples', 'route-section']),
+        importWithStyles(() => import('@av/windgram'), 'windgram', ['guide', 'route-section']),
         importWithStyles(() => import('../../ui/key.css'), 'key-css')
       ]);
       if (mod.status === 'rejected') throw mod.reason;
@@ -320,7 +320,8 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       unitSystem: currentUnits,
       theme: options.getTheme?.(),
       timeZone: activeTimeZone,
-      launchM: options.getLaunchM?.(),
+      launch: options.getLaunch?.(),
+      groundAlong: (points, signal, limit) => import('../route/route-ground').then(ground => ground.groundAlong(points, signal, limit)),
       airspace: options.getAirspace?.(),
       totalFrames,
       previous: shownPrevious,

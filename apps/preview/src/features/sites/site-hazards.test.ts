@@ -311,6 +311,39 @@ it('accumulates evaluated launches across pans and retries transient failures af
   hazards.cancel();
 });
 
+it('asks again at once on the same hour and view after retry, and lets each failed batch go once for a live answer (#2002)', async () => {
+  vi.useFakeTimers();
+  const samples = vi.fn().mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(result(frame('f1')));
+  const hazards = new SiteHazards({ samples } as never, vi.fn(), () => 1_000);
+  expect(hazards.retry()).toBe(false);
+  hazards.update(build, 'f1', [site]);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(hazards.mark(site)).toBe('unknown');
+  expect(hazards.retry(true)).toBe(true);
+  hazards.update(build, 'f1', [site]);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(2);
+  expect(hazards.mark(site)).toBe('unknown');
+  expect(hazards.retry(true)).toBe(false);
+  expect(hazards.retry()).toBe(true);
+  hazards.update(build, 'f1', [site]);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(3);
+  expect(hazards.mark(site)).toBe('clear');
+  expect(hazards.retry()).toBe(false);
+  // The next hour's failure of the same launches gets its own live-answer retry.
+  samples.mockRejectedValue(new Error('offline'));
+  hazards.update(build, 'f2', [site]);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(hazards.retry(true)).toBe(true);
+  hazards.update(build, 'f2', [site]);
+  await vi.advanceTimersByTimeAsync(600);
+  hazards.update(build, 'f3', [site]);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(hazards.retry(true)).toBe(true);
+  hazards.cancel();
+});
+
 // launch-fit.test owns the 30 and 36 km/h launch thresholds.
 it('reads the raw launch gust of instantaneous, 1h-max, and 3h-max products, and marks a hazard from 44 km/h (#554)', async () => {
   vi.useFakeTimers();
@@ -575,7 +608,7 @@ it('agrees with assessHour on night hazards from star-rating v12', async () => {
       daylight: false, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 500, thermalVelocityMps: 0,
       effectiveCloudLimitM: 500, surfaceLclM: 1200, mixedLayerLclM: 1200, saturatedLayerM: null,
       thermalTopRhPercent: 60, surfacePressureHpa: 950, wind10mMps: 3, gust10mMps: gustMps,
-      blMeanWindMps: 3, crestWindMps: 0, lowWindMps, nearWindMps: 0, clearWindMps: 0, clearHazardWindMps: 0,
+      blMeanWindMps: 3, lowWindMps, nearWindMps: 0, clearWindMps: 0,
       capeJkg: 0, lowCloudPercent: 0
     }, model), rainMmHr, 0);
     return frame(id, {

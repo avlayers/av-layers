@@ -55,7 +55,7 @@ export async function airspaceAt(lat: number, lon: number): Promise<ChartAirspac
       : { m: limitMetres(limit), ...limit.d === 'GND' ? { agl: true } : {}, text: boxText(limit) };
   return (await airspaceOver(lat, lon)).sort((a, b) => a.lo - b.lo).map(props => {
     const { floor, ceiling } = limits(props);
-    return { ...identity(props, floor, ceiling), cls: props.c, floor: isSurface(floor) ? null : chartLimit(floor, false), ceiling: chartLimit(ceiling, true) };
+    return { ...identity(props, floor, ceiling), name: props.n || props.s, cls: props.c, floor: isSurface(floor) ? null : chartLimit(floor, false), ceiling: chartLimit(ceiling, true) };
   });
 }
 

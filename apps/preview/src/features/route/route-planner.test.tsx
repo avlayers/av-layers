@@ -1,6 +1,6 @@
-import { installExclusivePanels } from '../../app/exclusive-panels';
+import { glideOpen, installExclusivePanels } from '../../app/exclusive-panels';
 import { signal } from '@preact/signals';
-import { createRouteWiring, routeAside } from '../../app/route-wiring';
+import { createRouteWiring, routeAside, routeOpen } from '../../app/route-wiring';
 import { waitFor } from '~tests/wait-for.js';
 import { deferred } from '~tests/client-fetch';
 import { PointSeriesController, routeSampleValues, type ForecastRequestSpec, type RouteSampleValues } from '@av/client';
@@ -10,9 +10,9 @@ import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/co
 import { starReasonCode } from '@av/soaring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
-import { ROUTE_CONTROLLED_KEY, ROUTE_KEY } from '@av/versions';
+import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_RECENT_KEY } from '@av/versions';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
-import { mockMap } from '~tests/route-map-fixture';
+import { mockMap, viewBounds } from '~tests/route-map-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { createStartup } from '../../app/startup';
 import { createUrlWiring } from '../../app/url-wiring';
@@ -23,7 +23,7 @@ import { siteTileAt } from '@av/client/sites';
 import { createPointWiring } from '../../app/point-wiring';
 import { createPreviewStore } from '../../stores/app-store';
 import type { PreviewContext } from '../../app/context';
-import { cumulativeM, distanceAt, encodeRoute, etaAt, planSamples } from '@av/client/route/model';
+import { cumulativeM, decodeRoute, distanceAt, encodeRoute, etaAt, planSamples } from '@av/client/route/model';
 import { traverseRouteHazardCells } from '@av/client/route/hazards';
 import * as sensitivity from '@av/client/route/sensitivity';
 import * as chart from './route-profile';
@@ -229,6 +229,34 @@ it('appends to a suspended in-view route on fromPoint instead of wiping it, and 
   }
 });
 
+it('counts a leg across the screen as the route in view, and an empty corner of an L-shaped route as out of view', () => {
+  const store = createPreviewStore(createStartup('', null, false).initial), map = mockMap(root);
+  const session = createRouteSession(routeContext(store, map), { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  const route = [{ lat: 46, lon: 7.9 }, { lat: 46, lon: 9.1 }, { lat: 46.5, lon: 9.1 }], hill = { lat: 46.01, lon: 8.5 };
+  const longer = encodeRoute([...route, hill]);
+  try {
+    session.restore(encodeRoute(route), false);
+    // Zoomed in on the middle of the first leg: no turnpoint on screen.
+    map.getBounds = () => viewBounds(8, 45.75, 9, 46.25);
+    session.fromPoint(hill);
+    expect(session.encoded()).toBe(longer);
+    session.restore(encodeRoute(route), false);
+    session.toggle();
+    session.toggle();
+    expect(session.encoded()).toBe(encodeRoute(route));
+    session.restore(encodeRoute(route), false);
+    map.getBounds = () => viewBounds(7.6, 46.3, 8.2, 46.7);
+    const corner = { lat: 46.5, lon: 7.9 };
+    session.fromPoint(corner);
+    const fresh = decodeRoute(session.encoded()!)!;
+    expect([fresh.length, fresh[0]]).toEqual([2, corner]);
+  } finally {
+    session.restore(null, false);
+  }
+});
+
 it('adds a point to a route set aside off the screen, and brings that route back with the Route button', async () => {
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1; });
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
@@ -248,9 +276,11 @@ it('adds a point to a route set aside off the screen, and brings that route back
   const a = { lat: 45, lon: 8 }, b = { lat: 45.5, lon: 8.5 }, far = { lat: 46, lon: 9 };
   try {
     await route.restore(encodeRoute([a, b]), false);
-    map.getBounds = () => ({ contains: () => false }) as never;
+    map.getBounds = () => viewBounds(0, 0, 1, 1);
     point.value = { open: true };
     expect([route.encoded(), routeAside.value]).toEqual([null, true]);
+    // Clear location data keeps the route behind the card.
+    route.forget();
     route.toggle();
     await waitFor(() => expect(route.encoded()).toBe(encodeRoute([a, b])));
     expect(point.value.open).toBe(false);
@@ -403,6 +433,41 @@ it.each(['available', 'blocked', 'full'])('resumes an unchanged shared briefing 
     expect(session.briefing()).toEqual({ routeAt: validTime, routeSpeed: 20, routeSpeedMode: 'air' });
   } finally {
     session.restore(null, false);
+    vi.unstubAllGlobals();
+  }
+});
+
+it('forgets the closed route on Clear location data, so the Route button opens a new line', () => {
+  vi.stubGlobal('localStorage', win.localStorage);
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const session = createRouteSession(routeContext(store, mockMap(root)), { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: open => { routeOpen.value = open; }
+  });
+  const route = encodeRoute(northbound);
+  try {
+    session.restore(route, false);
+    session.forget();
+    expect([win.localStorage.getItem(ROUTE_KEY), session.encoded()]).toEqual([route, route]);
+    session.toggle();
+    expect(win.localStorage.getItem(ROUTE_RECENT_KEY)).not.toBeNull();
+    session.forget();
+    expect([ROUTE_KEY, ROUTE_CONTROLLED_KEY, ROUTE_RECENT_KEY].map(key => win.localStorage.getItem(key))).toEqual([null, null, null]);
+    session.toggle();
+    expect(session.encoded()).not.toBeNull();
+    expect(session.encoded()).not.toBe(route);
+    // Glide over the route: its Back still brings the route back.
+    session.restore(route, false);
+    glideOpen.value = true;
+    const back = session.suspend(false)!;
+    session.forget();
+    glideOpen.value = false;
+    back();
+    expect([win.localStorage.getItem(ROUTE_KEY), session.encoded()]).toEqual([route, route]);
+  } finally {
+    glideOpen.value = false;
+    session.restore(null, false);
+    win.localStorage.clear();
     vi.unstubAllGlobals();
   }
 });
@@ -1683,11 +1748,18 @@ describe('XC route suggestions', () => {
     const map = { ...mockMap(root), getCenter: () => ({ lat: 45, lng: 8 }) };
     let respond!: (r: Response) => void;
     const pending = new Promise<Response>(resolve => { respond = resolve; });
+    // Every estimate goes in the foreground: the first one asked after a press of Suggest (the bar's
+    // `.route-suggest-btn`, or the strip's button before the bar loads) waits for `respond`.
+    const asked: ForecastRequestSpec[] = [];
+    let pressed = false;
+    host.addEventListener('click', event => { if ((event.target as Element).closest?.('.route-suggest-btn, [title="Suggest XC route"]')) pressed = true; }, true);
     const request = vi.fn((spec: ForecastRequestSpec) => {
       const url = new URL(spec.url);
       const original = url.pathname.includes(build.manifest.buildId) && url.searchParams.get('lon') === '8.00000' && url.searchParams.get('ground') === '0';
+      const explicit = original && pressed;
+      if (explicit) { pressed = false; asked.push(spec); }
       const response = !original ? Promise.resolve(new Response(null, { status: 404 }))
-        : spec.priority === 'foreground' ? pending : Promise.resolve(Response.json(url.searchParams.get('controlled') === 'include'
+        : explicit ? pending : Promise.resolve(Response.json(url.searchParams.get('controlled') === 'include'
           ? { ...openEstimate(build.manifest.buildId, 120), controlled: 'include' }
           : openEstimate(build.manifest.buildId)));
       return { response, settled: response.then(() => {}), promote() {}, cancel() {} };
@@ -1710,11 +1782,7 @@ describe('XC route suggestions', () => {
       await settled(111);
       button('.route-suggest-btn').click();
       await waitFor(() => expect(host.querySelector('.route-suggest-bar[aria-busy=true]')).not.toBeNull());
-      const spec = await waitFor(() => {
-        const call = request.mock.calls.find(([r]) => r.priority === 'foreground');
-        expect(call).toBeDefined();
-        return call![0];
-      });
+      const spec = await waitFor(() => asked[0] ?? expect.fail('no estimate after Suggest'));
       expect(spec.url).toContain(`/runs/${build.manifest.buildId}/route-estimate?`);
       expect(Object.fromEntries(new URL(spec.url).searchParams)).toEqual({
         lat: '45.00000', lon: '8.00000', time: '2026-03-30', polar: 'pg-sport', ground: '0'
@@ -1722,19 +1790,30 @@ describe('XC route suggestions', () => {
       return spec.init!.signal!;
     };
     const finish = () => respond(Response.json(openEstimate(build.manifest.buildId, 222)));
-    return { build, store, session, planner, selectFrame, hint, request, button, settled, suggest, respond, finish };
+    return { build, store, map, session, planner, selectFrame, hint, request, asked, button, settled, suggest, respond, finish };
   }
 
   const include = () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Include controlled airspace')!;
 
-  it('keeps one background estimate across nonlaunch edits', async () => {
+  it('suggests from the first turnpoint while only a leg is on screen', async () => {
+    const { session, planner, map, suggest } = suggestionSession();
+    try {
+      planner.add({ lat: 45, lon: 9 });
+      expect(planner.points().at(-1)).toEqual({ lat: 45, lon: 9 });
+      map.getBounds = () => viewBounds(8.2, 44.9, 8.8, 45.1);
+      map.getCenter = () => ({ lat: 45, lng: 8.5 });
+      await suggest();
+    } finally { session.restore(null, false); }
+  });
+
+  it('keeps one estimate across nonlaunch edits', async () => {
     const { session, planner, request, build, settled } = suggestionSession();
     const { promise: response, resolve } = deferred<Response>();
     request.mockImplementationOnce(() => ({ response, settled: response.then(() => {}), promote() {}, cancel() {} }));
     try {
       await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
       const [spec] = request.mock.calls[0]!;
-      expect(spec.priority).toBe('background');
+      expect(spec.priority).toBe('foreground');
       for (let i = 0; i < 5; i++) planner.add({ lat: 45.1 + i * 0.12, lon: 8.1 });
       expect(request).toHaveBeenCalledTimes(1);
       expect(spec.init!.signal!.aborted).toBe(false);
@@ -1846,17 +1925,13 @@ describe('XC route suggestions', () => {
   });
 
   it('cancels a controlled search on opt-out and never enables it from a route link', async () => {
-    const { session, button, settled, build, request, respond } = suggestionSession();
+    const { session, button, settled, build, asked, respond } = suggestionSession();
     try {
       await settled(111);
       include().click();
       await settled(120);
       button('.route-suggest-btn').click();
-      const spec = await waitFor(() => {
-        const call = request.mock.calls.find(([r]) => r.priority === 'foreground');
-        expect(call).toBeDefined();
-        return call![0];
-      });
+      const spec = await waitFor(() => asked[0] ?? expect.fail('no estimate after Suggest'));
       expect(new URL(spec.url).searchParams.get('controlled')).toBe('include');
       include().click();
       respond(Response.json({ ...openEstimate(build.manifest.buildId, 140), controlled: 'include' }));
@@ -2509,9 +2584,7 @@ describe('XC route suggestions', () => {
       off: vi.fn((ev: string, fn: () => void) => { listeners.get(ev)?.delete(fn); }),
       fitBounds: vi.fn(),
       getCenter: () => pannedToNz ? { lat: -43.985, lng: 170.465 } : { lat: 45, lng: 8 },
-      getBounds: () => ({
-        contains: ([lon]: [number, number]) => pannedToNz ? lon > 160 : lon < 20
-      }),
+      getBounds: () => pannedToNz ? viewBounds(160, -90, 200, 90) : viewBounds(-180, -90, 20, 90),
       unproject: ([x, y]: [number, number]) => {
         const pt = pannedToNz
           ? { lat: -43.985 + (y - 300) * 0.001, lng: 170.465 + (x - 200) * 0.001 }

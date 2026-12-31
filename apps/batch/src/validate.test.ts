@@ -439,7 +439,7 @@ describe('map-data single-listing verification across validateBuild and publish'
 
       // Pass 2: publish (verifyRemoteWind) lists map-data/ in 2 pages with 0 HEADs for map-data/.
       lists.length = 0; heads.length = 0;
-      await publish(store, root, manifest, { authority, now: () => now, validated, receiptsOnly: true, publishNumericWind: true });
+      await publish(store, root, manifest, { authority, now: () => now, validated, publishNumericWind: true });
       expect(lists).toEqual([mapPrefix, mapPrefix]);
       expect(heads.filter(key => key.startsWith(mapPrefix))).toEqual([]);
 
@@ -457,7 +457,7 @@ describe('map-data single-listing verification across validateBuild and publish'
         mutate();
         try {
           await expect(validateBuild(root, manifest, mask, product, { store, objects: receipts }), `validateBuild: ${defect}`).rejects.toThrow(expectedError);
-          await expect(publish(store, root, manifest, { authority, now: () => now, validated, receiptsOnly: true, publishNumericWind: true }), `publish: ${defect}`).rejects.toThrow(expectedError);
+          await expect(publish(store, root, manifest, { authority, now: () => now, validated, publishNumericWind: true }), `publish: ${defect}`).rejects.toThrow(expectedError);
         } finally {
           restore();
         }

@@ -29,6 +29,8 @@ export interface ForecastRequestSpec {
   initialReserveBytes?: number;
   init?: RequestInit;
   responseLease?: { budget: PreparationBudget; lease: PreparationLease };
+  /** Runs once, when the request leaves the queue for the network. A transport that wraps `request` passes it on. */
+  onStart?: () => void;
 }
 
 export interface ForecastRequestHandle {
@@ -93,7 +95,7 @@ export function createForecastRequestScheduler(options: SchedulerOptions = {}) {
         if (!responseLease) throw new ForecastCapacityError('configuration', 'Invalid forecast response lease');
       }
       return schedule(spec.url, { ...spec.init },
-        { foreground: spec.priority === 'foreground', preferBackground: spec.preferBackground, maxResponseBytes: spec.maxResponseBytes, exactResponseBytes: spec.exactResponseBytes, initialReserveBytes: spec.initialReserveBytes, responseLease });
+        { foreground: spec.priority === 'foreground', preferBackground: spec.preferBackground, maxResponseBytes: spec.maxResponseBytes, exactResponseBytes: spec.exactResponseBytes, initialReserveBytes: spec.initialReserveBytes, responseLease, onStart: spec.onStart });
     }
   };
 }
@@ -152,7 +154,7 @@ function createScheduler(options: SchedulerOptions) {
     }
   }
 
-  function schedule(input: Parameters<typeof fetch>[0], init: RequestInit & { priority?: string } | undefined, spec?: { foreground: boolean; preferBackground?: boolean; maxResponseBytes: number; exactResponseBytes?: number; initialReserveBytes?: number; responseLease?: PreparationLease }): ForecastRequestHandle {
+  function schedule(input: Parameters<typeof fetch>[0], init: RequestInit & { priority?: string } | undefined, spec?: { foreground: boolean; preferBackground?: boolean; maxResponseBytes: number; exactResponseBytes?: number; initialReserveBytes?: number; responseLease?: PreparationLease; onStart?: () => void }): ForecastRequestHandle {
     const signal = init?.signal === undefined && input instanceof Request ? input.signal : init?.signal;
     let settleResponse!: () => void, resolveResponse!: (value: Response) => void, rejectResponse!: (reason: unknown) => void;
     const settled = new Promise<void>(resolve => { settleResponse = resolve; });
@@ -234,6 +236,7 @@ function createScheduler(options: SchedulerOptions) {
       charge(taskReserve);
       void (async () => {
         try {
+          spec?.onStart?.();
           const request = { ...init, signal: controller.signal };
           if (spec || init?.priority === 'low') request.priority = foreground ? 'high' : 'low';
           const fetched = await fetchImpl(input, request);

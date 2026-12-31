@@ -43,6 +43,10 @@ async function waitFrames(page: Page) {
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 }
 
+const WINDGRAM = '.launch-wg-panel .wg-drawing', METEOGRAM = '.av-windgram-meteogram svg.windgram', SOUNDING = '.launch-sounding-host .wg-drawing';
+/** The height of the values above a chart: that of the launch until one is picked. */
+const heightOn = (page: Page, chart: 'wg' | 'snd') => page.locator(`.launch-${chart}-panel .values b`).innerText();
+
 /** Real CDP touch checks on `.launch-page` charts (#1035): vertical scroll, sideways scrub, tap, and 1d/3d pinch. */
 async function checkLaunchTouch(page: Page) {
   const cdp = await page.context().newCDPSession(page);
@@ -59,65 +63,58 @@ async function checkLaunchTouch(page: Page) {
       return box;
     };
 
-    // 1. Vertical swipe starting on Windgram scrolls .launch-page without pinning the cursor.
+    // 1. Vertical swipe starting on Windgram scrolls .launch-page without picking a height.
     await page.keyboard.press('Escape');
-    const wgBox = await centerInView('.av-windgram-host svg.windgram');
+    const wgBox = await centerInView(WINDGRAM);
+    const launchHeight = await heightOn(page, 'wg');
     const wgScrollBefore = await scrollTop();
     await touchDrag(cdp, wgBox.x + wgBox.width * 0.5, wgBox.y + wgBox.height * 0.7, wgBox.x + wgBox.width * 0.5, wgBox.y + wgBox.height * 0.2);
     await waitFrames(page);
     assert.ok(await scrollTop() > wgScrollBefore + 20, `vertical swipe on Windgram did not scroll .launch-page (${wgScrollBefore} -> ${await scrollTop()})`);
-    assert.equal(await page.locator('.av-windgram-host [data-windgram-cursor]').getAttribute('visibility'), 'hidden');
+    assert.equal(await heightOn(page, 'wg'), launchHeight, 'vertical swipe on Windgram picked a height');
 
     // 2. Vertical swipe starting on Meteogram scrolls .launch-page.
-    const mgBox = await centerInView('.av-windgram-meteogram svg.windgram');
+    const mgBox = await centerInView(METEOGRAM);
     const mgScrollBefore = await scrollTop();
     await touchDrag(cdp, mgBox.x + mgBox.width * 0.5, mgBox.y + mgBox.height * 0.7, mgBox.x + mgBox.width * 0.5, mgBox.y + mgBox.height * 0.2);
     await waitFrames(page);
     assert.ok(await scrollTop() > mgScrollBefore + 20, `vertical swipe on Meteogram did not scroll .launch-page (${mgScrollBefore} -> ${await scrollTop()})`);
 
-    // 3. Tap on Sounding shows its reading; vertical swipe over Sounding scrolls .launch-page and leaves reading unchanged.
-    const sndBox = await centerInView('.launch-sounding-host svg.windgram');
-    const sndRead = page.locator('.launch-sounding-read');
-    const sndCursor = page.locator('.launch-sounding-host [data-sounding-cursor]');
-    const sndBeforeTap = await sndCursor.getAttribute('transform');
+    // 3. Tap on Sounding picks a height for both charts; vertical swipe over Sounding scrolls .launch-page and keeps it.
+    const sndBox = await centerInView(SOUNDING);
     await touchTap(cdp, sndBox.x + sndBox.width * 0.5, sndBox.y + sndBox.height * 0.28);
     await waitFrames(page);
-    const sndAfterTap = await sndCursor.getAttribute('transform');
-    const sndReadAfterTap = await sndRead.textContent();
-    assert.notEqual(sndAfterTap, sndBeforeTap, 'tap on Sounding did not move cursor');
-    assert.ok(sndReadAfterTap && sndReadAfterTap.trim().length > 0, 'tap on Sounding showed empty reading');
+    const picked = await heightOn(page, 'snd');
+    assert.notEqual(picked, launchHeight, 'tap on Sounding did not pick a height');
+    assert.equal(await heightOn(page, 'wg'), picked, 'Windgram and Sounding show different heights');
 
     const sndScrollBefore = await scrollTop();
     await touchDrag(cdp, sndBox.x + sndBox.width * 0.5, sndBox.y + sndBox.height * 0.25, sndBox.x + sndBox.width * 0.5, sndBox.y + sndBox.height * 0.75);
     await waitFrames(page);
     assert.ok(await scrollTop() < sndScrollBefore - 20, `vertical swipe on Sounding did not scroll .launch-page (${sndScrollBefore} -> ${await scrollTop()})`);
-    assert.equal(await sndCursor.getAttribute('transform'), sndAfterTap, 'vertical swipe over Sounding moved cursor');
-    assert.equal(await sndRead.textContent(), sndReadAfterTap, 'vertical swipe over Sounding changed reading');
+    assert.equal(await heightOn(page, 'snd'), picked, 'vertical swipe over Sounding changed its height');
 
-    // 4. Sideways drag on Windgram moves the hour; tap pins a height.
+    // 4. Sideways drag on Windgram moves the hour; tap picks a height, Escape goes back to the launch.
     await page.getByRole('slider', { name: 'Hour' }).press('Home');
     await waitFrames(page);
-    const wgBox2 = await centerInView('.av-windgram-host svg.windgram');
+    const wgBox2 = await centerInView(WINDGRAM);
     const hourBefore = await page.locator('.launch-dock-hour').innerText();
-    const selBox = await page.locator('.av-windgram-host [data-selected-hour]').boundingBox();
-    assert.ok(selBox, 'missing [data-selected-hour] box');
-    const startX = selBox.x + selBox.width / 2;
-    const targetX = Math.min(wgBox2.x + wgBox2.width - 16, startX + Math.max(selBox.width * 2, 60));
-    await touchDrag(cdp, startX, wgBox2.y + wgBox2.height * 0.5, targetX, wgBox2.y + wgBox2.height * 0.5);
+    const middle = wgBox2.y + wgBox2.height * 0.5;
+    await touchDrag(cdp, wgBox2.x + wgBox2.width * 0.4, middle, wgBox2.x + wgBox2.width * 0.7, middle);
     await waitFrames(page);
     assert.notEqual(await page.locator('.launch-dock-hour').innerText(), hourBefore, 'sideways drag on Windgram did not change hour');
 
-    await page.locator('.av-windgram-host').press('Escape');
-    assert.equal(await page.locator('.av-windgram-host [data-windgram-cursor]').getAttribute('visibility'), 'hidden');
-    await touchTap(cdp, startX, wgBox2.y + wgBox2.height * 0.45);
+    await page.locator('.launch-wg-panel .launch-chart-host').press('Escape');
+    assert.equal(await heightOn(page, 'wg'), launchHeight, 'Escape did not go back to the height of the launch');
+    await touchTap(cdp, wgBox2.x + wgBox2.width * 0.5, wgBox2.y + wgBox2.height * 0.3);
     await waitFrames(page);
-    assert.equal(await page.locator('.av-windgram-host [data-windgram-cursor]').getAttribute('visibility'), 'visible', 'tap on Windgram did not pin height');
+    assert.notEqual(await heightOn(page, 'wg'), launchHeight, 'tap on Windgram did not pick a height');
 
     // 5. Two-finger spread/pinch on Windgram switches 1d/3d.
     const btn1d = page.locator('[aria-label="Forecast span"] button', { hasText: '1d' });
     const btn3d = page.locator('[aria-label="Forecast span"] button', { hasText: '3d' });
-    if (await page.locator('.av-windgram-host [data-windgram-day]').count() > 0) {
-      const wgBox3 = await centerInView('.av-windgram-host svg.windgram');
+    if (await page.locator('.launch-wg-panel .wg-day').count() > 0) {
+      const wgBox3 = await centerInView(WINDGRAM);
       await touchPinch(cdp, wgBox3.x + wgBox3.width * 0.5, wgBox3.y + wgBox3.height * 0.5, 25, 110);
       await page.waitForFunction(() => document.querySelector('[aria-label="Forecast span"] button[aria-pressed="true"]')?.textContent === '1d');
       assert.equal(await btn1d.getAttribute('aria-pressed'), 'true');
@@ -125,14 +122,14 @@ async function checkLaunchTouch(page: Page) {
       await btn1d.click();
       await waitFrames(page);
     }
-    const wgBox4 = await centerInView('.av-windgram-host svg.windgram');
+    const wgBox4 = await centerInView(WINDGRAM);
     await touchPinch(cdp, wgBox4.x + wgBox4.width * 0.5, wgBox4.y + wgBox4.height * 0.5, 110, 25);
     await page.waitForFunction(() => document.querySelector('[aria-label="Forecast span"] button[aria-pressed="true"]')?.textContent === '3d');
     assert.equal(await btn3d.getAttribute('aria-pressed'), 'true');
 
     await waitFrames(page);
-    if (await page.locator('.av-windgram-host [data-windgram-day]').count() > 0) {
-      const wgBox5 = await centerInView('.av-windgram-host svg.windgram');
+    if (await page.locator('.launch-wg-panel .wg-day').count() > 0) {
+      const wgBox5 = await centerInView(WINDGRAM);
       await touchPinch(cdp, wgBox5.x + wgBox5.width * 0.5, wgBox5.y + wgBox5.height * 0.5, 25, 110);
       await page.waitForFunction(() => document.querySelector('[aria-label="Forecast span"] button[aria-pressed="true"]')?.textContent === '1d');
       assert.equal(await btn1d.getAttribute('aria-pressed'), 'true');
@@ -145,33 +142,34 @@ async function checkLaunchTouch(page: Page) {
 async function forecast(page: Page) {
   const slider = page.getByRole('slider', { name: 'Hour' });
   const days = page.locator('.launch-day-btn');
-  const windgram = page.locator('.av-windgram-host [data-selected-hour]');
+  // One day has a chip on its selected hour.
+  const chip = page.locator('.launch-wg-panel .time-chip'), drawing = page.locator('.launch-wg-panel .sky-days').first();
   await days.nth(1).waitFor();
   await days.first().click();
   await page.locator('.launch-dock-track [aria-valuemax="1"]').waitFor();
-  await windgram.waitFor();
+  await chip.waitFor();
   await targets(page);
 
   const hour = async () => {
     const stamp = await page.locator('.launch-dock-hour').innerText();
     assert.equal(await slider.getAttribute('aria-valuetext'), stamp.split(' ')[1]);
     await page.locator('.wg-mg-pill-label').filter({ hasText: stamp }).waitFor();
-    await page.getByRole('img', { name: `Sounding, ${stamp}`, exact: true }).waitFor();
+    await page.locator('.launch-sounding-hour').filter({ hasText: stamp }).waitFor();
     return stamp;
   };
   await slider.press('Home');
   const first = await hour();
-  const x = await windgram.getAttribute('x');
+  const x = await chip.getAttribute('x');
   assert.ok(x);
   if (await page.evaluate(() => navigator.maxTouchPoints)) await slider.locator('[data-selected] + .point-day-cell').tap();
   else await slider.press('ArrowRight');
   const second = await hour();
   assert.notEqual(second, first);
-  await page.locator(`.av-windgram-host [data-selected-hour]:not([x="${x}"])`).waitFor();
-  const previous = await windgram.elementHandle();
+  await page.locator(`.launch-wg-panel .time-chip:not([x="${x}"])`).waitFor();
+  const previous = await drawing.innerHTML();
   await days.nth(1).click();
-  await page.waitForFunction(node => !node.isConnected, previous);
-  await windgram.waitFor();
+  await page.waitForFunction(art => document.querySelector('.launch-wg-panel .sky-days')!.innerHTML !== art, previous);
+  await chip.waitFor();
   assert.equal(await days.nth(1).getAttribute('aria-pressed'), 'true');
   assert.notEqual((await hour()).split(' ')[0], second.split(' ')[0]);
 

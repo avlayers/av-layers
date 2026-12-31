@@ -1,13 +1,9 @@
 # Monthly cost allocation
 
-Replay [#1032](https://github.com/avlayers/av-layers/issues/1032) on a synthetic February 2026 in USD.
+A replay of [#1032](https://github.com/avlayers/av-layers/issues/1032) on a synthetic February 2026 in USD.
 
-```sh
-pnpm test scripts/cost-study.test.ts
-```
-
-The fixture reconciles 28 final days per provider against independent usage and
-total controls. Raising the AWS usage control by one cent rejects the month.
+The fixture reconciled 28 final days per provider against independent usage and
+total controls. Raising the AWS usage control by one cent rejected the month.
 
 | Source | Usage or fixed | Credit | Refund | Tax | Total |
 |---|---:|---:|---:|---:|---:|

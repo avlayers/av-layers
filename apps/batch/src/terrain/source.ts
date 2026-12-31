@@ -3,7 +3,7 @@ import { ASSET_MAX_BYTES, TERRAIN_SOURCE, terrainInventorySchema, type TerrainCa
 import { sha256 } from '../local-file.js';
 import pRetry from 'p-retry';
 import { readBoundedBody } from '../http-body.js';
-import { retriable } from '../retriable.js';
+import { retriable, retryableHttpStatus, RetryableHttpError, waitRetryAfter } from '../retriable.js';
 
 const SOURCE_ORIGIN = 'https://copernicus-dem-90m.s3.amazonaws.com';
 export const INVENTORY_MAX_BYTES = 4 * 1024 * 1024;
@@ -61,7 +61,8 @@ async function fetchBytes(url: string, limit: number, { fetch: request = globalT
       const response = await request(url, { signal: combined, headers: { 'accept-encoding': 'identity' }, redirect: 'error' });
       if (response.status !== 200) {
         await response.body?.cancel();
-        throw new SourceResponseError(`Terrain source returned HTTP ${response.status}: ${url}`, response.status === 429 || response.status >= 500);
+        const message = `Terrain source returned HTTP ${response.status}: ${url}`;
+        throw retryableHttpStatus(response.status) ? new RetryableHttpError(message, response) : new SourceResponseError(message, false);
       }
       const bytes = await readBoundedBody(response, limit, reason => reason === 'oversized'
         ? new SourceResponseError(`Terrain source exceeds byte budget: ${url}`, false)
@@ -70,5 +71,5 @@ async function fetchBytes(url: string, limit: number, { fetch: request = globalT
       if (declared !== null && Number(declared) !== bytes.length) throw new SourceResponseError(`Terrain source response length mismatch: ${url}`, true);
       return bytes;
     } catch (error) { throw retriable(error); }
-  }, { retries: 2, minTimeout: 500, signal, shouldRetry: ({ error }) => !(error instanceof SourceResponseError) || error.retryable });
+  }, { retries: 2, minTimeout: 500, signal, onFailedAttempt: context => waitRetryAfter(context, { signal }), shouldRetry: ({ error }) => !(error instanceof SourceResponseError) || error.retryable });
 }

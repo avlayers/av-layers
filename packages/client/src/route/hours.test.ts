@@ -944,8 +944,8 @@ describe('route start hours', () => {
     const baseColumn = {
       daylight: false, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 2500, thermalVelocityMps: wStar,
       effectiveCloudLimitM: 2500, surfaceLclM: 2500, mixedLayerLclM: 2700, saturatedLayerM: 0, thermalTopRhPercent: 45,
-      surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
-      nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 10
+      surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, lowWindMps: 3,
+      nearWindMps: 2, clearWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 10
     };
 
     const nightRating = finishStarRating(rateStarColumn(baseColumn, model), 0, 0);

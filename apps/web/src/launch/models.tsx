@@ -16,6 +16,8 @@ import {
   type Assessment
 } from '@av/state';
 import { Blank, Svg } from '@av/ui';
+import { EDGE, GUTTER, scaleOf } from '@av/charts';
+import { viewOf } from '../paint/view.ts';
 import { NOTHING } from '../map/layers.ts';
 import {
   chart,
@@ -29,8 +31,6 @@ import {
   windScale,
   type Hours
 } from '../paint/chart.ts';
-import { EDGE, GUTTER } from '../paint/sheet.ts';
-import { scaleOf } from '../paint/sky/index.ts';
 import { familyOf } from '../parts/ModelName.tsx';
 import { ModelRows } from '../parts/ModelRows.tsx';
 import { meteoblue, windy } from '../places/elsewhere.ts';
@@ -102,7 +102,7 @@ const LIFT = 'Top of lift in each forecast';
 const LIFT_H = 118;
 const GROUND_H = 4;
 function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
-  const { lo, hi } = scaleOf(spot);
+  const { lo, hi } = scaleOf(viewOf(spot));
   const y = (z: number): number => LIFT_H - GROUND_H - ((z - lo) / (hi - lo)) * (LIFT_H - 10);
   const topOf = ({ facts }: Assessment): number | null => {
     if (!facts || facts.climb === null) return null;

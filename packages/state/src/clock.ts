@@ -1,9 +1,8 @@
 /** The clock of the open place or of the centre of the map, and times as text. */
-import { dayName, type Clock } from '@av/feed';
+import { dayName, lightHours, type Clock } from '@av/feed';
 import type { LatLon } from '@av/pilot';
 import { dataVersion, feed, invalidate } from './feed.ts';
 import { format } from './format.ts';
-import { lightHours } from './light.ts';
 import { clockPlace, pickupPlan, S, type LinkedMoment } from './state.ts';
 import {
   dayHours,
@@ -74,16 +73,26 @@ function correctHour(checkPickup: boolean): boolean {
   showMoment(linked);
   return isShowable(linked);
 }
-/** Keeps the shown moment after midnight, in another time zone and with other hours. A day that is over is replaced by today. */
-function keepMoment(before: Clock, after: Clock): void {
-  const t = after.t(before.ms(S.t));
-  const day = S.t >= 0 ? Math.max(0, dayOf(t)) : dayOf(t);
+/** The time of a moment by another clock. A day that is over is replaced by today. */
+function moved(t: number, before: Clock, after: Clock): number {
+  const there = after.t(before.ms(t));
+  const day = t >= 0 ? Math.max(0, dayOf(there)) : dayOf(there);
   /* only a route starts between two full hours */
-  const hour = Number.isInteger(S.t) ? Math.floor(hourOf(t)) : hourOf(t);
+  return day * 24 + (Number.isInteger(t) ? Math.floor(hourOf(there)) : hourOf(there));
+}
+/**
+ * Keeps the shown moment and those of the panes below after midnight, in another time zone and with other hours. The hours belong to the
+ * open pane, so only its time is held to them.
+ */
+function keepMoment(before: Clock, after: Clock): void {
+  const t = moved(S.t, before, after);
   const { linked } = S;
   const isLinked = linked?.t === S.t;
-  S.t = day * 24 + heldToDay(hour);
+  S.t = dayOf(t) * 24 + heldToDay(hourOf(t));
   if (isLinked) S.linked = { ...linked, t: S.t };
+  S.paneHistory = S.paneHistory.map(opener =>
+    opener.t === null ? opener : { ...opener, t: moved(opener.t, before, after) }
+  );
 }
 
 export const nowT = (): number => clockNow().now;

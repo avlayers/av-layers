@@ -26,6 +26,7 @@ const SHEETS = [
   'apps/web/src/styles',
   'apps/web/src/relief',
   'packages/sky',
+  'packages/charts',
   'packages/ui/src/styles',
   'packages/route3d/src'
 ].flatMap(folder => filesIn(folder, /\.css$/));
@@ -59,6 +60,7 @@ it('defines each class in one stylesheet', () => {
 const SOURCES = [
   'apps/web/src',
   'packages/sky/src',
+  'packages/charts/src',
   'packages/ui/src',
   'packages/map/src',
   'packages/route3d/src'

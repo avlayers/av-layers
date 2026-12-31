@@ -348,6 +348,9 @@ importers:
 
   apps/preview:
     dependencies:
+      '@av/charts':
+        specifier: workspace:*
+        version: link:../../packages/charts
       '@av/client':
         specifier: workspace:*
         version: link:../../packages/client
@@ -442,6 +445,9 @@ importers:
       '@av/air':
         specifier: workspace:*
         version: link:../../packages/air
+      '@av/charts':
+        specifier: workspace:*
+        version: link:../../packages/charts
       '@av/client':
         specifier: workspace:*
         version: link:../../packages/client
@@ -524,6 +530,34 @@ importers:
       '@av/thermodynamics':
         specifier: workspace:*
         version: link:../thermodynamics
+    devDependencies:
+      '@av/solar':
+        specifier: workspace:*
+        version: link:../solar
+
+  packages/charts:
+    dependencies:
+      '@av/air':
+        specifier: workspace:*
+        version: link:../air
+      '@av/feed':
+        specifier: workspace:*
+        version: link:../feed
+      '@av/pilot':
+        specifier: workspace:*
+        version: link:../pilot
+      '@av/sky':
+        specifier: workspace:*
+        version: link:../sky
+      '@av/tokens':
+        specifier: workspace:*
+        version: link:../tokens
+      '@av/ui':
+        specifier: workspace:*
+        version: link:../ui
+      preact:
+        specifier: 10.29.8
+        version: 10.29.8(preact-render-to-string@6.8.3)
 
   packages/client:
     dependencies:
@@ -807,12 +841,27 @@ importers:
 
   packages/windgram:
     dependencies:
+      '@av/air':
+        specifier: workspace:*
+        version: link:../air
+      '@av/charts':
+        specifier: workspace:*
+        version: link:../charts
       '@av/client':
         specifier: workspace:*
         version: link:../client
       '@av/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@av/feed':
+        specifier: workspace:*
+        version: link:../feed
+      '@av/pilot':
+        specifier: workspace:*
+        version: link:../pilot
+      '@av/sky':
+        specifier: workspace:*
+        version: link:../sky
       '@av/soaring':
         specifier: workspace:*
         version: link:../soaring
@@ -822,9 +871,18 @@ importers:
       '@av/thermodynamics':
         specifier: workspace:*
         version: link:../thermodynamics
+      '@av/tokens':
+        specifier: workspace:*
+        version: link:../tokens
+      '@av/ui':
+        specifier: workspace:*
+        version: link:../ui
       d3-contour:
         specifier: 4.0.2
         version: 4.0.2
+      preact:
+        specifier: 10.29.8
+        version: 10.29.8(preact-render-to-string@6.8.3)
     devDependencies:
       '@types/d3-contour':
         specifier: 3.0.6

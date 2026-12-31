@@ -140,6 +140,7 @@ jobs:
             output/plan.json
             output/source/objects/*_HGT_Sfc_*.grib2
             output/source/objects/*_constants_*
+            output/source/objects/*-PT000H00M.grib2
             output/shard-credentials.json
             output/plan-metrics.json
             output/coverage/

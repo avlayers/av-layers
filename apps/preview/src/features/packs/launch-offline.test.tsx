@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Signal } from '@preact/signals';
 import { Window } from 'happy-dom';
@@ -212,5 +213,18 @@ describe('LaunchDownload iOS Safari tab keep warning', () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(nonIos.host.querySelector('[role="status"]')).toBeNull();
     expect(nonIos.host.querySelector('[role="note"]')).toBeNull();
+  });
+});
+
+describe('savedLaunch', () => {
+  afterEach(async () => { await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
+
+  it('finds a launch saved under an older site catalogue by its named link', async () => {
+    const [{ openPackStore }, { savedLaunch }] = await Promise.all([import('@av/packs/store'), import('./launch-offline')]);
+    const db = await openPackStore();
+    await db.put('packs', { ...SAMPLE_PACK, launch: { slug: 'interlaken', version: 'older', site: SITE } });
+    db.close();
+    expect(await savedLaunch('Interlaken')).toEqual(SITE);
+    expect(await savedLaunch('elsewhere')).toBeNull();
   });
 });

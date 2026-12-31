@@ -61,7 +61,8 @@ vi.mock('../features/map/map-controller', () => ({
   maplibregl: { GPUInitializationError: class extends Error {} }
 }));
 vi.mock('../features/lift-map/lift-map-overlay', () => ({ LiftMapOverlay: class { constructor(_map: unknown, kinds: { source: unknown }[], onState: (state: OverlayState) => void, options: typeof mocks.liftOptions) { mocks.liftState = onState; mocks.liftKinds = kinds; mocks.liftOptions = options; } get deviceUnavailable() { return mocks.liftDevice; } get retryable() { return mocks.liftRetryable; } draws(layer: string) { return layer.startsWith('usable-lift'); } groupFor(layer: string) { return layer.startsWith('usable-lift') ? 'lift' : null; } unavailable(build: { manifest: { mapData?: unknown } }) { return mocks.liftUnavailable || !build.manifest.mapData; } hold() {} retry() { mocks.liftRetry(); } select(...args: unknown[]) { mocks.liftSelect(...args); } update(view: unknown) { mocks.liftUpdate(view); } isPrepared() { return false; } prepare() {} preferPreviewFrames() {} drawPreview() { return 'pending'; } refresh() {} setOpacity() {} setTheme() {} relievePressure() { return false; } clear() { mocks.liftClear(); } destroy() {} } }));
-vi.mock('../features/lift-map/convergence-lines-channel', async original => ({ ...await original<object>(), ConvergenceLinesChannel: class { follow() {} update() {} preferFrames() {} clear() {} destroy() {} } }));
+const convergenceRetry = vi.hoisted(() => vi.fn());
+vi.mock('../features/lift-map/convergence-lines-channel', async original => ({ ...await original<object>(), ConvergenceLinesChannel: class { follow() {} update() {} preferFrames() {} clear() {} destroy() {} retry(once?: boolean) { convergenceRetry(once); } } }));
 let reportSky: (status: SkyStatus) => void;
 const skyPrefer = vi.fn();
 vi.mock('../features/sky/sky-composite', () => ({ SkyComposite: class {
@@ -71,12 +72,22 @@ vi.mock('../features/sky/sky-composite', () => ({ SkyComposite: class {
   retry() { mocks.skyRetry(); }
   update(view: unknown) { mocks.skyUpdate(view); } preferFrames = skyPrefer; relievePressure() { return false; } clear() { mocks.liftClear(); } destroy() {}
 } }));
+const starsRetry = vi.hoisted(() => vi.fn());
+vi.mock('./clock-stars', async original => {
+  const actual = await original<typeof import('./clock-stars')>();
+  return { ...actual, createClockStars: (options: Parameters<typeof actual.createClockStars>[0]) => {
+    const stars = actual.createClockStars(options);
+    return { ...stars, retry(once?: boolean) { starsRetry(once); stars.retry(once); } };
+  } };
+});
+const sitesRetry = vi.hoisted(() => vi.fn());
 vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
   // A launch at 42.5001, -98.2502 that snaps clicks within 0.01° at z8 and above.
   snap(at: { lat: number; lon: number }, zoom: number) { return zoom >= 8 && Math.abs(at.lat - 42.5) < 0.01 ? { lat: 42.5001, lon: -98.2502 } : null; }
   want(at: unknown) { mocks.siteWanted = at; }
   setSaved() {}
   update() {} clear() {} destroy() {} refit() {}
+  retry(once?: boolean) { sitesRetry(once); }
 } }));
 vi.mock('../features/sites/site-catalog', async original => ({ ...await original<object>(), SiteCatalog: class {
   private saved: Array<{ name: string; lat: number; lon: number; own?: true; wind?: number }> = [];
@@ -864,9 +875,9 @@ it('loads the search index for a launch opened from the map, and redraws the Win
   map.zoom = 10;
   map.fire('click', { lngLat: { lat: 42.5, lng: -98.25 } });
   await until(() => expect(mocks.point?.current).toBeTruthy());
-  expect(mocks.pointOptions!.getLaunchM?.()).toBeUndefined();
+  expect(mocks.pointOptions!.getLaunch?.()?.altitude).toBeUndefined();
   mocks.pointOptions!.publish.open((mocks.point!.current as { point: { lat: number; lon: number } }).point);
-  await until(() => expect(mocks.pointOptions!.getLaunchM?.()).toBe(1950));
+  await until(() => expect(mocks.pointOptions!.getLaunch?.()?.altitude).toBe(1950));
   expect([mocks.worldLoads, mocks.windgramRedraws]).toEqual([1, 1]);
 });
 
@@ -1422,7 +1433,7 @@ it.each(['map', 'route'])('records the launch picked from the %s while a restore
   const options: Parameters<typeof createPreviewApp>[0] = source === 'route' ? { routePlanner: async () => ({
     createRouteSession(_ctx, _ops, deps) {
       openRoutePoint = deps.openPoint;
-      return { toggle: () => deps.opened(true), fromPoint() {}, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), suspend() { deps.opened(false); return undefined; }, restore: encoded => deps.opened(encoded !== null) };
+      return { toggle: () => deps.opened(true), fromPoint() {}, forget() {}, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), suspend() { deps.opened(false); return undefined; }, restore: encoded => deps.opened(encoded !== null) };
     }
   }) } : undefined;
   const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, options);
@@ -1536,7 +1547,7 @@ it('triggers startup pack auto-sync and install offer on a route deep link', asy
     const restored = vi.fn();
     await harness(true, '?model=auto&field=0&wind=1&route=????', false, {
       routePlanner: async () => ({
-        createRouteSession: () => ({ toggle() {}, fromPoint() {}, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), suspend: () => undefined, restore: restored })
+        createRouteSession: () => ({ toggle() {}, fromPoint() {}, forget() {}, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), suspend: () => undefined, restore: restored })
       })
     }, { installHost: true, packsSupported: true, stored: { 'av.route.offline': '????', 'av.packs.network': 'any' } });
     await vi.advanceTimersByTimeAsync(0);
@@ -1732,6 +1743,42 @@ it('retries once on the next live 2xx API response, ignoring device cache and av
     await vi.advanceTimersByTimeAsync(60_000);
     expect(mocks.liftRetry).toHaveBeenCalledTimes(1);
   } finally { vi.useRealTimers(); }
+});
+
+it('asks the Clock stars again when the link returns and on a live API answer (#2003)', async () => {
+  const { createServices } = await import('./services');
+  const services = createServices();
+  await harness(false, undefined, true, { services });
+  starsRetry.mockClear();
+  window.dispatchEvent(new Event('online'));
+  expect(starsRetry).toHaveBeenCalledWith(undefined);
+  vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 200 }));
+  await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+  expect(starsRetry).toHaveBeenLastCalledWith(true);
+});
+
+it('asks the launches again when the link returns and on a live API answer (#2002)', async () => {
+  const { createServices } = await import('./services');
+  const services = createServices();
+  await harness(false, undefined, true, { services });
+  sitesRetry.mockClear();
+  window.dispatchEvent(new Event('online'));
+  expect(sitesRetry).toHaveBeenCalledWith(undefined);
+  vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 200 }));
+  await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+  expect(sitesRetry).toHaveBeenLastCalledWith(true);
+});
+
+it('asks the convergence lines again when the link returns and on a live API answer (#2000)', async () => {
+  const { createServices } = await import('./services');
+  const services = createServices();
+  await harness(false, undefined, true, { services });
+  convergenceRetry.mockClear();
+  window.dispatchEvent(new Event('online'));
+  expect(convergenceRetry).toHaveBeenCalledWith(undefined);
+  vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 200 }));
+  await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+  expect(convergenceRetry).toHaveBeenLastCalledWith(true);
 });
 
 it('skips automatic retries while hidden, offline, disposed, or when the failure is not retryable', async () => {

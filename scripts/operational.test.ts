@@ -2,10 +2,13 @@
 import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { useTempDirs } from '~tests/temp-dirs.js';
-import { join } from 'node:path';
+import { join, matchesGlob } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import { DEFAULT_MODEL } from '@av/contracts/models';
+import { DEFAULT_MODEL, getProduct } from '@av/contracts/models';
+import { splitGribCachePath } from '../apps/batch/src/split-grib/acquire.js';
+import { splitGribFieldUrl } from '../apps/batch/src/split-grib/fields.js';
+import { splitSource } from '../apps/batch/src/split-grib/source.js';
 import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
 
 const temp = useTempDirs();
@@ -154,9 +157,10 @@ describe('declarative workflows', () => {
     expect(readFileSync(new URL('../docs/operations.md', import.meta.url), 'utf8')).toContain(`From ${autoPublishFrom} it publishes them itself.`);
     expect(record(record(record(airspaceFile.on).workflow_dispatch).inputs)['accept-shrink']).toMatchObject({ type: 'boolean', default: false });
     const airspace = steps(record(airspaceFile.jobs).refresh);
-    const releaseRun = String(airspace.find(step => step.name === 'Release')?.run);
-    expect(releaseRun).toContain('node --import tsx scripts/airspace-release.ts manifest');
-    expect(releaseRun).toContain('manifest-v$format.json');
+    const manifestRun = String(airspace.find(step => step.name === 'Write the release manifest')?.run);
+    expect(manifestRun).toContain('node --import tsx scripts/airspace-release.ts manifest');
+    expect(manifestRun).toContain('manifest-v$format.json');
+    expect(String(airspace.find(step => step.name === 'Release')?.run)).toContain('manifest-v$format.json');
     const deploy = steps(record(workflow('deploy.yml').jobs).deploy);
     expect(deploy.find(step => step.name === 'Fetch airspace')?.run).toContain('scripts/airspace-release.ts fetch');
   });
@@ -200,6 +204,16 @@ describe('declarative workflows', () => {
     for (const [name, file] of workflows) {
       const scopes = [file.env, ...Object.values(record(file.jobs)).map(job => record(job).env)];
       for (const env of scopes) for (const [key, value] of Object.entries(env ? record(env) : {})) expect(String(value), `${name} ${key}`).not.toMatch(/secrets\s*[.[]/);
+    }
+  });
+
+  it('keeps a token with write access out of the env of every job that installs packages', () => {
+    // Unset permissions get the repository default, which may write.
+    const writes = (permissions: unknown) => permissions === undefined || permissions === 'write-all' || (!!permissions && typeof permissions === 'object' && Object.values(permissions).includes('write'));
+    for (const [name, file] of workflows) for (const [id, value] of Object.entries(record(file.jobs))) {
+      const job = record(value);
+      if (!job.steps || !writes(job.permissions ?? file.permissions) || !steps(job).some(step => step.uses === './.github/actions/setup')) continue;
+      for (const [key, token] of Object.entries({ ...record(file.env ?? {}), ...record(job.env ?? {}) })) expect(String(token), `${name} ${id} ${key}`).not.toMatch(/github\.token/);
     }
   });
 
@@ -278,6 +292,19 @@ describe('declarative workflows', () => {
     }
     expect(archiveRun.environment).toBe('${{ matrix.environment }}');
     expect(record(archiveRun.concurrency)).toEqual({ group: 'forecast-archive-${{ matrix.environment }}', 'cancel-in-progress': false });
+  });
+
+  it('carries every constant the plan stages to the shards in the plan artifact', () => {
+    const plan = steps(record(workflow('forecast-model.yml').jobs).prepare).find(step => step.name === 'Share immutable build plan')!;
+    const paths = String(record(plan.with).path).split('\n').map(line => line.trim()).filter(Boolean);
+    const cycle = '2026-12-31T00:00:00Z';
+    for (const model of ['hrdps', 'icon', 'icon-eu', 'icon-ch1', 'icon-ch2']) {
+      const source = splitSource(getProduct(model)!), native = source.upstream.nativeGrid;
+      const urls = [splitGribFieldUrl(source, source.fields.staticTerrain, cycle, { hour: 0 }),
+        ...native ? [native.latitude.field, native.longitude.field].map(field => splitGribFieldUrl(source, field, cycle, { hour: 0 })) : [],
+        ...source.fields.halfLevelHeight ? source.halfLevels.map(level => splitGribFieldUrl(source, source.fields.halfLevelHeight!, cycle, { level })) : []];
+      for (const url of urls) expect(paths.some(path => matchesGlob(splitGribCachePath('output/source', url), path)), `${model} ${url}`).toBe(true);
+    }
   });
 
   it('runs plan, shards and publish at the served commit when it is on main and its forecast YAML matches HEAD', async () => {

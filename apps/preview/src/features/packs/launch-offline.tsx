@@ -19,7 +19,7 @@ export async function savedLaunch(slug: string): Promise<Site | null> {
     const spot = parseSpotSlug(slug);
     for (const pack of await db.getAll('packs')) {
       const detail = pack.launch;
-      if (detail && (spot ? pointKey(spot) === pointKey(detail.site) : detail.version === SITE_TILES.version && detail.slug === slug.toLowerCase())) return detail.site;
+      if (detail && (spot ? pointKey(spot) === pointKey(detail.site) : detail.slug === slug.toLowerCase())) return detail.site;
     }
     return null;
   });

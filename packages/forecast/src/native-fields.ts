@@ -41,12 +41,11 @@ export function columnReader(frame: NormalizedFrame, includeLevels = true) {
     const terrain = read(frame.terrainM, frame.missing.terrain, i);
     const pressure = read(frame.surfacePressurePa, frame.missing.surfacePressure, i) / PA;
     const temperature = read(frame.temp2mK, frame.missing.temp2m, i) - K;
-    const aux = (id: AuxSurfaceId) => at(frame.auxSurface?.[id], i);
     const dewpoint = dewPointFromSpecificHumidityC(readSurfaceSpecificHumidityKgKg(frame, i), pressure);
     input.terrainM = terrain; input.surfaceTemperatureC = temperature; input.surfaceDewPointC = number(dewpoint); input.surfacePressureHpa = number(pressure);
     input.sensibleHeatFluxWm2 = number(read(frame.sensibleHeatFluxWm2, frame.missing.sensibleHeatFlux, i));
     input.latentHeatFluxWm2 = number(read(frame.latentHeatFluxWm2, frame.missing.latentHeatFlux, i));
-    input.pblHeightM = aux('pblHeightM'); input.wind10mU = aux('u10mMps'); input.wind10mV = aux('v10mMps');
+    input.pblHeightM = at(frame.auxSurface?.pblHeightM, i); input.wind10mU = at(frame.auxSurface?.u10mMps, i); input.wind10mV = at(frame.auxSurface?.v10mMps, i);
     let count = 0;
     for (let j = 0; includeLevels && j < maxLevels; j++) {
       const p = frame.pressurePa ? read(frame.pressurePa[j]!, frame.missing.pressure![j]!, i) / PA : frame.pressureLevelsHpa![j]!;
@@ -190,21 +189,46 @@ function bracketWindSpeed(input: NativeDiagnosticInput, height: number, count: n
   return null;
 }
 
+// Module level: the loader keeps names, so a per-cell named closure costs a defineProperty (#2091).
+const auxScalar = (frame: Pick<NormalizedFrame, 'auxSurface'>, i: number, layer: LayerId, id: AuxSurfaceId) =>
+  acceptDirectScalar(layer, at(frame.auxSurface?.[id], i)).value;
+
+interface BoundaryWind { readonly height: number; readonly speed: number | null; readonly complete: boolean }
+
+function boundaryWind(input: NativeDiagnosticInput, count: number, height: number): BoundaryWind {
+  const w = nativeColumnWindAtHeight(input, height, count), wind = speed(w.blTopWindU, w.blTopWindV);
+  return { height, speed: wind ?? bracketWindSpeed(input, height, count), complete: wind !== null };
+}
+
+/** Speed along a linear wind vector peaks at a segment end. Share the boundary between adjacent bands. */
+function strongestWind(input: NativeDiagnosticInput, count: number, from: BoundaryWind, to: number | null) {
+  if (to === null || !(to > from.height)) return { speed: 0, complete: true, end: from };
+  const end = boundaryWind(input, count, to);
+  let best = maxSpeed(from.speed, end.speed);
+  for (let j = 0; j < count; j++) {
+    const level = input.levels[j]!;
+    if (!Number.isFinite(level.heightM) || level.heightM < from.height) continue;
+    if (level.heightM > to) break;
+    best = maxSpeed(best, speed(level.uMps, level.vMps));
+  }
+  return { speed: best, complete: from.complete && end.complete, end };
+}
+
+const lazyInversionWind = (input: NativeDiagnosticInput, count: number, ceilingM: number, ridgeM: number, usableTopM: number | null) =>
+  () => cappingInversionWindMps(input, count, ceilingM, ridgeM, usableTopM);
+const lazyWindReach = (input: NativeDiagnosticInput, fromM: number, count: number) =>
+  (thresholdMps: number) => nativeColumnWindReach(input, fromM, thresholdMps, count);
+
 /**
  * The star rating's inputs from one read column, its diagnostics and the cell's terrain reference.
  * The lazy `subInversionWindMps` and `clearWindReachM` callbacks borrow `columnReader`'s mutable column buffer and are
  * valid only until the next `columnReader.read()` call.
  */
 export function starInput(frame: Pick<NormalizedFrame, 'auxSurface'>, i: number, input: NativeDiagnosticInput, count: number, diagnostic: NativeColumnDiagnostics, terrain: StarTerrain, daylight: boolean): StarRatingInput {
-  const aux = (layer: LayerId, id: AuxSurfaceId) => acceptDirectScalar(layer, at(frame.auxSurface?.[id], i)).value;
   const top = diagnostic.thermalTopM, limit = diagnostic.effectiveCloudLimitM;
-  const boundary = (height: number) => {
-    const w = nativeColumnWindAtHeight(input, height, count), wind = speed(w.blTopWindU, w.blTopWindV);
-    return { height, speed: wind ?? bracketWindSpeed(input, height, count), complete: wind !== null };
-  };
   const ground = input.terrainM;
   // A profile that does not reach 500 m above the ground or has a gap marks the low band incomplete while keeping observed speeds.
-  const lowTop = boundary(ground + STAR_WIND_BANDS.lowDepthM);
+  const lowTop = boundaryWind(input, count, ground + STAR_WIND_BANDS.lowDepthM);
   let low = maxSpeed(speed(input.wind10mU, input.wind10mV), lowTop.speed);
   if (Number.isFinite(ground)) {
     for (let j = 0; j < count; j++) {
@@ -221,39 +245,25 @@ export function starInput(frame: Pick<NormalizedFrame, 'auxSurface'>, i: number,
   const usable = starLiftTopM(view);
   const nearFloor = ridgeM + SOFT.ridgeFlightMarginM;
   const nearCeiling = Math.min(clearance, Math.max(usable ?? nearFloor, nearFloor));
-  // Speed along a linear wind vector peaks at a segment end. Share the boundary between adjacent bands.
-  const strongest = (from: ReturnType<typeof boundary>, to: number | null) => {
-    if (to === null || !(to > from.height)) return { speed: 0, complete: true, end: from };
-    const end = boundary(to);
-    let best = maxSpeed(from.speed, end.speed);
-    for (let j = 0; j < count; j++) {
-      const level = input.levels[j]!;
-      if (!Number.isFinite(level.heightM) || level.heightM < from.height) continue;
-      if (level.heightM > to) break;
-      best = maxSpeed(best, speed(level.uMps, level.vMps));
-    }
-    return { speed: best, complete: from.complete && end.complete, end };
-  };
-  const near = strongest(lowTop, nearCeiling);
-  const clearBase = nearCeiling === clearance ? near.end : boundary(clearance);
-  const clear = usable !== null && usable > clearance ? strongest(clearBase, usable) : { speed: 0, complete: true, end: clearBase };
-  const crestIncluded = Number.isFinite(ground) && ground + STAR_WIND_BANDS.crestHeightM <= nearCeiling;
+  const near = strongestWind(input, count, lowTop, nearCeiling);
+  const clearBase = nearCeiling === clearance ? near.end : boundaryWind(input, count, clearance);
+  const clear = usable !== null && usable > clearance ? strongestWind(input, count, clearBase, usable) : { speed: 0, complete: true, end: clearBase };
   const inversionCeilingM = Math.max(lowTop.height, nearCeiling);
   return {
     daylight, terrainM: number(ground), reliefM: terrain.reliefM, ridgeM,
     thermalTopM: top, thermalVelocityMps: diagnostic.thermalVelocityMps, effectiveCloudLimitM: limit,
     surfaceLclM: diagnostic.surfaceLclM, mixedLayerLclM: diagnostic.mixedLayerLclM, saturatedLayerM: diagnostic.saturatedLayerM, saturatedDeckM: diagnostic.saturatedDeckM,
     thermalTopRhPercent: diagnostic.thermalTopRhPercent, surfacePressureHpa: input.surfacePressureHpa ?? null,
-    wind10mMps: speed(input.wind10mU, input.wind10mV), gust10mMps: aux('wind-gust-10m', 'gust10mMps'),
+    wind10mMps: speed(input.wind10mU, input.wind10mV), gust10mMps: auxScalar(frame, i, 'wind-gust-10m', 'gust10mMps'),
     blMeanWindMps: speed(diagnostic.blMeanWindU, diagnostic.blMeanWindV),
-    crestWindMps: crestIncluded ? bracketWindSpeed(input, ground + STAR_WIND_BANDS.crestHeightM, count) : 0, lowWindMps: low,
-    nearWindMps: near.speed,
-    // Both cap and hazard stop at the usable top (never above TOL).
-    clearWindMps: clear.speed, clearHazardWindMps: clear.speed,
+    lowWindMps: low, nearWindMps: near.speed,
+    // Clear wind stops at the usable top (never above TOL).
+    clearWindMps: clear.speed,
     windProfileMissing: !lowTop.complete || !near.complete || !clear.complete,
-    subInversionWindMps: () => cappingInversionWindMps(input, count, inversionCeilingM, ridgeM, usable),
-    clearWindReachM: thresholdMps => nativeColumnWindReach(input, clearance, thresholdMps, count),
-    capeJkg: aux('cape-jkg', 'capeJkg'), lowCloudPercent: aux('cloud-cover-low', 'cloudLowPct'), cloudCoverTotalPercent: aux('cloud-cover-total', 'cloudTotalPct')
+    subInversionWindMps: lazyInversionWind(input, count, inversionCeilingM, ridgeM, usable),
+    clearWindReachM: lazyWindReach(input, clearance, count),
+    capeJkg: auxScalar(frame, i, 'cape-jkg', 'capeJkg'), lowCloudPercent: auxScalar(frame, i, 'cloud-cover-low', 'cloudLowPct'),
+    cloudCoverTotalPercent: auxScalar(frame, i, 'cloud-cover-total', 'cloudTotalPct')
   };
 }
 

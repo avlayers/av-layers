@@ -5,7 +5,7 @@ import { UNKNOWN } from '@av/air';
 import { clamp } from '@av/air/math';
 import type { IconName } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
-import { EDGE, GUTTER } from '../../paint/sheet.ts';
+import { EDGE, GUTTER } from '@av/charts';
 
 interface Words {
   readonly text: string;

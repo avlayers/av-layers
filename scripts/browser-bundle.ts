@@ -32,8 +32,6 @@ interface BundleLimits {
    * the build must load them dynamically. Without it the first forecast is the entry closure.
    */
   firstForecastModules?: RegExp;
-  /** Entry modules of auxiliary pages; chunks only they reach count toward no budget. */
-  auxiliaryEntries?: RegExp;
   /** CSS gzip budgets for the stylesheets the same chunk groups import. */
   css?: { entry: number; firstForecast: number; lazy: number };
   /** gzip budget for a worker script the bundle emits as an asset, which no chunk counts; the build must emit it. */
@@ -95,7 +93,7 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
         return seen;
       };
       const chunks = Object.values(bundle).flatMap(output => output.type === 'chunk' ? [output] : []);
-      const entries = chunks.filter(chunk => chunk.isEntry && !limits.auxiliaryEntries?.test(chunk.facadeModuleId?.replaceAll('\\', '/') ?? '')).map(chunk => chunk.fileName);
+      const entries = chunks.filter(chunk => chunk.isEntry).map(chunk => chunk.fileName);
       const counted = closure(entries, true);
       const entry = closure(entries);
       const first = closure([...entry, ...chunks.filter(chunk => limits.firstForecastModules && chunk.moduleIds.some(id => limits.firstForecastModules!.test(id.replaceAll('\\', '/')))).map(chunk => chunk.fileName)]);

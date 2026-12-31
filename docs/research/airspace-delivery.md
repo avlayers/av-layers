@@ -65,84 +65,8 @@ routing. Keep both tags available through the transition.
 
 The existing reader treats unlisted 7/0/0 as empty. A failed index or a failed
 range for a listed tile must leave coverage unknown and the pack incomplete.
-Return a retriable error and never cache a blank tile. The replay injects a
+Return a retriable error and never cache a blank tile. The replay injected a
 failed tile read. The pack test covers missing indexes, listed 404s and
 recovery.
-
-<details>
-<summary>Repeat from the repository root while both tags are current</summary>
-
-Node 22.23.4, pnpm 10.34.9, gh 2.82.1, curl 8.7.1 and uv 0.12.14.
-Archive creation and caching run locally. The live GETs compare decoded
-bodies to the verified releases and count transfer bytes before decoding.
-Each row reports tile totals (Pages transfer, archive transfer, decoded,
-areas, labels), index transfer and decoded bytes, uncached tile requests
-and uncached archive ranges. Add one index request on each cold pass.
-
-```sh
-set -e
-A=$(mktemp -d)
-pnpm exec node --import tsx scripts/airspace-release.ts fetch --repo avlayers/av-layers --dest "$A"
-uv run --python 3.12 --with pmtiles==3.8.2 --with mapbox-vector-tile==2.3.0 python - "$A" <<'PY'
-from functools import cache
-from pathlib import Path
-from subprocess import check_output
-import gzip,json,sys
-from mapbox_vector_tile import decode
-from pmtiles.tile import zxy_to_tileid,TileType,Compression
-from pmtiles.writer import Writer
-from pmtiles.reader import Reader
-
-for tag in sorted(Path(sys.argv[1]).glob('airspace-*/')):
-    index = tag/'tiles.json'
-    keys = {divmod(k,128) for k in json.loads(index.read_bytes())}
-    def path(x,y): return tag/f'7/{x}/{y}.pbf'
-    archive = tag.with_suffix('.pmtiles')
-    with archive.open('wb') as f:
-        w = Writer(f)
-        for i,x,y in sorted((zxy_to_tileid(7,*k),*k) for k in keys):
-            w.write_tile(i,gzip.compress(path(x,y).read_bytes(),compresslevel=6,mtime=0))
-        w.finalize({'tile_type':TileType.MVT,'tile_compression':Compression.GZIP},
-                   {'attribution':'openAIP CC BY-NC 4.0','name':tag.name})
-    data = archive.read_bytes()
-    print(tag.name,len(keys)+1,sum(p.stat().st_size for p in tag.rglob('*') if p.is_file()),len(data))
-    @cache
-    def wire(p):
-        url = 'https://www.windmark.app/airspace/'+str(p.relative_to(tag.parent))
-        body = check_output(['curl','-fsS','-H','Accept-Encoding: gzip',url])
-        assert (gzip.decompress(body) if body[:2]==bytes([31,139]) else body)==p.read_bytes()
-        return len(body)
-    assert (0,0) not in keys and Reader(lambda o,n:data[o:o+n]).get(7,0,0) is None
-    start = Reader(lambda o,n:data[o:o+n]).header()['tile_data_offset']
-    for xs in [(65,66),(66,)]:
-        @cache
-        def read(o,n):
-            if fail and o>=start: raise OSError('range')
-            return data[o:o+n]
-        reader = Reader(read)
-        fail = True
-        try: reader.get(7,66,45)
-        except OSError: pass
-        else: raise AssertionError('failed range treated as a tile')
-        fail = False
-        read.cache_clear()
-        @cache
-        def get(x,y):
-            assert (x,y) in keys
-            raw = path(x,y).read_bytes()
-            block = reader.get(7,x,y)
-            copy = gzip.decompress(block)
-            assert copy==raw and decode(copy)==decode(raw)
-            layers = decode(raw)
-            return wire(path(x,y)),len(block),len(raw),len(layers['area']['features']),len(layers['label']['features'])
-        for _ in range(2):
-            before = get.cache_info().misses,read.cache_info().misses
-            rows = [get(x,y) for x in xs for y in (45,46)]
-            print([sum(col) for col in zip(*rows)],wire(index),index.stat().st_size,
-                  get.cache_info().misses-before[0],read.cache_info().misses-before[1])
-PY
-```
-
-</details>
 
 Airspace © [openAIP](https://www.openaip.net/), [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).

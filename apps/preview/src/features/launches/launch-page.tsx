@@ -61,6 +61,7 @@ import { deviceWithdrawals, hasPacks, packsSupported } from '../packs/pack-flag'
 import { defaultName, UNSAVED_PLACES, type SavedPlace } from '../sites/saved-places';
 import { hasSiteTile } from '@av/client/site-inventory';
 import { siteTileAt as tileKey } from '@av/client/sites';
+import { groundAlong } from '../route/route-ground';
 import { type Site } from '../sites/site-catalog';
 import { formatAway, nearestSites } from '../sites/site-search';
 import { catalogSlugIndex } from '../sites/site-slug';
@@ -320,7 +321,6 @@ export function LaunchPage({
   const [seriesError, setSeriesError] = useState<string | null>(null);
   const [visibleDays, setVisibleDays] = useState<readonly string[] | null>(null);
   const [airspace, setAirspace] = useState<readonly ChartAirspace[]>([]);
-  const [canSnapTol, setCanSnapTol] = useState(false);
   const [hasSounding, setHasSounding] = useState(true);
   const [copyState, setCopyState] = useState<'copied' | { manual: string } | null>(null);
   const copyButton = useRef<HTMLButtonElement>(null);
@@ -335,13 +335,11 @@ export function LaunchPage({
     navigate(url);
   }
   const windgramHost = useRef<HTMLDivElement>(null);
-  const windgramTools = useRef<HTMLDivElement>(null);
   const windgramKeyHost = useRef<HTMLDivElement>(null);
   const meteogramHost = useRef<HTMLDivElement>(null);
   const meteogramKeyHost = useRef<HTMLDivElement>(null);
   const soundingHost = useRef<HTMLDivElement>(null);
   const soundingHourHost = useRef<HTMLSpanElement>(null);
-  const soundingReadoutHost = useRef<HTMLParagraphElement>(null);
   const soundingKeyHost = useRef<HTMLDivElement>(null);
   const modelsHost = useRef<HTMLDivElement>(null);
 
@@ -537,7 +535,6 @@ export function LaunchPage({
   const resetForecast = useCallback(() => {
     disposeSeries(true);
     setVisibleDays(null);
-    setCanSnapTol(false);
     setHasSounding(true);
   }, [disposeSeries]);
 
@@ -565,7 +562,7 @@ export function LaunchPage({
   // Global keyboard shortcuts (`←`/`→` step hour, `1`/`3` switch span)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       if (event.key === 'ArrowLeft') { event.preventDefault(); if (interactiveBuild.current) deckRef.current?.stepHour(-1); }
@@ -736,7 +733,8 @@ export function LaunchPage({
       unitSystem: units,
       theme: wgTheme,
       timeZone,
-      launchM: site?.altitude ?? null,
+      launch: site,
+      groundAlong,
       airspace,
       totalFrames,
       loading: seriesLoading,
@@ -745,25 +743,22 @@ export function LaunchPage({
       onViewModeChange: setSpan,
       onRequestFullHorizon: () => { if (build === interactiveBuild.current) loadFullHorizon(); },
       onVisibleDaysChange: setVisibleDays,
-      onCanSnapToTol: setCanSnapTol,
       onSoundingAvailable: setHasSounding
     } as const;
     if (!deckRef.current) {
       deckRef.current = mountLaunchDeck({
         windgram: windgramHost.current,
-        windgramTools: windgramTools.current,
         windgramKey: windgramKeyHost.current,
         meteogram: meteogramHost.current,
         meteogramKey: meteogramKeyHost.current,
         sounding: soundingHost.current,
         soundingHour: soundingHourHost.current,
-        soundingReadout: soundingReadoutHost.current,
         soundingKey: soundingKeyHost.current
       }, series, build, opts);
     } else {
       deckRef.current.refresh(series, opts);
     }
-  }, [airspace, build, expired, frameId, loadFullHorizon, selectFrame, series, seriesLoading, site?.altitude, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
+  }, [airspace, build, expired, frameId, loadFullHorizon, selectFrame, series, seriesLoading, site, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
 
   // Dispose deck when build, expiry, or coordinates change
   useEffect(() => () => {
@@ -1282,14 +1277,13 @@ export function LaunchPage({
         <section class="launch-card-panel launch-wg-panel" inert={isSwitching} aria-labelledby="launch-wg-heading">
           <div class="launch-panel-head">
             <h2 id="launch-wg-heading" class="launch-panel-title">Windgram</h2>
-            <div class="launch-panel-tools" ref={windgramTools}>
+            <div class="launch-panel-tools">
               <TermTip term="windgram" class="launch-chip" ariaLabel="What is a Windgram?">?</TermTip>
-              {canSnapTol ? chip('↺ TOL', () => deckRef.current?.snapToTol()) : null}
               {keyPop('Windgram key', windgramKeyHost)}
             </div>
           </div>
           {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Windgram…</div> : null}
-          <div class="launch-chart-host av-windgram-host" ref={windgramHost} hidden={!showSeries} data-stale={staleAttr} />
+          <div class="launch-chart-host av-chart" ref={windgramHost} hidden={!showSeries} data-stale={staleAttr} />
         </section>
 
         <section class="launch-card-panel launch-mg-panel" inert={isSwitching} aria-labelledby="launch-mg-heading">
@@ -1315,8 +1309,7 @@ export function LaunchPage({
               </div>
             </div>
             {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Sounding…</div> : null}
-            <div class="launch-chart-host launch-sounding-host" ref={soundingHost} hidden={!showSeries} data-stale={staleAttr} />
-            <p class="wg-sounding-read launch-sounding-read" ref={soundingReadoutHost} aria-hidden="true" />
+            <div class="launch-chart-host launch-sounding-host av-chart" ref={soundingHost} hidden={!showSeries} data-stale={staleAttr} />
           </section>
 
           <section class="launch-card-panel launch-models-panel" aria-labelledby="launch-models-heading">

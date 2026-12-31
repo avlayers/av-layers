@@ -37,6 +37,17 @@ describe('groundPixels', () => {
     expect(new Set([...keys].map(key => key.split('/')[0]))).toEqual(new Set(['9']));
   });
 
+  it('reads around a corner of tiles at the finest zoom, where few tiles would be too coarse', () => {
+    const limit = { tiles: 2, coarsest: 8 }, zoomAt = (lat: number, lon: number) => {
+      const box = [-0.05, 0.05].flatMap(dy => [-0.05, 0.05].map(dx => ({ lat: lat + dy, lon: lon + dx })));
+      const keys = [...new Set(groundPixels(box, limit).map(p => p.key))];
+      return [Number(keys[0]!.split('/')[0]), keys.length];
+    };
+    expect(zoomAt(46.05, 7.2)).toEqual([DEM_PACK_ZOOM, 2]);
+    // The equator and the meridian of Greenwich part the tiles of every zoom.
+    expect(zoomAt(0, 0)).toEqual([DEM_PACK_ZOOM, 4]);
+  });
+
   it('never reads finer than a pack holds', () => {
     expect(groundPixels([{ lat: 46, lon: 7 }]).map(p => p.key.split('/')[0])).toEqual([String(DEM_PACK_ZOOM)]);
   });

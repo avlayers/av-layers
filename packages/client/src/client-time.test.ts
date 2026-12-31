@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatPlaceTime, formatRunAge, runCycle, formatPointMapTimes, formatViewerTime, localMs, mapForecastHorizonNotice, buildAgeMs, longitudeOffsetHours, placeDateKey, selectHostFrame, watchBuildExpiry } from './index';
+import { formatPlaceTime, formatRunAge, runCycle, formatViewerTime, localMs, mapForecastHorizonNotice, buildAgeMs, longitudeOffsetHours, placeDateKey, selectHostFrame, watchBuildExpiry } from './index';
 
 afterEach(() => vi.useRealTimers());
 
@@ -12,11 +12,6 @@ it('prints place time as local clock with UTC in parentheses', () => {
   expect(formatPlaceTime(Date.parse('2026-10-30T00:30:00.000Z'), -60, 'clock')).toBe('23:30 (00:30 UTC)');
   expect(placeDateKey(Date.parse('2026-10-30T00:30:00.000Z'), -60)).toBe('2026-10-29');
   expect(formatPlaceTime(Number.NaN, 0)).toBe('—');
-  const instant = { validTime: '2026-10-30T06:00:00.000Z', offsetMinutes: -60 };
-  expect(formatPointMapTimes(instant, { ...instant })).toBe('Oct 30, 05:00 (06:00 UTC)');
-  expect(formatPointMapTimes(instant, { validTime: instant.validTime, offsetMinutes: 0 })).toBe('Point: Oct 30, 05:00 (06:00 UTC) · Map: Oct 30, 06:00 (06:00 UTC)');
-  expect(formatPointMapTimes(instant, null)).toBe('Point: Oct 30, 05:00 (06:00 UTC) · Map: unavailable');
-  expect(formatPointMapTimes(null, instant)).toBe('Point time unavailable');
 });
 
 it('prints the viewer clock from the requested zone, including a date split', () => {

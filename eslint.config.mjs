@@ -96,7 +96,7 @@ export default tseslint.config(
   },
   {
     // Preact hooks follow React's rules; the plugin's recommended preset adds React Compiler checks that do not apply.
-    files: ['apps/{preview,web}/src/**/*.tsx', 'packages/ui/src/**/*.tsx'],
+    files: ['apps/{preview,web}/src/**/*.tsx', 'packages/{ui,charts,windgram}/src/**/*.tsx'],
     plugins: { 'react-hooks': reactHooks },
     rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'error' }
   },
@@ -130,7 +130,7 @@ export default tseslint.config(
     }
   },
   {
-    files: ['apps/{preview,web}/src/**/*.{ts,tsx}', 'packages/{ui,map}/src/**/*.{ts,tsx}'],
+    files: ['apps/{preview,web}/src/**/*.{ts,tsx}', 'packages/{ui,map,charts}/src/**/*.{ts,tsx}'],
     // `Svg` puts drawings on the page; every drawing escapes its data (`escapeText`).
     ignores: ['**/*.test.{ts,tsx}', 'packages/ui/src/svg.tsx'],
     rules: {
@@ -138,14 +138,14 @@ export default tseslint.config(
     }
   },
   {
-    files: ['apps/web/src/**/*.{ts,tsx}', 'packages/{ui,map}/src/**/*.{ts,tsx}'],
+    files: ['apps/web/src/**/*.{ts,tsx}', 'packages/{ui,map,charts}/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}', 'packages/ui/src/svg.tsx'],
     rules: { 'no-restricted-syntax': ['error', ...VIEW_RULES, ...STYLE_RULES, STATE_WRITES] }
   },
   {
-    // `svg.ts` writes the attributes of all drawings.
+    // `elements.ts` writes the attributes of all drawings.
     files: ['packages/{air,sky,pilot,feed,sample}/src/**/*.ts'],
-    ignores: ['**/*.test.ts', 'packages/sky/src/svg.ts'],
+    ignores: ['**/*.test.ts', 'packages/sky/src/elements.ts'],
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...STYLE_RULES] }
   },
   {
@@ -181,12 +181,12 @@ export default tseslint.config(
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...COPY_RULES] }
   },
   {
-    files: ['packages/windgram/src/**/*.ts'],
-    ignores: ['**/*.test.ts', 'packages/windgram/src/{chart-keys,point-panel-dom,point-windgram,launch-deck,windgram-dom,route-section,fixtures/gallery}.ts'],
+    files: ['packages/windgram/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.ts', 'packages/windgram/src/{charts,guide,point-panel-dom,point-windgram,launch-deck,route-section}.{ts,tsx}'],
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, HTML_SINKS, ...COPY_RULES] }
   },
   {
-    files: ['packages/windgram/src/{chart-keys,point-panel-dom,point-windgram,launch-deck,windgram-dom,route-section,fixtures/gallery}.ts'],
+    files: ['packages/windgram/src/{charts,guide,point-panel-dom,point-windgram,launch-deck,route-section}.{ts,tsx}'],
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...COPY_RULES] }
   },
   {

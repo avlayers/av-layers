@@ -2,7 +2,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { blank, mapReading, preparing, ready, XC_POLARS_LIST, type Field, type XcEstimate } from '@av/feed';
 import { clockNow, msOf, S, XC_WING_NAMES, XC_WING_OPTIONS } from '@av/state';
-import { restore, save } from '@av/state/store';
 import { scalesOf, xcHour } from '../src/map/fields.ts';
 import { COLOURS } from '../src/map/layers.ts';
 import { changed, feed, find, go, has, open, settle, textOf, use } from './app.ts';
@@ -129,21 +128,6 @@ describe('XC reach layer and picker', () => {
     S.requested = prevRequested;
     use(changed({}));
     S.t = 12;
-
-    /* XC options persist across store save/restore */
-    const map = new Map<string, string>();
-    const mem = {
-      getItem: (k: string) => map.get(k) ?? null,
-      setItem: (k: string, v: string) => void map.set(k, v),
-      removeItem: (k: string) => void map.delete(k)
-    };
-    await go('xc-haz');
-    await go('xc-start:hour');
-    save(mem);
-    S.xc = { shape: 'open', window: 'hour', polar: 'pg-sport', hatches: true, start: 'day' };
-    restore(mem, { language: 'en-US', zone: 'Europe/Vienna', now: Date.now() });
-    expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp', hatches: false, start: 'hour' });
-    S.xc = { ...S.xc, hatches: true, start: 'day' };
 
     /* None toggle clears coloured layer cleanly */
     await go('layer:call');

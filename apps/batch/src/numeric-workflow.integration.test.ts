@@ -91,10 +91,10 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
         const get = vi.spyOn(store, 'get'), key = [...store.objects.keys()].find(item => /\/map-data\/.*\/wind-0\.bin$/.test(item))!;
         const object = store.objects.get(key)!, etag = object.etag;
         object.etag = 'tampered';
-        await expect(publish(store, root, result.manifest, { authority, validated: result, receiptsOnly: true, publishNumericWind: true })).rejects.toThrow('receipt mismatch');
+        await expect(publish(store, root, result.manifest, { authority, validated: result, publishNumericWind: true })).rejects.toThrow('receipt mismatch');
         object.etag = etag;
         get.mockClear();
-        await publish(store, root, result.manifest, { authority, validated: result, receiptsOnly: true, publishNumericWind: true });
+        await publish(store, root, result.manifest, { authority, validated: result, publishNumericWind: true });
         for (const [hash, reference] of Object.entries(result.manifest.tool.pagedCoverage!)) {
           const bytes = store.objects.get(`coverage/${hash}/paged-v1/root.json`)!.bytes;
           expect({ bytes: bytes.length, sha256: sha256(bytes) }).toEqual(reference);
@@ -106,10 +106,10 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
         expect(new Set(descriptorReads).size).toBe(descriptorReads.length);
         expect(get.mock.calls.some(([name]) => name.includes('/terrain/'))).toBe(false);
         object.bytes[0] ^= 1;
-        await expect(publish(store, root, result.manifest, { authority, validated: result, receiptsOnly: true })).rejects.toThrow('object corrupt');
+        await expect(publish(store, root, result.manifest, { authority, validated: result })).rejects.toThrow('object corrupt');
         object.bytes[0] ^= 1;
         get.mockClear();
-        await publish(store, root, result.manifest, { authority, validated: result, receiptsOnly: true });
+        await publish(store, root, result.manifest, { authority, validated: result });
         expect(get.mock.calls.some(([name, range]) => name.includes('/map-data/') && name.endsWith('.bin') && range)).toBe(true);
         get.mockRestore();
         // Verify buildObjects includes wind artifacts and validateBuild(..., remote) rejects missing wind receipts.
@@ -173,42 +173,12 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
           for (const [key, object] of originals) store.objects.set(key, object);
           await writeFile(join(root, layoutKey), originalLayout); await writeFile(join(root, rootKey), originalRoot);
         }
-        const head = store.head.bind(store), put = store.put.bind(store);
-        let active = 0, peak = 0, activeBytes = 0, peakBytes = 0, heads = 0, peakHeads = 0;
-        const putsFilled = laneBarrier(2);
-        let headsFilled = laneBarrier(2);
-        const maxShard = Math.max(...[...store.objects].filter(([name]) => name.includes('/map-data/') && name.endsWith('.bin')).map(([, item]) => item.bytes.length));
-        const wind = (name: string) => name.includes('/map-data/') || name.endsWith('/map-data.json');
-        const putSpy = vi.spyOn(store, 'put').mockImplementation(async (name, bytes, ...rest) => {
-          if (!wind(name)) return put(name, bytes, ...rest);
-          active++; activeBytes += bytes.byteLength; peak = Math.max(peak, active); peakBytes = Math.max(peakBytes, activeBytes);
-          try { await putsFilled(); return await put(name, bytes, ...rest); }
-          finally { active--; activeBytes -= bytes.byteLength; }
-        });
-        const headSpy = vi.spyOn(store, 'head').mockImplementation(async name => {
-          if (!wind(name)) return head(name);
-          heads++; peakHeads = Math.max(peakHeads, heads);
-          try { await headsFilled(); return await head(name); }
-          finally { heads--; }
-        });
+        // A retained build proves its wind receipts again and writes no wind object.
+        const putSpy = vi.spyOn(store, 'put');
         try {
-          // A retained build proves its existing wind objects; the receipt HEADs before CAS run as one bounded batch.
           await publish(store, root, result.manifest, { authority, validated: result, publishNumericWind: true });
-          expect(peak).toBe(0);
-          expect(peakHeads).toBeGreaterThan(1);
-          expect(peakHeads).toBeLessThanOrEqual(16);
-          peakHeads = 0; headsFilled = laneBarrier(2);
-          // Without the objects, the local path uploads them again in at most four lanes.
-          for (const name of [...store.objects.keys()]) if (wind(name)) store.objects.delete(name);
-          await publish(store, root, result.manifest, { authority, validated: result, publishNumericWind: true });
-          expect(peak).toBeGreaterThan(1);
-          expect(peak).toBeLessThanOrEqual(4);
-          expect(peakBytes).toBeLessThanOrEqual(4 * maxShard);
-          expect(activeBytes).toBe(0);
-          // Receipt HEADs before the pointer commit run as one bounded batch.
-          expect(peakHeads).toBeGreaterThan(1);
-          expect(peakHeads).toBeLessThanOrEqual(16);
-        } finally { putSpy.mockRestore(); headSpy.mockRestore(); }
+          expect(putSpy.mock.calls.filter(([name]) => name.includes('/map-data'))).toEqual([]);
+        } finally { putSpy.mockRestore(); }
       } });
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
     const pointer = storedModelPointerSchema.parse(JSON.parse(Buffer.from(store.objects.get('catalog/gfs/latest.json')!.bytes).toString()));

@@ -12,10 +12,12 @@ function rootMetric(decl: Declaration): boolean {
     && scope.params === 'tokens' && scope.parent?.type === 'root');
 }
 
-function metricsOf(file: string): Map<string, string> {
+const NUMBER = /^-?(?:\d*\.)?\d+(?:px|rem|ms)?$/;
+const COLOUR = /^#[\da-f]{3,8}$/i;
+function metricsOf(file: string, colours: boolean): Map<string, string> {
   const metrics = new Map<string, string>();
   parse(readFileSync(file, 'utf8'), { from: file }).walkDecls(/^--(?:av|wm)-[\w-]+$/, decl => {
-    if (!rootMetric(decl) || !/^-?(?:\d*\.)?\d+(?:px|rem|ms)?$/.test(decl.value)) return;
+    if (!rootMetric(decl) || !(NUMBER.test(decl.value) || (colours && COLOUR.test(decl.value)))) return;
     if (metrics.has(decl.prop)) throw decl.error(`Duplicate fixed metric ${decl.prop}`);
     metrics.set(decl.prop, decl.value);
   });
@@ -35,10 +37,13 @@ function inline(value: string, metrics: ReadonlyMap<string, string>): string {
   });
 }
 
-/** Resolve numeric design tokens across separately compiled sheets. Any override or runtime use breaks that contract. @public (Vite config) */
-export function fixedMetrics(file: string): Plugin {
+/**
+ * Resolve numeric design tokens across separately compiled sheets, and `colours` that every look shares. Any override or runtime use
+ * breaks that contract. @public (Vite config)
+ */
+export function fixedMetrics(file: string, { colours = false } = {}): Plugin {
   const owner = realpathSync(file);
-  const metrics = metricsOf(owner);
+  const metrics = metricsOf(owner, colours);
   let seen = false;
   const css: PostCssPlugin = {
     postcssPlugin: 'fixed-metrics',

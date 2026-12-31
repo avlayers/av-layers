@@ -1,19 +1,18 @@
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '@av/contracts/time';
-import { stat } from 'node:fs/promises';
 import { getProduct } from '@av/contracts/models';
-import { assertSparseCoverageHalo, canonicalGridJson, sparseCoverageDescriptorSchema, decodeSparseCoverage, encodePagedSparseCoverage, sameGrid, sameObjectRef, coveragePrefix, encodeBoundedJson, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_POINTER_ACTIVATIONS, MAX_POINTER_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseBoundedJson, renderedFrames, renderedLayers, getProvenanceReference, manifestV5Schema, MAX_RETAINED_BUILDS, RETENTION_DAYS, modelIdSchema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, type ManifestV5, type ModelId, type PointerActivation, type StoredModelPointer } from '@av/contracts';
+import { assertSparseCoverageHalo, canonicalGridJson, sparseCoverageDescriptorSchema, decodeSparseCoverage, sameGrid, sameObjectRef, coveragePrefix, encodeBoundedJson, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_POINTER_ACTIVATIONS, MAX_POINTER_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseBoundedJson, renderedFrames, renderedLayers, getProvenanceReference, manifestV5Schema, MAX_RETAINED_BUILDS, RETENTION_DAYS, modelIdSchema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, type ManifestV5, type ModelId, type PointerActivation, type StoredModelPointer } from '@av/contracts';
 import { WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, parseFrameLayout, type FrameLayout } from '@av/contracts/wind-data';
 import type { ObjectStorage } from './storage.js';
 import { assertTerrainManifestBinding, assertValidatedBuild, packedGroupLayout, packedGroups, validateBuild, validatedRemoteObjects, type ValidatedBuild } from './validate.js';
 import { localPath, sha256, readLocalFile } from './local-file.js';
 import { BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS } from './capacity.js';
-import { loadCoverage, readSparseCoverage } from './coverage.js';
+import { loadCoverage } from './coverage.js';
 import { PREPARED_DESCRIPTOR_MAX_BYTES, PREPARED_TERRAIN_CELL_BYTES, validateSparsePreparedTerrain } from './terrain/sparse.js';
 import { assertAuthority, type PublicationAuthority } from './authority.js';
-import { hashRemoteObject, uploadBounded, writeImmutable, verifyPrefixReceipts, type ObjectReceipt } from './immutable-upload.js';
+import { hashRemoteObject, writeImmutable, verifyPrefixReceipts, type ObjectReceipt } from './immutable-upload.js';
 import { readLocalProvenance } from './frame-provenance.js';
-import { forecastObjects, provenanceObjects } from './publication-objects.js';
-import { localWindData, parseWindRoot, windFrameObjects, windLayoutObjects } from './wind-data.js';
+import { provenanceObjects } from './publication-objects.js';
+import { parseWindRoot, windFrameObjects, windLayoutObjects } from './wind-data.js';
 import { runConcurrent } from './concurrent.js';
 import { buildIdTime, safeId } from '@av/contracts/history';
 
@@ -24,8 +23,7 @@ const sameRetained = (a: RetainedBuild | undefined, b: RetainedBuild) => a?.buil
   && a.expiresAt === b.expiresAt && (a.mapData ? Boolean(b.mapData && sameObjectRef(a.mapData, b.mapData)) : !b.mapData);
 const pointerKey = (model: ModelId): string => `catalog/${model}/latest.json`;
 const manifestKey = (model: ModelId, id: string): string => `builds/${model}/${id}/manifest.json`;
-export const MAX_UPLOAD_ARTIFACT_BYTES = BUILD_BUDGETS.samplePackBytes;
-const MAX_UPLOAD_RESERVED_BYTES = 2 * MAX_UPLOAD_ARTIFACT_BYTES;
+const MAX_ARTIFACT_BYTES = BUILD_BUDGETS.samplePackBytes;
 export const SMOKE_VERIFY_RESERVE_MS = MINUTE_MS;
 
 
@@ -98,9 +96,9 @@ function matchesActivation(pointer: StoredModelPointer | null, target: PointerAc
 
 export type Preflight = (manifest: ManifestV5, entry: RetainedBuild, digest: string) => Promise<void>;
 
-export async function publish(store: ObjectStorage, root: string, raw: unknown, options: { authority: PublicationAuthority; preflight?: Preflight; allowSameCycle?: boolean; now?: () => number; signal?: AbortSignal; validated?: ValidatedBuild; receiptsOnly?: boolean; deadlineAt?: string; committedOnly?: boolean; publishNumericWind?: boolean; timings?: { r2UploadWallMs?: number; casCommitWallMs?: number }; onActivation?: (recorded: RecordedActivation) => void }): Promise<void> {
+export async function publish(store: ObjectStorage, root: string, raw: unknown, options: { authority: PublicationAuthority; preflight?: Preflight; allowSameCycle?: boolean; now?: () => number; signal?: AbortSignal; validated?: ValidatedBuild; deadlineAt?: string; committedOnly?: boolean; publishNumericWind?: boolean; timings?: { r2UploadWallMs?: number; casCommitWallMs?: number }; onActivation?: (recorded: RecordedActivation) => void }): Promise<void> {
   const now = options.now ?? Date.now, manifest = manifestV5Schema.parse(raw);
-  if (options.validated) assertValidatedBuild(root, manifest, options.validated, options.receiptsOnly ? store : undefined);
+  if (options.validated) assertValidatedBuild(root, manifest, options.validated, store);
   assertAuthority(options.authority, manifest.model);
   const provenance = getProvenanceReference(manifest), key = manifestKey(manifest.model, manifest.buildId), content = encodeBoundedJson(manifest, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS);
   const captured = await readPointer(store, manifest.model, options.signal);
@@ -111,9 +109,9 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
   if (renderedLayers(manifest.layers, manifest.descriptors.layers).length === 0 && renderedFrames(manifest).length > 0 && (!manifest.mapData || options.publishNumericWind === false || (!existing && !options.publishNumericWind))) {
     throw new Error('Builds without rendered raster layers require numeric map-data');
   }
-  let numeric = options.publishNumericWind && !options.receiptsOnly ? await localWindData(root, manifest, options.signal) : null;
+  let numeric: { bytes: number; sha256: string } | undefined;
   let numericReceipts: ObjectReceipt[] = [], receiptObjects: ObjectReceipt[] | undefined;
-  if (options.publishNumericWind && options.receiptsOnly) {
+  if (options.publishNumericWind) {
     const parallel = await import('./parallel.js'), plan = await parallel.readBuildPlan(localPath(root, 'plan.json'));
     if (!plan.numericWind) throw new Error('Forecast plan does not admit numeric wind');
     const rootKey = `builds/${manifest.model}/${manifest.buildId}/map-data.json`, windPrefix = rootKey.replace(/\.json$/, '/');
@@ -121,7 +119,7 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
       // validateBuild verified these wind receipts against manifest.mapData in this store; verifyRemoteWind rechecks them before CAS.
       if (!manifest.mapData) throw new Error('Numeric wind publication requires verified artifacts');
       numericReceipts = validatedRemoteObjects(root, manifest, options.validated, store).filter(object => object.key === rootKey || object.key.startsWith(windPrefix)).map(object => ({ ...object }));
-      numeric = { reference: { bytes: manifest.mapData.bytes, sha256: manifest.mapData.sha256 }, objects: [] };
+      numeric = { bytes: manifest.mapData.bytes, sha256: manifest.mapData.sha256 };
     } else {
       // Keep the full receipt set for the validateBuild call below.
       receiptObjects = await parallel.verifyBuildReceipts(root, manifest, store, options.signal, undefined, receipts => { numericReceipts = receipts; });
@@ -131,12 +129,11 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
       });
       const bytes = localRoot ?? (await store.get(rootKey, undefined, WIND_ROOT_LIMIT, options.signal))?.bytes;
       if (!bytes) throw new Error('Numeric wind root missing');
-      numeric = { reference: { bytes: bytes.length, sha256: sha256(bytes) }, objects: [] };
+      numeric = { bytes: bytes.length, sha256: sha256(bytes) };
     }
   }
-  if (options.publishNumericWind && !numeric) throw new Error('Numeric wind publication requires verified artifacts');
-  if (manifest.mapData && numeric && !sameObjectRef(manifest.mapData, numeric.reference)) throw new Error('Manifest numeric wind identity mismatch');
-  if (existing && numeric && (!existing.mapData || !sameObjectRef(existing.mapData, numeric.reference))) throw new Error('Retained numeric wind identity mismatch');
+  if (manifest.mapData && numeric && !sameObjectRef(manifest.mapData, numeric)) throw new Error('Manifest numeric wind identity mismatch');
+  if (existing && numeric && (!existing.mapData || !sameObjectRef(existing.mapData, numeric))) throw new Error('Retained numeric wind identity mismatch');
   if (options.committedOnly && (!existing || captured.pointer?.latestBuildId !== manifest.buildId)) throw new Error('Recovery requires the committed latest build');
   const alreadyRetained = !!existing;
   if (existing && (existing.manifestKey !== key || existing.cycle !== manifest.cycle || existing.expiresAt !== manifest.expiresAt)) throw new Error('Retained build identity mismatch');
@@ -153,37 +150,13 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
   if (!options.validated) {
     const product = getProduct(manifest.model);
     if (!product) throw new Error('No trusted publication recipe');
-    const objects = options.receiptsOnly ? receiptObjects ?? await (await import('./parallel.js')).verifyBuildReceipts(root, manifest, store, options.signal) : undefined;
-    await validateBuild(root, manifest, await loadCoverage(product), product, objects && { store, objects, signal: options.signal });
+    const objects = receiptObjects ?? await (await import('./parallel.js')).verifyBuildReceipts(root, manifest, store, options.signal);
+    await validateBuild(root, manifest, await loadCoverage(product), product, { store, objects, signal: options.signal });
   }
   const uploadStarted = Date.now();
-  const prefix = `builds/${manifest.model}/${manifest.buildId}/`;
-  const localProvenance = await readLocalProvenance(root, manifest);
-  const files = [...forecastObjects(manifest), ...provenanceObjects(localProvenance.value)];
-  if (new Set(files.map(f => f.key)).size !== files.length || files.some(f => !f.key.startsWith(prefix))) throw new Error('Invalid artifact set');
-  const sized = options.receiptsOnly ? [] : await Promise.all(files.map(async file => {
-    const { size } = await stat(localPath(root, file.key));
-    if (!size || size > MAX_UPLOAD_ARTIFACT_BYTES) throw new Error(`Artifact exceeds per-file upload limit: ${file.key}`);
-    return { ...file, size };
-  }));
-  if (!options.receiptsOnly) await publishV5Dependencies(store, root, manifest, check, options.signal);
-  await uploadBounded(sized, MAX_UPLOAD_RESERVED_BYTES, async file => {
-    check();
-    const bytes = await readLocalFile(localPath(root, file.key), MAX_UPLOAD_ARTIFACT_BYTES, file.size);
-    check(); await writeImmutable(store, file.key, bytes, { contentType: file.contentType, signal: options.signal, expectedSha256: file.sha256, requireDigestMetadata: file.contentType === 'application/octet-stream' });
-  });
-  if (numeric) {
-    const uploaded = new Array<ObjectReceipt>(numeric.objects.length);
-    await uploadBounded(numeric.objects.map((file, index) => ({ ...file, index, size: file.bytes })), MAX_UPLOAD_RESERVED_BYTES, async file => {
-      check();
-      const bytes = await readLocalFile(localPath(root, file.key), MAX_UPLOAD_ARTIFACT_BYTES, file.size);
-      uploaded[file.index] = await writeImmutable(store, file.key, bytes, { contentType: file.contentType, signal: options.signal, expectedSha256: file.sha256, requireDigestMetadata: true });
-    });
-    numericReceipts.push(...uploaded);
-  }
+  const provenanceBytes = (await readLocalProvenance(root, manifest)).bytes;
   if (existing?.mapData) await verifyRemoteWind(store, manifest, existing.mapData, options.signal, numericReceipts);
-  if (numeric && !existing) await verifyRemoteWind(store, manifest, numeric.reference, options.signal, numericReceipts);
-  const provenanceBytes = localProvenance.bytes;
+  if (numeric && !existing) await verifyRemoteWind(store, manifest, numeric, options.signal, numericReceipts);
   check(); await writeImmutable(store, provenance.key, provenanceBytes, { contentType: 'application/json', signal: options.signal });
   const uploadedProvenance = await store.get(provenance.key, undefined, MAX_PROVENANCE_BYTES, options.signal);
   if (!uploadedProvenance || !Buffer.from(uploadedProvenance.bytes).equals(provenanceBytes)) throw new Error('Provenance readback mismatch');
@@ -191,7 +164,7 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
   const uploadedManifest = await store.get(key, undefined, MAX_MANIFEST_BYTES, options.signal);
   if (!uploadedManifest || !Buffer.from(uploadedManifest.bytes).equals(content)) throw new Error('Manifest readback mismatch');
   if (options.timings) options.timings.r2UploadWallMs = Date.now() - uploadStarted;
-  const entry: RetainedBuild = { buildId: manifest.buildId, manifestKey: key, cycle: manifest.cycle, expiresAt: manifest.expiresAt, ...(numeric ? { mapData: numeric.reference } : {}) };
+  const entry: RetainedBuild = { buildId: manifest.buildId, manifestKey: key, cycle: manifest.cycle, expiresAt: manifest.expiresAt, ...(numeric ? { mapData: numeric } : {}) };
   if (alreadyRetained) {
     const current = (await readPointer(store, manifest.model, options.signal)).pointer;
     if (current?.latestBuildId !== manifest.buildId || !sameRetained(current.retained.find(item => item.buildId === manifest.buildId), { ...entry, mapData: existing.mapData })) throw new Error('Committed latest build changed during validation');
@@ -224,39 +197,6 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
     const recorded = existingActivation(reconciled.pointer, manifest.buildId, 'publish') ?? { epoch: state.epoch, activation: state.activation };
     options.onActivation?.(recorded);
   } finally { if (options.timings) options.timings.casCommitWallMs = Date.now() - casStarted; }
-}
-
-async function publishV5Dependencies(store: ObjectStorage, root: string, manifest: ManifestV5, check: () => void, signal?: AbortSignal): Promise<void> {
-  const product = getProduct(manifest.model);
-  if (!product) throw new Error('No trusted publication recipe');
-  for (const surface of manifest.surfaces) {
-    const coverage = await readSparseCoverage(root, surface.coverage.hash);
-    if (!sameGrid(surface.grid, coverage.descriptor.grid) || surface.gridHash !== coverage.descriptor.gridHash || surface.coverage.id !== coverage.descriptor.id || surface.coverage.maxZoom > coverage.descriptor.maxZoom || surface.coverage.maskKey !== `coverage/${surface.coverage.hash}/manifest.json`) throw new Error('Sparse coverage binding mismatch');
-    for (const name of ['sparse', 'tiles'] as const) {
-      const file = coverage.descriptor.files[name], key = `${coveragePrefix(surface.coverage.hash)}/${name}.bin`;
-      const bytes = await readLocalFile(localPath(root, key), name === 'sparse' ? MAX_SPARSE_COVERAGE_BYTES : MAX_COVERAGE_BITSET_BYTES, file.bytes);
-      check(); await writeImmutable(store, key, bytes, { contentType: 'application/octet-stream', signal, expectedSha256: file.sha256 });
-    }
-    check(); await writeImmutable(store, surface.coverage.maskKey, coverage.bytes, { contentType: 'application/json', signal });
-    const paged = await encodePagedSparseCoverage(coverage.mask.coverage, coverage.descriptor.grid, surface.coverage.hash, coverage.descriptor.files.sparse.sha256);
-    const pagedReference = manifest.tool.pagedCoverage?.[surface.coverage.hash];
-    if (pagedReference && (pagedReference.bytes !== paged.rootBytes.length || pagedReference.sha256 !== sha256(paged.rootBytes))) throw new Error('Paged coverage root differs from publication');
-    const pagedPrefix = `${coveragePrefix(surface.coverage.hash)}/paged-v1`;
-    check(); await writeImmutable(store, `${pagedPrefix}/root.json`, paged.rootBytes, { contentType: 'application/json', signal, expectedSha256: sha256(paged.rootBytes) });
-    for (const [index, page] of paged.pages.entries()) {
-      check(); await writeImmutable(store, `${pagedPrefix}/p${index}.bin`, page, { contentType: 'application/octet-stream', signal, expectedSha256: sha256(page) });
-    }
-    if (surface.terrain) {
-      const terrain = surface.terrain, { size } = await stat(localPath(root, terrain.key));
-      const ref = { key: terrain.key, sha256: terrain.sha256, bytes: size, arrayBytes: coverage.mask.coverage.offsets[coverage.mask.coverage.blockIds.length] * PREPARED_TERRAIN_CELL_BYTES };
-      const verified = await validateSparsePreparedTerrain(ref, asset => readLocalFile(localPath(root, asset.key), asset.bytes, asset.bytes), surface.grid, coverage.mask.coverage, coverage.bytes, signal);
-      assertTerrainManifestBinding(manifest, terrain, verified.descriptor, ref.arrayBytes, product);
-      for (const asset of [...verified.descriptor.files.elevationM, ...verified.descriptor.files.valid, ref]) {
-        const bytes = await readLocalFile(localPath(root, asset.key), asset.bytes, asset.bytes);
-        check(); await writeImmutable(store, asset.key, bytes, { contentType: asset.key === terrain.key ? 'application/json' : 'application/octet-stream', signal, expectedSha256: asset.sha256 });
-      }
-    }
-  }
 }
 
 const VERIFY_SHARD_CONCURRENCY = 4;
@@ -332,7 +272,7 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
     }
   }
   await verifyConcurrent(manifest.artifacts, VERIFY_ARTIFACT_CONCURRENCY, signal, (artifact, batchSignal) =>
-    verifyRemoteHash(store, artifact.tilesKey, artifact.tilesSha256, MAX_UPLOAD_ARTIFACT_BYTES, undefined, batchSignal)
+    verifyRemoteHash(store, artifact.tilesKey, artifact.tilesSha256, MAX_ARTIFACT_BYTES, undefined, batchSignal)
   );
 }
 
@@ -465,7 +405,7 @@ async function verifyRemoteWind(store: ObjectStorage, manifest: ManifestV5, refe
       if (receipt.bytes !== bytes || receipt.sha256 !== expectedHash) throw new Error(`Remote wind receipt mismatch: ${key}`);
       matchedReceipts.push(receipt);
     } else {
-      unreceipted.push({ key, expectedHash, limit: metadata ? MAX_UPLOAD_ARTIFACT_BYTES : WIND_INDEX_ENTRIES * 32, bytes, metadata });
+      unreceipted.push({ key, expectedHash, limit: metadata ? MAX_ARTIFACT_BYTES : WIND_INDEX_ENTRIES * 32, bytes, metadata });
       expectedExtra.add(key);
     }
   }

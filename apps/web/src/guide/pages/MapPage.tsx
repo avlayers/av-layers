@@ -2,10 +2,11 @@
 import { path, rect } from '@av/sky/svg';
 import { drawn } from '@av/tokens';
 import { hatch, Svg } from '@av/ui';
+import { zoneWords } from '@av/charts';
+import { format } from '@av/state';
 import { here } from '../../layers/here.ts';
 import { layerThumb } from '../../layers/thumbs/layers.ts';
-import { LAYERS, COLOURS } from '../../map/layers.ts';
-import { zoneWords } from '../../paint/zones.ts';
+import { COLOURS, LAYERS } from '../../map/layers.ts';
 import { Art, Barbs, ColorLine, Line, Sign, Text } from '../parts.tsx';
 import { HATCHED, LAYER, MEETING, RELIEF, WIND, XC_HAZARD, ZONE_KINDS, ZONES } from '../words.ts';
 
@@ -49,8 +50,8 @@ function Airspace() {
   return (
     <>
       <h2>Airspace</h2>
-      <Line sign={<Chip text={zoneWords({ cls: 'D' }, [2900, 3900], false)} />} of={ZONES.roof} />
-      <Line sign={<Chip text={zoneWords({ cls: 'D' }, [0, 900], true)} />} of={ZONES.ground} />
+      <Line sign={<Chip text={zoneWords(format(), { cls: 'D' }, [2900, 3900], false)} />} of={ZONES.roof} />
+      <Line sign={<Chip text={zoneWords(format(), { cls: 'D' }, [0, 900], true)} />} of={ZONES.ground} />
       {ZONE_KINDS.map(([kind, text, how]) => {
         const zone = { zone: kind };
         const art = rect('airspace-area', { width: 52, height: 11 }, zone) + path('airspace-edge', 'M0 11H52', zone);

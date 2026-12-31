@@ -11,11 +11,11 @@
     font-family: var(--av-font-sans);
   }
 
-  :where(.launches-shell :is(button, summary, a):not(.av-point-bar)) {
+  :where(.launches-shell :is(button, summary, a)) {
     position: relative;
   }
 
-  :where(.launches-shell :is(button, summary, a):not(.av-point-bar))::before {
+  :where(.launches-shell :is(button, summary, a))::before {
     content: '';
     position: absolute;
     inset: min(0px, (100% - var(--av-hit)) / 2 - 1px);
@@ -928,6 +928,11 @@
     touch-action: pan-y;
   }
 
+  .launch-chart-host.av-chart {
+    --av-wg-touch-action: pan-y;
+    padding: 0;
+  }
+
   .launch-chart-skeleton {
     display: grid;
     place-items: center;
@@ -939,8 +944,9 @@
 
   /* Each chart's drawn size (launch-deck.ts), held from the first paint until the chart is drawn. */
   .launch-wg-panel :is(.launch-chart-skeleton, .launch-chart-host:empty) {
-    aspect-ratio: 1 / .96;
-    min-height: 340px;
+    aspect-ratio: 1 / .9;
+    min-height: 260px;
+    max-height: 560px;
   }
 
   .launch-mg-panel :is(.launch-chart-skeleton, .launch-chart-host:empty) {
@@ -951,17 +957,12 @@
 
   .launch-snd-panel :is(.launch-chart-skeleton, .launch-chart-host:empty) {
     aspect-ratio: 1 / .62;
-    min-height: 292px;
-    max-height: 452px;
+    min-height: 340px;
+    max-height: 440px;
   }
 
   .launch-models-panel .launch-chart-skeleton {
     min-height: 180px;
-  }
-
-  .launch-chart-host.av-windgram-host {
-    max-height: none;
-    overflow: clip;
   }
 
   .launch-lower-grid {
@@ -973,13 +974,6 @@
 
   .launch-sounding-host {
     width: 100%;
-  }
-
-  .launch-sounding-read {
-    margin: 8px 0 0;
-    min-height: 18px;
-    font-size: 0.75rem;
-    color: var(--av-text-muted);
   }
 
   .launch-models-host {

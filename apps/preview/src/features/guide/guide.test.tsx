@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { SCENARIOS, scenarioNote } from '@av/windgram/guide-examples';
+import skies from '@av/charts/skies.json';
 import { act } from 'preact/test-utils';
 import { render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,6 +18,11 @@ import {
 } from './guide-content';
 import { fieldRampCss } from './guide-visuals';
 import { GuideView } from './guide-view';
+import type { Sky } from '@av/windgram/guide';
+import type { GuideCharts } from './guide-examples';
+
+/** The Guide leaves out the days with missing hours. */
+const SHOWN = (skies as unknown as readonly Sky[]).filter(sky => sky.kind !== 'gaps');
 
 describe('guide-content unit formatting and single-owner thresholds', () => {
   it('formats launch, point, field, and overlay thresholds cleanly in metric, imperial, and mixed units', () => {
@@ -57,7 +62,7 @@ describe('guide-content unit formatting and single-owner thresholds', () => {
     expect(byId(metricPoints, 'rain').title).toBe('Precip / Showers');
     expect(byId(metricPoints, 'rain').body).toContain('0.5 mm/h');
     expect(byId(metricPoints, 'rain').detail).toContain('tapers stars down to 1★');
-    expect(byId(metricPoints, 'airspace').detail).toContain('both dashed for caution');
+    expect(byId(metricPoints, 'airspace').detail).toContain('Dashed: danger, TMZ, RMZ');
     expect(byId(metricPoints, 'no-storm-data').title).toBe('No storm data');
     expect(byId(metricPoints, 'incomplete').detail).toContain('3★');
     expect(byId(metricPoints, 'grid-edge').title).toBe('Grid edge');
@@ -91,7 +96,7 @@ describe('guide-content unit formatting and single-owner thresholds', () => {
     if (airspace) expect(airspace.detail).toContain('point card airspace badge');
   });
 
-  it('formats validated accuracy metrics and unit-aware scenario notes without knots, Celsius, or mile altitudes in imperial', () => {
+  it('formats validated accuracy metrics in the units of the pilot', () => {
     const metricAcc = accuracySummary({ system: 'metric' });
     const impAcc = accuracySummary({ system: 'imperial' });
     expect(metricAcc.cloudLead).toContain('Cloud observed');
@@ -101,24 +106,10 @@ describe('guide-content unit formatting and single-owner thresholds', () => {
     expect(impAcc.cloudBase).toContain('median error 1,240 ft, median bias +790 ft high');
     expect(impAcc.cloudBase).not.toContain('794 ft');
     expect(impAcc.cloudBase).not.toMatch(/\d\s+m\b/);
-
-    for (const scenario of SCENARIOS) {
-      const mNote = scenarioNote(scenario, { system: 'metric' });
-      const iNote = scenarioNote(scenario, { system: 'imperial' });
-      expect(mNote.length, scenario.id).toBeGreaterThan(10);
-      expect(iNote.length, scenario.id).toBeGreaterThan(10);
-      expect(mNote.endsWith('.'), scenario.id).toBe(false);
-      expect(iNote.endsWith('.'), scenario.id).toBe(false);
-      expect(mNote, scenario.id).not.toMatch(/\bkt\b/);
-      expect(iNote, scenario.id).not.toMatch(/\bkt\b|°C|\bmi\b/);
-    }
   });
 
-  it('matches EXAMPLE_GROUPS bidirectionally against all SCENARIOS without duplicates', () => {
-    const groupIds = EXAMPLE_GROUPS.flatMap(([, ids]) => ids);
-    const scenarioIds = SCENARIOS.map(s => s.id);
-    expect(new Set(groupIds).size).toBe(groupIds.length);
-    expect(new Set(groupIds)).toEqual(new Set(scenarioIds));
+  it('puts every example day in one group', () => {
+    for (const sky of SHOWN) expect(EXAMPLE_GROUPS.filter(([, isIn]) => isIn(sky)), sky.id).toHaveLength(1);
   });
 
   it('renders distinct Visibility ramps for light Stone vs dark Slate themes', () => {
@@ -139,6 +130,7 @@ describe('GuideView dialog', () => {
     document.body.replaceChildren(opener, host);
     opener.focus();
     window.dispatchEvent(new Event('online'));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(skies)));
   });
 
   afterEach(() => {
@@ -180,36 +172,27 @@ describe('GuideView dialog', () => {
     act(() => { tabs[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true, cancelable: true })); });
     expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
 
-    // Unmodified ArrowRight moves to Examples and mounts all 20 synthetic cards + live Windgram SVG.
+    // Unmodified ArrowRight moves to Examples and mounts every example, the first with its live Windgram.
     act(() => { tabs[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })); });
     expect(tabs[1]!.getAttribute('aria-selected')).toBe('true');
-    await vi.waitFor(() => expect(host.querySelectorAll('.gd-example-card').length).toBe(20), { timeout: 6000 });
+    await vi.waitFor(() => expect(host.querySelectorAll('.gd-example-card')).toHaveLength(SHOWN.length), { timeout: 6000 });
 
     const toggles = [...host.querySelectorAll<HTMLButtonElement>('.gd-example-toggle')];
     expect(toggles[0]!.getAttribute('aria-expanded')).toBe('true');
     expect(toggles[0]!.getAttribute('aria-controls')).toBe('gd-ex-spring-thermic');
     expect(toggles[1]!.getAttribute('aria-controls')).toBeNull();
-    await vi.waitFor(() => expect(host.querySelector('.gd-example-chart svg.windgram')).not.toBeNull(), { timeout: 3000 });
-    expect(host.querySelector('#gd-ex-readout-spring-thermic')).not.toBeNull();
-
-    // Switching Soaring / Full height updates aria-pressed cleanly.
-    const fullBtn = [...host.querySelectorAll<HTMLButtonElement>('.gd-height-switch button')].find(b => b.textContent === 'Full')!;
-    expect(fullBtn.getAttribute('aria-pressed')).toBe('false');
-    act(() => { fullBtn.click(); });
-    expect(fullBtn.getAttribute('aria-pressed')).toBe('true');
-
-    // Offline hides the external recorded-days anchor and shows an honest offline notice.
-    act(() => { window.dispatchEvent(new Event('offline')); });
-    expect(host.querySelector('.gd-gallery-link')).toBeNull();
-    expect(host.querySelector('.gd-offline-note')?.textContent).toContain('Offline');
-    act(() => { window.dispatchEvent(new Event('online')); });
-    expect(host.querySelector('.gd-gallery-link')).not.toBeNull();
+    const chart = () => host.querySelector('.gd-example-chart');
+    // The chart mounts in an effect after its card.
+    await vi.waitFor(() => expect(chart()!.querySelector('.sky-days')).not.toBeNull());
+    expect(chart()!.nextElementSibling!.textContent).toMatch(/^Spring thermal day 14:00, /);
+    act(() => { chart()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })); });
+    expect(chart()!.nextElementSibling!.textContent).toMatch(/^Spring thermal day 15:00, /);
 
     // Expanding a second example collapses the first and mounts the new live Windgram SVG.
     act(() => { toggles[1]!.click(); });
     expect(toggles[1]!.getAttribute('aria-expanded')).toBe('true');
     expect(toggles[0]!.getAttribute('aria-expanded')).toBe('false');
-    await vi.waitFor(() => expect(host.querySelector('.gd-example-chart svg.windgram')).not.toBeNull(), { timeout: 3000 });
+    expect(chart()!.nextElementSibling!.textContent).toMatch(/^Blue thermals 14:00, /);
 
     // Visit Symbols: WindRose shows clean on-wind fit (no LEE / hazard), Stars shows 4½★, Incomplete shows ?, Star ribbon paints 4 swatch cells.
     act(() => { tabs[2]!.click(); });
@@ -261,7 +244,7 @@ describe('GuideView dialog', () => {
     controller.abort();
   });
 
-  it('mounts Windgram key, Wind barbs, and scroll-deferred Sounding/Meteogram keys using #gd-panel as IntersectionObserver root', async () => {
+  it('mounts the Windgram and Sounding keys at once, and that of the Meteogram as it scrolls into #gd-panel', async () => {
     const observed: { cb: IntersectionObserverCallback; root: Element | Document | null | undefined }[] = [];
     vi.stubGlobal('IntersectionObserver', class {
       constructor(cb: IntersectionObserverCallback, init?: IntersectionObserverInit) {
@@ -270,34 +253,20 @@ describe('GuideView dialog', () => {
       observe() {}
       disconnect() {}
     });
-    // Place a hidden point-panel Windgram key earlier in DOM order to verify zero SVG ID collision.
-    const pointKey = document.createElement('div');
-    pointKey.innerHTML = '<svg><defs><linearGradient id="wg-key-cu"/></defs></svg>';
-    document.body.prepend(pointKey);
-
     mountGuide({ lat: -45, imperial: true });
     const panel = host.querySelector('#gd-panel')!;
-    // Sounding and Meteogram observers wait until the tall above-the-fold Windgram key finishes rendering.
+    // The Meteogram's observer waits until the tall Windgram key above it has drawn.
     expect(observed).toHaveLength(0);
 
-    // Windgram key and Wind barbs mount from one shared module load; once Windgram paints, deferred Sounding/Meteogram attach observers rooted on #gd-panel.
     await vi.waitFor(() => {
       const keys = [...host.querySelectorAll<HTMLElement>('.gd-key')];
-      const barbs = host.querySelector<HTMLElement>('.gd-barbs-host')!;
-      expect(keys).toHaveLength(3);
-      expect(keys[0]!.hidden).toBe(false);
-      expect(barbs.hidden).toBe(false);
-      expect(barbs.querySelectorAll('.wg-barb-item')).toHaveLength(7);
-      expect(keys[1]!.hidden).toBe(true);
-      expect(keys[2]!.hidden).toBe(true);
-      expect(observed).toHaveLength(2);
+      expect(keys.map(key => key.hidden)).toEqual([false, false, true]);
+      expect(observed).toHaveLength(1);
       expect(observed.every(entry => entry.root === panel)).toBe(true);
     }, { timeout: 6000 });
 
-    // Deferred Sounding/Meteogram wrappers must NOT report aria-busy before entering viewport.
-    const wraps = [...host.querySelectorAll<HTMLElement>('.gd-key-wrap')];
-    expect(wraps[2]!.hasAttribute('aria-busy')).toBe(false);
-    expect(wraps[3]!.hasAttribute('aria-busy')).toBe(false);
+    // It is not busy before it is in view.
+    expect(host.querySelector('.gd-key-wrap[aria-busy]')).toBeNull();
 
     act(() => {
       for (const { cb } of observed) cb([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
@@ -307,10 +276,7 @@ describe('GuideView dialog', () => {
       const keys = [...host.querySelectorAll<HTMLElement>('.gd-key')];
       expect(keys).toHaveLength(3);
       expect(keys.every(k => !k.hidden)).toBe(true);
-      expect(keys[0]!.textContent).toContain('Net climb');
-      expect(keys[0]!.textContent).toContain('ft/min');
-      expect(keys[0]!.querySelector('.wg-key-examples')).toBeNull();
-      expect(keys[0]!.innerHTML).toContain('id="gd-windgram-key-cu"');
+      expect(keys[0]!.textContent).toContain('Climb (ft/min)');
       expect(keys[1]!.textContent).toContain('Dew point');
       expect(keys[2]!.textContent).toContain('Temperature');
       expect(keys[2]!.textContent).not.toContain('Gust, hour max');
@@ -415,12 +381,16 @@ describe('GuideView dialog', () => {
     const { GuideView: FreshGuideView } = await import('./guide-view');
 
     let failLoad = true;
-    let failSounding = true;
+    let failMeteogram = true;
     const orig = freshStyleImport.importWithStyles;
-    const loadSpy = vi.spyOn(freshStyleImport, 'importWithStyles').mockImplementation(async (importer, scope, shared) => {
-      if (failLoad || (failSounding && scope === 'sounding')) throw new Error('dropped');
-      return orig(importer, scope, shared);
-    });
+    const loadSpy = vi.spyOn(freshStyleImport, 'importWithStyles').mockImplementation((async (importer: () => Promise<GuideCharts>, scope: string, shared: readonly string[]) => {
+      if (failLoad) throw new Error('dropped');
+      const charts = await orig(importer, scope, shared), paintKey: GuideCharts['paintKey'] = async (keyHost, kind, ...rest) => {
+        if (failMeteogram && kind === 'meteogram') throw new Error('dropped');
+        return charts.paintKey(keyHost, kind, ...rest);
+      };
+      return { ...charts, paintKey };
+    }) as typeof orig);
 
     const store = freshStoreMod.createPreviewStore(freshStartup.createStartup('', null, false).initial);
     act(() => render(<FreshGuideView store={store} onClose={vi.fn()} onBack={vi.fn()} onHelp={vi.fn()} />, host));
@@ -429,14 +399,14 @@ describe('GuideView dialog', () => {
       expect(retries).toHaveLength(1);
       expect(host.textContent).toContain('Could not load keys');
     }, { timeout: 3000 });
-    // WindgramTab issues only one shared guide-examples load and renders no blank Sounding/Meteogram voids while failed.
+    // One load for all keys, and no empty sections while it has failed.
     expect(loadSpy).toHaveBeenCalledTimes(1);
     expect(host.querySelectorAll('#gd-panel h3')).toHaveLength(0);
     act(() => { window.dispatchEvent(new Event('offline')); });
     expect(host.textContent).toContain('Keys unavailable offline');
     act(() => { window.dispatchEvent(new Event('online')); });
 
-    // Switch to Examples while cold-start (cachedMod === null) is still failing: shows failure + offline copy, zero chart cards.
+    // Switch to Examples while cold-start is still failing: shows failure + offline copy, zero chart cards.
     act(() => { host.querySelector<HTMLButtonElement>('#gd-tab-examples')!.click(); });
     await vi.waitFor(() => {
       expect(host.textContent).toContain('Could not load examples');
@@ -446,15 +416,15 @@ describe('GuideView dialog', () => {
     expect(host.textContent).toContain('Examples unavailable offline');
     act(() => { window.dispatchEvent(new Event('online')); });
 
-    // Clicking Retry after network recovers restores focus to #gd-panel and mounts all 20 example cards.
+    // Clicking Retry after network recovers restores focus to #gd-panel and mounts every example.
     failLoad = false;
     const examplesRetry = host.querySelector<HTMLButtonElement>('.gd-retry-btn')!;
     examplesRetry.focus();
     act(() => { examplesRetry.click(); });
     expect(document.activeElement).toBe(host.querySelector('#gd-panel'));
-    await vi.waitFor(() => expect(host.querySelectorAll('.gd-example-card').length).toBe(20), { timeout: 6000 });
+    await vi.waitFor(() => expect(host.querySelectorAll('.gd-example-card')).toHaveLength(SHOWN.length), { timeout: 6000 });
 
-    // Returning to Windgram mounts Windgram key cleanly; scrolling deferred Sounding key into view fails, shows offline copy, and recovers on Retry.
+    // Returning to Windgram mounts Windgram key cleanly; the Meteogram's fails as it scrolls into view, shows offline copy, and recovers on Retry.
     const deferredObs: IntersectionObserverCallback[] = [];
     vi.stubGlobal('IntersectionObserver', class {
       constructor(cb: IntersectionObserverCallback) { deferredObs.push(cb); }
@@ -464,9 +434,9 @@ describe('GuideView dialog', () => {
     act(() => { host.querySelector<HTMLButtonElement>('#gd-tab-windgram')!.click(); });
     await vi.waitFor(() => {
       const readyKeys = [...host.querySelectorAll<HTMLElement>('.gd-key')].filter(el => !el.hidden);
-      expect(readyKeys.length).toBeGreaterThanOrEqual(1);
-      expect(readyKeys[0]!.textContent).toContain('Net climb');
-      expect(deferredObs.length).toBe(2);
+      expect(readyKeys).toHaveLength(2);
+      expect(readyKeys[0]!.textContent).toContain('Climb (');
+      expect(deferredObs).toHaveLength(1);
     }, { timeout: 6000 });
     act(() => {
       for (const cb of deferredObs) cb([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
@@ -478,10 +448,10 @@ describe('GuideView dialog', () => {
     expect(host.textContent).toContain('Key unavailable offline');
     act(() => { window.dispatchEvent(new Event('online')); });
 
-    failSounding = false;
-    const soundingRetry = host.querySelector<HTMLButtonElement>('.gd-retry-btn')!;
-    soundingRetry.focus();
-    act(() => { soundingRetry.click(); });
+    failMeteogram = false;
+    const keyRetry = host.querySelector<HTMLButtonElement>('.gd-retry-btn')!;
+    keyRetry.focus();
+    act(() => { keyRetry.click(); });
     expect(document.activeElement).toBe(host.querySelector('#gd-panel'));
     await vi.waitFor(() => {
       expect(host.textContent).toContain('Dew point');

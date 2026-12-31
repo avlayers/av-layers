@@ -1,11 +1,12 @@
-/** The driver keeps the landing while the linked departure is outside the forecast. */
+/** The page for the driver: its landing, chosen in a glide, and kept while the linked departure is outside the forecast. */
 import { describe, expect, it, vi } from 'vitest';
 import { clockAt, LOADING } from '@av/feed';
 import { xy } from '@av/pilot';
+import * as state from '@av/state';
 import { S } from '@av/state';
 import { tellMissed } from '../src/places/follow.ts';
 import { linkTo } from '../src/share/send.ts';
-import { changed, find, go, has, open, pass, settle, textOf, use } from './app.ts';
+import { changed, find, go, has, open, pass, settle, tap, textOf, use } from './app.ts';
 import { calmWeek } from './weather.ts';
 
 describe('a pickup link', () => {
@@ -117,5 +118,41 @@ describe('a pickup link', () => {
     unavailable();
     await go('shut', 'route-load:rofan', 'show:pickup');
     expect(has('.pickup-when b')).toBe(true);
+  });
+  describe('with a landing chosen in a glide whose code loads', () => {
+    /** Choose a landing runs `name` instead of the glide: a part that runs the glide once `part` has loaded. */
+    const choose = async (name: string, part: () => Promise<void>): Promise<void> => {
+      const act = state.act;
+      const lazy = name as state.CommandName;
+      state.defineLazy([lazy], () => part().then(() => state.define({ [lazy]: () => act('glide') })));
+      const loading = vi
+        .spyOn(state, 'act')
+        .mockImplementation(text => act(text === 'glide' ? (lazy as state.Command) : text));
+      await open('open:elfer', 'show:pickup');
+      await tap('.pickup .button');
+      loading.mockRestore();
+    };
+    const goal = async (): Promise<readonly unknown[]> => {
+      const [x, y] = S.site!.at;
+      await go(`tap:${x + 8},${y - 8}`);
+      return [S.pane, S.full];
+    };
+    it('opens the page again on a slow connection', async () => {
+      let arrive = (): void => {};
+      const part = new Promise<void>(done => {
+        arrive = done;
+      });
+      await choose('slow-glide', () => part);
+      expect([S.pane, S.full]).toEqual(['launch', 'pickup']);
+      arrive();
+      await settle();
+      expect(await goal()).toEqual(['glide', 'pickup']);
+    });
+    it('forgets it when that code does not load', async () => {
+      await choose('failed-glide', () => Promise.reject(new Error('offline')));
+      expect(S.message?.words).toBe('Not loaded');
+      await go('glide');
+      expect(await goal()).toEqual(['glide', null]);
+    });
   });
 });

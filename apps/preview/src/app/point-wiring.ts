@@ -313,7 +313,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     getExpanded: () => view.point.value.expanded ?? false,
     getMapOffset: options.mapOffsetMinutes,
     getDisplayedFrame: options.displayedFrame,
-    getLaunchM: () => spot?.altitude,
+    getLaunch: () => spot,
     getAirspace: () => airspace && samePoint(airspace.at, coords) ? airspace.list : undefined,
     getDemElevation: (point, signal) => map.getSource?.('terrain-dem')
       ? import('../features/route/route-ground').then(mod => mod.groundAlong([point], signal)).then(g => Number.isFinite(g[0]) ? g[0]! : null, () => null)

@@ -22,7 +22,7 @@ const BROKEN_PERCENT = SKY_COVER_TIERS.broken;
 const OVERCAST_PERCENT = SKY_COVER_TIERS.overcast;
 const SHOWER_CONVECTIVE_MAX_PERCENT = 75;
 export const HIGH_LOW_MAX_PERCENT = 25;
-export const CHART_TOP_MARGIN_M = 50, LOW_CLOUD_TOP_AGL_M = 2000;
+export const LOW_CLOUD_TOP_AGL_M = 2000;
 const RELATIVE_MID_FALLBACK_HPA = 380, DEFAULT_MID_TOP_HPA = 360;
 const MID_REACH_AGL_M = 4500, MID_REACH_HPA = 450, HIGH_BASE_AGL_M = 7500;
 const LOW_MOIST_RH_PERCENT = 72, MID_MOIST_RH_PERCENT = 78;
@@ -140,7 +140,6 @@ export function isProfileHighCloudOnly(input: {
   readonly modelTerrainM?: number | null;
   readonly surfacePressureHpa?: number | null;
   readonly cloudBandTops?: SkyCloudBands | null;
-  readonly chartTopM?: number;
   readonly levels?: readonly SkyProfileLevel[] | null;
 }): boolean {
   const total = fin(input.totalCover), low = fin(input.lowCover), mid = fin(input.midCover), high = fin(input.highCover);
@@ -150,11 +149,10 @@ export function isProfileHighCloudOnly(input: {
   if (mid !== null && mid >= HIGH_MID_MAX_PERCENT) return false;
   if (high !== null) {
     if (high < HIGH_MIN_PERCENT) return false;
-    if (low !== null && (mid !== null || input.chartTopM !== undefined)) return true;
+    if (low !== null && mid !== null) return true;
   }
   const levels = input.levels;
-  const boundedChart = input.chartTopM !== undefined && Number.isFinite(input.chartTopM);
-  if (!levels || levels.length < (boundedChart ? 2 : 4)) return false;
+  if (!levels || levels.length < 4) return false;
   const groundM = fin(input.modelTerrainM) ?? 0;
   const psfc = fin(input.surfacePressureHpa);
   const tops = input.cloudBandTops;
@@ -163,22 +161,17 @@ export function isProfileHighCloudOnly(input: {
     : DEFAULT_MID_TOP_HPA;
   const lowCeilM = groundM + LOW_CLOUD_TOP_AGL_M;
   let checked = 0;
-  let hasMidReach = boundedChart;
+  let hasMidReach = false;
   for (const level of levels) {
     const z = fin(level.heightM), t = fin(level.temperatureC), td = fin(level.dewPointC), p = fin(level.pressureHpa);
     if (z === null || t === null || td === null) continue;
-    if (boundedChart) {
-      if (z > input.chartTopM! + CHART_TOP_MARGIN_M) continue;
-    } else {
-      if (z >= groundM + MID_REACH_AGL_M || (p !== null && p <= MID_REACH_HPA)) hasMidReach = true;
-      const inHighBand = p !== null ? p < midTopHpa : z > groundM + HIGH_BASE_AGL_M;
-      if (inHighBand) continue;
-    }
+    if (z >= groundM + MID_REACH_AGL_M || (p !== null && p <= MID_REACH_HPA)) hasMidReach = true;
+    if (p !== null ? p < midTopHpa : z > groundM + HIGH_BASE_AGL_M) continue;
     checked++;
     const rh = effectiveCloudHumidityPercent(t, Math.min(t, td));
     if (rh >= (low === null && z <= lowCeilM ? LOW_MOIST_RH_PERCENT : MID_MOIST_RH_PERCENT)) return false;
   }
-  return hasMidReach && checked >= (boundedChart ? 1 : 3);
+  return hasMidReach && checked >= 3;
 }
 
 /** Isobaric psychrometric precipitation phase accounting for altitude pressure and warm-nose freezing rain. */

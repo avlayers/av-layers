@@ -34,7 +34,8 @@ Offline areas are in v1. On iPhone, add it to the Home Screen and open it from t
 1. Open **Settings → Offline areas**, frame the area, tap **Download** and wait for the check
    mark.
 2. In the list, set the hour, open the area and look for **Ready** beside each model of a
-   Windgram you need. **Add point** adds a place inside the area.
+   Windgram you need; a model left blank has no forecast at that hour. **Add point** adds a
+   place inside the area.
 
 Recent saved launches, and the one route with **Offline** on, download by themselves on Wi-Fi.
 If the list shows **Manual**, start them there. **Retained** marks an older run, kept because
@@ -49,14 +50,15 @@ problem** in v2, or write to [contact@windmark.app](mailto:contact@windmark.app)
 report from v1 is public and has the place in its link, so check it before you post.
 
 A forecast for a point sends its coordinates to the forecast API, and the page of a launch
-that is not in the catalogue has them in its address. Visits are counted with Cloudflare Web
+that is not in the catalogue has them in its address. Map tiles come from OpenFreeMap and
+Mapterhorn, which see the area on the map. The page address holds the open view. Visits are counted with Cloudflare Web
 Analytics, and browser errors are counted with release, browser family, message and script
 frames (stripped of coordinates and paths), except on those pages. There are no cookies.
 
 Saved places, routes and offline areas stay in the browser, and on iPhone each Home Screen app
-has its own. In v1, **Clear location data** under About removes the last position, the map view
-and recent launches, and keeps what you saved. In v2, **Settings → Privacy → Delete all data**
-removes everything, in both versions.
+has its own. In v1, **Clear location data** under About removes the last position, the map
+view, recent launches and recent routes, and keeps what you saved. In v2,
+**Settings → Privacy → Delete all data** removes everything, in both versions.
 
 ## Quick start
 

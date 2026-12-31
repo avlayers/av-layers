@@ -146,7 +146,7 @@ export async function checkShell(origin: string, api: string, revision: string, 
       held.manifest.surfaces.some(s => s.profiles) && waitForApi(page, apiOrigin, path => path === base + '/profile'),
       openPage(page, `${origin}/launches/@${lat},${lon}?model=${model}&run=${run}`, revision)
     ]);
-    await page.locator('.launch-chart-host.av-windgram-host svg').first().waitFor();
+    await page.locator('.launch-wg-panel .launch-chart-host svg').first().waitFor();
     if (options?.v2) {
       const v2Page = await browser.newPage({ serviceWorkers: 'block' });
       try { await checkMap(v2Page, '/v2/'); }
@@ -157,7 +157,7 @@ export async function checkShell(origin: string, api: string, revision: string, 
       const launchPath = `/launches/@${lat},${lon}?model=${model}&run=${run}`;
       await checkEntryLoadFailure(() => browser.newPage({ serviceWorkers: 'block' }), origin, [
         { path: `/${mapQuery}`, ready: TIME_BAR_SELECTOR },
-        { path: launchPath, ready: '.launch-chart-host.av-windgram-host svg' },
+        { path: launchPath, ready: '.launch-wg-panel .launch-chart-host svg' },
         ...(options?.v2 ? [{ path: `/v2/${mapQuery}`, ready: TIME_BAR_SELECTOR }] : [])
       ]);
     }

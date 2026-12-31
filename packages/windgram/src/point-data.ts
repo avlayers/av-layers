@@ -7,7 +7,6 @@ import {
 } from '@av/client';
 import { createPointForecast } from './from-av-profile.ts';
 import { localInstantMs, type SiteForecast } from './internal-meteo.ts';
-import type { OutlookChange } from './windgram-view.ts';
 import { calendarSelection, daylightDayKeys, groupFrames, type Calendar } from './point-calendar.ts';
 import { findBestSoaringDayKey } from './point-view-mode.ts';
 import { hourPilotCeiling } from './windgram-clouds.ts';
@@ -21,15 +20,15 @@ export interface PreviousRunStars {
   readonly kit: OutlookShiftKit;
 }
 
-interface PointData extends Calendar {
+export interface PointData extends Calendar {
   loaded: ReadonlyMap<string, PointFrame>;
   forecast: SiteForecast;
   siteTerrainKey: string;
   bestDayKey: string | null;
   /** Outlook days (`classifyForecastDays`) with their figure for the banner's name: `about 3 stars`, `hazard` or empty. */
   outlookDays: ReadonlyMap<string, string>;
-  /** Outlook days whose stars changed since `previous` (`outlookShifts`). */
-  outlookChanges: ReadonlyMap<string, OutlookChange>;
+  /** Outlook days whose stars changed since `previous` (`outlookShifts`), with what they were: `was 4 stars at 06Z`. */
+  outlookChanges: ReadonlyMap<string, string>;
   daylightDayCount: number;
   hasSounding: boolean;
   hasValues: boolean;
@@ -44,12 +43,14 @@ export function preparePointData(build: PinnedBuild, input: PointWindgramInput, 
   const manifestCalendar = groupFrames(build.manifest.frames, probe.site.timeZone);
   const daylightKeys = (cal: Calendar) => daylightDayKeys(cal, probe, probe.site.timeZone);
   const countDays = (cal: Calendar) => daylightKeys(cal).length;
+  /** Whether everything the point asks of a frame has arrived. */
+  const isSettled = (frame: PointFrame) => frame.profile !== undefined && !(lift.frames.has(frame.id) && lift.layers.some(layer => !frame.layers[layer]));
   return {
     site: probe.site, manifestCalendar, daylightKeys, supportsMultiDay: countDays(manifestCalendar) > 1,
-    mapFrames: lift.frames, liftLayers: lift.layers, selection: calendarSelection(manifestCalendar),
+    mapFrames: lift.frames, liftLayers: lift.layers, isSettled, selection: calendarSelection(manifestCalendar),
     usesDsm: build.manifest.surfaces.some(surface => surface.kind === 'fine' && surface.terrain?.surface === 'DSM'),
     storms: build.manifest.layers.includes('storm-level'),
-    derive: createPointDataSource(build, toForecast, lift, countDays),
+    derive: createPointDataSource(build, toForecast, isSettled, countDays),
   };
 }
 
@@ -57,10 +58,9 @@ export function preparePointData(build: PinnedBuild, input: PointWindgramInput, 
 export function createPointDataSource(
   build: PinnedBuild,
   toForecast: ReturnType<typeof createPointForecast>,
-  lift: ReturnType<typeof pointLiftExpectation>,
+  isSettled: (frame: PointFrame) => boolean,
   countDaylightDays: (cal: Calendar) => number,
 ) {
-  const { layers: liftLayers, frames: liftFrames } = lift;
   const starsPublished = build.manifest.layers.includes('star-rating');
   const mapFrameIds: ReadonlySet<string> = new Set(renderedFrames(build.manifest).map(frame => frame.id));
   let grouped: Calendar | undefined;
@@ -127,7 +127,7 @@ export function createPointDataSource(
     )]));
     const prior = nextOptions.previous, cycle = prior && prior.kit.cycleLabel(prior.build, build);
     const outlookChanges = new Map(prior ? [...prior.kit.outlookShifts({ build, stars: new Map([...loaded].map(([id, frame]) => [id, pointHourStars(frame, build)])) }, prior, forecast.site.timeZone)]
-      .map(([day, shift]) => [day, { figures: prior.kit.shiftFigures(shift), was: prior.kit.shiftWas(shift, cycle!) }]) : []);
+      .map(([day, shift]) => [day, prior.kit.shiftWas(shift, cycle!)]) : []);
     const siteTerrainKey = nextInput.siteTerrain
       ? `${nextInput.siteTerrain.status}:${nextInput.siteTerrain.elevationM ?? 'null'}`
       : '';
@@ -145,7 +145,7 @@ export function createPointDataSource(
       hasValues: nextInput.frames.some(({ layers }) => Object.keys(layers).some(id => id !== 'visibility' && layers[id]?.status === 'valid')),
       partial: frames.some(({ id }) => {
         const frame = loaded.get(id);
-        return !frame?.profile || (liftFrames.has(id) && liftLayers.some(layer => !frame.layers[layer]));
+        return !frame?.profile || !isSettled(frame);
       }),
     };
     derivedMemo = {

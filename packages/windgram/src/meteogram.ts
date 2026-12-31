@@ -15,21 +15,34 @@ import { CLOUD_SUPPORT_MASK, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers'
 import { classifySky, classifySlotSky, hasWarmMeltingLayerAloft, LOW_CLOUD_TOP_AGL_M, RAIN_MIN_MM, SKY_LABELS, skySymbolMarkup, type Sky, type SkySampleInput } from './sky.ts';
 import { keyChip, keyGroup, windTierChips, windTitle, type KeyChart } from './key-markup.ts';
 import type { WindgramCloudLayerSummary } from './scene-types.ts';
-import { analyzeHourCloudLayers, CLEAR_SKY_MAX_PERCENT, HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
+import { analyzeHourCloudLayers, CLEAR_SKY_MAX_PERCENT, HIGH_INSTABILITY_CAPE_JKG, highCloudBaseM } from './windgram-clouds.ts';
 import { effectiveHourGroundM } from './windgram-climb.ts';
 import { compass16, convertQuantity, finiteScalar, formatGust, precipIntervalDetail, roundedElevationLabel, surfaceGustMps, svgNumber as fmt, unitLabel, type DisplayUnits } from './windgram-format.ts';
 import { barbShapeMarkup } from './windgram-glyphs.ts';
 import { escapeMarkup as escape } from './windgram-markup.ts';
 import { hourSampling } from './windgram-sampling.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
-import { pairByOverlap } from './windgram-geometry.ts';
 import { windgramClock, formatWindgramHourLabel, hourSteps } from './windgram-time-axis.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
 import './styles/windgram-chart.css';
 import './styles/windgram-meteogram.css';
 
-// Minimum model cover to add a band missing from the profile.
-const FALLBACK_COVER_PERCENT = 10;
+/**
+ * Pairs the items of two neighbouring hours one to one by their overlap in height (`span`: low and high end), most overlap
+ * first, never crossing (by the high end); `may` rules out pairs.
+ */
+function pairByOverlap<T>(a: readonly T[], b: readonly T[], span: (item: T) => readonly [number, number], may = (_p: T, _q: T) => true): (readonly [T, T])[] {
+  const pairs = a.flatMap(p => b.map(q => [p, q, Math.min(span(p)[1], span(q)[1]) - Math.max(span(p)[0], span(q)[0])] as const))
+    .filter(([p, q, v]) => v > 0 && may(p, q)).sort((x, y) => y[2] - x[2]);
+  const taken: (readonly [T, T])[] = [];
+  for (const [p, q] of pairs) if (!taken.some(([s, o]) => s === p || o === q || (span(s)[1] - span(p)[1]) * (span(o)[1] - span(q)[1]) < 0)) taken.push([p, q]);
+  return taken;
+}
+
+/** Least model high cover drawn. */
+const HIGH_STREAK_PERCENT = 10;
+/** Room the panel leaves over the base of the model's high band, m: display room only, so the band reads; no claimed depth. */
+const HIGH_SHOWN_M = 1000;
 
 type Daylight = { readonly sunrise: number; readonly sunset: number } | null;
 
@@ -316,26 +329,29 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
 
   // Clouds at their heights, hour by hour, as the profile's moist layers shade them, softened so the hours run together.
   for (const y of [cloudY[0] - gap / 2, cloudY[1] + gap / 2]) parts.push(`<path class="wg-mg-sep" d="M${L} ${y}H${W - R}"/>`);
-  const grounds = ready.flatMap(h => { const g = effectiveHourGroundM(h.hour); return g === null ? [] : [g]; });
+  // The floor is the lowest ground the hours stand on: the model's, or the place's where that is lower.
+  const grounds = ready.flatMap(h => [h.hour.modelTerrainM, effectiveHourGroundM(h.hour)].filter((g): g is number => g !== null && Number.isFinite(g)));
   const floorM = grounds.length ? Math.min(...grounds) : 0;
-  // The model's low cover the profile's layers below 2 km over the ground leave out.
-  const missedLow = (h: Ready) => {
-    const g = effectiveHourGroundM(h.hour) ?? floorM;
-    return (h.clouds[2] ?? 0) - h.layers.reduce((m, l) => l.baseM < g + LOW_CLOUD_TOP_AGL_M ? Math.max(m, l.coverPercent) : m, 0);
-  };
-  // The panel fits the layers: 6 km over the lowest ground at least, 12 km at most. The model's high cloud streaks its top.
-  const topM = Math.max(...ready.flatMap(h => h.layers.map(l => l.topM)), floorM);
-  const ceilM = Math.max(floorM + 6000, Math.min(floorM + 12000, topM + 500)), span = ceilM - floorM;
-  const fallbackM = { 0: [ceilM - span * 0.12, ceilM - span * 0.04], 2: [floorM + 800, floorM + 1400] } as const;
-  const cy = (m: number) => cloudY[1] - (Math.min(ceilM, Math.max(floorM, m)) - floorM) / (ceilM - floorM) * cloudH;
-  const tickM = [500, 1000, 2000, 3000].find(t => t * cloudH / (ceilM - floorM) >= 14) ?? 3000;
-  // Preserve the axis's rounded conversion when a tick falls exactly on a step.
-  const tickFeetPerMetre = 3.28084;
-  const tick = baseUnitSystem(system) === 'imperial' ? [2000, 5000, 10000].find(t => t / tickFeetPerMetre >= tickM)! / tickFeetPerMetre : tickM;
-  for (let m = Math.ceil(floorM / tick) * tick; m < ceilM; m += tick) {
-    if (m <= floorM) continue;
+  // The panel fits the layers and the model's high band (whatever its cover, so the scale doesn't change
+  // with the day's cirrus): 6 km over the lowest ground at least, 12 km at most.
+  const highBases = ready.map(h => highCloudBaseM(h.hour)), roomM = (m: number | null) => m === null ? floorM : m + HIGH_SHOWN_M;
+  const topM = Math.max(...ready.flatMap((h, i) => [...h.layers.map(l => l.topM), roomM(highBases[i]!)]), floorM);
+  const ceilM = Math.max(floorM + 6000, Math.min(floorM + 12000, topM + 500));
+  // Heights by pressure level, as Windy's meteogram: the standard levels evenly spaced, so the low air where fog and
+  // stratus sit gets room. Levels sit at fixed standard-atmosphere heights, so the axis doesn't move from hour to hour.
+  const level = levelIndex(floorM), levelSpan = Math.max(1e-6, levelIndex(ceilM) - level);
+  const cy = (m: number) => cloudY[1] - (levelIndex(Math.min(ceilM, Math.max(floorM, m))) - level) / levelSpan * cloudH;
+  // Round heights, the higher ones further apart; one that comes within 14 px of the last drawn is left out.
+  const ticks = baseUnitSystem(system) === 'imperial'
+    ? [1000, 2000, 3000, 5000, 7000, 10000, 15000, 20000, 30000, 40000].map(ft => ft / 3.28084)
+    : [500, 1000, 1500, 2000, 3000, 4000, 5000, 6000, 8000, 10000, 12000];
+  let lastTickY = Infinity;
+  for (const m of ticks) {
+    if (m <= floorM || m >= ceilM || lastTickY - cy(m) < 14) continue;
+    lastTickY = cy(m);
     parts.push(`<path class="wg-grid wg-mg-grid" d="M${L} ${fmt(cy(m))}H${W - R}"/>`);
-    if (cy(m) > cloudY[0] + 18 && cy(m) < cloudY[1] - 4) parts.push(label(L - 3, cy(m) + 3, roundedElevationLabel(m, system), 'end'));
+    // Clear of the unit label at the panel's top.
+    if (cy(m) > cloudY[0] + 20 && cy(m) < cloudY[1] - 4) parts.push(label(L - 3, cy(m) + 3, roundedElevationLabel(m, system), 'end'));
   }
   parts.push(label(L - 3, cloudY[0] + 8, unitLabel('elevation', system), 'end', 'wg-mg-unit'));
   // Each hour's layers as segments, then drawn as ribbons: a layer runs smoothly into the overlapping layer of the next
@@ -358,7 +374,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       out.push({ hi, a: x(h.a), m: x(h.ms), b: x(h.b), t, bo, op: 0.06 + 0.84 * cover / 100, kind });
     };
     // Layers that overlap in height draw as one (the larger cover, and that layer's kind), so their shades don't stack. The
-    // model's low cover shades the lowest layer under 2 km, or, with none there, its band's usual height.
+    // model's low cover shades the lowest layer under 2 km.
     const lows = h.layers.filter(l => l.baseM < g + LOW_CLOUD_TOP_AGL_M && l.topM > g + 100), low = lows.find(l => lows.every(o => o.baseM >= l.baseM));
     const merged: { base: number; top: number; cover: number; cumulus: boolean }[] = [];
     for (const l of [...h.layers].sort((p, q) => p.baseM - q.baseM)) {
@@ -367,16 +383,17 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       if (last && l.baseM < last.top) Object.assign(last, { top: Math.max(last.top, l.topM), cover: Math.max(last.cover, cover), cumulus: cover > last.cover ? l.kind !== 'stratiform' : last.cumulus });
       else merged.push({ base: l.baseM, top: l.topM, cover, cumulus: l.kind !== 'stratiform' });
     }
-    // The model's high cover streaks the top (the profile stops below it). Low cover no layer explains draws as a band, or,
-    // where a real layer sits at that band's height, shades that layer.
-    if ((h.clouds[0] ?? 0) >= FALLBACK_COVER_PERCENT) cell(fallbackM[0][0], fallbackM[0][1], h.clouds[0]!, 'cirrus');
+    // The model's high cover shades its own band from that band's base, or the top of a profile layer reaching into it, up.
+    // Its low cover with no layer under 2 km over this ground goes on one under 2 km over the model ground, if any; cover with
+    // no layer to carry it has no height, so it is not drawn (the symbols and the readout still give it).
+    const hb = highBases[hi];
+    if (hb != null && (h.clouds[0] ?? 0) >= HIGH_STREAK_PERCENT) cell(Math.max(hb, ...merged.map(m => m.top)), ceilM, h.clouds[0]!, 'cirrus');
     if (!low) {
-      const more = missedLow(h), [bandLo, bandHi] = fallbackM[2], hit = merged.find(m => m.base < bandHi && m.top > bandLo);
+      const mg = h.hour.modelTerrainM ?? g, hit = merged.find(m => m.base < mg + LOW_CLOUD_TOP_AGL_M && m.top > mg + 100);
       if (hit) hit.cover = Math.max(hit.cover, h.clouds[2] ?? 0);
-      else if (more >= FALLBACK_COVER_PERCENT) cell(bandLo, bandHi, more, 'stratus');
     }
     for (const m of merged) cell(m.base, m.top, m.cover, m.cumulus ? 'cumulus' : 'stratus');
-    // Shapes of one hour never share height (a fallback band or a 2 px minimum can reach into the next): an upper one
+    // Shapes of one hour never share height (a 2 px minimum can reach into the next): an upper one
     // stops at the top of the one below it.
     out.sort((p, q) => q.bo - p.bo);
     for (let k = 1; k < out.length; k++) {
@@ -446,6 +463,18 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     // One light blur over every cell (one group, so a deck never thins where the data's step changes) softens the edges.
     `<filter id="${soft}" filterUnits="userSpaceOnUse" x="${L - 10}" y="${fmt(cloudY[0] - 10)}" width="${plotW + 20}" height="${cloudH + 20}"><feGaussianBlur stdDeviation="${fmt(Math.min(3, Math.max(1, HOUR_MS * pxPerMs * 0.2)))} 1"/></filter>`,
     `<g clip-path="url(#${cloudClip})"><g filter="url(#${soft})">${puffs.join('')}</g></g>`);
+  // The model's ground, filled to the floor, where it stands above the floor: no forecast air below it. The place's own
+  // ground is a wedge on the height axis, as the Windgram's launch.
+  const modelGround = ready.filter(h => h.hour.modelTerrainM !== null && Number.isFinite(h.hour.modelTerrainM));
+  if (modelGround.some(h => cy(h.hour.modelTerrainM!) < cloudY[1] - 1)) {
+    const edge = modelGround.map(h => `L${fmt(x(h.a))} ${fmt(cy(h.hour.modelTerrainM!))}L${fmt(x(h.b))} ${fmt(cy(h.hour.modelTerrainM!))}`).join('');
+    parts.push(`<path class="wg-mg-model-ground" clip-path="url(#${cloudClip})" d="M${fmt(x(modelGround[0]!.a))} ${fmt(cloudY[1])}${edge}L${fmt(x(modelGround.at(-1)!.b))} ${fmt(cloudY[1])}Z"><title>Model ground</title></path>`);
+  }
+  const placeM = ready.find(h => h.hour.fineTerrainM !== null)?.hour.fineTerrainM ?? null;
+  if (placeM !== null && placeM < ceilM) {
+    const y = cy(placeM);
+    parts.push(`<path class="wg-launch" d="M${fmt(L - 7)} ${fmt(y - 4.5)}L${fmt(L + 1)} ${fmt(y)}L${fmt(L - 7)} ${fmt(y + 4.5)}Z"><title>Ground here</title></path>`);
+  }
   // The freezing level over the clouds, named 0° at its end.
   const fl = series(h => { const m = freezingLevelM(h.hour); return m === null || m > ceilM ? null : m; }, m => Math.min(cy(m), cloudY[1] - 1));
   if (fl.some(p => p !== null)) {
@@ -697,6 +726,16 @@ function slotSky(slot: readonly Hour[]): Sky | null {
   return classifySlotSky(slot.map(sampleOf));
 }
 
+/** Standard-atmosphere heights of the standard pressure levels from 1000 hPa up, m. */
+const LEVEL_HEIGHTS_M = [111, 540, 762, 988, 1457, 1949, 3012, 4206, 5574, 7185, 9164, 10363, 11784, 13608];
+/** A height's place on an axis of evenly spaced standard levels: 0 at 1000 hPa, 1 at 950 hPa, and so on. Below 1000 hPa
+ * and above the last level it runs on at the nearest step's rate. */
+export function levelIndex(m: number): number {
+  const h = LEVEL_HEIGHTS_M, n = h.length;
+  const i = m <= h[1]! ? 0 : m >= h[n - 2]! ? n - 2 : h.findIndex((z, k) => k > 0 && m < z) - 1;
+  return i + (m - h[i]!) / (h[i + 1]! - h[i]!);
+}
+
 /** A weather symbol centred at (cx, cy): sun or moon, cirrus, layered cloud decks, drops, crystals or a bolt. */
 function symbol(sky: Sky, day: boolean, cx: number, cy: number, scale: number): string {
   return `<g class="wg-mg-symbol" data-sky="${sky}" fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(${fmt(cx)} ${fmt(cy)}) scale(${fmt(scale * 0.88)})"><title>${escape(SKY_LABELS[sky])}</title>${skySymbolMarkup(sky, !day)}</g>`;
@@ -719,6 +758,8 @@ export function meteogramKeyMarkup(semantics: SiteForecast['semantics'], system:
       chip('<rect class="wg-mg-rain" x="6" y="1" width="10" height="10"/>', `${rain}, ${unitLabel('rainRate', system)}`),
       chip('<rect class="wg-mg-cloud" fill-opacity="0.7" x="1" y="3" width="20" height="6" rx="3"/>', 'Cloud by height'),
       chip('<path class="wg-mg-freezing-level" d="M1 6H21"/>', 'Freezing level'),
+      chip('<path class="wg-mg-model-ground" d="M1 12V7L8 5L14 6L21 4V12Z"/>', 'Model ground'),
+      chip('<path class="wg-launch" d="M7 1.5L15 6L7 10.5Z"/>', 'Ground here'),
     ]),
     keyGroup(windTitle(system), [
       chip('<path class="wg-mg-wind" d="M1 6H21"/>', 'Wind 10 m'),

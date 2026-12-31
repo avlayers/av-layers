@@ -11,6 +11,7 @@ import { SPLIT_PRODUCT } from '~tests/model-fixtures.js';
 import { gribMessage, gribSection, gribSurface, gribTime, signed16, type GribField } from '~tests/sources-grib.js';
 import { useTempDirs } from '~tests/temp-dirs.js';
 import { laneBarrier } from '~tests/lane-barrier.js';
+import { onFakeClock } from '~tests/fakeable-delay.js';
 import { loadCoverage } from '../coverage.js';
 import { assertForecastInputs } from '../capacity.js';
 import { createNormalizedFrameTarget } from '../provider.js';
@@ -20,6 +21,7 @@ import { splitGribFieldUrl, verifySplitGribFieldMetadata } from './fields.js';
 import { splitGribRunSentinelUrls } from './discover.js';
 import { splitSource, type SplitSource } from './source.js';
 
+vi.mock('node:timers/promises', async original => ({ ...await original(), setTimeout: (await import('~tests/fakeable-delay.js')).fakeableSetTimeout }));
 // Two native cells sit on output cells 0 and 1 (70.5N, 23.5W and 23.4375W).
 const product = { ...SPLIT_PRODUCT, upstream: { ...SPLIT_PRODUCT.upstream, nativeGrid: { ...splitSource(SPLIT_PRODUCT).upstream.nativeGrid!,
   pointCount: 2 } } as Record<string, unknown> };
@@ -350,12 +352,35 @@ describe('DWD ICON-EU native adapter', () => {
     expect(second.stats.cacheHits).toBeGreaterThan(0);
   });
 
-  it('does not retry or cache a response that fails GRIB validation', async () => {
-    const cacheDir = await temp.dir(), fetchImpl = vi.fn<typeof fetch>(async () => new Response('invalid GRIB'));
+  // The validators let `primary()` keep the bad body; a reread that reused it would send no second request.
+  const undecodable = () => new Response('invalid GRIB', { headers: { etag: '"bad"', 'content-length': '12' } });
+  it('reads a body that fails GRIB validation once more from the start', async () => {
+    const good = syntheticFetch(), cacheDir = await temp.dir(), seen: Headers[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      if (!hsurf(String(input))) return good(input, init);
+      seen.push(new Headers(init!.headers));
+      return seen.length === 1 ? undecodable() : good(input, init);
+    };
     const session = await open(shortProfile, { cacheDir, fetchImpl });
-    await expect(session.acquire(4)).rejects.toThrow();
-    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect((await session.acquire(4)).terrainM[0]).toBe(1000);
+    expect(seen.map(headers => headers.has('range'))).toEqual([false, false]);
+  });
+
+  it('fails a body that fails GRIB validation twice with its URL and caches nothing', async () => {
+    const cacheDir = await temp.dir(), fetchImpl = vi.fn<typeof fetch>(async () => undecodable());
+    const session = await open(shortProfile, { cacheDir, fetchImpl });
+    await expect(session.acquire(4)).rejects.toThrow(/^Split GRIB object https:\/\/\S+ did not decode \(.*misaligned.*\); nor did its second read: /);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
     expect(await readdir(cacheDir)).toEqual([]);
+  });
+
+  it('names both failures when the second read of an undecodable body fails', async () => {
+    const good = syntheticFetch();
+    let reads = 0;
+    const fetchImpl: typeof fetch = async (input, init) => !hsurf(String(input)) ? good(input, init)
+      : reads++ ? new Response('gone', { status: 404 }) : undecodable();
+    const session = await open(shortProfile, { fetchImpl });
+    await expect(session.acquire(4)).rejects.toThrow(/did not decode \(.*misaligned.*\); its second read failed: .*HTTP 404/);
   });
 
   const quick = { stallMs: 200, timeoutMs: 10_000, deadlineMs: 20_000, initialConnectDeadlineMs: 20_000, backoffMs: 1, connectRetryMs: 1 };
@@ -366,6 +391,15 @@ describe('DWD ICON-EU native adapter', () => {
     await session.acquire(4);
     expect(session.stats.retries).toBe(2);
     expect(fetchImpl.mock.calls.slice(0, 3).map(([url]) => url)).toEqual(Array(3).fill(fetchImpl.mock.calls[0][0]));
+  });
+
+  it('waits as long as a busy server asks', async () => {
+    const good = syntheticFetch(), asked: number[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => hsurf(String(input)) && asked.push(Date.now()) === 1
+      ? new Response('busy', { status: 503, headers: { 'retry-after': '30' } }) : good(input, init);
+    const session = await open(shortProfile, { fetchImpl });
+    await onFakeClock(() => session.acquire(4));
+    expect(asked[1]! - asked[0]!).toBeGreaterThanOrEqual(30_000);
   });
 
   /** Like fetch, a body that sends its bytes in `parts` chunks `gapMs` apart (or goes silent after one when `stall`) and errors on abort. */

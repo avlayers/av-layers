@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./svg": "./src/svg.ts",
+    "./now.css": "./now.css",
     "./sky.css": "./sky.css"
   },
   "dependencies": {

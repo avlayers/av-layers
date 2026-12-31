@@ -5,8 +5,7 @@ import { shapes } from '@av/sky';
 import { clamp, f, minBy, mix } from '@av/air/math';
 import { blur, circle, drawing, group, hatching, path, placed, rect, words } from '@av/sky/svg';
 import { format, verdictAloft } from '@av/state';
-import { EDGE, GUTTER } from '../../paint/sheet.ts';
-import { windChip } from '../../paint/windchip.ts';
+import { EDGE, GUTTER, windChip } from '@av/charts';
 import { lensesIn, rotorsIn, windNear, type Wave } from './cut.ts';
 
 /** Height of the picture, px. */
@@ -110,7 +109,7 @@ function windArt({ wave: { at, other }, wide, y }: Paper): string {
   /* far above any launch */
   return WINDS.map(z => {
     const wind = windNear(at, z);
-    return wind ? windChip(GUTTER, y(z), 1, wind, verdictAloft(wind.speed)) : '';
+    return wind ? windChip(format(), GUTTER, y(z), 1, { wind, verdict: verdictAloft(wind.speed) }) : '';
   }).join('');
 }
 /** The selected place in the middle of the cut, the directions of its ends, and its length. */

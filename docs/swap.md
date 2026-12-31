@@ -42,6 +42,8 @@ pnpm speed:web     # first forecast and drawing times of both
 - Deleting device data in v2 clears both.
 - Parity tests hold v2 to the functions of v1, and every value of an hour to its charts.
 
+Both draw the Windgram and the Sounding with [`@av/charts`](../packages/charts/README.md).
+
 The [review of both](https://github.com/avlayers/av-layers/tree/30eb8fc09b0fb61b99c671893cbfe76885850a1d/docs/research/web-1542)
 has the same links on a phone and a desktop, and the steps for each question of a pilot.
 
@@ -68,6 +70,20 @@ has the same links on a phone and a desktop, and the steps for each question of 
 | Keys | N convergence lines, L lift, C Convergence, M list of models, S ascent only, 3 three days | N now, L layers, C all pages of a launch, M next model, S vertical velocity, 3 the 3D view |
 | `driver=1` in a link | Ignored | Opens the pickup page |
 | Browser translation | On | Off, because it replaces text that the app updates |
+| Rain | in/h with imperial units | mm/h in every country |
+| Light rain | `<0.1` or 0.1 in the Windgram from 0.04 mm/h | No number at 0.1 mm/h or less |
+| Top of the lift in weak climb | At a place below 0.35 m/s too | None at a place below 0.35 m/s. The map colours it in both |
+| Top of the lift where the map has none | From the column in the Windgram and Sounding. None on the point card, routes and MCP | From the column everywhere |
+| Finest run ends before 14:00 | That run while it lasts | A longer run for the whole day |
+| Days 4 and later | Rounded | Exact, in a pale colour |
+| Half-hour time zones | Hours at half past | Full hours, with the forecast of half past |
+| Freezing rain | Sleet | Freezing rain |
+| Weak lift on a route | Below 0.75 m/s, down to any climb | Below 0.5 m/s. Below 0.35 m/s No lift, a no-go |
+| Wind on a route or glide | Mean of the boundary layer | At the wing's mean height |
+| No progress | 1.0 m/s or less on a route, below 0.1 m/s in a glide | Below 1.4 m/s in both |
+| Arrival time on a route | A window for a pace 20 % faster or slower | One time. The pickup page gives every arrival 21 min before to 30 min after |
+| Glide paths | 16 directions | Any angle, 6 to 24 m higher at arrival in the median |
+| Least glide arrival | 0 m. 10 m above the ground from a place that is not a launch | 50 m. 300 m above the ground from a place that is not a launch |
 
 ## Not in v2
 
@@ -89,6 +105,8 @@ has the same links on a phone and a desktop, and the steps for each question of 
 - [ ] A week of use on an iPhone and an Android phone: 3D view, dragging the time over
       several days, the installed app
       ([#1583](https://github.com/avlayers/av-layers/issues/1583)).
+- [ ] The Meteogram. The owner prefers v1's
+      ([#2130](https://github.com/avlayers/av-layers/issues/2130)).
 - [ ] The missing data, `GapId` in [`@av/feed`](../packages/feed/README.md), that v2 needs on
       its first day.
 - [ ] One name for the installed app and link previews. The manifest and the preview image

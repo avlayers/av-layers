@@ -17,11 +17,6 @@ export function longitudeOffsetHours(lon: number): number {
 
 export type PlaceTimeStyle = 'clock' | 'stamp' | 'local';
 
-interface PlaceClock {
-  readonly validTime: string;
-  readonly offsetMinutes: number;
-}
-
 const MONTH_DAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', month: 'short', day: 'numeric' };
 const monthDayFormatter = new Intl.DateTimeFormat('en-US', MONTH_DAY);
 
@@ -109,17 +104,6 @@ export function formatViewerTime(utcMs: number, timeZone: string): string {
   const utcYear = utcDate.slice(0, 4);
   const utcWhen = localYear === utcYear ? `${monthDay(utcMs)}, ${utcClock}` : `${monthDay(utcMs)}, ${utcYear}, ${utcClock}`;
   return `${local} (${utcWhen} UTC)`;
-}
-
-/** Point and map clocks. The same instant and offset share one stamp. */
-export function formatPointMapTimes(point: PlaceClock | null, map: PlaceClock | null): string {
-  if (!point) return 'Point time unavailable';
-  const pointMs = Date.parse(point.validTime);
-  const pointStamp = formatPlaceTime(pointMs, point.offsetMinutes, 'stamp');
-  if (!map) return `Point: ${pointStamp} · Map: unavailable`;
-  const mapMs = Date.parse(map.validTime);
-  if (pointMs === mapMs && point.offsetMinutes === map.offsetMinutes) return pointStamp;
-  return `Point: ${pointStamp} · Map: ${formatPlaceTime(mapMs, map.offsetMinutes, 'stamp')}`;
 }
 
 function frameTime(value: string): number {

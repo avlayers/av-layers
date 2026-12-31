@@ -118,7 +118,6 @@ it('keeps the gale at 500 m with and without a redundant level above it', () => 
     const { input, reason, status } = rateWinds([[100, 10], [450, 43], ...extra, [700, 30], ...above()]);
     expect(input.nearWindMps).toBe(0);
     expect(input.clearWindMps! * 3.6).toBeCloseTo(40.4);
-    expect(input.clearHazardWindMps! * 3.6).toBeCloseTo(40.4);
     expect(input.windProfileMissing).toBe(false);
     expect(status).toBe(STATUS_VALID);
     expect(reason.factor).toBe('wind-aloft');
@@ -130,15 +129,14 @@ it('shares the interpolated boundary across a shallow ridge band and the clear b
   const { input } = rateWinds([[100, 10], [450, 43], [700, 30], ...above()], 50);
   expect(input.nearWindMps! * 3.6).toBeCloseTo(40.4);
   expect(input.clearWindMps! * 3.6).toBeCloseTo(37.8);
-  expect(input.clearHazardWindMps! * 3.6).toBeCloseTo(37.8);
 });
 
 it('interpolates vectors through a reversal and includes the column gale threshold', () => {
   const turning = rateWinds([[100, 10], [450, 43], [550, -30], ...above()]);
-  expect(turning.input.clearHazardWindMps! * 3.6).toBeCloseTo(30);
+  expect(turning.input.clearWindMps! * 3.6).toBeCloseTo(30);
   expect(turning.status).toBe(STATUS_VALID);
   const exact = rateWinds([[100, 10], [460, 39.6], [550, 36], ...above()]);
-  expect(exact.input.clearHazardWindMps! * 3.6).toBe(38);
+  expect(exact.input.clearWindMps! * 3.6).toBe(38);
   expect(exact.reason.factor).toBe('wind-aloft');
 });
 
@@ -150,7 +148,7 @@ it('retains observations and bracketed boundaries across missing levels and trun
   ] satisfies { levels: WindLevel[]; expected: number }[]) {
     const { input } = rateWinds(levels);
     expect(input.windProfileMissing).toBe(true);
-    expect(input.clearHazardWindMps! * 3.6).toBeCloseTo(expected);
+    expect(input.clearWindMps! * 3.6).toBeCloseTo(expected);
   }
 });
 

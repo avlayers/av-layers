@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@av/air": "workspace:*",
+    "@av/charts": "workspace:*",
     "@av/client": "workspace:*",
     "@av/contracts": "workspace:*",
     "@av/feed": "workspace:*",

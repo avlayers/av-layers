@@ -466,29 +466,9 @@ export class ReconstructedProfileWorkspace {
       this.#failure = 'unsupportedHeight';
       return false;
     }
-    const environment = (dampBelowGround: boolean, atBound = false): number => {
-      let value = 0, supportedWeight = 0;
-      for (let i = 0; i < count; i++) {
-        const slot = slots[offset + i]!, ground = this.#grounds[slot]!;
-        const weight = taperedWeight(weights[offset + i]!, bridgeTaper(terrainM, ground, bridgeM), atBound);
-        if (!(weight > 0)) continue;
-        if (terrainM > this.#heights[slot * this.#maxLevels + this.#counts[slot]! - 1]!) { this.#failure = 'unsupportedHeight'; return NaN; }
-        const dz = ground - terrainM;
-        if (terrainM < ground) this.#bridgeUsed = true;
-        const temperature = this.#donorTemperatureC(slot, terrainM, dampBelowGround && bridgeM > 0 ? dz / (1 + dz / (0.5 * bridgeM)) : dz);
-        value += weight * temperature;
-        supportedWeight += weight;
-      }
-      if (supportedWeight === 0) return atBound ? (this.#failure = 'belowGroundBridgeExceeded', NaN) : environment(dampBelowGround, true);
-      value /= supportedWeight;
-      this.#groundWeightSum = supportedWeight;
-      this.#groundAtBound = atBound;
-      if (!Number.isFinite(value) || value <= -KELVIN_OFFSET) { this.#failure = 'unsupportedHeight'; return NaN; }
-      return value;
-    };
-    const groundEnvironment = environment(false);
+    const groundEnvironment = this.#environment(slots, weights, offset, count, terrainM, bridgeM, false);
     if (!Number.isFinite(groundEnvironment)) return false;
-    const surfaceGroundEnvironment = environment(true);
+    const surfaceGroundEnvironment = this.#environment(slots, weights, offset, count, terrainM, bridgeM, true);
     for (let i = 0; i < count; i++) {
       this.#activeSlots[i] = slots[offset + i]!;
       this.#activeWeights[i] = weights[offset + i]!;
@@ -502,6 +482,31 @@ export class ReconstructedProfileWorkspace {
     this.#surfaceGroundEnvironment = surfaceGroundEnvironment;
     this.#ready = true;
     return true;
+  }
+
+  /** Donor-weighted environment temperature at the terrain, retried at the bridge bound when no donor supports it. */
+  #environment(slots: Uint32Array, weights: Float64Array, offset: number, count: number, terrainM: number, bridgeM: number,
+    dampBelowGround: boolean, atBound = false): number {
+    let value = 0, supportedWeight = 0;
+    for (let i = 0; i < count; i++) {
+      const slot = slots[offset + i]!, ground = this.#grounds[slot]!;
+      const weight = taperedWeight(weights[offset + i]!, bridgeTaper(terrainM, ground, bridgeM), atBound);
+      if (!(weight > 0)) continue;
+      if (terrainM > this.#heights[slot * this.#maxLevels + this.#counts[slot]! - 1]!) { this.#failure = 'unsupportedHeight'; return NaN; }
+      const dz = ground - terrainM;
+      if (terrainM < ground) this.#bridgeUsed = true;
+      const temperature = this.#donorTemperatureC(slot, terrainM, dampBelowGround && bridgeM > 0 ? dz / (1 + dz / (0.5 * bridgeM)) : dz);
+      value += weight * temperature;
+      supportedWeight += weight;
+    }
+    if (supportedWeight === 0) {
+      return atBound ? (this.#failure = 'belowGroundBridgeExceeded', NaN) : this.#environment(slots, weights, offset, count, terrainM, bridgeM, dampBelowGround, true);
+    }
+    value /= supportedWeight;
+    this.#groundWeightSum = supportedWeight;
+    this.#groundAtBound = atBound;
+    if (!Number.isFinite(value) || value <= -KELVIN_OFFSET) { this.#failure = 'unsupportedHeight'; return NaN; }
+    return value;
   }
 
   solve(input: Omit<ColumnInput, 'levels' | 'surfaceEnvironmentTemperatureC' | 'terrainM'>): LiftResult {

@@ -4,9 +4,9 @@ import { isRoughAt, isWarning, nameOf, passingAt, REASONS, wayReason, type Fligh
 import { climbAt } from '@av/air';
 import { format, S } from '@av/state';
 import { Sign } from '@av/ui';
+import { WindValue } from '@av/charts';
 import { RoughTime } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
-import { WindValue } from '../parts/Values.tsx';
 import { ZoneAt } from '../parts/ZoneAt.tsx';
 import { Climb } from './cells.tsx';
 import { metresNow, reasonAt, reliefOf, roughText, timeAt, warningsOn, zonesOf } from './flight.ts';
@@ -64,7 +64,7 @@ function AtPlace({
           +{rise(Math.max(0, z - ground))} <small>AGL</small>
         </span>
       )}
-      {air && <WindValue wind={wind} />}
+      {air && <WindValue format={format()} wind={wind} />}
       {climb > 0 && <Climb rate={climb} />}
       {!isWarning(verdict) && reason}
     </>

@@ -3,7 +3,7 @@ import { gunzipSync } from 'node:zlib';
 import { expect, it } from 'vitest';
 import { getProduct } from '@av/contracts/models';
 import { createWholeDomainDescriptors, manifestV5Schema } from '@av/contracts';
-import { classify, collectBuilds, matrix, packDaysFor, parseApiBase } from './release-matrix.js';
+import { classify, collectBuilds, matrix, packDaysFor, parseApiBase, readKept } from './release-matrix.js';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import index from '~tests/fixtures/retained-writers/index.json' with { type: 'json' };
 
@@ -149,6 +149,7 @@ it('handles catalog unavailability: skips publication-unavailable, checks not-re
         ]
       };
     }
+    if (url.includes('/v1/history/')) return undefined;
     if (url.endsWith('/v1/models/hrrr/runs')) return { retained: [] };
     if (url.endsWith(`/v1/models/${model}/runs`)) return { retained: [{ buildId: fixtureManifest.buildId }] };
     if (url.endsWith(`/v1/models/${model}/runs/${fixtureManifest.buildId}`)) return fixtureManifest;
@@ -164,4 +165,49 @@ it('handles catalog unavailability: skips publication-unavailable, checks not-re
       models: [{ model: 'gfs', available: false, ...(error ? { error } : {}) }]
     }))).rejects.toThrow(/gfs: catalog unavailable/);
   }
+});
+
+it('keeps device code that the first kept run of a past day uses, also for a star version the API no longer reads', () => {
+  const live = [build('gfs', '2', {}), build('gfs', '3', {})];
+  const rows = (kept: Parameters<typeof matrix>[3]) => Object.fromEntries(matrix(live, 6, new Map(), kept).map(row => [row.id, row]));
+  const v7 = { model: 'gfs', buildId: '0', star: 'v7', stormLevel: false };
+  expect(rows([])['star < v8 wind checks']).toMatchObject({ builds: 0, until: null, past: [] });
+  expect(rows([v7])['star < v8 wind checks']).toMatchObject({ builds: 0, until: 'past days', past: ['gfs'] });
+  expect(rows([v7])['no storm level']).toMatchObject({ until: 'past days', past: ['gfs'] });
+  // The API checks descriptors of live builds only, so its rows may still go.
+  expect(rows([v7])['star v7 descriptors']).toMatchObject({ until: null, past: [] });
+  expect(rows([{ ...v7, star: 'v19', stormLevel: true }])['star < v19 cautions and 44 km/h gust hazard']).toMatchObject({ until: null, past: [] });
+
+  // A kept run's star version is read from its method id, without matching a descriptor variant.
+  const product = getProduct('gfs')!;
+  const manifest = fixtureManifestV5({ model: 'gfs', layers: [...product.layers], descriptors: createWholeDomainDescriptors(product) });
+  manifest.descriptors.layers['star-rating']!.methodId = 'native-star-rating-v6';
+  expect(() => classify(manifest)).toThrow('descriptors match no variant');
+  expect(readKept(manifest)).toMatchObject({ model: 'gfs', star: 'v6' });
+});
+
+it('reads the first kept run of each model by month, and accepts an API without history', async () => {
+  const product = getProduct('gfs')!;
+  const kept = fixtureManifestV5({ model: 'gfs', layers: [...product.layers], descriptors: createWholeDomainDescriptors(product, { legacyStar: 'v9' }) });
+  const requested: string[] = [];
+  const fetchJson = (history: (url: string) => unknown) => async (url: string, missing?: 'skip') => {
+    requested.push(url);
+    if (url.endsWith('/v1/catalog')) return { models: [{ model: 'gfs', available: false, error: 'publication-unavailable' }, { model: 'icon', available: false, error: 'publication-unavailable' }] };
+    if (url.includes('/v1/history/')) return history(url) ?? (missing ? undefined : Promise.reject(new Error(url)));
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+  const res = await collectBuilds('https://api.example.com', fetchJson(url => {
+    if (url.endsWith('/history/gfs/runs?month=2026-12')) return { first: '2027-02-03T00:00:00.000Z', runs: [] };
+    if (url.endsWith('/history/gfs/runs?month=2027-02')) return { first: '2027-02-03T00:00:00.000Z', runs: [{ buildId: kept.buildId }, { buildId: 'later' }] };
+    if (url.endsWith(`/history/gfs/runs/${kept.buildId}`)) return kept;
+    if (url.endsWith('/history/icon/runs?month=2026-12')) return { runs: [] };
+    return undefined;
+  }));
+  expect(res.kept).toEqual([{ model: 'gfs', buildId: kept.buildId, star: 'v9', stormLevel: kept.surfaces.some(surface => surface.layers.includes('storm-level')) }]);
+  expect(requested.filter(url => url.includes('/history/'))).toHaveLength(4);
+  // A 404 from an API without the history route.
+  expect((await collectBuilds('https://api.example.com', fetchJson(() => undefined))).kept).toEqual([]);
+  // A first run withdrawn between the list and the read leaves the oldest format unknown.
+  await expect(collectBuilds('https://api.example.com', fetchJson(url => url.endsWith('runs?month=2026-12') ? { runs: [{ buildId: 'gone' }] } : undefined)))
+    .rejects.toThrow('gfs gone: kept run withdrawn since listed');
 });

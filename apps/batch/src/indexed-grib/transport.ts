@@ -1,9 +1,8 @@
 import { mkdir } from 'node:fs/promises';
-import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
 import { byteRange, type IdxRecord } from '@azohra/meteo.grib';
 import pRetry from 'p-retry';
-import { retriable } from '../retriable.ts';
+import { retriable, retryableHttpStatus, RetryableHttpError, waitRetryAfter } from '../retriable.ts';
 import { IndexedGribError } from './errors.ts';
 import type { IndexedGribDuplicateVerification, SelectedIdxRecord, SourceAssetReceipt, IndexedGribFetchOptions } from './types.ts';
 import { readBoundedBody } from '../http-body.js';
@@ -11,10 +10,6 @@ import { readLocalFile, sha256, writeFileAtomic } from '../local-file.js';
 
 export const MAX_NOAA_INDEX_BYTES = 1024 * 1024;
 const MAX_NOAA_RECORD_BYTES = 128 * 1024 * 1024;
-
-class RetryableTransportError extends Error {
-  constructor(message: string, readonly retryAfterMs = 0) { super(message); }
-}
 
 export interface IndexResult {
   records: SelectedIdxRecord[];
@@ -201,11 +196,7 @@ export class IndexedGribTransport {
           response = await this.fetchImpl(url, { headers: rangeHeader ? { Range: rangeHeader } : {}, redirect: 'error', signal });
           const expectedStatus = record ? 206 : 200;
           if (response.status !== expectedStatus) {
-            if ([408, 429, 500, 502, 503, 504].includes(response.status)) {
-              const after = response.headers.get('retry-after');
-              const retryAfterMs = after === null ? 0 : /^\d+$/.test(after) ? Number(after) * 1000 : Math.max(0, Date.parse(after) - Date.now());
-              throw new RetryableTransportError(`HTTP ${response.status} for ${url}; expected ${expectedStatus}`, Number.isFinite(retryAfterMs) ? retryAfterMs : 0);
-            }
+            if (retryableHttpStatus(response.status)) throw new RetryableHttpError(`HTTP ${response.status} for ${url}; expected ${expectedStatus}`, response);
             throw new IndexedGribError('transport', `HTTP ${response.status} for ${url}; expected ${expectedStatus}`, { reason: response.status === 404 ? 'upstream-not-ready' : 'http-status', status: response.status });
           }
           if (record) {
@@ -214,7 +205,7 @@ export class IndexedGribTransport {
           }
           return await readBoundedBody(response, record?.length ?? MAX_NOAA_INDEX_BYTES, reason => new IndexedGribError('transport', `${reason === 'oversized' ? 'Oversized' : reason === 'truncated' ? 'Truncated' : 'Missing'} NOAA ${record ? 'byte range' : 'index'} for ${url}`), signal, record?.length).catch(error => {
             if (error instanceof IndexedGribError || signal.aborted) throw error;
-            throw new RetryableTransportError(`NOAA response read failed for ${url}: ${(error as Error).message}`);
+            throw new Error(`NOAA response read failed for ${url}: ${(error as Error).message}`);
           });
         } catch (error) {
           await response?.body?.cancel().catch(() => {});
@@ -225,12 +216,10 @@ export class IndexedGribTransport {
       }, {
         retries: maxAttempts - 1, minTimeout: baseDelayMs / 2, maxTimeout: maxDelayMs, randomize: true, maxRetryTime: deadlineMs, signal: this.signal,
         shouldRetry: ({ error }) => retryable(error),
-        // Retry-After lengthens the backoff up to the delay cap and the deadline.
-        onFailedAttempt: async ({ error, retryDelay, retriesLeft }) => {
-          if (!retriesLeft || !retryable(error)) return;
+        onFailedAttempt: async context => {
+          if (!context.retriesLeft || !retryable(context.error)) return;
           this.stats.retries = (this.stats.retries ?? 0) + 1;
-          const extra = error instanceof RetryableTransportError ? Math.min(maxDelayMs, error.retryAfterMs, deadline - Date.now()) - retryDelay : 0;
-          if (extra > 0) await delay(Math.ceil(extra), undefined, { signal: this.signal });
+          await waitRetryAfter(context, { remainingMs: deadline - Date.now(), signal: this.signal });
         }
       });
     } catch (error) {

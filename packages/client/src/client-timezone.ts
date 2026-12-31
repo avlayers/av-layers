@@ -70,7 +70,7 @@ export function mapClockTimeZone(lat: number, lon: number): string {
 }
 
 /** Per-instant civil UTC offset and fallback metadata for a geographic point. */
-export function pointOffsetMinutesAt(
+function pointOffsetMinutesAt(
   point: GeoPoint,
   validMs: number,
   explicitTimeZone?: string,

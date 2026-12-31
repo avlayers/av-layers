@@ -2,16 +2,12 @@ import { expect, it } from 'vitest';
 import { deriveSoaringViews, LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, starReasonCode } from '@av/soaring';
 import { LAUNCH_FILE_WIND_AGL_M } from '@av/contracts/launch-file';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
-import { PALETTES, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
-  SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, paletteSchema, type LayerId } from '@av/contracts';
+import { PALETTES, SUPPORT_CUMULUS, SUPPORT_CLOUD_CAPPED, paletteSchema, type LayerId } from '@av/contracts';
 import { fixtureBuild, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { starHour } from '~tests/hour-fixture';
-import { activePalettes, buildDiagnosticRows, compensatedGustKmh, pointCardValues, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, outsideCoverageLabel, pointFrameView, pointSeriesSelection, sampleFrameWindAtMsl, seriesTable, setNumberLanguage, surfaceVisibilityM } from './client-view';
+import { activePalettes, buildDiagnosticRows, compensatedGustKmh, pointCardValues, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, layerMaxZoom, outsideCoverageLabel, pointSeriesSelection, sampleFrameWindAtMsl, setNumberLanguage, surfaceVisibilityM } from './client-view';
 
-
-it('formats independent physical support and cloud regime flags', () => {
-  expect(formatSupportFlags(SUPPORT_PARCEL_CROSSING | SUPPORT_CUMULUS | SUPPORT_OVERDEVELOPED | SUPPORT_CLOUD_CAPPED)).toBe('parcel+Cu+OD+capped');
-  expect(formatSupportFlags(0)).toBe('—');
+it('names the model whose coverage a point is outside of', () => {
   expect(outsideCoverageLabel('gfs')).toBe('Outside GFS');
   expect(outsideCoverageLabel('icon-eu')).toBe('Outside ICON-EU');
   expect(outsideCoverageLabel('av-wrf')).toBe('Outside WRF Caucasus');
@@ -41,19 +37,6 @@ it('shows the actual horizon for irregular frames in channel order', () => {
     'Horizon', `${frames[0].validTime} → ${frames.at(-1)!.validTime}`
   ]);
   expect(build.manifest.frames.map(frame => frame.id)).toEqual([frames[2].id, frames[0].id, frames.at(-1)!.id]);
-});
-
-it('shows the pinned vertical reference and surface for each point value', () => {
-  const manifest = fixtureManifestV5();
-  const payload = { frames: [{ ...manifest.frames[0], layers: {
-    'usable-lift-agl': { value: 300, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-fine' },
-    'precip-rate': { value: 7, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' }
-  } }] };
-  const table = seriesTable(payload, ['usable-lift-agl', 'precip-rate'], manifest.descriptors.layers);
-  expect(table.headings[2]).toBe('Usable lift depth (terrain AGL) (m AGL)');
-  expect(table.headings[3]).toContain(manifest.descriptors.layers['precip-rate'].label);
-  expect(table.rows[0][4]).toContain('gfs-fine');
-  expect(table.rows[0][5]).toContain('gfs-native');
 });
 
 it('uses the zoom limit of the layer’s owning surface', () => {
@@ -102,21 +85,7 @@ it('recovers terrain only when fine lift values share one uninterpolated basis',
   expect(deriveTerrainM(frame, fixtureBuild())).toBeNull();
 });
 
-it('formats point altitude, wind vectors and regime without inventing missing terrain', () => {
-  const build = fixtureBuild();
-  const frame = { ...build.manifest.frames[0], layers: {
-    'usable-lift-msl': { value: null, status: 'no-usable-lift' as const, support: 0, interpolated: false, surfaceId: 'gfs-fine' },
-    'usable-lift-agl': { value: 0, status: 'no-usable-lift' as const, support: SUPPORT_CUMULUS, interpolated: false, surfaceId: 'gfs-fine' },
-    'wind-10m-u': { value: 0, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' },
-    'wind-10m-v': { value: -5, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' },
-    'thermal-velocity': { value: 1, status: 'valid' as const, support: SUPPORT_CUMULUS, interpolated: false, surfaceId: 'gfs-native' }
-  } };
-  const view = pointFrameView(frame, build, 'imperial');
-  expect(view.terrainM).toBeNull(); expect(view.summary).toContain('Surface elevation unknown');
-  expect(view.summary).toContain('10 m 11.2 mph 0°'); expect(view.summary).toContain('Cu');
-  expect(view.summary).toContain('w* 195 ft/min');
-  expect(pointFrameView(frame, build, 'metric').summary).toContain('w* 1.0 m/s');
-  expect(view.summary).not.toContain('Blue');
+it('formats altitudes, and a dash without one', () => {
   expect(formatAltitude(1000, 'imperial')).toBe('3,281 ft');
   expect(formatAltitude(null, 'metric')).toBe('—');
 });
@@ -136,49 +105,6 @@ it('gives the point card the peak net climb its swatch shows, none at or below z
   expect(noLift).toMatchObject({ noLift: true, climbMps: null });
 });
 
-it('words the whole BL motion at the native grid\'s scale, with the part terrain flow leaves unexplained', () => {
-  // The fixture is GFS (0.25°): its swatch tops out at 0.2 m/s, so its clear band ends near 0.014 m/s.
-  const build = fixtureBuild(), cell = (value: number | null, status: 'valid' | 'no-usable-lift' | 'not-evaluated' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
-  const summary = (layers: Record<string, ReturnType<typeof cell>>, from = build) => pointFrameView({ ...from.manifest.frames[0], layers }, from, 'metric').summary;
-  expect(summary({ 'bl-convergence': cell(0.06), 'bl-terrain-w': cell(0.01) })).toMatch(/BL air rising 0\.07 m\/s$/);
-  expect(summary({ 'bl-convergence': cell(0.04), 'bl-terrain-w': cell(0.03) })).toMatch(/BL air rising 0\.07 m\/s, 0\.04 m\/s beyond terrain flow$/);
-  expect(summary({ 'bl-convergence': cell(0), 'bl-terrain-w': cell(-0.3) })).toContain('BL air sinking 0.30 m/s (terrain flow)');
-  expect(summary({ 'bl-convergence': cell(0.05), 'bl-terrain-w': cell(0), 'bl-wind-convergence': cell(1e-4) })).toContain('BL air rising 0.05 m/s (10 m winds converging)');
-  expect(summary({ 'bl-convergence': cell(-0.03), 'bl-terrain-w': cell(0), 'bl-wind-convergence': cell(-1e-4) })).toContain('BL air sinking 0.03 m/s (10 m winds spreading)');
-  expect(summary({ 'bl-convergence': cell(0.01), 'bl-terrain-w': cell(0) })).toMatch(/BL air steady$/);
-  // Two parts inside the clear band that sum past it name no cause.
-  expect(summary({ 'bl-convergence': cell(0.008), 'bl-terrain-w': cell(0.008) })).toMatch(/BL air rising 0\.02 m\/s$/);
-  // Without the removed part only the kept part is worded.
-  expect(summary({ 'bl-convergence': cell(0.05) })).toMatch(/BL air rising 0\.05 m\/s beyond terrain flow$/);
-  expect(summary({ 'bl-convergence': cell(0.01) })).toMatch(/BL air steady beyond terrain flow$/);
-  expect(summary({ 'bl-convergence': cell(null, 'not-evaluated') })).toContain('BL convergence not evaluated');
-  expect(summary({ 'bl-convergence': cell(null, 'no-usable-lift') })).toContain('BL convergence not evaluated');
-  expect(summary({})).not.toContain('convergence');
-  // A grid fine enough for the removal of motion aloft names wave too.
-  const descriptors = build.manifest.descriptors, methodId = descriptors.layers['bl-convergence']!.methodId, method = descriptors.methods[methodId]!;
-  const fine = { ...build, manifest: { ...build.manifest, descriptors: { ...descriptors, methods: { ...descriptors.methods, [methodId]: { ...method, parameters: { ...method.parameters, maximumAloftRemovalSpacingM: 1e6 } } } } } };
-  expect(summary({ 'bl-convergence': cell(0.04), 'bl-terrain-w': cell(0.03) }, fine)).toMatch(/0\.04 m\/s beyond terrain flow and wave$/);
-  expect(summary({ 'bl-convergence': cell(0), 'bl-terrain-w': cell(-0.3) }, fine)).toContain('BL air sinking 0.30 m/s (terrain flow or wave)');
-});
-
-it.each([
-  { fine: 0, native: 0, top: 0, expected: 'Native cloud regime unknown' },
-  { fine: 0, native: SUPPORT_CLOUD_CAPPED, top: 0, expected: 'capped' },
-  { fine: 0, native: SUPPORT_CUMULUS, top: 0, expected: 'Cu' },
-  { fine: SUPPORT_OVERDEVELOPED, native: 0, top: 0, expected: 'OD' },
-  { fine: 0, native: 0, top: SUPPORT_OVERDEVELOPED, expected: 'OD' }
-])('preserves independent cloud support and unknown clear-sky conditions: $expected', ({ fine, native, top, expected }) => {
-  const build = fixtureBuild(), sample = (value: number, support = 0, surfaceId = 'gfs-native') => ({ value, support, surfaceId, status: 'valid' as const, interpolated: false });
-  const frame = { ...build.manifest.frames[0], layers: {
-    'usable-lift-msl': sample(2000, fine, 'gfs-fine'), 'usable-lift-agl': sample(500, fine, 'gfs-fine'),
-    'thermal-velocity': sample(2, native), 'thermal-top-msl': sample(2500, top),
-    'surface-lcl-msl': sample(3000), 'cloud-cover-total': sample(0)
-  } };
-  const summary = pointFrameView(frame, build, 'metric').summary;
-  expect(summary).toContain(expected); expect(summary).not.toContain('Blue');
-});
-
-
 it('groups thousands and fixes decimals', () => {
   expect(formatNumber(10500)).toBe('10,500');
   expect(formatNumber(1525.4)).toBe('1,525');
@@ -196,25 +122,25 @@ it('groups thousands and fixes decimals', () => {
   expect(formatAltitude(3200, { system: 'imperial', climb: 'm/s', wind: 'km/h' })).toBe('10,499 ft');
 });
 
-it('leads the point summary with the hour\'s stars and their reason, or the hazard', () => {
+it('words the hour\'s stars and their reason, or the hazard', () => {
   const build = fixtureBuild(), cell = (value: number | null, status: 'valid' | 'hazard' | 'unavailable' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
-  const summary = (layers: Record<string, ReturnType<typeof cell>>) => pointFrameView({ ...build.manifest.frames[0], layers }, build, 'metric').summary;
+  const words = (layers: Record<string, ReturnType<typeof cell>>) => pointCardValues({ ...build.manifest.frames[0]!, layers }, build).stars?.text;
   // Reason codes: factor index in the low 5 bits (climb 3, storm-nearby 13), weather flags above.
-  expect(summary({ 'star-rating': cell(3.45), 'star-rating-reason': cell(3) })).toMatch(/^3★ \(limited by climb\) · /);
-  expect(summary({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(13 + 32) })).toMatch(/^Hazard: storm nearby · (?!storm)/);
-  expect(summary({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(16) })).toMatch(/^Hazard: strong wind near the ground · /);
+  expect(words({ 'star-rating': cell(3.45), 'star-rating-reason': cell(3) })).toBe('3★ (limited by climb)');
+  expect(words({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(13 + 32) })).toBe('Hazard: storm nearby');
+  expect(words({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(16) })).toBe('Hazard: strong wind near the ground');
   // Wind aloft (6) with storm, unstable and wet flags.
-  expect(summary({ 'star-rating': cell(0.5), 'star-rating-reason': cell(6 + (7 << 5)) })).toMatch(/^0\.5★ \(strong wind aloft\) · storm nearby · unstable air · precip · /);
-  expect(summary({ 'star-rating': cell(5), 'star-rating-reason': cell(3) })).toMatch(/^5★ · /);
-  expect(summary({ 'star-rating': cell(null, 'unavailable') })).toMatch(/^Stars unavailable · /);
-  expect(summary({})).not.toContain('★');
+  expect(words({ 'star-rating': cell(0.5), 'star-rating-reason': cell(6 + (7 << 5)) })).toBe('0.5★ (strong wind aloft) · storm nearby · unstable air · precip');
+  expect(words({ 'star-rating': cell(5), 'star-rating-reason': cell(3) })).toBe('5★');
+  expect(words({ 'star-rating': cell(null, 'unavailable') })).toBe('Stars unavailable');
+  expect(words({})).toBeUndefined();
   // A bolt at the cell names the storm: it replaces a storm factor's words and the storm nearby and rain flags.
-  expect(summary({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(13 + 32), 'storm-level': cell(3) })).toMatch(/^Hazard: storm, model lightning · (?!storm)/);
-  expect(summary({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(13 + 32), 'storm-level': cell(2) })).toMatch(/^Hazard: storm · (?!storm)/);
-  expect(summary({ 'star-rating': cell(0.5), 'star-rating-reason': cell(6 + (7 << 5)), 'storm-level': cell(2) })).toMatch(/^0\.5★ \(strong wind aloft\) · storm · unstable air · (?!rain)/);
-  expect(summary({ 'star-rating': cell(0.5), 'star-rating-reason': cell(6 + (7 << 5)), 'storm-level': cell(0) })).toMatch(/^0\.5★ \(strong wind aloft\) · storm nearby · unstable air · precip · /);
+  expect(words({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(13 + 32), 'storm-level': cell(3) })).toBe('Hazard: storm, model lightning');
+  expect(words({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(13 + 32), 'storm-level': cell(2) })).toBe('Hazard: storm');
+  expect(words({ 'star-rating': cell(0.5), 'star-rating-reason': cell(6 + (7 << 5)), 'storm-level': cell(2) })).toBe('0.5★ (strong wind aloft) · storm · unstable air');
+  expect(words({ 'star-rating': cell(0.5), 'star-rating-reason': cell(6 + (7 << 5)), 'storm-level': cell(0) })).toBe('0.5★ (strong wind aloft) · storm nearby · unstable air · precip');
   // An unrated hour still names its storm, as the map's bolt does.
-  expect(summary({ 'star-rating': cell(null, 'unavailable'), 'storm-level': cell(3) })).toMatch(/^Stars unavailable · storm, model lightning · /);
+  expect(words({ 'star-rating': cell(null, 'unavailable'), 'storm-level': cell(3) })).toBe('Stars unavailable · storm, model lightning');
 });
 
 it('keeps the assessment on a partial sample until the profile arrives', () => {
@@ -233,7 +159,6 @@ it('gives the point card the storm level: unknown where the build could not deci
   expect([storm({ 'storm-level': cell(3) }), storm({ 'storm-level': cell(0) }), storm({ 'storm-level': cell(null, 'unavailable') }), storm({})])
     .toEqual([{ kind: 'level', level: 3 }, { kind: 'level', level: 0 }, { kind: 'unknown' }, { kind: 'absent' }]);
 });
-
 
 it('keeps point dry top and paired no-lift status separate from the pilot ceiling', () => {
   const build = fixtureBuild(), cell = (value: number | null, status: 'valid' | 'no-usable-lift' | 'unavailable' = 'valid') => ({ value, status, support: SUPPORT_CUMULUS, interpolated: false, surfaceId: 'fine' });
@@ -375,8 +300,6 @@ it('prefers 4-donor bilinear 10 m wind, gust, and aloft override over single-don
   expect(opposed.launchGustKmh).toBeCloseTo(29.79, 6);
   // Map 750 m bilinear override agrees with on-sector southerly aloft rather than single-donor northerly lee profile.
   expect(opposed.aloft).toEqual({ mps: 15 / 3.6, fromDeg: 180 });
-  // Matches Point Details (pointFrameView).
-  expect(pointFrameView(opposedFrame, build, 'metric').summary).toContain('10 m 8.5 km/h 180°');
 
   // Absent map aloft (#451): explicit null suppresses single-donor profile lee fallback.
   expect(pointCardValues(opposedFrame, build, { aloft: null }).aloft).toBeNull();

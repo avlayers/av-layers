@@ -122,10 +122,6 @@ export function cycleLabel(build: PinnedBuild, now: PinnedBuild): string {
   return `${iso.slice(0, 10) === new Date(now.manifest.cycle).toISOString().slice(0, 10) ? '' : `${at.toUTCString().slice(0, 3)} `}${iso.slice(11, 13)}Z`;
 }
 
-/** `4→2★`, `hazard→4★` or `4★→hazard`: the Windgram banner's compact figures. */
-export const shiftFigures = ({ now, was }: OutlookShift): string =>
-  typeof now === 'number' && typeof was === 'number' ? `${was}→${now}★` : `${figure(was)}→${figure(now)}`;
-
 /** `4★ → 2★ since 06Z`: the Clock chip's tooltip, after its `Outlook: less certain`. */
 export const shiftTitle = ({ now, was }: OutlookShift, cycle: string): string => `${figure(was)} → ${figure(now)} since ${cycle}`;
 
@@ -137,5 +133,5 @@ export const shiftWas = ({ was }: OutlookShift, cycle: string): string =>
  * The comparison and its words as one value. The previous run's reader hands it on with the stars it read
  * (`PreviousRunStars.kit`), so the chips and the Windgram never import this module: only GFS with outlook days loads it.
  */
-export const outlookShiftKit = { outlookShifts, cycleLabel, shiftFigures, shiftTitle, shiftUp, shiftWas };
+export const outlookShiftKit = { outlookShifts, cycleLabel, shiftTitle, shiftUp, shiftWas };
 export type OutlookShiftKit = typeof outlookShiftKit;

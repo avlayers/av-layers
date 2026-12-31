@@ -79,7 +79,7 @@ export interface FullWind extends Wind {
   readonly u: number;
   readonly v: number;
 }
-/** Wind at a height. Below the lowest level it approaches the 10 m wind. */
+/** Wind at a height. Below the lowest level it approaches the 10 m wind, which it also is below the ground (`isInAir`). */
 export function windAt(hour: WindColumn, z: number): FullWind | null {
   const levels = column(hour);
   const height = Math.max(z, hour.ground + SURFACE_AGL_M);

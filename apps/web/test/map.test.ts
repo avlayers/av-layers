@@ -91,7 +91,7 @@ it('has its values at the mouse in the wide layout, but not over a mark or durin
   }
   expect(await valuesAfter('pointermove', mapStage()!.el, 1)).toBeUndefined();
   await show(inWind([5, 0]), { wind: true });
-  expect(await valuesAfter('pointermove')).toBe('18 km/h');
+  expect(await valuesAfter('pointermove')).toBe('Wind from W 18 km/h');
   /* the unit once, and none for nothing */
   const fields = { cover: () => 0.4, ridge: () => 0, top: () => 2512 };
   const texts = [];

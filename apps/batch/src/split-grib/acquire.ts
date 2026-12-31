@@ -7,9 +7,10 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import pRetry from 'p-retry';
 import { setTimeout as delay } from 'node:timers/promises';
-import { connectFailure, retriable } from '../retriable.js';
+import { connectFailure, retriable, retryableHttpStatus, RetryableHttpError, waitRetryAfter } from '../retriable.js';
 import { createNodeJ2kDecoderPool, type J2kDecoderPool } from '@azohra/meteo.grib/j2k-node';
-import { gridVectorToEarth, prepareGridGeometry, sourceIntervalHours } from '@av/contracts';
+import { prepareGridGeometry, sourceIntervalHours } from '@av/contracts';
+import { rotateToEarth, windRotations, type WindRotations } from '../wind-rotation.js';
 import { THERMODYNAMIC_CONSTANTS, bulkRichardsonBoundaryLayerHeightM, kelvinToCelsius, omegaFromGeometricWPaS, specificHumidityFromDewPointKgKg } from '@av/thermodynamics';
 import type { IsobaricFrame, ModelLevelFrame, NormalizedFrame } from '@av/forecast';
 import { readBoundedBody } from '../http-body.js';
@@ -34,7 +35,6 @@ const MAX_CONCURRENCY = 32;
 const MAX_TRANSFER_ATTEMPTS = 5;
 /** First retry waits about this long, doubling for each later try. */
 const RETRY_BACKOFF_MS = 1_000;
-const RETRYABLE_HTTP_STATUS = [408, 429, 500, 502, 503, 504];
 /** A session stops reading from a mirror once it has failed this many objects and more than a fifth of its tries. */
 const MIRROR_FAILURE_LIMIT = 3;
 /** A mirror read gets less time than the primary so a stalled mirror costs little before the fallback. */
@@ -212,7 +212,8 @@ async function loadSplitGribField(
       if (!response.ok) {
         await response.body?.cancel().catch(() => {});
         const message = `HTTP ${response.status} for ${target}`;
-        if (!RETRYABLE_HTTP_STATUS.includes(response.status) && !(range && response.status === 416)) throw new InvalidSplitGribResponse(message);
+        if (retryableHttpStatus(response.status)) throw new RetryableHttpError(message, response);
+        if (!(range && response.status === 416)) throw new InvalidSplitGribResponse(message);
         throw new Error(message);
       }
       const body = await readBoundedBody(response, MAX_SPLIT_OBJECT_BYTES, reason => new InvalidSplitGribResponse(`${reason === 'missing' ? 'Empty Split GRIB object body' : 'Split GRIB object byte length out of bounds'} from ${target}`),
@@ -285,7 +286,7 @@ async function loadSplitGribField(
     const resume = partial && partial.length > 0 ? partial : undefined;
     if (!resume) partial = undefined;
     return await transfer(url, timing.stallMs, timing.timeoutMs, signal, resume && { Range: `bytes=${resume.length}-`, 'If-Range': resume.validator }, response => {
-      if (response.status === 416 || (!response.ok && !RETRYABLE_HTTP_STATUS.includes(response.status))) partial = undefined;
+      if (response.status === 416 || (!response.ok && !retryableHttpStatus(response.status))) partial = undefined;
       else if (response.ok && response.status !== 206) partial = resumable(response);
       else if (response.status === 206) {
         const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') ?? '');
@@ -340,8 +341,9 @@ async function loadSplitGribField(
       throw retriable(primaryError);
     }, { retries: MAX_TRANSFER_ATTEMPTS - 1, minTimeout: timing.backoffMs, randomize: true, signal: objectSignal,
       shouldConsumeRetry: ({ error }) => !connectFailure(error),
-      onFailedAttempt: async ({ error, retriesLeft }) => {
-        if (!connectFailure(error) || retriesLeft === 0) return;
+      onFailedAttempt: async context => {
+        if (!connectFailure(context.error)) return await waitRetryAfter(context, { signal: objectSignal });
+        if (context.retriesLeft === 0) return;
         stats.connectWaits += 1;
         await delay(timing.connectRetryMs, undefined, { signal: objectSignal });
       },
@@ -364,7 +366,23 @@ async function loadSplitGribField(
   }
   if (mirrorResult) return mirrorResult;
   options.signal?.throwIfAborted();
-  const decoded = await timedDecode(buffer!);
+  // A complete body that does not decode (an error page, a damaged copy) gets one fresh read, so a format change still fails fast.
+  let decoded: DecodedSplitGribField;
+  try { decoded = await timedDecode(buffer!); } catch (first) {
+    options.signal?.throwIfAborted();
+    partial = undefined;
+    stats.retries += 1;
+    let reread = false;
+    const started = performance.now();
+    try {
+      try { buffer = await primary(objectSignal); reread = true; } finally { stats.downloadMs += performance.now() - started; }
+      options.signal?.throwIfAborted();
+      decoded = await timedDecode(buffer);
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      throw new Error(`Split GRIB object ${url} did not decode (${transferFailure(first)}); ${reread ? 'nor did its second read' : 'its second read failed'}: ${transferFailure(error)}`, { cause: error });
+    }
+  }
   options.signal?.throwIfAborted();
   return await keep(buffer!, decoded);
 }
@@ -562,22 +580,8 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
   const isIsobaric = source.model.capabilities.verticalCoordinate === 'isobaric';
   const needsWindRotation = source.grid.kind === 'rotated-latlon' &&
     Boolean(source.upstream.auxSurface?.u10mMps || source.upstream.auxLevels?.uWindMps);
-  let windRotations: { cos: Float32Array; sin: Float32Array } | null = needsWindRotation ? (() => {
-    const geometry = prepareGridGeometry(source.grid);
-    const width = source.grid.width;
-    const cos = new Float32Array(activeIndices.length);
-    const sin = new Float32Array(activeIndices.length);
-    for (let i = 0; i < activeIndices.length; i++) {
-      const cell = activeIndices[i]!;
-      const x = cell % width, y = (cell - x) / width;
-      const geo = geometry.gridToGeographic(x, y);
-      const metrics = geo ? geometry.rotationAndMetrics(geo.lat, geo.lon) : null;
-      if (!metrics) throw new Error(`Invalid rotated wind metrics at active cell ${cell}`);
-      cos[i] = metrics.cos;
-      sin[i] = metrics.sin;
-    }
-    return { cos, sin };
-  })() : null;
+  let rotations: WindRotations | undefined = needsWindRotation ? windRotations(prepareGridGeometry(source.grid), source.grid.width, activeIndices,
+    cell => new Error(`Invalid rotated wind metrics at active cell ${cell}`)) : undefined;
 
   const stager = source.upstream.stac && !options.readOnlyCache && !options.offline
     ? createStacStager(source, cycle, { fetchImpl: options.fetchImpl, signal, stats, cachePath: key => splitGribCachePath(options.cacheDir, key) })
@@ -856,16 +860,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       return uRel;
     };
     const normalizeWind = (u: AuxField | undefined, v: AuxField | undefined, rotate: boolean) => {
-      if (!u || !v) return;
-      for (let i = 0; i < activeIndices.length; i++) {
-        if (u.missing[i] || v.missing[i] || !Number.isFinite(u.values[i]) || !Number.isFinite(v.values[i])) {
-          u.missing[i] = v.missing[i] = 1; u.values[i] = v.values[i] = NaN;
-        } else if (rotate && windRotations) {
-          const earth = gridVectorToEarth(u.values[i]!, v.values[i]!, { cos: windRotations.cos[i]!, sin: windRotations.sin[i]! });
-          u.values[i] = earth.east;
-          v.values[i] = earth.north;
-        }
-      }
+      if (u && v) rotateToEarth(u, v, rotate ? rotations : undefined);
     };
     normalizeWind(auxSurface.u10mMps, auxSurface.v10mMps, shouldRotatePair(source.upstream.auxSurface?.u10mMps?.field, source.upstream.auxSurface?.v10mMps?.field, null));
     for (let i = 0; i < levels.length; i++) {
@@ -940,80 +935,52 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       gridKind: source.grid.kind
     };
 
+    const missing = {
+      terrain: target?.missing.terrain ?? new Uint8Array(staticGeom.missingTerrain),
+      surfacePressure: psRes.decoded.missing,
+      temp2m: t2mRes.decoded.missing,
+      humidity2m: qv2mRes.decoded.missing,
+      sensibleHeatFlux: target?.missing.sensibleHeatFlux ?? sensible.missing,
+      latentHeatFlux: target?.missing.latentHeatFlux ?? latent.missing,
+      ...(precipitationOutput ? { precipitation: precipitationOutput.missing } : {})
+    };
+    const receipt = (levels: { pressureLevelsHpa: number[] } | { modelLevels: number[] }) => ({
+      schemaVersion: 1,
+      provider: source.upstream.provider,
+      model: source.model.modelId,
+      ...gridReceipt,
+      runStamp,
+      cycle,
+      hour,
+      validAt: endIso,
+      capturedAt,
+      ...levels,
+      staticObjects: staticGeom.receipts.length,
+      hourlyObjects: hourlyReceipts.length,
+      objects: [...staticGeom.receipts, ...hourlyReceipts]
+    });
     if (isIsobaric) {
-      const hgtResults = firstProfileResults;
-      const tempResults = secondProfileResults;
-      const frame: IsobaricFrame = {
+      // Pressure levels: the first profile is geopotential height, the second temperature.
+      return {
         ...commonFrame,
         pressureLevelsHpa: [...source.pressureLevelsHpa],
-        hgtM: target?.hgtM ?? hgtResults.map(r => frameValues(r.decoded)),
-        tempK: target?.tempK ?? tempResults.map(r => frameValues(r.decoded)),
-        missing: {
-          terrain: target?.missing.terrain ?? new Uint8Array(staticGeom.missingTerrain),
-          surfacePressure: psRes.decoded.missing,
-          temp2m: t2mRes.decoded.missing,
-          humidity2m: qv2mRes.decoded.missing,
-          sensibleHeatFlux: target?.missing.sensibleHeatFlux ?? sensible.missing,
-          latentHeatFlux: target?.missing.latentHeatFlux ?? latent.missing,
-          ...(precipitationOutput ? { precipitation: precipitationOutput.missing } : {}),
-          hgt: target?.missing.hgt ?? hgtResults.map(r => r.decoded.missing),
-          temp: target?.missing.temp ?? tempResults.map(r => r.decoded.missing)
-        },
-        receipt: {
-          schemaVersion: 1,
-          provider: source.upstream.provider,
-          model: source.model.modelId,
-          ...gridReceipt,
-          runStamp,
-          cycle,
-          hour,
-          validAt: endIso,
-          capturedAt,
-          pressureLevelsHpa: [...source.pressureLevelsHpa],
-          staticObjects: staticGeom.receipts.length,
-          hourlyObjects: hourlyReceipts.length,
-          objects: [...staticGeom.receipts, ...hourlyReceipts]
-        }
-      };
-      return frame;
+        hgtM: target?.hgtM ?? firstProfileResults.map(r => frameValues(r.decoded)),
+        tempK: target?.tempK ?? secondProfileResults.map(r => frameValues(r.decoded)),
+        missing: { ...missing, hgt: target?.missing.hgt ?? firstProfileResults.map(r => r.decoded.missing),
+          temp: target?.missing.temp ?? secondProfileResults.map(r => r.decoded.missing) },
+        receipt: receipt({ pressureLevelsHpa: [...source.pressureLevelsHpa] })
+      } satisfies IsobaricFrame;
     }
-
-    const modelTResults = firstProfileResults;
-    const modelPResults = secondProfileResults;
-    const frame: ModelLevelFrame = {
+    // Model levels: the first profile is temperature, the second pressure; heights are static.
+    return {
       ...commonFrame,
-      pressurePa: modelPResults.map(r => frameValues(r.decoded)),
+      pressurePa: secondProfileResults.map(r => frameValues(r.decoded)),
       hgtM: target?.hgtM ?? staticGeom.hgtM.map(arr => new Float32Array(arr)),
-      tempK: modelTResults.map(r => frameValues(r.decoded)),
-      missing: {
-        terrain: target?.missing.terrain ?? new Uint8Array(staticGeom.missingTerrain),
-        surfacePressure: psRes.decoded.missing,
-        temp2m: t2mRes.decoded.missing,
-        humidity2m: qv2mRes.decoded.missing,
-        sensibleHeatFlux: target?.missing.sensibleHeatFlux ?? sensible.missing,
-        latentHeatFlux: target?.missing.latentHeatFlux ?? latent.missing,
-        ...(precipitationOutput ? { precipitation: precipitationOutput.missing } : {}),
-        pressure: modelPResults.map(r => r.decoded.missing),
-        hgt: target?.missing.hgt ?? staticGeom.missingHgt.map(arr => new Uint8Array(arr)),
-        temp: modelTResults.map(r => r.decoded.missing)
-      },
-      receipt: {
-        schemaVersion: 1,
-        provider: source.upstream.provider,
-        model: source.model.modelId,
-        ...gridReceipt,
-        runStamp,
-        cycle,
-        hour,
-        validAt: endIso,
-        capturedAt,
-        modelLevels: [...source.modelLevels],
-        staticObjects: staticGeom.receipts.length,
-        hourlyObjects: hourlyReceipts.length,
-        objects: [...staticGeom.receipts, ...hourlyReceipts]
-      }
-    };
-    return frame;
+      tempK: firstProfileResults.map(r => frameValues(r.decoded)),
+      missing: { ...missing, pressure: secondProfileResults.map(r => r.decoded.missing),
+        hgt: target?.missing.hgt ?? staticGeom.missingHgt.map(arr => new Uint8Array(arr)), temp: firstProfileResults.map(r => r.decoded.missing) },
+      receipt: receipt({ modelLevels: [...source.modelLevels] })
+    } satisfies ModelLevelFrame;
   };
 
   return {
@@ -1060,7 +1027,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
         fluxCache.clear();
         staticGeometryPromise = null;
         nativeMappingPromise = null;
-        windRotations = null;
+        rotations = undefined;
       })();
     }
   };

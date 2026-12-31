@@ -20,6 +20,8 @@ export interface ChartLimit { readonly m: number; readonly agl?: boolean; readon
 export interface ChartAirspace {
   readonly equipment?: 'TMZ' | 'RMZ';
   readonly tag: string;
+  /** Its name without its class and limits. */
+  readonly name?: string;
   readonly kind: 'ctl' | 'radio' | 'nogo' | 'danger';
   readonly cls: string;
   readonly floor: ChartLimit | null;

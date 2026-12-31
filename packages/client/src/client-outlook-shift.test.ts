@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RollbackHistory } from './client-rollback.ts';
-import { comparableRuns, cycleLabel, eligibleRun, outlookShifts, previousRun, readableRuns, shiftFigures, shiftTitle, shiftUp, shiftWas } from './client-outlook-shift.ts';
+import { comparableRuns, cycleLabel, eligibleRun, outlookShifts, previousRun, readableRuns, shiftTitle, shiftUp, shiftWas } from './client-outlook-shift.ts';
 import type { PinnedBuild } from './client-types.ts';
 import type { PointHourStars } from './client-view.ts';
 
@@ -218,12 +218,12 @@ describe('previousRun', () => {
 
 describe('shift words', () => {
   it.each([
-    [{ now: 2, was: 4 }, false, '4→2★', '4★ → 2★ since 06Z', 'was 4 stars at 06Z'],
-    [{ now: 4, was: 'hazard' }, true, 'hazard→4★', 'hazard → 4★ since 06Z', 'was hazard at 06Z'],
-    [{ now: 'hazard', was: 1 }, false, '1★→hazard', '1★ → hazard since 06Z', 'was 1 star at 06Z'],
-    [{ now: 2, was: 0 }, true, '0→2★', '0★ → 2★ since 06Z', 'was 0 stars at 06Z']
-  ] as const)('%o: up %s, %s, %s, %s', (shift, up, figures, title, was) => {
-    expect([shiftUp(shift), shiftFigures(shift), shiftTitle(shift, '06Z'), shiftWas(shift, '06Z')]).toEqual([up, figures, title, was]);
+    [{ now: 2, was: 4 }, false, '4★ → 2★ since 06Z', 'was 4 stars at 06Z'],
+    [{ now: 4, was: 'hazard' }, true, 'hazard → 4★ since 06Z', 'was hazard at 06Z'],
+    [{ now: 'hazard', was: 1 }, false, '1★ → hazard since 06Z', 'was 1 star at 06Z'],
+    [{ now: 2, was: 0 }, true, '0★ → 2★ since 06Z', 'was 0 stars at 06Z']
+  ] as const)('%o: up %s, %s, %s', (shift, up, title, was) => {
+    expect([shiftUp(shift), shiftTitle(shift, '06Z'), shiftWas(shift, '06Z')]).toEqual([up, title, was]);
   });
 
   it('names a run by its cycle hour in UTC, with its weekday when that is another UTC day', () => {

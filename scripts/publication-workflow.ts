@@ -1,7 +1,7 @@
 import { HOUR_MS } from '@av/contracts/time';
 import { execFile } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
-import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { getProduct, type ModelDefinition } from '@av/contracts/models';
@@ -12,7 +12,6 @@ import { checkPerformance, MAX_FORECAST_RECEIPT_ENTRIES } from '../apps/batch/sr
 import { workflowAuthority, workflowContext, type PublicationAuthority } from '../apps/batch/src/authority.js';
 import { failureReason } from '../apps/batch/src/failure.js';
 import { assertUsefulHorizon, cleanup, publish, readPointer, SMOKE_VERIFY_RESERVE_MS, type CleanupSummary, type RecordedActivation } from '../apps/batch/src/publication.js';
-import { buildObjects } from '../apps/batch/src/publication-objects.js';
 import { getForecastProvider } from '../apps/batch/src/providers.js';
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { isTransientStorageError, r2Storage, type ObjectStorage } from '../apps/batch/src/storage.js';
@@ -107,7 +106,7 @@ function logForecastEvent(authority: PublicationAuthority, started: number, deta
 export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'finalize' | 'resume', work: (run: {
   root: string; signal: AbortSignal; store: ObjectStorage; model: string;
   identifyBuild(buildId: string): void;
-  commit(manifest: ManifestV5, path: string, resumedFromRun?: string, validated?: ValidatedBuild, options?: { deadlineAt?: string; receiptsOnly?: boolean; committedOnly?: boolean; publishNumericWind?: boolean }): Promise<void>;
+  commit(manifest: ManifestV5, path: string, resumedFromRun?: string, validated?: ValidatedBuild, options?: { deadlineAt?: string; committedOnly?: boolean; publishNumericWind?: boolean }): Promise<void>;
 }) => Promise<T>, store?: ObjectStorage, clock: WorkflowClock = systemClock): Promise<T> {
   const { revision } = workflowContext();
   const authority = workflowAuthority(), root = 'output', controller = new AbortController(), storage = store ?? r2Storage();
@@ -332,8 +331,8 @@ async function assertCompatibleApiReader(apiUrl: URL, product: ModelDefinition, 
   return planning ? pRetry(check, { retries: HEALTH_RETRY.retries, minTimeout: HEALTH_RETRY.delayMs, factor: 1, maxRetryTime: 60_000, signal }) : check();
 }
 
-/** HRDPS and MeteoSwiss models stage their constants at plan time; the plan artifact carries them to every shard. */
-const stagesSource = (model: string) => model === 'hrdps' || Boolean((getProduct(model)?.upstream as { stac?: unknown } | undefined)?.stac);
+/** HRDPS and the models on an ICON mesh stage their constants at plan time; the plan artifact carries them to every shard. */
+const stagesSource = (model: string) => model === 'hrdps' || Boolean((getProduct(model)?.upstream as { nativeGrid?: unknown } | undefined)?.nativeGrid);
 const forecastCache = (model: string) => stagesSource(model) ? 'output/source' : `.cache/${model}`;
 
 /** Resolve the cycle once before independent workers receive the immutable plan. */
@@ -498,11 +497,11 @@ export async function finalizeAndPublish(store?: ObjectStorage, clock: WorkflowC
     const committed = await loadCommittedPlanBuild(store, root, plan, signal, clock);
     if (committed) {
       await downloadForecastControlReceipts(store, root, plan, committed.signal);
-      await commit(committed.manifest, committed.path, undefined, undefined, { deadlineAt: committed.deadlineAt, receiptsOnly: true, committedOnly: true, publishNumericWind: plan.numericWind });
+      await commit(committed.manifest, committed.path, undefined, undefined, { deadlineAt: committed.deadlineAt, committedOnly: true, publishNumericWind: plan.numericWind });
       return;
     }
     await downloadForecastControlReceipts(store, root, plan, forecastPlanSignal(plan, signal, clock));
-    await finalizeForecastBuild(join(root, 'plan.json'), { out: root, signal, store, onValidated: (validated, path) => commit(validated.manifest, path, undefined, validated, { deadlineAt: plan.deadlineAt, receiptsOnly: true, publishNumericWind: plan.numericWind }) });
+    await finalizeForecastBuild(join(root, 'plan.json'), { out: root, signal, store, onValidated: (validated, path) => commit(validated.manifest, path, undefined, validated, { deadlineAt: plan.deadlineAt, publishNumericWind: plan.numericWind }) });
   }, store, clock);
 }
 
@@ -511,7 +510,7 @@ function record(value: unknown, name: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-export async function assertV5ResumeIdentity(manifest: ManifestV5, plan: BuildPlan, root: string, signal?: AbortSignal, receiptsOnly = false): Promise<void> {
+export async function assertV5ResumeIdentity(manifest: ManifestV5, plan: BuildPlan, root: string, signal?: AbortSignal): Promise<void> {
   validateArtifactRecordsV5(manifest);
   const frozen = plan.wholeDomain;
   if (!frozen) throw new Error('Resume whole-domain plan lacks frozen inputs');
@@ -552,11 +551,6 @@ export async function assertV5ResumeIdentity(manifest: ManifestV5, plan: BuildPl
     if (coverage.width !== current.grid.width || coverage.height !== current.grid.height || coverage.blockIds.length !== current.samples.blockCount) throw new Error('Resume sparse coverage layout mismatch');
     const tiles = await readLocalFile(localPath(root, `${prefix}/tiles.bin`), MAX_COVERAGE_BITSET_BYTES, tilesFile.bytes);
     if (sha256(tiles) !== tilesFile.sha256) throw new Error('Resume tile coverage hash mismatch');
-    for (const shard of receiptsOnly ? [] : current.samples.shards) {
-      signal?.throwIfAborted();
-      const bytes = await readLocalFile(localPath(root, shard.key), shard.bytes, shard.bytes);
-      if (sha256(bytes) !== shard.sha256) throw new Error(`Resume sample shard hash mismatch: ${shard.key}`);
-    }
     if (current.terrain) {
       const terrainBytes = await readLocalFile(localPath(root, current.terrain.key), 16 * 1024);
       if (sha256(terrainBytes) !== current.terrain.sha256) throw new Error('Resume terrain descriptor hash mismatch');
@@ -607,20 +601,9 @@ export async function resumePublication(sourceRevision: string, store?: ObjectSt
     const deadline = committedOnly ? clock.now() + COMMITTED_RECOVERY_WINDOW_MS : planDeadline;
     const deadlineAt = new Date(deadline).toISOString();
     const deadlineSignal = AbortSignal.any([signal, clock.timeout(Math.max(1, deadline - clock.now()))]);
-    let receiptsOnly = false;
-    try {
-      for (const object of await buildObjects(root, manifest)) {
-        try { if (!(await stat(localPath(root, object.key))).isFile()) receiptsOnly = true; }
-        catch (error) { if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error; receiptsOnly = true; }
-        if (receiptsOnly) break;
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error;
-      receiptsOnly = true;
-    }
-    await assertV5ResumeIdentity(manifest, plan, root, deadlineSignal, receiptsOnly);
+    await assertV5ResumeIdentity(manifest, plan, root, deadlineSignal);
     deadlineSignal.throwIfAborted();
-    await commit(manifest, path, runId, undefined, { deadlineAt, receiptsOnly, committedOnly, publishNumericWind: plan.numericWind });
+    await commit(manifest, path, runId, undefined, { deadlineAt, committedOnly, publishNumericWind: plan.numericWind });
   }, store, clock);
 }
 

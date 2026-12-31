@@ -24,7 +24,6 @@ budgets.
 - `/launches` lists the launches and `/launches/<slug>` shows one. Neither loads the
   map library. [Launch page jobs](../../docs/research/launch-workflows.md) lists what
   pilots need from them.
-- `/windgram-fixtures.html` shows example charts.
 
 An open forecast stays on its build. The app looks for a newer run, a correction or a
 rollback every five minutes.

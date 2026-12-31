@@ -5,10 +5,9 @@ import { circle, rect, words } from '@av/sky/svg';
 import { NOTHING_THERE, type Assessment } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt } from '@av/ui';
+import { EDGE, GUTTER, spread } from '@av/charts';
 import { failed, type Hours } from '../../paint/chart.ts';
 import { dots } from '../../paint/hills.ts';
-import { EDGE, GUTTER } from '../../paint/sheet.ts';
-import { spread } from '../../paint/texts.ts';
 import { valueWidth, type Value } from './value.ts';
 
 export interface Day {

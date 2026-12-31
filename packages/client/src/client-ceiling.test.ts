@@ -34,7 +34,7 @@ describe('one ceiling on stars, route, card and compare', () => {
     return { daylight: true, terrainM: column.terrainM, reliefM: 0, ridgeM: column.terrainM, thermalTopM: native.thermalTopM, thermalVelocityMps: native.thermalVelocityMps,
       effectiveCloudLimitM: limitM, surfaceLclM: native.surfaceLclM, mixedLayerLclM: native.mixedLayerLclM, saturatedLayerM: native.saturatedLayerM,
       thermalTopRhPercent: native.thermalTopRhPercent, surfacePressureHpa: column.surfacePressureHpa, wind10mMps: 3, gust10mMps: 5,
-      blMeanWindMps: wind, crestWindMps: 4, lowWindMps: 4, nearWindMps: 4, clearWindMps: 4, clearHazardWindMps: 4, capeJkg: 0, lowCloudPercent: 0 };
+      blMeanWindMps: wind, lowWindMps: 4, nearWindMps: 4, clearWindMps: 4, capeJkg: 0, lowCloudPercent: 0 };
   };
   const model = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
   const rate = (limitM: number | null) => finishStarRating(rateStarColumn(starColumn(limitM), model), 0, 0);

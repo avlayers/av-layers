@@ -1,7 +1,7 @@
 import type { XcSettings } from '../features/xc/xc-settings';
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { packsOpen } from './pack-wiring';
-import { routeAside } from './route-wiring';
+import { clearStoredRoutes, routeAside } from './route-wiring';
 import { asStartField, CLOUD_COVER_OVERLAY, cloudsPrecluded, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
@@ -139,7 +139,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       state.routeRun = false;
       // A model that draws in the camera keeps the view and redraws the open point; one that doesn't takes the map to its region once its build commits.
       const away = !ops.inView(model), release = live.point?.hold(away ? null : model);
-      const prevPendingSite = state.pendingSite, prevArriving = state.arriving;
+      const { pendingSite, pendingPointView, arriving } = state, prev = { pendingSite, pendingPointView, arriving };
       if (away) { state.pendingSite = null; state.pendingPointView = null; state.pendingGlide = null; state.arriving = false; }
       // The next model opens on the hour on screen.
       if (model !== AUTO_MODEL_ID) pinShownHour(ctx);
@@ -148,7 +148,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const committed = switched === true || (switched === undefined && ctx.intent().model === model);
       if (away) {
         if (committed) ops.focusRegion(model);
-        else if (state.pendingSite === null) { state.pendingSite = prevPendingSite; state.arriving = prevArriving; }
+        else if (state.pendingSite === null) Object.assign(state, prev);
       }
       await live.point?.settled();
     },
@@ -446,8 +446,10 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     locate() { live.locationController?.locate(); },
     clearLocationData() {
       live.locationController?.clear();
-      preferences.clearView();
+      preferences.clearView(new URLSearchParams(window.location.search));
       preferences.clearRecentSites();
+      // Without a map (no WebGL) there is no planner, but its keys may be stored.
+      if (live.route) live.route.forget(); else clearStoredRoutes(false);
       commands.hint('Location data cleared');
     },
     zoomIn() { live.map?.zoomIn(prefersReducedMotion() ? { duration: 0 } : undefined); },
@@ -533,11 +535,13 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         live.point.close();
         state.pendingSite = at;
         state.pendingPointView = keepWind ? { mode: 'card', windOpen: true } : null;
+        state.pendingGlide = null;
         state.arriving = true;
       } else if (site.place && !downloading) {
         live.point.close();
         state.pendingSite = null;
         state.pendingPointView = null;
+        state.pendingGlide = null;
         state.arriving = false;
       }
       // Under Auto the move loads the build for the new view, and the site opens when that settles.

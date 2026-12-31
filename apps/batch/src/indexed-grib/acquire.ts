@@ -23,7 +23,8 @@ import {
 import { IndexedGribTransport, indexedGribRecordWorkingBytes, type IndexedGribTransportStats } from './transport.ts';
 import { IndexedGribFieldSampler } from './sampling.ts';
 import { createAuxiliaryTargets, type NormalizedFrameTarget } from '../provider.js';
-import { sourceIntervalHours, gridVectorToEarth } from '@av/contracts';
+import { sourceIntervalHours } from '@av/contracts';
+import { rotateToEarth, windRotations, type WindRotations } from '../wind-rotation.js';
 import { omegaFromGeometricWPaS, kelvinToCelsius } from '@av/thermodynamics';
 import type { AuxSurfaceId, AuxLevelId, AuxField } from '@av/forecast/inputs';
 import type {
@@ -93,7 +94,7 @@ interface AcquisitionContext {
   transport: IndexedGribTransport; sampler: IndexedGribFieldSampler; signal: AbortSignal;
   fail: (reason: unknown) => void; fetchConcurrency: number; prefetchBytes: number;
   stats: IndexedGribAcquisitionStats; raw: Map<string, Omit<LoadedField, 'inspected'>>;
-  windRotations?: { cos: Float64Array; sin: Float64Array };
+  windRotations?: WindRotations;
 }
 
 export async function createIndexedGribAcquisitionSession(source: IndexedSource, options: IndexedGribAcquisitionSessionOptions, transportStats?: IndexedGribTransportStats): Promise<IndexedGribAcquisitionSession> {
@@ -368,38 +369,13 @@ async function acquireFrame(context: AcquisitionContext, hour: number, target?: 
       }
       auxiliaryReceipts.get(spec.key)!.normalization!.density = 'same-level-specific-humidity-or-dry';
     }
-    const getWindRotations = () => {
-      if (context.windRotations) return context.windRotations;
-      const width = source.grid.width;
-      const cos = new Float64Array(activeIndices.length);
-      const sin = new Float64Array(activeIndices.length);
-      for (let i = 0; i < activeIndices.length; i++) {
-        const index = activeIndices[i]!;
-        const x = index % width;
-        const point = source.geometry.gridToGeographic(x, (index - x) / width);
-        const rotation = point && source.geometry.rotationAndMetrics(point.lat, point.lon);
-        if (!rotation) throw new IndexedGribError('unsupported-grid', 'Auxiliary wind rotation unavailable');
-        cos[i] = rotation.cos;
-        sin[i] = rotation.sin;
-      }
-      return (context.windRotations = { cos, sin });
-    };
     const normalizeWind = (u: AuxField | undefined, v: AuxField | undefined, uKey: string, vKey: string) => {
       if (!u || !v) return;
       const relative = auxiliaryReceipts.get(uKey)?.grid.uvRelativeToGrid;
       if (relative !== auxiliaryReceipts.get(vKey)?.grid.uvRelativeToGrid) throw new IndexedGribError('source-conflict', 'Auxiliary wind component reference mismatch');
-      if (!relative) {
-        for (let i = 0; i < activeIndices.length; i++) {
-          if (u.missing[i] || v.missing[i]) { u.missing[i] = v.missing[i] = 1; u.values[i] = v.values[i] = NaN; }
-        }
-        return;
-      }
-      const { cos, sin } = getWindRotations();
-      for (let i = 0; i < activeIndices.length; i++) {
-        if (u.missing[i] || v.missing[i]) { u.missing[i] = v.missing[i] = 1; u.values[i] = v.values[i] = NaN; continue; }
-        const earth = gridVectorToEarth(u.values[i]!, v.values[i]!, { cos: cos[i]!, sin: sin[i]! });
-        u.values[i] = earth.east; v.values[i] = earth.north;
-      }
+      const rotations = relative ? (context.windRotations ??= windRotations(source.geometry, source.grid.width, activeIndices,
+        () => new IndexedGribError('unsupported-grid', 'Auxiliary wind rotation unavailable'))) : undefined;
+      rotateToEarth(u, v, rotations);
     };
     normalizeWind(auxSurface.u10mMps, auxSurface.v10mMps, 'auxSurface.u10mMps', 'auxSurface.v10mMps');
     for (let i = 0; i < source.pressureLevels.length; i++) normalizeWind(auxLevels.uWindMps?.[i], auxLevels.vWindMps?.[i],

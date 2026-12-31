@@ -1,56 +1,10 @@
 /** Airspace seen from the side: which parts of a line are in a zone, and the edges of the zone above them. */
 import type { Airspace } from '@av/feed';
-import {
-  isRestrictive,
-  isUnder,
-  limitsOver,
-  meetsGround,
-  type Bound,
-  type Heights,
-  type Pos,
-  type Spot
-} from '@av/pilot';
+import { isRestrictive, isUnder, limitsOver, type Pos } from '@av/pilot';
+import { zoneWords } from '@av/charts';
 import { clamp, f, minBy } from '@av/air/math';
 import { group, path, rect, widthOf, words } from '@av/sky/svg';
-import { format, isAbove, placeText, type Command } from '@av/state';
-
-/** A limit as on aviation charts. */
-export const limitText = ({ level }: Pick<Bound, 'level'>, metres: number): string =>
-  level === undefined ? format().height(metres) : `FL ${level}`;
-/**
- * Class and limit of a zone as on charts: `D to 2900` from the ground up, `D 2900` for its floor, `D FL 125` for a flight level.
- * Heights in pictures above a launch carry `MSL` (`D 2900 MSL`); flight levels stand on their own.
- */
-export function zoneWords(
-  { cls, floor, ceiling }: Pick<Airspace, 'cls'> & Partial<Pick<Airspace, 'floor' | 'ceiling'>>,
-  [low, high]: Heights,
-  isOnGround: boolean,
-  spot: Spot | null = null
-): string {
-  const bound = isOnGround ? ceiling : floor;
-  const height = limitText(bound ?? {}, isOnGround ? high : low);
-  const limit = isOnGround ? `to ${height}` : height;
-  const unit = spot && isAbove(spot) && bound?.level === undefined ? 'MSL' : '';
-  return [cls, limit, unit].filter(Boolean).join(' ');
-}
-/** The label of a zone in a drawing. A tap opens its vertical section. */
-export function zoneChip(
-  { id, name, floor, ceiling }: Airspace,
-  [low, high]: Heights,
-  isOnGround: boolean,
-  art: string
-): string {
-  const bound = isOnGround ? ceiling : floor;
-  const metres = isOnGround ? high : low;
-  const at = bound.level === undefined ? `${format().altitude(metres)} MSL` : limitText(bound, metres);
-  const reach = isOnGround ? `GND–${at}` : `from ${at}`;
-  return group('zone-chip tap', art, { act: `zone:${id}`, hold: `${name}, ${reach}` });
-}
-/** The limits of a zone in a picture of a launch. One that starts at the ground includes the lower ground below the launch. */
-export function limitsAround(zone: Airspace, { alt }: Spot): Heights {
-  const [low, high] = limitsOver(zone, alt);
-  return [zone.floor.overGround && meetsGround(zone, alt) ? -Infinity : low, high];
-}
+import { format, placeText, type Command } from '@av/state';
 
 /** A place on a line: metres from its start, and the ground there, m above the sea. */
 export interface Along {
@@ -132,7 +86,7 @@ function cutsOf(zone: Airspace, line: readonly Along[], paper: Paper): readonly 
     if (band.low - band.top < MIN || band.wide < MIN) return [];
     const { ground } = middleOf(piece);
     const room = limitsOver(zone, ground);
-    const text = zoneWords(zone, room, room[0] <= ground);
+    const text = zoneWords(format(), zone, room, room[0] <= ground);
     return [{ zone, piece, band, text, wide: widthOf(text, 'xs') + 6 }];
   });
 }

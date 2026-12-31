@@ -110,6 +110,8 @@ export class SiteHazards {
   private asked = '';
   private failed = '';
   private failedUntil = 0;
+  /** The failed batch a live answer already retried. */
+  private retried = '';
   private readable = false;
   private notifyingKey: string | null = null;
   /** The map gust reader, once its chunk has loaded. */
@@ -165,7 +167,7 @@ export class SiteHazards {
     const key = build && frame ? `${build.manifest.buildId}|${frame}` : '';
     const changedKey = key !== this.key;
     if (changedKey) {
-      this.cancel(); this.key = key; this.values.clear(); this.failed = ''; this.failedUntil = 0;
+      this.cancel(); this.key = key; this.values.clear(); this.failed = this.retried = ''; this.failedUntil = 0;
       this.reader?.clear(); this.lone = this.now() - this.since > GUST_SETTLE_MS; this.since = this.now();
     }
     this.readable = !!build && !!frame && layersOf(build).every(layer => build.manifest.layers.includes(layer));
@@ -212,6 +214,7 @@ export class SiteHazards {
           this.values.delete(oldest);
         }
         if (this.failed === wanted) { this.failed = ''; this.failedUntil = 0; }
+        if (this.retried === wanted) this.retried = '';
         if (this.request === request) { this.request = null; this.asked = ''; }
         this.notify(key);
       }, () => {
@@ -224,6 +227,14 @@ export class SiteHazards {
         if (this.request === request) { this.request = null; this.asked = ''; }
       });
     }, SETTLE_MS);
+  }
+
+  /** Lets the failed batch be asked for at the next update; `once` lets each failed batch go once. Whether one had failed. */
+  retry(once = false): boolean {
+    if (!this.failed || once && this.retried === this.failed) return false;
+    this.retried = once ? this.failed : '';
+    this.failed = ''; this.failedUntil = 0;
+    return true;
   }
 
   cancel(): void {

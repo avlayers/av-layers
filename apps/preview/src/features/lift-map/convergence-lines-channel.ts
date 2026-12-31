@@ -63,8 +63,10 @@ export class ConvergenceLinesChannel implements MapChannel {
   private tracedHour = '';
   private intent: readonly string[] = [];
   private warming: AbortController | null = null;
-  /** The key whose load failed: not retried until the hour or view changes. */
+  /** The key whose load failed: not retried until the hour or view changes or `retry()`. */
   private failedKey = '';
+  /** The failed key a live answer already retried. */
+  private retried = '';
   private timer: ReturnType<typeof setTimeout> | null = null;
   private lastChange = Number.NEGATIVE_INFINITY;
   private view: ReturnType<typeof liftViewOf> = null;
@@ -72,7 +74,9 @@ export class ConvergenceLinesChannel implements MapChannel {
   private disposed = false;
   private readonly offSettle: () => void;
 
-  constructor(private readonly map: Map, private readonly source: Source, private readonly fieldScene: () => FieldScene | null, view: ChannelView, lines?: Lines) {
+  /** `onFailed` reports whether the hour on screen failed to load its lines. */
+  constructor(private readonly map: Map, private readonly source: Source, private readonly fieldScene: () => FieldScene | null, view: ChannelView,
+    private readonly onFailed: (failed: boolean) => void = () => {}, lines?: Lines) {
     this.lines = lines ?? new ConvergenceLineLayer(map);
     this.view = liftViewOf(map);
     this.offSettle = onSettle(map, this.settled);
@@ -84,6 +88,7 @@ export class ConvergenceLinesChannel implements MapChannel {
     const changed = selection?.build !== this.target?.build || selection?.frame !== this.target?.frame;
     this.target = selection;
     if (changed) {
+      this.fail(''); this.retried = '';
       const now = Date.now(), scrubbing = now - this.lastChange < SETTLE_MS;
       this.lastChange = now;
       this.sync(scrubbing);
@@ -102,8 +107,21 @@ export class ConvergenceLinesChannel implements MapChannel {
 
   clear(): void {
     this.cancel();
-    this.failedKey = '';
+    this.fail('');
     this.hide();
+  }
+
+  /** Loads the failed hour's lines again; `once` lets each failure go once, for a live API answer. */
+  retry(once = false): void {
+    if (!this.failedKey || once && this.retried === this.failedKey) return;
+    this.retried = once ? this.failedKey : '';
+    this.fail('');
+    this.sync(false);
+  }
+
+  private fail(key: string): void {
+    if (!key !== !this.failedKey) this.onFailed(!!key);
+    this.failedKey = key;
   }
 
   /** `lost` marks lines dropped under the hour still selected: a view change whose load failed. */
@@ -144,7 +162,7 @@ export class ConvergenceLinesChannel implements MapChannel {
     const hour = `${target.build.manifest.buildId}|${target.frame}`, key = `${hour}|${this.view?.key ?? ''}`;
     if (target.layer === LAYER) {
       // The Field shows convergence: its own detailed picture of this hour, or no lines yet.
-      this.cancel();
+      this.cancel(); this.fail('');
       const scene = this.fieldScene(), fieldKey = `field|${key}`;
       const usable = scene && scene.layer === LAYER && scene.frame === target.frame && !scene.coarse;
       // Lines of another hour must not sit over this one, even while a scrub settles.
@@ -178,16 +196,16 @@ export class ConvergenceLinesChannel implements MapChannel {
     void this.source.load({ build: target.build, layer: LAYER, frame: target.frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'foreground', signal: controller.signal }).then(result => {
       if (this.load?.controller !== controller) { if (result !== 'unavailable') result.release(); return; }
       this.load = null;
-      if (result === 'unavailable') { this.failedKey = key; this.hide(true); return; }
+      if (result === 'unavailable') { this.fail(key); this.hide(true); return; }
       try {
-        this.traced = key; this.tracedHour = hour;
+        this.traced = key; this.tracedHour = hour; this.retried = ''; this.fail('');
         let geometry = this.geometries.get(grid);
         if (!geometry) this.geometries.set(grid, geometry = prepareGridGeometry(grid));
         this.lines.show({ mosaic: result, layer: LAYER, grid, geometry });
         this.trace.mark('av:uploaded', { build: target.build, layer: 'conv-lines', frame: target.frame }, view.key);
       } finally { result.release(); }
       if (!constrainedNetwork()) void this.warm(target, view);
-    }, () => { if (this.load?.controller === controller) { this.load = null; this.failedKey = key; this.hide(true); } });
+    }, () => { if (this.load?.controller === controller) { this.load = null; this.fail(key); this.hide(true); } });
   }
 
   /** Fetches the next hours' convergence chunks, one hour at a time. */

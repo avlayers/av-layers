@@ -1,11 +1,11 @@
 /** Example days. */
 import { valueOf } from '@av/feed';
-import { topicOf, WORDS } from '@av/sky';
+import type { Sky } from '@av/charts/skies';
+import { NAMES, topicOf, WORDS } from '@av/sky';
 import type { Found } from '@av/air';
 import { Example } from '../Example.tsx';
 import { Line } from '../parts.tsx';
 import { dayOf, skies } from '../skies/library.ts';
-import type { Sky } from '../skies/packed.ts';
 import { TALL } from '../words.ts';
 
 /** What there is in the sky of a day, and what it means for a flight. */
@@ -14,7 +14,7 @@ function Meanings({ id }: Pick<Sky, 'id'>) {
     layers.map(layer => topicOf({ kind, layer } as Found))
   );
   return [...new Set(topics)].map(topic => (
-    <Line key={topic} sign={null} title={WORDS[topic].name} of={[WORDS[topic].means]} />
+    <Line key={topic} sign={null} title={NAMES[topic]} of={[WORDS[topic].means]} />
   ));
 }
 function DayCard({ of: { id, name: title } }: { readonly of: Sky }) {
