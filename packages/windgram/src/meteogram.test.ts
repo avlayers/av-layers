@@ -1120,4 +1120,37 @@ describe('Meteogram', () => {
     const freezing = (m: ReturnType<typeof at>) => svg(m).querySelector('.wg-mg-freezing-level')!.getAttribute('d');
     expect(freezing(drawn)).toBe(freezing(model));
   });
+
+  it('judges rain, sleet or snow in the air at the launch, and keeps the model\'s where that is unknown (#2381)', () => {
+    const { forecast } = recorded('wanaka'), base = fixtureProfileBuild({ frameHours: forecast.hours.map((_, i) => 10 + i) });
+    const pinned = { ...base, manifest: { ...base.manifest, model: forecast.model } } as PinnedBuild;
+    const frames = forecast.hours.map((hour, i) => frameOf(hour, pinned.manifest.frames[i]!)), tz = forecast.site.timeZone;
+    const { hours: real } = forecastOf(pinned, point, frames, { timeZone: tz }), date = localDateKey(real[12]!.validAt, tz);
+    // The recorded day 7 °C colder: snow and sleet at the model's ground, 437 m above the launch.
+    const cold = (t: number | null) => (t === null ? null : t - 7);
+    const hours = real.map((h, i) => ({
+      ...h,
+      surface: { ...h.surface, precipitationMmHr: forecast.hours[i]!.surface.precipitationMmHr, temperatureC: cold(h.surface.temperatureC), dewPointC: cold(h.surface.dewPointC) },
+      levels: h.levels.map(l => ({ ...l, temperatureC: cold(l.temperatureC), dewPointC: cold(l.dewPointC) })),
+    }));
+    const at = (siteM?: number) => renderMeteogram({
+      hours, axis: hours.map(h => h.validAt), days: [{ key: date, daylight: daylightForDate({ ...forecast, hours }, date, tz) }], timeZone: tz,
+      width: 1100, height: 360, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'air', siteM,
+    });
+    const ground = hours[0]!.modelTerrainM!, site = forecast.hours[0]!.fineTerrainM!, drawn = at(site), model = at();
+    const symbols = (m: ReturnType<typeof at>) => [...svg(m).querySelectorAll('.wg-mg-symbol')].map(g => g.getAttribute('data-sky'));
+    const frozen = (m: ReturnType<typeof at>, validAt: string) => /snow|sleet/.test(m.readout(validAt));
+    const wet = hours.filter(h => (h.surface.precipitationMmHr ?? 0) >= 0.1 && drawn.hours.includes(h.validAt));
+    // Wherever the model's ground reads snow or sleet and the launch reads 9 °C or more (rain whatever the humidity from 8 °C), it rains.
+    const launchC = (validAt: string) => Number(/temperature (-?\d+) °C at launch/.exec(drawn.readout(validAt))![1]);
+    const warm = wet.filter(h => frozen(model, h.validAt) && launchC(h.validAt) >= 9);
+    expect(warm.length).toBeGreaterThan(1);
+    for (const h of warm) expect(frozen(drawn, h.validAt), h.validAt).toBe(false);
+    const frozenSky = (sky: string | null) => /snow|sleet/.test(sky ?? '');
+    expect([symbols(model).slice(-3).every(frozenSky), symbols(drawn).slice(-3).some(frozenSky)]).toEqual([true, false]);
+    // Where the launch is as cold as the model's ground, it still snows.
+    expect(wet.some(h => frozen(drawn, h.validAt))).toBe(true);
+    // A launch at the model's ground, or one whose air is unknown, keeps today's symbols.
+    for (const same of [at(ground), at(ground - 1100)]) expect(symbols(same)).toEqual(symbols(model));
+  });
 });
