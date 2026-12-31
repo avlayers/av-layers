@@ -242,9 +242,10 @@ it('counts a leg across the screen as the route in view, and an empty corner of 
     map.getBounds = () => viewBounds(8, 45.75, 9, 46.25);
     session.fromPoint(hill);
     expect(session.encoded()).toBe(longer);
+    session.restore(encodeRoute(route), false);
     session.toggle();
     session.toggle();
-    expect(session.encoded()).toBe(longer);
+    expect(session.encoded()).toBe(encodeRoute(route));
     session.restore(encodeRoute(route), false);
     map.getBounds = () => viewBounds(7.6, 46.3, 8.2, 46.7);
     const corner = { lat: 46.5, lon: 7.9 };
@@ -275,7 +276,7 @@ it('adds a point to a route set aside off the screen, and brings that route back
   const a = { lat: 45, lon: 8 }, b = { lat: 45.5, lon: 8.5 }, far = { lat: 46, lon: 9 };
   try {
     await route.restore(encodeRoute([a, b]), false);
-    map.getBounds = () => viewBounds(0, 0, 1, 1) as never;
+    map.getBounds = () => viewBounds(0, 0, 1, 1);
     point.value = { open: true };
     expect([route.encoded(), routeAside.value]).toEqual([null, true]);
     route.toggle();
@@ -1760,6 +1761,7 @@ describe('XC route suggestions', () => {
       planner.add({ lat: 45, lon: 9 });
       expect(planner.points().at(-1)).toEqual({ lat: 45, lon: 9 });
       map.getBounds = () => viewBounds(8.2, 44.9, 8.8, 45.1);
+      map.getCenter = () => ({ lat: 45, lng: 8.5 });
       await suggest();
     } finally { session.restore(null, false); }
   });

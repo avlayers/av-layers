@@ -1250,11 +1250,10 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
   };
 };
 
-/** Whether a turnpoint or a leg of `points` is on screen. */
+/** Whether any part of the drawn route is on screen, on any world copy. */
 function inView(map: Map, points: readonly Turnpoint[]): boolean {
   const b = map.getBounds();
-  return points.some(point => b.contains([point.lon, point.lat]))
-    || outlineMeetsView([unwrapped(points)], { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() });
+  return outlineMeetsView([unwrapped(points)], { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() });
 }
 
 /** Keeps `--route-strip-height` on the app, so the map tools and the wind column stand just above the sheet (`shell.css`). */
