@@ -426,16 +426,28 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   }, [showAirspace, terrain, activePressureLevels, selectedFrameId, isOnline]);
 
   const terrainKey = terrain ? `${terrain.center.lat.toFixed(4)},${terrain.center.lon.toFixed(4)}` : '';
+  const pendingPreviewCloudsRef = useRef<{
+    readonly frameId: string; readonly validMs: number; readonly terrain: SnowglobeTerrain;
+    readonly pointFrame: PointFrame; readonly profileAtCenter: boolean;
+  } | null>(null);
+  const debounceElapsedForRef = useRef('');
+  const terrainSwitching = Boolean(build && terrain && autoSwitchingDomain && !withinGeographicBounds(terrain.center.lat, terrain.center.lon, build.manifest.descriptors.bounds));
 
   // Effect A — Synchronous frame apply, `PointSeries` preview, or immediate stale-hour clear.
   useEffect(() => {
     if (!Number.isFinite(atLat) || !Number.isFinite(atLon)) return;
     const ms = validMs ?? Date.now(), sun = sunDirectionWorld(terrain?.center ?? { lat: atLat, lon: atLon }, ms);
-    if (!buildId || !selectedFrameId || routeTpUnreached) { rendererRef.current?.setFrame(null, sun); setActiveSpatial(null); return; }
+    if (!buildId || !selectedFrameId || routeTpUnreached) {
+      pendingPreviewCloudsRef.current = null;
+      rendererRef.current?.setFrame(null, sun); setActiveSpatial(null);
+      return;
+    }
     if (!terrain) { rendererRef.current?.setSun(sun); return; }
     const cKey = `${buildId}:${terrainKey}:${selectedFrameId}`;
+    if (debounceElapsedForRef.current !== cKey) debounceElapsedForRef.current = '';
     let hit = framesCacheRef.current.get(cKey);
     if (hit?.spatialReady) {
+      pendingPreviewCloudsRef.current = null;
       if (!hit.profileResolved && colocatedWithCenter && selectedSeriesFrame?.profile?.levels?.length) {
         const rebuilt = buildSnowglobeFrameData(hit.frameId, hit.validMs, terrain, hit.pendingLiftBatch ?? null, selectedSeriesFrame, hit.spatialWind, true);
         hit = { ...rebuilt, spatialReady: true, profileResolved: true };
@@ -447,20 +459,26 @@ export function SnowglobeView({ store, commands, services, onClose }: {
     if (selectedSeriesFrame && frameHasUsableData(selectedSeriesFrame)) {
       setActiveSpatial(prev => {
         if (prev && prev.frameId === selectedFrameId && (prev.spatialReady || (!isOnline && prev.levels.length > 0 && !selectedSeriesFrame.profile?.levels?.length))) {
+          pendingPreviewCloudsRef.current = null;
           rendererRef.current?.setSun(sun);
           return prev;
         }
         const previewPf: PointFrame = colocatedWithCenter || !isOnline
           ? selectedSeriesFrame
           : { ...selectedSeriesFrame, layers: { ...selectedSeriesFrame.layers, 'sfc-temp-c': undefined as never, 'sfc-dewpoint-c': undefined as never } };
-        const preview = buildSnowglobeFrameData(selectedFrameId, ms, terrain, null, previewPf, null, colocatedWithCenter);
+        const deferClouds = isOnline && firstFrameLoadedRef.current && !terrainSwitching && debounceElapsedForRef.current !== cKey;
+        const preview = buildSnowglobeFrameData(selectedFrameId, ms, terrain, null, previewPf, null, colocatedWithCenter, !deferClouds);
+        pendingPreviewCloudsRef.current = deferClouds
+          ? { frameId: selectedFrameId, validMs: ms, terrain, pointFrame: previewPf, profileAtCenter: colocatedWithCenter }
+          : null;
         rendererRef.current?.setFrame(preview, sun); setGlideSolveTick(n => n + 1);
         return preview;
       });
       return;
     }
+    pendingPreviewCloudsRef.current = null;
     rendererRef.current?.setFrame(null, sun); setActiveSpatial(null); setGlideSolveTick(n => n + 1);
-  }, [buildId, terrain, terrainKey, selectedFrameId, validMs, atLat, atLon, selectedSeriesFrame, colocatedWithCenter, routeTpUnreached, isOnline]);
+  }, [buildId, terrain, terrainKey, selectedFrameId, validMs, atLat, atLon, selectedSeriesFrame, colocatedWithCenter, routeTpUnreached, isOnline, terrainSwitching]);
 
   // Effect B — Debounced on-demand single-frame loader (`0 ms` initial / offline, `100 ms` Clock scrub).
   const selectedSeriesFrameRef = useRef(selectedSeriesFrame); selectedSeriesFrameRef.current = selectedSeriesFrame;
@@ -473,7 +491,6 @@ export function SnowglobeView({ store, commands, services, onClose }: {
 
   useEffect(() => {
     const curBuild = buildRef.current;
-    const terrainSwitching = Boolean(curBuild && terrain && autoSwitchingDomain && !withinGeographicBounds(terrain.center.lat, terrain.center.lon, curBuild.manifest.descriptors.bounds));
     if (!curBuild || !terrain || !selectedFrameId || routeTpUnreached || terrainSwitching) { setLoadingForecast(false); return; }
     const cKey = `${buildId}:${terrainKey}:${selectedFrameId}`, hit = framesCacheRef.current.get(cKey);
     if (hit?.spatialReady && !needsCenterProfileFallback) { setLoadingForecast(false); return; }
@@ -511,6 +528,13 @@ export function SnowglobeView({ store, commands, services, onClose }: {
 
     const run = () => {
       if (ac.signal.aborted) return;
+      debounceElapsedForRef.current = cKey;
+      const pending = pendingPreviewCloudsRef.current;
+      if (pending && pending.frameId === selectedFrameId && pending.terrain === terrain) {
+        pendingPreviewCloudsRef.current = null;
+        const withClouds = buildSnowglobeFrameData(pending.frameId, pending.validMs, pending.terrain, null, pending.pointFrame, null, pending.profileAtCenter);
+        rendererRef.current?.setCloudVolume(pending.frameId, withClouds.cloudVolume, withClouds.cloudMinAltM, withClouds.cloudMaxAltM, withClouds.hasClouds);
+      }
       const pf = colocatedRef.current ? selectedSeriesFrameRef.current : undefined;
       void loadSnowglobeFrame({
         api, build: curBuild, frameId: selectedFrameId, validMs: validMsRef.current ?? Date.now(),
@@ -536,7 +560,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
     };
     const timer = firstFrameLoadedRef.current ? window.setTimeout(run, 100) : (run(), 0);
     return () => { if (timer) window.clearTimeout(timer); ac.abort(); setLoadingForecast(false); };
-  }, [api, buildId, terrain, terrainKey, selectedFrameId, routeTpUnreached, autoSwitchingDomain, forecastRetryTick, isOnline, needsCenterProfileFallback]);
+  }, [api, buildId, terrain, terrainKey, selectedFrameId, routeTpUnreached, terrainSwitching, forecastRetryTick, isOnline, needsCenterProfileFallback]);
 
   const jumpLaunchTo = useCallback((geo: GeoPoint, siteName = '') => {
     setGlideTarget(null);
@@ -749,11 +773,14 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   useLayoutEffect(() => { if (lastAnchorsRef.current) syncAnchorDom(lastAnchorsRef.current); }, [liftLabel, lclLabel, ceilingIsBase, arrivalReady, intent.units, syncAnchorDom]);
 
   const toggleGlide = useCallback(() => setShowGlide(prev => { const next = !prev; if (next) rendererRef.current?.ensureGlideFraming(); return next; }), []);
-  const cycleGlideRatio = useCallback(() => setGlideRatio(cur => {
-    const next = GLIDE_RATIOS[(GLIDE_RATIOS.findIndex(r => r >= cur) + 1) % GLIDE_RATIOS.length]!;
-    snowglobeGlide.peek()?.setRatio?.(next);
-    return next;
-  }), []);
+  const cycleGlideRatio = useCallback(() => {
+    urlRatioSeedRef.current = undefined;
+    setGlideRatio(cur => {
+      const next = GLIDE_RATIOS[(GLIDE_RATIOS.findIndex(r => r >= cur) + 1) % GLIDE_RATIOS.length]!;
+      snowglobeGlide.peek()?.setRatio?.(next);
+      return next;
+    });
+  }, []);
   const clearGlideTarget = useCallback(() => { setGlideTarget(null); snowglobeGlide.peek()?.pick?.(null); }, []);
 
   const handleShare3D = useCallback(() => {
@@ -766,6 +793,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
 
   const handleRetryForecast = useCallback(() => {
     framesCacheRef.current.clear(); firstFrameLoadedRef.current = false; completedSeriesKeyRef.current = '';
+    pendingPreviewCloudsRef.current = null; debounceElapsedForRef.current = '';
     setSeriesFailedKey(''); setForecastRetryTick(n => n + 1);
     const retryName = (activeSiteName || (pointMatchesSelected ? point.location : '') || pendingHop?.name) || undefined;
     if (!buildRef.current && !forecast.expired && !forecast.resolving && !forecast.pendingModel) {

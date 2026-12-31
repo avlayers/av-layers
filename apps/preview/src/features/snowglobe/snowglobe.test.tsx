@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { PointSeriesController, type GeoPoint, type PointSeriesLoader } from '@av/client';
-import { SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
+import { CLOUD_SUPPORT_MASK, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,6 +38,7 @@ import {
 } from './snowglobe-data';
 import { createSnowglobeGestures, SnowglobeRenderer, type SnowglobeAnchors } from './snowglobe-gl';
 import { createSnowglobePinDom, parseCreditSegments, syncSnowglobePins } from './snowglobe-pins';
+import * as snowglobeScene from './snowglobe-scene';
 import { buildSnowglobeSceneGeometry, sampleWind3D } from './snowglobe-scene';
 import * as snowglobeTiles from './snowglobe-tiles';
 import { TERRAIN_GRID, type SnowglobeTerrain } from './snowglobe-tiles';
@@ -2485,12 +2486,14 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     const lostEv = new Event('webglcontextlost', { cancelable: true });
     canvas.dispatchEvent(lostEv);
     expect(lostEv.defaultPrevented).toBe(true);
+    const restoreSceneSpy = vi.spyOn(snowglobeScene, 'buildSnowglobeSceneGeometry');
     canvas.dispatchEvent(new Event('webglcontextrestored'));
     expect(getUniformCalls.length).toBe(initCount);
 
     uniform1fCalls.length = 0;
     uniformM4Calls.length = 0;
     flushRaf(150);
+    expect(restoreSceneSpy).toHaveBeenCalledTimes(1);
     expect(uniformM4Calls.length).toBeGreaterThan(0);
     for (const call of uniformM4Calls) expect(call.loc.progId).toBeGreaterThan(6);
     expect(uniform1fCalls.some(c => c.loc.name === 'uSatReady' && c.val === 1)).toBe(true);
@@ -2660,16 +2663,18 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
       pointLevels: baseLevels.map(l => ({ ...l })),
       animate: false
     });
+    flushRaf(108);
     expect(bufferDataSpy).not.toHaveBeenCalled();
 
-    // Passing the SAME length (2) with updated wind values triggers rebuildBeaconLines() and updates wind rungs!
+    // Passing the SAME length (2) with updated wind values marks the scene dirty and rebuilds on the next draw.
     const updatedLevels = [
       { heightM: 920, u: 11.0, v: -4.0, w: 0, rh: 40, tempC: 14, pressureHpa: 900 },
       { heightM: 1850, u: 13.0, v: -5.0, w: 0, rh: 50, tempC: 8, pressureHpa: 820 }
     ];
     renderer.setPointFocus({ eastM: 0, northM: 0, liftMslM: 1850, pointLevels: updatedLevels, animate: false });
-    expect(bufferDataSpy).toHaveBeenCalled();
+    expect(bufferDataSpy).not.toHaveBeenCalled();
     flushRaf(116);
+    expect(bufferDataSpy).toHaveBeenCalled();
     const updatedRungs = (lastAnchors as SnowglobeAnchors | null)?.windRungs ?? [];
     expect(updatedRungs.length).toBeGreaterThan(0);
     expect(updatedRungs[0]!.speedMps).toBeGreaterThan(10);
@@ -2973,6 +2978,233 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
       resolveLateAbortMeta(metaResponse(seasonalFixture(14)));
       await flushMicrotasks();
       expect(lateAbortCredits).toEqual([['Satellite imagery']]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('builds the 3D scene once per cached hour, at most twice per new hour, skips cloud volume on <100 ms scrub, and shows clouds offline and after failed loads', async () => {
+    await import('./snowglobe-view');
+    vi.useFakeTimers();
+    try {
+      const texImage3DSpy = vi.fn();
+      let lastHasClouds = -1;
+      const uniform1fSpy = vi.fn((loc: { name?: string } | null, val: number) => {
+        if (loc?.name === 'uHasClouds') lastHasClouds = val;
+      });
+      const fakeGl = new Proxy({}, {
+        get: (_target, prop) => {
+          if (prop === 'texImage3D') return texImage3DSpy;
+          if (prop === 'getUniformLocation') return (_prog: unknown, name: string) => ({ name });
+          if (prop === 'uniform1f') return uniform1fSpy;
+          if (prop === 'getShaderParameter' || prop === 'getProgramParameter') return () => true;
+          if (prop === 'getExtension') return () => null;
+          if (typeof prop === 'string' && prop.startsWith('create')) return () => ({});
+          if (typeof prop === 'string' && prop === prop.toUpperCase()) return 1;
+          return () => {};
+        }
+      }) as unknown as WebGL2RenderingContext;
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((contextId: string) => (
+        contextId === 'webgl2' ? fakeGl : null
+      ) as never);
+      vi.spyOn(snowglobeTiles, 'loadSnowglobeTerrain').mockResolvedValue(makeSyntheticTerrain());
+
+      const rafQueue: FrameRequestCallback[] = [];
+      vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(cb => { rafQueue.push(cb); return rafQueue.length; });
+      vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => {});
+      let rafNow = 100;
+      const flushRaf = () => {
+        rafNow += 16;
+        for (const cb of rafQueue.splice(0)) cb(rafNow);
+      };
+
+      const sceneBuildSpy = vi.spyOn(snowglobeScene, 'buildSnowglobeSceneGeometry');
+
+      const base = fixtureBuild();
+      const startMs = Date.UTC(2026, 11, 22, 18, 0, 0);
+      const frames = [0, 1, 2, 3].map(h => {
+        const iso = new Date(startMs + h * 3_600_000).toISOString();
+        return { id: `f0${h}`, validTime: iso, intervalStart: iso, intervalEnd: iso };
+      });
+      const build = {
+        ...base,
+        manifest: {
+          ...base.manifest,
+          frames,
+          layers: ['usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cloud-cover-low', 'wind-10m-u', 'wind-10m-v', 'sfc-temp-c'] as never
+        }
+      };
+      const cell = (value: number, support = 0) => ({
+        value,
+        status: 'valid' as const,
+        support,
+        interpolated: false,
+        surfaceId: 's0'
+      });
+      const makeSeriesFrame = (fr: (typeof frames)[number]) => ({
+        id: fr.id,
+        validTime: fr.validTime,
+        intervalStart: fr.intervalStart,
+        intervalEnd: fr.intervalEnd,
+        layers: {
+          'usable-lift-msl': cell(2100, CLOUD_SUPPORT_MASK),
+          'thermal-velocity': cell(2.2, CLOUD_SUPPORT_MASK),
+          'surface-lcl-msl': cell(2050, CLOUD_SUPPORT_MASK),
+          'cloud-cover-low': cell(45),
+          'wind-10m-u': cell(3.5),
+          'wind-10m-v': cell(1.2),
+          'sfc-temp-c': cell(14)
+        },
+        profile: {
+          status: 'valid' as const,
+          modelTerrainM: 880,
+          surfacePressureHpa: 912,
+          levels: [
+            { pressureHpa: 900, heightM: 940, temperatureC: 12, dewPointC: 6, uWindMps: 3.5, vWindMps: 1.2, omegaPaS: 0 },
+            { pressureHpa: 800, heightM: 1950, temperatureC: 5, dewPointC: 2, uWindMps: 5.0, vWindMps: 2.0, omegaPaS: 0 }
+          ]
+        }
+      });
+      const pointSeriesData = {
+        buildId: build.manifest.buildId,
+        lat: 47.503,
+        lon: -121.983,
+        frames: frames.map(makeSeriesFrame)
+      };
+
+      let failSamples = false;
+      const samples = vi.fn().mockImplementation(async (_b, req: { frames: string[]; points: unknown[] }) => {
+        if (failSamples) throw new Error('network error');
+        return {
+          points: req.points.map((_, index) => ({
+            index,
+            sample: {
+              frames: [{
+                id: req.frames[0]!,
+                layers: {
+                  'usable-lift-msl': cell(2100, CLOUD_SUPPORT_MASK),
+                  'thermal-velocity': cell(2.2, CLOUD_SUPPORT_MASK),
+                  'surface-lcl-msl': cell(2050, CLOUD_SUPPORT_MASK),
+                  'cloud-cover-low': cell(45),
+                  'wind-10m-u': cell(3.5),
+                  'wind-10m-v': cell(1.2),
+                  'sfc-temp-c': cell(14)
+                }
+              }]
+            }
+          }))
+        };
+      });
+      const profile = vi.fn().mockResolvedValue({ frames: [] });
+
+      window.history.replaceState(null, '', '/?lat=47.503&lon=-121.983&z=12');
+      const store = createPreviewStore(createStartup('', null, false).initial);
+      store.writer.forecast({ build, selectedFrame: 'f00', timeZone: 'America/Los_Angeles' });
+      store.writer.point({
+        open: true,
+        at: { lat: 47.503, lon: -121.983 },
+        location: 'Tiger Mountain',
+        elevationM: 880,
+        validMs: startMs,
+        series: pointSeriesData as never,
+        seriesBuild: build
+      });
+      const commands = {
+        selectLayer: vi.fn(),
+        selectRidge: vi.fn(),
+        prepareLayer: vi.fn(),
+        hint: vi.fn(),
+        setWind: vi.fn(),
+        showReticle: vi.fn(),
+        toggleWeatherLayer: vi.fn(),
+        prepareWeatherChannel: vi.fn(),
+        selectReference: vi.fn(),
+        selectFrameId: vi.fn(),
+        pointElsewhere: () => null,
+        closePoint: vi.fn(),
+        toggleSaved: vi.fn(),
+        retryPacks: vi.fn(),
+        pointAction: vi.fn(),
+        revealPoint: vi.fn()
+      } as unknown as PreviewCommands;
+
+      const stepTo = async (frameIndex: number) => {
+        const fr = frames[frameIndex]!;
+        await act(async () => {
+          store.writer.forecast({ selectedFrame: fr.id });
+          store.writer.point({ validMs: Date.parse(fr.validTime) });
+          await vi.advanceTimersByTimeAsync(0);
+        });
+      };
+
+      snowglobeOpen.value = true;
+      await act(async () => {
+        render(
+          <App
+            store={store}
+            commands={commands}
+            services={{ api: { samples, profile } as never, mapSource: { baseUrl: 'http://localhost:8787', request: vi.fn() } as never }}
+          />,
+          host
+        );
+      });
+      for (let i = 0; i < 6; i++) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+      }
+      flushRaf();
+      expect(samples).toHaveBeenCalled();
+
+      // 1. Step to a new hour (f01): at most 2 scene builds (preview and full frame).
+      sceneBuildSpy.mockClear();
+      texImage3DSpy.mockClear();
+      await stepTo(1);
+      flushRaf();
+      expect(sceneBuildSpy).toHaveBeenCalledTimes(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(110); });
+      flushRaf();
+      expect(sceneBuildSpy.mock.calls.length).toBeLessThanOrEqual(2);
+      expect(texImage3DSpy).toHaveBeenCalled();
+      expect(lastHasClouds).toBe(1);
+
+      // 2. Step back to cached hour (f00): exactly 1 scene build.
+      sceneBuildSpy.mockClear();
+      await stepTo(0);
+      flushRaf();
+      expect(sceneBuildSpy).toHaveBeenCalledTimes(1);
+
+      // 3. Step to a new hour (f02) and leave within 100 ms: 0 cloud volume builds/uploads.
+      texImage3DSpy.mockClear();
+      samples.mockClear();
+      await stepTo(2);
+      flushRaf();
+      await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+      expect(texImage3DSpy).not.toHaveBeenCalled();
+      await stepTo(0);
+      await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+      expect(samples).not.toHaveBeenCalled();
+
+      // 4. Failed load on new hour (f03): preview builds its cloud volume at 100 ms and keeps showing clouds.
+      failSamples = true;
+      texImage3DSpy.mockClear();
+      lastHasClouds = -1;
+      await stepTo(3);
+      flushRaf();
+      await act(async () => { await vi.advanceTimersByTimeAsync(120); });
+      flushRaf();
+      expect(texImage3DSpy).toHaveBeenCalled();
+      expect(lastHasClouds).toBe(1);
+
+      // 5. Offline on uncached hour (f02): preview builds and shows clouds immediately without waiting 100 ms.
+      failSamples = false;
+      await act(async () => {
+        window.dispatchEvent(new Event('offline'));
+      });
+      texImage3DSpy.mockClear();
+      lastHasClouds = -1;
+      await stepTo(2);
+      flushRaf();
+      expect(texImage3DSpy).toHaveBeenCalledTimes(1);
+      expect(lastHasClouds).toBe(1);
     } finally {
       vi.useRealTimers();
     }

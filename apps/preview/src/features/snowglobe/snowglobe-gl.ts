@@ -259,6 +259,7 @@ export class SnowglobeRenderer {
   private resizeObs: ResizeObserver | null = null;
   private onAnchors?: (anchors: SnowglobeAnchors) => void;
   private destroyed = false;
+  private sceneDirty = false;
   private anchorsVersion = 0;
   private lastAnchorVersion = -1;
   private readonly lastAnchorVp = new Float32Array(16);
@@ -289,6 +290,7 @@ export class SnowglobeRenderer {
     this.terrainVao = this.terrainVbo = this.terrainIbo = null;
     this.glideSolveKey = '';
     this.anchorsVersion++;
+    this.sceneDirty = true;
     this.initGlResources();
     if (this.terrain) this.setTerrain(this.terrain);
     if (this.satSource) this.setSatelliteCanvas(this.satSource);
@@ -516,6 +518,7 @@ export class SnowglobeRenderer {
     this.launchPois = []; this.airspaceVolumes = [];
     this.glideSolution = null; this.glideReady = 0; this.glideMissingWind = false; this.glideSolveKey = '';
     this.lineVertexCount = this.barVertexCount = this.thermalVertexCount = 0;
+    this.sceneDirty = false;
     this.anchorsVersion++;
     this.wake();
   }
@@ -536,6 +539,7 @@ export class SnowglobeRenderer {
     }
     this.syncCameraGoal(!this.hasInitialFocus);
     this.hasInitialFocus = true;
+    this.sceneDirty = true;
     if (this.contextLost) return;
     const { gl } = this, N = TERRAIN_GRID, stepM = (2 * SNOWGLOBE_RADIUS_M) / (N - 1);
     const verts = new Float32Array(N * N * 8);
@@ -584,7 +588,6 @@ export class SnowglobeRenderer {
     this.glideSolveKey = '';
     this.updateBasinGlide();
     this.resetAndPrewarmWind();
-    this.rebuildBeaconLines();
     this.wake();
   }
 
@@ -609,7 +612,7 @@ export class SnowglobeRenderer {
   setRidgeGrid(side: number, rgba: Uint8Array): void {
     if (this.destroyed) return;
     this.ridgeSide = side; this.ridgeRgba = rgba;
-    if (!this.contextLost && this.layers.ridge) this.rebuildBeaconLines();
+    if (this.layers.ridge) this.sceneDirty = true;
     this.wake();
   }
 
@@ -633,7 +636,7 @@ export class SnowglobeRenderer {
     if (this.destroyed) return;
     this.launchPois = pois;
     this.anchorsVersion++;
-    this.rebuildBeaconLines();
+    this.sceneDirty = true;
     this.wake();
   }
 
@@ -641,14 +644,31 @@ export class SnowglobeRenderer {
     if (this.destroyed) return;
     this.airspaceVolumes = volumes;
     this.anchorsVersion++;
-    if (this.layers.airspace) { this.rebuildBeaconLines(); this.wake(); }
+    if (this.layers.airspace) { this.sceneDirty = true; this.wake(); }
   }
 
   setRoute(turnpoints: readonly SnowglobeRouteTurnpoint[], activeIndex: number): void {
     if (this.destroyed) return;
+    if (this.activeRouteIdx === activeIndex && (this.routeTurnpoints === turnpoints || (this.routeTurnpoints.length === 0 && turnpoints.length === 0))) return;
     this.routeTurnpoints = turnpoints; this.activeRouteIdx = activeIndex;
     this.anchorsVersion++;
-    this.rebuildBeaconLines();
+    this.sceneDirty = true;
+    this.wake();
+  }
+
+  private uploadCloudTex(cloudVolume: Uint8Array): void {
+    if (this.contextLost || cloudVolume.length === 0) return;
+    const { gl } = this;
+    gl.bindTexture(gl.TEXTURE_3D, this.cloudTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RG8, CLOUD_VOL_XZ, CLOUD_VOL_XZ, CLOUD_VOL_Y, 0, gl.RG, gl.UNSIGNED_BYTE, cloudVolume);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  }
+
+  setCloudVolume(frameId: string, cloudVolume: Uint8Array, cloudMinAltM: number, cloudMaxAltM: number, hasClouds: boolean): void {
+    if (this.destroyed || !this.frame || this.frame.frameId !== frameId || this.frame.spatialReady) return;
+    this.frame = { ...this.frame, cloudVolume, cloudMinAltM, cloudMaxAltM, hasClouds };
+    this.uploadCloudTex(cloudVolume);
     this.wake();
   }
 
@@ -657,11 +677,12 @@ export class SnowglobeRenderer {
     this.sunDir = sunDir;
     if (!frame) {
       this.frame = null; this.lastFrameId = ''; this.glideSolveKey = '';
-      this.updateBasinGlide(); this.rebuildBeaconLines(); this.wake();
+      this.updateBasinGlide(); this.sceneDirty = true; this.wake();
       return;
     }
     const frameChanged = frame.frameId !== this.lastFrameId;
     this.frame = frame; this.lastFrameId = frame.frameId;
+    this.sceneDirty = true;
     if (this.contextLost) return;
     const { gl } = this;
 
@@ -675,10 +696,7 @@ export class SnowglobeRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.liftTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, FIELD_TEX_SIDE, FIELD_TEX_SIDE, 0, gl.RGBA, gl.FLOAT, packed);
 
-    gl.bindTexture(gl.TEXTURE_3D, this.cloudTex);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RG8, CLOUD_VOL_XZ, CLOUD_VOL_XZ, CLOUD_VOL_Y, 0, gl.RG, gl.UNSIGNED_BYTE, frame.cloudVolume);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    this.uploadCloudTex(frame.cloudVolume);
 
     if (frameChanged) this.resetAndPrewarmWind();
     this.updateBasinGlide();
@@ -690,7 +708,6 @@ export class SnowglobeRenderer {
         this.elevation = Math.max(0.09, Math.min(0.21, Math.asin(Math.max(0.08, Math.min(0.5, desiredSin)))));
       }
     }
-    this.rebuildBeaconLines();
     this.wake();
   }
 
@@ -707,7 +724,7 @@ export class SnowglobeRenderer {
     if (
       prev.lift !== layers.lift || prev.wind !== layers.wind || prev.clouds !== layers.clouds || prev.ridge !== layers.ridge ||
       Boolean(prev.glide) !== Boolean(layers.glide) || Boolean(prev.airspace) !== Boolean(layers.airspace) || prev.imperial !== layers.imperial
-    ) { this.anchorsVersion++; this.rebuildBeaconLines(); }
+    ) { this.anchorsVersion++; this.sceneDirty = true; }
     this.wake();
   }
 
@@ -821,7 +838,7 @@ export class SnowglobeRenderer {
     this.updateBasinGlide();
     this.syncCameraGoal(next.animate === false || Boolean(this.layers.reducedMotion) || !this.hasInitialFocus);
     if (this.terrain) this.hasInitialFocus = true;
-    if (moved || metaChanged) this.rebuildBeaconLines();
+    if (moved || metaChanged) this.sceneDirty = true;
     this.wake();
   }
 
@@ -837,9 +854,10 @@ export class SnowglobeRenderer {
   clearHover(): void { if (this.hoverActive) { this.hoverActive = false; this.wake(); } }
 
   setGlideFlight(glide: SnowglobeGlideState | null): void {
+    if (this.glide === glide) return;
     this.glide = glide;
     this.syncCameraGoal(false);
-    this.rebuildBeaconLines();
+    this.sceneDirty = true;
     this.wake();
   }
 
@@ -978,6 +996,10 @@ export class SnowglobeRenderer {
 
   private render(now: number, dt: number): void {
     if (this.contextLost) return;
+    if (this.sceneDirty && this.terrain) {
+      this.sceneDirty = false;
+      this.rebuildBeaconLines();
+    }
     const { gl, canvas } = this;
     const reduced = Boolean(this.layers.reducedMotion), timeSec = reduced ? 0 : now * 0.001;
     const dpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.75 : 2);
