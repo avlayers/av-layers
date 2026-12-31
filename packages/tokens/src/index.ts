@@ -5,6 +5,7 @@ export {
   heights,
   iconSizes,
   markSizes,
+  spaces,
   type DrawnSize,
   type IconSize,
   type MarkSize

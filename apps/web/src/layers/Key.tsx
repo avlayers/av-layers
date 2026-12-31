@@ -5,7 +5,7 @@ import { isDark } from '@av/pilot';
 import { clamp } from '@av/air/math';
 import { widthOf } from '@av/sky/svg';
 import { frame, isIn3d, middle, msOf, runText, S, shownLayer, whyMissing, XC_WING_NAMES } from '@av/state';
-import { colorAt, drawn, type Scale } from '@av/tokens';
+import { colorAt, drawn, spaces, type Scale } from '@av/tokens';
 import { Icon } from '@av/ui';
 import { textScale } from '../dom/measure.ts';
 import { layerReading, scalesOf, xcHour } from '../map/fields.ts';
@@ -28,9 +28,11 @@ function withRoom(cells: readonly Cell[], width: number): readonly Cell[] {
   return cells.map((cell, i) => {
     if (!cell.text) return cell;
     const x = (i * width) / cells.length;
-    if (x < next) return { ...cell, text: '' };
     /* Leave room for equal-width digits even when the drawing font has a narrow 1. */
-    next = x + widthOf(cell.text.replaceAll('1', '0'), 'xs') * textScale() + 2;
+    const end = x + widthOf(cell.text.replaceAll('1', '0'), 'xs') * textScale();
+    /* With large text the last labels would pass the padding of the legend. */
+    if (x < next || end > width + spaces.lg) return { ...cell, text: '' };
+    next = end + 2;
     return cell;
   });
 }

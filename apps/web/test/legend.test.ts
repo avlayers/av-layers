@@ -1,10 +1,12 @@
 /** The legend: labels on the colour scales of a phone, and the run it names. */
 import { h, render } from 'preact';
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { LOADING, type Feed } from '@av/feed';
 import { IMPERIAL, METRIC } from '@av/pilot';
+import { spaces } from '@av/tokens';
 import { widthOf } from '@av/sky/svg';
 import { msOf, S } from '@av/state';
+import * as measure from '../src/dom/measure.ts';
 import { Key } from '../src/layers/Key.tsx';
 import { COLOURS } from '../src/map/layers.ts';
 import { changed, feed, go, nameOf, open, resize, textOf, use } from './app.ts';
@@ -63,4 +65,26 @@ it('names the run only of the model and layer whose values it shows', async () =
   loads(model => model === 'icon-eu');
   await go('model:icon-eu');
   isEmpty('another model');
+});
+
+it.each([320, 390])('keeps the numbers inside the legend with twice the text size at %i px', async w => {
+  resize({ w, h: 568 });
+  await open('layer:climb');
+  const twice = vi.spyOn(measure, 'textScale').mockReturnValue(2);
+  onTestFinished(() => twice.mockRestore());
+  const room = Math.min(Math.max(w - 200, 128), 166);
+  const legend = document.createElement('div');
+  for (const units of [METRIC, IMPERIAL])
+    for (const id of COLOURS) {
+      S.units = units;
+      S.map.layer = id;
+      render(h(Key, {}), legend);
+      const steps = Array.from(legend.querySelectorAll('.key-steps > u'), el => el.textContent);
+      const ends = steps.flatMap((text, i) =>
+        text ? [(i * room) / steps.length + 2 * widthOf(text.replaceAll('1', '0'), 'xs')] : []
+      );
+      expect(ends.length, id).toBeGreaterThan(0);
+      expect(Math.max(...ends), `${id}, ${units.wind}`).toBeLessThanOrEqual(room + spaces.lg);
+    }
+  render(null, legend);
 });
