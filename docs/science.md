@@ -87,7 +87,8 @@ than the dry adiabat by night and by day, over two midwinter days only (#2372).
 The dew point is the profile's at or above the model's ground; below it, the model's 2 m dew point
 at constant mixing ratio ([Stull, Practical Meteorology, eq. 4.4](https://www.eoas.ubc.ca/books/Practical_Meteorology/mse3/Ch04-Moist.pdf#page=9)),
 about 1.8 °C warmer per km. More than 1,000 m below the model's ground both are unknown. The
-Windgram's bottom row and the values line at launch show them.
+Windgram's bottom row, the values line at launch and v1's Meteogram curves show them; the
+Meteogram's weather symbols and freezing level stay on the model's own 2 m values.
 
 The Sounding's trigger temperature is at the same height. Thermals rise dry adiabatically from
 launch to 250 m above it ([`triggerOf`](../packages/sky/src/paint/column.ts)). It shows at hours
