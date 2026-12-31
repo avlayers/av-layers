@@ -26,8 +26,10 @@ export interface IsobarGeoJson {
   };
 }
 
-const FINE_COLS = 49;
-const FINE_ROWS = 33;
+/** Least size of the grid the lines are traced on, as for the 8 x 6 points; denser points get two cells each, so a trace costs about the same. */
+const FINE_COLS_MIN = 49;
+const FINE_ROWS_MIN = 33;
+const FINE_PER_POINT = 2;
 
 function clampIndex(i: number, max: number): number {
   return i < 0 ? 0 : i > max ? max : i;
@@ -66,24 +68,27 @@ function sampleCoarseNearestValid(grid: Float32Array, cols: number, rows: number
 function upsampleMslp(
   coarse: Float32Array,
   cols: number,
-  rows: number
+  rows: number,
+  fineCols: number,
+  fineRows: number
 ): { values: Float32Array; valid: Uint8Array } {
-  const raw = new Float32Array(FINE_COLS * FINE_ROWS);
-  const valid = new Uint8Array(FINE_COLS * FINE_ROWS);
+  const raw = new Float32Array(fineCols * fineRows);
+  const valid = new Uint8Array(fineCols * fineRows);
 
-  for (let fy = 0; fy < FINE_ROWS; fy++) {
-    const gy = (fy / (FINE_ROWS - 1)) * (rows - 1);
+  for (let fy = 0; fy < fineRows; fy++) {
+    const gy = (fy / (fineRows - 1)) * (rows - 1);
     const y1 = Math.floor(gy), ty = gy - y1;
-    for (let fx = 0; fx < FINE_COLS; fx++) {
-      const gx = (fx / (FINE_COLS - 1)) * (cols - 1);
+    for (let fx = 0; fx < fineCols; fx++) {
+      const gx = (fx / (fineCols - 1)) * (cols - 1);
       const x1 = Math.floor(gx), tx = gx - x1;
-      const idx = fy * FINE_COLS + fx;
+      const idx = fy * fineCols + fx;
 
       const c00 = coarse[clampIndex(y1, rows - 1) * cols + clampIndex(x1, cols - 1)]!;
       const c10 = coarse[clampIndex(y1, rows - 1) * cols + clampIndex(x1 + 1, cols - 1)]!;
       const c01 = coarse[clampIndex(y1 + 1, rows - 1) * cols + clampIndex(x1, cols - 1)]!;
       const c11 = coarse[clampIndex(y1 + 1, rows - 1) * cols + clampIndex(x1 + 1, cols - 1)]!;
       const validCorners = Number(Number.isFinite(c00)) + Number(Number.isFinite(c10)) + Number(Number.isFinite(c01)) + Number(Number.isFinite(c11));
+      // Open sea has no pressure: a cell with one corner at sea still draws, or every coast would lose a cell of lines.
       if (validCorners < 3) {
         raw[idx] = Number.NaN;
         continue;
@@ -112,18 +117,18 @@ function upsampleMslp(
   }
 
   // Light 3x3 Gaussian smoothing so mountain-reduced MSLP yields clean synoptic contours.
-  const smoothed = new Float32Array(FINE_COLS * FINE_ROWS).fill(Number.NaN);
+  const smoothed = new Float32Array(fineCols * fineRows).fill(Number.NaN);
   const kernel = [1, 2, 1, 2, 4, 2, 1, 2, 1];
-  for (let y = 0; y < FINE_ROWS; y++) {
-    for (let x = 0; x < FINE_COLS; x++) {
-      const idx = y * FINE_COLS + x;
+  for (let y = 0; y < fineRows; y++) {
+    for (let x = 0; x < fineCols; x++) {
+      const idx = y * fineCols + x;
       if (!valid[idx]) continue;
       let sum = 0, weight = 0, k = 0;
       for (let dy = -1; dy <= 1; dy++) {
-        const yy = clampIndex(y + dy, FINE_ROWS - 1);
+        const yy = clampIndex(y + dy, fineRows - 1);
         for (let dx = -1; dx <= 1; dx++, k++) {
-          const xx = clampIndex(x + dx, FINE_COLS - 1);
-          const v = raw[yy * FINE_COLS + xx]!;
+          const xx = clampIndex(x + dx, fineCols - 1);
+          const v = raw[yy * fineCols + xx]!;
           if (Number.isFinite(v)) {
             const w = kernel[k]!;
             sum += v * w;
@@ -147,7 +152,15 @@ export const ISOBAR_STEP_HPA = 2;
 export const ISOBAR_MAJOR_STEP_HPA = ISOBAR_STEP_HPA * 2;
 export const ISOBAR_SYNOPTIC_STEP_HPA = 4;
 export const ISOBAR_SYNOPTIC_MAJOR_STEP_HPA = ISOBAR_SYNOPTIC_STEP_HPA * 2;
-export const ISOBAR_SYNOPTIC_ZOOM = 4.3;
+const ISOBAR_SYNOPTIC_ZOOM = 4.3;
+
+/** Whether `zoom` is zoomed out to a continent, where isobars take the wider steps. */
+export const isobarsFar = (zoom: number): boolean => zoom < ISOBAR_SYNOPTIC_ZOOM;
+
+/** Minor and major isobar steps drawn zoomed out to a continent (`far`) or closer. */
+export function isobarSteps(far: boolean): { readonly minor: number; readonly major: number } {
+  return far ? { minor: ISOBAR_SYNOPTIC_STEP_HPA, major: ISOBAR_SYNOPTIC_MAJOR_STEP_HPA } : { minor: ISOBAR_STEP_HPA, major: ISOBAR_MAJOR_STEP_HPA };
+}
 
 export function buildIsobarGeoJson(
   coarseMslp: Float32Array,
@@ -162,7 +175,8 @@ export function buildIsobarGeoJson(
   };
   if (cols < 2 || rows < 2) return empty;
 
-  const { values, valid } = upsampleMslp(coarseMslp, cols, rows);
+  const fineCols = Math.max(FINE_COLS_MIN, (cols - 1) * FINE_PER_POINT + 1), fineRows = Math.max(FINE_ROWS_MIN, (rows - 1) * FINE_PER_POINT + 1);
+  const { values, valid } = upsampleMslp(coarseMslp, cols, rows, fineCols, fineRows);
   let minP = Infinity, maxP = -Infinity;
   for (let i = 0; i < values.length; i++) {
     const v = values[i]!;
@@ -173,20 +187,19 @@ export function buildIsobarGeoJson(
   }
   if (!(maxP > minP) || !Number.isFinite(minP)) return empty;
 
-  const minorStep = zoom < ISOBAR_SYNOPTIC_ZOOM ? ISOBAR_SYNOPTIC_STEP_HPA : ISOBAR_STEP_HPA;
-  const majorStep = minorStep * 2;
+  const { minor: minorStep, major: majorStep } = isobarSteps(isobarsFar(zoom));
   const startHpa = Math.ceil(minP / minorStep) * minorStep;
   const endHpa = Math.floor(maxP / minorStep) * minorStep;
 
   const toGeo = (gx: number, gy: number): Pt => [
-    box.west + (gx / (FINE_COLS - 1)) * (box.east - box.west),
-    box.north - (gy / (FINE_ROWS - 1)) * (box.north - box.south)
+    box.west + (gx / (fineCols - 1)) * (box.east - box.west),
+    box.north - (gy / (fineRows - 1)) * (box.north - box.south)
   ];
 
   const lineFeatures: IsobarGeoJson['lines']['features'] = [];
   for (let hpa = startHpa; hpa <= endHpa; hpa += minorStep) {
     const major = hpa % majorStep === 0;
-    for (const coordinates of contourLines(values, FINE_COLS, FINE_ROWS, hpa, toGeo, { valid })) {
+    for (const coordinates of contourLines(values, fineCols, fineRows, hpa, toGeo, { valid })) {
       lineFeatures.push({
         type: 'Feature',
         properties: { hpa, major, label: `${hpa}` },
@@ -198,16 +211,16 @@ export function buildIsobarGeoJson(
   // Detect synoptic H / L extrema with prominence over surrounding ring.
   const candidates: Array<{ kind: 'H' | 'L'; hpa: number; x: number; y: number; prominence: number }> = [];
   const rInner = 3, rRing = 5;
-  for (let y = rRing; y < FINE_ROWS - rRing; y++) {
-    for (let x = rRing; x < FINE_COLS - rRing; x++) {
-      const idx = y * FINE_COLS + x;
+  for (let y = rRing; y < fineRows - rRing; y++) {
+    for (let x = rRing; x < fineCols - rRing; x++) {
+      const idx = y * fineCols + x;
       if (!valid[idx]) continue;
       const center = values[idx]!;
       let isMax = true, isMin = true, allValid = true;
       for (let dy = -rInner; dy <= rInner && (isMax || isMin); dy++) {
         for (let dx = -rInner; dx <= rInner; dx++) {
           if (dx === 0 && dy === 0) continue;
-          const nIdx = (y + dy) * FINE_COLS + (x + dx);
+          const nIdx = (y + dy) * fineCols + (x + dx);
           if (!valid[nIdx]) { allValid = false; isMax = false; isMin = false; break; }
           const nv = values[nIdx]!;
           if (nv >= center) isMax = false;
@@ -219,7 +232,7 @@ export function buildIsobarGeoJson(
       for (let dy = -rRing; dy <= rRing; dy++) {
         for (let dx = -rRing; dx <= rRing; dx++) {
           if (Math.abs(dx) < rRing && Math.abs(dy) < rRing) continue;
-          const rIdx = (y + dy) * FINE_COLS + (x + dx);
+          const rIdx = (y + dy) * fineCols + (x + dx);
           if (valid[rIdx]) { ringSum += values[rIdx]!; ringCount++; }
         }
       }

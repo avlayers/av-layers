@@ -2,7 +2,9 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ApiClient, PinnedBuild } from '@av/client';
 import { STATUS_VALID } from '@av/contracts/layers';
 import { fixtureBuild } from '~tests/forecast-fixture';
-import { pilotHorizonFrameOrder, SynopticSampler } from './synoptic-sampler';
+import { distanceM } from '@av/contracts/geometry';
+import { buildIsobarGeoJson } from './isobars';
+import { pilotHorizonFrameOrder, pressureLattice, scaleAdaptiveSampleBox, SynopticSampler } from './synoptic-sampler';
 
 const build = { manifest: { buildId: 'b1', layers: ['cloud-cover-total', 'cloud-cover-low'], frames: [], descriptors: {} }, expiresAtMs: Date.now() + 60_000 } as unknown as PinnedBuild;
 
@@ -382,5 +384,50 @@ describe('SynopticSampler pressure field', () => {
     expect(load).not.toHaveBeenCalled();
     expect(calls).toHaveLength(1);
     expect(calls[0]!.layers).toContain('mslp-hpa');
+  });
+});
+
+describe('SynopticSampler dense pressure from the field (#1990)', () => {
+  it('reads points at most 350 km apart on a wide view and rings a 600 km low the old 8 x 6 points missed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-20T00:00:00Z'));
+    onTestFinished(() => { vi.useRealTimers(); });
+    const build = fixtureBuild({ mapFrameCount: 6, createdAt: '2026-11-18T00:00:00Z', expiresAt: '2026-11-25T00:00:00Z' });
+    if (!build.manifest.layers.includes('mslp-hpa')) build.manifest.layers.push('mslp-hpa');
+    const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid as { width: number; height: number; lat0: number; lon0: number; dx: number; dy: number };
+    const view = { west: -10, south: 40, east: 30, north: 58 }, box = scaleAdaptiveSampleBox(view);
+    const km = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => distanceM(a, b) / 1000;
+    // The middle of the old lattice cell nearest the view's centre.
+    const lat = box.north - 2.5 / 5 * (box.north - box.south), lon = box.west + 3.5 / 7 * (box.east - box.west);
+    const pressure = (p: { lat: number; lon: number }) => 1012 - 8 * Math.exp(-(km(p, { lat, lon }) ** 2) / (2 * 255 ** 2));
+    const values = Uint16Array.from({ length: grid.width * grid.height }, (_, i) =>
+      Math.round(pressure({ lat: grid.lat0 + grid.dy * Math.floor(i / grid.width), lon: grid.lon0 + grid.dx * (i % grid.width) }) * 10));
+    const load = vi.fn(async ({ frame, layer }: { frame: string; layer: string }) => ({
+      buildId: build.manifest.buildId, frame, layer, stride: 1, originX: 0, originY: 0, width: grid.width, height: grid.height, scale: 10, offset: 0,
+      values, flags: new Uint8Array(values.length).fill(STATUS_VALID), bytes: 0, release: () => {}
+    }));
+    const samples = samplesApi(() => ({ 'mslp-hpa': { value: 1012 }, 'cloud-cover-total': { value: 50 } }));
+    const field = (await new SynopticSampler(samples as never, { load } as never).load(build, build.manifest.frames[0]!.id, view, { needClouds: false, needMslp: true }))!;
+    const { mslpCols: cols, mslpRows: rows } = field;
+    expect(samples.samples).not.toHaveBeenCalled();
+    expect(pressureLattice(box)).toEqual({ cols, rows });
+    const across = (box.east - box.west) / (cols! - 1) * 111.32 * Math.cos(box.south * Math.PI / 180), down = (box.north - box.south) / (rows! - 1) * 111.32;
+    expect(Math.max(across, down)).toBeLessThanOrEqual(350);
+    const ring = buildIsobarGeoJson(field.mslp, cols!, rows!, field, 5).lines.features.filter(({ properties, geometry: { coordinates } }) =>
+      properties.hpa === 1008 && coordinates.some(([x]) => x < lon) && coordinates.some(([x]) => x > lon) && coordinates.some(([, y]) => y < lat) && coordinates.some(([, y]) => y > lat));
+    expect(ring).toHaveLength(1);
+    // The old points, 8 x 6 over the same box, never read below 1008.
+    const old = Array.from({ length: 48 }, (_, n) => pressure({ lat: box.north - Math.floor(n / 8) / 5 * (box.north - box.south), lon: box.west + (n % 8) / 7 * (box.east - box.west) }));
+    expect(Math.min(...old)).toBeGreaterThan(1008);
+    // Warming with clouds can ask only `/samples`: an hour with dense pressure keeps it.
+    if (!build.manifest.layers.includes('cloud-cover-total')) build.manifest.layers.push('cloud-cover-total');
+    const sampler = new SynopticSampler(samples as never, { load } as never), [f0, f1] = build.manifest.frames.map(item => item.id);
+    await sampler.load(build, f1!, view, { needClouds: false, needMslp: true });
+    sampler.preferFrames([f0!, f1!]);
+    sampler.warmHorizon(build, f0!, view, { needClouds: true, needMslp: true });
+    await vi.waitFor(() => expect(samples.samples).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const warmed = sampler.findCached(build, f1!, view, { needClouds: true, needMslp: true })!;
+    expect([warmed.mslpCols, warmed.mslpRows, warmed.hasClouds]).toEqual([cols, rows, true]);
   });
 });

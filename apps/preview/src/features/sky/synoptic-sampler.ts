@@ -1,12 +1,13 @@
 import { DAY_MS, MINUTE_MS } from '@av/contracts/time';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { ApiClient, ForecastCapacityError, normalizePoint, sampleFieldMosaic, type FieldMapSource, type PinnedBuild, type RequestPriority } from '@av/client';
+import { isobarLattice } from '@av/client/contours';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { fieldView } from './cloud-cover';
 import { alignedTo, lonWindow, type LonLatWindow } from './lon-window';
-import { MAX_LAT } from '../map/mercator';
+import { MAX_LAT, METRES_PER_DEGREE } from '../map/mercator';
 import { lruSet } from '../../platform/lru';
 import { offWifi } from '../../platform/connection';
 
@@ -23,6 +24,9 @@ export interface SynopticField {
   readonly total: Float32Array;
   readonly low: Float32Array;
   readonly mslp: Float32Array;
+  /** Columns and rows of `mslp` where they differ from the cloud points: a field-read lattice (`isobarLattice`). */
+  readonly mslpCols?: number;
+  readonly mslpRows?: number;
   readonly hasClouds: boolean;
   readonly hasMslp: boolean;
   readonly cloudsEvaluated?: boolean;
@@ -40,8 +44,8 @@ interface SynopticChannelNeed {
 // Pressure alone comes from its map-data field where the build publishes one.
 const SAMPLE_COLS = 8;
 const SAMPLE_ROWS = 6;
-/** Texels across the box when pressure comes from its map-data field: eight between neighbouring points. */
-const PRESSURE_TEXELS = 8 * SAMPLE_COLS;
+/** Field texels across the box when pressure comes from its map-data field: its means are smooth enough for points 350 km apart. */
+const PRESSURE_TEXELS = 64;
 const MAX_FIELD_CACHE = 256;
 const MAX_FOREGROUND_INFLIGHT = 3;
 /** Warming requests in flight at once (each carries up to `batchSize` hours). A cold `/samples` read is R2-latency bound (about 1.7 s for 80 ranges), so they overlap. */
@@ -160,6 +164,23 @@ export function cloudFraction(percent: number): number {
 function cellValue(cell: { readonly status: string; readonly value: number | null } | undefined): number | null {
   if (!cell || cell.status === 'unavailable' || cell.status === 'outside-domain') return null;
   return typeof cell.value === 'number' && Number.isFinite(cell.value) ? cell.value : null;
+}
+
+/** `cols` x `rows` points over `box`, row 0 north. */
+function latticePoints(box: ViewportBounds, cols: number, rows: number): { lat: number; lon: number }[] {
+  return Array.from({ length: cols * rows }, (_, n) => {
+    const lat = box.north - (Math.floor(n / cols) / (rows - 1)) * (box.north - box.south);
+    const lon = box.west + ((n % cols) / (cols - 1)) * (box.east - box.west);
+    // Four decimals (about 11 m) keep the query short and identical between requests.
+    return normalizePoint(Math.round(lat * 1e4) / 1e4, Math.round(lon * 1e4) / 1e4);
+  });
+}
+
+/** The field-read pressure lattice over `box`, measured along its row nearest the equator. */
+export function pressureLattice(box: ViewportBounds): { cols: number; rows: number } {
+  const widest = box.south > 0 ? box.south : box.north < 0 ? box.north : 0;
+  const widthM = (box.east - box.west) * METRES_PER_DEGREE * Math.cos(widest * Math.PI / 180);
+  return isobarLattice(widthM, (box.north - box.south) * METRES_PER_DEGREE, { cols: SAMPLE_COLS, rows: SAMPLE_ROWS });
 }
 
 function fieldSatisfies(field: SynopticField, wantClouds: boolean, wantMslp: boolean): boolean {
@@ -393,19 +414,11 @@ export class SynopticSampler {
     }
     if (!spec.fetchClouds && !spec.fetchMslp || !frames.length) return [];
 
-    const points: { lat: number; lon: number }[] = [];
-    for (let r = 0; r < SAMPLE_ROWS; r++) {
-      const lat = box.north - (r / (SAMPLE_ROWS - 1)) * (box.north - box.south);
-      for (let c = 0; c < SAMPLE_COLS; c++) {
-        const lon = box.west + (c / (SAMPLE_COLS - 1)) * (box.east - box.west);
-        // Four decimals (about 11 m) keep the query short and identical between requests.
-        points.push(normalizePoint(Math.round(lat * 1e4) / 1e4, Math.round(lon * 1e4) / 1e4));
-      }
-    }
+    const points = latticePoints(box, SAMPLE_COLS, SAMPLE_ROWS);
 
     try {
       // With clouds, the build has no cover field to read (`coarse`), so one `/samples` request carries both.
-      const pressure = spec.fetchMslp && !spec.fetchClouds && this.fields ? await this.pressureField(build, frames, box, points, signal, priority) : null;
+      const pressure = spec.fetchMslp && !spec.fetchClouds && this.fields ? await this.pressureField(build, frames, box, signal, priority) : null;
       if (spec.fetchMslp && !pressure) layers.push('mslp-hpa');
       const res = layers.length ? await this.api.samples(build, { points, frames, layers, signal, priority }) : { points: [] };
       if (signal.aborted) return [];
@@ -424,9 +437,14 @@ export class SynopticSampler {
         const low = spec.fetchClouds
           ? new Float32Array(points.length).fill(Number.NaN)
           : (prev?.low ?? new Float32Array(points.length).fill(Number.NaN));
-        const mslp = spec.fetchMslp
-          ? new Float32Array(points.length).fill(Number.NaN)
-          : (prev?.mslp ?? new Float32Array(points.length).fill(Number.NaN));
+        // An hour that holds dense field pressure keeps it when this batch could only ask `/samples`.
+        const fetchMslp = spec.fetchMslp && !(!pressure && prev?.hasMslp && prev.mslpCols);
+        const mslp = pressure
+          ? pressure.frames[fIdx]!
+          : fetchMslp
+            ? new Float32Array(points.length).fill(Number.NaN)
+            : (prev?.mslp ?? new Float32Array(points.length).fill(Number.NaN));
+        const mslpLattice = pressure ?? (fetchMslp ? null : prev?.mslpCols ? { cols: prev.mslpCols, rows: prev.mslpRows! } : null);
 
         let validCloudCells = 0;
         let validMslpCells = 0;
@@ -443,10 +461,9 @@ export class SynopticSampler {
             low[i] = lVal === null ? Number.NaN : cloudFraction(lVal);
             if (tVal !== null) validCloudCells++;
           }
-          if (spec.fetchMslp && !pressure) mslp[i] = cellValue(frameLayers?.['mslp-hpa']) ?? Number.NaN;
+          if (fetchMslp && !pressure) mslp[i] = cellValue(frameLayers?.['mslp-hpa']) ?? Number.NaN;
         }
-        if (pressure) mslp.set(pressure[fIdx]!);
-        if (spec.fetchMslp) {
+        if (fetchMslp) {
           for (let i = 0; i < mslp.length; i++) {
             if (mslp[i]! > 850 && mslp[i]! < 1090) validMslpCells++;
             else mslp[i] = Number.NaN;
@@ -454,7 +471,7 @@ export class SynopticSampler {
         }
 
         const hasClouds = (spec.fetchClouds && validCloudCells > 0) || Boolean(prev?.hasClouds);
-        const hasMslp = (spec.fetchMslp && validMslpCells > 0) || Boolean(prev?.hasMslp);
+        const hasMslp = (fetchMslp && validMslpCells > 0) || Boolean(prev?.hasMslp);
         const cloudsEvaluated = spec.fetchClouds || Boolean(prev?.cloudsEvaluated);
         const mslpEvaluated = spec.fetchMslp || Boolean(prev?.mslpEvaluated);
         // Bump id suffix if upgraded in place so downstream contour caches key cleanly on channel presence.
@@ -464,6 +481,7 @@ export class SynopticSampler {
           frame: frameId,
           cols: SAMPLE_COLS,
           rows: SAMPLE_ROWS,
+          ...(mslpLattice ? { mslpCols: mslpLattice.cols, mslpRows: mslpLattice.rows } : {}),
           west: box.west,
           south: box.south,
           east: box.east,
@@ -486,17 +504,20 @@ export class SynopticSampler {
     }
   }
 
-  /** Pressure (hPa, NaN unknown) at `points` for each of `frames`, read from the map-data field; null where the build has none or a read fails. */
+  /**
+   * Pressure (hPa, NaN unknown) for each of `frames` on a lattice over `box` at most `ISOBAR_SPACING_M` apart, read from
+   * the map-data field; null where the build has none or a read fails.
+   */
   private async pressureField(
     build: PinnedBuild,
     frames: readonly string[],
     box: ViewportBounds,
-    points: readonly { lat: number; lon: number }[],
     signal: AbortSignal,
     priority: RequestPriority
-  ): Promise<Float32Array[] | null> {
+  ): Promise<{ cols: number; rows: number; frames: Float32Array[] } | null> {
     const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
     if (!this.fields || !grid) return null;
+    const { cols, rows } = pressureLattice(box), points = latticePoints(box, cols, rows);
     const { bounds, metresPerPixel } = fieldView(box, PRESSURE_TEXELS), geometry = prepareGridGeometry(grid);
     const read = (frame: string) => this.fields!.load({ build, frame, layer: 'mslp-hpa', bounds, metresPerPixel, priority, signal });
     const mosaics = await Promise.allSettled(frames.map(read));
@@ -509,7 +530,7 @@ export class SynopticSampler {
         const mosaic = settled.value;
         out.push(Float32Array.from(points, ({ lat, lon }) => sampleFieldMosaic(mosaic, grid, geometry, lat, lon) ?? Number.NaN));
       }
-      return out;
+      return { cols, rows, frames: out };
     } finally {
       for (const settled of mosaics) if (settled.status === 'fulfilled' && settled.value !== 'unavailable') settled.value.release();
     }
