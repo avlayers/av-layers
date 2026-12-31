@@ -803,9 +803,11 @@ export function createPreviewApp(options: {
     // A load that could not reach the server tries again once the network is back or the page is shown again.
     const retryDelays = [10_000, 30_000];
     let retryTimer: ReturnType<typeof setTimeout> | null = null, failedKey: string | null = null, backoffIndex = 0, apiRetried = false;
+    let windRetriedKey: string | null = null, prevWindStatus = view.wind.peek().status;
     const clearRetryTimer = (): void => { if (retryTimer !== null) { clearTimeout(retryTimer); retryTimer = null; } };
     const resetRetry = (): void => { clearRetryTimer(); failedKey = null; backoffIndex = 0; apiRetried = false; };
-    const canRetryNow = (): boolean => !signal.aborted && document.visibilityState === 'visible' && navigator.onLine !== false && overlay.retryable;
+    const canRetry = (): boolean => !signal.aborted && document.visibilityState === 'visible' && navigator.onLine !== false;
+    const canRetryNow = (): boolean => canRetry() && overlay.retryable;
     const retryOverlay = (scope?: { buildId: string; frame: string }): void => {
       if (scope) services.mapCache.clearFailuresFor(scope.buildId, scope.frame);
       else services.mapCache.clearFailures();
@@ -832,21 +834,40 @@ export function createPreviewApp(options: {
         if (!key || key !== failedKey || (sameSelection(next.displayed, req) && next.quality === 'detail')) resetRetry();
       }
     }), { once: true });
+    signal.addEventListener('abort', effect(() => {
+      const buildId = ctx.build()?.manifest.buildId, frame = ctx.selectedFrame(), windStatus = view.wind.value.status;
+      const key = buildId && frame ? `${buildId}|${frame}` : null;
+      if (windRetriedKey && (key !== windRetriedKey || (windStatus === 'ready' && prevWindStatus !== 'ready'))) windRetriedKey = null;
+      prevWindStatus = windStatus;
+    }), { once: true });
     const stopApiRetry = services.onApiSuccess(() => {
-      if (apiRetried || !canRetryNow()) return;
-      apiRetried = true;
-      clearRetryTimer();
-      retryOverlay();
+      if (!canRetry()) return;
+      if (!apiRetried && overlay.retryable) {
+        apiRetried = true;
+        clearRetryTimer();
+        retryOverlay();
+      }
+      const buildId = ctx.build()?.manifest.buildId, frame = ctx.selectedFrame();
+      const windKey = buildId && frame ? `${buildId}|${frame}` : null;
+      if (windKey && windKey !== windRetriedKey && wind.session.retryable) {
+        const wasReady = view.wind.peek().status === 'ready';
+        services.windCache.clearFailures();
+        windRetriedKey = windKey;
+        if (!wind.session.retry() || (!wasReady && view.wind.peek().status === 'ready')) windRetriedKey = null;
+      }
     });
     signal.addEventListener('abort', () => { clearRetryTimer(); stopApiRetry(); }, { once: true });
     const retry = (): void => {
       if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
       resetRetry();
+      windRetriedKey = null;
       services.mapCache.clearFailures();
+      services.windCache.clearFailures();
       ctx.forecastSession.retry();
       if (state.pendingSite && !ctx.forecast().resolving) void ops.openPendingSite();
       // The hour on the map, airspace over the open point, and map tiles in view, that failed to load (no-ops otherwise).
       overlay.retry();
+      wind.session.retry();
       live.point?.syncAirspace();
       airspaceChannel?.retry();
       live.sky?.retry();
