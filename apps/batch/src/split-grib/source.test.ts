@@ -350,12 +350,35 @@ describe('DWD ICON-EU native adapter', () => {
     expect(second.stats.cacheHits).toBeGreaterThan(0);
   });
 
-  it('does not retry or cache a response that fails GRIB validation', async () => {
-    const cacheDir = await temp.dir(), fetchImpl = vi.fn<typeof fetch>(async () => new Response('invalid GRIB'));
+  // The validators let `primary()` keep the bad body; a reread that reused it would send no second request.
+  const undecodable = () => new Response('invalid GRIB', { headers: { etag: '"bad"', 'content-length': '12' } });
+  it('reads a body that fails GRIB validation once more from the start', async () => {
+    const good = syntheticFetch(), cacheDir = await temp.dir(), seen: Headers[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      if (!hsurf(String(input))) return good(input, init);
+      seen.push(new Headers(init!.headers));
+      return seen.length === 1 ? undecodable() : good(input, init);
+    };
     const session = await open(shortProfile, { cacheDir, fetchImpl });
-    await expect(session.acquire(4)).rejects.toThrow();
-    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect((await session.acquire(4)).terrainM[0]).toBe(1000);
+    expect(seen.map(headers => headers.has('range'))).toEqual([false, false]);
+  });
+
+  it('fails a body that fails GRIB validation twice with its URL and caches nothing', async () => {
+    const cacheDir = await temp.dir(), fetchImpl = vi.fn<typeof fetch>(async () => undecodable());
+    const session = await open(shortProfile, { cacheDir, fetchImpl });
+    await expect(session.acquire(4)).rejects.toThrow(/^Split GRIB object https:\/\/\S+ did not decode \(.*misaligned.*\); nor did its second read: /);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
     expect(await readdir(cacheDir)).toEqual([]);
+  });
+
+  it('names both failures when the second read of an undecodable body fails', async () => {
+    const good = syntheticFetch();
+    let reads = 0;
+    const fetchImpl: typeof fetch = async (input, init) => !hsurf(String(input)) ? good(input, init)
+      : reads++ ? new Response('gone', { status: 404 }) : undecodable();
+    const session = await open(shortProfile, { fetchImpl });
+    await expect(session.acquire(4)).rejects.toThrow(/did not decode \(.*misaligned.*\); its second read failed: .*HTTP 404/);
   });
 
   const quick = { stallMs: 200, timeoutMs: 10_000, deadlineMs: 20_000, initialConnectDeadlineMs: 20_000, backoffMs: 1, connectRetryMs: 1 };

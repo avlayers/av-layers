@@ -2,7 +2,7 @@
 import { valueOf } from '@av/feed';
 import { TASK_FORMATS } from '@av/client/route/model';
 import { taskFile, waypoints, type Waypoint } from '@av/client/route/tasks';
-import { latLon } from '@av/pilot';
+import { isOnlyNamed, latLon } from '@av/pilot';
 import { act, define, launchOfTurnpoint, named, S, toast } from '@av/state';
 import { saveFile } from '../dom/files.ts';
 import { reliefOf } from './flight.ts';
@@ -13,7 +13,8 @@ export function turnpoints(): readonly Waypoint[] {
   return waypoints(
     points.map(at => {
       const launch = valueOf(launchOfTurnpoint(at));
-      const alt = launch?.alt ?? relief?.at(...at) ?? null;
+      const listed = launch && !isOnlyNamed(launch) ? launch.alt : null;
+      const alt = listed ?? relief?.at(...at) ?? null;
       return { ...latLon(at), altM: alt, ...(launch ? { name: launch.name } : {}) };
     })
   );

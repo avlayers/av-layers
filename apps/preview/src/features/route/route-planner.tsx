@@ -2,7 +2,7 @@ import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { scheduleKmh } from '@av/versions/schedule';
 import { batch, computed, effect, signal } from '@preact/signals';
 import { render } from 'preact';
-import { frameStepMs, hasNativeProfiles, type DisplayUnits, type PinnedBuild, type RouteSampleValues } from '@av/client';
+import { frameStepMs, hasNativeProfiles, outlineMeetsView, type DisplayUnits, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { DEFAULT_XC_POLAR, type XcPolarId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import type { RouteEstimateResponse, SuggestedXcRoute, XcRouteMode, XcWindowMode } from '@av/contracts/xc-route';
@@ -1251,10 +1251,10 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
   };
 };
 
-/** Whether any turnpoint of `points` is on screen. */
+/** Whether any part of the drawn route is on screen, on any world copy. */
 function inView(map: Map, points: readonly Turnpoint[]): boolean {
-  const bounds = map.getBounds();
-  return points.some(point => bounds.contains([point.lon, point.lat]));
+  const b = map.getBounds();
+  return outlineMeetsView([unwrapped(points)], { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() });
 }
 
 /** Keeps `--route-strip-height` on the app, so the map tools and the wind column stand just above the sheet (`shell.css`). */

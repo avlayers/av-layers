@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_RECENT_KEY } from '@av/versions';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
-import { mockMap } from '~tests/route-map-fixture';
+import { mockMap, viewBounds } from '~tests/route-map-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { createStartup } from '../../app/startup';
 import { createUrlWiring } from '../../app/url-wiring';
@@ -23,7 +23,7 @@ import { siteTileAt } from '@av/client/sites';
 import { createPointWiring } from '../../app/point-wiring';
 import { createPreviewStore } from '../../stores/app-store';
 import type { PreviewContext } from '../../app/context';
-import { cumulativeM, distanceAt, encodeRoute, etaAt, planSamples } from '@av/client/route/model';
+import { cumulativeM, decodeRoute, distanceAt, encodeRoute, etaAt, planSamples } from '@av/client/route/model';
 import { traverseRouteHazardCells } from '@av/client/route/hazards';
 import * as sensitivity from '@av/client/route/sensitivity';
 import * as chart from './route-profile';
@@ -229,6 +229,34 @@ it('appends to a suspended in-view route on fromPoint instead of wiping it, and 
   }
 });
 
+it('counts a leg across the screen as the route in view, and an empty corner of an L-shaped route as out of view', () => {
+  const store = createPreviewStore(createStartup('', null, false).initial), map = mockMap(root);
+  const session = createRouteSession(routeContext(store, map), { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  const route = [{ lat: 46, lon: 7.9 }, { lat: 46, lon: 9.1 }, { lat: 46.5, lon: 9.1 }], hill = { lat: 46.01, lon: 8.5 };
+  const longer = encodeRoute([...route, hill]);
+  try {
+    session.restore(encodeRoute(route), false);
+    // Zoomed in on the middle of the first leg: no turnpoint on screen.
+    map.getBounds = () => viewBounds(8, 45.75, 9, 46.25);
+    session.fromPoint(hill);
+    expect(session.encoded()).toBe(longer);
+    session.restore(encodeRoute(route), false);
+    session.toggle();
+    session.toggle();
+    expect(session.encoded()).toBe(encodeRoute(route));
+    session.restore(encodeRoute(route), false);
+    map.getBounds = () => viewBounds(7.6, 46.3, 8.2, 46.7);
+    const corner = { lat: 46.5, lon: 7.9 };
+    session.fromPoint(corner);
+    const fresh = decodeRoute(session.encoded()!)!;
+    expect([fresh.length, fresh[0]]).toEqual([2, corner]);
+  } finally {
+    session.restore(null, false);
+  }
+});
+
 it('adds a point to a route set aside off the screen, and brings that route back with the Route button', async () => {
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1; });
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
@@ -248,7 +276,7 @@ it('adds a point to a route set aside off the screen, and brings that route back
   const a = { lat: 45, lon: 8 }, b = { lat: 45.5, lon: 8.5 }, far = { lat: 46, lon: 9 };
   try {
     await route.restore(encodeRoute([a, b]), false);
-    map.getBounds = () => ({ contains: () => false }) as never;
+    map.getBounds = () => viewBounds(0, 0, 1, 1);
     point.value = { open: true };
     expect([route.encoded(), routeAside.value]).toEqual([null, true]);
     route.toggle();
@@ -1748,10 +1776,21 @@ describe('XC route suggestions', () => {
       return spec.init!.signal!;
     };
     const finish = () => respond(Response.json(openEstimate(build.manifest.buildId, 222)));
-    return { build, store, session, planner, selectFrame, hint, request, button, settled, suggest, respond, finish };
+    return { build, store, map, session, planner, selectFrame, hint, request, button, settled, suggest, respond, finish };
   }
 
   const include = () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Include controlled airspace')!;
+
+  it('suggests from the first turnpoint while only a leg is on screen', async () => {
+    const { session, planner, map, suggest } = suggestionSession();
+    try {
+      planner.add({ lat: 45, lon: 9 });
+      expect(planner.points().at(-1)).toEqual({ lat: 45, lon: 9 });
+      map.getBounds = () => viewBounds(8.2, 44.9, 8.8, 45.1);
+      map.getCenter = () => ({ lat: 45, lng: 8.5 });
+      await suggest();
+    } finally { session.restore(null, false); }
+  });
 
   it('keeps one background estimate across nonlaunch edits', async () => {
     const { session, planner, request, build, settled } = suggestionSession();
@@ -2535,9 +2574,7 @@ describe('XC route suggestions', () => {
       off: vi.fn((ev: string, fn: () => void) => { listeners.get(ev)?.delete(fn); }),
       fitBounds: vi.fn(),
       getCenter: () => pannedToNz ? { lat: -43.985, lng: 170.465 } : { lat: 45, lng: 8 },
-      getBounds: () => ({
-        contains: ([lon]: [number, number]) => pannedToNz ? lon > 160 : lon < 20
-      }),
+      getBounds: () => pannedToNz ? viewBounds(160, -90, 200, 90) : viewBounds(-180, -90, 20, 90),
       unproject: ([x, y]: [number, number]) => {
         const pt = pannedToNz
           ? { lat: -43.985 + (y - 300) * 0.001, lng: 170.465 + (x - 200) * 0.001 }
