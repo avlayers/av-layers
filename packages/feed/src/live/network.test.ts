@@ -10,12 +10,6 @@ const SERVER = async (): Promise<Response> => new Response('x', { status: 502 })
 const PHONE = async (): Promise<Response> => new Response('x', { headers: { 'x-av-device': '1' } });
 const NOWHERE = async (): Promise<Response> => new Response(null, { status: 404, headers: { 'x-av-miss': '1' } });
 const SILENCE = async (): Promise<Response> => Promise.reject(new TypeError('Failed to fetch'));
-/** Ends only when it is cancelled. */
-const NEVER: typeof fetch = (_, init) =>
-  new Promise((_done, fail) => {
-    const { signal } = init!;
-    signal!.addEventListener('abort', () => fail(signal!.reason as Error));
-  });
 function connect() {
   const onChange = vi.fn();
   const fetchImpl = vi.fn<typeof fetch>();
@@ -27,7 +21,6 @@ function connect() {
   return { ...network, onChange, ask };
 }
 afterEach(() => {
-  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -89,24 +82,23 @@ it('knows whether the list of models is from the phone', async () => {
   }
   expect(after).toEqual([true, true, false, false]);
 });
-it('does not wait for the server for data of a run from the phone', async () => {
-  vi.useFakeTimers();
+it('turns lost responses for a run from the phone into missing tiles', async () => {
   const { ask, setStored, missedTiles } = connect();
   setStored('b', true);
   const moved = new AbortController();
-  const asked = [ask(NEVER, TILE), ask(NEVER, `${RUN}/profile`), ask(NEVER, TILE, { signal: moved.signal })];
   moved.abort('moved on');
-  await vi.advanceTimersByTimeAsync(2000);
-  const [tile, point, stopped] = await Promise.all(asked);
+  const [tile, point, stopped] = await Promise.all([
+    ask(SILENCE, TILE),
+    ask(SILENCE, `${RUN}/profile`),
+    ask(async (_to, init) => Promise.reject(init!.signal!.reason as Error), TILE, { signal: moved.signal })
+  ]);
   expect([tile, isNoResponse(point), stopped]).toEqual([expect.objectContaining({ status: 404 }), true, 'moved on']);
   expect(missedTiles()).toBe(1);
   /* the data of another run, and of the same one once the server has answered with it */
-  const done = vi.fn();
-  void ask(async () => new Promise<Response>(() => {}), TILE.replace('/runs/b/', '/runs/c/')).then(done);
+  expect(isNoResponse(await ask(SILENCE, TILE.replace('/runs/b/', '/runs/c/')))).toBe(true);
   setStored('b', false);
-  void ask(async () => new Promise<Response>(() => {}), TILE).then(done);
-  await vi.advanceTimersByTimeAsync(10_000);
-  expect(done).not.toHaveBeenCalled();
+  expect(isNoResponse(await ask(SILENCE, TILE))).toBe(true);
+  expect(missedTiles()).toBe(1);
 });
 it('does not depend on other hosts', async () => {
   const { ask, isOnline } = connect();
@@ -128,8 +120,7 @@ it('is offline if the browser says so', () => {
   vi.stubGlobal('navigator', { onLine: false });
   expect(connect().isOnline()).toBe(false);
 });
-it('treats /xc/ x-av-miss and stored PATIENCE_MS aborts as 404 device misses without incrementing lostInARow', async () => {
-  vi.useFakeTimers();
+it('treats /xc/ x-av-miss and stored lost responses as 404 device misses without incrementing lostInARow', async () => {
   const { ask, isOnline, setStored, missedTiles } = connect();
   setStored('b', true);
   const xcDetail = `${RUN}/xc/5/16/11`;
@@ -138,9 +129,7 @@ it('treats /xc/ x-av-miss and stored PATIENCE_MS aborts as 404 device misses wit
     expect(res).toMatchObject({ status: 404 });
     expect((res as Response).headers.get('x-av-miss')).toBe('1');
   }
-  const timedOut = ask(NEVER, xcDetail);
-  await vi.advanceTimersByTimeAsync(2000);
-  const res = await timedOut;
+  const res = await ask(SILENCE, xcDetail);
   expect(res).toMatchObject({ status: 404 });
   expect((res as Response).headers.get('x-av-miss')).toBe('1');
   expect(isOnline()).toBe(true);

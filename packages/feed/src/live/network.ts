@@ -28,21 +28,6 @@ const TILE = /\/data\//;
 const XC_TILE = /\/xc\//;
 /** The app counts as offline after this number of requests in a row without a response. */
 const MAX_LOST = 3;
-/** Timeout for data of a run from the phone, ms. What the phone has arrives at once, and the server did not answer when the run was loaded. */
-const PATIENCE_MS = 1500;
-
-function withPatience(outside: typeof fetch): typeof fetch {
-  return async (to, init) => {
-    const late = new AbortController();
-    const timer = setTimeout(() => late.abort(new DOMException('Not on the phone', 'TimeoutError')), PATIENCE_MS);
-    const signal = init?.signal ? AbortSignal.any([init.signal, late.signal]) : late.signal;
-    try {
-      return await outside(to, { ...init, signal });
-    } finally {
-      clearTimeout(timer);
-    }
-  };
-}
 
 interface NetworkOptions {
   readonly fetchImpl: typeof fetch;
@@ -65,7 +50,6 @@ export interface Network {
   readonly missedTiles: () => number;
 }
 export function connectNetwork({ fetchImpl, api, onChange }: NetworkOptions): Network {
-  const impatient = withPatience(fetchImpl);
   const storedRuns = new Set<string>();
   let isListStored = false;
   let lostInARow = 0;
@@ -100,7 +84,7 @@ export function connectNetwork({ fetchImpl, api, onChange }: NetworkOptions): Ne
       const isStored = isApi && [...storedRuns].some(id => url.includes(`/runs/${id}/`));
       let response: Response | null = null;
       try {
-        response = await (isStored ? impatient : fetchImpl)(to, init);
+        response = await fetchImpl(to, init);
       } catch (error) {
         const lost = error instanceof TypeError ? new NoResponse(error.message, { cause: error }) : error;
         const isLost = isNoResponse(lost);
