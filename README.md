@@ -34,7 +34,8 @@ Offline areas are in v1. On iPhone, add it to the Home Screen and open it from t
 1. Open **Settings → Offline areas**, frame the area, tap **Download** and wait for the check
    mark.
 2. In the list, set the hour, open the area and look for **Ready** beside each model of a
-   Windgram you need. **Add point** adds a place inside the area.
+   Windgram you need; a model left blank has no forecast at that hour. **Add point** adds a
+   place inside the area.
 
 Recent saved launches, and the one route with **Offline** on, download by themselves on Wi-Fi.
 If the list shows **Manual**, start them there. **Retained** marks an older run, kept because
