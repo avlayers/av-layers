@@ -51,6 +51,7 @@ package works under any front end, and [lint](../scripts/lint-layers.ts) keeps i
 | [air](../packages/air/README.md) | Lift, clouds and wind of an hour, and the rules that find them |
 | [pilot](../packages/pilot/README.md) | Verdicts against a pilot's limits, glides and routes |
 | [feed](../packages/feed/README.md) | Everything the app shows, behind one interface |
+| [state](../packages/state/README.md) | What the app is doing: commands, navigation, time, links, settings and verdicts |
 | [tokens](../packages/tokens/README.md) | Colours, sizes, fonts, scales and icons |
 | [sky](../packages/sky/README.md) | Drawings of the air |
 | [map](../packages/map/README.md) | Map, gestures and 3D view |
@@ -80,9 +81,10 @@ flowchart TB
    [Data](data.md#on-disk-format) describes the files.
 4. Publication verifies every object, then swaps the model's latest-build pointer and
    checks the live API.
-5. Afterwards, jobs derive the [series copy](operations.md#series-copy), the
-   [launch file](operations.md#launch-file) and the [XC file](operations.md#xc-file), and
-   the [archive](operations.md#forecast-archive) keeps what outlives the build.
+5. A job beside publication derives the [XC file](operations.md#xc-file). Afterwards, jobs
+   derive the [series copy](operations.md#series-copy) and the
+   [launch file](operations.md#launch-file), and the
+   [archive](operations.md#forecast-archive) keeps what outlives the build.
 
 [Ridge lift](../apps/batch/src/ridge/README.md) needs no build: the browser multiplies
 static terrain tiles by the wind of the hour.

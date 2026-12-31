@@ -2,7 +2,7 @@ import { DAY_MS, HOUR_MS } from '@av/contracts/time';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { createWholeDomainDescriptors, encodeBoundedJson, manifestV5Schema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS,
-  MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, PAGED_SPARSE_ROOT_LIMIT, parseBoundedJson, PROFILE_PACK_FORMAT, RETENTION_DAYS, sameJsonValue, SAMPLE_BLOCK_SIZE, TERRAIN_CLEARANCE_METHOD, terrainColumnMethodForProduct,
+  MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, PAGED_SPARSE_ROOT_LIMIT, parseBoundedJson, PROFILE_PACK_FORMAT, renderedFrames, RETENTION_DAYS, sameJsonValue, SAMPLE_BLOCK_SIZE, TERRAIN_CLEARANCE_METHOD, terrainColumnMethodForProduct,
   type ManifestV5 } from '@av/contracts';
 import type { BuildStamp, ForecastInputs } from '../frame-build.js';
 import { failureReason } from '../failure.js';
@@ -89,6 +89,19 @@ async function adoptStoredManifest(
   return adopted;
 }
 
+/** Manifest fields the plan and the map data settle, before publication merges the samples. */
+export function manifestOutline({ product, buildId, createdAt, cycle, frames, mapData }: {
+  product: ForecastInputs['product']; buildId: string; createdAt: string; cycle: string; frames: ManifestV5['frames']; mapData?: ManifestV5['mapData'];
+}) {
+  const { mapEndHour } = product;
+  return {
+    descriptors: createWholeDomainDescriptors(product), model: product.modelId, buildId, frames,
+    expiresAt: new Date(Date.parse(createdAt) + RETENTION_DAYS * DAY_MS).toISOString(),
+    ...(mapEndHour === undefined ? {} : { mapFrameCount: frames.filter(frame => Date.parse(frame.validTime) - Date.parse(cycle) <= mapEndHour * HOUR_MS).length }),
+    ...(mapData ? { mapData } : {})
+  };
+}
+
 export async function finishWholeDomain(options: FinishWholeDomainOptions): Promise<string> {
   const assemblyStartedAt = options.assemblyStartedAt ?? Date.now();
   const { product, provider, buildId, createdAt, result, prepared } = options;
@@ -96,7 +109,8 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
   await mkdir(localPath(root, prefix), { recursive: true });
   let phase = 'provenance';
   try {
-    const descriptors = createWholeDomainDescriptors(product);
+    const outline = manifestOutline({ product, buildId, createdAt, cycle: result.cycle, frames: result.frames, mapData: options.mapData });
+    const { descriptors } = outline, mapFrames = renderedFrames(outline).length;
     const temporalApproximation = descriptors.layers['usable-lift-msl']!.timeSupport === 'valid-time'
       ? 'instantaneous flux with endpoint profile' : 'interval flux with endpoint profile';
     const provenanceKey = `${prefix}/provenance.json`, provenancePath = localPath(root, provenanceKey);
@@ -106,7 +120,6 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
       encodeBoundedJson({ ...result.metrics, capacity: result.capacity }, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS), { flag: 'wx' });
     await mkdir(dirname(provenancePath), { recursive: true });
     await writeFile(provenancePath, provenanceBytes, { flag: 'wx' });
-    const mapFrames = result.frames.filter(frame => product.mapEndHour === undefined || Date.parse(frame.validTime) - Date.parse(result.cycle) <= product.mapEndHour * HOUR_MS).length;
     if (result.forcingModel !== undefined && result.forcingModel !== product.forcingModel) {
       throw new Error(`Forecast build forcingModel ${result.forcingModel} differs from configured forcingModel ${product.forcingModel ?? 'none'}`);
     }
@@ -142,11 +155,9 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
       pagedCoverage[coverage.hash] = { sha256: sha256(bytes), bytes: bytes.length };
     }
     const base = {
-      version: 5 as const, descriptors, recipe: options.identity.recipe, model: product.modelId, buildId, cycle: result.cycle, createdAt,
-      expiresAt: new Date(started + RETENTION_DAYS * DAY_MS).toISOString(),
+      version: 5 as const, ...outline, recipe: options.identity.recipe, cycle: result.cycle, createdAt,
       method: { id: [...new Set(product.layers.map(layer => descriptors.layers[layer].methodId))].join('+'), hash: options.identity.scienceHash },
-      frames: result.frames, ...(product.mapEndHour === undefined ? {} : { mapFrameCount: mapFrames }),
-      ...(options.mapData ? { mapData: options.mapData } : {}), layers: [...product.layers], artifacts: [], surfaces,
+      layers: [...product.layers], artifacts: [], surfaces,
       source: { provider: provider.provider, model: product.modelId, temporalApproximation,
         frameCount: result.frames.length, provenanceKey, provenanceSha256: sha256(provenanceBytes),
         ...(result.forcingModel ? { forcingModel: result.forcingModel } : {}),

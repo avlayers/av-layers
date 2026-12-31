@@ -1,13 +1,13 @@
 /** One civil-day or hourly reading from the pinned XC map. */
 import { ApiError, expectedDaylight, siteDay, zoneDateKey, type PinnedBuild } from '@av/client';
 import { fetchXcTile } from '@av/client/xc';
-import { prepareXcTile, sampleXc, solarDayIndices, xcDay } from '@av/client/xc-sample';
+import { prepareXcTile, sampleXc, solarDayIndices, xcDay, xcDayOf } from '@av/client/xc-sample';
 import { normalizeLon } from '@av/contracts/geometry';
 import { XC_MIN_KM, type XcShapeMode, type XcWindowMode } from '@av/contracts/layers';
 import { XC_MAX_KM } from '@av/contracts/xc-polars';
 import { renderedFrames } from '@av/contracts/publication';
 import { XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM, xcTileAddr, type XcPolarId } from '@av/contracts/xc-file';
-import { localTime } from './hours.ts';
+import { localDateTime, localTime, utcMinute } from './hours.ts';
 import type { Options, Place } from './runs.ts';
 import type { LaunchClient } from './upstream.ts';
 
@@ -35,7 +35,9 @@ interface Reach extends Reading {
   partial_day?: boolean;
   approximate?: boolean;
   hazard_hours_utc?: string[];
+  hazard_hours_local?: string[];
   unread_hours_utc?: string[];
+  unread_hours_local?: string[];
 }
 
 /** Capture the sample before the next tile lookup reuses its scratch record. */
@@ -76,7 +78,7 @@ export async function readReach(api: LaunchClient, build: PinnedBuild, input: Re
   options.signal.throwIfAborted();
   const prep = prepareXcTile(tile, build), polar = tile.polars.indexOf(input.wing);
   const ref = Date.parse(selected.validTime), now = options.now();
-  const day = input.window === 'day' ? siteDay(zoneDateKey(ref, timeZone), timeZone, input) : null;
+  const date = zoneDateKey(ref, timeZone), day = input.window === 'day' ? siteDay(date, timeZone, input) : null;
   const time = day ? xcDay(prep, day.start, day.end) : prep.byFrame.get(selected.id);
   const result: Reach = reading(sampleXc(prep, lat, lon, time, shape, polar, true), input, now);
   if (tile.z === XC_OVERVIEW_ZOOM && tile.detailTiles?.includes(addr)) result.approximate = true;
@@ -88,13 +90,21 @@ export async function readReach(api: LaunchClient, build: PinnedBuild, input: Re
       if (ms < day.start || ms >= day.end) continue;
       const hour = sampleXc(prep, lat, lon, prep.byFrame.get(f.id), shape, polar, false);
       if (day.daylight(ms)) mapped++;
-      if (hour.status === 'hazard') (result.hazard_hours_utc ??= []).push(f.validTime);
-      if (hour.status === 'unavailable') (result.unread_hours_utc ??= []).push(f.validTime);
+      if (hour.status === 'hazard') {
+        (result.hazard_hours_utc ??= []).push(utcMinute(ms));
+        const at = localDateTime(ms, timeZone);
+        if (at) (result.hazard_hours_local ??= []).push(at);
+      }
+      if (hour.status === 'unavailable') {
+        (result.unread_hours_utc ??= []).push(utcMinute(ms));
+        const at = localDateTime(ms, timeZone);
+        if (at) (result.unread_hours_local ??= []).push(at);
+      }
     }
     const expected = expectedDaylight(day, build);
     result.partial_day = mapped < expected || !!result.unread_hours_utc;
     if (result.status === 'night' && expected > 0) result.status = 'unavailable';
-    const solar = sampleXc(prep, lat, lon, solarDayIndices(prep, lon, ref), shape, polar, true);
+    const solar = sampleXc(prep, lat, lon, solarDayIndices(prep, lon, xcDayOf(date, timeZone)), shape, polar, true);
     const linked = reading(solar, input, now);
     if (linked.status !== result.status || linked.distance_km !== result.distance_km
       || linked.peak_utc !== result.peak_utc || linked.bearing_deg !== result.bearing_deg) {

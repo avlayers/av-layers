@@ -14,13 +14,8 @@ import {
   type Stage
 } from '@av/map';
 import { xNear, type Pos } from '@av/pilot';
+import { endDraw, format, isMapCovered, isWide, lazyUntilLoaded, loaded, S, setView, shownLayer } from '@av/state';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
-import { endDraw } from '../core/feed.ts';
-import { format } from '../core/format.ts';
-import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
-import { isWide } from '../core/size.ts';
-import { isDarkMap, S, shownLayer } from '../core/state.ts';
-import { isMapCovered, setView } from '../core/view.ts';
 import { keepFocus } from '../parts/keepFocus.ts';
 import { barHeight, isMapHidden } from '../parts/pane/index.ts';
 import { lookAhead } from './ahead.ts';
@@ -29,11 +24,12 @@ import { drawColours } from './colours.ts';
 import { coversNow } from './covers.ts';
 import { fieldAt, layerAt, sampleStep, xcHour } from './fields.ts';
 import { drawFlow } from './flow.ts';
-import { placeLaunches } from './launchmarks.ts';
+import { drawSmallLaunches, placeLaunches } from './launchmarks.ts';
 import { updateLaunches, type Shown } from './launches.ts';
 import { drawAirspace, drawConvergence } from './lines.ts';
 import { Marks, type PlacedExtra } from './Marks.tsx';
 import { drawNoData } from './nodata.ts';
+import { isDarkMap } from '../paint/look.ts';
 import { drawShade } from './shade.ts';
 import { standingMarks } from './standing.ts';
 import { mapHour, openTool, toolsBelow, type Extra } from './tools.ts';
@@ -75,12 +71,12 @@ function paintSheets(stage: Stage): void {
   if (S.map.rain) drawRain(stage, fieldAt('rain', t), fieldAt('storm', t));
   drawFlow(stage, onColours);
   if (xcField) loaded(xcOverlays)?.drawXcArrows(stage, xcField);
-  drawingsIf(hasBarbs() && !isFlowing())?.drawBarbs(stage, 'lines', onColours);
+  drawingsIf(hasBarbs() && !barbsOnTop())?.drawBarbs(stage, 'lines', onColours);
   drawShade(stage, onLand);
 }
-/** Barbs are drawn above the trails, and without trails below everything else. */
 const hasBarbs = (): boolean => S.map.marks && S.map.wind;
-const isFlowing = (): boolean => S.map.flow && S.map.wind;
+/** Draw above trails. Labelled barbs follow panes on label-only redraws. */
+const barbsOnTop = (): boolean => S.map.flow || S.map.speeds;
 
 /** A mark of a pane that is not open: it shows where something is, and has no action. */
 const still = (extra: Extra): Extra => ({ ...extra, act: null, on: false, isBelow: true });
@@ -138,7 +134,8 @@ export const publishView = (stage: Stage): void =>
     has: at => isOn(stage, at)
   });
 function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
-  const { onLand, onColours } = stylesNow();
+  const styles = stylesNow();
+  const { onLand, onColours } = styles;
   const tool = openTool();
   if (parts === 'all') paintSheets(stage);
 
@@ -147,13 +144,16 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
   const below = toolsBelow().flatMap(one => one.marks?.() ?? []);
   const added = placeExtras(stage, room, [...below.map(still), ...(tool?.marks?.() ?? [])]);
   const launches = placeLaunches(stage, room, inView);
+  const buttons = launches.filter(({ placed }) => placed.form !== 'small');
+  const small = launches.filter(({ placed }) => placed.form === 'small');
   const others = placeExtras(stage, room, standingMarks());
-  const marks = <Marks launches={launches} extras={[...others, ...added]} />;
+  const marks = <Marks launches={buttons} extras={[...others, ...added]} />;
   keepFocus(() => renderInto(marks, stage.marks));
 
   stage.clear('top');
   const top = stage.sheet('top');
-  drawingsIf(hasBarbs() && isFlowing())?.drawBarbs(stage, 'top', onColours);
+  const barbs = drawingsIf(hasBarbs() && barbsOnTop())?.drawBarbs(stage, 'top', onColours);
+  drawSmallLaunches(top, small, barbs ? room : undefined);
   drawingsIf(S.map.pressure)?.drawPressure(stage, top, onLand, room);
   drawingsIf(S.map.airspace)?.drawZoneNames(stage, top, onLand, room);
   drawingsIf(S.map.peaks)?.drawPeaks(stage, top, room);
@@ -162,7 +162,7 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
     wordy: S.words,
     height: metres => format().height(metres)
   });
-  drawingsIf(S.map.numbers)?.drawNumbers(stage, top, onLand, room);
+  drawingsIf(S.map.numbers || !!barbs)?.drawNumbers(stage, room, styles, barbs);
   for (const one of [...toolsBelow(), tool]) one?.over?.(stage, top, room);
 }
 export function paint(stage: Stage, parts: Parts): void {

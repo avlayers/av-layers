@@ -5,7 +5,7 @@ import type { fetchRouteEstimate as fetchRouteEstimateFn } from '@av/client/xc';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import { between, boxOf, latLon, lengthOf, xy } from '@av/pilot';
 import { buildOf, CYCLE, firstHours, HOUR, NO_STORAGE, NOW, PLACE } from '../../../test/served.ts';
-import { sampleResponse } from '../../../test/xc.ts';
+import { sampleResponse, utcDay } from '../../../test/xc.ts';
 import { clockAt } from '../../clock.ts';
 import { valueOf } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
@@ -187,15 +187,10 @@ describe('live XC route estimates', () => {
 
       const [cx, cy] = xy(47, 12);
       const box = [cx - 5000, cy - 5000, cx + 5000, cy + 5000] as const;
-      expect(live.xc({ shape: 'open', window: 'hour', polar: 'pg-sport' }, NOW, box, { model: null })).toEqual({
-        state: 'loading'
-      });
-      await vi.waitFor(() => {
-        expect(live.xc({ shape: 'open', window: 'hour', polar: 'pg-sport' }, NOW, box, { model: null })).toEqual({
-          state: 'blank',
-          why: 'offline'
-        });
-      });
+      const read = () =>
+        live.xc({ shape: 'open', window: 'hour', polar: 'pg-sport' }, NOW, box, { model: null }, utcDay(NOW));
+      expect(read()).toEqual({ state: 'loading' });
+      await vi.waitFor(() => expect(read()).toEqual({ state: 'blank', why: 'offline' }));
       await live.zoned;
     } finally {
       live.dispose();

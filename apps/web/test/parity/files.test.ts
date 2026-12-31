@@ -2,6 +2,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { decodeLine, distance, encodeLine, encodePoints, IMPERIAL, latLon, lengthOf, METRIC, xy } from '@av/pilot';
 import { taskFile, waypoints, xctrackCode, xctrackLink } from '@av/client/route/tasks';
+import { firstPlace, reset, S } from '@av/state';
+import { restore, save, syncWindows } from '@av/state/store';
 import { waypoints as before } from '../../../preview/src/features/route/route-export';
 import { TASK_FORMATS, cumulativeM, decodeRoute, encodeRoute } from '../../../../packages/client/src/route/model.ts';
 import { boundOf } from '../../../../packages/feed/src/live/airspace/tile.ts';
@@ -10,9 +12,6 @@ import { ceilingHighM, limitKey, type AirspaceLimit } from '../../../../packages
 import { readStoredView } from '../../../preview/src/features/navigation/stored-view';
 import { createSavedPlaces } from '../../../preview/src/features/sites/saved-places';
 import { readSavedUnitPreferences, writeUnitPreferences } from '../../../preview/src/platform/units';
-import { firstPlace } from '../../src/core/first.ts';
-import { reset, S } from '../../src/core/state.ts';
-import { restore, save, syncWindows } from '../../src/core/store/index.ts';
 
 const NAMED = [
   { lat: 47.1451, lon: 11.3078, name: 'Kreuzjoch (Schlick 2000)' },

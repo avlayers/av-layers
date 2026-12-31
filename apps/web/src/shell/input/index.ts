@@ -3,10 +3,8 @@
  * `aria-label` the name for a long press and for the mouse at rest, and `data-type` the command that gets the text of a field. A tap on
  * `data-hold` without a command shows the name at once.
  */
-import { drawNow, render } from '../../core/frames.ts';
-import { act, beforeDraw, isLoadingCommand } from '../../core/run.ts';
-import { isWide } from '../../core/size.ts';
-import { sliderOf } from '../../core/touch.ts';
+import { actText, beforeDraw, drawNow, isLoadingCommand, isWide, render } from '@av/state';
+import { sliderOf } from '../../dom/touch.ts';
 import { onStoryScroll } from '../../parts/pane/index.ts';
 import { isOnMap, isStray, rememberTap } from './doubletap.ts';
 import type { Gesture } from './gesture.ts';
@@ -105,7 +103,7 @@ function click(event: MouseEvent): void {
   }
   if (isFinger && showPart(event)) return;
   if (isFinger) rememberTap(event);
-  act(text);
+  actText(text);
   if (isLoadingCommand(text)) setBusy(el);
   drawNow();
 }
@@ -132,7 +130,7 @@ function preventScroll({ target }: TouchEvent): void {
 function type({ target }: Event): void {
   const { dataset, value } = target as HTMLInputElement;
   const name = dataset['type'];
-  if (name) act(`${name}:${value}`);
+  if (name) actText(`${name}:${value}`);
 }
 
 /** The map has gestures of its own (`Gestures` in @av/map), which do not get the stray half of a double tap. */

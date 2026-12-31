@@ -1,0 +1,25 @@
+{
+  "name": "@av/state",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": [
+    "./src/bars.ts",
+    "./src/clockwork.ts",
+    "./src/forecast.ts",
+    "./src/launchhours.ts"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./link": "./src/link/index.ts",
+    "./store": "./src/store/index.ts"
+  },
+  "dependencies": {
+    "@av/air": "workspace:*",
+    "@av/feed": "workspace:*",
+    "@av/pilot": "workspace:*",
+    "@av/solar": "workspace:*",
+    "@av/versions": "workspace:*"
+  }
+}

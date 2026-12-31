@@ -5,17 +5,14 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Spot } from '@av/pilot';
+import { isLandscape, LAUNCH_PAGES, launchPage, paneWidth, S, stillLoading, type LaunchPage } from '@av/state';
 import { IconButton } from '@av/ui';
-import { stillLoading } from '../core/assessment.ts';
-import { foldPages } from '../core/navigation.ts';
-import { define, named } from '../core/run.ts';
-import { isLandscape, isPaneBeside, isWide, paneWidth } from '../core/size.ts';
-import { LAUNCH_PAGES, launchPage, S, SPANS, type LaunchPage } from '../core/state.ts';
 import { Nothing } from '../parts/Nothing.tsx';
-import { isDeep, scrollTo, showPage } from '../parts/pane/index.ts';
+import { isDeep, showPage } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
 import { Away } from './Away.tsx';
+import './commands.ts';
 import { FromHead, FromHere, LaunchHead, SaveButton, ShareButton } from './LaunchHead.tsx';
 import { LoadingPlace } from './LoadingPlace.tsx';
 import { Page, pageTabs } from './pages.tsx';
@@ -104,29 +101,10 @@ function Launch({ w }: { readonly w: number }) {
     <>
       <PhoneHead spot={spot} />
       {/* hidden until a page is open */}
-      <Tabs of={pageTabs} open={open} act="page" inert={!S.page} />
+      <Tabs of={pageTabs} open={open} act={id => `page:${id}`} inert={!S.page} />
       <Story spot={spot} w={w} open={open} />
     </>
   );
 }
 
-define({
-  /** Opens a page of the launch, or without a name the current hour. The tab of the open page opens all pages. */
-  page(name) {
-    if (!name) {
-      foldPages();
-      return;
-    }
-    const page = named(LAUNCH_PAGES, name);
-    const isOpen = S.pane === 'launch';
-    if (isOpen && S.page === page && !isPaneBeside()) S.tall = true;
-    S.page = page;
-    if (isOpen && (S.tall || isDeep())) scrollTo(page);
-  },
-  /** The number of days in the windgram. */
-  span(days) {
-    S.span = SPANS.find(count => count === Number(days)) ?? 1;
-    if (!isWide()) S.page = 'windgram';
-  }
-});
 export const launchPane: PaneView = { Body: Launch, Left: Away, Right: FromHere, scrolls: true };

@@ -4,13 +4,20 @@ import { blank, LOADING, mapReading, ready, unserved, valueOf, type Choice, type
 import { kmh, type Verdict } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { mix } from '@av/air/math';
+import {
+  assess,
+  assessAll,
+  assessDay,
+  assessSeen,
+  dayHours,
+  firstHour,
+  hourAt,
+  limitsNow,
+  S,
+  viewBars
+} from '@av/state';
 import { blow, QUIET } from '../../../packages/pilot/test/noon.ts';
-import { assess, assessAll, assessDay, assessSeen } from '../src/core/assessment.ts';
-import { viewBars } from '../src/core/bars.ts';
-import { hourAt } from '../src/core/forecast.ts';
-import { limitsNow } from '../src/core/limits.ts';
-import { S } from '../src/core/state.ts';
-import { dayHours, firstHour } from '../src/core/time.ts';
+import { partText } from '../src/launch/parts.ts';
 import { momentOf } from '../src/paint/moment.ts';
 import {
   changed,
@@ -63,6 +70,28 @@ describe('the verdict', () => {
   });
 });
 
+it('has one number for a gust in every view: rounded up, and over the limit if that is', async () => {
+  use(calmWeek({ speed: 12, gust: kmh(36.4) }));
+  await open('open:elfer');
+  S.limits = { wind: kmh(28), gust: kmh(36) };
+  await settle();
+  expect(headText()).toMatch(/^Elfer, Marginal, Gusts over limit/);
+  const wind = find<SVGElement>('.sky [data-part=wind]');
+  expect([wind.textContent, partText(wind, S.site!, NOON)]).toEqual([
+    '1237',
+    'Wind at launch 12, gusts 37 km/h, headwind'
+  ]);
+  await go('page:windgram');
+  expect(textOf('[data-section=windgram] .values [data-verdict=care]')).toBe('12 (37) km/h');
+  expect(textsOf('[data-section=windgram] .sky .on-plate')).toContain('1237');
+  await go('page:meteogram');
+  expect(meteogramRows()).toMatchObject({ 'Wind at launch, km/h': '12, gusts 37, marginal' });
+  expect(new Set(textsOf('[data-section=meteogram] .number[data-second]'))).toEqual(new Set(['37']));
+  await go('page:models');
+  expect(textsOf('svg[aria-label^="Gusts"] text')).toEqual(['km/h', '37', 'ICON', '37', 'GFS']);
+  await go('close', 'layer:gust');
+  expect(textsOf('[data-mark]')).toContain('Elfer37 km/h');
+});
 it('has its good hours in the head once the whole day is known', async () => {
   use(withHours((hour, { t }) => (t % 24 > 15 ? undefined : hour && calm(hour))));
   await open('open:elfer');
@@ -82,6 +111,8 @@ describe('the meteogram', () => {
   const [LAUNCH, ALOFT] = ['Wind at launch, km/h', 'Strongest wind up to 750 m AGL'] as const;
   const RAIN = 'Rain and thunderstorms';
   it('has the gusts of every hour, the ones of the open hour on the time line', async () => {
+    /* with room for a number of two digits in every hour */
+    resize({ w: 430, h: 900 });
     await open('open:elfer', 'page:meteogram');
     const gusts = assessDay(S.site!, 0).filter(({ facts }) => facts?.gust != null);
     const [beside, onLine] = ['.number[data-second]', '.on-plate[data-size=xs]'].map(kind =>
@@ -285,7 +316,8 @@ it('has the time of the run, with its day if it is not from today', async () => 
   const cycle = feed.clock(S.site!).ms(-24 + 6);
   use(
     changed({
-      week: (...how) => mapReading(feed.week(...how), week => ({ ...week, run: ms => ({ ...week.run(ms)!, cycle }) }))
+      week: (...how) =>
+        mapReading(feed.week(...how), week => ({ ...week, run: ms => ({ ...week.run(ms)!, cycle, forced: cycle }) }))
     })
   );
   await go('page:info');

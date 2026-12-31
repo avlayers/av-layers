@@ -16,6 +16,8 @@ import { PointCard } from '../point/point-card';
 import { assessedHourPresentation } from '../point/point-widgets';
 import type { Site } from '../sites/site-catalog';
 import { LaunchCatalog } from '../sites/launch-catalog';
+import { slugFile, type SlugRow } from '../sites/site-slug';
+import { siteTileAt } from '@av/client/sites';
 import { LaunchDirectory } from './launch-directory';
 import { LaunchPage, type LaunchPageProps } from './launch-page';
 import { parseLaunchRoute, type LaunchRoute } from './launch-route';
@@ -29,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   latest: vi.fn(),
   run: vi.fn(),
   sample: vi.fn(),
+  pointSeries: vi.fn(),
   resolveAutoBuild: vi.fn(),
   seriesDispose: vi.fn(),
   seriesLoad: vi.fn(),
@@ -55,11 +58,17 @@ vi.mock('@av/client', async importOriginal => {
     constructor() { Object.assign(this, mockDiscovery(mocks.catalog, mocks.latest)); }
     run = mocks.run;
     sample = mocks.sample;
+    pointSeries = mocks.pointSeries;
   }
   class MockPointSeriesController {
+    readonly api: { pointSeries: (build: PinnedBuild, point: { lat: number; lon: number }) => unknown };
     current: { build: PinnedBuild; point: { lat: number; lon: number } } | null = null;
     frameId: string | null = null;
-    open(build: PinnedBuild, point: { lat: number; lon: number }) { this.current = { build, point }; }
+    constructor(api: { pointSeries: (build: PinnedBuild, point: { lat: number; lon: number }) => unknown }) { this.api = api; }
+    open(build: PinnedBuild, point: { lat: number; lon: number }) {
+      this.current = { build, point };
+      this.api.pointSeries(build, point);
+    }
     followMapFrame(frameId: string | null) { this.frameId = frameId; }
     load(
       horizon: string,
@@ -193,11 +202,14 @@ function makeSeries(
 }
 
 function makeCatalog(): LaunchCatalog {
+  let loaded = false;
   return {
     worldLoaded: true,
     resolveSlug: async () => SITE,
     loadWorld: () => Promise.resolve(),
-    loadTile: () => Promise.resolve(),
+    loadTile: () => { loaded = true; return Promise.resolve([SITE]); },
+    hasLoadedTile: () => loaded,
+    hasDirections: () => loaded,
     at: () => SITE,
     launchAt: () => SITE,
     named: () => [SITE]
@@ -1507,6 +1519,113 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     expect(rows()).toHaveLength(0);
   });
 
+  it('requests visibility and shows low visibility and rough aloft in the summary and Day wind rows (#1937)', async () => {
+    const build = makeBuild(), frames = build.manifest.frames;
+    const valid = (value: number) => ({ value, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+    const site: Site = { ...SITE, wind: 2 << 12 }; // West-facing launch (sector 6)
+    const aloftProfile = (u: number, v = 0) => ({
+      status: 'valid' as const,
+      modelTerrainM: site.altitude!,
+      surfacePressureHpa: 880,
+      levels: [
+        { pressureHpa: 860, heightM: site.altitude! + 200, temperatureC: 12, dewPointC: 5, uWindMps: 4, vWindMps: 0, omegaPaS: null },
+        { pressureHpa: 800, heightM: site.altitude! + 750, temperatureC: 10, dewPointC: 5, uWindMps: u, vWindMps: v, omegaPaS: null }
+      ]
+    });
+    const checkedFrame = (manifestFrame: PinnedBuild['manifest']['frames'][number], stars: number, factor: StarFactor = 'climb', extra: Record<string, number> = {}): PointFrame => ({
+      ...starHour(stars, factor, 0, {
+        'usable-lift-agl': 1500,
+        'usable-lift-msl': 2700,
+        'thermal-velocity': 2.1,
+        'wind-10m-u': 5,
+        'wind-10m-v': 0,
+        'wind-gust-10m': 9,
+        'precip-rate': 0,
+        'cape-jkg': 0,
+        'storm-level': 0,
+        ...extra
+      }),
+      ...manifestFrame
+    });
+
+    // 1. Visibility 200 m shows "Surface visibility 200 m" in the summary and in its Day wind row.
+    mocks.latest.mockResolvedValue(build);
+    mocks.seriesLoad.mockImplementation(async (_, __, { onProgress }) => {
+      const foggy = checkedFrame(frames[2]!, 0, 'climb');
+      foggy.layers.visibility = valid(200);
+      const clear = checkedFrame(frames[3]!, 3);
+      clear.layers.visibility = valid(10_000);
+      onProgress({ frames: [foggy, clear] }, frames.length, false);
+    });
+    mountPage({ route: makeRoute({ validTime: frames[2]!.validTime }), lookup: Promise.resolve(site) });
+    await flushEffects();
+
+    expect(mocks.pointSeries).toHaveBeenCalledWith(build, { lat: site.lat, lon: site.lon }, { visibility: true });
+    const summaryBadge = host.querySelector<HTMLElement>('.launch-summary summary.point-hazard')!;
+    expect(summaryBadge.getAttribute('aria-label')).toBe('Caution: Surface visibility 200 m');
+    expect(host.querySelector('.launch-summary .point-cue')?.textContent).toContain('Surface visibility 200 m');
+
+    host.querySelector<HTMLButtonElement>('#point-rose')!.click();
+    await flushEffects();
+    const fogRows = [...host.querySelectorAll('#point-wind-ribbon tbody tr')];
+    expect(fogRows[0]!.querySelector('.point-hazard')?.getAttribute('aria-label')).toBe('Caution: Surface visibility 200 m');
+    expect(fogRows[1]!.querySelector('.point-hazard')).toBeNull();
+
+    // 2. Build without visibility layer (ICON-EU) shows nothing new and no "?".
+    render(null, host);
+    const iconBuild = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000009', BASE_TIME_MS + 300_000, 'icon-eu');
+    mocks.latest.mockResolvedValue(iconBuild);
+    mocks.seriesLoad.mockImplementation(async (_, __, { onProgress }) => {
+      onProgress({ frames: [checkedFrame(iconBuild.manifest.frames[2]!, 3)] }, iconBuild.manifest.frames.length, false);
+    });
+    mountPage({ route: makeRoute({ model: 'icon-eu', validTime: iconBuild.manifest.frames[2]!.validTime }), lookup: Promise.resolve(site) });
+    await flushEffects();
+    expect(host.querySelector('.launch-summary .point-hazard')).toBeNull();
+    host.querySelector<HTMLButtonElement>('#point-rose')!.click();
+    await flushEffects();
+    const iconRow = host.querySelector('#point-wind-ribbon tbody tr')!;
+    expect(iconRow.querySelector('.point-hazard')).toBeNull();
+    expect(iconRow.textContent).not.toContain('?');
+
+    // 3. With 45 km/h (12.5 m/s) at 750 m AGL each Day wind row carries "Rough aloft", while LEE and "!" rows stay as they are.
+    render(null, host);
+    mocks.latest.mockResolvedValue(build);
+    mocks.seriesLoad.mockImplementation(async (_, __, { onProgress }) => {
+      const roughFrames = [2, 3, 4].map(i => ({
+        ...checkedFrame(frames[i]!, 3),
+        profile: aloftProfile(45 / 3.6)
+      }));
+      onProgress({ frames: roughFrames }, frames.length, false);
+    });
+    mountPage({ route: makeRoute({ validTime: frames[2]!.validTime }), lookup: Promise.resolve(site) });
+    await flushEffects();
+    expect(host.querySelector('.launch-summary')?.textContent).toContain('Rough aloft');
+    host.querySelector<HTMLButtonElement>('#point-rose')!.click();
+    await flushEffects();
+    const roughRows = [...host.querySelectorAll('#point-wind-ribbon tbody tr')];
+    expect(roughRows).toHaveLength(3);
+    for (const row of roughRows) expect(row.textContent).toContain('Rough aloft');
+
+    // LEE (east aloft over west launch) and "!" (strong surface wind) stay LEE and "!".
+    render(null, host);
+    mocks.seriesLoad.mockImplementation(async (_, __, { onProgress }) => {
+      const leeFrame = {
+        ...checkedFrame(frames[2]!, 3),
+        profile: aloftProfile(-45 / 3.6)
+      };
+      const offFrame = checkedFrame(frames[3]!, 3, 'climb', { 'wind-10m-u': 10, 'wind-10m-v': 0 });
+      onProgress({ frames: [leeFrame, offFrame] }, frames.length, false);
+    });
+    mountPage({ route: makeRoute({ validTime: frames[2]!.validTime }), lookup: Promise.resolve(site) });
+    await flushEffects();
+    host.querySelector<HTMLButtonElement>('#point-rose')!.click();
+    await flushEffects();
+    const specialRows = [...host.querySelectorAll('#point-wind-ribbon tbody tr')];
+    expect(specialRows[0]!.textContent).toContain('LEE');
+    expect(specialRows[0]!.textContent).not.toContain('Rough aloft');
+    expect(specialRows[1]!.querySelector('[aria-label="Wind off"]')?.textContent).toBe('!');
+  });
+
   it('returns to the map at the searched launch and hour after a failed switch, sleep and retry', async () => {
     let clock = BASE_TIME_MS;
     const gfs = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', clock + 60_000);
@@ -2800,6 +2919,56 @@ describe('LaunchPage Peak shortcut', () => {
     expect(activeDayBtn?.querySelector<HTMLElement>('.launch-day-dot')?.style.getPropertyValue('--swatch-bg')).toBe(starSwatch('hazard', bandSwatches('stone')));
     expect(host.querySelector('button.launch-peak-btn')).toBeNull();
   });
+
+  it('marks mixed hazard days on the day chip: hatched dot when peak is below ½★, stars plus warn glyph otherwise (#1938)', async () => {
+    const build = makeBuild();
+    const morningFrame = build.manifest.frames.find(f => f.id === 'f009')!;
+    const ratedFrame = build.manifest.frames.find(f => f.id === 'f012')!;
+    const hazardSwatch = starSwatch('hazard', bandSwatches('stone'));
+
+    // Hazard + clean 0★ -> hatched dot, no stars, no warn glyph, spoken hazard.
+    mountWithSeries(build, makeSeriesFromStars(build, id => (id === ratedFrame.id ? 0 : 'hazard')), morningFrame.validTime);
+    await flushEffects();
+    let activeDayBtn = host.querySelector<HTMLButtonElement>('button.launch-day-btn[aria-pressed="true"]')!;
+    expect(activeDayBtn.hasAttribute('data-hazard')).toBe(true);
+    expect(activeDayBtn.querySelector<HTMLElement>('.launch-day-dot')?.style.getPropertyValue('--swatch-bg')).toBe(hazardSwatch);
+    expect(activeDayBtn.querySelector('.launch-day-stars')).toBeNull();
+    expect(activeDayBtn.querySelector('.launch-day-hazard')).toBeNull();
+    expect(activeDayBtn.querySelector('.sr-only')?.textContent).toBe(', hazard');
+    expect(host.querySelector('button.launch-peak-btn')).toBeNull();
+
+    // Hazard + clean 3★ -> 3★ dot + 3★ text + warn glyph + spoken hazard; Peak still targets the 3★ hour.
+    const completeRaw = { 'wind-gust-10m': 4, 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0 };
+    const cleanMixedSeries: PointSeries = {
+      model: 'gfs', buildId: build.manifest.buildId, point: { lat: SITE.lat, lon: SITE.lon }, siteTerrain: 1200,
+      frames: build.manifest.frames.map(f => {
+        const base = f.id === ratedFrame.id
+          ? starHour(3, 'climb', 0, completeRaw)
+          : starHour('hazard', 'storm', 0, { ...completeRaw, 'storm-level': 3 });
+        return { ...base, id: f.id, validTime: f.validTime, intervalStart: f.intervalStart, intervalEnd: f.intervalEnd };
+      })
+    } as unknown as PointSeries;
+    render(null, host);
+    mountWithSeries(build, cleanMixedSeries, morningFrame.validTime);
+    await flushEffects();
+    activeDayBtn = host.querySelector<HTMLButtonElement>('button.launch-day-btn[aria-pressed="true"]')!;
+    expect(activeDayBtn.hasAttribute('data-hazard')).toBe(true);
+    expect(activeDayBtn.querySelector<HTMLElement>('.launch-day-dot')?.style.getPropertyValue('--swatch-bg')).toBe(starSwatch(3, bandSwatches('stone')));
+    expect(activeDayBtn.querySelector('.launch-day-stars [aria-hidden="true"]')?.textContent).toBe('3★');
+    expect(activeDayBtn.querySelector('.launch-day-stars .sr-only')?.textContent).toBe(', 3 stars, hazard');
+    expect(activeDayBtn.querySelector('.launch-day-hazard')).not.toBeNull();
+    expect(host.querySelector('button.launch-peak-btn')).not.toBeNull();
+
+    // All clean 0★ -> no dot, no stars, no warn glyph, no data-hazard.
+    render(null, host);
+    mountWithSeries(build, makeSeriesFromStars(build, () => 0), morningFrame.validTime);
+    await flushEffects();
+    activeDayBtn = host.querySelector<HTMLButtonElement>('button.launch-day-btn[aria-pressed="true"]')!;
+    expect(activeDayBtn.hasAttribute('data-hazard')).toBe(false);
+    expect(activeDayBtn.querySelector('.launch-day-dot')).toBeNull();
+    expect(activeDayBtn.querySelector('.launch-day-stars')).toBeNull();
+    expect(activeDayBtn.querySelector('.launch-day-hazard')).toBeNull();
+  });
 });
 
 describe('LaunchPage selected hour', () => {
@@ -3151,5 +3320,376 @@ describe('LaunchPage audit cleanups (#943)', () => {
     const peakBtn = host.querySelector('.launch-peak-btn[data-caution]');
     expect(peakBtn).not.toBeNull();
     expect(peakBtn?.getAttribute('aria-label')).toBe('Jump to peak hour with caution');
+  });
+});
+
+describe('LaunchPage missing launch directions (#1936)', () => {
+  const SLUG = 'fr-auvergne-rhone-alpes-planfait';
+  const TILE_KEY = siteTileAt(SITE.lat, SITE.lon);
+  // South-facing launch (sector 4 = S, good = 2): northerly wind is both tailwind and lee aloft.
+  const SOUTH_WIND = 2 << 8;
+  const TILE_BODY = {
+    pge: {
+      name: [SITE.name],
+      lat: [Math.round(SITE.lat * 1e5)],
+      lon: [Math.round(SITE.lon * 1e5)],
+      alt: [SITE.altitude ?? 960],
+      wind: [SOUTH_WIND],
+      ref: [1234]
+    }
+  };
+  const LEGACY_SHARD: Record<string, SlugRow> = {
+    [SLUG]: [Math.round(SITE.lat * 1e5), Math.round(SITE.lon * 1e5), SITE.altitude ?? 960, SITE.name, SITE.region ?? '', SITE.country ?? '']
+  };
+
+  function makeTailwindLeeSeries(build: PinnedBuild): PointSeries {
+    return {
+      point: { lat: SITE.lat, lon: SITE.lon },
+      siteTerrain: { status: 'valid', elevationM: 960 },
+      frames: build.manifest.frames.map(frame => ({
+        ...starHour(3, 'climb', 0, {
+          'wind-10m-u': 0,
+          'wind-10m-v': -8,
+          'wind-gust-10m': 9.7
+        }),
+        profile: {
+          status: 'valid',
+          modelTerrainM: 960,
+          levels: [
+            { pressureHpa: 850, heightM: 1710, temperatureC: 8, dewPointC: 2, uWindMps: 0, vWindMps: -9.2, omegaPaS: null },
+            { pressureHpa: 800, heightM: 2100, temperatureC: 5, dewPointC: 0, uWindMps: 0, vWindMps: -9.2, omegaPaS: null }
+          ]
+        },
+        id: frame.id,
+        validTime: frame.validTime,
+        intervalStart: frame.intervalStart,
+        intervalEnd: frame.intervalEnd
+      }))
+    } as unknown as PointSeries;
+  }
+
+  function setupForecast() {
+    const build = makeBuild();
+    mocks.latest.mockResolvedValue(build);
+    mocks.seriesLoad.mockImplementation((b: PinnedBuild | null, _fid: string | null, cb: { onProgress: (s: PointSeries, t: number, l: boolean) => void }) => {
+      if (b) cb.onProgress(makeTailwindLeeSeries(b), b.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+    return build;
+  }
+
+  it('shows the unknown mark when a site tile fails and recovers tailwind/lee on resume', async () => {
+    setupForecast();
+    let tileFails = true;
+    const requested: string[] = [];
+    const catalog = new LaunchCatalog(async url => {
+      requested.push(url);
+      if (url.endsWith(slugFile(SLUG))) return LEGACY_SHARD;
+      if (url.endsWith(`/${TILE_KEY}.json`)) {
+        if (tileFails) throw new Error('offline');
+        return TILE_BODY;
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+
+    mountPage({ catalog, route: makeRoute({ slug: SLUG }) });
+    await flushEffects();
+
+    const rose = () => host.querySelector<SVGElement>('.point-rose');
+    const roseBtn = () => host.querySelector<HTMLButtonElement>('#point-rose');
+    expect(rose()?.hasAttribute('data-sectors-unknown')).toBe(true);
+    expect(rose()?.querySelector('.rose-unknown')?.textContent).toBe('?');
+    expect(roseBtn()?.getAttribute('aria-label')).toContain('Launch directions unknown');
+    expect(rose()?.hasAttribute('data-lee')).toBe(false);
+
+    // Tile recovers on resume without waiting for the 60 s tile retry backoff.
+    tileFails = false;
+    win.dispatchEvent(new win.Event('online'));
+    await flushEffects();
+
+    expect(requested.filter(url => url.endsWith(`/${TILE_KEY}.json`)).length).toBeGreaterThanOrEqual(2);
+    expect(rose()?.hasAttribute('data-sectors-unknown')).toBe(false);
+    expect(rose()?.querySelector('.rose-unknown')).toBeNull();
+    expect(rose()?.hasAttribute('data-lee')).toBe(true);
+    expect(roseBtn()?.getAttribute('aria-label')).toContain('Tailwind');
+    expect(roseBtn()?.getAttribute('aria-label')).toContain('Lee aloft');
+  });
+
+  it('shows the unknown mark while a site tile stalls and never shows a clean dial', async () => {
+    setupForecast();
+    const stalled = deferred<unknown>();
+    const catalog = new LaunchCatalog(async url => {
+      if (url.endsWith(slugFile(SLUG))) return LEGACY_SHARD;
+      if (url.endsWith(`/${TILE_KEY}.json`)) return stalled.promise;
+      throw new Error(`unexpected ${url}`);
+    });
+
+    mountPage({ catalog, route: makeRoute({ slug: SLUG }) });
+    await flushEffects();
+
+    expect(host.querySelector('.point-rose')?.hasAttribute('data-sectors-unknown')).toBe(true);
+    expect(host.querySelector('.rose-unknown')?.textContent).toBe('?');
+    expect(host.querySelector('#point-rose')?.getAttribute('aria-label')).toContain('Launch directions unknown');
+
+    stalled.resolve(TILE_BODY);
+    await flushEffects();
+
+    expect(host.querySelector('.point-rose')?.hasAttribute('data-sectors-unknown')).toBe(false);
+    expect(host.querySelector('.point-rose')?.hasAttribute('data-lee')).toBe(true);
+  });
+
+  it('keeps a launch with no published directions clean without "?" and skips the tile fetch when the shard carries directions', async () => {
+    setupForecast();
+    const requested: string[] = [];
+    const shardWithNoWind: Record<string, SlugRow> = {
+      [SLUG]: [Math.round(SITE.lat * 1e5), Math.round(SITE.lon * 1e5), SITE.altitude ?? 960, SITE.name, SITE.region ?? '', SITE.country ?? '', '', '', 0]
+    };
+    const catalog = new LaunchCatalog(async url => {
+      requested.push(url);
+      if (url.endsWith(slugFile(SLUG))) return shardWithNoWind;
+      throw new Error(`unexpected ${url}`);
+    });
+
+    mountPage({ catalog, route: makeRoute({ slug: SLUG }) });
+    await flushEffects();
+
+    expect(requested.some(url => url.endsWith(`/${TILE_KEY}.json`))).toBe(false);
+    expect(host.querySelector('.point-rose')?.hasAttribute('data-sectors-unknown')).toBe(false);
+    expect(host.querySelector('.rose-unknown')).toBeNull();
+    expect(host.querySelector('#point-rose')?.getAttribute('aria-label')).not.toContain('Launch directions unknown');
+  });
+
+  it('preserves a downloaded launch record directions when online and the site tile fails', async () => {
+    setupForecast();
+    mocks.hasPacks.mockReturnValue(true);
+    mocks.savedLaunch.mockResolvedValue({ ...SITE, wind: SOUTH_WIND, ref: 1234 });
+    const catalog = new LaunchCatalog(async url => {
+      if (url.endsWith(slugFile(SLUG))) return LEGACY_SHARD;
+      throw new Error('tile failed');
+    });
+
+    mountPage({ catalog, route: makeRoute({ slug: SLUG }) });
+    await flushEffects();
+
+    const rose = host.querySelector<SVGElement>('.point-rose');
+    const label = host.querySelector<HTMLButtonElement>('#point-rose')?.getAttribute('aria-label') ?? '';
+    expect(rose?.hasAttribute('data-sectors-unknown')).toBe(false);
+    expect(rose?.hasAttribute('data-lee')).toBe(true);
+    expect(label).toContain('Tailwind');
+    expect(label).toContain('Lee aloft');
+  });
+
+  it('reaches the forecast within 8 s on a coordinate link with a stalled tile, shows "?", and recovers when the tile arrives', async () => {
+    setupForecast();
+    const stalled = deferred<unknown>();
+    const catalog = new LaunchCatalog(async url => {
+      if (url.endsWith(`/${TILE_KEY}.json`)) return stalled.promise;
+      throw new Error(`unexpected ${url}`);
+    });
+
+    const spotSlug = `@${SITE.lat.toFixed(5)},${SITE.lon.toFixed(5)}`;
+    mountPage({
+      catalog,
+      route: makeRoute({ slug: spotSlug, spot: { lat: SITE.lat, lon: SITE.lon } })
+    });
+    await flushEffects(2);
+    expect(host.textContent).toContain('Loading launch');
+    expect(mocks.latest).not.toHaveBeenCalled();
+
+    // Advancing to the 8 s site-tile timeout unblocks the forecast and marks directions unknown.
+    await vi.advanceTimersByTimeAsync(8_000);
+    await flushEffects();
+
+    expect(mocks.latest).toHaveBeenCalled();
+    expect(host.querySelector('.point-rose')?.hasAttribute('data-sectors-unknown')).toBe(true);
+    expect(host.querySelector('.rose-unknown')?.textContent).toBe('?');
+    expect(host.querySelector('#point-rose')?.getAttribute('aria-label')).toContain('Launch directions unknown');
+
+    // Late tile arrival clears "?" and restores the launch name, tailwind, and lee.
+    stalled.resolve(TILE_BODY);
+    await flushEffects();
+
+    expect(host.querySelector('h1')?.textContent).toBe(SITE.name);
+    expect(host.querySelector('.point-rose')?.hasAttribute('data-sectors-unknown')).toBe(false);
+    expect(host.querySelector('.point-rose')?.hasAttribute('data-lee')).toBe(true);
+    expect(host.querySelector('#point-rose')?.getAttribute('aria-label')).toContain('Tailwind');
+  });
+});
+
+describe('LaunchPage default hour address hygiene (#1951)', () => {
+  const NEARBY: Site = {
+    name: 'Planfait',
+    country: 'France',
+    region: 'Haute-Savoie',
+    lat: 45.838,
+    lon: 6.235,
+    altitude: 960
+  };
+
+  function buildForDay(buildId: string, cycle: string, hours: readonly string[], model: ModelId = 'gfs', expiresAtMs = Date.parse(hours.at(-1)!) + 3_600_000): PinnedBuild {
+    const base = makeBuild(buildId, expiresAtMs, model);
+    const frames = hours.map((iso, i) => ({
+      id: `f${String(i).padStart(3, '0')}`,
+      validTime: iso,
+      intervalStart: iso,
+      intervalEnd: iso
+    }));
+    return {
+      ...base,
+      expiresAtMs,
+      manifest: {
+        ...base.manifest,
+        cycle,
+        expiresAt: new Date(expiresAtMs).toISOString(),
+        frames,
+        mapFrameCount: frames.length
+      }
+    };
+  }
+
+  function latestDeckOnFrame(): (frameId: string) => void {
+    const refreshCalls = mocks.deckRefresh.mock.calls;
+    if (refreshCalls.length > 0) return (refreshCalls.at(-1)![1] as { onFrame: (id: string) => void }).onFrame;
+    return (mocks.deckMount.mock.calls.at(-1)![3] as { onFrame: (id: string) => void }).onFrame;
+  }
+
+  it('keeps the plain address after 300 ms when opened without t=, keeps t= on Copy link / Map / Nearby / model switch, and adds t= when picking an hour', async () => {
+    const day1 = [
+      '2026-10-30T10:00:00.000Z',
+      '2026-10-30T11:00:00.000Z',
+      '2026-10-30T12:00:00.000Z',
+      '2026-10-30T13:00:00.000Z'
+    ];
+    const gfsBuild = buildForDay('20261030T000000Z-00000000-0000-4000-8000-000000000011', '2026-10-30T00:00:00Z', day1, 'gfs');
+    const iconBuild = buildForDay('20261030T000000Z-00000000-0000-4000-8000-000000000012', '2026-10-30T00:00:00Z', day1, 'icon-eu');
+    mocks.catalog.mockResolvedValue([
+      { model: 'gfs', available: true },
+      { model: 'icon-eu', available: true }
+    ]);
+    mocks.latest.mockImplementation(async (model: ModelId) => (model === 'icon-eu' ? iconBuild : gfsBuild));
+    win.history.replaceState(null, '', '/launches/annecy?model=gfs');
+
+    const catalog = Object.assign(makeCatalog(), { named: () => [SITE, NEARBY] });
+    mountPage({ catalog, route: makeRoute({ model: 'gfs', span: '1d', validTime: null }) });
+    await flushEffects(6);
+
+    // Default hour is picked (11:00Z for Annecy in CET at 10:00Z), but address bar stays without ?t= after > 300 ms.
+    const shownTime = new URL(mapLink().getAttribute('href')!, win.location.origin).searchParams.get('t');
+    expect(shownTime).toBeTruthy();
+    expect(day1).toContain(shownTime);
+    expect(new URL(win.location.href).searchParams.has('t')).toBe(false);
+
+    // Nearby link carries the shown hour.
+    const nearbyHref = host.querySelector<HTMLAnchorElement>('.launch-nearby-chip')!.getAttribute('href')!;
+    expect(new URL(nearbyHref, win.location.origin).searchParams.get('t')).toBe(shownTime);
+
+    // Copy link copies the URL with ?t=<shown hour>, without adding ?t= to the address bar.
+    copyButton().click();
+    await flushEffects(2);
+    expect(clipboardWrite).toHaveBeenCalledTimes(1);
+    expect(new URL(clipboardWrite.mock.calls[0]![0]).searchParams.get('t')).toBe(shownTime);
+    expect(new URL(win.location.href).searchParams.has('t')).toBe(false);
+
+    // Switching model keeps comparing the same shown hour and still leaves ?t= out of the address bar.
+    const picker = host.querySelector<HTMLSelectElement>('[aria-label="Forecast model"]')!;
+    picker.value = 'icon-eu';
+    picker.dispatchEvent(new win.Event('change') as unknown as Event);
+    await flushEffects(6);
+    expect(new URL(mapLink().getAttribute('href')!, win.location.origin).searchParams.get('t')).toBe(shownTime);
+    expect(new URL(win.location.href).searchParams.has('t')).toBe(false);
+
+    // Picking an hour explicitly adds ?t= to the address bar after 300 ms.
+    const picked = iconBuild.manifest.frames[3]!;
+    latestDeckOnFrame()(picked.id);
+    await flushEffects(5);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(picked.validTime);
+  });
+
+  it('shows a forecast at the new default hour when a page opened without t= is updated overnight', async () => {
+    const day1Hours = [
+      '2026-10-30T10:00:00.000Z',
+      '2026-10-30T11:00:00.000Z',
+      '2026-10-30T12:00:00.000Z',
+      '2026-10-30T13:00:00.000Z'
+    ];
+    const day2Hours = [
+      '2026-10-31T02:00:00.000Z',
+      '2026-10-31T10:00:00.000Z',
+      '2026-10-31T11:00:00.000Z',
+      '2026-10-31T12:00:00.000Z'
+    ];
+    const day1Build = buildForDay('20261030T000000Z-00000000-0000-4000-8000-000000000021', '2026-10-30T00:00:00Z', day1Hours, 'gfs', Date.parse('2026-11-01T00:00:00Z'));
+    const day2Build = buildForDay('20261031T000000Z-00000000-0000-4000-8000-000000000022', '2026-10-31T00:00:00Z', day2Hours, 'gfs', Date.parse('2026-11-02T00:00:00Z'));
+
+    let currentCatalog = [{ model: 'gfs', available: true, cycle: '2026-10-30T00:00:00Z', latestBuildId: day1Build.manifest.buildId }];
+    let currentBuild = day1Build;
+    mocks.catalog.mockImplementation(async () => currentCatalog);
+    mocks.latest.mockImplementation(async () => currentBuild);
+    win.history.replaceState(null, '', '/launches/annecy?model=gfs');
+
+    mountPage({ route: makeRoute({ model: 'gfs', span: '1d', validTime: null }) });
+    await flushEffects(6);
+    expect(host.querySelector('.launch-summary')).not.toBeNull();
+    expect(new URL(win.location.href).searchParams.has('t')).toBe(false);
+
+    // Advance overnight to the next morning; a newer run arrives without yesterday's hours.
+    vi.setSystemTime(Date.parse('2026-10-31T07:00:00.000Z'));
+    currentCatalog = [{ model: 'gfs', available: true, cycle: '2026-10-31T00:00:00Z', latestBuildId: day2Build.manifest.buildId }];
+    currentBuild = day2Build;
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects(4);
+
+    const updateBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === 'Update');
+    expect(updateBtn).toBeDefined();
+    updateBtn!.click();
+    await flushEffects(6);
+
+    // Forecast renders at Day 2's default hour (not "unavailable"), and address bar stays plain.
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.querySelector('.launch-summary')).not.toBeNull();
+    expect(host.querySelector('.launch-time-dock')).not.toBeNull();
+    const mapT = new URL(mapLink().getAttribute('href')!, win.location.origin).searchParams.get('t');
+    expect(day2Hours).toContain(mapT);
+    expect(mapT).not.toBe(day2Hours[0]); // not stuck on 02:00Z night hour
+    expect(new URL(win.location.href).searchParams.has('t')).toBe(false);
+  });
+
+  it('keeps the #754 unavailable row and consent button when opened with an explicit t= and updated overnight', async () => {
+    const day1Hours = ['2026-10-30T10:00:00.000Z', '2026-10-30T12:00:00.000Z'];
+    const day2Hours = ['2026-10-31T02:00:00.000Z', '2026-10-31T12:00:00.000Z'];
+    const day1Build = buildForDay('20261030T000000Z-00000000-0000-4000-8000-000000000021', '2026-10-30T00:00:00Z', day1Hours, 'gfs', Date.parse('2026-11-01T00:00:00Z'));
+    const day2Build = buildForDay('20261031T000000Z-00000000-0000-4000-8000-000000000022', '2026-10-31T00:00:00Z', day2Hours, 'gfs', Date.parse('2026-11-02T00:00:00Z'));
+
+    let currentCatalog = [{ model: 'gfs', available: true, cycle: '2026-10-30T00:00:00Z', latestBuildId: day1Build.manifest.buildId }];
+    let currentBuild = day1Build;
+    mocks.catalog.mockImplementation(async () => currentCatalog);
+    mocks.latest.mockImplementation(async () => currentBuild);
+    win.history.replaceState(null, '', `/launches/annecy?model=gfs&t=${encodeURIComponent(day1Hours[1]!)}`);
+
+    mountPage({ route: makeRoute({ model: 'gfs', span: '1d', validTime: day1Hours[1]! }) });
+    await flushEffects(6);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(day1Hours[1]);
+
+    vi.setSystemTime(Date.parse('2026-10-31T07:00:00.000Z'));
+    currentCatalog = [{ model: 'gfs', available: true, cycle: '2026-10-31T00:00:00Z', latestBuildId: day2Build.manifest.buildId }];
+    currentBuild = day2Build;
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects(4);
+
+    const updateBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === 'Update');
+    expect(updateBtn).toBeDefined();
+    updateBtn!.click();
+    await flushEffects(6);
+
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('unavailable');
+    const useBtn = alert?.querySelector<HTMLButtonElement>('button');
+    expect(useBtn?.textContent).toContain('Use');
+
+    // Accepting the consent button commits the offered hour and updates ?t=.
+    useBtn!.click();
+    await flushEffects(6);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(day2Hours[0]);
   });
 });

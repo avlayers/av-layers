@@ -1,9 +1,8 @@
 /** Offline, the map outside of the saved areas is shaded. */
 import { BESIDE, reaches, valueOf, type Extent } from '@av/feed';
 import { trace, type Stage } from '@av/map';
+import { feed, isOnline, msOf } from '@av/state';
 import type { MapStyle } from '@av/tokens';
-import { msOf } from '../core/clock.ts';
-import { feed } from '../core/feed.ts';
 import { mapHour } from './tools.ts';
 
 /** Drawn at half the resolution. */
@@ -30,7 +29,7 @@ function cutOut(shade: CanvasRenderingContext2D, stage: Stage, extent: Extent): 
   shade.fill();
 }
 export function drawShade(stage: Stage, style: MapStyle): void {
-  const areas = feed().online ? null : valueOf(feed().areas());
+  const areas = isOnline() ? null : valueOf(feed().areas());
   if (!areas) return;
   sheet ??= document.createElement('canvas');
   const { w, h } = stage.size;

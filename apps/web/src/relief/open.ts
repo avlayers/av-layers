@@ -1,8 +1,7 @@
 /** What the 3D view shows: the open launch, glide or route, or else the launches on the map. */
 import { bearing, flownSteps, meanHeight, type Flight, type Pos, type Spot, type Verdict } from '@av/pilot';
 import { clamp, mix } from '@av/air/math';
-import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
-import { S } from '../core/state.ts';
+import { lazyUntilLoaded, loaded, S } from '@av/state';
 
 type Vec3 = readonly [number, number, number];
 
@@ -65,7 +64,7 @@ function glideLine(): Line {
   const start = parts?.glideStart();
   if (!parts || !start) return NO_FLIGHT;
   const { goal, line } = parts.glideNow() ?? {};
-  const steps = line ? flownSteps(line, GRAZES) : [];
+  const steps = line?.hasWind ? flownSteps(line, GRAZES) : [];
   const path = steps.map(({ at, z, ground, metres }) => ({ at, z, ground, metres, verdict: 'ok' }) as const);
   return { points: goal ? [start.at, goal] : [start.at], path, wing: wingAt(path, S.glide.along) };
 }

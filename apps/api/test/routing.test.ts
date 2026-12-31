@@ -34,6 +34,7 @@ it('leaves the other routes unmetered', () => {
   const routes = Object.values(ROUTES);
   expect(routes.filter(r => r.limiter === 'Sample')).toHaveLength(sample.length);
   expect(routes.filter(r => r.limiter === 'Numeric')).toHaveLength(numeric.length);
+  expect(routes.filter(r => r.limiter === 'ClientError')).toHaveLength(1);
 });
 
 it.each([...sample, ...numeric])('charges only the expected limiter before storage at %s', async path => {

@@ -1,7 +1,7 @@
 /** The unified V2 3D view (`@av/route3d`): lifecycle, camera/compass/stand controls, route playback, and glide handoff. */
 import { describe, expect, it } from 'vitest';
 import { xy } from '@av/pilot';
-import { S } from '../src/core/state.ts';
+import { S } from '@av/state';
 import { mapStage } from '../src/map/MapView.tsx';
 import { route3dController } from '../src/relief/bridge.ts';
 import { openView } from '../src/relief/open.ts';

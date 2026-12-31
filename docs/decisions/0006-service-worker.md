@@ -58,9 +58,12 @@ patched `minimatch` override.
 - **Offline fallback**: the worker tries discovery online for 3 s with held
   runs, or 10 s for a download in progress. After a short discovery timeout the
   next request tries online again. A long discovery timeout, a stall fetching
-  finer terrain above a stored tile, or a network error triggers a 30 s cooldown
-  for that host. A 429 uses `Retry-After` or defaults to 30 s. A 5xx falls back
-  for that request. Missing run data goes to the network.
+  finer terrain above a stored tile, an unheld data stall for a
+  device-discovered run, or a network error triggers a 30 s cooldown for that
+  host. A 429 uses `Retry-After` or defaults to 30 s. A 5xx falls back for that
+  request. Missing run data goes to the network; when the run's discovery came
+  from the device or its host is on cooldown, the worker waits 1.5 s for
+  response headers and then answers `404` (`x-av-miss`).
 - **Run selection.** The pack store excludes expired and blocked runs. It
   prefers a complete run, then the one held by the most packs, then the latest
   cycle and correction.

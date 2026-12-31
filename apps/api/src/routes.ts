@@ -1,16 +1,36 @@
 import * as z from '@av/contracts/zod';
+import {
+  CLIENT_ERROR_APPS,
+  CLIENT_ERROR_BROWSERS,
+  CLIENT_ERROR_KINDS,
+  CLIENT_ERROR_MAX_MESSAGE,
+  CLIENT_ERROR_MAX_REVISION,
+  CLIENT_ERROR_MAX_STACK,
+  CLIENT_ERROR_PATH
+} from '@av/contracts/client-error';
 import { XC_POLARS } from '@av/contracts/xc-file';
 import { controlledAirspaceSchema, XC_QUERY_MODES } from '@av/contracts/xc-route';
 
+export const clientErrorSchema = z.strictObject({
+  kind: z.enum(CLIENT_ERROR_KINDS),
+  app: z.enum(CLIENT_ERROR_APPS),
+  revision: z.string().check(z.minLength(1), z.maxLength(CLIENT_ERROR_MAX_REVISION), z.regex(/^[A-Za-z0-9._-]+$/)),
+  browser: z.enum(CLIENT_ERROR_BROWSERS),
+  message: z.optional(z.string().check(z.maxLength(CLIENT_ERROR_MAX_MESSAGE))),
+  stack: z.optional(z.string().check(z.maxLength(CLIENT_ERROR_MAX_STACK)))
+});
+
 /**
- * GET paths, rate limits and request parameters. The OpenAPI generator pairs each key with responses.ts.
+ * Paths, rate limits and request parameters. The OpenAPI generator pairs each key with responses.ts.
  * Routes registered through `get()` in index.ts validate with these schemas. Others check by hand.
  */
 export interface Route {
-  limiter: 'Sample' | 'Numeric' | null;
+  limiter: 'Sample' | 'Numeric' | 'ClientError' | null;
   path: string;
   params: z.ZodMiniObject;
   query: z.ZodMiniObject;
+  method?: 'GET' | 'POST';
+  body?: z.ZodMiniType;
 }
 
 const param = z.string().check(z.minLength(1), z.maxLength(128));
@@ -19,8 +39,8 @@ const textQuery = z.string().check(z.maxLength(128));
 const none = z.object({});
 const run = z.object({ model: param, buildId: param });
 const located = z.object({ lat: z.string(), lon: z.string(), frame: z.optional(z.string()), layers: z.optional(z.string()) });
-const route = (limiter: Route['limiter'], path: string, params: z.ZodMiniObject, query: z.ZodMiniObject): Route =>
-  ({ limiter, path, params, query });
+const route = (limiter: Route['limiter'], path: string, params: z.ZodMiniObject, query: z.ZodMiniObject,
+  extra?: Pick<Route, 'method' | 'body'>): Route => ({ limiter, path, params, query, ...extra });
 
 const runRoot = '/v1/models/:model/runs/:buildId';
 const historyRoot = '/v1/history/:model/runs';
@@ -28,6 +48,7 @@ export const ROUTES = {
   health: route(null, '/healthz', none, none),
   liftFallback: route('Sample', '/v1/events/lift-fallback', none,
     z.object({ model: param, layer: param, scope: z.enum(['frame', 'build', 'device', 'cpu']), raster: z.enum(['coarse', 'full']) })),
+  clientError: route('ClientError', CLIENT_ERROR_PATH, none, none, { method: 'POST', body: clientErrorSchema }),
   catalog: route(null, '/v1/catalog', none, none),
   latest: route(null, '/v1/models/:model/latest', z.object({ model: param }), z.object({ expand: z.optional(z.enum(['manifest'])) })),
   runs: route(null, '/v1/models/:model/runs', z.object({ model: param }), none),

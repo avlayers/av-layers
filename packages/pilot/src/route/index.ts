@@ -1,6 +1,7 @@
 /** Flies a route in time. Every kilometre is checked at the hour it is flown. */
 import { rises, windAt, type Air, type Wind } from '@av/air';
 import { clamp } from '@av/air/math';
+import { roughArrival } from '@av/contracts/route-limits';
 import { isCrossed, isPassed, isRestrictive, worstZone, zoneOnGround, zoneOver, type AirZone } from '../airspace.ts';
 import { decisive, MISSING, settle, type Settled } from '../call/judge.ts';
 import type { Country } from '../country.ts';
@@ -69,6 +70,10 @@ export interface Flight extends Settled {
   readonly stretches: readonly Stretch[];
   /** Time at each turnpoint, including the start. */
   readonly times: readonly number[];
+  /** Whether the arrival at each turnpoint, including the start, rests on enough missing wind to mark it rough. */
+  readonly rough: readonly boolean[];
+  /** Distance from the start where the set air speed first makes no progress, m; null if it never stalls. */
+  readonly stalledAt: number | null;
   readonly metres: number;
   /** Height of the ground at the start and at the end, m above the sea; null if it is not known. */
   readonly ends: readonly [start: number | null, end: number | null];
@@ -116,6 +121,8 @@ interface InFlight extends Flown {
   readonly arriving: number;
   /** The wind is too strong for any progress. */
   readonly isStuck: boolean;
+  /** The set air speed makes no progress on this stretch. */
+  readonly isStalled: boolean;
 }
 /** The state of the wing between two pieces. */
 type State = Pick<InFlight, 't' | 'metres' | 'arriving'>;
@@ -153,11 +160,12 @@ function flyPiece(
   const trimLoss = loss(wing, u, v, east, north);
   const barLoss = polarWing ? loss(polarWing, u, v, east, north) : Infinity;
   const sinks = length * Math.min(trimLoss, barLoss);
-  const isStuck = made === 0 || !Number.isFinite(sinks);
+  const isStalled = !overGround && made === 0;
+  const isStuck = isStalled || !Number.isFinite(sinks);
   return {
     ...{ from, to, middle, leg, length, metres, t, speed: made || SLOWEST },
     ...{ air, ground, top, heights, ...airspace, wind, tailwind: u * east + v * north },
-    ...{ sinks, over, grounds, arriving: Math.min(before, airspace.lid), isStuck }
+    ...{ sinks, over, grounds, arriving: Math.min(before, airspace.lid), isStuck, isStalled }
   };
 }
 /** The time at a share of a piece. */
@@ -209,7 +217,7 @@ function zoneOn(
 const NOTHING = { air: null, top: null, wind: null, tailwind: 0, zone: null, ...MISSING, soft: true };
 /** The verdict of a piece. */
 function judged(
-  { over, grounds, zone, arriving, isStuck, ...flown }: InFlight,
+  { over, grounds, zone, arriving, isStuck, isStalled: _, ...flown }: InFlight,
   place: Place,
   { zones, hasAllZones, limits }: Pick<RouteOptions, 'zones' | 'hasAllZones' | 'limits'>
 ): Stretch {
@@ -243,7 +251,8 @@ function trace(pieces: readonly Piece[], first: State, ends: Flight['ends'], cou
     const calls = [part, goal];
     return { ...part, ...settle(calls), landing: { air: at?.air ?? null, decides: decisive(calls) === goal } };
   });
-  return { stretches, passages, landing };
+  const stalledAt = flown.find(({ isStalled }) => isStalled)?.metres ?? null;
+  return { stretches, passages, landing, stalledAt };
 }
 
 type Trace = ReturnType<typeof trace>;
@@ -261,6 +270,22 @@ function fits(lower: Trace, original: Trace, below: ReadonlySet<AirZone>): boole
       return false;
   }
   return true;
+}
+
+function roughTurns(
+  stretches: readonly Stretch[],
+  lengthM: number,
+  { overGround, legSpeeds }: Pick<RouteOptions, 'overGround' | 'legSpeeds'>
+): readonly boolean[] {
+  const check = !overGround || !!legSpeeds?.length;
+  const rough = [false];
+  let missing = 0;
+  for (let i = 0; i < stretches.length; i++) {
+    const stretch = stretches[i]!;
+    if (check && !stretch.wind) missing += stretch.length;
+    if (stretch.leg !== stretches[i + 1]?.leg) rough.push(roughArrival(missing, lengthM));
+  }
+  return rough;
 }
 
 export function flyRoute(points: readonly Pos[], start: number, options: RouteOptions, country: Country): Flight {
@@ -284,15 +309,18 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
       if (fits(lower, path, below)) path = lower;
     }
   }
-  const { stretches, passages, landing } = path;
+  const { stretches, passages, landing, stalledAt } = path;
   const launchAir = dwellS > 0 ? (country.airAt(points[0]!, start, 0)?.air ?? null) : (stretches[0]?.air ?? null);
   const places = [{ ...options.launch, middle: points[0]!, metres: 0, length: 0, zone: null }, ...stretches];
   const worst = worstOf(places);
   const { verdict, soft } = settle(places);
   const turns = stretches.filter(({ leg }, i) => leg !== stretches[i - 1]?.leg);
+  const rough = roughTurns(stretches, landing.metres, options);
   return {
     stretches,
     times: [start, ...turns.slice(1).map(({ t }) => t), landing.t],
+    rough,
+    stalledAt,
     metres: landing.metres,
     ends,
     launchAir,
@@ -302,6 +330,20 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
     reason: worst?.reason ?? null,
     soft
   };
+}
+
+/** Whether the arrival at `metres` from the start rests on enough missing wind to mark it rough. */
+export function isRoughAt(
+  { stretches, metres: lengthM, rough }: Pick<Flight, 'stretches' | 'metres' | 'rough'>,
+  metres: number
+): boolean {
+  if (!rough.at(-1)) return false;
+  let missing = 0;
+  for (const stretch of stretches) {
+    if (stretch.metres >= metres) break;
+    if (!stretch.wind) missing += Math.min(stretch.length, metres - stretch.metres);
+  }
+  return roughArrival(missing, lengthM);
 }
 
 /** A place on the way, as the wing passes it. */

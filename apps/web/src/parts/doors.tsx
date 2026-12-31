@@ -1,9 +1,7 @@
 /** Buttons over the map that the layouts and panes share. */
 import type { ComponentType } from 'preact';
+import { closeRelief, isIn3d, isReliefLast, lazy, loaded, openPlace, S, type Lazy } from '@av/state';
 import { Fab } from '@av/ui';
-import { lazy, loaded, type Lazy } from '../core/lazy.ts';
-import { closeRelief, isReliefLast } from '../core/navigation.ts';
-import { isIn3d, openPlace, S } from '../core/state.ts';
 
 export const LayersButton = () => <Fab act="layers" icon="layers" label="Layers" on={S.isPicking} word="Layers" />;
 export const ReliefButton = () => <Fab act="relief" icon="cube" label="3D view" on={isIn3d()} word="3D" />;

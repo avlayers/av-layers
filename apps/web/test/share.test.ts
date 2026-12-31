@@ -2,11 +2,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { blank, clockAt, LOADING, mapReading, ready, type Reading } from '@av/feed';
 import { bareSpot, encodePoints, isBare, kmh, latLon, UNITS, xy, type Limits, type Spot } from '@av/pilot';
+import { clockNow, dayLabel, glideWing, limitsNow, nowT, S, verdictAtLaunch } from '@av/state';
+import { writeLink } from '@av/state/link';
 import { LOOSE, STRICT } from '../../../packages/pilot/test/limits.ts';
-import { clockNow, dayLabel, nowT } from '../src/core/clock.ts';
-import { limitsNow, verdictAtLaunch } from '../src/core/limits.ts';
-import { writeLink } from '../src/core/link/index.ts';
-import { glideWing, S } from '../src/core/state.ts';
 import { tellMissed } from '../src/places/follow.ts';
 import { linkTo, sendLink } from '../src/share/send.ts';
 import { glideShot } from '../src/share/shot/glide.ts';
@@ -14,7 +12,6 @@ import { launchShot } from '../src/share/shot/launch.ts';
 import { routeShot } from '../src/share/shot/route.ts';
 import {
   changed,
-  eachHour,
   feed,
   find,
   go,
@@ -29,7 +26,7 @@ import {
   use,
   withHours
 } from './app.ts';
-import { STORM } from './weather.ts';
+import { calmWeek, STORM } from './weather.ts';
 
 const ELFER = '?site=47.09860,11.32430';
 const elfer = async (): Promise<Spot> => {
@@ -383,7 +380,7 @@ describe('a shared picture', () => {
     expect(launchShot(one, S.t).text).toMatch(
       /^Elfer, Thu 13, 13:00: In limits\. In limits [\d–, ]+\. Limits: wind 25, gusts 32 km\/h\.$/
     );
-    use(eachHour(hour => ({ ...hour, ...STORM })));
+    use(calmWeek(STORM));
     await open('open:elfer', 'glide', 'tap:195912,129480');
     expect(glideShot()!.text).toMatch(/^Elfer, Thu 13, 13:00: No-go, Thunderstorm\. [\d.]+ km, arrival/);
     await open('route', 'route-load:stubai');

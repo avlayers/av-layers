@@ -10,6 +10,7 @@
 !/packages/sky
 !/packages/pilot
 !/packages/feed
+!/packages/state
 !/packages/map
 !/packages/ui
 !/packages/sample

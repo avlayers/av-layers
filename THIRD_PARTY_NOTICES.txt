@@ -60,74 +60,7 @@ flyxc
   License: MIT, Copyright (c) 2019 Victor Berchet. The MIT text above applies
   with this copyright notice.
 
-2. Pinned dependency licenses
-
-Each line names the major version; pnpm-lock.yaml pins the exact one. License identifiers are those
-of the installed packages at the pinned versions.
-  maplibre-gl 6.x                          BSD-3-Clause
-  earcut 3.x                               ISC
-  three 0.x                                MIT
-  postprocessing 6.x                       Zlib
-  @takram/three-atmosphere 0.x             MIT
-  @takram/three-clouds 0.x                 MIT
-  @takram/three-geospatial 0.x             MIT
-  @deck.gl/core 9.x                        MIT
-  @deck.gl/layers 9.x                      MIT
-  @deck.gl/maplibre 9.x                    MIT
-  @luma.gl/core 9.x                        MIT
-  @luma.gl/engine 9.x                      MIT
-  @math.gl/*                               MIT
-  @loaders.gl/*                            MIT
-  vite 7.x                                 MIT
-  preact 10.x                              MIT
-  @preact/signals 2.x                      MIT
-  @preact/signals-core 1.x                 MIT
-  idb 8.x                                  ISC
-  zod 4.x                                  MIT
-  hono 4.x                                 MIT
-  @modelcontextprotocol/server 2.x         Apache-2.0
-  lru-cache 11.x                           BlueOak-1.0.0 (https://blueoakcouncil.org/license/1.0.0)
-  fresh 2.x                                MIT
-  @photostructure/tz-lookup 11.x           CC0-1.0
-  @aws-sdk/client-s3 3.x                   Apache-2.0
-  @aws-sdk/checksums 3.x                   Apache-2.0
-  zarrita 0.x                              MIT
-  p-map 7.x                                MIT
-  p-limit 7.x                              MIT
-  p-retry 9.x                              MIT
-  geotiff 3.x                              MIT
-  uqr 0.x                                  MIT
-  d3-contour 4.x                           ISC
-  d3-array 3.x                             ISC
-  internmap 2.x                            ISC
-  is-network-error 1.x                     MIT
-  @cornerstonejs/codec-openjpeg 1.x        MIT
-  typescript 7.x                           Apache-2.0
-  @typescript/typescript6 6.x              Apache-2.0
-  vitest 5.x                               MIT
-  eslint 10.x                              MIT
-  typescript-eslint 8.x                    MIT
-  tsx 4.x                                  MIT
-  knip 5.x                                 ISC
-  pixelmatch 7.x                           ISC
-  pngjs 7.x                                MIT
-  jsts 2.x                                 EDL-1.0 OR EPL-1.0
-  @maplibre/geojson-vt 6.x                 ISC
-  @maplibre/vt-pbf 4.x                     MIT
-  @mapbox/vector-tile 3.x                  BSD-3-Clause
-  pbf 5.x                                  BSD-3-Clause
-  wrangler 4.x                             MIT OR Apache-2.0
-  @cloudflare/workers-types 5.x            MIT OR Apache-2.0
-  @types/node 22.x                         MIT
-
-The deployed preview includes MapLibre-LICENSE.txt copied from the installed
-MapLibre package, including its bundled component notices.
-
-Zarrita's MIT license is retained in the installed package's LICENSE file:
-https://github.com/manzt/zarrita.js/blob/main/LICENSE
-Copyright (c) 2020-2023 Trevor Manz.
-
-3. Data and masks
+2. Data and masks
 
 Natural Earth 1:50m admin-0 data is public domain. The pinned release,
 checksum and attribute mapping are recorded by packages/contracts/coverage.

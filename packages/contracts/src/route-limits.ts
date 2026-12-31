@@ -18,3 +18,8 @@ export const MIN_FLIGHT_LEVEL = 1, MAX_FLIGHT_LEVEL = 999, MAX_DIAGNOSTIC_WIND_K
 
 /** Subdivide legs so the projected route follows grid curvature in both hazard readers. */
 export const PROJECTED_STEP_M = 10_000;
+
+const ROUGH_SHARE = 0.05, ROUGH_MIN_M = 2000, ROUGH_MAX_M = 10_000;
+/** Whether `unforecast` m without wind on a route `lengthM` long is enough to mark its arrival as rough: 2 km, or 5 % up to 10 km. */
+export const roughArrival = (unforecast: number, lengthM: number): boolean =>
+  unforecast > 0 && unforecast >= Math.max(ROUGH_MIN_M, Math.min(ROUGH_SHARE * lengthM, ROUGH_MAX_M));

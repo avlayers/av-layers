@@ -11,7 +11,8 @@ import type { PreparationBudget } from './client-preparation-budget.ts';
 import { createPreparationBudget } from './client-preparation-budget.ts';
 import { createForecastRequestScheduler } from './client-request-scheduler.ts';
 import { LiftMapSource } from './client-lift-map.ts';
-import { WindTransport } from './client-wind-transport.ts';
+import { isTransientNumericError, WindTransport } from './client-wind-transport.ts';
+import { createStallTimeout, STALL_MS } from './client-timeout.ts';
 import { bytesResponse, deferred, fakeFetch, jsonResponse } from '~tests/client-fetch.ts';
 
 const TERRAIN_SAMPLE_SPEC = { supportsNoLift: false, noLiftSampleValue: null, supportsLiftFlags: false, zeroOnNoLiftInterpolation: false } as const;
@@ -632,12 +633,130 @@ it('times out a hanging body and cancels it', async () => {
   vi.useFakeTimers();
   const pinned = build(), frame = pinned.manifest.frames[0].id, cancel = vi.fn();
   const fetcher = vi.fn<typeof fetch>(async () => jsonResponse(new ReadableStream({ pull() {}, cancel })));
-  const source = src({ fetchImpl: fetcher });
+  const source = src({ fetchImpl: createStallTimeout()(fetcher) });
   const load = source.load({ build: pinned, frame, bounds });
   const rejected = expect(load).rejects.toMatchObject({ name: 'TimeoutError' });
-  await vi.advanceTimersByTimeAsync(15_000);
+  await vi.advanceTimersByTimeAsync(STALL_MS);
   await rejected;
   expect(cancel).toHaveBeenCalledOnce();
+});
+
+it('loads a slow chunked body that sends one chunk every 10 s for 60 s', async () => {
+  vi.useFakeTimers();
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  pinned.expiresAtMs = Date.now() + 300_000;
+  pinned.manifest.expiresAt = new Date(pinned.expiresAtMs).toISOString();
+  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+    if (String(url).endsWith(`/data/${frame}`)) return jsonResponse(descriptor(frame));
+    const payload = String(url).includes('/wind/') ? wind : fine;
+    if (!String(url).includes('/wind/')) return reply(payload);
+    const parts = 6, step = Math.ceil(payload.length / parts);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const timers: ReturnType<typeof setTimeout>[] = [];
+        init?.signal?.addEventListener('abort', () => {
+          for (const t of timers) clearTimeout(t);
+          controller.error(init.signal!.reason);
+        }, { once: true });
+        for (let i = 0; i < parts; i++) {
+          const slice = payload.subarray(i * step, Math.min(payload.length, (i + 1) * step));
+          timers.push(setTimeout(() => {
+            if (init?.signal?.aborted) return;
+            controller.enqueue(slice);
+            if (i === parts - 1) controller.close();
+          }, (i + 1) * 10_000));
+        }
+      }
+    });
+    return new Response(body, { status: 200, headers: { 'content-type': 'application/octet-stream' } });
+  });
+  const source = src({ fetchImpl: createStallTimeout()(fetcher) });
+  const load = source.load({ build: pinned, frame, bounds });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(await load).toBe('ready');
+  expect(source.sample(0.5, 0.5, 450).status).toBe('valid');
+});
+
+it('draws a ~900 kB multi-chunk view on a 350 kbit/s shared link in under 25 s without resending', async () => {
+  vi.useFakeTimers();
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  const grid = { kind: 'regular-latlon' as const, width: 160, height: 16, lon0: 0, lat0: 0, dx: 0.01, dy: 0.01, earthRadiusM: 6371000, wrapLongitude: false };
+  pinned.manifest.descriptors.bounds = [0, 0, 1.6, 0.16];
+  for (const surface of pinned.manifest.surfaces) surface.grid = grid;
+  const meta = layoutDescriptor(pinned, JSON.parse(descriptor(frame)));
+  const fineChunk = fineTile(100, 550);
+  const requests = new Map<string, number>();
+  // Shared 350 kbit/s link delivering 900,000 wire bytes across the 10 wind tiles (90 kB each).
+  const WIRE_BYTES_PER_WIND_TILE = 90_000;
+  const BYTES_PER_TICK = (350_000 / 8) * 0.25; // 250 ms ticks
+  interface Transfer {
+    wireLeft: number;
+    payload: Uint8Array;
+    sent: number;
+    controller: ReadableStreamDefaultController<Uint8Array>;
+  }
+  const active = new Set<Transfer>();
+  let totalWireBytes = 0;
+  const ticker = setInterval(() => {
+    if (!active.size) return;
+    const share = BYTES_PER_TICK / active.size;
+    for (const transfer of [...active]) {
+      const step = Math.min(transfer.wireLeft, share);
+      transfer.wireLeft -= step;
+      totalWireBytes += step;
+      const targetSent = transfer.wireLeft <= 0
+        ? transfer.payload.length
+        : Math.min(transfer.payload.length - 1, Math.floor((1 - transfer.wireLeft / WIRE_BYTES_PER_WIND_TILE) * transfer.payload.length));
+      if (targetSent > transfer.sent) {
+        transfer.controller.enqueue(transfer.payload.subarray(transfer.sent, targetSent));
+        transfer.sent = targetSent;
+      }
+      if (transfer.wireLeft <= 0) {
+        active.delete(transfer);
+        transfer.controller.close();
+      }
+    }
+  }, 250);
+  try {
+    const throttledFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      requests.set(url, (requests.get(url) ?? 0) + 1);
+      if (url.endsWith(`/data/${frame}`)) return jsonResponse(meta);
+      if (!url.includes('/wind/')) return reply(fineChunk);
+      let transfer!: Transfer;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          transfer = { wireLeft: WIRE_BYTES_PER_WIND_TILE, payload: wind, sent: 0, controller };
+          active.add(transfer);
+          init?.signal?.addEventListener('abort', () => {
+            active.delete(transfer);
+            controller.error(init.signal!.reason);
+          }, { once: true });
+        },
+        cancel() {
+          active.delete(transfer);
+        }
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'application/octet-stream' } });
+    };
+    const scheduler = createForecastRequestScheduler({ fetchImpl: createStallTimeout()(throttledFetch) });
+    const source = src({ fetchImpl: scheduler.fetch, request: spec => scheduler.request(spec), coalesceSpans: false });
+    const startedAt = Date.now();
+    let finishedAt = -1;
+    const load = source.load({ build: pinned, frame, bounds: [0, 0, 1.6, 0.16] });
+    void load.then(() => { finishedAt = Date.now(); }, () => { finishedAt = Date.now(); });
+    for (let ms = 0; ms < 30_000 && finishedAt < 0; ms += 250) {
+      await vi.advanceTimersByTimeAsync(250);
+    }
+    expect(await load).toBe('ready');
+    const elapsedMs = finishedAt - startedAt;
+    expect(elapsedMs).toBeLessThan(25_000);
+    expect([...requests.values()].every(count => count === 1)).toBe(true);
+    expect(Math.round(totalWireBytes)).toBe(10 * WIRE_BYTES_PER_WIND_TILE);
+    scheduler.dispose();
+  } finally {
+    clearInterval(ticker);
+  }
 });
 
 it('propagates caller abort to an in-flight request', async () => {
@@ -2394,6 +2513,23 @@ it('re-runs a demoted wind request after transient failures spent every retry', 
   expect(await transport.read(url, 'wind', [], { controller: new AbortController() } as never)).toBe(12);
   expect(readOnce).toHaveBeenCalledTimes(4);
   expect(cache.failureRemaining(url)).toBe(0);
+});
+
+it('retries a Safari Load failed map read and ends in a transient numeric error when all attempts fail', async () => {
+  const cache = new WindDataCache(), url = 'https://api.test/wind/safari';
+  const transport = new WindTransport(cache, undefined, { retries: 2, retryMinTimeoutMs: 0 });
+  const entry = transport.hold(cache.take(url, 16, Date.now() + 60000));
+  const pending = { controller: new AbortController(), handles: new Set(), revoke: new Map(), wake: new Set<() => void>(), entries: [entry] };
+  const readOnce = vi.spyOn(transport as never as { readOnce: () => Promise<number> }, 'readOnce')
+    .mockRejectedValueOnce(new TypeError('Load failed'))
+    .mockResolvedValueOnce(16);
+  expect(await transport.read(url, 'wind', [entry], pending as never)).toBe(16);
+  expect(readOnce).toHaveBeenCalledTimes(2);
+
+  readOnce.mockReset().mockRejectedValue(new TypeError('Load failed'));
+  const error = await transport.read(url, 'wind', [entry], pending as never).catch((caught: unknown) => caught);
+  expect(readOnce).toHaveBeenCalledTimes(3);
+  expect(isTransientNumericError(error)).toBe(true);
 });
 
 it('cools a failed URL down only for a foreground owner, and a foreground join wakes a parked background fill', async () => {

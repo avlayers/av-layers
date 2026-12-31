@@ -4,10 +4,9 @@ import { blank, LOADING, ready, unserved, type Feed, type Found } from '@av/feed
 import { bareSpot, xy, type Spot } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { HOUR_MS } from '@av/air/math';
+import { act, S } from '@av/state';
 import { noon } from '../../../packages/pilot/test/noon.ts';
 import { rows } from '../src/board/rows.ts';
-import { act } from '../src/core/run.ts';
-import { S } from '../src/core/state.ts';
 import {
   changed,
   feed,

@@ -1,28 +1,11 @@
 /** Export of a route: a QR code and a link for XCTrack, task files, and coordinates to copy. */
 import { encode } from 'uqr';
-import { valueOf } from '@av/feed';
 import { TASK_FORMATS } from '@av/client/route/model';
-import { taskFile, waypoints, xctrackCode, xctrackLink, type Waypoint } from '@av/client/route/tasks';
-import { latLon } from '@av/pilot';
+import { xctrackCode, xctrackLink } from '@av/client/route/tasks';
 import { drawing, path } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
-import { saveFile } from '../core/files.ts';
-import { act, define, named, toast } from '../core/run.ts';
-import { S } from '../core/state.ts';
-import { launchOfTurnpoint } from '../core/placeat.ts';
-import { reliefOf } from './flight.ts';
+import { turnpoints } from './export.ts';
 
-function turnpoints(): readonly Waypoint[] {
-  const { points } = S.route;
-  const relief = valueOf(reliefOf(points));
-  return waypoints(
-    points.map(at => {
-      const launch = valueOf(launchOfTurnpoint(at));
-      const alt = launch?.alt ?? relief?.at(...at) ?? null;
-      return { ...latLon(at), altM: alt, ...(launch ? { name: launch.name } : {}) };
-    })
-  );
-}
 /** Size of the QR code, px, and its quiet zone in modules. */
 const CODE = 168;
 const QUIET = 3;
@@ -69,14 +52,3 @@ export function Send() {
     </div>
   );
 }
-define({
-  'route-file'(format) {
-    const { name, type, text } = taskFile(named(TASK_FORMATS, format), turnpoints());
-    saveFile(new Blob([text], { type }), name);
-    toast('file', `Saved as .${format}`);
-  },
-  'route-copy'() {
-    const lines = turnpoints().map(({ lat, lon }) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`);
-    act(`copy-gps:${lines.join('\n')}`);
-  }
-});

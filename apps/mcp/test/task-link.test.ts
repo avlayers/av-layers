@@ -1,5 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { fixtureBuild } from '~tests/forecast-fixture';
+import { previewQuery } from '../../preview/src/features/navigation/url-state.ts';
+import { readLink as readV2Link } from '../../../packages/state/src/link/read.ts';
+import { appLink } from '../src/runs.ts';
 import { driverLink, taskInput, taskLink } from '../src/task-link.ts';
 import { task } from '../src/task.ts';
 import { LaunchClient } from '../src/upstream.ts';
@@ -62,4 +65,33 @@ it('shares a manual driver page, and omits the page for a schedule without a rep
   const url = taskLink(options, build, valid, points, pace, start);
   expect(taskInput({ url: driverLink(url, build)!.driver_url }, appOrigin)).toMatchObject({ ...pace, points });
   expect(driverLink(taskLink(options, build, valid, points, pace, start, [20, 40], 300), build)).toBeUndefined();
+});
+
+it('keeps app_url pinned to the run and schedule whichever app is in front, and reads /, /v1/ and /v2/ links', () => {
+  const readAt = (href: string, front: 'v1' | 'v2') => {
+    const { pathname, search } = new URL(href);
+    const app = /^\/v1\/?$/.test(pathname) ? 'v1' : /^\/v2\/?$/.test(pathname) ? 'v2' : front;
+    return app === 'v1' ? previewQuery(search, false) : { ...readV2Link(search), run: undefined, routeLegSpeeds: null, routeLaunchDwellS: null };
+  };
+  const pointUrl = appLink(appOrigin, build, points[0]!, valid).app_url!;
+  for (const front of ['v1', 'v2'] as const) {
+    expect(readAt(pointUrl, front).run).toBe(build.manifest.buildId);
+    expect(readAt(scheduled, front)).toMatchObject({
+      run: build.manifest.buildId,
+      routeLegSpeeds: [22.5, 37.5],
+      routeLaunchDwellS: 450
+    });
+  }
+  const { search } = new URL(scheduled);
+  for (const path of ['/', '/v1/', '/v2/']) {
+    expect(taskInput({ url: `${appOrigin}${path}${search}` }, appOrigin)).toMatchObject({
+      ...pace,
+      model: build.manifest.model,
+      run: build.manifest.buildId,
+      points,
+      legSpeeds: [22.5, 37.5],
+      dwellS: 450,
+      wing: 'hang-glider'
+    });
+  }
 });

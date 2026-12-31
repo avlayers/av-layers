@@ -2,8 +2,7 @@
 import { isTowField, type Spot } from '@av/pilot';
 import { read, valleyOf, type Hour } from '@av/air';
 import { clamp } from '@av/air/math';
-import { hourAt } from '../../core/forecast.ts';
-import { DAYS } from '../../core/time.ts';
+import { DAYS, hourAt } from '@av/state';
 import { placeOf } from '../place.ts';
 
 /** Free space below the lowest and above the highest height, for the rows of edges.ts, px. */

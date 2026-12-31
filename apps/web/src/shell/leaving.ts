@@ -1,8 +1,6 @@
 /** Fades out panes and pages that a draw removes: their old elements stay on the page until their animation in styles/shell.css has ended. */
-import { isStill } from '../core/motion.ts';
-import { findPresent } from '../core/present.ts';
-import { isPaneBeside } from '../core/size.ts';
-import { S } from '../core/state.ts';
+import { isPaneBeside, isStill, S } from '@av/state';
+import { findPresent } from '../dom/present.ts';
 
 /** What can be scrolled in a part. Some parts scroll themselves. */
 const listsOf = (el: HTMLElement) => [el, ...el.querySelectorAll<HTMLElement>('[data-scroll]')];

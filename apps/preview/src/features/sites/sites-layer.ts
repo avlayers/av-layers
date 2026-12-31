@@ -360,8 +360,14 @@ export class SitesChannel implements MapChannel {
     this.onSites();
   }
 
+  private writeStates(): void {
+    if (!this.map.getSource(SOURCE)) return;
+    for (const [id, fit] of this.fits) this.map.setFeatureState({ source: SOURCE, id }, { fit });
+    for (const [id, hazard] of this.hazardStates) this.map.setFeatureState({ source: SOURCE, id }, { hazard });
+  }
+
   private readonly install = (): void => {
-    if (this.map.getLayer(DOT)) return;
+    if (this.map.getLayer(DOT)) { this.writeStates(); return; }
     const features = this.features(this.catalog.sites());
     if (!features.length) return;
     const before = sitesBeforeId(this.map), { marker, text, halo } = colours(this.theme), visibility = this.peeking ? 'none' : 'visible';
@@ -466,8 +472,7 @@ export class SitesChannel implements MapChannel {
       paint: { 'text-color': text, 'text-halo-color': halo, 'text-halo-width': 1.5, 'text-opacity': byFit(1, 1, 0.5, 1) }
     }, before);
     this.map.on('mouseenter', POINTER_LAYERS, this.pointer); this.map.on('mouseleave', POINTER_LAYERS, this.plain);
-    for (const [id, fit] of this.fits) this.map.setFeatureState({ source: SOURCE, id }, { fit });
-    for (const [id, hazard] of this.hazardStates) this.map.setFeatureState({ source: SOURCE, id }, { hazard });
+    this.writeStates();
   };
 
   /**

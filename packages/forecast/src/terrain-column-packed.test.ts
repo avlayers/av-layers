@@ -225,12 +225,15 @@ it.each([5, 10])('bounds knot rebuilds by native quads at k=%i', k => {
   expect(() => preparePackedTerrainColumns(plan, coverage, active, 3, { maxBytes: admitted - 1, expectedGridHash: gridHash(plan.fine) })).toThrow(/byte budget/);
   expect(() => preparePackedTerrainColumns(plan, coverage, active, 3, { maxBytes: admitted, expectedGridHash: gridHash(plan.fine) })).not.toThrow();
   const count = coverage.offsets[coverage.blockIds.length]!;
-  const sort = vi.spyOn(Float64Array.prototype, 'sort');
+  const reset = vi.spyOn(ReconstructedProfileWorkspace.prototype, 'reset');
   try {
     prepared.derive(frame, { elevationM: new Float32Array(count).fill(100), valid: new Uint8Array(count).fill(1) }, day, { daylightOnly: false });
-    expect(sort.mock.calls.length).toBeLessThanOrEqual(native.width * native.height);
+    const workspace = reset.mock.contexts[0] as ReconstructedProfileWorkspace | undefined;
+    expect(workspace).toBeDefined();
+    expect(workspace!.knotBuildCount).toBeGreaterThan(0);
+    expect(workspace!.knotBuildCount).toBeLessThanOrEqual(native.width * native.height);
   } finally {
-    sort.mockRestore();
+    reset.mockRestore();
   }
 });
 
@@ -273,31 +276,31 @@ it('delivers next-macrotask cancellation before a fine frame completes', async (
   const count = coverage.offsets[coverage.blockIds.length]!;
   const controller = new AbortController(), timer = setImmediate(() => controller.abort(new Error('cancel fine frame')));
   const terrain = { elevationM: new Float32Array(count).fill(100), valid: new Uint8Array(count).fill(1) };
-  const sort = vi.spyOn(Float64Array.prototype, 'sort');
+  const reconstruct = vi.spyOn(ReconstructedProfileWorkspace.prototype, 'reconstruct');
   try {
     const reference = prepared.derive(frame, terrain, day, { daylightOnly: false });
-    const full = sort.mock.calls.length;
-    sort.mockClear();
+    const full = reconstruct.mock.calls.length;
+    reconstruct.mockClear();
     const pending = prepared.deriveAsync(frame, terrain, day, { daylightOnly: false, signal: controller.signal,
       yieldControl: () => new Promise(resolve => setImmediate(resolve)) });
     expect(() => prepared.derive(frame, terrain, day, { daylightOnly: false })).toThrow(/already running/);
     await expect(pending).rejects.toThrow('cancel fine frame');
-    expect(sort.mock.calls.length).toBe(0);
+    expect(reconstruct.mock.calls.length).toBe(0);
     const midframe = new AbortController(); let yields = 0;
     await expect(prepared.deriveAsync(frame, terrain, day, { daylightOnly: false, signal: midframe.signal,
       yieldControl: () => new Promise(resolve => setImmediate(() => { if (++yields === 2) midframe.abort(new Error('midframe')); resolve(); })) }))
       .rejects.toThrow('midframe');
-    expect(sort.mock.calls.length).toBeGreaterThan(0);
-    expect(sort.mock.calls.length).toBeLessThan(full);
-    sort.mockClear();
+    expect(reconstruct.mock.calls.length).toBeGreaterThan(0);
+    expect(reconstruct.mock.calls.length).toBeLessThan(full);
+    reconstruct.mockClear();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
     let deadlineYields = 0;
     try {
       await expect(prepared.deriveAsync(frame, terrain, day, { daylightOnly: false, deadlineAt: 100,
         yieldControl: async () => { if (++deadlineYields === 2) clock.mockReturnValue(100); } })).rejects.toThrow('deadline exceeded');
     } finally { clock.mockRestore(); }
-    expect(sort.mock.calls.length).toBeGreaterThan(0);
-    expect(sort.mock.calls.length).toBeLessThan(full);
+    expect(reconstruct.mock.calls.length).toBeGreaterThan(0);
+    expect(reconstruct.mock.calls.length).toBeLessThan(full);
     expect(controller.signal.aborted).toBe(true);
     const complete = await prepared.deriveAsync(frame, terrain, day, { daylightOnly: false,
       yieldControl: () => new Promise(resolve => setImmediate(resolve)) });
@@ -306,5 +309,5 @@ it('delivers next-macrotask cancellation before a fine frame completes', async (
       expect(new Uint8Array(complete.fields[layer].values.buffer)).toEqual(new Uint8Array(reference.fields[layer].values.buffer));
       expect(complete.fields[layer].flags).toEqual(reference.fields[layer].flags);
     }
-  } finally { clearImmediate(timer); sort.mockRestore(); }
+  } finally { clearImmediate(timer); reconstruct.mockRestore(); }
 });

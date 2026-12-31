@@ -629,6 +629,26 @@ describe('Point windgram Sounding view', () => {
     disposePointWindgram(root);
   });
 
+  it('re-renders the Meteogram when the next day midnight frame arrives progressively (#1942)', async () => {
+    const fix = fixture([22, 23, 24]);
+    const frames = merged(fix).map(frame => ({
+      ...frame,
+      layers: { ...frame.layers, 'precip-rate': { ...frame.layers['sfc-temp-c']!, status: 'valid' as const, value: frame.id === 'f024' ? 2.5 : 0 } },
+    }));
+    const root = document.createElement('div');
+    const render = (shown: typeof frames) => renderPointWindgram(root, { frames: shown }, fix.build,
+      { point, timeZone: 'UTC', frameId: 'f023', unitSystem: 'metric', viewMode: '1d', totalFrames: 3, loading: false, onFrame: vi.fn() });
+    render(frames.slice(0, 2));
+    root.querySelector<HTMLButtonElement>('[data-point-view="meteogram"]')!.click();
+    await vi.dynamicImportSettled();
+    const rainBars = () => root.querySelectorAll('.av-windgram-meteogram .wg-mg-rain').length;
+    expect(rainBars()).toBe(0);
+    render(frames);
+    await vi.dynamicImportSettled();
+    expect(rainBars()).toBe(1);
+    disposePointWindgram(root);
+  });
+
   it('excludes Models, and leaves for a day view picked elsewhere', async () => {
     const compare = compareView(), view = panel(compare);
     const key = view.key.closest('details')!;

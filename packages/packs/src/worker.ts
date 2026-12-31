@@ -1,9 +1,10 @@
+import { TILE_FORMAT } from '@av/contracts/airspace';
 import { latestManifestPath, legacyRoutePackUrls } from '@av/contracts/paths';
 import { expireDecisions, latestPointer, mergeDecision, rollbackDecisions, type Decisions, type Rollback } from '@av/client/rollback';
 import { retryDelayMs } from '@av/client/retry';
 import { packTileUnder } from './sources';
 import { DEVICE_HEADER, deviceMiss } from './reply';
-import { ASSET_CACHE, assetKey, buildCache, keptUntil, boundDecisions, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, withdrawHeld, type PackBuild, type PackStore, type PointRoute } from './store';
+import { ASSET_CACHE, assetKey, buildCache, keptUntil, matchApiCache, boundDecisions, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, withdrawHeld, type Pack, type PackBuild, type PackStore, type PointRoute } from './store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
@@ -15,9 +16,14 @@ type Target =
 type Discovery = { readonly type: 'catalog'; readonly model?: never } | { readonly type: 'latest'; readonly model: string };
 
 const MODEL = /^\/v1\/models\/([^/]+)\/(latest|runs\/([^/]+)(?:\/(.+))?)$/, TILES = /^data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/, dec = decodeURIComponent;
+const VERSIONED_ASSET = /^(https?:\/\/[^/?#]+\/(sites|airspace)\/)([^/?#]+)\/([^?#]+)$/;
+const versionlessAsset = (url: string) => {
+  const match = VERSIONED_ASSET.exec(url);
+  return match ? { key: match[1]! + match[4]!, kind: match[2]!, version: match[3]! } : null;
+};
 
 const heldExpiry = (build: PackBuild) => new Date(keptUntil(build)).toISOString();
-const matchPack = (cache: Cache, url: string) => cache.match(url, { ignoreVary: true });
+const matchPack = (cache: Cache, url: string) => matchApiCache(cache, url, { ignoreVary: true });
 
 const deviceReply = (body: string | Uint8Array): Response =>
   new Response(body as BodyInit, { headers: typeof body === 'string'
@@ -83,6 +89,17 @@ const fromDevice = (body: unknown): Response =>
 const DISCOVERY_WAIT_MS = 3_000, NETWORK_DOWN_MS = 30_000;
 /** The wait while the run served is one still downloading: longer, since its listing may be an older run's, and shorter than the app's own 15 s limit so the stored copy still answers a weak signal. */
 const BEGUN_WAIT_MS = 10_000;
+/** How long an unheld request of a run whose discovery came from the device waits for response headers before answering missing. */
+const PATIENCE_MS = 1_500;
+const DEVICE_RUNS_KEY = 'device-runs';
+
+const parseDeviceRuns = (text: string | undefined): string[] => {
+  if (!text) return [];
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+  } catch { return []; }
+};
 
 interface HeldResponder {
   /** Whether `respond` may answer `url`. False costs nothing: the request goes to the network untouched. */
@@ -106,21 +123,39 @@ interface HeldResponder {
 export function createHeldResponder(deps: { store: () => Promise<PackStore>; caches: Pick<CacheStorage, 'open'>; fetch: typeof fetch; now?: () => number; channel?: BroadcastChannel }): HeldResponder {
   const { caches, channel, fetch, now = Date.now, store } = deps;
   const openAssets = () => caches.open(ASSET_CACHE);
-  type Held = ReturnType<typeof selectHeldBuilds>;
-  let held = selectHeldBuilds([], now()), nextExpiry = Infinity;
+  type Held = ReturnType<typeof selectHeldBuilds<Pack>>;
+  let held = selectHeldBuilds<Pack>([], now()), nextExpiry = Infinity;
   /** Hosts that failed lately, and until when their stored copies answer first. */
   const down = new Map<string, number>();
+  /** Runs whose latest discovery was answered from the device, persisted across worker restarts. */
+  const deviceRuns = new Set<string>();
+  let deviceRunsLoaded = false, persistedDeviceRuns = '';
+  const saveDeviceRuns = async () => {
+    const next = JSON.stringify([...deviceRuns].sort());
+    if (next === persistedDeviceRuns) return;
+    persistedDeviceRuns = next;
+    try {
+      const db = await store();
+      if (deviceRuns.size) await db.put('meta', next, DEVICE_RUNS_KEY);
+      else await db.delete('meta', DEVICE_RUNS_KEY);
+    } catch { /* ignore storage errors */ }
+  };
   const backoff = (host: string, until: number) => down.set(host, Math.max(down.get(host) ?? 0, until));
   let decisions: Decisions = new Map();
   const pending: Decisions = new Map();
   /** Stored map files by `assetKey`, each with the address it is stored under: a build before keys stored tiles under their dated one. */
   const assets = new Map<string, string>();
+  /** Held `/sites/<version>/` and `/airspace/<tag>/` files keyed without their version, for offline fallback after a shell update. */
+  const fallbackAssets = new Map<string, string>();
   let turn = 0, registry: Promise<void> | undefined, indexing: Promise<void> | undefined;
   const expiryOf = (build: PackBuild): number => build.held ? keptUntil(build) : build.throughMs;
   const track = (packs: Held['packs'], at = now()): Held => {
     const blocked = new Set<string>();
     for (const [id, d] of decisions) if (id !== d[4]) blocked.add(id);
     held = selectHeldBuilds(packs, at, blocked);
+    let pruned = false;
+    for (const id of deviceRuns) if (!held.builds.has(id)) { deviceRuns.delete(id); pruned = true; }
+    if (pruned) void saveDeviceRuns();
     nextExpiry = Math.min(...Array.from(held.latest.values(), expiryOf));
     return held;
   };
@@ -131,6 +166,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     expireDecisions(pending, now());
     const db = await store(), sent = new Map(pending);
     if (refresh && ticket !== turn) return;
+    const savedRuns = deviceRunsLoaded ? undefined : await db.get('meta', DEVICE_RUNS_KEY).catch(() => undefined);
     let snapshot;
     try {
       snapshot = await withdrawHeld(db, now(), sent.size ? [...sent.values()] : undefined);
@@ -143,6 +179,11 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       for (const id of pending.keys()) {
         const d = decisions.get(id);
         if (d && id !== d[4]) mergeDecision(snapshot.decisions, d);
+      }
+      if (!deviceRunsLoaded) {
+        deviceRunsLoaded = true;
+        for (const id of parseDeviceRuns(savedRuns)) deviceRuns.add(id);
+        persistedDeviceRuns = JSON.stringify([...deviceRuns].sort());
       }
       decisions = snapshot.decisions;
       track(snapshot.packs);
@@ -161,12 +202,38 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       const files = held.packs.length ? keys : [];
       if (!files) return;
       assets.clear();
-      for (const { url } of files) assets.set(assetKey(url), url);
+      fallbackAssets.clear();
+      const siteRank = new Map<string, number>(), airspaceRank = new Map<string, number>();
+      const bump = (map: Map<string, number>, key: string | undefined, rank: number) => {
+        if (key) map.set(key, Math.max(map.get(key) ?? -Infinity, rank));
+      };
+      for (const pack of held.packs) {
+        const rank = pack.checkedAt ?? pack.syncedAt ?? pack.createdAt;
+        bump(siteRank, pack.siteVersion, rank);
+        if (pack.airspaceFormat === TILE_FORMAT) bump(airspaceRank, pack.airspaceTag, rank);
+      }
+      const best = new Map<string, [number, string]>();
+      for (const { url } of files) {
+        assets.set(assetKey(url), url);
+        const versioned = versionlessAsset(url);
+        if (!versioned) continue;
+        const rank = versioned.kind === 'sites' ? (siteRank.get(versioned.version) ?? -Infinity) : airspaceRank.get(versioned.version);
+        if (rank === undefined) continue;
+        const prev = best.get(versioned.key);
+        if (!prev || rank > prev[0] || (rank === prev[0] && versioned.version > prev[1])) {
+          best.set(versioned.key, [rank, versioned.version]);
+          fallbackAssets.set(versioned.key, url);
+        }
+      }
     });
     return indexing;
   }
   refresh();
 
+  const fallbackFor = (url: string): string | undefined => {
+    const versioned = versionlessAsset(url);
+    return versioned ? fallbackAssets.get(versioned.key) : undefined;
+  };
   const heldUnder = (url: string): boolean => { const under = packTileUnder(url); return under !== undefined && assets.has(under); };
   const activeBuild = (item: Pick<PackBuild, 'model' | 'buildId'>, at = now()): PackBuild | undefined => {
     const build = current(at).builds.get(item.buildId);
@@ -178,9 +245,20 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     const { models } = body as { models?: (Rollback & { available: boolean })[] };
     const rows = model ? [latestPointer(body, model)] : Array.isArray(models) ? models.filter(r => r?.available === true) : [];
     const at = now();
-    for (const row of rows) for (const d of boundDecisions(held.packs, rollbackDecisions(row, at))) {
-      if (mergeDecision(pending, d) && d[0] !== d[4]) mergeDecision(decisions, d);
+    let changed = false;
+    if (model) {
+      const served = held.latest.get(model);
+      if (served && deviceRuns.delete(served.buildId)) changed = true;
     }
+    for (const row of rows) {
+      if (row?.latestBuildId && deviceRuns.delete(row.latestBuildId)) changed = true;
+      const served = row?.model ? held.latest.get(row.model) : undefined;
+      if (served && deviceRuns.delete(served.buildId)) changed = true;
+      for (const d of boundDecisions(held.packs, rollbackDecisions(row, at))) {
+        if (mergeDecision(pending, d) && d[0] !== d[4]) mergeDecision(decisions, d);
+      }
+    }
+    if (changed) await saveDeviceRuns();
     if (pending.size) {
       track(held.packs);
       await reload().catch(() => {});
@@ -192,12 +270,12 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   /**
    * Fall back to the stored copy on failure, timeout, 429 or 5xx. Legacy route packs also cover other non-2xx
    * responses. Discovery waits through JSON validation, with more time for a run still downloading.
-   * Network errors, 429s and long or terrain timeouts put the host on cooldown.
+   * Network errors, 429s and long, terrain, or unheld-data timeouts put the host on cooldown.
    */
   async function network(
     request: Request,
     stored: (() => Promise<Response>) | undefined,
-    policy?: 'terrain' | 'legacy' | Discovery,
+    policy?: 'terrain' | 'legacy' | 'unheld' | Discovery,
     begun?: boolean
   ): Promise<Response> {
     request.signal.throwIfAborted();
@@ -208,7 +286,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       return reply;
     };
     if (stored && now() < (down.get(host) ?? 0)) return fallback();
-    const deadline = new AbortController(), timer = stored && setTimeout(() => deadline.abort(), begun ? BEGUN_WAIT_MS : DISCOVERY_WAIT_MS);
+    const wait = policy === 'unheld' ? PATIENCE_MS : begun ? BEGUN_WAIT_MS : DISCOVERY_WAIT_MS;
+    const deadline = new AbortController(), timer = stored && setTimeout(() => deadline.abort(), wait);
     const signal = AbortSignal.any([request.signal, deadline.signal]);
     try {
       const response = await fetch(request, { signal });
@@ -234,8 +313,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     } catch (error) {
       if (!stored) throw error;
       request.signal.throwIfAborted();
-      // A long wait, or a terrain stall, is paid once: after it the stored copies answer first for a while, as after a failure.
-      if (!deadline.signal.aborted || begun || policy === 'terrain') backoff(host, now() + NETWORK_DOWN_MS);
+      // A long wait, or a terrain or unheld-data stall, is paid once: after it the stored copies answer first for a while, as after a failure.
+      if (!deadline.signal.aborted || begun || policy === 'terrain' || policy === 'unheld') backoff(host, now() + NETWORK_DOWN_MS);
     } finally { clearTimeout(timer); }
     return fallback();
   }
@@ -254,6 +333,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     if (!body || body.manifest?.buildId !== build.buildId || body.pointer?.latestBuildId !== build.buildId) return;
     const expiresAt = body.manifest.expiresAt = heldExpiry(live);
     if (pinned) return fromDevice(body.manifest);
+    deviceRuns.add(live.buildId);
+    await saveDeviceRuns();
     delete body.pointer.rolledBackFrom;
     delete body.pointer.activation;
     for (const entry of body.pointer.retained) if (entry.buildId === build.buildId) entry.expiresAt = expiresAt;
@@ -266,15 +347,17 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       while (registry) await registry;
       try {
         const state = current(), body = JSON.parse(text) as { models?: Array<{ model: string }> } | null;
-        if (Array.isArray(body?.models)) return fromDevice({
-          ...body,
+        if (Array.isArray(body?.models)) {
           // Only models with a held run, each naming that run: it is available here whatever the API said of the model when the catalog was stored.
-          models: body.models.flatMap(entry => {
+          const models = body.models.flatMap(entry => {
             const build = state.latest.get(entry.model);
             // The stored entry's freshness, error and rollback provenance describe the run the API had, which may be another.
             return build ? [{ ...entry, freshness: undefined, error: undefined, rolledBackFrom: undefined, activation: undefined, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: heldExpiry(build) }] : [];
-          })
-        });
+          });
+          for (const entry of models) deviceRuns.add(entry.latestBuildId);
+          await saveDeviceRuns();
+          return fromDevice({ ...body, models });
+        }
       } catch { /* corrupt catalog */ }
     }
     return deviceMiss();
@@ -340,18 +423,31 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
         }
       } catch { /* fall through */ }
       request.signal.throwIfAborted();
-      // What the device lacks is the network's to answer, however slowly; its failure reads as the API's 404, which the loaders draw as no data.
+      // What the device lacks goes to the network; when discovery came from the device or the host is on cooldown, a stall answers as missing once per host.
+      if (deviceRuns.has(item.buildId) || now() < (down.get(url.origin) ?? 0)) {
+        return network(request, async () => deviceMiss(), 'unheld');
+      }
       try { return await fetch(request); }
       catch (error) { if (request.signal.aborted) throw error; return deviceMiss(); }
     },
-    holdsAsset: url => !!indexing || assets.has(assetKey(url)) || heldUnder(url),
+    holdsAsset: url => !!indexing || assets.has(assetKey(url)) || fallbackFor(url) !== undefined || heldUnder(url),
     async asset(request) {
       while (indexing) await indexing;
-      const stored = assets.get(assetKey(request.url)), hit = stored ? await matchPack(await openAssets(), stored).catch(() => undefined) : undefined;
+      const exact = assets.get(assetKey(request.url));
+      if (exact) {
+        const hit = await matchPack(await openAssets(), exact).catch(() => undefined);
+        if (hit) return hit.headers.has(REVALIDATE_HEADER) ? network(request, async () => hit) : hit;
+      }
+      const fallback = fallbackFor(request.url);
+      if (fallback) {
+        return network(request, async () => {
+          const hit = await matchPack(await openAssets(), fallback).catch(() => undefined);
+          return hit ? markDevice(hit) : deviceMiss();
+        });
+      }
       // Terrain over a held tile reads as missing when the network fails or stalls, so the map climbs to the held one;
       // a stall marks the host down, or each finer zoom pays the wait in turn.
-      if (!hit) return heldUnder(request.url) ? network(request, async () => new Response(null, { status: 404 }), 'terrain') : fetch(request);
-      return hit.headers.has(REVALIDATE_HEADER) ? network(request, async () => hit) : hit;
+      return heldUnder(request.url) ? network(request, async () => new Response(null, { status: 404 }), 'terrain') : fetch(request);
     },
     refresh
   };

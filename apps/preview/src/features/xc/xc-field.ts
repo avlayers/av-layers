@@ -8,18 +8,19 @@ import type { ImageSource, Map as MapLibreMap } from 'maplibre-gl';
 import { UTC_DAY_MAX_LONGITUDE_DEG } from './xc-settings';
 import { computed, effect, untracked, type ReadonlySignal } from '@preact/signals';
 import {
-  ApiError, formatZoneTime, isUtcZone, localMs, zoneDateKey,
+  ApiError, formatZoneTime, isUtcZone, zoneDateKey,
   type ForecastRequestHandle, type ForecastRequestSpec, type PinnedBuild, type PreparationBudget, type PreparationLease
 } from '@av/client';
 import { fetchXcTile, XcTileCapacityError } from '@av/client/xc';
 import {
-  prepareXcTile as prepareBaseXcTile, sampleXc, solarDayIndices, xcDaySpanKey, type PreparedXcTile
+  prepareXcTile as prepareBaseXcTile, sampleXc, solarDayIndices, xcDayOf, xcDaySpanKey, type PreparedXcTile
 } from '@av/client/xc-sample';
 import { boundsOverlap, type GeographicBounds } from '@av/contracts/geometry';
 import {
   XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM,
   xcTileAddr, xcTileBounds, type XcPolarId, type XcTile
 } from '@av/contracts/xc-file';
+import { solarDayWindow, type XcDay } from '@av/contracts/xc-day';
 import type { XcShapeMode, XcWindowMode } from '@av/contracts/xc-route';
 import { STAR_FIELD } from '../../layers/bands';
 import { online } from '../../platform/network';
@@ -57,21 +58,20 @@ export function prepareXcTile(tile: XcTile, build: PinnedBuild): PreparedTile {
   return Object.assign(prepareBaseXcTile(tile, build), { pIdx: -2, aIdx: -2 });
 }
 
-/** Evaluates `(lat, lon)` over a prepared XC tile without heap allocation. */
+/** Evaluates `(lat, lon)` over a prepared XC tile without heap allocation: the peak of `day`, else the hour of `frameId`. */
 export function evalXcTileAt(
   prep: PreparedTile,
   lat: number,
   lon: number,
   frameId: string,
-  refMs: number,
+  day: XcDay | null,
   shape: XcShapeMode,
-  windowMode: XcWindowMode,
   polar: XcPolarId,
   needMeta: boolean
 ) {
   const pIdx = !needMeta && prep.pIdx > -2 ? prep.pIdx : prep.tile.polars.indexOf(polar);
-  const time = windowMode === 'day'
-    ? solarDayIndices(prep, lon, refMs)
+  const time = day
+    ? solarDayIndices(prep, lon, day)
     : (!needMeta && prep.aIdx !== -2 ? prep.aIdx : prep.byFrame.get(frameId));
   return sampleXc(prep, lat, lon, time, shape, pIdx, needMeta);
 }
@@ -175,9 +175,13 @@ export function installXcField(options: XcFieldOptions): () => void {
     const rawMs = Number.isFinite(frameValidMs) ? frameValidMs : Date.now();
     const renderBounds = computeRenderBounds();
     const cLon = lonNear((renderBounds[0] + renderBounds[2]) * 0.5, 0);
-    const dk = windowMode === 'day' && (!isUtcZone(tz) || Math.abs(cLon) <= UTC_DAY_MAX_LONGITUDE_DEG) ? zoneDateKey(rawMs, tz) : '';
-    const refMs = dk ? localMs(dk, 720, tz) : rawMs;
-    const paintKey = `${bid}|${revision}|${hatches ? theme : 0}|${renderBounds.map(v => v.toFixed(4))}|${shape}|${polar}|${windowMode === 'day' ? xcDaySpanKey(renderBounds[0], renderBounds[2], refMs) : frame}`;
+    const mapDay = (): XcDay => {
+      if (!isUtcZone(tz) || Math.abs(cLon) <= UTC_DAY_MAX_LONGITUDE_DEG) return xcDayOf(zoneDateKey(rawMs, tz), tz);
+      const { index: date, noonMs } = solarDayWindow(Math.round(cLon / 15) * 15, rawMs);
+      return { date, noonMs };
+    };
+    const day = windowMode === 'day' ? mapDay() : null;
+    const paintKey = `${bid}|${revision}|${hatches ? theme : 0}|${renderBounds.map(v => v.toFixed(4))}|${shape}|${polar}|${day ? xcDaySpanKey(renderBounds[0], renderBounds[2], day) : frame}`;
 
     let src = map.getSource<ImageSource>(SOURCE_ID);
     const op = opacity.peek();
@@ -197,7 +201,7 @@ export function installXcField(options: XcFieldOptions): () => void {
         const tiles = [ov, ...details.values()];
         for (const t of tiles) {
           t.pIdx = t.tile.polars.indexOf(polar);
-          t.aIdx = windowMode === 'day' ? -2 : t.byFrame.get(frame);
+          t.aIdx = day ? -2 : t.byFrame.get(frame);
         }
 
         const yN = mercY(north), ySpan = yN - mercY(south);
@@ -207,7 +211,7 @@ export function installXcField(options: XcFieldOptions): () => void {
         const sampleAt = (lat: number, ty: number, px: number, meta: boolean) => {
           const lon = lonNear(west + px * invW, 0);
           const t = hasDetails ? (details.get((clamp((((lon + 180) / 360) * DETAIL_N) | 0, 0, DETAIL_N - 1) << 8) | ty) ?? ov) : ov;
-          return evalXcTileAt(t, lat, lon, frame, refMs, shape, windowMode, polar, meta);
+          return evalXcTileAt(t, lat, lon, frame, day, shape, polar, meta);
         };
 
         for (let py = 0; py < outH; py++) {
@@ -272,8 +276,8 @@ export function installXcField(options: XcFieldOptions): () => void {
       read(lat: number, lon: number): XcReading | null {
         if (gen !== session) return null;
         const wLon = lonNear(lon, 0), tileSrc = details.get(xcTileAddr(lat, wLon)) ?? ov;
-        const s = evalXcTileAt(tileSrc, lat, wLon, frame, refMs, shape, windowMode, polar, true);
-        const t = windowMode === 'day' && s.peakMs !== null ? formatZoneTime(s.peakMs, tz, 'local') : '';
+        const s = evalXcTileAt(tileSrc, lat, wLon, frame, day, shape, polar, true);
+        const t = day && s.peakMs !== null ? formatZoneTime(s.peakMs, tz, 'local') : '';
         const ok = s.status === 'valid';
         return {
           build, frame, layer: 'xc-distance',

@@ -4,15 +4,18 @@ What to do when production breaks. [Operations](operations.md) has the details.
 
 ## The app is broken after a deploy
 
+Between deploys, `health.yml` opens `fix(api-ops): production check failing` when `/` or `/v2/`
+fails to start, cannot read the API, or draws no time bar, or when API serving probes fail.
+
 The summary of the deploy run names the Worker and Pages versions `before` and `after` it.
 
-1. Revert the bad commit on `main`. That redeploys the app and the API together.
-2. If the app can't wait, open Cloudflare **Workers & Pages → the Pages project → Deployments**
-   and choose **Rollback** on the last good one. The next Deploy run replaces it, from a push, by
-   hand, or by an [airspace release](operations.md#airspace-data), so merge the revert first.
-3. If only the API is bad and its deploy has not
-   [rolled it back](operations.md#deploy-the-api-and-clients), do that from `apps/api`, with
-   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set:
+1. If the app can't wait, or the live API is down, open Cloudflare
+   **Workers & Pages → the Pages project → Deployments** and choose **Rollback** on the last good
+   one. The next Deploy run replaces it, from a push, by hand, or by an
+   [airspace release](operations.md#airspace-data), so merge the revert after.
+2. If only the API is bad and its deploy has not
+   [rolled it back](operations.md#deploy-the-api-and-clients), roll the Worker back from
+   `apps/api`, with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set:
 
    ```sh
    pnpm exec wrangler deployments list --env production
@@ -21,6 +24,12 @@ The summary of the deploy run names the Worker and Pages versions `before` and `
 
    This can leave the app and the API out of step. A forecast build that was planned before it
    may be [refused](#a-forecast-refuses-the-deployed-api).
+3. Revert the bad commit on `main`. That redeploys the app and the API together. When the live
+   API is down or the live page has no build marker, run the deploy manually with `repair=true`:
+
+   ```sh
+   gh workflow run deploy.yml --ref main -f environment=production -f repair=true
+   ```
 
 A browser shows the shell it has first, and takes the new one at the next start, or while the app
 is hidden. To see it now, close every tab and open the app again
@@ -32,7 +41,9 @@ is hidden. To see it now, close every tab and open the app again
 2. A check that is red for a reason the urgent fix doesn't touch: merge the fix with that check
    skipped (`it.skip` and an issue), and restore it after. The deploy keeps its own checks and
    rollback.
-3. Nothing can merge: [roll back](#the-app-is-broken-after-a-deploy).
+3. The live API is down or the live page has no build marker: run `deploy.yml` with
+   `-f repair=true`.
+4. Nothing can merge: [roll back](#the-app-is-broken-after-a-deploy).
 
 ## Offline packs or the service worker misbehave
 
@@ -42,6 +53,9 @@ A device that is offline keeps its packs until it reaches the switch. Deploy `{"
 once the fault is fixed.
 
 ## A model is stale or missing
+
+In production, `health.yml` tracks stale enrolled models in `fix(api-ops): forecast model stale`
+and closes it on the next full green run.
 
 1. Find the run and its error ([receipts](operations.md#check-a-failure)):
 
@@ -88,7 +102,7 @@ whose reader differs from the one in production. Either `ref` pinned it, the pla
 
 ```sh
 gh run list --workflow deploy.yml --limit 3
-curl -s https://windy-av-api-production.jdorrance.workers.dev/healthz | jq -r .deploymentId
+curl -s https://api.windmark.app/healthz | jq -r .deploymentId
 git rev-parse origin/main
 ```
 
@@ -124,7 +138,7 @@ the rerun by av-clock fails too. `gh run rerun` would repeat the broken commit.
 List the builds and see when the map of one ends:
 
 ```sh
-api=https://windy-av-api-production.jdorrance.workers.dev
+api=https://api.windmark.app
 curl -s "$api/v1/models/gfs/runs"
 curl -s "$api/v1/models/gfs/runs/BUILD_ID" \
   | jq -r '.frames[(.mapFrameCount // (.frames | length)) - 1].validTime'
@@ -140,6 +154,28 @@ gh workflow run maintenance.yml --ref main -f environment=production -f model=gf
 The next newer cycle publishes over it, so if code caused the fault, revert that before then. To
 build the withdrawn cycle again after the fix, [start a new build](#a-model-is-stale-or-missing)
 with `-f cycle=CYCLE -f allow-same-cycle=true`. Without the flag the run skips and stays green.
+
+## A Cloudflare spend alert arrives
+
+Two alerts email the owner at 80% and 100% of the threshold: the Workers spend alert
+(configured in alert-only mode via the `cf` CLI `--action notification`, as the dashboard form
+saves a blocking limit; see
+[Cloudflare spend management](https://developers.cloudflare.com/billing/manage/spend-management/cli/))
+and the account-wide budget alert (**Manage Account → Billing → Billable Usage**, which covers all
+usage-based products). Keep Workers spend management in alert-only mode; blocking mode cuts off
+every Worker with error 1103 and removes the forecast for every pilot at once.
+
+1. Open the Cloudflare dashboard to identify the Worker and route driving usage.
+2. Switch off features in this order until usage drops. Each change takes effect after a deploy:
+   1. **Satellite imagery:** delete `VITE_SATELLITE_TILES` from the `production` GitHub
+      environment variables and run `deploy.yml` (`environment=production`). To switch back on,
+      restore `VITE_SATELLITE_TILES` and run `deploy.yml`.
+   2. **MCP:** set `AV_MCP_MONTHLY_UNITS` and `AV_MCP_DAILY_UNITS` in
+      `apps/mcp/wrangler.json` (`env.production.vars`) to `1334` — the minimum `config()` accepts
+      ([`apps/mcp/src/config.ts`](../apps/mcp/src/config.ts); `0` returns 503 and fails the deploy
+      check) — and deploy. To switch back on, revert the commit and deploy.
+   3. **Task search:** lower `limit` on `ESTIMATE_RATE_LIMITER` in `apps/api/wrangler.json`
+      (`env.production.ratelimits`) and deploy. To switch back on, revert the commit and deploy.
 
 ## Launch weeks
 

@@ -1,23 +1,22 @@
 /** Animated movements of the camera, one at a time. Touch on the map stops them. */
-import {
-  edges,
-  fitView,
-  freeAt,
-  NO_INSETS,
-  toScreen,
-  WHOLE_WORLD,
-  type Insets,
-  type Range,
-  type Size,
-  type View
-} from '@av/map';
-import { WORLD, xNear, type Pos } from '@av/pilot';
+import { edges, fitView, freeAt, NO_INSETS, toScreen, WHOLE_WORLD, type Insets, type Range, type Size } from '@av/map';
+import { WORLD, xNear, type Pos, type View } from '@av/pilot';
 import { clamp, easeInOut, mix } from '@av/air/math';
+import {
+  animate,
+  assign,
+  frame,
+  isAnimating,
+  isPaneBeside,
+  isStill,
+  render,
+  S,
+  shownLayer,
+  stopAnimation,
+  type Extent
+} from '@av/state';
 import { durations, heights } from '@av/tokens';
-import { render } from '../core/frames.ts';
-import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
-import { belowButtons, frame, isPaneBeside } from '../core/size.ts';
-import { assign, S, shownLayer, type Extent } from '../core/state.ts';
+import { safeTop } from '../dom/measure.ts';
 import { hasLegend, hidesMap, rests } from '../parts/pane/index.ts';
 import { openTool } from './tools.ts';
 
@@ -55,6 +54,8 @@ const MARK = { side: 42, above: 8, below: 36 };
 const TURN = 16;
 /** The buttons on the right: a column on a phone that is held upright, else a row at the top, px. */
 const onRight = (): number => (isPaneBeside() ? 34 : heights.rim + heights.hit);
+/** Where the map begins below its first row of buttons, px. */
+export const belowButtons = (): number => Math.max(heights.rim, safeTop()) + heights.hit + 8;
 /** What lies over the map: the buttons at the top and on the right, the altitude of the wind on the left, the legend and the scale, px. */
 const insets = (): Insets => ({
   top: belowButtons(),

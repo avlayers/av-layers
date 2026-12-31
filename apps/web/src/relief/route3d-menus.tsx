@@ -1,5 +1,4 @@
 /** Popovers for Windmark v2's unified 3D Flight Console: Route Stops/Alerts & 3D Display options. */
-import { Icon } from '@av/ui';
 import {
   ROUTE3D_QUALITIES,
   type Route3DAnchor,
@@ -7,23 +6,20 @@ import {
   type Route3DCameraMode,
   type Route3DQuality
 } from '@av/route3d/contract';
+import { Icon } from '@av/ui';
 
 export function StopsPopover({
   stops,
-  activeId,
-  onPick,
-  onClose
+  activeId
 }: {
   readonly stops: readonly Route3DAnchor[];
   readonly activeId: string;
-  readonly onPick: (a: Route3DAnchor) => void;
-  readonly onClose: () => void;
 }) {
   return (
     <div class="r3d-pop" role="menu" aria-label="Route stops">
       <div class="r3d-pop-head">
         <span>Jump to stop</span>
-        <button type="button" class="r3d-pop-x" aria-label="Close" onClick={onClose}>
+        <button type="button" class="r3d-pop-x" aria-label="Close" data-act="relief-menu:">
           <Icon id="close" size="xs" />
         </button>
       </div>
@@ -35,10 +31,7 @@ export function StopsPopover({
             class="r3d-stop-item"
             data-tone={a.tone}
             data-on={activeId === a.id ? '' : undefined}
-            onClick={() => {
-              onPick(a);
-              onClose();
-            }}
+            data-act={`relief-anchor:${a.id}`}
           >
             <i class="r3d-dot" aria-hidden="true" />
             <b>{a.label}</b>
@@ -52,20 +45,16 @@ export function StopsPopover({
 
 export function AlertsPopover({
   alerts,
-  activeId,
-  onPick,
-  onClose
+  activeId
 }: {
   readonly alerts: readonly Route3DAnchor[];
   readonly activeId: string;
-  readonly onPick: (a: Route3DAnchor) => void;
-  readonly onClose: () => void;
 }) {
   return (
     <div class="r3d-pop" role="menu" aria-label="Alerts on course">
       <div class="r3d-pop-head">
         <span>Alerts on course</span>
-        <button type="button" class="r3d-pop-x" aria-label="Close" onClick={onClose}>
+        <button type="button" class="r3d-pop-x" aria-label="Close" data-act="relief-menu:">
           <Icon id="close" size="xs" />
         </button>
       </div>
@@ -77,10 +66,7 @@ export function AlertsPopover({
             class="r3d-stop-item r3d-stop-alert"
             data-tone={a.tone}
             data-on={activeId === a.id ? '' : undefined}
-            onClick={() => {
-              onPick(a);
-              onClose();
-            }}
+            data-act={`relief-anchor:${a.id}`}
           >
             <i class="r3d-dot" aria-hidden="true" />
             <b>{a.label}</b>
@@ -99,11 +85,6 @@ interface OptionsPopoverProps {
   readonly basemap: Route3DBasemap;
   readonly quality: Route3DQuality;
   readonly cameraMode: Route3DCameraMode;
-  readonly onLift: () => void;
-  readonly onBasemap: (next: Route3DBasemap) => void;
-  readonly onQuality: (next: Route3DQuality) => void;
-  readonly onStand: () => void;
-  readonly onClose: () => void;
 }
 
 export function OptionsPopover(p: OptionsPopoverProps) {
@@ -111,14 +92,14 @@ export function OptionsPopover(p: OptionsPopoverProps) {
     <div class="r3d-pop r3d-pop-opts" role="menu" aria-label="3D display options">
       <div class="r3d-pop-head">
         <span>3D display</span>
-        <button type="button" class="r3d-pop-x" aria-label="Close" onClick={p.onClose}>
+        <button type="button" class="r3d-pop-x" aria-label="Close" data-act="relief-menu:">
           <Icon id="close" size="xs" />
         </button>
       </div>
       {!p.isPoint && (
         <div class="r3d-opt-row">
           <span>Top of lift rings</span>
-          <button type="button" class="r3d-toggle" data-on={p.liftOn ? '' : undefined} onClick={p.onLift}>
+          <button type="button" class="r3d-toggle" data-on={p.liftOn ? '' : undefined} data-act="relief-lift">
             {p.liftOn ? 'On' : 'Off'}
           </button>
         </div>
@@ -130,11 +111,11 @@ export function OptionsPopover(p: OptionsPopoverProps) {
             <button
               type="button"
               data-on={p.basemap === 'satellite' ? '' : undefined}
-              onClick={() => p.onBasemap('satellite')}
+              data-act="relief-basemap:satellite"
             >
               Satellite
             </button>
-            <button type="button" data-on={p.basemap === 'topo' ? '' : undefined} onClick={() => p.onBasemap('topo')}>
+            <button type="button" data-on={p.basemap === 'topo' ? '' : undefined} data-act="relief-basemap:topo">
               Topo
             </button>
           </div>
@@ -144,7 +125,7 @@ export function OptionsPopover(p: OptionsPopoverProps) {
         <span>Clouds</span>
         <div class="r3d-seg">
           {ROUTE3D_QUALITIES.map(([q, label]) => (
-            <button key={q} type="button" data-on={p.quality === q ? '' : undefined} onClick={() => p.onQuality(q)}>
+            <button key={q} type="button" data-on={p.quality === q ? '' : undefined} data-act={`relief-quality:${q}`}>
               {label}
             </button>
           ))}
@@ -157,10 +138,7 @@ export function OptionsPopover(p: OptionsPopoverProps) {
             type="button"
             class="r3d-toggle"
             data-on={p.cameraMode === 'stand' ? '' : undefined}
-            onClick={() => {
-              p.onStand();
-              p.onClose();
-            }}
+            data-act="relief-mode:stand"
           >
             Stand
           </button>

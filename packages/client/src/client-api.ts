@@ -1,7 +1,6 @@
 import { latestManifestPath, routePackPath, runPath } from '@av/contracts/paths';
 import { RollbackHistory } from './client-rollback.ts';
-import pRetry from 'p-retry';
-import { retryDelayMs, waitForRetry } from './client-retry.ts';
+import { retryAttempt, retryDelayMs, waitForRetry } from './client-retry.ts';
 import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus } from '@av/contracts/format';
 import { gridToGeographic } from '@av/contracts/geometry';
 import { isConvergenceLayer, SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
@@ -215,11 +214,12 @@ export class ForecastClient {
     if (!(this.requestTimeoutMs > 0) || !Number.isFinite(this.requestTimeoutMs) || this.retryDelayMs < 0 || !Number.isFinite(this.retryDelayMs)) throw new RangeError('Invalid request timing budget');
   }
 
-  protected getJson<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, validate: (value: unknown, response: Response) => T, priority: RequestPriority = 'foreground'): Promise<T> {
-    return this.get(route, path, signal, 'application/json', async (response, aborted) => {
-      const result = await readJsonBounded(response, MAX_POINT_RESPONSE_BYTES, aborted, this.budget, priority);
-      try { return validate(result.value, response); } finally { result.release(); }
-    }, priority);
+  protected async getJson<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, validate: (value: unknown, response: Response) => T, priority: RequestPriority = 'foreground'): Promise<T> {
+    const { result, response } = await this.get(route, path, signal, 'application/json', async (response, aborted) => ({
+      result: await readJsonBounded(response, MAX_POINT_RESPONSE_BYTES, aborted, this.budget, priority),
+      response
+    }), priority);
+    try { return validate(result.value, response); } finally { result.release(); }
   }
 
   /** GET `path` within a per-attempt deadline, retrying network, rate-limit and gateway failures once across `Retry-After`. */
@@ -236,7 +236,7 @@ export class ForecastClient {
     };
     const retryable = (error: unknown) => error instanceof TypeError || (error instanceof ApiError && (error.status === 429 || isTransientStatus(error.status)));
     const canceled = new Promise<never>((_, reject) => aborted.addEventListener('abort', () => reject(aborted.reason), { once: true }));
-    const load = () => pRetry(async () => {
+    const load = () => retryAttempt(async () => {
       attempts++;
       armDeadline();
       let responseLease: PreparationLease | undefined;
@@ -547,16 +547,19 @@ export class ApiClient extends ForecastClient {
   async routePack(build: PinnedBuild, block: readonly [number, number], day: number, signal?: AbortSignal, priority: RequestPriority | RequestDemand = 'foreground'): Promise<RoutePack> {
     assertNotExpired(build.manifest.expiresAt, this.now());
     const root = runPath(build.manifest);
-    const read = (version: 1 | 2) => this.get('route-pack', routePackPath(root, block, day, version), signal, 'application/octet-stream', async (response, aborted) => {
-      const { bytes } = await readBoundedBody(response, MAX_ROUTE_PACK_BYTES, aborted);
+    const read = async (version: 1 | 2) => {
+      const { bytes, fromDevice } = await this.get('route-pack', routePackPath(root, block, day, version), signal, 'application/octet-stream', async (response, aborted) => ({
+        bytes: (await readBoundedBody(response, MAX_ROUTE_PACK_BYTES, aborted)).bytes,
+        fromDevice: response.headers.has(DEVICE_HEADER)
+      }), priority);
       const pack = admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
       if (!routePackMatches(pack, build.manifest, block, day)
-        || (version === 2 && pack.version !== 2 && !response.headers.has(DEVICE_HEADER))) {
+        || (version === 2 && pack.version !== 2 && !fromDevice)) {
         throw new InvalidApiResponseError('route pack does not match pinned build or block, day or version');
       }
       assertNotExpired(build.manifest.expiresAt, this.now());
       return pack;
-    }, priority);
+    };
     try { return await read(2); }
     catch (error) {
       if (!(error instanceof ApiError) || error.status !== 400 || error.code !== 'invalid-query' || !error.message.includes('version')) throw error;

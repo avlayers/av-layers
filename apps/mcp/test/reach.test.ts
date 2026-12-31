@@ -7,6 +7,7 @@ import {
 } from '@av/contracts/xc-file';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { readReach } from '../src/reach.ts';
+import { utcMinute } from '../src/hours.ts';
 import { LaunchClient } from '../src/upstream.ts';
 
 const build = fixtureBuild({ model: 'gfs' }), { model, buildId, frames } = build.manifest;
@@ -35,7 +36,8 @@ it('keeps civil-day peak time, wing, bearing, hazards and missing hours together
   const client = api(async () => response());
   expect(await readReach(client, build, input, options)).toEqual({
     status: 'valid', distance_km: 73, bearing_deg: 90, peak_utc: frames[3]!.validTime, peak_local: '13:00', past_peak: true,
-    hazard_hours_utc: [frames[2]!.validTime], unread_hours_utc: [frames[4]!.validTime], partial_day: true
+    hazard_hours_utc: [utcMinute(Date.parse(frames[2]!.validTime))], hazard_hours_local: ['2026-10-30T10:00'],
+    unread_hours_utc: [utcMinute(Date.parse(frames[4]!.validTime))], unread_hours_local: ['2026-10-30T16:00'], partial_day: true
   });
   const hour = { ...input, window: 'hour' } as const;
   expect(await readReach(client, build, { ...hour, shape: 'triangle', wing: 'pg-club' }, options)).toEqual({ status: 'valid', distance_km: 50 });

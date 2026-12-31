@@ -11,7 +11,7 @@ import type { PointSessionOptions } from '../features/point/point-session';
 import { createPointMarker, type PointMarker } from '../features/point/point-marker';
 import { createPointAnchor } from '../features/point/point-anchor';
 import type { PointCompareView, PointViewMode } from '@av/windgram';
-import type { ChartAirspace } from '@av/windgram/airspace';
+import { UNKNOWN_AIRSPACE, type ChartAirspace } from '@av/windgram/airspace';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import type { Site } from '../features/sites/site-catalog';
 import type { PreviewStore } from '../stores/app-store';
@@ -61,6 +61,8 @@ interface PointWiringOptions {
   readonly previous?: PointSessionOptions['previous'];
   /** The Windgram collapsed to its card, or the point closed: a temporary GFS view ends here. */
   readonly onWindgramExit?: () => void;
+  /** Transient status hint shown when the lazy point chunk fails to load. */
+  readonly hint?: (text: string) => void;
 }
 
 /** The card waits this long for a launch's altitude before showing the grid's height above ground. */
@@ -109,8 +111,8 @@ export interface PointWiring {
   site(): Coords | null;
   /** The point the map clock follows: the open point, launch or not. */
   clockPoint(): Coords | null;
-  /** The open point and its name, or null. */
-  at(): (Coords & { readonly name?: string }) | null;
+  /** The open point, its name and launch altitude, or null. */
+  at(): (Coords & { readonly name?: string; readonly altitude?: number }) | null;
   /** Monotonic id for the currently open point; increments on close or opening another point. */
   openSession(): number;
   /** Re-renders the location labels in `units`, naming a site whose tile has arrived since the point opened. */
@@ -195,20 +197,25 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       }
       return;
     }
-    if (airspace && samePoint(airspace.at, at) && !airspace.list[0]?.unknown) return;
+    if (airspace && samePoint(airspace.at, at) && !airspace.list[0]?.unknown && view.point.value.airspaceNearby !== 'unknown') return;
     const ticket = ++airspaceRead;
-    void import('../features/airspace/airspace-query').then(async module => {
-      const list = await module.airspaceAt(at.lat, at.lon).catch(() => [module.UNKNOWN_AIRSPACE]);
-      const hasOverhead = list.some(z => z.unknown || z.equipment || module.limitsFlight(z.kind, z.cls, !z.ceiling));
-      const nearby = hasOverhead ? false : (await module.nearbyAirspaceDistanceM(at.lat, at.lon, 5_000).catch(() => null)) !== null;
-      return { list, nearby };
-    }).then(({ list, nearby }) => {
+    const apply = (list: readonly ChartAirspace[], nearby: boolean | 'unknown'): void => {
       if (ticket !== airspaceRead || coords !== at || !view.intent.value.airspaceVisible || options.destroyed()) return;
       writer.point({ airspaceNearby: nearby });
       if (airspace && samePoint(airspace.at, at) && JSON.stringify(airspace.list) === JSON.stringify(list)) return;
       airspace = { at, list };
       feature.syncViewMode?.();
-    }, () => { /* Without the airspace code (offline, not cached) the Windgram draws no airspace. */ });
+    };
+    void import('../features/airspace/airspace-query').then(async module => {
+      const list = await module.airspaceAt(at.lat, at.lon).catch(() => [UNKNOWN_AIRSPACE]);
+      const hasOverhead = list.some(z => z.unknown || z.equipment || module.limitsFlight(z.kind, z.cls, !z.ceiling));
+      let nearby: boolean | 'unknown' = false;
+      if (!hasOverhead) {
+        const dist = await module.nearbyAirspaceDistanceM(at.lat, at.lon, 5_000).catch(() => undefined);
+        nearby = dist === undefined ? 'unknown' : dist !== null;
+      }
+      return { list, nearby };
+    }).then(({ list, nearby }) => apply(list, nearby), () => apply([UNKNOWN_AIRSPACE], false));
   };
   const relabel = (units: DisplayUnits): void => {
     comparison?.refresh();
@@ -285,7 +292,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     stopComparing(); wanted = null; held = null; keepHeight(null);
     writer.point({ parent: null });
     dropSpotWait();
-    ease = null; coords = null; elevation = { metres: null, reference: null }; session++;
+    ease = null; coords = null; airspace = null; airspaceRead++; elevation = { metres: null, reference: null }; session++;
     syncSite(notify);
     options.timeline()?.setHighlightedDays(null);
     marker.clear(); anchor.clear();
@@ -322,6 +329,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     },
     onRequestFullHorizon: () => view.intent.value.pointHorizon !== 'forecast' ? options.setHorizon('forecast') : undefined,
     onVisibleDaysChange: days => options.timeline()?.setHighlightedDays(days),
+    onLoadFailed: () => options.hint?.("Couldn't load: try again"),
     compare: compareView,
     previous: options.previous,
     publish: {
@@ -332,7 +340,10 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         nextPush = true;
         const hadCard = view.point.value.open;
         const changedPoint = !again && !samePoint(coords, point);
-        if (changedPoint) session++;
+        if (changedPoint) {
+          session++;
+          if (airspace && !samePoint(airspace.at, point)) airspace = null;
+        }
         ease = again ? null : { point, settled: false };
         coords = point;
         writer.point({ parent: api ? { api, point } : null });
@@ -342,7 +353,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (again?.comparing) comparing = true; else stopComparing();
         if (!again) wanted = null;
         held = null;
-        writer.point({ open: true, at: point, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView(), ...(changedPoint ? { elevationM: null, elevationModel: false } : {}) });
+        writer.point({ open: true, at: point, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView(), ...(changedPoint ? { elevationM: null, elevationModel: false, ...(!airspace ? { airspaceNearby: false } : {}) } : {}) });
         pinClock();
         const pushed = Boolean(options.viewChanged?.(push ? 'push' : 'replace'));
         if (!again) {
@@ -479,7 +490,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     expandedPushed: () => expandedPushed,
     fullPushed: () => fullPushed,
     setFullPushed: pushed => { fullPushed = pushed; },
-    at: () => coords && view.point.value.open ? { ...coords, ...(site ? { name: site } : {}) } : null,
+    at: () => coords && view.point.value.open ? { ...coords, ...(site ? { name: site } : {}), ...(spot?.altitude !== undefined ? { altitude: spot.altitude } : {}) } : null,
     syncPosition() { marker.sync(); anchor.sync(); },
     open, shownAs,
     activeView: () => comparing ? 'models' : (wanted ?? activeChart),

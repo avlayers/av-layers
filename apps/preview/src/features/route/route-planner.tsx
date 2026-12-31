@@ -11,7 +11,7 @@ import type { Map } from 'maplibre-gl';
 import { barbImage, createRouteEditor, windMarkPlacement } from './route-editor';
 import { RouteForecast } from '@av/client/route/forecast';
 import { MIN_LEG_SPEED_MPS } from '@av/contracts/route-limits';
-import { cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, MIN_SPEED_KMH, MAX_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, pointAlong, unwrapped, type SpeedMode, type Turnpoint } from '@av/client/route/model';
+import { cumulativeM, decodeRoute, distanceAt, etaAt, exactLaunchAltitude, nearestFrame, DEFAULT_SPEED_KMH, MIN_SPEED_KMH, MAX_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, pointAlong, unwrapped, type SpeedMode, type Turnpoint } from '@av/client/route/model';
 import { withRecent } from './route-recent';
 import { departure, flightScore, planFlight, profileStart, readFlight, startHours } from '@av/client/route/hours';
 import { evaluateSensitivity } from '@av/client/route/sensitivity';
@@ -263,13 +263,20 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     schedule.value = null;
   }
 
-  function pushUndo(extra?: Partial<UndoSnapshot>): void {
+  function pushUndo(withTiming = false): void {
+    const currentSchedule = schedule.peek();
     undo.push({
       points: points.peek(),
-      schedule: schedule.peek(),
+      schedule: currentSchedule,
       routeControlled: routeControlled.peek(),
       pick: pick.peek(),
-      ...extra
+      ...(withTiming || currentSchedule ? {
+        speedKmh: speedKmh.peek(),
+        speedMode: speedMode.peek(),
+        xcPolar: xcPolar.peek(),
+        startMs: startMs.peek(),
+        frameId: frame.peek()
+      } : {})
     });
     if (undo.length > STEPS) undo.shift();
     canUndo.value = true;
@@ -318,7 +325,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const reseed = reseedOrigin.value, tp = reseed ?? points.peek()[0];
     if (!tp) return null;
     const ms = reseed ? (msOf(frame.value) ?? departureMs.value) : (departureMs.value ?? msOf(frame.value));
-    return xc.buildSuggestQuery(pinned, tp, ms, xcStart.value, reseed ? zoneFor(reseed) : routeZone.value, runFrames.value, xcPolar.value, controlled.value);
+    const ground = tp.launchAltM ?? exactLaunchAltitude(tp, host.launch);
+    return xc.buildSuggestQuery(pinned, ground === tp.launchAltM ? tp : { ...tp, launchAltM: ground }, ms, xcStart.value, reseed ? zoneFor(reseed) : routeZone.value, runFrames.value, xcPolar.value, controlled.value);
   });
   const queryKey = computed(() => query.value?.key ?? null);
   // Picking one alternative changes the departure. The others still belong to the original search.
@@ -338,13 +346,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       return;
     }
     batch(() => {
-      pushUndo({
-        speedKmh: speedKmh.peek(),
-        speedMode: speedMode.peek(),
-        xcPolar: xcPolar.peek(),
-        startMs: startMs.peek(),
-        frameId: frame.peek()
-      });
+      pushUndo(true);
       speedFor = taskSpeed;
       speedKmh.value = taskSpeed;
       speedMode.value = 'ground';
@@ -394,7 +396,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         routeControlled.value = last.routeControlled;
         pick.value = last.pick;
         if (last.startMs !== undefined) startMs.value = last.startMs;
-        if (last.frameId && (last.startMs !== undefined || last.frameId !== frame.peek())) {
+        if (last.frameId) {
           followedMs = msOf(last.frameId);
           host.selectFrame(last.frameId);
         }
@@ -838,7 +840,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       const cached = estimateCache.get(reqKey);
       if (cached) {
         estimateCache.delete(reqKey); estimateCache.set(reqKey, cached);
-        pick.value = null; settled.value = { key: reqKey, result: cached }; suggesting.value = false;
+        if (pick.peek()?.source !== reqKey && pick.peek()?.applied !== reqKey) pick.value = null;
+        settled.value = { key: reqKey, result: cached }; suggesting.value = false;
         return;
       }
     } else {

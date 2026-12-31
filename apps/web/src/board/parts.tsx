@@ -1,10 +1,7 @@
 /** What the list of launches has on the pane of a phone and beside the map: its rows, and what is above and below them. */
 import { LOADING } from '@av/feed';
+import { dayLabel, dayOf, DAYS, isWide, S, weekDays } from '@av/state';
 import { Button, Toggle } from '@av/ui';
-import { dayLabel } from '../core/clock.ts';
-import { isWide } from '../core/size.ts';
-import { S } from '../core/state.ts';
-import { dayOf, DAYS, weekDays } from '../core/time.ts';
 import { useLoadedRows } from '../parts/loadedRows.ts';
 import { Nothing } from '../parts/Nothing.tsx';
 import { Tabs } from '../parts/Tabs.tsx';
@@ -21,11 +18,11 @@ export function useList(...how: Parameters<typeof useLoadedRows>) {
 const LISTS = [
   { id: 'view', name: 'In view' },
   { id: 'saved', name: 'Saved' }
-];
+] as const;
 const WEEK = `${DAYS} days`;
 export const Names = ({ isSaved }: { readonly isSaved: boolean }) => (
   <div class="board-names">
-    <Tabs of={LISTS} open={isSaved ? 'saved' : 'view'} act="list" />
+    <Tabs of={LISTS} open={isSaved ? 'saved' : 'view'} act={id => `list:${id}`} />
     {/* the wide layout always has seven days */}
     {!isWide() && (
       <Toggle act="list-week" label={WEEK} on={S.week}>

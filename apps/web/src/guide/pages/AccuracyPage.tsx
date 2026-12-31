@@ -1,14 +1,13 @@
 /** The models behind the numbers, and their accuracy. */
-import { daysOf, valueOf } from '@av/feed';
-import { feed } from '../../core/feed.ts';
-import { middle } from '../../core/state.ts';
+import { daysOf } from '@av/feed';
+import { runsAtMiddle } from '@av/state';
 import { Line, Sign, Text } from '../parts.tsx';
 import { ACCURACY, CLOUDY, NOT_FORECAST } from '../words.ts';
 
 const Models = () => (
   <>
     <h2>Models</h2>
-    {(valueOf(feed().runs(middle())) ?? []).map(run => {
+    {runsAtMiddle().map(run => {
       const grid = (
         <b class="guide-number">
           {run.gridKm}

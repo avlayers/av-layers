@@ -87,6 +87,14 @@ export function windAt(hour: WindColumn, z: number): FullWind | null {
   const v = at(levels, 'v', height);
   return u === null || v === null ? null : { u, v, ...polar(u, v) };
 }
+/** Whether the wind at `z` is interpolated between the surface and a single level aloft. */
+export function isSparseWind(hour: WindColumn, z: number): boolean {
+  if (!isNum(hour.u) || !isNum(hour.v)) return false;
+  const levels = column(hour).filter(({ u, v }) => isNum(u) && isNum(v));
+  if (levels.length !== 2) return false;
+  const height = Math.max(z, hour.ground + SURFACE_AGL_M);
+  return height > levels[0]!.z && height < levels[1]!.z;
+}
 /** The strongest known wind between two heights, m/s; null if none is known. */
 export function strongestWind(hour: Hour, from: number, to: number): number | null {
   const ends = [windAt(hour, from), windAt(hour, to)].flatMap(wind => (wind ? [wind.speed] : []));

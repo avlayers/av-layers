@@ -13,6 +13,7 @@ const LINES = [
   'To XCTrack, only on a tap: turnpoints of the route',
   'In shared links: open view, limits',
   'Page views: Cloudflare Web Analytics, without the details in the address',
+  'Errors: app version, browser and error message, without location or address',
   CONTACT
 ];
 const GONE = 'Deletes launches, limits, routes and offline areas, in v1 too';
@@ -22,6 +23,7 @@ function Clear() {
   return (
     <>
       {isAsked && <p>{GONE}</p>}
+      {/* eslint-disable-next-line av/views -- asks again within this page, which no command needs to know */}
       <button class="button" data-wide type="button" onClick={() => ask(!isAsked)}>
         <Icon id={isAsked ? 'undo' : 'trash'} />
         {isAsked ? 'Keep data' : 'Delete all data'}

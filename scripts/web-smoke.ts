@@ -2,11 +2,13 @@
  * `pnpm smoke:web`: v1 and v2 in one built site, as deployed, with the real API and the Alpine test forecast. First with v1 in front, then with
  * v2 in front, then back again.
  */
-import { cp, readFile, rename, symlink } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { cp, readFile, rename, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, BrowserContextOptions, ConsoleMessage, Page } from 'playwright';
 import { buildWorker } from '../apps/preview/vite.config.js';
+import { ANALYTICS_ENV, ANALYTICS_INTEGRITY, ANALYTICS_SCRIPT_SRC } from './analytics.js';
 import { LAUNCH, openBrowser } from './built-site.js';
 import { FIXTURE_BUILD_ARGS, startFixtureStack } from './fixture-stack.js';
 import { AIRSPACE_RELEASE, routeAlpsLand } from './fixtures/alps-land.js';
@@ -33,6 +35,8 @@ function check(isOk: unknown, what: string): void {
 }
 
 /* ---- the site ---- */
+/* Build with analytics enabled so the smoke check verifies page-load-only counting without contacting Cloudflare. */
+process.env[ANALYTICS_ENV] = '1';
 /* The run is nine hours old. Opening the link shows this hour in daylight or the next local noon in the dark. */
 const data = await prepareAlpsData({ frameHours: Array.from({ length: 26 }, (_, i) => i + 8) });
 const web = join(data.root, 'web-dist');
@@ -100,6 +104,8 @@ async function newDevice(options: BrowserContextOptions = PHONE) {
   const context = await browser.newContext(options);
   const received = new Set<string>();
   await routeAlpsLand(context, baseUrl, address => received.add(address));
+  await context.route('https://static.cloudflareinsights.com/**', route => route.abort());
+  await context.route('https://cloudflareinsights.com/**', route => route.abort());
   return { context, received };
 }
 async function until(isReached: () => boolean | Promise<boolean>): Promise<void> {
@@ -286,6 +292,120 @@ async function checkWayBack(name: string, renew: (page: Page) => Promise<unknown
   await context.close();
 }
 
+const BEACON_STUB = `(() => {
+  const script = document.currentScript || document.querySelector('script[data-cf-beacon]');
+  const config = JSON.parse(script?.getAttribute('data-cf-beacon') || '{}');
+  const send = () => navigator.sendBeacon('https://cloudflareinsights.com/cdn-cgi/rum', new Blob([JSON.stringify({ token: config.token })], { type: 'application/json' }));
+  send();
+  if (config.spa !== false) {
+    for (const method of ['pushState', 'replaceState']) {
+      const original = history[method];
+      history[method] = function (...args) { const result = original.apply(this, args); send(); return result; };
+    }
+    window.navigation?.addEventListener('navigate', send);
+  }
+})();`;
+const BEACON_STUB_INTEGRITY = `sha512-${createHash('sha512').update(BEACON_STUB).digest('base64')}`;
+
+async function dragMap(page: Page, count: number): Promise<void> {
+  const box = (await page.locator('canvas.maplibregl-canvas').boundingBox())!;
+  const cx = box.x + box.width * 0.55;
+  const cy = box.y + box.height * 0.45;
+  for (let i = 0; i < count; i++) {
+    const dx = i % 2 === 0 ? 40 : -40;
+    const dy = i % 2 === 0 ? 15 : -15;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + dx, cy + dy, { steps: 3 });
+    await page.mouse.up();
+  }
+}
+
+/** One analytics post per page load; none for drags, launch opens, zooms, or private launch pages. */
+async function checkAnalytics(): Promise<void> {
+  const analyticsSite = join(data.root, 'analytics-front');
+  await cp(trees.v1, analyticsSite, { recursive: true });
+  for (const file of ['index.html', 'v2/index.html']) {
+    const html = await readFile(join(trees.v1, file), 'utf8');
+    check(
+      html.includes(ANALYTICS_SCRIPT_SRC) &&
+        html.includes(ANALYTICS_INTEGRITY) &&
+        /&quot;spa&quot;:false|"spa":false/.test(html),
+      `${file} embeds the pinned Cloudflare analytics script with spa disabled`
+    );
+    await writeFile(join(analyticsSite, file), html.replace(ANALYTICS_INTEGRITY, BEACON_STUB_INTEGRITY));
+  }
+  const launchShell = await readFile(join(trees.v1, 'launches.html'), 'utf8');
+  check(!launchShell.includes('cloudflareinsights.com'), 'launches.html omits the analytics script');
+
+  const next = `${site}.next`;
+  await symlink(analyticsSite, next, 'dir');
+  await rename(next, site);
+
+  const { context } = await newDevice();
+  let posts = 0;
+  await context.route('https://static.cloudflareinsights.com/**', route => {
+    if (route.request().url() !== ANALYTICS_SCRIPT_SRC) return route.fulfill({ status: 404, body: '' });
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/javascript',
+      headers: { 'access-control-allow-origin': '*' },
+      body: BEACON_STUB
+    });
+  });
+  await context.route('https://cloudflareinsights.com/**', route => {
+    if (route.request().method() === 'POST') posts++;
+    return route.fulfill({ status: 204, body: '' });
+  });
+
+  const v2 = await openTab(context, `/v2/?${PLACE}`, V2);
+  await v2.page.locator('canvas.maplibregl-canvas').waitFor();
+  await v2.page.locator(LAUNCH).first().waitFor();
+  await until(() => posts >= 1);
+  check(posts === 1, 'v2 sends one analytics post on load');
+  await dragMap(v2.page, 10);
+  await openLaunch(v2.page);
+  const v2Box = (await v2.page.locator('canvas.maplibregl-canvas').boundingBox())!;
+  await v2.page.mouse.move(v2Box.x + v2Box.width * 0.6, v2Box.y + v2Box.height * 0.5);
+  await v2.page.mouse.wheel(0, -180);
+  await v2.page.waitForTimeout(400);
+  check(
+    posts === 1 && !v2.errors.length,
+    `v2 sends no extra posts after 10 drags, launch open and zoom (${posts}) ${v2.errors.join(' | ')}`
+  );
+  await v2.page.close();
+
+  posts = 0;
+  const v1 = await openTab(context, `/?${PLACE}`, V1);
+  await v1.page.locator('canvas.maplibregl-canvas').waitFor();
+  await until(() => posts >= 1);
+  check(posts === 1, 'v1 sends one analytics post on load');
+  await dragMap(v1.page, 10);
+  const v1Box = (await v1.page.locator('canvas.maplibregl-canvas').boundingBox())!;
+  const zoomIn = v1.page.locator('button[aria-label="Zoom in"]');
+  if (await zoomIn.isVisible()) await zoomIn.click();
+  else {
+    await v1.page.mouse.move(v1Box.x + v1Box.width * 0.5, v1Box.y + v1Box.height * 0.5);
+    await v1.page.mouse.wheel(0, -180);
+  }
+  await v1.page.mouse.click(v1Box.x + v1Box.width * 0.5, v1Box.y + v1Box.height * 0.5);
+  await v1.page.waitForTimeout(400);
+  check(
+    posts === 1 && !v1.errors.length,
+    `v1 sends no extra posts after 10 drags, zoom and map tap (${posts}) ${v1.errors.join(' | ')}`
+  );
+  await v1.page.close();
+
+  posts = 0;
+  const priv = await openTab(context, '/launches/@47.1200,11.3300', '.launches-shell');
+  await priv.page.waitForTimeout(400);
+  check(
+    posts === 0 && !priv.errors.length,
+    `private launch page sends no analytics post (${posts}) ${priv.errors.join(' | ')}`
+  );
+  await context.close();
+}
+
 const browser = await openBrowser();
 try {
   await cp(site, trees.v2, { recursive: true });
@@ -298,6 +418,7 @@ try {
   await context.close();
   await checkWayBack('a pause', leaveAndReturn);
   await checkWayBack('a reload', page => reloadUntil(page, V1));
+  await checkAnalytics();
 } finally {
   await browser.close();
   await stack.close();

@@ -6,7 +6,7 @@ start with the [runbook](runbook.md).
 ## Deployments
 
 - **App:** [windmark.app](https://www.windmark.app/) on Cloudflare Pages
-- **API:** [`/docs`](https://windy-av-api-production.jdorrance.workers.dev/docs) on its
+- **API:** [`/docs`](https://api.windmark.app/docs) on its
   Worker
 - **MCP:** [`mcp.windmark.app`](../apps/mcp/README.md)
 - **Runs:** the [Actions history](https://github.com/avlayers/av-layers/actions)
@@ -62,7 +62,9 @@ Series copies and route inputs stay only for the build of the run, the live one,
 newest of the others.
 
 Until a file lands, its route answers 404. A run that fails, runs out of time, or gives way
-to newer runs leaves files missing, and so can a rollback. Start it again for the build that
+to newer runs leaves files missing, and so can a rollback. `health.yml` warns on any live
+build over 2 h old that lacks its launch file, XC file or series copy, with the command to
+repair it. Start it again for the build that
 is live, or name another with `-f build-id=BUILD_ID`:
 
 ```sh
@@ -98,8 +100,13 @@ To withdraw a run from the history:
 The Open and Closed-circuit reach over the whole model, for every daylight hour and four
 wings, around the newest [airspace](#airspace-data).
 
-The same job writes compact inputs for suggested tasks to `route-weather/v3/` and drains older
-`route-weather/v2/` and `route-weather/v1/` copies during retention. If it reports
+The forecast run writes it in a job of its own while the build publishes, so that it is there
+when the build goes live. Publication never waits for that job and passes if it fails, but the
+run ends with it, and so the other files start no sooner. The job after publication writes what
+is missing, and prunes.
+
+Both jobs also write compact inputs for suggested tasks to `route-weather/v3/`, and the later one
+drains older `route-weather/v2/` and `route-weather/v1/` copies. If a job reports
 `unsupported layout` or `unsupported inputs`, it wrote no copy: check the model's grid,
 horizon, fields and terrain. `AV_ROUTE_WEATHER` lists the models whose copies the API reads,
 `*` for all. Clear it to go back to the slower readers. After a wrong answer, also raise the
@@ -128,17 +135,33 @@ gh workflow run deploy.yml --ref main -f environment=staging
 A push to `main` deploys production, one run at a time. A run that `main` has moved past still
 deploys, unless production already serves its commit or a later one.
 
-1. CI runs. The job fetches [airspace](#airspace-data) and builds both web apps.
+1. CI runs. The job fetches [airspace](#airspace-data), builds both web apps, and copies hashed
+   `/assets/*` files from up to 3 prior live releases into the upload (tracked in root
+   `assets-manifest.json`, capped at the 20,000-file Pages limit) so open and cached pages keep
+   loading across the switch.
 2. If `VITE_SATELLITE_TILES` is set, the [imagery Worker](../apps/tiles/README.md) goes first.
    A failure rolls it back and stops the deploy.
-3. The built app is checked in Chromium against the API that is live.
+3. The built app and the live app are checked in Chromium against the API that is live. If the
+   live app already fails there, the deploy warns and skips the later checks of the old app.
 4. The API deploys and has to serve every model that it served before. After a failed check
    it tries once more, then rolls back.
-5. The live app is checked against the new API.
-6. Pages is promoted and checked. A failure restores Pages, then the API. If Pages cannot be
-   restored, the new API stays.
+5. The live app is checked against the new API when it passed step 3.
+6. The upload is staged to the `prewarm` preview branch and checked (`/`, `/launches`, `/v2/`
+   and every chunk their modules reference) so all content-hashed files exist at the edge before
+   production switches. Pages is then promoted to `main` and checked again while a 1 s poller
+   watches `/` and `/v2/` and their `/assets/*` files through the switch. A failure restores
+   Pages, then the API. If Pages cannot be restored, the new API stays.
 7. The [MCP Worker](../apps/mcp/README.md#deploy) deploys and answers test calls. A failure
    rolls it back where possible and leaves the rest in place.
+
+When the live API is down or the live page has no build marker, run `deploy.yml` manually with
+`-f repair=true` to skip pre-deploy checks against the live API and app while keeping verification
+of the new Worker and Pages.
+
+Production builds add the Cloudflare Web Analytics script (`AV_WEB_ANALYTICS=1`,
+`scripts/analytics.ts`) with `"spa": false` to `/`, `/v2/`, and named launch pages. Keep
+Cloudflare's automatic Web Analytics injection turned off for the `windmark.app` zone in the
+Cloudflare dashboard so each page load counts once.
 
 In production a fault opens an issue for the pusher, and the next good deploy closes it:
 
@@ -190,9 +213,22 @@ A forecast run uploads its receipts:
 The logs of a run share its model, build, run and attempt, in `forecast-stage`,
 `forecast-published` and `forecast-failure`.
 
-`health.yml` checks each model that has `monitoring.environments` against its thresholds. It
-is scheduled hourly, but GitHub starts about four runs a day (December 2026), so start it for
-a current answer.
+`health.yml` checks each model that has `monitoring.environments` against its thresholds,
+probes MCP, and opens `/` (with `/launches`) and `/v2/` in a browser against the live API. The
+browser check catches a page that fails to start, cannot read the API, or draws no time bar; it
+leaves WebGL canvas pixels unchecked and retries once before failing. Pass `-f origin=URL` on a
+manual run to check another origin without opening or closing production issues.
+
+In production a red health run opens or comments on one issue via `scripts/track-issue.sh` and
+closes it on the next full green run:
+
+| Issue | Fault |
+| --- | --- |
+| `fix(api-ops): production check failing` | The public site check or API serving check failed |
+| `fix(api-ops): forecast model stale` | One or more enrolled models exceeded freshness or horizon limits |
+
+`health.yml` keeps an hourly cron schedule as a fallback (GitHub starts about four runs a day,
+December 2026); start it manually for a current answer.
 
 ## Forecast archive
 
@@ -202,12 +238,12 @@ own, in the [archive format](data.md#historical-archive-format-windy-av-archive)
 which GitHub often skips.
 
 Each run records new publications, then archives builds within 35 min, those closest to
-expiry first. `summary.json` lists the builds it put off or lost. Days are compacted by the
-hourly runs that start during 06 or 18 UTC, and a missed day waits for the next. To repeat one:
+expiry first. `summary.json` lists the builds it put off or lost.
+
+To run it by hand:
 
 ```sh
-gh workflow run forecast-archive.yml --ref main -f environment=production \
-  -f models=gfs -f compact-date=2026-12-14
+gh workflow run forecast-archive.yml --ref main -f environment=production -f models=gfs
 ```
 
 `-f extract-profiles=true` also keeps native profiles.
@@ -227,12 +263,16 @@ release it shows: v1 in `RIDGE_BUILD` and `RIDGE_DETAIL_BUILD`, v2 in `RELEASE` 
 ## Airspace data
 
 `airspace.yml` rebuilds the [tiles](../apps/preview/src/features/airspace/README.md) every
-Monday into a draft release. From 2027-01-13 it publishes them itself. If it stops because
+Monday into a draft release. From 2027-01-04 it publishes them itself. If it stops because
 airspace shrank, review the loss, then run it with `-f accept-shrink=true`.
 
 Publishing a release starts a deploy. A deploy serves the newest release that passes its
-checks and is in the current tile format, and keeps a second one for open tabs. It fails when
-none qualifies, so publish a release in the new format before you deploy a change of format.
+checks in the current tile format, keeps a second one staged, and writes 302 rules in
+`_redirects` from earlier published releases in the same format to the current one. The build
+also writes 302 rules from prior compatible launch catalogue versions recorded by `pnpm sites:build`
+in `packages/client/src/site-version.ts` (clear `SITE_PRIOR_VERSIONS` on a format break). The
+deploy fails if no airspace release qualifies, or if `_redirects` passes Cloudflare Pages' 100
+dynamic-rule limit. Publish a release in the new format before deploying a change of format.
 
 ## Set up an environment
 
@@ -258,6 +298,7 @@ pnpm exec wrangler r2 bucket dev-url disable windy-av-layer-staging
 pnpm exec wrangler r2 bucket lock add windy-av-layer-staging forecast-builds builds/ --retention-days 2
 pnpm exec wrangler r2 bucket lifecycle add windy-av-layer-staging forecast-build-expiry builds/ --expire-days 3
 pnpm exec wrangler r2 bucket lifecycle add windy-av-layer-staging terrain-checkpoint-expiry terrain/checkpoints/ --expire-days 7
+pnpm exec wrangler r2 bucket lifecycle add windy-av-layer-staging publication-probe-expiry publication-probes/ --expire-days 1
 pnpm exec wrangler r2 bucket create windy-av-archive-staging
 pnpm exec wrangler r2 bucket dev-url disable windy-av-archive-staging
 pnpm exec wrangler pages project create windy-av-preview-staging --production-branch main
@@ -271,7 +312,7 @@ which needs the API's reader.
 ## Retire compatibility code
 
 ```sh
-pnpm release:matrix --api https://windy-av-api-production.jdorrance.workers.dev
+pnpm release:matrix --api https://api.windmark.app
 ```
 
 Run it from the candidate revision against staging and production. It lists each branch that

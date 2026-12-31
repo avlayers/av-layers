@@ -1,11 +1,7 @@
 /** The windgram against forecasts with known values. */
 import { describe, expect, it } from 'vitest';
 import { IMPERIAL, kmh, METRIC } from '@av/pilot';
-import { endScrub, scrubTo, startScrub } from '../src/core/clockwork.ts';
-import { beat } from '../src/core/frames.ts';
-import { act } from '../src/core/run.ts';
-import { S } from '../src/core/state.ts';
-import { firstHour, lastHour, setDayHours } from '../src/core/time.ts';
+import { act, beat, endScrub, firstHour, lastHour, S, scrubTo, setDayHours, startScrub } from '@av/state';
 import { axis } from '../src/paint/sky/axis.ts';
 import { cameraAt, stripAt } from '../src/paint/sky/camera.ts';
 import { sky } from '../src/paint/sky/index.ts';

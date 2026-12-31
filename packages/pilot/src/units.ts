@@ -1,5 +1,10 @@
 /** Numbers in the units of the pilot. Every quantity has its own unit. */
-import { FAHRENHEIT_PER_CELSIUS, FREEZING_F, METRES_PER_MILE as MILE } from '@av/contracts/units';
+import {
+  FAHRENHEIT_PER_CELSIUS,
+  FREEZING_F,
+  METRES_PER_MILE as MILE,
+  WIND_ROUNDING_EPSILON
+} from '@av/contracts/units';
 import { FOOT, KMH } from '@av/air/math';
 
 /** The units to choose from for each quantity: those of v1, so no knots. */
@@ -89,6 +94,8 @@ export function formatter(units: Units) {
   const [windStep, climbStep] = [WIND_STEP[units.wind], CLIMB_STEP[units.climb]];
   const stepped = (value: number, step: number): string => (step < 1 ? value.toFixed(1) : String(to(value, step)));
   const wind = (ms: number): string => stepped(ms * PER_MS[units.wind], windStep);
+  const gust = (ms: number): string =>
+    stepped(Math.ceil((ms * PER_MS[units.wind]) / windStep - WIND_ROUNDING_EPSILON) * windStep, windStep);
   const climb = (ms: number): string => stepped(ms * CLIMB_PER_MS[units.climb], climbStep);
   const { factor: perDegree, offset: atZero } = DEGREES[units.temp];
   const degrees = (c: number): string => `${Math.round(c * perDegree + atZero)}°`;
@@ -131,6 +138,8 @@ export function formatter(units: Units) {
     /** Heights above a tow field for an axis, m. */
     lowTicks: LOW_HEIGHTS[units.height].map(value => (feet ? value / FT : value)),
     wind,
+    /** Rounded up like `displayedGustSpeed`, so it never reads below the forecast one. */
+    gust,
     climb,
     climbRate: (ms: number): string => `${climb(ms)} ${units.climb}`,
     /** The mean motion of the air over a wide area: one digit below 1 m/s, and steps of 1 below 20 ft/min. */

@@ -13,6 +13,18 @@ export interface Turnpoint {
   readonly launchAltM?: number;
 }
 
+/** Maximum horizontal distance (m) for a turnpoint to match a catalog launch as that exact launch (covers 1e-5° route encoding). */
+const EXACT_LAUNCH_M = 2;
+
+export type LaunchLookup = (at: { lat: number; lon: number }, radiusM: number) => { readonly lat: number; readonly lon: number; readonly altitude?: number } | null;
+
+/** Catalog altitude (m MSL) only when `point` coincides with a launch within `EXACT_LAUNCH_M`. */
+export function exactLaunchAltitude(point: Pick<Turnpoint, 'lat' | 'lon'>, launch?: LaunchLookup): number | undefined {
+  const site = launch?.(point, EXACT_LAUNCH_M);
+  if (!site || !Number.isFinite(site.altitude)) return undefined;
+  return distanceM(point, site) <= EXACT_LAUNCH_M ? site.altitude : undefined;
+}
+
 export const TASK_FORMATS = ['xctsk', 'cup', 'gpx', 'kml'] as const;
 export type TaskFormat = typeof TASK_FORMATS[number];
 

@@ -7,7 +7,7 @@ const vars = (env: { vars?: Partial<CapVars> }) => ({ ...wrangler.vars, ...env.v
 describe('config', () => {
   it('accepts every environment wrangler.json deploys', () => {
     for (const env of [wrangler, wrangler.env.staging, wrangler.env.production]) expect(config(vars(env))).not.toBeNull();
-    expect(config(vars(wrangler.env.production))).toMatchObject({ caps: { month: 4_500_000, day: 300_000 }, appOrigin: 'https://www.windmark.app' });
+    expect(config(vars(wrangler.env.production))).toMatchObject({ caps: { month: 7_000_000, day: 300_000 }, appOrigin: 'https://www.windmark.app' });
   });
 
   it('keeps each environment inside the owner\'s $20 a month (README spend cap)', () => {

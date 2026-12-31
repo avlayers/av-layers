@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PRODUCTS } from '@av/contracts/models';
 import { VISIBILITY_MODELS } from '@av/contracts/model-options';
-import { createWholeDomainDescriptors, descriptorSchema, manifestV5Schema,
+import { createWholeDomainDescriptors, descriptorSchema, manifestV5Schema, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_PACK_FORMAT, SAMPLE_BLOCK_SIZE,
   projectClientManifest, weatherFieldDefinition, weatherFieldDefinitionSchema, WEATHER_LAYER_IDS, acceptDirectScalar, DIRECT_SCALAR_BOUNDARY } from './index.js';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import contract from '../schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
@@ -146,5 +146,81 @@ describe('client manifest projection', () => {
     fine.samples.channelCount = 999999;
     fine.samples.shards[0]!.bytes = -1;
     expect(() => projectClientManifest(dimensions.manifest)).toThrow('Unsupported contract');
+  });
+
+  function withoutStorageShards(source: Record<string, unknown>) {
+    const copy = structuredClone(source) as {
+      surfaces: Array<{
+        samples: { shards?: Array<{ group: number; firstFrame: number; frameCount: number }>; groups?: Array<{ firstFrame: number; frameCount: number }> };
+        profiles?: { groups: Array<{ firstFrame: number; frameCount: number; shards?: unknown }> };
+      }>;
+    };
+    for (const surface of copy.surfaces) {
+      const seen = new Set<number>();
+      surface.samples.groups = [];
+      for (const shard of surface.samples.shards ?? []) {
+        if (seen.has(shard.group)) continue;
+        seen.add(shard.group);
+        surface.samples.groups.push({ firstFrame: shard.firstFrame, frameCount: shard.frameCount });
+      }
+      delete surface.samples.shards;
+      if (surface.profiles) {
+        surface.profiles.groups = surface.profiles.groups.map(({ firstFrame, frameCount }) => ({ firstFrame, frameCount }));
+      }
+    }
+    return copy;
+  }
+
+  it('accepts a manifest without storage shards, including with an appended unknown scalar', () => {
+    const base = structuredClone(fixtureManifestV5({ layers: ['usable-lift-msl', 'usable-lift-agl', 'precip-rate'] })) as unknown as Record<string, unknown>;
+    const native = (base.surfaces as Array<Record<string, unknown>>).find(s => s.kind === 'native')!;
+    const samples = native.samples as { coverageHash: string; blockCount: number; storedCells: number };
+    const frames = (base.frames as unknown[]).length;
+    const recordBytes = PROFILE_HEADER_BYTES + 4 * PROFILE_LEVEL_BYTES;
+    native.profiles = {
+      format: PROFILE_PACK_FORMAT, blockSize: SAMPLE_BLOCK_SIZE, levelCount: 4, recordBytes,
+      coverageHash: samples.coverageHash, blockCount: samples.blockCount, storedCells: samples.storedCells,
+      groups: [{
+        firstFrame: 0, frameCount: frames,
+        shards: [{
+          firstBlock: 0, blockCount: samples.blockCount, storedCells: samples.storedCells,
+          bytes: samples.storedCells * frames * recordBytes,
+          key: `builds/${base.model}/${base.buildId}/surfaces/${native.id}/profiles/g0-b0.bin`, sha256: 'a'.repeat(64)
+        }]
+      }]
+    };
+    (base.tool as Record<string, unknown>).profileDewpointReference = 'liquid-vapor-pressure';
+
+    const longProjected = projectClientManifest(base);
+    const short = withoutStorageShards(base);
+    expect(manifestV5Schema.safeParse(short).success).toBe(false);
+    const shortProjected = projectClientManifest(short);
+    expect(shortProjected.manifest.layers).toEqual(longProjected.manifest.layers);
+    const shortNative = shortProjected.manifest.surfaces.find(s => s.kind === 'native')!;
+    expect('groups' in shortNative.samples && shortNative.samples.groups).toEqual([{ firstFrame: 0, frameCount: frames }]);
+    expect('shards' in shortNative.samples).toBe(false);
+    expect(shortNative.profiles?.levelCount).toBe(4);
+    expect(shortNative.profiles?.groups).toEqual([{ firstFrame: 0, frameCount: frames }]);
+
+    const { manifest: extraLong, id, methodId } = withExtra('suffix');
+    const extraShort = withoutStorageShards(extraLong as unknown as Record<string, unknown>);
+    const projectedExtra = projectClientManifest(extraShort);
+    expect(projectedExtra.manifest.layers).toEqual(['usable-lift-msl', 'usable-lift-agl', 'precip-rate']);
+    expect(projectedExtra.manifest.descriptors.layers[id]).toBeUndefined();
+    expect(projectedExtra.manifest.descriptors.methods[methodId]).toBeUndefined();
+    expect(projectedExtra.extraScalars.map(field => field.id)).toEqual([id]);
+    expect(projectedExtra.publication?.method.id).toContain(methodId);
+
+    const badGap = structuredClone(short);
+    badGap.surfaces[0]!.samples.groups = [{ firstFrame: 1, frameCount: frames }];
+    expect(() => projectClientManifest(badGap)).toThrow('latest response does not match contract schema');
+
+    const both = structuredClone(short);
+    both.surfaces[0]!.samples.shards = (base.surfaces as Array<{ samples: { shards: Array<{ group: number; firstFrame: number; frameCount: number }> } }>)[0]!.samples.shards;
+    expect(() => projectClientManifest(both)).toThrow('latest response does not match contract schema');
+
+    const badExtraChannels = structuredClone(extraShort);
+    (badExtraChannels.surfaces[0]!.samples as unknown as { channelCount: number }).channelCount = 999999;
+    expect(() => projectClientManifest(badExtraChannels)).toThrow('Unsupported contract');
   });
 });

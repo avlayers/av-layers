@@ -5,7 +5,7 @@ import type { OverlayState } from '../../channels/overlay-state';
 it('stacks the toasts in order, the fixture notice first', () => {
   const notices = { horizon: '', hint: 'Press ?', places: 'Places · unsaved', newRun: 'New run', error: 'Failed' };
   const toasts = toastList(notices as never, '', { message: 'Locating', detail: 'GPS', busy: true }, true);
-  expect(toasts.map(toast => toast.id ?? toast.text)).toEqual(['Synthetic fixture data', 'horizon-notice', 'shortcut-hint', 'places-status', 'location-status', 'new-run', 'tile-error', 'basemap-down', 'error']);
+  expect(toasts.map(toast => toast.id ?? toast.text)).toEqual(['Synthetic fixture data', 'horizon-notice', 'shortcut-hint', 'places-status', 'location-status', 'new-run', 'gpu-lost', 'tile-error', 'basemap-down', 'error']);
   expect(toasts.find(toast => toast.id === 'shortcut-hint')).toEqual({ id: 'shortcut-hint', tone: 'info', text: 'Press ?' });
   expect(toastList({ ...notices, hintTone: 'warn' } as never, '', { message: '', detail: '', busy: false }, false).find(toast => toast.id === 'shortcut-hint')).toEqual({ id: 'shortcut-hint', tone: 'warn', text: 'Press ?' });
   expect(toasts.find(toast => toast.id === 'places-status')).toMatchObject({ tone: 'warn', text: 'Places · unsaved' });
@@ -28,6 +28,7 @@ it('stacks the toasts in order, the fixture notice first', () => {
   const link = { href: '/launches', label: 'Launches' };
   expect(toastList({ ...notices, error: 'Map needs WebGL2', errorLink: link } as never, '', { message: '', detail: '', busy: false }, false).find(toast => toast.id === 'error')?.link).toEqual(link);
   expect(toastList({ ...notices, error: '', errorLink: link } as never, '', { message: '', detail: '', busy: false }, false).find(toast => toast.id === 'error')?.link).toBeUndefined();
+  expect(toastList({ ...notices, gpuLost: true } as never, '', { message: '', detail: '', busy: false }, false).find(toast => toast.id === 'gpu-lost')).toEqual({ id: 'gpu-lost', tone: 'warn', text: 'Map display reset', reload: true });
 });
 
 describe('overlayNotices', () => {

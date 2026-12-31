@@ -12,8 +12,8 @@ import {
   type ValueGrid
 } from '@av/map';
 import { perObject } from '@av/air/cache';
+import { S } from '@av/state';
 import { drawn, type MapStyle } from '@av/tokens';
-import { S } from '../core/state.ts';
 import { sampleStep } from './fields.ts';
 
 const RAD = Math.PI / 180;

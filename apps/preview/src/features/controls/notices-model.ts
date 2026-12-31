@@ -26,6 +26,8 @@ interface ToastItem {
   readonly title?: string;
   /** The toast offers Update, which adopts the newer run. */
   readonly update?: true;
+  /** The toast offers Reload, which reloads the page after a GPU context loss. */
+  readonly reload?: true;
   /** Optional navigation link rendered alongside the toast text. */
   readonly link?: { readonly href: string; readonly label: string };
 }
@@ -73,6 +75,7 @@ export function overlayStatus(view: View): { frameStatus: string; tileError: str
 
 /** The tile notice alone, without formatting `frameStatus` on every scrub. */
 export function overlayTileError(view: View): string {
+  if (view.notices.value.gpuLost) return '';
   const pendingModel = view.forecast.value.pendingModel, intent = view.intent.value;
   if (!intent.liftVisible || intent.ridge) return pendingModel ? `Loading ${pendingModel}…` : '';
   if (intent.xcDistance) {
@@ -85,7 +88,7 @@ export function overlayTileError(view: View): string {
 }
 
 /** The toast stack under the top bar, in order; `offline` adds the synthetic-data notice first. */
-export function toastList(notices: Pick<View['notices']['value'], 'horizon' | 'hint' | 'hintTone' | 'places' | 'newRun' | 'newRunState' | 'basemapDown' | 'satelliteFailed' | 'error' | 'errorLink'>, tileError: string, location: View['location']['value'], offline: boolean, networkOnline = true): readonly ToastItem[] {
+export function toastList(notices: Pick<View['notices']['value'], 'horizon' | 'hint' | 'hintTone' | 'places' | 'newRun' | 'newRunState' | 'basemapDown' | 'satelliteFailed' | 'gpuLost' | 'error' | 'errorLink'>, tileError: string, location: View['location']['value'], offline: boolean, networkOnline = true): readonly ToastItem[] {
   return [
     ...offline ? [{ tone: 'warn', text: 'Synthetic fixture data' } as const] : [],
     { id: 'horizon-notice', tone: 'info', text: notices.horizon },
@@ -93,6 +96,7 @@ export function toastList(notices: Pick<View['notices']['value'], 'horizon' | 'h
     { id: 'places-status', tone: 'warn', text: notices.places ?? '' },
     { id: 'location-status', tone: location.busy ? 'busy' : 'info', text: location.message, title: location.detail },
     notices.newRunState === 'loading' ? { id: 'new-run', tone: 'busy', text: notices.newRun } : { id: 'new-run', tone: notices.newRunState === 'retry' ? 'warn' : 'info', text: notices.newRun, update: true },
+    { id: 'gpu-lost', tone: 'warn', text: notices.gpuLost ? 'Map display reset' : '', reload: true },
     { id: 'tile-error', tone: 'error', text: tileError },
     // A forecast-tile failure, or the model chip's offline glyph, already says why the map is short.
     { id: 'basemap-down', tone: 'warn', text: !tileError && networkOnline ? (notices.basemapDown ? 'Map tiles unavailable' : notices.satelliteFailed ? 'Satellite tiles unavailable' : '') : '' },

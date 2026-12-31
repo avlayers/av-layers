@@ -23,26 +23,47 @@ import {
   type Spot
 } from '@av/pilot';
 import { clamp, minBy, stepped } from '@av/air/math';
-import { feed } from '../core/feed.ts';
-import { stableOrigin } from '../core/forecast.ts';
-import { format } from '../core/format.ts';
-import { closeRelief, hasRouteBelow } from '../core/navigation.ts';
-import { isSamePlace, launchOfTurnpoint } from '../core/placeat.ts';
-import { isSameLine, keepRoute, keptRoute, openRoute, selectTurn, showLine } from '../core/routes.ts';
-import { act, beforeDraw, define, named, positionIn, toast } from '../core/run.ts';
-import { isWide } from '../core/size.ts';
 import {
+  act,
   assign,
-  NO_SCHEDULE,
+  beforeDraw,
+  closeRelief,
+  define,
+  feed,
+  format,
+  hasRouteBelow,
+  isInView,
+  isMapMoving,
+  isOnline,
+  isSameLine,
+  isSamePlace,
+  isWide,
+  keepRoute,
+  keptRoute,
+  launchOfTurnpoint,
   middle,
+  named,
+  NO_SCHEDULE,
+  openRoute,
   ownSpeed,
+  placeText,
+  positionIn,
+  render,
   ROUTE_PAGES,
   S,
+  selectTurn,
+  showLine,
+  stableOrigin,
+  timeOf,
+  toast,
+  viewBox,
+  viewScale,
+  wholeBox,
   type Extent,
   type RouteStep,
   type SavedRoute
-} from '../core/state.ts';
-import { isInView, isMapMoving, viewBox, viewScale, wholeBox } from '../core/view.ts';
+} from '@av/state';
+import { DIAL_PX, inSteps, slider } from '../dom/touch.ts';
 import { flyTo, inSight, isFlying } from '../map/camera.ts';
 import { launchesInView, readLaunches } from '../map/launches.ts';
 import { nameOfLine } from '../map/near.ts';
@@ -125,7 +146,7 @@ export type NamedStanding = Standing & { readonly name?: string; readonly isTow?
 let heldOrigin: NamedStanding | null = null;
 
 export function xcOrigin(): readonly [NamedStanding | null, boolean] {
-  if (!feed().online) return [null, false];
+  if (!isOnline()) return [null, false];
   const inView = inViewRoute();
   const src = xcSpot();
   if (!inView && isMapMoving()) {
@@ -263,11 +284,17 @@ export function addPlace(at: Pos): void {
 
 /* ---- the selected place ---- */
 export const hasSelection = (): boolean => S.route.selected !== null || S.route.along !== null;
+/** Ends the selection for a step back. False if there is none. */
+export function deselect(): boolean {
+  if (!hasSelection()) return false;
+  selectTurn(null);
+  return true;
+}
 /** Height of a glide from a place where the height of the wing or of the ground is not known, m above the ground. */
 const UNKNOWN_HEIGHT = 400;
 
 /* ---- the pane ---- */
-export const changeSpeed = (steps: number): void => {
+const changeSpeed = (steps: number): void => {
   S.route.speed = clamp(stepped(detachNow().speed, format().turns.wind, steps), ...ROUTE_SPEEDS);
 };
 const savedById = (id: string) => S.routes.find(one => one.id === id);
@@ -374,11 +401,12 @@ define({
   'route-glide'() {
     const place = selectedPlace();
     if (!place) return;
-    const { at, t, z } = place;
+    const { at, z } = place;
+    const t = place.t ?? timeOf('route');
     const base = routeLine([at])[0]!;
     const ground = valueOf(reliefOf(S.route.points))?.at(...at) ?? null;
     const h = z === null || ground === null ? UNKNOWN_HEIGHT : Math.max(0, Math.round(z - ground));
-    act(`glide-from:${base.join()};${h};${t}`);
+    act(`glide-from:${placeText(base)};${h};${t}`);
     flyTo(base, AT_GLIDE);
   },
   /** Moves the wing to a distance from the start, m. */
@@ -387,7 +415,17 @@ define({
   'route-here'() {
     const place = selectedPlace();
     if (!place) return;
-    const { at, t, z } = place;
+    const { at, z } = place;
+    const t = place.t ?? timeOf('route');
     requestPlace(latLon(at), { t, page: 'windgram', ...(z !== null && { aloft: z }) });
   }
+});
+/** A tap changes the kind of the speed, a drag sideways the speed. */
+slider('route-speed', {
+  sideways: true,
+  pullOnly: true,
+  ...inSteps(DIAL_PX, steps => {
+    changeSpeed(steps);
+    render();
+  })
 });

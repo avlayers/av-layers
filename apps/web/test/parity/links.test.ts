@@ -2,11 +2,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clockAt } from '@av/feed';
 import { distance, GLIDE_RANGES, IMPERIAL, kmh, METRIC, toKmh, WING_RANGES, xy, type Units } from '@av/pilot';
+import { glideWing, NEW_GLIDE, reset, S } from '@av/state';
+import { readLink, writeLink } from '@av/state/link';
 import { GLIDE_DEFAULT_POLAR, GLIDE_POLAR_RANGES } from '@av/versions';
 import { encodeRoute } from '../../../../packages/client/src/route/model.ts';
 import { previewQuery, previewUrl } from '../../../preview/src/features/navigation/url-state';
-import { readLink, writeLink } from '../../src/core/link/index.ts';
-import { glideWing, NEW_GLIDE, reset, S } from '../../src/core/state.ts';
 import { follow } from '../../src/places/follow.ts';
 
 const clock = clockAt('Europe/Vienna', Date.UTC(2026, 7, 13, 8));

@@ -14,9 +14,9 @@ of stylesheets for months.
 
 - v2 is a separate app, [apps/web](../../apps/web/README.md), on new packages.
   v1 adds the switch in Settings and honours data deletion from a v2 tab.
-  Imports go in one direction: `air` → `pilot` → `feed` → `tokens` → `sky` →
-  `map`, `ui` → `web`. `air`, `pilot` and `feed` hold no design, so another
-  front end can use them.
+  Imports go in one direction: `air` → `pilot` → `feed` → `state` → `tokens` →
+  `sky` → `map`, `ui` → `web`. `air`, `pilot`, `feed` and `state` hold no design,
+  so another front end can use them.
 - One Pages deployment contains both apps. `FRONT` selects the one at `/`; the
   other is at `/v1/` or `/v2/`. [The swap](../swap.md) has the steps.
 - Both apps use the same API, launch files, airspace release, link format and
@@ -26,8 +26,8 @@ of stylesheets for months.
   `GapId`, and the screen shows their place as empty.
 - [@av/tokens](../../packages/tokens/README.md) has all colours, sizes and
   fonts. Stylesheets set the look; TypeScript sets geometry, class names and
-  data. Lint rules enforce both, the order of imports, functions below 80 lines
-  and one declaration per line. Prettier formats v2 and its packages.
+  data. Lint rules enforce both, the order of imports, views that only
+  draw, functions below 80 lines and one declaration per line. Prettier formats v2 and its packages.
 - MapLibre draws the land and Preact the page. Four parts are custom:
   - `Stage` draws layers, wind and marks on canvases above the land, so a change
     of the map theme does not redraw them.

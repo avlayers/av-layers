@@ -1,11 +1,19 @@
 /** Commands of the V2 3D view (`@av/route3d`). */
-import type { View } from '@av/map';
-import { render } from '../core/frames.ts';
-import { closeRelief, putOverPanes } from '../core/navigation.ts';
-import { act, define } from '../core/run.ts';
-import { assign, isIn3d, S } from '../core/state.ts';
+import type { View } from '@av/pilot';
+import { act, assign, closeRelief, define, isIn3d, placeText, putOverPanes, render, S } from '@av/state';
+import type { Route3DBasemap, Route3DCameraMode, Route3DQuality } from '@av/route3d/contract';
 import { showAgain } from '../map/camera.ts';
 import { followNow, hasMoved, middleNow, returnFocus, route3dController, startOver } from './bridge.ts';
+import {
+  cycleReliefSpeed,
+  pickReliefAnchor,
+  pickReliefMode,
+  setReliefBasemap,
+  setReliefQuality,
+  toggleReliefLift,
+  toggleReliefMenu,
+  toggleReliefPlay
+} from './route3d-host.ts';
 
 /** The section of the flat map before entering the 3D view. */
 let section: View | null = null;
@@ -66,5 +74,13 @@ define({
     route3dController()?.stepCamera(dx, dy);
   },
   /** A tap on the place in the middle. */
-  'relief-tap': () => act(`tap:${middleNow().join()}`)
+  'relief-tap': () => act(`tap:${placeText(middleNow())}`),
+  'relief-play': toggleReliefPlay,
+  'relief-speed': cycleReliefSpeed,
+  'relief-mode': mode => pickReliefMode(mode as Route3DCameraMode),
+  'relief-anchor': pickReliefAnchor,
+  'relief-menu': toggleReliefMenu,
+  'relief-lift': toggleReliefLift,
+  'relief-basemap': next => setReliefBasemap(next as Route3DBasemap),
+  'relief-quality': next => setReliefQuality(next as Route3DQuality)
 });

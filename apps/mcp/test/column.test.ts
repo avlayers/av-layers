@@ -134,8 +134,9 @@ describe('column arguments', () => {
     const response = await handler.fetch(new Request('https://mcp.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'column', arguments: { ...place, model: 'gfs', ...args } } }) }));
     const text = await response.text(), body = response.headers.get('content-type')?.includes('text/event-stream') ? /^data: (.*)$/m.exec(text)![1]! : text;
-    return (JSON.parse(body) as { result: { isError?: boolean; content: { text: string }[]; structuredContent?: Record<string, unknown> } }).result;
+    return (JSON.parse(body) as { result: { isError?: boolean; content: { text: string }[] } }).result;
   };
+  const answer = async (args: object) => JSON.parse((await call(args)).content[0]!.text) as Record<string, unknown>;
 
   it('asks for an offset at a skipped or repeated local hour', async () => {
     for (const time of ['2026-03-08T02:30', '2026-11-01T01:30']) {
@@ -148,9 +149,9 @@ describe('column arguments', () => {
   it('preserves the requested instant before selecting an hourly frame', async () => {
     const ny = { lat: 40.7, lon: -74 };
     for (const time of ['2026-11-02T01:30:45.125', '2026-11-02T01:30:45.125-05:00', '2026-11-02T06:30:45.125Z', '2026-11-02T12:15:45.125+05:45']) {
-      expect((await call({ ...ny, time })).structuredContent).toMatchObject({ requested_utc: '2026-11-02T06:30:45.125Z' });
+      expect(await answer({ ...ny, time })).toMatchObject({ requested_utc: '2026-11-02T06:30:45.125Z' });
     }
-    expect((await call({ ...ny, time: '2026-11-01T01:30-05:00' })).structuredContent).toMatchObject({ requested_utc: '2026-11-01T06:30:00.000Z' });
+    expect(await answer({ ...ny, time: '2026-11-01T01:30-05:00' })).toMatchObject({ requested_utc: '2026-11-01T06:30:00.000Z' });
   });
 
   it('refuses levels with a date, both or neither of time and date, over 18 hours, and unknown arguments', async () => {
@@ -165,9 +166,10 @@ describe('column arguments', () => {
   it('keeps explicit zeros through the answer\'s empty-field stripping', async () => {
     const result = await call({ date: '2026-10-30' });
     expect(result.isError).toBeFalsy();
-    const hours = result.structuredContent!.hours as Record<string, unknown>[];
+    const body = JSON.parse(result.content[0]!.text) as Record<string, unknown>;
+    const hours = body.hours as Record<string, unknown>[];
     expect(hours[0]).toMatchObject({ inversions: 0 });
-    expect(result.structuredContent).toMatchObject({ inversion_breaks: 0 });
+    expect(body).toMatchObject({ inversion_breaks: 0 });
     expect(result.content[0]!.text.length).toBeLessThan(4000);
   });
 });

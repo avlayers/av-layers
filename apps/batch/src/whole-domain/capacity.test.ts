@@ -77,6 +77,17 @@ describe('forecastShardGroups', () => {
     expect(groups.flat()).toEqual(product.frameHours);
   });
 
+  it('runs ICON New Zealand 72 shards with the same 40-job parallelism as ICON-EU', () => {
+    const product = getProduct('icon')!, iconEu = getProduct('icon-eu')!;
+    const groups = forecastShardGroups(product, product.frameHours);
+    expect(product.execution.shards).toBe(72);
+    expect(product.execution.parallelism).toBe(40);
+    expect(product.execution.parallelism).toBe(iconEu.execution.parallelism);
+    expect(groups).toHaveLength(72);
+    expect(groups.every(group => group.length === 1)).toBe(true);
+    expect(groups.flat()).toEqual(product.frameHours);
+  });
+
   it.each([
     { end: 3, tail: 2, shards: 6, groups: [[1], [2], [3], [6, 9], [12, 15], [18]] },
     { end: 6, tail: 4, shards: 3, groups: [[1, 2], [3, 6], [9, 12, 15, 18]] },

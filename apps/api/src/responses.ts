@@ -19,7 +19,7 @@ interface Responses {
   /** Answers `If-None-Match` with 304. */
   etag: boolean;
 }
-type ProblemStatus = 400 | 404 | 409 | 429 | 500 | 503;
+type ProblemStatus = 400 | 404 | 409 | 413 | 429 | 500 | 503;
 
 const binary = z.string().register(z.globalRegistry, { format: 'binary' });
 const manifest = manifestV5Schema.clone().register(z.globalRegistry, { id: 'PublishedManifest' });
@@ -31,6 +31,7 @@ const responses = (ok: Responses['ok'], problems: Responses['problems'], etag = 
 export const RESPONSES = {
   health: responses(ok(healthSchema), base, false),
   liftFallback: responses({ status: 204, description: 'Fallback report logged' }, [400, 429, 500, 503], false),
+  clientError: responses({ status: 204, description: 'Client error report recorded' }, [400, 413, 429, 500, 503], false),
   catalog: responses(ok(catalogSchema), base),
   latest: responses(ok(z.extend(clientLatestSchema, { manifest: z.optional(manifest) })), model),
   runs: responses(ok(z.object({ model: z.string(), retained: modelPointerSchema.shape.retained })), model),

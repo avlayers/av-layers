@@ -3,22 +3,28 @@ import type { ComponentType } from 'preact';
 import { valueOf } from '@av/feed';
 import { lengthOf, type Flight } from '@av/pilot';
 import { faiOverlay } from '@av/pilot/fai';
-import { Blank, Fab, IconButton, Loading, Sign, Svg } from '@av/ui';
-import { feed } from '../core/feed.ts';
-import { stableOrigin } from '../core/forecast.ts';
-import { format } from '../core/format.ts';
-import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
-import { CLEARANCE, keptRoute, selectTurn } from '../core/routes.ts';
-import { isWide } from '../core/size.ts';
-import { ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
+import {
+  CLEARANCE,
+  format,
+  isOnline,
+  isWide,
+  keptRoute,
+  lazyUntilLoaded,
+  loaded,
+  ROUTE_PAGES,
+  S,
+  stableOrigin,
+  type RoutePage
+} from '@av/state';
+import { Fab, IconButton, Sign, Svg } from '@av/ui';
 import { nameAround, nameOfTurn } from '../map/near.ts';
-import { Head, judged } from '../parts/Head.tsx';
+import { Head, judged, RoughTime } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
 import { NoPicture } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
 import { GOAL_HINT, TapHint } from '../parts/TapHint.tsx';
-import { hasSelection, inViewRoute, xcSpot } from './commands.ts';
+import { deselect, inViewRoute, xcSpot } from './commands.ts';
 import { awaited, landsAt, metresNow, reliefOf, routeNow, verdictAlong, zonesOf } from './flight.ts';
 import { Legs } from './Legs.tsx';
 import './onmap.ts';
@@ -29,6 +35,7 @@ import { Tools } from './Tools.tsx';
 import { WavePage } from './wave/WavePage.tsx';
 import { RouteValues } from './Values.tsx';
 import { asWing } from './wing.ts';
+import { XcWait } from './XcWait.tsx';
 
 interface PageProps {
   /** Null while the ground or the forecast is loading. */
@@ -37,19 +44,8 @@ interface PageProps {
 }
 const xcFinder = lazyUntilLoaded(() => import('./XcFinder.tsx').then(m => m.XcFinder));
 const XcPage = () => {
-  const online = feed().online;
-  const Comp = (xcFinder.value || online) && loaded(xcFinder);
-  return Comp ? (
-    <Comp />
-  ) : (
-    <div class={online ? 'picture-wait' : 'wave-blank'}>
-      {online ? (
-        <Loading label="Finding XC routes" />
-      ) : (
-        <Blank size="tile" icon="nosignal" label="No signal" retry="retry" />
-      )}
-    </div>
-  );
+  const Comp = (xcFinder.value || isOnline()) && loaded(xcFinder);
+  return Comp ? <Comp /> : <XcWait />;
 };
 const PAGES: Readonly<Record<RoutePage, { readonly name: string; readonly Body: ComponentType<PageProps> }>> = {
   legs: { name: 'Legs', Body: ({ flown }) => flown && <Legs flown={flown} /> },
@@ -72,7 +68,7 @@ function Section({
   flown,
   w
 }: {
-  readonly of: Parameters<typeof Tabs>[0]['of'];
+  readonly of: readonly { readonly id: RoutePage; readonly name: string; readonly label?: string }[];
   readonly open: RoutePage | '';
   readonly flown?: Flight | null;
   readonly w?: number;
@@ -80,7 +76,7 @@ function Section({
   const Body = open && PAGES[open].Body;
   return (
     <>
-      <Tabs of={of} open={open} act="route-page" />
+      <Tabs of={of} open={open} act={id => `route-page:${id}`} />
       {Body && (
         <section key={open} class="over">
           <Body flown={flown!} w={w!} />
@@ -149,13 +145,19 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
   const rawM = flown?.metres ?? lengthOf(points);
   const length = distance(rawM);
   const warning = S.route.controlled && CLEARANCE;
-  const details = [
+  const end = flown ? landsAt(flown) : null;
+  const span = flown && (
+    <>
+      {clock(S.t)}–{end === null ? '' : <RoughTime text={clock(end)} rough={flown.rough.at(-1)!} />}
+    </>
+  );
+  const parts = [
     kept && length,
-    ...(flown ? [`${clock(S.t)}–${clock(landsAt(flown))}`, faiScore(faiOverlay(points), rawM, distance)] : []),
+    span,
+    flown && faiScore(faiOverlay(points), rawM, distance),
     !kept && nameOfTurn(stableOrigin(points)!)
-  ]
-    .filter(Boolean)
-    .join(', ');
+  ].filter(Boolean);
+  const details = parts.flatMap((part, i) => (i ? [', ', part] : [part]));
   const more = isOpen ? 'route-page:' : 'route-page:legs';
   const headTitle = kept?.name || length;
   return (
@@ -212,9 +214,5 @@ export const routePane: PaneView = {
   folds: true,
   firstPage: () => (hasLine() ? 'legs' : null),
   undo: 'route-undo',
-  deselect() {
-    if (!hasSelection()) return false;
-    selectTurn(null);
-    return true;
-  }
+  deselect
 };

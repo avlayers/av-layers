@@ -9,7 +9,9 @@ pnpm input:proof --model icon-eu    # reads every configured field at one cell
 
 Each message has to match the configured parameter, level and time window before its
 values count. Winds come back relative to true north, and rain as the rate over the
-last interval of the run.
+last interval of the run. Pinned-cycle admission waits up to 40 min once any host
+answers, falls back to configured mirrors when the primary fails to connect, and fails
+after 3 min when no host answers.
 
 ## ICON-EU and ICON (DWD)
 
@@ -32,5 +34,7 @@ The mesh and mapping are those of ICON. The delivery differs:
 
 - Winds follow the rotated grid until they are turned to true north.
 - The shards of a build share one terrain analysis.
-- Each file gets one try at ECCC's mirror, then retries at the primary host. A
-  session drops a mirror that keeps failing. Receipts always name the primary URL.
+- Each file tries ECCC's mirror once before falling back to the primary host. If the
+  primary has never connected and fails to connect, a usable mirror gets two more
+  tries. A session drops a mirror that keeps failing. Receipts always name the
+  primary URL.

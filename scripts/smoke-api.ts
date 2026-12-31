@@ -3,7 +3,7 @@ import { DEFAULT_PROBE_TIMEOUT_MS, healthSchema, MAX_PROVENANCE_BYTES, maxProfil
 import { WIND_FRAME_LIMIT, parseWindFrame, validateOverviewMode } from '@av/contracts/wind-data';
 import { ApiClient, ApiError, InvalidApiResponseError, type ApiClientMetric, type PinnedBuild } from '@av/client';
 import { decodePackedWindChunk } from '@av/records/wind';
-import { PRODUCTS } from '@av/contracts/models';
+import { PRODUCTS, type Environment } from '@av/contracts/models';
 import pRetry from 'p-retry';
 import * as z from 'zod';
 import { readBoundedBody } from '../apps/batch/src/http-body.js';
@@ -19,6 +19,14 @@ function invariant(condition: unknown, message: string): asserts condition {
 /** Shared by the deployment and hourly probes; abort deadlines remain active while reading. */
 export const readResponseBytes = (response: Response, limit = 1024 * 1024): Promise<Uint8Array> =>
   readBoundedBody(response, limit, reason => new Error(`Response body ${reason}`));
+
+/** Extract the API origin from a built page's `Content-Security-Policy` `connect-src` directive. */
+export function pageApiOrigin(policy: string | null): string | null {
+  const connect = /(?:^|;)\s*connect-src ([^;]*)/.exec(policy ?? '')?.[1].split(/\s+/) ?? [];
+  const origin = connect.find(token => /^https?:\/\//i.test(token));
+  if (!origin) return null;
+  try { return new URL(origin).origin; } catch { return null; }
+}
 
 export interface RetryOptions { retries?: number; delayMs?: number; signal?: AbortSignal }
 export async function retryProbe(label: string, check: () => Promise<void>, options: RetryOptions = {}): Promise<void> {
@@ -75,7 +83,7 @@ type SamplePayload = Awaited<ReturnType<ApiClient['sample']>>;
 
 const SAMPLE_CANDIDATES = [[40.5, 44.5], [50, 10], [39, -98]] as const;
 
-function sampleCandidates(manifest: ManifestV5): Array<readonly [number, number]> {
+function sampleCandidates(manifest: Pick<ManifestV5, 'descriptors'>): Array<readonly [number, number]> {
   const [west, south, east, north] = manifest.descriptors.bounds;
   const candidates: Array<readonly [number, number]> = [[(south + north) / 2, (west + east) / 2], ...SAMPLE_CANDIDATES];
   return candidates.filter(([lat, lon], index) => lat >= south && lat <= north && lon >= west && lon <= east
@@ -190,12 +198,12 @@ export async function probeApi(options: {
   /** `/healthz` retries before the first route; a caller with its own retry loop passes 0 to see each failure. */
   readinessRetries?: number;
   expectedBuild?: Pick<ManifestV5, 'buildId' | 'frames' | 'layers'> & Partial<Pick<ManifestV5, 'mapData'>>; signal?: AbortSignal;
-  fetchImpl?: typeof fetch; now?: () => number; observeManifest?: (manifest: ManifestV5) => void;
+  fetchImpl?: typeof fetch; now?: () => number; observeManifest?: (manifest: PinnedBuild['manifest']) => void;
   observeProbe?: (route: MeasuredRoute, reading: ProbeReading) => void;
   observeClient?: (metric: ApiClientMetric) => void;
   /** A deployment that changes the map-data format meets builds published in the old one until each model's next cycle. */
   allowSupersededMapData?: boolean;
-}): Promise<ManifestV5> {
+}): Promise<PinnedBuild['manifest']> {
   const baseUrl = options.baseUrl.replace(/\/+$/, ''), request = options.fetchImpl ?? fetch;
   const fetchImpl: typeof fetch = options.observeProbe ? async (input, init) => {
     const startedAt = performance.now(), response = await request(input, init);
@@ -364,8 +372,15 @@ export async function verifyPublishedForecast(options: RetryOptions & { baseUrl:
   }
 }
 
+/** `apps/mcp/wrangler.json` routes each environment to its custom domain. */
+const MCP_URLS: Record<Environment, string> = { production: 'https://mcp.windmark.app', staging: 'https://mcp-staging.windmark.app' };
+/** Where the MCP Worker answers. */
+export function mcpOrigin(targetEnv: Environment): string { return MCP_URLS[targetEnv]; }
+
 /** The tools a deployed MCP Worker must list; `apps/mcp/src/server.ts` registers them. */
 const MCP_TOOLS = ['area', 'catalog', 'column', 'compare', 'find', 'point', 'reach', 'resolve', 'route', 'suggest'] as const;
+const MCP_POINT_PROBE = { name: 'point', arguments: { lat: 39, lon: -98, days: 1 } } as const;
+const mcpToolResultSchema = z.object({ isError: z.boolean().optional(), content: z.array(z.object({ text: z.string().optional() })) });
 
 /** One JSON-RPC result from the MCP endpoint, read from a JSON body or the first SSE `data:` line. */
 async function mcpCall(origin: string, method: string, params: Record<string, unknown>, options: { fetchImpl?: typeof fetch; signal?: AbortSignal }): Promise<Record<string, unknown>> {
@@ -382,7 +397,19 @@ async function mcpCall(origin: string, method: string, params: Record<string, un
   return message.data.result;
 }
 
-/** Probe the deployed forecast API and the Pages catalogue through MCP. A spent allowance passes. */
+/** Hourly MCP health probe: /healthz and one point call. A spent allowance fails the check. */
+export async function probeMcp(options: RetryOptions & { origin: string; fetchImpl?: typeof fetch }): Promise<void> {
+  const origin = options.origin.replace(/\/+$/, '');
+  await verifyWorkerReadiness({ url: `${origin}/healthz`, fetchImpl: options.fetchImpl, signal: options.signal, retries: options.retries ?? 2, delayMs: options.delayMs });
+  const result = await mcpCall(origin, 'tools/call', MCP_POINT_PROBE, options);
+  const call = mcpToolResultSchema.parse(result);
+  if (call.isError) {
+    const text = call.content[0]?.text ?? '';
+    throw new Error(text.includes(ALLOWANCE_SPENT) ? `allowance-spent: ${text.slice(0, 200)}` : `point failed: ${text.slice(0, 200)}`);
+  }
+}
+
+/** Probe the deployed forecast API and the Pages catalogue through MCP. A spent allowance passes with a warning. */
 export async function verifyMcpDeployment(options: RetryOptions & { origin: string; expectedDeploymentId: string; fetchImpl?: typeof fetch }): Promise<void> {
   await retryProbe('MCP Worker', async () => {
     const health = await (options.fetchImpl ?? fetch)(new URL('/healthz', options.origin), { cache: 'no-store', signal: probeSignal(options.signal) });
@@ -392,7 +419,7 @@ export async function verifyMcpDeployment(options: RetryOptions & { origin: stri
     const missing = MCP_TOOLS.filter(name => !listed.tools.some(tool => tool.name === name));
     if (missing.length) throw new Error(`tools missing: ${missing.join(', ')}`);
     for (const params of [
-      { name: 'point', arguments: { lat: 39, lon: -98, days: 1 } },
+      MCP_POINT_PROBE,
       { name: 'resolve', arguments: { name: 'Queenstown', country: 'NZ' } },
       // Annecy: launches on record. A run without its launch file still answers.
       { name: 'find', arguments: { lat: 45.9, lon: 6.15, radius_km: 10, days: 1 } },
@@ -400,16 +427,150 @@ export async function verifyMcpDeployment(options: RetryOptions & { origin: stri
       { name: 'reach', arguments: { lat: 39, lon: -98, model: 'gfs' } }
     ]) {
       const result = await mcpCall(options.origin, 'tools/call', params, options);
-      const call = z.object({ isError: z.boolean().optional(), content: z.array(z.object({ text: z.string().optional() })) }).parse(result);
+      const call = mcpToolResultSchema.parse(result);
       if (call.isError) {
         const text = call.content[0]?.text ?? '';
-        if (text.includes(ALLOWANCE_SPENT)) return;
+        if (text.includes(ALLOWANCE_SPENT)) {
+          console.warn(`Deployment warning: MCP ${params.name} refused (${text.slice(0, 200)})`);
+          return;
+        }
         throw new Error(`${params.name} failed: ${text.slice(0, 200)}`);
       }
       if (params.name === 'resolve') {
-        const { candidates } = z.object({ candidates: z.array(z.object({ name: z.string(), kind: z.string() })) }).parse(result.structuredContent);
+        const text = call.content[0]?.text;
+        invariant(typeof text === 'string', 'resolve returned no text');
+        const { candidates } = z.object({ candidates: z.array(z.object({ name: z.string(), kind: z.string() })) }).parse(JSON.parse(text));
         invariant(candidates.some(c => c.kind === 'town' && c.name === 'Queenstown'), 'resolve missed Queenstown');
       }
     }
   }, options);
+}
+
+/** Upper bound for reading a single hashed browser asset (MapLibre bundle is ~1.1 MB). */
+export const MAX_ASSET_BYTES = 8 * 1024 * 1024;
+
+const HTML_ASSET_RE = /\/assets\/([A-Za-z0-9._-]+\.(?:js|css))\b/g;
+const MODULE_ASSET_RE = /(?:from|import)\s*\(?\s*["']\.\/([A-Za-z0-9._-]+\.(?:js|css))["']|["']\/?assets\/([A-Za-z0-9._-]+\.(?:js|css))["']/g;
+
+function extractAssets(text: string, pattern: RegExp): string[] {
+  const found = new Set<string>();
+  for (const match of text.matchAll(pattern)) {
+    const name = match[1] ?? match[2]!;
+    if (!name.includes('..')) found.add(`/assets/${name}`);
+  }
+  return [...found];
+}
+
+/** Unique `/assets/*.{js,css}` paths referenced in an HTML page. */
+export function htmlAssetPaths(html: string): string[] {
+  return extractAssets(html, HTML_ASSET_RE);
+}
+
+/** Unique `/assets/*.{js,css}` paths referenced by a bundled JS module (static imports, dynamic imports, preloads, workers). */
+export function moduleAssetPaths(js: string): string[] {
+  return extractAssets(js, MODULE_ASSET_RE);
+}
+
+export interface PagesAssetFailure {
+  readonly url: string;
+  readonly status: number;
+  readonly page: string;
+  readonly revision: string | null;
+}
+
+export interface PagesWatchResult {
+  readonly polls: number;
+  readonly assetChecks: number;
+  readonly failures: readonly PagesAssetFailure[];
+}
+
+const ASSET_CHECK_CONCURRENCY = 16;
+
+/** Runs `worker` across `items` with at most `concurrency` in flight, stopping dispatch on the first rejection. */
+export async function runPool<T>(items: readonly T[], concurrency: number, worker: (item: T) => Promise<void>): Promise<void> {
+  let index = 0;
+  let failed = false;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (!failed && index < items.length) {
+      const current = items[index++]!;
+      try { await worker(current); }
+      catch (error) { failed = true; throw error; }
+    }
+  });
+  await Promise.all(runners);
+}
+
+/**
+ * Polls each page in `paths` on `origins` every `intervalMs` (default 1 s) until `signal` aborts, requesting every
+ * `/assets/*` file named in the received HTML and recording any missing or HTML-fallback response.
+ */
+export async function watchPagesAssets(options: {
+  origins: readonly string[];
+  paths?: readonly string[];
+  intervalMs?: number;
+  timeoutMs?: number;
+  signal: AbortSignal;
+  fetchImpl?: typeof fetch;
+}): Promise<PagesWatchResult> {
+  const paths = options.paths ?? ['/', '/v2/'];
+  const intervalMs = options.intervalMs ?? 1000;
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const failures: PagesAssetFailure[] = [];
+  let polls = 0;
+  let assetChecks = 0;
+
+  while (!options.signal.aborted) {
+    polls++;
+    for (const origin of options.origins) {
+      for (const path of paths) {
+        if (options.signal.aborted) break;
+        const pageUrl = new URL(path, origin).href;
+        let html: string;
+        try {
+          const response = await fetchImpl(pageUrl, {
+            cache: 'no-store',
+            headers: { accept: 'text/html' },
+            signal: probeSignal(options.signal, timeoutMs)
+          });
+          if (!response.ok) {
+            await response.body?.cancel();
+            failures.push({ url: pageUrl, status: response.status, page: pageUrl, revision: null });
+            continue;
+          }
+          html = new TextDecoder().decode(await readResponseBytes(response));
+        } catch {
+          if (options.signal.aborted) break;
+          failures.push({ url: pageUrl, status: 0, page: pageUrl, revision: null });
+          continue;
+        }
+        const revision = /name="build-deployment" content="([^"]+)"/.exec(html)?.[1] ?? null;
+        const assets = htmlAssetPaths(html);
+        await runPool(assets, ASSET_CHECK_CONCURRENCY, async assetPath => {
+          if (options.signal.aborted) return;
+          const assetUrl = new URL(assetPath, origin).href;
+          assetChecks++;
+          try {
+            const asset = await fetchImpl(assetUrl, {
+              method: 'HEAD',
+              cache: 'no-store',
+              signal: probeSignal(options.signal, timeoutMs)
+            });
+            await asset.body?.cancel();
+            if (!asset.ok || asset.headers.get('content-type')?.includes('text/html')) {
+              failures.push({ url: assetUrl, status: asset.ok ? 404 : asset.status, page: pageUrl, revision });
+            }
+          } catch {
+            if (!options.signal.aborted) {
+              failures.push({ url: assetUrl, status: 0, page: pageUrl, revision });
+            }
+          }
+        });
+      }
+    }
+    if (options.signal.aborted) break;
+    try { await delay(intervalMs, undefined, { signal: options.signal }); }
+    catch { break; }
+  }
+  return { polls, assetChecks, failures };
 }

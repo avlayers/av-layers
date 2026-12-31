@@ -190,6 +190,7 @@ describe('About', () => {
       'Privacy: No cookies · No ad tracking',
       'Location: Saved on device',
       'Visits: Cloudflare Web Analytics',
+      'Errors: Counts, browser and message',
       'Contact: contact@windmark.app'
     ]));
     expect(host.querySelector('.about-sources a[href="mailto:contact@windmark.app"]')).not.toBeNull();

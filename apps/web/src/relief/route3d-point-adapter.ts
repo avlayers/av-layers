@@ -23,17 +23,10 @@ import type {
   Route3DLandmark,
   Route3DSample
 } from '@av/route3d/contract';
-import { knownZones } from '../core/airspace.ts';
-import { assess } from '../core/assessment.ts';
-import { msOf } from '../core/clock.ts';
-import { feed } from '../core/feed.ts';
-import { hourAt } from '../core/forecast.ts';
-import { format } from '../core/format.ts';
-import { S } from '../core/state.ts';
-import { dayHours, dayOf, wholeHour } from '../core/time.ts';
+import { assess, dayHours, dayOf, feed, format, hourAt, knownZones, msOf, S, wholeHour } from '@av/state';
 import { glideNow, lowPlace } from '../glide/model.ts';
+import { reachPaint } from '../glide/reach/index.ts';
 import { linesOf, pictureOf } from '../glide/reach/picture.ts';
-import { reachNow } from '../glide/search.ts';
 import { AROUND, glideStart } from '../glide/start.ts';
 import type { OpenView } from './open.ts';
 import { buildLaunchLandmarks, buildPeakLandmarks, buildV2Theme, toAirspaceZones } from './route3d-adapter.ts';
@@ -65,8 +58,9 @@ function scaleStroke(look: Stroke, cellPx: number): Stroke {
 /** Paints V2's exact glide reach shading, outer shadow, perimeter edge & AGL height contours for 3D terrain draping. */
 function buildGlideGroundOverlay(open: OpenView): Route3DGroundOverlay | null {
   if (open.kind !== 'glide') return null;
-  const map = reachNow();
-  if (!map) return null;
+  const painted = reachPaint();
+  if (!painted) return null;
+  const map = painted.key;
   const unit = S.units.height;
   if (cachedReachMap === map && cachedReachUnit === unit && cachedReachOverlay) return cachedReachOverlay;
 

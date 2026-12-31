@@ -1,21 +1,23 @@
 /** Wind on launch and above, and its change along a tow line. */
-import { checkOf, directionCheck, isWarning, quantity, type CheckId } from '@av/pilot';
+import { checkOf, directionCheck, isWarning, quantity, type CheckId, type Verdict } from '@av/pilot';
 import { RULES, UNKNOWN } from '@av/air';
 import { shapes } from '@av/sky';
 import { rect } from '@av/sky/svg';
-import { format } from '../../core/format.ts';
-import { limitsNow, verdictAtLaunch } from '../../core/limits.ts';
+import { format, limitsNow, verdictAtLaunch, type Assessment } from '@av/state';
 import { barsRow } from './bars.ts';
 import { hourBoxes, hourNumbers, middleOf, verdictAt, type Day, type MakeRow } from './row.ts';
 import { LINE, NOT_KNOWN, signOf, type Value } from './value.ts';
 
 const speed = (ms: number | null | undefined): string => (ms == null ? UNKNOWN : format().wind(ms));
+const gustText = (ms: number | null | undefined): string => (ms == null ? UNKNOWN : format().gust(ms));
 const heightOf = (metres: number): string => quantity('height', metres, format().units).join(' ');
 /** The sign of a warning for the area, which no number of the launch explains; null without one. */
 function warningOf({ here }: Day, ids: readonly CheckId[]): Value | null {
   const check = checkOf(here.call, ids);
   return check?.reason && isWarning(check.verdict) && check.value === undefined ? signOf(check.reason) : null;
 }
+const verdictIn = ({ facts }: Assessment): Verdict =>
+  facts?.wind ? verdictAtLaunch(facts.wind.speed, facts.gust) : 'unknown';
 const withGusts = (text: string, below: string): Value => ({ text, below, said: `${text}, gusts ${below}` });
 /** Height of the arrows above the bars, px. */
 const ARROWS = 16;
@@ -35,8 +37,8 @@ export const windRow: MakeRow = (day, ids) => {
     limit: limitsNow().gust,
     windOf: ({ facts }) =>
       facts?.wind ? { mean: facts.wind.speed, gust: Math.max(facts.gust ?? 0, facts.wind.speed) } : null,
-    verdictOf: ({ mean, gust }) => verdictAtLaunch(mean, gust),
-    textOf: wind => warningOf(day, ids) ?? withGusts(speed(wind?.mean), speed(day.here.facts?.gust))
+    verdictOf: (_, i) => verdictIn(assessments[i]!),
+    textOf: wind => warningOf(day, ids) ?? withGusts(speed(wind?.mean), gustText(day.here.facts?.gust))
   });
   const arrow = (i: number, y: number): string => {
     const wind = winds[i];
@@ -46,15 +48,13 @@ export const windRow: MakeRow = (day, ids) => {
   const arrows = (y: number): string => winds.map((_, i) => arrow(i, y)).join('');
   const base = bars.high - LINE - 2;
   const means = winds.map(wind => wind && speed(wind.speed));
-  const gusts = assessments.map(({ facts }) => (facts?.gust == null ? null : speed(facts.gust)));
+  const gusts = assessments.map(({ facts }) => (facts?.gust == null ? null : gustText(facts.gust)));
   const { value } = bars;
-  const { wind = null, gust = null } = day.here.facts ?? {};
   const numbers = (y: number): string =>
     hourNumbers(day, y + base, means, { value, ids }) +
     hourNumbers(day, y + base + LINE, gusts, { value, ids, isSecond: true });
   /* the sign of a warning for the area has the verdict of its check */
-  const own = wind ? verdictAtLaunch(wind.speed, gust) : 'unknown';
-  const verdict = warningOf(day, ids) ? undefined : own;
+  const verdict = warningOf(day, ids) ? undefined : verdictIn(day.here);
   return { ...bars, base, verdict, draw: y => arrows(y) + bars.draw(y) + numbers(y) };
 };
 /** Only over flat ground, for a tow line through the lowest air. */

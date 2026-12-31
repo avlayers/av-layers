@@ -1,7 +1,6 @@
 import { frameChunkPath, framePackPath, frameSpan } from '@av/contracts/paths';
-import pRetry from 'p-retry';
-import { retryDelayMs, waitForRetry } from './client-retry.ts';
-import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus } from '@av/contracts/format';
+import { retryAttempt, retryDelayMs, waitForRetry } from './client-retry.ts';
+import { isTransientStatus } from '@av/contracts/format';
 import { WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_BYTES, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
 import type { PackedWindChunk } from '@av/records/wind';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
@@ -31,7 +30,7 @@ export const spanStripe = (bytes: number): number => 2 ** Math.floor(Math.log2(M
 const DEMOTED_REQUEST = new Error('Demoted wind request');
 
 class WindTransientError extends Error {
-  constructor(message: string, readonly retryAfterMs = 0) { super(message); this.name = 'WindTransientError'; }
+  constructor(message: string, readonly retryAfterMs = 0, options?: ErrorOptions) { super(message, options); this.name = 'WindTransientError'; }
 }
 
 /** Whether a numeric load failed on the network (offline, 429/502/503/504, timeout, cooldown) and may succeed later. */
@@ -125,10 +124,7 @@ export class WindTransport implements WindOwner {
     let spent = 0;
     for (;;) {
       try {
-        // p-retry gives up at once on a TypeError it does not recognise as a network failure.
-        return await pRetry(() => this.readOnce(url, type, targets, pending).catch((error: unknown) => {
-          throw error instanceof TypeError && !attemptSignal.aborted ? Object.assign(new WindTransientError(error.message), { cause: error }) : error;
-        }), {
+        return await retryAttempt(() => this.readOnce(url, type, targets, pending), {
           retries: Math.max(0, retries - spent), minTimeout, factor: 4, randomize: true, signal: attemptSignal,
           shouldRetry: ({ error }) => transient(error),
           onFailedAttempt: ({ error, retriesLeft }) => {
@@ -142,7 +138,7 @@ export class WindTransport implements WindOwner {
         if (error === DEMOTED_REQUEST) { attemptSignal.throwIfAborted(); continue; }
         // Only a read a foreground owner waits on starts a cooldown: a failed background read (horizon or warm-ahead) must not block the switch to it.
         if (transient(error) && pendingForeground(pending)) this.cache.recordFailure(url);
-        throw error;
+        throw error instanceof TypeError && !attemptSignal.aborted ? new WindTransientError(error.message, 0, { cause: error }) : error;
       }
     }
   }
@@ -309,15 +305,13 @@ export class WindTransport implements WindOwner {
         throw error;
       }
     }
-    const reqCtrl = new AbortController(), timer = setTimeout(() => reqCtrl.abort(new DOMException('Numeric request timed out', 'TimeoutError')), DEFAULT_REQUEST_TIMEOUT_MS);
-    const reqSig = AbortSignal.any([attemptSignal, reqCtrl.signal]);
     let handle: ForecastRequestHandle | undefined;
     let releaseTargets = false;
-    const cancel = () => handle?.cancel(reqSig.reason);
-    reqSig.addEventListener('abort', cancel, { once: true });
+    const cancel = () => handle?.cancel(attemptSignal.reason);
+    attemptSignal.addEventListener('abort', cancel, { once: true });
     try {
-      reqSig.throwIfAborted();
-      const init: RequestInit = { signal: reqSig, redirect: 'error' };
+      attemptSignal.throwIfAborted();
+      const init: RequestInit = { signal: attemptSignal, redirect: 'error' };
       if (this.options.request) {
         handle = this.options.request({ url, kind: type === 'application/json' ? 'json' : 'wind', priority: foreground ? 'foreground' : 'background', preferBackground: this.preferBackground, maxResponseBytes: limit,
           ...(type === 'application/json' ? {} : { exactResponseBytes: limit }),
@@ -325,7 +319,7 @@ export class WindTransport implements WindOwner {
         responseLease = undefined;
         pending.handles.add(handle);
         pending.revoke.set(handle, () => { for (const item of targets) if (item.used === null && item.pending === pending && item.bytes.length) this.cache.unallocate(item); });
-        if (reqSig.aborted) cancel();
+        if (attemptSignal.aborted) cancel();
       }
       const res = await (handle ? handle.response : (this.options.fetchImpl ?? fetch)(url, init));
       if (targets.length > 1 && res.status === 400) { await res.body?.cancel(); return 'unsupported-span'; }
@@ -342,13 +336,13 @@ export class WindTransport implements WindOwner {
       if (!res.body) throw new Error('Numeric response is empty');
       const reader = res.body.getReader();
       let cancellation: Promise<void> | undefined;
-      const abort = () => { cancellation ??= reader.cancel(reqSig.reason).catch(() => {}); };
-      reqSig.addEventListener('abort', abort, { once: true });
-      if (reqSig.aborted) abort();
+      const abort = () => { cancellation ??= reader.cancel(attemptSignal.reason).catch(() => {}); };
+      attemptSignal.addEventListener('abort', abort, { once: true });
+      if (attemptSignal.aborted) abort();
       let used = 0, slot = 0, slotOffset = 0;
       try {
         for (;;) {
-          const next = await reader.read(); reqSig.throwIfAborted();
+          const next = await reader.read(); attemptSignal.throwIfAborted();
           if (next.done) break;
           if (used + next.value.length > limit) throw new Error('Numeric response exceeds budget');
           for (let pos = 0; pos < next.value.length;) {
@@ -358,7 +352,7 @@ export class WindTransport implements WindOwner {
             if (slotOffset === dest.length) { slot++; slotOffset = 0; }
           }
         }
-      } finally { reqSig.removeEventListener('abort', abort); await (cancellation ?? reader.cancel().catch(() => {})); reader.releaseLock(); }
+      } finally { attemptSignal.removeEventListener('abort', abort); await (cancellation ?? reader.cancel().catch(() => {})); reader.releaseLock(); }
       if (declared !== null && identity && used !== Number(declared)) throw new Error('Numeric response length mismatch');
       this.cache.clearFailure(url);
       return used;
@@ -366,7 +360,7 @@ export class WindTransport implements WindOwner {
       releaseTargets = (error === DEMOTED_REQUEST && handle?.started === false) || (error instanceof WindTransientError && error.retryAfterMs > 0);
       throw error;
     } finally {
-      clearTimeout(timer); reqSig.removeEventListener('abort', cancel);
+      attemptSignal.removeEventListener('abort', cancel);
       if (handle) { await handle.settled; pending.handles.delete(handle); pending.revoke.delete(handle); }
       if (releaseTargets) for (const item of targets) if (item.used === null && item.pending === pending && item.bytes.length) this.cache.unallocate(item);
       responseLease?.release();

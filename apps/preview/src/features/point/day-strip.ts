@@ -1,5 +1,5 @@
 import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
-import { assessHour, frameStepMs, timeZoneOffsetMinutesAt, zoneDateKey, type CautionId, type PinnedBuild, type PointHourStars, type PointSeries } from '@av/client';
+import { assessHour, expectedDaylight, frameStepMs, siteDay, timeZoneOffsetMinutesAt, zoneDateKey, type CautionId, type PinnedBuild, type PointHourStars, type PointSeries } from '@av/client';
 import { localTimeFromMs } from '../timeline/day-scale';
 import { hourMarks } from './hazard-items';
 import type { PointHour } from './point-session';
@@ -101,4 +101,69 @@ export function pointHoursFor(series: PointSeries, build: PinnedBuild): readonly
       ...(storm ? { storm: true } : {})
     };
   });
+}
+
+interface DaySummary {
+  readonly peak: PointHour['stars'];
+  readonly bestId: string | null;
+  readonly unchecked: boolean;
+  readonly caution: boolean;
+  readonly hazard: boolean;
+  readonly n: number;
+  readonly exp: number;
+}
+
+/** Summarises each day's daylight hours: best peak, jump target, caution/unchecked/hazard flags, and frame counts. */
+export function daySummaries(
+  hours: readonly PointHour[],
+  dates: ReadonlyMap<string, ReturnType<typeof siteDay>>,
+  timeZone: string,
+  build: PinnedBuild | null
+): Map<string, DaySummary> {
+  type Acc = {
+    cPeak: number | null; cId: string | null;
+    fPeak: number | null; fId: string | null;
+    uPeak: number | null; uId: string | null;
+    hazard: boolean; n: number; exp: number;
+  };
+  const acc = new Map<string, Acc>();
+  const map = new Map<string, DaySummary>();
+  if (!build) return map;
+  for (const [day, date] of dates) {
+    acc.set(day, { cPeak: null, cId: null, fPeak: null, fId: null, uPeak: null, uId: null, hazard: false, n: 0, exp: expectedDaylight(date, build) });
+  }
+  for (const hour of hours) {
+    const day = zoneDateKey(hour.validMs, timeZone);
+    const cur = acc.get(day);
+    if (!cur || !dates.get(day)?.daylight(hour.validMs)) continue;
+    cur.n++;
+    if (hour.warning || hour.stars === 'hazard') {
+      cur.hazard = true;
+    } else if (typeof hour.stars === 'number') {
+      if (!hour.unchecked && !hour.caution) {
+        if (cur.cPeak === null || hour.stars > cur.cPeak) {
+          cur.cPeak = hour.stars;
+          if (hour.stars >= 0.5) cur.cId = hour.id;
+        }
+      } else if (!hour.unchecked && hour.caution) {
+        if (cur.fPeak === null || hour.stars > cur.fPeak) {
+          cur.fPeak = hour.stars;
+          if (hour.stars >= 0.5) cur.fId = hour.id;
+        }
+      } else if (cur.uPeak === null || hour.stars > cur.uPeak) {
+        cur.uPeak = hour.stars;
+        if (hour.stars >= 0.5) cur.uId = hour.id;
+      }
+    }
+  }
+  for (const [day, cur] of acc) {
+    const useClean = cur.cId !== null || (cur.cPeak !== null && cur.fId === null && cur.uId === null);
+    const useCaution = !useClean && (cur.fId !== null || (cur.fPeak !== null && cur.uId === null));
+    const unchecked = !useClean && !useCaution && cur.uPeak !== null;
+    const caution = useCaution;
+    const peak: PointHour['stars'] = useClean ? cur.cPeak : useCaution ? cur.fPeak : cur.uPeak !== null ? cur.uPeak : cur.hazard ? 'hazard' : null;
+    const bestId = useClean ? cur.cId : useCaution ? cur.fId : cur.uId;
+    map.set(day, { peak, bestId, unchecked, caution, hazard: cur.hazard, n: cur.n, exp: cur.exp });
+  }
+  return map;
 }

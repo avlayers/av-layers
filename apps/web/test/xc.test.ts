@@ -1,15 +1,24 @@
 /** XC reach layer, picker options, and legend/status/pointer/launch-marks. */
 import { describe, expect, it, vi } from 'vitest';
 import { blank, mapReading, preparing, ready, XC_POLARS_LIST, type Field, type XcEstimate } from '@av/feed';
-import { msOf } from '../src/core/clock.ts';
-import { S } from '../src/core/state.ts';
-import { restore, save } from '../src/core/store/index.ts';
-import { XC_WING_NAMES, XC_WING_OPTIONS } from '../src/core/xc-wings.ts';
+import { clockNow, msOf, S, XC_WING_NAMES, XC_WING_OPTIONS } from '@av/state';
+import { restore, save } from '@av/state/store';
 import { scalesOf, xcHour } from '../src/map/fields.ts';
 import { COLOURS } from '../src/map/layers.ts';
 import { changed, feed, find, go, has, open, settle, textOf, use } from './app.ts';
 
 describe('XC reach layer and picker', () => {
+  it('asks for the chosen day when the picker checks XC in Day mode', async () => {
+    const lackSpy = vi.fn(feed.layerLack.bind(feed));
+    await open();
+    use(changed({ layerLack: lackSpy }));
+    await go('layers');
+    expect(lackSpy.mock.calls.find(([what]) => what === 'xc')?.[6]).toEqual({
+      date: Date.parse(clockNow().date(0)) / 86_400_000,
+      noonMs: msOf(12)
+    });
+  });
+
   it('keeps 12 coloured layers in a 4×3 grid, moves None to layer-options, and does not eagerly load XC when opening Layers', async () => {
     const xcSpy = vi.fn(feed.xc.bind(feed));
     await open();
@@ -50,6 +59,9 @@ describe('XC reach layer and picker', () => {
     await go('xc-shape:triangle');
     await go('xc-win:hour');
     await go('xc-win:day');
+    const { date, noonMs } = xcSpy.mock.lastCall![4];
+    expect(new Date(date * 86_400_000).toISOString().slice(0, 10)).toBe(clockNow().date(0));
+    expect(noonMs).toBe(msOf(12));
     await go('xc-polar:pg-comp');
     expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp', hatches: true, start: 'day' });
     expect(textOf('.key-source')).toContain('Δ Day · Comp');
@@ -81,6 +93,7 @@ describe('XC reach layer and picker', () => {
       name: 'ICON-EU',
       gridKm: 7,
       cycle: day0Ms,
+      forced: day0Ms,
       start: day0Ms + 6 * 3_600_000,
       end: day0Ms + 5 * 24 * 3_600_000,
       mapUntil: day0Ms + 3 * 24 * 3_600_000 + 10 * 3_600_000,
@@ -181,7 +194,7 @@ describe('XC reach layer and picker', () => {
 
     /* Coarse overview with failed detail tile keeps unit & run and shows ≈ XC */
     const coarseField: Field = {
-      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
+      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0, forced: 0 },
       approximate: true,
       at: () => 85_000,
       hazardAt: () => false
@@ -198,7 +211,7 @@ describe('XC reach layer and picker', () => {
     await open();
     await go('layer:xc');
     const hazField: Field = {
-      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
+      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0, forced: 0 },
       at: () => null,
       hazardAt: () => true
     };

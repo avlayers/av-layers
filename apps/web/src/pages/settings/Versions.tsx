@@ -2,11 +2,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Segments } from '@av/ui';
 import { loadVersions, type AppVersion } from '@av/versions';
-import { clockNow } from '../../core/clock.ts';
-import { routeRun } from '../../core/forecast.ts';
-import { writeLink } from '../../core/link/index.ts';
-import { define } from '../../core/run.ts';
-import { S } from '../../core/state.ts';
+import './commands.ts';
 import { Row } from './Row.tsx';
 
 const OWN = 'v2';
@@ -19,7 +15,7 @@ export function Versions() {
     <section>
       <Row name="Version">
         <Segments
-          act="version:"
+          act={path => `version:${path}`}
           label="Version"
           value={own.path}
           options={versions.map(({ name, path }) => ({ value: path, show: name }))}
@@ -28,6 +24,3 @@ export function Versions() {
     </section>
   );
 }
-define({
-  version: path => location.assign(`${path}${writeLink(S, clockNow(), { run: routeRun() })}`)
-});

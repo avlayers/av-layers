@@ -1,8 +1,7 @@
 /** What the status chip says, and the words for a missing signal on every screen. */
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, valueOf, type Feed, type Reading, type Run } from '@av/feed';
-import { clockNow } from '../src/core/clock.ts';
-import { S } from '../src/core/state.ts';
+import { clockNow, S } from '@av/state';
 import { launchesInView } from '../src/map/launches.ts';
 import {
   changed,
@@ -42,7 +41,11 @@ describe('the status chip', () => {
     week(...how) {
       const week = mapReading(feed.week(...how), ({ at, run }) => ({
         at,
-        run: (ms: number) => ({ ...run(ms)!, ...own })
+        run: (ms: number) => ({
+          ...run(ms)!,
+          ...(own.cycle !== undefined && own.forced === undefined ? { forced: own.cycle } : {}),
+          ...own
+        })
       }));
       return week.state === 'ready' && rest ? ready(week.value, rest) : week;
     }

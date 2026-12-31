@@ -7,7 +7,7 @@ import { posix, relative, resolve, sep } from 'node:path';
 type Layers = readonly (readonly string[])[];
 /** Folders of apps/web/src, lowest layer first. The files beside them are the highest layer. */
 const WEB_FOLDERS: Layers = [
-  ['core'],
+  ['dom'],
   ['paint'],
   ['parts'],
   ['map'],
@@ -22,7 +22,7 @@ const WEB_FOLDERS: Layers = [
   ['']
 ];
 /** The packages of v2, lowest layer first. Packages that are not listed are shared with v1 and import none of these. */
-export const V2_PACKAGES: Layers = [['air'], ['pilot'], ['feed'], ['tokens'], ['sky'], ['map', 'ui', 'sample']];
+export const V2_PACKAGES: Layers = [['air'], ['pilot'], ['feed'], ['state'], ['tokens'], ['sky'], ['map', 'ui', 'sample']];
 
 /** The packages that hold a look. Every other package has to work under any front end. */
 export const LOOK_PACKAGES = ['tokens', 'sky', 'map', 'ui', 'windgram'];
@@ -51,10 +51,14 @@ const levelOf = ({ layers, name }: Home): number => layers.findIndex(line => lin
 function placeError(file: string): string | null {
   const home = homeOf(file);
   const isMissing = home.layers === WEB_FOLDERS && levelOf(home) < 0;
-  return isMissing ? `Add ${home.name} to WEB_FOLDERS in scripts/lint-layers.ts.` : null;
+  if (isMissing) return `Add ${home.name} to WEB_FOLDERS in scripts/lint-layers.ts.`;
+  return isOffPage(file) && file.endsWith('.tsx') ? OFF_PAGE : null;
 }
 /** Whether a file is in a package that any front end can use. */
 const isShared = (file: string): boolean => file.startsWith('packages/') && !LOOK_PACKAGES.includes(homeOf(file).name);
+/** Whether a file is in a package of v2 without a look. It works without a page too. */
+const isOffPage = (file: string): boolean => isShared(file) && V2_PACKAGES.flat().includes(homeOf(file).name);
+const OFF_PAGE = 'The page belongs to the app (apps/web/src/dom).';
 /** What is wrong with an import of a look in a file, or null. */
 function lookError(file: string, source: string): string | null {
   if (!isShared(file) || !isLook(source)) return null;
@@ -71,7 +75,7 @@ function importError(file: string, source: string): string | null {
   const isSame = target.root === home.root && target.name === home.name;
   const isOther = target.layers !== home.layers || (target.layers === V2_PACKAGES && levelOf(target) < 0);
   if (isSame || isOther || levelOf(target) < levelOf(home)) return null;
-  return `${target.name || 'src'} is not a lower layer than ${home.name || 'src'} (scripts/lint-layers.ts).`;
+  return `${target.name || 'src'} is not a lower layer than ${home.name || 'src'} (scripts/lint-layers.ts). Move what both need to a lower ${home.layers === WEB_FOLDERS ? 'folder, or to @av/state' : 'package'}.`;
 }
 
 interface Node {
@@ -106,6 +110,8 @@ export const layers = {
       ExportAllDeclaration: check,
       ImportExpression: check,
       TSImportType: check,
+      'Identifier[name="document"], TSTypeReference[typeName.name=/^((HTML|SVG).*)?Element$/]': (node: Node) =>
+        report(node, isOffPage(file) ? OFF_PAGE : null),
       MetaProperty: (node: Node) => {
         // Only `import.meta.name` shows what is read.
         const { type, computed, property } = node.parent!;

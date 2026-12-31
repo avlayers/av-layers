@@ -98,6 +98,21 @@ function readLink(url: string, origin: string) {
     schedule, wing: schedule?.polar ?? (isXcPolar(wing) ? wing : undefined) };
 }
 
+function selectedRun(args: Pick<Task, 'model' | 'run'>, link?: { readonly model?: ModelId | 'auto'; readonly run?: string }) {
+  const model = args.model ?? link?.model;
+  return { model, run: args.run ?? (model === link?.model ? link?.run : undefined) };
+}
+
+/** Whether a route call reads the run carried in `args.url`. */
+export function usesLinkRun(args: Pick<Task, 'url' | 'model' | 'run'>, origin: string): boolean {
+  if (args.run || !args.url) return false;
+  try {
+    return !!selectedRun(args, readLink(args.url, origin)).run;
+  } catch {
+    return false;
+  }
+}
+
 export function taskInput(args: Task, origin: string) {
   const link = args.url ? readLink(args.url, origin) : undefined;
   const points = link?.points ?? args.points!;
@@ -107,8 +122,7 @@ export function taskInput(args: Task, origin: string) {
   }
   const start = args.start ?? link?.routeAt;
   if (!start) throw new AskError('Give a departure in start');
-  const model = args.model ?? link?.model;
-  const run = args.run ?? (model === link?.model ? link?.run : undefined);
+  const { model, run } = selectedRun(args, link);
   const legacy = !!(link?.routeLegSpeeds || link?.routeLaunchDwellS);
   const changed = args.speed_kmh !== undefined || !!args.fixed_hour;
   const schedule = changed ? undefined : link?.schedule ?? undefined;

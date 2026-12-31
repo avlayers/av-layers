@@ -133,7 +133,7 @@ function readingOf(sources: Sources): Reading<LiveWeek> {
 }
 
 /** Greatest number of cached weeks. */
-const MAX_WEEKS = 100;
+const MAX_WEEKS = 25;
 /** Rounded to about a metre, as in the list of launches, so the forecasts of saved areas have the same key. */
 const round5 = (v: number): number => Math.round(v * 1e5) / 1e5;
 interface WeeksOptions {

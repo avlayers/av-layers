@@ -25,7 +25,7 @@ const sampler = {
     sampler.loads.set(`${build.manifest.buildId}:${frame}`, d);
     return d.promise;
   },
-  current: null, pauseWarming() {}, warmHorizon() {}, resetActive() {}, dispose() {}
+  current: null, preferFrames() {}, pauseWarming() {}, warmHorizon() {}, resetActive() {}, dispose() {}
 };
 const clouds = { painted: [] as string[], ids: [] as string[], visible: false, fade: 1, setFade(fade: number) { this.fade = fade; }, paint(field: SynopticField) { this.painted.push(field.frame); this.ids.push(field.id); }, syncVisibilityAndStyle(_s: unknown, _o: number, visible: boolean) { this.visible = visible; }, relievePressure() { return 0; }, clear() {} };
 const isobars = { painted: [] as string[], visible: false, paint(field: SynopticField) { this.painted.push(field.frame); }, syncStyleAndVisibility(_s: unknown, visible: boolean) { this.visible = visible; }, clear() {} };
@@ -48,6 +48,7 @@ vi.mock('./rain-layer', () => ({ RainLayerController: class { constructor() { re
 
 const { SkyComposite } = await import('./sky-composite');
 const { DEFAULT_THEME } = await import('../../themes/registry');
+const connection = await import('../../platform/connection');
 
 const map = {
   addSource() {}, getStyle() {}, on() {}, off() {}, isMoving: () => false,
@@ -58,12 +59,12 @@ const field = (buildId: string, frame: string, extra: Partial<SynopticField> = {
   ({ id: `${buildId}:${frame}`, buildId, frame, hasClouds: true, hasMslp: true, cloudsEvaluated: true, mslpEvaluated: true, ...extra }) as SynopticField;
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
-function create(options: { clouds?: boolean; rain?: boolean; isobars?: boolean; load?: () => Promise<unknown> } = {}) {
+function create(options: { clouds?: boolean; rain?: boolean; isobars?: boolean; load?: () => Promise<unknown>; warm?: (req: unknown) => Promise<void> } = {}) {
   const statuses: unknown[] = [];
   const sky = new SkyComposite(map, {} as ApiClient, {
     theme: DEFAULT_THEME,
     cloudsVisible: options.clouds ?? true, rainVisible: options.rain ?? false, isobarsVisible: options.isobars ?? true,
-    fields: { load: options.load ?? (async () => 'unavailable'), dispose() {} } as never,
+    fields: { load: options.load ?? (async () => 'unavailable'), warm: options.warm ?? (async () => {}), dispose() {} } as never,
     onStatus: status => statuses.push(status)
   });
   onTestFinished(() => sky.destroy());
@@ -672,6 +673,130 @@ describe('SkyComposite warming', () => {
     expect(warmRain).not.toHaveBeenCalled();
     expect(warmSampler).toHaveBeenCalledOnce();
     expect(warmSampler).toHaveBeenCalledWith(b1, 'f0', expect.anything(), { needClouds: false, needMslp: true });
+  });
+
+  const numericGrid = { kind: 'regular-latlon', width: 3, height: 3, lat0: 35, lon0: 40, dx: 5, dy: 5, wrapLongitude: false, earthRadiusM: 6371000 };
+  const numericBuild = (id = 'b1') => ({
+    manifest: {
+      buildId: id,
+      layers: ['cloud-cover-total', 'cloud-cover-low', 'mslp-hpa', 'precip-rate'],
+      mapData: { sha256: 'a', bytes: 1 },
+      surfaces: [{ kind: 'native', grid: numericGrid }],
+      frames: Array.from({ length: 10 }, (_, i) => ({ id: `f${i}`, validTime: new Date(Date.UTC(2026, 0, 1, i)).toISOString() }))
+    },
+    templates: {},
+    expiresAtMs: Date.now() + 3_600_000
+  }) as unknown as PinnedBuild;
+
+  it('warms the next hours of numeric clouds only after the selected hour has drawn, respecting off-Wi-Fi reach and constrained networks', async () => {
+    vi.useFakeTimers();
+    const constrainedSpy = vi.spyOn(connection, 'constrainedNetwork').mockReturnValue(false);
+    const offWifiSpy = vi.spyOn(connection, 'offWifi').mockReturnValue(true);
+    onTestFinished(() => { constrainedSpy.mockRestore(); offWifiSpy.mockRestore(); });
+
+    const first = deferred<unknown>(), release = vi.fn();
+    const load = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue({ stride: 1, flags: new Uint8Array([252]), release });
+    const warmed: Array<{ frame: string; layer: string; priority: string }> = [];
+    const warm = vi.fn(async (req: unknown) => {
+      const r = req as { frame: string; layer: string; priority: string };
+      warmed.push({ frame: r.frame, layer: r.layer, priority: r.priority });
+    });
+    const { sky } = create({ clouds: true, isobars: false, rain: false, load, warm });
+    const nb = numericBuild('n1');
+    sky.preferFrames(['f0', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7']);
+    sky.select(nb, 'f0');
+
+    // Never loads ahead of the selected hour.
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(warmed).toEqual([]);
+
+    // Once the selected hour draws, warms 3 next hours off Wi-Fi (both cloud-cover-total and cloud-cover-low).
+    first.resolve({ stride: 1, flags: new Uint8Array([252]), release });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(warmed).toEqual([
+      { frame: 'f1', layer: 'cloud-cover-total', priority: 'background' },
+      { frame: 'f1', layer: 'cloud-cover-low', priority: 'background' },
+      { frame: 'f2', layer: 'cloud-cover-total', priority: 'background' },
+      { frame: 'f2', layer: 'cloud-cover-low', priority: 'background' },
+      { frame: 'f3', layer: 'cloud-cover-total', priority: 'background' },
+      { frame: 'f3', layer: 'cloud-cover-low', priority: 'background' }
+    ]);
+
+    // On Wi-Fi, reaches further (6 hours).
+    warmed.length = 0;
+    offWifiSpy.mockReturnValue(false);
+    sky.select(nb, 'f1');
+    await vi.advanceTimersByTimeAsync(1_000);
+    const wifiFrames = [...new Set(warmed.map(w => w.frame))];
+    expect(wifiFrames).toEqual(['f0', 'f2', 'f3', 'f4', 'f5', 'f6']);
+
+    // On a constrained network, warms nothing.
+    warmed.length = 0;
+    constrainedSpy.mockReturnValue(true);
+    sky.select(nb, 'f2');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(warmed).toEqual([]);
+  });
+
+  it('warms numeric cloud layers for the hour passed to prepare() and aborts ongoing horizon warming', async () => {
+    vi.useFakeTimers();
+    const constrainedSpy = vi.spyOn(connection, 'constrainedNetwork').mockReturnValue(false);
+    const offWifiSpy = vi.spyOn(connection, 'offWifi').mockReturnValue(true);
+    onTestFinished(() => { constrainedSpy.mockRestore(); offWifiSpy.mockRestore(); });
+
+    const release = vi.fn();
+    const load = vi.fn().mockResolvedValue({ stride: 1, flags: new Uint8Array([252]), release });
+    const signals: Array<{ frame: string; layer: string; signal: AbortSignal }> = [];
+    const warm = vi.fn(async (req: unknown) => {
+      const r = req as { frame: string; layer: string; signal: AbortSignal };
+      signals.push({ frame: r.frame, layer: r.layer, signal: r.signal });
+      if (r.frame === 'f1' || r.frame === 'f5') await new Promise(() => {});
+    });
+    const { sky } = create({ clouds: true, isobars: false, rain: false, load, warm });
+    const nb = numericBuild('n2');
+    sky.preferFrames(['f0', 'f1', 'f2', 'f3']);
+    sky.select(nb, 'f0');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(signals.map(s => `${s.frame}:${s.layer}`)).toEqual(['f1:cloud-cover-total', 'f1:cloud-cover-low']);
+    const horizonSignal = signals[0]!.signal;
+    expect(horizonSignal.aborted).toBe(false);
+
+    // prepare() for another hour aborts the horizon warm and requests that hour's cloud layers.
+    signals.length = 0;
+    sky.prepare(nb, 'f5');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(horizonSignal.aborted).toBe(true);
+    expect(signals.map(s => `${s.frame}:${s.layer}`)).toEqual(['f5:cloud-cover-total', 'f5:cloud-cover-low']);
+
+    // Hiding clouds aborts in-flight warming.
+    const prepSignal = signals[0]!.signal;
+    sky.setVisibility({ cloudsVisible: false });
+    expect(prepSignal.aborted).toBe(true);
+  });
+
+  it('aborts the sibling cloud warm on partial rejection and ignores stale preferredFrames', async () => {
+    vi.useFakeTimers();
+    const constrainedSpy = vi.spyOn(connection, 'constrainedNetwork').mockReturnValue(false);
+    const offWifiSpy = vi.spyOn(connection, 'offWifi').mockReturnValue(true);
+    onTestFinished(() => { constrainedSpy.mockRestore(); offWifiSpy.mockRestore(); });
+
+    const release = vi.fn();
+    const load = vi.fn().mockResolvedValue({ stride: 1, flags: new Uint8Array([252]), release });
+    const calls: Array<{ frame: string; layer: string; signal: AbortSignal }> = [];
+    const warm = vi.fn(async (req: unknown) => {
+      const r = req as { frame: string; layer: string; signal: AbortSignal };
+      calls.push({ frame: r.frame, layer: r.layer, signal: r.signal });
+      if (r.layer === 'cloud-cover-total') throw new Error('budget full');
+      await new Promise(() => {});
+    });
+    const { sky } = create({ clouds: true, isobars: false, rain: false, load, warm });
+    const nb = numericBuild('n3');
+    // Stale preferredFrames from another build/hour does not include f4: falls back to pilotHorizonFrameOrder (f5 first).
+    sky.preferFrames(['other-0', 'other-1', 'other-2']);
+    sky.select(nb, 'f4');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls.map(c => `${c.frame}:${c.layer}`)).toEqual(['f5:cloud-cover-total', 'f5:cloud-cover-low']);
+    expect(calls[1]!.signal.aborted).toBe(true);
   });
 });
 

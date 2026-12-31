@@ -24,7 +24,7 @@ import { loadSparsePreparedTerrain } from './terrain/staging.js';
 import type { ObjectStorage } from './storage.js';
 import { admitWholeDomain, forecastShardGroups, planWholeDomainCapacity, wholeDomainCapacityInput, wholeDomainSurfaceLayers } from './whole-domain/capacity.js';
 import { buildWholeDomainFrames, type WholeDomainSurfaceResult } from './whole-domain/frames.js';
-import { finishWholeDomain, type FinishWholeDomainOptions } from './whole-domain/finish.js';
+import { finishWholeDomain, manifestOutline, type FinishWholeDomainOptions } from './whole-domain/finish.js';
 import { frozenWholeDomain, loadFrozenWholeDomain, prepareWholeDomain, wholeDomainIdentity, type WholeDomainOptions, type WholeDomainPrepared } from './whole-domain/prepare.js';
 import { adoptStoredFrameProvenance, readFrameProvenance } from './frame-provenance.js';
 import { sampleShardKey } from './sample-pack-v5.js';
@@ -488,8 +488,8 @@ export async function buildShard(options: ForecastInputs & { plan: BuildPlan; sh
   }
 }
 
-async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomainPrepared, receipts: WholeDomainReceipt[], store?: ObjectStorage, signal?: AbortSignal, checkOnly = false) {
-  if (!plan.numericWind) return;
+/** The map-data root and shared layout that the shard receipts name, checked against every frame descriptor. */
+async function readWindRoot(root: string, plan: BuildPlan, whole: WholeDomainPrepared, receipts: WholeDomainReceipt[], store?: ObjectStorage, signal?: AbortSignal) {
   const prefix = `builds/${plan.model}/${plan.buildId}`, frames = receipts.flatMap(receipt => receipt.numeric?.frames ?? []);
   const descriptors = new Map<string, Uint8Array>();
   const reads = receipts.flatMap(receipt => (receipt.numeric?.frames ?? []).map(frame => {
@@ -513,7 +513,13 @@ async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomai
   const rootBytes = encodeBoundedJson(windDataSchema.parse({
     version: 1, model: plan.model, buildId: plan.buildId, frames, layout: layoutRef ?? 'heterogeneous'
   }), WIND_ROOT_LIMIT);
-  const key = `${prefix}/map-data.json`, layoutKey = `${prefix}/map-data/layout.json`, reference = { bytes: rootBytes.length, sha256: sha256(rootBytes) };
+  return { frames, layoutBytes, layoutRef, rootBytes, key: `${prefix}/map-data.json`, reference: { bytes: rootBytes.length, sha256: sha256(rootBytes) } };
+}
+
+async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomainPrepared, receipts: WholeDomainReceipt[], store?: ObjectStorage, signal?: AbortSignal, checkOnly = false) {
+  if (!plan.numericWind) return;
+  const { frames, layoutBytes, layoutRef, rootBytes, key, reference } = await readWindRoot(root, plan, whole, receipts, store, signal);
+  const prefix = `builds/${plan.model}/${plan.buildId}`, layoutKey = `${prefix}/map-data/layout.json`;
   let rootReceipt: ObjectReceipt | undefined, layoutReceipt: ObjectReceipt | undefined;
   if (checkOnly) {
     const localBytes = await readLocalFile(localPath(root, key), WIND_ROOT_LIMIT, reference.bytes).catch((error: NodeJS.ErrnoException) => {
@@ -558,6 +564,25 @@ async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomai
     ? [...receipts.flatMap(receipt => (receipt.numeric?.objects ?? []).map(object => ({ ...object, etag: object.etag! }))), ...(layoutReceipt ? [layoutReceipt] : []), rootReceipt!]
     : [];
   return { reference, objects: windReceipts };
+}
+
+const plannedFrames = (plan: BuildPlan, product: ForecastInputs['product']) =>
+  plan.groups.flat().map(hour => forecastFrame(plan.cycle, hour, sourceIntervalHours(product, hour)));
+
+/** What finished shards settle for the files derived from map data, while publication still merges their samples. */
+export async function outlineBuild(options: ForecastInputs & { plan: BuildPlan; store: ObjectStorage } & Pick<BuildOptions, 'out' | 'signal'>) {
+  const { out: root, store, signal, provider } = options, { plan, prepared: whole, product } = await admitPlan(options.plan, options);
+  if (!plan.numericWind) throw new Error('Forecast plan has no map data');
+  const receipts = await readShardReceipts(root, plan, product, whole, provider.maxLevels);
+  const { key, rootBytes, reference: mapData } = await readWindRoot(root, plan, whole, receipts, store, signal);
+  const layers = { native: whole.nativeSurfaceLayers, fine: whole.fineSurfaceLayers };
+  return {
+    manifest: {
+      ...manifestOutline({ product, buildId: plan.buildId, createdAt: plan.createdAt, cycle: plan.cycle, frames: plannedFrames(plan, product), mapData }),
+      surfaces: (['native', 'fine'] as const).filter(id => layers[id].length).map(id => ({ kind: id, grid: whole.plan[id], gridHash: whole[id].descriptor.gridHash }))
+    },
+    mapRoot: { key, bytes: rootBytes }
+  };
 }
 
 /** Repack hour packs into serving groups, then use the ordinary full-build validator/publisher. */
@@ -619,7 +644,7 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
   }
   const phasesMs = { acquireMs: 0, deriveMs: 0, packMs: 0, renderMs: 0, uploadMs: 0 };
   for (const receipt of receipts) for (const key of Object.keys(phasesMs) as (keyof typeof phasesMs)[]) phasesMs[key] += receipt.metrics.phasesMs[key];
-  const frames = plan.groups.flat().map(hour => forecastFrame(plan.cycle, hour, sourceIntervalHours(options.product, hour)));
+  const frames = plannedFrames(plan, options.product);
   const result: FinishWholeDomainOptions['result'] = { cycle: plan.cycle, forcingCycle: plan.forcingCycle, forcingModel: plan.forcingModel, frames,
     receipts: receipts.flatMap(receipt => receipt.provenance), surfaces, capacity,
     metrics: { phasesMs: { ...phasesMs, ...scalarPhasesMs }, renderer: { shards: receipts.map(receipt => receipt.metrics.renderer) },
@@ -655,6 +680,10 @@ export async function buildForecastShard(planPath: string, shard: number, option
 export async function finalizeForecastBuild(planPath: string, options: Pick<BuildOptions, 'out' | 'signal' | 'onValidated'> & { store?: ObjectStorage }): Promise<string> {
   const plan = await readBuildPlan(planPath);
   return finalizeBuild({ ...options, ...await inputsFor(plan.model, plan.numericWind === true), plan });
+}
+export async function outlineForecastBuild(planPath: string, options: Pick<BuildOptions, 'out' | 'signal'> & { store: ObjectStorage }) {
+  const plan = await readBuildPlan(planPath);
+  return outlineBuild({ ...options, ...await inputsFor(plan.model, plan.numericWind === true), plan });
 }
 
 /** Match a build to its shard receipts. Callers pass the returned receipts to `validateBuild`, which HEADs them. */

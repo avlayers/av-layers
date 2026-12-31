@@ -12,7 +12,7 @@ import { KREUZJOCH, NEDER } from './zones.ts';
 export const GROUND = 1200;
 export const over = (hour: Hour = noon({ speed: 0 }), change: Partial<AirAt> = {}): AirAt => ({
   air: read(hour),
-  dark: false,
+  light: 'day',
   ...change
 });
 /** An hour with different lift, m above the sea and m/s. */

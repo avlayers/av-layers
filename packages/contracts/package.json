@@ -37,8 +37,10 @@
     "./xc-route": "./src/xc-route.ts",
     "./sample-reduction": "./src/sample-reduction.ts",
     "./models": "./src/products.ts",
+    "./credits": "./src/credits.ts",
     "./model-options": "./src/model-options.ts",
     "./fixture-product": "./src/fixture-product.ts",
+    "./client-error": "./src/client-error.ts",
     "./zod": "./src/zod.ts"
   },
   "dependencies": {

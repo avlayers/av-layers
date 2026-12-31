@@ -1097,7 +1097,7 @@ describe('whole-domain v5 production', () => {
   it.each(['abort', 'deadline'] as const)('cleans up after %s during an asynchronous fine chunk', async mode => {
     const configured = midFine, { out, prepared } = await preparedMidFine(), source = fixtureProvider(), buildId = `midfine-${mode}`;
     const createdAt = new Date().toISOString();
-    const controller = new AbortController(), clock = vi.spyOn(Date, 'now'), sort = vi.spyOn(Float64Array.prototype, 'sort');
+    const controller = new AbortController(), clock = vi.spyOn(Date, 'now'), exp = vi.spyOn(Math, 'exp');
     const samples = (surface: string) => join(out, 'builds', configured.modelId, buildId, 'surfaces', surface, 'samples');
     resources.writers.length = 0;
     let calls = 0, yields = 0, nativeChannels = false, fineChannels = false;
@@ -1105,7 +1105,7 @@ describe('whole-domain v5 production', () => {
     const columns = { ...prepared.columns, deriveAsync: async (...args: Parameters<typeof deriveAsync>) => {
       expect(args[3].deadlineAt).toBe(Date.parse(createdAt) + BUILD_BUDGETS.elapsedMs);
       if (++calls === 2) {
-        sort.mockClear();
+        exp.mockClear();
         const originalYield = args[3].yieldControl;
         args[3] = { ...args[3], yieldControl: async () => {
           await originalYield();
@@ -1126,7 +1126,7 @@ describe('whole-domain v5 production', () => {
     await expect(buildWholeDomainFrames({ out, cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider,
       prepared: { ...prepared, columns }, buildId, createdAt, journalPrefix: `${buildId}-journal`,
       hours: [2, 4], signal: controller.signal, deriveOptions: { daylightOnly: false } })).rejects.toThrow(mode === 'abort' ? 'cancel during fine chunk' : 'Terrain column deadline exceeded');
-    expect(calls).toBe(2); expect(yields).toBe(2); expect(sort.mock.calls.length).toBeGreaterThan(0);
+    expect(calls).toBe(2); expect(yields).toBe(2); expect(exp.mock.calls.length).toBeGreaterThan(0);
     expect(nativeChannels).toBe(true); expect(fineChannels).toBe(true);
     expect(resources.writers.map(writer => writer.surface)).toEqual(['native', 'fine']);
     for (const writer of resources.writers) expect(writer.close).toHaveBeenCalledTimes(1);

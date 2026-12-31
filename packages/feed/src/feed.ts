@@ -10,6 +10,7 @@ import {
   type XcShapeMode,
   type XcWindowMode
 } from '@av/contracts/xc-polars';
+import type { XcDay } from '@av/contracts/xc-day';
 import type { UnflyableCause, UnflyableReason } from '@av/contracts/xc-route';
 import type { AirZone, AreaWind, Box, LatLon, Pos, Relief, Spot } from '@av/pilot';
 import type { Hour } from '@av/air';
@@ -27,8 +28,9 @@ export interface Run {
   readonly name: string;
   /** Size of a grid cell as displayed. */
   readonly gridKm: number;
-  /** Epoch ms: start of the run, and its first and last hour. */
+  /** Epoch ms: start of the run, its forcing run (or start when unforced), and its first and last hour. */
   readonly cycle: number;
+  readonly forced: number;
   readonly start: number;
   readonly end: number;
   /** Epoch ms: the last hour with map data. Places have data to the end. */
@@ -91,7 +93,7 @@ export const RIDGE = {
 } as const;
 /** The run that an answer over a view is from: that of the finest model here that has these values. */
 interface FromRun {
-  readonly from: Pick<Run, 'model' | 'name' | 'cycle' | 'buildId'>;
+  readonly from: Pick<Run, 'model' | 'name' | 'cycle' | 'forced' | 'buildId'>;
 }
 /** Values over a view, in SI units. */
 export interface Field extends FromRun {
@@ -275,8 +277,8 @@ export interface Feed {
   week(place: LatLon, choice: Choice, first?: number): Reading<Week>;
   /** Only the day of a moment. */
   day(place: LatLon, choice: Choice, ms: number): Reading<Week>;
-  /** `first` is the current moment. The answer is ready with its day; the others follow. */
-  along(points: readonly Pos[], choice: Choice, first: number): Reading<Along>;
+  /** `first` is the current moment. The answer is ready with its day; the others follow, unless only this day is asked for. */
+  along(points: readonly Pos[], choice: Choice, first: number, onlyDay?: boolean): Reading<Along>;
   /** One moment along a straight line. Only grids of 3.5 km or finer resolve a mountain wave, and HRDPS has no vertical wind. */
   cut(from: Pos, to: Pos, ms: number, choice: Choice): Reading<AirCut>;
 
@@ -303,8 +305,8 @@ export interface Feed {
   relief(view: Box, cell: number): Reading<Relief>;
   /** For a map that reads it at places `step` world units apart, 0 for any place. A value stands for the cells around such a place. */
   field(id: FieldId, ms: number, view: Box, choice: Choice, step: number): Reading<Field>;
-  /** Precomputed 4-polar XC reach over a view, in m (with optional hazard/bearing/peak metadata). */
-  xc(options: XcOptions, ms: number, view: Box, choice: Choice): Reading<Field>;
+  /** Precomputed 4-polar XC reach over a view, in m (with optional hazard/bearing/peak metadata). `day` is the date of `ms` on the clock that is shown. */
+  xc(options: XcOptions, ms: number, view: Box, choice: Choice, day: XcDay): Reading<Field>;
   /** Suggested XC tasks (`fai`, `flat`, `oar`, `open`) from `origin` starting at or after `ms` (or across its solar day when `startMode` is `'day'`). */
   xcRoutes(
     origin: Standing,
@@ -319,14 +321,15 @@ export interface Feed {
   winds(ms: number, view: Box, choice: Choice): Reading<AreaWind>;
   lines(id: LineId, ms: number, view: Box, choice: Choice): Reading<Lines>;
   airspace(view: Box): Reading<readonly Airspace[]>;
-  /** Synchronous, non-fetching availability check for a map layer or overlay. Null if available or not known to be missing. */
+  /** Synchronous, non-fetching availability check for a map layer or overlay. Null if available or not known to be missing. `day` is for XC in Day mode. */
   layerLack(
     what: MapItem,
     ms: number,
     view: Box,
     choice: Choice,
     step?: number,
-    height?: WindHeight
+    height?: WindHeight,
+    day?: XcDay
   ): Reading<never> | null;
 
   /** Areas saved for offline use. */

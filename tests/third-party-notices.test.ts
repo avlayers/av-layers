@@ -1,52 +1,104 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { build } from 'vite';
+import { afterEach, describe, expect, it } from 'vitest';
+import { bundledNotices } from '../scripts/licenses.js';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// "(EDL-1.0 OR EPL-1.0)" and "BlueOak-1.0.0 (https://…)" compare as their bare SPDX expression.
-const spdx = (license: string) => license.replace(/\s+\(https?:\/\/\S+\)$/, '').replace(/^\((.*)\)$/, '$1').trim();
+const dirs: string[] = [];
+afterEach(async () => {
+  while (dirs.length) await rm(dirs.pop()!, { recursive: true, force: true });
+});
 
-describe('THIRD_PARTY_NOTICES.txt', () => {
-  it('records every external workspace runtime dependency at its resolved major version and installed licence', () => {
-    const notices = readFileSync(`${root}THIRD_PARTY_NOTICES.txt`, 'utf8');
-    const lockfile = readFileSync(`${root}pnpm-lock.yaml`, 'utf8');
-    const store = readdirSync(`${root}node_modules/.pnpm`);
-    const manifests = [
-      'package.json',
-      ...readdirSync(`${root}apps`).map(name => `apps/${name}/package.json`),
-      ...readdirSync(`${root}packages`).map(name => `packages/${name}/package.json`)
-    ];
-    const runtimeDeps = new Set<string>();
-    for (const rel of manifests) {
-      const pkg = JSON.parse(readFileSync(`${root}${rel}`, 'utf8')) as { dependencies?: Record<string, string> };
-      for (const name of Object.keys(pkg.dependencies ?? {})) if (!name.startsWith('@av/')) runtimeDeps.add(name);
-    }
+async function makeTempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'av-notices-'));
+  dirs.push(dir);
+  return dir;
+}
 
-    for (const dep of [...runtimeDeps].sort()) {
-      expect(notices, `Missing notice for runtime dependency ${dep}`).toMatch(new RegExp(`(?:^|\\s)${escape(dep)}\\s+\\d+\\.`, 'm'));
-    }
+async function makeFixtureBuild(pkgJson: Record<string, unknown>, files: Record<string, string> = {}) {
+  const dir = await makeTempDir();
+  const pkgDir = join(dir, 'node_modules', String(pkgJson.name));
+  await mkdir(pkgDir, { recursive: true });
+  await writeFile(join(pkgDir, 'package.json'), JSON.stringify(pkgJson));
+  await writeFile(join(pkgDir, 'index.js'), 'export const value = 42;\n');
+  for (const [name, content] of Object.entries(files)) await writeFile(join(pkgDir, name), content);
+  await writeFile(join(dir, 'entry.js'), `import { value } from '${String(pkgJson.name)}';\nconsole.log(value);\n`);
+  return build({
+    configFile: false,
+    logLevel: 'silent',
+    root: dir,
+    plugins: [bundledNotices({ fileName: 'THIRD_PARTY_NOTICES.txt' })],
+    build: { write: false, rollupOptions: { input: join(dir, 'entry.js') } }
+  });
+}
 
-    // Section 2 names majors so Dependabot patch and minor bumps pass; a major bump or licence change needs a notices edit.
-    const section2 = /2\. Pinned dependency licenses([\s\S]*?)3\. Data and masks/.exec(notices)?.[1] ?? '';
-    const offFormat = [...section2.matchAll(/^ {2}(\S+)\s+(\S+)/gm)].filter(([, name = '', version = '']) => !name.includes('*') && !/^\d+\.x$/.test(version));
-    expect(offFormat.map(([row]) => row), 'Section 2 rows name a major as "N.x"; any other form skips the licence check').toEqual([]);
-    const entryRe = /^ {2}(@?[a-z0-9._/-]+)\s+(\d+)\.x\s+(\S.*)$/gim;
-    let match: RegExpExecArray | null;
-    let checked = 0;
-    while ((match = entryRe.exec(section2)) !== null) {
-      const [, pkgName = '', major = '', license = ''] = match;
-      checked++;
-      const versions = [...lockfile.matchAll(new RegExp(`^ {2}['"]?${escape(pkgName)}@(${major}\\.\\d+\\.\\d+(?:-[a-z0-9.]+)?)['":]`, 'gm'))].map(m => m[1]);
-      expect(versions, `THIRD_PARTY_NOTICES.txt lists ${pkgName} ${major}.x, which is not resolved in pnpm-lock.yaml`).not.toHaveLength(0);
-      for (const version of versions) {
-        const prefix = `${pkgName.replace('/', '+')}@${version}`;
-        const dir = store.find(entry => entry === prefix || entry.startsWith(`${prefix}_`));
-        expect(dir, `${pkgName}@${version} is not installed`).toBeDefined();
-        const installed = JSON.parse(readFileSync(`${root}node_modules/.pnpm/${dir}/node_modules/${pkgName}/package.json`, 'utf8')) as { license?: string };
-        expect(spdx(installed.license ?? ''), `${pkgName}@${version} licence differs from THIRD_PARTY_NOTICES.txt`).toBe(spdx(license));
-      }
-    }
-    expect(checked).toBeGreaterThan(25);
+describe('bundledNotices', () => {
+  it('emits licence texts for permissive packages and falls back to README licence sections', async () => {
+    const built = await makeFixtureBuild(
+      { name: 'readme-mit-pkg', version: '1.2.3', license: 'MIT' },
+      { 'README.md': '# Demo\n\n## License (MIT)\n\nCopyright (c) 2026 Example Author\n\nPermission is hereby granted.\n' }
+    );
+    if (Array.isArray(built) || !('output' in built)) throw new Error('Expected in-memory bundle');
+    const asset = built.output.find(item => item.type === 'asset' && item.fileName === 'THIRD_PARTY_NOTICES.txt');
+    expect(asset?.type).toBe('asset');
+    const text = asset?.type === 'asset' ? String(asset.source) : '';
+    expect(text).toContain('1. Source adaptations');
+    expect(text).toContain('2. Data and masks');
+    expect(text).toContain('3. Bundled packages');
+    expect(text).toContain('readme-mit-pkg@1.2.3 (MIT)');
+    expect(text).toContain('Copyright (c) 2026 Example Author');
+    expect(text).toContain('Permission is hereby granted.');
+  });
+
+  it('fails the build on a non-permissive licence', async () => {
+    await expect(
+      makeFixtureBuild(
+        { name: 'copyleft-pkg', version: '1.0.0', license: 'GPL-3.0-only' },
+        { LICENSE: 'GNU GENERAL PUBLIC LICENSE Version 3' }
+      )
+    ).rejects.toThrow(/copyleft-pkg.*GPL-3\.0-only|not allowed/i);
+  });
+
+  it('fails the build on an unknown or missing licence', async () => {
+    await expect(
+      makeFixtureBuild({ name: 'unlicensed-pkg', version: '1.0.0' }, { LICENSE: 'All rights reserved.' })
+    ).rejects.toThrow(/unlicensed-pkg.*does not specify any license/i);
+    await expect(
+      makeFixtureBuild(
+        { name: 'unknown-spdx-pkg', version: '1.0.0', license: 'SEE LICENSE IN CUSTOM.txt' },
+        { LICENSE: 'Custom terms.' }
+      )
+    ).rejects.toThrow(/unknown-spdx-pkg|not allowed/i);
+  });
+
+  it('walks past nested type-only package.json files when falling back to README', async () => {
+    const dir = await makeTempDir();
+    const pkgDir = join(dir, 'node_modules', 'nested-esm-pkg');
+    const esmDir = join(pkgDir, 'dist', 'esm');
+    await mkdir(esmDir, { recursive: true });
+    await writeFile(join(pkgDir, 'package.json'), JSON.stringify({ name: 'nested-esm-pkg', version: '2.0.0', license: 'MIT', main: './dist/esm/index.js' }));
+    await writeFile(join(esmDir, 'package.json'), JSON.stringify({ type: 'module' }));
+    await writeFile(join(esmDir, 'index.js'), 'export const value = 7;\n');
+    await writeFile(join(pkgDir, 'README.md'), '# Nested\n\n## License\n\nCopyright (c) 2026 Nested Author\n');
+    await writeFile(join(dir, 'entry.js'), "import { value } from 'nested-esm-pkg';\nconsole.log(value);\n");
+    const built = await build({
+      configFile: false,
+      logLevel: 'silent',
+      root: dir,
+      plugins: [bundledNotices({ fileName: 'THIRD_PARTY_NOTICES.txt' })],
+      build: { write: false, rollupOptions: { input: join(dir, 'entry.js') } }
+    });
+    if (Array.isArray(built) || !('output' in built)) throw new Error('Expected in-memory bundle');
+    const asset = built.output.find(item => item.type === 'asset' && item.fileName === 'THIRD_PARTY_NOTICES.txt');
+    const text = asset?.type === 'asset' ? String(asset.source) : '';
+    expect(text).toContain('nested-esm-pkg@2.0.0 (MIT)');
+    expect(text).toContain('Copyright (c) 2026 Nested Author');
+  });
+
+  it('fails the build when a permissive package ships no licence text', async () => {
+    await expect(
+      makeFixtureBuild({ name: 'no-text-pkg', version: '1.0.0', license: 'MIT' }, { 'README.md': '# No licence section\n' })
+    ).rejects.toThrow('Missing licence text for no-text-pkg@1.0.0');
   });
 });

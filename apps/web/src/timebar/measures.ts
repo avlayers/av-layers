@@ -1,5 +1,5 @@
 /** Sizes of the time bar, px. */
-import { GLIDE_DOWN, liftIn } from '../core/bar.ts';
+import { GLIDE_DOWN, liftIn } from '@av/state';
 import type { Tall } from '../paint/hills.ts';
 
 /** Height of the hours, the ground of their hills, the middle of the verdict line below it, and the gap between two days. */

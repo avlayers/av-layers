@@ -3,7 +3,7 @@
  * docs/journeys.md from them.
  */
 import { xy } from '@av/pilot';
-import { S } from '../src/core/state.ts';
+import { S } from '@av/state';
 
 /** What the pilot reads on the screen, and its text or its name for screen readers. */
 type Answer = readonly [what: string, where: RegExp];

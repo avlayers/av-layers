@@ -4,26 +4,27 @@
  * tabs stay in place.
  */
 import { clamp } from '@av/air/math';
-import { heights } from '@av/tokens';
-import { foldPages } from '../../core/navigation.ts';
-import { findPresent } from '../../core/present.ts';
 import {
   BIG,
+  foldPages,
   frame,
   inPane,
   isLandscape,
+  isIn3d,
   isPaneBeside,
   isPaneFull,
   isShort,
   isWide,
   listWidth,
   paneWidth,
-  safeTop
-} from '../../core/size.ts';
-import { isIn3d, S } from '../../core/state.ts';
+  S
+} from '@av/state';
+import { heights } from '@av/tokens';
+import { findPresent } from '../../dom/present.ts';
 import { PICTURE_H, SCALE_H } from '../../paint/sheet.ts';
 import { paneView, type PaneView } from '../panes.ts';
 import { covered, leavesNoMap, NOTHING, type Cover } from './cover.ts';
+import { safeTop } from '../../dom/measure.ts';
 
 /** Height of the head of a launch, of its tabs and of the values above a chart, px. */
 const { head: HEAD, hit: TABS, values: VALUES } = heights;

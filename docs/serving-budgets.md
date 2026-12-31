@@ -16,8 +16,9 @@ One isolate plans for 110 MiB while it serves 20 requests:
 | Parsed metadata | 8 |
 | Runtime and headroom | 22 |
 
-The caches fill their share. The coverage masks of all models stay in memory and take
-22 MiB of it, so the next region needs masks that load in part.
+The caches allocate their 32 MiB share across `ISOLATE_CACHE_BUDGETS`. The coverage masks of
+all configured models stay in memory and take about 15 MiB of their 22 MiB coverage budget,
+leaving headroom for the next regional model.
 
 The [replay](research/worker-memory.md) measured a small working set.
 
@@ -31,7 +32,12 @@ The [replay](research/worker-memory.md) measured a small working set.
   cache answers. Catalog, manifests and ridge tiles have none. The Worker settings hold the
   numbers.
 - **Route estimates:** an isolate builds `MAX_ESTIMATES` at a time and answers more with 503.
-  Their lattices hold at most half of the storage read pool, and a solve gives its memory back
+  [`searchRadiusM`](../packages/xc/src/lattice.ts) sizes the forecast around the launch: 450 km for
+  GFS, at most 3,395 cells up to 70° latitude, and 250 km for the other models, up to 14,235 in the
+  north of ICON-EU. The airspace of a GFS window is 12–36 tiles up to 50° latitude and 0.2–5 MB
+  decoded, most in the Alps, and up to 108 small tiles farther north. It comes from the storage
+  read pool too.
+  Their lattices hold at most half of that pool, and a solve gives its memory back
   before the next request runs. This keeps memory for other reads. `ESTIMATE_RATE_LIMITER`
   counts the new estimates of one Cloudflare location together and answers 429 past its limit.
   Cached estimates and every other route still answer. `MAX_SOLVE_STEPS` ends a long solve,
@@ -59,9 +65,11 @@ The layers of v1 lease memory from one `PreparationBudget`, halved on devices th
 runs the requests and keeps lanes free for what the pilot looks at. v2 sets its limits in
 `connectServer`.
 
-An XC tile unpacks to at most `XC_TILE_RAW_BYTES`. The largest measured is 24.4 MiB, ICON-EU
-with 120 daylight hours. Where a detail tile does not fit, the map stays on the overview.
-Deploy the readers before the archive writes tiles above their limit.
+Stored XC tiles stay within `XC_TILE_BYTES` (2 MiB): when a tile exceeds the cap,
+`buildXcFile` re-projects it at 3/4 and then 1/2 its side length (128, 96, 64 for detail
+tiles). An XC tile unpacks to at most `XC_TILE_RAW_BYTES`. The largest measured is 24.4 MiB,
+ICON-EU with 120 daylight hours. Where a detail tile does not fit, the map stays on the
+overview. Deploy the readers before the archive writes tiles above their limit.
 
 ## Measure
 

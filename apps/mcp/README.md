@@ -44,7 +44,8 @@ redistribute the data.
 
 ## Spend cap
 
-One API request costs one unit, a route pack 8 and a search for tasks 1,000, retries
+One API request costs one unit, a route pack 8 and a search for tasks 4 plus its
+R2 reads (`x-av-r2-reads`, up to 290, or 290 without the header), retries
 included. Every tool call costs at least one.
 A call reserves its maximum before it runs and returns what it did not use, so
 calls running at once stay within the cap. Once the month, the UTC day or the
@@ -53,8 +54,7 @@ caller's share of the day is spent, further calls are refused.
 The [$20 monthly budget](../../docs/decisions/0010-mcp-server.md) assumes $2 per
 million units and reserves $4 for the ledger and for requests outside tool calls.
 That allows 7 million units in production and 1 million in staging.
-`AV_MCP_MONTHLY_UNITS`, `AV_MCP_DAILY_UNITS` and `AV_MCP_IP_SHARE` set the limits,
-lower in production for now.
+`AV_MCP_MONTHLY_UNITS`, `AV_MCP_DAILY_UNITS` and `AV_MCP_IP_SHARE` set the limits.
 
 Hosted assistants share their platform's address, and with it one share of the day.
 Handshakes, listings and refused calls cost no units but still incur Worker

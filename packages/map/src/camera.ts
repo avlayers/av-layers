@@ -1,12 +1,6 @@
 /** Arithmetic of the camera: world units, screen pixels and zoom. */
-import { WORLD, type Pos } from '@av/pilot';
+import { WORLD, type Pos, type View } from '@av/pilot';
 
-export interface View {
-  /** World position at the centre of the free part of the map, and px per world unit. */
-  x: number;
-  y: number;
-  k: number;
-}
 export interface Size {
   readonly w: number;
   readonly h: number;
@@ -129,6 +123,3 @@ export function fitView(
   clampView(view, size, range);
   return view;
 }
-/** Zoom as web maps count it, with 512 px tiles. */
-export const zoomOf = (k: number): number => Math.log2((k * WORLD) / 512);
-export const scaleOf = (zoom: number): number => (512 * 2 ** zoom) / WORLD;

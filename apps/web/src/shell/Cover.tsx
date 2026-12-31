@@ -1,7 +1,7 @@
 /** A full page. shell/focus.ts moves the keyboard focus into it. */
 import { useRef } from 'preact/hooks';
+import type { FullPage } from '@av/state';
 import { Loading } from '@av/ui';
-import type { FullPage } from '../core/state.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { nameOfPage, pageView } from '../parts/panes.ts';
 import { Safe } from '../parts/Safe.tsx';

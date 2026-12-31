@@ -1,13 +1,10 @@
 /** Satellite pictures. The tile server (apps/tiles) announces their size and lists the providers by area. */
-import { zoomOf, type Photo } from '@av/map';
-import { latLon } from '@av/pilot';
+import type { Photo } from '@av/map';
+import { latLon, zoomOf } from '@av/pilot';
 import { MINUTE_MS } from '@av/air/math';
+import { isInvented, render, S, viewBox } from '@av/state';
 import { land, landNames, type LandName } from '@av/tokens';
-import { feed } from '../core/feed.ts';
-import { render } from '../core/frames.ts';
-import { S } from '../core/state.ts';
-import { viewBox } from '../core/view.ts';
-import { creditsIn, type Source } from './credits.ts';
+import { creditsIn, type PhotoCredit, type Source } from './credits.ts';
 
 interface Meta {
   readonly tileSize?: number;
@@ -23,7 +20,7 @@ const TEMPLATE = String(import.meta.env.VITE_SATELLITE_TILES ?? '');
 const [HOST = '', TILES] = TEMPLATE.split('/v1/satellite/');
 /** The map styles to choose from. Satellite pictures need a tile server; the sample map has painted ones. */
 export const mapStyles = (): readonly LandName[] =>
-  TILES === undefined && !feed().invented ? landNames.filter(id => !land[id].photo) : landNames;
+  TILES === undefined && !isInvented() ? landNames.filter(id => !land[id].photo) : landNames;
 const DEEPEST = 19;
 const picturesOf = ({ tileSize, maxZoom = DEEPEST, sources = [], attribution = '' }: Meta): Pictures => ({
   photo: { tiles: TEMPLATE.replaceAll('{mode}', 'base'), size: tileSize === 512 ? 512 : 256, deepest: maxZoom },
@@ -57,7 +54,7 @@ function picturesNow(): Pictures | null {
 export const photoNow = (): Photo | null => picturesNow()?.photo ?? null;
 
 /** Credits of the pictures in view. */
-export function photoCredits(): readonly string[] {
+export function photoCredits(): readonly PhotoCredit[] {
   const now = picturesNow();
   if (!now) return [];
   const [x0, y0, x1, y1] = viewBox();

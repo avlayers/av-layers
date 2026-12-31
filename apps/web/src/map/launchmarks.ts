@@ -1,9 +1,9 @@
 /** The marks of the launches in view. One launch is chosen: its mark has a ring, its name and the value of the layer. The others are signs. */
 import { placeMarks, textWidth, type PlacedMark, type Room, type Stage } from '@av/map';
 import { callText, xNear, type Call, type Spot } from '@av/pilot';
-import { markFonts } from '@av/tokens';
-import { representative } from '../core/bars.ts';
-import { openPlace, S, shownLayer } from '../core/state.ts';
+import { markOf, openPlace, representative, S, shownLayer } from '@av/state';
+import { drawn, markFonts } from '@av/tokens';
+import type { MarkKind } from '@av/ui';
 import { textReader } from './fields.ts';
 import type { Shown } from './launches.ts';
 import { isXcHazard, LAYERS, NOTHING, noteOf, withUnit } from './layers.ts';
@@ -12,6 +12,8 @@ import { isXcHazard, LAYERS, NOTHING, noteOf, withUnit } from './layers.ts';
 const DOTS_TO = 0.5;
 const SAVED_FROM = 0.7;
 const NAMES_FROM = 2.1;
+/** Most launches with a button on the map; further ones are drawn on a canvas. */
+const MAX_MARKS = 260;
 
 export interface LaunchMark {
   readonly spot: Spot;
@@ -57,20 +59,100 @@ export function placeLaunches(stage: Stage, room: Room, all: readonly Shown[]): 
   /* the pane of a glide has the name of its start */
   const isNamed = (id: string): boolean =>
     S.words || view.k > NAMES_FROM || (view.k > SAVED_FROM && saved.has(id)) || (id === chosen && S.pane !== 'glide');
+  const layer = shownLayer();
   const valueAt = valueReader();
-  const marks = new Map(
-    shown.map(one => [one.spot.id, { one, ...textsOf(one, valueAt(one), one.spot.id === chosen) }])
-  );
-  const requests = [...marks.values()].map(({ one, value, note }) => {
+  const byId = new Map<string, { readonly one: Shown; readonly rawValue: string | null }>();
+  const requests = shown.map(one => {
     const { id, name, at } = one.spot;
+    const isChosen = id === chosen;
+    const rawValue = (S.map.numbers || isChosen) && layer ? valueAt(one) : null;
+    byId.set(id, { one, rawValue });
     const [x, y] = stage.at(xNear(at[0], view.x), at[1]);
-    return { id, name, x, y, note, value, chosen: id === chosen, named: isNamed(id), blank: isBlank(one) };
+    const value = S.map.numbers ? rawValue : null;
+    const note = isChosen && layer && rawValue !== null && rawValue !== NOTHING ? noteOf(layer, rawValue) : null;
+    return { id, name, x, y, note, value, chosen: isChosen, named: isNamed(id), blank: isBlank(one) };
   });
   const measure = (words: string, kind: keyof typeof markFonts) =>
     textWidth(stage.sheet('top'), words, markFonts[kind]);
-  return placeMarks(requests, size, room, { isFar: view.k <= DOTS_TO, measure }).map(placed => {
-    const { one, ...texts } = marks.get(placed.id)!;
+  return placeMarks(requests, size, room, { isFar: view.k <= DOTS_TO, max: MAX_MARKS, measure }).map(placed => {
+    const { one, rawValue } = byId.get(placed.id)!;
+    if (placed.form === 'small') {
+      return { spot: one.spot, call: one.assessment.call, placed, value: null, note: null, spoken: '', ring: null };
+    }
+    const isChosen = placed.id === chosen;
+    const texts = textsOf(one, rawValue ?? valueAt(one), isChosen);
     const ring = S.pane === 'launch' ? 'open' : 'bars';
-    return { spot: one.spot, call: one.assessment.call, placed, ...texts, ring: placed.id === chosen ? ring : null };
+    return { spot: one.spot, call: one.assessment.call, placed, ...texts, ring: isChosen ? ring : null };
   });
+}
+
+type SmallKind = Exclude<MarkKind, 'wait'>;
+/** Draw order and cell precedence for small signs: higher safety urgency wins its cell and draws on top. */
+const PRIORITY: Readonly<Record<SmallKind, number>> = { unknown: 0, ok: 1, care: 2, no: 3 };
+/** Cell size for deduplicating overlapping small signs, px. */
+const CELL = 5;
+
+/** Traces a small verdict sign centred on `(x, y)`: circle, triangle, or rounded square, matching `@av/ui`. */
+function traceVerdict(c: CanvasRenderingContext2D, kind: SmallKind, x: number, y: number): void {
+  c.beginPath();
+  if (kind === 'ok') c.arc(x, y, 4, 0, Math.PI * 2);
+  else if (kind === 'care') {
+    c.moveTo(x, y - 4.6);
+    c.lineTo(x + 4.8, y + 3.6);
+    c.lineTo(x - 4.8, y + 3.6);
+    c.closePath();
+  } else if (kind === 'no') c.roundRect(x - 3.6, y - 3.6, 7.2, 7.2, 1.4);
+  else c.arc(x, y, 3.5, 0, Math.PI * 2);
+}
+
+/** Keeps the highest-priority small sign per screen cell, bucketed in ascending draw order. */
+function bucketSmall(marks: readonly LaunchMark[]): readonly (readonly { mark: LaunchMark; kind: SmallKind }[])[] {
+  const cells = new Map<number, { mark: LaunchMark; kind: SmallKind; rank: number }>();
+  for (const mark of marks) {
+    const kind = markOf(mark.call);
+    if (kind === 'wait') continue;
+    const rank = PRIORITY[kind];
+    const gx = Math.floor(mark.placed.x / CELL) + 1024;
+    const gy = Math.floor(mark.placed.y / CELL) + 1024;
+    const key = gx * 65536 + gy;
+    const prev = cells.get(key);
+    if (!prev || rank > prev.rank || (rank === prev.rank && !mark.call.soft && prev.mark.call.soft)) {
+      cells.set(key, { mark, kind, rank });
+    }
+  }
+  const buckets: { mark: LaunchMark; kind: SmallKind }[][] = [[], [], [], []];
+  for (const entry of cells.values()) buckets[entry.rank]!.push(entry);
+  return buckets;
+}
+
+/** Draws launches without room for a button as small signs in their verdict's shape and colour. */
+export function drawSmallLaunches(c: CanvasRenderingContext2D, marks: readonly LaunchMark[], room?: Room): void {
+  if (!marks.length) return;
+  c.save();
+  c.lineJoin = 'round';
+  for (const bucket of bucketSmall(marks)) {
+    for (const { mark, kind } of bucket) {
+      const color = drawn.verdict[kind];
+      const { x, y } = mark.placed;
+      room?.take([x - 6, y - 6, x + 6, y + 6]);
+      traceVerdict(c, kind, x, y);
+      if (mark.call.soft || kind === 'unknown') {
+        c.strokeStyle = drawn.halo;
+        c.lineWidth = 3.2;
+        c.stroke();
+        c.fillStyle = drawn.halo;
+        c.fill();
+        c.strokeStyle = color;
+        c.lineWidth = 1.6;
+        c.stroke();
+      } else {
+        c.strokeStyle = drawn.halo;
+        c.lineWidth = 2.4;
+        c.stroke();
+        c.fillStyle = color;
+        c.fill();
+      }
+    }
+  }
+  c.restore();
 }

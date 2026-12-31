@@ -8,7 +8,6 @@ import {
   formatAltitude,
   formatClimbRate,
   formatRunAge,
-  expectedDaylight,
   lateRun,
   siteDay,
   zoneDateKey,
@@ -52,14 +51,15 @@ import { FIELDS_STORAGE_KEY, storedAirspace } from '../controls/field-overlays';
 import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
 import { createModelComparison, type ModelComparison } from '../point/model-compare';
 import { useSelectedStrip } from '../point/use-selected-strip';
-import { pointHoursFor } from '../point/day-strip';
+import { daySummaries, pointHoursFor } from '../point/day-strip';
 import { crestWind, windGround } from '../point/point-crest';
 import type { PointHour } from '../point/point-session';
 import { pointSky, WeatherIcon } from '../point/point-weather';
-import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, ShearBadge, TierPill, Verdict, WindRose, roseFit } from '../point/point-widgets';
+import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, ShearBadge, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
 import { deviceWithdrawals, hasPacks, packsSupported } from '../packs/pack-flag';
 import { defaultName, UNSAVED_PLACES, type SavedPlace } from '../sites/saved-places';
+import { hasSiteTile } from '@av/client/site-inventory';
 import { siteTileAt as tileKey } from '@av/client/sites';
 import { type Site } from '../sites/site-catalog';
 import { formatAway, nearestSites } from '../sites/site-search';
@@ -92,6 +92,18 @@ export interface LaunchPageProps {
 }
 
 const USABLE_PROBE_STATUSES = new Set(['valid', 'no-usable-lift', 'not-evaluated', 'hazard']);
+const SITE_TILE_WAIT_MS = 8_000;
+
+/** Merge a saved/earlier launch record under a newer online record without losing directions or leaking `own`. */
+function mergeSaved(saved: Site | null, online: Site): Site {
+  if (!saved) return online;
+  const { own: _, wind, windEstimated, ...rest } = saved;
+  return { ...rest, ...(online.wind === undefined && wind !== undefined ? { wind, ...(windEstimated ? { windEstimated } : {}) } : {}), ...online };
+}
+
+function patchReadySite(current: SiteLookup, next: Site): SiteLookup {
+  return current.kind === 'ready' ? { kind: 'ready', site: mergeSaved(current.site, next) } : current;
+}
 
 /** Fallback for Auto on LaunchPage when `resolveAutoBuild` finds no map-horizon model covering `validTimeMs`. */
 async function resolvePointHorizonBuild(
@@ -187,9 +199,10 @@ function trackScroll(main: HTMLElement) {
 
 function onResume(check: () => void) {
   const events = new AbortController(), options = { signal: events.signal };
-  window.addEventListener('pageshow', check, options);
-  document.addEventListener('visibilitychange', check, options);
-  window.addEventListener('online', check, options);
+  const run = () => { if (document.visibilityState === 'visible' && navigator.onLine !== false) check(); };
+  window.addEventListener('pageshow', run, options);
+  document.addEventListener('visibilitychange', run, options);
+  window.addEventListener('online', run, options);
   return () => events.abort();
 }
 
@@ -220,8 +233,8 @@ function summaryWind(values: PointCardValues | null, units: DisplayUnits) {
   };
 }
 
-function WindHours({ build, series, frameId, site, units, timeZone }: {
-  build: PinnedBuild; series: PointSeries; frameId: string; site: Site; units: DisplayUnits; timeZone: string;
+function WindHours({ build, series, frameId, site, sectorsUnknown, units, timeZone }: {
+  build: PinnedBuild; series: PointSeries; frameId: string; site: Site; sectorsUnknown?: boolean; units: DisplayUnits; timeZone: string;
 }) {
   const frames = build.manifest.frames;
   const start = frames.findIndex(f => f.id === frameId);
@@ -238,15 +251,22 @@ function WindHours({ build, series, frameId, site, units, timeZone }: {
           const sample = series.frames.find(f => f.id === frame.id);
           const values = sample ? pointCardValues(sample, build, { aloft: crestWind(sample, ground) }) : null;
           const wind = summaryWind(values, units);
-          const stars = values?.stars, fit = roseFit(values, site);
+          const hour = assessedHourPresentation({
+            values,
+            units,
+            sectors: site.wind,
+            sectorsEstimated: site.windEstimated,
+            sectorsUnknown,
+            visibility: sample?.layers.visibility
+          });
           return <tr key={frame.id}>
             <th scope="row">{cardHour(ms, timeZone)} <small>{shortTimeZoneNameAt(ms, timeZone)}</small></th>
             <td>{wind.readout} <small>{wind.window}</small></td>
             <td>{formatClimbRate(values?.climbMps ?? null, units)}{values?.sheared && <Glyph id="shear" width={13} height={13} aria-hidden="false" role="img" aria-label="Sheared lift" />}</td>
             <td>
-              <Verdict stars={stars} inlineEdge />
-              {fit.lee ? 'LEE' : fit.off ? <span role="img" aria-label="Wind off">!</span> : null}
-              {!stars ? <span role="img" aria-label="Incomplete checks">?</span> : null}
+              <Verdict stars={hour.stars} visibility={hour.visibility} rough={hour.rough} inlineEdge />
+              {hour.lee ? 'LEE' : hour.off ? <span role="img" aria-label="Wind off">!</span> : sectorsUnknown && !site.wind ? <span role="img" aria-label="Launch directions unknown">?</span> : null}
+              {!hour.stars ? <span role="img" aria-label="Incomplete checks">?</span> : null}
             </td>
           </tr>;
         })}
@@ -284,8 +304,10 @@ export function LaunchPage({
   now = Date.now
 }: LaunchPageProps) {
   const api = useMemo(() => new ForecastClient({ baseUrl: apiBaseUrl, now, fetchImpl }), [apiBaseUrl, now, fetchImpl]);
+  const seriesApi = useMemo(() => ({ pointSeries: (b: PinnedBuild, pt: GeoPoint) => api.pointSeries(b, pt, { visibility: true }) }), [api]);
   const loadHeld = useCallback(() => import('../packs/launch-offline').then(m => m.fromPack(apiBaseUrl)), [apiBaseUrl]);
   const [{ kind: siteState, site }, setSiteLookup] = useState<SiteLookup>(loadingSite);
+  const [directionsUnknown, setDirectionsUnknown] = useState(false);
   const [siteAttempt, setSiteAttempt] = useState({ lookup });
   const retrySite = useCallback(() => setSiteAttempt({ lookup: null }), []);
   const [Download, setDownload] = useState<typeof import('../packs/launch-offline').LaunchDownload | null>(null);
@@ -363,7 +385,7 @@ export function LaunchPage({
     let ctrl = seriesCtrlRef.current;
     if (!ctrl?.current || ctrl.current.build.manifest.buildId !== b.manifest.buildId) {
       ctrl?.dispose();
-      ctrl = seriesCtrlRef.current = new PointSeriesController(api);
+      ctrl = seriesCtrlRef.current = new PointSeriesController(seriesApi);
       ctrl.open(b, pt);
     }
     const activeCtrl = ctrl, buildId = b.manifest.buildId;
@@ -374,7 +396,7 @@ export function LaunchPage({
       onProgress: (next, total, loading) => { if (ok()) setSeriesSnap(buildId, next, total, loading); },
       onError: msg => { if (ok()) { setSeriesError(msg); setSeriesBusy(buildId, false); } }
     });
-  }, [api]);
+  }, [seriesApi]);
 
   const disposeSeries = useCallback((clear = false) => {
     loadGenRef.current += 1;
@@ -388,7 +410,7 @@ export function LaunchPage({
     const pt = live.current.point, buildId = candidate.build.manifest.buildId;
     if (!pt || !candidate.frameId) return Promise.resolve({ error: null });
     const horizon = hasMapFrame(candidate.build, candidate.frameId) ? 'day' : 'forecast';
-    const ctrl = new PointSeriesController(api);
+    const ctrl = new PointSeriesController(seriesApi);
     ctrl.open(candidate.build, pt);
     return new Promise(resolve => {
       let settled = false, gen = -1, uncovered = false;
@@ -444,6 +466,7 @@ export function LaunchPage({
   const build = withBuild?.build ?? null;
   const frameId = withBuild?.frameId ?? null;
   const requestedTime = forecastState.requestedTime;
+  const timeRequested = forecastState.timeRequested;
   const offer = forecastState.kind === 'ready' && forecastState.offer !== requestedTime ? forecastState.offer : undefined;
   const expired = forecastState.kind === 'expired';
   const revoked = expired && forecastState.reason === 'withdrawn';
@@ -557,9 +580,11 @@ export function LaunchPage({
   // 1. Resolve launch from slug or @lat,lon
   useEffect(() => {
     let active = true;
+    let tileTimer: ReturnType<typeof setTimeout> | undefined;
     resetForecast();
     controller.reset({ model: routeSyncedRef.current.model, run: routeSyncedRef.current.run, requestedTime: routeSyncedRef.current.validTime });
     setSiteLookup(loadingSite);
+    setDirectionsUnknown(false);
     setWindOpen(false);
     setAirspace([]);
 
@@ -575,10 +600,18 @@ export function LaunchPage({
       }
       const spot = spotLat !== null && spotLon !== null ? { lat: spotLat, lon: spotLon } : null;
       let found: Site;
+      let needsTile = false;
       if (spot) {
-        await catalog.loadTile(tileKey(spot.lat, spot.lon));
+        const key = tileKey(spot.lat, spot.lon);
+        await Promise.race([
+          catalog.loadTile(key),
+          new Promise<void>(done => { tileTimer = setTimeout(done, SITE_TILE_WAIT_MS); })
+        ]);
+        clearTimeout(tileTimer);
         if (!active) return;
-        found = catalog.at(spot) ?? { ...spot, name: defaultName(spot), own: true };
+        const resolved = catalog.at(spot);
+        found = resolved ? mergeSaved(fallback, resolved) : fallback ?? { ...spot, name: defaultName(spot), own: true };
+        needsTile = !fallback && hasSiteTile(key) && !catalog.hasLoadedTile(key);
       } else {
         const launch = await (siteAttempt.lookup ?? catalog.resolveSlug(route.slug ?? ''));
         if (!active) return;
@@ -586,19 +619,37 @@ export function LaunchPage({
           if (!fallback) setSiteLookup({ kind: launch === null ? 'missing' : 'error' });
           return;
         }
-        found = launch;
-        catalog.loadTile(tileKey(found.lat, found.lon)).then(() => {
-          if (!active) return;
-          const tiled = catalog.launchAt(found);
-          if (tiled) setSiteLookup({ kind: 'ready', site: { ...found, ...tiled } });
-        });
+        const key = tileKey(launch.lat, launch.lon);
+        const loaded = catalog.hasLoadedTile(key);
+        const resolved = loaded ? catalog.launchAt(launch) ?? launch : launch;
+        found = mergeSaved(fallback, resolved);
+        needsTile = !fallback && hasSiteTile(key) && !catalog.hasDirections(launch) && !loaded;
       }
       setSiteLookup({ kind: 'ready', site: found });
+      setDirectionsUnknown(needsTile);
       if (catalog.worldLoaded) setWorldLoaded(true);
     };
     resolve();
-    return () => { active = false; };
+    return () => { active = false; clearTimeout(tileTimer); };
   }, [catalog, controller, resetForecast, route.slug, siteAttempt, spotLat, spotLon]);
+
+  // Load missing tile directions (legacy shards, directory navigation, or failed/stalled tiles) and retry on resume.
+  useEffect(() => {
+    if (!directionsUnknown || siteLat === null || siteLon === null) return;
+    let active = true;
+    const key = tileKey(siteLat, siteLon);
+    const at = { lat: siteLat, lon: siteLon };
+    const read = async (force: boolean) => {
+      await catalog.loadTile(key, force);
+      if (!active || !catalog.hasLoadedTile(key)) return;
+      const tiled = route.spot ? catalog.at(at) : catalog.launchAt(at);
+      if (tiled) setSiteLookup(current => patchReadySite(current, tiled));
+      setDirectionsUnknown(false);
+    };
+    void read(false);
+    const stop = onResume(() => { void read(true); });
+    return () => { active = false; stop(); };
+  }, [catalog, directionsUnknown, route.spot, siteLat, siteLon]);
 
   // A coordinate matching a catalog tile needs the world index for its launch altitude.
   const needsAltitude = route.spot && site && !site.own && site.altitude === undefined;
@@ -612,7 +663,7 @@ export function LaunchPage({
         if (!active || !catalog.worldLoaded) return;
         setWorldLoaded(true);
         const enriched = route.spot && catalog.at(route.spot);
-        if (enriched) setSiteLookup({ kind: 'ready', site: enriched });
+        if (enriched) setSiteLookup(current => patchReadySite(current, enriched));
       });
     };
     const timer = discovering ? setTimeout(run, 10_000) : undefined;
@@ -645,7 +696,7 @@ export function LaunchPage({
     };
     void read();
     const stop = onResume(() => {
-      if (missing && document.visibilityState === 'visible' && navigator.onLine !== false) {
+      if (missing) {
         resetAirspacePresence();
         void read();
       }
@@ -801,56 +852,9 @@ export function LaunchPage({
   const availableDays = [...dates.keys()];
   const activeDayKey = validMs !== null ? zoneDateKey(validMs, timeZone) : null;
   const dayStrip = useSelectedStrip('[aria-pressed="true"]', !expired && pointHours.length && activeDayKey ? `${activeId}/${activeDayKey}` : null);
-  const daySummaries = useMemo(() => {
-    type Acc = {
-      cPeak: number | null; cId: string | null;
-      fPeak: number | null; fId: string | null;
-      uPeak: number | null; uId: string | null;
-      hazard: boolean; n: number; exp: number;
-    };
-    const acc = new Map<string, Acc>();
-    const map = new Map<string, { peak: PointHour['stars']; bestId: string | null; unchecked: boolean; caution: boolean; n: number; exp: number }>();
-    if (!build) return map;
-    for (const [day, date] of dates) {
-      acc.set(day, { cPeak: null, cId: null, fPeak: null, fId: null, uPeak: null, uId: null, hazard: false, n: 0, exp: expectedDaylight(date, build) });
-    }
-    for (const hour of pointHours) {
-      const day = zoneDateKey(hour.validMs, timeZone);
-      const cur = acc.get(day);
-      if (!cur || !dates.get(day)?.daylight(hour.validMs)) continue;
-      cur.n++;
-      if (hour.warning || hour.stars === 'hazard') {
-        cur.hazard = true;
-      } else if (typeof hour.stars === 'number') {
-        if (!hour.unchecked && !hour.caution) {
-          if (cur.cPeak === null || hour.stars > cur.cPeak) {
-            cur.cPeak = hour.stars;
-            if (hour.stars >= 0.5) cur.cId = hour.id;
-          }
-        } else if (!hour.unchecked && hour.caution) {
-          if (cur.fPeak === null || hour.stars > cur.fPeak) {
-            cur.fPeak = hour.stars;
-            if (hour.stars >= 0.5) cur.fId = hour.id;
-          }
-        } else if (cur.uPeak === null || hour.stars > cur.uPeak) {
-          cur.uPeak = hour.stars;
-          if (hour.stars >= 0.5) cur.uId = hour.id;
-        }
-      }
-    }
-    for (const [day, cur] of acc) {
-      const useClean = cur.cId !== null || (cur.cPeak !== null && cur.fId === null && cur.uId === null);
-      const useCaution = !useClean && (cur.fId !== null || (cur.fPeak !== null && cur.uId === null));
-      const unchecked = !useClean && !useCaution && cur.uPeak !== null;
-      const caution = useCaution;
-      const peak: PointHour['stars'] = useClean ? cur.cPeak : useCaution ? cur.fPeak : cur.uPeak !== null ? cur.uPeak : cur.hazard ? 'hazard' : null;
-      const bestId = useClean ? cur.cId : useCaution ? cur.fId : cur.uId;
-      map.set(day, { peak, bestId, unchecked, caution, n: cur.n, exp: cur.exp });
-    }
-    return map;
-  }, [build, dates, pointHours, timeZone]);
+  const summaries = useMemo(() => daySummaries(pointHours, dates, timeZone, build), [build, dates, pointHours, timeZone]);
 
-  const activeDaySummary = activeDayKey ? daySummaries.get(activeDayKey) : undefined;
+  const activeDaySummary = activeDayKey ? summaries.get(activeDayKey) : undefined;
   const activeDayPeakId = activeDaySummary?.bestId ?? null;
   const activeDayPeakUnchecked = activeDaySummary?.unchecked ?? false;
   const activeDayPeakCaution = activeDaySummary?.caution ?? false;
@@ -883,10 +887,12 @@ export function LaunchPage({
     units: route.units
   };
 
-  // Canonical launch path derived from committed state (upgrading @lat,lon once the world index loads, preserving ?t= while loading)
-  const canonicalPath = site && route.slug
-    ? launchPageUrl(worldLoaded ? catalogSlugIndex(catalog)?.slugFor(site) ?? site : route.spot ? site : route.slug, pageUrlOptions)
-    : null;
+  const launchPath = (options: typeof pageUrlOptions) => (site && route.slug
+    ? launchPageUrl(worldLoaded ? catalogSlugIndex(catalog)?.slugFor(site) ?? site : route.spot ? site : route.slug, options)
+    : null);
+  // Canonical launch path derived from committed state (upgrading @lat,lon once the world index loads, writing ?t= only when requested)
+  const sharePath = launchPath(pageUrlOptions);
+  const canonicalPath = timeRequested ? sharePath : launchPath({ ...pageUrlOptions, validTime: null });
 
   useLayoutEffect(() => {
     setCopyState(null);
@@ -894,7 +900,7 @@ export function LaunchPage({
       copyVersion.current = null;
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
     };
-  }, [canonicalPath, copyBlock]);
+  }, [sharePath, copyBlock]);
   useLayoutEffect(() => {
     if (copyState && copyState !== 'copied') {
       manualLink.current?.focus();
@@ -978,7 +984,7 @@ export function LaunchPage({
   const subParts = [site.regionEnglish || site.region, site.country, site.altitude ? formatAltitude(site.altitude, units) : null].filter(Boolean);
   const copyLink = async () => {
     if (copyBlock) return;
-    const shareUrl = canonicalPath ? new URL(canonicalPath, window.location.origin).href : window.location.href;
+    const shareUrl = sharePath ? new URL(sharePath, window.location.origin).href : window.location.href;
     const version = copyVersion.current = Symbol();
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
     if (canonicalPath && !offer && !isSwitching) syncBrowserPath(canonicalPath);
@@ -1001,14 +1007,17 @@ export function LaunchPage({
   const { readout: windReadout, window: gustWindow } = summaryWind(cardValues, units);
   const priorWind = prior && summaryWind(prior.values, units);
   const canShowWind = !isSwitching && build && series && selectedFrame;
+  const sectorsUnknown = directionsUnknown && !site.wind;
   const hour = assessedHourPresentation({
     values: cardValues,
     units,
     sectors: site.wind,
     sectorsEstimated: site.windEstimated,
+    sectorsUnknown,
+    visibility: selectedFrame?.layers.visibility,
     suppressAssessment: isSwitching
   });
-  const verdict = <Verdict key={`${activeId}/${frameId}`} stars={hour.stars} rough={hour.rough} cue={hour.stars && hazardCue(hour.stars, cardValues, units, hour.rough).text} />;
+  const verdict = <Verdict key={`${activeId}/${frameId}`} stars={hour.stars} visibility={hour.visibility} rough={hour.rough} cue={hour.stars && hazardCue(hour.stars, cardValues, units, hour.rough, hour.visibility).text} />;
   const coveringModels = catalogModels
     .filter(entry => entry.available && (!entry.bounds || withinGeographicBounds(site.lat, site.lon, entry.bounds)))
     .map(entry => entry.model);
@@ -1178,7 +1187,7 @@ export function LaunchPage({
             <section class="launch-summary" aria-label="Selected hour" data-stale={staleAttr}>
               <div class="launch-summary-hero">
                 <div class="launch-compass-wrap">
-                  <WindRose values={cardValues} units={units} sectors={site.wind} sectorsEstimated={site.windEstimated} hazard={hour.hazard} ariaLabel={hour.ariaLabel}
+                  <WindRose values={cardValues} units={units} sectors={site.wind} sectorsEstimated={site.windEstimated} sectorsUnknown={sectorsUnknown} hazard={hour.hazard} ariaLabel={hour.ariaLabel}
                     expanded={windOpen} onToggle={canShowWind ? () => setWindOpen(!windOpen) : null} />
                 </div>
                 <div class="launch-summary-metrics">
@@ -1195,7 +1204,7 @@ export function LaunchPage({
                     {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}
                   </div>
                   {windOpen && canShowWind ? (
-                    <WindHours build={build} series={series} frameId={selectedFrame.id} site={site} units={units} timeZone={timeZone} />
+                    <WindHours build={build} series={series} frameId={selectedFrame.id} site={site} sectorsUnknown={sectorsUnknown} units={units} timeZone={timeZone} />
                   ) : (
                     <div class="launch-kpi-grid">
                       <div class="launch-kpi">
@@ -1373,13 +1382,17 @@ export function LaunchPage({
             </div>
             <div ref={dayStrip} class="launch-dock-days" role="group" aria-label="Forecast day">
               {availableDays.map(day => {
-                const summary = daySummaries.get(day);
+                const summary = summaries.get(day);
                 const count = summary && summary.n < summary.exp ? `${summary.n}/${summary.exp}` : null;
-                const swatch = summary?.peak ? starSwatch(summary.peak, starSwatches) : undefined;
                 const hasStars = typeof summary?.peak === 'number' && summary.peak >= 0.5;
+                const swatch = hasStars
+                  ? starSwatch(summary!.peak, starSwatches)
+                  : summary?.hazard
+                    ? starSwatch('hazard', starSwatches)
+                    : undefined;
                 const fig = hasStars ? starFigure(summary!.peak as number) : null;
                 const starsNum = fig ? `${fig}★${summary?.unchecked ? '?' : summary?.caution ? '!' : ''}` : null;
-                const starsSpoken = fig ? `, ${fig} ${summary!.peak === 1 ? 'star' : 'stars'}${summary?.unchecked ? ', unchecked' : summary?.caution ? ', caution' : ''}` : null;
+                const starsSpoken = fig ? `, ${fig} ${summary!.peak === 1 ? 'star' : 'stars'}${summary?.unchecked ? ', unchecked' : summary?.caution ? ', caution' : ''}${summary?.hazard ? ', hazard' : ''}` : null;
                 return (
                   <button
                     key={day}
@@ -1388,6 +1401,7 @@ export function LaunchPage({
                     data-partial={count ? '' : undefined}
                     data-unchecked={summary?.unchecked ? '' : undefined}
                     data-caution={summary?.caution ? '' : undefined}
+                    data-hazard={summary?.hazard ? '' : undefined}
                     title={summary && summary.exp ? `${summary.n}/${summary.exp} frames` : undefined}
                     aria-pressed={day === activeDayKey ? 'true' : 'false'}
                     onClick={() => deckRef.current?.selectDay(day)}
@@ -1396,7 +1410,8 @@ export function LaunchPage({
                       {swatch ? <span class="launch-day-dot" style={{ '--swatch-bg': swatch }} aria-hidden="true" /> : null}
                       {formatShortDayLabel(day)}
                     </span>
-                    {starsNum ? <span class="launch-day-stars"><span aria-hidden="true">{starsNum}</span><span class="sr-only">{starsSpoken}</span></span> : null}
+                    {starsNum ? <span class="launch-day-stars"><span aria-hidden="true">{starsNum}</span><span class="sr-only">{starsSpoken}</span></span> : summary?.hazard ? <span class="sr-only">, hazard</span> : null}
+                    {hasStars && summary?.hazard ? <Glyph id="warn" class="launch-day-hazard" width={12} height={12} /> : null}
                     {count && <small aria-label={`${count} frames`}>{count}</small>}
                   </button>
                 );

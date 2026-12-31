@@ -2,8 +2,7 @@
 import { xNear, type Pos, type Spot } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import { minBy } from '@av/air/math';
-import { S } from '../core/state.ts';
-import { viewScale } from '../core/view.ts';
+import { S, viewScale } from '@av/state';
 import { launchesInView } from '../map/launches.ts';
 
 /** Places that were opened, for commands with an id. */

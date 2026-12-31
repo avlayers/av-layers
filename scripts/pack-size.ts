@@ -7,7 +7,7 @@
 //   node --import tsx scripts/pack-size.ts --bbox west,south,east,north
 //     [--models gfs,icon-eu | --pack-models] [--detail west,south,east,north] [--point lat,lon]
 //     [--frames 5] [--route-samples 4] [--point-frames 6] [--concurrency 2] [--json]
-//     [--api https://windy-av-api-production.jdorrance.workers.dev]
+//     [--api https://api.windmark.app]
 //   or pass --center lat,lon --side-km 60 (adds --detail ±0.06° when --launch-detail is set).
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -120,7 +120,7 @@ const parseNonNegInt = (value: string, name: string): number => {
   return parsed;
 };
 
-const api = (args.api ?? 'https://windy-av-api-production.jdorrance.workers.dev').replace(/\/+$/, '');
+const api = (args.api ?? 'https://api.windmark.app').replace(/\/+$/, '');
 const centerArg = parsePoint(args.center);
 const sideKm = args['side-km'] !== undefined ? Number(args['side-km']) : undefined;
 if (sideKm !== undefined && (!Number.isFinite(sideKm) || sideKm <= 0)) throw new Error(`Invalid --side-km ${args['side-km']}`);

@@ -13,11 +13,11 @@ Launch pages, airspace and icons are shared. **Settings → Version** opens the 
 other app. The choice is not stored: `/` opens `FRONT`. The address of an app that is not in
 the deploy redirects to `/` with its query.
 
-While v1 is in front, the tests, budgets and build of v2 hold up no merge and no deploy. They
-run beside each pull request, and so does a check of v2 on production's forecasts. If v2 does
-not build, the site deploys without it and
-[opens an issue](operations.md#deploy-the-api-and-clients). Lint, types and unused code cover
-the whole repository, so those errors in v2 do stop a deploy.
+CI runs the tests, budgets and build of v2 through
+[web.yml](../.github/workflows/web.yml), so failures in v2 stop merges and deploys.
+[Live checks](../.github/workflows/web-live.yml) run v2 on production's forecasts beside each
+pull request without gating merges. If v2 does not build during a deploy, the site ships v1
+without it and [opens an issue](operations.md#deploy-the-api-and-clients).
 
 ## Home screen
 
@@ -52,6 +52,7 @@ has the same links on a phone and a desktop, and the steps for each question of 
 | Verdict | Stars, the same for everyone | The pilot's limits for wind and gusts, fixed rules for the rest. Names what decides |
 | Storm risk | Marked at any number of stars | Marginal, up to three stars |
 | Visibility | A caution | Marginal below 5 km, a no-go below 1.5 km near the ground |
+| Daylight | Night after sunset, no verdict | In limits from sunrise to sunset, marginal during civil twilight (to 6° below the horizon), no-go after it |
 | Units | Those of a link, if none are saved | Those of the settings |
 | Newer run | Asks first | Looks every 5 min and changes once everything on the screen has loaded from it |
 | `run=` in a link | Opens that run | Ignored |
@@ -95,22 +96,13 @@ has the same links on a phone and a desktop, and the steps for each question of 
 - [ ] Tow fields. `pnpm sites:build` reads `towing` and drops it. Keep it, then build the
       launch files once, which also adds closed launches and the last heights. v2 then judges
       the wind along the line there, and no lee side.
+- [ ] Deploy MCP with `/v1/` `app_url` links (`apps/mcp/src/runs.ts`) so pinned runs and task
+      schedules keep opening in v1 after the swap.
 
 ## The swap
 
-Set `FRONT` to `'v2'`. So that a deploy waits for the tests of v2, change their
-[workflow](../.github/workflows/web.yml): replace the trigger `pull_request` with
-`workflow_call`, and set the concurrency group to
-`web-${{ github.workflow }}-${{ github.ref }}`, so that no other caller of CI can displace the
-check of a deploy. Then call it from CI:
-
-```yaml
-  web:
-    uses: ./.github/workflows/web.yml
-```
-
-Merge. The deploy moves v1 to `/v1/`, puts v2 at `/`, and checks the new page before and after
-the release. An installed v1 receives v2 as an update.
+Set `FRONT` to `'v2'` and merge. The deploy moves v1 to `/v1/`, puts v2 at `/`, and checks the
+new page before and after the release. An installed v1 receives v2 as an update.
 
 To undo the swap, revert the commit and merge. Links, places and saved areas stay valid in both
 directions.
@@ -123,5 +115,6 @@ When v1 is no longer needed, `apps/web` takes over what the site still gets else
   worker, the content security policy and the licences
 - from `pnpm fronts`: the page and the manifest at `/v2/`, where apps installed from there start
 
-Redirect `/v1` and `/v1/` to `/` for good. Then delete `apps/preview`, the parity tests,
-`pnpm fronts`, and the packages that `knip` reports as unused.
+Redirect `/v1` and `/v1/` to `/` for good; MCP `app_url` links then open the latest forecast in
+v2 and lose their run pin. Then delete `apps/preview`, the parity tests, `pnpm fronts`, and the
+packages that `knip` reports as unused.

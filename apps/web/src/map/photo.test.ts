@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { waitingFeed } from '@av/feed';
-import { reset } from '../core/state.ts';
+import { reset } from '@av/state';
 
 const TILES = 'https://tiles.test/v1/satellite/{mode}/{z}/{x}/{y}';
 
@@ -13,7 +13,7 @@ async function siteWith(...answers: readonly (object | null)[]) {
   vi.stubGlobal('fetch', fetched);
   const photo = await import('./photo.ts');
   /* the module has its own copy of the state */
-  const state = (await import('../core/state.ts')).S;
+  const state = (await import('@av/state')).S;
   Object.assign(state, { theme: 'sat' });
   return { ...photo, state, fetched };
 }
@@ -33,7 +33,7 @@ it('satellite pictures are a map style only with a tile server, or on the sample
   const styles = async (tiles: string, isInvented: boolean) => {
     vi.resetModules();
     vi.stubEnv('VITE_SATELLITE_TILES', tiles);
-    const { connect } = await import('../core/feed.ts');
+    const { connect } = await import('@av/state');
     connect({ ...waitingFeed(), ...(isInvented && { invented: true }) });
     return (await import('./photo.ts')).mapStyles().includes('sat');
   };
@@ -52,7 +52,7 @@ describe('satellite pictures', () => {
     const tiles = 'https://tiles.test/v1/satellite/base/{z}/{x}/{y}';
     expect(photoNow()).toEqual({ tiles, size: 512, deepest: 17 });
     expect(photoNow()).toBe(photoNow());
-    expect(photoCredits()).toEqual(['© World']);
+    expect(photoCredits()).toEqual([{ name: '© World' }]);
     await vi.advanceTimersByTimeAsync(3_600_000);
     photoNow();
     expect(fetched.mock.calls).toEqual([['https://tiles.test/v1/satellite/meta']]);
@@ -61,11 +61,11 @@ describe('satellite pictures', () => {
     const { photoNow, photoCredits } = await siteWith(null, { tileSize: 512, attribution: 'Sky Ltd' });
     photoNow();
     await answered();
-    expect([photoNow()?.size, photoCredits()]).toEqual([256, ['Satellite imagery']]);
+    expect([photoNow()?.size, photoCredits()]).toEqual([256, [{ name: 'Satellite imagery' }]]);
     await vi.advanceTimersByTimeAsync(61_000);
     photoNow();
     await answered();
-    expect([photoNow()?.size, photoCredits()]).toEqual([512, ['Sky Ltd']]);
+    expect([photoNow()?.size, photoCredits()]).toEqual([512, [{ name: 'Sky Ltd' }]]);
   });
   it('are not requested for the other looks of the map', async () => {
     const { photoNow, photoCredits, state, fetched } = await siteWith({ tileSize: 512 });

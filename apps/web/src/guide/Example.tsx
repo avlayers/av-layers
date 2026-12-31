@@ -1,12 +1,9 @@
 /** An example sky as a card. The open card has a readout for a touched place, like the real picture. */
 import type { ComponentChildren } from 'preact';
 import type { Topic } from '@av/sky';
-import { clamp } from '@av/air/math';
 import { asSlider, circle, drawing } from '@av/sky/svg';
+import { S } from '@av/state';
 import { Icon, Svg } from '@av/ui';
-import { render } from '../core/frames.ts';
-import { S } from '../core/state.ts';
-import { slider } from '../core/touch.ts';
 import { AirValues } from '../launch/reading.tsx';
 import { timeLine } from '../paint/sheet.ts';
 import { dayOf } from './skies/library.ts';
@@ -84,19 +81,3 @@ export function Example({ id, name, children, ...picture }: ExampleProps) {
     </div>
   );
 }
-/** Step of an arrow key as a share of the picture. */
-const STEP = 1 / 12;
-const probeAt = (id: string, u: number, v: number): void => {
-  S.guide = { ...S.guide, probe: { id, u: clamp(u), v: clamp(v) } };
-};
-slider('probe', {
-  sideways: true,
-  move({ x, y, arg }) {
-    probeAt(arg, x, y);
-    render();
-  },
-  step(by, arg) {
-    const { u, v } = S.guide.probe?.id === arg ? S.guide.probe : { u: 0.5, v: 0.5 };
-    probeAt(arg, u + by * STEP, v);
-  }
-});

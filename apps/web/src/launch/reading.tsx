@@ -4,13 +4,19 @@ import type { Facts, Spot } from '@av/pilot';
 import { probe, type Day, type Wind } from '@av/air';
 import { WORDS, type Topic } from '@av/sky';
 import { minBy } from '@av/air/math';
+import {
+  assess,
+  cursorOver,
+  dayOf,
+  format,
+  heightText,
+  hourOf,
+  S,
+  verdictAloft,
+  verdictAtLaunch,
+  wholeHour
+} from '@av/state';
 import { Icon } from '@av/ui';
-import { assess } from '../core/assessment.ts';
-import { cursorOver } from '../core/cursor.ts';
-import { format, heightText } from '../core/format.ts';
-import { verdictAloft, verdictAtLaunch } from '../core/limits.ts';
-import { S } from '../core/state.ts';
-import { dayOf, hourOf, wholeHour } from '../core/time.ts';
 import { airOfDay } from '../paint/place.ts';
 import { useBeat, useMouse, type Within } from '../parts/hooks.ts';
 import { WindValue } from '../parts/Values.tsx';

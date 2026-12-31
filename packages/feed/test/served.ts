@@ -46,6 +46,7 @@ export const buildOf = ({ model, id, cycle, hours, shown = hours.length, grid = 
       mapFrameCount: shown,
       layers,
       method: { id: 'm', hash: 'h' },
+      source: {},
       frames: hours.map((h, i) => ({
         id: `f${h}`,
         validTime: time(h),

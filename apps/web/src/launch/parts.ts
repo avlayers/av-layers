@@ -3,8 +3,7 @@ import { pointName, quantity, type Spot } from '@av/pilot';
 import { isLight, RULES, sideOf } from '@av/air';
 import type { PartName } from '@av/sky';
 import { minBy } from '@av/air/math';
-import { assess } from '../core/assessment.ts';
-import { format, heightText } from '../core/format.ts';
+import { assess, format, heightText } from '@av/state';
 
 const SIDES = { front: 'headwind', side: 'crosswind', behind: 'tailwind' } as const;
 /** What a drawn height is. */
@@ -15,8 +14,8 @@ const SAYS: Readonly<Record<PartName, (spot: Spot, t: number, drawn: string) => 
   wind(spot, t) {
     const { wind, gust } = assess(spot, t).facts ?? {};
     if (!wind) return null;
-    const { wind: speed, units } = format();
-    const gusts = gust == null ? '' : `, gusts ${speed(gust)}`;
+    const { wind: speed, gust: gustText, units } = format();
+    const gusts = gust == null ? '' : `, gusts ${gustText(gust)}`;
     const side = spot.flat ? `from ${pointName(wind.from)}` : SIDES[sideOf(wind.from, spot)];
     return `Wind at launch ${speed(wind.speed)}${gusts} ${units.wind}${isLight(wind.speed) ? '' : `, ${side}`}`;
   },

@@ -1,16 +1,10 @@
-import { beforeEach, expect, it } from 'vitest';
-import { DEFAULT_LIMITS, IMPERIAL, kmh, METRIC, windVerdict, type Spot, type Verdict } from '@av/pilot';
+import { expect, it } from 'vitest';
+import { DEFAULT_LIMITS, IMPERIAL, kmh, METRIC, UNITS, windVerdict, type Spot, type Verdict } from '@av/pilot';
 import { verdictOf } from '@av/air';
+import { format, limitsNow, S, strainNow, type Assessment } from '@av/state';
 import { overLimit, stepOf } from '@av/tokens';
 import { LOOSE, STRICT } from '../../../../packages/pilot/test/limits.ts';
-import type { Assessment } from '../core/assessment.ts';
-import { limitsNow, strainNow } from '../core/limits.ts';
-import { reset, S } from '../core/state.ts';
 import { LAYERS } from './layers.ts';
-
-beforeEach(() => {
-  reset();
-});
 
 const PEOPLE = [STRICT, DEFAULT_LIMITS, LOOSE, { ...LOOSE, wind: kmh(36), gust: kmh(44) }];
 const SPEEDS = Array.from({ length: 1700 }, (_, i) => 2 + i * 0.013);
@@ -39,6 +33,16 @@ it.each([METRIC, IMPERIAL])('colours wind and gusts like their verdict at launch
     Object.assign(S, { units, limits });
     expect(SPEEDS.filter(speed => shown('speed', speed) !== windVerdict(limitsNow(), speed, null))).toEqual([]);
     expect(SPEEDS.filter(speed => shown('gust', speed) !== windVerdict(limitsNow(), 0, speed))).toEqual([]);
+  }
+});
+it.each(UNITS.wind)('begins the colour over a gust limit in the key with the first number above it, in %s', wind => {
+  for (let n = 20; n < 40; n++) {
+    S.units = { ...METRIC, wind };
+    const { gust, step } = format();
+    S.limits = { ...LOOSE, gust: n * step };
+    const { step: key, scale } = LAYERS.gust;
+    expect(shown('gust', n * step)).toBe('ok');
+    expect(key(scale(1).steps.at(-2)!)).toBe(gust((n + 1) * step));
   }
 });
 it('colours the wind at an altitude like the winds of a windgram, and the gusts still like those at launch', () => {

@@ -1,9 +1,7 @@
 /** The position of the device. */
 import { MINUTE_MS } from '@av/air/math';
 import { xy } from '@av/pilot';
-import { render } from '../core/frames.ts';
-import { toast } from '../core/run.ts';
-import { S } from '../core/state.ts';
+import { render, S, toast } from '@av/state';
 
 const FAILED = 'Location unavailable';
 const OPTIONS: PositionOptions = { enableHighAccuracy: true, timeout: 12_000, maximumAge: MINUTE_MS };

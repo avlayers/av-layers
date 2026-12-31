@@ -9,22 +9,37 @@ import {
   type LineId,
   type Lines,
   type Reading,
-  type WindField
+  type WindField,
+  type XcDay
 } from '@av/feed';
 import { gridStep, type Stage } from '@av/map';
 import type { Spot } from '@av/pilot';
 import { Cache, perObject } from '@av/air/cache';
-import { clamp, mix } from '@av/air/math';
+import { clamp, DAY_MS, mix } from '@av/air/math';
+import {
+  beforeDraw,
+  chosen,
+  clockNow,
+  dataVersion,
+  dayOf,
+  extentAt,
+  fullHour,
+  middle,
+  msOf,
+  nearestHour,
+  noonOf,
+  S,
+  shownLayer,
+  viewArea,
+  viewBox,
+  viewFeed,
+  viewScale,
+  type Area,
+  type Assessment
+} from '@av/state';
 import type { Scale } from '@av/tokens';
-import type { Assessment } from '../core/assessment.ts';
-import { clockNow, fullHour, msOf } from '../core/clock.ts';
-import { chosen, dataVersion, viewFeed } from '../core/feed.ts';
-import { extentAt } from '../core/forecast.ts';
-import { beforeDraw } from '../core/run.ts';
-import { middle, S, shownLayer } from '../core/state.ts';
-import { dayOf, nearestHour, noonOf } from '../core/time.ts';
-import { isSurfaceDark, viewArea, viewBox, viewScale, type Area } from '../core/view.ts';
 import { LAYERS, xcHazardText, type Colour } from './layers.ts';
+import { isSurfaceDark } from '../paint/look.ts';
 import { mapHour, mapMoment } from './tools.ts';
 
 /** Distance between two samples of the colours and of the storms, px. The feed gets it, so that nothing is lost between them. */
@@ -51,6 +66,11 @@ export function xcHour(): number {
   return dayOf(h) === day && (c > ms || m >= solarDayWindow(centre, ms).noonMs) && same(centre) && same(centre - 15)
     ? h
     : noon;
+}
+/** The date of a time on the clock, for Day mode at any longitude. */
+export function xcDayAt(t: number): XcDay {
+  const day = dayOf(t);
+  return { date: Date.parse(clockNow().date(day)) / DAY_MS, noonMs: msOf(day * 24 + 12) };
 }
 /** The height of the wind, as part of a key. */
 export function heightKey(): string {
@@ -94,7 +114,9 @@ type Values = 'speed' | 'xc' | FieldId;
 export function layerAt(id: Values, t: number, area = viewArea()): Reading<Field> {
   if (id === 'speed') return mapReading(windField(t, area), speedField);
   if (id === 'xc')
-    return fields.of(`xc|${xcKey()}|${t}|${keyOf(area)}`, () => viewFeed().xc(S.xc, msOf(t), area.box, chosen()));
+    return fields.of(`xc|${xcKey()}|${t}|${keyOf(area)}`, () =>
+      viewFeed().xc(S.xc, msOf(t), area.box, chosen(), xcDayAt(t))
+    );
   return fieldAt(id === 'top' && S.above ? 'rise' : id, t, area);
 }
 /** The scale of `vertical` stays the one of the last field while another hour loads, m/s. */

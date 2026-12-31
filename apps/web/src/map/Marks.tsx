@@ -1,8 +1,8 @@
 /** Launches and other marks as buttons over the map, for touch, keyboard and screen readers. */
 import type { ComponentChildren } from 'preact';
 import type { LabelPlace } from '@av/map';
+import { markOf } from '@av/state';
 import { Mark, Svg } from '@av/ui';
-import { markOf } from '../core/assessment.ts';
 import { TAB_STOPS } from './launches.ts';
 import type { LaunchMark } from './launchmarks.ts';
 import { opening, type Extra } from './tools.ts';

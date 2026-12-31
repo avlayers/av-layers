@@ -2,11 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { clockAt, LOADING, mapReading, ready } from '@av/feed';
 import { xy } from '@av/pilot';
-import { clockNow } from '../src/core/clock.ts';
-import { leaveSections } from '../src/core/navigation.ts';
-import { middle, S } from '../src/core/state.ts';
-import { barsName } from '../src/core/bars.ts';
-import { keptRoute } from '../src/core/routes.ts';
+import { barsName, clockNow, keptRoute, leaveSections, middle, S } from '@av/state';
 import { inViewRoute, xcOrigin } from '../src/route/commands.ts';
 import { handOver } from '../src/map/camera.ts';
 import { changed, DESKTOP, feed, find, go, open, PHONE, resize, setLine, settle, textOf, use } from './app.ts';

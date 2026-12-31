@@ -1,4 +1,5 @@
 import { AUTO_MODEL_ID, browserTimeZone } from '@av/client';
+import { installClientErrorReporter, isChunkError } from '@av/client/error-report';
 import type { PreviewApp } from './app/create-preview-app';
 import { startDiscovery } from './app/discovery-handoff';
 import './features/install/capture';
@@ -15,6 +16,9 @@ const root = document.getElementById('app');
 if (!root) throw new Error('Missing element #app');
 
 let activeApp: PreviewApp | null = null;
+const errorReporter = offlineFixture
+  ? null
+  : installClientErrorReporter({ app: 'preview', apiBaseUrl: import.meta.env.AV_API_BASE ?? 'http://localhost:8787' });
 
 /**
  * A start that failed (most often a chunk lost to a weak signal) says so with a way out; the cause goes to the console.
@@ -22,6 +26,7 @@ let activeApp: PreviewApp | null = null;
  */
 function showError(error: unknown): void {
   console.error(error);
+  errorReporter?.report(isChunkError(error) ? 'chunk' : 'start', error);
   const old = error instanceof BelowFloor, box = document.createElement('p'), reload = document.createElement('button');
   box.className = 'toast glass';
   box.dataset.tone = 'error';

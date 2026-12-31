@@ -1,9 +1,7 @@
 /** Caching of the static glide profile SVG and invalidation across hidden global state dependencies. */
 import { expect, it } from 'vitest';
 import { IMPERIAL, kmh, type Pos } from '@av/pilot';
-import { invalidate } from '../src/core/feed.ts';
-import { beat, drawNow, render } from '../src/core/frames.ts';
-import { S } from '../src/core/state.ts';
+import { beat, drawNow, invalidate, render, S } from '@av/state';
 import { glideNow } from '../src/glide/model.ts';
 import { glideProfile } from '../src/glide/profile.ts';
 import { eachHour, find, open, settle, use } from './app.ts';

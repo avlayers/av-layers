@@ -1,10 +1,8 @@
 import { metresPerUnit } from '@av/pilot';
 import { f } from '@av/air/math';
-import { feed } from '../core/feed.ts';
-import { format } from '../core/format.ts';
-import { isIn3d, S } from '../core/state.ts';
-import { isViewDark } from '../core/view.ts';
+import { format, isIn3d, isInvented, S } from '@av/state';
 import { photoCredits } from '../map/photo.ts';
+import { isViewDark } from '../paint/look.ts';
 
 /** Greatest width of the scale, px. */
 const SCALE_W = 92;
@@ -24,9 +22,9 @@ export const Credit = () => (
   <button class="credit" data-look={isViewDark() ? 'dark' : 'light'} data-act="show:sources">
     {!isIn3d() && <Scale key={S.map.k.toFixed(2)} />}
     <span class="sr-only">Sources: </span>© OSM
-    {photoCredits().map(name => (
+    {photoCredits().map(({ name }) => (
       <span key={name}>{name}</span>
     ))}
-    {feed().invented && <b>Sample</b>}
+    {isInvented() && <b>Sample</b>}
   </button>
 );

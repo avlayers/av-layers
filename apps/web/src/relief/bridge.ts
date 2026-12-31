@@ -1,12 +1,9 @@
 /** Lightweight bridge between V2's app shell and `@av/route3d` (no legacy 3D engine imports). */
 import type { Pos } from '@av/pilot';
 import type { Route3DController } from '@av/route3d/contract';
-import { closeRelief, leaveSections } from '../core/navigation.ts';
-import { toast } from '../core/run.ts';
-import { frame, isWide } from '../core/size.ts';
-import { isDarkMap, S } from '../core/state.ts';
-import { setView } from '../core/view.ts';
+import { closeRelief, frame, isWide, leaveSections, S, setView, toast } from '@av/state';
 import { mapStage } from '../map/MapView.tsx';
+import { isDarkMap } from '../paint/look.ts';
 import { covered, type Cover } from '../parts/pane/index.ts';
 
 export function compute3DPadding(cov: Cover) {

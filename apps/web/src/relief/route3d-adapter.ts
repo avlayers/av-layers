@@ -26,10 +26,8 @@ import type {
   Route3DSample,
   Route3DTurnpoint
 } from '@av/route3d/contract';
-import { msOf } from '../core/clock.ts';
-import { feed } from '../core/feed.ts';
-import { format } from '../core/format.ts';
-import { isDarkPage, S } from '../core/state.ts';
+import { feed, format, msOf, S } from '@av/state';
+import { isDarkPage } from '../paint/look.ts';
 import { launchesInView } from '../map/launches.ts';
 import { airspaceInks } from '../map/lines.ts';
 import { mapStage } from '../map/MapView.tsx';

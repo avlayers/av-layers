@@ -6,11 +6,13 @@ import { ApiClient } from '@av/client';
 import { deferred } from '~tests/client-fetch';
 import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse } from '~tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest } from '~tests/forecast-fixture';
-import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from './store';
+import { ASSET_CACHE, buildCache, heldBuilds, markPoint, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from './store';
 import { createPacks } from './session';
 import { SITE_TILES } from '@av/client/site-version';
+import { TILE_FORMAT } from '@av/contracts/airspace';
 import { DEM_TILES } from './sources';
 import { createHeldResponder } from './worker';
+import { fromPack } from './parent';
 import { DEVICE_HEADER, MISS_HEADER, PACK_CHANNEL } from './reply';
 
 const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
@@ -836,15 +838,154 @@ it('answers terrain over a held tile from the device at once after one stall', a
 
 it('does not take a slow answer for a dead network', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  const slow = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }));
-  const held = responder(slow), first = get(held, `${RUN}/data/f000/lift-2/7`);
-  await waitFor(() => expect(slow).toHaveBeenCalled());
-  await vi.advanceTimersByTimeAsync(4_000);
-  expect((await first).status).toBe(404);
-  const second = get(held, `${RUN}/data/f000/lift-2/7`);
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`;
+  const liveLatest = { pointer: { latestBuildId: 'build-a', retained: [] }, manifest: { buildId: 'build-a', expiresAt: new Date(EXPIRES).toISOString() } };
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(liveLatest) } });
+  const signalOf = (input: RequestInfo | URL, init?: RequestInit) => init?.signal ?? (input instanceof Request ? input.signal : undefined);
+  const delayed = (ms: number, response: () => Response): typeof fetch => (input, init) => new Promise((resolve, reject) => {
+    const signal = signalOf(input, init);
+    const timer = setTimeout(() => resolve(response()), ms);
+    signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('aborted', 'AbortError')); }, { once: true });
+  });
+  // Discovery answered slowly from the network: an unheld tile keeps waiting past the 1.5 s device-discovery patience.
+  const slow = vi.fn<typeof fetch>((input, init) =>
+    String(input instanceof Request ? input.url : input) === latestUrl
+      ? delayed(2_000, () => Response.json(liveLatest))(input, init)
+      : delayed(4_000, () => new Response('net'))(input, init));
+  const held = responder(slow, caches);
+  await held.refresh();
+  const discovered = get(held, latestUrl);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect((await discovered).headers.has(DEVICE_HEADER)).toBe(false);
+  const first = get(held, `${RUN}/data/f000/lift-2/7`);
   await waitFor(() => expect(slow).toHaveBeenCalledTimes(2));
   await vi.advanceTimersByTimeAsync(4_000);
-  await second;
+  expect(await (await first).text()).toBe('net');
+});
+
+it('answers unheld run data as missing after one wait when discovery came from the device, and lets arriving bodies finish', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`;
+  const storedLatest = { pointer: { latestBuildId: 'build-a', retained: [{ buildId: 'build-a', expiresAt: new Date(EXPIRES).toISOString() }] }, manifest: { buildId: 'build-a', expiresAt: new Date(EXPIRES).toISOString() } };
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(storedLatest) } });
+  await db.put('meta', JSON.stringify({ models: [{ model: 'gfs', available: true, latestBuildId: 'build-a' }] }), 'catalog');
+  const signalOf = (input: RequestInfo | URL, init?: RequestInit) => init?.signal ?? (input instanceof Request ? input.signal : undefined);
+  const stall = vi.fn<typeof fetch>((input, init) => new Promise((_resolve, reject) => {
+    signalOf(input, init)?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+  }));
+  let clock = Date.now();
+  const held = responder(stall, caches, () => clock);
+  await held.refresh();
+  // Discovery stalls for 3 s and answers from the device.
+  const latest = get(held, latestUrl);
+  await vi.advanceTimersByTimeAsync(3_000);
+  clock += 3_000;
+  expect((await latest).headers.get(DEVICE_HEADER)).toBe('1');
+  expect(stall).toHaveBeenCalledTimes(1);
+  // First unheld span waits 1.5 s, then answers 404 (x-av-miss) and puts the host on cooldown.
+  let settled = false;
+  const span = get(held, `${RUN}/data/f000/lift-2/5-7`).then(r => { settled = true; return r; });
+  await waitFor(() => expect(stall).toHaveBeenCalledTimes(2));
+  expect(settled).toBe(false);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(settled).toBe(false);
+  await vi.advanceTimersByTimeAsync(500);
+  clock += 1_500;
+  const spanReply = await span;
+  expect(spanReply.status).toBe(404);
+  expect(spanReply.headers.get(MISS_HEADER)).toBe('1');
+  // Single-tile retries after a 404 span answer at once without waiting again; held tiles still come from the device.
+  for (const tile of [7, 8]) {
+    const miss = await get(held, `${RUN}/data/f000/lift-2/${tile}`);
+    expect(miss.status).toBe(404);
+    expect(miss.headers.get(MISS_HEADER)).toBe('1');
+  }
+  expect(stall).toHaveBeenCalledTimes(2);
+  const hit = await get(held, `${RUN}/data/f000/lift-2/5`);
+  expect(hit.headers.get(DEVICE_HEADER)).toBe('1');
+  expect(new Uint8Array(await hit.arrayBuffer())).toEqual(chunk(5));
+  // After cooldown, a response whose headers arrive before 1.5 s keeps streaming its body past 1.5 s.
+  clock += 30_001;
+  let pushBody!: () => void;
+  const streaming = new ReadableStream<Uint8Array>({ start(controller) { pushBody = () => { controller.enqueue(new TextEncoder().encode('streamed')); controller.close(); }; } });
+  stall.mockImplementationOnce((input, init) => new Promise((resolve, reject) => {
+    const signal = signalOf(input, init);
+    const timer = setTimeout(() => resolve(new Response(streaming)), 500);
+    signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('aborted', 'AbortError')); }, { once: true });
+  }));
+  const bodyReq = get(held, `${RUN}/data/f000/lift-2/7`);
+  await waitFor(() => expect(stall).toHaveBeenCalledTimes(3));
+  await vi.advanceTimersByTimeAsync(500);
+  const bodyRes = await bodyReq;
+  await vi.advanceTimersByTimeAsync(2_000);
+  pushBody();
+  expect(await bodyRes.text()).toBe('streamed');
+  // Once discovery answers from the network, a slow unheld tile waits past 1.5 s again.
+  stall.mockResolvedValueOnce(Response.json(storedLatest));
+  expect((await get(held, latestUrl)).headers.has(DEVICE_HEADER)).toBe(false);
+  stall.mockImplementationOnce((input, init) => new Promise((resolve, reject) => {
+    const signal = signalOf(input, init);
+    const timer = setTimeout(() => resolve(new Response('slow-ok')), 4_000);
+    signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('aborted', 'AbortError')); }, { once: true });
+  }));
+  const slowOk = get(held, `${RUN}/data/f000/lift-2/7`);
+  await waitFor(() => expect(stall).toHaveBeenCalledTimes(5));
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(await (await slowOk).text()).toBe('slow-ok');
+  // Catalog answered from the device also enables the patience wait for its held runs.
+  const heldCatalog = responder(stall, caches, () => clock);
+  await heldCatalog.refresh();
+  const cat = get(heldCatalog, `${API}/v1/catalog`);
+  await waitFor(() => expect(stall).toHaveBeenCalledTimes(6));
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect((await cat).headers.get(DEVICE_HEADER)).toBe('1');
+  const unheldAfterCatalog = get(heldCatalog, `${RUN}/data/f000/lift-2/7`);
+  await waitFor(() => expect(stall).toHaveBeenCalledTimes(7));
+  await vi.advanceTimersByTimeAsync(1_500);
+  expect((await unheldAfterCatalog).status).toBe(404);
+});
+
+it('keeps device-discovery patience across a service worker restart until live discovery answers', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`;
+  const storedLatest = { pointer: { latestBuildId: 'build-a', retained: [{ buildId: 'build-a', expiresAt: new Date(EXPIRES).toISOString() }] }, manifest: { buildId: 'build-a', expiresAt: new Date(EXPIRES).toISOString() } };
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(storedLatest) } });
+  const signalOf = (input: RequestInfo | URL, init?: RequestInit) => init?.signal ?? (input instanceof Request ? input.signal : undefined);
+  const stall = vi.fn<typeof fetch>((input, init) => new Promise((_resolve, reject) => {
+    signalOf(input, init)?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+  }));
+  // First worker instance falls back to device discovery.
+  const first = responder(stall, caches);
+  await first.refresh();
+  const latest = get(first, latestUrl);
+  await waitFor(() => expect(stall).toHaveBeenCalledTimes(1));
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect((await latest).headers.get(DEVICE_HEADER)).toBe('1');
+  // Fresh worker instance (simulating mobile idle termination) still applies 1.5 s patience + 30 s cooldown.
+  const restarted = responder(stall, caches);
+  const span = get(restarted, `${RUN}/data/f000/lift-2/5-7`);
+  await waitFor(() => expect(stall).toHaveBeenCalledTimes(2));
+  await vi.advanceTimersByTimeAsync(1_500);
+  const reply = await span;
+  expect(reply.status).toBe(404);
+  expect(reply.headers.get(MISS_HEADER)).toBe('1');
+  // Subsequent unheld tile answers immediately on cooldown without another fetch.
+  expect((await get(restarted, `${RUN}/data/f000/lift-2/7`)).status).toBe(404);
+  expect(stall).toHaveBeenCalledTimes(2);
+  // Once live discovery succeeds, a subsequent restart no longer shortens slow unheld requests.
+  const live = responder(async () => Response.json(storedLatest), caches);
+  await live.refresh();
+  expect((await get(live, latestUrl)).headers.has(DEVICE_HEADER)).toBe(false);
+  const slowFetch = vi.fn<typeof fetch>((input, init) => new Promise((resolve, reject) => {
+    const signal = signalOf(input, init);
+    const timer = setTimeout(() => resolve(new Response('slow-live')), 4_000);
+    signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('aborted', 'AbortError')); }, { once: true });
+  }));
+  const afterLive = responder(slowFetch, caches);
+  const slowReq = get(afterLive, `${RUN}/data/f000/lift-2/7`);
+  await waitFor(() => expect(slowFetch).toHaveBeenCalledTimes(1));
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(await (await slowReq).text()).toBe('slow-live');
 });
 
 it('serves the stored part of a run still downloading to a model with no whole run, and never beside one', async () => {
@@ -1543,4 +1684,203 @@ it.each([
   expect(res.status).toBe(404);
   expect(res.headers.get(MISS_HEADER)).toBe('1');
   expect(res.headers.has(DEVICE_HEADER)).toBe(false);
+});
+
+it('serves held launches and airspace across a shell update offline, prefers the network online, and rejects a different airspace format (#1932)', async () => {
+  const siteA = 'https://app.test/sites/aaaaaaaaaaaa/856.json';
+  const siteB = 'https://app.test/sites/bbbbbbbbbbbb/856.json';
+  const siteIndexA = 'https://app.test/sites/aaaaaaaaaaaa/index.json';
+  const siteIndexB = 'https://app.test/sites/bbbbbbbbbbbb/index.json';
+  const airIdxA = 'https://app.test/airspace/airspace-2026-12-01-1/tiles.json';
+  const airIdxB = 'https://app.test/airspace/airspace-2026-12-20-1/tiles.json';
+  const airTileA = 'https://app.test/airspace/airspace-2026-12-01-1/7/66/45.pbf';
+  const airTileB = 'https://app.test/airspace/airspace-2026-12-20-1/7/66/45.pbf';
+  const airMissingB = 'https://app.test/airspace/airspace-2026-12-20-1/7/66/99.pbf';
+
+  const caches = cacheStorage({
+    [ASSET_CACHE]: {
+      [siteA]: 'site-a',
+      [siteIndexA]: 'index-a',
+      [airIdxA]: '[8493]',
+      [airTileA]: 'air-a'
+    }
+  });
+  await db.put('packs', {
+    ...pack([build()]),
+    whole: true,
+    map: true,
+    siteVersion: 'aaaaaaaaaaaa',
+    airspaceTag: 'airspace-2026-12-01-1',
+    airspaceFormat: TILE_FORMAT
+  });
+
+  // Exact version is cache-first without hitting the network.
+  const exactFetch = vi.fn<typeof fetch>(async () => new Response('net'));
+  const exactHeld = responder(exactFetch, caches);
+  await exactHeld.refresh();
+  expect(exactHeld.holdsAsset(siteA)).toBe(true);
+  expect(exactHeld.holdsAsset(airTileA)).toBe(true);
+  expect(await (await exactHeld.asset(new Request(siteA))).text()).toBe('site-a');
+  expect(await (await exactHeld.asset(new Request(airTileA))).text()).toBe('air-a');
+  expect(exactFetch).not.toHaveBeenCalled();
+
+  // Different version offline: falls back to held copies from shell A, marked as from-device.
+  const offHeld = responder(offline, caches);
+  await offHeld.refresh();
+  expect(offHeld.holdsAsset(siteB)).toBe(true);
+  expect(offHeld.holdsAsset(siteIndexB)).toBe(true);
+  expect(offHeld.holdsAsset(airIdxB)).toBe(true);
+  expect(offHeld.holdsAsset(airTileB)).toBe(true);
+  expect(offHeld.holdsAsset(airMissingB)).toBe(false);
+  for (const [url, expected] of [
+    [siteB, 'site-a'],
+    [siteIndexB, 'index-a'],
+    [airIdxB, '[8493]'],
+    [airTileB, 'air-a']
+  ] as const) {
+    const res = await offHeld.asset(new Request(url));
+    expect(res.status, url).toBe(200);
+    expect(res.headers.get(DEVICE_HEADER), url).toBe('1');
+    expect(await res.text(), url).toBe(expected);
+  }
+
+  // Online: B fetches and uses its own files (never prefers older version while network answers).
+  const onlineFetch = vi.fn<typeof fetch>(async input => new Response(`net:${typeof input === 'string' ? input : input instanceof URL ? input.href : input.url}`));
+  const onHeld = responder(onlineFetch, caches);
+  await onHeld.refresh();
+  const siteRes = await onHeld.asset(new Request(siteB));
+  expect(await siteRes.text()).toBe(`net:${siteB}`);
+  expect(siteRes.headers.has(DEVICE_HEADER)).toBe(false);
+  const airRes = await onHeld.asset(new Request(airTileB));
+  expect(await airRes.text()).toBe(`net:${airTileB}`);
+  expect(airRes.headers.has(DEVICE_HEADER)).toBe(false);
+  expect(onlineFetch).toHaveBeenCalledTimes(2);
+
+  // Stalled network (> 3 s discovery wait): falls back to held copy, and a later fast response still wins.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    let stall = true;
+    const flakyFetch = vi.fn<typeof fetch>((input, init) => {
+      if (!stall) return Promise.resolve(new Response('fresh-b'));
+      return new Promise((_resolve, reject) => {
+        init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      });
+    });
+    const flakyHeld = responder(flakyFetch, caches);
+    await flakyHeld.refresh();
+    const slow = flakyHeld.asset(new Request(airTileB));
+    await vi.advanceTimersByTimeAsync(3_000);
+    const fallbackRes = await slow;
+    expect(await fallbackRes.text()).toBe('air-a');
+    expect(fallbackRes.headers.get(DEVICE_HEADER)).toBe('1');
+    stall = false;
+    expect(await (await flakyHeld.asset(new Request(airTileB))).text()).toBe('fresh-b');
+  } finally {
+    vi.useRealTimers();
+  }
+
+  // A held airspace file of a different TILE_FORMAT (or unrecorded format) is never used.
+  for (const wrongFormat of [TILE_FORMAT - 1, TILE_FORMAT + 1, undefined]) {
+    await db.put('packs', {
+      ...pack([build()]),
+      whole: true,
+      map: true,
+      siteVersion: 'aaaaaaaaaaaa',
+      airspaceTag: 'airspace-2026-12-01-1',
+      ...(wrongFormat === undefined ? {} : { airspaceFormat: wrongFormat })
+    });
+    const wrongHeld = responder(offline, caches);
+    await wrongHeld.refresh();
+    expect(wrongHeld.holdsAsset(airTileB), `format=${String(wrongFormat)}`).toBe(false);
+    expect(wrongHeld.holdsAsset(airIdxB), `format=${String(wrongFormat)}`).toBe(false);
+    await expect(wrongHeld.asset(new Request(airTileB))).rejects.toThrow();
+    // Launches still fall back offline regardless of airspace format.
+    expect(wrongHeld.holdsAsset(siteB)).toBe(true);
+    expect(await (await wrongHeld.asset(new Request(siteB))).text()).toBe('site-a');
+  }
+
+  // With two packs of different formats, only the compatible format's airspace tag is eligible.
+  const airTileOldFmt = 'https://app.test/airspace/airspace-2026-11-01-1/7/66/45.pbf';
+  const mixedCaches = cacheStorage({
+    [ASSET_CACHE]: {
+      [airTileA]: 'air-compatible',
+      [airTileOldFmt]: 'air-incompatible'
+    }
+  });
+  await db.put('packs', { ...pack([build()], 'p-good'), airspaceTag: 'airspace-2026-12-01-1', airspaceFormat: TILE_FORMAT });
+  await db.put('packs', { ...pack([build()], 'p-old'), airspaceTag: 'airspace-2026-11-01-1', airspaceFormat: TILE_FORMAT - 1 });
+  const mixedHeld = responder(offline, mixedCaches);
+  await mixedHeld.refresh();
+  expect(await (await mixedHeld.asset(new Request(airTileB))).text()).toBe('air-compatible');
+
+  // With two compatible packs where the older version is inserted after the newer in ASSET_CACHE, the newer pack's version wins.
+  await db.clear('packs');
+  const siteOlder = 'https://app.test/sites/111111111111/856.json';
+  const siteNewer = 'https://app.test/sites/222222222222/856.json';
+  const airOlder = 'https://app.test/airspace/airspace-2026-12-05-1/7/66/45.pbf';
+  const airNewer = 'https://app.test/airspace/airspace-2026-12-15-1/7/66/45.pbf';
+  const orderedCaches = cacheStorage({
+    [ASSET_CACHE]: {
+      [siteNewer]: 'site-newer',
+      [siteOlder]: 'site-older',
+      [airNewer]: 'air-newer',
+      [airOlder]: 'air-older'
+    }
+  });
+  await db.put('packs', { ...pack([build()], 'p-newer'), siteVersion: '222222222222', airspaceTag: 'airspace-2026-12-15-1', airspaceFormat: TILE_FORMAT, checkedAt: 2_000 });
+  await db.put('packs', { ...pack([build()], 'p-older'), siteVersion: '111111111111', airspaceTag: 'airspace-2026-12-05-1', airspaceFormat: TILE_FORMAT, checkedAt: 1_000 });
+  const rankedHeld = responder(offline, orderedCaches);
+  await rankedHeld.refresh();
+  expect(await (await rankedHeld.asset(new Request(siteB))).text()).toBe('site-newer');
+  expect(await (await rankedHeld.asset(new Request(airTileB))).text()).toBe('air-newer');
+});
+
+it('serves an area stored under the old production API host offline under api.windmark.app', async () => {
+  const oldApi = 'https://windy-av-api-production.jdorrance.workers.dev';
+  const newApi = 'https://api.windmark.app';
+  const manifest = fixtureBuild().manifest;
+  const { model, buildId } = manifest;
+  await db.clear('packs');
+  await db.put('packs', pack([build({ model, buildId, cycle: manifest.cycle })], 'prod-pack'));
+  const oldRun = `${oldApi}/v1/models/${model}/runs/${buildId}`;
+  const newRun = `${newApi}/v1/models/${model}/runs/${buildId}`;
+  const latestPayload = JSON.stringify(fixtureLatest(manifest, oldApi));
+  const caches = cacheStorage({
+    [buildCache(buildId)]: {
+      [`${oldApi}/v1/models/${model}/latest?expand=manifest`]: latestPayload,
+      [`${oldRun}/data-layout`]: '{"layout":1}',
+      [`${oldRun}/route-pack?block=90,45&day=1&version=2`]: '{"route":2}',
+      [`${oldRun}/route-pack?block=91,45&day=1`]: '{"route":1}',
+      [`${oldRun}/xc/0/0/0`]: 'xc-root'
+    }
+  });
+  const held = responder(offline, caches);
+  const latest = await get(held, `${newApi}/v1/models/${model}/latest?expand=manifest`);
+  expect(latest.status).toBe(200);
+  expect(latest.headers.get(DEVICE_HEADER)).toBe('1');
+  expect((await latest.json()).manifest.buildId).toBe(buildId);
+
+  const run = await get(held, newRun);
+  expect(run.status).toBe(200);
+  expect((await run.json()).buildId).toBe(buildId);
+
+  expect(await (await get(held, `${newRun}/data-layout`)).json()).toEqual({ layout: 1 });
+  expect(await (await get(held, `${newRun}/route-pack?block=90,45&day=1&version=2`)).json()).toEqual({ route: 2 });
+  expect(await (await get(held, `${newRun}/route-pack?block=91,45&day=1&version=2`)).json()).toEqual({ route: 1 });
+  expect(await (await get(held, `${newRun}/xc/0/0/0`)).text()).toBe('xc-root');
+
+  // Parent-model offline lookup also resolves a build stored under the old production host.
+  const point = { lat: 45, lon: 6 }, frame = manifest.frames[0]!;
+  const parentBuild = fixtureBuild();
+  const sample = fixturePointSample(parentBuild, `${oldRun}/sample?lat=${point.lat}&lon=${point.lon}&frame=${frame.id}&layers=${manifest.layers.join(',')}`);
+  await writePoint(db, buildId, 'sample', point, sample);
+  await markPoint(db, buildId, point);
+  vi.stubGlobal('caches', caches);
+  try {
+    const child = fixtureBuild();
+    child.manifest.source = { ...child.manifest.source, forcingModel: model };
+    const readings = [{ model: 'GFS', child: 'WRF', state: 'unknown' as const, cycle: null, forcing: null, exactForcing: false, gustType: '', assessment: null }];
+    const out = await fromPack(newApi)(child, [{ ...point, validMs: Date.parse(frame.validTime) }], readings, new AbortController().signal);
+    expect(out[0]?.assessment?.rain.state).toBe('value');
+  } finally { vi.unstubAllGlobals(); }
 });

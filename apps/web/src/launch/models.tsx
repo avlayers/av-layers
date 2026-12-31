@@ -4,16 +4,18 @@ import { isLifting, type Spot, type Verdict } from '@av/pilot';
 import { UNKNOWN } from '@av/air';
 import { f } from '@av/air/math';
 import { path, rect } from '@av/sky/svg';
+import {
+  dayHours,
+  format,
+  heightText,
+  limitsNow,
+  msOf,
+  readBars,
+  S,
+  verdictAtLaunch,
+  type Assessment
+} from '@av/state';
 import { Blank, Svg } from '@av/ui';
-import { assessDay, type Assessment } from '../core/assessment.ts';
-import { readBars } from '../core/bars.ts';
-import { msOf } from '../core/clock.ts';
-import { feed } from '../core/feed.ts';
-import { runAt } from '../core/forecast.ts';
-import { format, heightText } from '../core/format.ts';
-import { limitsNow, verdictAtLaunch } from '../core/limits.ts';
-import { S } from '../core/state.ts';
-import { dayHours, dayOf, noonOf } from '../core/time.ts';
 import { NOTHING } from '../map/layers.ts';
 import {
   chart,
@@ -32,14 +34,9 @@ import { scaleOf } from '../paint/sky/index.ts';
 import { familyOf } from '../parts/ModelName.tsx';
 import { ModelRows } from '../parts/ModelRows.tsx';
 import { meteoblue, windy } from '../places/elsewhere.ts';
+import { comparedModels, type ModelRow } from './compared.ts';
 import { Tile } from './Tile.tsx';
 
-interface ModelRow {
-  readonly run: Run;
-  readonly assessments: readonly Assessment[];
-  /** The model of the rest of the app. */
-  readonly isUsed: boolean;
-}
 /** ICON, or with two of them ICON 2 and ICON 7. */
 function shortName({ model, name, gridKm }: Run, all: readonly ModelRow[]): string {
   const family = familyOf(name);
@@ -155,23 +152,18 @@ function gustChart(w: number, told: readonly ModelRow[]): string {
   const answerOf = (assessment: Assessment): Answer => {
     const gust = gustOf(assessment);
     if (gust === null) return { value: undefined, text: UNKNOWN };
-    return { value: gust, text: format().wind(gust), verdict: verdictAtLaunch(0, gust) };
+    return { value: gust, text: format().gust(gust), verdict: verdictAtLaunch(0, gust) };
   };
   return chart(w, GUSTS_H, draw, { label, over: numbers(told, w, 15, answerOf) });
 }
 
 export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: number }) {
-  const runs = feed().runs(spot);
-  if (runs.state !== 'ready') return <Blank icon="models" label="No model data" size="tile" />;
-  const day = dayOf(S.t);
-  const used = runAt(spot, noonOf(day))?.model;
-  const all = runs.value.map((run): ModelRow => {
-    return { run, assessments: assessDay(spot, day, { model: run.model, before: 0 }), isUsed: run.model === used };
-  });
-  const told = all.filter(({ assessments }) => assessments.some(({ facts }) => facts));
+  const compared = comparedModels(spot);
+  if (!compared) return <Blank icon="models" label="No model data" size="tile" />;
+  const { runs, day, used, told } = compared;
   return (
     <>
-      <ModelRows runs={runs.value} best={used} day={day} barsFor={choice => readBars(spot, day, choice)} w={w} signs />
+      <ModelRows runs={runs} best={used} day={day} barsFor={choice => readBars(spot, day, choice)} w={w} signs />
       <Svg of={liftChart(spot, w, told)} />
       <Svg of={gustChart(w, told)} />
       <div class="tiles">

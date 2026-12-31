@@ -40,7 +40,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 ### WRF Caucasus (av-wrf-soaring)
 
 - Public model ID: `av-wrf`; model family: `wrf`; source configuration: `av-wrf-pilot-v1`; domain: `pilot`.
-- Attribution: av-wrf · WRF-ARW / ICON-EU · Aviation Forecast Layers.
+- Attribution: av-wrf · WRF-ARW / DWD ICON-EU (CC BY 4.0) · Aviation Forecast Layers.
 - Grid: `lambert-conformal`; 204 columns × 174 rows; spherical Earth radius 6370000 m; periodic longitude: false.
 - Terrain subdivision factor: `1`; fine grid: 204 columns × 174 rows.
 - Bounds [west, south, east, north]: `[40.78698,37.812119,48.21302,42.534384]`.
@@ -116,7 +116,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Bounds [west, south, east, north]: `[166,-48,179,-34]`.
 - Coverage: `icon-nz-land-v1`. Land and 50 km coastal buffer of New Zealand's main islands on a 0.125° grid (166°E–179°E, 48°S–34°S) mapped from the DWD ICON global mesh.
 - Native tile zoom: 0–10.
-- Execution: 72 target shards; at most 16 simultaneous shard jobs; worker ceiling 3; 2 expected runs per day.
+- Execution: 72 target shards; at most 40 simultaneous shard jobs; worker ceiling 3; 2 expected runs per day.
 - Candidate forecast lead hours: 1–72; interval: 1 h; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `model-levels`; maximum levels: 30.
@@ -1734,6 +1734,7 @@ The API serves its [OpenAPI document](reference/openapi.json) at `/openapi.json`
 - `GET /healthz`.
 - `GET /openapi.json`.
 - `GET /v1/catalog`.
+- `POST /v1/events/client-error`.
 - `GET /v1/events/lift-fallback`.
 - `GET /v1/history/{model}/runs`.
 - `GET /v1/history/{model}/runs/{buildId}`.

@@ -10,7 +10,7 @@ import { solverTrimKmh, XC_POLAR_SPEEDS_KMH } from '@av/contracts/xc-file';
 import type { XcQueryMode } from '@av/contracts/xc-route';
 import { launchAt, launchByDeadline, launchName } from './launches.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
-import { localTime } from './hours.ts';
+import { localDateTime, localTime, utcMinute } from './hours.ts';
 import { iso, mapLink, plan, type Selection } from './plan.ts';
 import { readReach } from './reach.ts';
 import { readCorridor } from './route.ts';
@@ -34,7 +34,7 @@ export async function reach(api: LaunchClient, args: Launch & Pace & { shape?: X
   const line = speed_kmh && speed_basis ? {
     speed_kmh, speed_basis, direction: headings,
     ...bearing === undefined ? { available: false, reason: 'no-open-bearing' }
-      : await readCorridor(api, build, { origin, startMs: ms, speedKmh: speed_kmh, speedBasis: speed_basis, bearing }, options)
+      : await readCorridor(api, build, { origin, startMs: ms, speedKmh: speed_kmh, speedBasis: speed_basis, bearing, timeZone }, options)
   } : undefined;
   return { ...head, kind: 'reach', wing, shape, window, map, line, app_url: url.href, not_assessed: unchecked };
 }
@@ -80,22 +80,23 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
   const routeControlled = estimate.controlled === 'include';
   if (!same(estimate.origin) || estimate.localSolarDate !== solar_date || (polar && polar !== estimate.polar)
     || estimate.trimSpeedKmh !== (polar ? XC_POLAR_SPEEDS_KMH[polar] : Math.round(solverTrimKmh(speed!) * 10) / 10)
-    || (ground !== undefined && estimate.origin.groundM !== Math.round(ground))
     || routes.length !== new Set(routes.map(r => r.mode)).size || (routes.length && (summary.unflyableReason || summary.unflyableDetail))) throw mismatch();
   const tasks = routes.map((r, i) => {
     const { points, taskSpeed, dwellS, startMs } = unpackSuggestedRoute(r, origin);
     const frame = frames.find(f => f.id === r.startFrame);
     const okShares = r.legShares.length === points.length - 1
       || (r.closed && (r.mode === 'fai' || r.mode === 'flat') && points.length === 5 && r.legShares.length === 3);
+    const arrivalMs = Date.parse(r.arrivalTime);
     if (!frame || Date.parse(frame.validTime) !== startMs || startMs < earliest || solarDayIndex(canonicalLon, startMs) !== day.index
-      || !(Date.parse(r.arrivalTime) > startMs) || (mode !== 'auto' && r.mode !== mode)
+      || !(arrivalMs > startMs) || (mode !== 'auto' && r.mode !== mode)
       || !same(r.turnpoints[0]!) || r.closed !== (r.mode !== 'open') || (r.closed && !same(r.turnpoints.at(-1)!))
       || !okShares || r.legSpeedsKmh?.length !== points.length - 1) throw mismatch();
     const pace = { routeControlled, speed_kmh: taskSpeed, speed_basis: 'ground' as const, units: args.units };
     return {
       rank: i+1, mode: r.mode, distance_km: r.distanceKm, points: r.xcPoints, multiplier: r.xcMultiplier,
       turnpoints: points, leg_shares: r.legShares, leg_speeds_kmh: r.legSpeedsKmh, launch_dwell_s: dwellS,
-      start_utc: r.startTime, start_local: localTime(startMs, timeZone), arrival_utc: r.arrivalTime, duration_min: r.durationMinutes,
+      start_utc: utcMinute(startMs), start_local: localDateTime(startMs, timeZone),
+      arrival_utc: utcMinute(arrivalMs), arrival_local: localDateTime(arrivalMs, timeZone), duration_min: r.durationMinutes,
       average_ground_kmh: r.averageSpeedKmh, mean_climb_mps: r.meanClimbMps, optimizer_margin_m: r.cruxClearanceM,
       robust_late_30m: r.robustLate30m, domain_clipped: r.domainClipped,
       ...routeControlled ? clearanceWarning : {},
@@ -114,9 +115,11 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
     ...raw.windKmh !== undefined ? { wind_kmh: raw.windKmh } : {},
     ...raw.validTime ? { valid_utc: raw.validTime, ...(Number.isFinite(validMs) ? { valid_local: localTime(validMs, timeZone) } : {}) } : {}
   } : undefined;
+  const sentGround = ground !== undefined ? Math.round(ground) || 0 : undefined;
   return { ...context, kind: tasks.length ? 'proposals' : 'no_task', reason: summary.unflyableReason,
     ...detail ? { detail } : {},
     wing: estimate.polar ?? 'custom', solver_speed_kmh: speed, trim_kmh: estimate.trimSpeedKmh, optimizer_ground_msl_m: estimate.origin.groundM,
+    ...sentGround !== undefined && estimate.origin.groundM !== sentGround ? { launch_altitude_msl_m: sentGround } : {},
     launch_height: given !== undefined ? 'given' : site?.launch ? 'catalogue' : 'model_ground',
     launch: site?.launch && { ...launchName(site.launch), attribution: ATTRIBUTION },
     open_bearing_deg: summary.bestBearingDeg, tasks, checks_needed: ['point', 'route'] };

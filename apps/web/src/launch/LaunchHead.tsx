@@ -2,15 +2,20 @@
 import type { ComponentChildren } from 'preact';
 import { valueOf } from '@av/feed';
 import { VERDICTS, type Pos, type Spot } from '@av/pilot';
+import {
+  assessNow,
+  canSaveAreas,
+  dayOf,
+  goodHours,
+  isIn3d,
+  isLandscape,
+  launchBars,
+  paneWidth,
+  S,
+  zonesOver,
+  type Command
+} from '@av/state';
 import { Fab, Icon, IconButton } from '@av/ui';
-import { zonesOver } from '../core/airspace.ts';
-import { assessNow } from '../core/assessment.ts';
-import { goodHours } from '../core/bar.ts';
-import { launchBars } from '../core/bars.ts';
-import { canSaveAreas } from '../core/feed.ts';
-import { isLandscape, paneWidth } from '../core/size.ts';
-import { isIn3d, S } from '../core/state.ts';
-import { dayOf } from '../core/time.ts';
 import { Tools } from '../map/starts.tsx';
 import { offerBelow } from '../map/tools.ts';
 import { buttonRows } from '../parts/pane/index.ts';
@@ -106,7 +111,7 @@ function judgedDay(spot: Spot): Partial<Parameters<typeof Head>[0]> {
 interface LaunchHeadProps {
   readonly spot: Spot;
   /** The command of a tap on the name. A saved place is renamed instead. */
-  readonly act?: string;
+  readonly act?: Command;
   /** The buttons. */
   readonly children: ComponentChildren;
 }

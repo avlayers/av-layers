@@ -611,6 +611,12 @@ function fillLatticeDaylight({ columns: C, rows: R, lats, lons, frames, daylight
   }
 }
 
+const WINDOW_M = 250_000, WIDE_WINDOW_M = 450_000;
+/** Cells of this size are few enough to search 450 km around the launch, where nearly every open route of a strong day ends. */
+export const WIDE_CELL_M = 20_000;
+/** How far from the launch a search reads the forecast. */
+export const searchRadiusM = (nativeGrid: Grid): number => gridSpacingM(nativeGrid) < WIDE_CELL_M ? WINDOW_M : WIDE_WINDOW_M;
+
 /**
  * Streams whole-domain or windowed `map-data` pyramids into a uniform `XcLattice`:
  * - Pre-reads static `overview-terrain-m` once at `stride = 1` and max-pools `stride = 2` fine-lift terrain into `crestM` deterministically.

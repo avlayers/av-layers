@@ -2,9 +2,7 @@
 import { hasMissingParts } from '@av/feed';
 import type { LiveFeed } from '@av/feed/live';
 import { MINUTE_MS } from '@av/air/math';
-import { tick } from '../core/clock.ts';
-import { render } from '../core/frames.ts';
-import { act } from '../core/run.ts';
+import { act, render, tick } from '@av/state';
 import { reloadIfServed } from './reload.ts';
 
 export function keepTime(live: Promise<LiveFeed>): void {

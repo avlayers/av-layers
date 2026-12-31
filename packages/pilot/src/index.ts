@@ -15,6 +15,7 @@ export {
   metresPerUnit,
   nearestOn,
   pointName,
+  scaleOf,
   squareAround,
   step,
   validPosition,
@@ -22,9 +23,11 @@ export {
   UNITS_PER_DEGREE,
   xNear,
   xy,
+  zoomOf,
   type Box,
   type LatLon,
-  type Pos
+  type Pos,
+  type View
 } from './geo.ts';
 export {
   isRestrictive,
@@ -61,7 +64,7 @@ export {
   type ValueRange
 } from './limits.ts';
 export { daylightInBox } from './daylight-box.ts';
-export { airOver, facts, isDark, isLifting, standAt, type Facts, type Spot } from './facts.ts';
+export { airOver, facts, isDark, isLifting, standAt, type Facts, type Light, type Spot } from './facts.ts';
 export { bareSpot, isBare, isOnlyNamed, placeId } from './bare.ts';
 export { isTowField, spotOn, spotReach, type Listed } from './spot.ts';
 export {
@@ -131,6 +134,7 @@ export type { Country } from './country.ts';
 export {
   flyRoute,
   isHeadwind,
+  isRoughAt,
   LOW,
   meanHeight,
   passingAt,

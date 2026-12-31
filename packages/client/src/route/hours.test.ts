@@ -678,7 +678,7 @@ describe('route start hours', () => {
     expect(minSpacingM).toBe(6000);
 
     const makePackFactory = (hazardAt: (frameId: string, cell: number) => boolean, failBlock?: (block: readonly [number, number]) => boolean) =>
-      async (_b: typeof build, block: readonly [number, number], day: number) => {
+      async (_b: unknown, block: readonly [number, number], day: number) => {
         if (failBlock?.(block)) throw new Error('block unavailable');
         const [first, count] = days[day]!;
         const frameIds = build.manifest.frames.slice(first, first + count).map(f => f.id);

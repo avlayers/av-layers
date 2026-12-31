@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { effect } from '@preact/signals';
 import { h, render } from 'preact';
 import { Window } from 'happy-dom';
 import { fixtureBuild, rasterFreeBuild } from '~tests/forecast-fixture';
@@ -15,7 +16,7 @@ import { resetNumericDevice } from '../features/forecast/forecast-model';
 import { MAP_MAX_ZOOM } from '../features/navigation/query-model';
 import { PRESENTED_WAIT_MS } from '../platform/trace';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), overlayDestroy: vi.fn(), windOverlayUpdate: vi.fn(), schedulerDispose: vi.fn(), windClear: vi.fn(), liftClear: vi.fn(), locationReset: vi.fn(), locationPrime: vi.fn(), skySelect: vi.fn(), skyPrepare: vi.fn(), skyRetry: vi.fn(), skyUpdate: vi.fn(), liftSelect: vi.fn(), liftRetry: vi.fn(), liftRetryable: false, liftUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as import('../features/lift-map/lift-map-overlay').LiftMapOverlayOptions | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windRetry: vi.fn(() => false), windRetryable: false, windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { status(status: 'loading' | 'ready' | 'unavailable' | 'below-terrain'): void; displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), overlayDestroy: vi.fn(), windOverlayUpdate: vi.fn(), schedulerDispose: vi.fn(), windClear: vi.fn(), liftClear: vi.fn(), locationReset: vi.fn(), locationPrime: vi.fn(), skySelect: vi.fn(), skyPrepare: vi.fn(), skyRetry: vi.fn(), skyUpdate: vi.fn(), liftSelect: vi.fn(), liftRetry: vi.fn(), liftRetryable: false, liftUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as import('../features/lift-map/lift-map-overlay').LiftMapOverlayOptions | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -100,7 +101,7 @@ vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({
 const sampleCentre = vi.fn(() => ({ lat: map.center.lat + 0.1, lon: map.center.lng }));
 vi.mock('../features/lift-map/map-reticle', () => ({ installMapReticle: () => ({ refresh: refreshReticle, hold() {}, destroy() {}, pick: () => mocks.reticleAim }), visibleCentre: () => sampleCentre() }));
 vi.mock('../features/wind/wind-overlay', () => ({ WindOverlay: class { displayMemory = { canvasBytes: 0, glBytes: 0, limited: false }; update(view: unknown) { mocks.windOverlayUpdate(view); } setOptions() {} clear() {} destroy() { mocks.overlayDestroy(); } } }));
-vi.mock('../features/wind/wind-session', () => ({ createWindSession: (options: { publish: { displayed(displayed: boolean): void; pointWind(): void } }) => { mocks.windPublish = options.publish; return { ready: new Map(), preparation: { limited: false }, resident: false, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update: mocks.updateWind, reconcile: mocks.reconcileWind, preferFrames: mocks.windPrefer, playbackChanged() {}, heightChanged() {}, showHour: mocks.windShow, canShow: () => mocks.windReady }; } }));
+vi.mock('../features/wind/wind-session', () => ({ createWindSession: (options: { publish: { status(status: 'loading' | 'ready' | 'unavailable' | 'below-terrain'): void; displayed(displayed: boolean): void; pointWind(): void } }) => { mocks.windPublish = options.publish; return { ready: new Map(), preparation: { limited: false }, resident: false, get retryable() { return mocks.windRetryable; }, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update: mocks.updateWind, reconcile: mocks.reconcileWind, retry: mocks.windRetry, preferFrames: mocks.windPrefer, playbackChanged() {}, heightChanged() {}, showHour: mocks.windShow, canShow: () => mocks.windReady }; } }));
 vi.mock('../features/install/install-offer', () => ({ startInstallOffer: mocks.startInstallOffer }));
 vi.mock('../features/packs/pack-flag', async original => ({ ...await original<typeof import('../features/packs/pack-flag')>(), packsSupported: () => mocks.packsSupported }));
 vi.mock('../features/packs/pack-panel', () => ({ createPackSession: () => { mocks.packSessionCreated(); return { toggle() {}, escape: () => false, sync: mocks.packSync, retitle() {}, retry: async () => {}, resume() {} }; } }));
@@ -114,7 +115,7 @@ vi.mock('../shell/clock', () => ({
 
 import { createPreviewApp } from './create-preview-app';
 import type { OverlayState } from '../channels/overlay-state';
-import { packsProgress } from './pack-wiring';
+import { heldAreas, packsProgress } from './pack-wiring';
 import { resetSnowglobeState, snowglobeOpen } from './snowglobe-state';
 
 let timelineOptions: ClockOptions;
@@ -206,7 +207,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   mocks.point = null; mocks.pointOptions = null; mocks.windInstalled = null; mocks.windStaged = null; mocks.windPublish = null; cancelled = null;
   mocks.windMemory.mockClear(); mocks.windHorizonRemaining.mockClear();
   mocks.windDestroy.mockReset(); mocks.overlayDestroy.mockReset(); mocks.windOverlayUpdate.mockReset(); mocks.schedulerDispose.mockReset();
-  mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.liftClear.mockReset(); mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.skyRetry.mockReset(); mocks.skyUpdate.mockReset(); mocks.liftSelect.mockReset(); mocks.liftRetry.mockReset(); mocks.liftRetryable = false; mocks.liftUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftDevice = false; resetNumericDevice(); mocks.liftState = null; mocks.reticleAim = null; mocks.locationReset.mockReset();
+  mocks.windClear.mockReset(); mocks.windRetry.mockReset().mockReturnValue(false); mocks.windRetryable = false; mocks.windShow.mockReset(); mocks.windReady = true; mocks.liftClear.mockReset(); mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.skyRetry.mockReset(); mocks.skyUpdate.mockReset(); mocks.liftSelect.mockReset(); mocks.liftRetry.mockReset(); mocks.liftRetryable = false; mocks.liftUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftDevice = false; resetNumericDevice(); mocks.liftState = null; mocks.reticleAim = null; mocks.locationReset.mockReset();
   mocks.startInstallOffer.mockReset(); mocks.packsSupported = startup?.packsSupported ?? false; mocks.packSync.mockReset(); mocks.packSessionCreated.mockReset();
   mocks.estimateFacing = () => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10);
   mocks.launchHidden = false; mocks.worldLoad = null; mocks.worldLands = false;
@@ -394,10 +395,65 @@ it('reloads after a lost GPU context returns, once online and no pack download r
   const next = await harness();
   map.fire('webglcontextrestored');
   expect(reload).toHaveBeenCalledTimes(1);
+  expect(next.app.store.view.wind.value).toMatchObject({ status: 'unavailable', displayed: false });
+  expect(next.app.store.view.overlay.value).toMatchObject({ displayed: null, replacementFailed: true });
+  expect(next.app.store.view.notices.value.gpuLost).toBe(true);
   stored.clear();
   next.app.dispose();
   map.fire('webglcontextrestored');
   expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it('sets wind and Field to unavailable with a Reload notice when webglcontextrestored happens offline without a covering saved area', async () => {
+  const { app } = await harness();
+  const reload = vi.fn(), events = new EventTarget(), stored = new Map<string, string>();
+  vi.stubGlobal('location', { reload });
+  vi.stubGlobal('addEventListener', events.addEventListener.bind(events));
+  vi.stubGlobal('sessionStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
+  vi.stubGlobal('navigator', { onLine: false });
+  heldAreas.value = [];
+
+  const build = app.store.view.forecast.value.build!;
+  const frame = app.store.view.forecast.value.selectedFrame!;
+  const shown = { build, layer: 'usable-lift-agl' as const, frame };
+  mocks.liftState?.({ ...emptyOverlay, displayed: shown, requested: shown, quality: 'detail' });
+  mocks.windPublish?.status('ready');
+  mocks.windPublish?.displayed(true);
+  expect(app.store.view.wind.value.status).toBe('ready');
+  expect(overlayStatus(app.store.view).frameStatus).toContain('Full detail');
+
+  map.fire('webglcontextrestored');
+  expect(reload).not.toHaveBeenCalled();
+  expect(app.store.view.wind.value).toMatchObject({ status: 'unavailable', displayed: false });
+  expect(app.store.view.overlay.value).toMatchObject({ displayed: null, replacementFailed: true });
+  expect(overlayStatus(app.store.view).frameStatus).toBe('Forecast unavailable · No forecast shown');
+  expect(app.store.view.notices.value.gpuLost).toBe(true);
+
+  // Subsequent overlay/wind updates cannot overwrite the unavailable state until reload.
+  mocks.liftState?.({ ...emptyOverlay, displayed: shown, requested: shown, quality: 'detail' });
+  mocks.windPublish?.status('ready');
+  mocks.windPublish?.displayed(true);
+  expect(app.store.view.wind.value).toMatchObject({ status: 'unavailable', displayed: false });
+  expect(app.store.view.overlay.value).toMatchObject({ displayed: null, replacementFailed: true });
+  app.dispose();
+});
+
+it('reloads offline after webglcontextrestored when a controlling service worker and a saved area cover the view', async () => {
+  const { app } = await harness();
+  const reload = vi.fn(), events = new EventTarget(), stored = new Map<string, string>();
+  vi.stubGlobal('location', { reload });
+  vi.stubGlobal('addEventListener', events.addEventListener.bind(events));
+  vi.stubGlobal('sessionStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
+  vi.stubGlobal('navigator', { onLine: false, serviceWorker: { controller: {} } });
+  // Map center in harness is (40, -100); area outside it does not reload.
+  heldAreas.value = [[5, 45, 10, 48]];
+  map.fire('webglcontextrestored');
+  expect(reload).not.toHaveBeenCalled();
+  // Once a saved area covering the view is reported, reload fires.
+  heldAreas.value = [[-105, 38, -95, 42]];
+  expect(reload).toHaveBeenCalledTimes(1);
+  heldAreas.value = [];
+  app.dispose();
 });
 
 it('writes the wind height to the URL when the wind column sets it', async () => {
@@ -1736,6 +1792,180 @@ it('skips automatic retries while hidden, offline, disposed, or when the failure
   } finally {
     vi.stubGlobal('navigator', { onLine: true });
     vi.useRealTimers();
+  }
+});
+
+it('retries a failed first load with 10 s, 30 s, and ~60 s backoff while visible, keeps failed state stable, and stops once loaded or hidden', async () => {
+  const { createServices } = await import('./services');
+  vi.useFakeTimers();
+  const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  try {
+    vi.stubGlobal('navigator', { onLine: true });
+    let attempts = 0;
+    const services = createServices();
+    const startMs = Date.now();
+    const onlineAtMs = startMs + 45_000;
+    const build = liveBuild({});
+    const frames = build.manifest.frames;
+    vi.spyOn(services.api, 'latest').mockImplementation(async () => {
+      attempts++;
+      if (Date.now() < onlineAtMs) throw new TypeError('Failed to fetch');
+      return build;
+    });
+    const test = await harness(true, '?model=gfs&wind=0&lat=40&lon=-100&z=6', false, { services });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(attempts).toBe(1);
+    expect(test.app.store.view.notices.value.error).toBe("Can't reach the forecast server");
+    expect(test.app.store.view.forecast.value.pendingModel).toBeNull();
+    expect(test.app.store.view.forecast.value.resolving).toBe(false);
+
+    // Track whether the error message or busy state ever flashes during background retries.
+    const seenErrors: string[] = [];
+    const seenPending: Array<string | null> = [];
+    const seenResolving: boolean[] = [];
+    const stopWatch = effect(() => {
+      seenErrors.push(test.app.store.view.notices.value.error);
+      seenPending.push(test.app.store.view.forecast.value.pendingModel);
+      seenResolving.push(test.app.store.view.forecast.value.resolving);
+    });
+
+    // 1st retry at 10 s fails; error message and settled Clock state stay stable (no flashing).
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(attempts).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(attempts).toBe(2);
+    expect(new Set(seenErrors)).toEqual(new Set(["Can't reach the forecast server"]));
+    expect(new Set(seenPending)).toEqual(new Set([null]));
+    expect(new Set(seenResolving)).toEqual(new Set([false]));
+
+    // 2nd retry at +30 s (t = 40 s) fails while server is still down (returns at 45 s).
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(attempts).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(attempts).toBe(3);
+    expect(test.app.store.view.forecast.value.build).toBeNull();
+    expect(new Set(seenErrors)).toEqual(new Set(["Can't reach the forecast server"]));
+    expect(new Set(seenPending)).toEqual(new Set([null]));
+    expect(new Set(seenResolving)).toEqual(new Set([false]));
+    stopWatch();
+
+    // Server comes back at t = 45 s; 3rd retry fires after ~60 s (Math.random() = 0.5 -> 60 s) and loads without any event or tap.
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(attempts).toBe(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(attempts).toBe(4);
+    expect(test.app.store.view.forecast.value.build).toBe(build);
+    expect(test.app.store.view.notices.value.error).toBe('');
+
+    // Once a build is shown, no further retry requests are sent.
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(attempts).toBe(4);
+    test.app.dispose();
+
+    // Hidden tab sends nothing while failed.
+    let hiddenAttempts = 0;
+    const servicesHidden = createServices();
+    vi.spyOn(servicesHidden.api, 'latest').mockImplementation(async () => {
+      hiddenAttempts++;
+      throw new TypeError('Failed to fetch');
+    });
+    const testHidden = await harness(true, '?model=gfs&wind=0&lat=40&lon=-100&z=6', false, { services: servicesHidden });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hiddenAttempts).toBe(1);
+    (document as { visibilityState: string }).visibilityState = 'hidden';
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(hiddenAttempts).toBe(1);
+    testHidden.app.dispose();
+
+    // "No forecast available" (server answered) does not retry.
+    let noForecastAttempts = 0;
+    const servicesEmpty = createServices();
+    const testEmpty = await harness(true, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, { services: servicesEmpty });
+    testEmpty.requests[0]!.resolve(null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(testEmpty.app.store.view.notices.value.error).toBe('No forecast available');
+    mocks.resolveAutoBuild.mockImplementation(async () => { noForecastAttempts++; return { build, frame: frames[0] }; });
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(noForecastAttempts).toBe(0);
+    testEmpty.app.dispose();
+  } finally {
+    randomSpy.mockRestore();
+    vi.stubGlobal('navigator', { onLine: true });
+    vi.useRealTimers();
+  }
+});
+
+it('retries wind on online, visibilitychange, and once per failed hour on live API success', async () => {
+  const { createServices } = await import('./services');
+  try {
+    const services = createServices();
+    const clearWindFailures = vi.spyOn(services.windCache, 'clearFailures');
+    const test = await harness(true, '?model=auto&wind=1&lat=40&lon=-100&z=6', false, { services });
+    test.requests[0]!.resolve({ build: test.build, frame: test.frames[0] });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // A live 2xx API response does not clear windCache cooldowns or retry wind when wind has no failure.
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    expect(clearWindFailures).not.toHaveBeenCalled();
+    expect(mocks.windRetry).not.toHaveBeenCalled();
+
+    // Online event clears windCache failures and retries wind.
+    mocks.windRetryable = true;
+    mocks.windRetry.mockReturnValue(true);
+    mocks.windPublish!.status('unavailable');
+    window.dispatchEvent(new Event('online'));
+    expect(clearWindFailures).toHaveBeenCalledTimes(1);
+    expect(mocks.windRetry).toHaveBeenCalledTimes(1);
+
+    // Live 2xx API response retries wind once for this failed hour even when the Field is not failed.
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    expect(clearWindFailures).toHaveBeenCalledTimes(2);
+    expect(mocks.windRetry).toHaveBeenCalledTimes(2);
+
+    // A second live 2xx API response on the same failed hour does not retry wind again.
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    expect(clearWindFailures).toHaveBeenCalledTimes(2);
+    expect(mocks.windRetry).toHaveBeenCalledTimes(2);
+
+    // Recovering to 'ready' resets the once-per-hour guard so a later failure on the same hour retries once.
+    mocks.windPublish!.status('ready');
+    mocks.windPublish!.status('unavailable');
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    expect(clearWindFailures).toHaveBeenCalledTimes(3);
+    expect(mocks.windRetry).toHaveBeenCalledTimes(3);
+
+    // Switching to another hour resets the once-per-hour API retry guard.
+    test.app.commands.selectFrame(1, 'push');
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    expect(mocks.windRetry).toHaveBeenCalledTimes(4);
+
+    // Hidden tab and offline state suppress both visibility/online and API-success wind retries.
+    (document as { visibilityState: string }).visibilityState = 'hidden';
+    window.dispatchEvent(new Event('online'));
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    expect(mocks.windRetry).toHaveBeenCalledTimes(4);
+
+    (document as { visibilityState: string }).visibilityState = 'visible';
+    vi.stubGlobal('navigator', { onLine: false });
+    document.dispatchEvent(new Event('visibilitychange'));
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    expect(mocks.windRetry).toHaveBeenCalledTimes(4);
+
+    // Returning online allows visibilitychange to retry wind again.
+    vi.stubGlobal('navigator', { onLine: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(mocks.windRetry).toHaveBeenCalledTimes(5);
+  } finally {
+    vi.stubGlobal('navigator', { onLine: true });
   }
 });
 

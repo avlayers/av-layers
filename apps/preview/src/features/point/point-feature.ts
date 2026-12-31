@@ -18,6 +18,7 @@ interface PointFeatureOptions extends Omit<PointSessionOptions, 'body' | 'barHos
   readonly root: () => HTMLElement | null;
   readonly getWind: () => PointWind | null;
   readonly publish: Omit<PointSessionOptions['publish'], 'changed'>;
+  readonly onLoadFailed?: () => void;
 }
 
 export interface PointFeature {
@@ -45,14 +46,14 @@ export interface PointFeature {
 }
 
 /** Point presentation, lazy Windgram lifetime and dependent map-wind readout. */
-export function createPointFeature({ root, getWind, publish, ...options }: PointFeatureOptions): PointFeature {
+export function createPointFeature({ root, getWind, publish, onLoadFailed, ...options }: PointFeatureOptions): PointFeature {
   let session: PointSession | null = null, creating: Promise<void> | null = null;
   let disposed = false, openIntent: object | null = null;
   const body = (): HTMLElement | null => root()?.querySelector('#point-body') ?? null;
   const meta = (): HTMLElement | null => root()?.querySelector('#meta') ?? null;
 
-  async function ensure(): Promise<void> {
-    if (session || disposed) return;
+  async function ensure(): Promise<boolean> {
+    if (session || disposed) return Boolean(session);
     creating ??= (async () => {
       const { createPointSession } = await import('../lazy');
       if (disposed) return;
@@ -72,7 +73,8 @@ export function createPointFeature({ root, getWind, publish, ...options }: Point
       });
     })();
     const pending = creating;
-    try { await pending; } catch { /* A later open can retry the lazy import. */ }
+    try { await pending; return Boolean(session); }
+    catch { return false; }
     finally { if (creating === pending) creating = null; }
   }
 
@@ -103,8 +105,9 @@ export function createPointFeature({ root, getWind, publish, ...options }: Point
       if (disposed) return;
       const intent = {}; openIntent = intent;
       try {
-        await ensure();
+        const ready = await ensure();
         if (disposed || openIntent !== intent) return;
+        if (!ready) { onLoadFailed?.(); return; }
         const loading = session?.open(point);
         if (session?.current) opened?.();
         await loading;
@@ -120,7 +123,10 @@ export function createPointFeature({ root, getWind, publish, ...options }: Point
     },
     syncSelection() { session?.updateSelection(); syncWind(); },
     syncViewMode() { session?.syncViewMode?.(); },
-    async expand() { await ensure(); await session?.expand(); },
+    async expand() {
+      if (!await ensure()) { if (!disposed) onLoadFailed?.(); return; }
+      await session?.expand();
+    },
     collapse() { session?.collapse(); },
     followMapFrame(frameId) { session?.followMapFrame(frameId); syncWind(); },
     async showFrame(id) { await session?.showFrame(id); },

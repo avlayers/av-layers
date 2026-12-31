@@ -2,11 +2,8 @@
 import type { MapDrag } from '@av/map';
 import { metresTo, type Pos } from '@av/pilot';
 import { clamp } from '@av/air/math';
-import { film, stopPlay } from '../core/clockwork.ts';
-import { beat, render } from '../core/frames.ts';
-import { isIn3d, S, type Pane } from '../core/state.ts';
-import { slider, type Touch } from '../core/touch.ts';
-import { isInView } from '../core/view.ts';
+import { beat, film, isIn3d, isInView, render, S, stopPlay, type Pane } from '@av/state';
+import { slider, type Touch } from '../dom/touch.ts';
 import { WING_MARK } from '../paint/wing.ts';
 import { flyTo, isFlying } from './camera.ts';
 import { mapHour, type Extra } from './tools.ts';

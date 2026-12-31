@@ -5,15 +5,12 @@ export {
   freeAt,
   NO_INSETS,
   NO_SIDES,
-  scaleOf,
   toScreen,
   viewBounds,
   WHOLE_WORLD,
-  zoomOf,
   type Insets,
   type Range,
-  type Size,
-  type View
+  type Size
 } from './camera.ts';
 export { gridStep, isCovering, paintGrid, placesOver, sampleGrid, type Places, type ValueGrid } from './colours.ts';
 export { DOUBLE_TAP_PX, HOLD_MS, TAP_PX } from './gestures.ts';

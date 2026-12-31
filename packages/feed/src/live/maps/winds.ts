@@ -44,7 +44,7 @@ export const between = (a: Wind, b: Wind, share: number): Wind => [mix(a[0], b[0
 
 /* ---- over a place ---- */
 /** Heights above the ground of the tiles that make up a column of air, m. */
-export const COLUMN_HEIGHTS = [20, 100, 250, 500, 1000, 1500, 2000, 3000, 4000] as const;
+const COLUMN_HEIGHTS = [20, 100, 250, 500, 1000, 1500, 2000, 3000, 4000] as const;
 /** The winds over a place, from the lowest up. */
 export interface Winds {
   /** Ground of the tiles, m above the sea. It is finer than the one of the model. */

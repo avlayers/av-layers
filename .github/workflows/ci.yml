@@ -38,7 +38,8 @@ jobs:
         # Builds against production's API address and with an airspace release, so budgets and the preconnect check what deploy ships.
         env:
           AV_BUNDLE_REPORT: '1'
-          AV_API_BASE: https://windy-av-api-production.jdorrance.workers.dev
+          AV_BUNDLE_WARN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '' }}
+          AV_API_BASE: https://api.windmark.app
           VITE_AIRSPACE: airspace-2026-12-14-1
           VITE_SATELLITE_TILES: https://tiles.windmark.app/v1/satellite/{mode}/{z}/{x}/{y}
       - name: Check airspace release manifest
@@ -46,13 +47,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node --import tsx scripts/airspace-release.ts check --repo "$GITHUB_REPOSITORY"
+  web:
+    uses: ./.github/workflows/web.yml
   # Keep the existing required status. A failed or skipped matrix must fail this check.
   verify:
-    needs: foundation
+    needs: [foundation, web]
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - run: test "${{ needs.foundation.result }}" = success
+      - run: test "${{ needs.foundation.result }}" = success && test "${{ needs.web.result }}" = success
   smoke:
     needs: packs
     if: always()

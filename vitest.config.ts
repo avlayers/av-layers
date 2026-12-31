@@ -7,7 +7,7 @@ const include = ['{packages,apps,scripts,tests}/**/*.test.{ts,tsx}'];
 const integration = [
   '{packages,apps,scripts,tests}/**/*.integration.test.ts'
 ];
-// v2 and its packages. Their failures do not stop a deploy (docs/swap.md).
+// v2 and its packages, run in CI via .github/workflows/web.yml.
 const web = [
   `{apps/web,packages/{${V2_PACKAGES.flat().join(',')}}}/**/*.test.{ts,tsx}`,
   'scripts/skies.test.ts'
@@ -43,7 +43,17 @@ export default defineConfig({
         test: { name: 'unit-shared', include: shared, exclude: [...configDefaults.exclude, ...integration, ...web], isolate: false, ...unit }
       },
       { extends: true, test: { name: 'unit-timing', include: timing, sequence: { groupOrder: 1 }, ...unit } },
-      { extends: true, test: { name: 'web', include: web, exclude: [...configDefaults.exclude, ...webApp], isolate: false, ...unit } },
+      {
+        extends: true,
+        test: {
+          name: 'web',
+          include: web,
+          exclude: [...configDefaults.exclude, ...webApp],
+          isolate: false,
+          setupFiles: ['apps/web/test/web-setup.ts'],
+          ...unit
+        }
+      },
       {
         extends: true,
         test: {

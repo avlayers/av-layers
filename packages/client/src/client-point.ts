@@ -2,7 +2,8 @@
 import { HOUR_MS } from '@av/contracts/time';
 import { CONVERGENCE_LAYER_IDS, STAR_RATING_LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { maxProfileFrames } from '@av/contracts/point-products';
-import { renderedFrames, surfaceFrameCount, type ManifestV5 } from '@av/contracts/publication';
+import type { ClientManifestV5 } from '@av/contracts/manifest-client';
+import { renderedFrames, surfaceFrameCount } from '@av/contracts/publication';
 import type { PinnedBuild, PointFrame, PointHorizon, PointSeries, PointSeriesLoader, PointTerrain } from './client-types.ts';
 
 const MAX_PAGES = 16;
@@ -45,7 +46,7 @@ function nativeSurface({ manifest }: Pick<PinnedBuild, 'manifest'>) {
 }
 
 function profileSeriesPages(
-  manifest: ManifestV5,
+  manifest: ClientManifestV5,
   surface: NonNullable<ReturnType<typeof nativeSurface>>,
   frameIds: readonly string[],
   pageSize: number,
@@ -55,7 +56,6 @@ function profileSeriesPages(
   const profileGroups = surface.profiles?.groups ?? [];
   if (profileGroups.length <= MAX_PROFILE_GROUPS_PER_PAGE) return fieldSeriesPages(frameIds, 1, pageSize);
   const indexById = new Map(manifest.frames.map((frame, index) => [frame.id, index]));
-  const shards = surface.samples.shards;
   const buckets = new Map<number, string[][]>();
   let covered = 0;
   for (const group of profileGroups) {
@@ -65,7 +65,10 @@ function profileSeriesPages(
     });
     if (!selected.length) continue;
     covered += selected.length;
-    const scalarGroup = shards.find(s => group.firstFrame >= s.firstFrame && group.firstFrame < s.firstFrame + s.frameCount)?.group ?? 0;
+    const inRange = (s: { firstFrame: number; frameCount: number }) => group.firstFrame >= s.firstFrame && group.firstFrame < s.firstFrame + s.frameCount;
+    const scalarGroup = 'groups' in surface.samples
+      ? Math.max(0, surface.samples.groups.findIndex(inRange))
+      : surface.samples.shards.find(inRange)?.group ?? 0;
     const bucket = buckets.get(scalarGroup) ?? [];
     bucket.push(...fieldSeriesPages(selected, 1, pageSize));
     buckets.set(scalarGroup, bucket);
@@ -83,7 +86,7 @@ function profileSeriesPages(
 }
 
 function prioritizeVisibleDayPages(
-  manifest: ManifestV5,
+  manifest: ClientManifestV5,
   pages: string[][],
   selectedFrameId: string | undefined,
 ): string[][] {
@@ -133,7 +136,7 @@ export function pointSelection(build: Pick<PinnedBuild, 'manifest'>, visibility 
   return { layers: [...lift.layers, ...layers], sample, profile: { layers, levelCount: native.profiles.levelCount } };
 }
 
-function pointFrames(manifest: ManifestV5, horizon: PointHorizon) {
+function pointFrames(manifest: ClientManifestV5, horizon: PointHorizon) {
   const frames = horizon === 'forecast' ? manifest.frames : renderedFrames(manifest);
   return frames.map(frame => frame.id);
 }

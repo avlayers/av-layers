@@ -18,18 +18,29 @@ import { latLon, xy, type LatLon, type Pos } from '@av/pilot';
 import { createSampleFeed, ROUTES, sampleLand } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
 import type { Hour } from '@av/air';
+import {
+  actText,
+  beforeDraw,
+  connect,
+  dayBars,
+  dayOf,
+  endScrub,
+  feed as currentFeed,
+  frame,
+  isCalculating,
+  isCommand,
+  lazyCommands,
+  openBar,
+  render,
+  reset,
+  S,
+  stopPlay,
+  type Bar,
+  type Bars,
+  type Message
+} from '@av/state';
+import { readLink } from '@av/state/link';
 import { start } from '../src/app.ts';
-import type { Bar, Bars } from '../src/core/bar.ts';
-import { dayBars, openBar } from '../src/core/bars.ts';
-import { endScrub, stopPlay } from '../src/core/clockwork.ts';
-import { connect, feed as currentFeed } from '../src/core/feed.ts';
-import { isCalculating } from '../src/core/flightbars.ts';
-import { render } from '../src/core/frames.ts';
-import { readLink } from '../src/core/link/index.ts';
-import { act, beforeDraw, isCommand, lazyCommands } from '../src/core/run.ts';
-import { frame } from '../src/core/size.ts';
-import { reset, S, type Message } from '../src/core/state.ts';
-import { dayOf } from '../src/core/time.ts';
 import { handOver } from '../src/map/camera.ts';
 import { follow } from '../src/places/follow.ts';
 import { warmUp } from '../src/register.ts';
@@ -92,7 +103,7 @@ function emitStubCamera(callbacks: Route3DCallbacks): void {
     middleLon: route3dStub.middleLon
   });
 }
-function createStubRoute3D(container: HTMLElement, callbacks: Route3DCallbacks = {}): Route3DController {
+export function createStubRoute3D(container: HTMLElement, callbacks: Route3DCallbacks = {}): Route3DController {
   if (route3dStub.failNext) {
     route3dStub.failNext = false;
     callbacks.onError?.('3D not supported on this device');
@@ -154,9 +165,6 @@ function createStubRoute3D(container: HTMLElement, callbacks: Route3DCallbacks =
     }
   };
 }
-vi.mock('@av/route3d', () => ({
-  createRoute3DViewer: (container: HTMLElement, callbacks?: Route3DCallbacks) => createStubRoute3D(container, callbacks)
-}));
 furnish(frame);
 Object.assign(globalThis, {
   fetch: async (url: string | URL | Request) =>
@@ -246,8 +254,9 @@ for (const [name, load] of lazyCommands()) {
   if (!isCommand(name)) undefinedCommands.push(name);
 }
 await warmUp();
-/* a part that no command loads */
+/* parts that no command loads eagerly before first use */
 await import('../src/shell/wide/Wide.tsx');
+await import('@av/route3d');
 
 /** A frame, ms, and the frames after which the draws that a draw requests are done. */
 const FRAME = 17;
@@ -278,7 +287,7 @@ export async function go(...acts: readonly string[]): Promise<void> {
       follow(readLink(one));
       await settle();
     } else {
-      act(one);
+      actText(one);
       await drawn();
     }
   }
@@ -355,7 +364,7 @@ export function meteogramRows(): Readonly<Record<string, string>> {
   return Object.fromEntries(rows.map(row => row.split(': ')).map(([name, value = '']) => [name, value]));
 }
 /** The run of invented answers over the map. */
-export const FROM = { model: 'icon-eu', name: 'ICON-EU', cycle: 0 } as const;
+export const FROM = { model: 'icon-eu', name: 'ICON-EU', cycle: 0, forced: 0 } as const;
 /** Clicks an element and draws. */
 export async function tap(query: string): Promise<void> {
   find(query).click();

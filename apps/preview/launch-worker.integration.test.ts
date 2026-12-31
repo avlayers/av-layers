@@ -1,6 +1,7 @@
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { readFile } from 'node:fs/promises';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { ANALYTICS_ENV, ANALYTICS_INTEGRITY, ANALYTICS_SCRIPT_SRC, analyticsTag } from '../../scripts/analytics';
 import { createSiteSlugIndex } from './src/features/sites/site-slug';
 import worker from './launch-worker';
 
@@ -18,7 +19,7 @@ beforeEach(async () => {
   const shell = await readFile(new URL('./launches.html', import.meta.url), 'utf8');
   const names = Object.fromEntries([...sites.bySlug].map(([slug, site]) =>
     [slug, [site.english || site.name, [site.regionEnglish || site.region, site.country].filter(Boolean).join(', '), resolveSiteTimeZone(site.lat, site.lon).timeZone]]));
-  vi.stubGlobal('LAUNCH_HEAD', { shell, names, revision: 'release', policy: "frame-ancestors 'none'" });
+  vi.stubGlobal('LAUNCH_HEAD', { shell, names, revision: 'release', policy: "frame-ancestors 'none'", analytics: '' });
 });
 
 it('serves distinct launch HTML from the first response with stable canonical and social URLs', async () => {
@@ -94,4 +95,56 @@ it('excludes coordinates and malformed or missing sites from previews', async ()
   expect(JSON.parse(await readFile(new URL('./public/_routes.json', import.meta.url), 'utf8'))).toEqual({
     version: 1, include: ['/launches/*'], exclude: ['/launches/']
   });
+});
+
+it('adds the Cloudflare Web Analytics script only to named public launch pages when enabled', async () => {
+  const shell = await readFile(new URL('./launches.html', import.meta.url), 'utf8');
+  const names = Object.fromEntries([...sites.bySlug].map(([slug, site]) =>
+    [slug, [site.english || site.name, [site.regionEnglish || site.region, site.country].filter(Boolean).join(', '), resolveSiteTimeZone(site.lat, site.lon).timeZone]]));
+  const analytics = analyticsTag({ [ANALYTICS_ENV]: '1' });
+  vi.stubGlobal('LAUNCH_HEAD', { shell, names, revision: 'release', policy: "frame-ancestors 'none'", analytics });
+
+  const named = await request(south!).text();
+  expect(named).toContain(`src="${ANALYTICS_SCRIPT_SRC}"`);
+  expect(named).toContain(`integrity="${ANALYTICS_INTEGRITY}"`);
+  expect(named).toContain('"spa":false');
+
+  for (const excluded of ['@45.18,8.32', '%4045.18%2C8.32', 'missing']) {
+    expect(await request(excluded).text()).not.toContain('cloudflareinsights');
+  }
+});
+
+it('preloads the launch page chunk, style, and catalog on named and coordinate pages, not on /launches or 404', async () => {
+  const shell = await readFile(new URL('./launches.html', import.meta.url), 'utf8');
+  const names = Object.fromEntries([...sites.bySlug].map(([slug, site]) =>
+    [slug, [site.english || site.name, [site.regionEnglish || site.region, site.country].filter(Boolean).join(', '), resolveSiteTimeZone(site.lat, site.lon).timeZone]]));
+  const preload = {
+    scripts: ['/assets/l-page.js'],
+    styles: ['/assets/s-page.css'],
+    catalog: 'https://api.windmark.app/v1/catalog'
+  };
+  vi.stubGlobal('LAUNCH_HEAD', { shell, names, revision: 'release', policy: "frame-ancestors 'none'", analytics: '', preload });
+
+  const expectedLinks = [
+    '<link rel="modulepreload" href="/assets/l-page.js" crossorigin>',
+    '<link rel="preload" as="style" href="/assets/s-page.css" crossorigin>',
+    '<link rel="preload" as="fetch" href="https://api.windmark.app/v1/catalog" crossorigin>'
+  ];
+
+  for (const slug of [south!, '@45.18,8.32', '%4045.18%2C8.32']) {
+    const res = request(slug);
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    for (const link of expectedLinks) expect(body).toContain(link);
+  }
+
+  const missing = request('missing');
+  expect(missing.status).toBe(404);
+  const directory = worker.fetch(new Request('https://preview.test/launches'));
+  expect(directory.status).toBe(404);
+  for (const body of [shell, await missing.text(), await directory.text()]) {
+    expect(body).not.toContain('rel="modulepreload"');
+    expect(body).not.toContain('rel="preload"');
+    expect(body).not.toContain('/v1/catalog');
+  }
 });

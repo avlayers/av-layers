@@ -4,25 +4,15 @@ import { lackOf, valueOf } from '@av/feed';
 import { isDark } from '@av/pilot';
 import { clamp } from '@av/air/math';
 import { widthOf } from '@av/sky/svg';
+import { frame, isIn3d, middle, msOf, runText, S, shownLayer, whyMissing, XC_WING_NAMES } from '@av/state';
 import { colorAt, drawn, type Scale } from '@av/tokens';
 import { Icon } from '@av/ui';
-import { msOf } from '../core/clock.ts';
-import { runText } from '../core/forecast.ts';
-import { whyMissing } from '../core/lack.ts';
-import { act } from '../core/run.ts';
-import { frame, textScale } from '../core/size.ts';
-import { isIn3d, middle, S, shownLayer, XC_WING_NAMES } from '../core/state.ts';
-import { inSteps, slider } from '../core/touch.ts';
-import { isSurfaceDark } from '../core/view.ts';
+import { textScale } from '../dom/measure.ts';
 import { layerReading, scalesOf, xcHour } from '../map/fields.ts';
 import { LAYERS, type Colour } from '../map/layers.ts';
+import { isSurfaceDark } from '../paint/look.ts';
+import './commands.ts';
 
-/** Length of a swipe to the next layer, px. */
-const SWIPE = 52;
-slider(
-  'key',
-  inSteps(SWIPE, steps => act(`next-layer:${-Math.sign(steps)}`))
-);
 interface Cell {
   /** Null for values around zero, which have no colour. */
   readonly color: string | null;

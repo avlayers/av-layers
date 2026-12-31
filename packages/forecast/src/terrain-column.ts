@@ -92,7 +92,9 @@ const MAX_PROBE_CELLS = 64, YIELD_EVERY_CELLS = 1024;
 // ReconstructedProfileWorkspace and the two humidities and state per donor. The packed-column test checks the allocation.
 const DONOR_LEVEL_BYTES = 2 * Float64Array.BYTES_PER_ELEMENT;
 const DONOR_FIXED_BYTES = 6 * Float64Array.BYTES_PER_ELEMENT + Uint32Array.BYTES_PER_ELEMENT + Uint8Array.BYTES_PER_ELEMENT;
-const KNOT_BYTES = 7 * Float64Array.BYTES_PER_ELEMENT + 2 * Uint8Array.BYTES_PER_ELEMENT;
+const KNOT_BYTES = 5 * Float64Array.BYTES_PER_ELEMENT + 2 * Uint8Array.BYTES_PER_ELEMENT;
+const WORKSPACE_FIXED_BYTES = 4 * (Uint8Array.BYTES_PER_ELEMENT + 2 * Uint32Array.BYTES_PER_ELEMENT +
+  2 * Int32Array.BYTES_PER_ELEMENT + 2 * Float64Array.BYTES_PER_ELEMENT);
 // Object allowance from the whole-domain build budget (#36), separate from measured array lengths.
 const FIXED_OBJECT_BYTES = 65 * 1024, LEVEL_OBJECT_BYTES = 256;
 const { kelvinOffset: K, pascalsPerHectopascal: PA, waterDryAirMolarMassRatio: EPSILON,
@@ -142,7 +144,7 @@ export function preparePackedTerrainColumns(plan: WholeDomainGrid, coverage: Spa
   const byteLength = sourceActiveIndices.length * 4 + (target.width + target.height) * 12 +
     (source.width + source.height) * 8 + Math.ceil(source.width * source.height / 8) + 96;
   const workspaceBufferBytes = Math.min(4, sourceActiveIndices.length) * (maxLevels * DONOR_LEVEL_BYTES + DONOR_FIXED_BYTES)
-    + 4 * reconstructedKnotsPerDonor(maxLevels) * KNOT_BYTES + 4 + daylightBytes(target, 3);
+    + 4 * reconstructedKnotsPerDonor(maxLevels) * KNOT_BYTES + WORKSPACE_FIXED_BYTES + daylightBytes(target, 3);
   const workspaceObjectBudgetBytes = FIXED_OBJECT_BYTES + maxLevels * LEVEL_OBJECT_BYTES;
   const outputBufferBytes = targetCount * (2 * CELL_BYTES);
   const admittedBytes = byteLength + workspaceBufferBytes + workspaceObjectBudgetBytes + outputBufferBytes;
@@ -434,7 +436,6 @@ function columnDeriver(source: Grid, target: Grid, activeIndices: Uint32Array, m
           if (probe) Object.assign(probe, { provenance: 'clearance', msl: mv, agl: cv, reason: 'belowGroundBridgeExceeded' });
           continue;
         }
-        if (workspace.bridgeUsed) metrics.belowGroundBridge++;
         const h0 = workspace.referenceTerrainM, ef = workspace.surfaceEnvironmentAtGroundC + K;
         let t0 = 0, p0 = 0, q0 = 0, rh = 0, sh = 0, lh = 0, hSup = 0;
         for (let i = 0; i < count; i++) {
@@ -469,6 +470,7 @@ function columnDeriver(source: Grid, target: Grid, activeIndices: Uint32Array, m
           result = columnResult(h, workspace.solve({ surfaceTemperatureC: workspace.environmentAtGroundC + excess, surfacePressureHpa: pf / PA,
             humidity: { specificHumidityKgKg: qf }, sensibleHeatFluxWm2: sh, latentHeatFluxWm2: lh }));
         }
+        if (workspace.bridgeUsed) metrics.belowGroundBridge++;
         if (result.msl.value === null || result.agl.value === null || !Number.isFinite(result.msl.value) || !Number.isFinite(result.agl.value)) {
           fail('solverRejected'); continue;
         }

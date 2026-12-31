@@ -2,11 +2,8 @@
 import { callText, directionCheck, isWarning, limitsOver, signed, type CheckId, type Spot } from '@av/pilot';
 import { paintField, paintNow, shapes, type NowFrame } from '@av/sky';
 import { drawing, rect, words } from '@av/sky/svg';
+import { airspaceAt, format, heightText, strainNow, verdictAtLaunch, type Assessment } from '@av/state';
 import { iconAt } from '@av/ui';
-import { airspaceAt } from '../core/airspace.ts';
-import type { Assessment } from '../core/assessment.ts';
-import { format, heightText } from '../core/format.ts';
-import { strainNow, verdictAtLaunch } from '../core/limits.ts';
 import { airOf, placeOf } from './place.ts';
 import { PICTURE_H } from './sheet.ts';
 import { wing } from './wing.ts';
@@ -55,11 +52,12 @@ function marksOf({ call, facts }: Assessment): Marks {
 }
 function frameOf(spot: Spot, assessment: Assessment, hasUnits: boolean): Omit<NowFrame, 'id' | 'w' | 'h'> {
   const { facts } = assessment;
-  const { units, wind, climb, climbRate } = format();
+  const { units, wind, gust, climb, climbRate } = format();
   return {
     strain: strainNow(),
     height: z => heightText(z, spot) + (hasUnits ? ` ${units.height}` : ''),
     speed: wind,
+    gust,
     ...(hasUnits ? { speedUnit: units.wind } : {}),
     climb: hasUnits ? climbRate : climb,
     marks: marksOf(assessment),

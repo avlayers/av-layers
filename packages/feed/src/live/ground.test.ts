@@ -5,7 +5,7 @@ import { until } from '../../test/until.ts';
 import { blank, ready, valueOf } from '../reading.ts';
 import { createGround, readPicture, TILE, tilesFor } from './ground.ts';
 import { RequestCache } from './requests.ts';
-import { createStallTimeout } from './timeout.ts';
+import { createStallTimeout } from '@av/client';
 
 const at = xy(47, 11);
 const around = (reach: number): Box => squareAround(at, reach);

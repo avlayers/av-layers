@@ -1,7 +1,6 @@
 /** The glide in words, for its pane and for shared pictures. */
 import { distance, heightCheck, nameOf, wayReason, type Glide } from '@av/pilot';
-import { format } from '../core/format.ts';
-import { glideWing, S } from '../core/state.ts';
+import { format, glideWing, S } from '@av/state';
 import type { GlideNow } from './model.ts';
 
 /** The reason of the verdict. One at the goal says so, because the launch in the title has a verdict of its own. */

@@ -5,6 +5,11 @@ onlyBuiltDependencies:
   - esbuild
   - workerd
 
+minimumReleaseAge: 20160
+minimumReleaseAgeExclude:
+  - "@modelcontextprotocol/*"
+  - "@anthropic-ai/*"
+
 catalog:
   "@cloudflare/workers-types": "5.20261030.1"
   "typescript": "npm:@typescript/typescript6@6.0.2"

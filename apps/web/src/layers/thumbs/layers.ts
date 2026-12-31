@@ -2,8 +2,7 @@
 import type { Spot } from '@av/pilot';
 import { isStormy, UNKNOWN } from '@av/air';
 import { drawing, words } from '@av/sky/svg';
-import type { Assessment } from '../../core/assessment.ts';
-import { S, shownLayer } from '../../core/state.ts';
+import { S, shownLayer, type Assessment } from '@av/state';
 import { textReader } from '../../map/fields.ts';
 import { LAYERS, type Colour } from '../../map/layers.ts';
 import { skySheet } from '../../paint/sheet.ts';
@@ -31,7 +30,7 @@ const THUMBS: Readonly<Record<Colour, Draw>> = {
 
 function lightOf({ facts }: Assessment): 'storm' | 'dusk' | null {
   if (isStormy(facts?.storm)) return 'storm';
-  return facts?.dark ? 'dusk' : null;
+  return facts && facts.light !== 'day' ? 'dusk' : null;
 }
 /** Pictures that need no number (also keeps XC free of eager tile downloads in the picker). */
 const PLAIN: ReadonlySet<Colour> = new Set(['stars', 'ridge', 'vertical', 'xc']);

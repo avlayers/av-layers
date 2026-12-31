@@ -35,6 +35,7 @@ const NOW = {
   ...{ id: 'n', w: W, h: 132, strain, marks: {} },
   height: (z: number) => String(Math.round(z)),
   speed: (v: number) => String(Math.round(v * 3.6)),
+  gust: (v: number) => String(Math.ceil(v * 3.6)),
   climb: String
 };
 const FIELD = hill(600, { kind: 'field', launch: 600, faces: null });
@@ -189,11 +190,11 @@ it('a dew point outside of the sounding is not drawn along its edge', () => {
 it('the wind over a field is against the tow, with its gusts', () => {
   for (const from of [0, 90, 180, 270]) {
     const launchWind = { speed: 6, from, gust: 9 };
-    const svg = paintField(read(fairHour(13)), FIELD, { ...NOW, speed: String, launchWind });
+    const svg = paintField(read(fairHour(13)), FIELD, { ...NOW, speed: String, gust: v => `G${v}`, launchWind });
     const [, smoke] = /class="smoke" d="M[^c]*c(-?[\d.]+)/.exec(svg)!;
     const [sock] = /<g[^>]*><path class="sock"/.exec(svg)!;
     expect([Number(smoke) < 0, sock.includes('scale(-1')]).toEqual([true, true]);
-    expect(svg).toMatch(/>6<tspan[^>]*>9</);
+    expect(svg).toMatch(/>6<tspan[^>]*>G9</);
   }
 });
 it('rain has the right width on a day with one forecast for its first two hours', () => {

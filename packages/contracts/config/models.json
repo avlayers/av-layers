@@ -711,7 +711,7 @@
         "derivedSurface": {"pblHeightM": "bulk-richardson"}
       },
       "terrainSubdivisionFactor": 10,
-      "execution": {"zoom": 10, "parallelism": 16}
+      "execution": {"zoom": 10, "parallelism": 40}
     },
     {
       "modelId": "rrfs",
@@ -871,7 +871,7 @@
       "coverageDir": "coverage/av-wrf-pilot-land-v1",
       "source": {"modelFamily": "wrf", "configurationId": "av-wrf-pilot-v1", "domainId": "pilot"},
       "label": "WRF Caucasus",
-      "attribution": "av-wrf · WRF-ARW / ICON-EU · Aviation Forecast Layers",
+      "attribution": "av-wrf · WRF-ARW / DWD ICON-EU (CC BY 4.0) · Aviation Forecast Layers",
       "layers": [
         "usable-lift-msl",
         "usable-lift-agl",

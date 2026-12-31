@@ -1,6 +1,7 @@
 /** The verdict of a check, and of several checks together. */
 import { verdictOf, type Rough } from '@av/air';
 import { KMH, minBy } from '@av/air/math';
+import { WIND_ROUNDING_EPSILON } from '@av/contracts/units';
 import type { Limits } from '../limits.ts';
 import { REASONS, type Reason } from './reasons.ts';
 
@@ -79,23 +80,27 @@ export const isFrom = (speed: number, least: number, limits: Limits): boolean =>
 export const shownFrom = (speed: number, { step = STEP }: Limits): number => (Math.round(speed / step) - 0.5) * step;
 /** Multiple of the limit from which a wind is a no. */
 export const FAR_OVER = 1.35;
+/** Steps from a displayed speed to the least one displayed above it. That of a gust, which is rounded up, is just past the tolerance of the rounding. */
+const TO_NEXT = { wind: 0.5, gust: 1.001 * WIND_ROUNDING_EPSILON } as const;
+type Rounded = keyof typeof TO_NEXT;
 /** The speed from which a wind is over its limit, both rounded as on the screen, and the one from which it is a no. Any speed over the limit that is over `max` is one. */
 export function overAndFar(
   limit: number,
   { step = STEP }: Limits,
-  max = Infinity
+  max = Infinity,
+  rounded: Rounded = 'wind'
 ): readonly [over: number, far: number] {
-  const above = (speed: number): number => (Math.round(speed / step) + 0.5) * step;
+  const above = (speed: number): number => (Math.round(speed / step) + TO_NEXT[rounded]) * step;
   return [above(limit), above(Math.max(limit, Math.min(limit * FAR_OVER, max)))];
 }
 /** A speed relative to its limit: from 1 it is over the limit, from 2 it is a no. */
-export function strain(speed: number, limit: number, limits: Limits, max?: number): number {
-  return strainIn(speed, overAndFar(limit, limits, max));
+export function strain(speed: number, limit: number, limits: Limits, max?: number, rounded?: Rounded): number {
+  return strainIn(speed, overAndFar(limit, limits, max, rounded));
 }
 /** The same for two bounds. */
 export function strainIn(speed: number, [over, far]: readonly [over: number, far: number]): number {
   if (speed < over) return speed / over;
   return far === over ? 2 : 1 + (speed - over) / (far - over);
 }
-export const compare = (speed: number, limit: number, limits: Limits, max?: number): Known =>
-  verdictOf(strain(speed, limit, limits, max));
+export const compare = (speed: number, limit: number, limits: Limits, max?: number, rounded?: Rounded): Known =>
+  verdictOf(strain(speed, limit, limits, max, rounded));

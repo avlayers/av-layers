@@ -809,4 +809,74 @@ describe('service worker /v2/ offline lifecycle', () => {
     expect(harness.cacheStore.has('other-cache')).toBe(true);
     expect(harness.dispatchFetch(navigateRequest('/v2/')).response).toBeUndefined();
   });
+
+  it('opens /v1/?… from the stored shell with v1 in front and leaves it to the network once /v2/index.html is stored', async () => {
+    const v1Front = await bootWorker(async () => { throw new TypeError('offline'); }, { v2Rev: V2_REV });
+    for (const path of ['/v1', '/v1/', '/v1/?model=gfs&run=20261230T102652Z-1']) {
+      const nav = v1Front.dispatchFetch(navigateRequest(path));
+      expect(await (await nav.response!).text()).toBe(OLD_SHELL);
+    }
+
+    const v2Front = await bootWorker(async input => input === '/sw-off.json' ? Response.json({ off: false }) : new Response('live-v1'), {
+      pages: [{ url: '/index.html', revision: V2_REV }, LAUNCH_PAGE, { url: '/v2/index.html', revision: V2_REV }]
+    });
+    for (const path of ['/v1', '/v1/', '/v1/?model=gfs&run=20261230T102652Z-1']) {
+      const nav = v2Front.dispatchFetch(navigateRequest(path));
+      expect(nav.response).toBeUndefined();
+      expect(nav.waitUntil).toHaveLength(1);
+    }
+  });
+});
+
+describe('held launches and airspace across shell updates (#1932)', () => {
+  it('serves held launches and airspace offline for a newer shell version, prefers network online, and skips no-store requests', async () => {
+    const { TILE_FORMAT } = await import('@av/contracts/airspace');
+    const { openPackStore } = await import('@av/packs/store');
+    const db = await openPackStore();
+    await db.put('packs', {
+      id: 'alps',
+      name: 'Alps',
+      bounds: [6, 45, 7, 46],
+      detail: [],
+      whole: true,
+      map: true,
+      siteVersion: 'aaaaaaaaaaaa',
+      airspaceTag: 'airspace-2026-12-01-1',
+      airspaceFormat: TILE_FORMAT,
+      createdAt: 0,
+      builds: []
+    });
+    db.close();
+
+    let offline = false;
+    const harness = await bootWorker(async input => {
+      if (offline) throw new TypeError('Failed to fetch');
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      return new Response(`live:${new URL(url, ORIGIN).pathname}`);
+    }, {
+      caches: {
+        'av-assets-v1': {
+          '/sites/aaaaaaaaaaaa/856.json': 'held-site-a',
+          '/airspace/airspace-2026-12-01-1/7/66/45.pbf': 'held-air-a'
+        }
+      }
+    });
+
+    // Online: new shell gets its own files.
+    const liveSite = await harness.dispatchFetch(new Request(`${ORIGIN}/sites/bbbbbbbbbbbb/856.json`)).response!;
+    expect(await liveSite.text()).toBe('live:/sites/bbbbbbbbbbbb/856.json');
+    const liveAir = await harness.dispatchFetch(new Request(`${ORIGIN}/airspace/airspace-2026-12-20-1/7/66/45.pbf`)).response!;
+    expect(await liveAir.text()).toBe('live:/airspace/airspace-2026-12-20-1/7/66/45.pbf');
+
+    // Offline: new shell reads held files from the previous version.
+    offline = true;
+    const offSite = await harness.dispatchFetch(new Request(`${ORIGIN}/sites/bbbbbbbbbbbb/856.json`)).response!;
+    expect(await offSite.text()).toBe('held-site-a');
+    const offAir = await harness.dispatchFetch(new Request(`${ORIGIN}/airspace/airspace-2026-12-20-1/7/66/45.pbf`)).response!;
+    expect(await offAir.text()).toBe('held-air-a');
+
+    // Downloader requests with cache: 'no-store' bypass the worker.
+    const noStore = new Request(`${ORIGIN}/sites/bbbbbbbbbbbb/856.json`, { cache: 'no-store' });
+    expect(harness.dispatchFetch(noStore).response).toBeUndefined();
+  });
 });

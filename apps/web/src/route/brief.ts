@@ -15,13 +15,19 @@ import {
 import type { Hour } from '@av/air';
 import { Cache } from '@av/air/cache';
 import { minBy } from '@av/air/math';
-import { assessHour } from '../core/assessment.ts';
-import { fullHour } from '../core/clock.ts';
-import { chosen, dataVersion, feed } from '../core/feed.ts';
-import { callWithout } from '../core/lack.ts';
-import { limitsNow } from '../core/limits.ts';
-import { ownSpeed, S } from '../core/state.ts';
-import { launchOfTurnpoint } from '../core/placeat.ts';
+import {
+  assessHour,
+  callWithout,
+  chosen,
+  dataVersion,
+  feed,
+  fullHour,
+  isOnline,
+  launchOfTurnpoint,
+  limitsNow,
+  ownSpeed,
+  S
+} from '@av/state';
 import { flightKey, reliefOf, zonesOf } from './flight.ts';
 
 /** Distance between two points, m, and the greatest number of them. */
@@ -50,7 +56,7 @@ function judge(points: readonly Pos[]): Settled {
   });
   const relief = known(reliefOf(points, GRID));
   if (relief === undefined || stops.some(({ hour }) => hour === undefined)) return WAITING;
-  if (!relief || stops.every(({ hour }) => hour === null)) return callWithout(feed().online);
+  if (!relief || stops.every(({ hour }) => hour === null)) return callWithout(isOnline());
   const country: Country = {
     groundAt: at => relief.at(...at),
     airAt(at, _t, metres) {
@@ -64,10 +70,5 @@ function judge(points: readonly Pos[]): Settled {
   return flyRoute(points, S.t, options, country);
 }
 const calls = new Cache<string, Settled>(60);
-export const briefCall = (points: readonly Pos[]): Settled => {
-  const own = ownSpeed(S);
-  return calls.of(
-    [flightKey(points), own.speed.toFixed(2), own.overGround, dataVersion(), S.t.toFixed(2)].join('|'),
-    () => judge(points)
-  );
-};
+export const briefCall = (points: readonly Pos[]): Settled =>
+  calls.of([flightKey(points), dataVersion(), S.t.toFixed(2)].join('|'), () => judge(points));

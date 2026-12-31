@@ -45,7 +45,7 @@ const everywhere = (judge: (at: AirAt, limits: Limits) => Judgement): Rule => ({
 });
 const CHECKS = {
   site: { launch: ({ spot }) => siteCheck(spot), air: never },
-  light: everywhere(({ dark }) => lightCheck(dark)),
+  light: everywhere(({ light }) => lightCheck(light)),
   storm: everywhere(({ air: { hour } }) => stormCheck(hour)),
   rain: everywhere(({ air: { hour } }) => rainCheck(hour)),
   air: { launch: ({ around }) => zoneCheck(around.airspace), air: ({ airspace }) => zoneCheck(airspace) },
@@ -73,8 +73,8 @@ const CHECKS = {
 } as const satisfies Record<string, Rule>;
 
 /** Whether an hour is without lift for everybody, whatever its forecast says: at night, in a storm and in rain. */
-export const isGrounded = ({ dark, hour }: Facts): boolean =>
-  [lightCheck(dark), stormCheck(hour), rainCheck(hour)].some(({ verdict }) => verdict === 'no');
+export const isGrounded = ({ light, hour }: Facts): boolean =>
+  [lightCheck(light), stormCheck(hour), rainCheck(hour)].some(({ verdict }) => verdict === 'no');
 
 export type CheckId = keyof typeof CHECKS;
 export interface Check extends Judgement {

@@ -15,13 +15,14 @@ import {
 } from '@av/map';
 import { Cache } from '@av/air/cache';
 import { clamp, polar, towards } from '@av/air/math';
-import { drawn, type MapStyle } from '@av/tokens';
-import { format } from '../core/format.ts';
-import { S, shownLayer } from '../core/state.ts';
+import type { Pos } from '@av/pilot';
+import { shapes } from '@av/sky';
+import { format, S, shownLayer } from '@av/state';
+import { drawn, mapStyle, type MapStyle } from '@av/tokens';
 import { isFlying } from './camera.ts';
 import { heightKey, scalesOf, valueReader, windNow, xcKey } from './fields.ts';
 import { LAYERS } from './layers.ts';
-import { GAP } from './windmarks.ts';
+import { GAP, LABEL_GAP, type Barb } from './windmarks.ts';
 
 interface Metric {
   readonly at: Field['at'];
@@ -49,31 +50,51 @@ function metricNow(): Metric | null {
   return at && { at, format: info.format ?? step, ...shown, hasLows: lows };
 }
 
-export function drawNumbers(stage: Stage, c: CanvasRenderingContext2D, style: MapStyle, room: Room): void {
-  const metric = metricNow();
-  if (!metric) return;
-  const wind = !shownLayer() && S.map.marks ? windNow() : null;
-  const { w } = stage.size;
-  c.textAlign = 'center';
-  spread(stage.bounds(10), 1 / stage.view.k, GAP, (x, y) => {
-    const value = metric.at(x, y);
-    if (value == null || !Number.isFinite(value) || (value < metric.least && value > metric.sinking)) return;
-    const words = metric.format(value);
+export function drawNumbers(
+  stage: Stage,
+  room: Room,
+  { onLand, onColours }: { onLand: MapStyle; onColours: MapStyle },
+  barbs?: readonly Barb[]
+): void {
+  const layer = shownLayer();
+  const metric = S.map.numbers ? metricNow() : null;
+  const c = stage.sheet('top');
+  const [right, floor] = edges(stage.size);
+  /** Centre each value on its sample, or just downwind of the foot of its barb. */
+  const write = (style: MapStyle, [x, y]: Pos, words: string, from?: number): void => {
+    if (x < 0 || y < 0 || x > right || y > floor) return;
     const half = textWidth(c, words, style.number.font) / 2 + 2;
-    const [dx, dy] = behind(wind?.(x, y) ?? null, half);
-    const [px, py] = stage.at(x, y);
-    const [left, base] = [px + dx, py + 4 + dy];
-    const isIn = left >= half + 4 && left <= w - half - 4 && base >= 14;
-    if (isIn && room.claim([left - half, base - 10, left + half, base + 3]))
-      writeOn(c, style.number, words, left, base);
-  });
+    const [east, north] = from === undefined ? [0, 0] : towards(from);
+    const left = x - east * Math.min(half + 4, 13);
+    const base = y + 4 + north * 13;
+    if (left < half + 4 || left > right - half - 4 || base < 14 || base > floor - 4) return;
+    /* A speed without a visible barb can be mistaken for the value of the coloured layer. */
+    if (from !== undefined && !room.fits([x - 2, y - 2, x + 2, y + 2])) return;
+    if (room.claim([left - half, base - 11, left + half, base + 3])) writeOn(c, style.number, words, left, base);
+  };
+  c.textAlign = 'center';
+  const windValues = !layer || layer === 'speed';
+  if (barbs) {
+    const { wind, halfFeather } = format();
+    /* Values can include calm rings. Speeds alone labels only shafts, as in v1. */
+    const least = windValues && metric ? metric.least : Infinity;
+    for (const { at, mark } of barbs)
+      if (mark.speed >= least || shapes.halfFeathers(mark.speed, halfFeather))
+        write(onColours, at, wind(mark.speed), mark.from);
+  }
+  if (metric && !(barbs && windValues)) {
+    const wind = !layer && S.map.marks ? windNow() : null;
+    /* On satellite too, keep field values dark and the speeds on the barbs light. */
+    const style = barbs ? mapStyle.light : onLand;
+    /* Doubling the grid step puts field values halfway between rows of labelled barbs. */
+    spread(stage.bounds(10), 1 / stage.view.k, barbs ? LABEL_GAP * 2 : GAP, (x, y) => {
+      const value = metric.at(x, y);
+      if (value == null || !Number.isFinite(value) || (value < metric.least && value > metric.sinking)) return;
+      const blow = wind?.(x, y);
+      write(style, stage.at(x, y), metric.format(value), blow ? polar(...blow).from : undefined);
+    });
+  }
   c.textAlign = 'left';
-}
-/** Beside a wind mark, on the side without feathers. */
-function behind(blow: readonly [number, number] | null, half: number): readonly [dx: number, dy: number] {
-  if (!blow) return [0, 0];
-  const [east, north] = towards(polar(...blow).from);
-  return [-east * (half + 5), 0.5 + north * 13];
 }
 
 /* ---- highest and lowest in view, found when the map is at rest ---- */

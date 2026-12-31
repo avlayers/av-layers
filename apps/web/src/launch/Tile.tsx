@@ -1,3 +1,4 @@
+import type { Command } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, spoken, Word } from '@av/ui';
 
@@ -7,7 +8,7 @@ interface TileProps {
   readonly name: string;
   readonly label: string;
   /** A command, or an address outside of the app. */
-  readonly act?: string;
+  readonly act?: Command;
   readonly href?: string;
 }
 export function Tile({ icon, label, name, act, href }: TileProps) {

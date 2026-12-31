@@ -41,11 +41,8 @@ export class WindOverlay implements MapChannel {
     });
   };
 
+  // Deck's GL objects belong to the lost context and cannot draw on the restored one; stay failed until the page reloads.
   private readonly contextLost = (): void => { this.mapLost = true; this.deck.fail(); };
-  private readonly contextRestored = (): void => {
-    this.mapLost = false;
-    try { this.deck.setData(this.field, this.prepared, this.frame, this.options); } catch { /* the map is replacing its style */ }
-  };
   private readonly visibility = (): void => { this.sync(); };
 
   constructor(private readonly map: Map, options: WindOverlayAllocationOptions = {}) {
@@ -54,7 +51,7 @@ export class WindOverlay implements MapChannel {
     map.on('moveend', this.sync);
     map.on('resize', this.sync);
     map.on('webglcontextlost', this.contextLost);
-    map.on('webglcontextrestored', this.contextRestored);
+    map.on('webglcontextrestored', this.contextLost);
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.visibility);
   }
 
@@ -109,6 +106,7 @@ export class WindOverlay implements MapChannel {
   private applyOptions(options: WindOverlayOptions): void {
     if (this.destroyed) return;
     this.options = options;
+    if (this.mapLost) return;
     try { this.deck.setOptions(options); } catch { /* the map is replacing its style; the next map sync re-applies them */ }
   }
 
@@ -125,7 +123,7 @@ export class WindOverlay implements MapChannel {
     this.map.off('moveend', this.sync);
     this.map.off('resize', this.sync);
     this.map.off('webglcontextlost', this.contextLost);
-    this.map.off('webglcontextrestored', this.contextRestored);
+    this.map.off('webglcontextrestored', this.contextLost);
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.visibility);
     this.deck.destroy();
     this.releasePrepared?.(); this.releasePrepared = null;

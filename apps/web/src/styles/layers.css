@@ -119,7 +119,17 @@
     gap: var(--wm-space-sm);
     height: 44px;
   }
-  .layer-options > :first-child {
+  .wind-options {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    column-gap: var(--wm-space-lg);
+  }
+  .wind-options .toggle {
+    min-width: var(--wm-hit);
+    padding-inline: var(--wm-space-xs);
+  }
+  .layers > .layer-options > :first-child {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;

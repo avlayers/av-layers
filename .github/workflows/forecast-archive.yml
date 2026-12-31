@@ -25,10 +25,6 @@ on:
         description: Extract deduplicated native atmospheric profiles alongside points and regional WRF grids
         type: boolean
         default: false
-      compact-date:
-        description: Optional UTC cycle date (YYYY-MM-DD) to compact into Morton-sorted partitions
-        type: string
-        default: ''
 permissions:
   contents: read
   actions: read
@@ -103,8 +99,6 @@ jobs:
       TARGET_ENV: ${{ matrix.environment }}
       ARCHIVE_MODELS: ${{ matrix.models }}
       EXTRACT_PROFILES: ${{ inputs['extract-profiles'] || false }}
-      COMPACT_DATE_INPUT: ${{ inputs['compact-date'] || '' }}
-      EVENT_NAME: ${{ github.event_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -127,23 +121,14 @@ jobs:
             LIVE_BUCKET="windy-av-layer-staging"
             ARCHIVE_BUCKET="windy-av-archive-staging"
           fi
-          COMPACT_DATE="${COMPACT_DATE_INPUT}"
-          AUTO_COMPACT="false"
-          if [ -z "${COMPACT_DATE}" ] && [ "${EVENT_NAME}" = "schedule" ]; then
-            case "$(date -u +%H)" in
-              06|18) AUTO_COMPACT="true" ;;
-            esac
-          fi
           pnpm --filter @av/archive run archive -- run-cycle \
             --live "r2://${LIVE_BUCKET}" \
             --archive "r2://${ARCHIVE_BUCKET}" \
             --env "${TARGET_ENV}" \
             --extract-profiles "${EXTRACT_PROFILES}" \
-            --auto-compact-yesterday "${AUTO_COMPACT}" \
             --max-duration-seconds 2100 \
             --summary-path "${PWD}/output/archive/summary.json" \
-            ${ARCHIVE_MODELS:+--models "${ARCHIVE_MODELS}"} \
-            ${COMPACT_DATE:+--compact-date "${COMPACT_DATE}"}
+            ${ARCHIVE_MODELS:+--models "${ARCHIVE_MODELS}"}
       - name: Upload archive summary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

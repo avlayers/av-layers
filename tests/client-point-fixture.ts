@@ -19,8 +19,10 @@ interface PointBuildOptions {
   descriptors?: ManifestV5['descriptors'];
 }
 
+type StoredPinnedBuild = Omit<PinnedBuild, 'manifest'> & { manifest: ManifestV5 };
+
 /** GFS fields on a tiny grid with selectable surfaces and frame axes. */
-export function fixturePointBuild(options: PointBuildOptions = {}): PinnedBuild {
+export function fixturePointBuild(options: PointBuildOptions = {}): StoredPinnedBuild {
   const product = getProduct('gfs')!, cycle = Date.parse(fixtureManifestV5().cycle);
   const frameHours = options.frameHours ?? product.frameHours;
   const count = options.mapFrameCount ?? mapFrameCount({ frameHours, mapEndHour: product.mapEndHour });
@@ -75,7 +77,7 @@ function attachProfiles(manifest: ManifestV5, prefix: string, levels = PROFILE_L
 }
 
 /** Profile-backed tiny GFS grid. */
-export function fixtureProfileBuild(options: Omit<PointBuildOptions, 'profiles'> = {}): PinnedBuild {
+export function fixtureProfileBuild(options: Omit<PointBuildOptions, 'profiles'> = {}): StoredPinnedBuild {
   return fixturePointBuild({ ...options, profiles: true });
 }
 
@@ -86,7 +88,7 @@ const OUTLOOK_HOURS = [...Array.from({ length: 24 }, (_, i) => i + 1), ...Array.
  * Earlier GFS run to 168 h with the map ending at 72 h (40 map frames, 32 outlook frames), published as 40 one-frame map shards and
  * 8 four-frame tail shards: one profile group per shard, and native samples in 24-frame groups.
  */
-export function outlookPointBuild(options: Omit<PointBuildOptions, 'frameHours' | 'mapFrameCount' | 'profileGroups' | 'sampleGroupFrames'> = {}): PinnedBuild {
+export function outlookPointBuild(options: Omit<PointBuildOptions, 'frameHours' | 'mapFrameCount' | 'profileGroups' | 'sampleGroupFrames'> = {}): StoredPinnedBuild {
   return fixturePointBuild({ ...options, frameHours: OUTLOOK_HOURS, mapFrameCount: 40, profileGroups: [...Array<number>(40).fill(1), ...Array<number>(8).fill(4)], sampleGroupFrames: 24 });
 }
 
@@ -94,19 +96,19 @@ export function outlookPointBuild(options: Omit<PointBuildOptions, 'frameHours' 
 const HOURLY_OUTLOOK_HOURS = [...Array.from({ length: 72 }, (_, i) => i + 1), ...Array.from({ length: 32 }, (_, i) => 75 + i * 3)];
 
 /** GFS to 168 h with 72 hourly map frames in one-frame shards and 32 outlook frames in 8 four-frame shards. */
-export function hourlyOutlookPointBuild(options: Omit<PointBuildOptions, 'frameHours' | 'mapFrameCount' | 'profileGroups' | 'sampleGroupFrames'> = {}): PinnedBuild {
+export function hourlyOutlookPointBuild(options: Omit<PointBuildOptions, 'frameHours' | 'mapFrameCount' | 'profileGroups' | 'sampleGroupFrames'> = {}): StoredPinnedBuild {
   return fixturePointBuild({ ...options, frameHours: HOURLY_OUTLOOK_HOURS, mapFrameCount: 72, profileGroups: [...Array<number>(72).fill(1), ...Array<number>(8).fill(4)], sampleGroupFrames: 24 });
 }
 
 const retainedHours = [...Array.from({ length: 24 }, (_, i) => i + 1), ...Array.from({ length: 120 }, (_, i) => 27 + i * 3)];
 
 /** Retained GFS publication with a 24-hour map prefix and 384-hour native horizon. */
-export function retainedPointBuild(): PinnedBuild {
+export function retainedPointBuild(): StoredPinnedBuild {
   return fixturePointBuild({ frameHours: retainedHours, mapFrameCount: 24 });
 }
 
 /** Retained GFS publication whose native surface also serves column profiles. */
-export function retainedProfileBuild(): PinnedBuild {
+export function retainedProfileBuild(): StoredPinnedBuild {
   return fixtureProfileBuild({ frameHours: retainedHours, mapFrameCount: 24 });
 }
 

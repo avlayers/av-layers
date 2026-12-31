@@ -1,9 +1,7 @@
 /** Overlays of the map: name, icon and data source, for the picker and for the sign of missing data. */
 import { lackOf, worstLack, type Reading } from '@av/feed';
+import { isIn3d, OVERLAYS, S, viewBox, viewFeed, type Overlay } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
-import { viewFeed } from '../core/feed.ts';
-import { isIn3d, OVERLAYS, S, type Overlay } from '../core/state.ts';
-import { viewBox } from '../core/view.ts';
 import { isMapHidden } from '../parts/pane/index.ts';
 import { fieldAt, linesReading, windReading } from './fields.ts';
 import { launchReadings } from './launches.ts';

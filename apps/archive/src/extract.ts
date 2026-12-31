@@ -72,7 +72,7 @@ const archiveGenerationManifestSchema = z.strictObject({
     descriptors: fileDigestSchema
   })
 });
-export type ArchiveGenerationManifest = z.infer<typeof archiveGenerationManifestSchema>;
+type ArchiveGenerationManifest = z.infer<typeof archiveGenerationManifestSchema>;
 
 export function parseArchiveGenerationManifest(bytes: Uint8Array): ArchiveGenerationManifest {
   return archiveGenerationManifestSchema.parse(

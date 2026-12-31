@@ -264,6 +264,43 @@ describe('bounded request lifecycle', () => {
       ['latest', 2, 'success'], ['latest', 1, 'failure'], ['latest', 1, 'failure']
     ]);
   });
+  it.each([
+    'Load failed',
+    'FetchEvent.respondWith received an error: TypeError: Load failed'
+  ])('retries a dropped Safari request (%s) once and rethrows the original TypeError after two failures', async message => {
+    const first = new TypeError(message);
+    expect(first.stack).toBeTruthy();
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockRejectedValueOnce(first)
+      .mockResolvedValueOnce(jsonResponse(latestPayload()));
+    const client = apiWith(fetchImpl, { retryDelayMs: 0 });
+    expect((await client.latest('gfs')).manifest.buildId).toBe(FIXTURE_BUILD_ID);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+    const last = new TypeError(message);
+    fetchImpl.mockReset().mockRejectedValueOnce(new TypeError(message)).mockRejectedValueOnce(last);
+    await expect(client.latest('gfs')).rejects.toBe(last);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+  it('does not retry an aborted request or a programming TypeError while parsing the answer', async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      controller.abort(new DOMException('Aborted', 'AbortError'));
+      throw new TypeError('Load failed');
+    });
+    const client = apiWith(fetchImpl, { retryDelayMs: 0 });
+    await expect(client.latest('gfs', { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    const parseBug = new TypeError('Cannot read properties of undefined');
+    const parseFetch = vi.fn<typeof fetch>(async () => jsonResponse(latestPayload()));
+    class BrokenParserClient extends ApiClient {
+      readBroken() { return this.getJson('latest', '/v1/models/gfs/latest?expand=manifest', undefined, () => { throw parseBug; }); }
+    }
+    const broken = new BrokenParserClient({ baseUrl: 'https://api.test', fetchImpl: parseFetch, now: () => Date.parse(created), retryDelayMs: 0 });
+    await expect(broken.readBroken()).rejects.toBe(parseBug);
+    expect(parseFetch).toHaveBeenCalledTimes(1);
+  });
   it('preserves rolledBackFrom on latest builds when the pointer reports a rollback', async () => {
     const displaced = '20261101T120000Z-00000000-0000-4000-8000-000000000099';
     const fetchImpl = vi.fn<typeof fetch>()
@@ -693,6 +730,7 @@ it.each([
 
 it('reads a network failure as unreachable and an expired build as expired', () => {
   expect(failureKind(new TypeError('Failed to fetch'))).toBe('unreachable');
+  expect(failureKind(new DOMException('Download stalled', 'TimeoutError'))).toBe('unreachable');
   expect(failureKind(new ExpiredBuildError('2026-01-01T00:00:00Z'))).toBe('expired');
   expect(failureKind(new Error('bad payload'))).toBeNull();
 });

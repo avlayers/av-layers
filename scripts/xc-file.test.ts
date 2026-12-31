@@ -3,24 +3,28 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MODEL_IDS } from '@av/contracts/models';
-import { routeWeatherKey, routeWeatherLayout, routeWeatherPrefix } from '@av/contracts/route-weather';
+import { parseRouteWeatherIndex, routeWeatherKey, routeWeatherLayout, routeWeatherPrefix } from '@av/contracts/route-weather';
 import { seriesPrefix } from '@av/contracts/wind-series';
-import { xcFileKey } from '@av/contracts/xc-file';
+import { XC_TILE_BYTES, xcFileKey } from '@av/contracts/xc-file';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { MemoryStorage } from '~tests/memory-storage.js';
 import type * as BuildReader from '../apps/archive/src/build-reader.js';
 import { readBuildManifest } from '../apps/archive/src/build-reader.js';
 import { buildXcFile, readXcLattice } from '../apps/archive/src/xc-file.js';
+import { outlineForecastBuild, readBuildPlan } from '../apps/batch/src/parallel.js';
 import { writeWindSeries } from '../apps/batch/src/wind-series.js';
-import { writeXcFile } from './xc-file.js';
+import { downloadForecastControlReceipts } from './forecast-control.js';
+import { writePlannedXcFile, writeXcFile } from './xc-file.js';
 
-const reach = { bytes: Uint8Array.of(7, 8, 9), tiles: 2, detailTiles: 1, frames: 24, largestTile: 3 };
+const reach = { bytes: Uint8Array.of(7, 8, 9), tiles: 2, detailTiles: 1, frames: 24, largestTile: 3, largestTileId: '5/16/11' };
 
 vi.mock('node:fs/promises', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
   return { ...fs, mkdtemp: vi.fn(fs.mkdtemp), writeFile: vi.fn(fs.writeFile) };
 });
 vi.mock('../apps/archive/src/build-reader.js', async original => ({ ...await original<typeof BuildReader>(), readBuildManifest: vi.fn(async () => ({ manifest: { model: 'gfs', surfaces: [] } })) }));
+vi.mock('../apps/batch/src/parallel.js', () => ({ readBuildPlan: vi.fn(), outlineForecastBuild: vi.fn() }));
+vi.mock('./forecast-control.js', async original => ({ ...await original<typeof import('./forecast-control.js')>(), downloadForecastControlReceipts: vi.fn(async () => {}) }));
 vi.mock('../apps/archive/src/xc-file.js', () => {
   const capture = async (...[, manifest, , , , sink]: Parameters<typeof buildXcFile>) => {
     if (!sink) return;
@@ -37,7 +41,8 @@ vi.mock('../apps/archive/src/xc-file.js', () => {
 });
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs(); });
 
-const [older, latest, gone] = ['20261227T000000Z-aaaaaaaa', '20261227T060000Z-bbbbbbbb-bbbb-4000-8000-000000000000', '20261226T000000Z-cccccccc'] as const;
+const [older, latest, next, gone] = ['20261227T000000Z-aaaaaaaa', '20261227T060000Z-bbbbbbbb-bbbb-4000-8000-000000000000',
+  '20261227T120000Z-dddddddd-dddd-4000-8000-000000000000', '20261226T000000Z-cccccccc'] as const;
 const mapData = { sha256: 'a'.repeat(64), bytes: 128 };
 const row = (buildId: string, withMapData: boolean, model: string) => ({
   buildId, manifestKey: `builds/${model}/${buildId}/manifest.json`, cycle: '2026-12-27T00:00:00Z', expiresAt: '2026-12-29T00:00:00Z',
@@ -126,6 +131,55 @@ it.each(MODEL_IDS)('publishes and backfills route weather for %s without repeati
   expect(store.bytes(part)).toBeDefined();
   expect(buildXcFile).toHaveBeenCalledTimes(1);
   expect(readXcLattice).toHaveBeenCalledTimes(1);
+});
+
+function planned(model = 'gfs') {
+  const manifest = fixtureManifestV5({ model, buildId: next, mapData });
+  Object.assign(manifest.surfaces.find(s => s.kind === 'native')!.grid, { width: 8, height: 8 });
+  const mapRoot = { key: `builds/${model}/${next}/map-data.json`, bytes: Uint8Array.of(1, 2) };
+  vi.mocked(readBuildPlan).mockResolvedValue({ model, buildId: next, deadlineAt: new Date(Date.now() + 60_000).toISOString() } as Awaited<ReturnType<typeof readBuildPlan>>);
+  vi.mocked(outlineForecastBuild).mockResolvedValue({ manifest: manifest as Awaited<ReturnType<typeof outlineForecastBuild>>['manifest'], mapRoot });
+  return { store: published(true, model), manifest, mapRoot };
+}
+
+it('writes both files of a planned build before the pointer names it, then leaves them to the published build', async () => {
+  const { store, manifest, mapRoot } = planned(), stale = xcFileKey('gfs', gone), index = routeWeatherKey(routeWeatherPrefix('gfs', next));
+  store.set(stale, Uint8Array.of(0));
+  vi.mocked(buildXcFile).mockImplementationOnce(async (source, m, ref, signal, airspace, sink) => {
+    // The publisher may not have stored the map-data root yet.
+    expect((await source.get(mapRoot.key))?.bytes).toBe(mapRoot.bytes);
+    expect(ref).toEqual(mapData);
+    await readXcLattice(source, m, ref, signal, airspace, sink);
+    return reach;
+  });
+  expect(await writePlannedXcFile(store, 'gfs', 'output', { allowNoAirspace: true })).toMatchObject({ status: 'written', buildId: next, routeWeather: { objects: 2 } });
+  // Only the published build's writer prunes.
+  expect(files(store)).toEqual([stale, xcFileKey('gfs', next)].sort());
+  expect(store.bytes(mapRoot.key)).toBeUndefined();
+  expect(() => parseRouteWeatherIndex(store.bytes(index)!, manifest, mapData)).not.toThrow();
+
+  expect(await writePlannedXcFile(store, 'gfs', 'output')).toEqual({ status: 'present', buildId: next });
+  setTestPointer(store, next, [next, latest]);
+  expect(await writeXcFile(store, 'gfs')).toEqual({ status: 'present', buildId: next, deleted: 1 });
+  expect(files(store)).toEqual([xcFileKey('gfs', next)]);
+  for (const read of [outlineForecastBuild, downloadForecastControlReceipts, buildXcFile]) expect(read).toHaveBeenCalledTimes(1);
+  expect(readBuildManifest).not.toHaveBeenCalled();
+});
+
+it('leaves a planned build whose copy broke off to the published build', async () => {
+  const { store, manifest } = planned(), index = routeWeatherKey(routeWeatherPrefix('gfs', next));
+  await expect(writePlannedXcFile(store, 'icon-eu', 'output')).rejects.toThrow('differs from the workflow model');
+  vi.mocked(outlineForecastBuild).mockRejectedValueOnce(new Error('missing receipt'));
+  await expect(writePlannedXcFile(store, 'gfs', 'output', { allowNoAirspace: true })).rejects.toThrow('missing receipt');
+  expect(files(store)).toEqual([]);
+  store.failKey = index;
+  await expect(writePlannedXcFile(store, 'gfs', 'output', { allowNoAirspace: true })).rejects.toThrow('injected failure');
+  store.failKey = '';
+  setTestPointer(store, next, [next, latest]);
+  vi.mocked(readBuildManifest).mockResolvedValueOnce({ manifest, sha256: 'c'.repeat(64) });
+  expect(await writeXcFile(store, 'gfs')).toMatchObject({ status: 'present', buildId: next, routeWeather: { objects: 2 } });
+  expect(store.bytes(index)).toBeDefined();
+  expect(buildXcFile).toHaveBeenCalledTimes(1);
 });
 
 it('reports unsupported inputs and leaves reach available for a later backfill', async () => {
@@ -410,4 +464,59 @@ it('writeXcFile matches shared retention on newly written backfill, rollback, ne
   rollback.set(xcFileKey('gfs', A), Uint8Array.of(9));
   expect(await writeXcFile(rollback, 'gfs', { buildId: A })).toMatchObject({ status: 'present', buildId: A, deleted: 4 });
   expect(survivors(rollback, routeWeatherPrefix('gfs', ''), 'index.bin', '0.bin')).toEqual([A, C]);
+});
+
+it('warns when a tile steps down or passes 75% of XC_TILE_BYTES while writing both XC and route weather (#1944)', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    // Stepped-down tile emits ::warning:: and still writes both XC reach and route-weather index.
+    const stepped = routeCopy('rrfs');
+    const steppedBytes = Math.floor(XC_TILE_BYTES * 0.72);
+    vi.mocked(buildXcFile).mockImplementationOnce(async (...args) => {
+      await readXcLattice(...args);
+      return {
+        ...reach,
+        largestTile: steppedBytes,
+        largestTileId: '5/6/13',
+        steppedTiles: [{ tile: '5/6/13', columns: 96, rows: 96, bytes: steppedBytes }]
+      };
+    });
+    expect(await writeXcFile(stepped.store, 'rrfs', { allowNoAirspace: true })).toMatchObject({
+      status: 'written',
+      largestTile: steppedBytes,
+      largestTileId: '5/6/13',
+      steppedTiles: [{ tile: '5/6/13', columns: 96, rows: 96, bytes: steppedBytes }],
+      routeWeather: { objects: 2 }
+    });
+    expect(stepped.store.bytes(xcFileKey('rrfs', latest))).toBeDefined();
+    expect(stepped.store.bytes(stepped.index)).toBeDefined();
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/^::warning::XC tile 5\/6\/13 .* stepped down to 96x96 \(1509949 B, 72% of 2097152 B\)$/));
+
+    // Unstepped tile past 75% of XC_TILE_BYTES emits ::warning:: with tile and size.
+    log.mockClear();
+    vi.mocked(readBuildManifest).mockReset();
+    const nearCap = routeCopy('icon-eu');
+    const nearBytes = Math.floor(XC_TILE_BYTES * 0.8);
+    vi.mocked(buildXcFile).mockImplementationOnce(async (...args) => {
+      await readXcLattice(...args);
+      return { ...reach, largestTile: nearBytes, largestTileId: '5/16/11' };
+    });
+    expect(await writeXcFile(nearCap.store, 'icon-eu', { allowNoAirspace: true })).toMatchObject({
+      status: 'written',
+      largestTile: nearBytes,
+      routeWeather: { objects: 2 }
+    });
+    expect(nearCap.store.bytes(xcFileKey('icon-eu', latest))).toBeDefined();
+    expect(nearCap.store.bytes(nearCap.index)).toBeDefined();
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/^::warning::XC tile 5\/16\/11 .* is 1677721 B \(80% of 2097152 B\)$/));
+
+    // Tile at or below 75% without step-down stays silent.
+    log.mockClear();
+    vi.mocked(readBuildManifest).mockReset();
+    const quiet = routeCopy('gfs');
+    expect(await writeXcFile(quiet.store, 'gfs', { allowNoAirspace: true })).toMatchObject({ status: 'written', routeWeather: { objects: 2 } });
+    expect(log).not.toHaveBeenCalledWith(expect.stringMatching(/^::warning::/));
+  } finally {
+    log.mockRestore();
+  }
 });

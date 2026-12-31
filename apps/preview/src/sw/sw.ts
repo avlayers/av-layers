@@ -212,13 +212,14 @@ self.addEventListener('fetch', event => {
   }
   // Basemap, terrain and font hosts, and the app's own launch and airspace files: stored copies while a pack is held.
   if (url.origin !== self.location.origin || /^\/(sites|airspace)\//.test(url.pathname)) {
-    if (request.mode !== 'navigate' && held.holdsAsset(request.url)) event.respondWith(held.asset(request));
+    if (request.mode !== 'navigate' && request.cache !== 'no-store' && held.holdsAsset(request.url)) event.respondWith(held.asset(request));
     return;
   }
   if (request.mode === 'navigate') {
     const launch = /^\/launches(?:\/(?:[\da-z-]+|(?:@|%40)-?\d+(?:\.\d+)?(?:,|%2c)-?\d+(?:\.\d+)?))?\/?$/i.test(url.pathname);
     const v2 = isV2Nav(url.pathname) && (V2_CACHE || shellKeys.has(V2_SHELL));
-    if (!launch && !v2 && url.pathname !== '/' && url.pathname !== SHELL) {
+    const v1 = (url.pathname === '/v1' || url.pathname === '/v1/') && !shellKeys.has(V2_SHELL);
+    if (!launch && !v2 && !v1 && url.pathname !== '/' && url.pathname !== SHELL) {
       event.waitUntil(killSwitch());
       return;
     }

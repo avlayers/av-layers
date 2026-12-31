@@ -1,13 +1,9 @@
 /** The app with live data: stored settings first, then the link, then the view. Changes are stored from then on. */
 import { loadWithRetry, waitingFeed } from '@av/feed';
+import { act, connect, feed, firstPlace, isCommand, render, S, startHour } from '@av/state';
+import { readLink } from '@av/state/link';
+import { borrowSettings, countVisit, isFirstVisit, localStore, restore } from '@av/state/store';
 import { start } from './app.ts';
-import { connect, feed } from './core/feed.ts';
-import { firstPlace, startHour } from './core/first.ts';
-import { render } from './core/frames.ts';
-import { readLink } from './core/link/index.ts';
-import { act, isCommand } from './core/run.ts';
-import { S } from './core/state.ts';
-import { borrowSettings, countVisit, isFirstVisit, localStore, restore } from './core/store/index.ts';
 import { follow, tellMissed } from './places/follow.ts';
 import { firstLook, preloadLand } from './shell/firstlook.ts';
 import { reloadOnDeploy } from './shell/fresh.ts';
@@ -19,6 +15,19 @@ import './styles/index.css';
 
 /** Delay of the service worker after the first look, ms, because it downloads the app again. */
 const WORKER_DELAY_MS = 4000;
+const API_BASE = import.meta.env.AV_API_BASE ?? 'http://localhost:8787';
+let reporter: Promise<ReturnType<typeof import('@av/client/error-report').installClientErrorReporter>> | undefined;
+const reportError = (kind: 'start' | 'error' | 'webgl', error?: unknown, fallback?: string): void => {
+  reporter ??= import('@av/client/error-report').then(m =>
+    m.installClientErrorReporter({ app: 'web', apiBaseUrl: API_BASE, listen: false })
+  );
+  void reporter.then(r => r.report(kind, error, fallback)).catch(() => {});
+};
+addEventListener('error', e =>
+  reportError('error', e.error ?? e.message, e.filename ? `${e.filename}:${e.lineno || 0}:${e.colno || 0}` : undefined)
+);
+addEventListener('unhandledrejection', e => reportError('error', e.reason));
+addEventListener('webglcontextlost', () => reportError('webgl'), true);
 
 function run(root: HTMLElement): void {
   void openNewVersion().catch(() => {});
@@ -28,7 +37,7 @@ function run(root: HTMLElement): void {
   const settled = firstLook(link.site !== null);
   const live = loadWithRetry(async () => (await import('@av/feed/live')).createLiveFeed).then(createLiveFeed =>
     createLiveFeed({
-      api: import.meta.env.AV_API_BASE ?? 'http://localhost:8787',
+      api: API_BASE,
       airspace: import.meta.env.VITE_AIRSPACE ?? '',
       memory,
       landAfter: settled
@@ -67,6 +76,9 @@ function run(root: HTMLElement): void {
 const root = document.querySelector<HTMLElement>('#app')!;
 /* every request needs AbortSignal.any; browsers older than BROWSER_FLOOR (vite.config.ts) do not have it */
 if (typeof AbortSignal.any === 'function') run(root);
-else root.textContent = 'Browser too old';
+else {
+  reportError('start', new Error('BelowFloor'));
+  root.textContent = 'Browser too old';
+}
 
 if (import.meta.env.DEV) Object.assign(globalThis, { windmark: { act, isCommand, render, S, feed } });

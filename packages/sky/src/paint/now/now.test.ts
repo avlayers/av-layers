@@ -27,6 +27,7 @@ const frame: NowFrame = {
   strain: () => 0,
   height: metres => String(Math.round(metres)),
   speed: v => String(Math.round(v * 3.6)),
+  gust: v => String(Math.ceil(v * 3.6)),
   climb: v => v.toFixed(1),
   marks: {}
 };

@@ -122,7 +122,7 @@ function api(edit: Edit, { runs = [build], kept, complete, without = [], gone = 
   return { client, calls };
 }
 /** `build` of another model or age. */
-function copy(changes: Partial<PinnedBuild['manifest']>, of = build): PinnedBuild {
+function copy(changes: Partial<PinnedBuild['manifest']>, of: PinnedBuild = build): PinnedBuild {
   const manifest = structuredClone(of.manifest), text = JSON.stringify(manifest).replaceAll(`builds/${manifest.model}/${manifest.buildId}`, `builds/${changes.model ?? manifest.model}/${changes.buildId ?? manifest.buildId}`);
   return { ...of, manifest: { ...JSON.parse(text) as typeof manifest, ...changes } };
 }
@@ -560,12 +560,14 @@ it('counts the launches it could not read, and one failed tile does not cost the
   await expect(find(good, {}, { failTile: () => true })).rejects.toThrow();
 });
 
-it('answers through the server, small and without nulls', async () => {
+it('answers through the server, small, once and without nulls', async () => {
   const { client } = api(good), handler = createMcpHandler(() => createServer({ appOrigin: options.appOrigin, now: () => now, gate: async work => ({ value: await work(client) }) }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
   const response = await handler.fetch(new Request('https://mcp.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'find', arguments: { ...near, days: 3 } } }) }));
-  const text = await response.text(), { result } = JSON.parse(/^data: (.*)$/m.exec(text)?.[1] ?? text) as { result: { isError?: boolean; content: { text: string }[] } };
+  const text = await response.text(), { result } = JSON.parse(/^data: (.*)$/m.exec(text)?.[1] ?? text) as { result: { isError?: boolean; content: { text: string }[]; structuredContent?: unknown } };
   expect(result.isError, result.content[0]!.text).toBeFalsy();
+  expect(result.structuredContent).toBeUndefined();
+  expect(Buffer.byteLength(text)).toBeLessThanOrEqual(Buffer.byteLength(result.content[0]!.text) * 1.2);
   expect(result.content[0]!.text).not.toContain('null');
   expect(result.content[0]!.text.length).toBeLessThan(12_000);
 });
@@ -1091,7 +1093,7 @@ describe('past days', () => {
     expect(answer.days[0]).toMatchObject({ date: '2026-10-30', kind: 'map', basis: 'forecast_not_observed', run: build.manifest.buildId, lead_hours: 12 });
     // The same judgement as on the day, without a map link to a run the app no longer opens.
     expect(names(answer.days[0])).toEqual(names(live.day));
-    expect(JSON.stringify(answer)).not.toContain('windmark.app/?');
+    expect(JSON.stringify(answer)).not.toContain('windmark.app/v1/?');
     expect(calls.filter(path => path.includes('/launches/'))).toEqual([expect.stringMatching(/^\/v1\/history\/gfs\/runs\/.+\/launches\/8\/135\/90$/)]);
     expect(calls.some(path => path.endsWith('/latest'))).toBe(false);
   });

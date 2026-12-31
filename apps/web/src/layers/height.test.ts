@@ -1,16 +1,13 @@
-import { beforeEach, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import type { WindHeight } from '@av/feed';
+import { S } from '@av/state';
 import { slope } from '../../../../packages/pilot/test/noon.ts';
-import { reset, S } from '../core/state.ts';
 import { heightBeside, turnHeights } from './height.ts';
 
 const SURFACE: WindHeight = { kind: 'surface' };
 const TOP: WindHeight = { kind: 'top' };
 const sea = (metres: number): WindHeight => ({ kind: 'sea', metres });
 const ground = (metres: number): WindHeight => ({ kind: 'ground', metres });
-beforeEach(() => {
-  reset();
-});
 it('steps from the surface to the top of the lift, and back', () => {
   /** The heights from one end to the other. */
   const all = (from: WindHeight, by: 1 | -1): readonly WindHeight[] => {

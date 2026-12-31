@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { createRouteWiring, routeAside } from '../../app/route-wiring';
 import { waitFor } from '~tests/wait-for.js';
 import { deferred } from '~tests/client-fetch';
-import { routeSampleValues, type ForecastRequestSpec, type RouteSampleValues } from '@av/client';
+import { PointSeriesController, routeSampleValues, type ForecastRequestSpec, type RouteSampleValues } from '@av/client';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import { SUPPORT_CUMULUS } from '@av/contracts/layers';
 import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/contracts/units';
@@ -19,6 +19,8 @@ import { createUrlWiring } from '../../app/url-wiring';
 import type { PreviewOps } from '../../app/display-ops';
 import { createHistoryController } from '../navigation/history-controller';
 import { SiteCatalog } from '../sites/site-catalog';
+import { siteTileAt } from '@av/client/sites';
+import { createPointWiring } from '../../app/point-wiring';
 import { createPreviewStore } from '../../stores/app-store';
 import type { PreviewContext } from '../../app/context';
 import { cumulativeM, distanceAt, encodeRoute, etaAt, planSamples } from '@av/client/route/model';
@@ -2756,6 +2758,279 @@ describe('XC route suggestions', () => {
       expect(layers.get('av-route-line')?.paint?.['line-color']).toBe('#16324f');
       expect(layers.get('av-route-casing')?.paint?.['line-color']).toBe('#ffffff');
     } finally {
+      session.restore(null, false);
+    }
+  });
+
+  it.each([
+    ['Air', () => [...host.querySelectorAll<HTMLButtonElement>('.route-speed-mode button')].find(b => b.textContent === 'Air')!],
+    ['Faster', () => host.querySelector<HTMLButtonElement>('[aria-label="Faster"]')!],
+    ['+15m', () => host.querySelector<HTMLButtonElement>('[aria-label="15 minutes later"]')!],
+    ['another wing', () => host.querySelector<HTMLButtonElement>('.route-wing-choices button[aria-label="HG: Hang glider"]')!]
+  ] as const)('restores speed, mode, wing, start, leg speeds and arrival on Undo after adding a turnpoint and pressing %s', async (label, button) => {
+    const initial = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000019');
+    initial.manifest.expiresAt = '2099-01-01T00:00:00.000Z';
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build: initial, selectedFrame: 'h10', timeZone: 'UTC' });
+    const map = { ...mockMap(root), getCenter: () => ({ lat: 45, lng: 8 }) };
+    const ctx = routeContext(store, map);
+    const selectFrame = vi.fn((id: string) => store.writer.forecast({ selectedFrame: id }));
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(), snap: () => null, launch: () => null,
+      selectFrame, openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+    const A = { lat: 45, lon: 8, name: 'A' };
+    const api = vi.spyOn((await import('./route-suggestions')).routeSuggestions, 'fetchRouteEstimate').mockImplementation(async (_o, b, q) => ({
+      version: 1,
+      model: b.manifest.model, buildId: b.manifest.buildId, localSolarDate: '2026-03-30',
+      origin: { lat: 45, lon: 8, name: 'A', groundM: 600 },
+      polar: q.polar ?? 'pg-sport', trimSpeedKmh: 39,
+      routes: [{
+        mode: 'oar', turnpoints: [{ lat: 45, lon: 8, name: 'A', groundM: 600 }, { lat: 45, lon: 8.64, groundM: 600 }, { lat: 45, lon: 8, name: 'A', groundM: 600 }],
+        closed: true, distanceKm: q.polar === 'hang-glider' ? 120 : 100, xcMultiplier: 1, xcPoints: 100,
+        legShares: [0.5, 0.5], legSpeedsKmh: [45, 18], launchDwellSeconds: 1800,
+        startFrame: 'h10', startTime: '2026-03-30T10:00:00.000Z',
+        arrivalTime: '2026-03-30T14:23:00.000Z', durationMinutes: 263,
+        averageSpeedKmh: 26, cruxClearanceM: 1100, meanClimbMps: 1.8,
+        robustLate30m: true, domainClipped: false
+      }],
+      summary: {
+        recommendedMode: 'oar', bestStartFrame: 'h10', bestBearingDeg: 90, unflyableReason: null,
+        maxOpenKm: 0, maxFaiTriangleKm: 0, maxFlatTriangleKm: 0, maxOutAndReturnKm: 100
+      }
+    }));
+    const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples) => samples.map(() => ({
+      covered: true, noLift: false, night: false, liftMslM: 2600, liftAglM: 2000, climbMps: 1.8,
+      cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null,
+      wStarMps: 2.1, windFromDeg: 270, windMps: 5, hazard: null, advisories: [],
+      surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null
+    })));
+    const groundSpy = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _, groundAt) => {
+      const high = new Float32Array(groundAt.length).fill(600);
+      return { high, low: high, mid: high, turnpoints: new Float32Array(points.length).fill(600), failed: false };
+    });
+
+    try {
+      session.fromPoint(A);
+      await waitFor(() => expect(host.querySelector('.route-suggest-pill[data-mode=oar]')).not.toBeNull());
+      host.querySelector<HTMLButtonElement>('.route-suggest-pill[data-mode=oar]')!.click();
+      await waitFor(() => {
+        const txt = host.querySelector('.route-times')?.textContent ?? '';
+        expect(txt).toContain('–');
+        expect(txt).not.toContain('…');
+      });
+
+      const pickedBriefing = session.briefing();
+      const pickedWing = store.view.intent.peek().xcPolar ?? 'pg-sport';
+      const pickedArrival = host.querySelector('.route-times')?.textContent ?? '';
+
+      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      groundSpy.mockClear();
+      planner.edit([...planner.points(), { lat: 45.2, lon: 8.3 }]);
+      await waitFor(() => {
+        expect(groundSpy).toHaveBeenCalledTimes(1);
+        expect(host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')?.disabled).toBe(false);
+        const txt = host.querySelector('.route-times')?.textContent ?? '';
+        expect(txt).not.toBe(pickedArrival);
+        expect(txt).not.toContain('…');
+        expect(button()?.disabled).toBe(false);
+      });
+
+      button().click();
+      if (label === 'another wing') {
+        await waitFor(() => {
+          expect(api.mock.calls.at(-1)?.[2].polar).toBe('hang-glider');
+          expect(host.querySelector('.route-suggest-pill[data-mode=oar]')?.textContent).toContain('120');
+        });
+      }
+
+      groundSpy.mockClear();
+      host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!.click();
+
+      expect(session.briefing()).toEqual(pickedBriefing);
+      expect(store.view.intent.peek().xcPolar ?? 'pg-sport').toBe(pickedWing);
+      await waitFor(() => {
+        expect(host.querySelector('.route-times')?.textContent).toBe(pickedArrival);
+        expect(host.querySelector('.route-suggest-pill[data-mode=oar]')?.getAttribute('aria-pressed')).toBe('true');
+      });
+      expect(groundSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      readSpy.mockRestore();
+      groundSpy.mockRestore();
+      api.mockRestore();
+      session.restore(null, false);
+    }
+  });
+
+  it('keeps speed and start unchanged on plain Undo of a turnpoint edit without a task schedule', async () => {
+    const initial = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000020');
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build: initial, selectedFrame: 'h10', timeZone: 'UTC' });
+    const map = { ...mockMap(root), getCenter: () => ({ lat: 45, lng: 8 }) };
+    const ctx = routeContext(store, map);
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(), snap: () => null, launch: () => null,
+      selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+    const A = { lat: 45, lon: 8 }, B = { lat: 45.2, lon: 8.2 }, C = { lat: 45.3, lon: 8.4 };
+    const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples) => samples.map(() => ({
+      covered: true, noLift: false, night: false, liftMslM: 2600, liftAglM: 2000, climbMps: 1.8,
+      cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null,
+      wStarMps: 2.1, windFromDeg: 270, windMps: 5, hazard: null, advisories: [],
+      surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null
+    })));
+    const groundSpy = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _, groundAt) => {
+      const high = new Float32Array(groundAt.length).fill(600);
+      return { high, low: high, mid: high, turnpoints: new Float32Array(points.length).fill(600), failed: false };
+    });
+
+    try {
+      session.restore(encodeRoute([A, B]), false, { routeAt: '2026-03-30T10:00:00.000Z', routeSpeed: 20, routeSpeedMode: 'air' });
+      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      groundSpy.mockClear();
+      planner.edit([A, B, C]);
+      await waitFor(() => {
+        expect(groundSpy).toHaveBeenCalledTimes(1);
+        expect(host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')?.disabled).toBe(false);
+        expect(host.querySelector<HTMLButtonElement>('[aria-label="15 minutes later"]')?.disabled).toBe(false);
+      });
+
+      host.querySelector<HTMLButtonElement>('[aria-label="Faster"]')!.click();
+      host.querySelector<HTMLButtonElement>('[aria-label="15 minutes later"]')!.click();
+      expect(session.briefing()).toEqual({ routeAt: '2026-03-30T10:15:00.000Z', routeSpeed: 21, routeSpeedMode: 'air' });
+
+      host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!.click();
+      expect(planner.points()).toHaveLength(2);
+      expect(session.briefing()).toEqual({ routeAt: '2026-03-30T10:15:00.000Z', routeSpeed: 21, routeSpeedMode: 'air' });
+    } finally {
+      readSpy.mockRestore();
+      groundSpy.mockRestore();
+      session.restore(null, false);
+    }
+  });
+
+  it('sends the launch tile altitude as ground for card Route, link restore, and snapped start, and omits it for plain, alt-0, and saved own points', async () => {
+    const coronet = { lat: -44.9289, lon: 168.735, alt: 1130 };
+    const zeroAlt = { lat: -44.95, lon: 168.72, alt: 0 };
+    const ownSpot = { name: 'My Ridge', lat: -44.98, lon: 168.71, own: true as const };
+    const plain = { lat: -44.99, lon: 168.70 };
+    const goal = { lat: -44.85, lon: 168.85 };
+    const tileKey = siteTileAt(coronet.lat, coronet.lon);
+    const toDelta = (vals: number[]) => vals.map((v, i) => Math.round(v * 1e5) - (i ? Math.round(vals[i - 1]! * 1e5) : 0));
+    const catalog = new SiteCatalog(url => url.endsWith(`/${tileKey}.json`) ? Promise.resolve({
+      pge: {
+        name: ['Coronet Peak', 'Flat Launch'],
+        lat: toDelta([coronet.lat, zeroAlt.lat]),
+        lon: toDelta([coronet.lon, zeroAlt.lon]),
+        alt: [coronet.alt, zeroAlt.alt]
+      }
+    }) : Promise.reject(new Error('404')));
+    catalog.want([tileKey], () => {});
+    await new Promise(resolve => setTimeout(resolve));
+    catalog.setSaved([ownSpot]);
+
+    const build = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000009');
+    build.manifest.expiresAt = '2099-01-01T00:00:00.000Z';
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build, selectedFrame: 'h02', timeZone: 'Pacific/Auckland' });
+
+    const seenGround: (string | null)[] = [];
+    const request = vi.fn((spec: ForecastRequestSpec) => {
+      const url = new URL(spec.url);
+      if (url.pathname.endsWith('/route-estimate')) seenGround.push(url.searchParams.get('ground'));
+      const response = Promise.resolve(Response.json(openEstimate(build.manifest.buildId)));
+      return { response, settled: response.then(() => {}), promote() {}, cancel() {} };
+    });
+
+    Object.defineProperties(root, { clientWidth: { value: 400 }, clientHeight: { value: 800 } });
+    root.getBoundingClientRect = () => ({ left: 0, top: 0, right: 400, bottom: 800, width: 400, height: 800, x: 0, y: 0, toJSON() {} });
+    const map = {
+      ...mockMap(root),
+      getCenter: () => ({ lat: coronet.lat, lng: coronet.lon }),
+      project: ([lon, lat]: [number, number]) => ({ x: 200 + (lon - coronet.lon) * 2000, y: 400 - (lat - coronet.lat) * 2000 }),
+      unproject: ([x, y]: [number, number]) => ({
+        lat: coronet.lat - (y - 400) / 2000, lng: coronet.lon + (x - 200) / 2000,
+        wrap() { return { lat: this.lat, lng: this.lng }; }
+      })
+    };
+    const ctx = routeContext(store, map, request);
+    ctx.live.camera = { zoneAt: () => ({ timeZone: 'Pacific/Auckland', fallback: false }) } as never;
+
+    const series = new PointSeriesController({
+      pointSeries: () => ({ load: () => Promise.resolve({ layers: [], frames: [] }), dispose() {} })
+    });
+    const point = createPointWiring({
+      root, map: map as never, store, series,
+      build: () => store.view.forecast.value.build,
+      selectedFrame: () => store.view.forecast.value.selectedFrame,
+      mapOffsetMinutes: () => 0,
+      displayedFrame: () => store.view.forecast.value.selectedFrame,
+      wind: () => null, ensureLive: () => true, timeline: () => null,
+      selectFrameById: () => {}, setViewMode: () => {}, setHorizon: () => {},
+      destroyed: () => false, selectModel: () => {},
+      siteAt: at => ({ site: catalog.at(at), saved: false }),
+      siteChanged: () => {}, pointMoved: () => {}
+    });
+
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(),
+      snap: at => catalog.nearest(at, 500),
+      launch: (at, radiusM) => catalog.nearest(at, radiusM),
+      selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+
+    const nextGround = async (trigger: () => void | Promise<void>) => {
+      const before = seenGround.length;
+      await trigger();
+      await waitFor(() => expect(seenGround.length).toBeGreaterThan(before));
+      return seenGround[before]!;
+    };
+
+    try {
+      // 1. Open a launch in the point card and press Route: carries ground=1130.
+      await point.open({ lat: coronet.lat, lon: coronet.lon }, 'card');
+      const cardAt = point.at();
+      expect(cardAt).toEqual({ lat: coronet.lat, lon: coronet.lon, name: 'Coronet Peak', altitude: 1130 });
+      expect(await nextGround(() => { session.fromPoint(cardAt!); point.close(); })).toBe('1130');
+      session.restore(null, false);
+
+      // 2. Route opened from a link starting on a launch (coordinates only): carries ground=1130.
+      session.restore(encodeRoute([{ lat: coronet.lat, lon: coronet.lon }, goal]), false);
+      await waitFor(() => expect(host.querySelector<HTMLButtonElement>('[title="Suggest XC route"]')).not.toBeNull());
+      expect(await nextGround(() => host.querySelector<HTMLButtonElement>('[title="Suggest XC route"]')!.click())).toBe('1130');
+      session.restore(null, false);
+
+      // 3. Fresh route starting on the in-view launch (atLaunch -> catalog.nearest): carries ground=1130.
+      win.localStorage.removeItem(ROUTE_KEY);
+      expect(await nextGround(() => session.toggle())).toBe('1130');
+      session.restore(null, false);
+
+      // 4. Plain point sends no ground; dragging TP0 onto the launch (RouteEditor snap -> catalog.nearest) carries ground=1130.
+      expect(await nextGround(() => session.fromPoint(plain))).toBeNull();
+      const plainPx = map.project([plain.lon, plain.lat]);
+      const coronetPx = map.project([coronet.lon, coronet.lat]);
+      expect(await nextGround(() => {
+        root.dispatchEvent(new win.PointerEvent('pointerdown', { pointerId: 1, pointerType: 'mouse', button: 0, bubbles: true, clientX: plainPx.x, clientY: plainPx.y }) as unknown as Event);
+        win.dispatchEvent(new win.PointerEvent('pointermove', { pointerId: 1, pointerType: 'mouse', bubbles: true, clientX: coronetPx.x, clientY: coronetPx.y }));
+        win.dispatchEvent(new win.PointerEvent('pointerup', { pointerId: 1, pointerType: 'mouse', bubbles: true, clientX: coronetPx.x, clientY: coronetPx.y }));
+      })).toBe('1130');
+      session.restore(null, false);
+
+      // 5. Launch with alt 0 in tile fixture sends no ground.
+      await point.open({ lat: zeroAlt.lat, lon: zeroAlt.lon }, 'card');
+      const zeroAt = point.at();
+      expect(zeroAt).toEqual({ lat: zeroAlt.lat, lon: zeroAlt.lon, name: 'Flat Launch' });
+      expect(await nextGround(() => { session.fromPoint(zeroAt!); point.close(); })).toBeNull();
+      session.restore(null, false);
+
+      // 6. Saved own place sends no ground.
+      await point.open({ lat: ownSpot.lat, lon: ownSpot.lon }, 'card');
+      const ownAt = point.at();
+      expect(ownAt).toEqual({ lat: ownSpot.lat, lon: ownSpot.lon, name: ownSpot.name });
+      expect(await nextGround(() => { session.fromPoint(ownAt!); point.close(); })).toBeNull();
+      session.restore(null, false);
+    } finally {
+      point.feature.dispose();
       session.restore(null, false);
     }
   });

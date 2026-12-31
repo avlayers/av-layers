@@ -1,13 +1,10 @@
 /** The areas that are saved for offline use, with their age and size. */
-import { valueOf, type Areas, type SavedArea } from '@av/feed';
+import type { Areas, SavedArea } from '@av/feed';
 import { circle, drawing, placed } from '@av/sky/svg';
+import { clockNow, dayLabel, dayOf, format } from '@av/state';
 import { Blank, Icon, IconButton, Svg } from '@av/ui';
-import { clockNow, dayLabel } from '../core/clock.ts';
-import { feed } from '../core/feed.ts';
-import { format } from '../core/format.ts';
-import { define } from '../core/run.ts';
-import { dayOf } from '../core/time.ts';
 import { PageHead } from '../parts/Head.tsx';
+import { areasNow } from './areas.ts';
 import { megabytes, sizeText } from './size.ts';
 import { Thumb } from './Thumb.tsx';
 
@@ -86,7 +83,7 @@ function Usage({ list, room }: Areas) {
   );
 }
 export function Offline() {
-  const areas = valueOf(feed().areas());
+  const areas = areasNow();
   return (
     <>
       <PageHead>{areas && <IconButton act="frame" icon="plus" label="Add area" word="Add" bold />}</PageHead>
@@ -105,8 +102,3 @@ export function Offline() {
     </>
   );
 }
-define({
-  'area-refresh': id => valueOf(feed().areas())?.refresh(id),
-  'area-stop': id => valueOf(feed().areas())?.stop(id),
-  'area-drop': id => valueOf(feed().areas())?.drop(id)
-});

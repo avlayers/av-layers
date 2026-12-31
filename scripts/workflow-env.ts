@@ -25,6 +25,7 @@ const fields = {
   SHARD_ID: z.string().regex(/^(0|[1-9]\d*)$/).transform(Number).refine(id => id < MAX_FORECAST_SHARDS, `Must identify one of at most ${MAX_FORECAST_SHARDS} forecast shards`),
   CYCLE: optional(z.string()),
   ALLOW_SAME_CYCLE: flag,
+  REPAIR: flag,
   RESUME_RUN_ID: optional(z.string().regex(/^[1-9]\d{0,19}$/, 'resume-run-id must be numeric')),
   RETAIN_FULL_ARTIFACTS: flag,
   AV_NUMERIC_WIND: flag,
@@ -43,10 +44,11 @@ const publisher = ['TARGET_ENV', 'MODEL', 'CLOUDFLARE_ACCOUNT_ID', 'R2_ACCESS_KE
 const run = ['GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT'] as const;
 /** The variables each `pnpm operations` command reads. */
 export const OPERATION_ENV = {
-  deploy: ['TARGET_ENV', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'PAGES_PROJECT_NAME', 'API_BASE_URL', ...run],
+  deploy: ['TARGET_ENV', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'PAGES_PROJECT_NAME', 'API_BASE_URL', 'REPAIR', ...run],
   'forecast-terrain': [...publisher, 'TERRAIN_CATALOG_REF'],
   'forecast-plan': [...publisher, 'TERRAIN_CATALOG_REF', 'CLOUDFLARE_API_TOKEN', 'API_BASE_URL', 'FORECAST_SHARD_CREDENTIAL_KEY', 'CYCLE', 'ALLOW_SAME_CYCLE', 'AV_NUMERIC_WIND'],
   'forecast-shard': ['TARGET_ENV', 'MODEL', 'CLOUDFLARE_ACCOUNT_ID', 'FORECAST_SHARD_CREDENTIAL_KEY', 'SHARD_ID', 'RETAIN_FULL_ARTIFACTS'],
+  'forecast-xc': [...publisher],
   forecast: [...publisher, 'API_BASE_URL', 'RESUME_RUN_ID', 'ALLOW_SAME_CYCLE', ...run],
   'forecast-series': [...publisher, 'SERIES_BUILD_ID'],
   'launch-file': [...publisher, 'SERIES_BUILD_ID'],

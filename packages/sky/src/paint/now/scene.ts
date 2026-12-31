@@ -33,6 +33,7 @@ export interface NowFrame {
   /** Numbers in the units of the pilot. */
   readonly height: (m: number) => string;
   readonly speed: (ms: number) => string;
+  readonly gust: (ms: number) => string;
   /** Unit after the wind on launch; none by default. */
   readonly speedUnit?: string;
   readonly climb: (ms: number) => string;
@@ -92,12 +93,16 @@ export interface Scene extends Light {
 
 /** Omit the second number for a small gust spread, m/s. */
 const GUST_SPREAD_MPS = 0.7;
-export function launchWindOf({ hour }: Air, place: Place, { launchWind, speed, speedUnit }: NowFrame): LaunchWind {
+export function launchWindOf(
+  { hour }: Air,
+  place: Place,
+  { launchWind, speed, gust, speedUnit }: NowFrame
+): LaunchWind {
   const own = launchWind ?? (hour.u === null || hour.v === null ? null : windAt(hour, place.launch));
   const strength = own?.speed ?? 0;
   const given = launchWind ? launchWind.gust : hour.gust;
   const speedText = speed(strength);
-  const gustsOf = (gust: number) => (gust - strength < GUST_SPREAD_MPS ? '' : speed(gust));
+  const gustsOf = (ms: number) => (ms - strength < GUST_SPREAD_MPS ? '' : gust(ms));
   const gusts = given === null ? NO_GUSTS : gustsOf(Math.max(given, strength));
   const gustText = [gusts, speedUnit].filter(Boolean).join(' ');
   return {

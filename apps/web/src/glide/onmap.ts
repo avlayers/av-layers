@@ -1,10 +1,8 @@
 /** The glide on the map: its reach, its start and its goal. */
 import type { MapDrag } from '@av/map';
 import type { Pos } from '@av/pilot';
+import { assign, format, render, S } from '@av/state';
 import { iconSvg } from '@av/ui';
-import { format } from '../core/format.ts';
-import { render } from '../core/frames.ts';
-import { assign, S } from '../core/state.ts';
 import { dragWing, wingMark } from '../map/ride.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { glideNow } from './model.ts';
@@ -53,7 +51,7 @@ function goalMark(): readonly Extra[] {
 }
 function wingMarks(): readonly Extra[] {
   const line = glideNow()?.line;
-  if (!line || S.glide.along === null) return [];
+  if (!line?.hasWind || S.glide.along === null) return [];
   const here = wingOn(line);
   const label = `+${format().rise(heightOf(here))}`;
   return [wingMark({ at: here.at, label, act: 'glide-rest' }, `${label} AGL`)];

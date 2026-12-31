@@ -2,10 +2,7 @@
 import { checkOf, VERDICTS, type CheckId, type Spot } from '@av/pilot';
 import { f } from '@av/air/math';
 import { path } from '@av/sky/svg';
-import { assessDay } from '../../core/assessment.ts';
-import { format } from '../../core/format.ts';
-import { S } from '../../core/state.ts';
-import { dayOf } from '../../core/time.ts';
+import { assessDay, dayOf, format, S } from '@av/state';
 import { chart, failed, hoursOn, nowOn, rowIcon } from '../../paint/chart.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { freezingRow, pressureRow, temperatureRow } from './air.ts';

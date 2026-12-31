@@ -1,10 +1,7 @@
 /** Sends pictures and links: with the share sheet of the device, or else by saving the picture and copying the link. */
-import { clockNow } from '../core/clock.ts';
-import { saveFile } from '../core/files.ts';
-import { routeRun } from '../core/forecast.ts';
-import { writeLink, type Sending } from '../core/link/index.ts';
-import { act, toast } from '../core/run.ts';
-import { S } from '../core/state.ts';
+import { act, clockNow, routeRun, S, toast } from '@av/state';
+import { writeLink, type Sending } from '@av/state/link';
+import { saveFile } from '../dom/files.ts';
 
 /** A link to the current view. */
 export const linkTo = (how: Sending): string =>

@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
-import type { PointSeries } from '@av/client';
+import { siteDay, type PointSeries } from '@av/client';
 import { STAR_FLAG_STORM } from '@av/soaring';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { starHour } from '~tests/hour-fixture';
-import { dayStrip, pointHoursFor } from './day-strip';
+import { dayStrip, daySummaries, pointHoursFor } from './day-strip';
 
 // Zurich in summer is UTC+2: 04:00Z is 06:00 local, the strip's first cell.
 const at = (iso: string) => Date.parse(iso);
@@ -246,4 +246,49 @@ it('flags a rated hour the card marks with a storm (storm risk, a bolt, a storm 
     { ...starHour(3, 'climb', STAR_FLAG_STORM, { 'storm-level': 0 }), ...at(4) }
   ] } as unknown as PointSeries;
   expect(pointHoursFor(series, build).map(hour => hour.storm ?? false)).toEqual([true, true, false, false, true]);
+});
+
+it('sets hazard on mixed days in daySummaries while keeping the best clean peak and ignoring night hazards (#1938)', () => {
+  const build = fixtureBuild();
+  const day = '2026-07-12';
+  const timeZone = 'Europe/Zurich';
+  const dates = new Map([[day, siteDay(day, timeZone, { lat: 46.8, lon: 8.2 })]]);
+  const h = (utcHour: number, stars: number | 'hazard' | null, extra: { warning?: boolean; unchecked?: boolean; caution?: 'gusts' } = {}) => {
+    const iso = `${day}T${String(utcHour).padStart(2, '0')}:00:00Z`;
+    return { id: iso, validMs: at(iso), stars, ...extra };
+  };
+
+  // All daylight hours hazard -> peak 'hazard', no bestId, hazard true.
+  const allHazard = daySummaries([h(9, 'hazard'), h(12, 'hazard')], dates, timeZone, build).get(day)!;
+  expect(allHazard).toMatchObject({ peak: 'hazard', bestId: null, unchecked: false, caution: false, hazard: true, n: 2 });
+
+  // Hazard + clean 0★ hour -> peak 0, no bestId, hazard true.
+  const hazardAndZero = daySummaries([h(9, 'hazard'), h(12, 0)], dates, timeZone, build).get(day)!;
+  expect(hazardAndZero).toMatchObject({ peak: 0, bestId: null, unchecked: false, caution: false, hazard: true, n: 2 });
+
+  // Hazard + clean 3★ hour -> keeps clean 3★ peak and bestId while flagging hazard.
+  const hazardAndClean = daySummaries([h(9, 'hazard'), h(12, 3), h(15, 'hazard')], dates, timeZone, build).get(day)!;
+  expect(hazardAndClean).toMatchObject({ peak: 3, bestId: `${day}T12:00:00Z`, unchecked: false, caution: false, hazard: true, n: 3 });
+
+  // Warning-flagged rated hour (e.g. storm-ring) + clean 0★ -> hazard true, no peak jump.
+  const warningAndZero = daySummaries([h(9, 1, { warning: true }), h(12, 0)], dates, timeZone, build).get(day)!;
+  expect(warningAndZero).toMatchObject({ peak: 0, bestId: null, unchecked: false, caution: false, hazard: true, n: 2 });
+
+  // Hazard + caution-only or unchecked-only rated hour -> preserves caution/unchecked peak alongside hazard.
+  const hazardAndCaution = daySummaries([h(9, 'hazard'), h(12, 1, { caution: 'gusts' })], dates, timeZone, build).get(day)!;
+  expect(hazardAndCaution).toMatchObject({ peak: 1, bestId: `${day}T12:00:00Z`, unchecked: false, caution: true, hazard: true, n: 2 });
+
+  const hazardAndUnchecked = daySummaries([h(9, 'hazard'), h(12, 2, { unchecked: true })], dates, timeZone, build).get(day)!;
+  expect(hazardAndUnchecked).toMatchObject({ peak: 2, bestId: `${day}T12:00:00Z`, unchecked: true, caution: false, hazard: true, n: 2 });
+
+  // All clean 0★ -> hazard false.
+  const cleanZero = daySummaries([h(9, 0), h(12, 0)], dates, timeZone, build).get(day)!;
+  expect(cleanZero).toMatchObject({ peak: 0, bestId: null, unchecked: false, caution: false, hazard: false, n: 2 });
+
+  // Hazard outside daylight (01:00Z = 03:00 CEST, night) stays out.
+  const nightHazardOnly = daySummaries([h(1, 'hazard'), h(12, 3)], dates, timeZone, build).get(day)!;
+  expect(nightHazardOnly).toMatchObject({ peak: 3, bestId: `${day}T12:00:00Z`, unchecked: false, caution: false, hazard: false, n: 1 });
+
+  // Null build returns an empty map.
+  expect(daySummaries([h(12, 3)], dates, timeZone, null).size).toBe(0);
 });

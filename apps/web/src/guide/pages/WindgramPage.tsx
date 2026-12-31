@@ -1,9 +1,9 @@
 /** How to read the windgram: its colours, its lines and everything that it can show, each with an example. */
 import { shapes, WORDS } from '@av/sky';
 import { dots, path, rect, words } from '@av/sky/svg';
+import { format } from '@av/state';
 import { liftStep, scales } from '@av/tokens';
 import { iconAt } from '@av/ui';
-import { format } from '../../core/format.ts';
 import { climbChip } from '../../paint/sky/index.ts';
 import { Example } from '../Example.tsx';
 import { Art, Barbs, Line, Text } from '../parts.tsx';

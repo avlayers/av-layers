@@ -334,6 +334,52 @@ describe('XC reach Field & status formatting', () => {
     }
   });
 
+  it('keeps the chosen date in Los Angeles when the world map clock moves', async () => {
+    const frames = ['2026-07-14T21:00:00.000Z', '2026-07-15T02:00:00.000Z', '2026-07-15T10:00:00.000Z', '2026-07-15T21:00:00.000Z']
+      .map((validTime, i) => ({ id: `f00${i + 1}`, validTime }));
+    const base = makeBuild('20260714T060000Z-00000000-0000-0000-0000-000000000021');
+    const build = { ...base, manifest: { ...base.manifest, frames } } as unknown as PinnedBuild;
+    const codes = XC_POLARS.map(() => Uint8Array.from([30, 30, 30, 30, 0, 0, 0, 0, 0, 0, 0, 0, 90, 90, 90, 90], encodeXcKm));
+    const bytes = deflateRawSync(encodeXcTile({
+      model: 'gfs', buildId: build.manifest.buildId, z: 0, x: 0, y: 0, columns: 2, rows: 2, bounds: [-180, -60, 180, 60],
+      polars: XC_POLARS, frames: frames.map(f => f.id), activeFrames: [0, 1, 2, 3],
+      cellFlags: new Uint8Array(4).fill(XC_CELL_COVERED | XC_CELL_LAND), frameFlags: new Uint8Array(16).fill(XC_FRAME_DAYLIGHT),
+      openCodes: codes, closedCodes: codes, dirCodes: XC_POLARS.map(() => new Uint8Array(16).fill(encodeXcBearing(90)))
+    }));
+    const layers = new Set<string>(), sources = new Map<string, object>();
+    let west = -170, east = 170;
+    const map = {
+      getBounds: () => ({ getWest: () => west, getSouth: () => -50, getEast: () => east, getNorth: () => 50 }),
+      getZoom: () => 1, getStyle: () => ({ layers: [] }), isMoving: () => false, on: vi.fn(), off: vi.fn(), setPaintProperty: vi.fn(),
+      getSource: (id: string) => sources.get(id), addSource: (id: string) => { sources.set(id, { updateImage: vi.fn() }); },
+      removeSource: (id: string) => { sources.delete(id); }, getLayer: (id: string) => (layers.has(id) ? { id } : undefined),
+      addLayer: (spec: { id: string }) => { layers.add(spec.id); }, removeLayer: (id: string) => { layers.delete(id); }
+    } as unknown as MapLibreMap;
+    vi.stubGlobal('fetch', async () => new Response(bytes.slice(), { status: 200 }));
+    try {
+      const timeZone = signal('America/Los_Angeles'), frame = signal<string | null>('f004');
+      let display: XcDisplay | null = null;
+      const destroy = installXcField({
+        map, baseUrl: 'https://api.windmark.test', build: signal(build), frame, timeZone,
+        active: signal(true), shape: signal('open'), windowMode: signal('day'), polar: signal('pg-sport'), opacity: signal(0.8),
+        onDisplay: d => { display = d; }, onFailed: vi.fn(), onVisible: vi.fn()
+      });
+      await waitFor(() => expect(display).not.toBeNull());
+      // Each frame falls on 15 July by its own clock.
+      for (const [zone, id] of [['America/Los_Angeles', 'f004'], ['Europe/Paris', 'f003'], ['Asia/Tokyo', 'f002']] as const) {
+        batch(() => { timeZone.value = zone; frame.value = id; });
+        expect(display!.read(37, -118)).toMatchObject({ status: 'valid', km: expect.closeTo(90), bearingDeg: 90 });
+      }
+      // Without a zone, 02:00 UTC on 15 July is still 14 July in a view of California.
+      west = -130; east = -106;
+      timeZone.value = 'UTC';
+      expect(display!.read(37, -118)).toMatchObject({ status: 'valid', km: expect.closeTo(30) });
+      destroy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('Preserves Day-peak hazards and unavailable midday states over 0 km dawn frames, reports outside/offline states, and fires 0 detail fetches on hour scrubs', async () => {
     const dayBuild: PinnedBuild = {
       manifest: {

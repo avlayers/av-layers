@@ -2,7 +2,7 @@
 import { shapes } from '@av/sky';
 import { f } from '@av/air/math';
 import { path } from '@av/sky/svg';
-import type { Bar, Bars } from '../core/bar.ts';
+import type { Bar, Bars } from '@av/state';
 import { runsOf } from './runs.ts';
 
 interface Look {

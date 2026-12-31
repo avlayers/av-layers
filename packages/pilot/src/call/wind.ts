@@ -34,15 +34,15 @@ const LEE = kmh(LEE_WIND_KMH);
 /** Added to the limits for wind and gusts at launch, because stronger wind is acceptable in the air, m/s. */
 const IN_AIR = { wind: kmh(8), gust: kmh(4) };
 
-/** A wind and its gusts compared with the limits for launching. Unknown gusts are null. */
+/** Unknown gusts, null, are at least as strong as the wind. */
+const gustVerdict = (limits: Limits, speed: number, gust: number | null): Known =>
+  compare(gust ?? speed, limits.gust, limits, HARD_LIMITS.gust, gust === null ? 'wind' : 'gust');
+/** A wind and its gusts compared with the limits for launching. */
 export const windVerdict = (limits: Limits, speed: number, gust: number | null): Known =>
-  worse(
-    compare(speed, limits.wind, limits, HARD_LIMITS.wind),
-    gust === null ? 'ok' : compare(gust, limits.gust, limits, HARD_LIMITS.gust)
-  );
+  worse(compare(speed, limits.wind, limits, HARD_LIMITS.wind), gustVerdict(limits, speed, gust));
 /** The speeds from which wind or gusts at launch are a care, and a no, m/s. */
 export const launchBounds = (limits: Limits, what: keyof typeof HARD_LIMITS): readonly [care: number, no: number] =>
-  overAndFar(limits[what], limits, HARD_LIMITS[what]);
+  overAndFar(limits[what], limits, HARD_LIMITS[what], what);
 /** The same for a wind in the air: the speeds of `ALOFT` as they are displayed, at every height. */
 export const aloftBounds = (limits: Limits): readonly [care: number, no: number] => [
   shownFrom(ALOFT.care, limits),
@@ -86,18 +86,17 @@ export function flyingWindCheck(wind: Wind | null, limits: Limits): Judgement {
 
 /** Verdict of a warning of the forecast by its level. It has no value. */
 const WARNED: readonly Known[] = ['ok', 'care', 'no'];
-/** Gusts at launch, and the warnings of the forecast. Unknown gusts are at least as strong as the wind. */
+/** Gusts at launch, and the warnings of the forecast. */
 export function gustCheck({ gust, wind, risks }: Pick<Facts, 'gust' | 'wind' | 'risks'>, limits: Limits): Judgement {
-  const value = gust ?? wind?.speed ?? 0;
-  const own = compare(value, limits.gust, limits, HARD_LIMITS.gust);
+  const own = gustVerdict(limits, wind?.speed ?? 0, gust);
   const near = WARNED[risks?.gust ?? 0]!;
   if (RANK[near] > RANK[own]) return { verdict: near, reason: 'gust-near' };
   if (gust === null) {
     if (own === 'ok') return unchecked('gust-unchecked');
     return own === 'no' ? no('wind-far') : { ...care('wind'), soft: true };
   }
-  if (own === 'ok') return { ...FINE, value };
-  return { ...(own === 'no' ? no('gust-far') : care('gust')), value };
+  if (own === 'ok') return { ...FINE, value: gust };
+  return { ...(own === 'no' ? no('gust-far') : care('gust')), value: gust };
 }
 /** The strongest wind up to 750 m above launch, and the warnings of the forecast for the wind up to the top of the lift. */
 export function aloftCheck(

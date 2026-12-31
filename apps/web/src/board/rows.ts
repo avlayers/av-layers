@@ -1,16 +1,30 @@
 /** The launches of a list, best first, and their hours. */
 import { known, mapReading, ready, valueOf, type Reading } from '@av/feed';
 import { isInBox, type Box, type Spot } from '@av/pilot';
-import { assessAll, assessHour, assessPin, bestFirst, type Assessment } from '../core/assessment.ts';
-import type { Bars } from '../core/bar.ts';
-import { localBars } from '../core/bars.ts';
-import { msOf } from '../core/clock.ts';
-import { chosen, feed } from '../core/feed.ts';
-import { weekOf } from '../core/forecast.ts';
-import { launchHoursIn } from '../core/launchhours.ts';
-import { isWide, listWidth } from '../core/size.ts';
-import { S } from '../core/state.ts';
-import { isMapCovered, isMapMoving, viewBox, viewScale, wholeBox } from '../core/view.ts';
+import {
+  assessAll,
+  assessHour,
+  assessPin,
+  bestFirst,
+  chosen,
+  detailVersion,
+  feed,
+  isMapCovered,
+  isMapMoving,
+  isWide,
+  launchHoursIn,
+  listWidth,
+  loadedHourAt,
+  localBars,
+  msOf,
+  S,
+  viewBox,
+  viewScale,
+  weekOf,
+  wholeBox,
+  type Assessment,
+  type Bars
+} from '@av/state';
 import { isOwnSection } from '../map/camera.ts';
 import { readLaunches } from '../map/launches.ts';
 import { mapHour } from '../map/tools.ts';
@@ -45,7 +59,7 @@ function sectionNow(): Box {
 /** The launch with the ring on the map: the open one, or the one that was open last. Its row is marked. */
 export const chosenRow = (): string | undefined => (S.pane === 'launch' ? S.site : S.lastSite)?.id;
 /** The place of each launch in the list, and the hour that it is for; null for a new list. */
-let order: { readonly places: ReadonlyMap<string, number>; readonly t: number } | null = null;
+let order: { readonly places: ReadonlyMap<string, number>; readonly t: number; readonly detail: number } | null = null;
 /** For an hour that opens with a tap in the list, where no row may move. */
 export function keepOrder(t: number): void {
   if (order) order = { ...order, t };
@@ -57,12 +71,13 @@ export function keepOrder(t: number): void {
 function inOrder(all: readonly Row[]): readonly Row[] {
   const last = ({ spot }: Row): number => order?.places.get(spot.id) ?? all.length;
   const t = mapHour();
+  const detail = detailVersion();
   const isWaiting = all.some(({ assessment }) => assessment.call.waiting);
-  const isSame = order?.t === t && all.every(({ spot }) => order!.places.has(spot.id));
+  const isSame = order?.t === t && order.detail === detail && all.every(({ spot }) => order!.places.has(spot.id));
   if (order && (isWaiting || S.scrub || S.play || isSame)) return all.toSorted((a, b) => last(a) - last(b));
   if (isWaiting) return all;
   const sorted = all.toSorted(bestFirst);
-  order = { places: new Map(sorted.map(({ spot }, i) => [spot.id, i])), t };
+  order = { places: new Map(sorted.map(({ spot }, i) => [spot.id, i])), t, detail };
   return sorted;
 }
 /** What is known of the launches on the map. */
@@ -101,5 +116,7 @@ export function barsFor({ shown }: Rows, row: number, day: number): Reading<Bars
   }
   const among = shown.map(one => one.spot);
   const week = feed().launchWeek(spot, among, chosen(), msOf(S.t));
-  return mapReading(week, hours => localBars(spot, day, ms => assessHour(spot, hours.at(ms))));
+  return mapReading(week, hours =>
+    localBars(spot, day, ms => assessHour(spot, loadedHourAt(spot, ms) ?? hours.at(ms)))
+  );
 }

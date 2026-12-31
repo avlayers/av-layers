@@ -2,6 +2,7 @@ import './styles/index.css';
 import './features/launches/launches.css';
 
 import { browserTimeZone, createForecastFetch, setNumberLanguage, type UnitPreferences } from '@av/client';
+import { installClientErrorReporter } from '@av/client/error-report';
 import type { WindgramTheme } from '@av/windgram';
 import { render, type ComponentType } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -12,7 +13,6 @@ import { launchDirectoryUrl, parseLaunchRoute, syncBrowserPath, type LaunchRoute
 import { hasPacks } from './features/packs/pack-flag';
 import { createSavedPlaces } from './features/sites/saved-places';
 import { LaunchCatalog } from './features/sites/launch-catalog';
-import { reloadOnDeploy } from './platform/deploy-reload';
 import { readStored, safeStorage, writeStored } from './platform/storage';
 import { resolveUnits, toUnitPreferences, writeUnitPreferences, type LinkedUnits } from './platform/units';
 import { THEME_STORAGE_KEY, DEFAULT_THEME, parseMapTheme, themeChrome, type MapTheme } from './themes/registry';
@@ -20,6 +20,9 @@ import { WG_THEME_STORAGE_KEY, DEFAULT_CHART_THEME, parseChartTheme } from './th
 
 const offlineFixture = import.meta.env.VITE_OFFLINE_FIXTURE === 'true';
 const apiBaseUrl = import.meta.env.AV_API_BASE ?? 'http://localhost:8787';
+const errorReporter = offlineFixture
+  ? null
+  : installClientErrorReporter({ app: 'launches', apiBaseUrl });
 
 function readRoute(): LaunchRoute {
   return parseLaunchRoute(window.location.pathname, window.location.search, offlineFixture);
@@ -38,8 +41,10 @@ function resolveRouteUnits(routeUnits: LinkedUnits | null): UnitPreferences {
   return resolveUnits(routeUnits, safeStorage(), language, browserTimeZone());
 }
 
+const SITE_FETCH_TIMEOUT_MS = 8_000;
+
 const fetchJson = async (url: string): Promise<unknown> => {
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(SITE_FETCH_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 };
@@ -68,7 +73,9 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   // Mount the shared popover dismiss stack (Escape returns focus to summary, outside press swallows click)
   useEffect(() => {
     const ac = new AbortController();
-    reloadOnDeploy(ac.signal, () => false);
+    void import('./platform/deploy-reload').then(({ reloadOnDeploy }) => {
+      if (!ac.signal.aborted) reloadOnDeploy(ac.signal, () => false);
+    }, () => {});
     const popovers = createDismissStack(document, ac.signal);
     document.addEventListener('pointerdown', event => { popovers.pressOutside(event.target); }, { signal: ac.signal });
     document.addEventListener('keydown', event => {
@@ -89,7 +96,10 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     setChunkFailed(false);
     import('./features/launches/launch-page').then(
       mod => { if (active) setLaunchPageComp(() => mod.LaunchPage); },
-      () => { if (active) setChunkFailed(true); }
+      error => {
+        errorReporter?.report('chunk', error);
+        if (active) setChunkFailed(true);
+      }
     );
     return () => { active = false; };
   }, [LaunchPageComp, chunkAttempt, route.kind]);

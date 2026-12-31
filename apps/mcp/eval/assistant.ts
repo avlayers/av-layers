@@ -2,6 +2,10 @@ import Anthropic from '@anthropic-ai/sdk';
 import { userContext, type Case } from './cases.ts';
 import type { Call, Harness } from './harness.ts';
 
+/** Client truncation caps simulated by the question set: instructions and per-tool description. */
+export const MAX_INSTRUCTIONS_CHARS = 4096;
+export const MAX_TOOL_DESCRIPTION_CHARS = 2048;
+
 /** One answered case: every tool call with what the assistant saw, and its final answer. Both drivers write this. */
 export interface Transcript {
   readonly case: string; readonly rep: number; readonly driver: 'api' | 'agent'; readonly model: string; readonly freeze: string; readonly commit: string;
@@ -9,14 +13,16 @@ export interface Transcript {
   calls: Call[]; answer: string; stop: string; settings?: string; usage?: { input: number; output: number; cache_read: number; cache_write: number }; ms?: number;
 }
 
-/** The system prompt a client builds: the server's instructions, then what the app knows about the pilot. */
-export const systemPrompt = (h: Harness, c: Case, now: number) => `${h.instructions}\n\nAbout the person asking\n- ${userContext(c, now)}`;
+/** The system prompt a client builds: the server's instructions (truncated at the client cap), then what the app knows about the pilot. */
+export const systemPrompt = (h: Harness, c: Case, now: number) => `${h.instructions.slice(0, MAX_INSTRUCTIONS_CHARS)}\n\nAbout the person asking\n- ${userContext(c, now)}`;
 
 const MAX_TURNS = 12, CASE_MS = 180_000;
 
 /** Runs one case through the Claude API with the server's tools; text content only, as Claude's and ChatGPT's connectors pass it. */
 export async function askApi(client: Anthropic, model: string, h: Harness, c: Case, base: Omit<Transcript, 'calls' | 'answer' | 'stop' | 'driver' | 'model'>): Promise<Transcript> {
-  const tools: Anthropic.Tool[] = (await h.tools()).map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.inputSchema as Anthropic.Tool.InputSchema }));
+  const tools: Anthropic.Tool[] = (await h.tools()).map(tool => ({
+    name: tool.name, description: tool.description.slice(0, MAX_TOOL_DESCRIPTION_CHARS), input_schema: tool.inputSchema as Anthropic.Tool.InputSchema
+  }));
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: base.question }];
   const out: Transcript = { ...base, driver: 'api', model, settings: 'thinking adaptive, default effort, max_tokens 16000', calls: [], answer: '', stop: '', usage: { input: 0, output: 0, cache_read: 0, cache_write: 0 } };
   const started = performance.now(), signal = AbortSignal.timeout(CASE_MS);

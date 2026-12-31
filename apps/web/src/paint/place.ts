@@ -4,11 +4,7 @@ import { boxAround, GROUND_CELL, groundCut, latLon, type Spot } from '@av/pilot'
 import { read, readDay, valleyOf, type Air, type Day, type Hour, type Place } from '@av/air';
 import { Cache } from '@av/air/cache';
 import { isNum } from '@av/air/math';
-import { zonesOver } from '../core/airspace.ts';
-import { msOf } from '../core/clock.ts';
-import { feed } from '../core/feed.ts';
-import { hourAt, weekOf } from '../core/forecast.ts';
-import { DAYS, dayHours, hourOf, noonOf } from '../core/time.ts';
+import { dayHours, DAYS, feed, hourAt, hourOf, msOf, noonOf, weekOf, zonesOver } from '@av/state';
 import { limitsAround, zoneWords } from './zones.ts';
 
 /* ---- the ground ---- */

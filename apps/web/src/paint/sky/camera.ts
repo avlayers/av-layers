@@ -1,8 +1,6 @@
 /** Positions of the days: one hour across the sheet, which opens into one day or three. */
 import { clamp, mix } from '@av/air/math';
-import { firstBarDay } from '../../core/clockwork.ts';
-import type { Span } from '../../core/state.ts';
-import { dayHours, DAYS, hourAtOffset, offsetOf } from '../../core/time.ts';
+import { dayHours, DAYS, firstBarDay, hourAtOffset, offsetOf, type Span } from '@av/state';
 import { EDGE, GUTTER } from '../sheet.ts';
 
 /** The days beside each other: the first one, and their number. The first one has decimals while others come in. */

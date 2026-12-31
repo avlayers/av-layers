@@ -278,12 +278,16 @@ describe('R2 S3 client configuration', () => {
     expect(batch2Attempts).toBe(2);
     expect(deleted).toEqual(keys);
   });
-  it('preserves listed object sizes and distinguishes missing metadata from zero bytes', async () => {
+  it('preserves listed object sizes and ETags and distinguishes missing metadata from zero bytes', async () => {
     const lastModified = new Date('2026-11-01T00:00:00Z');
     const spy = send().mockResolvedValue({ Contents: [
-      { Key: 'a', LastModified: lastModified, Size: 42 }, { Key: 'b', LastModified: lastModified, Size: 0 }, { Key: 'c', LastModified: lastModified }
+      { Key: 'a', LastModified: lastModified, Size: 42, ETag: '"aa"' }, { Key: 'b', LastModified: lastModified, Size: 0 }, { Key: 'c', LastModified: lastModified, ETag: '"cc"' }
     ] } as never);
-    expect(await store().list('')).toEqual([{ key: 'a', lastModified, size: 42 }, { key: 'b', lastModified, size: 0 }, { key: 'c', lastModified }]);
+    expect(await store().list('')).toEqual([
+      { key: 'a', lastModified, size: 42, etag: '"aa"' },
+      { key: 'b', lastModified, size: 0 },
+      { key: 'c', lastModified, etag: '"cc"' }
+    ]);
     spy.mockResolvedValue({ Contents: [{ Key: 'a', LastModified: lastModified, Size: -1 }] } as never);
     await expect(store().list('')).rejects.toThrow('Invalid object listing size');
   });

@@ -39,6 +39,7 @@ import { asProblem, ensureLive, query, unknownQuery, response, json, taggedJson,
 import { admitProbe } from './probe';
 import { Problem, fail } from './problem';
 import { apiDocs } from './api-docs';
+import { handleClientError } from './client-error';
 import { ROUTES, type Route } from './routes';
 import openApiDocument from './openapi-document.json';
 
@@ -48,6 +49,8 @@ type Env = {
     SAMPLE_RATE_LIMITER: { limit(options: { key: string }): Promise<{ success: boolean }> };
     NUMERIC_RATE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
     ESTIMATE_RATE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+    CLIENT_ERROR_RATE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+    CLIENT_ERRORS?: AnalyticsEngineDataset;
     AV_LOCAL_DEVELOPMENT?: string;
     AV_DEPLOYMENT_ID?: string;
     AV_REQUEST_METRICS?: string;
@@ -101,7 +104,11 @@ const rateLimit = (kind: NonNullable<Route['limiter']>): MiddlewareHandler<Env> 
   signal.throwIfAborted();
   const ip = c.req.header('CF-Connecting-IP');
   const key = ip === undefined && c.env.AV_LOCAL_DEVELOPMENT === 'true' ? 'localhost' : ip;
-  const limiter = kind === 'Sample' ? c.env.SAMPLE_RATE_LIMITER : c.env.NUMERIC_RATE_LIMITER;
+  const limiter = kind === 'Sample'
+    ? c.env.SAMPLE_RATE_LIMITER
+    : kind === 'ClientError'
+      ? c.env.CLIENT_ERROR_RATE_LIMITER
+      : c.env.NUMERIC_RATE_LIMITER;
   if (!key || (ip !== undefined && !validIp(ip)) || !limiter) {
     fail(503, 'rate-limit-unavailable', `${kind} rate limit unavailable`);
   }
@@ -153,6 +160,8 @@ app.get(ROUTES.liftFallback.path, c => {
   console.log(JSON.stringify({ event: 'lift-raster-fallback', deploymentId: c.env.AV_DEPLOYMENT_ID, model, layer, scope, raster }));
   return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
 });
+
+app.post(ROUTES.clientError.path, c => handleClientError(c.req.raw, c.env.CLIENT_ERRORS));
 
 const catalogMetadata = new Map(Object.entries(products).map(([model, product]) => [model, {
   model, label: product.label,
@@ -612,7 +621,7 @@ return {
       }
       const aborted = request.signal.aborted;
       if (env.AV_REQUEST_METRICS === 'true' || (!aborted && result.status >= 500)) {
-        const method = ['GET', 'HEAD', 'OPTIONS'].includes(request.method) ? request.method : 'other';
+        const method = ['GET', 'HEAD', 'OPTIONS', 'POST'].includes(request.method) ? request.method : 'other';
         console.log(JSON.stringify({ event: 'api-request', deploymentId: env.AV_DEPLOYMENT_ID, method,
           status: result.status, elapsedMs: Math.round(elapsed * 100) / 100, route: 'unmatched', responseCache: 'not-applicable', ...metrics, r2WaitMs,
           ...(aborted ? { aborted: true } : {}) }));
@@ -623,18 +632,23 @@ return {
       metrics.problemCode = problem.code;
       return finish(request, problemResponse(problem, extra, false));
     };
+    const isClientErrorRoute = !probing && url.pathname === ROUTES.clientError.path;
     if (request.method === 'OPTIONS') {
       return complete(new Response(null, {
         status: 204,
         headers: {
           'access-control-allow-origin': '*',
-          'access-control-allow-methods': 'GET, HEAD, OPTIONS',
-          'access-control-allow-headers': 'If-None-Match',
+          'access-control-allow-methods': isClientErrorRoute ? 'POST, OPTIONS' : 'GET, HEAD, OPTIONS',
+          'access-control-allow-headers': isClientErrorRoute ? 'Content-Type' : 'If-None-Match',
           'access-control-max-age': '86400'
         }
       }));
     }
-    if (request.method !== 'GET' && request.method !== 'HEAD') {
+    if (isClientErrorRoute) {
+      if (request.method !== 'POST') {
+        return complete(reject(new Problem(405, 'method-not-allowed', 'Only POST is supported'), { allow: 'POST, OPTIONS' }));
+      }
+    } else if (request.method !== 'GET' && request.method !== 'HEAD') {
       return complete(reject(new Problem(405, 'method-not-allowed', 'Only GET and HEAD are supported'), { allow: 'GET, HEAD, OPTIONS' }));
     }
     if (request.url.length > 16 * 1024 || url.pathname.includes('%')) {

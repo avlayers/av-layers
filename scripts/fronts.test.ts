@@ -9,6 +9,7 @@ const V1 = {
   'index.html': 'v1 <script src="/assets/index-a1.js">',
   'launches.html': 'launches <script src="/assets/l-b2.js">',
   'sw.js': 'worker of v1',
+  'THIRD_PARTY_NOTICES.txt': 'notices of v1',
   _redirects: '/launches/ /launches 301\n',
   'manifest.webmanifest': '{"id":"/","name":"AV Layers","start_url":"/","scope":"/","display":"standalone"}',
   'assets/index-a1.js': 'import("./m-c3.js")',
@@ -24,7 +25,8 @@ const V2 = {
   'assets/index-f6.css': '',
   'assets/maplibre-gl-worker-h8.js': '',
   'assets/skies-i9.json': '',
-  'assets/w-e5.js.map': ''
+  'assets/w-e5.js.map': '',
+  'v2/THIRD_PARTY_NOTICES.txt': 'notices of v2'
 };
 
 let root: string;
@@ -72,6 +74,7 @@ describe('v1 in front', () => {
     expect(await combine('v1')).toBe(true);
     expect(await readAll(names)).toEqual(Object.values(files));
     expect(await read('v2/index.html')).toMatch(/^v2/);
+    expect(await read('v2/THIRD_PARTY_NOTICES.txt')).toBe(V2['v2/THIRD_PARTY_NOTICES.txt']);
     expect(await isThere('assets/w-g7.js')).toBe(true);
     const manifest = JSON.parse(await read('v2/precache.json')) as { revision: string; urls: string[] };
     expect(manifest.revision).toMatch(/^[0-9a-f]{8}$/);
@@ -102,6 +105,7 @@ describe('v1 in front', () => {
     const failures: readonly (readonly [message: string, build: () => Promise<unknown>])[] = [
       ['budget', () => Promise.reject(new Error('budget'))],
       ['no href="/manifest.webmanifest"', () => put(web, { 'index.html': 'v2' })],
+      ['THIRD_PARTY_NOTICES.txt', () => put(web, V2).then(() => rm(join(web, 'v2/THIRD_PARTY_NOTICES.txt')))],
       ['index.html', () => rm(join(web, 'index.html'))],
       ['assets', () => rm(join(web, 'assets'), { recursive: true })]
     ];
@@ -130,6 +134,8 @@ describe('v2 in front', () => {
     expect(await combine('v2')).toBe(true);
     expect(await read('index.html')).toMatch(/^v2/);
     expect(await read('v1/index.html')).toBe(V1['index.html']);
+    expect(await read('THIRD_PARTY_NOTICES.txt')).toBe(V1['THIRD_PARTY_NOTICES.txt']);
+    expect(await read('v2/THIRD_PARTY_NOTICES.txt')).toBe(V2['v2/THIRD_PARTY_NOTICES.txt']);
     expect(await read('_redirects')).toBe(V1._redirects);
     expect(await isThere('v2/precache.json')).toBe(false);
     expect([...buildWorker.mock.lastCall![0]].sort()).toEqual([

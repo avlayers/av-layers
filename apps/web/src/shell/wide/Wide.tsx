@@ -3,9 +3,8 @@
  * are closed at first.
  */
 import { useLayoutEffect, useRef } from 'preact/hooks';
+import { BIG, isPaneFull, S } from '@av/state';
 import { Fab } from '@av/ui';
-import { BIG, isPaneFull } from '../../core/size.ts';
-import { S } from '../../core/state.ts';
 import { Key } from '../../layers/Key.tsx';
 import { layersPane } from '../../layers/Layers.tsx';
 import { WindHeight } from '../../layers/WindHeight.tsx';

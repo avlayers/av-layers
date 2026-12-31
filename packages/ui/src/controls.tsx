@@ -1,6 +1,7 @@
 /** The controls of the app. `act` is the name of a command (`open:elfer`), which the input handling runs (apps/web/src/shell/input). */
 import type { ComponentChildren } from 'preact';
 import { asSlider } from '@av/sky/svg';
+import type { Command, CommandName } from '@av/state';
 import type { IconSize, MarkSize } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 import { iconSvg, markSvg, type IconLook, type MarkKind, type MarkLook } from './signs.ts';
@@ -18,8 +19,21 @@ interface MarkProps extends MarkLook {
 }
 export const Mark = ({ kind, size, label, ...look }: MarkProps) => <Svg of={markSvg(kind, size, look, label)} />;
 
+/** The attributes that carry a command: of a tap, of a tap on a mark of the map, of a button that the finger drags, and of a field, whose text follows. */
+declare module 'preact' {
+  // eslint-disable-next-line @typescript-eslint/no-namespace -- Preact declares its attributes in one
+  namespace JSX {
+    interface HTMLAttributes {
+      'data-act'?: Command | undefined;
+      'data-mark'?: Command | '' | undefined;
+      'data-key-act'?: Command | undefined;
+      'data-type'?: CommandName | undefined;
+    }
+  }
+}
+
 interface Act {
-  readonly act: string;
+  readonly act: Command;
   readonly label: string;
 }
 
@@ -124,14 +138,15 @@ interface Option<T extends string> {
   readonly show: ComponentChildren;
   readonly label?: string;
 }
-/** One of a few options. `act` is a command up to its value: `theme:`. */
+/** One of a few options. */
 export function Segments<T extends string>({
   act,
   value,
   options,
   label
 }: {
-  readonly act: string;
+  /** The command that selects an option. */
+  readonly act: (value: T) => Command;
   readonly value: T;
   readonly options: readonly Option<T>[];
   readonly label: string;
@@ -144,7 +159,7 @@ export function Segments<T extends string>({
           role="radio"
           aria-checked={option.value === value}
           aria-label={option.label}
-          data-act={act + option.value}
+          data-act={act(option.value)}
         >
           {option.show}
         </button>
@@ -208,7 +223,7 @@ export function Blank({
   readonly icon?: IconName;
   readonly label: string;
   /** The command that tries again. */
-  readonly retry?: string | undefined;
+  readonly retry?: Command | undefined;
   readonly size?: 'row' | 'tile' | 'pane';
   readonly verdict?: 'no' | undefined;
 }) {

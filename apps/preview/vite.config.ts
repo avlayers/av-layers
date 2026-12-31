@@ -1,9 +1,13 @@
 import { decodeIndex } from '@av/client/sites';
 import { createSiteSlugIndex, slugShards } from './src/features/sites/site-slug';
-import { SITE_TILES } from '@av/client/site-version';
+import { enrichSitesFromTiles } from './src/features/sites/site-slug-tiles';
+import { SITE_PRIOR_VERSIONS, SITE_TILES } from '@av/client/site-version';
+import { AIRSPACE_PRODUCTION_TAG_RE } from '../../packages/contracts/src/airspace';
 import preact from '@preact/preset-vite';
-import { browserBundleBudget, reportBundle } from '../../scripts/browser-bundle.js';
+import { analyticsTag, webAnalytics } from '../../scripts/analytics.js';
+import { browserBundleBudget, bundleOverrun, reportBundle } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
+import { bundledNotices } from '../../scripts/licenses.js';
 import { build, defaultClientConditions, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
 import { createTilesWorker, resolveCatalog, type TilesEnv } from '../tiles/src/index';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -11,7 +15,6 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { createRequire } from 'node:module';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
@@ -20,8 +23,6 @@ const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
 
 // The browser floor supports modern syntax and block scoping without Safari 10 workarounds.
 const terserOptions = { ecma: 2020, safari10: false, compress: { passes: 3, inline: 1 } } as const;
-
-const require = createRequire(import.meta.url);
 
 /** Both MapLibre overlay modes use WebGL2. fp64arithmetic.source is WGSL, vs and fs are GLSL. */
 function webglFp64(): Plugin {
@@ -96,7 +97,94 @@ export function pagesPolicy(base: string | undefined, satelliteTiles?: string): 
   ].join('; ');
 }
 
-function contentSecurityPolicy(base: string | undefined, satelliteTiles?: string): Plugin {
+/** Cloudflare Pages allows at most 100 dynamic redirect rules (splats or placeholders) and 2,000 static rules. @internal */
+export const PAGES_MAX_DYNAMIC_REDIRECTS = 100;
+const PAGES_MAX_STATIC_REDIRECTS = 2_000;
+const SITE_VERSION_RE = /^[0-9a-f]{12}$/;
+
+/**
+ * Builds the deployed `_redirects` file with explicit 302 rules from earlier compatible launch catalogue versions
+ * and earlier same-format airspace releases to the current ones. Fails closed if any identifier is malformed or
+ * if the total exceeds Cloudflare Pages limits.
+ * @internal
+ */
+export function buildRedirects(input: {
+  readonly base: string;
+  readonly siteVersion: string;
+  readonly priorSiteVersions: readonly string[];
+  readonly airspaceTag?: string;
+  readonly priorAirspaceTags?: readonly string[];
+}): string {
+  if (!SITE_VERSION_RE.test(input.siteVersion)) throw new Error(`Invalid site version: ${input.siteVersion}`);
+  const lines: string[] = [];
+  const seenSites = new Set<string>([input.siteVersion]);
+  for (const version of input.priorSiteVersions) {
+    if (!SITE_VERSION_RE.test(version)) throw new Error(`Invalid site version: ${version}`);
+    if (seenSites.has(version)) continue;
+    seenSites.add(version);
+    lines.push(`/sites/${version}/* /sites/${input.siteVersion}/:splat 302`);
+  }
+  const priorAirspace = (input.priorAirspaceTags ?? []).filter(Boolean);
+  if (priorAirspace.length > 0) {
+    if (!input.airspaceTag) throw new Error('Missing current airspace tag for AV_AIRSPACE_REDIRECTS');
+    if (!AIRSPACE_PRODUCTION_TAG_RE.test(input.airspaceTag)) throw new Error(`Invalid airspace tag: ${input.airspaceTag}`);
+    const seenAirspace = new Set<string>([input.airspaceTag]);
+    for (const tag of priorAirspace) {
+      if (!AIRSPACE_PRODUCTION_TAG_RE.test(tag)) throw new Error(`Invalid airspace tag: ${tag}`);
+      if (seenAirspace.has(tag)) continue;
+      seenAirspace.add(tag);
+      lines.push(`/airspace/${tag}/* /airspace/${input.airspaceTag}/:splat 302`);
+    }
+  }
+  const baseTrimmed = input.base.trimEnd();
+  const body = [...(baseTrimmed ? [baseTrimmed] : []), ...lines].join('\n') + '\n';
+  let dynamicCount = 0, staticCount = 0;
+  for (const raw of body.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const [source = '', target = ''] = line.split(/\s+/);
+    if (/[*:]/.test(source) || /[*:]/.test(target)) dynamicCount++;
+    else staticCount++;
+  }
+  if (dynamicCount > PAGES_MAX_DYNAMIC_REDIRECTS) {
+    throw new Error(`_redirects has ${dynamicCount} dynamic rules, exceeding Cloudflare Pages limit of ${PAGES_MAX_DYNAMIC_REDIRECTS}`);
+  }
+  if (staticCount > PAGES_MAX_STATIC_REDIRECTS) {
+    throw new Error(`_redirects has ${staticCount} static rules, exceeding Cloudflare Pages limit of ${PAGES_MAX_STATIC_REDIRECTS}`);
+  }
+  return body;
+}
+
+function versionRedirects(airspaceTag: string | undefined, priorAirspaceTags: readonly string[]): Plugin {
+  let outDir: string;
+  return {
+    name: 'version-redirects',
+    apply: 'build',
+    configResolved(resolved) { outDir = resolve(resolved.root, resolved.build.outDir); },
+    writeBundle: {
+      order: 'post', sequential: true,
+      async handler() {
+        const path = join(outDir, '_redirects');
+        const base = await readFile(path, 'utf8');
+        await writeFile(path, buildRedirects({
+          base,
+          siteVersion: SITE_TILES.version,
+          priorSiteVersions: SITE_PRIOR_VERSIONS,
+          airspaceTag,
+          priorAirspaceTags
+        }));
+      }
+    }
+  };
+}
+
+interface LaunchPreload {
+  scripts: string[];
+  styles: string[];
+  catalog: string;
+}
+
+function contentSecurityPolicy(base: string | undefined, satelliteTiles: string | undefined, preload: LaunchPreload): Plugin {
   const policy = pagesPolicy(base, satelliteTiles);
   let config: ResolvedConfig, outDir: string;
   return {
@@ -113,7 +201,7 @@ function contentSecurityPolicy(base: string | undefined, satelliteTiles?: string
         const path = join(outDir, '_headers'), headers = await readFile(path, 'utf8');
         if (!/^\/\*\r?\n/.test(headers)) throw new Error('_headers must open with the /* rule');
         await writeFile(path, headers.replace(/^\/\*\r?\n/, `/*\n  Content-Security-Policy: ${policy}\n`));
-        await launchPreviews(config.root, outDir, policy);
+        await launchPreviews(config.root, outDir, policy, preload);
       }
     }
   };
@@ -121,13 +209,18 @@ function contentSecurityPolicy(base: string | undefined, satelliteTiles?: string
 
 function launchIndex(dir: string) {
   const body = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'));
-  const index = createSiteSlugIndex(decodeIndex(body).sites);
+  const sites = enrichSitesFromTiles(decodeIndex(body).sites, key => {
+    const file = join(dir, `${key}.json`);
+    return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
+  });
+  const index = createSiteSlugIndex(sites);
   if (!index.bySlug.size) throw new Error('Missing launch catalog');
   return index;
 }
 
 /** Build the launch-only Pages Function once from the same slug index and HTML as the client. */
-async function launchPreviews(root: string, dist: string, policy: string): Promise<void> {
+async function launchPreviews(root: string, dist: string, policy: string, preload: LaunchPreload): Promise<void> {
+  if (!preload.scripts.length) throw new Error('Missing launch page preload');
   const dir = join(dist, 'sites', SITE_TILES.version);
   const index = launchIndex(dir);
   for (const [file, body] of slugShards(index)) await writeFile(join(dir, file), body);
@@ -137,10 +230,11 @@ async function launchPreviews(root: string, dist: string, policy: string): Promi
   const names = Object.fromEntries([...index.bySlug].map(([slug, site]) =>
     [slug, [site.english || site.name, [site.regionEnglish || site.region, site.country].filter(Boolean).join(', '), resolveSiteTimeZone(site.lat, site.lon).timeZone]]));
   const shell = await readFile(join(dist, 'launches.html'), 'utf8');
-  const revision = SITE_TILES.version + '-' + createHash('sha256').update(shell).digest('hex').slice(0, 16);
+  const analytics = analyticsTag();
+  const revision = SITE_TILES.version + '-' + createHash('sha256').update(shell).update(analytics).update(JSON.stringify(preload)).digest('hex').slice(0, 16);
   await build({
     configFile: false, root, publicDir: false, logLevel: 'warn',
-    define: { LAUNCH_HEAD: JSON.stringify({ names, revision, shell, policy }) },
+    define: { LAUNCH_HEAD: JSON.stringify({ names, revision, shell, policy, analytics, preload }) },
     build: {
       outDir: dist, emptyOutDir: false, target: 'es2022',
       lib: { entry: resolve(root, 'launch-worker.ts'), formats: ['es'], fileName: () => '_worker.js' }
@@ -150,6 +244,7 @@ async function launchPreviews(root: string, dist: string, policy: string): Promi
 
 /** The modules the first forecast needs beyond the entry: the preload list and the bundle budget both use them. */
 const FIRST_FORECAST_MODULES = /\/src\/(?:shell\/app\.tsx|app\/create-preview-app\.ts)$/;
+const LAUNCH_PAGE_MODULE = /\/src\/features\/launches\/launch-page\.tsx$/;
 /** Keep map libraries cached across app deploys. */
 const VENDOR_CHUNKS: readonly (readonly [name: string, pattern: RegExp])[] = [
   ['maplibre', /\/node_modules\/maplibre-gl\//],
@@ -223,7 +318,7 @@ function preloadFirstForecast(): Plugin {
  * the page, the web manifest and icons by content hash, and every hashed script and stylesheet
  * (docs/decisions/0006-service-worker.md).
  */
-function serviceWorker(base: string | undefined): Plugin {
+function serviceWorker(base: string | undefined, preload: LaunchPreload): Plugin {
   let config: ResolvedConfig;
   return {
     name: 'service-worker',
@@ -246,7 +341,7 @@ function serviceWorker(base: string | undefined): Plugin {
       visit(page.fileName);
       for (const item of Object.values(bundle)) if (item.type === 'asset' && /\.js$/.test(item.fileName)) files.add(item.fileName);
       const dist = resolve(config.root, config.build.outDir);
-      await launchesBundle(base, config, dist, files);
+      await launchesBundle(base, config, dist, files, preload);
       await buildWorker(config, dist, files);
     }
   };
@@ -309,35 +404,53 @@ function swBudget(limit: number): Plugin {
         if (output.type !== 'chunk') continue;
         const bytes = gzipSync(output.code).byteLength;
         reportBundle([['Service worker', bytes, limit]]);
-        if (bytes > limit) this.error(`Service worker budget exceeded: ${bytes}/${limit} B gzip`);
+        if (bytes > limit) bundleOverrun(this, `Service worker budget exceeded: ${bytes}/${limit} B gzip`);
       }
     }
   };
 }
 
 /** The standalone launch graph stays free of MapLibre. Collect its assets before building the worker. */
-async function launchesBundle(base: string | undefined, config: ResolvedConfig, dist: string, files: Set<string>): Promise<void> {
+async function launchesBundle(base: string | undefined, config: ResolvedConfig, dist: string, files: Set<string>, preload: LaunchPreload): Promise<void> {
   await build({
     configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
     define: { 'import.meta.env.LAUNCHES': true },
     plugins: [
       preact(), fixedMetrics(TOKENS), apiPreconnect(base),
-      browserBundleBudget({ entry: 66_200, firstForecast: 66_200, lazy: 160_500,
-        features: [{ entries: [/\/features\/packs\/launch-offline\.tsx$/], label: 'Launch downloads', limit: 21_000 }],
+      browserBundleBudget({ entry: 66_200, firstForecast: 66_200, lazy: 163_400,
+        features: [{ entries: [/\/features\/packs\/launch-offline\.tsx$/], label: 'Launch downloads', limit: 21_400 }],
         css: { entry: 5_800, firstForecast: 5_800, lazy: 13_000 } }),
       {
         name: 'launch-precache',
         transformIndexHtml: {
           order: 'post',
-          handler(_html, { bundle }) {
-            if (!bundle) throw new Error('Missing launch graph');
+          handler(_html, { bundle, chunk }) {
+            if (!bundle || !chunk) throw new Error('Missing launch graph');
             const assets: string[] = [];
+            const chunks = new Map(Object.values(bundle).flatMap(item => item.type === 'chunk' ? [[item.fileName, item] as const] : []));
             for (const item of Object.values(bundle)) {
               if (item.type === 'chunk' && item.moduleIds.some(id => /node_modules\/(?:maplibre-gl|@deck\.gl)\//.test(id))) throw new Error('Map library in launch page');
               if (!/\.(js|css)$/.test(item.fileName)) continue;
               files.add(item.fileName);
               assets.push('/' + item.fileName);
             }
+            const loaded = new Set<string>(), visit = (file: string) => {
+              if (loaded.has(file)) return;
+              loaded.add(file);
+              for (const next of chunks.get(file)?.imports ?? []) visit(next);
+            };
+            visit(chunk.fileName);
+            const eager = new Set(loaded);
+            for (const file of chunk.dynamicImports) {
+              if (chunks.get(file)?.moduleIds.some(id => LAUNCH_PAGE_MODULE.test(id.replaceAll('\\', '/')))) visit(file);
+            }
+            const scripts = [...loaded].filter(file => !eager.has(file));
+            if (!scripts.length) throw new Error('Missing launch page chunk');
+            const eagerStyles = new Set([...eager].flatMap(file => [...chunks.get(file)?.viteMetadata?.importedCss ?? []]));
+            const styles = [...new Set(scripts.flatMap(file => [...chunks.get(file)?.viteMetadata?.importedCss ?? []]))]
+              .filter(file => !eagerStyles.has(file));
+            preload.scripts = scripts.map(file => '/' + file);
+            preload.styles = styles.map(file => '/' + file);
             return [{ tag: 'meta', attrs: { name: 'launch-assets', content: assets.join(' ') } }];
           }
         }
@@ -446,35 +559,40 @@ function localTilesProxy(mode: string): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => ({
+const airspaceTagEnv = (mode: string): string | undefined =>
+  process.env.VITE_AIRSPACE ?? loadEnv(mode, APP_ROOT, 'VITE_').VITE_AIRSPACE;
+const priorAirspaceEnv = (): string[] =>
+  (process.env.AV_AIRSPACE_REDIRECTS ?? '').split(',').map(tag => tag.trim()).filter(Boolean);
+
+export default defineConfig(({ mode }) => {
+  const base = apiBase(mode);
+  const launchPreload: LaunchPreload = {
+    scripts: [],
+    styles: [],
+    catalog: `${(base ?? 'http://localhost:8787').replace(/\/+$/, '')}/v1/catalog`
+  };
+  return {
   // MapLibre uses WebGL2 for both interleaved and overlaid rendering.
   resolve: { conditions: [...defaultClientConditions, 'visgl:webgl-only'] },
   envPrefix: ['VITE_', 'AV_API_BASE'],
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), fixedMetrics(TOKENS), webglFp64(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 794_600, lazy: 280_000,
+  plugins: [preact(), fixedMetrics(TOKENS), webglFp64(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(base), basemapPreconnect(), webAnalytics(), contentSecurityPolicy(base, satelliteTilesEnv(mode), launchPreload), versionRedirects(airspaceTagEnv(mode), priorAirspaceEnv()), browserBundleBudget({ entry: 74_000, firstForecast: 802_700, lazy: 280_000,
     features: [
-      { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_800, css: 2_800 },
+      { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_800, css: 2_900 },
       { entries: [/\/packages\/route3d\/src\/index\.ts$/], label: '3D view', limit: 260_000 },
-      { entries: [/\/features\/airspace\/airspace-inspector\.tsx$/], label: 'Airspace inspector', limit: 12_000, css: 1_000 },
+      { entries: [/\/features\/airspace\/airspace-inspector\.tsx$/], label: 'Airspace inspector', limit: 12_000, css: 1_200 },
       { entries: [/\/features\/route\/wave-transect\.tsx$/], label: 'Wave transect', limit: 6_500 },
-      { entries: [/\/features\/ridge\/ridge-install\.ts$/], label: 'Ridge', limit: 4_800 },
+      { entries: [/\/features\/ridge\/ridge-install\.ts$/], label: 'Ridge', limit: 5_100 },
       { entries: [/\/features\/xc\/xc-install\.tsx$/, /\/features\/route\/route-suggestions\.tsx$/], label: 'XC reach', limit: 9_600 },
       { entries: [/\/features\/route\/route-xc-card\.tsx$/], label: 'FAI rings', limit: 4_500 },
       // Lazy Guide dialog, lightweight chart keys, and synthetic Windgram example generator, loaded on Settings -> Guide.
-      { entries: [/\/features\/guide\/guide-view\.tsx$/, /\/packages\/windgram\/src\/fixtures\/guide-examples\.ts$/], label: 'Guide', limit: 21_500, css: 3_300 },
+      { entries: [/\/features\/guide\/guide-view\.tsx$/, /\/packages\/windgram\/src\/fixtures\/guide-examples\.ts$/], label: 'Guide', limit: 21_500, css: 3_500 },
       // Layers, Key, Settings and Help: loaded after the first forecast.
-      { entries: [/\/shell\/sheets\.tsx$/], label: 'Sheets', limit: 7_900, css: 3_500 }
+      { entries: [/\/shell\/sheets\.tsx$/], label: 'Sheets', limit: 8_100, css: 3_500 }
     ],
-    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_500, lazy: 21_600 } }), {
-    name: 'emit-notices',
-    apply: 'build',
-    async generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'MapLibre-LICENSE.txt', source: await readFile(join(require.resolve('maplibre-gl/package.json'), '..', 'LICENSE.txt')) });
-      this.emitFile({ type: 'asset', fileName: 'THIRD_PARTY_NOTICES.txt', source: await readFile(new URL('../../THIRD_PARTY_NOTICES.txt', import.meta.url)) });
-    }
-  }, serviceWorker(apiBase(mode))],
+    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_500, lazy: 21_600 } }), bundledNotices({ fileName: 'THIRD_PARTY_NOTICES.txt' }), serviceWorker(base, launchPreload)],
   build: {
     modulePreload: { polyfill: false },
     minify: 'terser',
@@ -516,4 +634,5 @@ export default defineConfig(({ mode }) => ({
       }
     }
   }
-}));
+  };
+});

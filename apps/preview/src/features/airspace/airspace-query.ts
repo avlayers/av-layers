@@ -137,15 +137,15 @@ export async function tilesAround(lat: number, lon: number, radiusM: number) {
   });
 }
 
-/** Shortest lateral distance (m) from `(lat, lon)` to any `ctl`, `nogo`, or `danger` polygon within `radiusM` (default 5 km), or null. */
-export async function nearbyAirspaceDistanceM(lat: number, lon: number, radiusM = 5_000): Promise<number | null> {
+/** Shortest lateral distance (m) from `(lat, lon)` to any `ctl`, `nogo`, or `danger` polygon within `radiusM` (default 5 km), null when none, or undefined when a tile failed. */
+export async function nearbyAirspaceDistanceM(lat: number, lon: number, radiusM = 5_000): Promise<number | null | undefined> {
   resetAirspacePresence();
   const mPerUnit = metresPerTileUnit(lat);
   if (!(mPerUnit > 0)) return null;
   const rUnits = radiusM / mPerUnit, rUnitsSq = rUnits * rUnits;
-  let minSq = Infinity;
+  let minSq = Infinity, failed = false;
   for (const { cx, cy, parts } of await tilesAround(lat, lon, radiusM)) {
-    if (!parts) continue;
+    if (!parts) { failed = true; continue; }
     for (const part of parts) {
       const k = part.props.k;
       if (k !== 'ctl' && k !== 'nogo' && k !== 'danger') continue;
@@ -160,5 +160,6 @@ export async function nearbyAirspaceDistanceM(lat: number, lon: number, radiusM 
       }
     }
   }
-  return minSq <= rUnitsSq ? Math.sqrt(minSq) * mPerUnit : null;
+  if (minSq <= rUnitsSq) return Math.sqrt(minSq) * mPerUnit;
+  return failed ? undefined : null;
 }

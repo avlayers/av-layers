@@ -3,7 +3,7 @@ import { latestManifestPath } from '@av/contracts/paths';
 import { ForecastClient, hasNativeProfiles, type GeoPoint, type PinnedBuild } from '@av/client';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { parentLayers, parentReading, type ParentReading } from '@av/client/route/parent';
-import { buildCache, deviceDecisions, hasPoint, heldBuilds, keptUntil, readPacks, readPoint, withPackStore, type RouteDays } from './store';
+import { buildCache, deviceDecisions, hasPoint, heldBuilds, keptUntil, matchApiCache, readPacks, readPoint, withPackStore, type RouteDays } from './store';
 
 export const readWithdrawals = () => withPackStore(deviceDecisions);
 
@@ -48,7 +48,7 @@ export const fromPack = (api: string) => async (child: PinnedBuild, locations: r
     if (!run?.held) return readings;
     const baseUrl = api.replace(/\/+$/, '');
     const cache = await caches.open(buildCache(run.buildId));
-    const latest = await cache.match(`${baseUrl}${latestManifestPath(model)}`);
+    const latest = await matchApiCache(cache, `${baseUrl}${latestManifestPath(model)}`);
     if (!latest?.ok || signal.aborted) return readings;
     const { manifest, publication } = projectClientManifest((await latest.json()).manifest);
     if (manifest.model !== model || manifest.buildId !== run.buildId) return readings;

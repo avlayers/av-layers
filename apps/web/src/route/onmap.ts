@@ -1,18 +1,12 @@
 /** The route on the map: its line in the colours of its verdicts, turnpoints to drag, and drawing by hand. */
 import { valueOf } from '@av/feed';
 import { trace, type MapDrag, type Stage } from '@av/map';
-import { between, passingAt, simplified, wayReason, xNear, type Pos } from '@av/pilot';
+import { between, isRoughAt, passingAt, simplified, wayReason, xNear, type Pos } from '@av/pilot';
 import { faiOverlay } from '@av/pilot/fai';
+import { format, isWide, placeText, render, representative, S, selectTurn } from '@av/state';
 import { drawn } from '@av/tokens';
 import { FAI_DASHES, faiPalette } from '@av/tokens/fai';
 import { iconSvg, markSvg } from '@av/ui';
-import { representative } from '../core/bars.ts';
-import { format } from '../core/format.ts';
-import { render } from '../core/frames.ts';
-import { selectTurn } from '../core/routes.ts';
-import { isWide } from '../core/size.ts';
-import { S } from '../core/state.ts';
-import { isSurfaceDark } from '../core/view.ts';
 import { nameAround } from '../map/near.ts';
 import { dragWing, wingMark } from '../map/ride.ts';
 import { tool, type Extra } from '../map/tools.ts';
@@ -29,7 +23,8 @@ import {
   snapped,
   xcSpot
 } from './commands.ts';
-import { selectedPlace, reasonAt, routeNow, wingNow } from './flight.ts';
+import { isSurfaceDark } from '../paint/look.ts';
+import { selectedPlace, reasonAt, roughText, routeNow, timeAt, turnTime, wingNow } from './flight.ts';
 import { ride } from './wing.ts';
 
 /** Distance on the screen, px. */
@@ -102,7 +97,7 @@ const xcStartMark = (): readonly Extra[] => {
       id: 'xc-start',
       at,
       kind: 'turn',
-      act: `tap:${at.join()}`,
+      act: `tap:${placeText(at)}`,
       on: false,
       art: iconSvg('glide', 'sm'),
       ...(name && (!S.map.launches || spot.id !== representative()?.id) && { label: name }),
@@ -220,18 +215,20 @@ tool('route', {
               id: `turn-${i}`,
               at,
               kind: 'turn',
-              act: last ? `route-pick:${i}` : null,
+              act: last ? (`route-pick:${i}` as const) : null,
               on: selected === i
             } as const;
             if (!i) return { ...base, art: iconSvg('glide', 'sm'), name: 'Start' };
-            const time = flown?.times[i];
-            const t = time === undefined ? '' : clock(time);
+            const time = flown ? turnTime(flown, i) : null;
+            const rough = time !== null && flown!.rough[i]!;
+            const clockTime = time === null ? '' : clock(time);
+            const t = roughText(clockTime, rough);
             const isLast = i === last;
             return {
               ...base,
               ...(isLast ? { art: iconSvg('flag', 'xs') } : { text: String(i) }),
               ...(t && (!wing || pixels(wing.at, at) > AT_WING) && (isLast || S.map.k > TIMES_FROM) && { label: t }),
-              name: `Turnpoint ${i}${t ? `, ${t}` : ''}`
+              name: `Turnpoint ${i}${clockTime ? `, ${roughText(clockTime, rough, true)}` : ''}`
             };
           });
     const mids = points.slice(1).flatMap((to, i) =>
@@ -267,7 +264,17 @@ tool('route', {
         }
       ];
     }
-    const wMark = wing ? [wingMark({ at: wing.at, label: clock(wing.t), act: 'route-pick:' }, clock(wing.t))] : [];
+    const wt = flown && S.route.along !== null ? timeAt(flown, S.route.along) : null;
+    const wRough = wt !== null && isRoughAt(flown!, S.route.along!);
+    const wClock = wt === null ? '–' : clock(wt);
+    const wMark = wing
+      ? [
+          wingMark(
+            { at: wing.at, label: roughText(wClock, wRough), act: 'route-pick:' },
+            roughText(wClock, wRough, true)
+          )
+        ]
+      : [];
     return [...turns, ...mids, ...bad, ...wMark];
   }
 });

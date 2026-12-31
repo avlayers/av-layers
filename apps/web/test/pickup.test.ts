@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { clockAt, LOADING } from '@av/feed';
 import { xy } from '@av/pilot';
-import { S } from '../src/core/state.ts';
+import { S } from '@av/state';
 import { tellMissed } from '../src/places/follow.ts';
 import { linkTo } from '../src/share/send.ts';
 import { changed, find, go, has, open, pass, settle, textOf, use } from './app.ts';
@@ -91,7 +91,7 @@ describe('a pickup link', () => {
       S.route.points = north ? [xy(42.02, -8.69), xy(42.46, -8.72)] : [xy(42.18, -8.69), xy(41.74, -8.72)];
       S.route.overGround = true;
       [S.map.x, S.map.y] = xy(north ? 42.24 : 41.96, -8.72);
-      S.t = north ? 13 : 12;
+      S.t = north ? 12 : 13;
       await settle();
       const link = pickupLink().replaceAll('08-13T', `08-${day}T`);
       await open(link);

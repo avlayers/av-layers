@@ -31,6 +31,16 @@
         },
         "description": "Product unavailable in this retained build"
       },
+      "413": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "Request body exceeds its byte limit"
+      },
       "429": {
         "content": {
           "application/problem+json": {
@@ -2875,6 +2885,145 @@
           },
           "400": {
             "$ref": "#/components/responses/400"
+          },
+          "500": {
+            "$ref": "#/components/responses/500"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      }
+    },
+    "/v1/events/client-error": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "app": {
+                    "enum": [
+                      "preview",
+                      "launches",
+                      "web"
+                    ],
+                    "type": "string"
+                  },
+                  "browser": {
+                    "enum": [
+                      "safari",
+                      "chrome",
+                      "firefox",
+                      "edge",
+                      "other"
+                    ],
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "start",
+                      "chunk",
+                      "webgl",
+                      "error"
+                    ],
+                    "type": "string"
+                  },
+                  "message": {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "revision": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9._-]+$",
+                    "type": "string"
+                  },
+                  "stack": {
+                    "maxLength": 512,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "app",
+                  "revision",
+                  "browser"
+                ],
+                "type": "object"
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "app": {
+                    "enum": [
+                      "preview",
+                      "launches",
+                      "web"
+                    ],
+                    "type": "string"
+                  },
+                  "browser": {
+                    "enum": [
+                      "safari",
+                      "chrome",
+                      "firefox",
+                      "edge",
+                      "other"
+                    ],
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "start",
+                      "chunk",
+                      "webgl",
+                      "error"
+                    ],
+                    "type": "string"
+                  },
+                  "message": {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "revision": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9._-]+$",
+                    "type": "string"
+                  },
+                  "stack": {
+                    "maxLength": 512,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "app",
+                  "revision",
+                  "browser"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Client error report recorded"
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "413": {
+            "$ref": "#/components/responses/413"
+          },
+          "429": {
+            "$ref": "#/components/responses/429"
           },
           "500": {
             "$ref": "#/components/responses/500"

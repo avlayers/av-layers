@@ -1,7 +1,6 @@
 /** Unified Windmark v2 3D Flight Console: integrated telemetry/hour strip, clean 4-part dock & calm popovers. */
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import { passingAt, pointName, signed } from '@av/pilot';
-import { Icon } from '@av/ui';
 import {
   ROUTE3D_COMPACT_ROUTE_MODES,
   ROUTE3D_POINT_MODES,
@@ -14,12 +13,11 @@ import {
   type Route3DQuality,
   type Route3DTelemetry
 } from '@av/route3d/contract';
-import { format } from '../core/format.ts';
-import { S } from '../core/state.ts';
+import { format, S } from '@av/state';
+import { Icon } from '@av/ui';
 import { metresNow, routeNow } from '../route/flight.ts';
+import { bindReliefMenuDismiss, type ReliefMenu } from './route3d-host.ts';
 import { AlertsPopover, OptionsPopover, StopsPopover } from './route3d-menus.tsx';
-
-type OpenMenu = 'stops' | 'alerts' | 'options' | null;
 
 function playLabelFor(playing: boolean, isPoint: boolean): string {
   if (playing) return 'Pause';
@@ -82,15 +80,7 @@ function TelemetryStrip({
   );
 }
 
-function HourStrip({
-  anchors,
-  activeId,
-  onPick
-}: {
-  readonly anchors: readonly Route3DAnchor[];
-  readonly activeId: string;
-  readonly onPick: (a: Route3DAnchor) => void;
-}) {
+function HourStrip({ anchors, activeId }: { readonly anchors: readonly Route3DAnchor[]; readonly activeId: string }) {
   const hours = anchors.filter(a => a.kind !== 'overview');
   if (hours.length === 0) return null;
   return (
@@ -102,7 +92,7 @@ function HourStrip({
           class="r3d-hour"
           data-tone={a.tone}
           data-on={activeId === a.id ? '' : undefined}
-          onClick={() => onPick(a)}
+          data-act={`relief-anchor:${a.id}`}
         >
           <i class="r3d-dot" aria-hidden="true" />
           <span>{a.label}</span>
@@ -112,38 +102,18 @@ function HourStrip({
   );
 }
 
-function useDismissMenu(menu: OpenMenu, rootRef: { current: HTMLDivElement | null }, close: () => void): void {
-  useEffect(() => {
-    if (!menu) return;
-    const onDown = (e: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) close();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
-    };
-    window.addEventListener('pointerdown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [menu, rootRef, close]);
-}
-
 function MenuTriggers({
   menu,
   hasStops,
   alertCount,
   alertTone,
-  compact,
-  onMenu
+  compact
 }: {
-  readonly menu: OpenMenu;
+  readonly menu: ReliefMenu;
   readonly hasStops: boolean;
   readonly alertCount: number;
   readonly alertTone: Route3DAnchor['tone'] | null;
   readonly compact: boolean;
-  readonly onMenu: (next: 'stops' | 'alerts' | 'options') => void;
 }) {
   return (
     <div class="r3d-group">
@@ -152,9 +122,9 @@ function MenuTriggers({
           type="button"
           class="r3d-btn"
           data-on={menu === 'stops' ? '' : undefined}
+          data-act="relief-menu:stops"
           aria-expanded={menu === 'stops'}
           aria-haspopup="menu"
-          onClick={() => onMenu('stops')}
         >
           Stops
         </button>
@@ -165,10 +135,10 @@ function MenuTriggers({
           class="r3d-btn r3d-alerts-btn"
           data-tone={alertTone ?? 'care'}
           data-on={menu === 'alerts' ? '' : undefined}
+          data-act="relief-menu:alerts"
           aria-expanded={menu === 'alerts'}
           aria-haspopup="menu"
           aria-label={`${alertCount} course alerts`}
-          onClick={() => onMenu('alerts')}
         >
           <i class="r3d-dot" data-tone={alertTone ?? 'care'} aria-hidden="true" />
           <span>{compact ? String(alertCount) : 'Alerts'}</span>
@@ -178,10 +148,10 @@ function MenuTriggers({
         type="button"
         class="r3d-btn r3d-icon"
         data-on={menu === 'options' ? '' : undefined}
+        data-act="relief-menu:options"
         aria-expanded={menu === 'options'}
         aria-haspopup="menu"
         aria-label="3D display options"
-        onClick={() => onMenu('options')}
       >
         <Icon id="settings" size="sm" />
       </button>
@@ -191,18 +161,14 @@ function MenuTriggers({
 
 function ConsoleBar({
   p,
-  menu,
   hasStops,
   alertCount,
-  alertTone,
-  onMenu
+  alertTone
 }: {
   readonly p: FlightConsoleProps;
-  readonly menu: OpenMenu;
   readonly hasStops: boolean;
   readonly alertCount: number;
   readonly alertTone: Route3DAnchor['tone'] | null;
-  readonly onMenu: (next: 'stops' | 'alerts' | 'options') => void;
 }) {
   const compact = p.freeW < 450;
   const modes = modesFor(p.isPoint, compact);
@@ -215,8 +181,8 @@ function ConsoleBar({
           type="button"
           class="r3d-play"
           data-on={p.playing ? '' : undefined}
+          data-act="relief-play"
           aria-pressed={p.playing}
-          onClick={p.onPlay}
         >
           <Icon id={p.playing ? 'pause' : 'play'} size="sm" />
           <span>{playLabelFor(p.playing, p.isPoint)}</span>
@@ -225,8 +191,8 @@ function ConsoleBar({
           type="button"
           class="r3d-btn r3d-mono r3d-speed"
           data-on={p.playing ? '' : undefined}
+          data-act="relief-speed"
           aria-label="Playback speed"
-          onClick={p.onSpeed}
         >
           {`${p.speedX}×`}
         </button>
@@ -239,20 +205,13 @@ function ConsoleBar({
             aria-pressed={p.cameraMode === mode}
             data-on={p.cameraMode === mode ? '' : undefined}
             data-cue={cueFollow && mode === 'chase' ? '' : undefined}
-            onClick={() => p.onMode(mode)}
+            data-act={`relief-mode:${mode}`}
           >
             {label}
           </button>
         ))}
       </div>
-      <MenuTriggers
-        menu={menu}
-        hasStops={hasStops}
-        alertCount={alertCount}
-        alertTone={alertTone}
-        compact={compact}
-        onMenu={onMenu}
-      />
+      <MenuTriggers menu={p.menu} hasStops={hasStops} alertCount={alertCount} alertTone={alertTone} compact={compact} />
     </div>
   );
 }
@@ -270,19 +229,15 @@ interface FlightConsoleProps {
   readonly liftOn: boolean;
   readonly basemap: Route3DBasemap;
   readonly online: boolean;
-  readonly onPlay: () => void;
-  readonly onSpeed: () => void;
-  readonly onMode: (mode: Route3DCameraMode) => void;
-  readonly onPickAnchor: (anchor: Route3DAnchor) => void;
-  readonly onLift: () => void;
-  readonly onBasemap: (next: Route3DBasemap) => void;
-  readonly onQuality: (next: Route3DQuality) => void;
+  readonly menu: ReliefMenu;
 }
 
 export function FlightConsole(p: FlightConsoleProps) {
-  const [menu, setMenu] = useState<OpenMenu>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  useDismissMenu(menu, rootRef, () => setMenu(null));
+  useEffect(() => {
+    const root = rootRef.current;
+    return root ? bindReliefMenuDismiss(root) : undefined;
+  }, []);
 
   const anchors = p.data?.anchors ?? [];
   const stops = anchors.filter(a => a.kind !== 'overview' && a.kind !== 'hazard');
@@ -292,18 +247,9 @@ export function FlightConsole(p: FlightConsoleProps) {
 
   return (
     <div class="r3d-bottom-stack" ref={rootRef}>
-      {menu === 'stops' && hasStops && (
-        <StopsPopover stops={stops} activeId={p.activeAnchor} onPick={p.onPickAnchor} onClose={() => setMenu(null)} />
-      )}
-      {menu === 'alerts' && alerts.length > 0 && (
-        <AlertsPopover
-          alerts={alerts}
-          activeId={p.activeAnchor}
-          onPick={p.onPickAnchor}
-          onClose={() => setMenu(null)}
-        />
-      )}
-      {menu === 'options' && (
+      {p.menu === 'stops' && hasStops && <StopsPopover stops={stops} activeId={p.activeAnchor} />}
+      {p.menu === 'alerts' && alerts.length > 0 && <AlertsPopover alerts={alerts} activeId={p.activeAnchor} />}
+      {p.menu === 'options' && (
         <OptionsPopover
           isPoint={p.isPoint}
           online={p.online}
@@ -311,27 +257,18 @@ export function FlightConsole(p: FlightConsoleProps) {
           basemap={p.basemap}
           quality={p.quality}
           cameraMode={p.cameraMode}
-          onLift={p.onLift}
-          onBasemap={p.onBasemap}
-          onQuality={p.onQuality}
-          onStand={() => p.onMode('stand')}
-          onClose={() => setMenu(null)}
         />
       )}
       <div class="r3d-console" data-live={p.playing ? '' : undefined}>
         {!p.isPoint && p.telemetry && (
           <TelemetryStrip playing={p.playing} telemetry={p.telemetry} wide={p.freeW >= 480} />
         )}
-        {p.isPoint && anchors.length > 1 && (
-          <HourStrip anchors={anchors} activeId={p.activeAnchor} onPick={p.onPickAnchor} />
-        )}
+        {p.isPoint && anchors.length > 1 && <HourStrip anchors={anchors} activeId={p.activeAnchor} />}
         <ConsoleBar
           p={p}
-          menu={menu}
           hasStops={hasStops}
           alertCount={p.isPoint ? 0 : alerts.length}
           alertTone={worstAlert?.tone ?? null}
-          onMenu={next => setMenu(m => (m === next ? null : next))}
         />
       </div>
     </div>

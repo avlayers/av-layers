@@ -1,17 +1,14 @@
 /** The glide pane: the path over the ground from the side, the needed and the available glide ratio, and the settings. */
 import { UNKNOWN } from '@av/air';
 import { signed, type Glide as Line } from '@av/pilot';
+import { format, hasRouteBelow, isShort, isWide, S, type Command } from '@av/state';
 import { IconButton, Loading, Svg } from '@av/ui';
-import { format } from '../core/format.ts';
-import { hasRouteBelow } from '../core/navigation.ts';
-import { isShort, isWide } from '../core/size.ts';
-import { S } from '../core/state.ts';
 import { Head, judged } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
 import { NoPicture } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import { GOAL_HINT, TapHint } from '../parts/TapHint.tsx';
-import './commands.ts';
+import { deselect } from './commands.ts';
 import './days.ts';
 import { Dials, Face } from './dials.tsx';
 import { glideNow, type GlideNow } from './model.ts';
@@ -28,7 +25,7 @@ const NO_WIND = 0.3;
 function windText({ line, wind }: GlideNow): { readonly value: string; readonly label: string } {
   const { wind: speed } = format();
   if (S.glide.still) return { value: '0', label: 'Still air. Tap: forecast wind' };
-  if (wind === null) return { value: UNKNOWN, label: 'No wind forecast: still air' };
+  if (wind === null || (line && !line.hasWind)) return { value: UNKNOWN, label: 'No wind forecast. Tap: still air' };
   if (!line) return { value: speed(wind), label: 'Wind at the start. Tap: still air' };
   const { tailwind } = line;
   if (Math.abs(tailwind) < NO_WIND) return { value: '0', label: 'No wind along the path. Tap: still air' };
@@ -48,7 +45,7 @@ const restText = ({ minutes, arrivalHeight }: Line): string =>
 const Numbers = ({ now }: { readonly now: GlideNow }) => (
   <output class="numbers">
     {lengthText(now)}
-    {now.line?.ok && <small>{restText(now.line)}</small>}
+    {now.line && (now.line.ok || !now.line.hasWind) && <small>{now.line.hasWind ? restText(now.line) : '–'}</small>}
   </output>
 );
 /** Height of the picture, px. */
@@ -99,7 +96,7 @@ function Glide({ w }: { readonly w: number }) {
   if (!now) return <Waiting />;
   const { goal, line, start, metres } = now;
   /* to where the reason is, as in a route */
-  const act = metres === null ? undefined : `glide-at:${Math.round(metres)}`;
+  const act: Command | undefined = metres === null ? undefined : `glide-at:${Math.round(metres)}`;
   return (
     <>
       <Head {...judged(now, glideReason(now))} title={start.spot?.name || 'Glide'} act={act}>
@@ -125,9 +122,4 @@ function Glide({ w }: { readonly w: number }) {
   );
 }
 
-function deselect(): boolean {
-  if (S.glide.along === null) return false;
-  S.glide.along = null;
-  return true;
-}
 export const glidePane: PaneView = { Body: Glide, folds: true, deselect };

@@ -133,8 +133,8 @@ interface PointView {
   readonly hours?: readonly PointHour[];
   /** See `PointCardState.airspace`. */
   readonly airspace?: CardAirspace | null;
-  /** True when a `ctl`/`nogo`/`danger` polygon lies within 5 km laterally while none is overhead. */
-  readonly airspaceNearby?: boolean;
+  /** True when a `ctl`/`nogo`/`danger` polygon lies within 5 km laterally while none is overhead, or `'unknown'` when a neighbouring tile failed. */
+  readonly airspaceNearby?: boolean | 'unknown';
   /** Pressure levels for the selected hour, used by the airspace inspector for `flightLevelM`. */
   readonly levels?: readonly { readonly pressureHpa: number | null; readonly heightM: number | null }[];
   /** Ground elevation at the point, metres. */
@@ -180,6 +180,8 @@ interface NoticeView {
   readonly airspaceFar: boolean;
   /** Basemap tiles keep failing online with none loading. */
   readonly basemapDown: boolean;
+  /** The map's WebGL context was lost and restored without a page reload, leaving deck.gl layers unavailable. */
+  readonly gpuLost?: boolean;
   /** An airspace tile in view failed to load: the map's blank there is unknown, not clear. */
   readonly airspaceFailed?: boolean;
   /** A satellite tile in view failed to load while Satellite is on. */

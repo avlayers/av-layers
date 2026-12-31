@@ -2,8 +2,11 @@ import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { NO_SETTINGS } from '~tests/pack-download-fixture';
 import { createPacks } from './session';
-import { inventory, nearestHeld } from './inventory';
-import { markPoint, openPackStore, writePoint, type Pack } from './store';
+import { heldFrames, inventory, nearestHeld } from './inventory';
+import { downloadPoints } from './points';
+import { buildCache, hasPoint, markPoint, openPackStore, writePoint, type Pack } from './store';
+import { fixtureBuild, fixtureLatest } from '~tests/forecast-fixture';
+import { fixturePointSample } from '~tests/client-point-fixture';
 
 const here = { lat: 0, lon: 179.99 }, near = { lat: 0, lon: -179.99 }, far = { lat: 0, lon: 179.9 };
 const run = { model: 'gfs', buildId: 'held', cycle: '2026-12-16T12:00:00Z', held: true, throughMs: 3_600_000 };
@@ -64,4 +67,63 @@ it('checks the active run and exact frame, skips a rounded self match and crosse
   await store.put('meta', JSON.stringify([['held', run.throughMs]]), 'withdrawn');
   store.close();
   expect(await find()).toBeNull();
+});
+
+it('resolves heldFrames, inventory and downloadPoints for a workers.dev-cached build under api.windmark.app', async () => {
+  const oldApi = 'https://windy-av-api-production.jdorrance.workers.dev';
+  const newApi = 'https://api.windmark.app';
+  const pinned = fixtureBuild(), { manifest } = pinned;
+  const frame = manifest.frames[0]!;
+  const latestPayload = JSON.stringify(fixtureLatest(manifest, oldApi));
+  const now = Date.parse(manifest.cycle);
+  const heldRun = { model: manifest.model, buildId: manifest.buildId, cycle: manifest.cycle, held: true, throughMs: now + 3_600_000 };
+  const preCutoverArea: Pack = { id: 'pre-cutover', name: 'Pre-cutover', bounds: [0, 0, 10, 50], detail: [], createdAt: 0, builds: [heldRun], points: [here] };
+  const cacheMap: Record<string, string> = {
+    [`${oldApi}/v1/models/${manifest.model}/latest?expand=manifest`]: latestPayload
+  };
+  const caches = {
+    open: async (name: string) => ({
+      match: async (url: string) => name === buildCache(manifest.buildId) && cacheMap[url] !== undefined
+        ? new Response(cacheMap[url], { headers: { 'content-type': 'application/json' } })
+        : undefined,
+      put: async (url: string, res: Response) => { cacheMap[url] = await res.text(); }
+    }),
+    keys: async () => [buildCache(manifest.buildId)]
+  } as unknown as CacheStorage;
+
+  const db = await openPackStore();
+  await db.put('packs', preCutoverArea);
+  const response = { frames: [{ id: frame.id }] };
+  await writePoint(db, manifest.buildId, 'sample', here, response);
+  await writePoint(db, manifest.buildId, 'profile', here, response);
+  await markPoint(db, manifest.buildId, here);
+
+  vi.stubGlobal('caches', caches);
+  try {
+    expect(await heldFrames(caches, newApi, heldRun)).toHaveLength(manifest.frames.length);
+    const rows = await inventory(preCutoverArea, [preCutoverArea], frame.validTime, now, newApi);
+    expect(rows[0]?.models[0]?.status).toBe('Ready');
+
+    const added = { lat: 45, lon: 6 };
+    let steps = 0;
+    const ok = await downloadPoints(
+      {
+        api: newApi,
+        store: db,
+        caches,
+        now: () => now,
+        fetch: async input => Response.json(fixturePointSample(pinned, String(input)))
+      },
+      heldRun,
+      [added],
+      new AbortController().signal,
+      () => { steps++; }
+    );
+    expect(ok).toBe(true);
+    expect(steps).toBe(1);
+    expect(await hasPoint(db, manifest.buildId, added)).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+    db.close();
+  }
 });

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { ApiError, ExpiredBuildError, siteDay } from '@av/client';
+import { call, DEFAULT_LIMITS, facts, xy, type Spot } from '@av/pilot';
 import { SITE_TILES } from '@av/client/site-version';
 import { renderedFrames } from '@av/contracts/publication';
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
@@ -14,6 +15,10 @@ import { hourColumn } from '../src/column.ts';
 import { resolveName, resolveNear } from '../src/resolve.ts';
 import { catalogue, SiteIndexUnavailable } from '../src/site-catalogue.ts';
 import { LedgerUnavailableError, spendGate } from '../src/gate.ts';
+import { MAX_INSTRUCTIONS_CHARS, MAX_TOOL_DESCRIPTION_CHARS, systemPrompt } from '../eval/assistant.ts';
+import type { Case } from '../eval/cases.ts';
+import type { Harness } from '../eval/harness.ts';
+import { INSTRUCTIONS } from '../src/instructions.ts';
 import { createServer } from '../src/server.ts';
 import { LaunchClient, UpstreamLimitError, UpstreamUnreachableError } from '../src/upstream.ts';
 
@@ -52,7 +57,7 @@ describe('point', () => {
     expect(hours[0]).not.toHaveProperty('outlook');
     expect(first.summary).toMatchObject({ max_wind_10m_mps: 5, max_lift_top_msl_m: hours[0]!.lift_top_msl_m });
     expect(first.summary.unchecked_hours).toEqual(hours.filter(hour => hour.checked === 'unknown').map(hour => hour.local_time));
-    expect(first.summary.clear_hours).toEqual(hours.filter(hour => hour.checked === 'clear' && !hour.dark).map(hour => hour.local_time));
+    expect(first.summary.clear_hours).toEqual(hours.filter(hour => hour.checked === 'clear' && !hour.dark && !hour.dusk).map(hour => hour.local_time));
     expect(first.summary.low_cloud_hours).toEqual(hours.filter(hour => hour.low_cloud).map(hour => hour.local_time));
     if (!first.app_url) throw new Error('missing mapped hour link');
     const link = new URL(first.app_url);
@@ -249,7 +254,7 @@ describe('point', () => {
     expect(day.hours!.length).toBe(16);
     // The run's first hour is 02:00 here.
     expect(night.hours!.length).toBe(22);
-    for (const hour of night.hours!) expect(!!hour.dark, hour.local_time!).toBe(!lit(hour.local_time));
+    for (const hour of night.hours!) expect(Boolean(hour.dark || hour.dusk), hour.local_time!).toBe(!lit(hour.local_time));
     expect(night.hours!.every(hour => hour.temp_c === 3.5)).toBe(true);
     expect(day.hours!.some(hour => hour.dark && hour.checked === 'clear')).toBe(true);
     expect(day.summary.clear_hours.length).toBeGreaterThan(0);
@@ -322,6 +327,80 @@ describe('point', () => {
     const adelaideAt = (await pointForecast(client([], adelaideBuild, good, adelaideSunset), { ...adelaide, model: 'gfs', date: '2026-10-30', days: 1, detail: 'day' }, { ...options, now: () => adelaideSunset })).days[0]!;
     expect(adelaideAt).toMatchObject({ kind: 'map', windows: [], kept_out: 'no-daylight-left' });
   });
+
+  it('calls civil twilight dusk (Marginal) in v2 and MCP across five places, never In limits after sunset', async () => {
+    const good = ({ layers }: PointFrame) => {
+      const set = (layer: string, value: number) => { const cell = (layers as Record<string, { value: number | null }>)[layer]; if (cell && cell.value !== null) cell.value = value; };
+      set('star-rating', 3); set('star-rating-reason', reasonCode('climb', 0)); set('storm-level', 0); set('cape-jkg', 100);
+      set('precip-rate', 0); set('wind-gust-10m', 6); set('usable-lift-msl', 3500); set('usable-lift-agl', 2000);
+      set('surface-lcl-msl', 4000); set('visibility', 20_000);
+    };
+    const shifted = (cycleIso: string, frameCount = 48) => {
+      const base = fixtureProfileBuild({ frameHours: Array.from({ length: frameCount }, (_, i) => i + 1), mapFrameCount: frameCount });
+      const copy = JSON.parse(JSON.stringify(base)) as typeof base, cycleMs = Date.parse(cycleIso);
+      copy.manifest.cycle = cycleIso;
+      copy.manifest.createdAt = cycleIso;
+      copy.manifest.expiresAt = new Date(cycleMs + 72 * 3_600_000).toISOString();
+      copy.manifest.mapData = fixtureManifestV5().mapData;
+      copy.manifest.frames = copy.manifest.frames.map((frame, i) => {
+        const ms = cycleMs + (i + 1) * 3_600_000;
+        return { ...frame, validTime: new Date(ms).toISOString(), intervalStart: new Date(ms - 3_600_000).toISOString(), intervalEnd: new Date(ms).toISOString() };
+      });
+      return copy;
+    };
+    const calmHour = (at: number): Parameters<typeof facts>[0] => ({
+      at, hour: 12, validAt: at, rough: null, ground: 1000, pressure: 900, temp: 20, dew: 5,
+      u: 0, v: 0, gust: 2, rain: 0, storm: 0,
+      risks: { storm: 0, grows: false, showers: 0, gust: 0, wind: 0, lowCloud: false },
+      cape: 0, stars: 3, sight: 40_000,
+      cover: { all: 0, low: 0, mid: 0, high: 0 }, bands: { low: 3400, mid: 7000 },
+      lift: { top: 2900, climb: 2, base: null, cloudTop: null, clouds: 'none' },
+      levels: [1100, 1500, 2100, 2800].map(z => ({ z, temp: 20 - (z - 1000) * 0.0065, dew: 2, up: 0, u: 0, v: 0 }))
+    });
+    const spotAt = (lat: number, lon: number): Spot => ({
+      id: 'p', name: 'Site', area: '', lat, lon, at: xy(lat, lon), alt: 1050,
+      sectors: [2, 2, 2, 2, 2, 2, 2, 2], guessed: false, flat: true, faces: null, kind: 'launch', closed: false
+    });
+    const places = [
+      { name: 'Woodstock', lat: 38.88, lon: -78.51, date: '2026-06-21', cycle: '2026-06-20T18:00:00Z' },
+      { name: 'Annecy', lat: 45.81, lon: 6.24, date: '2026-06-21', cycle: '2026-06-20T18:00:00Z' },
+      { name: 'Voss summer', lat: 60.63, lon: 6.42, date: '2026-06-21', cycle: '2026-06-20T18:00:00Z' },
+      { name: 'Voss winter', lat: 60.63, lon: 6.42, date: '2026-12-30', cycle: '2026-12-29T18:00:00Z' },
+      { name: 'Bir', lat: 32.04, lon: 76.72, date: '2026-09-21', cycle: '2026-09-20T12:00:00Z' },
+      { name: 'Coronet Peak', lat: -44.93, lon: 168.73, date: '2026-12-21', cycle: '2026-12-20T06:00:00Z' }
+    ] as const;
+
+    for (const { name, lat, lon, date, cycle } of places) {
+      const run = shifted(cycle), atNow = Date.parse(cycle);
+      const answer = await pointForecast(
+        client([], run, good, atNow),
+        { lat, lon, model: 'gfs', date, days: 1, detail: 'hours', include_night: true },
+        { ...options, now: () => atNow }
+      );
+      const day = answer.days[0]!;
+      if (day.kind !== 'map') throw new Error(`${name}: expected map day, got ${day.kind}`);
+      const spot = spotAt(lat, lon);
+      const light = siteDay(date, answer.place.time_zone, { lat, lon });
+      const duskHours: string[] = [];
+      for (const hour of day.hours!) {
+        const ms = Date.parse(hour.valid_utc);
+        const verdict = call(facts(calmHour(ms), spot), spot, DEFAULT_LIMITS, { airspace: null });
+        if (light.sun && ms > light.sun.sunset) expect(verdict.verdict, `${name} ${hour.local_time}`).not.toBe('ok');
+        if (hour.dusk) {
+          duskHours.push(hour.local_time!);
+          expect(verdict, `${name} ${hour.local_time}`).toMatchObject({ verdict: 'care', reason: 'dusk' });
+          expect(hour.dark, `${name} ${hour.local_time}`).toBeUndefined();
+          expect(day.summary.clear_hours, `${name} ${hour.local_time}`).not.toContain(hour.local_time);
+        } else if (hour.dark) {
+          expect(verdict, `${name} ${hour.local_time}`).toMatchObject({ verdict: 'no', reason: 'dark' });
+          expect(day.summary.clear_hours, `${name} ${hour.local_time}`).not.toContain(hour.local_time);
+        } else {
+          expect(verdict, `${name} ${hour.local_time}`).toMatchObject({ verdict: 'ok', reason: null });
+        }
+      }
+      expect(duskHours.length, `${name} should have at least one dusk hour`).toBeGreaterThan(0);
+    }
+  });
 });
 
 describe('catalog', () => {
@@ -363,7 +442,7 @@ describe('catalog', () => {
     const verdicts = await catalogAnswer(client(), { place: null, words: ['cross', 'storm', 'Calm'] }, options);
     expect(Object.keys((await catalogAnswer(client(), { place: null, words: ['window'] }, options)).glossary!)).toEqual(['windows']);
     expect(Object.keys(verdicts.glossary!).sort()).toEqual(['hazards', 'launch_fit']);
-    const many = await catalogAnswer(client(), { place: null, words: ['from_deg', 'storm_level', 'wind_10m', 'hazard_hours', 'windows', 'find', 'kept_out', 'hourly-forecast-ends', 'column', 'not_assessed', 'summary', 'dark'] }, options);
+    const many = await catalogAnswer(client(), { place: null, words: ['from_deg', 'storm_level', 'wind_10m', 'hazard_hours', 'windows', 'find', 'kept_out', 'hourly-forecast-ends', 'column', 'not_assessed', 'summary', 'dusk', 'dark'] }, options);
     expect(JSON.stringify(many).length).toBeLessThan(4096);
     expect(many.ask_again!.length).toBeGreaterThan(0);
     const values = await catalogAnswer(client(), { place: null, words: ['lee', 'unchecked', 'airspace'] }, options);
@@ -459,10 +538,33 @@ describe('server', () => {
   const handler = (refuse = false) => createMcpHandler(() => createServer({ appOrigin: 'https://windmark.app', now: () => now,
     gate: async work => refuse ? { refused: 'allowance used up' } : { value: await work(client()) } }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
 
-  it('lists read-only tools to a 2025-era client without a handshake', async () => {
+  it('lists read-only tools without output schemas to a 2025-era client without a handshake', async () => {
     const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })));
     expect(result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(['area', 'catalog', 'column', 'compare', 'find', 'point', 'reach', 'resolve', 'route', 'suggest']);
     expect(result.tools.every((tool: { annotations: { readOnlyHint: boolean } }) => tool.annotations.readOnlyHint)).toBe(true);
+    expect(result.tools.every((tool: { outputSchema?: unknown }) => tool.outputSchema === undefined)).toBe(true);
+  });
+
+  it('fits instructions, lead safety rules and tool descriptions inside client limits (#1972)', async () => {
+    expect(INSTRUCTIONS.length).toBeLessThanOrEqual(MAX_INSTRUCTIONS_CHARS);
+    const lead = INSTRUCTIONS.slice(0, 512);
+    expect(lead).toMatch(/\bhazard/i);
+    expect(lead).toMatch(/\bunchecked\b|\bunknown\b/i);
+    expect(lead).toMatch(/\bsafe\b/i);
+    expect(lead).toMatch(/low[_ ]cloud/i);
+    expect(lead).toMatch(/\bsunrise\b/i);
+    expect(lead).toMatch(/\bsunset\b/i);
+    expect(lead).toMatch(/\bairspace\b/i);
+    expect(lead).toMatch(/\bnot_assessed\b/i);
+    expect(INSTRUCTIONS.slice(0, 1024)).toMatch(/no_paragliding/);
+    const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })));
+    for (const tool of result.tools as { name: string; description: string }[]) {
+      expect(tool.description.length, tool.name).toBeLessThanOrEqual(MAX_TOOL_DESCRIPTION_CHARS);
+    }
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(42_500);
+    const clipped = systemPrompt({ instructions: 'x'.repeat(MAX_INSTRUCTIONS_CHARS + 500) } as Harness,
+      { user: { place: null, units: 'metric' } } as Case, now);
+    expect(clipped.split('\n\nAbout the person asking')[0]).toHaveLength(MAX_INSTRUCTIONS_CHARS);
   });
 
   it.each([false, true])('serves XC tools with the modern protocol %s', async modern => {
@@ -477,7 +579,7 @@ describe('server', () => {
       const response = await read(await handler().fetch(rpc(body, modern ? {
         'mcp-protocol-version': version, 'mcp-method': 'tools/call', 'mcp-name': name, accept: 'application/json'
       } : {})));
-      expect(response, JSON.stringify(response)).toMatchObject({ result: { structuredContent: { kind: 'not_mapped', model: 'gfs' } } });
+      expect(JSON.parse(response.result.content[0].text), JSON.stringify(response)).toMatchObject({ kind: 'not_mapped', model: 'gfs' });
     }
   });
 
@@ -491,14 +593,13 @@ describe('server', () => {
     }
   });
 
-  it('sends the same visibility warning in both forms of the comparison', async ({ onTestFinished }) => {
+  it('sends the visibility warning in the comparison answer', async ({ onTestFinished }) => {
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('offline')));
     onTestFinished(() => { vi.unstubAllGlobals(); });
     const api = client([], build, frame => { if (frame.layers.visibility) frame.layers.visibility.value = 200; });
     const server = createMcpHandler(() => createServer({ ...options, appOrigin: 'https://test.invalid', gate: async work => ({ value: await work(api) }) }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
     const { result } = await read(await server.fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'compare', arguments: place } })));
-    expect(result.structuredContent.days[0].models).toContainEqual(expect.objectContaining({ model: 'gfs', min_visibility_m: 200, low_visibility_hours: expect.arrayContaining(['12:00']) }));
-    expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
+    expect(JSON.parse(result.content[0].text).days[0].models).toContainEqual(expect.objectContaining({ model: 'gfs', min_visibility_m: 200, low_visibility_hours: expect.arrayContaining(['12:00']) }));
   });
 
   describe('resolve', () => {
@@ -517,13 +618,12 @@ describe('server', () => {
         ledger: { reserve: async () => ({ hold: 'call' }), settle }, waitUntil: () => {} });
       const metered = createMcpHandler(() => createServer({ ...options, gate: work => gate(() => work(client(calls))) }));
       const { result } = await read(await metered.fetch(lookup({ name: 'Queenstown', country: 'nz' })));
-      expect(result.structuredContent).toMatchObject({ candidates: [
+      expect(JSON.parse(result.content[0].text)).toMatchObject({ candidates: [
         { name: 'Queenstown', kind: 'town', region: 'Otago', country: 'NZ', lat: -45.02267, lon: 168.72508 },
         { name: 'Queenstown - Crown Terrace', kind: 'launch', region: 'Otago', country: 'NZ', lat: -44.9806, lon: 168.861, altitude_msl_m: 600, wind_directions: { good: ['W'], possible: ['SW', 'NW'] } }
       ], truncated: false, similar: false, attribution: expect.stringMatching(/ParaglidingEarth.*CC BY-SA 3.0.*OpenStreetMap.*ODbL.*Natural Earth/) });
       const empty = (await read(await metered.fetch(lookup({ name: 'NeverNeverLandZZ' })))).result;
-      expect(empty.structuredContent).toMatchObject({ candidates: [], truncated: false, similar: false });
-      expect(JSON.parse(empty.content[0].text)).toEqual(empty.structuredContent);
+      expect(JSON.parse(empty.content[0].text)).toMatchObject({ candidates: [], truncated: false, similar: false });
       expect(get.mock.calls.filter(([url]) => url === options.appOrigin + path)).toEqual([[options.appOrigin + path, { signal: expect.any(AbortSignal), redirect: 'manual' }]]);
       expect(calls).toEqual([]);
       expect(settle).toHaveBeenCalledTimes(2);
@@ -536,9 +636,8 @@ describe('server', () => {
     ])('carries the restriction of %s through name and radius lookups', async (name, restriction) => {
       vi.stubGlobal('fetch', files);
       const { result } = await read(await handler().fetch(lookup({ name })));
-      const site = result.structuredContent.candidates[0];
+      const site = JSON.parse(result.content[0].text).candidates[0];
       expect(site).toMatchObject({ name, restriction, wind_directions: 'not_available' });
-      expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
       const near = await resolveNear(options.appOrigin, { lat: site.lat, lon: site.lon, radius_km: 1 }, options.signal);
       expect(near.candidates[0]).toMatchObject({ ...site, distance_km: 0 });
       vi.stubGlobal('fetch', (url: string) => url.endsWith(path) ? files(url) : new Response(null, { status: 503 }));
@@ -548,7 +647,7 @@ describe('server', () => {
 
     it('filters before capping launches and towns, folds accents, and leaves unknown areas absent', async () => {
       vi.stubGlobal('fetch', vi.fn(files));
-      const find = async (name: string, country?: string) => (await read(await handler().fetch(lookup({ name, country })))).result.structuredContent;
+      const find = async (name: string, country?: string) => JSON.parse((await read(await handler().fetch(lookup({ name, country })))).result.content[0].text);
       const broad = await find('Mont');
       expect(broad.truncated).toBe(true);
       expect(broad.candidates).toHaveLength(8);
@@ -605,9 +704,9 @@ describe('server', () => {
         expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('catalogue is unavailable') }] });
       }
       const forecast = await read(await server.fetch(rpc({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'point', arguments: { ...place, model: 'gfs', days: 1 } } })));
-      expect(forecast.result.structuredContent.days[0].kind).toBe('map');
+      expect(JSON.parse(forecast.result.content[0].text).days[0].kind).toBe('map');
       const { result } = await read(await server.fetch(lookup({ name: 'Queenstown' })));
-      expect(result.structuredContent.candidates).toHaveLength(2);
+      expect(JSON.parse(result.content[0].text).candidates).toHaveLength(2);
       expect(get.mock.calls.filter(([url]) => url.endsWith('/index.json'))).toHaveLength(6);
     });
 
@@ -640,7 +739,7 @@ describe('server', () => {
     it('lists the launches near a point, nearest first, and the nearest one beyond an empty radius', async () => {
       vi.stubGlobal('fetch', vi.fn(files));
       const { result } = await read(await handler().fetch(lookup({ lat: 46.65, lon: 7.65, radius_km: 50 })));
-      const near = result.structuredContent;
+      const near = JSON.parse(result.content[0].text);
       expect(near).toMatchObject({ radius_km: 50, launches_in_radius: expect.any(Number), truncated: true, candidates: expect.any(Array) });
       expect(near.launches_in_radius).toBeGreaterThan(8);
       expect(near.candidates).toHaveLength(8);
@@ -667,7 +766,7 @@ describe('server', () => {
     it('keeps 8 named candidates with heights and directions small', async () => {
       vi.stubGlobal('fetch', vi.fn(files));
       const { result } = await read(await handler().fetch(lookup({ name: 'Mont' })));
-      expect(result.structuredContent.candidates).toHaveLength(8);
+      expect(JSON.parse(result.content[0].text).candidates).toHaveLength(8);
       expect(result.content[0].text.length).toBeLessThan(2500);
     });
 
@@ -680,11 +779,12 @@ describe('server', () => {
     });
   });
 
-  it('answers a call with structured content, and a spent allowance as a tool error', async () => {
+  it('answers a call as text without structured content, and a spent allowance as a tool error', async () => {
     const call = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'point', arguments: { ...place, model: 'gfs', date: '2026-10-30', days: 1 } } };
     const { result } = await read(await handler().fetch(rpc(call)));
     expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
-    expect(result.structuredContent.days[0].kind).toBe('map');
+    expect(result.structuredContent).toBeUndefined();
+    expect(JSON.parse(result.content[0].text).days[0].kind).toBe('map');
     const refused = await read(await handler(true).fetch(rpc(call)));
     expect(refused.result).toMatchObject({ isError: true, content: [{ text: 'allowance used up' }] });
   });
@@ -693,7 +793,7 @@ describe('server', () => {
     const call = { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'point', arguments: { ...place, model: 'gfs', date: '2026-10-30', days: 7, detail: 'hours' } } };
     const { result } = await read(await handler().fetch(rpc(call)));
     // Bounded per listed hour, so summer days with more hourly-map days stay in proportion.
-    const hours = result.structuredContent.days.reduce((sum: number, day: { hours?: unknown[] }) => sum + (day.hours?.length ?? 0), 0);
+    const hours = JSON.parse(result.content[0].text).days.reduce((sum: number, day: { hours?: unknown[] }) => sum + (day.hours?.length ?? 0), 0);
     expect(result.content[0].text.length / hours).toBeLessThan(650);
     expect(result.content[0].text).not.toContain('null');
   });

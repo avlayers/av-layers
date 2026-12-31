@@ -1,6 +1,8 @@
+import { getProduct } from '@av/contracts/models';
 import { SPLIT_PRODUCT } from '~tests/model-fixtures.js';
 import { splitSource } from './source.js';
 const profile = splitSource(SPLIT_PRODUCT);
+const hrdps = splitSource(getProduct('hrdps')!);
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { admitSplitGribRun, candidateSplitGribCycles, discoverSplitGribRun, splitGribRunSentinelUrls } from './discover.js';
 import { splitGribFieldUrl } from './fields.js';
@@ -176,5 +178,52 @@ describe('pinned Split GRIB admission', () => {
   it('stops waiting when cancelled', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status: 404 }));
     await expect(admitSplitGribRun(profile, cycles[0]!, { fetchImpl, signal: AbortSignal.abort(new Error('Cancelled')) })).rejects.toThrow('Cancelled');
+  });
+  it('fails in under 4 min and names both hosts when no host answers', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const hrdpsCycle = candidateSplitGribCycles(hrdps, now)[0]!;
+    const connectError = () => new TypeError('fetch failed', { cause: Object.assign(new Error('connect timed out'), { code: 'UND_ERR_CONNECT_TIMEOUT' }) });
+    const fetchImpl = vi.fn<typeof fetch>(async () => { throw connectError(); });
+    const started = Date.now();
+    let elapsedMs = -1;
+    const pending = admitSplitGribRun(hrdps, hrdpsCycle, { fetchImpl }).catch(error => { elapsedMs = Date.now() - started; return error; });
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    const error = await pending;
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toMatch(/this machine cannot reach/);
+    expect(error.message).toContain('dd.weather.gc.ca');
+    expect(error.message).toContain('hpfx.collab.science.gc.ca');
+    expect(elapsedMs).toBeGreaterThanOrEqual(0);
+    expect(elapsedMs).toBeLessThan(4 * 60_000);
+    const hosts = new Set(fetchImpl.mock.calls.map(([input]) => new URL(String(input)).hostname));
+    expect(hosts).toEqual(new Set(['dd.weather.gc.ca', 'hpfx.collab.science.gc.ca']));
+  });
+  it('admits a cycle from the mirror when the primary is unreachable', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const hrdpsCycle = candidateSplitGribCycles(hrdps, now)[0]!;
+    const fetchImpl = vi.fn<typeof fetch>(async input => {
+      if (new URL(String(input)).hostname === 'dd.weather.gc.ca') {
+        throw new TypeError('fetch failed', { cause: Object.assign(new Error('connect timed out'), { code: 'UND_ERR_CONNECT_TIMEOUT' }) });
+      }
+      return new Response(null, { status: 206 });
+    });
+    const pending = admitSplitGribRun(hrdps, hrdpsCycle, { fetchImpl });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(pending).resolves.toBe(hrdpsCycle);
+    const hosts = new Set(fetchImpl.mock.calls.map(([input]) => new URL(String(input)).hostname));
+    expect(hosts).toEqual(new Set(['dd.weather.gc.ca', 'hpfx.collab.science.gc.ca']));
+  });
+  it('keeps the 40 min wait when the host answers with HTTP 503', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status: 503 }));
+    let settled = false;
+    const pending = admitSplitGribRun(profile, cycles[0]!, { fetchImpl }).catch(error => { settled = true; return error; });
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(36 * 60_000);
+    expect(String(await pending)).toMatch(/incomplete after 40 min/);
   });
 });

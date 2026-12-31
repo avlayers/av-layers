@@ -1,7 +1,5 @@
 /** Commands that open and close full pages. */
-import { closePage, openPage, showMap } from '../core/navigation.ts';
-import { define, named } from '../core/run.ts';
-import { FULL_PAGES } from '../core/state.ts';
+import { closePage, define, FULL_PAGES, named, openPage, showMap } from '@av/state';
 
 define({
   show: name => openPage(named(FULL_PAGES, name)),

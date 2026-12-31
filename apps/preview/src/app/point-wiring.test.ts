@@ -3,11 +3,20 @@ import { PointSeriesController, type PinnedBuild, type PointSeries, type PointSe
 import { fixtureBuild } from '~tests/forecast-fixture';
 
 const easePointIntoClearView = vi.hoisted(() => vi.fn(() => false));
+const lazyState = vi.hoisted(() => ({ failOnce: false }));
 vi.mock('@av/windgram', () => ({
   renderPointWindgram: () => () => {},
   disposePointWindgram: () => {}
 }));
-vi.mock('../features/lazy', async () => ({ createPointSession: (await import('../features/point/point-session')).createPointSession }));
+vi.mock('../features/lazy', async () => {
+  const { createPointSession } = await import('../features/point/point-session');
+  return {
+    createPointSession: (...args: Parameters<typeof createPointSession>) => {
+      if (lazyState.failOnce) { lazyState.failOnce = false; throw new Error('chunk unavailable'); }
+      return createPointSession(...args);
+    }
+  };
+});
 vi.mock('../features/point/point-marker', () => ({ createPointMarker: () => ({ show() {}, sync() {}, clear() {} }) }));
 vi.mock('../features/point/point-anchor', () => ({ createPointAnchor: () => ({ show() {}, sync() {}, clear() {} }) }));
 vi.mock('../features/point/point-camera', () => ({ easePointIntoClearView }));
@@ -620,5 +629,178 @@ describe('point wiring history', () => {
     expect(modelWhileLoading).toBe(false);
     deferLoad();
     await pendingOpen;
+  });
+
+  it('shows the unknown airspace box when airspace-query import fails and recovers on syncAirspace()', async () => {
+    vi.resetModules();
+    let importFails = true;
+    const airspaceAt = vi.fn(async () => []);
+    const nearbyAirspaceDistanceM = vi.fn(async () => null);
+    vi.doMock('../features/airspace/airspace-release', () => ({ AIRSPACE_TAG: 'test-tag', AIRSPACE_MIN_ZOOM: 7 }));
+    vi.doMock('../features/airspace/airspace-query', async () => {
+      if (importFails) throw new Error('offline');
+      const { limitsFlight, UNKNOWN_AIRSPACE } = await import('@av/windgram/airspace');
+      return { airspaceAt, nearbyAirspaceDistanceM, limitsFlight, UNKNOWN_AIRSPACE };
+    });
+    try {
+      const [{ createPointWiring: createWiring }, { createPreviewStore: createStore }, { createStartup: startupFactory }] = await Promise.all([
+        import('./point-wiring'),
+        import('../stores/app-store'),
+        import('./startup')
+      ]);
+      const build = fixtureBuild();
+      const frameId = build.manifest.frames[0]!.id;
+      const store = createStore(startupFactory('', null).initial);
+      store.writer.forecast({ build, selectedFrame: frameId });
+      store.writer.intent({ airspaceVisible: true });
+      const loader = (pinned: PinnedBuild): PointSeriesLoader => ({
+        load: (_horizon, _signal, options) => {
+          const payload = { layers: [], frames: pinned.manifest.frames.map(frame => ({ ...frame, layers: {} })) } as unknown as PointSeries;
+          options?.onProgress?.(payload, payload.frames.length, false);
+          return Promise.resolve(payload);
+        },
+        dispose() {}
+      });
+      const series = new PointSeriesController({ pointSeries: loader });
+      const root = { ownerDocument: { activeElement: null }, querySelector: () => null, querySelectorAll: () => [] } as unknown as HTMLElement;
+      const point = createWiring({
+        root, map: {} as never, store, series, build: () => store.view.forecast.value.build, selectedFrame: () => frameId,
+        mapOffsetMinutes: () => 0, displayedFrame: () => frameId, wind: () => null, ensureLive: () => true,
+        timeline: () => null, selectFrameById: () => {}, setViewMode: () => {}, setHorizon: () => {},
+        destroyed: () => false, selectModel: () => {},
+        siteAt: () => ({ site: null, saved: false }),
+        siteChanged: () => {}, pointMoved: () => {}
+      });
+      onTestFinished(() => point.feature.dispose());
+
+      await point.open({ lat: 45.8, lon: 6.2 }, 'card');
+      await vi.waitFor(() => expect(store.view.point.value.airspace?.unknown).toBe(true));
+      expect(store.view.point.value.airspaceNearby).toBe(false);
+
+      importFails = false;
+      point.syncAirspace();
+      await vi.waitFor(() => expect(store.view.point.value.airspace).toBeNull());
+      expect(airspaceAt).toHaveBeenCalledOnce();
+      expect(nearbyAirspaceDistanceM).toHaveBeenCalledOnce();
+    } finally {
+      vi.doUnmock('../features/airspace/airspace-release');
+      vi.doUnmock('../features/airspace/airspace-query');
+    }
+  });
+
+  it('marks airspaceNearby unknown when a neighbouring tile fails and updates to true once it loads', async () => {
+    vi.resetModules();
+    let resolveNearby: ((value: number | null | undefined) => void) | null = null;
+    const airspaceAt = vi.fn(async () => []);
+    const nearbyAirspaceDistanceM = vi.fn<() => Promise<number | null | undefined>>(() => new Promise(resolve => { resolveNearby = resolve; }));
+    vi.doMock('../features/airspace/airspace-release', () => ({ AIRSPACE_TAG: 'test-tag', AIRSPACE_MIN_ZOOM: 7 }));
+    vi.doMock('../features/airspace/airspace-query', async () => {
+      const { limitsFlight, UNKNOWN_AIRSPACE } = await import('@av/windgram/airspace');
+      return { airspaceAt, nearbyAirspaceDistanceM, limitsFlight, UNKNOWN_AIRSPACE };
+    });
+    try {
+      const [{ createPointWiring: createWiring }, { createPreviewStore: createStore }, { createStartup: startupFactory }] = await Promise.all([
+        import('./point-wiring'),
+        import('../stores/app-store'),
+        import('./startup')
+      ]);
+      const build = fixtureBuild();
+      const frameId = build.manifest.frames[0]!.id;
+      const store = createStore(startupFactory('', null).initial);
+      store.writer.forecast({ build, selectedFrame: frameId });
+      store.writer.intent({ airspaceVisible: true });
+      const loader = (pinned: PinnedBuild): PointSeriesLoader => ({
+        load: (_horizon, _signal, options) => {
+          const payload = { layers: [], frames: pinned.manifest.frames.map(frame => ({ ...frame, layers: {} })) } as unknown as PointSeries;
+          options?.onProgress?.(payload, payload.frames.length, false);
+          return Promise.resolve(payload);
+        },
+        dispose() {}
+      });
+      const series = new PointSeriesController({ pointSeries: loader });
+      const root = { ownerDocument: { activeElement: null }, querySelector: () => null, querySelectorAll: () => [] } as unknown as HTMLElement;
+      const point = createWiring({
+        root, map: {} as never, store, series, build: () => store.view.forecast.value.build, selectedFrame: () => frameId,
+        mapOffsetMinutes: () => 0, displayedFrame: () => frameId, wind: () => null, ensureLive: () => true,
+        timeline: () => null, selectFrameById: () => {}, setViewMode: () => {}, setHorizon: () => {},
+        destroyed: () => false, selectModel: () => {},
+        siteAt: () => ({ site: null, saved: false }),
+        siteChanged: () => {}, pointMoved: () => {}
+      });
+      onTestFinished(() => point.feature.dispose());
+
+      await point.open({ lat: 45.8, lon: 6.2 }, 'card');
+      await vi.waitFor(() => expect(resolveNearby).not.toBeNull());
+      // Guardrail: do not show `?` while the first read is still running.
+      expect(store.view.point.value.airspace).toBeNull();
+      expect(store.view.point.value.airspaceNearby).toBeFalsy();
+
+      resolveNearby!(undefined);
+      await vi.waitFor(() => expect(store.view.point.value.airspaceNearby).toBe('unknown'));
+      expect(store.view.point.value.airspace).toBeNull();
+
+      // Neighbouring tile loads on retry (`syncAirspace()`): badge transitions to `true`.
+      nearbyAirspaceDistanceM.mockResolvedValueOnce(2_500);
+      point.syncAirspace();
+      await vi.waitFor(() => expect(store.view.point.value.airspaceNearby).toBe(true));
+
+      // Once known, subsequent syncAirspace() calls do not re-read tiles.
+      point.syncAirspace();
+      expect(airspaceAt).toHaveBeenCalledTimes(2);
+      expect(nearbyAirspaceDistanceM).toHaveBeenCalledTimes(2);
+
+      // Close -> reopen of the same point when nearby airspace is unknown re-reads and recovers on retry.
+      point.close();
+      expect(store.view.point.value.airspaceNearby).toBe(false);
+      nearbyAirspaceDistanceM.mockResolvedValueOnce(undefined);
+      await point.open({ lat: 45.8, lon: 6.2 }, 'card');
+      await vi.waitFor(() => expect(store.view.point.value.airspaceNearby).toBe('unknown'));
+
+      // Switching A -> B (while B is in flight) -> A clears A's stale cache so reopening A re-reads and preserves unknown.
+      let resolveB: ((value: number | null | undefined) => void) | null = null;
+      nearbyAirspaceDistanceM.mockImplementationOnce(() => new Promise(resolve => { resolveB = resolve; }));
+      await point.open({ lat: 45.9, lon: 6.3 }, 'card');
+      await vi.waitFor(() => expect(resolveB).not.toBeNull());
+      expect(store.view.point.value.airspaceNearby).toBe(false);
+
+      nearbyAirspaceDistanceM.mockResolvedValueOnce(undefined);
+      await point.open({ lat: 45.8, lon: 6.2 }, 'card');
+      // B's stale completion is ignored after switching back to A.
+      resolveB!(null);
+      await vi.waitFor(() => expect(store.view.point.value.airspaceNearby).toBe('unknown'));
+
+      // Retrying after A->B->A recovers once the neighbouring tile loads.
+      nearbyAirspaceDistanceM.mockResolvedValueOnce(2_500);
+      point.syncAirspace();
+      await vi.waitFor(() => expect(store.view.point.value.airspaceNearby).toBe(true));
+    } finally {
+      vi.doUnmock('../features/airspace/airspace-release');
+      vi.doUnmock('../features/airspace/airspace-query');
+    }
+  });
+
+  it('shows the retry hint when the lazy point chunk fails to load', async () => {
+    const build = fixtureBuild();
+    const frameId = build.manifest.frames[0]!.id;
+    const store = createPreviewStore(createStartup('', null).initial);
+    store.writer.forecast({ build, selectedFrame: frameId });
+    const series = new PointSeriesController({ pointSeries: () => ({ load: () => Promise.resolve({ layers: [], frames: [] } as unknown as PointSeries), dispose() {} }) });
+    const hint = vi.fn();
+    const root = { ownerDocument: { activeElement: null }, querySelector: () => null, querySelectorAll: () => [] } as unknown as HTMLElement;
+    const point = createPointWiring({
+      root, map: {} as never, store, series, build: () => store.view.forecast.value.build, selectedFrame: () => frameId,
+      mapOffsetMinutes: () => 0, displayedFrame: () => frameId, wind: () => null, ensureLive: () => true,
+      timeline: () => null, selectFrameById: () => {}, setViewMode: () => {}, setHorizon: () => {},
+      destroyed: () => false, selectModel: () => {},
+      siteAt: () => ({ site: null, saved: false }),
+      siteChanged: () => {}, pointMoved: () => {}, hint
+    });
+    onTestFinished(() => point.feature.dispose());
+
+    lazyState.failOnce = true;
+    await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
+
+    expect(hint).toHaveBeenCalledExactlyOnceWith("Couldn't load: try again");
+    expect(store.view.point.value.open).toBe(false);
   });
 });

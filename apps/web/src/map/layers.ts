@@ -2,12 +2,9 @@
 import { XC_MAX_KM } from '@av/feed';
 import { MILE, aloftBounds, launchBounds, signed, strainIn, type Spot, type Verdict } from '@av/pilot';
 import { UNKNOWN, rises, RULES, verdictOf } from '@av/air';
+import { format, heightText, limitsNow, S, type Assessment, type LayerId } from '@av/state';
 import { overLimit, scales, type Scale } from '@av/tokens';
-import type { Assessment } from '../core/assessment.ts';
-import { format, heightText } from '../core/format.ts';
-import { limitsNow } from '../core/limits.ts';
-import { S, type LayerId } from '../core/state.ts';
-import { isSurfaceDark } from '../core/view.ts';
+import { isSurfaceDark } from '../paint/look.ts';
 
 interface LayerInfo {
   readonly name: string;
@@ -152,8 +149,8 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     lows: true,
     scale: () => windColours('gust'),
     unit: () => format().units.wind,
-    step: v => format().wind(v),
-    at: ({ facts }) => textOrNull(facts?.gust, v => format().wind(v))
+    step: v => format().gust(v),
+    at: ({ facts }) => textOrNull(facts?.gust, v => format().gust(v))
   },
   cape: {
     name: 'CAPE',

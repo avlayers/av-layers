@@ -14,7 +14,7 @@ const SKY = 'packages/sky/src/paint/live.ts';
 
 describe('the layers of v2', () => {
   it.each([
-    [MAP, "import { S } from '../core/state.ts';"],
+    [MAP, "import { S } from '@av/state';"],
     [MAP, "import { styles } from './photo.ts';"],
     [MAP, "import { fillQuantities } from '@av/pilot';"],
     ['apps/web/src/register.ts', "import('./share/index.ts');"],
@@ -57,6 +57,8 @@ describe('the packages that any front end can use', () => {
     ['packages/air/src/rules.ts', "import { scales } from '@av/tokens';"],
     ['packages/pilot/src/glide.ts', "import { icons } from '@av/tokens/icons';"],
     ['packages/feed/src/open.ts', "import type { Frame } from '@av/sky';"],
+    ['packages/state/src/state.ts', "import type { LandTheme } from '@av/tokens';"],
+    ['packages/state/src/view.ts', "import type { Stage } from '@av/map';"],
     ['packages/client/src/index.ts', "export { meteogram } from '@av/windgram';"],
     ['packages/radar/src/index.ts', "import { signal } from '@preact/signals';"],
     ['packages/radar/src/index.ts', "import { h } from 'preact';"],
@@ -77,6 +79,18 @@ describe('the packages that any front end can use', () => {
       expect(await problems('packages/map/src/open.ts', code)).toEqual([]);
     }
   );
+
+  it.each(['document.title', 'window.document.body', '(el: HTMLElement) => el.id', '(el: Element) => el.id'])(
+    'of v2 do not touch the page with %s',
+    async code => {
+      expect(await problems('packages/state/src/probe.ts', `export const probe = ${code};`)).toEqual([expect.stringContaining('The page belongs to the app')]);
+      expect(await problems('packages/ui/src/probe.ts', `export const probe = ${code};`)).toEqual([]);
+    }
+  );
+
+  it('of v2 hold no markup', async () => {
+    expect(await problems('packages/state/src/probe.tsx', 'export {};')).toEqual([expect.stringContaining('The page belongs to the app')]);
+  });
 
   it('can find their own files', async () => {
     expect(await problems('packages/feed/src/open.ts', "export const at = new URL('a.json', import.meta.url);")).toEqual([]);

@@ -14,17 +14,25 @@ on:
         type: string
         default: all
         required: true
+      origin:
+        description: Public site origin override (defaults to the environment site)
+        type: string
+        default: ''
+        required: false
 permissions:
   contents: read
+concurrency:
+  group: health-${{ inputs.environment || 'production' }}
+  cancel-in-progress: false
 jobs:
   check:
     if: github.ref == 'refs/heads/main'
-    concurrency:
-      group: health-${{ inputs.environment || 'production' }}
-      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: ${{ inputs.environment || 'production' }}
+    outputs:
+      serving_failed: ${{ steps.health.outputs.serving_failed }}
+      stale_models: ${{ steps.health.outputs.stale_models }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,6 +40,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - name: Check publication, horizon and serving
+        id: health
         env:
           API_BASE_URL: ${{ vars.API_BASE_URL }}
           MODEL: ${{ inputs.model || 'all' }}
@@ -44,3 +53,77 @@ jobs:
           overwrite: true
           path: output/health/
           retention-days: 14
+  # Opens `/` (with `/launches`) and `/v2/` in a browser against the live API. Catches a page that fails to start,
+  # cannot read the API or draws no time bar; leaves WebGL canvas pixels unchecked. Retries once before failing.
+  site:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: ${{ inputs.environment || 'production' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Ensure browser for public site check
+        run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chromium
+      - name: Open the live public site
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          SITE_ORIGIN: ${{ inputs.origin || ((inputs.environment || 'production') == 'production' && 'https://www.windmark.app' || format('https://{0}.pages.dev', vars.PAGES_PROJECT_NAME)) }}
+        run: node --import tsx scripts/check-shell.ts
+  # One open issue per fault in production: `fix(api-ops): production check failing` for a blank public site or dead API,
+  # and `fix(api-ops): forecast model stale` for stale models. Comments while it lasts; closes on the next full green run.
+  alert:
+    needs: [check, site]
+    if: ${{ always() && github.ref == 'refs/heads/main' && (inputs.environment || 'production') == 'production' && !inputs.origin }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CHECK_FAILED: ${{ needs.check.result == 'failure' || needs.check.result == 'cancelled' }}
+      SERVING_FAILED: ${{ needs.check.outputs.serving_failed }}
+      STALE_MODELS: ${{ needs.check.outputs.stale_models }}
+      SITE_FAILED: ${{ needs.site.result == 'failure' || needs.site.result == 'cancelled' }}
+      SITE_OK: ${{ needs.site.result == 'success' }}
+      FULL_CHECK: ${{ (inputs.model || 'all') == 'all' }}
+      ACTOR: ${{ github.actor }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Open, update or close the health issues
+        run: |
+          OPEN_ISSUES=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" || echo '[]')
+          export OPEN_ISSUES
+          serving_fault=
+          if [ "$SERVING_FAILED" = true ] || { [ "$CHECK_FAILED" = true ] && [ "$SERVING_FAILED" != false ]; }; then
+            serving_fault=true
+          fi
+          prod_fault=
+          if [ "$SITE_FAILED" = true ] && [ -n "$serving_fault" ]; then
+            prod_fault="Public site and API serving check failed or was stopped: $RUN_URL"
+          elif [ "$SITE_FAILED" = true ]; then
+            prod_fault="Public site check failed or was stopped: $RUN_URL"
+          elif [ -n "$serving_fault" ]; then
+            prod_fault="API serving check failed or was stopped: $RUN_URL"
+          fi
+          prod_ok=false
+          if [ "$FULL_CHECK" = true ] && [ "$SITE_OK" = true ] && [ "$SERVING_FAILED" = false ]; then
+            prod_ok=true
+          fi
+          bash scripts/track-issue.sh 'fix(api-ops): production check failing' "$prod_fault" "$prod_ok" "Production check passed: $RUN_URL" 'Closes on the next green check.'
+
+          stale_fault=
+          [ -n "$STALE_MODELS" ] && stale_fault="Stale forecast models ($STALE_MODELS): $RUN_URL"
+          stale_ok=false
+          if [ "$FULL_CHECK" = true ] && [ -z "$STALE_MODELS" ] && [ "$SERVING_FAILED" = false ]; then
+            stale_ok=true
+          fi
+          bash scripts/track-issue.sh 'fix(api-ops): forecast model stale' "$stale_fault" "$stale_ok" "All production models are current: $RUN_URL" 'Closes on the next green check.'

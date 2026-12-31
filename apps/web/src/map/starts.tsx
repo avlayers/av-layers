@@ -1,7 +1,7 @@
 /** The buttons that start a glide or a route: from the map, or at the open place. */
+import { openPlace, positionNow, S } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Fab } from '@av/ui';
-import { openPlace, positionNow, S } from '../core/state.ts';
 import { offerBelow } from './tools.ts';
 
 interface ToolProps {

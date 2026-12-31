@@ -1,7 +1,7 @@
 /** Wind as bars beside a limit. Gusts are the lighter upper part. */
 import { isWarning, type Verdict } from '@av/pilot';
 import { rect } from '@av/sky/svg';
-import type { Assessment } from '../../core/assessment.ts';
+import type { Assessment } from '@av/state';
 import { limitLine, windScale } from '../../paint/chart.ts';
 import { middleOf, unknownHours, type Day, type Row } from './row.ts';
 import type { Value } from './value.ts';

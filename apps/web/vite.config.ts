@@ -1,8 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import { preact } from '@preact/preset-vite';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { webAnalytics } from '../../scripts/analytics.js';
 import { browserBundleBudget } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
+import { bundledNotices } from '../../scripts/licenses.js';
 
 /** The oldest supported browsers, the same as for v1. src/main.ts checks for them. */
 const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
@@ -71,11 +73,12 @@ export default defineConfig(({ command, mode }) => ({
     preact(),
     fixedMetrics(fileURLToPath(new URL('../../packages/tokens/tokens.css', import.meta.url))),
     preloadFirstLook(loadEnv(mode, process.cwd(), 'AV_API_BASE')['AV_API_BASE']),
+    webAnalytics(),
     /* slightly above the current size: enough for a fix, too little for another library */
     browserBundleBudget({
-      entry: 101_500,
-      firstForecast: 523_500,
-      lazy: 175_500,
+      entry: 102_300,
+      firstForecast: 533_100,
+      lazy: 183_500,
       features: [
         {
           entries: [
@@ -84,7 +87,7 @@ export default defineConfig(({ command, mode }) => ({
             /\/apps\/web\/src\/route\/XcFinder\.tsx$/
           ],
           label: 'XC reach',
-          limit: 11_800
+          limit: 12_100
         },
         {
           entries: [/\/packages\/route3d\/src\/index\.ts$/],
@@ -95,7 +98,8 @@ export default defineConfig(({ command, mode }) => ({
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),
       worker: { file: MAP_WORKER, limit: 150_000 },
       css: { entry: 18_300, firstForecast: 18_300, lazy: 2_100 }
-    })
+    }),
+    bundledNotices({ fileName: 'v2/THIRD_PARTY_NOTICES.txt' })
   ],
   envPrefix: ['VITE_', 'AV_API_BASE'],
   publicDir: command === 'serve' ? SHARED_FILES : false,

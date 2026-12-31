@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { blank, type Reading } from '@av/feed';
 import { HOLD_MS } from '@av/map';
-import { S } from '../src/core/state.ts';
+import { S } from '@av/state';
 import { changed, DESKTOP, find, go, NOON, open, pass, PHONE, resize, settle, textOf, use } from './app.ts';
 import { fillScreen, finger, pointer } from './hand.ts';
 

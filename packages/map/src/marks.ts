@@ -29,13 +29,15 @@ export interface PlacedMark {
   readonly id: string;
   readonly x: number;
   readonly y: number;
-  /** `point` marks a launch without a forecast. */
-  readonly form: 'full' | 'value' | 'dot' | 'point';
+  /** `point` marks a launch without a forecast; `small` is drawn on a canvas where there is no room for a button. */
+  readonly form: 'full' | 'value' | 'dot' | 'point' | 'small';
   readonly label: LabelPlace | null;
 }
 interface MarkStyle {
   /** At small scales every mark is a dot. */
   readonly isFar: boolean;
+  /** Most marks with a button; any further ones are `small`. */
+  readonly max?: number;
   /** Width of a text, px. */
   measure(text: string, kind: 'name' | 'note' | 'value'): number;
 }
@@ -55,16 +57,17 @@ export function placeMarks(
   requests: readonly MarkRequest[],
   size: Size,
   room: Room,
-  { isFar, measure }: MarkStyle
+  { isFar, max, measure }: MarkStyle
 ): PlacedMark[] {
   const [edge, floor] = edges(size);
   type Place = Omit<PlacedMark, 'id' | 'x' | 'y'>;
-  const dot = ({ x, y }: MarkRequest, form: 'dot' | 'point' = 'dot'): Place | null => {
-    if (!room.free(square(x, y, DOT))) return null;
+  const small: Place = { form: 'small', label: null };
+  const dot = ({ x, y }: MarkRequest, form: 'dot' | 'point' = 'dot'): Place => {
+    if (!room.free(square(x, y, DOT))) return small;
     room.take(square(x, y, DOT + 2));
     return { form, label: null };
   };
-  const value = (wish: MarkRequest, words: string): Place | null => {
+  const value = (wish: MarkRequest, words: string): Place => {
     const { x, y } = wish;
     const half = (measure(words, 'value') + 32) / 2;
     const box: Rect = [x - half, y - VALUE, x + half, y + VALUE];
@@ -73,7 +76,7 @@ export function placeMarks(
     room.take(box);
     return { form: 'value', label: null };
   };
-  const full = (wish: MarkRequest): Place | null => {
+  const full = (wish: MarkRequest): Place => {
     const { x, y, name, note, chosen, named } = wish;
     if (!chosen && (isFar || !room.free(square(x, y, FULL)))) return dot(wish);
     room.take(square(x, y, FULL));
@@ -84,17 +87,27 @@ export function placeMarks(
     const side = x > edge / 2 ? 'left' : 'right';
     return { form: 'full', label: { side, from: BESIDE_RING, max: Math.max(x, edge - x) - BESIDE_RING - 6 } };
   };
-  const place = (wish: MarkRequest): Place | null => {
+  const choose = (wish: MarkRequest): Place => {
     if (wish.chosen) return full(wish);
     if (wish.blank) return dot(wish, 'point');
     return wish.value ? value(wish, wish.value) : full(wish);
   };
+  let buttons = 0;
+  const place = (wish: MarkRequest): Place => {
+    if (!wish.chosen && max !== undefined && buttons >= max) return small;
+    const at = choose(wish);
+    if (at.form !== 'small') buttons++;
+    return at;
+  };
   const placed = requests
     .toSorted(by(({ chosen }) => (chosen ? 0 : 1)))
-    .flatMap((wish): (PlacedMark & { readonly wish: MarkRequest })[] => {
-      const at = place(wish);
-      return at ? [{ id: wish.id, x: wish.x, y: wish.y, ...at, wish }] : [];
-    });
+    .map((wish): PlacedMark & { readonly wish: MarkRequest } => ({
+      id: wish.id,
+      x: wish.x,
+      y: wish.y,
+      ...place(wish),
+      wish
+    }));
   /* names below a value come after all marks */
   const fitsBelow = ({ x, y, name }: MarkRequest): boolean => {
     const half = (measure(name, 'name') + 6) / 2;

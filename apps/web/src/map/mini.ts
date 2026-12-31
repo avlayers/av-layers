@@ -5,8 +5,8 @@ import { boxOf, metresPerUnit, type Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { Cache } from '@av/air/cache';
 import { circle, path, placed, rect } from '@av/sky/svg';
+import { feed } from '@av/state';
 import { land as lands, plainLand } from '@av/tokens';
-import { feed } from '../core/feed.ts';
 
 /** Width of a sample of the ground, px. */
 const CELL_PX = 2;

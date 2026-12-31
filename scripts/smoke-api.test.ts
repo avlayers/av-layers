@@ -3,7 +3,7 @@ import { DEFAULT_PRODUCT, PRODUCTS } from '@av/contracts/models';
 import { createWholeDomainDescriptors, estimateProfileResponseBytes, layerSurface, MAX_POINT_RESPONSE_BYTES, type ManifestV5, type ProfileResponse } from '@av/contracts';
 import { ApiClient, type PinnedBuild } from '@av/client';
 import { fixtureBuild, fixtureManifestV5, rasterFreeManifest } from '~tests/forecast-fixture.js';
-import { apiHealth, availableModels, ServingSlow, verifyApiDeployment, verifyMcpDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
+import { apiHealth, availableModels, ServingSlow, verifyApiDeployment, verifyMcpDeployment, verifyPublishedForecast, probeApi, probeMcp, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
 import { UNREADABLE_MAP_DATA } from '../apps/api/src/problem.js';
 
 afterEach(() => { vi.useRealTimers(); });
@@ -563,7 +563,7 @@ describe('raster-free publication smoke checks', () => {
 });
 
 describe('MCP deployment', () => {
-  const town = { content: [], structuredContent: { candidates: [{ name: 'Queenstown', kind: 'town' }] } };
+  const town = { content: [{ type: 'text', text: JSON.stringify({ candidates: [{ name: 'Queenstown', kind: 'town' }] }) }] };
   const fake = (point: object, deploymentId = 'rev', lookup: object = town, find: object = { content: [] }) => vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     if (String(input).endsWith('/healthz')) return Response.json({ ok: true, deploymentId });
     const { method, params } = JSON.parse(String(init?.body)) as { method: string; params: { name: string } };
@@ -573,15 +573,31 @@ describe('MCP deployment', () => {
   });
   const check = (fetchImpl: typeof fetch) => verifyMcpDeployment({ origin: 'https://mcp.test', expectedDeploymentId: 'rev', fetchImpl, retries: 0 });
 
-  it('passes a deploy that lists its tools and reads a forecast, or has spent its allowance', async () => {
-    await check(fake({ content: [{ type: 'text', text: '{}' }] }));
-    await check(fake({ isError: true, content: [{ type: 'text', text: "Today's free AV Layers assistant allowance is used up" }] }));
+  it('passes a deploy that lists its tools and reads a forecast, or warns when its allowance is spent', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await check(fake({ content: [{ type: 'text', text: '{}' }] }));
+      expect(warn).not.toHaveBeenCalled();
+      await check(fake({ isError: true, content: [{ type: 'text', text: "Today's free AV Layers assistant allowance is used up" }] }));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('free AV Layers assistant allowance'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('probes MCP /healthz and point, failing when the allowance is spent', async () => {
+    await probeMcp({ origin: 'https://mcp.test', fetchImpl: fake({ content: [{ type: 'text', text: '{}' }] }), retries: 0 });
+    await expect(probeMcp({
+      origin: 'https://mcp.test',
+      fetchImpl: fake({ isError: true, content: [{ type: 'text', text: "Today's free AV Layers assistant allowance is used up" }] }),
+      retries: 0
+    })).rejects.toThrow('allowance-spent:');
   });
 
   it('rejects a listed resolver that cannot read the catalogue or misses the town', async () => {
     const probe = (lookup: object) => check(fake({ content: [] }, 'rev', lookup));
     await expect(probe({ isError: true, content: [{ text: 'catalogue unavailable' }] })).rejects.toThrow('resolve failed');
-    await expect(probe({ content: [], structuredContent: { candidates: [] } })).rejects.toThrow('resolve missed Queenstown');
+    await expect(probe({ content: [{ type: 'text', text: JSON.stringify({ candidates: [] }) }] })).rejects.toThrow('resolve missed Queenstown');
   });
 
   it('rejects a listed ranking that fails', async () => {

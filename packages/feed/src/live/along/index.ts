@@ -52,8 +52,8 @@ interface AlongOptions {
   readonly clockOf: (place: LatLon) => Clock;
 }
 export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
-  /** Results by line. The same result is returned while all answers behind it are unchanged. */
-  const results = new Cache<string, Reading<Along>>(8);
+  /** Results by line, more than the XC finder lists. The same result is returned while all answers behind it are unchanged. */
+  const results = new Cache<string, Reading<Along>>(16);
   const hoursOn = (place: LatLon, ms: number): readonly number[] => {
     const clock = clockOf(place);
     const [first, last] = FLYING_HOURS;
@@ -63,7 +63,7 @@ export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
    * `first` is the current moment. Its day is loaded first, from one run. Cells between the profiles are loaded only for this day; on other
    * days they count as not checked.
    */
-  function along(points: readonly Pos[], choice: Choice, first: number): Reading<Along> {
+  function along(points: readonly Pos[], choice: Choice, first: number, onlyDay = false): Reading<Along> {
     if (points.length < 2) return blank('outside');
     const start = latLon(points[0]!);
     const chain = runs.chain(start, choice);
@@ -75,11 +75,11 @@ export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
     const isOpen = (answer: Reading<LiveWeek>): boolean =>
       answer.state === 'ready' ? hours.some(ms => answer.value.at(ms) === undefined) : answer.state === 'loading';
     if (today.some(isOpen)) return LOADING;
-    const answers = stops.map(at => weeks.week(latLon(at), choice, first));
+    const answers = onlyDay ? today : stops.map(at => weeks.week(latLon(at), choice, first));
     const missing = worstLack(answers.map(lackOf));
     if (missing && !answers.some(({ state }) => state === 'ready')) return missing;
 
-    const repeat = (): unknown => along(points, choice, first);
+    const repeat = (): unknown => along(points, choice, first, onlyDay);
     const inUse = new Set(answers.flatMap(answer => hours.flatMap(ms => valueOf(answer)?.run(ms) ?? [])));
     const cells = new Map([...inUse].map(run => [run, packs(run.build, points, hours, repeat)]));
     const lack = worstLack([missing, ...[...cells.values()].map(one => one.lack)]);
@@ -88,7 +88,7 @@ export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
       const places = answers.map((answer, i): Stop => ({ at: stops[i]!, week: valueOf(answer) }));
       return ready({ at: readerOf(places, cells) }, lack);
     };
-    return results.of(`${points.join(';')}|${hours[0]}`, make, behind);
+    return results.of(`${points.join(';')}|${hours[0]}|${onlyDay}`, make, behind);
   }
   return along;
 }

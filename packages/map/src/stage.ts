@@ -2,7 +2,7 @@
  * The map on the screen: land, transparent canvases over it, a camera, and touch and mouse input. A change requests a frame, and the host
  * draws on the canvases.
  */
-import type { Pos } from '@av/pilot';
+import type { Pos, View } from '@av/pilot';
 import { clamp } from '@av/air/math';
 import { durations, type LandTheme } from '@av/tokens';
 import {
@@ -14,8 +14,7 @@ import {
   WHOLE_WORLD,
   zoomAt,
   type Range,
-  type Size,
-  type View
+  type Size
 } from './camera.ts';
 import { Gestures, type Drag, type Point } from './gestures.ts';
 import type { Name } from './names.ts';

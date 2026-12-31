@@ -6,9 +6,9 @@ import { RIDGE } from '@av/feed';
 import { ALOFT, CLEARANCE, FAR_OVER, HARD_LIMITS, OFF_SECTOR, SIGHT, type Reason } from '@av/pilot';
 import { BASE_ERROR, CHECKED, WORDS, type shapes, type Topic } from '@av/sky';
 import { RULES as R } from '@av/air';
+import { MIN_CHANGE } from '@av/state';
 import { slopeLines } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
-import { MIN_CHANGE } from '../core/trend.ts';
 import type { Colour } from '../map/layers.ts';
 import type { View } from './skies/paint.ts';
 
@@ -147,7 +147,7 @@ export const CALLS = {
     `Far over limit, rain, cloud, lee, thunderstorm within {distance ${R.stormNear}}`,
     `Far over limit: by ${Math.round((FAR_OVER - 1) * 100)}%, or over it and above {wind ${HARD_LIMITS.wind}}, gusts {wind ${HARD_LIMITS.gust}}`
   ],
-  soft: ['Some data missing, or day 4 and later', 'Also with an estimated launch sector'],
+  soft: ['Approximate forecast, missing data, or day 4 and later', 'Also with an estimated launch sector'],
   unknown: ['No forecast for this location or time, or no signal']
 } as const satisfies Record<string, Entry>;
 /** The warnings of a launch, whose signs are also above the hours. */
@@ -297,6 +297,7 @@ export const HATCHED: Entry = ['No data, or wind altitude below the ground'];
 export const XC_HAZARD: Entry = ['XC hazard: strong wind, gusts, rain, storm or low cloud'];
 export const MEETING: Entry = ['Winds meet near the ground: rising air', 'Not with GFS'];
 export const WIND = {
+  speeds: 'Wind speed at each barb',
   numbers: 'Value at that point',
   peaks: 'Maximum and minimum in view'
 } as const;

@@ -1,29 +1,50 @@
 /** Airspace seen from the side: which parts of a line are in a zone, and the edges of the zone above them. */
 import type { Airspace } from '@av/feed';
-import { isRestrictive, isUnder, limitsOver, meetsGround, type Heights, type Pos, type Spot } from '@av/pilot';
+import {
+  isRestrictive,
+  isUnder,
+  limitsOver,
+  meetsGround,
+  type Bound,
+  type Heights,
+  type Pos,
+  type Spot
+} from '@av/pilot';
 import { clamp, f, minBy } from '@av/air/math';
 import { group, path, rect, widthOf, words } from '@av/sky/svg';
-import { format, isAbove } from '../core/format.ts';
+import { format, isAbove, placeText, type Command } from '@av/state';
 
+/** A limit as on aviation charts. */
+export const limitText = ({ level }: Pick<Bound, 'level'>, metres: number): string =>
+  level === undefined ? format().height(metres) : `FL ${level}`;
 /**
- * Class and height of a zone, always above the sea as on charts and instruments: `D to 2900` from the ground up, `D 2900` for its floor. In the
- * pictures of a place with heights above it `D 2900 MSL`.
+ * Class and limit of a zone as on charts: `D to 2900` from the ground up, `D 2900` for its floor, `D FL 125` for a flight level.
+ * Heights in pictures above a launch carry `MSL` (`D 2900 MSL`); flight levels stand on their own.
  */
 export function zoneWords(
-  { cls }: Pick<Airspace, 'cls'>,
+  { cls, floor, ceiling }: Pick<Airspace, 'cls'> & Partial<Pick<Airspace, 'floor' | 'ceiling'>>,
   [low, high]: Heights,
   isOnGround: boolean,
   spot: Spot | null = null
 ): string {
-  const { height } = format();
-  const limit = isOnGround ? `to ${height(high)}` : height(low);
-  return [cls, limit, spot && isAbove(spot) ? 'MSL' : ''].filter(Boolean).join(' ');
+  const bound = isOnGround ? ceiling : floor;
+  const height = limitText(bound ?? {}, isOnGround ? high : low);
+  const limit = isOnGround ? `to ${height}` : height;
+  const unit = spot && isAbove(spot) && bound?.level === undefined ? 'MSL' : '';
+  return [cls, limit, unit].filter(Boolean).join(' ');
 }
 /** The label of a zone in a drawing. A tap opens its vertical section. */
-export function zoneChip({ id, name }: Airspace, [low, high]: Heights, isOnGround: boolean, art: string): string {
-  const { altitude } = format();
-  const reach = isOnGround ? `GND–${altitude(high)}` : `from ${altitude(low)}`;
-  return group('zone-chip tap', art, { act: `zone:${id}`, hold: `${name}, ${reach} MSL` });
+export function zoneChip(
+  { id, name, floor, ceiling }: Airspace,
+  [low, high]: Heights,
+  isOnGround: boolean,
+  art: string
+): string {
+  const bound = isOnGround ? ceiling : floor;
+  const metres = isOnGround ? high : low;
+  const at = bound.level === undefined ? `${format().altitude(metres)} MSL` : limitText(bound, metres);
+  const reach = isOnGround ? `GND–${at}` : `from ${at}`;
+  return group('zone-chip tap', art, { act: `zone:${id}`, hold: `${name}, ${reach}` });
 }
 /** The limits of a zone in a picture of a launch. One that starts at the ground includes the lower ground below the launch. */
 export function limitsAround(zone: Airspace, { alt }: Spot): Heights {
@@ -128,7 +149,7 @@ function nameAt({ zone, piece, text, wide }: Cut, middle: number, bottom: number
   const look = { size: 'xs', anchor: 'middle', zone: zone.kind } as const;
   const box = { x: middle - wide / 2, y: bottom - TOUCH, width: wide, height: TOUCH };
   const base = bottom - TEXT.high + TEXT.base;
-  const act = `zone:${zone.id};${middleOf(piece).at.join()}`;
+  const act: Command = `zone:${zone.id};${placeText(middleOf(piece).at)}`;
   return {
     art: group('tap', rect('touch', box) + words('airspace-name', middle, base, text, look), { act, hold: zone.name }),
     left: middle - wide / 2,

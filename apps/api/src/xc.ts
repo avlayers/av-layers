@@ -12,7 +12,7 @@ const notReady = (): never => fail(404, 'xc-not-ready', 'This run has no XC file
 
 /**
  * Serves one tile (`0/0/0` domain overview or `5/{x}/{y}` detail tile) of `xc/v1/{model}/{buildId}.bin` as stored:
- * `404 xc-not-ready` before the post-publish file lands, `404 no-xc` outside the model's covered detail tiles.
+ * `404 xc-not-ready` while the file is missing, `404 no-xc` outside the model's covered detail tiles.
  */
 export async function xcTile(
   bucket: R2Bucket,

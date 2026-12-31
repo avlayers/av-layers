@@ -3,7 +3,7 @@
  * model that the page of a launch shows. The winds are averages of the cells around it.
  */
 import type { LayerId } from '@av/contracts/layers';
-import { PRECIP_STORM_MASK, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
+import { PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, WIND_HEIGHTS } from '@av/contracts/wind-data';
 import type { Box } from '@av/pilot';
 import { RULES, type Hour, type Level, type Storm } from '@av/air';
 import { Cache } from '@av/air/cache';
@@ -19,13 +19,13 @@ import type { Hold } from './retained.ts';
 import type { MapFrame, MapSource, MapView, Optional } from './source.ts';
 import { loadLift, type LiftAt } from './thermals.ts';
 import { bits, converted, numbers, type LayerTiles, type Reader } from './tiles.ts';
-import { COLUMN_HEIGHTS, windsFrom, type Winds, type WindsAt } from './winds.ts';
+import { windsFrom, type Winds, type WindsAt } from './winds.ts';
 
 /** The hour at any place of a view: null outside of the forecast, undefined while a part of it is loading. */
 type HourAt = (place: Standing) => Hour | null | undefined;
 
 /** Heights of the wind for the air at a launch, m above the ground of the tiles. */
-const HEIGHTS = COLUMN_HEIGHTS.slice(0, -1);
+const HEIGHTS = WIND_HEIGHTS.slice(0, -1);
 
 /** The values of the tiles at a place. */
 export interface Readers {
@@ -67,7 +67,7 @@ export function hourAt(
   const lift = read.lift(lat, lon);
   return {
     ...when,
-    rough: null,
+    rough: 'nearby',
     ground,
     pressure: null,
     temp: null,

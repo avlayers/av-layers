@@ -3,6 +3,7 @@ import { render } from 'preact';
 import { renderToString } from 'preact-render-to-string';
 import { describe, expect, it, vi } from 'vitest';
 import type { PinnedBuild } from '@av/client';
+import { xcDayOf } from '@av/client/xc-sample';
 import {
   encodeXcKm,
   XC_CELL_COVERED,
@@ -64,20 +65,19 @@ describe('V1 XC reach solar-day framing & unmapped outlook safety', () => {
 
   it('evaluates per-15° local solar day across multi-zone viewports and flags truncated days before local noon as unavailable', () => {
     const prep = prepareXcTile(tile, build);
-    // At 09:00 UTC Jul 16:
-    // - West coast (-120°, UTC-8) is 01:00 local (< 03:00 rollover -> still Jul 15 solar day, which has midday frame f001 -> covered & valid!)
-    const west = evalXcTileAt(prep, 40, -120, 'f003', Date.parse('2026-07-16T09:00:00Z'), 'open', 'day', 'pg-sport', false);
-    expect(west.status).toBe('valid');
-    expect(west.km).toBe(120);
-
-    // - East coast (-75°, UTC-5) is 04:00 local (>= 03:00 rollover -> Jul 16 solar day, whose run ends at 04:00 local before 12:00 -> unavailable!)
-    const east = evalXcTileAt(prep, 40, -75, 'f003', Date.parse('2026-07-16T09:00:00Z'), 'open', 'day', 'pg-sport', false);
-    expect(east.status).toBe('unavailable');
+    const read = (lon: number, date: string, zone: string) =>
+      evalXcTileAt(prep, 40, lon, 'f003', xcDayOf(date, zone), 'open', 'pg-sport', false);
+    // 15 July in the west runs to 11:00 UTC on the 16th, whichever clock chose it.
+    for (const zone of ['America/Los_Angeles', 'Europe/Paris', 'Asia/Tokyo']) {
+      expect(read(-120, '2026-07-15', zone)).toMatchObject({ status: 'valid', km: 120 });
+      // The run ends at 04:00 solar on 16 July in the east.
+      expect(read(-75, '2026-07-16', zone).status).toBe('unavailable');
+    }
   });
 
   it('returns unavailable in From-hour mode on unmapped Days 4–7 outlook frames absent from tile.frames', () => {
     const prep = prepareXcTile(tile, build);
-    const outlook = evalXcTileAt(prep, 40, -120, 'f120-outlook', Date.parse('2026-07-19T18:00:00Z'), 'open', 'hour', 'pg-sport', false);
+    const outlook = evalXcTileAt(prep, 40, -120, 'f120-outlook', null, 'open', 'pg-sport', false);
     expect(outlook.status).toBe('unavailable');
   });
 });

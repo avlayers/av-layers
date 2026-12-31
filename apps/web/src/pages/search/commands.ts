@@ -2,9 +2,7 @@
 import { valueOf } from '@av/feed';
 import { GROUND_CELL, latLon, squareAround, xy, type LatLon, type Pos } from '@av/pilot';
 import { minBy } from '@av/air/math';
-import { feed } from '../../core/feed.ts';
-import { act, define } from '../../core/run.ts';
-import { S } from '../../core/state.ts';
+import { act, define, feed, S } from '@av/state';
 import { flyTo } from '../../map/camera.ts';
 import { locate } from '../../places/locate.ts';
 import { PLACE_SCALE, requestPlace } from '../../places/open.ts';
