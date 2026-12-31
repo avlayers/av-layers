@@ -8,8 +8,10 @@ import type { Route3DGroundOverlay, Route3DImagery } from './contract.ts';
 const DEM_Z_MAX = 11;
 /** Decoded height tiles kept across views and reopenings, 512 KB each. */
 const HEIGHTS_KEPT = 48;
-/** Screen size, CSS px, past which a node splits into four. Imagery tiles are 256 px, so near tiles stretch to at most 2×. */
-const SPLIT_PX = 512;
+/** Deepest node, for its imagery alone: about 0.8 m a pixel in the Alps. */
+const IMAGERY_Z_MAX = 17;
+/** Nodes to here cover the view; deeper ones sharpen it. */
+const COVER_Z = 12;
 /** A failed tile is asked for again after this long, ms. */
 const RETRY_MS = 15_000;
 
@@ -126,6 +128,8 @@ interface QuadtreeTerrainOptions {
   readonly heightTiles: string;
   readonly imagery?: Route3DImagery | null;
   readonly maxAnisotropy?: number;
+  /** Screen size past which a 256 px tile splits into four, CSS px. */
+  readonly splitPx: number;
   readonly fallbackElevationAt?: ((lat: number, lon: number) => number | null) | null;
   readonly onTileReady?: () => void;
 }
@@ -179,11 +183,13 @@ export class QuadtreeTerrain {
   private readonly imagery: Route3DImagery | null;
   private readonly satTextures = new Map<string, SharedTexture>();
   private readonly maxAnisotropy: number;
+  private readonly splitPx: number;
   private readonly fallbackElev: ((lat: number, lon: number) => number | null) | null;
   private readonly onTileReady: (() => void) | null;
   private readonly online: boolean;
   private readonly roots: QuadNode[] = [];
   private readonly abortCtrl = new AbortController();
+  private readonly retries = new Set<ReturnType<typeof setTimeout>>();
 
   // Spatial-locality DEM tile cache (O(1) fast path for consecutive elevation queries!)
   private lastDemZ = -1;
@@ -201,6 +207,11 @@ export class QuadtreeTerrain {
   private frameIdx = 0;
   private pxPerRadian = 900;
   private inFlight = 0;
+  private coverInFlight = 0;
+  /** A tile that covers the view has landed since the last walk, which may ask for more. */
+  private isCoverNew = true;
+  /** The coarsest height tiles, held here so ground heights stay known however far the camera has flown. */
+  private readonly rootHeights = new Map<string, DecodedDemTile>();
   private readonly maxConcurrentLoads = 24;
   private useTopo: boolean;
   private disposed = false;
@@ -223,6 +234,7 @@ export class QuadtreeTerrain {
     this.demTemplate = opts.heightTiles;
     this.imagery = this.online ? (opts.imagery ?? null) : null;
     this.maxAnisotropy = Math.min(16, Math.max(4, opts.maxAnisotropy ?? 16));
+    this.splitPx = opts.splitPx;
     this.fallbackElev = opts.fallbackElevationAt ?? null;
     this.onTileReady = opts.onTileReady ?? null;
     this.sharedOverlayUniforms = {
@@ -233,7 +245,7 @@ export class QuadtreeTerrain {
     };
 
     this.minZ = opts.routeSpanM > 70_000 ? 8 : 9;
-    this.maxZ = this.online ? 15 : Math.min(11, this.minZ + 2);
+    this.maxZ = this.online ? Math.min(IMAGERY_Z_MAX, this.imagery?.deepest ?? 15) : Math.min(11, this.minZ + 2);
 
     const halfAmpM = Math.max(115_000, opts.routeSpanM * 0.9 + 65_000);
     const west = this.originLon - halfAmpM / this.mPerDegLon;
@@ -316,10 +328,7 @@ export class QuadtreeTerrain {
           const at = within(node.z, node.x, node.y, demZOf(node.z));
           node.topoTex = this.buildTopoTextureFor(node, heights.get(this.demUrl(at.z, at.x, at.y)) ?? null);
         }
-        const sat = !topo && node.satTex !== null;
-        node.mat.uniforms['uMap']!.value = sat ? node.satTex : (node.topoTex ?? node.satTex);
-        node.mat.uniforms['uIsTopo']!.value = sat ? 0 : 1;
-        node.mat.uniforms['uSub']!.value.copy(sat ? this.satWithin(node) : FULL_TILE);
+        this.applyMap(node);
       }
       if (node.children) node.children.forEach(apply);
     };
@@ -483,7 +492,8 @@ export class QuadtreeTerrain {
       const fy = latToTileY(lat, z);
       const tx = Math.floor(fx);
       const ty = Math.floor(fy);
-      const dem = heights.get(this.demUrl(z, tx, ty));
+      const url = this.demUrl(z, tx, ty);
+      const dem = heights.get(url) ?? this.rootHeights.get(url);
       if (dem) {
         this.lastDemZ = z;
         this.lastDemTx = tx;
@@ -496,27 +506,66 @@ export class QuadtreeTerrain {
     return fb !== null && fb !== undefined && Number.isFinite(fb) ? Math.max(0, fb) : 500;
   }
 
+  /** Runs `again` after `RETRY_MS`, if there is a network by then, and draws a frame. */
+  private later(again: () => void): void {
+    const timer = setTimeout(() => {
+      this.retries.delete(timer);
+      if (!navigator.onLine) return;
+      again();
+      this.onTileReady?.();
+    }, RETRY_MS);
+    this.retries.add(timer);
+  }
+
+  /** Asks again for the imagery of a node that shows without it. */
+  private retrySat(node: QuadNode): void {
+    if (node.disposed || node.satTex || node.satKey) return;
+    void this.acquireSat(node).then(tex => {
+      if (this.disposed || node.disposed) return;
+      if (!tex) {
+        this.releaseSat(node);
+        this.later(() => this.retrySat(node));
+        return;
+      }
+      node.satTex = tex;
+      this.applyMap(node);
+      this.onTileReady?.();
+    });
+  }
+
+  /** Points a node's material at its imagery or its topo picture. */
+  private applyMap(node: QuadNode): void {
+    if (!node.mat) return;
+    const sat = !this.useTopo && node.satTex !== null;
+    node.mat.uniforms['uMap']!.value = sat ? node.satTex : (node.topoTex ?? node.satTex);
+    node.mat.uniforms['uIsTopo']!.value = sat ? 0 : 1;
+    node.mat.uniforms['uSub']!.value.copy(sat ? this.satWithin(node) : FULL_TILE);
+  }
+
   private ensureLoaded(node: QuadNode): void {
     if (this.disposed) return;
     if (node.state === 'failed' && performance.now() - node.failedAt > RETRY_MS) node.state = 'idle';
     if (node.state !== 'idle') return;
     // Reserve fetch headroom for coarse/mid tiles (z <= 12) so foreground z15 never starves wider ridges!
-    const limit = node.z <= 12 ? this.maxConcurrentLoads : Math.floor(this.maxConcurrentLoads * 0.65);
+    const limit = node.z <= COVER_Z ? this.maxConcurrentLoads : Math.floor(this.maxConcurrentLoads * 0.65);
     if (this.inFlight >= limit && node.z > this.minZ) return;
 
     node.state = 'loading';
     this.inFlight++;
+    if (node.z <= COVER_Z) this.coverInFlight++;
 
     const { u0: subU0, v0: subV0, span: subSpan } = within(node.z, node.x, node.y, demZOf(node.z));
     const fail = () => {
       node.state = 'failed';
       node.failedAt = performance.now();
       this.releaseSat(node);
+      this.later(() => (this.needsQuadWalk = true));
     };
 
     void Promise.all([this.getDemTile(node.z, node.x, node.y), this.acquireSat(node)])
       .then(([dem, satTex]) => {
         this.inFlight = Math.max(0, this.inFlight - 1);
+        if (node.z <= COVER_Z) this.coverInFlight--;
         if (this.disposed || node.disposed) {
           this.releaseSat(node);
           return;
@@ -526,6 +575,10 @@ export class QuadtreeTerrain {
           return;
         }
         if (!satTex) this.releaseSat(node);
+        if (dem && node.z === this.minZ) {
+          const at = within(node.z, node.x, node.y, demZOf(node.z));
+          this.rootHeights.set(this.demUrl(at.z, at.x, at.y), dem);
+        }
 
         const segs = node.z >= 14 ? 20 : 24;
         const n = segs + 1;
@@ -696,24 +749,27 @@ export class QuadtreeTerrain {
         node.mat = mat;
         node.state = 'ready';
         this.needsQuadWalk = true;
+        if (node.z <= COVER_Z) this.isCoverNew = true;
+        if (this.imagery && !satTex) this.later(() => this.retrySat(node));
         this.onTileReady?.();
       })
       .catch(() => {
         this.inFlight = Math.max(0, this.inFlight - 1);
+        if (node.z <= COVER_Z) this.coverInFlight--;
         fail();
       });
   }
 
+  /** Ground fills the view. Sharper tiles may still be on their way. */
+  get isCovered(): boolean {
+    return this.coverInFlight === 0 && !this.isCoverNew;
+  }
+
   /**
-   * Shows the tiles the camera needs: a node splits once it spans more than `SPLIT_PX` screen pixels, so each draws its
+   * Shows the tiles the camera needs: a node splits once it spans more than `splitPx` screen pixels, so each draws its
    * imagery near one texel per pixel. Nodes outside the view stay coarse. `pxPerRadian` is the viewport height over
    * 2·tan(fov/2), CSS px.
    */
-  /** No tile is loading and the last walk asked for none. */
-  get settled(): boolean {
-    return this.inFlight === 0 && !this.needsQuadWalk;
-  }
-
   update(camera: THREE.PerspectiveCamera, focusPos: THREE.Vector3 | undefined, pxPerRadian: number): void {
     const cameraPos = camera.position;
     if (this.disposed) return;
@@ -739,6 +795,7 @@ export class QuadtreeTerrain {
     this.lastUpdateCam.copy(cameraPos);
     this.lastUpdateFocus.copy(focus);
     this.needsQuadWalk = false;
+    this.isCoverNew = false;
     this.frameIdx++;
 
     const hideSubtree = (node: QuadNode) => {
@@ -758,7 +815,7 @@ export class QuadtreeTerrain {
           cameraPos.y * 0.65
         )
       );
-      if (node.z < this.maxZ && (node.sizeM / dist) * this.pxPerRadian > SPLIT_PX && this.inView(node)) {
+      if (node.z < this.maxZ && (node.sizeM / dist) * this.pxPerRadian > this.splitPx && this.inView(node)) {
         if (!node.children) {
           node.children = [
             this.createNode(node.z + 1, node.x * 2, node.y * 2),
@@ -841,5 +898,7 @@ export class QuadtreeTerrain {
     this.roots.length = 0;
     for (const { tex } of this.satTextures.values()) void tex.then(t => t?.dispose());
     this.satTextures.clear();
+    this.rootHeights.clear();
+    this.retries.forEach(clearTimeout);
   }
 }

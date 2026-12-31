@@ -456,6 +456,8 @@ export function createRoute3DViewer(
     ambientUntil = performance.now() + AMBIENT_MS;
   };
   let lastTelemetryKey = '';
+  /** The clock at `metres`; none past the place where headwind stops the wing. */
+  const clockAt = (metres: number, timeMs: number): number | null => (data?.reachM != null && metres > data.reachM + 1 ? null : timeMs);
   /** Tells the host only what changed, so a resting view never redraws the app. */
   const tell = (t: Route3DTelemetry) => {
     const key = `${t.timeMs}|${Math.round(t.metres)}|${Math.round(t.altM)}|${Math.round(t.groundM)}|${t.varioMps}|${Math.round(t.headingDeg)}`;
@@ -492,7 +494,6 @@ export function createRoute3DViewer(
   };
 
   const emitCamera = (force = false) => {
-    markDirty(24);
     const now = performance.now();
     if (!force && now - lastCamEmitNow < 120) return;
     lastCamEmitNow = now;
@@ -504,6 +505,13 @@ export function createRoute3DViewer(
       middleLon: midLon
     });
   };
+
+  /** The camera has arrived where its mode wants it, so the view may rest. */
+  const isSettled = (target: THREE.Vector3, yawDeg: number, pitchDeg: number, distM: number): boolean =>
+    camTarget.distanceTo(target) < 1 &&
+    Math.abs(camDistM - distM) < 1 &&
+    Math.abs(camPitchDeg - pitchDeg) < 0.02 &&
+    Math.abs(shortestAngleDiff(camYawDeg, yawDeg)) < 0.02;
 
   const rebuildLabelsDom = () => {
     labelLayer.innerHTML = '';
@@ -532,7 +540,7 @@ export function createRoute3DViewer(
           viewState.cameraMode = 'free';
           markDirty(35);
           callbacks.onAnchorClick?.(anchor.id, anchor.metres);
-          callbacks.onMetresChange?.(anchor.metres, track ? interpolateTrackByTime(track, viewState.elapsedS).timeMs : data?.startMs ?? 0);
+          callbacks.onMetresChange?.(anchor.metres, clockAt(anchor.metres, track ? interpolateTrackByTime(track, viewState.elapsedS).timeMs : data?.startMs ?? 0));
           emitCamera(true);
         } else if (anchor.landmark) {
           focusOverride = { target: anchor.pos.clone(), distM: 3400, pitchDeg: 20 };
@@ -555,10 +563,11 @@ export function createRoute3DViewer(
 
     track = isPointMode
       ? null
-      : buildFlightTrack(next.samples, next.totalMetres, next.launchDwellS ?? 0, next.way, next.airspeedMps ?? 10.5);
+      : buildFlightTrack(next.samples, next.totalMetres, next.launchDwellS ?? 0, next.way, next.airspeedMps, next.sinkMps);
     if (track) viewState.elapsedS = elapsedForMetres(track, viewState.metres);
 
     if (geometryChanged || !terrain) {
+      const [heldLat, heldLon] = localToLatLon(camTarget.x, camTarget.z);
       const midTp = tps[Math.floor(tps.length / 2)]!;
       const avgLat = tps.reduce((s, p) => s + p.lat, 0) / tps.length;
       const avgLon = tps.reduce((s, p) => s + p.lon, 0) / tps.length;
@@ -575,6 +584,7 @@ export function createRoute3DViewer(
       spatialWeather.bindRoute(tps, originLat, originLon, worldToEcef, isPointMode ? 0 : next.totalMetres);
       clouds.localWeatherRepeat.setScalar(spatialWeather.repeat);
       clouds.localWeatherOffset.copy(spatialWeather.baseOffset);
+      if (camInit) toLocalInto(heldLat, heldLon, camTarget.y / TERRAIN_EXAG, camTarget);
       camInit = false;
       focusOverride = null;
     }
@@ -595,6 +605,7 @@ export function createRoute3DViewer(
         heightTiles: theme.heightTiles,
         imagery: theme.imagery,
         maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
+        splitPx: isCoarsePointer() ? 512 : 360,
         fallbackElevationAt: theme.fallbackElevationAt,
         onTileReady: () => {
           if (!demSyncTimer && !disposed) {
@@ -845,6 +856,7 @@ export function createRoute3DViewer(
         camYawDeg = (camYawDeg - dx * 0.28 + 360) % 360;
         camPitchDeg = Math.max(3, Math.min(82, camPitchDeg + dy * 0.22));
       }
+      markDirty();
       emitCamera();
     } else if (activePtrs.size === 2) {
       detachCamera();
@@ -859,6 +871,7 @@ export function createRoute3DViewer(
       const panScale = Math.max(1.5, camDistM * 0.001);
       camTarget.x += (-Math.cos(yawR) * dx + Math.sin(yawR) * dy) * panScale;
       camTarget.z += (-Math.sin(yawR) * dx - Math.cos(yawR) * dy) * panScale;
+      markDirty();
       emitCamera();
     }
   };
@@ -888,6 +901,7 @@ export function createRoute3DViewer(
     e.preventDefault();
     detachCamera();
     camDistM = Math.max(360, Math.min(28_000, camDistM * (1 + e.deltaY * 0.001)));
+    markDirty();
     emitCamera();
   };
 
@@ -969,6 +983,7 @@ export function createRoute3DViewer(
 
   const syncAtmosphere = (s: Route3DSample, gndM: number, cloudsOn: boolean, isRoute: boolean) => {
     clouds.skipRendering = !cloudsOn;
+    clouds.cloudLayers.forEach((layer, i) => (layer.densityScale = cloudDensity[i] ?? layer.densityScale));
     if (!isRoute) spatialWeather.paintUniform(s);
     const fogDens = fogOf(s);
     const cape = s.cape ?? 0;
@@ -1238,15 +1253,17 @@ export function createRoute3DViewer(
           camPitchDeg = desiredPitch;
           camDistM = desiredDist;
           camInit = true;
-        } else {
+          emitCamera(true);
+        } else if (!isSettled(tmpDesiredTarget, desiredYaw, desiredPitch, desiredDist)) {
           const kPos = 1 - Math.exp(-3.6 * dtReal);
           const kAng = 1 - Math.exp(-2.4 * dtReal);
           camTarget.lerp(tmpDesiredTarget, kPos);
           camYawDeg = (camYawDeg + shortestAngleDiff(camYawDeg, desiredYaw) * kAng + 360) % 360;
           camPitchDeg += (desiredPitch - camPitchDeg) * kAng;
           camDistM += (desiredDist - camDistM) * kPos;
+          markDirty(2);
+          emitCamera();
         }
-        emitCamera();
       }
 
       const yawR = camYawDeg * RAD;
@@ -1315,7 +1332,7 @@ export function createRoute3DViewer(
         viewState.metres = curPt.metres;
         if (now - lastCallbackSyncNow >= 50) {
           lastCallbackSyncNow = now;
-          callbacks.onMetresChange?.(curPt.metres, curPt.timeMs);
+          callbacks.onMetresChange?.(curPt.metres, clockAt(curPt.metres, curPt.timeMs));
         }
       }
 
@@ -1328,7 +1345,7 @@ export function createRoute3DViewer(
         lastTelemetryNow = now;
         const hasWind = pt.windU !== null && pt.windV !== null;
         tell({
-          timeMs: pt.timeMs,
+          timeMs: clockAt(pt.metres, pt.timeMs),
           metres: pt.metres,
           altM: safeAltM,
           groundM: terrainAtGlider,
@@ -1437,7 +1454,7 @@ export function createRoute3DViewer(
           desiredDist = Math.min(16_500, Math.max(7_500, data.totalMetres * 0.28));
         } else if (viewState.cameraMode === 'chase') {
           tmpDesiredTarget.lerpVectors(gliderPos, tmpAheadPos, 0.36);
-          const sway = !viewState.reducedMotion && (pt.phase === 'thermal' || pt.phase === 'dwell') ? Math.sin(animTimeS * 0.16) * 20 : 0;
+          const sway = viewState.playing && !viewState.reducedMotion && (pt.phase === 'thermal' || pt.phase === 'dwell') ? Math.sin(animTimeS * 0.16) * 20 : 0;
           desiredYaw = (pt.courseDeg + 14 + sway + 360) % 360;
           desiredPitch = 13.5;
           desiredDist = 2450;
@@ -1460,15 +1477,17 @@ export function createRoute3DViewer(
           camPitchDeg = desiredPitch;
           camDistM = desiredDist;
           camInit = true;
-        } else {
+          emitCamera(true);
+        } else if (!isSettled(tmpDesiredTarget, desiredYaw, desiredPitch, desiredDist)) {
           const kPos = 1 - Math.exp(-3.6 * dtReal);
           const kAng = 1 - Math.exp(-2.4 * dtReal);
           camTarget.lerp(tmpDesiredTarget, kPos);
           camYawDeg = (camYawDeg + shortestAngleDiff(camYawDeg, desiredYaw) * kAng + 360) % 360;
           camPitchDeg += (desiredPitch - camPitchDeg) * kAng;
           camDistM += (desiredDist - camDistM) * kPos;
+          markDirty(2);
+          emitCamera();
         }
-        emitCamera();
       }
 
       // Compute final camera eye with VFR low-cloudbase clamp + terrain floor
@@ -1651,7 +1670,7 @@ export function createRoute3DViewer(
     scene.overrideMaterial = null;
     renderer.render(overlayScene, camera);
     renderer.autoClear = prevAutoClear;
-    if (!drawn && terrain?.settled) {
+    if (!drawn && terrain?.isCovered) {
       drawn = true;
       callbacks.onDrawn?.();
     }
@@ -1724,7 +1743,7 @@ export function createRoute3DViewer(
         viewState.metres = Math.max(0, Math.min(track.totalMetres, target.metres));
         viewState.elapsedS = elapsedForMetres(track, viewState.metres);
         const pt = interpolateTrackByTime(track, viewState.elapsedS);
-        callbacks.onMetresChange?.(pt.metres, pt.timeMs);
+        callbacks.onMetresChange?.(pt.metres, clockAt(pt.metres, pt.timeMs));
 
         if (target.mode) {
           viewState.cameraMode = target.mode;

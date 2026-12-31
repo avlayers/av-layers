@@ -219,7 +219,8 @@ export function buildFlightTrack(
   totalMetres: number,
   launchDwellS = 0,
   way?: readonly (readonly [number, number])[],
-  airspeedMps = 10.5
+  airspeedMps = 10.5,
+  sinkMps = 1.05
 ): BuiltTrack {
   if (samples.length === 0) {
     return { points: [], thermals: [], totalDurationS: 1, totalMetres: Math.max(1, totalMetres) };
@@ -469,7 +470,7 @@ export function buildFlightTrack(
       headingDeg = tri.headingDeg;
       groundSpeedKmh = tri.gsMps * KPH_PER_MPS;
       pitchDeg = isWave ? 1.5 : -3.5;
-      varioMps = Math.abs(slopeVario) < 0.08 ? (isWave ? Math.max(0.4, s.waveW) : isApproach ? -1.35 : -1.05) : Math.max(-2.5, Math.min(3.5, slopeVario));
+      varioMps = Math.abs(slopeVario) < 0.08 ? (isWave ? Math.max(0.4, s.waveW) : -sinkMps) : Math.max(-2.5, Math.min(3.5, slopeVario));
     }
 
     points.push({

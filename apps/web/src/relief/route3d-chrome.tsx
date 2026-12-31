@@ -15,7 +15,7 @@ function readout(t: Route3DTelemetry): Route3DReadout {
   const flown = routeNow();
   const pass = flown ? passingAt(flown, metresNow() ?? t.metres) : null;
   return {
-    clock: fmt.clock(pass ? pass.t : S.t),
+    clock: t.timeMs === null ? '–' : fmt.clock(pass ? pass.t : S.t),
     speed: fmt.wind(t.groundSpeedMps),
     speedUnit: fmt.units.wind,
     course: pointName(t.courseDeg),

@@ -36,7 +36,7 @@ import { airspaceInks } from '../map/lines.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { nameOfTurn } from '../map/near.ts';
 import { photoTiles } from '../map/photo.ts';
-import { reasonAt, reliefOf, routeNow, warningsOn, zonesOf } from '../route/flight.ts';
+import { reasonAt, reliefOf, routeNow, timeAt, turnTime, warningsOn, zonesOf } from '../route/flight.ts';
 
 type Stretch = Flight['stretches'][number];
 
@@ -158,6 +158,7 @@ function buildTurnpoints(points: readonly Pos[], flown: Flight, relief: Relief |
     const ll = latLon(pt);
     const metres = idx === 0 ? 0 : lengthOf(points.slice(0, idx + 1));
     const t = flown.times[idx] ?? passingAt(flown, metres).t;
+    const arrival = turnTime(flown, idx);
     const groundM = relief?.at(...pt) ?? flown.ends[idx === 0 ? 0 : 1] ?? 500;
     const pass = passingAt(flown, metres);
     const rawName = nameOfTurn(pt);
@@ -172,7 +173,7 @@ function buildTurnpoints(points: readonly Pos[], flown: Flight, relief: Relief |
       timeMs: msOf(t),
       groundM,
       verdict: pass.stretch.verdict,
-      clockLabel: fmt.clock(t),
+      clockLabel: arrival === null ? '–' : fmt.clock(arrival),
       distLabel: idx === 0 ? 'Launch' : fmt.distance(metres)
     };
   });
@@ -204,12 +205,12 @@ function buildAnchors(turnpoints: readonly Route3DTurnpoint[], flown: Flight): r
 
   for (const part of warningsOn(flown).slice(0, 3)) {
     const m = reasonAt(flown, part);
-    const t = passingAt(flown, m).t;
+    const t = timeAt(flown, m);
     anchors.push({
       id: `warn-${part.reason ?? 'x'}-${Math.round(m)}`,
       kind: 'hazard',
       label: wayReason(part),
-      sub: fmt.clock(t),
+      sub: t === null ? '–' : fmt.clock(t),
       metres: m,
       tone: part.verdict
     });
@@ -335,6 +336,8 @@ export function buildV2Route3DData(basemapOverride: Route3DBasemap | null, showL
     launchDwellS: S.route.launchDwellS || 0,
     way: flown.way,
     airspeedMps: S.wing.speed,
+    sinkMps: S.wing.speed / S.wing.ratio + S.wing.sink,
+    reachM: flown.stalledAt,
     format: v2Format(),
     turnpoints,
     samples,

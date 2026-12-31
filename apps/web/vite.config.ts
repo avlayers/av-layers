@@ -5,6 +5,7 @@ import { webAnalytics } from '../../scripts/analytics.js';
 import { browserBundleBudget, chunkNames } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 import { bundledNotices } from '../../scripts/licenses.js';
+import { localTiles } from '../../scripts/local-tiles.js';
 
 /** The oldest supported browsers, the same as for v1. src/main.ts checks for them. */
 const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
@@ -74,6 +75,7 @@ export default defineConfig(({ command, mode }) => ({
     fixedMetrics(fileURLToPath(new URL('../../packages/tokens/tokens.css', import.meta.url))),
     preloadFirstLook(loadEnv(mode, process.cwd(), 'AV_API_BASE')['AV_API_BASE']),
     webAnalytics(),
+    localTiles(process.cwd(), mode),
     /* slightly above the current size: enough for a fix, too little for another library */
     browserBundleBudget({
       entry: 102_300,

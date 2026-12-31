@@ -483,6 +483,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         if (scrubAt !== null) followArrival(scrubAt, scenarioFrame);
       });
     },
+    fly(atM, timeMs) { actions.scrub(atM, timeMs === undefined ? undefined : timeMs === null ? null : nearestFrame(runFrames.peek(), timeMs)); },
     close() { host.closed(); },
     retry() { if (!loading.peek()) retries.value++; },
     hint: host.hint,

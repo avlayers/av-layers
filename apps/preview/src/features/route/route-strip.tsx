@@ -54,6 +54,8 @@ export interface RouteActions {
   /** Switches between still-air (`'air'`) and achieved ground-average (`'ground'`) speed modes. */
   speedMode?(mode: SpeedMode): void;
   scrub(atM: number | null, scenarioFrame?: string | null): void;
+  /** The 3D view's playhead: the map's hour follows its clock. */
+  fly(atM: number | null, timeMs?: number | null): void;
   sheet(next: Sheet): void;
   /** Switches between XC and Wave cross-section modes. */
   mode?(next: RouteMode): void;
@@ -271,11 +273,11 @@ export function RouteStrip(props: StripProps) {
     legSpeedMps: fresh?.legSpeedMps,
     speedSpans: fresh?.speedSpans,
     blockedAtM: fresh?.blockedAtM ?? null,
-    scrub: actions.scrub,
+    scrub: actions.fly,
     profile: fresh,
     timeZone: props.timeZone,
     units
-  }), [props.points, props.speedKmh, fresh, checking, actions.scrub, props.timeZone, units]);
+  }), [props.points, props.speedKmh, fresh, checking, actions.fly, props.timeZone, units]);
   // An open 3D view keeps the last route while the forecast is checked again.
   const hasRoute = props.points.length > 1;
   useEffect(() => { if (globeSpec || !hasRoute) syncRouteSnowglobe(globeSpec); }, [globeSpec, hasRoute]);

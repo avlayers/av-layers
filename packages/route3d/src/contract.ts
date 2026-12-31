@@ -172,6 +172,10 @@ export interface Route3DData {
   readonly way?: readonly (readonly [metres: number, altM: number])[];
   /** Pilot cruise airspeed in still air, m/s (used for wind-triangle crab & altitude-wind ground speed). */
   readonly airspeedMps?: number;
+  /** Sink of the pilot's wing in still air, m/s; a typical wing's when absent. */
+  readonly sinkMps?: number;
+  /** Where headwind stops the wing, m from the start. No clock runs past it. */
+  readonly reachM?: number | null;
   readonly format: Route3DFormat;
   readonly turnpoints: readonly Route3DTurnpoint[];
   readonly samples: readonly Route3DSample[];
@@ -211,7 +215,8 @@ interface Route3DCameraSnapshot {
 }
 
 export interface Route3DTelemetry {
-  readonly timeMs: number;
+  /** Null past `reachM`. */
+  readonly timeMs: number | null;
   readonly metres: number;
   readonly altM: number;
   readonly groundM: number;
@@ -227,7 +232,7 @@ export interface Route3DTelemetry {
 }
 
 export interface Route3DCallbacks {
-  readonly onMetresChange?: (metres: number, timeMs: number) => void;
+  readonly onMetresChange?: (metres: number, timeMs: number | null) => void;
   readonly onTelemetry?: (snapshot: Route3DTelemetry) => void;
   readonly onPlayingChange?: (playing: boolean) => void;
   readonly onCameraChange?: (snapshot: Route3DCameraSnapshot) => void;
@@ -330,7 +335,7 @@ export function dataKey(d: Route3DData): string {
   any(theme);
   any(layers);
   for (const v of [d.mode, d.routeKey, d.lacks, d.format.key, d.glideColor, d.groundOverlay?.key]) str(v);
-  for (const v of [d.totalMetres, d.startMs, d.endMs, d.launchDwellS, d.airspeedMps]) num(v);
+  for (const v of [d.totalMetres, d.startMs, d.endMs, d.launchDwellS, d.airspeedMps, d.sinkMps, d.reachM ?? null]) num(v);
   for (const s of d.samples) {
     for (const v of [s.lat, s.lon, s.metres, s.timeMs, s.groundM, s.altM, s.speedMps, s.topM, s.lclM, s.climbMps]) num(v);
     for (const v of [s.windU, s.windV, s.waveW, s.cloudLow, s.cloudMid, s.cloudHigh, s.cape, s.precipRate]) num(v);

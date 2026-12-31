@@ -2,7 +2,7 @@
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dismissMenuOn, Route3DConsole } from './console.tsx';
+import { dismissMenuOn, glideRatio, Route3DConsole } from './console.tsx';
 import type { Route3DAnchor } from './contract.ts';
 
 const hour = (id: string, metres: number): Route3DAnchor => ({ id, kind: 'turnpoint', label: id, sub: '', metres, tone: 'ok' });
@@ -37,6 +37,11 @@ function show(over: { onAct?: (text: string) => void } = {}) {
     );
   });
 }
+
+it('reads the glide ratio over the ground, and none in level flight or a climb', () => {
+  expect(glideRatio({ groundSpeedMps: 9, varioMps: -1.2 })).toBeCloseTo(7.5);
+  expect([0.8, 0, -0.05].map(varioMps => glideRatio({ groundSpeedMps: 9, varioMps }))).toEqual([null, null, null]);
+});
 
 describe('Route3DConsole', () => {
   afterEach(() => render(null, host));

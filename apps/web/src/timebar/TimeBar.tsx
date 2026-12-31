@@ -95,7 +95,7 @@ function Passing({ rail }: RailProps) {
   if (t === null || dayOf(t) !== dayOf(S.t)) return null;
   return (
     <span class="marker" style={{ '--x': `${f(rail.xAt(hourOf(t)) - 30)}px` }}>
-      <Svg of={drawing('', { width: 60, height: HIGH, view: [-30, 0, 60, HIGH] }, passingArt(FLOOR))} />
+      <Svg of={drawing('', { width: 60, height: HIGH, view: [-30, 0, 60, HIGH] }, passingArt(hourOf(t), FLOOR))} />
     </span>
   );
 }
@@ -121,10 +121,10 @@ export function TimeBar({ name = 'main' }: { readonly name?: Name }) {
         style={{ '--w': `${f(rail.dayW)}px` }}
       >
         <HoursOfDays rail={rail} />
-        <Passing rail={rail} />
         <span class="marker" style={{ '--x': `${f(rail.x - 30)}px` }}>
           <Svg of={drawing('', { width: 60, height: HIGH, view: [-30, 0, 60, HIGH] }, rail.marker())} />
         </span>
+        <Passing rail={rail} />
       </div>
       <Days rail={rail} name={name} />
       {bubble && (

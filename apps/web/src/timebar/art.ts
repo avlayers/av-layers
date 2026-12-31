@@ -65,9 +65,15 @@ interface Marker {
   /** Distance of the hours beside it, px. */
   readonly apart?: number;
 }
-/** The time of the wing on a route: a line, with the wing at its top. */
-export const passingArt = (floor: number): string =>
-  path('time-line halo', `M0 8V${floor}`) + path('time-line', `M0 8V${floor}`) + placed({ y: 7 }, wing(0.8));
+const chipArt = (text: string, wide: number, floor: number): string =>
+  rect('time-chip', { x: -wide / 2, y: floor - 16, width: wide, height: 17.5, round: 6 }) +
+  words('hour-number', 0, floor - 2.8, text, { size: 'sm', anchor: 'middle', now: true });
+/** The time of the wing on a route: a line, with the wing at its top and the clock at its foot. */
+export const passingArt = (hour: number, floor: number): string =>
+  path('time-line halo', `M0 8V${floor}`) +
+  path('time-line', `M0 8V${floor}`) +
+  chipArt(format().clock(hour), CHIP.time, floor) +
+  placed({ y: 7 }, wing(0.8));
 /** Hills lower than this have no room for the wing, px. */
 const LOW = 9;
 /** Width of the chip with an hour, and with a time, px. */
@@ -82,11 +88,5 @@ export function markerArt(hour: number, { hill, floor, lean = 0, joined = false,
   const wide = text.length > 2 ? CHIP.time : Math.min(CHIP.hour, 2 * (apart - BESIDE));
   const line = `M0 ${f(joined ? -1 : y + (isFlying ? 6 : 0))}V${floor - 14}`;
   const flying = isFlying ? placed({ y, turn: lean }, wing(0.95)) : circle('time-dot', 0, y, 4.2);
-  return (
-    path('time-line halo', line) +
-    path('time-line', line) +
-    rect('time-chip', { x: -wide / 2, y: floor - 16, width: wide, height: 17.5, round: 6 }) +
-    words('hour-number', 0, floor - 2.8, text, { size: 'sm', anchor: 'middle', now: true }) +
-    (joined ? '' : flying)
-  );
+  return path('time-line halo', line) + path('time-line', line) + chipArt(text, wide, floor) + (joined ? '' : flying);
 }

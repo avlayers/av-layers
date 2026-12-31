@@ -1,6 +1,7 @@
 /** GPU-pooled active-character Top-of-Lift circles, route TOL envelope, nearby peak circles & launch sounding mast. */
 import * as THREE from 'three';
 import {
+  disposeBadgeTextures,
   getTolHeightTexture,
   getWindSpeedTexture,
   liftColorHexFor,
@@ -69,6 +70,8 @@ const TOL_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
+/** Playback moves the top every frame; its label steps by this, m. */
+const LABEL_STEP_M = 25;
 /** A forecast top without a usable climb. */
 const NO_CLIMB_HEX = '#cbd5e1';
 
@@ -81,6 +84,7 @@ export function disposeSharedLiftCaches(): void {
   sharedCircleGeo = null;
   for (const mat of pooledTolMaterials.values()) mat.dispose();
   pooledTolMaterials.clear();
+  disposeBadgeTextures();
 }
 
 function getSharedCircleGeo(): THREE.PlaneGeometry {
@@ -435,7 +439,7 @@ export function buildPointColumnVisual(lat: number, lon: number, toLocal: ToLoca
         tolCircle.position.y = topY;
         (tolCircleMat.uniforms['uColor']!.value as THREE.Color).set(liftHex);
 
-        const tex = getTolHeightTexture(format.top(topM, groundM), liftHex);
+        const tex = getTolHeightTexture(format.top(Math.round(topM / LABEL_STEP_M) * LABEL_STEP_M, groundM), liftHex);
         if (tex) {
           if (tolBadgeMat.map !== tex) {
             tolBadgeMat.map = tex;

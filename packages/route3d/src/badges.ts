@@ -80,6 +80,14 @@ export function getWindSpeedTexture(label: string, strokeHex: string): THREE.Can
   return tex;
 }
 
+/** Frees the badge pictures with the last 3D viewer. */
+export function disposeBadgeTextures(): void {
+  for (const cache of [windSpeedTextureCache, tolBadgeTextureCache]) {
+    for (const tex of cache.values()) tex.dispose();
+    cache.clear();
+  }
+}
+
 export function getTolHeightTexture(label: string, strokeHex: string): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const key = `${label}|${strokeHex}`;

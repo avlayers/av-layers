@@ -87,9 +87,20 @@ export function dismissMenuOn(root: HTMLElement, isOpen: () => boolean, close: (
   };
 }
 
+/** Least sink that makes a glide, m/s, and the highest ratio shown. */
+const MIN_SINK_MPS = 0.1;
+const MAX_GLIDE = 99;
+/** Distance over the ground for each metre of height lost; null in level flight or a climb. */
+export function glideRatio({ groundSpeedMps, varioMps }: Pick<Route3DTelemetry, 'groundSpeedMps' | 'varioMps'>): number | null {
+  if (varioMps > -MIN_SINK_MPS) return null;
+  const ratio = groundSpeedMps / -varioMps;
+  return ratio > MAX_GLIDE ? null : ratio;
+}
+
 const on = (yes: boolean): '' | undefined => (yes ? '' : undefined);
 
 function Strip({ t, text, wide, playing }: { readonly t: Route3DTelemetry; readonly text: Route3DReadout; readonly wide: boolean; readonly playing: boolean }) {
+  const glide = glideRatio(t);
   return (
     <div class="r3d-strip r3d-mono" aria-label="Flight telemetry">
       <span class="r3d-clock">
@@ -104,6 +115,10 @@ function Strip({ t, text, wide, playing }: { readonly t: Route3DTelemetry; reado
         <span class="r3d-vario" data-vario={varioToneOf(t.varioMps)} title="Climb">
           <b>{text.vario}</b>
           <small>{text.varioUnit}</small>
+        </span>
+        <span title="Glide ratio over ground">
+          <b>{glide === null ? '–' : glide.toFixed(1)}</b>
+          <small>L/D</small>
         </span>
         <span title="Altitude">
           <b>{text.alt}</b>

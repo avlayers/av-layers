@@ -2,7 +2,7 @@
 import { useComputed } from '@preact/signals';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { DisplayUnits, GeoPoint } from '@av/client';
-import { cumulativeM, etaAt } from '@av/client/route/model';
+import { cumulativeM } from '@av/client/route/model';
 import { condition } from '@av/client/route/reading';
 import {
   dataKey,
@@ -46,7 +46,7 @@ import {
   windVectorFrom
 } from './route-3d-point';
 import type { RouteWind } from './route-winds';
-import { clockText } from './route-profile';
+import { arrivalCoverage, blockedAlong, clockText, turnpointEtaMs } from './route-profile';
 import './route-3d.css';
 
 const link = (href: string, text: string) => <a href={href} target="_blank" rel="noopener noreferrer">{text}</a>;
@@ -157,10 +157,11 @@ function buildV1Route3DData(
     };
   });
 
+  const { unknownEnd } = arrivalCoverage(profile, false);
+  const reachM = blockedAlong(profile);
   const turnpoints: Route3DTurnpoint[] = route.points.map((pt, idx) => {
     const m = cum[idx] ?? 0;
-    const rawEta = etaAt(profile.samples, m);
-    const eta = rawEta ?? startMs + (m / speedMps) * 1000;
+    const eta = idx > 0 && unknownEnd ? Infinity : turnpointEtaMs(profile, idx);
     const nearest = samples.reduce((best, s) => (Math.abs(s.metres - m) < Math.abs(best.metres - m) ? s : best), samples[0]!);
     return {
       id: `v1-tp-${idx}`,
@@ -169,7 +170,7 @@ function buildV1Route3DData(
       lat: pt.lat,
       lon: pt.lon,
       metres: m,
-      timeMs: eta,
+      timeMs: Number.isFinite(eta) ? eta : startMs + (m / speedMps) * 1000,
       groundM: nearest.groundM,
       verdict: nearest.verdict,
       clockLabel: clockText(eta, tz, startMs),
@@ -197,7 +198,7 @@ function buildV1Route3DData(
         id: `v1-warn-${Math.round(s.metres)}`,
         kind: 'hazard',
         label: hazardWord(s.reason),
-        sub: clockText(s.timeMs, tz, startMs),
+        sub: clockText(unknownEnd || (reachM !== null && s.metres > reachM) ? Infinity : s.timeMs, tz, startMs),
         metres: s.metres,
         tone: s.verdict
       });
@@ -212,6 +213,7 @@ function buildV1Route3DData(
     startMs,
     endMs: samples.at(-1)?.timeMs ?? startMs + 3_600_000,
     airspeedMps: speedMps,
+    reachM,
     format: v1Format(units, reference),
     turnpoints,
     samples,
@@ -398,9 +400,9 @@ export function Route3DV1View({
       .then(({ createRoute3DViewer }) => {
         if (!alive || !hostRef.current) return;
         const ctrl = createRoute3DViewer(hostRef.current, {
-          onMetresChange(metres) {
+          onMetresChange(metres, timeMs) {
             if (snowglobeRoute.peek()) {
-              snowglobeRoute.peek()?.scrub?.(metres);
+              snowglobeRoute.peek()?.scrub?.(metres, timeMs);
             } else if (hoursRef.current.length > 0) {
               const nearest = hoursRef.current.reduce(
                 (best, h) => (Math.abs(h.metres - metres) < Math.abs(best.metres - metres) ? h : best),

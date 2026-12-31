@@ -23,7 +23,7 @@ export function v1Readout(units: DisplayUnits, timeZone: string, startMs?: numbe
     const [alt, altUnit] = split(formatAltitude(t.altM, units));
     const [vario, varioUnit] = split(formatClimbRate(t.varioMps, units));
     return {
-      clock: clockText(t.timeMs, timeZone, startMs),
+      clock: clockText(t.timeMs ?? Infinity, timeZone, startMs),
       speed: String(displayedWindSpeed(t.groundSpeedMps, units) ?? 0),
       speedUnit: windSpeedUnitLabel(units),
       course: compassPoint(t.courseDeg),

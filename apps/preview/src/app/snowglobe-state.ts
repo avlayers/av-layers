@@ -42,7 +42,8 @@ export interface SnowglobeRouteState {
   readonly legSpeedMps?: readonly (number | null)[];
   readonly speedSpans?: readonly SpeedSpan[];
   readonly blockedAtM?: number | null;
-  readonly scrub?: (atM: number | null) => void;
+  /** Moves the profile's cursor, and the map's hour to `timeMs`. */
+  readonly scrub?: (atM: number | null, timeMs?: number | null) => void;
   /** Optional full V1 route profile for the shared `@av/route3d` explorer. */
   readonly profile?: RouteProfile | null;
   readonly timeZone?: string;

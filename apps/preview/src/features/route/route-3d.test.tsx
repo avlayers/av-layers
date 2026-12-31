@@ -179,6 +179,11 @@ describe('V1 shared @av/route3d view & adapter', () => {
       profile: {
         samples: [{ lat: 46, lon: 8, atM: 0, etaMs: at }, { lat: 46.1, lon: 8, atM: 11_000, etaMs: at + 1e6 }],
         values: [{ cloudCoverPercent: 90, lowCloudPercent: 20, advisories: [] }, null],
+        cumulative: [0, 11_000],
+        legSpeedMps: [11],
+        speedMps: 11,
+        startMs: at,
+        blockedAtM: 8000,
         ground: new Float32Array([ground, NaN]),
         groundMid: new Float32Array([ground, NaN])
       } as never
@@ -195,6 +200,7 @@ describe('V1 shared @av/route3d view & adapter', () => {
     expect(layers).toMatchObject({ wind: true, clouds: true, rain: true });
     expect(samples.map(({ groundM }) => groundM)).toEqual([1200, 1200]);
     expect(samples[0]).toMatchObject({ cloudLow: 0.2, cloudMid: 0.7 });
+    expect(mockViewer.lastData).toMatchObject({ reachM: 8000, turnpoints: [{ clockLabel: '11:00' }, { clockLabel: '—' }] });
   });
 
   it('renders V1 unified Flight Console in Route mode with Stops, Display options, speeds, and clean disposal', async () => {
@@ -213,6 +219,10 @@ describe('V1 shared @av/route3d view & adapter', () => {
           { lat: -44.71, lon: 168.89, atM: 13_500, etaMs: Date.parse('2026-07-01T11:30:00Z') }
         ],
         values: [null, null],
+        cumulative: [0, 13_500],
+        legSpeedMps: [11],
+        speedMps: 11,
+        startMs: Date.parse('2026-07-01T11:00:00Z'),
         ground: new Float32Array([1200, 900]),
         groundMid: new Float32Array([1200, 900]),
         winds: [
