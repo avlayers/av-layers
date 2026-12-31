@@ -95,7 +95,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     at: ({ facts }) => {
       if (!facts) return null;
       if (facts.air.cumulus !== null) return format().height(facts.air.cumulus);
-      return facts.hour.lift.clouds === null ? UNKNOWN : NOTHING;
+      return facts.hour.lift.clouds === 'none' ? NOTHING : UNKNOWN;
     }
   },
   stars: {

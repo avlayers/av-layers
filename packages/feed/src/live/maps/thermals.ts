@@ -9,8 +9,8 @@ import { bits, dryLift, lowest, numbers, type DryLift, type LayerTiles, type Rea
 
 type Lift = Hour['lift'];
 /**
- * `cloudTop` is not known. The top is null without lift, and also if it is not known; the climb rate is then 0 or null. It can be above the base
- * where the cumulus spread in less than half of an averaged cell.
+ * `cloudTop` is not known. The top is null without lift, and also if it is not known; the climb rate is then 0 or null. The top can be above the
+ * base where only the flag of the thermals tells that cumulus spread.
  */
 export type LiftAt = (lat: number, lon: number) => Lift;
 /** Lift with the ground that it starts from, m above the sea. */
@@ -23,12 +23,17 @@ export function cloudsOf(tier: number | null): Lift['clouds'] {
   if (tier < CLOUD_CUMULUS) return 'none';
   return tier === CLOUD_SPREADS ? 'spread' : 'cumulus';
 }
+/** The flag tells of spreading cumulus that the tier does not have. If the flag is not known, a tier without cumulus does not rule them out. */
+function withFlag(clouds: Lift['clouds'], spreads: number | null): Lift['clouds'] {
+  if (spreads) return 'spread';
+  return spreads === null && clouds === 'none' ? null : clouds;
+}
 /** What the tiles have. @internal */
 export interface Thermals {
   readonly dry: (lat: number, lon: number) => DryLift;
   /** Of the thermals, m/s. */
   readonly velocity: Reader;
-  /** Not 0 where their cumulus spread. An averaged cell can have this without cumulus in its `tier`. */
+  /** Not 0 where their cumulus spread, null if it is not known. A cell can have this without cumulus in its `tier`. */
   readonly spreads: Reader;
   /** Condensation level, m above the sea. */
   readonly base: Reader;
@@ -41,7 +46,7 @@ export const liftFrom =
   (lat, lon) => {
     const base = baseAt(lat, lon);
     const fromTier = cloudsOf(tier(lat, lon));
-    /* without it the base is a mean with cells that have no thermals, which does not limit the lift */
+    /* Only a tier with cumulus limits the lift. With the flag alone some places of the cell have none, and its base is far below their top. */
     const hasCumulus = fromTier === 'cumulus' || fromTier === 'spread';
     const inClearAir = dry(lat, lon);
     const isKnown = inClearAir.isNone || inClearAir.top !== null;
@@ -50,8 +55,7 @@ export const liftFrom =
       velocity: isKnown ? velocity(lat, lon) : null,
       base: hasCumulus ? base : null
     });
-    /* without their base the clouds are not known, as on the page of a launch */
-    const clouds = base !== null && spreads(lat, lon) ? 'spread' : fromTier;
+    const clouds = withFlag(fromTier, spreads(lat, lon));
     const { top, depth } = inClearAir;
     return { ...lift, base, cloudTop: null, clouds, ground: top === null || depth === null ? null : top - depth };
   };
