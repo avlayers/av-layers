@@ -79,8 +79,8 @@ import {
 const RAD = THREE.MathUtils.DEG2RAD;
 /** Distance outside a cloud layer over which it returns to full density, m. */
 const CLOUD_CLEAR_M = 250;
-/** Sine of the lowest sun the scene is lit with, 2° up. */
-const DUSK_SIN = Math.sin(2 * RAD);
+/** Sine of the lowest sun the scene is lit with, 8° up. The atmosphere tables band the haze under a lower one. */
+const DUSK_SIN = Math.sin(8 * RAD);
 /** Viewers alive; the last to close frees the shared lift geometry. */
 let viewers = 0;
 /** Overlays rebuild for content changes; layer toggles only show or hide them. */
