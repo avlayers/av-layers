@@ -11,6 +11,19 @@ it('includes long NZ evenings and excludes polar winter twilight', () => {
   expect(siteDay('2026-06-21', 'Europe/Oslo', tromso).daylight(Date.parse('2026-06-20T22:00Z'))).toBe(true);
 });
 
+it('finds a sunset after local midnight and keeps the light before sunrise (#2063)', () => {
+  const reykjavik = siteDay('2026-06-21', 'Atlantic/Reykjavik', { lat: 64.13, lon: -21.9 }).sun!;
+  expect(new Date(reykjavik.sunrise).toISOString().slice(0, 16)).toBe('2026-06-21T02:55');
+  expect(new Date(reykjavik.sunset).toISOString().slice(0, 16)).toBe('2026-06-22T00:03');
+  expect(siteDay('2026-06-21', 'Europe/Oslo', { lat: 69.65, lon: 18.95 }).sun).toBeNull();
+  const zurich = siteDay('2026-06-21', 'Europe/Zurich', { lat: 47.37, lon: 8.54 }).sun!;
+  expect([zurich.sunrise, zurich.sunset].map(ms => new Date(ms).toISOString().slice(11, 16))).toEqual(['03:29', '19:26']);
+  // Nome: the last day's sunset is at 01:45, this one's sunrise at 04:20, and the day ends at midnight.
+  const nome = siteDay('2026-06-16', 'America/Nome', { lat: 64.5, lon: -165.4 });
+  expect([0, 1, 2, 3, 4].map(hour => nome.daylight(nome.start + hour * 3_600_000))).toEqual([true, true, false, false, false]);
+  expect(nome.daylight(nome.end)).toBe(false);
+});
+
 it('keeps half-hour offsets, skips a nonexistent hour and preserves either instance of a repeated clock', () => {
   const adelaide = siteDay('2026-01-01', 'Australia/Adelaide', { lat: -34.9, lon: 138.6 });
   expect(adelaide.start).toBe(Date.parse('2025-12-31T13:30Z'));

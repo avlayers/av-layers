@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_HORIZON_DEG, createGridDaylightTester, solarFluxFactor, solarPosition, sunriseSunsetInRange } from './index.js';
+import { DEFAULT_HORIZON_DEG, createGridDaylightTester, solarFluxFactor, solarPosition, sunriseSunsetInRange, sunriseSunsetOfDay } from './index.js';
 import { solarEphemeris } from './position.js';
 
 const seattle = [47.6062, -122.3321] as const;
@@ -49,6 +49,14 @@ describe('@av/solar', () => {
     expect([times.sunrise - 1000, times.sunrise + 1000, times.sunset - 1000, times.sunset + 1000].map(daylight))
       .toEqual([false, true, true, false]);
     expect(sunriseSunsetInRange(67.396, grid.lon0, start, end)).toBeNull();
+  });
+
+  it('gives the day a sunset that falls after midnight, and none on a polar day', () => {
+    // Local midnight on 21 June at Reykjavik (UTC) and Tromso (UTC+2).
+    const day = (midnight: string) => [Date.parse(midnight), Date.parse(midnight) + 86_400_000] as const;
+    const reykjavik = sunriseSunsetOfDay(64.13, -21.9, ...day('2026-06-21T00:00:00Z'))!;
+    expect([reykjavik.sunrise, reykjavik.sunset].map(ms => new Date(ms).toISOString().slice(0, 16))).toEqual(['2026-06-21T02:55', '2026-06-22T00:03']);
+    expect(sunriseSunsetOfDay(69.65, 18.95, ...day('2026-06-20T22:00:00Z'))).toBeNull();
   });
 
   it('guards against non-finite inputs without throwing or returning NaN normal sunrises', () => {
