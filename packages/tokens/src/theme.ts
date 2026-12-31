@@ -63,7 +63,10 @@ const meaning = {
   'here-glow': [fade(BLUE, 0.22), fade(PALE_BLUE, 0.25)]
 } as const satisfies Record<string, Pair>;
 
-/** The steps of a climb rate, from zero sink to strong: fills, text on them, fills under text, and text on paper. */
+/**
+ * The steps of a climb rate, from zero sink to strong: fills, text on them, fills under text (`lift-chip`: the fill, a shade darker where
+ * white text needs it for 4.5:1), and text on paper.
+ */
 const lift = {
   'lift-1': both(CLIMB[0]),
   'lift-2': both(CLIMB[1]),
@@ -77,7 +80,6 @@ const lift = {
   'on-lift-4': both(NAVY),
   'on-lift-5': both(WHITE),
   'on-lift-6': both(WHITE),
-  /** The fill under the climb numbers: the step's colour, a shade darker where white text needs it for 4.5:1. */
   'lift-chip-1': both('#377ab8'),
   'lift-chip-2': both(CLIMB[1]),
   'lift-chip-3': both(CLIMB[2]),
