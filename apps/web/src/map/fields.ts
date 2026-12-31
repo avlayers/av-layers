@@ -186,7 +186,10 @@ export interface MapWind {
 export function launchWinds(): (facts: Facts | null, at: Pos) => MapWind {
   const read = valueReader('speed');
   const isSurface = S.map.height.kind === 'surface';
-  const { isAtSurface = () => isSurface } = valueOf(windReading(nearestHour(mapMoment()))) ?? {};
+  const t = mapMoment();
+  /* while the nearest hour loads the map has the one before it */
+  const wind = valueOf(windReading(nearestHour(t))) ?? valueOf(windReading(Math.floor(t)));
+  const isAtSurface = wind?.isAtSurface ?? (() => isSurface);
   return (facts, at) => {
     const isOwn = isAtSurface(...at);
     return { speed: (isOwn ? facts?.wind?.speed : read?.(...at)) ?? null, isAtSurface: isOwn };
