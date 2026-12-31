@@ -23,10 +23,13 @@ export function cloudsOf(tier: number | null): Lift['clouds'] {
   if (tier < CLOUD_CUMULUS) return 'none';
   return tier === CLOUD_SPREADS ? 'spread' : 'cumulus';
 }
-/** The flag tells of spreading cumulus that the tier does not have. If the flag is not known, a tier without cumulus does not rule them out. */
+/**
+ * The flag tells of spreading cumulus that the tier does not have. If the flag is not known, cumulus can spread, and a tier without them does
+ * not rule them out.
+ */
 function withFlag(clouds: Lift['clouds'], spreads: number | null): Lift['clouds'] {
-  if (spreads) return 'spread';
-  return spreads === null && clouds === 'none' ? null : clouds;
+  if (spreads === 0) return clouds;
+  return spreads || clouds === 'cumulus' || clouds === 'spread' ? 'spread' : null;
 }
 /** What the tiles have. @internal */
 export interface Thermals {
@@ -46,7 +49,7 @@ export const liftFrom =
   (lat, lon) => {
     const base = baseAt(lat, lon);
     const fromTier = cloudsOf(tier(lat, lon));
-    /* Only a tier with cumulus limits the lift. With the flag alone some places of the cell have none, and its base is far below their top. */
+    /* Only a tier with cumulus limits the lift. With the flag alone some places of the cell have none, and its base can be far below their top. */
     const hasCumulus = fromTier === 'cumulus' || fromTier === 'spread';
     const inClearAir = dry(lat, lon);
     const isKnown = inClearAir.isNone || inClearAir.top !== null;
