@@ -70,6 +70,12 @@ it('uses S3 If-Match and validates the pinned object length and range response',
   expect(spy).toHaveBeenCalledTimes(3);
 });
 
+it('returns the ETag of an immutable PUT and sends its MD5 and digest metadata', async () => {
+  const spy = send().mockResolvedValue({ ETag: '"bb"' } as never), metadata = { sha256: 'c'.repeat(64) };
+  await expect(r2Storage({ ...env, R2_BUCKET: 'bucket' }).put('builds/gfs/1/a.bin', Uint8Array.of(1), { ifNoneMatch: '*' }, 'application/octet-stream', 'md5', metadata)).resolves.toBe('"bb"');
+  expect((spy.mock.calls[0]![0] as PutObjectCommand).input).toMatchObject({ Key: 'builds/gfs/1/a.bin', IfNoneMatch: '*', ContentMD5: 'md5', Metadata: metadata });
+});
+
 describe('R2 bucket lock preflight', () => {
   const lockEnv = { CLOUDFLARE_ACCOUNT_ID: env.CLOUDFLARE_ACCOUNT_ID, R2_BUCKET: issuer.R2_BUCKET, CLOUDFLARE_API_TOKEN: 'api-token' };
   const rule = { enabled: true, prefix: 'builds/', condition: { type: 'Age', maxAgeSeconds: Math.ceil(BUILD_BUDGETS.elapsedMs / 1000) } };

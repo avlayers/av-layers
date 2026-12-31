@@ -119,13 +119,13 @@ export async function writeImmutable(store: Pick<ObjectStorage, 'get' | 'head' |
     try { returnedEtag = await store.put(key, bytes, { ifNoneMatch: '*', signal }, contentType, md5.toString('base64'), { sha256: sha }); break; }
     catch (error) {
       // A timeout or abort can follow a successful create. Reconcile before deciding whether to retry.
+      const status = (error as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode, refused = status === 409 || status === 412;
       const existing = await proveExisting();
       if (existing) {
-        if (createFirst) refusedCreate.add(store);
+        if (createFirst && refused) refusedCreate.add(store);
         return existing;
       }
-      const status = (error as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode;
-      if (status !== 409 && status !== 412) throw error;
+      if (!refused) throw error;
       if (attempt === CONFLICT_RETRIES) throw new Error(`Immutable PUT conflict (HTTP ${status}) with no object: ${key}`, { cause: error });
       // The ray id and body let Cloudflare trace a 409 that no XML error explains.
       const { $response, $responseBodyText } = error as { $response?: { headers?: Record<string, string> }; $responseBodyText?: string };
