@@ -132,7 +132,8 @@ function sampleFromStretch(st: Stretch, fallbackGround: number): Route3DSample {
   };
 }
 
-function buildSamples(flown: Flight): readonly Route3DSample[] {
+/** The middle of every stretch, and the turnpoints between them, so the wing flies over each corner. */
+function buildSamples(flown: Flight, turnpoints: readonly Route3DTurnpoint[]): readonly Route3DSample[] {
   const fallbackGround = flown.ends[0] ?? 500;
   const mid = flown.stretches.map(st => sampleFromStretch(st, fallbackGround));
   if (mid.length === 0) return mid;
@@ -140,9 +141,13 @@ function buildSamples(flown: Flight): readonly Route3DSample[] {
   const last = mid.at(-1)!;
   const startLl = latLon(flown.stretches[0]!.from);
   const endLl = latLon(flown.stretches.at(-1)!.to);
+  const corners = turnpoints.slice(1, -1).map(({ lat, lon, metres, timeMs, groundM }) => {
+    const before = mid.findLast(s => s.metres <= metres) ?? first;
+    return { ...before, lat, lon, metres, timeMs, groundM };
+  });
   return [
     { ...first, lat: startLl.lat, lon: startLl.lon, metres: 0, timeMs: msOf(flown.times[0]!) },
-    ...mid,
+    ...[...mid, ...corners].sort((x, y) => x.metres - y.metres),
     { ...last, lat: endLl.lat, lon: endLl.lon, metres: flown.metres, timeMs: msOf(flown.times.at(-1)!) }
   ];
 }
@@ -367,7 +372,7 @@ export function buildV2Route3DData(basemapOverride: Route3DBasemap | null, showL
   const { zones } = zonesOf(points);
   if (!flown || flown.stretches.length === 0) return groundOf(points, relief, toAirspaceZones(zones), basemapOverride);
   const turnpoints = buildTurnpoints(points, flown, relief);
-  const samples = buildSamples(flown);
+  const samples = buildSamples(flown, turnpoints);
   const anchors = buildAnchors(turnpoints, flown);
   const mid = points[Math.floor(points.length / 2)]!;
   const maxSpanM = Math.max(40_000, lengthOf(points) * 1.15);

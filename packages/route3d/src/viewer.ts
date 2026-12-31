@@ -605,8 +605,8 @@ export function createRoute3DViewer(
           emitCamera(true);
         } else if (anchor.landmark) {
           focusOverride = { target: anchor.pos.clone(), distM: 3400, pitchDeg: 20 };
-          // A launch opens as the place in view, with the camera around it.
-          viewState.cameraMode = anchor.landmark.kind === 'launch' ? 'overview' : 'free';
+          // Away from a route, a launch opens as the place in view, with the camera around it.
+          viewState.cameraMode = anchor.landmark.kind === 'launch' && isPointMode ? 'overview' : 'free';
           markDirty(35);
           callbacks.onLandmarkClick?.(anchor.landmark);
           emitCamera(true);
@@ -1528,7 +1528,7 @@ export function createRoute3DViewer(
           metres: pt.metres,
           altM: safeAltM,
           groundM: terrainAtGlider,
-          aglM: Math.max(0, safeAltM - (data.theme.fallbackElevationAt?.(pt.lat, pt.lon) ?? terrainAtGlider)),
+          aglM: Math.max(0, safeAltM - terrainAtGlider),
           groundSpeedMps,
           headingDeg: pt.headingDeg,
           courseDeg: pt.courseDeg,

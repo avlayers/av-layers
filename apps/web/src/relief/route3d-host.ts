@@ -181,7 +181,7 @@ export function prepareRoute3DView(): ReliefSessionState {
     if (S.relief === 'open') endDraw();
   }
   if (switched) ctrl?.setState({ playing: false, cameraMode: 'overview', metres: active.selectedMetres });
-  if (active.isPoint && !R3D.playing && Math.abs(active.selectedMetres - lastFrom3dM) > 25) {
+  if (!R3D.playing && Math.abs(active.selectedMetres - lastFrom3dM) > 25) {
     lastFrom3dM = active.selectedMetres;
     ctrl?.setState({ metres: active.selectedMetres });
   }

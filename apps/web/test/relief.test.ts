@@ -139,6 +139,18 @@ describe('route 3D fly-along & glide handoff', () => {
     expect(S.relief).toBeNull();
   });
 
+  it('moves the wing with the 2D line and flies over every turnpoint', async () => {
+    await open('route', 'route-load:stubai', 'relief');
+    const { samples, turnpoints } = route3dStub.data!;
+    for (const { lat, lon, metres } of turnpoints) {
+      const at = samples.find(s => Math.abs(s.metres - metres) < 1)!;
+      expect([at.lat, at.lon]).toEqual([expect.closeTo(lat, 4), expect.closeTo(lon, 4)]);
+    }
+    S.route.along = turnpoints[1]!.metres;
+    await settle();
+    expect(route3dStub.metres).toBeCloseTo(turnpoints[1]!.metres, 0);
+  });
+
   it('passes glide path and draped ground overlay in Glide 3D mode without NaN elevations', async () => {
     await open('open:elfer', 'glide');
     const [x, y] = S.site!.at;
