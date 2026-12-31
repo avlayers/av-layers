@@ -11,7 +11,7 @@ import {
   weatherContourBeforeId
 } from './sky-layer-order';
 import { SKY_COVER_TIERS } from '@av/contracts/layers';
-import type { CloudCover } from './cloud-cover';
+import { CoverTexels, type CloudCover } from './cloud-cover';
 import { cloudFraction, type SynopticField } from './synoptic-sampler';
 
 /** Total cloud cover contours, the same in every theme; themes only restyle them. */
@@ -128,10 +128,12 @@ export function renderSmoothCloudRgba(
   darkChrome: boolean,
   outData: Uint8ClampedArray,
   w: number,
-  h: number
+  h: number,
+  texels?: CoverTexels
 ): void {
   const lut = getBillowLut();
   const cover = 'sample' in field ? field : null;
+  const readTotal = cover && texels?.reader(cover, 'paint', w * h), readLow = cover && texels?.reader(cover, 'paint', w * h, true);
   const synoptic = 'sample' in field ? null : field;
   const cols = synoptic ? synoptic.cols : 0, rows = synoptic ? synoptic.rows : 0;
   const totalGrid = synoptic?.total, lowGrid = synoptic?.low;
@@ -160,14 +162,14 @@ export function renderSmoothCloudRgba(
       const off = rowOff + (px << 2);
       const u = px * invW;
       const lon = west + u * spanLon;
-      const packed = cover ? cover.sample(lat, lon) : 0;
+      const packed = readTotal ? readTotal(py * w + px, lat, lon) : cover ? cover.sample(lat, lon) : 0;
       const tot = cover ? (packed ? (packed & 255) / 100 : NaN) : sampleGridSmooth(totalGrid!, cols, rows, u, v);
       if (!Number.isFinite(tot)) {
         outData[off + 3] = 0;
         continue;
       }
       // Texture only: unknown low cloud draws as a typical low share of total cloud.
-      const lower = cover ? cover.sample(lat, lon, true) : 0;
+      const lower = readLow ? readLow(py * w + px, lat, lon) : cover ? cover.sample(lat, lon, true) : 0;
       const sampledLow = cover ? (lower ? (lower & 255) / 100 : NaN) : sampleGridSmooth(lowGrid!, cols, rows, u, v);
       const support = packed ? (packed >> 16) / 63 : 1;
       if ((px + py * 3) % 5 === 0 && (higherTier(packed) || higherTier(lower))) {
@@ -250,7 +252,7 @@ type CloudContourGeoJson = {
   }>;
 };
 
-export function buildCloudContourGeoJson(field: SynopticField | CloudCover): CloudContourGeoJson {
+export function buildCloudContourGeoJson(field: SynopticField | CloudCover, texels?: CoverTexels): CloudContourGeoJson {
   const features: CloudContourGeoJson['features'] = [];
 
   if (!field.hasClouds) return { type: 'FeatureCollection' as const, features };
@@ -262,6 +264,7 @@ export function buildCloudContourGeoJson(field: SynopticField | CloudCover): Clo
   const width = cover ? CLOUD_CANVAS_W / 2 : CONTOUR_GRID_W;
   const height = cover ? CLOUD_CANVAS_H / 2 : CONTOUR_GRID_H;
   const grid = new Float32Array(width * height);
+  const read = cover && texels?.reader(cover, 'contour', width * height);
   const west = field.west, north = field.north, spanLon = field.east - west;
   const yNorth = mercY(north), ySouth = mercY(field.south);
   const ySpan = yNorth - ySouth;
@@ -278,7 +281,7 @@ export function buildCloudContourGeoJson(field: SynopticField | CloudCover): Clo
       const u = x * invW;
       let c: number;
       if (cover) {
-        const value = cover.sample(lat, west + u * spanLon);
+        const value = read ? read(rowOff + x, lat, west + u * spanLon) : cover.sample(lat, west + u * spanLon);
         c = value ? (value & 255) / 100 : NaN;
       } else {
         c = sampleGridSmooth(totalGrid!, cols, rows, u, v, true);
@@ -321,8 +324,11 @@ export class CloudLayerController {
   /** Over a Field the veil draws lighter (`skyOverField`). */
   private fade = 1;
 
+  private readonly texels: CoverTexels;
+
   constructor(private readonly map: MapLibreMap, private readonly supported: boolean, budget?: PreparationBudget) {
     this.images = new BudgetedBitmapCache(MAX_IMAGE_CACHE, 'sky-cloud-bitmap', budget);
+    this.texels = new CoverTexels(budget);
   }
 
   paint(field: SynopticField | CloudCover, styles: ChannelStyles, opacity: number, visible: boolean): void {
@@ -335,7 +341,7 @@ export class CloudLayerController {
     let entry = this.images.get(bmpKey);
     if (!entry) {
       const image = new ImageData(CLOUD_CANVAS_W, CLOUD_CANVAS_H);
-      renderSmoothCloudRgba(field, styles.cloudStyle, styles.darkChrome, image.data, CLOUD_CANVAS_W, CLOUD_CANVAS_H);
+      renderSmoothCloudRgba(field, styles.cloudStyle, styles.darkChrome, image.data, CLOUD_CANVAS_W, CLOUD_CANVAS_H, this.texels);
       const coordinates: Coordinates = [[field.west, field.north], [field.east, field.north], [field.east, field.south], [field.west, field.south]];
       entry = { image, coordinates };
       this.images.set(bmpKey, entry, this.shownBitmapKey);
@@ -391,7 +397,8 @@ export class CloudLayerController {
 
   /** Evicts offscreen cached cloud bitmaps to free at least `requiredBytes`, keeping the shown bitmap. */
   relievePressure(requiredBytes = 1): number {
-    return this.images.relievePressure(requiredBytes, this.shownBitmapKey);
+    const freed = this.images.relievePressure(requiredBytes, this.shownBitmapKey);
+    return freed >= requiredBytes ? freed : freed + this.texels.release();
   }
 
   clear(): void {
@@ -401,6 +408,7 @@ export class CloudLayerController {
     this.lastStyleKey = '';
     this.images.clear();
     this.contours.clear();
+    this.texels.release();
   }
 
   setFade(fade: number): void { this.fade = fade; }
@@ -412,7 +420,7 @@ export class CloudLayerController {
 
   private paintContours(field: SynopticField | CloudCover, styles: ChannelStyles, visible: boolean): void {
     const contourKey = field.id;
-    const geo = lruGet(this.contours, contourKey, MAX_CONTOUR_CACHE, () => buildCloudContourGeoJson(field));
+    const geo = lruGet(this.contours, contourKey, MAX_CONTOUR_CACHE, () => buildCloudContourGeoJson(field, this.texels));
 
     const src = this.map.getSource(CLOUD_CONTOUR_SOURCE_ID) as GeoJsonSourceLike | undefined;
     if (src?.setData) {
