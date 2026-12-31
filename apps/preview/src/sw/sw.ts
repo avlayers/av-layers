@@ -218,7 +218,8 @@ self.addEventListener('fetch', event => {
   if (request.mode === 'navigate') {
     const launch = /^\/launches(?:\/(?:[\da-z-]+|(?:@|%40)-?\d+(?:\.\d+)?(?:,|%2c)-?\d+(?:\.\d+)?))?\/?$/i.test(url.pathname);
     const v2 = isV2Nav(url.pathname) && (V2_CACHE || shellKeys.has(V2_SHELL));
-    if (!launch && !v2 && url.pathname !== '/' && url.pathname !== SHELL) {
+    const v1 = (url.pathname === '/v1' || url.pathname === '/v1/') && !shellKeys.has(V2_SHELL);
+    if (!launch && !v2 && !v1 && url.pathname !== '/' && url.pathname !== SHELL) {
       event.waitUntil(killSwitch());
       return;
     }

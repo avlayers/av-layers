@@ -809,6 +809,23 @@ describe('service worker /v2/ offline lifecycle', () => {
     expect(harness.cacheStore.has('other-cache')).toBe(true);
     expect(harness.dispatchFetch(navigateRequest('/v2/')).response).toBeUndefined();
   });
+
+  it('opens /v1/?… from the stored shell with v1 in front and leaves it to the network once /v2/index.html is stored', async () => {
+    const v1Front = await bootWorker(async () => { throw new TypeError('offline'); }, { v2Rev: V2_REV });
+    for (const path of ['/v1', '/v1/', '/v1/?model=gfs&run=20261230T102652Z-1']) {
+      const nav = v1Front.dispatchFetch(navigateRequest(path));
+      expect(await (await nav.response!).text()).toBe(OLD_SHELL);
+    }
+
+    const v2Front = await bootWorker(async input => input === '/sw-off.json' ? Response.json({ off: false }) : new Response('live-v1'), {
+      pages: [{ url: '/index.html', revision: V2_REV }, LAUNCH_PAGE, { url: '/v2/index.html', revision: V2_REV }]
+    });
+    for (const path of ['/v1', '/v1/', '/v1/?model=gfs&run=20261230T102652Z-1']) {
+      const nav = v2Front.dispatchFetch(navigateRequest(path));
+      expect(nav.response).toBeUndefined();
+      expect(nav.waitUntil).toHaveLength(1);
+    }
+  });
 });
 
 describe('held launches and airspace across shell updates (#1932)', () => {

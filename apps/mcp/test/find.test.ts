@@ -1093,7 +1093,7 @@ describe('past days', () => {
     expect(answer.days[0]).toMatchObject({ date: '2026-10-30', kind: 'map', basis: 'forecast_not_observed', run: build.manifest.buildId, lead_hours: 12 });
     // The same judgement as on the day, without a map link to a run the app no longer opens.
     expect(names(answer.days[0])).toEqual(names(live.day));
-    expect(JSON.stringify(answer)).not.toContain('windmark.app/?');
+    expect(JSON.stringify(answer)).not.toContain('windmark.app/v1/?');
     expect(calls.filter(path => path.includes('/launches/'))).toEqual([expect.stringMatching(/^\/v1\/history\/gfs\/runs\/.+\/launches\/8\/135\/90$/)]);
     expect(calls.some(path => path.endsWith('/latest'))).toBe(false);
   });

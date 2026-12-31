@@ -59,7 +59,7 @@ export function appLink(origin: string, build: PinnedBuild, place: Place, validT
   if (!renderedFrames(build.manifest).some(frame => frame.validTime === validTime)) return {};
   const params = new URLSearchParams({ model, ref: 'agl', lat: place.lat.toFixed(4), lon: place.lon.toFixed(4), z: '10', run, t: validTime,
     site: `${place.lat.toFixed(5)},${place.lon.toFixed(5)}` });
-  return { app_url: `${origin}/?${params}` };
+  return { app_url: `${origin}/v1/?${params}` };
 }
 
 export const today = (now: number, timeZone: string) => zoneClock(now, timeZone)?.day ?? new Date(now).toISOString().slice(0, 10);
