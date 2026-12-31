@@ -15,6 +15,8 @@ tests, commands, comments, config, and UI.
   algorithms, provenance, and troubleshooting one layer in.
 - Give each fact one owner. Generate signatures from code. Link to that owner
   from the next doc, comment, or module.
+- Name constants with units in the owning package. Share them across
+  callers. Cite the source or rationale for non-obvious values.
 - Extract around a distinct responsibility that reduces what the caller must
   hold. Prefer a direct call when a new file would only forward.
 - Keep one decision in view: one function, one paragraph, one screen region.
