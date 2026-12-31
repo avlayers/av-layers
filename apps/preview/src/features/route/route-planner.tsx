@@ -17,6 +17,7 @@ import { condition, clearedGround, conditionRuns, groundNear, hazardRuns, legWin
 import { CONDITION_COLOUR, segmentColour } from './route-colour';
 import { RouteWinds } from './route-winds';
 import { offlineAfter, offlineRoute, packStates, ROUTE_PACK, routeOffline, routeOfflineEnabled, routePackBounds, setOfflineRoute } from '../../app/pack-wiring';
+import { routeAside } from '../../app/route-wiring';
 import { packsSupported } from '../packs/pack-flag';
 import { apiBaseUrl, offlineFixture } from '../../app/services';
 import { groundAlong, groundEnvelope, releaseGround, type GroundEnvelope } from './route-ground';
@@ -1166,6 +1167,12 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
   return {
     toggle() {
       if (planner) { close(true); ops.writeUrl('replace'); return; }
+      // A route set aside behind the card comes back, in sight.
+      if (suspended && routeAside.peek()) {
+        const { points, briefing, edits } = suspended;
+        open(points, { fit: true, briefing, edits, push: true });
+        return;
+      }
       // The last route comes back only where the map already shows it: the button never moves the map.
       const map = ctx.live.map, kept = readStored(ROUTE_KEY);
       const resume = !kept || kept === closed?.stored ? closed : null;
@@ -1181,7 +1188,8 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       if (!map) return;
       const point = sitePoint(at);
       if (planner && inView(map, planner.points())) { planner.add(point); return; }
-      if (!planner && suspended && inView(map, suspended.points)) {
+      // The card says Add while a route waits behind it, wherever that route is.
+      if (!planner && suspended && (routeAside.peek() || inView(map, suspended.points))) {
         const draft = suspended;
         const restored = open(draft.points, { briefing: draft.briefing, edits: draft.edits, push: false });
         restored?.add(point);

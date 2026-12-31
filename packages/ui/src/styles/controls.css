@@ -85,7 +85,6 @@
   .fab[data-from]:has(.word) {
     display: flex;
     justify-content: flex-end;
-    justify-self: end;
     width: auto;
     gap: var(--wm-space-sm);
     padding: 0 var(--wm-space-lg) 0 0;

@@ -1,8 +1,8 @@
 /** The buttons that start a glide or a route: from the map, or at the open place. */
 import type { IconName } from '@av/tokens/icons';
 import { Fab } from '@av/ui';
-import { isPaneFull, isWide } from '../core/size.ts';
-import { openPlace, positionNow, S } from '../core/state.ts';
+import { frame, isLandscape, isPaneFull, isWide, listWidth, paneWidth } from '../core/size.ts';
+import { isIn3d, openPlace, positionNow, S } from '../core/state.ts';
 import { buttonRows } from '../parts/pane/index.ts';
 import { offerBelow } from './tools.ts';
 
@@ -12,15 +12,28 @@ interface ToolProps {
   readonly label: string;
   readonly word: string;
 }
+/** Least width of the wide map for its buttons with the names of these two, px. */
+const NAMES_FROM = 500;
+const hasRoomForNames = (): boolean => !isWide() || S.words || frame.w - listWidth() - paneWidth() >= NAMES_FROM;
 /** Opens a tool, and leaves it while it is open. */
-const ToolButton = ({ pane, ...look }: ToolProps) => {
+const ToolButton = ({ pane, word, ...look }: ToolProps) => {
   const isOpen = S.pane === pane;
-  return <Fab act={isOpen ? 'leave' : pane} on={isOpen} from={openPlace(S) !== null && !offerBelow()} {...look} />;
+  const from = openPlace(S) !== null && !offerBelow();
+  return (
+    <Fab
+      act={isOpen ? 'leave' : pane}
+      on={isOpen}
+      from={from}
+      word={from && !hasRoomForNames() ? '' : word}
+      {...look}
+    />
+  );
 };
 /** Rows of buttons that these two need on a phone, with those that are always there. */
 const FROM_ROWS = 6;
 /** Whether the map has the buttons that start a glide or a route at the open place. */
-export const startsOnMap = (): boolean => (isWide() ? !isPaneFull() : buttonRows() >= FROM_ROWS);
+export const startsOnMap = (): boolean =>
+  isWide() ? !isPaneFull() : !isLandscape() && !isIn3d() && buttonRows() >= FROM_ROWS;
 const Tools = () => (
   <>
     <ToolButton pane="glide" icon="slope" label="Glide range" word="Glide" />

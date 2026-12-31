@@ -44,6 +44,37 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     }
   });
 
+  it('keeps a chosen start while the map moves to the goal, and after a drag of the start', async () => {
+    resize(PHONE);
+    await open('open:elfer', 'route');
+    const [start] = S.route.points;
+    const far = xy(47.6, 12.6);
+    Object.assign(S.map, { x: far[0], y: far[1] });
+    handOver();
+    leaveSections();
+    await settle();
+    expect(inViewRoute()).toBe(true);
+    await go(`tap:${far.join()}`);
+    expect([S.route.points.length, S.route.points[0]]).toEqual([2, start]);
+    await go('route-undo', 'route-clear', `tap:${start!.join()}`, 'route-page:xc', `tap:${xy(47.15, 11.35).join()}`);
+    expect(S.route.points).toHaveLength(1);
+  });
+
+  it('goes back to the route below a place with the Route button, and starts at a place that still loads', async () => {
+    for (const size of [PHONE, DESKTOP]) {
+      resize(size);
+      await open('route', 'route-load:rofan');
+      const { points } = S.route;
+      await go('open:elfer', 'route');
+      expect([S.pane, S.route.points]).toEqual(['route', points]);
+    }
+    await open('close');
+    Object.assign(S, { pane: 'launch', site: null, requested: { lat: 47.16, lon: 11.86 } });
+    expect(document.querySelector('[data-act="offer"]')).toBeNull();
+    await go('route');
+    expect(S.route.points).toEqual([xy(47.16, 11.86)]);
+  });
+
   it('picks another route of the same type and marks only that one', async () => {
     resize(DESKTOP);
     await open('route', 'route-page:xc', 'route-xc:open');
@@ -144,7 +175,7 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     const tzAt = ({ lon }: { readonly lon: number }) => (lon > 11.6 ? nzClock : laClock);
     const xcSpy = vi.fn(feed.xcRoutes.bind(feed));
     use(changed({ clock: tzAt, xcRoutes: xcSpy }));
-    await open('open:elfer', 'route-from');
+    await open('close', 'route', 'route-page:xc');
     const east = xy(47.16, 11.86);
     Object.assign(S.map, { x: east[0], y: east[1], k: 8 });
     handOver();

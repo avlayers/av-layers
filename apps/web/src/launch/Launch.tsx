@@ -40,7 +40,7 @@ const PhoneHead = ({ spot }: { readonly spot: Spot }) => (
       ) : (
         <>
           <GlideButton />
-          {paneWidth() >= (S.words ? 380 : ROOMY) && <RouteButton />}
+          {(!S.words || paneWidth() >= 380) && <RouteButton />}
         </>
       ))}
     <ShareButton />

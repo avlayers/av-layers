@@ -27,7 +27,7 @@ import { representative } from '../core/bars.ts';
 import { feed } from '../core/feed.ts';
 import { stableOrigin } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
-import { closeRelief } from '../core/navigation.ts';
+import { closeRelief, hasRouteBelow } from '../core/navigation.ts';
 import { isSamePlace, launchOfTurnpoint } from '../core/placeat.ts';
 import { isSameLine, keepRoute, keptRoute, openRoute, selectTurn, showLine } from '../core/routes.ts';
 import { act, beforeDraw, define, named, positionIn, toast } from '../core/run.ts';
@@ -35,7 +35,6 @@ import { isWide } from '../core/size.ts';
 import {
   assign,
   NO_SCHEDULE,
-  openPlace,
   ownSpeed,
   ROUTE_PAGES,
   S,
@@ -106,8 +105,12 @@ beforeDraw(() => {
   }
 });
 
+/** Whether the route has only the start that was chosen for it. */
+export const isStartGiven = (): boolean => S.route.given && S.route.points.length === 1;
+/** A chosen start stays the one of the open route while the pilot looks for the goal off the screen. */
 export const inViewRoute = (): boolean =>
-  S.route.points.length > 0 && !!(S.extent || S.route.isDragged || isOnScreenLine(S.route.points));
+  S.route.points.length > 0 &&
+  !!(S.extent || S.route.isDragged || (S.pane === 'route' && isStartGiven()) || isOnScreenLine(S.route.points));
 
 export function xcSpot(): Reading<Spot | null> {
   if (inViewRoute()) return launchOfTurnpoint(stableOrigin(S.route.points)!);
@@ -122,10 +125,6 @@ export function xcSpot(): Reading<Spot | null> {
 
 export type NamedStanding = Standing & { readonly name?: string; readonly isTow?: boolean };
 let heldOrigin: NamedStanding | null = null;
-/** The place a route was started from: the next tap on the map sets its goal. */
-let given: Pos | null = null;
-export const isStartGiven = (): boolean =>
-  given !== null && S.route.points.length === 1 && isSamePlace(S.route.points[0]!, given);
 
 export function xcOrigin(): readonly [NamedStanding | null, boolean] {
   if (!feed().online) return [null, false];
@@ -239,7 +238,7 @@ function replaceRoute(points: readonly Pos[], fit?: boolean, controlled?: SavedR
   const unsaved = prev.length > 1 && !suggestedMode && !keptRoute(prev);
   const res = applyLine(points, true, controlled);
   if (!res) return;
-  S.route.drawing = false;
+  assign(S.route, { drawing: false, given: false });
   forgetDays();
   if (fit) openRoute();
   else {
@@ -273,12 +272,18 @@ const UNKNOWN_HEIGHT = 400;
 export const changeSpeed = (steps: number): void => {
   S.route.speed = clamp(stepped(detachNow().speed, format().turns.wind, steps), ...ROUTE_SPEEDS);
 };
+/** The open place, also while its forecast is loading. */
+function chosenPlace(): Pos | null {
+  if (S.pane !== 'launch') return null;
+  return S.requested ? xy(S.requested.lat, S.requested.lon) : (S.site?.at ?? null);
+}
 const savedById = (id: string) => S.routes.find(one => one.id === id);
 
 define({
   route() {
-    if (!(resumedUnder && routeUnder?.route === S.route && (isFlying() || matchesViews(routeUnder.views)))) {
-      if (openPlace(S)) {
+    const resumes = resumedUnder && routeUnder?.route === S.route && (isFlying() || matchesViews(routeUnder.views));
+    if (!resumes && !hasRouteBelow()) {
+      if (chosenPlace()) {
         act('route-from');
         return;
       }
@@ -286,12 +291,12 @@ define({
     }
     openRoute();
   },
-  'route-from'(text) {
-    const start = snapped(positionIn(text) ?? (openPlace(S) ?? representative())?.at ?? [S.map.x, S.map.y]);
+  'route-from'() {
+    const start = chosenPlace() ?? representative()?.at ?? [S.map.x, S.map.y];
     if (S.route.points.length > 1 && isSamePlace(S.route.points[0]!, start)) openRoute();
     else {
       replaceRoute([start], true);
-      given = start;
+      S.route.given = true;
       S.page = 'xc';
     }
   },
@@ -345,6 +350,7 @@ define({
   'route-turn': () => applyLine([...S.route.points].reverse()),
   'route-clear'() {
     applyLine([], true);
+    S.route.given = false;
     selectTurn(null);
     S.page = null;
   },

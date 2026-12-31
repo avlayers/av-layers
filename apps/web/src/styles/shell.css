@@ -56,6 +56,7 @@
     display: block;
   }
   .floats > div:nth-child(2) {
+    justify-items: end;
     margin-left: auto;
   }
   .credit {
@@ -232,15 +233,6 @@
     box-shadow:
       calc(-1 * env(safe-area-inset-left)) 0 0 var(--wm-paper),
       env(safe-area-inset-right) 0 0 var(--wm-paper);
-  }
-  /* the row of a phone on its side has no room for names */
-  .app[data-landscape]:not([data-words]) .fab[data-from] {
-    width: var(--wm-hit);
-    padding: 0;
-    justify-content: center;
-  }
-  .app[data-landscape]:not([data-words]) .fab[data-from] .word {
-    display: none;
   }
   .app[data-landscape] .floats {
     position: relative;

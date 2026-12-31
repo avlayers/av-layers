@@ -1,3 +1,4 @@
+import { routeAside } from '../../app/route-wiring';
 import { waitFor } from '~tests/wait-for.js';
 import { deferred } from '~tests/client-fetch';
 import { routeSampleValues, type ForecastRequestSpec, type RouteSampleValues } from '@av/client';
@@ -213,6 +214,20 @@ it('appends to a suspended in-view route on fromPoint instead of wiping it, and 
     await waitFor(() => expect(undo().disabled).toBe(false));
     undo().click();
     expect(session.encoded()).toBe(initial);
+
+    // While the card says Add, a route off the screen is added to, and the Route button brings it back.
+    session.suspend(false);
+    routeAside.value = true;
+    const far = { lat: 46, lon: 9 };
+    ctx.live.map!.getBounds = () => ({ contains: () => false }) as never;
+    session.fromPoint(far);
+    expect(session.encoded()).toBe(encodeRoute([a, b, far]));
+    await waitFor(() => expect(undo().disabled).toBe(false));
+    undo().click();
+    session.suspend(false);
+    session.toggle();
+    expect(session.encoded()).toBe(initial);
+    routeAside.value = false;
 
     // Closing via toggle uses replace (never pushes a closed entry).
     writeUrl.mockClear();
