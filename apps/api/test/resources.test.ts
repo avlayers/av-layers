@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { ByteCache, ISOLATE_CACHE_BUDGETS, MAX_ISOLATE_CACHE_BYTES, MaterializedReads, mapBounded, getR2Object, r2WaitDuration, readBoundedStream, readObjectBytes, readVerifiedRange, inFlightAllocationBytes, reserveAllocation, binaryRead,
-  MAX_BINARY_READ_CONCURRENCY, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, CACHE_MATCH_TIMEOUT_MS, boundCachedResponse, boundResponse, createBoundedResponse, forkResponseForCache, parseBoundedJson, StorageUnavailableError } from '../src/resources';
+  MAX_BINARY_READ_CONCURRENCY, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, CACHE_MATCH_TIMEOUT_MS, boundCachedResponse, boundResponse, createBoundedResponse, forkResponseForCache, parseBoundedJson, StorageUnavailableError, reserveLatticeAllocation } from '../src/resources';
 import { cached, finish, gzipOnSend, json, response } from '../src/http';
 import { requestMetrics } from './api-env';
 
@@ -376,6 +376,18 @@ it('cancels an already constructed body when the build expires while awaiting it
     clock.mockRestore();
     await Promise.all(bodies.map(body => body.body?.cancel().catch(() => {})));
   }
+});
+
+it('leaves half of the read pool to other requests however many lattices load', () => {
+  const MiB = 1024 * 1024, lattices = [reserveLatticeAllocation(9 * MiB), reserveLatticeAllocation(7 * MiB)];
+  expect(() => reserveLatticeAllocation(1)).toThrow('Share');
+  const other = reserveAllocation(16 * MiB);
+  expect(() => reserveAllocation(1)).toThrow('budget');
+  for (const release of [...lattices, ...lattices, other]) release();
+  expect(inFlightAllocationBytes()).toBe(0);
+  expect(() => reserveLatticeAllocation(-1)).toThrow('budget');
+  reserveLatticeAllocation(16 * MiB)();
+  expect(inFlightAllocationBytes()).toBe(0);
 });
 
 it('caps total coalesced waiters across keys and reclaims all permits after completion', async () => {
