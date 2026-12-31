@@ -13,7 +13,7 @@ import {
 import { latLon, type LatLon, type Pos, type Spot } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { fullHour, momentText, msOf } from './clock.ts';
-import { chosen, dataVersion, feed } from './feed.ts';
+import { chosen, feed } from './feed.ts';
 import { render } from './frames.ts';
 import { hourOnMap } from './launchhours.ts';
 import { beforeDraw } from './run.ts';
@@ -22,22 +22,21 @@ import { S } from './state.ts';
 /** The places whose forecast this draw and the one before it read. */
 let read = new Set<string>();
 let readBefore = read;
-/** Resolved point forecasts read in this draw and the one before it, for the current feed and data version. */
+/** Resolved point forecasts read in this draw and the one before it, for the connected feed. */
 let loaded = new Map<string, Week>();
 let loadedBefore = loaded;
 let loadedFrom: Feed | null = null;
-let loadedVersion = -1;
-const missed = new Set<string>();
+/** Point hours already observed earlier in this draw (key -> ms -> hour), to detect mid-draw resolution or replacement. */
+const served = new Map<string, Map<number, Hour | undefined>>();
+let detail = 0;
 
 function syncLoaded(): void {
   const current = feed();
-  const version = dataVersion();
-  if (loadedFrom !== current || loadedVersion !== version) {
+  if (loadedFrom !== current) {
     loaded = new Map();
     loadedBefore = loaded;
     loadedFrom = current;
-    loadedVersion = version;
-    missed.clear();
+    served.clear();
   }
 }
 
@@ -47,8 +46,10 @@ beforeDraw(() => {
   syncLoaded();
   loadedBefore = loaded;
   loaded = new Map();
-  missed.clear();
+  served.clear();
 });
+/** Increments when an already-observed point hour resolves, changes, or clears during a draw. */
+export const detailVersion = (): number => detail;
 const keyOf = ({ lat, lon }: LatLon, choice: Choice): string => [lat, lon, choiceKey(choice)].join();
 /** The forecast of a place. The current day loads first. Of a choice for a comparison only the day of `ms` loads. */
 export function weekOf(place: LatLon, choice: Choice = chosen(), ms = msOf(S.t)): Reading<Week> {
@@ -57,13 +58,26 @@ export function weekOf(place: LatLon, choice: Choice = chosen(), ms = msOf(S.t))
   read.add(key);
   const reading =
     choiceKey(choice) === choiceKey(chosen()) ? feed().week(place, choice, msOf(S.t)) : feed().day(place, choice, ms);
-  const week = valueOf(reading);
-  if (week) {
-    loaded.set(key, week);
-    if (missed.delete(key)) render();
-  } else {
+  const week = valueOf(reading) ?? undefined;
+  if (week) loaded.set(key, week);
+  else {
     loaded.delete(key);
     loadedBefore.delete(key);
+  }
+  const seen = served.get(key);
+  if (seen) {
+    let changed = false;
+    for (const [at, prev] of seen) {
+      const next = standIn(week?.at(at));
+      if (next !== prev) {
+        seen.set(at, next);
+        changed = true;
+      }
+    }
+    if (changed) {
+      detail++;
+      render();
+    }
   }
   return reading;
 }
@@ -78,11 +92,14 @@ export function loadedHourAt(place: LatLon, ms: number, choice: Choice = chosen(
   syncLoaded();
   const key = keyOf(place, choice);
   const week = loaded.get(key) ?? loadedBefore.get(key);
-  if (!week) {
-    missed.add(key);
-    return undefined;
+  const hour = standIn(week?.at(ms));
+  let seen = served.get(key);
+  if (!seen) {
+    seen = new Map();
+    served.set(key, seen);
   }
-  return standIn(week.at(ms));
+  if (!seen.has(ms)) seen.set(ms, hour);
+  return hour;
 }
 /** The first and the last moment of the forecasts for a place, and the last one with map data, epoch ms; null while the runs are loading. */
 export function extentAt(place: LatLon): Readonly<Record<'start' | 'end' | 'mapUntil', number>> | null {

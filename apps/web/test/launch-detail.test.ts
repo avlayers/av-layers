@@ -1,10 +1,14 @@
-/** Reuse of loaded point detail on pins and board rows, with controls and invalidation checks. */
+/** Reuse of loaded point detail on pins and board rows, with controls, sort order, and invalidation checks. */
 import { describe, expect, it } from 'vitest';
-import { blank, LOADING, mapReading, type Feed } from '@av/feed';
-import type { Level } from '@av/air';
+import { blank, LOADING, mapReading, valueOf, type Feed } from '@av/feed';
+import { windAt, type Hour, type Level } from '@av/air';
 import { fromRun } from '../../../packages/feed/src/standin.ts';
-import { blow } from '../../../packages/pilot/test/noon.ts';
+import type { Column } from '../../../packages/feed/src/live/maps/column.ts';
+import { hourAt as mapHourAt, type Readers } from '../../../packages/feed/src/live/maps/hours.ts';
+import { blow, noon } from '../../../packages/pilot/test/noon.ts';
+import { assess } from '../src/core/assessment.ts';
 import { invalidate } from '../src/core/feed.ts';
+import { detailVersion } from '../src/core/forecast.ts';
 import { S } from '../src/core/state.ts';
 import {
   barNow,
@@ -12,8 +16,11 @@ import {
   DESKTOP,
   eachHour,
   feed,
+  find,
+  findAll,
   go,
   headMark,
+  headText,
   nameOf,
   NOON,
   open,
@@ -41,10 +48,110 @@ const leeLevels = (with750: boolean): readonly Level[] => [
 ];
 const leeProfile = (with750: boolean) =>
   eachHour(hour => calm(hour, { ground: ELFER_ALT, from: 45, speed: 10, levels: leeLevels(with750) }));
+const tilesFrom = (hour: Hour): Readers => {
+  const heights = [20, 100, 250, 500, 1000, 1500, 2000, 3000];
+  const levels = heights.map((height): Level => {
+    const z = hour.ground + height;
+    const { u, v } = windAt(hour, z)!;
+    return { z, temp: null, dew: null, u, v, up: null };
+  });
+  const { base, clouds, top, climb } = hour.lift;
+  return {
+    winds: () => ({ ground: hour.ground, low: [hour.u!, hour.v!], levels }),
+    bands: () => hour.bands,
+    gust: () => hour.gust,
+    rain: () => hour.rain,
+    storm: () => hour.storm,
+    cover: () => hour.cover.all,
+    lowCover: () => hour.cover.low,
+    lift: () => ({ base, clouds, climb, cloudTop: null, top })
+  };
+};
+const columnFrom = ({ ground, sight, cover, risks, stars }: Hour): Column => ({
+  ground,
+  sight,
+  mid: cover.mid,
+  checks: () => ({ risks, stars })
+});
 const pinLabel = (id = 'elfer') => nameOf(`.mark-pin[data-id=${id}]`);
+const pinDataset = (id = 'elfer') => ({ ...find(`.mark-pin[data-id=${id}] .mark`).dataset });
 const rowLabel = (id = 'elfer') => nameOf(`.board-row[data-act="open:${id}"], button[data-act="open:${id}"]`);
+const rowOrder = () =>
+  findAll<HTMLElement>('.board-row[data-act^="open:"], .board-week button[data-act^="open:"]').map(el =>
+    el.dataset['act']!.slice(5)
+  );
 
-describe('loaded launch detail controls and invalidation', () => {
+describe('loaded launch detail', () => {
+  it('keeps the full lee profile verdict on the pin and board after closing Elfer', async () => {
+    const full = leeProfile(true);
+    const reduced = leeProfile(false);
+    use(changed({ launchHours: reduced.launchHours }, full));
+    await open('open:elfer');
+    const spot = S.site!;
+    expect(assess(spot, NOON).call).toMatchObject({ verdict: 'no', reason: 'lee', soft: false });
+    const openLabel = pinLabel();
+    expect(openLabel).toMatch(/^Elfer, No-go/);
+    expect(barNow().verdict).toBe('no');
+
+    await go('close');
+    expect(pinDataset()).toMatchObject({ verdict: 'no' });
+    expect(pinDataset()['soft']).toBeUndefined();
+    expect(pinLabel()).toBe(openLabel);
+    expect(barNow().verdict).toBe('no');
+    expect(assess(spot, NOON).call).toMatchObject({ verdict: 'no', reason: 'lee', soft: false });
+
+    await go('board');
+    expect(rowLabel()).toBe(openLabel);
+    expect(barNow().verdict).toBe('no');
+
+    await go('open:elfer');
+    expect(headMark()).toBe('no');
+    expect(pinLabel()).toBe(openLabel);
+  });
+
+  it('keeps an in-cloud verdict on the pin and board after closing Elfer', async () => {
+    const inCloud = (base: Hour): Hour =>
+      noon({
+        at: base.at,
+        hour: base.hour,
+        validAt: base.validAt,
+        cover: { all: 0.9, low: 0.9, mid: 0, high: 0 },
+        wet: [[1500, 2450]]
+      });
+    const full = eachHour(inCloud);
+    const reduced = changed(
+      {
+        launchHours: (view, ms, choice, step) =>
+          mapReading(full.launchHours(view, ms, choice, step), hours => {
+            const spots = valueOf(feed.launches(view)) ?? [];
+            return new Map(
+              spots.map(spot => {
+                const hour = hours.get(spot.id);
+                return [spot.id, hour ? mapHourAt(tilesFrom(hour), hour, spot, columnFrom(hour)) : null];
+              })
+            );
+          })
+      },
+      full
+    );
+    use(reduced);
+    await open('open:elfer');
+    expect(headText()).toBe('Elfer, No-go, In cloud');
+    expect(pinLabel()).toBe('Elfer, No-go, In cloud');
+    expect(barNow().verdict).toBe('no');
+
+    await go('close');
+    expect(pinLabel()).toBe('Elfer, No-go, In cloud');
+    expect(barNow().verdict).toBe('no');
+
+    await go('board');
+    expect(rowLabel()).toBe('Elfer, No-go, In cloud');
+    expect(barNow().verdict).toBe('no');
+
+    await go('open:elfer');
+    expect(headText()).toBe('Elfer, No-go, In cloud');
+  });
+
   it('reuses a less restrictive full forecast and leaves a different representative on its own data', async () => {
     const calmFull = calmWeek({ speed: 0 });
     const stormyBatch = calmWeek(STORM);
@@ -74,6 +181,34 @@ describe('loaded launch detail controls and invalidation', () => {
     expect(barNow().verdict).toBe('ok');
     await go('board');
     expect(rowLabel('elfer')).toMatch(/^Elfer, In limits/);
+  });
+
+  it('re-sorts board rows when a point week resolves mid-draw and avoids re-rendering on unrelated invalidations', async () => {
+    const full = leeProfile(true);
+    const reduced = leeProfile(false);
+    resize(DESKTOP);
+    use(changed({ launchHours: reduced.launchHours }, full));
+    await open('open:elfer');
+    await go('close', 'board');
+    expect(rowLabel('elfer')).toMatch(/^Elfer, No-go/);
+
+    /* Unrelated dataVersion() bump with unchanged week keeps the cached week without bumping detailVersion */
+    const beforeVersion = detailVersion();
+    invalidate();
+    await settle();
+    expect(detailVersion()).toBe(beforeVersion);
+    expect(rowLabel('elfer')).toMatch(/^Elfer, No-go/);
+
+    /* Reconnecting a feed whose batch says ok while point says no must re-sort Elfer below In limits rows */
+    use(changed({ launchHours: reduced.launchHours }, leeProfile(true)));
+    await settle();
+    expect(rowLabel('elfer')).toMatch(/^Elfer, No-go/);
+    const order = rowOrder();
+    const elferIndex = order.indexOf('elfer');
+    const okIndices = order.map((id, i) => (rowLabel(id)?.includes('In limits') ? i : -1)).filter(i => i >= 0);
+    expect(elferIndex).toBeGreaterThan(-1);
+    expect(okIndices.length).toBeGreaterThan(0);
+    expect(elferIndex).toBeGreaterThan(Math.max(...okIndices));
   });
 
   it('respects model, hour, build changes, missing/offline/withdrawn detail, and makes zero extra point requests on a wide view', async () => {
