@@ -22,7 +22,7 @@ export const Credit = () => (
   <button class="credit" data-look={isViewDark() ? 'dark' : 'light'} data-act="show:sources">
     {!isIn3d() && <Scale key={S.map.k.toFixed(2)} />}
     <span class="sr-only">Sources: </span>© OSM
-    {photoCredits().map(name => (
+    {photoCredits().map(({ name }) => (
       <span key={name}>{name}</span>
     ))}
     {isInvented() && <b>Sample</b>}

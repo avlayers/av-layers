@@ -11,6 +11,7 @@
   "dependencies": {
     "@av/air": "workspace:*",
     "@av/client": "workspace:*",
+    "@av/contracts": "workspace:*",
     "@av/feed": "workspace:*",
     "@av/map": "workspace:*",
     "@av/pilot": "workspace:*",

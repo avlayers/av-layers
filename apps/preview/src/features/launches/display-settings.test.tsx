@@ -21,7 +21,8 @@ function assertCoreCredits(container: HTMLElement) {
   const text = credits!.textContent ?? '';
   expect(text).toContain('NOAA');
   expect(text).toContain('DWD (CC BY 4.0, modified)');
-  expect(text).toContain('ECCC');
+  expect(text).toContain('MeteoSwiss (CC BY 4.0, modified)');
+  expect(text).toContain('ECCC (Data Servers End-use Licence)');
   expect(text).toContain('WRF');
   expect(text).toContain('Copernicus DEM GLO-90/30');
   expect(text).toContain('ParaglidingEarth (CC BY-SA 3.0)');
@@ -40,6 +41,7 @@ function assertCoreCredits(container: HTMLElement) {
     'https://opendata.dwd.de/',
     'https://creativecommons.org/licenses/by/4.0/',
     'https://eccc-msc.github.io/open-data/',
+    'https://eccc-msc.github.io/open-data/en/licence/',
     'https://www2.mmm.ucar.edu/wrf/users/',
     'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM',
     'https://www.paragliding.earth/',

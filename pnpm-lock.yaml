@@ -436,6 +436,9 @@ importers:
       '@av/client':
         specifier: workspace:*
         version: link:../../packages/client
+      '@av/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@av/feed':
         specifier: workspace:*
         version: link:../../packages/feed

@@ -4,7 +4,7 @@ import { latLon, zoomOf } from '@av/pilot';
 import { MINUTE_MS } from '@av/air/math';
 import { isInvented, render, S, viewBox } from '@av/state';
 import { land, landNames, type LandName } from '@av/tokens';
-import { creditsIn, type Source } from './credits.ts';
+import { creditsIn, type PhotoCredit, type Source } from './credits.ts';
 
 interface Meta {
   readonly tileSize?: number;
@@ -54,7 +54,7 @@ function picturesNow(): Pictures | null {
 export const photoNow = (): Photo | null => picturesNow()?.photo ?? null;
 
 /** Credits of the pictures in view. */
-export function photoCredits(): readonly string[] {
+export function photoCredits(): readonly PhotoCredit[] {
   const now = picturesNow();
   if (!now) return [];
   const [x0, y0, x1, y1] = viewBox();
