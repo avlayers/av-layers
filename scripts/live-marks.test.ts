@@ -400,4 +400,41 @@ describe('live-marks directional summary', () => {
     expect(empty.faults).toBe(1);
     expect(formatPlaceSummary(empty).join('\n')).toContain('[FAULT] no launches');
   });
+
+  it('keeps CI-failing faults visible even when preceded by >10 non-fault solid ok->no examples', () => {
+    const observations: Observation[] = [];
+    for (let i = 1; i <= 12; i++) {
+      observations.push({
+        surface: 'map',
+        spot: spot(`Approx Solid Green ${i}`),
+        ms: NOON,
+        shown: makeHour({ source: 'file', speed: 10 }),
+        detailed: makeHour({ source: 'page', speed: 10, wet: [[1700, 1900]] })
+      });
+    }
+    observations.push({
+      surface: 'map',
+      spot: spot('Late Missing Fault'),
+      ms: NOON + HOUR_MS,
+      shown: null,
+      detailed: makeHour({ source: 'page', speed: 10 })
+    });
+
+    const summary = summarizePlace({
+      place: 'Annecy, wide',
+      listed: 13,
+      checked: 13,
+      observations,
+      exampleLimit: 10
+    });
+
+    assertSummaryReconciles(summary);
+    expect(summary.faults).toBe(1);
+    expect(summary.totalExamples).toBe(13);
+    expect(summary.examples).toHaveLength(10);
+    expect(summary.examples[0]!.spot).toBe('Late Missing Fault');
+    expect(summary.examples[0]!.fault).toBe(true);
+    expect(summary.examples[1]!.direction).toBe('ok->no');
+    expect(summary.examples[1]!.completeness).toBe('solid');
+  });
 });

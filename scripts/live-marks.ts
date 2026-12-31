@@ -55,14 +55,14 @@ const LINES = 10;
 const TIMEOUT_MS = 60_000;
 const BEST = { model: null };
 
-export type Surface = 'map' | 'list';
-export type SourceBucket = 'inferred:page' | 'inferred:file' | 'inferred:average' | 'missing';
-export type OptimisticDirection = 'ok->no' | 'care->no' | 'ok->care';
-export type RestrictiveDirection = 'no->ok' | 'no->care' | 'care->ok';
-export type Direction = OptimisticDirection | RestrictiveDirection;
-export type Completeness = 'solid' | 'incomplete';
+type Surface = 'map' | 'list';
+type SourceBucket = 'inferred:page' | 'inferred:file' | 'inferred:average' | 'missing';
+type OptimisticDirection = 'ok->no' | 'care->no' | 'ok->care';
+type RestrictiveDirection = 'no->ok' | 'no->care' | 'care->ok';
+type Direction = OptimisticDirection | RestrictiveDirection;
+type Completeness = 'solid' | 'incomplete';
 
-export interface RunContext {
+interface RunContext {
   readonly model: string;
   readonly buildId?: string;
 }
@@ -72,7 +72,7 @@ interface VetoCheck {
   readonly reason: Reason | null;
 }
 
-export interface StructuredCall {
+interface StructuredCall {
   readonly verdict: Verdict;
   readonly reason: Reason | null;
   readonly soft: boolean;
@@ -90,7 +90,7 @@ export interface Observation {
   readonly detailedRun?: RunContext | null;
 }
 
-export interface OptimisticCount {
+interface OptimisticCount {
   total: number;
   solid: number;
   incomplete: number;
@@ -121,12 +121,12 @@ export interface BucketCounts {
   lostVetoReasons: Record<string, number>;
 }
 
-export interface SurfaceSummary {
+interface SurfaceSummary {
   readonly totals: BucketCounts;
   readonly bySource: Readonly<Record<SourceBucket, BucketCounts>>;
 }
 
-export interface ComparisonExample {
+interface ComparisonExample {
   readonly surface: Surface;
   readonly source: SourceBucket;
   readonly spot: string;
@@ -142,7 +142,7 @@ export interface ComparisonExample {
   readonly detailedRun: RunContext | null;
 }
 
-export interface PlaceInput {
+interface PlaceInput {
   readonly place: string;
   readonly listed: number;
   readonly checked: number;
@@ -253,16 +253,17 @@ function examplePriority(ex: ComparisonExample): number {
     if (ex.direction === 'care->no') return ex.completeness === 'solid' ? 2 : 3;
     return ex.completeness === 'solid' ? 5 : 6;
   }
-  if (ex.fault) return 4;
+  if (ex.kind === 'missing') return 4;
   if (ex.kind === 'agree' && ex.lostVetoes.length > 0) return 7;
-  if (ex.kind === 'unknown') return 8;
-  return 9;
+  if (ex.kind === 'agree') return 8;
+  if (ex.kind === 'unknown') return 9;
+  return 10;
 }
 
 function compareExamples(a: ComparisonExample, b: ComparisonExample): number {
   return (
-    examplePriority(a) - examplePriority(b) ||
     Number(b.fault) - Number(a.fault) ||
+    examplePriority(a) - examplePriority(b) ||
     a.ms - b.ms ||
     a.surface.localeCompare(b.surface) ||
     a.spot.localeCompare(b.spot)
