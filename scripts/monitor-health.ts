@@ -17,10 +17,7 @@ function forecastFindings(manifest: ClientManifestV5, now: number): string[] {
   const cycleAgeHours = (now - Date.parse(manifest.cycle)) / HOUR_MS;
   const horizonHours = (Math.max(...renderedFrames(manifest).map(f => Date.parse(f.validTime))) - now) / HOUR_MS;
   if (cycleAgeHours > product.monitoring.maxCycleAgeHours) findings.push('upstream-lag: source cycle exceeds the admitted age');
-  const daylightFiltered = product.capabilities.daylightFrames === 'regional-daylight';
-  // Publication validates the selected frames; omitted night hours preserve source coverage.
-  const coverageHours = daylightFiltered ? (product.mapEndHour ?? product.frameHours.at(-1)!) - cycleAgeHours : horizonHours;
-  if (coverageHours < product.monitoring.minHorizonHours) findings.push(`shrinking-horizon: less than ${product.monitoring.minHorizonHours} hours of forecast remain`);
+  if (horizonHours < product.monitoring.minHorizonHours) findings.push(`shrinking-horizon: less than ${product.monitoring.minHorizonHours} hours of forecast remain`);
   if (horizonHours <= 0) findings.push('exhausted-horizon: no published forecast times remain');
   if (Date.parse(manifest.expiresAt) <= now) findings.push('expired-publication: retained build expired');
   const empty = emptyLayersSchema.safeParse(manifest.metrics.emptyLayers ?? {});

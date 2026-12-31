@@ -2,7 +2,6 @@ import { expect, it, vi } from 'vitest';
 import { DEFAULT_PRODUCT, PRODUCTS, getProduct, mapFrameCount } from '@av/contracts/models';
 import { type ProductDefinition, type ManifestV5 } from '@av/contracts';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
-import { assertUsefulHorizon } from '../apps/batch/src/publication.js';
 import { monitor, monitorMcp, summarizeHealth } from './monitor-health.js';
 import * as serving from './smoke-api.js';
 
@@ -67,22 +66,6 @@ it.each(PRODUCTS)('uses monitoring age, horizon and expiry for $modelId', async 
   const stale = await observe(manifest, staleAt);
   for (const finding of ['upstream-lag', 'shrinking-horizon', 'exhausted-horizon']) expect(text(stale)).toContain(finding);
   expect(stale.findings.some(finding => finding.startsWith('expired-publication'))).toBe(staleAt >= Date.parse(manifest.expiresAt));
-});
-
-it.each(PRODUCTS.filter(product => product.capabilities.daylightFrames === 'regional-daylight'))('keeps $modelId daylight-filtered horizons aligned with health', async product => {
-  const cycle = '2026-12-21T00:00:00Z';
-  const shortened = product.frameHours.filter((_, index) => index % 2 === 0);
-  for (const hours of [product.frameHours, shortened]) {
-    const manifest = fixture(product, cycle, hours);
-    const deadline = Math.min(
-      Date.parse(cycle) + Math.min(product.freshness.maxCycleAgeHours, product.frameHours.at(-1)! - product.freshness.minHorizonHours) * HOUR,
-      Date.parse(manifest.frames.at(-1)!.validTime) - 1
-    );
-    expect(() => assertUsefulHorizon(manifest, deadline)).not.toThrow();
-    expect((await observe(manifest, deadline)).findings).toEqual([]);
-    expect(() => assertUsefulHorizon(manifest, deadline + 1)).toThrow('useful forecast horizon');
-    expect((await observe(manifest, deadline + 1)).healthy).toBe(false);
-  }
 });
 
 it('keeps a delivered Virginia cycle healthy until 30 h age, then flags lag, shrinking and exhausted horizon', async () => {

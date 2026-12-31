@@ -4,7 +4,6 @@ import { resolve } from 'node:path';
 import * as z from '@av/contracts/zod';
 import { profileRecordBytes } from '@av/records/profile-pack';
 import { prepareShardedSamplePackLayout } from '@av/records/sample-pack';
-import { resolveProductFrameHours } from '@av/forecast';
 import { getProduct } from '@av/contracts/models';
 import { artifactSchema, CELL_BYTES, createWholeDomainDescriptors, encodeBoundedJson, encodePagedSparseCoverage, isForcingCycle, isStarRatingLayer, matchesFrameIntervals, provenanceFrameReferenceSchema, publishesNativeProfiles, mapFrameCount, sameJsonValue, sameObjectRef, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5, type ModelId } from '@av/contracts';
 import { assertForecastInputs, shardUploadCapacity, BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS, MAX_V5_SHARD_BYTES, MAX_FORECAST_RECEIPT_ENTRIES } from './capacity.js';
@@ -275,7 +274,7 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
   const { product, provider, mask } = options, root = resolve(options.out);
   assertForecastInputs(mask, product);
   if (typeof options.cycle !== 'string' || !Number.isFinite(Date.parse(options.cycle))) throw new Error('A resolved forecast cycle is required');
-  const groups = forecastShardGroups(product, resolveProductFrameHours(product, mask, options.cycle), options.shards);
+  const groups = forecastShardGroups(product, product.frameHours, options.shards);
   const execution = { zoom: product.maxNativeZoom, workers: product.execution.workers };
   const prepared = await prepareWholeDomain({ product, mask, out: root, maxLevels: provider.maxLevels, wholeDomain: options.wholeDomain, signal: options.signal });
   const capacity = admitWholeDomain(wholeDomainCapacityInput(product, provider, prepared, groups, Boolean(options.numericWind)));
@@ -344,7 +343,7 @@ async function admitPlan(plan: BuildPlan, inputs: ForecastInputs & Pick<BuildOpt
   assertForecastInputs(mask, product);
   if (plan.model !== product.modelId || plan.providerId !== provider.id
       || !plan.buildId.startsWith(plan.createdAt.replace(/[-:]/g, '').slice(0, 15) + 'Z-')
-      || !sameJsonValue(plan.groups, forecastShardGroups(product, resolveProductFrameHours(product, mask, plan.cycle),
+      || !sameJsonValue(plan.groups, forecastShardGroups(product, product.frameHours,
         // A single-rate plan may carry the test-only shard override; a two-rate plan must match its configured groups.
         product.tailFramesPerShard === undefined ? plan.groups.length : undefined))) {
     throw new Error('Invalid forecast plan identity or frame groups');

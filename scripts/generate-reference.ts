@@ -60,7 +60,7 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
       `- Coverage: ${code(product.coverageId)}. ${product.coverageDescription}`,
       `- Native tile zoom: 0–${product.maxNativeZoom}.`,
       `- Execution: ${product.execution.shards} target shards; at most ${product.execution.parallelism} simultaneous shard jobs; worker ceiling ${product.execution.workers}; ${product.expectedRunsPerDay} expected runs per day.`,
-      `- Candidate forecast lead hours: ${hourRanges(product.frameHours)}; interval: ${product.intervalHours} h; frame policy: ${code(product.capabilities.daylightFrames)}.`,
+      `- Candidate forecast lead hours: ${hourRanges(product.frameHours)}; interval: ${product.intervalHours} h.`,
       ...(product.mapEndHour === undefined ? [] : [`- Map prefix ends at forecast hour ${product.mapEndHour}; native samples and profiles retain the full selected axis.`]),
       ...(product.tailFramesPerShard === undefined ? [] : [`- Frames after the map prefix (${product.frameHours.length - contracts.mapFrameCount(product)} of ${product.frameHours.length}) build ${product.tailFramesPerShard} per shard.`]),
       ...(product.intervalChange === undefined ? [] : [`- Source interval changes at hour ${product.intervalChange.fromHour} to ${product.intervalChange.hours} hours.`]),

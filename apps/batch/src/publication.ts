@@ -52,9 +52,7 @@ export function assertUsefulHorizon(manifest: Pick<ManifestV5, 'model' | 'cycle'
   if (!product) throw new Error('No trusted publication recipe');
   const cycleAgeHours = (now - Date.parse(manifest.cycle)) / HOUR_MS;
   const horizonHours = (Math.max(...renderedFrames(manifest).map(frame => Date.parse(frame.validTime))) - now) / HOUR_MS;
-  const daylightFiltered = product.capabilities.daylightFrames === 'regional-daylight';
-  const coverageHours = daylightFiltered ? (product.mapEndHour ?? product.frameHours.at(-1)!) - cycleAgeHours : horizonHours;
-  if (cycleAgeHours < -(product.freshness.maxEarlyHours ?? 0) || cycleAgeHours > product.freshness.maxCycleAgeHours || coverageHours < product.freshness.minHorizonHours || horizonHours <= 0) {
+  if (cycleAgeHours < -(product.freshness.maxEarlyHours ?? 0) || cycleAgeHours > product.freshness.maxCycleAgeHours || horizonHours < product.freshness.minHorizonHours || horizonHours <= 0) {
     throw new Error('Build lacks the required useful forecast horizon');
   }
 }

@@ -57,7 +57,7 @@ function partitionForecastHours(hours: readonly number[], count: number): number
 }
 
 /**
- * The workflow shard groups for `hours`, the product's frame hours after `resolveProductFrameHours`. Without
+ * The workflow shard groups for `hours`, the product's frame hours. Without
  * `tailFramesPerShard` every hour shares one even split over `execution.shards` (or the test-only `shards` override).
  * With it, map hours (≤ `mapEndHour`) split evenly over the shards the tail does not take, and later hours are chunked
  * by `tailFramesPerShard` at their configured positions, so a dropped hour shrinks only its own group. The map/tail split

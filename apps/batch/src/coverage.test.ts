@@ -5,8 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { getProduct } from '@av/contracts/models';
-import { canonicalGridJson, coverageIndices, sparseCoverageFromDense, type CoverageMask } from '@av/contracts';
-import { resolveProductFrameHours } from '@av/forecast';
+import { canonicalGridJson, sparseCoverageFromDense, type CoverageMask } from '@av/contracts';
 import { validateBuild } from './validate.js';
 
 import { rasterFreeManifest } from '~tests/forecast-fixture.js';
@@ -53,16 +52,6 @@ describe('coverage integrity', () => {
       await expect(validateBuild('.', manifest, changed)).rejects.toThrow('Native coverage identity mismatch');
     }
   });
-});
-
-it('retains RRFS and HRDPS night hours throughout their native point horizons and verifies HRDPS coverage', async () => {
-  for (const modelId of ['rrfs', 'hrdps'] as const) {
-    const product = getProduct(modelId);
-    if (!product) throw new Error(`${modelId} product`);
-    const mask = await loadCoverage(product);
-    expect(resolveProductFrameHours(product, mask, '2026-12-21T00:00:00Z', { outputIndices: coverageIndices(mask).output }))
-      .toEqual(product.frameHours);
-  }
 });
 
 it('writes and verifies sparse coverage artifacts without changing dense descriptors', async () => {

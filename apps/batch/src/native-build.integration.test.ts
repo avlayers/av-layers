@@ -29,7 +29,7 @@ function configured(model: string, grid: Grid, bounds: ProductDefinition['bounds
   const layers = source.layers.filter(layer => ['usable-lift-msl', 'usable-lift-agl', 'precip-rate', 'sfc-temp-c'].includes(layer));
   return { ...source, modelId: `parity-${model}`, id: `synthetic-parity-${model}`, grid, bounds, maxNativeZoom: 0, terrainSubdivisionFactor: 2,
     layers, frameHours: [1, 2], intervalHours: 1, intervalChange: undefined, mapEndHour: undefined,
-    capabilities: { ...source.capabilities, daylightFrames: 'all-hours', maxVerticalLevels: 3 }, execution: { ...source.execution, shards: 2, workers: 0 } };
+    capabilities: { ...source.capabilities, maxVerticalLevels: 3 }, execution: { ...source.execution, shards: 2, workers: 0 } };
 }
 
 it('rejects invalid product shapes before opening a provider or writing coverage', async () => {
