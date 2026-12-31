@@ -42,10 +42,13 @@ export function waypoints<T extends Turnpoint & { readonly altM: number | null }
   });
 }
 
+/** Rounded integers as polyline letters without deltas, as XCTrack's QR turnpoints carry them. */
+const integers = (values: readonly number[]): string => values.map(value => encodeSigned(Math.round(value))).join('');
+
 /** The content of an XCTrack code (task format 2); null while a height is missing, because the format needs all of them. */
 export function xctrackCode(points: readonly Waypoint[]): string | null {
   if (points.some(({ altM }) => altM === null)) return null;
-  return `XCTSK:${JSON.stringify({ taskType: 'CLASSIC', version: 2, t: points.map(({ name, lat, lon, altM }) => ({ n: name, z: [lonNear(lon, 0) * 1e5, lat * 1e5, altM!, RADIUS].map(value => encodeSigned(Math.round(value))).join('') })) })}`;
+  return `XCTSK:${JSON.stringify({ taskType: 'CLASSIC', version: 2, t: points.map(({ name, lat, lon, altM }) => ({ n: name, z: integers([lonNear(lon, 0) * 1e5, lat * 1e5, altM!, RADIUS]) })) })}`;
 }
 /** Opens the route in XCTrack on the device. */
 export const xctrackLink = (points: readonly Turnpoint[]): string =>
