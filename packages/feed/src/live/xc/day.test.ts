@@ -77,12 +77,14 @@ describe('Day peak of a chosen date', () => {
 
   it.each([
     /* The run starts after noon in Japan, the middle of a wide view. */
-    ['starts', 'Asia/Tokyo', 6, 48, boxAround(0, 170, 250), -118],
+    ['starts', 'Asia/Tokyo', [6, 48, 48], boxAround(0, 170, 250), -118],
     /* The run ends at 18:00 UTC, after noon in the Alps and before 13:00 in Los Angeles. */
-    ['ends', 'Europe/Paris', 0, 18, boxAround(47, 10, 50), 10]
-  ] as const)('keeps a day in which the only run %s', async (_, zone, hour, hours, box, lon) => {
+    ['ends', 'Europe/Paris', [0, 18, 18], boxAround(47, 10, 50), 10],
+    /* The maps end there, and the hours of places go on. */
+    ['leaves the maps', 'Europe/Paris', [0, 48, 18], boxAround(47, 10, 50), 10]
+  ] as const)('keeps a day in which the only run %s', async (_, zone, [hour, hours, shown], box, lon) => {
     const cycle = Date.UTC(2026, 6, 16, hour);
-    const build = buildOf({ model: 'gfs', id: 'gfs-1', cycle, hours: firstHours(hours) });
+    const build = buildOf({ model: 'gfs', id: 'gfs-1', cycle, hours: firstHours(hours), shown });
     const h = harness({ builds: [build], zone });
     fetchXcTile.mockResolvedValue(makeTile(build, { activeFrames: build.manifest.frames.map((_frame, i) => i) }));
     const day = xcDayOf('2026-07-16', 'America/Los_Angeles');

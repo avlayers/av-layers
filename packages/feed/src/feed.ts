@@ -320,14 +320,15 @@ export interface Feed {
   winds(ms: number, view: Box, choice: Choice): Reading<AreaWind>;
   lines(id: LineId, ms: number, view: Box, choice: Choice): Reading<Lines>;
   airspace(view: Box): Reading<readonly Airspace[]>;
-  /** Synchronous, non-fetching availability check for a map layer or overlay. Null if available or not known to be missing. */
+  /** Synchronous, non-fetching availability check for a map layer or overlay. Null if available or not known to be missing. `day` is for XC in Day mode. */
   layerLack(
     what: MapItem,
     ms: number,
     view: Box,
     choice: Choice,
     step?: number,
-    height?: WindHeight
+    height?: WindHeight,
+    day?: XcDay
   ): Reading<never> | null;
 
   /** Areas saved for offline use. */

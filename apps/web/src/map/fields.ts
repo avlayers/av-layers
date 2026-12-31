@@ -54,7 +54,7 @@ export function xcHour(): number {
     : noon;
 }
 /** The date of a time on the clock, for Day mode at any longitude. */
-function xcDayAt(t: number): XcDay {
+export function xcDayAt(t: number): XcDay {
   const day = dayOf(t);
   return { date: Date.parse(clockNow().date(day)) / DAY_MS, noonMs: msOf(day * 24 + 12) };
 }

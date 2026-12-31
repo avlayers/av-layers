@@ -1,5 +1,7 @@
 /** Shared map frame and viewport run resolution, independent of map tile readers so XC loads without `tilereaders.ts`. */
 import type { LayerId } from '@av/contracts/layers';
+import { normalizeLon } from '@av/contracts/geometry';
+import { solarDayAt, xcDayIndex, type XcDay } from '@av/contracts/xc-day';
 import { latLon, type Box, type LatLon } from '@av/pilot';
 import { mix } from '@av/air/math';
 import type { Clock } from '../clock.ts';
@@ -81,5 +83,18 @@ export function createFrameResolver({ runs, clockOf }: ResolverOptions) {
     const place = isIn(view.middle) ? view.middle : (placesIn(box).find(isIn) ?? view.middle);
     return mapReading(frameAt(place, ms, choice, { isSure: true, layer }), frame => ({ view, frame }));
   }
-  return { frameAt, viewAt };
+  /**
+   * The view for Day mode, and its run: the one at `ms`, or at noon if `ms` is not in the chosen day at the middle of the box. A run can start
+   * or end between the two, so the other moment is next.
+   */
+  function dayViewAt(box: Box, ms: number, choice: Choice, day: XcDay): Reading<MapView> {
+    const zone = Math.round(normalizeLon(viewOf(box).middle.lon) / 15);
+    const { startMs, noonMs, endMs } = solarDayAt(zone * 15, xcDayIndex(zone, day));
+    const [first, second] = ms >= startMs && ms < endMs ? [ms, noonMs] : [noonMs, ms];
+    const seen = viewAt(box, first, choice);
+    if (seen.state !== 'blank') return seen;
+    const other = viewAt(box, second, choice);
+    return other.state === 'ready' ? other : seen;
+  }
+  return { frameAt, viewAt, dayViewAt };
 }

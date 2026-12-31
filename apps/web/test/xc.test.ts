@@ -12,6 +12,17 @@ import { tintOver } from '../src/relief/tint.ts';
 import { changed, feed, find, go, has, open, settle, textOf, use } from './app.ts';
 
 describe('XC reach layer and picker', () => {
+  it('asks for the chosen day when the picker checks XC in Day mode', async () => {
+    const lackSpy = vi.fn(feed.layerLack.bind(feed));
+    await open();
+    use(changed({ layerLack: lackSpy }));
+    await go('layers');
+    expect(lackSpy.mock.calls.find(([what]) => what === 'xc')?.[6]).toEqual({
+      date: Date.parse(clockNow().date(0)) / 86_400_000,
+      noonMs: msOf(12)
+    });
+  });
+
   it('keeps 12 coloured layers in a 4×3 grid, moves None to layer-options, and does not eagerly load XC when opening Layers', async () => {
     const xcSpy = vi.fn(feed.xc.bind(feed));
     await open();

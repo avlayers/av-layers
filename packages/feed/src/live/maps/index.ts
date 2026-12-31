@@ -1,4 +1,5 @@
 /** The forecast over a view at one hour: colours, winds, lines, and the hour at every launch of the map. */
+import type { XcDay } from '@av/contracts/xc-day';
 import type { AreaWind, Box, LatLon } from '@av/pilot';
 import type { Choice, Field, FieldId, LineId, Lines, WindField, WindHeight } from '../../feed.ts';
 import { blank, LOADING, type Reading } from '../../reading.ts';
@@ -29,8 +30,8 @@ export function createMaps({ fetchFile, ...options }: MapOptions) {
     winds: (ms: number, box: Box, choice: Choice): Reading<AreaWind> => windsOver(maps, ms, box, choice),
     lines: (id: LineId, ms: number, box: Box, choice: Choice): Reading<Lines> => linesAt(maps, id, ms, box, choice),
     /** Must be called inside `requests.peek(...)` so it never starts a fetch or loads the lazy XC chunk. */
-    xcLack(ms: number, box: Box, choice: Choice): Reading<unknown> {
-      const seen = maps.viewAt(box, ms, choice);
+    xcLack(ms: number, box: Box, choice: Choice, day?: XcDay): Reading<unknown> {
+      const seen = day ? maps.dayViewAt(box, ms, choice, day) : maps.viewAt(box, ms, choice);
       if (seen.state !== 'ready') return seen;
       const { isStored, build } = seen.value.frame.run;
       const id = build.manifest.buildId;

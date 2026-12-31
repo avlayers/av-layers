@@ -14,7 +14,7 @@ import {
 import { fetchXcTile, XcTileCapacityError } from '@av/client/xc';
 import { sampleXc, xcDaySpanKey, xcTileBytes } from '@av/client/xc-sample';
 import { normalizeLon } from '@av/contracts/geometry';
-import { solarDayAt, xcDayIndex, type XcDay } from '@av/contracts/xc-day';
+import type { XcDay } from '@av/contracts/xc-day';
 import { XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM } from '@av/contracts/xc-file';
 import { UNITS_PER_DEGREE, latLon, WORLD, type Box, type LatLon } from '@av/pilot';
 import { Cache } from '@av/air/cache';
@@ -151,16 +151,6 @@ export async function withXcRoom<T>(
   }
 }
 
-/**
- * Moments to pick the run by, best first: one in the chosen day at the middle of the box, so that the run has this day there, then one that
- * a run can have when it starts or ends within that day.
- */
-function momentsOf(day: XcDay, ms: number, [x0, y0, x1, y1]: Box): readonly [number, number] {
-  const zone = Math.round(normalizeLon(latLon([(x0 + x1) / 2, (y0 + y1) / 2]).lon) / 15);
-  const { startMs, noonMs, endMs } = solarDayAt(zone * 15, xcDayIndex(zone, day));
-  return ms >= startMs && ms < endMs ? [ms, noonMs] : [noonMs, ms];
-}
-
 function tileFieldKey(buildId: string, { details, approximate, options, frameId, day }: FieldSpec, box: Box): string {
   const timeKey =
     options.window === 'day'
@@ -247,15 +237,13 @@ async function loadXcTile(
 export function createXcTiles(config: XcTilesOptions) {
   const { requests, isOnline } = config;
   const fits = (bytes: number) => config.server.budget.canReserve(bytes, 'background');
-  const { viewAt } = createFrameResolver(config);
+  const { viewAt, dayViewAt } = createFrameResolver(config);
   const fields = new Cache<string, Field>(24);
   // A queued retry can outlive the draw that requested it. Another sibling's refusal must not silence it.
   const retries = new Cache<string, boolean>(MAX_DETAIL_TILES);
 
   const read = (options: XcOptions, ms: number, box: Box, choice: Choice, day: XcDay): Reading<Field> => {
-    const [first, second] = options.window === 'day' ? momentsOf(day, ms, box) : [ms, ms];
-    let seen = viewAt(box, first, choice);
-    if (second !== first && seen.state === 'blank' && seen.why === 'outside') seen = viewAt(box, second, choice);
+    const seen = options.window === 'day' ? dayViewAt(box, ms, choice, day) : viewAt(box, ms, choice);
     if (seen.state !== 'ready') return seen;
     const { frame } = seen.value;
     const { buildId } = frame.run.build.manifest;
