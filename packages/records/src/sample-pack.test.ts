@@ -1,9 +1,10 @@
 import { expect, it } from 'vitest';
 import { CELL_BYTES, sparseCoverageFromDense, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts';
 import { latlon } from '~tests/science-fixtures.js';
-import { planSample, sampleCells, type GridField } from './sampler.js';
-import { sampleGrid } from '~tests/sample-grid.js';
+import { planSample, sampleCells } from '@av/contracts/sample-reduction';
+import type { GridField } from './sampler.js';
 import { packedCellsFromRange, planShardedPackedSample, prepareShardedSamplePackLayout } from './sample-pack.js';
+import { sampleGrid } from '~tests/sample-grid.js';
 
 function packRange(fields: readonly GridField[], layout: ReturnType<typeof prepareShardedSamplePackLayout>, plan: ReturnType<typeof planShardedPackedSample>): Uint8Array {
   const bytes = new Uint8Array(layout.shards[plan.shard]!.byteLength), view = new DataView(bytes.buffer), stride = layout.channelCount * CELL_BYTES;

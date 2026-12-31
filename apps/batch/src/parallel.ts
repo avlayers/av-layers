@@ -1,7 +1,9 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import * as z from '@av/contracts/zod';
-import { profileRecordBytes, prepareShardedSamplePackLayout, resolveProductFrameHours } from '@av/forecast';
+import { profileRecordBytes } from '@av/records/profile-pack';
+import { prepareShardedSamplePackLayout } from '@av/records/sample-pack';
+import { resolveProductFrameHours } from '@av/forecast';
 import { getProduct } from '@av/contracts/models';
 import { artifactSchema, CELL_BYTES, createWholeDomainDescriptors, encodeBoundedJson, encodePagedSparseCoverage, isForcingCycle, isStarRatingLayer, matchesFrameIntervals, provenanceFrameReferenceSchema, publishesNativeProfiles, mapFrameCount, sameJsonValue, sameObjectRef, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5, type ModelId } from '@av/contracts';
 import { assertForecastInputs, shardUploadCapacity, BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS, MAX_V5_SHARD_BYTES, MAX_FORECAST_RECEIPT_ENTRIES } from './capacity.js';

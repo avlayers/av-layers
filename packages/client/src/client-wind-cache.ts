@@ -1,6 +1,6 @@
 import { frameChunkPath, framePath, runSuffix } from '@av/contracts/paths';
 import { WIND_FRAME_LIMIT, type FrameLayout } from '@av/contracts/wind-data';
-import type { PackedWindChunk } from '@av/forecast/wind';
+import type { PackedWindChunk } from '@av/records/wind';
 import { lruSet } from './client-lru.ts';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { ForecastRequestHandle } from './client-request-scheduler.ts';

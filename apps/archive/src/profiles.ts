@@ -13,22 +13,10 @@ import {
   type ModelId
 } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
-import {
-  donorPlan,
-  packedCellsFromRange,
-  packedRecordsFromRange,
-  planShardedPackedSample,
-  prepareShardedSamplePackLayout,
-  PROFILE_DERIVED_LAYERS,
-  profileDonor,
-  publishedReduction,
-  readProfileRecord,
-  SAMPLE_SHARD_TARGET_BYTES,
-  sampleCells,
-  sampleGroups,
-  type NativeProfile,
-  type SamplePlan
-} from '@av/forecast';
+import { donorPlan, profileDonor } from '@av/records/sampler';
+import { packedCellsFromRange, packedRecordsFromRange, planShardedPackedSample, prepareShardedSamplePackLayout, SAMPLE_SHARD_TARGET_BYTES, sampleGroups } from '@av/records/sample-pack';
+import { PROFILE_DERIVED_LAYERS, readProfileRecord, type NativeProfile } from '@av/records/profile-pack';
+import { publishedReduction, sampleCells, type SamplePlan } from '@av/contracts/sample-reduction';
 import { readShard, readSurfaceMask, writerBuild, type BuildSource } from './build-reader.js';
 import { generationPartKey, readGenerationParts } from './generation-parts.js';
 import { computeGenerationHash, type RosterCoordinate } from './extract.js';

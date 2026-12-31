@@ -6,6 +6,7 @@ import type { PinnedBuild, PointSeries } from '@av/client';
 import { deferred } from '~tests/client-fetch';
 import { fixtureBuild, mockDiscovery } from '~tests/forecast-fixture';
 import { starHour } from '~tests/hour-fixture';
+import { HAZARD_GLYPH } from './features/point/hazard-items';
 import type { StorageLike } from './platform/storage';
 import { resolveUnits } from './platform/units';
 
@@ -149,6 +150,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
 
   beforeEach(() => {
     vi.resetModules();
+    vi.stubEnv('LAUNCHES', 'true');
     vi.clearAllMocks();
     prevWindow = globalThis.window;
     prevDocument = globalThis.document;
@@ -279,6 +281,12 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     }
     await waitFor(() => expect(app.querySelector('h1')?.textContent).toBe(mode === 'changed' ? 'Launch not found' : 'Col de la Forclaz'));
     expect(shards()).toBe(total);
+  });
+
+  it('draws every hazard and the missing-data warning with the standalone glyphs', async () => {
+    const { glyphHtml } = await import('./ui/glyphs');
+    for (const id of [...Object.values(HAZARD_GLYPH), 'warn'] as const) expect(glyphHtml(id), id).toContain('<svg');
+    expect(() => glyphHtml('field')).toThrow();
   });
 
   it('keeps directory maps available on Back while the launch run is pending', async () => {

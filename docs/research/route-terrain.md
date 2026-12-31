@@ -161,9 +161,9 @@ Levelling data © swisstopo. [Mapterhorn attribution](https://mapterhorn.com/att
 
 ## Ridge crossings
 
-Fix which pixels count in each interval before spending more on terrain
-([#1512](https://github.com/avlayers/av-layers/issues/1512), then
-[#1513](https://github.com/avlayers/av-layers/issues/1513) for finer zooms).
+Each entry counts every pixel the line crosses within half a spacing
+([#1512](https://github.com/avlayers/av-layers/issues/1512)). The table predates
+that rule. [#1513](https://github.com/avlayers/av-layers/issues/1513) tests finer zooms.
 On 22 December 2026, [#1511](https://github.com/avlayers/av-layers/issues/1511)
 replayed 200 entries per leg against separate airborne lidar surveys.
 The [frozen cuts](https://github.com/avlayers/av-layers/issues/1511#issuecomment-7943927591)
@@ -193,9 +193,10 @@ preserve replay results. On the Porirua flank the 17.06 m zoom 12 miss
 falls to 8.84 m against the newer survey.
 
 Reversing the same lines at zoom 10 changed 29 of 1,600 highs and 34 lows by up
-to 33 and 34 m. The walk assigns both diagonal neighbours to one distance and
-can miss part of a crossed cell. Intersecting cell spans with each interval cuts
-worst low excess to 25.44 m. Worst high shortfall stays 27.72 m. Bilinear
+to 33 and 34 m. The walk assigned both diagonal neighbours to one distance and
+missed part of some crossed cells. Intersecting cell spans with each interval cuts
+worst low excess to 25.44 m, and both directions agree at every entry. Worst high
+shortfall stays 27.72 m. Bilinear
 sampling cuts median high shortfall to 10.82 m but increases the worst absolute
 crest error to 13.51 m.
 

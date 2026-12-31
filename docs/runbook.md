@@ -112,7 +112,7 @@ the rerun by av-clock fails too. `gh run rerun` would repeat the broken commit.
 
    ```sh
    gh run view RUN_ID --log-failed
-   git log --oneline origin/main -- apps/batch packages/contracts scripts
+   git log --oneline origin/main -- apps/batch packages/contracts packages/records scripts
    ```
 
 2. Revert or fix it, and wait for the deploy.

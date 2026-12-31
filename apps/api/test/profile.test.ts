@@ -13,7 +13,8 @@ import {
 } from '@av/contracts/wind-data';
 import { dewpointFromGfsV16RhC } from '@av/thermodynamics';
 import { nativeColumnCloudDiagnostics, nativeColumnHumidityAtHeight } from '@av/soaring';
-import { prepareShardedSamplePackLayout, profileRecordBytes } from '@av/forecast';
+import { prepareShardedSamplePackLayout } from '@av/records/sample-pack';
+import { profileRecordBytes } from '@av/records/profile-pack';
 import { coverageMemory } from '../src/coverage';
 import { inFlightAllocationBytes, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST } from '../src/resources';
 import { readPointFineTerrainM } from '../src/wind-data';

@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import fixture from '../../contracts/src/fixtures/lambert.json';
 import { gridSchema, isCovered, sparseCoverageFromDense, type LambertConformalGrid } from '@av/contracts';
 import { cellMask } from '~tests/science-fixtures.js';
-import { planSample } from './sampler.js';
-import { sampleGrid } from '~tests/sample-grid.js';
+import { planSample } from '@av/contracts/sample-reduction';
 import { packedCellsFromRange, planShardedPackedSample, prepareShardedSamplePackLayout } from './sample-pack.js';
+import { sampleGrid } from '~tests/sample-grid.js';
 
 const grid = gridSchema.parse(fixture.grid) as LambertConformalGrid;
 const count = grid.width * grid.height;

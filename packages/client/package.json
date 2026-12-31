@@ -27,7 +27,7 @@
   },
   "dependencies": {
     "@av/contracts": "workspace:*",
-    "@av/forecast": "workspace:*",
+    "@av/records": "workspace:*",
     "@av/soaring": "workspace:*",
     "@av/solar": "workspace:*",
     "@mapbox/vector-tile": "3.0.0",

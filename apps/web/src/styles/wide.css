@@ -273,12 +273,8 @@
     -webkit-user-select: none;
   }
   .weekline > .play {
-    position: absolute;
     top: 22px;
     left: 4px;
-    display: grid;
-    place-items: center;
-    width: var(--wm-hit);
     height: 52px;
   }
   .weekline-days {

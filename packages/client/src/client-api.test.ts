@@ -5,7 +5,7 @@ import { createWholeDomainDescriptors, createRecipeIdentity, manifestV5Schema, s
   estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES, type latestV5Schema, type ManifestV5, type ProfileResponse } from '@av/contracts';
 import { encodeRoutePack, routePackCells, routePackLayout, type RoutePack } from '@av/contracts/route-pack';
 import { deriveSoaringViews } from '@av/soaring';
-import { profileRecordBytes } from '@av/forecast';
+import { profileRecordBytes } from '@av/records/profile-pack';
 import { ApiClient, ExpiredBuildError, failureKind, ForecastCapacityError, InvalidApiResponseError, isGoneRun, launchTileHours, launchTileIndex, readLaunchTile } from './index';
 import { RouteForecast } from './route/forecast';
 import { FIXTURE_BUILD_ID, fixtureManifestV5, fixtureLatest, rasterFreeManifest } from '~tests/forecast-fixture';

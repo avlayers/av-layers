@@ -19,8 +19,8 @@ import * as identity from './identity.js';
 const temp = useTempDirs();
 
 // Force multiple serving shards on the small grid to exercise the HEAD limit.
-vi.mock('@av/forecast', async importOriginal => {
-  const actual = await importOriginal<typeof import('@av/forecast')>();
+vi.mock('@av/records/sample-pack', async importOriginal => {
+  const actual = await importOriginal<typeof import('@av/records/sample-pack')>();
   return { ...actual, prepareShardedSamplePackLayout: (...args: Parameters<typeof actual.prepareShardedSamplePackLayout>) =>
     actual.prepareShardedSamplePackLayout(args[0], args[1], args[2], 5000, args[4]) };
 });
