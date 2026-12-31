@@ -39,7 +39,8 @@ it.each(REAL_DAYS)('has the card\'s top of lift, climb and wind at every hour of
     else expect(lift.climb, frame.id).toBeCloseTo(card.climbMps, 2);
     const { wind, gust } = view.launchWind(t);
     expect(wind?.speed ?? null).toBeCloseTo(card.windMps!, 9);
-    expect(Math.max(gust ?? 0, wind!.speed)).toBeCloseTo(card.gustMps ?? wind!.speed, 9);
+    if (card.gustMps === null) expect(gust).toBeNull();
+    else expect(gust).toBeCloseTo(card.gustMps, 9);
   }
 });
 
@@ -150,4 +151,58 @@ it('tells airspace that did not load from none', () => {
   const { build, sample, profile } = fixture([14, 15]), view = viewer(build, merged({ sample, profile }));
   expect([view().isAirspaceUnknown, view({ airspace: [UNKNOWN_AIRSPACE] }).isAirspaceUnknown]).toEqual([false, true]);
   expect(view({ airspace: [UNKNOWN_AIRSPACE] }).zones).toEqual([]);
+});
+
+it('holds the lift at the ceiling of the card where the cloud limits of the cell are lower, with the cumulus on it', () => {
+  const { hours, model } = recorded('roldanillo').forecast, build = { ...fixtureProfileBuild({ frameHours: hours.map((_, i) => 10 + i) }) };
+  const frames = hours.map((hour, i) => frameOf(hour, build.manifest.frames[i]!)).map(frame => ({ ...frame, derived: { ...frame.derived!, effectiveCloudLimitM: 1700, mixedLayerLclM: 1600 } }));
+  const view = viewer({ ...build, manifest: { ...build.manifest, model } } as PinnedBuild, frames)();
+  const shown = frames.flatMap(frame => {
+    const card = pointCardValues(frame, build), { lift } = view.hourAt(view.timeOf(frame.validTime))!;
+    return card.climbMps === null ? [] : [{ card: card.liftMslM!, top: lift.top!, base: lift.clouds === 'none' ? Infinity : lift.base! }];
+  });
+  expect(shown.some(({ card }) => card > 1750)).toBe(true);
+  for (const { card, top, base } of shown) {
+    expect(top).toBe(card);
+    expect(base).toBeGreaterThanOrEqual(top);
+  }
+});
+
+it('has no lift where that of the model ends below the point', () => {
+  const build = outlookPointBuild(), source = recorded('alice-springs').forecast.hours.find(({ thermalVelocityMps }) => (thermalVelocityMps ?? 0) > 2)!;
+  const at = (fineTerrainM: number) => {
+    const frames = build.manifest.frames.map(frame => frameOf(source, frame)), unavailable = { value: null, status: 'unavailable' };
+    for (const { layers } of frames) for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) Object.assign(layers[layer]!, unavailable);
+    const { hours } = forecastOf(build, point, frames, { timeZone: TIME_ZONE });
+    const view = viewer(build, frames)({ hours: hours.map(hour => ({ ...hour, fineTerrainM })) });
+    return view.hourAt(view.snap(view.dayNumber('2026-11-04') * 24 + 13))!.lift;
+  };
+  const low = at(source.modelTerrainM!), high = at(low.top! + 40);
+  expect(low.climb).toBeGreaterThan(0);
+  expect([high.top, high.climb]).toEqual([null, 0]);
+});
+
+it('selects only hours that are drawn, also where a frame three hours wide is centred on another', () => {
+  // 3-hourly frames at 05:00, 08:00 … in New York, whose days are drawn from 06:00 or 07:00.
+  const { build, sample, profile } = fixture([9, 12, 15, 18, 21, 24, 27, 30, 33]), view = viewer(build, merged({ sample, profile }))();
+  const { hours } = view, frames = build.manifest.frames.map(({ validTime }) => view.timeOf(validTime));
+  const drawnFrames = frames.filter(t => hours.includes(((t % 24) + 24) % 24));
+  for (const t of hours.map(hour => Math.floor(drawnFrames[0]! / 24) * 24 + hour)) expect(drawnFrames).toContain(view.snap(t));
+  // An hour of the night keeps the frame of its own.
+  expect(view.snap(frames.find(t => !drawnFrames.includes(t))!)).toBe(frames.find(t => !drawnFrames.includes(t)));
+});
+
+it('writes the time of the forecast where the clock is at a half or three quarters, with the rain of that frame', () => {
+  const { build, sample, profile } = fixture([4, 5, 6, 7, 8]), frames = merged({ sample, profile });
+  frames.forEach((frame, i) => add(frame, { 'precip-rate': i, 'wind-gust-10m': 10 + i }));
+  for (const [zone, minutes] of [['Asia/Kolkata', '30'], ['Asia/Kathmandu', '45'], ['America/New_York', '00']] as const) {
+    const view = viewer(build, frames, zone)();
+    frames.forEach((frame, i) => {
+      const t = view.timeOf(frame.validTime), local = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' }).format(new Date(frame.validTime));
+      expect(local).toMatch(new RegExp(`:${minutes}$`));
+      expect(view.clockText(t)).toBe(local);
+      expect([view.hourAt(t)!.rain, view.hourAt(t)!.gust]).toEqual([i, 10 + i]);
+      expect(view.frameAt(t)).toBe(frame.id);
+    });
+  }
 });

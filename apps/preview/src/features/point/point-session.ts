@@ -321,7 +321,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       theme: options.getTheme?.(),
       timeZone: activeTimeZone,
       launch: options.getLaunch?.(),
-      groundAlong: (points, signal) => import('../route/route-ground').then(ground => ground.groundAlong(points, signal)),
+      groundAlong: (points, signal, maxTiles) => import('../route/route-ground').then(ground => ground.groundAlong(points, signal, maxTiles)),
       airspace: options.getAirspace?.(),
       totalFrames,
       previous: shownPrevious,

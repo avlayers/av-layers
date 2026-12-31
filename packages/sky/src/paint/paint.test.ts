@@ -1,8 +1,9 @@
 import { scales } from '@av/tokens';
+import { DRY_LAPSE_K_PER_KM } from '@av/thermodynamics/constants';
 import { describe, expect, it } from 'vitest';
 import { airWith, EDGES, hill, hour as fairHour, levelsAt } from '../../../air/test/make.ts';
 import { EXAMPLES } from '../../../air/test/skies.ts';
-import { airAt, read, readDay, RULES, type Feature, type Hour } from '@av/air';
+import { airAt, groundTemp, read, readDay, RULES, type Feature, type Hour } from '@av/air';
 import { paintColumn, paintDay, paintField, paintNow, paintWind } from '../index.ts';
 import type { Frame } from './day/index.ts';
 import { paintLift } from './lift.ts';
@@ -152,26 +153,30 @@ it('every hour can be drawn as a picture, a field and a sounding', () => {
       expect(c.thermal).toBeLessThanOrEqual(330);
     }
 });
-it('keeps a valley trigger just above the minimum warming at the dry-lapse rounding boundary', () => {
-  const levels = levelsAt([500, -4.6, -10]);
+it('keeps a trigger just above the minimum warming at the dry-lapse rounding boundary', () => {
+  const levels = levelsAt([250, -2.3, -8], [500, -4.6, -10]);
   const air = read(fairHour(8, { ground: 0, temp: 0, dew: -5, levels, lift: NO_LIFT }));
   const frame = { id: 'c', x0: 0, x1: 300, y: (z: number) => 300 - z / 20, lo: 0, hi: 500, isotherms: [] };
   expect(paintColumn(air, hill(0, { launch: 250 }), frame).trigger).not.toBeNull();
 });
-it('the trigger temperature is that of the valley, whatever ground the model has', () => {
+it('the trigger temperature is that of launch, whatever ground the model has, and above the temperature there', () => {
   const VALLEY = 600;
   const morning = (ground: number): Hour => {
     const air = fairHour(8, { ground: VALLEY, temp: 12 });
     const at = airAt(air, ground)!;
     return { ...air, ground, temp: at.temp, dew: at.dew, levels: air.levels.filter(({ z }) => z > ground) };
   };
-  const trigger = (ground: number): number => {
+  const LAUNCH = 1500;
+  const trigger = (ground: number, launch = LAUNCH, cooler = 0): number => {
+    const hour = morning(ground);
     const frame = { id: 'c', x0: 0, x1: 300, y: (z: number) => 300 - z / 20, lo: VALLEY, hi: 4000, isotherms: [] };
-    return paintColumn(read({ ...morning(ground), lift: NO_LIFT }), hill(VALLEY, { launch: 1500 }), frame).trigger!
-      .temp;
+    return paintColumn(read({ ...hour, temp: hour.temp! - cooler, lift: NO_LIFT }), hill(VALLEY, { launch }), frame)
+      .trigger!.temp;
   };
-  expect(trigger(VALLEY)).toBeGreaterThan(12);
+  expect(trigger(VALLEY)).toBeGreaterThan(groundTemp(morning(VALLEY), LAUNCH)!);
   expect(trigger(1000)).toBeCloseTo(trigger(VALLEY), 0);
+  /* below the ground of the model it is on the same dry adiabat as at that ground */
+  expect(trigger(1000, 800, 2) - trigger(1000, 1000, 2)).toBeCloseTo((DRY_LAPSE_K_PER_KM * 200) / 1000, 6);
 });
 it('a dew point outside of the sounding is not drawn along its edge', () => {
   const [ground, edge] = [600, 44];
@@ -316,6 +321,16 @@ describe('a day', () => {
       return Math.min(...[...d.matchAll(/[\d.]+ ([\d.]+)/g)].map(([, y]) => Number(y)));
     };
     expect(top(RULES.climbMin)).toBe(top(3));
+  });
+  it('has a bolt at each hour of a storm, hollow where it is dry', () => {
+    const levels = { 12: 2, 13: 2, 14: 3, 15: 1 } as Readonly<Record<number, 1 | 2 | 3>>;
+    const stormy = readDay(Array.from({ length: 12 }, (_, i) => fairHour(8 + i, { storm: levels[8 + i] ?? 0 })));
+    const bolts = [
+      ...paintDay(stormy, hill(600), DAY).matchAll(/translate\(([\d.]+)[^>]*><path class="bolt"( data-hollow)?/g)
+    ];
+    expect(bolts.map(([, x, isHollow]) => [Math.round(Number(x)), !!isHollow])).toEqual(
+      [12, 13, 14, 15].map(hour => [Math.round(DAY.x(hour)), hour === 15])
+    );
   });
   it('has the outflow of a storm in front of the storm', () => {
     const storm = { storm: 3, rain: 8, cape: 1500 } as const;

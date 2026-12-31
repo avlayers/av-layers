@@ -4,7 +4,7 @@ import { shapes } from '@av/sky';
 import { groundTemp, type Air } from '@av/air';
 import { rect, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
-import { climbText, spread } from './texts.ts';
+import { climbText, ownTexts, spread } from './texts.ts';
 
 /** The rows above the weather, px from the top, and the space beside the text of a chip. */
 const COVER = { y: 0, height: 4 };
@@ -16,11 +16,12 @@ interface Hours {
 }
 /** The greatest climb rate as a number on the colour of its band. */
 export function climbRow(format: Format, { airs, x }: Hours): string {
-  const texts = airs.map(({ hour, lift }) => (lift ? climbText(format, lift.climb, hour) : null));
-  const hourWide = x(1) - x(0);
-  const shown = spread(texts, hourWide);
-  return airs
-    .map(({ hour, lift }, i) => (lift && shown[i] ? climbChip(x(hour.hour), texts[i]!, lift.climb, hourWide) : ''))
+  const { own, apart } = ownTexts(airs);
+  const texts = own.map(({ hour, lift }) => (lift ? climbText(format, lift.climb, hour) : null));
+  const wide = x(apart) - x(0);
+  const shown = spread(texts, wide);
+  return own
+    .map(({ hour, lift }, i) => (lift && shown[i] ? climbChip(x(hour.hour), texts[i]!, lift.climb, wide) : ''))
     .join('');
 }
 /** `room` is the most that a chip may be wide with the space beside it, px. */
@@ -51,8 +52,9 @@ export const groundNumber = (x: number, h: number, text: string): string =>
   words('ground-number', x, h - 4, text, { size: 'xs', anchor: 'middle' });
 /** At ground `z` m above the sea. */
 export function warmthRow(format: Format, h: number, z: number, { airs, x }: Hours): string {
-  const temps = airs.map(({ hour }) => groundTemp(hour, z));
+  const { own, apart } = ownTexts(airs);
+  const temps = own.map(({ hour }) => groundTemp(hour, z));
   const texts = temps.map(temp => (temp === null ? null : format.degrees(temp)));
-  const shown = spread(texts, x(1) - x(0));
-  return airs.map(({ hour }, i) => (shown[i] ? groundNumber(x(hour.hour), h, texts[i]!) : '')).join('');
+  const shown = spread(texts, x(apart) - x(0));
+  return own.map(({ hour }, i) => (shown[i] ? groundNumber(x(hour.hour), h, texts[i]!) : '')).join('');
 }

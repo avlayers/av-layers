@@ -28,7 +28,7 @@ beforeEach(() => {
   host = document.body.appendChild(document.createElement('div'));
   status = document.body.appendChild(document.createElement('p'));
   cursor = { z: null, above: false };
-  chart = mountChart('windgram', host, status, cursor, actions);
+  chart = mountChart('windgram', host, () => status, cursor, actions);
 });
 afterEach(() => { chart.dispose(); document.body.replaceChildren(); vi.clearAllMocks(); });
 
@@ -142,4 +142,53 @@ it('draws the ground around a launch as its hill, and a plain slope where a part
   expect(heightAt(back, 900)).toBeGreaterThan(1050);
   expect(hill(null).front).toHaveLength(2);
   expect(await load(points => falling(points).fill(NaN, 0, 1))).toBeNull();
+});
+
+const finger = (type: string, id: number, x: number, target: Element = drawing()) => pointer(type, x, 150, { pointerId: id, pointerType: 'touch', isPrimary: id === 1 }, target);
+
+it('takes taps after two fingers of which one lifted beside the chart', () => {
+  draw({ shown: { from: day, span: 2 } });
+  finger('pointerdown', 1, 60); finger('pointerdown', 2, 120); finger('pointermove', 2, 220);
+  expect(actions.openDay).toHaveBeenCalledOnce();
+  draw();
+  finger('pointerup', 1, 60);
+  // The second finger's drawing is gone, so that its end reaches only the page.
+  finger('pointerup', 2, 220, document.body);
+  finger('pointerdown', 1, 330); finger('pointerup', 1, 330);
+  expect(actions.pick).toHaveBeenCalledOnce();
+});
+
+it('takes the new forecast when a second finger ends a drag', () => {
+  draw();
+  finger('pointerdown', 1, 150); finger('pointermove', 1, 190);
+  draw({ view: seen({ airspace: [UNKNOWN_AIRSPACE] }) });
+  expect(values()).not.toContain('Airspace');
+  finger('pointerdown', 2, 260);
+  expect(values()).toContain('Airspace');
+});
+
+it('keeps the name of an airspace while the mouse is on its chip', () => {
+  const airspace: readonly ChartAirspace[] = [{ tag: 'CTA', name: 'Auckland CTA', kind: 'ctl', cls: 'D', floor: { m: 2400, text: '2,400 m' }, ceiling: null }];
+  draw({ view: seen({ airspace }) });
+  const chip = drawing().querySelector('.zone-chip')!;
+  tap(chip);
+  pointer('pointermove', 201, 151, {}, chip);
+  expect(values()).toContain('Auckland CTA');
+  pointer('pointermove', 120, 300);
+  expect(values()).not.toContain('Auckland CTA');
+});
+
+it('tells unknown lift from none at launch, and a storm at every height', () => {
+  const layers = (values: object) => frames.map(frame => ({ ...frame, layers: { ...frame.layers, ...values } }));
+  const cell = (value: number | null, status = 'valid') => ({ ...frames[0]!.layers['usable-lift-msl']!, value, status });
+  const none = { 'usable-lift-msl': cell(null, 'no-usable-lift'), 'usable-lift-agl': cell(0, 'no-usable-lift') };
+  const read = (values: object) => { draw({ view: seen({ frames: layers(values) as never }) }); return host.querySelector('.values')!.textContent!; };
+  expect(read(none)).not.toMatch(/Thermals/);
+  expect(read({ 'thermal-velocity': cell(null, 'unavailable') })).toMatch(/Thermals \?/);
+  expect(status.textContent).toMatch(/Thermals \?/);
+  const storm = { ...none, 'storm-level': cell(2) };
+  expect(read(storm)).toContain('Thunderstorm');
+  cursor.z = 3000;
+  expect(read(storm)).toContain('Thunderstorm');
+  expect(status.textContent).toContain('Thunderstorm');
 });

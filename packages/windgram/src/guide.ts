@@ -40,6 +40,7 @@ function skyView(sky: Sky, units: DisplayUnits): ChartView {
   return {
     spot, place, format, strain, hours, hourAt, airAt, days: [0], zones: [], from: null, atLaunch: launchVerdict, lack: LACK,
     snap: t => nearestIn(at, t),
+    clockText: format.clock,
     airOn: () => day,
     dayWith: () => day,
     dayText: () => sky.name,
@@ -64,7 +65,7 @@ export function mountSky(host: HTMLElement, status: HTMLElement | null, sky: Sky
   const at = hoursOf(sky);
   let t = nearestIn(at, OPENS_AT), last: Parameters<MountedSky['draw']> | null = null;
   const pick = (next: number) => { t = next; if (last) draw(...last); };
-  const chart: MountedChart = mountChart('windgram', host, status, cursor, {
+  const chart: MountedChart = mountChart('windgram', host, () => status, cursor, {
     pick,
     step: delta => pick(at[at.indexOf(t) + delta] ?? t),
     moved: () => { if (last) draw(...last); },

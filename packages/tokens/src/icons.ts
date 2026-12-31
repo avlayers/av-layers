@@ -1,5 +1,6 @@
 /** The icons of @av/charts, on their own so that an app with those charts loads no other icon of this app. */
 export const chartIcons = {
+  storm: '<path d="M7 13.5a4 4 0 0 1-.4-8 5.6 5.6 0 0 1 10.8 1.2 3.5 3.5 0 0 1 .2 6.8M12.8 10.5l-3.3 5.2h4.2l-2.2 5"/>',
   lift: '<path d="M6 19l6-5 6 5M6 13l6-5 6 5M8.5 6L12 3l3.5 3"/>',
   shear: '<path d="M3 6.5h17M15.5 2l4.5 4.5-4.5 4.5M3 17.5h8M8 14.5l3 3-3 3"/>',
   thermo: '<path d="M9.5 14.2V5a2.5 2.5 0 0 1 5 0v9.2a4.3 4.3 0 1 1-5 0zM12 9v8"/>',
@@ -36,7 +37,6 @@ export const icons = {
   sock: '<path d="M5 21V3.5M5 5l14 2.7v4.2L5 14.5zM10 6v7.5M14.5 6.9v5.9"/>',
   cloud: '<path d="M7 18.5a4.3 4.3 0 0 1-.5-8.6 5.8 5.8 0 0 1 11.2 1.2A3.8 3.8 0 0 1 17.2 18.5z"/>',
   rain: '<path d="M7 14.5a4 4 0 0 1-.4-8 5.6 5.6 0 0 1 10.8 1.2 3.5 3.5 0 0 1-.3 6.8zM8.5 17.5l-1 3M12.5 17.5l-1 3M16.5 17.5l-1 3"/>',
-  storm: '<path d="M7 13.5a4 4 0 0 1-.4-8 5.6 5.6 0 0 1 10.8 1.2 3.5 3.5 0 0 1 .2 6.8M12.8 10.5l-3.3 5.2h4.2l-2.2 5"/>',
   sector: '<path d="M12 20.5L4.2 8.6a10.6 10.6 0 0 1 15.6 0z"/>',
   guessed: '<path stroke-dasharray="2.6 4.2" d="M12 20.5L4.2 8.6a10.6 10.6 0 0 1 15.6 0z"/>',
   lee: '<path d="M2 20.5l6.5-8.5 6 8.5M2.5 7.5c4.5-4.5 11-4.5 15.3-1.2 3.6 2.8 3.7 8 .6 9.2-2.4.9-4.3-1.8-2.4-3.7M12.8 14.3l3.2-2.7 2.3 3.3"/>',

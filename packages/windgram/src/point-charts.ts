@@ -49,6 +49,8 @@ interface PointCharts {
   dispose(): void;
 }
 
+/** Ground that did not load is asked for again after this time. */
+const RELIEF_RETRY_MS = 30_000;
 const TALLEST = 560, LOWEST = 260;
 /** Height of a Windgram `w` px wide, with its values line and hours, in a host at most `cap` px high: a square on a phone, as the card reserves (point-card.css). */
 export const windgramHeight = (w: number, cap = TALLEST): number => Math.floor(Math.min(cap, clamp(w, LOWEST, TALLEST)));
@@ -62,7 +64,7 @@ export function createPointCharts(
   const sizes: { windgram?: readonly [w: number, h: number]; sounding?: readonly [w: number, h: number] } = {};
   let input: PointChartsInput | null = null, view: PointView | null = null;
   let windgram: MountedChart | null = null, sounding: MountedChart | null = null;
-  let relief: Relief | null = null, isReliefAsked = false;
+  let relief: Relief | null = null, reliefAskedAt = -Infinity;
   const disposed = new AbortController();
 
   const renew = () => {
@@ -101,26 +103,26 @@ export function createPointCharts(
     moved: redraw,
   };
   const loadRelief = () => {
-    if (isReliefAsked || !input?.launch || !input.groundAlong) return;
-    isReliefAsked = true;
+    if (relief || !input?.launch || !input.groundAlong || performance.now() - reliefAskedAt < RELIEF_RETRY_MS) return;
+    reliefAskedAt = performance.now();
     launchRelief(point, input.groundAlong, disposed.signal).then(found => {
       if (!found || disposed.signal.aborted) return;
       relief = found;
       redraw();
-    }, () => { /* The plain slope stays. */ });
+    }, () => { /* The plain slope stays until a later drawing asks again. */ });
   };
 
   return {
     update(next) { input = next; renew(); },
     windgram(w, h) {
       sizes.windgram = [w, h];
-      windgram ??= mountChart('windgram', hosts.windgram, hosts.status, cursor, chartActions);
+      windgram ??= mountChart('windgram', hosts.windgram, () => hosts.windgram.inert ? null : hosts.status, cursor, chartActions);
       drawWindgram();
       loadRelief();
     },
     sounding(w, h) {
       sizes.sounding = [w, h];
-      sounding ??= mountChart('sounding', hosts.sounding, null, cursor, chartActions);
+      sounding ??= mountChart('sounding', hosts.sounding, () => hosts.windgram.inert ? hosts.status : null, cursor, chartActions);
       drawSounding();
     },
     isSelectedDrawn() {

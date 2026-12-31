@@ -1,6 +1,6 @@
 /** What is in the air at a position, and how strong it is. */
 import type { Format } from '@av/pilot';
-import { climbAt, featuresAt, type Day, type Found, type Hour } from '@av/air';
+import { climbAt, featuresAt, RULES, type Day, type Found, type Hour } from '@av/air';
 import { minBy } from '@av/air/math';
 import { NAMES, topicOf, WORDS, type Topic } from '@av/sky';
 import { climbText } from './texts.ts';
@@ -43,16 +43,23 @@ function findingAt(format: Format, day: Day, hour: number, z: number): Finding |
   const [one] = featuresAt(day, hour, z);
   return one ? { topic: topicOf(one), amount: amountOf(format, one, z, nearestAir(day, hour).hour) } : null;
 }
-/** The climb rate at an hour and a height, null without lift, and the most important other feature, or the one of a topic if it is there. */
+/** The climb rate at an hour and a height, null without lift, and a storm or the most important other feature, or the one of a topic if it is there. */
 export function climbAndMore(format: Format, day: Day, hour: number, z: number, wanted?: Topic) {
   const found = featuresAt(day, hour, z);
-  const amount = (one: Found): string => amountOf(format, one, z, nearestAir(day, hour).hour);
+  const { hour: known, storm } = nearestAir(day, hour);
   const lift = found.find(({ kind }) => kind === 'lift');
   const others = found.filter(one => topicOf(one) !== 'lift');
-  const more = others.find(one => topicOf(one) === wanted) ?? others[0];
+  const nameOf = (one: Found): Finding => ({
+    topic: topicOf(one),
+    amount: one === lift ? '' : amountOf(format, one, z, known)
+  });
+  const asked = others.find(one => topicOf(one) === wanted);
+  /* a storm counts at every height */
+  const struck: Finding | null = storm ? { topic: storm < RULES.storm ? 'dry' : 'storm', amount: '' } : null;
+  const first = others[0] ? nameOf(others[0]) : null;
   return {
-    climb: lift ? amount(lift) : null,
-    more: more ? { topic: topicOf(more), amount: more === lift ? '' : amount(more) } : null
+    climb: lift ? amountOf(format, lift, z, known) : null,
+    more: asked ? nameOf(asked) : (struck ?? first)
   };
 }
 /** What is in the air over a place at an hour and a height, in words: its name, how strong it is and what it means. Empty if there is nothing. */

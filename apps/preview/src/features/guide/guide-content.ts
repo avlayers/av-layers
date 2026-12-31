@@ -220,7 +220,7 @@ export function pointSymbolRows(units: DisplayUnits): readonly GuideRow[] {
     { id: 'wind-low', title: 'Low-level wind', body: `Strong wind from surface to ${lowDepth} AGL`, detail: `Hard hazard from ${sfcGale} at surface or ${lowWind} in layer` },
     { id: 'wind-aloft', title: 'Wind aloft / Rough aloft', body: `Checks span ${lowDepth} AGL to top of lift or near ridge; Rough aloft ≥ ${roughAloft} at ${aloftH} AGL`, detail: `Hard hazard ≥ ${lowWind} unshielded (≥ ${pairedGale} paired low + upper; ≥ ${extremeAloft} even shielded or high)` },
     { id: 'shear', title: 'Sheared lift', body: 'Vertical wind shear breaks up weak thermals', detail: 'Low buoyancy-to-shear ratio across the convective layer' },
-    { id: 'airspace', title: 'Airspace · No-go', body: 'Controlled, caution, or restricted volume over the point', detail: 'Floor solid, ceiling dashed on the Windgram (both dashed for caution, TMZ, RMZ)' },
+    { id: 'airspace', title: 'Airspace · No-go', body: 'Controlled, caution, or restricted volume over the point', detail: 'Dashed: danger, TMZ, RMZ' },
     { id: 'visibility', title: 'Low visibility', body: `Surface visibility below ${vis.reduced} (very low below ${vis.veryLow})`, detail: `Available on ${visModels}` },
     { id: 'no-storm-data', title: 'No storm data', body: 'Daytime storm input missing for this hour', detail: 'Shown as a warning triangle on the point card' },
     { id: 'incomplete', title: 'Incomplete checks', body: 'Some wind, gust, rain, CAPE, or storm inputs are missing', detail: `Stars cap at ${STAR_RATING_PARAMETERS.missingHazardDataStars}★ until all checks are available` },

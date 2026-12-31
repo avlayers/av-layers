@@ -4,7 +4,7 @@
  */
 import { DRY_LAPSE_K_PER_KM } from '@av/thermodynamics/constants';
 import { liftStep } from '@av/tokens';
-import { airAt, climbAt, RULES as R, valleyOf, type Air, type Lift, type Place } from '@av/air';
+import { airAt, climbAt, groundTemp, RULES as R, type Air, type Lift, type Place } from '@av/air';
 import { clamp, f, mix } from '@av/air/math';
 import { climbArrows, flake, flat, flock, fog, inversion, layer, polyline, type Pt } from '../shapes/index.ts';
 import { gradient, group, path, words, type Stop } from '../svg.ts';
@@ -24,7 +24,7 @@ export interface Column {
   readonly art: string;
   /** Where the thermal rises, px. */
   readonly thermal: number | null;
-  /** Temperature in the valley from which thermals reach launch, °C, and its place at the foot of the curve, px. Null if they already do, or cannot today. */
+  /** Temperature on launch from which thermals rise well above it, °C, and its place, px. Null if they already do, or cannot today. */
   readonly trigger: { readonly temp: number; readonly at: Pt } | null;
 }
 
@@ -177,22 +177,22 @@ function thermal({ air: { lift }, frame, foot }: Sounding, x: number | null): st
 }
 /** V2 trigger heuristic (#1542). Search the dry adiabat through launch and suppress tiny or extreme warming requirements. */
 const TRIGGER = { aboveLaunchM: 250, stepM: 50, floorC: -99, minWarmingC: 0.3, maxWarmingC: 25 } as const;
-type Slope = Pick<Place, 'launch' | 'front'>;
-/** The temperature in the valley from which thermals rise well above launch. The ground of the model can be higher than the valley, or lower. */
-function triggerOf({ air, frame, foot, lean, x }: Sounding, place: Slope): Column['trigger'] {
+type Slope = Pick<Place, 'launch'>;
+/** The ground of the model can be higher than launch, or lower. */
+function triggerOf({ air, frame, foot, lean, x }: Sounding, { launch }: Slope): Column['trigger'] {
   const { hour, lift } = air;
-  const { launch } = place;
-  const goal = launch + TRIGGER.aboveLaunchM;
-  if (lift || launch <= foot || hour.temp === null || !airAt(hour, goal)) return null;
+  const goal = Math.max(launch, foot) + TRIGGER.aboveLaunchM;
+  const now = groundTemp(hour, launch);
+  if (lift || hour.temp === null || now === null || !airAt(hour, goal)) return null;
   let need: number = TRIGGER.floorC;
   for (let z = foot; z <= goal; z += TRIGGER.stepM) {
     const at = airAt(hour, z);
     if (at) need = Math.max(need, lean(at.temp, z));
   }
+  const temp = need + (DRY * (foot - launch)) / 1000;
   const isPossible = need > hour.temp + TRIGGER.minWarmingC && need < hour.temp + TRIGGER.maxWarmingC;
-  if (!isPossible) return null;
-  const inValley = need + (DRY * (foot - valleyOf(place))) / 1000;
-  return { temp: inValley, at: [inside(frame, x(need, foot)), frame.y(foot)] };
+  if (!isPossible || temp <= now) return null;
+  return { temp, at: [inside(frame, x(need, foot)), frame.y(Math.max(launch, foot))] };
 }
 
 /** One curve, with a gap where data is missing or outside of the picture. */

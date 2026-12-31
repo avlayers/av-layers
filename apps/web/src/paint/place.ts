@@ -1,6 +1,6 @@
 /** The ground and the air for the pictures of a place, cached. */
 import { valueOf } from '@av/feed';
-import { boxAround, GROUND_CELL, type Spot } from '@av/pilot';
+import { boxAround, GROUND_AROUND, GROUND_CELL, type Spot } from '@av/pilot';
 import { read, readDay, valleyOf, type Air, type Day, type Hour, type Place } from '@av/air';
 import { Cache } from '@av/air/cache';
 import { isNum } from '@av/air/math';
@@ -8,14 +8,12 @@ import { dayHours, DAYS, feed, format, hourAt, hourOf, isAbove, msOf, noonOf, we
 import { limitsAround, noHour, placeFor, zoneWords } from '@av/charts';
 
 /* ---- the ground ---- */
-/** How far around a launch the ground is read, m. */
-const AROUND = 6500;
 /** The ground of the forecast, m, which is about as low as the valley: the same at every hour, also where another model takes over. */
 const lowGround = (spot: Spot): number | undefined =>
   Array.from({ length: DAYS }, (_, day) => hourAt(spot, noonOf(day))?.ground).find(isNum);
 const places = new Cache<string, Place>(60);
 export function placeOf(spot: Spot): Place {
-  const relief = valueOf(feed().relief(boxAround(spot.at, AROUND), GROUND_CELL));
+  const relief = valueOf(feed().relief(boxAround(spot.at, GROUND_AROUND), GROUND_CELL));
   const zones = valueOf(zonesOver(spot.at)) ?? [];
   const { name, alt, faces, flat, sectors, guessed } = spot;
   const valley = relief || flat ? alt : (lowGround(spot) ?? alt);

@@ -18,10 +18,10 @@ const TERRAIN_WAIT_MS = 3000;
 
 /**
  * Ground height (m MSL, NaN where unknown) at each point, from Terrarium tiles at the finest zoom a pack holds
- * that needs at most `MAX_TILES` tiles.
+ * that needs at most `maxTiles` tiles.
  */
-export async function groundAlong(points: readonly { lat: number; lon: number }[], signal: AbortSignal): Promise<Float32Array> {
-  const pixels = groundPixels(points);
+export async function groundAlong(points: readonly { lat: number; lon: number }[], signal: AbortSignal, maxTiles = MAX_TILES): Promise<Float32Array> {
+  const pixels = groundPixels(points, maxTiles);
   const keys = [...new Set(pixels.map(p => p.key))];
   const decoded = new Map(await Promise.all(keys.map(async key => [key, await groundTile(key, signal)] as const)));
   const out = new Float32Array(points.length).fill(Number.NaN);
@@ -29,11 +29,11 @@ export async function groundAlong(points: readonly { lat: number; lon: number }[
   return out;
 }
 
-/** Each point's terrain pixel, at the finest zoom whose pixels fall in at most `MAX_TILES` tiles. */
-export function groundPixels(points: readonly { lat: number; lon: number }[]): { key: string; x: number; y: number }[] {
+/** Each point's terrain pixel, at the finest zoom whose pixels fall in at most `maxTiles` tiles. */
+export function groundPixels(points: readonly { lat: number; lon: number }[], maxTiles = MAX_TILES): { key: string; x: number; y: number }[] {
   let zoom = DEM_PACK_ZOOM;
   let pixels = points.map(point => pixelAt(point, zoom));
-  while (zoom > 0 && new Set(pixels.map(p => p.key)).size > MAX_TILES) {
+  while (zoom > 0 && new Set(pixels.map(p => p.key)).size > maxTiles) {
     zoom -= 1;
     pixels = points.map(point => pixelAt(point, zoom));
   }

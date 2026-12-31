@@ -5,7 +5,7 @@ import { placed, widthOf, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { windBetween, type Moment } from './moment.ts';
 import { windHeights, type Paper } from './paper.ts';
-import { climbText } from './texts.ts';
+import { climbText, writtenWind } from './texts.ts';
 import { heightText } from './view.ts';
 import { windChip } from './windchip.ts';
 import { wing } from './wing.ts';
@@ -32,7 +32,7 @@ export function winds(paper: Paper, { x, side, t, now }: Line, margin: Margin): 
     const at = y(z);
     if (!wind || at < margin.top || at > h - margin.bottom) return '';
     const verdict = gust === undefined ? verdictOf(view.strain(wind.speed)) : view.atLaunch(wind.speed, gust);
-    return windChip(view.format, x, at, side, { wind, verdict, gust });
+    return windChip(view.format, x, at, side, { ...writtenWind(view.format, wind, gust, now), verdict });
   };
   const isFree = (z: number): boolean => scale.flat || Math.abs(y(z) - y(spot.alt)) > FROM_LAUNCH;
   const chips = windHeights(paper)

@@ -1,8 +1,8 @@
 /** The sounding of the current hour, on the same scale of heights as the day, with the wind beside it. */
-import { paintColumn, type Column } from '@av/sky';
-import type { Air } from '@av/air';
+import { NAMES, paintColumn, shapes, type Column } from '@av/sky';
+import { RULES, type Air } from '@av/air';
 import { f } from '@av/air/math';
-import { drawing, path, placed, rect, words } from '@av/sky/svg';
+import { drawing, group, path, placed, rect, words } from '@av/sky/svg';
 import { chartIcons } from '@av/tokens/icons';
 import { artAt } from '@av/ui';
 import { axisButton } from './axis.ts';
@@ -25,9 +25,16 @@ function topArt(view: View, { top }: NonNullable<Air['lift']>, x: number, y: num
     placed({ x, y: y - 6 }, wing(1.25)) + words('number', x + (isRight ? -22 : 22), y + 2, heightText(view, top), look)
   );
 }
+/** The place of the lightning, beside the sign of the freezing level at the edge, px. */
+const BOLT = { x: 48, y: 26, scale: 1.9 };
+function stormArt(storm: Air['storm']): string {
+  if (!storm) return '';
+  const isDry = storm < RULES.storm;
+  return group('', shapes.bolt(GUTTER + BOLT.x, BOLT.y, BOLT.scale, isDry), { hold: isDry ? NAMES.dry : NAMES.storm });
+}
 /** Width of the trigger temperature with its sign, px. */
 const TRIGGER_W = 48;
-/** The temperature in the valley from which thermals reach launch, at the foot of the red line. */
+/** The temperature on launch from which thermals rise well above it, at the height of launch. */
 function triggerArt({ format }: View, { temp, at: [x, y] }: NonNullable<Column['trigger']>, right: number): string {
   const left = Math.min(x - 8, right - TRIGGER_W);
   return (
@@ -36,7 +43,7 @@ function triggerArt({ format }: View, { temp, at: [x, y] }: NonNullable<Column['
     rect(
       'touch',
       { x: left - 4, y: y - 28, width: TRIGGER_W + 8, height: 30 },
-      { hold: 'Trigger temperature in the valley' }
+      { hold: 'Trigger temperature at launch' }
     )
   );
 }
@@ -73,7 +80,16 @@ export function sounding(view: View, { t, z, w, h }: SoundingStyle): string {
   const line = path('cursor-line', `M${GUTTER} ${at}H${w}`);
   const label = `Sounding for ${spot.name}: temperature red, dew point blue. Vertical: dry-adiabatic`;
   const beside = winds(paper, { x: w, side: -1, t, now: momentOf(view, t) }, AROUND);
-  const parts = [behind, art, before, line, top, trigger ? triggerArt(view, trigger, right) : '', beside];
+  const parts = [
+    behind,
+    art,
+    before,
+    line,
+    top,
+    trigger ? triggerArt(view, trigger, right) : '',
+    stormArt(air.storm),
+    beside
+  ];
   /* the ring is over the button of the scale */
   return drawing(
     'sky-art',

@@ -62,7 +62,7 @@ describe('guide-content unit formatting and single-owner thresholds', () => {
     expect(byId(metricPoints, 'rain').title).toBe('Precip / Showers');
     expect(byId(metricPoints, 'rain').body).toContain('0.5 mm/h');
     expect(byId(metricPoints, 'rain').detail).toContain('tapers stars down to 1★');
-    expect(byId(metricPoints, 'airspace').detail).toContain('both dashed for caution');
+    expect(byId(metricPoints, 'airspace').detail).toContain('Dashed: danger, TMZ, RMZ');
     expect(byId(metricPoints, 'no-storm-data').title).toBe('No storm data');
     expect(byId(metricPoints, 'incomplete').detail).toContain('3★');
     expect(byId(metricPoints, 'grid-edge').title).toBe('Grid edge');

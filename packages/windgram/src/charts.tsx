@@ -82,7 +82,7 @@ function Chart({ kind, frame, t, z, pointed, note, openDay }: {
     <div class="values">
       <div>
         {note ? <b>{note}</b> : <>
-          {(pointed || (isWindgram && !isDrawn(frame, t))) && <time>{view.format.clock(at.t)}</time>}
+          {(pointed || (isWindgram && !isDrawn(frame, t))) && <time>{view.clockText(at.t)}</time>}
           <AirValues reader={view} day={view.dayWith(at.t)} hour={hourOf(at.t)} z={at.z} ground={at.z === view.spot.alt ? view.launchWind(at.t) : undefined} />
         </>}
       </div>
@@ -101,8 +101,8 @@ function Chart({ kind, frame, t, z, pointed, note, openDay }: {
 
 const LABELS: Readonly<Record<Kind, string>> = { windgram: 'Windgram', sounding: 'Sounding' };
 
-/** `status` is a live region that reads the values line out. */
-export function mountChart(kind: Kind, host: HTMLElement, status: HTMLElement | null, cursor: Cursor, actions: ChartActions): MountedChart {
+/** `statusNow` is the live region that reads the values line out, while this chart is the one that does. */
+export function mountChart(kind: Kind, host: HTMLElement, statusNow: () => HTMLElement | null, cursor: Cursor, actions: ChartActions): MountedChart {
   let frame: ChartFrame | null = null;
   /** What arrived during a drag. The scale of heights must not move under a finger. */
   let waiting: ChartFrame | null = null;
@@ -127,7 +127,8 @@ export function mountChart(kind: Kind, host: HTMLElement, status: HTMLElement | 
     render(<Chart kind={kind} frame={frame} t={timeIn(frame)} z={cursor.z ?? frame.view.spot.alt} pointed={pointed} note={note} openDay={actions.openDay} />, host);
     if (pointed || drag?.moved) return;
     const t = timeIn(frame), values = [...host.querySelectorAll('.values > div > *, .values > em')].map(part => part.textContent!.trim());
-    const said = [`${frame.view.dayText(dayOf(t))} ${frame.view.format.clock(t)}`, ...values].join(', ');
+    const said = [`${frame.view.dayText(dayOf(t))} ${frame.view.clockText(t)}`, ...values].join(', ');
+    const status = statusNow();
     if (status && status.textContent !== said) status.textContent = said;
   };
 
@@ -150,6 +151,7 @@ export function mountChart(kind: Kind, host: HTMLElement, status: HTMLElement | 
     if (isWindgram && frame && at.t !== frame.t) actions.pick(at.t);
     paint();
   };
+  const capture = (id: number) => { try { host.setPointerCapture(id); } catch { /* the pointer has gone */ } };
   const press = (target: Element) => {
     const act = target.closest('[data-act]')?.getAttribute('data-act');
     if (act === 'above') { cursor.above = !cursor.above; actions.moved(); return true; }
@@ -177,11 +179,15 @@ export function mountChart(kind: Kind, host: HTMLElement, status: HTMLElement | 
 
   host.addEventListener('pointerdown', event => {
     if (event.pointerType === 'touch') {
+      // The first finger of a touch: one that lifted elsewhere is gone.
+      if (event.isPrimary) touches.clear();
       touches.set(event.pointerId, event.clientX);
       if (touches.size === 2) {
         const [left, right] = edges();
         span = Math.max(MIN_SPAN_PX, right - left);
-        drag = null;
+        // A new day replaces the drawing under the fingers, and with it their target.
+        for (const id of touches.keys()) capture(id);
+        if (drag) release();
         return;
       }
     }
@@ -189,7 +195,7 @@ export function mountChart(kind: Kind, host: HTMLElement, status: HTMLElement | 
     if (event.isPrimary === false || event.button !== 0 || !drawing || target.closest('.wg-day')) return;
     const pans = event.pointerType === 'touch' && !target.closest('[data-grip]') && getComputedStyle(drawing).touchAction.includes('pan-y');
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, pans, moved: false };
-    try { host.setPointerCapture(event.pointerId); } catch { /* the pointer has gone */ }
+    capture(event.pointerId);
   }, { signal });
   host.addEventListener('pointermove', event => {
     if (touches.has(event.pointerId)) {
@@ -207,7 +213,8 @@ export function mountChart(kind: Kind, host: HTMLElement, status: HTMLElement | 
       pick(event);
       return;
     }
-    if (event.pointerType !== 'mouse') return;
+    // The name of an airspace stays while the mouse is on its chip.
+    if (event.pointerType !== 'mouse' || (note && (event.target as Element).closest('[data-act^="zone:"]'))) return;
     const at = (event.target as Element).closest('.wg-drawing') ? positionOf(event) : null;
     if (at?.t === pointed?.t && at?.z === pointed?.z) return;
     pointed = at;

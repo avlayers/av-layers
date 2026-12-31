@@ -1,9 +1,10 @@
 /** The values at a position of a chart, as a line above it (`.values`). What has no room is left out from the end. */
-import { probe, UNKNOWN, verdictOf, type Day, type Wind } from '@av/air';
+import { groundTemp, probe, UNKNOWN, verdictOf, type Day, type Wind } from '@av/air';
 import { NAMES, type Topic } from '@av/sky';
 import { chartIcons } from '@av/tokens/icons';
 import { artSvg, Svg } from '@av/ui';
 import { climbAndMore, nearestAir, type Finding } from './finding.ts';
+import { writtenWind } from './texts.ts';
 import { heightText, type LaunchWind, type Reader } from './view.ts';
 import { WindValue } from './windvalue.tsx';
 
@@ -21,11 +22,16 @@ interface AirProps {
 export function AirValues({ reader, day, hour, z, ground, topic }: AirProps) {
   const { format, strain, atLaunch } = reader;
   const air = nearestAir(day, hour);
-  const { temp, dew, wind: aloft } = probe(air, z);
-  const { wind, gust } = ground ?? { wind: aloft, gust: undefined };
-  const { climb, more } = climbAndMore(format, day, hour, z, topic);
-  /* no lift has no text, so that unknown lift is told from it */
-  const lift = climb ?? (air.hour.lift.climb === null ? UNKNOWN : null);
+  const free = probe(air, z);
+  const temp = ground ? groundTemp(air.hour, z) : free.temp;
+  const dew = temp === null || free.dew === null ? null : Math.min(temp, free.dew);
+  const { wind, gust } = ground ?? { wind: free.wind, gust: undefined };
+  const written = wind && writtenWind(format, wind, gust, air.hour);
+  /* the air of the forecast begins at its own ground */
+  const { climb, more } = climbAndMore(format, day, hour, ground ? Math.max(z, air.hour.ground) : z, topic);
+  /* no lift has no text, so that unknown lift is told from it. At launch the lift only begins: the climb rate of the hour is above the windgram */
+  const known = ground ? null : climb;
+  const lift = air.hour.lift.climb === null ? UNKNOWN : known;
   const verdictOn = ({ speed }: Wind) => (ground ? atLaunch(speed, ground.gust) : verdictOf(strain(speed)));
   const verdict = wind ? verdictOn(wind) : 'ok';
   const { units, degrees } = format;
@@ -34,7 +40,12 @@ export function AirValues({ reader, day, hour, z, ground, topic }: AirProps) {
       <b>
         {heightText(reader, z)} <small>{units.height}</small>
       </b>
-      <WindValue format={format} wind={wind} gust={gust} verdict={verdict === 'ok' ? undefined : verdict} />
+      <WindValue
+        format={format}
+        wind={written && written.wind}
+        gust={written ? written.gust : gust}
+        verdict={verdict === 'ok' ? undefined : verdict}
+      />
       {temp !== null && (
         <span>
           <span class="sr-only">Temperature and dew point </span>
@@ -42,8 +53,7 @@ export function AirValues({ reader, day, hour, z, ground, topic }: AirProps) {
           {dew !== null && <i>{degrees(dew)}</i>}
         </span>
       )}
-      {/* at launch the lift only begins: the climb rate of the hour is above the windgram */}
-      {lift && !ground && (
+      {lift && (
         <span>
           <span class="sr-only">{NAMES.lift} </span>
           <Svg of={artSvg(chartIcons.lift, 'sm')} />
@@ -54,14 +64,23 @@ export function AirValues({ reader, day, hour, z, ground, topic }: AirProps) {
     </>
   );
 }
-const More = ({ topic, amount }: Finding) =>
-  topic === 'shear' ? (
-    <span>
-      <span class="sr-only">{NAMES.shear}</span>
-      <Svg of={artSvg(chartIcons.shear, 'sm')} />
+/** The findings with a sign instead of their name. */
+const SIGNS: Partial<Readonly<Record<Topic, string>>> = {
+  shear: chartIcons.shear,
+  storm: chartIcons.storm,
+  dry: chartIcons.storm
+};
+const isStorm = (topic: Topic): boolean => topic === 'storm' || topic === 'dry';
+function More({ topic, amount }: Finding) {
+  const sign = SIGNS[topic];
+  return sign ? (
+    <span data-verdict={isStorm(topic) ? 'no' : undefined}>
+      <span class="sr-only">{NAMES[topic]}</span>
+      <Svg of={artSvg(sign, 'sm')} />
     </span>
   ) : (
     <em>
       {NAMES[topic]} {amount}
     </em>
   );
+}

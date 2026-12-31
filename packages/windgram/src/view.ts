@@ -2,9 +2,9 @@
 
 import { NO_DATA, read, readDay, valleyOf, type Air, type Day, type Fit, type Hour, type Place, type Strain } from '@av/air';
 import { perObject } from '@av/air/cache';
-import { polar } from '@av/air/math';
+import { minBy, polar } from '@av/air/math';
 import { noHour, placeFor, type View } from '@av/charts';
-import { baseUnitSystem, launchGustKmh, resolvedClimbUnit, resolvedWindUnit, unitsKey, type DisplayUnits, type GeoPoint, type PinnedBuild, type PointFrame } from '@av/client';
+import { baseUnitSystem, launchGustKmh, pointCardValues, resolvedClimbUnit, resolvedWindUnit, unitsKey, type DisplayUnits, type GeoPoint, type PinnedBuild, type PointFrame } from '@av/client';
 import type { Site } from '@av/client/sites';
 import { GUST_CROSS_KMH, GUST_OFF_KMH, sectorLevel, STRONG_MPS } from '@av/client/launch-fit';
 import { chartIcons } from '@av/tokens/icons';
@@ -37,8 +37,10 @@ interface ViewInput {
 /** What a mounted chart reads (charts.tsx). `t` is in hours since midnight today at the point. */
 export interface ChartView extends View {
   launchWind: NonNullable<View['launchWind']>;
-  /** The hour whose values are drawn at `t`. */
+  /** The hour whose values are drawn at `t`: one that the charts draw, if its day has one. */
   snap(t: number): number;
+  /** The time of the forecast at `t`: 13:30 where the frames are at half past. */
+  clockText(t: number): string;
   /** The hours that go with `t`: those of its day, or only that hour where the charts do not draw it. */
   dayWith(t: number): Day;
   /** The airspace over the point failed to load: unknown, not clear. */
@@ -74,6 +76,19 @@ export function launchVerdict(speedMps: number, gustMps: number | null): Verdict
   return gust >= GUST_CROSS_KMH ? 'care' : 'ok';
 }
 
+/** The lift with the ceiling and the climb of the card. Cumulus stand no lower than that ceiling. */
+function asOnCard(lift: Hour['lift'], frame: PointFrame, build: PinnedBuild, groundM: number): Hour['lift'] {
+  const { liftMslM: top, climbMps, noLift } = pointCardValues(frame, build);
+  // Without a ceiling on the map the lift is that of the model's column, which can end below the point.
+  if (top === null && !noLift) return lift.top !== null && lift.top <= groundM ? { ...lift, top: null, climb: 0 } : lift;
+  const isCloudy = lift.clouds === 'cumulus' || lift.clouds === 'spread', { base = null, cloudTop = null } = lift;
+  const raised = isCloudy && top !== null && base !== null ? Math.max(0, top - base) : 0;
+  return {
+    ...lift, top, climb: climbMps ?? (lift.climb === null ? null : 0),
+    ...(raised && base !== null ? { base: base + raised, cloudTop: cloudTop === null ? null : cloudTop + raised } : {}),
+  };
+}
+
 const OCTANTS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
 /** A launch with its directions and its hill; any other point is level ground without a direction. */
 function spotFor(point: GeoPoint, launch: ChartLaunch | null, groundM: number, relief: Relief | null): Spot {
@@ -106,21 +121,29 @@ export function createPointView(build: PinnedBuild, point: GeoPoint, timeZone: s
   const clock = clockAt(timeZone, now);
   const [first, last] = lightHours(point, clock);
   const hours = Array.from({ length: last - first + 1 }, (_, i) => first + i);
-  const timeOf = (validAt: string) => Math.ceil(clock.t(Date.parse(validAt)) - 0.5);
-  const validTimes = new Map(build.manifest.frames.map(frame => [frame.id, frame.validTime]));
-  const frameAt = (t: number) => momentIn(build, clock.ms(t))?.now.id ?? null;
+  const hourOfMs = (ms: number) => Math.ceil(clock.t(ms) - 0.5), timeOf = (validAt: string) => hourOfMs(Date.parse(validAt));
+  /** The frame of an hour, epoch ms: that hour, or up to half an hour before or after it in a zone at a half or three quarters. */
+  const frameTimes = new Map(build.manifest.frames.map(({ validTime }) => [timeOf(validTime), Date.parse(validTime)] as const).reverse());
+  const momentAt = (t: number) => momentIn(build, frameTimes.get(t) ?? clock.ms(t));
+  /** The hour whose forecast is drawn at `t`. */
+  const ownHour = (t: number) => {
+    const moment = momentAt(t);
+    return moment && hourOfMs(moment.now.at);
+  };
   const times = build.manifest.frames.map(frame => Math.floor(timeOf(frame.validTime) / 24));
   const [firstDay, lastDay] = [times[0] ?? 0, times.at(-1) ?? 0];
   const days = Array.from({ length: lastDay - firstDay + 1 }, (_, i) => firstDay + i);
 
-  const made = new Map<number, { readonly now: PointFrame; readonly next: PointFrame; readonly hour: Hour | null }>();
+  const model = (hours: readonly PublishedForecastHour[]) => hours.find(hour => hour.modelTerrainM !== null)?.modelTerrainM ?? null;
+  const made = new Map<number, { readonly now: PointFrame; readonly next: PointFrame; readonly ground: number; readonly hour: Hour | null }>();
   const painted = new Map<number, { readonly hours: readonly (Hour | null | undefined)[]; readonly day: Day }>();
   let place: { readonly key: string; readonly relief: Relief | null; readonly spot: Spot; readonly place: Place; factsOf(hour: Hour): Facts } | null = null;
 
   return ({ loaded, isSettled, loading, hours: forecast, units, launch, airspace, relief, above, bestDay, shown }: ViewInput): PointView => {
     const { format, strain } = formatFor(units);
+    const lowM = model(forecast), ground = forecast.find(hour => hour.fineTerrainM != null)?.fineTerrainM ?? lowM ?? 0;
     const hourAt = (t: number): Hour | null | undefined => {
-      const ms = clock.ms(t), when = momentIn(build, ms);
+      const ms = clock.ms(t), when = momentAt(t);
       if (!when) return null;
       const now = loaded.get(when.now.id), next = loaded.get(when.next.id);
       if (!now || !next || !isSettled(now) || !isSettled(next)) {
@@ -128,18 +151,17 @@ export function createPointView(build: PinnedBuild, point: GeoPoint, timeZone: s
         if (!now || !next) return null;
       }
       const kept = made.get(t);
-      if (kept?.now === now && kept.next === next) return kept.hour;
-      const hour = hourFrom({ now, next }, build, { at: ms, hour: hourOfDay(clock, ms), validAt: when.now.at, rough: when.next.shown ? null : 'outlook' });
-      made.set(t, { now, next, hour });
+      if (kept?.now === now && kept.next === next && kept.ground === ground) return kept.hour;
+      const served = hourFrom({ now, next }, build, { at: ms, hour: hourOfDay(clock, ms), validAt: when.now.at, rough: when.next.shown ? null : 'outlook' });
+      const hour = served && { ...served, lift: asOnCard(served.lift, now, build, ground) };
+      made.set(t, { now, next, ground, hour });
       return hour;
     };
 
-    const model = forecast.find(hour => hour.modelTerrainM !== null)?.modelTerrainM ?? null;
-    const ground = forecast.find(hour => hour.fineTerrainM != null)?.fineTerrainM ?? model ?? 0;
-    const key = [launch?.name, launch?.altitude, launch?.wind, launch?.windEstimated, model, ground].join('|');
+    const key = [launch?.name, launch?.altitude, launch?.wind, launch?.windEstimated, lowM, ground].join('|');
     if (place?.key !== key || place.relief !== relief) {
       const spot = spotFor(point, launch, ground, relief);
-      place = { key, relief, spot, place: placeFor(spot, relief, spot.flat ? spot.alt : model ?? spot.alt), factsOf: perObject((hour: Hour) => facts(hour, spot)) };
+      place = { key, relief, spot, place: placeFor(spot, relief, spot.flat ? spot.alt : lowM ?? spot.alt), factsOf: perObject((hour: Hour) => facts(hour, spot)) };
     }
     const { spot, place: ofPlace, factsOf } = place;
     const lowest = Math.round(valleyOf(ofPlace));
@@ -164,7 +186,8 @@ export function createPointView(build: PinnedBuild, point: GeoPoint, timeZone: s
       launchWind(t) {
         const hour = hourAt(t);
         const wind = hour && hour.u !== null && hour.v !== null ? polar(hour.u, hour.v) : null;
-        return { wind, gust: hour?.gust ?? null };
+        // Like the card: the wind at an hour can be above the gusts of the time before it.
+        return { wind, gust: hour && hour.gust !== null && wind ? Math.max(hour.gust, wind.speed) : null };
       },
       airAt: (t): Air => read(hourOr(t)),
       factsAt(t) {
@@ -176,10 +199,15 @@ export function createPointView(build: PinnedBuild, point: GeoPoint, timeZone: s
         return `${date === bestDay ? '★ ' : ''}${short} ${number}`;
       },
       lack: LACK,
-      frameAt,
+      frameAt: t => momentAt(t)?.now.id ?? null,
       snap(t) {
-        const id = frameAt(t);
-        return id === null ? t : timeOf(validTimes.get(id)!);
+        const day = Math.floor(t / 24) * 24, own = ownHour(t);
+        if (own === null || own === t || !hours.includes(t - day) || hours.includes(own - day)) return own ?? t;
+        return minBy(hours.map(hour => day + hour).filter(at => ownHour(at) === at), at => Math.abs(at - t)) ?? t;
+      },
+      clockText(t) {
+        const ms = frameTimes.get(t);
+        return format.clock(ms === undefined ? t : clock.t(ms));
       },
       dayNumber: date => clock.day(date),
       dateKey: day => clock.date(day),
