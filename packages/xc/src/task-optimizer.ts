@@ -98,11 +98,11 @@ const MIN_VERTEX_ANGLE_DEG = 22, MAX_VERTEX_ANGLE_DEG = 172;
 /** Whether two turnpoints and the launch make a triangle, and not nearly a line. */
 const isWide = (azDeg: number): boolean => azDeg >= MIN_VERTEX_ANGLE_DEG && azDeg <= MAX_VERTEX_ANGLE_DEG;
 
-function rankRoute(r: SuggestedXcRoute, lastDaylightMs: number, robust: boolean, windHazShare: number, dangerShare: number): number {
+function rankRoute(r: SuggestedXcRoute, sunsetMs: number, robust: boolean, windHazShare: number, dangerShare: number): number {
   const dangerFactor = r.dangerAirspace ? DANGER_FACTOR - DANGER_PENALTY * dangerShare : 1;
   const base = r.xcPoints * Math.min(MAX_CLEARANCE_BOOST, Math.max(MIN_CLEARANCE_FACTOR, r.cruxClearanceM / REFERENCE_CLEARANCE_M)) * (robust ? MAX_ROBUST_BOOST : LATE_FAILURE_FACTOR)
     * (1 - WIND_PENALTY * windHazShare) * dangerFactor;
-  const bufferHrs = Math.max(0, (lastDaylightMs - Date.parse(r.arrivalTime)) / HOUR_MS);
+  const bufferHrs = Math.max(0, (sunsetMs - Date.parse(r.arrivalTime)) / HOUR_MS);
   return base + Math.min(MAX_ARRIVAL_BONUS, bufferHrs * ARRIVAL_BONUS_PER_HOUR);
 }
 
@@ -380,7 +380,7 @@ export function suggestXcRoutes(
   }
 
   const launch = prepareLaunch(workLattice, polar, oCell, originTp, dayFrames, originAir);
-  const { lastDayF, lastDayMs } = launch;
+  const { lastDayF, sunsetMs } = launch;
   const climbableStarts = validStarts.filter(launch.canClimbOut);
   if (!climbableStarts.length) {
     const nonSunset = validStarts.filter(f => f !== lastDayF);
@@ -443,7 +443,7 @@ export function suggestXcRoutes(
       if (dC > nbC) nbC = dC;
     }
     const clF = Math.min(1, vEff / trimAir);
-    const rem = vEff * Math.max(START_MIN_TIME_S, Math.min(START_MAX_TIME_S, (lastDayMs - frames[f]!.validMs) / 1000));
+    const rem = vEff * Math.max(START_MIN_TIME_S, Math.min(START_MAX_TIME_S, (sunsetMs - frames[f]!.validMs) / 1000));
     metric.set(f, {
       o: oM * oPen,
       c: hasTri ? solved.triangleM[fc]! * cPen : oM * cRat * cPen,
@@ -497,9 +497,9 @@ export function suggestXcRoutes(
     const base = ev.evalChain(chain, f0, mode, 0);
     if (!base) return;
     const wh = ev.windHazardShare(base), dn = ev.dangerShare(base), cut = cutOf(mode);
-    if (rankRoute(base, lastDayMs, true, wh, dn) <= cut) return;
+    if (rankRoute(base, sunsetMs, true, wh, dn) <= cut) return;
     const lateOk = ev.evalChain(chain, f0, mode, LATE_START_MS) !== null, route: SuggestedXcRoute = { ...base, robustLate30m: lateOk };
-    const flown = { route, rank: rankRoute(route, lastDayMs, lateOk, wh, dn), f0 };
+    const flown = { route, rank: rankRoute(route, sunsetMs, lateOk, wh, dn), f0 };
     if (flown.rank <= cut) return;
     pool.push(flown);
     if (flown.rank > (best.get(mode)?.rank ?? -1)) { best.set(mode, flown); evalCap = maxEvals; }

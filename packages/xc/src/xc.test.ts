@@ -10,7 +10,7 @@ import {
   FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, MAX_SUGGESTED_ROUTE_M,
   resolveXcEstimateTime, routeEstimateResponseSchema, xcEstimateStart, type SuggestedXcRoute
 } from '@av/contracts/xc-route';
-import { waterRangeM } from './flight.ts';
+import { cellSunsetMs, waterRangeM } from './flight.ts';
 import { scoreRoute } from '@av/contracts/fai';
 import type { XcAirspaceIndex } from './airspace.ts';
 import { buildCandidateGraph, linkVertices } from './candidate-graph.ts';
@@ -2939,10 +2939,10 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const expectedDescSec = (3400 - 1800) / sport.maxSpeedSinkMps;
     const deltaSec = (Date.parse(rTma.arrivalTime) - Date.parse(rClear.arrivalTime)) / 1000;
     expect(deltaSec).toBeGreaterThanOrEqual(expectedDescSec - 15);
-    // Tight deadline: set departure so clear leg finishes ~20 min past f1 (inside twilight) while +12.7 min descent exceeds twilight
+    // Tight deadline: the lattice ends at f1, so flight ends an hour later. The clear leg lands 10 min before that and the +12.7 min descent after it.
     const tightLat: XcLattice = { ...shelfLat, frames: frames.slice(0, 2) };
     const clearDurMs = Date.parse(rClear.arrivalTime) - baseMs;
-    const tightOffMs = Math.max(60_000, Math.round(4_800_000 - clearDurMs));
+    const tightOffMs = Math.max(60_000, Math.round(6_600_000 - clearDurMs));
     const tightClear = createChainEvaluator({ ...tightLat, airspace: pointAir(() => Infinity) }, sport, shelfGraph, uCell, 1200, [0, 1]);
     const tightTma = createChainEvaluator(
       { ...tightLat, airspace: pointAir((_la, lo) => lo >= shelfMidLon ? 1800 : Infinity) },
@@ -4345,7 +4345,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(fly(poisoned)).toBeNull();
   });
 
-  it('aligns [0.28, 0.285) flat/FAI thresholds, skips empty airspace substeps, and forbids dark isGoalEnd climbs in eastern cells (#1591)', () => {
+  it('aligns [0.28, 0.285) flat/FAI thresholds, skips empty airspace substeps, and ends flight at sunset (#1591, #2075)', () => {
     // 1. Triangle leg share in [0.28, 0.285) never emits inconsistent mode: 'flat' with xcMultiplier: 1.6
     const base = makeSyntheticLattice({ columns: 32, rows: 32, windU: 0, windV: 0, climbMps: 2.2, ceilingM: 2800 });
     const cols = base.columns, oCell = 16 * cols + 16;
@@ -4425,29 +4425,24 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(evEmpty.evalChain([0, 1], 0, 'open')).not.toBeNull();
     expect(probeCalls).toBe(0);
 
-    // 3. Dark `isGoalEnd` climb in eastern cells: a goal leg cannot thermal-climb past local sunset (only glide within local twilight)
+    // 3. Flight ends at sunset at each cell (#2075): climbs go on after the last daylight hour, nothing lands after sunset.
     const eCols = 10, eRows = 5, eCells = eCols * eRows, eF = 4;
-    const eSpacing = 3000;
-    const eBaseMs = Date.UTC(2026, 6, 15, 14, 0, 0);
+    const eSpacing = 12_000;
     const eFrames: XcFrameMeta[] = Array.from({ length: eF }, (_, i) => {
-      const validMs = eBaseMs + i * 3_600_000;
+      const validMs = Date.UTC(2026, 6, 15, 17 + i, 0, 0);
       return { id: `e${i}`, validTime: new Date(validMs).toISOString(), validMs };
     });
     const eLats = Float64Array.from({ length: eCells }, (_, i) => 45 + (Math.floor(i / eCols) - 2) * (eSpacing / 111_195));
     const eLons = Float64Array.from({ length: eCells }, (_, i) => 6 + ((i % eCols) - 2) * (eSpacing / (111_195 * Math.cos(Math.PI / 4))));
+    const eDaylight = new Uint8Array(eF * eCells);
+    for (let f = 0; f < eF; f++) for (let i = 0; i < eCells; i++) eDaylight[f * eCells + i] = solarPosition(eLats[i]!, eLons[i]!, eFrames[f]!.validMs).isDaylight ? 1 : 0;
     const makeEastLat = (launchCeilM: number): XcLattice => {
-      const daylight = new Uint8Array(eF * eCells).fill(1);
-      daylight.fill(0, 3 * eCells, 4 * eCells); // 17:00 dark everywhere
-      // Eastern cells (c >= 3) have earlier local sunset: 15:00 (f=1) is last daylight frame, 16:00 (f=2) is DARK!
-      for (let r = 0; r < eRows; r++) {
-        for (let c = 3; c < eCols; c++) daylight[2 * eCells + r * eCols + c] = 0;
-      }
       const ceilingM = new Float32Array(eF * eCells).fill(2800);
       for (let f = 0; f < eF; f++) {
         for (let r = 0; r < eRows; r++) for (let c = 0; c <= 2; c++) ceilingM[f * eCells + r * eCols + c] = launchCeilM;
       }
       return {
-        model: 'icon-eu', buildId: 'east-sunset-1591', localSolarDate: '2026-07-15',
+        model: 'icon-eu', buildId: 'sunset-2075', localSolarDate: '2026-07-15',
         columns: eCols, rows: eRows, dxM: eSpacing, dyM: eSpacing,
         rowInvDx: computeRowInvDx(eCols, eRows, eLats, eLons, eSpacing),
         wrapLongitude: false, frames: eFrames, lats: eLats, lons: eLons,
@@ -4455,10 +4450,17 @@ describe('@av/xc space-time solver & task optimizer', () => {
         covered: new Uint8Array(eCells).fill(1), land: new Uint8Array(eCells).fill(1),
         ceilingM, climbMps: new Float32Array(eF * eCells).fill(2.5),
         windU: new Float32Array(eF * eCells), windV: new Float32Array(eF * eCells),
-        hazard: new Uint8Array(eF * eCells), unavailable: new Uint8Array(eF * eCells), daylight
+        hazard: new Uint8Array(eF * eCells), unavailable: new Uint8Array(eF * eCells), daylight: eDaylight
       };
     };
-    const eOrigCell = 2 * eCols + 2, eGoalCell = 2 * eCols + 6; // 4 * 3 km = 12 km east into dark-at-16:00 cells
+    const eOrigCell = 2 * eCols + 2, eGoalCell = 2 * eCols + 6; // 4 * 12 km = 48 km east
+    // 19:00 is the last daylight hour and the sun sets before 20:00.
+    expect([0, 1, 2, 3].map(f => eDaylight[f * eCells + eGoalCell])).toEqual([1, 1, 1, 0]);
+    const lastDayMs = eFrames[2]!.validMs, goalSunsetMs = cellSunsetMs(makeEastLat(2800), 2, eGoalCell);
+    expect(goalSunsetMs - lastDayMs).toBeGreaterThan(15 * 60_000);
+    // Sunset at goal is over 2 minutes before sunset at launch, so a landing between the two lands after sunset.
+    const launchSunsetMs = cellSunsetMs(makeEastLat(2800), 2, eOrigCell);
+    expect(launchSunsetMs - goalSunsetMs).toBeGreaterThan(2 * 60_000);
     const eOrigTp = { lat: eLats[eOrigCell]!, lon: eLons[eOrigCell]!, groundM: 600 };
     const eGoalTp = { lat: eLats[eGoalCell]!, lon: eLons[eGoalCell]!, groundM: 600 };
     const eDistM = distanceM(eOrigTp, eGoalTp);
@@ -4472,26 +4474,54 @@ describe('@av/xc space-time solver & task optimizer', () => {
       pairUy: new Float32Array(4)
     };
     const sport = XC_POLAR_PRESETS['pg-sport'];
-    // (a) Low launch ceiling (1450 m = 700 m above crest): 12 km glide loses ~1300 m, so reaching goal requires climbing in eastern cells.
-    //     Departing at f=1 (15:00), eastern cells are entering dark f=2 (16:00) -> MUST NOT climb -> rejected!
+    const at = (ms: number) => ms - eFrames[0]!.validMs;
+    // (a) A low launch ceiling (700 m above the crests) only reaches goal with climbs on the way. They go on after 19:00.
     const lowEastEv = createChainEvaluator(makeEastLat(1450), sport, eGraph, eOrigCell, 600, [0, 1, 2]);
-    expect(lowEastEv.evalChain([0, 1], 1, 'open', 0)).toBeNull();
-    //     Control: departing at f=0 (14:00), eastern cells are in full daylight (14:00->15:00) -> climbs and succeeds!
-    const dayFlight = lowEastEv.evalChain([0, 1], 0, 'open', 0)!;
-    expect(dayFlight).not.toBeNull();
-    expect(dayFlight.meanClimbMps).toBe(2.5);
-    //     Boundary straddle: departing at 14:52 finishes 1450 m launch climb ~14:57.7 and reaches eastern cells ~15:00 -> still cannot climb!
-    expect(lowEastEv.evalChain([0, 1], 0, 'open', 52 * 60_000)).toBeNull();
-    // (b) High launch ceiling (2600 m = 1850 m above crest): departing at f=1 (15:00) finishes launch climb ~15:13,
-    //     gliding 12 km takes ~19 min -> would arrive ~15:32 (> local eastern twilight 15:25.2, even though < launch sunset 16:00) -> rejected!
-    const highEastEv = createChainEvaluator(makeEastLat(2600), sport, eGraph, eOrigCell, 600, [0, 1, 2]);
-    expect(highEastEv.evalChain([0, 1], 1, 'open', 0)).toBeNull();
-    //     Starting at 14:48 (f=0 + 48 min) finishes climb ~15:01 and glides down into goal ~15:20 <= 15:25.2:
-    //     only the initial 1.5 km inside daylight origin cell c=2 credits thermal cruise (1.5/12 * 2.5 ≈ 0.3), zero dark climb in c=3..6!
-    const twilightGlide = highEastEv.evalChain([0, 1], 0, 'open', 48 * 60_000)!;
-    expect(twilightGlide).not.toBeNull();
-    expect(Date.parse(twilightGlide.arrivalTime)).toBeLessThanOrEqual(eFrames[1]!.validMs + 26 * 60_000);
-    expect(twilightGlide.meanClimbMps).toBeLessThanOrEqual(0.4);
+    let lateMin = 0;
+    while (lateMin < 150 && lowEastEv.evalChain([0, 1], 0, 'open', (lateMin + 1) * 60_000)) lateMin++;
+    const lateClimb = lowEastEv.evalChain([0, 1], 0, 'open', lateMin * 60_000)!;
+    expect(lateClimb.meanClimbMps).toBeGreaterThan(1);
+    expect(Date.parse(lateClimb.arrivalTime)).toBeGreaterThan(lastDayMs + 10 * 60_000);
+    expect(Date.parse(lateClimb.arrivalTime)).toBeLessThanOrEqual(goalSunsetMs);
+    // (b) A high ceiling flies to goal by sunset there, or not at all.
+    const highEastEv = createChainEvaluator(makeEastLat(2800), sport, eGraph, eOrigCell, 600, [0, 1, 2]);
+    const glide = highEastEv.evalChain([0, 1], 0, 'open', 0)!;
+    const glideMs = Date.parse(glide.arrivalTime) - eFrames[0]!.validMs;
+    expect(highEastEv.evalChain([0, 1], 0, 'open', at(goalSunsetMs - glideMs + 60_000))).toBeNull();
+    const lastGlide = highEastEv.evalChain([0, 1], 0, 'open', at(goalSunsetMs - glideMs - 60_000))!;
+    expect(lastGlide).not.toBeNull();
+    expect(Date.parse(lastGlide.arrivalTime)).toBeLessThanOrEqual(goalSunsetMs);
+  });
+
+  it('ends the map and the finder at the same sunset in uniform weather, hourly and 3-hourly (#2075)', () => {
+    const C = 60, cells = C * C, k = 3, dxM = 4300 * k, dyM = 4450 * k, sport = XC_POLAR_PRESETS['pg-sport'];
+    const lats = new Float64Array(cells), lons = new Float64Array(cells);
+    for (let r = 0; r < C; r++) for (let c = 0; c < C; c++) { lats[r * C + c] = 46 + (C / 2 - r) * 0.04 * k; lons[r * C + c] = 6.2 + (c - C / 2) * 0.055 * k; }
+    const oCell = (C / 2) * C + C / 2;
+    for (const stepH of [1, 3]) {
+      const frames: XcFrameMeta[] = [];
+      for (let h = 3; h <= 21 + stepH; h += stepH) { const validMs = Date.UTC(2026, 6, 15, h); frames.push({ id: `h${h}`, validTime: new Date(validMs).toISOString(), validMs }); }
+      const F = frames.length, daylight = new Uint8Array(F * cells), climbMps = new Float32Array(F * cells), ceilingM = new Float32Array(F * cells).fill(NaN);
+      for (let f = 0; f < F; f++) for (let i = 0; i < cells; i++) {
+        if (!solarPosition(lats[i]!, lons[i]!, frames[f]!.validMs).isDaylight) continue;
+        daylight[f * cells + i] = 1; climbMps[f * cells + i] = 1.8; ceilingM[f * cells + i] = 2600;
+      }
+      const lattice: XcLattice = {
+        model: 'icon-eu', buildId: 'sunset-2075', localSolarDate: '2026-07-15', columns: C, rows: C, dxM, dyM,
+        rowInvDx: computeRowInvDx(C, C, lats, lons, dxM), wrapLongitude: false, frames, lats, lons,
+        groundM: new Float32Array(cells).fill(600), crestM: new Float32Array(cells).fill(750),
+        covered: new Uint8Array(cells).fill(1), land: new Uint8Array(cells).fill(1), ceilingM, climbMps,
+        windU: new Float32Array(F * cells).fill(1), windV: new Float32Array(F * cells).fill(0.5),
+        hazard: new Uint8Array(F * cells), unavailable: new Uint8Array(F * cells), daylight
+      };
+      const map = solveXcOpenGrid(lattice, sport, { allowWindHazard: true });
+      const open = suggestXcRoutes(lattice, { lat: lats[oCell]!, lon: lons[oCell]! }, { polar: 'pg-sport', mode: 'open' }).routes.find(r => r.mode === 'open')!;
+      // The map starts at cloud base, the finder on launch: compare the map from the end of the launch climb.
+      const f = frames.findIndex(x => x.validTime === open.startTime), share = (open.launchDwellSeconds ?? 0) / (stepH * 3600);
+      const mapKm = (map.openM[f * cells + oCell]! * (1 - share) + map.openM[(f + 1) * cells + oCell]! * share) / 1000;
+      // Within 5 % plus the map's final glide of up to 8 km. Before #2075 the 3-hourly map flew 25 % farther.
+      expect(Math.abs(mapKm - open.distanceKm)).toBeLessThan(0.05 * open.distanceKm + 8);
+    }
   });
 
   it('matches wholeDomain vs inland window hazard/unavailable on 1-cell low-cloud/unavailable inputs and checks all 4 atEdge corners (#1589)', async () => {
@@ -4781,7 +4811,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
       ceilingM: new Float32Array(F * cells).fill(2800), climbMps,
       windU, windV: new Float32Array(F * cells),
       hazard: new Uint8Array(F * cells), unavailable: new Uint8Array(F * cells),
-      daylight: new Uint8Array(F * cells).fill(1)
+      // The day ends at 15:00 with the last frame.
+      daylight: new Uint8Array(F * cells).fill(1).fill(0, (F - 1) * cells)
     };
     const oCell = 14 * cols + 10;
     const origin = { lat: lats[oCell]!, lon: lons[oCell]!, groundM: 600 };
@@ -5900,9 +5931,11 @@ describe('@av/xc space-time solver & task optimizer', () => {
       expect(classifyHardHazard(unmaskedGale, oCell, XC_POLAR_PRESETS['pg-sport'], true, true)).toEqual({ cause: 'gusts', windKmh: 63 });
 
       // Sunset climb-out failure (climbableStarts empty -> corridorTested = false) inside a free carve-out surrounded by CTR stays no-lift/no-route.
-      const sunsetLat = makeBase();
+      // The hours move to 12-19 UTC, so the sun sets about 20 minutes after the last one.
+      const sunsetBase = makeBase(), hours = 2 * 3_600_000;
+      const sunsetLat = { ...sunsetBase, frames: sunsetBase.frames.map(f => ({ ...f, validMs: f.validMs + hours, validTime: new Date(f.validMs + hours).toISOString() })) };
       for (let f = 0; f < F; f++) {
-        sunsetLat.climbMps[f * cells + oCell] = f === F - 1 ? 0.5 : 0; // only lastDayF has slow climb -> cannot climb out before sunset
+        sunsetLat.climbMps[f * cells + oCell] = f === F - 1 ? 0.16 : 0; // only lastDayF has slow climb -> cannot climb out before sunset
       }
       const nearOriginSunset = (la: number, lo: number) => Math.abs(la - origin.lat) < 0.03 && Math.abs(lo - origin.lon) < 0.03;
       const sunsetRes = suggestXcRoutes({

@@ -186,7 +186,7 @@ function evalCellClosedTriangleAtFrame(
   sc: TriScratch
 ): number {
   if (openMaxM < MIN_OPEN_M) return 0;
-  const { lattice, basis, maxLatticeVAir, maxWindMps, maxCircuitGsMps, vAirField, frameDtSec, dpNext, dayIds, termBlocked } = ctx;
+  const { lattice, basis, maxLatticeVAir, maxWindMps, maxCircuitGsMps, vAirField, flightSec, dpNext, dayIds, termBlocked } = ctx;
   const { columns: C, windU, windV } = lattice;
   const cells = C * lattice.rows, F = lattice.frames.length;
   const startDay = dayIds[f0 * cells + cell]!;
@@ -197,7 +197,7 @@ function evalCellClosedTriangleAtFrame(
   while (maxWin < MAX_TRI_WINDOW_FRAMES && f0 + maxWin < F) {
     const fc = (f0 + maxWin) * cells + cell;
     if (dayIds[fc] !== startDay || vAirField[fc]! <= 0) break;
-    fullWinSec += frameDtSec[f0 + maxWin]!;
+    fullWinSec += flightSec(f0 + maxWin, cell);
     maxWin++;
   }
   if (!maxWin) return 0;
@@ -287,7 +287,7 @@ function evalCellClosedTriangleAtFrame(
     const ts4 = f0 + ((winLen * SPLIT_IN) | 0);
     const checkT = allowT && !triedT && !returnBlocked(ts4, h3);
     if (vBlocked && !checkT) {
-      totalSec -= frameDtSec[f0 + winLen - 1]!;
+      totalSec -= flightSec(f0 + winLen - 1, cell);
       continue;
     }
 
@@ -418,7 +418,7 @@ function evalCellClosedTriangleAtFrame(
         triedT = true;
       }
     }
-    totalSec -= frameDtSec[f0 + winLen - 1]!;
+    totalSec -= flightSec(f0 + winLen - 1, cell);
   }
   return bestTriM;
 }
