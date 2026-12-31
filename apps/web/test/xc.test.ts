@@ -183,6 +183,19 @@ describe('XC reach layer and picker', () => {
     expect(document.querySelector('.key-colours')?.hasAttribute('data-dark')).toBe(true);
   });
 
+  it('sets data-dark on the legend for top, climb, and base on satellite only', async () => {
+    await open();
+    for (const layer of ['top', 'climb', 'base'] as const) {
+      await go(`layer:${layer}`);
+      for (const theme of ['stone', 'slate', 'chart'] as const) {
+        await go(`theme:${theme}`);
+        expect(document.querySelector('.key-colours')?.hasAttribute('data-dark')).toBe(false);
+      }
+      await go('theme:sat');
+      expect(document.querySelector('.key-colours')?.hasAttribute('data-dark')).toBe(true);
+    }
+  });
+
   it('shows honest preparing, offline, failed, and coarse-overview status chips without breaking the legend', async () => {
     await open();
     await go('layer:xc');
