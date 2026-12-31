@@ -64,7 +64,8 @@ export const FIELD_CELL_BYTES = 3;
 export const FIELD_CHUNK_BYTES = FIELD_TILE_SIZE ** 2 * FIELD_CELL_BYTES;
 /**
  * Most scalar fields one frame descriptor carries: room past the published layers, so clients already installed read a build that adds one.
- * Binding build caps past 13 fields: HRDPS `WIND_FRAME_LIMIT` (32,584 / 32,768 B, no slot left) and RRFS `BUILD_BUDGETS.numericBytes`.
+ * Binding build caps past 13 fields: HRDPS `WIND_FRAME_LIMIT` (32,584 / 32,768 B, no slot left) and RRFS `BUILD_BUDGETS.numericBytes` (124.32 / 128 GiB).
+ * The estimate counts every entry for every model; a real HRDPS descriptor is about 5 KB smaller.
  */
 const MAX_FRAME_FIELDS = 16;
 /** Chunk kind of scalar field `layer`. Its chunks hold every pyramid level, finest first (see `fieldLevelOffsets`). */
@@ -159,7 +160,7 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
   'mslp-hpa': { scale: 10, offset: 0, aggregate: 'mean' }
 };
 /** Fields only the online map reads, one hour at a time. Offline packs and the series copy leave them out. */
-export const MAP_ONLY_FIELDS: ReadonlySet<string> = new Set(['mslp-hpa']);
+export const MAP_ONLY_FIELDS: ReadonlySet<LayerId> = new Set<LayerId>(['mslp-hpa']);
 /**
  * Map-data scalar field carrying the terrain datum (m MSL) that overview `WIND_HEIGHTS` layers are
  * indexed above: 1 m, −1,000 … 64,535 m, aggregated by `mean` to match the overview pyramid.

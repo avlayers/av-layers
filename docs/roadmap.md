@@ -62,7 +62,7 @@ tracks bare-domain links.
 
 1. **Sample flags are full.** A new flag goes on `/profile` metadata or into a channel of its own.
 2. **Map data is full.** Sea-level pressure took the last field HRDPS fits into `WIND_FRAME_LIMIT`
-   (32,584 of 32,768 B estimated): a new field needs that limit raised, and RRFS still has to fit `BUILD_BUDGETS`.
+   (32,584 of 32,768 B by the capacity estimate, which counts every field for every model): a new field needs that limit raised, and RRFS still has to fit `BUILD_BUDGETS`.
 3. **Published builds never change.** Observations, nowcasts and airspace come from other Workers
    or static files, so `?run=` links and [offline packs](decisions/0006-service-worker.md) hold.
 4. **Terrain is stored once.** What does not change with the hour, such as the

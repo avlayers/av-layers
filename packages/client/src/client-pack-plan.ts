@@ -1,4 +1,5 @@
 import { boundsOverlap, type GeographicBounds, type Grid } from '@av/contracts/geometry';
+import type { LayerId } from '@av/contracts/layers';
 import { decodeTileMask, fieldKind, fieldLevelOffsets, fieldLayout, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, liftOverviewLayout, MAP_ONLY_FIELDS, LIFT_OVERVIEW_TILE_SIZE,
   overviewChunkId, windLayout, windOverviewLayout, WIND_OVERVIEW_TILE_SIZE, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
 import { frameSpan } from '@av/contracts/paths';
@@ -55,7 +56,7 @@ export function packTiles(layout: FrameLayout, grids: { native: Grid; fine: Grid
     if (cells.length <= MAX_CHUNKS) break;
   }
   for (const field of layout.fields ?? []) {
-    if (MAP_ONLY_FIELDS.has(field.layer)) continue;
+    if (MAP_ONLY_FIELDS.has(field.layer as LayerId)) continue;
     const offsets = fieldLevelOffsets(native, field.levels);
     for (const [index, level] of field.levels.entries()) {
       for (const cell of cover(native, bounds, FIELD_TILE_SIZE * level.stride, 2 * level.stride, level.mask, fieldLayout(native, level.stride).total)) add(fieldKind(field.layer), offsets[index]! + cell.slot, FIELD_CHUNK_BYTES);
