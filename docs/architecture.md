@@ -80,9 +80,10 @@ flowchart TB
    [Data](data.md#on-disk-format) describes the files.
 4. Publication verifies every object, then swaps the model's latest-build pointer and
    checks the live API.
-5. Afterwards, jobs derive the [series copy](operations.md#series-copy), the
-   [launch file](operations.md#launch-file) and the [XC file](operations.md#xc-file), and
-   the [archive](operations.md#forecast-archive) keeps what outlives the build.
+5. A job beside publication derives the [XC file](operations.md#xc-file). Afterwards, jobs
+   derive the [series copy](operations.md#series-copy) and the
+   [launch file](operations.md#launch-file), and the
+   [archive](operations.md#forecast-archive) keeps what outlives the build.
 
 [Ridge lift](../apps/batch/src/ridge/README.md) needs no build: the browser multiplies
 static terrain tiles by the wind of the hour.
