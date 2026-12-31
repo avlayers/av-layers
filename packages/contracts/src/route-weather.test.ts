@@ -37,7 +37,7 @@ it('keeps the published GFS layout at 72 map frames and fits 103 in five windows
   };
   expect(size(72)).toEqual([3, 32, 130, 454_668]);
   expect(size(103)).toEqual([5, 25, 166, 755_132]);
-  expect(755_132).toBeLessThanOrEqual(ROUTE_INDEX_LIMIT);
+  expect(size(103)[3]).toBeLessThanOrEqual(ROUTE_INDEX_LIMIT);
 });
 
 it('addresses every GFS record across part boundaries and binds the window to the published source', () => {

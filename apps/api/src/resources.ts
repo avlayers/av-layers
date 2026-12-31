@@ -23,7 +23,7 @@ export const ISOLATE_CACHE_BUDGETS = {
   // Every configured fine and native mask stays resident (worker.test.ts): ~15.0 MiB across 20 surfaces, leaving ~4 MiB of headroom.
   coverage: 19.375 * 1024 * 1024,
   windObjects: 1536 * 1024,
-  // One route weather index per configured model (about 1.95 MB with GFS at 103 map frames) plus a second GFS one across a run rollover.
+  // One route weather index per configured model (about 1.98 MB with GFS at 103 map frames) plus a second GFS one across a run rollover (resources.test.ts).
   routeIndexes: 2688 * 1024,
   airspaceIndex: 16 * 1024,
   airspaceTiles: 384 * 1024,
