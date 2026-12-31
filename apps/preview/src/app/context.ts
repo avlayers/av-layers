@@ -27,6 +27,22 @@ import type { WindWiring } from './wind-wiring';
 import type { RouteWiring } from '../features/route/route-types';
 import type { FirstVisitArea } from './first-visit';
 
+type None<T> = { readonly [K in keyof T]?: never };
+type PendingSite = {
+  /** A flying site, opened once a build for its view is in. */
+  readonly site: GeoPoint;
+  /** View mode, chart, span, ribbon and full-screen flag to restore when it opens. */
+  readonly view: { readonly mode: 'card' | 'expanded' | 'windgram'; readonly chart?: PointChartView; readonly full?: boolean; readonly span?: '1d' | '3d'; readonly windOpen?: boolean } | null;
+  /** A search or saved-launch pick: replace writes leave `site=` out so opening it pushes a Back entry. */
+  readonly arriving: boolean;
+};
+/** Glide state, opened once the map and first build settle. */
+type PendingGlide = { readonly glide: GlideUrlState };
+/** What a model switch away set aside; it comes back only while it is still the value. */
+type PendingAside = { readonly aside: PendingOpen | null };
+/** What a link, history entry or search still has to open: one value, so one write sets or clears it all. */
+type PendingOpen = (PendingSite & None<PendingGlide & PendingAside>) | (PendingGlide & None<PendingSite & PendingAside>) | (PendingAside & None<PendingSite & PendingGlide>);
+
 /** The model whose point frames past its map make the 7-day outlook: another model's Clock link chip opens it. */
 export const OUTLOOK_MODEL: ModelId = 'gfs';
 
@@ -95,16 +111,10 @@ export function createPreviewContext(given?: Services, first: FirstVisitArea | n
     /** The Clock has been told the map's centre. */
     clockCentred: false,
     urlReady: false, selectingOverlay: false, destroyed: false,
-    /** A flying site from a link or the search, opened once a build for its view is in. */
-    pendingSite: null as GeoPoint | null,
-    /** View mode, chart, span, ribbon and full-screen flag to restore when `pendingSite` opens from link, history or search. */
-    pendingPointView: null as { readonly mode: 'card' | 'expanded' | 'windgram'; readonly chart?: PointChartView; readonly full?: boolean; readonly span?: '1d' | '3d'; readonly windOpen?: boolean } | null,
-    /** Glide state from a link or history, opened once the map and first build settle. */
-    pendingGlide: startup.query.glide as GlideUrlState | null,
+    /** What a link, history entry or search still has to open; null once it opened or something else took its place. */
+    pending: (startup.query.glide ? { glide: startup.query.glide } : null) as PendingOpen | null,
     /** Shared link's requested timestamp (`t=`) for non-route links; used once to notify if the hour has passed. */
     pendingLinkedTime: !startup.query.route ? startup.query.validTime : null as string | null,
-    /** The pending site came from a search or saved-launch pick: omit `site=` on replace writes so opening it pushes a Back entry. */
-    arriving: false,
     /** The run pin came from a shared route link, so closing the route returns to the live run. */
     routeRun: Boolean(startup.query.route && startup.query.run),
     /** The Field shown before this one, for V. */

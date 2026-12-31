@@ -80,7 +80,7 @@ After you retire a model, delete its folder under each of `series/v1/`, `launche
 ### Series copy
 
 The map data again, ordered by time, so that an offline download reads up to 12 hours of a
-tile at once. Native wind is left out.
+tile at once. Native wind and sea-level pressure, which only the online map reads, are left out.
 
 ### Launch file
 
@@ -216,11 +216,14 @@ A forecast run uploads its receipts:
 The logs of a run share its model, build, run and attempt, in `forecast-stage`,
 `forecast-published` and `forecast-failure`.
 
-`health.yml` checks each model that has `monitoring.environments` against its thresholds,
-probes MCP, and opens `/` (with `/launches`) and `/v2/` in a browser against the live API. The
-browser check catches a page that fails to start, cannot read the API, or draws no time bar; it
-leaves WebGL canvas pixels unchecked and retries once before failing. Pass `-f origin=URL` on a
-manual run to check another origin without opening or closing production issues.
+`health.yml` checks each model that has `monitoring.environments` against its thresholds. A
+model's check also fails on any failed API request, more than two repeated requests, or an
+answer slower than 5 s (15 s for a profile), even when it got its answers: the limits are
+`CLIENT_LIMITS` in `scripts/monitor-health.ts`. It probes MCP, and opens `/` (with `/launches`)
+and `/v2/` in a browser against the live API. The browser check catches a page that fails to
+start, cannot read the API, or draws no time bar; it leaves WebGL canvas pixels unchecked and
+retries once before failing. Pass `-f origin=URL` on a manual run to check another origin
+without opening or closing production issues.
 
 In production a red health run opens or comments on one issue via `scripts/track-issue.sh` and
 closes it on the next full green run:

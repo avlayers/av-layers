@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { encodeBoundedJson, parseBoundedJson, type ModelId, type StoredModelPointer } from '@av/contracts';
-import { parseWindFrame, windDataSchema, windFrameLayout, windFrameParts } from '@av/contracts/wind-data';
+import { fieldKind, MAP_ONLY_FIELDS, parseWindFrame, windDataSchema, windFrameLayout, windFrameParts } from '@av/contracts/wind-data';
 import { SERIES_INDEX_JSON_TOKENS, SERIES_INDEX_LIMIT, seriesPartSlots, seriesPrefix, seriesWindow, windSeriesSchema, type WindSeries } from '@av/contracts/wind-series';
 import { runConcurrent } from './concurrent.js';
 import { writeImmutable } from './immutable-upload.js';
@@ -8,6 +8,8 @@ import { pruneIndexedCopies } from './indexed-copy-retention.js';
 import { sha256 } from './local-file.js';
 import { readPointer } from './publication.js';
 import type { ObjectStorage } from './storage.js';
+
+const MAP_ONLY_KINDS: ReadonlySet<string> = new Set([...MAP_ONLY_FIELDS].map(fieldKind));
 
 /**
  * Page-and-window jobs in flight: each holds a window of one published page (at most 6 × 21 MiB today) and one part.
@@ -46,7 +48,7 @@ async function copy(store: ObjectStorage, model: ModelId, entry: Entry & { mapDa
     const frame = parseWindFrame(await published(store, `${source}/map-data/${ref.id}.json`, ref, signal));
     if (frame.frame !== ref.id) throw new Error('Map frame identity mismatch');
     // The layout, masks included, says which tile a chunk is: the API serves one layout a build on the same test.
-    return { layout: JSON.stringify(windFrameLayout(frame)), parts: windFrameParts(frame).filter(part => part.kind !== 'wind') };
+    return { layout: JSON.stringify(windFrameLayout(frame)), parts: windFrameParts(frame).filter(part => part.kind !== 'wind' && !MAP_ONLY_KINDS.has(part.kind)) };
   }).then(all => all.some(frame => frame.layout !== all[0]!.layout) ? null : all.map(frame => frame.parts));
   if (!frames) return 'frame layouts differ';
   const kinds: WindSeries['kinds'] = frames[0]!.map(part => {

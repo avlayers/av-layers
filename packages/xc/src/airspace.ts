@@ -499,10 +499,9 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
           if (cand < cap) { cap = cand; lastLim = p.floor; }
           continue;
         }
-        if (p.kind === 'nogo') return -Infinity;
         // A taller overlapping wave box cannot cancel a gliding sector inside this control zone.
         let freeTop = -Infinity, freeLim: ParsedLimit | null = null;
-        for (let j = i0; j < i1; j++) {
+        for (let j = i0; p.kind === 'ctl' && j < i1; j++) {
           const sector = polys[indices[j]!]!;
           if (sector.kind !== 'free') continue;
           const top = evalLim(sector.ceil, g);
@@ -511,7 +510,14 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
             freeLim = sector.ceil;
           }
         }
-        if (freeTop === -Infinity) return -Infinity;
+        if (freeTop === -Infinity) {
+          // Held at the surface. A flight-level floor estimated at or below this ground keeps its flight level for `blockingCeiling` (#2339).
+          if (p.floor.fl === undefined) { lastLim = null; return -Infinity; }
+          // Report the lowest such flight level, as every finite cap keeps the lowest bound.
+          if (cap !== -Infinity || p.floor.fl < lastLim!.fl!) lastLim = p.floor;
+          cap = -Infinity;
+          continue;
+        }
         const cand = freeTop - BUF_M;
         freeCap = Math.min(freeCap, cand);
         if (cand < cap) { cap = cand; lastLim = freeLim; }
@@ -521,8 +527,8 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
     },
     blockingCeiling(lat: number, lon: number, groundM: number): BlockingAirspace | null {
       const cap = idx.maxAltitudeM(lat, lon, groundM);
-      if (cap === -Infinity) return { kind: 'surface' };
-      if (!Number.isFinite(cap) || !lastLim) return null;
+      if (cap === -Infinity && !lastLim) return { kind: 'surface' };
+      if (cap === Infinity || !lastLim) return null;
       if (lastLim.fl !== undefined) {
         return lastLim.fl >= MIN_FLIGHT_LEVEL && lastLim.fl <= MAX_FLIGHT_LEVEL ? { kind: 'ceiling', flightLevel: lastLim.fl } : null;
       }

@@ -30,15 +30,23 @@ export const waterRangeM = (altM: number, glideRatio: number) =>
 
 /** Within a minute of sunset: small beside the shortest step of either solver. */
 const SUNSET_TOLERANCE_MS = MINUTE_MS;
+/** Where flight ends after the last frame: an hour later as the map has always flown it, cut at the run's end (#2323). */
+export const afterLastFrameMs = ({ frames, horizonMs }: Pick<XcLattice, 'frames' | 'horizonMs'>): number => {
+  const last = frames.at(-1)!.validMs;
+  return Math.min(last + HOUR_MS, horizonMs ?? last);
+};
+
 /**
  * When flight ends at `cell` after its daylight frame `f` (#2075): sunset (`solarPosition().isDaylight`, the lattice's
- * daylight edge) before the next frame, else the next frame, or an hour after the last frame as the map has always
- * flown it. The map and the finder both stop here.
+ * daylight edge) before the next frame, else the next frame, or `afterLastFrameMs` after the last frame. The map and
+ * the finder both stop here.
  */
-export function cellSunsetMs(lattice: Pick<XcLattice, 'frames' | 'lats' | 'lons'>, f: number, cell: number): number {
-  const { frames, lats, lons } = lattice, lat = lats[cell]!, lon = lonNear(lons[cell]!, 0);
+export function cellSunsetMs(lattice: Pick<XcLattice, 'frames' | 'horizonMs' | 'lats' | 'lons'>, f: number, cell: number): number {
+  const { frames, lats, lons } = lattice;
   let lo = frames[f]!.validMs,
-    hi = f + 1 < frames.length ? frames[f + 1]!.validMs : lo + HOUR_MS;
+    hi = f + 1 < frames.length ? frames[f + 1]!.validMs : afterLastFrameMs(lattice);
+  if (hi === lo) return lo;
+  const lat = lats[cell]!, lon = lonNear(lons[cell]!, 0);
   if (solarPosition(lat, lon, hi).isDaylight) return hi;
   while (hi - lo > SUNSET_TOLERANCE_MS) {
     const mid = 0.5 * (lo + hi);

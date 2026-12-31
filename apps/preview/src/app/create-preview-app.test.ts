@@ -851,6 +851,25 @@ describe('keeps the place the pilot picked while a run loads', () => {
     await until(() => expect(mocks.point!.current).toEqual({ build: next, point: { lat: 41, lon: -99 } }));
   });
 
+  it.each(['finds no run', 'fails'])('drops the Auto hold after an Auto switch that %s, so a later Auto build opens the history entry\'s place afresh', async outcome => {
+    const test = await fixed(), before = test.requests.length;
+    const switching = test.app.commands.selectModel('auto' as never);
+    await until(() => expect(test.requests).toHaveLength(before + 1));
+    if (outcome === 'fails') test.requests.at(-1)!.reject(new Error('offline')); else test.requests.at(-1)!.resolve(null);
+    await switching;
+    expect(test.app.store.view.forecast.value.build).toBe(test.build);
+    await tapAt(41, -99);
+    test.app.commands.pointAction('windgram');
+    // A popstate to an Auto entry takes no hold: no card waits on its build ("Loading forecast…"); the entry's site opens.
+    test.location.search = '?model=auto&lat=41&lon=-99&z=6&site=41.00000,-99.00000';
+    window.dispatchEvent(new Event('popstate'));
+    await until(() => expect(test.requests).toHaveLength(before + 2));
+    const next = later();
+    test.requests.at(-1)!.resolve({ build: next, frame: next.manifest.frames[0] });
+    await until(() => expect(mocks.point!.current).toEqual({ build: next, point: { lat: 41, lon: -99 } }));
+    expect(test.app.store.view.point.value).toMatchObject({ open: true, busy: false, expanded: false });
+  });
+
   it.each(['fails', 'finds only an older run'])('lets a later Auto build close the card after an Update that %s', async outcome => {
     const test = await harness();
     mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });

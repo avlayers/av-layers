@@ -56,6 +56,8 @@ export const NO_WIND = 'No wind in this model';
 export const ALL_MOTION_LAYER = 'bl-w' satisfies LayerId;
 export const NO_ALL_MOTION = 'Not in this run';
 export const NO_LINES = 'No lines on this model';
+/** The hour's convergence lines failed to load; the Layers switch and the Field key say it the same way. */
+export const LINES_FAILED = "Convergence lines didn't load";
 /** Why the Clouds overlay stays off while Cloud cover draws as the Field. */
 export const CLOUD_COVER_OVERLAY = 'Hidden over Cloud cover';
 export const cloudsPrecluded = (intent: Pick<PreviewIntent, 'liftVisible' | 'ridge' | 'customLayer'> & { readonly xcDistance?: boolean }): boolean =>

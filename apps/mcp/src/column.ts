@@ -1,5 +1,5 @@
 import { HOUR_MS } from '@av/contracts/time';
-import { localMs, LIFT_LAYERS, resolveAutoBuild, sampleFrameWindAtMsl, timeZoneOffsetMinutesAt, zoneClock, type PinnedBuild, type PointFrame } from '@av/client';
+import { localMs, LIFT_LAYERS, resolveAutoBuild, sampleFrameWindAtMsl, siteDay, timeZoneOffsetMinutesAt, zoneClock, type PinnedBuild, type PointFrame } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { getProduct } from '@av/contracts/models';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
@@ -7,7 +7,6 @@ import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
 import type { ProfileResponse } from '@av/contracts/point-products';
 import { STAR_WIND_SOFTENING_PARAMETERS, windFromComponents } from '@av/soaring';
-import { sunriseSunsetInRange } from '@av/solar';
 import { AFTERNOON, appLink, autoPicker, basis, covers, instant, opening, pinnedBuild, today, type Api, type Options, type Place } from './runs.ts';
 import { degrees, localTime, round } from './hours.ts';
 
@@ -183,18 +182,15 @@ const offset = (minutes: number) => `${minutes < 0 ? '-' : '+'}${String(Math.flo
 
 /** The span's hours: given ends stay; defaulted ones come from daylight and are clamped to MAX_SPAN_HOURS. */
 export function spanHours(request: Pick<ColumnRequest, 'from_local_hour' | 'to_local_hour'>, date: string, timeZone: string, place: Place) {
-  // Searched past midnight, so a sunset after it (64°N in June) is still found.
-  const start = localMs(date, 0, timeZone), sun = sunriseSunsetInRange(place.lat, place.lon, start, start + 26 * HOUR_MS);
-  const day = (ms: number | null | undefined) => ms == null ? null : zoneClock(ms, timeZone)?.day;
-  const sunriseMs = day(sun?.sunrise) === date ? sun!.sunrise : null;
-  const rise = sunriseMs === null ? 6 : hourOf(sunriseMs, timeZone);
-  const set = sunriseMs === null ? 21 : day(sun?.sunset) === date ? hourOf(sun!.sunset, timeZone) : 23;
+  const { sun } = siteDay(date, timeZone, place);
+  const rise = sun ? hourOf(sun.sunrise, timeZone) : 6;
+  const set = !sun ? 21 : zoneClock(sun.sunset, timeZone)?.day === date ? hourOf(sun.sunset, timeZone) : 23;
   let from = request.from_local_hour, to = request.to_local_hour, clamped = false;
   const clamp = (value: number, limit: number, up: boolean) => { const out = up ? Math.min(value, limit) : Math.max(value, limit); clamped ||= out !== value; return out; };
   if (from === undefined && to === undefined) { from = rise; to = clamp(Math.max(set, rise), rise + MAX_SPAN_HOURS - 1, true); }
   else if (to === undefined) to = clamp(set < from! ? 23 : set, from! + MAX_SPAN_HOURS - 1, true);
   else if (from === undefined) from = clamp(rise > to ? 0 : rise, to - MAX_SPAN_HOURS + 1, false);
-  return { from: from!, to, clamped, riseHour: sunriseMs === null ? null : rise };
+  return { from: from!, to, clamped, riseHour: sun ? rise : null };
 }
 
 /** The build for a request: the one asked, or Auto's (the day's pick for a date, the instant's for a time). */

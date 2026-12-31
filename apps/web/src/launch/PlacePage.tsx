@@ -3,7 +3,7 @@ import type { Spot } from '@av/pilot';
 import { NO_DATA } from '@av/air';
 import { rose } from '@av/sky';
 import { drawing, words } from '@av/sky/svg';
-import { sunriseSunsetInRange } from '@av/solar';
+import { sunriseSunsetOfDay } from '@av/solar';
 import { assess, clockNow, dayOf, format, momentText, runAt, S } from '@av/state';
 import type { IconRef } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
@@ -56,7 +56,7 @@ const Fact = ({ icon, name, value, more }: FactProps) => (
 function SunFact({ spot }: { readonly spot: Spot }) {
   const clock = clockNow();
   const midnight = dayOf(S.t) * 24;
-  const sun = sunriseSunsetInRange(spot.lat, spot.lon, clock.ms(midnight), clock.ms(midnight + 24));
+  const sun = sunriseSunsetOfDay(spot.lat, spot.lon, clock.ms(midnight), clock.ms(midnight + 24));
   const at = (ms: number): string => format().clock(clock.t(ms));
   return <Fact icon={paneIcons.sun} name="Sunrise and sunset" value={sun && `${at(sun.sunrise)}–${at(sun.sunset)}`} />;
 }

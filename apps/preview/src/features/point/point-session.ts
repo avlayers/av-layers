@@ -10,6 +10,7 @@ import { pointHoursFor } from './day-strip';
 import { crestWind, windGround } from './point-crest';
 import type { PreviousStarsSource } from '../../app/previous-stars';
 import { importWithStyles } from '../../platform/import-with-styles';
+import { whenIdle } from '../../platform/idle';
 
 type PointWindgram = typeof import('@av/windgram');
 
@@ -91,13 +92,6 @@ export interface PointSessionOptions {
     card?(card: PointCardState): void;
     changed(): void;
   };
-}
-
-/** `requestIdleCallback`, or a 300 ms timer where the browser lacks it (Safari). */
-function whenIdle(task: () => void): () => void {
-  if (typeof requestIdleCallback === 'function') { const id = requestIdleCallback(() => task(), { timeout: 2000 }); return () => cancelIdleCallback(id); }
-  const id = setTimeout(task, 300);
-  return () => clearTimeout(id);
 }
 
 export interface PointSession {

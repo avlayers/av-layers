@@ -33,6 +33,8 @@ export type RouteSectionColumn = RouteSampleValues & {
   /** Still loading: drawn as a shimmer that the column replaces when it lands. */
   readonly pending?: boolean;
   readonly parent?: { label: string; warning: boolean };
+  /** The word for `hazard`, from the host: the cursor's first chip over the column. */
+  readonly hazardLabel?: string;
 };
 
 /** Wind at one height (m MSL) over one point of the route. */

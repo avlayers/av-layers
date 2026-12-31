@@ -124,6 +124,9 @@ it('notes a chosen Field the build lacks and convergence lines too coarse to tra
   const fine = fieldNotes(intent, convergence, null);
   expect(fine.linesBlocked).toBeUndefined();
   expect(linesNote(lines, fine, displayed('usable-lift-agl'))).toBe(convergenceLinesNote(convergence, 'metric'));
+  // A failed hour names the failure; lines that cannot draw still say why.
+  expect(linesNote(lines, fine, displayed('usable-lift-agl'), true)).toBe("Convergence lines didn't load");
+  expect(linesNote(lines, coarse, displayed('usable-lift-agl'), true)).toBe(coarse.linesBlocked);
 });
 
 

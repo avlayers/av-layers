@@ -38,7 +38,8 @@ const kindAttr = (nogo: boolean, caution?: boolean) => nogo ? ' data-nogo=""' : 
 
 /** Note attached to route flight-level airspace floors (drawn at 960 hPa, ISA −20 °C). */
 export const FL_FLOOR_NOTE = 'conservative floor (960 hPa)';
-interface Zone { readonly tag: string; readonly nogo: boolean; readonly caution?: boolean; readonly floor: number | null; readonly ceiling: number | null; readonly flFloor?: boolean }
+/** `unknown` draws the chip in the no-data grey, as `?` (airspace that didn't load). */
+interface Zone { readonly tag: string; readonly nogo: boolean; readonly caution?: boolean; readonly unknown?: boolean; readonly floor: number | null; readonly ceiling: number | null; readonly flFloor?: boolean }
 
 /** The zones a chart names: none under its floor, and of the floors above its top only the lowest (`above`). */
 function named<T extends { readonly floor: number | null; readonly ceiling: number | null }>(scale: WindgramScale, zones: readonly T[]): (T & { above: boolean })[] {
@@ -53,7 +54,7 @@ function named<T extends { readonly floor: number | null; readonly ceiling: numb
 /** A tag as SVG on a chip so it reads over the chart: its lines from x 3, the first baseline at `y`, `ROW` apart. */
 function chip(lines: readonly string[], zone: Zone, hot: boolean, y: number): string {
   const width = Math.max(...lines.map(tagWidth)), height = TAG_SIZE + 3 + (lines.length - 1) * ROW;
-  return `<g class="wg-as-tag"${kindAttr(zone.nogo, zone.caution)}${hot ? ' data-hot=""' : ''}${zone.tag === UNKNOWN_TAG ? ' data-unknown=""' : ''}>${zone.flFloor ? `<title>${FL_FLOOR_NOTE}</title>` : ''}<rect x="0" y="${fmt(y - TAG_SIZE)}" width="${fmt(width)}" height="${fmt(height)}" rx="2"/>`
+  return `<g class="wg-as-tag"${kindAttr(zone.nogo, zone.caution)}${hot ? ' data-hot=""' : ''}${zone.unknown || zone.tag === UNKNOWN_TAG ? ' data-unknown=""' : ''}>${zone.flFloor ? `<title>${FL_FLOOR_NOTE}</title>` : ''}<rect x="0" y="${fmt(y - TAG_SIZE)}" width="${fmt(width)}" height="${fmt(height)}" rx="2"/>`
     + `${lines.map((line, i) => text(3, y + i * ROW, line, 'text-anchor="start"')).join('')}</g>`;
 }
 

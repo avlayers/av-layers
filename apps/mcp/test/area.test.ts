@@ -464,21 +464,67 @@ it('uses native kilometres on projected and rotated fields', async () => {
   }
 });
 
-it('lists three convergence lines an hour and counts the ones it leaves out', async () => {
-  // Three parallel ridges of thin-line strength around the place at 14:00: the tracer draws a line along each side, six in all.
+it('lists three convergence lines an hour, one per ridge, and counts the ones it leaves out', async () => {
+  // Three parallel ridges of thin-line strength around the place at 14:00; the middle one has a bold core along it. The tracer draws
+  // a line along each side of a ridge the box cuts, and the core's two sides lie along the thin ones: each ridge is still one line.
   // Further out, a patch with a bold core: the core is told on the patch, not counted apart.
   const { x: centre, y: middle } = cellOf(place.lat, place.lon), across = [-12, 0, 12].map(dx => centre + dx);
   const patch = (x: number, y: number, half: number) => Math.abs(x - centre - 24) <= half && Math.abs(y - middle) <= half;
   const at = async (mps: number) => {
-    const answer = await areaForecast(api(build(), { convergence: (x, y, h) => ({ mps: h !== 12 ? 0 : patch(x, y, 2) ? 2 * mps : across.some(ridge => Math.abs(x - ridge) <= 1) || patch(x, y, 8) ? mps : 0 }) }).client,
+    const answer = await areaForecast(api(build(), { convergence: (x, y, h) => ({ mps: h !== 12 ? 0 : patch(x, y, 2) || x === centre ? 2 * mps : across.some(ridge => Math.abs(x - ridge) <= 1) || patch(x, y, 8) ? mps : 0 }) }).client,
       ask({ radius_km: 40, parts: ['convergence'], detail: 'hours' }), options());
     if (answer.kind !== 'ok') throw new Error(answer.kind);
     return answer.convergence as { levels_mps: { thin: number; bold: number }; hours: { local_time: string; lines: unknown; more_lines?: number }[] };
   };
   const { levels_mps: { thin, bold } } = await at(0), { hours } = await at((thin + bold) / 2);
-  expect(hours.find(row => row.local_time === '14:00')).toMatchObject({ lines: [{ bold: false }, { bold: false }, { bold: false }], more_lines: 4 });
+  expect(hours.find(row => row.local_time === '14:00')).toMatchObject({
+    lines: [{ bold: false, axis: 'N-S', bold_core_km: expect.any(Number) }, { bold: false, axis: 'N-S' }, { bold: false, axis: 'N-S' }], more_lines: 1 });
+  expect((hours.find(row => row.local_time === '14:00')!.lines as object[]).slice(1).every(line => !('bold_core_km' in line))).toBe(true);
   // An hour with no more lines than it lists has no count.
   expect(hours.filter(row => 'more_lines' in row)).toHaveLength(1);
+});
+
+it('keeps two ridges one cell apart as two lines', async () => {
+  // Ridges three cells wide with one calm column between: the sides that face each other bound different ridges.
+  const { x: centre } = cellOf(place.lat, place.lon);
+  const answer = await areaForecast(api(build(), { convergence: (x, _y, h) => ({ mps: h === 12 && (Math.abs(x - centre) <= 1 || Math.abs(x - centre - 4) <= 1) ? 3 : 0 }) }).client,
+    ask({ radius_km: 30, parts: ['convergence'], detail: 'hours' }), options());
+  if (answer.kind !== 'ok') throw new Error(answer.kind);
+  const row = (answer.convergence as { hours: { local_time: string; lines: unknown[]; more_lines?: number }[] }).hours.find(item => item.local_time === '14:00')!;
+  expect(row.lines).toHaveLength(2);
+  expect(row).not.toHaveProperty('more_lines');
+});
+
+it('keeps a diagonal ridge one cell wide as one line where the tracer joins its corners', async () => {
+  // Cells touch only at corners: the tracer's saddle joins them when the cell's mean reaches the level, and so must the count.
+  const { x: centre, y: middle } = cellOf(place.lat, place.lon), row = async (mps: number) => {
+    const answer = await areaForecast(api(build(), { convergence: (x, y, h) => ({ mps: h === 12 && x - centre === y - middle ? mps : 0 }) }).client,
+      ask({ radius_km: 30, parts: ['convergence'], detail: 'hours' }), options());
+    if (answer.kind !== 'ok') throw new Error(answer.kind);
+    return (answer.convergence as { levels_mps: { thin: number }; hours: { local_time: string; lines: unknown }[] });
+  };
+  const { levels_mps: { thin } } = await row(0), { hours } = await row(4.2 * thin);
+  expect(hours.find(item => item.local_time === '14:00')!.lines).toEqual([expect.objectContaining({ axis: 'SE-NW' })]);
+});
+
+it('names a ridge that ends inside the box by the way it runs, its ends at its two tips', async () => {
+  // A N-S ridge from beyond the box's north edge to the place: the tracer draws one U-shaped outline whose two ends sit side by side
+  // on the north edge. A cross of two ridges is one line: its axis follows the longer arm.
+  const { x: centre, y: middle } = cellOf(place.lat, place.lon), read = async (on: (x: number, y: number) => boolean) => {
+    const answer = await areaForecast(api(build(), { convergence: (x, y, h) => ({ mps: h === 12 && on(x, y) ? 3 : 0 }) }).client,
+      ask({ radius_km: 30, parts: ['convergence'], detail: 'hours' }), options());
+    if (answer.kind !== 'ok') throw new Error(answer.kind);
+    return (answer.convergence as { hours: { local_time: string; lines: { axis: string; ends: number[][] }[] }[] }).hours.find(item => item.local_time === '14:00')!.lines;
+  };
+  const [ridge, ...rest] = await read((x, y) => Math.abs(x - centre) <= 1 && y <= middle);
+  expect(rest).toEqual([]);
+  expect(ridge).toMatchObject({ axis: 'N-S' });
+  const [north, south] = [...ridge!.ends].sort((a, b) => b[0]! - a[0]!);
+  expect(north![0]! - south![0]!).toBeGreaterThan(0.25);
+  expect(south![0]).toBeCloseTo(place.lat, 1);
+  for (const end of ridge!.ends) expect(end[1]).toBeCloseTo(place.lon, 1);
+  const cross = await read((x, y) => (Math.abs(x - centre) <= 1 && Math.abs(y - middle) <= 60) || (Math.abs(y - middle) <= 1 && Math.abs(x - centre - 6) <= 12));
+  expect(cross).toEqual([expect.objectContaining({ axis: 'N-S' })]);
 });
 
 it('traces a convergence line through the circle and reads no-lift cells as not evaluated', async () => {

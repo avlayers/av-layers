@@ -11,6 +11,7 @@ import { starReasonCode } from '@av/soaring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_RECENT_KEY } from '@av/versions';
+import { offlineRoute, setOfflineRoute } from '../../app/pack-wiring';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
 import { mockMap, viewBounds } from '~tests/route-map-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
@@ -470,6 +471,130 @@ it('forgets the closed route on Clear location data, so the Route button opens a
     win.localStorage.clear();
     vi.unstubAllGlobals();
   }
+});
+
+describe('Recent routes (#2014)', () => {
+  const line = (i: number) => encodeRoute([{ lat: 45 + i / 10, lon: 8 }, { lat: 45 + i / 10, lon: 8.5 }]);
+  const recent = () => (JSON.parse(win.localStorage.getItem(ROUTE_RECENT_KEY) ?? '[]') as string[]).map(item => item.split(' ')[0]);
+  function recentSession() {
+    vi.stubGlobal('localStorage', win.localStorage);
+    Object.defineProperties(root, { clientWidth: { value: 400 }, clientHeight: { value: 400 } });
+    root.getBoundingClientRect = () => ({ width: 400, height: 400, top: 0, left: 0, right: 400, bottom: 400 }) as DOMRect;
+    // The view is one degree across, centred on `at`.
+    const at = { lat: 45, lon: 8.25 };
+    const map = {
+      ...mockMap(root),
+      getBounds: () => viewBounds(at.lon - 0.5, at.lat - 0.5, at.lon + 0.5, at.lat + 0.5),
+      project: ([lon, lat]: [number, number]) => ({ x: 200 + (lon - at.lon) * 400, y: 200 - (lat - at.lat) * 400 }),
+      unproject: ([x, y]: [number, number]) => {
+        const p = { lat: at.lat - (y - 200) / 400, lng: at.lon + (x - 200) / 400 };
+        return { ...p, wrap: () => p };
+      }
+    };
+    let torn = false;
+    const ctx = { ...routeContext(createPreviewStore(createStartup('', null, false).initial), map), aborted: () => torn };
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(), snap: () => null, launch: () => null,
+      selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+    const elsewhere = (i: number) => { at.lat = 10 + i * 5; at.lon = 20 + i * 5; };
+    const home = () => { at.lat = 45; at.lon = 8.25; };
+    // Route on and off where the stored route is out of sight: the untouched default line.
+    const look = () => { session.toggle(); expect(session.encoded()).not.toBeNull(); session.toggle(); };
+    const edit = () => session.fromPoint({ lat: at.lat + 0.1, lon: at.lon }, true);
+    const tearDown = () => { torn = true; session.restore(null, false); torn = false; };
+    return { session, elsewhere, home, look, edit, tearDown };
+  }
+  afterEach(() => { win.localStorage.clear(); vi.unstubAllGlobals(); });
+
+  it('keeps five planned routes through five looks elsewhere, and one entry for a route edited around point cards', () => {
+    const { session, elsewhere, home, look, edit, tearDown } = recentSession();
+    try {
+      for (let i = 0; i < 5; i++) { session.restore(line(i), false); session.toggle(); }
+      const planned = [4, 3, 2, 1, 0].map(line);
+      expect(recent()).toEqual(planned);
+      for (let i = 0; i < 5; i++) { elsewhere(i); look(); }
+      expect(recent()).toEqual(planned);
+      expect(win.localStorage.getItem(ROUTE_KEY)).toBe(line(4));
+
+      home();
+      session.restore(line(9), false);
+      for (let i = 0; i < 5; i++) { session.suspend(false)!(); edit(); }
+      const edited = session.encoded()!;
+      expect(decodeRoute(edited)).toHaveLength(7);
+      session.toggle();
+      expect(recent()).toEqual([edited, ...planned.slice(0, 4)]);
+      // Hidden with Route or Back and edited again: still one entry.
+      for (let i = 0; i < 5; i++) { session.toggle(); edit(); session.toggle(); }
+      session.toggle(); edit(); session.restore(null, false);
+      expect(recent()).toEqual([win.localStorage.getItem(ROUTE_KEY), ...planned.slice(0, 4)]);
+      const kept = recent();
+      session.toggle(); edit(); tearDown();
+      expect(recent()).toEqual(kept);
+    } finally { session.restore(null, false); }
+  });
+
+  it('records the stored route when a link, a new line or a recent route replaces it', async () => {
+    const { session, elsewhere, home, look, edit } = recentSession();
+    try {
+      for (const key of [ROUTE_KEY, ROUTE_CONTROLLED_KEY]) win.localStorage.setItem(key, line(0));
+      session.restore(line(1), false);
+      session.toggle();
+      expect(recent()).toEqual([line(1), line(0)]);
+      expect(JSON.parse(win.localStorage.getItem(ROUTE_RECENT_KEY)!)[1]).toMatch(/ 1$/);
+
+      win.localStorage.clear();
+      win.localStorage.setItem(ROUTE_KEY, line(0));
+      elsewhere(0);
+      look();
+      expect([win.localStorage.getItem(ROUTE_KEY), win.localStorage.getItem(ROUTE_RECENT_KEY)]).toEqual([line(0), null]);
+      session.toggle();
+      edit();
+      const drawn = session.encoded();
+      session.toggle();
+      expect(recent()).toEqual([drawn, line(0)]);
+
+      win.localStorage.clear();
+      win.localStorage.setItem(ROUTE_KEY, line(0));
+      win.localStorage.setItem(ROUTE_RECENT_KEY, JSON.stringify([`${line(1)} 1`]));
+      home();
+      session.toggle();
+      expect(session.encoded()).toBe(line(0));
+      const menu = host.querySelector<HTMLDetailsElement>('#route-more')!;
+      menu.open = true;
+      menu.dispatchEvent(new win.Event('toggle') as unknown as Event);
+      await waitFor(() => expect(host.querySelector('.route-recent button')).not.toBeNull());
+      host.querySelector<HTMLButtonElement>('.route-recent button')!.click();
+      expect(session.encoded()).toBe(line(1));
+      session.toggle();
+      expect(recent()).toEqual([line(1), line(0)]);
+    } finally { session.restore(null, false); }
+  });
+
+  it('leaves the route kept offline and its clearance warning with the stored route', () => {
+    const { session, elsewhere, home, look, edit } = recentSession();
+    try {
+      for (const key of [ROUTE_KEY, ROUTE_CONTROLLED_KEY]) win.localStorage.setItem(key, line(0));
+      setOfflineRoute(line(0));
+      elsewhere(0);
+      look();
+      session.toggle();
+      session.restore(session.encoded(), false);
+      session.toggle();
+      expect(win.localStorage.getItem(ROUTE_CONTROLLED_KEY)).toBe(line(0));
+      home();
+      session.toggle();
+      expect([session.encoded(), session.briefing().routeControlled]).toEqual([line(0), true]);
+      session.toggle();
+
+      elsewhere(1);
+      session.toggle();
+      edit();
+      expect(offlineRoute()).toBe(line(0));
+      session.toggle();
+      expect(recent()).toContain(line(0));
+    } finally { session.restore(null, false); }
+  });
 });
 
 it('discards cancelled or two-finger strokes while keeping the route and Undo', async () => {
@@ -1456,7 +1581,7 @@ describe('route planner parent warnings and known hazards across pack failures (
       forecast: () => store.view.forecast.peek(),
       intent: () => store.view.intent.peek(),
       selectedFrame: () => store.view.forecast.peek().selectedFrame,
-      state: { routeRun: false, urlReady: true, pendingSite: null, arriving: false, outlook: null },
+      state: { routeRun: false, urlReady: true, pending: null, outlook: null },
       services: { api: { routePack: () => new Promise(() => {}) }, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } }
     } as unknown as PreviewContext;
     const ops = {} as PreviewOps;
@@ -1533,7 +1658,7 @@ describe('route planner parent warnings and known hazards across pack failures (
       forecast: () => store.view.forecast.peek(),
       intent: () => store.view.intent.peek(),
       selectedFrame: () => store.view.forecast.peek().selectedFrame,
-      state: { routeRun: false, urlReady: true, pendingSite: null, arriving: false, outlook: null },
+      state: { routeRun: false, urlReady: true, pending: null, outlook: null },
       services: { api: { routePack: () => new Promise(() => {}) }, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } }
     } as unknown as PreviewContext;
     const ops = {} as PreviewOps;

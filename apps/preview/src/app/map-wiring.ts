@@ -75,7 +75,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     if (input?.ctrlKey || input?.shiftKey || input?.metaKey) return;
     history.cancelRestore();
     if (ctx.store.view.point.value.expanded) { point.collapse(); return; }
-    state.pendingSite = null; state.pendingGlide = null; state.arriving = false;
+    state.pending = null;
     if (live.glide?.pick(normalizePoint(event.lngLat.lat, event.lngLat.lng))) return;
     // A tap on the touch reticle's chip opens the point the chip reads, not the spot under the finger.
     const aimed = reticlePick(event.point), clicked = aimed ? normalizePoint(aimed.lat, aimed.lon) : normalizePoint(event.lngLat.lat, event.lngLat.lng);
@@ -136,7 +136,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     if (ctx.intent().model === AUTO_MODEL_ID && !history.restoring() && !pointCameraMove && !spotSettled) {
       const run = (latestAuto = {});
       void Promise.resolve(ctx.forecastSession.loadAuto()).finally(() => {
-        if (latestAuto === run && state.pendingSite && ctx.build() && !ctx.forecast().pendingModel) void ops.openPendingSite();
+        if (latestAuto === run && state.pending?.site && ctx.build() && !ctx.forecast().pendingModel) void ops.openPendingSite();
       });
     }
     // The camera replaces its entry: Back steps through choices (Field, model, time, site, route), not pans.

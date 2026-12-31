@@ -47,6 +47,9 @@ interface LaunchDeckOptions extends PointGround {
   readonly onRequestFullHorizon?: () => void;
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
   readonly onSoundingAvailable?: (available: boolean) => void;
+  /** Heights count from the launch: the page's switch, which a tap on the scale sets too. */
+  readonly above?: boolean;
+  readonly onAboveChange?: (above: boolean) => void;
 }
 
 export interface LaunchDeckController {
@@ -121,6 +124,11 @@ export function mountLaunchDeck(
       step: stepHour,
       openDay: dateKey => { opts.onViewModeChange?.('1d'); selectDay(dateKey); },
       showDays: () => opts.onViewModeChange?.('3d'),
+      onAbove: above => {
+        // Kept here too, so a redraw before the page answers keeps the tap.
+        opts = { ...opts, above };
+        opts.onAboveChange?.(above);
+      },
     },
   );
 

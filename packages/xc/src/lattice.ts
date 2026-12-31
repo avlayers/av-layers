@@ -78,6 +78,8 @@ export interface XcLattice {
   readonly rowInvDx: Float32Array;
   readonly wrapLongitude: boolean;
   readonly frames: readonly XcFrameMeta[];
+  /** Valid time of the run's last frame where it is after `frames`. Without it, the forecast ends at the last frame. */
+  readonly horizonMs?: number;
   readonly lats: Float64Array;
   readonly lons: Float64Array;
   readonly groundM: Float32Array;
@@ -284,6 +286,8 @@ interface BuildMapDataXcLatticeOptions {
   readonly nativeGrid: Grid;
   readonly fineGrid: Grid;
   readonly frames: readonly XcFrameMeta[];
+  /** `XcLattice.horizonMs`: set when `frames` is a slice of the run. */
+  readonly horizonMs?: number;
   readonly provider: MapDataChunkProvider;
   readonly gustHazardKmh?: number;
   readonly expectCape?: boolean;
@@ -724,7 +728,8 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       model, buildId, localSolarDate, columns: C, rows: R, dxM, dyM, rowInvDx, wrapLongitude: wrap, frames,
       lats, lons, groundM, crestM, covered, land, ceilingM, climbMps, windU, windV,
       hazard, ...(hazardMask ? { hazardMask } : {}), windOnlyHazard, windLayerQ, windTermQ, severeHazard, severeUnavailable, unavailable, daylight, projectToLattice, windowClipped,
-      ...(opts.airspace ? { airspace: opts.airspace } : {})
+      ...(opts.airspace ? { airspace: opts.airspace } : {}),
+      ...(opts.horizonMs !== undefined ? { horizonMs: opts.horizonMs } : {})
     };
     let metricBasis: GridMetricBasis;
     if (natG.kind === 'regular-latlon') {

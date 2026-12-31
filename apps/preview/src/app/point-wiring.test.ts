@@ -86,7 +86,7 @@ describe('point wiring history', () => {
     };
     const ctx = {
       store, startup, history, live,
-      state: { pendingSite: null, pendingPointView: null, arriving: false, urlReady: true, outlook: null },
+      state: { pending: null, urlReady: true, outlook: null },
       aborted: () => false, mapFailed: () => false,
       build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
       intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
@@ -190,7 +190,7 @@ describe('point wiring history', () => {
     };
     const ctx = {
       store, startup, history, live,
-      state: { pendingSite: null, pendingPointView: null, arriving: false, urlReady: true, outlook: null as PreviewContext['state']['outlook'] },
+      state: { pending: null, urlReady: true, outlook: null as PreviewContext['state']['outlook'] },
       aborted: () => false, mapFailed: () => false,
       build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
       intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
@@ -396,7 +396,7 @@ describe('point wiring history', () => {
     };
     const ctx = {
       store, startup, history, live,
-      state: { pendingSite: null, pendingPointView: null, arriving: false, urlReady: true, outlook: null },
+      state: { pending: null, urlReady: true, outlook: null },
       aborted: () => false, mapFailed: () => false,
       build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
       intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
@@ -463,7 +463,7 @@ describe('point wiring history', () => {
     expect(store.view.point.value.open).toBe(false);
     expect(store.view.point.value.windOpen).toBe(false);
 
-    // Under AUTO_MODEL_ID, openSite stores windOpen in pendingPointView without stranding windOpen on closed point
+    // Under AUTO_MODEL_ID, openSite stores windOpen in the pending view without stranding windOpen on closed point
     await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
     commands.togglePointWind!(true);
     store.writer.intent({ model: 'auto' });
