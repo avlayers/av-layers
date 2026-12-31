@@ -7,6 +7,9 @@ import { expect, it, vi } from 'vitest';
 import { parseIdx } from '@azohra/meteo.grib';
 import { MAX_NOAA_INDEX_BYTES, IndexedGribTransport, parseNoaaIndex } from './transport.ts';
 import { sha256 } from '../local-file.js';
+import { onFakeClock } from '~tests/fakeable-delay.js';
+
+vi.mock('node:timers/promises', async original => ({ ...await original(), setTimeout: (await import('~tests/fakeable-delay.js')).fakeableSetTimeout }));
 
 const stamp = '2026103000', url = 'https://example.test/a.idx';
 const inventory = `1:0:d=${stamp}:TMP:850 mb:3 hour fcst:\n2:10:d=${stamp}:HGT:850 mb:3 hour fcst:`;
@@ -40,6 +43,13 @@ it('retries transient status and transport failures with a bounded number of att
   const failing = vi.fn<typeof fetch>(async () => new Response('', { status: 503 }));
   await expect(new IndexedGribTransport({ fetchImpl: failing, retry }).index(url, stamp)).rejects.toMatchObject({ code: 'transport', details: { reason: 'transient-exhausted', attempts: 3 } });
   expect(failing).toHaveBeenCalledTimes(3);
+});
+
+it('waits as long as a busy server asks, past the backoff cap', async () => {
+  const asked: number[] = [];
+  const fetchImpl: typeof fetch = async () => asked.push(Date.now()) === 1 ? new Response(null, { status: 503, headers: { 'retry-after': '30' } }) : new Response(inventory);
+  await onFakeClock(() => new IndexedGribTransport({ fetchImpl }).index(url, stamp));
+  expect(asked[1]! - asked[0]!).toBeGreaterThanOrEqual(30_000);
 });
 
 it('never retries wrong ranges, missing objects or scientific index identity conflicts', async () => {

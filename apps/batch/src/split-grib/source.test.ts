@@ -11,6 +11,7 @@ import { SPLIT_PRODUCT } from '~tests/model-fixtures.js';
 import { gribMessage, gribSection, gribSurface, gribTime, signed16, type GribField } from '~tests/sources-grib.js';
 import { useTempDirs } from '~tests/temp-dirs.js';
 import { laneBarrier } from '~tests/lane-barrier.js';
+import { onFakeClock } from '~tests/fakeable-delay.js';
 import { loadCoverage } from '../coverage.js';
 import { assertForecastInputs } from '../capacity.js';
 import { createNormalizedFrameTarget } from '../provider.js';
@@ -20,6 +21,7 @@ import { splitGribFieldUrl, verifySplitGribFieldMetadata } from './fields.js';
 import { splitGribRunSentinelUrls } from './discover.js';
 import { splitSource, type SplitSource } from './source.js';
 
+vi.mock('node:timers/promises', async original => ({ ...await original(), setTimeout: (await import('~tests/fakeable-delay.js')).fakeableSetTimeout }));
 // Two native cells sit on output cells 0 and 1 (70.5N, 23.5W and 23.4375W).
 const product = { ...SPLIT_PRODUCT, upstream: { ...SPLIT_PRODUCT.upstream, nativeGrid: { ...splitSource(SPLIT_PRODUCT).upstream.nativeGrid!,
   pointCount: 2 } } as Record<string, unknown> };
@@ -389,6 +391,15 @@ describe('DWD ICON-EU native adapter', () => {
     await session.acquire(4);
     expect(session.stats.retries).toBe(2);
     expect(fetchImpl.mock.calls.slice(0, 3).map(([url]) => url)).toEqual(Array(3).fill(fetchImpl.mock.calls[0][0]));
+  });
+
+  it('waits as long as a busy server asks', async () => {
+    const good = syntheticFetch(), asked: number[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => hsurf(String(input)) && asked.push(Date.now()) === 1
+      ? new Response('busy', { status: 503, headers: { 'retry-after': '30' } }) : good(input, init);
+    const session = await open(shortProfile, { fetchImpl });
+    await onFakeClock(() => session.acquire(4));
+    expect(asked[1]! - asked[0]!).toBeGreaterThanOrEqual(30_000);
   });
 
   /** Like fetch, a body that sends its bytes in `parts` chunks `gapMs` apart (or goes silent after one when `stall`) and errors on abort. */

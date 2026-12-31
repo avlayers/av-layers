@@ -3,6 +3,9 @@ import * as localFile from '../local-file.js';
 import { fetchSourceInventory, fetchSourceTile, INVENTORY_MAX_BYTES, parseSourceInventory, TERRAIN_INVENTORY_BYTES, TERRAIN_INVENTORY_SHA256, verifyTerrainCatalogInventory } from './source.js';
 import { terrainCatalogFixture } from '~tests/terrain-fixtures.js';
 import { MemoryStorage } from '~tests/memory-storage.js';
+import { onFakeClock } from '~tests/fakeable-delay.js';
+
+vi.mock('node:timers/promises', async original => ({ ...await original(), setTimeout: (await import('~tests/fakeable-delay.js')).fakeableSetTimeout }));
 
 const north = 'Copernicus_DSM_COG_30_N40_00_E044_00_DEM';
 const south = 'Copernicus_DSM_COG_30_S90_00_W180_00_DEM';
@@ -56,6 +59,13 @@ describe('terrain source inventory', () => {
     const fetch = vi.fn(async () => new Response(null, { status: 404 }));
     await expect(fetchSourceTile({ id: north, south: 40, west: 44 }, { fetch })).rejects.toThrow('HTTP 404');
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits as long as a busy source asks', async () => {
+    const asked: number[] = [];
+    const fetch: typeof globalThis.fetch = async () => asked.push(Date.now()) === 1 ? new Response(null, { status: 503, headers: { 'retry-after': '30' } }) : new Response(encode(`${north}\n`));
+    await onFakeClock(() => fetchSourceInventory({ fetch }));
+    expect(asked[1]! - asked[0]!).toBeGreaterThanOrEqual(30_000);
   });
 
   it('retries transient source responses and preserves caller cancellation', async () => {
