@@ -777,11 +777,13 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       const cachedEnv = workerEnv(countingBucket, { NUMERIC_RATE_LIMITER: limiter(), SAMPLE_RATE_LIMITER: limiter() });
       const c1 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&polar=pg-sport&speed=20&name=LaunchOne`, cachedEnv);
       expect(c1.status).toBe(200);
-      expect((await c1.json() as { origin: { name?: string } }).origin.name).toBe('LaunchOne');
+      const named = routeEstimateResponseSchema.parse(await c1.json());
+      expect(named.origin.name).toBe('LaunchOne');
+      expect([...named.routes, ...named.alternatives!].every(r => r.turnpoints[0]!.name === 'LaunchOne')).toBe(true);
       expect(memCache.puts).toBe(1);
-      const [v17Key] = memCache.entries.keys();
-      expect(v17Key).toBeDefined();
-      expect(new URL(v17Key!).searchParams.get('__representation')).toMatch(/^route-estimate-v17-none:map-v1:/);
+      const [v18Key] = memCache.entries.keys();
+      expect(v18Key).toBeDefined();
+      expect(new URL(v18Key!).searchParams.get('__representation')).toMatch(/^route-estimate-v18-none:map-v1:/);
       expect([...memCache.internal.keys()].some(url => decodeURIComponent(url).includes('/wind:'))).toBe(false);
       const readsAfterFirst = r2Gets;
       const c2 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&speed=39&name=LaunchTwo`, cachedEnv);
@@ -789,11 +791,11 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect((await c2.json() as { origin: { name?: string } }).origin.name).toBe('LaunchTwo');
       expect(r2Gets).toBe(readsAfterFirst);
 
-      // A stale pre-bump route-estimate-v16 Cache API entry never satisfies v17 requests.
-      const v17Entry = memCache.entries.get(v17Key!)!;
+      // A stale pre-bump route-estimate-v17 Cache API entry never satisfies v18 requests.
+      const v18Entry = memCache.entries.get(v18Key!)!;
       memCache.entries.clear();
-      memCache.entries.set(v17Key!.replace('route-estimate-v17-', 'route-estimate-v16-'), {
-        ...v17Entry,
+      memCache.entries.set(v18Key!.replace('route-estimate-v18-', 'route-estimate-v17-'), {
+        ...v18Entry,
         bytes: encJson({ poisoned: true })
       });
       const c3 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`, cachedEnv);
@@ -801,7 +803,7 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(c3.headers.get('x-av-response-cache')).toBe('miss');
       expect(await c3.json()).not.toHaveProperty('poisoned');
       expect(memCache.puts).toBe(2);
-      expect(memCache.entries.has(v17Key!)).toBe(true);
+      expect(memCache.entries.has(v18Key!)).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -1196,23 +1198,21 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     expect(inFlightAllocationBytes()).toBe(0);
   });
 
-  it('returns a finished route when the deadline comes due on the turn after the solve', async () => {
-    const { f } = makeFixtureWithMapData(), native = globalThis.setTimeout, held: (() => void)[] = [];
-    const perfSpy = vi.spyOn(performance, 'now').mockReturnValue(0);
-    // The deadline timer is held, then runs just ahead of the first zero-delay turn, as when the Worker clock catches up.
-    const timerSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number, ...rest: []) => {
-      if (ms === 12_000) { held.push(run); return native(() => {}, 0); }
-      if (ms === 0) for (const due of held.splice(0)) native(due, 0);
-      return native(run, ms, ...rest);
-    }) as typeof setTimeout);
+  // The deadline falls due during the longer solve.
+  it.each([[5_000, 5_000], [13_000, 12_000]])('returns the route of a %i ms solve and reports %i ms', async (solve, reported) => {
+    const { f } = makeFixtureWithMapData();
+    // A Worker clock: it stands still until the lookup after the solve, then every timer fires at its own time.
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'], now: NOW });
+    vi.stubGlobal('caches', { default: {
+      async match(request: Request) { if (request.url.includes('/route-estimate')) await vi.advanceTimersByTimeAsync(solve); }
+    } });
     try {
       const res = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`,
         workerEnv(estimateBucket(f), { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' }));
       expect(res.status).toBe(200);
-      expect(held).toEqual([]);
+      expect(res.headers.get('server-timing')).toContain(`solve;dur=${reported}.00`);
     } finally {
-      timerSpy.mockRestore();
-      perfSpy.mockRestore();
+      vi.unstubAllGlobals();
     }
   });
 

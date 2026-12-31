@@ -20,7 +20,7 @@ import {
 import { cached, canonicalRequest, finish, mapCacheRepresentation, taggedJson } from './http';
 import { fail } from './problem';
 import { requireMapData } from './publication';
-import { ByteCache, ISOLATE_CACHE_BUDGETS, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, readBoundedStream, reserveAllocation, ResourceLimitError, type WaitContext } from './resources';
+import { ByteCache, edgeCache, ISOLATE_CACHE_BUDGETS, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, readBoundedStream, reserveAllocation, ResourceLimitError, waitFor, type WaitContext } from './resources';
 import { PrunedRouteWeather, routeWeather } from './xc-weather';
 import { estimateSeries } from './xc-series';
 import { windFrame, windSpanRanges, windSpans } from './wind-data';
@@ -120,15 +120,17 @@ const cleanCoord = (n: number, digits: number): number => {
 };
 
 function attachOriginName(est: RouteEstimateResponse, name: string): RouteEstimateResponse {
+  const named = (routes: RouteEstimateResponse['routes']) => routes.map(r => ({
+    ...r,
+    turnpoints: r.turnpoints.map((tp, i) =>
+      !i || (r.closed && i === r.turnpoints.length - 1) ? { ...tp, name } : tp
+    )
+  }));
   return {
     ...est,
     origin: { ...est.origin, name },
-    routes: est.routes.map(r => ({
-      ...r,
-      turnpoints: r.turnpoints.map((tp, i) =>
-        !i || (r.closed && i === r.turnpoints.length - 1) ? { ...tp, name } : tp
-      )
-    }))
+    routes: named(est.routes),
+    ...(est.alternatives && { alternatives: named(est.alternatives) })
   };
 }
 
@@ -370,8 +372,9 @@ export async function serveRouteEstimate(
         }
       });
       execSignal.throwIfAborted();
-      // The Worker clock stands still during the solve and catches up on the next turn.
-      await new Promise(resolve => setTimeout(resolve, 0));
+      // The Worker clock moves only on I/O, and no further than the next timer: a lookup that always misses lets it catch
+      // up with the solve, with the deadline as its only limit. The finished route is returned either way.
+      await waitFor(Promise.resolve(edgeCache()?.match(canon)), execSignal).catch(() => {});
       if (metrics) metrics.solveMs = performance.now() - solve;
       return await taggedJson(controlled ? { ...est, controlled } : est, m.expiresAt, MAX_XC_RESPONSE_BYTES);
     } finally {
@@ -380,7 +383,7 @@ export async function serveRouteEstimate(
       solveRelease?.();
       latticeRelease?.();
     }
-  }, mapCacheRepresentation(mapData, `route-estimate-v17-${airspaceRep}`), undefined, MAX_XC_RESPONSE_BYTES);
+  }, mapCacheRepresentation(mapData, `route-estimate-v18-${airspaceRep}`), undefined, MAX_XC_RESPONSE_BYTES);
   if (metrics) metrics.estimateLookupMs ??= performance.now() - started;
   if (!name || baseRes.status !== 200 || !baseRes.body) return baseRes;
   const rawBytes = await readBoundedStream(baseRes.body, MAX_XC_RESPONSE_BYTES, undefined, { signal: req.signal });

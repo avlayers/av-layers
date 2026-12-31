@@ -166,7 +166,10 @@ export interface XcEstimate extends FromRun {
   readonly recommendedMode: XcMode | null;
   readonly unflyableReason: UnflyableReason | null;
   readonly unflyableDetail?: XcUnflyableDetail | undefined;
+  /** The best route of each type, best first. */
   readonly routes: readonly XcTask[];
+  /** Routes that go elsewhere and rank close behind the best of their type, best first. */
+  readonly alternatives?: readonly XcTask[] | undefined;
 }
 /** Height of the wind on the map: at the surface, at the top of the lift, or in metres above the sea or the ground. */
 export type WindHeight =

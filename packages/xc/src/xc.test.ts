@@ -8,11 +8,11 @@ import { DEFAULT_HORIZON_DEG, solarPosition } from '@av/solar';
 import { XC_POLAR_SPEEDS_KMH, XC_POLARS } from '@av/contracts/xc-file';
 import {
   FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, MAX_SUGGESTED_ROUTE_M,
-  resolveXcEstimateTime, routeEstimateResponseSchema, xcEstimateStart
+  resolveXcEstimateTime, routeEstimateResponseSchema, xcEstimateStart, type SuggestedXcRoute
 } from '@av/contracts/xc-route';
 import { scoreRoute } from '@av/contracts/fai';
 import type { XcAirspaceIndex } from './airspace.ts';
-import { buildCandidateGraph } from './candidate-graph.ts';
+import { buildCandidateGraph, linkVertices } from './candidate-graph.ts';
 import { createChainEvaluator, resolveOriginAir } from './leg-evaluator.ts';
 import {
   airspaceTilesAround, airspaceTilesForBox, buildMapDataXcLattice, classifyHardHazard, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
@@ -447,14 +447,11 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const windyEst = suggestXcRoutes(windy, orig, { solved: wSolved });
     const wFrames = windy.frames.map((_, i) => i);
     const wGraph = buildCandidateGraph(windy, wSolved, orig, wLoc, wFrames);
-    for (const r of windyEst.routes) {
-      const chain = r.turnpoints.map((tp, idx) =>
-        idx === 0 || (r.closed && idx === r.turnpoints.length - 1)
-          ? 0
-          : wGraph.vertices.findIndex(v => distanceM(v.tp, tp) < 50)
-      );
+    for (const r of [...windyEst.routes, ...windyEst.alternatives!]) {
+      const vertices = [wGraph.vertices[0]!, ...r.turnpoints.slice(1, r.closed ? -1 : undefined).map(tp => wGraph.vertexAt(tp.lat, tp.lon)!)];
+      const chain = [...vertices.keys(), ...(r.closed ? [0] : [])];
       const f0 = windy.frames.findIndex(f => f.id === r.startFrame);
-      const freshEval = createChainEvaluator(windy, XC_POLAR_PRESETS['pg-sport'], wGraph, wLoc.cell, 600, wFrames);
+      const freshEval = createChainEvaluator(windy, XC_POLAR_PRESETS['pg-sport'], { ...wGraph, vertices, ...linkVertices(vertices, 'auto') }, wLoc.cell, 600, wFrames);
       const replayed = freshEval.evalChain(chain, f0, r.mode, 0);
       expect(replayed).not.toBeNull();
       expect(replayed!.durationMinutes).toBe(r.durationMinutes);
@@ -606,7 +603,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     }));
     const length = distanceM(vertices[0]!.tp, vertices[1]!.tp);
     const graph = {
-      vertices, triVertexLimit: 2, oarVertexLimit: 2, pairDistM: Float64Array.of(0, length, length, 0),
+      vertices, pairDistM: Float64Array.of(0, length, length, 0),
       pairUx: Float32Array.of(0, 1, -1, 0), pairUy: new Float32Array(4)
     };
     const fly = () => createChainEvaluator({ ...grid, projectToLattice }, XC_POLAR_PRESETS['hang-glider'],
@@ -638,7 +635,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: { lat: slope.lats[center12]!, lon: slope.lons[center12]!, groundM: 600 }, fx: 12, fy: 12, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: { lat: slope.lats[eastCell]!, lon: slope.lons[eastCell]!, groundM: 600 }, fx: 18, fy: 12, clipped: false, distM: 25_800, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.from([0, 25_800, 25_800, 0]),
       pairUx: Float32Array.from([0, 1, -1, 0]),
       pairUy: Float32Array.from([0, 0, 0, 0])
@@ -694,7 +690,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: { lat: diagWall.lats[center12]!, lon: diagWall.lons[center12]!, groundM: 600 }, fx: 12, fy: 12, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: { lat: diagWall.lats[neCell]!, lon: diagWall.lons[neCell]!, groundM: 600 }, fx: 18, fy: 18, clipped: false, distM: dDist, azDeg: 45, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.from([0, dDist, dDist, 0]),
       pairUx: Float32Array.from([0, Math.SQRT1_2, -Math.SQRT1_2, 0]),
       pairUy: Float32Array.from([0, Math.SQRT1_2, -Math.SQRT1_2, 0])
@@ -717,7 +712,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: { lat: ringGoal.lats[center12]!, lon: ringGoal.lons[center12]!, groundM: 500 }, fx: 12, fy: 12, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: { lat: ringGoal.lats[goalCell]!, lon: ringGoal.lons[goalCell]!, groundM: 500 }, fx: 15, fy: 12, clipped: false, distM: gDist, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.from([0, gDist, gDist, 0]),
       pairUx: Float32Array.from([0, 1, -1, 0]),
       pairUy: Float32Array.from([0, 0, 0, 0])
@@ -2244,7 +2238,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: uTp, fx: 1, fy: 1, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: vTp, fx: 2, fy: 1, clipped: false, distM: dM, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.of(0, dM, dM, 0),
       pairUx: Float32Array.of(0, 1, -1, 0),
       pairUy: Float32Array.of(0, 0, 0, 0)
@@ -2565,7 +2558,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: uTp, fx: 1, fy: 2, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: vTp, fx: 9, fy: 2, clipped: false, distM: dM, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.of(0, dM, dM, 0),
       pairUx: Float32Array.of(0, 1, -1, 0),
       pairUy: Float32Array.of(0, 0, 0, 0)
@@ -2856,7 +2848,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: uTp, fx: 1, fy: 2, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: vTp, fx: 5, fy: 2, clipped: false, distM: legDistM, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.of(0, legDistM, legDistM, 0),
       pairUx: Float32Array.of(0, 1, -1, 0),
       pairUy: Float32Array.of(0, 0, 0, 0)
@@ -2912,7 +2903,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const around = [...shelfGraph.vertices, { tp: viaTp, fx: 3, fy: 4, clipped: false, distM: distanceM(uTp, viaTp), azDeg: 135, score: 1 }];
     const pairs = around.flatMap(a => around.map(b => ({ m: distanceM(a.tp, b.tp), deg: bearingDeg(a.tp, b.tp) * Math.PI / 180 })));
     const aroundGraph = {
-      vertices: around, triVertexLimit: 3, oarVertexLimit: 3,
+      vertices: around,
       pairDistM: Float64Array.from(pairs, p => p.m), pairUx: Float32Array.from(pairs, p => Math.sin(p.deg)), pairUy: Float32Array.from(pairs, p => Math.cos(p.deg))
     };
     for (const order of [[[0, 1], [0, 2, 1]], [[0, 2, 1], [0, 1]]]) {
@@ -3059,6 +3050,69 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const dogleg = winner();
     expect(dogleg).toMatchObject({ xcPoints: 27.52, robustLate30m: true });
     expect(dogleg.turnpoints).toHaveLength(3);
+  });
+
+  it('offers other routes of a type that go elsewhere and rank close behind its best', () => {
+    const lattice = makeSyntheticLattice({ columns: 32, rows: 32, windU: 0, windV: 0, climbMps: 1.6, ceilingM: 2400 });
+    const cell = 16 * 32 + 16, { routes, alternatives = [], ...rest } = suggestXcRoutes(lattice, { lat: lattice.lats[cell]!, lon: lattice.lons[cell]! });
+    expect(routeEstimateResponseSchema.parse({ ...rest, routes, alternatives }).alternatives).toEqual(alternatives);
+    expect(alternatives.map(r => r.mode).sort()).toEqual(['fai', 'fai', 'flat', 'flat', 'oar', 'oar', 'open', 'open']);
+    const lineOf = ({ turnpoints }: SuggestedXcRoute) => turnpoints.slice(1).flatMap((b, i) => Array.from({ length: 201 }, (_, k) => {
+      const a = turnpoints[i]!, t = k / 200;
+      return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t };
+    }));
+    for (const best of routes) {
+      const choices = [best, ...alternatives.filter(r => r.mode === best.mode)];
+      expect(choices.length).toBeLessThanOrEqual(3);
+      choices.forEach((a, i) => {
+        expect(a.xcPoints).toBeGreaterThan(best.xcPoints * 0.7);
+        for (const b of choices.slice(0, i)) {
+          const apart = [[a, b], [b, a]].map(([p, q]) => Math.max(...p!.turnpoints.map(x => Math.min(...lineOf(q!).map(y => distanceM(x, y))))));
+          expect(Math.max(...apart)).toBeGreaterThanOrEqual(best.distanceKm * 1000 * 0.149);
+        }
+      });
+    }
+  });
+
+  it('keeps open turnpoints within the outer cell centres, where legs are checked', () => {
+    const fine = makeSyntheticLattice({ columns: 9, rows: 9, windU: 0, windV: 0, climbMps: 2.4, ceilingM: 2800 }), dxM = fine.dxM * 4;
+    const lats = fine.lats.map(lat => 45.8 + 4 * (lat - 45.8)), lons = fine.lons.map(lon => 6.2 + 4 * (lon - 6.2));
+    const lattice = { ...fine, lats, lons, dxM, dyM: fine.dyM * 4, rowInvDx: computeRowInvDx(9, 9, lats, lons, dxM) };
+    const { routes, alternatives = [] } = suggestXcRoutes(lattice, { lat: lats[40]!, lon: lons[40]! }, { mode: 'open' });
+    const beyond = [...routes, ...alternatives].flatMap(r => r.turnpoints).filter(({ lat, lon }) =>
+      lat < lats[0]! - 1e-4 || lat > lats[80]! + 1e-4 || lon < lons[0]! - 1e-4 || lon > lons[80]! + 1e-4);
+    expect([routes.length, beyond]).toEqual([1, []]);
+  });
+
+  it('offers one open route along a lane of lift', () => {
+    const C = 48, cell = 16 * C + 4, lattice = makeSyntheticLattice({ columns: C, rows: 32, windU: 0, windV: 0, climbMps: 2.4, ceilingM: 2600 });
+    lattice.crestM.fill(3200);
+    lattice.crestM.fill(700, 14 * C, 19 * C);
+    const { routes, alternatives } = suggestXcRoutes(lattice, { lat: lattice.lats[cell]!, lon: lattice.lons[cell]! }, { mode: 'open' });
+    expect([routes.length, alternatives]).toEqual([1, undefined]);
+  });
+
+  it('keeps every type when the budget runs short', () => {
+    const { routes } = suggestXcRoutes(makeSyntheticLattice({}), { lat: 45.8, lon: 6.2 }, { maxEvaluations: 4500 });
+    expect(new Set(routes.map(r => r.mode))).toEqual(new Set(['fai', 'flat', 'oar', 'open']));
+  });
+
+  it('finds the same open route when alternatives would use up the budget', () => {
+    const lattice = makeSyntheticLattice({ columns: 24, rows: 24, windU: 1, windV: 0, climbMps: 1.2, ceilingM: 2200 }), cell = 12 * 24 + 12;
+    const open = (maxEvaluations?: number) => suggestXcRoutes(lattice, { lat: lattice.lats[cell]!, lon: lattice.lons[cell]! }, { maxEvaluations }).routes.find(r => r.mode === 'open');
+    expect(open(5000)).toEqual(open());
+  });
+
+  it('moves open turnpoints off the candidate rings to follow a narrow bend of lift', () => {
+    const C = 48, lattice = makeSyntheticLattice({ columns: C, rows: 32, windU: 0, windV: 0, climbMps: 2, ceilingM: 2800 });
+    // One lane of lift between ridges: 9 cells north-east, then 20 cells east.
+    lattice.crestM.fill(3200);
+    for (let i = 0; i <= 9; i++) lattice.crestM.fill(700, (8 + i) * C + 8 + i, (8 + i) * C + 10 + i);
+    lattice.crestM.fill(700, 17 * C + 17, 17 * C + 38);
+    const cell = 8 * C + 8, at = (c: number) => ({ lat: lattice.lats[c]!, lon: lattice.lons[c]! });
+    const lane = distanceM(at(cell), at(17 * C + 17)) + distanceM(at(17 * C + 17), at(17 * C + 37));
+    const [open] = suggestXcRoutes(lattice, at(cell), { mode: 'open' }).routes;
+    expect(open!.distanceKm).toBeGreaterThan(0.9 * lane / 1000);
   });
 
   it('keeps the first winner and mode on equal verified ranks', () => {
@@ -3625,7 +3679,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: uTp, fx: 1, fy: 1, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: vTp, fx: 4, fy: 1, clipped: false, distM: legDistM, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.of(0, legDistM, legDistM, 0),
       pairUx: Float32Array.of(0, 1, -1, 0),
       pairUy: Float32Array.of(0, 0, 0, 0)
@@ -4051,7 +4104,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: aTp, fx: gA.x, fy: gA.y, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: bTp, fx: gB.x, fy: gB.y, clipped: false, distM, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.of(0, distM, distM, 0),
       pairUx: Float32Array.of(0, 1, -1, 0),
       pairUy: new Float32Array(4)
@@ -4098,7 +4150,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
           pairUy[u * 3 + v] = dy / mag;
         }
       }
-      const ev = createChainEvaluator(base, XC_POLAR_PRESETS['pg-sport'], { vertices: verts, triVertexLimit: 3, oarVertexLimit: 3, pairDistM, pairUx, pairUy }, oCell, 600, [0, 1, 2, 3, 4, 5, 6, 7]);
+      const ev = createChainEvaluator(base, XC_POLAR_PRESETS['pg-sport'], { vertices: verts, pairDistM, pairUx, pairUy }, oCell, 600, [0, 1, 2, 3, 4, 5, 6, 7]);
       return { ev, minSh: Math.min(d01, d12, d20) / (d01 + d12 + d20) };
     };
     // bDeg = 46.2° -> chord / (2R + chord) ≈ 0.2825, strictly inside [0.28, 0.285)
@@ -4137,7 +4189,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: oTp, fx: 16, fy: 16, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: { lat: base.lats[16 * cols + 20]!, lon: base.lons[16 * cols + 20]!, groundM: 600 }, fx: 20, fy: 16, clipped: false, distM: 17_200, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.of(0, 17_200, 17_200, 0),
       pairUx: Float32Array.of(0, 1, -1, 0),
       pairUy: new Float32Array(4)
@@ -4188,7 +4239,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: eOrigTp, fx: 2, fy: 2, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: eGoalTp, fx: 6, fy: 2, clipped: false, distM: eDistM, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.of(0, eDistM, eDistM, 0),
       pairUx: Float32Array.of(0, 1, -1, 0),
       pairUy: new Float32Array(4)
@@ -5219,10 +5269,10 @@ describe('@av/xc space-time solver & task optimizer', () => {
       { lat: bigLat.lats[bigO]!, lon: bigLat.lons[bigO]!, groundM: 600 },
       { polar: 'pg-sport', solved: bigSolved, checkpoint: () => { bigSteps++; } }
     );
-    expect(fbRes.routes.length).toBeGreaterThan(0);
+    expect(new Set(fbRes.routes.map(r => r.mode))).toEqual(new Set(['fai', 'flat', 'oar', 'open']));
     expect(fbRes.summary.unflyableReason).toBeNull();
     expect(fbRes.routes[0]!.startFrame).toBe(bigLat.frames[5]!.id);
-    expect(bigSteps).toBeLessThan(13_500);
+    expect(bigSteps).toBeLessThan(15_000);
 
     // 5. Un-climbable start hours (`canClimbOut === false`) are excluded before `activeStarts` selection:
     // top 3 inflated starts (`h0..h2`) pass `validStarts` (`climbMps = 0.16`) but fail climb-out crossing into `h3` hazard,
@@ -6136,7 +6186,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: uTp, fx: 5.2, fy: 6, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: wTp, fx: 2, fy: 6, clipped: false, distM: dWest, azDeg: 270, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.of(0, dWest, dWest, 0),
       pairUx: Float32Array.of(0, -1, 1, 0), pairUy: Float32Array.of(0, 0, 0, 0)
     }, tcIdx, 1070, [0, 1, 2, 3, 4, 5]);

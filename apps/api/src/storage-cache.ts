@@ -1,5 +1,5 @@
 import { sha256Hex } from '@av/contracts';
-import { matchCache, readBoundedStream, reserveAllocation, reserveOptionalAllocation, type WaitContext } from './resources';
+import { edgeCache, matchCache, readBoundedStream, reserveAllocation, reserveOptionalAllocation, type WaitContext } from './resources';
 
 interface StoredBytes { bytes: Uint8Array; until: number; etag?: string; sha256?: string }
 interface StoreStorageBytes {
@@ -16,7 +16,7 @@ interface StoreStorageBytes {
 const SHA256_HEX = /^[a-f0-9]{64}$/;
 
 function target(key: string, ctx?: WaitContext): { cache: Cache; request: Request } | undefined {
-  const cache = (globalThis as { caches?: CacheStorage & { default?: Cache } }).caches?.default;
+  const cache = edgeCache();
   if (!cache || !ctx?.cacheOrigin || ctx.responseCacheEnabled === false) return;
   return { cache, request: new Request(`${ctx.cacheOrigin}/__av-storage/v1/${encodeURIComponent(key)}`) };
 }

@@ -106,7 +106,7 @@ export function prepareLaunch(
   lattice: XcLattice, polar: XcWingPolar, originCell: number, oTp: XcTurnpoint, daylightFrames: readonly number[],
   originAir: ReturnType<typeof resolveOriginAir>
 ) {
-  const { columns, rows, frames, covered: cov, land, windOnlyHazard: wh, unavailable: unav, daylight: day, ceilingM: ceilM, climbMps: clM, airspace: air } = lattice;
+  const { columns, rows, frames, covered: cov, land, windOnlyHazard: wh, unavailable: unav, daylight: day, ceilingM: ceilM, climbMps: clM, windU: wU, windV: wV, airspace: air } = lattice;
   const cells = columns * rows, F = frames.length;
   const { lGnd, airMax: oAir, reqAlt, flank, carveoutFlank, safeExitMask, effCrest: oCrest } = originAir;
   const lastDayF = daylightFrames.at(-1)!, lastDayMs = frames[lastDayF]!.validMs;
@@ -174,11 +174,23 @@ export function prepareLaunch(
     return { co, lKey };
   };
   const canClimbOut = (f0: number): boolean => climbOutFor(f0, 0).co !== null;
-  return { canClimbOut, flank, carveoutFlank, safeExitMask, oCrest, blocked, frameAtMs, spanSafe, climbOutFor, lastDayF, lastDayMs };
+  let maxW = 0, maxCl = 0;
+  for (let f = 0; f < F; f++) {
+    const fOff = f * cells;
+    for (let c = 0; c < cells; c++) {
+      const fc = fOff + c;
+      if (!day[fc]) continue;
+      const w = Math.hypot(wU[fc]!, wV[fc]!), cl = clM[fc]!;
+      if (w > maxW) maxW = w;
+      if (cl > maxCl) maxCl = cl;
+    }
+  }
+  const maxGs = Math.max(effectiveXcAirspeedMps(polar, maxCl), polar.trimSpeedKmh / 3.6) + maxW + 0.05;
+  return { canClimbOut, maxGs, flank, carveoutFlank, safeExitMask, oCrest, blocked, frameAtMs, spanSafe, climbOutFor, lastDayF, lastDayMs };
 }
 
 export function createChainEvaluator(
-  lattice: XcLattice, polar: XcWingPolar, graph: CandidateGraph, originCell: number, originGroundM: number | null,
+  lattice: XcLattice, polar: XcWingPolar, graph: Pick<CandidateGraph, 'vertices' | 'pairDistM' | 'pairUx' | 'pairUy'>, originCell: number, originGroundM: number | null,
   daylightFrames: readonly number[], launch?: ReturnType<typeof prepareLaunch>
 ): ChainEvaluator {
   const {
@@ -195,7 +207,7 @@ export function createChainEvaluator(
     const s1 = ax * by - ay * bx, s2 = bx * cy - by * cx, s3 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
     return s1 * s2 > 0 && s1 * s3 > 0;
   };
-  const { flank, carveoutFlank, safeExitMask, oCrest, blocked, frameAtMs, spanSafe, climbOutFor, lastDayF, lastDayMs } = launch ?? prepareLaunch(
+  const { maxGs, flank, carveoutFlank, safeExitMask, oCrest, blocked, frameAtMs, spanSafe, climbOutFor, lastDayF, lastDayMs } = launch ?? prepareLaunch(
     lattice, polar, originCell, oTp, daylightFrames, resolveOriginAir(lattice, polar, originCell, oTp.lat, oTp.lon, originGroundM, vertices[0])
   );
   const rWh = new WeakMap<SuggestedXcRoute, number>(), rDn = new WeakMap<SuggestedXcRoute, number>();
@@ -205,18 +217,6 @@ export function createChainEvaluator(
   const nomMaxMs = Math.min(frames[F - 1]!.validMs, twiMaxMs), delMaxMs = lastDayF < F - 1 ? nomMaxMs : twiMaxMs;
 
   const trimAir = polar.trimSpeedKmh / 3.6, trimSink = polar.trimSinkMps, minGs = 1.8;
-  let maxW = 0, maxCl = 0;
-  for (let f = 0; f < F; f++) {
-    const fOff = f * cells;
-    for (let c = 0; c < cells; c++) {
-      const fc = fOff + c;
-      if (!day[fc]) continue;
-      const w = Math.hypot(wU[fc]!, wV[fc]!), cl = clM[fc]!;
-      if (w > maxW) maxW = w;
-      if (cl > maxCl) maxCl = cl;
-    }
-  }
-  const maxGs = Math.max(effectiveXcAirspeedMps(polar, maxCl), trimAir) + maxW + 0.05;
 
   const legAirs = new Map<number, LegAirspace>();
   const legAirOf = (uv: number, lat0: number, lon0: number, dLat: number, dLon: number): LegAirspace | undefined => {

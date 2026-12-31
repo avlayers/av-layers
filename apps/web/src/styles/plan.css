@@ -277,7 +277,7 @@
   }
   .xc-task {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 44px 1fr auto;
     align-items: center;
     gap: var(--wm-space-md);
     width: 100%;
@@ -295,9 +295,18 @@
   .xc-task > span {
     display: grid;
   }
+  .xc-task > span:first-child {
+    grid-column: 2;
+  }
   .xc-task > :last-child {
     justify-items: end;
     text-align: right;
+  }
+  .xc-task b {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--wm-space-sm);
   }
   .xc-task small {
     display: flex;
@@ -305,6 +314,7 @@
     gap: var(--wm-space-2xs);
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-sm);
+    font-weight: var(--wm-weight-text);
   }
   .send {
     display: grid;
