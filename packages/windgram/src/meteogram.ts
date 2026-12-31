@@ -28,8 +28,10 @@ import { windBarbTierClass } from './windgram-wind-tiers.ts';
 import './styles/windgram-chart.css';
 import './styles/windgram-meteogram.css';
 
-// Minimum model cover to add a band missing from the profile.
-const FALLBACK_COVER_PERCENT = 10;
+/** Least model high cover drawn as the streak along the top. */
+const HIGH_STREAK_PERCENT = 10;
+/** Heights over the model ground where a model's low cover band usually sits, m: its cover goes to a profile layer there. */
+const LOW_BAND_M = [800, 1400] as const;
 
 type Daylight = { readonly sunrise: number; readonly sunset: number } | null;
 
@@ -319,15 +321,9 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   // The floor is the lowest ground the hours stand on: the model's, or the place's where that is lower.
   const grounds = ready.flatMap(h => [h.hour.modelTerrainM, effectiveHourGroundM(h.hour)].filter((g): g is number => g !== null && Number.isFinite(g)));
   const floorM = grounds.length ? Math.min(...grounds) : 0;
-  // The model's low cover the profile's layers below 2 km over the ground leave out.
-  const missedLow = (h: Ready) => {
-    const g = effectiveHourGroundM(h.hour) ?? floorM;
-    return (h.clouds[2] ?? 0) - h.layers.reduce((m, l) => l.baseM < g + LOW_CLOUD_TOP_AGL_M ? Math.max(m, l.coverPercent) : m, 0);
-  };
   // The panel fits the layers: 6 km over the lowest ground at least, 12 km at most. The model's high cloud streaks its top.
   const topM = Math.max(...ready.flatMap(h => h.layers.map(l => l.topM)), floorM);
-  const ceilM = Math.max(floorM + 6000, Math.min(floorM + 12000, topM + 500)), span = ceilM - floorM;
-  const fallbackM = { 0: [ceilM - span * 0.12, ceilM - span * 0.04], 2: [800, 1400] } as const;
+  const ceilM = Math.max(floorM + 6000, Math.min(floorM + 12000, topM + 500));
   // Heights by pressure level, as Windy's meteogram: the standard levels evenly spaced, so the low air where fog and
   // stratus sit gets room. Levels sit at fixed standard-atmosphere heights, so the axis doesn't move from hour to hour.
   const level = levelIndex(floorM), levelSpan = Math.max(1e-6, levelIndex(ceilM) - level);
@@ -365,7 +361,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       out.push({ hi, a: x(h.a), m: x(h.ms), b: x(h.b), t, bo, op: 0.06 + 0.84 * cover / 100, kind });
     };
     // Layers that overlap in height draw as one (the larger cover, and that layer's kind), so their shades don't stack. The
-    // model's low cover shades the lowest layer under 2 km, or, with none there, its band's usual height.
+    // model's low cover shades the lowest layer under 2 km, or, with none there, a layer at its band's usual height.
     const lows = h.layers.filter(l => l.baseM < g + LOW_CLOUD_TOP_AGL_M && l.topM > g + 100), low = lows.find(l => lows.every(o => o.baseM >= l.baseM));
     const merged: { base: number; top: number; cover: number; cumulus: boolean }[] = [];
     for (const l of [...h.layers].sort((p, q) => p.baseM - q.baseM)) {
@@ -374,16 +370,16 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       if (last && l.baseM < last.top) Object.assign(last, { top: Math.max(last.top, l.topM), cover: Math.max(last.cover, cover), cumulus: cover > last.cover ? l.kind !== 'stratiform' : last.cumulus });
       else merged.push({ base: l.baseM, top: l.topM, cover, cumulus: l.kind !== 'stratiform' });
     }
-    // The model's high cover streaks the top (the profile stops below it). Low cover no layer explains draws as a band, or,
-    // where a real layer sits at that band's height, shades that layer.
-    if ((h.clouds[0] ?? 0) >= FALLBACK_COVER_PERCENT) cell(fallbackM[0][0], fallbackM[0][1], h.clouds[0]!, 'cirrus');
+    // The model's high cover streaks the top (the profile stops below it). Its low cover goes on a real layer at the band's
+    // usual height, if the profile has one; cover with no layer to carry it has no height, so it is not drawn (the symbols
+    // and the readout still give it).
+    if ((h.clouds[0] ?? 0) >= HIGH_STREAK_PERCENT) cell(ceilM - (ceilM - floorM) * 0.12, ceilM - (ceilM - floorM) * 0.04, h.clouds[0]!, 'cirrus');
     if (!low) {
-      const more = missedLow(h), [bandLo, bandHi] = fallbackM[2].map(m => (h.hour.modelTerrainM ?? g) + m) as [number, number], hit = merged.find(m => m.base < bandHi && m.top > bandLo);
+      const [bandLo, bandHi] = LOW_BAND_M.map(m => (h.hour.modelTerrainM ?? g) + m) as [number, number], hit = merged.find(m => m.base < bandHi && m.top > bandLo);
       if (hit) hit.cover = Math.max(hit.cover, h.clouds[2] ?? 0);
-      else if (more >= FALLBACK_COVER_PERCENT) cell(bandLo, bandHi, more, 'stratus');
     }
     for (const m of merged) cell(m.base, m.top, m.cover, m.cumulus ? 'cumulus' : 'stratus');
-    // Shapes of one hour never share height (a fallback band or a 2 px minimum can reach into the next): an upper one
+    // Shapes of one hour never share height (a 2 px minimum can reach into the next): an upper one
     // stops at the top of the one below it.
     out.sort((p, q) => q.bo - p.bo);
     for (let k = 1; k < out.length; k++) {

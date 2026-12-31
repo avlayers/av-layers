@@ -435,15 +435,18 @@ describe('Meteogram', () => {
     expect(steps.size).toBe(1);
   });
 
-  it('shows model low cloud the profile misses low in the panel, and keeps cloud inside its panel', () => {
-    const drawn = svg(draw(forecast(() => ({ cloudCoverTotalPercent: 90, cloudCoverLowPercent: 90 }))));
-    const cys = (pick: (e: Element) => boolean) => [...drawn.querySelectorAll('.wg-mg-cloud')].filter(pick).map(e => (box(e).y0 + box(e).y1) / 2);
-    const low = cys(e => !e.classList.contains('is-cirrus'));
-    expect(low.length).toBeGreaterThanOrEqual(20);
+  it('draws no low cloud the profile has no layer for (it would have no height), and keeps cloud inside its panel', () => {
+    // With no profile there is no layer to carry the model's 90% low cover, so it adds no shape (the high streak stays).
+    const flat = forecast(() => ({ cloudCoverTotalPercent: 90, cloudCoverLowPercent: 90, cloudCoverHighPercent: 40 }));
+    const bare = svg(draw({ ...flat, hours: flat.hours.map(h => ({ ...h, levels: [] })) }));
+    expect([...bare.querySelectorAll('.wg-mg-cloud')].filter(e => !e.classList.contains('is-cirrus'))).toHaveLength(0);
+    expect(bare.querySelector('.wg-mg-cloud.is-cirrus')).not.toBeNull();
+    const drawn = svg(draw(forecast(() => ({ cloudCoverTotalPercent: 90, cloudCoverLowPercent: 90, cloudCoverHighPercent: 40 }))));
+    const high = [...drawn.querySelectorAll('.wg-mg-cloud.is-cirrus')].map(e => (box(e).y0 + box(e).y1) / 2);
+    expect(high.length).toBeGreaterThanOrEqual(20);
     const clip = drawn.querySelector('[id="t-mg-cloud-clip"] rect')!;
     const [top, bottom] = [Number(clip.getAttribute('y')), Number(clip.getAttribute('y')) + Number(clip.getAttribute('height'))];
-    for (const y of low) expect(y >= top && y <= bottom).toBe(true);
-    expect(Math.max(...low)).toBeGreaterThan((top + bottom) / 2);
+    for (const y of high) expect(y >= top && y <= bottom).toBe(true);
     expect(drawn.querySelector('g[clip-path="url(#t-mg-cloud-clip)"] .wg-mg-cloud')).not.toBeNull();
   });
 
@@ -623,7 +626,7 @@ describe('Meteogram', () => {
     expect(asIs.readout(hours[0]!.validAt)).toMatch(/cloud 100%,/);
   });
 
-  it('keeps the model\'s low cover on the lowest layer when its middle band is clear, and never reads a band past the total', async () => {
+  it('puts the model\'s low cover on no layer the profile lacks, even with its middle band clear, and never reads a band past the total', async () => {
     const day = REAL_DAYS.find(d => d.id === 'roldanillo')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
     const render = (forecast: SiteForecast) => renderMeteogram({
       hours: forecast.hours, axis: forecast.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(forecast, day.date, tz) }], timeZone: tz,
@@ -634,10 +637,17 @@ describe('Meteogram', () => {
     expect(lows.length).toBeGreaterThan(0);
     const surface = { cloudCoverTotalPercent: 100, cloudCoverLowPercent: 80, cloudCoverMidPercent: 0, cloudCoverHighPercent: 0 };
     const drawn = render(withTops({ ...fc, hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, ...surface } })) }, { lowTop: 1100, midTop: 100 }));
-    for (const h of lows) {
-      const cx = cursorX(drawn, h.validAt), here = [...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')].filter(c => box(c).x0 < cx && box(c).x1 > cx);
-      expect(Math.max(0, ...here.map(shade))).toBeGreaterThanOrEqual(0.06 + 0.84 * 0.8 - 0.01);
-    }
+    // Where the profile keeps a layer under 2 km, it carries the 80% low cover; where those tops leave it none (the deck reads
+    // as middle cloud the model keeps clear), the cover has no height to draw at and the readout alone gives it.
+    const drawnAt = lows.map(h => {
+      const cx = cursorX(drawn, h.validAt);
+      return [...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')].filter(c => box(c).x0 < cx && box(c).x1 > cx).map(shade);
+    });
+    for (const here of drawnAt) if (here.length) expect(Math.max(...here)).toBeGreaterThanOrEqual(0.06 + 0.84 * 0.8 - 0.01);
+    expect(drawnAt.some(here => here.length)).toBe(true);
+    const bare = lows.find((_, i) => !drawnAt[i]!.length)!;
+    expect(bare).toBeDefined();
+    expect(drawn.readout(bare.validAt)).toContain('(low 80,');
     // A band above the total (sources disagree) reads as the total — including profile-derived low cover when low is null.
     const readout = render(withTops({ ...fc, hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverTotalPercent: 50, cloudCoverLowPercent: 60, cloudCoverMidPercent: 0, cloudCoverHighPercent: 90 } })) })).readout(lows[0]!.validAt);
     expect(readout).toContain('cloud 50% (low 50, mid 0, high 50)');
