@@ -318,11 +318,11 @@ describe('runs with empty layers', () => {
     const out = await temp.dir('av-parallel-blank-'), cycle = new Date(hour + cycleOffsetHours * HOUR_MS).toISOString();
     const provider = syntheticProvider(grid, { id: configured.source.configurationId, intervalHours: configured.intervalHours, edit });
     const inputs = { cycle, product: configured, mask: partlyDark, provider };
-    const runPlan = await createBuildPlan({ ...inputs, out, shards: 2, wholeDomain: await syntheticWholeDomain(out, configured), numericWind: true });
-    await Promise.all(runPlan.groups.map((_, shard) => buildShard({ ...inputs, plan: runPlan, shard, out })));
+    const runPlan = await createBuildPlan({ ...inputs, out, store, shards: 2, wholeDomain: await syntheticWholeDomain(out, configured), numericWind: true });
+    await Promise.all(runPlan.groups.map((_, shard) => buildShard({ ...inputs, plan: runPlan, shard, out, store })));
     const receipts = await Promise.all(runPlan.groups.map(async (_, shard) => JSON.parse(await readFile(join(out, 'shards', String(shard), 'receipt.json'), 'utf8'))));
     const lift = receipts.flatMap(receipt => Object.values(receipt.metrics.frames as Record<string, Record<string, { valid: number; noLift: number; unavailable: number }>>).map(frame => frame['usable-lift-msl']));
-    const finalized = finalizeBuild({ ...inputs, plan: runPlan, out, onValidated: result => publish(store, out, result.manifest, { authority, validated: result, publishNumericWind: true }) });
+    const finalized = finalizeBuild({ ...inputs, plan: runPlan, out, store, onValidated: result => publish(store, out, result.manifest, { authority, validated: result, publishNumericWind: true }) });
     return { lift, finalized, buildId: runPlan.buildId };
   }
   const live = async () => (await readPointer(store, 'gfs')).pointer?.latestBuildId;
