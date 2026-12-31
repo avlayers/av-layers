@@ -1,6 +1,6 @@
 import { online } from '../../platform/network';
 import { hasPacks } from '../packs/pack-flag';
-import { baseUnitSystem, type DisplayUnits, type GeoPoint, formatAltitude, formatClimbRate, outsideCoverageLabel, surfaceVisibilityM, zoneDateKey } from '@av/client';
+import { baseUnitSystem, type DisplayUnits, type GeoPoint, formatAltitude, formatClimbRate, outsideCoverageLabel, zoneDateKey } from '@av/client';
 import { METRES_PER_FOOT, METRES_PER_MILE } from '@av/contracts/units';
 import { useComputed } from '@preact/signals';
 import { type ComponentType } from 'preact';
@@ -10,7 +10,6 @@ import { apiBaseUrl } from '../../app/services';
 import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
-import { formatVisibility, REDUCED_VISIBILITY_M } from '../../layers/visibility';
 import { Glyph } from '../../ui/glyphs';
 import { LONG_PRESS_MS } from '../../shell/gesture-tokens';
 import { positionTip, TermTip } from '../../ui/term-tip';
@@ -183,15 +182,19 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSno
   const failed = open ? point?.failed ?? false : false;
   const outside = open ? point?.outside ?? false : false;
   const at = open ? point?.at : undefined;
-  const hour = open && intent ? assessedHourPresentation({ values, units: intent.units, sectors: point?.site?.wind, sectorsEstimated: point?.site?.windEstimated }) : null;
-  const stars = hour?.stars ?? null;
   const build = forecast?.build?.manifest.buildId;
   const actionsOff = forecast?.expired ? 'This run has expired' : forecast?.pendingModel != null ? 'Loading the model' : null;
   const sameSeries = !actionsOff && (!build || !point?.seriesBuild || point.seriesBuild.manifest.buildId === build);
   const pointFrame = point && sameSeries && !failed && !outside && validMs !== null ? pointHourFrame(point) : undefined;
-  const vis = !actionsOff && build && point?.seriesBuild?.manifest.buildId === build ? surfaceVisibilityM(pointFrame?.layers.visibility) : null;
-  const visibility = intent && vis !== null && vis < REDUCED_VISIBILITY_M
-    ? `Surface visibility ${formatVisibility(vis, intent.units).text}` : null;
+  const hour = open && intent ? assessedHourPresentation({
+    values,
+    units: intent.units,
+    sectors: point?.site?.wind,
+    sectorsEstimated: point?.site?.windEstimated,
+    visibility: !actionsOff && build && point?.seriesBuild?.manifest.buildId === build ? pointFrame?.layers.visibility : undefined
+  }) : null;
+  const stars = hour?.stars ?? null;
+  const visibility = hour?.visibility ?? null;
   const cueKey = open && !failed ? `${build}/${validMs}/${at?.lat}/${at?.lon}/${place}/${stars?.text}/${visibility}` : '';
   const cueOpen = !!cueKey && cueAt === cueKey;
   useLayoutEffect(() => {
@@ -270,7 +273,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSno
     {fallback && <span aria-hidden={approx}>Ground </span>}
     <span>{approx && <><span class="sr-only">Model ground </span>≈</>}{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></span>
   </>;
-  const cue = stars ? hazardCue(stars, values, units, hour.rough) : null;
+  const cue = stars ? hazardCue(stars, values, units, hour.rough, visibility) : null;
   const parentKey = values && validMs !== null && child?.manifest.source?.forcingModel && point.parent
     ? `${child.manifest.buildId}/${point.parent.point.lat}/${point.parent.point.lon}/${validMs}` : '';
   const openChart = () => { setCueAt(''); setInspectorAt(''); commands.pointAction('windgram'); };
@@ -466,7 +469,6 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSno
         <div id="point-cue" class="point-cue pop-body" role="region" aria-label={stars && (stars.status === 'hazard' || stars.hazards.length > 0) ? 'Hazard' : 'Caution'} onClick={event => event.stopPropagation()}>
           <strong>{cue.lead}</strong>
           {cue.details.map(item => <span key={item}>{item}</span>)}
-          {visibility && <span>{visibility}</span>}
           {!actionsOff ? actionButton(POINT_ACTIONS[0]) : null}
         </div>
       ) : null}

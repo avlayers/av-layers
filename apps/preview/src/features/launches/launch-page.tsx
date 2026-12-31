@@ -55,7 +55,7 @@ import { daySummaries, pointHoursFor } from '../point/day-strip';
 import { crestWind, windGround } from '../point/point-crest';
 import type { PointHour } from '../point/point-session';
 import { pointSky, WeatherIcon } from '../point/point-weather';
-import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, ShearBadge, TierPill, Verdict, WindRose, roseFit } from '../point/point-widgets';
+import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, ShearBadge, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
 import { deviceWithdrawals, hasPacks, packsSupported } from '../packs/pack-flag';
 import { defaultName, UNSAVED_PLACES, type SavedPlace } from '../sites/saved-places';
@@ -251,15 +251,22 @@ function WindHours({ build, series, frameId, site, sectorsUnknown, units, timeZo
           const sample = series.frames.find(f => f.id === frame.id);
           const values = sample ? pointCardValues(sample, build, { aloft: crestWind(sample, ground) }) : null;
           const wind = summaryWind(values, units);
-          const stars = values?.stars, fit = roseFit(values, site);
+          const hour = assessedHourPresentation({
+            values,
+            units,
+            sectors: site.wind,
+            sectorsEstimated: site.windEstimated,
+            sectorsUnknown,
+            visibility: sample?.layers.visibility
+          });
           return <tr key={frame.id}>
             <th scope="row">{cardHour(ms, timeZone)} <small>{shortTimeZoneNameAt(ms, timeZone)}</small></th>
             <td>{wind.readout} <small>{wind.window}</small></td>
             <td>{formatClimbRate(values?.climbMps ?? null, units)}{values?.sheared && <Glyph id="shear" width={13} height={13} aria-hidden="false" role="img" aria-label="Sheared lift" />}</td>
             <td>
-              <Verdict stars={stars} inlineEdge />
-              {fit.lee ? 'LEE' : fit.off ? <span role="img" aria-label="Wind off">!</span> : sectorsUnknown && !site.wind ? <span role="img" aria-label="Launch directions unknown">?</span> : null}
-              {!stars ? <span role="img" aria-label="Incomplete checks">?</span> : null}
+              <Verdict stars={hour.stars} visibility={hour.visibility} rough={hour.rough} inlineEdge />
+              {hour.lee ? 'LEE' : hour.off ? <span role="img" aria-label="Wind off">!</span> : sectorsUnknown && !site.wind ? <span role="img" aria-label="Launch directions unknown">?</span> : null}
+              {!hour.stars ? <span role="img" aria-label="Incomplete checks">?</span> : null}
             </td>
           </tr>;
         })}
@@ -297,6 +304,7 @@ export function LaunchPage({
   now = Date.now
 }: LaunchPageProps) {
   const api = useMemo(() => new ForecastClient({ baseUrl: apiBaseUrl, now, fetchImpl }), [apiBaseUrl, now, fetchImpl]);
+  const seriesApi = useMemo(() => ({ pointSeries: (b: PinnedBuild, pt: GeoPoint) => api.pointSeries(b, pt, { visibility: true }) }), [api]);
   const loadHeld = useCallback(() => import('../packs/launch-offline').then(m => m.fromPack(apiBaseUrl)), [apiBaseUrl]);
   const [{ kind: siteState, site }, setSiteLookup] = useState<SiteLookup>(loadingSite);
   const [directionsUnknown, setDirectionsUnknown] = useState(false);
@@ -377,7 +385,7 @@ export function LaunchPage({
     let ctrl = seriesCtrlRef.current;
     if (!ctrl?.current || ctrl.current.build.manifest.buildId !== b.manifest.buildId) {
       ctrl?.dispose();
-      ctrl = seriesCtrlRef.current = new PointSeriesController(api);
+      ctrl = seriesCtrlRef.current = new PointSeriesController(seriesApi);
       ctrl.open(b, pt);
     }
     const activeCtrl = ctrl, buildId = b.manifest.buildId;
@@ -388,7 +396,7 @@ export function LaunchPage({
       onProgress: (next, total, loading) => { if (ok()) setSeriesSnap(buildId, next, total, loading); },
       onError: msg => { if (ok()) { setSeriesError(msg); setSeriesBusy(buildId, false); } }
     });
-  }, [api]);
+  }, [seriesApi]);
 
   const disposeSeries = useCallback((clear = false) => {
     loadGenRef.current += 1;
@@ -402,7 +410,7 @@ export function LaunchPage({
     const pt = live.current.point, buildId = candidate.build.manifest.buildId;
     if (!pt || !candidate.frameId) return Promise.resolve({ error: null });
     const horizon = hasMapFrame(candidate.build, candidate.frameId) ? 'day' : 'forecast';
-    const ctrl = new PointSeriesController(api);
+    const ctrl = new PointSeriesController(seriesApi);
     ctrl.open(candidate.build, pt);
     return new Promise(resolve => {
       let settled = false, gen = -1, uncovered = false;
@@ -1006,9 +1014,10 @@ export function LaunchPage({
     sectors: site.wind,
     sectorsEstimated: site.windEstimated,
     sectorsUnknown,
+    visibility: selectedFrame?.layers.visibility,
     suppressAssessment: isSwitching
   });
-  const verdict = <Verdict key={`${activeId}/${frameId}`} stars={hour.stars} rough={hour.rough} cue={hour.stars && hazardCue(hour.stars, cardValues, units, hour.rough).text} />;
+  const verdict = <Verdict key={`${activeId}/${frameId}`} stars={hour.stars} visibility={hour.visibility} rough={hour.rough} cue={hour.stars && hazardCue(hour.stars, cardValues, units, hour.rough, hour.visibility).text} />;
   const coveringModels = catalogModels
     .filter(entry => entry.available && (!entry.bounds || withinGeographicBounds(site.lat, site.lon, entry.bounds)))
     .map(entry => entry.model);

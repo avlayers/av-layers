@@ -313,7 +313,7 @@ derives it from cloud and precipitation, and
 [RRFS](https://repository.library.noaa.gov/view/noaa/72271/noaa_72271_DS1.pdf#page=31) also from
 smoke and dust. Valley fog, cloud on a ridge and the view from launch can differ.
 
-Below 5 km the point card warns. The stars leave it out
+Below 5 km the point card, the launch page and the 3D view warn. The stars leave it out
 ([comparison](research/visibility.md)).
 
 ## Algorithm sources
