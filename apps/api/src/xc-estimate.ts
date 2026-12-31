@@ -38,7 +38,7 @@ const BARE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const STRICT_ISO_TIME_RE = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(Z|([+-])(\d{2}):(\d{2}))$/;
 const STRICT_DECIMAL_RE = /^[+-]?\d+(?:\.\d+)?$/;
 
-const AIRSPACE_RULE_VERSION = 'v4';
+const AIRSPACE_RULE_VERSION = 'v5';
 const AIRSPACE_TTL_MS = HOUR_MS;
 const airIdxCache = new ByteCache<string, ReadonlySet<number>>(4, ISOLATE_CACHE_BUDGETS.airspaceIndex);
 const airTileCache = new ByteCache<string, DecodedAirspaceTile>(128, ISOLATE_CACHE_BUDGETS.airspaceTiles);

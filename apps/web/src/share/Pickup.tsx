@@ -47,7 +47,9 @@ function routeEnd(): End | null {
   if (overGround) return { at, t: S.t + lengthOf(points) / speed / 3600, source: 'Landing, ground speed' };
   const flown = routeNow();
   if (!flown) return { at, t: S.t + lengthOf(points) / speed / 3600, source: NO_WIND };
-  return { at, t: landsAt(flown), source: flown.stretches.every(({ wind }) => wind) ? FORECAST : NO_WIND };
+  const t = landsAt(flown);
+  if (t === null) return { at, t: null };
+  return { at, t, source: flown.stretches.every(({ wind }) => wind) ? FORECAST : NO_WIND };
 }
 /** Only for a goal that the glide reaches. */
 function glideEnd(): End | null {

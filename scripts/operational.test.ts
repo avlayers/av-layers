@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { DEFAULT_MODEL } from '@av/contracts/models';
-import { FRONT } from './fronts.js';
 import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
 
 const temp = useTempDirs();
@@ -73,6 +72,10 @@ describe('declarative workflows', () => {
       const checkout = steps(job).find(step => String(step.uses).startsWith('actions/checkout@'));
       expect(checkout?.with).toMatchObject({ ref: '${{ github.sha }}', 'persist-credentials': false });
     }
+    const webJob = record(record(workflow('web.yml').jobs).web);
+    expect(webJob['runs-on']).toBe('ubuntu-24.04');
+    const webCheckout = steps(webJob).find(step => String(step.uses).startsWith('actions/checkout@'));
+    expect(webCheckout?.with).toMatchObject({ ref: '${{ github.sha }}', 'persist-credentials': false });
   });
 
   it('gates deploy on every CI job, smokes included', () => {
@@ -82,8 +85,9 @@ describe('declarative workflows', () => {
     // operations.ts deploys a green commit that main moved past; one run at a time keeps production moving forward.
     expect(workflow('deploy.yml').concurrency).toEqual({ group: "deploy-${{ inputs.environment || 'production' }}", 'cancel-in-progress': false });
     const ci = record(workflow('ci.yml').jobs);
-    expect(ci.verify).toMatchObject({ needs: 'foundation', if: 'always()' });
-    expect(steps(ci.verify)[0]?.run).toBe('test "${{ needs.foundation.result }}" = success');
+    expect(ci.web).toEqual({ uses: './.github/workflows/web.yml' });
+    expect(ci.verify).toMatchObject({ needs: ['foundation', 'web'], if: 'always()' });
+    expect(steps(ci.verify)[0]?.run).toBe('test "${{ needs.foundation.result }}" = success && test "${{ needs.web.result }}" = success');
     expect(ci.foundation).toMatchObject({ strategy: { matrix: { check: ['verify:static', 'test:unit --shard=1/2', 'test:unit --shard=2/2'] } } });
     expect(steps(ci.foundation).some(step => step.run === 'pnpm ${{ matrix.check }}')).toBe(true);
     expect(steps(ci.integration).some(step => step.run === 'pnpm test:integration')).toBe(true);
@@ -96,19 +100,26 @@ describe('declarative workflows', () => {
     }
   });
 
-  it('tests v2 as it ships, and with v1 in front no other workflow waits for it (docs/swap.md)', () => {
+  it('tests v2 as it ships and gates CI on it without gating on Web, live (docs/swap.md)', () => {
     const envOf = (file: string, job: string, command: string) => {
       const { env, jobs } = workflow(file);
       const step = steps(record(jobs)[job]).find(({ run }) => run === command);
       return { ...record(env ?? {}), ...record(step?.env ?? {}) };
     };
     const command = 'pnpm ${{ matrix.check }}';
-    expect(record(workflow('web.yml').jobs).web).toMatchObject({ strategy: { matrix: { check: ['test:web', 'verify:alps', 'smoke:screens', 'smoke:web'] } } });
-    const { AV_BUNDLE_WARN: ciWarn, ...ciBuildEnv } = envOf('ci.yml', 'foundation', command);
-    expect(ciWarn).toBe("${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '' }}");
+    const web = workflow('web.yml');
+    expect(Object.keys(record(web.on))).toEqual(['workflow_call', 'workflow_dispatch']);
+    expect(web.concurrency).toEqual({
+      group: 'web-${{ github.workflow }}-${{ github.ref }}',
+      'cancel-in-progress': false
+    });
+    expect(record(web.jobs).web).toMatchObject({ strategy: { matrix: { check: ['test:web', 'verify:alps', 'smoke:screens', 'smoke:web'] } } });
+    const ciBuildEnv = envOf('ci.yml', 'foundation', command);
+    expect(ciBuildEnv.AV_BUNDLE_WARN).toBe("${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '' }}");
     expect(envOf('web.yml', 'web', command)).toEqual(ciBuildEnv);
-    const callers = files.filter(name => Object.values(record(workflow(name).jobs)).some(job => record(job).uses === './.github/workflows/web.yml'));
-    expect(callers).toEqual(FRONT === 'v1' ? [] : ['ci.yml']);
+    const callersOf = (target: string) => files.filter(name => Object.values(record(workflow(name).jobs)).some(job => record(job).uses === target));
+    expect(callersOf('./.github/workflows/web.yml')).toEqual(['ci.yml']);
+    expect(callersOf('./.github/workflows/web-live.yml')).toEqual([]);
   });
 
   it('closes the deploy-failure issue only on a run that released and passed its /healthz check', () => {
@@ -165,7 +176,7 @@ describe('declarative workflows', () => {
   it('scopes publication credentials to the selected environment and to the steps that use them', () => {
     const jobs = record(workflow('forecast-model.yml').jobs);
     const stepSecret = (job: unknown, run: string) => record(steps(job).find(step => step.run === run)!.env).R2_SECRET_ACCESS_KEY;
-    for (const [name, run] of [['prepare', 'pnpm operations forecast-terrain'], ['prepare', 'pnpm operations forecast-plan'], ['build-publish', 'pnpm operations forecast']]) {
+    for (const [name, run] of [['prepare', 'pnpm operations forecast-terrain'], ['prepare', 'pnpm operations forecast-plan'], ['xc', 'pnpm operations forecast-xc'], ['build-publish', 'pnpm operations forecast']]) {
       expect(record(jobs[name]).environment).toBe('${{ inputs.environment }}');
       expect(stepSecret(jobs[name], run)).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
     }
@@ -182,6 +193,22 @@ describe('declarative workflows', () => {
       const scopes = [file.env, ...Object.values(record(file.jobs)).map(job => record(job).env)];
       for (const env of scopes) for (const [key, value] of Object.entries(env ? record(env) : {})) expect(String(value), `${name} ${key}`).not.toMatch(/secrets\s*[.[]/);
     }
+  });
+
+  it('writes the XC files beside publication, which never waits for them, under the lock of the writer that prunes', () => {
+    const jobs = record(workflow('forecast-model.yml').jobs), xc = record(jobs.xc);
+    expect(xc).toMatchObject({ needs: ['prepare', 'shard'], 'continue-on-error': true, permissions: { contents: 'read' } });
+    // A job past its own limit is cancelled, and av-clock reports a cancelled run as a failed forecast.
+    expect(Number(steps(xc).find(step => step.run === 'pnpm operations forecast-xc')!['timeout-minutes'])).toBeLessThan(Number(xc['timeout-minutes']));
+    expect(record(jobs['build-publish']).needs).toEqual(['prepare', 'shard']);
+    const lock = (value: string, environment: string, model: string) => value.replace(environment, 'E').replace(model, 'M');
+    const copy = record(record(workflow('forecast-series.yml').jobs).copy);
+    expect(xc.concurrency).toEqual({ group: 'xc-file-${{ inputs.environment }}-${{ inputs.model }}', 'cancel-in-progress': false });
+    expect(lock(String(record(copy.concurrency).group).replace('${{ matrix.writer.command }}', 'xc-file'), '${{ matrix.build.environment }}', '${{ matrix.build.model }}'))
+      .toBe(lock(String(record(xc.concurrency).group), '${{ inputs.environment }}', '${{ inputs.model }}'));
+    expect(steps(xc)[0]).toMatchObject({ with: { ref: '${{ needs.prepare.outputs.revision }}', 'persist-credentials': false } });
+    expect(steps(xc).findIndex(step => String(step.run).includes('airspace-release.ts fetch')))
+      .toBeLessThan(steps(xc).findIndex(step => step.run === 'pnpm operations forecast-xc'));
   });
 
   it('copies a committed build from its own workflow, off the forecast lock', () => {

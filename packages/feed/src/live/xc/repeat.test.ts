@@ -15,6 +15,7 @@ import {
 } from '@av/contracts/xc-file';
 import { xy, type Box } from '@av/pilot';
 import { buildOf, CYCLE, firstHours, HOUR, NO_STORAGE, NOW } from '../../../test/served.ts';
+import { utcDay } from '../../../test/xc.ts';
 import { clockAt } from '../../clock.ts';
 import { valueOf } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
@@ -141,7 +142,7 @@ describe('XC tile run succession prefetching', () => {
 
     const draw = () => {
       requests.beginDraw();
-      const reading = tiles(DEFAULT_OPTS, t0, box, { model: null });
+      const reading = tiles(DEFAULT_OPTS, t0, box, { model: null }, utcDay(t0));
       requests.endDraw();
       return reading;
     };

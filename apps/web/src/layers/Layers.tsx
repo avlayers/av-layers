@@ -13,7 +13,7 @@ import { middle, OPACITY, OVERLAYS, S, type Overlay } from '../core/state.ts';
 import { slider } from '../dom/touch.ts';
 import { viewArea } from '../core/view.ts';
 import { XC_SHAPES, XC_WING_OPTIONS, XC_WINDOWS } from '../core/xc-wings.ts';
-import { layerReading, windArea, xcHour } from '../map/fields.ts';
+import { layerReading, windArea, xcDayAt, xcHour } from '../map/fields.ts';
 import { isTooWide } from '../map/launches.ts';
 import { COLOURS, LAYERS, type Colour } from '../map/layers.ts';
 import { readMap } from '../map/loading.ts';
@@ -46,7 +46,9 @@ function layerLack(id: Colour, isOpen: boolean): Lack | null {
   const ms = msOf(id === 'xc' ? xcHour() : mapHour());
   let item: MapItem = 'wind';
   if (id !== 'speed') item = id === 'top' && S.above ? 'rise' : id;
-  return whyMissing(viewFeed().layerLack(item, ms, box, chosen(), step, id === 'speed' ? S.map.height : undefined));
+  const height = id === 'speed' ? S.map.height : undefined;
+  const day = id === 'xc' && S.xc.window === 'day' ? xcDayAt(xcHour()) : undefined;
+  return whyMissing(viewFeed().layerLack(item, ms, box, chosen(), step, height, day));
 }
 function LayerButton({ id, isOpen, now }: LayerProps) {
   const { name, short = name } = LAYERS[id];

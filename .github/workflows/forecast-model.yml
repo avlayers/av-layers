@@ -208,6 +208,43 @@ jobs:
             output/failure.json
           if-no-files-found: warn
           retention-days: 7
+  # Writes the XC files while the build publishes, so that they are there when it goes live.
+  # forecast-series.yml writes whatever this leaves missing, and prunes.
+  xc:
+    name: XC file ${{ inputs.model }}
+    needs: [prepare, shard]
+    if: needs.prepare.outputs.ready == 'true'
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+    concurrency:
+      group: xc-file-${{ inputs.environment }}-${{ inputs.model }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.prepare.outputs.artifact }}
+          path: output
+      - name: Fetch airspace
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --import tsx scripts/airspace-release.ts fetch --repo "$GITHUB_REPOSITORY" --dest output/airspace
+      - name: Write XC files
+        # A step out of time fails the job, which continue-on-error covers. A job out of time is cancelled instead.
+        timeout-minutes: 20
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: pnpm operations forecast-xc
   build-publish:
     name: Publish ${{ inputs.model }}
     needs: [prepare, shard]

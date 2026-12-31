@@ -26,7 +26,7 @@ import { clamp, minBy, stepped } from '@av/air/math';
 import { feed } from '../core/feed.ts';
 import { stableOrigin } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
-import { closeRelief, hasRouteBelow } from '../core/navigation.ts';
+import { closeRelief, hasRouteBelow, timeOf } from '../core/navigation.ts';
 import { isSamePlace, launchOfTurnpoint } from '../core/placeat.ts';
 import { isSameLine, keepRoute, keptRoute, openRoute, selectTurn, showLine } from '../core/routes.ts';
 import { act, beforeDraw, define, named, positionIn, toast } from '../core/run.ts';
@@ -374,7 +374,8 @@ define({
   'route-glide'() {
     const place = selectedPlace();
     if (!place) return;
-    const { at, t, z } = place;
+    const { at, z } = place;
+    const t = place.t ?? timeOf('route');
     const base = routeLine([at])[0]!;
     const ground = valueOf(reliefOf(S.route.points))?.at(...at) ?? null;
     const h = z === null || ground === null ? UNKNOWN_HEIGHT : Math.max(0, Math.round(z - ground));
@@ -387,7 +388,8 @@ define({
   'route-here'() {
     const place = selectedPlace();
     if (!place) return;
-    const { at, t, z } = place;
+    const { at, z } = place;
+    const t = place.t ?? timeOf('route');
     requestPlace(latLon(at), { t, page: 'windgram', ...(z !== null && { aloft: z }) });
   }
 });

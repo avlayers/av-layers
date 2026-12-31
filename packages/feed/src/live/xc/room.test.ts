@@ -2,6 +2,7 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createForecastRequestScheduler, createPreparationBudget, WindDataCache } from '@av/client';
 import { xy } from '@av/pilot';
+import { utcDay } from '../../../test/xc.ts';
 import { blank } from '../../reading.ts';
 import { hasMissingParts } from '../../retry.ts';
 import { createLiveFeed } from '../index.ts';
@@ -115,16 +116,16 @@ describe('laterXc missing-part recovery', () => {
       loadXc
     });
     try {
-      live.xc(opts, NOW, box, { model: null });
+      live.xc(opts, NOW, box, { model: null }, utcDay(NOW));
       await vi.waitFor(() => {
-        expect(live.xc(opts, NOW, box, { model: null })).toEqual(blank('failed'));
+        expect(live.xc(opts, NOW, box, { model: null }, utcDay(NOW))).toEqual(blank('failed'));
       });
       expect(hasMissingParts()).toBe(true);
       /* Calling retry() before XC is mounted again must NOT clear hasMissingParts() */
       live.retry();
       expect(hasMissingParts()).toBe(true);
       /* Mounting XC again retries loadXc and clears hasMissingParts() once resolved */
-      live.xc(opts, NOW, box, { model: null });
+      live.xc(opts, NOW, box, { model: null }, utcDay(NOW));
       await vi.waitFor(() => {
         expect(hasMissingParts()).toBe(false);
       });
@@ -143,7 +144,7 @@ describe('laterXc missing-part recovery', () => {
       loadXc: failForever
     });
     try {
-      live2.xc(opts, NOW, box, { model: null });
+      live2.xc(opts, NOW, box, { model: null }, utcDay(NOW));
       await vi.waitFor(() => {
         expect(hasMissingParts()).toBe(true);
       });

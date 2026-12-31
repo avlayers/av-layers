@@ -14,7 +14,6 @@ import { launchShot } from '../src/share/shot/launch.ts';
 import { routeShot } from '../src/share/shot/route.ts';
 import {
   changed,
-  eachHour,
   feed,
   find,
   go,
@@ -29,7 +28,7 @@ import {
   use,
   withHours
 } from './app.ts';
-import { STORM } from './weather.ts';
+import { calmWeek, STORM } from './weather.ts';
 
 const ELFER = '?site=47.09860,11.32430';
 const elfer = async (): Promise<Spot> => {
@@ -383,7 +382,7 @@ describe('a shared picture', () => {
     expect(launchShot(one, S.t).text).toMatch(
       /^Elfer, Thu 13, 13:00: In limits\. In limits [\d–, ]+\. Limits: wind 25, gusts 32 km\/h\.$/
     );
-    use(eachHour(hour => ({ ...hour, ...STORM })));
+    use(calmWeek(STORM));
     await open('open:elfer', 'glide', 'tap:195912,129480');
     expect(glideShot()!.text).toMatch(/^Elfer, Thu 13, 13:00: No-go, Thunderstorm\. [\d.]+ km, arrival/);
     await open('route', 'route-load:stubai');

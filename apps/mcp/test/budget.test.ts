@@ -145,6 +145,51 @@ describe('Ledger', () => {
     // A fresh object (after eviction) reads the flushed counts back.
     expect(await new Ledger(storage).reserve('a', { ...caps, month: 10 }, 5, day2)).toEqual({ refused: 'month' });
   });
+
+  it('logs once when day or month crosses 50, 80 and 100 % of its cap', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const storage = memory(), ledger = new Ledger(storage);
+      const limits = { month: 100, day: 50, ipShare: 1 };
+      const spend = async (units: number, at: number) => {
+        const held = await ledger.reserve('203.0.113.7', limits, Math.min(units, 10), at) as { hold: string };
+        await ledger.settle('203.0.113.7', units, held.hold, at);
+      };
+      await spend(24, day1);
+      expect(warn).not.toHaveBeenCalled();
+      await spend(1, day1); // day 25/50 (50%)
+      await spend(15, day1); // day 40/50 (80%)
+      await spend(9, day1); // day 49/50 (98%)
+      // Refusal hits 100% of day cap even though settled is 49.
+      expect(await ledger.reserve('203.0.113.7', limits, 5, day1)).toEqual({ refused: 'day' });
+      expect(await ledger.reserve('203.0.113.7', limits, 5, day1)).toEqual({ refused: 'day' });
+      // Next day: day thresholds start fresh; month continues across 50, 80, 100%.
+      await spend(1, day2); // month 50/100 (50%)
+      await spend(30, day2); // day 31/50 (50%), month 80/100 (80%)
+      await spend(20, day2); // day 51/50 (80%, 100%), month 100/100 (100%)
+      expect(warn.mock.calls).toEqual([
+        ['MCP spend threshold', { period: 'day', percent: 50, spent: 25, cap: 50 }],
+        ['MCP spend threshold', { period: 'day', percent: 80, spent: 40, cap: 50 }],
+        ['MCP spend threshold', { period: 'day', percent: 100, spent: 49, cap: 50 }],
+        ['MCP spend threshold', { period: 'month', percent: 50, spent: 50, cap: 100 }],
+        ['MCP spend threshold', { period: 'month', percent: 80, spent: 80, cap: 100 }],
+        ['MCP spend threshold', { period: 'day', percent: 50, spent: 31, cap: 50 }],
+        ['MCP spend threshold', { period: 'month', percent: 100, spent: 100, cap: 100 }],
+        ['MCP spend threshold', { period: 'day', percent: 80, spent: 51, cap: 50 }],
+        ['MCP spend threshold', { period: 'day', percent: 100, spent: 51, cap: 50 }]
+      ]);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('203.0.113.7');
+      // After eviction and reload at 60%, crossing below 80% does not re-log 50%.
+      await ledger.flush();
+      warn.mockClear();
+      const reloaded = new Ledger(storage);
+      const held = await reloaded.reserve('203.0.113.7', { month: 150, day: 100, ipShare: 1 }, 5, day2) as { hold: string };
+      await reloaded.settle('203.0.113.7', 5, held.hold, day2);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
 
 describe('flushSchedule', () => {

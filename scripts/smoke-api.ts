@@ -3,7 +3,7 @@ import { DEFAULT_PROBE_TIMEOUT_MS, healthSchema, MAX_PROVENANCE_BYTES, maxProfil
 import { WIND_FRAME_LIMIT, parseWindFrame, validateOverviewMode } from '@av/contracts/wind-data';
 import { ApiClient, ApiError, InvalidApiResponseError, type ApiClientMetric, type PinnedBuild } from '@av/client';
 import { decodePackedWindChunk } from '@av/records/wind';
-import { PRODUCTS } from '@av/contracts/models';
+import { PRODUCTS, type Environment } from '@av/contracts/models';
 import pRetry from 'p-retry';
 import * as z from 'zod';
 import { readBoundedBody } from '../apps/batch/src/http-body.js';
@@ -364,8 +364,15 @@ export async function verifyPublishedForecast(options: RetryOptions & { baseUrl:
   }
 }
 
+/** `apps/mcp/wrangler.json` routes each environment to its custom domain. */
+const MCP_URLS: Record<Environment, string> = { production: 'https://mcp.windmark.app', staging: 'https://mcp-staging.windmark.app' };
+/** Where the MCP Worker answers. */
+export function mcpOrigin(targetEnv: Environment): string { return MCP_URLS[targetEnv]; }
+
 /** The tools a deployed MCP Worker must list; `apps/mcp/src/server.ts` registers them. */
 const MCP_TOOLS = ['area', 'catalog', 'column', 'compare', 'find', 'point', 'reach', 'resolve', 'route', 'suggest'] as const;
+const MCP_POINT_PROBE = { name: 'point', arguments: { lat: 39, lon: -98, days: 1 } } as const;
+const mcpToolResultSchema = z.object({ isError: z.boolean().optional(), content: z.array(z.object({ text: z.string().optional() })) });
 
 /** One JSON-RPC result from the MCP endpoint, read from a JSON body or the first SSE `data:` line. */
 async function mcpCall(origin: string, method: string, params: Record<string, unknown>, options: { fetchImpl?: typeof fetch; signal?: AbortSignal }): Promise<Record<string, unknown>> {
@@ -382,7 +389,19 @@ async function mcpCall(origin: string, method: string, params: Record<string, un
   return message.data.result;
 }
 
-/** Probe the deployed forecast API and the Pages catalogue through MCP. A spent allowance passes. */
+/** Hourly MCP health probe: /healthz and one point call. A spent allowance fails the check. */
+export async function probeMcp(options: RetryOptions & { origin: string; fetchImpl?: typeof fetch }): Promise<void> {
+  const origin = options.origin.replace(/\/+$/, '');
+  await verifyWorkerReadiness({ url: `${origin}/healthz`, fetchImpl: options.fetchImpl, signal: options.signal, retries: options.retries ?? 2, delayMs: options.delayMs });
+  const result = await mcpCall(origin, 'tools/call', MCP_POINT_PROBE, options);
+  const call = mcpToolResultSchema.parse(result);
+  if (call.isError) {
+    const text = call.content[0]?.text ?? '';
+    throw new Error(text.includes(ALLOWANCE_SPENT) ? `allowance-spent: ${text.slice(0, 200)}` : `point failed: ${text.slice(0, 200)}`);
+  }
+}
+
+/** Probe the deployed forecast API and the Pages catalogue through MCP. A spent allowance passes with a warning. */
 export async function verifyMcpDeployment(options: RetryOptions & { origin: string; expectedDeploymentId: string; fetchImpl?: typeof fetch }): Promise<void> {
   await retryProbe('MCP Worker', async () => {
     const health = await (options.fetchImpl ?? fetch)(new URL('/healthz', options.origin), { cache: 'no-store', signal: probeSignal(options.signal) });
@@ -392,7 +411,7 @@ export async function verifyMcpDeployment(options: RetryOptions & { origin: stri
     const missing = MCP_TOOLS.filter(name => !listed.tools.some(tool => tool.name === name));
     if (missing.length) throw new Error(`tools missing: ${missing.join(', ')}`);
     for (const params of [
-      { name: 'point', arguments: { lat: 39, lon: -98, days: 1 } },
+      MCP_POINT_PROBE,
       { name: 'resolve', arguments: { name: 'Queenstown', country: 'NZ' } },
       // Annecy: launches on record. A run without its launch file still answers.
       { name: 'find', arguments: { lat: 45.9, lon: 6.15, radius_km: 10, days: 1 } },
@@ -400,10 +419,13 @@ export async function verifyMcpDeployment(options: RetryOptions & { origin: stri
       { name: 'reach', arguments: { lat: 39, lon: -98, model: 'gfs' } }
     ]) {
       const result = await mcpCall(options.origin, 'tools/call', params, options);
-      const call = z.object({ isError: z.boolean().optional(), content: z.array(z.object({ text: z.string().optional() })) }).parse(result);
+      const call = mcpToolResultSchema.parse(result);
       if (call.isError) {
         const text = call.content[0]?.text ?? '';
-        if (text.includes(ALLOWANCE_SPENT)) return;
+        if (text.includes(ALLOWANCE_SPENT)) {
+          console.warn(`Deployment warning: MCP ${params.name} refused (${text.slice(0, 200)})`);
+          return;
+        }
         throw new Error(`${params.name} failed: ${text.slice(0, 200)}`);
       }
       if (params.name === 'resolve') {

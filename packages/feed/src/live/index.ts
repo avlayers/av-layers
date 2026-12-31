@@ -131,9 +131,9 @@ function peekMap(
 ):
   | ReturnType<Feed['field'] | Feed['wind'] | Feed['lines'] | Feed['airspace']>
   | ReturnType<TileReaders['maps']['xcLack']> {
-  const [what, ms, view, choice, step = 0, height = SURFACE] = args;
+  const [what, ms, view, choice, step = 0, height = SURFACE, day] = args;
   if (what === 'airspace') return r.airspaceOver(view);
-  if (what === 'xc') return r.maps.xcLack(ms, view, choice);
+  if (what === 'xc') return r.maps.xcLack(ms, view, choice, day);
   if (what === 'wind') return r.maps.wind(height, ms, view, choice, step);
   if (what === 'meeting' || what === 'pressure') return r.maps.lines(what, ms, view, choice);
   return r.maps.field(what, ms, view, choice, step);
@@ -151,7 +151,7 @@ function mapReaders(
 ): Pick<LiveFeed, 'field' | 'xc' | 'xcRoutes' | 'wind' | 'winds' | 'lines' | 'airspace' | 'layerLack'> {
   return {
     field: (id, ms, view, choice, step) => readers()?.maps.field(id, ms, view, choice, step) ?? LOADING,
-    xc: (options, ms, view, choice) => fromXc(readXc(), r => r.xc(options, ms, view, choice)),
+    xc: (options, ms, view, choice, day) => fromXc(readXc(), r => r.xc(options, ms, view, choice, day)),
     xcRoutes: (...args) => (isOnline() ? fromXc(readXc(), r => r.xcRoutes(...args)) : blank('offline')),
     wind: (height, ms, view, choice, step) => readers()?.maps.wind(height, ms, view, choice, step) ?? LOADING,
     winds: (ms, view, choice) => readers()?.maps.winds(ms, view, choice) ?? LOADING,

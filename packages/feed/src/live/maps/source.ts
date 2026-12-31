@@ -83,13 +83,14 @@ async function loadAnswer<T>(
 
 export function createMapSource(options: MapSourceOptions) {
   const { api, requests, runs, clockOf, source } = options;
-  const { frameAt, viewAt } = createFrameResolver({ runs, clockOf });
+  const { frameAt, viewAt, dayViewAt } = createFrameResolver({ runs, clockOf });
   return {
     api,
     frameAt,
     /** The hour of the day at a place. */
     hourOf: (place: LatLon, ms: number): number => hourOfDay(clockOf(place), ms),
     viewAt,
+    dayViewAt,
     /** The answer for a view. While it is loading, the answer of a neighbouring view is used. */
     read<T>(request: MapRequest<T>): Reading<T> {
       const { kind, frame, what = '', view, max, repeat } = request;

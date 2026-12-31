@@ -28,8 +28,8 @@ import {
   snapped,
   xcSpot
 } from './commands.ts';
-import { selectedPlace, reasonAt, routeNow, wingNow } from './flight.ts';
 import { isSurfaceDark } from '../paint/look.ts';
+import { selectedPlace, reasonAt, routeNow, timeAt, turnTime, wingNow } from './flight.ts';
 import { ride } from './wing.ts';
 
 /** Distance on the screen, px. */
@@ -224,8 +224,8 @@ tool('route', {
               on: selected === i
             } as const;
             if (!i) return { ...base, art: iconSvg('glide', 'sm'), name: 'Start' };
-            const time = flown?.times[i];
-            const t = time === undefined ? '' : clock(time);
+            const time = flown ? turnTime(flown, i) : null;
+            const t = time === null ? '' : clock(time);
             const isLast = i === last;
             return {
               ...base,
@@ -267,7 +267,9 @@ tool('route', {
         }
       ];
     }
-    const wMark = wing ? [wingMark({ at: wing.at, label: clock(wing.t), act: 'route-pick:' }, clock(wing.t))] : [];
+    const wt = flown && S.route.along !== null ? timeAt(flown, S.route.along) : null;
+    const wLabel = wt === null ? '–' : clock(wt);
+    const wMark = wing ? [wingMark({ at: wing.at, label: wLabel, act: 'route-pick:' }, wLabel)] : [];
     return [...turns, ...mids, ...bad, ...wMark];
   }
 });
