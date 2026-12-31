@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Hour } from '@av/sky';
+import type { Hour } from '@av/air';
 import { blow, GROUND, inWords, noon, QUIET } from '../../test/noon.ts';
 import { eastOf, GOAL, mapFrom, X } from '../../test/plain.ts';
 import { ground, KREUZJOCH, sea, square, zoneOn } from '../../test/zones.ts';

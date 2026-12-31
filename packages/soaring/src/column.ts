@@ -31,6 +31,9 @@ const {
 const BRIDGE_BOUND = -1;
 /** Bridge spans per donor: the blend curves through the taper, so straight knot spans stay within ~1% of the donor spread. */
 const BRIDGE_SPANS = 10;
+/** Solver limit exercised by reconstructed-profile.test.ts. Forecasts request a shorter bridge via TERRAIN_COLUMN_PARAMETERS. */
+const MAX_BRIDGE_M = 1500;
+const DONOR_WEIGHT_TOLERANCE = 1e-12;
 /** Profile knots one donor adds: its levels, ground, bound, the bridge's interior knots and one spare. */
 export const reconstructedKnotsPerDonor = (maxLevels: number): number => maxLevels + 2 + BRIDGE_SPANS;
 function bridgeTaper(height: number, ground: number, bridgeM: number): number {
@@ -366,7 +369,7 @@ export class ReconstructedProfileWorkspace {
     this.#surfaceGroundEnvironment = NaN;
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(count) || count < 1 || count > 4 ||
         offset + count > slots.length || offset + count > weights.length || !Number.isFinite(terrainM) ||
-        !Number.isFinite(bridgeM) || bridgeM < 0 || bridgeM > 1500) return false;
+        !Number.isFinite(bridgeM) || bridgeM < 0 || bridgeM > MAX_BRIDGE_M) return false;
     let top = Infinity, h0 = 0, weightSum = 0;
     for (let i = 0; i < count; i++) {
       const slot = slots[offset + i]!, weight = weights[offset + i]!, n = this.#counts[slot] ?? 0;
@@ -380,7 +383,7 @@ export class ReconstructedProfileWorkspace {
       maximumDepth = Math.max(maximumDepth, this.#grounds[slots[offset + i]!]! - terrainM);
     }
     this.#maximumBelowGroundDepth = maximumDepth;
-    if (Math.abs(weightSum - 1) > 1e-12 || terrainM >= top) {
+    if (Math.abs(weightSum - 1) > DONOR_WEIGHT_TOLERANCE || terrainM >= top) {
       this.#failure = 'unsupportedHeight';
       return false;
     }

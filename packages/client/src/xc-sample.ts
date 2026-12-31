@@ -1,4 +1,5 @@
 /** XC distance at a point on a decoded tile. Callers choose a frame or their own day window. */
+import { HOUR_MS } from '@av/contracts/time';
 import { normalizeLon, withinGeographicBounds } from '@av/contracts/geometry';
 import { XC_MIN_KM, type XcShapeMode } from '@av/contracts/layers';
 import { solarDayIndex, solarDayWindow } from '@av/contracts/xc-day';
@@ -9,7 +10,9 @@ import {
 import { solarPosition } from '@av/solar';
 import type { PinnedBuild } from './client-types.ts';
 
-const HOUR_MS = 3_600_000;
+// One daylight hazard suffices on a short or coarsely sampled day.
+const SUSTAINED_HAZARD_FRAMES = 2, SHORT_DAY_FRAMES = 2, COARSE_STEP_MS = 3 * HOUR_MS;
+const NIGHT = -1, UNAVAILABLE = -2, HAZARD = -3;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const spanLon = (w: number, e: number) => e >= w ? e - w : 360 - w + e;
 
@@ -145,9 +148,9 @@ function sampleHourKm(
   ty: number
 ): number {
   const nf = frameFlags[aOff + near]!;
-  if ((nf & XC_FRAME_DAYLIGHT) === 0) return -1;
-  if (nf & XC_FRAME_UNAVAILABLE) return -2;
-  if (nf & XC_FRAME_HAZARD) return -3;
+  if ((nf & XC_FRAME_DAYLIGHT) === 0) return NIGHT;
+  if (nf & XC_FRAME_UNAVAILABLE) return UNAVAILABLE;
+  if (nf & XC_FRAME_HAZARD) return HAZARD;
   let wSum = 0, wTot = 0;
   for (let k = 0; k < 4; k++) {
     const w = (k & 1 ? tx : 1 - tx) * (k & 2 ? ty : 1 - ty);
@@ -161,7 +164,7 @@ function sampleHourKm(
       wSum += w * decodeXcKm(codes[aOff + ci]!);
     }
   }
-  return wTot <= 0 ? -2 : wSum / wTot;
+  return wTot <= 0 ? UNAVAILABLE : wSum / wTot;
 }
 
 /** The returned scratch record belongs to this tile until its next sample. */
@@ -199,15 +202,16 @@ export function sampleXc(
     let validCnt = 0, hazCnt = 0, unavCnt = 0, bestKm = -1, bestAIdx = -1, stepMs = Infinity, prevMs = NaN;
     for (let k = 0; k < dayIdx.length; k++) {
       const aIdx = dayIdx[k]!, v = sampleHourKm(cellFlags, frameFlags, codes, aIdx * cells, near, c0, c1, r0Off, r1Off, tx, ty);
-      if (v === -1) continue;
+      if (v === NIGHT) continue;
       const ms = validMs[aIdx]!;
       if (ms > prevMs) stepMs = Math.min(stepMs, ms - prevMs);
       prevMs = ms;
-      if (v === -3) hazCnt++;
-      else if (v === -2) unavCnt++;
+      if (v === HAZARD) hazCnt++;
+      else if (v === UNAVAILABLE) unavCnt++;
       else { validCnt++; if (v > bestKm) { bestKm = v; bestAIdx = aIdx; } }
     }
-    if (bestKm < XC_MIN_KM && (hazCnt >= 2 || (hazCnt > 0 && (validCnt + hazCnt + unavCnt <= 2 || stepMs >= 10_800_000)))) {
+    const sparse = validCnt + hazCnt + unavCnt <= SHORT_DAY_FRAMES || stepMs >= COARSE_STEP_MS;
+    if (bestKm < XC_MIN_KM && (hazCnt >= SUSTAINED_HAZARD_FRAMES || (hazCnt > 0 && sparse))) {
       return result(out, 'hazard');
     }
     if (unavCnt > 0 && (bestKm < XC_MIN_KM || unavCnt >= validCnt)) return result(out, 'unavailable');
@@ -223,10 +227,10 @@ export function sampleXc(
   const aIdx = time;
   if (aIdx < 0) { out.night = true; return result(out, 'valid'); }
   const v = sampleHourKm(cellFlags, frameFlags, codes, aIdx * cells, near, c0, c1, r0Off, r1Off, tx, ty);
-  out.night = v === -1;
+  out.night = v === NIGHT;
   if (v >= 0) {
     out.km = v;
     if (dirPlane) out.bearingDeg = decodeXcBearing(dirPlane[aIdx * cells + near]!);
   }
-  return result(out, v === -2 ? 'unavailable' : v === -3 ? 'hazard' : 'valid');
+  return result(out, v === UNAVAILABLE ? 'unavailable' : v === HAZARD ? 'hazard' : 'valid');
 }

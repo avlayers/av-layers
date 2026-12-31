@@ -1,8 +1,7 @@
 /** Daylight: dawn, dusk and night, and the shade of thick cloud. */
 import { solarPosition } from '@av/solar';
-import { clamp, HOUR_MS, mix, smoothstep } from '../../math.ts';
-import type { Air } from '../../read/index.ts';
-import { isStormy } from '../../rules.ts';
+import { clamp, HOUR_MS, mix, smoothstep } from '@av/air/math';
+import { isStormy, type Air } from '@av/air';
 import { gradient, rect, type Stop } from '../../svg.ts';
 import type { Paper } from './paper.ts';
 

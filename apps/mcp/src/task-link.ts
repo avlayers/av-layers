@@ -1,3 +1,4 @@
+import { KPH_PER_MPS } from '@av/contracts/units';
 import type { PinnedBuild } from '@av/client';
 import { appendRouteParams, parseLinkedUnits, routeParams } from '@av/client/route/link';
 import { cumulativeM, decodeRoute, encodeRoute, type Turnpoint } from '@av/client/route/model';
@@ -5,7 +6,7 @@ import { scoreRoute } from '@av/client/route/score';
 import type { ModelId } from '@av/contracts/publication';
 import { isXcPolar, XC_POLARS, type XcPolarId } from '@av/contracts/layers';
 import { decodeLine, encodePoints } from '@av/pilot';
-import { encodeSchedule, readSchedule } from '@av/versions/schedule';
+import { scheduleKmh, encodeSchedule, readSchedule } from '@av/versions/schedule';
 import { MODEL_IDS } from '@av/contracts/models';
 import { iso, mapLink, TIMESTAMP, type Selection } from './plan.ts';
 import { AskError, type Options } from './runs.ts';
@@ -60,8 +61,8 @@ export function driverLink(appUrl: string, build: PinnedBuild) {
     if (!routeLegSpeeds || !isXcPolar(polar)) return;
     const { model, cycle, buildId } = build.manifest;
     params.set('routeSchedule', encodeSchedule({ model, cycle: Date.parse(cycle), buildId, polar,
-      startMs: Date.parse(routeAt), speed: routeSpeed / 3.6, launchDwellS: routeLaunchDwellS ?? 0,
-      legSpeeds: routeLegSpeeds.map(kmh => kmh / 3.6) }));
+      startMs: Date.parse(routeAt), speed: routeSpeed / KPH_PER_MPS, launchDwellS: routeLaunchDwellS ?? 0,
+      legSpeeds: routeLegSpeeds.map(kmh => kmh / KPH_PER_MPS) }));
   }
   for (const key of ['run', 'routeLegs', 'routeDwell', 'routeFit', 'xcWing']) params.delete(key);
   url.pathname = '/v2/';
@@ -115,12 +116,11 @@ export function taskInput(args: Task, origin: string) {
     || (schedule && (args.start || run || model !== link?.model))) {
     throw new AskError('A changed or unpinned task needs speed_kmh and speed_basis for a fresh calculation');
   }
-  const kmh = (mps: number) => Math.round(mps * 360) / 100;
-  const speed_kmh = schedule ? kmh(schedule.speed) : args.speed_kmh ?? link?.routeSpeed ?? undefined;
+  const speed_kmh = schedule ? scheduleKmh(schedule.speed) : args.speed_kmh ?? link?.routeSpeed ?? undefined;
   const speed_basis = args.speed_basis ?? (schedule || link?.routeSpeedMode === 'ground' ? 'ground' : 'still_air');
   if (!speed_kmh && !args.fixed_hour) throw new AskError('Give speed_kmh and speed_basis');
   return { start, points, speed_kmh, speed_basis, model, run, units: args.units ? { ...link?.units, ...args.units } : link?.units,
     schedule, routeControlled: link?.routeControlled, wing: changed ? undefined : link?.wing,
-    legSpeeds: changed ? undefined : schedule?.legSpeeds.map(kmh) ?? link?.routeLegSpeeds ?? undefined,
+    legSpeeds: changed ? undefined : schedule?.legSpeeds.map(scheduleKmh) ?? link?.routeLegSpeeds ?? undefined,
     dwellS: changed ? undefined : schedule?.launchDwellS || link?.routeLaunchDwellS || undefined };
 }

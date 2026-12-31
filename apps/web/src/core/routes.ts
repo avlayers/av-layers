@@ -1,6 +1,7 @@
 /** Lines of routes, XC schedule validity, and the saved ones. */
 import type { Run } from '@av/feed';
 import type { Pos } from '@av/pilot';
+import { MINUTE_MS } from '@av/air/math';
 import { openPane } from './navigation.ts';
 import { assign, S, type RouteState, type SavedRoute } from './state.ts';
 
@@ -44,7 +45,7 @@ export function activeSchedule(
     overGround &&
     legSpeeds?.length === points.length - 1 &&
     at !== null &&
-    Math.abs(startMs - at) < 60_000 &&
+    Math.abs(startMs - at) < MINUTE_MS &&
     polar &&
     o?.buildId &&
     run?.buildId === o.buildId &&
@@ -90,7 +91,10 @@ export function keepRoute(points: readonly Pos[], name: string): void {
 
 /** The map shows the whole line. */
 export const showLine = (): void => {
-  S.extent = S.route.points.length ? { points: () => S.route.points, pad: 44, max: 7 } : null;
+  /* a start alone keeps the scale, so the goal is in reach */
+  S.extent = S.route.points.length
+    ? { points: () => S.route.points, pad: 44, max: S.route.points[1] ? 7 : S.map.k }
+    : null;
 };
 
 /** Selects a turnpoint, or nothing. */

@@ -1,6 +1,6 @@
 /** The call: whether a pilot can launch at a place in an hour, or fly over it. Map, pages, lists and shared pictures all use it. */
-import { NO_DATA, windAt } from '@av/sky';
-import { minBy } from '@av/sky/math';
+import { NO_DATA, windAt } from '@av/air';
+import { minBy } from '@av/air/math';
 import type { AirAt, Facts, Spot } from '../facts.ts';
 import type { Limits } from '../limits.ts';
 import { airChecks, launchChecks, type Around, type Check, type CheckId, type InAir } from './checks.ts';

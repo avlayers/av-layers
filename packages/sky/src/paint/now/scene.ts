@@ -1,13 +1,21 @@
 /** One hour at one place: what every part of the picture is drawn from. */
 import { solarPosition } from '@av/solar';
 import { liftStep, type DrawnSize } from '@av/tokens';
-import { NO_GUSTS, type Place } from '../../hour.ts';
-import { by, clamp, type Wind } from '../../math.ts';
-import { windAt, type Air, type Lift } from '../../read/index.ts';
-import { isCeiling, isStormy, RULES } from '../../rules.ts';
+import {
+  isCeiling,
+  isStormy,
+  NO_GUSTS,
+  RULES,
+  sideOf,
+  windAt,
+  type Air,
+  type Lift,
+  type Place,
+  type Side,
+  type Strain
+} from '@av/air';
+import { by, clamp, type Wind } from '@av/air/math';
 import { plate, plateWidth, ROOM } from '../../shapes/index.ts';
-import { sideOf, type Side } from '../../slope.ts';
-import type { Strain } from '../../strain.ts';
 import { group, widthOf, words, type Data } from '../../svg.ts';
 import { isTall, nowGeo, type NowGeo } from './geo.ts';
 
@@ -50,11 +58,13 @@ export interface Light {
   /** For the stylesheet: the colours of the sky, and the dark look for everything on it. */
   readonly look: Data;
 }
+/** Sky colours follow sun elevation. The daylight verdict uses civil twilight in @av/pilot. */
+const LIGHT_DEG = { nightBelow: -5, dayFrom: 7 } as const;
 export function lightOf({ storm: level, hour }: Air, { lat, lon }: Place): Light {
   const sun = solarPosition(lat, lon, hour.at).elevationDeg;
   const storm = isStormy(level);
-  const light = sun < 7 ? 'dusk' : 'day';
-  const dark = sun < -5 ? 'night' : storm && 'storm';
+  const light = sun < LIGHT_DEG.dayFrom ? 'dusk' : 'day';
+  const dark = sun < LIGHT_DEG.nightBelow ? 'night' : storm && 'storm';
   return { storm, dark: !!dark, look: { light: dark || light, look: !!dark && 'dark' } };
 }
 /** Cloud in the picture, m above the sea. */
@@ -80,12 +90,14 @@ export interface Scene extends Light {
   readonly wind: LaunchWind;
 }
 
+/** Omit the second number for a small gust spread, m/s. */
+const GUST_SPREAD_MPS = 0.7;
 export function launchWindOf({ hour }: Air, place: Place, { launchWind, speed, speedUnit }: NowFrame): LaunchWind {
   const own = launchWind ?? (hour.u === null || hour.v === null ? null : windAt(hour, place.launch));
   const strength = own?.speed ?? 0;
   const given = launchWind ? launchWind.gust : hour.gust;
   const speedText = speed(strength);
-  const gustsOf = (gust: number) => (gust - strength < 0.7 ? '' : speed(gust));
+  const gustsOf = (gust: number) => (gust - strength < GUST_SPREAD_MPS ? '' : speed(gust));
   const gusts = given === null ? NO_GUSTS : gustsOf(Math.max(given, strength));
   const gustText = [gusts, speedUnit].filter(Boolean).join(' ');
   return {

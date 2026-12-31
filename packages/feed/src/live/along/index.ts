@@ -1,8 +1,8 @@
 /** Forecast along a route: full profiles at up to ten points, and the surface weather of every grid cell on the current day. */
 import { distance, latLon, lengthOf, stopsOn, xNear, type LatLon, type Pos } from '@av/pilot';
-import type { Hour } from '@av/sky';
-import { Cache } from '@av/sky/cache';
-import { minBy } from '@av/sky/math';
+import type { Hour } from '@av/air';
+import { Cache } from '@av/air/cache';
+import { minBy } from '@av/air/math';
 import { midnightOf, type Clock } from '../../clock.ts';
 import type { Along, Choice } from '../../feed.ts';
 import { blank, lackOf, LOADING, ready, valueOf, worstLack, type Reading } from '../../reading.ts';

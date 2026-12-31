@@ -1,4 +1,5 @@
 /** Fog, the freezing level, and precipitation. */
+import { MELTING_LAYER } from '@av/contracts/weather';
 import { liquidRh, pressureAt, wetBulb } from '../air.ts';
 import type { Hour, Level } from '../hour.ts';
 import { isCeiling, isWet, RULES as R } from '../rules.ts';
@@ -64,14 +65,14 @@ export function freezingHeight(all: readonly Level[], ground: number): number | 
   const levels = measured(all).map(({ z, temp }) => [z, temp] as const);
   return lastFall(levels, 0) ?? (levels.length && levels[0][1] <= 0 ? ground : null);
 }
-/** Temperatures for freezing and melting, °C; the greatest height of the cold air and the least depth of the warm air above it, m. */
-const WARM_NOSE = { cold: -0.5, warm: 0.5, floor: 1500, reach: 3500 };
+/** Only cold air below this height AGL can start the search for a melting layer. */
+const COLD_FLOOR_MAX_AGL_M = 1500;
 /** Whether there is a warm layer above freezing ground. */
 export function warmNoseOf(all: readonly Level[], ground: number): Band | null {
   const levels = measured(all);
-  const floor = levels.find(({ temp, z }) => temp <= WARM_NOSE.cold && z < ground + WARM_NOSE.floor);
+  const floor = levels.find(({ temp, z }) => temp <= MELTING_LAYER.coldC && z < ground + COLD_FLOOR_MAX_AGL_M);
   const isWarm = ({ temp, z }: Measured, from: number): boolean =>
-    z > from && z <= from + WARM_NOSE.reach && temp > WARM_NOSE.warm;
+    z > from && z <= from + MELTING_LAYER.reachM && temp > MELTING_LAYER.warmC;
   const warm = floor ? levels.filter(level => isWarm(level, floor.z)) : [];
   if (!warm.length) return null;
   return { lo: warm[0].z, hi: warm.at(-1)!.z, value: Math.max(...warm.map(({ temp }) => temp)) };

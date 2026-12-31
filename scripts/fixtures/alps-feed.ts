@@ -8,7 +8,7 @@ import { terrariumHeights } from '@av/client/terrain';
 import { valueOf, type Reading, type Week } from '@av/feed';
 import { createLiveFeed, type LiveFeed } from '@av/feed/live';
 import { isBare, xy, type Box, type LatLon, type Spot } from '@av/pilot';
-import type { Hour } from '@av/sky';
+import type { Hour } from '@av/air';
 import { AIRSPACE_RELEASE, landAnswer } from './alps-land.js';
 import { prepareAlpsData, type Changes } from './alps.js';
 

@@ -4,19 +4,7 @@ import { readServed } from '../../test/served.ts';
 import { EXAMPLES, raw } from '../../test/skies.ts';
 import type { Feature } from '../day/index.ts';
 import type { Hour } from '../hour.ts';
-import {
-  featuresAt,
-  probe,
-  read,
-  readDay,
-  topicOf,
-  windAt,
-  WORDS,
-  type Day,
-  type Found,
-  type Kind,
-  type Topic
-} from '../index.ts';
+import { featuresAt, probe, read, readDay, windAt, type Day, type Kind } from '../index.ts';
 
 const example = (id: string): Day => readDay(EXAMPLES.find(one => one.id === id)!.hours);
 const edge = (id: keyof typeof EDGES): Day => readDay(EDGES[id][1]);
@@ -127,20 +115,20 @@ const CLOSED: Partial<Hour> = {
   cover: { all: 1, low: 1, mid: 0, high: 0 },
   levels: airWith([[1500, 1900]])
 };
-/** The topics at a position, most important first. */
-const topicsAt = (day: Day, at: number, z: number): readonly Topic[] => featuresAt(day, at, z).map(topicOf);
+/** The features at a position, most important first. */
+const kindsAt = (day: Day, at: number, z: number): readonly Kind[] => featuresAt(day, at, z).map(({ kind }) => kind);
 it('a position has the cloud at its height and hour, and none below, above or beside it', () => {
   const layer = readDay([hour(12, CLOSED), hour(13, { ...CLOSED, cover: { all: 0, low: 0, mid: 0, high: 0 } })]);
-  expect([1300, 1700, 2200].map(z => topicsAt(layer, 12, z).includes('deck'))).toEqual([false, true, false]);
-  expect([12.5, 12.6].map(at => topicsAt(layer, at, 1700).includes('deck'))).toEqual([true, false]);
+  expect([1300, 1700, 2200].map(z => kindsAt(layer, 12, z).includes('deck'))).toEqual([false, true, false]);
+  expect([12.5, 12.6].map(at => kindsAt(layer, at, 1700).includes('deck'))).toEqual([true, false]);
   const stormy = readDay([hour(16, { storm: 2, lift: TOWER })]);
-  expect([1500, 3000].map(z => topicsAt(stormy, 16, z)[0])).toEqual(['lift', 'storm']);
+  expect([1500, 3000].map(z => kindsAt(stormy, 16, z)[0])).toEqual(['lift', 'storm']);
 });
 it('a position on a front, in a breeze or in a gust front names it, although thermals or rain are there too', () => {
-  const near = (id: string, kind: Kind): readonly Topic[] => {
+  const near = (id: string, kind: Kind): readonly Kind[] => {
     const day = readDay(EXAMPLES.find(one => one.id === id)!.hours);
     const { hours, lo, hi } = day.features.find(feature => feature.kind === kind)!;
-    return topicsAt(day, hours[0]!, (lo[0]! + hi[0]!) / 2).slice(0, 2);
+    return kindsAt(day, hours[0]!, (lo[0]! + hi[0]!) / 2).slice(0, 2);
   };
   expect(near('cold-front', 'front')).toContain('front');
   expect(near('sea-breeze', 'breeze')[0]).toBe('breeze');
@@ -150,21 +138,6 @@ it('a storm starts at its cloud, at the rain, or at an assumed height', () => {
   expect(lowest({ lift: TOWER })).toBe(2300);
   expect(lowest({ ...CLOSED, rain: 2 })).toBeCloseTo(1500, -2);
   expect(lowest({ lift: NO_LIFT })).toBe(2100);
-});
-it('every topic has a name and an explanation', () => {
-  const days = [...EXAMPLES.map(({ hours }) => hours), ...Object.values(EDGES).map(([, hours]) => hours)];
-  const topics = new Set(
-    days.flatMap(hours =>
-      readDay(hours).features.flatMap(({ kind, layers }) => layers.map(layer => topicOf({ kind, layer } as Found)))
-    )
-  );
-  expect(topics.size).toBeGreaterThan(18);
-  for (const topic of topics) {
-    const { name, see, means, how } = WORDS[topic];
-    expect([name, see, means, how].map(Boolean), topic).toEqual([true, true, true, true]);
-    /* these are shown without `fill` */
-    expect(name + means, topic).not.toContain('{');
-  }
 });
 it('two inversions in one hour keep their own strengths', () => {
   /* 0.7° warmer at 1600 m than at 1500 m, and 5° warmer at 3150 m than at 3000 m */

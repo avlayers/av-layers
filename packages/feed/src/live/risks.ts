@@ -1,7 +1,7 @@
 /** The warnings of the forecast: thunderstorms and showers nearby, gusts and strong wind above. A single column of air does not show them. */
 import { assessHour, type CautionId, type HazardId, type HourAssessment, type PinnedBuild } from '@av/client';
-import type { Hour, Risks } from '@av/sky';
-import { STAR_GUST_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring';
+import type { Hour, Risks } from '@av/air';
+import { MAX_STARS, RAIN_HAZARD_MM_H, STAR_GUST_ANCHORS } from '@av/soaring/parameters';
 import type { Pair } from './frames.ts';
 
 /** Greatest star rating of a day whose storm energy is the limit. */
@@ -31,7 +31,7 @@ const CAUTIONS: Readonly<Record<CautionId, Warning>> = {
  * place are interpolated between cells.
  */
 function warningsOf({ hazards, cautions = [], advisories, rain, gust }: HourAssessment): readonly Warning[] {
-  const isRainHere = rain.state === 'value' && rain.mmPerHour >= STAR_RATING_PARAMETERS.rainHazardMmPerHour;
+  const isRainHere = rain.state === 'value' && rain.mmPerHour >= RAIN_HAZARD_MM_H;
   const isGustHere = gust.state === 'value' && gust.kmh >= STRONG_GUST;
   return [
     ...hazards.filter(({ id }) => id !== 'rain' || !isRainHere).map(({ id }) => HAZARDS[id]),
@@ -51,7 +51,7 @@ function risksOf(assessment: HourAssessment): Risks | null {
     factor !== null && factor !== 'hazard-data-missing' && hazardInputs !== 'missing' && !boundaryIncomplete;
   return {
     storm: levelOf('storm') || (isComplete ? 0 : null),
-    grows: advisories.includes('unstable') || (advisories.includes('storm-risk') && (stars ?? 5) <= LIMITED),
+    grows: advisories.includes('unstable') || (advisories.includes('storm-risk') && (stars ?? MAX_STARS) <= LIMITED),
     showers: levelOf('showers'),
     gust: levelOf('gust'),
     wind: levelOf('wind') || (missing.includes('wind-profile') ? null : 0),

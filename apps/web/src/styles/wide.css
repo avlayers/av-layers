@@ -46,6 +46,7 @@
     gap: var(--wm-space-2xs);
   }
   .wide > main {
+    container: sea / inline-size;
     position: relative;
     grid-area: 1 / 2;
     pointer-events: none;
@@ -162,6 +163,12 @@
     height: auto;
     background: none;
     color: inherit;
+  }
+  /* the map beside the list and a pane has no room for them */
+  @container sea (max-width: 889px) {
+    .app:not([data-words]) .wide .fab[data-from] .word {
+      display: none;
+    }
   }
   /* below the buttons, which have no room between them on a narrow map */
   .wide main > :is(.wind-altitude, .signal) {

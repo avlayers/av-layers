@@ -1,3 +1,4 @@
+import { WEATHER_DISPLAY } from './weather.js';
 import { CELL_BYTES } from './format.js';
 import { getBit } from './bits.js';
 import type { CoverageMask } from './coverage.js';
@@ -21,7 +22,7 @@ export const LIFT_COLORS = ['#55184d','#b93b88','#8f7fac','#62cbff','#0168ff','#
 export const LIFT_STEP_RENDER_STYLE = 'terrain-msl-step-v1' as const;
 /** @internal Historical linear palette identifier for retained legend fixtures. */
 export const LIFT_RENDER_STYLE = 'terrain-msl-linear-rgb-v1' as const;
-export const RAIN_EDGES = [0.1,0.5,1,2,5,10,20,50] as const;
+export const RAIN_EDGES = [WEATHER_DISPLAY.rainMinMmH,0.5,1,2,5,10,20,50] as const;
 const RAIN_COLORS = ['#b9e5ff','#66b3ff','#2d78d2','#36a657','#f0dc43','#f09b32','#dc493c','#963f9c'] as const;
 export const PALETTE_INTERPOLATIONS = ['step', 'linear-rgb'] as const;
 export type PaletteInterpolation = typeof PALETTE_INTERPOLATIONS[number];
@@ -37,7 +38,7 @@ type PaletteId = (typeof PALETTE_IDS)[number];
 const PALETTE_ID_SET: ReadonlySet<string> = /* @__PURE__ */ new Set(PALETTE_IDS);
 export const PALETTES = {
   lift: { id: 'lift', edges: LIFT_EDGES, colors: LIFT_COLORS, units: 'm', noLiftColor: '#00000000', interpolation: 'step' },
-  rain: { id: 'rain', edges: RAIN_EDGES, colors: RAIN_COLORS, units: 'mm/h', transparentBelow: 0.1, provisional: true },
+  rain: { id: 'rain', edges: RAIN_EDGES, colors: RAIN_COLORS, units: 'mm/h', transparentBelow: RAIN_EDGES[0], provisional: true },
   cloud: { id: 'cloud', edges: CLOUD_EDGES, colors: CLOUD_COLORS, units: '%', transparentBelow: 10, provisional: true }
 } as const satisfies Record<PaletteId, { id: string; edges: readonly number[]; colors: readonly string[]; units: string } & Record<string, unknown>>;
 
@@ -140,8 +141,11 @@ export const CONVERGENCE_LAYER_IDS = ['bl-convergence', 'bl-terrain-w', 'bl-wind
 export const CONVERGENCE_SWATCH_TOP = 1.46, CONVERGENCE_SWATCH_NEUTRAL = 0.1;
 /** Grids coarser than this resolve only large-scale ascent, so they draw no lines. */
 export const CONVERGENCE_LINE_MAX_SPACING_M = 12_000;
+// Display breakpoints from 76a9d8886. Grid-dependent shading is independent of wave filtering.
+const CONVERGENCE_FINE_SPACING_M = 4500;
+const MEDIUM_SWATCH_MPS = 0.5, COARSE_SWATCH_MPS = 0.2;
 /** The swatch's top in m/s on a grid of `spacingM` metres: what a line at that resolution reaches. */
-export const convergenceTopMps = (spacingM: number): number => spacingM <= 4500 ? CONVERGENCE_SWATCH_TOP : spacingM <= CONVERGENCE_LINE_MAX_SPACING_M ? 0.5 : 0.2;
+export const convergenceTopMps = (spacingM: number): number => spacingM <= CONVERGENCE_FINE_SPACING_M ? CONVERGENCE_SWATCH_TOP : spacingM <= CONVERGENCE_LINE_MAX_SPACING_M ? MEDIUM_SWATCH_MPS : COARSE_SWATCH_MPS;
 /** m/s of `bl-convergence` per swatch unit on a grid of `spacingM` metres: the swatch and its lines scale to what a line there reaches. */
 export const convergenceScale = (spacingM: number): number => convergenceTopMps(spacingM) / CONVERGENCE_SWATCH_TOP;
 /** `bl-convergence` levels, in swatch units (`convergenceScale`), traced as Convergence lines: thin, then bold. */

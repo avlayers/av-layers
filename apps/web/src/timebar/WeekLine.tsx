@@ -1,5 +1,5 @@
 /** The time bar of a wide screen: all seven days in one row. */
-import { clamp, f } from '@av/sky/math';
+import { clamp, f } from '@av/air/math';
 import { asSlider, drawing, path, placed, rect, widthOf, words } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch, Svg } from '@av/ui';

@@ -5,6 +5,7 @@
  * - `0` HTTP requests when scrubbing hours or switching `Open / Triangle`, `From hour / Day peak`, or `Club / Sport / Comp / HG`.
  */
 import type { ImageSource, Map as MapLibreMap } from 'maplibre-gl';
+import { UTC_DAY_MAX_LONGITUDE_DEG } from './xc-settings';
 import { computed, effect, untracked, type ReadonlySignal } from '@preact/signals';
 import {
   ApiError, formatZoneTime, isUtcZone, localMs, zoneDateKey,
@@ -174,7 +175,7 @@ export function installXcField(options: XcFieldOptions): () => void {
     const rawMs = Number.isFinite(frameValidMs) ? frameValidMs : Date.now();
     const renderBounds = computeRenderBounds();
     const cLon = lonNear((renderBounds[0] + renderBounds[2]) * 0.5, 0);
-    const dk = windowMode === 'day' && (!isUtcZone(tz) || Math.abs(cLon) <= 22.5) ? zoneDateKey(rawMs, tz) : '';
+    const dk = windowMode === 'day' && (!isUtcZone(tz) || Math.abs(cLon) <= UTC_DAY_MAX_LONGITUDE_DEG) ? zoneDateKey(rawMs, tz) : '';
     const refMs = dk ? localMs(dk, 720, tz) : rawMs;
     const paintKey = `${bid}|${revision}|${hatches ? theme : 0}|${renderBounds.map(v => v.toFixed(4))}|${shape}|${polar}|${windowMode === 'day' ? xcDaySpanKey(renderBounds[0], renderBounds[2], refMs) : frame}`;
 

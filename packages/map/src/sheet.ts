@@ -1,6 +1,6 @@
 /** Land drawn on a canvas from heights and lines, without tiles, network and WebGL. For the sample region and for tests. */
 import { metresPerUnit, type Pos } from '@av/pilot';
-import { clamp } from '@av/sky/math';
+import { clamp } from '@av/air/math';
 import { land, plainLand, type LandTheme } from '@av/tokens';
 import { toScreen, type Size, type View } from './camera.ts';
 import { landPicture } from './land.ts';

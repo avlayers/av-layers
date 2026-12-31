@@ -14,6 +14,10 @@ const straight = (metres: number, setup: GlideSetup, height: Height = () => 0) =
   fly([east(0), east(metres)], setup, height);
 
 describe('the glide ratio', () => {
+  it('reports an unbounded requirement with 5 m or less to lose above the arrival minimum', () => {
+    const required = (drop: number) => straight(60, from(50 + drop, CALM, 50)).neededRatio;
+    expect([required(5), required(6)]).toEqual([Infinity, 10]);
+  });
   it('is the one of the wing in still air, in every direction', () => {
     expect(1 / loss(WING, 0, 0, 1, 0)).toBeCloseTo(8, 9);
     expect(1 / loss(WING, 0, 0, 0.6, 0.8)).toBeCloseTo(8, 9);

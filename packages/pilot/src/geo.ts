@@ -2,8 +2,8 @@
  * Positions, distances and directions. Positions are in world units: 1/1024 of a degree of longitude on a Web Mercator map, x to the east,
  * y to the south. One unit is about 73 m at 47° north, and one pixel at zoom 9.5.
  */
-import { lonNear } from '@av/contracts/longitude';
-import { clamp, compass, mix, octant, RAD, towards } from '@av/sky/math';
+import { MERCATOR_WORLD_M, lonNear } from '@av/contracts/longitude';
+import { clamp, compass, mix, octant, RAD, towards } from '@av/air/math';
 
 export type Pos = readonly [x: number, y: number];
 export interface LatLon {
@@ -13,23 +13,23 @@ export interface LatLon {
 /** The west, north, east and south edges of an area. */
 export type Box = readonly [x0: number, y0: number, x1: number, y1: number];
 
+export const UNITS_PER_DEGREE = 1024;
 /** Size of the world, units. */
-export const WORLD = 360 * 1024;
-const EARTH_M = 40_075_016.686;
+export const WORLD = 360 * UNITS_PER_DEGREE;
 
 export const xy = (lat: number, lon: number): Pos => [
-  (lon + 180) * 1024,
+  (lon + 180) * UNITS_PER_DEGREE,
   ((1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2) * WORLD
 ];
 export const latLon = ([x, y]: Pos): LatLon => ({
   lat: Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / WORLD))) / RAD,
-  lon: lonNear(x / 1024 - 180, 0)
+  lon: lonNear(x / UNITS_PER_DEGREE - 180, 0)
 });
 
 /** Moves `x` by whole worlds to within half a world of `near`, matching `lonNear`. */
 export function xNear(x: number, near: number): number {
-  const raw = x / 1024 - 180;
-  const lon = lonNear(raw, near / 1024 - 180);
+  const raw = x / UNITS_PER_DEGREE - 180;
+  const lon = lonNear(raw, near / UNITS_PER_DEGREE - 180);
   const turns = Math.round((raw - lon) / 360);
   return turns ? x - turns * WORLD : x;
 }
@@ -40,7 +40,7 @@ export const validPosition = (lat: number, lon: number): LatLon | null =>
 
 /** Metres per unit at row `y`. */
 export const metresPerUnit = (y: number): number =>
-  (EARTH_M / WORLD) * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / WORLD))));
+  (MERCATOR_WORLD_M / WORLD) * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / WORLD))));
 
 /** Metres between two positions up to a few hundred kilometres apart. */
 export const distance = (a: Pos, b: Pos): number =>

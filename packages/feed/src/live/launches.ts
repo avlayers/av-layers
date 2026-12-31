@@ -3,9 +3,9 @@
  * tiles of the map. Each place uses the run of its own forecast.
  */
 import { isOnlyNamed, xNear, type Box } from '@av/pilot';
-import type { Hour } from '@av/sky';
-import { Cache } from '@av/sky/cache';
-import { by, mix } from '@av/sky/math';
+import type { Hour } from '@av/air';
+import { Cache } from '@av/air/cache';
+import { by, mix } from '@av/air/math';
 import { choiceKey, type Choice, type Standing } from '../feed.ts';
 import { known, lackOf, LOADING, mapReading, ready, valueOf, worstLack, type Reading } from '../reading.ts';
 import { standIn } from '../standin.ts';

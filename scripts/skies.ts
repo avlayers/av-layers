@@ -1,16 +1,16 @@
 /** `pnpm skies`: packs the example days of `@av/windgram` and further cases into one file for the guide of `apps/web`. */
+import { HOUR_MS } from '@av/contracts/time';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Hour } from '@av/sky';
+import type { Hour } from '@av/air';
 import { packHour, type Sky } from '../apps/web/src/guide/skies/packed.js';
-import { EDGES } from '../packages/sky/test/make.js';
-import { EXAMPLES } from '../packages/sky/test/skies.js';
+import { EDGES } from '../packages/air/test/make.js';
+import { EXAMPLES } from '../packages/air/test/skies.js';
 import { REAL_DAYS } from '../packages/windgram/src/fixtures/real.js';
 import { SCENARIOS } from '../packages/windgram/src/fixtures/scenarios.js';
 
 export const SKIES = new URL('../apps/web/src/guide/skies/skies.json', import.meta.url);
-const HOUR_MS = 3_600_000;
 /** The place of the further cases, and which of them the guide shows. The others are for tests only. */
 const PLACE = { lat: 47.2, lon: 11.4 };
 const CASES = {

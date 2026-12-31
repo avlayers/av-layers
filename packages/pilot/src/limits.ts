@@ -1,5 +1,7 @@
 /** The limits of a pilot, the wing, and the ranges of all values that a pilot can set. Speeds and climbs in m/s, heights in m. */
-import { KMH } from '@av/sky/math';
+import { DEFAULT_SPEED_KMH, MAX_SPEED_KMH, MIN_SPEED_KMH } from '@av/contracts/route-limits';
+import { KMH } from '@av/air/math';
+import { GLIDE_DEFAULT_POLAR, GLIDE_POLAR_RANGES } from '@av/versions';
 import type { Wing } from './glide/search.ts';
 
 /** From km/h to m/s, and back. */
@@ -27,8 +29,11 @@ export function strictest(a: Limits, b: Limits): Limits {
   };
 }
 
-/** The wing until the pilot changes it. */
-export const DEFAULT_WING: Wing = { ratio: 8, speed: kmh(36), sink: 0 };
+/** A fresh glide shares the link polar but starts with a higher minimum arrival (#1542). */
+const [ratio, speedKmh, slope, sink] = GLIDE_DEFAULT_POLAR;
+export const DEFAULT_WING: Wing = { ratio, speed: kmh(speedKmh), sink };
+export const GLIDE_HEIGHTS_M = { slope, winch: 400, pin: 300, goal: 50 } as const;
+export const DEFAULT_ROUTE_SPEED = kmh(DEFAULT_SPEED_KMH);
 
 /** Least and greatest value. */
 export type ValueRange = readonly [min: number, max: number];
@@ -42,12 +47,13 @@ export const LIMIT_COLOURS = {
   wind: [kmh(15), kmh(28), kmh(36)],
   gust: [kmh(20), kmh(36), kmh(46)]
 } as const satisfies Record<LimitId, readonly [easy: number, demanding: number, hard: number]>;
+const [ratioRange, speedRange, start, sinkRange, goal] = GLIDE_POLAR_RANGES;
 export const WING_RANGES = {
-  ratio: [4, 20],
-  speed: [kmh(20), kmh(80)],
-  sink: [0, 5]
+  ratio: ratioRange,
+  speed: [kmh(speedRange[0]), kmh(speedRange[1])],
+  sink: sinkRange
 } as const satisfies Record<keyof Wing, ValueRange>;
 /** Heights above the ground at the start and at the goal of a glide. */
-export const GLIDE_RANGES = { start: [0, 3000], goal: [0, 1000] } as const satisfies Record<string, ValueRange>;
-export const ROUTE_SPEEDS: ValueRange = [kmh(5), kmh(80)];
+export const GLIDE_RANGES = { start, goal } as const satisfies Record<string, ValueRange>;
+export const ROUTE_SPEEDS: ValueRange = [kmh(MIN_SPEED_KMH), kmh(MAX_SPEED_KMH)];
 export const isWithin = (value: number, [min, max]: ValueRange): boolean => value >= min && value <= max;

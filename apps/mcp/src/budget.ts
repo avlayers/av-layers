@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@av/contracts/time';
 /**
  * The spend cap. Every attempt costs its upstream weight and every call at least one unit. A call reserves the most it may spend
  * before it runs and settles the difference after, so calls running at once cannot overshoot; it is refused once the
@@ -9,7 +10,7 @@ export interface Caps { readonly month: number; readonly day: number; readonly i
 export type Refusal = 'month' | 'day' | 'caller';
 
 /** How long a hold waits for its call to settle before its units return. Tool calls take seconds. */
-export const HOLD_MS = 5 * 60_000;
+export const HOLD_MS = 5 * MINUTE_MS;
 
 /** The storage the ledger needs: a Durable Object's key-value API. */
 export interface LedgerStorage {

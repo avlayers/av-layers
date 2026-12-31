@@ -3,6 +3,7 @@
 //   node --import tsx scripts/airspace-release.ts manifest --archive <tgz> --tiles-index <tiles.json> --format <n> --source-revision <sha> --date <YYYY-MM-DD> --out <manifest.json>
 //   node --import tsx scripts/airspace-release.ts check --repo <owner/repo> [--format <n>]
 //   node --import tsx scripts/airspace-release.ts fetch --repo <owner/repo> --dest <dir> [--format <n>]
+import { DAY_MS } from '@av/contracts/time';
 import { execFile as execFileCallback } from 'node:child_process';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
@@ -395,7 +396,7 @@ export async function fetchAirspaceReleases(options: FetchAirspaceOptions): Prom
       ...skippedLegacy.map(tag => skippedWarning(tag, releases, requested))
     ];
     const primaryTag = stagedTags[0]!;
-    const ageDays = Math.floor((nowMs - Date.parse(`${manifests[primaryTag]!.date}T00:00:00Z`)) / 86_400_000);
+    const ageDays = Math.floor((nowMs - Date.parse(`${manifests[primaryTag]!.date}T00:00:00Z`)) / DAY_MS);
     if (ageDays > MAX_STALE_DAYS) {
       warnings.push(`Airspace ${primaryTag} is ${ageDays} days old`);
     }

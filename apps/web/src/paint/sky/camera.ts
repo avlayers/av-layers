@@ -1,5 +1,5 @@
 /** Positions of the days: one hour across the sheet, which opens into one day or three. */
-import { clamp, mix } from '@av/sky/math';
+import { clamp, mix } from '@av/air/math';
 import { firstBarDay } from '../../core/clockwork.ts';
 import type { Span } from '../../core/state.ts';
 import { dayHours, DAYS, hourAtOffset, offsetOf } from '../../core/time.ts';

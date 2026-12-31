@@ -1,6 +1,6 @@
 /** The cloud check at a height. Every cloud layer is checked, and the worst result decides. */
-import { isCeiling, RULES, type Air, type Hour } from '@av/sky';
-import { by } from '@av/sky/math';
+import { isCeiling, RULES, type Air, type Hour } from '@av/air';
+import { by } from '@av/air/math';
 import type { Heights } from '../airspace.ts';
 import { care, FINE, MISSING, no, unchecked, type Judgement } from './judge.ts';
 

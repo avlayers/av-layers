@@ -1,8 +1,8 @@
-/** The weather of the 3D view at one moment, from the same forecast as the map. The air of the hour is read by @av/sky, as for all pictures. */
+/** The weather of the 3D view at one moment, from the same forecast as the map. The air of the hour is read by @av/air, as for all pictures. */
 import { valueOf, type Field, type FieldId } from '@av/feed';
 import { FINE, type Conditions, type Puff, type World } from '@av/map/relief';
 import { latLon, type Pos } from '@av/pilot';
-import { read, stormCloud, type Air, type Hour } from '@av/sky';
+import { read, stormCloud, type Air, type Hour } from '@av/air';
 import { msOf } from '../../core/clock.ts';
 import { chosen, feed } from '../../core/feed.ts';
 import { hourAt } from '../../core/forecast.ts';

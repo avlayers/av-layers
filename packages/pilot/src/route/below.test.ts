@@ -1,7 +1,7 @@
 /** What is below a route: airspace, and the ground. */
 import { describe, expect, it } from 'vitest';
-import type { Hour } from '@av/sky';
-import { mix } from '@av/sky/math';
+import type { Hour } from '@av/air';
+import { mix } from '@av/air/math';
 import { inWords, noon } from '../../test/noon.ts';
 import { country, GROUND, lift, options, over, say, type Weather } from '../../test/routes.ts';
 import { ground, KREUZJOCH, NEDER, sea, square, zoneOn } from '../../test/zones.ts';

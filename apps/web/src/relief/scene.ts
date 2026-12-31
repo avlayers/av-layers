@@ -1,6 +1,6 @@
 /** The scene of the 3D view for the current state: weather, land and objects. */
 import type { FrameContext, ReliefScene, World } from '@av/map/relief';
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 import { isStill } from '../core/motion.ts';
 import { S, shownLayer } from '../core/state.ts';
 import { mapMoment } from '../map/tools.ts';

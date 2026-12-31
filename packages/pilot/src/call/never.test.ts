@@ -1,6 +1,6 @@
 /** Rules that hold for every call, checked with hundreds of random hours. */
 import { describe, expect, it } from 'vitest';
-import type { Hour, Level } from '@av/sky';
+import type { Hour, Level } from '@av/air';
 import { LOOSE, STRICT } from '../../test/limits.ts';
 import { CLEAR, field, judge, noon, QUIET, slope } from '../../test/noon.ts';
 import type { Spot } from '../facts.ts';

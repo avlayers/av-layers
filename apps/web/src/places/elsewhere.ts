@@ -1,6 +1,7 @@
 /** Links to other sites: directions, and the same place in other forecasts. */
+import { linkAltitudeM } from '@av/versions';
 import { latLon, type Pos, type Spot } from '@av/pilot';
-import { HOUR_MS, minBy } from '@av/sky/math';
+import { HOUR_MS, minBy } from '@av/air/math';
 
 /** Directions in the maps app of the device. */
 export function directions(at: Pos): string {
@@ -8,10 +9,9 @@ export function directions(at: Pos): string {
   return `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(5)}%2C${lon.toFixed(5)}`;
 }
 
-/** Height of a pressure in the standard atmosphere, m. */
-const heightOf = (hPa: number): number => 44_330.8 * (1 - (hPa / 1013.25) ** 0.190263);
 /** The pressure level nearest to a height. */
-const levelAt = (levels: readonly number[], z: number): number => minBy(levels, hPa => Math.abs(heightOf(hPa) - z))!;
+const levelAt = (levels: readonly number[], z: number): number =>
+  minBy(levels, hPa => Math.abs(linkAltitudeM(hPa) - z))!;
 
 const WINDY_LEVELS = [975, 950, 925, 900, 850, 800, 700, 600, 500];
 const WINDY_MODELS: Readonly<Record<string, string>> = {

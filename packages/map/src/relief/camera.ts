@@ -1,6 +1,6 @@
 /** The camera of the 3D view: around a point on the land or a wing, or on launch. */
 import { metresPerUnit, type Pos } from '@av/pilot';
-import { clamp, mix, RAD } from '@av/sky/math';
+import { clamp, mix, RAD } from '@av/air/math';
 import { NO_SIDES, type Sides } from '../camera.ts';
 import { axes, dot, type Axes, type Vec3 } from './gl.ts';
 import type { Chase, ReliefScene, Subject } from './scene.ts';

@@ -1,5 +1,5 @@
 import type { DisplayUnits, PointCardStars } from '@av/client';
-import { displayedGustSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { KPH_PER_MPS, displayedGustSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { Glyph } from '../../ui/glyphs';
 import { hazardItems } from './hazard-items';
 import { parentLookup, type ParentReading } from '@av/client/route/parent';
@@ -29,7 +29,7 @@ function Badge({ reading, stars, units }: { reading: ParentReading; stars?: Poin
   const known = reading.state === 'warning';
   const hazards = known && assessment ? hazardItems(assessment) : [];
   const childItems = stars ? hazardItems(stars) : [];
-  const gust = assessment?.gust.state === 'value' ? displayedGustSpeed(assessment.gust.kmh / 3.6, units) : null;
+  const gust = assessment?.gust.state === 'value' ? displayedGustSpeed(assessment.gust.kmh / KPH_PER_MPS, units) : null;
   const wind = gust === null ? '' : ` ${gust} ${windSpeedUnitLabel(units)}`;
   const stamp = (time: string | null) => time ? new Date(time).toISOString().slice(0, 13).replace('T', ' ') + 'Z' : '?';
   const stamped = stamp(cycle), fallbackRun = !exactForcing && cycle !== null;

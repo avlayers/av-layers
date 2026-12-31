@@ -60,7 +60,7 @@ has the same links on a phone and a desktop, and the steps for each question of 
 | Launch without a height or direction | As listed | Taken from the terrain. Until that loads, no verdict without a height, and none on the direction |
 | Wind at a launch | 10 m above the model's ground | At the height of the launch |
 | Heights at a tow field | From the sea | From the field, once the launch files name tow fields |
-| Ridge lift | Can hatch the lee side and stable air. Stops at 36 km/h of wind or gusts of 44 | No colour there. Stops at 32 and 42. No finer tiles close up |
+| Ridge lift | Can hatch the lee side and stable air. Stops at 36 km/h of wind or gusts of 44 | No colour there. Same wind and gust limits. No finer tiles close up |
 | List of launches | A page of its own | Beside a wide map, closed at first |
 | Search without text | Saved, nearest and recent places | Saved places and the nearest launches |
 | Comparing models | Days, in the Windgram: climb, top, wind, hazards | One day: hours, top of the lift, gusts |

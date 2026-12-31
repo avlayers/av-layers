@@ -2,14 +2,14 @@
  * Terrain reference for the star rating: for each native cell, the high and low elevation percentiles of the fine
  * terrain over a disc around it, so "near the ridges" and relief mean the same thing on every grid spacing.
  */
-import { prepareGridGeometry, SAMPLE_BLOCK_SIZE, type SparseCoverage, type WholeDomainGrid } from '@av/contracts';
+import { prepareGridGeometry, SAMPLE_BLOCK_MASK_BYTES, SAMPLE_BLOCK_SIZE, type SparseCoverage, type WholeDomainGrid } from '@av/contracts';
 import { STAR_RATING_PARAMETERS as P } from '@av/soaring';
 
 /** Per native cell (dense, NaN where unknown): high (`ridgeM`) and low (`floorM`) fine-terrain percentiles over a disc. */
 export interface TerrainReference { readonly ridgeM: Float32Array; readonly floorM: Float32Array }
 
 // Local copy: the hot loop reads it per sample, and imported bindings can be getters.
-const B: number = SAMPLE_BLOCK_SIZE, MASK_BYTES = B * B / 8;
+const B: number = SAMPLE_BLOCK_SIZE, MASK_BYTES = SAMPLE_BLOCK_MASK_BYTES;
 const BITS = Uint8Array.from({ length: 256 }, (_, v) => { let c = 0; for (let x = v; x; x &= x - 1) c++; return c; });
 
 /** Offset of fine cell (x, y) in `coverage`'s value order, or -1; remembers the last block for neighbouring calls. */
@@ -40,6 +40,10 @@ function offsetLookup(coverage: SparseCoverage) {
 /** 0-based nearest-rank index for percentile `p` over `count` samples. */
 const percentileRank = (count: number, p: number): number => Math.min(count - 1, Math.max(0, Math.ceil(p * count) - 1));
 
+// Floyd–Rivest SELECT samples the partition only above this span.
+const SELECT_SAMPLE_SPAN = 600;
+const INITIAL_DISC_CAPACITY = 512;
+
 function swap(values: Float32Array, i: number, j: number): void {
   const tmp = values[i]!;
   values[i] = values[j]!;
@@ -53,7 +57,7 @@ function swap(values: Float32Array, i: number, j: number): void {
  */
 export function quickselect(values: Float32Array, k: number, left = 0, right = values.length - 1): number {
   while (right > left) {
-    if (right - left > 600) {
+    if (right - left > SELECT_SAMPLE_SPAN) {
       const n = right - left + 1, m = k - left + 1, z = Math.log(n), s = 0.5 * Math.exp((2 * z) / 3);
       const sd = 0.5 * Math.sqrt((z * s * (n - s)) / n) * (m - n / 2 < 0 ? -1 : 1);
       quickselect(values, k, Math.max(left, Math.floor(k - (m * s) / n + sd)), Math.min(right, Math.floor(k + ((n - m) * s) / n + sd)));
@@ -87,7 +91,7 @@ export function terrainReference(plan: WholeDomainGrid, fine: SparseCoverage, el
   const { native, k } = plan, cells = native.width * native.height;
   const ridgeM = new Float32Array(cells).fill(NaN), floorM = new Float32Array(cells).fill(NaN);
   const geometry = prepareGridGeometry(native);
-  let values = new Float32Array(512);
+  let values = new Float32Array(INITIAL_DISC_CAPACITY);
   const lookup = offsetLookup(fine);
   let visited = 0;
   for (const index of nativeIndices) {

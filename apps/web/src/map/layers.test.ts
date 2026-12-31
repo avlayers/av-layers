@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from 'vitest';
 import { DEFAULT_LIMITS, IMPERIAL, kmh, METRIC, windVerdict, type Spot, type Verdict } from '@av/pilot';
-import { verdictOf } from '@av/sky';
+import { verdictOf } from '@av/air';
 import { overLimit, stepOf } from '@av/tokens';
 import { LOOSE, STRICT } from '../../../../packages/pilot/test/limits.ts';
 import type { Assessment } from '../core/assessment.ts';

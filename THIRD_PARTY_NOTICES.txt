@@ -78,8 +78,6 @@ of the installed packages at the pinned versions.
   @preact/signals 2.x                      MIT
   @preact/signals-core 1.x                 MIT
   idb 8.x                                  ISC
-  workbox-core 7.x                         MIT
-  workbox-precaching 7.x                   MIT
   zod 4.x                                  MIT
   hono 4.x                                 MIT
   @modelcontextprotocol/server 2.x         Apache-2.0

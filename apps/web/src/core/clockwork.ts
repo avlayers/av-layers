@@ -1,5 +1,5 @@
 /** The current time: smooth movement to a new hour, scrubbing, playing, and the days on the time bars. */
-import { clamp } from '@av/sky/math';
+import { clamp } from '@av/air/math';
 import { nowT } from './clock.ts';
 import { beat, nextFrame, render } from './frames.ts';
 import { isStill } from './motion.ts';

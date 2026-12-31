@@ -1,3 +1,6 @@
+import { SURFACE_WIND_AGL_M } from '@av/soaring/parameters';
+import { HOUR_MS } from '@av/contracts/time';
+import { linkAltitudeM } from '@av/versions';
 import type { LayerId } from '@av/contracts/layers';
 import type { WindHeight } from '../wind/wind-model';
 
@@ -31,13 +34,11 @@ export interface ElsewhereView {
   readonly isobars: boolean;
 }
 
-/** ISA altitude, m, of a pressure level in hPa. */
-const isaM = (hPa: number): number => 44_330.8 * (1 - (hPa / 1013.25) ** 0.190263);
 
 /** The pressure level nearest `mslM` that is not below the ground, from `levels` (hPa, falling). */
 function nearestLevel(levels: readonly number[], mslM: number, groundM: number): number {
-  const above = levels.filter(hPa => isaM(hPa) >= groundM);
-  return (above.length ? above : levels.slice(-1)).reduce((best, hPa) => Math.abs(isaM(hPa) - mslM) < Math.abs(isaM(best) - mslM) ? hPa : best);
+  const above = levels.filter(hPa => linkAltitudeM(hPa) >= groundM);
+  return (above.length ? above : levels.slice(-1)).reduce((best, hPa) => Math.abs(linkAltitudeM(hPa) - mslM) < Math.abs(linkAltitudeM(best) - mslM) ? hPa : best);
 }
 
 /** Wind height as m MSL, 'ground' near the surface, or null when it can't be placed. */
@@ -79,7 +80,7 @@ export function windyLink(view: ElsewhereView): ElsewhereLink {
   }
   // Windy serves past hours only to subscribers.
   let hour: string | undefined;
-  if (view.validMs !== null && view.validMs > view.nowMs - 3_600_000) {
+  if (view.validMs !== null && view.validMs > view.nowMs - HOUR_MS) {
     const iso = new Date(view.validMs).toISOString();
     tokens.push(iso.slice(0, 13).replace('T', '-'));
     hour = `${iso.slice(11, 13)}Z`;
@@ -96,7 +97,7 @@ const CLOUD_FIELDS: readonly (LayerId | null)[] = ['precip-rate', 'cloud-cover-t
 function meteoblueLevel(msl: number | 'ground', groundM: number | null): readonly [string, string] {
   if (msl === 'ground') return ['10 m above gnd', '10 m'];
   const hPa = nearestLevel([850, 700, 500, 250], msl, groundM ?? -Infinity);
-  return groundM !== null && msl - groundM - 10 < Math.abs(isaM(hPa) - msl) ? ['10 m above gnd', '10 m'] : [`${hPa} mb`, `${hPa} hPa`];
+  return groundM !== null && msl - groundM - SURFACE_WIND_AGL_M < Math.abs(linkAltitudeM(hPa) - msl) ? ['10 m above gnd', '10 m'] : [`${hPa} mb`, `${hPa} hPa`];
 }
 
 /** Meteoblue's map at the point: wind at the nearest of its levels, or clouds and rain; its own default where the height can't be placed. */

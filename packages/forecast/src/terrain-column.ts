@@ -1,5 +1,5 @@
 import {
-  createSparseCoverage, MAX_GRID_CELLS, planWholeDomainGrid, sameGrid, snapGridCoordinate, sparseCoverageLookup,
+  CELL_BYTES, createSparseCoverage, MAX_GRID_CELLS, planWholeDomainGrid, sameGrid, snapGridCoordinate, sparseCoverageLookup, SAMPLE_BLOCK_SIZE, SAMPLE_BLOCK_MASK_BYTES,
   STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK, CLOUD_SUPPORT_MASK, TERRAIN_COLUMN_PARAMETERS,
   type Grid, type SparseCoverage, type WholeDomainGrid
 } from '@av/contracts';
@@ -87,6 +87,14 @@ export interface PreparedPackedTerrainColumns {
     options: DeriveOptions & { signal?: AbortSignal; deadlineAt?: number; yieldControl: () => Promise<void> }): Promise<PackedDerivation>;
 }
 
+const BLOCK_SIDE: number = SAMPLE_BLOCK_SIZE, BLOCK_CELLS = BLOCK_SIDE ** 2, MASK_BYTES = SAMPLE_BLOCK_MASK_BYTES;
+const MAX_PROBE_CELLS = 64, YIELD_EVERY_CELLS = 1024;
+// ReconstructedProfileWorkspace and the two humidities and state per donor. The packed-column test checks the allocation.
+const DONOR_LEVEL_BYTES = 2 * Float64Array.BYTES_PER_ELEMENT;
+const DONOR_FIXED_BYTES = 6 * Float64Array.BYTES_PER_ELEMENT + Uint32Array.BYTES_PER_ELEMENT + Uint8Array.BYTES_PER_ELEMENT;
+const KNOT_BYTES = 7 * Float64Array.BYTES_PER_ELEMENT + 2 * Uint8Array.BYTES_PER_ELEMENT;
+// Object allowance from the whole-domain build budget (#36), separate from measured array lengths.
+const FIXED_OBJECT_BYTES = 65 * 1024, LEVEL_OBJECT_BYTES = 256;
 const { kelvinOffset: K, pascalsPerHectopascal: PA, waterDryAirMolarMassRatio: EPSILON,
   gravityMps2: G, dryAirGasConstantJkgK: RD } = THERMODYNAMIC_CONSTANTS;
 
@@ -133,9 +141,10 @@ export function preparePackedTerrainColumns(plan: WholeDomainGrid, coverage: Spa
   if (partition && (!Number.isSafeInteger(partition.index) || !Number.isSafeInteger(partition.count) || partition.count < 1 || partition.index < 0 || partition.index >= partition.count)) throw new RangeError('Invalid terrain column partition');
   const byteLength = sourceActiveIndices.length * 4 + (target.width + target.height) * 12 +
     (source.width + source.height) * 8 + Math.ceil(source.width * source.height / 8) + 96;
-  const workspaceBufferBytes = Math.min(4, sourceActiveIndices.length) * (maxLevels * 16 + 53) + 4 * reconstructedKnotsPerDonor(maxLevels) * 58 + 4 + daylightBytes(target, 3);
-  const workspaceObjectBudgetBytes = 66560 + maxLevels * 256;
-  const outputBufferBytes = targetCount * 10;
+  const workspaceBufferBytes = Math.min(4, sourceActiveIndices.length) * (maxLevels * DONOR_LEVEL_BYTES + DONOR_FIXED_BYTES)
+    + 4 * reconstructedKnotsPerDonor(maxLevels) * KNOT_BYTES + 4 + daylightBytes(target, 3);
+  const workspaceObjectBudgetBytes = FIXED_OBJECT_BYTES + maxLevels * LEVEL_OBJECT_BYTES;
+  const outputBufferBytes = targetCount * (2 * CELL_BYTES);
   const admittedBytes = byteLength + workspaceBufferBytes + workspaceObjectBudgetBytes + outputBufferBytes;
   if (!Number.isSafeInteger(admittedBytes) || admittedBytes > options.maxBytes) throw new RangeError('Packed terrain column byte budget exceeded');
   if (options.budgetOnly) {
@@ -176,14 +185,14 @@ export function preparePackedTerrainColumns(plan: WholeDomainGrid, coverage: Spa
     yNext[y] = yHeads[group]!; yHeads[group] = y + 1;
   }
   const quads = new Uint8Array(Math.ceil(source.width * source.height / 8));
-  const columns = Math.ceil(target.width / 16);
+  const columns = Math.ceil(target.width / BLOCK_SIDE);
   let hasInvalid = false;
   for (let block = 0; block < coverage.blockIds.length; block++) {
     const id = coverage.blockIds[block]!;
-    for (let bit = 0; bit < 256; bit++) {
-      const maskIndex = block * 32 + (bit >> 3);
+    for (let bit = 0; bit < BLOCK_CELLS; bit++) {
+      const maskIndex = block * MASK_BYTES + (bit >> 3);
       if (((coverage.output[maskIndex]! | coverage.halo[maskIndex]!) & (1 << (bit & 7))) === 0) continue;
-      const x = (id % columns) * 16 + bit % 16, y = Math.floor(id / columns) * 16 + Math.floor(bit / 16);
+      const x = (id % columns) * BLOCK_SIDE + bit % BLOCK_SIDE, y = Math.floor(id / columns) * BLOCK_SIDE + Math.floor(bit / BLOCK_SIDE);
       const nx = xCoordinates[x]!, ny = yCoordinates[y]!;
       if (!Number.isFinite(nx) || !Number.isFinite(ny)) { hasInvalid = true; continue; }
       const quad = Math.floor(ny) * source.width + Math.floor(nx), byte = Math.floor(quad / 8);
@@ -249,10 +258,10 @@ export function preparePackedTerrainColumns(plan: WholeDomainGrid, coverage: Spa
         if (hasInvalid && (!partition || partition.index === 0)) for (let block = 0; block < coverage.blockIds.length; block++) {
           const id = coverage.blockIds[block]!;
           let offset = coverage.offsets[block]!;
-          for (let bit = 0; bit < 256; bit++) {
-            const maskIndex = block * 32 + (bit >> 3);
+          for (let bit = 0; bit < BLOCK_CELLS; bit++) {
+            const maskIndex = block * MASK_BYTES + (bit >> 3);
             if (((coverage.output[maskIndex]! | coverage.halo[maskIndex]!) & (1 << (bit & 7))) === 0) continue;
-            const x = (id % columns) * 16 + bit % 16, y = Math.floor(id / columns) * 16 + Math.floor(bit / 16);
+            const x = (id % columns) * BLOCK_SIDE + bit % BLOCK_SIDE, y = Math.floor(id / columns) * BLOCK_SIDE + Math.floor(bit / BLOCK_SIDE);
             const outputIndex = offset++;
             if (Number.isFinite(xCoordinates[x]!) && Number.isFinite(yCoordinates[y]!)) continue;
             cell.index = y * target.width + x; cell.outputIndex = outputIndex; cell.count = 0; cell.group = -1;
@@ -308,7 +317,7 @@ function columnDeriver(source: Grid, target: Grid, activeIndices: Uint32Array, m
         throw new RangeError('Invalid terrain column frame or terrain');
       }
       const requested = options.probeIndices ?? [];
-      if (requested.length > 64 || new Set(requested).size !== requested.length ||
+      if (requested.length > MAX_PROBE_CELLS || new Set(requested).size !== requested.length ||
           requested.some(index => !Number.isSafeInteger(index) || index < 0 || index >= targetCells)) throw new RangeError('Invalid terrain column probes');
       const probeSet = new Set(requested), probes: TerrainColumnProbe[] = [];
       const start = Date.parse(time.intervalStart), end = Date.parse(time.validTime);
@@ -346,7 +355,7 @@ function columnDeriver(source: Grid, target: Grid, activeIndices: Uint32Array, m
       const cursor = traversal.createCursor();
       let group = -1;
       for (let t = 0; t < targetCount; t++) {
-        if (t > 0 && t % 1024 === 0) yield;
+        if (t > 0 && t % YIELD_EVERY_CELLS === 0) yield;
         const cell = cursor();
         if (!cell) throw new RangeError('Packed terrain column coverage changed');
         if (cell.group !== group) {

@@ -72,12 +72,30 @@
     flex-direction: row-reverse;
     border-radius: 0 var(--wm-radius-lg) var(--wm-radius-lg) 0;
   }
-  [data-hello] .fab .word {
+  .fab[data-from] {
+    box-shadow:
+      0 0 0 2.5px var(--wm-time),
+      var(--wm-shadow);
+  }
+  :is([data-hello] .fab, .fab[data-from]) .word {
     max-width: 120px;
     opacity: 1;
     pointer-events: auto;
   }
-  [data-hello] .fab:has(.word) {
+  .fab[data-from]:has(.word) {
+    display: flex;
+    justify-content: flex-end;
+    width: auto;
+    gap: var(--wm-space-sm);
+    padding: 0 var(--wm-space-lg) 0 0;
+    flex-direction: row-reverse;
+  }
+  .fab[data-from] .word {
+    position: static;
+    background: none;
+    color: inherit;
+  }
+  [data-hello] .fab:not([data-from]):has(.word) {
     border-radius: 0 var(--wm-radius-lg) var(--wm-radius-lg) 0;
   }
   [data-hello] [data-side='left'] .fab:has(.word) {
@@ -101,6 +119,12 @@
   }
   [data-words] :is(.fab, .icon-button):has(.word) {
     width: 50px;
+  }
+  [data-words] .fab[data-from]:has(.word) {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    padding: 0;
   }
 
   /* a sign is small, so it takes touches from around it */

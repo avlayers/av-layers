@@ -1,6 +1,6 @@
 /** Commands of the airspace page. */
 import { valueOf } from '@av/feed';
-import { compass } from '@av/sky/math';
+import { compass } from '@av/air/math';
 import { render } from '../core/frames.ts';
 import { openPane } from '../core/navigation.ts';
 import { define, positionIn } from '../core/run.ts';

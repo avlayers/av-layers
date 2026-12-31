@@ -1,10 +1,10 @@
+import { DAY_MS, HOUR_MS } from '@av/contracts/time';
 import { manifestV5Schema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, parseBoundedJson, type ManifestV5, type ModelId } from '@av/contracts';
 import { HISTORY_FIRST_MONTH, HISTORY_LIST_DAYS, historyKeys, historyPrefix, historyRuns, safeId } from '@av/contracts/history';
 import { fail } from './problem';
 import { manifestBytes, manifestEntries, manifestReads } from './publication';
 import { countCacheHit, getR2Object, readBoundedStream, storageFailure, type WaitContext } from './resources';
 
-const DAY_MS = 86_400_000, HOUR_MS = 3_600_000;
 /** List pages a window may take: an hourly model keeps about 1,500 keys a month, 1,000 a page, so a month takes two and the bound is never met in practice. */
 const LIST_PAGES = 5;
 

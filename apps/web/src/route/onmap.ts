@@ -113,7 +113,7 @@ const xcStartMark = (): readonly Extra[] => {
 
 tool('route', {
   tap(at) {
-    if (S.page === 'xc') {
+    if (S.page === 'xc' && !S.route.given) {
       addPoint(at, true);
       return;
     }

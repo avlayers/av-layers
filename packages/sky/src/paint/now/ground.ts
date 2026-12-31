@@ -1,10 +1,7 @@
 /** On the ground: launch with its wind, and the valley below. */
-import { UNKNOWN } from '../../hour.ts';
-import { clamp, f, type Wind } from '../../math.ts';
-import { windAt } from '../../read/index.ts';
-import { RULES } from '../../rules.ts';
+import { RULES, sideOf, UNKNOWN, windAt, type Slope } from '@av/air';
+import { clamp, f, type Wind } from '@av/air/math';
 import { arrow, launchDot, plateWidth, smoke, sockFromEnd, windsock } from '../../shapes/index.ts';
-import { sideOf, type Slope } from '../../slope.ts';
 import { path, type Data } from '../../svg.ts';
 import { highPlace, leeLine, SIGN, windPlace } from './rooms.ts';
 import { isLee, number, windNumber, type Scene } from './scene.ts';

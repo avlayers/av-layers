@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@av/contracts/time';
 import { ASSET_MAX_BYTES, TERRAIN_SOURCE, terrainInventorySchema, type TerrainCatalog, type TerrainInventory, type TerrainStorage, type TerrainTileSource } from './contract.js';
 import { sha256 } from '../local-file.js';
 import pRetry from 'p-retry';
@@ -55,7 +56,7 @@ class SourceResponseError extends Error {
 
 async function fetchBytes(url: string, limit: number, { fetch: request = globalThis.fetch, signal }: SourceOptions): Promise<Uint8Array> {
   return pRetry(async () => {
-    const deadline = AbortSignal.timeout(60_000), combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const deadline = AbortSignal.timeout(MINUTE_MS), combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
     try {
       const response = await request(url, { signal: combined, headers: { 'accept-encoding': 'identity' }, redirect: 'error' });
       if (response.status !== 200) {

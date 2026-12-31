@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@av/contracts/time';
 import { validateLocalBuild } from './local-build.js';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
@@ -104,7 +105,7 @@ export async function runBatch(args = process.argv.slice(2)): Promise<void> {
     if (values['grace-minutes'] !== undefined) {
       const raw = values['grace-minutes'].trim(), minutes = Number(raw);
       if (!raw || !Number.isFinite(minutes) || minutes < 0) throw new UsageError('--grace-minutes must be a non-negative number');
-      graceMs = minutes * 60_000;
+      graceMs = minutes * MINUTE_MS;
     }
     const [{ r2Storage }, { sweepWindSeries }] = await Promise.all([import('./storage.js'), import('./wind-series.js')]);
     const outcome = await sweepWindSeries(r2Storage(), model, { dryRun: Boolean(values['dry-run']), ...(graceMs !== undefined ? { graceMs } : {}) });

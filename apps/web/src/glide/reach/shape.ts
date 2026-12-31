@@ -1,6 +1,6 @@
 /** The reach smoothed for drawing: how far inside or outside each cell is, and the height above the ground there. */
 import { isReached, type GlideMap } from '@av/pilot';
-import { bilinear } from '@av/sky/math';
+import { bilinear } from '@av/air/math';
 
 export interface Shape {
   /** Cells per side. */

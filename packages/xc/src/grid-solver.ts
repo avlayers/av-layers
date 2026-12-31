@@ -1,4 +1,6 @@
 /** Barrier-safe Float32 space-time reach solver (`solveXcOpenGrid`) over `ddaGridSegment` and `getLatticeMetricBasis`. */
+import { MAX_DIAGNOSTIC_WIND_KMH } from '@av/contracts/route-limits';
+import { WIND_ROUNDING_EPSILON, KPH_PER_MPS } from '@av/contracts/units';
 import { solarDayIndex } from '@av/contracts/xc-day';
 import { ddaGridSegment, lonNear } from '@av/contracts/geometry';
 import {
@@ -6,6 +8,7 @@ import {
   XC_HAZ_GUST, XC_HAZ_LOW_CLOUD, XC_HAZ_RAIN, XC_HAZ_STORM, XC_HAZ_WIND_ALOFT, XC_SEVERE_STORM,
   type GridMetricBasis, type XcLattice
 } from './lattice.ts';
+import { SPAN_EPSILON_M, MIN_CRUISE_CLIMB_MPS, MIN_THERMAL_MPS, SEVERE_WIND_KMH, SHORE_DIAGONALS, WIND_STEP_MPS, waterRangeM } from './flight.ts';
 import { aloftWindCeilingMps, effectiveXcAirspeedMps, maxTerminalGustMps, wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
 
 const RAD = Math.PI / 180;
@@ -14,6 +17,13 @@ const DIR_UX = Float32Array.from({ length: DIRS }, (_, m) => Math.sin((m * 360 /
 const DIR_UY = Float32Array.from({ length: DIRS }, (_, m) => Math.cos((m * 360 / DIRS) * RAD));
 
 const HEADINGS = DIRS / 2;
+
+// Open reach (#1580). A terminal glide uses only surplus height. A glide
+// that continues into another thermal needs a deeper start and stronger lift.
+const GLIDE_CLEARANCE_M = 150, BONUS_RESERVE_M = 350, BONUS_RANGE_M = 8000, BONUS_GLIDE_SHARE = 0.45;
+const RESTART_HEIGHT_M = 600, RESTART_CLIMB_MPS = 0.25;
+const MIN_GROUND_SPEED_MPS = 1.5, MIN_STEP_CELLS = 0.72, MIN_PROGRESS_M = 100;
+const MIN_FRAME_S = 900, MAX_FRAME_S = 10_800, SPLIT_FRAME_S = 5400;
 
 export interface SolvedXcFields {
   readonly openM: Float32Array;
@@ -140,30 +150,30 @@ function traceAdvectionRay(
     if (hasAir && altM > airCapM[idx]!) altM = airCapM[idx]!;
     if (idx !== orig && (!cov[idx] || haz[cOff + idx] || unav[cOff + idx] || haz[nOff + idx] || unav[nOff + idx] || altM < req)) return false;
     endI = idx;
-    if (seg <= 1e-3) return true;
+    if (seg <= SPAN_EPSILON_M) return true;
     const isL = land[idx] === 1;
     if (isL) wM = 0;
-    else if (idx !== orig && (wM += seg) - slopM > Math.min(15_000, Math.max(0, altM - 150) * gr * 0.7)) return false;
+    else if (idx !== orig && (wM += seg) - slopM > waterRangeM(altM, gr)) return false;
     const fc = cOff + idx, lOk = isL && !termBlk?.[fc] && !termBlk?.[nOff + idx], cl = glide || !isL ? 0 : clMps[fc]!, ceil = ceilM[fc]!;
-    if (!(cl > 0.15 && Number.isFinite(ceil) && ceil >= req)) {
+    if (!(cl > MIN_THERMAL_MPS && Number.isFinite(ceil) && ceil >= req)) {
       if (sink > 0) {
         const tk = Math.min(seg, rem, Math.max(0, (altM - req) / sink));
         altM -= tk * sink; rem -= tk;
         if (idx !== orig && lOk && tk > 1) safeM = sM + tk;
-        const short = tk + 1e-3 < seg;
-        return rem <= 1e-3 && (short || eM < totM - 1e-3) ? endStep(sM + tk) : !short;
+        const short = tk + SPAN_EPSILON_M < seg;
+        return rem <= SPAN_EPSILON_M && (short || eM < totM - SPAN_EPSILON_M) ? endStep(sM + tk) : !short;
       }
     } else {
       if (altM > ceil && sink > 0) altM -= Math.min(seg, rem, (altM - ceil) / sink) * sink;
       else if (altM < ceil) {
-        const cost = ((ceil - altM) / cl) * Math.max(1.5, gs);
+        const cost = ((ceil - altM) / cl) * Math.max(MIN_GROUND_SPEED_MPS, gs);
         if (rem <= cost) return endStep(sM);
         rem -= cost; altM = ceil;
       }
       const tk = Math.min(seg, rem);
       rem -= tk;
       if (idx !== orig && lOk && tk > 1) safeM = sM + tk;
-      return tk + 1e-3 < seg ? endStep(sM + tk) : true;
+      return tk + SPAN_EPSILON_M < seg ? endStep(sM + tk) : true;
     }
     if (idx !== orig && lOk) safeM = eM;
     return true;
@@ -180,8 +190,8 @@ function stepSubframe(
   const C = L.columns, R = L.rows, wrap = L.wrapLongitude;
   const { frames, covered: cov, land, hazard: haz, unavailable: unav, daylight: day, ceilingM: ceilM, climbMps: clMps, crestM, groundM, windU, windV, dxM, dyM, airCapM } = L;
   const cells = C * R, F = frames.length, cOff = f * cells, nOff = (f + 1 < F ? f + 1 : f) * cells;
-  const tAir = polar.trimSpeedKmh / 3.6, tSink = polar.trimSinkMps, minClr = polar.minClearanceM, gr = polar.glideRatio;
-  const minStep = Math.min(dxM, dyM) * 0.72, slopM = 0.55 * Math.hypot(dxM, dyM);
+  const tAir = polar.trimSpeedKmh / KPH_PER_MPS, tSink = polar.trimSinkMps, minClr = polar.minClearanceM, gr = polar.glideRatio;
+  const minStep = Math.min(dxM, dyM) * MIN_STEP_CELLS, slopM = SHORE_DIAGONALS * Math.hypot(dxM, dyM);
   const env: RayEnv = { grid: { width: C, height: R, wrapLongitude: wrap }, C, cov, land, crestM, ceilM, clMps, haz, unav, termBlk, cOff, nOff, airCapM, slopM, gr, triC, rawTriCrestM, exitMask, polarClr: minClr };
   const { dFxEast, dFyEast, dFxNorth, dFyNorth } = basis;
   const safeEnd = (i: number) => land[i] === 1 && !termBlk?.[cOff + i] && !termBlk?.[nOff + i];
@@ -195,16 +205,16 @@ function stepSubframe(
     if (!cov[cell] || !land[cell] || haz[fc] || unav[fc] || !day[fc] || (f + 1 < F && (haz[nOff + cell] || unav[nOff + cell]))) continue;
 
     const r = (cell / C) | 0, c = cell - r * C, ceil = ceilM[fc]!, crest = crestM[cell]!;
-    if (!Number.isFinite(ceil) || ceil - crest < 150) continue;
-    const wu = windU[fc]!, wv = windV[fc]!, workM = Math.max(0, ceil - Math.max(groundM[cell]!, crest) - 150);
+    if (!Number.isFinite(ceil) || ceil - crest < GLIDE_CLEARANCE_M) continue;
+    const wu = windU[fc]!, wv = windV[fc]!, workM = Math.max(0, ceil - Math.max(groundM[cell]!, crest) - GLIDE_CLEARANCE_M);
     const va = vAir[fc]!, cBase = cell * DIRS, fxE = dFxEast[cell]!, fyE = dFyEast[cell]!, fxN = dFxNorth[cell]!, fyN = dFyNorth[cell]!;
 
     if (va > 0) {
-      const bonusM = land[cell] && workM > 350 ? Math.min(8000, (workM - 350) * gr * 0.45) : 0;
+      const bonusM = land[cell] && workM > BONUS_RESERVE_M ? Math.min(BONUS_RANGE_M, (workM - BONUS_RESERVE_M) * gr * BONUS_GLIDE_SHARE) : 0;
       for (let k = 0; k < HEADINGS; k++) {
         const hx = DIR_UX[k * 2]!, hy = DIR_UY[k * 2]!, rDx = (va * hx + wu) * subDt, rDy = (va * hy + wv) * subDt, totM = Math.hypot(rDx, rDy);
-        if (totM < 100) continue;
-        const sink = tSink / Math.max(1.5, Math.hypot(tAir * hx + wu, tAir * hy + wv)), tFx = c + rDx * fxE + rDy * fxN, tFy = r + rDx * fyE + rDy * fyN;
+        if (totM < MIN_PROGRESS_M) continue;
+        const sink = tSink / Math.max(MIN_GROUND_SPEED_MPS, Math.hypot(tAir * hx + wu, tAir * hy + wv)), tFx = c + rDx * fxE + rDy * fxN, tFy = r + rDx * fyE + rDy * fyN;
         const stopM = traceAdvectionRay(env, cell, c, r, tFx, tFy, totM, ceil, sink, totM / subDt, minClr, false, false, at);
         if (stopM !== null && stopM < minStep) continue;
         const legM = stopM ?? at.reachM, frac = legM / totM, dx = Math.fround(rDx * frac), dy = Math.fround(rDy * frac);
@@ -225,7 +235,7 @@ function stepSubframe(
                 dest = STEP_NB[0]!;
                 const fwd = STEP_NB[1]!, fwdOk = fwd !== cell && land[fwd] === 1 && okNext[fwd] === 1 && at.endAltM - (fwd === triC ? rawTriCrestM : crestM[fwd]!) >= minClr;
                 stepOk = dest !== cell ? safeEnd(dest) : fwdOk && safeEnd(fwd);
-                canBonus = stepOk && bonusM > 100 && clMps[cOff + dest]! > 0.15;
+                canBonus = stepOk && bonusM > MIN_PROGRESS_M && clMps[cOff + dest]! > MIN_THERMAL_MPS;
               }
               if (!stepOk) {
                 if (at.lastSafeM < minStep) continue;
@@ -233,8 +243,8 @@ function stepSubframe(
               } else if (canBonus) {
                 // Even an unobstructed terminal glide adds at most bonusM to this Float32 score.
                 if (Math.fround(gain + bonusM) < dpCur[cBase + m]!) continue;
-                const bE = bonusM * ux, bN = bonusM * uy, bGs = Math.max(1.5, Math.hypot(tAir * ux + wu, tAir * uy + wv));
-                tot += traceAdvectionRay(env, dest, eFx, eFy, eFx + bE * fxE + bN * fxN, eFy + bE * fyE + bN * fyN, bonusM, at.endAltM, tSink / bGs, bGs, 150, true, true) ?? bonusM;
+                const bE = bonusM * ux, bN = bonusM * uy, bGs = Math.max(MIN_GROUND_SPEED_MPS, Math.hypot(tAir * ux + wu, tAir * uy + wv));
+                tot += traceAdvectionRay(env, dest, eFx, eFy, eFx + bE * fxE + bN * fxN, eFy + bE * fyE + bN * fyN, bonusM, at.endAltM, tSink / bGs, bGs, GLIDE_CLEARANCE_M, true, true) ?? bonusM;
               }
             }
           }
@@ -250,14 +260,14 @@ function stepSubframe(
       const ux = DIR_UX[m]!, uy = DIR_UY[m]!, rDx = (tAir * ux + wu) * gSec, rDy = (tAir * uy + wv) * gSec, gain = rDx * ux + rDy * uy, totM = Math.hypot(rDx, rDy);
       if (gain <= 0 || totM < minStep) continue;
       const tFx = c + rDx * fxE + rDy * fxN, tFy = r + rDx * fyE + rDy * fyN;
-      if (traceAdvectionRay(env, cell, c, r, tFx, tFy, totM, ceil, (tSink * gSec) / totM, totM / Math.max(1, gSec), 150, true) !== null) continue;
+      if (traceAdvectionRay(env, cell, c, r, tFx, tFy, totM, ceil, (tSink * gSec) / totM, totM / Math.max(1, gSec), GLIDE_CLEARANCE_M, true) !== null) continue;
       stepNeighbors(c, r, tFx, tFy, C, R, wrap);
       const dest = STEP_NB[0]!, fwd = STEP_NB[1]!;
-      if (dest === cell && (fwd === cell || !okNext[fwd] || !land[fwd] || ceil - (fwd === triC ? rawTriCrestM : crestM[fwd]!) < 150)) continue;
+      if (dest === cell && (fwd === cell || !okNext[fwd] || !land[fwd] || ceil - (fwd === triC ? rawTriCrestM : crestM[fwd]!) < GLIDE_CLEARANCE_M)) continue;
       const lDest = dest === cell ? fwd : dest, endAlt = ceil - gSec * tSink;
       let best = safeEnd(lDest) ? gain : 0;
-      if (workM >= 600 && clMps[contOff + lDest]! > 0.25 && endAlt - Math.max(groundM[lDest]!, lDest === triC && lDest !== cell ? rawTriCrestM : crestM[lDest]!) >= minClr
-        && prepareContinuation(at, okNext, vAir, contOff, crestM, triC, rawTriCrestM, endAlt, 150, C, R, wrap, cell, tFx, tFy)) {
+      if (workM >= RESTART_HEIGHT_M && clMps[contOff + lDest]! > RESTART_CLIMB_MPS && endAlt - Math.max(groundM[lDest]!, lDest === triC && lDest !== cell ? rawTriCrestM : crestM[lDest]!) >= minClr
+        && prepareContinuation(at, okNext, vAir, contOff, crestM, triC, rawTriCrestM, endAlt, GLIDE_CLEARANCE_M, C, R, wrap, cell, tFx, tFy)) {
         const cont = continuationM(dpNext, at, m);
         if (cont > 0) best = gain + cont;
       }
@@ -304,10 +314,10 @@ export function isHardHazard(
   const ceil = aloftWindCeilingMps(polar);
   const wu = lattice.windU[fc]!, wv = lattice.windV[fc]!;
   const speedSq = wu * wu + wv * wv;
-  if (speedSq > ceil * ceil || (lattice.windLayerQ?.[fc] ?? 0) * 0.25 > ceil) return true;
+  if (speedSq > ceil * ceil || (lattice.windLayerQ?.[fc] ?? 0) * WIND_STEP_MPS > ceil) return true;
   if (!lattice.hazard[fc]) return false;
   if (!allowWindHazard || !Number.isFinite(speedSq) || !lattice.windOnlyHazard?.[fc]) return true;
-  return terminal && (lattice.windTermQ?.[fc] ?? 0) * 0.25 > maxTerminalGustMps(polar);
+  return terminal && (lattice.windTermQ?.[fc] ?? 0) * WIND_STEP_MPS > maxTerminalGustMps(polar);
 }
 
 export type WeatherHazardCause = 'storm' | 'rain' | 'low-cloud' | 'gusts' | 'wind-aloft' | 'hazard';
@@ -319,7 +329,7 @@ export interface HardHazardClassification {
 
 const ceilKmh = (mps: number): number | undefined => {
   if (!Number.isFinite(mps) || mps <= 0) return undefined;
-  const v = Math.min(500, Math.ceil(mps * 3.6 - 1e-6));
+  const v = Math.min(MAX_DIAGNOSTIC_WIND_KMH, Math.ceil(mps * KPH_PER_MPS - WIND_ROUNDING_EPSILON));
   return v > 0 ? v : undefined;
 };
 
@@ -338,13 +348,13 @@ export function classifyHardHazard(
   const ceil = aloftWindCeilingMps(polar);
   const wu = lattice.windU[fc]!, wv = lattice.windV[fc]!;
   const speedSq = wu * wu + wv * wv;
-  const layerMps = (lattice.windLayerQ?.[fc] ?? 0) * 0.25;
+  const layerMps = (lattice.windLayerQ?.[fc] ?? 0) * WIND_STEP_MPS;
   const aloftExceeded = speedSq > ceil * ceil || layerMps > ceil;
   const hasHazard = Boolean(lattice.hazard[fc]);
   const relaxedWind = allowWindHazard && Number.isFinite(speedSq) && Boolean(lattice.windOnlyHazard?.[fc]);
   const aloftVal = () => ceilKmh(Math.max(Number.isFinite(speedSq) ? Math.sqrt(speedSq) : 0, layerMps));
-  const termMps = (lattice.windTermQ?.[fc] ?? 0) * 0.25;
-  const gustHard = termMps * 3.6 >= 60 || (terminal && termMps > maxTerminalGustMps(polar));
+  const termMps = (lattice.windTermQ?.[fc] ?? 0) * WIND_STEP_MPS;
+  const gustHard = termMps * KPH_PER_MPS >= SEVERE_WIND_KMH || (terminal && termMps > maxTerminalGustMps(polar));
   const gustHit = (): HardHazardClassification => {
     const windKmh = ceilKmh(termMps);
     return windKmh !== undefined ? { cause: 'gusts', windKmh } : { cause: 'gusts' };
@@ -433,7 +443,7 @@ export function solveXcOpenGrid(
   if (!F || !cells) return { openM, triangleM, bearingDeg, dayPeakOpenM, dayPeakTriangleM, bestStartFrameIdx, bestDayBearingDeg, allowWindHazard };
 
   const basis = getLatticeMetricBasis(lattice);
-  const frameDtSec = Float32Array.from({ length: F }, (_, f) => f + 1 < F ? Math.max(900, Math.min(10_800, (frames[f + 1]!.validMs - frames[f]!.validMs) / 1000)) : 3600);
+  const frameDtSec = Float32Array.from({ length: F }, (_, f) => f + 1 < F ? Math.max(MIN_FRAME_S, Math.min(MAX_FRAME_S, (frames[f + 1]!.validMs - frames[f]!.validMs) / 1000)) : 3600);
   const normLons = Float64Array.from({ length: cells }, (_, i) => lonNear(lons[i]!, 0));
   const dayIds = new Int32Array(F * cells), vAirField = new Float32Array(F * cells);
   let maxVa = 0.1, maxWSq = 0, hasGap = false, minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
@@ -448,14 +458,14 @@ export function solveXcOpenGrid(
         minU = Math.min(minU, wu); maxU = Math.max(maxU, wu); minV = Math.min(minV, wv); maxV = Math.max(maxV, wv);
       }
       const cl = clM[fc]!;
-      if (cl > 0.12 && ceilM[fc]! - crM[cell]! >= polar.minClearanceM) {
+      if (cl > MIN_CRUISE_CLIMB_MPS && ceilM[fc]! - crM[cell]! >= polar.minClearanceM) {
         const va = effectiveXcAirspeedMps(polar, cl);
         vAirField[fc] = va; maxVa = Math.max(maxVa, va);
         if (evalTri) maxWSq = Math.max(maxWSq, lattice.windU[fc]! ** 2 + lattice.windV[fc]! ** 2);
       } else if (evalTri) hasGap = true;
     }
   }
-  const maxCircuitGsMps = (hasGap ? Math.max(maxVa, polar.trimSpeedKmh / 3.6) : maxVa) + (minU <= maxU ? 0.5 * Math.hypot(maxU - minU, maxV - minV) : 0);
+  const maxCircuitGsMps = (hasGap ? Math.max(maxVa, polar.trimSpeedKmh / KPH_PER_MPS) : maxVa) + (minU <= maxU ? 0.5 * Math.hypot(maxU - minU, maxV - minV) : 0);
   const termBlocked = allowWindHazard && raw.windOnlyHazard && raw.windTermQ
     ? Uint8Array.from({ length: F * cells }, (_, fc) => isHardHazard(raw, fc, polar, true, true) ? 1 : 0) : undefined;
 
@@ -472,14 +482,14 @@ export function solveXcOpenGrid(
     if (f + 1 < F) {
       for (let cell = 0; cell < cells; cell++) if (dayIds[curOff + cell] !== dayIds[nextOff + cell]) dpNext.fill(0, cell * DIRS, (cell + 1) * DIRS);
     }
-    const dtSec = frameDtSec[f]!, subSteps = dtSec >= 5400 ? 2 : 1, subDt = dtSec / subSteps;
+    const dtSec = frameDtSec[f]!, subSteps = dtSec >= SPLIT_FRAME_S ? 2 : 1, subDt = dtSec / subSteps;
     for (let sub = subSteps - 1; sub >= 0; sub--) {
       stepSubframe(lattice, basis, polar, vAirField, termBlocked, f, subDt, sub === subSteps - 1 ? nextOff : curOff, dpNext, dpCur, okNext, at, triC, rawTriCr, exitM, opts?.checkpoint);
     }
     for (let cell = 0; cell < cells; cell++) {
       const fc = curOff + cell;
       if (!cov[cell] || !land[cell] || haz[fc] || unav[fc] || !day[fc] || termBlocked?.[fc] || (f + 1 < F && termBlocked?.[nextOff + cell])) continue;
-      if (!Number.isFinite(ceilM[fc]!) || ceilM[fc]! - crM[cell]! < 150) continue;
+      if (!Number.isFinite(ceilM[fc]!) || ceilM[fc]! - crM[cell]! < GLIDE_CLEARANCE_M) continue;
       const base = cell * DIRS;
       let maxD = 0, bestM = -1;
       for (let m = 0; m < DIRS; m++) { const d = dpNext[base + m]!; if (d > maxD) { maxD = d; bestM = m; } }

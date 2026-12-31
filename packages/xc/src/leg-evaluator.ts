@@ -1,4 +1,8 @@
 /** Authoritative Voronoi-DDA trajectory integrator (`createChainEvaluator`) across all occupied forecast frames. */
+import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
+import { KPH_PER_MPS } from '@av/contracts/units';
+import { FLAT_MIN_SHARE, MIN_GEOM_M } from '@av/contracts/fai';
+import { SPEED_PRECISION, MIN_LEG_SPEED_KMH, PROJECTED_STEP_M } from '@av/contracts/route-limits';
 import { ddaGridSegment, lonNear, METRES_PER_DEGREE } from '@av/contracts/geometry';
 import {
   FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, FLAT_MIN_LEG_SHARE,
@@ -6,6 +10,10 @@ import {
 } from '@av/contracts/xc-route';
 import type { LegAirspace } from './airspace.ts';
 import type { CandidateGraph } from './candidate-graph.ts';
+import {
+  SPAN_EPSILON_M, SCORE_EPSILON_M, LATE_START_MS, MAX_BASE_DETOUR, MIN_LEG_M, MIN_TASK_M, MIN_THERMAL_MPS, ROUTE_CLEARANCE_M,
+  SHORE_DIAGONALS, waterRangeM
+} from './flight.ts';
 import { isHardHazard } from './grid-solver.ts';
 import { oct8, wrapDx, type XcLattice } from './lattice.ts';
 import { courseGroundSpeedMps, effectiveXcAirspeedMps, type XcWingPolar } from './polar.ts';
@@ -13,15 +21,26 @@ import { courseGroundSpeedMps, effectiveXcAirspeedMps, type XcWingPolar } from '
 /** Maximum non-thermal final glide distance (m) into goal. */
 const MAX_FINAL_GLIDE_M = 12_000;
 const GLIDE_CLEARANCE_M = 250;
-const SUBSTEP_MAX_M = 2500;
-// Match Route Planner hazard traversal on projected grids.
-const PROJECTED_STEP_M = 10_000;
+const SUBSTEP_MAX_M = 2500, AIRSPACE_SUBSTEP_M = 500, PROJECT_FROM_M = 50_000;
+// Steep-flank launch and open neighbour (#1828), ground correction around pooled terrain.
+const STEEP_FLANK_M = 300, MAX_EXIT_RISE_M = 150, GROUND_MARGIN_M = 500, FALLBACK_GROUND_M = 500;
+const MIN_LAUNCH_CLEARANCE_M = 250, MIN_CLIMB_OUT_M = 200, MAX_CLIMB_OUT_STEPS = 16;
+// The shelf glide in #1808 has a stricter floor than thermalling or finishing.
+const SHELF_ENTRY_M = 550, THERMAL_ENTRY_M = 200, GOAL_ENTRY_M = 120, GOAL_EXIT_M = 100;
+const MIN_DESCENT_MPS = 1.5, MIN_LEG_PROGRESS_MPS = 1.8;
+const CLIMB_TIME_S = 90, CLIMB_PACE_FLOOR_MPS = 4, CLIMB_TIME_FACTOR = 1.6;
+const UNSET_CLEARANCE_M = 32_000, FALLBACK_CLEARANCE_M = 400;
+// The launch contributes to both wind and danger exposure even while stationary.
+const LAUNCH_WEIGHT_M = 4000;
+// Only the goal may extend into the first dark interval (#1771).
+const GOAL_FRAME_SHARE = 0.42, MAX_EXTENSION_MS = 40 * MINUTE_MS;
+const goalExtensionMs = (stepMs: number) => Math.min(MAX_EXTENSION_MS, Math.round(stepMs * GOAL_FRAME_SHARE));
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
 /** World XContest closed-triangle meter-points (`perimeter * multiplier`) for a 2-turnpoint sub-triangle. */
 export function closedSubTriPts(x: number, y: number, z: number): number {
   const p = x + y + z, ml = Math.min(x, y, z);
-  return ml < 50 || ml < p * 0.05 ? 0 : p * (ml >= p * FAI_SCORE_MIN_LEG_SHARE ? XC_MULTIPLIERS.fai : XC_MULTIPLIERS.flat);
+  return ml < MIN_GEOM_M || ml < p * FLAT_MIN_SHARE ? 0 : p * (ml >= p * FAI_SCORE_MIN_LEG_SHARE ? XC_MULTIPLIERS.fai : XC_MULTIPLIERS.flat);
 }
 
 interface ChainEvaluator {
@@ -56,14 +75,14 @@ export function resolveOriginAir(
   let gnd: number | null;
   if (rawGnd != null && Number.isFinite(rawGnd)) {
     gnd = cov[cell]
-      ? Math.min(Number.isFinite(cC) ? cC + 500 : Infinity, Math.max(Number.isFinite(gC) ? gC - 500 : -Infinity, rawGnd))
+      ? Math.min(Number.isFinite(cC) ? cC + GROUND_MARGIN_M : Infinity, Math.max(Number.isFinite(gC) ? gC - GROUND_MARGIN_M : -Infinity, rawGnd))
       : rawGnd;
   } else gnd = Number.isFinite(gC) ? Math.round(gC) : null;
-  const lGnd = gnd ?? 500, airMax = air ? air.maxAltitudeM(lat, lon, lGnd) : Infinity, minClr = Math.max(250, polar.minClearanceM);
+  const lGnd = gnd ?? FALLBACK_GROUND_M, airMax = air ? air.maxAltitudeM(lat, lon, lGnd) : Infinity, minClr = Math.max(MIN_LAUNCH_CLEARANCE_M, polar.minClearanceM);
   const carveoutFlank = Number.isFinite(airMax) && airMax >= lGnd + minClr && airMax < cC + minClr && Boolean(air?.hasFreeCarveout?.(lat, lon, lGnd));
   let flank = carveoutFlank, safeExitMask = carveoutFlank ? 0xff : 0;
   let effCrest = carveoutFlank ? Math.min(cC, Math.max(lGnd, Number.isFinite(gC) ? gC : lGnd)) : cC;
-  if (!carveoutFlank && cov[cell] === 1 && airMax >= lGnd + minClr && cC - lGnd >= 300) {
+  if (!carveoutFlank && cov[cell] === 1 && airMax >= lGnd + minClr && cC - lGnd >= STEEP_FLANK_M) {
     const oR = (cell / C) | 0, oC = cell - oR * C;
     let lo = 0, rx = 0, ry = 0, bCr = Infinity, bK = -1;
     for (let k = 0; k < 8; k++) {
@@ -73,7 +92,7 @@ export function resolveOriginAir(
       if (cov[nb] !== 1 || !Number.isFinite(cr)) continue;
       const s = (k & 1 ? Math.SQRT1_2 : 1) * (cC - Math.min(cC, cr));
       nbCr[k] = cr; rx += dc * s; ry += dr * s;
-      if (cr <= lGnd + 150) { lo |= 1 << k; if (cr < bCr) { bCr = cr; bK = k; } }
+      if (cr <= lGnd + MAX_EXIT_RISE_M) { lo |= 1 << k; if (cr < bCr) { bCr = cr; bK = k; } }
     }
     if (lo) {
       const sc = 2 * (cC - lGnd), dx = origLoc ? wrapDx(origLoc.fx - oC, C, wrap) : 0, dy = origLoc ? origLoc.fy - oR : 0;
@@ -135,30 +154,30 @@ export function prepareLaunch(
       if (blocked(fc, term)) return false;
       if (!day[fc]) {
         if (!(isGoal && fi === fHi && fi > fLo)) return false;
-        const prevMs = frameMs[fi - 1]!, sMs = Math.max(3_600_000, frameMs[fi]! - prevMs);
-        if (t1Ms > prevMs + Math.min(2_400_000, Math.round(sMs * 0.42))) return false;
+        const prevMs = frameMs[fi - 1]!, sMs = Math.max(HOUR_MS, frameMs[fi]! - prevMs);
+        if (t1Ms > prevMs + goalExtensionMs(sMs)) return false;
       }
     }
     return true;
   };
 
   const climbOutAt = (depMs: number): { readyMs: number; topAltM: number; minClearM: number; windHaz: boolean; danger: boolean } | null => {
-    if (!cov[originCell] || !land[originCell] || depMs > lastDayMs || oAir < lGnd + 200) return null;
+    if (!cov[originCell] || !land[originCell] || depMs > lastDayMs || oAir < lGnd + MIN_CLIMB_OUT_M) return null;
     let windHaz = false, tMs = depMs, altM = lGnd;
     const done = (readyMs: number, topAltM: number) => ({
       readyMs, topAltM, minClearM: topAltM - oCrest, windHaz,
       danger: Boolean(air && !air.empty && air.touchesDanger?.(oTp.lat, oTp.lon, lGnd, lGnd, topAltM))
     });
-    for (let g = 0; g < 16; g++) {
+    for (let g = 0; g < MAX_CLIMB_OUT_STEPS; g++) {
       if (tMs > lastDayMs) return null;
       const fi = frameAtMs(tMs), fc = fi * cells + originCell;
       if (!day[fc] || blocked(fc, true)) return null;
       if (wh?.[fc]) windHaz = true;
       const cl = clM[fc]!, ceil = Math.min(ceilM[fc]!, oAir);
-      if (!(cl > 0.15) || !Number.isFinite(ceil) || ceil < reqAlt) return altM >= reqAlt ? done(tMs, altM) : null;
+      if (!(cl > MIN_THERMAL_MPS) || !Number.isFinite(ceil) || ceil < reqAlt) return altM >= reqAlt ? done(tMs, altM) : null;
       if (altM >= ceil - 1) return done(tMs, altM);
       const nextMs = fi + 1 < F ? 0.5 * (frames[fi]!.validMs + frames[fi + 1]!.validMs) : lastDayMs;
-      const availS = Math.max(60, (Math.min(lastDayMs, Math.max(tMs + 60_000, nextMs)) - tMs) / 1000), needS = (ceil - altM) / cl;
+      const availS = Math.max(60, (Math.min(lastDayMs, Math.max(tMs + MINUTE_MS, nextMs)) - tMs) / 1000), needS = (ceil - altM) / cl;
       if (needS <= availS) {
         const endMs = tMs + needS * 1000;
         return endMs <= lastDayMs && spanSafe(originCell, tMs, Math.max(endMs, tMs + 2), false, true) ? done(endMs, ceil) : null;
@@ -173,7 +192,7 @@ export function prepareLaunch(
   const launchCache = new Map<number, ReturnType<typeof climbOutAt>>();
 
   const climbOutFor = (f0: number, departOffsetMs = 0) => {
-    const slot = departOffsetMs === 0 ? 0 : departOffsetMs === 1_800_000 ? 1 : -1, lKey = slot >= 0 ? f0 * 2 + slot : -1;
+    const slot = departOffsetMs === 0 ? 0 : departOffsetMs === LATE_START_MS ? 1 : -1, lKey = slot >= 0 ? f0 * 2 + slot : -1;
     let co = lKey >= 0 ? launchCache.get(lKey) : undefined;
     if (co === undefined) { co = climbOutAt(frames[f0]!.validMs + departOffsetMs); if (lKey >= 0) launchCache.set(lKey, co); }
     return { co, lKey };
@@ -190,7 +209,7 @@ export function prepareLaunch(
       if (cl > maxCl) maxCl = cl;
     }
   }
-  const maxGs = Math.max(effectiveXcAirspeedMps(polar, maxCl), polar.trimSpeedKmh / 3.6) + maxW + 0.05;
+  const maxGs = Math.max(effectiveXcAirspeedMps(polar, maxCl), polar.trimSpeedKmh / KPH_PER_MPS) + maxW + 0.05;
   return { canClimbOut, maxGs, flank, carveoutFlank, safeExitMask, oCrest, frameMs, blocked, frameAtMs, spanSafe, climbOutFor, lastDayF, lastDayMs };
 }
 
@@ -203,7 +222,7 @@ export function createChainEvaluator(
     ceilingM: ceilM, climbMps: clM, crestM: crM, groundM: gM, windU: wU, windV: wV, dxM, dyM, wrapLongitude: wrap, airspace: air
   } = lattice;
   const cells = C * R, F = frames.length, { vertices, pairDistM, pairUx, pairUy } = graph, V = vertices.length;
-  const gridSpec = { width: C, height: R, wrapLongitude: wrap }, shoreSlopM = 0.55 * Math.hypot(dxM, dyM);
+  const gridSpec = { width: C, height: R, wrapLongitude: wrap }, shoreSlopM = SHORE_DIAGONALS * Math.hypot(dxM, dyM);
   const oTp = vertices[0]!.tp, cosO = Math.max(0.05, Math.cos((oTp.lat * Math.PI) / 180));
   const vEast = Float64Array.from(vertices, v => (lonNear(v.tp.lon, oTp.lon) - oTp.lon) * METRES_PER_DEGREE * cosO);
   const vNorth = Float64Array.from(vertices, v => (v.tp.lat - oTp.lat) * METRES_PER_DEGREE);
@@ -217,11 +236,11 @@ export function createChainEvaluator(
   );
   const rWh = new WeakMap<SuggestedXcRoute, number>(), rDn = new WeakMap<SuggestedXcRoute, number>();
 
-  const stepMs = lastDayF > 0 ? Math.max(3_600_000, lastDayMs - frames[lastDayF - 1]!.validMs) : 3_600_000;
-  const twiMaxMs = lastDayMs + Math.min(2_400_000, Math.round(stepMs * 0.42));
+  const stepMs = lastDayF > 0 ? Math.max(HOUR_MS, lastDayMs - frames[lastDayF - 1]!.validMs) : HOUR_MS;
+  const twiMaxMs = lastDayMs + goalExtensionMs(stepMs);
   const nomMaxMs = Math.min(frames[F - 1]!.validMs, twiMaxMs), delMaxMs = lastDayF < F - 1 ? nomMaxMs : twiMaxMs;
 
-  const trimAir = polar.trimSpeedKmh / 3.6, trimSink = polar.trimSinkMps, minGs = 1.8;
+  const trimAir = polar.trimSpeedKmh / KPH_PER_MPS, trimSink = polar.trimSinkMps, minGs = MIN_LEG_PROGRESS_MPS;
 
   /** Legs that airspace shuts at any hour. The last step is left out: a goal needs less height there than a turn. */
   const shutLegs = new Set<number>();
@@ -235,13 +254,13 @@ export function createChainEvaluator(
 
   const flyLeg = (u: number, v: number, depMs: number, alt0: number, isGoal: boolean, maxArrMs: number): LegOutcome | null => {
     const uv = u * V + v, distM = pairDistM[uv]!;
-    if (distM < 2500 || distM > MAX_SUGGESTED_ROUTE_M || shutLegs.has(uv)) return null;
+    if (distM < MIN_LEG_M || distM > MAX_SUGGESTED_ROUTE_M || shutLegs.has(uv)) return null;
     const ux = pairUx[uv]!, uy = pairUy[uv]!, vu = vertices[u]!, vv = vertices[v]!;
     const endCol = wrap ? (((Math.round(vv.fx) % C) + C) % C) : Math.max(0, Math.min(C - 1, Math.round(vv.fx)));
     const endCell = Math.max(0, Math.min(R - 1, Math.round(vv.fy))) * C + endCol;
     if (!cov[endCell] || !land[endCell]) return null;
 
-    let tMs = depMs, altM = alt0, minClear = 32_000, clSum = 0, whDist = 0, dngM = 0, waterM = 0, aborted = false;
+    let tMs = depMs, altM = alt0, minClear = UNSET_CLEARANCE_M, clSum = 0, whDist = 0, dngM = 0, waterM = 0, aborted = false;
     let fLo = 0, fNear = frameAtMs(depMs), shelfGlide = false;
     const stepF = () => {
       while (fLo + 1 < F && frameMs[fLo + 1]! <= tMs + 1) fLo++;
@@ -253,7 +272,7 @@ export function createChainEvaluator(
     const useOCrest = (u === 0 || (isGoal && v === 0)) && (carveoutFlank || (flank && (safeExitMask & (1 << oct8(ox, oy))) !== 0));
     const clipped = vu.clipped || vv.clipped;
     const latA = vu.tp.lat, lonA = vu.tp.lon, dLat = vv.tp.lat - latA, dLon = lonNear(vv.tp.lon, lonA) - lonA;
-    const legAir = legAirOf(uv, latA, lonA, dLat, dLon), stepCapM = legAir ? 500 : SUBSTEP_MAX_M;
+    const legAir = legAirOf(uv, latA, lonA, dLat, dLon), stepCapM = legAir ? AIRSPACE_SUBSTEP_M : SUBSTEP_MAX_M;
     const stop = () => { aborted = true; return false; };
 
     const visit = (col: number, row: number, startM: number, endM: number) => {
@@ -264,7 +283,7 @@ export function createChainEvaluator(
       if (!spanSafe(cell, tMs, tMs, isGoal, cornerGoal, fLo)) return stop();
       const crest = cell === originCell && useOCrest ? oCrest : crM[cell]!, airGnd = Number.isFinite(gM[cell]!) ? gM[cell]! : crest;
       const spanM = endM - startM;
-      if (spanM <= 1e-3) return altM - crest < (shelfGlide ? GLIDE_CLEARANCE_M : cornerGoal ? 120 : 180) ? stop() : true;
+      if (spanM <= SPAN_EPSILON_M) return altM - crest < (shelfGlide ? GLIDE_CLEARANCE_M : cornerGoal ? GOAL_ENTRY_M : ROUTE_CLEARANCE_M) ? stop() : true;
 
       const subN = Math.max(1, Math.ceil(spanM / stepCapM)), ds = spanM / subN, isLand = land[cell] === 1;
       if (isLand) waterM = 0;
@@ -277,16 +296,16 @@ export function createChainEvaluator(
         if (!day[fc] || blocked(fc, atGoal) || (!isGoal && tMs > lastDayMs)) return stop();
         if (!isLand) {
           waterM += ds;
-          if (waterM - shoreSlopM > Math.min(15_000, Math.max(0, altM - 150) * polar.glideRatio * 0.7)) return stop();
+          if (waterM - shoreSlopM > waterRangeM(altM, polar.glideRatio)) return stop();
         }
 
         let airMax = Infinity;
         const altPre = altM, t0 = (segEnd - ds) / distM, t1 = segEnd / distM;
         if (legAir) {
           airMax = legAir.maxAltitudeM(t0, t1, airGnd);
-          if (airMax < crest + (atGoal ? 120 : 180)) { if (distM - segEnd > 1) shutLegs.add(uv); return stop(); }
+          if (airMax < crest + (atGoal ? GOAL_ENTRY_M : ROUTE_CLEARANCE_M)) { if (distM - segEnd > 1) shutLegs.add(uv); return stop(); }
           if (altM > airMax) {
-            const tDescMs = tMs + ((altM - airMax) / Math.max(1.5, polar.maxSpeedSinkMps)) * 1000;
+            const tDescMs = tMs + ((altM - airMax) / Math.max(MIN_DESCENT_MPS, polar.maxSpeedSinkMps)) * 1000;
             if (tDescMs > maxArrMs || (!isGoal && tDescMs > lastDayMs) || !spanSafe(cell, tMs, tDescMs, isGoal, atGoal, fLo)) return stop();
             tMs = tDescMs; altM = airMax; stepF(); fc = fNear * cells + cell;
             if (!day[fc] || blocked(fc, atGoal)) return stop();
@@ -297,15 +316,15 @@ export function createChainEvaluator(
 
         const dark1 = fLo + 1 < F && !day[(fLo + 1) * cells + cell], dark2 = !dark1 && fLo + 2 < F && !day[(fLo + 2) * cells + cell];
         const cl = clM[fc]!, top = ceilM[fc]!, ceil = Math.min(top, airMax);
-        const lift = isLand && !(dark1 || tMs > lastDayMs) && cl > 0.15 && Number.isFinite(ceil);
+        const lift = isLand && !(dark1 || tMs > lastDayMs) && cl > MIN_THERMAL_MPS && Number.isFinite(ceil);
         const canTherm = lift && ceil - crest >= polar.minClearanceM;
         const entClr = altM - crest;
         // Only a shelf over usable lift permits a low glide en route. Recover before the next turn.
-        if (shelfGlide || (!canTherm && entClr < 550)) {
+        if (shelfGlide || (!canTherm && entClr < SHELF_ENTRY_M)) {
           shelfGlide = !(isGoal && distM - (segEnd - ds) <= MAX_FINAL_GLIDE_M);
           if (shelfGlide && !(lift && Number.isFinite(top) && top - crest >= polar.minClearanceM)) return stop();
         }
-        if (entClr < (atGoal ? 120 : canTherm && !shelfGlide ? 200 : GLIDE_CLEARANCE_M)) return stop();
+        if (entClr < (atGoal ? GOAL_ENTRY_M : canTherm && !shelfGlide ? THERMAL_ENTRY_M : GLIDE_CLEARANCE_M)) return stop();
         if (entClr < minClear) minClear = entClr;
 
         let dtSec: number;
@@ -316,7 +335,7 @@ export function createChainEvaluator(
           const darkSec = dark2 ? Math.max(0, (tMs + dtSec * 1000 - frameMs[fLo + 1]!) / 1000) : 0;
           if (darkSec > 0) altM -= trimSink * darkSec;
           else if (ceil > altM + 1) {
-            let climbSec = Math.max(90 * (ds / spanM), (ds / Math.max(4, vEff)) * 1.6);
+            let climbSec = Math.max(CLIMB_TIME_S * (ds / spanM), (ds / Math.max(CLIMB_PACE_FLOOR_MPS, vEff)) * CLIMB_TIME_FACTOR);
             if (dark2) climbSec = Math.min(climbSec, Math.max(0, (frameMs[fLo + 1]! - (tMs + dtSec * 1000)) / 1000));
             const gain = Math.min(ceil - altM, cl * climbSec);
             if (gain > 0) { dtSec += gain / cl; altM += gain; }
@@ -345,7 +364,7 @@ export function createChainEvaluator(
         const tNext = tMs + dtSec * 1000;
         if (tNext > maxArrMs || (!isGoal && tNext > lastDayMs) || !spanSafe(cell, tMs, tNext, isGoal, atGoal, fLo)) return stop();
         const exClr = altM - crest;
-        if (exClr < (shelfGlide ? GLIDE_CLEARANCE_M : atGoal ? 100 : 180)) return stop();
+        if (exClr < (shelfGlide ? GLIDE_CLEARANCE_M : atGoal ? GOAL_EXIT_M : ROUTE_CLEARANCE_M)) return stop();
         if (shelfGlide && canTherm && exClr >= polar.minClearanceM) shelfGlide = false;
         if (exClr < minClear) minClear = exClr;
         const danger = legAir?.touchesDanger(t0, t1, airGnd, Math.min(altPre, altEnt, altM), Math.max(altPre, altEnt, altM)) === true;
@@ -367,7 +386,7 @@ export function createChainEvaluator(
       return true;
     };
 
-    const proj = lattice.projectToLattice, steps = proj && distM > 50_000 ? Math.ceil(distM / PROJECTED_STEP_M) : 1;
+    const proj = lattice.projectToLattice, steps = proj && distM > PROJECT_FROM_M ? Math.ceil(distM / PROJECTED_STEP_M) : 1;
     let x = vu.fx, y = vu.fy, from = 0;
     for (let i = 1; i <= steps; i++) {
       const t = i / steps, to = distM * t, end = i === steps ? vv : proj!(latA + dLat * t, lonNear(lonA + dLon * t, 0));
@@ -375,7 +394,7 @@ export function createChainEvaluator(
       x = end.fx; y = end.fy; from = to;
     }
     if (shelfGlide) return null;
-    return { arr: tMs, alt: altM, clr: minClear < 32_000 ? Math.round(minClear) : 400, clW: clSum, whM: whDist, dangerM: dngM, dist: distM, clip: clipped };
+    return { arr: tMs, alt: altM, clr: minClear < UNSET_CLEARANCE_M ? Math.round(minClear) : FALLBACK_CLEARANCE_M, clW: clSum, whM: whDist, dangerM: dngM, dist: distM, clip: clipped };
   };
 
   const leg1Cache = new Map<number, LegOutcome | null>();
@@ -391,9 +410,9 @@ export function createChainEvaluator(
     let tMs = depMs + launchDwellSeconds * 1000, remM = 0;
     const nLegs = chain.length - 1;
     for (let i = 0; i < nLegs; i++) remM += pairDistM[chain[i]! * V + chain[i + 1]!]!;
-    if (remM < 5000 || remM > MAX_SUGGESTED_ROUTE_M || remM > Math.max(0, (maxArr - tMs) / 1000) * maxGs) return null;
+    if (remM < MIN_TASK_M || remM > MAX_SUGGESTED_ROUTE_M || remM > Math.max(0, (maxArr - tMs) / 1000) * maxGs) return null;
 
-    let altM = co.topAltM, minClear = Math.round(co.minClearM), clW = 0, whM = co.windHaz ? 4000 : 0, dngM = 0, clipped = false, totM = 0;
+    let altM = co.topAltM, minClear = Math.round(co.minClearM), clW = 0, whM = co.windHaz ? LAUNCH_WEIGHT_M : 0, dngM = 0, clipped = false, totM = 0;
     const legDists = new Array<number>(nLegs), legSpeedsKmh = new Array<number>(nLegs);
 
     for (let i = 0; i < nLegs; i++) {
@@ -406,16 +425,16 @@ export function createChainEvaluator(
       } else out = flyLeg(u, v, tMs, altM, isGoal, maxArr);
       if (!out) return null;
 
-      const kmh = Math.floor((out.dist / Math.max(1, (out.arr - tMs) / 1000)) * 360) / 100;
-      if (kmh < 1.8) return null;
+      const kmh = Math.floor((out.dist / Math.max(1, (out.arr - tMs) / 1000)) * (KPH_PER_MPS * SPEED_PRECISION)) / SPEED_PRECISION;
+      if (kmh < MIN_LEG_SPEED_KMH) return null;
       legDists[i] = out.dist; legSpeedsKmh[i] = kmh;
-      totM += out.dist; remM -= out.dist; tMs += (out.dist / (kmh / 3.6)) * 1000;
+      totM += out.dist; remM -= out.dist; tMs += (out.dist / (kmh / KPH_PER_MPS)) * 1000;
       if (totM > MAX_SUGGESTED_ROUTE_M || tMs > maxArr || (remM > 1 && remM > Math.max(0, (maxArr - tMs) / 1000) * maxGs)) return null;
       altM = out.alt; minClear = Math.min(minClear, out.clr);
       clW += out.clW; whM += out.whM; dngM += out.dangerM; clipped ||= out.clip;
     }
 
-    if (totM < 5000 || totM > MAX_SUGGESTED_ROUTE_M) return null;
+    if (totM < MIN_TASK_M || totM > MAX_SUGGESTED_ROUTE_M) return null;
     const closed = chain.length > 2 && chain[0] === chain.at(-1), isTri = mode === 'fai' || mode === 'flat';
     const flownShares = legDists.map(d => d / totM);
     let scoredM = totM, triShares = flownShares;
@@ -423,9 +442,9 @@ export function createChainEvaluator(
       if (!closed) return null;
       if (chain.length === 5) {
         const a = chain[1]!, b = chain[2]!, c = chain[3]!, dBase = pairDistM[c * V + a]!, d0b = pairDistM[b]!;
-        if (legDists[0]! < 2500 || legDists[3]! < 2500 || dBase < 2500 || legDists[0]! + legDists[3]! > 1.05 * dBase || !simpleQuad(a, b, c)) return null;
+        if (legDists[0]! < MIN_LEG_M || legDists[3]! < MIN_LEG_M || dBase < MIN_LEG_M || legDists[0]! + legDists[3]! > MAX_BASE_DETOUR * dBase || !simpleQuad(a, b, c)) return null;
         scoredM = legDists[1]! + legDists[2]! + dBase;
-        if (scoredM < 5000 || Math.max(closedSubTriPts(legDists[0]!, legDists[1]!, d0b), closedSubTriPts(d0b, legDists[2]!, legDists[3]!), closedSubTriPts(legDists[0]!, dBase, legDists[3]!)) >= scoredM * XC_MULTIPLIERS[mode] - 1e-3) return null;
+        if (scoredM < MIN_TASK_M || Math.max(closedSubTriPts(legDists[0]!, legDists[1]!, d0b), closedSubTriPts(d0b, legDists[2]!, legDists[3]!), closedSubTriPts(legDists[0]!, dBase, legDists[3]!)) >= scoredM * XC_MULTIPLIERS[mode] - SCORE_EPSILON_M) return null;
         triShares = [legDists[1]! / scoredM, legDists[2]! / scoredM, dBase / scoredM];
       } else if (chain.length !== 4) return null;
     }
@@ -433,24 +452,24 @@ export function createChainEvaluator(
     if ((mode === 'fai' && minSh < FAI_MIN_LEG_SHARE) || (mode === 'flat' && (minSh < FLAT_MIN_LEG_SHARE || minSh >= FAI_SCORE_MIN_LEG_SHARE))) return null;
 
     const xcMultiplier = XC_MULTIPLIERS[mode], totSec = Math.max(60, (tMs - depMs) / 1000);
-    const hasDanger = co.danger || dngM > 0, windShare = Math.min(1, whM / Math.max(1, totM + 4000));
+    const hasDanger = co.danger || dngM > 0, windShare = Math.min(1, whM / Math.max(1, totM + LAUNCH_WEIGHT_M));
     const built: SuggestedXcRoute = {
       mode, closed, distanceKm: Math.max(1, Math.round(scoredM / 1000)), xcMultiplier,
       xcPoints: Math.round(Math.round(scoredM / 10) * xcMultiplier) / 100,
       legShares: flownShares.map(sh => Math.round(sh * 1000) / 1000), legSpeedsKmh,
       ...(launchDwellSeconds > 0 ? { launchDwellSeconds } : {}),
       startFrame: frames[depFi]!.id, startTime: new Date(depMs).toISOString(), arrivalTime: new Date(tMs).toISOString(),
-      durationMinutes: Math.max(1, Math.round(totSec / 60)), averageSpeedKmh: Math.max(1, round1((totM / totSec) * 3.6)),
-      cruxClearanceM: minClear < 32_000 ? minClear : 400, meanClimbMps: round1(clW / Math.max(1, totM)),
+      durationMinutes: Math.max(1, Math.round(totSec / 60)), averageSpeedKmh: Math.max(1, round1((totM / totSec) * KPH_PER_MPS)),
+      cruxClearanceM: minClear < UNSET_CLEARANCE_M ? minClear : FALLBACK_CLEARANCE_M, meanClimbMps: round1(clW / Math.max(1, totM)),
       robustLate30m: true, domainClipped: clipped,
       ...(hasDanger ? { dangerAirspace: true } : {}), ...(windShare > 0 ? { windAdvisory: true } : {}),
       turnpoints: chain.map(idx => vertices[idx]!.tp)
     };
     rWh.set(built, windShare);
-    rDn.set(built, hasDanger ? Math.min(1, (dngM + (co.danger ? 4000 : 0)) / Math.max(1, totM + 4000)) : 0);
+    rDn.set(built, hasDanger ? Math.min(1, (dngM + (co.danger ? LAUNCH_WEIGHT_M : 0)) / Math.max(1, totM + LAUNCH_WEIGHT_M)) : 0);
     return built;
   };
 
-  const maxRouteM = Math.min(MAX_SUGGESTED_ROUTE_M, Math.max(5000, ((Math.max(nomMaxMs, delMaxMs) - frames[daylightFrames[0]!]!.validMs) / 1000) * maxGs + 100));
+  const maxRouteM = Math.min(MAX_SUGGESTED_ROUTE_M, Math.max(MIN_TASK_M, ((Math.max(nomMaxMs, delMaxMs) - frames[daylightFrames[0]!]!.validMs) / 1000) * maxGs + 100));
   return { maxRouteM, isLeg1Blocked, evalChain, simpleQuad, windHazardShare: r => rWh.get(r) ?? 0, dangerShare: r => rDn.get(r) ?? 0 };
 }

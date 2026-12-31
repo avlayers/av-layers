@@ -4,6 +4,8 @@ import type { Feature, Kind, Layers } from './model.ts';
 
 /** Number of hours without a forecast that ends everything. */
 const MAX_GAP_H = 3.5;
+/** Maximum vertical gap between successive layers of one feature. */
+export const REACH_M = { default: 250, inversion: 180, deck: 200, verticalMotion: 1500 } as const;
 interface OpenFeature<K extends Kind> {
   readonly hours: number[];
   readonly layers: Layers[K][];
@@ -32,7 +34,7 @@ export interface Follow<K extends Kind> {
 export function follow<K extends Kind>(
   airs: readonly Air[],
   kind: K,
-  { layers, reach = 250, areOne }: Follow<K>
+  { layers, reach = REACH_M.default, areOne }: Follow<K>
 ): Feature<K>[] {
   const done: OpenFeature<K>[] = [];
   let open: readonly OpenFeature<K>[] = [];

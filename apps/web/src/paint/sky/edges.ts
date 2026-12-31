@@ -1,5 +1,6 @@
 /** Above and below the weather of a day: the greatest climb rate of each hour in its colour, the cloud cover, and the temperature on the ground. */
-import { shapes, type Air } from '@av/sky';
+import { shapes } from '@av/sky';
+import type { Air } from '@av/air';
 import { rect, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { format } from '../../core/format.ts';

@@ -1,6 +1,6 @@
 /** The ground, fog, smoke, flag, windsock and launch. */
-import { clamp, f, KMH, seededRandom } from '../math.ts';
-import type { Side } from '../slope.ts';
+import { clamp, f, KMH, seededRandom } from '@av/air/math';
+import type { Side } from '@av/air';
 import { circle, gradient, path, placed, type Data } from '../svg.ts';
 import type { Pt } from './line.ts';
 

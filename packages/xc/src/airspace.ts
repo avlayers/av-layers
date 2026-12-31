@@ -1,4 +1,5 @@
 /** Decode the published area layer and trace each leg once against the ceilings and danger areas that constrain XC routes. */
+import { AIRSPACE_M_PER_DEGREE } from '@av/contracts/geometry';
 import {
   AIRSPACE_KINDS, ceilingHighM, floorLowM, limitMetres, nzLegacy, parseLimitKey, tileKey as airspaceTileKey,
   TILE_EXTENT as EXTENT, TILE_ZOOM as AIRSPACE_TILE_ZOOM
@@ -74,7 +75,7 @@ export function airspaceTilesForBox(minLat: number, maxLat: number, minLon: numb
 
 /** Include rounded grid centres and the launch. Window longitudes are unwrapped around the launch. */
 export function airspaceTilesAround(lat: number, lon: number, radiusM: number, grid?: { lats: Float64Array; lons: Float64Array }) {
-  const dLat = radiusM / 111_195, dLon = dLat / Math.cos(Math.min(85, Math.abs(lat) + dLat) * RAD);
+  const dLat = radiusM / AIRSPACE_M_PER_DEGREE, dLon = dLat / Math.cos(Math.min(85, Math.abs(lat) + dLat) * RAD);
   let south = lat - dLat, north = lat + dLat, west = lon - dLon, east = lon + dLon;
   if (grid) {
     for (const y of grid.lats) { south = Math.min(south, y); north = Math.max(north, y); }

@@ -1,5 +1,6 @@
 /** Checks for the launch itself, daylight, storms, rain and visibility. */
-import { isWet, SURFACE_VISIBILITY_BANDS_M, type Hour } from '@av/sky';
+import { isWet, RULES, type Hour } from '@av/air';
+import { SURFACE_VISIBILITY_BANDS_M } from '@av/soaring';
 import type { Spot } from '../facts.ts';
 import { shownRain } from '../units.ts';
 import { care, FINE, MISSING, no, settle, unchecked, type Judgement, type Settled } from './judge.ts';
@@ -11,8 +12,6 @@ export function siteCheck({ closed }: Pick<Spot, 'closed'>): Judgement | null {
 }
 export const lightCheck = (dark: boolean): Judgement => (dark ? no('dark') : FINE);
 
-/** Rain is a no from this rate on, as displayed, mm/h. */
-const RAIN = 1;
 /** Storms here and nearby. */
 export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Judgement {
   if (storm) return no('storm');
@@ -25,7 +24,7 @@ export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Jud
 export function rainCheck({ rain, risks }: Pick<Hour, 'rain' | 'risks'>): Judgement {
   if (risks?.showers === 2) return no('showers');
   if (rain === null) return MISSING;
-  if (shownRain(rain) >= RAIN) return no('rain');
+  if (shownRain(rain) >= RULES.rainHazard) return no('rain');
   return isWet(rain) || risks?.showers ? care('light-rain') : FINE;
 }
 /**

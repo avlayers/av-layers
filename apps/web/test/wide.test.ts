@@ -1,6 +1,6 @@
 /** The wide layout: its buttons, a pane over the map, and the list of launches. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NO_DATA } from '@av/sky';
+import { NO_DATA } from '@av/air';
 import { rows } from '../src/board/rows.ts';
 import { bestFirst } from '../src/core/assessment.ts';
 import { barsName } from '../src/core/bars.ts';
@@ -98,9 +98,10 @@ describe('a pane', () => {
     await go('open:elfer');
     const isWhole = (): boolean => has('.wide[data-big]');
     const buttons = (): readonly (string | null)[] => namesOf('.wide-side .head button');
-    const before = buttons();
+    /* the buttons of the map start a route, until the charts cover them */
+    expect(buttons()).toEqual(['Save', 'Share', 'All charts', 'Close']);
     await tap('.wide-side [aria-label="All charts"]');
-    expect([isWhole(), buttons()]).toEqual([true, before.with(-2, 'Back to the map')]);
+    expect([isWhole(), buttons()]).toEqual([true, ['Save', 'Route', 'Share', 'Back to the map', 'Close']]);
     await press('g');
     expect([isWhole(), S.pane]).toEqual([false, 'glide']);
     await press('Escape');

@@ -1,4 +1,5 @@
 /** Route's lazy wing picker, task choices and conversion to a ground schedule. */
+import { UTC_DAY_MAX_LONGITUDE_DEG } from '../xc/xc-settings';
 import { baseUnitSystem, localMs, zoneDateKey, type DisplayUnits, type PinnedBuild } from '@av/client';
 import type { Turnpoint } from '@av/client/route/model';
 import { unpackSuggestedRoute } from '@av/client/route/suggestion';
@@ -91,7 +92,7 @@ function buildSuggestQuery(
   polar: XcPolarId,
   controlled: RouteEstimateResponse['controlled']
 ) {
-  const dk = ms !== null && mode === 'day' && (!rZone.fallback || Math.abs(lon) <= 22.5) ? zoneDateKey(ms, rZone.timeZone) : '';
+  const dk = ms !== null && mode === 'day' && (!rZone.fallback || Math.abs(lon) <= UTC_DAY_MAX_LONGITUDE_DEG) ? zoneDateKey(ms, rZone.timeZone) : '';
   const qMs = ms === null ? null : dk ? localMs(dk, 720, rZone.timeZone) : ms;
   const time = qMs === null ? undefined : resolveXcEstimateTime(qMs, frames, lat, lon, mode, Date.now());
   const params = { lat, lon, ground, polar, time, controlled };

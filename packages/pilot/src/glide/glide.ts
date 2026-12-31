@@ -1,5 +1,5 @@
 /** A glide to a goal: what is known about its path, and the verdict of its heights. */
-import { clamp, mix } from '@av/sky/math';
+import { clamp, mix } from '@av/air/math';
 import { care, FINE, no, type Judgement, type Known } from '../call/judge.ts';
 import type { Pos } from '../geo.ts';
 import { CLEARANCE } from './search.ts';

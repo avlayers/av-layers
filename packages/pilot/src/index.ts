@@ -19,6 +19,7 @@ export {
   step,
   validPosition,
   WORLD,
+  UNITS_PER_DEGREE,
   xNear,
   xy,
   type Box,
@@ -40,10 +41,12 @@ export { areasOf } from './zoneparts.ts';
 export { GROUND_CELL, gridRelief, type Relief } from './relief.ts';
 export { groundCut } from './cut.ts';
 export { fillQuantities, quantity } from './quantities.ts';
-export { compact, formatter, IMPERIAL, METRIC, signed, UNITS, type Format, type Units } from './units.ts';
+export { compact, formatter, IMPERIAL, METRIC, MILE, signed, UNITS, type Format, type Units } from './units.ts';
 export {
   DEFAULT_LIMITS,
+  DEFAULT_ROUTE_SPEED,
   DEFAULT_WING,
+  GLIDE_HEIGHTS_M,
   GLIDE_RANGES,
   isWithin,
   kmh,

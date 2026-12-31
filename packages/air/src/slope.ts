@@ -13,6 +13,7 @@ export interface Slope {
 export type Side = 'front' | 'side' | 'behind';
 /** Angles to the direction of the slope from which a wind is across, and from which it comes from behind, degrees. */
 const ACROSS = 60;
+/** Rounded acos(-0.2) in degrees, replacing the original downslope component test in d7e5e0921 (#1542). */
 const BEHIND = 101.5;
 function sideOfSlope(from: number, faces: number | null): Side {
   const angle = faces === null ? 0 : angleBetween(from, faces);

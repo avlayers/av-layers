@@ -1,6 +1,8 @@
+import { KPH_PER_MPS } from '@av/contracts/units';
 import type { DisplayUnits } from '@av/client';
 import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { RouteSample, SpeedSpan, Turnpoint } from '@av/client/route/model';
+import { groundArrivalRangeMs, roughArrival } from '@av/client/route/reading';
 import { useMemo } from 'preact/hooks';
 import { distanceText } from '../../ui/distance';
 import { createFaiMapOverlay, formatAirDuration, scoreRoute, taskBadge, taskLabel, type FaiMapOverlay, type XcRouteScore } from './route-fai';
@@ -76,7 +78,7 @@ export interface XcDurationInput {
 
 /** Formats live drag still-air duration so an active drag never reads as a forecast duration. */
 export function dragDurationReadout(totalDistanceM: number, speedKmh: number): XcDurationReadout {
-  const text = speedKmh > 0 && totalDistanceM > 0 ? formatAirDuration((totalDistanceM / (speedKmh / 3.6)) * 1000) : '—';
+  const text = speedKmh > 0 && totalDistanceM > 0 ? formatAirDuration((totalDistanceM / (speedKmh / KPH_PER_MPS)) * 1000) : '—';
   return text === '—' ? { text } : { text: `≈${text}`, note: 'Still air' };
 }
 
@@ -88,8 +90,8 @@ export function xcDurationReadout(input: XcDurationInput): XcDurationReadout {
   if (input.blocked || input.durationMs === null || !Number.isFinite(input.durationMs) || input.durationMs <= 0) return { text: '—' };
   const pre = input.approximate ? '≈' : '';
   if (input.groundSpeed) {
-    // Matches groundArrivalRangeMs (±20% reciprocal pace band).
-    const early = formatAirDuration(input.durationMs / 1.2), late = formatAirDuration(input.durationMs / 0.8);
+    const [earlyMs, lateMs] = groundArrivalRangeMs(0, input.durationMs);
+    const early = formatAirDuration(earlyMs), late = formatAirDuration(lateMs);
     return { text: early === late ? `${pre}${early}` : `${pre}${early}–${late}` };
   }
   return { text: `${pre}${formatAirDuration(input.durationMs)}` };
@@ -129,8 +131,7 @@ export function installXc(
       ? etaAt(fresh.samples, length, fresh.speedSpans, fresh.startMs, fresh.blockedAtM, fresh.launchDwellMs)
       : null;
     const durationMs = fresh && eta !== null ? eta - fresh.startMs : null;
-    // Matches roughArrival: >= 2 km or >= 5% of route (capped at 10 km) unforecast.
-    const rough = Boolean(cov && cov.unforecast > 0 && cov.unforecast >= Math.max(2000, Math.min(0.05 * length, 10_000)));
+    const rough = Boolean(cov && roughArrival(cov.unforecast, length));
     const score = faiOverlay.score(pts);
     const duration = xcDurationReadout({
       dragDistanceM: pv ? score.totalDistanceM : null,

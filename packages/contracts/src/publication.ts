@@ -1,3 +1,4 @@
+import { DAY_MS, HOUR_MS } from './time.js';
 import * as z from './zod.ts';
 import { LAYER_IDS, layerSurface, renderedLayers, type LayerId } from './layers.js';
 import { layerDescriptorSchema, layerIdSchema, paletteSchema, sampleStatusSchema } from './layer-schemas.js';
@@ -121,11 +122,11 @@ export type ManifestV5 = z.infer<typeof manifestV5Schema>;
 /** Whether `forcing` can be the parent run behind `cycle`: on the hour, at or before it, less than a day earlier. */
 export function isForcingCycle(forcing: unknown, cycle: string): forcing is string {
   const at = typeof forcing === 'string' ? Date.parse(forcing) : NaN, age = Date.parse(cycle) - at;
-  return at % 3_600_000 === 0 && age >= 0 && age < 86_400_000;
+  return at % HOUR_MS === 0 && age >= 0 && age < DAY_MS;
 }
 export const clientLatestSchema = z.object({ pointer: modelPointerSchema, manifest: z.optional(z.unknown()), templates: z.optional(z.record(z.string(), z.string())), freshness: freshnessSchema });
 /** @internal */
-export const latestV5Schema = z.extend(clientLatestSchema, { manifest: z.optional(manifestV5Schema) });
+export const latestV5Schema = /* @__PURE__ */ (() => z.extend(clientLatestSchema, { manifest: z.optional(manifestV5Schema) }))();
 
 const sampleValueV5Schema = z.strictObject({ value: z.nullable(z.number()), status: sampleStatusSchema,
   support: z.number().check(z.int()), interpolated: z.boolean(), surfaceId: modelIdSchema });
@@ -180,8 +181,10 @@ const catalogModelBase = {
   /** Point-only frames past the map's (the GFS outlook); absent while the map holds every frame. */
   outlookFrames: z.optional(z.number().check(z.int(), z.positive()))
 };
-const catalogModelSchema = z.object({ ...catalogModelBase, error: z.optional(z.enum(CATALOG_MODEL_ERRORS)) });
-export const catalogSchema = z.object({ models: z.array(catalogModelSchema).check(z.maxLength(256)), deploymentId: z.optional(z.string().check(z.maxLength(128))) });
+export const catalogSchema = /* @__PURE__ */ (() => {
+  const catalogModelSchema = z.object({ ...catalogModelBase, error: z.optional(z.enum(CATALOG_MODEL_ERRORS)) });
+  return z.object({ models: z.array(catalogModelSchema).check(z.maxLength(256)), deploymentId: z.optional(z.string().check(z.maxLength(128))) });
+})();
 /** Forward-compatible catalog schema for clients: accepts future per-model error codes without rejecting `/v1/catalog`. */
 export const clientCatalogSchema = z.object({
   models: z.array(z.object({ ...catalogModelBase, error: z.optional(z.string()) })).check(z.maxLength(256)),

@@ -1,6 +1,6 @@
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { InvalidRouteWeather, ROUTE_CELL_BYTES, ROUTE_POOLED_BYTES } from '@av/contracts/route-weather';
-import { decodeLift, encodeLift, FIELD_ENCODINGS, overviewMode, OVERVIEW_TERRAIN_ENCODING, STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, WIND_LIFT_MODE, WIND_SPEED_SCALE } from '@av/contracts/wind-data';
+import { decodeLift, encodeLift, FIELD_ENCODINGS, overviewMode, OVERVIEW_TERRAIN_ENCODING, STAR_HAZARD_MAX, STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, WIND_LIFT_MODE, WIND_SPEED_SCALE } from '@av/contracts/wind-data';
 
 // Cell layout for route weather. Version the prefix before changing field order, scale or offset.
 // Preserve the native codes and flags for decisions made in the selected window.
@@ -42,9 +42,12 @@ export const EMPTY_SAMPLE: FootprintSample = {
   val: null, max: null, crest: null, min: null, minClr: null, st: STATUS_OUTSIDE, cFl: STATUS_OUTSIDE, orFl: 0, tier: 0, haz15: 0, storm: 0, noLift: false
 };
 
-const PRESENT = 128, MISSING = 4, EDGE = 8;
-const TERRAIN = 9, SCALARS = 12;
-const WSTAR = 17, PRECIP = 26, CAPE = 30, NATIVE = 34, INTERIOR = 52;
+const PRESENT = 128, EDGE = 8;
+export const MISSING = 4, STAR_NO_LIFT = 128;
+export const TERRAIN = 9, SCALARS = 12, SCALAR_BYTES = 3;
+export const WSTAR = 17, PRECIP = 26, CAPE = 30, NATIVE = 34, INTERIOR = 52;
+// Byte offsets within either pooled hazard record.
+export const LCL_MIN = 8, LCL_FLAGS = 11, LCL_SUPPORT = 12, LCL_TIER = 13, STAR = 14, GUST = 15;
 
 function writeWind(view: DataView, at: number, [u, v, status]: Wind) {
   view.setInt16(at, Math.round(u * WIND_SPEED_SCALE), true);
@@ -102,19 +105,19 @@ function pooledInputs(view: DataView) {
     ['precip-rate', field(PRECIP, at => ({ ...EMPTY_SAMPLE, ...extreme(at, 'precip-rate'), storm: view.getUint8(at + 3) }))],
     ['cape-jkg', field(CAPE, at => ({ ...EMPTY_SAMPLE, ...extreme(at, 'cape-jkg') }))],
     ['surface-lcl-msl', field(NATIVE, at => {
-      const { st, max: min } = extreme(at + 8, 'surface-lcl-msl');
+      const { st, max: min } = extreme(at + LCL_MIN, 'surface-lcl-msl');
       const clr = view.getFloat32(at + (INTERIOR - NATIVE), true);
       if (!Number.isNaN(clr) && !Number.isFinite(clr)) throw new InvalidRouteWeather('Bad route clearance');
       return {
         ...EMPTY_SAMPLE, st, val: value(at, st), min, minClr: Number.isNaN(clr) ? null : clr,
-        cFl: view.getUint8(at + 11), orFl: view.getUint8(at + 12), tier: view.getUint8(at + 13)
+        cFl: view.getUint8(at + LCL_FLAGS), orFl: view.getUint8(at + LCL_SUPPORT), tier: view.getUint8(at + LCL_TIER)
       };
     })],
-    ['star-rating', field(hazard + 14, at => {
+    ['star-rating', field(hazard + STAR, at => {
       const flags = view.getUint8(at);
-      return { ...EMPTY_SAMPLE, st: flags & STATUS_MASK, haz15: flags >> STAR_HAZARD_SHIFT & 15, orFl: flags & STAR_HAZARD_MISSING, noLift: Boolean(flags & 128) };
+      return { ...EMPTY_SAMPLE, st: flags & STATUS_MASK, haz15: flags >> STAR_HAZARD_SHIFT & STAR_HAZARD_MAX, orFl: flags & STAR_HAZARD_MISSING, noLift: Boolean(flags & STAR_NO_LIFT) };
     })],
-    ['wind-gust-10m', field(hazard + 15, at => ({ ...EMPTY_SAMPLE, ...extreme(at, 'wind-gust-10m') }))]
+    ['wind-gust-10m', field(hazard + GUST, at => ({ ...EMPTY_SAMPLE, ...extreme(at, 'wind-gust-10m') }))]
   ]);
   return { terrain, fields };
 }
@@ -129,7 +132,7 @@ export function routeInputs(bytes: Uint8Array, cellBytes = ROUTE_CELL_BYTES) {
   });
   const { terrain, fields } = cellBytes === ROUTE_POOLED_BYTES ? pooledInputs(view) : {
     terrain: scalar(TERRAIN, OVERVIEW_TERRAIN_ENCODING),
-    fields: new Map(ROUTE_FIELDS.map((layer, i) => [layer, scalar(SCALARS + 3 * i, FIELD_ENCODINGS[layer]!)]))
+    fields: new Map(ROUTE_FIELDS.map((layer, i) => [layer, scalar(SCALARS + SCALAR_BYTES * i, FIELD_ENCODINGS[layer]!)]))
   };
   return {
     terrain, fields,

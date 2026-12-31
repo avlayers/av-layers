@@ -19,9 +19,9 @@ import {
   type Spot,
   isBare
 } from '@av/pilot';
-import type { Hour } from '@av/sky';
-import { Cache } from '@av/sky/cache';
-import { by } from '@av/sky/math';
+import type { Hour } from '@av/air';
+import { Cache } from '@av/air/cache';
+import { by } from '@av/air/math';
 import type { MarkKind } from '@av/ui';
 import { airspaceAt, airspaceBetween } from './airspace.ts';
 import { fullHour } from './clock.ts';

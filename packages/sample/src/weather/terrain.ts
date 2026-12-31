@@ -1,6 +1,6 @@
 /** The terrain for the weather: heights, valley floors, and the edge of the Alps. Positions are in units from the north-west corner of the region. */
 import { latLon, type Relief } from '@av/pilot';
-import { bilinear, clamp, smoothstep } from '@av/sky/math';
+import { bilinear, clamp, smoothstep } from '@av/air/math';
 import { ORIGIN } from '../ground.ts';
 
 export const WIDTH = 1024;

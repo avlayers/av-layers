@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { Room, type Covers, type Rect } from '@av/map';
 import type { FrameContext } from '@av/map/relief';
 import type { Pos, Verdict } from '@av/pilot';
-import { f } from '@av/sky/math';
+import { f } from '@av/air/math';
 import { Svg } from '@av/ui';
 import { tapFor, type Extra } from '../../map/tools.ts';
 

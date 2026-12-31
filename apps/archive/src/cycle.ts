@@ -1,3 +1,4 @@
+import { DAY_MS } from '@av/contracts/time';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
@@ -49,7 +50,7 @@ import { sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './stor
 
 const DEFAULT_WHOLE_SHARD_THRESHOLD_BYTES = 256 * 1024 * 1024;
 const DEFAULT_MAX_DURATION_MS = 35 * 60 * 1000;
-const RECENT_LIVE_BUILD_WINDOW_MS = 5 * 86_400_000;
+const RECENT_LIVE_BUILD_WINDOW_MS = 5 * DAY_MS;
 const COMPACT_DISCOVERY_CONCURRENCY = 8;
 
 const environmentSchema = z.enum(['staging', 'production']);
@@ -464,7 +465,7 @@ const COMPACT_DAY_OFFSETS = [-2, -1, 0, 1, 2, 3] as const;
 
 function buildWindow(utcDate: string) {
   const start = Date.parse(`${utcDate}T00:00:00Z`);
-  return COMPACT_DAY_OFFSETS.map(offset => start + offset * 86_400_000);
+  return COMPACT_DAY_OFFSETS.map(offset => start + offset * DAY_MS);
 }
 
 /** List each creation day once across the pending cycle dates. Older undated IDs come from the activation ledger. */
@@ -781,7 +782,7 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
   // Record each model's first pending date before extraction can exhaust the cycle budget.
   const plans: { model: ModelId; checkpoint: Awaited<ReturnType<typeof readCompactionCheckpoint>>; targetDates: string[] }[] = [];
   const reachedCompactionHour = new Date(startedAt).getUTCHours() >= 6;
-  const latestEligibleDate = new Date(startedAt - (reachedCompactionHour ? 1 : 2) * 86_400_000).toISOString().slice(0, 10);
+  const latestEligibleDate = new Date(startedAt - (reachedCompactionHour ? 1 : 2) * DAY_MS).toISOString().slice(0, 10);
   const automatic = autoCompactYesterday && reachedCompactionHour;
   if (compactDate !== undefined) {
     for (const model of models) plans.push({ model, checkpoint: null, targetDates: [compactDate] });

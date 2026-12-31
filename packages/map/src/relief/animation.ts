@@ -1,5 +1,5 @@
 /** Animates a value over time. A new animation replaces the running one. */
-import { clamp, easeInOut } from '@av/sky/math';
+import { clamp, easeInOut } from '@av/air/math';
 
 interface AnimationHost {
   /** Reduced motion: jumps to the end. */

@@ -7,7 +7,9 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./glide": "./src/glide.ts",
     "./parameters": "./src/parameters.ts",
+    "./ridge": "./src/ridge.ts",
     "./velocity": "./src/velocity.ts"
   },
   "dependencies": {

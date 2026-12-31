@@ -6,7 +6,7 @@ import type { Grid } from './geometry.js';
 import type { CoverageMask } from './coverage-query.js';
 export { isCovered, type CoverageMask, type SparseCoverageMask } from './coverage-query.js';
 export { normalizeLon } from './geometry.js';
-import { MAX_NATIVE_ZOOM, SAMPLE_BLOCK_SIZE } from './format.js';
+import { SPARSE_HEADER_BYTES, SPARSE_BLOCK_BYTES, MAX_SPARSE_COVERAGE_BYTES, SAMPLE_BLOCK_MASK_BYTES, MAX_NATIVE_ZOOM, SAMPLE_BLOCK_SIZE } from './format.js';
 import { createSparseCoverage, type SparseCoverage } from './sparse-coverage.js';
 
 export const MAX_COVERAGE_DESCRIPTOR_BYTES = 128 * 1024;
@@ -32,7 +32,7 @@ export const coverageDescriptorSchema = z.object({
   if (west < -180 || west > 180 || east < -180 || east > 180 || west == east || south >= north) context.addIssue({ code: 'custom', message: 'Invalid coverage bounds' });
 }));
 export type CoverageDescriptor = z.infer<typeof coverageDescriptorSchema>;
-export const MAX_SPARSE_COVERAGE_BYTES = 256 * 1024 * 1024;
+export { MAX_SPARSE_COVERAGE_BYTES };
 export const sparseCoverageDescriptorSchema = z.strictObject({
   version: z.literal(2), id: z.string().check(z.minLength(1), z.maxLength(128)), grid: gridSchema,
   gridHash: z.string().check(z.regex(/^[a-f0-9]{64}$/)),
@@ -41,13 +41,13 @@ export const sparseCoverageDescriptorSchema = z.strictObject({
   supportHaloCells: z.literal(1),
   sampleLayout: z.strictObject({ format: z.literal('cell-major-block-shards-v1'), blockSize: z.literal(SAMPLE_BLOCK_SIZE) }),
   files: z.strictObject({
-    sparse: z.strictObject({ bytes: z.number().check(z.int(), z.gte(60), z.lte(MAX_SPARSE_COVERAGE_BYTES)), sha256: z.string().check(z.regex(/^[a-f0-9]{64}$/)) }),
+    sparse: z.strictObject({ bytes: z.number().check(z.int(), z.gte(SPARSE_HEADER_BYTES), z.lte(MAX_SPARSE_COVERAGE_BYTES)), sha256: z.string().check(z.regex(/^[a-f0-9]{64}$/)) }),
     tiles: blob
   })
 }).check(z.superRefine((value, context) => {
   const [west, south, east, north] = value.bounds;
   const tileBytes = Math.ceil(((4 ** (value.maxZoom + 1) - 1) / 3) / 8);
-  if (west < -180 || west > 180 || east < -180 || east > 180 || west === east || south >= north || value.files.tiles.bytes !== tileBytes || (value.files.sparse.bytes - 60) % 72 !== 0) {
+  if (west < -180 || west > 180 || east < -180 || east > 180 || west === east || south >= north || value.files.tiles.bytes !== tileBytes || (value.files.sparse.bytes - SPARSE_HEADER_BYTES) % SPARSE_BLOCK_BYTES !== 0) {
     context.addIssue({ code: 'custom', message: 'Invalid sparse coverage dimensions or bounds' });
   }
 }));
@@ -71,14 +71,14 @@ export function assertSparseCoverageHalo(coverage: SparseCoverage): void {
     else if (x < 0 || x >= width) return false;
     const block = blockIndex[Math.floor(y / size) * columns + Math.floor(x / size)]!;
     if (block < 0) return false;
-    const local = (y % size) * size + (x % size), byte = block * 32 + (local >> 3), bit = 1 << (local & 7);
+    const local = (y % size) * size + (x % size), byte = block * SAMPLE_BLOCK_MASK_BYTES + (local >> 3), bit = 1 << (local & 7);
     return (output[byte]! & bit) !== 0;
   };
   const rowBits = (column: number, row: number): number => {
     if (row < 0 || row >= height) return 0;
     const block = blockIndex[Math.floor(row / size) * columns + column]!;
     if (block < 0) return 0;
-    const index = block * 32 + (row % size) * 2;
+    const index = block * SAMPLE_BLOCK_MASK_BYTES + (row % size) * 2;
     return output[index]! | (output[index + 1]! << 8);
   };
   const requireBlock = (column: number, row: number): void => {
@@ -92,7 +92,7 @@ export function assertSparseCoverageHalo(coverage: SparseCoverage): void {
     const blockWidth = Math.min(size, width - x0), blockHeight = Math.min(size, height - y0), valid = (1 << blockWidth) - 1;
     let left = false, right = false;
     for (let row = 0; row < blockHeight; row++) {
-      const y = y0 + row, index = block * 32 + row * 2, own = output[index]! | (output[index + 1]! << 8);
+      const y = y0 + row, index = block * SAMPLE_BLOCK_MASK_BYTES + row * 2, own = output[index]! | (output[index + 1]! << 8);
       left ||= (own & 1) !== 0;
       right ||= (own & (1 << (blockWidth - 1))) !== 0;
       let expanded = 0;
@@ -108,8 +108,8 @@ export function assertSparseCoverageHalo(coverage: SparseCoverage): void {
     // Edge output requires adjacent blocks; the row checks verify their halo cells.
     if (left) requireBlock(column - 1, blockRow);
     if (right) requireBlock(column + 1, blockRow);
-    const top = output[block * 32]! | (output[block * 32 + 1]! << 8);
-    const bottomIndex = block * 32 + (blockHeight - 1) * 2, bottom = output[bottomIndex]! | (output[bottomIndex + 1]! << 8);
+    const top = output[block * SAMPLE_BLOCK_MASK_BYTES]! | (output[block * SAMPLE_BLOCK_MASK_BYTES + 1]! << 8);
+    const bottomIndex = block * SAMPLE_BLOCK_MASK_BYTES + (blockHeight - 1) * 2, bottom = output[bottomIndex]! | (output[bottomIndex + 1]! << 8);
     if (top) {
       requireBlock(column, blockRow - 1);
       if (top & 1) requireBlock(column - 1, blockRow - 1);

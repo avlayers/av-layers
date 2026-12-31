@@ -1,16 +1,15 @@
 /** The value of each layer at a place, in SI units. */
-import type { FieldId } from '@av/feed';
-import { HARD_LIMITS, metresPerUnit, toKmh } from '@av/pilot';
-import { rises } from '@av/sky';
-import { clamp, KMH, towards } from '@av/sky/math';
+import { RIDGE, type FieldId } from '@av/feed';
+import { metresPerUnit } from '@av/pilot';
+import { rises } from '@av/air';
+import { clamp, KMH, towards } from '@av/air/math';
 import { ORIGIN } from '../ground.ts';
 import { dayAt, hourOfDay } from '../weather/days.ts';
 import type { Weather } from '../weather/index.ts';
 import { noise } from '../weather/random.ts';
 
-/** Units to each side for the gradient, and height of the wind at a slope, m. */
+/** Units to each side for the gradient. */
 const REACH = 3;
-const OVER_SLOPE = 120;
 /** Share of the updraft that becomes climb. */
 const SOARS = 0.45;
 /** Share of the motion that is left in the mean of a cell, and the strongest mean, m/s. */
@@ -50,8 +49,7 @@ export const VALUES: Readonly<Record<FieldId, Value>> = {
   rise: (weather, x, y, t) => Math.max(0, VALUES.top(weather, x, y, t) - weather.ground(x, y)),
   stars: (weather, x, y, t) => weather.stars(x, y, t),
   ridge(weather, x, y, t) {
-    const isGale = windSpeed(weather, x, y, OVER_SLOPE, t) >= toKmh(HARD_LIMITS.wind);
-    return isGale ? 0 : Math.max(0, upslope(weather, x, y, OVER_SLOPE, t) * SOARS);
+    return Math.max(0, upslope(weather, x, y, RIDGE.above, t) * SOARS);
   },
   vertical(weather, x, y, t) {
     const isWindy = windSpeed(weather, x, y, 400, t) >= 12;

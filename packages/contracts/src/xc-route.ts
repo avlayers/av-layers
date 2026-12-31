@@ -1,4 +1,6 @@
+import { DAY_MS } from './time.js';
 import { solarPosition } from '@av/solar';
+import { MIN_CEILING_M, MAX_CEILING_M, MIN_FLIGHT_LEVEL, MAX_FLIGHT_LEVEL, MAX_DIAGNOSTIC_WIND_KMH, MAX_ROUTE_M } from './route-limits.ts';
 import { FAI_MIN_SHARE } from './fai.ts';
 import { XC_POLARS, XC_ROUTE_MODES, type XcPolarId, type XcRouteMode, type XcShapeMode, type XcWindowMode } from './layers.ts';
 import { solarDayIndex, solarDayWindow } from './xc-day.ts';
@@ -15,26 +17,16 @@ export function cleanOriginName(raw: string | null | undefined): string | undefi
 export const XC_QUERY_MODES = ['auto', ...XC_ROUTE_MODES] as const;
 export type XcQueryMode = (typeof XC_QUERY_MODES)[number];
 
-/**
- * Published World XContest scoring multipliers (§§2.5, 4.1, 4.2) for closed circuits (closing gap < 5%) and free flight:
- * - Closed FAI triangle (each leg >= 28% of total distance, gap < 5%): 1.6 pt/km
- * - Closed free / flat triangle (gap < 5%): 1.4 pt/km
- * - Free flight / open distance & out-and-return (up to 3 turnpoints): 1.0 pt/km
- */
-export const XC_MULTIPLIERS: Readonly<Record<XcRouteMode, number>> = {
-  fai: 1.6,
-  flat: 1.4,
-  oar: 1.0,
-  open: 1.0
-};
+export { XC_MULTIPLIERS } from './fai.ts';
 
 /** Published 28% FAI minimum leg share for scoring, and 28.5% planning floor leaving cylinder-tangent margin. */
 export const FAI_SCORE_MIN_LEG_SHARE = FAI_MIN_SHARE;
 export const FAI_MIN_LEG_SHARE = 0.285;
 export const FLAT_MIN_LEG_SHARE = 0.15;
 
+const POLYLINE_MARGIN_M = 5000;
 /** Maximum suggested task length (m), staying strictly within Route Planner's 500 km `MAX_ROUTE_M` and polyline guard. */
-export const MAX_SUGGESTED_ROUTE_M = 495_000;
+export const MAX_SUGGESTED_ROUTE_M = MAX_ROUTE_M - POLYLINE_MARGIN_M;
 
 /** Response size cap (1 MiB, matching docs/serving-budgets.md JSON product cap). */
 export const MAX_XC_RESPONSE_BYTES = 1024 * 1024;
@@ -109,10 +101,10 @@ export interface UnflyableDetail {
 const unflyableDetailSchema = obj({
   cause: z.enum(UNFLYABLE_CAUSES),
   scope: opt(z.enum(['start', 'corridor'])),
-  ceilingM: opt(rng(-1000, 30_000)),
+  ceilingM: opt(rng(MIN_CEILING_M, MAX_CEILING_M)),
   ceilingDatum: opt(z.enum(['MSL', 'AGL'])),
-  flightLevel: opt(rng(1, 999)),
-  windKmh: opt(rng(0, 500)),
+  flightLevel: opt(rng(MIN_FLIGHT_LEVEL, MAX_FLIGHT_LEVEL)),
+  windKmh: opt(rng(0, MAX_DIAGNOSTIC_WIND_KMH)),
   validTime: opt(idStr)
 });
 
@@ -204,7 +196,6 @@ export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> =
   'Invalid unflyable summary'
 ));
 
-const DAY_MS = 86_400_000;
 const iso = (ms: number): string => new Date(ms).toISOString();
 
 export function resolveXcEstimateTime(...args: Parameters<typeof xcEstimateStart>): string {

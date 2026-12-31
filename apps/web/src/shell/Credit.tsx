@@ -1,5 +1,5 @@
 import { metresPerUnit } from '@av/pilot';
-import { f } from '@av/sky/math';
+import { f } from '@av/air/math';
 import { feed } from '../core/feed.ts';
 import { format } from '../core/format.ts';
 import { isIn3d, S } from '../core/state.ts';

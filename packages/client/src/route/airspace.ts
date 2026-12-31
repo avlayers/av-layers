@@ -148,6 +148,7 @@ export function overIn(parts: readonly Part[], px: number, py: number, includeNo
 }
 
 /** Route reads at least this often, m (at most `MAX_READS`); same-airspace stretches this close join. */
+const SPAN_EPSILON_M = 0.01;
 const READ_STEP_M = 100, MAX_READS = 4000, JOIN_M = 500;
 
 /** Stretches under each zone and missing tile spans, in metres from the start. Only display joins bridge small gaps. */
@@ -175,7 +176,7 @@ export async function routeCrossings(
   reads.forEach((atM, i) => {
     if (partsAt(i)) return;
     const fromM = Math.max(0, atM - half), toM = Math.min(length, atM + half), last = unknown.at(-1);
-    if (last && fromM <= last[1] + 0.01) last[1] = toM; else unknown.push([fromM, toM]);
+    if (last && fromM <= last[1] + SPAN_EPSILON_M) last[1] = toM; else unknown.push([fromM, toM]);
   });
   const runs = new Map<string, { props: AreaProps; fromM: number; toM: number; spans: [number, number][] }[]>();
   const add = (props: AreaProps, fromM: number, toM: number) => {
@@ -183,7 +184,7 @@ export async function routeCrossings(
     if (last && fromM - last.toM <= JOIN_M && !unknown.some(([a, b]) => a < fromM && b > last.toM)) {
       last.toM = Math.max(last.toM, toM);
       const span = last.spans.at(-1)!;
-      if (fromM <= span[1] + 0.01) span[1] = Math.max(span[1], toM); else last.spans.push([fromM, toM]);
+      if (fromM <= span[1] + SPAN_EPSILON_M) span[1] = Math.max(span[1], toM); else last.spans.push([fromM, toM]);
     } else own.push({ props, fromM, toM, spans: [[fromM, toM]] });
     runs.set(props.id, own);
   };

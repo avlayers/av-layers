@@ -1,11 +1,23 @@
 /** Lines on the map: route limits and positions along a route. */
 import { lonNear } from '@av/contracts/longitude';
-import { minBy } from '@av/sky/math';
-import { between, distance, lengthOf, nearestOn, WORLD, xNear, xy, type LatLon, type Pos } from './geo.ts';
+import { MAX_ROUTE_M, MAX_TURNPOINTS } from '@av/contracts/route-limits';
+import { minBy } from '@av/air/math';
+import {
+  UNITS_PER_DEGREE,
+  between,
+  distance,
+  lengthOf,
+  nearestOn,
+  WORLD,
+  xNear,
+  xy,
+  type LatLon,
+  type Pos
+} from './geo.ts';
 
 /** The greatest number of points and length of a link, the same as in v1. */
-export const MAX_POINTS = 30;
-export const MAX_LENGTH_M = 500_000;
+export const MAX_POINTS = MAX_TURNPOINTS;
+export const MAX_LENGTH_M = MAX_ROUTE_M;
 /** Two points this close together count as one, m. */
 const SAME_POINT_M = 1;
 
@@ -21,7 +33,7 @@ export function routeLine(points: readonly (Pos | LatLon)[]): readonly Pos[] {
       near = x;
       return x === point[0] ? point : [x, point[1]];
     }
-    const lon = lonNear(point.lon, near / 1024 - 180);
+    const lon = lonNear(point.lon, near / UNITS_PER_DEGREE - 180);
     const pos = xy(point.lat, lon);
     near = pos[0];
     return pos;

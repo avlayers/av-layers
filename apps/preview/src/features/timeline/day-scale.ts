@@ -1,3 +1,4 @@
+import { DAY_MS } from '@av/contracts/time';
 import { nextDay, zoneClock, zoneDateKey } from '@av/client';
 import type { TimelineFrame } from './timeline-model';
 
@@ -5,7 +6,6 @@ import type { TimelineFrame } from './timeline-model';
 interface LocalTime { day: string; hour: number; minute: number }
 export interface DayGroup { day: string; indices: number[] }
 
-const DAY_MS = 86_400_000;
 /** A day whose afternoon the map covers holds a frame at or after this local minute (16:00). */
 const COVERED_MINUTE = 16 * 60;
 

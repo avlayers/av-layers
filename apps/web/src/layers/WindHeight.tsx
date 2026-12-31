@@ -1,6 +1,6 @@
 /** The altitude of the wind on the map, as a column of air from the surface to the top of the lift. */
 import type { WindHeight as Height } from '@av/feed';
-import { clamp, f } from '@av/sky/math';
+import { clamp, f } from '@av/air/math';
 import { asSlider, drawing, path, placed, words } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { format } from '../core/format.ts';

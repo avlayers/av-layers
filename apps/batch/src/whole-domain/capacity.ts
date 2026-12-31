@@ -1,4 +1,4 @@
-import { CELL_BYTES, isConvergenceLayer, isStarRatingLayer, layerSurface, mapFrameCount, MAX_FORECAST_SHARDS, publishesNativeProfiles, renderedLayers, TERRAIN_COLUMN_METHOD, type CoverageMask, type LayerId, type ProductDefinition, type SparseCoverageMask, type WholeDomainGrid } from '@av/contracts';
+import { SPARSE_BLOCK_BYTES, CELL_BYTES, isConvergenceLayer, isStarRatingLayer, layerSurface, mapFrameCount, MAX_FORECAST_SHARDS, publishesNativeProfiles, renderedLayers, TERRAIN_COLUMN_METHOD, type CoverageMask, type LayerId, type ProductDefinition, type SparseCoverageMask, type WholeDomainGrid } from '@av/contracts';
 import { convergenceWorkingBytes, DENSE_FRAME_LAYERS, starRatingWorkingBytes } from '@av/forecast';
 import { prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/records/sample-pack';
 import { profileRecordBytes } from '@av/records/profile-pack';
@@ -205,7 +205,7 @@ function planCapacity(input: WholeDomainCapacityInput) {
     terrainValidation: mapFrames ? Math.min(terrainBytes, ASSET_MAX_BYTES * 1.25) : 0,
     terrainReference: stars ? nativeCells * 8 : 0,
     columns: columns.byteLength + (mapFrames ? columns.workspaceBufferBytes + columns.workspaceObjectBudgetBytes + columns.outputBufferBytes : 0),
-    coverage: fineMaskBytes + nativeMaskBytes + input.nativeBlocks.length * 72 + 4 + 2 * Math.ceil(nativeCells / 8),
+    coverage: fineMaskBytes + nativeMaskBytes + input.nativeBlocks.length * SPARSE_BLOCK_BYTES + 4 + 2 * Math.ceil(nativeCells / 8),
     // The packed layers share one summary offset table, at most one entry per active cell.
     indices: (nativeActive + nativeCells + (packedNativeLayers > 0 ? nativeActive : 0)) * Uint32Array.BYTES_PER_ELEMENT,
     layouts: (layouts.native?.indexBytes ?? 0) + (layouts.fine?.indexBytes ?? 0) + (profileLayout?.indexBytes ?? 0),

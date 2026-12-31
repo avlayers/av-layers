@@ -1,8 +1,9 @@
 /** The glide pane: the path over the ground from the side, the needed and the available glide ratio, and the settings. */
-import { UNKNOWN } from '@av/sky';
+import { UNKNOWN } from '@av/air';
 import { signed, type Glide as Line } from '@av/pilot';
 import { IconButton, Loading, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
+import { hasRouteBelow } from '../core/navigation.ts';
 import { isShort, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { Head, judged } from '../parts/Head.tsx';
@@ -70,8 +71,6 @@ function Pictures({ line, now, w }: { readonly line: Line; readonly now: GlideNo
     </>
   );
 }
-/** The glide starts at a place on the route below it. */
-const hasRoute = (): boolean => S.paneHistory.some(({ pane }) => pane === 'route');
 /** While the start or its ground is loading. The goal and the wing can be set already. */
 function Waiting() {
   const { from, goal } = S.glide;
@@ -106,7 +105,7 @@ function Glide({ w }: { readonly w: number }) {
       <Head {...judged(now, glideReason(now))} title={start.spot?.name || 'Glide'} act={act}>
         {goal && <Numbers now={now} />}
         {goal && <IconButton act="glide-tune" icon="settings" label="Wing and wind" pressed={S.glide.tuned} />}
-        {!hasRoute() && <IconButton act="glide-route" icon="route" label="Create route" word="Route" />}
+        {!hasRouteBelow() && <IconButton act="glide-route" icon="route" label="Create route" word="Route" />}
         <IconButton act="show:share" icon="share" label="Share" />
       </Head>
       {line && <Pictures line={line} now={now} w={w} />}

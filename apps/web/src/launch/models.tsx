@@ -1,8 +1,8 @@
 /** Comparison of the forecast models: their hours, and their lift and gusts in one chart each. */
 import type { Run } from '@av/feed';
 import { isLifting, type Spot, type Verdict } from '@av/pilot';
-import { UNKNOWN } from '@av/sky';
-import { f } from '@av/sky/math';
+import { UNKNOWN } from '@av/air';
+import { f } from '@av/air/math';
 import { path, rect } from '@av/sky/svg';
 import { Blank, Svg } from '@av/ui';
 import { assessDay, type Assessment } from '../core/assessment.ts';

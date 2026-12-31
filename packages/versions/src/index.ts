@@ -73,3 +73,5 @@ export const loadVersions = (): Promise<readonly AppVersion[]> =>
   fetch(`/${VERSIONS_FILE}`)
     .then(response => response.json() as Promise<readonly AppVersion[]>)
     .catch(() => []);
+
+export { linkAltitudeM } from './altitude.ts';

@@ -1,5 +1,5 @@
 /** Positions and sizes of the marks of launches, and which of them have a name. The chosen launch, saved ones and the best come first. */
-import { by } from '@av/sky/math';
+import { by } from '@av/air/math';
 import { edges, type Size } from './camera.ts';
 import { Room, type Rect } from './room.ts';
 

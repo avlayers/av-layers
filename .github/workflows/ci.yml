@@ -87,13 +87,18 @@ jobs:
       - &browser
         name: Ensure browser
         run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chromium
-      - name: Download, corrupt, repair and use a pack offline
-        if: matrix.group == 'area'
-        run: pnpm smoke:packs --group area
-      - name: Smoke the installed shell and run Python checks
-        if: matrix.group == 'shell'
+      - name: Smoke the offline area or the installed shell and Python checks
         run: |
-          pnpm smoke:packs --group shell &
+          # SwiftShader can exceed the 3D prepare deadline on hosted CPUs. Use Mesa there.
+          display=()
+          if [[ "${{ runner.environment }}" == github-hosted ]]; then
+            display=(xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1)
+          fi
+          if [[ "${{ matrix.group }}" == area ]]; then
+            "${display[@]}" pnpm smoke:packs --group area
+            exit
+          fi
+          "${display[@]}" pnpm smoke:packs --group shell &
           SMOKE_PID=$!
           uv run --python 3.12 --with shapely==2.1.2 --with pyproj==3.7.2 --with pyshp==2.3.1 python scripts/masks/test_fine_masks.py
           uv run --python 3.12 --with rasterio==1.4.3 --with numpy==2.2.6 python apps/batch/src/terrain/test_repack.py

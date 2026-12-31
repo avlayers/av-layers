@@ -17,7 +17,7 @@ import {
   toBytePlanes
 } from '@av/contracts/wind-data';
 import { call, checkOf, DEFAULT_LIMITS, facts, SIGHT, xy, type Spot } from '@av/pilot';
-import { RULES, type Risks } from '@av/sky';
+import { RULES, type Risks } from '@av/air';
 import {
   STAR_CHECK_BOUNDARY_INCOMPLETE,
   STAR_CHECK_GUSTS,

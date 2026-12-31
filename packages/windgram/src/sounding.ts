@@ -1,6 +1,7 @@
 // The Sounding: a skew-T of one hour at the point, on axes fixed for its day so stepping hours shows the air change.
 // Height runs up the page; isotherms lean 45°, so a dry-adiabatic layer stands upright.
 
+import { SURFACE_WIND_AGL_M } from '@av/soaring/parameters';
 import { baseUnitSystem, formatNumber } from '@av/client';
 import { KNOTS_PER_MPS } from '@av/contracts/units';
 import { PRECIP_DRY_LIGHTNING } from '@av/contracts/wind-data';
@@ -267,7 +268,7 @@ export function renderSounding(input: SoundingInput): Sounding {
   ];
   const surface = shown?.hour.surface;
   const dewNodes = nodes(l => l.dewPointC, surface?.dewPointC ?? null, col.modelGroundM);
-  const uNodes = nodes(l => l.uWindMps, surface?.windU ?? null, col.modelGroundM + 10), vNodes = nodes(l => l.vWindMps, surface?.windV ?? null, col.modelGroundM + 10);
+  const uNodes = nodes(l => l.uWindMps, surface?.windU ?? null, col.modelGroundM + SURFACE_WIND_AGL_M), vNodes = nodes(l => l.vWindMps, surface?.windV ?? null, col.modelGroundM + SURFACE_WIND_AGL_M);
   const readAt = (py: number): SoundingReading | null => {
     if (!shown || py < top || py > bottom) return null;
     const z = floorM + (bottom - py) / pxPerM, t = col.air(z);

@@ -1,7 +1,6 @@
 /** Rain and snow, fog, the freezing level and ice in clouds. */
-import type { Feature } from '../../day/index.ts';
-import { clamp, mix } from '../../math.ts';
-import { isStormy } from '../../rules.ts';
+import { isStormy, type Feature } from '@av/air';
+import { clamp, mix } from '@av/air/math';
 import { fall, flake, fog, strengthOf, through, type Pt } from '../../shapes/index.ts';
 import { path } from '../../svg.ts';
 import { runsOf, type Paper } from './paper.ts';

@@ -173,11 +173,11 @@ export function GlidePanel(props: PanelProps) {
     : speed(settings.speedKmh / KPH_PER_MPS, units);
   const sinkDigits = Math.round(settings.extraSinkMs * 100) % 10 !== 0 ? 2 : 1;
   const sliders: readonly [string, keyof GlideSettings, number, number, number, number, string, ('agl' | 'extra-sink')?][] = [
-    ['Min arrival', 'minArrival', 0, 750, GLIDE_POLAR_RANGES[4][1], 50, alt(minArrival)],
-    ['Start AGL', 'extraM', 0, 1500, GLIDE_POLAR_RANGES[2][1], 10, '+' + alt(settings.extraM), 'agl'],
-    ['Glide ratio', 'ratio', 4, 14, GLIDE_POLAR_RANGES[0][1], 0.5, settings.ratio + ':1'],
-    ['Airspeed', 'speedKmh', 20, 60, GLIDE_POLAR_RANGES[1][1], 1, airspeed],
-    ['Extra sink', 'extraSinkMs', 0, 1.5, GLIDE_POLAR_RANGES[3][1], 0.1, '+' + formatClimbRate(settings.extraSinkMs, units, sinkDigits), 'extra-sink']
+    ['Min arrival', 'minArrival', GLIDE_POLAR_RANGES[4][0], 750, GLIDE_POLAR_RANGES[4][1], 50, alt(minArrival)],
+    ['Start AGL', 'extraM', GLIDE_POLAR_RANGES[2][0], 1500, GLIDE_POLAR_RANGES[2][1], 10, '+' + alt(settings.extraM), 'agl'],
+    ['Glide ratio', 'ratio', GLIDE_POLAR_RANGES[0][0], 14, GLIDE_POLAR_RANGES[0][1], 0.5, settings.ratio + ':1'],
+    ['Airspeed', 'speedKmh', GLIDE_POLAR_RANGES[1][0], 60, GLIDE_POLAR_RANGES[1][1], 1, airspeed],
+    ['Extra sink', 'extraSinkMs', GLIDE_POLAR_RANGES[3][0], 1.5, GLIDE_POLAR_RANGES[3][1], 0.1, '+' + formatClimbRate(settings.extraSinkMs, units, sinkDigits), 'extra-sink']
   ];
   const noData = status?.startsWith('No ');
   const warning = 'Launch · ' + (judgement?.word ?? 'Unchecked');

@@ -6,6 +6,7 @@
 //   terrain cache: launch terrain read earlier (site-terrain.ts), default output/site-terrain.json
 // Writes apps/preview/public/sites/<content hash>/<x * 64 + y>.json per non-empty z6 Web Mercator tile, the search
 // index index.json beside them, packages/client/src/site-version.ts and the shared tile bitmap.
+import { METRES_PER_FOOT as FOOT_M } from '@av/contracts/units';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
@@ -276,7 +277,6 @@ const ALTITUDE_CORRECTIONS: Readonly<Record<string, { from: number; to: number }
  * the ground errs high, showing less lift above launch. Not for flat tow and paramotor fields, whose pins drift uphill.
  */
 const BELOW_GROUND_M = 100;
-const FOOT_M = 0.3048;
 const FLAT_FIELD = /\b(?:PPG|PHG|ULM|paramotor|powered|winch|tow|towing|winde|schlepp|treuil|airfield|airstrip|airport|\w*flystripe)\b/i;
 
 /**

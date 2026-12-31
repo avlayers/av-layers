@@ -1,4 +1,7 @@
-/** ESLint rule for v2: a file imports only from its own folder or package and from lower layers (docs/decisions/0014-two-front-ends.md). */
+/**
+ * ESLint rule for imports (docs/decisions/0014-two-front-ends.md). In v2 a file imports only from its own folder or package and from lower
+ * layers. A package that any front end can use imports no look and no UI framework, and does not read the settings of a build.
+ */
 import { posix, relative, resolve, sep } from 'node:path';
 
 type Layers = readonly (readonly string[])[];
@@ -19,7 +22,15 @@ const WEB_FOLDERS: Layers = [
   ['']
 ];
 /** The packages of v2, lowest layer first. Packages that are not listed are shared with v1 and import none of these. */
-export const V2_PACKAGES: Layers = [['tokens'], ['sky'], ['pilot'], ['feed'], ['map', 'ui', 'sample']];
+export const V2_PACKAGES: Layers = [['air'], ['pilot'], ['feed'], ['tokens'], ['sky'], ['map', 'ui', 'sample']];
+
+/** The packages that hold a look. Every other package has to work under any front end. */
+export const LOOK_PACKAGES = ['tokens', 'sky', 'map', 'ui', 'windgram'];
+/** The apps, and the libraries and files that decide how a front end is built. */
+const FRONT_END = /^(@av\/(web|preview)|preact|@preact\/.+|maplibre-gl)(\/|$)|\.css(\?|$)/;
+/** Whether an import or a dependency ties a package to one front end. */
+export const isLook = (source: string): boolean =>
+  FRONT_END.test(source) || LOOK_PACKAGES.includes(/^@av\/([^/]+)/.exec(source)?.[1] ?? '');
 
 interface Home {
   /** Folder of the package or app. */
@@ -42,7 +53,14 @@ function placeError(file: string): string | null {
   const isMissing = home.layers === WEB_FOLDERS && levelOf(home) < 0;
   return isMissing ? `Add ${home.name} to WEB_FOLDERS in scripts/lint-layers.ts.` : null;
 }
-/** What is wrong with an import of `source` in a file, or null. */
+/** Whether a file is in a package that any front end can use. */
+const isShared = (file: string): boolean => file.startsWith('packages/') && !LOOK_PACKAGES.includes(homeOf(file).name);
+/** What is wrong with an import of a look in a file, or null. */
+function lookError(file: string, source: string): string | null {
+  if (!isShared(file) || !isLook(source)) return null;
+  return `${homeOf(file).name} serves every front end and cannot import ${source} (scripts/lint-layers.ts).`;
+}
+/** What is wrong with the order of an import of `source` in a file, or null. */
 function importError(file: string, source: string): string | null {
   const home = homeOf(file);
   const [, named] = /^@av\/([^/]+)/.exec(source) ?? [];
@@ -60,6 +78,9 @@ interface Node {
   readonly source?: { readonly value?: unknown } | null;
   /** Of `typeof import('…')`. */
   readonly argument?: { readonly literal?: { readonly value?: unknown } };
+  /** Of `import.meta`, which is `import` here, and of `new.target`. */
+  readonly meta?: { readonly name: string };
+  readonly parent?: { readonly type: string; readonly computed?: boolean; readonly property?: { readonly name?: string } };
 }
 interface Context {
   readonly filename: string;
@@ -76,7 +97,7 @@ export const layers = {
     };
     const check = (node: Node): void => {
       const source = node.source?.value ?? node.argument?.literal?.value;
-      if (typeof source === 'string') report(node, importError(file, source));
+      if (typeof source === 'string') report(node, lookError(file, source) ?? importError(file, source));
     };
     return {
       Program: (node: Node) => report(node, placeError(file)),
@@ -84,7 +105,13 @@ export const layers = {
       ExportNamedDeclaration: check,
       ExportAllDeclaration: check,
       ImportExpression: check,
-      TSImportType: check
+      TSImportType: check,
+      MetaProperty: (node: Node) => {
+        // Only `import.meta.name` shows what is read.
+        const { type, computed, property } = node.parent!;
+        const isPlain = type === 'MemberExpression' && !computed && property?.name !== 'env';
+        if (node.meta?.name === 'import' && !isPlain && isShared(file)) report(node, 'Take the setting as an argument: a shared package has no build of its own.');
+      }
     };
   }
 };

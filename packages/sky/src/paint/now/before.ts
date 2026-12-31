@@ -1,7 +1,6 @@
 /** In front of the hill: cloud layers, fog, rain, storms, haze and the freezing level. */
-import { UNKNOWN, valleyOf } from '../../hour.ts';
-import { smoothstep } from '../../math.ts';
-import { RULES as R } from '../../rules.ts';
+import { RULES as R, UNKNOWN, valleyOf } from '@av/air';
+import { smoothstep } from '@av/air/math';
 import { bolt, fall, flake, flat, flock, fog, ground, layer, stormCeiling, type Pt } from '../../shapes/index.ts';
 import { hatching, path, rect } from '../../svg.ts';
 import { freePlace, unknownPlace } from './rooms.ts';

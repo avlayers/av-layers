@@ -1,5 +1,5 @@
 /** A cloud over several hours as one body: its base follows the base of each hour, and its puffs reach the tops. */
-import { between, f, mix, seededRandom } from '../math.ts';
+import { between, f, mix, seededRandom } from '@av/air/math';
 import { gradient, path, type Stop } from '../svg.ts';
 import type { Pt } from './line.ts';
 

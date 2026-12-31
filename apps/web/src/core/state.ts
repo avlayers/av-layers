@@ -3,8 +3,9 @@ import type { FieldId, Run, WindHeight, XcEstimate, XcMode, XcOptions, XcPolar, 
 import type { View } from '@av/map';
 import {
   DEFAULT_LIMITS,
+  DEFAULT_ROUTE_SPEED,
   DEFAULT_WING,
-  kmh,
+  GLIDE_HEIGHTS_M,
   latLon,
   METRIC,
   type LatLon,
@@ -15,7 +16,7 @@ import {
   type ValueRange,
   type Wing
 } from '@av/pilot';
-import { MINUTE_MS } from '@av/sky/math';
+import { MINUTE_MS } from '@av/air/math';
 import { land, landUnderLayer, plainLand, type LandName, type LandTheme } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 
@@ -149,6 +150,8 @@ export interface RouteState {
   along: number | null;
   /** Drawing by hand is on. */
   drawing: boolean;
+  /** The route has only its start, which was chosen: the next tap on the map sets the goal. */
+  given: boolean;
   /** The line or a turnpoint is being dragged. */
   isDragged: boolean;
   /** Earlier versions for undo, newest last. */
@@ -332,12 +335,10 @@ export const XC_WING_NAMES: Readonly<Record<XcPolar, string>> = {
   'hang-glider': 'HG'
 };
 
-/** Height above the ground of a start from a slope, m. */
-export const OFF_SLOPE = 10;
 export const NEW_GLIDE: GlideState = {
   from: null,
   goal: null,
-  startHeight: OFF_SLOPE,
+  startHeight: GLIDE_HEIGHTS_M.slope,
   along: null,
   still: false,
   tuned: false,
@@ -409,13 +410,14 @@ const initial = (): State => ({
   glide: { ...NEW_GLIDE },
   route: {
     points: [],
-    speed: kmh(20),
+    speed: DEFAULT_ROUTE_SPEED,
     overGround: false,
     own: null,
     ...NO_SCHEDULE,
     selected: null,
     along: null,
     drawing: false,
+    given: false,
     isDragged: false,
     history: []
   },
@@ -423,7 +425,7 @@ const initial = (): State => ({
   hasLimits: false,
   limits: DEFAULT_LIMITS,
   senderLimits: null,
-  wing: { ...DEFAULT_WING, goalHeight: 50 },
+  wing: { ...DEFAULT_WING, goalHeight: GLIDE_HEIGHTS_M.goal },
   units: METRIC,
   words: false,
   hasNoLetterKeys: false,

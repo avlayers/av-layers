@@ -144,7 +144,7 @@
   .point-actions > .point-action { font-size: calc(0.75 * var(--point-type)); }
   .point-actions > .point-action::before { inset: 0 0 -2px; }
   /* Icon actions share the last row; neighbours split the gap and the row pads outward. */
-  .point-action-icons { grid-template-columns: repeat(3, minmax(34px, 1fr)); }
+  .point-action-icons { grid-template-columns: repeat(2, minmax(34px, 1fr)); }
   .point-action-icons > .point-action { justify-content: center; padding: 0; -webkit-touch-callout: none; }
   .point-action-icons > .point-action::before { inset: -2px -2px -9px; }
   .point-action-icons > .point-action:first-child::before { left: -5px; }

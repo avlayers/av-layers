@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import * as z from 'zod';
 import { gridSchema, isForcingCycle, sameGrid, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SAMPLE_VALUES, parseBoundedJson, sourceIntervalHours, type ModelDefinition, type ModelId } from '@av/contracts';
 import contract from '../../../../packages/contracts/schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
@@ -95,7 +96,7 @@ export async function readRun(model: ModelDefinition, options: {
     throw new Error('WRF receipt has incomplete or unordered forecast hours');
   }
   for (const [i, hour] of hours.entries()) {
-    const valid = Date.parse(cycle) + hour * 3_600_000, start = Date.parse(cycle) + (hours[i - 1] ?? 0) * 3_600_000;
+    const valid = Date.parse(cycle) + hour * HOUR_MS, start = Date.parse(cycle) + (hours[i - 1] ?? 0) * HOUR_MS;
     if (Date.parse(receipt.valid_times_utc[i]!) !== valid || Date.parse(receipt.window_ends_utc[i]!) !== valid
         || Date.parse(receipt.window_starts_utc[i]!) !== start) {
       throw new Error('WRF receipt has inconsistent time windows');
@@ -103,7 +104,7 @@ export async function readRun(model: ModelDefinition, options: {
   }
   const windowIndices = new Map<number, number[]>();
   for (const hour of model.frameHours) {
-    const start = Date.parse(cycle) + (hour - sourceIntervalHours(model, hour)) * 3_600_000;
+    const start = Date.parse(cycle) + (hour - sourceIntervalHours(model, hour)) * HOUR_MS;
     const first = receipt.window_starts_utc.findIndex(value => Date.parse(value) === start), last = hours.indexOf(hour);
     if (first < 0 || first > last) throw new Error('WRF source windows do not cover the configured interval');
     windowIndices.set(hour, Array.from({ length: last - first + 1 }, (_, i) => first + i));

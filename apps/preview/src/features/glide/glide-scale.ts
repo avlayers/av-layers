@@ -1,9 +1,10 @@
 import { METRES_PER_FOOT } from '@av/contracts/units';
+import { GLIDE_CLEARANCE_M } from '@av/soaring/glide';
 import { sampleStops } from '../../themes/palette';
 
 // A square-root scale gives the first 150 m nearly a third of the key.
 const topM = 1500;
-export const lowM = 50;
+export const lowM = GLIDE_CLEARANCE_M;
 const position = (m: number) => Math.sqrt(Math.min(topM, m) / topM);
 export const arrivalPosition = (m: number) => position(m) * 100 + '%';
 const stop = (m: number, r: number, g: number, b: number, a = 178) => ({ at: position(m), r, g, b, a });

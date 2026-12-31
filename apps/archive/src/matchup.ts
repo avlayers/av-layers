@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@av/contracts/time';
 import { STATUS_OUTSIDE, STATUS_VALID, type ActivationConfirmation } from '@av/contracts';
 import * as z from 'zod';
 import { decodeLayerState, type PointSampleRow } from './extract.js';
@@ -89,7 +90,7 @@ interface MatchupResult {
   readonly gustExclusionReason: string | null;
 }
 
-const DEFAULT_TIME_TOLERANCE_MS = 10 * 60_000;
+const DEFAULT_TIME_TOLERANCE_MS = 10 * MINUTE_MS;
 
 function validValue(row: PointSampleRow, layer: string): number | null {
   const state = row.states[layer];

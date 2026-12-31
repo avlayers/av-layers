@@ -3,6 +3,7 @@ import { createSiteSlugIndex, slugShards } from './src/features/sites/site-slug'
 import { SITE_TILES } from '@av/client/site-version';
 import preact from '@preact/preset-vite';
 import { browserBundleBudget, reportBundle } from '../../scripts/browser-bundle.js';
+import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 import { build, defaultClientConditions, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
 import { createTilesWorker, resolveCatalog, type TilesEnv } from '../tiles/src/index';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -14,6 +15,7 @@ import { createRequire } from 'node:module';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
+const TOKENS = fileURLToPath(new URL('src/styles/tokens.css', import.meta.url));
 const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
 
 // The browser floor supports modern syntax and block scoping without Safari 10 workarounds.
@@ -217,7 +219,7 @@ function preloadFirstForecast(): Plugin {
 }
 
 /**
- * Builds `src/sw/sw.ts` to `/sw.js` after the app, with the precache list as `self.__WB_MANIFEST`:
+ * Builds `src/sw/sw.ts` to `/sw.js` after the app, with the precache list:
  * the page, the web manifest and icons by content hash, and every hashed script and stylesheet
  * (docs/decisions/0006-service-worker.md).
  */
@@ -253,7 +255,7 @@ function serviceWorker(base: string | undefined): Plugin {
 export interface WorkerOptions {
   /** Extra precached files relative to `dist` (such as `v2/index.html` and `v2/manifest.webmanifest` when v2 is at `/`). */
   readonly pages?: readonly string[];
-  /** Revision hash for the secondary `/v2/` cache (`av-v2-<rev>`), or null/empty when absent or already in `__WB_MANIFEST`. */
+  /** Revision hash for the secondary `/v2/` cache (`av-v2-<rev>`), or null/empty when absent or already in `__SHELL_PAGES`. */
   readonly v2Revision?: string | null;
 }
 
@@ -282,16 +284,14 @@ export async function buildWorker(
   await build({
     configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
     define: {
-      'self.__WB_MANIFEST': JSON.stringify(precache),
-      'self.__WB_ASSETS': JSON.stringify(packedAssets),
-      'process.env.NODE_ENV': JSON.stringify('production')
+      'self.__SHELL_PAGES': JSON.stringify(precache),
+      'self.__SHELL_ASSETS': JSON.stringify(packedAssets)
     },
     plugins: [swBudget(SW_BUDGET_BYTES)],
     build: { outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, sourcemap: true,
-      // Workbox's private fields stay inside this one bundle; pure console.warn drops Workbox's unreachable precache warning. Keep quoted keys and __WB_* names.
-      terserOptions: { ...terserOptions, compress: { ...terserOptions.compress, pure_funcs: ['console.warn'] }, mangle: { properties: { regex: /^_[a-zA-Z]/, keep_quoted: true } } },
-      // Inject __WB_V2_REV via banner (not define) so standalone @av/preview builds never dead-code-strip the /v2/ cache path before deploy.
-      rollupOptions: { output: { banner: `self.__WB_V2_REV=${JSON.stringify(options.v2Revision ?? '')};` } },
+      terserOptions,
+      // Keep the /v2/ cache path in standalone builds so their budget includes it.
+      rollupOptions: { output: { banner: `self.__V2_REV=${JSON.stringify(options.v2Revision ?? '')};` } },
       lib: { entry: resolve(config.root, 'src/sw/sw.ts'), formats: ['iife'], name: 'sw', fileName: () => 'sw.js' } }
   });
 }
@@ -321,7 +321,7 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
     define: { 'import.meta.env.LAUNCHES': true },
     plugins: [
-      preact(), apiPreconnect(base),
+      preact(), fixedMetrics(TOKENS), apiPreconnect(base),
       browserBundleBudget({ entry: 66_200, firstForecast: 66_200, lazy: 160_500,
         features: [{ entries: [/\/features\/packs\/launch-offline\.tsx$/], label: 'Launch downloads', limit: 21_000 }],
         css: { entry: 5_800, firstForecast: 5_800, lazy: 13_000 } }),
@@ -453,7 +453,7 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), webglFp64(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 794_600, lazy: 270_000,
+  plugins: [preact(), fixedMetrics(TOKENS), webglFp64(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 794_600, lazy: 270_000,
     features: [
       { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_100, css: 2_800 },
       { entries: [/\/features\/snowglobe\/snowglobe-view\.tsx$/], label: 'Snowglobe', limit: 58_500, css: 2_800 },

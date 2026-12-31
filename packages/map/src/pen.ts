@@ -1,5 +1,5 @@
 /** Lines and text on a canvas, each on a wider halo. */
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 import type { Lettering, Stroke } from '@av/tokens';
 
 type Pen = CanvasRenderingContext2D;

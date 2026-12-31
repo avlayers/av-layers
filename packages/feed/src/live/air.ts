@@ -1,20 +1,22 @@
-/** Converts an hour from the API to an `Hour` of @av/sky. */
+/** Converts an hour from the API to an `Hour` of @av/air. */
+import {
+  DRY_AIR_GAS_CONSTANT as GAS,
+  GRAVITY_MPS2 as GRAVITY,
+  PASCALS_PER_HECTOPASCAL as PA_PER_HPA,
+  ZERO_CELSIUS_K as KELVIN
+} from '@av/thermodynamics/constants';
 import { pointMapLift, type FrameSample, type PinnedBuild, type PointFrame } from '@av/client';
 import { cloudBandTops, lowCloudBandTop, type LayerId } from '@av/contracts/layers';
 import { cappedPeakNetClimbMps } from '@av/contracts/units';
-import { air, mixedUpTo, type Hour, type Level } from '@av/sky';
-import { clamp } from '@av/sky/math';
-import { shearedLift, SINK_RATE_MPS, STAR_RATING_PARAMETERS, usableLiftTopM } from '@av/soaring';
+import { air, mixedUpTo, type Hour, type Level } from '@av/air';
+import { clamp } from '@av/air/math';
+import { LENSCHOW_F_MAX, shearedLift, SINK_RATE_MPS, usableLiftTopM } from '@av/soaring';
+import { MIXED_LAYER_CAPE_FACTOR } from '@av/soaring/parameters';
 import { sideOf, type Pair } from './frames.ts';
 import { checksIn } from './risks.ts';
 
-/** Greatest updraft of the Lenschow profile per m/s of thermal velocity. */
-const BEST = 4 * Math.cbrt(0.3125) * 0.75;
 /** Net climb rate in a thermal, minus the sink rate of the glider. @internal */
-export const climbOf = (velocity: number): number => Math.max(0, velocity * BEST - SINK_RATE_MPS);
-const GAS = 287.05;
-const GRAVITY = 9.80665;
-const KELVIN = 273.15;
+export const climbOf = (velocity: number): number => Math.max(0, velocity * LENSCHOW_F_MAX - SINK_RATE_MPS);
 const ALMOST_M = 25;
 
 type Served = NonNullable<PointFrame['profile']>['levels'][number];
@@ -22,7 +24,7 @@ type Served = NonNullable<PointFrame['profile']>['levels'][number];
 const rise = ({ omegaPaS, temperatureC, pressureHpa }: Served): number | null =>
   omegaPaS === null || temperatureC === null || !pressureHpa
     ? null
-    : (-omegaPaS * GAS * (temperatureC + KELVIN)) / (pressureHpa * 100 * GRAVITY);
+    : (-omegaPaS * GAS * (temperatureC + KELVIN)) / (pressureHpa * PA_PER_HPA * GRAVITY);
 /** Height of a pressure, interpolated on a log scale between the levels. */
 function heightOf(pressure: number, levels: readonly Served[]): number | null {
   const known = levels.flatMap(({ heightM, pressureHpa }) =>
@@ -157,17 +159,19 @@ export function bandsFrom(
   };
   return { low: height(lowTop, USUAL_BANDS.low), mid: height(midTop, USUAL_BANDS.mid) };
 }
+/** Tolerate a level just below the reported surface when decoding the model profile. */
+const BELOW_GROUND_M = 5;
 const levelsFrom = (served: readonly Served[], ground: number): Level[] =>
   served
     .flatMap((level): Level[] => {
       const { heightM: z, temperatureC: temp, dewPointC: dew, uWindMps: u, vWindMps: v } = level;
-      return z !== null && z >= ground - 5 ? [{ z, temp, dew, u, v, up: rise(level) }] : [];
+      return z !== null && z >= ground - BELOW_GROUND_M ? [{ z, temp, dew, u, v, up: rise(level) }] : [];
     })
     .sort((a, b) => a.z - b.z);
 /** The energy of mixed air is less than the one of the most unstable air. The factor is the one of the star rating. */
 function capeFactor({ manifest }: PinnedBuild): number {
   const parcel = manifest.descriptors.layers['cape-jkg']?.definition;
-  return parcel?.kind === 'cape' && parcel.parcel === 'mixed-layer' ? STAR_RATING_PARAMETERS.mixedLayerCapeFactor : 1;
+  return parcel?.kind === 'cape' && parcel.parcel === 'mixed-layer' ? MIXED_LAYER_CAPE_FACTOR : 1;
 }
 
 /** Ground of the model, m above the sea; null outside of its area. */

@@ -1,8 +1,9 @@
 /** The picture of an hour shows every cloud that the call reports, and its numbers fit in. */
 import { describe, expect, it } from 'vitest';
 import { drawnScale, type DrawnSize } from '@av/tokens';
-import { hill, hour } from '../../../test/make.ts';
-import { paintNow, read, type Hour, type NowFrame } from '../../index.ts';
+import { hill, hour } from '../../../../air/test/make.ts';
+import { type NowFrame, paintNow } from '../../index.ts';
+import { read, type Hour } from '@av/air';
 
 const place = hill(600);
 const NONE = { all: 0, low: 0, mid: 0, high: 0 };

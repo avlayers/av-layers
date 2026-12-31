@@ -1,11 +1,14 @@
 /** On-demand XC task suggestions (`fai`, `flat`, `oar`, `open`) from `/route-estimate`. */
+import { MINUTE_MS } from '@av/air/math';
 import { ApiError } from '@av/client';
 import { fetchRouteEstimate } from '@av/client/xc';
 import { lonNear } from '@av/contracts/longitude';
 import { renderedFrames } from '@av/contracts/publication';
+import { MAX_LAUNCH_ALT_M, MIN_LAUNCH_ALT_M, MIN_LEG_SPEED_MPS } from '@av/contracts/route-limits';
+import { KPH_PER_MPS } from '@av/contracts/units';
 import { xcEstimateStart, type RouteEstimateResponse } from '@av/contracts/xc-route';
 import { lengthOf, routeLine, type LatLon } from '@av/pilot';
-import { perObject } from '@av/sky/cache';
+import { perObject } from '@av/air/cache';
 import type { Clock } from '../../clock.ts';
 import type { Choice, Standing, XcEstimate, XcPolar, XcUnflyableDetail, XcWindow } from '../../feed.ts';
 import { blank, unserved, type Blank, type Reading } from '../../reading.ts';
@@ -23,7 +26,7 @@ interface XcRoutesOptions {
   readonly fetchEstimate?: typeof fetchRouteEstimate;
 }
 
-const KMH_TO_MPS = 1 / 3.6;
+const KMH_TO_MPS = 1 / KPH_PER_MPS;
 const validFramesOf = perObject((run: LiveRun) =>
   renderedFrames(run.build.manifest).map(f => ({ validMs: Date.parse(f.validTime) }))
 );
@@ -44,7 +47,9 @@ function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, 
       ...(tp.groundM !== undefined && { groundM: tp.groundM })
     }));
     const legSpeeds =
-      r.legSpeedsKmh?.length === last ? r.legSpeedsKmh.map(v => Math.max(0.5, v * KMH_TO_MPS)) : undefined;
+      r.legSpeedsKmh?.length === last
+        ? r.legSpeedsKmh.map(v => Math.max(MIN_LEG_SPEED_MPS, v * KMH_TO_MPS))
+        : undefined;
     const launchDwellS = (r.launchDwellSeconds ?? 0) > 0 ? Math.round(r.launchDwellSeconds!) : undefined;
     return {
       ...r,
@@ -107,8 +112,8 @@ export function createXcRoutes({
     if (!run) return outside;
     if (run.isStored) return blank('offline');
     const g = Math.round(place.alt ?? NaN);
-    const ground = g >= -500 && g <= 9000 ? g : undefined;
-    const when = startMode === 'day' ? time : Math.ceil(ms / 60_000);
+    const ground = g >= MIN_LAUNCH_ALT_M && g <= MAX_LAUNCH_ALT_M ? g : undefined;
+    const when = startMode === 'day' ? time : Math.ceil(ms / MINUTE_MS);
     const key = [run.buildId, place.lat.toFixed(4), lon.toFixed(4), ground, when, polar, controlled].join('|');
 
     return requests.read<XcEstimate>(

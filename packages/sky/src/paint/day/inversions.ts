@@ -1,6 +1,6 @@
 /** Inversions, and haze below them. */
-import type { Feature } from '../../day/index.ts';
-import { f } from '../../math.ts';
+import type { Feature } from '@av/air';
+import { f } from '@av/air/math';
 import { inversion, smooth, type Pt } from '../../shapes/index.ts';
 import { gradient, path } from '../../svg.ts';
 import type { Paper } from './paper.ts';

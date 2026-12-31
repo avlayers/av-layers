@@ -1,7 +1,8 @@
 /** The value of the current hour. It stands on the time line, in the line of the numbers of its row. */
 import { isWarning, REASONS, type Reason, type Verdict } from '@av/pilot';
-import { shapes, UNKNOWN } from '@av/sky';
-import { clamp } from '@av/sky/math';
+import { shapes } from '@av/sky';
+import { UNKNOWN } from '@av/air';
+import { clamp } from '@av/air/math';
 import type { IconName } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';

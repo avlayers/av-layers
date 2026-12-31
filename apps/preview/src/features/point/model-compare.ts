@@ -1,3 +1,4 @@
+import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import {
   buildGustHazardKmh, circularSpreadDeg, comparisonInstant, compareModelDays, compensatedGustKmh, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, gustWindowHours, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, SPLIT, strongestClimb, strongestHourClimb, unitsKey, zoneClock,
   type ApiClient, type DisplayUnits, type GeoPoint, type ModelDayPeak, type ModelDaysRow, type ModelHourSample, type PinnedBuild
@@ -269,11 +270,11 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const selectedMs = selectedIso ? Date.parse(selectedIso) : Number.NaN;
     const selectedClock = zoneClock(selectedMs, timeZone);
     const repeated = selectedClock && [-1, 1].some(direction => {
-      const adjacent = zoneClock(selectedMs + direction * 3_600_000, timeZone);
+      const adjacent = zoneClock(selectedMs + direction * HOUR_MS, timeZone);
       return adjacent?.day === selectedClock.day && adjacent.minute === selectedClock.minute;
     });
     const mode: CompareMode = selectedClock ? (modeChoice ?? 'hour') : 'peak';
-    const signature = `${request.key}|${unitsKey(units)}|${current}|${mode}|${selectedIso ?? ''}|${Math.floor(now / 60_000)}|${rollbacks.revision}`;
+    const signature = `${request.key}|${unitsKey(units)}|${current}|${mode}|${selectedIso ?? ''}|${Math.floor(now / MINUTE_MS)}|${rollbacks.revision}`;
     if (!force && drawnRows === rows && drawn === signature) return;
     drawn = signature; drawnRows = rows;
     // A run that expired while shown has no data to compare.

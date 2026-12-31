@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { unserved, valueOf } from '@av/feed';
-import { call, DEFAULT_LIMITS, facts, type Box, type Verdict } from '@av/pilot';
+import { RIDGE, unserved, valueOf } from '@av/feed';
+import { call, DEFAULT_LIMITS, facts, kmh, type Box, type Verdict } from '@av/pilot';
 import { madeAnew, questionsTo } from '../../feed/test/same.ts';
 import { sampleAssets } from './assets.ts';
 import { createSampleFeed } from './feed/index.ts';
@@ -66,16 +66,24 @@ it('has the same wind over an area as at each of its places', () => {
 it('has less lift at a ridge than the wind that causes it', () => {
   const { ms } = feed.clock(launches[0]!);
   let strongest = 0;
+  let suppressed = 0;
   for (let t = 9; t < 7 * 24; t += 3) {
     const lift = valueOf(feed.field('ridge', ms(t), EVERYWHERE, { model: null }, 0))!;
     const wind = valueOf(feed.winds(ms(t), EVERYWHERE, { model: null }))!;
+    const ridgeWind = valueOf(feed.wind({ kind: 'ground', metres: 50 }, ms(t), EVERYWHERE, { model: null }, 0))!;
+    const gust = valueOf(feed.field('gust', ms(t), EVERYWHERE, { model: null }, 0))!;
     for (const { at, alt, name } of launches) {
       const value = lift.at(...at)!;
+      if (Math.hypot(...ridgeWind.at(...at)!) >= kmh(36) || gust.at(...at)! >= kmh(44)) {
+        expect(value, `${name} at ${t}`).toBe(0);
+        suppressed++;
+      }
       strongest = Math.max(strongest, value);
       /* a slope of 45 degrees turns the whole wind upwards */
-      expect(value, `${name} at ${t}`).toBeLessThanOrEqual(Math.hypot(...wind.at(...at, alt + 120)!) + 0.5);
+      expect(value, `${name} at ${t}`).toBeLessThanOrEqual(Math.hypot(...wind.at(...at, alt + RIDGE.above)!) + 0.5);
     }
   }
+  expect(suppressed).toBeGreaterThan(0);
   expect(strongest).toBeGreaterThan(1);
 });
 it('takes the visibility from GFS where the finest model has none', () => {

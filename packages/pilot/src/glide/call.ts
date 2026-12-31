@@ -4,6 +4,7 @@ import { goalChecks } from '../call/checks.ts';
 import { airCall } from '../call/index.ts';
 import { decisive, FINE, MISSING, settle, type Settled } from '../call/judge.ts';
 import { zoneCheck } from '../call/zone.ts';
+import { WEATHER_STEP_M } from '../country.ts';
 import type { AirAt } from '../facts.ts';
 import type { Pos } from '../geo.ts';
 import type { Limits } from '../limits.ts';
@@ -35,11 +36,9 @@ export function zoneOnWay<Z extends AirZone>({ steps }: Glide, zones: readonly Z
 
 /** The air over a place, this long after the start. Null if it is not known. */
 type AirOnWay = (at: Pos, minutes: number) => AirAt | null;
-/** Length of a piece of the path with one air, m. */
-const PIECE = 900;
 /** The steps in the middle of equal pieces of a path, and the last one. */
 function stopsOn({ steps, metres }: Glide): readonly GlideStep[] {
-  const count = Math.max(1, Math.ceil(metres / PIECE));
+  const count = Math.max(1, Math.ceil(metres / WEATHER_STEP_M));
   const middles = Array.from({ length: count }, (_, i) =>
     steps.find(step => step.metres >= ((i + 0.5) * metres) / count)!
   );

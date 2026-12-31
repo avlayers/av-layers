@@ -1,9 +1,9 @@
+import { scales } from '@av/tokens';
 import { describe, expect, it } from 'vitest';
-import { airWith, EDGES, hill, hour as fairHour, levelsAt } from '../../test/make.ts';
-import { EXAMPLES } from '../../test/skies.ts';
-import type { Feature } from '../day/index.ts';
-import { airAt, paintColumn, paintDay, paintField, paintNow, paintWind, read, readDay, type Hour } from '../index.ts';
-import { RULES } from '../rules.ts';
+import { airWith, EDGES, hill, hour as fairHour, levelsAt } from '../../../air/test/make.ts';
+import { EXAMPLES } from '../../../air/test/skies.ts';
+import { airAt, read, readDay, RULES, type Feature, type Hour } from '@av/air';
+import { paintColumn, paintDay, paintField, paintNow, paintWind } from '../index.ts';
 import type { Frame } from './day/index.ts';
 import { paintLift } from './lift.ts';
 
@@ -150,6 +150,12 @@ it('every hour can be drawn as a picture, a field and a sounding', () => {
       expect(c.thermal).toBeGreaterThanOrEqual(44);
       expect(c.thermal).toBeLessThanOrEqual(330);
     }
+});
+it('keeps a valley trigger just above the minimum warming at the dry-lapse rounding boundary', () => {
+  const levels = levelsAt([500, -4.6, -10]);
+  const air = read(fairHour(8, { ground: 0, temp: 0, dew: -5, levels, lift: NO_LIFT }));
+  const frame = { id: 'c', x0: 0, x1: 300, y: (z: number) => 300 - z / 20, lo: 0, hi: 500, isotherms: [] };
+  expect(paintColumn(air, hill(0, { launch: 250 }), frame).trigger).not.toBeNull();
 });
 it('the trigger temperature is that of the valley, whatever ground the model has', () => {
   const VALLEY = 600;
@@ -370,4 +376,7 @@ describe('a day', () => {
     );
     sound(repeatedOnlySvg, 'repeated hour only');
   });
+});
+it('the first colour of lift starts where a glider climbs', () => {
+  expect(scales.climb.steps[0]).toBe(RULES.climbMin);
 });

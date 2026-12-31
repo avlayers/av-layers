@@ -1,10 +1,11 @@
 // Moist intervals locate decks. Model fractions supply sky cover.
 
+import { CU_ABOVE_BASE_M, CU_BELOW_BASE_M, WEATHER_DISPLAY } from '@av/contracts/weather';
 import { CLOUD_SUPPORT_MASK, SKY_COVER_TIERS } from '@av/contracts/layers';
 import { pilotCeiling } from '@av/contracts/units';
 import type { HourSampling, PublishedForecastHour } from './internal-meteo.ts';
 import type { SkyCoverageCode, WindgramCloudLayerSummary } from './scene-types.ts';
-import { HIGH_LOW_MAX_PERCENT, isProfileHighCloudOnly } from './sky.ts';
+import { CHART_TOP_MARGIN_M, LOW_CLOUD_TOP_AGL_M, HIGH_LOW_MAX_PERCENT, isProfileHighCloudOnly } from './sky.ts';
 import { effectiveHourGroundM, effectiveHourUsableLiftTopM } from './windgram-climb.ts';
 import { clamp, finiteScalar } from './windgram-format.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT, crossingHeight, sampleHeight } from './windgram-sampling.ts';
@@ -13,15 +14,26 @@ import { hourX } from './windgram-time-axis.ts';
 /** A cumulus top raises a chart's top at most this far above its base: a towering top shows as overdevelopment, not as chart height. */
 export const CU_TOP_REACH_M = 1000;
 
-export const CLOUD_SCT_RH_PERCENT = 83;
+export const CLOUD_SCT_RH_PERCENT = WEATHER_DISPLAY.scatteredRhPercent;
 
 /** Sky cover at or below this percent reads as clear. */
 export const CLEAR_SKY_MAX_PERCENT = 5;
+const FEW_MAX_PERCENT = 25, MID_CLOUD_TOP_AGL_M = 6000;
+
+// Windgram deck and cover estimates (#143). Merge shallow gaps only in moist air.
+const MIN_SLICE_M = 5, MAX_GAP_M = 120, GAP_RH_PERCENT = 78, MIN_UNSATURATED_M = 15;
+const CU_OVERLAP_SHARE = 0.65;
+const OD_TOTAL_SHARE = 0.85, OD_MIN_PERCENT = 72, SUBSTANTIAL_PERCENT = 48;
+const MIN_OBSERVED_PERCENT = 8, CU_LOW_MIN_PERCENT = 10, CU_LOW_MAX_PERCENT = 86, CU_TOTAL_MAX_PERCENT = 60;
+const CU_INITIAL_PERCENT = 22, CU_METRES_PER_PERCENT = 32, CU_DEPTH_MAX_PERCENT = 50;
+export const LCL_TOLERANCE_M = 25;
+// Hover near a cloud boundary. Only a reading inside the tower can trigger its hazard.
+export const CU_BASE_INSET_M = 20, CU_TOP_TOLERANCE_M = 10;
 
 /** Sky-cover code from 0..100% cloud fraction; BKN and OVC start at the sky strip's tiers. */
 export function skyCoverageCode(percent: number | null | undefined): SkyCoverageCode {
   if (percent === null || percent === undefined || !Number.isFinite(percent) || percent <= CLEAR_SKY_MAX_PERCENT) return 'CLR';
-  if (percent <= 25) return 'FEW';
+  if (percent <= FEW_MAX_PERCENT) return 'FEW';
   if (percent < SKY_COVER_TIERS.broken) return 'SCT';
   if (percent < SKY_COVER_TIERS.overcast) return 'BKN';
   return 'OVC';
@@ -53,7 +65,7 @@ export function classifyConvectiveCloudRegime(hour: PublishedForecastHour): Conv
     hour.thermalTopM !== null && Number.isFinite(hour.thermalTopM) ? hour.thermalTopM : -Infinity,
     liftTopM !== null && Number.isFinite(liftTopM) ? liftTopM : -Infinity,
   );
-  return hour.cloudCapped === true || (Number.isFinite(topM) && topM >= lclM - 25) ? 'cu' : 'none';
+  return hour.cloudCapped === true || (Number.isFinite(topM) && topM >= lclM - LCL_TOLERANCE_M) ? 'cu' : 'none';
 }
 
 /** The hour's cumulus base, m MSL, as the Windgram draws it; null on blue hours. */
@@ -144,8 +156,8 @@ export function analyzeHourCloudLayers(
   const scale = tops?.ofSurface ? hour.surfacePressureHpa : 1;
   const bound = (pressure: number | undefined, fallback: number) =>
     (pressure && scale ? heightAtPressureM(hour.levels, pressure * scale) : null) ?? (groundM + fallback);
-  const lowTop = bound(tops?.lowTop, 2000);
-  const midTop = bound(tops?.midTop, 6000);
+  const lowTop = bound(tops?.lowTop, LOW_CLOUD_TOP_AGL_M);
+  const midTop = bound(tops?.midTop, MID_CLOUD_TOP_AGL_M);
   const bandFor = (baseM: number, topM: number): WindgramCloudLayerSummary['altitudeBand'] => {
     const mid = (baseM + topM) / 2;
     return mid < lowTop ? 'low' : mid < midTop ? 'mid' : 'high';
@@ -162,9 +174,9 @@ export function analyzeHourCloudLayers(
     let topM = b.altitudeM;
     if (a.value < CLOUD_SCT_RH_PERCENT) baseM = crossingHeight(a, b, CLOUD_SCT_RH_PERCENT);
     if (b.value < CLOUD_SCT_RH_PERCENT) topM = crossingHeight(a, b, CLOUD_SCT_RH_PERCENT);
-    if (topM - baseM < 5) continue;
+    if (topM - baseM < MIN_SLICE_M) continue;
     const prev = rawMoist.at(-1);
-    if (prev && baseM - prev.topM <= 120 && a.value >= 78) {
+    if (prev && baseM - prev.topM <= MAX_GAP_M && a.value >= GAP_RH_PERCENT) {
       prev.topM = topM;
       prev.maxRh = Math.max(prev.maxRh, peak);
     } else {
@@ -172,7 +184,7 @@ export function analyzeHourCloudLayers(
     }
   }
 
-  const intervals = rawMoist.filter(m => m.topM - m.baseM >= 15 || m.maxRh >= CLOUD_RH_THRESHOLD_PERCENT);
+  const intervals = rawMoist.filter(m => m.topM - m.baseM >= MIN_UNSATURATED_M || m.maxRh >= CLOUD_RH_THRESHOLD_PERCENT);
   const moisture: MoistInterval[] = [];
   const stratiformLayers: WindgramCloudLayerSummary[] = [];
   const fractions = { low: lowPct, mid: finiteScalar(hour.surface.cloudCoverMidPercent), high: finiteScalar(hour.surface.cloudCoverHighPercent) };
@@ -191,7 +203,7 @@ export function analyzeHourCloudLayers(
       depthM: m.topM - m.baseM,
       coverageCode: skyCoverageCode(coverPercent), coverPercent,
       maxRhPercent: Math.round(clamp(m.maxRh, 0, 100)),
-      saturated, topTempC, glaciated: topTempC !== null && topTempC <= -20,
+      saturated, topTempC, glaciated: topTempC !== null && topTempC <= WEATHER_DISPLAY.glaciatedTopC,
     });
   };
   for (const m of intervals) {
@@ -212,7 +224,7 @@ export function analyzeHourCloudLayers(
   if (regime !== 'none') {
     const baseM = convectiveCloudBaseM(hour, regime);
     if (baseM !== null) {
-      const overlappingMoist = intervals.find(l => l.baseM <= baseM + 180 && l.topM >= baseM - 80);
+      const overlappingMoist = intervals.find(l => l.baseM <= baseM + CU_ABOVE_BASE_M && l.topM >= baseM - CU_BELOW_BASE_M);
       const parcelTop = finiteScalar(hour.thermalTopM);
       const cuPot = finiteScalar(hour.cuPotentialM);
       const candidateTop = Math.max(
@@ -227,13 +239,13 @@ export function analyzeHourCloudLayers(
         ?? (rhNodes.length ? Math.round(clamp(sampleHeight(rhNodes, baseM) ?? 0, 0, 100)) || null : null);
       let coverPercent: number;
       if (regime === 'od') {
-        coverPercent = clamp(Math.round(Math.max(lowPct ?? 0, (totalPct ?? 0) * 0.85, 72)), 58, 100);
-      } else if (lowPct !== null && lowPct >= 8) {
-        coverPercent = clamp(Math.round(lowPct), 10, 86);
-      } else if (totalPct !== null && totalPct >= 8 && totalPct <= 60) {
+        coverPercent = Math.min(100, Math.round(Math.max(lowPct ?? 0, (totalPct ?? 0) * OD_TOTAL_SHARE, OD_MIN_PERCENT)));
+      } else if (lowPct !== null && lowPct >= MIN_OBSERVED_PERCENT) {
+        coverPercent = clamp(Math.round(lowPct), CU_LOW_MIN_PERCENT, CU_LOW_MAX_PERCENT);
+      } else if (totalPct !== null && totalPct >= MIN_OBSERVED_PERCENT && totalPct <= CU_TOTAL_MAX_PERCENT) {
         coverPercent = Math.round(totalPct);
       } else if (depthM > 0) {
-        coverPercent = clamp(Math.round(22 + depthM / 32), 20, 50);
+        coverPercent = Math.min(CU_DEPTH_MAX_PERCENT, Math.round(CU_INITIAL_PERCENT + depthM / CU_METRES_PER_PERCENT));
       } else {
         coverPercent = Math.round(clamp(lowPct ?? totalPct ?? 0, 0, 100));
       }
@@ -249,7 +261,7 @@ export function analyzeHourCloudLayers(
         maxRhPercent: maxRhAtBase,
         saturated: (overlappingMoist?.maxRh ?? 0) >= CLOUD_RH_THRESHOLD_PERCENT,
         topTempC,
-        glaciated: topTempC !== null && topTempC <= -20,
+        glaciated: topTempC !== null && topTempC <= WEATHER_DISPLAY.glaciatedTopC,
       };
     }
   }
@@ -258,7 +270,7 @@ export function analyzeHourCloudLayers(
     ? stratiformLayers.filter(l => {
         if (l.saturated) return true;
         const overlap = Math.min(l.topM, convectiveLayer!.topM) - Math.max(l.baseM, convectiveLayer!.baseM);
-        return overlap < l.depthM * 0.65;
+        return overlap < l.depthM * CU_OVERLAP_SHARE;
       })
     : stratiformLayers;
 
@@ -267,7 +279,7 @@ export function analyzeHourCloudLayers(
 
   const highPct = fractions.high;
   const hasSubstantialInDomainLayer = layers.some(
-    l => l.altitudeBand !== 'high' && (chartTopM === undefined || l.baseM <= chartTopM + 50) && (l.coverPercent >= 48 || l.saturated || l.kind === 'overdeveloped'),
+    l => l.altitudeBand !== 'high' && (chartTopM === undefined || l.baseM <= chartTopM + CHART_TOP_MARGIN_M) && (l.coverPercent >= SUBSTANTIAL_PERCENT || l.saturated || l.kind === 'overdeveloped'),
   );
   const highCloudOnly = isProfileHighCloudOnly({
     totalCover: totalPct,

@@ -3,7 +3,7 @@ import type { Hour } from '../hour.ts';
 import { areOneCloud, read, stormCloud, type Air } from '../read/index.ts';
 import { RULES } from '../rules.ts';
 import { arrivals } from './arrivals.ts';
-import { follow, type Follow } from './follow.ts';
+import { follow, REACH_M, type Follow } from './follow.ts';
 import type { Day, Feature, Kind } from './model.ts';
 
 export { featureOf } from './follow.ts';
@@ -29,10 +29,10 @@ const falling = (kind: 'rain' | 'sleet' | 'snow' | 'freezing-rain'): Rule =>
 const inversion = (isOnGround: boolean): Rule =>
   rule('inversion', {
     layers: ({ inversions }) => inversions.filter(({ onGround }) => onGround === isOnGround),
-    reach: 180
+    reach: REACH_M.inversion
   });
 const deck = (isLens: boolean): Rule =>
-  rule('deck', { layers: ({ decks }) => decks.filter(one => (one.isLens ?? false) === isLens), reach: 200 });
+  rule('deck', { layers: ({ decks }) => decks.filter(one => (one.isLens ?? false) === isLens), reach: REACH_M.deck });
 /** Least cover of high cloud, 0 to 1. */
 const HIGH_CLOUD = 0.3;
 /** Assumed depth of high cloud, and of haze without lift, m. */
@@ -50,8 +50,8 @@ const FOLLOWED: readonly Rule[] = [
     layers: ({ highCloud, hour: { bands } }) =>
       highCloud > HIGH_CLOUD ? [{ lo: bands.mid, hi: bands.mid + DEPTH.highCloud, value: highCloud }] : []
   }),
-  rule('sink', { layers: ({ sink }) => sink, reach: 1500 }),
-  rule('wave', { layers: ({ wave }) => wave, reach: 1500 }),
+  rule('sink', { layers: ({ sink }) => sink, reach: REACH_M.verticalMotion }),
+  rule('wave', { layers: ({ wave }) => wave, reach: REACH_M.verticalMotion }),
   inversion(true),
   inversion(false),
   rule('lift', {

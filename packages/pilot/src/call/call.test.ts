@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Hour, Risks } from '@av/sky';
+import type { Hour, Risks } from '@av/air';
 import { LOOSE, STRICT } from '../../test/limits.ts';
 import { blow, field, judge, noon, QUIET, say, slope } from '../../test/noon.ts';
 import { bareSpot } from '../bare.ts';
