@@ -619,7 +619,7 @@ export function createRoute3DViewer(
         imagery: theme.imagery,
         maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
         splitPx: isCoarsePointer() ? 512 : 360,
-        fallbackElevationAt: theme.fallbackElevationAt,
+        fallbackElevation: () => data?.theme.fallbackElevationAt ?? null,
         onTileReady: () => {
           if (!demSyncTimer && !disposed) {
             demSyncTimer = setTimeout(() => {

@@ -132,7 +132,8 @@ interface QuadtreeTerrainOptions {
   readonly maxAnisotropy?: number;
   /** Screen size past which a 256 px tile splits into four, CSS px. */
   readonly splitPx: number;
-  readonly fallbackElevationAt?: ((lat: number, lon: number) => number | null) | null;
+  /** The host's own heights, read on each use: they can load after the view opens. */
+  readonly fallbackElevation: () => ((lat: number, lon: number) => number | null) | null;
   readonly onTileReady?: () => void;
 }
 
@@ -186,7 +187,7 @@ export class QuadtreeTerrain {
   private readonly satTextures = new Map<string, SharedTexture>();
   private readonly maxAnisotropy: number;
   private readonly splitPx: number;
-  private readonly fallbackElev: ((lat: number, lon: number) => number | null) | null;
+  private readonly fallbackElevation: QuadtreeTerrainOptions['fallbackElevation'];
   private readonly onTileReady: (() => void) | null;
   private readonly online: boolean;
   private readonly roots: QuadNode[] = [];
@@ -236,7 +237,7 @@ export class QuadtreeTerrain {
     this.imagery = this.online ? (opts.imagery ?? null) : null;
     this.maxAnisotropy = Math.min(16, Math.max(4, opts.maxAnisotropy ?? 16));
     this.splitPx = opts.splitPx;
-    this.fallbackElev = opts.fallbackElevationAt ?? null;
+    this.fallbackElevation = opts.fallbackElevation;
     this.onTileReady = opts.onTileReady ?? null;
     this.sharedOverlayUniforms = {
       uOverlay: { value: null },
@@ -501,7 +502,7 @@ export class QuadtreeTerrain {
         return this.sampleFromDemTile(dem, fx - tx, fy - ty);
       }
     }
-    const fb = this.fallbackElev?.(lat, lon);
+    const fb = this.fallbackElevation()?.(lat, lon);
     return fb !== null && fb !== undefined && Number.isFinite(fb) ? Math.max(0, fb) : 500;
   }
 
@@ -570,7 +571,7 @@ export class QuadtreeTerrain {
           this.releaseSat(node);
           return;
         }
-        if (!dem && !this.fallbackElev) {
+        if (!dem && !this.fallbackElevation()) {
           fail();
           return;
         }

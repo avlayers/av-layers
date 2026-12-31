@@ -32,7 +32,7 @@ it('covers the view with each piece of ground once, whatever the camera does whi
     heightTiles: '',
     imagery: null,
     splitPx: 360,
-    fallbackElevationAt: () => 1000
+    fallbackElevation: () => () => 1000
   });
   const roots = (terrain as unknown as { readonly roots: readonly Node[] }).roots;
   const camera = new THREE.PerspectiveCamera(75, 1, 10, 300_000);
