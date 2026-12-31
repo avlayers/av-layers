@@ -26,7 +26,7 @@ import type { MarkKind } from '@av/ui';
 import { airspaceAt, airspaceBetween } from './airspace.ts';
 import { fullHour } from './clock.ts';
 import { chosen, dataVersion, feed } from './feed.ts';
-import { hasWeek, hourAt, hourAtMs, weekOf } from './forecast.ts';
+import { hasWeek, hourAt, hourAtMs, loadedHourAt, weekOf } from './forecast.ts';
 import { callWithout, isOffline } from './lack.ts';
 import { launchHour } from './launchhours.ts';
 import { limitsKey, limitsNow } from './limits.ts';
@@ -54,7 +54,7 @@ export const bestFirst = by<{ readonly assessment: Assessment }>(
 
 const assessments = new Cache<string, Assessment>(4000);
 /** A launch whose ground has loaded is another one than before. */
-const idOf = (spot: Spot): string => [spot.id, spot.aloft ?? '', isBare(spot) ? 'bare' : ''].join('|');
+const idOf = (spot: Spot): string => [spot.id, spot.alt, spot.aloft ?? '', isBare(spot) ? 'bare' : ''].join('|');
 /** At the launch, or around the wing over a place. */
 const airspaceOf = (spot: Spot) =>
   spot.aloft === undefined ? airspaceAt(spot) : airspaceBetween(spot.at, spot.alt, [spot.aloft, spot.aloft]);
@@ -97,11 +97,17 @@ export function assessNow(spot: Spot, t = S.t): Assessment {
   return seen.facts ? seen : own;
 }
 /**
- * The assessment of one launch of many. `seen` is its hour from the data that are loaded for all of them at once, null without one. The open
- * launch has its own forecast, and so has one without an hour that was open or is saved (`hasWeek`).
+ * The assessment of one launch of many. `seen` is its hour from the data that are loaded for all of them at once, null without one. Reuses
+ * an already resolved point hour for the same launch and selection without starting a new forecast read.
  */
-const assessOne = (spot: Spot, t: number, seen: Hour | null | undefined): Assessment =>
-  spot.id === S.site?.id || (seen === null && hasWeek(spot)) ? assessNow(spot, t) : assessHour(spot, seen);
+function assessOne(spot: Spot, t: number, seen: Hour | null | undefined): Assessment {
+  if (spot.id === S.site?.id || (seen === null && hasWeek(spot))) return assessNow(spot, t);
+  if (seen) {
+    const loaded = loadedHourAt(spot, fullHour(t));
+    if (loaded) return assessHour(spot, loaded);
+  }
+  return assessHour(spot, seen);
+}
 /** An absent map entry can be waiting for terrain. A lost height has an explicit null. */
 export function assessPin(
   spot: Spot,

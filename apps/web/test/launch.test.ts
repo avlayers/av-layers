@@ -2,9 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, unserved, valueOf, type Choice, type Feed, type Run } from '@av/feed';
 import { kmh, type Verdict } from '@av/pilot';
-import type { Hour } from '@av/air';
+import { windAt, type Hour, type Level } from '@av/air';
 import { mix } from '@av/air/math';
-import { blow, QUIET } from '../../../packages/pilot/test/noon.ts';
+import type { Column } from '../../../packages/feed/src/live/maps/column.ts';
+import { hourAt as mapHourAt, type Readers } from '../../../packages/feed/src/live/maps/hours.ts';
+import { blow, noon, QUIET } from '../../../packages/pilot/test/noon.ts';
 import { assess, assessAll, assessDay, assessSeen } from '../src/core/assessment.ts';
 import { viewBars } from '../src/core/bars.ts';
 import { hourAt } from '../src/core/forecast.ts';
@@ -13,6 +15,7 @@ import { S } from '../src/core/state.ts';
 import { dayHours, firstHour } from '../src/core/time.ts';
 import { momentOf } from '../src/paint/moment.ts';
 import {
+  barNow,
   changed,
   eachHour,
   feed,
@@ -22,6 +25,7 @@ import {
   headMark,
   headText,
   meteogramRows,
+  nameOf,
   namesOf,
   NOON,
   open,
@@ -297,4 +301,124 @@ it('has values between those of two hours at half past', async () => {
   await open('open:elfer');
   const [before, after] = [NOON, NOON + 1].map(t => hourAt(S.site!, t)!.gust!) as [number, number];
   expect(momentOf(S.site!, NOON + 0.5).gust).toBeCloseTo(mix(before, after, 0.5), 6);
+});
+
+describe('loaded launch detail', () => {
+  const ELFER_ALT = 1790;
+  const levelAt = (z: number, from: number, speed: number): Level => ({
+    z,
+    temp: 14,
+    dew: -1,
+    up: 0,
+    ...blow(from, speed)
+  });
+  const leeProfile = (with750: boolean) =>
+    eachHour(hour => {
+      const levels = [
+        levelAt(ELFER_ALT + 20, 45, 10),
+        levelAt(ELFER_ALT + 250, 45, 10),
+        levelAt(ELFER_ALT + 500, 225, 16),
+        ...(with750 ? [levelAt(ELFER_ALT + 750, 225, 24)] : []),
+        levelAt(ELFER_ALT + 1000, 225, 16)
+      ];
+      return calm(hour, { ground: ELFER_ALT, from: 45, speed: 10, levels });
+    });
+  const tilesFrom = (hour: Hour): Readers => {
+    const heights = [20, 100, 250, 500, 1000, 1500, 2000, 3000];
+    const levels = heights.map((height): Level => {
+      const z = hour.ground + height;
+      const { u, v } = windAt(hour, z)!;
+      return { z, temp: null, dew: null, u, v, up: null };
+    });
+    const { base, clouds, top, climb } = hour.lift;
+    return {
+      winds: () => ({ ground: hour.ground, low: [hour.u!, hour.v!], levels }),
+      bands: () => hour.bands,
+      gust: () => hour.gust,
+      rain: () => hour.rain,
+      storm: () => hour.storm,
+      cover: () => hour.cover.all,
+      lowCover: () => hour.cover.low,
+      lift: () => ({ base, clouds, climb, cloudTop: null, top })
+    };
+  };
+  const columnFrom = ({ ground, sight, cover, risks, stars }: Hour): Column => ({
+    ground,
+    sight,
+    mid: cover.mid,
+    checks: () => ({ risks, stars })
+  });
+  const pinLabel = (id = 'elfer') => nameOf(`.mark-pin[data-id=${id}]`);
+  const pinDataset = (id = 'elfer') => ({ ...find(`.mark-pin[data-id=${id}] .mark`).dataset });
+  const rowLabel = (id = 'elfer') => nameOf(`.board-row[data-act="open:${id}"], button[data-act="open:${id}"]`);
+
+  it('keeps the full lee profile verdict on the pin and board after closing Elfer', async () => {
+    const full = leeProfile(true);
+    const reduced = leeProfile(false);
+    use(changed({ launchHours: reduced.launchHours }, full));
+    await open('open:elfer');
+    const spot = S.site!;
+    expect(assess(spot, NOON).call).toMatchObject({ verdict: 'no', reason: 'lee', soft: false });
+    const openLabel = pinLabel();
+    expect(openLabel).toMatch(/^Elfer, No-go/);
+    expect(barNow().verdict).toBe('no');
+
+    await go('close');
+    expect(pinDataset()).toMatchObject({ verdict: 'no' });
+    expect(pinDataset()['soft']).toBeUndefined();
+    expect(pinLabel()).toBe(openLabel);
+    expect(barNow().verdict).toBe('no');
+    expect(assess(spot, NOON).call).toMatchObject({ verdict: 'no', reason: 'lee', soft: false });
+
+    await go('board');
+    expect(rowLabel()).toBe(openLabel);
+    expect(barNow().verdict).toBe('no');
+
+    await go('open:elfer');
+    expect(headMark()).toBe('no');
+    expect(pinLabel()).toBe(openLabel);
+  });
+
+  it('keeps an in-cloud verdict on the pin and board after closing Elfer', async () => {
+    const inCloud = (base: Hour): Hour =>
+      noon({
+        at: base.at,
+        hour: base.hour,
+        validAt: base.validAt,
+        cover: { all: 0.9, low: 0.9, mid: 0, high: 0 },
+        wet: [[1500, 2450]]
+      });
+    const full = eachHour(inCloud);
+    const reduced = changed(
+      {
+        launchHours: (view, ms, choice, step) =>
+          mapReading(full.launchHours(view, ms, choice, step), hours => {
+            const spots = valueOf(feed.launches(view)) ?? [];
+            return new Map(
+              spots.map(spot => {
+                const hour = hours.get(spot.id);
+                return [spot.id, hour ? mapHourAt(tilesFrom(hour), hour, spot, columnFrom(hour)) : null];
+              })
+            );
+          })
+      },
+      full
+    );
+    use(reduced);
+    await open('open:elfer');
+    expect(headText()).toBe('Elfer, No-go, In cloud');
+    expect(pinLabel()).toBe('Elfer, No-go, In cloud');
+    expect(barNow().verdict).toBe('no');
+
+    await go('close');
+    expect(pinLabel()).toBe('Elfer, No-go, In cloud');
+    expect(barNow().verdict).toBe('no');
+
+    await go('board');
+    expect(rowLabel()).toBe('Elfer, No-go, In cloud');
+    expect(barNow().verdict).toBe('no');
+
+    await go('open:elfer');
+    expect(headText()).toBe('Elfer, No-go, In cloud');
+  });
 });

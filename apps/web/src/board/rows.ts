@@ -6,7 +6,7 @@ import type { Bars } from '../core/bar.ts';
 import { localBars } from '../core/bars.ts';
 import { msOf } from '../core/clock.ts';
 import { chosen, feed } from '../core/feed.ts';
-import { weekOf } from '../core/forecast.ts';
+import { loadedHourAt, weekOf } from '../core/forecast.ts';
 import { launchHoursIn } from '../core/launchhours.ts';
 import { isWide, listWidth } from '../core/size.ts';
 import { S } from '../core/state.ts';
@@ -101,5 +101,7 @@ export function barsFor({ shown }: Rows, row: number, day: number): Reading<Bars
   }
   const among = shown.map(one => one.spot);
   const week = feed().launchWeek(spot, among, chosen(), msOf(S.t));
-  return mapReading(week, hours => localBars(spot, day, ms => assessHour(spot, hours.at(ms))));
+  return mapReading(week, hours =>
+    localBars(spot, day, ms => assessHour(spot, loadedHourAt(spot, ms) ?? hours.at(ms)))
+  );
 }
