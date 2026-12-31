@@ -10,6 +10,12 @@ const serverModules = [
   /\/packages\/forecast\/src\/(?:frame|refinement|terrain-column|science)\.ts/
 ];
 
+/** The 3D view's chunk prefix. It loads on first open, so the precache leaves it out. */
+export const ON_OPEN = '3d-';
+/** `chunkFileNames` that puts the 3D view's dynamic entry under `ON_OPEN` and the rest under `prefix`. @public (Vite config) */
+export const chunkNames = (prefix: string) => (chunk: { facadeModuleId: string | null }): string =>
+  chunk.facadeModuleId?.replaceAll('\\', '/').endsWith('/packages/route3d/src/index.ts') ? `assets/${ON_OPEN}[hash].js` : `assets/${prefix}-[hash].js`;
+
 interface FeatureBudget { entries: readonly RegExp[]; label: string; limit: number; css?: number }
 
 interface BundleLimits {

@@ -97,6 +97,7 @@ describe('track time and distance', () => {
   });
 });
 
+const THEME = { ...DEFAULT_ROUTE3D_THEME, heightTiles: 'https://tiles.example/{z}/{x}/{y}.webp', imagery: null };
 const known: Route3DSample = {
   lat: 46,
   lon: 8,
@@ -148,7 +149,7 @@ const data = (samples: readonly Route3DSample[]): Route3DData => ({
   airspace: [],
   landmarks: [],
   anchors: [],
-  theme: DEFAULT_ROUTE3D_THEME,
+  theme: THEME,
   layers: { clouds: true, rain: true, wind: true, airspace: true, ribbon: true, labels: true }
 });
 
@@ -203,6 +204,6 @@ describe('dataKey', () => {
     expect(dataKey(data([known, { ...gap, topM: 2100 }]))).not.toBe(empty);
     expect(dataKey(data([known, { ...gap, windAtAlt: () => [1, 1] }]))).not.toBe(empty);
     expect(dataKey({ ...data([known, gap]), format: { ...data([]).format, key: 'ft' } })).not.toBe(empty);
-    expect(dataKey({ ...data([known, gap]), theme: { ...DEFAULT_ROUTE3D_THEME, basemap: 'topo' } })).not.toBe(empty);
+    expect(dataKey({ ...data([known, gap]), theme: { ...THEME, basemap: 'topo' } })).not.toBe(empty);
   });
 });

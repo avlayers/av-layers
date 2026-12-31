@@ -5,7 +5,7 @@ import { SITE_PRIOR_VERSIONS, SITE_TILES } from '@av/client/site-version';
 import { AIRSPACE_PRODUCTION_TAG_RE } from '../../packages/contracts/src/airspace';
 import preact from '@preact/preset-vite';
 import { analyticsTag, webAnalytics } from '../../scripts/analytics.js';
-import { browserBundleBudget, bundleOverrun, reportBundle } from '../../scripts/browser-bundle.js';
+import { browserBundleBudget, bundleOverrun, chunkNames, ON_OPEN, reportBundle } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 import { bundledNotices } from '../../scripts/licenses.js';
 import { build, defaultClientConditions, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
@@ -315,7 +315,7 @@ function preloadFirstForecast(): Plugin {
 
 /**
  * Builds `src/sw/sw.ts` to `/sw.js` after the app, with the precache list:
- * the page, the web manifest and icons by content hash, and every hashed script and stylesheet
+ * the page, the web manifest and icons by content hash, and every hashed script and stylesheet except the 3D view's
  * (docs/decisions/0006-service-worker.md).
  */
 function serviceWorker(base: string | undefined, preload: LaunchPreload): Plugin {
@@ -332,7 +332,7 @@ function serviceWorker(base: string | undefined, preload: LaunchPreload): Plugin
       const cssAssets = Object.keys(bundle).filter(file => bundle[file]?.type === 'asset' && file.endsWith('.css'));
       const files = new Set<string>(), visit = (file: string) => {
         const item = bundle[file];
-        if (files.has(file) || item?.type !== 'chunk') return;
+        if (files.has(file) || item?.type !== 'chunk' || file.startsWith(`assets/${ON_OPEN}`)) return;
         files.add(file);
         for (const style of item.viteMetadata?.importedCss ?? []) files.add(style);
         for (const style of cssAssets) if (item.code.includes(style)) files.add(style);
@@ -606,7 +606,7 @@ export default defineConfig(({ mode }) => {
       input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))),
       output: {
         assetFileNames,
-        chunkFileNames: 'assets/m-[hash].js',
+        chunkFileNames: chunkNames('m'),
         experimentalMinChunkSize: 2048,
         // Vite preloads static dependencies from the HTML and at each dynamic import.
         hoistTransitiveImports: false,

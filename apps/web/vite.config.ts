@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { preact } from '@preact/preset-vite';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { webAnalytics } from '../../scripts/analytics.js';
-import { browserBundleBudget } from '../../scripts/browser-bundle.js';
+import { browserBundleBudget, chunkNames } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 import { bundledNotices } from '../../scripts/licenses.js';
 
@@ -113,7 +113,7 @@ export default defineConfig(({ command, mode }) => ({
     sourcemap: 'hidden',
     rollupOptions: {
       output: {
-        chunkFileNames: 'assets/w-[hash].js',
+        chunkFileNames: chunkNames('w'),
         entryFileNames: 'assets/w-[hash].js',
         // Combine tiny shared chunks while keeping XC overlays separate.
         experimentalMinChunkSize: 700,
