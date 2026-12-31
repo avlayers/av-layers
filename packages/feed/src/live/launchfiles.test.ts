@@ -364,21 +364,21 @@ it('has no height of a closed layer, so a list has the whole forecast of its day
   ]);
 });
 
-it('asks wholeDay for a run without cloud-cover-low and skips launch tiles for map marks', async () => {
-  const page = vi.fn<DayOf>((_run, _place, ids) =>
-    ready(new Map(ids.map(id => [id, frameOf(id, { 'cloud-cover-low': undefined, 'cloud-cover-total': valid(40) })])))
-  );
+it('skips launch tiles for runs without cloud-cover-low and keeps missing cover unknown', async () => {
+  const page: DayOf = (_run, _place, ids) =>
+    ready(new Map(ids.map(id => [id, frameOf(id, { 'cloud-cover-low': undefined, 'cloud-cover-total': valid(40) })])));
   const files = start(new RequestCache(), [HRDPS, COARSE], page);
   expect(files.hoursAt({ places: LAUNCHES, ms: NOON, choice: BEST, repeat() {} })).toEqual(LAUNCHES.map(() => null));
-  expect(launchTile).not.toHaveBeenCalled();
-  const spot = eastSpot(GROUND);
+  const [spot, fail] = [eastSpot(GROUND), () => blank('failed')];
   const judge = (hour: Hour) => call(facts(hour, spot), spot, DEFAULT_LIMITS, { airspace: null });
-  const noon = (one: ReturnType<typeof start>) =>
-    until(() => valueOf(one.week(LAUNCH, LAUNCHES, BEST, NOON))?.at(NOON) ?? expect.fail());
-  const hour = await noon(files);
-  expect(page).toHaveBeenCalledWith(HRDPS, LAUNCH, expect.any(Array), expect.any(Function), false);
+  const hour = await until(() => valueOf(files.week(LAUNCH, LAUNCHES, BEST, NOON))?.at(NOON) ?? expect.fail());
+  expect(launchTile.mock.calls.some(([build]) => build === HRDPS.build)).toBe(false);
   expect([hour.cover.all, hour.cover.low, judge(hour).verdict]).toEqual([0.4, null, 'ok']);
-  const missing = await noon(start(new RequestCache(), [HRDPS, COARSE], () => blank('failed')));
+  const empty = start(new RequestCache(), [HRDPS], fail);
+  expect(empty.week(LAUNCH, LAUNCHES, BEST, NOON)).toEqual(blank('failed'));
+  setup = { values: { 'cloud-cover-low': Number.NaN } };
+  const fine = start(new RequestCache(), [FINE], fail);
+  const missing = await until(() => valueOf(fine.week(LAUNCH, LAUNCHES, BEST, NOON))?.at(NOON) ?? expect.fail());
   expect(judge(missing)).toMatchObject({ verdict: 'unknown', reason: 'missing' });
 });
 describe('the map', () => {

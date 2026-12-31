@@ -55,6 +55,7 @@ function needsWhole(frame: PointFrame | undefined): boolean {
   const cover = valueIn(frame, 'cloud-cover-low');
   return frame.derived?.overdeveloped === true || cover === null || isCeiling(shareOf(cover));
 }
+const hasLowCover = ({ build }: LiveRun): boolean => build.manifest.layers.includes('cloud-cover-low');
 
 const NO_FRAMES: DayFrames = new Map();
 type HourThere = Reading<Hour | null | undefined>;
@@ -105,6 +106,7 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
   const daysWith =
     (fallback?: DayOf): DayOf =>
     (run, place, ids, repeat) => {
+      if (!hasLowCover(run)) return fallback ? fallback(run, place, ids, repeat, false) : ready(NO_FRAMES);
       const answer = tileFor(run, place, repeat);
       if (answer.state === 'loading') return answer;
       const tile = valueOf(answer);
@@ -140,7 +142,7 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
         const chain = runs.chain(place, choice);
         if (chain.state !== 'ready') return chain;
         const [first] = runsWith(chain.value, ms, clockOf(place));
-        if (!first?.run.build.manifest.layers.includes('cloud-cover-low')) return null;
+        if (!first || !hasLowCover(first.run)) return null;
         const tile = tileFor(first.run, place, repeat);
         if (tile.state === 'blank') return null;
         if (tile.state === 'ready' && (!tile.value || launchTileIndex(tile.value, place, 'last') === undefined))
