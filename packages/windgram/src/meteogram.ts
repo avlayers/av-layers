@@ -7,7 +7,7 @@ import { PRECIP_DRY_LIGHTNING } from '@av/contracts/weather';
 import { HOUR_MS } from '@av/contracts/time';
 import { STORM_BOLT_RAIN_MM_H } from '@av/soaring/parameters';
 import { ISA } from '@av/thermodynamics/constants';
-import { groundAir } from '@av/air';
+import { air as airMath, groundAir } from '@av/air';
 import { levelsFrom } from '@av/feed/hour';
 import { assessHour, baseUnitSystem, formatNumber, resolvedWindUnit, type HourAssessment, type PinnedBuild, type PointFrame } from '@av/client';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
@@ -120,18 +120,19 @@ type Ready = Hour & { readonly hour: PublishedForecastHour };
 interface SiteAir {
   readonly temp: number | null;
   readonly dew: number | null;
-  /** Moved from the model's ground to the site, not the model's own 2 m values. */
-  readonly moved: boolean;
+  /** Where the air was moved from the model's ground to the site: its height, m, and pressure, hPa. Null for the model's own 2 m values. */
+  readonly site: { readonly z: number; readonly pressure: number | null } | null;
 }
-const NO_AIR: SiteAir = { temp: null, dew: null, moved: false };
+const NO_AIR: SiteAir = { temp: null, dew: null, site: null };
 /**
  * The air 2 m above the site at `siteM`, as the Windgram prints it: `groundAir` over the hour's column, its levels decoded
  * as `hourFrom` decodes them. At the model's ground, or without a site or one, the model's 2 m values.
  */
-function siteAir({ modelTerrainM: ground, surface, levels }: PublishedForecastHour, siteM: number | null): SiteAir {
+function siteAir({ modelTerrainM: ground, surface, levels, surfacePressureHpa: ps }: PublishedForecastHour, siteM: number | null): SiteAir {
   const { temperatureC: temp, dewPointC: dew, windU: u, windV: v } = surface;
-  if (siteM === null || ground === null || siteM === ground) return { temp, dew, moved: false };
-  return { ...groundAir({ ground, temp, dew, u, v, levels: levelsFrom(levels, ground) }, siteM), moved: true };
+  if (siteM === null || ground === null || siteM === ground) return { temp, dew, site: null };
+  const pressure = ps == null || !Number.isFinite(ps) ? null : (ps * airMath.pressureAt(siteM)) / airMath.pressureAt(ground);
+  return { ...groundAir({ ground, temp, dew, u, v, levels: levelsFrom(levels, ground) }, siteM), site: { z: siteM, pressure } };
 }
 
 export function renderMeteogram(input: MeteogramInput): Meteogram {
@@ -609,7 +610,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const speed = (mps: number) => `${formatNumber(Math.round(wind(mps)!))} ${wUnit}`;
     const t = temp(c.air.temp), td = temp(c.air.dew);
     // Said once: the temperature and dew point that follow are those of the launch, not of the model's ground.
-    const atLaunch = input.siteM != null && c.air.moved ? ' at launch' : '';
+    const atLaunch = input.siteM != null && c.air.site ? ' at launch' : '';
     if (t !== null) said.push(`temperature ${formatNumber(Math.round(t))} ${tUnit}${atLaunch}`);
     if (td !== null) said.push(`dew point ${formatNumber(Math.round(td))} ${tUnit}`);
     const rainMm = finiteScalar(s.precipitationMmHr);
@@ -731,16 +732,22 @@ function cloudRows(hour: PublishedForecastHour): { clouds: Hour['clouds']; layer
 
 function sampleOf(h: Hour): SkySampleInput | null {
   if (!h.hour) return h.storm ? { storm: true, dryLightning: h.dryLightning, rainMmHr: null, tempC: null, totalCover: null } : null;
-  const s = h.hour.surface;
+  const { hour } = h, s = hour.surface, ground = hour.modelTerrainM;
+  // Rain, sleet or snow is judged in the air at the launch, as the curve reads it; at the model's ground where that air is
+  // unknown or has lost the model's dew point.
+  const { site } = h.air, atSite = site !== null && h.air.temp !== null && (h.air.dew !== null || s.dewPointC === null);
+  const tempC = atSite ? h.air.temp : s.temperatureC;
+  // A warm layer is looked for from the launch up, never in the levels a model fills in below its own ground.
+  const aloft = () => (atSite && ground !== null ? hour.levels.filter(l => l.heightM !== null && l.heightM > ground) : hour.levels);
   return {
     storm: h.storm,
     dryLightning: h.dryLightning,
     showery: h.showery,
     rainMmHr: s.precipitationMmHr,
-    tempC: s.temperatureC,
-    dewPointC: s.dewPointC,
-    surfacePressureHpa: h.hour.surfacePressureHpa,
-    warmLayerAloft: (s.precipitationMmHr ?? 0) >= RAIN_MIN_MM && hasWarmMeltingLayerAloft(h.hour.levels, s.temperatureC, h.hour.modelTerrainM),
+    tempC,
+    dewPointC: atSite ? h.air.dew : s.dewPointC,
+    surfacePressureHpa: atSite ? site.pressure : h.hour.surfacePressureHpa,
+    warmLayerAloft: (s.precipitationMmHr ?? 0) >= RAIN_MIN_MM && hasWarmMeltingLayerAloft(aloft(), tempC, atSite ? site.z : ground),
     totalCover: s.cloudCoverTotalPercent,
     highCover: h.clouds[0],
     midCover: h.clouds[1],
