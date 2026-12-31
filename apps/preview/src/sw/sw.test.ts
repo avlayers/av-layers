@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 const ORIGIN = 'https://app.test';
 const LIVE_SITE = '<html><body>site</body></html><!-- injected -->';
@@ -323,8 +323,13 @@ describe('files of the 3D view', () => {
     await vi.advanceTimersByTimeAsync(KILL_DELAY_MS);
     await Promise.all(nav.waitUntil);
   };
-  /** Lets the IndexedDB and cache work a message started run to its end. */
-  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
+  const takeOver = async (worker: SwHarness) => {
+    worker.vote([{ id: 'page', visibilityState: 'hidden' }]);
+    const waits: Promise<unknown>[] = [];
+    const message = { source: { id: 'page' }, data: 'skip-waiting', ports: [], waitUntil: (work: Promise<unknown>) => waits.push(work) };
+    for (const fn of worker.listeners.get('message')!) fn(message);
+    await Promise.all(waits);
+  };
 
   it('stay out of every install, with or without a pack (#2391)', async () => {
     for (const pack of [false, true]) {
@@ -354,21 +359,62 @@ describe('files of the 3D view', () => {
     expect(fetched(net)).toBe(0);
   });
 
-  it('stores them again only on a pack message that changes the pack count', async () => {
-    const net = viewNet();
+  it('stores them before a hidden takeover, so they open offline after an update', async () => {
+    let online = true;
+    const net = vi.fn(async (input: RequestInfo | URL) => {
+      if (online && input === VIEW) return new Response('3d');
+      throw new TypeError('offline');
+    });
+    const worker = await bootWorker(net, { onOpen: ['3d-new.js'] });
+    worker.cacheStore.get('av-shell-v1')!.set('/assets/3d-old.js', new Response('old'));
+    await addPack('a');
+    await Promise.all(worker.dispatchInstall());
+    await takeOver(worker);
+    expect(worker.skipWaiting).toHaveBeenCalledOnce();
+    await Promise.all(worker.dispatchActivate());
+    online = false;
+    expect(await (await worker.dispatchFetch(new Request(ORIGIN + VIEW)).response!).text()).toBe('3d');
+    expect(worker.cacheStore.get('av-shell-v1')!.has('/assets/3d-old.js')).toBe(false);
+  });
+
+  it('still takes over when the 3D files fail to download', async () => {
+    const net = vi.fn(async () => { throw new TypeError('offline'); });
+    const worker = await bootWorker(net, { onOpen: ['3d-new.js'] });
+    await addPack('a');
+    await takeOver(worker);
+    expect(worker.skipWaiting).toHaveBeenCalledOnce();
+  });
+
+  it('stores them again only on a pack message that changes the pack count, or after a failed try', async () => {
+    let online = true;
+    const net = vi.fn(async (input: RequestInfo | URL) => {
+      if (online && input === VIEW) return new Response('3d');
+      throw new TypeError('offline');
+    });
     const worker = await bootWorker(net, { onOpen: ['3d-new.js'] });
     const shell = worker.cacheStore.get('av-shell-v1')!;
+    const counts = vi.spyOn(IDBObjectStore.prototype, 'count');
+    onTestFinished(() => counts.mockRestore());
+    /** Posts a message and waits past its count of packs, so whatever it started has run. */
+    const post = async () => {
+      const before = counts.mock.results.length;
+      worker.broadcast();
+      await vi.waitFor(() => expect(counts.mock.results.length).toBeGreaterThan(before));
+      for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
+    };
     await addPack('a');
-    worker.broadcast();
-    await vi.waitFor(() => expect(shell.has(VIEW)).toBe(true));
+    online = false;
+    await post();
+    expect([net.mock.calls.length, shell.has(VIEW)]).toEqual([1, false]);
+    online = true;
+    await post();
+    expect([net.mock.calls.length, shell.has(VIEW)]).toEqual([2, true]);
     shell.delete(VIEW);
-    worker.broadcast();
-    await settle();
-    expect([fetched(net), shell.has(VIEW)]).toEqual([1, false]);
+    await post();
+    expect([net.mock.calls.length, shell.has(VIEW)]).toEqual([2, false]);
     await addPack('b');
-    worker.broadcast();
-    await vi.waitFor(() => expect(shell.has(VIEW)).toBe(true));
-    expect(fetched(net)).toBe(2);
+    await post();
+    expect([net.mock.calls.length, shell.has(VIEW)]).toEqual([3, true]);
   });
 });
 

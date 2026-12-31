@@ -41,12 +41,14 @@ async function storeOnOpen(request: RequestInfo): Promise<Response> {
 const matchOnOpen = (path: string) => caches.match(path, { cacheName: SHELL_CACHE }).catch(() => undefined);
 let holding: Promise<void> | undefined, packs = 0;
 /**
- * Stores the 3D view's files while the device holds a pack, so it opens offline. It runs after a page opens
- * and when the pack count changes, never inside install or activate, so a release goes live without waiting on them.
+ * Stores the 3D view's files while the device holds a pack, so it opens offline. Install never waits on it, so a
+ * release is ready without them. A hidden takeover does (activation drops the old ones), and so do a page load and
+ * a pack message that changes the count of packs `packs` last stored for.
  */
 const holdOnOpen = (): Promise<void> => holding ??= (async () => {
-  if (off || !ahead.length || !(packs = await (await open()).count('packs'))) return;
-  for (const path of ahead) if (!await matchOnOpen(path)) await storeOnOpen(path);
+  const count = off || !ahead.length ? 0 : await (await open()).count('packs');
+  for (const path of count ? ahead : []) if (!await matchOnOpen(path) && (await storeOnOpen(path)).status !== 200) return;
+  packs = count;
 })().catch(() => {}).finally(() => { holding = undefined; });
 
 const allWindows = () => self.clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -158,6 +160,9 @@ self.addEventListener('message', event => {
   if (event.data !== 'skip-waiting') return;
   const sender = (event.source as Client | null)?.id;
   event.waitUntil(allWindows()
+    // While every window is hidden the pilot sees no wait, and the old 3D files stay until this worker activates.
+    .then(windows => windows.every(client => client.visibilityState === 'hidden') ? holdOnOpen() : undefined)
+    .then(allWindows)
     .then(windows => windows.every(client => client.id === sender || client.visibilityState === 'hidden') ? self.skipWaiting() : event.ports[0]?.postMessage(false)));
 });
 
