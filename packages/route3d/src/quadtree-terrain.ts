@@ -1,11 +1,17 @@
 /** Camera-driven Quadtree Multi-LOD DEM + Satellite/Topo terrain with lazy topo synthesis, O(1) DEM cache & GPU overlays. */
 import * as THREE from 'three';
+import { decodeTerrarium, TERRAIN_TILE_SIZE } from '@av/client/terrain';
 import { EQUATOR_M_PER_DEGREE, tileLat, worldY } from '@av/contracts/geometry';
-import type { Route3DGroundOverlay } from './contract.ts';
+import type { Route3DGroundOverlay, Route3DImagery } from './contract.ts';
 
-const DEFAULT_DEM_URL = 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp';
-const DEFAULT_SAT_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-const DEM_DECODE_SIZE = 256;
+/** Deepest height tile read: 512 px at z11 is the 256 px z12 grid. Deeper nodes sample their ancestor. */
+const DEM_Z_MAX = 11;
+/** Decoded height tiles kept across views and reopenings, 512 KB each. */
+const HEIGHTS_KEPT = 48;
+/** Screen size, CSS px, past which a node splits into four. Imagery tiles are 256 px, so near tiles stretch to at most 2×. */
+const SPLIT_PX = 512;
+/** A failed tile is asked for again after this long, ms. */
+const RETRY_MS = 15_000;
 
 function formatTileUrl(template: string, z: number, x: number, y: number): string {
   return template.replaceAll('{z}', String(z)).replaceAll('{x}', String(x)).replaceAll('{y}', String(y));
@@ -28,8 +34,65 @@ function tileYToLat(ty: number, z: number): number {
 }
 
 interface DecodedDemTile {
-  readonly data: Uint8ClampedArray;
+  /** Whole metres MSL, row-major, `size`² cells. */
+  readonly data: Int16Array;
   readonly size: number;
+}
+
+/** Decoded heights by tile URL, least recently used first. Shared by every terrain so a reopened view reads memory. */
+const heights = new Map<string, DecodedDemTile>();
+const heightsLoading = new Map<string, Promise<DecodedDemTile | null>>();
+function keepHeights(url: string, tile: DecodedDemTile): void {
+  heights.delete(url);
+  heights.set(url, tile);
+  if (heights.size > HEIGHTS_KEPT) heights.delete(heights.keys().next().value!);
+}
+/** The decoded tile at `url`, from memory or the network (the HTTP cache and the service worker answer repeats). Failures are not kept. */
+function loadHeights(url: string): Promise<DecodedDemTile | null> {
+  const held = heights.get(url);
+  if (held) {
+    keepHeights(url, held);
+    return Promise.resolve(held);
+  }
+  let loading = heightsLoading.get(url);
+  if (!loading) {
+    loading = fetch(url, { mode: 'cors' })
+      .then(res => (res.ok ? res.blob() : null))
+      .then(blob => (blob ? decodeTerrarium(blob) : null))
+      .then(data => {
+        const tile = data ? { data, size: TERRAIN_TILE_SIZE } : null;
+        if (tile) keepHeights(url, tile);
+        return tile;
+      })
+      .catch(() => null)
+      .finally(() => heightsLoading.delete(url));
+    heightsLoading.set(url, loading);
+  }
+  return loading;
+}
+
+/** The tile at zoom `atZ` or the node's own, whichever is coarser, and where the node sits in it (u, v and span in 0..1). */
+interface Within {
+  readonly z: number;
+  readonly x: number;
+  readonly y: number;
+  readonly u0: number;
+  readonly v0: number;
+  readonly span: number;
+}
+function within(z: number, x: number, y: number, atZ: number): Within {
+  const shift = Math.max(0, z - atZ);
+  const span = 1 / (1 << shift);
+  const tx = x >> shift;
+  const ty = y >> shift;
+  return { z: z - shift, x: tx, y: ty, u0: (x - (tx << shift)) * span, v0: (y - (ty << shift)) * span, span };
+}
+const FULL_TILE = new THREE.Vector3(0, 0, 1);
+const demZOf = (z: number): number => Math.min(DEM_Z_MAX, Math.max(0, z - 1));
+
+interface SharedTexture {
+  readonly tex: Promise<THREE.Texture | null>;
+  refs: number;
 }
 
 interface QuadNode {
@@ -43,7 +106,11 @@ interface QuadNode {
   satTex: THREE.Texture | null;
   topoTex: THREE.CanvasTexture | null;
   mat: THREE.ShaderMaterial | null;
+  /** Imagery tile key the node holds a reference to. */
+  satKey: string | null;
   state: 'idle' | 'loading' | 'ready' | 'failed';
+  failedAt: number;
+  disposed: boolean;
   children: QuadNode[] | null;
   lastUsedFrame: number;
 }
@@ -55,8 +122,9 @@ interface QuadtreeTerrainOptions {
   readonly exaggeration?: number;
   readonly online?: boolean;
   readonly useTopo?: boolean;
-  readonly demUrl?: string | null;
-  readonly satelliteUrl?: string | null;
+  /** Terrarium height tiles (512 px), `{z}/{x}/{y}` template. */
+  readonly heightTiles: string;
+  readonly imagery?: Route3DImagery | null;
   readonly maxAnisotropy?: number;
   readonly fallbackElevationAt?: ((lat: number, lon: number) => number | null) | null;
   readonly onTileReady?: () => void;
@@ -108,16 +176,14 @@ export class QuadtreeTerrain {
   private readonly minZ: number;
   private readonly maxZ: number;
   private readonly demTemplate: string;
-  private readonly satTemplate: string;
+  private readonly imagery: Route3DImagery | null;
+  private readonly satTextures = new Map<string, SharedTexture>();
   private readonly maxAnisotropy: number;
   private readonly fallbackElev: ((lat: number, lon: number) => number | null) | null;
   private readonly onTileReady: (() => void) | null;
   private readonly online: boolean;
   private readonly roots: QuadNode[] = [];
-  private readonly demCache = new Map<string, Promise<DecodedDemTile | null>>();
-  private readonly demResolved = new Map<string, DecodedDemTile>();
   private readonly abortCtrl = new AbortController();
-  private readonly demDecodeCtx: CanvasRenderingContext2D | null;
 
   // Spatial-locality DEM tile cache (O(1) fast path for consecutive elevation queries!)
   private lastDemZ = -1;
@@ -128,7 +194,12 @@ export class QuadtreeTerrain {
   private lastUpdateFocus = new THREE.Vector3(Number.NaN, 0, 0);
   private needsQuadWalk = true;
 
+  private readonly lastUpdateTurn = new THREE.Quaternion();
+  private readonly frustum = new THREE.Frustum();
+  private readonly viewProj = new THREE.Matrix4();
+  private readonly box = new THREE.Box3();
   private frameIdx = 0;
+  private pxPerRadian = 900;
   private inFlight = 0;
   private readonly maxConcurrentLoads = 24;
   private useTopo: boolean;
@@ -149,19 +220,11 @@ export class QuadtreeTerrain {
     this.exaggeration = opts.exaggeration ?? 1.15;
     this.online = opts.online ?? true;
     this.useTopo = opts.useTopo ?? !this.online;
-    this.demTemplate = opts.demUrl || DEFAULT_DEM_URL;
-    this.satTemplate = opts.satelliteUrl || DEFAULT_SAT_URL;
+    this.demTemplate = opts.heightTiles;
+    this.imagery = this.online ? (opts.imagery ?? null) : null;
     this.maxAnisotropy = Math.min(16, Math.max(4, opts.maxAnisotropy ?? 16));
     this.fallbackElev = opts.fallbackElevationAt ?? null;
     this.onTileReady = opts.onTileReady ?? null;
-    if (typeof document !== 'undefined') {
-      const c = document.createElement('canvas');
-      c.width = DEM_DECODE_SIZE;
-      c.height = DEM_DECODE_SIZE;
-      this.demDecodeCtx = c.getContext('2d', { willReadFrequently: true });
-    } else {
-      this.demDecodeCtx = null;
-    }
     this.sharedOverlayUniforms = {
       uOverlay: { value: null },
       uOverlayBounds: { value: new THREE.Vector4(0, 0, 1, 1) },
@@ -196,13 +259,7 @@ export class QuadtreeTerrain {
   /** Lazily synthesizes a 128×128 hypsometric topo texture for a tile ONLY when Topo mode or fallback needs it! */
   private buildTopoTextureFor(node: QuadNode, dem: DecodedDemTile | null): THREE.CanvasTexture {
     const TSIZE = 128;
-    const demZ = Math.min(12, node.z);
-    const shift = node.z - demZ;
-    const demX = node.x >> shift;
-    const demY = node.y >> shift;
-    const subSpan = 1 / (1 << shift);
-    const subU0 = (node.x - (demX << shift)) * subSpan;
-    const subV0 = (node.y - (demY << shift)) * subSpan;
+    const { u0: subU0, v0: subV0, span: subSpan } = within(node.z, node.x, node.y, demZOf(node.z));
 
     const elevGrid = new Float32Array(TSIZE * TSIZE);
     for (let j = 0; j < TSIZE; j++) {
@@ -256,13 +313,13 @@ export class QuadtreeTerrain {
     const apply = (node: QuadNode) => {
       if (node.mat) {
         if (topo && !node.topoTex) {
-          const demZ = Math.min(12, node.z);
-          const shift = node.z - demZ;
-          const dem = this.demResolved.get(`${demZ}/${node.x >> shift}/${node.y >> shift}`) ?? null;
-          node.topoTex = this.buildTopoTextureFor(node, dem);
+          const at = within(node.z, node.x, node.y, demZOf(node.z));
+          node.topoTex = this.buildTopoTextureFor(node, heights.get(this.demUrl(at.z, at.x, at.y)) ?? null);
         }
-        node.mat.uniforms['uMap']!.value = topo ? (node.topoTex ?? node.satTex) : (node.satTex ?? node.topoTex);
-        node.mat.uniforms['uIsTopo']!.value = topo || !node.satTex ? 1 : 0;
+        const sat = !topo && node.satTex !== null;
+        node.mat.uniforms['uMap']!.value = sat ? node.satTex : (node.topoTex ?? node.satTex);
+        node.mat.uniforms['uIsTopo']!.value = sat ? 0 : 1;
+        node.mat.uniforms['uSub']!.value.copy(sat ? this.satWithin(node) : FULL_TILE);
       }
       if (node.children) node.children.forEach(apply);
     };
@@ -319,38 +376,75 @@ export class QuadtreeTerrain {
       satTex: null,
       topoTex: null,
       mat: null,
+      satKey: null,
       state: 'idle',
+      failedAt: 0,
+      disposed: false,
       children: null,
       lastUsedFrame: this.frameIdx
     };
   }
 
+  private demUrl(z: number, x: number, y: number): string {
+    return formatTileUrl(this.demTemplate, z, x, y);
+  }
+
+  /** The node's height tile; asked for offline too, since the service worker may hold it in a pack. */
   private getDemTile(z: number, x: number, y: number): Promise<DecodedDemTile | null> {
-    if (!this.online) return Promise.resolve(null);
-    const demZ = Math.min(12, z);
-    const shift = z - demZ;
-    const dx = x >> shift;
-    const dy = y >> shift;
-    const key = `${demZ}/${dx}/${dy}`;
-    let p = this.demCache.get(key);
-    if (!p) {
-      p = loadBitmap(formatTileUrl(this.demTemplate, demZ, dx, dy), this.abortCtrl.signal).then(bmp => {
-        if (!bmp || this.disposed || !this.demDecodeCtx) {
-          bmp?.close();
+    const at = within(z, x, y, demZOf(z));
+    return loadHeights(this.demUrl(at.z, at.x, at.y));
+  }
+
+  /** Where a node sits in its imagery tile: a 512 px tile covers four 256 px nodes, and nodes past `deepest` stretch their ancestor. */
+  private satWithin(node: QuadNode): THREE.Vector3 {
+    const im = this.imagery!;
+    const at = within(node.z, node.x, node.y, Math.min(im.deepest, node.z - (im.size === 512 ? 1 : 0)));
+    return new THREE.Vector3(at.u0, at.v0, at.span);
+  }
+
+  /** One texture per imagery tile, shared by the nodes inside it and freed with the last of them. */
+  private acquireSat(node: QuadNode): Promise<THREE.Texture | null> {
+    const im = this.imagery;
+    if (!im) return Promise.resolve(null);
+    const at = within(node.z, node.x, node.y, Math.min(im.deepest, node.z - (im.size === 512 ? 1 : 0)));
+    const key = formatTileUrl(im.url, at.z, at.x, at.y);
+    let shared = this.satTextures.get(key);
+    if (!shared) {
+      const tex = loadBitmap(key, this.abortCtrl.signal).then(bmp => {
+        if (!bmp) {
+          this.satTextures.delete(key);
           return null;
         }
-        this.demDecodeCtx.drawImage(bmp, 0, 0, DEM_DECODE_SIZE, DEM_DECODE_SIZE);
-        bmp.close();
-        const decoded: DecodedDemTile = {
-          data: this.demDecodeCtx.getImageData(0, 0, DEM_DECODE_SIZE, DEM_DECODE_SIZE).data,
-          size: DEM_DECODE_SIZE
-        };
-        this.demResolved.set(key, decoded);
-        return decoded;
+        const t = new THREE.Texture(bmp);
+        t.flipY = false;
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = this.maxAnisotropy;
+        t.minFilter = THREE.LinearMipmapLinearFilter;
+        t.magFilter = THREE.LinearFilter;
+        t.wrapS = THREE.ClampToEdgeWrapping;
+        t.wrapT = THREE.ClampToEdgeWrapping;
+        t.needsUpdate = true;
+        return t;
       });
-      this.demCache.set(key, p);
+      shared = { tex, refs: 0 };
+      this.satTextures.set(key, shared);
     }
-    return p;
+    shared.refs++;
+    node.satKey = key;
+    return shared.tex;
+  }
+
+  private releaseSat(node: QuadNode): void {
+    const key = node.satKey;
+    if (!key) return;
+    node.satKey = null;
+    const shared = this.satTextures.get(key);
+    if (!shared || --shared.refs > 0) return;
+    this.satTextures.delete(key);
+    void shared.tex.then(t => {
+      (t?.image as { close?: () => void } | undefined)?.close?.();
+      t?.dispose();
+    });
   }
 
   private sampleFromDemTile(dem: DecodedDemTile, u: number, v: number): number {
@@ -362,9 +456,7 @@ export class QuadtreeTerrain {
     const x1 = Math.min(s - 1, x0 + 1);
     const y1 = Math.min(s - 1, y0 + 1);
     const readPx = (px: number, py: number) => {
-      const idx = (py * s + px) * 4;
-      const elev = dem.data[idx]! * 256 + dem.data[idx + 1]! + dem.data[idx + 2]! / 256 - 32768;
-      return Number.isFinite(elev) && elev > -400 && elev < 9000 ? Math.max(0, elev) : 0;
+      return Math.max(0, dem.data[py * s + px]!);
     };
     const tx = fx - x0;
     const ty = fy - y0;
@@ -377,21 +469,21 @@ export class QuadtreeTerrain {
 
   sampleElevationM(lat: number, lon: number): number {
     // O(1) fast path: 95% of consecutive streamline / terrain queries hit the same z12 DEM tile!
-    if (this.lastDemTile && this.lastDemZ === 12) {
-      const fx = lonToTileX(lon, 12);
-      const fy = latToTileY(lat, 12);
+    if (this.lastDemTile && this.lastDemZ === DEM_Z_MAX) {
+      const fx = lonToTileX(lon, DEM_Z_MAX);
+      const fy = latToTileY(lat, DEM_Z_MAX);
       const tx = Math.floor(fx);
       const ty = Math.floor(fy);
       if (tx === this.lastDemTx && ty === this.lastDemTy) {
         return this.sampleFromDemTile(this.lastDemTile, fx - tx, fy - ty);
       }
     }
-    for (let z = 12; z >= this.minZ; z--) {
+    for (let z = DEM_Z_MAX; z >= this.minZ - 1; z--) {
       const fx = lonToTileX(lon, z);
       const fy = latToTileY(lat, z);
       const tx = Math.floor(fx);
       const ty = Math.floor(fy);
-      const dem = this.demResolved.get(`${z}/${tx}/${ty}`);
+      const dem = heights.get(this.demUrl(z, tx, ty));
       if (dem) {
         this.lastDemZ = z;
         this.lastDemTx = tx;
@@ -405,7 +497,9 @@ export class QuadtreeTerrain {
   }
 
   private ensureLoaded(node: QuadNode): void {
-    if (node.state !== 'idle' || this.disposed) return;
+    if (this.disposed) return;
+    if (node.state === 'failed' && performance.now() - node.failedAt > RETRY_MS) node.state = 'idle';
+    if (node.state !== 'idle') return;
     // Reserve fetch headroom for coarse/mid tiles (z <= 12) so foreground z15 never starves wider ridges!
     const limit = node.z <= 12 ? this.maxConcurrentLoads : Math.floor(this.maxConcurrentLoads * 0.65);
     if (this.inFlight >= limit && node.z > this.minZ) return;
@@ -413,42 +507,25 @@ export class QuadtreeTerrain {
     node.state = 'loading';
     this.inFlight++;
 
-    const demZ = Math.min(12, node.z);
-    const shift = node.z - demZ;
-    const demX = node.x >> shift;
-    const demY = node.y >> shift;
-    const subSpan = 1 / (1 << shift);
-    const subU0 = (node.x - (demX << shift)) * subSpan;
-    const subV0 = (node.y - (demY << shift)) * subSpan;
+    const { u0: subU0, v0: subV0, span: subSpan } = within(node.z, node.x, node.y, demZOf(node.z));
+    const fail = () => {
+      node.state = 'failed';
+      node.failedAt = performance.now();
+      this.releaseSat(node);
+    };
 
-    const satPromise = this.online
-      ? loadBitmap(formatTileUrl(this.satTemplate, node.z, node.x, node.y), this.abortCtrl.signal)
-      : Promise.resolve(null);
-
-    void Promise.all([this.getDemTile(node.z, node.x, node.y), satPromise])
-      .then(([dem, satBmp]) => {
+    void Promise.all([this.getDemTile(node.z, node.x, node.y), this.acquireSat(node)])
+      .then(([dem, satTex]) => {
         this.inFlight = Math.max(0, this.inFlight - 1);
-        if (this.disposed) {
-          satBmp?.close();
+        if (this.disposed || node.disposed) {
+          this.releaseSat(node);
           return;
         }
-        if (!satBmp && !dem && !this.fallbackElev) {
-          node.state = 'failed';
+        if (!dem && !this.fallbackElev) {
+          fail();
           return;
         }
-
-        let satTex: THREE.Texture | null = null;
-        if (satBmp) {
-          satTex = new THREE.Texture(satBmp);
-          satTex.flipY = false;
-          satTex.colorSpace = THREE.SRGBColorSpace;
-          satTex.anisotropy = this.maxAnisotropy;
-          satTex.minFilter = THREE.LinearMipmapLinearFilter;
-          satTex.magFilter = THREE.LinearFilter;
-          satTex.wrapS = THREE.ClampToEdgeWrapping;
-          satTex.wrapT = THREE.ClampToEdgeWrapping;
-          satTex.needsUpdate = true;
-        }
+        if (!satTex) this.releaseSat(node);
 
         const segs = node.z >= 14 ? 20 : 24;
         const n = segs + 1;
@@ -563,16 +640,18 @@ export class QuadtreeTerrain {
           uniforms: {
             uMap: { value: this.useTopo || !satTex ? topoTex : satTex },
             uIsTopo: { value: this.useTopo || !satTex ? 1 : 0 },
+            uSub: { value: this.useTopo || !satTex ? FULL_TILE.clone() : this.satWithin(node) },
             uOverlay: this.sharedOverlayUniforms.uOverlay,
             uOverlayBounds: this.sharedOverlayUniforms.uOverlayBounds,
             uHasOverlay: this.sharedOverlayUniforms.uHasOverlay,
             uOrigin: this.sharedOverlayUniforms.uOrigin
           },
           vertexShader: /* glsl */ `
+            uniform vec3 uSub;
             varying vec2 vUv;
             varying vec3 vWorldPos;
             void main() {
-              vUv = uv;
+              vUv = uSub.xy + uv * uSub.z;
               vec4 wp = modelMatrix * vec4(position, 1.0);
               vWorldPos = wp.xyz;
               gl_Position = projectionMatrix * viewMatrix * wp;
@@ -621,21 +700,37 @@ export class QuadtreeTerrain {
       })
       .catch(() => {
         this.inFlight = Math.max(0, this.inFlight - 1);
-        node.state = 'failed';
+        fail();
       });
   }
 
-  update(cameraPos: THREE.Vector3, focusPos?: THREE.Vector3): void {
+  /**
+   * Shows the tiles the camera needs: a node splits once it spans more than `SPLIT_PX` screen pixels, so each draws its
+   * imagery near one texel per pixel. Nodes outside the view stay coarse. `pxPerRadian` is the viewport height over
+   * 2·tan(fov/2), CSS px.
+   */
+  update(camera: THREE.PerspectiveCamera, focusPos: THREE.Vector3 | undefined, pxPerRadian: number): void {
+    const cameraPos = camera.position;
     if (this.disposed) return;
+    if (pxPerRadian !== this.pxPerRadian) {
+      this.pxPerRadian = pxPerRadian;
+      this.needsQuadWalk = true;
+    }
     const focus = focusPos ?? cameraPos;
     if (
       !this.needsQuadWalk &&
       this.inFlight === 0 &&
       cameraPos.distanceToSquared(this.lastUpdateCam) < 25 &&
-      focus.distanceToSquared(this.lastUpdateFocus) < 25
+      focus.distanceToSquared(this.lastUpdateFocus) < 25 &&
+      camera.quaternion.angleTo(this.lastUpdateTurn) < 0.01
     ) {
       return;
     }
+    this.lastUpdateTurn.copy(camera.quaternion);
+    camera.updateMatrixWorld();
+    this.frustum.setFromProjectionMatrix(
+      this.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    );
     this.lastUpdateCam.copy(cameraPos);
     this.lastUpdateFocus.copy(focus);
     this.needsQuadWalk = false;
@@ -648,15 +743,17 @@ export class QuadtreeTerrain {
 
     const visit = (node: QuadNode) => {
       node.lastUsedFrame = this.frameIdx;
-      const dCam = Math.hypot(cameraPos.x - node.centerX, cameraPos.z - node.centerZ, cameraPos.y * 0.65);
-      const dFocus = focusPos
-        ? Math.hypot(focusPos.x - node.centerX, focusPos.z - node.centerZ, cameraPos.y * 0.5)
-        : dCam;
-      const dist = Math.min(dCam, dFocus * 0.9);
-      const splitThreshold =
-        node.z <= 11 ? node.sizeM * 3.5 : node.z <= 13 ? node.sizeM * 2.95 : node.sizeM * 2.15;
-
-      if (node.z < this.maxZ && dist < splitThreshold) {
+      // Nearest edge of the node, and the camera's height scaled to roughly its height above the ground.
+      const half = node.sizeM / 2;
+      const dist = Math.max(
+        1,
+        Math.hypot(
+          Math.max(0, Math.abs(cameraPos.x - node.centerX) - half),
+          Math.max(0, Math.abs(cameraPos.z - node.centerZ) - half),
+          cameraPos.y * 0.65
+        )
+      );
+      if (node.z < this.maxZ && (node.sizeM / dist) * this.pxPerRadian > SPLIT_PX && this.inView(node)) {
         if (!node.children) {
           node.children = [
             this.createNode(node.z + 1, node.x * 2, node.y * 2),
@@ -670,7 +767,10 @@ export class QuadtreeTerrain {
           const db = Math.hypot(cameraPos.x - b.centerX, cameraPos.z - b.centerZ);
           return da - db;
         });
-        for (const kid of sortedKids) this.ensureLoaded(kid);
+        for (const kid of sortedKids) {
+          kid.lastUsedFrame = this.frameIdx;
+          this.ensureLoaded(kid);
+        }
 
         if (node.children.every(k => k.state === 'ready' || k.state === 'failed')) {
           if (node.mesh) node.mesh.visible = false;
@@ -700,6 +800,14 @@ export class QuadtreeTerrain {
     }
   }
 
+  /** The node's column, sea level to the highest summit, meets the view. */
+  private inView(node: QuadNode): boolean {
+    const half = node.sizeM / 2;
+    this.box.min.set(node.centerX - half, 0, node.centerZ - half);
+    this.box.max.set(node.centerX + half, 9_000 * this.exaggeration, node.centerZ + half);
+    return this.frustum.intersectsBox(this.box);
+  }
+
   private disposeNode(node: QuadNode): void {
     if (node.children) {
       node.children.forEach(k => this.disposeNode(k));
@@ -710,12 +818,9 @@ export class QuadtreeTerrain {
       node.mesh.geometry.dispose();
       node.mesh = null;
     }
+    node.disposed = true;
     node.mat?.dispose();
-    if (node.satTex) {
-      const img = node.satTex.image as { close?: () => void } | undefined;
-      node.satTex.dispose();
-      img?.close?.();
-    }
+    this.releaseSat(node);
     node.topoTex?.dispose();
     node.mat = null;
     node.satTex = null;
@@ -729,7 +834,7 @@ export class QuadtreeTerrain {
     this.overlayTex = null;
     this.roots.forEach(r => this.disposeNode(r));
     this.roots.length = 0;
-    this.demCache.clear();
-    this.demResolved.clear();
+    for (const { tex } of this.satTextures.values()) void tex.then(t => t?.dispose());
+    this.satTextures.clear();
   }
 }

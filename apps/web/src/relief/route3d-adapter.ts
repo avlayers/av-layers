@@ -1,7 +1,7 @@
 /** Maps Windmark v2's live Flight, Airspace, Relief, Launches, and Map Names into `@av/route3d`'s `Route3DData`. */
 import { windAt } from '@av/air';
 import { vector } from '@av/air/math';
-import { bordersOf, valueOf, type Airspace } from '@av/feed';
+import { bordersOf, HEIGHT_TILES, valueOf, type Airspace } from '@av/feed';
 import { isSummit } from '@av/map';
 import {
   distance,
@@ -32,7 +32,7 @@ import { launchesInView } from '../map/launches.ts';
 import { airspaceInks } from '../map/lines.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { nameOfTurn } from '../map/near.ts';
-import { photoNow } from '../map/photo.ts';
+import { photoTiles } from '../map/photo.ts';
 import { reasonAt, reliefOf, routeNow, warningsOn, zonesOf } from '../route/flight.ts';
 
 type Stretch = Flight['stretches'][number];
@@ -285,7 +285,7 @@ function resolveLackMessage(flown: Flight): string | null {
 
 export function buildV2Theme(basemapOverride: Route3DBasemap | null, relief: Relief | null): Route3DData['theme'] {
   const inks = airspaceInks();
-  const photo = photoNow();
+  const photo = photoTiles();
   const online = feed().online && !feed().invented;
   const basemap: Route3DBasemap = basemapOverride ?? (online ? 'satellite' : 'topo');
   return {
@@ -298,7 +298,8 @@ export function buildV2Theme(basemapOverride: Route3DBasemap | null, relief: Rel
       danger: inks.danger.color,
       notice: inks.notice.color
     },
-    satelliteUrl: photo?.tiles ?? null,
+    heightTiles: HEIGHT_TILES,
+    imagery: photo && { url: photo.tiles, size: photo.size === 512 ? 512 : 256, deepest: photo.deepest },
     fallbackElevationAt: relief ? (lat, lon) => relief.at(...xy(lat, lon)) : null,
     online,
     basemap

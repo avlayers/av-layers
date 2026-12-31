@@ -5,6 +5,7 @@ import type { DisplayUnits, GeoPoint } from '@av/client';
 import { cumulativeM, etaAt } from '@av/client/route/model';
 import { condition } from '@av/client/route/reading';
 import { windSpeedUnitLabel } from '@av/contracts/units';
+import { DEM_TILES } from '@av/packs/sources';
 import {
   DEFAULT_ROUTE3D_THEME,
   ROUTE3D_SPEEDS,
@@ -27,6 +28,7 @@ import { prefersReducedMotion } from '../../platform/layout';
 import { online } from '../../platform/network';
 import type { PreviewStore } from '../../stores/app-store';
 import type { SiteCatalog } from '../sites/site-catalog';
+import { satelliteImagery } from '../map/basemap';
 import { distanceText } from '../../ui/distance';
 import { Glyph } from '../../ui/glyphs';
 import { CONDITION_COLOUR } from './route-colour';
@@ -36,7 +38,6 @@ import {
   loadV1AirspaceZones,
   mapV1Condition,
   nearbyLaunchLandmarks,
-  v1SatelliteUrl,
   windVectorFrom
 } from './route-3d-point';
 import { clockText } from './route-profile';
@@ -216,7 +217,8 @@ function buildV1Route3DData(
       },
       online: isOnline,
       basemap,
-      satelliteUrl: v1SatelliteUrl()
+      heightTiles: DEM_TILES[0]!,
+      imagery: satelliteImagery('base')
     },
     layers: {
       clouds: true,

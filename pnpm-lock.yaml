@@ -678,6 +678,9 @@ importers:
 
   packages/route3d:
     dependencies:
+      '@av/client':
+        specifier: workspace:*
+        version: link:../client
       '@av/contracts':
         specifier: workspace:*
         version: link:../contracts

@@ -23,17 +23,14 @@ import {
   type Route3DVerdict
 } from '@av/route3d/contract';
 import type { SnowglobeGlideState } from '../../app/snowglobe-state';
-import { SATELLITE_TILES, satelliteTileUrl } from '../map/basemap';
+import { DEM_TILES } from '@av/packs/sources';
+import { satelliteImagery } from '../map/basemap';
 import type { SiteCatalog } from '../sites/site-catalog';
 import { shortenSiteLabel } from '../sites/site-catalog';
 import { CONDITION_COLOUR } from './route-colour';
 import { clockText } from './route-profile';
 
 const RAD = Math.PI / 180;
-
-export function v1SatelliteUrl(): string | null {
-  return SATELLITE_TILES ? satelliteTileUrl(SATELLITE_TILES, 'base') : null;
-}
 
 export function windVectorFrom(mps: number, fromDeg: number | null | undefined): readonly [number, number] {
   const rad = ((fromDeg ?? 0) + 180) * RAD;
@@ -272,7 +269,8 @@ export function buildV1Point3DData(opts: {
       },
       online: opts.isOnline,
       basemap: opts.basemap,
-      satelliteUrl: v1SatelliteUrl()
+      heightTiles: DEM_TILES[0]!,
+      imagery: satelliteImagery('base')
     },
     layers: {
       clouds: opts.cloudsOn,

@@ -107,15 +107,22 @@ export interface Route3DAnchor {
   readonly tone: Route3DVerdict;
 }
 
+/** Satellite tiles: `{z}/{x}/{y}` template, tile edge in px and deepest zoom served. */
+export interface Route3DImagery {
+  readonly url: string;
+  readonly size: 256 | 512;
+  readonly deepest: number;
+}
+
 /** Host-supplied palette and tile/offline sources (keeps `@av/route3d` free of app look tokens). */
 interface Route3DTheme {
   readonly isDark: boolean;
   readonly verdict: Readonly<Record<Route3DVerdict, string>>;
   readonly airspace: Readonly<Record<Route3DAirspaceKind, string>>;
-  /** Optional custom satellite tile URL template (`{z}`, `{x}`, `{y}`). Defaults to Esri World Imagery. */
-  readonly satelliteUrl?: string | null;
-  /** Optional custom Terrarium DEM tile URL template (`{z}`, `{x}`, `{y}`). Defaults to Mapterhorn. */
-  readonly demUrl?: string | null;
+  /** Terrarium height tiles, 512 px, `{z}/{x}/{y}` template: the URL the host's 2D map reads, so the HTTP cache answers. */
+  readonly heightTiles: string;
+  /** The host's satellite tiles, as its 2D map reads them; null draws topo. */
+  readonly imagery: Route3DImagery | null;
   /** Offline / demo elevation sampler when online DEM tiles are unavailable, m MSL. */
   readonly fallbackElevationAt?: ((lat: number, lon: number) => number | null) | null;
   readonly online: boolean;
@@ -293,7 +300,7 @@ export function varioToneOf(mps: number): Route3DVarioTone {
   return 'flat';
 }
 
-export const DEFAULT_ROUTE3D_THEME: Route3DTheme = {
+export const DEFAULT_ROUTE3D_THEME: Omit<Route3DTheme, 'heightTiles' | 'imagery'> = {
   isDark: false,
   verdict: {
     ok: '#22c55e',

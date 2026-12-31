@@ -32,7 +32,6 @@ import {
   STBN_TEXTURE_WIDTH
 } from '@takram/three-geospatial';
 import {
-  DEFAULT_ROUTE3D_THEME,
   type Route3DCallbacks,
   type Route3DCameraMode,
   type Route3DController,
@@ -41,6 +40,7 @@ import {
   type Route3DLandmark,
   type Route3DQuality,
   type Route3DSample,
+  type Route3DTelemetry,
   type Route3DViewState
 } from './contract.ts';
 import {
@@ -73,6 +73,8 @@ import {
 } from './track.ts';
 
 const RAD = THREE.MathUtils.DEG2RAD;
+/** How long wind silk and rain keep moving after the last change, ms. */
+const AMBIENT_MS = 8_000;
 
 interface LabelAnchor {
   readonly id: string;
@@ -191,6 +193,8 @@ export function createRoute3DViewer(
   const overlayScene = new THREE.Scene();
   const depthOnlyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true });
   const camera = new THREE.PerspectiveCamera(52, initW / initH, 12, 290_000);
+  /** Viewport height over 2·tan(fov/2), CSS px: a length L at distance D spans L/D times this on screen. */
+  const pxPerRadian = () => container.clientHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
 
   const terrainRoot = new THREE.Group();
   const overlayRoot = new THREE.Group();
@@ -338,6 +342,7 @@ export function createRoute3DViewer(
   let track: BuiltTrack | null = null;
   let isPointMode = false;
   let terrain: QuadtreeTerrain | null = null;
+  let terrainKey = '';
   let ribbonGroup: THREE.Group | null = null;
   let liftEnvelopeVisual: LiftEnvelopeVisual | null = null;
   let nearbyCirclesVisual: LiftEnvelopeVisual | null = null;
@@ -408,8 +413,20 @@ export function createRoute3DViewer(
     originLon + x / mPerDegLon
   ];
 
+  /** Wind silk and rain animate until this time, epoch ms of `performance.now()`, then the view rests. */
+  let ambientUntil = performance.now() + AMBIENT_MS;
+  let lastAmbientNow = 0;
   const markDirty = (frames = 24) => {
     dirtyFrames = Math.max(dirtyFrames, frames);
+    ambientUntil = performance.now() + AMBIENT_MS;
+  };
+  let lastTelemetryKey = '';
+  /** Tells the host only what changed, so a resting view never redraws the app. */
+  const tell = (t: Route3DTelemetry) => {
+    const key = `${t.timeMs}|${Math.round(t.metres)}|${Math.round(t.altM)}|${Math.round(t.groundM)}|${t.varioMps}|${Math.round(t.headingDeg)}`;
+    if (key === lastTelemetryKey) return;
+    lastTelemetryKey = key;
+    callbacks.onTelemetry?.(t);
   };
 
   void precomputeGen
@@ -439,6 +456,7 @@ export function createRoute3DViewer(
   };
 
   const emitCamera = (force = false) => {
+    markDirty(24);
     const now = performance.now();
     if (!force && now - lastCamEmitNow < 120) return;
     lastCamEmitNow = now;
@@ -494,7 +512,7 @@ export function createRoute3DViewer(
   };
 
   const rebuildSceneForData = (next: Route3DData, geometryChanged: boolean) => {
-    const theme = next.theme ?? DEFAULT_ROUTE3D_THEME;
+    const theme = next.theme;
     const tps = next.turnpoints;
     isPointMode = next.mode === 'point' || tps.length === 1;
     if (tps.length === 0 || next.samples.length === 0) return;
@@ -521,18 +539,25 @@ export function createRoute3DViewer(
       if (!isPointMode) spatialWeather.bindRoute(tps, originLat, originLon, worldToEcef, next.totalMetres);
       clouds.localWeatherRepeat.setScalar(spatialWeather.repeat);
       clouds.localWeatherOffset.copy(spatialWeather.baseOffset);
-
+      camInit = false;
+      focusOverride = null;
+    }
+    // The ground rebuilds only when it moves or its tiles change: a new day, hour or glide keeps every loaded tile.
+    const spanM = isPointMode ? 32_000 : next.totalMetres;
+    const groundKey = [originLat.toFixed(4), originLon.toFixed(4), Math.round(spanM / 1000), theme.online, theme.heightTiles, theme.imagery?.url ?? ''].join('|');
+    if (groundKey !== terrainKey || !terrain) {
+      terrainKey = groundKey;
       terrain?.dispose();
       while (terrainRoot.children.length) terrainRoot.remove(terrainRoot.children[0]!);
       terrain = new QuadtreeTerrain({
         originLat,
         originLon,
-        routeSpanM: isPointMode ? 32_000 : next.totalMetres,
+        routeSpanM: spanM,
         exaggeration: TERRAIN_EXAG,
         online: theme.online,
         useTopo: theme.basemap === 'topo',
-        demUrl: theme.demUrl,
-        satelliteUrl: theme.satelliteUrl,
+        heightTiles: theme.heightTiles,
+        imagery: theme.imagery,
         maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
         fallbackElevationAt: theme.fallbackElevationAt,
         onTileReady: () => {
@@ -547,8 +572,6 @@ export function createRoute3DViewer(
         }
       });
       terrainRoot.add(terrain.group);
-      camInit = false;
-      focusOverride = null;
     } else {
       terrain.setTopoMode(theme.basemap === 'topo');
     }
@@ -977,13 +1000,16 @@ export function createRoute3DViewer(
     const dtReal = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
     lastNow = now;
 
-    // Rest at 0 GPU work when paused, stationary, and animations are quiet (battery saver!)
-    const activeMotion =
-      viewState.playing ||
-      focusOverride !== null ||
-      dirtyFrames > 0 ||
-      (!viewState.reducedMotion && (data?.layers.wind || rainAnchors.length > 0));
+    // Renders while playing, flying to a target or after a change. Wind silk and rain then animate at 30 fps for
+    // AMBIENT_MS after the last change, and the view rests.
+    const ambient =
+      !viewState.reducedMotion &&
+      (data?.layers.wind || rainAnchors.length > 0) &&
+      now < ambientUntil &&
+      now - lastAmbientNow >= 32;
+    const activeMotion = viewState.playing || focusOverride !== null || dirtyFrames > 0 || ambient;
     if (!activeMotion) return;
+    lastAmbientNow = now;
     if (dirtyFrames > 0) dirtyFrames--;
 
     const tStart = performance.now();
@@ -1004,14 +1030,14 @@ export function createRoute3DViewer(
 
       const s = interpolateSample(data.samples, viewState.metres);
       const gnd = terrain ? terrain.sampleElevationM(originLat, originLon) : s.groundM;
-      const theme = data.theme ?? DEFAULT_ROUTE3D_THEME;
+      const theme = data.theme;
       pointColumn?.update(s, gnd, theme.verdict[s.verdict]);
 
       if (now - lastTelemetryNow >= 160) {
         lastTelemetryNow = now;
         const windSpd = Math.hypot(s.windU, s.windV);
         const windFrom = (Math.atan2(-s.windU, -s.windV) / RAD + 360) % 360;
-        callbacks.onTelemetry?.({
+        tell({
           timeMs: s.timeMs,
           metres: viewState.metres,
           altM: s.topM,
@@ -1144,7 +1170,7 @@ export function createRoute3DViewer(
 
       if (terrain && now - lastQuadNow >= 150) {
         lastQuadNow = now;
-        terrain.update(camera.position, lookTarget);
+        terrain.update(camera, lookTarget, pxPerRadian());
       }
       projectLabels(true, 180, now);
       if (windSilk && data.layers.wind && !viewState.reducedMotion) {
@@ -1186,7 +1212,7 @@ export function createRoute3DViewer(
         lastTelemetryNow = now;
         const windSpd = Math.hypot(pt.windU, pt.windV);
         const windFrom = (Math.atan2(-pt.windU, -pt.windV) / RAD + 360) % 360;
-        callbacks.onTelemetry?.({
+        tell({
           timeMs: pt.timeMs,
           metres: pt.metres,
           altM: safeAltM,
@@ -1369,7 +1395,7 @@ export function createRoute3DViewer(
       // Stream Quadtree Multi-LOD DEM + z14 Satellite tiles (~6 Hz)
       if (terrain && now - lastQuadNow >= 150) {
         lastQuadNow = now;
-        terrain.update(camera.position, lookTarget);
+        terrain.update(camera, lookTarget, pxPerRadian());
       }
 
       projectLabels(data.layers.labels, 240, now);

@@ -52,6 +52,12 @@ function picturesNow(): Pictures | null {
   return pictures;
 }
 export const photoNow = (): Photo | null => picturesNow()?.photo ?? null;
+/** The pictures whatever the map style, for the 3D view: null until the server answers. */
+export function photoTiles(): Photo | null {
+  if (TILES === undefined) return null;
+  void ask();
+  return pictures?.photo ?? null;
+}
 
 /** Credits of the pictures in view. */
 export function photoCredits(): readonly PhotoCredit[] {

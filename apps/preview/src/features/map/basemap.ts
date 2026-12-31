@@ -152,6 +152,17 @@ export function resolveSatelliteMode(
   return QUARTERS[Math.floor(month / 3)] ?? 'q3';
 }
 
+/** The satellite tiles the 2D map draws in `mode`, so another view reads the same cached tiles; null until the server has answered. */
+export function satelliteImagery(mode: SatelliteTileMode, tilesUrl = SATELLITE_TILES): { url: string; size: 256 | 512; deepest: number } | null {
+  if (!tilesUrl) return null;
+  const meta = getMeta(tilesUrl);
+  if (!meta) {
+    void ensureSatelliteMeta(undefined, tilesUrl);
+    return null;
+  }
+  return { url: satelliteTileUrl(tilesUrl, mode), size: meta.tileSize, deepest: mode === 'base' ? meta.maxZoom : meta.seasonalMaxZoom };
+}
+
 export function satelliteTileUrl(template: string, mode: SatelliteTileMode): string {
   if (template.includes('{mode}')) return template.replaceAll('{mode}', mode);
   if (mode !== 'base' && template.includes('/v1/satellite/{z}/')) {
