@@ -21,6 +21,7 @@ import { offerBelow } from '../map/tools.ts';
 import { buttonRows } from '../parts/pane/index.ts';
 import { Head, judged } from '../parts/Head.tsx';
 import { isSaved } from '../places/known.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 export function SaveButton({ spot }: { readonly spot: Spot }) {
   const saved = isSaved(spot);
@@ -58,7 +59,7 @@ export function FromHead() {
     </>
   );
 }
-export const ShareButton = () => <IconButton act="show:share" icon="share" label="Share" />;
+export const ShareButton = () => <IconButton act="show:share" icon={paneIcons.share} label="Share" />;
 
 /** The field for the name of a saved place. */
 function Naming({ spot }: { readonly spot: Spot }) {
@@ -75,7 +76,7 @@ function Naming({ spot }: { readonly spot: Spot }) {
   );
   return (
     <Head {...judged(call)} tools={field}>
-      <IconButton act="named" icon="check" label="Done" bold />
+      <IconButton act="named" icon={paneIcons.check} label="Done" bold />
     </Head>
   );
 }
@@ -102,7 +103,7 @@ function judgedDay(spot: Spot): Partial<Parameters<typeof Head>[0]> {
     text: isOk ? `${now.text} ${hours}` : `${now.text}. ${VERDICTS.ok} ${hours}`,
     sub: (
       <>
-        {!isOk && <Icon id="check" size="xs" bold />}
+        {!isOk && <Icon id={paneIcons.check} size="xs" bold />}
         {hours}
       </>
     )

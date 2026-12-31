@@ -1,10 +1,10 @@
 import type { Command } from '@av/state';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import { Icon, spoken, Word } from '@av/ui';
 
 interface TileProps {
   /** Without one the tile shows its label. */
-  readonly icon?: IconName;
+  readonly icon?: IconRef;
   readonly name: string;
   readonly label: string;
   /** A command, or an address outside of the app. */

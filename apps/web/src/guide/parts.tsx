@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { fillQuantities } from '@av/pilot';
 import { drawing } from '@av/sky/svg';
 import { format } from '@av/state';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
 import { barbSamples, type Entry } from '@av/charts';
 
@@ -47,7 +47,7 @@ export const Barbs = () => (
     </div>
   </>
 );
-export const Sign = ({ id }: { readonly id: IconName }) => <Icon id={id} size="xl" />;
+export const Sign = ({ id }: { readonly id: IconRef }) => <Icon id={id} size="xl" />;
 export const ColorLine = ({ color }: { readonly color: string }) => <i class="guide-color" style={{ '--c': color }} />;
 interface ArtProps {
   readonly w: number;

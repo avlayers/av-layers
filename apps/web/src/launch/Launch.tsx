@@ -16,13 +16,14 @@ import './commands.ts';
 import { FromHead, FromHere, LaunchHead, SaveButton, ShareButton } from './LaunchHead.tsx';
 import { LoadingPlace } from './LoadingPlace.tsx';
 import { Page, pageTabs } from './pages.tsx';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 /** The next step of the pane. In landscape it has one height, with all pages. */
 function StepButton() {
   const isLast = isLandscape() ? S.page !== null : S.tall;
   const higher = S.page ? 'All charts' : pageTabs.find(({ id }) => id === S.lastPage)!.name;
   const [label, word] = isLast ? ['Collapse', 'Less'] : [higher, 'Charts'];
-  return <IconButton act="step" icon={isLast ? 'down' : 'up'} label={label} word={word} bold />;
+  return <IconButton act="step" icon={isLast ? paneIcons.down : paneIcons.up} label={label} word={word} bold />;
 }
 /** Least width of the pane for the last button, px. */
 const ROOMY = 350;

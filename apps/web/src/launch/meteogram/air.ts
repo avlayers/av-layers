@@ -3,11 +3,12 @@ import type { Spot } from '@av/pilot';
 import { air, airAt } from '@av/air';
 import { path } from '@av/sky/svg';
 import { dayHours, format, heightText, hourAt } from '@av/state';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import { hourLine } from '../../paint/chart.ts';
 import { airOf } from '../../paint/place.ts';
 import { blankRow, hourNumbers, type Day, type MakeRow } from './row.ts';
 import { LINE, NOT_KNOWN, type Value } from './value.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 /** The air at the ground of the model counts for a launch within this height, m. */
 const NEAR = 150;
@@ -16,7 +17,7 @@ interface Line {
   readonly values: readonly (number | null)[];
 }
 interface Lines {
-  readonly icon: IconName;
+  readonly icon: IconRef;
   readonly name: string;
   readonly unit?: string;
   readonly high: number;
@@ -85,7 +86,7 @@ export const freezingRow: MakeRow = day => {
     level !== null && level <= Math.max(spot.alt, assessments[i]!.facts?.top ?? 0);
   if (!values.some(isReached)) return null;
   return linesRow(day, {
-    icon: 'snow',
+    icon: paneIcons.snow,
     name: 'Freezing level',
     unit: format().units.height,
     high: 36,

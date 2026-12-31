@@ -26,6 +26,7 @@ import {
 import { isSurfaceDark } from '../paint/look.ts';
 import { selectedPlace, reasonAt, roughText, routeNow, timeAt, turnTime, wingNow } from './flight.ts';
 import { ride } from './wing.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 /** Distance on the screen, px. */
 const pixels = (a: Pos, b: Pos): number => Math.hypot(a[0] - b[0], a[1] - b[1]) * S.map.k;
@@ -226,7 +227,7 @@ tool('route', {
             const isLast = i === last;
             return {
               ...base,
-              ...(isLast ? { art: iconSvg('flag', 'xs') } : { text: String(i) }),
+              ...(isLast ? { art: iconSvg(paneIcons.flag, 'xs') } : { text: String(i) }),
               ...(t && (!wing || pixels(wing.at, at) > AT_WING) && (isLast || S.map.k > TIMES_FROM) && { label: t }),
               name: `Turnpoint ${i}${clockTime ? `, ${roughText(clockTime, rough, true)}` : ''}`
             };

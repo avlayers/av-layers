@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./fai": "./src/fai.ts",
     "./icons": "./src/icons.ts",
+    "./pane-icons": "./src/pane-icons.ts",
     "./tokens.css": "./tokens.css"
   },
   "dependencies": {

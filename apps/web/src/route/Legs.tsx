@@ -5,6 +5,7 @@ import { format, S } from '@av/state';
 import { Icon, Mark } from '@av/ui';
 import { Climb, Push } from './cells.tsx';
 import { climbOn, metresNow, reasonAt, roughText, turnTime } from './flight.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 const windText = (push: number | null, wind: (speed: number) => string): string => {
   if (push === null) return 'no wind data';
@@ -42,7 +43,7 @@ function Leg({ i, flown, isOpen }: { readonly i: number; readonly flown: Flight;
     >
       <Mark kind={verdict} soft={soft} />
       <b>
-        {i === points.length - 1 ? <Icon id="flag" size="sm" /> : i}
+        {i === points.length - 1 ? <Icon id={paneIcons.flag} size="sm" /> : i}
         <small>{metres}</small>
         {reason && (
           <span data-verdict={isWarning(verdict) ? verdict : undefined}>

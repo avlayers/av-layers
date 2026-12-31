@@ -3,9 +3,10 @@ import { isWarning, REASONS, type Reason, type Verdict } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { UNKNOWN } from '@av/air';
 import { clamp } from '@av/air/math';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
 import { EDGE, GUTTER } from '@av/charts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 interface Words {
   readonly text: string;
@@ -14,12 +15,12 @@ interface Words {
   /** In the next line. */
   readonly below?: string;
 }
-export type Value = (Words | { readonly icon: IconName }) & {
+export type Value = (Words | { readonly icon: IconRef }) & {
   /** For screen readers, where the signs do not say it. */
   readonly said?: string;
 };
 export const NOT_KNOWN: Value = { text: UNKNOWN };
-export const PASSED: Value = { icon: 'check' };
+export const PASSED: Value = { icon: paneIcons.check };
 /** The sign of a check, in place of a number that does not explain it. */
 export const signOf = (reason: Reason): Value => {
   const { icon, name } = REASONS[reason];

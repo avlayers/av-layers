@@ -3,6 +3,7 @@ import { bearing, type Pos } from '@av/pilot';
 import { isIn3d, isInView, S, viewNorth } from '@av/state';
 import { Fab, Icon } from '@av/ui';
 import { inSight } from '../map/camera.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 /** Whether a place is in the picture, or will be when the pane has its next height. */
 const isSeen = (at: Pos): boolean => isInView(at) || (!isIn3d() && inSight(at));
@@ -13,7 +14,7 @@ export function Away() {
   return (
     <Fab act={`open:${spot.id}`} label={`Back to ${spot.name}`}>
       <span class="direction" style={{ '--turn': `${turn}deg` }}>
-        <Icon id="pointer" bold />
+        <Icon id={paneIcons.pointer} bold />
       </span>
     </Fab>
   );

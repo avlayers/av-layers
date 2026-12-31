@@ -9,6 +9,7 @@ import { readerOf } from '../paint/view.ts';
 import { dayOf } from './skies/library.ts';
 import { paintSky, placeIn, WHOLE, type Paper, type View } from './skies/paint.ts';
 import { pointAt } from './skies/point.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 const SMALL = { w: 172, h: 104, detail: 'card' } as const;
 const LARGE = { w: 366, h: 250, detail: 'full' } as const;
@@ -70,7 +71,7 @@ export function Example({ id, name, children, ...picture }: ExampleProps) {
       <button data-act={`guide-topic:${id}`} aria-expanded={isOpen}>
         {!isOpen && <SmallPicture sky={sky} view={view} />}
         <b>{name}</b>
-        <Icon id={isOpen ? 'up' : 'down'} size="sm" bold />
+        <Icon id={isOpen ? paneIcons.up : paneIcons.down} size="sm" bold />
       </button>
       {isOpen && (
         <>

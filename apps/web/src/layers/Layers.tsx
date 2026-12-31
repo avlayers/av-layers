@@ -28,6 +28,7 @@ import { layerLack, overlayButtonLack } from './picker.ts';
 import { layerThumb } from './thumbs/layers.ts';
 import { overlayThumb } from './thumbs/overlays.ts';
 import { WindStyles } from './WindStyles.tsx';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 /** For screen readers: a layer, and why it is not on the map. */
 const withLack = (name: string, missing: Lack | null): string =>
@@ -100,7 +101,7 @@ function OverlayButton({ id, now }: { readonly id: Overlay; readonly now: Here |
         {now && <Svg of={overlayThumb(id, now.assessment)} />}
         {(missing || isOn) && (
           <em>
-            <Icon id={missing?.icon ?? 'check'} size="xs" bold />
+            <Icon id={missing?.icon ?? paneIcons.check} size="xs" bold />
           </em>
         )}
       </i>
