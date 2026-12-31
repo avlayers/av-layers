@@ -18,6 +18,10 @@ to replace it.
 A launch that is closed, or bars paragliders, has no wind sectors. Its pin and forecast
 stay.
 
+A launch page's address comes from the launch's name and region. When a build changes it, the
+old address goes into [site-slug-aliases.json](../../../../../scripts/site-slug-aliases.json)
+and redirects to the new one for as long as the launch stays at the same point.
+
 ## Launch wind fit
 
 Weather comes first, also with the wind layer off. A known hazard shows a red triangle,
