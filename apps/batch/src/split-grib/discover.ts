@@ -4,12 +4,14 @@ import { recentSourceCycles } from '../source.js';
 import { DEFAULT_PROBE_TIMEOUT_MS } from '@av/contracts';
 import { splitGribFieldUrl, validateSplitGribCycle } from './fields.js';
 import pRetry, { AbortError } from 'p-retry';
+import { connectFailure } from '../retriable.js';
 import { stacCycleMissing, StacUnavailableError } from './stac.js';
 
 
 const PROBE_CONCURRENCY = 4;
 const PROBE_ATTEMPTS = 3;
 const ADMISSION_WAIT_MINUTES = 40;
+const UNREACHABLE_WAIT_MINUTES = 3;
 const ADMISSION_POLL_MS = MINUTE_MS;
 
 export function candidateSplitGribCycles(source: SplitSource, now = new Date(), lag = source.upstream.discoveryLagHours, count = source.upstream.discoveryCandidates): string[] {
@@ -26,6 +28,7 @@ export function splitGribRunSentinelUrls(source: SplitSource,
   options: {
     readonly lastForecastHour?: number;
     readonly baseUrl?: string;
+    readonly urlTemplate?: string;
   } = {}
 ): string[] {
   const cycle = validateSplitGribCycle(source, cycleIso);
@@ -33,37 +36,38 @@ export function splitGribRunSentinelUrls(source: SplitSource,
   const firstHour = source.model.forecast.hours[0]!;
   const lowestLevel = source.levels[0]!;
   const highestLevel = source.levels.at(-1)!;
+  const target = { baseUrl: options.baseUrl, urlTemplate: options.urlTemplate };
   // Surface and auxiliary fields at the first frame as well as the last, so a run whose early hours are missing
   // (posted out of order, or a post-processed field such as ICON-EU MH still absent) is not admitted. Middle hours
   // are not probed; the trigger checks them, and acquisition still reads every object.
   const surfaceAt = (hour: number) => [
     ...[source.fields.surfacePressure, source.fields.temperature2m, source.fields.specificHumidity2m, source.fields.sensibleHeatFlux, source.fields.latentHeatFlux]
-      .map(field => splitGribFieldUrl(source, field, cycle, { hour, baseUrl: options.baseUrl })),
-    ...(source.model.layers.includes('precip-rate') ? [splitGribFieldUrl(source, source.fields.precipitation!, cycle, { hour, baseUrl: options.baseUrl })] : []),
-    ...Object.values(source.upstream.auxSurface ?? {}).map(spec => splitGribFieldUrl(source, spec.field, cycle, { hour, baseUrl: options.baseUrl })),
-    ...Object.values(source.upstream.auxLevels ?? {}).flatMap(spec => [lowestLevel, highestLevel].map(level => splitGribFieldUrl(source, spec.field, cycle, { hour, level, baseUrl: options.baseUrl })))
+      .map(field => splitGribFieldUrl(source, field, cycle, { hour, ...target })),
+    ...(source.model.layers.includes('precip-rate') ? [splitGribFieldUrl(source, source.fields.precipitation!, cycle, { hour, ...target })] : []),
+    ...Object.values(source.upstream.auxSurface ?? {}).map(spec => splitGribFieldUrl(source, spec.field, cycle, { hour, ...target })),
+    ...Object.values(source.upstream.auxLevels ?? {}).flatMap(spec => [lowestLevel, highestLevel].map(level => splitGribFieldUrl(source, spec.field, cycle, { hour, level, ...target })))
   ];
   const surfaceTail = [...new Set([...surfaceAt(lastHour), ...(firstHour === lastHour ? [] : surfaceAt(firstHour))])];
   const coordinateSentinels = source.upstream.nativeGrid
     ? [source.upstream.nativeGrid.latitude.field, source.upstream.nativeGrid.longitude.field]
-        .map(field => splitGribFieldUrl(source, field, cycle, { baseUrl: options.baseUrl }))
+        .map(field => splitGribFieldUrl(source, field, cycle, target))
     : [];
   if (source.model.capabilities.verticalCoordinate === 'isobaric') {
     return [
       ...coordinateSentinels,
-      splitGribFieldUrl(source, source.fields.staticTerrain, cycle, { baseUrl: options.baseUrl }),
+      splitGribFieldUrl(source, source.fields.staticTerrain, cycle, target),
       ...surfaceTail,
-      ...[source.fields.height!, source.fields.temperature].flatMap(field => [lowestLevel, highestLevel].map(level => splitGribFieldUrl(source, field, cycle, { hour: lastHour, level, baseUrl: options.baseUrl })))
+      ...[source.fields.height!, source.fields.temperature].flatMap(field => [lowestLevel, highestLevel].map(level => splitGribFieldUrl(source, field, cycle, { hour: lastHour, level, ...target })))
     ];
   }
   const topHalfLevel = source.halfLevels[0]!;
   const bottomHalfLevel = source.halfLevels.at(-1)!;
   return [
     ...coordinateSentinels,
-    splitGribFieldUrl(source, source.fields.staticTerrain, cycle, { baseUrl: options.baseUrl }),
-    ...[topHalfLevel, bottomHalfLevel].map(level => splitGribFieldUrl(source, source.fields.halfLevelHeight!, cycle, { level, baseUrl: options.baseUrl })),
+    splitGribFieldUrl(source, source.fields.staticTerrain, cycle, target),
+    ...[topHalfLevel, bottomHalfLevel].map(level => splitGribFieldUrl(source, source.fields.halfLevelHeight!, cycle, { level, ...target })),
     ...surfaceTail,
-    ...[source.fields.temperature, source.fields.pressure!].flatMap(field => [lowestLevel, highestLevel].map(level => splitGribFieldUrl(source, field, cycle, { hour: lastHour, level, baseUrl: options.baseUrl })))
+    ...[source.fields.temperature, source.fields.pressure!].flatMap(field => [lowestLevel, highestLevel].map(level => splitGribFieldUrl(source, field, cycle, { hour: lastHour, level, ...target })))
   ];
 }
 
@@ -73,56 +77,99 @@ function probeFailure(error: unknown): string {
   return `${error instanceof Error ? error.message : String(error)}${code}`.slice(0, 256);
 }
 
-class ProbeFailure extends Error {
-  constructor(message: string, readonly final = false) { super(message); }
+interface ProbeResult {
+  readonly reason: string | undefined;
+  readonly answered: boolean;
+  readonly connectFailed: boolean;
 }
 
-async function probeSentinel(url: string, fetchFn: typeof fetch, signal: AbortSignal): Promise<string | undefined> {
+class ProbeFailure extends Error {
+  constructor(message: string, readonly final = false, readonly connectFailed = false) { super(message); }
+}
+
+async function probeSentinel(url: string, fetchFn: typeof fetch, signal: AbortSignal): Promise<ProbeResult> {
+  let answered = false;
   try {
     await pRetry(async () => {
       let response: Response;
       try { response = await fetchFn(url, { headers: { Range: 'bytes=0-0', 'User-Agent': SPLIT_GRIB_USER_AGENT }, signal: AbortSignal.any([signal, AbortSignal.timeout(DEFAULT_PROBE_TIMEOUT_MS)]) }); }
-      catch (error) { signal.throwIfAborted(); throw new ProbeFailure(probeFailure(error)); }
+      catch (error) { signal.throwIfAborted(); throw new ProbeFailure(probeFailure(error), false, connectFailure(error)); }
+      answered = true;
       try {
         if (response.ok) return;
         const failure = `HTTP ${response.status}`;
         throw response.status !== 408 && response.status !== 429 && response.status < 500 ? new AbortError(new ProbeFailure(failure, true)) : new ProbeFailure(failure);
       } finally { await response.body?.cancel(); }
     }, { retries: PROBE_ATTEMPTS - 1, minTimeout: 250, signal });
+    return { reason: undefined, answered: true, connectFailed: false };
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof ProbeFailure)) throw error;
-    return error.final ? error.message : `${error.message} after ${PROBE_ATTEMPTS} attempts`;
+    return { reason: error.final ? error.message : `${error.message} after ${PROBE_ATTEMPTS} attempts`, answered, connectFailed: !answered && error.connectFailed };
   }
 }
 
+interface CycleProbeResult {
+  readonly failed: string[];
+  readonly answered: boolean;
+  readonly unreachable: boolean;
+}
+
 /** Probes one cycle's sentinels on `signal`; throws only when `cancel` aborts. Returns the failures, empty when the cycle is complete. */
-async function probeSplitGribCycle(sentinelUrls: readonly string[], fetchFn: typeof fetch, signal: AbortSignal, cancel?: AbortSignal): Promise<string[]> {
+async function probeSplitGribCycle(sentinelUrls: readonly string[], fetchFn: typeof fetch, signal: AbortSignal, cancel?: AbortSignal): Promise<CycleProbeResult> {
+  let answered = false;
+  let connectFailed = false;
   for (let offset = 0; offset < sentinelUrls.length; offset += PROBE_CONCURRENCY) {
     cancel?.throwIfAborted();
     const urls = sentinelUrls.slice(offset, offset + PROBE_CONCURRENCY);
     const probes = await Promise.allSettled(urls.map(url => probeSentinel(url, fetchFn, signal)));
     cancel?.throwIfAborted();
-    const failed = probes.flatMap((probe, index) => {
-      const reason = probe.status === 'rejected' ? probeFailure(probe.reason) : probe.value;
-      return reason ? [`${urls[index]}: ${reason}`] : [];
-    });
-    if (failed.length || signal.aborted) return failed;
+    const failed: string[] = [];
+    for (let index = 0; index < probes.length; index++) {
+      const probe = probes[index]!;
+      if (probe.status === 'rejected') {
+        if (connectFailure(probe.reason)) connectFailed = true;
+        failed.push(`${urls[index]}: ${probeFailure(probe.reason)}`);
+      } else {
+        if (probe.value.answered) answered = true;
+        if (probe.value.connectFailed) connectFailed = true;
+        if (probe.value.reason) failed.push(`${urls[index]}: ${probe.value.reason}`);
+      }
+    }
+    if (failed.length || signal.aborted) return { failed, answered, unreachable: !answered && connectFailed };
   }
-  return [];
+  return { failed: [], answered: true, unreachable: false };
+}
+
+interface MissingObjectsResult extends CycleProbeResult {
+  readonly hosts: readonly string[];
 }
 
 /**
  * What a cycle still lacks: failed sentinel probes, or for a STAC source every needed field step not yet listed. A
  * search the transport kept failing counts as missing; any other STAC error (schema, identity, 4xx) fails at once.
  */
-async function missingObjects(source: SplitSource, cycle: string, fetchFn: typeof fetch, signal: AbortSignal, outer: AbortSignal | undefined, baseUrl?: string): Promise<string[]> {
-  if (!source.upstream.stac) return await probeSplitGribCycle(splitGribRunSentinelUrls(source, cycle, { baseUrl }), fetchFn, signal, outer);
-  try { return await stacCycleMissing(source, cycle, { fetchImpl: fetchFn, signal, stopOnMissing: true }); } catch (error) {
+async function missingObjects(source: SplitSource, cycle: string, fetchFn: typeof fetch, signal: AbortSignal, outer: AbortSignal | undefined, baseUrl?: string): Promise<MissingObjectsResult> {
+  if (!source.upstream.stac) {
+    const primaryUrls = splitGribRunSentinelUrls(source, cycle, { baseUrl });
+    const hosts = primaryUrls[0] ? [new URL(primaryUrls[0]).host] : [];
+    const primary = await probeSplitGribCycle(primaryUrls, fetchFn, signal, outer);
+    if (primary.unreachable && !signal.aborted && !baseUrl && source.upstream.mirrorUrlTemplates?.length) {
+      for (const urlTemplate of source.upstream.mirrorUrlTemplates) {
+        if (signal.aborted) break;
+        const mirrorUrls = splitGribRunSentinelUrls(source, cycle, { urlTemplate });
+        if (mirrorUrls[0]) hosts.push(new URL(mirrorUrls[0]).host);
+        const mirror = await probeSplitGribCycle(mirrorUrls, fetchFn, signal, outer);
+        if (!mirror.failed.length || mirror.answered) return { ...mirror, hosts };
+      }
+    }
+    return { ...primary, hosts };
+  }
+  try { return { failed: await stacCycleMissing(source, cycle, { fetchImpl: fetchFn, signal, stopOnMissing: true }), answered: true, unreachable: false, hosts: [] }; } catch (error) {
     outer?.throwIfAborted();
     // A search cut off by the discovery deadline reports as missing, so the per-cycle summary survives.
     if (!(error instanceof StacUnavailableError) && !signal.aborted) throw error;
-    return [error instanceof Error ? error.message : String(error)];
+    return { failed: [error instanceof Error ? error.message : String(error)], answered: true, unreachable: false, hosts: [] };
   }
 }
 
@@ -138,7 +185,7 @@ export async function discoverSplitGribRun(source: SplitSource,
   try {
     for (const cycle of candidateSplitGribCycles(source, options.now)) {
       if (expired.aborted) break;
-      const failed = await missingObjects(source, cycle, options.fetchImpl ?? fetch, signal, options.signal, options.baseUrl);
+      const { failed } = await missingObjects(source, cycle, options.fetchImpl ?? fetch, signal, options.signal, options.baseUrl);
       if (!failed.length && !expired.aborted) return cycle;
       failures.push(`${cycle}: ${failed.join(', ') || 'discovery deadline exceeded'}`);
     }
@@ -157,7 +204,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 
 /**
  * Admits a pinned cycle with the discovery sentinels, waiting up to 40 min for late objects: a trigger can fire
- * before the provider has posted every field. The build deadline starts after admission.
+ * before the provider has posted every field. Fails after 3 min when no configured host answers at all.
  */
 export async function admitSplitGribRun(source: SplitSource, cycleIso: string,
   options: { readonly baseUrl?: string; readonly fetchImpl?: typeof fetch; readonly signal?: AbortSignal } = {}
@@ -165,14 +212,21 @@ export async function admitSplitGribRun(source: SplitSource, cycleIso: string,
   const cycle = validateSplitGribCycle(source, cycleIso);
   const fetchFn = options.fetchImpl ?? fetch;
   const waitMs = ADMISSION_WAIT_MINUTES * MINUTE_MS;
-  const deadline = Date.now() + waitMs;
+  const startedAt = Date.now();
+  const deadline = startedAt + waitMs;
+  const unreachableDeadline = startedAt + UNREACHABLE_WAIT_MINUTES * MINUTE_MS;
   // A hanging upstream cannot stretch the wait past the job: probes stop a few minutes after the deadline.
   const bound = AbortSignal.timeout(waitMs + 5 * MINUTE_MS);
   const signal = options.signal ? AbortSignal.any([options.signal, bound]) : bound;
+  let everAnswered = false;
   for (;;) {
-    const failed = await missingObjects(source, cycle, fetchFn, signal, signal, options.baseUrl);
+    const { failed, answered, unreachable, hosts } = await missingObjects(source, cycle, fetchFn, signal, signal, options.baseUrl);
     if (!failed.length) return cycle;
+    if (answered) everAnswered = true;
     const error = `sentinel unavailable: ${failed.slice(0, 2).join(', ')}`;
+    if (!everAnswered && unreachable && Date.now() + ADMISSION_POLL_MS > unreachableDeadline) {
+      throw new Error(`Pinned ${source.upstream.provider} Split GRIB cycle ${cycle}: this machine cannot reach ${hosts.join(', ')}: ${error}`);
+    }
     if (Date.now() + ADMISSION_POLL_MS > deadline) throw new Error(`Pinned ${source.upstream.provider} Split GRIB cycle ${cycle} is incomplete after ${ADMISSION_WAIT_MINUTES} min: ${error}`);
     console.error(JSON.stringify({ phase: 'cycle-admission', cycle, state: 'waiting', error }));
     await pause(ADMISSION_POLL_MS, signal);

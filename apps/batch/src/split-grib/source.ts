@@ -31,7 +31,7 @@ const upstreamSchema = z.object({ protocol: z.literal('split-grib2'), provider: 
     horizontalConstants: z.string().min(1), verticalConstants: z.string().min(1),
     /** Full levels in a multi-level object; half-level objects hold one more. */
     levelCount: z.number().int().positive().max(256) }).strict().optional(),
-  /** Hosts that serve the same objects at the same path, tried before `urlTemplate` for object reads. Discovery uses `urlTemplate` only. */
+  /** Hosts that serve the same objects at the same path, tried before `urlTemplate` for object reads and as fallback when discovery cannot reach the primary. */
   mirrorUrlTemplates: z.array(z.string().url().startsWith('https://')).min(1).max(4).optional(),
   /** Object reads in flight per frame; JPEG 2000 decodes stay capped by the decoder pool. */
   fetchConcurrency: z.number().int().min(1).max(32).optional(),
