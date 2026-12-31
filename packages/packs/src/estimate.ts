@@ -1,4 +1,3 @@
-import { legacyRoutePackUrls } from '@av/contracts/paths';
 import { xcTileAddr } from '@av/contracts/xc-file';
 import { packModels, type CatalogEntry } from '@av/client/pack-plan';
 import { catalogOf, loadRun, planRun, type BuildPlan, type EstimateDeps, type Run } from './download';
@@ -78,7 +77,7 @@ export function createEstimator(deps: EstimateDeps): (pack: EstimatePack, signal
         ? new Set((await (await deps.caches.open(cacheName)).keys()).map(({ url }) => url))
         : undefined;
       for (const extra of plan.extras) {
-        if (!cachedUrls || (!cachedUrls.has(extra.url) && !legacyRoutePackUrls(extra.url).some(key => cachedUrls.has(key)))) {
+        if (!cachedUrls?.has(extra.url)) {
           route += extra.bytes * ROUTE_STORED_RATIO;
         }
       }

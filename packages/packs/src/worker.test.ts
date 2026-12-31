@@ -96,34 +96,6 @@ it('checks a withdrawal that began during a cached layout read before serving it
   await refresh;
 });
 
-it('checks legacy pack expiry again after the network upgrade fails', async () => {
-  const route = `${RUN}/route-pack?block=90,45&day=1`;
-  const cache = cacheStorage({ [buildCache('build-a')]: { [route]: 'stored' } });
-  let at = EXPIRES;
-  const fetch = vi.fn(async () => { at += 3_600_000; return new Response(null, { status: 503 }); });
-  const worker = responder(fetch, cache, () => at);
-  expect((await get(worker, `${route}&version=2`)).status).toBe(404);
-  expect(fetch).toHaveBeenCalledOnce();
-});
-
-it('honours cancellation while a legacy route fallback waits for the registry', async () => {
-  const route = `${RUN}/route-pack?block=90,45&day=1`, url = `${route}&version=2`;
-  const caches = cacheStorage({ [buildCache('build-a')]: { [route]: 'stored' } });
-  const registry = deferred<PackStore>(), store = vi.fn(async () => db), abort = new AbortController();
-  const fetch = vi.fn(async () => {
-    store.mockReturnValueOnce(registry.promise);
-    void worker.refresh();
-    return new Response(null, { status: 503 });
-  });
-  const worker = createHeldResponder({ store, caches, fetch });
-  const reply = worker.respond(new Request(url, { signal: abort.signal }), new URL(url));
-  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
-  abort.abort();
-  registry.resolve(db);
-  await expect(reply).rejects.toMatchObject({ name: 'AbortError' });
-  expect(fetch).toHaveBeenCalledOnce();
-});
-
 it('still waits for committed withdrawals when the basemap listing fails', async () => {
   const registry = deferred<PackStore>(), cache = await cacheStorage().open(ASSET_CACHE);
   const network = vi.fn(async () => new Response('online')), store = vi.fn(async () => db);
@@ -1070,21 +1042,6 @@ it.each(['online', 'offline', 'outside-domain'])('keeps a saved profile missing 
   }
 });
 
-it('upgrades a legacy held route pack to live version 2 online and falls back to legacy offline or after server eviction', async () => {
-  const url = `${RUN}/route-pack?bbox=0%2C0%2C1%2C1`;
-  const caches = cacheStorage({ [buildCache('build-a')]: { [url]: 'legacy' } });
-  const live = vi.fn<typeof fetch>(async () => new Response('live-v2'));
-  expect(await (await get(responder(live, caches), `${url}&version=2`)).text()).toBe('live-v2');
-  expect(live).toHaveBeenCalledOnce();
-  for (const fallback of [offline, (async () => new Response('gone', { status: 404 })) as typeof fetch, (async () => new Response('down', { status: 503 })) as typeof fetch]) {
-    expect(await (await get(responder(fallback, caches), `${url}&version=2`)).text()).toBe('legacy');
-  }
-  const exact = vi.fn(offline);
-  const both = cacheStorage({ [buildCache('build-a')]: { [url]: 'legacy', [`${url}&version=2`]: 'native' } });
-  expect(await (await get(responder(exact, both), `${url}&version=2`)).text()).toBe('native');
-  expect(exact).not.toHaveBeenCalled();
-});
-
 it('opens the exact retained run from an older held latest response and verifies model and expiry', async () => {
   const cached = fixtureLatest(fixtureBuild().manifest), id = cached.manifest!.buildId;
   await db.put('packs', pack([build({ buildId: id })]));
@@ -1476,47 +1433,42 @@ it('keeps an active 429 Retry-After cooldown intact across concurrent 503, netwo
   }
 });
 
-it('tags all offline-pack responses (tiles, stored points, cached build files, legacy route-pack) with DEVICE_HEADER', async () => {
+it('tags all offline-pack responses (tiles, stored points, cached build files, route packs) with DEVICE_HEADER', async () => {
   const storedSample = { frames: [{ id: 'f000', layers: { 'usable-lift-agl': 1 } }] };
   await writePoint(db, 'build-a', 'sample', { lat: 40, lon: -100 }, storedSample);
   const caches = cacheStorage({
     [buildCache('build-a')]: {
       [`${RUN}/data/f000`]: '{"frame":"f000"}',
-      [`${RUN}/route-pack`]: '{"legacy":true}'
+      [`${RUN}/route-pack?version=2`]: '{"held":true}'
     }
   });
   const held = responder(offline, caches);
   const tile = await get(held, `${RUN}/data/f000/lift-2/5`);
   const point = await get(held, `${RUN}/sample?lat=40&lon=-100&frame=f000&layers=usable-lift-agl`);
   const cachedBuild = await get(held, `${RUN}/data/f000`);
-  const legacyPack = await get(held, `${RUN}/route-pack?version=2`);
-  for (const res of [tile, point, cachedBuild, legacyPack]) {
+  const heldPack = await get(held, `${RUN}/route-pack?version=2`);
+  for (const res of [tile, point, cachedBuild, heldPack]) {
     expect(res.status).toBe(200);
     expect(res.headers.get(DEVICE_HEADER)).toBe('1');
   }
-  // A live network response for a legacy route-pack does not carry DEVICE_HEADER.
+  // A live network response for a route pack does not carry DEVICE_HEADER.
   const online = responder(async () => new Response('{"live":true}', { headers: { 'content-type': 'application/json' } }), caches);
-  const livePack = await get(online, `${RUN}/route-pack?version=2`);
+  const livePack = await get(online, `${RUN}/route-pack?block=1,1&day=0&version=2`);
   expect(livePack.status).toBe(200);
   expect(livePack.headers.has(DEVICE_HEADER)).toBe(false);
 });
 
-it('inflates deflate-raw cached route packs (v2 and legacy fallback) and passes uncompressed entries through (#1692)', async () => {
+it('inflates deflate-raw cached route packs and passes uncompressed entries through (#1692)', async () => {
   const raw = new Uint8Array(2048);
   for (let i = 0; i < raw.length; i++) raw[i] = i % 17;
   const deflated = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
   expect(deflated.byteLength).toBeLessThan(raw.byteLength);
 
   const v2Url = `${RUN}/route-pack?block=1%2C2&day=0&version=2`;
-  // The client and downloader use literal commas. Older cache keys may have URL-encoded ones.
-  const legacyCompressedUrl = `${RUN}/route-pack?block=3,4&day=0`;
-  const encoded = `${RUN}/route-pack?block=7%2C8&day=0`;
-  const legacyPlainUrl = `${RUN}/route-pack?block=5%2C6&day=0&version=2`;
+  const plainUrl = `${RUN}/route-pack?block=5%2C6&day=0&version=2`;
   const entries = new Map<string, Response>([
     [v2Url, new Response(deflated, { headers: { 'content-type': 'application/octet-stream', 'x-av-enc': 'deflate-raw' } })],
-    [legacyCompressedUrl, new Response(deflated, { headers: { 'content-type': 'application/octet-stream', 'x-av-enc': 'deflate-raw' } })],
-    [encoded, new Response(raw)],
-    [legacyPlainUrl, new Response(raw, { headers: { 'content-type': 'application/octet-stream' } })]
+    [plainUrl, new Response(raw, { headers: { 'content-type': 'application/octet-stream' } })]
   ]);
   const caches = {
     open: async (name: string) => ({
@@ -1537,137 +1489,11 @@ it('inflates deflate-raw cached route packs (v2 and legacy fallback) and passes 
   expect(v2Res.headers.get('content-encoding')).toBeNull();
   expect(new Uint8Array(await v2Res.arrayBuffer())).toEqual(raw);
 
-  // v2 request falling back to a compressed legacy key also inflates transparently offline.
-  const legacyFallbackRes = await get(held, `${legacyCompressedUrl}&version=2`);
-  expect(legacyFallbackRes.status).toBe(200);
-  expect(legacyFallbackRes.headers.get(DEVICE_HEADER)).toBe('1');
-  expect(legacyFallbackRes.headers.get('x-av-enc')).toBeNull();
-  expect(new Uint8Array(await legacyFallbackRes.arrayBuffer())).toEqual(raw);
-  const encodedFallback = await get(held, `${RUN}/route-pack?block=7,8&day=0&version=2`);
-  expect(new Uint8Array(await encodedFallback.arrayBuffer())).toEqual(raw);
-
-  // Legacy uncompressed route-pack entry passes through unchanged.
-  const plainRes = await get(held, legacyPlainUrl);
+  // An uncompressed route-pack entry passes through unchanged.
+  const plainRes = await get(held, plainUrl);
   expect(plainRes.status).toBe(200);
   expect(plainRes.headers.get(DEVICE_HEADER)).toBe('1');
   expect(new Uint8Array(await plainRes.arrayBuffer())).toEqual(raw);
-});
-
-it('preserves literal and percent-escaped legacy route-pack keys with exact priority, online upgrade, cancellation, and isolation (#1622)', async () => {
-  const literal = `${RUN}/route-pack?block=90,45&day=1`;
-  const escaped = `${RUN}/route-pack?block=90%2C45&day=1`;
-  const v2 = `${literal}&version=2`;
-
-  // 1. Literal-only, escaped-only, and both literal+escaped legacy fixtures:
-  //    offline hit with DEVICE_HEADER, offline restart with a fresh responder, online upgrade without DEVICE_HEADER, and non-2xx fallback.
-  for (const [label, entries, expectedOffline] of [
-    ['literal-only', { [literal]: 'literal-legacy' }, 'literal-legacy'],
-    ['escaped-only', { [escaped]: 'escaped-legacy' }, 'escaped-legacy'],
-    ['both', { [literal]: 'literal-legacy', [escaped]: 'escaped-legacy' }, 'literal-legacy']
-  ] as const) {
-    const caches = cacheStorage({ [buildCache('build-a')]: { ...entries } });
-
-    const offRes = await get(responder(offline, caches), v2);
-    expect(offRes.status, label).toBe(200);
-    expect(offRes.headers.get(DEVICE_HEADER), label).toBe('1');
-    expect(await offRes.text(), label).toBe(expectedOffline);
-
-    // Offline restart (new responder instance reading the same DB and CacheStorage).
-    const restarted = responder(offline, caches);
-    await restarted.refresh();
-    const restartRes = await get(restarted, v2);
-    expect(restartRes.status, `${label} restart`).toBe(200);
-    expect(restartRes.headers.get(DEVICE_HEADER), `${label} restart`).toBe('1');
-    expect(await restartRes.text(), `${label} restart`).toBe(expectedOffline);
-
-    // Online upgrade when only legacy is held: network 200 wins without DEVICE_HEADER.
-    const live = vi.fn<typeof fetch>(async () => new Response('live-v2'));
-    const liveRes = await get(responder(live, caches), v2);
-    expect(liveRes.status, `${label} online`).toBe(200);
-    expect(liveRes.headers.has(DEVICE_HEADER), `${label} online`).toBe(false);
-    expect(await liveRes.text(), `${label} online`).toBe('live-v2');
-    expect(live, `${label} online`).toHaveBeenCalledOnce();
-
-    // Online 400/404/503 falls back to the held legacy answer with DEVICE_HEADER.
-    for (const status of [400, 404, 503]) {
-      const fbRes = await get(responder(async () => new Response('err', { status }), caches), v2);
-      expect(fbRes.status, `${label} ${status}`).toBe(200);
-      expect(fbRes.headers.get(DEVICE_HEADER), `${label} ${status}`).toBe('1');
-      expect(await fbRes.text(), `${label} ${status}`).toBe(expectedOffline);
-    }
-  }
-
-  // 2. Exact version=2 key always takes priority over both legacy keys without touching the network.
-  const exactNet = vi.fn<typeof fetch>(async () => new Response('live-v2'));
-  const exactCaches = cacheStorage({
-    [buildCache('build-a')]: { [literal]: 'literal-legacy', [escaped]: 'escaped-legacy', [v2]: 'exact-v2' }
-  });
-  const exactRes = await get(responder(exactNet, exactCaches), v2);
-  expect(exactRes.status).toBe(200);
-  expect(exactRes.headers.get(DEVICE_HEADER)).toBe('1');
-  expect(await exactRes.text()).toBe('exact-v2');
-  expect(exactNet).not.toHaveBeenCalled();
-
-  // 3. Cancellation: pre-aborted and in-flight abort reject without serving stored legacy or re-fetching.
-  const literalCaches = cacheStorage({ [buildCache('build-a')]: { [literal]: 'literal-legacy' } });
-  const preAbort = new AbortController();
-  preAbort.abort(new DOMException('pre-aborted', 'AbortError'));
-  const neverFetch = vi.fn<typeof fetch>();
-  await expect(responder(neverFetch, literalCaches).respond(new Request(v2, { signal: preAbort.signal }), new URL(v2))).rejects.toThrow('pre-aborted');
-  expect(neverFetch).not.toHaveBeenCalled();
-
-  const inflightAbort = new AbortController();
-  const stalledFetch = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => {
-    init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason ?? new DOMException('aborted', 'AbortError')), { once: true });
-  }));
-  const heldAbort = responder(stalledFetch, literalCaches);
-  await heldAbort.refresh();
-  const pending = heldAbort.respond(new Request(v2, { signal: inflightAbort.signal }), new URL(v2));
-  await waitFor(() => expect(stalledFetch).toHaveBeenCalledTimes(1));
-  inflightAbort.abort(new DOMException('cancelled', 'AbortError'));
-  await expect(pending).rejects.toThrow('cancelled');
-  expect(stalledFetch).toHaveBeenCalledTimes(1);
-
-  // 4. True absence, non-v2 transitions, no cache-wide scan, and isolation across builds, blocks, days, and origins.
-  await db.put('packs', pack([build(), build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z' })]));
-  const keysSpy = vi.fn(async () => []);
-  const isolatedContents: Record<string, Record<string, string>> = {
-    [buildCache('build-a')]: {
-      [literal]: 'literal-legacy',
-      [escaped]: 'escaped-legacy',
-      [`https://other.test/v1/models/gfs/runs/build-a/route-pack?block=12,34&day=0`]: 'other-origin'
-    },
-    [buildCache('build-b')]: {}
-  };
-  const baseIsolated = cacheStorage(isolatedContents);
-  const isolatedCaches: typeof baseIsolated = {
-    ...baseIsolated,
-    open: async (name: string) => {
-      const cache = await baseIsolated.open(name);
-      return { ...cache, keys: name.startsWith('av-build-') ? keysSpy : cache.keys } as unknown as Cache;
-    }
-  };
-  const isolatedHeld = responder(offline, isolatedCaches);
-  for (const missUrl of [
-    `${RUN}/route-pack?block=90,46&day=1&version=2`, // other block
-    `${RUN}/route-pack?block=45,90&day=1&version=2`, // swapped block
-    `${RUN}/route-pack?block=90,45&day=0&version=2`, // other day
-    `${RUN}/route-pack?block=90,45&day=2&version=2`, // other day
-    `${API}/v1/models/gfs/runs/build-b/route-pack?block=90,45&day=1&version=2`, // other build
-    `${literal}&version=1`, // non-v2 transition
-    `${literal}&version=3`, // non-v2 transition
-    `${literal}&version=2&version=2`, // duplicate version param
-    `${API}/v1/models/gfs/runs/build-a/route-pack?block=12,34&day=0&version=2`, // seeded only on other.test
-    `https://other.test/v1/models/gfs/runs/build-a/route-pack?block=90,45&day=1&version=2`, // seeded only on api.test
-    `${API}/v1/models/gfs/runs/build-a/route-pack?block=99,88&day=0&version=2` // truly absent
-  ]) {
-    const res = await get(isolatedHeld, missUrl);
-    expect(res.status, missUrl).toBe(404);
-    expect(res.headers.get(MISS_HEADER), missUrl).toBe('1');
-    expect(res.headers.has(DEVICE_HEADER), missUrl).toBe(false);
-  }
-  // Confirm no cache-wide scan (.keys()) was ever called on build caches.
-  expect(keysSpy).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -1850,7 +1676,6 @@ it('serves an area stored under the old production API host offline under api.wi
       [`${oldApi}/v1/models/${model}/latest?expand=manifest`]: latestPayload,
       [`${oldRun}/data-layout`]: '{"layout":1}',
       [`${oldRun}/route-pack?block=90,45&day=1&version=2`]: '{"route":2}',
-      [`${oldRun}/route-pack?block=91,45&day=1`]: '{"route":1}',
       [`${oldRun}/xc/0/0/0`]: 'xc-root'
     }
   });
@@ -1866,7 +1691,6 @@ it('serves an area stored under the old production API host offline under api.wi
 
   expect(await (await get(held, `${newRun}/data-layout`)).json()).toEqual({ layout: 1 });
   expect(await (await get(held, `${newRun}/route-pack?block=90,45&day=1&version=2`)).json()).toEqual({ route: 2 });
-  expect(await (await get(held, `${newRun}/route-pack?block=91,45&day=1&version=2`)).json()).toEqual({ route: 1 });
   expect(await (await get(held, `${newRun}/xc/0/0/0`)).text()).toBe('xc-root');
 
   // Parent-model offline lookup also resolves a build stored under the old production host.

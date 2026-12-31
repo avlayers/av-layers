@@ -8,7 +8,7 @@ import { hourlyOutlookPointBuild, outlookPointBuild } from '~tests/client-point-
 import { renderedFrames } from '@av/contracts/publication';
 import { ApiClient } from './client-api';
 import { prepareGridGeometry } from '@av/contracts/geometry';
-import { decodeRoutePack, encodeRoutePack, ROUTE_PACK_NULL, routePackCells, routePackDays, routePackNativeCells, routePackSurface, type RoutePack } from '@av/contracts/route-pack';
+import { decodeRoutePack, encodeRoutePack, ROUTE_PACK_NULL, routePackCells, routePackDays, routePackSurface, type RoutePack } from '@av/contracts/route-pack';
 import { routePackHazardValues, routePackReads, routePackValues, routeSampleValues } from './client-route';
 
 it('uses sampled rain even without a packed gust and keeps sub-threshold gusts clear', () => {
@@ -99,7 +99,7 @@ it('preserves simultaneous wind and gust warnings in both v2 readers', () => {
   }
 });
 
-it.each([1, 2] as const)('matches profile hazards on every frame of a v%i pack', version => {
+it('matches profile hazards on every frame of a pack', () => {
   const base = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating', 'star-rating-reason', 'storm-level', 'precip-rate'] });
   const frames = Array.from({ length: 6 }, (_, i) => ({
     ...base.manifest.frames[0]!, id: 'f' + i, validTime: new Date(Date.UTC(2026, 1, 2, 8 + i)).toISOString()
@@ -116,10 +116,10 @@ it.each([1, 2] as const)('matches profile hazards on every frame of a v%i pack',
     ]), flags: new Uint8Array(18)
   };
   const pack: RoutePack = {
-    version, buildId: build.manifest.buildId, block: [0, 0], columns: 1, rows: 1, frames: frames.map(f => f.id),
+    version: 2, buildId: build.manifest.buildId, block: [0, 0], columns: 1, rows: 1, frames: frames.map(f => f.id),
     layers: ['precip-rate', 'usable-lift-msl', 'usable-lift-agl', 'sfc-temp-c', ...native.layers], scales: [1, 1, 1, 1, ...native.scales],
     values: Int16Array.from([0, 0, 0, 0, 2, 0, ...Array(18).fill(20), ...native.values]), flags: new Uint8Array(42),
-    ...(version === 2 ? { native } : {})
+    native
   };
   pack.flags[11] = 2;
   pack.flags[17] = 1;
@@ -131,28 +131,26 @@ it.each([1, 2] as const)('matches profile hazards on every frame of a v%i pack',
   }
 });
 
-it('negotiates native categories and only falls back for an unsupported version query', async () => {
+it('asks for version 2 packs only and refuses any other', async () => {
   const build = fixtureBuild(), grid = routePackSurface(build.manifest.surfaces)!.grid;
   const [columns, rows] = routePackCells(grid, [0, 0]), all = renderedFrames(build.manifest);
   const frames = all.slice(0, routePackDays(all, grid)[0]![1]).map(f => f.id);
-  const legacy: RoutePack = { version: 1, buildId: build.manifest.buildId, block: [0, 0], columns, rows, layers: [], frames, scales: [], values: new Int16Array(), flags: new Uint8Array() };
-  const bytes = encodeRoutePack(legacy);
-  const fetchImpl = vi.fn<typeof fetch>(async input => String(input).endsWith('&version=2')
-    ? Response.json({ title: 'invalid-query', detail: 'Unknown query parameter: version' }, { status: 400 })
-    : new Response(bytes as Uint8Array<ArrayBuffer>));
+  const pack: RoutePack = { version: 2, buildId: build.manifest.buildId, block: [0, 0], columns, rows, layers: [], frames, scales: [], values: new Int16Array(), flags: new Uint8Array() };
+  const fetchImpl = vi.fn<typeof fetch>(async () => new Response(encodeRoutePack(pack) as Uint8Array<ArrayBuffer>));
   const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(build.manifest.createdAt) });
-  expect((await api.routePack(build, [0, 0], 0)).version).toBe(1);
-  expect(fetchImpl.mock.calls.map(call => String(call[0]).split('?')[1])).toEqual(['block=0,0&day=0&version=2', 'block=0,0&day=0']);
-  fetchImpl.mockClear();
-  fetchImpl.mockImplementation(async () => Response.json({ title: 'invalid-parameter', detail: 'Invalid route pack' }, { status: 400 }));
-  await expect(api.routePack(build, [0, 0], 0)).rejects.toThrow('Invalid route pack');
-  expect(fetchImpl).toHaveBeenCalledTimes(1);
-  for (const corrupt of [legacy, { ...legacy, version: 2 as const, frames: frames.map(() => 'wrong') }, { ...legacy, version: 2 as const, columns: columns + 1 }]) {
-    fetchImpl.mockImplementation(async () => new Response(encodeRoutePack(corrupt) as Uint8Array<ArrayBuffer>));
+  expect((await api.routePack(build, [0, 0], 0)).version).toBe(2);
+  expect(fetchImpl.mock.calls.map(call => String(call[0]).split('?')[1])).toEqual(['block=0,0&day=0&version=2']);
+  for (const problem of [{ title: 'invalid-query', detail: 'Unknown query parameter: version' }, { title: 'invalid-parameter', detail: 'Invalid route pack' }]) {
+    fetchImpl.mockClear();
+    fetchImpl.mockImplementation(async () => Response.json(problem, { status: 400 }));
+    await expect(api.routePack(build, [0, 0], 0)).rejects.toThrow(problem.detail);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  }
+  const v1 = { ...pack, version: 1 as const };
+  for (const [corrupt, headers] of [[v1, {}], [v1, { 'x-av-device': '1' }], [{ ...pack, frames: frames.map(() => 'wrong') }, {}], [{ ...pack, columns: columns + 1 }, {}]] as const) {
+    fetchImpl.mockImplementation(async () => new Response(encodeRoutePack(corrupt) as Uint8Array<ArrayBuffer>, { headers }));
     await expect(api.routePack(build, [0, 0], 0)).rejects.toThrow('route pack does not match pinned');
   }
-  fetchImpl.mockImplementation(async () => new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'x-av-device': '1' } }));
-  expect((await api.routePack(build, [0, 0], 0)).version).toBe(1);
 });
 
 it('leaves malformed native categories unknown without rejecting the route', () => {
@@ -166,33 +164,6 @@ it('leaves malformed native categories unknown without rejecting the route', () 
   }));
   expect(routePackValues(build, reads[0]!, new Map([[packs[0]!.key, pack]])))
     .toMatchObject({ covered: true, liftMslM: 2000, hazard: 'hazard-data-missing' });
-});
-
-it('keeps a legacy hazard across a mixed-version block seam on a factor-one grid', () => {
-  const build = fixtureBuild({ model: 'av-wrf', layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating', 'star-rating-reason'] });
-  const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid;
-  build.manifest.surfaces.find(surface => surface.kind === 'fine')!.grid = grid;
-  const point = prepareGridGeometry(grid).gridToGeographic(15.25, 8)!, frame = build.manifest.frames[0]!.id;
-  const { reads, packs } = routePackReads(build, [{ ...point, frame }]);
-  const legacy: RoutePack = {
-    version: 1, buildId: build.manifest.buildId, block: [0, 0], columns: 16, rows: 16, frames: [frame],
-    layers: ['star-rating', 'star-rating-reason'], scales: [100, 100],
-    values: new Int16Array(512).fill(1400, 256), flags: new Uint8Array(512).fill(1, 0, 256)
-  };
-  const cells = routePackNativeCells(grid, grid, [1, 0]);
-  const current: RoutePack = {
-    version: 2, buildId: build.manifest.buildId, block: [1, 0], columns: 16, rows: 16, frames: [frame],
-    layers: [], scales: [], values: new Int16Array(), flags: new Uint8Array(),
-    native: { cells, layers: ['star-rating', 'star-rating-reason'], scales: [100, 100], values: new Int16Array(cells.length * 2).fill(100), flags: new Uint8Array(cells.length * 2) }
-  };
-  const read = () => routePackValues(build, reads[0]!, new Map([
-    [packs[0]!.key, decodeRoutePack(encodeRoutePack(legacy))], [packs[1]!.key, decodeRoutePack(encodeRoutePack(current))]
-  ]));
-  expect(read()?.hazard).toBe('unknown');
-  legacy.flags.fill(0);
-  expect(read()?.hazard).toBe('hazard-data-missing');
-  legacy.flags.fill(1, 0, 256); legacy.values.fill(1200, 256);
-  expect(read()?.hazard).toBe('hazard-data-missing');
 });
 
 it('reads route packs over the map frames and nothing at an outlook frame', () => {
@@ -449,21 +420,6 @@ it('propagates storm-risk and unstable advisories on RouteSampleValues while kee
     'usable-lift-msl': cell(2600), 'usable-lift-agl': cell(2100), 'thermal-velocity': cell(wStar),
     'star-rating': cell(4), 'star-rating-reason': cell(blueReason)
   } } as never, build)).toMatchObject({ hazard: null, advisories: [] });
-
-  // Version 1 fine route packs clear resampled advisories when downgrading to hazard-data-missing.
-  const v1Build = fixtureBuild({ model: 'av-wrf', layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating', 'star-rating-reason'] });
-  const v1Grid = v1Build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid;
-  v1Build.manifest.surfaces.find(surface => surface.kind === 'fine')!.grid = v1Grid;
-  const v1Point = prepareGridGeometry(v1Grid).gridToGeographic(4, 4)!, v1Frame = v1Build.manifest.frames[0]!.id;
-  const { reads: v1Reads, packs: v1Packs } = routePackReads(v1Build, [{ ...v1Point, frame: v1Frame }]);
-  const v1Values = new Int16Array(512);
-  v1Values.fill(Math.round(dryCap.stars! * 100), 0, 256);
-  v1Values.fill(starReasonCode(dryCap)! * 100, 256, 512);
-  const v1Pack = decodeRoutePack(encodeRoutePack({
-    version: 1, buildId: v1Build.manifest.buildId, block: v1Packs[0]!.block, columns: 16, rows: 16, frames: [v1Frame],
-    layers: ['star-rating', 'star-rating-reason'], scales: [100, 100], values: v1Values, flags: new Uint8Array(512)
-  }));
-  expect(routePackValues(v1Build, v1Reads[0]!, new Map([[v1Packs[0]!.key, v1Pack]]))).toMatchObject({ hazard: 'hazard-data-missing', advisories: [] });
 });
 
 it('exposes night from star-rating factor while preserving positive lift fields and hazards (#562)', () => {

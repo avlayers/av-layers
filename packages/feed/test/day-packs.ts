@@ -93,7 +93,6 @@ function regionalRolloverBuild(kind: 'native' | 'fine'): PinnedBuild {
 function encodeAgreementPack(
   build: PinnedBuild,
   kind: 'native' | 'fine',
-  version: 1 | 2,
   reasonCode: number,
   block: readonly [number, number],
   day: number
@@ -119,10 +118,9 @@ function encodeAgreementPack(
     set(3, f, 3);
     set(4, f, reasonCode);
   }
-  const native =
-    version === 2 && kind === 'fine' ? encodeNativeDonors(plan.grid, block, frames.length, reasonCode) : undefined;
+  const native = kind === 'fine' ? encodeNativeDonors(plan.grid, block, frames.length, reasonCode) : undefined;
   return encodeRoutePack({
-    ...{ version, buildId: build.manifest.buildId, block, columns, rows, frames },
+    ...{ version: 2, buildId: build.manifest.buildId, block, columns, rows, frames },
     ...{ layers, scales: [1, 1, 10, 1, 1, 1], values },
     flags: new Uint8Array(values.length).fill(STATUS_VALID),
     ...(native ? { native } : {})
@@ -143,7 +141,7 @@ function encodeNativeDonors(grid: Grid, block: readonly [number, number], frameC
 }
 
 /** Real `ApiClient` backed by encoded day packs for comparing client and feed readings. */
-function agreementApi(build: PinnedBuild, kind: 'native' | 'fine', version: 1 | 2, reasonCode: number) {
+function agreementApi(build: PinnedBuild, kind: 'native' | 'fine', reasonCode: number) {
   return new ApiClient({
     baseUrl: 'https://api.test',
     now: () => CYCLE,
@@ -151,19 +149,18 @@ function agreementApi(build: PinnedBuild, kind: 'native' | 'fine', version: 1 | 
       const url = new URL(String(input));
       const [bx, by] = url.searchParams.get('block')!.split(',').map(Number) as [number, number];
       const day = Number(url.searchParams.get('day'));
-      const body = encodeAgreementPack(build, kind, version, reasonCode, [bx, by], day);
-      return new Response(body, version === 1 ? { headers: { 'x-av-device': '1' } } : undefined);
+      return new Response(encodeAgreementPack(build, kind, reasonCode, [bx, by], day));
     }
   });
 }
 
 /** Reads `f25` (post-midnight day 0) and `f26` (03:00 local rollover day 1) through both feed and client. */
-export async function compareDayReaders(kind: 'native' | 'fine', version: 1 | 2, reasonCode: number) {
+export async function compareDayReaders(kind: 'native' | 'fine', reasonCode: number) {
   const build = regionalRolloverBuild(kind);
   const plan = routePackLayout(build.manifest)!;
   const place: LatLon = { lat: 47, lon: 12 };
   const moments = [CYCLE + 25 * HOUR, CYCLE + 26 * HOUR] as const;
-  const api = agreementApi(build, kind, version, reasonCode);
+  const api = agreementApi(build, kind, reasonCode);
   const packs = createPacks(api, new RequestCache());
   const cells = await until(() => {
     const current = packs(build, [xy(place.lat, place.lon), xy(place.lat, place.lon + 0.05)], moments, () => null);
@@ -255,15 +252,8 @@ export async function readStubbedMismatch(kind: 'wrong-day' | 'wrong-build') {
   return cells.at({ lat: 0, lon: 0 }, f003Ms);
 }
 
-type AgreementCase = readonly [
-  kind: 'native' | 'fine',
-  version: 1 | 2,
-  label: 'clear' | 'missing-flag',
-  reasonCode: number
-];
-export const AGREEMENT_CASES: readonly AgreementCase[] = (['native', 'fine'] as const).flatMap(kind =>
-  ([1, 2] as const).flatMap(version => [
-    [kind, version, 'clear', CLEAR_REASON] as const,
-    [kind, version, 'missing-flag', MISSING_FLAG_REASON] as const
-  ])
-);
+type AgreementCase = readonly [kind: 'native' | 'fine', label: 'clear' | 'missing-flag', reasonCode: number];
+export const AGREEMENT_CASES: readonly AgreementCase[] = (['native', 'fine'] as const).flatMap(kind => [
+  [kind, 'clear', CLEAR_REASON] as const,
+  [kind, 'missing-flag', MISSING_FLAG_REASON] as const
+]);

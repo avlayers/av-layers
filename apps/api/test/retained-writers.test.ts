@@ -9,7 +9,6 @@ import {
 } from '@av/contracts';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { decodeRoutePack } from '@av/contracts/route-pack';
-import { routePackReads, routePackValues, type PinnedBuild } from '@av/client';
 import { createApp } from '../src/index';
 import { bodyOf, fetchApi, workerEnv } from './api-env';
 import index from '~tests/fixtures/retained-writers/index.json' with { type: 'json' };
@@ -55,11 +54,6 @@ it.each(index)('reads $file through the candidate Worker and client', async entr
   const sample = sampleResponseV5Schema.parse(json(corpus.responses.sample.bytes));
   expect(sample.frames[0]!.layers['star-rating']).toMatchObject({ status: 'valid', value: 3.5 });
   expect(profileResponseSchema.parse(json(corpus.responses.profile.bytes)).frames).toHaveLength(1);
-  const pack = decodeRoutePack(bytes(corpus.responses.route.bytes));
-  expect(pack.version).toBe(1);
-  const build: PinnedBuild = { manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) };
-  const reading = routePackReads(build, [{ lat: 9, lon: -180, frame: pack.frames[0]! }]);
-  expect(reading.packs).toHaveLength(1);
-  expect(routePackValues(build, reading.reads[0]!, new Map([[reading.packs[0]!.key, pack]])))
-    .toMatchObject({ hazard: 'hazard-data-missing' });
+  // A request without a version still gets version 1, which the API serves for now; clients ask for version 2 only.
+  expect(decodeRoutePack(bytes(corpus.responses.route.bytes)).version).toBe(1);
 });
