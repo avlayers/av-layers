@@ -85,10 +85,10 @@ jobs:
       issues: write
     env:
       GH_TOKEN: ${{ github.token }}
-      CHECK_FAILED: ${{ needs.check.result == 'failure' }}
+      CHECK_FAILED: ${{ needs.check.result == 'failure' || needs.check.result == 'cancelled' }}
       SERVING_FAILED: ${{ needs.check.outputs.serving_failed }}
       STALE_MODELS: ${{ needs.check.outputs.stale_models }}
-      SITE_FAILED: ${{ needs.site.result == 'failure' }}
+      SITE_FAILED: ${{ needs.site.result == 'failure' || needs.site.result == 'cancelled' }}
       SITE_OK: ${{ needs.site.result == 'success' }}
       FULL_CHECK: ${{ (inputs.model || 'all') == 'all' }}
       ACTOR: ${{ github.actor }}
@@ -108,11 +108,11 @@ jobs:
           fi
           prod_fault=
           if [ "$SITE_FAILED" = true ] && [ -n "$serving_fault" ]; then
-            prod_fault="Public site and API serving check failed: $RUN_URL"
+            prod_fault="Public site and API serving check failed or was stopped: $RUN_URL"
           elif [ "$SITE_FAILED" = true ]; then
-            prod_fault="Public site check failed: $RUN_URL"
+            prod_fault="Public site check failed or was stopped: $RUN_URL"
           elif [ -n "$serving_fault" ]; then
-            prod_fault="API serving check failed: $RUN_URL"
+            prod_fault="API serving check failed or was stopped: $RUN_URL"
           fi
           prod_ok=false
           if [ "$FULL_CHECK" = true ] && [ "$SITE_OK" = true ] && [ "$SERVING_FAILED" = false ]; then
