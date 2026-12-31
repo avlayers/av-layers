@@ -1,16 +1,17 @@
 name: Web
-# Tests v2, then both web apps in one site before and after the swap. With v1 in front nothing waits for it (docs/swap.md).
+# Tests v2, then both web apps in one site before and after the swap.
 on:
-  pull_request:
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: web-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: web-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 # The build that ships, as in ci.yml.
 env:
   AV_BUNDLE_REPORT: '1'
+  AV_BUNDLE_WARN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '' }}
   AV_API_BASE: https://windy-av-api-production.jdorrance.workers.dev
   VITE_AIRSPACE: airspace-2026-12-14-1
   VITE_SATELLITE_TILES: https://tiles.windmark.app/v1/satellite/{mode}/{z}/{x}/{y}
