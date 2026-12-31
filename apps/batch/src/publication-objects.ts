@@ -3,7 +3,10 @@ import { type ManifestV5, type parseProvenance } from '@av/contracts';
 import { WIND_FRAME_LIMIT, WIND_ROOT_LIMIT, parseFrameLayout } from '@av/contracts/wind-data';
 import { parseWindRoot, windFrameObjects, windLayoutObjects } from './wind-data.js';
 import { readLocalFile, sha256 } from './local-file.js';
+import { runConcurrent } from './concurrent.js';
 import type { ObjectStorage } from './storage.js';
+
+const DESCRIPTOR_READ_CONCURRENCY = 8;
 
 interface ForecastObject {
   key: string;
@@ -46,10 +49,11 @@ async function windObjects(root: string, manifest: ManifestV5, remote?: { store:
     : undefined;
   objects.push(...windLayoutObjects(prefix, layout, layoutBytes));
   const shared = layoutBytes ? parseFrameLayout(layoutBytes) : undefined;
-  for (const frame of frames) {
+  const frameParts = await runConcurrent(frames, DESCRIPTOR_READ_CONCURRENCY, async frame => {
     remote?.signal?.throwIfAborted();
-    objects.push(...windFrameObjects(prefix, frame, await readDescriptorBytes(root, `${prefix}/map-data/${frame.id}.json`, WIND_FRAME_LIMIT, frame.bytes, remote), grids, shared));
-  }
+    return windFrameObjects(prefix, frame, await readDescriptorBytes(root, `${prefix}/map-data/${frame.id}.json`, WIND_FRAME_LIMIT, frame.bytes, remote), grids, shared);
+  });
+  objects.push(...frameParts.flat());
   objects.push({ key: rootKey, sha256: manifest.mapData.sha256, bytes: manifest.mapData.bytes, contentType: 'application/json' });
   return objects;
 }

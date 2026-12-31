@@ -1,21 +1,30 @@
 import { waitFor } from '~tests/wait-for.js';
 import { INDEXED_GRID, INDEXED_PRODUCT, SPLIT_PRODUCT } from '~tests/model-fixtures.js';
 import { loadCoverage, describeCoverage } from './coverage.js';
+import { Readable } from 'node:stream';
+import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { CELL_BYTES, createWholeDomainDescriptors, createRecipeIdentity, getBit, isCovered, setBit, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, validateSampleFlags, type CoverageMask, type ProductDefinition } from '@av/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import { CELL_BYTES, TERRAIN_CLEARANCE_METHOD, createWholeDomainDescriptors, createRecipeIdentity, getBit, isCovered, setBit, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, terrainColumnMethodForProduct, validateSampleFlags, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { PREPARED_TERRAIN_CELL_BYTES, PREPARED_TERRAIN_METHOD } from './terrain/sparse.js';
+import { FIELD_CHUNK_BYTES, FIELD_ENCODINGS, WIND_FINE_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, windFrameLayout, windLayout } from '@av/contracts/wind-data';
 import { prepareShardedSamplePackLayout } from '@av/records/sample-pack';
 import { resolveProductFrameHours, deriveFrame, type NormalizedFrame } from '@av/forecast';
 import { sampleGrid } from '~tests/sample-grid.js';
 import { packCells, unpackCells } from '~tests/science-fixtures.js';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
+import { testAuthority } from '~tests/batch-fixtures.js';
+import { md5Etag } from '~tests/memory-storage.js';
 import { forecastFrame } from './frame-build.js';
 import { createShardedSamplePackWriter } from './sample-pack-v5.js';
 import { validateBuild, validateSampleGroup } from './validate.js';
+import { publish } from './publication.js';
+import { r2Storage } from './storage.js';
+import type { ObjectReceipt } from './immutable-upload.js';
 import { runConcurrent } from './concurrent.js';
 import { sha256 } from './local-file.js';
-import { nativeSparseMask } from './whole-domain/coverage.js';
+import { nativeSparseMask, writeNativeCoverage } from './whole-domain/coverage.js';
 import { useTempDirs } from '~tests/temp-dirs.js';
 
 const temp = useTempDirs();
@@ -193,5 +202,268 @@ describe('packed sample and concurrent archive validation', () => {
     await writeFile(path, original);
     await expect(validate('0'.repeat(64))).rejects.toThrow('hash');
     await expect(validate(undefined, 2)).rejects.toThrow('layout');
+  });
+});
+
+describe('map-data single-listing verification across validateBuild and publish', () => {
+  it('verifies 1,500+ map-data objects with 2 paged list calls per pass and 0 HEADs for them, stopping on any defect', async () => {
+    const root = await temp.dir('av-validate-map-listing-');
+    const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 3, height: 1, lon0: 0, lat0: 0, dx: 1, dy: -1, wrapLongitude: false };
+    const frameHours = Array.from({ length: 56 }, (_, i) => (i + 1) * 3);
+    const product: ProductDefinition = {
+      ...INDEXED_PRODUCT,
+      id: `${INDEXED_PRODUCT.id}-map-listing-fixture`,
+      grid,
+      layers: ['precip-rate', 'usable-lift-msl', 'usable-lift-agl'],
+      frameHours,
+      mapEndHour: undefined,
+      terrainSubdivisionFactor: 1
+    };
+    const mask: CoverageMask = { grid, output: Uint8Array.of(7), halo: Uint8Array.of(0), tiles: Uint8Array.of(1), maxZoom: 0 };
+    const coverage = await writeNativeCoverage(root, { ...mask, bounds: product.bounds }, product);
+    const cycle = '2026-10-30T00:00:00.000Z';
+    const buildId = '20261030T060000Z-12345678-1234-4234-8234-123456789abc';
+    const now = Date.parse('2026-10-30T06:01:00.000Z');
+    const prefix = `builds/${product.modelId}/${buildId}`;
+    const mapPrefix = `${prefix}/map-data/`;
+    const frames = frameHours.map(hour => forecastFrame(cycle, hour, product.intervalHours));
+    const nativeLayout = prepareShardedSamplePackLayout(grid, coverage.mask.coverage.blockIds, frames.length);
+    const fineLayout = prepareShardedSamplePackLayout(grid, coverage.mask.coverage.blockIds, frames.length * 2);
+    const sampleBytes = Buffer.alloc(nativeLayout.shards[0]!.byteLength);
+    const fineSampleBytes = Buffer.alloc(fineLayout.shards[0]!.byteLength);
+    const sampleKey = `${prefix}/surfaces/native/samples/g0-b0.bin`;
+    const fineSampleKey = `${prefix}/surfaces/fine/samples/g0-b0.bin`;
+    const base = fixtureManifestV5({
+      model: product.modelId,
+      buildId,
+      cycle,
+      createdAt: '2026-10-30T06:00:00.000Z',
+      expiresAt: '2026-10-31T06:00:00.000Z',
+      descriptors: createWholeDomainDescriptors(product),
+      recipe: createRecipeIdentity(product, 'a'.repeat(64)),
+      frames,
+      layers: [...product.layers]
+    });
+    const stored = new Map<string, { bytes: Buffer; etag: string; size: number; metadata?: Record<string, string> }>();
+    const receipts: ObjectReceipt[] = [];
+    const putObject = (key: string, data: Uint8Array, metadata?: Record<string, string>, includeReceipt = true) => {
+      const bytes = Buffer.from(data), etag = md5Etag(bytes), digest = sha256(bytes);
+      stored.set(key, { bytes, etag, size: bytes.byteLength, metadata: metadata ?? { sha256: digest } });
+      if (includeReceipt) receipts.push({ key, bytes: bytes.byteLength, sha256: digest, etag });
+      return { bytes: bytes.byteLength, sha256: digest };
+    };
+
+    putObject(sampleKey, sampleBytes);
+    putObject(fineSampleKey, fineSampleBytes);
+    const provFrames = frames.map(frame => {
+      const hour = Number(frame.id.slice(1)), key = `${prefix}/provenance/${frame.id}.json`;
+      const window = { start: frame.intervalStart, end: frame.intervalEnd };
+      const chunk = Buffer.from(JSON.stringify({ version: 1, model: product.modelId, buildId, cycle, frame, hour,
+        intervals: { profileTime: frame.validTime, fluxWindow: window, precipitationWindow: window }, receipt: {} }));
+      return { frame: frame.id, hour, key, ...putObject(key, chunk) };
+    });
+    const provKey = `${prefix}/provenance.json`;
+    const provBytes = Buffer.from(JSON.stringify({ version: 2, model: product.modelId, buildId, cycle, frames: provFrames }));
+    await mkdir(dirname(join(root, provKey)), { recursive: true });
+    await writeFile(join(root, provKey), provBytes);
+
+    const cells = coverage.mask.coverage.offsets[coverage.mask.coverage.blockIds.length]!;
+    const dataId = 'b'.repeat(64), gridHash = coverage.descriptor.gridHash;
+    const terrainPrefix = `terrain/prepared/${sha256(Buffer.from(JSON.stringify({ dataId, gridHash, method: PREPARED_TERRAIN_METHOD, coverageHash: coverage.hash, layoutVersion: 1, oceanCoverage: 'verified', sourceIntegrity: 'sha256-before-sampling-v1' })))}`;
+    const elevKey = `${terrainPrefix}/elevation-0.f32`, validKey = `${terrainPrefix}/valid-0.u8`, terrainKey = `${terrainPrefix}/manifest.json`;
+    const elevBytes = Buffer.alloc(cells * 4), validBytes = Buffer.alloc(cells, 1);
+    const terrainDescriptor = Buffer.from(JSON.stringify({
+      version: 2, dataId, method: PREPARED_TERRAIN_METHOD, grid, gridHash, coverageHash: coverage.hash, layoutVersion: 1,
+      oceanCoverage: 'verified', sourceIntegrity: 'sha256-before-sampling-v1', cells,
+      source: { id: 'copernicus-glo90-2021', release: '2021', units: 'm', verticalDatum: 'EGM2008', surface: 'DSM', horizontalCrs: 'EPSG:4326' },
+      files: {
+        elevationM: [{ key: elevKey, bytes: elevBytes.length, sha256: sha256(elevBytes) }],
+        valid: [{ key: validKey, bytes: validBytes.length, sha256: sha256(validBytes) }]
+      }
+    }));
+    for (const [k, b] of [[elevKey, elevBytes], [validKey, validBytes], [terrainKey, terrainDescriptor]] as const) {
+      await mkdir(dirname(join(root, k)), { recursive: true });
+      await writeFile(join(root, k), b);
+    }
+    const terrainRef = { dataId, key: terrainKey, sha256: sha256(terrainDescriptor), verticalDatum: 'EGM2008' as const, surface: 'DSM' as const, gridHash: coverage.descriptor.gridHash, coverageHash: coverage.hash, layoutVersion: 1 as const };
+
+    const windLay = windLayout(grid.width, grid.height, 16, 1), fineLay = windLayout(grid.width, grid.height, WIND_FINE_TILE_SIZE);
+    const liftStrides = liftOverviewStrides(grid);
+    const fieldSpecs = Object.entries(FIELD_ENCODINGS).slice(0, 10) as Array<[string, { scale: number; offset: number }]>;
+    const wChunk = new Uint8Array(windLay.chunkBytes), wIdx = Buffer.from(sha256(wChunk), 'hex');
+    const fChunk = new Uint8Array(fineLay.chunkBytes), fIdx = Buffer.from(sha256(fChunk), 'hex');
+    const fieldChunk = new Uint8Array(FIELD_CHUNK_BYTES), fieldIdx = Buffer.from(sha256(fieldChunk), 'hex');
+    let layoutBytes: Buffer | undefined;
+    const frameRefs = frames.map(frame => {
+      const dir = `${prefix}/map-data/${frame.id}`;
+      const wBinRef = putObject(`${dir}/wind-0.bin`, wChunk), wIdxRef = putObject(`${dir}/wind-0.idx`, wIdx);
+      const fBinRef = putObject(`${dir}/fine-0.bin`, fChunk), fIdxRef = putObject(`${dir}/fine-0.idx`, fIdx);
+      const lift = liftStrides.map(stride => {
+        const { total, chunkBytes } = liftOverviewLayout(grid, stride);
+        const lBin = new Uint8Array(total * chunkBytes), lIdx = new Uint8Array(total * 32);
+        const lBinRef = putObject(`${dir}/lift-${stride}-0.bin`, lBin), lIdxRef = putObject(`${dir}/lift-${stride}-0.idx`, lIdx);
+        return { stride, shards: [{ ...lBinRef, indexSha256: lIdxRef.sha256, count: total }] };
+      });
+      const fields = fieldSpecs.map(([layer, encoding]) => {
+        const binRef = putObject(`${dir}/field-${layer}-0.bin`, fieldChunk);
+        const idxRef = putObject(`${dir}/field-${layer}-0.idx`, fieldIdx);
+        return { layer, scale: encoding.scale, offset: encoding.offset, levels: [{ stride: 1 }], shards: [{ ...binRef, indexSha256: idxRef.sha256, count: 1 }] };
+      });
+      const descriptor = {
+        version: 5 as const, frame: frame.id, levels: 1, tileSize: 16, fineTileSize: WIND_FINE_TILE_SIZE as 64,
+        wind: [{ ...wBinRef, indexSha256: wIdxRef.sha256, count: windLay.count }],
+        fine: [{ ...fBinRef, indexSha256: fIdxRef.sha256, count: fineLay.count }],
+        lift,
+        fields
+      };
+      layoutBytes ??= Buffer.from(JSON.stringify(windFrameLayout(descriptor)));
+      const descBytes = Buffer.from(JSON.stringify(descriptor));
+      return { id: frame.id, ...putObject(`${dir}.json`, descBytes) };
+    });
+    const layoutRef = putObject(`${mapPrefix}layout.json`, layoutBytes!);
+    const mapRoot = Buffer.from(JSON.stringify({ version: 1, model: product.modelId, buildId, layout: layoutRef, frames: frameRefs }));
+    const mapDataRef = putObject(`${prefix}/map-data.json`, mapRoot);
+    const mapObjectKeys = [...stored.keys()].filter(key => key.startsWith(mapPrefix));
+    expect(mapObjectKeys.length).toBeGreaterThanOrEqual(1500);
+
+    const manifest: ManifestV5 = {
+      ...base,
+      source: { provider: 'fixture', provenanceKey: provKey, provenanceSha256: sha256(provBytes), terrain: { dataId, key: terrainKey, sha256: terrainRef.sha256, arrayBytes: cells * PREPARED_TERRAIN_CELL_BYTES } },
+      tool: { ...base.tool, terrainMethod: terrainColumnMethodForProduct(product).id, terrainClearance: TERRAIN_CLEARANCE_METHOD.id },
+      surfaces: [{
+        id: 'native', kind: 'native', grid, gridHash: coverage.descriptor.gridHash, layers: ['precip-rate'],
+        coverage: { id: product.coverageId, hash: coverage.hash, maskKey: `coverage/${coverage.hash}/manifest.json`, maxZoom: mask.maxZoom, gridHash: coverage.descriptor.gridHash },
+        samples: {
+          format: 'frame-group-block-shards-v1', blockSize: 16, channelOrder: 'frame-then-layer',
+          blockCount: nativeLayout.shards[0]!.blockCount, storedCells: nativeLayout.storedCells, channelCount: frames.length,
+          coverageHash: coverage.hash,
+          shards: [{ group: 0, firstFrame: 0, frameCount: frames.length, blockShard: 0, firstBlock: 0,
+            blockCount: nativeLayout.shards[0]!.blockCount, storedCells: nativeLayout.storedCells,
+            bytes: sampleBytes.byteLength, key: sampleKey, sha256: sha256(sampleBytes) }]
+        }
+      }, {
+        id: 'fine', kind: 'fine', grid, gridHash: coverage.descriptor.gridHash, layers: ['usable-lift-msl', 'usable-lift-agl'],
+        coverage: { id: product.coverageId, hash: coverage.hash, maskKey: `coverage/${coverage.hash}/manifest.json`, maxZoom: mask.maxZoom, gridHash: coverage.descriptor.gridHash },
+        samples: {
+          format: 'frame-group-block-shards-v1', blockSize: 16, channelOrder: 'frame-then-layer',
+          blockCount: fineLayout.shards[0]!.blockCount, storedCells: fineLayout.storedCells, channelCount: frames.length * 2,
+          coverageHash: coverage.hash,
+          shards: [{ group: 0, firstFrame: 0, frameCount: frames.length, blockShard: 0, firstBlock: 0,
+            blockCount: fineLayout.shards[0]!.blockCount, storedCells: fineLayout.storedCells,
+            bytes: fineSampleBytes.byteLength, key: fineSampleKey, sha256: sha256(fineSampleBytes) }]
+        },
+        terrain: terrainRef
+      }],
+      mapData: mapDataRef
+    };
+    await writeFile(join(root, 'plan.json'), JSON.stringify({
+      version: 2, model: product.modelId, buildId, cycle, createdAt: manifest.createdAt, deadlineAt: '2026-10-30T09:00:00.000Z',
+      coverageHash: coverage.hash, providerId: 'fixture',
+      wholeDomain: {
+        k: 1, nativeCoverageHash: coverage.hash,
+        fineCoverage: { id: product.coverageId, hash: coverage.hash, maskKey: `coverage/${coverage.hash}/manifest.json`, maxZoom: mask.maxZoom, gridHash: coverage.descriptor.gridHash },
+        terrain: { key: terrainKey, sha256: terrainRef.sha256, bytes: terrainDescriptor.byteLength, arrayBytes: cells * PREPARED_TERRAIN_CELL_BYTES }
+      },
+      preparation: { elapsedMs: 1, peakRssBytes: 1 },
+      recipe: manifest.recipe,
+      execution: { zoom: 0, workers: 1 },
+      numericWind: true,
+      groups: [frameHours]
+    }));
+
+    const lists: string[] = [];
+    const heads: string[] = [];
+    let activeProv = 0, peakProv = 0, activeDesc = 0, peakDesc = 0;
+    const lastModified = new Date(now);
+    const sendSpy = vi.spyOn(S3Client.prototype, 'send').mockImplementation(async command => {
+      if (command instanceof ListObjectsV2Command) {
+        const listPrefix = command.input.Prefix ?? '';
+        lists.push(listPrefix);
+        const matching = [...stored.entries()].filter(([key]) => key.startsWith(listPrefix)).sort(([a], [b]) => a.localeCompare(b));
+        const start = Number(command.input.ContinuationToken ?? 0);
+        const slice = matching.slice(start, start + 1000);
+        const next = start + slice.length;
+        return {
+          Contents: slice.map(([Key, item]) => ({ Key, Size: item.size, ETag: item.etag, LastModified: lastModified })),
+          IsTruncated: next < matching.length,
+          NextContinuationToken: next < matching.length ? String(next) : undefined
+        } as never;
+      }
+      if (command instanceof HeadObjectCommand) {
+        const key = command.input.Key!;
+        heads.push(key);
+        const item = stored.get(key);
+        if (!item) throw Object.assign(new Error('NotFound'), { $metadata: { httpStatusCode: 404 } });
+        return { ContentLength: item.size, ETag: item.etag, Metadata: item.metadata } as never;
+      }
+      if (command instanceof GetObjectCommand) {
+        const key = command.input.Key!;
+        const isProv = key.includes('/provenance/f'), isDesc = key.startsWith(mapPrefix) && key.endsWith('.json') && !key.endsWith('/layout.json');
+        if (isProv) { activeProv++; peakProv = Math.max(peakProv, activeProv); }
+        if (isDesc) { activeDesc++; peakDesc = Math.max(peakDesc, activeDesc); }
+        try {
+          if (isProv || isDesc) await new Promise(resolve => { setImmediate(resolve); });
+          const item = stored.get(key);
+          if (!item) throw Object.assign(new Error('NoSuchKey'), { $metadata: { httpStatusCode: 404 } });
+          const range = command.input.Range?.match(/^bytes=(\d+)-(\d+)$/);
+          const body = range ? item.bytes.subarray(Number(range[1]), Number(range[2]) + 1) : item.bytes;
+          return { ContentLength: body.byteLength, ETag: item.etag, Body: Readable.from([body]) } as never;
+        } finally {
+          if (isProv) activeProv--;
+          if (isDesc) activeDesc--;
+        }
+      }
+      if (command instanceof PutObjectCommand) {
+        const key = command.input.Key!;
+        const bytes = Buffer.from(command.input.Body as Uint8Array);
+        stored.set(key, { bytes, etag: md5Etag(bytes), size: bytes.byteLength, metadata: command.input.Metadata });
+        return {} as never;
+      }
+      throw new Error(`Unexpected S3 command: ${command.constructor.name}`);
+    });
+
+    try {
+      const store = r2Storage({ CLOUDFLARE_ACCOUNT_ID: '0123456789abcdef0123456789abcdef', R2_ACCESS_KEY_ID: 'a', R2_SECRET_ACCESS_KEY: 's', R2_BUCKET: 'b' });
+      const authority = testAuthority();
+
+      // Pass 1: validateBuild lists map-data/ in 2 pages with 0 HEADs for map-data/, reading provenance and descriptors concurrently.
+      const validated = await validateBuild(root, manifest, mask, product, { store, objects: receipts });
+      expect(lists).toEqual([mapPrefix, mapPrefix]);
+      expect(heads.filter(key => key.startsWith(mapPrefix))).toEqual([]);
+      expect(heads).toContain(sampleKey);
+      expect(heads).toContain(`${prefix}/map-data.json`);
+      expect(peakProv).toBeGreaterThan(1);
+      expect(peakProv).toBeLessThanOrEqual(8);
+      expect(peakDesc).toBeGreaterThan(1);
+      expect(peakDesc).toBeLessThanOrEqual(8);
+
+      // Pass 2: publish (verifyRemoteWind) lists map-data/ in 2 pages with 0 HEADs for map-data/.
+      lists.length = 0; heads.length = 0;
+      await publish(store, root, manifest, { authority, now: () => now, validated, receiptsOnly: true, publishNumericWind: true });
+      expect(lists).toEqual([mapPrefix, mapPrefix]);
+      expect(heads.filter(key => key.startsWith(mapPrefix))).toEqual([]);
+
+      // Each defect under map-data/ stops publication (and validateBuild).
+      const targetKey = `${mapPrefix}${frames[0]!.id}/wind-0.bin`;
+      const original = stored.get(targetKey)!;
+      const resetPointer = () => { stored.delete(`catalog/${product.modelId}/latest.json`); stored.delete(`${prefix}/manifest.json`); stored.delete(provKey); };
+      for (const [defect, mutate, restore, expectedError] of [
+        ['missing key', () => stored.delete(targetKey), () => stored.set(targetKey, original), 'Remote object receipt mismatch'],
+        ['another size', () => stored.set(targetKey, { ...original, size: original.size + 1 }), () => stored.set(targetKey, original), 'Remote object receipt mismatch'],
+        ['another ETag', () => stored.set(targetKey, { ...original, etag: '"different"' }), () => stored.set(targetKey, original), 'Remote object receipt mismatch'],
+        ['unexpected extra key', () => stored.set(`${mapPrefix}stray.bin`, { bytes: Buffer.of(1), etag: '"stray"', size: 1 }), () => stored.delete(`${mapPrefix}stray.bin`), 'Unexpected remote object']
+      ] as const) {
+        resetPointer();
+        mutate();
+        try {
+          await expect(validateBuild(root, manifest, mask, product, { store, objects: receipts }), `validateBuild: ${defect}`).rejects.toThrow(expectedError);
+          await expect(publish(store, root, manifest, { authority, now: () => now, validated, receiptsOnly: true, publishNumericWind: true }), `publish: ${defect}`).rejects.toThrow(expectedError);
+        } finally {
+          restore();
+        }
+      }
+    } finally {
+      sendSpy.mockRestore();
+    }
   });
 });

@@ -59,20 +59,24 @@ it('uses persisted upload receipts and hashes when the record is missing', async
   get.mockRestore();
 }, 60_000);
 
-it('HEADs worker objects once on a receipts-only resume', async () => {
+it('HEADs non-map-data worker objects and lists map-data on a receipts-only resume', async () => {
   const { inputs, manifest } = receiptFixture, store = publicationStore();
   store.objects = new Map(inputs.store.objects);
-  const head = vi.spyOn(store, 'head');
+  const head = vi.spyOn(store, 'head'), list = vi.spyOn(store, 'list');
   const objects = await verifyBuildReceipts(inputs.out, manifest, store, undefined, inputs);
   await validateBuild(inputs.out, manifest, inputs.mask, inputs.product, { store, objects });
-  // Serving shards also take the HEAD that proves their ETag.
+  // Serving shards also take the HEAD that proves their ETag; map-data/ objects are checked by listing in validateBuild.
   const serving = new Set(manifest.surfaces.flatMap(surface => surface.samples.shards.map(shard => shard.key)));
+  const mapDataPrefix = `builds/${manifest.model}/${manifest.buildId}/map-data/`;
   const heads = new Map<string, number>();
   for (const [key] of head.mock.calls) heads.set(key, (heads.get(key) ?? 0) + 1);
   for (const { key } of objects) {
-    const twice = serving.has(key) || key.endsWith('/map-data.json') || key.endsWith('/map-data/layout.json');
-    expect([key, heads.get(key)]).toEqual([key, twice ? 2 : 1]);
+    const expected = key.startsWith(mapDataPrefix)
+      ? (key.endsWith('/map-data/layout.json') ? 1 : undefined)
+      : (serving.has(key) || key.endsWith('/map-data.json') ? 2 : 1);
+    expect([key, heads.get(key)]).toEqual([key, expected]);
   }
+  expect(list).toHaveBeenCalledExactlyOnceWith(mapDataPrefix, undefined);
 }, 60_000);
 
 it('rejects changed serving object identity against a persisted receipt', async () => {
