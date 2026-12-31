@@ -83,7 +83,7 @@ function clientFindings(requests: Partial<Record<ApiClientMetric['route'], Clien
   if (retries > CLIENT_LIMITS.repeatedRequests) findings.push(`repeated-requests: ${retries} in one check (${repeated.map(([route, totals]) => `${route} ${totals.retries}`).join(', ')})`);
   for (const [route, totals] of entries) {
     const limit = (CLIENT_LIMITS.slowestMs as Partial<Record<ApiClientMetric['route'], number>>)[route];
-    if (limit !== undefined && totals.maxElapsedMs > limit) findings.push(`slow-answer: ${route} took ${(totals.maxElapsedMs / 1000).toFixed(1)} s, limit ${limit / 1000} s`);
+    if (limit !== undefined && totals.maxElapsedMs > limit) findings.push(`slow-answer: ${route} took ${(totals.maxElapsedMs / 1000).toFixed(1)} s, limit ${limit / 1000} s${totals.retries ? ` (${totals.retries} repeated)` : ''}`);
   }
   return findings;
 }
