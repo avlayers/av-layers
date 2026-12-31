@@ -1690,7 +1690,6 @@ Limits of a complete build. The API has its [serving budgets](serving-budgets.md
 - `numericBytes`: `137438953472`.
 - `peakRssBytes`: `8589934592`.
 - `samplePackBytes`: `268435456`.
-- `tiles`: `5000000`.
 - `workingSetBytes`: `4294967296`.
 
 Shared limits and storage constants:
