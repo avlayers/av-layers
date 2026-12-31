@@ -80,7 +80,6 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
   const routeControlled = estimate.controlled === 'include';
   if (!same(estimate.origin) || estimate.localSolarDate !== solar_date || (polar && polar !== estimate.polar)
     || estimate.trimSpeedKmh !== (polar ? XC_POLAR_SPEEDS_KMH[polar] : Math.round(solverTrimKmh(speed!) * 10) / 10)
-    || (ground !== undefined && estimate.origin.groundM !== Math.round(ground))
     || routes.length !== new Set(routes.map(r => r.mode)).size || (routes.length && (summary.unflyableReason || summary.unflyableDetail))) throw mismatch();
   const tasks = routes.map((r, i) => {
     const { points, taskSpeed, dwellS, startMs } = unpackSuggestedRoute(r, origin);
@@ -116,9 +115,11 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
     ...raw.windKmh !== undefined ? { wind_kmh: raw.windKmh } : {},
     ...raw.validTime ? { valid_utc: raw.validTime, ...(Number.isFinite(validMs) ? { valid_local: localTime(validMs, timeZone) } : {}) } : {}
   } : undefined;
+  const sentGround = ground !== undefined ? Math.round(ground) || 0 : undefined;
   return { ...context, kind: tasks.length ? 'proposals' : 'no_task', reason: summary.unflyableReason,
     ...detail ? { detail } : {},
     wing: estimate.polar ?? 'custom', solver_speed_kmh: speed, trim_kmh: estimate.trimSpeedKmh, optimizer_ground_msl_m: estimate.origin.groundM,
+    ...sentGround !== undefined && estimate.origin.groundM !== sentGround ? { launch_altitude_msl_m: sentGround } : {},
     launch_height: given !== undefined ? 'given' : site?.launch ? 'catalogue' : 'model_ground',
     launch: site?.launch && { ...launchName(site.launch), attribution: ATTRIBUTION },
     open_bearing_deg: summary.bestBearingDeg, tasks, checks_needed: ['point', 'route'] };
