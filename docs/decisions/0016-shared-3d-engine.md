@@ -44,6 +44,9 @@ units and colours into the [contract](../../packages/route3d/src/contract.ts).
 - One engine, one set of gestures and one licence notice serve both apps.
 - three.js upgrades follow the `@takram` releases that support them.
 - No WebGL closes the view with the app's hint.
+- The ground shows satellite imagery, not the 2D map layer. v2's old relief
+  tint (layer colours, XC hazard, no-data hatching) went with the old engine
+  in #2246, whose description records no decision about it.
 
 ## Revisit when
 
