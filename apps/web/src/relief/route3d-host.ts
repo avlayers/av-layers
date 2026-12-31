@@ -11,6 +11,7 @@ import {
 } from '@av/route3d/contract';
 import { act, endDraw, isStill, onBeat, placeText, render, S } from '@av/state';
 import { onResize } from '../dom/measure.ts';
+import { opening } from '../map/tools.ts';
 import { covered, onCover, type Cover } from '../parts/pane/index.ts';
 import { metresNow } from '../route/flight.ts';
 import { moveWing } from '../route/wing.ts';
@@ -261,6 +262,9 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
         onAnchorClick(id) {
           R3D.activeAnchor = id;
           render();
+        },
+        onLandmarkClick({ kind, id, lat, lon }) {
+          if (kind === 'launch') act(opening(xy(lat, lon), `pin:${id.slice('launch-'.length)}`));
         },
         onTerrainTap: (lat, lon) => act(`tap:${placeText(xy(lat, lon))}`),
         onError: giveUp

@@ -1,6 +1,6 @@
 # `@av/map`
 
-The map of the web app: land, canvases above it, gestures and the 3D view.
+The map of the web app: land, canvases above it and gestures.
 
 ```ts
 import { Stage } from '@av/map';

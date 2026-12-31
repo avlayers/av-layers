@@ -11,7 +11,7 @@ import { paneView, type PaneView } from '../parts/panes.ts';
 import { Safe } from '../parts/Safe.tsx';
 import { Waiting } from '../parts/Waiting.tsx';
 import { TimeBar } from '../timebar/TimeBar.tsx';
-import { Credit } from './Credit.tsx';
+import { Credit } from '../map/Credit.tsx';
 import { Signal } from './Signal.tsx';
 import { SettingsButton } from './SettingsButton.tsx';
 

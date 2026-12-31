@@ -15,15 +15,18 @@ const mockViewer = {
   lastData: null as Route3DData | null,
   statePatches: [] as Partial<Route3DViewState>[],
   jumps: [] as unknown[],
-  disposed: false
+  disposed: false,
+  failNext: false
 };
 
 vi.mock('@av/route3d', () => ({
   createRoute3DViewer(_host: HTMLElement, callbacks: Route3DCallbacks): Route3DController {
     mockViewer.lastCallbacks = callbacks;
     mockViewer.disposed = false;
+    const works3d = !mockViewer.failNext;
+    if (!works3d) callbacks.onError?.('3D not supported on this device');
     return {
-      works3d: true,
+      works3d,
       updateData(next: Route3DData) {
         mockViewer.lastData = next;
       },
@@ -88,6 +91,7 @@ describe('V1 shared @av/route3d view & adapter', () => {
     mockViewer.statePatches = [];
     mockViewer.jumps = [];
     mockViewer.disposed = false;
+    mockViewer.failNext = false;
     host = document.createElement('div');
     document.body.appendChild(host);
   });
@@ -213,5 +217,36 @@ describe('V1 shared @av/route3d view & adapter', () => {
     expect(host.querySelector('.v1-r3d-lack')?.textContent).toBe('Offline');
     const modeLabels = [...host.querySelectorAll('.v1-r3d-seg button')].map(b => b.textContent);
     expect(modeLabels).toEqual(['Orbit', 'Launch', 'Aloft']);
+  });
+
+  it('picks a tapped point or launch and credits heights in V1 Point 3D mode', async () => {
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    const pickPoint = vi.fn();
+    render(<Route3DV1View store={store} commands={{ selectFrameId: vi.fn(), pickPoint } as never} onClose={() => {}} />, host);
+    await vi.waitFor(() => {
+      expect(host.querySelector('.v1-r3d-credit')).not.toBeNull();
+    });
+
+    expect(host.querySelector('.v1-r3d-credit')?.textContent).toContain('Mapterhorn');
+    act(() => mockViewer.lastCallbacks!.onTerrainTap!(46.5, 8.1));
+    expect(pickPoint).toHaveBeenLastCalledWith({ lat: 46.5, lon: 8.1 }, undefined);
+    const launch = { id: 'v1-site', name: 'Fiesch', sub: '', kind: 'launch', lat: 46.41, lon: 8.12, elevM: 2200 } as const;
+    act(() => mockViewer.lastCallbacks!.onLandmarkClick!(launch));
+    expect(pickPoint).toHaveBeenLastCalledWith({ lat: 46.41, lon: 8.12 }, 'Fiesch');
+    act(() => mockViewer.lastCallbacks!.onLandmarkClick!({ ...launch, kind: 'peak' }));
+    expect(pickPoint).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes with a hint where WebGL fails', async () => {
+    mockViewer.failNext = true;
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    const hint = vi.fn();
+    const onClose = vi.fn();
+    render(<Route3DV1View store={store} commands={{ hint } as never} onClose={onClose} />, host);
+    await vi.waitFor(() => {
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+    expect(hint).toHaveBeenCalledWith('3D unavailable', 'warn');
+    expect(host.querySelector('.v1-r3d-console')).toBeNull();
   });
 });

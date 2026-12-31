@@ -1,4 +1,5 @@
 /** Unified V1 (`apps/preview`) 3D Flight Console matching V2's clean 4-part dock & separate Stops/Alerts/Display popovers. */
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { formatAltitude, formatClimbRate, type DisplayUnits } from '@av/client';
 import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
@@ -21,6 +22,8 @@ import { clockText } from './route-profile';
 type OpenMenu = 'stops' | 'alerts' | 'options' | null;
 
 interface V1FlightConsoleProps {
+  /** Shown below the console: the credits. */
+  readonly children?: ComponentChildren;
   readonly isPoint: boolean;
   readonly units: DisplayUnits;
   readonly timeZone: string;
@@ -401,6 +404,7 @@ export function V1FlightConsole(p: V1FlightConsoleProps) {
           </div>
         </div>
       </div>
+      {p.children}
     </div>
   );
 }

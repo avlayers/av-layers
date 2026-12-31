@@ -23,6 +23,7 @@ import {
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { Services } from '../../app/services';
 import { snowglobeGlide, snowglobeRoute, snowglobeZoom, type SnowglobeRouteState } from '../../app/snowglobe-state';
+import { modelCreditHtml, SATELLITE_TILES, satelliteCreditsForView } from '../map/basemap';
 import { prefersReducedMotion } from '../../platform/layout';
 import { online } from '../../platform/network';
 import type { PreviewStore } from '../../stores/app-store';
@@ -41,6 +42,32 @@ import {
 } from './route-3d-point';
 import { clockText } from './route-profile';
 import './route-3d.css';
+
+const link = (href: string, text: string) => <a href={href} target="_blank" rel="noopener noreferrer">{text}</a>;
+/** Text and HTTPS links of a sanitized credit (`sanitizeAttributionHtml`). */
+const creditNodes = (html: string) =>
+  [...new DOMParser().parseFromString(html, 'text/html').body.childNodes].map(node =>
+    node instanceof HTMLAnchorElement && node.protocol === 'https:' ? link(node.href, node.textContent ?? '') : node.textContent
+  );
+/** Degrees of latitude around the centre that the satellite credits cover. */
+const CREDIT_SPAN = 0.15;
+
+/** Licence credits of what the 3D view draws: heights, forecast, imagery, launches and airspace. */
+function Credit3D({ data, at, model }: { readonly data: Route3DData | null; readonly at: GeoPoint; readonly model: string | null }) {
+  const html = useMemo(() => {
+    const photo = data?.theme.basemap === 'satellite' && data.theme.online && SATELLITE_TILES;
+    const box = [at.lon - CREDIT_SPAN, at.lat - CREDIT_SPAN, at.lon + CREDIT_SPAN, at.lat + CREDIT_SPAN] as const;
+    return [modelCreditHtml(model), ...(photo ? satelliteCreditsForView(box, 12, 'base') : [])].filter(part => part !== undefined);
+  }, [data?.theme.basemap, data?.theme.online, at, model]);
+  return (
+    <p class="v1-r3d-credit">
+      {link('https://mapterhorn.com/attribution', '© Mapterhorn')}
+      {html.map(part => <span key={part}> · {creditNodes(part)}</span>)}
+      {data?.landmarks.length ? <> · {link('https://www.paragliding.earth/', 'ParaglidingEarth')} (CC BY-SA 3.0) · {link('https://www.openstreetmap.org/copyright', '© OpenStreetMap')}</> : null}
+      {data?.layers.airspace && data.airspace.length > 0 ? <> · {link('https://www.openaip.net/', 'openAIP')} (CC BY-NC 4.0)</> : null}
+    </p>
+  );
+}
 
 function buildV1Route3DData(
   route: SnowglobeRouteState,
@@ -282,6 +309,17 @@ export function Route3DV1View({
   const [footPx, setFootPx] = useState(0);
   const [airspaceZones, setAirspaceZones] = useState<readonly Route3DAirspaceZone[]>([]);
   const initOptsRef = useRef({ speedX, quality, metres: 0 });
+  /** Opens the point or launch at `at`, as a tap on the 2D map does. Route playback keeps its own point. */
+  const pickAt = (at: GeoPoint, name?: string) => {
+    if (snowglobeRoute.peek()) return;
+    const glideNow = snowglobeGlide.peek();
+    const c = commandsRef.current;
+    if (glideNow?.moveLaunch) {
+      glideNow.pick?.(null);
+      glideNow.moveLaunch(name ? { ...at, name } : at);
+    } else if (c?.pickPoint) c.pickPoint(at, name);
+    else c?.openSite({ ...at, name: name ?? '' });
+  };
   const lastDataSigRef = useRef('');
 
   // Keep V1's bottom #clock-foot live and unobstructed in Point/Glide mode
@@ -377,7 +415,15 @@ export function Route3DV1View({
           onTelemetry: setTelemetry,
           onPlayingChange: setPlaying,
           onCameraChange: snap => setCameraMode(snap.mode),
-          onAnchorClick: id => setActiveAnchor(id)
+          onAnchorClick: id => setActiveAnchor(id),
+          onLandmarkClick: ({ kind, lat, lon, name }) => {
+            if (kind === 'launch') pickAt({ lat, lon }, name);
+          },
+          onTerrainTap: (lat, lon) => pickAt({ lat, lon }),
+          onError() {
+            commandsRef.current?.hint('3D unavailable', 'warn');
+            onCloseRef.current();
+          }
         });
         if (!ctrl.works3d) return;
         ctrlRef.current = ctrl;
@@ -416,6 +462,7 @@ export function Route3DV1View({
     }
   }, [ready, data, dataSig]);
 
+  const model = forecast.expired ? null : (forecast.build?.manifest.model ?? null);
   const pickMode = (mode: Route3DCameraMode) => {
     setCameraMode(mode);
     if (mode === 'overview') setActiveAnchor('overview');
@@ -481,7 +528,9 @@ export function Route3DV1View({
             setQuality(next);
             ctrlRef.current?.setState({ quality: next });
           }}
-        />
+        >
+          <Credit3D data={data} at={centerAt} model={model} />
+        </V1FlightConsole>
       )}
     </section>
   );

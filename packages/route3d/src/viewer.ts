@@ -836,9 +836,6 @@ export function createRoute3DViewer(
   let rafId = 0;
   let lastNow = performance.now();
   let animTimeS = 0;
-  let frameCount = 0;
-  let perfWindowStart = performance.now();
-  let frameMsSum = 0;
 
   const sunDirEcef = new THREE.Vector3();
   const moonDirEcef = new THREE.Vector3();
@@ -986,7 +983,6 @@ export function createRoute3DViewer(
     if (!activeMotion) return;
     if (dirtyFrames > 0) dirtyFrames--;
 
-    const tStart = performance.now();
     animTimeS += dtReal;
 
     if (data && isPointMode && data.samples.length > 0) {
@@ -1509,18 +1505,6 @@ export function createRoute3DViewer(
     scene.overrideMaterial = null;
     renderer.render(overlayScene, camera);
     renderer.autoClear = prevAutoClear;
-
-    const frameCostMs = performance.now() - tStart;
-    frameMsSum += frameCostMs;
-    frameCount++;
-    if (now - perfWindowStart >= 800) {
-      const fps = Math.round((frameCount * 1000) / (now - perfWindowStart));
-      const avgMs = Math.round((frameMsSum / frameCount) * 10) / 10;
-      callbacks.onPerf?.({ fps, frameMs: avgMs, quality: viewState.quality });
-      frameCount = 0;
-      frameMsSum = 0;
-      perfWindowStart = now;
-    }
   };
 
   rafId = requestAnimationFrame(frame);
@@ -1601,7 +1585,7 @@ export function createRoute3DViewer(
             target: toLocal(pt.centerlineLat, pt.centerlineLon, Math.max(gnd + 80, pt.altM)),
             distM: 3200,
             pitchDeg: 18,
-            yawDeg: target.yawDeg ?? (pt.courseDeg + 20) % 360
+            yawDeg: (pt.courseDeg + 20) % 360
           };
           viewState.cameraMode = 'free';
         }
@@ -1612,19 +1596,6 @@ export function createRoute3DViewer(
       if (target.mode) {
         viewState.cameraMode = target.mode;
         focusOverride = null;
-        markDirty(40);
-        emitCamera(true);
-        return;
-      }
-      if (target.lat !== undefined && target.lon !== undefined) {
-        const elev = target.elevM ?? terrain?.sampleElevationM(target.lat, target.lon) ?? 1000;
-        focusOverride = {
-          target: toLocal(target.lat, target.lon, elev + 120),
-          distM: 3400,
-          pitchDeg: 20,
-          yawDeg: target.yawDeg
-        };
-        viewState.cameraMode = 'free';
         markDirty(40);
         emitCamera(true);
       }

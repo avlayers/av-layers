@@ -5,7 +5,7 @@ import { S } from '@av/state';
 import { mapStage } from '../src/map/MapView.tsx';
 import { route3dController } from '../src/relief/bridge.ts';
 import { openView } from '../src/relief/open.ts';
-import { find, go, has, open, press, route3dStub, said, tap } from './app.ts';
+import { find, go, has, open, press, route3dStub, said, settle, tap } from './app.ts';
 
 const compass = (): number =>
   Number(/rotate\((-?\d+)/.exec(find('[data-act=north] g').getAttribute('transform') ?? '')?.[1] ?? 0);
@@ -29,6 +29,14 @@ describe('opens and closes', () => {
     route3dStub.failNext = true;
     await open('open:elfer', 'relief');
     expect([S.relief, said.length]).toEqual([null, 1]);
+  });
+
+  it('opens a launch tapped in 3D', async () => {
+    await open('open:elfer', 'relief');
+    const other = route3dStub.data!.landmarks.find(({ kind, id }) => kind === 'launch' && id !== 'launch-elfer')!;
+    route3dStub.callbacks!.onLandmarkClick!(other);
+    await settle();
+    expect([S.relief, openView().spot?.id]).toEqual(['open', other.id.slice('launch-'.length)]);
   });
 
   it('closes 3D when starting route drawing but stays open for airspace cross-section', async () => {

@@ -25,7 +25,7 @@ const WEB_FOLDERS: Layers = [
 export const V2_PACKAGES: Layers = [['air'], ['pilot'], ['feed'], ['state'], ['tokens'], ['sky'], ['map', 'ui', 'sample']];
 
 /** The packages that hold a look. Every other package has to work under any front end. */
-export const LOOK_PACKAGES = ['tokens', 'sky', 'map', 'ui', 'windgram'];
+export const LOOK_PACKAGES = ['tokens', 'sky', 'map', 'ui', 'windgram', 'route3d'];
 /** The apps, and the libraries and files that decide how a front end is built. */
 const FRONT_END = /^(@av\/(web|preview)|preact|@preact\/.+|maplibre-gl)(\/|$)|\.css(\?|$)/;
 /** Whether an import or a dependency ties a package to one front end. */

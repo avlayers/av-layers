@@ -203,12 +203,6 @@ interface Route3DCameraSnapshot {
   readonly middleLon: number;
 }
 
-interface Route3DPerfStats {
-  readonly fps: number;
-  readonly frameMs: number;
-  readonly quality: Route3DQuality;
-}
-
 export interface Route3DTelemetry {
   readonly timeMs: number;
   readonly metres: number;
@@ -233,17 +227,12 @@ export interface Route3DCallbacks {
   readonly onAnchorClick?: (anchorId: string, metres: number) => void;
   readonly onLandmarkClick?: (landmark: Route3DLandmark) => void;
   readonly onTerrainTap?: (lat: number, lon: number) => void;
-  readonly onPerf?: (stats: Route3DPerfStats) => void;
   readonly onError?: (reason: string) => void;
 }
 
 export interface Route3DJumpTarget {
   readonly metres?: number;
   readonly mode?: Route3DCameraMode;
-  readonly lat?: number;
-  readonly lon?: number;
-  readonly elevM?: number;
-  readonly yawDeg?: number;
 }
 
 export interface Route3DController {
