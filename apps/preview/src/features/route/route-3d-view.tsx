@@ -30,6 +30,7 @@ import type { Services } from '../../app/services';
 import { setSnowglobeMenuCloser, snowglobeGlide, snowglobeRoute, snowglobeZoom, type SnowglobeRouteState } from '../../app/snowglobe-state';
 import type { AltitudeReference } from '../../layers/lift';
 import { dismissMenuOn, type Route3DMenu } from '@av/route3d/console';
+import { sinkMs } from '../glide/glide-model';
 import { glideSettings, type GlideSettings } from '../glide/glide-settings';
 import { modelCreditHtml, SATELLITE_TILES, satelliteCreditsForView, satelliteImagery } from '../map/basemap';
 import { prefersReducedMotion } from '../../platform/layout';
@@ -245,7 +246,7 @@ function buildV1Route3DData(
   });
 
   const { unknownEnd } = arrivalCoverage(profile, route.failed === 'forecast');
-  const reachM = unknownEnd ? 0 : blockedAlong(profile);
+  const reachM = blockedAlong(profile);
   const turnpoints: Route3DTurnpoint[] = route.points.map((pt, idx) => {
     const m = cum[idx] ?? 0;
     const eta = idx > 0 && unknownEnd ? Infinity : turnpointEtaMs(profile, idx);
@@ -281,7 +282,7 @@ function buildV1Route3DData(
       id: `v1-warn-${Math.round(s.metres)}`,
       kind: 'hazard',
       label: hazardWord(s.reason),
-      sub: clockText(reachM !== null && s.metres > reachM ? Infinity : s.timeMs, tz, startMs),
+      sub: clockText(unknownEnd || (reachM !== null && s.metres > reachM) ? Infinity : s.timeMs, tz, startMs),
       metres: s.metres,
       tone: s.verdict
     });
@@ -295,8 +296,9 @@ function buildV1Route3DData(
     endMs: samples.at(-1)?.timeMs ?? startMs + 3_600_000,
     airspeedMps: wing.speedKmh / KPH_PER_MPS,
     planAirspeedMps: speedMps,
-    sinkMps: wing.speedKmh / KPH_PER_MPS / wing.ratio + wing.extraSinkMs,
+    sinkMps: sinkMs(wing),
     reachM,
+    ...(unknownEnd && { untimed: true }),
     format: v1Format(units, reference),
     turnpoints,
     samples,
