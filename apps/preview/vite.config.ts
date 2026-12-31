@@ -268,9 +268,9 @@ export async function buildWorker(
 
 /**
  * gzip budget for the service worker script. Its precache list names every hashed chunk, so the bytes move with chunk
- * names, and the production API address is longer than a fixture build's.
+ * names, up to 17 either way, and the production API address is longer than a fixture build's.
  */
-const SW_BUDGET_BYTES = 12_300;
+const SW_BUDGET_BYTES = 12_330;
 function swBudget(limit: number): Plugin {
   return {
     name: 'sw-budget',

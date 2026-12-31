@@ -58,7 +58,7 @@ describe('XC route finder in Route pane', () => {
     const expWings = XC_POLARS_LIST.map((v, i) => [v, ['Club', 'Sport', 'Comp', 'HG'][i]]);
     eq([S.xc.polar, XC_WING_OPTIONS.map(o => [o.value, o.show])], ['pg-sport', expWings]);
     expect(find('.xc-wing [data-act="xc-polar:pg-sport"]').getAttribute('aria-checked')).toBe('true');
-    eq([document.querySelectorAll('.xc-task').length, textOf('.xc-task')?.includes('FAI triangle')], [4, true]);
+    eq([document.querySelectorAll('.xc-task').length, textOf('.xc-task')?.includes('FAI triangle')], [7, true]);
 
     await go(`tap:${xy(47.15, 11.35).join()}`);
     eq([S.page, S.route.points.length, S.route.selected], ['xc', 1, null]);

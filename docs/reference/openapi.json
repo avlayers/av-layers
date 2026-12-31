@@ -1695,6 +1695,150 @@
       },
       "RouteEstimateResponse": {
         "properties": {
+          "alternatives": {
+            "items": {
+              "properties": {
+                "arrivalTime": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "averageSpeedKmh": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "closed": {
+                  "type": "boolean"
+                },
+                "cruxClearanceM": {
+                  "type": "number"
+                },
+                "dangerAirspace": {
+                  "type": "boolean"
+                },
+                "distanceKm": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "domainClipped": {
+                  "type": "boolean"
+                },
+                "durationMinutes": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "launchDwellSeconds": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "legShares": {
+                  "items": {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "legSpeedsKmh": {
+                  "items": {
+                    "exclusiveMinimum": 0,
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "meanClimbMps": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "mode": {
+                  "enum": [
+                    "fai",
+                    "flat",
+                    "oar",
+                    "open"
+                  ],
+                  "type": "string"
+                },
+                "robustLate30m": {
+                  "type": "boolean"
+                },
+                "startFrame": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "startTime": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "turnpoints": {
+                  "items": {
+                    "properties": {
+                      "groundM": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "lat": {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number"
+                      },
+                      "lon": {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number"
+                      },
+                      "name": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "lat",
+                      "lon"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "windAdvisory": {
+                  "type": "boolean"
+                },
+                "xcMultiplier": {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                "xcPoints": {
+                  "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "mode",
+                "closed",
+                "distanceKm",
+                "xcMultiplier",
+                "xcPoints",
+                "legShares",
+                "startFrame",
+                "startTime",
+                "arrivalTime",
+                "durationMinutes",
+                "averageSpeedKmh",
+                "cruxClearanceM",
+                "meanClimbMps",
+                "robustLate30m",
+                "domainClipped",
+                "turnpoints"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "buildId": {
             "maxLength": 128,
             "minLength": 1,

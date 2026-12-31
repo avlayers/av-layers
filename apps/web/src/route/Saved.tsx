@@ -1,7 +1,7 @@
 /** The saved routes, and the open one while it is not saved. */
 import { boxOf, lengthOf, WAITING, type Pos, type Settled } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { drawing, path } from '@av/sky/svg';
+import { circle, drawing, path } from '@av/sky/svg';
 import { Icon, IconButton, Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
 import { format } from '../core/format.ts';
@@ -13,12 +13,19 @@ import { verdictAlong } from './flight.ts';
 
 const SIZE = 44;
 const RIM = 5;
-/** The line as a small picture. */
-function thumb(points: readonly Pos[]): string {
+/** The line as a small picture, with a dot at the start. */
+export function thumb(points: readonly Pos[]): string {
   const [left, top, right, bottom] = boxOf(points);
   const scale = (SIZE - 2 * RIM) / Math.max(right - left, bottom - top, 1);
-  const line = points.map(([x, y]): shapes.Pt => [RIM + (x - left) * scale, RIM + (y - top) * scale]);
-  return drawing('', { width: SIZE, height: SIZE }, path('route-thumb', shapes.polyline(line)));
+  const line = points.map(([x, y]): shapes.Pt => [
+    SIZE / 2 + (x - (left + right) / 2) * scale,
+    SIZE / 2 + (y - (top + bottom) / 2) * scale
+  ]);
+  return drawing(
+    '',
+    { width: SIZE, height: SIZE },
+    path('route-thumb', shapes.polyline(line)) + circle('route-thumb-start', ...line[0]!, 4)
+  );
 }
 const NewRoute = ({ points }: Pick<SavedRoute, 'points'>) => (
   <div class="route-row" data-here>
