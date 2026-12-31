@@ -525,4 +525,89 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
 
     ctrl.dispose();
   });
+
+  it('tracks timeRequested separately from requestedTime: keeps shown hour if present, falls back to defaultTime overnight, and offers consent only when asked (#1951)', async () => {
+    let clock = BASE_MS;
+    const { api, latest } = createMockApi();
+    const day1Build = makeBuild('gfs', '20261030T000000Z-gfs-1', {
+      cycle: '2026-10-30T00:00:00Z',
+      expiresAtMs: BASE_MS + 12 * 3_600_000,
+      frameHours: [10, 11, 12, 13]
+    });
+    const sameDayRun = makeBuild('gfs', '20261030T060000Z-gfs-2', {
+      cycle: '2026-10-30T06:00:00Z',
+      expiresAtMs: BASE_MS + 18 * 3_600_000,
+      frameHours: [11, 12, 13, 14]
+    });
+    const day2Base = makeBuild('gfs', '20261031T000000Z-gfs-3', {
+      cycle: '2026-10-31T00:00:00Z',
+      expiresAtMs: BASE_MS + 48 * 3_600_000
+    });
+    const day2Frames = [2, 11, 12, 13].map(h => {
+      const iso = `2026-10-31T${String(h).padStart(2, '0')}:00:00Z`;
+      return { id: `f${String(h).padStart(3, '0')}`, validTime: iso, intervalStart: iso, intervalEnd: iso };
+    });
+    const day2Build = { ...day2Base, manifest: { ...day2Base.manifest, frames: day2Frames, mapFrameCount: day2Frames.length } } as PinnedBuild;
+
+    latest.mockResolvedValueOnce(day1Build);
+    const ctrl = createForecastController({
+      api,
+      now: () => clock,
+      defaultTime: ms => (ms < Date.parse('2026-10-31T00:00:00Z') ? '2026-10-30T12:00:00Z' : '2026-10-31T12:00:00Z')
+    });
+
+    // Initial load without requestedTime picks default hour and leaves timeRequested false
+    expect(await ctrl.load({ model: 'gfs', run: null })).toBe(true);
+    let st = ctrl.getState();
+    expect(st.kind).toBe('ready');
+    if (st.kind === 'ready') {
+      expect(st.frameId).toBe('f012');
+      expect(st.requestedTime).toBe('2026-10-30T12:00:00Z');
+      expect(st.timeRequested).toBe(false);
+      expect(st.offer).toBeUndefined();
+    }
+
+    // Same-day Update keeps the shown hour when present in the new run and keeps timeRequested false
+    latest.mockResolvedValueOnce(sameDayRun);
+    expect(await ctrl.load({ model: 'gfs', run: null, replacing: day1Build.manifest.buildId })).toBe(true);
+    st = ctrl.getState();
+    expect(st.kind).toBe('ready');
+    if (st.kind === 'ready') {
+      expect(st.frameId).toBe('f012');
+      expect(st.requestedTime).toBe('2026-10-30T12:00:00Z');
+      expect(st.timeRequested).toBe(false);
+      expect(st.offer).toBeUndefined();
+    }
+
+    // Overnight Update when shown hour is gone opens Day 2's default hour without an unavailable offer
+    clock = Date.parse('2026-10-31T07:00:00Z');
+    latest.mockResolvedValueOnce(day2Build);
+    expect(await ctrl.load({ model: 'gfs', run: null, replacing: sameDayRun.manifest.buildId })).toBe(true);
+    st = ctrl.getState();
+    expect(st.kind).toBe('ready');
+    if (st.kind === 'ready') {
+      expect(st.frameId).toBe('f012');
+      expect(st.requestedTime).toBe('2026-10-31T12:00:00Z');
+      expect(st.timeRequested).toBe(false);
+      expect(st.offer).toBeUndefined();
+    }
+
+    // Picking an hour marks timeRequested true; switching to a run lacking it produces an offer
+    ctrl.selectFrame('f013');
+    st = ctrl.getState();
+    expect(st.kind === 'ready' && st.timeRequested).toBe(true);
+    latest.mockResolvedValueOnce(day1Build);
+    clock = BASE_MS;
+    expect(await ctrl.load({ model: 'icon-eu', run: null })).toBe(true);
+    st = ctrl.getState();
+    expect(st.kind).toBe('ready');
+    if (st.kind === 'ready') {
+      expect(st.frameId).toBeNull();
+      expect(st.requestedTime).toBe('2026-10-31T13:00:00Z');
+      expect(st.timeRequested).toBe(true);
+      expect(st.offer).toBe('2026-10-30T13:00:00Z');
+    }
+
+    ctrl.dispose();
+  });
 });

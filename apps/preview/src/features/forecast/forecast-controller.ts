@@ -37,7 +37,7 @@ interface ForecastFailure {
 }
 
 export type ForecastState =
-  | { readonly kind: 'loading'; readonly model: ModelId; readonly run: string | null; readonly requestedTime: string | null; readonly replacing?: string | undefined }
+  | { readonly kind: 'loading'; readonly model: ModelId; readonly run: string | null; readonly requestedTime: string | null; readonly timeRequested: boolean; readonly replacing?: string | undefined }
   | {
       readonly kind: 'ready';
       readonly model: ModelId;
@@ -45,14 +45,15 @@ export type ForecastState =
       readonly build: PinnedBuild;
       readonly frameId: string | null;
       readonly requestedTime: string | null;
+      readonly timeRequested: boolean;
       readonly offer?: string | undefined;
       readonly pending: ForecastPending | null;
       readonly switchError: ForecastFailure | null;
       readonly newRun: 'New' | 'Updated' | null;
       readonly runFallbackNotice: string | null;
     }
-  | { readonly kind: 'outside'; readonly model: ModelId; readonly run: string | null; readonly requestedTime: string | null }
-  | { readonly kind: 'error'; readonly model: ModelId; readonly run: string | null; readonly requestedTime: string | null; readonly message: string | null; readonly unreachable: boolean; readonly replacing?: string | undefined }
+  | { readonly kind: 'outside'; readonly model: ModelId; readonly run: string | null; readonly requestedTime: string | null; readonly timeRequested: boolean }
+  | { readonly kind: 'error'; readonly model: ModelId; readonly run: string | null; readonly requestedTime: string | null; readonly timeRequested: boolean; readonly message: string | null; readonly unreachable: boolean; readonly replacing?: string | undefined }
   | {
       readonly kind: 'expired';
       readonly model: ModelId;
@@ -60,6 +61,7 @@ export type ForecastState =
       readonly build: PinnedBuild | null;
       readonly frameId: string | null;
       readonly requestedTime: string | null;
+      readonly timeRequested: boolean;
       readonly reason: 'expired' | 'withdrawn';
       readonly refreshing: boolean;
       readonly pending: ForecastPending | null;
@@ -144,7 +146,8 @@ export function createForecastController(options: ForecastControllerOptions): Fo
     kind: 'loading',
     model: options.initial?.model ?? AUTO_MODEL_ID,
     run: options.initial?.run ?? null,
-    requestedTime: options.initial?.requestedTime ?? null
+    requestedTime: options.initial?.requestedTime ?? null,
+    timeRequested: Boolean(options.initial?.requestedTime)
   };
   let destroyed = false, fallbackModel: ModelId | null = null;
   let lastFailed: ForecastLoadOptions | null = null, activeReplacing: string | undefined;
@@ -162,7 +165,7 @@ export function createForecastController(options: ForecastControllerOptions): Fo
   function toExpired(reason: 'expired' | 'withdrawn', refreshing: boolean, switchError: ForecastFailure | null, b = withBuild()?.build ?? null, model = state.model, run = state.run): void {
     disposeExpiry();
     const s = withBuild();
-    setState({ kind: 'expired', model, run, build: b, frameId: s?.frameId ?? null, requestedTime: state.requestedTime, reason, refreshing, pending: reason === 'withdrawn' && !switchError ? (s?.pending ?? null) : null, switchError });
+    setState({ kind: 'expired', model, run, build: b, frameId: s?.frameId ?? null, requestedTime: state.requestedTime, timeRequested: state.timeRequested, reason, refreshing, pending: reason === 'withdrawn' && !switchError ? (s?.pending ?? null) : null, switchError });
   }
 
   function syncWithdrawal(): void {
@@ -231,6 +234,7 @@ export function createForecastController(options: ForecastControllerOptions): Fo
     if (destroyed) return false;
     const { model, replacing } = req;
     const reqTime = req.requestedTime !== undefined ? req.requestedTime : state.requestedTime;
+    const timeRequested = req.requestedTime !== undefined ? Boolean(req.requestedTime) : state.timeRequested;
     const run = req.run !== undefined ? req.run : state.run;
     if (model !== fallbackModel) fallbackModel = null;
 
@@ -245,7 +249,7 @@ export function createForecastController(options: ForecastControllerOptions): Fo
     if (!reusedBuild) {
       if (!staging) {
         disposeExpiry();
-        setState({ kind: 'loading', model, run, requestedTime: reqTime, replacing });
+        setState({ kind: 'loading', model, run, requestedTime: reqTime, timeRequested, replacing });
         const id = activeId();
         if (id && withdrawn.has(id)) syncWithdrawal();
       } else {
@@ -256,7 +260,8 @@ export function createForecastController(options: ForecastControllerOptions): Fo
     }
 
     const stale = () => destroyed || request.signal.aborted || loadAbort !== request;
-    const nowMs = now(), targetIso = reqTime ?? options.defaultTime?.(nowMs) ?? null, targetMs = targetIso ? Date.parse(targetIso) : nowMs;
+    const nowMs = now(), defaultIso = options.defaultTime?.(nowMs) ?? null, defaultMs = defaultIso ? Date.parse(defaultIso) : nowMs;
+    const targetIso = reqTime ?? defaultIso, targetMs = targetIso ? Date.parse(targetIso) : nowMs;
     const failLoad = (message: string | null = null, unreachable = false, keep = Boolean(withBuild()?.build && (staging || state.kind === 'expired'))): false => {
       activeReplacing = undefined;
       lastFailed = { model, run, replacing };
@@ -267,14 +272,14 @@ export function createForecastController(options: ForecastControllerOptions): Fo
         else setState(s.kind === 'ready' ? { ...s, pending: null, switchError } : { ...s, pending: null, refreshing: false, switchError });
       } else {
         disposeExpiry();
-        setState({ kind: 'error', model, run, requestedTime: state.requestedTime, message, unreachable, replacing });
+        setState({ kind: 'error', model, run, requestedTime: state.requestedTime, timeRequested: state.timeRequested, message, unreachable, replacing });
       }
       return false;
     };
     const failOutside = (): false => {
       if (replacing) return failLoad('Run not ready', false, Boolean(withBuild()?.build));
       disposeExpiry(); lastFailed = null; activeReplacing = undefined;
-      setState({ kind: 'outside', model, run, requestedTime: reqTime });
+      setState({ kind: 'outside', model, run, requestedTime: reqTime, timeRequested });
       return false;
     };
     const checkCandidate = (next: PinnedBuild): boolean => {
@@ -318,9 +323,10 @@ export function createForecastController(options: ForecastControllerOptions): Fo
         }
         if (picked) { nextBuild = picked.build; preferredId = picked.frame.id; }
         else {
-          const clamped = await pass(undefined);
+          const clamped = await pass(!timeRequested && Number.isFinite(defaultMs) ? defaultMs : undefined)
+            ?? (!timeRequested && Number.isFinite(defaultMs) ? await pass(undefined) : null);
           if (stale()) return false;
-          if (clamped) nextBuild = clamped.build;
+          if (clamped) { nextBuild = clamped.build; if (!timeRequested) preferredId = clamped.frame.id; }
           else return !failed && isOnline() ? failOutside() : failLoad(null, !isOnline() || netLost);
         }
       } else if (!nextBuild) {
@@ -335,11 +341,13 @@ export function createForecastController(options: ForecastControllerOptions): Fo
       const frames = nextBuild.manifest.frames;
       if (!frames.length) return failLoad(null, false, Boolean(withBuild()?.build && staging));
       const dist = (iso: string) => Math.abs(Date.parse(iso) - targetMs);
-      const frame = reqTime
-        ? frames.reduce((a, b) => (dist(a.validTime) <= dist(b.validTime) ? a : b))
-        : frames.find(f => f.id === preferredId) ?? selectHostFrame(frames, targetMs) ?? frames[0]!;
-      const offer = reqTime && dist(frame.validTime) ? frame.validTime : undefined;
-      const pickedId = offer ? null : frame.id, nextTime = reqTime ?? frame.validTime;
+      const exact = reqTime ? frames.find(f => dist(f.validTime) === 0) : undefined;
+      const frame = exact
+        ?? (reqTime && timeRequested
+          ? frames.reduce((a, b) => (dist(a.validTime) <= dist(b.validTime) ? a : b))
+          : frames.find(f => f.id === preferredId) ?? selectHostFrame(frames, defaultMs) ?? frames[0]!);
+      const offer = reqTime && timeRequested && !exact ? frame.validTime : undefined;
+      const pickedId = offer ? null : frame.id, nextTime = timeRequested ? reqTime! : frame.validTime;
 
       if (prepareBuild && !offer) {
         const prep = await prepareBuild({ model, run, build: nextBuild, frameId: pickedId, requestedTime: nextTime, replacing, fromAuto: model === AUTO_MODEL_ID }, request.signal);
@@ -353,13 +361,13 @@ export function createForecastController(options: ForecastControllerOptions): Fo
       lastFailed = null; activeReplacing = undefined;
       const notice = fallbackModel === nextBuild.manifest.model ? (fallbackModel = null, `Linked ${modelDisplayName(nextBuild.manifest.model)} run expired — showing latest`) : null;
       if (withdrawn.has(nextBuild.manifest.buildId)) { toExpired('withdrawn', false, null, nextBuild, model, run); return false; }
-      setState({ kind: 'ready', model, run, build: nextBuild, frameId: pickedId, requestedTime: nextTime, offer, pending: null, switchError: null, newRun: newRunFor(nextBuild), runFallbackNotice: notice });
+      setState({ kind: 'ready', model, run, build: nextBuild, frameId: pickedId, requestedTime: nextTime, timeRequested, offer, pending: null, switchError: null, newRun: newRunFor(nextBuild), runFallbackNotice: notice });
       disposeExpiry();
       disposeExpiry = watchBuildExpiry(expiryMs(nextBuild), expire, [...(options.lifecycle?.targets ?? [])], now);
       return true;
     } catch (error) {
       if (stale()) return false;
-      if (run && isOnline() && isGoneRun(error)) { fallbackModel = model; return await load({ model, run: null, requestedTime: reqTime, reset: true }); }
+      if (run && isOnline() && isGoneRun(error)) { fallbackModel = model; return await load({ model, run: null, reset: true }); }
       const id = activeId();
       if (!staging && id && withdrawn.has(id)) { syncWithdrawal(); return false; }
       return failLoad(null, isUnreachable(error));
@@ -408,12 +416,14 @@ export function createForecastController(options: ForecastControllerOptions): Fo
     load,
     selectFrame(id) {
       const frame = state.kind === 'ready' ? state.build.manifest.frames.find(f => f.id === id) : undefined;
-      if (frame && state.kind === 'ready') setState({ ...state, frameId: id, requestedTime: frame.validTime });
+      if (frame && state.kind === 'ready') setState({ ...state, frameId: id, requestedTime: frame.validTime, timeRequested: true });
     },
     reset(next) {
       loadAbort?.abort(); disposeExpiry();
       fallbackModel = null; lastFailed = null; activeReplacing = undefined;
-      setState({ kind: 'loading', model: next?.model ?? state.model, run: next?.run !== undefined ? next.run : state.run, requestedTime: next?.requestedTime !== undefined ? next.requestedTime : state.requestedTime });
+      const requestedTime = next?.requestedTime !== undefined ? next.requestedTime : state.requestedTime;
+      const timeRequested = next?.requestedTime !== undefined ? Boolean(next.requestedTime) : state.timeRequested;
+      setState({ kind: 'loading', model: next?.model ?? state.model, run: next?.run !== undefined ? next.run : state.run, requestedTime, timeRequested });
     },
     retry, checkNewRun,
     dismissRunFallback() { if (state.kind === 'ready' && state.runFallbackNotice !== null) setState({ ...state, runFallbackNotice: null }); },

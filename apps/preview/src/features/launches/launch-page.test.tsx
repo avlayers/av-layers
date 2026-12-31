@@ -3401,3 +3401,181 @@ describe('LaunchPage missing launch directions (#1936)', () => {
     expect(host.querySelector('#point-rose')?.getAttribute('aria-label')).toContain('Tailwind');
   });
 });
+
+describe('LaunchPage default hour address hygiene (#1951)', () => {
+  const NEARBY: Site = {
+    name: 'Planfait',
+    country: 'France',
+    region: 'Haute-Savoie',
+    lat: 45.838,
+    lon: 6.235,
+    altitude: 960
+  };
+
+  function buildForDay(buildId: string, cycle: string, hours: readonly string[], model: ModelId = 'gfs', expiresAtMs = Date.parse(hours.at(-1)!) + 3_600_000): PinnedBuild {
+    const base = makeBuild(buildId, expiresAtMs, model);
+    const frames = hours.map((iso, i) => ({
+      id: `f${String(i).padStart(3, '0')}`,
+      validTime: iso,
+      intervalStart: iso,
+      intervalEnd: iso
+    }));
+    return {
+      ...base,
+      expiresAtMs,
+      manifest: {
+        ...base.manifest,
+        cycle,
+        expiresAt: new Date(expiresAtMs).toISOString(),
+        frames,
+        mapFrameCount: frames.length
+      }
+    };
+  }
+
+  function latestDeckOnFrame(): (frameId: string) => void {
+    const refreshCalls = mocks.deckRefresh.mock.calls;
+    if (refreshCalls.length > 0) return (refreshCalls.at(-1)![1] as { onFrame: (id: string) => void }).onFrame;
+    return (mocks.deckMount.mock.calls.at(-1)![3] as { onFrame: (id: string) => void }).onFrame;
+  }
+
+  it('keeps the plain address after 300 ms when opened without t=, keeps t= on Copy link / Map / Nearby / model switch, and adds t= when picking an hour', async () => {
+    const day1 = [
+      '2026-10-30T10:00:00.000Z',
+      '2026-10-30T11:00:00.000Z',
+      '2026-10-30T12:00:00.000Z',
+      '2026-10-30T13:00:00.000Z'
+    ];
+    const gfsBuild = buildForDay('20261030T000000Z-00000000-0000-4000-8000-000000000011', '2026-10-30T00:00:00Z', day1, 'gfs');
+    const iconBuild = buildForDay('20261030T000000Z-00000000-0000-4000-8000-000000000012', '2026-10-30T00:00:00Z', day1, 'icon-eu');
+    mocks.catalog.mockResolvedValue([
+      { model: 'gfs', available: true },
+      { model: 'icon-eu', available: true }
+    ]);
+    mocks.latest.mockImplementation(async (model: ModelId) => (model === 'icon-eu' ? iconBuild : gfsBuild));
+    win.history.replaceState(null, '', '/launches/annecy?model=gfs');
+
+    const catalog = Object.assign(makeCatalog(), { named: () => [SITE, NEARBY] });
+    mountPage({ catalog, route: makeRoute({ model: 'gfs', span: '1d', validTime: null }) });
+    await flushEffects(6);
+
+    // Default hour is picked (11:00Z for Annecy in CET at 10:00Z), but address bar stays without ?t= after > 300 ms.
+    const shownTime = new URL(mapLink().getAttribute('href')!, win.location.origin).searchParams.get('t');
+    expect(shownTime).toBeTruthy();
+    expect(day1).toContain(shownTime);
+    expect(new URL(win.location.href).searchParams.has('t')).toBe(false);
+
+    // Nearby link carries the shown hour.
+    const nearbyHref = host.querySelector<HTMLAnchorElement>('.launch-nearby-chip')!.getAttribute('href')!;
+    expect(new URL(nearbyHref, win.location.origin).searchParams.get('t')).toBe(shownTime);
+
+    // Copy link copies the URL with ?t=<shown hour>, without adding ?t= to the address bar.
+    copyButton().click();
+    await flushEffects(2);
+    expect(clipboardWrite).toHaveBeenCalledTimes(1);
+    expect(new URL(clipboardWrite.mock.calls[0]![0]).searchParams.get('t')).toBe(shownTime);
+    expect(new URL(win.location.href).searchParams.has('t')).toBe(false);
+
+    // Switching model keeps comparing the same shown hour and still leaves ?t= out of the address bar.
+    const picker = host.querySelector<HTMLSelectElement>('[aria-label="Forecast model"]')!;
+    picker.value = 'icon-eu';
+    picker.dispatchEvent(new win.Event('change') as unknown as Event);
+    await flushEffects(6);
+    expect(new URL(mapLink().getAttribute('href')!, win.location.origin).searchParams.get('t')).toBe(shownTime);
+    expect(new URL(win.location.href).searchParams.has('t')).toBe(false);
+
+    // Picking an hour explicitly adds ?t= to the address bar after 300 ms.
+    const picked = iconBuild.manifest.frames[3]!;
+    latestDeckOnFrame()(picked.id);
+    await flushEffects(5);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(picked.validTime);
+  });
+
+  it('shows a forecast at the new default hour when a page opened without t= is updated overnight', async () => {
+    const day1Hours = [
+      '2026-10-30T10:00:00.000Z',
+      '2026-10-30T11:00:00.000Z',
+      '2026-10-30T12:00:00.000Z',
+      '2026-10-30T13:00:00.000Z'
+    ];
+    const day2Hours = [
+      '2026-10-31T02:00:00.000Z',
+      '2026-10-31T10:00:00.000Z',
+      '2026-10-31T11:00:00.000Z',
+      '2026-10-31T12:00:00.000Z'
+    ];
+    const day1Build = buildForDay('20261030T000000Z-00000000-0000-4000-8000-000000000021', '2026-10-30T00:00:00Z', day1Hours, 'gfs', Date.parse('2026-11-01T00:00:00Z'));
+    const day2Build = buildForDay('20261031T000000Z-00000000-0000-4000-8000-000000000022', '2026-10-31T00:00:00Z', day2Hours, 'gfs', Date.parse('2026-11-02T00:00:00Z'));
+
+    let currentCatalog = [{ model: 'gfs', available: true, cycle: '2026-10-30T00:00:00Z', latestBuildId: day1Build.manifest.buildId }];
+    let currentBuild = day1Build;
+    mocks.catalog.mockImplementation(async () => currentCatalog);
+    mocks.latest.mockImplementation(async () => currentBuild);
+    win.history.replaceState(null, '', '/launches/annecy?model=gfs');
+
+    mountPage({ route: makeRoute({ model: 'gfs', span: '1d', validTime: null }) });
+    await flushEffects(6);
+    expect(host.querySelector('.launch-summary')).not.toBeNull();
+    expect(new URL(win.location.href).searchParams.has('t')).toBe(false);
+
+    // Advance overnight to the next morning; a newer run arrives without yesterday's hours.
+    vi.setSystemTime(Date.parse('2026-10-31T07:00:00.000Z'));
+    currentCatalog = [{ model: 'gfs', available: true, cycle: '2026-10-31T00:00:00Z', latestBuildId: day2Build.manifest.buildId }];
+    currentBuild = day2Build;
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects(4);
+
+    const updateBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === 'Update');
+    expect(updateBtn).toBeDefined();
+    updateBtn!.click();
+    await flushEffects(6);
+
+    // Forecast renders at Day 2's default hour (not "unavailable"), and address bar stays plain.
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.querySelector('.launch-summary')).not.toBeNull();
+    expect(host.querySelector('.launch-time-dock')).not.toBeNull();
+    const mapT = new URL(mapLink().getAttribute('href')!, win.location.origin).searchParams.get('t');
+    expect(day2Hours).toContain(mapT);
+    expect(mapT).not.toBe(day2Hours[0]); // not stuck on 02:00Z night hour
+    expect(new URL(win.location.href).searchParams.has('t')).toBe(false);
+  });
+
+  it('keeps the #754 unavailable row and consent button when opened with an explicit t= and updated overnight', async () => {
+    const day1Hours = ['2026-10-30T10:00:00.000Z', '2026-10-30T12:00:00.000Z'];
+    const day2Hours = ['2026-10-31T02:00:00.000Z', '2026-10-31T12:00:00.000Z'];
+    const day1Build = buildForDay('20261030T000000Z-00000000-0000-4000-8000-000000000021', '2026-10-30T00:00:00Z', day1Hours, 'gfs', Date.parse('2026-11-01T00:00:00Z'));
+    const day2Build = buildForDay('20261031T000000Z-00000000-0000-4000-8000-000000000022', '2026-10-31T00:00:00Z', day2Hours, 'gfs', Date.parse('2026-11-02T00:00:00Z'));
+
+    let currentCatalog = [{ model: 'gfs', available: true, cycle: '2026-10-30T00:00:00Z', latestBuildId: day1Build.manifest.buildId }];
+    let currentBuild = day1Build;
+    mocks.catalog.mockImplementation(async () => currentCatalog);
+    mocks.latest.mockImplementation(async () => currentBuild);
+    win.history.replaceState(null, '', `/launches/annecy?model=gfs&t=${encodeURIComponent(day1Hours[1]!)}`);
+
+    mountPage({ route: makeRoute({ model: 'gfs', span: '1d', validTime: day1Hours[1]! }) });
+    await flushEffects(6);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(day1Hours[1]);
+
+    vi.setSystemTime(Date.parse('2026-10-31T07:00:00.000Z'));
+    currentCatalog = [{ model: 'gfs', available: true, cycle: '2026-10-31T00:00:00Z', latestBuildId: day2Build.manifest.buildId }];
+    currentBuild = day2Build;
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects(4);
+
+    const updateBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === 'Update');
+    expect(updateBtn).toBeDefined();
+    updateBtn!.click();
+    await flushEffects(6);
+
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('unavailable');
+    const useBtn = alert?.querySelector<HTMLButtonElement>('button');
+    expect(useBtn?.textContent).toContain('Use');
+
+    // Accepting the consent button commits the offered hour and updates ?t=.
+    useBtn!.click();
+    await flushEffects(6);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(day2Hours[0]);
+  });
+});

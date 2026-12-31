@@ -458,6 +458,7 @@ export function LaunchPage({
   const build = withBuild?.build ?? null;
   const frameId = withBuild?.frameId ?? null;
   const requestedTime = forecastState.requestedTime;
+  const timeRequested = forecastState.timeRequested;
   const offer = forecastState.kind === 'ready' && forecastState.offer !== requestedTime ? forecastState.offer : undefined;
   const expired = forecastState.kind === 'expired';
   const revoked = expired && forecastState.reason === 'withdrawn';
@@ -878,10 +879,12 @@ export function LaunchPage({
     units: route.units
   };
 
-  // Canonical launch path derived from committed state (upgrading @lat,lon once the world index loads, preserving ?t= while loading)
-  const canonicalPath = site && route.slug
-    ? launchPageUrl(worldLoaded ? catalogSlugIndex(catalog)?.slugFor(site) ?? site : route.spot ? site : route.slug, pageUrlOptions)
-    : null;
+  const launchPath = (options: typeof pageUrlOptions) => (site && route.slug
+    ? launchPageUrl(worldLoaded ? catalogSlugIndex(catalog)?.slugFor(site) ?? site : route.spot ? site : route.slug, options)
+    : null);
+  // Canonical launch path derived from committed state (upgrading @lat,lon once the world index loads, writing ?t= only when requested)
+  const sharePath = launchPath(pageUrlOptions);
+  const canonicalPath = timeRequested ? sharePath : launchPath({ ...pageUrlOptions, validTime: null });
 
   useLayoutEffect(() => {
     setCopyState(null);
@@ -889,7 +892,7 @@ export function LaunchPage({
       copyVersion.current = null;
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
     };
-  }, [canonicalPath, copyBlock]);
+  }, [sharePath, copyBlock]);
   useLayoutEffect(() => {
     if (copyState && copyState !== 'copied') {
       manualLink.current?.focus();
@@ -973,7 +976,7 @@ export function LaunchPage({
   const subParts = [site.regionEnglish || site.region, site.country, site.altitude ? formatAltitude(site.altitude, units) : null].filter(Boolean);
   const copyLink = async () => {
     if (copyBlock) return;
-    const shareUrl = canonicalPath ? new URL(canonicalPath, window.location.origin).href : window.location.href;
+    const shareUrl = sharePath ? new URL(sharePath, window.location.origin).href : window.location.href;
     const version = copyVersion.current = Symbol();
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
     if (canonicalPath && !offer && !isSwitching) syncBrowserPath(canonicalPath);
