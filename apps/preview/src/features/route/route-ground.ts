@@ -43,7 +43,7 @@ export function groundPixels(points: readonly { lat: number; lon: number }[]): {
 export interface GroundEnvelope {
   /** The highest ground the line crosses within half an entry's spacing: what a ceiling must clear. */
   readonly high: Float32Array;
-  /** Highest terrain in the final half-spacing before the touchdown pixel. */
+  /** Highest terrain in the final half-spacing before the touchdown pixel, at the middle of its stretch there. */
   readonly approach?: { readonly atM: number; readonly m: number };
   /** The lowest ground there: what an airspace floor counts AGL from. */
   readonly low: Float32Array;
@@ -62,13 +62,14 @@ export interface GroundEnvelope {
  */
 export async function groundEnvelope(points: readonly { lat: number; lon: number }[], cumulative: readonly number[], groundAt: readonly number[], signal: AbortSignal): Promise<GroundEnvelope> {
   let zoom = DEM_PACK_ZOOM;
+  const mids = groundAt.map(atM => pointAlong(points, cumulative, atM)), reads = [...points, ...mids];
   // The tiles a line crosses are the "pixels" it crosses on a grid of tiles: cheap to count before any pixel walk.
-  while (zoom > 0 && tilesCrossed(points, zoom) > MAX_TILES) zoom--;
+  while (zoom > 0 && tilesCrossed(points, reads, zoom) > MAX_TILES) zoom--;
   const n = 2 ** zoom * SIZE, keys = new Set<string>(), length = cumulative.at(-1) ?? 0;
   const read = (point: { lat: number; lon: number }) => { const at = pixelAt(point, zoom); keys.add(at.key); return at; };
-  const midPixels = groundAt.map(atM => read(pointAlong(points, cumulative, atM))), turnpointPixels = points.map(read);
-  const visits: { key: string; x: number; y: number; atM: number }[] = [];
-  walk(points, cumulative, n, (px, py, atM) => { const at = pixelIn(px, py, n); keys.add(at.key); visits.push({ ...at, atM }); });
+  const midPixels = mids.map(read), turnpointPixels = points.map(read);
+  const visits: { key: string; x: number; y: number; fromM: number; toM: number }[] = [];
+  walk(points, cumulative, n, (px, py, fromM, toM) => { const at = pixelIn(px, py, n); keys.add(at.key); visits.push({ ...at, fromM, toM }); });
   const wait = AbortSignal.any([signal, AbortSignal.timeout(TERRAIN_WAIT_MS)]);
   const decoded = new Map(await Promise.all([...keys].map(async key => [key, await groundTile(key, wait)] as const)));
   signal.throwIfAborted();
@@ -79,18 +80,18 @@ export async function groundEnvelope(points: readonly { lat: number; lon: number
     return data[y * SIZE + x]!;
   };
   const mid = Float32Array.from(midPixels, height), high = Float32Array.from(mid), low = Float32Array.from(mid), count = groundAt.length;
-  const step = count > 1 ? length / (count - 1) : 0;
+  const step = count > 1 ? length / (count - 1) : 0, finalM = length - step / 2;
   const goal = turnpointPixels.at(-1)!;
   const lastApproach = visits.findLastIndex(p => p.x !== goal.x || p.y !== goal.y || p.key !== goal.key);
   let approach: GroundEnvelope['approach'];
   for (let i = 0; i < visits.length; i++) {
     const visit = visits[i]!;
     const m = height(visit);
-    if (i <= lastApproach && visit.atM >= length - step / 2 && (!approach || m > approach.m || Number.isNaN(m))) {
-      approach = { atM: visit.atM, m };
+    if (i <= lastApproach && visit.toM > finalM && (!approach || m > approach.m || Number.isNaN(m))) {
+      approach = { atM: (Math.max(visit.fromM, finalM) + visit.toM) / 2, m };
     }
-    // The entries whose half-spacing holds this pixel; one on a boundary counts for both, a route with no length for all.
-    const from = step > 0 ? Math.max(0, Math.ceil(visit.atM / step - 0.5 - 1e-9)) : 0, to = step > 0 ? Math.min(count - 1, Math.floor(visit.atM / step + 0.5 + 1e-9)) : count - 1;
+    // The entries whose half-spacing this stretch reaches; one on a boundary counts for both, a route with no length for all.
+    const from = step > 0 ? Math.max(0, Math.ceil(visit.fromM / step - 0.5 - 1e-9)) : 0, to = step > 0 ? Math.min(count - 1, Math.floor(visit.toM / step + 0.5 + 1e-9)) : count - 1;
     for (let j = from; j <= to; j++) {
       // NaN sticks: an entry with any unknown pixel is unknown.
       high[j] = Math.max(high[j]!, m);
@@ -100,40 +101,41 @@ export async function groundEnvelope(points: readonly { lat: number; lon: number
   return { high, low, mid, approach, turnpoints: Float32Array.from(turnpointPixels, height), failed };
 }
 
-/** How many tiles the route's line crosses at `zoom`. */
-function tilesCrossed(points: readonly { lat: number; lon: number }[], zoom: number): number {
+/** How many tiles the route's line and the points in `reads` need at `zoom`. */
+function tilesCrossed(points: readonly { lat: number; lon: number }[], reads: readonly { lat: number; lon: number }[], zoom: number): number {
   const n = 2 ** zoom, seen = new Set<number>();
-  walk(points, null, n, (px, py) => seen.add(((px % n) + n) % n * n + Math.min(n - 1, Math.max(0, py))));
+  const add = (px: number, py: number) => seen.add(((px % n) + n) % n * n + Math.min(n - 1, Math.max(0, py)));
+  walk(points, null, n, add);
+  for (const { lat, lon } of reads) add(Math.floor(worldX(lon, n)), Math.floor(worldY(lat, n)));
   return seen.size;
 }
 
+/** Grid edges closer than this share of a leg are crossed together: the line passes through their corner. */
+const CORNER = 1e-12;
+
 /**
- * Every cell the line crosses on a world grid `n` cells wide (Mercator): each leg stepped at most a cell at a time,
- * and on a step that moves both ways the two corner cells too, so a corner the line clips counts. `atM` is the
- * distance along the route of each visit (0 when `cumulative` is null).
+ * Every cell the line crosses on a world grid `n` cells wide (Mercator), in order, with the stretch of the route in it
+ * (0 when `cumulative` is null). A cell holds its west and north edges, so a line along an edge is in the cell east or
+ * south of it. A line through a corner skips the cells it only touches there.
  */
-function walk(points: readonly { lat: number; lon: number }[], cumulative: readonly number[] | null, n: number, visit: (px: number, py: number, atM: number) => void) {
+function walk(points: readonly { lat: number; lon: number }[], cumulative: readonly number[] | null, n: number, visit: (px: number, py: number, fromM: number, toM: number) => void) {
   for (let leg = 0; leg + 1 < points.length; leg++) {
-    const a = points[leg]!, b = { lat: points[leg + 1]!.lat, lon: lonNear(points[leg + 1]!.lon, a.lon) };
+    const a = points[leg]!, b = points[leg + 1]!, x0 = worldX(a.lon, n), x1 = worldX(lonNear(b.lon, a.lon), n);
     const from = cumulative?.[leg] ?? 0, span = cumulative ? cumulative[leg + 1]! - from : 0;
-    const at = (t: number) => ({ px: Math.floor(worldX(a.lon + (b.lon - a.lon) * t, n)), py: Math.floor(worldY(a.lat + (b.lat - a.lat) * t, n)) });
-    let t0 = 0, p0 = at(0);
-    visit(p0.px, p0.py, from);
-    const end = at(1), steps = 2 * Math.max(Math.abs(end.px - p0.px), Math.abs(end.py - p0.py));
-    if (steps === 0) { if (span > 0) visit(p0.px, p0.py, from + span); continue; }
-    for (let k = 1; k <= steps; k++) {
-      // Mercator y is not linear in latitude: a step that still jumps more than a cell is halved until it doesn't.
-      let t1 = k / steps, p1 = at(t1);
-      while (Math.max(Math.abs(p1.px - p0.px), Math.abs(p1.py - p0.py)) > 1 && t1 - t0 > 1e-9) { t1 = (t0 + t1) / 2; p1 = at(t1); }
-      const atM = from + span * t1;
-      if (p1.px !== p0.px && p1.py !== p0.py) {
-        // The two cells clipped on the final step precede touchdown.
-        const cornerM = t1 === 1 && leg === points.length - 2 ? from + span * (t0 + t1) / 2 : atM;
-        visit(p1.px, p0.py, cornerM); visit(p0.px, p1.py, cornerM);
-      }
-      visit(p1.px, p1.py, atM);
-      t0 = t1; p0 = p1;
-      if (t1 < k / steps) k--;
+    const endX = Math.floor(x1), endY = Math.floor(worldY(b.lat, n));
+    let px = Math.floor(x0), py = Math.floor(worldY(a.lat, n)), t = 0;
+    const east = endX > px, south = endY > py;
+    for (;;) {
+      // The share of the leg, linear in degrees, at the next column edge and the next row edge.
+      const tx = px === endX ? Infinity : ((east ? px + 1 : px) - x0) / (x1 - x0);
+      const ty = py === endY ? Infinity : (edgeLat(south ? py + 1 : py, n) - a.lat) / (b.lat - a.lat);
+      const next = Math.min(tx, ty), until = Math.max(t, Math.min(1, next));
+      visit(px, py, from + span * t, from + span * until);
+      // Past the last edge, or a position that is not a number.
+      if (!(next < Infinity)) break;
+      if (tx <= next + CORNER) px += east ? 1 : -1;
+      if (ty <= next + CORNER) py += south ? 1 : -1;
+      t = until;
     }
   }
 }
@@ -143,6 +145,8 @@ function worldY(lat: number, n: number) {
   const sin = Math.sin(Math.max(-85.05, Math.min(85.05, lat)) * Math.PI / 180);
   return (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * n;
 }
+/** The latitude of row edge `y`: the inverse of `worldY`. */
+const edgeLat = (y: number, n: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;
 /** The tile and pixel of world pixel `px`, `py` (x wrapped round the world, y clamped). */
 function pixelIn(px: number, py: number, n: number) {
   const x = ((px % n) + n) % n, y = Math.min(n - 1, Math.max(0, py)), zoom = Math.log2(n / SIZE);
