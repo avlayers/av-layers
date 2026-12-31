@@ -81,7 +81,7 @@ export default defineConfig(({ command, mode }) => ({
     browserBundleBudget({
       entry: 101_350,
       firstForecast: 533_100,
-      lazy: 186_100,
+      lazy: 162_000,
       features: [
         {
           entries: [
@@ -93,14 +93,16 @@ export default defineConfig(({ command, mode }) => ({
           limit: 12_100
         },
         {
-          entries: [/\/packages\/route3d\/src\/index\.ts$/],
+          // Relief is the view's own chunk and imports its CSS.
+          entries: [/\/packages\/route3d\/src\/index\.ts$/, /\/apps\/web\/src\/relief\/Relief\.tsx$/],
           label: '3D view',
-          limit: 250_000
+          limit: 250_600,
+          css: 1_800
         }
       ],
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),
       worker: { file: MAP_WORKER, limit: 150_000 },
-      css: { entry: 18_300, firstForecast: 18_300, lazy: 2_100 }
+      css: { entry: 18_300, firstForecast: 18_300, lazy: 0 }
     }),
     bundledNotices({ fileName: 'v2/THIRD_PARTY_NOTICES.txt' })
   ],
