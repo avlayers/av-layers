@@ -18,7 +18,7 @@ function viewer(build: PinnedBuild, frames: readonly PointFrame[], timeZone = TI
   const dates = [...new Set(hours.map(({ validAt }) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(validAt))))];
   return (over: Partial<ViewInput> = {}) => make({
     loaded: new Map(frames.map(frame => [frame.id, frame])), isSettled: () => true, loading: false, hours, units: 'metric', launch: null, airspace: [],
-    relief: null, above: false, bestDay: null, shown: [dates[0]!, dates.at(-1)!], ...over,
+    relief: null, above: false, bestDay: null, changes: new Map(), shown: [dates[0]!, dates.at(-1)!], ...over,
   });
 }
 const drawn = (view: ReturnType<ReturnType<typeof viewer>>, t: number, from: number, span: 1 | 2 | 3 = 1) => {
