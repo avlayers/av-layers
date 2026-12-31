@@ -112,7 +112,7 @@ export function jump(hour: Hour, ground: number): number | null {
 }
 /** Temperature, dew point and humidity at a height. */
 export function airAt(
-  hour: Hour,
+  hour: AirColumn,
   z: number
 ): { readonly temp: number; readonly dew: number | null; readonly rh: number | null } | null {
   const levels = column(hour);

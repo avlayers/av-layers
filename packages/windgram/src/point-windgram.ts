@@ -414,7 +414,7 @@ function createPointWindgram(
       const frames = hours.map(hour => data.loaded.get(hour.id));
       const pending = loading && frames.includes(undefined);
       const cachedFrames = [...frames, nextBoundaryFrame(data, dayKeys)];
-      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${unitsKey(units)}|${theme}|${data.siteTerrainKey}|${pending}`;
+      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${unitsKey(units)}|${theme}|${data.siteTerrainKey}|${pending}|${ground.launch?.altitude}`;
       if (meteogram?.key !== key || meteogram.frames.length !== cachedFrames.length || meteogram.frames.some((frame, i) => frame !== cachedFrames[i])) {
         const drawn = module.renderMeteogram({
           hours: data.forecast.hours,
@@ -425,6 +425,7 @@ function createPointWindgram(
           frame: validAt => data.loaded.get(data.frameIdByValidTime.get(validAt) ?? ''), build,
           idPrefix,
           capeFactor: data.forecast.semantics.capeFactor,
+          siteM: ground.launch?.altitude ?? null,
         });
         meteogramDom.host.innerHTML = drawn.svg;
         const drawnHours = new Set(drawn.hours);

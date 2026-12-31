@@ -170,7 +170,7 @@ export function bandsFrom(
 }
 /** Tolerate a level just below the reported surface when decoding the model profile. */
 const BELOW_GROUND_M = 5;
-const levelsFrom = (served: readonly Served[], ground: number): Level[] =>
+export const levelsFrom = (served: readonly Served[], ground: number): Level[] =>
   served
     .flatMap((level): Level[] => {
       const { heightM: z, temperatureC: temp, dewPointC: dew, uWindMps: u, vWindMps: v } = level;

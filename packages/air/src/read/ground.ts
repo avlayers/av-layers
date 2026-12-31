@@ -7,6 +7,8 @@ import { airAt } from './column.ts';
 /** The lift of the forecast does not start farther below its ground, m. */
 const DEEPEST_M = 1000;
 const NO_AIR = { temp: null, dew: null } as const;
+/** The column of an hour that the air at a launch is read from. */
+type GroundColumn = Pick<Hour, 'ground' | 'temp' | 'dew' | 'u' | 'v' | 'levels'>;
 /** Below its ground the forecast's air keeps the lapse of its lowest this many metres, m. */
 const LOWEST_M = 300;
 
@@ -18,7 +20,10 @@ const LOWEST_M = 300;
  * condenses (Stull, Practical Meteorology, eq. 4.4); never above the temperature. With too few levels the temperature
  * is the forecast's, and below its ground the dew point too. Both are null more than 1,000 m below that ground.
  */
-export function groundAir(hour: Hour, z: number): { readonly temp: number | null; readonly dew: number | null } {
+export function groundAir(
+  hour: GroundColumn,
+  z: number
+): { readonly temp: number | null; readonly dew: number | null } {
   const { ground, temp, dew, levels } = hour;
   if (ground - z > DEEPEST_M) return NO_AIR;
   const known = levels.flatMap(({ z: height, temp: warm }) =>
@@ -45,7 +50,7 @@ export function groundAir(hour: Hour, z: number): { readonly temp: number | null
   return { temp: warm, dew: moist === null ? null : Math.min(warm, moist) };
 }
 /** The lapse from the forecast's 2 m `temp` up its lowest 300 m, none to dry adiabatic, K/m; dry if it ends lower. */
-function lowest(hour: Hour, temp: number): number {
+function lowest(hour: GroundColumn, temp: number): number {
   const top = airAt(hour, hour.ground + LOWEST_M)?.temp;
   return top === undefined ? DRY : clamp((temp - top) / (LOWEST_M - 2), 0, DRY);
 }

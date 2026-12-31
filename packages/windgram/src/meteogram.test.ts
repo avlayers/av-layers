@@ -6,7 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { SCENARIOS } from '../../air/test/scenarios.ts';
 import { scenarioForecast } from '../../air/test/scenario.ts';
 import { REAL_DAYS } from '../../air/test/skies.ts';
-import { recorded } from '~tests/windgram-harness.ts';
+import { forecastOf, frameOf, point, recorded } from '~tests/windgram-harness.ts';
+import { fixtureProfileBuild } from '~tests/client-point-fixture.ts';
+import { groundAir } from '@av/air';
+import { createPointView } from './view.ts';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localDateKey } from './internal-meteo.ts';
 import { levelIndex, meteogramKeyMarkup, renderMeteogram, type MeteogramInput } from './meteogram.ts';
@@ -1073,5 +1076,48 @@ describe('Meteogram', () => {
       precipWindowH: undefined,
     };
     expect(barEdges(draw({ ...dryDay, hours: [...dryDay.hours, next03] }))).toHaveLength(0);
+  });
+
+  it("prints the air at the launch, as the Windgram does, and keeps the model's freezing level (#1994)", () => {
+    const { forecast } = recorded('wanaka'), base = fixtureProfileBuild({ frameHours: forecast.hours.map((_, i) => 10 + i) });
+    const pinned = { ...base, manifest: { ...base.manifest, model: forecast.model } } as PinnedBuild;
+    const frames = forecast.hours.map((hour, i) => frameOf(hour, pinned.manifest.frames[i]!)), tz = forecast.site.timeZone;
+    const { hours } = forecastOf(pinned, point, frames, { timeZone: tz }), date = localDateKey(hours[12]!.validAt, tz);
+    const view = createPointView(pinned, point, tz, Date.parse(hours[0]!.validAt))({
+      loaded: new Map(frames.map(frame => [frame.id, frame])), isSettled: () => true, loading: false, hours, units: 'metric', airspace: [],
+      launch: { name: 'Wanaka', altitude: forecast.hours[0]!.fineTerrainM! }, relief: null, above: false, bestDay: null, changes: new Map(), shown: [date, date],
+    });
+    const at = (siteM?: number) => renderMeteogram({
+      hours, axis: hours.map(h => h.validAt), days: [{ key: date, daylight: daylightForDate({ ...forecast, hours }, date, tz) }], timeZone: tz,
+      width: 600, height: 360, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'air', siteM,
+    });
+    const site = view.spot.alt, drawn = at(site), model = at();
+    const air = (validAt: string) => view.hourAt(view.timeOf(validAt))!;
+    const shown = hours.filter(h => drawn.hours.includes(h.validAt)), daytime = shown.filter(h => air(h.validAt).hour >= 9 && air(h.validAt).hour <= 18);
+    expect(daytime.length).toBeGreaterThan(8);
+    expect(site).toBeLessThan(daytime[0]!.modelTerrainM! - 400);
+    // Every hour, night too, reads as the Windgram's values line at the launch: temperature and dew point.
+    for (const hour of shown) {
+      const { temp, dew } = groundAir(air(hour.validAt), site);
+      const readout = drawn.readout(hour.validAt);
+      expect(readout, hour.validAt).toContain(`temperature ${Math.round(temp!)} °C at launch`);
+      expect(readout, hour.validAt).toContain(`dew point ${Math.round(dew!)} °C`);
+    }
+    // By day the mixed air below the model's ground warms the launch above the model's 2 m value.
+    for (const hour of daytime) expect(groundAir(air(hour.validAt), site).temp!, hour.validAt).toBeGreaterThan(hour.surface.temperatureC! + 2);
+    expect(model.readout(shown[0]!.validAt)).not.toContain('at launch');
+    // More than 1,000 m below the model's ground the air at launch is unknown: no temperature or dew point, and no curve.
+    const deep = at(shown[0]!.modelTerrainM! - 1100);
+    expect(deep.readout(shown[0]!.validAt)).not.toMatch(/temperature|dew point/);
+    expect(svg(deep).querySelector('.wg-mg-dew')).toBeNull();
+    // Without the model's ground the values stay the model's, and are not called the launch's.
+    const groundless = renderMeteogram({
+      hours: hours.map(h => ({ ...h, modelTerrainM: null })), axis: hours.map(h => h.validAt), days: [{ key: date, daylight: daylightForDate({ ...forecast, hours }, date, tz) }],
+      timeZone: tz, width: 600, height: 360, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'air', siteM: site,
+    });
+    expect(groundless.readout(shown[0]!.validAt)).toContain(`temperature ${Math.round(shown[0]!.surface.temperatureC!)} °C`);
+    expect(groundless.readout(shown[0]!.validAt)).not.toContain('at launch');
+    const freezing = (m: ReturnType<typeof at>) => svg(m).querySelector('.wg-mg-freezing-level')!.getAttribute('d');
+    expect(freezing(drawn)).toBe(freezing(model));
   });
 });
