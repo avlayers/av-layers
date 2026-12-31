@@ -4,7 +4,8 @@ import { launchPack, ROUTE_PACK, routePackBounds } from './ids';
 import { downloadPoints } from './points';
 import { heldFrames, MAX_EXTRA_POINTS, servedRuns } from './inventory';
 import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './download';
-import { createEstimator, POINT_FRAME_BYTES } from './estimate';
+import { createEstimator } from './estimate';
+import { pointFrameBytes } from './sizing';
 import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, storageFull, packBasemap, packHeld, packWhole, pointKey, readPacks, servedBuilds, sweepPackStore, type Pack, type PackBuild, type PackPoint, type PackStore, type RouteDays } from './store';
 import { PACK_CHANNEL } from './reply';
 import { VECTOR_TILEJSON_URL } from './sources';
@@ -263,7 +264,7 @@ export function createPacks(env: Environment): Packs {
       if (await hasPoint(db, run.buildId, point)) continue;
       const frames = await heldFrames(env.caches, env.api, run);
       if (!frames.length) return null;
-      bytes += frames.length * POINT_FRAME_BYTES;
+      bytes += frames.length * pointFrameBytes();
     }
     return bytes;
   }

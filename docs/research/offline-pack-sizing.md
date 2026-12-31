@@ -294,6 +294,10 @@ models; a 9-tile 150 km Alps corridor (1,206 launches) adds 6.61 MB.
 
 [#1717](https://github.com/avlayers/av-layers/pull/1717) has since compressed
 route packs, estimated them at `0.32`, and capped a run at 512 packs and 32 MiB.
+[#2005](https://github.com/avlayers/av-layers/issues/2005) adopted (a) 1 and 2 as written, in
+`packages/packs/src/sizing.ts`, which `pnpm pack:size` also reads.
+Re-measured on 31 December 2026 UTC, it put every area above its size, from +1.3%
+(Alps 150 km) to +56% (Caucasus 60 km).
 
 ### (a) Constants of the estimator
 
