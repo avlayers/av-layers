@@ -5,14 +5,17 @@ import { step, xy, type Pos } from '@av/pilot';
 import { buildOf, CYCLE, firstHours, HOUR, NO_STORAGE, NOW, PLACE } from '../../test/served.ts';
 import { until } from '../../test/until.ts';
 import { clockAt } from '../clock.ts';
-import { unserved, valueOf } from '../reading.ts';
+import { ready, unserved, valueOf } from '../reading.ts';
 import { sectionBetween } from './cut.ts';
 import { RequestCache } from './requests.ts';
 import { createRuns } from './runs/index.ts';
+import { runFrom } from './runs/run.ts';
 
 const fetchTransect = vi.fn();
+const sample = vi.fn(async () => ({ frames: [] }));
 vi.mock('@av/client/transect', () => ({ fetchTransect: (...how: unknown[]) => fetchTransect(...how) as unknown }));
 beforeEach(() => {
+  sample.mockClear();
   fetchTransect.mockReset().mockResolvedValue({ columns: [] });
 });
 
@@ -48,7 +51,8 @@ function sections(
         nominalDxMeters: metres[id]
       })),
     latest: latest ?? (async (id: string) => byModel.get(id)),
-    isWithdrawn: () => false
+    isWithdrawn: () => false,
+    sample
   } as unknown as ApiClient;
   const requests = new RequestCache();
   const runs = createRuns(api, requests, () => NOW, NO_STORAGE);
@@ -95,6 +99,8 @@ it('is from the next fine run where the finest one has no vertical wind', async 
     expect(fetchTransect).toHaveBeenCalled();
   });
   expect(fetchTransect.mock.calls.map(([, build]) => (build as PinnedBuild).manifest.buildId)).toEqual(['rrfs']);
+  /* the manifests decide */
+  expect(sample).not.toHaveBeenCalled();
 });
 it('is also from a run that ends with the finest one', async () => {
   const at = sections([NO_RISE, buildOf({ model: 'rrfs', id: 'short', cycle: CYCLE, hours: firstHours(48) })]);
@@ -110,6 +116,15 @@ it('is blank without vertical wind, and does not replace a model the pilot chose
     expect([alone(14), chosen(14)]).toEqual([unserved('wave'), unserved('wave')]);
   });
   expect(fetchTransect).not.toHaveBeenCalled();
+});
+it('does not replace a past run by a newer one', () => {
+  const runOf = (build: PinnedBuild) => runFrom(build, () => NOW);
+  const over = vi.fn(() => ready([runOf(RRFS)]));
+  const runs = { chain: () => ready([runOf(NO_RISE)]), over } as unknown as ReturnType<typeof createRuns>;
+  const options = { requests: new RequestCache(), runs, clockOf: () => clock, server: { baseUrl: '' } };
+  /* the past run ends before this hour */
+  const cut = sectionBetween(options, FROM, TO, CYCLE + 60 * HOUR, { model: 'rrfs', before: 1 });
+  expect([cut, over.mock.calls.length]).toEqual([unserved('wave'), 0]);
 });
 it('waits for a finer answer while another run is loading, and says when it did not load', async () => {
   const only = async (id: string): Promise<unknown> => (id === 'hrdps' ? NO_RISE : new Promise(() => {}));

@@ -100,12 +100,14 @@ function heightArt({ wide, y }: Paper): string {
 }
 const calmText = ({ wave: { columns }, wide, y }: Paper): string =>
   isCalm(columns) ? words('label', GUTTER + wide / 2, y(4500), 'No wave', { anchor: 'middle' }) : '';
+/** The name of a model on its plate. */
+const NAME = { size: 'xs' } as const;
 /** Heights with a wind, m. */
 const WINDS = [3000, 4000, 5000, 6000];
 /** North is up in their arrows, as on the page of the sky: only one of them blows exactly along the cut. */
 function windArt({ wave: { at, other }, wide, y }: Paper): string {
   /* the winds of one model do not explain the wave of another one */
-  if (other !== null) return words('label', GUTTER + wide - 6, 18, other, { size: 'xs', anchor: 'end' });
+  if (other !== null) return shapes.plate(GUTTER + wide - 6 - shapes.plateWidth(other, NAME), 20, other, NAME);
   /* far above any launch */
   return WINDS.map(z => {
     const wind = windNear(at, z);

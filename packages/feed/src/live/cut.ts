@@ -42,10 +42,13 @@ export function sectionBetween(options: CutOptions, from: Pos, to: Pos, ms: numb
   if (chain.state !== 'ready') return chain;
   if (distance(from, to) < SHORTEST_M) return unserved('wave');
   const clock = clockOf(place);
-  let at: RunAtMoment | undefined = runsWith(chain.value, ms, clock)[0];
-  if (!at || !showsWaves(at)) {
-    /* a model that the pilot chose is not replaced by another one */
-    if (at && at.run.model === choice.model) return unserved('wave');
+  const best = runsWith(chain.value, ms, clock);
+  /* a model or a past run that the pilot chose is not replaced by another one */
+  const isFixed = choice.before !== undefined || best[0]?.run.model === choice.model;
+  let at = (isFixed ? best.slice(0, 1) : best).find(showsWaves);
+  if (!at) {
+    if (isFixed) return unserved('wave');
+    /* those that end with the best one; asks the server where each of them has data */
     const all = runs.over(place);
     at = runsWith(valueOf(all) ?? [], ms, clock).find(showsWaves);
     if (!at) return lackOf(all) ?? unserved('wave');

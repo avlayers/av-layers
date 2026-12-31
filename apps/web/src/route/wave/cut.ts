@@ -1,5 +1,5 @@
 /** A cut through the air along the wind over the selected place of the route, at its hour, with its rotors and lens clouds. */
-import { blank, mapReading, type AirColumn, type Reading } from '@av/feed';
+import { blank, LOADING, mapReading, type AirColumn, type Reading } from '@av/feed';
 import { bearing, latLon, step, type Pos } from '@av/pilot';
 import { windAt, type Wind } from '@av/air';
 import { fullHour } from '../../core/clock.ts';
@@ -26,6 +26,7 @@ export function windNear(at: Pos, z: number): Wind | null {
 export function waveThrough(at: Pos): Reading<Wave> {
   const week = weekOf(latLon(at));
   if (week.state !== 'ready') return week;
+  if (hourAt(latLon(at), mapHour()) === undefined) return LOADING;
   const wind = windNear(at, STEER);
   if (!wind) return blank('outside');
   const start = step(at, wind.from, LENGTH / 2);
