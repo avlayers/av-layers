@@ -398,7 +398,8 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   // The Windgram's header and footer rows: time and Lift w* above, distance and ground temperature below.
   const headerX = left - 8;
   parts.push(heightAxisHeader(headerX, system), text(headerX, scale.bottom + 14, unit, 'text-anchor="end" class="wg-axis-unit"'),
-    text(headerX, scale.bottom + 28, `Gnd ${unitLabel('temperature', system)}`, 'text-anchor="end" class="wg-axis-unit"'));
+    // The route has no profile of the air, so its temperature stays the model's 2 m value, named so (squeezed to the gutter as `Peak net`).
+    `<text x="${fmt(headerX)}" y="${fmt(scale.bottom + 28)}" text-anchor="end" class="wg-axis-unit" textLength="44" lengthAdjust="spacingAndGlyphs">Model ${unitLabel('temperature', system)}<title>2 m above the model's ground</title></text>`);
   for (const slot of labelSlots(input, layout)) {
     const column = slot.column, lift = column?.pending ? '…' : column?.wStarMps == null ? '—' : compactLift(convertQuantity(column.wStarMps, 'lift', system)!, system);
     const temp = column?.pending ? '…' : column?.surfaceTempC == null ? '—' : `${Math.round(convertQuantity(column.surfaceTempC, 'temperature', system)!)}°`;

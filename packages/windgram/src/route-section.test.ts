@@ -87,6 +87,12 @@ describe('routeSectionSvg', () => {
     expect(svg).toContain('Lift w*');
   });
 
+  it('names whose ground the temperature row is at (#1994)', () => {
+    for (const [system, unit] of [['metric', '°C'], ['imperial', '°F']] as const) {
+      expect(routeSectionSvg(input([column(0), column(40_000)], { system }))).toContain(`>Model ${unit}<title>2 m above the model's ground</title></text>`);
+    }
+  });
+
   it('labels miles in imperial', () => {
     expect(routeSectionSvg(input([column(0), column(40_000)], { system: 'imperial' }))).toContain('mi of route');
   });
