@@ -7,7 +7,7 @@ const include = ['{packages,apps,scripts,tests}/**/*.test.{ts,tsx}'];
 const integration = [
   '{packages,apps,scripts,tests}/**/*.integration.test.ts'
 ];
-// v2 and its packages. Their failures do not stop a deploy (docs/swap.md).
+// v2 and its packages, run in CI via .github/workflows/web.yml.
 const web = [
   `{apps/web,packages/{${V2_PACKAGES.flat().join(',')}}}/**/*.test.{ts,tsx}`,
   'scripts/skies.test.ts'

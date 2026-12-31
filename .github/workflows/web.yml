@@ -1,12 +1,12 @@
 name: Web
-# Tests v2, then both web apps in one site before and after the swap. With v1 in front nothing waits for it (docs/swap.md).
+# Tests v2, then both web apps in one site before and after the swap.
 on:
-  pull_request:
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: web-${{ github.ref }}
+  group: web-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # The build that ships, as in ci.yml.
 env:

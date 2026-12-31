@@ -47,13 +47,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node --import tsx scripts/airspace-release.ts check --repo "$GITHUB_REPOSITORY"
+  web:
+    uses: ./.github/workflows/web.yml
   # Keep the existing required status. A failed or skipped matrix must fail this check.
   verify:
-    needs: foundation
+    needs: [foundation, web]
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - run: test "${{ needs.foundation.result }}" = success
+      - run: test "${{ needs.foundation.result }}" = success && test "${{ needs.web.result }}" = success
   smoke:
     needs: packs
     if: always()
