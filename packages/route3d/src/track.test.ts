@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MARGINAL_CLIMB_MPS } from '@av/contracts/units';
 import { WEATHER_DISPLAY } from '@av/contracts/weather';
-import { liftColorHexFor } from './badges.ts';
+import { liftColorHexFor, windLabel } from './badges.ts';
 import { dataKey, DEFAULT_ROUTE3D_THEME, type Route3DData, type Route3DSample } from './contract.ts';
 import { buildFlightTrack, elapsedForMetres, hasLightning, interpolateSample, interpolateTrackByTime, isWet, sampleWindAtAltitude, glideRatioOf, planClimbMps } from './track.ts';
 
@@ -146,7 +146,7 @@ const data = (samples: readonly Route3DSample[]): Route3DData => ({
   totalMetres: 1000,
   startMs: 0,
   endMs: 1,
-  format: { key: 'm', wind: String, top: String, windColour: () => '#fff' },
+  format: { key: 'm', wind: String, gust: String, top: String, windColour: () => '#fff' },
   turnpoints: [],
   samples,
   airspace: [],
@@ -200,12 +200,24 @@ describe('weather gates', () => {
   });
 });
 
+describe('windLabel', () => {
+  const format = { ...data([]).format, wind: (mps: number) => mps.toFixed(), gust: (mps: number) => Math.ceil(mps).toFixed() };
+
+  it('joins a gust that reads stronger to its wind', () => {
+    expect(windLabel(format, 25, 26.2)).toBe('25 G 27');
+    expect(windLabel(format, 25.4, 25)).toBe('25');
+    expect(windLabel(format, 24.6, 24.8)).toBe('25');
+    expect(windLabel(format, 25, null)).toBe('25');
+  });
+});
+
 describe('dataKey', () => {
   it('changes when forecast values arrive and holds for equal data', () => {
     const empty = dataKey(data([known, gap]));
     expect(dataKey(data([known, gap]))).toBe(empty);
     expect(dataKey(data([known, { ...gap, topM: 2100 }]))).not.toBe(empty);
     expect(dataKey(data([known, { ...gap, windAtAlt: () => [1, 1] }]))).not.toBe(empty);
+    expect(dataKey(data([known, { ...gap, groundWind: [1, 1] }]))).not.toBe(empty);
     expect(dataKey({ ...data([known, gap]), format: { ...data([]).format, key: 'ft' } })).not.toBe(empty);
     expect(dataKey({ ...data([known, gap]), theme: { ...THEME, basemap: 'topo' } })).not.toBe(empty);
   });

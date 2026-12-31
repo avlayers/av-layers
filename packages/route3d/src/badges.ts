@@ -1,6 +1,7 @@
 /** Climb colours (`@av/contracts/units`) and cached high-DPI 3D sprite badges. */
 import * as THREE from 'three';
 import { climbBandForNet, MARGINAL_CLIMB_MPS } from '@av/contracts/units';
+import type { Route3DFormat } from './contract.ts';
 
 export const TERRAIN_EXAG = 1.15;
 
@@ -45,27 +46,23 @@ function drawRoundedPill(
   ctx.stroke();
 }
 
-const windSpeedTextureCache = new Map<string, THREE.CanvasTexture>();
-const tolBadgeTextureCache = new Map<string, THREE.CanvasTexture>();
+const badgeTextures = new Map<string, THREE.CanvasTexture>();
 
-export function getWindSpeedTexture(label: string, strokeHex: string): THREE.CanvasTexture | null {
+/** A cached label in a pill, `h` px tall and as wide as `w`; null without a canvas. */
+function badgeTexture(label: string, strokeHex: string, w: number, h: number, pillW: number, fontPx: number): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
-  const key = `${label}|${strokeHex}`;
-  const existing = windSpeedTextureCache.get(key);
+  const key = `${label}|${strokeHex}|${h}`;
+  const existing = badgeTextures.get(key);
   if (existing) return existing;
 
-  const w = 128;
-  const h = 64;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  const pillW = Math.min(116, Math.max(66, label.length * 24 + 28));
-  drawRoundedPill(ctx, w, h, pillW, 44, strokeHex, 4, 'rgba(15, 23, 42, 0.84)');
-
-  ctx.font = '700 30px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  drawRoundedPill(ctx, w, h, pillW, fontPx + 15, strokeHex, 4, 'rgba(15, 23, 42, 0.84)');
+  ctx.font = `700 ${fontPx}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#ffffff';
@@ -75,49 +72,34 @@ export function getWindSpeedTexture(label: string, strokeHex: string): THREE.Can
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  windSpeedTextureCache.set(key, tex);
+  badgeTextures.set(key, tex);
   return tex;
+}
+
+/** A wind speed, with the gust where it reads stronger: `25 G 27`. */
+export function windLabel(format: Route3DFormat, mps: number, gustMps: number | null = null): string {
+  const wind = format.wind(mps);
+  const gust = gustMps !== null && gustMps > mps ? format.gust(gustMps) : wind;
+  return gust === wind ? wind : `${wind} G ${gust}`;
+}
+
+export const getWindSpeedTexture = (format: Route3DFormat, mps: number, gustMps?: number | null): THREE.CanvasTexture | null =>
+  getMarkTexture(windLabel(format, mps, gustMps), format.windColour(mps));
+
+/** A short label in the badge of the wind. */
+export function getMarkTexture(label: string, strokeHex: string): THREE.CanvasTexture | null {
+  const pillW = label.length > 3 ? label.length * 17 + 32 : Math.max(66, label.length * 24 + 28);
+  return badgeTexture(label, strokeHex, Math.max(128, pillW + 12), 64, pillW, 30);
 }
 
 /** Frees the badge pictures with the last 3D viewer. */
 export function disposeBadgeTextures(): void {
-  for (const cache of [windSpeedTextureCache, tolBadgeTextureCache]) {
-    for (const tex of cache.values()) tex.dispose();
-    cache.clear();
-  }
+  for (const tex of badgeTextures.values()) tex.dispose();
+  badgeTextures.clear();
 }
 
 export function getTolHeightTexture(label: string, strokeHex: string): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const key = `${label}|${strokeHex}`;
-  const existing = tolBadgeTextureCache.get(key);
-  if (existing) return existing;
-
-  const w = 192;
-  const h = 56;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
-  const pillW = Math.min(182, Math.max(108, label.length * 17 + 30));
-  drawRoundedPill(ctx, w, h, pillW, 40, strokeHex, 3.5, 'rgba(15, 23, 42, 0.82)');
-
-  ctx.font = '700 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText(label, w / 2, h / 2 + 1);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  tolBadgeTextureCache.set(key, tex);
-  return tex;
+  return badgeTexture(label, strokeHex, 192, 56, Math.min(182, Math.max(108, label.length * 17 + 30)), 24);
 }
 
 export interface WindBadgeEntry {
@@ -145,6 +127,24 @@ const TOL_BADGE_PX = 28;
 export function badgeWorldH(camera: THREE.PerspectiveCamera, dist: number, px: number): number {
   const viewportPx = (camera.userData['viewportPx'] as number | undefined) ?? 800;
   return (px * 2 * dist * Math.tan((camera.fov * Math.PI) / 360)) / viewportPx;
+}
+
+/** The material of a wind badge, whose depth is nearer than its place, so a slope beside it does not cut the label. */
+export function windBadgeMaterial(map: THREE.Texture | null = null): THREE.SpriteMaterial {
+  const mat = new THREE.SpriteMaterial({ map, transparent: true, depthTest: true, depthWrite: false, opacity: 0.92 });
+  mat.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <logdepthbuf_vertex>',
+      'gl_Position = projectionMatrix * vec4(mvPosition.xyz * 0.85, 1.0);\n#include <logdepthbuf_vertex>'
+    );
+  };
+  return mat;
+}
+
+/** Sizes a wind badge, `h` m tall in the world, to its label. */
+export function scaleWindBadge(sprite: THREE.Sprite, h: number): void {
+  const { width, height } = sprite.material.map!.image as HTMLCanvasElement;
+  sprite.scale.set((h * width) / height, h, 1);
 }
 
 const tmpSpriteWorld = new THREE.Vector3();
@@ -176,8 +176,7 @@ export function updateWindBadgesForCamera(
       continue;
     }
     e.sprite.visible = true;
-    const worldH = badgeWorldH(camera, dist, WIND_BADGE_PX);
-    e.sprite.scale.set(worldH * 2.0, worldH, 1);
+    scaleWindBadge(e.sprite, badgeWorldH(camera, dist, WIND_BADGE_PX));
     const fade = dist <= fadeStartM ? 1 : Math.max(0, 1 - (dist - fadeStartM) / (maxDistM - fadeStartM));
     e.mat.opacity = 0.92 * fade;
   }

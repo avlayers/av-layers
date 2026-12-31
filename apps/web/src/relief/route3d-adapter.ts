@@ -122,6 +122,8 @@ function sampleFromStretch(st: Stretch, fallbackGround: number): Route3DSample {
     groundM,
     speedMps: st.speed,
     windAtAlt: windAtOf(hr),
+    groundWind: hr && hr.u !== null && hr.v !== null ? [hr.u, hr.v] : null,
+    gustMps: hr?.gust ?? null,
     altM: st.heights ? meanHeight(st.heights) : Math.max(groundM + 120, st.top ?? groundM + 400),
     ...liftOf(air, hr, st.top ?? null),
     windU: wind?.[0] ?? null,
@@ -300,6 +302,7 @@ export function v2Format(): Route3DFormat {
   return {
     key: `${fmt.units.wind}|${fmt.units.height}|${above}|${scale.steps.join(',')}`,
     wind: fmt.wind,
+    gust: fmt.gust,
     top: (topM, groundM) => (above ? `${signed(topM - groundM, fmt.height)} ${fmt.units.height}` : fmt.altitude(topM)),
     windColour: mps => scale.colors[Math.max(0, stepOf(scale, mps) - 1)]!
   };

@@ -6,7 +6,9 @@ import {
   getWindSpeedTexture,
   overlayColor,
   TERRAIN_EXAG,
+  scaleWindBadge,
   updateWindBadgesForCamera,
+  windBadgeMaterial,
   WIND_BADGE_PX,
   type WindBadgeEntry
 } from './badges.ts';
@@ -307,25 +309,13 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
 
         const badge = badgeBySeed.get(s);
         if (badge) {
-          if (spd >= 1.2) {
-            const tex = getWindSpeedTexture(format.wind(spd), format.windColour(spd));
-            if (tex) {
-              if (badge.mat.map !== tex) {
-                badge.mat.map = tex;
-                badge.mat.needsUpdate = true;
-              }
-              const midK = SEGS >> 1;
-              badge.x = ptX[midK]!;
-              badge.y = ptY[midK]! + 26;
-              badge.z = ptZ[midK]!;
-              badge.sprite.position.set(badge.x, badge.y, badge.z);
-              badge.active = true;
-            } else {
-              badge.active = false;
-            }
-          } else {
-            badge.active = false;
-          }
+          badge.mat.map = spd >= 1.2 ? getWindSpeedTexture(format, spd) : null;
+          badge.active = badge.mat.map !== null;
+          const midK = SEGS >> 1;
+          badge.x = ptX[midK]!;
+          badge.y = ptY[midK]! + 26;
+          badge.z = ptZ[midK]!;
+          badge.sprite.position.set(badge.x, badge.y, badge.z);
         }
 
         const vb = s * VPS;
@@ -427,8 +417,7 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
         }
         placedLen++;
         b.sprite.visible = true;
-        const worldH = badgeWorldH(camera, dist, WIND_BADGE_PX);
-        b.sprite.scale.set(worldH * 2.0, worldH, 1);
+        scaleWindBadge(b.sprite, badgeWorldH(camera, dist, WIND_BADGE_PX));
         const fade = dist <= fadeStartM ? 1 : Math.max(0, 1 - (dist - fadeStartM) / (maxDistM - fadeStartM));
         b.mat.opacity = 0.84 * fade;
       }
@@ -543,13 +532,15 @@ export function buildRouteWindArrows(
 
     let levelIdx = 0;
     for (let z = footM + 140; z <= ceilingM; z += stepM) {
-      const wind = sampleWindAtAltitude(s, z);
+      // The lowest arrow is the wind and gust at the ground.
+      const ground = levelIdx === 0 ? s.groundWind : null;
+      const wind = ground ?? sampleWindAtAltitude(s, z);
       const p = toLocal(s.lat, s.lon, z);
       const placed = wind && pushWindArrowQuads(arrowPos, arrowCol, p.x, p.y, p.z, wind[0], wind[1], 1.0, format.windColour);
       if (placed) {
-        const tex = getWindSpeedTexture(format.wind(placed.spdMps), format.windColour(placed.spdMps));
+        const tex = getWindSpeedTexture(format, placed.spdMps, ground ? s.gustMps : null);
         if (tex) {
-          const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true, depthWrite: false, opacity: 0.92 });
+          const mat = windBadgeMaterial(tex);
           const sprite = new THREE.Sprite(mat);
           sprite.position.set(placed.midX, placed.midY, placed.midZ);
           sprite.renderOrder = 10;

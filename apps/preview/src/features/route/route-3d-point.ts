@@ -16,7 +16,7 @@ import { condition } from '@av/client/route/reading';
 import { distanceM, EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
 import type { AirspaceLimit } from '@av/contracts/airspace';
 import type { LayerId } from '@av/contracts/layers';
-import { displayedWindSpeed, KNOTS_PER_MPS, pilotCeiling, windBarbSpeedColor } from '@av/contracts/units';
+import { displayedGustSpeed, displayedWindSpeed, KNOTS_PER_MPS, pilotCeiling, windBarbSpeedColor } from '@av/contracts/units';
 import { WEATHER_DISPLAY } from '@av/contracts/weather';
 import { isDark } from '@av/pilot';
 import {
@@ -92,6 +92,7 @@ export function v1Format(units: DisplayUnits, reference: AltitudeReference): Rou
   return {
     key: `${JSON.stringify(units)}|${reference}`,
     wind: mps => String(displayedWindSpeed(mps, units) ?? ''),
+    gust: mps => String(displayedGustSpeed(mps, units) ?? ''),
     top: (topM, groundM) => (reference === 'agl' ? `+${formatAltitude(Math.max(0, topM - groundM), units)}` : formatAltitude(topM, units)),
     windColour: mps => windBarbSpeedColor(mps * KNOTS_PER_MPS)
   };
