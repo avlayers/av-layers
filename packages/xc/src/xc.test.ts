@@ -3766,6 +3766,81 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const launchFlagged = suggestXcRoutes({ ...highLat, airspace: launchOnlyDanger }, { lat: lat0, lon: lon0, groundM: 700 }, { mode: 'open' });
     expect(launchFlagged.routes).toHaveLength(1);
     expect(launchFlagged.routes[0]!.dangerAirspace).toBe(true);
+
+    // 6. Open-goal landing `danger` (0–1000 ft AGL around goal) flags `dangerAirspace: true`; 5 km past goal or on a closed turnpoint does not (#1935)
+    const oLoc = locateLatticePoint(highLat, lat0, lon0);
+    const oRow = (oLoc.cell / highLat.columns) | 0, oCol = oLoc.cell % highLat.columns;
+    const goalCol = Math.min(highLat.columns - 2, oCol + 4), goalCell = oRow * highLat.columns + goalCol;
+    const gLat = highLat.lats[goalCell]!, gLon = highLat.lons[goalCell]!;
+    const goalVerts = [
+      { tp: { lat: lat0, lon: lon0 }, fx: oLoc.fx, fy: oLoc.fy, clipped: false, distM: 0, azDeg: 0, score: 0 },
+      { tp: { lat: gLat, lon: gLon }, fx: goalCol, fy: oRow, clipped: false, distM: distanceM({ lat: lat0, lon: lon0 }, { lat: gLat, lon: gLon }), azDeg: 90, score: 1 }
+    ];
+    const goalGraph = { vertices: goalVerts, ...linkVertices(goalVerts, 'auto') };
+    const dayFrames = highLat.frames.map((_, i) => i);
+    const goalDanger = buildIndex([
+      { k: 'danger', c: 'G', n: 'GOAL RANGE', f: '0 ft GND', t: '1000 ft GND', s: gLat - 0.01, nLat: gLat + 0.01, w: gLon - 0.01, e: gLon + 0.01 }
+    ], 45.5, 47.5, 6.5, 9.5);
+    expect(goalDanger.touchesDanger!(gLat, gLon, 700, 700, 2800)).toBe(true);
+    expect(goalDanger.touchesDanger!(gLat, gLon, 700, 1500, 2800)).toBe(false);
+    const goalEv = createChainEvaluator({ ...highLat, airspace: goalDanger }, XC_POLAR_PRESETS['pg-sport'], goalGraph, oLoc.cell, 700, dayFrames);
+    const openAtGoal = goalEv.evalChain([0, 1], 0, 'open')!;
+    expect(openAtGoal).not.toBeNull();
+    expect(openAtGoal.dangerAirspace).toBe(true);
+    expect(goalEv.dangerShare(openAtGoal)).toBeGreaterThan(0);
+
+    // Closed O&R turning over the same low zone without landing there stays clear and does not call point touchesDanger at goal
+    let pointDangerCalls = 0;
+    const spiedGoalDanger: XcAirspaceIndex = {
+      ...goalDanger,
+      touchesDanger(lat, lon, g, altLo, altHi) {
+        pointDangerCalls++;
+        return goalDanger.touchesDanger!(lat, lon, g, altLo, altHi);
+      }
+    };
+    const closedEv = createChainEvaluator({ ...highLat, airspace: spiedGoalDanger }, XC_POLAR_PRESETS['pg-sport'], goalGraph, oLoc.cell, 700, dayFrames);
+    const closedOar = closedEv.evalChain([0, 1, 0], 0, 'oar')!;
+    expect(closedOar).not.toBeNull();
+    expect(closedOar.dangerAirspace).toBeUndefined();
+    expect(pointDangerCalls).toBe(1); // launch only
+
+    // Same zone 5 km past the goal does not flag the open task
+    const pastLon = gLon + 5000 / (111_320 * Math.cos((gLat * Math.PI) / 180));
+    const pastGoalDanger = buildIndex([
+      { k: 'danger', c: 'G', n: 'PAST GOAL', f: '0 ft GND', t: '1000 ft GND', s: gLat - 0.01, nLat: gLat + 0.01, w: pastLon - 0.01, e: pastLon + 0.01 }
+    ], 45.5, 47.5, 6.5, 9.5);
+    const pastEv = createChainEvaluator({ ...highLat, airspace: pastGoalDanger }, XC_POLAR_PRESETS['pg-sport'], goalGraph, oLoc.cell, 700, dayFrames);
+    const openPastGoal = pastEv.evalChain([0, 1], 0, 'open')!;
+    expect(openPastGoal).not.toBeNull();
+    expect(openPastGoal.dangerAirspace).toBeUndefined();
+    expect(pastEv.dangerShare(openPastGoal)).toBe(0);
+
+    // End-to-end suggestXcRoutes open task: low danger around the east corridor goal flags dangerAirspace; 5 km past it does not
+    const eastCorr = makeSyntheticLattice({ columns: 15, rows: 5, lat0, lon0, windU: 0, windV: 0, climbMps: 2.2, ceilingM: 2800 });
+    eastCorr.groundM.fill(700);
+    eastCorr.crestM.fill(900);
+    const eLoc = locateLatticePoint(eastCorr, lat0, lon0);
+    const eRow = (eLoc.cell / eastCorr.columns) | 0, eCol = eLoc.cell % eastCorr.columns;
+    for (let r = 0; r < eastCorr.rows; r++) {
+      for (let c = 0; c < eastCorr.columns; c++) {
+        if (r !== eRow || c < eCol) { eastCorr.covered[r * eastCorr.columns + c] = 0; eastCorr.land[r * eastCorr.columns + c] = 0; }
+      }
+    }
+    const clearOpen = suggestXcRoutes(eastCorr, { lat: lat0, lon: lon0, groundM: 700 }, { mode: 'open' });
+    const openGoal = clearOpen.routes[0]!.turnpoints.at(-1)!;
+    const lowEastDanger = buildIndex([
+      { k: 'danger', c: 'G', n: 'EAST LANDING', f: '0 ft GND', t: '1000 ft GND', s: openGoal.lat - 0.05, nLat: openGoal.lat + 0.05, w: lon0 + 0.03, e: openGoal.lon + 0.02 }
+    ], 46.0, 47.0, lon0 - 0.5, openGoal.lon + 0.5);
+    const flaggedOpen = suggestXcRoutes({ ...eastCorr, airspace: lowEastDanger }, { lat: lat0, lon: lon0, groundM: 700 }, { mode: 'open' });
+    expect(flaggedOpen.routes).toHaveLength(1);
+    expect(flaggedOpen.routes[0]!.dangerAirspace).toBe(true);
+    const farPastLon = openGoal.lon + 5000 / (111_320 * Math.cos((openGoal.lat * Math.PI) / 180));
+    const beyondEastDanger = buildIndex([
+      { k: 'danger', c: 'G', n: 'BEYOND GOAL', f: '0 ft GND', t: '1000 ft GND', s: openGoal.lat - 0.05, nLat: openGoal.lat + 0.05, w: farPastLon - 0.01, e: farPastLon + 0.05 }
+    ], 46.0, 47.0, lon0 - 0.5, farPastLon + 0.5);
+    const clearBeyondOpen = suggestXcRoutes({ ...eastCorr, airspace: beyondEastDanger }, { lat: lat0, lon: lon0, groundM: 700 }, { mode: 'open' });
+    expect(clearBeyondOpen.routes).toHaveLength(1);
+    expect(clearBeyondOpen.routes[0]!.dangerAirspace).toBeUndefined();
   });
 
   it('rejects legs grazing hard-blocked nogo/ctl corners between sample points while keeping notice carve-outs valid (#1596)', () => {
