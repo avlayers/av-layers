@@ -507,6 +507,26 @@ it('keeps a diagonal ridge one cell wide as one line where the tracer joins its 
   expect(hours.find(item => item.local_time === '14:00')!.lines).toEqual([expect.objectContaining({ axis: 'SE-NW' })]);
 });
 
+it('names a ridge that ends inside the box by the way it runs, its ends at its two tips', async () => {
+  // A N-S ridge from beyond the box's north edge to the place: the tracer draws one U-shaped outline whose two ends sit side by side
+  // on the north edge. A cross of two ridges is one line: its axis follows the longer arm.
+  const { x: centre, y: middle } = cellOf(place.lat, place.lon), read = async (on: (x: number, y: number) => boolean) => {
+    const answer = await areaForecast(api(build(), { convergence: (x, y, h) => ({ mps: h === 12 && on(x, y) ? 3 : 0 }) }).client,
+      ask({ radius_km: 30, parts: ['convergence'], detail: 'hours' }), options());
+    if (answer.kind !== 'ok') throw new Error(answer.kind);
+    return (answer.convergence as { hours: { local_time: string; lines: { axis: string; ends: number[][] }[] }[] }).hours.find(item => item.local_time === '14:00')!.lines;
+  };
+  const [ridge, ...rest] = await read((x, y) => Math.abs(x - centre) <= 1 && y <= middle);
+  expect(rest).toEqual([]);
+  expect(ridge).toMatchObject({ axis: 'N-S' });
+  const [north, south] = [...ridge!.ends].sort((a, b) => b[0]! - a[0]!);
+  expect(north![0]! - south![0]!).toBeGreaterThan(0.25);
+  expect(south![0]).toBeCloseTo(place.lat, 1);
+  for (const end of ridge!.ends) expect(end[1]).toBeCloseTo(place.lon, 1);
+  const cross = await read((x, y) => (Math.abs(x - centre) <= 1 && Math.abs(y - middle) <= 60) || (Math.abs(y - middle) <= 1 && Math.abs(x - centre - 6) <= 12));
+  expect(cross).toEqual([expect.objectContaining({ axis: 'N-S' })]);
+});
+
 it('traces a convergence line through the circle and reads no-lift cells as not evaluated', async () => {
   const line = cellOf(place.lat, place.lon + 0.1);
   const weather: Weather = { convergence: (x, y, h) => Math.abs(x - line.x) <= 1 && h === 12 ? { mps: 3 } : { mps: 0, status: x < line.x - 20 ? STATUS_NO_LIFT : STATUS_VALID } };
