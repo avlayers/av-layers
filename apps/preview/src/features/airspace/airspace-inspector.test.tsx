@@ -140,6 +140,7 @@ describe('AirspaceInspector component', () => {
       rects[1]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await flush();
       expect(pressed(shelves())).toEqual([false, true, false]);
+      expect(shelves().map(rect => rect.getAttribute('opacity'))).toEqual(['0.22', null, '0.22']);
       expect(status()).toBe(formatShelfStrip(SHELVES[1]!, 'metric'));
       // A re-render with a new onClose closure keeps focus on the shelf.
       rects[1]!.focus();
@@ -149,6 +150,7 @@ describe('AirspaceInspector component', () => {
       rects[1]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await flush();
       expect(status()).toBe(idle);
+      expect(shelves().every(rect => !rect.hasAttribute('opacity'))).toBe(true);
 
       // Another scale reads neither the ground nor the slice again.
       const reads = [loadGround.mock.calls.length, loadSlice.mock.calls.length];
@@ -195,7 +197,8 @@ describe('AirspaceInspector component', () => {
     const pending = () => {
       expect(status()).toBe('Loading…');
       expect(host.querySelector('.as-svg[data-loading]')).not.toBeNull();
-      expect(host.querySelector('.airspace-terrain, .as-ring path, .airspace-shelf')).toBeNull();
+      expect(host.querySelector('.airspace-terrain, .as-ring path')).toBeNull();
+      expect(shelves()).toHaveLength(0);
     };
     await waitFor(() => expect(loadGround).toHaveBeenCalledTimes(2));
     pending();
