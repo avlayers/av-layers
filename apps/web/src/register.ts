@@ -1,4 +1,5 @@
 /** The parts that load on first use, each from its own bundle. */
+import { loadWithRetry } from '@av/feed';
 import { defineLazy, defineRest } from '@av/state';
 import type { MorePage } from './pages/more/index.ts';
 import { registerRelief } from './parts/doors.tsx';
@@ -49,6 +50,9 @@ defineLazy(['units', 'words'], settings);
 defineLazy(['guide'], guide);
 defineRest(() => Promise.all([fillAll(), relief()]));
 
+/** The shortcuts. A failed load is tried again, and stays missing for the reload at the next online event. */
+export const listenKeysLater = (root: HTMLElement): Promise<void> =>
+  loadWithRetry(async () => (await import('./shell/keys.ts')).listenKeys).then(listenKeys => listenKeys(root));
 /** Loads one after the other while the app is idle, so they open at once and work offline. */
 export async function warmUp(): Promise<void> {
   await fillAll();
