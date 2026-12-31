@@ -3,15 +3,17 @@ import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
 import type { WindColumn, WindLevel, WindVector } from '@av/records/wind';
 import type { NormalizedFrame } from './inputs.js';
 
+type SlotField = { values: Float32Array; missing: Uint8Array } | undefined;
+const slotValue = (field: SlotField, slot: number): number | null =>
+  field && !field.missing[slot] && Number.isFinite(field.values[slot]) ? field.values[slot] : null;
+const windPair = (u: number | null, v: number | null): WindVector | null => u === null || v === null ? null : { u, v };
+
 /** The wind column of one frame slot, with the 10 m wind placed below the first level above ground. */
 export function normalizedWindColumn(frame: NormalizedFrame, slot: number): WindColumn {
   if (!Number.isSafeInteger(slot) || slot < 0 || slot >= frame.activeIndices.length) throw new RangeError('Invalid frame slot');
-  const read = (field: { values: Float32Array; missing: Uint8Array } | undefined): number | null =>
-    field && !field.missing[slot] && Number.isFinite(field.values[slot]) ? field.values[slot] : null;
-  const pair = (u: number | null, v: number | null): WindVector | null => u === null || v === null ? null : { u, v };
   const terrain = frame.missing.terrain[slot] ? NaN : frame.terrainM[slot];
   const groundPressure = frame.missing.surfacePressure[slot] ? NaN : frame.surfacePressurePa[slot];
-  const surface = pair(read(frame.auxSurface?.u10mMps), read(frame.auxSurface?.v10mMps));
+  const surface = windPair(slotValue(frame.auxSurface?.u10mMps, slot), slotValue(frame.auxSurface?.v10mMps, slot));
   const groundValid = Number.isFinite(terrain) && Number.isFinite(groundPressure) && groundPressure > 0;
   const surfaceHeight = Math.fround(terrain + SURFACE_WIND_AGL_M);
   let canAnchor = groundValid && surface !== null && surfaceHeight > terrain;
@@ -22,7 +24,7 @@ export function normalizedWindColumn(frame: NormalizedFrame, slot: number): Wind
     const rawHeight = frame.missing.hgt[i][slot] ? NaN : frame.hgtM[i][slot];
     const height = Math.fround(rawHeight);
     const pressure = frame.pressurePa ? (frame.missing.pressure![i][slot] ? NaN : frame.pressurePa[i][slot]) : frame.pressureLevelsHpa![i] * THERMODYNAMIC_CONSTANTS.pascalsPerHectopascal;
-    const wind = pair(read(frame.auxLevels?.uWindMps?.[i]), read(frame.auxLevels?.vWindMps?.[i]));
+    const wind = windPair(slotValue(frame.auxLevels?.uWindMps?.[i], slot), slotValue(frame.auxLevels?.vWindMps?.[i], slot));
     const monotonic = Number.isFinite(height) && height > terrain && height > previousHeight;
     const level = groundValid && Number.isFinite(pressure) && pressure > 0 && pressure < groundPressure && monotonic && wind ? { height, wind } : null;
     if (level) previousHeight = height;

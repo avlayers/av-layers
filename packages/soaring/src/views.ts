@@ -51,11 +51,12 @@ export function usableLiftTopM(input: SoaringViewInput, sinkRateMps: number, clo
   return Math.min(terrainM + usable, cap);
 }
 
+const belowTop = (top: number | null | undefined, height: number | null | undefined): number | null => finite(top) && finite(height) ? top - height : null;
+
 /** Cloud flags need only local updraft evaluation; whole-grid callers avoid ceiling solves. */
 export function deriveCloudRegime(input: SoaringViewInput) {
   const { terrainM, thermalTopM, thermalVelocityMps: w, effectiveCloudLimitM: cap } = input;
-  const difference = (height: number | null | undefined) => finite(thermalTopM) && finite(height) ? thermalTopM - height : null;
-  const cuPotentialM = difference(input.surfaceLclM), odPotentialM = difference(input.mixedLayerLclM);
+  const cuPotentialM = belowTop(thermalTopM, input.surfaceLclM), odPotentialM = belowTop(thermalTopM, input.mixedLayerLclM);
   let cloudCapped: boolean | null = null;
   const sink = NATIVE_DIAGNOSTIC_PARAMETERS.cloudCapSinkRateMps;
   if (finite(terrainM) && finite(thermalTopM) && thermalTopM > terrainM && finite(w) && w > 0 && w * LENSCHOW_F_MAX >= sink && finite(cap)) {
