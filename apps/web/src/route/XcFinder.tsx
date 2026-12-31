@@ -114,6 +114,7 @@ function applyTask(estimate: XcEstimate, task: XcTask): void {
     along: null,
     selected: null,
     drawing: false,
+    given: false,
     own,
     speed: clamp(task.averageSpeedMps, ...ROUTE_SPEEDS),
     overGround: true,

@@ -60,6 +60,14 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     expect(S.route.points).toHaveLength(1);
   });
 
+  it('starts a new search with a tap beside the task picked from a chosen start', async () => {
+    resize(DESKTOP);
+    await open('open:elfer', 'route', 'route-xc:open');
+    expect(S.route.points.length).toBeGreaterThan(1);
+    await go(`tap:${xy(47.15, 11.35).join()}`);
+    expect(S.route.points).toHaveLength(1);
+  });
+
   it('goes back to the route below a place with the Route button, and starts at a place that still loads', async () => {
     for (const size of [PHONE, DESKTOP]) {
       resize(size);
