@@ -1,4 +1,4 @@
-/** Ridge lift from the shared slope and shelter rules, with v2 speed limits. Method and validation: docs/research/ridge-lift.md. */
+/** Ridge lift from the shared slope, shelter and wind rules. Method and validation: docs/research/ridge-lift.md. */
 import { UPPER_WIND_AGL_M } from '@av/soaring/parameters';
 import { STABLE_MASK, STABLE_NONE, STABLE_SHIFT, STABLE_STRONG, STABLE_UNKNOWN } from '@av/contracts/wind-data';
 import { daylightInBox, isDark, latLon, metresPerUnit, type Box } from '@av/pilot';
@@ -10,7 +10,6 @@ import {
   LEE_MAX_M,
   LEE_MIN_MPS,
   RELIEF_MIN_M,
-  RIDGE_V2_LIMITS_MPS,
   RIDGE_WIND_SHARE,
   RIX_K,
   STABLE_MAX_MPS
@@ -59,9 +58,9 @@ export function climbAt(
   if (!face) return undefined;
   if (face === 'flat') return 0;
   const speed = Math.hypot(...wind);
-  if (face.relief < RELIEF_MIN_M || speed >= RIDGE_V2_LIMITS_MPS.wind) return 0;
+  if (face.relief < RELIEF_MIN_M || speed >= RIDGE.windLimitMps) return 0;
   if (gust === null) return undefined;
-  if (gust >= RIDGE_V2_LIMITS_MPS.gust || speed <= STABLE_MAX_MPS[stability ?? STABLE_NONE]!) return 0;
+  if (gust >= RIDGE.gustLimitMps || speed <= STABLE_MAX_MPS[stability ?? STABLE_NONE]!) return 0;
   const own = updraft(face, wind);
   /* the mean is less than twice as much */
   if (2 * own <= RIDGE.sink) return 0;

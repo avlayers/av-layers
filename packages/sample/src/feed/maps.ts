@@ -5,6 +5,7 @@ import {
   lackOf,
   mapReading,
   ready,
+  RIDGE,
   SURFACE_M,
   unserved,
   type Choice,
@@ -73,10 +74,36 @@ function gridded<T>(size: number, value: (x: number, y: number) => T): Place<T> 
     return made;
   };
 }
-function fieldOf(id: FieldId, from: Weather, t: number): Omit<Field, 'from'> {
+function windAt(height: WindHeight, from: Weather, t: number): WindField['at'] {
+  return gridded(FINE, (x, y) => {
+    const z = heightOf(from, height, x, y, t);
+    if (z < from.ground(x, y) - 30) return null;
+    const [east, south] = from.wind(x, y, z, t);
+    return [east / KMH, -south / KMH] as const;
+  });
+}
+function fieldAt(id: FieldId, from: Weather, t: number): Place<number> {
   const size = SLOPES.has(id) ? FINE : COARSE;
   const cells = gridded(size, (x, y) => VALUES[id](from, x, y, t));
-  const at = smoothed(cells, size);
+  return smoothed(cells, size);
+}
+function fieldOf(id: FieldId, from: Weather, t: number): Omit<Field, 'from'> {
+  const at = fieldAt(id, from, t);
+  if (id === 'ridge') {
+    // Use the wind and gust at the map point. Smoothing after the cutoff leaks lift from adjacent cells.
+    const wind = windAt({ kind: 'ground', metres: RIDGE.above }, from, t);
+    const gust = fieldAt('gust', from, t);
+    return {
+      at(x, y) {
+        const flow = wind(x, y);
+        if (!flow) return null;
+        if (Math.hypot(...flow) >= RIDGE.windLimitMps) return 0;
+        const peak = gust(x, y);
+        if (peak === null) return null;
+        return peak >= RIDGE.gustLimitMps ? 0 : at(x, y);
+      }
+    };
+  }
   if (!HEIGHTS.has(id)) return { at, strongest: STRONGEST[id] };
   return {
     at(x, y) {
@@ -124,12 +151,7 @@ export function createMaps(outside: Outside, runs: Runs, weather: (version: Vers
       const key = keyOf(`${height.kind} ${'metres' in height ? height.metres : ''}`, slot, choice);
       return mapReading(over(t, choice), from =>
         winds.of(key, () => ({
-          at: gridded(FINE, (x, y) => {
-            const z = heightOf(from, height, x, y, slot);
-            if (z < from.ground(x, y) - 30) return null;
-            const [east, south] = from.wind(x, y, z, slot);
-            return [east / KMH, -south / KMH] as const;
-          }),
+          at: windAt(height, from, slot),
           from: runs.on(dayOf(t), choice)!
         }))
       );
