@@ -157,6 +157,10 @@ it('is blank after the end of the runs, and reports a place that the model exclu
   /* until a later run that may have the hour has loaded, or failed */
   for (const later of [LOADING, blank('failed')])
     expect(start({ run: { ...RUN, build: short }, later }).read(LATER, PLACE)).toEqual([later]);
+  /* an hour of the finest run does not wait for them */
+  const finest = start({ later: LOADING });
+  await finest.loaded(NOON, PLACE);
+  expect(lackOf(finest.read(NOON, PLACE)[0]!)).toBeNull();
   isOutside = true;
   const { read, runs } = start();
   expect(read(LATER, PLACE).map(lackOf)).toEqual([{ state: 'loading' }]);
