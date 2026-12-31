@@ -3,7 +3,7 @@ import { DEFAULT_PRODUCT, PRODUCTS, getProduct, mapFrameCount } from '@av/contra
 import { type ProductDefinition, type ManifestV5 } from '@av/contracts';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { assertUsefulHorizon } from '../apps/batch/src/publication.js';
-import { monitor, monitorMcp } from './monitor-health.js';
+import { monitor, monitorMcp, summarizeHealth } from './monitor-health.js';
 import * as serving from './smoke-api.js';
 
 const HOUR = 3600000;
@@ -159,4 +159,27 @@ it('monitors MCP via /healthz and point, reporting a spent allowance as a findin
     retries: 0
   });
   expect(timedOut).toMatchObject({ healthy: false, findings: ['timeout: no result in 5 min'] });
+});
+
+it('separates stale-model findings from serving failures', () => {
+  expect(summarizeHealth([
+    { model: 'gfs', findings: [] },
+    { model: 'mcp', findings: [] }
+  ])).toEqual({ servingFailed: false, staleModels: [] });
+
+  expect(summarizeHealth([
+    { model: 'icon-eu', findings: ['upstream-lag: source cycle exceeds the admitted age'] },
+    { model: 'gfs', findings: ['expired-publication: retained build expired'] },
+    { model: 'mcp', findings: [] }
+  ])).toEqual({ servingFailed: false, staleModels: ['gfs', 'icon-eu'] });
+
+  expect(summarizeHealth([
+    { model: 'gfs', findings: ['serving-integrity: 503'] },
+    { model: 'mcp', findings: [] }
+  ])).toEqual({ servingFailed: true, staleModels: [] });
+
+  expect(summarizeHealth([
+    { model: 'gfs', findings: ['upstream-lag: late', 'serving-integrity: corrupt'] },
+    { model: 'mcp', findings: ['allowance-spent: empty'] }
+  ])).toEqual({ servingFailed: true, staleModels: ['gfs'] });
 });

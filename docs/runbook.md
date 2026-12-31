@@ -4,6 +4,9 @@ What to do when production breaks. [Operations](operations.md) has the details.
 
 ## The app is broken after a deploy
 
+Between deploys, `health.yml` opens `fix(api-ops): production check failing` when `/` or `/v2/`
+fails to start, cannot read the API, or draws no time bar, or when API serving probes fail.
+
 The summary of the deploy run names the Worker and Pages versions `before` and `after` it.
 
 1. If the app can't wait, or the live API is down, open Cloudflare
@@ -50,6 +53,9 @@ A device that is offline keeps its packs until it reaches the switch. Deploy `{"
 once the fault is fixed.
 
 ## A model is stale or missing
+
+In production, `health.yml` tracks stale enrolled models in `fix(api-ops): forecast model stale`
+and closes it on the next full green run.
 
 1. Find the run and its error ([receipts](operations.md#check-a-failure)):
 

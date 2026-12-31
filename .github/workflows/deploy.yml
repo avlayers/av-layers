@@ -81,6 +81,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      contents: read
       issues: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -93,31 +94,23 @@ jobs:
       ACTOR: ${{ github.actor }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Open, update or close the deploy issues
         run: |
-          issues=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" || echo '[]')
-          # track <title> <fault: message, or empty> <cleared: true when this run proves the fault gone>
-          track() {
-            open=$(TITLE="$1" jq -r '[.[] | select(.title == env.TITLE and .pull_request == null)][0].number // empty' <<<"$issues" || true)
-            if [ -n "$2" ]; then
-              if [ -n "$open" ]; then
-                gh api "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="$2" --silent
-              else
-                number=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$1" -f body="$2. Closes on the next deploy that proves it fixed." --jq .number)
-                gh api "repos/$GITHUB_REPOSITORY/issues/$number/assignees" -f "assignees[]=$ACTOR" --silent || true
-              fi
-            elif [ "$3" = true ] && [ -n "$open" ]; then
-              gh api "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="Deployed \`$GITHUB_SHA\`: $RUN_URL" --silent
-              gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$open" -f state=closed -f state_reason=completed --silent
-            fi
-          }
+          OPEN_ISSUES=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" || echo '[]')
+          export OPEN_ISSUES
+          closed="Deployed \`$GITHUB_SHA\`: $RUN_URL"
+          note='Closes on the next deploy that proves it fixed.'
           failed=; [ "$FAILED" = true ] && failed="Deploy of \`$GITHUB_SHA\` failed or was stopped: $RUN_URL"
           stale=; [ "$SUCCEEDED" = true ] && [ -n "$AIRSPACE_STALE" ] && stale="Deploy of \`$GITHUB_SHA\` serves airspace $AIRSPACE_STALE: $RUN_URL"
-          track 'fix(api-ops): main deploy failing' "$failed" "$SUCCEEDED"
-          track 'fix(airspace): deploy serving stale airspace' "$stale" "$SUCCEEDED"
+          bash scripts/track-issue.sh 'fix(api-ops): main deploy failing' "$failed" "$SUCCEEDED" "$closed" "$note"
+          bash scripts/track-issue.sh 'fix(airspace): deploy serving stale airspace' "$stale" "$SUCCEEDED" "$closed" "$note"
           v2=; [ "$SUCCEEDED" = true ] && [ "$V2_MISSING" = true ] && v2="Deploy of \`$GITHUB_SHA\` has no v2, its build failed: $RUN_URL"
-          track 'fix(web): deploy without v2' "$v2" "$SUCCEEDED"
+          bash scripts/track-issue.sh 'fix(web): deploy without v2' "$v2" "$SUCCEEDED" "$closed" "$note"
           mcp=; [ "$SUCCEEDED" = true ] && [ -n "$MCP_FAILED" ] && mcp="Deploy of \`$GITHUB_SHA\` may have left the MCP Worker on an unchecked, earlier or no version ($MCP_FAILED): $RUN_URL"
           # Closes only when the MCP Worker itself deployed, not on a run that skipped it.
           mcpok=false; [ "$SUCCEEDED" = true ] && [ "$MCP_DEPLOYED" = true ] && mcpok=true
-          track 'fix(api-ops): MCP deploy failing' "$mcp" "$mcpok"
+          bash scripts/track-issue.sh 'fix(api-ops): MCP deploy failing' "$mcp" "$mcpok" "$closed" "$note"

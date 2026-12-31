@@ -206,9 +206,22 @@ A forecast run uploads its receipts:
 The logs of a run share its model, build, run and attempt, in `forecast-stage`,
 `forecast-published` and `forecast-failure`.
 
-`health.yml` checks each model that has `monitoring.environments` against its thresholds. It
-is scheduled hourly, but GitHub starts about four runs a day (December 2026), so start it for
-a current answer.
+`health.yml` checks each model that has `monitoring.environments` against its thresholds,
+probes MCP, and opens `/` (with `/launches`) and `/v2/` in a browser against the live API. The
+browser check catches a page that fails to start, cannot read the API, or draws no time bar; it
+leaves WebGL canvas pixels unchecked and retries once before failing. Pass `-f origin=URL` on a
+manual run to check another origin without opening or closing production issues.
+
+In production a red health run opens or comments on one issue via `scripts/track-issue.sh` and
+closes it on the next full green run:
+
+| Issue | Fault |
+| --- | --- |
+| `fix(api-ops): production check failing` | The public site check or API serving check failed |
+| `fix(api-ops): forecast model stale` | One or more enrolled models exceeded freshness or horizon limits |
+
+`health.yml` keeps an hourly cron schedule as a fallback (GitHub starts about four runs a day,
+December 2026); start it manually for a current answer.
 
 ## Forecast archive
 

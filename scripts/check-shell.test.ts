@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiClient } from '@av/client';
 import { FIXTURE_BUILD_ID as A, fixtureBuild } from '~tests/forecast-fixture';
-import { checkShell } from './check-shell.js';
+import { checkLiveSite, checkShell, readBuildMarker } from './check-shell.js';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -36,4 +36,32 @@ it.each([
   }
   await expect(checked).rejects.toBe(stop);
   expect(run).toHaveBeenCalledWith(model, expected);
+});
+
+it('reads the live build-deployment marker and rejects missing or error pages', async () => {
+  const ok: typeof fetch = async () => new Response('<head><meta name="build-deployment" content="rev-42" /></head>');
+  expect(await readBuildMarker('https://app.test', ok)).toBe('rev-42');
+  const missing: typeof fetch = async () => new Response('<html><body>blank</body></html>');
+  await expect(readBuildMarker('https://app.test', missing)).rejects.toThrow('build-deployment');
+  const down: typeof fetch = async () => new Response('bad gateway', { status: 502 });
+  await expect(readBuildMarker('https://app.test', down)).rejects.toThrow('status 502');
+});
+
+it('checks the live site with v2 and retries once before failing', async () => {
+  let fetches = 0;
+  const fetchImpl: typeof fetch = async () => {
+    fetches++;
+    return new Response(`<meta name="build-deployment" content="rev-${fetches}" />`);
+  };
+  const runShell = vi.fn<typeof checkShell>()
+    .mockRejectedValueOnce(new Error('transient'))
+    .mockResolvedValueOnce(undefined);
+  expect(await checkLiveSite('https://app.test/', 'https://api.test/', { fetchImpl, runShell, minTimeoutMs: 1 })).toBe('rev-2');
+  expect(runShell).toHaveBeenCalledTimes(2);
+  expect(runShell).toHaveBeenLastCalledWith('https://app.test', 'https://api.test', 'rev-2', false, { v2: true });
+
+  const alwaysFail = vi.fn<typeof checkShell>().mockRejectedValue(new Error('still blank'));
+  await expect(checkLiveSite('https://app.test', 'https://api.test', { fetchImpl, runShell: alwaysFail, minTimeoutMs: 1 }))
+    .rejects.toThrow('still blank');
+  expect(alwaysFail).toHaveBeenCalledTimes(2);
 });

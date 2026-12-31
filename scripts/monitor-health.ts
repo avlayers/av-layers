@@ -1,5 +1,5 @@
 import { HOUR_MS } from '@av/contracts/time';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { DEFAULT_MODEL, getProduct, mapFrameCount } from '@av/contracts/models';
 import { renderedFrames, type ManifestV5 } from '@av/contracts';
@@ -74,6 +74,24 @@ export async function monitorMcp(origin: string, signal?: AbortSignal, options?:
   return { version: 1, checkedAt, baseUrl, model: 'mcp', healthy: findings.length === 0, findings, warnings, runbook: 'docs/operations.md#check-a-failure' };
 }
 
+const STALE_FINDING_PREFIXES = ['upstream-lag:', 'shrinking-horizon:', 'exhausted-horizon:', 'expired-publication:'] as const;
+
+function isStaleFinding(finding: string): boolean {
+  return STALE_FINDING_PREFIXES.some(prefix => finding.startsWith(prefix));
+}
+
+/** Partition health results into serving failures and stale-model findings so a stale model does not page as a dead site. */
+export function summarizeHealth(results: readonly { model: string; findings: readonly string[] }[]): { servingFailed: boolean; staleModels: string[] } {
+  let servingFailed = false;
+  const staleModels: string[] = [];
+  for (const { model, findings } of results) {
+    if (findings.some(finding => !isStaleFinding(finding))) servingFailed = true;
+    if (findings.some(isStaleFinding)) staleModels.push(model);
+  }
+  staleModels.sort();
+  return { servingFailed, staleModels };
+}
+
 async function record(name: string, result: { healthy: boolean; warnings: string[] }): Promise<void> {
   await writeFile(`output/health/${name}.json`, JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result));
@@ -84,18 +102,27 @@ async function record(name: string, result: { healthy: boolean; warnings: string
 
 async function main(baseUrl?: string): Promise<void> {
   const environment = monitoringEnvironment(), selection = process.env.MODEL ?? DEFAULT_MODEL;
+  const results: { model: string; findings: string[] }[] = [];
   await mkdir('output/health', { recursive: true });
   if (selection !== 'mcp') {
     // `all` checks every model enrolled for TARGET_ENV; a named model is checked even when unenrolled.
     const models = selectWorkflowModels({ selection, kind: 'health', environment });
     for (let index = 0; index < models.length; index += 2) await Promise.all(models.slice(index, index + 2).map(async ({ model }) => {
       // Two probes keep eight five-minute deadlines inside the job's 30-minute budget.
-      await record(model, await monitor(baseUrl!.replace(/\/+$/, ''), model, AbortSignal.timeout(MODEL_TIMEOUT_MS)));
+      const result = await monitor(baseUrl!.replace(/\/+$/, ''), model, AbortSignal.timeout(MODEL_TIMEOUT_MS));
+      results.push(result);
+      await record(model, result);
     }));
   }
   if (selection === 'all' || selection === 'mcp' || !process.env.MODEL || Boolean(process.env.MCP_BASE_URL)) {
     const origin = (process.env.MCP_BASE_URL || mcpOrigin(environment)).replace(/\/+$/, '');
-    await record('mcp', await monitorMcp(origin, AbortSignal.timeout(MODEL_TIMEOUT_MS)));
+    const result = await monitorMcp(origin, AbortSignal.timeout(MODEL_TIMEOUT_MS));
+    results.push(result);
+    await record('mcp', result);
+  }
+  if (process.env.GITHUB_OUTPUT) {
+    const { servingFailed, staleModels } = summarizeHealth(results);
+    await appendFile(process.env.GITHUB_OUTPUT, `serving_failed=${servingFailed}\nstale_models=${staleModels.join(',')}\n`);
   }
 }
 
