@@ -9,9 +9,10 @@ import { LIGHTNING_MODELS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { STAR_RATING_PARAMETERS } from '@av/soaring';
 import { boltLevel } from '@av/contracts/wind-data';
+import { COMPASS } from '@av/pilot';
 import { boxCells, readFields, type FieldMissing, type FieldRead } from './fields.ts';
-import { autoPicker, basis, covers, pinnedBuild, today, type Options, type Place } from './runs.ts';
-import { localTime } from './hours.ts';
+import { autoPicker, basis, covers, opening, pinnedBuild, today, type Options, type Place } from './runs.ts';
+import { consecutive, localTime } from './hours.ts';
 import type { LaunchClient } from './upstream.ts';
 
 const DEFAULT_PARTS = ['storms', 'rain', 'convergence'] as const;
@@ -40,7 +41,6 @@ const LINE_CLOSURE_M = 1000, LINE_EDGE_CELLS = 1.5, HERE_KM = 2.5;
 const RINGS_KM = [10, 25, 50, 100];
 /** Rain shares count cells at ≥ 0.1 mm/h (drawn) and ≥ 1 mm/h (the star rule's wet hours). */
 const WET_MMH = WEATHER_DISPLAY.rainMinMmH, HEAVY_MMH = STAR_RATING_PARAMETERS.rainHazardMmPerHour;
-const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 const AXES = ['N-S', 'NE-SW', 'E-W', 'SE-NW'] as const;
 const LEVELS = ['none', 'dry_lightning', 'thunderstorm', 'thunderstorm_lightning_modelled'] as const;
 const LEVELS_MEANING = { dry_lightning: 'model lightning with CAPE nearby and little rain: gusts with no shower to see', thunderstorm: 'rain with CAPE nearby',
@@ -176,16 +176,8 @@ const closer = ({ edge, km }: Lattice, p: number, best: number) =>
 const directionOf = ({ km, sectors }: Lattice, p: number) => km[p]! < HERE_KM ? 'here' : COMPASS[sectors[p]!]!;
 
 /** Hours as `HH:MM-HH:MM` spans of consecutive steps of the day (a lone hour as `HH:MM`). */
-function spans(hours: ReadonlyArray<{ index: number; label: string }>): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < hours.length;) {
-    let j = i;
-    while (j + 1 < hours.length && hours[j + 1]!.index === hours[j]!.index + 1) j++;
-    out.push(i === j ? hours[i]!.label : `${hours[i]!.label}-${hours[j]!.label}`);
-    i = j + 1;
-  }
-  return out;
-}
+const spans = (hours: ReadonlyArray<{ index: number; label: string }>) =>
+  consecutive(hours, (before, hour) => hour.index === before.index + 1).map(run => run.length === 1 ? run[0]!.label : `${run[0]!.label}-${run.at(-1)!.label}`);
 
 /** One step of the day: a frame (`id`), or a step outside the run (`id` empty); `index` counts the day's steps. */
 interface Hour { readonly id: string; readonly index: number; readonly ms: number; readonly label: string; readonly past: boolean; readonly daylight: boolean }
@@ -197,7 +189,7 @@ export async function areaForecast(api: LaunchClient, request: AreaRequest, opti
   const place = { lat: request.lat, lon: request.lon }, now = options.now(), radiusKm = request.radius_km ?? 50;
   const zone = resolveSiteTimeZone(place.lat, place.lon), timeZone = zone.timeZone, localToday = today(now, timeZone), date = request.date ?? localToday;
   const parts = new Set<AreaPart>(request.parts ?? DEFAULT_PARTS);
-  const head = { now_utc: new Date(now).toISOString(), place: { lat: place.lat, lon: place.lon, time_zone: timeZone, today: localToday }, date, radius_km: radiusKm };
+  const head = { ...opening(now, place, zone, localToday), date, radius_km: radiusKm };
   if (date < localToday) return { ...head, kind: 'past' as const, reason: 'map fields are not kept for past days' };
   const asked = request.model && request.model !== 'auto' ? request.model : null;
   if (asked && !covers(asked, place)) return { ...head, kind: 'not_covered' as const };

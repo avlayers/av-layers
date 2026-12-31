@@ -22,8 +22,11 @@ export interface ClockOptions {
 /** The Clock's last chip, after the map's last covered afternoon: the next model's map in Auto, else the GFS outlook. */
 export interface TimelineLink { readonly name: string; readonly outlook: boolean }
 export interface Clock {
-  /** `tail`: the point-only frames past the map, which become outlook chips; `link` ends the Clock in a link chip. */
-  update(frames: readonly TimelineFrame[], selectedFrame: string | null, disabled?: boolean, tail?: readonly TimelineFrame[], link?: TimelineLink | null): void;
+  /**
+   * `tail`: the point-only frames past the map, which become outlook chips; `link` ends the Clock in a link chip;
+   * `hourly`: how many of `frames` are the hourly map, after which days are outlook chips that still move the map.
+   */
+  update(frames: readonly TimelineFrame[], selectedFrame: string | null, disabled?: boolean, tail?: readonly TimelineFrame[], link?: TimelineLink | null, hourly?: number): void;
   /** Ends a gesture in progress; `changed` when it had moved the map to an hour not yet committed. */
   cancelGesture(): { changed: boolean } | null;
   setTimeZone(timeZone: string): void;

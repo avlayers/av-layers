@@ -13,6 +13,8 @@ declare const LAUNCH_HEAD: {
   analytics?: string;
   preload?: LaunchPreload;
   names: Record<string, [name: string, region: string, timeZone: string]>;
+  /** Old slug to the current slug of its launch. */
+  moved: Record<string, string>;
 };
 
 function escape(text: string): string {
@@ -57,7 +59,7 @@ function localTime(hour: Date, timeZone: string): string {
 /** Pages Function for launch details. The static directory and the offline shell keep their own routes. */
 export default {
   fetch(request: Request): Response {
-    const { shell, names, policy, revision, analytics, preload } = LAUNCH_HEAD;
+    const { shell, names, moved, policy, revision, analytics, preload } = LAUNCH_HEAD;
     const headers = new Headers({
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Security-Policy': policy,
@@ -76,6 +78,9 @@ export default {
       headers.set('X-Robots-Tag', 'noindex');
       const head = [links, '<meta name="robots" content="noindex">'].filter(Boolean).join('\n');
       return html(shell.replace('</head>', () => `${head}\n</head>`));
+    }
+    if (Object.hasOwn(moved, slug)) {
+      return new Response(null, { status: 301, headers: { Location: `/launches/${moved[slug]}${url.search}`, 'Cache-Control': 'public, max-age=3600' } });
     }
     if (!Object.hasOwn(names, slug)) {
       headers.set('X-Robots-Tag', 'noindex');

@@ -203,13 +203,13 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   };
 
   /** Stars as hard bands, as the data has them: one colour per frame's reach (at `map(ms)` px), hazard hours as hatched marks, the open point's storm hours (`StarPaint.storms`) as a hatched strip over their colour. */
-  function ribbon(map: (ms: number) => number, indices: readonly number[], tail: Chip['tail'], width: number, faint: boolean): { background: string; hazards: Mark[] } {
+  function ribbon(map: (ms: number) => number, indices: readonly number[], tail: Chip['tail'], width: number, faintFrom: number): { background: string; hazards: Mark[] } {
     const stops: string[] = [], hazards: Mark[] = [], place = (ms: number) => Math.max(0, Math.min(width, map(ms)));
     const mark = (x0: number, x1: number, storm: boolean) => { const last = hazards.at(-1); if (last?.[2] === storm && Math.abs(last[1] - x0) < 0.5) last[1] = x1; else hazards.push([x0, x1, storm]); };
     if (!paint || paint.state !== 'ready') return { background: '', hazards };
     let cursor = 0;
-    // The outlook's hours past the map's are fainter: less certain.
-    const spans = [...indices.map(index => [win.frames[index]!.id, ...coverage(index), faint] as const), ...tail.map(frame => [frame.id, frame.ms - HALF_STEP_MS, frame.ms + HALF_STEP_MS, true] as const)];
+    // The outlook's hours, from frame `faintFrom` on the map and past it, are fainter: less certain.
+    const spans = [...indices.map(index => [win.frames[index]!.id, ...coverage(index), index >= faintFrom] as const), ...tail.map(frame => [frame.id, frame.ms - HALF_STEP_MS, frame.ms + HALF_STEP_MS, true] as const)];
     for (const [id, start, end, pale] of spans) {
       const x0 = place(start), x1 = place(end), stars = paint.stars.get(id) ?? null;
       if (x1 <= x0) continue;
@@ -248,7 +248,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   function paintTape(): void {
     attr(host, 'data-stars', starState());
     if (!band) return;
-    const stars = ribbon(x, win.frames.map((_, index) => index), tailOnTape(), x(endMs), false);
+    const stars = ribbon(x, win.frames.map((_, index) => index), tailOnTape(), x(endMs), win.hourly);
     css(band, 'background', stars.background);
     hazardMarks(band, stars.hazards);
   }
@@ -266,7 +266,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     else button.append(el(doc, 'span', 'ck-chip-mark', label.mark));
   }
   function paintLane({ chip, lane, width, scale: day, px }: Lane): void {
-    const stars = ribbon(ms => day.x(ms) / px * width, chip.indices, chip.tail, width, chip.outlook);
+    const stars = ribbon(ms => day.x(ms) / px * width, chip.indices, chip.tail, width, chip.outlook ? 0 : win.hourly);
     css(lane, 'background-image', stars.background);
     hazardMarks(lane, stars.hazards);
   }
@@ -629,14 +629,15 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     for (const chip of chips) chip.tabIndex = 'selected' in chip.dataset ? 0 : -1;
   }
   /**
-   * A day chip keeps the map's clock time and changes the day; an outlook chip opens that day's Windgram.
+   * A day chip keeps the map's clock time and changes the day, an outlook day on the map too; an outlook chip past the
+   * map opens that day's Windgram.
    * A press that chooses no hour leaves the tape on the map's, and commits one a wheel left owed.
    */
   function pressChip(button: HTMLElement | null, history: 'push' | 'replace' = 'push'): void {
     if (win.off()) return;
     const chip = button && win.chips[Number(button.dataset.chip)];
     if (!chip || !button) { settle(win.sceneIndex, history); return; }
-    if (chip.link || chip.outlook) {
+    if (chip.link || chip.outlook && !chip.indices.length) {
       settle(win.sceneIndex, history);
       if (chip.link) options.onLinkDay?.(chip.day, chip.link); else options.onOutlookDay?.(chip.day, 'marked' in button.dataset);
       return;
@@ -701,9 +702,9 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   resized.observe(week);
 
   return {
-    update(nextFrames, selectedFrame, nextDisabled = false, tail = [], link = null) {
+    update(nextFrames, selectedFrame, nextDisabled = false, tail = [], link = null, hourly = nextFrames.length) {
       if (destroyed) return;
-      const nextIndex = nextFrames.findIndex(frame => frame.id === selectedFrame), same = win.sameFrames(nextFrames, tail, link);
+      const nextIndex = nextFrames.findIndex(frame => frame.id === selectedFrame), same = win.sameFrames(nextFrames, tail, link, hourly);
       const built = same && nextDisabled === win.disabled && band !== null;
       const busy = drag !== null || motion !== 0 || owed || pending !== 0, own = nextIndex >= 0 && nextIndex === win.sceneIndex;
       // The scene echoing the tape's own choice, at rest or mid-gesture: the tape already shows where the pilot is going.
@@ -712,7 +713,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       const keep = busy && own && !nextDisabled && nextFrames.length === win.frames.length && nextFrames.every((frame, index) => frame.id === win.frames[index]!.id && frame.validTime === win.frames[index]!.validTime);
       // Anything else is another control's choice, and it wins over a gesture in progress.
       if (!keep) drop();
-      if (!same) { win.setFrames(nextFrames); win.setOutlook(tail, () => { if (!destroyed && win.syncDays()) build(); }, link); }
+      if (!same) { win.setFrames(nextFrames, hourly); win.setOutlook(tail, () => { if (!destroyed && win.syncDays()) build(); }, link); }
       win.sceneIndex = nextIndex;
       win.disabled = nextDisabled;
       if (!same) win.syncDays();

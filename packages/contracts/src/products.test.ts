@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import configuration from '../config/models.json' with { type: 'json' };
 import { geographicToGrid, gridToGeographic } from './geometry.js';
 import { isStarRatingLayer } from './layers.js';
-import { DEFAULT_MODEL, DEFAULT_PRODUCT, MAX_MODEL_WORKERS, PRODUCTS, defineProduct, getProduct, mapFrameCount, sourceIntervalHours } from './products.js';
+import { DEFAULT_MODEL, DEFAULT_PRODUCT, MAX_MODEL_WORKERS, PRODUCTS, defineProduct, getProduct, hourlyTail, mapFrameCount, sourceIntervalHours } from './products.js';
 
 // It keeps the configured type: spreading the union of every model literal into a new object
 // type exhausts tsc's inference cache once the list reaches eight models.
@@ -283,4 +283,10 @@ describe('model configuration', () => {
   ])('rejects invalid execution settings %j', invalid => {
     expect(() => defineProduct({ ...raw, execution: { ...raw.execution, ...invalid } })).toThrow();
   });
+});
+
+it('finds where a schedule stops being hourly, at its last hourly hour', () => {
+  expect(hourlyTail([1, 2, 3, 6, 9])).toEqual([3, 3]);
+  expect(hourlyTail([1, 2, 3])).toBeUndefined();
+  expect(hourlyTail(getProduct('gfs')!.frameHours)).toEqual([72, 3]);
 });

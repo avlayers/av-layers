@@ -156,6 +156,8 @@ describe('LayerKey', () => {
     expect(outlook).toContain('8+ mm/h (24+ mm / 3h)');
     const imperial = dock(gfs, 'usable-lift-agl', { rainVisible: true, units: { system: 'imperial' } }, 'f075');
     expect(imperial).toContain('0.31+ in/h (0.94+ in / 3h)');
+    // On a map through day 7 (#1546) the frame is still the outlook's.
+    expect(dock({ ...gfs, manifest: { ...gfs.manifest, cycle: iso(0), mapFrameCount: 2 } }, 'usable-lift-agl', { rainVisible: true }, 'f075')).toContain('>Precip · 3h outlook mean</summary>');
 
     // 3h non-outlook map frame (e.g. ICON global >78h): marked as 3h mean without outlook.
     const icon3h = fixtureBuild();

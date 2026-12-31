@@ -1,8 +1,7 @@
 // Converts loaded point frames into the forecast, day calendar, and status flags the panel renders.
 
-import { renderedFrames } from '@av/contracts/publication';
 import {
-  assessHour, classifyForecastDays, outlookDayFigure, pointHourStars, type OutlookShiftKit, type PinnedBuild, type PointFrame, type PointHourStars,
+  assessHour, classifyForecastDays, hourlyFrameCount, outlookDayFigure, pointHourStars, type OutlookShiftKit, type PinnedBuild, type PointFrame, type PointHourStars,
   type PointSeries, type PointTerrain, type GeoPoint, pointLiftExpectation
 } from '@av/client';
 import { createPointForecast } from './from-av-profile.ts';
@@ -62,7 +61,7 @@ export function createPointDataSource(
   countDaylightDays: (cal: Calendar) => number,
 ) {
   const starsPublished = build.manifest.layers.includes('star-rating');
-  const mapFrameIds: ReadonlySet<string> = new Set(renderedFrames(build.manifest).map(frame => frame.id));
+  const hourlyIds: ReadonlySet<string> = new Set(build.manifest.frames.slice(0, hourlyFrameCount(build.manifest)).map(frame => frame.id));
   let grouped: Calendar | undefined;
   let derivedMemo: {
     frames: readonly PointFrame[];
@@ -96,7 +95,7 @@ export function createPointDataSource(
 
     // One day rule with the Clock: map days rank with every hour they hold (a 12Z run's Saturday afternoon tail
     // frames too); outlook days never become the best day. The pick waits for every hour of the map days only.
-    const classified = classifyForecastDays(frames, index => mapFrameIds.has(frames[index]!.id), forecast.site.timeZone);
+    const classified = classifyForecastDays(frames, index => hourlyIds.has(frames[index]!.id), forecast.site.timeZone);
     const mapDays = classified.filter(day => day.kind === 'map'), ranked = mapDays.flatMap(day => [...day.map, ...day.tail].map(index => frames[index]!));
     let bestDayKey: string | null = null;
     if (ranked.every(frame => loaded.has(frame.id))) {

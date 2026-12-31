@@ -124,7 +124,7 @@ export interface PointWiring {
   cancelEase(): void;
   /** Leaves the Models view for the Windgram, if it is open. */
   closeModels(): void;
-  /** Holds the open point across a switch to `model` when its region holds the point (null holds nothing); the returned call, once the load settles, drops a hold it left unused and closes a point still waiting. */
+  /** Holds the open point across a switch to `model`, or an Update, when its region holds the point (null holds nothing). Until the load starts, the hold follows a point opened next; closing ends it. The returned call, once the load settles, drops a hold it left unused and closes a point still waiting. */
   hold(model: ModelId | null): () => void;
   /** `model` is loading: the point held for it waits in place, any other closes. */
   loading(model: ModelId): void;
@@ -352,7 +352,6 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         marker.show(point); anchor.show(point);
         if (again?.comparing) comparing = true; else stopComparing();
         if (!again) wanted = null;
-        held = null;
         writer.point({ open: true, at: point, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView(), ...(changedPoint ? { elevationM: null, elevationModel: false, ...(!airspace ? { airspaceNearby: false } : {}) } : {}) });
         pinClock();
         const pushed = Boolean(options.viewChanged?.(push ? 'push' : 'replace'));
@@ -444,8 +443,9 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     return !view.point.value.expanded ? 'card' : direct ? 'windgram' : 'expanded';
   }
   function open(point: Coords, mode: PointOpenView = 'card', opened?: () => void, openOptions?: { readonly push?: boolean }): Promise<void> {
-    // Picking another point ends a model hold or a shared site's reservation.
-    if (held || (!coords && view.point.value.open && view.point.value.at !== point)) wiring.close();
+    // A hold not waiting yet follows the point picked; picking another ends a waiting hold or a shared site's reservation.
+    if (held && !held.waiting) held.point = point;
+    else if (held || (!coords && view.point.value.open && view.point.value.at !== point)) wiring.close();
     const was = { direct, expanded: view.point.value.expanded ?? false };
     nextPush = openOptions?.push ?? true;
     direct = mode === 'windgram';

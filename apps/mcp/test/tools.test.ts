@@ -9,7 +9,7 @@ import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@a
 import type { PointFrame } from '@av/client';
 import { reasonCode } from '~tests/hour-fixture';
 import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
-import { fixturePointFetch, fixtureProfileBuild, retainedPointBuild, retainedProfileBuild } from '~tests/client-point-fixture';
+import { fixturePointFetch, fixtureProfileBuild, fixturePointBuild, retainedPointBuild, retainedProfileBuild } from '~tests/client-point-fixture';
 import { catalogAnswer, pointForecast } from '../src/forecast.ts';
 import { hourColumn } from '../src/column.ts';
 import { resolveName, resolveNear } from '../src/resolve.ts';
@@ -40,6 +40,21 @@ function client(calls: string[] = [], run = build, edit?: (frame: PointFrame) =>
 const options = { appOrigin: 'https://windmark.app', now: () => now, signal: new AbortController().signal };
 
 describe('point', () => {
+  it('keeps days and hours past the hourly map outlook when the map goes on into them (#1546)', async () => {
+    const read = async (mapFrameCount: number) => {
+      // GFS hourly to 72 h, then 3-hourly to 168 h.
+      const frameHours = [...Array.from({ length: 72 }, (_, i) => i + 1), ...Array.from({ length: 32 }, (_, i) => 75 + i * 3)];
+      const run = fixturePointBuild({ frameHours, mapFrameCount, sampleGroupFrames: 24 });
+      run.manifest.mapData = fixtureManifestV5().mapData;
+      const at = Date.parse(run.manifest.createdAt) + 3_600_000;
+      const answer = await pointForecast(client([], run, undefined, at), { ...place, model: 'gfs', date: run.manifest.cycle.slice(0, 10), days: 7, detail: 'hours' }, { ...options, now: () => at });
+      return answer.days.map(day => [day.kind, 'hours' in day ? day.hours?.map(hour => [hour.local_time, hour.checked, 'outlook' in hour]) : null]);
+    };
+    const hourly = await read(72);
+    expect(hourly.map(([kind]) => kind)).toContain('outlook');
+    expect(await read(103)).toEqual(hourly);
+  });
+
   it('answers each local day with its basis, hours and app links, and skips the terrain read', async () => {
     const calls: string[] = [];
     const answer = await pointForecast(client(calls), { ...place, model: 'gfs', date: '2026-10-30', days: 7, detail: 'hours' }, options);

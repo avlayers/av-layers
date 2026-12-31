@@ -229,7 +229,7 @@ export const SKY_SYMBOL_GROUPS: readonly (readonly [title: string, skies: readon
 
 export const CLOCK_ROWS: readonly GuideRow[] = [
   { id: 'ribbon', title: 'Star ribbon', body: 'Hour-by-hour colour bar along the Clock tape', detail: 'Hatched: hazard · Dashed: unavailable · Dark band: night' },
-  { id: 'chips', title: 'Day chips and outlook', body: 'Tap a day to jump; arrows ↑ ↓ flag large run-to-run shifts', detail: 'Hollow chips open multi-day Windgram outlook; last chip switches to the next model' },
+  { id: 'chips', title: 'Day chips and outlook', body: 'Tap a day to jump; arrows ↑ ↓ flag large run-to-run shifts', detail: 'Hollow chips are less certain; with no map hours they open the Windgram; last chip switches to the next model' },
   { id: 'glide-route', title: 'Glide and Route', body: 'Glide traces terrain clearance from a pin; Route samples weather at arrival', detail: 'Triangles draw FAI sectors and 5% / 20% closing rings' }
 ];
 

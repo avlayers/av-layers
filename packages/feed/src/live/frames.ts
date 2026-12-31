@@ -1,5 +1,5 @@
 /** The frames of a run for a moment. */
-import type { PinnedBuild } from '@av/client';
+import { hourlyFrameCount, type PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { perObject } from '@av/air/cache';
@@ -11,6 +11,8 @@ interface Frame {
   readonly at: number;
   /** Has map tiles. */
   readonly shown: boolean;
+  /** In the hourly map (`hourlyFrameCount`); later frames are the less certain outlook. */
+  readonly hourly: boolean;
 }
 /** The two frames around a moment. They are often the same. */
 export interface Pair<T> {
@@ -34,9 +36,15 @@ interface Schedule {
   readonly from: number;
 }
 const scheduleOf = perObject(({ manifest }: PinnedBuild): Schedule => {
-  const shown = new Set(renderedFrames(manifest).map(({ id }) => id));
+  const shown = renderedFrames(manifest).length;
+  const hourly = hourlyFrameCount(manifest);
   return {
-    frames: manifest.frames.map(({ id, validTime }) => ({ id, at: Date.parse(validTime), shown: shown.has(id) })),
+    frames: manifest.frames.map(({ id, validTime }, index) => ({
+      id,
+      at: Date.parse(validTime),
+      shown: index < shown,
+      hourly: index < hourly
+    })),
     from: Date.parse(manifest.frames[0]?.intervalStart ?? '')
   };
 });

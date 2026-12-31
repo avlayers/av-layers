@@ -24,7 +24,7 @@ import { mapStage, setGround, syncMap } from './map/MapView.tsx';
 import { settle } from './parts/pane/index.ts';
 import './places/commands.ts';
 import { completeSaved, updatePlace } from './places/open.ts';
-import { warmUp } from './register.ts';
+import { listenKeysLater, warmUp } from './register.ts';
 import { App } from './shell/App.tsx';
 import { keepBack, listenBack } from './shell/backbutton.ts';
 import { followFocus } from './shell/focus.ts';
@@ -83,7 +83,7 @@ export function start({ root, feed, ground, begin, settled = Promise.resolve() }
   onTrend(() => beat('page'));
   listen(root);
   listenBack();
-  whenIdle(() => void import('./shell/keys.ts').then(({ listenKeys }) => listenKeys(root)));
+  whenIdle(() => void listenKeysLater(root));
   void settled.then(() => {
     if (!isSavingData()) whenIdle(() => void warmUp());
   });

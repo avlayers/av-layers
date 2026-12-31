@@ -7,14 +7,14 @@ import {
 } from '@av/contracts/units';
 import { normalizeLon, type Grid } from '@av/contracts/geometry';
 import { SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, type LayerId } from '@av/contracts/layers';
-import { renderedFrames, type ManifestV5 } from '@av/contracts/publication';
+import type { ManifestV5 } from '@av/contracts/publication';
 import { LAUNCH_FILE_WIND_AGL_M } from '@av/contracts/launch-file';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
 import { FEET_PER_MINUTE_TO_MPS, gustWindowExcessKmh, NATIVE_DIAGNOSTIC_PARAMETERS, shearedLift, windFromComponents, type StarFactor } from '@av/soaring';
 import { CLEAR_GALE_KMH, GALE_KMH, MOUNTAIN_GALE_REDUCTION_KMH, STAR_WIND_ANCHORS } from '@av/soaring/parameters';
 import { assessHour, boltLevel, hourStars, RING_SUPPRESSING_FACTORS, STORM_WORD_FACTORS, type HourAssessment } from './client-assessment.ts';
-import { runCycle } from './client-time.ts';
+import { hourlyFrameCount, runCycle } from './client-time.ts';
 
 export {
   baseUnitSystem, resolvedClimbUnit, resolvedWindUnit, sameDisplayUnits, unitsKey,
@@ -396,7 +396,7 @@ export function pointCardValues(
   const read = (layer: LayerId) => validValue(frame, layer);
   const rawGustMps = read('wind-gust-10m'), precipMmHr = read('precip-rate');
   const precipWindowH = build && precipMmHr !== null ? precipWindowHours(build, frame) : null;
-  const precipOutlook = Boolean(build && precipWindowH !== null && precipWindowH > 1 && !renderedFrames(build.manifest).some(f => f.id === frame.id));
+  const precipOutlook = Boolean(build && precipWindowH !== null && precipWindowH > 1 && build.manifest.frames.findIndex(f => f.id === frame.id) >= hourlyFrameCount(build.manifest));
   // Prefer the sampled (4-donor bilinear) 10 m wind components over the single-donor profile diagnostic.
   const wind = surfaceWind10m(frame);
   const cell = frame.layers['star-rating'];

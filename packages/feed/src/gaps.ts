@@ -6,7 +6,7 @@
  * the United States (only `LIGHTNING_MODELS` have it), and visibility at a launch from models without it (all but `VISIBILITY_MODELS`). The search has launches and the towns near them, but no summits and no small villages.
  */
 export type GapId =
-  /** Map layers after the last map hour, `mapEndHour` in models.json. Issue 1546. */
+  /** Map layers after the last map hour, `mapEndHour` in models.json. */
   | 'map-days'
   /** Activation times of airspace. The build drops them. */
   | 'airspace-hours'

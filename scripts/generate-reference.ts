@@ -115,10 +115,7 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
     if (['get', 'head', 'post', 'put', 'patch', 'delete', 'options'].includes(method)) lines.push(`- ${code(`${method.toUpperCase()} ${path}`)}.`);
   }
   // `lateAfterHours`: past this cycle age a run is late (the chip warns, Auto ranks it behind fresh ones), the threshold monitoring alerts on.
-  const tailStep = (hours: readonly number[]) => {
-    const i = hours.findIndex((hour, idx) => idx > 0 && hour - hours[idx - 1]! > 1);
-    return i > 0 ? { tail: [hours[i - 1]!, hours[i]! - hours[i - 1]!] as const } : {};
-  };
+  const tailStep = (hours: readonly number[]) => { const tail = contracts.hourlyTail(hours); return tail ? { tail } : {}; };
   const modelOptions = PRODUCTS.map(({ modelId, label, nominalDxMeters, bounds, monitoring, frameHours, forcingModel }) => ({
     modelId, label, nominalDxMeters, bounds, lateAfterHours: monitoring.maxCycleAgeHours, ...tailStep(frameHours),
     ...(forcingModel ? { forcingModel } : {})

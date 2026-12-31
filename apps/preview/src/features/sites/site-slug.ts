@@ -58,20 +58,28 @@ export function parseSpotSlug(slug: string): GeoPoint | null {
   return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : null;
 }
 
+/** Old slug to the launch's coordinates in 1e-5 degrees, so a link survives a rename or a collision suffix. */
+export type SlugAliases = Readonly<Record<string, readonly [lat: number, lon: number]>>;
+
 export interface SiteSlugIndex {
   readonly bySlug: ReadonlyMap<string, Site>;
   readonly bySpot: ReadonlyMap<string, string>;
+  /** Old slug to the current slug of its launch; never a current slug. */
+  readonly moved: ReadonlyMap<string, string>;
   /** Canonical slug for `site` (catalog slug when known, else `@lat,lon`). */
   slugFor(point: GeoPoint): string;
-  /** Resolves a launch slug from the catalog, or null when unknown. */
+  /** Resolves a current or old launch slug from the catalog, or null when unknown. */
   find(slug: string): Site | null;
 }
+
+const aliasPoint = ([lat, lon]: readonly [number, number]): GeoPoint => ({ lat: lat / 1e5, lon: lon / 1e5 });
 
 /**
  * Builds a bijective, deterministic slug table over `sites`.
  * Unique `(country, region, name)` launches keep clean readable slugs; collisions take a short coordinate hash.
+ * An alias of a launch in `sites` also resolves, unless a current slug took it.
  */
-export function createSiteSlugIndex(sites: readonly Site[]): SiteSlugIndex {
+export function createSiteSlugIndex(sites: readonly Site[], aliases: SlugAliases = {}): SiteSlugIndex {
   const counts = new Map<string, number>();
   const bases: string[] = [];
   for (const site of sites) {
@@ -91,17 +99,35 @@ export function createSiteSlugIndex(sites: readonly Site[]): SiteSlugIndex {
     bySlug.set(slug, site);
     bySpot.set(spotKey(site), slug);
   }
+  const moved = new Map<string, string>();
+  for (const [alias, point] of Object.entries(aliases)) {
+    const slug = bySpot.get(spotKey(aliasPoint(point)));
+    if (slug && !bySlug.has(alias)) moved.set(alias, slug);
+  }
 
   return {
     bySlug,
     bySpot,
+    moved,
     slugFor(point) {
       return bySpot.get(spotKey(point)) ?? formatSpotSlug(point);
     },
-    find(slug) {
-      return bySlug.get(slug.trim().toLowerCase()) ?? null;
+    find(raw) {
+      const slug = raw.trim().toLowerCase();
+      return bySlug.get(moved.get(slug) ?? slug) ?? null;
     }
   };
+}
+
+/** The aliases to keep after `before` becomes `after`: earlier ones and each slug of `before` that now names its launch differently. */
+export function nextSlugAliases(prior: SlugAliases, before: SiteSlugIndex, after: SiteSlugIndex): SlugAliases {
+  const next: [string, readonly [number, number]][] = [];
+  const keep = (slug: string, point: GeoPoint) => {
+    if (!after.bySlug.has(slug) && after.bySpot.has(spotKey(point))) next.push([slug, [Math.round(point.lat * 1e5), Math.round(point.lon * 1e5)]]);
+  };
+  for (const [slug, point] of Object.entries(prior)) keep(slug, aliasPoint(point));
+  for (const [slug, site] of before.bySlug) keep(slug, site);
+  return Object.fromEntries(next.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
 }
 
 const CATALOG_SLUGS = new WeakMap<SiteCatalog, SiteSlugIndex>();
@@ -134,9 +160,10 @@ export type SlugRow = [
   ref?: number
 ];
 
-/** Partition the canonical slugs after resolving collisions across the full index. */
+/** Partition the canonical slugs after resolving collisions across the full index, and old slugs under their launch's row. */
 export function slugShards(index: SiteSlugIndex): Map<string, string> {
   const shards = Array.from({ length: 16 }, (): Record<string, SlugRow> => ({}));
+  const rows = new Map<string, SlugRow>();
   for (const [slug, site] of index.bySlug) {
     const wind = site.wind ?? 0;
     const est: 0 | 1 = wind && site.windEstimated ? 1 : 0;
@@ -155,6 +182,8 @@ export function slugShards(index: SiteSlugIndex): Map<string, string> {
     if (est || ref) row.push(est);
     if (ref) row.push(ref);
     shards[bucket(slug)]![slug] = row;
+    rows.set(slug, row);
   }
+  for (const [alias, slug] of index.moved) shards[bucket(alias)]![alias] = rows.get(slug)!;
   return new Map(shards.map((rows, i) => [filename(i), JSON.stringify(rows)]));
 }

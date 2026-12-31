@@ -2,11 +2,9 @@ import { xcTileAddr } from '@av/contracts/xc-file';
 import { packModels, type CatalogEntry } from '@av/client/pack-plan';
 import { catalogOf, loadRun, planRun, type BuildPlan, type EstimateDeps, type Run } from './download';
 import { ROUTE_STORED_RATIO, routePackUrls, summarizeRouteDays } from './route';
+import { pointFrameBytes, storedRatio } from './sizing';
 import { buildCache, hasPoint, pointKey, storedTiles, tileKey, type Pack, type RouteDays } from './store';
 
-/** Stored bytes per raw chunk byte, and mean stored bytes per frame of a point forecast (docs/research/offline-pack-sizing.md). */
-const STORED_RATIO = 0.3;
-export const POINT_FRAME_BYTES = 5_600;
 /** Production upper-bound XC tile sizes (#1663): `xc/0/0/0` overview and each intersecting `xc/5/{x}/{y}` detail tile. */
 const XC_OVERVIEW_BYTES = 250_000, XC_DETAIL_BYTES = 350_000;
 /** How long an estimator trusts the catalog it read. */
@@ -57,21 +55,13 @@ export function createEstimator(deps: EstimateDeps): (pack: EstimatePack, signal
     let tiles = 0, route = 0, points = 0, xc = 0;
     for (const plan of plans) {
       const { buildId } = plan.build;
-      let missingRawBytes = plan.rawBytes;
-      if (db) {
-        const held = await storedTiles(db, buildId);
-        if (held.size > 0) {
-          missingRawBytes = 0;
-          for (const frame of plan.frames) {
-            for (const span of plan.spans) {
-              for (let tile = span.first; tile <= span.last; tile++) {
-                if (!held.has(tileKey(frame, span.kind, tile))) missingRawBytes += span.bytes;
-              }
-            }
-          }
-        }
+      const held = db ? await storedTiles(db, buildId) : new Set<string>();
+      for (const span of plan.spans) {
+        let missing = 0;
+        if (!held.size) missing = (span.last - span.first + 1) * plan.frames.length;
+        else for (let tile = span.first; tile <= span.last; tile++) for (const frame of plan.frames) if (!held.has(tileKey(frame, span.kind, tile))) missing++;
+        tiles += missing * span.bytes * storedRatio(span.kind);
       }
-      tiles += missingRawBytes * STORED_RATIO;
       const cacheName = buildCache(buildId);
       const cachedUrls = deps.caches && cacheNames.has(cacheName)
         ? new Set((await (await deps.caches.open(cacheName)).keys()).map(({ url }) => url))
@@ -85,8 +75,9 @@ export function createEstimator(deps: EstimateDeps): (pack: EstimatePack, signal
       for (let i = 0; i < xCount; i++) for (let y = y0; y <= y1; y++) {
         if (!cachedUrls?.has(`${plan.root}/xc/5/${(x0 + i) & 31}/${y}`)) xc += XC_DETAIL_BYTES;
       }
+      const perFrame = pointFrameBytes(plan.manifest.surfaces.find(surface => surface.kind === 'native')?.profiles?.levelCount);
       for (const point of uniquePoints) {
-        if (!db || !(await hasPoint(db, buildId, point))) points += plan.pointFrames * POINT_FRAME_BYTES;
+        if (!db || !(await hasPoint(db, buildId, point))) points += plan.pointFrames * perFrame;
       }
     }
     signal.throwIfAborted();

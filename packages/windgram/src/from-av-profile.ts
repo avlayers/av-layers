@@ -4,6 +4,7 @@ import {
   pointMapLift,
   precipWindowHours,
   assessHour,
+  hourlyFrameCount,
   boltLevel,
   type GeoPoint,
   type PinnedBuild,
@@ -11,7 +12,6 @@ import {
   type PointTerrain,
 } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
-import { renderedFrames } from '@av/contracts/publication';
 import {
   SINK_RATE_MPS,
   STAR_RATING_PARAMETERS,
@@ -131,7 +131,7 @@ export function createPointForecast(build: PinnedBuild, point: GeoPoint, options
     },
   };
   let pinnedSiteTerrain: PointTerrain | null | undefined = options?.siteTerrain;
-  const mapFrames = new Set(renderedFrames(build.manifest).map(frame => frame.id));
+  const hourlyIds = new Set(build.manifest.frames.slice(0, hourlyFrameCount(build.manifest)).map(frame => frame.id));
   const cache = new Map<string, { frame: PointFrame | undefined; fineTerrainM: number | null; hour: PublishedForecastHour }>();
   return (
     frames: readonly ScheduledFrame[],
@@ -159,7 +159,7 @@ export function createPointForecast(build: PinnedBuild, point: GeoPoint, options
           return hour;
         }
         const chart = chartHour(validTime, frame, build, effectiveFineTerrainM);
-        const hour = mapFrames.has(id) ? chart : { ...chart, outlook: true };
+        const hour = hourlyIds.has(id) ? chart : { ...chart, outlook: true };
         cache.set(id, { frame, fineTerrainM: effectiveFineTerrainM, hour });
         return hour;
       }),

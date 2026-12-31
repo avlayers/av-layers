@@ -4,7 +4,7 @@ import type { projectClientManifest } from '@av/contracts/manifest-client';
 import { routePackPath } from '@av/contracts/paths';
 import { renderedFrames } from '@av/contracts/publication';
 import { MAX_ROUTE_PACK_BYTES, routePackHeader, routePackMatches, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackNativeCells, routePackSurface, splitRoutePacks } from '@av/contracts/route-pack';
-import { readBoundedBody, selectHostFrame } from '@av/client';
+import { hourlyFrameCount, readBoundedBody, selectHostFrame } from '@av/client';
 import { deflateRaw, keptUntil, quota, type Pack, type PackBuild, type RouteDays } from './store';
 
 /**
@@ -148,9 +148,11 @@ function planRouteBlocks(root: string, manifest: ReturnType<typeof projectClient
       blockBytes += bytes;
       return { block, coords, bytes };
     });
-    const frames = renderedFrames(manifest), host = selectHostFrame(frames, now), hostIndex = host ? frames.indexOf(host) : -1;
+    const frames = renderedFrames(manifest), held = hourlyFrameCount(manifest), host = selectHostFrame(frames, now), hostIndex = host ? frames.indexOf(host) : -1;
     const active: Array<{ day: number; count: number; remaining: number; firstMs: number; lastMs: number; storedBytes: number }> = [];
     routePackDays(frames, grid).forEach(([first, count], day) => {
+      // Days of the outlook past the hourly map stay out, as in the map's pack (`packFrames`).
+      if (first >= held) return;
       const hasHost = hostIndex >= first && hostIndex < first + count;
       const lastMs = Date.parse(frames[first + count - 1]!.validTime);
       if (!hasHost && lastMs < now - PAST_FRAME_MS) return;

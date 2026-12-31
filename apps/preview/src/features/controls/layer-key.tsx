@@ -1,7 +1,6 @@
 import { SKY_COVER_TIERS, type LayerId } from '@av/contracts/layers';
-import { renderedFrames } from '@av/contracts/publication';
 import { formatPrecipitation } from '@av/contracts/units';
-import { precipWindowHours, type DisplayUnits, type PinnedBuild } from '@av/client';
+import { hourlyFrameCount, precipWindowHours, type DisplayUnits, type PinnedBuild } from '@av/client';
 import { effectiveMapTheme } from '../map/basemap';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { LIGHTNING_MODELS } from '@av/contracts/model-options';
@@ -60,7 +59,7 @@ function precipLegendMeta(build: PinnedBuild | null, frameId: string | null) {
   const f = build?.manifest.frames.find(x => x.id === frameId), w = build && f ? precipWindowHours(build, f) : null;
   if (w == null) return { label: 'Precip', windowH: null };
   if (!w) return { label: 'Precip · instant', windowH: 0, windowTag: 'instant' };
-  const h = `${Math.round(w * 10) / 10}`, out = w > 1 && !renderedFrames(build!.manifest).some(x => x.id === f!.id);
+  const h = `${Math.round(w * 10) / 10}`, out = w > 1 && build!.manifest.frames.indexOf(f!) >= hourlyFrameCount(build!.manifest);
   return { label: `Precip · ${h}h${out ? ' outlook' : ''} mean`, windowH: w, windowTag: `${h}h${out ? '-outlook' : ''}` };
 }
 

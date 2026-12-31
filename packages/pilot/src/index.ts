@@ -7,6 +7,7 @@ export {
   between,
   boxAround,
   boxOf,
+  COMPASS,
   distance,
   inRing,
   latLon,
