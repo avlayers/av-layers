@@ -155,7 +155,7 @@ export class MaterializedReads<T> {
   private queued = new Map<string, QueuedRead<T>>();
   private queue: QueuedRead<T>[] = [];
   private waiters = 0;
-  constructor(readonly maxPending = 16, readonly timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, readonly maxWaiters = 32, readonly maxQueued = 64) {}
+  constructor(readonly maxPending = 16, readonly timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, readonly maxWaiters = 1024, readonly maxQueued = 64) {}
   run(key: string, load: (signal: AbortSignal) => Promise<T>, ctx?: WaitContext, waiterSignal?: AbortSignal): Promise<T> {
     if (waiterSignal?.aborted) return Promise.reject(waiterSignal.reason);
     const existing = this.pending.get(key);
@@ -263,19 +263,29 @@ export function reserveAllocation(bytes: number): () => void {
   return () => { if (!released) { released = true; reservedReadBytes -= bytes; } };
 }
 
-// Optional cache fills hold their permit until the Cache API settles, which a stalled cache can delay indefinitely;
-// they may hold a quarter of the pool, so foreground reads always keep the rest.
-const MAX_OPTIONAL_FILL_BYTES = MAX_IN_FLIGHT_READ_BYTES / 4;
-let optionalFillBytes = 0;
+/** Permits from the shared pool that together hold at most `limit` bytes of it, so other reads always keep the rest. */
+function allocationShare(limit: number): (bytes: number) => () => void {
+  let held = 0;
+  return bytes => {
+    if (held + bytes > limit) throw new ResourceLimitError('Share of the in-flight read byte budget exceeded');
+    const release = reserveAllocation(bytes);
+    held += bytes;
+    let released = false;
+    return () => { if (!released) { released = true; held -= bytes; release(); } };
+  };
+}
+
+// Optional cache fills hold their permit until the Cache API settles, which a stalled cache can delay indefinitely.
+const optionalFill = allocationShare(MAX_IN_FLIGHT_READ_BYTES / 4);
 /** A permit from the shared pool for an optional cache fill, or undefined (skip the fill) when fills hold their share or the pool is full. */
 export function reserveOptionalAllocation(bytes: number): (() => void) | undefined {
-  if (!Number.isSafeInteger(bytes) || bytes <= 0 || optionalFillBytes + bytes > MAX_OPTIONAL_FILL_BYTES) return;
-  let release: () => void;
-  try { release = reserveAllocation(bytes); } catch { return; }
-  optionalFillBytes += bytes;
-  let released = false;
-  return () => { if (!released) { released = true; optionalFillBytes -= bytes; release(); } };
+  try { return optionalFill(bytes); } catch { return; }
 }
+/** A permit for a route estimate's lattice, held while its weather and airspace load. ICON-EU at 67° N with 24 daylight hours needs the most, about 9 MB. */
+export const reserveLatticeAllocation = allocationShare(MAX_IN_FLIGHT_READ_BYTES / 2);
+
+/** The Cache API of the data centre, absent outside a Worker. */
+export const edgeCache = (): Cache | undefined => typeof caches === 'undefined' ? undefined : (caches as CacheStorage & { default?: Cache }).default;
 
 /** A Cache API lookup slower than this is a miss: a stalled cache must not hold a request past the client's timeout. */
 export const CACHE_MATCH_TIMEOUT_MS = 1000;
