@@ -31,5 +31,5 @@ export const ALPS_PRODUCT: ProductDefinition = {
   frameHours: Array.from({ length: LAST }, (_, i) => i + 1),
   mapEndHour: MAP_END,
   layers: DEFAULT_PRODUCT.layers,
-  capabilities: { verticalCoordinate: 'isobaric', maxVerticalLevels: ALPS_LEVELS.length, daylightFrames: 'all-hours' }
+  capabilities: { verticalCoordinate: 'isobaric', maxVerticalLevels: ALPS_LEVELS.length }
 };

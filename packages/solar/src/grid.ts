@@ -25,12 +25,6 @@ interface ProjectedGridShape {
 
 type DaylightGridShape = RegularLatLonGridShape | ProjectedGridShape;
 
-interface ProjectedDaylightSamples {
-  readonly sinLat: Float64Array;
-  readonly cosLat: Float64Array;
-  readonly lonDeg: Float64Array;
-}
-
 function projectedSampleInDaylight(
   sinLatitude: number,
   cosLatitude: number,
@@ -45,44 +39,6 @@ function projectedSampleInDaylight(
     const hourAngleDeg = solarHourAngleDeg(baseSolarMinutes[time]!, longitudeDeg);
     const sinElevation = sinLatitude * sinDecl[time]! + cosLatitude * cosDecl[time]! * Math.cos(hourAngleDeg * DEG_TO_RAD);
     if (sinElevation > sinHorizon) return true;
-  }
-  return false;
-}
-
-/** Projects each requested cell once so repeated hour checks skip Lambert math. */
-export function prepareProjectedDaylightSamples(grid: ProjectedGridShape, cellIndices: ArrayLike<number>): ProjectedDaylightSamples {
-  const { width, height, gridToGeographic } = grid;
-  const totalCells = width * height;
-  const sinLat = new Float64Array(cellIndices.length);
-  const cosLat = new Float64Array(cellIndices.length);
-  const lonDeg = new Float64Array(cellIndices.length);
-  for (let index = 0; index < cellIndices.length; index += 1) {
-    const cell = cellIndices[index]!;
-    if (!Number.isInteger(cell) || cell < 0 || cell >= totalCells) { sinLat[index] = Number.NaN; continue; }
-    const point = gridToGeographic(cell % width, Math.floor(cell / width));
-    if (!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lon)) { sinLat[index] = Number.NaN; continue; }
-    const latRad = solarLatitudeRad(point.lat);
-    sinLat[index] = Math.sin(latRad);
-    cosLat[index] = Math.cos(latRad);
-    lonDeg[index] = point.lon;
-  }
-  return { sinLat, cosLat, lonDeg };
-}
-
-export function anyProjectedSampleInDaylight(
-  samples: ProjectedDaylightSamples,
-  timestampsMs: readonly number[],
-  horizonDeg = DEFAULT_HORIZON_DEG
-): boolean {
-  const validTimestamps = timestampsMs.filter((ms): ms is number => Number.isFinite(ms));
-  if (validTimestamps.length === 0) return samples.sinLat.length > 0;
-  const ephemerides = validTimestamps.map((ms) => solarEphemeris(ms));
-  const sinDecl = Float64Array.from(ephemerides, (ephemeris) => ephemeris.sinDeclination);
-  const cosDecl = Float64Array.from(ephemerides, (ephemeris) => ephemeris.cosDeclination);
-  const baseSolarMinutes = Float64Array.from(ephemerides, (ephemeris) => ephemeris.utcMinutes + ephemeris.equationOfTimeMin);
-  const sinHorizon = Math.sin(horizonDeg * DEG_TO_RAD);
-  for (let index = 0; index < samples.sinLat.length; index += 1) {
-    if (projectedSampleInDaylight(samples.sinLat[index]!, samples.cosLat[index]!, samples.lonDeg[index]!, sinDecl, cosDecl, baseSolarMinutes, sinHorizon)) return true;
   }
   return false;
 }

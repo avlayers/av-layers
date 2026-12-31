@@ -6,8 +6,7 @@ import { isConvergenceLayer, isStarRatingLayer, LAYER_IDS, type LayerId } from '
 
 const capabilitiesSchema = z.readonly(z.strictObject({
   verticalCoordinate: z.enum(['isobaric', 'model-levels']),
-  maxVerticalLevels: z.number().check(z.int(), z.positive(), z.lte(256)),
-  daylightFrames: z.enum(['all-hours', 'regional-daylight'])
+  maxVerticalLevels: z.number().check(z.int(), z.positive(), z.lte(256))
 }));
 type ProductCapabilities = z.infer<typeof capabilitiesSchema>;
 export type VerticalCoordinateKind = ProductCapabilities['verticalCoordinate'];

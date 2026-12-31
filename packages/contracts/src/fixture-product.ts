@@ -17,6 +17,6 @@ export const OFFLINE_PRODUCT: ProductDefinition = {
   coverageId: 'synthetic-offline-fixture', maxNativeZoom: 2,
   frameHours: [1, 2], intervalHours: 1, terrainSubdivisionFactor: 2,
   layers: ['usable-lift-msl', 'usable-lift-agl', 'precip-rate', 'sfc-temp-c', 'wind-10m-u', 'wind-10m-v', 'cloud-cover-total', 'cloud-cover-low', 'visibility'],
-  capabilities: { verticalCoordinate: 'isobaric', maxVerticalLevels: 3, daylightFrames: 'all-hours' },
+  capabilities: { verticalCoordinate: 'isobaric', maxVerticalLevels: 3 },
   freshness: { maxCycleAgeHours: 24, minHorizonHours: 0 }
 };

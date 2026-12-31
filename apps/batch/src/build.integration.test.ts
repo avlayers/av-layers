@@ -106,13 +106,3 @@ it('cancels non-sharded numeric generation before registering a frame', async ()
   expect(close).toHaveBeenCalledOnce();
 });
 
-it('finishes numeric output after regional daylight removes configured frames', async () => {
-  const { out, options, acquire } = await fixture();
-  const configured = { ...product, frameHours: [5, 18], mapEndHour: 18,
-    capabilities: { ...product.capabilities, daylightFrames: 'regional-daylight' as const } };
-  const path = await buildForecast({ ...options, product: configured, deriveOptions: {}, numericWind: true });
-  const manifest = manifestV5Schema.parse(JSON.parse(await readFile(path, 'utf8')));
-  expect(acquire.mock.calls.map(([hour]) => hour)).toEqual([18]);
-  const root = JSON.parse(await readFile(join(out, `builds/${configured.modelId}/${manifest.buildId}/map-data.json`), 'utf8'));
-  expect(root.frames.map((frame: { id: string }) => frame.id)).toEqual(['f018']);
-});

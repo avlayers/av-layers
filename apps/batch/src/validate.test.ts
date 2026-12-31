@@ -1,5 +1,5 @@
 import { waitFor } from '~tests/wait-for.js';
-import { INDEXED_GRID, INDEXED_PRODUCT, SPLIT_PRODUCT } from '~tests/model-fixtures.js';
+import { INDEXED_GRID, INDEXED_PRODUCT } from '~tests/model-fixtures.js';
 import { loadCoverage, describeCoverage } from './coverage.js';
 import { Readable } from 'node:stream';
 import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
@@ -10,7 +10,7 @@ import { CELL_BYTES, TERRAIN_CLEARANCE_METHOD, createWholeDomainDescriptors, cre
 import { PREPARED_TERRAIN_CELL_BYTES, PREPARED_TERRAIN_METHOD } from './terrain/sparse.js';
 import { FIELD_CHUNK_BYTES, FIELD_ENCODINGS, WIND_FINE_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, windFrameLayout, windLayout } from '@av/contracts/wind-data';
 import { prepareShardedSamplePackLayout } from '@av/records/sample-pack';
-import { resolveProductFrameHours, deriveFrame, type NormalizedFrame } from '@av/forecast';
+import { deriveFrame, type NormalizedFrame } from '@av/forecast';
 import { sampleGrid } from '~tests/sample-grid.js';
 import { packCells, unpackCells } from '~tests/science-fixtures.js';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
@@ -30,13 +30,12 @@ import { useTempDirs } from '~tests/temp-dirs.js';
 const temp = useTempDirs();
 
 describe('build provenance validation', () => {
-  async function fixture(registered: ProductDefinition = INDEXED_PRODUCT, useAllHours = false) {
+  async function fixture(registered: ProductDefinition = INDEXED_PRODUCT) {
     const product = { ...registered, id: `${registered.id}-validation-fixture`, mapEndHour: undefined };
     const mask = await loadCoverage(product), cycle = '2026-10-30T00:00:00.000Z';
-    const hours = useAllHours ? product.frameHours : resolveProductFrameHours(product, mask, cycle);
     const manifest = fixtureManifestV5({ model: product.modelId, cycle,
       descriptors: createWholeDomainDescriptors(product), recipe: createRecipeIdentity(product, 'a'.repeat(64)),
-      frames: hours.map(hour => forecastFrame(cycle, hour, product.intervalHours)), layers: [...product.layers] });
+      frames: product.frameHours.map(hour => forecastFrame(cycle, hour, product.intervalHours)), layers: [...product.layers] });
     for (const surface of manifest.surfaces) surface.coverage.maxZoom = mask.maxZoom;
     const root = await temp.dir('av-validate-');
     const key = `builds/${manifest.model}/${manifest.buildId}/provenance.json`;
@@ -98,11 +97,6 @@ describe('build provenance validation', () => {
   it('admits valid sidecar provenance and continues to artifact validation', async () => {
     const { root, manifest, mask, product } = await fixture();
     await expect(validateBuild(root, manifest, mask, product)).rejects.toMatchObject({ code: 'ENOENT', path: join(root, manifest.surfaces[0]!.coverage.maskKey) });
-  });
-
-  it('rejects unfiltered night frames for a regional-daylight product', async () => {
-    const { root, manifest, mask, product } = await fixture(SPLIT_PRODUCT, true);
-    await expect(validateBuild(root, manifest, mask, product)).rejects.toThrow('Incomplete frame set');
   });
 
   it('rejects legacy inline provenance without the required immutable sidecar', async () => {
