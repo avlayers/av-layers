@@ -500,7 +500,7 @@ async function fetchAsset(deps: PackDownloadDeps, cache: Cache, key: string, { u
       // Workers may see a normal request even with no-store. Only a repair needs a distinct lookup key.
       const repair = damaged?.has(key);
       const bypass = repair || /\/(sites|airspace)\//.test(url);
-      const response = await reach(deps, repair ? `${url}?repair` : url, bypass ? FRESH : {}, signal);
+      const response = fromApi(await reach(deps, repair ? `${url}?repair` : url, bypass ? FRESH : {}, signal));
       if (response.headers.has(DEVICE_HEADER)) { drop(response); throw new TypeError('Failed to fetch'); }
       if (response.ok && response.status !== 204) {
         const index = parse?.(await response.clone().json());

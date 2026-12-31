@@ -1811,4 +1811,25 @@ it('serves held launches and airspace across a shell update offline, prefers the
   const mixedHeld = responder(offline, mixedCaches);
   await mixedHeld.refresh();
   expect(await (await mixedHeld.asset(new Request(airTileB))).text()).toBe('air-compatible');
+
+  // With two compatible packs where the older version is inserted after the newer in ASSET_CACHE, the newer pack's version wins.
+  await db.clear('packs');
+  const siteOlder = 'https://app.test/sites/111111111111/856.json';
+  const siteNewer = 'https://app.test/sites/222222222222/856.json';
+  const airOlder = 'https://app.test/airspace/airspace-2026-12-05-1/7/66/45.pbf';
+  const airNewer = 'https://app.test/airspace/airspace-2026-12-15-1/7/66/45.pbf';
+  const orderedCaches = cacheStorage({
+    [ASSET_CACHE]: {
+      [siteNewer]: 'site-newer',
+      [siteOlder]: 'site-older',
+      [airNewer]: 'air-newer',
+      [airOlder]: 'air-older'
+    }
+  });
+  await db.put('packs', { ...pack([build()], 'p-newer'), siteVersion: '222222222222', airspaceTag: 'airspace-2026-12-15-1', airspaceFormat: TILE_FORMAT, checkedAt: 2_000 });
+  await db.put('packs', { ...pack([build()], 'p-older'), siteVersion: '111111111111', airspaceTag: 'airspace-2026-12-05-1', airspaceFormat: TILE_FORMAT, checkedAt: 1_000 });
+  const rankedHeld = responder(offline, orderedCaches);
+  await rankedHeld.refresh();
+  expect(await (await rankedHeld.asset(new Request(siteB))).text()).toBe('site-newer');
+  expect(await (await rankedHeld.asset(new Request(airTileB))).text()).toBe('air-newer');
 });

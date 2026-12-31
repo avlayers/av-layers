@@ -203,12 +203,27 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       if (!files) return;
       assets.clear();
       fallbackAssets.clear();
-      const airspaceTags = new Set<string>();
-      for (const pack of held.packs) if (pack.airspaceTag && pack.airspaceFormat === TILE_FORMAT) airspaceTags.add(pack.airspaceTag);
+      const siteRank = new Map<string, number>(), airspaceRank = new Map<string, number>();
+      const bump = (map: Map<string, number>, key: string | undefined, rank: number) => {
+        if (key) map.set(key, Math.max(map.get(key) ?? -Infinity, rank));
+      };
+      for (const pack of held.packs) {
+        const rank = pack.checkedAt ?? pack.syncedAt ?? pack.createdAt;
+        bump(siteRank, pack.siteVersion, rank);
+        if (pack.airspaceFormat === TILE_FORMAT) bump(airspaceRank, pack.airspaceTag, rank);
+      }
+      const best = new Map<string, [number, string]>();
       for (const { url } of files) {
         assets.set(assetKey(url), url);
         const versioned = versionlessAsset(url);
-        if (versioned && (versioned.kind === 'sites' || airspaceTags.has(versioned.version))) fallbackAssets.set(versioned.key, url);
+        if (!versioned) continue;
+        const rank = versioned.kind === 'sites' ? (siteRank.get(versioned.version) ?? -Infinity) : airspaceRank.get(versioned.version);
+        if (rank === undefined) continue;
+        const prev = best.get(versioned.key);
+        if (!prev || rank > prev[0] || (rank === prev[0] && versioned.version > prev[1])) {
+          best.set(versioned.key, [rank, versioned.version]);
+          fallbackAssets.set(versioned.key, url);
+        }
       }
     });
     return indexing;
