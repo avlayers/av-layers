@@ -146,7 +146,10 @@ export function installGlide(options: GlideHost, initial: Launch) {
     if (!run || !options.series) return;
     daySeries.value = undefined;
     const controller = new AbortController(), { loader, release } = untracked(() => options.series!(run, at));
-    const judge = (series: Parameters<typeof judgeHours>[0]) => { if (!controller.signal.aborted) { judged.value = judgeHours(series, run); daySeries.value = series; } };
+    const judge = (series: Parameters<typeof judgeHours>[0]) => {
+      // One render per load step: the render watch reads both.
+      if (!controller.signal.aborted) batch(() => { judged.value = judgeHours(series, run); daySeries.value = series; });
+    };
     loader.load('day', controller.signal, { onProgress: judge }).then(judge, () => { if (!controller.signal.aborted) daySeries.value ??= null; });
     return () => { controller.abort(); release(); };
   });
