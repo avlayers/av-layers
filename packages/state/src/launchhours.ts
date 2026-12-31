@@ -18,7 +18,7 @@ beforeDraw(() => answers.clear());
 const last = new Cache<string, { readonly from: Feed; readonly hours: Hours }>(HELD);
 const momentOf = (ms: number, choice: Choice): string => `${ms}|${choiceKey(choice)}`;
 /** A view in steps of about an eighth of its size, so most frames of a movement have the launches of the one before. */
-function inSteps([x0, y0, x1, y1]: Box): Box {
+export function inSteps([x0, y0, x1, y1]: Box): Box {
   const step = 2 ** Math.floor(Math.log2(Math.max(x1 - x0, y1 - y0) / 8));
   return [
     Math.floor(x0 / step) * step,
