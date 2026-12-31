@@ -922,4 +922,75 @@ describe('Meteogram', () => {
     expect(parse(narrow.cursor(at(13))).querySelector('.wg-mg-val-rain')!.textContent).toBe('0.12 in/h · 3h outlook');
     expect(narrow.readout(at(13))).toContain('0.35 in');
   });
+
+  it('draws rain bars over the hours the rain fell in, skips 00:00, and covers the pre-midnight stretch (#1942)', () => {
+    const ref = draw(forecast()), x = (h: number) => cursorX(ref, at(h));
+    const barEdges = (drawn: ReturnType<typeof draw>) => [...svg(drawn).querySelectorAll('.wg-mg-rain')].map(r => {
+      const left = Number(r.getAttribute('x'));
+      return [left, left + Number(r.getAttribute('width'))] as const;
+    });
+    const rainAt15 = (hours: readonly PublishedForecastHour[], precipWindowH?: number): SiteForecast => ({
+      ...base,
+      hours: hours.map(hour => ({
+        ...hour,
+        ...(hour.validAt === at(15) && precipWindowH !== undefined ? { precipWindowH } : {}),
+        surface: { ...hour.surface, precipitationMmHr: hour.validAt === at(15) ? 2 : 0 },
+      })),
+    });
+
+    // Hourly axis: rain valid at 15:00 fell 14:00-15:00.
+    const hourly = barEdges(draw(rainAt15(base.hours)));
+    expect(hourly).toHaveLength(1);
+    expect(Math.abs(hourly[0]![0] - x(14))).toBeLessThanOrEqual(1);
+    expect(Math.abs(hourly[0]![1] - x(15))).toBeLessThanOrEqual(1);
+
+    // precipWindowH: 3 on an hourly axis: rain fell 12:00-15:00.
+    const window3 = barEdges(draw(rainAt15(base.hours, 3)));
+    expect(window3).toHaveLength(1);
+    expect(Math.abs(window3[0]![0] - x(12))).toBeLessThanOrEqual(1);
+    expect(Math.abs(window3[0]![1] - x(15))).toBeLessThanOrEqual(1);
+
+    // 3-hourly axis with precipWindowH: 3 (and without a window): rain fell 12:00-15:00.
+    const threeHourly = base.hours.filter((_, h) => h % 3 === 0);
+    const threeAxis = threeHourly.map(hour => hour.validAt);
+    for (const w of [undefined, 3] as const) {
+      const bars = barEdges(draw(rainAt15(threeHourly, w), { axis: threeAxis }));
+      expect(bars).toHaveLength(1);
+      expect(Math.abs(bars[0]![0] - x(12))).toBeLessThanOrEqual(1);
+      expect(Math.abs(bars[0]![1] - x(15))).toBeLessThanOrEqual(1);
+    }
+
+    // 3-hourly axis with precipWindowH: 1: rain fell 14:00-15:00.
+    const threeWindow1 = barEdges(draw(rainAt15(threeHourly, 1), { axis: threeAxis }));
+    expect(threeWindow1).toHaveLength(1);
+    expect(Math.abs(threeWindow1[0]![0] - x(14))).toBeLessThanOrEqual(1);
+    expect(Math.abs(threeWindow1[0]![1] - x(15))).toBeLessThanOrEqual(1);
+
+    // 00:00 belongs to the day before: skip its bar (no sliver at the left edge) and rain axis label.
+    const midnightOnly = draw(forecast(h => ({ precipitationMmHr: h === 0 ? 3 : 0 })));
+    expect(barEdges(midnightOnly)).toHaveLength(0);
+    expect(svg(midnightOnly).querySelector('.wg-mg-rain-label')).toBeNull();
+
+    // Stretch before midnight: next day's 00:00 passed in hours draws over 23:00-24:00 (hourly) and 21:00-24:00 (3-hourly).
+    const nextMidnight: PublishedForecastHour = {
+      ...base.hours[0]!,
+      validAt: new Date(Date.parse(base.hours[23]!.validAt) + 3_600_000).toISOString(),
+      precipWindowH: 1,
+      surface: { ...base.hours[0]!.surface, precipitationMmHr: 2.5 },
+    };
+    const dryDay = forecast(() => ({ precipitationMmHr: 0 }));
+    const x24 = x(23) + (x(23) - x(22));
+    const nextBars = barEdges(draw({ ...dryDay, hours: [...dryDay.hours, nextMidnight] }));
+    expect(nextBars).toHaveLength(1);
+    expect(Math.abs(nextBars[0]![0] - x(23))).toBeLessThanOrEqual(1);
+    expect(Math.abs(nextBars[0]![1] - x24)).toBeLessThanOrEqual(1);
+
+    const nextThree = barEdges(draw(
+      { ...dryDay, hours: [...threeHourly.map(h => ({ ...h, surface: { ...h.surface, precipitationMmHr: 0 } })), { ...nextMidnight, precipWindowH: 3 }] },
+      { axis: threeAxis },
+    ));
+    expect(nextThree).toHaveLength(1);
+    expect(Math.abs(nextThree[0]![0] - x(21))).toBeLessThanOrEqual(1);
+    expect(Math.abs(nextThree[0]![1] - x24)).toBeLessThanOrEqual(1);
+  });
 });

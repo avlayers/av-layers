@@ -81,6 +81,7 @@ interface Hour {
   readonly ms: number;
   readonly a: number;
   readonly b: number;
+  readonly rainStep: number;
   readonly gapBefore: boolean;
   readonly hour: PublishedForecastHour | null;
   readonly storm: boolean;
@@ -114,7 +115,13 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
 
   // Spans come from the axis, so an hour keeps its place before and after it loads.
   const loaded = new Map<string, PublishedForecastHour>();
-  for (const hour of input.hours) if (!hour.unsampled) loaded.set(hour.validAt, hour);
+  let afterMidnight: { ms: number; hour: PublishedForecastHour } | null = null;
+  for (const hour of input.hours) {
+    if (hour.unsampled) continue;
+    loaded.set(hour.validAt, hour);
+    const ms = Date.parse(hour.validAt);
+    if (ms >= t1 && (!afterMidnight || ms < afterMidnight.ms)) afterMidnight = { ms, hour };
+  }
   const { step, gapBefore } = hourSteps(axisMs);
   const hours: Hour[] = input.axis.flatMap((validAt, i) => {
     const ms = axisMs[i]!;
@@ -126,7 +133,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const capeFactor = input.capeFactor ?? 1;
     const stormHazard = assessed?.hazards.find((item): item is Extract<typeof item, { id: 'storm' }> => item.id === 'storm');
     return [{
-      validAt, ms, gapBefore: gapBefore[i]!, a: Math.max(t0, ms - (back ?? own) / 2), b: Math.min(t1, ms + (fwd ?? own) / 2), hour,
+      validAt, ms, gapBefore: gapBefore[i]!, a: Math.max(t0, ms - (back ?? own) / 2), b: Math.min(t1, ms + (fwd ?? own) / 2), rainStep: back ?? own, hour,
       storm: hour ? thundery(hour, assessed, capeFactor) : false,
       dryLightning: stormHazard?.level === PRECIP_DRY_LIGHTNING,
       showery: Boolean(assessed?.hazards.some(item => item.id === 'showers')) || (((hour?.cloudSupport ?? 0) & CLOUD_SUPPORT_MASK) !== 0),
@@ -231,15 +238,33 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (ty(v) > tempY[0] + 12 && ty(v) < tempY[1] - 4) parts.push(label(L - 3, ty(v) + 3, `${formatNumber(v)}°`, 'end'));
   }
   parts.push(label(L - 3, tempY[0] + 8, unitLabel('temperature', system), 'end', 'wg-mg-unit'));
+  // Precipitation is the mean over the interval ending at each valid time; the first hour of the next day covers the
+  // stretch before midnight.
+  const rainBars: { lo: number; hi: number; p: number }[] = [];
+  const pushRain = (start: number, end: number, p: number | null) => {
+    if (p === null || p < RAIN_MIN_MM || end <= t0 || start >= t1) return;
+    rainBars.push({ lo: Math.max(t0, start), hi: Math.min(t1, end), p });
+  };
+  for (const h of ready) {
+    const w = h.hour.precipWindowH;
+    const [start, end] = w === 0 ? [h.a, h.b] : [h.ms - (w != null && w > 0 ? w * HOUR_MS : h.rainStep), h.ms];
+    pushRain(start, end, h.hour.surface.precipitationMmHr);
+  }
+  if (afterMidnight && afterMidnight.hour.precipWindowH !== 0) {
+    const lastHour = hours.at(-1)!;
+    const w = afterMidnight.hour.precipWindowH;
+    const gap = afterMidnight.ms - lastHour.ms;
+    const fallback = gap > 0 && gap <= 3 * HOUR_MS && gap <= 1.5 * Math.max(lastHour.rainStep, HOUR_MS) ? gap : lastHour.rainStep;
+    const start = afterMidnight.ms - (w != null && w > 0 ? w * HOUR_MS : fallback);
+    pushRain(start, afterMidnight.ms, afterMidnight.hour.surface.precipitationMmHr);
+  }
   const rain = (mm: number) => convertQuantity(mm, 'rainRate', system)!;
-  const rainMax = Math.max(0, ...ready.map(h => h.hour.surface.precipitationMmHr ?? 0));
+  const rainMax = Math.max(0, ...rainBars.map(bar => bar.p));
   const rainTop = baseUnitSystem(system) === 'imperial' ? Math.max(0.1, Math.ceil(rain(rainMax) * 20) / 20) : Math.max(2, Math.ceil(rainMax));
   const ry = (v: number) => tempY[1] - Math.min(1, v / rainTop) * (tempH * 0.6);
-  for (const h of ready) {
-    const p = h.hour.surface.precipitationMmHr;
-    if (p === null || p < RAIN_MIN_MM) continue;
-    const a = x(h.a), w = x(h.b) - a, pad = Math.min(0.8, w * 0.12);
-    parts.push(`<rect class="wg-mg-rain" x="${fmt(a + pad)}" y="${fmt(ry(rain(p)))}" width="${fmt(Math.max(0.6, w - 2 * pad))}" height="${fmt(tempY[1] - ry(rain(p)))}"/>`);
+  for (const bar of rainBars) {
+    const a = x(bar.lo), w = x(bar.hi) - a, pad = Math.min(0.8, w * 0.12);
+    parts.push(`<rect class="wg-mg-rain" x="${fmt(a + pad)}" y="${fmt(ry(rain(bar.p)))}" width="${fmt(Math.max(0.6, w - 2 * pad))}" height="${fmt(tempY[1] - ry(rain(bar.p)))}"/>`);
   }
   if (rainMax >= RAIN_MIN_MM) {
     parts.push(label(W - R + 3, ry(rainTop) + 3, formatNumber(rainTop, baseUnitSystem(system) === 'imperial' ? 2 : 0), 'start', 'wg-mg-rain-label'));
