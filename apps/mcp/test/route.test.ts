@@ -8,6 +8,7 @@ import { fixtureBuild } from '~tests/forecast-fixture';
 import { starHour } from '~tests/hour-fixture';
 import { departureBuild, northbound } from '~tests/route-flight-fixture';
 import { readCorridor, readRoute } from '../src/route.ts';
+import { utcMinute } from '../src/hours.ts';
 import { LaunchClient } from '../src/upstream.ts';
 
 const build = departureBuild;
@@ -30,11 +31,11 @@ it('times scheduled legs with dwell, separates still-air and ground pace, and of
   const air = await readRoute(api, build, { ...input, speedBasis: 'still_air', detail: 'legs' }, options);
   expect(air).toMatchObject({ supported: true, timing_basis: 'still_air', legs: [{ leg: 1, ground_kmh: 20, min_ceiling_msl_m: 2500 }] });
   expect(air.turnpoints[0]?.weather).toMatchObject({
-    ...origin, valid_utc: new Date(startMs).toISOString(), lift_top_msl_m: 2500, cloudbase_msl_m: 2800,
+    ...origin, valid_utc: utcMinute(startMs), valid_local: '2026-03-30T10:00', lift_top_msl_m: 2500, cloudbase_msl_m: 2800,
     bl_mean_wind: { from_deg: 0, mps: 2.8 }
   });
   expect(air.previews?.map(s => s.id)).toEqual(['delay30', 'delay60', 'slower']);
-  expect(air.previews?.[0]).toMatchObject({ available: true, start_utc: new Date(startMs + 1800000).toISOString() });
+  expect(air.previews?.[0]).toMatchObject({ available: true, start_utc: utcMinute(startMs + 1800000), start_local: '2026-03-30T10:30' });
   const ground = await readRoute(api, build, { ...input, landByMs: startMs + 10800000 }, options);
   expect(ground.turnpoints[0]?.weather).toBeUndefined();
   expect(ground.land_by_margin_min).toBeCloseTo(60, -1);
@@ -66,20 +67,21 @@ it('keeps simultaneous warnings and checks trailing rain in its own interval', a
   expect(res.hazards).toEqual(expect.arrayContaining([
     expect.objectContaining({ factor: 'storm', level: 3 }),
     expect.objectContaining({ factor: 'wind-low' }),
-    expect.objectContaining({ factor: 'rain', first_valid_utc: new Date(startMs + 3600000).toISOString() })
+    expect.objectContaining({ factor: 'rain', first_valid_utc: utcMinute(startMs + 3600000), first_valid_local: '2026-03-30T11:00' })
   ]));
   expect(res.cautions[0]?.factor).toBe('wind-aloft');
   expect(res.advisories[0]?.factor).toBe('unstable');
   expect(res.supported).toBe(false);
   expect(res.arrival_utc).toBeUndefined();
   expect(res.assumed_arrival_utc).toBeDefined();
+  expect(res.assumed_arrival_local).toBeDefined();
 });
 
 it('checks a fixed time along the whole line without generating ETAs', async () => {
   weather(s => s.frame === 'f0' && s.atM > 40000 ? { hazard: 'wind-low' } : {});
   const res = await readRoute(api, build, { ...input, fixed: true }, options);
   expect(res.hazards[0]?.factor).toBe('wind-low');
-  expect(res.turnpoints.every(p => p.valid_utc === new Date(startMs).toISOString() && !p.eta_utc)).toBe(true);
+  expect(res.turnpoints.every(p => p.valid_utc === utcMinute(startMs) && p.valid_local === '2026-03-30T10:00' && !p.eta_utc)).toBe(true);
   expect(res.previews).toBeUndefined();
 });
 
@@ -170,8 +172,8 @@ it.each([
   const supported = current === 'rain' && next === 'dry';
   expect(result.supported).toBe(supported);
   if (!supported) expect(result.arrival_utc).toBeUndefined();
-  const rain = expect.objectContaining({ source: 'GFS', factor: 'rain', first_valid_utc: parent.manifest.frames[1]?.validTime });
-  const storm = expect.objectContaining({ source: 'GFS', factor: 'storm', first_valid_utc: parent.manifest.frames[0]!.validTime });
+  const rain = expect.objectContaining({ source: 'GFS', factor: 'rain', first_valid_utc: parent.manifest.frames[1] && utcMinute(Date.parse(parent.manifest.frames[1].validTime)), first_valid_local: '2026-03-30T11:00' });
+  const storm = expect.objectContaining({ source: 'GFS', factor: 'storm', first_valid_utc: utcMinute(Date.parse(parent.manifest.frames[0]!.validTime)), first_valid_local: '2026-03-30T10:00' });
   expect(result.hazards).toEqual(current === 'storm' ? [storm, rain] : next === 'rain' ? [rain] : []);
   if (next === 'rain') expect(result.verdict).toMatchObject({ kind: 'parent-hazard', factor: current === 'storm' ? 'storm' : 'rain' });
   const unchecked = current === 'expired-incomplete' ? 'hazard-checks' : current === 'incomplete' ? 'parent'

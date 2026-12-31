@@ -10,10 +10,11 @@ import { parentHazard, type Verdict } from '@av/client/route/reading';
 import { evaluateSensitivity } from '@av/client/route/sensitivity';
 import { destinationPoint } from '@av/contracts/geometry';
 import { renderedFrames } from '@av/contracts/publication';
+import { resolveSiteTimeZone } from '@av/client/timezone';
 import { KPH_PER_MPS, pilotCeiling } from '@av/contracts/units';
 import { solarPosition } from '@av/solar';
 import pLimit from 'p-limit';
-import { degrees, round } from './hours.ts';
+import { degrees, localDateTime, round, utcMinute } from './hours.ts';
 import type { Options, Place } from './runs.ts';
 import type { LaunchClient } from './upstream.ts';
 
@@ -21,6 +22,7 @@ interface Pace {
   readonly startMs: number;
   readonly speedKmh: number;
   readonly speedBasis: 'still_air' | 'ground';
+  readonly timeZone?: string;
 }
 interface Route extends Pace {
   readonly points: readonly Turnpoint[];
@@ -32,7 +34,6 @@ interface Route extends Pace {
 }
 
 const MAX_PACK_BYTES = 16 << 20;
-const iso = (ms: number) => new Date(ms).toISOString();
 const km = (m: number) => Math.round(m / 100) / 10;
 function verdict(v: Verdict) {
   if ('leg' in v) return { ...v, leg: v.leg + 1, mps: round(v.mps, 1) };
@@ -85,7 +86,7 @@ interface Issue {
 }
 
 // Keep the first evidence and the last affected distance per warning, bounded independently of route length.
-function warnings(validTime: (frame: string | null) => string | null) {
+function warnings(frameMs: (frame: string | null) => number | null, timeZone: string) {
   const issues = new Map<string, Issue>();
   function add(group: Group, factor: string, frame: string | number | null, start: number, end = start, level?: number, source = 'route') {
     const key = [group, factor, level, source].join('/');
@@ -133,9 +134,14 @@ function warnings(validTime: (frame: string | null) => string | null) {
   function result() {
     const ordered = [...issues.values()].sort((a, b) => a.start - b.start);
     const first = ordered.find(i => i.group === 'hazards' || i.group === 'unchecked' || i.factor === 'night' || i.factor === 'no-lift');
-    const format = (i: Issue) => ({
-      factor: i.factor, source: i.source, level: i.level, first_km: km(i.start), last_km: km(i.end), first_valid_utc: typeof i.frame === 'number' ? iso(i.frame) : validTime(i.frame)
-    });
+    const format = (i: Issue) => {
+      const ms = typeof i.frame === 'number' ? i.frame : frameMs(i.frame);
+      return {
+        factor: i.factor, source: i.source, level: i.level, first_km: km(i.start), last_km: km(i.end),
+        first_valid_utc: ms === null ? null : utcMinute(ms),
+        first_valid_local: ms === null ? null : localDateTime(ms, timeZone)
+      };
+    };
     const group = (g: Group) => ordered.filter(i => i.group === g).map(format);
     return {
       firstM: first?.start ?? Infinity,
@@ -151,10 +157,14 @@ async function analyze(
   forecast: RouteForecast, frames: ReturnType<typeof mappedFrames>, lost: Set<string>, corridor = false
 ) {
   const { points, startMs, fixed } = input;
+  const timeZone = input.timeZone ?? resolveSiteTimeZone(points[0]!.lat, points[0]!.lon).timeZone;
+  const local = (ms: number) => localDateTime(ms, timeZone);
   const cumulative = cumulativeM(points), length = cumulative.at(-1)!;
   const byId = new Map(frames.map(f => [f.id, f.validMs]));
-  const validTime = (id: string | null) => id ? iso(byId.get(id)!) : null;
-  const issues = warnings(validTime);
+  const frameMs = (id: string | null) => id ? byId.get(id)! : null;
+  const validTime = (id: string | null) => { const ms = frameMs(id); return ms === null ? null : utcMinute(ms); };
+  const validLocal = (id: string | null) => { const ms = frameMs(id); return ms === null ? null : local(ms); };
+  const issues = warnings(frameMs, timeZone);
   const plan = planFlight(build, points, frames, startMs, input.speedKmh / KPH_PER_MPS,
     fixed || input.legSpeedsKmh || input.speedBasis === 'ground' ? 'ground' : 'air',
     input.legSpeedsKmh?.map(v => v / KPH_PER_MPS), (input.dwellS ?? 0) * 1000);
@@ -196,20 +206,29 @@ async function analyze(
     const sampled = samples[j], value = values[j];
     const ceiling = value ? pilotCeiling(value.liftMslM, value.cloudBaseM) : null;
     const weather = sampled && value?.covered ? {
-      lat: sampled.lat, lon: sampled.lon, valid_utc: validTime(sampled.frame),
+      lat: sampled.lat, lon: sampled.lon, valid_utc: validTime(sampled.frame), valid_local: validLocal(sampled.frame),
       lift_top_msl_m: round(ceiling?.m), ceiling_is_cloudbase: ceiling?.cloudBase, cloudbase_msl_m: round(value.cloudBaseM),
       lift_agl_m: round(ceilingAgl(value, ceiling)), climb_mps: round(value.climbMps, 1), no_lift: value.noLift, night: value.night,
       bl_mean_wind: { from_deg: degrees(value.windFromDeg), mps: round(value.windMps, 1) }
     } : undefined;
+    const supportedEta = ms !== null && frame && m < firstM;
+    const assumedEta = ms !== null && (!frame || m >= firstM);
     return {
-      lat, lon, at_km: km(m), valid_utc: validTime(frame), weather,
-      eta_utc: ms !== null && frame && m < firstM ? iso(ms) : undefined,
-      assumed_eta_utc: ms !== null && (!frame || m >= firstM) ? iso(ms) : undefined
+      lat, lon, at_km: km(m), valid_utc: validTime(frame), valid_local: validLocal(frame), weather,
+      eta_utc: supportedEta ? utcMinute(ms) : undefined,
+      eta_local: supportedEta ? local(ms) : undefined,
+      assumed_eta_utc: assumedEta ? utcMinute(ms) : undefined,
+      assumed_eta_local: assumedEta ? local(ms) : undefined
     };
   });
-  const finish = turnpoints.at(-1)!;
+  const finish = turnpoints.at(-1)!, finishMs = eta(length);
+  const arrivalMs = finish.eta_utc && finishMs !== null ? finishMs : undefined;
   const last = corridor ? samples.findLast(s => s.frame && Number.isFinite(s.etaMs) && s.atM < firstM) : undefined;
-  const lastChecked = last && { lat: last.lat, lon: last.lon, at_km: km(last.atM), eta_utc: iso(last.etaMs), valid_utc: validTime(last.frame) };
+  const lastChecked = last && {
+    lat: last.lat, lon: last.lon, at_km: km(last.atM),
+    eta_utc: utcMinute(last.etaMs), eta_local: local(last.etaMs),
+    valid_utc: validTime(last.frame), valid_local: validLocal(last.frame)
+  };
   const legs = input.detail === 'legs' ? flight.legs.map((wind, i) => {
     const start = cumulative[i]!, end = cumulative[i + 1]!;
     let ceiling = Infinity, lift = Infinity, climb = Infinity;
@@ -233,17 +252,22 @@ async function analyze(
     };
   }) : undefined;
   const previews = !fixed && !corridor ? evaluateSensitivity(forecast, build, profile, frames, lost).map(s => s.available ? {
-    id: s.id, available: true, verdict: verdict(s.verdict), start_utc: iso(s.startMs),
-    assumed_arrival_utc: Number.isFinite(s.arrivalMs) ? iso(s.arrivalMs) : undefined, blocked: s.blocked,
-    focus_km: s.focusAtM === null ? null : km(s.focusAtM), valid_utc: validTime(s.focusFrame),
+    id: s.id, available: true, verdict: verdict(s.verdict),
+    start_utc: utcMinute(s.startMs), start_local: local(s.startMs),
+    assumed_arrival_utc: Number.isFinite(s.arrivalMs) ? utcMinute(s.arrivalMs) : undefined,
+    assumed_arrival_local: Number.isFinite(s.arrivalMs) ? local(s.arrivalMs) : undefined, blocked: s.blocked,
+    focus_km: s.focusAtM === null ? null : km(s.focusAtM),
+    valid_utc: validTime(s.focusFrame), valid_local: validLocal(s.focusFrame),
     leg: s.limitingLeg === null ? null : s.limitingLeg + 1, unforecast_km: km(s.unforecastM),
     parent_rechecked: parent ? false : undefined
   } : s) : undefined;
   return {
     distance_km: km(length), supported: firstM > length && !blocked && !!(fixed ? finish.valid_utc : finish.eta_utc),
     timing_basis: fixed ? 'fixed' : input.legSpeedsKmh ? 'ground_schedule' : input.speedBasis,
-    start_utc: iso(startMs), arrival_utc: finish.eta_utc, assumed_arrival_utc: finish.assumed_eta_utc,
-    land_by_margin_min: input.landByMs !== undefined && finish.eta_utc ? Math.floor((input.landByMs - Date.parse(finish.eta_utc)) / MINUTE_MS) : undefined,
+    start_utc: utcMinute(startMs), start_local: local(startMs),
+    arrival_utc: finish.eta_utc, arrival_local: finish.eta_local,
+    assumed_arrival_utc: finish.assumed_eta_utc, assumed_arrival_local: finish.assumed_eta_local, arrivalMs,
+    land_by_margin_min: input.landByMs !== undefined && arrivalMs !== undefined ? Math.floor((input.landByMs - arrivalMs) / MINUTE_MS) : undefined,
     blocked_km: blockedM === undefined ? undefined : km(blockedM),
     unforecast_km: km(flight.unforecastM), unforecast_from_km: unforecastFromM === null ? undefined : km(unforecastFromM),
     verdict: verdict(shown), ...summary, turnpoints, last_checked: lastChecked, legs, previews, forcing: parent && [...comparisons.values()],

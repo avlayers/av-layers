@@ -123,11 +123,22 @@ export type Hour = ReturnType<typeof hourOf>;
 const peak = (band: { readonly mps: number; readonly fromDeg: number | null; readonly aglM: number }) =>
   ({ from_deg: degrees(band.fromDeg), mps: round(band.mps, 1), above_model_ground_m: round(band.aglM) });
 
+const hhmm = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+
 /** HH:MM at the place, or null when its zone can't be read. */
 export function localTime(ms: number, timeZone: string): string | null {
   const clock = zoneClock(ms, timeZone);
-  return clock ? `${String(Math.floor(clock.minute / 60)).padStart(2, '0')}:${String(clock.minute % 60).padStart(2, '0')}` : null;
+  return clock ? hhmm(clock.minute) : null;
 }
+
+/** YYYY-MM-DDTHH:MM at the place, or null when its zone can't be read. */
+export function localDateTime(ms: number, timeZone: string): string | null {
+  const clock = zoneClock(ms, timeZone);
+  return clock ? `${clock.day}T${hhmm(clock.minute)}` : null;
+}
+
+/** YYYY-MM-DDTHH:MMZ, cut to the minute. */
+export const utcMinute = (ms: number): string => new Date(ms).toISOString().slice(0, 16) + 'Z';
 
 type SiteDay = ReturnType<typeof siteDay>;
 

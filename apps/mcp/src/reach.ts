@@ -7,7 +7,7 @@ import { XC_MIN_KM, type XcShapeMode, type XcWindowMode } from '@av/contracts/la
 import { XC_MAX_KM } from '@av/contracts/xc-polars';
 import { renderedFrames } from '@av/contracts/publication';
 import { XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM, xcTileAddr, type XcPolarId } from '@av/contracts/xc-file';
-import { localTime } from './hours.ts';
+import { localDateTime, localTime, utcMinute } from './hours.ts';
 import type { Options, Place } from './runs.ts';
 import type { LaunchClient } from './upstream.ts';
 
@@ -35,7 +35,9 @@ interface Reach extends Reading {
   partial_day?: boolean;
   approximate?: boolean;
   hazard_hours_utc?: string[];
+  hazard_hours_local?: string[];
   unread_hours_utc?: string[];
+  unread_hours_local?: string[];
 }
 
 /** Capture the sample before the next tile lookup reuses its scratch record. */
@@ -88,8 +90,16 @@ export async function readReach(api: LaunchClient, build: PinnedBuild, input: Re
       if (ms < day.start || ms >= day.end) continue;
       const hour = sampleXc(prep, lat, lon, prep.byFrame.get(f.id), shape, polar, false);
       if (day.daylight(ms)) mapped++;
-      if (hour.status === 'hazard') (result.hazard_hours_utc ??= []).push(f.validTime);
-      if (hour.status === 'unavailable') (result.unread_hours_utc ??= []).push(f.validTime);
+      if (hour.status === 'hazard') {
+        (result.hazard_hours_utc ??= []).push(utcMinute(ms));
+        const at = localDateTime(ms, timeZone);
+        if (at) (result.hazard_hours_local ??= []).push(at);
+      }
+      if (hour.status === 'unavailable') {
+        (result.unread_hours_utc ??= []).push(utcMinute(ms));
+        const at = localDateTime(ms, timeZone);
+        if (at) (result.unread_hours_local ??= []).push(at);
+      }
     }
     const expected = expectedDaylight(day, build);
     result.partial_day = mapped < expected || !!result.unread_hours_utc;

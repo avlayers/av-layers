@@ -4,12 +4,14 @@ import { routeSampleValues } from '@av/client';
 import { RouteForecast } from '@av/client/route/forecast';
 import { routeParams, parseLinkedUnits } from '@av/client/route/link';
 import { encodeRoute } from '@av/client/route/model';
+import { destinationPoint } from '@av/contracts/geometry';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import type { PointFrame } from '@av/client';
 import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { starHour } from '~tests/hour-fixture';
 import { createServer } from '../src/server.ts';
+import { utcMinute } from '../src/hours.ts';
 import { launchAt } from '../src/launches.ts';
 import { instant } from '../src/runs.ts';
 import { task } from '../src/task.ts';
@@ -104,7 +106,11 @@ it('carries the clearance check through a pickup link, fresh pace and fixed-hour
 it('hands an actual optimizer departure and scheduled ground speeds to the planner, retaining mixed units', async () => {
   const calls: URL[] = [], api = client(() => Response.json(estimate), calls);
   const answer = await suggest(api, { ...origin, start: '2026-10-30T12:30', model, units }, options);
-  expect(answer).toMatchObject({ kind: 'proposals', tasks: [{ start_utc: start, robust_late_30m: false, domain_clipped: true }] });
+  expect(answer).toMatchObject({ kind: 'proposals', tasks: [{
+    start_utc: utcMinute(Date.parse(start)), start_local: '2026-10-30T13:00',
+    arrival_utc: '2026-10-30T12:56Z', arrival_local: '2026-10-30T13:56',
+    robust_late_30m: false, domain_clipped: true
+  }] });
   expect(calls.filter(u => u.pathname.endsWith('/route-estimate')).map(u => u.searchParams.get('time'))).toEqual(['2026-10-30T11:30:00.000Z']);
   if (!('tasks' in answer)) throw new Error('missing tasks');
   const url = answer.tasks[0]!.app_url, params = new URL(url).searchParams;
@@ -117,11 +123,13 @@ it('hands an actual optimizer departure and scheduled ground speeds to the plann
   clearLine();
   const result = await task(api, { url, detail: 'legs', land_by: '2026-10-30T14:00' }, options);
   expect(result).toMatchObject({ supported: true, timing_basis: 'ground_schedule', land_by_margin_min: 3, geometry: { kind: 'open' } });
+  if (!('turnpoints' in result)) throw new Error('missing turnpoints');
+  expect(result.turnpoints[0]?.app_url).toContain('t=' + encodeURIComponent(start));
   expect(result).toHaveProperty('pickup', undefined);
   for (const speed_kmh of [30, 55]) for (const minute of ['00', '45']) {
     const departure = '2026-10-30T12:' + minute + 'Z';
     const fresh = await task(api, { url, start: departure, speed_kmh, speed_basis: 'ground', land_by: '2026-10-30T14:00Z' }, options);
-    expect(fresh).toMatchObject({ speed_kmh, timing_basis: 'ground', start_utc: new Date(departure).toISOString() });
+    expect(fresh).toMatchObject({ speed_kmh, timing_basis: 'ground', start_utc: departure });
     expect(fresh).not.toHaveProperty('schedule_source', 'link');
   }
   const picked = await task(api, { url, pickup: true }, options);
@@ -444,4 +452,73 @@ it('returns AreaBusyError when a planning call waits past its slot wait budget',
     releaseAll();
   }
   await Promise.all(saturated);
+});
+
+it('lists Australia/Sydney arrival 2027-01-01T12:53 beside minute-cut UTC in route and suggest (#2036)', async () => {
+  const sydney = { lat: -33.8688, lon: 151.2093 };
+  const sydneyFrames = Array.from({ length: 6 }, (_, h) => {
+    const valid = new Date(Date.UTC(2027, 0, 1, h)).toISOString();
+    const prev = new Date(Date.UTC(2027, 0, 1, h - 1)).toISOString();
+    return { id: `f00${h}`, validTime: valid, intervalStart: prev, intervalEnd: valid };
+  });
+  const sydneyBuild = fixtureBuild({ model: 'gfs', frames: sydneyFrames, cycle: '2026-12-31T18:00:00.000Z', expiresAt: '2027-01-03T00:00:00.000Z' });
+  const sydneyNow = () => Date.UTC(2026, 11, 31, 22);
+  const sydneyOpts = { appOrigin: options.appOrigin, now: sydneyNow, signal: new AbortController().signal };
+  const finish = destinationPoint(sydney, 0, 68120); // 6812 s at 36 km/h (10 m/s) -> 01:53:32Z
+  const sydneyEstimate: RouteEstimateResponse = {
+    ...estimate, model: 'gfs', buildId: sydneyBuild.manifest.buildId, origin: { ...sydney, groundM: 50 },
+    localSolarDate: '2027-01-01',
+    summary: { ...estimate.summary, bestStartFrame: 'f000' },
+    routes: [{ ...estimate.routes[0]!, startFrame: 'f000', startTime: '2027-01-01T00:00:00.000Z',
+      arrivalTime: '2027-01-01T01:53:32.150Z', launchDwellSeconds: 0, legSpeedsKmh: [36], turnpoints: [sydney, finish] }]
+  };
+  const api = new LaunchClient({ baseUrl: 'https://api.test', now: sydneyNow, fetchImpl: async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/latest')) return Response.json(fixtureLatest(sydneyBuild.manifest));
+    return Response.json(sydneyEstimate);
+  } });
+  const proposed = await suggest(api, { ...sydney, model: 'gfs', start: '2027-01-01T11:00' }, sydneyOpts);
+  expect(proposed).toMatchObject({ kind: 'proposals', tasks: [{
+    start_utc: '2027-01-01T00:00Z', start_local: '2027-01-01T11:00',
+    arrival_utc: '2027-01-01T01:53Z', arrival_local: '2027-01-01T12:53'
+  }] });
+  clearLine();
+  const checked = await task(api, { model: 'gfs', points: [sydney, finish], start: '2027-01-01T11:00', speed_kmh: 36, speed_basis: 'ground' }, sydneyOpts);
+  expect(checked).toMatchObject({
+    kind: 'route', supported: true,
+    start_utc: '2027-01-01T00:00Z', start_local: '2027-01-01T11:00',
+    arrival_utc: '2027-01-01T01:53Z', arrival_local: '2027-01-01T12:53',
+    turnpoints: [
+      expect.objectContaining({ eta_utc: '2027-01-01T00:00Z', eta_local: '2027-01-01T11:00' }),
+      expect.objectContaining({ eta_utc: '2027-01-01T01:53Z', eta_local: '2027-01-01T12:53' })
+    ]
+  });
+});
+
+it('keeps exact milliseconds for land_by_margin_min and pickup arrivalInterval when arrival has seconds (#2036)', async () => {
+  const run = retainedProfileBuild();
+  run.manifest.mapData = fixtureManifestV5().mapData;
+  const api = new LaunchClient({ baseUrl: 'https://api.test', now: options.now, fetchImpl: async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/latest')) return Response.json(fixtureLatest(run.manifest));
+    const data = fixturePointFetch(run, url.href) as { frames: PointFrame[] };
+    for (const f of data.frames) {
+      const rain = f.layers['precip-rate'];
+      if (rain) Object.assign(rain, { value: f.id === 'f014' ? 2.5 : 0 });
+    }
+    return Response.json(data);
+  } });
+  clearLine();
+  // 3640 s at 36 km/h (10 m/s) from 12:00:00Z arrives at 13:00:40Z -> (13:00, 14:00] interval (f014), margin to 13:01Z is 0 min.
+  const dest = destinationPoint(origin, 0, 36400);
+  const answer = await task(api, { model, points: [origin, dest], start, speed_kmh: 36, speed_basis: 'ground',
+    land_by: '2026-10-30T13:01Z', pickup: true }, options);
+  expect(answer).toMatchObject({
+    arrival_utc: '2026-10-30T13:00Z', arrival_local: '2026-10-30T14:00',
+    land_by_margin_min: 0,
+    pickup: {
+      available: true, arrival_utc: '2026-10-30T13:00Z', arrival_local: '2026-10-30T14:00',
+      weather: { valid_utc: '2026-10-30T13:00:00.000Z', rain_mm_h: 2.5, rain_valid_utc: '2026-10-30T14:00:00.000Z' }
+    }
+  });
 });
