@@ -1,4 +1,5 @@
 import { baseUnitSystem, resolvedClimbUnit, resolvedWindUnit, type DisplayUnits, type UnitPreferences } from '@av/client';
+import { FORECAST_CREDITS } from '@av/contracts/credits';
 import type { WindgramTheme } from '@av/windgram';
 import { toUnitPreferences } from '../../platform/units';
 import { AirspaceCredit } from '../airspace/airspace-credit';
@@ -69,7 +70,17 @@ export function DisplaySettingsPopover({
         <div class="launch-display-credits">
           <dl class="launch-display-sources">
             <dt>Forecast</dt>
-            <dd>{extLink('https://www.noaa.gov/', 'NOAA')} · {extLink('https://opendata.dwd.de/', 'DWD')} ({extLink('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')}, modified) · {extLink('https://opendata.meteoswiss.ch/', 'MeteoSwiss')} ({extLink('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')}, modified) · {extLink('https://eccc-msc.github.io/open-data/', 'ECCC')} · {extLink('https://www2.mmm.ucar.edu/wrf/users/', 'WRF')}</dd>
+            <dd>
+              {FORECAST_CREDITS.map((c, i) => (
+                <span key={c.id}>
+                  {i > 0 && ' · '}
+                  {extLink(c.url, c.name)}
+                  {c.licence && (
+                    <> ({c.licenceUrl ? extLink(c.licenceUrl, c.licence) : c.licence}{c.modified ? ', modified' : ''})</>
+                  )}
+                </span>
+              ))}
+            </dd>
             <dt>Terrain</dt>
             <dd>{extLink('https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM', 'Copernicus DEM GLO-90/30')}</dd>
             <dt>Sites</dt>

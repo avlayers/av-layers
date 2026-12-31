@@ -40,7 +40,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 ### WRF Caucasus (av-wrf-soaring)
 
 - Public model ID: `av-wrf`; model family: `wrf`; source configuration: `av-wrf-pilot-v1`; domain: `pilot`.
-- Attribution: av-wrf · WRF-ARW / ICON-EU · Aviation Forecast Layers.
+- Attribution: av-wrf · WRF-ARW / DWD ICON-EU (CC BY 4.0) · Aviation Forecast Layers.
 - Grid: `lambert-conformal`; 204 columns × 174 rows; spherical Earth radius 6370000 m; periodic longitude: false.
 - Terrain subdivision factor: `1`; fine grid: 204 columns × 174 rows.
 - Bounds [west, south, east, north]: `[40.78698,37.812119,48.21302,42.534384]`.

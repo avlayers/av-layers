@@ -52,7 +52,7 @@ describe('satellite pictures', () => {
     const tiles = 'https://tiles.test/v1/satellite/base/{z}/{x}/{y}';
     expect(photoNow()).toEqual({ tiles, size: 512, deepest: 17 });
     expect(photoNow()).toBe(photoNow());
-    expect(photoCredits()).toEqual(['© World']);
+    expect(photoCredits()).toEqual([{ name: '© World' }]);
     await vi.advanceTimersByTimeAsync(3_600_000);
     photoNow();
     expect(fetched.mock.calls).toEqual([['https://tiles.test/v1/satellite/meta']]);
@@ -61,11 +61,11 @@ describe('satellite pictures', () => {
     const { photoNow, photoCredits } = await siteWith(null, { tileSize: 512, attribution: 'Sky Ltd' });
     photoNow();
     await answered();
-    expect([photoNow()?.size, photoCredits()]).toEqual([256, ['Satellite imagery']]);
+    expect([photoNow()?.size, photoCredits()]).toEqual([256, [{ name: 'Satellite imagery' }]]);
     await vi.advanceTimersByTimeAsync(61_000);
     photoNow();
     await answered();
-    expect([photoNow()?.size, photoCredits()]).toEqual([512, ['Sky Ltd']]);
+    expect([photoNow()?.size, photoCredits()]).toEqual([512, [{ name: 'Sky Ltd' }]]);
   });
   it('are not requested for the other looks of the map', async () => {
     const { photoNow, photoCredits, state, fetched } = await siteWith({ tileSize: 512 });
