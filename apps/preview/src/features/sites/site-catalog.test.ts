@@ -226,4 +226,23 @@ describe('SiteCatalog', () => {
     local.setSaved([{ name: 'Cliff (HG-only)', lat: 46.2, lon: 7.2, own: true, wind: 2 << 8 }]);
     expect(local.at({ lat: 46.2, lon: 7.2 })).toEqual({ name: 'Cliff (HG-only)', lat: 46.2, lon: 7.2, own: true });
   });
+
+  it('decodes tile altitudes (including negative) and omits unknown 0 m altitudes without loading the world index', async () => {
+    const key = tileKey(-44.9289, 168.735);
+    const local = new SiteCatalog(() => Promise.resolve({
+      pge: {
+        ...section([['Coronet Peak', -44.9289, 168.735], ['Unknown Height', -44.95, 168.72], ['Dead Sea Basin', -44.97, 168.71]]),
+        alt: [1130, 0, -370]
+      }
+    }));
+    local.want([key], () => {});
+    await settle();
+    expect(local.worldLoaded).toBe(false);
+    expect(local.nearest({ lat: -44.9289, lon: 168.735 }, 100)).toMatchObject({ name: 'Coronet Peak', altitude: 1130 });
+    expect(local.at({ lat: -44.9289, lon: 168.735 })?.altitude).toBe(1130);
+    expect(local.nearest({ lat: -44.95, lon: 168.72 }, 100)).toMatchObject({ name: 'Unknown Height' });
+    expect(local.nearest({ lat: -44.95, lon: 168.72 }, 100)?.altitude).toBeUndefined();
+    expect(local.at({ lat: -44.95, lon: 168.72 })?.altitude).toBeUndefined();
+    expect(local.nearest({ lat: -44.97, lon: 168.71 }, 100)?.altitude).toBe(-370);
+  });
 });

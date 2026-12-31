@@ -12,6 +12,7 @@ interface SiteTile {
   readonly name: readonly string[];
   readonly lat: Float64Array;
   readonly lon: Float64Array;
+  readonly alt: Int16Array;
   readonly wind: Uint16Array;
   readonly est: Uint8Array;
   readonly ref: Uint32Array;
@@ -65,18 +66,18 @@ export function tilesFor(bounds: { west: number; south: number; east: number; no
 
 function decodeTile(body: Pick<SiteIndex, 'pge' | 'osm'>): SiteTile {
   const sections = [body.pge, body.osm].filter(validSection), size = sections.reduce((sum, section) => sum + section.name.length, 0);
-  const tile = { name: [] as string[], lat: new Float64Array(size), lon: new Float64Array(size), wind: new Uint16Array(size), est: new Uint8Array(size), ref: new Uint32Array(size) };
+  const tile = { name: [] as string[], lat: new Float64Array(size), lon: new Float64Array(size), alt: new Int16Array(size), wind: new Uint16Array(size), est: new Uint8Array(size), ref: new Uint32Array(size) };
   for (const section of sections) {
     eachRow(section, (i, lat, lon) => {
       const name = section.name[i]!, row = tile.name.push(name) - 1, excluded = paraglidingExcludedName(name);
-      tile.lat[row] = lat; tile.lon[row] = lon; tile.wind[row] = excluded ? 0 : section.wind?.[i] ?? 0; tile.est[row] = excluded ? 0 : section.est?.[i] ? 1 : 0; tile.ref[row] = section.ref?.[i] ?? 0;
+      tile.lat[row] = lat; tile.lon[row] = lon; tile.alt[row] = section.alt?.[i] ?? 0; tile.wind[row] = excluded ? 0 : section.wind?.[i] ?? 0; tile.est[row] = excluded ? 0 : section.est?.[i] ? 1 : 0; tile.ref[row] = section.ref?.[i] ?? 0;
     });
   }
   return tile;
 }
 
 const siteAt = (tile: SiteTile, i: number): Site =>
-  ({ name: tile.name[i]!, lat: tile.lat[i]!, lon: tile.lon[i]!, ...(tile.wind[i] ? { wind: tile.wind[i] } : {}), ...(tile.wind[i] && tile.est[i] ? { windEstimated: true as const } : {}), ...(tile.ref[i] ? { ref: tile.ref[i] } : {}) });
+  ({ name: tile.name[i]!, lat: tile.lat[i]!, lon: tile.lon[i]!, ...(tile.alt[i] ? { altitude: tile.alt[i] } : {}), ...(tile.wind[i] ? { wind: tile.wind[i] } : {}), ...(tile.wind[i] && tile.est[i] ? { windEstimated: true as const } : {}), ...(tile.ref[i] ? { ref: tile.ref[i] } : {}) });
 
 function* sitesIn(tile: SiteTile): Generator<Site> {
   for (let i = 0; i < tile.name.length; i++) yield siteAt(tile, i);
