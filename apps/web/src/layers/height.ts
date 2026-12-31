@@ -13,7 +13,7 @@ export const RANGE = {
 /** What the pilot measures altitudes from. */
 export const reference = (): keyof typeof RANGE => (S.above ? 'ground' : 'sea');
 /** The nearest step to an altitude in this reference. */
-export function heightAbove(metres: number): WindHeight {
+export function heightAbove(metres: number): Extract<WindHeight, { metres: number }> {
   const kind = reference();
   const { from, to, step } = RANGE[kind];
   return { kind, metres: clamp(Math.round(metres / step) * step, from, to) };
@@ -22,8 +22,8 @@ export function heightAbove(metres: number): WindHeight {
 function lowestHere(): number {
   if (reference() !== 'sea' || !isWindShown() || S.full || isMapHidden()) return 0;
   const floor = valueOf(windReading())?.floor?.(S.map.x, S.map.y);
-  const { step } = RANGE.sea;
-  return floor == null ? 0 : (Math.floor(floor / step) + 1) * step;
+  /* the first step above it: floors are between steps or on one */
+  return floor == null ? 0 : heightAbove(floor + 50.1).metres;
 }
 /** The next altitude up or down. Below the lowest one with wind is the surface. */
 export function heightBeside(height: WindHeight, by: 1 | -1): WindHeight {
