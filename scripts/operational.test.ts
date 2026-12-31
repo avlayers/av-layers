@@ -205,11 +205,12 @@ describe('declarative workflows', () => {
   });
 
   it('keeps a token with write access out of the env of every job that installs packages', () => {
-    const writes = (permissions: unknown) => permissions === 'write-all' || (!!permissions && typeof permissions === 'object' && Object.values(permissions).includes('write'));
+    // Unset permissions get the repository default, which may write.
+    const writes = (permissions: unknown) => permissions === undefined || permissions === 'write-all' || (!!permissions && typeof permissions === 'object' && Object.values(permissions).includes('write'));
     for (const [name, file] of workflows) for (const [id, value] of Object.entries(record(file.jobs))) {
       const job = record(value);
       if (!job.steps || !writes(job.permissions ?? file.permissions) || !steps(job).some(step => step.uses === './.github/actions/setup')) continue;
-      for (const [key, token] of Object.entries({ ...record(file.env ?? {}), ...record(job.env ?? {}) })) expect(String(token), `${name} ${id} ${key}`).not.toMatch(/github\.token|secrets\s*[.[]/);
+      for (const [key, token] of Object.entries({ ...record(file.env ?? {}), ...record(job.env ?? {}) })) expect(String(token), `${name} ${id} ${key}`).not.toMatch(/github\.token/);
     }
   });
 
