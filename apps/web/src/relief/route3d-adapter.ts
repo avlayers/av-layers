@@ -393,7 +393,8 @@ export function buildV2Route3DData(basemapOverride: Route3DBasemap | null, showL
     totalMetres: flown.metres,
     startMs: msOf(flown.times[0]!),
     endMs: msOf(flown.times.at(-1)!),
-    launchDwellS: S.route.launchDwellS || 0,
+    // The dwell the planner flew: none once its schedule has lapsed.
+    launchDwellS: (flown.stretches[0]!.t - flown.times[0]!) * 3600,
     way: flown.way,
     airspeedMps: S.wing.speed,
     sinkMps: sinkOf(S.wing),

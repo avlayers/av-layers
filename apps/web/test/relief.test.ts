@@ -167,15 +167,36 @@ describe('route 3D fly-along & glide handoff', () => {
     expect(route3dStub.mode).toBe('free');
   });
 
-  it("keeps the planner's clock at every turnpoint of the fly-along", async () => {
-    await open('route', 'route-load:stubai', 'relief');
+  /** Seconds between the fly-along's clock and the planner's at each turnpoint, and whether it ever steps back. */
+  const clockOff = () => {
     const { samples, totalMetres, launchDwellS, way, airspeedMps, sinkMps, turnpoints } = route3dStub.data!;
     const track = buildFlightTrack(samples, totalMetres, launchDwellS, way, airspeedMps, sinkMps);
-    const offS = turnpoints.map(
-      ({ metres, timeMs }) => (interpolateTrackByTime(track, elapsedForMetres(track, metres)).timeMs - timeMs) / 1000
-    );
+    const back = track.points.some((p, i) => i > 0 && p.timeMs < track.points[i - 1]!.timeMs);
+    return {
+      back,
+      off: turnpoints.map(({ metres, timeMs }) =>
+        Math.round((interpolateTrackByTime(track, elapsedForMetres(track, metres)).timeMs - timeMs) / 1000)
+      )
+    };
+  };
+
+  it("keeps the planner's clock at every turnpoint of the fly-along", async () => {
+    await open('route', 'route-load:stubai', 'relief');
     // On main the first turnpoint after launch read 219 s early.
-    for (const off of offS) expect(Math.abs(off)).toBeLessThan(1);
+    expect(clockOff()).toEqual({ back: false, off: [0, 0, 0, 0] });
+  });
+
+  it("climbs out for the planner's dwell, and for none once its schedule lapses", async () => {
+    await open('route', 'route-page:xc', 'route-xc:fai', 'relief');
+    expect(S.route.launchDwellS).toBeGreaterThan(0);
+    expect(route3dStub.data!.launchDwellS).toBeCloseTo(S.route.launchDwellS, 6);
+    expect(clockOff().back).toBe(false);
+    expect(clockOff().off.every(off => off === 0)).toBe(true);
+    S.model = 'gfs';
+    await settle();
+    expect([route3dStub.data!.launchDwellS, S.route.launchDwellS > 0]).toEqual([0, true]);
+    expect(clockOff().back).toBe(false);
+    expect(clockOff().off.every(off => off === 0)).toBe(true);
   });
 
   it('reads the height of a circling wing as it climbs', async () => {

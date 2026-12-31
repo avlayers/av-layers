@@ -4,7 +4,19 @@ import { MARGINAL_CLIMB_MPS } from '@av/contracts/units';
 import { WEATHER_DISPLAY } from '@av/contracts/weather';
 import { liftColorHexFor, windLabel } from './badges.ts';
 import { dataKey, DEFAULT_ROUTE3D_THEME, type Route3DData, type Route3DSample } from './contract.ts';
-import { buildFlightTrack, elapsedForMetres, hasLightning, interpolateSample, interpolateTrackByTime, isWet, sampleWindAtAltitude, glideRatioOf, planClimbMps, playEndS } from './track.ts';
+import {
+  buildFlightTrack,
+  elapsedForMetres,
+  hasLightning,
+  interpolateSample,
+  interpolateTrackByTime,
+  isWet,
+  sampleWindAtAltitude,
+  glideRatioOf,
+  planClimbMps,
+  playEndS,
+  speedsAt
+} from './track.ts';
 import { buildRouteWindArrows } from './wind-field.ts';
 
 const START_MS = Date.UTC(2026, 6, 1, 10);
@@ -100,10 +112,25 @@ describe('the planner flies it', () => {
     expect(glideRatioOf({ phase: 'glide', varioMps: -1, sample: glide([0, -9.5]).sample }, null, 1.25, false)).toBeNull();
   });
 
-  it('turns back where the planner stops making progress', () => {
+  it('turns back where the planner stops making progress, also at launch', () => {
     expect(interpolateTrackByTime(route, playEndS(route, 6000)).metres).toBeCloseTo(6000, 0);
     expect(playEndS(route, null)).toBe(route.totalDurationS);
-    expect(playEndS(route, 0)).toBe(route.totalDurationS);
+    expect(playEndS(route, 0)).toBe(0);
+  });
+
+  it('climbs out for the whole dwell and sets off at the first time, the clock never stepping back', () => {
+    const dwelt = buildFlightTrack(planned, 10_000, 900, SAWTOOTH);
+    expect(dwelt.points[0]!.timeMs).toBe(START_MS - 900_000);
+    expect(dwelt.points.findLast(p => p.phase === 'dwell')!.elapsedS).toBeGreaterThan(880);
+    for (const [i, p] of dwelt.points.entries()) if (i) expect(p.timeMs).toBeGreaterThanOrEqual(dwelt.points[i - 1]!.timeMs);
+  });
+
+  it("reads the planner's ground speed, the wing's without one, and none past the stall", () => {
+    const point = { metres: 4000, sample: planned[1]!, wingMps: 9 };
+    expect(speedsAt(point, { reachM: null })).toEqual({ groundMps: 10, wingMps: 9 });
+    expect(speedsAt({ ...point, sample: sample(4000) }, { reachM: null })).toEqual({ groundMps: 9, wingMps: 9 });
+    expect(speedsAt(point, { reachM: null, airspeedMps: 11, planAirspeedMps: 10 }).wingMps).toBe(11);
+    expect(speedsAt(point, { reachM: 3000 })).toEqual({ groundMps: 0, wingMps: null });
   });
 });
 

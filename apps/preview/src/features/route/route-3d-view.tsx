@@ -246,7 +246,7 @@ function buildV1Route3DData(
   });
 
   const { unknownEnd } = arrivalCoverage(profile, route.failed === 'forecast');
-  const reachM = unknownEnd ? 0 : blockedAlong(profile);
+  const reachM = blockedAlong(profile);
   const turnpoints: Route3DTurnpoint[] = route.points.map((pt, idx) => {
     const m = cum[idx] ?? 0;
     const eta = idx > 0 && unknownEnd ? Infinity : turnpointEtaMs(profile, idx);
@@ -282,7 +282,7 @@ function buildV1Route3DData(
       id: `v1-warn-${Math.round(s.metres)}`,
       kind: 'hazard',
       label: hazardWord(s.reason),
-      sub: clockText(reachM !== null && s.metres > reachM ? Infinity : s.timeMs, tz, startMs),
+      sub: clockText(unknownEnd || (reachM !== null && s.metres > reachM) ? Infinity : s.timeMs, tz, startMs),
       metres: s.metres,
       tone: s.verdict
     });
@@ -298,6 +298,7 @@ function buildV1Route3DData(
     planAirspeedMps: speedMps,
     sinkMps: sinkMs(wing),
     reachM,
+    ...(unknownEnd && { untimed: true }),
     format: v1Format(units, reference),
     turnpoints,
     samples,

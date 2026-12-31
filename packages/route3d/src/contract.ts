@@ -19,7 +19,7 @@ export interface Route3DSample {
   readonly groundM: number;
   /** Planned flying altitude, m MSL. */
   readonly altM: number;
-  /** The planner's ground speed on this stretch, m/s; left out where it makes no progress. The fly-along keeps its clock. */
+  /** The planner's ground speed on this stretch, m/s; left out where the planner has none. */
   readonly speedMps?: number;
   /** Wind `(altM) => [uEast, vNorth]` m/s at a height; null where the forecast has none there. */
   readonly windAtAlt?: ((altM: number) => readonly [number, number] | null) | null;
@@ -185,8 +185,10 @@ export interface Route3DData {
   readonly planAirspeedMps?: number;
   /** Sink of the pilot's wing in still air, m/s. */
   readonly sinkMps?: number;
-  /** Where headwind stops the wing, m from the start: no clock runs past it, and the fly-along turns back there. 0: no clock, flown whole. */
+  /** Where headwind stops the wing, m from the start: no clock runs past it, and the fly-along turns back there. */
   readonly reachM?: number | null;
+  /** No clock past the launch: the planner has no arrival times. */
+  readonly untimed?: boolean;
   readonly format: Route3DFormat;
   readonly turnpoints: readonly Route3DTurnpoint[];
   readonly samples: readonly Route3DSample[];
@@ -414,7 +416,7 @@ export function dataKey(d: Route3DData): string {
   any(theme);
   any(layers);
   for (const v of [d.mode, d.routeKey, d.lacks, d.format.key, d.glideColor, d.groundOverlay?.key]) str(v);
-  for (const v of [d.totalMetres, d.startMs, d.endMs, d.launchDwellS, d.airspeedMps, d.planAirspeedMps, d.sinkMps, d.reachM ?? null]) num(v);
+  for (const v of [d.totalMetres, d.startMs, d.endMs, d.launchDwellS, d.airspeedMps, d.planAirspeedMps, d.sinkMps, d.reachM ?? null, +!!d.untimed]) num(v);
   for (const s of d.samples) {
     for (const v of [s.lat, s.lon, s.metres, s.timeMs, s.groundM, s.altM, s.speedMps, s.topM, s.lclM, s.lowBaseM, s.climbMps]) num(v);
     for (const v of [s.windU, s.windV, s.groundWind?.[0], s.groundWind?.[1], s.gustMps, s.waveW, s.cloudLow, s.cloudMid, s.cloudHigh, s.cape, s.precipRate]) num(v);

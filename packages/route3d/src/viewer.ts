@@ -72,6 +72,8 @@ import {
   interpolateSample,
   interpolateTrackByTime,
   playEndS,
+  reaches,
+  speedsAt,
   isWet,
   sampleWindAtAltitude,
   type BuiltTrack,
@@ -495,7 +497,7 @@ export function createRoute3DViewer(
   };
   let lastTelemetryKey = '';
   /** The clock at `metres`; none past the place where headwind stops the wing. */
-  const clockAt = (metres: number, timeMs: number): number | null => (data?.reachM != null && metres > data.reachM + 1 ? null : timeMs);
+  const clockAt = (metres: number, timeMs: number): number | null => (reaches(metres, data?.reachM) && !(data?.untimed && metres > 1) ? timeMs : null);
   /** Tells the host only what changed, so a resting view never redraws the app. */
   const tell = (t: Route3DTelemetry) => {
     const key = `${t.timeMs}|${Math.round(t.metres)}|${Math.round(t.altM)}|${Math.round(t.groundM)}|${t.varioMps}|${Math.round(t.headingDeg)}`;
@@ -1516,15 +1518,7 @@ export function createRoute3DViewer(
       if (now - lastTelemetryNow >= 120) {
         lastTelemetryNow = now;
         const hasWind = pt.windU !== null && pt.windV !== null;
-        // The planner's; none where it makes no progress.
-        const groundSpeedMps = pt.sample.speedMps ?? 0;
-        // At the wing's speed in the planner's own wind, so the ratio agrees with the ground speed beside it.
-        const wingGroundMps =
-          pt.sample.speedMps === undefined
-            ? null
-            : data.planAirspeedMps !== undefined && data.airspeedMps !== undefined
-              ? Math.max(0, pt.sample.speedMps + data.airspeedMps - data.planAirspeedMps)
-              : pt.wingMps;
+        const { groundMps: groundSpeedMps, wingMps: wingGroundMps } = speedsAt(pt, data);
         tell({
           timeMs: clockAt(pt.metres, pt.timeMs),
           metres: pt.metres,

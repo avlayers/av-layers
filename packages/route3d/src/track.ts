@@ -3,7 +3,7 @@ import { MathUtils } from 'three';
 import { groundSpeedMps } from '@av/client/route/reading';
 import { EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
 import { WEATHER_DISPLAY } from '@av/contracts/weather';
-import type { Route3DSample, Route3DVerdict } from './contract.ts';
+import type { Route3DData, Route3DSample, Route3DVerdict } from './contract.ts';
 
 const { DEG2RAD: RAD, lerp: mix } = MathUtils;
 
@@ -147,7 +147,7 @@ export function interpolateSample(samples: readonly Route3DSample[], metres: num
 function crab(airspeedMps: number, courseDeg: number, [u, v]: readonly [number, number]): { readonly headingDeg: number; readonly wingMps: number | null } {
   const sinC = Math.sin(courseDeg * RAD), cosC = Math.cos(courseDeg * RAD), cross = u * cosC - v * sinC;
   return {
-    headingDeg: (courseDeg + Math.asin(MathUtils.clamp(-cross / airspeedMps, -1, 1)) / RAD + 360) % 360,
+    headingDeg: (courseDeg + Math.asin(MathUtils.clamp(-cross / airspeedMps || 0, -1, 1)) / RAD + 360) % 360,
     wingMps: groundSpeedMps(airspeedMps, u * sinC + v * cosC, cross)
   };
 }
@@ -213,7 +213,8 @@ export function buildFlightTrack(
   const first = samples[0]!;
   const last = samples.at(-1)!;
   const rawDurS = Math.max(60, Number.isFinite(last.timeMs - first.timeMs) ? (last.timeMs - first.timeMs) / 1000 : 0);
-  const dwellS = Math.max(0, Math.min(rawDurS * 0.35, launchDwellS));
+  // The planner's own climb-out, in full, so the clock at launch is its start.
+  const dwellS = Math.max(0, launchDwellS);
   const mPerDegLonAt = (lat: number) => EQUATOR_M_PER_DEGREE * Math.max(0.2, Math.cos(lat * RAD));
 
   // The planner's own climbs and glides, where it has them.
@@ -379,7 +380,7 @@ export function buildFlightTrack(
   }
 
   // Fallback when no explicit sawtooth `way` is provided (e.g. V1 routes): synthesize altitude-wind glides & climbs
-  const cruiseDurS = Math.max(45, rawDurS - dwellS);
+  const cruiseDurS = Math.max(45, rawDurS);
   const totalDurationS = dwellS + cruiseDurS;
   const steps = Math.min(960, Math.max(30, Math.ceil(totalDurationS / 3)));
   const stepS = totalDurationS / steps;
@@ -495,9 +496,25 @@ export function glideRatioOf({ phase, varioMps }: Flown, groundMps: number | nul
   return isClimbing || !groundMps ? null : groundMps / sinkMps;
 }
 
-/** Where the fly-along turns back, s: where the planner stops making progress after launch, else the end. */
+/** Whether the planner gets the wing `metres` from the start. */
+export const reaches = (metres: number, reachM: number | null | undefined): boolean => reachM == null || metres <= reachM + 1;
+
+/** The readout's ground speed, and the wing's for its glide ratio, m/s: the planner's where it has one; none past `reachM`. */
+export function speedsAt(
+  { metres, sample: { speedMps }, wingMps }: Pick<TrackPoint, 'metres' | 'sample' | 'wingMps'>,
+  { reachM, airspeedMps, planAirspeedMps }: Pick<Route3DData, 'reachM' | 'airspeedMps' | 'planAirspeedMps'>
+): { readonly groundMps: number; readonly wingMps: number | null } {
+  if (!reaches(metres, reachM)) return { groundMps: 0, wingMps: null };
+  return {
+    groundMps: speedMps ?? wingMps ?? 0,
+    // At the wing's speed in the planner's own wind, so the ratio agrees with the ground speed beside it.
+    wingMps: speedMps !== undefined && planAirspeedMps !== undefined && airspeedMps !== undefined ? Math.max(0, speedMps + airspeedMps - planAirspeedMps) : wingMps
+  };
+}
+
+/** Where the fly-along turns back, s: where the planner stops making progress, else the end. */
 export const playEndS = (track: BuiltTrack, reachM: number | null | undefined): number =>
-  reachM ? elapsedForMetres(track, reachM) : track.totalDurationS;
+  reachM == null ? track.totalDurationS : elapsedForMetres(track, reachM);
 
 export function interpolateTrackByTime(track: BuiltTrack, elapsedS: number): TrackPoint {
   const pts = track.points;
