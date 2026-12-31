@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT, WIND_HEIGHTS } from '@av/contracts/wind-data';
+import type { FieldMosaic } from '@av/client';
+import { STATUS_UNAVAILABLE, SUPPORT_CLOUD_CAPPED, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
+import { CLOUD_BLUE, CLOUD_CUMULUS, CLOUD_MAYBE, CLOUD_TIER_SHIFT, WIND_HEIGHTS } from '@av/contracts/wind-data';
 import { call, callText, DEFAULT_LIMITS, facts, kmh, latLon, type Call, type Spot } from '@av/pilot';
 import { windAt, type Hour, type Level } from '@av/air';
 import { LOOSE } from '../../../../pilot/test/limits.ts';
@@ -288,7 +290,8 @@ describe('a mark on the map', () => {
       tileGround: number,
       wind: (height: number | 'surface' | 'lift') => Wind | undefined,
       column: Column,
-      spot: Spot
+      spot: Spot,
+      layers: Readonly<Record<string, FieldMosaic>> = {}
     ): Promise<Hour> {
       const { maps } = mapSourceWith({
         at: noon().at,
@@ -300,7 +303,8 @@ describe('a mark on the map', () => {
           'cloud-cover-total': evenly(0),
           'cloud-cover-low': evenly(0),
           'thermal-velocity': evenly(2),
-          'surface-lcl-msl': evenly(2900)
+          'surface-lcl-msl': evenly(2900),
+          ...layers
         },
         lift: evenLift(2900, 1900)
       });
@@ -366,6 +370,37 @@ describe('a mark on the map', () => {
           .map(h => 1000 + h)
       );
       expect(callOf(mark, spot)).toMatchObject({ verdict: 'ok', soft: true, reason: 'nearby' });
+    });
+
+    describe('with the flags of the thermals', () => {
+      const SPOT = slope({ lat: PLACE.lat, lon: PLACE.lon, alt: 1000 });
+      const markWith = (flags: number, tier: number, base = 2900): Promise<Hour> =>
+        markHour(1000, () => windOf(NE10), columnOf(detailHour(1000, NE10)), SPOT, {
+          'thermal-velocity': evenly(2, flags),
+          'surface-lcl-msl': evenly(base, tier << CLOUD_TIER_SHIFT)
+        });
+      it.each([
+        ['none', CLOUD_BLUE],
+        ['possible ones', CLOUD_MAYBE],
+        ['ones that do not spread', CLOUD_CUMULUS]
+      ])('leaves the cloud check open for spreading cumulus, also if the cloud tile has %s', async (_, tier) => {
+        const mark = await markWith(SUPPORT_OVERDEVELOPED, tier);
+        expect(mark.lift.clouds).toBe('spread');
+        expect(callOf(mark, SPOT)).toMatchObject({ verdict: 'ok', soft: true, reason: 'cloud-unchecked' });
+      });
+      it('is in the cloud where the base of the tile is not above the launch', async () => {
+        const mark = await markWith(SUPPORT_OVERDEVELOPED, CLOUD_BLUE, 1000);
+        expect(callOf(mark, SPOT)).toMatchObject({ verdict: 'no', reason: 'in-cloud' });
+      });
+      it.each([
+        ['no flag', 0],
+        ['another flag', SUPPORT_CLOUD_CAPPED],
+        ['the flag of a value that is not valid', STATUS_UNAVAILABLE | SUPPORT_OVERDEVELOPED]
+      ])('has the clouds of the cloud tile with %s', async (_, flags) => {
+        const mark = await markWith(flags, CLOUD_BLUE);
+        expect(mark.lift.clouds).toBe('none');
+        expect(callOf(mark, SPOT)).toMatchObject({ verdict: 'ok', soft: false });
+      });
     });
   });
 });

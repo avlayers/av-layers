@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { CLOUD_CUMULUS, CLOUD_SPREADS } from '@av/contracts/wind-data';
+import { SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
+import { CLOUD_BLUE, CLOUD_CUMULUS, CLOUD_MAYBE, CLOUD_SPREADS } from '@av/contracts/wind-data';
 import { climbOf } from '../air.ts';
 import { liftFrom, type Thermals } from './thermals.ts';
 
@@ -7,6 +8,7 @@ import { liftFrom, type Thermals } from './thermals.ts';
 const SERVED: Thermals = {
   dry: () => ({ top: 2900, depth: 1400, isNone: false }),
   velocity: () => 1.4,
+  spreads: () => 0,
   base: () => 2700,
   tier: () => CLOUD_CUMULUS
 };
@@ -25,6 +27,18 @@ it('is weaker under a low cloud base', () => {
 it('has the type of cloud from the API', () => {
   const kinds = [0, CLOUD_CUMULUS, CLOUD_SPREADS, null].map(tier => lift({ tier: () => tier }).clouds);
   expect(kinds).toEqual(['none', 'cumulus', 'spread', null]);
+});
+it('has spreading cumulus where the thermals tell it, and still ends only at the base of cumulus from the API', () => {
+  const flagged = (more: Partial<Thermals>) => lift({ spreads: () => SUPPORT_OVERDEVELOPED, ...more });
+  for (const [tier, top] of [
+    [CLOUD_BLUE, 2900],
+    [CLOUD_MAYBE, 2900],
+    [CLOUD_CUMULUS, 2700],
+    [CLOUD_SPREADS, 2700]
+  ] as const)
+    expect(flagged({ tier: () => tier })).toMatchObject({ clouds: 'spread', base: 2700, top });
+  /* without the tiles of the cloud base the clouds are not known */
+  expect(flagged({ tier: () => null, base: () => null })).toMatchObject({ clouds: null, top: 2900 });
 });
 it('is null if it is not known, and none if the model has none', () => {
   const dry = { top: null, depth: null };
