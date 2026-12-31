@@ -8,24 +8,12 @@ const NEW_CHUNK = '/assets/index-NEWHASH2.js';
 const OLD_SHELL = `<!doctype html><script type="module" src="${OLD_CHUNK}"></script>`;
 const NEW_SHELL = `<!doctype html><script type="module" src="${NEW_CHUNK}"></script>`;
 
+const OLD_KEY = '/index.html?__WB_REVISION__=rev-old';
+const NEW_KEY = '/index.html?__WB_REVISION__=rev-new';
+const LAUNCH_KEY = '/launches.html?__WB_REVISION__=directory';
+const LAUNCH_PAGE = { url: '/launches.html', revision: 'directory' };
+
 type Listener = (event: unknown) => void;
-
-const precacheStore = new Map<string, string>();
-const precacheSpy = vi.fn();
-const setCacheNameDetailsSpy = vi.fn();
-
-vi.mock('workbox-core', () => ({
-  setCacheNameDetails: setCacheNameDetailsSpy
-}));
-
-vi.mock('workbox-precaching', () => ({
-  precache: precacheSpy,
-  getCacheKeyForURL: (url: string) => precacheStore.has(url) ? `${url}?__WB_REVISION__=1` : undefined,
-  matchPrecache: async (url: string) => {
-    const body = precacheStore.get(url);
-    return body === undefined ? undefined : new Response(body, { headers: { 'content-type': url.endsWith('.js') ? 'text/javascript' : 'text/html' } });
-  }
-}));
 
 interface SwHarness {
   listeners: Map<string, Listener[]>;
@@ -44,14 +32,16 @@ interface SwHarness {
 
 interface BootOptions {
   cacheNames?: string[];
+  shell?: Map<string, Response>;
+  pages?: { url: string; revision: string }[];
+  assets?: string[];
   v2Rev?: string;
   windows?: { id: string; visibilityState: string; url?: string }[];
   caches?: Record<string, Record<string, string>>;
 }
 
-async function bootWorker(fetchImpl: typeof fetch, opts: string[] | BootOptions = ['av-shell-v1', 'av-build-a', 'other-cache']): Promise<SwHarness> {
+async function bootWorker(fetchImpl: typeof fetch, options: BootOptions = {}): Promise<SwHarness> {
   vi.resetModules();
-  const options: BootOptions = Array.isArray(opts) ? { cacheNames: opts } : opts;
   const cacheNames = options.cacheNames ?? ['av-shell-v1', 'av-build-a', 'other-cache'];
   const listeners = new Map<string, Listener[]>();
   const fetchSpy = vi.fn<typeof fetch>(fetchImpl);
@@ -61,6 +51,11 @@ async function bootWorker(fetchImpl: typeof fetch, opts: string[] | BootOptions 
   const deletedCaches: string[] = [];
   const cacheStore = new Map<string, Map<string, Response>>();
   for (const name of cacheNames) cacheStore.set(name, new Map());
+  cacheStore.set('av-shell-v1', options.shell ?? new Map([
+    [OLD_KEY, new Response(OLD_SHELL)],
+    [LAUNCH_KEY, new Response('saved-launch-shell')],
+    [OLD_CHUNK, new Response('console.log("old-chunk");')]
+  ]));
   for (const [name, entries] of Object.entries(options.caches ?? {})) {
     const map = cacheStore.get(name) ?? new Map<string, Response>();
     for (const [path, body] of Object.entries(entries)) map.set(path, new Response(body));
@@ -109,7 +104,11 @@ async function bootWorker(fetchImpl: typeof fetch, opts: string[] | BootOptions 
           return undefined;
         },
         keys: async () => [...(cacheStore.get(name)?.keys() ?? [])].map(k => new Request(`${ORIGIN}${k}`)),
-        put: async (req: RequestInfo | URL, res: Response) => { ensure().set(keyOf(req), res.clone()); },
+        put: async (req: RequestInfo | URL, res: Response) => {
+          // Cache.put commits only after a complete body and preserves the redirect flag.
+          await res.clone().arrayBuffer();
+          ensure().set(keyOf(req), res);
+        },
         delete: async (req: RequestInfo | URL) => cacheStore.get(name)?.delete(keyOf(req)) ?? false
       };
     }
@@ -121,9 +120,9 @@ async function bootWorker(fetchImpl: typeof fetch, opts: string[] | BootOptions 
   }
 
   const swSelf = {
-    __WB_MANIFEST: [{ url: '/index.html', revision: 'rev-old' }],
-    __WB_ASSETS: OLD_CHUNK.replace(/^\/assets\//, ''),
-    __WB_V2_REV: options.v2Rev ?? '',
+    __SHELL_PAGES: options.pages ?? [{ url: '/index.html', revision: 'rev-old' }, LAUNCH_PAGE],
+    __SHELL_ASSETS: (options.assets ?? [OLD_CHUNK]).map(path => path.replace(/^\/assets\//, '')).join(' '),
+    __V2_REV: options.v2Rev ?? '',
     location: new URL(ORIGIN),
     clients: {
       claim: claimSpy,
@@ -198,21 +197,93 @@ function navigateRequest(path = '/'): Request {
   return req;
 }
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; });
+});
+
+describe('shell upgrades', () => {
+  const update = { pages: [{ url: '/index.html', revision: 'rev-new' }, LAUNCH_PAGE], assets: [NEW_CHUNK] };
+
+  it('reuses legacy keys, installs in order and retires old files only on activation, including rollback', async () => {
+    const worker = await bootWorker(async input => {
+      if (input === '/sw-off.json') return Response.json({ off: false });
+      if (input === '/index.html') return new Response(NEW_SHELL);
+      expect(shell.has(NEW_KEY)).toBe(true);
+      return new Response('new-chunk');
+    }, { ...update, caches: { 'av-build-a': { '/tile': 'held' } } });
+    const shell = worker.cacheStore.get('av-shell-v1')!;
+    await Promise.all(worker.dispatchInstall());
+    expect(worker.fetchSpy.mock.calls).toEqual([
+      ['/index.html', { cache: 'reload', mode: 'same-origin' }],
+      [NEW_CHUNK, { cache: 'default', mode: 'same-origin' }]
+    ]);
+    expect(await shell.get(OLD_KEY)!.clone().text()).toBe(OLD_SHELL);
+    expect(shell.has(OLD_CHUNK)).toBe(true);
+    await Promise.all(worker.dispatchActivate());
+    expect([...shell.keys()].sort()).toEqual([NEW_KEY, NEW_CHUNK, LAUNCH_KEY].sort());
+    expect(await worker.cacheStore.get('av-build-a')!.get('/tile')!.text()).toBe('held');
+    expect(await (await worker.dispatchFetch(navigateRequest('/')).response!).text()).toBe(NEW_SHELL);
+    expect(await (await worker.dispatchFetch(new Request(ORIGIN + NEW_CHUNK)).response!).text()).toBe('new-chunk');
+    expect(worker.dispatchFetch(new Request(ORIGIN + OLD_CHUNK)).response).toBeUndefined();
+
+    const rollback = await bootWorker(async input => new Response(input === '/index.html' ? OLD_SHELL : 'old-chunk'), { shell });
+    await Promise.all(rollback.dispatchInstall());
+    expect(shell.has(NEW_KEY)).toBe(true);
+    await Promise.all(rollback.dispatchActivate());
+    expect([...shell.keys()].sort()).toEqual([OLD_KEY, OLD_CHUNK, LAUNCH_KEY].sort());
+    expect(await (await rollback.dispatchFetch(navigateRequest('/')).response!).text()).toBe(OLD_SHELL);
+  });
+
+  it.each(['404', '206', 'broken body'])('keeps the active revision offline after a %s on a new chunk', async fault => {
+    const pending = await bootWorker(async input => {
+      if (input === '/index.html') return new Response(NEW_SHELL);
+      if (fault === 'broken body') return new Response(new ReadableStream({ start(c) { c.error(new TypeError('lost signal')); } }));
+      return new Response('failed', { status: Number(fault) });
+    }, update);
+    await expect(Promise.all(pending.dispatchInstall())).rejects.toThrow(fault === 'broken body' ? 'lost signal' : fault);
+    const shell = pending.cacheStore.get('av-shell-v1')!;
+    expect(shell.has(NEW_CHUNK)).toBe(false);
+    const active = await bootWorker(async () => { throw new TypeError('offline'); }, { shell });
+    expect(await (await active.dispatchFetch(navigateRequest('/')).response!).text()).toBe(OLD_SHELL);
+    expect(await (await active.dispatchFetch(new Request(ORIGIN + OLD_CHUNK)).response!).text()).toBe('console.log("old-chunk");');
+  });
+
+  it.each([
+    ['/index.html', '/'], ['/launches.html', '/launches'], ['/launches.html', '/launches/'],
+    ['/v2/index.html', '/v2'], ['/v2/index.html', '/v2/']
+  ])('stores %s served at %s as an unredirected navigation response', async (url, target) => {
+    const worker = await bootWorker(async () => redirected(target), { pages: [{ url, revision: 'changed' }] });
+    await Promise.all(worker.dispatchInstall());
+    const hit = worker.cacheStore.get('av-shell-v1')!.get(`${url}?__WB_REVISION__=changed`)!;
+    expect(hit.redirected).toBe(false);
+    expect(hit.headers.get('content-type')).toBe('text/html');
+    expect(await hit.text()).toBe(LIVE_SITE);
+  });
+
+  it.each([
+    ['/index.html', 'https://other.test/'], ['/launches.html', '/'], ['/v2/index.html', '/'],
+    [NEW_CHUNK, '/'], ['/assets/theme.css', '/']
+  ])('rejects a 200 redirect from %s to %s', async (url, target) => {
+    const resource = url.endsWith('.html') ? { pages: [{ url, revision: 'changed' }] } : { assets: [url] };
+    const worker = await bootWorker(async () => redirected(target), resource);
+    await expect(Promise.all(worker.dispatchInstall())).rejects.toBeDefined();
+    expect(worker.cacheStore.get('av-shell-v1')!.has(resource.pages ? `${url}?__WB_REVISION__=changed` : url)).toBe(false);
+  });
+});
+
+function redirected(target: string, body = LIVE_SITE) {
+  const response = new Response(body, { headers: { 'content-type': 'text/html' } });
+  Object.defineProperty(response, 'redirected', { value: true });
+  Object.defineProperty(response, 'url', { value: new URL(target, ORIGIN).href });
+  return response;
+}
+
 describe('service worker shell() precache-first', () => {
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    precacheStore.clear();
-    precacheStore.set('/index.html', OLD_SHELL);
-    precacheStore.set(OLD_CHUNK, 'console.log("old-chunk");');
-    precacheSpy.mockClear();
-    setCacheNameDetailsSpy.mockClear();
-  });
-
-  afterEach(async () => {
-    vi.useRealTimers();
-    await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; });
-  });
-
   const launchWorker = (fetchPage: (request: Request) => Promise<Response>) =>
     bootWorker(input => input === '/sw-off.json' ? Promise.resolve(Response.json({ off: false })) : fetchPage(input as Request));
 
@@ -235,17 +306,15 @@ describe('service worker shell() precache-first', () => {
       if (!online) throw new TypeError('offline');
       return new Response(LIVE_SITE, { status: input.url.endsWith('/unknown') ? 404 : 200 });
     });
-    expect(precacheSpy).toHaveBeenCalledWith([{ url: '/index.html', revision: 'rev-old' }, { url: OLD_CHUNK, revision: null }]);
-    precacheStore.set('/launches.html', 'directory');
     const read = (path: string) => worker.dispatchFetch(navigateRequest(path)).response;
     expect(await (await read('/launches')!).text()).toBe(LIVE_SITE);
     expect(await (await read('/launches/')!).text()).toBe(LIVE_SITE);
     expect(await (await read('/launches/site')!).text()).toBe(LIVE_SITE);
     expect((await read('/launches/unknown')!).status).toBe(404);
     online = false;
-    for (const path of ['/launches', '/launches/', '/launches/site?t=1', '/launches/%4040%2C-100']) expect(await (await read(path)!).text()).toBe('directory');
+    for (const path of ['/launches', '/launches/', '/launches/site?t=1', '/launches/%4040%2C-100']) expect(await (await read(path)!).text()).toBe('saved-launch-shell');
     for (const path of ['/launches/foo/bar', '/launches/@..,2', '/launches/file.js', '/404.html', '/assets/missing.js']) expect(read(path)).toBeUndefined();
-    precacheStore.delete('/launches.html');
+    worker.cacheStore.get('av-shell-v1')!.delete(LAUNCH_KEY);
     await expect(read('/launches')).rejects.toThrow('offline');
     await expect(read('/launches/site')).rejects.toThrow('offline');
   });
@@ -254,7 +323,6 @@ describe('service worker shell() precache-first', () => {
     const abort = vi.fn();
     const worker = await bootWorker((input, init) => input === '/sw-off.json' ? Promise.resolve(Response.json({ off: false }))
       : new Promise((_, reject) => init!.signal!.addEventListener('abort', () => { abort(); reject(init!.signal!.reason); })));
-    precacheStore.set('/launches.html', 'saved-launch-shell');
     const page = worker.dispatchFetch(navigateRequest('/launches/annecy')).response!;
     await vi.advanceTimersByTimeAsync(2_999);
     expect(abort).not.toHaveBeenCalled();
@@ -273,7 +341,6 @@ describe('service worker shell() precache-first', () => {
       },
       cancel
     })));
-    precacheStore.set('/launches.html', 'saved-launch-shell');
     const page = worker.dispatchFetch(navigateRequest('/launches/annecy')).response!;
     const committed = vi.fn();
     void page.then(committed);
@@ -305,7 +372,6 @@ describe('service worker shell() precache-first', () => {
       const path = new URL(input.url).pathname;
       return responses[path]!();
     });
-    precacheStore.set('/launches.html', 'saved-launch-shell');
 
     const outage = await worker.dispatchFetch(navigateRequest('/launches/outage')).response!;
     expect(outage.status).toBe(200);
@@ -328,7 +394,7 @@ describe('service worker shell() precache-first', () => {
     expect(clearSpy).toHaveBeenCalledTimes(3);
 
     // Without /launches.html in the precache, a 503 passes through as-is.
-    precacheStore.delete('/launches.html');
+    worker.cacheStore.get('av-shell-v1')!.delete(LAUNCH_KEY);
     const uncachedOutage = await worker.dispatchFetch(navigateRequest('/launches/outage')).response!;
     expect(uncachedOutage.status).toBe(503);
   });
@@ -369,7 +435,7 @@ describe('service worker shell() precache-first', () => {
     const chunkReq = harness.dispatchFetch(new Request(`${ORIGIN}${OLD_CHUNK}`));
     expect(await (await chunkReq.response!).text()).toBe('console.log("old-chunk");');
     // Precache was never overwritten by the earlier online deploy response.
-    expect(precacheStore.get('/index.html')).toBe(OLD_SHELL);
+    expect(await harness.cacheStore.get('av-shell-v1')!.get(OLD_KEY)!.text()).toBe(OLD_SHELL);
 
     await checkGrace(offlineNav.waitUntil);
   });
@@ -403,7 +469,6 @@ describe('service worker shell() precache-first', () => {
       if (url === '/sw-off.json') return Response.json({ off: true });
       return new Response(LIVE_SITE);
     });
-    precacheStore.set('/launches.html', 'saved-launch-shell');
 
     const dirNav = harness.dispatchFetch(navigateRequest('/launches'));
     expect(await (await dirNav.response!).text()).toBe(LIVE_SITE);
@@ -432,18 +497,18 @@ describe('service worker shell() precache-first', () => {
   });
 
   it('falls back to network only when precache misses', async () => {
-    precacheStore.delete('/index.html');
     const harness = await bootWorker(async input => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url === '/sw-off.json') return Response.json({ off: false });
       return new Response(NEW_SHELL, { headers: { 'content-type': 'text/html' } });
     });
+    harness.cacheStore.get('av-shell-v1')!.delete(OLD_KEY);
 
     const nav = harness.dispatchFetch(navigateRequest('/'));
     expect(await (await nav.response!).text()).toBe(NEW_SHELL);
     expect(harness.fetchSpy).toHaveBeenCalledTimes(2);
     // Network fallback does not overwrite precache.
-    expect(precacheStore.has('/index.html')).toBe(false);
+    expect(harness.cacheStore.get('av-shell-v1')!.has(OLD_KEY)).toBe(false);
 
     await vi.advanceTimersByTimeAsync(2_000);
     await Promise.all(nav.waitUntil);
@@ -465,19 +530,6 @@ describe('service worker /v2/ offline lifecycle', () => {
   const V2_ENTRY = 'export const entry = 1;';
   const V2_LAZY = 'export const lazy = "xc";';
   const V2_URLS = ['/v2/index.html', '/v2/manifest.webmanifest', '/assets/w-entry.js', '/assets/w-lazy.js'];
-
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    precacheStore.clear();
-    precacheStore.set('/index.html', OLD_SHELL);
-    precacheStore.set(OLD_CHUNK, 'console.log("old-chunk");');
-    precacheSpy.mockClear();
-  });
-
-  afterEach(async () => {
-    vi.useRealTimers();
-    await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; });
-  });
 
   function v2Server(opts: {
     offline?: () => boolean;
@@ -512,12 +564,8 @@ describe('service worker /v2/ offline lifecycle', () => {
       }
       const body = files[path];
       if (body === undefined) return new Response('not found', { status: 404 });
-      const res = new Response(body, { headers: { 'content-type': path.endsWith('.js') ? 'text/javascript' : 'text/html' } });
-      if (opts.redirectShellTo && path === '/v2/index.html') {
-        Object.defineProperty(res, 'redirected', { value: true });
-        Object.defineProperty(res, 'url', { value: opts.redirectShellTo });
-      }
-      return res;
+      if (opts.redirectShellTo && path === '/v2/index.html') return redirected(opts.redirectShellTo, body);
+      return new Response(body, { headers: { 'content-type': path.endsWith('.js') ? 'text/javascript' : 'text/html' } });
     };
   }
 
@@ -715,14 +763,15 @@ describe('service worker /v2/ offline lifecycle', () => {
   });
 
   it('FRONT=v2: purges leftover av-v2-* caches on activate and serves /v2/ home-screen app offline from precache', async () => {
-    precacheStore.set('/v2/index.html', V2_SHELL);
-    precacheStore.set('/v2/manifest.webmanifest', V2_MANIFEST);
-    precacheStore.set('/assets/w-entry.js', V2_ENTRY);
-    const harness = await bootWorker(v2Server({ offline: () => true }), {
-      v2Rev: '',
+    let offline = false;
+    const harness = await bootWorker(v2Server({ offline: () => offline }), {
+      pages: ['/v2/index.html', '/v2/manifest.webmanifest'].map(url => ({ url, revision: V2_REV })),
+      assets: ['/assets/w-entry.js'],
       cacheNames: ['av-shell-v1', 'av-v2-fromv100', 'other-cache']
     });
+    await Promise.all(harness.dispatchInstall());
     await Promise.all(harness.dispatchActivate());
+    offline = true;
     expect(harness.deletedCaches).toEqual(['av-v2-fromv100']);
 
     for (const path of ['/v2', '/v2/', '/v2/index.html']) {

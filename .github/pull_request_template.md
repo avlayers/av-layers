@@ -2,6 +2,8 @@
 
 What changes for pilots, operators or contributors. State any forecast value changes and method versions. Link tracked issues with `Closes #<n>` (or `Part of #<n>`).
 
+If dependent, link the parent PR and revision or state what must be live before [queueing](https://github.com/avlayers/av-layers/blob/main/docs/development.md#merge-queue) or activation.
+
 ## Intent
 
 The intent lines from [review lenses](https://github.com/avlayers/av-layers/blob/main/docs/review.md#stages): need served, problem with evidence, observable result, what this removes or replaces, `Extends:` or `New:`, and `Direction:`. Small: one line.

@@ -100,3 +100,24 @@ Markup, style and wording should be free to change without touching a test:
 - Cover one representative per kind of grid or upstream protocol.
 - Drive retries and timeouts with a fake clock. For in-memory fakes on a real clock, use
   `waitFor`.
+
+## Merge queue
+
+Use [the queue](https://github.com/avlayers/av-layers/queue/main) to land reviewed
+PRs on `main`. Each push to `main` starts a [production deploy](operations.md).
+
+1. For every PR that would land, including lower layers, confirm [review](review.md),
+   merge authority, the reviewed head SHA and [dependencies](issues.md#parallel-work-in-av-layers).
+   If a change alters the
+   [producer recipe](../apps/batch/src/identity.ts), including the lockfile, check for
+   [a publication awaiting resume](operations.md#resume-a-build). Hold the PR until
+   it clears. Remove it from the queue if a hold appears.
+2. Choose **Merge when ready** on GitHub. For a single PR you can also use
+   `gh pr merge <number> --match-head-commit <reviewed-sha>`. For a
+   [stack](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-stacked-pull-requests),
+   select the highest ready layer. Every open layer below it goes with it.
+3. [CI](../.github/workflows/ci.yml) runs `verify`, `smoke` and `integration` on the
+   proposed merge with current `main` and earlier queue entries. Check the
+   `merge_group` run if a PR drops out. Resolve conflicts or failures on the branch,
+   recheck the diff, and requeue just the ready work. Leave unrelated entries running.
+4. Confirm the merge. Check the deploy before unblocking live consumers.
