@@ -1,6 +1,7 @@
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { readFile } from 'node:fs/promises';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { ANALYTICS_ENV, ANALYTICS_INTEGRITY, ANALYTICS_SCRIPT_SRC, analyticsTag } from '../../scripts/analytics';
 import { createSiteSlugIndex } from './src/features/sites/site-slug';
 import worker from './launch-worker';
 
@@ -18,7 +19,7 @@ beforeEach(async () => {
   const shell = await readFile(new URL('./launches.html', import.meta.url), 'utf8');
   const names = Object.fromEntries([...sites.bySlug].map(([slug, site]) =>
     [slug, [site.english || site.name, [site.regionEnglish || site.region, site.country].filter(Boolean).join(', '), resolveSiteTimeZone(site.lat, site.lon).timeZone]]));
-  vi.stubGlobal('LAUNCH_HEAD', { shell, names, revision: 'release', policy: "frame-ancestors 'none'" });
+  vi.stubGlobal('LAUNCH_HEAD', { shell, names, revision: 'release', policy: "frame-ancestors 'none'", analytics: '' });
 });
 
 it('serves distinct launch HTML from the first response with stable canonical and social URLs', async () => {
@@ -94,4 +95,21 @@ it('excludes coordinates and malformed or missing sites from previews', async ()
   expect(JSON.parse(await readFile(new URL('./public/_routes.json', import.meta.url), 'utf8'))).toEqual({
     version: 1, include: ['/launches/*'], exclude: ['/launches/']
   });
+});
+
+it('adds the Cloudflare Web Analytics script only to named public launch pages when enabled', async () => {
+  const shell = await readFile(new URL('./launches.html', import.meta.url), 'utf8');
+  const names = Object.fromEntries([...sites.bySlug].map(([slug, site]) =>
+    [slug, [site.english || site.name, [site.regionEnglish || site.region, site.country].filter(Boolean).join(', '), resolveSiteTimeZone(site.lat, site.lon).timeZone]]));
+  const analytics = analyticsTag({ [ANALYTICS_ENV]: '1' });
+  vi.stubGlobal('LAUNCH_HEAD', { shell, names, revision: 'release', policy: "frame-ancestors 'none'", analytics });
+
+  const named = await request(south!).text();
+  expect(named).toContain(`src="${ANALYTICS_SCRIPT_SRC}"`);
+  expect(named).toContain(`integrity="${ANALYTICS_INTEGRITY}"`);
+  expect(named).toContain('"spa":false');
+
+  for (const excluded of ['@45.18,8.32', '%4045.18%2C8.32', 'missing']) {
+    expect(await request(excluded).text()).not.toContain('cloudflareinsights');
+  }
 });

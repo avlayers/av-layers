@@ -4,6 +4,7 @@ declare const LAUNCH_HEAD: {
   shell: string;
   policy: string;
   revision: string;
+  analytics?: string;
   names: Record<string, [name: string, region: string, timeZone: string]>;
 };
 
@@ -40,7 +41,7 @@ function localTime(hour: Date, timeZone: string): string {
 /** Pages Function for launch details. The static directory and the offline shell keep their own routes. */
 export default {
   fetch(request: Request): Response {
-    const { shell, names, policy, revision } = LAUNCH_HEAD;
+    const { shell, names, policy, revision, analytics } = LAUNCH_HEAD;
     const headers = new Headers({
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Security-Policy': policy,
@@ -84,7 +85,8 @@ export default {
       '<meta property="og:type" content="website">',
       `<meta property="og:title" content="${socialTitle}">`,
       `<meta property="og:description" content="${description}">`,
-      `<meta property="og:url" content="${socialUrl}">`
+      `<meta property="og:url" content="${socialUrl}">`,
+      ...(analytics ? [analytics] : [])
     ];
     // Only a public launch may load the visit script. The cached shell also serves private links.
     return html(shell.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '')
