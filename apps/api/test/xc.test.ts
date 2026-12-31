@@ -416,6 +416,30 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect((await read(model, pruning)).headers.get('server-timing')).not.toContain('route-weather');
       expect(inFlightAllocationBytes()).toBe(0);
     }
+
+    // A build with a v4 copy reads it, not v3 (#1987): a corrupt v4 index fails rather than falling back.
+    const v4Index = routeWeatherKey(routeWeatherPrefix(model, f.buildId, 'v4')), junk = Uint8Array.of(1, 2, 3);
+    f.objects.set(v4Index, junk);
+    f.shardSha.set(v4Index, sha(junk));
+    const v4First = await read(model, estimateBucket(f));
+    expect(v4First.status).toBe(503);
+    expect(await v4First.json()).toMatchObject({ title: 'publication-invalid' });
+    expect(inFlightAllocationBytes()).toBe(0);
+    // A valid v4 index is decoded as v4: these v3 cells then fail its checks, so the version reaches the cells.
+    const v4Prefix = routeWeatherPrefix(model, f.buildId, 'v4');
+    for (const [key, bytes] of [...f.objects]) if (key.startsWith(prefix + '/')) {
+      const copy = bytes.slice(), at = key.endsWith('/index.bin') ? Buffer.from(copy).indexOf('route-weather/v3') : -1;
+      if (at >= 0) copy.set(new TextEncoder().encode('route-weather/v4'), at);
+      f.objects.set(v4Prefix + key.slice(prefix.length), copy);
+      f.shardSha.set(v4Prefix + key.slice(prefix.length), at >= 0 ? sha(copy) : f.shardSha.get(key)!);
+    }
+    const asV4 = await read(model, estimateBucket(f));
+    expect(asV4.status).toBe(503);
+    expect(inFlightAllocationBytes()).toBe(0);
+    for (const key of [...f.objects.keys()]) if (key.startsWith(v4Prefix + '/')) f.objects.delete(key);
+    const v3Again = await read(model, estimateBucket(f));
+    expect(v3Again.headers.get('server-timing')).toContain('route-weather');
+    expect(await v3Again.text()).toBe(expected);
   });
 
   it('shares verified hours, matches the original ordered tasks and falls back on a pruned copy', async () => {
