@@ -41,14 +41,14 @@ interface MarkStyle {
   /** Width of a text, px. */
   measure(text: string, kind: 'name' | 'note' | 'value'): number;
 }
-/** Half the size of each form, px. */
+/** Half the room of each form, px. */
 const FULL = 21;
 const DOT = 9;
 const VALUE = 14;
-/** From the centre of a mark to its label, and the same with a ring around the mark, px. */
+/** From the centre of a mark to its label, and the same with a ring around the mark, px. A label starts outside `FULL`, the room of its own mark. */
 const BESIDE = 20;
 const BESIDE_RING = 28;
-/** The same as drawn for a launch, whose sign is smaller than its room, px. */
+/** Where the name of a launch is drawn, px: closer than its room, because the sign is smaller than `FULL`. */
 const NAME = 15;
 const NAME_RING = 21;
 /** Distance of a name from the edges of the map, px. */

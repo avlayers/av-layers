@@ -58,6 +58,8 @@ it('keeps launch signs small, smallest on a wide map, and the chosen one larger'
   await settle();
   expect(widths('[data-form="full"]:not([data-bars])')).toEqual(['18']);
   expect(widths('[data-bars]')).toEqual(['24']);
+  await go('open:elfer');
+  expect(widths('[aria-current]')).toEqual(['24']);
 });
 it('keeps the rows of the layer picker in place, whatever is on the map', async () => {
   const options = (): readonly string[] =>

@@ -108,6 +108,15 @@
   .mark-pin[data-form='dot'] > i {
     inset: 13px;
   }
+  /* the lines of a sign that is not filled stay visible in the sun */
+  .mark-pin[data-form='dot'] .mark:is([data-soft], [data-verdict='unknown']) {
+    > .mark-ground {
+      stroke-width: 3.6;
+    }
+    > .mark-sign {
+      stroke-width: 4.6;
+    }
+  }
   .mark-pin[data-form='point'] > i {
     inset: 16px;
     background: var(--wm-ink-soft);
@@ -134,7 +143,7 @@
     z-index: 3;
   }
   .mark-pin:is([aria-current], [data-bars], [data-kind='place']) > i {
-    inset: 8px;
+    inset: 7px;
     box-shadow:
       0 0 0 3px var(--wm-time),
       var(--wm-shadow-mark);

@@ -26,6 +26,7 @@ const sizeOf = ({ placed, ring }: LaunchMark): MarkSize => {
   if (ring) return 'md';
   return placed.form === 'dot' ? 'xs' : 'sm';
 };
+
 function Launch({ mark, isStop }: { readonly mark: LaunchMark; readonly isStop: boolean }) {
   const { spot, call, placed, value, note, spoken, ring } = mark;
   const { form, label } = placed;
