@@ -31,6 +31,8 @@ The [replay](research/worker-memory.md) measured a small working set.
   cache answers. Catalog, manifests and ridge tiles have none. The Worker settings hold the
   numbers.
 - **Route estimates:** an isolate builds `MAX_ESTIMATES` at a time and answers more with 503.
+  [`searchRadiusM`](../packages/xc/src/lattice.ts) sizes the forecast around the launch: 450 km for
+  GFS and ICON, 250 km for finer models, which hold up to 12,103 cells there.
   Their lattices hold at most half of the storage read pool, and a solve gives its memory back
   before the next request runs. This keeps memory for other reads. `ESTIMATE_RATE_LIMITER`
   counts the new estimates of one Cloudflare location together and answers 429 past its limit.

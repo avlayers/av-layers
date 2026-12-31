@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createProductDescriptors } from '@av/contracts';
-import { getProduct } from '@av/contracts/models';
+import { getProduct, PRODUCTS } from '@av/contracts/models';
 import { cumulativeM, decodeRoute, encodeRoute, flightMs, pointAlong } from '@av/client/route/model';
-import { bearingDeg, ddaGridSegment, distanceM, lonNear, prepareGridGeometry, type LambertConformalGrid, type RegularLatLonGrid, type RotatedLatLonGrid } from '@av/contracts/geometry';
+import { bearingDeg, ddaGridSegment, distanceM, gridSpacingM, lonNear, prepareGridGeometry, type LambertConformalGrid, type RegularLatLonGrid, type RotatedLatLonGrid } from '@av/contracts/geometry';
 import { cappedPeakNetClimbMps } from '@av/contracts/units';
 import { DEFAULT_HORIZON_DEG, solarPosition } from '@av/solar';
 import { XC_POLAR_SPEEDS_KMH, XC_POLARS } from '@av/contracts/xc-file';
@@ -17,7 +17,7 @@ import { buildCandidateGraph, linkVertices } from './candidate-graph.ts';
 import { createChainEvaluator, resolveOriginAir } from './leg-evaluator.ts';
 import {
   airspaceRing, airspaceTilesAround, airspaceTilesForBox, buildMapDataXcLattice, classifyHardHazard, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
-  getLatticeMetricBasis, isHardHazard, locateLatticePoint, oct8, selectSolarDayFrames, solarDayIndex, xcHazardInputs,
+  getLatticeMetricBasis, isHardHazard, locateLatticePoint, oct8, searchRadiusM, selectSolarDayFrames, solarDayIndex, xcHazardInputs,
   DIRS, effectiveXcAirspeedMps, prepareSolvedLattice, solveXcGrid, solveXcOpenGrid, suggestXcRoutes, wingFromSpeedKmh,
   XC_HAZ_GUST, XC_HAZ_LOW_CLOUD, XC_HAZ_RAIN, XC_HAZ_STAR, XC_HAZ_STORM, XC_HAZ_WIND_ALOFT,
   XC_POLAR_PRESETS, XC_SEVERE_ROUTE, XC_SEVERE_STORM,
@@ -3185,6 +3185,33 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(open(5000)).toEqual(open());
   });
 
+  it('reads farther around the launch where cells are coarse, and keeps every model under 13,000 cells', async () => {
+    const windows = await Promise.all(Object.values(PRODUCTS).map(async ({ grid }) => {
+      const at = prepareGridGeometry(grid).gridToGeographic((grid.width - 1) / 2, (grid.height - 1) / 2 + (grid.wrapLongitude ? 180 : 0))!;
+      const { columns, rows } = await buildMapDataXcLattice({
+        model: '', buildId: '', localSolarDate: '', nativeGrid: grid, fineGrid: grid, frames: [], provider: {} as never, window: { ...at, radiusM: searchRadiusM(grid) }
+      });
+      return { km: searchRadiusM(grid) / 1000, coarse: gridSpacingM(grid) > 13_000, cells: columns * rows };
+    }));
+    expect(Math.max(...windows.map(w => w.cells))).toBeLessThan(13_000);
+    for (const w of windows) expect(w.km).toBe(w.coarse ? 450 : 250);
+    expect(new Set(windows.map(w => w.km))).toEqual(new Set([250, 450]));
+  });
+
+  it('spreads open turnpoints out to a far reach and keeps those of triangles close', () => {
+    const C = 45, R = 35, cells = C * R, lattice = makeSyntheticLattice({ columns: C, rows: R, frameCount: 12, windU: 8, windV: 0, climbMps: 3, ceilingM: 3200 });
+    for (let i = 0; i < cells; i++) { lattice.lats[i] = -36 + (Math.floor(i / C) - 17) * 0.25; lattice.lons[i] = 148 + (i % C - 22) * 0.25; }
+    lattice.land.fill(1); lattice.covered.fill(1); lattice.groundM.fill(600); lattice.crestM.fill(750);
+    const dxM = 22_500, far = { ...lattice, dxM, dyM: 27_800, rowInvDx: computeRowInvDx(C, R, lattice.lats, lattice.lons, dxM) };
+    const frames = lattice.frames.map((_, i) => i), launch = { lat: -36, lon: 148, groundM: 600 };
+    const graph = buildCandidateGraph(far, solveXcOpenGrid(far, XC_POLAR_PRESETS['pg-sport']), launch, locateLatticePoint(far, -36, 148), frames);
+    expect(Math.max(...graph.vertices.slice(1, graph.triVertexLimit).map(v => v.distM))).toBeLessThanOrEqual(120_000);
+    // Two or more in every sector past the rings that a shorter day has.
+    const sectors = Array<number>(12).fill(0);
+    for (const v of graph.vertices) if (v.distM > 246_000) sectors[Math.floor(v.azDeg / 30) % 12]!++;
+    expect(Math.min(...sectors)).toBeGreaterThanOrEqual(2);
+  });
+
   it('moves open turnpoints off the candidate rings to follow a narrow bend of lift', () => {
     const C = 48, lattice = makeSyntheticLattice({ columns: C, rows: 32, windU: 0, windV: 0, climbMps: 2, ceilingM: 2800 });
     // One lane of lift between ridges: 9 cells north-east, then 20 cells east.
@@ -3195,6 +3222,17 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const lane = distanceM(at(cell), at(17 * C + 17)) + distanceM(at(17 * C + 17), at(17 * C + 37));
     const [open] = suggestXcRoutes(lattice, at(cell), { mode: 'open' }).routes;
     expect(open!.distanceKm).toBeGreaterThan(0.9 * lane / 1000);
+  });
+
+  it('turns an out and return at the end of a lane of lift, wherever the candidate rings are', () => {
+    const C = 48, cell = 8 * C + 8;
+    for (const cells of [12, 15, 16, 17, 18]) {
+      const lattice = makeSyntheticLattice({ columns: C, rows: 32, windU: 0, windV: 0, climbMps: 2, ceilingM: 2800 }), at = (c: number) => ({ lat: lattice.lats[c]!, lon: lattice.lons[c]! });
+      lattice.crestM.fill(3200);
+      lattice.crestM.fill(700, cell, cell + cells + 1);
+      const [oar] = suggestXcRoutes(lattice, at(cell), { mode: 'oar' }).routes;
+      expect(oar!.distanceKm, `${cells} cells`).toBe(Math.round(2 * distanceM(at(cell), at(cell + cells)) / 1000));
+    }
   });
 
   it('keeps the first winner and mode on equal verified ranks', () => {

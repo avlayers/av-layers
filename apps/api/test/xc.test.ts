@@ -26,13 +26,16 @@ import type { PinnedBuild } from '@av/client';
 import { attachNativeProfiles, createV5Fixture, finePoint, NOW } from './v5-fixture';
 import { apiRequest, fetchApi, gate, limiter, MemoryCache, storeManifest, waitContext, workerEnv } from './api-env';
 
-// `extraSteps` lengthens the next solves without changing their answers.
-const solver = vi.hoisted(() => ({ extraSteps: 0 }));
+// `steps` lengthens the next solves to that many without changing their answers.
+const solver = vi.hoisted(() => ({ steps: 0 }));
 vi.mock('@av/xc', async load => {
   const actual = await load<typeof import('@av/xc')>();
   const suggest: typeof actual.suggestXcRoutes = (lattice, origin, options) => {
-    for (let i = 0; i < solver.extraSteps; i++) options?.checkpoint?.();
-    return actual.suggestXcRoutes(lattice, origin, options);
+    let steps = 0;
+    const checkpoint = () => { steps++; options?.checkpoint?.(); };
+    const answer = actual.suggestXcRoutes(lattice, origin, { ...options, checkpoint });
+    while (steps < solver.steps) checkpoint();
+    return answer;
   };
   return { ...actual, suggestXcRoutes: suggest };
 });
@@ -792,9 +795,9 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(named.origin.name).toBe('LaunchOne');
       expect([...named.routes, ...named.alternatives!].every(r => r.turnpoints[0]!.name === 'LaunchOne')).toBe(true);
       expect(memCache.puts).toBe(1);
-      const [v18Key] = memCache.entries.keys();
-      expect(v18Key).toBeDefined();
-      expect(new URL(v18Key!).searchParams.get('__representation')).toMatch(/^route-estimate-v18-none:map-v1:/);
+      const [v19Key] = memCache.entries.keys();
+      expect(v19Key).toBeDefined();
+      expect(new URL(v19Key!).searchParams.get('__representation')).toMatch(/^route-estimate-v19-none:map-v1:/);
       expect([...memCache.internal.keys()].some(url => decodeURIComponent(url).includes('/wind:'))).toBe(false);
       const readsAfterFirst = r2Gets;
       const c2 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&speed=39&name=LaunchTwo`, cachedEnv);
@@ -802,11 +805,11 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect((await c2.json() as { origin: { name?: string } }).origin.name).toBe('LaunchTwo');
       expect(r2Gets).toBe(readsAfterFirst);
 
-      // A stale pre-bump route-estimate-v17 Cache API entry never satisfies v18 requests.
-      const v18Entry = memCache.entries.get(v18Key!)!;
+      // A stale pre-bump route-estimate-v18 Cache API entry never satisfies v19 requests.
+      const v19Entry = memCache.entries.get(v19Key!)!;
       memCache.entries.clear();
-      memCache.entries.set(v18Key!.replace('route-estimate-v18-', 'route-estimate-v17-'), {
-        ...v18Entry,
+      memCache.entries.set(v19Key!.replace('route-estimate-v19-', 'route-estimate-v18-'), {
+        ...v19Entry,
         bytes: encJson({ poisoned: true })
       });
       const c3 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`, cachedEnv);
@@ -814,7 +817,7 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(c3.headers.get('x-av-response-cache')).toBe('miss');
       expect(await c3.json()).not.toHaveProperty('poisoned');
       expect(memCache.puts).toBe(2);
-      expect(memCache.entries.has(v18Key!)).toBe(true);
+      expect(memCache.entries.has(v19Key!)).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -1331,9 +1334,9 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     const { f } = makeFixtureWithMapData();
     const env = workerEnv(estimateBucket(f), { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' });
     const solve = async (steps: number) => {
-      solver.extraSteps = steps;
+      solver.steps = steps;
       try { return (await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`, env)).status; }
-      finally { solver.extraSteps = 0; }
+      finally { solver.steps = 0; }
     };
     expect(await solve(32_000)).toBe(200);
     expect(await solve(40_001)).toBe(503);
