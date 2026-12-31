@@ -86,8 +86,11 @@
         "AV_MCP_IP_SHARE": "0.15"
       },
       "observability": {
-        "enabled": true,
-        "head_sampling_rate": 1
+        "logs": {
+          "enabled": true,
+          "head_sampling_rate": 1,
+          "invocation_logs": false
+        }
       },
       "workers_dev": false,
       "preview_urls": false
@@ -129,6 +132,13 @@
         "AV_MCP_MONTHLY_UNITS": "4500000",
         "AV_MCP_DAILY_UNITS": "300000",
         "AV_MCP_IP_SHARE": "0.15"
+      },
+      "observability": {
+        "logs": {
+          "enabled": true,
+          "head_sampling_rate": 1,
+          "invocation_logs": false
+        }
       },
       "workers_dev": false,
       "preview_urls": false
