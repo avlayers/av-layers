@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { withProbe } from '~tests/terrain-canvas';
 import { terrariumHeights } from '@av/client/terrain';
 import { squareAround, WORLD, xy, type Box } from '@av/pilot';
 import { until } from '../../test/until.ts';
@@ -252,7 +253,7 @@ describe('terrain from height tiles', () => {
         }),
         getImageData: vi.fn(() => ({ data: pixels }))
       };
-      return ctx;
+      return withProbe(ctx);
     };
     let lastCtx = makeCtx();
     const canvasCtor = vi.fn(function (this: { getContext: ReturnType<typeof vi.fn> }) {
@@ -271,14 +272,14 @@ describe('terrain from height tiles', () => {
       lastCtx.globalCompositeOperation = 'source-over';
       const second = await readPicture(new Blob(['b']));
       expect(second).toBeNull();
-      expect(canvasCtor).toHaveBeenCalledTimes(1);
+      expect(canvasCtor).toHaveBeenCalledTimes(2); // the probe and the scratch canvas
 
       /* Lost context forces recreation */
       lost = true;
       activeFill = [130, 0, 0, 255];
       const third = await readPicture(new Blob(['c']));
       expect(third?.[0]).toBe(512);
-      expect(canvasCtor).toHaveBeenCalledTimes(2);
+      expect(canvasCtor).toHaveBeenCalledTimes(4);
       expect(ops).toEqual(['copy', 'copy', 'copy']);
       expect(closed).toHaveBeenCalledTimes(3);
     } finally {
@@ -307,12 +308,13 @@ describe('terrain from height tiles', () => {
       class {
         private kind = 'ok';
         getContext = () =>
-          frames && {
+          frames &&
+          withProbe({
             drawImage: (img: { kind: string }) => {
               this.kind = img.kind;
             },
             getImageData: () => ({ data: frames[this.kind]! })
-          };
+          });
       }
     );
     return close;
@@ -344,7 +346,11 @@ describe('terrain from height tiles', () => {
     const close = stubPicture({ ok: data });
     const withOffscreen = await readPicture(new Blob(['ok']));
     expect(withOffscreen?.slice(0, 4)).toEqual(new Int16Array([1780, -86, 0, 0]));
-    const docCanvas = { width: 0, height: 0, getContext: () => ({ drawImage() {}, getImageData: () => ({ data }) }) };
+    const docCanvas = {
+      width: 0,
+      height: 0,
+      getContext: () => withProbe({ drawImage() {}, getImageData: () => ({ data }) })
+    };
     vi.stubGlobal('OffscreenCanvas', undefined);
     vi.stubGlobal('document', { createElement: () => docCanvas });
     const withoutOffscreen = await readPicture(new Blob(['ok']));
