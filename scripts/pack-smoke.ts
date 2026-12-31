@@ -11,7 +11,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type BrowserContext, type Page, type Route } from 'playwright';
-import { DEM_PACK_ZOOM, DEM_TILES, isTerrain } from '../apps/preview/src/features/map/dem.js';
+import { DEM_PACK_ZOOM, DEM_TILES, isTerrain } from '@av/packs/sources';
 import { groundPixels } from '../apps/preview/src/features/route/route-ground.js';
 import { encodeRoute } from '@av/client/route/model';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';

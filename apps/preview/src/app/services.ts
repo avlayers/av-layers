@@ -1,7 +1,8 @@
 import { ApiClient, AUTO_MODEL_ID, createForecastRequestScheduler, createPreparationBudget, PointSeriesController, WindDataCache, type ForecastRequestSpec } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { withoutPackWorker } from '../features/packs/pack-flag';
-import { DEVICE_HEADER, discoveryFetch, MISS_HEADER } from '../platform/discovery';
+import { discoveryFetch } from '../platform/discovery';
+import { DEVICE_HEADER, MISS_HEADER } from '@av/packs/reply';
 import { GUST_CACHE_BYTES, GUST_CACHE_ENTRIES, MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudgetBytes, WIND_CACHE_CAPACITY_BYTES } from './memory-budget';
 
 export const offlineFixture = import.meta.env.VITE_OFFLINE_FIXTURE === 'true';

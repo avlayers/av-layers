@@ -24,6 +24,7 @@
     "uqr": "0.1.3"
   },
   "devDependencies": {
+    "@av/packs": "workspace:*",
     "@av/sample": "workspace:*",
     "@av/soaring": "workspace:*",
     "@preact/preset-vite": "2.10.6",

@@ -1,13 +1,13 @@
 import { waitFor } from '~tests/wait-for.js';
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { AIRSPACE_TAG } from '../airspace/airspace-release';
+import { NO_SETTINGS } from '~tests/pack-download-fixture';
 import { SITE_TILES } from '@av/client/site-version';
-import * as download from './pack-download';
-import { createLaunchPacks, createPacks, followsSaved } from './packs';
-import { ASSET_CACHE, buildCache, hasPoint, markPoint, openPackStore, PackQuotaError, pointKey, readPoint, readTiles, writePoint, writeTiles, type PackBuild, type PackPoint } from './pack-store';
-import { launchPack, ROUTE_PACK } from './pack-ids';
-import { PACK_CHANNEL } from '../../platform/discovery';
+import * as download from './download';
+import { createLaunchPacks, createPacks, followsSaved } from './session';
+import { ASSET_CACHE, buildCache, hasPoint, markPoint, openPackStore, PackQuotaError, pointKey, readPoint, readTiles, writePoint, writeTiles, type PackBuild, type PackPoint } from './store';
+import { launchPack, ROUTE_PACK } from './ids';
+import { PACK_CHANNEL } from './reply';
 
 afterEach(async () => { await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
 
@@ -15,7 +15,7 @@ afterEach(async () => { await new Promise(resolve => { indexedDB.deleteDatabase(
 function device(off = false) {
   const worker = vi.fn(async (_wanted: boolean) => {});
   const caches = { open: async () => ({ keys: async () => [], match: async () => undefined }), keys: async () => [], delete: async () => true } as unknown as CacheStorage;
-  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, worker, off: async () => off, fetch: async () => { throw new TypeError('Failed to fetch'); } });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', settings: NO_SETTINGS, caches, worker, off: async () => off, fetch: async () => { throw new TypeError('Failed to fetch'); } });
   return { packs, worker };
 }
 const launch = { lat: 46.2, lon: 7.1, name: 'Verbier' }, other = { lat: 45.9, lon: 6.9, name: 'Planpraz' };
@@ -28,7 +28,7 @@ it('cancels active and queued work, releases the lock and waits for an explicit 
     init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
   }));
   const caches = { keys: async () => [], open: async () => ({ keys: async () => [] }) } as unknown as CacheStorage;
-  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, fetch, awake: async () => release });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', settings: NO_SETTINGS, caches, fetch, awake: async () => release });
   try {
     const run = packs.sync(undefined, true);
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
@@ -38,7 +38,7 @@ it('cancels active and queued work, releases the lock and waits for an explicit 
     packs.cancel();
     await Promise.all([run, queued]);
     expect(release).toHaveBeenCalledTimes(1);
-    expect(packs.state.value).toMatchObject({ busy: false, active: null, failed: null });
+    expect(packs.state()).toMatchObject({ busy: false, active: null, failed: null });
     await packs.sync();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect((await db.get('packs', 'area'))?.builds).toEqual([build]);
@@ -70,23 +70,19 @@ it.each([false, true])('stops just the removed pack on metered retitle (route %s
     await Promise.all([run, rename, queued, sweep]);
     expect(sync.mock.calls.map(call => call[1])).toEqual([removed, launchPack(other)]);
     expect(sync.mock.calls[1]![2].aborted).toBe(false);
-    expect(packs.state.value).toMatchObject({ busy: false, active: null, failed: null, packs: [{ id: launchPack(other) }] });
+    expect(packs.state()).toMatchObject({ busy: false, active: null, failed: null, packs: [{ id: launchPack(other) }] });
   } finally { sync.mockRestore(); db.close(); packs.dispose(); }
 });
 
 it('pauses only requested areas across reload when cancelled during registration', async () => {
-  const stored = new Map<string, string>();
-  vi.stubGlobal('localStorage', {
-    getItem: (key: string) => stored.get(key) ?? null,
-    setItem: (key: string, value: string) => stored.set(key, value),
-    removeItem: (key: string) => stored.delete(key)
-  });
+  const stored = new Map<string, string | null>();
+  const settings = { read: (key: string) => stored.get(key) ?? null, write: (key: string, value: string | null) => { stored.set(key, value); } };
   const db = await openPackStore();
   const area = { name: 'Other', bounds: [6, 45, 7, 46] as const };
   await db.put('packs', { ...area, id: 'other', detail: [], createdAt: 0, builds: [] });
   const caches = { keys: async () => [], open: async () => ({ keys: async () => [] }) } as unknown as CacheStorage;
   const fetch = vi.fn(async () => { throw new Error('offline'); });
-  const env = { api: 'https://api.test', origin: 'https://app.test', caches, fetch };
+  const env = { api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', caches, fetch, settings };
   let release!: () => void;
   const worker = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
   const packs = createPacks({ ...env, worker });
@@ -109,10 +105,30 @@ it('pauses only requested areas across reload when cancelled during registration
   db.close();
 });
 
+it('tells its listeners each state, and keeps a mark while the device holds a pack', async () => {
+  const stored = new Map<string, string | null>([['av.packs', null]]), caches = { keys: async () => [], delete: async () => true, open: async () => ({ keys: async () => [] }) } as unknown as CacheStorage;
+  // The browser's own `fetch` refuses to be called as a method.
+  const receivers = new Set<unknown>();
+  const request = async function (this: unknown): Promise<Response> { receivers.add(this); throw new TypeError('Failed to fetch'); };
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', caches, fetch: request,
+    settings: { read: () => null, write: (key, value) => { stored.set(key, value); } } });
+  const seen = vi.fn();
+  packs.subscribe(seen);
+  await packs.add({ id: 'area', name: 'A', bounds: [6, 45, 7, 46] });
+  expect(seen).toHaveBeenCalledWith(expect.objectContaining({ busy: true }));
+  expect(seen).toHaveBeenLastCalledWith(packs.state());
+  expect(packs.state()).toMatchObject({ busy: false, failed: 'network', packs: [{ id: 'area' }] });
+  expect(stored.get('av.packs')).toBe('1');
+  expect([...receivers]).toEqual([undefined]);
+  await packs.remove('area');
+  expect(stored.get('av.packs')).toBeNull();
+  packs.dispose();
+});
+
 it('keeps a pack for each saved launch and the route, and drops them when they are unsaved', async () => {
   const { packs, worker } = device();
   await packs.sync({ launches: [launch, other], recent: [{ lat: 46.21, lon: 7.12 }], route: [{ lat: 46.2, lon: 7.1 }, { lat: 46.5, lon: 7.6 }] });
-  const held = packs.state.value.packs;
+  const held = packs.state().packs;
   expect(held.map(pack => pack.name).sort()).toEqual(['Planpraz', 'Route', 'Verbier']);
   expect(held.every(followsSaved)).toBe(true);
   const verbier = held.find(pack => pack.name === 'Verbier')!;
@@ -124,13 +140,13 @@ it('keeps a pack for each saved launch and the route, and drops them when they a
   });
   expect(verbier.bounds[3] - verbier.bounds[1]).toBeCloseTo(0.5);
   expect(verbier.points).toEqual([{ lat: 46.2, lon: 7.1 }, { lat: 46.21, lon: 7.12 }]);
-  expect(packs.state.value.failed).toBe('network');
+  expect(packs.state().failed).toBe('network');
   expect(worker).toHaveBeenLastCalledWith(true);
 
   await packs.sync({ launches: [launch], recent: [], route: null });
-  expect(packs.state.value.packs.map(pack => pack.name)).toEqual(['Verbier']);
+  expect(packs.state().packs.map(pack => pack.name)).toEqual(['Verbier']);
   await packs.sync({ launches: [], recent: [], route: null });
-  expect(packs.state.value.packs).toEqual([]);
+  expect(packs.state().packs).toEqual([]);
   expect(worker).not.toHaveBeenCalledWith(false);
   packs.dispose();
 });
@@ -138,10 +154,10 @@ it('keeps a pack for each saved launch and the route, and drops them when they a
 it('renames a saved launch pack without starting another download', async () => {
   const { packs } = device();
   await packs.sync({ launches: [launch], recent: [], route: null });
-  const before = packs.state.value.packs[0];
+  const before = packs.state().packs[0];
   await packs.retitle({ launches: [{ ...launch, name: 'Col' }], recent: [], route: null });
-  expect(packs.state.value.packs).toMatchObject([{ id: before?.id, name: 'Col', bounds: before?.bounds }]);
-  expect(packs.state.value.active).toBeNull();
+  expect(packs.state().packs).toMatchObject([{ id: before?.id, name: 'Col', bounds: before?.bounds }]);
+  expect(packs.state().active).toBeNull();
   packs.dispose();
 });
 
@@ -149,7 +165,7 @@ it('keeps the packs and reports the failure when the worker cannot register', as
   const { packs, worker } = device(), logged = vi.spyOn(console, 'error').mockImplementation(() => {});
   worker.mockRejectedValue(new DOMException('denied', 'SecurityError'));
   await packs.sync({ launches: [launch], recent: [], route: null });
-  expect(packs.state.value.packs.map(pack => pack.name)).toEqual(['Verbier']);
+  expect(packs.state().packs.map(pack => pack.name)).toEqual(['Verbier']);
   expect(logged).toHaveBeenCalledWith('Service worker registration failed', expect.any(DOMException));
   logged.mockRestore();
   packs.dispose();
@@ -159,7 +175,7 @@ it('keeps the worker when the last pack goes, and removes it when packs are swit
   const { packs, worker } = device();
   await packs.sync({ launches: [launch], recent: [], route: null });
   await packs.sync({ launches: [], recent: [], route: null });
-  const id = (await packs.add({ name: 'Area', bounds: [6, 45, 7, 46] }), packs.state.value.packs[0]!.id);
+  const id = (await packs.add({ name: 'Area', bounds: [6, 45, 7, 46] }), packs.state().packs[0]!.id);
   await packs.remove(id);
   expect(worker.mock.calls.map(([wanted]) => wanted)).not.toContain(false);
   packs.dispose();
@@ -173,7 +189,7 @@ it('leaves a pack the pilot framed alone, and gives it the launches inside it', 
   const { packs } = device();
   await packs.add({ name: 'Valais', bounds: [6.8, 45.8, 7.6, 46.5] });
   await packs.sync({ launches: [], recent: [launch], route: null });
-  const [pack] = packs.state.value.packs;
+  const [pack] = packs.state().packs;
   expect(pack).toMatchObject({ name: 'Valais', points: [{ lat: 46.2, lon: 7.1 }] });
   // A pack added beside what is saved has its launches before it downloads.
   await packs.add({ id: 'next', name: 'Next', bounds: [6.8, 45.8, 7.6, 46.5] }, { launches: [], recent: [launch], route: null });
@@ -182,7 +198,7 @@ it('leaves a pack the pilot framed alone, and gives it the launches inside it', 
   expect(followsSaved(pack!)).toBe(false);
   // A route too long for one pack gets none.
   await packs.sync({ launches: [], recent: [], route: [{ lat: 40, lon: 0 }, { lat: 46, lon: 9 }] });
-  expect(packs.state.value.packs.map(item => item.name)).toEqual(['Valais']);
+  expect(packs.state().packs.map(item => item.name)).toEqual(['Valais']);
   await packs.remove(pack!.id);
   expect(await (await openPackStore()).count('packs')).toBe(0);
   packs.dispose();
@@ -201,11 +217,11 @@ it('deletes a pack at once but sweeps only when no download holds the lock', asy
   const db = await openPackStore();
   await db.put('packs', { id: 'a', name: 'A', bounds: [6.8, 45.8, 7.6, 46.5], detail: [], createdAt: 0, builds: [] });
   await db.put('packs', { id: 'b', name: 'B', bounds: [6.8, 45.8, 7.6, 46.5], detail: [], createdAt: 0, builds: [] });
-  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, locks: { request } as never, off: async () => false, fetch: async () => { throw new TypeError('Failed to fetch'); } });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', settings: NO_SETTINGS, caches, locks: { request } as never, off: async () => false, fetch: async () => { throw new TypeError('Failed to fetch'); } });
   release = () => { held = false; for (const next of waiting.splice(0)) next(); };
   await packs.remove('a');
   // Gone from the list; the run another tab may just have recorded is not swept from under it.
-  expect(packs.state.value.packs.map(pack => pack.id)).toEqual(['b']);
+  expect(packs.state().packs.map(pack => pack.id)).toEqual(['b']);
   expect(deleted).toEqual([]);
   release();
   await waitFor(() => expect(deleted).toContain('av-build-orphan'));
@@ -226,7 +242,7 @@ it('keeps the box a moved route still serves when the new download stops', async
   await db.put('packs', { ...stored!, builds: [run], whole: true, map: true });
   db.close();
   await packs.sync({ launches: [], recent: [], route: [{ lat: 46.3, lon: 7.2 }, { lat: 46.6, lon: 7.7 }] });
-  const pack = packs.state.value.packs.find(item => item.id === 'route');
+  const pack = packs.state().packs.find(item => item.id === 'route');
   expect(pack).toMatchObject({ moved: true, whole: false, covered: stored!.bounds });
   expect(pack!.bounds).not.toEqual(stored!.bounds);
   packs.dispose();
@@ -235,12 +251,12 @@ it('keeps the box a moved route still serves when the new download stops', async
 it('packs a route when it is asked for, and at most eight saved launches', async () => {
   const { packs, worker } = device(), route = [{ lat: 46.2, lon: 7.1 }, { lat: 46.5, lon: 7.6 }];
   await packs.sync({ launches: [], recent: [], route });
-  expect(packs.state.value.packs.map(pack => pack.id)).toEqual(['route']);
+  expect(packs.state().packs.map(pack => pack.id)).toEqual(['route']);
   expect(worker).toHaveBeenCalledWith(true);
   await packs.sync({ launches: [], recent: [], route: null });
-  expect(packs.state.value.packs).toEqual([]);
+  expect(packs.state().packs).toEqual([]);
   await packs.sync({ launches: Array.from({ length: 10 }, (_, index) => ({ lat: 40 + index, lon: 7, name: `Launch ${index}` })), recent: [], route: null });
-  expect(packs.state.value.packs).toHaveLength(8);
+  expect(packs.state().packs).toHaveLength(8);
   packs.dispose();
 });
 
@@ -250,17 +266,17 @@ it('sweeps a displaced launch only after its replacement finishes with a live he
   const oldest = launches.at(-1)!, id = launchPack(launches[0]!);
   const saved = { launches, recent: [], route: null };
   const build = { model: 'gfs', buildId: 'held', cycle: new Date().toISOString(), throughMs: Date.now() + 86_400_000, held: true };
-  const ready = { whole: true, siteVersion: SITE_TILES.version, airspaceTag: AIRSPACE_TAG, builds: [build] };
+  const ready = { whole: true, siteVersion: SITE_TILES.version, airspaceTag: '', builds: [build] };
   try {
     await packs.retitle({ ...saved, launches: launches.slice(1) });
-    for (const pack of packs.state.value.packs) await db.put('packs', {
+    for (const pack of packs.state().packs) await db.put('packs', {
       ...pack, ...ready, ...(pack.id === launchPack(oldest) ? { siteVersion: 'old', airspaceTag: 'old' } : {})
     });
     await markPoint(db, build.buildId, oldest);
     await packs.sync(saved);
     expect(sync).toHaveBeenCalledTimes(8);
-    expect(packs.state.value.failed).toBe('network');
-    expect(packs.state.value.packs.filter(pack => pack.whole)).toHaveLength(8);
+    expect(packs.state().failed).toBe('network');
+    expect(packs.state().packs.filter(pack => pack.whole)).toHaveLength(8);
     expect(await hasPoint(db, build.buildId, oldest)).toBe(true);
 
     // A shared terrain repair failed. The displaced launch's live point still covers a failed replacement.
@@ -268,7 +284,7 @@ it('sweeps a displaced launch only after its replacement finishes with a live he
     await db.put('packs', { ...reserve, checkedAt: Date.now(), whole: false, map: false });
     sync.mockRejectedValueOnce(new PackQuotaError());
     await packs.sync(saved, true, id);
-    expect(packs.state.value.failed).toBe('full');
+    expect(packs.state().failed).toBe('full');
     expect(await hasPoint(db, build.buildId, oldest)).toBe(true);
 
     sync.mockImplementationOnce(async (_deps, _id, signal) => {
@@ -286,7 +302,7 @@ it('sweeps a displaced launch only after its replacement finishes with a live he
         return replacement;
       });
       await packs.sync(saved, true, id);
-      expect(packs.state.value.packs).toHaveLength(whole ? 8 : 9);
+      expect(packs.state().packs).toHaveLength(whole ? 8 : 9);
       expect(await hasPoint(db, build.buildId, oldest)).toBe(!whole);
     }
   } finally { sync.mockRestore(); db.close(); packs.dispose(); }
@@ -300,13 +316,13 @@ it('bounds displaced packs to eight and preserves a launch re-created by another
   const old = launches.at(-1)!, id = launchPack(old);
   try {
     await packs.retitle({ ...saved, launches: launches.slice(-8) });
-    for (const pack of packs.state.value.packs) await db.put('packs', {
+    for (const pack of packs.state().packs) await db.put('packs', {
       ...pack, whole: true, builds: [build], siteVersion: 'old', airspaceTag: 'old'
     });
     await packs.retitle({ ...saved, launches: launches.slice(2) });
     await packs.retitle(saved);
-    expect(packs.state.value.packs).toHaveLength(16);
-    expect(packs.state.value.packs.filter(pack => pack.whole)).toHaveLength(8);
+    expect(packs.state().packs).toHaveLength(16);
+    expect(packs.state().packs.filter(pack => pack.whole)).toHaveLength(8);
     const original = (await db.get('packs', id))!;
     const fresh = { ...original, createdAt: original.createdAt + 1, builds: [], whole: false, launch: { site: old, slug: 'fresh', version: SITE_TILES.version } };
     sync.mockImplementationOnce(async () => {
@@ -321,10 +337,10 @@ it('bounds displaced packs to eight and preserves a launch re-created by another
 
 it('lists packs where the browser has no storage estimate, and leaves a pack that stopped short not whole', async () => {
   const caches = { open: async () => ({ keys: async () => [], match: async () => undefined }), keys: async () => [], delete: async () => true } as unknown as CacheStorage;
-  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, storage: {} as StorageManager, fetch: async () => { throw new TypeError('Failed to fetch'); } });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', settings: NO_SETTINGS, caches, storage: {} as StorageManager, fetch: async () => { throw new TypeError('Failed to fetch'); } });
   await packs.add({ id: 'valais', name: 'Valais', bounds: [6.8, 45.8, 7.6, 46.5] });
-  expect(packs.state.value).toMatchObject({ busy: false, failed: 'network', usage: null, packs: [{ id: 'valais' }] });
-  expect(packs.state.value.packs[0]!.whole).toBeFalsy();
+  expect(packs.state()).toMatchObject({ busy: false, failed: 'network', usage: null, packs: [{ id: 'valais' }] });
+  expect(packs.state().packs[0]!.whole).toBeFalsy();
   expect(packs.progress()).toBeNull();
   packs.dispose();
 });
@@ -333,7 +349,7 @@ it('stores nothing while packs are switched off', async () => {
   const { packs, worker } = device(true);
   await packs.add({ name: 'Valais', bounds: [6.8, 45.8, 7.6, 46.5] });
   await packs.sync({ launches: [launch], recent: [], route: null });
-  expect(packs.state.value.packs).toEqual([]);
+  expect(packs.state().packs).toEqual([]);
   expect(worker).not.toHaveBeenCalledWith(true);
   packs.dispose();
 });
@@ -345,19 +361,19 @@ it('includes route turnpoints in pack.points, deduplicated against saved/recent 
   const tp3 = { lat: 46.3, lon: 7.3 };
   // Closed loop returning to tp1 + a recent point inside the route box.
   await packs.sync({ launches: [launch], recent: [{ lat: 46.22, lon: 7.15 }], route: [tp1, tp2, tp3, tp1] });
-  const routePack = packs.state.value.packs.find(pack => pack.id === 'route')!;
+  const routePack = packs.state().packs.find(pack => pack.id === 'route')!;
   expect(routePack.points).toEqual([tp1, { lat: 46.22, lon: 7.15 }, tp2, tp3]);
 
   // Route with exactly 12 unique in-bounds turnpoints retains all turnpoints in order.
   const twelvePointRoute = Array.from({ length: 12 }, (_, i) => ({ lat: 46 + i * 0.05, lon: 7 + i * 0.05 }));
   await packs.sync({ launches: [], recent: [], route: twelvePointRoute });
-  const exact = packs.state.value.packs.find(pack => pack.id === 'route')!;
+  const exact = packs.state().packs.find(pack => pack.id === 'route')!;
   expect(exact.points).toEqual(twelvePointRoute);
 
   // 20-turnpoint out-and-goal route retains 12 evenly spaced points including start and destination.
   const route20 = Array.from({ length: 20 }, (_, i) => ({ lat: 46 + i * 0.05, lon: 7 + i * 0.05 }));
   await packs.sync({ launches: [], recent: [], route: route20 });
-  const capped20 = packs.state.value.packs.find(pack => pack.id === 'route')!;
+  const capped20 = packs.state().packs.find(pack => pack.id === 'route')!;
   expect(capped20.line).toHaveLength(20);
   expect(capped20.points).toEqual([0, 2, 3, 5, 7, 9, 10, 12, 14, 16, 17, 19].map(i => route20[i]!));
   expect(capped20.points![0]).toEqual(route20[0]);
@@ -366,7 +382,7 @@ it('includes route turnpoints in pack.points, deduplicated against saved/recent 
   // 30-turnpoint out-and-goal route retains 12 evenly spaced points including start and destination.
   const route30 = Array.from({ length: 30 }, (_, i) => ({ lat: 46 + i * 0.05, lon: 7 + i * 0.05 }));
   await packs.sync({ launches: [], recent: [], route: route30 });
-  const capped30 = packs.state.value.packs.find(pack => pack.id === 'route')!;
+  const capped30 = packs.state().packs.find(pack => pack.id === 'route')!;
   expect(capped30.line).toHaveLength(30);
   expect(capped30.points).toEqual([0, 3, 5, 8, 11, 13, 16, 18, 21, 24, 26, 29].map(i => route30[i]!));
   expect(capped30.points![0]).toEqual(route30[0]);
@@ -377,7 +393,7 @@ it('includes route turnpoints in pack.points, deduplicated against saved/recent 
   const farTurnaround = outbound.at(-1)!;
   const outAndReturn = [...outbound, ...outbound.slice(0, -1).reverse()];
   await packs.sync({ launches: [], recent: [], route: outAndReturn });
-  const loopPack = packs.state.value.packs.find(pack => pack.id === 'route')!;
+  const loopPack = packs.state().packs.find(pack => pack.id === 'route')!;
   expect(loopPack.points).toHaveLength(12);
   expect(loopPack.points![0]).toEqual(outbound[0]);
   expect(loopPack.points!.at(-1)).toEqual(farTurnaround);
@@ -390,7 +406,7 @@ it('includes route turnpoints in pack.points, deduplicated against saved/recent 
     { lat: launch.lat, lon: launch.lon }
   ];
   await packs.sync({ launches: [launch], recent: [recentPoint], route: launchLoop });
-  const launchLoopPack = packs.state.value.packs.find(pack => pack.id === 'route')!;
+  const launchLoopPack = packs.state().packs.find(pack => pack.id === 'route')!;
   expect(launchLoopPack.points).toHaveLength(14); // 2 launches + 12 route candidates
   expect(launchLoopPack.points!.slice(0, 2)).toEqual([{ lat: launch.lat, lon: launch.lon }, recentPoint]);
   expect(launchLoopPack.points!.at(-1)).toEqual(farTurnaround);
@@ -405,7 +421,7 @@ it('keeps all four extremes and the order of a closed route across the dateline'
   line[6]!.lat = 45.7;
   line[8]!.lat = 46.6;
   await packs.retitle({ launches: [], recent: [], route: [...line, line[0]!] });
-  const points = packs.state.value.packs[0]!.points!;
+  const points = packs.state().packs[0]!.points!;
   expect(points).toHaveLength(12);
   expect(points).toEqual(expect.arrayContaining([0, 1, 4, 6, 8, 19].map(i => line[i]!)));
   expect(points).toEqual(line.filter(p => points.some(q => pointKey(q) === pointKey(p))));
@@ -415,14 +431,14 @@ it('keeps all four extremes and the order of a closed route across the dateline'
 it('saves a standalone launch without polling the map storage gauge', async () => {
   const estimate = vi.fn(), persist = vi.fn(async () => true);
   const packs = createLaunchPacks({
-    api: 'https://api.test', origin: 'https://app.test', storage: { estimate, persist },
+    api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', settings: NO_SETTINGS, storage: { estimate, persist },
     caches: { keys: async () => [] } as unknown as CacheStorage,
     fetch: async () => { throw new TypeError('offline'); }
   });
   try {
     const detail = { site: launch, slug: 'verbier', version: 'test' };
     await packs.launch(detail, true);
-    expect(packs.state.peek().packs).toMatchObject([{ id: launchPack(launch), launch: detail }]);
+    expect(packs.state().packs).toMatchObject([{ id: launchPack(launch), launch: detail }]);
     expect(persist).toHaveBeenCalledOnce();
     expect(estimate).not.toHaveBeenCalled();
   } finally { packs.dispose(); }
@@ -434,28 +450,28 @@ it('surfaces storage.persist() and storage.persisted() state and guards Safari <
   const persisted = vi.fn(async () => false);
   const estimate = vi.fn(async () => ({ usage: 5_000_000, quota: 100_000_000 }));
   const packs = createPacks({
-    api: 'https://api.test', origin: 'https://app.test', caches,
+    api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', settings: NO_SETTINGS, caches,
     storage: { estimate, persist, persisted },
     fetch: async () => { throw new TypeError('Failed to fetch'); }
   });
-  await waitFor(() => expect(packs.state.value.persisted).toBe(false));
-  expect(packs.state.value).toMatchObject({ usage: 5_000_000, quota: 100_000_000, persisted: false });
+  await waitFor(() => expect(packs.state().persisted).toBe(false));
+  expect(packs.state()).toMatchObject({ usage: 5_000_000, quota: 100_000_000, persisted: false });
 
   persisted.mockResolvedValue(true);
   await packs.add({ id: 'alps', name: 'Alps', bounds: [6.8, 45.8, 7.6, 46.5] });
   expect(persist).toHaveBeenCalledTimes(1);
-  expect(packs.state.value.persisted).toBe(true);
+  expect(packs.state().persisted).toBe(true);
   packs.dispose();
 
   // Denied persist() without persisted() still surfaces persisted: false.
   const denied = createPacks({
-    api: 'https://api.test', origin: 'https://app.test', caches,
+    api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', settings: NO_SETTINGS, caches,
     storage: { persist: vi.fn(async () => false) },
     fetch: async () => { throw new TypeError('Failed to fetch'); }
   });
   await denied.add({ id: 'denied', name: 'Denied', bounds: [6.8, 45.8, 7.6, 46.5] });
-  await waitFor(() => expect(denied.state.value.persisted).toBe(false));
-  expect(denied.state.value).toMatchObject({ usage: null, quota: null, persisted: false });
+  await waitFor(() => expect(denied.state().persisted).toBe(false));
+  expect(denied.state()).toMatchObject({ usage: null, quota: null, persisted: false });
   denied.dispose();
 });
 
@@ -465,25 +481,25 @@ it('does not block add() or sync() while storage.persist() stays pending, and up
   const resolvers: Array<(granted: boolean) => void> = [];
   const persist = vi.fn(() => new Promise<boolean>(resolve => { resolvers.push(resolve); }));
   const packs = createPacks({
-    api: 'https://api.test', origin: 'https://app.test', caches, worker,
+    api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', settings: NO_SETTINGS, caches, worker,
     storage: { persist },
     fetch: async () => { throw new TypeError('Failed to fetch'); }
   });
 
   // Both add() and sync() complete immediately even though persist() never settled.
   await packs.add({ id: 'alps', name: 'Alps', bounds: [6.8, 45.8, 7.6, 46.5] });
-  expect(packs.state.value.packs.map(pack => pack.id)).toEqual(['alps']);
-  expect(packs.state.value.persisted).toBeNull();
+  expect(packs.state().packs.map(pack => pack.id)).toEqual(['alps']);
+  expect(packs.state().persisted).toBeNull();
   expect(worker).toHaveBeenCalledWith(true);
 
   await packs.sync({ launches: [launch], recent: [], route: null });
-  expect(packs.state.value.packs.map(pack => pack.name).sort()).toEqual(['Alps', 'Verbier']);
-  expect(packs.state.value.persisted).toBeNull();
+  expect(packs.state().packs.map(pack => pack.name).sort()).toEqual(['Alps', 'Verbier']);
+  expect(packs.state().persisted).toBeNull();
   expect(persist).toHaveBeenCalledTimes(2);
 
   // Once the prompt settles, persisted state updates without needing another sync.
   resolvers[0]!(true);
-  await waitFor(() => expect(packs.state.value.persisted).toBe(true));
+  await waitFor(() => expect(packs.state().persisted).toBe(true));
   resolvers[1]!(true);
   packs.dispose();
 });
@@ -502,7 +518,7 @@ it('dedupes cached map assets and returns incremental delta with headroom from p
     if (String(input).endsWith('/v1/catalog')) return Response.json({ models: [] });
     return new Response(null, { status: 404 });
   });
-  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, fetch: fetchImpl });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', settings: NO_SETTINGS, caches, fetch: fetchImpl });
   const bounds: [number, number, number, number] = [6.8, 45.8, 7.6, 46.5];
   const controller = new AbortController();
 
@@ -523,7 +539,7 @@ it('dedupes cached map assets and returns incremental delta with headroom from p
   expect(fetchImpl.mock.calls.length).toBe(callsBefore);
   expect(second.points).toEqual([{ lat: 46.2, lon: 7.1 }, { lat: 45.9, lon: 6.9 }]);
   await packs.add({ id: 'alps', name: 'Alps', bounds }, saved);
-  expect(packs.state.value.packs.find(pack => pack.id === 'alps')?.points).toEqual(second.points);
+  expect(packs.state().packs.find(pack => pack.id === 'alps')?.points).toEqual(second.points);
   packs.dispose();
 });
 
@@ -582,12 +598,12 @@ it('sweeps points, tiles, build caches, and assets on retitle when the final sav
   const { caches, held } = fakeCaches([ASSET_CACHE, buildCache(buildId)]);
   const fetchSpy = vi.fn(async () => { throw new TypeError('Should not fetch'); });
   const worker = vi.fn(async (_wanted: boolean) => {});
-  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, worker, fetch: fetchSpy, now: () => now });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', settings: NO_SETTINGS, caches, worker, fetch: fetchSpy, now: () => now });
 
   try {
     await packs.retitle({ launches: [], recent: [], route: null });
-    expect(packs.state.value.packs).toEqual([]);
-    expect(packs.state.value.failed).toBeNull();
+    expect(packs.state().packs).toEqual([]);
+    expect(packs.state().failed).toBeNull();
     expect(await db.getAllKeys('points')).toEqual([]);
     expect(await db.getAllKeys('tiles')).toEqual([]);
     expect([...held]).toEqual([]);
@@ -630,12 +646,12 @@ it('sweeps only the unstarred launch exclusive points on retitle when a survivin
 
   const { caches, held } = fakeCaches([ASSET_CACHE, buildCache(buildId)]);
   const fetchSpy = vi.fn(async () => { throw new TypeError('Should not fetch'); });
-  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, fetch: fetchSpy, now: () => now });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', settings: NO_SETTINGS, caches, fetch: fetchSpy, now: () => now });
 
   try {
     await packs.retitle({ launches: [other], recent: [sharedPt], route: null });
-    expect(packs.state.value.packs.map(pack => pack.id)).toEqual([launchPack(other)]);
-    expect(packs.state.value.failed).toBeNull();
+    expect(packs.state().packs.map(pack => pack.id)).toEqual([launchPack(other)]);
+    expect(packs.state().failed).toBeNull();
     expect(await hasPoint(db, buildId, exclusivePt)).toBe(false);
     expect(await readPoint(db, buildId, 'profile', exclusivePt, frames, ['wind'])).toBeNull();
     expect(await readPoint(db, buildId, 'sample', exclusivePt, frames, ['wind'])).toBeNull();
@@ -666,7 +682,7 @@ it('removes and sweeps the route pack via retitle without setting failed: networ
 
   const { caches, held } = fakeCaches([ASSET_CACHE, buildCache(keepBuildId), buildCache(routeBuildId)]);
   const fetchSpy = vi.fn(async () => { throw new TypeError('Should not fetch'); });
-  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, fetch: fetchSpy, now: () => now });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', settings: NO_SETTINGS, caches, fetch: fetchSpy, now: () => now });
   const db = await openPackStore();
 
   try {
@@ -684,8 +700,8 @@ it('removes and sweeps the route pack via retitle without setting failed: networ
     bc.messages.length = 0;
 
     await packs.retitle({ launches: [launch], recent: [], route: null });
-    expect(packs.state.value.packs).toMatchObject([{ id: launchPack(launch), whole: true }]);
-    expect(packs.state.value.failed).toBeNull();
+    expect(packs.state().packs).toMatchObject([{ id: launchPack(launch), whole: true }]);
+    expect(packs.state().failed).toBeNull();
     expect(await hasPoint(db, routeBuildId, routePt)).toBe(false);
     expect(await hasPoint(db, keepBuildId, launchPt)).toBe(true);
     expect(await readTiles(db, routeBuildId, 'f000', 'lift-2', 0, 0)).toBeNull();
@@ -723,12 +739,12 @@ it('defers retitle sweep until LOCK is free when another tab holds the download 
   await writePoint(db, buildId, 'profile', pt, samplePointBody(['f000']));
   await markPoint(db, buildId, pt);
   const { caches, held: cacheNames } = fakeCaches([ASSET_CACHE, buildCache(buildId)]);
-  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, locks: { request } as never, fetch: async () => { throw new TypeError('Should not fetch'); }, now: () => now });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', settings: NO_SETTINGS, caches, locks: { request } as never, fetch: async () => { throw new TypeError('Should not fetch'); }, now: () => now });
 
   try {
     await packs.retitle({ launches: [], recent: [], route: null });
     // Pack is dropped from the list immediately, broadcast fires, and orphaned data stays until the other tab releases LOCK.
-    expect(packs.state.value.packs).toEqual([]);
+    expect(packs.state().packs).toEqual([]);
     expect(bc.messages.some(msg => msg.name === PACK_CHANNEL && msg.data === 'changed')).toBe(true);
     expect(cacheNames.has(buildCache(buildId))).toBe(true);
     expect(await db.getAllKeys('points')).not.toEqual([]);
@@ -745,8 +761,8 @@ it('defers retitle sweep until LOCK is free when another tab holds the download 
     });
     bc.messages.length = 0;
     await packs.retitle({ launches: [{ ...launch, name: 'Col' }], recent: [], route: null });
-    expect(packs.state.value.packs[0]?.name).toBe('Col');
-    expect(pointKey(packs.state.value.packs[0]!.points![0]!)).toBe(pointKey(pt));
+    expect(packs.state().packs[0]?.name).toBe('Col');
+    expect(pointKey(packs.state().packs[0]!.points![0]!)).toBe(pointKey(pt));
     expect(bc.messages.some(msg => msg.name === PACK_CHANNEL && msg.data === 'changed')).toBe(true);
   } finally {
     db.close();

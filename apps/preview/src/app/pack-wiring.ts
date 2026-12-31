@@ -5,7 +5,7 @@ import type { maplibregl } from '../features/map/map-controller';
 import { syncPolicy } from '../features/packs/pack-policy';
 import { hasPacks } from '../features/packs/pack-flag';
 import { iosBrowserTab, KEEP_TEXT, keepToasted } from '../features/packs/ios-keep';
-import { launchPack, ROUTE_PACK, routePackBounds } from '../features/packs/pack-ids';
+import { launchPack, ROUTE_PACK, routePackBounds } from '@av/packs/ids';
 import { autoDownload, online, onNetworkChange } from '../platform/network';
 import { ROUTE_KEY } from '@av/versions';
 import { readStored, writeStored } from '../platform/storage';

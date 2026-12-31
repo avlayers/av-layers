@@ -7,7 +7,7 @@ import { renderToString } from 'preact-render-to-string';
 import { createStartup } from '../../app/startup';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '@av/client/site-version';
-import { packWhole, servedBuilds, type Pack } from '../packs/pack-store';
+import { packWhole, servedBuilds, type Pack } from '@av/packs/store';
 import { RouteStrip, type RouteActions } from './route-strip';
 import { verdictBadge } from './route-verdict';
 import { routeSampleValues } from '@av/client';
@@ -677,7 +677,7 @@ it('withholds the green offline check when route blocks are missing and shows it
     whole: false,
     builds: [{ ...completePack.builds[0]!, missing: { route: ['0,0@0'] } }]
   };
-  const statusFor = (pack: Pack) => packWhole(pack, now, servedBuilds([pack], now)) ? 'whole' as const : 'stopped' as const;
+  const statusFor = (pack: Pack) => packWhole(pack, AIRSPACE_TAG, now, servedBuilds([pack], now)) ? 'whole' as const : 'stopped' as const;
   const renderOffline = (pack: Pack) => renderToString(<RouteStrip
     points={points} profile={null} verdict={null} current={false}
     taskBlocked={false} loading={false} speedKmh={25} units="metric"

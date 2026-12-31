@@ -5,26 +5,24 @@ import { validFrameSpan, WIND_OVERVIEW_CHUNK_BYTES } from '@av/contracts/wind-da
 import * as plan from '@av/client/pack-plan';
 import { packSpans, packTiles } from '@av/client/pack-plan';
 import { A, API, BOUNDS, cacheStorage, chunkFill, createPackNetwork, gridsOf, layoutOf, live, manifestOf, NOW } from '~tests/pack-download-fixture';
-import * as assets from './pack-assets';
-import { VECTOR_TILEJSON_URL } from '../map/basemap';
-import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
-import { openPackStore, readTiles, type PackStore } from './pack-store';
+import * as assets from './assets';
+import { VECTOR_TILEJSON_URL } from './sources';
+import { createPack, deletePack, syncPack, type PackDownloadDeps } from './download';
+import { openPackStore, readTiles, type PackStore } from './store';
 
-vi.mock('../../app/services', () => ({ get apiBaseUrl() { return API; } }));
-vi.mock('../airspace/airspace-release', () => ({ AIRSPACE_TAG: '', AIRSPACE_MIN_ZOOM: 7 }));
 
 const network = createPackNetwork(VECTOR_TILEJSON_URL);
 let db: PackStore;
-// Chunks stored raw: deflate belongs to pack-store.test and the resume case in pack-download-forecast.
+// Chunks stored raw: deflate belongs to store.test and the resume case in download-forecast.
 beforeEach(async () => {
   vi.stubGlobal('CompressionStream', undefined);
   db = await openPackStore();
-  // pack-download-assets exercises the basemap and terrain pyramids.
+  // download-assets exercises the basemap and terrain pyramids.
   vi.spyOn(assets, 'packAssets').mockReturnValue([]);
   vi.spyOn(assets, 'packAssetUrls').mockReturnValue([]);
 });
 afterEach(async () => { db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
-const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW, busyMs: 0 });
+const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', airspaceTag: '', store: db, caches, fetch: fetchImpl, now: () => NOW, busyMs: 0 });
 
 
 const manifest = manifestOf(A), frames = manifest.frames.map(frame => frame.id);

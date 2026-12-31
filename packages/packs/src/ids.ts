@@ -1,5 +1,5 @@
 import type { GeographicBounds } from '@av/contracts/geometry';
-import { lonNear } from '../map/mercator';
+import { lonNear } from '@av/contracts/geometry';
 
 /** Pack id for the saved route. */
 export const ROUTE_PACK = 'route';

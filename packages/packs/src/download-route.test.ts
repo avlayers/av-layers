@@ -4,38 +4,36 @@ import type { GeographicBounds } from '@av/contracts/geometry';
 import { encodeRoutePack, joinRoutePacks, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_SIDE, routePackCells, routePackDays, routePackLayout, routePackNativeCells, routePackSurface, type RoutePack } from '@av/contracts/route-pack';
 import { ApiClient, InvalidApiResponseError, routePackValues } from '@av/client';
 import { packTiles } from '@av/client/pack-plan';
-import { routePackReads } from '../../../../../packages/client/src/client-route';
+import { routePackReads } from '../../client/src/client-route';
 import { renderedFrames } from '@av/contracts/publication';
 import { fixturePointBuild, fixturePointSample, fixtureProfileBuild, fixtureProfileResponse, outlookPointBuild } from '~tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
-import { A, API, BOUNDS, cacheStorage, createPackNetwork, gridsOf, layoutOf, live, manifestOf, manifests, NOW, routePackBytes, sha } from '~tests/pack-download-fixture';
-import { fromPack, heldRouteHorizon } from './held-parent';
-import { createHeldResponder } from '../../sw/held';
-import { MISS_HEADER } from '../../platform/discovery';
-import * as assets from './pack-assets';
-import { VECTOR_TILEJSON_URL } from '../map/basemap';
-import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
-import { createEstimator } from './pack-estimate';
-import { routePackBounds } from './pack-ids';
-import { hasValidRoutePack, ROUTE_STORED_RATIO, routePackUrls } from './pack-route';
-import { createPacks } from './packs';
-import { buildCache, heldBuilds, openPackStore, PackQuotaError, packWhole, type PackStore } from './pack-store';
+import { A, API, BOUNDS, cacheStorage, createPackNetwork, gridsOf, layoutOf, live, manifestOf, manifests, NO_SETTINGS, NOW, routePackBytes, sha } from '~tests/pack-download-fixture';
+import { fromPack, heldRouteHorizon } from './parent';
+import { createHeldResponder } from './worker';
+import { MISS_HEADER } from './reply';
+import * as assets from './assets';
+import { VECTOR_TILEJSON_URL } from './sources';
+import { createPack, deletePack, syncPack, type PackDownloadDeps } from './download';
+import { createEstimator } from './estimate';
+import { routePackBounds } from './ids';
+import { hasValidRoutePack, ROUTE_STORED_RATIO, routePackUrls } from './route';
+import { createPacks } from './session';
+import { buildCache, heldBuilds, openPackStore, PackQuotaError, packWhole, type PackStore } from './store';
 
-vi.mock('../../app/services', () => ({ get apiBaseUrl() { return API; } }));
-vi.mock('../airspace/airspace-release', () => ({ AIRSPACE_TAG: '', AIRSPACE_MIN_ZOOM: 7 }));
 
 const network = createPackNetwork(VECTOR_TILEJSON_URL);
 let db: PackStore;
-// Chunks stored raw: deflate belongs to pack-store.test and the resume case in pack-download-forecast.
+// Chunks stored raw: deflate belongs to store.test and the resume case in download-forecast.
 beforeEach(async () => {
   vi.stubGlobal('CompressionStream', undefined);
   db = await openPackStore();
-  // pack-download-assets exercises the basemap and terrain pyramids.
+  // download-assets exercises the basemap and terrain pyramids.
   vi.spyOn(assets, 'packAssets').mockReturnValue([]);
   vi.spyOn(assets, 'packAssetUrls').mockReturnValue([]);
 });
 afterEach(async () => { db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
-const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW, busyMs: 0 });
+const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', airspaceTag: '', store: db, caches, fetch: fetchImpl, now: () => NOW, busyMs: 0 });
 
 async function expectColdRead(caches: CacheStorage, manifest: ReturnType<typeof manifestOf>, at: { lat: number; lon: number }) {
   vi.stubGlobal('caches', caches);
@@ -44,7 +42,7 @@ async function expectColdRead(caches: CacheStorage, manifest: ReturnType<typeof 
     const child = { ...fixtureBuild(), manifest: { ...manifest, source: { ...manifest.source, forcingModel: 'gfs' } } };
     const unknown = { model: 'GFS', child: 'WRF', state: 'unknown' as const, cycle: null, forcing: null, exactForcing: false, gustType: '', assessment: null };
     const point = { ...at, validMs: Date.parse(manifest.frames[0]!.validTime) };
-    const read = await fromPack(child, [point, { ...point, lat: 46 }, { ...point, validMs: point.validMs + 1 }], [unknown, unknown, unknown], live);
+    const read = await fromPack(API)(child, [point, { ...point, lat: 46 }, { ...point, validMs: point.validMs + 1 }], [unknown, unknown, unknown], live);
     expect(read[0]?.assessment?.rain.state).toBe('value');
     expect(read.slice(1)).toEqual([unknown, unknown]);
   } finally { clock.mockRestore(); vi.unstubAllGlobals(); }
@@ -151,7 +149,7 @@ it('keeps a moved pack moved, on its old box, while the run it holds is of a mod
   const down = network({ buildId: A, catalog: [{ model: 'gfs', available: false, bounds: [-180, -55, 180, 65] }] });
   const after = await syncPack({ ...env, fetch: down.fetchImpl }, pack.id, live);
   expect(after).toMatchObject({ moved: true, whole: false, covered: BOUNDS, builds: [{ buildId: A, held: true }] });
-  expect(packWhole(after, NOW)).toBe(false);
+  expect(packWhole(after, '', NOW)).toBe(false);
   // Back in the catalog: the run is planned for the new area and the move completes.
   const back = await syncPack({ ...env, fetch: network({ buildId: A }).fetchImpl }, pack.id, live);
   expect(back).toMatchObject({ moved: false, whole: true });
@@ -257,10 +255,10 @@ it('downloads route turnpoint forecasts so /sample and /profile resolve offline 
   const caches = cacheStorage();
   const net = network({ buildId, area: { bounds: [5.5, 44.5, 7.5, 46.5], detail: route.map(({ lat, lon }) => [lon - 0.1, lat - 0.1, lon + 0.1, lat + 0.1]) } });
 
-  const packs = createPacks({ api: API, origin: 'https://app.test', store: async () => db, caches, fetch: net.fetchImpl, now: () => NOW });
+  const packs = createPacks({ api: API, origin: 'https://app.test', airspaceTag: '', settings: NO_SETTINGS, store: async () => db, caches, fetch: net.fetchImpl, now: () => NOW });
   try {
     await packs.sync({ launches: [], recent: [], route });
-    const routePack = packs.state.value.packs.find(pack => pack.id === 'route')!;
+    const routePack = packs.state().packs.find(pack => pack.id === 'route')!;
     expect(routePack.whole).toBe(true);
     expect(routePack.points).toEqual(route);
     await expectColdRead(caches, manifest, route[0]!);
@@ -308,7 +306,7 @@ it('withholds whole when route blocks 404 and repairs only missing route blocks 
   const incomplete = await syncPack(deps(missingRouteNet.fetchImpl, caches), pack.id, live);
 
   expect(incomplete.whole).toBe(false);
-  expect(packWhole(incomplete, NOW)).toBe(false);
+  expect(packWhole(incomplete, '', NOW)).toBe(false);
   expect(incomplete.builds[0]!.held).toBe(true);
   expect(incomplete.builds[0]!.missing?.route?.length).toBeGreaterThan(0);
   expect(incomplete.builds[0]!.missing?.lift).toBeUndefined();
@@ -317,7 +315,7 @@ it('withholds whole when route blocks 404 and repairs only missing route blocks 
   const repairNet = network({ buildId: A, routePacks: true });
   const repaired = await syncPack(deps(repairNet.fetchImpl, caches), pack.id, live);
   expect(repaired.whole).toBe(true);
-  expect(packWhole(repaired, NOW)).toBe(true);
+  expect(packWhole(repaired, '', NOW)).toBe(true);
   expect(repaired.builds[0]!.missing).toBeUndefined();
   expect(repairNet.seen.some(url => url.includes('/route-pack'))).toBe(true);
   expect(repairNet.seen.some(url => /\/data\/[^/]+/.test(url))).toBe(false);
@@ -397,7 +395,7 @@ it('completes 150 km fine-grid boxes with full route horizon across icon-ch1, ic
     const pack = await createPack(db, { id: `box-${model}`, name: model, bounds }, NOW);
     const synced = await syncPack(deps(fetchImpl, caches), pack.id, live);
     expect(synced.whole, model).toBe(true);
-    expect(packWhole(synced, NOW), model).toBe(true);
+    expect(packWhole(synced, '', NOW), model).toBe(true);
     expect(synced.builds[0]!.held, model).toBe(true);
     expect(synced.builds[0]!.missing, model).toBeUndefined();
     expect(synced.builds[0]!.routeDays, model).toBeUndefined();
@@ -536,7 +534,7 @@ it('caps 250 km icon-ch2 cleanly across live 06Z/12Z/18Z/00Z cycles, skips overn
   const pack = await createPack(db, { id: 'alps-250', name: 'Alps 250', bounds: bounds250 }, now06);
   const synced06 = await syncPack(envAt(net06.fetchImpl), pack.id, live);
   expect(synced06.whole).toBe(true);
-  expect(packWhole(synced06, now06)).toBe(true);
+  expect(packWhole(synced06, '', now06)).toBe(true);
   expect(synced06.builds).toHaveLength(1);
   expect(synced06.builds[0]).toMatchObject({
     model: 'icon-ch2',
@@ -602,7 +600,7 @@ it('caps 250 km icon-ch2 cleanly across live 06Z/12Z/18Z/00Z cycles, skips overn
   const net12 = makeFetch(m12);
   const promoted = await syncPack(envAt(net12.fetchImpl, cycle12Ms + 30 * 60_000), pack.id, live);
   expect(promoted.whole).toBe(true);
-  expect(packWhole(promoted, cycle12Ms + 30 * 60_000)).toBe(true);
+  expect(packWhole(promoted, '', cycle12Ms + 30 * 60_000)).toBe(true);
   expect(promoted.builds.map(b => [b.buildId, b.held])).toEqual([[build12, true]]);
   expect(promoted.builds[0]!.routeDays).toMatchObject({ held: 1, total: 4 });
   expect(promoted.builds[0]!.missing).toBeUndefined();
@@ -613,7 +611,7 @@ it('caps 250 km icon-ch2 cleanly across live 06Z/12Z/18Z/00Z cycles, skips overn
   const net18Bad = makeFetch(m18, missingBlock);
   const blocked = await syncPack(envAt(net18Bad.fetchImpl, cycle18Ms + 30 * 60_000), pack.id, live);
   expect(blocked.whole).toBe(false);
-  expect(packWhole(blocked, cycle18Ms + 30 * 60_000)).toBe(false);
+  expect(packWhole(blocked, '', cycle18Ms + 30 * 60_000)).toBe(false);
   expect(blocked.builds.find(b => b.buildId === build12)?.held).toBe(true);
   const staged = blocked.builds.find(b => b.buildId === build18)!;
   expect(staged.held).toBe(false);
@@ -680,7 +678,7 @@ it('downloads route and area packs crossing the antimeridian with route-pack blo
   const areaPack = await createPack(db, { id: 'dateline-area', name: 'Dateline', bounds }, NOW);
   const syncedArea = await syncPack(deps(areaNet.fetchImpl, areaCaches), areaPack.id, live);
   expect(syncedArea.whole).toBe(true);
-  expect(packWhole(syncedArea, NOW)).toBe(true);
+  expect(packWhole(syncedArea, '', NOW)).toBe(true);
   const areaCache = areaCaches.stores.get(buildCache(A))!;
   for (const { block, day } of expectedReads) {
     expect(areaCache.has(`${root}/route-pack?block=${block[0]},${block[1]}&day=${day}&version=2`)).toBe(true);
@@ -694,10 +692,10 @@ it('downloads route and area packs crossing the antimeridian with route-pack blo
     return [wrap(point.lon - wide), point.lat - 0.06, wrap(point.lon + wide), point.lat + 0.06];
   });
   const routeNet = network({ buildId: A, routePacks: true, area: { bounds, detail: routeDetail } });
-  const packs = createPacks({ api: API, origin: 'https://app.test', fetch: routeNet.fetchImpl, caches: routeCaches, store: async () => db, now: () => NOW });
+  const packs = createPacks({ api: API, origin: 'https://app.test', airspaceTag: '', settings: NO_SETTINGS, fetch: routeNet.fetchImpl, caches: routeCaches, store: async () => db, now: () => NOW });
   try {
     await packs.sync({ launches: [], recent: [], route });
-    const routePack = packs.state.value.packs.find(pack => pack.id === 'route')!;
+    const routePack = packs.state().packs.find(pack => pack.id === 'route')!;
     expect(routePack).toBeDefined();
     expect(routePack.bounds).toEqual(bounds);
     expect(routePack.whole).toBe(true);
@@ -1000,7 +998,7 @@ it('rejects wrong-day, reordered, truncated, wrong-block/run, wrong-version, cor
     const store = caches.stores.get(buildCache(buildId));
     expect(store?.has(day1Url0), label).toBe(false);
     expect(store?.has(`${root}/route-pack?block=90,45&day=1`), label).toBe(false);
-    expect(packWhole((await db.get('packs', pack.id))!, NOW), label).toBe(false);
+    expect(packWhole((await db.get('packs', pack.id))!, '', NOW), label).toBe(false);
     await deletePack(deps(net.fetchImpl, caches), pack.id);
   }
 
@@ -1024,7 +1022,7 @@ it('rejects wrong-day, reordered, truncated, wrong-block/run, wrong-version, cor
     const store = caches.stores.get(buildCache(buildId));
     expect(store?.has(day1Url0), `${label}: 90,45`).toBe(false);
     expect(store?.has(day1Url1), `${label}: 91,45`).toBe(false);
-    expect(packWhole((await db.get('packs', pack.id))!, NOW), label).toBe(false);
+    expect(packWhole((await db.get('packs', pack.id))!, '', NOW), label).toBe(false);
     await deletePack(deps(net.fetchImpl, caches), pack.id);
   }
 
@@ -1202,7 +1200,7 @@ it('repairs preseeded bad hits online without discarding good blocks, keeps bad 
   expect(new Uint8Array(await buildStore.get(day1Url1)!.clone().arrayBuffer())).toEqual(goodBlock1Before);
   const afterInterrupted = (await db.get('packs', pack.id))!;
   expect(afterInterrupted.whole).toBe(false);
-  expect(packWhole(afterInterrupted, NOW)).toBe(false);
+  expect(packWhole(afterInterrupted, '', NOW)).toBe(false);
   expect(afterInterrupted.builds[0]!.held).toBe(true);
   expect(afterInterrupted.builds[0]!.missing?.route).toContain('90,45@1');
 
@@ -1216,7 +1214,7 @@ it('repairs preseeded bad hits online without discarding good blocks, keeps bad 
   const repairNet = makeFetch(twoBounds);
   const repaired = await syncPack(deps(repairNet.fetchImpl, caches), pack.id, live);
   expect(repaired.whole).toBe(true);
-  expect(packWhole(repaired, NOW)).toBe(true);
+  expect(packWhole(repaired, '', NOW)).toBe(true);
   expect(repaired.builds[0]!.missing).toBeUndefined();
   expect(repairNet.seen.filter(url => url.includes('route-pack'))).toEqual([day1Url0]);
   expect(repairNet.seen.filter(url => url.includes('/data/'))).toEqual([]);
@@ -1275,15 +1273,15 @@ it('repairs preseeded bad hits online without discarding good blocks, keeps bad 
   expect(new Uint8Array(await buildStore.get(day1Url1)!.clone().arrayBuffer())).toEqual(goodBlock1Before);
   const packAfterDeleteAbort = (await db.get('packs', pack.id))!;
   expect(packAfterDeleteAbort.whole).toBe(false);
-  expect(packWhole(packAfterDeleteAbort, NOW)).toBe(false);
+  expect(packWhole(packAfterDeleteAbort, '', NOW)).toBe(false);
   expect(packAfterDeleteAbort.builds[0]!.missing?.route).toContain('90,45@1');
   const sharedAfterDeleteAbort = (await db.get('packs', sharedPack.id))!;
   expect(sharedAfterDeleteAbort.whole).toBe(false);
-  expect(packWhole(sharedAfterDeleteAbort, NOW)).toBe(false);
+  expect(packWhole(sharedAfterDeleteAbort, '', NOW)).toBe(false);
   expect(sharedAfterDeleteAbort.builds[0]!.missing?.route).toContain('90,45@1');
   const disjointAfterDeleteAbort = (await db.get('packs', disjointPack.id))!;
   expect(disjointAfterDeleteAbort.whole).toBe(true);
-  expect(packWhole(disjointAfterDeleteAbort, NOW)).toBe(true);
+  expect(packWhole(disjointAfterDeleteAbort, '', NOW)).toBe(true);
   expect(disjointAfterDeleteAbort.builds[0]!.missing).toBeUndefined();
   await deletePack(deps(makeFetch(oneBounds).fetchImpl, caches), sharedPack.id, false);
   await deletePack(deps(makeFetch(disjointBounds).fetchImpl, caches), disjointPack.id, false);

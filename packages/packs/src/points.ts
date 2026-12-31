@@ -1,7 +1,7 @@
 import { latestManifestPath } from '@av/contracts/paths';
 import { ForecastClient } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
-import { buildCache, fromApi, PackQuotaError, storageFull, hasPoint, markPoint, writePoint, writeTiles, type PackBuild, type PackPoint, type PackStore, type PointRoute } from './pack-store';
+import { buildCache, fromApi, PackQuotaError, storageFull, hasPoint, markPoint, writePoint, writeTiles, type PackBuild, type PackPoint, type PackStore, type PointRoute } from './store';
 
 const POINT_URL = /\/runs\/[^/]+\/(sample|profile)\?/, DATA_URL = /\/runs\/[^/]+\/data\/([^/?]+)(?:\/([a-z0-9-]+)\/(\d+))?$/;
 
@@ -17,13 +17,13 @@ export async function downloadPoints(deps: { api: string; store: PackStore; cach
   if (!latest) return false;
   let whole = true;
   let writes: Promise<unknown>[] = [];
-  const api = new ForecastClient({
+  const { fetch } = deps, api = new ForecastClient({
     baseUrl: deps.api, ...(deps.now ? { now: deps.now } : {}),
     fetchImpl: async (input, init) => {
       const url = input instanceof Request ? input.url : String(input);
       if (url === latestUrl) return latest.clone();
-      // Past the worker, as every download reads (pack-download.ts).
-      const response = fromApi(await deps.fetch(input, { ...init, cache: 'no-store' })), route = POINT_URL.exec(url)?.[1] as PointRoute | undefined, data = DATA_URL.exec(url);
+      // Past the worker, as every download reads (download.ts).
+      const response = fromApi(await fetch(input, { ...init, cache: 'no-store' })), route = POINT_URL.exec(url)?.[1] as PointRoute | undefined, data = DATA_URL.exec(url);
       if (!response.ok || (!route && !data)) return response;
       // Read whole before the client sees it: the client aborts the request once it has read its own copy, and that cuts a copy still being read.
       const bytes = await response.arrayBuffer(), copy = () => new Response(bytes, response);

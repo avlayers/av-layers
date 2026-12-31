@@ -88,6 +88,7 @@
     "@av/contracts": "workspace:*",
     "@av/feed": "workspace:*",
     "@av/forecast": "workspace:*",
+    "@av/packs": "workspace:*",
     "@av/pilot": "workspace:*",
     "@av/records": "workspace:*",
     "@av/sample": "workspace:*",

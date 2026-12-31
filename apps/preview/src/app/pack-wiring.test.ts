@@ -1,10 +1,11 @@
 import { waitFor } from '~tests/wait-for.js';
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { NO_SETTINGS } from '~tests/pack-download-fixture';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { SITE_TILES } from '@av/client/site-version';
-import { createPacks } from '../features/packs/packs';
-import { openPackStore, hasPoint, markPoint, clearPackStore } from '../features/packs/pack-store';
+import { createPacks } from '@av/packs/session';
+import { openPackStore, hasPoint, markPoint, clearPackStore } from '@av/packs/store';
 import { offlineAfter, type PackSessionDeps } from './pack-wiring';
 import { PRESENTED_WAIT_MS } from '../platform/trace';
 
@@ -191,25 +192,25 @@ describe('createPackWiring startup gating', () => {
     const env = await setup({ ...options, saved, hasPacks: true });
     const db = await openPackStore(), fetch = vi.fn();
     const caches = { keys: async () => [], open: async () => ({ match: async () => undefined }) } as unknown as CacheStorage;
-    const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, fetch });
+    const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', airspaceTag: AIRSPACE_TAG, settings: NO_SETTINGS, caches, fetch });
     const local = () => packs.retitle({ launches: saved, recent: [], route: null });
     env.retitle.mockImplementation(local);
     const build = { model: 'gfs', buildId: 'held', cycle: new Date().toISOString(), throughMs: Date.now() + 86_400_000, held: true };
     const oldest = saved.at(-1)!;
     try {
       await local();
-      for (const pack of packs.state.value.packs) await db.put('packs', {
+      for (const pack of packs.state().packs) await db.put('packs', {
         ...pack, whole: true, siteVersion: SITE_TILES.version, airspaceTag: AIRSPACE_TAG, builds: [build]
       });
       await markPoint(db, build.buildId, oldest);
       saved.unshift({ lat: 39, lon: 7, name: 'New' });
       env.wiring.saved();
-      await waitFor(() => expect(packs.state.value.packs).toHaveLength(9));
-      expect(packs.state.value.packs.filter(pack => pack.whole)).toHaveLength(8);
+      await waitFor(() => expect(packs.state().packs).toHaveLength(9));
+      expect(packs.state().packs.filter(pack => pack.whole)).toHaveLength(8);
       expect(await hasPoint(db, build.buildId, oldest)).toBe(true);
       saved.pop();
       env.wiring.saved();
-      await waitFor(() => expect(packs.state.value.packs).toHaveLength(8));
+      await waitFor(() => expect(packs.state().packs).toHaveLength(8));
       expect(await hasPoint(db, build.buildId, oldest)).toBe(false);
       expect(fetch).not.toHaveBeenCalled();
       expect(env.sync).not.toHaveBeenCalled();

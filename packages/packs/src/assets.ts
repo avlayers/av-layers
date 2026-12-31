@@ -1,12 +1,10 @@
 import type { GeographicBounds } from '@av/contracts/geometry';
-import { GLYPHS_URL, SPRITE_URL } from '../map/basemap';
-import { DEM_PACK_ZOOM, DEM_TILES } from '../map/dem';
+import { GLYPHS_URL, SPRITE_URL, DEM_PACK_ZOOM, DEM_TILES } from './sources';
 import { hasSiteTile } from '@av/client/site-inventory';
 import { SITE_ZOOM, siteTileKey } from '@av/client/sites';
 import { SITE_TILES } from '@av/client/site-version';
-import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { tileKey as airspaceTileKey, TILE_ZOOM as AIRSPACE_ZOOM } from '@av/contracts/airspace';
-import { assetKey } from './pack-store';
+import { assetKey } from './store';
 
 /** Basemap vector tiles stop here in a pack; the map overzooms them. Zoom 14 would triple the tile count. */
 const PACK_VECTOR_MAX_ZOOM = 13;
@@ -57,12 +55,20 @@ const TERRAIN_MARGIN_ZOOM = 9;
 export const terrainUrls = (bounds: GeographicBounds) => Array.from({ length: DEM_PACK_ZOOM + 1 },
   (_, zoom) => tilesIn(bounds, zoom, zoom < TERRAIN_MARGIN_ZOOM ? 0 : 1)).flat().map(tile => fill(DEM_TILES[0]!, tile));
 
+/** What the app that stores the packs serves beside the API. */
+export interface PackSite {
+  /** The app's own origin, which serves launches and airspace. */
+  readonly origin: string;
+  /** The airspace release under `/airspace/<tag>/`, or '' for an app without one. */
+  readonly airspaceTag: string;
+}
+
 const siteUrl = (origin: string, key: number | 'index') => `${origin}/sites/${SITE_TILES.version}/${key}.json`;
-const zoneUrl = (origin: string, tile: readonly number[]) => `${origin}/airspace/${AIRSPACE_TAG}/${tile.join('/')}.pbf`;
+const zoneUrl = ({ origin, airspaceTag }: PackSite, tile: readonly number[]) => `${origin}/airspace/${airspaceTag}/${tile.join('/')}.pbf`;
 const siteKeys = (bounds: GeographicBounds): number[] =>
   tilesIn(bounds, SITE_ZOOM).map(([, x, y]) => siteTileKey(x, y)).filter(hasSiteTile);
-const airspaceTileList = (bounds: GeographicBounds, airspaceTiles?: ReadonlySet<number>): Array<[number, number, number]> =>
-  AIRSPACE_TAG ? tilesIn(bounds, AIRSPACE_ZOOM).filter(([, x, y]) => !airspaceTiles || airspaceTiles.has(airspaceTileKey(x, y))) : [];
+const airspaceTileList = (bounds: GeographicBounds, { airspaceTag }: PackSite, airspaceTiles?: ReadonlySet<number>): Array<[number, number, number]> =>
+  airspaceTag ? tilesIn(bounds, AIRSPACE_ZOOM).filter(([, x, y]) => !airspaceTiles || airspaceTiles.has(airspaceTileKey(x, y))) : [];
 const glyphUrls = (): string[] =>
   FONT_STACKS.flatMap(stack => GLYPH_RANGES.map(range => GLYPHS_URL.replace('{fontstack}', encodeURIComponent(stack)).replace('{range}', range)));
 const spriteUrls = (): string[] => SPRITE_SUFFIXES.map(suffix => `${SPRITE_URL}${suffix}`);
@@ -73,18 +79,16 @@ export interface AssetEstimateOptions {
   readonly cached?: ReadonlySet<string>;
   /** Vector tile URL template from cached TileJSON, used to match cached vector tiles. */
   readonly vectorTemplate?: string;
-  /** App origin for site and airspace URLs. */
-  readonly origin?: string;
   /** Known airspace tile keys from cached `tiles.json`. */
   readonly airspaceTiles?: ReadonlySet<number>;
 }
 
 /**
  * Incremental bytes the static assets of a pack take (vector tiles, terrain, sites, airspace,
- * fonts, and sprites), subtracting any asset already present in `options.cached`.
+ * fonts, and sprites), subtracting any asset already in `cached`.
  */
-export function estimateAssetBytes(bounds: GeographicBounds, options: AssetEstimateOptions = {}): number {
-  const { cached, vectorTemplate, origin, airspaceTiles } = options;
+export function estimateAssetBytes(bounds: GeographicBounds, site: PackSite, { cached, vectorTemplate, airspaceTiles }: AssetEstimateOptions): number {
+  const index = airspaceIndexUrl(site);
   const uncached = (url: string | null): boolean => !cached || !url || !cached.has(assetKey(url));
   let bytes = 0;
   for (const tile of vectorTiles(bounds)) {
@@ -92,15 +96,11 @@ export function estimateAssetBytes(bounds: GeographicBounds, options: AssetEstim
   }
   for (const url of terrainUrls(bounds)) if (uncached(url)) bytes += TERRAIN_TILE_BYTES;
   for (const key of siteKeys(bounds)) {
-    if (uncached(origin ? siteUrl(origin, key) : null)) bytes += SITE_TILE_BYTES;
+    if (uncached(siteUrl(site.origin, key))) bytes += SITE_TILE_BYTES;
   }
-  if (uncached(origin ? siteUrl(origin, 'index') : null)) bytes += SITE_INDEX_BYTES;
-  if (AIRSPACE_TAG) {
-    for (const tile of airspaceTileList(bounds, airspaceTiles)) {
-      if (uncached(origin ? zoneUrl(origin, tile) : null)) bytes += AIRSPACE_TILE_BYTES;
-    }
-    if (uncached(origin ? airspaceIndexUrl(origin) : null)) bytes += AIRSPACE_INDEX_BYTES;
-  }
+  if (uncached(siteUrl(site.origin, 'index'))) bytes += SITE_INDEX_BYTES;
+  for (const tile of airspaceTileList(bounds, site, airspaceTiles)) if (uncached(zoneUrl(site, tile))) bytes += AIRSPACE_TILE_BYTES;
+  if (index && uncached(index)) bytes += AIRSPACE_INDEX_BYTES;
   for (const url of glyphUrls()) if (uncached(url)) bytes += GLYPH_BYTES;
   for (const url of spriteUrls()) if (uncached(url)) bytes += SPRITE_BYTES;
   return bytes;
@@ -112,24 +112,24 @@ export interface PackAsset {
   readonly required: boolean;
 }
 
-/** The airspace tile index URL for `origin`, or null when this build carries no airspace release. */
-export const airspaceIndexUrl = (origin: string): string | null => AIRSPACE_TAG ? `${origin}/airspace/${AIRSPACE_TAG}/tiles.json` : null;
+/** The airspace tile index URL, or null when the app carries no airspace release. */
+export const airspaceIndexUrl = ({ origin, airspaceTag }: PackSite): string | null => airspaceTag ? `${origin}/airspace/${airspaceTag}/tiles.json` : null;
 
 /**
  * Every static asset a pack of `bounds` needs beside forecasts: basemap tiles from the TileJSON's
  * `vectorTemplate`, terrain, launches, airspace, and the fonts, sprite and search index every pack shares.
  * When `airspaceTiles` is given, only airspace tiles listed in `tiles.json` are included.
  */
-export function packAssets(bounds: GeographicBounds, vectorTemplate: string, origin: string, airspaceTiles?: ReadonlySet<number>): PackAsset[] {
+export function packAssets(bounds: GeographicBounds, vectorTemplate: string, site: PackSite, airspaceTiles?: ReadonlySet<number>): PackAsset[] {
   const required = (url: string) => ({ url, required: true });
   const optional = (url: string) => ({ url, required: false });
-  const index = airspaceIndexUrl(origin);
+  const index = airspaceIndexUrl(site);
   return [
     ...vectorTiles(bounds).map(tile => optional(fill(vectorTemplate, tile))),
     ...terrainUrls(bounds).map(optional),
-    ...siteKeys(bounds).map(key => required(siteUrl(origin, key))),
-    required(siteUrl(origin, 'index')),
-    ...airspaceTileList(bounds, airspaceTiles).map(tile => required(zoneUrl(origin, tile))),
+    ...siteKeys(bounds).map(key => required(siteUrl(site.origin, key))),
+    required(siteUrl(site.origin, 'index')),
+    ...airspaceTileList(bounds, site, airspaceTiles).map(tile => required(zoneUrl(site, tile))),
     ...(index ? [required(index)] : []),
     ...glyphUrls().map(optional),
     ...spriteUrls().map(required)
@@ -140,6 +140,6 @@ export function packAssets(bounds: GeographicBounds, vectorTemplate: string, ori
  * Every static URL a pack of `bounds` needs beside forecasts: basemap tiles from the TileJSON's
  * `vectorTemplate`, terrain, launches, airspace, and the fonts, sprite and search index every pack shares.
  */
-export function packAssetUrls(bounds: GeographicBounds, vectorTemplate: string, origin: string, airspaceTiles?: ReadonlySet<number>): string[] {
-  return packAssets(bounds, vectorTemplate, origin, airspaceTiles).map(asset => asset.url);
+export function packAssetUrls(bounds: GeographicBounds, vectorTemplate: string, site: PackSite, airspaceTiles?: ReadonlySet<number>): string[] {
+  return packAssets(bounds, vectorTemplate, site, airspaceTiles).map(asset => asset.url);
 }

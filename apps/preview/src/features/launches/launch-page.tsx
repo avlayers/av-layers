@@ -91,7 +91,6 @@ export interface LaunchPageProps {
   readonly now?: () => number;
 }
 
-const loadHeld = () => import('../packs/launch-offline').then(m => m.fromPack);
 const USABLE_PROBE_STATUSES = new Set(['valid', 'no-usable-lift', 'not-evaluated', 'hazard']);
 
 /** Fallback for Auto on LaunchPage when `resolveAutoBuild` finds no map-horizon model covering `validTimeMs`. */
@@ -285,6 +284,7 @@ export function LaunchPage({
   now = Date.now
 }: LaunchPageProps) {
   const api = useMemo(() => new ForecastClient({ baseUrl: apiBaseUrl, now, fetchImpl }), [apiBaseUrl, now, fetchImpl]);
+  const loadHeld = useCallback(() => import('../packs/launch-offline').then(m => m.fromPack(apiBaseUrl)), [apiBaseUrl]);
   const [{ kind: siteState, site }, setSiteLookup] = useState<SiteLookup>(loadingSite);
   const [siteAttempt, setSiteAttempt] = useState({ lookup });
   const retrySite = useCallback(() => setSiteAttempt({ lookup: null }), []);

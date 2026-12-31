@@ -4,7 +4,8 @@ import { WEATHER_CEILING_ID } from '@av/client';
 import { DEFAULT_THEME, themeOption, type MapTheme } from '../../themes/registry';
 import type { BasemapTokens } from '../../themes/theme';
 import type { ChannelView, MapChannel } from '../../channels/channel';
-import { DEM_TILE_SIZE, DEM_TILES } from './dem';
+import { DEM_TILES, GLYPHS_URL, SPRITE_URL, VECTOR_TILEJSON_URL } from '@av/packs/sources';
+import { TERRAIN_TILE_SIZE as DEM_TILE_SIZE } from '@av/client/terrain';
 import { parseSatelliteChoice, type SatelliteChoice, type SatelliteTileMode } from '../navigation/url-state';
 
 export { parseSatelliteChoice, type SatelliteChoice, type SatelliteTileMode };
@@ -12,9 +13,6 @@ export { parseSatelliteChoice, type SatelliteChoice, type SatelliteTileMode };
 /** DEM ceiling during gestures and on constrained links. */
 export const DEM_BASE_ZOOM = 15;
 const VECTOR_SOURCE_ID = 'openmaptiles';
-export const VECTOR_TILEJSON_URL = 'https://tiles.openfreemap.org/planet';
-export const GLYPHS_URL = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
-export const SPRITE_URL = 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm';
 const TERRAIN_BG_ID = 'terrain-background';
 export const TERRAIN_RELIEF_ID = 'terrain-relief';
 export const TERRAIN_BACKDROP_ID = 'terrain-backdrop';

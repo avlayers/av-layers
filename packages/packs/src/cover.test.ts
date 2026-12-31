@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { coverage, covers, uncovered } from './pack-cover';
+import { coverage, covers, uncovered } from './cover';
 
 const area = (boxes: ReturnType<typeof coverage>) => boxes.reduce((sum, [west, south, east, north]) => sum + (east - west) * (north - south), 0);
 const WORLD = 360 * (85.0511 * 2);

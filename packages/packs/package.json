@@ -1,0 +1,26 @@
+{
+  "name": "@av/packs",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./cover": "./src/cover.ts",
+    "./ids": "./src/ids.ts",
+    "./inventory": "./src/inventory.ts",
+    "./parent": "./src/parent.ts",
+    "./reply": "./src/reply.ts",
+    "./route": "./src/route.ts",
+    "./session": "./src/session.ts",
+    "./sources": "./src/sources.ts",
+    "./store": "./src/store.ts",
+    "./worker": "./src/worker.ts"
+  },
+  "dependencies": {
+    "@av/client": "workspace:*",
+    "@av/contracts": "workspace:*",
+    "@av/versions": "workspace:*",
+    "idb": "8.0.4"
+  }
+}

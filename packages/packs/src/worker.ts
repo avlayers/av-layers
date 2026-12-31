@@ -1,9 +1,9 @@
 import { latestManifestPath, legacyRoutePackUrls } from '@av/contracts/paths';
 import { expireDecisions, latestPointer, mergeDecision, rollbackDecisions, type Decisions, type Rollback } from '@av/client/rollback';
 import { retryDelayMs } from '@av/client/retry';
-import { packTileUnder } from '../features/map/dem';
-import { DEVICE_HEADER, deviceMiss } from '../platform/discovery';
-import { ASSET_CACHE, assetKey, buildCache, keptUntil, boundDecisions, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, withdrawHeld, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
+import { packTileUnder } from './sources';
+import { DEVICE_HEADER, deviceMiss } from './reply';
+import { ASSET_CACHE, assetKey, buildCache, keptUntil, boundDecisions, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, withdrawHeld, type PackBuild, type PackStore, type PointRoute } from './store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
@@ -97,7 +97,7 @@ interface HeldResponder {
 }
 
 /**
- * Answers API requests for builds held on the device (features/packs/pack-store.ts) with the
+ * Answers API requests for builds held on the device (store.ts) with the
  * bytes the API sent: map chunks joined from stored chunks, other resources from the build's
  * cache. What a held build lacks goes to the network as without a worker, and gets the API's 404
  * when the network fails. `/v1/catalog` and a model's `latest` come from the network; the stored

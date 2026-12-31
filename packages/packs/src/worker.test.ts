@@ -1,22 +1,22 @@
 import { waitFor } from '~tests/wait-for.js';
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { NO_SETTINGS } from '~tests/pack-download-fixture';
 import { ApiClient } from '@av/client';
 import { deferred } from '~tests/client-fetch';
 import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse } from '~tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest } from '~tests/forecast-fixture';
-import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
-import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
-import { createPacks } from '../features/packs/packs';
+import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from './store';
+import { createPacks } from './session';
 import { SITE_TILES } from '@av/client/site-version';
-import { DEM_TILES } from '../features/map/dem';
-import { createHeldResponder } from './held';
-import { DEVICE_HEADER, MISS_HEADER, PACK_CHANNEL } from '../platform/discovery';
+import { DEM_TILES } from './sources';
+import { createHeldResponder } from './worker';
+import { DEVICE_HEADER, MISS_HEADER, PACK_CHANNEL } from './reply';
 
 const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
 const EXPIRES = Date.now() + 3_600_000;
 const build = (patch: Partial<PackBuild> = {}): PackBuild => ({ model: 'gfs', buildId: 'build-a', cycle: '2026-12-03T12:00:00.000Z', throughMs: EXPIRES, held: true, ...patch });
-const pack = (builds: PackBuild[], id = 'pack'): Pack => ({ id, name: id, bounds: [0, 0, 1, 1], detail: [], airspaceTag: AIRSPACE_TAG, siteVersion: SITE_TILES.version, createdAt: 0, builds });
+const pack = (builds: PackBuild[], id = 'pack'): Pack => ({ id, name: id, bounds: [0, 0, 1, 1], detail: [], airspaceTag: '', siteVersion: SITE_TILES.version, createdAt: 0, builds });
 /** Chunk `tile` of 64 bytes, each byte the tile number. */
 const chunk = (tile: number) => new Uint8Array(64).fill(tile);
 
@@ -346,24 +346,24 @@ it('keeps both runs masked on a failed second write and reconciles an older retr
 it('clears downloaded status in open and reopened pack lists without a sync', async () => {
   const channel = new BroadcastChannel(PACK_CHANNEL), caches = cacheStorage() as CacheStorage;
   const estimate = deferred<StorageEstimate>();
-  const open = () => createPacks({ api: API, origin: 'https://app.test', caches, fetch: offline, storage: { estimate: () => estimate.promise } });
+  const open = () => createPacks({ api: API, origin: 'https://app.test', airspaceTag: '', settings: NO_SETTINGS, caches, fetch: offline, storage: { estimate: () => estimate.promise } });
   const held = createHeldResponder({ store: async () => db, caches, channel, fetch: async () => Response.json({ pointer, manifest: replacement }) });
   let packs = open();
   const whole = () => {
-    const [area] = packs.state.value.packs;
-    return area && packWhole(area, Date.now());
+    const [area] = packs.state().packs;
+    return area && packWhole(area, '', Date.now());
   };
   try {
     await waitFor(() => expect(whole()).toBe(true));
     await get(held, latestUrl);
     await waitFor(() => expect(whole()).toBe(false));
     estimate.resolve({ usage: 10 });
-    await waitFor(() => expect(packs.state.value.usage).toBe(10));
+    await waitFor(() => expect(packs.state().usage).toBe(10));
     expect(whole()).toBe(false);
     packs.dispose();
     packs = open();
     await waitFor(() => expect(whole()).toBe(false));
-    expect(packs.state.value.packs).toMatchObject([{ id: 'pack', builds: [] }]);
+    expect(packs.state().packs).toMatchObject([{ id: 'pack', builds: [] }]);
   } finally { channel.close(); packs.dispose(); }
 });
 
@@ -654,10 +654,10 @@ it('checks and covers an area only once it holds the run the device serves', () 
   const older = [pack([build()], 'one'), pack([build()], 'two')], framed = { ...pack([newer], 'three'), whole: true };
   const served = servedBuilds([...older, framed], now);
   expect(served.get('gfs')).toBe('build-a');
-  expect([packWhole(framed, now), packWhole(framed, now, served)]).toEqual([true, false]);
+  expect([packWhole(framed, '', now), packWhole(framed, '', now, served)]).toEqual([true, false]);
   expect(packCoverage(framed, served, now)).toBeNull();
   expect(packCoverage(framed, served, now, 'gfs')).toBeNull();
-  expect(older.map(item => packWhole(item, now, served))).toEqual([true, true]);
+  expect(older.map(item => packWhole(item, '', now, served))).toEqual([true, true]);
   expect(packCoverage(older[0]!, served, now)).toEqual(older[0]!.bounds);
   expect(packCoverage(older[0]!, served, now, 'gfs')).toEqual(older[0]!.bounds);
   // A move keeps the box the stored run fills, until the new area holds the served run.
@@ -693,10 +693,10 @@ it('checks and covers an area only once it holds the run the device serves', () 
   expect(packCoverage(mixed, multiServed, now)).toBeNull();
   // A refresh that reached one area first leaves it checked: it keeps the served run beside the new one.
   const refreshed = pack([build(), newer], 'one');
-  expect(packWhole(refreshed, now, servedBuilds([refreshed, older[1]!, framed], now))).toBe(true);
+  expect(packWhole(refreshed, '', now, servedBuilds([refreshed, older[1]!, framed], now))).toBe(true);
   // Once every area holds the newer run, the framed one is checked too.
   const caught = [pack([build(), newer], 'one'), pack([build(), newer], 'two')];
-  expect(packWhole(framed, now, servedBuilds([...caught, framed], now))).toBe(true);
+  expect(packWhole(framed, '', now, servedBuilds([...caught, framed], now))).toBe(true);
 });
 
 it('replaces a run corrected within its cycle, and keeps one run beside the served one in a pack that ran ahead', async () => {

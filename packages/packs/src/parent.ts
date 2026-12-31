@@ -2,9 +2,8 @@ import { withinGeographicBounds } from '@av/contracts/geometry';
 import { latestManifestPath } from '@av/contracts/paths';
 import { ForecastClient, hasNativeProfiles, type GeoPoint, type PinnedBuild } from '@av/client';
 import { projectClientManifest } from '@av/contracts/manifest-client';
-import { apiBaseUrl } from '../../app/services';
 import { parentLayers, parentReading, type ParentReading } from '@av/client/route/parent';
-import { buildCache, deviceDecisions, hasPoint, heldBuilds, keptUntil, readPacks, readPoint, withPackStore, type RouteDays } from './pack-store';
+import { buildCache, deviceDecisions, hasPoint, heldBuilds, keptUntil, readPacks, readPoint, withPackStore, type RouteDays } from './store';
 
 export const readWithdrawals = () => withPackStore(deviceDecisions);
 
@@ -40,14 +39,14 @@ export async function heldRouteHorizon(
   });
 }
 
-/** Read exact records only from the parent's served pack. Keep misses unknown and never fall through to the network. */
-export async function fromPack(child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], readings: ParentReading[], signal: AbortSignal) {
+/** Read exact records of `api` only from the parent's served pack. Keep misses unknown and never fall through to the network. */
+export const fromPack = (api: string) => async (child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], readings: ParentReading[], signal: AbortSignal) => {
   const model = child.manifest.source?.forcingModel;
   if (typeof model !== 'string' || !globalThis.indexedDB || !globalThis.caches || signal.aborted) return readings;
   return withPackStore(async db => {
     const run = (await heldBuilds(db)).latest.get(model);
     if (!run?.held) return readings;
-    const baseUrl = apiBaseUrl.replace(/\/+$/, '');
+    const baseUrl = api.replace(/\/+$/, '');
     const cache = await caches.open(buildCache(run.buildId));
     const latest = await cache.match(`${baseUrl}${latestManifestPath(model)}`);
     if (!latest?.ok || signal.aborted) return readings;
@@ -58,7 +57,7 @@ export async function fromPack(child: PinnedBuild, locations: readonly (GeoPoint
     const route = hasNativeProfiles(build) ? 'profile' : 'sample';
     const layers = parentLayers.filter(layer => manifest.layers.includes(layer));
     const frames = new Map(manifest.frames.map(f => [Date.parse(f.validTime), f.id]));
-    const api = new ForecastClient({ baseUrl, fetchImpl: async input => {
+    const client = new ForecastClient({ baseUrl, fetchImpl: async input => {
       const q = new URL(String(input)).searchParams;
       const body = await readPoint(db, run.buildId, route, { lat: Number(q.get('lat')), lon: Number(q.get('lon')) }, [q.get('frame')!], layers);
       return new Response(body, { status: body ? 200 : 404, headers: { 'content-type': 'application/json' } });
@@ -68,10 +67,10 @@ export async function fromPack(child: PinnedBuild, locations: readonly (GeoPoint
       const reading = readings[index], frame = frames.get(validMs);
       if (!reading || reading.assessment || !frame || validMs > run.throughMs) continue;
       if (!await hasPoint(db, run.buildId, { lat, lon })) continue;
-      const sample = await api[route](build, { lat, lon, frames: [frame], layers, signal, priority: 'background' }).catch(() => null);
+      const sample = await client[route](build, { lat, lon, frames: [frame], layers, signal, priority: 'background' }).catch(() => null);
       const hit = sample?.frames[0];
       if (hit && !signal.aborted) readings[index] = parentReading(reading, build, hit);
     }
     return readings;
   });
-}
+};

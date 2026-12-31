@@ -1,8 +1,9 @@
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createPacks } from './packs';
-import { inventory, nearestHeld } from './point-inventory';
-import { markPoint, openPackStore, writePoint, type Pack } from './pack-store';
+import { NO_SETTINGS } from '~tests/pack-download-fixture';
+import { createPacks } from './session';
+import { inventory, nearestHeld } from './inventory';
+import { markPoint, openPackStore, writePoint, type Pack } from './store';
 
 const here = { lat: 0, lon: 179.99 }, near = { lat: 0, lon: -179.99 }, far = { lat: 0, lon: 179.9 };
 const run = { model: 'gfs', buildId: 'held', cycle: '2026-12-16T12:00:00Z', held: true, throughMs: 3_600_000 };
@@ -19,16 +20,16 @@ it('keeps additions on refresh, deduplicates five-decimal keys and preserves the
     keys: async () => []
   } as unknown as CacheStorage;
   const fetch = vi.fn(async () => { throw new Error('unexpected'); });
-  const packs = createPacks({ caches, api: 'https://api.test', origin: 'https://test', now: () => 0,
+  const packs = createPacks({ caches, api: 'https://api.test', origin: 'https://test', airspaceTag: '', settings: NO_SETTINGS, now: () => 0,
     storage: { estimate: async () => ({ usage: 100, quota: 100 }) }, fetch });
   try {
     await packs.retitle({ launches: [], recent: [], route: null });
-    expect(packs.state.value.packs[0]?.points).toEqual([here]);
+    expect(packs.state().packs[0]?.points).toEqual([here]);
     await packs.addPoint(area.id, { ...here, lon: here.lon + 0.000001 });
     await packs.addPoint(area.id, { lat: 0, lon: 0 });
-    expect(packs.state.value.failed).toBeNull();
+    expect(packs.state().failed).toBeNull();
     await packs.addPoint(area.id, near, '0,179.99');
-    expect(packs.state.value.failed).toBe('full');
+    expect(packs.state().failed).toBe('full');
     expect((await db.get('packs', area.id))?.added).toEqual([here]);
     expect(fetch).not.toHaveBeenCalled();
   } finally { packs.dispose(); db.close(); }

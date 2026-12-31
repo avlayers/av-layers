@@ -76,6 +76,8 @@ patched `minimatch` override.
   commit before shutdown. On `{"off": true}` it deletes packs, clears caches
   and IndexedDB, then unregisters. The page checks before downloads and refreshes.
   A broken worker can be replaced by deploying an unregistering `sw.js`.
+- [`@av/packs`](../../packages/packs/README.md) holds the storage, the downloads and the
+  answers for held runs. The app owns the shell, the registration and the controls.
 - Only the worker, the packs, and v2's registration and data deletion may access
   `caches`, `indexedDB` or `navigator.serviceWorker` (enforced by `pnpm lint`).
 

@@ -1,9 +1,9 @@
 /// <reference lib="webworker" />
 // The app's service worker: it serves the precached shell and the forecast builds packs hold (docs/decisions/0006-service-worker.md).
 import { SHELL_CACHE } from '../features/packs/pack-shell';
-import { clearPackStore, openPackStore, PACK_DATABASE, type PackStore } from '../features/packs/pack-store';
-import { PACK_CHANNEL } from '../platform/discovery';
-import { createHeldResponder, decodedResponse, readText } from './held';
+import { clearPackStore, openPackStore, PACK_DATABASE, type PackStore } from '@av/packs/store';
+import { PACK_CHANNEL } from '@av/packs/reply';
+import { createHeldResponder, decodedResponse, readText } from '@av/packs/worker';
 
 declare const self: ServiceWorkerGlobalScope & {
   __SHELL_PAGES: Array<{ url: string; revision: string }>;

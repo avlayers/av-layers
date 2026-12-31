@@ -1,7 +1,7 @@
 /** The service worker of v1 also answers v2. Its answers from the phone do not count as a connection. */
 import { expect, it, vi } from 'vitest';
 import { connectNetwork, isNoResponse } from '../../../../packages/feed/src/live/network.ts';
-import { DEVICE_HEADER, deviceMiss } from '../../../preview/src/platform/discovery';
+import { DEVICE_HEADER, deviceMiss } from '@av/packs/reply';
 
 const API = 'https://api.test';
 const TILE = `${API}/v1/models/gfs/runs/b/data/f001/wind/3`;

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { groundAlong, groundEnvelope, groundPixels, releaseGround } from './route-ground';
 import { cumulativeM, pointAlong } from '@av/client/route/model';
-import { DEM_PACK_ZOOM } from '../map/dem';
+import { DEM_PACK_ZOOM } from '@av/packs/sources';
 
 /** Terrarium tiles flat at `fallbackM` except the pixels `spikes` names (`z/x/y px py` → m). */
 function stubDecoder(spikes: Record<string, number>, fallbackM = 100, width = 512, height = 512, alpha = 255, alphaAt: 'last' | 'first' = 'last') {

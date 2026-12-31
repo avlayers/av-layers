@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { DEM_PACK_ZOOM, DEM_TILE_SIZE as TILE } from '../map/dem';
+import { DEM_PACK_ZOOM } from '@av/packs/sources';
+import { TERRAIN_TILE_SIZE as TILE } from '@av/client/terrain';
 import { distanceM } from '../map/mercator';
 import { loadTerrain, maxRadiusM } from './glide-terrain';
 

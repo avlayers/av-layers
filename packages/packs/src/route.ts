@@ -1,12 +1,11 @@
 import { HOUR_MS } from '@av/contracts/time';
-import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
+import { prepareGridGeometry, type Grid, lonNear } from '@av/contracts/geometry';
 import type { projectClientManifest } from '@av/contracts/manifest-client';
 import { legacyRoutePackUrls, routePackPath } from '@av/contracts/paths';
 import { renderedFrames } from '@av/contracts/publication';
 import { MAX_ROUTE_PACK_BYTES, routePackHeader, routePackMatches, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackNativeCells, routePackSurface, splitRoutePacks } from '@av/contracts/route-pack';
 import { readBoundedBody, readProblem, selectHostFrame } from '@av/client';
-import { lonNear } from '../map/mercator';
-import { deflateRaw, keptUntil, quota, type Pack, type PackBuild, type RouteDays } from './pack-store';
+import { deflateRaw, keptUntil, quota, type Pack, type PackBuild, type RouteDays } from './store';
 
 /**
  * The most route packs and compressed stored bytes one run holds (covering every 150 km box across

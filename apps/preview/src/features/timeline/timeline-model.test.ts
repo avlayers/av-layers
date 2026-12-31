@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { selectHostFrame } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { committedFrame, frameIndexFor } from './timeline-model';
@@ -17,6 +18,11 @@ describe('frameIndexFor', () => {
   it('chooses the nearest requested time', () => {
     expect(frameIndexFor(frames, '2026-01-01T13:00:00.000Z', 0)).toBe(1);
     expect(frameIndexFor(frames, '2026-01-01T14:00:00.000Z', 0)).toBe(2);
+  });
+
+  it.each([-1, 0, 4.5, 24])('opens %s h into a run on the frame an offline pack stores for that hour', hours => {
+    const frames = renderedFrames(fixtureBuild().manifest), now = Date.parse(frames[0]!.validTime) + hours * 3_600_000;
+    expect(frames[frameIndexFor(frames, null, now)]).toBe(selectHostFrame(frames, now));
   });
 
   it('falls back to the latest frame at or before now', () => {

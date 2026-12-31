@@ -4,15 +4,15 @@ import { signal } from '@preact/signals';
 import { Window } from 'happy-dom';
 import type { ModelId } from '@av/contracts/publication';
 import type { PackState } from '../../app/pack-wiring';
-import { fallbackCycle, hasRoom, heldBoxes, RowState, scrim, shade, StorageStatus, through } from './pack-panel';
+import { agoText, fallbackCycle, hasRoom, heldBoxes, RowState, scrim, shade, StorageStatus, through } from './pack-panel';
 import { KEEP_TEXT, keepNoted, keepToasted } from './ios-keep';
 import { KeepNote } from './keep-note';
 import { packFetch } from './browser-packs';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '@av/client/site-version';
-import * as packStore from './pack-store';
-import { packAge, servedBuilds, type Pack, type PackBuild } from './pack-store';
-import type { Packs } from './packs';
+import * as packStore from '@av/packs/store';
+import { servedBuilds, type Pack, type PackBuild } from '@av/packs/store';
+import type { Packs, PacksState } from '@av/packs/session';
 
 it('waits for foreground reads to drain and lets cancellation interrupt that wait', async () => {
   vi.useFakeTimers();
@@ -201,10 +201,17 @@ describe('shade and scrim alignment with served run (#699)', () => {
   });
 });
 
+it.each([
+  [20_000, 'just now'], [60_000, '1 min ago'], [59 * 60_000 + 59_000, '59 min ago'], [3_600_000, '1 h ago'], [47 * 3_600_000, '47 h ago'],
+  [48 * 3_600_000, '2 d ago'], [216 * 3_600_000, '9 d ago'], [-5_000, 'just now']
+])('says an age of %s ms as %s', (ms, text) => {
+  expect(agoText(0, ms)).toBe(text);
+});
+
 describe('RowState', () => {
   const initial = Date.parse('2026-12-03T12:00:00.000Z');
   const sixHoursLater = initial + 6 * 3_600_000;
-  const makeState = (packs: readonly Pack[]): Packs['state']['value'] => ({
+  const makeState = (packs: readonly Pack[]): PacksState => ({
     packs,
     active: null,
     pass: null,
@@ -215,7 +222,7 @@ describe('RowState', () => {
     persisted: null
   });
 
-  it('marks a retained row and shows the age packAge gives it; a fresh row carries no mark', () => {
+  it('marks a retained row and shows its age; a fresh row carries no mark', () => {
     const run = { model: 'gfs', buildId: 'gfs-12z', cycle: '2026-12-03T12:00:00.000Z', throughMs: sixHoursLater + 72 * 3_600_000, held: true, heldAt: initial } as const;
     const pack = (retained: boolean): Pack => ({
       id: 'alps', name: 'Alps', bounds: [6, 45, 7, 46], detail: [], createdAt: initial, whole: true, map: true, syncedAt: initial, checkedAt: sixHoursLater,
@@ -223,7 +230,7 @@ describe('RowState', () => {
     });
     const row = (value: Pack) => renderToString(<RowState pack={value} state={makeState([value])} status="whole" now={sixHoursLater} onRetry={() => {}} />);
     expect(row(pack(true))).toContain('data-retained');
-    expect(row(pack(true))).toContain(packAge(pack(true), sixHoursLater)!);
+    expect(row(pack(true))).toContain('6 h ago');
     expect(row(pack(false))).not.toContain('data-retained');
   });
 });
@@ -264,7 +271,7 @@ describe('space check and persistence reporting', () => {
 describe('createPackSession expiry and resume refresh (#706)', () => {
   afterEach(() => {
     vi.useRealTimers();
-    vi.doUnmock('./packs');
+    vi.doUnmock('@av/packs/session');
     vi.resetModules();
   });
 
@@ -339,7 +346,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     vi.stubGlobal('caches', {});
     vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }));
 
-    const packsState = signal<Packs['state']['value']>({
+    const packsState = signal<PacksState>({
       packs: options.packs,
       active: null,
       pass: null,
@@ -353,10 +360,11 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     const estimate = vi.fn<Packs['estimate']>(async () => ({ map: 0, weather: 0, headroom: 0, points: [], builds: [] }));
     const dispose = vi.fn();
 
-    vi.doMock('./packs', () => ({
+    vi.doMock('@av/packs/session', () => ({
       followsSaved: (pack: Pick<Pack, 'id'>) => pack.id === 'route' || pack.id.startsWith('site:'),
       createPacks: (): Packs => ({
-        state: packsState,
+        state: () => packsState.value,
+        subscribe: listener => { packsState.subscribe(listener); },
         pointSize: vi.fn(async () => 100),
         addPoint: vi.fn(async () => {}),
         estimate,
@@ -995,7 +1003,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       heldAt: t0 - i * 1_000
     }], t0 - i * 1_000));
     const env = await mountSession({ now: t0, packs, online: true, model: 'gfs' });
-    const storeMod = await import('./pack-store');
+    const storeMod = await import('@av/packs/store');
     const spy = vi.spyOn(storeMod, 'servedBuilds');
     try {
       const session = env.panelMod.createPackSession({

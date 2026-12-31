@@ -1,5 +1,5 @@
 // Live size measurement of an offline pack against an API deployment:
-// map-data tiles (wire gzip, per-chunk deflate-raw IDB bytes, pack-estimate comparison, series plane-order probe),
+// map-data tiles (wire gzip, per-chunk deflate-raw IDB bytes, estimate comparison, series plane-order probe),
 // route packs (raw vs deflate-raw and overflow under the historical pack limit),
 // /profile + /sample point JSON bytes per frame, xc/0/0/0 + xc/5/{x}/{y} tiles, and launches/8/{x}/{y} tiles.
 //
@@ -286,7 +286,7 @@ async function measureSeries(root: string, frames: readonly { id: string }[], sp
   };
 }
 
-/** Per-chunk deflate-raw byte total matching `writeFrame` in `pack-store.ts`. */
+/** Per-chunk deflate-raw byte total matching `writeFrame` in `packages/packs/src/store.ts`. */
 function deflateChunks(span: Uint8Array, tileBytes: number): number {
   let total = 0;
   for (let offset = 0; offset < span.byteLength; offset += tileBytes) {

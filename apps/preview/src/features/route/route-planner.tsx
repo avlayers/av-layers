@@ -756,7 +756,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       mark('profile');
       if (lost.size && (!online.peek() || build.fromDevice)) {
         const endMs = Math.max(departure, ...read.samples.map(s => Number.isFinite(s.etaMs) ? s.etaMs : 0));
-        const d = await import('../packs/held-parent').then(m => m.heldRouteHorizon(build.manifest.buildId, p, departure, endMs)).catch(() => null);
+        const d = await import('@av/packs/parent').then(m => m.heldRouteHorizon(build.manifest.buildId, p, departure, endMs)).catch(() => null);
         if (!signal.aborted && d !== null) offlineRouteDays.value = d;
       }
       if (build.manifest.source?.forcingModel) await readWarnings(made, build, signal);
@@ -789,7 +789,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       void readWarnings(made, build, signal)
         .catch(retry)
         .finally(() => { if (!signal.aborted) loading.value = false; });
-    }, (...held) => import('../packs/held-parent').then(m => m.fromPack(...held)), retry);
+    }, (...held) => import('@av/packs/parent').then(m => m.fromPack(apiBaseUrl)(...held)), retry);
     show(parent);
   }
 

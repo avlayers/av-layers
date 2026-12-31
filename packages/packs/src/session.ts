@@ -1,24 +1,21 @@
-import { signal, type ReadonlySignal } from '@preact/signals';
-import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
-import { airspaceIndexUrl, estimateAssetBytes, type AssetEstimateOptions } from './pack-assets';
-import { readStored, writeStored } from '../../platform/storage';
-import { flagPacks } from './pack-shell';
-import { launchPack, ROUTE_PACK, routePackBounds } from './pack-ids';
-import { downloadPoints } from './pack-points';
-import { heldFrames, MAX_EXTRA_POINTS, servedRuns } from './point-inventory';
-import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './pack-download';
-import { createEstimator, POINT_FRAME_BYTES } from './pack-estimate';
-import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, storageFull, packBasemap, packHeld, packWhole, pointKey, readPacks, servedBuilds, sweepPackStore, type Pack, type PackBuild, type PackPoint, type PackStore, type RouteDays } from './pack-store';
-import { PACK_CHANNEL } from '../../platform/discovery';
-import { VECTOR_TILEJSON_URL } from '../map/basemap';
-import { lonNear } from '../map/mercator';
+import { lonNear, withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
+import { airspaceIndexUrl, estimateAssetBytes, type AssetEstimateOptions } from './assets';
+import { launchPack, ROUTE_PACK, routePackBounds } from './ids';
+import { downloadPoints } from './points';
+import { heldFrames, MAX_EXTRA_POINTS, servedRuns } from './inventory';
+import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './download';
+import { createEstimator, POINT_FRAME_BYTES } from './estimate';
+import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, storageFull, packBasemap, packHeld, packWhole, pointKey, readPacks, servedBuilds, sweepPackStore, type Pack, type PackBuild, type PackPoint, type PackStore, type RouteDays } from './store';
+import { PACK_CHANNEL } from './reply';
+import { VECTOR_TILEJSON_URL } from './sources';
+import { PACKS_KEY } from '@av/versions';
 
 /** How often the stored bytes are measured while a download runs, and how often its progress is redrawn. */
 const USAGE_MS = 2_000, PROGRESS_MS = 100;
 /** One tab downloads at a time. */
 const LOCK = 'av-packs';
 
-interface PacksState {
+export interface PacksState {
   readonly packs: readonly Pack[];
   /** The pack downloading now, and how far along it is; `total` is 0 until its plan is read. */
   readonly active: { readonly id: string; readonly done: number; readonly total: number } | null;
@@ -60,7 +57,7 @@ export interface SavedPlaces {
 
 /** Half the side of a saved launch's pack, and of the area inside it that holds full wind detail, in degrees of latitude. */
 const LAUNCH_HALF = 0.25, DETAIL_HALF = 0.06;
-/** Saved launches that get a pack, the last saved first: eight launch packs stay near the basemap host's limit for one download (pack-assets.ts). */
+/** Saved launches that get a pack, the last saved first: eight launch packs stay near the basemap host's limit for one download (assets.ts). */
 const MAX_LAUNCH_PACKS = 8;
 /** At most this many unique route turnpoints join a route pack's point forecasts, so long routes stay within storage quota. */
 const MAX_ROUTE_POINTS = 12;
@@ -124,7 +121,9 @@ function routePoints(line: PackPoint[]): PackPoint[] {
 }
 
 export interface Packs {
-  readonly state: ReadonlySignal<PacksState>;
+  state(): PacksState;
+  /** Calls `listener` with every new state. */
+  subscribe(listener: (state: PacksState) => void): void;
   /** Incremental bytes a download takes: uncached map assets, uncached forecasts, and overlapping-run headroom. */
   estimate(area: GeographicBounds | (Pick<Pack, 'bounds'> & Partial<Pick<Pack, 'detail' | 'line' | 'points'>>), signal: AbortSignal, saved?: SavedPlaces): Promise<PackEstimate>;
   /** Records and downloads only the area the pilot picked. */
@@ -148,9 +147,11 @@ export interface Packs {
   dispose(): void;
 }
 
-type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' | 'now'> & {
+type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'airspaceTag' | 'fetch' | 'caches' | 'now'> & {
   readonly store?: () => Promise<PackStore>;
   readonly locks?: Pick<LockManager, 'request'>;
+  /** Small values kept across reloads: which areas the pilot paused, and `PACKS_KEY` while the device holds a pack. */
+  readonly settings: { read(key: string): string | null; write(key: string, value: string | null): void };
   readonly storage?: Partial<Pick<StorageManager, 'estimate' | 'persist' | 'persisted'>>;
   /** Keeps the screen on while a download the pilot started runs; resolves to its release. */
   readonly awake?: () => Promise<() => void>;
@@ -160,10 +161,12 @@ type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' 
   readonly off?: () => Promise<boolean>;
 };
 
+const PAUSED_KEY = 'av.packs.paused';
+
 /** The device's packs: the list, and the one download that runs at a time. */
 export function createPacks(env: Environment): Packs {
   const base = baseSession(env, room);
-  const { state, open, paused, persist, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, channel, activeAbort, enqueue } = base;
+  const { state, subscribe, open, paused, persist, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, channel, activeAbort, enqueue } = base;
   let measured = 0, wanted: SavedPlan | undefined;
   const broadcast = () => { try { channel?.postMessage('changed'); } catch {} };
   /** Bytes stored, the browser's limit, and persistence status; Safari before 17 has no estimate. */
@@ -173,7 +176,7 @@ export function createPacks(env: Environment): Packs {
       env.storage?.persisted ? env.storage.persisted().then(Boolean, () => null) : null
     ]);
     measured = (env.now ?? Date.now)();
-    return { usage, quota, persisted: persisted ?? state.peek().persisted };
+    return { usage, quota, persisted: persisted ?? state().persisted };
   }
 
   async function follow(db: PackStore, saved: SavedPlan, download = false) {
@@ -194,11 +197,11 @@ export function createPacks(env: Environment): Packs {
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
     await list();
     if (signal.aborted) return;
-    const ids = state.peek().packs.map(pack => pack.id).filter(id => (only ? only === id : !saved?.reserve.has(id)) && (explicit || !paused.has(id)));
+    const ids = state().packs.map(pack => pack.id).filter(id => (only ? only === id : !saved?.reserve.has(id)) && (explicit || !paused.has(id)));
     targets.clear();
     for (const id of ids) targets.add(id);
     for (const [index, id] of ids.entries()) {
-      if (signal.aborted || state.value.failed === 'full') break;
+      if (signal.aborted || state().failed === 'full') break;
       if (wanted !== saved && wanted?.dropped(id)) continue;
       patch({ pass: { index, count: ids.length } });
       await syncOne(db, id, signal, syncPack, at => {
@@ -213,7 +216,7 @@ export function createPacks(env: Environment): Packs {
   // Stop the removed pack now. Serialize the sweep behind any surviving downloads.
   function schedule(saved: SavedPlan, apply: (target: SavedPlan) => Promise<void>) {
     wanted = saved;
-    const active = state.peek().active;
+    const active = state().active;
     if (active && saved.dropped(active.id)) activeAbort();
     return enqueue(() => apply(wanted ?? saved));
   }
@@ -236,12 +239,12 @@ export function createPacks(env: Environment): Packs {
   /** Local asset cache state used for deduping static asset estimates without network calls. */
   async function cachedAssets(): Promise<AssetEstimateOptions> {
     const names = await env.caches.keys().catch(() => [] as string[]);
-    if (!names.includes(ASSET_CACHE)) return { origin: env.origin };
+    if (!names.includes(ASSET_CACHE)) return {};
     const cache = await env.caches.open(ASSET_CACHE);
     const keys = await cache.keys();
     const cached = new Set(keys.map(({ url }) => assetKey(url)));
     const tileJson = await (await cache.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[] } | undefined;
-    const indexUrl = airspaceIndexUrl(env.origin);
+    const indexUrl = airspaceIndexUrl(env);
     const airspaceRaw = indexUrl ? await (await cache.match(assetKey(indexUrl)))?.json().catch(() => undefined) : undefined;
     const airspaceTiles = Array.isArray(airspaceRaw) && airspaceRaw.every(item => typeof item === 'number' && Number.isInteger(item))
       ? new Set<number>(airspaceRaw)
@@ -249,12 +252,11 @@ export function createPacks(env: Environment): Packs {
     return {
       cached,
       vectorTemplate: tileJson?.tiles?.[0],
-      origin: env.origin,
       ...(airspaceTiles ? { airspaceTiles } : {})
     };
   }
   async function pointSize(pack: Pack, point: PackPoint): Promise<number | null> {
-    const db = await open(), runs = servedRuns(pack, state.peek().packs, (env.now ?? Date.now)());
+    const db = await open(), runs = servedRuns(pack, state().packs, (env.now ?? Date.now)());
     if (!runs.length) return null;
     let bytes = 0;
     for (const run of runs) {
@@ -268,6 +270,7 @@ export function createPacks(env: Environment): Packs {
 
   return {
     state,
+    subscribe,
     cancel: base.cancel,
     remove: base.remove,
     dispose: base.dispose,
@@ -279,14 +282,14 @@ export function createPacks(env: Environment): Packs {
     pointSize,
     add(area, saved) {
       const id = area.id ?? crypto.randomUUID();
-      return transfer(true, id, saved && savedPlan(saved), { ...area, id });
+      return transfer(true, id, saved && savedPlan(saved, env.airspaceTag), { ...area, id });
     },
     sync(saved, explicit = false, only) {
       if (saved) base.cancel(true);
-      return transfer(explicit, only, saved && savedPlan(saved));
+      return transfer(explicit, only, saved && savedPlan(saved, env.airspaceTag));
     },
     retitle(next) {
-      return schedule(savedPlan(next), async target => {
+      return schedule(savedPlan(next, env.airspaceTag), async target => {
         const db = await open(), deps = { ...env, store: db };
         const apply = async (sweep: boolean) => {
           const { changed, removed } = await follow(db, target);
@@ -302,7 +305,7 @@ export function createPacks(env: Environment): Packs {
       });
     },
     progress() {
-      const { active, pass } = state.value, part = active?.total ? active.done / active.total : 0;
+      const { active, pass } = state(), part = active?.total ? active.done / active.total : 0;
       return !active ? null : pass ? (pass.index + part) / Math.max(1, pass.count) : part;
     },
     addPoint(id, point, replace) {
@@ -317,7 +320,7 @@ export function createPacks(env: Environment): Packs {
         const { usage, quota } = await room(), bytes = await pointSize(pack, point).catch(() => null);
         if (bytes === null) { patch({ failed: 'network' }); return; }
         if (quota !== null && usage !== null && bytes >= quota - usage) { patch({ failed: 'full' }); return; }
-        const runs = servedRuns(pack, state.peek().packs, (env.now ?? Date.now)());
+        const runs = servedRuns(pack, state().packs, (env.now ?? Date.now)());
         if (!runs.length) return;
         const total = runs.length;
         let done = 0;
@@ -351,7 +354,7 @@ export function createPacks(env: Environment): Packs {
         }, signal)
       ]);
       return {
-        map: estimateAssetBytes(target.bounds, assetOptions),
+        map: estimateAssetBytes(target.bounds, env, assetOptions),
         weather: forecast.weather,
         headroom: forecast.headroom,
         points,
@@ -363,10 +366,11 @@ export function createPacks(env: Environment): Packs {
 }
 
 /** Standalone pages download one named launch and need no map-area estimator or saved-place reconciliation. */
-export function createLaunchPacks(env: Environment): Pick<Packs, 'state' | 'launch' | 'cancel' | 'remove' | 'dispose'> {
-  const { state, open, paused, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, cancel, remove, dispose } = baseSession(env);
+export function createLaunchPacks(env: Environment): Pick<Packs, 'state' | 'subscribe' | 'launch' | 'cancel' | 'remove' | 'dispose'> {
+  const { state, subscribe, open, paused, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, cancel, remove, dispose } = baseSession(env);
   return {
     state,
+    subscribe,
     launch(detail, explicit) {
       const { site } = detail, id = launchPack(site);
       if (!inRange(site) || (!explicit && paused.has(id))) return Promise.resolve();
@@ -383,7 +387,7 @@ export function createLaunchPacks(env: Environment): Pick<Packs, 'state' | 'laun
         await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
         await list();
         if (signal.aborted) return;
-        if (state.peek().packs.some(pack => pack.id === id) && (explicit || !paused.has(id))) {
+        if (state().packs.some(pack => pack.id === id) && (explicit || !paused.has(id))) {
           await syncOne(db, id, signal, syncLaunchPack);
           targets.delete(id);
         }
@@ -397,7 +401,7 @@ export function createLaunchPacks(env: Environment): Pick<Packs, 'state' | 'laun
 }
 
 /** Makes the stored packs follow `saved`, in one transaction: adds and moves the packs of saved launches and the route, drops those no longer saved, and lists each pack's launches. */
-function savedPlan(saved: SavedPlaces) {
+function savedPlan(saved: SavedPlaces, airspaceTag: string) {
   const ranked = saved.launches.filter(inRange);
   const wanted = new Map(savedPacks(ranked, saved.route).map(pack => [pack.id, pack]));
   const older = ranked.slice(MAX_LAUNCH_PACKS).map(launchPack);
@@ -407,7 +411,7 @@ function savedPlan(saved: SavedPlaces) {
     if (!older.length) return [];
     const active = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id));
     const served = servedBuilds(active, now);
-    const ready = active.filter(pack => wanted.has(pack.id) && pack.id !== ROUTE_PACK && packWhole(pack, now, served));
+    const ready = active.filter(pack => wanted.has(pack.id) && pack.id !== ROUTE_PACK && packWhole(pack, airspaceTag, now, served));
     // A missing terrain tile does not cost the displaced launch its live point forecast.
     const held = new Map(stored.filter(pack => packHeld(
       pack.map === false && packBasemap(pack) ? { ...pack, whole: true } : pack, now
@@ -463,20 +467,22 @@ type SavedPlan = ReturnType<typeof savedPlan>;
 type StorageUsage = Pick<PacksState, 'usage' | 'quota' | 'persisted'>;
 
 function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
-  const state = signal<PacksState>({ packs: [], active: null, pass: null, busy: false, failed: null, usage: null, quota: null, persisted: null });
+  let current: PacksState = { packs: [], active: null, pass: null, busy: false, failed: null, usage: null, quota: null, persisted: null };
+  const listeners: ((state: PacksState) => void)[] = [], state = () => current;
+  const subscribe = (listener: (state: PacksState) => void) => { listeners.push(listener); };
   const jobs = new Map<AbortController, { explicit: boolean; targets: Set<string> }>();
-  const paused = new Set(readStored('av.packs.paused')?.split('|').filter(Boolean));
-  const persist = () => writeStored('av.packs.paused', [...paused].join('|') || null);
-  const patch = (next: Partial<PacksState>) => { state.value = { ...state.value, ...next }; };
-  let store: Promise<PackStore> | undefined, current: AbortController | null = null, queue: Promise<void> = Promise.resolve();
+  const paused = new Set(env.settings.read(PAUSED_KEY)?.split('|').filter(Boolean));
+  const persist = () => env.settings.write(PAUSED_KEY, [...paused].join('|') || null);
+  const patch = (next: Partial<PacksState>) => { current = { ...current, ...next }; for (const listener of listeners) listener(current); };
+  let store: Promise<PackStore> | undefined, running: AbortController | null = null, queue: Promise<void> = Promise.resolve();
   const open = () => store ??= env.store ? env.store() : openPackStore(() => { store = undefined; });
-  /** Registers or removes the worker; a failure leaves the packs stored and no area checked (pack-panel.tsx). */
+  /** Registers or removes the worker; a failure leaves the packs stored and no area checked. */
   const worker = (wanted: boolean): Promise<void> => env.worker?.(wanted).catch((error: unknown) => { console.error('Service worker registration failed', error); }) ?? Promise.resolve();
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(PACK_CHANNEL) : null;
 
   async function list(): Promise<void> {
     const packs = await readPacks(await open());
-    flagPacks(packs.length > 0);
+    env.settings.write(PACKS_KEY, packs.length ? '1' : null);
     patch({ packs: packs.toSorted((a, b) => b.createdAt - a.createdAt) });
     if (room) patch(await room());
   }
@@ -491,7 +497,7 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
   /** Runs `work` after the work before it, in this tab and in others; `explicit` keeps the screen on meanwhile. */
   const serial = (work: (signal: AbortSignal, targets: Set<string>) => Promise<void>, explicit: boolean, only?: string, extraTargets?: () => Iterable<string>): Promise<void> => {
     const controller = new AbortController(), { signal } = controller;
-    const targets = new Set(only ? [only] : state.peek().packs.map(pack => pack.id));
+    const targets = new Set(only ? [only] : state().packs.map(pack => pack.id));
     if (!only && extraTargets) for (const id of extraTargets()) targets.add(id);
     jobs.set(controller, { explicit, targets });
     patch({ busy: true });
@@ -524,7 +530,7 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
 
   /** A pack deleted here or in another tab ends its own transfer quietly. */
   async function syncOne(store: PackStore, id: string, outer: AbortSignal, runSync: typeof syncPack, onTick?: (at: number) => void): Promise<void> {
-    const deps = { ...env, store }, controller = current = new AbortController(), signal = AbortSignal.any([outer, controller.signal]);
+    const deps = { ...env, store }, controller = running = new AbortController(), signal = AbortSignal.any([outer, controller.signal]);
     patch({ active: { id, done: 0, total: 0 } });
     try {
       let shown = 0;
@@ -540,7 +546,7 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
     catch (error) {
       if (signal.aborted || (error instanceof Error && error.name === 'PackChangedError')) return;
       patch({ failed: error instanceof PackQuotaError ? 'full' : 'network' });
-    } finally { current = null; }
+    } finally { running = null; }
   }
 
   /** Whether packs are switched off; the device then forgets the ones it holds. */
@@ -554,13 +560,13 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
   }
 
   const unpause = (id: string) => { if (paused.delete(id)) persist(); };
-  const activeAbort = () => { current?.abort(); };
+  const activeAbort = () => { running?.abort(); };
   const enqueue = (work: () => Promise<void>) => queue = queue.catch(() => {}).then(work);
 
   async function remove(id: string): Promise<void> {
     unpause(id);
     // Only the pack's own download stops; a pack another tab is downloading stops when its next write finds it gone.
-    if (state.value.active?.id === id) current?.abort();
+    if (state().active?.id === id) running?.abort();
     const db = await open(), deps = { ...env, store: db };
     // The sweep drops every run no pack lists, so it must not run beside a download that is recording one: with a
     // download running, here or in another tab, the pack goes from the list now and what it held once that download ends.
@@ -579,5 +585,5 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
   }
 
   void list().catch(() => {});
-  return { state, open, paused, persist, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, channel, activeAbort, enqueue, cancel, remove, dispose };
+  return { state, subscribe, open, paused, persist, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, channel, activeAbort, enqueue, cancel, remove, dispose };
 }

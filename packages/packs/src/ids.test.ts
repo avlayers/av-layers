@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { withinGeographicBounds } from '@av/contracts/geometry';
-import { packAssets } from './pack-assets';
-import { coverage, covers, uncovered } from './pack-cover';
-import { routePackBounds } from './pack-ids';
+import { packAssets } from './assets';
+import { coverage, covers, uncovered } from './cover';
+import { routePackBounds } from './ids';
 
 it('returns padded bounds for a normal route', () => {
   const bounds = routePackBounds([{ lat: 46, lon: 7 }, { lat: 46.5, lon: 7.5 }]);
@@ -28,8 +28,8 @@ it('supports antimeridian-crossing routes with west > east bounds', () => {
   expect(north).toBeCloseTo(10.5, 6);
   for (const point of route) expect(withinGeographicBounds(point.lat, point.lon, bounds!)).toBe(true);
 
-  // Guardrails: packAssets and pack-cover geometry stay consistent for west > east bounds.
-  const assets = packAssets(bounds!, 'https://tiles.test/v1/{z}/{x}/{y}.pbf', 'https://app.test');
+  // Guardrails: packAssets and cover geometry stay consistent for west > east bounds.
+  const assets = packAssets(bounds!, 'https://tiles.test/v1/{z}/{x}/{y}.pbf', { origin: 'https://app.test', airspaceTag: '' });
   const z8 = assets.filter(asset => asset.url.includes('/v1/8/'));
   expect(z8.some(asset => asset.url.includes('/v1/8/255/'))).toBe(true);
   expect(z8.some(asset => asset.url.includes('/v1/8/0/'))).toBe(true);
