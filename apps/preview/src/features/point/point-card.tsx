@@ -452,7 +452,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSno
               {point.airspace && !launchPending
                 ? <AirspaceBox airspace={point.airspace} theme={theme} onOpen={actionsOff ? null : openInspector} />
                 : !point.airspace && point.airspaceNearby && !launchPending
-                  ? <AirspaceNearbyBadge units={units} onOpen={actionsOff ? null : openInspector} />
+                  ? <AirspaceNearbyBadge units={units} unknown={point.airspaceNearby === 'unknown'} onOpen={actionsOff ? null : openInspector} />
                   : null}
             </div>
           </div>

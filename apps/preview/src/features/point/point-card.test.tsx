@@ -488,7 +488,15 @@ it('shows the airspace box and <5 km nearby badge that open the inspector, unles
   const nearbyImperial = box({ airspace: null, airspaceNearby: true })!;
   expect(nearbyImperial.textContent).toBe('<3.1 mi');
   expect(nearbyImperial.getAttribute('aria-label')).toBe('Airspace within 3.1 mi');
+  // Unknown nearby airspace (neighbouring tile failed) appends ? in both metric and imperial.
+  const nearbyUnknownImperial = box({ airspace: null, airspaceNearby: 'unknown' })!;
+  expect(nearbyUnknownImperial.textContent).toBe('<3.1 mi ?');
+  expect(nearbyUnknownImperial.getAttribute('aria-label')).toBe("Airspace within 3.1 mi didn't load");
   store.writer.intent({ units: 'metric' });
+  const nearbyUnknown = box({ airspace: null, airspaceNearby: 'unknown' })!;
+  expect(nearbyUnknown.classList.contains('point-airspace-nearby')).toBe(true);
+  expect(nearbyUnknown.textContent).toBe('<5.0 km ?');
+  expect(nearbyUnknown.getAttribute('aria-label')).toBe("Airspace within 5.0 km didn't load");
   // An expired run: the box stays, the tap does nothing.
   store.writer.forecast({ expired: true });
   const off = box({ airspace })!;

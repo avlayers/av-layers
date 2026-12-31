@@ -248,6 +248,35 @@ describe('airspace query', () => {
     expect(await nearbyAirspaceDistanceM(lat, 16.0, 5_000)).toBeNull();
   });
 
+  it('returns undefined when a neighbouring tile fails with no zone in loaded tiles, and still returns the distance when a loaded tile has a zone within 5 km', async () => {
+    const lat = 45.5, kx = 111_195 * Math.cos(lat * Math.PI / 180);
+    const east = (lon: number, m: number) => lon + m / kx;
+    // Exact z7 boundary between tiles x=75 and x=76 (fresh tiles, not cached by earlier tests).
+    const borderLon = 360 * 76 / 128 - 180;
+    const westPointLon = east(borderLon, -1_000); // in x=75, 1 km west of x=76
+    const neighbourY = Math.floor((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * 128);
+    failing.add(`76/${neighbourY}`);
+    try {
+      // No zone in loaded tile x=75, neighbour x=76 failed -> unknown (undefined).
+      expect(await nearbyAirspaceDistanceM(lat, westPointLon, 5_000)).toBeUndefined();
+
+      // Fresh boundary between x=77 and x=78: loaded tile x=77 has a CTR 2 km west of the point while x=78 fails.
+      const borderLon2 = 360 * 78 / 128 - 180;
+      const pointLon2 = east(borderLon2, -1_000);
+      const loaded = build([
+        { record: record({ _id: 'prox-loaded', type: 4, icaoClass: 3, name: 'LOADED CTR' }), geometry: square(east(pointLon2, -3_000), lat, 2) } // east edge at -2 km
+      ]);
+      for (const [key, bytes] of tiles(loaded.areas, loaded.labels)) served.set(key, bytes);
+      failing.add(`78/${neighbourY}`);
+      const d = await nearbyAirspaceDistanceM(lat, pointLon2, 5_000);
+      expect(d).toBeTypeOf('number');
+      expect(d!).toBeGreaterThan(1_700);
+      expect(d!).toBeLessThan(2_300);
+    } finally {
+      failing.clear();
+    }
+  });
+
   it('builds a directional cross-section slice including notice/radio/ctl/nogo, flight levels, AGL terrain, and compass footprints', async () => {
     // Use a fresh z7 tile (lon 25°) not cached by earlier tests.
     const lat = 45.2, kx = 111_195 * Math.cos(lat * Math.PI / 180);

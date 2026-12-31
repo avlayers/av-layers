@@ -259,11 +259,11 @@ export function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspac
   return airspaceButton('point-airspace', title, label, swatch, onOpen, content);
 }
 
-/** Muted hollow nearby-airspace badge shown when no airspace is directly overhead but a `ctl`/`nogo`/`danger` zone lies within 5 km. */
-export function AirspaceNearbyBadge({ units, onOpen }: { units: DisplayUnits; onOpen: (() => void) | null }) {
+/** Muted hollow nearby-airspace badge shown when no airspace is directly overhead and a `ctl`/`nogo`/`danger` zone lies within 5 km, or a neighbouring tile failed (`unknown`). */
+export function AirspaceNearbyBadge({ units, unknown = false, onOpen }: { units: DisplayUnits; unknown?: boolean; onOpen: (() => void) | null }) {
   const dist = formatLateralDist(5000, units);
-  const label = `Airspace within ${dist}`;
-  return airspaceButton('point-airspace point-airspace-nearby', label, label, 'var(--av-text-muted)', onOpen, <span class="point-airspace-badge">&lt;{dist}</span>);
+  const label = unknown ? `Airspace within ${dist} didn't load` : `Airspace within ${dist}`;
+  return airspaceButton('point-airspace point-airspace-nearby', label, label, 'var(--av-text-muted)', onOpen, <span class="point-airspace-badge">&lt;{dist}{unknown ? ' ?' : ''}</span>);
 }
 
 /** The selected hour's local day, 06 to 21: a cell per hour in the map's star colours. */
