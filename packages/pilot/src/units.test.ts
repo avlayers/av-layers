@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { displayedGustSpeed } from '@av/contracts/units';
 import { SURFACE_VISIBILITY_BANDS_M } from '@av/soaring';
 import { SIGHT } from './call/index.ts';
 import { fillQuantities } from './quantities.ts';
-import { formatter, IMPERIAL, METRIC, signed, UNITS, whole } from './units.ts';
+import { formatter, IMPERIAL, METRIC, PER_MS, signed, UNITS, whole } from './units.ts';
 
 const metric = formatter(METRIC);
 const imperial = formatter(IMPERIAL);
@@ -34,6 +35,20 @@ describe('numbers in the units of the pilot', () => {
       '7.0'
     ]);
     expect([metric.climbRate(2.44), imperial.climbRate(2.44)]).toEqual(['2.4 m/s', '480 ft/min']);
+  });
+  it('round gusts up like v1, and an exact one to itself', () => {
+    const gusts = Array.from({ length: 301 }, (_, i) => i / 10);
+    const v1 = (system: 'metric' | 'imperial') => gusts.map(gust => String(displayedGustSpeed(gust, system)));
+    expect(gusts.map(metric.gust)).toEqual(v1('metric'));
+    expect(gusts.map(imperial.gust)).toEqual(v1('imperial'));
+    const slow = formatter({ ...METRIC, wind: 'm/s' });
+    const fine = Array.from({ length: 3001 }, (_, i) => i / 100);
+    expect(fine.filter(gust => Number(slow.gust(gust)) < gust)).toEqual([]);
+    for (const { units, gust, wind, step } of [metric, imperial, slow]) {
+      const exact = Array.from({ length: 100 }, (_, i) => (i * (units.wind === 'm/s' ? 0.1 : 1)) / PER_MS[units.wind]);
+      expect(exact.map(gust), units.wind).toEqual(exact.map(wind));
+      expect(Number(gust(36.01 * step)), units.wind).toBeGreaterThan(Number(wind(36.01 * step)));
+    }
   });
   it('write the time of day across midnight', () => {
     expect([metric.clock(14.5), metric.clock(38), metric.clock(-1.25), metric.clock(23.999)]).toEqual([

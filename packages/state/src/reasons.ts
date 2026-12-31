@@ -5,9 +5,10 @@ import { format } from './format.ts';
 /** The value that failed a check: a speed, a visibility, or the height of a cloud. */
 function valueText({ id, value }: Check): string | null {
   if (value === undefined) return null;
-  const { altitude, sight, units, wind } = format();
+  const { altitude, sight, units, wind, gust } = format();
   if (id === 'cloud') return `${altitude(value)} MSL`;
-  return id === 'sight' ? `${sight(value)} ${units.distance}` : `${wind(value)} ${units.wind}`;
+  if (id === 'sight') return `${sight(value)} ${units.distance}`;
+  return `${id === 'gust' ? gust(value) : wind(value)} ${units.wind}`;
 }
 /** `Gusts over limit, 37 km/h`. */
 export function reasonWithValue(call: Settled & { readonly checks?: readonly Check[] }): string {

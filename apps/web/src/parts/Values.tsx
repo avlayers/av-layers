@@ -13,8 +13,8 @@ interface WindProps {
   readonly verdict?: string | undefined;
 }
 export function WindValue({ wind, gust, verdict }: WindProps) {
-  const { units, wind: speed } = format();
-  const gusts = gust === null ? NO_GUSTS : gust !== undefined && `(${speed(gust)})`;
+  const { units, wind: speed, gust: gustText } = format();
+  const gusts = gust === null ? NO_GUSTS : gust !== undefined && `(${gustText(gust)})`;
   return (
     <span data-verdict={verdict}>
       {wind && <Svg of={drawing('wind-sign', ARROW, shapes.arrow(0, 0, wind, 0.8))} />}

@@ -149,8 +149,8 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     lows: true,
     scale: () => windColours('gust'),
     unit: () => format().units.wind,
-    step: v => format().wind(v),
-    at: ({ facts }) => textOrNull(facts?.gust, v => format().wind(v))
+    step: v => format().gust(v),
+    at: ({ facts }) => textOrNull(facts?.gust, v => format().gust(v))
   },
   cape: {
     name: 'CAPE',

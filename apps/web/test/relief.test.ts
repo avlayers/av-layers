@@ -286,8 +286,9 @@ describe('has', () => {
     expect([distance(middle(), spotById('elfer')!.at) < 200, S.relief, has(button)]).toEqual([true, 'open', false]);
   });
   it('the view from launch with its wind, until it moves to my position', async () => {
+    use(calmWeek({ speed: 12, gust: kmh(36.4) }));
     await open('open:elfer', 'relief', 'stand', 'layers');
-    expect([openView().kind, has('.relief [data-kind=launch]')]).toEqual(['launch', true]);
+    expect([openView().kind, find('.relief [data-kind=launch]').textContent]).toEqual(['launch', '1237']);
     const { at } = spotById('elfer')!;
     S.me = { at: [at[0] + 20, at[1]], ms: Date.now() };
     await go('close', 'near');

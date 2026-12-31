@@ -17,12 +17,12 @@ const LINE = 9;
 
 /** The wind at launch, in the view from there. */
 function launchWind(sheet: LabelSheet, { speed = 0, gust = null, verdict }: HeightMark, [x, y]: Point): void {
-  const { wind: text } = format();
+  const { wind: speedText, gust: gustText } = format();
   sheet.room.take([x - 40, y, x + 40, y + 30]);
   const content = (
     <>
-      {text(speed)}
-      {gust !== null && <small>{text(gust)}</small>}
+      {speedText(speed)}
+      {gust !== null && <small>{gustText(gust)}</small>}
     </>
   );
   sheet.label('launch', [x, y + 6], 'launch', content, { verdict, isMiddle: true });

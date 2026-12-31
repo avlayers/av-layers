@@ -8,7 +8,7 @@ const ARROW = 15;
 /** Null is not known, undefined has no text. */
 function gustText(gust: number | null | undefined): string | undefined {
   if (gust === undefined) return undefined;
-  return gust === null ? NO_GUSTS : format().wind(gust);
+  return gust === null ? NO_GUSTS : format().gust(gust);
 }
 /** Beside `x`: on the right with side 1, on the left with side -1. `gust` is null if it is not known; most heights have none. */
 export function windChip(
