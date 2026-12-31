@@ -26,15 +26,6 @@ export interface Cut {
   readonly zones: readonly Crossed[];
 }
 const areaAround = (at: Pos): Box => boxAround(at, HALF * AROUND);
-/** Where the ground is not known, its last height continues. */
-type Unknown = Omit<Along, 'ground'> & { readonly ground: number | null };
-function groundAlong(line: readonly Unknown[]): readonly Along[] {
-  let last = line.find(({ ground }) => ground !== null)?.ground ?? 0;
-  return line.map(({ metres, at, ground }) => {
-    last = ground ?? last;
-    return { metres, at, ground: last };
-  });
-}
 const cuts = new Cache<string, Cut>(4);
 export function cutNow(): Reading<Cut> {
   const { zone } = S;
@@ -48,12 +39,12 @@ export function cutNow(): Reading<Cut> {
   return ready(cuts.of([...at, azimuth, dataVersion()].join(), make));
 }
 function cutThrough(at: Pos, azimuth: number, relief: Relief, airspace: readonly Airspace[]): Cut {
-  const line = Array.from({ length: PIECES + 1 }, (_, i) => {
+  /* `cutNow` waits for every tile of the box, and the line lies inside it, so its ground is known */
+  const points = Array.from({ length: PIECES + 1 }, (_, i): Along => {
     const metres = -HALF + (2 * HALF * i) / PIECES;
     const place = step(at, azimuth, metres);
-    return { metres, at: place, ground: relief.at(...place) };
+    return { metres, at: place, ground: relief.at(...place)! };
   });
-  const points = groundAlong(line);
   const floorOf = ({ zone: one, pieces }: Crossed): number => limitsOver(one, middleOf(pieces[0]!).ground)[0];
   const zones = airspace
     .map((one): Crossed => ({ zone: one, pieces: piecesIn(one, points) }))
