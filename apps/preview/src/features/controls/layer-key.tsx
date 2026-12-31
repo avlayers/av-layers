@@ -92,7 +92,7 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
   const layer = customOn ? null : displayed?.layer ?? null;
   const notes = fieldNotes(intent, forecast.build, fixture, forecast.resolving), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
   const fieldNote = ridgeOn ? ridgeStatus(store) ?? '' : xcOn ? activeCustom?.note ?? '' : overlay ? note ?? '' : notes.field || cloudNote;
-  const lineNote = overlay || customOn ? null : linesNote(intent, notes, displayed);
+  const lineNote = overlay || customOn ? null : linesNote(intent, notes, displayed, notices.convergenceFailed);
   // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.
   const showConv = !customOn && notes.linesBlocked && fieldOf(intent.requestedLayer) !== 'bl-convergence';
   const mapTheme = effectiveMapTheme(intent.theme, intent.satelliteActive);
