@@ -5,16 +5,15 @@ import { boxOf, isRestrictive, isUnder, type Bound, type Pos } from '@av/pilot';
 import { by } from '@av/air/math';
 import type { MapStyle } from '@av/tokens';
 import { viewFeed } from '../core/feed.ts';
-import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
+import { limitText } from '../paint/zones.ts';
 import { isFlying } from './camera.ts';
 import { airspaceInks } from './lines.ts';
 
-/** `D 2900` for its floor, `D to 2900` from the ground up. A limit above the ground is AGL, every other one MSL. */
-function wordsOf({ cls, floor, ceiling }: Airspace): string {
-  const { height } = format();
-  const text = ({ metres, overGround }: Bound): string => height(metres) + (overGround ? ' AGL' : '');
+/** `D 2900` for its floor, `D to 2900` from the ground up, `D FL 125` for a flight level. Limits above ground carry `AGL`. @internal */
+export function wordsOf({ cls, floor, ceiling }: Pick<Airspace, 'cls' | 'floor' | 'ceiling'>): string {
+  const text = (bound: Bound): string => limitText(bound, bound.metres) + (bound.overGround ? ' AGL' : '');
   const limit = floor.metres > 0 ? text(floor) : `to ${text(ceiling)}`;
   return cls ? `${cls} ${limit}` : limit;
 }

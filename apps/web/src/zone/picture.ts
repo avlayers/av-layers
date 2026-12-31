@@ -1,5 +1,5 @@
 /** Airspace cross-section: the ground, the lift of the hour, every zone at its real heights, and a compass that turns the cut. */
-import { limitsOver, pointName, type Bound } from '@av/pilot';
+import { limitsOver, pointName } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { f, minBy, towards } from '@av/air/math';
 import { circle, control, drawing, path, placed, words } from '@av/sky/svg';
@@ -7,7 +7,7 @@ import { liftStep } from '@av/tokens';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { skySheet } from '../paint/sheet.ts';
-import { bandOver, middleOf } from '../paint/zones.ts';
+import { bandOver, limitText, middleOf } from '../paint/zones.ts';
 import { liftAt, type Lift } from './call.ts';
 import { HALF, zoneIn, type Crossed, type Cut } from './cut.ts';
 
@@ -69,9 +69,6 @@ const NARROW = 170;
 const NUMBER = 56;
 /** A floor has a number if it is higher than this above the ground, m. */
 const FLOATS = 150;
-/** A limit as on aviation charts. */
-const limitText = ({ level }: Bound, metres: number): string =>
-  level === undefined ? format().height(metres) : `FL ${level}`;
 /** A number on the picture: its text, and the side of `x` on which it is. */
 interface Written {
   readonly text: string;
