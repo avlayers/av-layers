@@ -11,7 +11,7 @@ import type { Map } from 'maplibre-gl';
 import { barbImage, createRouteEditor, windMarkPlacement } from './route-editor';
 import { RouteForecast } from '@av/client/route/forecast';
 import { MIN_LEG_SPEED_MPS } from '@av/contracts/route-limits';
-import { cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, MIN_SPEED_KMH, MAX_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, pointAlong, unwrapped, type SpeedMode, type Turnpoint } from '@av/client/route/model';
+import { cumulativeM, decodeRoute, distanceAt, etaAt, exactLaunchAltitude, nearestFrame, DEFAULT_SPEED_KMH, MIN_SPEED_KMH, MAX_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, pointAlong, unwrapped, type SpeedMode, type Turnpoint } from '@av/client/route/model';
 import { withRecent } from './route-recent';
 import { departure, flightScore, planFlight, profileStart, readFlight, startHours } from '@av/client/route/hours';
 import { evaluateSensitivity } from '@av/client/route/sensitivity';
@@ -325,7 +325,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const reseed = reseedOrigin.value, tp = reseed ?? points.peek()[0];
     if (!tp) return null;
     const ms = reseed ? (msOf(frame.value) ?? departureMs.value) : (departureMs.value ?? msOf(frame.value));
-    return xc.buildSuggestQuery(pinned, tp, ms, xcStart.value, reseed ? zoneFor(reseed) : routeZone.value, runFrames.value, xcPolar.value, controlled.value);
+    const ground = tp.launchAltM ?? exactLaunchAltitude(tp, host.launch);
+    return xc.buildSuggestQuery(pinned, ground === tp.launchAltM ? tp : { ...tp, launchAltM: ground }, ms, xcStart.value, reseed ? zoneFor(reseed) : routeZone.value, runFrames.value, xcPolar.value, controlled.value);
   });
   const queryKey = computed(() => query.value?.key ?? null);
   // Picking one alternative changes the departure. The others still belong to the original search.

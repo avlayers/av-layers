@@ -147,7 +147,7 @@ export const CALLS = {
     `Far over limit, rain, cloud, lee, thunderstorm within {distance ${R.stormNear}}`,
     `Far over limit: by ${Math.round((FAR_OVER - 1) * 100)}%, or over it and above {wind ${HARD_LIMITS.wind}}, gusts {wind ${HARD_LIMITS.gust}}`
   ],
-  soft: ['Some data missing, or day 4 and later', 'Also with an estimated launch sector'],
+  soft: ['Approximate forecast, missing data, or day 4 and later', 'Also with an estimated launch sector'],
   unknown: ['No forecast for this location or time, or no signal']
 } as const satisfies Record<string, Entry>;
 /** The warnings of a launch, whose signs are also above the hours. */

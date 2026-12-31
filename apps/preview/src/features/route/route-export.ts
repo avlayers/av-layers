@@ -1,6 +1,5 @@
 import { renderSVG } from 'uqr';
-import { distanceM } from '../map/mercator';
-import type { Turnpoint } from '@av/client/route/model';
+import { exactLaunchAltitude, type LaunchLookup, type Turnpoint } from '@av/client/route/model';
 import { waypoints as nameWaypoints, type Waypoint as TaskPoint } from '@av/client/route/tasks';
 
 export { taskFile, xctrackCode, xctrackLink } from '@av/client/route/tasks';
@@ -8,11 +7,6 @@ export { taskFile, xctrackCode, xctrackLink } from '@av/client/route/tasks';
 export interface Waypoint extends TaskPoint {
   readonly altSource: 'dem' | 'launch' | 'unknown';
 }
-
-/** Maximum horizontal distance (m) for a turnpoint to match a catalog launch as that exact launch (covers 1e-5° route encoding). */
-const EXACT_LAUNCH_M = 2;
-
-type LaunchLookup = (at: { lat: number; lon: number }, radiusM: number) => { readonly lat: number; readonly lon: number; readonly altitude?: number } | null;
 
 interface WaypointOptions {
   readonly launchName?: (at: Turnpoint) => string | undefined;
@@ -24,13 +18,6 @@ interface WaypointOptions {
 
 function finite(value: number | null | undefined): number | undefined {
   return value != null && Number.isFinite(value) ? value : undefined;
-}
-
-/** Catalog altitude (m MSL) only when `point` coincides with a launch within `EXACT_LAUNCH_M`. */
-function exactLaunchAltitude(point: Turnpoint, launch?: LaunchLookup): number | undefined {
-  const site = launch?.(point, EXACT_LAUNCH_M);
-  if (!site || !Number.isFinite(site.altitude)) return undefined;
-  return distanceM(point, site) <= EXACT_LAUNCH_M ? site.altitude : undefined;
 }
 
 /** Prefer DEM ground, then a confirmed launch height or exact catalogue match. */

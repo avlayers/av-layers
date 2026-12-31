@@ -12,7 +12,7 @@ import { icingOf, inversionsOf, shearOf, waveAndSink } from './motion.ts';
 import { freezingHeight, lowCloudsOf, precipitationOf, warmNoseOf } from './water.ts';
 
 export { areOneCloud, isTower } from './clouds.ts';
-export { airAt, jump, strongestWind, windAt } from './column.ts';
+export { airAt, isSparseWind, jump, strongestWind, windAt } from './column.ts';
 export type { FullWind, WindColumn } from './column.ts';
 export type { Air, Band, Deck, Inversion, Lift, Precipitation, ThermalCloud } from './model.ts';
 

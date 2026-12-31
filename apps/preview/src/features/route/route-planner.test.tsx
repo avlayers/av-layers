@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { createRouteWiring, routeAside } from '../../app/route-wiring';
 import { waitFor } from '~tests/wait-for.js';
 import { deferred } from '~tests/client-fetch';
-import { routeSampleValues, type ForecastRequestSpec, type RouteSampleValues } from '@av/client';
+import { PointSeriesController, routeSampleValues, type ForecastRequestSpec, type RouteSampleValues } from '@av/client';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import { SUPPORT_CUMULUS } from '@av/contracts/layers';
 import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/contracts/units';
@@ -19,6 +19,8 @@ import { createUrlWiring } from '../../app/url-wiring';
 import type { PreviewOps } from '../../app/display-ops';
 import { createHistoryController } from '../navigation/history-controller';
 import { SiteCatalog } from '../sites/site-catalog';
+import { siteTileAt } from '@av/client/sites';
+import { createPointWiring } from '../../app/point-wiring';
 import { createPreviewStore } from '../../stores/app-store';
 import type { PreviewContext } from '../../app/context';
 import { cumulativeM, distanceAt, encodeRoute, etaAt, planSamples } from '@av/client/route/model';
@@ -2903,6 +2905,132 @@ describe('XC route suggestions', () => {
     } finally {
       readSpy.mockRestore();
       groundSpy.mockRestore();
+      session.restore(null, false);
+    }
+  });
+
+  it('sends the launch tile altitude as ground for card Route, link restore, and snapped start, and omits it for plain, alt-0, and saved own points', async () => {
+    const coronet = { lat: -44.9289, lon: 168.735, alt: 1130 };
+    const zeroAlt = { lat: -44.95, lon: 168.72, alt: 0 };
+    const ownSpot = { name: 'My Ridge', lat: -44.98, lon: 168.71, own: true as const };
+    const plain = { lat: -44.99, lon: 168.70 };
+    const goal = { lat: -44.85, lon: 168.85 };
+    const tileKey = siteTileAt(coronet.lat, coronet.lon);
+    const toDelta = (vals: number[]) => vals.map((v, i) => Math.round(v * 1e5) - (i ? Math.round(vals[i - 1]! * 1e5) : 0));
+    const catalog = new SiteCatalog(url => url.endsWith(`/${tileKey}.json`) ? Promise.resolve({
+      pge: {
+        name: ['Coronet Peak', 'Flat Launch'],
+        lat: toDelta([coronet.lat, zeroAlt.lat]),
+        lon: toDelta([coronet.lon, zeroAlt.lon]),
+        alt: [coronet.alt, zeroAlt.alt]
+      }
+    }) : Promise.reject(new Error('404')));
+    catalog.want([tileKey], () => {});
+    await new Promise(resolve => setTimeout(resolve));
+    catalog.setSaved([ownSpot]);
+
+    const build = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000009');
+    build.manifest.expiresAt = '2099-01-01T00:00:00.000Z';
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build, selectedFrame: 'h02', timeZone: 'Pacific/Auckland' });
+
+    const seenGround: (string | null)[] = [];
+    const request = vi.fn((spec: ForecastRequestSpec) => {
+      const url = new URL(spec.url);
+      if (url.pathname.endsWith('/route-estimate')) seenGround.push(url.searchParams.get('ground'));
+      const response = Promise.resolve(Response.json(openEstimate(build.manifest.buildId)));
+      return { response, settled: response.then(() => {}), promote() {}, cancel() {} };
+    });
+
+    Object.defineProperties(root, { clientWidth: { value: 400 }, clientHeight: { value: 800 } });
+    root.getBoundingClientRect = () => ({ left: 0, top: 0, right: 400, bottom: 800, width: 400, height: 800, x: 0, y: 0, toJSON() {} });
+    const map = {
+      ...mockMap(root),
+      getCenter: () => ({ lat: coronet.lat, lng: coronet.lon }),
+      project: ([lon, lat]: [number, number]) => ({ x: 200 + (lon - coronet.lon) * 2000, y: 400 - (lat - coronet.lat) * 2000 }),
+      unproject: ([x, y]: [number, number]) => ({
+        lat: coronet.lat - (y - 400) / 2000, lng: coronet.lon + (x - 200) / 2000,
+        wrap() { return { lat: this.lat, lng: this.lng }; }
+      })
+    };
+    const ctx = routeContext(store, map, request);
+    ctx.live.camera = { zoneAt: () => ({ timeZone: 'Pacific/Auckland', fallback: false }) } as never;
+
+    const series = new PointSeriesController({
+      pointSeries: () => ({ load: () => Promise.resolve({ layers: [], frames: [] }), dispose() {} })
+    });
+    const point = createPointWiring({
+      root, map: map as never, store, series,
+      build: () => store.view.forecast.value.build,
+      selectedFrame: () => store.view.forecast.value.selectedFrame,
+      mapOffsetMinutes: () => 0,
+      displayedFrame: () => store.view.forecast.value.selectedFrame,
+      wind: () => null, ensureLive: () => true, timeline: () => null,
+      selectFrameById: () => {}, setViewMode: () => {}, setHorizon: () => {},
+      destroyed: () => false, selectModel: () => {},
+      siteAt: at => ({ site: catalog.at(at), saved: false }),
+      siteChanged: () => {}, pointMoved: () => {}
+    });
+
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(),
+      snap: at => catalog.nearest(at, 500),
+      launch: (at, radiusM) => catalog.nearest(at, radiusM),
+      selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+
+    const nextGround = async (trigger: () => void | Promise<void>) => {
+      const before = seenGround.length;
+      await trigger();
+      await waitFor(() => expect(seenGround.length).toBeGreaterThan(before));
+      return seenGround[before]!;
+    };
+
+    try {
+      // 1. Open a launch in the point card and press Route: carries ground=1130.
+      await point.open({ lat: coronet.lat, lon: coronet.lon }, 'card');
+      const cardAt = point.at();
+      expect(cardAt).toEqual({ lat: coronet.lat, lon: coronet.lon, name: 'Coronet Peak', altitude: 1130 });
+      expect(await nextGround(() => { session.fromPoint(cardAt!); point.close(); })).toBe('1130');
+      session.restore(null, false);
+
+      // 2. Route opened from a link starting on a launch (coordinates only): carries ground=1130.
+      session.restore(encodeRoute([{ lat: coronet.lat, lon: coronet.lon }, goal]), false);
+      await waitFor(() => expect(host.querySelector<HTMLButtonElement>('[title="Suggest XC route"]')).not.toBeNull());
+      expect(await nextGround(() => host.querySelector<HTMLButtonElement>('[title="Suggest XC route"]')!.click())).toBe('1130');
+      session.restore(null, false);
+
+      // 3. Fresh route starting on the in-view launch (atLaunch -> catalog.nearest): carries ground=1130.
+      win.localStorage.removeItem(ROUTE_KEY);
+      expect(await nextGround(() => session.toggle())).toBe('1130');
+      session.restore(null, false);
+
+      // 4. Plain point sends no ground; dragging TP0 onto the launch (RouteEditor snap -> catalog.nearest) carries ground=1130.
+      expect(await nextGround(() => session.fromPoint(plain))).toBeNull();
+      const plainPx = map.project([plain.lon, plain.lat]);
+      const coronetPx = map.project([coronet.lon, coronet.lat]);
+      expect(await nextGround(() => {
+        root.dispatchEvent(new win.PointerEvent('pointerdown', { pointerId: 1, pointerType: 'mouse', button: 0, bubbles: true, clientX: plainPx.x, clientY: plainPx.y }) as unknown as Event);
+        win.dispatchEvent(new win.PointerEvent('pointermove', { pointerId: 1, pointerType: 'mouse', bubbles: true, clientX: coronetPx.x, clientY: coronetPx.y }));
+        win.dispatchEvent(new win.PointerEvent('pointerup', { pointerId: 1, pointerType: 'mouse', bubbles: true, clientX: coronetPx.x, clientY: coronetPx.y }));
+      })).toBe('1130');
+      session.restore(null, false);
+
+      // 5. Launch with alt 0 in tile fixture sends no ground.
+      await point.open({ lat: zeroAlt.lat, lon: zeroAlt.lon }, 'card');
+      const zeroAt = point.at();
+      expect(zeroAt).toEqual({ lat: zeroAlt.lat, lon: zeroAlt.lon, name: 'Flat Launch' });
+      expect(await nextGround(() => { session.fromPoint(zeroAt!); point.close(); })).toBeNull();
+      session.restore(null, false);
+
+      // 6. Saved own place sends no ground.
+      await point.open({ lat: ownSpot.lat, lon: ownSpot.lon }, 'card');
+      const ownAt = point.at();
+      expect(ownAt).toEqual({ lat: ownSpot.lat, lon: ownSpot.lon, name: ownSpot.name });
+      expect(await nextGround(() => { session.fromPoint(ownAt!); point.close(); })).toBeNull();
+      session.restore(null, false);
+    } finally {
+      point.feature.dispose();
       session.restore(null, false);
     }
   });

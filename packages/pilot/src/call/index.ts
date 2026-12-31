@@ -1,5 +1,5 @@
 /** The call: whether a pilot can launch at a place in an hour, or fly over it. Map, pages, lists and shared pictures all use it. */
-import { NO_DATA, windAt } from '@av/air';
+import { isSparseWind, NO_DATA, RULES, windAt } from '@av/air';
 import { minBy } from '@av/air/math';
 import type { AirAt, Facts, Spot } from '../facts.ts';
 import type { Limits } from '../limits.ts';
@@ -24,7 +24,10 @@ export function call(facts: Facts, spot: Spot, limits: Limits, around: Around = 
     aloft === undefined
       ? launchChecks({ facts, spot, limits, around })
       : airChecks({ at: facts, z: aloft, wind: windAt(facts.hour, aloft), airspace: around.airspace, limits });
-  return { ...settle(checks, facts.hour.rough), checks };
+  const rough =
+    facts.hour.rough ??
+    (aloft === undefined && isSparseWind(facts.hour, spot.alt + RULES.overLaunch) ? 'nearby' : null);
+  return { ...settle(checks, rough), checks };
 }
 /** The call for a pilot in the air, `z` m above the sea. */
 export function airCall(at: AirAt, z: number, limits: Limits, airspace: InAir['airspace']): Settled {

@@ -435,3 +435,132 @@ export async function verifyMcpDeployment(options: RetryOptions & { origin: stri
     }
   }, options);
 }
+
+/** Upper bound for reading a single hashed browser asset (MapLibre bundle is ~1.1 MB). */
+export const MAX_ASSET_BYTES = 8 * 1024 * 1024;
+
+const HTML_ASSET_RE = /\/assets\/([A-Za-z0-9._-]+\.(?:js|css))\b/g;
+const MODULE_ASSET_RE = /(?:from|import)\s*\(?\s*["']\.\/([A-Za-z0-9._-]+\.(?:js|css))["']|["']\/?assets\/([A-Za-z0-9._-]+\.(?:js|css))["']/g;
+
+function extractAssets(text: string, pattern: RegExp): string[] {
+  const found = new Set<string>();
+  for (const match of text.matchAll(pattern)) {
+    const name = match[1] ?? match[2]!;
+    if (!name.includes('..')) found.add(`/assets/${name}`);
+  }
+  return [...found];
+}
+
+/** Unique `/assets/*.{js,css}` paths referenced in an HTML page. */
+export function htmlAssetPaths(html: string): string[] {
+  return extractAssets(html, HTML_ASSET_RE);
+}
+
+/** Unique `/assets/*.{js,css}` paths referenced by a bundled JS module (static imports, dynamic imports, preloads, workers). */
+export function moduleAssetPaths(js: string): string[] {
+  return extractAssets(js, MODULE_ASSET_RE);
+}
+
+export interface PagesAssetFailure {
+  readonly url: string;
+  readonly status: number;
+  readonly page: string;
+  readonly revision: string | null;
+}
+
+export interface PagesWatchResult {
+  readonly polls: number;
+  readonly assetChecks: number;
+  readonly failures: readonly PagesAssetFailure[];
+}
+
+const ASSET_CHECK_CONCURRENCY = 16;
+
+/** Runs `worker` across `items` with at most `concurrency` in flight, stopping dispatch on the first rejection. */
+export async function runPool<T>(items: readonly T[], concurrency: number, worker: (item: T) => Promise<void>): Promise<void> {
+  let index = 0;
+  let failed = false;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (!failed && index < items.length) {
+      const current = items[index++]!;
+      try { await worker(current); }
+      catch (error) { failed = true; throw error; }
+    }
+  });
+  await Promise.all(runners);
+}
+
+/**
+ * Polls each page in `paths` on `origins` every `intervalMs` (default 1 s) until `signal` aborts, requesting every
+ * `/assets/*` file named in the received HTML and recording any missing or HTML-fallback response.
+ */
+export async function watchPagesAssets(options: {
+  origins: readonly string[];
+  paths?: readonly string[];
+  intervalMs?: number;
+  timeoutMs?: number;
+  signal: AbortSignal;
+  fetchImpl?: typeof fetch;
+}): Promise<PagesWatchResult> {
+  const paths = options.paths ?? ['/', '/v2/'];
+  const intervalMs = options.intervalMs ?? 1000;
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const failures: PagesAssetFailure[] = [];
+  let polls = 0;
+  let assetChecks = 0;
+
+  while (!options.signal.aborted) {
+    polls++;
+    for (const origin of options.origins) {
+      for (const path of paths) {
+        if (options.signal.aborted) break;
+        const pageUrl = new URL(path, origin).href;
+        let html: string;
+        try {
+          const response = await fetchImpl(pageUrl, {
+            cache: 'no-store',
+            headers: { accept: 'text/html' },
+            signal: probeSignal(options.signal, timeoutMs)
+          });
+          if (!response.ok) {
+            await response.body?.cancel();
+            failures.push({ url: pageUrl, status: response.status, page: pageUrl, revision: null });
+            continue;
+          }
+          html = new TextDecoder().decode(await readResponseBytes(response));
+        } catch {
+          if (options.signal.aborted) break;
+          failures.push({ url: pageUrl, status: 0, page: pageUrl, revision: null });
+          continue;
+        }
+        const revision = /name="build-deployment" content="([^"]+)"/.exec(html)?.[1] ?? null;
+        const assets = htmlAssetPaths(html);
+        await runPool(assets, ASSET_CHECK_CONCURRENCY, async assetPath => {
+          if (options.signal.aborted) return;
+          const assetUrl = new URL(assetPath, origin).href;
+          assetChecks++;
+          try {
+            const asset = await fetchImpl(assetUrl, {
+              method: 'HEAD',
+              cache: 'no-store',
+              signal: probeSignal(options.signal, timeoutMs)
+            });
+            await asset.body?.cancel();
+            if (!asset.ok || asset.headers.get('content-type')?.includes('text/html')) {
+              failures.push({ url: assetUrl, status: asset.ok ? 404 : asset.status, page: pageUrl, revision });
+            }
+          } catch {
+            if (!options.signal.aborted) {
+              failures.push({ url: assetUrl, status: 0, page: pageUrl, revision });
+            }
+          }
+        });
+      }
+    }
+    if (options.signal.aborted) break;
+    try { await delay(intervalMs, undefined, { signal: options.signal }); }
+    catch { break; }
+  }
+  return { polls, assetChecks, failures };
+}
