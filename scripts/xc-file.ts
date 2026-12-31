@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ModelId } from '@av/contracts';
-import { xcFileKey } from '@av/contracts/xc-file';
+import { XC_TILE_BYTES, xcFileKey } from '@av/contracts/xc-file';
 import { AIRSPACE_TILE_ZOOM, airspaceTileKeys, createXcAirspaceIndex, decodeAirspaceMvtTile, type DecodedAirspaceTile, type XcAirspaceIndex } from '../packages/xc/src/index.js';
 import { readBuildManifest, type BuildStore } from '../apps/archive/src/build-reader.js';
 import { buildXcFile, readXcLattice, type XcManifest } from '../apps/archive/src/xc-file.js';
@@ -11,6 +11,8 @@ import { readPointer } from '../apps/batch/src/publication.js';
 import type { ObjectStorage } from '../apps/batch/src/storage.js';
 import { downloadForecastControlReceipts, forecastPlanSignal } from './forecast-control.js';
 import { needsRouteWeather, pruneRouteWeather, stageRouteWeather } from './route-weather.js';
+
+const XC_TILE_WARN_BYTES = Math.floor(XC_TILE_BYTES * 0.75);
 
 interface XcFileOutcome {
   /** `present`: the build has its XC file already. `unavailable`: no pointer or no map data. */
@@ -22,10 +24,31 @@ interface XcFileOutcome {
   frames?: number;
   bytes?: number;
   largestTile?: number;
+  largestTileId?: string;
+  steppedTiles?: readonly { readonly tile: string; readonly columns: number; readonly rows: number; readonly bytes: number }[];
   reads?: number;
   readBytes?: number;
   deleted?: number;
   routeWeather?: { objects: number; bytes: number } | 'unsupported layout' | 'unsupported inputs';
+}
+
+function warnLargeXcTile(
+  model: ModelId,
+  buildId: string,
+  outcome: Pick<XcFileOutcome, 'largestTile' | 'largestTileId' | 'steppedTiles'>
+): void {
+  const stepped = outcome.steppedTiles ?? [];
+  for (const tile of stepped) {
+    const pct = Math.round((tile.bytes / XC_TILE_BYTES) * 100);
+    console.log(`::warning::XC tile ${tile.tile} for ${model} ${buildId} stepped down to ${tile.columns}x${tile.rows} (${tile.bytes} B, ${pct}% of ${XC_TILE_BYTES} B)`);
+  }
+  if (outcome.largestTile !== undefined && outcome.largestTile > XC_TILE_WARN_BYTES) {
+    const tile = outcome.largestTileId ?? 'unknown';
+    if (!stepped.some(s => s.tile === tile)) {
+      const pct = Math.round((outcome.largestTile / XC_TILE_BYTES) * 100);
+      console.log(`::warning::XC tile ${tile} for ${model} ${buildId} is ${outcome.largestTile} B (${pct}% of ${XC_TILE_BYTES} B)`);
+    }
+  }
 }
 
 async function loadLocalAirspace(dir: string | undefined, allowNoAirspace = false): Promise<XcAirspaceIndex | undefined> {
@@ -127,6 +150,7 @@ async function writeMissing(store: ObjectStorage, model: ModelId, buildId: strin
           if (!routeFailure) await stage.onRouteFrame(...args).catch(deferRouteFailure);
         }));
         await writeImmutable(store, key, bytes, { contentType: 'application/octet-stream', signal, requireDigestMetadata: true });
+        warnLargeXcTile(model, buildId, outcome);
         if (routeFailure) throw routeFailure.error;
         reach = { ...outcome, bytes: bytes.length };
       } else if (stage) {

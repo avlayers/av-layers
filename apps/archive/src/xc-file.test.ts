@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID,
   type ForecastSurfaceV5, type ManifestV5
@@ -12,12 +12,17 @@ import {
   WIND_OVERVIEW_MODES, windLayout, windOverviewLayout
 } from '@av/contracts/wind-data';
 import {
-  decodeXcKm, decodeXcTile, parseXcFile, XC_FRAME_DAYLIGHT, XC_FRAME_HAZARD, XC_FRAME_UNAVAILABLE,
-  XC_OVERVIEW_ZOOM
+  decodeXcKm, decodeXcTile, parseXcFile, XC_DETAIL_ZOOM, XC_FRAME_DAYLIGHT, XC_FRAME_HAZARD,
+  XC_FRAME_UNAVAILABLE, XC_OVERVIEW_ZOOM, XC_TILE_BYTES
 } from '@av/contracts/xc-file';
-import { createXcAirspaceIndex, suggestXcRoutes } from '@av/xc';
+import { createXcAirspaceIndex, solveXcGrid, suggestXcRoutes } from '@av/xc';
 import type { BuildStore } from './build-reader.js';
 import { buildXcFile, readXcLattice } from './xc-file.js';
+
+vi.mock('@av/xc', async importOriginal => {
+  const actual = await importOriginal<typeof import('@av/xc')>();
+  return { ...actual, solveXcGrid: vi.fn(actual.solveXcGrid) };
+});
 
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const encJson = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
@@ -46,10 +51,11 @@ function buildSyntheticStore(opts: {
   readonly dLat: number;
   readonly dLon: number;
   readonly wrapLongitude?: boolean;
+  readonly reuseFrameShards?: boolean;
   readonly frameTimes: readonly string[];
   readonly cellAt: (frameIdx: number, x: number, y: number) => CellOverride;
 }) {
-  const { width, height, lat0, lon0, dLat, dLon, wrapLongitude = false, frameTimes, cellAt } = opts;
+  const { width, height, lat0, lon0, dLat, dLon, wrapLongitude = false, reuseFrameShards = false, frameTimes, cellAt } = opts;
   const model = 'test-xc';
   const buildId = '20260715T060000Z-00000000-0000-0000-0000-000000000001';
   const prefix = `builds/${model}/${buildId}`;
@@ -117,8 +123,27 @@ function buildSyntheticStore(opts: {
   const fChunkTotal = fieldLevelOffsets(grid, fLevels).at(-1)!;
   const wLay = windLayout(width, height, 16, 1);
 
+  let cachedFrame0: {
+    shards: Map<string, Uint8Array>;
+    wind: ReturnType<typeof putShard>;
+    fine: ReturnType<typeof putShard>;
+    overview: { stride: number; shards: ReturnType<typeof putShard> }[];
+    lift: { stride: number; shards: ReturnType<typeof putShard> }[];
+    fields: { layer: string; scale: number; offset: number; levels: typeof fLevels; shards: ReturnType<typeof putShard> }[];
+  } | undefined;
+
   const frameRefs = frames.map((fr, fIdx) => {
     const dir = `${prefix}/map-data/${fr.id}`;
+    if (reuseFrameShards && cachedFrame0) {
+      for (const [rel, buf] of cachedFrame0.shards) objects.set(`${dir}/${rel}`, buf);
+      const descBytes = encJson({
+        version: 6, frame: fr.id, levels: 1, tileSize: 16, fineTileSize: 64,
+        wind: cachedFrame0.wind, fine: cachedFrame0.fine, overview: cachedFrame0.overview,
+        lift: cachedFrame0.lift, fields: cachedFrame0.fields
+      });
+      objects.set(`${dir}.json`, descBytes);
+      return { id: fr.id, sha256: sha(descBytes), bytes: descBytes.length };
+    }
     const windShards = putShard(`${dir}/wind-0.bin`, Array.from({ length: wLay.count }, () => new Uint8Array(wLay.chunkBytes)));
     const fineCount = Math.ceil(width / 64) * Math.ceil(height / 64);
     const fineShards = putShard(`${dir}/fine-0.bin`, Array.from({ length: fineCount }, () => new Uint8Array(64 * 64 * WIND_FINE_CELL_BYTES)));
@@ -214,6 +239,12 @@ function buildSyntheticStore(opts: {
 
     const descBytes = encJson({ version: 6, frame: fr.id, levels: 1, tileSize: 16, fineTileSize: 64, wind: windShards, fine: fineShards, overview, lift, fields });
     objects.set(`${dir}.json`, descBytes);
+    if (reuseFrameShards && fIdx === 0) {
+      const shards = new Map<string, Uint8Array>();
+      const dirPrefix = `${dir}/`;
+      for (const [k, v] of objects) if (k.startsWith(dirPrefix)) shards.set(k.slice(dirPrefix.length), v);
+      cachedFrame0 = { shards, wind: windShards, fine: fineShards, overview, lift, fields };
+    }
     return { id: fr.id, sha256: sha(descBytes), bytes: descBytes.length };
   });
 
@@ -482,4 +513,83 @@ describe('buildXcFile hazard refinement, corridor gating, and daylight invariant
     expect(est85.routes).toHaveLength(0);
     expect(est85.summary.unflyableReason).toBe('hazard');
   });
+
+  it('steps down a detail tile that exceeds XC_TILE_BYTES at 128 cells while keeping its neighbour at 128x128 (#1944)', async () => {
+    // 182x128 grid at ~36°N spanning zoom-5 detail tile 5/6/12 (lon -112.5..-101.25, cols 0..127)
+    // and its eastern neighbour 5/7/12 (lon -101.25..-96.5, cols 128..181).
+    // 16 daylight frames with high per-cell reach entropy in 5/6/12 push 5/6/12 past XC_TILE_BYTES
+    // at 128x128 so it steps down to 96x96 while calm neighbour 5/7/12 stays at 128x128.
+    const baseMs = Date.parse('2026-07-01T18:00:00Z');
+    const frameTimes = Array.from({ length: 14 }, (_, d) => new Date(baseMs + d * 86_400_000).toISOString());
+    const { store, manifest, mapDataRef } = buildSyntheticStore({
+      width: 182, height: 128, lat0: 40.95, lon0: -112.5, dLat: -0.07, dLon: 11.25 / 128,
+      reuseFrameShards: true,
+      frameTimes,
+      cellAt: () => ({ wStar: 2.2, liftMsl: 2600, liftAgl: 2000, windU: 2, windV: 0 })
+    });
+
+    const realSolve = vi.mocked(solveXcGrid).getMockImplementation()!;
+    let polarIdx = 0;
+    vi.mocked(solveXcGrid).mockImplementation(lattice => {
+      const p = polarIdx++;
+      const { columns, rows, frames } = lattice;
+      const cells = columns * rows, slots = frames.length * cells;
+      const openM = new Float32Array(slots);
+      const triangleM = new Float32Array(slots);
+      const bearingDeg = new Int16Array(slots);
+      for (let f = 0; f < frames.length; f++) {
+        const fOff = f * cells;
+        for (let r = 0; r < rows; r++) {
+          const rOff = fOff + r * columns;
+          for (let c = 0; c < columns; c++) {
+            const i = rOff + c;
+            if (c >= 128) {
+              openM[i] = 60_000 + p * 15_000;
+              triangleM[i] = 40_000 + p * 10_000;
+              bearingDeg[i] = 90;
+            } else {
+              let h = (((f + 1) * 73_856_093) ^ ((c + 1) * 19_349_663) ^ ((r + 1) * 83_492_791) ^ ((p + 1) * 2_654_435_761)) >>> 0;
+              h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+              h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+              h = (h ^ (h >>> 16)) >>> 0;
+              openM[i] = decodeXcKm(h & 0xff) * 1000;
+              triangleM[i] = decodeXcKm((h >>> 8) & 0xff) * 1000;
+              bearingDeg[i] = ((h >>> 16) % 360);
+            }
+          }
+        }
+      }
+      return { openM, triangleM, bearingDeg } as ReturnType<typeof solveXcGrid>;
+    });
+
+    let built;
+    try {
+      built = await buildXcFile(store, manifest, mapDataRef);
+    } finally {
+      vi.mocked(solveXcGrid).mockImplementation(realSolve);
+    }
+    const index = parseXcFile(built.bytes);
+    const noisyEntry = index.tile(XC_DETAIL_ZOOM, 6, 12)!;
+    const calmEntry = index.tile(XC_DETAIL_ZOOM, 7, 12)!;
+    expect(noisyEntry).toBeDefined();
+    expect(calmEntry).toBeDefined();
+    expect(noisyEntry.bytes).toBeLessThanOrEqual(XC_TILE_BYTES);
+    expect(calmEntry.bytes).toBeLessThanOrEqual(XC_TILE_BYTES);
+
+    const noisyTile = await decodeXcTile(built.bytes.subarray(noisyEntry.offset, noisyEntry.offset + noisyEntry.bytes));
+    const calmTile = await decodeXcTile(built.bytes.subarray(calmEntry.offset, calmEntry.offset + calmEntry.bytes));
+    const ovEntry = index.tile(XC_OVERVIEW_ZOOM, 0, 0)!;
+    const ovTile = await decodeXcTile(built.bytes.subarray(ovEntry.offset, ovEntry.offset + ovEntry.bytes));
+    expect(ovEntry.bytes).toBeLessThanOrEqual(XC_TILE_BYTES);
+    expect(ovTile.columns).toBeLessThan(180);
+    expect(noisyTile.columns).toBe(96);
+    expect(noisyTile.rows).toBe(96);
+    expect(calmTile.columns).toBe(128);
+    expect(calmTile.rows).toBe(128);
+    expect(built.steppedTiles).toEqual(expect.arrayContaining([
+      { tile: '5/6/12', columns: 96, rows: 96, bytes: noisyEntry.bytes },
+      { tile: '0/0/0', columns: ovTile.columns, rows: ovTile.rows, bytes: ovEntry.bytes }
+    ]));
+    expect(built.steppedTiles?.some(t => t.tile === '5/7/12')).toBe(false);
+  }, 30_000);
 });

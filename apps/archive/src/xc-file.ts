@@ -10,7 +10,7 @@ import { assertWindFrameLayout, parseWindFrame, WIND_INDEX_ENTRIES, windDataSche
 import {
   encodeXcBearing, encodeXcFile, encodeXcKm, encodeXcTile, XC_CELL_COVERED, XC_CELL_LAND,
   XC_DETAIL_ZOOM, XC_FRAME_DAYLIGHT, XC_FRAME_HAZARD, XC_FRAME_UNAVAILABLE, XC_OVERVIEW_ZOOM,
-  XC_POLARS, xcTileBounds, type XcTile
+  XC_POLARS, XC_TILE_BYTES, xcTileBounds, type XcTile
 } from '@av/contracts/xc-file';
 import {
   buildMapDataXcLattice, captureRouteFrames, isHardHazard, xcHazardInputs, locateLatticePoint, solveXcGrid, XC_POLAR_PRESETS,
@@ -22,10 +22,19 @@ import { sha256Hex } from './storage.ts';
 
 const OVERVIEW_MAX_SIDE = 180;
 const DETAIL_SIDE = 128;
+/** Side-length multipliers tried when a compressed tile exceeds `XC_TILE_BYTES` (128, 96, 64 for detail tiles). */
+const TILE_STEP_SCALES = [1, 0.75, 0.5] as const;
 const MAX_TILE_POOL_HALF_SPAN = 8;
 /** Corridor proximity (m) within which severe heavy rain / extreme gusts hatch alongside flyable (>= 10 km) XC air. */
 const ROUTE_HAZARD_CORRIDOR_M = 50_000;
 const MIN_CORRIDOR_XC_KM = 10;
+
+interface SteppedXcTile {
+  readonly tile: string;
+  readonly columns: number;
+  readonly rows: number;
+  readonly bytes: number;
+}
 
 interface BuildXcFileOutcome {
   readonly bytes: Uint8Array;
@@ -33,6 +42,8 @@ interface BuildXcFileOutcome {
   readonly detailTiles: number;
   readonly frames: number;
   readonly largestTile: number;
+  readonly largestTileId: string;
+  readonly steppedTiles?: readonly SteppedXcTile[];
 }
 
 interface QuantizedPolarPlanes {
@@ -448,6 +459,30 @@ export async function buildXcFile(
     native.grid.wrapLongitude ? 180 : mEast,
     Math.min(85, mNorth)
   ];
+  const steppedTiles: SteppedXcTile[] = [];
+  const projectFittedTile = (
+    z: number, x: number, y: number, bounds: GeographicBounds, baseCols: number, baseRows: number, detailTiles?: readonly number[]
+  ) => {
+    let built: ReturnType<typeof projectTile> = null;
+    let prevCols = 0, prevRows = 0;
+    for (let i = 0; i < TILE_STEP_SCALES.length; i++) {
+      const scale = TILE_STEP_SCALES[i]!;
+      const cols = Math.max(2, Math.round(baseCols * scale));
+      const rows = Math.max(2, Math.round(baseRows * scale));
+      if (cols === prevCols && rows === prevRows) continue;
+      prevCols = cols;
+      prevRows = rows;
+      if (i > 0) signal?.throwIfAborted();
+      built = projectTile(z, x, y, bounds, cols, rows, detailTiles);
+      if (!built) return null;
+      if (built.bytes.length <= XC_TILE_BYTES) {
+        if (i > 0) steppedTiles.push({ tile: `${z}/${x}/${y}`, columns: cols, rows, bytes: built.bytes.length });
+        return built;
+      }
+    }
+    return built;
+  };
+
   const needDetail = columns > OVERVIEW_MAX_SIDE || rows > OVERVIEW_MAX_SIDE;
   const detailEncoded: { z: number; x: number; y: number; bytes: Uint8Array; sha256: string }[] = [];
   if (needDetail) {
@@ -458,7 +493,7 @@ export async function buildXcFile(
         signal?.throwIfAborted();
         const tb = xcTileBounds(XC_DETAIL_ZOOM, tx, ty);
         if (!boundsOverlap(ovBounds, tb)) continue;
-        const built = projectTile(XC_DETAIL_ZOOM, tx, ty, tb, tSide, tSide);
+        const built = projectFittedTile(XC_DETAIL_ZOOM, tx, ty, tb, tSide, tSide);
         if (built) detailEncoded.push(built);
       }
     }
@@ -472,15 +507,21 @@ export async function buildXcFile(
   const ovCols = Math.min(OVERVIEW_MAX_SIDE, Math.max(16, columns <= OVERVIEW_MAX_SIDE ? columns : Math.round(OVERVIEW_MAX_SIDE * (aspect >= 1 ? 1 : aspect))));
   const ovRows = Math.min(OVERVIEW_MAX_SIDE, Math.max(16, rows <= OVERVIEW_MAX_SIDE ? rows : Math.round(OVERVIEW_MAX_SIDE / (aspect >= 1 ? aspect : 1))));
   const detailAddrs = detailEncoded.map(t => (t.x << 8) | t.y);
-  const overviewTile = projectTile(XC_OVERVIEW_ZOOM, 0, 0, ovBounds, ovCols, ovRows, detailAddrs)!;
+  const overviewTile = projectFittedTile(XC_OVERVIEW_ZOOM, 0, 0, ovBounds, ovCols, ovRows, detailAddrs)!;
 
   const allTiles = [overviewTile, ...detailEncoded];
   const encodedFile = encodeXcFile({ model: manifest.model, buildId: manifest.buildId, frames: frameIds, polars: XC_POLARS }, allTiles);
+  let largest = overviewTile;
+  for (const tile of detailEncoded) {
+    if (tile.bytes.length > largest.bytes.length) largest = tile;
+  }
   return {
     bytes: encodedFile,
     tiles: allTiles.length,
     detailTiles: detailEncoded.length,
     frames: F,
-    largestTile: allTiles.reduce((most, t) => Math.max(most, t.bytes.length), 0)
+    largestTile: largest.bytes.length,
+    largestTileId: `${largest.z}/${largest.x}/${largest.y}`,
+    ...(steppedTiles.length > 0 ? { steppedTiles } : {})
   };
 }

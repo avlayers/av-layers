@@ -221,54 +221,67 @@ describe('xc-file binary contract', () => {
     expect(admit).toHaveBeenCalledTimes(1);
     await expect(decodeXcTile(deflateRawSync(new Uint8Array(XC_TILE_RAW_BYTES + 1), { level: 1 }))).rejects.toThrow();
 
-    // Realistic non-zero diurnal/spatial gradient at 100 active frames compresses well inside XC_TILE_BYTES (2 MiB) and XC_TILE_RAW_BYTES (32 MiB).
-    const gCols = 128, gRows = 128, gCells = gCols * gRows, gActive = 100, gSlots = gActive * gCells;
-    const gOpen = XC_POLARS.map(() => new Uint8Array(gSlots));
-    const gClosed = XC_POLARS.map(() => new Uint8Array(gSlots));
-    const gDir = XC_POLARS.map(() => new Uint8Array(gSlots));
-    for (let a = 0; a < gActive; a++) {
-      const hour = a % 24;
-      const diurnal = hour >= 9 && hour <= 18 ? Math.sin(((hour - 9) / 9) * Math.PI) : 0;
-      const baseOff = a * gCells;
-      for (let r = 0; r < gRows; r++) {
-        const rOff = baseOff + r * gCols;
-        const latWave = 0.6 + 0.4 * Math.sin(r * 0.05 + a * 0.1);
-        for (let c = 0; c < gCols; c++) {
-          const idx = rOff + c;
-          const baseKm = diurnal > 0 ? Math.round(140 * diurnal * latWave * (0.5 + 0.5 * Math.cos(c * 0.04))) : 0;
-          const brg = baseKm >= 10 ? encodeXcBearing((225 + Math.floor((r + c) / 16) * 11.25) % 360) : 0;
-          for (let p = 0; p < XC_POLARS.length; p++) {
-            const scale = 0.8 + p * 0.15;
-            gOpen[p]![idx] = encodeXcKm(baseKm * scale);
-            gClosed[p]![idx] = encodeXcKm(baseKm * scale * 0.7);
-            gDir[p]![idx] = brg;
+    // Realistic per-cell summer entropy at 44 flyable frames: 128x128 overflows XC_TILE_BYTES (2 MiB),
+    // while stepping down to 96x96 fits inside XC_TILE_BYTES and roundtrips cleanly (#1944).
+    const makeNoisySummerTile = (side: number, activeCount: number): XcTile => {
+      const cells = side * side, slots = activeCount * cells;
+      const openCodes = XC_POLARS.map(() => new Uint8Array(slots));
+      const closedCodes = XC_POLARS.map(() => new Uint8Array(slots));
+      const dirCodes = XC_POLARS.map(() => new Uint8Array(slots));
+      for (let a = 0; a < activeCount; a++) {
+        const baseOff = a * cells;
+        for (let r = 0; r < side; r++) {
+          const rOff = baseOff + r * side;
+          for (let c = 0; c < side; c++) {
+            const idx = rOff + c;
+            let h = (((a + 1) * 73_856_093) ^ ((c + 1) * 19_349_663) ^ ((r + 1) * 83_492_791)) >>> 0;
+            h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+            h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+            h = (h ^ (h >>> 16)) >>> 0;
+            const baseKm = (h & 0x3f) < 32 ? 15 + ((h >>> 6) & 0x7f) : 0;
+            const brg = baseKm > 0 ? encodeXcBearing(((h >>> 13) & 0x1f) * 11.25) : 0;
+            for (let p = 0; p < XC_POLARS.length; p++) {
+              const jitter = ((h >>> (18 + p * 2)) & 0x03) - 1;
+              const scale = 0.8 + p * 0.15;
+              openCodes[p]![idx] = baseKm > 0 ? encodeXcKm(Math.max(1, baseKm * scale + jitter)) : 0;
+              closedCodes[p]![idx] = baseKm > 0 ? encodeXcKm(Math.max(1, baseKm * scale * 0.7 + jitter)) : 0;
+              dirCodes[p]![idx] = brg;
+            }
           }
         }
       }
-    }
-    const gradRaw = encodeXcTile({
-      model: 'icon-eu',
-      buildId: '20260621T060000Z-00000000-0000-0000-0000-000000000001',
-      z: XC_DETAIL_ZOOM, x: 16, y: 11,
-      bounds: xcTileBounds(XC_DETAIL_ZOOM, 16, 11),
-      columns: gCols, rows: gRows,
-      frames: Array.from({ length: gActive }, (_, i) => `f${String(i + 1).padStart(3, '0')}`),
-      activeFrames: Array.from({ length: gActive }, (_, i) => i),
-      polars: XC_POLARS,
-      cellFlags: new Uint8Array(gCells).fill(XC_CELL_COVERED | XC_CELL_LAND),
-      frameFlags: new Uint8Array(gSlots).fill(XC_FRAME_DAYLIGHT),
-      openCodes: gOpen,
-      closedCodes: gClosed,
-      dirCodes: gDir
-    });
-    expect(gradRaw.byteLength).toBeGreaterThan(OLD_CAP_BYTES);
-    expect(gradRaw.byteLength).toBeLessThan(XC_TILE_RAW_BYTES);
-    const gradWire = deflateRawSync(gradRaw, { level: 6 });
-    expect(gradWire.byteLength).toBeLessThan(XC_TILE_BYTES);
-    const gradDecoded = await decodeXcTile(gradWire);
-    const probe = 14 * gCells + 64 * gCols + 64;
-    expect(gradDecoded.openCodes[3]![probe]).toBe(gOpen[3]![probe]);
-    expect(gradDecoded.closedCodes[0]![probe]).toBe(gClosed[0]![probe]);
-    expect(gradDecoded.dirCodes![1]![probe]).toBe(gDir[1]![probe]);
+      return {
+        model: 'icon-eu',
+        buildId: '20260621T060000Z-00000000-0000-0000-0000-000000000001',
+        z: XC_DETAIL_ZOOM, x: 16, y: 11,
+        bounds: xcTileBounds(XC_DETAIL_ZOOM, 16, 11),
+        columns: side, rows: side,
+        frames: Array.from({ length: activeCount }, (_, i) => `f${String(i + 1).padStart(3, '0')}`),
+        activeFrames: Array.from({ length: activeCount }, (_, i) => i),
+        polars: XC_POLARS,
+        cellFlags: new Uint8Array(cells).fill(XC_CELL_COVERED | XC_CELL_LAND),
+        frameFlags: new Uint8Array(slots).fill(XC_FRAME_DAYLIGHT),
+        openCodes,
+        closedCodes,
+        dirCodes
+      };
+    };
+
+    const fullSummerRaw = encodeXcTile(makeNoisySummerTile(128, 44));
+    expect(fullSummerRaw.byteLength).toBeLessThan(XC_TILE_RAW_BYTES);
+    const fullSummerWire = deflateRawSync(fullSummerRaw, { level: 6 });
+    expect(fullSummerWire.byteLength).toBeGreaterThan(XC_TILE_BYTES);
+    await expect(decodeXcTile(fullSummerWire)).rejects.toThrow('exceeds its budget');
+
+    const steppedSummer = makeNoisySummerTile(96, 44);
+    const steppedSummerRaw = encodeXcTile(steppedSummer);
+    expect(steppedSummerRaw.byteLength).toBeLessThan(XC_TILE_RAW_BYTES);
+    const steppedSummerWire = deflateRawSync(steppedSummerRaw, { level: 6 });
+    expect(steppedSummerWire.byteLength).toBeLessThan(XC_TILE_BYTES);
+    const steppedDecoded = await decodeXcTile(steppedSummerWire);
+    const probe = 14 * 96 * 96 + 48 * 96 + 48;
+    expect(steppedDecoded.openCodes[3]![probe]).toBe(steppedSummer.openCodes[3]![probe]);
+    expect(steppedDecoded.closedCodes[0]![probe]).toBe(steppedSummer.closedCodes[0]![probe]);
+    expect(steppedDecoded.dirCodes![1]![probe]).toBe(steppedSummer.dirCodes![1]![probe]);
   });
 });
