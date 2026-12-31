@@ -21,10 +21,18 @@ function fixture(product: ProductDefinition = DEFAULT_PRODUCT, cycle = '2026-12-
 }
 type ProbeOptions = Parameters<typeof serving.probeApi>[0];
 /** Monitors `manifest` at `now`; `during` reports more observations after the manifest and may throw. */
-function observe(manifest: ManifestV5, now: number, during?: (options: ProbeOptions) => void) {
+function observe(
+  manifest: ManifestV5,
+  now: number,
+  during?: (options: ProbeOptions) => void,
+  options?: { fetchImpl?: typeof fetch; environment?: 'staging' | 'production' }
+) {
   vi.spyOn(Date, 'now').mockReturnValue(now);
-  vi.spyOn(serving, 'probeApi').mockImplementation(async options => { options.observeManifest?.(manifest); during?.(options); return manifest; });
-  return monitor('https://api.example', manifest.model);
+  vi.spyOn(serving, 'probeApi').mockImplementation(async probe => { probe.observeManifest?.(manifest); during?.(probe); return manifest; });
+  return monitor('https://api.example', manifest.model, undefined, {
+    fetchImpl: options?.fetchImpl ?? (async () => new Response(null, { status: 200 })),
+    environment: options?.environment
+  });
 }
 const text = (result: { findings: string[] }) => result.findings.join(';');
 
@@ -182,4 +190,69 @@ it('separates stale-model findings from serving failures', () => {
     { model: 'gfs', findings: ['upstream-lag: late', 'serving-integrity: corrupt'] },
     { model: 'mcp', findings: ['allowance-spent: empty'] }
   ])).toEqual({ servingFailed: true, staleModels: ['gfs'] });
+});
+
+it('warns on missing launch, XC or series files once a build is more than 2 h old', async () => {
+  const manifest = fixture(getProduct('icon-eu')!);
+  const created = Date.parse(manifest.createdAt);
+  const problem = (title: string) => Response.json({ type: `urn:windy-av:${title}`, title, status: 404 }, { status: 404 });
+
+  // A 30 min old build skips post-publish probes and yields no warnings.
+  const youngFetch = vi.fn<typeof fetch>(async () => problem('xc-not-ready'));
+  const young = await observe(manifest, created + 30 * 60_000, undefined, { fetchImpl: youngFetch });
+  expect(young).toMatchObject({ healthy: true, findings: [], warnings: [] });
+  expect(youngFetch).not.toHaveBeenCalled();
+
+  // A 3 h old build answering xc-not-ready yields one warning naming model, build and forecast-series.yml.
+  const seen: string[] = [];
+  const xcMissing = await observe(manifest, created + 3 * HOUR, undefined, {
+    fetchImpl: async input => {
+      const path = new URL(String(input)).pathname;
+      seen.push(path);
+      if (path.endsWith('/xc/0/0/0')) return problem('xc-not-ready');
+      if (path.endsWith('/launches/8/0/0')) return problem('no-launches');
+      return Response.json({ frames: [], kinds: [] });
+    }
+  });
+  expect(seen).toHaveLength(3);
+  expect(xcMissing).toMatchObject({ healthy: true, findings: [] });
+  expect(xcMissing.warnings).toHaveLength(1);
+  for (const token of [manifest.model, manifest.buildId, 'forecast-series.yml']) {
+    expect(xcMissing.warnings[0]).toContain(token);
+  }
+
+  // no-xc and no-launches mean the files exist and yield no warnings.
+  const present = await observe(manifest, created + 3 * HOUR, undefined, {
+    fetchImpl: async input => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith('/xc/0/0/0')) return problem('no-xc');
+      if (path.endsWith('/launches/8/0/0')) return problem('no-launches');
+      return Response.json({ frames: [], kinds: [] });
+    }
+  });
+  expect(present).toMatchObject({ healthy: true, findings: [], warnings: [] });
+
+  // All three missing yield three warnings, naming the configured environment.
+  const allMissing = await observe(manifest, created + 3 * HOUR, undefined, {
+    environment: 'staging',
+    fetchImpl: async input => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith('/xc/0/0/0')) return problem('xc-not-ready');
+      if (path.endsWith('/launches/8/0/0')) return problem('launches-not-ready');
+      return problem('unknown-resource');
+    }
+  });
+  expect(allMissing).toMatchObject({ healthy: true, findings: [] });
+  expect(allMissing.warnings).toHaveLength(3);
+  for (const warning of allMissing.warnings) {
+    for (const token of [manifest.model, manifest.buildId, 'forecast-series.yml', '-f environment=staging']) {
+      expect(warning).toContain(token);
+    }
+  }
+
+  // Transient network errors on optional probes warn-only and do not fail health.
+  const transient = await observe(manifest, created + 3 * HOUR, undefined, {
+    fetchImpl: async () => { throw new Error('network down'); }
+  });
+  expect(transient).toMatchObject({ healthy: true, findings: [], warnings: [] });
 });

@@ -62,7 +62,9 @@ Series copies and route inputs stay only for the build of the run, the live one,
 newest of the others.
 
 Until a file lands, its route answers 404. A run that fails, runs out of time, or gives way
-to newer runs leaves files missing, and so can a rollback. Start it again for the build that
+to newer runs leaves files missing, and so can a rollback. `health.yml` warns on any live
+build over 2 h old that lacks its launch file, XC file or series copy, with the command to
+repair it. Start it again for the build that
 is live, or name another with `-f build-id=BUILD_ID`:
 
 ```sh
