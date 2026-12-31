@@ -196,6 +196,7 @@ export {
   glideWing,
   GUIDE_PAGES,
   isIn3d,
+  isWindShown,
   LAUNCH_PAGES,
   launchPage,
   middle,

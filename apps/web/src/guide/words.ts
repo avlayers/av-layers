@@ -229,7 +229,7 @@ export const LAYER: Readonly<Record<Colour, Entry>> = {
     `Marginal below {distance ${SIGHT.care}}. No-go below {distance ${SIGHT.no}}, up to {height ${SIGHT.near}} AGL. GFS and RRFS only`
   ]
 };
-export const HATCHED: Entry = ['No data, or wind altitude below the ground'];
+export const HATCHED: Entry = ['No data'];
 export const XC_HAZARD: Entry = ['XC hazard: strong wind, gusts, rain, storm or low cloud'];
 export const MEETING: Entry = ['Winds meet near the ground: rising air', 'Not with GFS'];
 export const WIND = {

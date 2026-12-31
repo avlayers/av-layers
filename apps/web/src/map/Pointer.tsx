@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { valueOf } from '@av/feed';
 import type { Pos } from '@av/pilot';
 import { polar } from '@av/air/math';
-import { clockNow, format, S, shownLayer } from '@av/state';
+import { clockNow, format, isWindShown, S, shownLayer } from '@av/state';
 import { Mark } from '@av/ui';
 import { WindValue } from '@av/charts';
 import { useBeat, useMouse } from '../parts/hooks.ts';
@@ -53,7 +53,7 @@ export function Pointer() {
   const y = mouse.y * stage.size.h;
   const at = stage.toWorld(x, y);
   const content = layerContent(at);
-  const blow = S.map.wind || shownLayer() === 'speed' ? windNow()?.(...at) : null;
+  const blow = isWindShown() ? windNow()?.(...at) : null;
   if (!content && !blow) return null;
   return (
     <div
