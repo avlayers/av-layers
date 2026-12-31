@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, runCycle, mapForecastHorizonNotice, syncCoverageSeam, type DisplayUnits, type GeoPoint, type PinnedBuild } from '@av/client';
+import { AUTO_MODEL_ID, formatBuildFreshness, hourlyFrameCount, formatRunAge, formatZoneTime, runCycle, mapForecastHorizonNotice, syncCoverageSeam, type DisplayUnits, type GeoPoint, type PinnedBuild } from '@av/client';
 import { toUnitPreferences } from '../platform/units';
 import { RIDGE_VISIBLE_ZOOM } from '../features/ridge/ridge-release';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
@@ -196,7 +196,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const next = day ? ctx.forecastSession.autoNext(linkMs(day, Date.parse(frames.at(-1)!.validTime), timeZone)) : null;
       const link = next && next !== OUTLOOK_MODEL ? { name: modelLabel(next), outlook: false }
         : open && current.manifest.model !== OUTLOOK_MODEL && lat >= south! && lat <= north! && ctx.forecastSession.outlook(OUTLOOK_MODEL) ? { name: modelLabel(OUTLOOK_MODEL), outlook: true } : null;
-      live.timeline?.update(frames, ctx.selectedFrame(), !current || ctx.forecast().expired || ctx.forecast().mapFailed, current?.manifest.frames.slice(frames.length), link);
+      live.timeline?.update(frames, ctx.selectedFrame(), !current || ctx.forecast().expired || ctx.forecast().mapFailed, current?.manifest.frames.slice(frames.length), link, current ? hourlyFrameCount(current.manifest) : 0);
     },
 
     updateWind() { live.wind?.session.update(); live.point?.feature.syncWind(); },

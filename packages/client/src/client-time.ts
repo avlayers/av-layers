@@ -183,9 +183,25 @@ export function lateRun(model: string, cycle: string | undefined, now = Date.now
  */
 export function frameStepMs(manifest: Pick<ManifestV5, 'model' | 'cycle'>, frame: Pick<FrameLike, 'validTime' | 'intervalStart' | 'intervalEnd'>): number {
   const span = Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart);
-  const opt = MODEL_OPTIONS.find(item => item.modelId === manifest.model), tail = opt && 'tail' in opt ? opt.tail : undefined;
+  const tail = modelTail(manifest.model);
   const tailMs = tail && Date.parse(frame.validTime) - Date.parse(manifest.cycle) > tail[0] * HOUR_MS ? tail[1] * HOUR_MS : HOUR_MS;
   return Math.max(HOUR_MS, span || 0, tailMs);
+}
+
+/**
+ * How many of `manifest`'s map frames are its hourly map, before the model's frames widen (`MODEL_OPTIONS` tail). The frames
+ * after them, on the map or not, are the less certain outlook: chips, marks, fainter stars and outlook wording key on this.
+ */
+export function hourlyFrameCount(manifest: Pick<ManifestV5, 'model' | 'cycle' | 'frames' | 'mapFrameCount'>): number {
+  const frames = renderedFrames(manifest), tail = modelTail(manifest.model);
+  if (!tail) return frames.length;
+  const end = Date.parse(manifest.cycle) + tail[0] * HOUR_MS, index = frames.findIndex(frame => Date.parse(frame.validTime) > end);
+  return index < 0 ? frames.length : index;
+}
+
+function modelTail(model: string): readonly [number, number] | undefined {
+  const option = MODEL_OPTIONS.find(item => item.modelId === model);
+  return option && 'tail' in option ? option.tail : undefined;
 }
 
 export function watchBuildExpiry(expiresAtMs: number, expire: () => void, targets: EventTarget[], now: () => number = Date.now): () => void {

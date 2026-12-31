@@ -1,6 +1,7 @@
 import { DAY_MS, MINUTE_MS } from '@av/contracts/time';
 import type { ManifestV5, ModelId, ModelPointer } from '@av/contracts/publication';
 import { classifyForecastDays, dayStars, daytime, wholeStars, type DayStars } from './client-outlook.ts';
+import { hourlyFrameCount } from './client-time.ts';
 import type { PinnedBuild } from './client-types.ts';
 import type { PointHourStars } from './client-view.ts';
 
@@ -79,18 +80,18 @@ const span = (frame: ManifestV5['frames'][number]) => `${Date.parse(frame.interv
 
 /**
  * The outlook days of `now` (in `timeZone`) whose stars changed since `was`, by local date. A day is compared only when
- * both runs rate every one of its 06:00-21:00 tail frames, over the same interval, and the chip's own figure (with any
- * map frame) equals the figure over those frames. It changed when the half-star maxima differ by 2 or more, or when it
+ * both runs rate every one of its 06:00-21:00 frames past the hourly map, over the same interval, and the chip's own figure
+ * (with any hourly frame) equals the figure over those frames. It changed when the half-star maxima differ by 2 or more, or when it
  * turns to or from a hazard against a day of 1 star or more. Empty for runs rated differently (`comparableRuns`).
  */
 export function outlookShifts(now: RunStars, was: RunStars, timeZone: string): Map<string, OutlookShift> {
   const shifts = new Map<string, OutlookShift>();
   if (!comparableRuns(now.build, was.build)) return shifts;
-  const frames = now.build.manifest.frames, mapCount = now.build.manifest.mapFrameCount ?? frames.length;
+  const frames = now.build.manifest.frames, hourly = hourlyFrameCount(now.build.manifest);
   const earlier = new Map(was.build.manifest.frames.map(frame => [span(frame), frame.id]));
   const validMs = (index: number) => Date.parse(frames[index]!.validTime);
   const hour = (index: number) => ({ validMs: validMs(index), stars: now.stars.get(frames[index]!.id) });
-  for (const day of classifyForecastDays(frames, index => index < mapCount, timeZone)) {
+  for (const day of classifyForecastDays(frames, index => index < hourly, timeZone)) {
     if (day.kind !== 'outlook') continue;
     const hours = day.tail.filter(index => daytime(validMs(index), timeZone))
       .map(index => ({ ...hour(index), prior: was.stars.get(earlier.get(span(frames[index]!)) ?? '') }));

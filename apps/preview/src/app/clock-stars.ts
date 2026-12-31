@@ -1,5 +1,5 @@
 import { computed, effect, untracked, type ReadonlySignal } from '@preact/signals';
-import { assessHour, pointHourStars, type ApiClient, type CautionId, type GeoPoint, type PinnedBuild, type PointHourStars } from '@av/client';
+import { assessHour, hourlyFrameCount, pointHourStars, type ApiClient, type CautionId, type GeoPoint, type PinnedBuild, type PointHourStars } from '@av/client';
 import type { PointHour } from '../features/point/point-session';
 import type { PreviousStarsSource } from './previous-stars';
 import type { StarPaint } from '../features/timeline/timeline-types';
@@ -54,10 +54,10 @@ export function createClockStars(options: ClockStarsOptions): {
     return { key: `${build.manifest.buildId}|${at.lat}|${at.lon}`, at, build };
   }
 
-  /** The previous run's stars, read lazily: only a GFS build with outlook days (frames past the map) loads them. */
+  /** The previous run's stars, read lazily: only a build with outlook days (frames past its hourly map) loads them. */
   function source(): Promise<Previous | undefined> | undefined {
     const build = options.forecast().build;
-    if (!options.api || !build?.retained || !(build.manifest.mapFrameCount! < build.manifest.frames.length)) { previous?.cancel(); return; }
+    if (!options.api || !build?.retained || !(hourlyFrameCount(build.manifest) < build.manifest.frames.length)) { previous?.cancel(); return; }
     return importing ??= import('./previous-stars').then(({ createPreviousStars }) => {
       if (options.signal.aborted) return undefined;
       previous = createPreviousStars({ api: options.api!, series: cache, changed: refresh, signal: options.signal });

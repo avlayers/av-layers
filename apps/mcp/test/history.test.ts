@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '@av/client';
 import { historyKeys, historyRuns } from '@av/contracts/history';
-import { daysWithRuns, keptList, PAST_DAYS, pastDays as days, pastDaysFit, pastFits, pastLists, pastModel, reachOf, runMonths } from '../src/history.ts';
+import { daysWithRuns, hourlyMapEnd, keptList, PAST_DAYS, pastDays as days, pastDaysFit, pastFits, pastLists, pastModel, reachOf, runMonths } from '../src/history.ts';
 import { PRODUCTS } from '@av/contracts/models';
 import { covers } from '../src/runs.ts';
 import { nearRow } from '../src/launches.ts';
@@ -402,6 +402,8 @@ it('gives the morning runs every try when no run was made during the day', async
 it('counts a run only as far as it is hourly: a week-long model\'s run of four days ago has no day', async () => {
   const gfs = PRODUCTS.find(product => product.modelId === 'gfs')!, old = { buildId: 'o', created: '2026-12-16T05:00:00Z' }, list = { from: '', complete: true, runs: [old] };
   expect(reachOf(gfs, false)).toBe(72);
+  // A map through day 7 is hourly only to 72 h (#1546).
+  expect(hourlyMapEnd({ ...gfs, mapEndHour: 165 })).toBe(72);
   expect(reachOf(gfs, true)).toBe(168);
   expect(daysWithRuns(list, ['2026-12-20'], zurich, reachOf(gfs, false))).toBe(0);
   // As an early look issued four days before, it has.

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatPlaceTime, formatRunAge, runCycle, formatViewerTime, localMs, mapForecastHorizonNotice, buildAgeMs, longitudeOffsetHours, placeDateKey, selectHostFrame, watchBuildExpiry } from './index';
+import { getProduct } from '@av/contracts/models';
+import { formatPlaceTime, formatRunAge, hourlyFrameCount, runCycle, formatViewerTime, localMs, mapForecastHorizonNotice, buildAgeMs, longitudeOffsetHours, placeDateKey, selectHostFrame, watchBuildExpiry } from './index';
 
 afterEach(() => vi.useRealTimers());
 
@@ -140,5 +141,25 @@ describe('localMs DST transitions', () => {
     expect(new Date(localMs('2026-09-27', 150, 'Pacific/Auckland')).toISOString()).toBe('2026-09-26T13:30:00.000Z');
     expect(new Date(localMs('2026-03-08', 150, 'America/Denver')).toISOString()).toBe('2026-03-08T08:30:00.000Z');
     expect(new Date(localMs('2026-09-06', 30, 'America/Santiago')).toISOString()).toBe('2026-09-06T04:30:00.000Z');
+  });
+});
+
+describe('hourlyFrameCount', () => {
+  const cycle = '2026-12-09T12:00:00.000Z';
+  const manifest = (model: string, mapFrameCount?: number) => {
+    const frames = getProduct(model)!.frameHours.map(hour => {
+      const at = new Date(Date.parse(cycle) + hour * 3_600_000).toISOString();
+      return { id: `f${hour}`, validTime: at, intervalStart: at, intervalEnd: at };
+    });
+    return { model, cycle, frames, ...mapFrameCount === undefined ? {} : { mapFrameCount } };
+  };
+  it('ends at the last hourly frame, hour 72 included, however far the map goes (#1546)', () => {
+    expect(hourlyFrameCount(manifest('gfs', 72))).toBe(72);
+    expect(hourlyFrameCount(manifest('gfs', 103))).toBe(72);
+    expect(manifest('gfs').frames[71]!.id).toBe('f72');
+  });
+  it('is the map where it ends sooner or the model never widens', () => {
+    expect(hourlyFrameCount(manifest('gfs', 48))).toBe(48);
+    expect(hourlyFrameCount(manifest('icon-eu'))).toBe(getProduct('icon-eu')!.frameHours.length);
   });
 });

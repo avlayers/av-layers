@@ -10,7 +10,7 @@ import { SITE_TILES } from '@av/client/site-version';
 import { PRODUCTS } from '@av/contracts/models';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { isDark, type Light } from '@av/pilot';
-import { askedDates, FULL_DAYS, keptList, MORNING, pastDays, pastDaysFit, pastFits, pastLists, pastModel, reachOf, runMonths } from './history.ts';
+import { askedDates, FULL_DAYS, hourlyMapEnd, keptList, MORNING, pastDays, pastDaysFit, pastFits, pastLists, pastModel, reachOf, runMonths } from './history.ts';
 import { applied, cause, daylightHourOpen, daylightOver, daysRanked, dayWindows, hourOf, judgeHour, localTime, reading, round, lowVisibility, MELLOW, NO_STARS, NOT_ASSESSED, rulesOf, WINDOWS, withReason, type Goal, type Hour, type Rules } from './hours.ts';
 import { launchByDeadline, directions, distanceKm, LAUNCH_TILE_READS, launchAt, nearbyLaunches, launchName, nearRow, SAME_PLACE_KM, siteAt, type LaunchAt, type NearLaunch } from './launches.ts';
 import { overnightRain } from './rain.ts';
@@ -425,7 +425,7 @@ export async function catalogAnswer(api: Api, request: { place: Place | null; wo
     return {
       model: product.modelId, label: product.label, attribution: product.attribution, forced_by: product.forcingModel ?? null,
       grid_km: Math.round(product.nominalDxMeters / 100) / 10, cycles_utc: product.forecast.cycleHoursUtc,
-      hourly_map_hours: product.mapEndHour ?? frameHours.at(-1) ?? null, horizon_hours: frameHours.at(-1) ?? null,
+      hourly_map_hours: hourlyMapEnd(product), horizon_hours: frameHours.at(-1) ?? null,
       covers_place: place ? covers(product.modelId, place) : null,
       available: row?.available ?? false, latest_cycle_utc: row?.cycle ?? null
     };
