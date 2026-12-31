@@ -115,6 +115,13 @@ describe('camera, compass, and stand perspective', () => {
 });
 
 describe('route 3D fly-along & glide handoff', () => {
+  it('names the launch a route starts from once', async () => {
+    await open('route', 'route-load:stubai', 'relief');
+    const { landmarks, turnpoints } = route3dStub.data!;
+    expect(turnpoints[0]!.name).toBe('Kreuzjoch');
+    expect(landmarks.filter(({ kind }) => kind === 'launch').map(({ name }) => name)).toEqual(['Elfer', 'Habicht']);
+  });
+
   it('mounts the unified Flight Console in route mode with Fly/Pause, speed cycling, Stops, and Display options', async () => {
     await open('route', 'route-load:stubai', 'relief');
     expect(route3dStub.data?.mode).toBe('route');

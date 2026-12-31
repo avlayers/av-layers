@@ -29,7 +29,7 @@ import {
   type Route3DSample,
   type Route3DTurnpoint
 } from '@av/route3d/contract';
-import { feed, format, msOf, S } from '@av/state';
+import { feed, format, msOf, S, TURNPOINT_M } from '@av/state';
 import { LAYERS } from '../map/layers.ts';
 import { launchesInView } from '../map/launches.ts';
 import { airspaceInks } from '../map/lines.ts';
@@ -122,6 +122,8 @@ function sampleFromStretch(st: Stretch, fallbackGround: number): Route3DSample {
     groundM,
     speedMps: st.speed,
     windAtAlt: windAtOf(hr),
+    groundWind: hr && hr.u !== null && hr.v !== null ? [hr.u, hr.v] : null,
+    gustMps: hr?.gust ?? null,
     altM: st.heights ? meanHeight(st.heights) : Math.max(groundM + 120, st.top ?? groundM + 400),
     ...liftOf(air, hr, st.top ?? null),
     windU: wind?.[0] ?? null,
@@ -300,6 +302,7 @@ export function v2Format(): Route3DFormat {
   return {
     key: `${fmt.units.wind}|${fmt.units.height}|${above}|${scale.steps.join(',')}`,
     wind: fmt.wind,
+    gust: fmt.gust,
     top: (topM, groundM) => (above ? `${signed(topM - groundM, fmt.height)} ${fmt.units.height}` : fmt.altitude(topM)),
     windColour: mps => scale.colors[Math.max(0, stepOf(scale, mps) - 1)]!
   };
@@ -376,7 +379,11 @@ export function buildV2Route3DData(basemapOverride: Route3DBasemap | null, showL
   const anchors = buildAnchors(turnpoints, flown);
   const mid = points[Math.floor(points.length / 2)]!;
   const maxSpanM = Math.max(40_000, lengthOf(points) * 1.15);
-  const landmarks = [...buildPeakLandmarks(mid, maxSpanM, relief), ...buildLaunchLandmarks(mid, maxSpanM, false)];
+  // A turnpoint's own label names the place it stands on.
+  const landmarks = [
+    ...buildPeakLandmarks(mid, maxSpanM, relief),
+    ...buildLaunchLandmarks(mid, maxSpanM, false)
+  ].filter(lm => points.every(at => distance(xy(lm.lat, lm.lon), at) > TURNPOINT_M));
 
   return {
     mode: 'route',

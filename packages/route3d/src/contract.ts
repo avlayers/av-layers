@@ -34,6 +34,8 @@ export interface Route3DSample {
   /** Wind at flying altitude: u east, v north, m/s. */
   readonly windU: number | null;
   readonly windV: number | null;
+  /** Wind at the ground: u east, v north, m/s. Left out at a place, whose `windU` and `windV` it is. */
+  readonly groundWind?: readonly [number, number] | null;
   /** Gust at the ground, m/s. */
   readonly gustMps?: number | null;
   /** Vertical wave/convergence motion, m/s (positive = lift). */
@@ -143,6 +145,8 @@ export interface Route3DFormat {
   readonly key: string;
   /** Wind speed number in the pilot's unit. */
   readonly wind: (mps: number) => string;
+  /** Gust number in the pilot's unit. */
+  readonly gust: (mps: number) => string;
   /** Top-of-lift text with unit, over the ground or the sea as the pilot chose. */
   readonly top: (topM: number, groundM: number) => string;
   /** Wind speed colour (CSS). */
@@ -413,7 +417,7 @@ export function dataKey(d: Route3DData): string {
   for (const v of [d.totalMetres, d.startMs, d.endMs, d.launchDwellS, d.airspeedMps, d.planAirspeedMps, d.sinkMps, d.reachM ?? null]) num(v);
   for (const s of d.samples) {
     for (const v of [s.lat, s.lon, s.metres, s.timeMs, s.groundM, s.altM, s.speedMps, s.topM, s.lclM, s.lowBaseM, s.climbMps]) num(v);
-    for (const v of [s.windU, s.windV, s.gustMps, s.waveW, s.cloudLow, s.cloudMid, s.cloudHigh, s.cape, s.precipRate]) num(v);
+    for (const v of [s.windU, s.windV, s.groundWind?.[0], s.groundWind?.[1], s.gustMps, s.waveW, s.cloudLow, s.cloudMid, s.cloudHigh, s.cape, s.precipRate]) num(v);
     for (const v of [s.stormLevel, s.fogTopM, s.visibilityM]) num(v);
     const aloft = s.windAtAlt?.(s.altM);
     num(aloft?.[0]);

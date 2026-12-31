@@ -127,6 +127,7 @@ export function interpolateSample(samples: readonly Route3DSample[], metres: num
     windU: blend(a.windU, b.windU, t),
     windV: blend(a.windV, b.windV, t),
     waveW: mix(a.waveW, b.waveW, t),
+    groundWind: a.groundWind && b.groundWind ? [mix(a.groundWind[0], b.groundWind[0], t), mix(a.groundWind[1], b.groundWind[1], t)] : (t < 0.5 ? a : b).groundWind,
     gustMps: blend(a.gustMps ?? null, b.gustMps ?? null, t),
     cloudLow: blend(a.cloudLow, b.cloudLow, t),
     cloudMid: blend(a.cloudMid, b.cloudMid, t),

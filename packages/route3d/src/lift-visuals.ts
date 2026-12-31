@@ -1,8 +1,10 @@
 /** GPU-pooled active-character Top-of-Lift circles, route TOL envelope, nearby peak circles & launch sounding mast. */
 import * as THREE from 'three';
 import {
+  buildWindBadge,
   disposeBadgeTextures,
   getTolHeightTexture,
+  getMarkTexture,
   getWindSpeedTexture,
   liftColorHexFor,
   overlayColor,
@@ -272,7 +274,7 @@ export const STORM_AGL_M = 900;
 /** A bolt over a station with a forecast thunderstorm, the same size at any distance. */
 export function buildStormMark(): THREE.Sprite {
   const sprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: getWindSpeedTexture('⚡', '#facc15'), transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false })
+    new THREE.SpriteMaterial({ map: getMarkTexture('⚡', '#facc15'), transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false })
   );
   sprite.scale.set(0.09, 0.045, 1);
   sprite.renderOrder = 12;
@@ -397,13 +399,9 @@ export function buildPointColumnVisual(lat: number, lon: number, toLocal: ToLoca
 
   const badges: WindBadgeEntry[] = [];
   for (let i = 0; i < MAX_ARROWS; i++) {
-    const mat = new THREE.SpriteMaterial({ transparent: true, depthTest: true, depthWrite: false, opacity: 0.92 });
-    const sprite = new THREE.Sprite(mat);
-    sprite.visible = false;
-    sprite.renderOrder = 10;
-    sprite.userData['active'] = false;
+    const sprite = buildWindBadge();
     group.add(sprite);
-    badges.push({ sprite, mat, levelIndex: i, stepM: 420 });
+    badges.push({ sprite, levelIndex: i, stepM: 420 });
   }
 
   const storm = buildStormMark();
@@ -444,23 +442,11 @@ export function buildPointColumnVisual(lat: number, lon: number, toLocal: ToLoca
         tolCircle.position.y = topY;
         (tolCircleMat.uniforms['uColor']!.value as THREE.Color).set(liftHex);
 
-        const tex = getTolHeightTexture(format.top(Math.round(topM / LABEL_STEP_M) * LABEL_STEP_M, groundM), liftHex);
-        if (tex) {
-          if (tolBadgeMat.map !== tex) {
-            tolBadgeMat.map = tex;
-            tolBadgeMat.needsUpdate = true;
-          }
-          tolBadgeEntry.anchorY = topY;
-          tolBadgeEntry.radiusM = rad;
-          tolBadgeSprite.userData['active'] = true;
-        } else {
-          tolBadgeSprite.userData['active'] = false;
-          tolBadgeSprite.visible = false;
-        }
-      } else {
-        tolBadgeSprite.userData['active'] = false;
-        tolBadgeSprite.visible = false;
+        tolBadgeMat.map = getTolHeightTexture(format.top(Math.round(topM / LABEL_STEP_M) * LABEL_STEP_M, groundM), liftHex);
+        tolBadgeEntry.anchorY = topY;
+        tolBadgeEntry.radiusM = rad;
       }
+      tolBadgeSprite.userData['active'] = topM !== null && tolBadgeMat.map !== null;
 
       lclRing.visible = s.lclM !== null && s.lclM > groundM + 100 && s.lclM < 7500;
       lclRing.position.y = lclY ?? gY;
@@ -468,35 +454,17 @@ export function buildPointColumnVisual(lat: number, lon: number, toLocal: ToLoca
       const stepM = mastTopM - groundM > 2200 ? 520 : 400;
       const aPos: number[] = [];
       const aCol: number[] = [];
-      let count = 0;
-      for (let z = groundM + 120; z <= mastTopM && count < MAX_ARROWS; z += stepM) {
-        const wind = sampleWindAtAltitude(s, z);
+      badges.forEach((entry, i) => {
+        const z = groundM + 120 + i * stepM;
+        // The lowest arrow is the wind and gust at the ground.
+        const ground = i === 0 && s.windU !== null && s.windV !== null ? ([s.windU, s.windV] as const) : null;
+        const wind = z <= mastTopM ? (ground ?? sampleWindAtAltitude(s, z)) : null;
         const placed = wind && pushWindArrowQuads(aPos, aCol, 0, z * TERRAIN_EXAG, 0, wind[0], wind[1], 0.95, format.windColour);
-        const entry = badges[count]!;
-        if (placed) {
-          const tex = getWindSpeedTexture(format.wind(placed.spdMps), format.windColour(placed.spdMps));
-          if (tex) {
-            if (entry.mat.map !== tex) {
-              entry.mat.map = tex;
-              entry.mat.needsUpdate = true;
-            }
-            entry.sprite.position.set(placed.midX, placed.midY, placed.midZ);
-            entry.sprite.userData['active'] = true;
-            entry.stepM = stepM;
-          } else {
-            entry.sprite.userData['active'] = false;
-            entry.sprite.visible = false;
-          }
-        } else {
-          entry.sprite.userData['active'] = false;
-          entry.sprite.visible = false;
-        }
-        count++;
-      }
-      for (let i = count; i < MAX_ARROWS; i++) {
-        badges[i]!.sprite.userData['active'] = false;
-        badges[i]!.sprite.visible = false;
-      }
+        entry.sprite.material.map = placed && getWindSpeedTexture(format, placed.spdMps, ground && s.gustMps);
+        entry.sprite.userData['active'] = entry.sprite.material.map !== null;
+        if (placed) entry.sprite.position.set(placed.midX, placed.midY, placed.midZ);
+        entry.stepM = stepM;
+      });
 
       const pArr = arrowGeo.getAttribute('position') as THREE.BufferAttribute;
       const cArr = arrowGeo.getAttribute('color') as THREE.BufferAttribute;

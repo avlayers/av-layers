@@ -141,7 +141,15 @@ export {
   type Opening
 } from './navigation.ts';
 export { isOnWifi, isSavingData } from './net.ts';
-export { completeAt, isSamePlace, launchAt, launchOfTurnpoint, requestedPlace, siteNow } from './placeat.ts';
+export {
+  completeAt,
+  isSamePlace,
+  launchAt,
+  launchOfTurnpoint,
+  requestedPlace,
+  siteNow,
+  TURNPOINT_M
+} from './placeat.ts';
 export { UNNAMED } from './placename.ts';
 export { reasonWithValue } from './reasons.ts';
 export {
