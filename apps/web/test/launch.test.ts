@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, unserved, valueOf, type Choice, type Feed, type Run } from '@av/feed';
 import { kmh, type Verdict } from '@av/pilot';
-import { groundAir, type Hour } from '@av/air';
+import { groundAir, read, type Hour } from '@av/air';
 import { mix } from '@av/air/math';
 import {
   assess,
@@ -21,6 +21,7 @@ import { momentOf } from '@av/charts';
 import { blow, QUIET } from '../../../packages/pilot/test/noon.ts';
 import { partText } from '../src/launch/parts.ts';
 import { forecastOf } from '../src/paint/forecast.ts';
+import { airOf, airOfDay } from '../src/paint/place.ts';
 import {
   changed,
   eachHour,
@@ -163,6 +164,26 @@ describe('the meteogram', () => {
     expect(rows).toMatchObject({ [AIR]: `${degrees(temp!)}, dew point ${degrees(dew!)}` });
     /* unknown more than 1,000 m below it */
     expect(await rowsIn({ ground: spot.alt + 1001 })).toHaveProperty([`${AIR}, no data`], '');
+  });
+  it("draws rain at a warmer launch far below a model ground where it snows, and leaves the map the model's", async () => {
+    await open('open:elfer');
+    const spot = S.site!;
+    /* 0.5 °C at the model's ground 437 m above the launch, under air that cools faster than dry */
+    const cold = ({ levels }: Hour): Weather => ({
+      ground: spot.alt + 437,
+      temp: 0.5,
+      dew: 0,
+      rain: 2,
+      levels: levels.map(level => ({
+        ...level,
+        temp: 0.5 - 0.0105 * (level.z - spot.alt - 437),
+        dew: -1 - 0.0105 * (level.z - spot.alt - 437)
+      }))
+    });
+    await rowsIn(cold);
+    const hour = hourAt(spot, S.t)!;
+    expect([read(hour).precipitation?.kind, airOf(spot, S.t).precipitation?.kind]).toEqual(['snow', 'rain']);
+    expect(airOfDay(spot, Math.floor(S.t / 24)).features.some(({ kind }) => kind === 'rain')).toBe(true);
   });
   it('has rows for rain, the freezing level, poor visibility, darkness and a closed launch only then', async () => {
     const SIGHT = 'Surface visibility, km';

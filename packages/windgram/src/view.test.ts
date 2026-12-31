@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { pointCardValues, type PinnedBuild, type PointFrame } from '@av/client';
 import { KPH_PER_MPS } from '@av/contracts/units';
+import { read } from '@av/air';
 import { heightAt, sky, windBetween } from '@av/charts';
 import { hourFrom } from '@av/feed/hour';
 import { REAL_DAYS } from '../../air/test/skies.ts';
@@ -140,6 +141,24 @@ it('stands a point that is no launch on level ground, and a launch on its own he
   const ground = view({ launch: tow, relief: { at: () => 900 } }), shownTop = ground.format.heightFrom(ground.hourAt(t)!.lift.top!, 900);
   expect([ground.from, field.from, view({ above: true }).from]).toEqual([900, null, 1500]);
   expect(drawn(ground, t, 0).texts).toContain(shownTop);
+});
+
+it('judges rain, sleet or snow at the launch, and paints its day again at another height', () => {
+  const { build, sample, profile } = fixture([14, 15, 16]), frames = merged({ sample, profile });
+  // 0.5 °C at the model's ground at 1,500 m, under air that cools 10 K/km: snow there, rain 600 m below.
+  for (const frame of frames) {
+    add(frame, { 'precip-rate': 2, 'sfc-temp-c': 0.5, 'sfc-dewpoint-c': 0 });
+    frame.profile = { ...frame.profile!, levels: frame.profile!.levels.map(at => ({ ...at, temperatureC: 0.5 - (at.heightM! - 1500) / 100, dewPointC: -(at.heightM! - 1500) / 100 })) };
+  }
+  const view = viewer(build, frames), at = (altitude: number) => view({ launch: { name: 'Ridge', altitude, wind: 0b10 } });
+  const low = at(900), t = low.timeOf(build.manifest.frames[1]!.validTime), day = Math.floor(t / 24);
+  const falls = (shown: ReturnType<typeof at>) => shown.airOn(day).features.flatMap(feature => (feature.kind === 'rain' || feature.kind === 'snow' ? [feature.kind] : []));
+  expect([read(low.hourAt(t)!).precipitation?.kind, low.airAt(t).precipitation?.kind, low.dayWith(t)]).toEqual(['snow', 'rain', low.airOn(day)]);
+  expect(falls(low)).toContain('rain');
+  // On the model's ground the day is painted again, as the model's.
+  const high = at(1500);
+  expect(high.airOn(day)).not.toBe(low.airOn(day));
+  expect([high.airAt(t).precipitation?.kind, falls(high)]).toEqual(['snow', expect.not.arrayContaining(['rain'])]);
 });
 
 it('paints a day once for the same frames, whatever hour, airspace or units change', () => {

@@ -1,7 +1,7 @@
 /** The ground and the air for the pictures of a place, cached. */
 import { valueOf } from '@av/feed';
 import { boxAround, GROUND_AROUND, GROUND_CELL, type Spot } from '@av/pilot';
-import { read, readDay, valleyOf, type Air, type Day, type Hour, type Place } from '@av/air';
+import { readAt, readDay, valleyOf, type Air, type Day, type Hour, type Place } from '@av/air';
 import { Cache } from '@av/air/cache';
 import { isNum } from '@av/air/math';
 import { dayHours, DAYS, feed, format, hourAt, hourOf, isAbove, msOf, noonOf, weekOf, zonesOver } from '@av/state';
@@ -36,13 +36,18 @@ export function placeOf(spot: Spot): Place {
 function missing(spot: Spot, t: number): Hour {
   return noHour(msOf(t), hourOf(t), Math.round(valleyOf(placeOf(spot))));
 }
-export const airOf = (spot: Spot, t: number): Air => read(hourAt(spot, t) ?? missing(spot, t));
+/** The air at a launch, its rain, sleet or snow judged in the air 2 m above it. */
+export const airOf = (spot: Spot, t: number): Air => readAt(hourAt(spot, t) ?? missing(spot, t), spot.alt);
 
 const days = new Cache<string, Day>(20);
 export function airOfDay(spot: Spot, day: number): Day {
   const midnight = day * 24;
   const hourOn = (t: number): Hour => hourAt(spot, t) ?? missing(spot, t);
-  const make = (): Day => readDay(dayHours().map(hour => hourOn(midnight + hour)));
+  const make = (): Day =>
+    readDay(
+      dayHours().map(hour => hourOn(midnight + hour)),
+      spot.alt
+    );
   /* by date, because the number of a day changes at midnight */
-  return days.of(`${spot.id}|${msOf(midnight)}`, make, [valueOf(weekOf(spot)), dayHours()]);
+  return days.of(`${spot.id}|${msOf(midnight)}`, make, [valueOf(weekOf(spot)), dayHours(), spot.alt]);
 }

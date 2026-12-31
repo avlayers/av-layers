@@ -1,6 +1,6 @@
 // The forecast of a point as the charts of @av/charts read it: its place, the hours of the loaded frames, and the pilot's units.
 
-import { NO_DATA, read, readDay, valleyOf, type Air, type Day, type Fit, type Hour, type Place, type Strain } from '@av/air';
+import { NO_DATA, readAt, readDay, valleyOf, type Air, type Day, type Fit, type Hour, type Place, type Strain } from '@av/air';
 import { perObject } from '@av/air/cache';
 import { minBy, polar } from '@av/air/math';
 import { noHour, placeFor, type View } from '@av/charts';
@@ -133,7 +133,7 @@ export function createPointView(build: PinnedBuild, point: GeoPoint, timeZone: s
 
   const model = (hours: readonly PublishedForecastHour[]) => hours.find(hour => hour.modelTerrainM !== null)?.modelTerrainM ?? null;
   const made = new Map<number, { readonly now: PointFrame; readonly next: PointFrame; readonly ground: number; readonly hour: Hour | null }>();
-  const painted = new Map<number, { readonly hours: readonly (Hour | null | undefined)[]; readonly day: Day }>();
+  const painted = new Map<number, { readonly hours: readonly (Hour | null | undefined)[]; readonly alt: number; readonly day: Day }>();
   let place: { readonly key: string; readonly relief: Relief | null; readonly spot: Spot; readonly place: Place; factsOf(hour: Hour): Facts } | null = null;
 
   return ({ loaded, isSettled, loading, hours: forecast, units, launch, airspace, relief, above, bestDay, changes, shown }: ViewInput): PointView => {
@@ -165,9 +165,9 @@ export function createPointView(build: PinnedBuild, point: GeoPoint, timeZone: s
     const hourOr = (t: number): Hour => hourAt(t) ?? noHour(clock.ms(t), hourOfDay(clock, clock.ms(t)), lowest);
     const airOn = (day: number): Day => {
       const known = hours.map(hour => hourAt(day * 24 + hour)), kept = painted.get(day);
-      if (kept && known.every((hour, i) => hour === kept.hours[i])) return kept.day;
-      const next = readDay(hours.map((hour, i) => known[i] ?? hourOr(day * 24 + hour)));
-      painted.set(day, { hours: known, day: next });
+      if (kept && kept.alt === spot.alt && known.every((hour, i) => hour === kept.hours[i])) return kept.day;
+      const next = readDay(hours.map((hour, i) => known[i] ?? hourOr(day * 24 + hour)), spot.alt);
+      painted.set(day, { hours: known, alt: spot.alt, day: next });
       return next;
     };
     const drawn = forecast.filter(({ validAt }) => {
@@ -187,7 +187,7 @@ export function createPointView(build: PinnedBuild, point: GeoPoint, timeZone: s
         // Like the card: the wind at an hour can be above the gusts of the time before it.
         return { wind, gust: hour && hour.gust !== null && wind ? Math.max(hour.gust, wind.speed) : null };
       },
-      airAt: (t): Air => read(hourOr(t)),
+      airAt: (t): Air => readAt(hourOr(t), spot.alt),
       factsAt(t) {
         const hour = hourAt(t);
         return hour ? factsOf(hour) : null;
@@ -210,7 +210,7 @@ export function createPointView(build: PinnedBuild, point: GeoPoint, timeZone: s
       },
       dayNumber: date => clock.day(date),
       dateKey: day => clock.date(day),
-      dayWith: t => hours.includes(hourOfDay(clock, clock.ms(t))) ? airOn(Math.floor(t / 24)) : readDay([hourOr(t)]),
+      dayWith: t => hours.includes(hourOfDay(clock, clock.ms(t))) ? airOn(Math.floor(t / 24)) : readDay([hourOr(t)], spot.alt),
     };
   };
 }

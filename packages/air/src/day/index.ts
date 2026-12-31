@@ -1,6 +1,7 @@
 /** Joins hours into features with a duration: an inversion from 6 to 11, a front at 14. Pictures and texts use them. */
 import type { Hour } from '../hour.ts';
 import { areOneCloud, read, stormCloud, type Air } from '../read/index.ts';
+import { readAt } from '../read/site.ts';
 import { RULES } from '../rules.ts';
 import { arrivals } from './arrivals.ts';
 import { follow, REACH_M, type Follow } from './follow.ts';
@@ -75,7 +76,8 @@ const FOLLOWED: readonly Rule[] = [
   })
 ];
 
-export function readDay(hours: readonly Hour[]): Day {
-  const airs = hours.map(read);
+/** The air of a day; with a launch height, its rain, sleet or snow judged at the launch (`readAt`). */
+export function readDay(hours: readonly Hour[], launch?: number): Day {
+  const airs = launch === undefined ? hours.map(read) : hours.map(hour => readAt(hour, launch));
   return { airs, features: [...FOLLOWED.flatMap(find => find(airs)), ...arrivals(airs)] };
 }
