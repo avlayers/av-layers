@@ -180,6 +180,7 @@ export function buildFlightRibbonGroup(
             float nearFade = smoothstep(140.0, 420.0, distance(vWorldPos, cameraPosition));
             if (nearFade < 0.2) discard;
             gl_FragColor = vec4(vColor, 0.94 * nearFade);
+            #include <colorspace_fragment>
           }
         `
       })
@@ -222,6 +223,7 @@ export function buildFlightRibbonGroup(
             float a = 0.14 * verticalFade * verticalFade * nearFade;
             if (a < 0.008) discard;
             gl_FragColor = vec4(vColor, a);
+            #include <colorspace_fragment>
           }
         `
       })

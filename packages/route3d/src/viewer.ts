@@ -32,6 +32,7 @@ import {
   STBN_TEXTURE_WIDTH
 } from '@takram/three-geospatial';
 import {
+  dataKey,
   type Route3DCallbacks,
   type Route3DCameraMode,
   type Route3DController,
@@ -61,6 +62,7 @@ import {
   type WindArrowsVisual,
   type WindSilkSystem
 } from './objects.ts';
+import { disposeSharedLiftCaches } from './lift-visuals.ts';
 import { QuadtreeTerrain } from './quadtree-terrain.ts';
 import { fogOf, SpatialWeatherMapper } from './spatial-weather.ts';
 import {
@@ -75,6 +77,10 @@ import {
 } from './track.ts';
 
 const RAD = THREE.MathUtils.DEG2RAD;
+/** Viewers alive; the last to close frees the shared lift geometry. */
+let viewers = 0;
+/** Overlays rebuild for content changes; layer toggles only show or hide them. */
+const ALL_LAYERS = { clouds: true, rain: true, wind: true, airspace: true, ribbon: true, labels: true, lift: true } as const;
 /** How long wind silk and rain keep moving after the last change, ms. */
 const AMBIENT_MS = 8_000;
 
@@ -94,6 +100,10 @@ interface LabelAnchor {
   el: HTMLButtonElement | null;
   shown: boolean;
   changedAt: number;
+  /** Last written opacity and half-pixel position, to skip unchanged style writes. */
+  lastOp: string;
+  lastX: number;
+  lastY: number;
 }
 
 function shortestAngleDiff(fromDeg: number, toDeg: number): number {
@@ -177,8 +187,12 @@ export function createRoute3DViewer(
     };
   }
 
+  viewers++;
   const initW = Math.max(1, container.clientWidth);
   const initH = Math.max(1, container.clientHeight);
+  /** Viewport size, read on resize so label placement reads no layout per frame. */
+  let vw = initW;
+  let vh = initH;
   renderer.setPixelRatio(Math.min(isCoarsePointer() ? 1.5 : 2, window.devicePixelRatio || 1));
   renderer.setSize(initW, initH);
   renderer.toneMapping = THREE.NoToneMapping;
@@ -259,9 +273,12 @@ export function createRoute3DViewer(
   clouds.coverage = 0.5;
   clouds.localWeatherRepeat.setScalar(spatialWeather.repeat);
   clouds.localWeatherTexture = spatialWeather.texture;
-  clouds.shapeTexture = new CloudShape();
-  clouds.shapeDetailTexture = new CloudShapeDetail();
-  clouds.turbulenceTexture = new Turbulence();
+  const cloudShape = new CloudShape();
+  const cloudShapeDetail = new CloudShapeDetail();
+  const cloudTurbulence = new Turbulence();
+  clouds.shapeTexture = cloudShape;
+  clouds.shapeDetailTexture = cloudShapeDetail;
+  clouds.turbulenceTexture = cloudTurbulence;
   clouds.stbnTexture = stbn;
   Object.assign(clouds, atmoTextures);
 
@@ -350,6 +367,12 @@ export function createRoute3DViewer(
   let terrain: QuadtreeTerrain | null = null;
   let drawn = false;
   let terrainKey = '';
+  let overlayKey = '';
+  /** Counts height-tile arrivals so the wingtip trails re-drape only when the ground changed. */
+  let demEpoch = 0;
+  let trailAt = Number.NaN;
+  let trailScale = Number.NaN;
+  let trailEpoch = -1;
   let ribbonGroup: THREE.Group | null = null;
   let liftEnvelopeVisual: LiftEnvelopeVisual | null = null;
   let nearbyCirclesVisual: LiftEnvelopeVisual | null = null;
@@ -439,6 +462,7 @@ export function createRoute3DViewer(
   void precomputeGen
     .update()
     .then(() => {
+      if (disposed) return;
       precomputeReady = true;
       markDirty(45);
     })
@@ -543,7 +567,7 @@ export function createRoute3DViewer(
       clouds.worldToECEFMatrix.copy(worldToEcef);
       aerial.worldToECEFMatrix.copy(worldToEcef);
 
-      if (!isPointMode) spatialWeather.bindRoute(tps, originLat, originLon, worldToEcef, next.totalMetres);
+      spatialWeather.bindRoute(tps, originLat, originLon, worldToEcef, isPointMode ? 0 : next.totalMetres);
       clouds.localWeatherRepeat.setScalar(spatialWeather.repeat);
       clouds.localWeatherOffset.copy(spatialWeather.baseOffset);
       camInit = false;
@@ -571,6 +595,7 @@ export function createRoute3DViewer(
           if (!demSyncTimer && !disposed) {
             demSyncTimer = setTimeout(() => {
               demSyncTimer = null;
+              demEpoch++;
               windSilk?.markDemUpdated();
               markDirty(8);
             }, 320);
@@ -593,6 +618,15 @@ export function createRoute3DViewer(
     lastWxRefreshT = -Infinity;
     lastSunMs = -Infinity;
 
+    const nextOverlayKey = dataKey({ ...next, layers: ALL_LAYERS, theme: { ...theme, basemap: 'topo' } });
+    if (!geometryChanged && nextOverlayKey === overlayKey && overlayRoot.children.length > 0) {
+      showLayers(next.layers);
+      markDirty(20);
+      return;
+    }
+    overlayKey = nextOverlayKey;
+    trailAt = Number.NaN;
+
     // Clear previous overlays
     while (overlayRoot.children.length) {
       const ch = overlayRoot.children[0]!;
@@ -611,7 +645,7 @@ export function createRoute3DViewer(
       pointColumn = buildPointColumnVisual(tp.lat, tp.lon, toLocal, next.format);
       overlayRoot.add(pointColumn.group);
       const sNow = interpolateSample(next.samples, viewState.metres);
-      if (next.layers.lift !== false && next.landmarks.length > 0) {
+      if (next.landmarks.length > 0) {
         nearbyCirclesVisual = buildNearbyPeakCircles(next.landmarks, sNow, toLocal, next.format);
         overlayRoot.add(nearbyCirclesVisual.group);
       }
@@ -711,7 +745,10 @@ export function createRoute3DViewer(
         priority: 100 - idx,
         el: null,
         shown: false,
-        changedAt: 0
+        changedAt: 0,
+        lastOp: '',
+        lastX: Number.NaN,
+        lastY: Number.NaN
       });
     });
     for (const lm of next.landmarks) {
@@ -726,7 +763,10 @@ export function createRoute3DViewer(
         priority: lm.priority ?? (lm.kind === 'launch' ? 75 : lm.kind === 'peak' ? 55 : 35),
         el: null,
         shown: false,
-        changedAt: 0
+        changedAt: 0,
+        lastOp: '',
+        lastX: Number.NaN,
+        lastY: Number.NaN
       });
     }
     labelAnchors = anchors;
@@ -735,8 +775,19 @@ export function createRoute3DViewer(
     glider.visible = !isPointMode;
     tipLeft.visible = !isPointMode;
     tipRight.visible = !isPointMode;
+    showLayers(next.layers);
     markDirty(45);
   };
+
+  function showLayers(layers: Route3DData['layers']): void {
+    if (ribbonGroup) ribbonGroup.visible = layers.ribbon;
+    if (liftEnvelopeVisual) liftEnvelopeVisual.group.visible = layers.lift ?? true;
+    if (nearbyCirclesVisual) nearbyCirclesVisual.group.visible = layers.lift !== false;
+    if (windArrowsVisual) windArrowsVisual.group.visible = layers.wind;
+    if (airspaceGroup) airspaceGroup.visible = layers.airspace;
+    if (windSilk) windSilk.group.visible = layers.wind;
+    if (rainLines) rainLines.visible = layers.rain;
+  }
 
   // Pointer orbit, 2-finger pan/pinch, tap-to-inspect terrain
   const dom = renderer.domElement;
@@ -819,7 +870,7 @@ export function createRoute3DViewer(
       const rect = dom.getBoundingClientRect();
       ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
-      const hits = raycaster.intersectObjects(terrain.group.children, false);
+      const hits = raycaster.intersectObjects(terrain.group.children.filter(c => c.visible), false);
       if (hits[0]) {
         const [lat, lon] = localToLatLon(hits[0].point.x, hits[0].point.z);
         callbacks.onTerrainTap?.(lat, lon);
@@ -840,11 +891,18 @@ export function createRoute3DViewer(
     contextLost = true;
   };
   const onContextRestored = () => {
+    if (disposed) return;
     contextLost = false;
     precomputeReady = false;
+    cloudShape.needsRender = true;
+    cloudShapeDetail.needsRender = true;
+    cloudTurbulence.needsRender = true;
+    stbn.needsUpdate = true;
+    spatialWeather.texture.needsUpdate = true;
     void precomputeGen
       .update()
       .then(() => {
+        if (disposed) return;
         precomputeReady = true;
         markDirty(40);
       })
@@ -858,7 +916,8 @@ export function createRoute3DViewer(
   dom.addEventListener('pointerup', onPointerUp);
   dom.addEventListener('pointercancel', onPointerUp);
   dom.addEventListener('wheel', onWheel, { passive: false });
-  dom.addEventListener('contextmenu', e => e.preventDefault());
+  const onContextMenu = (e: Event) => e.preventDefault();
+  dom.addEventListener('contextmenu', onContextMenu);
   dom.addEventListener('webglcontextlost', onContextLost);
   dom.addEventListener('webglcontextrestored', onContextRestored);
 
@@ -898,7 +957,7 @@ export function createRoute3DViewer(
     const cape = s.cape ?? 0;
     // Locked at 0.50 with layer coverageFilterWidth = 0.46 -> exact CDF sky cover & 0.0% phantom cloud leakage!
     clouds.coverage = 0.5;
-    clouds.localWeatherVelocity.set((s.windU ?? 0) * 0.00012, -(s.windV ?? 0) * 0.00012);
+    spatialWeather.worldVelocityToUv(s.windU ?? 0, s.windV ?? 0, 0.00012, clouds.localWeatherVelocity);
 
     // A layer whose height the forecast lacks keeps its last height; its cover is already zero or forecast.
     const layerCu = clouds.cloudLayers[0];
@@ -941,7 +1000,7 @@ export function createRoute3DViewer(
       if (!s) continue;
       const topY = Math.max(s.groundM + 350, s.lclM ?? 0) * TERRAIN_EXAG;
       const span = Math.max(150, topY - ra.groundY);
-      const f = (ra.phase + animTimeS * 0.55) % 1;
+      const f = viewState.reducedMotion ? ra.phase : (ra.phase + animTimeS * 0.55) % 1;
       const yt = topY - f * span;
       const yb = Math.max(ra.groundY, yt - 180);
       pAttr.setXYZ(drawn * 2, ra.x, yt, ra.z);
@@ -954,8 +1013,6 @@ export function createRoute3DViewer(
 
   /** Lockstep 60–120Hz label projection with 320ms hysteresis and zero per-frame array allocations. */
   const projectLabels = (showNonTp: boolean, minDistM: number, now: number) => {
-    const vw = container.clientWidth;
-    const vh = container.clientHeight;
     const pad = viewState.padding;
     placedLabelBuf.length = 0;
 
@@ -996,12 +1053,24 @@ export function createRoute3DViewer(
       if (wantShow !== anchor.shown) {
         anchor.shown = wantShow;
         anchor.changedAt = now;
+        anchor.lastOp = '';
+        anchor.lastX = Number.NaN;
         el.style.display = wantShow ? 'flex' : 'none';
       }
       if (anchor.shown) {
         placedLabelBuf.push(sx, sy);
-        el.style.opacity = Math.max(0.5, Math.min(1, 1 - (distM - 18_000) / 80_000)).toFixed(2);
-        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        const op = Math.max(0.5, Math.min(1, 1 - (distM - 18_000) / 80_000)).toFixed(2);
+        if (op !== anchor.lastOp) {
+          anchor.lastOp = op;
+          el.style.opacity = op;
+        }
+        const qx = Math.round(sx * 2) / 2;
+        const qy = Math.round(sy * 2) / 2;
+        if (qx !== anchor.lastX || qy !== anchor.lastY) {
+          anchor.lastX = qx;
+          anchor.lastY = qy;
+          el.style.transform = `translate3d(${qx}px, ${qy}px, 0) translate(-50%, -100%)`;
+        }
       }
     }
   };
@@ -1097,7 +1166,12 @@ export function createRoute3DViewer(
         if (focusOverride.yawDeg !== undefined) {
           camYawDeg = (camYawDeg + shortestAngleDiff(camYawDeg, focusOverride.yawDeg) * k + 360) % 360;
         }
-        if (camTarget.distanceTo(focusOverride.target) < 40 && Math.abs(camDistM - focusOverride.distM) < 40) {
+        if (
+          camTarget.distanceTo(focusOverride.target) < 40 &&
+          Math.abs(camDistM - focusOverride.distM) < 40 &&
+          Math.abs(camPitchDeg - focusOverride.pitchDeg) < 0.5 &&
+          (focusOverride.yawDeg === undefined || Math.abs(shortestAngleDiff(camYawDeg, focusOverride.yawDeg)) < 0.5)
+        ) {
           focusOverride = null;
         }
         emitCamera();
@@ -1186,9 +1260,9 @@ export function createRoute3DViewer(
         terrain.update(camera, lookTarget, pxPerRadian());
       }
       projectLabels(true, 180, now);
-      if (windSilk && data.layers.wind && !viewState.reducedMotion) {
+      if (windSilk && data.layers.wind) {
         windSilk.update(
-          animTimeS,
+          viewState.reducedMotion ? 0 : animTimeS,
           camTarget.x,
           camTarget.z,
           (x, z) => {
@@ -1196,7 +1270,8 @@ export function createRoute3DViewer(
             const [lat, lon] = localToLatLon(x, z);
             return terrain.sampleElevationM(lat, lon);
           },
-          (_x, _z, localGndM, aglM) => sampleWindAtAltitude(s, localGndM + Math.min(aglM, 40))
+          (_x, _z, localGndM, aglM) => sampleWindAtAltitude(s, localGndM + Math.min(aglM, 40)),
+          s.timeMs
         );
       }
       if (rainLines) {
@@ -1251,30 +1326,35 @@ export function createRoute3DViewer(
       glider.rotation.x = pt.pitchDeg * RAD;
       glider.rotation.z = -pt.rollDeg * RAD;
 
-      // Zero-allocation wingtip contrails
-      const lAttr = tipLeft.geometry.getAttribute('position') as THREE.BufferAttribute;
-      const rAttr = tipRight.geometry.getAttribute('position') as THREE.BufferAttribute;
-      const halfSpan = 5.4 * gScale;
-      const cy = 3.2 * gScale;
-      const count = 42;
-      for (let i = 0; i < count; i++) {
-        const tS = Math.max(0, viewState.elapsedS - (140 * (count - 1 - i)) / (count - 1));
-        const tp = interpolateTrackByTime(track, tS);
-        const tGnd = terrain ? terrain.sampleElevationM(tp.lat, tp.lon) : tp.groundM;
-        const px = (tp.lon - originLon) * mPerDegLon;
-        const py = Math.max(tGnd + 40, tp.altM) * TERRAIN_EXAG;
-        const pz = (originLat - tp.lat) * EQUATOR_M_PER_DEGREE;
-        const hr = tp.headingDeg * RAD;
-        const rr = tp.rollDeg * RAD;
-        const cosR = Math.cos(rr);
-        const rx = Math.cos(hr) * halfSpan * cosR;
-        const rz = Math.sin(hr) * halfSpan * cosR;
-        const ry = Math.sin(rr) * halfSpan;
-        lAttr.setXYZ(i, px - rx, py + cy + ry, pz - rz);
-        rAttr.setXYZ(i, px + rx, py + cy - ry, pz + rz);
+      // Wingtip trails re-drape only when the glider moved, scaled or the ground changed.
+      if (viewState.elapsedS !== trailAt || gScale !== trailScale || demEpoch !== trailEpoch) {
+        trailAt = viewState.elapsedS;
+        trailScale = gScale;
+        trailEpoch = demEpoch;
+        const lAttr = tipLeft.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const rAttr = tipRight.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const halfSpan = 5.4 * gScale;
+        const cy = 3.2 * gScale;
+        const count = 42;
+        for (let i = 0; i < count; i++) {
+          const tS = Math.max(0, viewState.elapsedS - (140 * (count - 1 - i)) / (count - 1));
+          const tp = interpolateTrackByTime(track, tS);
+          const tGnd = terrain ? terrain.sampleElevationM(tp.lat, tp.lon) : tp.groundM;
+          const px = (tp.lon - originLon) * mPerDegLon;
+          const py = Math.max(tGnd + 40, tp.altM) * TERRAIN_EXAG;
+          const pz = (originLat - tp.lat) * EQUATOR_M_PER_DEGREE;
+          const hr = tp.headingDeg * RAD;
+          const rr = tp.rollDeg * RAD;
+          const cosR = Math.cos(rr);
+          const rx = Math.cos(hr) * halfSpan * cosR;
+          const rz = Math.sin(hr) * halfSpan * cosR;
+          const ry = Math.sin(rr) * halfSpan;
+          lAttr.setXYZ(i, px - rx, py + cy + ry, pz - rz);
+          rAttr.setXYZ(i, px + rx, py + cy - ry, pz + rz);
+        }
+        lAttr.needsUpdate = true;
+        rAttr.needsUpdate = true;
       }
-      lAttr.needsUpdate = true;
-      rAttr.needsUpdate = true;
 
       // Astronomical sun & moon for exact arrival time (throttled per 15s sim time)
       syncSunAndMoon(pt.timeMs);
@@ -1294,7 +1374,12 @@ export function createRoute3DViewer(
         if (focusOverride.yawDeg !== undefined) {
           camYawDeg = (camYawDeg + shortestAngleDiff(camYawDeg, focusOverride.yawDeg) * k + 360) % 360;
         }
-        if (camTarget.distanceTo(focusOverride.target) < 40 && Math.abs(camDistM - focusOverride.distM) < 40) {
+        if (
+          camTarget.distanceTo(focusOverride.target) < 40 &&
+          Math.abs(camDistM - focusOverride.distM) < 40 &&
+          Math.abs(camPitchDeg - focusOverride.pitchDeg) < 0.5 &&
+          (focusOverride.yawDeg === undefined || Math.abs(shortestAngleDiff(camYawDeg, focusOverride.yawDeg)) < 0.5)
+        ) {
           focusOverride = null;
         }
         emitCamera();
@@ -1325,10 +1410,8 @@ export function createRoute3DViewer(
           desiredDist = Math.min(16_500, Math.max(7_500, data.totalMetres * 0.28));
         } else if (viewState.cameraMode === 'chase') {
           tmpDesiredTarget.lerpVectors(gliderPos, tmpAheadPos, 0.36);
-          desiredYaw =
-            pt.phase === 'thermal' || pt.phase === 'dwell'
-              ? (pt.courseDeg + 14 + Math.sin(animTimeS * 0.16) * 20 + 360) % 360
-              : (pt.courseDeg + 14) % 360;
+          const sway = !viewState.reducedMotion && (pt.phase === 'thermal' || pt.phase === 'dwell') ? Math.sin(animTimeS * 0.16) * 20 : 0;
+          desiredYaw = (pt.courseDeg + 14 + sway + 360) % 360;
           desiredPitch = 13.5;
           desiredDist = 2450;
         } else if (viewState.cameraMode === 'cockpit') {
@@ -1415,9 +1498,9 @@ export function createRoute3DViewer(
       projectLabels(data.layers.labels, 240, now);
 
       // World-anchored, GPU-animated terrain-following surface wind sampling true local valley/ridge wind!
-      if (windSilk && data.layers.wind && !viewState.reducedMotion) {
+      if (windSilk && data.layers.wind) {
         windSilk.update(
-          animTimeS,
+          viewState.reducedMotion ? 0 : animTimeS,
           gliderPos.x,
           gliderPos.z,
           (x, z) => {
@@ -1649,6 +1732,7 @@ export function createRoute3DViewer(
     },
 
     resetNorth() {
+      detachCamera();
       focusOverride = { target: camTarget.clone(), distM: camDistM, pitchDeg: camPitchDeg, yawDeg: 0 };
       markDirty(25);
       emitCamera(true);
@@ -1675,6 +1759,8 @@ export function createRoute3DViewer(
     resize() {
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
+      vw = w;
+      vh = h;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -1683,8 +1769,11 @@ export function createRoute3DViewer(
     },
 
     dispose() {
+      if (disposed) return;
       disposed = true;
+      if (--viewers === 0) disposeSharedLiftCaches();
       if (demSyncTimer) clearTimeout(demSyncTimer);
+      dom.removeEventListener('contextmenu', onContextMenu);
       cancelAnimationFrame(rafId);
       dom.removeEventListener('pointerdown', onPointerDown);
       dom.removeEventListener('pointermove', onPointerMove);
@@ -1697,6 +1786,9 @@ export function createRoute3DViewer(
       spatialWeather.dispose();
       clouds.events.removeEventListener('change', syncCloudBuffers);
       stbn.dispose();
+      cloudShape.dispose();
+      cloudShapeDetail.dispose();
+      cloudTurbulence.dispose();
       precomputeGen.dispose();
       disposeObjectTree(overlayRoot);
       disposeObjectTree(glider);

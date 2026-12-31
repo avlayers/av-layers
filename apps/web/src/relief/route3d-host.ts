@@ -19,7 +19,7 @@ import { moveWing } from '../route/wing.ts';
 import { compute3DPadding, coverFlatMap, giveUp, noteMiddle, setRoute3DController, turnCompass } from './bridge.ts';
 import { openView } from './open.ts';
 import { buildV2Route3DData } from './route3d-adapter.ts';
-import { buildV2Point3DData } from './route3d-point-adapter.ts';
+import { buildV2Point3DData, clearReachOverlayCache } from './route3d-point-adapter.ts';
 
 export type ReliefMenu = 'stops' | 'alerts' | 'options' | null;
 
@@ -163,12 +163,13 @@ export function prepareRoute3DView(): ReliefSessionState {
   R3D.isPoint = active.isPoint;
   R3D.data = active.data;
   hours = active.hours;
-  if (prevIsPoint !== null && prevIsPoint !== active.isPoint) {
+  const switched = prevIsPoint !== null && prevIsPoint !== active.isPoint;
+  if (switched) {
+    if (active.isPoint) S.play = false;
     R3D.playing = false;
     R3D.activeAnchor = 'overview';
     R3D.cameraMode = 'overview';
     R3D.menu = null;
-    ctrl?.setState({ playing: false, cameraMode: 'overview', metres: active.selectedMetres });
   }
   prevIsPoint = active.isPoint;
   const sig = active.data ? dataKey(active.data) : '';
@@ -177,6 +178,7 @@ export function prepareRoute3DView(): ReliefSessionState {
     ctrl.updateData(active.data);
     if (S.relief === 'open') endDraw();
   }
+  if (switched) ctrl?.setState({ playing: false, cameraMode: 'overview', metres: active.selectedMetres });
   if (active.isPoint && !R3D.playing && Math.abs(active.selectedMetres - lastFrom3dM) > 25) {
     lastFrom3dM = active.selectedMetres;
     ctrl?.setState({ metres: active.selectedMetres });
@@ -202,9 +204,10 @@ function initMountedViewer(next: Route3DController): void {
   }
   const mode = initialCameraMode(initial.isPoint);
   R3D.cameraMode = mode;
+  R3D.playing = !initial.isPoint && S.play;
   next.setState({
     metres: initial.selectedMetres,
-    playing: !initial.isPoint && S.play,
+    playing: R3D.playing,
     speedX: R3D.speedX,
     cameraMode: mode,
     quality: R3D.quality,
@@ -220,7 +223,7 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
   let alive = true;
   Object.assign(R3D, {
     ready: false,
-    playing: !openView().spot && S.play,
+    playing: openView().kind === 'route' && S.play,
     speedX: 32,
     cameraMode: 'overview' as Route3DCameraMode,
     quality: defaultQuality(),
@@ -279,6 +282,7 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
     stopEvents();
     uncover();
     setRoute3DController(null);
+    clearReachOverlayCache();
     ctrl?.dispose();
     ctrl = null;
     R3D.ready = false;

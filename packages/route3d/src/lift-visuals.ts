@@ -72,6 +72,14 @@ const TOL_FRAGMENT_SHADER = /* glsl */ `
 let sharedCircleGeo: THREE.PlaneGeometry | null = null;
 const pooledTolMaterials = new Map<string, THREE.ShaderMaterial>();
 
+/** Releases pooled TOL geometry & shaders when the last 3D viewer unmounts so no WebGLRenderer stays pinned. */
+export function disposeSharedLiftCaches(): void {
+  sharedCircleGeo?.dispose();
+  sharedCircleGeo = null;
+  for (const mat of pooledTolMaterials.values()) mat.dispose();
+  pooledTolMaterials.clear();
+}
+
 function getSharedCircleGeo(): THREE.PlaneGeometry {
   if (!sharedCircleGeo) {
     sharedCircleGeo = new THREE.PlaneGeometry(2, 2);

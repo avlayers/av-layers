@@ -70,6 +70,7 @@ function glideLine(): Line {
 }
 /** From the launch through the middle of every stretch to the landing. Stretches without a height are left out. */
 function pathOf({ stretches, ends, metres: length }: Flight): readonly FlightPoint[] {
+  if (stretches.length === 0) return [];
   const [first, last] = [stretches[0]!, stretches.at(-1)!];
   const onGround = (at: Pos, ground: number | null, metres: number, verdict: Verdict): readonly FlightPoint[] =>
     ground === null ? [] : [{ at, z: ground, ground, metres, verdict }];

@@ -33,7 +33,8 @@ export interface WindSilkSystem {
     focusX: number,
     focusZ: number,
     groundAtLocal: (x: number, z: number) => number,
-    sampleSurfaceAtLocal: (x: number, z: number, groundM: number, aglM: number) => readonly [number, number] | null
+    sampleSurfaceAtLocal: (x: number, z: number, groundM: number, aglM: number) => readonly [number, number] | null,
+    sampleEpoch?: number
   ): void;
   updateForCamera(camera: THREE.PerspectiveCamera, minOriginDistM?: number): void;
 }
@@ -205,6 +206,11 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
   const smB = new Float32Array(SEGS + 1);
 
   let demVersion = 0;
+  let hasBuilt = false;
+  let lastFocusX = Number.NaN;
+  let lastFocusZ = Number.NaN;
+  let lastDemVersion = -1;
+  let lastSampleEpoch = Number.NaN;
 
   return {
     group,
@@ -214,9 +220,19 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
     markDemUpdated() {
       demVersion++;
     },
-    update(animTimeS, focusX, focusZ, groundAtLocal, sampleSurfaceAtLocal) {
+    update(animTimeS, focusX, focusZ, groundAtLocal, sampleSurfaceAtLocal, sampleEpoch = 0) {
       (mat.uniforms['uTime']!.value as number) = animTimeS;
       (mat.uniforms['uFocusXZ']!.value as THREE.Vector2).set(focusX, focusZ);
+
+      if (
+        hasBuilt &&
+        Math.abs(focusX - lastFocusX) < 1 &&
+        Math.abs(focusZ - lastFocusZ) < 1 &&
+        demVersion === lastDemVersion &&
+        sampleEpoch === lastSampleEpoch
+      ) {
+        return;
+      }
 
       const posArr = geo.getAttribute('position').array as Float32Array;
       const tanArr = geo.getAttribute('aTangent').array as Float32Array;
@@ -362,6 +378,11 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
         geo.getAttribute('aColor').needsUpdate = true;
         geo.getAttribute('aFlow').needsUpdate = true;
       }
+      hasBuilt = true;
+      lastFocusX = focusX;
+      lastFocusZ = focusZ;
+      lastDemVersion = demVersion;
+      lastSampleEpoch = sampleEpoch;
     },
     updateForCamera(camera, minOriginDistM = 0) {
       if (!group.visible) return;

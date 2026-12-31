@@ -16,28 +16,33 @@ function coverOf(s: Route3DSample): readonly [number, number, number, number] {
   return [clamp(s.cloudLow ?? 0), clamp(Math.max(s.cloudMid ?? 0, wave)), clamp(s.cloudHigh ?? 0), fogOf(s)];
 }
 
-/** Exact port of Takram's `getCubeSphereUv` from `@takram/three-clouds`. */
-function getCubeSphereUv(pos: THREE.Vector3): readonly [number, number] {
+type CubeFace = 'px' | 'nx' | 'py' | 'ny' | 'pz' | 'nz';
+
+function dominantCubeFace(pos: THREE.Vector3): CubeFace {
+  const fx = Math.abs(pos.x);
+  const fy = Math.abs(pos.y);
+  const fz = Math.abs(pos.z);
+  if (fy > fx && fy > fz) return pos.y >= 0 ? 'py' : 'ny';
+  if (fx > fy && fx > fz) return pos.x >= 0 ? 'px' : 'nx';
+  return pos.z >= 0 ? 'pz' : 'nz';
+}
+
+/** Exact port of Takram's `getCubeSphereUv` with an optional locked face to avoid seam jumps in finite differences. */
+function getCubeSphereUv(pos: THREE.Vector3, face?: CubeFace): readonly [number, number] {
   const n = pos.clone().normalize();
-  const fx = Math.abs(n.x);
-  const fy = Math.abs(n.y);
-  const fz = Math.abs(n.z);
-  const maxF = Math.max(fx, fy, fz) || 1;
-  const cx = n.x / maxF;
-  const cy = n.y / maxF;
-  const cz = n.z / maxF;
+  const f = face ?? dominantCubeFace(n);
 
   let mx = 0;
   let my = 0;
-  if (fy > fx && fy > fz) {
-    mx = cy > 0 ? -n.x : n.x;
+  if (f === 'py' || f === 'ny') {
+    mx = f === 'py' ? -n.x : n.x;
     my = n.z;
-  } else if (fx > fy && fx > fz) {
-    mx = cx > 0 ? n.y : -n.y;
+  } else if (f === 'px' || f === 'nx') {
+    mx = f === 'px' ? n.y : -n.y;
     my = n.z;
   } else {
     mx = n.x;
-    my = cz > 0 ? n.y : -n.y;
+    my = f === 'pz' ? n.y : -n.y;
   }
 
   const m2x = mx * mx;
@@ -190,6 +195,11 @@ export class SpatialWeatherMapper {
   private readonly noiseA: Float32Array;
   private readonly pixelDistM = new Float32Array(TEX_SIZE * TEX_SIZE);
   private readonly edgeWeight: Float32Array;
+  /** Partial derivatives d(u,v)/d(eastM, southM) locked to origin's cube-sphere face (in repeat-scaled UV per metre). */
+  private velJ00 = 0;
+  private velJ10 = 0;
+  private velJ01 = 0;
+  private velJ11 = 0;
 
   constructor() {
     const cached = getSharedWeatherNoise();
@@ -207,6 +217,23 @@ export class SpatialWeatherMapper {
     this.texture.needsUpdate = true;
   }
 
+  /** Converts meteorological wind (windU = east m/s, windV = north m/s) into cube-sphere localWeatherVelocity. */
+  worldVelocityToUv(windU: number, windV: number, scale: number, out: THREE.Vector2): THREE.Vector2 {
+    const east = windU;
+    const south = -windV;
+    // Moving weather pattern along (east, south) shifts the lookup UV by the negative Jacobian.
+    const du = -(this.velJ00 * east + this.velJ01 * south);
+    const dv = -(this.velJ10 * east + this.velJ11 * south);
+    const len = Math.hypot(du, dv);
+    const speed = Math.hypot(windU, windV);
+    if (len > 1e-12 && speed > 1e-6) {
+      out.set((du / len) * speed * scale, (dv / len) * speed * scale);
+    } else {
+      out.set(0, 0);
+    }
+    return out;
+  }
+
   bindRoute(
     turnpoints: readonly Route3DTurnpoint[],
     originLat: number,
@@ -216,22 +243,30 @@ export class SpatialWeatherMapper {
   ): void {
     // Scale tile footprint so long XC routes (>80 km) stay cleanly inside one seamless weather tile
     this.repeat = totalMetres > 110_000 ? 36 : totalMetres > 65_000 ? 55 : 85;
+    const stepM = 100;
     const originEcef = new THREE.Vector3(0, 0, 0).applyMatrix4(worldToECEF);
-    const eastStepEcef = new THREE.Vector3(1000, 0, 0).applyMatrix4(worldToECEF);
-    const southStepEcef = new THREE.Vector3(0, 0, 1000).applyMatrix4(worldToECEF);
+    const eastStepEcef = new THREE.Vector3(stepM, 0, 0).applyMatrix4(worldToECEF);
+    const southStepEcef = new THREE.Vector3(0, 0, stepM).applyMatrix4(worldToECEF);
 
-    const [u0, v0] = getCubeSphereUv(originEcef);
-    const [uE, vE] = getCubeSphereUv(eastStepEcef);
-    const [uS, vS] = getCubeSphereUv(southStepEcef);
+    const face = dominantCubeFace(originEcef);
+    const [u0, v0] = getCubeSphereUv(originEcef, face);
+    const [uE, vE] = getCubeSphereUv(eastStepEcef, face);
+    const [uS, vS] = getCubeSphereUv(southStepEcef, face);
 
     const ru0 = u0 * this.repeat;
     const rv0 = v0 * this.repeat;
     this.baseOffset.set(0.5 - (ru0 - Math.floor(ru0)), 0.5 - (rv0 - Math.floor(rv0)));
 
-    const j00 = (uE - u0) * this.repeat;
-    const j10 = (vE - v0) * this.repeat;
-    const j01 = (uS - u0) * this.repeat;
-    const j11 = (vS - v0) * this.repeat;
+    // Repeat-scaled UV derivative per stepM metres (scaled to per-km for numerical stability in inverse)
+    const perKm = 1000 / stepM;
+    const j00 = (uE - u0) * this.repeat * perKm;
+    const j10 = (vE - v0) * this.repeat * perKm;
+    const j01 = (uS - u0) * this.repeat * perKm;
+    const j11 = (vS - v0) * this.repeat * perKm;
+    this.velJ00 = j00 * 0.001;
+    this.velJ10 = j10 * 0.001;
+    this.velJ01 = j01 * 0.001;
+    this.velJ11 = j11 * 0.001;
     const det = j00 * j11 - j01 * j10;
     const invDet = Math.abs(det) > 1e-10 ? 1 / det : 0;
 

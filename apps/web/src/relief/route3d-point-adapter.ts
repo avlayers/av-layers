@@ -61,13 +61,24 @@ let cachedReachMap: GlideMap | null = null;
 let cachedReachUnit = '';
 let cachedReachOverlay: Route3DGroundOverlay | null = null;
 
+/** Frees the 1024 px glide-reach canvas when glide closes or the 3D view closes. */
+export function clearReachOverlayCache(): void {
+  if (cachedReachOverlay) Object.assign(cachedReachOverlay.canvas, { width: 0, height: 0 });
+  cachedReachMap = null;
+  cachedReachUnit = '';
+  cachedReachOverlay = null;
+}
+
 function scaleStroke(look: Stroke, cellPx: number): Stroke {
   return { ...look, width: look.width / cellPx, haloWidth: look.haloWidth / cellPx };
 }
 
 /** Paints V2's exact glide reach shading, outer shadow, perimeter edge & AGL height contours for 3D terrain draping. */
 function buildGlideGroundOverlay(open: OpenView): Route3DGroundOverlay | null {
-  if (open.kind !== 'glide') return null;
+  if (open.kind !== 'glide') {
+    clearReachOverlayCache();
+    return null;
+  }
   const painted = reachPaint();
   if (!painted) return null;
   const map = painted.key;
