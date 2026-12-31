@@ -95,6 +95,7 @@ describe('XC reach layer and picker', () => {
       name: 'ICON-EU',
       gridKm: 7,
       cycle: day0Ms,
+      forced: day0Ms,
       start: day0Ms + 6 * 3_600_000,
       end: day0Ms + 5 * 24 * 3_600_000,
       mapUntil: day0Ms + 3 * 24 * 3_600_000 + 10 * 3_600_000,
@@ -195,7 +196,7 @@ describe('XC reach layer and picker', () => {
 
     /* Coarse overview with failed detail tile keeps unit & run and shows ≈ XC */
     const coarseField: Field = {
-      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
+      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0, forced: 0 },
       approximate: true,
       at: () => 85_000,
       hazardAt: () => false
@@ -212,7 +213,7 @@ describe('XC reach layer and picker', () => {
     await open();
     await go('layer:xc');
     const hazField: Field = {
-      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
+      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0, forced: 0 },
       at: () => null,
       hazardAt: () => true
     };
@@ -238,7 +239,7 @@ describe('XC reach layer and picker', () => {
 
     /* Valid zero (e.g. night or isolated Day-mode hazard) keeps 3D hazard and no-data rects empty */
     const calmField: Field = {
-      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
+      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0, forced: 0 },
       at: () => null,
       hazardAt: () => false
     };
@@ -251,7 +252,7 @@ describe('XC reach layer and picker', () => {
 
     /* Missingness (`at() === undefined`, `hazardAt() === false`) hatches 3D no-data without hazard */
     const unavField: Field = {
-      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
+      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0, forced: 0 },
       at: () => undefined,
       hazardAt: () => false
     };
@@ -263,7 +264,7 @@ describe('XC reach layer and picker', () => {
 
     /* Activating XC with a hazard field computes non-empty hazard rects; deactivating returns to NO_HAZARD reference */
     const hazField: Field = {
-      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
+      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0, forced: 0 },
       at: () => null,
       hazardAt: () => true
     };

@@ -48,7 +48,7 @@ function windChart(w: number, told: readonly RunRow[]): string {
     const art =
       circle('run-dot', ...at, before ? 4 : 6, { newest: !before }) +
       words('value', at[0], at[1] - 10, wind(aloft), { size: 'md', anchor: 'middle' }, unit) +
-      words('label', at[0], HIGH - 5, momentParts(run.cycle)[1], { size: 'xs', anchor: 'middle' });
+      words('label', at[0], HIGH - 5, momentParts(run.forced)[1], { size: 'xs', anchor: 'middle' });
     return [{ at, art }];
   });
   const line = dots.map(({ at }) => at.map(f).join(' ')).join('L');
@@ -64,7 +64,7 @@ function windChart(w: number, told: readonly RunRow[]): string {
 
 /** `Wed 20:00` in two lines. */
 function RunName({ run }: { readonly run: Run | null }) {
-  const [day, time] = run ? momentParts(run.cycle) : ['', UNKNOWN];
+  const [day, time] = run ? momentParts(run.forced) : ['', UNKNOWN];
   return (
     <span class="model-name">
       <b>{time}</b>
@@ -73,7 +73,7 @@ function RunName({ run }: { readonly run: Run | null }) {
   );
 }
 function nameOf({ before, run }: RunRow): string {
-  const made = run ? momentText(run.cycle) : '';
+  const made = run ? momentText(run.forced) : '';
   if (before) return run ? `Run of ${made}` : 'Older run';
   return run ? `Newest run, ${made}` : 'Newest run';
 }

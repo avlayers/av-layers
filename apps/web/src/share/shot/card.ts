@@ -82,7 +82,7 @@ const footHeight = (facts: readonly string[]): number => FOOT_TOP + facts.length
 function foot(y: number, facts: readonly string[], run: ShotContent['run']): string {
   const label = (line: number, text: string, anchor?: 'end'): string =>
     words('label', anchor ? SHOT_W - INSET : INSET, y + FOOT_TOP + line * LINE, text, { size: 'sm', anchor });
-  const source = run ? `${run.name} forecast of ${timeText(clockNow().t(run.cycle))}` : '';
+  const source = run ? `${run.name} forecast of ${timeText(clockNow().t(run.forced))}` : '';
   return (
     [...facts, source].map((text, i) => label(i, text)).join('') +
     (feed().invented ? label(0, 'Sample', 'end') : '') +

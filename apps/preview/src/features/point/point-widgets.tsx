@@ -124,7 +124,7 @@ export function Ceiling({ id, values, units, reference, launch, pending, ground,
   </>;
 }
 
-const NO_STORM_DATA = 'No storm data', STORM_RISK = 'Storm risk', ROUGH_ALOFT = 'Rough aloft';
+const NO_STORM_DATA = 'No storm data', STORM_RISK = 'Storm risk', ROUGH_ALOFT = 'Rough aloft', LOW_CLOUD = 'Low cloud';
 const MISSING_LABEL: Partial<Record<MissingCheck, string>> = { gust: 'gusts', cape: 'CAPE', reason: 'rating reason' };
 
 /** Detailed tap readout for the point card's verdict line and hazard badge. */
@@ -157,16 +157,18 @@ export function hazardCue(stars: PointCardStars, values: PointCardValues | null,
   if (mm >= PRECIP_CUE_MIN_MM_H && (has('rain') || has('showers') || stars.advisories.includes('wet'))) {
     details.push(precipCueText(mm, values?.precipWindowH, values?.precipOutlook, units));
   }
+  if (stars.lowCloud && !/\blow cloud\b/i.test(stars.text)) details.push(LOW_CLOUD);
   if (stars.missing.length) details.push(`Missing: ${stars.missing.map(c => MISSING_LABEL[c] ?? c.replace('-', ' ')).join(', ')}`);
   return { lead: stars.text, details, text: [stars.text, ...details].join(' · ') };
 }
 
-/** The verdict line's glyphs: the hour's hazards, sub-hazard wind/gust cautions, a storm-risk cap, and a warning where storm data is missing by day. */
+/** The verdict line's glyphs: the hour's hazards, sub-hazard wind/gust cautions, low cloud, a storm-risk cap, and a warning where storm data is missing by day. */
 export function verdictItems(stars: PointCardStars) {
   const items = hazardItems(stars);
   if (stars.cautions?.length) {
     for (const item of cautionItems(stars)) if (!items.some(existing => existing.glyph === item.glyph)) items.push(item);
   }
+  if (stars.lowCloud) items.push({ glyph: 'clouds', word: LOW_CLOUD });
   if (stars.advisories.includes('storm-risk') && !items.some(item => item.glyph === 'storm')) items.push({ glyph: 'storm', word: STORM_RISK });
   if (stars.missing.includes('storm') && stars.factor !== 'night'
     && !items.some(item => item.glyph === 'storm' || item.glyph === 'warn')) items.push({ glyph: 'warn', word: NO_STORM_DATA });
@@ -189,7 +191,7 @@ export function Verdict({ stars, visibility, rough, inlineEdge, cue, cueOpen, on
     {visibility && <Glyph id="visibility" width={14} height={14} stroke-width="2.2" />}
   </>;
   const visibilityOnly = visibility && !items.length && !aloft;
-  const pureCaution = !hasHazard && Boolean(stars.cautions?.length || visibilityOnly);
+  const pureCaution = !hasHazard && Boolean(stars.cautions?.length || stars.lowCloud || visibilityOnly);
   const badgeLabel = words ? (pureCaution && stars.stars === 0 ? `Caution: ${words}` : words) : '';
   const badgeAttrs = { class: 'point-hazard', 'data-hazard': hazard ? '' : undefined, 'data-caution': pureCaution ? '' : undefined };
   return (

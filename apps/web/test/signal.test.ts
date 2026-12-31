@@ -41,7 +41,11 @@ describe('the status chip', () => {
     week(...how) {
       const week = mapReading(feed.week(...how), ({ at, run }) => ({
         at,
-        run: (ms: number) => ({ ...run(ms)!, ...own })
+        run: (ms: number) => ({
+          ...run(ms)!,
+          ...(own.cycle !== undefined && own.forced === undefined ? { forced: own.cycle } : {}),
+          ...own
+        })
       }));
       return week.state === 'ready' && rest ? ready(week.value, rest) : week;
     }

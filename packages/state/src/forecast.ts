@@ -137,4 +137,4 @@ export const routeRun = (): Run | null | undefined => {
   return known(weekOf(latLon(first)))?.run(fullHour(S.t));
 };
 /** A run in words: `ICON-EU run 08:00`. */
-export const runText = ({ name, cycle }: Pick<Run, 'name' | 'cycle'>): string => `${name} run ${momentText(cycle)}`;
+export const runText = ({ name, forced }: Pick<Run, 'name' | 'forced'>): string => `${name} run ${momentText(forced)}`;

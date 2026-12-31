@@ -28,8 +28,9 @@ export interface Run {
   readonly name: string;
   /** Size of a grid cell as displayed. */
   readonly gridKm: number;
-  /** Epoch ms: start of the run, and its first and last hour. */
+  /** Epoch ms: start of the run, its forcing run (or start when unforced), and its first and last hour. */
   readonly cycle: number;
+  readonly forced: number;
   readonly start: number;
   readonly end: number;
   /** Epoch ms: the last hour with map data. Places have data to the end. */
@@ -92,7 +93,7 @@ export const RIDGE = {
 } as const;
 /** The run that an answer over a view is from: that of the finest model here that has these values. */
 interface FromRun {
-  readonly from: Pick<Run, 'model' | 'name' | 'cycle' | 'buildId'>;
+  readonly from: Pick<Run, 'model' | 'name' | 'cycle' | 'forced' | 'buildId'>;
 }
 /** Values over a view, in SI units. */
 export interface Field extends FromRun {
