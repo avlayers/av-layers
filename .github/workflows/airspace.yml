@@ -31,8 +31,7 @@ jobs:
     concurrency:
       group: airspace-refresh
       cancel-in-progress: false
-    env:
-      GH_TOKEN: ${{ github.token }}
+    # GH_TOKEN goes only to the steps that call gh: installed packages and the build never see a token that publishes.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +44,8 @@ jobs:
           REQUIRE_OPENAIP_API_KEY: '1'
         run: pnpm airspace:fetch output/airspace/raw
       - name: Read the last published build
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -r '[.[][] | select(.draft | not) | select(.prerelease | not) | select(.tag_name | test("^airspace-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]+$"))] | sort_by(.published_at) | last | .tag_name // ""')
           if [ -n "$tag" ]; then
@@ -57,9 +58,24 @@ jobs:
         env:
           ACCEPT_SHRINK: ${{ inputs.accept-shrink && '--accept-shrink' || '' }}
         run: pnpm airspace:build output/airspace/raw output/airspace/next $PREVIOUS $ACCEPT_SHRINK
-      - name: Release
+      - name: Write the release manifest
         run: |
           release_date=$(date -u +%F)
+          echo "RELEASE_DATE=$release_date" >> "$GITHUB_ENV"
+          format=$(cat output/airspace/next/format)
+          tar -czf "output/airspace/tiles-v$format.tgz" -C output/airspace/next tiles
+          node --import tsx scripts/airspace-release.ts manifest \
+            --archive "output/airspace/tiles-v$format.tgz" \
+            --tiles-index output/airspace/next/tiles/tiles.json \
+            --format "$format" \
+            --source-revision "$GITHUB_SHA" \
+            --date "$release_date" \
+            --out "output/airspace/manifest-v$format.json"
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release_date=$RELEASE_DATE
           is_main=false
           [ "$GITHUB_REF" = "refs/heads/main" ] && is_main=true
           if [ "$is_main" = "true" ]; then
@@ -73,14 +89,6 @@ jobs:
               while read -r old; do [ -n "$old" ] && gh release delete "$old" --yes; done
           fi
           format=$(cat output/airspace/next/format)
-          tar -czf "output/airspace/tiles-v$format.tgz" -C output/airspace/next tiles
-          node --import tsx scripts/airspace-release.ts manifest \
-            --archive "output/airspace/tiles-v$format.tgz" \
-            --tiles-index output/airspace/next/tiles/tiles.json \
-            --format "$format" \
-            --source-revision "$GITHUB_SHA" \
-            --date "$release_date" \
-            --out "output/airspace/manifest-v$format.json"
           tar -czf output/airspace/meta.tgz -C output/airspace/next counts.json exports.json index.json report.json diff.md
           cut=; [ "$(wc -c < output/airspace/next/diff.md)" -le 100000 ] || cut=' (first 100 kB; meta.tgz has all of diff.md)'
           { echo "openAIP airspace, $release_date. Data © openAIP, CC BY-NC 4.0."; echo; echo "Rejected, then changes$cut:"; echo '```'; head -c 100000 output/airspace/next/diff.md; echo '```'; } > output/airspace/notes.md
