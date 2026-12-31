@@ -4,7 +4,7 @@ import { MARGINAL_CLIMB_MPS } from '@av/contracts/units';
 import { WEATHER_DISPLAY } from '@av/contracts/weather';
 import { liftColorHexFor, windLabel } from './badges.ts';
 import { dataKey, DEFAULT_ROUTE3D_THEME, type Route3DData, type Route3DSample } from './contract.ts';
-import { buildFlightTrack, elapsedForMetres, hasLightning, interpolateSample, interpolateTrackByTime, isWet, sampleWindAtAltitude, glideRatioOf, planClimbMps } from './track.ts';
+import { buildFlightTrack, elapsedForMetres, hasLightning, interpolateSample, interpolateTrackByTime, isWet, sampleWindAtAltitude, glideRatioOf, planClimbMps, playEndS } from './track.ts';
 import { buildRouteWindArrows } from './wind-field.ts';
 
 const START_MS = Date.UTC(2026, 6, 1, 10);
@@ -71,6 +71,39 @@ describe('buildFlightTrack', () => {
       if (p.phase === 'glide') expect(next.altM).toBeLessThanOrEqual(p.altM);
     }
     expect(track.points.at(-1)!.metres).toBe(10_000);
+  });
+});
+
+describe('the planner flies it', () => {
+  // The planner flies 10 m/s over the first 5 km and 5 m/s over the rest: 5 km at 500 s, the goal at 1500 s.
+  const plannedAt = (metres: number) => (metres <= 5000 ? metres / 10 : 500 + (metres - 5000) / 5);
+  const planned = samples().map(s => ({ ...s, timeMs: START_MS + plannedAt(s.metres) * 1000, speedMps: s.metres < 5000 ? 10 : 5 }));
+  const route = buildFlightTrack(planned, 10_000, 0, SAWTOOTH);
+  const at = (metres: number) => interpolateTrackByTime(route, elapsedForMetres(route, metres));
+
+  it("keeps the planner's clock and pace on glides, and holds the clock while the wing climbs", () => {
+    for (const metres of [2500, 7500, 10_000]) expect((at(metres).timeMs - START_MS) / 1000).toBeCloseTo(plannedAt(metres), 0);
+    const climb = route.points.filter(p => p.phase === 'thermal' && p.metres === 5000);
+    expect(new Set(climb.map(p => p.timeMs))).toEqual(new Set([START_MS + 500_000]));
+    // Twice as long over the slower 2.5 km.
+    expect(at(9500).elapsedS - at(7000).elapsedS).toBeCloseTo(2 * (at(3500).elapsedS - at(1000).elapsedS), 0);
+  });
+
+  it('crabs fully into a crosswind and has no ground speed where the planner makes none', () => {
+    const glide = (wind: readonly [number, number], airspeed = 10) =>
+      buildFlightTrack(samples(wind), 10_000, 0, undefined, airspeed).points.find(p => p.phase === 'glide')!;
+    // Northbound, 9 m/s from the west at 10 m/s airspeed: about 64° west of north, at √19 m/s.
+    expect(glide([9, 0]).headingDeg).toBeCloseTo(360 - 64.2, 0);
+    expect(glide([9, 0]).wingMps).toBeCloseTo(Math.sqrt(19), 3);
+    expect(glide([10, 0]).wingMps).toBeNull();
+    expect(glide([0, -9.5]).wingMps).toBeNull();
+    expect(glideRatioOf({ phase: 'glide', varioMps: -1, sample: glide([0, -9.5]).sample }, null, 1.25, false)).toBeNull();
+  });
+
+  it('turns back where the planner stops making progress', () => {
+    expect(interpolateTrackByTime(route, playEndS(route, 6000)).metres).toBeCloseTo(6000, 0);
+    expect(playEndS(route, null)).toBe(route.totalDurationS);
+    expect(playEndS(route, 0)).toBe(route.totalDurationS);
   });
 });
 

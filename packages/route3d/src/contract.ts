@@ -14,12 +14,12 @@ export interface Route3DSample {
   readonly lon: number;
   /** Distance from launch along route, m. */
   readonly metres: number;
-  /** Valid arrival time at this station, epoch ms. */
+  /** The planner's time at this station, epoch ms, which the fly-along's clock follows; at the first, the wing sets off after its launch dwell. */
   readonly timeMs: number;
   readonly groundM: number;
   /** Planned flying altitude, m MSL. */
   readonly altM: number;
-  /** Forecasted ground speed for this stretch, m/s (optional; when absent, derived from airspeed + altitude wind). */
+  /** The planner's ground speed on this stretch, m/s; left out where it makes no progress. The fly-along keeps its clock. */
   readonly speedMps?: number;
   /** Wind `(altM) => [uEast, vNorth]` m/s at a height; null where the forecast has none there. */
   readonly windAtAlt?: ((altM: number) => readonly [number, number] | null) | null;
@@ -179,13 +179,13 @@ export interface Route3DData {
   readonly launchDwellS?: number;
   /** Exact sawtooth flight profile `[metres, altM]` (thermal climbs + glides) when supplied by the planner. */
   readonly way?: readonly (readonly [metres: number, altM: number])[];
-  /** Pilot cruise airspeed in still air, m/s (used for wind-triangle crab & altitude-wind ground speed). */
+  /** The wing's airspeed in still air, m/s: its crab, and its glide ratio in the wind flown. */
   readonly airspeedMps?: number;
   /** Airspeed that the samples' `speedMps` were planned at, m/s; left out where it varies. */
   readonly planAirspeedMps?: number;
   /** Sink of the pilot's wing in still air, m/s. */
   readonly sinkMps?: number;
-  /** Where headwind stops the wing, m from the start. No clock runs past it. */
+  /** Where headwind stops the wing, m from the start: no clock runs past it, and the fly-along turns back there. 0: no clock, flown whole. */
   readonly reachM?: number | null;
   readonly format: Route3DFormat;
   readonly turnpoints: readonly Route3DTurnpoint[];

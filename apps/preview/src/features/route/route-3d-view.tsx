@@ -30,6 +30,7 @@ import type { Services } from '../../app/services';
 import { setSnowglobeMenuCloser, snowglobeGlide, snowglobeRoute, snowglobeZoom, type SnowglobeRouteState } from '../../app/snowglobe-state';
 import type { AltitudeReference } from '../../layers/lift';
 import { dismissMenuOn, type Route3DMenu } from '@av/route3d/console';
+import { sinkMs } from '../glide/glide-model';
 import { glideSettings, type GlideSettings } from '../glide/glide-settings';
 import { modelCreditHtml, SATELLITE_TILES, satelliteCreditsForView, satelliteImagery } from '../map/basemap';
 import { prefersReducedMotion } from '../../platform/layout';
@@ -295,7 +296,7 @@ function buildV1Route3DData(
     endMs: samples.at(-1)?.timeMs ?? startMs + 3_600_000,
     airspeedMps: wing.speedKmh / KPH_PER_MPS,
     planAirspeedMps: speedMps,
-    sinkMps: wing.speedKmh / KPH_PER_MPS / wing.ratio + wing.extraSinkMs,
+    sinkMps: sinkMs(wing),
     reachM,
     format: v1Format(units, reference),
     turnpoints,

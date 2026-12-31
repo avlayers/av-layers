@@ -1,7 +1,16 @@
 /** Flies along the corners of a path in short steps, measures it, and finds what is in the way. */
 import { minBy } from '@av/air/math';
 import { GROUND_CELL } from '../relief.ts';
-import { CLEARANCE, clearanceAfter, isLeaving, LAUNCH_BELOW, loss, STILL_AIR, type GlideSetup } from './search.ts';
+import {
+  CLEARANCE,
+  clearanceAfter,
+  isLeaving,
+  LAUNCH_BELOW,
+  loss,
+  sinkOf,
+  STILL_AIR,
+  type GlideSetup
+} from './search.ts';
 
 /** Metres east and north of the start. */
 export type Corner = readonly [east: number, north: number];
@@ -130,7 +139,7 @@ export function fly(
         obstacles = obstaclesOn(steps, isFound);
       } else {
         z -= lost;
-        minutes += lost / (wing.speed / wing.ratio + wing.sink || 1) / 60;
+        minutes += lost / (sinkOf(wing) || 1) / 60;
       }
     }
     m += length;

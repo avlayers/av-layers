@@ -1,6 +1,5 @@
 /** Master framework-agnostic 3D Route Explorer & Fly-Along Viewer (`@av/route3d`). */
 import { EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
-import { KPH_PER_MPS } from '@av/contracts/units';
 import * as THREE from 'three';
 import {
   EffectComposer,
@@ -72,6 +71,7 @@ import {
   hasLightning,
   interpolateSample,
   interpolateTrackByTime,
+  playEndS,
   isWet,
   sampleWindAtAltitude,
   type BuiltTrack,
@@ -1497,7 +1497,7 @@ export function createRoute3DViewer(
     } else if (data && track && track.points.length > 0) {
       if (viewState.playing) {
         viewState.elapsedS += dtReal * viewState.speedX;
-        if (viewState.elapsedS >= track.totalDurationS) {
+        if (viewState.elapsedS >= playEndS(track, data.reachM)) {
           viewState.elapsedS = 0;
         }
         const curPt = interpolateTrackByTime(track, viewState.elapsedS);
@@ -1516,13 +1516,15 @@ export function createRoute3DViewer(
       if (now - lastTelemetryNow >= 120) {
         lastTelemetryNow = now;
         const hasWind = pt.windU !== null && pt.windV !== null;
-        const trackMps = pt.groundSpeedKmh / KPH_PER_MPS;
-        const groundSpeedMps = pt.sample.speedMps ?? trackMps;
+        // The planner's; none where it makes no progress.
+        const groundSpeedMps = pt.sample.speedMps ?? 0;
         // At the wing's speed in the planner's own wind, so the ratio agrees with the ground speed beside it.
         const wingGroundMps =
-          pt.sample.speedMps !== undefined && data.planAirspeedMps !== undefined && data.airspeedMps !== undefined
-            ? Math.max(0, pt.sample.speedMps + data.airspeedMps - data.planAirspeedMps)
-            : trackMps;
+          pt.sample.speedMps === undefined
+            ? null
+            : data.planAirspeedMps !== undefined && data.airspeedMps !== undefined
+              ? Math.max(0, pt.sample.speedMps + data.airspeedMps - data.planAirspeedMps)
+              : pt.wingMps;
         tell({
           timeMs: clockAt(pt.metres, pt.timeMs),
           metres: pt.metres,

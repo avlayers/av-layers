@@ -124,6 +124,7 @@ export {
   reach,
   reachesPast,
   searchRadius,
+  sinkOf,
   windFromColumns,
   type AreaWind,
   type Glide,

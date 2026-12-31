@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { xy } from '@av/pilot';
 import { assessAt, S } from '@av/state';
 import { mapStage } from '../src/map/MapView.tsx';
+import { buildFlightTrack, elapsedForMetres, interpolateTrackByTime } from '../../../packages/route3d/src/track.ts';
 import { route3dController } from '../src/relief/bridge.ts';
 import { openView } from '../src/relief/open.ts';
 import { find, go, has, open, press, route3dStub, said, settle, tap } from './app.ts';
@@ -164,6 +165,17 @@ describe('route 3D fly-along & glide handoff', () => {
     S.route.along = null;
     await settle();
     expect(route3dStub.mode).toBe('free');
+  });
+
+  it("keeps the planner's clock at every turnpoint of the fly-along", async () => {
+    await open('route', 'route-load:stubai', 'relief');
+    const { samples, totalMetres, launchDwellS, way, airspeedMps, sinkMps, turnpoints } = route3dStub.data!;
+    const track = buildFlightTrack(samples, totalMetres, launchDwellS, way, airspeedMps, sinkMps);
+    const offS = turnpoints.map(
+      ({ metres, timeMs }) => (interpolateTrackByTime(track, elapsedForMetres(track, metres)).timeMs - timeMs) / 1000
+    );
+    // On main the first turnpoint after launch read 219 s early.
+    for (const off of offS) expect(Math.abs(off)).toBeLessThan(1);
   });
 
   it('reads the height of a circling wing as it climbs', async () => {

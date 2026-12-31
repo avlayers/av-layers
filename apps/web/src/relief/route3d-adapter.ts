@@ -11,6 +11,7 @@ import {
   passingAt,
   REASONS,
   signed,
+  sinkOf,
   wayReason,
   xy,
   type Flight,
@@ -108,7 +109,7 @@ export function skyOf(hr: Hour | null | undefined, air: Air | null) {
   };
 }
 
-function sampleFromStretch(st: Stretch, fallbackGround: number): Route3DSample {
+function sampleFromStretch(flown: Flight, st: Stretch, fallbackGround: number): Route3DSample {
   const ll = latLon(st.middle);
   const groundM = st.ground ?? fallbackGround;
   const wind = windComponents(st);
@@ -118,7 +119,7 @@ function sampleFromStretch(st: Stretch, fallbackGround: number): Route3DSample {
     lat: ll.lat,
     lon: ll.lon,
     metres: st.metres + st.length * 0.5,
-    timeMs: msOf(st.t),
+    timeMs: msOf(passingAt(flown, st.metres + st.length * 0.5).t),
     groundM,
     speedMps: st.speed,
     windAtAlt: windAtOf(hr),
@@ -137,7 +138,7 @@ function sampleFromStretch(st: Stretch, fallbackGround: number): Route3DSample {
 /** The middle of every stretch, and the turnpoints between them, so the wing flies over each corner. */
 function buildSamples(flown: Flight, turnpoints: readonly Route3DTurnpoint[]): readonly Route3DSample[] {
   const fallbackGround = flown.ends[0] ?? 500;
-  const mid = flown.stretches.map(st => sampleFromStretch(st, fallbackGround));
+  const mid = flown.stretches.map(st => sampleFromStretch(flown, st, fallbackGround));
   if (mid.length === 0) return mid;
   const first = mid[0]!;
   const last = mid.at(-1)!;
@@ -148,7 +149,8 @@ function buildSamples(flown: Flight, turnpoints: readonly Route3DTurnpoint[]): r
     return { ...before, lat, lon, metres, timeMs, groundM };
   });
   return [
-    { ...first, lat: startLl.lat, lon: startLl.lon, metres: 0, timeMs: msOf(flown.times[0]!) },
+    // Setting off after the launch dwell.
+    { ...first, lat: startLl.lat, lon: startLl.lon, metres: 0, timeMs: msOf(flown.stretches[0]!.t) },
     ...[...mid, ...corners].sort((x, y) => x.metres - y.metres),
     { ...last, lat: endLl.lat, lon: endLl.lon, metres: flown.metres, timeMs: msOf(flown.times.at(-1)!) }
   ];
@@ -394,7 +396,7 @@ export function buildV2Route3DData(basemapOverride: Route3DBasemap | null, showL
     launchDwellS: S.route.launchDwellS || 0,
     way: flown.way,
     airspeedMps: S.wing.speed,
-    sinkMps: S.wing.speed / S.wing.ratio + S.wing.sink,
+    sinkMps: sinkOf(S.wing),
     reachM: flown.stalledAt,
     format: v2Format(),
     turnpoints,

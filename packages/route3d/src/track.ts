@@ -1,7 +1,7 @@
-/** Smooth 4D flight track kinematics following exact sawtooth climbs, glides, multi-altitude winds & wind-triangle crab. */
+/** Smooth 4D flight track kinematics following exact sawtooth climbs, glides, multi-altitude winds & crab, at the planner's ground speed. */
 import { MathUtils } from 'three';
+import { groundSpeedMps } from '@av/client/route/reading';
 import { EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
-import { KPH_PER_MPS } from '@av/contracts/units';
 import { WEATHER_DISPLAY } from '@av/contracts/weather';
 import type { Route3DSample, Route3DVerdict } from './contract.ts';
 
@@ -22,7 +22,8 @@ interface TrackPoint {
   readonly rollDeg: number;
   readonly pitchDeg: number;
   readonly varioMps: number;
-  readonly groundSpeedKmh: number;
+  /** Ground speed at the wing's airspeed in the wind flown, by the planner's wind triangle, m/s; null in a climb or without progress. */
+  readonly wingMps: number | null;
   /** Forecast wind at the pilot's altitude, m/s; null where the forecast has none. */
   readonly windU: number | null;
   readonly windV: number | null;
@@ -142,25 +143,13 @@ export function interpolateSample(samples: readonly Route3DSample[], metres: num
   };
 }
 
-/** Computes exact wind-triangle ground speed & crab heading at a specific flying altitude. */
-function windTriangle(
-  airspeedMps: number,
-  courseDeg: number,
-  windU: number,
-  windV: number
-): { readonly gsMps: number; readonly headingDeg: number } {
-  const cr = courseDeg * RAD;
-  const sinC = Math.sin(cr);
-  const cosC = Math.cos(cr);
-  const tailMps = windU * sinC + windV * cosC;
-  const crossMps = windU * cosC - windV * sinC;
-  const air = Math.max(7.5, airspeedMps);
-  const crabRatio = Math.max(-0.82, Math.min(0.82, -crossMps / air));
-  const crabDeg = Math.asin(crabRatio) / RAD;
-  const headingDeg = (courseDeg + crabDeg + 360) % 360;
-  const airAlong = air * Math.sqrt(Math.max(0.05, 1 - crabRatio * crabRatio));
-  const gsMps = Math.max(1.5, airAlong + tailMps);
-  return { gsMps, headingDeg };
+/** The heading that holds `courseDeg` in the wind, and the planner's ground speed on it at `airspeedMps` (null: no progress). */
+function crab(airspeedMps: number, courseDeg: number, [u, v]: readonly [number, number]): { readonly headingDeg: number; readonly wingMps: number | null } {
+  const sinC = Math.sin(courseDeg * RAD), cosC = Math.cos(courseDeg * RAD), cross = u * cosC - v * sinC;
+  return {
+    headingDeg: (courseDeg + Math.asin(MathUtils.clamp(-cross / airspeedMps, -1, 1)) / RAD + 360) % 360,
+    wingMps: groundSpeedMps(airspeedMps, u * sinC + v * cosC, cross)
+  };
 }
 
 interface WaySegment {
@@ -175,8 +164,7 @@ interface WaySegment {
 function buildWaySegments(
   way: readonly (readonly [number, number])[],
   samples: readonly Route3DSample[],
-  totalMetres: number,
-  airspeedMps: number
+  totalMetres: number
 ): { readonly segs: readonly WaySegment[]; readonly thermals: readonly ThermalColumnSpec[] } {
   const segs: WaySegment[] = [];
   const thermals: ThermalColumnSpec[] = [];
@@ -200,13 +188,8 @@ function buildWaySegments(
         climbMps: s.climbMps
       });
     } else if (dm > 1) {
-      const a = interpolateSample(samples, m0);
-      const b = interpolateSample(samples, Math.min(totalMetres, m1));
-      const cDeg = bearingDeg(a.lat, a.lon, b.lat, b.lon);
-      const [wu, wv] = flownWind(s, (z0 + z1) * 0.5) ?? STILL;
-      const { gsMps } = windTriangle(airspeedMps, cDeg, wu, wv);
-      const durS = Math.max(4, dm / Math.max(1.5, gsMps));
-      segs.push({ m0, z0, m1, z1, isClimb: false, durS });
+      // The planner's time over the glide.
+      segs.push({ m0, z0, m1, z1, isClimb: false, durS: (interpolateSample(samples, m1).timeMs - interpolateSample(samples, m0).timeMs) / 1000 });
     }
   }
   return { segs, thermals };
@@ -235,11 +218,9 @@ export function buildFlightTrack(
 
   // The planner's own climbs and glides, where it has them.
   if (way && way.length >= 2) {
-    const { segs, thermals } = buildWaySegments(way, samples, totalMetres, airspeedMps);
+    const { segs, thermals } = buildWaySegments(way, samples, totalMetres);
     const rawSegDur = segs.reduce((acc, sg) => acc + sg.durS, 0);
     if (segs.length > 0 && rawSegDur > 1) {
-      const targetDur = Math.max(60, rawDurS - dwellS);
-      const timeScale = targetDur / rawSegDur;
       const points: TrackPoint[] = [];
       let elapsedS = 0;
 
@@ -253,7 +234,6 @@ export function buildFlightTrack(
           const eS = f * dwellS;
           const altM = mix(zStart, zTop, Math.pow(f, 0.85));
           const wind = flownWind(first, altM);
-          const [wu, wv] = wind ?? STILL;
           const env = Math.sin(Math.min(1, f * 5) * Math.PI * 0.5) * Math.sin(Math.min(1, (1 - f) * 5) * Math.PI * 0.5);
           const radiusM = 110 * env;
           const angle = (eS / 24) * Math.PI * 2;
@@ -264,7 +244,8 @@ export function buildFlightTrack(
           const cDeg = bearingDeg(first.lat, first.lon, ahead.lat, ahead.lon);
           points.push({
             elapsedS: eS,
-            timeMs: first.timeMs + eS * 1000,
+            // Climbing out until the wing sets off at the first sample's time.
+            timeMs: first.timeMs + (eS - dwellS) * 1000,
             metres: 0,
             lat,
             lon,
@@ -277,7 +258,7 @@ export function buildFlightTrack(
             rollDeg: 24 * env,
             pitchDeg: 4,
             varioMps: Math.max(0.6, first.climbMps ?? 0),
-            groundSpeedKmh: Math.hypot(wu, wv) * KPH_PER_MPS,
+            wingMps: null,
             windU: wind?.[0] ?? null,
             windV: wind?.[1] ?? null,
             phase: 'dwell',
@@ -291,7 +272,7 @@ export function buildFlightTrack(
       // Emit exact thermal spirals and altitude-wind glides for every sawtooth segment
       const totalPtsBudget = 960;
       for (const seg of segs) {
-        const segDur = seg.durS * timeScale;
+        const segDur = seg.durS;
         const share = seg.durS / rawSegDur;
         const subSteps = seg.isClimb
           ? Math.max(10, Math.min(44, Math.round(seg.durS / 7)))
@@ -306,7 +287,8 @@ export function buildFlightTrack(
           const m = mix(seg.m0, seg.m1, f);
           const s = interpolateSample(samples, m);
           const altM = Math.max(s.groundM + 25, mix(seg.z0, seg.z1, f));
-          const eS = elapsedS + f * segDur;
+          // A glide keeps the planner's clock and pace; a climb holds the clock.
+          const eS = elapsedS + (seg.isClimb ? f * segDur : (s.timeMs - a.timeMs) / 1000);
           const wind = flownWind(s, altM);
           const [wu, wv] = wind ?? STILL;
 
@@ -316,7 +298,7 @@ export function buildFlightTrack(
           let rollDeg = 0;
           let pitchDeg = -3.2;
           let varioMps = (seg.z1 - seg.z0) / Math.max(1, seg.durS);
-          let gsKmh = 0;
+          let wingMps: number | null = null;
           let phase: TrackPoint['phase'] = m > totalMetres * 0.94 ? 'approach' : s.waveW >= 0.6 ? 'wave' : 'glide';
 
           if (seg.isClimb) {
@@ -330,22 +312,17 @@ export function buildFlightTrack(
             headingDeg = ((angle * 180) / Math.PI + 90) % 360;
             rollDeg = 22 * env;
             pitchDeg = 3.8;
-            varioMps = Math.max(0.5, s.climbMps || (seg.z1 - seg.z0) / Math.max(1, seg.durS));
-            // Thermal circling ground speed reflects real altitude wind drift + circling arc
-            const vx = Math.sin(headingDeg * RAD) * airspeedMps * 0.85 + wu;
-            const vy = Math.cos(headingDeg * RAD) * airspeedMps * 0.85 + wv;
-            gsKmh = Math.hypot(vx, vy) * KPH_PER_MPS;
+            varioMps = Math.max(0.5, s.climbMps || varioMps);
           } else {
-            const tri = windTriangle(airspeedMps, courseDeg, wu, wv);
-            headingDeg = tri.headingDeg;
-            gsKmh = tri.gsMps * KPH_PER_MPS;
+            ({ headingDeg, wingMps } = crab(airspeedMps, courseDeg, [wu, wv]));
             pitchDeg = phase === 'wave' ? 1.2 : -3.4;
-            varioMps = Math.max(-2.8, Math.min(2.8, varioMps));
+            // The planned height loss per metre, at the wing's own ground speed.
+            varioMps = MathUtils.clamp(((seg.z1 - seg.z0) / (seg.m1 - seg.m0)) * (wingMps ?? 0), -2.8, 2.8);
           }
 
           points.push({
             elapsedS: eS,
-            timeMs: first.timeMs + eS * 1000,
+            timeMs: seg.isClimb ? a.timeMs : s.timeMs,
             metres: m,
             lat,
             lon,
@@ -358,7 +335,7 @@ export function buildFlightTrack(
             rollDeg,
             pitchDeg,
             varioMps,
-            groundSpeedKmh: gsKmh,
+            wingMps,
             windU: wind?.[0] ?? null,
             windV: wind?.[1] ?? null,
             phase,
@@ -389,7 +366,7 @@ export function buildFlightTrack(
         rollDeg: 0,
         pitchDeg: -4,
         varioMps: -1.2,
-        groundSpeedKmh: prevPt?.groundSpeedKmh ?? 25,
+        wingMps: prevPt?.wingMps ?? null,
         windU: lastWind?.[0] ?? null,
         windV: lastWind?.[1] ?? null,
         phase: 'approach',
@@ -436,7 +413,7 @@ export function buildFlightTrack(
     let rollDeg = 0;
     let pitchDeg = -3;
     let varioMps = slopeVario;
-    let groundSpeedKmh = 28;
+    let wingMps: number | null = null;
     let phase: TrackPoint['phase'] = isApproach ? 'approach' : isWave ? 'wave' : 'glide';
 
     if (inDwell) {
@@ -452,7 +429,6 @@ export function buildFlightTrack(
       rollDeg = 24 * env;
       pitchDeg = 4;
       varioMps = Math.max(0.6, s.climbMps ?? 0);
-      groundSpeedKmh = Math.hypot(wu, wv) * KPH_PER_MPS;
     } else if (isClimbing) {
       phase = 'thermal';
       const radiusM = 85;
@@ -463,18 +439,15 @@ export function buildFlightTrack(
       rollDeg = 20;
       pitchDeg = 3.5;
       varioMps = Math.max(0.5, Math.min(s.climbMps ?? 0, slopeVario + 0.4));
-      groundSpeedKmh = Math.hypot(Math.sin(headingDeg * RAD) * airspeedMps * 0.85 + wu, Math.cos(headingDeg * RAD) * airspeedMps * 0.85 + wv) * KPH_PER_MPS;
     } else {
-      const tri = windTriangle(airspeedMps, courseDeg, wu, wv);
-      headingDeg = tri.headingDeg;
-      groundSpeedKmh = tri.gsMps * KPH_PER_MPS;
+      ({ headingDeg, wingMps } = crab(airspeedMps, courseDeg, [wu, wv]));
       pitchDeg = isWave ? 1.5 : -3.5;
       varioMps = Math.abs(slopeVario) < 0.08 ? (isWave ? Math.max(0.4, s.waveW) : -sinkMps) : Math.max(-2.5, Math.min(3.5, slopeVario));
     }
 
     points.push({
       elapsedS,
-      timeMs: inDwell ? first.timeMs + elapsedS * 1000 : s.timeMs,
+      timeMs: inDwell ? first.timeMs + (elapsedS - dwellS) * 1000 : s.timeMs,
       metres,
       lat,
       lon,
@@ -487,7 +460,7 @@ export function buildFlightTrack(
       rollDeg,
       pitchDeg,
       varioMps,
-      groundSpeedKmh,
+      wingMps,
       windU: wind?.[0] ?? null,
       windV: wind?.[1] ?? null,
       phase,
@@ -516,11 +489,15 @@ export function planClimbMps({ varioMps, sample }: Flown): number | null {
   return varioMps > 0 && Math.max(sample.climbMps ?? 0, sample.waveW) < MIN_CLIMB_MPS ? null : varioMps;
 }
 
-/** Distance over the ground per height lost, from the wing's ground speed and sink; null in a climb. */
-export function glideRatioOf({ phase, varioMps }: Flown, groundMps: number, sinkMps: number, isPlanned: boolean): number | null {
+/** Distance over the ground per height lost, from the wing's ground speed and sink; null in a climb or without progress. */
+export function glideRatioOf({ phase, varioMps }: Flown, groundMps: number | null, sinkMps: number, isPlanned: boolean): number | null {
   const isClimbing = phase === 'dwell' || phase === 'thermal' || (isPlanned && varioMps > 0);
-  return isClimbing ? null : groundMps / sinkMps;
+  return isClimbing || !groundMps ? null : groundMps / sinkMps;
 }
+
+/** Where the fly-along turns back, s: where the planner stops making progress after launch, else the end. */
+export const playEndS = (track: BuiltTrack, reachM: number | null | undefined): number =>
+  reachM ? elapsedForMetres(track, reachM) : track.totalDurationS;
 
 export function interpolateTrackByTime(track: BuiltTrack, elapsedS: number): TrackPoint {
   const pts = track.points;
@@ -580,7 +557,7 @@ function blendTrackPoint(a: TrackPoint, b: TrackPoint, t: number): TrackPoint {
     rollDeg: mix(a.rollDeg, b.rollDeg, t),
     pitchDeg: mix(a.pitchDeg, b.pitchDeg, t),
     varioMps: mix(a.varioMps, b.varioMps, t),
-    groundSpeedKmh: mix(a.groundSpeedKmh, b.groundSpeedKmh, t),
+    wingMps: a.wingMps !== null && b.wingMps !== null ? mix(a.wingMps, b.wingMps, t) : (t < 0.5 ? a : b).wingMps,
     windU: blend(a.windU, b.windU, t),
     windV: blend(a.windV, b.windV, t),
     phase: t < 0.5 ? a.phase : b.phase,
