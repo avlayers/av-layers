@@ -30,10 +30,10 @@ export function xcDayIndex(zone: number, { date, noonMs }: XcDay): number {
 
 /** The half-open UTC window and solar noon in epoch milliseconds. */
 export function solarDayWindow(lonDeg: number, refMs: number) {
-  return solarDayAt(lonDeg, solarDayIndex(lonDeg, refMs));
-}
-
-export function solarDayAt(lonDeg: number, index: number) {
+  const index = solarDayIndex(lonDeg, refMs);
   const startMs = index * DAY_MS - offset(lonDeg);
   return { index, startMs, endMs: startMs + DAY_MS, noonMs: startMs + (12 - ROLLOVER) * HOUR_MS };
 }
+
+/** The window of a solar day in a 15° zone, -12 to 12. */
+export const zoneDayWindow = (zone: number, index: number) => solarDayWindow(zone * 15, index * DAY_MS - offset(zone * 15));

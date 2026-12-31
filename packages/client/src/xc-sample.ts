@@ -2,7 +2,7 @@
 import { DAY_MS, HOUR_MS } from '@av/contracts/time';
 import { normalizeLon, withinGeographicBounds } from '@av/contracts/geometry';
 import { XC_MIN_KM, type XcShapeMode } from '@av/contracts/layers';
-import { solarDayAt, xcDayIndex, type XcDay } from '@av/contracts/xc-day';
+import { xcDayIndex, zoneDayWindow, type XcDay } from '@av/contracts/xc-day';
 import {
   decodeXcBearing, decodeXcKm, XC_CELL_COVERED, XC_CELL_LAND,
   XC_FRAME_DAYLIGHT, XC_FRAME_HAZARD, XC_FRAME_UNAVAILABLE, type XcTile
@@ -115,7 +115,7 @@ export function solarDayIndices(prep: PreparedXcTile, lonDeg: number, day: XcDay
   const zone = Math.round(normLon / 15);
   let window = prep.dayByZone.get(zone);
   if (window === undefined) {
-    const { startMs, noonMs, endMs } = solarDayAt(zone * 15, xcDayIndex(zone, day));
+    const { startMs, noonMs, endMs } = zoneDayWindow(zone, xcDayIndex(zone, day));
     // A mapped afternoon distinguishes polar night from a truncated morning-only run.
     window = prep.allFrameValidMs.some(ms => ms >= noonMs && ms < endMs) ? xcDay(prep, startMs, endMs) : null;
     prep.dayByZone.set(zone, window);
