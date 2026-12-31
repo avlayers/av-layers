@@ -418,6 +418,8 @@ describe('declarative workflows', () => {
     expect(record(jobs.alert).permissions).toEqual({ contents: 'read', issues: 'write' });
     expect(record(jobs.alert).needs).toEqual(['check', 'site']);
     expect(record(jobs.alert).if).toBe("${{ always() && github.ref == 'refs/heads/main' && (inputs.environment || 'production') == 'production' && !inputs.origin }}");
+    expect(record(record(jobs.alert).env).CHECK_FAILED).toBe("${{ needs.check.result == 'failure' || needs.check.result == 'cancelled' }}");
+    expect(record(record(jobs.alert).env).SITE_FAILED).toBe("${{ needs.site.result == 'failure' || needs.site.result == 'cancelled' }}");
     expect(steps(jobs.site).some(step => step.run === 'node --import tsx scripts/check-shell.ts')).toBe(true);
     const healthAlertRun = steps(jobs.alert).map(step => String(step.run ?? '')).join('\n');
     expect(healthAlertRun).toContain("bash scripts/track-issue.sh 'fix(api-ops): production check failing'");
