@@ -110,7 +110,9 @@ is missing, and prunes.
 
 Both jobs also write compact inputs for suggested tasks to `route-weather/v4/`, and the later one
 drains older `route-weather/v3/`, `v2/` and `v1/` copies. A build whose XC file was written
-before `v4` keeps its `v3` copy, so the map and the suggestions follow one airspace rule. If a
+before `v4` keeps its `v3` copy, so the map and the suggestions mostly follow one airspace rule.
+Until those builds expire, up to 2 days after 31 Dec 2026, their suggestions take the new rule
+where they have no `v3` copy (a slower read, or a `v4` copy written beside the old XC file). If a
 job reports `unsupported layout` or `unsupported inputs`, it wrote no copy: check the model's
 grid, horizon, fields and terrain. `AV_ROUTE_WEATHER` lists the models whose copies the API reads,
 `*` for all. Clear it to go back to the slower readers. After a wrong answer, also raise the
