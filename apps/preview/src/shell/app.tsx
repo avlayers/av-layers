@@ -25,6 +25,7 @@ import { register } from '../app/dismiss-stack';
 import { ClockRamp, FieldDock } from './field-dock';
 import { HOVER_PEEK_MS } from './gesture-tokens';
 import { WindColumn } from './wind-column';
+import '../ui/map.css';
 import '../features/controls/model-picker.css';
 import '../features/controls/right-rail.css';
 import '../features/sites/site-search.css';
