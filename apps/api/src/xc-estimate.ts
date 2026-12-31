@@ -379,7 +379,7 @@ export async function serveRouteEstimate(
           const tiles = airspaceTilesAround(lat, lon, radiusM, grid);
           coverage = loadWindowAirspace(normalizedAirspaceUrl, tiles, execSignal, limitIO, controlled).then(result => {
             if (result.status !== 'complete') fail(503, 'airspace-unavailable', 'Airspace unavailable');
-            if (result.bytes) held.releaseAirspace = reserveLatticeAllocation(result.bytes);
+            if (result.bytes) held.releaseAirspace = reserveAllocation(result.bytes);
             return result;
           }).finally(() => { if (metrics) metrics.airspaceMs = performance.now() - miss; });
         },

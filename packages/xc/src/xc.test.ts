@@ -3190,9 +3190,9 @@ describe('@av/xc space-time solver & task optimizer', () => {
     for (const { id, grid } of PRODUCTS) {
       const km = searchRadiusM(grid) / 1000, geometry = prepareGridGeometry(grid);
       expect(km, id).toBe(id === 'gfs-soaring' ? 450 : 250);
-      for (let i = 0; i <= 12; i++) {
-        const at = geometry.gridToGeographic((grid.width - 1) / 2, (grid.height - 1) * i / 12)!;
-        if (Math.abs(at.lat) > 70) continue;
+      for (let i = 0; i <= 18; i++) {
+        const at = geometry.gridToGeographic((grid.width - 1) / 2, (grid.height - 1) * i / 18)!;
+        if (Math.abs(at.lat) > 71) continue;
         const { columns, rows } = await buildMapDataXcLattice({
           model: '', buildId: '', localSolarDate: '', nativeGrid: grid, fineGrid: grid, frames: [], provider: {} as never, window: { ...at, radiusM: km * 1000 }
         });

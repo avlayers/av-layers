@@ -281,7 +281,7 @@ const optionalFill = allocationShare(MAX_IN_FLIGHT_READ_BYTES / 4);
 export function reserveOptionalAllocation(bytes: number): (() => void) | undefined {
   try { return optionalFill(bytes); } catch { return; }
 }
-/** A permit for a route estimate's lattice, held while its weather and airspace load, and for that airspace. ICON-EU at 67° N with 24 daylight hours needs the most, about 9 MB. */
+/** A permit for a route estimate's lattice, held while its weather and airspace load. ICON-EU at 67° N with 24 daylight hours needs the most, about 9 MB. */
 export const reserveLatticeAllocation = allocationShare(MAX_IN_FLIGHT_READ_BYTES / 2);
 
 /** The Cache API of the data centre, absent outside a Worker. */
