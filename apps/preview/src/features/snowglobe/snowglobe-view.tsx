@@ -6,6 +6,7 @@ import {
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { cloudBaseM, compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { GLIDE_CLEARANCE_M } from '@av/soaring/glide';
 import { useComputed } from '@preact/signals';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PreviewCommands } from '../../app/preview-commands';
@@ -742,7 +743,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   const valid2DGlideFallback = glideState && !glideState.pending && (!glideState.frameId || glideState.frameId === selectedFrameId) ? glideState : null;
   const activeGlide = showGlide && !forecast.expired && !routeTpUnreached ? (basinGlide ?? valid2DGlideFallback) : null;
   const arrivalReady = Boolean(activeGlide?.to && (activeGlide.arrivalM !== null || activeGlide.missing));
-  const arrivalLowThreshold = Math.max(50, activeGlide?.settings.minArrival ?? 0);
+  const arrivalLowThreshold = Math.max(GLIDE_CLEARANCE_M, activeGlide?.settings.minArrival ?? 0);
 
   useLayoutEffect(() => { if (lastAnchorsRef.current) syncAnchorDom(lastAnchorsRef.current); }, [liftLabel, lclLabel, ceilingIsBase, arrivalReady, intent.units, syncAnchorDom]);
 

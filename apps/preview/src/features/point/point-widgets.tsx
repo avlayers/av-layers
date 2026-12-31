@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@av/contracts/time';
 import type { ComponentChildren } from 'preact';
 import { baseUnitSystem, checkedHour, formatAltitude, formatNumber, LOW_WIND_DEPTH_M, timeZoneOffsetMinutesAt, type DisplayUnits, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues } from '@av/client';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, formatPrecipitation, METRES_PER_FOOT, windSpeedUnitLabel } from '@av/contracts/units';
@@ -18,11 +19,11 @@ const COMPASS_WORDS: Record<string, string> = { N: 'north', E: 'east', S: 'south
 
 /** The card's hour, "15:00", on the site's clock. */
 export function cardHour(validMs: number, timeZone: string): string {
-  return new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).toISOString().slice(11, 16);
+  return new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * MINUTE_MS).toISOString().slice(11, 16);
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-export const cardWeekday = (validMs: number, timeZone: string): string => WEEKDAYS[new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).getUTCDay()]!;
+export const cardWeekday = (validMs: number, timeZone: string): string => WEEKDAYS[new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * MINUTE_MS).getUTCDay()]!;
 
 const speed = (mps: number | null, units: DisplayUnits): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
 const gustSpeed = (mps: number, units: DisplayUnits): string => String(displayedGustSpeed(mps, units) ?? '–');

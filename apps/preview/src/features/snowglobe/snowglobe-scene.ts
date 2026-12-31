@@ -1,4 +1,4 @@
-import { CLIMB_BANDS, climbBandForNet, KNOTS_PER_MPS, peakNetClimbMps, WIND_SPEED_KNOT_THRESHOLDS } from '@av/contracts/units';
+import { KPH_PER_MPS, CLIMB_BANDS, climbBandForNet, KNOTS_PER_MPS, peakNetClimbMps, WIND_SPEED_KNOT_THRESHOLDS } from '@av/contracts/units';
 import { STABLE_NONE, STABLE_SLIGHT, STABLE_SLIGHT_K, STABLE_STRONG, STABLE_STRONG_K, STABLE_UNKNOWN, SURFACE_STABILITY } from '@av/contracts/wind-data';
 import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, usableLiftDepthM } from '@av/soaring';
 import { potentialTemperatureK, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
@@ -434,7 +434,7 @@ export function solveGlideTarget(
   const dE = toEastM - anchor.eastM, dN = toNorthM - anchor.northM, tailDist = Math.hypot(dE, dN);
   const baseCfg = layers.glideSettings ?? GLIDE_DEFAULT_SETTINGS;
   const cfg: GlideSettings = { ...baseCfg, ratio: Math.max(3, Math.min(18, layers.glideRatio ?? baseCfg.ratio)) };
-  const sink = sinkMs(cfg), speedMs = Math.max(5, cfg.speedKmh / 3.6);
+  const sink = sinkMs(cfg), speedMs = Math.max(5, cfg.speedKmh / KPH_PER_MPS);
   let tailDrop = 0;
   if (tailDist > 1e-3) {
     if ((layers.glideMode ?? DEFAULT_GLIDE_MODE) === 'Still air') {
@@ -722,7 +722,7 @@ export function buildSnowglobeSceneGeometry(params: {
     pushLine(pwx, py + 7, pwz, pwx, py + 58, pwz, 0.98, 0.96, 0.90, 0.55);
   }
 
-  const fallbackGustSafe = pt.launchGustKmh != null && pt.launchGustKmh < TOO_STRONG_GUST_MPS * 3.6;
+  const fallbackGustSafe = pt.launchGustKmh != null && pt.launchGustKmh < TOO_STRONG_GUST_MPS * KPH_PER_MPS;
   if (layers.ridge && sunElDeg > 0 && ridge.rgba && ridge.side > 4 && f && f.levels.length > 0) {
     const side = ridge.side, rgba = ridge.rgba, sp = f.spatialWind?.windValid ? f.spatialWind : null;
     const profGroundM = f.profileTerrainM ?? Math.min(t.centerElevM, f.levels[0]!.heightM - 10);

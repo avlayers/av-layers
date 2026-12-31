@@ -1,3 +1,4 @@
+import { fineCellMetres } from './client-numeric-mosaic.ts';
 import { frameChunkPath } from '@av/contracts/paths';
 import { nearerContributor, normalizeLon, prepareGridGeometry, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
@@ -966,7 +967,7 @@ export class WindDataSource {
       overview.terrainLoading = (async () => {
         const fields = new FieldMapSource({ baseUrl: this.baseUrl, cache: this.cache, budget: this.budget, fetchImpl: this.options.fetchImpl, request: this.options.request });
         try {
-          const cellM = current.native.kind === 'lambert-conformal' ? Math.abs(current.native.dxM) : Math.abs(current.native.dy) * 111_320;
+          const cellM = fineCellMetres(current.native);
           const mosaic = await fields.load({ build: current.build, frame: overview.root.split('/').at(-1)!, bounds: current.bounds, layer: OVERVIEW_TERRAIN_FIELD, metresPerPixel: Math.max(1, cellM * overview.stride / 2), priority, signal: controller.signal });
           if (mosaic === 'unavailable') return;
           if (this.current === current && overview.terrainWanted && !overview.terrain) overview.terrain = mosaic;

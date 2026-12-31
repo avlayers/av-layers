@@ -1,3 +1,4 @@
+import { DAY_MS, HOUR_MS } from '@av/contracts/time';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
@@ -86,13 +87,13 @@ export async function validateBuild(root: string, raw: unknown, mask: CoverageMa
   const bundledFine = registered && registered.id === product.id ? await loadBundledFineCoverage(product, plan) : undefined;
   if (registered && registered.id === product.id && describeCoverage(mask, product).hash !== describeCoverage(await loadCoverage(product), product).hash) throw new Error('Native coverage identity mismatch');
   const cycle = Date.parse(manifest.cycle), created = Date.parse(manifest.createdAt), expiry = Date.parse(manifest.expiresAt);
-  if (!Number.isFinite(cycle) || !(created < expiry) || expiry > created + RETENTION_DAYS * 86400000) throw new Error('Invalid build timestamps');
+  if (!Number.isFinite(cycle) || !(created < expiry) || expiry > created + RETENTION_DAYS * DAY_MS) throw new Error('Invalid build timestamps');
   const hours = resolveProductFrameHours(product, mask, manifest.cycle);
   if (hours.length !== manifest.frames.length) throw new Error('Incomplete frame set');
   if ((manifest.mapFrameCount ?? manifest.frames.length) !== mapFrameCount({ ...product, frameHours: hours })) throw new Error('Invalid map frame prefix');
   for (let i = 0; i < hours.length; i++) {
-    const frame = manifest.frames[i], end = cycle + hours[i] * 3600000;
-    if (frame.id !== `f${String(hours[i]).padStart(3, '0')}` || Date.parse(frame.intervalStart) !== end - sourceIntervalHours(product, hours[i]!) * 3600000
+    const frame = manifest.frames[i], end = cycle + hours[i] * HOUR_MS;
+    if (frame.id !== `f${String(hours[i]).padStart(3, '0')}` || Date.parse(frame.intervalStart) !== end - sourceIntervalHours(product, hours[i]!) * HOUR_MS
         || Date.parse(frame.intervalEnd) !== end || Date.parse(frame.validTime) !== end) throw new Error(`Invalid frame interval ${frame.id}`);
   }
   const provenance = await readLocalProvenance(root, manifest);

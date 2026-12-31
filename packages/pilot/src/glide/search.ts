@@ -4,6 +4,7 @@
  * `reach` searches outwards from the start and stores the greatest possible arrival height for every cell. Paths can have any angle and
  * bend around ridges. The ground is a grid of heights and the wind is a function, so this module has no map and no forecast.
  */
+import { GLIDE_CLEARANCE_M, GLIDE_CLEARANCE_RAMP } from '@av/soaring/glide';
 import { speedOver } from '../drift.ts';
 
 /** A wing in still air: glide ratio, airspeed, m/s, and additional sink, m/s. */
@@ -34,10 +35,10 @@ export interface GlideSetup {
 
 const NO_PROGRESS = Infinity;
 /** Least height over ridges, m. Shortly after the start half of the height lost since then is enough. */
-export const CLEARANCE = 50;
-export const clearanceAfter = (lost: number, max = CLEARANCE): number => Math.min(max, 0.5 * lost);
+export const CLEARANCE = GLIDE_CLEARANCE_M;
+export const clearanceAfter = (lost: number, max = CLEARANCE): number => Math.min(max, GLIDE_CLEARANCE_RAMP * lost);
 /**
- * A launch can be a few metres beside its position, and the grid can be too high or too low there. This close to the start a path may run
+ * V2 launch tolerance (#1542). A launch can be a few metres beside its position, and the grid can be too high or too low there. This close to the start a path may run
  * below the ground by this much, m, but only over ground that is not higher than the launch by more than `LAUNCH_ABOVE`.
  */
 const LAUNCH_RADIUS = 420;

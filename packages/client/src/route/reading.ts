@@ -1,9 +1,9 @@
 import { isHazard, usableCeilingM, type RouteSampleValues, type RouteWeatherCap } from '../client-route.ts';
 import { windFromComponents } from '../client-view.ts';
-import { CLIMB_BANDS, pilotCeiling } from '@av/contracts/units';
+import { KPH_PER_MPS, CLIMB_BANDS, pilotCeiling } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
 import { StrongestHazard } from './hazards.ts';
-import { alongTrackMps, bearingDeg, cumulativeM, frameIntervals, nearestFrame, type FrameInterval, type RouteFrame, type RouteSample, type SpeedMode, type SpeedSpan, type Turnpoint } from './model.ts';
+import { alongTrackMps, bearingDeg, cumulativeM, frameIntervals, nearestFrame, SPAN_EPS_M, TIME_EPS_MS, type FrameInterval, type RouteFrame, type RouteSample, type SpeedMode, type SpeedSpan, type Turnpoint } from './model.ts';
 import type { RouteHazardSpan } from './hazards.ts';
 import type { ParentReading } from './parent.ts';
 
@@ -15,7 +15,7 @@ const LOW_CLEARANCE_M = 500;
 /** Net climb under the Windgram's light band is weak. */
 const WEAK_CLIMB_MPS = CLIMB_BANDS[1].minMps;
 /** A leg whose wind costs more than this share of the cruise speed (at least 8 km/h) is worth naming. */
-const SLOW_SHARE = 0.5, SLOW_MIN_MPS = 8 / 3.6;
+const SLOW_SHARE = 0.5, SLOW_MIN_MPS = 8 / KPH_PER_MPS;
 
 const RAD = Math.PI / 180;
 
@@ -238,14 +238,13 @@ export function legSpeed(leg: LegWind, speedMps: number): number | null {
 }
 
 const CAUSAL_EPS = 1e-9;
-/** 1 µs time tolerance (~4× 1 ULP at Unix epoch ms) so frame boundary guards remain effective at epoch timestamps. */
-const TIME_EPS_MS = 1e-3;
 /** Cap on async pack fetches during causal integration so crossing into unloaded solar-day packs stays bounded. */
 const MAX_CAUSAL_PACK_FETCHES = 32;
 
+const GROUND_PACE_SPREAD = 0.2;
 /** Early and late arrival instants (ms) around a ground-average duration (±20% pace band). */
 export function groundArrivalRangeMs(startMs: number, durationMs: number): [number, number] {
-  return [startMs + durationMs / 1.2, startMs + durationMs / 0.8];
+  return [startMs + durationMs / (1 + GROUND_PACE_SPREAD), startMs + durationMs / (1 - GROUND_PACE_SPREAD)];
 }
 
 /** Active frame support interval `(t, endMs]` for forward causal integration at instant `t`. */
@@ -659,7 +658,7 @@ function mergeIntervals(runs: readonly [number, number, Condition][], spans: rea
   const merged: [number, number][] = [];
   for (const interval of intervals.sort((a, b) => a[0] - b[0])) {
     const last = merged.at(-1);
-    if (last && interval[0] <= last[1] + 1e-6) last[1] = Math.max(last[1], interval[1]);
+    if (last && interval[0] <= last[1] + SPAN_EPS_M) last[1] = Math.max(last[1], interval[1]);
     else merged.push(interval);
   }
   return merged;
@@ -689,5 +688,6 @@ export function unforecastM(samples: readonly RouteSample[], values: readonly (R
     Number.isFinite(samples[i]!.etaMs) && (!samples[i]!.frame || values[i]?.windMps == null) ? sum + end - start : sum, 0);
 }
 
+const ROUGH_SHARE = 0.05, ROUGH_MIN_M = 2000, ROUGH_MAX_M = 10_000;
 /** Whether `unforecastM` of a route `lengthM` long is enough to mark its arrival as rough: 2 km, or 5 % of it up to 10 km. */
-export const roughArrival = (unforecast: number, lengthM: number): boolean => unforecast > 0 && unforecast >= Math.max(2000, Math.min(0.05 * lengthM, 10_000));
+export const roughArrival = (unforecast: number, lengthM: number): boolean => unforecast > 0 && unforecast >= Math.max(ROUGH_MIN_M, Math.min(ROUGH_SHARE * lengthM, ROUGH_MAX_M));

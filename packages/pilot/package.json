@@ -12,6 +12,8 @@
   "dependencies": {
     "@av/contracts": "workspace:*",
     "@av/sky": "workspace:*",
-    "@av/solar": "workspace:*"
+    "@av/soaring": "workspace:*",
+    "@av/solar": "workspace:*",
+    "@av/versions": "workspace:*"
   }
 }

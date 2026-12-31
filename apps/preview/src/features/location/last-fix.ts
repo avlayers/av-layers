@@ -1,3 +1,5 @@
+import { MINUTE_MS } from '@av/contracts/time';
+import { EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
 import { FIX_KEY } from '@av/versions';
 import type { StorageLike } from '../navigation/stored-view';
 
@@ -16,8 +18,7 @@ export const MAX_FIX_AGE_MS = 24 * 60 * 60 * 1000;
 /** A fix this tight lands on screen at the jump zoom; a wider one is a desktop IP fix. */
 const ON_SCREEN_M = 10_000;
 /** A fix stamped later than this ahead of the clock is a bad device clock. */
-const FUTURE_SLACK_MS = 60_000;
-const METRES_PER_DEGREE = 111_320;
+const FUTURE_SLACK_MS = MINUTE_MS;
 
 export const fixOf = (position: GeolocationPosition): Fix =>
   ({ lon: position.coords.longitude, lat: position.coords.latitude, accuracy: position.coords.accuracy, atMs: position.timestamp });
@@ -25,16 +26,16 @@ export const fixOf = (position: GeolocationPosition): Fix =>
 export const onScreen = (fix: Fix): boolean => fix.accuracy <= ON_SCREEN_M;
 
 /** The age label's finest step: whole minutes, so anything younger reads `just now`. */
-export const JUST_NOW_MS = 60_000;
+export const JUST_NOW_MS = MINUTE_MS;
 
 /** How old a stored fix is, terse for a status toast (`just now`, `12 min ago`, `3 h ago`). */
 export function formatFixAge(fix: Fix, nowMs: number): string {
-  const minutes = Math.max(0, (nowMs - fix.atMs) / 60_000);
+  const minutes = Math.max(0, (nowMs - fix.atMs) / MINUTE_MS);
   return nowMs - fix.atMs < JUST_NOW_MS ? 'just now' : `${minutes < 60 ? `${Math.floor(minutes)} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`} ago`;
 }
 
 /** Flat-earth metres between two fixes, fine at these spans. */
-const metres = (a: Fix, b: Fix): number => METRES_PER_DEGREE * Math.hypot(
+const metres = (a: Fix, b: Fix): number => EQUATOR_M_PER_DEGREE * Math.hypot(
   ((((a.lon - b.lon) % 360) + 540) % 360 - 180) * Math.cos(b.lat * Math.PI / 180), a.lat - b.lat);
 /** Whether `inner` lies within `outer`'s accuracy circle. */
 const inside = (inner: Fix, outer: Fix): boolean => metres(inner, outer) <= outer.accuracy;

@@ -26,6 +26,7 @@ export const DEFAULT_SOARING_PARAMETERS = /* @__PURE__ */ Object.freeze({
 export const NATIVE_DIAGNOSTIC_PARAMETERS = /* @__PURE__ */ Object.freeze({
   minimumLevelAglM: 20,
   minimumThermalLevels: 3,
+  /** Windgrams parcel-depth.ts, pinned in packages/forecast/provenance.json. */
   shallowLatentHeatCoefficient: 245268e-9,
   shallowTemperaturePerFlux: 0.012,
   maximumShallowTemperatureC: 1.5,
@@ -36,7 +37,17 @@ export const NATIVE_DIAGNOSTIC_PARAMETERS = /* @__PURE__ */ Object.freeze({
   cloudCapSinkRateMps: 1
 } as const);
 
-/** BL convergence: mass-weighted mean w over the upper three quarters of the boundary layer, Gaussian-filtered. */
+/** Grids at or under this row spacing resolve convection, so their rain sits in cells. */
+export const CONVECTION_RESOLVING_SPACING_M = 4500;
+
+/** Windgram shear mark from #143, shared with launch and point views in #969. */
+export const SHEARED_LIFT = /* @__PURE__ */ Object.freeze({
+  minimumClimbMps: 0.2,
+  maximumBuoyancyShearRatio: 0.35,
+  maximumRainMmPerHour: 0.04
+} as const);
+
+/** BL convergence. The aloft wind and relief gates protect deep convection on light-wind days (#195). */
 export const CONVERGENCE_PARAMETERS = /* @__PURE__ */ Object.freeze({
   lowerDepthFraction: 0.25,
   minimumDepthM: 300,
@@ -59,9 +70,6 @@ export const CONVERGENCE_PARAMETERS = /* @__PURE__ */ Object.freeze({
   aloftReachCells: 1,
   maximumAloftRemovalSpacingM: 4500
 } as const);
-
-/** Grids at or under this row spacing resolve convection, so their rain sits in cells. */
-export const CONVECTION_RESOLVING_SPACING_M = 4500;
 
 /** The star rating's launch-gust anchors (km/h): a launch fit reads the same speeds. */
 export const STAR_GUST_ANCHORS = [[24, 5], [30, 3], [36, 1], [40, 0.5]] as const;
@@ -93,8 +101,26 @@ export const STAR_RATING_ANCHORS = /* @__PURE__ */ Object.freeze({
   saturatedLayer: [[300, 1], [1000, 5]]
 } as const);
 
+/** Score and display resolution from #202. Kept separate from the published parameter dictionary. */
+export const STORED_STEPS_PER_STAR = 20;
+export const SHOWN_STEPS_PER_STAR = 2;
+export const STAR_ROUNDING_EPSILON = 1e-6;
+export const MAX_STARS = 5;
+/** The weaker of climb and height counts twice (docs/science.md#quality). */
+export const WEAKER_SCORE_WEIGHT = 2;
+
+/** A low deck needs cover and saturation (#899). Keep the flag off the cumulus base (#1007). */
+export const STAR_LOW_CLOUD = /* @__PURE__ */ Object.freeze({
+  maximumAglM: 1500,
+  lclMarginM: 150,
+  minimumCuLclAboveReferenceM: 500,
+  minimumLowCoverPercent: 75,
+  fallbackTotalCoverPercent: 85,
+  fallbackSaturatedLevels: 2
+} as const);
+
 export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
-  sinkRateMps: 1.2,
+  sinkRateMps: DEFAULT_SOARING_PARAMETERS.sinkRateMps,
   minimumStars: 0.5,
   cloudBonusStars: 0.25,
   cloudScaleM: 300,
@@ -133,7 +159,8 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
   stormCapeJkg: 1200,
   stormRainMmPerHour: 0.3,
   stormMoistRainMmPerHour: 0.1,
-  stormTopHumidityPercent: 85,
+  /** A moist top meets the overdevelopment threshold when thermals reach the mixed-layer LCL. */
+  stormTopHumidityPercent: NATIVE_DIAGNOSTIC_PARAMETERS.overdevelopmentRelativeHumidityPercent,
   showersCapeJkg: 400,
   showersRainMmPerHour: 0.5,
   rainHazardMmPerHour: 1,
@@ -151,6 +178,13 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
   stormRingRadiusM: 30000,
   stormRingStars: 1,
   mixedLayerCapeFactor: 1.5
+} as const);
+
+/** Wind bands and Richardson denominator floor used in the v19 wind replay (#1487). */
+export const STAR_WIND_BANDS = /* @__PURE__ */ Object.freeze({
+  lowDepthM: 500,
+  crestHeightM: 1000,
+  minimumInversionShearM2S2: 1e-4
 } as const);
 
 /** Near-ridge flight margin, capping-inversion stability gates, and deep-climb reach floor (quoted in the v19 star-rating caveat). */

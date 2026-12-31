@@ -1,21 +1,18 @@
 /** Commands of the glide pane. */
 import { valueOf } from '@av/feed';
-import { isReached, latLon, routeLine, type GlideMap, type Pos, type Spot } from '@av/pilot';
+import { GLIDE_HEIGHTS_M, isReached, latLon, routeLine, type GlideMap, type Pos, type Spot } from '@av/pilot';
 import { openPane } from '../core/navigation.ts';
 import { completeAt, isSamePlace, launchAt } from '../core/placeat.ts';
 import { act, define, positionIn } from '../core/run.ts';
-import { NEW_GLIDE, OFF_SLOPE, openPlace, S } from '../core/state.ts';
+import { NEW_GLIDE, openPlace, S } from '../core/state.ts';
 import { requestPlace } from '../places/open.ts';
 import { glideGoal, reachNow } from './search.ts';
 import { glideStart } from './start.ts';
 import { moveWing } from './wing.ts';
 
-/** Heights above the ground at the start, m: after a winch launch, and over a place that is no launch. */
-const OFF_WINCH = 400;
-const OVER_GROUND = 300;
 function heightAt(spot: Spot | null): number {
-  if (!spot) return OVER_GROUND;
-  return spot.flat ? OFF_WINCH : OFF_SLOPE;
+  if (!spot) return GLIDE_HEIGHTS_M.pin;
+  return spot.flat ? GLIDE_HEIGHTS_M.winch : GLIDE_HEIGHTS_M.slope;
 }
 interface Start {
   readonly at: Pos;

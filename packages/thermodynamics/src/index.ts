@@ -1,5 +1,5 @@
 /** Dry-air thermodynamic kernels. Inputs and outputs use the units in each name. */
-import { THERMODYNAMIC_CONSTANTS } from './constants.js';
+import { CLOUD_PHASE_SPAN_C, GFS_PHASE_SPAN_C, BOLTON_LCL, BOUNDARY_LAYER, DEWPOINT_MIN_RH_PERCENT, POTENTIAL_TEMPERATURE_REFERENCE_HPA, THERMODYNAMIC_CONSTANTS } from './constants.js';
 export { THERMODYNAMIC_CONSTANTS } from './constants.js';
 
 const {
@@ -15,7 +15,7 @@ const {
   latentHeatVaporizationJkg: LATENT_HEAT_VAPORIZATION,
   dryLapseRateKperM: DRY_LAPSE_RATE_K_PER_M
 } = THERMODYNAMIC_CONSTANTS;
-const STANDARD_PRESSURE_HPA = 1000, POISSON_EXPONENT_DRY_AIR = DRY_AIR_GAS_CONSTANT / DRY_AIR_CP;
+const POISSON_EXPONENT_DRY_AIR = DRY_AIR_GAS_CONSTANT / DRY_AIR_CP;
 
 export const kelvinToCelsius = (kelvin: number): number => kelvin - ZERO_CELSIUS_K;
 
@@ -26,7 +26,7 @@ export const potentialTemperatureK = (temperatureK: number, pressureHpa: number)
   if (!Number.isFinite(temperatureK) || !Number.isFinite(pressureHpa) || pressureHpa <= 0) {
     return NaN;
   }
-  return temperatureK * (STANDARD_PRESSURE_HPA / pressureHpa) ** POISSON_EXPONENT_DRY_AIR;
+  return temperatureK * (POTENTIAL_TEMPERATURE_REFERENCE_HPA / pressureHpa) ** POISSON_EXPONENT_DRY_AIR;
 };
 
 /**
@@ -43,7 +43,7 @@ const virtualPotentialTemperatureK = (
     return NaN;
   }
   const r = Number.isFinite(mixingRatioKgKg) && mixingRatioKgKg > 0 ? mixingRatioKgKg : 0;
-  return theta * (1 + 0.61 * r);
+  return theta * (1 + BOUNDARY_LAYER.virtualTemperatureCoefficient * r);
 };
 
 /**
@@ -60,6 +60,16 @@ export const saturationVaporPressureHpa = (tempC: number): number => {
   );
 };
 
+/** Murphy & Koop (2005), eq. 7, doi:10.1256/qj.04.94. Log pressure in Pa for temperature in K. */
+const ICE_FIT = { intercept: 9.550426, inverseK: 5723.265, logK: 3.53068, linearK: 0.00728332 } as const;
+
+/** Saturation over ice alone, hPa. The caller chooses where to switch to liquid water. */
+export function overIceHpa(tempC: number): number {
+  const tk = tempC + ZERO_CELSIUS_K;
+  const lnPa = ICE_FIT.intercept - ICE_FIT.inverseK / tk + ICE_FIT.logK * Math.log(tk) - ICE_FIT.linearK * tk;
+  return Math.exp(lnPa) / PASCALS_PER_HECTOPASCAL;
+}
+
 /**
  * Murphy & Koop (2005) saturation vapor pressure e_si (hPa) over hexagonal ice for T <= 0 °C,
  * joining liquid-water saturation continuously at 0 °C.
@@ -67,10 +77,7 @@ export const saturationVaporPressureHpa = (tempC: number): number => {
 const saturationVaporPressureIceHpa = (tempC: number): number => {
   if (!Number.isFinite(tempC)) return NaN;
   if (tempC >= 0) return saturationVaporPressureHpa(tempC);
-  const tk = tempC + ZERO_CELSIUS_K;
-  if (!(tk > 0)) return NaN;
-  const lnPa = 9.550426 - 5723.265 / tk + 3.53068 * Math.log(tk) - 0.00728332 * tk;
-  return Math.exp(lnPa) / PASCALS_PER_HECTOPASCAL;
+  return tempC + ZERO_CELSIUS_K > 0 ? overIceHpa(tempC) : NaN;
 };
 
 /**
@@ -80,8 +87,8 @@ const saturationVaporPressureIceHpa = (tempC: number): number => {
 const mixedPhaseSaturationVaporPressureHpa = (tempC: number): number => {
   if (!Number.isFinite(tempC)) return NaN;
   if (tempC >= 0) return saturationVaporPressureHpa(tempC);
-  if (tempC <= -23) return saturationVaporPressureIceHpa(tempC);
-  const liquidFraction = ((tempC + 23) / 23) ** 2;
+  if (tempC <= -CLOUD_PHASE_SPAN_C) return saturationVaporPressureIceHpa(tempC);
+  const liquidFraction = ((tempC + CLOUD_PHASE_SPAN_C) / CLOUD_PHASE_SPAN_C) ** 2;
   return (
     liquidFraction * saturationVaporPressureHpa(tempC) +
     (1 - liquidFraction) * saturationVaporPressureIceHpa(tempC)
@@ -123,8 +130,8 @@ export const saturationMixingRatioGPerKg = (pressureHpa: number, tempC: number):
 export const gfsV16SaturationVaporPressureHpa = (tempC: number): number => {
   if (!Number.isFinite(tempC)) return NaN;
   if (tempC >= 0) return saturationVaporPressureHpa(tempC);
-  if (tempC <= -20) return saturationVaporPressureIceHpa(tempC);
-  const liquidWeight = (tempC + 20) / 20;
+  if (tempC <= -GFS_PHASE_SPAN_C) return saturationVaporPressureIceHpa(tempC);
+  const liquidWeight = (tempC + GFS_PHASE_SPAN_C) / GFS_PHASE_SPAN_C;
   return (
     liquidWeight * saturationVaporPressureHpa(tempC) +
     (1 - liquidWeight) * saturationVaporPressureIceHpa(tempC)
@@ -140,7 +147,7 @@ const boltonDewpointFromVaporPressureC = (vaporPressureHpa: number): number => {
 const boltonDewpointFromEsAndRhC = (esHpa: number, rhPercent: number): number =>
   !Number.isFinite(esHpa) || esHpa <= 0 || !Number.isFinite(rhPercent) || rhPercent <= 0
     ? NaN
-    : boltonDewpointFromVaporPressureC((esHpa * Math.min(100, Math.max(0.1, rhPercent))) / 100);
+    : boltonDewpointFromVaporPressureC((esHpa * Math.min(100, Math.max(DEWPOINT_MIN_RH_PERCENT, rhPercent))) / 100);
 
 /** Dewpoint temperature (°C) over liquid water from ambient temperature (°C) and liquid-reference RH (%). */
 export const dewpointFromTempAndRhC = (tempC: number, rhPercent: number): number =>
@@ -155,7 +162,7 @@ export function boltonLclHeightMetersAgl(temperatureC: number, dewPointC: number
   const temperatureK = temperatureC + ZERO_CELSIUS_K, dewPointK = dewPointC + ZERO_CELSIUS_K;
   if (!Number.isFinite(temperatureK) || !Number.isFinite(dewPointK) || temperatureK <= 0 || dewPointK <= 0) return NaN;
   if (dewPointC >= temperatureC) return 0;
-  const lclK = 1 / (1 / (dewPointK - 56) + Math.log(temperatureK / dewPointK) / 800) + 56;
+  const lclK = 1 / (1 / (dewPointK - BOLTON_LCL.offsetK) + Math.log(temperatureK / dewPointK) / BOLTON_LCL.logScaleK) + BOLTON_LCL.offsetK;
   return Math.max(0, (temperatureK - lclK) / DRY_LAPSE_RATE_K_PER_M);
 }
 
@@ -215,9 +222,6 @@ export function omegaFromGeometricWPaS(wMps: number, pressureHpa: number, temper
     (DRY_AIR_GAS_CONSTANT * specificHumidityVirtualTemperatureK(temperatureK, specificHumidityKgKg));
 }
 
-const BULK_RICHARDSON_CRITICAL = 0.25;
-const MIN_BULK_SHEAR_M2S2 = 0.01;
-
 /**
  * Boundary-layer depth in metres above terrain: the height where the bulk Richardson number,
  * referenced to the lowest level's virtual potential temperature, first reaches 0.25
@@ -233,9 +237,9 @@ export function bulkRichardsonBoundaryLayerHeightM(terrainM: number, levels: rea
     const theta = virtualPotentialTemperatureK(level.temperatureK, level.pressureHpa, mixingRatio), shear = level.uMps ** 2 + level.vMps ** 2;
     if (!Number.isFinite(mixingRatio) || !Number.isFinite(theta) || !Number.isFinite(shear) || !(level.heightM > (Number.isNaN(previousM) ? terrainM : previousM))) return NaN;
     if (Number.isNaN(referenceM)) { referenceM = previousM = level.heightM; referenceTheta = theta; continue; }
-    const ri = GRAVITY_MPS2 * (theta - referenceTheta) * (level.heightM - referenceM) / (referenceTheta * Math.max(shear, MIN_BULK_SHEAR_M2S2));
-    if (ri >= BULK_RICHARDSON_CRITICAL) {
-      return previousM + (BULK_RICHARDSON_CRITICAL - previousRi) / (ri - previousRi) * (level.heightM - previousM) - terrainM;
+    const ri = GRAVITY_MPS2 * (theta - referenceTheta) * (level.heightM - referenceM) / (referenceTheta * Math.max(shear, BOUNDARY_LAYER.minimumShearM2S2));
+    if (ri >= BOUNDARY_LAYER.criticalBulkRichardson) {
+      return previousM + (BOUNDARY_LAYER.criticalBulkRichardson - previousRi) / (ri - previousRi) * (level.heightM - previousM) - terrainM;
     }
     previousM = level.heightM; previousRi = ri;
   }

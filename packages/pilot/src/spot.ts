@@ -23,9 +23,12 @@ export interface Listed extends LatLon {
   readonly page?: string;
 }
 
-/** Greatest gradient, and greatest difference in height within 900 m, of flat ground. */
-const FLAT_GRADE = 0.07;
-const FLAT_RISE = 130;
+/** Terrain estimates for unlisted launches (#1542). Grade alone can mistake the bottom of a valley for a field. */
+const FLAT = { grade: 0.07, riseM: 130, radiusM: 900 } as const;
+const HEIGHT_STEP_M = 5;
+/** Request enough terrain for the rounded search radius. */
+const SPOT_REACH_M = 1000;
+const SECTOR = { count: 8, degrees: 45, goodBelow: 25, possibleBelow: 70, minResultant: 0.5 } as const;
 
 /** Heights at a tow field count from the field. */
 export const isTowField = ({ flat, kind }: Pick<Spot, 'flat' | 'kind'>): boolean => flat && kind === 'launch';
@@ -34,19 +37,19 @@ export function facing(sectors: readonly Fit[]): number | null {
   let east = 0;
   let north = 0;
   sectors.forEach((fit, i) => {
-    const [x, y] = towards(i * 45, fit * fit);
+    const [x, y] = towards(i * SECTOR.degrees, fit * fit);
     east += x;
     north += y;
   });
-  return Math.hypot(east, north) > 0.5 ? compass(east, north) : null;
+  return Math.hypot(east, north) > SECTOR.minResultant ? compass(east, north) : null;
 }
 /** Suitability of a wind direction, by its difference from the direction of the slope, degrees. */
 function fitFor(off: number): Fit {
-  if (off < 25) return 2;
-  return off < 70 ? 1 : 0;
+  if (off < SECTOR.goodBelow) return 2;
+  return off < SECTOR.possibleBelow ? 1 : 0;
 }
-/** Sectors of a slope: directions straight at it are good, up to 70° beside it possible. */
-const guess = (faces: number): Fit[] => Array.from({ length: 8 }, (_, i) => fitFor(angleBetween(i * 45, faces)));
+const guess = (faces: number): Fit[] =>
+  Array.from({ length: SECTOR.count }, (_, i) => fitFor(angleBetween(i * SECTOR.degrees, faces)));
 
 /** Height and gradient at a place; null if the ground is not known. */
 interface Surface {
@@ -61,11 +64,11 @@ function surfaceAt(relief: Relief, at: Pos): Surface | null {
 }
 /** Whether a place and its surroundings are flat; null if the ground is not known. */
 function isField(relief: Relief, at: Pos, { ground, grade }: Surface): boolean | null {
-  const around = range(relief, at, 900);
-  return around && grade < FLAT_GRADE && Math.max(around.high - ground, ground - around.low) < FLAT_RISE;
+  const around = range(relief, at, FLAT.radiusM);
+  return around && grade < FLAT.grade && Math.max(around.high - ground, ground - around.low) < FLAT.riseM;
 }
 type Winds = Pick<Spot, 'sectors' | 'guessed' | 'faces'>;
-const ANY_WIND: Winds = { sectors: Array<Fit>(8).fill(2), guessed: false, faces: null };
+const ANY_WIND: Winds = { sectors: Array<Fit>(SECTOR.count).fill(2), guessed: false, faces: null };
 /** Listed wind directions. */
 function listedWinds({ sectors, guessed = false }: Listed, lie: Surface | null): Winds | null {
   if (!sectors?.some(fit => fit > 0)) return null;
@@ -79,14 +82,14 @@ export function spotOn(relief: Relief | null, place: Listed): Spot | null {
   const at = xy(lat, lon);
   const lie = relief && surfaceAt(relief, at);
   const listed = listedWinds(place, lie);
-  const alt = place.alt ?? (lie && Math.round(lie.ground / 5) * 5);
+  const alt = place.alt ?? (lie && Math.round(lie.ground / HEIGHT_STEP_M) * HEIGHT_STEP_M);
   if (alt === null || !(listed || lie)) return null;
   /* the surroundings matter only for places that are not listed */
   const flat = place.flat ?? (listed ? false : isField(relief!, at, lie!));
   if (flat === null) return null;
   const slopeWinds = (): Winds => ({ sectors: guess(lie!.faces), guessed, faces: lie!.faces });
   /* level ground between mountains has no direction of its own */
-  const isLevel = flat || (!listed && kind !== 'launch' && lie!.grade < FLAT_GRADE);
+  const isLevel = flat || (!listed && kind !== 'launch' && lie!.grade < FLAT.grade);
   return {
     id,
     name,
@@ -103,4 +106,4 @@ export function spotOn(relief: Relief | null, place: Listed): Spot | null {
   };
 }
 /** Radius of the ground that `spotOn` needs, units. */
-export const spotReach = (at: readonly [number, number]): number => 1000 / metresPerUnit(at[1]);
+export const spotReach = (at: readonly [number, number]): number => SPOT_REACH_M / metresPerUnit(at[1]);

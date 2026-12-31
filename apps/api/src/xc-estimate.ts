@@ -1,3 +1,6 @@
+import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
+import { MIN_LAUNCH_ALT_M, MAX_LAUNCH_ALT_M } from '@av/contracts/route-limits';
+import { MIN_SOLVER_SPEED_KMH, MAX_SOLVER_SPEED_KMH } from '@av/contracts/xc-polars';
 import { sha256Hex, type ForecastSurfaceV5, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { ESTIMATE_DEADLINE_MS } from '@av/contracts/format';
 import { prepareGridGeometry, withinGeographicBounds } from '@av/contracts/geometry';
@@ -33,7 +36,7 @@ const STRICT_ISO_TIME_RE = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6
 const STRICT_DECIMAL_RE = /^[+-]?\d+(?:\.\d+)?$/;
 
 const AIRSPACE_RULE_VERSION = 'v4';
-const AIRSPACE_TTL_MS = 3_600_000;
+const AIRSPACE_TTL_MS = HOUR_MS;
 const airIdxCache = new ByteCache<string, ReadonlySet<number>>(4, ISOLATE_CACHE_BUDGETS.airspaceIndex);
 const airTileCache = new ByteCache<string, DecodedAirspaceTile>(128, ISOLATE_CACHE_BUDGETS.airspaceTiles);
 const airKeyCache = new Map<string, string>();
@@ -186,7 +189,7 @@ export async function serveRouteEstimate(
     ? (isXcPolar(polarRaw) ? polarRaw : fail(400, 'invalid-parameter', 'Invalid polar'))
     : undefined;
   const speed = url.searchParams.has('speed')
-    ? Math.round(numParam(url, 'speed', 5, 85))
+    ? Math.round(numParam(url, 'speed', MIN_SOLVER_SPEED_KMH, MAX_SOLVER_SPEED_KMH))
     : XC_POLAR_SPEEDS_KMH[polarId ?? DEFAULT_XC_POLAR];
   const resolvedPolar = resolveXcPolar(polarId, speed);
 
@@ -194,7 +197,7 @@ export async function serveRouteEstimate(
   if (!(XC_QUERY_MODES as readonly string[]).includes(mode)) fail(400, 'invalid-parameter', 'Invalid mode');
   const controlled = url.searchParams.get('controlled') === 'include' ? 'include' : undefined;
   const name = cleanOriginName(url.searchParams.get('name'));
-  const ground = url.searchParams.has('ground') ? Math.round(numParam(url, 'ground', -500, 9000)) : undefined;
+  const ground = url.searchParams.has('ground') ? Math.round(numParam(url, 'ground', MIN_LAUNCH_ALT_M, MAX_LAUNCH_ALT_M)) : undefined;
 
   const hasTimeParam = url.searchParams.has('time');
   const rawTimeParam = url.searchParams.get('time');
@@ -218,7 +221,7 @@ export async function serveRouteEstimate(
       const iso = STRICT_ISO_TIME_RE.exec(trimmed);
       if (!iso) fail(400, 'invalid-parameter', 'Invalid time');
       const parsed = Date.parse(trimmed);
-      const offsetMs = iso[2] === 'Z' ? 0 : (iso[3] === '+' ? 1 : -1) * (Number(iso[4]) * 60 + Number(iso[5])) * 60_000;
+      const offsetMs = iso[2] === 'Z' ? 0 : (iso[3] === '+' ? 1 : -1) * (Number(iso[4]) * 60 + Number(iso[5])) * MINUTE_MS;
       if (!Number.isFinite(parsed) || (iso[2] !== 'Z' && (Number(iso[4]) > 23 || Number(iso[5]) > 59))
         || new Date(parsed + offsetMs).toISOString().slice(0, 10) !== iso[1]) {
         fail(400, 'invalid-parameter', 'Invalid time');
@@ -255,7 +258,7 @@ export async function serveRouteEstimate(
     mode,
     ...(controlled ? { controlled } : {}),
     ...(resolvedPolar.id !== 'custom' ? { polar: resolvedPolar.id } : { speed: String(speed) }),
-    ...(preferredStartMs !== null ? { startMin: String(Math.ceil(preferredStartMs / 60_000)) } : {}),
+    ...(preferredStartMs !== null ? { startMin: String(Math.ceil(preferredStartMs / MINUTE_MS)) } : {}),
     ...(ground !== undefined ? { ground: String(ground) } : {})
   });
   // When `name` is present, compute/cache the canonical unnamed response (preventing `?name=` Cache API busting)

@@ -7,8 +7,9 @@ const {
   maximumBisectionIterations: MAX_ROOT_ITERATIONS
 } = DEFAULT_SOARING_PARAMETERS;
 
-/** Conversion factor from feet per minute (ft/min) to meters per second (m/s). */
-export const FEET_PER_MINUTE_TO_MPS = 0.00508;
+export const METRES_PER_FOOT = 0.3048;
+export const FEET_PER_MINUTE_TO_MPS = METRES_PER_FOOT / 60;
+export const KPH_PER_MPS = 3.6;
 export const KNOTS_PER_MPS = 3600 / 1852;
 
 /** Classic wxtofly / RASP minimum sink rate in meters per second (225 ft/min, ~1.143 m/s). */

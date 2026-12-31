@@ -1,4 +1,4 @@
-import { FieldMapSource, sampleFieldMosaic, windFromComponents, type PinnedBuild } from '@av/client';
+import { fineCellMetres, FieldMapSource, sampleFieldMosaic, windFromComponents, type PinnedBuild } from '@av/client';
 import { WindDataCache, WindDataSource, type WindReference } from '@av/client/wind';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { OVERVIEW_TERRAIN_FIELD, WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
@@ -119,7 +119,7 @@ export class RouteWinds {
     if (!native) return null;
     const fields = new FieldMapSource({ baseUrl: this.baseUrl, cache: this.cache, fetchImpl: this.lowPriority });
     try {
-      const cellM = native.kind === 'lambert-conformal' ? Math.abs(native.dxM) : Math.abs(native.dy) * 111_320;
+      const cellM = fineCellMetres(native);
       const mosaic = await fields.load({ build, frame, bounds, layer: OVERVIEW_TERRAIN_FIELD, metresPerPixel: Math.max(1, cellM * stride / 2), priority: 'background', signal }).catch(() => {
         signal.throwIfAborted();
         return 'unavailable' as const;

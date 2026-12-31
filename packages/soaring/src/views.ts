@@ -1,6 +1,6 @@
 /** Algebraic point views from one native column, with missing dependencies preserved. */
 import { lenschowNormalizedUpdraft, LENSCHOW_F_MAX, LENSCHOW_PEAK_ZETA, usableLiftDepthM, WXTOFLY_SINK_MPS } from './velocity.js';
-import { NATIVE_DIAGNOSTIC_PARAMETERS } from './parameters.js';
+import { NATIVE_DIAGNOSTIC_PARAMETERS, SHEARED_LIFT } from './parameters.js';
 
 export interface SoaringViewInput {
   terrainM?: number | null;
@@ -20,15 +20,15 @@ export interface SoaringViewInput {
 
 const finite = (value: number | null | undefined): value is number => typeof value === 'number' && Number.isFinite(value);
 
-/** True when dry climbing thermals (>= 0.2 m/s) have a low buoyancy/shear ratio (<= 0.35) without rain (> 0.04 mm/h). */
+/** Flags climbing thermals with strong shear unless rain exceeds the dry threshold. */
 export function shearedLift(
   climbMps: number | null | undefined,
   buoyancyShearRatio: number | null | undefined,
   precipMmHr?: number | null | undefined
 ): boolean {
-  return finite(climbMps) && climbMps >= 0.2
-    && finite(buoyancyShearRatio) && buoyancyShearRatio <= 0.35
-    && !(finite(precipMmHr) && precipMmHr > 0.04);
+  return finite(climbMps) && climbMps >= SHEARED_LIFT.minimumClimbMps
+    && finite(buoyancyShearRatio) && buoyancyShearRatio <= SHEARED_LIFT.maximumBuoyancyShearRatio
+    && !(finite(precipMmHr) && precipMmHr > SHEARED_LIFT.maximumRainMmPerHour);
 }
 
 /** Calm vectors have no meteorological direction. */
@@ -74,7 +74,8 @@ export function deriveSoaringViews(input: SoaringViewInput) {
   const mean = windFromComponents(input.blMeanWindU, input.blMeanWindV), top = windFromComponents(input.blTopWindU, input.blTopWindV);
   const shear = finite(input.blTopWindU) && finite(input.blTopWindV) && finite(input.wind10mU) && finite(input.wind10mV)
     ? Math.hypot(input.blTopWindU - input.wind10mU, input.blTopWindV - input.wind10mV) : null;
-  const dryHcritM = usableLiftTopM(input, 1, false), usableLiftTopV2M = usableLiftTopM(input, 1, true);
+  const sink = NATIVE_DIAGNOSTIC_PARAMETERS.cloudCapSinkRateMps;
+  const dryHcritM = usableLiftTopM(input, sink, false), usableLiftTopV2M = usableLiftTopM(input, sink, true);
   return {
     usableLiftTopV2M, hcritWxtoflyM: usableLiftTopM(input, WXTOFLY_SINK_MPS, true), dryHcritM,
     ...deriveCloudRegime(input),

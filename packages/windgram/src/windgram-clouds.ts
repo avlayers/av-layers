@@ -1,5 +1,6 @@
 // Moist intervals locate decks. Model fractions supply sky cover.
 
+import { WEATHER_DISPLAY } from '@av/contracts/weather';
 import { CLOUD_SUPPORT_MASK, SKY_COVER_TIERS } from '@av/contracts/layers';
 import { pilotCeiling } from '@av/contracts/units';
 import type { HourSampling, PublishedForecastHour } from './internal-meteo.ts';
@@ -13,7 +14,7 @@ import { hourX } from './windgram-time-axis.ts';
 /** A cumulus top raises a chart's top at most this far above its base: a towering top shows as overdevelopment, not as chart height. */
 export const CU_TOP_REACH_M = 1000;
 
-export const CLOUD_SCT_RH_PERCENT = 83;
+export const CLOUD_SCT_RH_PERCENT = WEATHER_DISPLAY.scatteredRhPercent;
 
 /** Sky cover at or below this percent reads as clear. */
 export const CLEAR_SKY_MAX_PERCENT = 5;
@@ -191,7 +192,7 @@ export function analyzeHourCloudLayers(
       depthM: m.topM - m.baseM,
       coverageCode: skyCoverageCode(coverPercent), coverPercent,
       maxRhPercent: Math.round(clamp(m.maxRh, 0, 100)),
-      saturated, topTempC, glaciated: topTempC !== null && topTempC <= -20,
+      saturated, topTempC, glaciated: topTempC !== null && topTempC <= WEATHER_DISPLAY.glaciatedTopC,
     });
   };
   for (const m of intervals) {
@@ -249,7 +250,7 @@ export function analyzeHourCloudLayers(
         maxRhPercent: maxRhAtBase,
         saturated: (overlappingMoist?.maxRh ?? 0) >= CLOUD_RH_THRESHOLD_PERCENT,
         topTempC,
-        glaciated: topTempC !== null && topTempC <= -20,
+        glaciated: topTempC !== null && topTempC <= WEATHER_DISPLAY.glaciatedTopC,
       };
     }
   }

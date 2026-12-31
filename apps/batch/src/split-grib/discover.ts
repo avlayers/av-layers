@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@av/contracts/time';
 import { SPLIT_GRIB_USER_AGENT, type SplitSource } from './source.js';
 import { recentSourceCycles } from '../source.js';
 import { DEFAULT_PROBE_TIMEOUT_MS } from '@av/contracts';
@@ -9,7 +10,7 @@ import { stacCycleMissing, StacUnavailableError } from './stac.js';
 const PROBE_CONCURRENCY = 4;
 const PROBE_ATTEMPTS = 3;
 const ADMISSION_WAIT_MINUTES = 40;
-const ADMISSION_POLL_MS = 60_000;
+const ADMISSION_POLL_MS = MINUTE_MS;
 
 export function candidateSplitGribCycles(source: SplitSource, now = new Date(), lag = source.upstream.discoveryLagHours, count = source.upstream.discoveryCandidates): string[] {
   return recentSourceCycles(now, source.model.forecast.cycleHoursUtc, lag, count);
@@ -163,10 +164,10 @@ export async function admitSplitGribRun(source: SplitSource, cycleIso: string,
 ): Promise<string> {
   const cycle = validateSplitGribCycle(source, cycleIso);
   const fetchFn = options.fetchImpl ?? fetch;
-  const waitMs = ADMISSION_WAIT_MINUTES * 60_000;
+  const waitMs = ADMISSION_WAIT_MINUTES * MINUTE_MS;
   const deadline = Date.now() + waitMs;
   // A hanging upstream cannot stretch the wait past the job: probes stop a few minutes after the deadline.
-  const bound = AbortSignal.timeout(waitMs + 5 * 60_000);
+  const bound = AbortSignal.timeout(waitMs + 5 * MINUTE_MS);
   const signal = options.signal ? AbortSignal.any([options.signal, bound]) : bound;
   for (;;) {
     const failed = await missingObjects(source, cycle, fetchFn, signal, signal, options.baseUrl);

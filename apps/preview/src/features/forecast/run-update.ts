@@ -1,7 +1,8 @@
+import { MINUTE_MS } from '@av/contracts/time';
 import type { PinnedBuild } from '@av/client';
 import type { CatalogModelEntry } from '@av/contracts/publication';
 
-export const NEW_RUN_CHECK_MS = 5 * 60_000;
+export const NEW_RUN_CHECK_MS = 5 * MINUTE_MS;
 type Run = Pick<PinnedBuild['manifest'], 'cycle' | 'buildId'>;
 
 /**

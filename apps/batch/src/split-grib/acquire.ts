@@ -1,3 +1,4 @@
+import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { MAX_SPLIT_OBJECT_BYTES, SPLIT_GRIB_USER_AGENT, splitGribCompanionFields, splitGribCompanionHour, type SplitGribNormalization, type SplitSource } from './source.js';
 import { copySourceIndices, sourceWindowStart } from '../source.js';
 import { recoverTrailingWindow } from '@av/forecast/intervals';
@@ -9,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { connectFailure, retriable } from '../retriable.js';
 import { createNodeJ2kDecoderPool, type J2kDecoderPool } from '@azohra/meteo.grib/j2k-node';
 import { gridVectorToEarth, prepareGridGeometry, sourceIntervalHours } from '@av/contracts';
-import { bulkRichardsonBoundaryLayerHeightM, kelvinToCelsius, omegaFromGeometricWPaS, specificHumidityFromDewPointKgKg } from '@av/thermodynamics';
+import { THERMODYNAMIC_CONSTANTS, bulkRichardsonBoundaryLayerHeightM, kelvinToCelsius, omegaFromGeometricWPaS, specificHumidityFromDewPointKgKg } from '@av/thermodynamics';
 import type { IsobaricFrame, ModelLevelFrame, NormalizedFrame } from '@av/forecast';
 import { readBoundedBody } from '../http-body.js';
 import { readLocalFile, sha256, writeFileAtomic } from '../local-file.js';
@@ -50,7 +51,7 @@ const OBJECT_STALL_MS = 30_000;
  */
 const OBJECT_TIMEOUT_MS = 360_000;
 /** All tries of one object, backoff included, so a server that trickles every read cannot hold a fetch slot for long. */
-const OBJECT_DEADLINE_MS = 12 * 60_000;
+const OBJECT_DEADLINE_MS = 12 * MINUTE_MS;
 /**
  * Wait after a try that never reached the server. Some runners lose their route to dd.weather.gc.ca or opendata.dwd.de
  * for minutes while other runners read the same objects, so such tries keep waiting until the object deadline instead of
@@ -61,7 +62,7 @@ const CONNECT_RETRY_MS = 30_000;
  * Fail fast when a session has never reached the primary host: a runner that cannot route to DWD/ECCC should exit
  * in ~60 s so a rerun can move the shard to a fresh runner instead of waiting the full 12 min object deadline.
  */
-const INITIAL_CONNECT_DEADLINE_MS = 60_000;
+const INITIAL_CONNECT_DEADLINE_MS = MINUTE_MS;
 
 interface SplitGribObjectReceipt {
   readonly field: string;
@@ -391,7 +392,7 @@ function deriveBoundaryLayerHeight(output: AuxField, geometry: Pick<SplitGribSta
       valid = !geometry.missingHgt[k]![i] && !levels.temperature[k]!.missing[i] && !levels.pressure[k]!.missing[i]
         && !levels.humidity[k]!.missing[i] && !levels.u[k]!.missing[i] && !levels.v[k]!.missing[i];
       const level = column[k]!;
-      level.heightM = geometry.hgtM[k]![i]!; level.temperatureK = levels.temperature[k]!.values[i]!; level.pressureHpa = levels.pressure[k]!.values[i]! / 100;
+      level.heightM = geometry.hgtM[k]![i]!; level.temperatureK = levels.temperature[k]!.values[i]!; level.pressureHpa = levels.pressure[k]!.values[i]! / THERMODYNAMIC_CONSTANTS.pascalsPerHectopascal;
       level.specificHumidityKgKg = levels.humidity[k]!.values[i]!; level.uMps = levels.u[k]!.values[i]!; level.vMps = levels.v[k]!.values[i]!;
     }
     const depth = valid ? bulkRichardsonBoundaryLayerHeightM(geometry.terrainM[i]!, column) : NaN;
@@ -399,6 +400,8 @@ function deriveBoundaryLayerHeight(output: AuxField, geometry: Pick<SplitGribSta
     output.missing[i] = Number.isFinite(depth) ? 0 : 1;
   }
 }
+
+const GROUND_TOLERANCE_M = 1;
 
 /** Build midpoint heights from configured interfaces and verify ground agreement. */
 function computeSplitGribModelLevelHeights(source: SplitSource,
@@ -416,7 +419,7 @@ function computeSplitGribModelLevelHeights(source: SplitSource,
   for (let i = 0; i < count; i += 1) {
     if (hsurf.missing[i] === 0 && bottomHalf.missing[i] === 0) {
       const diff = Math.abs(bottomHalf.values[i]! - hsurf.values[i]!);
-      if (diff > 1.0) {
+      if (diff > GROUND_TOLERANCE_M) {
         throw new Error(
           `Split GRIB HHL level ${bottomHalfLevel} (${bottomHalf.values[i]}) disagrees with HSURF (${hsurf.values[i]}) at active cell ${i}`
         );
@@ -774,7 +777,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       const humidity = qv2mRes.decoded, pressure = psRes.decoded;
       for (let i = 0; i < humidity.values.length; i++) {
         const q = humidity.missing[i] || pressure.missing[i] ? NaN
-          : specificHumidityFromDewPointKgKg(kelvinToCelsius(humidity.values[i]!), pressure.values[i]! / 100);
+          : specificHumidityFromDewPointKgKg(kelvinToCelsius(humidity.values[i]!), pressure.values[i]! / THERMODYNAMIC_CONSTANTS.pascalsPerHectopascal);
         humidity.values[i] = q;
         humidity.missing[i] = Number.isFinite(q) ? 0 : 1;
       }
@@ -797,7 +800,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
           let value = NaN;
           if (!upper.missing[i] && !lower.missing[i] && !temperature.missing[i] && !pressure.missing[i]) {
             const q = humidity && !humidity.missing[i] ? humidity.values[i]! : 0;
-            value = omegaFromGeometricWPaS((upper.values[i]! + lower.values[i]!) / 2, pressure.values[i]! / 100, kelvinToCelsius(temperature.values[i]!), q >= 0 && q < 1 ? q : 0);
+            value = omegaFromGeometricWPaS((upper.values[i]! + lower.values[i]!) / 2, pressure.values[i]! / THERMODYNAMIC_CONSTANTS.pascalsPerHectopascal, kelvinToCelsius(temperature.values[i]!), q >= 0 && q < 1 ? q : 0);
           }
           output.values[i] = value;
           output.missing[i] = Number.isFinite(value) ? 0 : 1;
@@ -866,9 +869,9 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     }
 
     const cycleMs = Date.parse(cycle);
-    const startIso = new Date(cycleMs + previousHour * 3_600_000).toISOString();
-    const endIso = new Date(cycleMs + hour * 3_600_000).toISOString();
-    const sourceStartIso = new Date(cycleMs + sourceWindowStart(source.model.forecast, hour) * 3_600_000).toISOString();
+    const startIso = new Date(cycleMs + previousHour * HOUR_MS).toISOString();
+    const endIso = new Date(cycleMs + hour * HOUR_MS).toISOString();
+    const sourceStartIso = new Date(cycleMs + sourceWindowStart(source.model.forecast, hour) * HOUR_MS).toISOString();
     const capturedAt = new Date().toISOString();
     const runStamp = formatSplitGribRunStamp(source, cycle);
     const precipitationOutput = precipitation && target?.precipitationMmPerHour && target.missing.precipitation

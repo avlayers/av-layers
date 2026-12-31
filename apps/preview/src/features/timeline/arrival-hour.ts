@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { sunriseSunsetInRange } from '@av/solar';
 import { localTimeFromMs } from './day-scale';
 import { localMs, nextDay } from '@av/client';
@@ -5,7 +6,6 @@ import { localMs, nextDay } from '@av/client';
 /** The hour a site pick moves to: 13:00 local, when thermals usually peak. */
 export const ARRIVAL_HOUR = 13;
 
-const HOUR_MS = 3_600_000;
 
 /** The hour Auto's link chip on `day` opens: 13:00 there, or the hour after the map's last frame (`lastMs`) when later. */
 export const linkMs = (day: string, lastMs: number, timeZone: string): number => Math.max(localMs(day, ARRIVAL_HOUR * 60, timeZone), lastMs + HOUR_MS);

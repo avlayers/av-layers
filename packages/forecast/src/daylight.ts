@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import {
   coverageIndices,
   LIFT_METHOD_PARAMETERS,
@@ -87,8 +88,8 @@ export function resolveProductFrameHours(
 
   const selected: number[] = [];
   for (const hour of candidates) {
-    const endMs = cycleMs + hour * 3_600_000;
-    const startMs = cycleMs + (hour - product.intervalHours) * 3_600_000;
+    const endMs = cycleMs + hour * HOUR_MS;
+    const startMs = cycleMs + (hour - product.intervalHours) * HOUR_MS;
     const timestampsMs = buildIntervalDaylightTimestampsMs(startMs, endMs);
     let anyDaylight = false;
     if (projected) anyDaylight = anyProjectedSampleInDaylight(projected, timestampsMs, minimumSolarElevationDeg);

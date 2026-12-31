@@ -1,3 +1,4 @@
+import { HOUR_MS, MINUTE_MS } from './time.js';
 import * as z from './zod.ts';
 import { MAX_JSON_CONTAINER_ENTRIES, MAX_PROVENANCE_BYTES } from './json.js';
 import { buildIdSchema, frameSchema, hasLatestBuild, key, mapDataReferenceSchema, modelIdSchema, pointerFields, retainedBuildSchema, safeSeq, sha256, timestamp, type ModelId } from './publication-fields.js';
@@ -7,7 +8,7 @@ export const MAX_POINTER_ACTIVATIONS = 32;
 /** One private publication probe, revoked by deleting its R2 object. */
 export const PROBE_PREFIX = '/__av-probe';
 export const PROBE_LIMIT = 2048;
-export const PROBE_LIFETIME_MS = 60_000;
+export const PROBE_LIFETIME_MS = MINUTE_MS;
 export const probeKey = (nonce: string) => `publication-probes/${nonce}.json`;
 const storedBuild = z.extend(retainedBuildSchema, { mapData: z.optional(mapDataReferenceSchema) });
 export const probeSchema = z.strictObject({
@@ -103,7 +104,7 @@ export function parseProvenance(
     if (reference.frame !== `f${String(reference.hour).padStart(3, '0')}`
         || reference.key !== `builds/${manifest.model}/${manifest.buildId}/provenance/${reference.frame}.json`
         || (index > 0 && reference.hour <= provenance.frames[index - 1]!.hour)
-        || (frame && (reference.frame !== frame.id || Date.parse(frame.validTime) !== Date.parse(manifest.cycle) + reference.hour * 3_600_000))) {
+        || (frame && (reference.frame !== frame.id || Date.parse(frame.validTime) !== Date.parse(manifest.cycle) + reference.hour * HOUR_MS))) {
       throw new Error('Invalid provenance frame reference');
     }
   }
@@ -115,7 +116,7 @@ export function parseFrameProvenance(raw: unknown, identity: Pick<ManifestV5, 'm
   const requiresPrecipitation = identity.layers?.includes('precip-rate') || (value.intervals as { precipitationWindow?: unknown } | null)?.precipitationWindow !== undefined;
   if (value.model !== identity.model || value.buildId !== identity.buildId || value.cycle !== identity.cycle
       || value.frame.id !== frame.id || value.frame.validTime !== frame.validTime || value.frame.intervalStart !== frame.intervalStart || value.frame.intervalEnd !== frame.intervalEnd
-      || Date.parse(frame.validTime) !== Date.parse(identity.cycle) + value.hour * 3_600_000
+      || Date.parse(frame.validTime) !== Date.parse(identity.cycle) + value.hour * HOUR_MS
       || !matchesFrameIntervals(value.intervals, frame, requiresPrecipitation)) {
     throw new Error('Provenance frame does not match manifest');
   }

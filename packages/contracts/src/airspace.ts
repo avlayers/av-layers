@@ -18,10 +18,16 @@ export type AirspaceLimit =
   | { readonly v: number; readonly u: 'FL'; readonly d: 'STD' }
   | { readonly u: 'UNL' };
 
+export const FEET_PER_FL = 100;
+// Tile bounds from #369 and #373. Preserve the rounded pressure offsets and temperature factors
+// checked against cold/warm profiles in scripts/airspace-source.test.ts.
+const FL_FLOOR = { offsetM: 460, scale: 0.92 } as const;
+const FL_CEILING = { offsetM: 300, scale: 1.08 } as const;
+
 /** A limit's published number in metres (a flight level at standard pressure), for comparing like datums. */
 export function limitMetres(limit: AirspaceLimit): number {
   if (limit.u === 'UNL') return Infinity;
-  return limit.u === 'FL' ? limit.v * 100 * METRES_PER_FOOT : limit.u === 'ft' ? limit.v * METRES_PER_FOOT : limit.v;
+  return limit.u === 'FL' ? limit.v * FEET_PER_FL * METRES_PER_FOOT : limit.u === 'ft' ? limit.v * METRES_PER_FOOT : limit.v;
 }
 
 /** True for a limit at the surface: zero above ground, or zero above sea level. */
@@ -31,7 +37,7 @@ export const isSurface = (limit: AirspaceLimit) => limit.u !== 'UNL' && limit.u 
  * Lower estimate in metres MSL. AGL assumes sea-level ground. Flight levels assume 960 hPa and ISA −20 °C.
  */
 export function floorLowM(limit: AirspaceLimit): number {
-  if (limit.u === 'FL') return Math.max(0, (limitMetres(limit) - 460) * 0.92);
+  if (limit.u === 'FL') return Math.max(0, (limitMetres(limit) - FL_FLOOR.offsetM) * FL_FLOOR.scale);
   return limitMetres(limit);
 }
 
@@ -40,7 +46,7 @@ export function floorLowM(limit: AirspaceLimit): number {
  */
 export function ceilingHighM(limit: AirspaceLimit, groundM: number): number {
   if (limit.u === 'UNL') return Infinity;
-  if (limit.u === 'FL') return (limitMetres(limit) + 300) * 1.08;
+  if (limit.u === 'FL') return (limitMetres(limit) + FL_CEILING.offsetM) * FL_CEILING.scale;
   return limitMetres(limit) + (limit.d === 'GND' ? groundM : 0);
 }
 

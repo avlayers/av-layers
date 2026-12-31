@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { localMs, LIFT_LAYERS, resolveAutoBuild, sampleFrameWindAtMsl, timeZoneOffsetMinutesAt, zoneClock, type PinnedBuild, type PointFrame } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { getProduct } from '@av/contracts/models';
@@ -15,7 +16,6 @@ type Level = Frame['profile']['levels'][number];
 /** An inversion: base and top are levels, rise in °C. */
 export interface Layer { readonly base: number; readonly top: number; readonly rise: number; readonly strong: boolean }
 
-const HOUR_MS = 3_600_000;
 /** Inversions are looked for this far above the model's ground; a rise under MIN_RISE_C is noise. */
 const INVERSION_DEPTH_M = 4000, MIN_RISE_C = 0.3;
 const { inversionMinLidAglM, inversionMinRiseC, inversionMinGradientCPerM } = STAR_WIND_SOFTENING_PARAMETERS;

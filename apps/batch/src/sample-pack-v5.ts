@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { link, mkdir, open, rm, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { CELL_BYTES, MAX_PACK_CHANNELS, MAX_SAMPLE_VALUES, SAMPLE_BLOCK_SIZE, STATUS_OUTSIDE, sparseCoverageLookup, type SparseCoverage } from '@av/contracts';
+import { CELL_BYTES, MAX_PACK_CHANNELS, MAX_SAMPLE_VALUES, SAMPLE_BLOCK_MASK_BYTES, SAMPLE_BLOCK_SIZE, STATUS_OUTSIDE, sparseCoverageLookup, type SparseCoverage } from '@av/contracts';
 import { MAX_PACK_RECORD_BYTES, SAMPLE_SHARD_TARGET_BYTES, type GridField, type PackedGridField, type ShardedSamplePackLayout } from '@av/forecast';
 import { localPath, sha256 } from './local-file.js';
 
@@ -256,7 +256,7 @@ export function createShardedSamplePackWriter(
         const row = block.row + y, destination = i * recordBytes;
         let sourceOffset: number | undefined;
         if (x < coreWidth && y < SAMPLE_BLOCK_SIZE) {
-          const local = y * SAMPLE_BLOCK_SIZE + x, byte = ordinal * (SAMPLE_BLOCK_SIZE * SAMPLE_BLOCK_SIZE / 8) + (local >>> 3);
+          const local = y * SAMPLE_BLOCK_SIZE + x, byte = ordinal * SAMPLE_BLOCK_MASK_BYTES + (local >>> 3);
           if (((coverage.output[byte]! | coverage.halo[byte]!) & (1 << (local & 7))) !== 0) sourceOffset = coreOffset++;
         } else sourceOffset = sparseCoverageLookup(coverage, column, row)?.offset;
         if (sourceOffset === undefined) {

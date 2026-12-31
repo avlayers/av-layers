@@ -330,9 +330,15 @@ importers:
       '@av/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@av/soaring':
+        specifier: workspace:*
+        version: link:../../packages/soaring
       '@av/solar':
         specifier: workspace:*
         version: link:../../packages/solar
+      '@av/thermodynamics':
+        specifier: workspace:*
+        version: link:../../packages/thermodynamics
       '@av/versions':
         specifier: workspace:*
         version: link:../../packages/versions
@@ -585,9 +591,15 @@ importers:
       '@av/sky':
         specifier: workspace:*
         version: link:../sky
+      '@av/soaring':
+        specifier: workspace:*
+        version: link:../soaring
       '@av/solar':
         specifier: workspace:*
         version: link:../solar
+      '@av/versions':
+        specifier: workspace:*
+        version: link:../versions
 
   packages/sample:
     dependencies:
@@ -610,12 +622,18 @@ importers:
 
   packages/sky:
     dependencies:
+      '@av/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@av/soaring':
         specifier: workspace:*
         version: link:../soaring
       '@av/solar':
         specifier: workspace:*
         version: link:../solar
+      '@av/thermodynamics':
+        specifier: workspace:*
+        version: link:../thermodynamics
       '@av/tokens':
         specifier: workspace:*
         version: link:../tokens
@@ -648,7 +666,14 @@ importers:
         specifier: 10.29.8
         version: 10.29.8(preact-render-to-string@6.8.3)
 
-  packages/versions: {}
+  packages/versions:
+    dependencies:
+      '@av/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@av/thermodynamics':
+        specifier: workspace:*
+        version: link:../thermodynamics
 
   packages/windgram:
     dependencies:

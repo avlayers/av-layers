@@ -3,6 +3,7 @@ import { bearingDeg, destinationPoint, distanceM, lonNear } from '@av/contracts/
 import { MAX_SUGGESTED_ROUTE_M, type XcQueryMode, type XcTurnpoint } from '@av/contracts/xc-route';
 import { isHardHazard, type SolvedXcFields } from './grid-solver.ts';
 import { locateLatticePoint, wrapDx, type LatticeLocation, type XcLattice } from './lattice.ts';
+import { DANGER_FACTOR, MIN_CRUISE_CLIMB_MPS, PROBE_BEARINGS_DEG } from './flight.ts';
 import { wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
 
 const RAD = Math.PI / 180;
@@ -41,10 +42,21 @@ export function linkVertices(vertices: readonly CandidateVertex[], mode: XcQuery
   return { pairDistM, pairUx, pairUy };
 }
 
+// Candidate scores weight later lift, working height and clear corridors before exact leg evaluation.
+const MIN_ENERGY = 0.15, MIN_HEIGHT_FACTOR = 0.4, MAX_HEIGHT_FACTOR = 1.4, REFERENCE_HEIGHT_M = 800;
+const WIND_FACTOR = 0.85, LATE_FACTOR = 1.25;
+const MIN_DANGER_CEILING_M = 150, DANGER_CHECK_M = 200;
+const MIN_TURN_M = 3500, MIN_TRI_PROBE_M = 5000, MIN_OPEN_PROBE_M = 6000;
+const MIN_REACH_M = 24_000, MIN_TRI_SCALE_M = 28_000;
 const RING_EDGES = [0.14, 0.23, 0.32, 0.41, 0.50, 0.59, 0.68, 0.78, 0.89, 1.0] as const;
 /** Rings past the farthest turnpoint of a closed route, for open routes only. */
 const OPEN_RING_EDGES = [1.25, 1.5, 1.75, 2.05] as const;
-const SECTORS = 12;
+const SECTORS = 12, INNER_RING_SHARE = 0.04;
+const COARSE_GRID_M = 12_000, CHECK_NEIGHBOR_CELLS = 0.15, MIN_PROBE_TURN_M = 4000;
+const MAX_RING_PICKS = 96, MAX_COARSE_PICKS = 76, MAX_AXIS_PICKS = 124, MAX_OPEN_PICKS = 188;
+const AXIS_PROBES = [0.30, 0.35, 0.42, 0.50, 0.58, 0.68, 0.78, 0.90] as const;
+const OPEN_PROBES = [0.55, 0.72, 0.86, 0.96, 1.05] as const;
+const OPEN_OFFSETS_DEG = [0, -18, 18, -36, 36] as const;
 
 export function buildCandidateGraph(
   L: XcLattice, solved: SolvedXcFields, originTp: XcTurnpoint, origLoc: LatticeLocation, dayF: readonly number[],
@@ -74,8 +86,8 @@ export function buildCandidateGraph(
     }
   }
   // Triangles turn at most half the reach away. Out and return can go on to the open rings where terrain, not time, ends the reach.
-  const maxReachM = Math.max(24_000, Math.min(openCap, peakM * 1.15)), triMaxM = Math.min(Math.max(24_000, maxReachM / 2), domRad * 1.03);
-  const triScaleM = Math.max(28_000, triMaxM), nRings = RING_EDGES.length;
+  const maxReachM = Math.max(MIN_REACH_M, Math.min(openCap, peakM * 1.15)), triMaxM = Math.min(Math.max(MIN_REACH_M, maxReachM / 2), domRad * 1.03);
+  const triScaleM = Math.max(MIN_TRI_SCALE_M, triMaxM), nRings = RING_EDGES.length;
   const wantOpen = mode === 'auto' || mode === 'open', edges = [...RING_EDGES, ...OPEN_RING_EDGES];
   const buckets: (CandidateVertex | undefined)[] = new Array(edges.length * SECTORS), eFld = new Float32Array(cells);
   const makeTp = (cell: number): XcTurnpoint => ({ lat: round5(lats[cell]!), lon: round5(lonNear(lons[cell]!, 0)), groundM: Math.round(gM[cell]!) });
@@ -85,8 +97,9 @@ export function buildCandidateGraph(
     const late = dayF.length / 3;
     for (let k = 0; k < dayF.length; k++) {
       const fc = dayF[k]! * cells + cell, ceil = Math.min(ceilM[fc]!, airMax);
-      if (!isHardHazard(L, fc, polar, true) && !unav[fc] && clM[fc]! > 0.12 && ceil >= crM[cell]! + minClr) {
-        en += clM[fc]! * Math.min(1.4, Math.max(0.4, (ceil - crM[cell]!) / 800)) * (haz[fc] ? 0.85 : 1) * (k >= late ? 1.25 : 1);
+      if (!isHardHazard(L, fc, polar, true) && !unav[fc] && clM[fc]! > MIN_CRUISE_CLIMB_MPS && ceil >= crM[cell]! + minClr) {
+        en += clM[fc]! * Math.min(MAX_HEIGHT_FACTOR, Math.max(MIN_HEIGHT_FACTOR, (ceil - crM[cell]!) / REFERENCE_HEIGHT_M))
+          * (haz[fc] ? WIND_FACTOR : 1) * (k >= late ? LATE_FACTOR : 1);
       }
     }
     return en;
@@ -98,8 +111,8 @@ export function buildCandidateGraph(
       const c = Math.min(ceilM[dayF[k]! * cells + cell]!, airMax);
       if (c > peak) peak = c;
     }
-    if (!Number.isFinite(peak) || peak <= crM[cell]! + 150) return 1;
-    return air.touchesDanger(lat, lon, Number.isFinite(gM[cell]!) ? gM[cell]! : crM[cell]!, Math.min(peak, crM[cell]! + 200), peak) ? 0.85 : 1;
+    if (!Number.isFinite(peak) || peak <= crM[cell]! + MIN_DANGER_CEILING_M) return 1;
+    return air.touchesDanger(lat, lon, Number.isFinite(gM[cell]!) ? gM[cell]! : crM[cell]!, Math.min(peak, crM[cell]! + DANGER_CHECK_M), peak) ? DANGER_FACTOR : 1;
   };
 
   const vertex = (tp: XcTurnpoint, fx: number, fy: number, cell: number, score: number): CandidateVertex =>
@@ -110,14 +123,14 @@ export function buildCandidateGraph(
     if (!cov[cell] || !land[cell]) continue;
     const airMax = air ? air.maxAltitudeM(lats[cell]!, lons[cell]!, Number.isFinite(gM[cell]!) ? gM[cell]! : crM[cell]!) : Infinity;
     const en = eFld[cell] = cellEnergy(cell, airMax);
-    if (cell === origLoc.cell || en <= 0.15) continue;
+    if (cell === origLoc.cell || en <= MIN_ENERGY) continue;
     const pt = { lat: lats[cell]!, lon: lonNear(lons[cell]!, 0) }, rawD = distanceM(originTp, pt);
-    if (rawD < 3500 || rawD > (wantOpen || mode === 'oar' ? maxReachM : triMaxM)) continue;
+    if (rawD < MIN_TURN_M || rawD > (wantOpen || mode === 'oar' ? maxReachM : triMaxM)) continue;
     const frac = rawD / triScaleM;
     let ring = rawD > triMaxM ? nRings : 0;
     const last = rawD > triMaxM ? edges.length - 1 : nRings - 1;
     while (ring < last && frac > edges[ring]!) ring++;
-    const rLo = ring === 0 ? 0.04 : edges[ring - 1]!, rHi = edges[ring]!;
+    const rLo = ring === 0 ? INNER_RING_SHARE : edges[ring - 1]!, rHi = edges[ring]!;
     const bias = 1.2 - 0.35 * Math.min(1, Math.abs(frac - 0.5 * (rLo + rHi)) / Math.max(0.03, 0.5 * (rHi - rLo)));
     const slot = ring * SECTORS + (Math.floor(bearingDeg(originTp, pt) / (360 / SECTORS)) % SECTORS);
     const score = en * bias * dngFac(cell, pt.lat, pt.lon, airMax);
@@ -127,7 +140,7 @@ export function buildCandidateGraph(
   const picked: CandidateVertex[] = [];
   for (const item of buckets.slice(0, nRings * SECTORS)) if (item) picked.push(item);
   picked.sort((a, b) => b.score - a.score);
-  if (picked.length > 96) picked.length = 96;
+  if (picked.length > MAX_RING_PICKS) picked.length = MAX_RING_PICKS;
   const seen = new Set<number>([origLoc.cell]);
   for (const item of picked) seen.add(item.fy * C + item.fx);
 
@@ -136,20 +149,20 @@ export function buildCandidateGraph(
       const nr = oRow + dr;
       if (nr >= 0 && nr < R) for (let dc = -1; dc <= 1; dc++) {
         const nc = wrapCol(oCol + dc), adj = nr * C + nc;
-        if (nc >= 0 && nc < C && adj !== origLoc.cell && eFld[adj]! > 0.15) return true;
+        if (nc >= 0 && nc < C && adj !== origLoc.cell && eFld[adj]! > MIN_ENERGY) return true;
       }
     }
     return false;
   };
 
-  const isCoarse = Math.max(dxM, dyM) >= 12_000;
+  const isCoarse = Math.max(dxM, dyM) >= COARSE_GRID_M;
   const colOf = (c: number) => wrap ? ((c % C) + C) % C : Math.max(0, Math.min(C - 1, c));
   const safeAdj = (adj: number, ref: number): boolean => {
     if (adj === ref) return true;
     if (!cov[adj] || !land[adj]) return false;
     for (let k = 0; k < dayF.length; k++) {
       const off = dayF[k]! * cells, rfc = off + ref, afc = off + adj;
-      if (!isHardHazard(L, rfc, polar, true) && !unav[rfc] && clM[rfc]! > 0.12 && ceilM[rfc]! >= crM[ref]! + minClr && (isHardHazard(L, afc, polar, true) || unav[afc])) return false;
+      if (!isHardHazard(L, rfc, polar, true) && !unav[rfc] && clM[rfc]! > MIN_CRUISE_CLIMB_MPS && ceilM[rfc]! >= crM[ref]! + minClr && (isHardHazard(L, afc, polar, true) || unav[afc])) return false;
     }
     return true;
   };
@@ -160,54 +173,54 @@ export function buildCandidateGraph(
     const endCol = colOf(Math.round(loc.fx)), endRow = Math.max(0, Math.min(R - 1, Math.round(loc.fy))), endCell = endRow * C + endCol;
     if (!cov[endCell] || !land[endCell]) return null;
     const dfx = wrapDx(loc.fx - endCol, C, wrap), dfy = loc.fy - endRow;
-    const adjCol = Math.abs(dfx) > 0.15 ? colOf(endCol + Math.sign(dfx)) : endCol;
-    const adjRow = Math.abs(dfy) > 0.15 ? Math.max(0, Math.min(R - 1, endRow + Math.sign(dfy))) : endRow;
+    const adjCol = Math.abs(dfx) > CHECK_NEIGHBOR_CELLS ? colOf(endCol + Math.sign(dfx)) : endCol;
+    const adjRow = Math.abs(dfy) > CHECK_NEIGHBOR_CELLS ? Math.max(0, Math.min(R - 1, endRow + Math.sign(dfy))) : endRow;
     if (!safeAdj(endRow * C + adjCol, endCell) || !safeAdj(adjRow * C + endCol, endCell) || !safeAdj(adjRow * C + adjCol, endCell)) return null;
     const subAir = air ? air.maxAltitudeM(lat, lon, Number.isFinite(gM[endCell]!) ? gM[endCell]! : crM[endCell]!) : Infinity;
     const en = air ? cellEnergy(endCell, subAir) : eFld[endCell]!;
-    if (en <= 0.15) return null;
+    if (en <= MIN_ENERGY) return null;
     const tp: XcTurnpoint = { lat: round5(lat), lon: round5(lonNear(lon, 0)), groundM: Math.round(gM[endCell]!) };
     return vertex(tp, loc.fx, loc.fy, endCell, en * dngFac(endCell, tp.lat, tp.lon, subAir));
   };
 
-  if (isCoarse && picked.length < 76 && (picked.length > 0 || hasFlyableAdj())) {
+  if (isCoarse && picked.length < MAX_COARSE_PICKS && (picked.length > 0 || hasFlyableAdj())) {
     const sub: CandidateVertex[] = [];
     for (let ring = 0; ring < nRings; ring++) {
-      const rLo = ring === 0 ? 0.04 : RING_EDGES[ring - 1]!, rHi = RING_EDGES[ring]!, pM = Math.round(triScaleM * 0.5 * (rLo + rHi));
-      if (pM < 5000 || pM > triMaxM) continue;
+      const rLo = ring === 0 ? INNER_RING_SHARE : RING_EDGES[ring - 1]!, rHi = RING_EDGES[ring]!, pM = Math.round(triScaleM * 0.5 * (rLo + rHi));
+      if (pM < MIN_TRI_PROBE_M || pM > triMaxM) continue;
       const ringBias = 1 - 0.18 * Math.abs(ring - 4) / 5;
       for (let s = 0; s < SECTORS; s++) {
         if (buckets[ring * SECTORS + s]) continue;
         const dest = destinationPoint(originTp, (s + 0.5) * (360 / SECTORS), pM), v = insideCoarse(dest.lat, dest.lon);
-        if (v && v.distM >= 4000 && v.distM <= triMaxM) sub.push({ ...v, score: v.score * ringBias });
+        if (v && v.distM >= MIN_PROBE_TURN_M && v.distM <= triMaxM) sub.push({ ...v, score: v.score * ringBias });
       }
     }
     sub.sort((a, b) => b.score - a.score);
-    for (let i = 0; i < sub.length && picked.length < 76; i++) picked.push(sub[i]!);
+    for (let i = 0; i < sub.length && picked.length < MAX_COARSE_PICKS; i++) picked.push(sub[i]!);
   }
   const triVertexLimit = picked.length + 1;
 
   const probe = (brg: number, pM: number, minM: number, maxM: number, cap: number) => {
     if (picked.length >= cap || pM < minM) return;
     const dest = destinationPoint(originTp, brg, pM), loc = locateLatticePoint(L, dest.lat, dest.lon);
-    if (loc.clipped || !cov[loc.cell] || !land[loc.cell] || eFld[loc.cell]! <= 0.15 || seen.has(loc.cell)) return;
+    if (loc.clipped || !cov[loc.cell] || !land[loc.cell] || eFld[loc.cell]! <= MIN_ENERGY || seen.has(loc.cell)) return;
     const v = centreOf(loc.cell);
-    if (v.distM < 4000 || v.distM > maxM) return;
+    if (v.distM < MIN_PROBE_TURN_M || v.distM > maxM) return;
     seen.add(loc.cell);
     picked.push({ ...v, score: v.distM });
   };
 
   const bestBrg = solved.bestDayBearingDeg[origLoc.cell]!;
   if (wantOpen || mode === 'oar') {
-    const axes = new Set<number>([0, 45, 90, 135, 180, 225, 270, 315]);
+    const axes = new Set<number>(PROBE_BEARINGS_DEG);
     if (bestBrg >= 0) { axes.add((bestBrg + 360) % 360); axes.add((bestBrg + 180) % 360); }
-    for (const brg of axes) for (const fr of [0.30, 0.35, 0.42, 0.50, 0.58, 0.68, 0.78, 0.90]) probe(brg, triMaxM * fr, 5000, triMaxM * 1.02, 124);
+    for (const brg of axes) for (const fr of AXIS_PROBES) probe(brg, triMaxM * fr, MIN_TRI_PROBE_M, triMaxM * 1.02, MAX_AXIS_PICKS);
   }
   for (const item of buckets.slice(nRings * SECTORS)) if (item) { picked.push(item); seen.add(item.fy * C + item.fx); }
   const oarVertexLimit = picked.length + 1;
   if (wantOpen && bestBrg >= 0) {
-    for (const dAz of [0, -18, 18, -36, 36]) {
-      for (const fr of [0.55, 0.72, 0.86, 0.96, 1.05]) probe((bestBrg + dAz + 360) % 360, Math.min(openCap, maxReachM * fr), 6000, MAX_SUGGESTED_ROUTE_M, 188);
+    for (const dAz of OPEN_OFFSETS_DEG) {
+      for (const fr of OPEN_PROBES) probe((bestBrg + dAz + 360) % 360, Math.min(openCap, maxReachM * fr), MIN_OPEN_PROBE_M, MAX_SUGGESTED_ROUTE_M, MAX_OPEN_PICKS);
     }
   }
 
@@ -215,7 +228,7 @@ export function buildCandidateGraph(
   /** The flyable turnpoint nearest a place, for a finer search than the rings and probes. */
   const vertexAt = (lat: number, lon: number): CandidateVertex | null => {
     const { cell, clipped } = locateLatticePoint(L, lat, lon);
-    return (isCoarse && insideCoarse(lat, lon)) || (clipped || eFld[cell]! <= 0.15 ? null : centreOf(cell));
+    return (isCoarse && insideCoarse(lat, lon)) || (clipped || eFld[cell]! <= MIN_ENERGY ? null : centreOf(cell));
   };
   return { vertices, triVertexLimit, oarVertexLimit, ...linkVertices(vertices, mode), vertexAt };
 }

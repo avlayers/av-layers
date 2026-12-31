@@ -1,6 +1,6 @@
 /** What the charts share: the scale of hours, the line of the current time, the icon of a row, and values beside the line. */
 import { TAP_PX } from '@av/map';
-import { checkOf, isWarning, type Call, type CheckId, type Verdict } from '@av/pilot';
+import { checkOf, FAR_OVER, isWarning, type Call, type CheckId, type Verdict } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { f } from '@av/sky/math';
 import { drawing, path, rect, words } from '@av/sky/svg';
@@ -116,9 +116,10 @@ export const hourBand = (low: Values, high: Values, hours: Hours, y: (value: num
 
 /** The scale of a chart of wind reaches at least this speed, m/s. */
 const LEAST_WIND = 8;
-/** The top of a scale of wind, m/s: with room above the limit and above the strongest wind. */
+/** Keep the no-go threshold and the strongest gust inside the plot. */
+const WIND_HEADROOM = 1.06;
 export const windScale = (limit: number, speeds: readonly (number | null)[]): number =>
-  Math.max(LEAST_WIND, limit * 1.35, ...speeds.map(speed => speed ?? 0)) * 1.06;
+  Math.max(LEAST_WIND, limit * FAR_OVER, ...speeds.map(speed => speed ?? 0)) * WIND_HEADROOM;
 
 /* ---- values beside the time line ---- */
 interface PillStyle {

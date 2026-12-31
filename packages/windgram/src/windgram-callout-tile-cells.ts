@@ -1,5 +1,6 @@
 // Hover-tile cell content for quadrants 1-3: wind, climb, and sky for one reading.
 
+import { SHEARED_LIFT } from '@av/soaring/parameters';
 import { baseUnitSystem, formatNumber } from '@av/client';
 import { shearedLift } from '@av/soaring';
 import type { TileReading } from './scene-types.ts';
@@ -23,6 +24,10 @@ import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
 import { CLIMB_BANDS, classifyParagliderWind, compassPoint, displayedGustSpeed, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
 
+
+const INVERSION_LAPSE_C_PER_KFT = 0.05;
+/** Half of the smallest displayed tenth of a metre per second. */
+const MIN_SHOWN_CLIMB_MPS = 0.05;
 
 export const TILE_VARIO_MAX_PX = 18;
 
@@ -89,9 +94,9 @@ export function tileConditions(reading: TileReading, useTol: boolean) {
     activeLayer.depthM >= 50 &&
     reading.heightM > activeLayer.baseM + 20;
   const inAnyCloudAtHeight = inSaturatedCloud || inStratiformDeck || inConvectiveTower;
-  const inInversion = reading.lapseCPer1000Ft != null && Number.isFinite(reading.lapseCPer1000Ft) && reading.lapseCPer1000Ft > 0.05;
+  const inInversion = reading.lapseCPer1000Ft != null && Number.isFinite(reading.lapseCPer1000Ft) && reading.lapseCPer1000Ft > INVERSION_LAPSE_C_PER_KFT;
   const precipMm = reading.precipitationMmHr;
-  const hasRain = precipMm !== null && Number.isFinite(precipMm) && precipMm > 0.04;
+  const hasRain = precipMm !== null && Number.isFinite(precipMm) && precipMm > SHEARED_LIFT.maximumRainMmPerHour;
   return {
     liquidRhVal,
     cloudRhVal,
@@ -197,7 +202,7 @@ export function paintClimbCell(
       climbCaption = snappedClimb.tileCaption;
       thermalClimb = true;
     }
-  } else if (estimatedClimbMps !== null && estimatedClimbMps >= 0.05) {
+  } else if (estimatedClimbMps !== null && estimatedClimbMps >= MIN_SHOWN_CLIMB_MPS) {
     displayClimbMps = estimatedClimbMps;
     thermalClimb = true;
     if (shearedLift(estimatedClimbMps, reading.buoyancyShearRatio, precipMm)) {
@@ -223,11 +228,11 @@ export function paintClimbCell(
   } else if (estimatedClimbMps !== null) {
     displayClimbMps = 0;
     // Only an outlook climb rounded to none gets here at 0.05 m/s or more: weak lift, not above it.
-    climbCaption = inInversion ? 'Inversion lid' : reading.estimatedClimbMps! >= 0.05 ? 'Weak lift' : 'Above lift';
+    climbCaption = inInversion ? 'Inversion lid' : reading.estimatedClimbMps! >= MIN_SHOWN_CLIMB_MPS ? 'Weak lift' : 'Above lift';
   }
   displayClimbMps = round(displayClimbMps);
   // Keep the dome's band colour on the bar and the number in the tile's ink.
-  const climbBand = displayClimbMps !== null && displayClimbMps >= 0.05 ? CLIMB_BANDS.find(band => displayClimbMps! < band.maxMps) ?? null : null;
+  const climbBand = displayClimbMps !== null && displayClimbMps >= MIN_SHOWN_CLIMB_MPS ? CLIMB_BANDS.find(band => displayClimbMps! < band.maxMps) ?? null : null;
   const climbStyle = waveMode === 'none' && climbBand ? `fill:${climbBand.color}` : '';
   const barFrac = displayClimbMps !== null && displayClimbMps > 0 ? clamp(displayClimbMps / 5.0, 0.08, 1) : 0;
   const barH = fmt(barFrac * TILE_VARIO_MAX_PX);

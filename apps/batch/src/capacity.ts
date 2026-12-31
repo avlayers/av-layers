@@ -1,3 +1,4 @@
+import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { CELL_BYTES, LAYERS, MAX_GRID_CELLS, MAX_RETAINED_BUILDS, sameGrid, RETENTION_DAYS, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
 
 /** Admission budgets, not predictions about an unknown runner or upstream service. */
@@ -6,7 +7,7 @@ export const BUILD_BUDGETS = {
   tiles: 5_000_000,
   samplePackBytes: 256 * 1024 * 1024,
   numericBytes: 128 * 1024 ** 3,
-  elapsedMs: 180 * 60_000,
+  elapsedMs: 180 * MINUTE_MS,
   // RRFS shards ran inline at 2 GiB. Allow room for derive workers.
   workingSetBytes: 4 * 1024 ** 3,
   // Observed process high-water mark. The ubuntu-24.04 public-repo runner has 16 GiB;
@@ -14,7 +15,7 @@ export const BUILD_BUDGETS = {
   peakRssBytes: 8 * 1024 ** 3
 } as const;
 
-export const MAX_BUILD_LIFETIME_MS = 6 * 3_600_000;
+export const MAX_BUILD_LIFETIME_MS = 6 * HOUR_MS;
 
 export function isForecastPlanDeadline(createdAt: string, deadline: number): boolean {
   return deadline - Date.parse(createdAt) === BUILD_BUDGETS.elapsedMs;

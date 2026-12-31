@@ -104,6 +104,7 @@ function liftOf(hour: Hour, decks: readonly Deck[], shear: readonly Band[]): Air
   };
 }
 
+const MIN_PROFILE_LEVELS = 3;
 function missingFrom({ u, v, gust, cover, rain, storm, levels, lift }: Hour): Air['missing'] {
   const absent = {
     wind: u === null || v === null,
@@ -111,7 +112,7 @@ function missingFrom({ u, v, gust, cover, rain, storm, levels, lift }: Hour): Ai
     cloud: cover.all === null,
     rain: rain === null,
     storm: storm === null,
-    levels: levels.length < 3,
+    levels: levels.length < MIN_PROFILE_LEVELS,
     lift: lift.climb === null
   };
   return new Set((Object.keys(absent) as (keyof typeof absent)[]).filter(input => absent[input]));

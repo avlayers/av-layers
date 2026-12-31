@@ -1,5 +1,7 @@
 /** WebGL2 (`#version 300 es`) shaders for the lazy 3D launch, glide, and route view. */
 
+import { GLIDE_CLEARANCE_M } from '@av/soaring/glide';
+
 const HORIZON_SKY_GLSL = `
 vec3 horizonSkyColor(vec3 dir, vec3 sun, float sunElDeg) {
   float up = clamp(dir.y, -0.45, 1.0);
@@ -173,7 +175,7 @@ void main() {
         float hGlideM = texture(uGlideTex, vec2(uHoverXZ.x / (2.0 * uRadius) + 0.5, -uHoverXZ.y / (2.0 * uRadius) + 0.5)).r;
         if (hGlideM >= 0.0) {
           isArrivalPin = true;
-          hoverCol = hGlideM < 50.0 ? vec3(0.99, 0.68, 0.16) : vec3(0.18, 0.96, 0.74);
+          hoverCol = hGlideM < ${GLIDE_CLEARANCE_M.toFixed(1)} ? vec3(0.99, 0.68, 0.16) : vec3(0.18, 0.96, 0.74);
         }
       }
       float fwH = max(fwidth(hr), 2.8), hMask = 0.0;

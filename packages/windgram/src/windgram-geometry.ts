@@ -1,6 +1,7 @@
 // Banded field contours (inversion lids, cloud decks) and structured temperature contours
 // with their connected components and label candidates.
 
+import { HOUR_MS } from '@av/contracts/time';
 import { baseUnitSystem } from '@av/client';
 import type { HourSampling } from './internal-meteo.ts';
 import {
@@ -435,7 +436,7 @@ export function temperatureContours(
   view.hours.forEach((h, i) => {
     if (i === 0 && hourCount >= 3) return;
     const time = Date.parse(h.validAt);
-    if (time - lastLabelTime >= 3 * 3_600_000) {
+    if (time - lastLabelTime >= 3 * HOUR_MS) {
       labelHours.add(i);
       lastLabelTime = time;
     }

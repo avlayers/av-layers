@@ -3,9 +3,9 @@ import { cumulativeM, decodeRoute, DEFAULT_SPEED_KMH, flightMs, nearestFrame, ty
 import { CLOUD_SUPPORT_MASK, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
 import type { MultiPointSampleResponse } from '@av/contracts/point-products';
 import { renderedFrames } from '@av/contracts/publication';
-import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
+import { KPH_PER_MPS, cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
 import { solarPosition } from '@av/solar';
-import { effectiveCloudHumidityPercent } from '@av/thermodynamics';
+import { THERMODYNAMIC_CONSTANTS, effectiveCloudHumidityPercent } from '@av/thermodynamics';
 import { online } from '../../platform/network';
 import { FIELD_TEX_SIDE, localToLatLon, SNOWGLOBE_RADIUS_M, type SnowglobeTerrain } from './snowglobe-tiles';
 
@@ -65,11 +65,18 @@ function relativeHumidity(tempC: number | null, dewC: number | null): number {
   return Number.isFinite(rh) ? rh : 0;
 }
 
+// Particle animation uses a representative lower-air level when part of the profile is missing.
+const PARTICLE_WIND = { minHpa: 50, fallbackHpa: 850, fallbackC: 8, maxVerticalMps: 6 } as const;
+const MAX_CONTIGUOUS_GAP_M = 1_200;
+
 function omegaToVerticalMps(omegaPaS: number | null, pressureHpa: number | null, tempC: number | null): number {
   if (omegaPaS === null || !Number.isFinite(omegaPaS)) return 0;
-  const pPa = (pressureHpa !== null && pressureHpa > 50 ? pressureHpa : 850) * 100;
-  const tK = (tempC !== null && Number.isFinite(tempC) ? tempC : 8) + 273.15;
-  return Math.max(-6, Math.min(6, -omegaPaS / ((pPa / (287.05 * tK)) * 9.80665)));
+  const { minHpa, fallbackHpa, fallbackC, maxVerticalMps } = PARTICLE_WIND;
+  const { pascalsPerHectopascal, kelvinOffset, dryAirGasConstantJkgK, gravityMps2 } = THERMODYNAMIC_CONSTANTS;
+  const pPa = (pressureHpa !== null && pressureHpa > minHpa ? pressureHpa : fallbackHpa) * pascalsPerHectopascal;
+  const tK = (tempC !== null && Number.isFinite(tempC) ? tempC : fallbackC) + kelvinOffset;
+  const w = -omegaPaS / ((pPa / (dryAirGasConstantJkgK * tK)) * gravityMps2);
+  return Math.max(-maxVerticalMps, Math.min(maxVerticalMps, w));
 }
 
 /** Extracts model sounding levels from `/profile` (`status === 'valid'`) and records missing-wind gaps. */
@@ -96,7 +103,7 @@ export function extractLevels(frame: PointFrame | undefined): {
       if (lv.heightM === null || !Number.isFinite(lv.heightM) || lv.uWindMps === null || lv.vWindMps === null || !Number.isFinite(lv.uWindMps) || !Number.isFinite(lv.vWindMps)) {
         sawMissing = true; continue;
       }
-      if (lastValidH !== null && (sawMissing || lv.heightM - lastValidH > 1_200)) gaps.push([lastValidH, lv.heightM]);
+      if (lastValidH !== null && (sawMissing || lv.heightM - lastValidH > MAX_CONTIGUOUS_GAP_M)) gaps.push([lastValidH, lv.heightM]);
       sawMissing = false; lastValidH = lv.heightM;
       levels.push({
         heightM: lv.heightM, u: lv.uWindMps, v: lv.vWindMps,
@@ -771,11 +778,11 @@ export function resolveSnowglobeRoutePlan(
   validMs: number | null
 ) {
   let points = liveRoute && liveRoute.points.length >= 2 ? liveRoute.points : null;
-  let speedMps = liveRoute?.speedMps ?? (DEFAULT_SPEED_KMH / 3.6);
+  let speedMps = liveRoute?.speedMps ?? (DEFAULT_SPEED_KMH / KPH_PER_MPS);
   let startMs = liveRoute?.startMs;
   if (!points && coldUrlQuery?.route) {
     points = decodeRoute(coldUrlQuery.route);
-    if (coldUrlQuery.routeSpeed !== null) speedMps = coldUrlQuery.routeSpeed / 3.6;
+    if (coldUrlQuery.routeSpeed !== null) speedMps = coldUrlQuery.routeSpeed / KPH_PER_MPS;
   }
   if ((startMs === undefined || !Number.isFinite(startMs)) && coldUrlQuery?.routeAt && Number.isFinite(Date.parse(coldUrlQuery.routeAt))) {
     startMs = Date.parse(coldUrlQuery.routeAt);

@@ -1,3 +1,4 @@
+import { DAY_MS, HOUR_MS } from '@av/contracts/time';
 import { localMs, nextDay } from '@av/client';
 import { HISTORY_FIRST_MONTH } from '@av/contracts/history';
 import { PRODUCTS } from '@av/contracts/models';
@@ -23,7 +24,7 @@ export const pastDaysFit = (tiles: number, lists: number): number => Math.floor(
 /** The most past days any call fits: one launch's tile, one model's lists of two months. The schemas' upper bound; a call says its own. */
 export const PAST_DAYS = pastDaysFit(1, 2);
 
-const back = (date: string, days: number): string => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+const back = (date: string, days: number): string => new Date(Date.parse(`${date}T00:00:00Z`) - days * DAY_MS).toISOString().slice(0, 10);
 
 /**
  * Which kept run speaks for each past local day of one model, from the launch history (`@av/contracts/history`). A day's
@@ -45,7 +46,7 @@ interface PastDays {
   readonly days: readonly PastDay[];
 }
 
-const HOUR_MS = 3_600_000, SEC_MS = 1_000;
+const SEC_MS = 1_000;
 /** The flying day a run must cover hourly to speak for it whole: 08:00 to 20:00 local, the run in hand that morning. */
 export const MORNING = 8 * 60;
 const EVENING = 20 * 60;
@@ -204,7 +205,7 @@ const localDay = (ms: number, timeZone: string): string => new Intl.DateTimeForm
  */
 export function askedDates(request: { readonly date?: string | undefined; readonly days?: number | undefined; readonly issued_days_before?: number | undefined }, localToday: string, fallback: number) {
   const issuedBy = request.issued_days_before, dates = [request.date ?? localToday], endBefore = issuedBy === undefined ? localToday : back(localToday, -issuedBy);
-  const wanted = request.days ?? (dates[0]! < endBefore ? Math.min(fallback, Math.round((Date.parse(endBefore) - Date.parse(dates[0]!)) / 86_400_000)) : fallback);
+  const wanted = request.days ?? (dates[0]! < endBefore ? Math.min(fallback, Math.round((Date.parse(endBefore) - Date.parse(dates[0]!)) / DAY_MS)) : fallback);
   while (dates.length < wanted) dates.push(nextDay(dates.at(-1)!));
   const past = issuedBy !== undefined || dates[0]! < localToday;
   if (issuedBy !== undefined && back(dates.at(-1)!, issuedBy) >= localToday) {

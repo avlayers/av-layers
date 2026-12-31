@@ -1,5 +1,6 @@
 // Hover-tile quadrant 4: temperature, dewpoint, and the single highest-priority hazard cue.
 
+import { WEATHER_DISPLAY } from '@av/contracts/weather';
 import { formatNumber, resolvedWindUnit } from '@av/client';
 import { MPH_PER_MPS } from '@av/contracts/units';
 import { shearedLift } from '@av/soaring';
@@ -9,6 +10,10 @@ import { HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
 import { convertQuantity, formatQuantity, METRES_PER_THOUSAND_FEET, precipIntervalDetail, unitLabel, type DisplayUnits } from './windgram-format.ts';
 import { isAtCuBase } from './windgram-readout.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
+
+// Keep the cursor inside the tower while allowing for the sampled cloud top.
+const CU_BASE_INSET_M = 20, CU_TOP_TOLERANCE_M = 10;
+const DANGER_CAPE_JKG = 1800, COLD_OD_DEPTH_M = 1500;
 
 export function paintWeatherCell(
   el: TileElements,
@@ -40,22 +45,22 @@ export function paintWeatherCell(
   }
 
   // Supercooled liquid icing requires liquid-water saturation (liquid RH >= 94%) in -20..0 °C
-  const icingRisk = inLiquidSaturatedCloud && tempC !== null && tempC <= 0 && tempC >= -20;
+  const icingRisk = inLiquidSaturatedCloud && tempC !== null && tempC <= 0 && tempC >= WEATHER_DISPLAY.icingMinC;
   const cuDepthM = cuLayer?.depthM ?? 0;
   const inCuColumn =
     !useTol &&
     cuLayer !== null &&
-    reading.heightM > cuLayer.baseM + 20 &&
-    reading.heightM <= cuLayer.topM + 10;
+    reading.heightM > cuLayer.baseM + CU_BASE_INSET_M &&
+    reading.heightM <= cuLayer.topM + CU_TOP_TOLERANCE_M;
   const cloudSuckRisk =
     (inConvectiveTower || inCuColumn || (useTol && isAtCuBase(reading))) &&
-    cuDepthM >= 1000 &&
-    (reading.peakClimbMps ?? 0) >= 1.8;
+    cuDepthM >= WEATHER_DISPLAY.towerDepthM &&
+    (reading.peakClimbMps ?? 0) >= WEATHER_DISPLAY.towerClimbMps;
   const capeEff = (reading.capeJkg ?? 0) * (reading.capeFactor ?? 1);
   const highCape = capeEff >= HIGH_INSTABILITY_CAPE_JKG;
   const cape = highCape ? `CAPE ${formatNumber(Math.round(reading.capeJkg!))}` : '';
   const perKm = reading.windShear?.perKmMps;
-  const shear = perKm !== undefined && perKm >= 6
+  const shear = perKm !== undefined && perKm >= WEATHER_DISPLAY.shearMpsPerKm
     ? resolvedWindUnit(unitSystem) === 'mph'
       ? `Shear ${((perKm * MPH_PER_MPS * METRES_PER_THOUSAND_FEET) / 1000).toFixed(1)} mph/kft`
       : `Shear ${perKm.toFixed(1)} m/s per km`
@@ -95,10 +100,10 @@ export function paintWeatherCell(
   if (icingRisk) return hazard(cloudSuckRisk ? '❄ Ice · ⚠ Suck' : '❄ Icing risk', 'danger');
   if (cloudSuckRisk) return hazard(highCape ? `⚠ Suck · ${cape}` : '⚠ Cloud suck', 'danger');
   if (nearSurface && reading.surfaceWindShift) return hazard('Wind shift', 'caution');
-  if (highCape) return hazard(cape + (shear ? ' · Shear' : ''), shear || capeEff >= 1800 ? 'danger' : 'caution');
+  if (highCape) return hazard(cape + (shear ? ' · Shear' : ''), shear || capeEff >= DANGER_CAPE_JKG ? 'danger' : 'caution');
   if (shear) return hazard(shear, 'caution');
   if (reading.overdeveloped) {
-    const cold = cuLayer?.topTempC != null && cuLayer.topTempC <= -20 && cuDepthM >= 1500;
+    const cold = cuLayer?.topTempC != null && cuLayer.topTempC <= WEATHER_DISPLAY.glaciatedTopC && cuDepthM >= COLD_OD_DEPTH_M;
     return hazard(cold ? 'OD · Cold top' : 'OD spreadout', 'caution');
   }
   if (thermalClimb && !inSaturatedCloud && shearedLift(displayClimbMps, reading.buoyancyShearRatio, precipMm)) {

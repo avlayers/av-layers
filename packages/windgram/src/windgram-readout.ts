@@ -1,4 +1,5 @@
 // Format inspector readings; DOM interaction lives in windgram-interaction.ts.
+import { MINUTE_MS } from '@av/contracts/time';
 import { formatMapLiftCell, formatNumber, formatPlaceTime, formatPointMapLift, resolvedWindUnit } from '@av/client';
 import { MPH_PER_MPS } from '@av/contracts/units';
 import { shortTimeZoneNameAt, timeZoneOffsetMinutesAt } from '@av/client/timezone';
@@ -71,7 +72,7 @@ function resolveHourClockMeta(view: WindgramView, hourIndex: number, validAt: st
 
   let compactTime = '';
   if (Number.isFinite(validMs)) {
-    const shifted = new Date(validMs + frameOffsetMinutes * 60_000);
+    const shifted = new Date(validMs + frameOffsetMinutes * MINUTE_MS);
     const h24 = shifted.getUTCHours();
     const mins = shifted.getUTCMinutes();
     const hm = `${String(h24).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;

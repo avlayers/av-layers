@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import {
   decodeFieldValues,
   parseFields,
@@ -8,9 +9,13 @@ import {
 } from '@azohra/meteo.grib';
 import type { J2kDecoderPool } from '@azohra/meteo.grib/j2k-node';
 import { normalizeLon } from '@av/contracts';
-import { MAX_SPLIT_OBJECT_BYTES, type SplitSource } from './source.js';
+import { MAX_SPLIT_OBJECT_BYTES, WINDOW_TOLERANCE_HOURS, type SplitSource } from './source.js';
 import { decodeCcsdsSamples } from './codec/ccsds.js';
 import { readPackingHeader, readStatisticalWindow } from '../grib-metadata.js';
+
+const GRID_TOLERANCE_DEG = { step: 1e-6, origin: 1e-5, endpoint: 1e-4 } as const;
+// Sentinel comparison in the source field's units. Limit how far a coarse packing step can mask nearby values (#160).
+const SENTINEL_TOLERANCE = { min: 1e-5, max: 0.25 } as const;
 
 export interface DecodedSplitGribField {
   readonly discipline: number;
@@ -117,7 +122,7 @@ function parseSection4Metadata(
   const refMs = Date.parse(referenceTimeIso);
   if (templateNumber === 0) {
     if (section4.byteLength !== 34 + extra + 4 * coordinateValueCount) throw new Error('Unsupported Split GRIB instantaneous product layout');
-    const validTimeIso = new Date(refMs + startOrValidHours * 3_600_000).toISOString();
+    const validTimeIso = new Date(refMs + startOrValidHours * HOUR_MS).toISOString();
     return {
       templateNumber,
       parameterCategory,
@@ -152,9 +157,9 @@ function parseSection4Metadata(
     throw new Error(`Unsupported GRIB2 statistical time unit code ${window.rangeUnit}`);
   }
   const durationHours = window.rangeLength * statUnitHours;
-  const endHour = (window.endMs - refMs) / 3_600_000;
+  const endHour = (window.endMs - refMs) / HOUR_MS;
   const startHour = endHour - durationHours;
-  if (durationHours <= 0 || Math.abs(startHour - startOrValidHours) > 1e-6) {
+  if (durationHours <= 0 || Math.abs(startHour - startOrValidHours) > WINDOW_TOLERANCE_HOURS) {
     throw new Error('Split GRIB statistical endpoints and range length differ');
   }
 
@@ -215,14 +220,14 @@ function sourceGrid(source: SplitSource, section3: Uint8Array): DecodedSplitGrib
     parsed.earthRadiusM !== expected.earthRadiusM ||
     parsed.scanningMode !== 64 ||
     parsed.angleOfRotation !== 0 ||
-    Math.abs(parsed.iDirectionIncrement - expected.dx) > 1e-6 ||
-    Math.abs(parsed.jDirectionIncrement - expected.dy) > 1e-6 ||
-    Math.abs(parsed.latitudeOfFirstGridPoint - expected.lat0) > 1e-5 ||
-    Math.abs(normalizeLon(parsed.longitudeOfFirstGridPoint - expected.lon0)) > 1e-5 ||
-    Math.abs(parsed.southPoleLatitude - expected.southPoleLatDeg) > 1e-5 ||
-    Math.abs(normalizeLon(parsed.southPoleLongitude - expected.southPoleLonDeg)) > 1e-5 ||
-    Math.abs(parsed.latitudeOfLastGridPoint - lastLat) > 1e-4 ||
-    Math.abs(normalizeLon(parsed.longitudeOfLastGridPoint - lastLon)) > 1e-4
+    Math.abs(parsed.iDirectionIncrement - expected.dx) > GRID_TOLERANCE_DEG.step ||
+    Math.abs(parsed.jDirectionIncrement - expected.dy) > GRID_TOLERANCE_DEG.step ||
+    Math.abs(parsed.latitudeOfFirstGridPoint - expected.lat0) > GRID_TOLERANCE_DEG.origin ||
+    Math.abs(normalizeLon(parsed.longitudeOfFirstGridPoint - expected.lon0)) > GRID_TOLERANCE_DEG.origin ||
+    Math.abs(parsed.southPoleLatitude - expected.southPoleLatDeg) > GRID_TOLERANCE_DEG.origin ||
+    Math.abs(normalizeLon(parsed.southPoleLongitude - expected.southPoleLonDeg)) > GRID_TOLERANCE_DEG.origin ||
+    Math.abs(parsed.latitudeOfLastGridPoint - lastLat) > GRID_TOLERANCE_DEG.endpoint ||
+    Math.abs(normalizeLon(parsed.longitudeOfLastGridPoint - lastLon)) > GRID_TOLERANCE_DEG.endpoint
   ) {
     throw new Error('Split GRIB rotated grid geometry mismatch');
   }
@@ -324,7 +329,7 @@ class SplitGribOutput {
     this.values = target?.values ?? (prepared.precise ? new Float64Array(length) : new Float32Array(length));
     this.missing = target?.missing ?? new Uint8Array(length);
     this.sentinels = sentinel === undefined ? [] : typeof sentinel === 'number' ? [sentinel] : sentinel;
-    this.tolerance = Math.min(0.25, Math.max(prepared.packingError, 1e-5));
+    this.tolerance = Math.min(SENTINEL_TOLERANCE.max, Math.max(prepared.packingError, SENTINEL_TOLERANCE.min));
   }
 
   put(slot: number, value: number): void {

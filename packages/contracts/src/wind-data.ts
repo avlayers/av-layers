@@ -1,3 +1,4 @@
+import { STORED_STEPS_PER_STAR } from '@av/soaring/parameters';
 import * as z from './zod.ts';
 import { parseBoundedJson, ResourceLimitError } from './json.ts';
 import { nearerContributor, type Grid } from './geometry.ts';
@@ -18,6 +19,12 @@ export const WIND_OVERVIEW_CELLS = WIND_OVERVIEW_TILE_SIZE ** 2;
 export const WIND_OVERVIEW_CHUNK_BYTES = WIND_OVERVIEW_CELLS * 5;
 /** Stored overview wind = round(m/s × WIND_SPEED_SCALE), as int16. Covers ±327.67 m/s. */
 export const WIND_SPEED_SCALE = 100;
+/** WND2 chunk. Each column starts with a surface vector (Float32 u and v, one status byte).
+ * Each upper level adds a Float32 height before its vector. */
+export const WIND_HEADER_BYTES = 12;
+export const WIND_VECTOR_BYTES = 2 * Float32Array.BYTES_PER_ELEMENT + 1;
+export const WIND_LEVEL_BYTES = Float32Array.BYTES_PER_ELEMENT + WIND_VECTOR_BYTES;
+export const windColumnBytes = (levels: number): number => WIND_VECTOR_BYTES + levels * WIND_LEVEL_BYTES;
 export const WIND_CHUNK_LIMIT = 256 * 1024;
 export const WIND_INDEX_ENTRIES = 512;
 /** One chunk-span request: at most this many tiles of one index page and this many bytes. */
@@ -75,7 +82,8 @@ export const fieldKind = (layer: string): string => `field-${layer}`;
  */
 export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' | 'min' | 'stars' | 'rain' | 'cloud-base' | 'cover' }
 /** Star rating field cells carry their hazard share, 0–15 fifteenths, at this bit; no-lift when it reaches half. Bit 6 marks missing hazard checks (`hazard-data-missing`). */
-export const STAR_HAZARD_SHIFT = 2, STAR_HAZARD_MISSING = 1 << 6;
+export const STAR_HAZARD_SHIFT = 2, STAR_HAZARD_MAX = 0x0f, STAR_HAZARD_MISSING = 1 << 6;
+export const STAR_NO_LIFT_SHARE = 0.5;
 /**
  * Precip-rate field cells carry a storm level in bits 2–3: 0 none, `PRECIP_DRY_LIGHTNING` (1) dry lightning
  * (model lightning with CAPE nearby, rain below `rainMmPerHour`, RRFS), `PRECIP_STORM` (2) a thunderstorm (rain with CAPE
@@ -126,7 +134,7 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
   'bl-convergence': { scale: 1000, offset: 32768, aggregate: 'max' },
   'bl-w': { scale: 1000, offset: 32768, aggregate: 'max' },
   // 0.05 stars, exact steps of the stored rating.
-  'star-rating': { scale: 20, offset: 0, aggregate: 'stars' },
+  'star-rating': { scale: STORED_STEPS_PER_STAR, offset: 0, aggregate: 'stars' },
   // Launch marks and Ridge read the raw gust before any interval-maximum adjustment. Negative gusts are unavailable.
   'wind-gust-10m': { scale: 100, offset: 0, aggregate: 'max' },
   // 25 J/kg, 0 … 1.6 MJ/kg as the model's own parcel (surface-based, mixed-layer or most-unstable).
@@ -329,7 +337,7 @@ export function decodeTileMask(encoded: string | undefined, totalTiles: number):
 
 export function windLayout(width: number, height: number, size: number, levels?: number, storedCount?: number) {
   const total = Math.ceil(width / size) * Math.ceil(height / size), count = storedCount ?? total;
-  const chunkBytes = levels === undefined ? size ** 2 * WIND_FINE_CELL_BYTES : 12 + size ** 2 * (9 + 13 * levels);
+  const chunkBytes = levels === undefined ? size ** 2 * WIND_FINE_CELL_BYTES : WIND_HEADER_BYTES + size ** 2 * windColumnBytes(levels);
   return { total, count, chunkBytes, pages: Math.ceil(count / WIND_INDEX_ENTRIES), pageCount: (page: number) => Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES) };
 }
 

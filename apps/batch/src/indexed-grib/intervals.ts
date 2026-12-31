@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { sourceIntervalHours } from '@av/contracts';
 import type { IndexedSource } from './source.js';
 import { sourceWindowStart } from '../source.js';
@@ -7,7 +8,6 @@ import { IndexedGribError } from './errors.ts';
 import { readStatisticalWindow } from '../grib-metadata.ts';
 import type { DecodedFieldReceipt, IndexedGribIntervalReceipt } from './types.ts';
 
-const HOUR_MS = 3_600_000;
 
 export function validAt(referenceTime: string, hour: number): string {
   return new Date(Date.parse(referenceTime) + hour * HOUR_MS).toISOString().replace('.000Z', 'Z');

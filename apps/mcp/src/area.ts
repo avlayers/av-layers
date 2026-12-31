@@ -1,3 +1,5 @@
+import { HOUR_MS as HOUR } from '@av/contracts/time';
+import { WEATHER_DISPLAY } from '@av/contracts/weather';
 import { localMs, mosaicTexelAt, nextDay, siteDay, type PinnedBuild } from '@av/client';
 import { convergenceLines, extentM, LINE_MIN_CELLS, LINE_MIN_EXTENT_M } from '@av/client/convergence-lines';
 import { resolveSiteTimeZone } from '@av/client/timezone';
@@ -32,16 +34,18 @@ const AREA_REQUESTS = 40, AREA_MS = 20_000;
 const AREA_CELLS = 60, LINE_CELLS = 120;
 /** Calls working at once per isolate, each holding up to about 4 MB; the next polls up to this long for a self-expiring lease. */
 const AREA_CALLS = 4, AREA_WAIT_MS = 2_000, AREA_LEASE_MS = AREA_MS + 1_000, AREA_POLL_MS = 25;
+// #1574. A negative line result requires coverage of half the circle. Flag partial reads separately.
+const LINE_COVERAGE = { minimum: 0.5, partialBelow: 0.8 } as const;
+const LINE_CLOSURE_M = 1000, LINE_EDGE_CELLS = 1.5, HERE_KM = 2.5;
 const RINGS_KM = [10, 25, 50, 100];
 /** Rain shares count cells at ≥ 0.1 mm/h (drawn) and ≥ 1 mm/h (the star rule's wet hours). */
-const WET_MMH = 0.1, HEAVY_MMH = STAR_RATING_PARAMETERS.rainHazardMmPerHour;
+const WET_MMH = WEATHER_DISPLAY.rainMinMmH, HEAVY_MMH = STAR_RATING_PARAMETERS.rainHazardMmPerHour;
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 const AXES = ['N-S', 'NE-SW', 'E-W', 'SE-NW'] as const;
 const LEVELS = ['none', 'dry_lightning', 'thunderstorm', 'thunderstorm_lightning_modelled'] as const;
 const LEVELS_MEANING = { dry_lightning: 'model lightning with CAPE nearby and little rain: gusts with no shower to see', thunderstorm: 'rain with CAPE nearby',
   thunderstorm_lightning_modelled: 'a thunderstorm with model lightning nearby' } as const;
 const SCORED = new Set(['gfs', 'rrfs']);
-const HOUR = 3_600_000;
 
 export class AreaBusyError extends Error { constructor() { super('Too many map reads at once. Try again in a few seconds'); } }
 
@@ -136,7 +140,7 @@ type Lattice = ReturnType<typeof lattice>;
 /** Points in a coarse cell can share its edge distance. Take the nearest sample for the bearing. */
 const closer = ({ edge, km }: Lattice, p: number, best: number) =>
   best < 0 || edge[p]! < edge[best]! || (edge[p] === edge[best] && km[p]! < km[best]!);
-const directionOf = ({ km, sectors }: Lattice, p: number) => km[p]! < 2.5 ? 'here' : COMPASS[sectors[p]!]!;
+const directionOf = ({ km, sectors }: Lattice, p: number) => km[p]! < HERE_KM ? 'here' : COMPASS[sectors[p]!]!;
 
 /** Hours as `HH:MM-HH:MM` spans of consecutive steps of the day (a lone hour as `HH:MM`). */
 function spans(hours: ReadonlyArray<{ index: number; label: string }>): string[] {
@@ -362,7 +366,7 @@ function storms(read: FieldRead | null, field: Missing, circle: Lattice | null, 
     storm_bolts: verdict,
     levels_seen: seen.size ? [...seen].sort((a, b) => a - b).map(level => LEVELS[level]!) : open,
     rings_km: rings,
-    ...cellKm && cellKm > 10 ? { ring_resolution_km: Math.round(cellKm) } : {},
+    ...cellKm && cellKm > RINGS_KM[0]! ? { ring_resolution_km: Math.round(cellKm) } : {},
     first_storm_hour_within_km: Object.fromEntries(rings.map(ring => [ring, ringFirst.get(ring) ?? (ringUnknown.has(ring) || holes ? 'not_known' : 'none')])),
     bolt_hours: boltHours.length ? spans(boltHours) : open,
     closest: closest ? { km: floorTo(closest.at, 5), direction_from_place: closest.direction, hour: closest.hour, level: closest.level } : open,
@@ -417,7 +421,7 @@ function rainPart(read: FieldRead | null, field: Missing, circle: Lattice | null
     wet_hours: wetHours.length ? spans(wetHours) : open,
     wettest_hour: wettest ? { hour: wettest.hour, share_wet: share(wettest.wet, wettest.valid) } : open,
     heavy_within_km: { km: heavyKm, hours: heavyNear.length ? spans(heavyNear) : open },
-    ...cellKm && cellKm > 10 ? { ring_resolution_km: Math.round(cellKm) } : {},
+    ...cellKm && cellKm > RINGS_KM[0]! ? { ring_resolution_km: Math.round(cellKm) } : {},
     first_wet_hour_by_sector: Object.fromEntries(COMPASS.map((name, s) => [name,
       unknownBefore[s] || early || (!firstWet[s] && holes) ? 'not_known' : wetAtStart[s] ? 'wet_at_start' : firstWet[s] ?? 'dry'])),
     last_wet_hour_by_sector: Object.fromEntries(COMPASS.map((name, s) => [name,
@@ -455,11 +459,11 @@ function convergencePart(read: FieldRead | null, field: Missing, circle: Lattice
     const traced = frame ? convergenceLines(frame.mosaic, 'bl-convergence', grid, geometry).features.map((feature): Line => {
       const points = feature.geometry.coordinates.map(([lon, lat]) => [lonNear(lon, place.lon), lat] as [number, number]), distances = points.map(([lon, lat]) => distanceM(place, { lat, lon }) / 1000);
       const near = Math.min(...distances), at = points[distances.indexOf(near)]!, start = points[0]!, end = points.at(-1)!;
-      const closed = distanceM({ lat: start[1], lon: start[0] }, { lat: end[1], lon: end[0] }) < 1000;
+      const closed = distanceM({ lat: start[1], lon: start[0] }, { lat: end[1], lon: end[0] }) < LINE_CLOSURE_M;
       const lons = points.map(point => point[0]), lats = points.map(point => point[1]), box: Line['box'] = [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
       const edge = points.some(([lon, lat]) => {
         const point = geometry.geographicToGrid(lat, normalizeLon(lon)), { mosaic } = frame;
-        return !point || point.x - mosaic.originX < 1.5 || point.y - mosaic.originY < 1.5 || mosaic.originX + mosaic.width - 1 - point.x < 1.5 || mosaic.originY + mosaic.height - 1 - point.y < 1.5;
+        return !point || point.x - mosaic.originX < LINE_EDGE_CELLS || point.y - mosaic.originY < LINE_EDGE_CELLS || mosaic.originX + mosaic.width - 1 - point.x < LINE_EDGE_CELLS || mosaic.originY + mosaic.height - 1 - point.y < LINE_EDGE_CELLS;
       });
       return {
         bold: feature.properties.strong, extent_km: Math.round(extentM(points) / 1000),
@@ -480,9 +484,9 @@ function convergencePart(read: FieldRead | null, field: Missing, circle: Lattice
       longest = { extent_km: line.extent_km, hour: hour.label, axis: line.axis, nearest_km: line.nearest_km, direction_from_place: line.direction_from_place };
     }
     shown.sort((a, b) => a.near - b.near);
-    const verdict = traced.length ? 'lines' : evaluated >= 0.5 ? 'none' : noLift >= circle.count - valid - noLift ? 'not_evaluated' : 'not_known';
+    const verdict = traced.length ? 'lines' : evaluated >= LINE_COVERAGE.minimum ? 'none' : noLift >= circle.count - valid - noLift ? 'not_evaluated' : 'not_known';
     if (verdict === 'none') checkedClear = true;
-    if ((verdict === 'lines' || verdict === 'none') && evaluated < 0.8) partly.push(hour);
+    if ((verdict === 'lines' || verdict === 'none') && evaluated < LINE_COVERAGE.partialBelow) partly.push(hour);
     if (verdict === 'lines') found.push(hour); else if (verdict === 'not_evaluated') unevaluated.push(hour); else if (verdict === 'not_known') unknown.push(hour);
     rows.push({ local_time: hour.label, evaluated_share: evaluated, lines: verdict === 'lines' ? shown.slice(0, 3).map(({ near: _, box: __, ...line }) => line) : verdict });
   }

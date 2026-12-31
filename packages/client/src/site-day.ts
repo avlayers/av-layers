@@ -1,4 +1,5 @@
 /** Solar bounds and scheduled forecast times for one local calendar day. */
+import { MINUTE_MS } from '@av/contracts/time';
 import { solarPosition, sunriseSunsetInRange } from '@av/solar';
 import { frameStepMs, localMs, nextDay, timeZoneOffsetMinutesAt, zoneClock } from './client-time.ts';
 import type { GeoPoint, PinnedBuild } from './client-types.ts';
@@ -17,8 +18,8 @@ export function comparisonInstant(day: string, selectedMs: number, timeZone: str
   const local = zoneClock(selectedMs, timeZone);
   if (!local) return NaN;
   if (local.day === day) return selectedMs;
-  const wall = Date.parse(day + 'T00:00:00Z') + local.minute * 60_000;
-  const sameOffset = wall - timeZoneOffsetMinutesAt(selectedMs, timeZone) * 60_000;
+  const wall = Date.parse(day + 'T00:00:00Z') + local.minute * MINUTE_MS;
+  const sameOffset = wall - timeZoneOffsetMinutesAt(selectedMs, timeZone) * MINUTE_MS;
   if (zoneClock(sameOffset, timeZone)?.minute === local.minute) return sameOffset;
   const target = localMs(day, local.minute, timeZone), clock = zoneClock(target, timeZone);
   return clock?.day === day && clock.minute === local.minute ? target : NaN;

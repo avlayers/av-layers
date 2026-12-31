@@ -2,6 +2,7 @@
  * Pinned multi-model v5 fixture builder, GeoJSON-backed MVT airspace stub, and Alps local R2 seeder
  * for `scripts/route-reuse-study.ts`.
  */
+import { HOUR_MS } from '@av/contracts/time';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -436,9 +437,9 @@ export async function buildStudyFixture(
   const cycleMs = Date.parse(BENCHMARK_CYCLE);
   const frames = frameHours.map(h => ({
     id: `h${String(h).padStart(3, '0')}`,
-    validTime: new Date(cycleMs + h * 3_600_000).toISOString(),
-    intervalStart: new Date(cycleMs + (h - 1) * 3_600_000).toISOString(),
-    intervalEnd: new Date(cycleMs + h * 3_600_000).toISOString()
+    validTime: new Date(cycleMs + h * HOUR_MS).toISOString(),
+    intervalStart: new Date(cycleMs + (h - 1) * HOUR_MS).toISOString(),
+    intervalEnd: new Date(cycleMs + h * HOUR_MS).toISOString()
   }));
 
   const fineLayers: LayerId[] = ['usable-lift-msl', 'usable-lift-agl'];

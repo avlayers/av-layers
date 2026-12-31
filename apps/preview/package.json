@@ -10,8 +10,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@av/thermodynamics": "workspace:*",
     "@av/client": "workspace:*",
     "@av/contracts": "workspace:*",
+    "@av/soaring": "workspace:*",
     "@av/solar": "workspace:*",
     "@av/versions": "workspace:*",
     "@av/windgram": "workspace:*",

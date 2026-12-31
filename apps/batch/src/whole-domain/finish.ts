@@ -1,3 +1,4 @@
+import { DAY_MS, HOUR_MS } from '@av/contracts/time';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { createWholeDomainDescriptors, encodeBoundedJson, manifestV5Schema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS,
@@ -105,7 +106,7 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
       encodeBoundedJson({ ...result.metrics, capacity: result.capacity }, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS), { flag: 'wx' });
     await mkdir(dirname(provenancePath), { recursive: true });
     await writeFile(provenancePath, provenanceBytes, { flag: 'wx' });
-    const mapFrames = result.frames.filter(frame => product.mapEndHour === undefined || Date.parse(frame.validTime) - Date.parse(result.cycle) <= product.mapEndHour * 3_600_000).length;
+    const mapFrames = result.frames.filter(frame => product.mapEndHour === undefined || Date.parse(frame.validTime) - Date.parse(result.cycle) <= product.mapEndHour * HOUR_MS).length;
     if (result.forcingModel !== undefined && result.forcingModel !== product.forcingModel) {
       throw new Error(`Forecast build forcingModel ${result.forcingModel} differs from configured forcingModel ${product.forcingModel ?? 'none'}`);
     }
@@ -142,7 +143,7 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
     }
     const base = {
       version: 5 as const, descriptors, recipe: options.identity.recipe, model: product.modelId, buildId, cycle: result.cycle, createdAt,
-      expiresAt: new Date(started + RETENTION_DAYS * 86400000).toISOString(),
+      expiresAt: new Date(started + RETENTION_DAYS * DAY_MS).toISOString(),
       method: { id: [...new Set(product.layers.map(layer => descriptors.layers[layer].methodId))].join('+'), hash: options.identity.scienceHash },
       frames: result.frames, ...(product.mapEndHour === undefined ? {} : { mapFrameCount: mapFrames }),
       ...(options.mapData ? { mapData: options.mapData } : {}), layers: [...product.layers], artifacts: [], surfaces,

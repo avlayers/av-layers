@@ -1,8 +1,12 @@
+import { KPH_PER_MPS } from '@av/contracts/units';
+import { GLIDE_CLEARANCE_M, GLIDE_CLEARANCE_RAMP } from '@av/soaring/glide';
 import { sampleWind, type WindField } from './glide-wind';
 
-const departureM = 80;
-/** Metres of clearance required per metre of height lost since launch, until the full clearance. */
-const RAMP = 0.5;
+/** Initial headings follow the steepest descent unless relief falls below the terrain noise floor. */
+export const DEPARTURE = { distanceM: 80, minReliefM: 2, minGradeShare: 0.8 } as const;
+const MIN_PROGRESS_MPS = 0.1;
+const LOSS_TIE_M = 1e-8;
+const BAND_SHARE = 0.99;
 
 export interface Settings {
   /** Height above the centre cell. */
@@ -16,11 +20,11 @@ export interface Settings {
 
 /** Least height above the terrain flown over, in m, after losing `lossM` since launch. */
 export function clearanceM(minArrival: number, lossM: number) {
-  return Math.min(Math.max(50, minArrival), RAMP * lossM);
+  return Math.min(Math.max(GLIDE_CLEARANCE_M, minArrival), GLIDE_CLEARANCE_RAMP * lossM);
 }
 
 export function sinkMs(settings: Settings) {
-  return settings.speedKmh / 3.6 / settings.ratio + (settings.extraSinkMs ?? 0);
+  return settings.speedKmh / KPH_PER_MPS / settings.ratio + (settings.extraSinkMs ?? 0);
 }
 
 interface GlideInput extends Settings {
@@ -45,7 +49,7 @@ export function solveGlide(input: GlideInput, stopAt?: number) {
   const start = ground.length >> 1, startM = ground[start] + extraM, min = input.minArrival ?? 0;
   if (!Number.isFinite(startM)) return result;
 
-  const speed = input.speedKmh / 3.6, wind = { eastMs: 0, northMs: 0 };
+  const speed = input.speedKmh / KPH_PER_MPS, wind = { eastMs: 0, northMs: 0 };
   const crossesGap = gapCheck(field, stepM);
   const sink = sinkMs(input);
   const { moves, departures } = headings(input, speed, sink);
@@ -54,7 +58,7 @@ export function solveGlide(input: GlideInput, stopAt?: number) {
     return result;
   }
   // Even the strongest tailwind must cost more than one band, so no move stays in the current band.
-  const bandM = 0.99 * (field ? stepM * sink / (speed + field.maxWindMs) : Math.min(...moves.map(move => move.drop)));
+  const bandM = BAND_SHARE * (field ? stepM * sink / (speed + field.maxWindMs) : Math.min(...moves.map(move => move.drop)));
   const bands: number[][] = [[start]];
   const loss = new Float64Array(ground.length).fill(Infinity);
   loss[start] = 0;
@@ -78,8 +82,8 @@ export function solveGlide(input: GlideInput, stopAt?: number) {
       if (from === stopAt) return result;
       // Only a cell with the clearance is flown over. The need grows with loss, so the least-loss label decides exactly.
       if (!(agl >= clearanceM(min, current))) continue;
-      const leaving = from === start || (stepM < departureM && parent[from] === start &&
-        Math.hypot(x - (size >> 1), Math.floor(from / size) - (size >> 1)) * stepM < departureM);
+      const leaving = from === start || (stepM < DEPARTURE.distanceM && parent[from] === start &&
+        Math.hypot(x - (size >> 1), Math.floor(from / size) - (size >> 1)) * stepM < DEPARTURE.distanceM);
       for (const move of leaving ? departures : moves) {
         const to = from + move.offset;
         if (edge && (x + move.dx < 0 || x + move.dx >= size || to < 0 || to >= ground.length)) continue;
@@ -87,7 +91,7 @@ export function solveGlide(input: GlideInput, stopAt?: number) {
         const drop = field ? moveLoss(move, speed, sink, wind) : move.drop;
         const next = current + drop;
         // Keep the first path when identical tracks in a different order differ only by rounding.
-        if (next >= loss[to] - 1e-8 || !(startM - next > ground[to])) continue;
+        if (next >= loss[to] - LOSS_TIE_M || !(startM - next > ground[to])) continue;
         if (move.a && (!(altitude - drop / 2 - ground[from + move.a] >= clearanceM(min, current + drop / 2)) ||
           !(altitude - drop * move.exit - ground[from + move.b] >= clearanceM(min, current + drop * move.exit)))) continue;
         if (crossesGap && crossesGap(east, south, agl, startM - next - ground[to], move)) {
@@ -121,13 +125,13 @@ export function moveLoss(move: { east: number; north: number; distanceM: number 
   const along = wind.eastMs * move.east + wind.northMs * move.north;
   const cross = wind.eastMs * move.north - wind.northMs * move.east;
   const progress = along + Math.sqrt(speed * speed - cross * cross);
-  return progress >= 0.1 ? move.distanceM * sink / progress : Infinity;
+  return progress >= MIN_PROGRESS_MPS ? move.distanceM * sink / progress : Infinity;
 }
 
 function headings(input: GlideInput, speed: number, sink: number) {
   const { ground, size, stepM } = input;
   const start = ground.length >> 1, z = ground[start]!;
-  const stride = Math.max(1, Math.round(departureM / stepM));
+  const stride = Math.max(1, Math.round(DEPARTURE.distanceM / stepM));
   let steepest = 0, allDownhill = true;
   const moves = [];
   for (let dy = -2; dy <= 2; dy++) {
@@ -147,8 +151,8 @@ function headings(input: GlideInput, speed: number, sink: number) {
       if (Number.isFinite(move.drop)) moves.push(move);
     }
   }
-  // Ignore relief below 2 m over 80 m. A summit can descend in every direction.
-  const departures = allDownhill || steepest < 2 / departureM ? moves : moves.filter(m => m.grade >= steepest * 0.8);
+  // A summit can descend in every direction.
+  const departures = allDownhill || steepest < DEPARTURE.minReliefM / DEPARTURE.distanceM ? moves : moves.filter(m => m.grade >= steepest * DEPARTURE.minGradeShare);
   return { moves, departures };
 }
 

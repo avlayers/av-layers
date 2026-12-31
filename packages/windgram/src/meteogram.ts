@@ -2,10 +2,12 @@
 // hour (or every few, as width allows); below, the temperature curve over precipitation bars, cloud drawn at its heights,
 // and the wind and gust curves with wind barbs. Nights are shaded; hours not loaded yet are hatched.
 
+import { HOUR_MS } from '@av/contracts/time';
+import { ISA } from '@av/thermodynamics/constants';
 import { assessHour, baseUnitSystem, formatNumber, resolvedWindUnit, type HourAssessment, type PinnedBuild, type PointFrame } from '@av/client';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localInstantMs } from './internal-meteo.ts';
-import { displayedGustSpeed, formatPrecipitation, KNOTS_PER_MPS } from '@av/contracts/units';
+import { KPH_PER_MPS, displayedGustSpeed, formatPrecipitation, KNOTS_PER_MPS } from '@av/contracts/units';
 import { barbGeometry } from './wind-barb.ts';
 import { CLOUD_SUPPORT_MASK, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
 import { classifySky, classifySlotSky, hasWarmMeltingLayerAloft, RAIN_MIN_MM, SKY_LABELS, skySymbolMarkup, type Sky, type SkySampleInput } from './sky.ts';
@@ -62,7 +64,6 @@ export interface Meteogram {
   readout(validAt: string): string;
 }
 
-const HOUR_MS = 3_600_000;
 /** Weather symbols keep at least this far apart, px, so they draw at about 0.8 of full size or more (a phone day steps
  * them every 2 h rather than shrink them; only a chart too narrow for 6-hourly ones at that size goes down to half); wind barbs keep BARB_PX apart; the barb staff, px. */
 const SYMBOL_PX = 18, BARB_PX = 20, BARB_STAFF = 13;
@@ -297,7 +298,9 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const fallbackM = { 0: [ceilM - span * 0.12, ceilM - span * 0.04], 2: [floorM + 800, floorM + 1400] } as const;
   const cy = (m: number) => cloudY[1] - (Math.min(ceilM, Math.max(floorM, m)) - floorM) / (ceilM - floorM) * cloudH;
   const tickM = [500, 1000, 2000, 3000].find(t => t * cloudH / (ceilM - floorM) >= 14) ?? 3000;
-  const tick = baseUnitSystem(system) === 'imperial' ? [2000, 5000, 10000].find(t => t / 3.28084 >= tickM)! / 3.28084 : tickM;
+  // Preserve the axis's rounded conversion when a tick falls exactly on a step.
+  const tickFeetPerMetre = 3.28084;
+  const tick = baseUnitSystem(system) === 'imperial' ? [2000, 5000, 10000].find(t => t / tickFeetPerMetre >= tickM)! / tickFeetPerMetre : tickM;
   for (let m = Math.ceil(floorM / tick) * tick; m < ceilM; m += tick) {
     if (m <= floorM) continue;
     parts.push(`<path class="wg-grid wg-mg-grid" d="M${L} ${fmt(cy(m))}H${W - R}"/>`);
@@ -489,7 +492,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     }
     if (w !== null) {
       dot(wy(w), 'wg-mg-dot-wind');
-      const dir = s.windDirectionDeg === null || s.windSpeedMps! * 3.6 < CALM_KMH ? '' : `${compass16(s.windDirectionDeg)} `;
+      const dir = s.windDirectionDeg === null || s.windSpeedMps! * KPH_PER_MPS < CALM_KMH ? '' : `${compass16(s.windDirectionDeg)} `;
       const gust = gustOf(c.hour), g = gust === null ? null : displayedGustSpeed(gust, system);
       tags.push({ y: wy(wind(gust) ?? w) - 7, text: `${dir}${formatNumber(Math.round(w))}${g === null ? '' : ` G${formatNumber(g)}`}`, className: 'wg-mg-val-wind' });
     }
@@ -533,7 +536,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (fz !== null) said.push(`freezing level ${roundedElevationLabel(fz, system)} ${unitLabel('elevation', system)}`);
     if (slp !== null) said.push(`QNH ${pressureText(slp, system)} ${unitLabel('pressure', system)}`);
     if (s.windSpeedMps !== null) {
-      said.push(s.windSpeedMps * 3.6 < CALM_KMH ? 'wind calm' : `wind ${s.windDirectionDeg === null ? '' : `${compass16(s.windDirectionDeg)} `}${speed(s.windSpeedMps)}`);
+      said.push(s.windSpeedMps * KPH_PER_MPS < CALM_KMH ? 'wind calm' : `wind ${s.windDirectionDeg === null ? '' : `${compass16(s.windDirectionDeg)} `}${speed(s.windSpeedMps)}`);
       if (s.windGustMps !== null) said.push(`gusts ${formatGust(gustOf(c.hour), system)}`);
     }
     if (c.storm) said.push(c.dryLightning && rainMm !== null && rainMm < 0.3 ? 'dry lightning' : 'thunderstorm');
@@ -557,7 +560,9 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
 function seaLevelHpa(hour: PublishedForecastHour): number | null {
   const ps = hour.surfacePressureHpa ?? null, z = hour.modelTerrainM;
   if (ps === null || !Number.isFinite(ps) || z === null) return null;
-  return ps * (1 - 0.0065 * z / 288.15) ** -5.2559;
+  // Keep the four-decimal exponent used for the meteogram's QNH since #354.
+  const qnhExponent = 5.2559;
+  return ps * (1 - ISA.lapseKPerM * z / ISA.seaLevelK) ** -qnhExponent;
 }
 
 function pressureText(hpa: number, system: DisplayUnits): string {

@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { CELL_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, PAGED_SPARSE_BLOCK_BYTES, PAGED_SPARSE_PAGE_BLOCKS, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, createSparseCoverage, decodePagedSparsePage, lookupPagedSparseBlock, pagedBlockExtent, pagedSparsePageIndex, parsePagedSparseRoot, sha256Hex, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type PagedSparseRoot, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
 import { SAMPLE_SHARD_TARGET_BYTES, planSample, prepareShardedSamplePackLayout, sampleGroups, type SampleGroup, type ShardedSamplePackLayout } from '@av/forecast';
 import { countCacheHit, ByteCache, ISOLATE_CACHE_BUDGETS, MaterializedReads, ObjectSizeError, ResourceLimitError, perBucket, readVerifiedObject, parseBoundedJson, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
@@ -82,7 +83,7 @@ async function resolveSparseTiles(bucket: R2Bucket, surface: ForecastSurfaceV5, 
       const tiles = await readVerifiedBlob(bucket, `${prefix}/tiles.bin`, descriptor.files.tiles.sha256, descriptor.files.tiles.bytes, ctx, signal, 'Coverage tiles');
       if (tiles.length !== descriptor.files.tiles.bytes) throw new CoverageError('Coverage tiles hash mismatch');
       const value = { descriptor, tiles };
-      cache.set(cacheKey, value, tiles.byteLength + bytes.length * 4, Date.now() + 3_600_000);
+      cache.set(cacheKey, value, tiles.byteLength + bytes.length * 4, Date.now() + HOUR_MS);
       return value;
     }, ctx, waiterSignal) as SparseTiles;
   }
@@ -172,7 +173,7 @@ export async function resolveSparseCoverage(bucket: R2Bucket, surface: ForecastS
         const actual = sparseRetainedBytes(result);
         if (actual > retained) throw new CoverageError('Sparse coverage exceeds serving byte budget');
         signal.throwIfAborted();
-        cache.set(cacheKey, result, actual, Date.now() + 3_600_000);
+        cache.set(cacheKey, result, actual, Date.now() + HOUR_MS);
         releaseLoad();
         state.bytes = 0;
         if (state.refs) { state.release = reserveAllocation(actual); state.bytes = actual; state.value = result; }
@@ -202,7 +203,7 @@ export async function resolveSparseCoverage(bucket: R2Bucket, surface: ForecastS
       const previous = state.release;
       state.release = () => { previous?.(); releaseExtra(); };
       state.bytes += actual;
-      cache.set(cacheKey, resolved!, sparseRetainedBytes(resolved!), Date.now() + 3_600_000);
+      cache.set(cacheKey, resolved!, sparseRetainedBytes(resolved!), Date.now() + HOUR_MS);
     } catch (error) { releaseExtra(); throw error; }
   };
   if (!scalarBindings.get(resolved)?.has(surface)) {

@@ -1,4 +1,5 @@
 import { CONVERGENCE_LAYER_IDS, isConvergenceLayer, isStarRatingLayer, publishesNativeProfiles, weatherFieldDefinition, type LayerId, type WeatherLayerId } from '@av/contracts';
+import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
 import { AUX_LEVEL_IDS, AUX_SURFACE_IDS, type AuxLevelId, type AuxSurfaceId } from './inputs.js';
 
 const DIRECT_SURFACE = {
@@ -28,7 +29,7 @@ const SCALAR_AUX: Partial<Record<AuxSurfaceId, WeatherLayerId>> = {
 export function directSurfaceBinding(layer: LayerId): { source: AuxSurfaceId; scale: number } | undefined {
   const source = DIRECT_SURFACE[layer as keyof typeof DIRECT_SURFACE];
   if (!source) return undefined;
-  return { source, scale: source === 'mslpPa' ? 0.01 : 1 };
+  return { source, scale: source === 'mslpPa' ? 1 / THERMODYNAMIC_CONSTANTS.pascalsPerHectopascal : 1 };
 }
 
 export interface AuxiliaryRequirements {

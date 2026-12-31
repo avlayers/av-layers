@@ -1,4 +1,5 @@
 /** The built site for the checks of v2, the browser that opens it, and the days of the places that they look at. */
+import { HOUR_MS } from '@av/contracts/time';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type BrowserContextOptions, type CDPSession } from 'playwright';
@@ -61,7 +62,6 @@ export async function emulateDevice(tools: CDPSession, { speed, latency, slowdow
 export const openBrowser = (args: string[] = []): Promise<Browser> =>
   chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }));
 
-const HOUR_MS = 3_600_000;
 /** Hours the sun of a place is ahead of UTC. */
 const aheadAt = (lon: number): number => Math.round(lon / 15);
 /** An hour of a day at a place, in the time of the sun, ms. `day` 0 is today. */

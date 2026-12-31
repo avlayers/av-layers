@@ -2,25 +2,36 @@
  * Closed-triangle grid field evaluator (`solveXcGrid`) layered over `solveXcOpenGrid`.
  * Kept in its own module so `suggestXcRoutes` (and `@av/api`) tree-shakes the 12-ray grid-triangle field pass.
  */
+import { KPH_PER_MPS } from '@av/contracts/units';
 import { ddaGridSegment } from '@av/contracts/geometry';
 import {
   DIRS, SOLVER_DDA_OPTS, solveXcOpenGrid,
   type OpenReachFrameContext, type SolvedXcFields, type SolveXcGridOptions
 } from './grid-solver.ts';
 import type { GridMetricBasis, XcLattice } from './lattice.ts';
+import { MIN_COURSE_SPEED_MPS } from './flight.ts';
 import { courseGroundSpeedMps, wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
 
 const RAD = Math.PI / 180;
 const TRI_DIRS = 12;
-const TRI12_UX = Float32Array.from({ length: TRI_DIRS }, (_, d) => Math.sin((d * 30) * RAD));
-const TRI12_UY = Float32Array.from({ length: TRI_DIRS }, (_, d) => Math.cos((d * 30) * RAD));
-const TRI12_DP_M0 = Uint8Array.from({ length: TRI_DIRS }, (_, d) => Math.floor((d * DIRS) / TRI_DIRS) & 15);
-const TRI12_DP_M1 = Uint8Array.from({ length: TRI_DIRS }, (_, d) => (Math.floor((d * DIRS) / TRI_DIRS) + 1) & 15);
+const TRI12_UX = Float32Array.from({ length: TRI_DIRS }, (_, d) => Math.sin((d * (360 / TRI_DIRS)) * RAD));
+const TRI12_UY = Float32Array.from({ length: TRI_DIRS }, (_, d) => Math.cos((d * (360 / TRI_DIRS)) * RAD));
+const TRI12_DP_M0 = Uint8Array.from({ length: TRI_DIRS }, (_, d) => Math.floor((d * DIRS) / TRI_DIRS) & (DIRS - 1));
+const TRI12_DP_M1 = Uint8Array.from({ length: TRI_DIRS }, (_, d) => (Math.floor((d * DIRS) / TRI_DIRS) + 1) & (DIRS - 1));
 const TRI12_DP_FRAC = Float32Array.from({ length: TRI_DIRS }, (_, d) => {
   const pos = (d * DIRS) / TRI_DIRS;
   return pos - Math.floor(pos);
 });
 const MAX_TRI_WINDOW_FRAMES = 14;
+const MIN_SEGMENT_M = 1000, REUSE_SPEED_M = 200, RETRACE_SHORTENING_M = 500;
+// Rounded fractions of daylight allocated to each leg, with a half-leg either side of a split start.
+const FIRST_TURN = 0.34, SECOND_TURN = 0.67, SPLIT_OUT = 0.17, SPLIT_IN = 0.83;
+const MAX_GAP_M = 7500, GAP_MARGIN_M = 250;
+const MIN_SIDE_M = 1500, MIN_PERIMETER_M = 3 * MIN_SIDE_M, MIN_OPEN_M = 2 * MIN_SIDE_M;
+const MAX_RAY_M = 360_000, PROBE_SHARE = 0.85, MID_RAY_FACTOR = 1.12;
+// The alternate start splits one side at its midpoint. Retain the solver's rounded sqrt(3)/2.
+const EQUILATERAL_HEIGHT_SHARE = 0.866, MIN_SPLIT_SIDE_M = 3000, MIN_SPLIT_CELLS = 1.5;
+const SPLIT_VERTEX_FACTOR = 1.16, SPLIT_BEST_FACTOR = 1.05;
 /** Keeps a shortened ray inside its last clear cell. */
 const CLEAR_MARGIN = 0.995;
 /** A triangle with a blocked leg is tried again at this share of its size, up to `MAX_LEG_TRIES` sizes. */
@@ -67,7 +78,7 @@ function corridorSpanEffectiveGs(
   fx0: number, fy0: number, fx1: number, fy1: number, distM: number, ux: number, uy: number
 ): number {
   env.clearM = 0;
-  if (distM < 1000) return 0;
+  if (distM < MIN_SEGMENT_M) return 0;
   const { gridSpec, C, cells, minClearM, trimAirMps, trimSinkMps, covered, land, hazard, unavailable, ceilingM, crestM, vAirField, windU, windV } = env;
   let totalSec = 0, endCell = -1, lastThermCell = -1, inGap = false, gapCell = -1, gapSegM = 0;
   const nFrames = fEnd - fStart + 1;
@@ -97,7 +108,7 @@ function corridorSpanEffectiveGs(
           const nextReq = crestM[idx]! + minClearM;
           for (let fi = fStart; fi <= fEnd; fi++) {
             const gFc = fi * cells + gapCell;
-            const gGs = courseGroundSpeedMps(trimAirMps, windU[gFc]!, windV[gFc]!, ux, uy, 2.0);
+            const gGs = courseGroundSpeedMps(trimAirMps, windU[gFc]!, windV[gFc]!, ux, uy);
             if (gGs <= 0 || ceilingM[fi * cells + lastThermCell]! - gapSegM * (trimSinkMps / gGs) < nextReq) return false;
           }
           inGap = false;
@@ -106,15 +117,15 @@ function corridorSpanEffectiveGs(
         env.clearM = endM;
       }
     } else {
-      if (!land[idx] || inGap || lastThermCell < 0 || segM > 7500) return false;
+      if (!land[idx] || inGap || lastThermCell < 0 || segM > MAX_GAP_M) return false;
       const crest = crestM[idx]!;
       invGsSum = 0;
       for (let fi = fStart; fi <= fEnd; fi++) {
         const fc = fi * cells + idx;
         if (hazard[fc] || unavailable[fc]) return false;
         const entryAlt = ceilingM[fi * cells + lastThermCell]!;
-        if (entryAlt - crest < minClearM + 250) return false;
-        const gs = courseGroundSpeedMps(trimAirMps, windU[fc]!, windV[fc]!, ux, uy, 2.0);
+        if (entryAlt - crest < minClearM + GAP_MARGIN_M) return false;
+        const gs = courseGroundSpeedMps(trimAirMps, windU[fc]!, windV[fc]!, ux, uy);
         if (gs <= 0 || entryAlt - segM * (trimSinkMps / gs) - crest < minClearM) return false;
         if (segM > 1e-3) invGsSum += 1 / gs;
       }
@@ -137,7 +148,7 @@ function precomputeLandRayCaps(lattice: XcLattice, basis: GridMetricBasis, onlyC
     const hit = LAND_RAY_CAP_CACHE.get(land);
     if (hit && hit.tag === tag && hit.caps.length === cells * TRI_DIRS) return hit.caps;
   }
-  const maxDomainM = Math.min(360_000, Math.hypot(C * dxM, R * dyM));
+  const maxDomainM = Math.min(MAX_RAY_M, Math.hypot(C * dxM, R * dyM));
   const gridSpec = { width: C, height: R, wrapLongitude };
   const { dFxEast, dFyEast, dFxNorth, dFyNorth } = basis;
   const caps = new Float32Array(cells * TRI_DIRS);
@@ -174,7 +185,7 @@ function evalCellClosedTriangleAtFrame(
   openMaxM: number,
   sc: TriScratch
 ): number {
-  if (openMaxM < 3000) return 0;
+  if (openMaxM < MIN_OPEN_M) return 0;
   const { lattice, basis, maxLatticeVAir, maxWindMps, maxCircuitGsMps, vAirField, frameDtSec, dpNext, dayIds, termBlocked } = ctx;
   const { columns: C, windU, windV } = lattice;
   const cells = C * lattice.rows, F = lattice.frames.length;
@@ -204,8 +215,8 @@ function evalCellClosedTriangleAtFrame(
     const maxDistM = Math.min(openMaxM, dpRay, landRayCaps[landCapBase + d]!);
     rayCap12[d] = maxDistM;
     if (maxDistM > maxRayCap) maxRayCap = maxDistM;
-    if (maxDistM >= 1500) {
-      const pDist = Math.max(1500, Math.min(maxDistM * 0.85, maxTimeLegM));
+    if (maxDistM >= MIN_SIDE_M) {
+      const pDist = Math.max(MIN_SIDE_M, Math.min(maxDistM * PROBE_SHARE, maxTimeLegM));
       probeDist12[d] = pDist;
       const eM = pDist * TRI12_UX[d]!, nM = pDist * TRI12_UY[d]!;
       probeFx12[d] = c0 + eM * fxE + nM * fxN;
@@ -216,20 +227,20 @@ function evalCellClosedTriangleAtFrame(
       probeFy12[d] = r0;
     }
   }
-  if (maxRayCap < 1500) return 0;
+  if (maxRayCap < MIN_SIDE_M) return 0;
 
   let maxVertexCap = 0, maxTCap = 0, bestTD0 = -1, bestTSign = 1, secondTCap = 0, secondTD0 = -1, secondTSign = 1;
   for (let d0 = 0; d0 < TRI_DIRS; d0++) {
     const c0Cap = rayCap12[d0]!;
-    if (c0Cap < 1500) continue;
+    if (c0Cap < MIN_SIDE_M) continue;
     for (let signIdx = 0; signIdx < 2; signIdx++) {
       const turnSign = signIdx === 0 ? 1 : -1;
       const dMid = (d0 + turnSign + TRI_DIRS) % TRI_DIRS;
       const d2 = (d0 + 2 * turnSign + TRI_DIRS) % TRI_DIRS;
-      const cap3 = 3 * Math.min(c0Cap, rayCap12[d2]!, rayCap12[dMid]! * 1.12, openMaxM * 0.5);
+      const cap3 = 3 * Math.min(c0Cap, rayCap12[d2]!, rayCap12[dMid]! * MID_RAY_FACTOR, openMaxM * 0.5);
       if (cap3 > maxVertexCap) maxVertexCap = cap3;
       const dOpp = (d0 + 6) % TRI_DIRS, dApex = (d0 + 3 * turnSign + TRI_DIRS) % TRI_DIRS;
-      const capT = 3 * Math.min(2 * c0Cap, 2 * rayCap12[dOpp]!, rayCap12[dApex]! / 0.866, openMaxM * 0.5);
+      const capT = 3 * Math.min(2 * c0Cap, 2 * rayCap12[dOpp]!, rayCap12[dApex]! / EQUILATERAL_HEIGHT_SHARE, openMaxM * 0.5);
       if (capT > maxTCap) {
         secondTCap = maxTCap; secondTD0 = bestTD0; secondTSign = bestTSign;
         maxTCap = capT; bestTD0 = d0; bestTSign = turnSign;
@@ -238,13 +249,13 @@ function evalCellClosedTriangleAtFrame(
       }
     }
   }
-  const allowT = maxTCap > Math.max(4500, maxVertexCap * 1.16);
+  const allowT = maxTCap > Math.max(MIN_PERIMETER_M, maxVertexCap * SPLIT_VERTEX_FACTOR);
   const tRayMask = allowT
     ? (1 << bestTD0) | (1 << ((bestTD0 + 6) % TRI_DIRS)) | (secondTD0 >= 0 ? (1 << secondTD0) | (1 << ((secondTD0 + 6) % TRI_DIRS)) : 0)
     : 0;
   const max3LegCap = allowT ? Math.max(maxVertexCap, maxTCap) : maxVertexCap;
-  if (max3LegCap < 4500) return 0;
-  const minTLegM = Math.max(3000, 1.5 * Math.max(lattice.dxM, lattice.dyM));
+  if (max3LegCap < MIN_PERIMETER_M) return 0;
+  const minTLegM = Math.max(MIN_SPLIT_SIDE_M, MIN_SPLIT_CELLS * Math.max(lattice.dxM, lattice.dyM));
 
   const returnBlocked = (fA: number, fB: number): boolean => {
     if (!termBlocked) return false;
@@ -254,12 +265,12 @@ function evalCellClosedTriangleAtFrame(
   /** Probe ray `d` from the launch, out or back, again at the clear distance when a barrier cuts it. */
   const probeRay = (d: number, sign: 1 | -1, fA: number, fB: number, fHaz: number): void => {
     const fx = probeFx12[d]!, fy = probeFy12[d]!, ux = sign * TRI12_UX[d]!, uy = sign * TRI12_UY[d]!;
-    let distM = Math.max(1500, Math.min(probeDist12[d]!, (totalSec * maxLatticeVAir) / 3)), capM = rayCap12[d]!, gs = 0;
+    let distM = Math.max(MIN_SIDE_M, Math.min(probeDist12[d]!, (totalSec * maxLatticeVAir) / 3)), capM = rayCap12[d]!, gs = 0;
     for (let tries = 0; tries < 2; tries++) {
       const k = distM / probeDist12[d]!;
       gs = corridorSpanEffectiveGs(env, fA, fB, fHaz, c0, r0, c0 + (fx - c0) * k, r0 + (fy - r0) * k, distM, ux, uy);
       const clearM = env.clearM * CLEAR_MARGIN;
-      if (gs > 0 || clearM < 1500) break;
+      if (gs > 0 || clearM < MIN_SIDE_M) break;
       distM = capM = clearM;
     }
     (sign > 0 ? gsOut12 : gsBack12)[d] = gs;
@@ -269,11 +280,11 @@ function evalCellClosedTriangleAtFrame(
   let bestTriM = 0, totalSec = fullWinSec, triedT = false;
   for (let winLen = maxWin; winLen >= 1; winLen--) {
     if (Math.min(max3LegCap, totalSec * maxCircuitGsMps) <= bestTriM + 1) break;
-    const s1 = f0, e1 = f0 + ((winLen * 0.34) | 0), h1 = Math.min(F - 1, e1 + 1);
-    const s2 = e1, e2 = f0 + ((winLen * 0.67) | 0), h2 = Math.min(F - 1, e2 + 1);
+    const s1 = f0, e1 = f0 + ((winLen * FIRST_TURN) | 0), h1 = Math.min(F - 1, e1 + 1);
+    const s2 = e1, e2 = f0 + ((winLen * SECOND_TURN) | 0), h2 = Math.min(F - 1, e2 + 1);
     const s3 = e2, e3 = f0 + winLen - 1, h3 = Math.min(F - 1, e3 + 1);
     const vBlocked = returnBlocked(s3, h3);
-    const ts4 = f0 + ((winLen * 0.83) | 0);
+    const ts4 = f0 + ((winLen * SPLIT_IN) | 0);
     const checkT = allowT && !triedT && !returnBlocked(ts4, h3);
     if (vBlocked && !checkT) {
       totalSec -= frameDtSec[f0 + winLen - 1]!;
@@ -283,7 +294,7 @@ function evalCellClosedTriangleAtFrame(
     for (let d = 0; d < TRI_DIRS; d++) {
       const pDist = probeDist12[d]!;
       const probeBound = checkT && (tRayMask & (1 << d)) ? Math.min(2 * rayCap12[d]!, openMaxM * 0.5) : rayCap12[d]!;
-      if (pDist < 1500 || 3 * Math.min(probeBound, openMaxM * 0.5) <= bestTriM + 1) {
+      if (pDist < MIN_SIDE_M || 3 * Math.min(probeBound, openMaxM * 0.5) <= bestTriM + 1) {
         gsOut12[d] = 0;
         gsBack12[d] = 0;
         continue;
@@ -296,7 +307,7 @@ function evalCellClosedTriangleAtFrame(
     const midVa = Math.max(0.5, vAirField[midFc]!), midWu = windU[midFc]!, midWv = windV[midFc]!;
     for (let d0 = 0; !vBlocked && d0 < TRI_DIRS; d0++) {
       const gs1 = gsOut12[d0]!, cap0 = gs1 > 0 ? outCap12[d0]! : 0;
-      if (cap0 < 1500) continue;
+      if (cap0 < MIN_SIDE_M) continue;
 
       for (let signIdx = 0; signIdx < 2; signIdx++) {
         const turnSign = signIdx === 0 ? 1 : -1;
@@ -304,15 +315,15 @@ function evalCellClosedTriangleAtFrame(
         const d2 = (d0 + 2 * turnSign + TRI_DIRS) % TRI_DIRS;
         const gs3 = gsBack12[d2]!;
         if (gs3 <= 0) continue;
-        const maxLegM = Math.min(cap0, backCap12[d2]!, rayCap12[dMid]! * 1.12, openMaxM * 0.5);
-        if (3 * maxLegM <= bestTriM + 1 || maxLegM < 1500) continue;
+        const maxLegM = Math.min(cap0, backCap12[d2]!, rayCap12[dMid]! * MID_RAY_FACTOR, openMaxM * 0.5);
+        if (3 * maxLegM <= bestTriM + 1 || maxLegM < MIN_SIDE_M) continue;
         if (3 * Math.min(maxLegM, totalSec / (1 / gs1 + 1 / maxGs2Bound + 1 / gs3)) <= bestTriM + 1) continue;
 
         const leg2Dir = (d0 + 4 * turnSign + TRI_DIRS) % TRI_DIRS;
-        const estGs2 = Math.max(2.0, courseGroundSpeedMps(midVa, midWu, midWv, TRI12_UX[leg2Dir]!, TRI12_UY[leg2Dir]!));
+        const estGs2 = Math.max(MIN_COURSE_SPEED_MPS, courseGroundSpeedMps(midVa, midWu, midWv, TRI12_UX[leg2Dir]!, TRI12_UY[leg2Dir]!));
         let candLegM = Math.min(maxLegM, totalSec / (1 / gs1 + 1 / estGs2 + 1 / gs3));
         for (let tries = 0; tries < MAX_LEG_TRIES; tries++, candLegM *= LEG_RETRY) {
-          if (candLegM < 1500 || candLegM * 3 <= bestTriM + 1) break;
+          if (candLegM < MIN_SIDE_M || candLegM * 3 <= bestTriM + 1) break;
 
           const e1M = candLegM * TRI12_UX[d0]!, n1M = candLegM * TRI12_UY[d0]!;
           const fv1x = c0 + e1M * fxE + n1M * fxN, fv1y = r0 + e1M * fyE + n1M * fyN;
@@ -322,7 +333,7 @@ function evalCellClosedTriangleAtFrame(
           const rgs2 = corridorSpanEffectiveGs(env, s2, e2, h2, fv1x, fv1y, fv2x, fv2y, candLegM, TRI12_UX[leg2Dir]!, TRI12_UY[leg2Dir]!);
           if (rgs2 <= 0) continue;
 
-          const rgs1 = Math.abs(candLegM - outM12[d0]!) <= 200
+          const rgs1 = Math.abs(candLegM - outM12[d0]!) <= REUSE_SPEED_M
             ? gs1
             : corridorSpanEffectiveGs(env, s1, e1, h1, c0, r0, fv1x, fv1y, candLegM, TRI12_UX[d0]!, TRI12_UY[d0]!);
           if (rgs1 <= 0) continue;
@@ -333,9 +344,9 @@ function evalCellClosedTriangleAtFrame(
           if (rgs3 <= 0) continue;
 
           const legM = Math.min(candLegM, totalSec / (1 / rgs1 + 1 / rgs2 + 1 / rgs3));
-          if (legM < 1500 || 3 * legM <= bestTriM) break;
+          if (legM < MIN_SIDE_M || 3 * legM <= bestTriM) break;
           // The radial legs shorten in place. The chord moves inward and can cross different cells.
-          if (legM < candLegM - 500) {
+          if (legM < candLegM - RETRACE_SHORTENING_M) {
             const scale = legM / candLegM;
             const gs = corridorSpanEffectiveGs(
               env, s2, e2, h2,
@@ -356,16 +367,16 @@ function evalCellClosedTriangleAtFrame(
         const d0 = ti === 0 ? bestTD0 : secondTD0, turnSign = ti === 0 ? bestTSign : secondTSign;
         if (d0 < 0) break;
         const cap0 = rayCap12[d0]!, gs1 = gsOut12[d0]!, dOpp = (d0 + 6) % TRI_DIRS, gs4 = gsBack12[dOpp]!;
-        if (cap0 < 1500 || gs1 <= 0 || gs4 <= 0) continue;
+        if (cap0 < MIN_SIDE_M || gs1 <= 0 || gs4 <= 0) continue;
         const dApex = (d0 + 3 * turnSign + TRI_DIRS) % TRI_DIRS;
-        const maxTLegM = Math.min(2 * cap0, 2 * rayCap12[dOpp]!, rayCap12[dApex]! / 0.866, openMaxM * 0.5);
-        if (3 * maxTLegM <= Math.max(bestTriM * 1.05, maxVertexCap * 1.16) || maxTLegM < minTLegM) continue;
+        const maxTLegM = Math.min(2 * cap0, 2 * rayCap12[dOpp]!, rayCap12[dApex]! / EQUILATERAL_HEIGHT_SHARE, openMaxM * 0.5);
+        if (3 * maxTLegM <= Math.max(bestTriM * SPLIT_BEST_FACTOR, maxVertexCap * SPLIT_VERTEX_FACTOR) || maxTLegM < minTLegM) continue;
         if (3 * Math.min(maxTLegM, totalSec / (0.5 / gs1 + 2 / maxGs2Bound + 0.5 / gs4)) <= bestTriM + 1) continue;
 
         const tDir2 = (d0 + 4 * turnSign + TRI_DIRS) % TRI_DIRS;
         const tDir3 = (d0 + 8 * turnSign + TRI_DIRS) % TRI_DIRS;
-        const estT2 = Math.max(2.0, courseGroundSpeedMps(midVa, midWu, midWv, TRI12_UX[tDir2]!, TRI12_UY[tDir2]!));
-        const estT3 = Math.max(2.0, courseGroundSpeedMps(midVa, midWu, midWv, TRI12_UX[tDir3]!, TRI12_UY[tDir3]!));
+        const estT2 = Math.max(MIN_COURSE_SPEED_MPS, courseGroundSpeedMps(midVa, midWu, midWv, TRI12_UX[tDir2]!, TRI12_UY[tDir2]!));
+        const estT3 = Math.max(MIN_COURSE_SPEED_MPS, courseGroundSpeedMps(midVa, midWu, midWv, TRI12_UX[tDir3]!, TRI12_UY[tDir3]!));
         const tLegM = Math.min(maxTLegM, totalSec / (0.5 / gs1 + 1 / estT2 + 1 / estT3 + 0.5 / gs4));
         if (tLegM < minTLegM || 3 * tLegM <= bestTriM + 1) continue;
 
@@ -374,9 +385,9 @@ function evalCellClosedTriangleAtFrame(
         const ax = c0 + ea * fxE + na * fxN, ay = r0 + ea * fyE + na * fyN;
         const cx = c0 - ea * fxE - na * fxN, cy = r0 - ea * fyE - na * fyN;
 
-        const ts1 = f0, te1 = f0 + ((winLen * 0.17) | 0), th1 = Math.min(F - 1, te1 + 1);
+        const ts1 = f0, te1 = f0 + ((winLen * SPLIT_OUT) | 0), th1 = Math.min(F - 1, te1 + 1);
         const ts2 = te1, te2 = f0 + ((winLen * 0.50) | 0), th2 = Math.min(F - 1, te2 + 1);
-        const ts3 = te2, te3 = f0 + ((winLen * 0.83) | 0), th3 = Math.min(F - 1, te3 + 1);
+        const ts3 = te2, te3 = f0 + ((winLen * SPLIT_IN) | 0), th3 = Math.min(F - 1, te3 + 1);
         const ts4 = te3, te4 = f0 + winLen - 1, th4 = Math.min(F - 1, te4 + 1);
 
         const tgs1 = corridorSpanEffectiveGs(env, ts1, te1, th1, c0, r0, ax, ay, halfL, TRI12_UX[d0]!, TRI12_UY[d0]!);
@@ -392,8 +403,8 @@ function evalCellClosedTriangleAtFrame(
         if (tgs3 <= 0) continue;
 
         const vLegM = Math.min(tLegM, totalSec / (0.5 / tgs1 + 1 / tgs2 + 1 / tgs3 + 0.5 / tgs4));
-        if (vLegM < 1500 || 3 * vLegM <= bestTriM) continue;
-        if (vLegM < tLegM - 500) {
+        if (vLegM < MIN_SIDE_M || 3 * vLegM <= bestTriM) continue;
+        if (vLegM < tLegM - RETRACE_SHORTENING_M) {
           const s = vLegM / tLegM;
           const sax = c0 + (ax - c0) * s, say = r0 + (ay - r0) * s;
           const sbx = c0 + (bx - c0) * s, sby = r0 + (by - r0) * s;
@@ -433,12 +444,12 @@ export function solveXcGrid(
     env: null
   };
   return solveXcOpenGrid(rawLattice, polar, options, (ctx, f, cell, maxD) => {
-    if (maxD < 3000 || (onlyTriCell !== undefined && cell !== onlyTriCell)) return 0;
+    if (maxD < MIN_OPEN_M || (onlyTriCell !== undefined && cell !== onlyTriCell)) return 0;
     const { lattice, vAirField } = ctx;
     sc.env ??= {
       gridSpec: { width: lattice.columns, height: lattice.rows, wrapLongitude: lattice.wrapLongitude },
       C: lattice.columns, cells: lattice.columns * lattice.rows, minClearM: polar.minClearanceM,
-      trimAirMps: polar.trimSpeedKmh / 3.6, trimSinkMps: polar.trimSinkMps,
+      trimAirMps: polar.trimSpeedKmh / KPH_PER_MPS, trimSinkMps: polar.trimSinkMps,
       covered: lattice.covered, land: lattice.land, hazard: lattice.hazard, unavailable: lattice.unavailable,
       ceilingM: lattice.ceilingM, crestM: lattice.crestM, vAirField, windU: lattice.windU, windV: lattice.windV,
       clearM: 0

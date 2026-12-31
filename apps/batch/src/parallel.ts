@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@av/contracts/time';
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import * as z from '@av/contracts/zod';
@@ -347,7 +348,7 @@ async function admitPlan(plan: BuildPlan, inputs: ForecastInputs & Pick<BuildOpt
     throw new Error('Invalid forecast plan identity or frame groups');
   }
   const now = Date.now(), age = now - Date.parse(plan.createdAt);
-  if (age < -60_000 || (!resume && age > MAX_BUILD_LIFETIME_MS)) throw new Error('Forecast plan exceeds publisher lifetime');
+  if (age < -MINUTE_MS || (!resume && age > MAX_BUILD_LIFETIME_MS)) throw new Error('Forecast plan exceeds publisher lifetime');
   if (!resume && now >= Date.parse(plan.deadlineAt)) throw new Error('Forecast plan exceeds elapsed-time budget; start a new build');
   const prepared = await loadFrozenWholeDomain({ product, frozen: plan.wholeDomain, out: resolve(inputs.out), maxLevels: provider.maxLevels, signal: inputs.signal });
   if (plan.coverageHash !== prepared.native.hash || mask.maxZoom !== prepared.nativeMask.maxZoom

@@ -27,6 +27,8 @@ export function starRatingModel(product: Pick<ProductDefinition, 'modelId' | 'gr
   };
 }
 
+// Extend the donor search on an exact cell edge. The squared distance still decides inclusion (#970).
+const SEARCH_ROUNDOFF_CELLS = 1e-9;
 const READY = 1;
 /** Even a dense frame can need the boundary masks and row minima when a column is missing. */
 export function starRatingWorkingBytes(active: number, { width, height }: Pick<Grid, 'width' | 'height'>): number {
@@ -198,7 +200,7 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
               if (!Number.isFinite(sxMin) || !Number.isFinite(syMin)) continue;
               const rem2 = dilationR2 - (dy * syMin) ** 2;
               if (rem2 < 0) continue;
-              const rx = Math.min(maxDx, Math.floor(Math.sqrt(rem2) / sxMin + 1e-9));
+              const rx = Math.min(maxDx, Math.floor(Math.sqrt(rem2) / sxMin + SEARCH_ROUNDOFF_CELLS));
               for (let dx = -rx; dx <= rx; dx++) {
                 const j = at(ex + dx, ty);
                 if (j < 0 || incomplete[j] || !(state[j]! & READY)) continue;

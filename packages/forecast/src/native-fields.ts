@@ -1,6 +1,6 @@
 /** Map native arrays to sparse point channels and fixed-width profile records. */
 import {
-  getBit, MAX_GRID_CELLS, sparseCoverageLookup, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, acceptDirectScalar, isConvergenceLayer, isNativeThermalLayer, isStarRatingLayer,
+  getBit, MAX_GRID_CELLS, PROFILE_PRESSURE_UNITS_PER_HPA, sparseCoverageLookup, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, acceptDirectScalar, isConvergenceLayer, isNativeThermalLayer, isStarRatingLayer,
   SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED,
   type CoverageMask, type LayerId, type SparseCoverage
 } from '@av/contracts';
@@ -8,6 +8,7 @@ import {
   deriveNativeColumnDiagnostics, nativeColumnWindAtHeight, nativeColumnWindReach, NATIVE_DIAGNOSTIC_PARAMETERS, rateStarColumn, starLiftTopM, starReasonCode, STAR_RATING_PARAMETERS as STAR, STAR_WIND_SOFTENING_PARAMETERS as SOFT,
   type NativeColumnDiagnostics, type NativeDiagnosticInput, type NativeDiagnosticLevel, type StarModel, type StarRatingInput
 } from '@av/soaring';
+import { STAR_WIND_BANDS } from '@av/soaring/parameters';
 import { dewpointFromGfsV16RhC, dewPointFromSpecificHumidityC, dewpointFromTempAndRhC, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
 import {
   CLOUD_BLUE, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_HILLS_MARGIN_M, CLOUD_HILLS_RELIEF_M, CLOUD_LAND, CLOUD_LAND_MIN_M, CLOUD_MAYBE, CLOUD_MAYBE_M, CLOUD_SPREADS, CLOUD_TIER_SHIFT
@@ -71,9 +72,6 @@ export function columnReader(frame: NormalizedFrame, includeLevels = true) {
 const speed = (u: number | null | undefined, v: number | null | undefined): number | null =>
   u === null || u === undefined || v === null || v === undefined || !Number.isFinite(u) || !Number.isFinite(v) ? null : Math.hypot(u, v);
 const maxSpeed = (a: number | null, b: number | null): number | null => a === null ? b : b === null || a >= b ? a : b;
-const LOW_WIND_DEPTH_M = 500;
-const DRY_LAPSE_K_PER_M = 0.0098, GRAVITY_MPS2 = 9.80665;
-const CREST_HEIGHT_M = 1000;
 
 interface InversionVertex {
   readonly z: number;
@@ -86,9 +84,9 @@ interface InversionVertex {
 function bulkRichardson(base: Pick<InversionVertex, 'z' | 't' | 'u' | 'v'>, top: Pick<InversionVertex, 'z' | 't' | 'u' | 'v'>): number {
   const dz = top.z - base.z;
   if (!(dz > 0)) return 0;
-  const dTheta = (top.t - base.t) + DRY_LAPSE_K_PER_M * dz;
+  const dTheta = (top.t - base.t) + THERMODYNAMIC_CONSTANTS.dryLapseRateKperM * dz;
   const dv2 = (top.u - base.u) ** 2 + (top.v - base.v) ** 2;
-  return (GRAVITY_MPS2 / (K + base.t)) * (dTheta * dz) / Math.max(1e-4, dv2);
+  return (THERMODYNAMIC_CONSTANTS.gravityMps2 / (K + base.t)) * (dTheta * dz) / Math.max(STAR_WIND_BANDS.minimumInversionShearM2S2, dv2);
 }
 
 /**
@@ -206,7 +204,7 @@ export function starInput(frame: Pick<NormalizedFrame, 'auxSurface'>, i: number,
   };
   const ground = input.terrainM;
   // A profile that does not reach 500 m above the ground or has a gap marks the low band incomplete while keeping observed speeds.
-  const lowTop = boundary(ground + LOW_WIND_DEPTH_M);
+  const lowTop = boundary(ground + STAR_WIND_BANDS.lowDepthM);
   let low = maxSpeed(speed(input.wind10mU, input.wind10mV), lowTop.speed);
   if (Number.isFinite(ground)) {
     for (let j = 0; j < count; j++) {
@@ -239,7 +237,7 @@ export function starInput(frame: Pick<NormalizedFrame, 'auxSurface'>, i: number,
   const near = strongest(lowTop, nearCeiling);
   const clearBase = nearCeiling === clearance ? near.end : boundary(clearance);
   const clear = usable !== null && usable > clearance ? strongest(clearBase, usable) : { speed: 0, complete: true, end: clearBase };
-  const crestIncluded = Number.isFinite(ground) && ground + CREST_HEIGHT_M <= nearCeiling;
+  const crestIncluded = Number.isFinite(ground) && ground + STAR_WIND_BANDS.crestHeightM <= nearCeiling;
   const inversionCeilingM = Math.max(lowTop.height, nearCeiling);
   return {
     daylight, terrainM: number(ground), reliefM: terrain.reliefM, ridgeM,
@@ -248,7 +246,7 @@ export function starInput(frame: Pick<NormalizedFrame, 'auxSurface'>, i: number,
     thermalTopRhPercent: diagnostic.thermalTopRhPercent, surfacePressureHpa: input.surfacePressureHpa ?? null,
     wind10mMps: speed(input.wind10mU, input.wind10mV), gust10mMps: aux('wind-gust-10m', 'gust10mMps'),
     blMeanWindMps: speed(diagnostic.blMeanWindU, diagnostic.blMeanWindV),
-    crestWindMps: crestIncluded ? bracketWindSpeed(input, ground + CREST_HEIGHT_M, count) : 0, lowWindMps: low,
+    crestWindMps: crestIncluded ? bracketWindSpeed(input, ground + STAR_WIND_BANDS.crestHeightM, count) : 0, lowWindMps: low,
     nearWindMps: near.speed,
     // Both cap and hazard stop at the usable top (never above TOL).
     clearWindMps: clear.speed, clearHazardWindMps: clear.speed,
@@ -402,7 +400,7 @@ export function prepareNativeProfiles(frame: NormalizedFrame, coverage: SparseCo
         for (let j = 0; j < count; j++) {
           const level = input.levels[j] as NativeLevel;
           let p = number(level.pressureHpa), h = number(level.heightM);
-          const qP = p === null ? null : Math.round(p * 10);
+          const qP = p === null ? null : Math.round(p * PROFILE_PRESSURE_UNITS_PER_HPA);
           const qH = h === null ? null : Math.round(h);
           const subStepH = h !== null && h > prevRawH && qH! <= prevQuantH;
           const subStepP = p !== null && p < prevRawP && qP! >= prevQuantP;

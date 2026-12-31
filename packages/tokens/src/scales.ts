@@ -1,4 +1,5 @@
 /** Colour scales of the map layers: thresholds in SI units, and one colour for each step at or above them. */
+import { CLIMB_THRESHOLDS, METRES_PER_FOOT as FOOT, METRES_PER_MILE as MILE } from '@av/contracts/units';
 import { between, fade } from './color.ts';
 import { light } from './theme.ts';
 
@@ -41,8 +42,6 @@ function shades(from: number, step: number, count: number, deep: number): Scale 
 }
 /** Heights above the sea in round numbers of each unit, m. */
 const METRES = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4500] as const;
-const FOOT = 0.3048;
-const MILE = 1609.344;
 const FEET = [2000, 4000, 6000, 8000, 10_000, 12_000, 14_000, 16_000].map(feet => feet * FOOT);
 /** Pale for one star, dark for four. Red is for what is over a limit. */
 const GOLD = ['#fcf1c5', '#f8db7e', '#f0b92f', '#db8a06'] as const;
@@ -65,7 +64,17 @@ const XC_MILES = [10_000, 20 * MILE, 40 * MILE, 65 * MILE, 95 * MILE, 140 * MILE
 
 export const scales = {
   /** Climb rate of a glider, m/s. */
-  climb: { steps: [0.35, 0.75, 1.5, 2.5, 3.5, 4.5], colors: CLIMB },
+  climb: {
+    steps: [
+      0.35,
+      CLIMB_THRESHOLDS.light,
+      CLIMB_THRESHOLDS.moderate,
+      CLIMB_THRESHOLDS.good,
+      CLIMB_THRESHOLDS.strong,
+      CLIMB_THRESHOLDS.booming
+    ],
+    colors: CLIMB
+  },
   /** Top of lift above the sea, and above the ground. */
   topMetres: shades(500, 250, 17, 5),
   topFeet: shades(2000 * FOOT, 1000 * FOOT, 15, 3),

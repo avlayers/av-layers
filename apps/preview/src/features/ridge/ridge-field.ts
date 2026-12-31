@@ -3,9 +3,10 @@ import type { ImageSource, Map as MapLibreMap } from 'maplibre-gl';
 import { computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
 import { fieldValue, mosaicTexelAt, type FieldMapSource, type GeoPoint, type PinnedBuild, type PreparationLease, type RequestPriority } from '@av/client';
 import type { WindDataSource, WindSampleGrid } from '@av/client/wind';
-import { prepareGridGeometry, type GeographicBounds } from '@av/contracts/geometry';
+import { MERCATOR_WORLD_M, prepareGridGeometry, type GeographicBounds } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_VALID } from '@av/contracts/layers';
 import { STABLE_MASK, STABLE_SHIFT } from '@av/contracts/wind-data';
+import { RIDGE_WIND_SHARE, UPPER_WIND_AGL_M } from '@av/soaring/ridge';
 import { solarPosition } from '@av/solar';
 import type { Services } from '../../app/services';
 import { constrainedNetwork } from '../../platform/connection';
@@ -19,13 +20,12 @@ import { planRasterCrop, type RasterCrop } from '../sky/raster-crop';
 import { removeStyle, ridgeBeforeId } from '../sky/sky-layer-order';
 import { indexAt, pixel, type RidgeDisplay } from './ridge-readout';
 import { RIDGE_BUILD, RIDGE_DETAIL_BUILD, RIDGE_MAX_TILES, RIDGE_MAX_ZOOM, RIDGE_MIN_ZOOM, RIDGE_VISIBLE_ZOOM } from './ridge-release';
-import { CLIMB_COLOURS, colourRidge, hatchIndex, LATTICE, ridgePalette, RIDGE_WIND_AGL_M, type RidgeImage, RidgeState, STABLE_LOST, TILE_PX } from './ridge-rules';
+import { CLIMB_COLOURS, colourRidge, hatchIndex, LATTICE, ridgePalette, type RidgeImage, RidgeState, STABLE_LOST, TILE_PX } from './ridge-rules';
 import type { RidgeBytes, RidgeJob, RidgeReply } from './ridge.worker';
 
-const ID = 'av-ridge', EARTH_M = 40_075_016.686;
+const ID = 'av-ridge';
 const timeout = (parent: AbortSignal, ms: number) => AbortSignal.any([parent, AbortSignal.timeout(ms)]);
-const WIND_50M_T = Math.log(RIDGE_WIND_AGL_M / 10) / Math.log(100 / 10);
-const blend = (a: number | null, b: number | null) => a === null || b === null ? NaN : a + (b - a) * WIND_50M_T;
+const blend = (a: number | null, b: number | null) => a === null || b === null ? NaN : a + (b - a) * RIDGE_WIND_SHARE;
 const cells = LATTICE ** 2, plane = () => new Float32Array(cells).fill(NaN);
 const offsets = Array.from({ length: LATTICE }, (_, i) => i / (LATTICE - 1));
 type Wind = Pick<WindDataSource, 'load' | 'loadHeights' | 'sample' | 'overviewStride' | 'dispose'>;
@@ -69,7 +69,7 @@ async function weather(options: RidgeFieldOptions, build: PinnedBuild, frame: st
   }));
   const first = grids[0]!, last = grids.at(-1)!;
   const bounds: GeographicBounds = [lonNear(first.longitudes[0]!, 0), last.latitudes.at(-1)!, lonNear(last.longitudes.at(-1)!, 0), first.latitudes[0]!];
-  const request = { build, frame, bounds, priority, signal, metresPerPixel: EARTH_M / crop.worldSize };
+  const request = { build, frame, bounds, priority, signal, metresPerPixel: MERCATOR_WORLD_M / crop.worldSize };
   const field = (layer: string) => options.field.load({ ...request, layer }).then(value => value === 'unavailable' ? null : value, () => undefined);
   const wind = options.wind(priority);
   // A one-pixel crop can fit more detail than the map that supplied its colour.
@@ -78,7 +78,7 @@ async function weather(options: RidgeFieldOptions, build: PinnedBuild, frame: st
     field('wind-gust-10m'), field('surface-lcl-msl'),
     wind.load({ ...request, overview, detailGrids: overview ? undefined : grids }).then(async result => {
       if (result !== 'ready' || (mapStride !== undefined && wind.overviewStride !== mapStride)) return false;
-      await wind.loadHeights([100], signal);
+      await wind.loadHeights([UPPER_WIND_AGL_M], signal);
       return true;
     }).catch(() => false)
   ]);
@@ -97,7 +97,7 @@ async function weather(options: RidgeFieldOptions, build: PinnedBuild, frame: st
       for (const lat of positions.latitudes) for (const lon of positions.longitudes) {
         k++;
         night[k] = solarPosition(lat, lon, validMs).isDaylight ? 0 : 1;
-        const low = wind.sample(lat, lon, 'surface'), high = wind.sample(lat, lon, 100);
+        const low = wind.sample(lat, lon, 'surface'), high = wind.sample(lat, lon, UPPER_WIND_AGL_M);
         if (low.status === 'valid' && high.status === 'valid') {
           u[k] = blend(low.u, high.u); v[k] = blend(low.v, high.v);
         }

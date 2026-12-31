@@ -1,3 +1,4 @@
+import { DAY_MS, HOUR_MS } from './time.js';
 import * as z from './zod.ts';
 import { LAYER_IDS, layerSurface, renderedLayers, type LayerId } from './layers.js';
 import { layerDescriptorSchema, layerIdSchema, paletteSchema, sampleStatusSchema } from './layer-schemas.js';
@@ -121,7 +122,7 @@ export type ManifestV5 = z.infer<typeof manifestV5Schema>;
 /** Whether `forcing` can be the parent run behind `cycle`: on the hour, at or before it, less than a day earlier. */
 export function isForcingCycle(forcing: unknown, cycle: string): forcing is string {
   const at = typeof forcing === 'string' ? Date.parse(forcing) : NaN, age = Date.parse(cycle) - at;
-  return at % 3_600_000 === 0 && age >= 0 && age < 86_400_000;
+  return at % HOUR_MS === 0 && age >= 0 && age < DAY_MS;
 }
 export const clientLatestSchema = z.object({ pointer: modelPointerSchema, manifest: z.optional(z.unknown()), templates: z.optional(z.record(z.string(), z.string())), freshness: freshnessSchema });
 /** @internal */

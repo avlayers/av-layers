@@ -2,14 +2,16 @@
  * Shared weather symbol taxonomy, physical classification, and CSS-themed vector shapes (`viewBox="-12 -12 24 24"`)
  * across `PointCard`, `HourLoupe`, `PointWindRibbon`, `LaunchPage`, and `Meteogram`.
  */
+import { WEATHER_DISPLAY } from '@av/contracts/weather';
+import { ISA } from '@av/thermodynamics/constants';
 import { CLOUD_SUPPORT_MASK, SKY_COVER_TIERS } from '@av/contracts/layers';
 import { effectiveCloudHumidityPercent, saturationVaporPressureHpa, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
 
-export const RAIN_MIN_MM = 0.1;
+export const RAIN_MIN_MM = WEATHER_DISPLAY.rainMinMmH;
 const DRY_LIGHTNING_MAX_MM = 0.3;
 const LIGHT_RAIN_MAX_MM = 0.5;
 const LIGHT_SNOW_MAX_MM = 1.0;
-const HEAVY_MM = 2.5;
+const HEAVY_MM = WEATHER_DISPLAY.heavyMmH;
 const SLOT_PEAK_RAIN_MM = 1.0;
 const SLOT_MASS_RAIN_MM = 1.5;
 
@@ -21,7 +23,7 @@ const OVERCAST_PERCENT = SKY_COVER_TIERS.overcast;
 const SHOWER_CONVECTIVE_MAX_PERCENT = 75;
 export const HIGH_LOW_MAX_PERCENT = 25;
 const HIGH_MID_MAX_PERCENT = 28;
-const SNOW_C = 1;
+const SNOW_C = 1, SLEET_C = 1.8, MIN_SURFACE_PRESSURE_HPA = 250;
 
 const {
   waterDryAirMolarMassRatio: EPS,
@@ -184,12 +186,12 @@ function precipPhase(
   if (t === null) return 'rain';
   if (t <= -3) return warmLayerAloft ? 'sleet' : 'snow';
   const p = fin(surfacePressureHpa);
-  const pHpa = p !== null && p > 250 ? p : 1013.25;
+  const pHpa = p !== null && p > MIN_SURFACE_PRESSURE_HPA ? p : ISA.seaLevelHpa;
   if (t >= 8 || (t >= 6.5 && pHpa >= 850)) return 'rain';
   const tdRaw = fin(dewPointC);
   let raw: 'rain' | 'sleet' | 'snow';
   if (tdRaw === null) {
-    raw = t <= SNOW_C ? 'snow' : t <= 1.8 ? 'sleet' : 'rain';
+    raw = t <= SNOW_C ? 'snow' : t <= SLEET_C ? 'sleet' : 'rain';
   } else {
     const td = Math.min(t, tdRaw);
     const latentC = (tc: number) => {
@@ -204,7 +206,7 @@ function precipPhase(
       else hi = mid;
     }
     const tw = 0.5 * (lo + hi);
-    raw = tw <= 0.75 ? 'snow' : tw <= 1.65 ? 'sleet' : 'rain';
+    raw = tw <= WEATHER_DISPLAY.snowWetBulbC ? 'snow' : tw <= WEATHER_DISPLAY.sleetWetBulbC ? 'sleet' : 'rain';
   }
   return raw === 'snow' && warmLayerAloft ? 'sleet' : raw;
 }

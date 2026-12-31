@@ -1,9 +1,10 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { eligibleRun, precipWindowHours, type PinnedBuild, type PointFrame } from '@av/client';
 import type { Api, Place } from './runs.ts';
 import { localTime, round } from './hours.ts';
 
 type RainFrame = Pick<PointFrame, 'validTime' | 'intervalStart' | 'intervalEnd'> & { readonly layers: Partial<Record<string, { readonly status: string; readonly value: number | null }>> };
-const HOUR_MS = 3_600_000, EXPIRY_MARGIN_MS = 600_000;
+const EXPIRY_MARGIN_MS = 600_000;
 /** The rest of the forecast is in hand by now: an answer waits this long for an earlier run. */
 const EARLIER_MS = 3_000;
 

@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import {
   baseUnitSystem, cappedPeakNetClimbMps, cloudBaseM, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS,
@@ -248,16 +249,16 @@ export function compensatedGustKmh(rawKmh: number, windowH: number | null | unde
   return Math.max(0, rawKmh - gustWindowExcessKmh(windowH ?? 0));
 }
 
-/** Raw published launch gust speed in km/h (`mps * 3.6`). */
+/** Raw published launch gust speed in km/h (`mps * KPH_PER_MPS`). */
 export function launchGustKmh(mps: number): number {
-  return mps * 3.6;
+  return mps * KPH_PER_MPS;
 }
 
 function windowHours(build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }, layer: 'wind-gust-10m' | 'precip-rate', interval: string): number | null {
   const support = build.manifest.descriptors?.layers?.[layer]?.timeSupport;
   if (support === 'valid-time') return 0;
   if (support !== interval) return null;
-  const hours = (Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / 3_600_000;
+  const hours = (Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / HOUR_MS;
   return Number.isFinite(hours) && hours > 0 ? hours : null;
 }
 

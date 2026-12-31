@@ -1,5 +1,6 @@
 // Physical column sampling and interval lapse-rate reconstruction.
 
+import { WEATHER_DISPLAY } from '@av/contracts/weather';
 import {
   lapseRateCPer1000Ft,
   type FieldNode,
@@ -13,7 +14,7 @@ import {
 import { finiteScalar } from './windgram-format.ts';
 
 export type Point = { x: number; y: number };
-export const CLOUD_RH_THRESHOLD_PERCENT = 94;
+export const CLOUD_RH_THRESHOLD_PERCENT = WEATHER_DISPLAY.saturatedRhPercent;
 
 const round = (n: number) => Math.round(n * 100) / 100;
 

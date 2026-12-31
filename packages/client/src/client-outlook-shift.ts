@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import type { ManifestV5, ModelId, ModelPointer } from '@av/contracts/publication';
 import { classifyForecastDays, dayStars, daytime, wholeStars, type DayStars } from './client-outlook.ts';
 import type { PinnedBuild } from './client-types.ts';
@@ -13,7 +14,7 @@ export interface OutlookShift { readonly now: ShiftStars; readonly was: ShiftSta
 interface RunStars { readonly build: PinnedBuild; readonly stars: ReadonlyMap<string, PointHourStars> }
 type WithdrawalCheck = { isWithdrawn?(model: ModelId, buildId: string): boolean };
 
-const HOUR_MS = 3_600_000, EXPIRY_MARGIN_MS = 600_000, MAX_GAP_MS = 24 * HOUR_MS;
+const EXPIRY_MARGIN_MS = 600_000, MAX_GAP_MS = 24 * HOUR_MS;
 
 /** Whether retained build `id` listed on `build` is eligible for automatic use: not withdrawn by the client or displaced by `build`'s own rollback. */
 export function eligibleRun(build: PinnedBuild, id: string, api?: WithdrawalCheck): boolean {

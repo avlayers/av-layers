@@ -1,3 +1,5 @@
+import type { XcRouteMode } from './xc-polars.ts';
+import { MINUTE_MS } from './time.js';
 import { bearingDeg, distanceM, EARTH_RADIUS_M, lonNear, type GeographicPoint } from './geometry.js';
 
 const RAD = Math.PI / 180;
@@ -13,9 +15,13 @@ export const FAI_COLORS = {
 export const FAI_MIN_SHARE = 0.28;
 const TRIANGLE_CLOSING_SHARE = 0.2;
 const CLOSED_CIRCUIT_SHARE = 0.05;
-const FLAT_MIN_SHARE = 0.05;
-const MIN_GEOM_M = 50;
+export const FLAT_MIN_SHARE = 0.05;
+export const MIN_GEOM_M = 50;
 const MAX_OPEN_LEGS = 4;
+
+// World XContest §§2.5, 4.1, 4.2. Suggested triangles close at launch.
+export const XC_MULTIPLIERS: Readonly<Record<XcRouteMode, number>> = { fai: 1.6, flat: 1.4, oar: 1, open: 1 };
+const UNCLOSED_MULTIPLIERS = { fai: 1.4, flat: 1.2 } as const;
 
 type XcTaskKind = 'open' | 'flat' | 'fai';
 export type FaiSectorSlot = 'red' | 'green' | 'blue';
@@ -50,7 +56,7 @@ export function taskBadge(score: Pick<XcRouteScore, 'kind'>): string | null {
 
 export function formatAirDuration(durationMs: number): string {
   if (!Number.isFinite(durationMs) || durationMs <= 0) return '—';
-  const m = Math.max(1, Math.round(durationMs / 60_000));
+  const m = Math.max(1, Math.round(durationMs / MINUTE_MS));
   return `${(m / 60) | 0}:${String(m % 60).padStart(2, '0')}`;
 }
 
@@ -89,7 +95,7 @@ export function scoreCore<P>(pts: readonly P[], distFn: (a: P, b: P) => number):
       });
     }
   }
-  let best: ScoreTuple<P> = ['open', false, tot, openM, 1, openM / 1000, n > 1 ? dist[n - 1]! : 0, null, 0, null, 0, 0];
+  let best: ScoreTuple<P> = ['open', false, tot, openM, XC_MULTIPLIERS.open, openM / 1000 * XC_MULTIPLIERS.open, n > 1 ? dist[n - 1]! : 0, null, 0, null, 0, 0];
   for (let i = 0; i < n - 2; i++) {
     for (let k = i + 2; k < n; k++) {
       let g = Infinity, s = i;
@@ -104,7 +110,7 @@ export function scoreCore<P>(pts: readonly P[], distFn: (a: P, b: P) => number):
         const a = dist[i * n + j]!, b = dist[j * n + k]!, p = a + b + c, ml = Math.min(a, b, c);
         if (ml < MIN_GEOM_M || g > p * TRIANGLE_CLOSING_SHARE || ml < p * FLAT_MIN_SHARE) continue;
         const cl = g <= p * CLOSED_CIRCUIT_SHARE, tk: XcTaskKind = ml >= p * FAI_MIN_SHARE ? 'fai' : 'flat';
-        const m = tk === 'fai' ? (cl ? 1.6 : 1.4) : cl ? 1.4 : 1.2, sm = p - g, sc = (sm / 1000) * m;
+        const m = cl ? XC_MULTIPLIERS[tk] : UNCLOSED_MULTIPLIERS[tk], sm = p - g, sc = (sm / 1000) * m;
         if (sc > best[5] + 1e-9 || (sc > best[5] - 1e-9 && best[0] === 'open')) {
           best = [tk, cl, tot, sm, m, sc, g, [pts[i]!, pts[j]!, pts[k]!], p, pts[s]!, p * TRIANGLE_CLOSING_SHARE, n > 3 ? p * CLOSED_CIRCUIT_SHARE : 0];
         }

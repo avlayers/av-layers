@@ -4,6 +4,8 @@
 // 3. Contoured model cloud decks.
 // The climb dome lives in `windgram-climb.ts`; cloud layers and sky cover in `windgram-clouds.ts`.
 
+import { WEATHER_DISPLAY } from '@av/contracts/weather';
+import { ISA, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
 import { windFromComponents } from '@av/soaring';
 import {
   geometricWFromOmegaMps,
@@ -24,14 +26,17 @@ import { heightToY, yToHeight, type WindgramScale } from './windgram-vertical.ts
 import { hourX } from './windgram-time-axis.ts';
 
 /** Minimum resolved statically stable upward vertical velocity (m/s, ~120 / ~295 ft/min) contoured as model ascent aloft. */
-export const WAVE_ASCENT_MIN_MPS = 0.6;
+export const WAVE_ASCENT_MIN_MPS = WEATHER_DISPLAY.waveAscentMps;
 const WAVE_ASCENT_STRONG_MPS = 1.5;
 /** Minimum resolved statically stable downward vertical velocity magnitude (m/s) contoured as subsidence above the convective BL. */
-export const SUBSIDENCE_MIN_MPS = 0.35;
+export const SUBSIDENCE_MIN_MPS = WEATHER_DISPLAY.subsidenceMps;
 const SUBSIDENCE_STRONG_MPS = 0.7;
 /** Filter near-adiabatic convective chimneys (<= -2.45 °C/1kft) and light-wind (<12 kt) plumes on background ascent contours. */
 const WAVE_MIN_LAPSE_C_PER_1000FT = -2.45;
 const WAVE_MIN_WIND_KT = 12;
+const ABOVE_CONVECTION_M = 20;
+const MIN_TEMPERATURE_K = 50, MIN_PRESSURE_HPA = 10;
+const ISA_SEA_LEVEL_C = ISA.seaLevelK - THERMODYNAMIC_CONSTANTS.kelvinOffset;
 
 /**
  * Hydrostatic conversion from pressure vertical velocity ω (Pa/s, negative = ascent)
@@ -44,11 +49,11 @@ export function omegaToVerticalVelocityMps(
   altitudeM: number,
 ): number | null {
   if (omegaPaS === null || !Number.isFinite(omegaPaS)) return null;
-  const tempC = temperatureC !== null && Number.isFinite(temperatureC) ? temperatureC : 15 - 0.0065 * altitudeM;
-  if (!(tempC + 273.15 > 50)) return null;
-  const pHpa = pressureHpa !== null && Number.isFinite(pressureHpa) && pressureHpa > 10
+  const tempC = temperatureC !== null && Number.isFinite(temperatureC) ? temperatureC : ISA_SEA_LEVEL_C - ISA.lapseKPerM * altitudeM;
+  if (!(tempC + THERMODYNAMIC_CONSTANTS.kelvinOffset > MIN_TEMPERATURE_K)) return null;
+  const pHpa = pressureHpa !== null && Number.isFinite(pressureHpa) && pressureHpa > MIN_PRESSURE_HPA
     ? pressureHpa
-    : 1013.25 * Math.pow(Math.max(0.1, 1 - (0.0065 * clamp(altitudeM, 0, 11_000)) / 288.15), 5.25588);
+    : ISA.seaLevelHpa * Math.pow(1 - (ISA.lapseKPerM * clamp(altitudeM, 0, ISA.tropopauseM)) / ISA.seaLevelK, ISA.pressureExponent);
   const w = geometricWFromOmegaMps(omegaPaS, pHpa, tempC);
   return Number.isFinite(w) ? w : null;
 }
@@ -63,7 +68,7 @@ export function waveVelocityMps(
   lapseNodes: readonly FieldNode[],
 ): number {
   if (level.omegaPaS === null || !Number.isFinite(level.omegaPaS)) return NaN;
-  if (level.heightM <= thermalCeilingM + 20) return 0;
+  if (level.heightM <= thermalCeilingM + ABOVE_CONVECTION_M) return 0;
   const localLapse = lapseNodes.length ? sampleHeight(lapseNodes, level.heightM) : null;
   if (localLapse === null || !Number.isFinite(localLapse) || localLapse <= WAVE_MIN_LAPSE_C_PER_1000FT) return 0;
   const wind = windFromComponents(finiteScalar(level.uWindMps), finiteScalar(level.vWindMps));
@@ -82,7 +87,7 @@ function subsidenceVelocityMps(
 ): number {
   if (level.omegaPaS === null || !Number.isFinite(level.omegaPaS)) return NaN;
   if (level.omegaPaS <= 0) return 0;
-  if (level.heightM <= convectiveBlTopM + 20) return 0;
+  if (level.heightM <= convectiveBlTopM + ABOVE_CONVECTION_M) return 0;
   const localLapse = lapseNodes.length ? sampleHeight(lapseNodes, level.heightM) : null;
   if (localLapse === null || !Number.isFinite(localLapse) || localLapse <= WAVE_MIN_LAPSE_C_PER_1000FT) return 0;
   const w = omegaToVerticalVelocityMps(level.omegaPaS, level.temperatureC, level.pressureHpa, level.heightM);
@@ -269,7 +274,7 @@ export function buildInversionAndCloudDeckPaths(args: {
       gaps,
       altitudeM => ({ altitudeM, value: NaN }),
     );
-    const subMinAltitudeM = convectiveBlTopM + 20;
+    const subMinAltitudeM = convectiveBlTopM + ABOVE_CONVECTION_M;
     const rawSubNodes = levels.map(l => ({ altitudeM: l.heightM, value: subsidenceVelocityMps(l, convectiveBlTopM, lapseNodes) }));
     if (rawSubNodes.some(n => n.altitudeM > subMinAltitudeM) && !rawSubNodes.some(n => Math.abs(n.altitudeM - subMinAltitudeM) < 1e-3)) {
       rawSubNodes.push({ altitudeM: subMinAltitudeM, value: 0 });

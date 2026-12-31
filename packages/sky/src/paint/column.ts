@@ -2,6 +2,7 @@
  * The sounding: temperature and dew point by height at one hour. The temperature scale is skewed along the dry adiabat, so a thermal rises
  * straight up until its line crosses that of the temperature.
  */
+import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
 import { liftStep } from '@av/tokens';
 import { climbAt } from '../climb.ts';
 import { valleyOf, type Place } from '../hour.ts';
@@ -31,7 +32,8 @@ export interface Column {
 }
 
 /** Cooling of rising dry air, °C per km. */
-const DRY = 9.8;
+const DRY = THERMODYNAMIC_CONSTANTS.dryLapseRateKperM * 1000;
+const SOUNDING = { minStepM: 20, intervals: 90, minSamples: 3, marginC: 1.5, gapSteps: 1.5 } as const;
 interface Sample {
   readonly z: number;
   readonly temp: number;
@@ -56,19 +58,19 @@ function soundingOf(air: Air, frame: ColumnFrame): Sounding | null {
   const { hour } = air;
   const { lo, hi, x0, x1 } = frame;
   const foot = Math.max(lo, hour.ground);
-  const step = Math.max(20, (hi - foot) / 90);
+  const step = Math.max(SOUNDING.minStepM, (hi - foot) / SOUNDING.intervals);
   const samples: Sample[] = [];
   for (let z = foot; z <= hi; z += step) {
     const at = airAt(hour, z);
     if (at) samples.push({ z, temp: at.temp, dew: at.dew });
   }
-  if (samples.length < 3) return null;
+  if (samples.length < SOUNDING.minSamples) return null;
   const lean = (temp: number, z: number) => temp + (DRY * (z - foot)) / 1000;
   const temps = samples.map(({ temp, z }) => lean(temp, z));
   const dews = samples.flatMap(({ dew, z }) => (dew === null ? [] : [lean(dew, z)]));
   const coldest = Math.min(...temps);
-  const left = Math.max(Math.min(...dews, coldest), coldest - DRIEST) - 1.5;
-  const right = Math.max(...temps) + 1.5;
+  const left = Math.max(Math.min(...dews, coldest), coldest - DRIEST) - SOUNDING.marginC;
+  const right = Math.max(...temps) + SOUNDING.marginC;
   const x = (temp: number, z: number) => x0 + ((lean(temp, z) - left) / (right - left)) * (x1 - x0);
   return { air, frame, foot, step, samples, lean, x };
 }
@@ -176,19 +178,21 @@ function thermal({ air: { lift }, frame, foot }: Sounding, x: number | null): st
     bands + path('thermal', d, { fill: name }) + (lift.torn ? climbArrows(x, top + 23, base + 5, lift.climb, true) : '')
   );
 }
+/** V2 trigger heuristic (#1542). Search the dry adiabat through launch and suppress tiny or extreme warming requirements. */
+const TRIGGER = { aboveLaunchM: 250, stepM: 50, floorC: -99, minWarmingC: 0.3, maxWarmingC: 25 } as const;
 type Slope = Pick<Place, 'launch' | 'front'>;
 /** The temperature in the valley from which thermals rise well above launch. The ground of the model can be higher than the valley, or lower. */
 function triggerOf({ air, frame, foot, lean, x }: Sounding, place: Slope): Column['trigger'] {
   const { hour, lift } = air;
   const { launch } = place;
-  const goal = launch + 250;
+  const goal = launch + TRIGGER.aboveLaunchM;
   if (lift || launch <= foot || hour.temp === null || !airAt(hour, goal)) return null;
-  let need = -99;
-  for (let z = foot; z <= goal; z += 50) {
+  let need: number = TRIGGER.floorC;
+  for (let z = foot; z <= goal; z += TRIGGER.stepM) {
     const at = airAt(hour, z);
     if (at) need = Math.max(need, lean(at.temp, z));
   }
-  const isPossible = need > hour.temp + 0.3 && need < hour.temp + 25;
+  const isPossible = need > hour.temp + TRIGGER.minWarmingC && need < hour.temp + TRIGGER.maxWarmingC;
   if (!isPossible) return null;
   const inValley = need + (DRY * (foot - valleyOf(place))) / 1000;
   return { temp: inValley, at: [inside(frame, x(need, foot)), frame.y(foot)] };
@@ -202,7 +206,7 @@ function curve(name: string, { samples, step, frame, x }: Sounding, pick: (sampl
     const temp = pick(sample);
     const at = temp === null ? NaN : x(temp, sample.z);
     const isShown = at >= frame.x0 && at <= frame.x1;
-    if (!isShown || sample.z - last > step * 1.5) runs.push([]);
+    if (!isShown || sample.z - last > step * SOUNDING.gapSteps) runs.push([]);
     if (isShown) runs.at(-1)!.push([at, frame.y(sample.z)]);
     last = sample.z;
   }

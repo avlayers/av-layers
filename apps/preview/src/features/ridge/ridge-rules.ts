@@ -2,23 +2,14 @@
  * The Ridge Field's rules and hatch colours, shared by the painter (ridge-render.ts) and the key (ridge-key.ts).
  * See docs/research/ridge-lift.md#method.
  */
-export const TILE_PX = 512, LATTICE = 17;
-/** Straight-flight sink. */
-export const SINK_MPS = 1;
-/** Reference height AGL for Ridge upslope wind and speed limits. */
-export const RIDGE_WIND_AGL_M = 50;
-/** Ground with less local relief reads clear (owner decision 5; `RELIEF_MIN_M` in apps/batch/src/ridge/ridge.py). */
-export const RELIEF_MIN_M = 30;
-/** Area ruggedness attenuates lift. Only the local 50 m gradient can flag a cliff. */
-export const RIX_K = 1, CLIFF_SLOPE = 0.85;
-/** Average the last 50 m of a sustained windward face, up to one terrain cell. */
-export const FACE_AVERAGE_M = 50;
-/** Too strong: 50 m wind of 36 km/h, or 10 m gust of 44 km/h. */
-export const TOO_STRONG_MPS = 10, TOO_STRONG_GUST_MPS = 44 / 3.6;
-/** A face must rise or drop enough to clear canopy noise. Only a deeper descent casts a wake. */
-export const FACE_SLOPE = 0.18, LEE_MIN_MPS = 15 / 3.6, FACE_HEIGHT_M = 25, WAKE_DROP_M = 45;
-export const LEE_CARRY = 5, WAKE_MAX_M = 6_000, DESCENT_M = 2_000, LEE_MAX_M = WAKE_MAX_M + DESCENT_M;
+import { LEE_MIN_MPS } from '@av/soaring/ridge';
 
+export {
+  CLIFF_SLOPE, DESCENT_M, FACE_AVERAGE_M, FACE_HEIGHT_M, FACE_SLOPE, LEE_CARRY, LEE_MAX_M, LEE_MIN_MPS,
+  RELIEF_MIN_M, RIDGE_WIND_AGL_M, RIX_K, SINK_MPS, STABLE_MAX_MPS, TOO_STRONG_GUST_MPS, TOO_STRONG_MPS, WAKE_DROP_M, WAKE_MAX_M
+} from '@av/soaring/ridge';
+
+export const TILE_PX = 512, LATTICE = 17;
 /** Upwind sides to pad for the same terrain in the loader and the worker. */
 export function leeMargin(wind: { u: Float32Array; v: Float32Array }, margin: number) {
   let west = 0, east = 0, south = 0, north = 0;
@@ -31,11 +22,6 @@ export function leeMargin(wind: { u: Float32Array; v: Float32Array }, margin: nu
   return { west, east, south, north };
 }
 
-/**
- * Stable air hatches up to these 50 m winds, indexed by `STABLE_*` class (@av/contracts/wind-data, which the worker
- * leaves out for its zod): bulk Ri 0.05 at the lower edge of slight (0.5 K) and strong (1 K).
- */
-export const STABLE_MAX_MPS: readonly number[] = [-1, -1, 5.7, 8.1];
 /** Stable class where the hour's stability failed to load: ground with relief reads unknown, like a missing gust. */
 export const STABLE_LOST = 255;
 

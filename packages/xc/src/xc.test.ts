@@ -10,6 +10,7 @@ import {
   FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, MAX_SUGGESTED_ROUTE_M,
   resolveXcEstimateTime, routeEstimateResponseSchema, xcEstimateStart, type SuggestedXcRoute
 } from '@av/contracts/xc-route';
+import { waterRangeM } from './flight.ts';
 import { scoreRoute } from '@av/contracts/fai';
 import type { XcAirspaceIndex } from './airspace.ts';
 import { buildCandidateGraph, linkVertices } from './candidate-graph.ts';
@@ -200,6 +201,15 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const solved = solveXcGrid(lattice, XC_POLAR_PRESETS['pg-sport']);
     const center = 16 * 32 + 16;
     expect(solved.triangleM[center]!).toBeGreaterThan(40_000);
+  });
+
+  it('preserves low-speed headwind penetration and the water reserve for both XC solvers', () => {
+    expect(wingFromSpeedKmh(5).trimSpeedKmh).toBe(34.5);
+    expect(wingFromSpeedKmh(36)).toBe(XC_POLAR_PRESETS['pg-club']);
+    expect(wingFromSpeedKmh(90).trimSpeedKmh).toBe(85);
+    expect(waterRangeM(150, 10)).toBe(0);
+    expect(waterRangeM(1150, 10)).toBe(7000);
+    expect(waterRangeM(3000, 10)).toBe(15_000);
   });
 
   it('bounds closed triangles on narrow coastal strips so vertices cannot extend over uncovered ocean', () => {

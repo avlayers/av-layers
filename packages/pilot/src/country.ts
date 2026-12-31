@@ -2,6 +2,9 @@
 import type { AirAt } from './facts.ts';
 import type { Pos } from './geo.ts';
 
+/** Longest stretch represented by one weather sample on a route or glide. */
+export const WEATHER_STEP_M = 900;
+
 export interface Country {
   /** m above the sea; null if it is not known. */
   readonly groundAt: (at: Pos) => number | null;

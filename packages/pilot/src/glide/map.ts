@@ -20,7 +20,9 @@ import type { AreaWind } from './wind.ts';
 /** Cell size in world units, about 150 m in the Alps, and the number of cells to each side. The cells of a rough search are twice as large. */
 const CELL = 2;
 const SIDE = 86;
-const ROUGH_SIDE = 43;
+const ROUGH_SCALE = 2;
+/** Distance of each off-centre ridge sample along each axis, in cells. */
+const RIDGE_OFFSET = 0.35;
 /** If a glide leaves the grid, the search is repeated with larger cells, up to four times as far. */
 const MAX_SCALE = 4;
 /** Unknown ground counts as a wall. */
@@ -53,7 +55,7 @@ function groundAround(relief: Relief, [x, y]: Pos, side: number, cell: number): 
     () => {
       const n = side * 2 + 1;
       const z = new Float32Array(n * n);
-      const q = cell * 0.35;
+      const q = cell * RIDGE_OFFSET;
       if (relief.at(x, y) === null) return null;
       for (let j = 0, k = 0; j < n; j++)
         for (let i = 0; i < n; i++, k++) {
@@ -93,8 +95,8 @@ function windFrom(at: Pos, wind: AreaWind | null): WindAt {
 /** Null while the ground is not known. */
 export function glideMap(start: GlideStart): GlideMap | null {
   const { relief, at, isRough } = start;
-  const side = isRough ? ROUGH_SIDE : SIDE;
-  const small = isRough ? CELL * 2 : CELL;
+  const side = isRough ? SIDE / ROUGH_SCALE : SIDE;
+  const small = isRough ? CELL * ROUGH_SCALE : CELL;
   const setup = { ...start, wind: windFrom(at, start.wind) };
   let finer: GlideMap | null = null;
   for (let wide = 1; ; wide *= 2) {

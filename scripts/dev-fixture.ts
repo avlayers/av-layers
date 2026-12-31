@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
@@ -10,7 +11,7 @@ import { previewBuild } from './sample-preview.js';
 
 export async function generateOfflineFixture(out: string, now = Date.now(), frameHours?: readonly number[], base = OFFLINE_PRODUCT): Promise<string> {
   const product = frameHours ? { ...base, frameHours: [...frameHours] } : base;
-  const cycle = new Date(Math.floor(now / 3600000) * 3600000).toISOString();
+  const cycle = new Date(Math.floor(now / HOUR_MS) * HOUR_MS).toISOString();
   const mask: CoverageMask = denseFixtureMask(product, product.grid);
   const provider = syntheticProvider(product.grid, { id: 'synthetic-offline', provider: 'SYNTHETIC offline fixture; not weather data', cycle,
     intervalHours: product.intervalHours, edit(frame, hour) {

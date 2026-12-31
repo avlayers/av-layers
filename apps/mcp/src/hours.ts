@@ -1,20 +1,24 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { checkedHour, nativeCloud, pointCardValues, surfaceVisibilityM, SURFACE_VISIBILITY_BANDS_M, wholeStars, zoneClock, type PinnedBuild, type PointFrame, type siteDay } from '@av/client';
 import { ALL_GOOD, assessLaunchFit, CALM_MPS, FIT_CROSS, FIT_OFF, FIT_ON, GUST_CROSS_KMH, sectorLevel } from '@av/client/launch-fit';
 import type { Site } from '@av/client/sites';
 import { CLOUD_SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
-import { cloudBaseM } from '@av/contracts/units';
+import { KPH_PER_MPS, cloudBaseM } from '@av/contracts/units';
 
 /** Never assessed. `launch-fit` leaves the list where the launch's facing is known; `compare` assesses model agreement and run change. */
 export const NOT_ASSESSED = ['launch-fit', 'model-agreement', 'run-change', 'true-terrain', 'foehn', 'lee', 'wave', 'wind-shear-aloft', 'valley-wind', 'airspace'] as const;
+// #1569. Ground mismatch qualifies the wind reading independently of headroom in the window score.
+const MAX_WIND_HEIGHT_ERROR_M = 300;
+const WINDOW_RANK = { maxClearHours: 4, perClearHour: 0.5, penalty: 0.5 } as const;
+const XC_BRIDGE_HOURS = 2;
 export const windHeightUncertain = (groundM: number | null, heightM: number | undefined): boolean =>
-  groundM === null || heightM === undefined || Math.abs(groundM - heightM) > 300;
+  groundM === null || heightM === undefined || Math.abs(groundM - heightM) > MAX_WIND_HEIGHT_ERROR_M;
 /** Less lift than this above launch leaves little room to soar. */
 const LOW_LIFT_M = 300;
 /** Below this the app's visibility map marks the air as reduced. */
 const LOW_VISIBILITY_M = SURFACE_VISIBILITY_BANDS_M.reduced;
 /** Below this fog, or heavy rain or snow, hides the ground: such an hour never speaks for a window that has a clearer one. */
 const FOG_M = SURFACE_VISIBILITY_BANDS_M.veryLow;
-const HOUR_MS = 3_600_000;
 /** What "mellow" means here: under the limits students, tandem pilots and calm-air pilots often fly by. */
 export const MELLOW = { wind: 15, gust: 20, climb: 1.2 } as const;
 /** What ends a window or a run where the hourly data stops and the daylight goes on. */
@@ -73,7 +77,7 @@ export function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, 
     local_time: localTime(Date.parse(frame.validTime), timeZone),
     valid_utc: frame.validTime,
     // The hour the pilot is in stays current until it ends.
-    ...(Date.parse(frame.validTime) + 3_600_000 <= now ? { past: true } : {}),
+    ...(Date.parse(frame.validTime) + HOUR_MS <= now ? { past: true } : {}),
     ...(mapFrame ? {} : { outlook: true }),
     ...(dark ? { dark: true } : {}),
     checked: (!mapFrame || edge) && verdict === 'clear' ? 'unknown' as const : verdict,
@@ -187,7 +191,7 @@ export function judgeHour({ frame, aloft: given }: { readonly frame: PointFrame;
   const climbRead = thermal?.status === 'valid' || thermal?.status === 'no-usable-lift';
   /** No lift is a reading; a lift, or a cumulus base, that was not read is not. */
   const liftUnread = mapped && (!climbRead || !card.noLift && card.liftMslM === null || !!(thermal.support & CLOUD_SUPPORT_MASK) && baseM === null);
-  const kmh = (mps: number | null | undefined) => mps == null ? null : mps * 3.6;
+  const kmh = (mps: number | null | undefined) => mps == null ? null : mps * KPH_PER_MPS;
   // No climb is a reading only beside a lift that was read.
   const climb = card.climbMps ?? (climbRead && (card.noLift || card.liftMslM !== null) ? 0 : null);
   const readings = { wind: kmh(card.windMps), gust: kmh(card.gustMps), climb };
@@ -215,7 +219,7 @@ export function judgeHour({ frame, aloft: given }: { readonly frame: PointFrame;
     if (read === null) { unread(); continue; }
     if (limit.over(read)) over(limit.about, limit.own);
     // Where the launch stands clear of the model's ground, the wind 750 m up may be the launch's, and no gust is below the mean wind.
-    if (uncertain && (limit.about === 'wind' || limit.about === 'gust' && limit.own)) { if (!aloft) unread(); else if (limit.over(aloft.mps * 3.6)) { if (limit.own) out(`wind-aloft-over-your-${limit.about}`, 'limit'); else over('wind', false); } }
+    if (uncertain && (limit.about === 'wind' || limit.about === 'gust' && limit.own)) { if (!aloft) unread(); else if (limit.over(aloft.mps * KPH_PER_MPS)) { if (limit.own) out(`wind-aloft-over-your-${limit.about}`, 'limit'); else over('wind', false); } }
   }
   if (limits?.min_lift_above_launch_m !== undefined) {
     if (card.noLift) out('lift-under-your-minimum', 'limit');
@@ -274,9 +278,9 @@ function windowOf(hours: readonly JudgedHour[], before: JudgedHour | undefined, 
   const wind = most(facts.map(hour => hour.wind_10m.mps)), liftAboveM = most(hours.map(hour => hour.liftAboveM)), baseAboveM = least(hours.map(hour => hour.baseAboveM));
   const demerits = [best.crossing || hours.filter(hour => hour.crossing).length * 2 >= hours.length, uncertain, cautions.length > 0, advisories.length > 0, lowCloud, hours.some(lowVisibility), before?.hour.checked === 'warning' || after?.hour.checked === 'warning',
     // Only thermal soaring needs lift; the rest needs room under the cloud.
-    (soaring ? liftAboveM : baseAboveM) !== null && (soaring ? liftAboveM : baseAboveM)! < LOW_LIFT_M].filter(Boolean).length / 2;
+    (soaring ? liftAboveM : baseAboveM) !== null && (soaring ? liftAboveM : baseAboveM)! < LOW_LIFT_M].filter(Boolean).length * WINDOW_RANK.penalty;
   return {
-    score: (!soaring ? Math.min(seeing.length, 4) / 2 + (mellow ? 1 - (wind ?? 0) * 3.6 / mostWind : Math.max(0, 1 - unrest(best))) : mapped ? (stars[0]! + (stars[1] ?? 0)) / 2 : stars[0]!) - demerits,
+    score: (!soaring ? Math.min(seeing.length, WINDOW_RANK.maxClearHours) * WINDOW_RANK.perClearHour + (mellow ? 1 - (wind ?? 0) * KPH_PER_MPS / mostWind : Math.max(0, 1 - unrest(best))) : mapped ? (stars[0]! + (stars[1] ?? 0)) / 2 : stars[0]!) - demerits,
     ms: best.ms, validTime: best.validTime, hours: hours.length,
     shown: mapped ? {
       from: facts[0]!.local_time, to: facts.at(-1)!.local_time, hours: hours.length, best_hour: best.hour.local_time, stars: rated ? stars[0]! : null, launch_fit: best.launchFit, cross_hours: at(hour => hour.fromSide), gusty_hours: at(hour => hour.gusty),
@@ -300,7 +304,7 @@ function runsOf(hours: readonly JudgedHour[], hourly = true): (readonly [first: 
   for (let from = 0, to = 0; from < hours.length; from = to + 1) {
     to = from;
     if (hours[from]!.out !== null) continue;
-    while (hourly && hours[to + 1]?.out === null && hours[to + 1]!.ms - hours[to]!.ms <= 3_600_000) to++;
+    while (hourly && hours[to + 1]?.out === null && hours[to + 1]!.ms - hours[to]!.ms <= HOUR_MS) to++;
     runs.push([from, to]);
   }
   return runs;
@@ -319,7 +323,7 @@ function xcRun(hours: readonly JudgedHour[], from: number, until: number, cutMs:
   while (hours[to + 1] && hours[to + 1]!.ms - hours[to]!.ms <= HOUR_MS && ending(hours[to + 1]!) === undefined) to++;
   const run = hours.slice(from, to + 1), next = hours[to + 1], good: JudgedHour[] = [];
   let reach = hours[until]!.ms + HOUR_MS;
-  for (const hour of run) if ((hour.hour.stars ?? 0) > 1 && !foggy(hour) && hour.ms <= reach) { good.push(hour); reach = Math.max(reach, hour.ms + 2 * HOUR_MS); }
+  for (const hour of run) if ((hour.hour.stars ?? 0) > 1 && !foggy(hour) && hour.ms <= reach) { good.push(hour); reach = Math.max(reach, hour.ms + XC_BRIDGE_HOURS * HOUR_MS); }
   const climbs = (good.length ? good : run).flatMap(({ hour }) => hour.climb_mps ?? []).sort((a, b) => a - b), aloft = ({ hour }: JudgedHour) => hour.wind_750m_above_model_ground?.mps ?? -1;
   const windiest = run.reduce((a, b) => aloft(b) > aloft(a) ? b : a), spread = run.flatMap(({ hour }) => hour.cloud_regime === 'OD' ? hour.local_time ?? [] : []);
   return {

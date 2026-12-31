@@ -1,7 +1,6 @@
-import { SAMPLE_BLOCK_SIZE } from './format.js';
+import { SAMPLE_BLOCK_SIZE, SAMPLE_BLOCK_MASK_BYTES as MASK_BYTES } from './format.js';
 
 const BLOCK_SIZE = SAMPLE_BLOCK_SIZE;
-const MASK_BYTES = BLOCK_SIZE * BLOCK_SIZE / 8;
 const HEADER_BYTES = 60;
 const BLOCK_BYTES = 8 + 2 * MASK_BYTES;
 const MAX_BYTES = 256 * 1024 * 1024;

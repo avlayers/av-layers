@@ -1,3 +1,4 @@
+import { DAY_MS } from '@av/contracts/time';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { routePath } from 'hono/route';
 import { latestPath } from '@av/contracts/paths';
@@ -558,7 +559,7 @@ app.get('/v1/palettes/:asset', async c => {
     asset = { bytes, etag: await sha256Hex(bytes) };
     paletteAssets.set(key, asset);
   }
-  const expiry = new Date(Date.now() + 86400000).toISOString();
+  const expiry = new Date(Date.now() + DAY_MS).toISOString();
   return response(asset.bytes, format === 'json' ? 'application/json; charset=utf-8' : 'image/svg+xml', expiry, asset.etag, false);
 });
 

@@ -1,18 +1,23 @@
+import { HOUR_MS } from './time.js';
 /** Shared storage and wire-format limits consumed by producers and readers. */
 export const CELL_BYTES = 5;
 export const PROFILE_PACK_FORMAT = 'native-column-profile-v1';
 export const PROFILE_HEADER_BYTES = 8;
 export const PROFILE_LEVEL_BYTES = 14;
 export const MAX_PROFILE_LEVELS = 256;
+export const PROFILE_PRESSURE_UNITS_PER_HPA = 10;
+export const PROFILE_TEMPERATURE_UNITS_PER_C = 100;
+export const PROFILE_WIND_UNITS_PER_MPS = 100;
 export const PROFILE_OMEGA_UNITS_PER_PA_S = 10;
 export const MAX_PACK_CHANNELS = 8192;
 export const SAMPLE_BLOCK_SIZE = 16;
+export const SAMPLE_BLOCK_MASK_BYTES = SAMPLE_BLOCK_SIZE ** 2 / 8;
 export const MAX_SAMPLE_VALUES = 256;
 export const MAX_FORECAST_SHARDS = 256;
 export const MAX_SAMPLE_RANGE_BYTES = 256 * 1024;
 export const RETENTION_DAYS = 2;
 /** A displaced run may still be arriving on another tab. Cover seven days plus the held hour. */
-export const WITHDRAWAL_TTL_MS = 169 * 3_600_000;
+export const WITHDRAWAL_TTL_MS = 169 * HOUR_MS;
 export const MAX_RETAINED_BUILDS = 256;
 export const MODEL_ID_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
 export const BUILD_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;

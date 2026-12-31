@@ -1,7 +1,7 @@
 /** The warnings of the forecast: thunderstorms and showers nearby, gusts and strong wind above. A single column of air does not show them. */
 import { assessHour, type CautionId, type HazardId, type HourAssessment, type PinnedBuild } from '@av/client';
 import type { Hour, Risks } from '@av/sky';
-import { STAR_GUST_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring';
+import { MAX_STARS, STAR_GUST_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
 import type { Pair } from './frames.ts';
 
 /** Greatest star rating of a day whose storm energy is the limit. */
@@ -51,7 +51,7 @@ function risksOf(assessment: HourAssessment): Risks | null {
     factor !== null && factor !== 'hazard-data-missing' && hazardInputs !== 'missing' && !boundaryIncomplete;
   return {
     storm: levelOf('storm') || (isComplete ? 0 : null),
-    grows: advisories.includes('unstable') || (advisories.includes('storm-risk') && (stars ?? 5) <= LIMITED),
+    grows: advisories.includes('unstable') || (advisories.includes('storm-risk') && (stars ?? MAX_STARS) <= LIMITED),
     showers: levelOf('showers'),
     gust: levelOf('gust'),
     wind: levelOf('wind') || (missing.includes('wind-profile') ? null : 0),

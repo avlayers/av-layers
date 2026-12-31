@@ -158,7 +158,9 @@ export function searchSites(sites: readonly Site[], places: readonly Site[], que
 
 /** The `limit` launches of `sites` nearest `near` within `withinM` that pass `keep`. */
 export function nearestSites(sites: readonly Site[], near: GeoPoint, limit: number, withinM = 100_000, keep: (site: Site) => boolean = () => true): SiteHit[] {
-  const reach = withinM / 111_000, wide = reach / Math.max(0.05, Math.cos(near.lat * RAD));
+  // Round down for the coarse candidate box. The distance check trims the excess.
+  const searchMetresPerDegree = 111_000;
+  const reach = withinM / searchMetresPerDegree, wide = reach / Math.max(0.05, Math.cos(near.lat * RAD));
   return sites.filter(site => Math.abs(site.lat - near.lat) <= reach && (Math.abs(site.lon - near.lon) <= wide || Math.abs(site.lon - near.lon) >= 360 - wide) && keep(site))
     .map(site => siteHit(site, near)).filter(item => item.distanceM <= withinM).sort(nearestFirst).slice(0, limit);
 }

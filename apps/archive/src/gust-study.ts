@@ -1,16 +1,15 @@
+import { DAY_MS, HOUR_MS } from '@av/contracts/time';
+import { KPH_PER_MPS } from '@av/contracts/units';
 import { gustWindowExcessKmh } from '@av/soaring';
 import { STAR_GUST_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
 import * as z from 'zod';
 
-const KMH_PER_MPS = 3.6;
-const DAY_MS = 86_400_000;
-const HOUR_MS = 3_600_000;
 const DEFAULT_EMBARGO_HOURS = 24;
 /** Convective velocity scale weight matching `av-wrf/src/av_wrf/core/thermo.py:194-197`. */
 const CONVECTIVE_EDDY_FACTOR = (0.5 * 0.40) / 12;
 
 const [[STAR_GUST_TAPER_START_KMH], , [STAR_GUST_TAPER_OFF_KMH]] = STAR_GUST_ANCHORS;
-const DEFAULT_TAIL_THRESHOLD_MPS = STAR_GUST_TAPER_OFF_KMH / KMH_PER_MPS; // 10 m/s = 36 km/h
+const DEFAULT_TAIL_THRESHOLD_MPS = STAR_GUST_TAPER_OFF_KMH / KPH_PER_MPS; // 10 m/s = 36 km/h
 
 /** @internal */
 export const BASELINE_IFS_GUST_COEFF = 7.71;
@@ -132,8 +131,8 @@ export function evaluateStarGustCap(
   wStarMps = 0,
   gustWindowH = 0
 ): { effectiveGustKmh: number; taper: number; starCap: number } {
-  const gustKmh = rawGustMps * KMH_PER_MPS;
-  const windKmh = wind10mMps * KMH_PER_MPS;
+  const gustKmh = rawGustMps * KPH_PER_MPS;
+  const windKmh = wind10mMps * KPH_PER_MPS;
   const excess = gustWindowExcessKmh(gustWindowH);
   const convective = Math.min(
     STAR_RATING_PARAMETERS.convectiveGustKmhPerMps * Math.max(0, wStarMps),
@@ -221,8 +220,8 @@ function summarizeSamples(
     sumStarCapBias += capDiff;
     sumStarCapAbsErr += Math.abs(capDiff);
 
-    const predKmh = predMps * KMH_PER_MPS;
-    const obsKmh = s.observedGustMps * KMH_PER_MPS;
+    const predKmh = predMps * KPH_PER_MPS;
+    const obsKmh = s.observedGustMps * KPH_PER_MPS;
     if (predKmh >= STAR_GUST_TAPER_START_KMH && predKmh < STAR_GUST_TAPER_OFF_KMH) {
       taperZoneCount++;
     }

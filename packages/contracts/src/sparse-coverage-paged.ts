@@ -1,16 +1,15 @@
 import * as z from './zod.ts';
 import { encodeBoundedJson, parseBoundedJson, ResourceLimitError } from './json.js';
-import { PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE } from './format.js';
+import { PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, SAMPLE_BLOCK_MASK_BYTES as MASK_BYTES } from './format.js';
 export { PAGED_SPARSE_ROOT_LIMIT } from './format.js';
 import { sha256Hex } from './reader-digest.js';
 import type { SparseCoverage } from './sparse-coverage.js';
 
 /** Stored blocks in one paged directory page. 512 × 72 B is about 37 KiB. */
 export const PAGED_SPARSE_PAGE_BLOCKS = 512;
-export const PAGED_SPARSE_BLOCK_BYTES = 72;
+export const PAGED_SPARSE_BLOCK_BYTES = 8 + 2 * MASK_BYTES;
 const PAGED_ROOT_TOKENS = 262_144;
 const PAGED_ROOT_ENTRIES = 16_384;
-const MASK_BYTES = 32;
 
 const digest = z.string().check(z.regex(/^[a-f0-9]{64}$/));
 const pageSchema = z.strictObject({

@@ -5,13 +5,13 @@
  * separable grid ephemeris tables for fast daylight-only forecast derivation.
  */
 
-import { DEFAULT_HORIZON_DEG } from './parameters.js';
+import {
+  DEFAULT_HORIZON_DEG, HORIZON_SEARCH, MIN_AZIMUTH_SIN_ZENITH, MINUTE_MS,
+  MINUTES_PER_DAY, MINUTES_PER_DEGREE, SOLAR_ORBIT as ORBIT
+} from './parameters.js';
+import { DEG_TO_RAD, RAD_TO_DEG, clamp, mod, solarHourAngleDeg, solarLatitudeRad } from './geometry.js';
 
-import { DEG_TO_RAD, RAD_TO_DEG, clamp, mod } from './geometry.js';
-const DAY_MS = 86_400_000;
-const MINUTE_MS = 60_000;
-const J1970 = 2_440_587.5;
-const J2000 = 2_451_545.0;
+const DAY_MS = MINUTES_PER_DAY * MINUTE_MS;
 
 interface SolarEphemeris {
   readonly declinationDeg: number;
@@ -32,9 +32,12 @@ interface SolarPosition {
   readonly isDaylight: boolean;
 }
 
-const toJulianDay = (ms: number): number => ms / DAY_MS + J1970;
+const toJulianDay = (ms: number): number => ms / DAY_MS + ORBIT.unixEpochJulianDay;
 
-const toJulianCentury = (ms: number): number => (toJulianDay(ms) - J2000) / 36_525;
+const toJulianCentury = (ms: number): number => (toJulianDay(ms) - ORBIT.j2000JulianDay) / ORBIT.daysPerCentury;
+
+const quadratic = (t: number, terms: readonly [number, number, number]) =>
+  terms[0] + t * (terms[1] + terms[2] * t);
 
 /**
  * Computes time-dependent solar ephemeris terms for a UTC timestamp in milliseconds.
@@ -52,23 +55,23 @@ export const solarEphemeris = (ms: number): SolarEphemeris => {
   }
   const T = toJulianCentury(ms);
 
-  const geomMeanLongDeg = mod(280.46646 + T * (36_000.76983 + 0.0003032 * T), 360);
-  const geomMeanAnomDeg = 357.52911 + T * (35_999.05029 - 0.0001537 * T);
-  const eccentEarthOrbit = 0.016708634 - T * (0.000042037 + 0.0000001267 * T);
+  const geomMeanLongDeg = mod(quadratic(T, ORBIT.meanLongitudeDeg), 360);
+  const geomMeanAnomDeg = quadratic(T, ORBIT.meanAnomalyDeg);
+  const eccentEarthOrbit = quadratic(T, ORBIT.eccentricity);
 
   const mRad = geomMeanAnomDeg * DEG_TO_RAD;
   const sunEqOfCtr =
-    Math.sin(mRad) * (1.914602 - T * (0.004817 + 0.000014 * T)) +
-    Math.sin(2 * mRad) * (0.019993 - 0.000101 * T) +
-    Math.sin(3 * mRad) * 0.000289;
+    Math.sin(mRad) * quadratic(T, ORBIT.centreFirstHarmonicDeg) +
+    Math.sin(2 * mRad) * (ORBIT.centreSecondHarmonicDeg - ORBIT.centreSecondDriftDeg * T) +
+    Math.sin(3 * mRad) * ORBIT.centreThirdHarmonicDeg;
 
   const sunTrueLongDeg = geomMeanLongDeg + sunEqOfCtr;
-  const omegaRad = (125.04 - 1934.136 * T) * DEG_TO_RAD;
-  const sunAppLongDeg = sunTrueLongDeg - 0.00569 - 0.00478 * Math.sin(omegaRad);
+  const omegaRad = (ORBIT.nodeLongitudeDeg - ORBIT.nodeDriftDeg * T) * DEG_TO_RAD;
+  const sunAppLongDeg = sunTrueLongDeg - ORBIT.aberrationDeg - ORBIT.longitudeCorrectionDeg * Math.sin(omegaRad);
 
-  const meanObliqDeg =
-    23 + (26 + (21.448 - T * (46.815 + T * (0.00059 - T * 0.001813))) / 60) / 60;
-  const obliqCorrDeg = meanObliqDeg + 0.00256 * Math.cos(omegaRad);
+  const obliqSeconds = ORBIT.obliquitySeconds - T * quadratic(T, ORBIT.obliquityDriftSeconds);
+  const meanObliqDeg = ORBIT.obliquityDeg + (ORBIT.obliquityMinutes + obliqSeconds / 60) / 60;
+  const obliqCorrDeg = meanObliqDeg + ORBIT.obliquityCorrectionDeg * Math.cos(omegaRad);
 
   const obliqRad = obliqCorrDeg * DEG_TO_RAD;
   const appLongRad = sunAppLongDeg * DEG_TO_RAD;
@@ -79,7 +82,7 @@ export const solarEphemeris = (ms: number): SolarEphemeris => {
   const y = Math.tan(obliqRad / 2) ** 2;
   const l0Rad = geomMeanLongDeg * DEG_TO_RAD;
   const equationOfTimeMin =
-    4 *
+    MINUTES_PER_DEGREE *
     RAD_TO_DEG *
     (y * Math.sin(2 * l0Rad) -
       2 * eccentEarthOrbit * Math.sin(mRad) +
@@ -89,7 +92,7 @@ export const solarEphemeris = (ms: number): SolarEphemeris => {
 
   const trueAnomRad = (geomMeanAnomDeg + sunEqOfCtr) * DEG_TO_RAD;
   const radiusVectorAu =
-    (1.000001018 * (1 - eccentEarthOrbit * eccentEarthOrbit)) /
+    (ORBIT.radiusScaleAu * (1 - eccentEarthOrbit * eccentEarthOrbit)) /
     (1 + eccentEarthOrbit * Math.cos(trueAnomRad));
 
   return {
@@ -98,7 +101,7 @@ export const solarEphemeris = (ms: number): SolarEphemeris => {
     cosDeclination,
     equationOfTimeMin,
     distanceFactor: 1 / (radiusVectorAu * radiusVectorAu),
-    utcMinutes: mod(ms / MINUTE_MS, 1440)
+    utcMinutes: mod(ms / MINUTE_MS, MINUTES_PER_DAY)
   };
 };
 
@@ -124,14 +127,10 @@ export const solarPosition = (
       isDaylight: false
     };
   }
-  const latRad = clamp(latDeg, -89.999, 89.999) * DEG_TO_RAD;
+  const latRad = solarLatitudeRad(latDeg);
   const ephemeris = solarEphemeris(ms);
 
-  const trueSolarTimeMin = mod(
-    ephemeris.utcMinutes + ephemeris.equationOfTimeMin + 4 * lonDeg,
-    1440
-  );
-  const hourAngleDeg = trueSolarTimeMin / 4 - 180;
+  const hourAngleDeg = solarHourAngleDeg(ephemeris.utcMinutes + ephemeris.equationOfTimeMin, lonDeg);
   const hourAngleRad = hourAngleDeg * DEG_TO_RAD;
 
   const sinLat = Math.sin(latRad);
@@ -148,7 +147,7 @@ export const solarPosition = (
 
   const sinZenith = Math.sin(zenithRad);
   let azimuthDeg = 180;
-  if (sinZenith > 1e-7) {
+  if (sinZenith > MIN_AZIMUTH_SIN_ZENITH) {
     const cosAzimuth = clamp(
       (sinLat * cosZenith - ephemeris.sinDeclination) / (cosLat * sinZenith),
       -1,
@@ -180,7 +179,7 @@ export function sunriseSunsetInRange(
 ): { sunrise: number; sunset: number } | null {
   if (
     ![startMs, endMs, latDeg, lonDeg].every(Number.isFinite) ||
-    endMs <= startMs || endMs - startMs > 26 * 60 * MINUTE_MS ||
+    endMs <= startMs || endMs - startMs > HORIZON_SEARCH.maxRangeMs ||
     Math.abs(latDeg) > 90 ||
     !Number.isFinite(new Date(startMs).getTime()) ||
     !Number.isFinite(new Date(endMs).getTime())
@@ -190,14 +189,14 @@ export function sunriseSunsetInRange(
   const above = (ms: number) => solarPosition(latDeg, lonDeg, ms).isDaylight;
   const elevation = (ms: number) => solarPosition(latDeg, lonDeg, ms).elevationDeg;
   const refine = (a: number, b: number, rising: boolean) => {
-    while (b - a > 1000) {
+    while (b - a > HORIZON_SEARCH.crossingToleranceMs) {
       const mid = (a + b) / 2;
       if (above(mid) === rising) b = mid;
       else a = mid;
     }
     return Math.round((a + b) / 2);
   };
-  const step = 10 * 60_000;
+  const step = HORIZON_SEARCH.stepMs;
   const sample = (time: number) => {
     const { elevationDeg, isDaylight } = solarPosition(latDeg, lonDeg, time);
     return { time, elevation: elevationDeg, isDaylight };
@@ -212,7 +211,7 @@ export function sunriseSunsetInRange(
     const minimum = current.elevation <= previous.elevation && current.elevation < next.elevation;
     if (!maximum && !minimum) continue;
     let a = previous.time, b = next.time;
-    while (b - a > 100) {
+    while (b - a > HORIZON_SEARCH.extremumToleranceMs) {
       const left = a + (b - a) / 3, right = b - (b - a) / 3;
       if ((elevation(left) < elevation(right)) === maximum) a = left;
       else b = right;

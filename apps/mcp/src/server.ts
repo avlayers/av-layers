@@ -1,7 +1,9 @@
+import { MIN_LAUNCH_ALT_M, MAX_LAUNCH_ALT_M } from '@av/contracts/route-limits';
+import { MIN_SOLVER_SPEED_KMH, MAX_SOLVER_SPEED_KMH } from '@av/contracts/xc-polars';
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { ApiError, isGoneRun } from '@av/client';
-import { MAX_TURNPOINTS } from '@av/client/route/model';
+import { MIN_SPEED_KMH, MAX_SPEED_KMH, MAX_TURNPOINTS } from '@av/client/route/model';
 import { XC_POLARS } from '@av/contracts/layers';
 import { XC_QUERY_MODES } from '@av/contracts/xc-route';
 import { MODEL_IDS } from '@av/contracts/models';
@@ -261,7 +263,7 @@ export function createServer(deps: ToolDeps): McpServer {
       from_local_hour: HOUR.optional().describe('First local hour of the day, 0-23; default the sunrise hour'),
       to_local_hour: HOUR.optional().describe('Last local hour of the day, 0-23; default the sunset hour'),
       heights_agl_m: z.array(z.number().min(50).max(6000)).min(1).max(6).optional().describe('Up to 6 heights above the model\'s ground (not the launch) for wind and temperature; default 500, 1000, 1500, 2000'),
-      launch_msl_m: z.number().min(-500).max(9000).optional().describe('Real elevation above sea level of a launch, summit or camp: adds its free-air wind and temperature'),
+      launch_msl_m: z.number().min(MIN_LAUNCH_ALT_M).max(MAX_LAUNCH_ALT_M).optional().describe('Real elevation above sea level of a launch, summit or camp: adds its free-air wind and temperature'),
       shear_agl_m: z.tuple([z.number().min(10).max(3000), z.number().min(10).max(3000)]).refine(([low, high]) => low < high, 'low below high')
         .optional().describe('[low, high] above the model\'s ground for wind shear; 10 is the model\'s 10 m wind'),
       levels: z.boolean().optional().describe('true returns the raw levels; with time only'),
@@ -285,7 +287,7 @@ export function createServer(deps: ToolDeps): McpServer {
   };
   const launch = { ...forecast, lat: LAT, lon: LON, date: DATE.optional(), wing: z.enum(XC_POLARS).optional().describe('Wing preset, default pg-sport') };
   const pace = {
-    speed_kmh: z.number().min(5).max(80).optional().describe('Average XC pace including climbs, km/h'),
+    speed_kmh: z.number().min(MIN_SPEED_KMH).max(MAX_SPEED_KMH).optional().describe('Average XC pace including climbs, km/h'),
     speed_basis: z.enum(['still_air', 'ground']).optional().describe('still_air applies forecast wind. ground uses the supplied ground average')
   };
   const paired = (p: { speed_kmh?: number; speed_basis?: string }) => (p.speed_kmh === undefined) === (p.speed_basis === undefined);
@@ -307,7 +309,7 @@ export function createServer(deps: ToolDeps): McpServer {
     inputSchema: strictArgs({ ...launch, mode: z.enum(XC_QUERY_MODES).optional().describe('auto ranks available shapes. oar means out and return'),
       date: DATE.optional().describe('Solar day at launch, beginning at 03:00 solar time'),
       include_controlled: z.boolean().optional().describe('Only on explicit pilot request. Allow controlled airspace and flag every proposal to check clearance.'),
-      launch_altitude_msl_m: ALTITUDE.optional(), solver_speed_kmh: z.number().int().min(5).max(85).optional().describe('Solver input instead of a preset. Speeds below 36 map to a wing trim near 35 km/h. Use route for exact pace')
+      launch_altitude_msl_m: ALTITUDE.optional(), solver_speed_kmh: z.number().int().min(MIN_SOLVER_SPEED_KMH).max(MAX_SOLVER_SPEED_KMH).optional().describe('Solver input instead of a preset. Speeds below 36 map to a wing trim near 35 km/h. Use route for exact pace')
     }).refine(pinned, PINNED).refine(a => !(a.start && a.date), 'Give start or date')
       .refine(a => !(a.solver_speed_kmh && a.wing), 'Choose one wing or custom speed'),
     outputSchema: output, annotations: READ_ONLY

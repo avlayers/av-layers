@@ -1,5 +1,6 @@
 /** Flies along the corners of a path in short steps, measures it, and finds what is in the way. */
 import { minBy } from '@av/sky/math';
+import { GROUND_CELL } from '../relief.ts';
 import { CLEARANCE, clearanceAfter, isLeaving, LAUNCH_BELOW, loss, STILL_AIR, type GlideSetup } from './search.ts';
 
 /** Metres east and north of the start. */
@@ -13,16 +14,15 @@ interface Stride {
   readonly dy: number;
   readonly length: number;
 }
-/** The longest step, and the shortest leg that counts, m. */
-const STRIDE = 80;
-const MIN = 1;
+/** Sample terrain at most one ground cell apart. Ignore sub-metre legs. */
+const MIN_LEG_M = 1;
 function stridesOf(path: readonly Corner[]): readonly Stride[] {
   return path.slice(1).flatMap(([toEast, toNorth], i) => {
     const [east, north] = path[i];
     const [e, n] = [toEast - east, toNorth - north];
     const leg = Math.hypot(e, n);
-    if (leg < MIN) return [];
-    const count = Math.ceil(leg / STRIDE);
+    if (leg < MIN_LEG_M) return [];
+    const count = Math.ceil(leg / GROUND_CELL);
     const way = { dx: e / leg, dy: n / leg, length: leg / count };
     return Array.from({ length: count }, (_, k): Stride => {
       const share = (k + 1) / count;
@@ -98,6 +98,9 @@ interface Flown extends Obstacles {
 /** The wind on a step is read at least this far above the ground, and this far below the wing, m. */
 const OVER_GROUND = 60;
 const BELOW_WING = 40;
+/** With almost no usable height, report an unbounded requirement. Bound the measured ratio for short glides. */
+const REQUIRED_DROP_M = 5;
+const MIN_MEASURED_LOSS_M = 1;
 /** Flies along straight legs over ground with this `height`, and measures the path. `isFound`: the path is a result of the search. */
 export function fly(
   path: readonly Corner[],
@@ -143,8 +146,8 @@ export function fly(
     arrivalHeight: stoppedAt === null ? end.z - end.ground : -Infinity,
     metres: m,
     minutes,
-    neededRatio: drop > 5 ? m / drop : Infinity,
-    wingRatio: stoppedAt === null ? m / Math.max(1, alt - end.z) : 0,
+    neededRatio: drop > REQUIRED_DROP_M ? m / drop : Infinity,
+    wingRatio: stoppedAt === null ? m / Math.max(MIN_MEASURED_LOSS_M, alt - end.z) : 0,
     tailwind: m ? tailwindSum / m : 0,
     hasWind
   };

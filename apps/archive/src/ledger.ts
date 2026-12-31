@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import {
   activationConfirmationKey, activationConfirmationSchema, encodeBoundedJson, MAX_POINTER_ACTIVATIONS, MAX_POINTER_BYTES,
   modelIdSchema, parseBoundedJson, pointerActivationSchema, storedModelPointerSchema,
@@ -11,7 +12,7 @@ import { putImmutableVerified, type ArchiveReadStore, type ArchiveWriteStore } f
 const SEGMENT_LIMIT = 256 * 1024;
 const CONFIRMATION_LIMIT = 8 * 1024;
 export const expiresSoon = (expiresAt: string | undefined, now: number): boolean =>
-  !!expiresAt && Date.parse(expiresAt) - now < 12 * 3_600_000;
+  !!expiresAt && Date.parse(expiresAt) - now < 12 * HOUR_MS;
 
 export const ledgerSegmentSchema = z.strictObject({
   version: z.literal(1),

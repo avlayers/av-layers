@@ -15,7 +15,7 @@ import { fetchXcTile, XcTileCapacityError } from '@av/client/xc';
 import { sampleXc, xcDaySpanKey, xcTileBytes } from '@av/client/xc-sample';
 import { normalizeLon } from '@av/contracts/geometry';
 import { XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM } from '@av/contracts/xc-file';
-import { latLon, WORLD, type Box, type LatLon } from '@av/pilot';
+import { UNITS_PER_DEGREE, latLon, WORLD, type Box, type LatLon } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { clamp } from '@av/sky/math';
 import type { Clock } from '../../clock.ts';
@@ -60,7 +60,7 @@ function visibleDetailAddrs(
   [x0, y0, x1, y1]: Box,
   available: ReadonlySet<number>
 ): readonly [addr: number, distanceSquared: number][] {
-  if (!available.size || Math.min(x1 - x0, y1 - y0) / 1024 > DETAIL_MAX_SPAN_DEG) return [];
+  if (!available.size || Math.min(x1 - x0, y1 - y0) / UNITS_PER_DEGREE > DETAIL_MAX_SPAN_DEG) return [];
   const mx = (x0 + x1) * 0.5;
   const my = (y0 + y1) * 0.5;
   const ty0 = rowAt(y0);
@@ -152,7 +152,9 @@ export async function withXcRoom<T>(
 
 function tileFieldKey(buildId: string, { details, approximate, options, frameId, ms }: FieldSpec, box: Box): string {
   const timeKey =
-    options.window === 'day' ? xcDaySpanKey(box[0] / 1024 - 180, box[2] / 1024 - 180, ms) : `h:${frameId}`;
+    options.window === 'day'
+      ? xcDaySpanKey(box[0] / UNITS_PER_DEGREE - 180, box[2] / UNITS_PER_DEGREE - 180, ms)
+      : `h:${frameId}`;
   return [buildId, [...details.keys()].sort(), approximate, options.shape, options.window, options.polar, timeKey].join(
     '|'
   );

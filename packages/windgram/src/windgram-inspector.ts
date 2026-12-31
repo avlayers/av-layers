@@ -1,5 +1,7 @@
 // Physical readings at an hour and height, with published diagnostic context.
 
+import { HOUR_MS } from '@av/contracts/time';
+import { SHEARED_LIFT } from '@av/soaring/parameters';
 import { windFromComponents } from '@av/soaring';
 import { omegaToVerticalVelocityMps } from './windgram-atmosphere.ts';
 import {
@@ -74,7 +76,7 @@ function detectSurfaceWindShift(
   if (index <= 0) return null;
   const cur = sourceHours[index], prev = sourceHours[index - 1];
   if (!cur || !prev) return null;
-  const dtHours = (Date.parse(cur.validAt) - Date.parse(prev.validAt)) / 3_600_000;
+  const dtHours = (Date.parse(cur.validAt) - Date.parse(prev.validAt)) / HOUR_MS;
   if (!(dtHours > 0 && dtHours <= 1.5)) return null;
   const w1 = surfaceWindVector(cur.surface), w0 = surfaceWindVector(prev.surface);
   if (!w1 || !w0) return null;
@@ -95,7 +97,7 @@ function hasWarmLayerAboveSubfreezing(
 ): boolean {
   const nodes = sample?.temperatureC;
   if (!nodes?.length) return false;
-  const activePrecip = precipMmHr !== null && Number.isFinite(precipMmHr) && precipMmHr > 0.04;
+  const activePrecip = precipMmHr !== null && Number.isFinite(precipMmHr) && precipMmHr > SHEARED_LIFT.maximumRainMmPerHour;
   const rhNodes = sample?.cloudHumidityPercent ?? sample?.relativeHumidityPercent;
   let lowestSubfreezingM: number | null = null;
   for (let i = 0; i < nodes.length; i++) {
