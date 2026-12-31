@@ -2,6 +2,7 @@
 import { vi } from 'vitest';
 import { WindDataCache, type ApiClient, type FieldMosaic, type LiftMosaic } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
+import type { Grid } from '@av/contracts/geometry';
 import { LAYERS, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { publishedReduction } from '@av/contracts/sample-reduction';
 import { encodeLift } from '@av/contracts/wind-data';
@@ -29,11 +30,15 @@ const SURFACES = [
   { kind: 'native', grid: GRID },
   { kind: 'fine', grid: GRID }
 ];
-/** A layer whose value at each cell is `valueAt(lat, lon)`, stored in tenths. */
-export function varying(valueAt: (lat: number, lon: number) => number): FieldMosaic {
-  const { width, height, lat0, lon0, dx, dy } = GRID;
+type LatLonGrid = Readonly<Record<'width' | 'height' | 'lat0' | 'lon0' | 'dx' | 'dy', number>>;
+/** A layer on `grid` whose value at each cell is `valueAt(lat, lon)`, stored in tenths. */
+export function varying(valueAt: (lat: number, lon: number) => number, grid: LatLonGrid = GRID): FieldMosaic {
+  const { width, height, lat0, lon0, dx, dy } = grid;
   return {
     ...evenly(0),
+    width,
+    height,
+    flags: new Uint8Array(width * height).fill(STATUS_VALID),
     scale: 10,
     values: Uint16Array.from({ length: width * height }, (_, i) =>
       Math.round(valueAt(lat0 + dy * Math.floor(i / width), lon0 + dx * (i % width)) * 10)
@@ -62,6 +67,8 @@ type Height = number | 'surface' | 'lift';
 interface Air {
   /** The wind by height and its reference: null below the ground, undefined without a value. */
   readonly wind?: (height: Height, datum: string) => Wind | null | undefined;
+  /** The grid of the tiles of `layers`, if not the Alps. */
+  readonly grid?: Grid;
   /** Layers of the run and their tiles: an error is the response of the server, null a run that has no tiles of the layer. */
   readonly layers?: Readonly<Record<string, FieldMosaic | Error | null>>;
   readonly lift?: LiftMosaic | null;
@@ -167,7 +174,7 @@ export function mapSourceWith(air: Air) {
       const served = layers[layer];
       if (served instanceof Error) throw served;
       const reduction = publishedReduction(layer, LAYERS[layer]);
-      return served ? { mosaic: take(served, hold), grid: GRID, reduction } : null;
+      return served ? { mosaic: take(served, hold), grid: air.grid ?? GRID, reduction } : null;
     }
   };
   return { maps: own, requests, held, loadHeight };

@@ -1,6 +1,6 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { IsobarThemeTokens } from '../../themes/theme';
-import { buildIsobarGeoJson, ISOBAR_STEP_HPA, ISOBAR_SYNOPTIC_STEP_HPA, ISOBAR_SYNOPTIC_ZOOM, type IsobarGeoJson } from './isobars';
+import { buildIsobarGeoJson, isobarsFar, isobarSteps, type IsobarGeoJson } from './isobars';
 import { isobarLabelBeforeId, removeStyle, weatherContourBeforeId } from './sky-layer-order';
 import type { SynopticField } from './synoptic-sampler';
 import { lruGet } from '../../platform/lru';
@@ -32,9 +32,8 @@ export class IsobarLayerController {
   paint(field: SynopticField, iso: IsobarThemeTokens, visible: boolean): void {
     if (!field.hasMslp) return;
     const zoom = this.map.getZoom();
-    const minorStep = zoom < ISOBAR_SYNOPTIC_ZOOM ? ISOBAR_SYNOPTIC_STEP_HPA : ISOBAR_STEP_HPA;
-    const geoKey = `${field.id}:${minorStep}`;
-    const geo = lruGet(this.geoCache, geoKey, MAX_ISOBAR_CACHE, () => buildIsobarGeoJson(field.mslp, field.cols, field.rows, field, zoom));
+    const geoKey = `${field.id}:${isobarSteps(isobarsFar(zoom)).minor}`;
+    const geo = lruGet(this.geoCache, geoKey, MAX_ISOBAR_CACHE, () => buildIsobarGeoJson(field.mslp, field.mslpCols ?? field.cols, field.mslpRows ?? field.rows, field, zoom));
 
     const vis = visible ? 'visible' : 'none';
     const lineBeforeId = weatherContourBeforeId(this.map);

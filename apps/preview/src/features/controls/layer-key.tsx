@@ -6,7 +6,7 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import { LIGHTNING_MODELS } from '@av/contracts/model-options';
 import { cloudContourOpacity, CLOUD_CONTOUR_STROKE } from '../sky/cloud-contour-style';
 import { BOLT_FILL, BOLT_RIM, BOLT_SVG, DIAMOND_BOLT, DIAMOND_FACE } from '../sky/bolt-shape';
-import { ISOBAR_MAJOR_STEP_HPA, ISOBAR_STEP_HPA } from '../sky/isobars';
+import { isobarSteps } from '../sky/isobars';
 import type { ComponentType } from 'preact';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
@@ -90,6 +90,7 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
   const activeCustom = custom?.kind === customKind ? custom : null;
   const build = displayed?.build ?? (overlay ? forecast.build : null), frame = displayed?.frame ?? forecast.selectedFrame;
   const layer = customOn ? null : displayed?.layer ?? null;
+  const isobarStep = isobarSteps(Boolean(notices.isobarsFar));
   const notes = fieldNotes(intent, forecast.build, fixture, forecast.resolving), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
   const fieldNote = ridgeOn ? ridgeStatus(store) ?? '' : xcOn ? activeCustom?.note ?? '' : overlay ? note ?? '' : notes.field || cloudNote;
   const lineNote = overlay || customOn ? null : linesNote(intent, notes, displayed, notices.convergenceFailed);
@@ -200,7 +201,7 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
         </div>
       ) : null}
       {!overlay && intent.isobarsVisible ? (
-        <div id="legend-isobars" class="key-note"><strong><TermTip term="isobars">Isobars</TermTip>:</strong> {ISOBAR_STEP_HPA} hPa, bold {ISOBAR_MAJOR_STEP_HPA}</div>
+        <div id="legend-isobars" class="key-note"><strong><TermTip term="isobars">Isobars</TermTip>:</strong> {isobarStep.minor} hPa, bold {isobarStep.major}</div>
       ) : null}
       {!overlay && AIRSPACE_TAG !== '' && intent.airspaceVisible ? (
         <div class="mini-scale-block">

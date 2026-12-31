@@ -1,7 +1,8 @@
 /** Isobars and convergence lines. */
 import { gridSpacingM } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_MAX_SPACING_M, CONVERGENCE_SWATCH_TOP, convergenceTopMps } from '@av/contracts/layers';
-import { distance, latLon, xy, type Box, type Pos } from '@av/pilot';
+import { isobarLattice } from '@av/client/contours';
+import { distance, latLon, metresPerUnit, xy, type Box, type Pos } from '@av/pilot';
 import type { Choice, LineId, Lines } from '../../feed.ts';
 import { blank, unserved, type Reading } from '../../reading.ts';
 import { valueIn } from '../air.ts';
@@ -12,7 +13,7 @@ import type { Hold } from './retained.ts';
 import type { MapSource, MapView } from './source.ts';
 import { fieldValue, numbers, type LayerTiles } from './tiles.ts';
 
-/** Number of points in each direction for the pressure. The field is smooth, so more are not needed. */
+/** Number of points in each direction for the pressure from `/samples`; the field gives wide views more (`pressureLattice`). */
 const POINTS = 8;
 /** Resolution of the lines relative to the points. One line for every second hPa. */
 const REFINEMENT = 4;
@@ -22,25 +23,47 @@ const PRESSURE = 'mslp-hpa';
 const PRESSURE_TEXELS = 64;
 const round4 = (v: number): number => Math.round(v * 1e4) / 1e4;
 
-/** Pressure at the points of a regular grid; NaN if it is not known. From the map-data field, or `/samples` for a run without it. */
+/** Columns and rows of pressure points over `box`, measured where the map scale is largest: the row nearest the equator. */
+export function pressureLattice([x0, y0, x1, y1]: Box): { cols: number; rows: number } {
+  const equator = xy(0, 0)[1];
+  const perUnit = metresPerUnit(Math.min(Math.max(equator, Math.min(y0, y1)), Math.max(y0, y1)));
+  return isobarLattice(Math.abs(x1 - x0) * perUnit, Math.abs(y1 - y0) * perUnit, { cols: POINTS, rows: POINTS });
+}
+
+/** A regular grid of points over `box`, `cols` by `rows`. */
+const placesIn =
+  ([x0, y0, x1, y1]: Box, cols: number, rows: number) =>
+  ([i, j]: Dot): Pos => [x0 + ((x1 - x0) * i) / (cols - 1), y0 + ((y1 - y0) * j) / (rows - 1)];
+
+/**
+ * Pressure at the points of a regular grid and where they are; NaN if it is not known. From the map-data field at most
+ * `ISOBAR_SPACING_M` apart, or `/samples` on the least grid for a run without it.
+ */
 async function pressures(
   maps: MapSource,
   mapView: MapView,
-  at: (dot: Dot) => Pos,
   signal: AbortSignal,
   hold: Hold
-): Promise<Lattice> {
-  const points = Array.from({ length: POINTS * POINTS }, (_, n) => {
-    const { lat, lon } = latLon(at([n % POINTS, Math.floor(n / POINTS)]));
-    return { lat: round4(lat), lon: round4(((lon + 540) % 360) - 180) };
-  });
-  const metresPerPixel = metresAcross(mapView.view.box, PRESSURE_TEXELS);
+): Promise<{ lattice: Lattice; at: (dot: Dot) => Pos }> {
+  const { box } = mapView.view;
+  const pointsOf = (cols: number, rows: number) => {
+    const at = placesIn(box, cols, rows);
+    const points = Array.from({ length: cols * rows }, (_, n) => {
+      const { lat, lon } = latLon(at([n % cols, Math.floor(n / cols)]));
+      return { lat: round4(lat), lon: round4(((lon + 540) % 360) - 180) };
+    });
+    return { at, points };
+  };
+  const metresPerPixel = metresAcross(box, PRESSURE_TEXELS);
   const coarse = { ...mapView, view: { ...mapView.view, metresPerPixel: () => metresPerPixel } };
   const tiles = await maps.layer(PRESSURE, coarse, signal, hold);
   if (tiles) {
+    const { cols, rows } = pressureLattice(box);
+    const { at, points } = pointsOf(cols, rows);
     const read = numbers(tiles);
-    return { cols: POINTS, rows: POINTS, v: points.map(({ lat, lon }) => read(lat, lon) ?? NaN) };
+    return { lattice: { cols, rows, v: points.map(({ lat, lon }) => read(lat, lon) ?? NaN) }, at };
   }
+  const { at, points } = pointsOf(POINTS, POINTS);
   const { frame } = mapView;
   const answer = await maps.api.samples(frame.run.build, {
     points,
@@ -49,7 +72,7 @@ async function pressures(
     signal
   });
   const v = answer.points.map(({ sample: { frames } }) => (frames[0] ? valueIn(frames[0], PRESSURE) : null) ?? NaN);
-  return { cols: POINTS, rows: POINTS, v };
+  return { lattice: { cols: POINTS, rows: POINTS, v }, at };
 }
 function isobars(lattice: Lattice, at: (dot: Dot) => Pos): Lines['lines'] {
   const known = Array.from(lattice.v).filter(Number.isFinite);
@@ -84,13 +107,14 @@ function meetings({ mosaic, grid }: LayerTiles): Lines['lines'] {
 
 const REQUEST = { kind: 'lines', max: 12 } as const;
 function pressureLines(maps: MapSource, mapView: MapView, repeat: () => unknown): Reading<Lines> {
-  const [x0, y0, x1, y1] = mapView.view.box;
-  const at = ([i, j]: Dot): Pos => [x0 + ((x1 - x0) * i) / (POINTS - 1), y0 + ((y1 - y0) * j) / (POINTS - 1)];
   return maps.read<Lines>({
     ...REQUEST,
     ...mapView,
     what: 'pressure',
-    load: async (signal, hold) => ({ lines: isobars(await pressures(maps, mapView, at, signal, hold), at) }),
+    load: async (signal, hold) => {
+      const { lattice, at } = await pressures(maps, mapView, signal, hold);
+      return { lines: isobars(lattice, at) };
+    },
     repeat
   });
 }

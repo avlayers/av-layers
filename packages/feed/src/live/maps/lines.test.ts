@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { distanceM } from '@av/contracts/geometry';
 import type { ApiClient } from '@av/client';
 import { latLon, metresPerUnit, xy, type Box } from '@av/pilot';
 import { answerOf, evenly, mapSourceWith, varying } from '../../../test/mapsource.ts';
 import { unserved, valueOf } from '../../reading.ts';
-import { linesAt } from './lines.ts';
+import { viewOf } from '../view.ts';
+import { linesAt, pressureLattice } from './lines.ts';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -72,4 +74,64 @@ it('draws them up to the last place with a value', async () => {
 it('has no convergence lines on a grid that is too coarse for them', () => {
   const { maps } = mapSourceWith({ layers: { 'bl-convergence': evenly(0) } });
   expect(linesAt(maps, 'meeting', 0, BOX, { model: null })).toEqual(unserved('meeting'));
+});
+
+describe('pressure points on wide views (#1990)', () => {
+  // A view 5,000 km wide at its south edge, on a field of one-degree cells.
+  const [x0, y1] = xy(40, -15);
+  const [x1, y0] = xy(58, 45);
+  const WIDE: Box = [x0, y0, x1, y1];
+  const EUROPE = {
+    kind: 'regular-latlon',
+    lon0: -30,
+    lat0: 75,
+    dx: 1,
+    dy: -1,
+    width: 90,
+    height: 45,
+    earthRadiusM: 6_371_229,
+    wrapLongitude: false
+  } as const;
+  const km = (a: Place, b: Place) => distanceM(a, b) / 1000;
+  /** Points over the box the map reads for `WIDE`, as the lines place them. */
+  const grid = (cols: number, rows: number, [a, b, c, d]: Box = viewOf(WIDE).box) =>
+    Array.from({ length: cols * rows }, (_, n) =>
+      latLon([a + ((c - a) * (n % cols)) / (cols - 1), b + ((d - b) * Math.floor(n / cols)) / (rows - 1)])
+    );
+
+  it('reads the field at most 350 km apart, and a close view on the old 8 x 8', () => {
+    const { cols, rows } = pressureLattice(viewOf(WIDE).box);
+    const points = grid(cols, rows);
+    const south = points.slice(-cols);
+    expect(km(south[0]!, south[1]!)).toBeLessThanOrEqual(350);
+    expect(km(points[0]!, points[cols]!)).toBeLessThanOrEqual(350);
+    expect(pressureLattice(BOX)).toEqual({ cols: 8, rows: 8 });
+  });
+
+  it('closes a ring around a 600 km low that the old 8 x 8 points missed, with no samples request', async () => {
+    // The middle of the old lattice cell nearest the centre of the view.
+    const old = grid(8, 8);
+    const [a, b, c, d] = viewOf(WIDE).box;
+    const centre = latLon([a + ((c - a) * 3.5) / 7, b + ((d - b) * 3.5) / 7]);
+    const pressure = (p: Place) => 1012 - 8 * Math.exp(-(km(p, centre) ** 2) / (2 * 255 ** 2));
+    expect(Math.min(...old.map(pressure))).toBeGreaterThan(1008);
+    const samples = vi.fn();
+    const { maps } = mapSourceWith({
+      grid: EUROPE,
+      layers: { 'mslp-hpa': varying((lat, lon) => pressure({ lat, lon }), EUROPE) },
+      samples
+    });
+    const { lines } = valueOf(await answerOf(() => linesAt(maps, 'pressure', 0, WIDE, { model: null })))!;
+    expect(samples).not.toHaveBeenCalled();
+    const [cx, cy] = xy(centre.lat, centre.lon);
+    const rings = lines.filter(
+      ({ value, points }) =>
+        value === 1008 &&
+        Math.min(...points.map(([x]) => x)) < cx &&
+        Math.max(...points.map(([x]) => x)) > cx &&
+        Math.min(...points.map(([, y]) => y)) < cy &&
+        Math.max(...points.map(([, y]) => y)) > cy
+    );
+    expect(rings).toHaveLength(1);
+  });
 });

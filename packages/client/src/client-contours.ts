@@ -113,3 +113,19 @@ function smooth(line: GeoPt[]): GeoPt[] {
   else out.push(line[limit]!);
   return out;
 }
+
+/** Most distance between neighbouring pressure points: a point lies within about 250 km of any low's centre, so a low 600 km across gets its ring. */
+export const ISOBAR_SPACING_M = 350_000;
+/** Most pressure points for one hour, so tracing an hour stays a few milliseconds. */
+export const ISOBAR_MAX_POINTS = 512;
+
+/**
+ * Columns and rows of pressure points over a view `widthM` by `heightM` (its widest row and tallest column), at least
+ * `min`, at most `ISOBAR_SPACING_M` apart; past `ISOBAR_MAX_POINTS` both shrink evenly.
+ */
+export function isobarLattice(widthM: number, heightM: number, min: { readonly cols: number; readonly rows: number }): { cols: number; rows: number } {
+  const cols = Math.max(min.cols, Math.ceil(widthM / ISOBAR_SPACING_M) + 1), rows = Math.max(min.rows, Math.ceil(heightM / ISOBAR_SPACING_M) + 1);
+  if (cols * rows <= ISOBAR_MAX_POINTS) return { cols, rows };
+  const shrink = Math.sqrt(ISOBAR_MAX_POINTS / (cols * rows));
+  return { cols: Math.max(2, Math.floor(cols * shrink)), rows: Math.max(2, Math.floor(rows * shrink)) };
+}
