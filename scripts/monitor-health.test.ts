@@ -267,3 +267,32 @@ it('warns on missing launch, XC or series files once a build is more than 2 h ol
   });
   expect(transient).toMatchObject({ healthy: true, findings: [], warnings: [] });
 });
+
+it.each([
+  ['one failed request', [{ route: 'sample', attempts: 1, elapsedMs: 300, outcome: 'failure' }], 'failed-request: sample failed 1 of 1 requests'],
+  ['three repeated requests', [{ route: 'latest', attempts: 2, elapsedMs: 400, outcome: 'success' }, { route: 'latest', attempts: 2, elapsedMs: 400, outcome: 'success' },
+    { route: 'sample', attempts: 2, elapsedMs: 300, outcome: 'success' }], 'repeated-requests: 3 in one check (latest 2, sample 1)'],
+  ['a repeated 6 s sample answer', [{ route: 'sample', attempts: 2, elapsedMs: 6_000, outcome: 'success' }], 'slow-answer: sample took 6.0 s, limit 5 s (1 repeated)'],
+  ['a 16 s profile answer', [{ route: 'profile', attempts: 1, elapsedMs: 16_000, outcome: 'success' }], 'slow-answer: profile took 16.0 s, limit 15 s']
+] as const)('turns %s inside a check that got its answers into one finding', async (_name, metrics, finding) => {
+  const result = await observe(fixture(), Date.parse(fixture().cycle), options => { for (const metric of metrics) options.observeClient?.(metric); });
+  expect(result).toMatchObject({ healthy: false, findings: [finding] });
+});
+
+it('keeps the normal request values green', async () => {
+  // The slowest answers of 40 green runs (December 2026) and the two repeats a check may make.
+  const worst = { catalog: 2_200, latest: 800, sample: 2_400, samples: 1_900, profile: 6_400 } as const;
+  const result = await observe(fixture(), Date.parse(fixture().cycle), options => {
+    for (const [route, elapsedMs] of Object.entries(worst)) options.observeClient?.({ route: route as keyof typeof worst, attempts: route === 'sample' || route === 'latest' ? 2 : 1, elapsedMs, outcome: 'success' });
+    options.observeClient?.({ route: 'profile', attempts: 1, elapsedMs: 15_000, outcome: 'success' });
+  });
+  expect(result).toMatchObject({ healthy: true, findings: [] });
+});
+
+it('reports a failed probe once, not again through its requests', async () => {
+  const result = await observe(fixture(), Date.parse(fixture().cycle), options => {
+    options.observeClient?.({ route: 'latest', attempts: 3, elapsedMs: 20_000, outcome: 'failure' });
+    throw new Error('latest unavailable');
+  });
+  expect(result.findings).toEqual([expect.stringMatching(/^serving-integrity: .*latest unavailable/)]);
+});
