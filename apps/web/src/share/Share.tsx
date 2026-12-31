@@ -1,11 +1,12 @@
 /** The share page: a picture, a link, and a page for the driver. */
 import { useEffect, useState } from 'preact/hooks';
-import { act, dataVersion, define, S, toast, type Command } from '@av/state';
+import { dataVersion, S, type Command } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, spoken, Svg, Word } from '@av/ui';
 import { PageHead } from '../parts/Head.tsx';
-import { hasShareSheet, linkTo, sendLink, sendPicture } from './send.ts';
-import { pngOf, shotNow, type Shot } from './shot/index.ts';
+import './options.ts';
+import { hasShareSheet } from './send.ts';
+import { shotNow, type Shot } from './shot/index.ts';
 
 function useShot(): Shot | null {
   const [shot, set] = useState<Shot | null>(null);
@@ -53,18 +54,3 @@ export function Share() {
     </>
   );
 }
-
-const sharedLink = (): string => linkTo({ sent: Date.now() });
-define({
-  send: () => sendLink(sharedLink(), async () => (await shotNow())?.text),
-  'send-link': () => act(`copy-link:${sharedLink()}`),
-  async 'send-picture'() {
-    try {
-      const shot = await shotNow();
-      if (shot) await sendPicture(await pngOf(shot));
-      else toast('camera', 'Image not ready yet');
-    } catch {
-      toast('camera', 'Image could not be saved');
-    }
-  }
-});

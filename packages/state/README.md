@@ -33,5 +33,13 @@ act('words'); // the command of data-act="words"; draws in the next frame
 [main.ts](../../apps/web/src/main.ts) has the order of a start: `restore` the settings,
 `connect` a feed, set the time, then follow the link.
 
+## Add a setting
+
+Add the field and its first value in [state.ts](src/state.ts), its reader in
+[store/settings.ts](src/store/settings.ts), and its command in
+[commands.ts](src/commands.ts). Without a reader it is forgotten on reload.
+
+## Names for the design
+
 `Theme` and the `icon` of a `Message` or a `Bar` are names only. A table typed by them, as
 in [look.ts](../../apps/web/src/paint/look.ts), makes the compiler ask for what is missing.

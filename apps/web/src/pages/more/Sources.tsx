@@ -1,7 +1,7 @@
 /** The models of this place with their last run, and the data sources of the app. */
-import { daysOf, valueOf, type Run } from '@av/feed';
+import { daysOf, type Run } from '@av/feed';
 import type { Credit } from '@av/map';
-import { feed, middle, momentText } from '@av/state';
+import { isInvented, momentText, runsAtMiddle } from '@av/state';
 import { Icon } from '@av/ui';
 import { mapStage } from '../../map/MapView.tsx';
 import { PageHead } from '../../parts/Head.tsx';
@@ -45,14 +45,14 @@ export const Sources = () => (
   <>
     <PageHead />
     <div data-scroll>
-      {(valueOf(feed().runs(middle())) ?? []).map(run => (
+      {runsAtMiddle().map(run => (
         <RunLine key={run.model} run={run} />
       ))}
       {[...(mapStage()?.land?.credits ?? []), ...SOURCES].map(({ name, what, url }) => (
         <LinkLine key={name} href={url} icon="link" name={name} small={what} />
       ))}
       <LinkLine href={SOURCE_CODE} icon="link" name="Source code" small="AGPL-3.0" />
-      {!feed().invented && <LinkLine href="/THIRD_PARTY_NOTICES.txt" icon="file" name="Licences" />}
+      {!isInvented() && <LinkLine href="/THIRD_PARTY_NOTICES.txt" icon="file" name="Licences" />}
     </div>
   </>
 );

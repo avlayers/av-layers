@@ -5,15 +5,14 @@ import { lengthOf, type Flight } from '@av/pilot';
 import { faiOverlay } from '@av/pilot/fai';
 import {
   CLEARANCE,
-  feed,
   format,
+  isOnline,
   isWide,
   keptRoute,
   lazyUntilLoaded,
   loaded,
   ROUTE_PAGES,
   S,
-  selectTurn,
   stableOrigin,
   type RoutePage
 } from '@av/state';
@@ -25,7 +24,7 @@ import { NoPicture } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
 import { GOAL_HINT, TapHint } from '../parts/TapHint.tsx';
-import { hasSelection, inViewRoute, xcSpot } from './commands.ts';
+import { deselect, inViewRoute, xcSpot } from './commands.ts';
 import { awaited, landsAt, metresNow, reliefOf, routeNow, verdictAlong, zonesOf } from './flight.ts';
 import { Legs } from './Legs.tsx';
 import './onmap.ts';
@@ -45,7 +44,7 @@ interface PageProps {
 }
 const xcFinder = lazyUntilLoaded(() => import('./XcFinder.tsx').then(m => m.XcFinder));
 const XcPage = () => {
-  const Comp = (xcFinder.value || feed().online) && loaded(xcFinder);
+  const Comp = (xcFinder.value || isOnline()) && loaded(xcFinder);
   return Comp ? <Comp /> : <XcWait />;
 };
 const PAGES: Readonly<Record<RoutePage, { readonly name: string; readonly Body: ComponentType<PageProps> }>> = {
@@ -210,9 +209,5 @@ export const routePane: PaneView = {
   folds: true,
   firstPage: () => (hasLine() ? 'legs' : null),
   undo: 'route-undo',
-  deselect() {
-    if (!hasSelection()) return false;
-    selectTurn(null);
-    return true;
-  }
+  deselect
 };

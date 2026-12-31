@@ -2,7 +2,7 @@
 import type { Run } from '@av/feed';
 import { nameOf, VERDICTS, verdictText, type Settled, type Verdict } from '@av/pilot';
 import { clipShape, drawing, group, placed, rect, widthOf, words } from '@av/sky/svg';
-import { clockNow, feed, timeText } from '@av/state';
+import { clockNow, isInvented, timeText } from '@av/state';
 import type { DrawnSize } from '@av/tokens';
 import { markSvg } from '@av/ui';
 
@@ -85,7 +85,7 @@ function foot(y: number, facts: readonly string[], run: ShotContent['run']): str
   const source = run ? `${run.name} forecast of ${timeText(clockNow().t(run.forced))}` : '';
   return (
     [...facts, source].map((text, i) => label(i, text)).join('') +
-    (feed().invented ? label(0, 'Sample', 'end') : '') +
+    (isInvented() ? label(0, 'Sample', 'end') : '') +
     label(facts.length, 'windmark.app', 'end')
   );
 }

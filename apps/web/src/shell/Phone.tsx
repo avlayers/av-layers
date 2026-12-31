@@ -1,6 +1,6 @@
 /** The layout on a phone: the map with its buttons, one pane, and the time bar. */
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { feed, inPane, paneWidth, S } from '@av/state';
+import { inPane, isInvented, paneWidth, S } from '@av/state';
 import { Fab } from '@av/ui';
 import { Key } from '../layers/Key.tsx';
 import { WindHeight } from '../layers/WindHeight.tsx';
@@ -57,7 +57,7 @@ function Floats({ view }: { readonly view: View }) {
         <LayersButton />
       </div>
       {hasLegend() && <Key />}
-      {(!pane || feed().invented) && <Credit />}
+      {(!pane || isInvented()) && <Credit />}
     </div>
   );
 }

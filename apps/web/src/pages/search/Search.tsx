@@ -1,11 +1,11 @@
 /** The search for launches, towns, summits and coordinates. Without text it lists the saved places and the nearest launches. */
 import { lackOf } from '@av/feed';
 import { REASONS } from '@av/pilot';
-import { feed, isWide, positionNow, S } from '@av/state';
+import { isOnline, isWide, positionNow, S } from '@av/state';
 import { Blank, Button, Icon, IconButton, Loading } from '@av/ui';
 import './commands.ts';
 import { placeIn } from './coords.ts';
-import { foundNow, goTo } from './found.ts';
+import { findsSummits, foundNow, goTo } from './found.ts';
 import { Results } from './Results.tsx';
 
 const Field = () => (
@@ -32,7 +32,7 @@ const Field = () => (
 const NoneFound = () => (
   <div class="empty">
     <p>Nothing found</p>
-    {!feed().finds.includes('summit') && <Blank icon="pyramid" label="Summits: no data" />}
+    {!findsSummits() && <Blank icon="pyramid" label="Summits: no data" />}
     <Button act="search:" label="Clear">
       Clear
     </Button>
@@ -56,7 +56,7 @@ function Found() {
     <>
       {found.state === 'ready' && (found.value.length ? <Results found={found.value} /> : <NoneFound />)}
       {lack?.state === 'loading' && <Loading label="Loading" />}
-      {lack?.state === 'blank' && <Blank {...(feed().online ? BROKEN : OFFLINE)} retry="retry" size="pane" />}
+      {lack?.state === 'blank' && <Blank {...(isOnline() ? BROKEN : OFFLINE)} retry="retry" size="pane" />}
     </>
   );
 }

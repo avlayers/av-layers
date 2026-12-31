@@ -8,7 +8,7 @@ import { useBeat } from '../parts/hooks.ts';
 import { NoPicture } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import { GOAL_HINT, TapHint } from '../parts/TapHint.tsx';
-import './commands.ts';
+import { deselect } from './commands.ts';
 import './days.ts';
 import { Dials, Face } from './dials.tsx';
 import { glideNow, type GlideNow } from './model.ts';
@@ -122,9 +122,4 @@ function Glide({ w }: { readonly w: number }) {
   );
 }
 
-function deselect(): boolean {
-  if (S.glide.along === null) return false;
-  S.glide.along = null;
-  return true;
-}
 export const glidePane: PaneView = { Body: Glide, folds: true, deselect };

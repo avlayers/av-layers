@@ -1,7 +1,8 @@
 /** The keyboard shortcuts (shell/keys.ts). */
-import { define, S } from '@av/state';
+import { S } from '@av/state';
 import { Icon, Switch } from '@av/ui';
 import { PageHead } from '../../parts/Head.tsx';
+import './commands.ts';
 
 export const KEYS: readonly { readonly keys: readonly string[]; readonly does: string }[] = [
   { keys: ['←', '→'], does: 'Hour' },
@@ -58,8 +59,3 @@ export const Keys = () => (
     </div>
   </>
 );
-define({
-  'single-keys'() {
-    S.hasNoLetterKeys = !S.hasNoLetterKeys;
-  }
-});

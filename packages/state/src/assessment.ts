@@ -25,7 +25,7 @@ import { Cache } from '@av/air/cache';
 import { by } from '@av/air/math';
 import { airspaceAt, airspaceBetween } from './airspace.ts';
 import { fullHour } from './clock.ts';
-import { chosen, dataVersion, feed } from './feed.ts';
+import { chosen, dataVersion, feed, isOnline } from './feed.ts';
 import { hasWeek, hourAt, hourAtMs, loadedHourAt, weekOf } from './forecast.ts';
 import { callWithout, isOffline } from './lack.ts';
 import { launchHour } from './launchhours.ts';
@@ -84,7 +84,7 @@ export const assess = (spot: Spot, t: number, choice: Choice = chosen()): Assess
 /** The assessment of an hour from map data. The hour is null without a forecast, undefined while it is loading. */
 export function assessHour(spot: Spot, hour: Hour | null | undefined): Assessment {
   if (isOnlyNamed(spot)) return isClosed(spot) ? CLOSED : NO_LAUNCH;
-  if (!hour) return withoutHour(spot, hour, feed().online);
+  if (!hour) return withoutHour(spot, hour, isOnline());
   const key = ['map', idOf(spot), hour.at, limitsKey()].join('|');
   return assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion()]);
 }

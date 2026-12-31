@@ -22,6 +22,7 @@ import {
   dataVersion,
   feed,
   fullHour,
+  isOnline,
   launchOfTurnpoint,
   limitsNow,
   ownSpeed,
@@ -55,7 +56,7 @@ function judge(points: readonly Pos[]): Settled {
   });
   const relief = known(reliefOf(points, GRID));
   if (relief === undefined || stops.some(({ hour }) => hour === undefined)) return WAITING;
-  if (!relief || stops.every(({ hour }) => hour === null)) return callWithout(feed().online);
+  if (!relief || stops.every(({ hour }) => hour === null)) return callWithout(isOnline());
   const country: Country = {
     groundAt: at => relief.at(...at),
     airAt(at, _t, metres) {

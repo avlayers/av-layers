@@ -1,14 +1,14 @@
 /** Commands for layers, overlays, the wind, map styles and models. */
-import { valueOf, XC_POLARS_LIST } from '@av/feed';
+import { XC_POLARS_LIST } from '@av/feed';
 import { clamp } from '@av/air/math';
 import {
+  act,
   assign,
   define,
-  feed,
-  middle,
   named,
   OPACITY,
   OVERLAYS,
+  runsAtMiddle,
   S,
   XC_SHAPES,
   XC_WINDOWS,
@@ -16,6 +16,7 @@ import {
 } from '@av/state';
 import { choose } from '@av/state/store';
 import { land, plainLand } from '@av/tokens';
+import { inSteps, slider } from '../dom/touch.ts';
 import { COLOURS, type Colour } from '../map/layers.ts';
 import { mapStyles } from '../map/photo.ts';
 import { turnHeights } from './height.ts';
@@ -98,8 +99,7 @@ define({
   },
   /** Selects the next model of the place, and after the last one the best model. */
   'next-model'() {
-    const runs = valueOf(feed().runs(middle())) ?? [];
-    S.model = next([null, ...runs.map(({ model }) => model)], S.model, 1);
+    S.model = next([null, ...runsAtMiddle().map(({ model }) => model)], S.model, 1);
     choose('model');
   },
   'xc-shape': v => setXc({ shape: named(XC_SHAPES, v) }, 'xcShape'),
@@ -108,3 +108,10 @@ define({
   'xc-haz': () => setXc({ hatches: !S.xc.hatches }, 'xcHatches'),
   'xc-start': v => setXc({ start: named(XC_WINDOWS, v) }, 'xcStart')
 });
+
+/** Length of a swipe to the next layer, px. */
+const SWIPE = 52;
+slider(
+  'key',
+  inSteps(SWIPE, steps => act(`next-layer:${-Math.sign(steps)}`))
+);

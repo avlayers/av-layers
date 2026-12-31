@@ -39,6 +39,9 @@ Stylesheets give them the colours, lines and fonts of
 [`@av/tokens`](../../packages/tokens/README.md), and canvases read the same tokens in
 TypeScript. Text from users, links or servers goes through `escapeText`.
 
+[src/styles](src/styles/index.css) has a sheet for each folder of views. What several panes share,
+such as their head, is in `shell.css`, and the wide layout in `wide.css`.
+
 An icon has no word beside it, except on the first visits and with **Icon labels**
 on. `Sign`, `IconButton` and `Fab` of [`@av/ui`](../../packages/ui/README.md) take
 the word for a tap or a long press, the mouse and screen readers. Words that stay are
@@ -60,12 +63,36 @@ what a pilot does, on the sample week:
 A test is for something that would mislead or stop a pilot: a verdict, a missing
 value that looks fine, a lost place, a link that opens something else.
 
+## Write a view
+
+A `.tsx` file only draws: it reads values and returns markup. The `.ts` files beside it
+do the rest. [Lint](../../scripts/lint-views.ts) keeps it so, except in `map/MapView`,
+`map/scene` and `relief/host`, which hold a canvas. The [glide](src/glide/Glide.tsx) is the example:
+
+| File | Has |
+| --- | --- |
+| `Glide.tsx` | The markup. Gets everything from `glideNow()`, and plain settings from `S` |
+| `model.ts` | `glideNow()`: what is open, from the state and the feed |
+| `commands.ts` | `define` with what a tap does to `S` |
+| `settings.ts` | The dials: what each shows and changes, and their slider |
+
+- A tap names its command: `act="glide-wind"` on a button of `@av/ui`, `data-act` on a
+  plain element, and no `onClick`. A command for a new setting also needs
+  [a field and a reader](../../packages/state/README.md#add-a-setting).
+- Import `./commands.ts` in the view, so both load together. In a folder with several
+  bundles, such as `share`, each page has its own file of commands.
+- A component with `useBeat` draws between two draws of the app. It reads what moves, such
+  as `S.glide.along`, itself: a value handed down from its parent would stand still.
+- Call the model while drawing, never at the top of a file or in an effect. The feed drops
+  what a draw did not ask for.
+
 ## Add a pane or a page
 
-1. Add its name to `Pane`, to `FULL_PAGES` for a page over the whole screen, or to
-   `LAUNCH_PAGES`, `ROUTE_PAGES` or `GUIDE_PAGES` for a tab.
-2. A pane exports a `PaneView`, a page a component. Register it, or add a tab to
-   `PAGES` of its pane. The compiler reports a name without one.
+1. In [state.ts](../../packages/state/src/state.ts) add its name to `Pane`, to
+   `FULL_PAGES` for a page over the whole screen, or to `LAUNCH_PAGES`, `ROUTE_PAGES` or
+   `GUIDE_PAGES` for a tab.
+2. A pane exports a `PaneView`, a page a component. Register it in
+   [register.ts](src/register.ts), or add a tab to `PAGES` of its pane. The compiler reports a name without one.
 3. Add its commands to [commands.ts](../../packages/state/src/commands.ts) and `define`
    them. Put those that may run before the pane has loaded into `defineLazy`, at least
    the one that opens it. Any other command loads every part first.

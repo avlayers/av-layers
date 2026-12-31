@@ -34,6 +34,7 @@ import {
   hasRouteBelow,
   isInView,
   isMapMoving,
+  isOnline,
   isSameLine,
   isSamePlace,
   isWide,
@@ -47,6 +48,7 @@ import {
   ownSpeed,
   placeText,
   positionIn,
+  render,
   ROUTE_PAGES,
   S,
   selectTurn,
@@ -61,6 +63,7 @@ import {
   type RouteStep,
   type SavedRoute
 } from '@av/state';
+import { DIAL_PX, inSteps, slider } from '../dom/touch.ts';
 import { flyTo, inSight, isFlying } from '../map/camera.ts';
 import { launchesInView, readLaunches } from '../map/launches.ts';
 import { nameOfLine } from '../map/near.ts';
@@ -143,7 +146,7 @@ export type NamedStanding = Standing & { readonly name?: string; readonly isTow?
 let heldOrigin: NamedStanding | null = null;
 
 export function xcOrigin(): readonly [NamedStanding | null, boolean] {
-  if (!feed().online) return [null, false];
+  if (!isOnline()) return [null, false];
   const inView = inViewRoute();
   const src = xcSpot();
   if (!inView && isMapMoving()) {
@@ -281,11 +284,17 @@ export function addPlace(at: Pos): void {
 
 /* ---- the selected place ---- */
 export const hasSelection = (): boolean => S.route.selected !== null || S.route.along !== null;
+/** Ends the selection for a step back. False if there is none. */
+export function deselect(): boolean {
+  if (!hasSelection()) return false;
+  selectTurn(null);
+  return true;
+}
 /** Height of a glide from a place where the height of the wing or of the ground is not known, m above the ground. */
 const UNKNOWN_HEIGHT = 400;
 
 /* ---- the pane ---- */
-export const changeSpeed = (steps: number): void => {
+const changeSpeed = (steps: number): void => {
   S.route.speed = clamp(stepped(detachNow().speed, format().turns.wind, steps), ...ROUTE_SPEEDS);
 };
 const savedById = (id: string) => S.routes.find(one => one.id === id);
@@ -410,4 +419,13 @@ define({
     const t = place.t ?? timeOf('route');
     requestPlace(latLon(at), { t, page: 'windgram', ...(z !== null && { aloft: z }) });
   }
+});
+/** A tap changes the kind of the speed, a drag sideways the speed. */
+slider('route-speed', {
+  sideways: true,
+  pullOnly: true,
+  ...inSteps(DIAL_PX, steps => {
+    changeSpeed(steps);
+    render();
+  })
 });

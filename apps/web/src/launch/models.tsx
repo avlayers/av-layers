@@ -5,17 +5,12 @@ import { UNKNOWN } from '@av/air';
 import { f } from '@av/air/math';
 import { path, rect } from '@av/sky/svg';
 import {
-  assessDay,
   dayHours,
-  dayOf,
-  feed,
   format,
   heightText,
   limitsNow,
   msOf,
-  noonOf,
   readBars,
-  runAt,
   S,
   verdictAtLaunch,
   type Assessment
@@ -39,14 +34,9 @@ import { scaleOf } from '../paint/sky/index.ts';
 import { familyOf } from '../parts/ModelName.tsx';
 import { ModelRows } from '../parts/ModelRows.tsx';
 import { meteoblue, windy } from '../places/elsewhere.ts';
+import { comparedModels, type ModelRow } from './compared.ts';
 import { Tile } from './Tile.tsx';
 
-interface ModelRow {
-  readonly run: Run;
-  readonly assessments: readonly Assessment[];
-  /** The model of the rest of the app. */
-  readonly isUsed: boolean;
-}
 /** ICON, or with two of them ICON 2 and ICON 7. */
 function shortName({ model, name, gridKm }: Run, all: readonly ModelRow[]): string {
   const family = familyOf(name);
@@ -168,17 +158,12 @@ function gustChart(w: number, told: readonly ModelRow[]): string {
 }
 
 export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: number }) {
-  const runs = feed().runs(spot);
-  if (runs.state !== 'ready') return <Blank icon="models" label="No model data" size="tile" />;
-  const day = dayOf(S.t);
-  const used = runAt(spot, noonOf(day))?.model;
-  const all = runs.value.map((run): ModelRow => {
-    return { run, assessments: assessDay(spot, day, { model: run.model, before: 0 }), isUsed: run.model === used };
-  });
-  const told = all.filter(({ assessments }) => assessments.some(({ facts }) => facts));
+  const compared = comparedModels(spot);
+  if (!compared) return <Blank icon="models" label="No model data" size="tile" />;
+  const { runs, day, used, told } = compared;
   return (
     <>
-      <ModelRows runs={runs.value} best={used} day={day} barsFor={choice => readBars(spot, day, choice)} w={w} signs />
+      <ModelRows runs={runs} best={used} day={day} barsFor={choice => readBars(spot, day, choice)} w={w} signs />
       <Svg of={liftChart(spot, w, told)} />
       <Svg of={gustChart(w, told)} />
       <div class="tiles">

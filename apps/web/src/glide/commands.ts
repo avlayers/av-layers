@@ -107,3 +107,9 @@ define({
     act(`route-set:${placeText(start.at)};${placeText(goal)}`);
   }
 });
+/** Puts the wing back for a step back. False if it is there already. */
+export function deselect(): boolean {
+  if (S.glide.along === null) return false;
+  S.glide.along = null;
+  return true;
+}

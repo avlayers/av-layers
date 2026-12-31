@@ -5,7 +5,7 @@ import { REASONS } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { by } from '@av/air/math';
 import { drawing } from '@av/sky/svg';
-import { feed } from '@av/state';
+import { isOnline } from '@av/state';
 import { Svg } from '@av/ui';
 import { wing } from '../../paint/wing.ts';
 import type { HeightMark } from '../objects/index.ts';
@@ -38,7 +38,7 @@ function bolts(sheet: LabelSheet, puffs: readonly Puff[]): void {
 /** What the sky of the picture does not show. */
 function lackText(lacks: NonNullable<Weather['lacks']>): string {
   if (lacks === 'cloud') return REASONS['cloud-unchecked'].name;
-  return REASONS[feed().online ? 'missing' : 'offline'].name;
+  return REASONS[isOnline() ? 'missing' : 'offline'].name;
 }
 interface LabelsProps {
   readonly context: FrameContext;
