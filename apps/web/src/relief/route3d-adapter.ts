@@ -379,7 +379,11 @@ export function buildV2Route3DData(basemapOverride: Route3DBasemap | null, showL
   const anchors = buildAnchors(turnpoints, flown);
   const mid = points[Math.floor(points.length / 2)]!;
   const maxSpanM = Math.max(40_000, lengthOf(points) * 1.15);
-  const landmarks = [...buildPeakLandmarks(mid, maxSpanM, relief), ...buildLaunchLandmarks(mid, maxSpanM, false)];
+  // A turnpoint's own label names the place it stands on.
+  const landmarks = [
+    ...buildPeakLandmarks(mid, maxSpanM, relief),
+    ...buildLaunchLandmarks(mid, maxSpanM, false)
+  ].filter(lm => points.every(at => distance(xy(lm.lat, lm.lon), at) > 200));
 
   return {
     mode: 'route',

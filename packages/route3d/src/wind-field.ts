@@ -512,7 +512,7 @@ export function buildRouteWindArrows(
   const arrowCol: number[] = [];
   const masts: THREE.Vector3[] = [];
 
-  for (const m of stations.slice(0, 9)) {
+  for (const m of stations) {
     const s = interpolateSample(samples, m);
     const footM = s.groundM + 80;
     const ceilingM = Math.max(footM + 1100, Math.max(s.topM ?? s.altM, s.altM) + 320);
@@ -520,7 +520,7 @@ export function buildRouteWindArrows(
     const pFoot = toLocal(s.lat, s.lon, s.groundM);
     const pTop = toLocal(s.lat, s.lon, ceilingM);
     // A route that comes back past a place keeps the winds of the first time.
-    if (masts.some(p => p.distanceTo(pFoot) < 1000)) continue;
+    if (masts.length > 16 || masts.some(p => p.distanceTo(pFoot) < 1000)) continue;
     masts.push(pFoot, pTop);
 
     let levelIdx = 0;
