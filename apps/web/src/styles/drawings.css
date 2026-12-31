@@ -10,7 +10,6 @@
 
   /* ---- text and lines that several drawings use ---- */
   .label,
-  .hour-number,
   .compass-north {
     fill: var(--wm-ink-soft);
   }
@@ -41,21 +40,16 @@
     fill: var(--wm-time);
     fill-opacity: 0.13;
   }
-  .time-dot,
-  .time-chip {
+  .time-dot {
     fill: var(--wm-time);
     stroke: var(--wm-on-strong);
     stroke-width: 1.8;
   }
-  .hour-number[data-on='pale'] {
+  .strip .hour-number[data-on='pale'] {
     fill: var(--wm-ink);
   }
-  .hour-number[data-on='hill'] {
+  .strip .hour-number[data-on='hill'] {
     fill: var(--on-lift);
-  }
-  .hour-number[data-now] {
-    fill: var(--wm-on-time);
-    font-weight: var(--wm-weight-heavy);
   }
   /* hidden below the time line, where the head shows the same reason */
   .strip .sign {

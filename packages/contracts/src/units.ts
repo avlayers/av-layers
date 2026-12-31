@@ -9,7 +9,6 @@ const CLEARANCE_STEP_M = { imperial: 100 * METRES_PER_FOOT, metric: 50 } as cons
 const STEP_EPSILON = 1e-9;
 export const WIND_ROUNDING_EPSILON = 1e-6;
 const BARB_STEP_KT = 5;
-const GUST_MARGIN_KT = { belowYellow: 5, yellowAndAbove: 4 } as const;
 
 export type UnitSystem = 'metric' | 'imperial';
 export type ClimbUnit = 'm/s' | 'ft/min';
@@ -95,7 +94,7 @@ export function compassPoint(directionDeg: number, points: 8 | 16 = 8): string {
   return COMPASS_16[index * step]!;
 }
 
-export type ParagliderWindLevel = 'missing' | 'calm' | 'ok' | 'moderate' | 'caution' | 'danger' | 'pennant';
+type ParagliderWindLevel = 'missing' | 'calm' | 'ok' | 'moderate' | 'caution' | 'danger' | 'pennant';
 
 /**
  * WMO 5-knot rounding boundaries (`2.5 + 5n` kt) shared by Windgram barbs, its hover tile, the point card and
@@ -108,12 +107,6 @@ export const WIND_SPEED_KNOT_THRESHOLDS = {
   yellowMaxKt: 27.5,
   redMaxKt: 47.5,
 } as const;
-
-/** A 10 m gust that stands out from the wind it rides on: 4 kt over it from yellow-tier gusts up, 5 kt below. */
-export function gustStandsOut(windKt: number | null, gustKt: number | null): boolean {
-  if (windKt === null || gustKt === null || !Number.isFinite(windKt) || !Number.isFinite(gustKt)) return false;
-  return gustKt - windKt >= (gustKt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt ? GUST_MARGIN_KT.yellowAndAbove : GUST_MARGIN_KT.belowYellow);
-}
 
 /** Wind-barb speed colour (knots to hex): green to 10 kt, white 15 kt, yellow 20–25 kt, coral 30–45 kt, magenta pennant. */
 export function windBarbSpeedColor(speedKt: number): string {

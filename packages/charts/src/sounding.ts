@@ -3,7 +3,8 @@ import { paintColumn, type Column } from '@av/sky';
 import type { Air } from '@av/air';
 import { f } from '@av/air/math';
 import { drawing, path, placed, rect, words } from '@av/sky/svg';
-import { iconAt } from '@av/ui';
+import { chartIcons } from '@av/tokens/icons';
+import { artAt } from '@av/ui';
 import { axisButton } from './axis.ts';
 import { winds } from './ladder.ts';
 import { momentOf } from './moment.ts';
@@ -30,7 +31,7 @@ const TRIGGER_W = 48;
 function triggerArt({ format }: View, { temp, at: [x, y] }: NonNullable<Column['trigger']>, right: number): string {
   const left = Math.min(x - 8, right - TRIGGER_W);
   return (
-    iconAt('thermo', left + 8, y - 13, 'sm') +
+    artAt(chartIcons.thermo, left + 8, y - 13, 'sm') +
     words('number', left + 20, y - 8, format.degrees(temp), { size: 'base' }) +
     rect(
       'touch',

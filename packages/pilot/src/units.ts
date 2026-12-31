@@ -32,6 +32,8 @@ export const DEGREES: Record<Units['temp'], { readonly factor: number; readonly 
 /** Displayed steps, in the units: of 1 or more, or of 0.1. */
 const WIND_STEP: Record<Units['wind'], number> = { 'km/h': 1, mph: 1, 'm/s': 0.1 };
 const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10 };
+/** The same for a forecast several days ahead. */
+const ROUGH_CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 1, 'ft/min': 100 };
 /** Half a feather of a wind barb, in the units. */
 const HALF_FEATHER: Record<Units['wind'], number> = { 'km/h': 10, mph: 5, 'm/s': 2.5 };
 /** Distances between round heights on an axis, in the units. */
@@ -144,6 +146,8 @@ export function formatter(units: Units) {
     gust,
     climb,
     climbRate: (ms: number): string => `${climb(ms)} ${units.climb}`,
+    /** In coarse steps, for a forecast several days ahead. */
+    roughClimb: (ms: number): string => `~${to(ms * CLIMB_PER_MS[units.climb], ROUGH_CLIMB_STEP[units.climb])}`,
     /** The mean motion of the air over a wide area: one digit below 1 m/s, and steps of 1 below 20 ft/min. */
     drift: (ms: number): string => {
       const value = ms * CLIMB_PER_MS[units.climb];

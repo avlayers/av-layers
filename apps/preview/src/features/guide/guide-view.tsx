@@ -1,7 +1,6 @@
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { DisplayUnits } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
-import type { ChartKeyKind } from '@av/windgram/guide-examples';
 import { useComputed } from '@preact/signals';
 import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -30,7 +29,7 @@ import {
   type GuideRow,
   type GuideTab
 } from './guide-content';
-import { GuideExamplesTab, loadGuideExamples, peekGuideExamples, type GuideExamplesMod } from './guide-examples';
+import { guideCharts, GuideExamplesTab, type GuideCharts } from './guide-examples';
 import {
   AirspaceOverlayChips,
   ClockVisual,
@@ -74,10 +73,10 @@ function Row({ visual, row, compact, extra }: {
   );
 }
 
-/** Renders an above-the-fold chart key or barb scale directly from the already-loaded `guide-examples` module. */
-function BaseChartKey({ mod, kind, units, theme, southern, onPainted }: {
-  readonly mod: GuideExamplesMod;
-  readonly kind: Extract<ChartKeyKind, 'windgram' | 'barbs'>;
+/** The key of a chart whose code has loaded. */
+function BaseChartKey({ charts, kind, units, theme, southern, onPainted }: {
+  readonly charts: GuideCharts;
+  readonly kind: 'windgram' | 'sounding';
   readonly units: DisplayUnits;
   readonly theme: WindgramTheme;
   readonly southern: boolean;
@@ -88,28 +87,19 @@ function BaseChartKey({ mod, kind, units, theme, southern, onPainted }: {
   onPaintedRef.current = onPainted;
 
   useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    const ac = new AbortController();
-    void mod.mountChartKey(host, kind, units, theme, southern, {
-      idPrefix: `gd-${kind}-key`,
-      semantics: { precipitation: null, gust: null },
-      signal: ac.signal
-    }).then(() => { if (!ac.signal.aborted) onPaintedRef.current?.(); });
-    return () => { ac.abort(); };
-  }, [kind, mod, southern, theme, units]);
+    if (hostRef.current) void charts.paintKey(hostRef.current, kind, units, theme, southern).then(() => onPaintedRef.current?.());
+  }, [charts, kind, southern, theme, units]);
 
   return (
     <div class="gd-key-wrap">
-      <div ref={hostRef} class={kind === 'barbs' ? 'gd-barbs-host' : 'gd-key'} data-wg-theme={theme} />
+      <div ref={hostRef} class="gd-key" />
     </div>
   );
 }
 
-/** Viewport-deferred Sounding or Meteogram chart key loaded under its own stylesheet scope with Retry recovery. */
-function DeferredChartKey({ mod, kind, units, theme, southern, enabled, scrollRootRef, onRestoreFocus }: {
-  readonly mod: GuideExamplesMod;
-  readonly kind: Extract<ChartKeyKind, 'sounding' | 'meteogram'>;
+/** The Meteogram's key loads with its chart once it is in view, under its own stylesheet scope with Retry recovery. */
+function MeteogramKey({ charts, units, theme, southern, enabled, scrollRootRef, onRestoreFocus }: {
+  readonly charts: GuideCharts;
   readonly units: DisplayUnits;
   readonly theme: WindgramTheme;
   readonly southern: boolean;
@@ -142,20 +132,14 @@ function DeferredChartKey({ mod, kind, units, theme, southern, enabled, scrollRo
     if (!enabled || !visible) return;
     const host = hostRef.current;
     if (!host) return;
-    const ac = new AbortController();
+    let live = true;
     setStatus('loading');
     void importWithStyles(
-      () => mod.mountChartKey(host, kind, units, theme, southern, {
-        idPrefix: `gd-${kind}-key`,
-        semantics: { precipitation: null, gust: null },
-        signal: ac.signal
-      }),
-      kind
-    )
-      .then(() => { if (!ac.signal.aborted) setStatus('ready'); })
-      .catch(() => { if (!ac.signal.aborted) setStatus('failed'); });
-    return () => { ac.abort(); };
-  }, [enabled, kind, mod, retryCount, southern, theme, units, visible]);
+      () => charts.paintKey(host, 'meteogram', units, theme, southern),
+      'meteogram'
+    ).then(() => { if (live) setStatus('ready'); }, () => { if (live) setStatus('failed'); });
+    return () => { live = false; };
+  }, [charts, enabled, retryCount, southern, theme, units, visible]);
 
   const busy = enabled && visible && status === 'loading';
   return (
@@ -188,34 +172,22 @@ function WindgramTab({ units, wgTheme, southern, scrollRootRef, onRestoreFocus }
   readonly scrollRootRef: RefObject<HTMLDivElement>;
   readonly onRestoreFocus: () => void;
 }) {
-  const [baseMod, setBaseMod] = useState<GuideExamplesMod | null>(() => peekGuideExamples());
-  const [baseStatus, setBaseStatus] = useState<'loading' | 'ready' | 'failed'>(() => peekGuideExamples() ? 'ready' : 'loading');
+  const [charts, setCharts] = useState<GuideCharts | null>(guideCharts.peek);
+  const [failed, setFailed] = useState(false);
   const [baseRetry, setBaseRetry] = useState(0);
-  // Wait until the tall above-the-fold Windgram key paints before observing Sounding/Meteogram below the fold.
+  // Wait until the tall above-the-fold Windgram key paints before observing the Meteogram's below the fold.
   const [basePainted, setBasePainted] = useState(false);
   const isOnline = online.value;
 
   useEffect(() => {
-    const warm = peekGuideExamples();
-    if (warm) {
-      setBaseMod(warm);
-      setBaseStatus('ready');
-      return;
-    }
+    if (charts) return;
     let live = true;
-    setBaseStatus('loading');
-    void loadGuideExamples()
-      .then(loaded => {
-        if (live) {
-          setBaseMod(loaded);
-          setBaseStatus('ready');
-        }
-      })
-      .catch(() => { if (live) setBaseStatus('failed'); });
+    setFailed(false);
+    guideCharts.load().then(loaded => { if (live) setCharts(loaded); }, () => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [baseRetry]);
+  }, [baseRetry, charts]);
 
-  if (baseStatus === 'failed') {
+  if (failed) {
     return (
       <div class="gd-state" role="status">
         <p>{isOnline ? 'Could not load keys' : 'Keys unavailable offline'}</p>
@@ -233,7 +205,7 @@ function WindgramTab({ units, wgTheme, southern, scrollRootRef, onRestoreFocus }
     );
   }
 
-  if (baseStatus !== 'ready' || !baseMod) {
+  if (!charts) {
     return <p class="gd-state" role="status">Loading chart keys…</p>;
   }
 
@@ -241,20 +213,15 @@ function WindgramTab({ units, wgTheme, southern, scrollRootRef, onRestoreFocus }
     <div class="gd-stack">
       <section class="gd-section">
         <h3>Windgram</h3>
-        <BaseChartKey mod={baseMod} kind="windgram" units={units} theme={wgTheme} southern={southern} onPainted={() => setBasePainted(true)} />
+        <BaseChartKey charts={charts} kind="windgram" units={units} theme={wgTheme} southern={southern} onPainted={() => setBasePainted(true)} />
       </section>
       <section class="gd-section">
-        <h3>Wind barbs</h3>
-        <p class="gd-note">{GUIDE_COPY.barbNote}</p>
-        <BaseChartKey mod={baseMod} kind="barbs" units={units} theme={wgTheme} southern={southern} />
-      </section>
-      <section class="gd-section">
-        <h3>Sounding (Skew-T)</h3>
-        <DeferredChartKey mod={baseMod} kind="sounding" units={units} theme={wgTheme} southern={southern} enabled={basePainted} scrollRootRef={scrollRootRef} onRestoreFocus={onRestoreFocus} />
+        <h3>Sounding</h3>
+        <BaseChartKey charts={charts} kind="sounding" units={units} theme={wgTheme} southern={southern} />
       </section>
       <section class="gd-section">
         <h3>Meteogram</h3>
-        <DeferredChartKey mod={baseMod} kind="meteogram" units={units} theme={wgTheme} southern={southern} enabled={basePainted} scrollRootRef={scrollRootRef} onRestoreFocus={onRestoreFocus} />
+        <MeteogramKey charts={charts} units={units} theme={wgTheme} southern={southern} enabled={basePainted} scrollRootRef={scrollRootRef} onRestoreFocus={onRestoreFocus} />
       </section>
     </div>
   );
@@ -565,7 +532,7 @@ export function GuideView({ store, onClose, onBack, onHelp, backLabel = 'Setting
         </div>
         <div ref={bodyRef} id="gd-panel" class="gd-body" role="tabpanel" aria-labelledby={`gd-tab-${tab}`} tabIndex={0}>
           {tab === 'windgram' ? <WindgramTab units={units} wgTheme={wgTheme} southern={southern} scrollRootRef={bodyRef} onRestoreFocus={restorePanelFocus} /> : null}
-          {tab === 'examples' ? <GuideExamplesTab units={units} theme={wgTheme} southern={southern} onRestoreFocus={restorePanelFocus} /> : null}
+          {tab === 'examples' ? <GuideExamplesTab units={units} theme={wgTheme} onRestoreFocus={restorePanelFocus} /> : null}
           {tab === 'symbols' ? <SymbolsTab units={units} mapTheme={mapTheme} /> : null}
           {tab === 'map' ? <MapTab units={units} mapTheme={mapTheme} /> : null}
           {tab === 'accuracy' ? <AccuracyTab units={units} /> : null}

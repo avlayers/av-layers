@@ -19,9 +19,8 @@ import {
 } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
-import { EDGE, GUTTER, SCALE_H } from '@av/charts';
+import { EDGE, GUTTER, hourRow } from '@av/charts';
 import { slider, type Slider, type Touch } from '../dom/touch.ts';
-import { hourNumbers } from './hills.ts';
 import { runsOf, type Run } from './runs.ts';
 
 /** Where the hours are on a chart `w` px wide: the width of one, the middle of one, and the middle of the one with an index. */
@@ -98,10 +97,7 @@ export function chart(w: number, h: number, draw: (hours: Hours) => string, styl
 }
 /** The hours below a chart, for a wide screen, where the time bar is elsewhere. */
 export function hourScale(w: number): string {
-  const { at } = hoursOn(w);
-  const numbers = dayHours().map(hour => ({ hour, x: at(hour) }));
-  const art = hourNumbers(numbers, { y: 18.5, size: 'sm', now: barHour(S.t) });
-  return drawing('chart', { width: w, height: SCALE_H, label: 'Hours' }, art, { slide: `chart:${w}` });
+  return hourRow(dayHours(), barHour(S.t), w, { slide: `chart:${w}` });
 }
 
 /* ---- lines ---- */

@@ -39,7 +39,6 @@ ready, [av-wrf](https://github.com/avlayers/av-wrf) after each
 | [thermodynamics](../packages/thermodynamics/README.md) | Moist air and parcels |
 | [solar](../packages/solar/README.md) | Sun position and daylight |
 | [xc](../packages/xc/README.md) | XC reach and suggested tasks |
-| [windgram](../packages/windgram/README.md) | Windgram, Sounding, Meteogram and route charts |
 | [versions](../packages/versions/README.md) | What the two web apps share: addresses, storage keys, link defaults |
 
 The packages of v2 import only from those above them. `map`, `ui` and `sample` do not
@@ -56,7 +55,8 @@ other package works under any front end, and [lint](../scripts/lint-layers.ts) k
 | [sky](../packages/sky/README.md) | Drawings of the air |
 | [map](../packages/map/README.md) | Map, gestures and 3D view |
 | [ui](../packages/ui/README.md) | Buttons, sliders, marks and panes |
-| [charts](../packages/charts/README.md) | The Windgram and the Sounding of a place |
+| [charts](../packages/charts/README.md) | The Windgram and the Sounding of a place, in both apps |
+| [windgram](../packages/windgram/README.md) | v1's charts of a point, with its Meteogram, and its route profile |
 | [sample](../packages/sample/README.md) | An invented week for tests and the demo |
 
 ## Build and storage

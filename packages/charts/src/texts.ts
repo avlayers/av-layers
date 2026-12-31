@@ -1,4 +1,6 @@
 /** Texts of the hours in a row. */
+import type { Format } from '@av/pilot';
+import type { Hour } from '@av/air';
 import { shapes } from '@av/sky';
 
 /** Least free space between two texts, px. */
@@ -10,3 +12,7 @@ export function spread(texts: readonly (string | null)[], hourWide: number, main
   const first = (main < 0 ? texts.findIndex(text => text !== null) : main) % every;
   return texts.map((text, i) => text !== null && i % every === first);
 }
+
+/** A climb rate, in coarse steps where the forecast is several days ahead. */
+export const climbText = (format: Format, climb: number, { rough }: Pick<Hour, 'rough'>): string =>
+  rough === 'outlook' ? format.roughClimb(climb) : format.climb(climb);

@@ -19,7 +19,7 @@ import {
 import { momentOf } from '@av/charts';
 import { blow, QUIET } from '../../../packages/pilot/test/noon.ts';
 import { partText } from '../src/launch/parts.ts';
-import { forecastOf } from '../src/paint/view.ts';
+import { forecastOf } from '../src/paint/forecast.ts';
 import {
   changed,
   eachHour,

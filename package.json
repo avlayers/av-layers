@@ -31,6 +31,7 @@
     "typecheck:web": "tsc -p apps/web",
     "typecheck:charts": "tsc -p packages/charts",
     "typecheck:ui": "tsc -p packages/ui",
+    "typecheck:windgram": "tsc -p packages/windgram",
     "typecheck:api": "tsc -p apps/api",
     "typecheck:mcp": "tsc -p apps/mcp",
     "typecheck:tiles": "tsc -p apps/tiles",
@@ -81,8 +82,7 @@
     "visual-check": "node --import tsx scripts/visual-check.ts",
     "preview:screens": "node --import tsx scripts/visual-check.ts --screens",
     "api-golden": "node --import tsx scripts/api-golden.ts",
-    "release:matrix": "node --import tsx scripts/release-matrix.ts",
-    "windgram:example": "node --import tsx scripts/windgram-example.ts"
+    "release:matrix": "node --import tsx scripts/release-matrix.ts"
   },
   "devDependencies": {
     "@av/air": "workspace:*",

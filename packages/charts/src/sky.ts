@@ -16,7 +16,7 @@ import { momentOf } from './moment.ts';
 import { paperOf, type Paper } from './paper.ts';
 import { roofAreas, roofChips, roofsArt, roofsOver, type Area } from './roofs.ts';
 import { EDGE, GUTTER, PICTURE_H, skySheet } from './sheet.ts';
-import { dayOf, hourOf } from '@av/feed';
+import { dayOf, hourOf, isInDay } from '@av/feed';
 import type { View } from './view.ts';
 
 /** The picture of the hour that opens into the days, `PICTURE_H` px high. */
@@ -76,9 +76,7 @@ function weather({ paper, shot, camera, field: { left, right }, days }: Scene): 
 }
 /** The picture of the hour fades while it opens into the days. */
 function fading({ h }: Paper, picture: Picture | undefined, open: number): string {
-  return picture && open < 0.5
-    ? fade(1 - smoothstep(0, 0.3, open), placed({ y: h - PICTURE_H }, picture.art()))
-    : '';
+  return picture && open < 0.5 ? fade(1 - smoothstep(0, 0.3, open), placed({ y: h - PICTURE_H }, picture.art())) : '';
 }
 /** The names and numbers of three days, and the airspace, whose chips are beside them. */
 function textsIn({ paper, shot, camera, days }: Scene): {
@@ -108,8 +106,15 @@ function marks({ paper, shot, camera, days }: Scene, { roofs }: Texts): string {
     ]) + (open > 0.98 && !paper.spot.flat ? axisButton(paper, GUTTER - 3) : '')
   );
 }
-/** The time line, and what is above it: the rows of the day, and the values of the hour. From day to day the line keeps its place. */
-function lineOfNow(scene: Scene, { texts, roofs }: Texts, { t, z, change }: Pick<SkyStyle, 't' | 'z' | 'change'>): string {
+/**
+ * The time line, and what is above it: the rows of the day, and the values of the hour. From day to day the line keeps its place. An hour
+ * that is not in the drawing has only the rows.
+ */
+function lineOfNow(
+  scene: Scene,
+  { texts, roofs }: Texts,
+  { t, z, change }: Pick<SkyStyle, 't' | 'z' | 'change'>
+): string {
   const { paper, shot, camera, before } = scene;
   const { open, shown, day, hour } = shot;
   const moment = momentOf(paper.view, t);
@@ -117,18 +122,19 @@ function lineOfNow(scene: Scene, { texts, roofs }: Texts, { t, z, change }: Pick
   const isSame = change?.before.span === 1 && shown.span === 1;
   const x = before && change && !isSame ? mix(before.xOf(day)(hour), goal, change.share) : goal;
   const ofDay = (): string => (before ? '' : dayWinds(paper, camera, shot));
-  const values = (): string => dayRows(paper, camera, day) + ladder(paper, { x, side: sideAt(hour), t, now: moment });
+  const values = (): string => ladder(paper, { x, side: sideAt(hour), t, now: moment });
+  const isIn = isInDay(paper.view.hours, hour);
   return fade(
     openedAt(open),
     (shown.span === 1 ? ofDay() + roofChips(paper, roofs) : '') +
-      lineAt(paper, x, [...texts, ...roofs.map(({ chip }) => chip)]) +
-      (shown.span === 1 && !before ? values() : '') +
+      (isIn ? lineAt(paper, x, [...texts, ...roofs.map(({ chip }) => chip)]) : '') +
+      (shown.span === 1 && !before ? dayRows(paper, camera, day) + (isIn ? values() : '') : '') +
       hillSigns(paper, moment.wind) +
-      cursor(paper, x, z)
+      (isIn ? cursor(paper, x, z) : '')
   );
 }
 
-const NAMES: Readonly<Record<Span, string>> = { 1: 'the day', 3: 'three days' };
+const NAMES: Readonly<Record<Span, string>> = { 1: 'the day', 2: 'two days', 3: 'three days' };
 /** The drawing, and what moves with the time over it. */
 interface SkyArt {
   readonly still: string;

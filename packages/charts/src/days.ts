@@ -3,14 +3,14 @@ import { paintDay, type Frame } from '@av/sky';
 import { Cache } from '@av/air/cache';
 import { f } from '@av/air/math';
 import { circle, placed, rect } from '@av/sky/svg';
-import { noDataAt } from '@av/ui';
+import { signOver } from '@av/ui';
 import type { Camera, Span } from './camera.ts';
 import type { Paper } from './paper.ts';
 import { noonOf } from '@av/feed';
 import type { View } from './view.ts';
 
-/** Three days have only what tells them apart. */
-const DETAILS: Readonly<Record<Span, Frame['detail']>> = { 1: 'full', 3: 'days' };
+/** Several days have only what tells them apart. */
+const DETAILS: Readonly<Record<Span, Frame['detail']>> = { 1: 'full', 2: 'days', 3: 'days' };
 /** The frame of a day, by the position of its hours. */
 function frameOf({ view, scale, y }: Paper, x: (hour: number) => number, id: string, span: Span): Frame {
   const { lo, hi } = scale;
@@ -40,7 +40,7 @@ const isRough = ({ hourAt }: View, day: number): boolean => hourAt(noonOf(day))?
 /** The sign for a day whose forecast has loaded and has no hour. */
 function emptySign({ hours, hourAt, lack }: View, day: number, x: number, y: number): string {
   if (hours.some(hour => hourAt(day * 24 + hour) !== null)) return '';
-  return noDataAt(x, y, { icon: lack.icon, hold: lack.name });
+  return signOver(x, y, lack.art, { hold: lack.name });
 }
 /** The part of the sheet with the days, px. */
 export interface Field {

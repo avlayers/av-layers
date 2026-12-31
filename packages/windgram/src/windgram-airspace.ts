@@ -1,8 +1,7 @@
 // Airspace over the point (Windgram: floors solid, ceilings dashed) and along the route (route section: hatched
 // volumes and boundary strokes over the climb dome). Both charts name the airspace only in their cursor's readout.
 
-import { byRank, isCaution, isNoGo, limitHeightM, UNKNOWN_TAG, type ChartAirspace, type ChartLimit } from './airspace-limit.ts';
-import type { PublishedForecastHour } from './internal-meteo.ts';
+import { byRank, isCaution, isNoGo, UNKNOWN_TAG, type ChartAirspace } from './airspace-limit.ts';
 import { escapeMarkup, svgText as text } from './windgram-markup.ts';
 import { svgNumber as fmt } from './windgram-format.ts';
 import type { WindgramScale } from './windgram-vertical.ts';
@@ -32,35 +31,6 @@ const TAG_SIZE = 9.5, TAG_CHAR = 6.2;
 const tagWidth = (text: string) => text.length * TAG_CHAR + 6;
 /** y of `m` on `scale`, unclamped: the plot clip cuts what falls outside. */
 const rawY = (scale: WindgramScale, m: number) => scale.bottom - (m - scale.floorM) / (scale.topM - scale.floorM) * (scale.bottom - scale.top);
-
-function boundary(zone: ChartAirspace, limit: ChartLimit | null, hour: PublishedForecastHour | undefined) {
-  if (!limit || (zone.equipment && limit.agl && hour?.fineTerrainM == null && hour?.modelTerrainM == null)) return null;
-  return limitHeightM(limit, hour);
-}
-
-/** Floor and ceiling lines for each airspace along `runs`: each run a line through x and the profile hour drawn there. */
-export function airspaceLinesMarkup(scale: WindgramScale, airspace: readonly ChartAirspace[], runs: readonly (readonly { x: number; hour: PublishedForecastHour | undefined }[])[]): string {
-  let row = 0;
-  return airspace.map(zone => {
-    const line = (limit: ChartLimit | null, dash: boolean) => {
-      if (!limit) return '';
-      let path = '';
-      for (const run of runs) {
-        let draw = false;
-        for (const { x, hour } of run) {
-          const height = boundary(zone, limit, hour);
-          if (height !== null) path += `${draw ? 'L' : 'M'}${fmt(x)} ${fmt(rawY(scale, height))}`;
-          draw = height !== null;
-        }
-      }
-      return path ? `<path d="${path}" class="wg-as-line"${dash ? ' data-ceiling=""' : ''}/>` : '';
-    };
-    const eq = zone.equipment, x = eq ? runs[0]?.[0]?.x : 0;
-    if (x === undefined) return '';
-    const caution = !eq && isCaution(zone);
-    return `<g class="wg-as"${eq ? '' : kindAttr(isNoGo(zone), caution)}>${eq ? `<title>${escapeMarkup(zone.tag)}</title>` : ''}${line(zone.floor, Boolean(eq) || caution)}${line(zone.ceiling, true)}${eq ? equipmentLabel(x, scale.top + 12 * ++row, eq) : ''}</g>`;
-  }).join('');
-}
 
 const equipmentLabel = (x: number, y: number, code: string) => text(x + 3, y, code, 'class="wg-equipment" text-anchor="start"');
 
@@ -192,13 +162,6 @@ export function routeZonesAt(scale: WindgramScale, airspace: readonly RouteAirsp
   }
   return ordered(scale, [...lowest.values()].map(zone => ({
     tag: zone.tag, nogo: isNoGo(zone), caution: isCaution(zone), floor: zone.floorM, ceiling: zone.ceilingM, flFloor: zone.flFloor ?? /(?:^| )FL\d+$/.test(zone.tag)
-  })));
-}
-
-/** The airspace over the point in `hour` (flight levels at its pressure), in readout order. */
-export function pointZonesAt(scale: WindgramScale, airspace: readonly ChartAirspace[], hour: PublishedForecastHour | undefined) {
-  return ordered(scale, airspace.map(zone => ({
-    tag: zone.tag, nogo: isNoGo(zone), caution: isCaution(zone), floor: boundary(zone, zone.floor, hour), ceiling: boundary(zone, zone.ceiling, hour)
   })));
 }
 

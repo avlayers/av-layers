@@ -9,7 +9,7 @@ const temp = useTempDirs();
 const tokens = ':root,\n#app { --av-hit: 44px; --av-type-1: .6875rem; --av-ink: #fff; --av-bar: calc(50px + 1vh) }';
 
 /** Exercise Vite's own import expansion, separate lazy CSS and generated HTML. */
-async function site({ owner = tokens, layer = 'layer(tokens)', css = '', lazy = '', js = '', html = '' } = {}) {
+async function site({ owner = tokens, layer = 'layer(tokens)', css = '', lazy = '', js = '', html = '', colours = false } = {}) {
   const root = await realpath(await temp.dir());
   const file = join(root, 'tokens.css');
   await writeFile(file, owner);
@@ -19,7 +19,7 @@ async function site({ owner = tokens, layer = 'layer(tokens)', css = '', lazy = 
   await writeFile(join(root, 'main.css'), `@import "./linked.css" ${layer}; ${css}`);
   await writeFile(join(root, 'later.css'), `.later { height: var(--av-hit) } ${lazy}`);
   const result = await build({
-    root, configFile: false, logLevel: 'silent', plugins: [fixedMetrics(file)],
+    root, configFile: false, logLevel: 'silent', plugins: [fixedMetrics(file, { colours })],
     build: { write: false, cssMinify: false }
   });
   if (!('output' in result)) throw new Error('Expected one build');
@@ -70,6 +70,17 @@ it('keeps look and conditional overrides in the drawing layer while resolving th
   expect(built).toContain('--wm-tint: .2');
   expect(built).toContain('--wm-tint: .5');
   expect(built).toContain('--wm-rim: 20px');
+});
+
+it('resolves the colours that every look shares', async () => {
+  const built = await site({
+    colours: true,
+    owner: `:root { --wm-cloud: #ffffff; } :root, [data-look="light"] { --wm-ink: #15304f } [data-look="dark"] { --wm-ink: #eaf1f8 }`,
+    css: '.item { fill: var(--wm-cloud); stroke: var(--wm-ink) }',
+    lazy: '.later { fill: var(--wm-cloud) }'
+  });
+  expect(built).toContain('fill: #ffffff; stroke: var(--wm-ink)');
+  expect(built).not.toContain('--wm-cloud');
 });
 
 it.each([

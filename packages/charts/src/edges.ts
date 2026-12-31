@@ -1,14 +1,14 @@
 /** Above and below the weather of a day: the greatest climb rate of each hour in its colour, the cloud cover, and the temperature on the ground. */
 import type { Format } from '@av/pilot';
 import { shapes } from '@av/sky';
-import type { Air } from '@av/air';
+import { groundTemp, type Air } from '@av/air';
 import { rect, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
-import { spread } from './texts.ts';
+import { climbText, spread } from './texts.ts';
 
 /** The rows above the weather, px from the top, and the space beside the text of a chip. */
 const COVER = { y: 0, height: 4 };
-const CHIP = { y: 7, height: 15, beside: 3 };
+export const CHIP = { y: 7, height: 15, beside: 3 };
 /** The hours of a day, and the position of an hour. */
 interface Hours {
   readonly airs: readonly Air[];
@@ -16,7 +16,7 @@ interface Hours {
 }
 /** The greatest climb rate as a number on the colour of its band. */
 export function climbRow(format: Format, { airs, x }: Hours): string {
-  const texts = airs.map(({ lift }) => (lift ? format.climb(lift.climb) : null));
+  const texts = airs.map(({ hour, lift }) => (lift ? climbText(format, lift.climb, hour) : null));
   const hourWide = x(1) - x(0);
   const shown = spread(texts, hourWide);
   return airs
@@ -49,8 +49,10 @@ export const GROUND_ROW = 15;
 /** A number on the ground of a drawing `h` px high. */
 export const groundNumber = (x: number, h: number, text: string): string =>
   words('ground-number', x, h - 4, text, { size: 'xs', anchor: 'middle' });
-export function warmthRow(format: Format, h: number, { airs, x }: Hours): string {
-  const texts = airs.map(({ hour: { temp } }) => (temp === null ? null : format.degrees(temp)));
+/** At ground `z` m above the sea. */
+export function warmthRow(format: Format, h: number, z: number, { airs, x }: Hours): string {
+  const temps = airs.map(({ hour }) => groundTemp(hour, z));
+  const texts = temps.map(temp => (temp === null ? null : format.degrees(temp)));
   const shown = spread(texts, x(1) - x(0));
   return airs.map(({ hour }, i) => (shown[i] ? groundNumber(x(hour.hour), h, texts[i]!) : '')).join('');
 }

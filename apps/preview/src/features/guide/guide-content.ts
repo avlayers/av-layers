@@ -25,6 +25,7 @@ import {
   STAR_RATING_PARAMETERS,
   STORM_BOLT_PARAMETERS
 } from '@av/soaring/parameters';
+import type { Sky as ExampleSky } from '@av/windgram/guide';
 import type { Sky } from '@av/windgram/sky';
 import { SNOWGLOBE_RADIUS_M } from '../../app/snowglobe-state';
 import { fieldButton } from '../../layers/channels';
@@ -87,14 +88,6 @@ interface ControlSection {
 }
 
 /** Upper-air scenarios whose featured cloud/wave/storm structure extends above the soaring band. */
-export const FULL_HEIGHT_SCENARIOS = new Set<string>([
-  'mountain-wave',
-  'cirrus-shield',
-  'overdevelopment',
-  'loaded-gun',
-  'inverted-v'
-]);
-
 const SURFACE_WIND_M = 10;
 const CAPE_MODERATE_JKG = scalarLayer('cape-jkg')?.bands?.[1]?.from ?? 250;
 const CAPE_STRONG_JKG = 1000;
@@ -166,21 +159,21 @@ function joinModels(ids: readonly string[]): string {
 }
 
 export const GUIDE_COPY = {
-  barbNote: 'Staff points into the wind; feathers show speed',
-  recordedNote: 'Compare real recorded forecast days on the standalone gallery (requires connection)',
-  recordedOffline: 'Recorded days gallery needs a connection',
-  southernExampleNote: 'Synthetic sample site sits at 37.65° N (Northern Hemisphere barbs)',
   windRoseTitle: 'Ground wind and sectors',
   windRoseBody: 'Wedge sits upwind pointing downwind; solid green good, hatched possible',
   windRoseDetail: 'Dial tints by speed and gust; solid red face on tailwind, lee, or over limit; red ring on hazard or LEE aloft'
 } as const;
 
-/** All 20 offline synthetic scenarios grouped into four pilot-facing weather regimes. */
-export const EXAMPLE_GROUPS: readonly (readonly [title: string, ids: readonly string[]])[] = [
-  ['Thermals and blue sky', ['spring-thermic', 'blue-day', 'cumulus-streets', 'high-desert', 'humid-popcorn']],
-  ['Capped, inverted, and clouded', ['inversion-cap', 'spread-out', 'cu-under-deck', 'fog-burnoff', 'stratus-overcast', 'stable-winter']],
-  ['Wind, ridge, and wave', ['ridge-wind', 'shear-no-lift', 'mountain-wave', 'sea-breeze']],
-  ['Storms and fronts', ['overdevelopment', 'loaded-gun', 'inverted-v', 'cirrus-shield', 'cold-front']]
+const ids = (...of: readonly string[]) => ({ id }: ExampleSky) => of.includes(id);
+const kind = (of: ExampleSky['kind']) => (sky: ExampleSky) => sky.kind === of;
+/** The example skies by weather: typical days, rarer weather, and recorded days. */
+export const EXAMPLE_GROUPS: readonly (readonly [title: string, isIn: (sky: ExampleSky) => boolean])[] = [
+  ['Thermals and blue sky', ids('spring-thermic', 'blue-day', 'cumulus-streets', 'high-desert', 'humid-popcorn')],
+  ['Capped, inverted, and clouded', ids('inversion-cap', 'spread-out', 'cu-under-deck', 'fog-burnoff', 'stratus-overcast', 'stable-winter')],
+  ['Wind, ridge, and wave', ids('ridge-wind', 'shear-no-lift', 'mountain-wave', 'sea-breeze')],
+  ['Storms and fronts', ids('overdevelopment', 'loaded-gun', 'inverted-v', 'cirrus-shield', 'cold-front')],
+  ['Other weather', kind('other')],
+  ['Recorded days', kind('recorded')]
 ];
 
 export function launchMarkerRows(units: DisplayUnits): readonly GuideRow[] {

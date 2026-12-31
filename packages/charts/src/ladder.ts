@@ -5,6 +5,7 @@ import { placed, widthOf, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { windBetween, type Moment } from './moment.ts';
 import { windHeights, type Paper } from './paper.ts';
+import { climbText } from './texts.ts';
 import { heightText } from './view.ts';
 import { windChip } from './windchip.ts';
 import { wing } from './wing.ts';
@@ -72,7 +73,7 @@ function lift({ view, scale, y }: Paper, { x, side, now }: Line): string {
   return (
     placed({ x, y: at - 5 }, wing(1.25)) +
     words('number', x - side * BESIDE, at - 1, heightText(view, top), { ...anchor, size: 'base' }) +
-    words('number', x - side * BESIDE, at + 14, view.format.climb(climb), {
+    words('number', x - side * BESIDE, at + 14, climbText(view.format, climb, now), {
       ...anchor,
       size: 'sm',
       lift: liftStep(climb)

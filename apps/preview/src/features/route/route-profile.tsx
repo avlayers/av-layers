@@ -78,7 +78,7 @@ let sectionModule: Promise<Section> | null = null;
 export const loadSection = () => sectionModule ??= importWithStyles(
   () => import('@av/windgram/route-section'),
   'route-section',
-  ['windgram', 'guide-examples']
+  ['windgram', 'guide']
 ).catch(error => {
   sectionModule = null;
   throw error;

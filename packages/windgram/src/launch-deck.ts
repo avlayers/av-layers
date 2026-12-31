@@ -1,17 +1,15 @@
 // Stacked launch-page chart controller: renders Windgram, Meteogram and Sounding (Skew-T) together from one forecast series.
 
 import {
-  hasNativeProfiles,
   unitsKey,
   type GeoPoint,
   type PinnedBuild,
   type PointFrame,
   type DisplayUnits,
 } from '@av/client';
-import type { ChartAirspace } from './airspace-limit.ts';
-import { localDateKey, type PublishedForecastHour } from './internal-meteo.ts';
+import { localDateKey } from './internal-meteo.ts';
 import { meteogramKeyMarkup, renderMeteogram, type Meteogram } from './meteogram.ts';
-import { elementFactory, heightSwitch } from './panel-dom.ts';
+import { createPointCharts, windgramHeight, type PointGround } from './point-charts.ts';
 import { pickRepresentativeFrameInDay, type DayHour } from './point-calendar.ts';
 import { nextBoundaryFrame, preparePointData, type PointWindgramInput } from './point-data.ts';
 import {
@@ -20,37 +18,26 @@ import {
   resolveStitchedDayWindow,
   type PointViewMode,
 } from './point-view-mode.ts';
-import { renderPointSeries } from './scalar-point.ts';
-import { renderSounding, soundingKeyMarkup, type SoundingReading } from './sounding.ts';
-import './styles/windgram-panel.css';
-import { findVisibleChartHourIndex, mountWindgram, type WindgramMount } from './windgram-dom.ts';
-import { renderWindgramKey, windgramKeyMarks } from './windgram-key.ts';
-import { formatHourReadout } from './windgram-readout.ts';
-import { buildStitchedWindgramView } from './windgram-stitched.ts';
+import { soundingKeyMarkup, windgramKeyMarkup } from './windgram-key.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
 import { daylightForDate, windgramClock } from './windgram-time-axis.ts';
-import { buildWindgramView, type WindgramView } from './windgram-view.ts';
 
 interface LaunchDeckHosts {
   readonly windgram: HTMLElement;
-  readonly windgramTools?: HTMLElement | null;
   readonly windgramKey?: HTMLElement | null;
   readonly meteogram: HTMLElement;
   readonly meteogramKey?: HTMLElement | null;
   readonly sounding: HTMLElement;
   readonly soundingHour?: HTMLElement | null;
-  readonly soundingReadout?: HTMLElement | null;
   readonly soundingKey?: HTMLElement | null;
 }
 
-interface LaunchDeckOptions {
+interface LaunchDeckOptions extends PointGround {
   readonly point: GeoPoint;
   readonly frameId: string | null;
   readonly unitSystem: DisplayUnits;
   readonly theme: WindgramTheme;
   readonly timeZone?: string;
-  readonly launchM?: number | null;
-  readonly airspace?: readonly ChartAirspace[];
   readonly totalFrames?: number;
   readonly loading?: boolean;
   readonly viewMode: PointViewMode;
@@ -58,7 +45,6 @@ interface LaunchDeckOptions {
   readonly onViewModeChange?: (mode: PointViewMode) => void;
   readonly onRequestFullHorizon?: () => void;
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
-  readonly onCanSnapToTol?: (canSnap: boolean) => void;
   readonly onSoundingAvailable?: (available: boolean) => void;
 }
 
@@ -66,7 +52,6 @@ export interface LaunchDeckController {
   refresh(input: PointWindgramInput, options: LaunchDeckOptions): void;
   selectDay(dayKey: string): void;
   stepHour(delta: -1 | 1): void;
-  snapToTol(): void;
   dispose(): void;
 }
 
@@ -81,8 +66,7 @@ export function mountLaunchDeck(
   const owner = hosts.windgram.ownerDocument;
   const browser = owner.defaultView;
   const idPrefix = `av-launch-deck-${++nextDeckId}`;
-  const nativeProfiles = hasNativeProfiles(build);
-  const { site, manifestCalendar, daylightKeys, supportsMultiDay, mapFrames, selection, usesDsm, storms, derive } =
+  const { site, manifestCalendar, daylightKeys, supportsMultiDay, mapFrames, isSettled, selection, derive } =
     preparePointData(build, initialInput, initialOptions);
 
   const srReadout = owner.createElement('p');
@@ -90,7 +74,6 @@ export function mountLaunchDeck(
   srReadout.setAttribute('role', 'status');
   hosts.windgram.parentElement?.append(srReadout);
 
-  let rawFrames = initialInput.frames;
   let data = derive(initialInput, initialOptions);
   let opts = initialOptions;
   const todayLocalKey = localDateKey(new Date().toISOString(), site.timeZone);
@@ -101,20 +84,7 @@ export function mountLaunchDeck(
     if (el && keySigs.get(el) !== sig) { el.innerHTML = html(); keySigs.set(el, sig); }
   };
   let wgWidth = 0, mgWidth = 0, sndWidth = 0;
-  let singleDayCache: { key: string; frames: readonly (PointFrame | undefined)[]; daylight: WindgramView; full: () => WindgramView } | null = null;
-  let stitchedCache: { key: string; frames: readonly (PointFrame | undefined)[]; view: WindgramView } | null = null;
-  let mountedView: WindgramView | null = null;
-  let mountedTheme: WindgramTheme | null = null;
-  let mounted: WindgramMount | null = null;
   let meteogramState: { drawn: Meteogram; key: string; hours: readonly DayHour[]; frames: readonly (PointFrame | undefined)[] } | null = null;
-  let soundingRead: ((y: number) => SoundingReading | null) | null = null;
-  let soundingRest: number | null = null;
-  let soundingKey = '';
-  let soundingFrames: readonly (PointFrame | undefined)[] = [];
-  let cachedAirspaceRef: LaunchDeckOptions['airspace'];
-  let cachedAirspaceKey = '[]';
-  let scalarUpdate: ReturnType<typeof renderPointSeries> | null = null;
-  let scalarFrameCount = -1;
   let disposed = false;
 
   const publishVisibleDays = (days: readonly string[] | null) => {
@@ -141,50 +111,20 @@ export function mountLaunchDeck(
     selectFrame(selection.step(data, opts.frameId, delta));
   };
 
-  const showSoundingReading = (y: number | null) => {
-    const reading = y === null ? null : soundingRead?.(y) ?? null;
-    if (hosts.soundingReadout) {
-      const node = elementFactory(owner);
-      hosts.soundingReadout.replaceChildren(...(reading ? [reading.height, node('span', 'wg-read-air', reading.air),
-        ...(reading.dew ? [node('span', 'wg-read-dew', reading.dew)] : []), ...(reading.wind ? [reading.wind] : [])]
-        .flatMap((part, i) => i ? [' · ', part] : [part]) : []));
-    }
-    const cursor = hosts.sounding.querySelector('[data-sounding-cursor]');
-    cursor?.setAttribute('visibility', reading ? 'visible' : 'hidden');
-    if (reading) cursor?.setAttribute('transform', `translate(0 ${y})`);
-  };
+  const charts = createPointCharts(
+    { windgram: hosts.windgram, sounding: hosts.sounding, status: srReadout }, build, initialOptions.point, site.timeZone, isSettled,
+    {
+      onFrame: selectFrame,
+      step: stepHour,
+      openDay: dateKey => { opts.onViewModeChange?.('1d'); selectDay(dateKey); },
+      showDays: () => opts.onViewModeChange?.('3d'),
+    },
+  );
 
-  let soundingTouch: { id: number; x: number; y: number } | null = null;
-  const showSoundingAt = (event: PointerEvent) => {
-    const svg = hosts.sounding.firstElementChild;
-    if (!(svg instanceof SVGSVGElement)) return;
-    const box = svg.getBoundingClientRect(), scale = box.height > 0 ? svg.viewBox.baseVal.height / box.height : 1;
-    showSoundingReading((event.clientY - box.top) * scale);
-  };
-  const moved = (e: PointerEvent, t: { x: number; y: number }) => Math.hypot(e.clientX - t.x, e.clientY - t.y) > 10;
   const ac = new AbortController(), sig = { signal: ac.signal };
   const listen = (el: HTMLElement, handlers: Record<string, (event: never) => void>) => {
     for (const [type, fn] of Object.entries(handlers)) el.addEventListener(type, fn as EventListener, sig);
   };
-  listen(hosts.sounding, {
-    pointerdown: (e: PointerEvent) => {
-      if (e.pointerType === 'touch') soundingTouch = e.isPrimary === false ? null : { id: e.pointerId, x: e.clientX, y: e.clientY };
-      else showSoundingAt(e);
-    },
-    pointermove: (e: PointerEvent) => {
-      if (e.pointerType === 'touch') { if (soundingTouch?.id === e.pointerId && moved(e, soundingTouch)) soundingTouch = null; }
-      else showSoundingAt(e);
-    },
-    pointerup: (e: PointerEvent) => {
-      if (e.pointerType !== 'touch') return;
-      const start = soundingTouch;
-      soundingTouch = null;
-      if (start?.id === e.pointerId && !moved(e, start)) showSoundingAt(e);
-    },
-    pointercancel: (e: PointerEvent) => { if (soundingTouch?.id === e.pointerId) soundingTouch = null; },
-    pointerleave: (e: PointerEvent) => { if (e.pointerType === 'mouse') showSoundingReading(soundingRest); },
-  });
-
   const showMeteogramCursor = (validAt: string | null) => {
     const layer = hosts.meteogram.querySelector('[data-mg-cursor]');
     if (!layer || !meteogramState) return;
@@ -219,16 +159,9 @@ export function mountLaunchDeck(
   };
   listen(hosts.meteogram, { pointermove: onMeteogramMove, pointerleave: onMeteogramLeave, pointerup: onMeteogramUp, pointercancel: restMeteogramCursor, click: onMeteogramClick, keydown: onMeteogramKeyDown });
 
-  const clearSoundingText = () => {
-    if (hosts.soundingHour) hosts.soundingHour.textContent = '';
-    if (hosts.soundingReadout) hosts.soundingReadout.textContent = '';
-  };
-
   const hostWidth = (el: HTMLElement, fallback: number) => Math.max(280, Math.floor(el.clientWidth || fallback));
   const sameFrames = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((v, i) => v === b[i]);
-  const height = heightSwitch(hosts.windgram, () => render(true));
-  if (nativeProfiles) hosts.windgramTools?.prepend(height.button);
-  const render = (heightOnly = false) => {
+  const render = () => {
     if (disposed) return;
     const timeZone = data.forecast.site.timeZone;
     const units = opts.unitSystem, unitKey = unitsKey(units);
@@ -236,15 +169,13 @@ export function mountLaunchDeck(
     const southern = opts.point.lat < 0;
     const selectedValidAt = currentPointValidTime();
     const selectedDay = selectedValidAt ? localDateKey(selectedValidAt, timeZone) : undefined;
-    if (!heightOnly && !opts.loading && selection.needsHorizon(data, opts.frameId, selectedDay)) {
+    if (!opts.loading && selection.needsHorizon(data, opts.frameId, selectedDay)) {
       queueMicrotask(() => { if (!disposed) opts.onRequestFullHorizon?.(); });
     }
     const targetDayKey = selectedDay && data.days.has(selectedDay) ? selectedDay : data.days.keys().next().value;
     const dayHours = targetDayKey === undefined ? undefined : data.days.get(targetDayKey);
     const showChart = dayHours !== undefined && (data.hasSounding || (!opts.loading && data.hasValues));
     if (!showChart || targetDayKey === undefined) {
-      height.button.hidden = true;
-      mountedView = null;
       publishVisibleDays(null);
       return;
     }
@@ -266,92 +197,14 @@ export function mountLaunchDeck(
     }
     publishVisibleDays(windowDays);
 
-    // 1. Windgram (or scalar fallback)
-    if (!nativeProfiles) {
-      if (!scalarUpdate || scalarFrameCount !== rawFrames.length) {
-        scalarFrameCount = rawFrames.length;
-        scalarUpdate = renderPointSeries(hosts.windgram, { frames: rawFrames }, build, {
-          point: opts.point, frameId: opts.frameId, unitSystem: units,
-          loading: opts.loading, onFrame: id => opts.onFrame(id),
-        });
-      } else {
-        scalarUpdate(opts.frameId, units, opts.frameId, opts.loading);
-      }
-    } else {
-      const widthPx = hostWidth(hosts.windgram, 820);
+    // 1. Windgram
+    {
+      const width = hostWidth(hosts.windgram, 820);
       wgWidth = hosts.windgram.clientWidth;
-      if (opts.airspace !== cachedAirspaceRef) {
-        cachedAirspaceRef = opts.airspace;
-        cachedAirspaceKey = JSON.stringify(opts.airspace ?? []);
-      }
-      const airspaceKey = cachedAirspaceKey;
-    const keyTail = `${unitKey}|${widthPx}|${data.siteTerrainKey}|${opts.launchM}|${airspaceKey}|${height.range}`;
-      const baseOpts = { unitSystem: units, timeZone, widthPx, heightRange: height.range, launchM: opts.launchM, airspace: opts.airspace } as const;
-      let view: WindgramView;
-      if (effectiveMode === '3d' || data.outlookDays.has(targetDayKey)) {
-        const stitchDays = effectiveMode === '3d' ? windowDays : [targetDayKey];
-        const frames = stitchDays.flatMap(d => (data.days.get(d) ?? []).map(h => data.loaded.get(h.id)));
-        const key = `${stitchDays.join(',')}|${effectiveMode}|${data.bestDayKey ?? ''}|${frames.length}|${keyTail}`;
-        if (stitchedCache?.key !== key || !sameFrames(stitchedCache.frames, frames)) {
-          stitchedCache = {
-            key, frames,
-            view: buildStitchedWindgramView(data.forecast, {
-              ...baseOpts,
-              dateKeys: stitchDays,
-              selectedDateKey: effectiveMode === '3d' ? targetDayKey : null,
-              bestDateKey: effectiveMode === '3d' ? data.bestDayKey : null,
-              outlookDays: data.outlookDays, outlookChanges: data.outlookChanges,
-            }),
-          };
-        }
-        view = stitchedCache.view;
-      } else {
-        const frames = dayHours.map(h => data.loaded.get(h.id));
-        const key = `${targetDayKey}|${dayHours.length}|${keyTail}`;
-        if (singleDayCache?.key !== key || !sameFrames(singleDayCache.frames, frames)) {
-          const daylight = buildWindgramView(data.forecast, { ...baseOpts, hours: { timeZone, dateKey: targetDayKey } });
-          let full: WindgramView | undefined;
-          singleDayCache = { key, frames, daylight, full: () => full ??= buildWindgramView(data.forecast, { ...baseOpts, hours: dayHours }) };
-        }
-        const visibleDayHours = singleDayCache.daylight.hours.filter(h => h.x >= singleDayCache!.daylight.left && h.x <= singleDayCache!.daylight.left + singleDayCache!.daylight.plotWidth);
-        view = visibleDayHours.length >= Math.min(2, dayHours.length) && visibleDayHours.length > 0 ? singleDayCache.daylight : singleDayCache.full();
-      }
-
-      const selectedInChart = findVisibleChartHourIndex(view, selectedValidAt) >= 0;
-      let offChartReadout: string | null = null;
-      if (!selectedInChart && selectedValidAt !== null && effectiveMode === '1d' && singleDayCache) {
-        const fullView = singleDayCache.full();
-        const fullIdx = fullView.hours.findIndex(hour => hour.validAt === selectedValidAt);
-        if (fullIdx >= 0) offChartReadout = formatHourReadout(fullView, fullIdx, units);
-      }
-      if (!mounted) {
-        mounted = mountWindgram(hosts.windgram, {
-          view, idPrefix, readout: srReadout, selectedValidAt, offChartReadout, theme,
-          onStepHour: stepHour,
-          onSelectDay: dateKey => { opts.onViewModeChange?.('1d'); selectDay(dateKey); },
-          onZoomMode: (direction, dateKey) => {
-            if (direction === 'in') { opts.onViewModeChange?.('1d'); if (dateKey) selectDay(dateKey); }
-            else opts.onViewModeChange?.('3d');
-          },
-          onCanSnapToTol: canSnap => opts.onCanSnapToTol?.(canSnap),
-          onSelectHour: validAt => {
-            const id = data.frameIdByValidTime.get(validAt);
-            if (id) opts.onFrame(id);
-          },
-        });
-      } else {
-        if (mountedView !== view || mountedTheme !== theme) mounted.update(view, theme);
-        mounted.select(selectedValidAt, offChartReadout);
-      }
-      if (mountedView !== view) height.sync();
-      mountedView = view;
-      mountedTheme = theme;
-
-      const marks = { usesDsm, southernHemisphere: southern, storms, ...windgramKeyMarks(view) };
-      setKey(hosts.windgramKey, `${unitKey}|${theme}|${Object.values(marks).join()}`, () => renderWindgramKey(units, marks, theme));
+      charts.update({ ...opts, data, loading: Boolean(opts.loading), units, days: windowDays, selected: selectedValidAt });
+      charts.windgram(width, windgramHeight(width));
+      setKey(hosts.windgramKey, `${unitKey}|${theme}`, () => windgramKeyMarkup(units, theme));
     }
-
-    if (heightOnly) return;
 
     // 2. Meteogram
     {
@@ -386,47 +239,15 @@ export function mountLaunchDeck(
       setKey(hosts.meteogramKey, `${unitKey}|${theme}|${southern}`, () => meteogramKeyMarkup(data.forecast.semantics, units, southern, theme));
     }
 
-    // 3. Sounding (Skew-T)
-    {
-      const forecastByValidAt = new Map(data.forecast.hours.map(item => [item.validAt, item]));
-      const present = dayHours
-        .map(hour => forecastByValidAt.get(hour.validAt))
-        .filter((hour): hour is PublishedForecastHour => hour !== undefined);
-      const dayFrames = dayHours.map(hour => data.loaded.get(hour.id));
-      const hasSounding = nativeProfiles && present.some(hour => hour.levels.length > 0);
-      opts.onSoundingAvailable?.(hasSounding);
-      if (hasSounding) {
-        const index = present.findIndex(hour => hour.validAt === selectedValidAt);
-        const label = selectedValidAt ? windgramClock(timeZone).weekdayTime(selectedValidAt) : '';
-        if (hosts.soundingHour) hosts.soundingHour.textContent = label;
-        const width = hostWidth(hosts.sounding, 620);
-        const height = Math.max(280, Math.min(440, Math.round(width * 0.62)));
-        sndWidth = hosts.sounding.clientWidth;
-        const nextSndKey = `${targetDayKey}|${selectedValidAt ?? ''}|${present.length}|${width}|${height}|${unitKey}|${theme}|${data.siteTerrainKey}`;
-        if (soundingKey !== nextSndKey || !sameFrames(soundingFrames, dayFrames)) {
-          const drawn = renderSounding({
-            hours: present, index: index >= 0 ? index : 0, width, height, system: units, southern, theme, label,
-            daylight: daylightForDate(data.forecast, targetDayKey, timeZone),
-            capeFactor: data.forecast.semantics.capeFactor,
-            idPrefix: `${idPrefix}-sd`,
-          });
-          hosts.sounding.innerHTML = drawn.svg;
-          soundingRead = drawn.readAt;
-          soundingRest = drawn.restY;
-          soundingKey = nextSndKey;
-          soundingFrames = dayFrames;
-          showSoundingReading(soundingRest);
-        }
-        setKey(hosts.soundingKey, `${theme}|${unitKey}|${southern}|${storms}`, () => soundingKeyMarkup(theme, units, southern, storms));
-      } else {
-        soundingRead = null;
-        soundingRest = null;
-        soundingKey = '';
-        soundingFrames = [];
-        clearSoundingText();
-        hosts.sounding.replaceChildren();
-      }
-    }
+    // 3. Sounding
+    const hasSounding = dayHours.some(({ id }) => (data.loaded.get(id)?.profile?.levels.length ?? 0) > 0);
+    opts.onSoundingAvailable?.(hasSounding);
+    if (hosts.soundingHour) hosts.soundingHour.textContent = hasSounding && selectedValidAt ? windgramClock(timeZone).weekdayTime(selectedValidAt) : '';
+    if (!hasSounding) return;
+    const width = hostWidth(hosts.sounding, 620);
+    sndWidth = hosts.sounding.clientWidth;
+    charts.sounding(width, Math.max(280, Math.min(440, Math.round(width * 0.62))));
+    setKey(hosts.soundingKey, `${unitKey}|${theme}`, () => soundingKeyMarkup(units, theme));
   };
 
   const ensureMultiDay = () => {
@@ -453,25 +274,21 @@ export function mountLaunchDeck(
     refresh(nextInput, nextOptions) {
       if (disposed) return;
       opts = nextOptions;
-      rawFrames = nextInput.frames;
       data = derive(nextInput, nextOptions);
       ensureMultiDay();
       render();
     },
     selectDay,
     stepHour,
-    snapToTol() { mounted?.snapToTol(); },
     dispose() {
       if (disposed) return;
       disposed = true;
       publishVisibleDays(null);
       ac.abort();
       observer?.disconnect();
-      mounted?.dispose();
-      mounted = null;
-      height.button.remove();
+      charts.dispose();
       for (const el of [hosts.windgram, hosts.windgramKey, hosts.meteogram, hosts.meteogramKey, hosts.sounding, hosts.soundingKey]) el?.replaceChildren();
-      clearSoundingText();
+      if (hosts.soundingHour) hosts.soundingHour.textContent = '';
       srReadout.remove();
     },
   };

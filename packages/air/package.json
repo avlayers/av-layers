@@ -14,5 +14,8 @@
     "@av/contracts": "workspace:*",
     "@av/soaring": "workspace:*",
     "@av/thermodynamics": "workspace:*"
+  },
+  "devDependencies": {
+    "@av/solar": "workspace:*"
   }
 }

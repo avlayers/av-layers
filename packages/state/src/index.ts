@@ -229,8 +229,7 @@ export {
   type RequestedPlace,
   type RoutePage,
   type RouteStep,
-  type SavedRoute,
-  type Span
+  type SavedRoute
 } from './state.ts';
 export {
   barHour,

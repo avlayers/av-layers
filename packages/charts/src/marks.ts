@@ -3,7 +3,7 @@
  * highest top of the lift, the wind at midday, and a few hours on the ground.
  */
 import { paintWind, shapes } from '@av/sky';
-import { rises } from '@av/air';
+import { rises, type Rough } from '@av/air';
 import { by, clamp, minBy } from '@av/air/math';
 import { placed, words } from '@av/sky/svg';
 import type { Camera, Shot } from './camera.ts';
@@ -14,6 +14,7 @@ import { hourStep, windHeights, type Paper } from './paper.ts';
 import type { Area } from './roofs.ts';
 import { ring, timeLine } from './sheet.ts';
 import { MIDDAY } from '@av/feed';
+import { climbText } from './texts.ts';
 import { heightText, type View } from './view.ts';
 
 /** The line of the current time down to the numbers on the ground, with a gap at every text that it crosses. */
@@ -54,9 +55,9 @@ export function dayWinds(paper: Paper, camera: Camera, { day, hour }: Pick<Shot,
   );
 }
 /** Clouds and climb rates above the hours of a day, and temperatures below them. */
-export function dayRows({ view, h }: Paper, { xOf }: Camera, day: number): string {
+export function dayRows({ view, spot, h }: Paper, { xOf }: Camera, day: number): string {
   const about = { airs: view.airOn(day).airs, x: xOf(day) };
-  return coverRow(about) + warmthRow(view.format, h, about) + climbRow(view.format, about);
+  return coverRow(about) + warmthRow(view.format, h, spot.alt, about) + climbRow(view.format, about);
 }
 
 interface Best {
@@ -65,12 +66,14 @@ interface Best {
   readonly top: number;
   /** The greatest climb rate. */
   readonly climb: number;
+  readonly rough: Rough | null;
 }
 /** The best lift of a day. */
 function bestOf({ hours, factsAt }: View, day: number): Best | null {
   const lifts = hours.flatMap((hour): readonly Best[] => {
-    const { top = null, climb = null } = factsAt(day * 24 + hour) ?? {};
-    return top !== null && rises(climb) ? [{ hour, top, climb }] : [];
+    const facts = factsAt(day * 24 + hour);
+    if (!facts || facts.top === null || !rises(facts.climb)) return [];
+    return [{ hour, top: facts.top, climb: facts.climb, rough: facts.hour.rough }];
   });
   const highest = minBy(lifts, ({ top }) => -top);
   return highest && { ...highest, climb: Math.max(...lifts.map(({ climb }) => climb)) };
@@ -79,7 +82,8 @@ function bestOf({ hours, factsAt }: View, day: number): Best | null {
 const HOURS = [9, 12, 15, 18];
 const WINDY = { wide: 200, hours: [MIDDAY - 3, MIDDAY, MIDDAY + 3] };
 /** In winter a day does not have all of them. */
-const inDay = ({ hours }: View, some: readonly number[]): readonly number[] => some.filter(hour => hours.includes(hour));
+const inDay = ({ hours }: View, some: readonly number[]): readonly number[] =>
+  some.filter(hour => hours.includes(hour));
 /** Least distance of the wind at midday from the number of the highest top, px. */
 const WIND_BESIDE = 16;
 /** Baseline of the name of a day, and its distance and that of the climb rate from the edges of the day, px. */
@@ -131,7 +135,7 @@ function dayBeside(paper: Paper, camera: Camera, day: number): string {
     .map(hour => groundNumber(within(hour), paper.h, String(hour)))
     .join('');
   if (!best) return winds + name + hours;
-  const climb = view.format.climb(best.climb);
+  const climb = climbText(view.format, best.climb, best);
   const chip = climbChip(wide - NAME.beside - shapes.widthOf(climb, 'xs') / 2 - 4, climb, best.climb, wide);
   const { text, x, y: base } = topOf(paper, camera, best);
   return winds + name + hours + chip + words('number', x, base, text, { size: 'sm', anchor: 'middle' });

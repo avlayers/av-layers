@@ -13,6 +13,7 @@ import { freezingHeight, lowCloudsOf, precipitationOf, warmNoseOf } from './wate
 
 export { areOneCloud, isTower } from './clouds.ts';
 export { airAt, isSparseWind, jump, strongestWind, windAt } from './column.ts';
+export { groundTemp } from './ground.ts';
 export type { FullWind, WindColumn } from './column.ts';
 export type { Air, Band, Deck, Inversion, Lift, Precipitation, ThermalCloud } from './model.ts';
 

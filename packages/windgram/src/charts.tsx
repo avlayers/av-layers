@@ -1,0 +1,281 @@
+// Mounts the Windgram or the Sounding of @av/charts in an element of the page: the values line above it, and pointer, touch and keyboard.
+
+import { render } from 'preact';
+import { useMemo } from 'preact/hooks';
+import { clamp } from '@av/air/math';
+import { AirValues, cameraAt, EDGE, GUTTER, hourRow, scaleOf, SCALE_H, sky, sounding, touchedAt, type Shown } from '@av/charts';
+import { dayOf, heldTo, hourOf, isInDay, nearestHour, noonOf } from '@av/feed';
+import { heights } from '@av/tokens';
+import { Svg } from '@av/ui';
+import type { ChartView } from './view.ts';
+import '@av/charts/tokens.css';
+import '@av/sky/sky.css';
+import '@av/ui/signs.css';
+import '@av/charts/charts.css';
+import './styles/windgram-panel.css';
+import './styles/windgram-charts.css';
+
+/** The place of the values in the charts of a point: the Windgram and the Sounding share it. */
+export interface Cursor {
+  /** Metres above the sea; null for the launch or the ground of the point. */
+  z: number | null;
+  /** Heights count from the launch, else from the sea. */
+  above: boolean;
+}
+
+interface ChartFrame {
+  readonly view: ChartView;
+  /** The selected hour. Null before one is known. */
+  readonly t: number | null;
+  readonly shown: Shown;
+  readonly w: number;
+  /** With the values line and the hours. */
+  readonly h: number;
+  readonly dark: boolean;
+  /** The name of a day for its button: `Sat 21, best day`. */
+  dayLabel?(day: number): string;
+}
+
+interface ChartActions {
+  /** Selects the hour `t`. */
+  pick(t: number): void;
+  step(delta: -1 | 1): void;
+  openDay?(day: number): void;
+  /** One day in place of three. */
+  showDays?(): void;
+  /** The cursor has moved or counts from elsewhere, so every chart of the point draws again. */
+  moved(): void;
+}
+
+export interface MountedChart {
+  draw(frame: ChartFrame): void;
+  dispose(): void;
+}
+
+/** A finger or a pressed mouse turns from a tap into a drag here, px. */
+const DRAG_PX = 6;
+/** Fingers spread or pinched by these factors change the days. */
+const SPREAD = 1.42, PINCH = 0.68, MIN_SPAN_PX = 24;
+/** Metres for an arrow key. */
+const STEP_M = 100;
+
+type Kind = 'windgram' | 'sounding';
+/** An hour and a height in a chart. */
+interface Position { readonly t: number; readonly z: number | null }
+
+const drawnHeight = (kind: Kind, { h, shown }: ChartFrame) => h - heights.values - (kind === 'windgram' && shown.span === 1 ? SCALE_H : 0);
+const isDrawn = ({ view, shown }: ChartFrame, t: number) =>
+  dayOf(t) >= shown.from && dayOf(t) < shown.from + shown.span && isInDay(view.hours, hourOf(t));
+const cameraOf = ({ view, shown, w }: { readonly view: Pick<ChartView, 'hours' | 'days'> } & Pick<ChartFrame, 'shown' | 'w'>) => cameraAt(view, { open: 1, shown, w, day: shown.from, hour: 0 });
+
+function Chart({ kind, frame, t, z, pointed, note, openDay }: {
+  readonly kind: Kind; readonly frame: ChartFrame; readonly t: number; readonly z: number;
+  readonly pointed: Position | null; readonly note: string | null; readonly openDay: ChartActions['openDay'];
+}) {
+  const { view, shown, w, dayLabel } = frame, h = drawnHeight(kind, frame);
+  const at = { t: pointed?.t ?? t, z: pointed?.z ?? z };
+  const isWindgram = kind === 'windgram', isOneDay = shown.span === 1;
+  const art = isWindgram ? sky(view, { t, z, w, h, open: 1, shown, change: null }) : { still: sounding(view, { t, z, w, h }), now: '' };
+  const { hours, days } = view;
+  const camera = useMemo(() => cameraOf({ view: { hours, days }, shown, w }), [hours, days, shown, w]);
+  return <>
+    <div class="values">
+      <div>
+        {note ? <b>{note}</b> : <>
+          {(pointed || (isWindgram && !isDrawn(frame, t))) && <time>{view.format.clock(at.t)}</time>}
+          <AirValues reader={view} day={view.dayWith(at.t)} hour={hourOf(at.t)} z={at.z} ground={at.z === view.spot.alt ? view.launchWind(at.t) : undefined} />
+        </>}
+      </div>
+      {view.isAirspaceUnknown && <em>Airspace ?</em>}
+    </div>
+    <div class="wg-drawing">
+      <Svg of={art.still} />
+      {art.now && <Svg of={art.now} />}
+      {isWindgram && isOneDay && <Svg of={hourRow(view.hours, isDrawn(frame, t) ? hourOf(t) : null, w)} />}
+      {isWindgram && !isOneDay && Array.from({ length: shown.span }, (_, i) => shown.from + i).filter(day => view.days.includes(day)).map(day =>
+        <button key={day} type="button" class="wg-day" aria-label={dayLabel?.(day) ?? view.dayText(day)} style={{ left: `${camera.leftOf(day)}px`, width: `${camera.wide}px` }}
+          onClick={() => openDay?.(day)} />)}
+    </div>
+  </>;
+}
+
+const LABELS: Readonly<Record<Kind, string>> = { windgram: 'Windgram', sounding: 'Sounding' };
+
+/** `status` is a live region that reads the values line out. */
+export function mountChart(kind: Kind, host: HTMLElement, status: HTMLElement | null, cursor: Cursor, actions: ChartActions): MountedChart {
+  let frame: ChartFrame | null = null;
+  /** What arrived during a drag. The scale of heights must not move under a finger. */
+  let waiting: ChartFrame | null = null;
+  let pointed: Position | null = null, note: string | null = null;
+  let drag: { readonly id: number; readonly x: number; readonly y: number; readonly pans: boolean; moved: boolean } | null = null;
+  /** The position of each finger across, px. */
+  const touches = new Map<number, number>();
+  const edges = (): readonly [left: number, right: number] => [Math.min(...touches.values()), Math.max(...touches.values())];
+  let span: number | null = null;
+  const listeners = new AbortController(), { signal } = listeners;
+  const isWindgram = kind === 'windgram';
+
+  host.tabIndex = 0;
+  host.setAttribute('role', 'group');
+  host.setAttribute('aria-label', LABELS[kind]);
+  host.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown Home End Escape');
+
+  const timeIn = ({ t, shown, view }: ChartFrame) => t ?? view.snap(noonOf(shown.from));
+  const paint = () => {
+    if (!frame) return;
+    host.dataset.look = frame.dark ? 'dark' : 'light';
+    render(<Chart kind={kind} frame={frame} t={timeIn(frame)} z={cursor.z ?? frame.view.spot.alt} pointed={pointed} note={note} openDay={actions.openDay} />, host);
+    if (pointed || drag?.moved) return;
+    const t = timeIn(frame), values = [...host.querySelectorAll('.values > div > *, .values > em')].map(part => part.textContent!.trim());
+    const said = [`${frame.view.dayText(dayOf(t))} ${frame.view.format.clock(t)}`, ...values].join(', ');
+    if (status && status.textContent !== said) status.textContent = said;
+  };
+
+  const positionOf = (event: MouseEvent): Position | null => {
+    const drawing = host.querySelector('.wg-drawing');
+    if (!frame || !drawing) return null;
+    const { view, shown, w } = frame, h = drawnHeight(kind, frame), box = drawing.getBoundingClientRect();
+    const scale = box.width > 0 ? w / box.width : 1, x = (event.clientX - box.left) * scale, y = (event.clientY - box.top) * scale;
+    const z = y <= h ? touchedAt(view, clamp(y, 0, h), h) : null;
+    if (!isWindgram) return { t: timeIn(frame), z };
+    const { day, hour } = cameraOf(frame).whenAt(clamp(x, GUTTER, w - EDGE));
+    return { t: view.snap(clamp(day, shown.from, shown.from + shown.span - 1) * 24 + heldTo(view.hours, nearestHour(hour))), z };
+  };
+  const pick = (event: MouseEvent) => {
+    const at = positionOf(event);
+    if (!at) return;
+    pointed = null;
+    note = null;
+    if (at.z !== null && at.z !== cursor.z) { cursor.z = at.z; actions.moved(); }
+    if (isWindgram && frame && at.t !== frame.t) actions.pick(at.t);
+    paint();
+  };
+  const press = (target: Element) => {
+    const act = target.closest('[data-act]')?.getAttribute('data-act');
+    if (act === 'above') { cursor.above = !cursor.above; actions.moved(); return true; }
+    if (!act?.startsWith('zone:')) return false;
+    note = target.closest('[data-hold]')?.getAttribute('data-hold') ?? null;
+    paint();
+    return true;
+  };
+  const release = () => {
+    drag = null;
+    if (waiting) { frame = waiting; waiting = null; }
+    paint();
+  };
+  const dayAt = (event: MouseEvent) => dayOf(positionOf(event)?.t ?? noonOf(frame!.shown.from));
+  /** Whether the event has become a change of the days. */
+  const pinch = (event: PointerEvent): boolean => {
+    if (span === null || touches.size !== 2 || !frame) return false;
+    const [left, right] = edges(), now = right - left;
+    if (frame.shown.span > 1 ? now <= span * SPREAD : now >= span * PINCH) return false;
+    span = null;
+    if (frame.shown.span > 1) actions.openDay?.(dayAt(new MouseEvent('pinch', { clientX: (left + right) / 2, clientY: event.clientY })));
+    else actions.showDays?.();
+    return true;
+  };
+
+  host.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'touch') {
+      touches.set(event.pointerId, event.clientX);
+      if (touches.size === 2) {
+        const [left, right] = edges();
+        span = Math.max(MIN_SPAN_PX, right - left);
+        drag = null;
+        return;
+      }
+    }
+    const target = event.target as Element, drawing = target.closest('.wg-drawing');
+    if (event.isPrimary === false || event.button !== 0 || !drawing || target.closest('.wg-day')) return;
+    const pans = event.pointerType === 'touch' && !target.closest('[data-grip]') && getComputedStyle(drawing).touchAction.includes('pan-y');
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, pans, moved: false };
+    try { host.setPointerCapture(event.pointerId); } catch { /* the pointer has gone */ }
+  }, { signal });
+  host.addEventListener('pointermove', event => {
+    if (touches.has(event.pointerId)) {
+      touches.set(event.pointerId, event.clientX);
+      if (pinch(event) || touches.size > 1) return;
+    }
+    if (drag?.id === event.pointerId) {
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+      if (!drag.moved) {
+        if (Math.hypot(dx, dy) <= DRAG_PX) return;
+        // The page scrolls with a finger that moves up or down.
+        if (drag.pans && (!isWindgram || Math.abs(dy) > Math.abs(dx))) { drag = null; return; }
+        drag.moved = true;
+      }
+      pick(event);
+      return;
+    }
+    if (event.pointerType !== 'mouse') return;
+    const at = (event.target as Element).closest('.wg-drawing') ? positionOf(event) : null;
+    if (at?.t === pointed?.t && at?.z === pointed?.z) return;
+    pointed = at;
+    if (at) note = null;
+    paint();
+  }, { signal });
+  const lift = (event: PointerEvent) => {
+    touches.delete(event.pointerId);
+    if (touches.size < 2) span = null;
+  };
+  host.addEventListener('pointerup', event => {
+    lift(event);
+    if (drag?.id !== event.pointerId) return;
+    const isTap = !drag.moved;
+    release();
+    const pressed = document.elementFromPoint?.(event.clientX, event.clientY) ?? event.target as Element;
+    if (isTap && !press(host.contains(pressed) ? pressed : event.target as Element)) pick(event);
+  }, { signal });
+  host.addEventListener('pointercancel', event => { lift(event); if (drag?.id === event.pointerId) release(); }, { signal });
+  host.addEventListener('pointerleave', () => { if (pointed) { pointed = null; paint(); } }, { signal });
+  host.addEventListener('dblclick', event => {
+    if (isWindgram && frame && frame.shown.span > 1 && !(event.target as Element).closest('.wg-day')) actions.openDay?.(dayAt(event));
+  }, { signal });
+  host.addEventListener('wheel', event => {
+    if (!isWindgram || !frame || (!event.altKey && !event.ctrlKey) || Math.abs(event.deltaY) < 4) return;
+    event.preventDefault();
+    if (event.deltaY < 0 && frame.shown.span > 1) actions.openDay?.(dayAt(event));
+    else if (event.deltaY > 0 && frame.shown.span === 1) actions.showDays?.();
+  }, { signal, passive: false });
+  host.addEventListener('keydown', event => {
+    if (!frame || event.altKey || event.ctrlKey || event.metaKey || (event.target as Element).closest('.wg-day')) return;
+    const { view, shown } = frame;
+    if (event.key === 'Escape') {
+      if (cursor.z === null && !note) return;
+      cursor.z = note = null;
+      event.preventDefault();
+      actions.moved();
+      paint();
+      return;
+    }
+    const isUp = event.key === 'ArrowUp';
+    if (isUp || event.key === 'ArrowDown') {
+      const { lo, hi } = scaleOf(view);
+      cursor.z = clamp((cursor.z ?? view.spot.alt) + (isUp ? STEP_M : -STEP_M), lo, hi);
+      actions.moved();
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') actions.step(event.key === 'ArrowLeft' ? -1 : 1);
+    else if (isWindgram && (event.key === 'Home' || event.key === 'End')) {
+      const day = event.key === 'Home' ? shown.from : shown.from + shown.span - 1;
+      actions.pick(view.snap(day * 24 + view.hours.at(event.key === 'Home' ? 0 : -1)!));
+    } else return;
+    pointed = note = null;
+    event.preventDefault();
+    paint();
+  }, { signal });
+
+  return {
+    draw(next) {
+      if (drag?.moved && frame) {
+        waiting = next;
+        frame = { ...frame, t: next.t };
+      } else frame = next;
+      paint();
+    },
+    dispose() {
+      listeners.abort();
+      render(null, host);
+      for (const name of ['data-look', 'role', 'tabindex', 'aria-label', 'aria-keyshortcuts']) host.removeAttribute(name);
+      frame = waiting = null;
+    },
+  };
+}

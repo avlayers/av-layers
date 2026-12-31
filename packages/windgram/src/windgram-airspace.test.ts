@@ -1,65 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { airspaceLinesMarkup, airspaceRows, pointZonesAt, routeAirspaceMarkup, routeBoxAt, routeBoxRect, routeZonesAt } from './windgram-airspace.ts';
-import { flightLevelM } from './airspace-limit.ts';
-import { renderWindgramSvg } from './windgram-chart.ts';
+import { airspaceRows, routeAirspaceMarkup, routeBoxAt, routeBoxRect, routeZonesAt } from './windgram-airspace.ts';
 import { routeSectionSvg } from './route-section.ts';
-import { dayView, fixture, merged } from '~tests/windgram-harness.ts';
 
 const scale = { top: 10, bottom: 210, floorM: 0, topM: 4000 };
-const level = (pressureHpa: number, heightM: number) => ({ pressureHpa, heightM }) as never;
 
-describe('pointZonesAt', () => {
-  it('labels equipment zones and dashes both boundaries', () => {
-    const svg = airspaceLinesMarkup(scale, [
-      { tag: 'TMZ G', kind: 'radio', equipment: 'TMZ', cls: 'G', floor: { m: 500, text: '500' }, ceiling: { m: 2000, text: '2000' } }
-    ], [[{ x: 0, hour: undefined }, { x: 50, hour: undefined }]]);
-    expect(svg).toContain('>TMZ</text>');
-    expect(svg.match(/data-ceiling/g)).toHaveLength(2);
-  });
-
-  it('breaks only the AGL boundary where terrain is missing', () => {
-    const zone = { tag: 'TMZ G', kind: 'radio', equipment: 'TMZ', cls: 'G', floor: { m: 500, agl: true, text: '500 AGL' }, ceiling: { m: 2000, text: '2000' } } as const;
-    const hour = { modelTerrainM: 500 } as never;
-    const run = [0, 10, 20, 30, 40].map(x => ({ x, hour: x === 20 ? undefined : hour }));
-    const svg = airspaceLinesMarkup(scale, [zone], [run]);
-    expect(svg).toContain('M0 160L10 160M30 160L40 160');
-    expect(svg).toContain('M0 110L10 110L20 110L30 110L40 110');
-    expect(svg).toContain('>TMZ</text>');
-    expect(pointZonesAt(scale, [zone], undefined)[0]).toMatchObject({ floor: null, ceiling: 2000 });
-  });
-
-  it('names the zones over the point in readout order, flight levels on the hour, only the lowest floor above the chart', () => {
-    const hour = { levels: [level(1000, 100), level(850, 1500), level(700, 3100)], modelTerrainM: 400, fineTerrainM: null } as never;
-    const zones = pointZonesAt(scale, [
-      { tag: 'TMA', kind: 'ctl', cls: 'D', floor: { m: 1900, fl: 65, text: '' }, ceiling: null },
-      { tag: 'CTR', kind: 'ctl', cls: 'D', floor: null, ceiling: { m: 1000, text: '' } },
-      { tag: 'HIGH', kind: 'ctl', cls: 'D', floor: { m: 6000, text: '' }, ceiling: null },
-      { tag: 'HIGHER', kind: 'ctl', cls: 'D', floor: { m: 6500, text: '' }, ceiling: null },
-      { tag: 'UNDER', kind: 'ctl', cls: 'D', floor: null, ceiling: { m: -10, text: '' } },
-      { tag: 'R', kind: 'nogo', cls: '', floor: { m: 300, agl: true, text: '' }, ceiling: { m: 2000, agl: true, text: '' } }
-    ], hour);
-    expect(zones.map(zone => [zone.tag, Math.round(zone.floor ?? -1), zone.above])).toEqual([
-      ['R', 700, false], ['CTR', -1, false], ['TMA', Math.round(flightLevelM((hour as { levels: never[] }).levels, 65)!), false], ['HIGH', 6000, true]
-    ]);
-  });
-});
-
-describe('charts', () => {
-  it('draws floor and dashed ceiling lines on the Windgram, names nothing at rest, nothing without airspace', () => {
-    const fix = fixture([12, 13, 14]);
-    const plain = renderWindgramSvg(dayView(fix.forecast(merged(fix)), { heightRange: 'soaring', widthPx: 620 }));
-    expect(renderWindgramSvg(dayView(fix.forecast(merged(fix)), { heightRange: 'soaring', widthPx: 620, airspace: [] }))).toBe(plain);
-    expect(plain).not.toContain('wg-as');
-    const svg = renderWindgramSvg(dayView(fix.forecast(merged(fix)), {
-      heightRange: 'soaring', widthPx: 620,
-      airspace: [{ tag: 'CTR ANNECY D SFC–4000ft', kind: 'ctl', cls: 'D', floor: null, ceiling: { m: 4000, text: '' } }, { tag: 'R 99 500ft AGL', kind: 'nogo', cls: '', floor: { m: 152, agl: true, text: '' }, ceiling: { m: 2000, agl: true, text: '' } }]
-    }));
-    expect(svg.match(/class="wg-as-line"\//g)).toHaveLength(1);
-    expect(svg.match(/class="wg-as-line" data-ceiling=""/g)).toHaveLength(2);
-    expect(svg).not.toContain('CTR ANNECY');
-    expect(svg).toContain('<g data-cursor-airspace=""></g>');
-  });
-
+describe('Airspace on a route', () => {
   describe('route boxes', () => {
     const x = (atM: number) => atM / 100;
     const zone = (tag: string, kind: 'ctl' | 'nogo' | 'danger' | 'radio', fromM: number, toM: number, floorM: number | null, ceilingM: number | null, boxed = true) =>
@@ -146,15 +91,6 @@ describe('charts', () => {
       expect(nogoOverCtl.indexOf('<g class="wg-as">')).toBeLessThan(nogoOverCtl.indexOf('<g class="wg-as" data-nogo="">'));
       const ctlOverDanger = routeAirspaceMarkup(scale, x, [zone('TMA', 'ctl', 0, 9000, 1000, 3000), zone('DNG', 'danger', 0, 9000, 1000, 2000)]).line;
       expect(ctlOverDanger.indexOf('<g class="wg-as" data-caution="">')).toBeLessThan(ctlOverDanger.indexOf('<g class="wg-as">'));
-    });
-
-    it('renders caution (danger) airspace on Windgram with data-caution and both floor and ceiling dashed', () => {
-      const dropzone = { tag: 'PJE SKYDIVE SFC–FL150', kind: 'danger', cls: '', floor: { m: 500, text: '500m' }, ceiling: { m: 3000, text: '3000m' } } as const;
-      const svg = airspaceLinesMarkup(scale, [dropzone], [[{ x: 0, hour: undefined }, { x: 100, hour: undefined }]]);
-      expect(svg).toContain('<g class="wg-as" data-caution="">');
-      expect(svg.match(/data-ceiling=""/g)).toHaveLength(2);
-      const { markup } = airspaceRows(pointZonesAt(scale, [dropzone], undefined), 0, 200, 40);
-      expect(markup).toContain('class="wg-as-tag" data-caution=""');
     });
 
     it('treats a floor below the chart floor as the surface, with no floor line', () => {

@@ -1,9 +1,8 @@
 /** The clock of the open place or of the centre of the map, and times as text. */
-import { dayName, type Clock } from '@av/feed';
+import { dayName, lightHours, type Clock } from '@av/feed';
 import type { LatLon } from '@av/pilot';
 import { dataVersion, feed, invalidate } from './feed.ts';
 import { format } from './format.ts';
-import { lightHours } from './light.ts';
 import { clockPlace, pickupPlan, S, type LinkedMoment } from './state.ts';
 import {
   dayHours,

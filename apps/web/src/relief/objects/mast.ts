@@ -6,7 +6,7 @@ import { KMH, vector } from '@av/air/math';
 import { verdictAloft, verdictAtLaunch } from '@av/state';
 import { liftColor, objects3d } from '@av/tokens';
 import { momentOf, windBetween } from '@av/charts';
-import { forecastOf } from '../../paint/view.ts';
+import { forecastOf } from '../../paint/forecast.ts';
 import type { Weather } from '../weather/index.ts';
 import { inked, windInk, type SceneObjects } from './shared.ts';
 

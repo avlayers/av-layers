@@ -14,7 +14,9 @@ function ticksOf({ view: { format, from }, spot: { alt }, scale: { lo, hi, flat 
   const { axis: short, lowTicks, up: fine } = format;
   if (flat) return lowTicks.map(up => ({ z: alt + up, text: compact(signed(up, fine)) }));
   if (from === null) return ticksOn(format, lo, y, lo + 60, hi).map(z => ({ z, text: short(z) }));
-  return ticksOn(format, lo, y, lo - alt, hi - alt).flatMap(up => (up ? [{ z: alt + up, text: signed(up, short) }] : []));
+  return ticksOn(format, lo, y, lo - alt, hi - alt).flatMap(up =>
+    up ? [{ z: alt + up, text: signed(up, short) }] : []
+  );
 }
 /** Lines start at `from`, px. */
 export function axis(paper: Paper, from: number): string {

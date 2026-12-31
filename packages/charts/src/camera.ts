@@ -5,7 +5,7 @@ import { hourAtOffset, offsetOf } from '@av/feed';
 import type { View } from './view.ts';
 
 /** The number of days beside each other. */
-export type Span = 1 | 3;
+export type Span = 1 | 2 | 3;
 
 /** The days beside each other: the first one, and their number. The first one has decimals while others come in. */
 export interface Shown {
@@ -36,7 +36,7 @@ export interface Camera {
 /** Position of the hour in its picture, as a share of the width: beside the launch. */
 const HOUR_AT = 0.66;
 /** The gap before a day, for each number of days, px. */
-const NIGHTS: Readonly<Record<Span, number>> = { 1: 26, 3: 6 };
+const NIGHTS: Readonly<Record<Span, number>> = { 1: 26, 2: 6, 3: 6 };
 
 export function cameraAt(
   { hours: ofDay, days }: Pick<View, 'hours' | 'days'>,

@@ -1,6 +1,6 @@
 /** The air between two hours, interpolated, for smooth scrubbing. Pictures of weather only show full hours. */
 import { facts } from '@av/pilot';
-import { RULES, windAt, type Storm, type Wind } from '@av/air';
+import { RULES, windAt, type Rough, type Storm, type Wind } from '@av/air';
 import { mix, polar, vector } from '@av/air/math';
 import type { Forecast } from './view.ts';
 
@@ -13,6 +13,7 @@ export interface Moment {
   /** The lowest cloud. */
   readonly base: number | null;
   readonly storm: Storm;
+  readonly rough: Rough | null;
 }
 interface Between<T> {
   readonly before: T;
@@ -47,17 +48,19 @@ export function windBetween({ hourAt }: Pick<Forecast, 'hourAt'>, z: number, t: 
   return polar(mix(east, nextEast, share), mix(north, nextNorth, share));
 }
 export function momentOf(forecast: Forecast, t: number): Moment {
-  const { spot, hourAt } = forecast;
+  const { spot, hourAt, launchWind } = forecast;
+  const own = launchWind?.(t);
   const known = between(t, hour => {
     const air = hourAt(hour);
     return air ? facts(air, spot) : null;
   });
   return {
-    wind: windBetween(forecast, spot.alt + RULES.overLaunch, t),
-    gust: blend(known, ({ gust }) => gust),
+    wind: own ? own.wind : windBetween(forecast, spot.alt + RULES.overLaunch, t),
+    gust: own ? own.gust : blend(known, ({ gust }) => gust),
     climb: blend(known, ({ climb }) => climb) ?? 0,
     top: blend(known, ({ top }) => top ?? spot.alt) ?? spot.alt,
     base: blend(known, ({ air }) => air.cloudBase),
-    storm: known.nearest?.storm ?? 0
+    storm: known.nearest?.storm ?? 0,
+    rough: known.nearest?.hour.rough ?? null
   };
 }

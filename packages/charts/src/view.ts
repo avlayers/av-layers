@@ -2,7 +2,6 @@
 import type { Airspace } from '@av/feed';
 import type { Facts, Format, Spot, Verdict } from '@av/pilot';
 import type { Air, Day, Hour, Place, Strain, Wind } from '@av/air';
-import type { IconName } from '@av/tokens/icons';
 
 /** Heights and speeds as the pilot reads them. */
 export interface Reader {
@@ -19,6 +18,8 @@ export interface Forecast {
   readonly spot: Spot;
   /** Null if no forecast has the hour, undefined while it is loading. */
   hourAt(t: number): Hour | null | undefined;
+  /** The wind at launch, if it is not that of the air at its height. */
+  launchWind?(t: number): LaunchWind;
 }
 export interface LaunchWind {
   readonly wind: Wind | null;
@@ -38,7 +39,7 @@ export interface View extends Reader, Forecast {
   /** `Thu 13` */
   dayText(day: number): string;
   /** Why a day that has loaded is empty. */
-  readonly lack: { readonly icon: IconName; readonly name: string };
+  readonly lack: { readonly art: string; readonly name: string };
 }
 
 /** A height as the scale of its picture has it. */

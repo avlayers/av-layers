@@ -15,6 +15,9 @@
     fill: var(--wm-storm-top);
     fill-opacity: calc(0.75 * var(--share));
   }
+  .key-ground {
+    fill: var(--wm-ground);
+  }
   .ground-number,
   .on-zone {
     fill: var(--wm-on-strong);
@@ -40,6 +43,18 @@
   }
 
   /* ---- current time ---- */
+  .hour-number {
+    fill: var(--wm-ink-soft);
+  }
+  .hour-number[data-now] {
+    fill: var(--wm-on-time);
+    font-weight: var(--wm-weight-heavy);
+  }
+  .time-chip {
+    fill: var(--wm-time);
+    stroke: var(--wm-on-strong);
+    stroke-width: 1.8;
+  }
   .time-line {
     stroke: var(--wm-time);
     stroke-linecap: butt;
@@ -63,6 +78,9 @@
   /* ---- days beside each other ---- */
   .day-name {
     fill: var(--wm-ink-soft);
+    paint-order: stroke;
+    stroke: var(--wm-halo);
+    stroke-width: 3.5;
   }
   .day-name:is([data-open], [data-weekend]) {
     fill: var(--wm-ink);
@@ -85,7 +103,6 @@
     fill-opacity: calc(0.05 * var(--ahead));
   }
 
-  /* ---- airspace ---- */
   /* ---- airspace ---- */
   .zone-plate {
     fill: var(--zone);

@@ -106,6 +106,7 @@ export function effectiveCloudHumidityPercent(temperatureC: number, dewPointC: n
 /**
  * Saturation mixing ratio w_s (g/kg) from pressure (hPa) and temperature (°C),
  * using `1000 * WATER_DRY_AIR_MOLAR_MASS_RATIO` (622 g/kg).
+ * @internal
  */
 export const saturationMixingRatioGPerKg = (pressureHpa: number, tempC: number): number => {
   const es = saturationVaporPressureHpa(tempC);

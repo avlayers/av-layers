@@ -1,0 +1,15 @@
+/* The page of @av/charts in v1: the host of a chart, and what lies over the drawing. */
+@layer features {
+  .av-chart {
+    color: var(--wm-ink);
+    background: var(--wm-paper);
+    font-family: var(--wm-font);
+  }
+
+  .av-chart > .values { padding-left: 8px; }
+  .wg-drawing { position: relative; touch-action: var(--av-wg-touch-action, none); user-select: none; -webkit-touch-callout: none; }
+  .wg-drawing > svg { display: block; }
+  .wg-drawing > .sky-now { position: absolute; inset: 0; pointer-events: none; }
+  .wg-drawing [data-grip] { touch-action: none; }
+  .wg-day { position: absolute; top: 0; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+}

@@ -25,7 +25,7 @@ import { launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { placeOf } from '../src/paint/place.ts';
 import { launchShot } from '../src/share/shot/index.ts';
-import { forecastOf } from '../src/paint/view.ts';
+import { forecastOf } from '../src/paint/forecast.ts';
 import { inkOn } from './pens.ts';
 import { calm, calmWeek, STORM, type Weather } from './weather.ts';
 import * as app from './app.ts';

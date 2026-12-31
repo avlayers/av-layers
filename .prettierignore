@@ -13,6 +13,7 @@
 !/packages/state
 !/packages/map
 !/packages/ui
+!/packages/charts
 !/packages/sample
 !/packages/versions
 !/scripts
@@ -35,6 +36,7 @@
 
 # Generated
 /packages/tokens/tokens.css
+/packages/charts/tokens.css
 *.json
 *.md
 *.html

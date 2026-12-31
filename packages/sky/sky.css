@@ -82,34 +82,11 @@
   }
 
   /* ---- sky and light ---- */
-  .scene {
-    --top: var(--wm-sky-top);
-    --low: var(--wm-sky-low);
-  }
-  .scene[data-light='dusk'] {
-    --low: var(--wm-sky-dusk);
-  }
-  .scene[data-grey] {
-    --top: var(--wm-sky-grey);
-    --low: var(--wm-fog);
-  }
-  .scene[data-light='night'] {
-    --top: var(--wm-sky-night-top);
-    --low: var(--wm-sky-night-low);
-  }
-  .scene[data-light='storm'] {
-    --top: var(--wm-sky-storm-top);
-    --low: var(--wm-sky-storm-low);
-  }
   .sky-top {
     stop-color: var(--top, var(--wm-sky-top));
   }
   .sky-low {
     stop-color: var(--low, var(--wm-sky-low));
-  }
-  .star {
-    fill: var(--wm-on-strong);
-    fill-opacity: 0.8;
   }
   .sunrise {
     stop-color: var(--wm-sky-dawn);
@@ -130,19 +107,6 @@
     stroke: var(--wm-ground-edge);
     stroke-opacity: 0.55;
     stroke-width: 1.4;
-  }
-  .far-ridges {
-    fill: var(--wm-ridge-far);
-    fill-opacity: calc(0.26 * var(--seen));
-  }
-  .horizon {
-    fill: var(--wm-ground);
-    fill-opacity: 0.24;
-  }
-  .flag {
-    fill: var(--wm-on-strong);
-    stroke: var(--wm-ink);
-    stroke-width: 2;
   }
   .pole {
     stroke: var(--wm-ink);
@@ -166,50 +130,6 @@
     fill: var(--wm-on-strong);
     stroke: var(--wm-outline);
     stroke-width: 2.4;
-  }
-  .house {
-    fill: var(--wm-on-strong);
-    stroke: var(--wm-outline);
-    stroke-width: 1.3;
-  }
-  .chimney {
-    stroke: var(--wm-outline);
-    stroke-linecap: butt;
-    stroke-width: 2.2;
-  }
-  .smoke {
-    stroke: var(--wm-sinking-air);
-    stroke-opacity: 0.85;
-    stroke-width: 1.7;
-  }
-  .smoke-haze {
-    stroke: var(--wm-sinking-air);
-    stroke-opacity: 0.34;
-    stroke-width: 4.2;
-  }
-  .rung {
-    stroke: var(--wm-ink);
-    stroke-dasharray: 1 5;
-    stroke-opacity: 0.2;
-    stroke-width: 1.3;
-  }
-  .tow-line {
-    stroke: var(--wm-ink);
-    stroke-width: 1.7;
-  }
-  .winch {
-    fill: var(--wm-plan);
-    stroke: var(--wm-on-strong);
-    stroke-width: 1.2;
-  }
-  .wheel {
-    fill: var(--wm-outline);
-    stroke: var(--wm-on-strong);
-  }
-  .drum {
-    fill: var(--wm-on-strong);
-    stroke: var(--wm-outline);
-    stroke-width: 2;
   }
 
   /* ---- clouds ---- */
@@ -392,10 +312,6 @@
     stop-color: var(--wm-haze);
     stop-opacity: calc(0.75 * var(--thick, 0));
   }
-  .haze-over {
-    fill: var(--wm-haze);
-    fill-opacity: calc(0.45 * var(--thick));
-  }
 
   /* ---- inversions ---- */
   .inversion {
@@ -537,22 +453,6 @@
       --wind: var(--on-verdict);
     }
   }
-  .airspace-name {
-    fill: var(--zone-line);
-    font-weight: var(--wm-weight-strong);
-    paint-order: stroke;
-    stroke: var(--wm-sky-low);
-    stroke-opacity: 0.7;
-    stroke-width: 3;
-  }
-  .lee {
-    stroke: var(--wm-no-text);
-    stroke-width: 4.6;
-  }
-  .wind-change {
-    stroke: var(--verdict);
-    stroke-width: 6;
-  }
   .dot {
     fill: var(--wm-ink-soft);
     fill-opacity: 0.4;
@@ -565,35 +465,6 @@
   .hatch[data-hazard] {
     stroke: var(--wm-no-text);
     stroke-opacity: 0.85;
-  }
-
-  .compass {
-    fill: var(--wm-paper);
-    fill-opacity: 0.85;
-  }
-  .scene[data-look='dark'] .compass {
-    fill-opacity: 0.45;
-  }
-  .works {
-    stroke: var(--wm-ok-text);
-    stroke-linecap: butt;
-    stroke-width: 4.5;
-  }
-  .works[data-possible] {
-    stroke-opacity: 0.38;
-  }
-  .works[data-guessed] {
-    stroke-dasharray: 2.5 2.5;
-  }
-  .needle {
-    stroke: var(--wm-ink);
-    stroke-width: 2.4;
-  }
-  .needle[data-verdict] {
-    stroke: var(--verdict-text);
-  }
-  .needle[data-unknown] {
-    stroke-opacity: 0.5;
   }
 
   /* ---- airspace ---- */

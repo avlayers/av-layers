@@ -864,9 +864,9 @@ it('loads the search index for a launch opened from the map, and redraws the Win
   map.zoom = 10;
   map.fire('click', { lngLat: { lat: 42.5, lng: -98.25 } });
   await until(() => expect(mocks.point?.current).toBeTruthy());
-  expect(mocks.pointOptions!.getLaunchM?.()).toBeUndefined();
+  expect(mocks.pointOptions!.getLaunch?.()?.altitude).toBeUndefined();
   mocks.pointOptions!.publish.open((mocks.point!.current as { point: { lat: number; lon: number } }).point);
-  await until(() => expect(mocks.pointOptions!.getLaunchM?.()).toBe(1950));
+  await until(() => expect(mocks.pointOptions!.getLaunch?.()?.altitude).toBe(1950));
   expect([mocks.worldLoads, mocks.windgramRedraws]).toEqual([1, 1]);
 });
 

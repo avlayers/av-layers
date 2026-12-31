@@ -181,12 +181,12 @@ export default tseslint.config(
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...COPY_RULES] }
   },
   {
-    files: ['packages/windgram/src/**/*.ts'],
-    ignores: ['**/*.test.ts', 'packages/windgram/src/{chart-keys,point-panel-dom,point-windgram,launch-deck,windgram-dom,route-section,fixtures/gallery}.ts'],
+    files: ['packages/windgram/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.ts', 'packages/windgram/src/{charts,guide,point-panel-dom,point-windgram,launch-deck,route-section}.{ts,tsx}'],
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, HTML_SINKS, ...COPY_RULES] }
   },
   {
-    files: ['packages/windgram/src/{chart-keys,point-panel-dom,point-windgram,launch-deck,windgram-dom,route-section,fixtures/gallery}.ts'],
+    files: ['packages/windgram/src/{charts,guide,point-panel-dom,point-windgram,launch-deck,route-section}.{ts,tsx}'],
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...COPY_RULES] }
   },
   {

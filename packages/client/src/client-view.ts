@@ -1,13 +1,12 @@
 import { HOUR_MS } from '@av/contracts/time';
 import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import {
-  baseUnitSystem, cappedPeakNetClimbMps, cloudBaseM, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS,
-  pilotCeiling, resolvedClimbUnit, resolvedWindUnit, sameDisplayUnits, unitsKey, windSpeedUnitLabel,
+  baseUnitSystem, cappedPeakNetClimbMps, cloudBaseM, KPH_PER_MPS, METRES_PER_FOOT,
+  pilotCeiling, resolvedClimbUnit, resolvedWindUnit, sameDisplayUnits, unitsKey,
   type ClimbUnit, type DisplayUnits, type UnitPreferences, type UnitSystem, type WindSpeedUnit,
 } from '@av/contracts/units';
-import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
-import { SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
-  SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, type LayerId } from '@av/contracts/layers';
+import { normalizeLon, type Grid } from '@av/contracts/geometry';
+import { SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, type LayerId } from '@av/contracts/layers';
 import { renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import { LAUNCH_FILE_WIND_AGL_M } from '@av/contracts/launch-file';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
@@ -107,50 +106,8 @@ export function nativeCloud(frame: FrameSample) {
   return { regime: cloudRegime(support), capped: !!(support & SUPPORT_CLOUD_CAPPED) };
 }
 
-export function formatPointMapLift(lift: ReturnType<typeof pointMapLift>, units: DisplayUnits): string {
-  const support = liftSupport(lift.agl) | liftSupport(lift.msl);
-  const regime = cloudRegime(support);
-  return [
-    `MSL ${formatMapLiftCell(lift.msl, units)}`, `AGL ${formatMapLiftCell(lift.agl, units)}`,
-    `Surface elevation ${lift.terrainM === null ? 'unknown' : formatAltitude(lift.terrainM, units)}`,
-    ...(regime ? [`Map ${regime}`] : []), ...(support & SUPPORT_CLOUD_CAPPED ? ['Map cloud capped'] : [])
-  ].join(' · ');
-}
-
 /** A layer's value when valid, else null. */
 const validValue = (frame: FrameSample, layer: LayerId): number | null => frame.layers[layer]?.status === 'valid' ? frame.layers[layer].value : null;
-
-/** Row spacing of the build's native grid, which sets the convergence scale; 3 km without one. */
-const nativeSpacingM = (build: PinnedBuild): number => {
-  const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
-  return grid ? gridSpacingM(grid) : 3000;
-};
-
-/** 10 m convergence (s⁻¹) worth naming beside rising air: about 0.2 per hour. */
-const WIND_CONVERGING_PER_S = 5e-5;
-
-/** Whole motion and the part left after removing terrain flow and, on finer grids, wave. */
-function convergenceText(frame: FrameSample, units: DisplayUnits, build: PinnedBuild): string | null {
-  const cell = frame.layers['bl-convergence'];
-  if (!cell || cell.status === 'outside-domain') return null;
-  // An API from before `not-evaluated` sends its no-lift code as `no-usable-lift`.
-  if (cell.status === 'not-evaluated' || cell.status === 'no-usable-lift') return 'BL convergence not evaluated';
-  if (cell.status !== 'valid' || cell.value === null) return 'BL convergence unavailable';
-  const id = build.manifest.descriptors.layers['bl-convergence']?.methodId ?? '', spacingM = nativeSpacingM(build);
-  const wave = spacingM <= (build.manifest.descriptors.methods[id]?.parameters.maximumAloftRemovalSpacingM ?? 0);
-  const top = convergenceTopMps(spacingM), neutral = top * CONVERGENCE_SWATCH_NEUTRAL / CONVERGENCE_SWATCH_TOP;
-  const terrain = validValue(frame, 'bl-terrain-w'), winds = validValue(frame, 'bl-wind-convergence');
-  const windCause = (w: number) => winds !== null && Math.abs(winds) >= WIND_CONVERGING_PER_S && Math.sign(winds) === Math.sign(w) ? (w > 0 ? ' (10 m winds converging)' : ' (10 m winds spreading)') : '';
-  const direction = (w: number) => `BL air ${w > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units, 2)}`;
-  const kept = cell.value, parts = wave ? 'terrain flow and wave' : 'terrain flow';
-  // Without the removed part the whole motion is unknown, so only the kept part is worded.
-  if (terrain === null) return Math.abs(kept) < neutral ? `BL air steady beyond ${parts}` : `${direction(kept)} beyond ${parts}`;
-  // The removed part shares the kept part's sign, so their sum is the whole motion.
-  const whole = kept + terrain;
-  if (Math.abs(whole) < neutral) return 'BL air steady';
-  if (Math.abs(terrain) < neutral) return `${direction(whole)}${Math.abs(kept) < neutral ? '' : windCause(kept)}`;
-  return Math.abs(kept) < neutral ? `${direction(whole)} (${parts.replace(' and ', ' or ')})` : `${direction(whole)}, ${formatClimbRate(Math.abs(kept), units, 2)} beyond ${parts}`;
-}
 
 /** What limits an hour's stars, or its hazard, in a pilot's words. */
 const STAR_WHY: Readonly<Record<StarFactor, string>> = {
@@ -476,27 +433,6 @@ export function pointCardValues(
   };
 }
 
-export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: DisplayUnits) {
-  const read = (layer: LayerId) => validValue(frame, layer);
-  const lift = pointMapLift(frame, build), lclM = read('surface-lcl-msl'), thermalTopM = read('thermal-top-msl');
-  const w10 = windFromComponents(read('wind-10m-u'), read('wind-10m-v')), bl = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
-  const windFactor = resolvedWindUnit(units) === 'mph' ? MPH_PER_MPS : KPH_PER_MPS;
-  const windText = (speed: number | null, direction: number | null) => speed === null ? '—' : `${(speed * windFactor).toFixed(1)} ${windSpeedUnitLabel(units)}${direction === null ? '' : ` ${Math.round(direction)}°`}`;
-  const thermal = read('thermal-velocity'), cloud = read('cloud-cover-total');
-  const { regime, capped } = nativeCloud(frame);
-  const thermalText = formatClimbRate(thermal, units);
-  const summary = [
-    ...(frame.layers['star-rating'] && frame.layers['star-rating'].status !== 'outside-domain' ? [starText(assessHour(frame, build))] : []),
-    formatPointMapLift(lift, units),
-    `w* ${thermalText}`, `LCL ${formatAltitude(lclM, units)}`,
-    `Native top ${formatAltitude(thermalTopM, units)}`, `Cloud ${cloud === null ? 'unknown' : `${Math.round(cloud)}%`}`,
-    `10 m ${windText(w10.speedMps, w10.directionDeg)}`, `BL ${windText(bl.speedMps, bl.directionDeg)}`,
-    regime ? `Native ${regime}` : 'Native cloud regime unknown', ...(capped ? ['Native cloud capped'] : []),
-    ...[convergenceText(frame, units, build)].filter(text => text !== null)
-  ].join(' · ');
-  return { id: frame.id, validTime: frame.validTime, terrainM: lift.terrainM, mslM: lift.mslM, aglM: lift.aglM, lclM, thermalTopM, summary };
-}
-
 export function activePalettes(palettes: readonly PaletteSummary[], layerId: string | null, descriptors: ManifestV5['descriptors']['layers']): readonly PaletteSummary[] {
   if (!layerId || !Object.hasOwn(descriptors, layerId)) return palettes;
   // A palette the descriptor names keys the layer whatever its delivery: samples-only Lift draws it from map-data.
@@ -564,40 +500,6 @@ export function buildDiagnosticRows(build: PinnedBuild): Array<[string, string]>
     rows.push(['Source data', `${source.provenanceKey}${typeof source.provenanceSha256 === 'string' ? ` (${source.provenanceSha256.slice(0, 12)}…)` : ''}`]);
   }
   return rows;
-}
-
-function formatSampleStatus(sample: FrameSampleLayer): string {
-  if (sample.status === 'valid') return sample.value === null ? '—' : String(sample.value);
-  if (sample.status === 'no-usable-lift') return 'no lift';
-  if (sample.status === 'not-evaluated') return 'not evaluated';
-  if (sample.status === 'hazard') return 'hazard';
-  if (sample.status === 'unavailable') return 'unavailable';
-  return 'outside coverage';
-}
-
-export function formatSupportFlags(support: number): string {
-  const flags: string[] = [];
-  if (support & SUPPORT_PARCEL_CROSSING) flags.push('parcel');
-  if (support & SUPPORT_PROFILE_TOP) flags.push('top');
-  if (support & SUPPORT_PBL_CLOSURE) flags.push('PBL');
-  if (support & SUPPORT_CUMULUS) flags.push('Cu');
-  if (support & SUPPORT_OVERDEVELOPED) flags.push('OD');
-  if (support & SUPPORT_CLOUD_CAPPED) flags.push('capped');
-  return flags.join('+') || '—';
-}
-
-export function seriesTable(payload: { frames: readonly FrameSample[] }, layers: readonly string[], descriptors: ManifestV5['descriptors']['layers'] = {}): { headings: string[]; rows: string[][] } {
-  const label = (layer: string) => {
-    const spec = descriptors[layer];
-    return spec ? `${spec.label} (${spec.units})` : layer;
-  };
-  return {
-    headings: ['Frame', 'Valid', ...layers.map(label), ...layers.map(layer => `${label(layer)} status/support`)],
-    rows: payload.frames.map(frame => [frame.id, frame.validTime, ...layers.map(layer => formatSampleStatus(frame.layers[layer])), ...layers.map(layer => {
-      const value = frame.layers[layer];
-      return `${value.status} / ${formatSupportFlags(value.support)}${value.interpolated ? ' / interpolated' : ''} / ${value.surfaceId}`;
-    })])
-  };
 }
 
 const DEFAULT_OPACITY = 0.5;
