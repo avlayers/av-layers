@@ -113,12 +113,12 @@ export default tseslint.config(
     rules: { 'av/layers': 'error' }
   },
   {
-    files: ['packages/{client,windgram,xc}/src/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
+    files: ['packages/{client,records,windgram,xc}/src/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.ts'],
     rules: {
       'no-restricted-imports': ['error', {
-        paths: ['@av/contracts', '@av/contracts/models', '@av/forecast', '@av/forecast/frame', '@av/forecast/refinement'],
-        patterns: ['**/apps/batch/**', '**/apps/api/**', '**/models.json', '**/web/src/**', '@av/web']
+        paths: ['@av/contracts', '@av/contracts/models'],
+        patterns: ['@av/forecast', '@av/forecast/*', '**/apps/batch/**', '**/apps/api/**', '**/models.json', '**/web/src/**', '@av/web']
       }]
     }
   },

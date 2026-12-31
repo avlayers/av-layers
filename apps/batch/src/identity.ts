@@ -17,6 +17,7 @@ export const PRODUCER_SOURCE_PATHS = [
   'packages/solar',
   'packages/thermodynamics',
   'packages/contracts',
+  'packages/records',
   'scripts',
   'package.json',
   'pnpm-lock.yaml',
@@ -45,7 +46,7 @@ export const PRODUCER_GROUPS = {
     ],
     settings: ['packages/contracts/src/scalar-policy.ts']
   },
-  contracts: { directories: ['packages/contracts/src'], settings: [MODEL_CONFIG_PATH, 'packages/contracts/schemas/wrf-zarr-v3.schema.json'] }
+  contracts: { directories: ['packages/contracts/src', 'packages/records/src'], settings: [MODEL_CONFIG_PATH, 'packages/contracts/schemas/wrf-zarr-v3.schema.json'] }
 } as const;
 
 async function sourceFiles(directory: string): Promise<string[]> {

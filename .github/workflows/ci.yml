@@ -1,6 +1,7 @@
 name: CI
 on:
   pull_request:
+  merge_group:
   workflow_dispatch:
   workflow_call:
 permissions:
@@ -14,9 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         check: [verify:static, test:unit --shard=1/2, test:unit --shard=2/2]
-    # Fork and Dependabot pull requests run untrusted code; keep them off the AWS runners.
+    # Groups can include fork or Dependabot code without the individual PR metadata.
     runs-on: &runner >-
-      ${{ github.event_name == 'pull_request'
+      ${{ github.event_name == 'merge_group' && 'ubuntu-24.04'
+      || github.event_name == 'pull_request'
       && (github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]')
       && 'ubuntu-24.04'
       || format('runs-on={0}/runner=4cpu-linux-x64/spot={1}/image=ubuntu24-full-x64/extras=s3-cache', github.run_id, github.event_name == 'pull_request') }}

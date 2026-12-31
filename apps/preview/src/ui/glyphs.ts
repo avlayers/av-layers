@@ -15,7 +15,6 @@ const stroke = (width: string, linejoin = true) => ({ fill: 'none', stroke: 'cur
 const glyph = (viewBox: string, paint: Record<string, string>, ...shapes: Shape[]): GlyphRecord => ({ viewBox, paint, shapes });
 /** A 24×24 row glyph: Field and overlay buttons, the point card, the readout. */
 const row = (...shapes: Shape[]) => glyph('0 0 24 24', stroke('1.9'), ...shapes);
-const convergence = row(path('M2.5 15h5.5M5.8 12.8 8 15l-2.2 2.2M21.5 15H16m2.2-2.2L16 15l2.2 2.2'), path('M12 18V4.5M8.8 7.7 12 4.5l3.2 3.2'));
 /** The Stars Field's filled star; the readout draws it too. */
 const STAR_POINTS = '12,2.6 15.29,8.07 21.51,9.51 17.33,14.33 17.88,20.69 12,18.2 6.12,20.69 6.67,14.33 2.49,9.51 8.71,8.07';
 
@@ -64,14 +63,9 @@ const MAP_GLYPHS = import.meta.env.LAUNCHES ? null : ({
   book: row(
     path('M3 5.5A2.5 2.5 0 0 1 5.5 3H12v16.5H5.5A2.5 2.5 0 0 0 3 22V5.5Z'),
     path('M21 5.5A2.5 2.5 0 0 0 18.5 3H12v16.5h6.5A2.5 2.5 0 0 1 21 22V5.5Z')
-  )
-} satisfies Record<string, GlyphRecord>);
-
-const GLYPHS = {
-  ...(MAP_GLYPHS ?? {}) as NonNullable<typeof MAP_GLYPHS>,
+  ),
   // Row: stacked map sheets, the forecast field drawn over the base map.
   field: row(path('M12 4.2 3.5 8.6 12 13l8.5-4.4L12 4.2Z'), path('m3.5 12.6 8.5 4.4 8.5-4.4M3.5 16.4l8.5 4.4 8.5-4.4')),
-  map: row(path('M3.5 6.5 9 4l6 2.5 5.5-2.5v13.5L15 20l-6-2.5-5.5 2.5V6.5Z'), path('M9 4v13.5M15 6.5V20')),
   // Up from the ground to the ceiling: how high.
   lift: row(path('M5 4.5h14'), path('M12 20V8.5M8 12.5l4-4 4 4'), path('M7 20h10')),
   ridge: glyph('0 0 24 18', { fill: 'currentColor' },
@@ -84,36 +78,13 @@ const GLYPHS = {
     path('M12 8.8V3.5M9.2 6.3 12 3.5l2.8 2.8')
   ),
   // Two flows meeting from either side and rising where they meet.
-  convergence,
+  convergence: row(path('M2.5 15h5.5M5.8 12.8 8 15l-2.2 2.2M21.5 15H16m2.2-2.2L16 15l2.2 2.2'), path('M12 18V4.5M8.8 7.7 12 4.5l3.2 3.2')),
   ascent: row(path('M12 20V4M5 11l7-7 7 7')),
   // A parcel rising from the ground between cloud flanks: CAPE.
   parcel: row(circle('12', '19', '1.9'), path('M12 16.5V4.5M8.6 7.9 12 4.5l3.4 3.4'), path('M5.5 20.5c1.6-1.4 2.4-3.4 2.4-6.2M18.5 20.5c-1.6-1.4-2.4-3.4-2.4-6.2')),
-  'star-outline': row(path('M12 3.8l2.5 5.1 5.6.8-4 4 .9 5.6L12 16.6l-5 2.7.9-5.6-4-4 5.6-.8z')),
-  star: glyph('0 0 24 24', {}, { tag: 'polygon', attrs: { points: STAR_POINTS, fill: '#ffc83d', stroke: '#e0a106', 'stroke-width': '2.2', 'stroke-linejoin': 'round' } }),
-  wind: row(path('M3 7.2h12.2a2.4 2.4 0 1 0-2.1-3.5M3 12h15.2a2.4 2.4 0 1 1-2.1 3.5M3 16.8h8.8')),
-  // A cloud over a dashed base line: Cloud base.
-  'cloud-base': row(path('M7.2 14h9.6a3.2 3.2 0 0 0 .4-6.37A4.5 4.5 0 0 0 8.1 6.5a3 3 0 0 0-.9 7.5Z'), path('M3 19.5h3.2M10.4 19.5h3.2M17.8 19.5h3.2')),
   clouds: row(path('M6.4 17.8h11.1a3.8 3.8 0 0 0 .5-7.56A5.3 5.3 0 0 0 7.5 8.9a3.6 3.6 0 0 0-1.1 8.9Z')),
-  rain: row(path('M6.4 13h10.9a3.3 3.3 0 0 0 .4-6.56A4.6 4.6 0 0 0 8.2 5.2 3.2 3.2 0 0 0 6.4 13Z'), path('m8.6 15.8-1.5 3.9M12.6 15.8l-1.5 3.9M16.6 15.8l-1.5 3.9')),
-  // Star rating hazards, one each so a storm and wind aloft read apart at a glance (`features/point/point-card.tsx`).
-  storm: row(path('M6.4 13h10.9a3.3 3.3 0 0 0 .4-6.56A4.6 4.6 0 0 0 8.2 5.2 3.2 3.2 0 0 0 6.4 13Z'), path('M13.2 13 10.4 17.4h3.4l-2.6 4.2')),
-  gust: row(path('M3 6.5h11.2a2.4 2.4 0 1 0-2.1-3.5'), path('M3 12.5h4.5l2.2-4 3.2 8 2.2-4H21'), path('M3 18.5h8')),
-  // Wind against the ground under it: hugging hatched ground, or high over a ridge.
-  'wind-low': row(path('M3 8.5h11.2a2.4 2.4 0 1 0-2.1-3.5M3 13.5h15'), path('M2.5 17.5h19M6.5 17.5 5 20.5M11.5 17.5 10 20.5M16.5 17.5 15 20.5')),
-  'wind-aloft': row(path('M3 6h11.2a2.4 2.4 0 1 0-2.1-3.5M3 10.5h15'), path('M2.5 21 8 15.5l3.5 3 3.5-4 6.5 6.5')),
   // A volume of airspace: a cylinder, as a CTR is drawn.
   airspace: row(path('M4 7.5c0-1.9 3.6-3.4 8-3.4s8 1.5 8 3.4-3.6 3.4-8 3.4-8-1.5-8-3.4Z'), path('M4 7.5v9c0 1.9 3.6 3.4 8 3.4s8-1.5 8-3.4v-9')),
-  // No entry: the point card's no-go airspace badge.
-  'no-go': row(circle('12', '12', '7.6'), path('M6.6 17.4 17.4 6.6')),
-  // Dashed ring: incomplete 15 km hazard neighbourhood near a grid edge.
-  'grid-edge': row(circle('12', '12', '8', { 'stroke-dasharray': '3.5 3' }), circle('12', '12', '1.6', { fill: 'currentColor', stroke: 'none' })),
-  // Point card actions and tools.
-  launch: glyph('0 0 24 24', { fill: 'none', stroke: 'var(--av-launch)', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
-    path('M3.5 11a8.5 8.5 0 0 1 17 0', { 'stroke-width': '2' }),
-    path('M3.5 11c1.9-1.3 3.8-1.3 5.7 0 1.9-1.3 3.7-1.3 5.6 0 1.9-1.3 3.8-1.3 5.7 0', { 'stroke-width': '1.5' }),
-    path('M4.2 11.3 12 19.5M19.8 11.3 12 19.5M12 11.2v8.3', { 'stroke-width': '1.4' })
-  ),
-  copy: glyph('0 0 24 24', stroke('2.2'), { tag: 'rect', attrs: { x: '8.5', y: '8.5', width: '12', height: '12', rx: '2.5' } }, path('M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5')),
   windgram: glyph('0 0 24 24', stroke('2.2', false), path('M4 20V4M4 20h16M8 16l3-5 3 3 5-8')),
   models: glyph('0 0 24 24', stroke('2.2', false), path('M5 6h14M5 12h10M5 18h6')),
   // The Windgram bar's Sounding button draws the same.
@@ -131,14 +102,8 @@ const GLYPHS = {
   install: glyph('0 0 24 24', stroke('1.9'), path('M8.5 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V5A1.5 1.5 0 0 0 17 3.5h-1.5'), path('M12 3v9.5M9 9.5l3 3 3-3M10.5 17.5h3')),
   /** A link out: an arrow leaving a box. */
   external: glyph('0 0 24 24', stroke('2'), path('M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5')),
-  /** iOS's Share: an arrow up out of a box. */
-  share: glyph('0 0 24 24', stroke('1.9'), path('M12 14V3.5M8.5 7 12 3.5 15.5 7'), path('M8.5 10H6.5v10.5h11V10h-2')),
-  ellipsis: glyph('0 0 24 24', stroke('2'), path('M5 12h.01M12 12h.01M19 12h.01')),
   qr: glyph('0 0 24 24', stroke('2'), path('M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2')),
-  close: glyph('0 0 12 12', { stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' }, path('M2 2l8 8M10 2l-8 8')),
   back: glyph('0 0 24 24', stroke('2.2'), path('M19 12H5m6-6-6 6 6 6')),
-  // Right rail and row.
-  search: glyph('0 0 24 24', stroke('1.9', false), circle('11', '11', '6.5'), path('m20 20-4.2-4.2')),
   // The conventional gear: Feather's `settings` outline (MIT, THIRD_PARTY_NOTICES.txt).
   settings: glyph('0 0 24 24', stroke('1.7'), circle('12', '12', '3'), path('M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z')),
   plus: glyph('0 0 24 24', stroke('2', false), path('M12 5v14M5 12h14')),
@@ -154,14 +119,9 @@ const GLYPHS = {
     circle('12', '19.5', '1.1', { fill: 'currentColor', stroke: 'none' })
   ),
   retry: glyph('0 0 24 24', stroke('1.9'), path('M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4.2h-4.2')),
-  check: glyph('0 0 24 24', stroke('2.2'), path('m5 12.5 4.5 4.5L19 7.5')),
   'pause-bars': glyph('0 0 10 12', { fill: 'currentColor' }, { tag: 'rect', attrs: { x: '1', width: '3', height: '12', rx: '1' } }, { tag: 'rect', attrs: { x: '6', width: '3', height: '12', rx: '1' } }),
-  step: row(path('M2 20h10V5h10')),
-  visibility: row(path('M3 8h18M5 12h14M2 16h12m4 0h4')),
-  terrain: glyph('0 0 16 9', stroke('1.6', false), path('M1 7.5 5.5 2l3 3.5L11 3l4 4.5')),
   // Toast tones.
   info: glyph('0 0 16 16', stroke('1.8'), circle('8', '8', '6.5'), path('M8 7.2v3.6M8 5h.01')),
-  warn: glyph('0 0 16 16', stroke('1.8'), path('M8 1.8 15 14H1zM8 6.5v3.2M8 11.8h.01')),
   error: glyph('0 0 16 16', stroke('1.8'), circle('8', '8', '6.5'), path('m5.6 5.6 4.8 4.8m0-4.8-4.8 4.8')),
   busy: glyph('0 0 16 16', stroke('1.8'), path('M8 1.5a6.5 6.5 0 1 0 6.5 6.5')),
   // Model picker: Auto's crosshair and spark, and a model's ridge line.
@@ -170,11 +130,48 @@ const GLYPHS = {
     circle('10.5', '13', '1.8', { fill: 'currentColor', stroke: 'none' }),
     path('m18.5 2.4.95 2.35L21.8 5.7l-2.35.95-.95 2.35-.95-2.35L15.2 5.7l2.35-.95Z', { fill: 'currentColor', stroke: 'none' })),
   model: glyph('0 0 32 32', {}, path('M2 24 11 8l5 8 5-12 9 20M2 29h28')),
-  // Wind controls.
-  tol: glyph('0 0 16 16', stroke('1.65'), path('M8 13.5V3.5m0 0-3 3m3-3 3 3M3 2h10')),
-  shear: glyph('0 0 16 16', stroke('1.8'), path('M5 4.5h9m-3-3 3 3-3 3M11 11.5H2m3-3-3 3 3 3')),
   ground: glyph('0 0 16 15', stroke('1.65'), path('M2 6.5c2.2-1.8 4.2 1.8 6.4 0s3.4-1.4 5.6.3'), path('M1.5 11h13M4.5 11l-1.5 2.4M8.8 11l-1.5 2.4M13.1 11l-1.5 2.4')),
   play: glyph('0 0 10 12', { fill: 'currentColor' }, path('M1.5 1.2v9.6L9.2 6z'))
+} satisfies Record<string, GlyphRecord>);
+
+const GLYPHS = {
+  ...(MAP_GLYPHS ?? {}) as NonNullable<typeof MAP_GLYPHS>,
+  map: row(path('M3.5 6.5 9 4l6 2.5 5.5-2.5v13.5L15 20l-6-2.5-5.5 2.5V6.5Z'), path('M9 4v13.5M15 6.5V20')),
+  'star-outline': row(path('M12 3.8l2.5 5.1 5.6.8-4 4 .9 5.6L12 16.6l-5 2.7.9-5.6-4-4 5.6-.8z')),
+  star: glyph('0 0 24 24', {}, { tag: 'polygon', attrs: { points: STAR_POINTS, fill: '#ffc83d', stroke: '#e0a106', 'stroke-width': '2.2', 'stroke-linejoin': 'round' } }),
+  wind: row(path('M3 7.2h12.2a2.4 2.4 0 1 0-2.1-3.5M3 12h15.2a2.4 2.4 0 1 1-2.1 3.5M3 16.8h8.8')),
+  // A cloud over a dashed base line: Cloud base.
+  'cloud-base': row(path('M7.2 14h9.6a3.2 3.2 0 0 0 .4-6.37A4.5 4.5 0 0 0 8.1 6.5a3 3 0 0 0-.9 7.5Z'), path('M3 19.5h3.2M10.4 19.5h3.2M17.8 19.5h3.2')),
+  rain: row(path('M6.4 13h10.9a3.3 3.3 0 0 0 .4-6.56A4.6 4.6 0 0 0 8.2 5.2 3.2 3.2 0 0 0 6.4 13Z'), path('m8.6 15.8-1.5 3.9M12.6 15.8l-1.5 3.9M16.6 15.8l-1.5 3.9')),
+  // Star rating hazards, one each so a storm and wind aloft read apart at a glance (`features/point/point-card.tsx`).
+  storm: row(path('M6.4 13h10.9a3.3 3.3 0 0 0 .4-6.56A4.6 4.6 0 0 0 8.2 5.2 3.2 3.2 0 0 0 6.4 13Z'), path('M13.2 13 10.4 17.4h3.4l-2.6 4.2')),
+  gust: row(path('M3 6.5h11.2a2.4 2.4 0 1 0-2.1-3.5'), path('M3 12.5h4.5l2.2-4 3.2 8 2.2-4H21'), path('M3 18.5h8')),
+  // Wind against the ground under it: hugging hatched ground, or high over a ridge.
+  'wind-low': row(path('M3 8.5h11.2a2.4 2.4 0 1 0-2.1-3.5M3 13.5h15'), path('M2.5 17.5h19M6.5 17.5 5 20.5M11.5 17.5 10 20.5M16.5 17.5 15 20.5')),
+  'wind-aloft': row(path('M3 6h11.2a2.4 2.4 0 1 0-2.1-3.5M3 10.5h15'), path('M2.5 21 8 15.5l3.5 3 3.5-4 6.5 6.5')),
+  // No entry: the point card's no-go airspace badge.
+  'no-go': row(circle('12', '12', '7.6'), path('M6.6 17.4 17.4 6.6')),
+  // Dashed ring: incomplete 15 km hazard neighbourhood near a grid edge.
+  'grid-edge': row(circle('12', '12', '8', { 'stroke-dasharray': '3.5 3' }), circle('12', '12', '1.6', { fill: 'currentColor', stroke: 'none' })),
+  // Point card actions and tools.
+  launch: glyph('0 0 24 24', { fill: 'none', stroke: 'var(--av-launch)', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+    path('M3.5 11a8.5 8.5 0 0 1 17 0', { 'stroke-width': '2' }),
+    path('M3.5 11c1.9-1.3 3.8-1.3 5.7 0 1.9-1.3 3.7-1.3 5.6 0 1.9-1.3 3.8-1.3 5.7 0', { 'stroke-width': '1.5' }),
+    path('M4.2 11.3 12 19.5M19.8 11.3 12 19.5M12 11.2v8.3', { 'stroke-width': '1.4' })
+  ),
+  copy: glyph('0 0 24 24', stroke('2.2'), { tag: 'rect', attrs: { x: '8.5', y: '8.5', width: '12', height: '12', rx: '2.5' } }, path('M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5')),
+  /** iOS's Share: an arrow up out of a box. */
+  share: glyph('0 0 24 24', stroke('1.9'), path('M12 14V3.5M8.5 7 12 3.5 15.5 7'), path('M8.5 10H6.5v10.5h11V10h-2')),
+  ellipsis: glyph('0 0 24 24', stroke('2'), path('M5 12h.01M12 12h.01M19 12h.01')),
+  close: glyph('0 0 12 12', { stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' }, path('M2 2l8 8M10 2l-8 8')),
+  search: glyph('0 0 24 24', stroke('1.9', false), circle('11', '11', '6.5'), path('m20 20-4.2-4.2')),
+  check: glyph('0 0 24 24', stroke('2.2'), path('m5 12.5 4.5 4.5L19 7.5')),
+  step: row(path('M2 20h10V5h10')),
+  visibility: row(path('M3 8h18M5 12h14M2 16h12m4 0h4')),
+  terrain: glyph('0 0 16 9', stroke('1.6', false), path('M1 7.5 5.5 2l3 3.5L11 3l4 4.5')),
+  warn: glyph('0 0 16 16', stroke('1.8'), path('M8 1.8 15 14H1zM8 6.5v3.2M8 11.8h.01')),
+  tol: glyph('0 0 16 16', stroke('1.65'), path('M8 13.5V3.5m0 0-3 3m3-3 3 3M3 2h10')),
+  shear: glyph('0 0 16 16', stroke('1.8'), path('M5 4.5h9m-3-3 3 3-3 3M11 11.5H2m3-3-3 3 3 3'))
 } satisfies Record<string, GlyphRecord>;
 
 export type GlyphId = keyof typeof GLYPHS;

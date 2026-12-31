@@ -12,7 +12,7 @@ import { createNativeColumnScratch, readNativeColumn } from './column-input.js';
 import { buildIntervalDaylightTimestampsMs, createMaskDaylightTester } from './daylight.js';
 import type { FrameDiagnostics } from './frame.js';
 import type { NormalizedFrame } from './inputs.js';
-import type { GridField } from './sampler.js';
+import type { GridField } from '@av/records/sampler';
 import { columnResult, deriveColumn, type ColumnResult } from './science.js';
 
 interface TerrainColumnEvaluationOptions {

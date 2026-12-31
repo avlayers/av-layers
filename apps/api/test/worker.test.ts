@@ -6,7 +6,8 @@ import * as contracts from '@av/contracts';
 import { nominalGridSpacingMeters, PRODUCTS } from '@av/contracts/models';
 import { createWholeDomainDescriptors, readerDigest, MAX_MANIFEST_BYTES, MAX_SAMPLE_RANGE_BYTES, MAX_SAMPLE_VALUES, encodeSparseCoverage, gridToGeographic,
   type ForecastSurfaceV5, type ProductDefinition } from '@av/contracts';
-import { planSample, planShardedPackedSample, prepareShardedSamplePackLayout } from '@av/forecast';
+import { planSample } from '@av/contracts/sample-reduction';
+import { planShardedPackedSample, prepareShardedSamplePackLayout } from '@av/records/sample-pack';
 import worker, { createApp } from '../src/index';
 import { createV5Fixture } from './v5-fixture';
 import { coverageMemory, resolveSparseCoverage } from '../src/coverage';
@@ -872,13 +873,13 @@ describe('read-only worker', () => {
   it('bounds unknown-build refreshes and briefly caches unavailable publications', async () => {
     fakeTimeouts();
     vi.setSystemTime(now);
-    const unknown = await advance(Promise.all(Array.from({ length: 40 }, (_, i) => call(`/v1/models/gfs/runs/unknown-${i}`))));
-    expect(unknown.filter(result => result.status === 404)).toHaveLength(32);
-    expect(unknown.filter(result => result.status === 503)).toHaveLength(8);
+    const unknown = await advance(Promise.all(Array.from({ length: 1030 }, (_, i) => call(`/v1/models/gfs/runs/unknown-${i}`))));
+    expect(unknown.filter(result => result.status === 404)).toHaveLength(1024);
+    expect(unknown.filter(result => result.status === 503)).toHaveLength(6);
     await Promise.all(unknown.map(async result => { if (result.status === 503) expect(await result.json()).toMatchObject({ title: 'resource-limit' }); else await result.body?.cancel(); }));
     expect(pointerReads()).toHaveLength(2);
     vi.setSystemTime(now + 1001);
-    expect((await advance(call('/v1/models/gfs/runs/unknown-41'))).status).toBe(404);
+    expect((await advance(call('/v1/models/gfs/runs/unknown-1031'))).status).toBe(404);
     expect(pointerReads()).toHaveLength(3);
     replaceBucket();
     for (let i = 0; i < 10; i++) expect((await call('/v1/models/gfs/latest')).status).toBe(503);

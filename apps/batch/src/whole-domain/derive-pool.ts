@@ -1,5 +1,5 @@
 import { MAX_MODEL_WORKERS, STATUS_OUTSIDE, type SparseCoverage, type WholeDomainGrid } from '@av/contracts';
-import type { GridField } from '@av/forecast';
+import type { GridField } from '@av/records/sampler';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import type { PreparedPackedTerrainColumns, TerrainColumnDerivation, TerrainColumnNativeClearance } from '@av/forecast/refinement';
 import { MAX_PACKED_COLUMN_BYTES } from './capacity.js';

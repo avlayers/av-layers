@@ -253,9 +253,11 @@ describe('groundEnvelope', () => {
     serve({ [height(length - 145)]: m, [height(length)]: 1900 });
     const result = await groundEnvelope(points, along, at, new AbortController().signal);
     expect(result.turnpoints[1]).toBe(1900);
-    expect(result.approach?.m).toBe(m);
-    expect(result.approach!.atM).toBeGreaterThanOrEqual(length - 250);
-    expect(result.approach!.atM).toBeLessThan(length);
+    const ridge = result.approach!.find(stretch => stretch.fromM <= length - 145 && stretch.toM >= length - 145)!;
+    expect(ridge.m).toBe(m);
+    expect(result.approach!.every(stretch => stretch.m !== 1900)).toBe(true);
+    expect(result.approach![0]!.fromM).toBeCloseTo(length - 250, 6);
+    expect(result.approach!.at(-1)!.toM).toBeLessThan(length);
   });
 
   it('gives every entry of a short route a height, and still catches a crest between two', async () => {
@@ -281,8 +283,120 @@ describe('groundEnvelope', () => {
     const { high } = await groundEnvelope(line, along, [0, along[1]! / 2, along[1]!], new AbortController().signal);
     expect(Array.from(high)).toEqual([100, 3000, 100]);
     const reverse = await groundEnvelope(line.reverse(), along, [0, along[1]!], new AbortController().signal);
-    expect(reverse.approach?.m).toBe(3000);
-    expect(reverse.approach!.atM).toBeLessThan(along[1]!);
+    expect(reverse.approach!.map(stretch => stretch.m)).toContain(3000);
+    expect(reverse.approach!.at(-1)!.toM).toBeLessThan(along[1]!);
+  });
+
+  /* World pixels at the pack zoom near Interlaken, clear of tile edges, and the degrees of a position in them. */
+  const N = 2 ** DEM_PACK_ZOOM * 512, X0 = 548 * 512 + 100, Y0 = 360 * 512 + 100;
+  const geo = (x: number, y: number) => ({ lon: x / N * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * y / N))) * 180 / Math.PI });
+  const named = (px: number, py: number) => { const x = ((px % N) + N) % N; return `${DEM_PACK_ZOOM}/${Math.floor(x / 512)}/${Math.floor(py / 512)} ${x % 512} ${py % 512}`; };
+  const even = (length: number, count: number) => Array.from({ length: count }, (_, i) => length * i / (count - 1));
+  const read = (points: { lat: number; lon: number }[], count: number) => {
+    const along = cumulativeM(points);
+    return groundEnvelope(points, along, even(along.at(-1)!, count), new AbortController().signal);
+  };
+  /** The pixels a line has length in, from every grid edge on each leg in order: `[px, py, fromM, toM]`. */
+  const crossings = (points: { lat: number; lon: number }[]) => {
+    const along = cumulativeM(points);
+    return points.slice(1).flatMap((end, leg) => {
+      const a = points[leg]!, lon = end.lon + 360 * Math.round((a.lon - end.lon) / 360), span = along[leg + 1]! - along[leg]!;
+      const at = (t: number) => { const lat = (a.lat + (end.lat - a.lat) * t) * Math.PI / 180; return [(a.lon + (lon - a.lon) * t + 180) / 360 * N, (1 - Math.asinh(Math.tan(lat)) / Math.PI) / 2 * N] as const; };
+      const [x0, y0] = at(0), [x1, y1] = at(1), edges = [0, 1];
+      for (let x = Math.ceil(Math.min(x0, x1)); x <= Math.max(x0, x1); x++) edges.push((x - x0) / (x1 - x0));
+      for (let y = Math.ceil(Math.min(y0, y1)); y <= Math.max(y0, y1); y++) edges.push((geo(0, y).lat - a.lat) / (end.lat - a.lat));
+      edges.sort((p, q) => p - q);
+      return edges.slice(1).flatMap((to, i) => {
+        const from = edges[i]!, [x, y] = at((from + to) / 2);
+        return to - from > 1e-10 ? [[Math.floor(x), Math.floor(y), along[leg]! + from * span, along[leg]! + to * span] as const] : [];
+      });
+    });
+  };
+
+  it.each([
+    ['a short diagonal', [geo(X0 + 0.4, Y0 + 0.3), geo(X0 + 9.7, Y0 + 5.2)], 200],
+    ['a long diagonal', [geo(X0 + 0.4, Y0 + 0.3), geo(X0 + 330.7, Y0 + 205.2)], 200],
+    ['a shallow climb', [geo(X0 + 0.4, Y0 + 3.6), geo(X0 + 60.2, Y0 + 1.3)], 25],
+    ['a triangle', [geo(X0 + 0.4, Y0 + 0.3), geo(X0 + 40.7, Y0 + 13.2), geo(X0 + 11.1, Y0 + 50.9), geo(X0 + 0.4, Y0 + 0.3)], 60],
+    ['a line far north', [{ lat: 78.2, lon: 15.1 }, { lat: 78.31, lon: 15.93 }], 50],
+    ['a line across ±180°', [{ lat: -16.5, lon: 179.93 }, { lat: -16.47, lon: -179.95 }], 50]
+  ])('gives each entry only the pixels crossed within half a spacing, in both directions: %s', async (_, points, count) => {
+    const cells = crossings(points), heights: Record<string, number> = {};
+    const height = (px: number, py: number) => 200 + ((px * 7919 + py * 104_729) % 3001);
+    for (const [px, py] of cells) for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) heights[named(px + dx, py + dy)] = height(((px + dx) % N + N) % N, py + dy);
+    serve(heights);
+    const length = cumulativeM(points).at(-1)!, step = length / (count - 1);
+    const expected = even(length, count).map(at => cells.filter(cell => cell[2] <= at + step / 2 && cell[3] >= at - step / 2).map(([px, py]) => heights[named(px, py)]!));
+    const there = await read(points, count), back = await read([...points].reverse(), count);
+    for (const [high, low] of [[there.high, there.low], [back.high.toReversed(), back.low.toReversed()]] as const) {
+      expect(Array.from(high)).toEqual(expected.map(ms => Math.max(...ms)));
+      expect(Array.from(low)).toEqual(expected.map(ms => Math.min(...ms)));
+    }
+  });
+
+  it('leaves out the diagonal neighbour the line never enters', async () => {
+    // The line crosses x 1 at y 0.9: it clips pixel (1, 0) and never enters (0, 1).
+    const line = [geo(X0 + 0.4, Y0 + 0.3), geo(X0 + 1.4, Y0 + 1.3)];
+    serve({ [named(X0, Y0 + 1)]: 3000, [named(X0 + 1, Y0)]: 900 });
+    for (const points of [line, line.toReversed()]) {
+      expect(Math.max(...(await read(points, 3)).high)).toBe(900);
+    }
+    // The final half of the line starts in the first pixel and clips (1, 0) just before the landing pixel.
+    expect((await read(line, 2)).approach!.map(stretch => stretch.m)).toEqual([100, 900]);
+  });
+
+  it.each([1, -1])('passes through a pixel corner without its two neighbours (%i)', async slope => {
+    const corner = geo(X0 + 1, Y0 + 1), near = geo(X0 + 1.5, Y0 + 1.5), dLon = near.lon - corner.lon, dLat = (near.lat - corner.lat) * slope;
+    const line = [{ lat: corner.lat - dLat, lon: corner.lon - dLon }, { lat: corner.lat + dLat, lon: corner.lon + dLon }];
+    const beside = slope > 0 ? [named(X0 + 1, Y0), named(X0, Y0 + 1)] : [named(X0, Y0), named(X0 + 1, Y0 + 1)];
+    serve(Object.fromEntries(beside.map(at => [at, 3000])));
+    for (const points of [line, line.toReversed()]) expect(Array.from((await read(points, 4)).high)).toEqual([100, 100, 100, 100]);
+  });
+
+  it('passes through a corner well off the middle of a short leg', async () => {
+    const line = [{ lat: 48.63514062628767, lon: 14.038166894680042 }, { lat: 48.60822942307276, lon: 14.04401075703071 }];
+    serve({ [named(282_593, 180_889)]: 3000, [named(282_592, 180_890)]: 3000 });
+    for (const points of [line, line.toReversed()]) expect(Math.max(...(await read(points, 40)).high)).toBe(100);
+  });
+
+  it('counts a line along a pixel edge in the pixel east or south of it', async () => {
+    // The equator and the prime meridian are pixel edges with exact coordinates.
+    const mid = N / 2;
+    serve({ [named(mid + 2, mid)]: 700, [named(mid + 2, mid - 1)]: 3000, [named(mid, mid + 2)]: 800, [named(mid - 1, mid + 2)]: 3000 });
+    const east = [{ lat: 0, lon: 0.0002 }, { lat: 0, lon: 0.0032 }], south = [{ lat: -0.0002, lon: 0 }, { lat: -0.0032, lon: 0 }];
+    for (const [line, m] of [[east, 700], [south, 800]] as const) {
+      for (const points of [line, line.toReversed()]) expect(Math.max(...(await read(points, 9)).high)).toBe(m);
+    }
+  });
+
+  it('reads the same ground when a turnpoint is repeated', async () => {
+    const [a, b, c] = [geo(X0 + 0.4, Y0 + 0.3), geo(X0 + 5.7, Y0 + 3.2), geo(X0 + 9.1, Y0 + 0.6)];
+    serve({ [named(X0 + 3, Y0 + 1)]: 1500, [named(X0 + 8, Y0 + 1)]: 1200 });
+    const once = await read([a, b, c], 40), twice = await read([a, a, b, b, c, c], 40);
+    expect(twice.high).toEqual(once.high);
+    expect(twice.approach).toEqual(once.approach);
+  });
+
+  it('keeps ground crossed after leaving the landing pixel and before returning to it', async () => {
+    // Out of the landing pixel, over a peak and back, all in the final half-spacing.
+    const goal = geo(X0 + 0.5, Y0 + 0.5), points = [goal, geo(X0 + 1.5, Y0 + 0.5), goal], length = cumulativeM(points).at(-1)!;
+    serve({ [named(X0 + 1, Y0)]: 2000, [named(X0, Y0)]: 2500 });
+    const { approach } = await read(points, 2);
+    // The final half-spacing starts at the turnpoint, inside the peak; the line leaves it halfway home.
+    expect(approach!.map(stretch => stretch.m)).toEqual([2000]);
+    expect(approach![0]!.fromM).toBeCloseTo(length * 0.5, 6);
+    expect(approach![0]!.toM).toBeCloseTo(length * 0.75, 6);
+  });
+
+  it.each([{ lat: NaN, lon: 7.1 }, { lat: 46.1, lon: Infinity }])('ends on the position %j, with its ground unknown', async bad => {
+    const good = { lat: 46, lon: 7 };
+    for (const [points, at] of [[[good, bad], 2], [[bad, good], 0]] as const) {
+      stubDecoder({});
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => /\/\d+\/\d+\/\d+\.webp$/.test(url) ? new Response('tile') : new Response(null, { status: 404 })));
+      const { failed, high } = await groundEnvelope(points, [0, 8000], [0, 4000, 8000], new AbortController().signal);
+      expect(failed).toBe(true);
+      expect(high[at]).toBeNaN();
+    }
   });
 
   it('leaves the ground unknown where a tile failed, and says so', async () => {

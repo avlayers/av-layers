@@ -16,15 +16,8 @@ import {
   type ManifestV5
 } from '@av/contracts';
 import { getProduct } from '@av/contracts/models';
-import {
-  packedCellsFromRange,
-  planSample,
-  planShardedPackedSample,
-  prepareShardedSamplePackLayout,
-  publishedReduction,
-  SAMPLE_SHARD_TARGET_BYTES,
-  sampleCells
-} from '@av/forecast';
+import { packedCellsFromRange, planShardedPackedSample, prepareShardedSamplePackLayout, SAMPLE_SHARD_TARGET_BYTES } from '@av/records/sample-pack';
+import { planSample, publishedReduction, sampleCells } from '@av/contracts/sample-reduction';
 import { readBuildCandidate } from './build-reader.js';
 import { archiveBuildGrid, gridArchiveKey, planarTransposeCells, planarUntransposeCells, restoreGridSample } from './grids.js';
 import { createMemoryArchiveStore, sha256Hex } from './storage.js';

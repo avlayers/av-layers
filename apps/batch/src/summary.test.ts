@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PBL_CLOSURE, SUPPORT_PROFILE_TOP, type CoverageMask, type LayerId } from '@av/contracts';
-import * as forecast from '@av/forecast';
-import type { GridField, PackedGridField } from '@av/forecast';
+import * as sampler from '@av/records/sampler';
+import type { GridField, PackedGridField } from '@av/records/sampler';
 import { nativeSparseMask, sparseActiveIndices } from './whole-domain/coverage.js';
 import { summarizeFields } from './summary.js';
 
@@ -43,7 +43,7 @@ describe('packed field summaries', () => {
     const layers = ['precip-rate', 'sfc-temp-c', 'cape-jkg', 'mslp-hpa'] as const;
     const invalid = { 'cape-jkg': 2 };
     const reference = summarizeFields(Object.fromEntries(layers.map(id => [id, dense])), mask, undefined, layers, invalid);
-    const lookup = vi.spyOn(forecast, 'fieldOffset');
+    const lookup = vi.spyOn(sampler, 'fieldOffset');
     const result = summarizeFields(mixed, mask, undefined, layers, invalid);
     expect(lookup).toHaveBeenCalledTimes(2 * 5);
     lookup.mockRestore();

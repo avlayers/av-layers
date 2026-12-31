@@ -1,5 +1,5 @@
 import { chart, drawnScale, layers, motion, sizes, spaces, typeScale, weights } from './sizes.ts';
-import { dark, light } from './theme.ts';
+import { dark, light, type ColorName } from './theme.ts';
 import { zones } from './zones.ts';
 
 type Values = Readonly<Record<string, string | number>>;
@@ -17,11 +17,12 @@ const group = <T extends string | number>(
   write: (value: T) => string | number = value => value
 ): Values => Object.fromEntries(Object.entries(values).map(([name, value]) => [`${prefix}-${name}`, write(value)]));
 const px = (value: number): string => `${value}px`;
-/** Colours that differ between the looks. */
-const changing = (look: Readonly<Record<string, string>>): Values =>
-  Object.fromEntries(
-    Object.entries(look).filter(([name]) => dark[name as keyof typeof dark] !== light[name as keyof typeof light])
-  );
+const names = Object.keys(light) as ColorName[];
+/** Fixed colours inherit through look changes. */
+const fixed = names.filter(name => light[name] === dark[name]);
+const changing = names.filter(name => light[name] !== dark[name]);
+const colours = (look: typeof light, keys: readonly ColorName[]): Values =>
+  Object.fromEntries(keys.map(name => [name, look[name]]));
 const wm = (name: string): string => `var(--wm-${name})`;
 /** The colours of elements with `data-verdict`. */
 const verdict = (name: 'ok' | 'care' | 'no'): string =>
@@ -82,7 +83,7 @@ export const tokensCss = (): string =>
     '/* Written by `pnpm tokens` from packages/tokens/src. Change values there. */',
     '@layer tokens {',
     block(':root', {
-      ...light,
+      ...colours(light, fixed),
       ...sizes,
       ...group('space', spaces, px),
       ...group('text', typeScale, size => `${size / ROOT_PX}rem`),
@@ -92,8 +93,8 @@ export const tokensCss = (): string =>
       ...group('motion', motion),
       ...Object.fromEntries(layers.map((name, i) => [`z-${name}`, i + 2]))
     }),
-    block("[data-look='light']", changing(light)),
-    block("[data-look='dark']", changing(dark)),
+    block(":root, [data-look='light']", colours(light, changing)),
+    block("[data-look='dark']", colours(dark, changing)),
     verdict('ok'),
     verdict('care'),
     verdict('no'),

@@ -1,7 +1,7 @@
-import type { ForecastSurfaceV5 } from '@av/contracts';
+import type { ForecastSurfaceV5 } from '@av/contracts/publication';
 import { CELL_BYTES, MAX_PACK_CHANNELS, SAMPLE_BLOCK_SIZE } from '@av/contracts/format';
 import type { Grid } from '@av/contracts/geometry';
-import type { Cell, SamplePlan } from './sampler.js';
+import type { Cell, SamplePlan } from '@av/contracts/sample-reduction';
 
 type PublishedShard = ForecastSurfaceV5['samples']['shards'][number];
 export interface SampleGroup {

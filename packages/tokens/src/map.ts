@@ -4,7 +4,7 @@
  */
 import { fade } from './color.ts';
 import { fontFamily, drawnScale, weights, type DrawnSize } from './sizes.ts';
-import { dark, light } from './theme.ts';
+import { lines, MIDNIGHT, NAVY, paint, WHITE } from './palette.ts';
 import { zones, type ZoneName } from './zones.ts';
 
 /** A line with a wider one below it, so it is visible on any ground. */
@@ -33,7 +33,6 @@ export interface Lettering {
 const font = (weight: keyof typeof weights, size: DrawnSize): string =>
   `${weights[weight]} ${drawnScale[size]}px ${fontFamily}`;
 
-const { outline: NAVY, 'on-strong': WHITE, 'sky-night-top': MIDNIGHT } = light;
 /** Halos on pale and on dark land. */
 const PALE = fade(WHITE, 0.87);
 const DEEP = fade(MIDNIGHT, 0.75);
@@ -62,8 +61,8 @@ interface ZoneInk {
   readonly color: string;
   readonly dash: readonly number[];
 }
-function airspaceIn(look: typeof light): { readonly airspace: Readonly<Record<ZoneName, ZoneInk>> } {
-  const inkOf = (name: ZoneName): ZoneInk => ({ color: look[zones[name].line], dash: zones[name].dash });
+function airspaceIn(look: 0 | 1): { readonly airspace: Readonly<Record<ZoneName, ZoneInk>> } {
+  const inkOf = (name: ZoneName): ZoneInk => ({ color: lines[zones[name].line][look], dash: zones[name].dash });
   return {
     airspace: {
       ctl: inkOf('ctl'),
@@ -77,7 +76,7 @@ function airspaceIn(look: typeof light): { readonly airspace: Readonly<Record<Zo
 
 export const mapStyle = {
   light: {
-    ...airspaceIn(light),
+    ...airspaceIn(0),
     barb: barb(NAVY, PALE),
     flow: trails(fade(NAVY, 0.86), fade(WHITE, 0.7)),
     names: lettering('#43566a', PALE, '#5b5148'),
@@ -85,7 +84,7 @@ export const mapStyle = {
     ...isobar('#33475c', '#eff1ea'),
     shade: '#41536a',
     xcHazard: {
-      color: fade(light.no, 0.58),
+      color: fade(paint.no, 0.58),
       width: 1.15,
       gap: 20,
       cross: true,
@@ -94,7 +93,7 @@ export const mapStyle = {
     } satisfies Hatching
   },
   dark: {
-    ...airspaceIn(dark),
+    ...airspaceIn(1),
     barb: barb(WHITE, DEEP_SOFT),
     flow: trails(WHITE, fade(NAVY, 0.42)),
     names: lettering('#c9d6e3', DEEP, '#afc0d1'),
@@ -102,7 +101,7 @@ export const mapStyle = {
     ...isobar('#dce6f0', '#1b2b3c'),
     shade: MIDNIGHT,
     xcHazard: {
-      color: fade(dark['no-text'], 0.65),
+      color: fade(lines['no-text'][1], 0.65),
       width: 1.2,
       gap: 20,
       cross: true,
@@ -126,9 +125,9 @@ export const drawn = {
   halo: WHITE,
   /** The coloured layer. A scale can set its own. */
   layer: { opacity: 0.8 },
-  noData: { color: fade(light['no-data'], 0.6), width: 1.6, gap: 8 } satisfies Hatching,
+  noData: { color: fade(paint['no-data'], 0.6), width: 1.6, gap: 8 } satisfies Hatching,
   xcCourse: { color: NAVY, width: 2.1, halo: fade(WHITE, 0.92), haloWidth: 4.6 } satisfies Stroke,
-  verdict: { ok: light.plan, care: light.care, no: light.no, unknown: '#8494a8' },
+  verdict: { ok: paint.plan, care: paint.care, no: paint.no, unknown: '#8494a8' },
   cloud: { fill: fade(WHITE, 0.96), edge: '#8fa3b8', width: 1.3, shadow: fade(NAVY, 0.16) },
   rain: {
     near: { color: '#1f62a8', width: 2, halo: fade(WHITE, 0.55), haloWidth: 3.8 },
@@ -139,12 +138,12 @@ export const drawn = {
     severe: '#4a5768',
     edge: '#26313f',
     width: 1.4,
-    bolt: light.lightning,
-    dryBolt: light.paper,
+    bolt: paint.lightning,
+    dryBolt: WHITE,
     boltEdge: NAVY,
     boltWidth: 1.6
   },
-  convergence: { color: light.convergence, width: 1.6, halo: fade(WHITE, 0.75), haloWidth: 4 } satisfies Stroke,
+  convergence: { color: paint.convergence, width: 1.6, halo: fade(WHITE, 0.75), haloWidth: 4 } satisfies Stroke,
   /** Airspace close to the ground is stronger, high airspace is weaker. On a coloured layer its borders have pale edges. */
   zone: {
     low: { fill: 0.15, line: 1, width: 2.2 },
@@ -156,27 +155,27 @@ export const drawn = {
     font: font('heavy', 'md'),
     ink: NAVY,
     paper: WHITE,
-    high: light.lightning,
-    low: light.rain,
+    high: paint.lightning,
+    low: paint.rain,
     width: 1.8
   },
   /** The dashes are for parts whose checks were not possible. */
   route: { width: 5.4, haloWidth: 9, dash: [1, 9] },
   glide: {
-    way: { color: light['plan-edge'], width: 4, halo: WHITE, haloWidth: 7 },
-    short: light.no,
+    way: { color: paint['plan-edge'], width: 4, halo: WHITE, haloWidth: 7 },
+    short: paint.no,
     dash: [7, 7],
-    edge: { color: light.plan, width: 2.6, halo: WHITE, haloWidth: 5.6 },
+    edge: { color: paint.plan, width: 2.6, halo: WHITE, haloWidth: 5.6 },
     /** The lowest place on the way. */
-    low: { plain: WHITE, care: light.care, no: light.no, rim: NAVY, width: 2.4 }
+    low: { plain: WHITE, care: paint.care, no: paint.no, rim: NAVY, width: 2.4 }
   },
   /** The range of a glide: opacity of its colours, its shadow on the land around it, and lines of height. */
   reach: {
     opacity: 0.52,
     shadow: { color: NAVY, opacity: 0.55, metres: 2800 },
-    line: { color: light.plan, width: 1.3, halo: fade(WHITE, 0.6), haloWidth: 3 },
-    number: { font: font('strong', 'xs'), color: light['plan-edge'], halo: PALE, haloWidth: 3.4 }
+    line: { color: paint.plan, width: 1.3, halo: fade(WHITE, 0.6), haloWidth: 3 },
+    number: { font: font('strong', 'xs'), color: paint['plan-edge'], halo: PALE, haloWidth: 3.4 }
   },
   cut: { color: NAVY, width: 3, halo: PALE, haloWidth: 7, paper: WHITE, rim: 2.5, dot: 6.5 },
-  frame: { color: light.plan, width: 4, corner: 8, veil: fade(NAVY, 0.42) }
+  frame: { color: paint.plan, width: 4, corner: 8, veil: fade(NAVY, 0.42) }
 } as const;

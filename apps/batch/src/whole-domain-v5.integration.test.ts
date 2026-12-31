@@ -10,7 +10,9 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import * as z from 'zod';
 import { LAYER_IDS, LIFT_METHOD, MAX_METADATA_JSON_TOKENS, PRECIPITATION_ALL_HOURS_METHOD, RETENTION_DAYS, TERRAIN_CLEARANCE_METHOD, TERRAIN_COLUMN_METHOD, canonicalGridJson, coverageIndices, createProductDescriptors, getBit, manifestV5Schema, modelPointerSchema, storedModelPointerSchema, parseBoundedJson, planWholeDomainGrid, sampleResponseV5Schema, setBit, sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_OUTSIDE, STATUS_UNAVAILABLE, SUPPORT_MASK, surfaceFrameCount, wholeDomainDonorSupport, type CoverageMask, type ProductDefinition, type RegularLatLonGrid, type SparseCoverageMask } from '@av/contracts';
 import { deriveTerrainM } from '@av/client';
-import { deriveFrame, profileRecordBytes, readProfileRecord, prepareShardedSamplePackLayout } from '@av/forecast';
+import { deriveFrame } from '@av/forecast';
+import { profileRecordBytes, readProfileRecord } from '@av/records/profile-pack';
+import { prepareShardedSamplePackLayout } from '@av/records/sample-pack';
 import { preparePackedTerrainColumns } from '@av/forecast/refinement';
 import { buildForecast } from './build.js';
 import { describeSparseCoverage } from './coverage.js';
@@ -47,8 +49,8 @@ vi.mock('@av/contracts/models', async importOriginal => {
 });
 const shardTarget = vi.hoisted(() => ({ bytes: 0 }));
 const resources = vi.hoisted(() => ({ writers: [] as Array<{ surface: string; close: () => Promise<void> }> }));
-vi.mock('@av/forecast', async importOriginal => {
-  const actual = await importOriginal<typeof import('@av/forecast')>();
+vi.mock('@av/records/sample-pack', async importOriginal => {
+  const actual = await importOriginal<typeof import('@av/records/sample-pack')>();
   return { ...actual, prepareShardedSamplePackLayout: (...args: Parameters<typeof actual.prepareShardedSamplePackLayout>) =>
     actual.prepareShardedSamplePackLayout(args[0], args[1], args[2], shardTarget.bytes || args[3], args[4]) };
 });
@@ -877,7 +879,7 @@ describe('whole-domain v5 production', () => {
     const manifest = await readV5(await buildForecast({ out, cycle: CYCLE, product, mask, provider: source.provider, wholeDomain: setup }));
     expect(Uint8Array.from(mask.output)).toEqual(before.output); expect(Uint8Array.from(mask.halo)).toEqual(before.halo);
     const native = surface(manifest, 'native'), data = await surfaceBytes(out, manifest, 'native');
-    const plan = (await import('@av/forecast')).prepareShardedSamplePackLayout(mask.grid, nativeSparseMask(mask).coverage.blockIds, native.samples.channelCount);
+    const plan = (await import('@av/records/sample-pack')).prepareShardedSamplePackLayout(mask.grid, nativeSparseMask(mask).coverage.blockIds, native.samples.channelCount);
     for (let ordinal = 0; ordinal < plan.blockCount; ordinal++) {
       const block = plan.block(ordinal), bytes = data[block.shard]!;
       for (let y = 0; y < block.height; y++) for (let x = 0; x < block.width; x++) {
