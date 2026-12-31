@@ -11,7 +11,7 @@ import { PREPARED_DESCRIPTOR_MAX_BYTES, PREPARED_TERRAIN_CELL_BYTES, validateSpa
 import { assertAuthority, type PublicationAuthority } from './authority.js';
 import { hashRemoteObject, writeImmutable, verifyPrefixReceipts, type ObjectReceipt } from './immutable-upload.js';
 import { readLocalProvenance } from './frame-provenance.js';
-import { forecastObjects, provenanceObjects } from './publication-objects.js';
+import { provenanceObjects } from './publication-objects.js';
 import { parseWindRoot, windFrameObjects, windLayoutObjects } from './wind-data.js';
 import { runConcurrent } from './concurrent.js';
 import { buildIdTime, safeId } from '@av/contracts/history';
@@ -23,7 +23,7 @@ const sameRetained = (a: RetainedBuild | undefined, b: RetainedBuild) => a?.buil
   && a.expiresAt === b.expiresAt && (a.mapData ? Boolean(b.mapData && sameObjectRef(a.mapData, b.mapData)) : !b.mapData);
 const pointerKey = (model: ModelId): string => `catalog/${model}/latest.json`;
 const manifestKey = (model: ModelId, id: string): string => `builds/${model}/${id}/manifest.json`;
-const MAX_UPLOAD_ARTIFACT_BYTES = BUILD_BUDGETS.samplePackBytes;
+const MAX_ARTIFACT_BYTES = BUILD_BUDGETS.samplePackBytes;
 export const SMOKE_VERIFY_RESERVE_MS = MINUTE_MS;
 
 
@@ -154,13 +154,9 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
     await validateBuild(root, manifest, await loadCoverage(product), product, { store, objects, signal: options.signal });
   }
   const uploadStarted = Date.now();
-  const prefix = `builds/${manifest.model}/${manifest.buildId}/`;
-  const localProvenance = await readLocalProvenance(root, manifest);
-  const files = [...forecastObjects(manifest), ...provenanceObjects(localProvenance.value)];
-  if (new Set(files.map(f => f.key)).size !== files.length || files.some(f => !f.key.startsWith(prefix))) throw new Error('Invalid artifact set');
+  const provenanceBytes = (await readLocalProvenance(root, manifest)).bytes;
   if (existing?.mapData) await verifyRemoteWind(store, manifest, existing.mapData, options.signal, numericReceipts);
   if (numeric && !existing) await verifyRemoteWind(store, manifest, numeric, options.signal, numericReceipts);
-  const provenanceBytes = localProvenance.bytes;
   check(); await writeImmutable(store, provenance.key, provenanceBytes, { contentType: 'application/json', signal: options.signal });
   const uploadedProvenance = await store.get(provenance.key, undefined, MAX_PROVENANCE_BYTES, options.signal);
   if (!uploadedProvenance || !Buffer.from(uploadedProvenance.bytes).equals(provenanceBytes)) throw new Error('Provenance readback mismatch');
@@ -276,7 +272,7 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
     }
   }
   await verifyConcurrent(manifest.artifacts, VERIFY_ARTIFACT_CONCURRENCY, signal, (artifact, batchSignal) =>
-    verifyRemoteHash(store, artifact.tilesKey, artifact.tilesSha256, MAX_UPLOAD_ARTIFACT_BYTES, undefined, batchSignal)
+    verifyRemoteHash(store, artifact.tilesKey, artifact.tilesSha256, MAX_ARTIFACT_BYTES, undefined, batchSignal)
   );
 }
 
@@ -409,7 +405,7 @@ async function verifyRemoteWind(store: ObjectStorage, manifest: ManifestV5, refe
       if (receipt.bytes !== bytes || receipt.sha256 !== expectedHash) throw new Error(`Remote wind receipt mismatch: ${key}`);
       matchedReceipts.push(receipt);
     } else {
-      unreceipted.push({ key, expectedHash, limit: metadata ? MAX_UPLOAD_ARTIFACT_BYTES : WIND_INDEX_ENTRIES * 32, bytes, metadata });
+      unreceipted.push({ key, expectedHash, limit: metadata ? MAX_ARTIFACT_BYTES : WIND_INDEX_ENTRIES * 32, bytes, metadata });
       expectedExtra.add(key);
     }
   }

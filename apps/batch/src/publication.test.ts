@@ -10,7 +10,7 @@ import { workflowAuthority } from './authority.js';
 import { testAuthority } from '~tests/batch-fixtures.js';
 import { useTempDirs } from '~tests/temp-dirs.js';
 import { waitFor } from '~tests/wait-for.js';
-import { writeImmutable, uploadBounded } from './immutable-upload.js';
+import { writeImmutable } from './immutable-upload.js';
 import { BUILD_BUDGETS } from './capacity.js';
 import { writeNativeCoverage } from './whole-domain/coverage.js';
 import type { ObjectStorage } from './storage.js';
@@ -54,7 +54,7 @@ const id = '20261030T060000Z-12345678-1234-4234-8234-123456789abc', MANIFEST = `
 const committed = (store: MemoryStorage) => [MANIFEST, POINTER].map(key => store.objects.has(key));
 const readPointer = async (store: MemoryStorage) => JSON.parse(Buffer.from((await store.get(POINTER))!.bytes).toString());
 const storedPointer = (store: MemoryStorage) => JSON.parse(Buffer.from(store.objects.get(POINTER)!.bytes).toString());
-const ARTIFACT_KEY = 'artifact', ARTIFACT = Buffer.from('test artifact contents long enough to exercise a 32-byte tail range'.padEnd(120, '.'));
+const ARTIFACT = Buffer.from('test artifact contents long enough to exercise a 32-byte tail range'.padEnd(120, '.'));
 const temp = useTempDirs();
 
 async function fixture(): Promise<{ root: string; manifest: ManifestV5 }> {
@@ -175,22 +175,6 @@ describe('immutable publication', () => {
     expect(provenanceObjects({ ...identity, version: 2, frames })).toEqual(frames.map(frame => ({ ...frame, contentType: 'application/json' })));
   });
 
-  it('pins the fully computed digest as required immutable metadata', async () => {
-    const store = new MemoryStorage(), bytes = Uint8Array.of(1, 2, 3);
-    await writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true });
-    expect(store.objects.get('shard')?.metadata).toEqual({ sha256: sha256(bytes) });
-    await expect(writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true })).resolves.toMatchObject({ bytes: bytes.byteLength });
-    store.objects.get('shard')!.bytes[0] ^= 1;
-    await expect(writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true })).rejects.toThrow('hash mismatch');
-  });
-
-  it.each([undefined, { sha256: 'f'.repeat(64) }])('rejects missing or mismatched required digest metadata', async metadata => {
-    const store = new MemoryStorage(), bytes = Uint8Array.of(1, 2, 3);
-    await store.put('shard', bytes, { ifNoneMatch: '*' }, undefined, undefined, metadata);
-    await expect(writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true })).rejects.toThrow('digest metadata mismatch');
-    await expect(writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream' })).resolves.toMatchObject({ bytes: bytes.byteLength });
-  });
-
   it('verifies published sample shards during rollback', async () => {
     const { root, manifest } = await fixture(), surface = manifest.surfaces[0], store = await uploaded(root);
     await publish(store, root, manifest, at);
@@ -199,31 +183,6 @@ describe('immutable publication', () => {
     store.objects.get(surface.samples.shards[0]!.key)!.bytes[0] ^= 1;
     await expect(rollback(store, 'gfs', id, authority, now)).rejects.toThrow('Remote object corrupt');
     expect(store.objects.get(POINTER)!.bytes).toEqual(pointer);
-  });
-
-  it('stops existing-object verification between bounded ranges when cancelled', async () => {
-    const store = new MemoryStorage(), bytes = new Uint8Array(8 * 1024 * 1024), signal = new AbortController();
-    await store.put('existing', bytes, { ifNoneMatch: '*' });
-    const get = store.get.bind(store);
-    store.get = async (...args) => { const result = await get(...args); signal.abort(new Error('cancelled proof')); return result; };
-    await expect(writeImmutable(store, 'existing', bytes, { contentType: 'application/octet-stream', signal: signal.signal })).rejects.toThrow('cancelled proof');
-    expect(store.gets).toHaveLength(1);
-  });
-
-  it('stops an ambiguous immutable upload on cancellation and proves it on resume', async () => {
-    const store = new MemoryStorage(), bytes = Buffer.from('an immutable artifact'), controller = new AbortController();
-    const put = store.put.bind(store);
-    store.put = async (...args) => {
-      await put(...args);
-      controller.abort(new Error('cancelled upload'));
-      throw new Error('response lost after upload');
-    };
-    await expect(writeImmutable(store, 'artifact', bytes, { contentType: 'application/octet-stream', signal: controller.signal })).rejects.toThrow('cancelled upload');
-    expect(store.gets).toHaveLength(0);
-    const writes = vi.fn(put); store.put = writes;
-    await expect(writeImmutable(store, 'artifact', bytes, { contentType: 'application/octet-stream' })).resolves.toMatchObject({ bytes: bytes.byteLength });
-    expect(writes).not.toHaveBeenCalled();
-    expect(store.gets).toHaveLength(1);
   });
 
   it('resumes a partial publication and proves existing objects without rewriting them', async () => {
@@ -251,52 +210,6 @@ describe('immutable publication', () => {
     store.beforePut = undefined;
     await publish(store, root, manifest, at);
     expect(store.objects.has(POINTER)).toBe(true);
-  });
-  it('bounds resident upload bytes independently of the file count', async () => {
-    let active = 0, peak = 0;
-    await uploadBounded([{ size: 9 }, { size: 8 }, { size: 2 }, { size: 3 }], 20, async item => {
-      active += item.size * 2; peak = Math.max(peak, active);
-      await new Promise(resolve => setImmediate(resolve));
-      active -= item.size * 2;
-    });
-    expect(peak).toBeLessThanOrEqual(20);
-    expect(active).toBe(0);
-  });
-  it.each([[undefined, 4], [1, 1]] as const)('limits concurrent uploads (concurrency %s)', async (concurrency, expected) => {
-    const files = Array.from({ length: 8 }, () => ({ size: 1 }));
-    let active = 0, peak = 0;
-    await uploadBounded(files, 2 * files.length, async () => {
-      peak = Math.max(peak, ++active);
-      await new Promise(resolve => setImmediate(resolve));
-      active--;
-    }, concurrency);
-    expect(peak).toBe(expected);
-    expect(active).toBe(0);
-  });
-  it('drains active uploads after failure without admitting more files', async () => {
-    let started = 0, settled = 0, release!: () => void, fail!: () => void, ready!: () => void;
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    const failGate = new Promise<void>(resolve => { fail = resolve; });
-    const four = new Promise<void>(resolve => { ready = resolve; });
-    const result = uploadBounded(Array.from({ length: 8 }, () => ({ size: 1 })), 16, async () => {
-      const index = ++started;
-      if (started === 4) ready();
-      await (index === 1 ? failGate : gate);
-      settled++;
-      if (index === 1) throw new Error('pool failure');
-    });
-    let completed = false;
-    void result.then(() => { completed = true; }, () => { completed = true; });
-    const rejection = expect(result).rejects.toThrow('pool failure');
-    await four;
-    fail();
-    await new Promise(resolve => setImmediate(resolve));
-    expect(completed).toBe(false);
-    expect(started).toBe(4);
-    release();
-    await rejection;
-    expect(started).toBe(4);
-    expect(settled).toBe(4);
   });
   /** A 36-hour hourly wrf-va-1km frame list from `cycle`. */
   const virginia = (cycle: string) => ({ model: 'wrf-va-1km', cycle, frames: Array.from({ length: 36 }, (_, index) => {
@@ -372,76 +285,6 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     await writeFile(localPath(root, manifest.source.provenanceKey as string), receipt);
     await expect(publish(store, root, manifest, at)).rejects.toThrow(/provenance|version/i);
     expect(committed(store)).toEqual([false, false]);
-  });
-  const transferDefects: Array<{ name: string; error: string; arrange: (store: MemoryStorage, target: string) => void }> = [
-    { name: 'rejects a body corrupted in transit using Content-MD5', error: 'bad Content-MD5', arrange: store => {
-      const put = store.put.bind(store);
-      store.put = async (key, bytes, condition, contentType, contentMd5) => {
-        const body = bytes.slice();
-        if (contentMd5) body[0] ^= 1;
-        await put(key, body, condition, contentType, contentMd5);
-      };
-    } },
-    { name: 'rejects a mismatching tail even with matching metadata', error: 'tail or ETag mismatch', arrange: store => {
-      const get = store.get.bind(store);
-      store.get = async (key, range) => {
-        const object = await get(key, range);
-        return object && range ? { ...object, bytes: new Uint8Array(range.length) } : object;
-      };
-    } },
-    { name: 'rejects an interior change when R2 reports its recomputed single-PUT MD5 ETag', error: 'single-PUT MD5 ETag or size mismatch',
-      arrange: (store, target) => {
-      const put = store.put.bind(store);
-      store.put = async (key, bytes, condition, contentType, contentMd5, metadata) => {
-        await put(key, bytes, condition, contentType, contentMd5, metadata);
-        if (key !== target) return;
-        const object = store.objects.get(key)!, originalTail = object.bytes.slice(-32);
-        object.bytes[0] ^= 1;
-        expect(object.bytes.slice(-32)).toEqual(originalTail);
-        object.etag = md5Etag(object.bytes);
-      };
-    } },
-    { name: 'rejects an object changed between HEAD and tail even when the tail is unchanged', error: 'tail or ETag mismatch', arrange: (store, target) => {
-      const get = store.get.bind(store);
-      store.get = async (key, range) => {
-        if (key === target && range) { const object = store.objects.get(key)!; object.bytes[0] ^= 1; object.etag = md5Etag(object.bytes); }
-        return get(key, range);
-      };
-    } },
-    { name: 'rejects a tail response with a different ETag even when its bytes match', error: 'tail or ETag mismatch', arrange: store => {
-      const get = store.get.bind(store);
-      store.get = async (key, range) => {
-        const object = await get(key, range);
-        return object && range ? { ...object, etag: '"00000000000000000000000000000000"' } : object;
-      };
-    } }
-  ];
-  for (const { name, error, arrange } of transferDefects) it(name, async () => {
-    const store = new MemoryStorage();
-    arrange(store, ARTIFACT_KEY);
-    await expect(writeImmutable(store, ARTIFACT_KEY, ARTIFACT, { contentType: 'application/octet-stream' })).rejects.toThrow(error);
-  });
-  it.each(['missing', 'size', 'hash', 'opaque', 'multipart'])('rejects %s artifact metadata after upload', async defect => {
-    const store = new MemoryStorage();
-    store.headOverride = (_key, result) => {
-      if (defect === 'missing') return null;
-      if (!result) return null;
-      if (defect === 'size') return { ...result, size: result.size + 1 };
-      if (defect === 'hash') return { ...result, etag: '"00000000000000000000000000000000"' };
-      if (defect === 'multipart') return { ...result, etag: `${result.etag.slice(0, -1)}-2"` };
-      return { ...result, etag: 'opaque' };
-    };
-    await expect(writeImmutable(store, ARTIFACT_KEY, ARTIFACT, { contentType: 'application/octet-stream' })).rejects.toThrow('single-PUT MD5 ETag or size mismatch');
-  });
-  it('cannot detect interior corruption when a dishonest backend returns a stale MD5 ETag', async () => {
-    const store = new MemoryStorage(), put = store.put.bind(store);
-    store.put = async (key, bytes, condition, contentType, contentMd5, metadata) => {
-      await put(key, bytes, condition, contentType, contentMd5, metadata);
-      store.objects.get(key)!.bytes[0] ^= 1;
-    };
-    await writeImmutable(store, ARTIFACT_KEY, ARTIFACT, { contentType: 'application/octet-stream' });
-    const object = store.objects.get(ARTIFACT_KEY)!;
-    expect(object.etag).not.toBe(md5Etag(object.bytes));
   });
   it('does not write the manifest after the provenance upload exceeds the lifetime', async () => {
     const { root, manifest } = await fixture(), store = await uploaded(root);

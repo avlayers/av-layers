@@ -1,7 +1,9 @@
 import { waitFor } from '~tests/wait-for.js';
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { writeImmutable, verifyObjectReceipts, verifyPrefixReceipts, type ObjectReceipt } from './immutable-upload.js';
+import { md5Etag, MemoryStorage } from '~tests/memory-storage.js';
+import { uploadBounded, writeImmutable, verifyObjectReceipts, verifyPrefixReceipts, type ObjectReceipt } from './immutable-upload.js';
+import { sha256 } from './local-file.js';
 
 const waits = vi.hoisted(() => [] as number[]);
 vi.mock('node:timers/promises', () => ({ setTimeout: async (ms: number) => { waits.push(ms); } }));
@@ -37,6 +39,166 @@ it('still proves every existing remote byte when the expected local digest match
     get: vi.fn(async () => ({ bytes: Buffer.alloc(bytes.length), etag: 'existing' })), put: vi.fn() };
   await expect(writeImmutable(store, 'data', bytes, { contentType: 'application/octet-stream', expectedSha256: sha256, requireDigestMetadata: true })).rejects.toThrow('Immutable object hash mismatch');
   expect(store.get).toHaveBeenCalledOnce(); expect(store.put).not.toHaveBeenCalled();
+});
+
+const ARTIFACT = Buffer.from('an artifact long enough to exercise a 32-byte tail range'.padEnd(120, '.'));
+it('pins the fully computed digest as required immutable metadata', async () => {
+  const store = new MemoryStorage(), bytes = Uint8Array.of(1, 2, 3);
+  await writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true });
+  expect(store.objects.get('shard')?.metadata).toEqual({ sha256: sha256(bytes) });
+  await expect(writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true })).resolves.toMatchObject({ bytes: bytes.byteLength });
+  store.objects.get('shard')!.bytes[0] ^= 1;
+  await expect(writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true })).rejects.toThrow('hash mismatch');
+});
+
+it.each([undefined, { sha256: 'f'.repeat(64) }])('rejects missing or mismatched required digest metadata', async metadata => {
+  const store = new MemoryStorage(), bytes = Uint8Array.of(1, 2, 3);
+  await store.put('shard', bytes, { ifNoneMatch: '*' }, undefined, undefined, metadata);
+  await expect(writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true })).rejects.toThrow('digest metadata mismatch');
+  await expect(writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream' })).resolves.toMatchObject({ bytes: bytes.byteLength });
+});
+
+it('stops existing-object verification between bounded ranges when cancelled', async () => {
+  const store = new MemoryStorage(), bytes = new Uint8Array(8 * 1024 * 1024), signal = new AbortController();
+  await store.put('existing', bytes, { ifNoneMatch: '*' });
+  const get = store.get.bind(store);
+  store.get = async (...args) => { const result = await get(...args); signal.abort(new Error('cancelled proof')); return result; };
+  await expect(writeImmutable(store, 'existing', bytes, { contentType: 'application/octet-stream', signal: signal.signal })).rejects.toThrow('cancelled proof');
+  expect(store.gets).toHaveLength(1);
+});
+
+it('stops an ambiguous immutable upload on cancellation and proves it on resume', async () => {
+  const store = new MemoryStorage(), bytes = Buffer.from('an immutable artifact'), controller = new AbortController();
+  const put = store.put.bind(store);
+  store.put = async (...args) => {
+    await put(...args);
+    controller.abort(new Error('cancelled upload'));
+    throw new Error('response lost after upload');
+  };
+  await expect(writeImmutable(store, 'artifact', bytes, { contentType: 'application/octet-stream', signal: controller.signal })).rejects.toThrow('cancelled upload');
+  expect(store.gets).toHaveLength(0);
+  const writes = vi.fn(put); store.put = writes;
+  await expect(writeImmutable(store, 'artifact', bytes, { contentType: 'application/octet-stream' })).resolves.toMatchObject({ bytes: bytes.byteLength });
+  expect(writes).not.toHaveBeenCalled();
+  expect(store.gets).toHaveLength(1);
+});
+
+it('bounds resident upload bytes independently of the file count', async () => {
+  let active = 0, peak = 0;
+  await uploadBounded([{ size: 9 }, { size: 8 }, { size: 2 }, { size: 3 }], 20, async item => {
+    active += item.size * 2; peak = Math.max(peak, active);
+    await new Promise(resolve => setImmediate(resolve));
+    active -= item.size * 2;
+  });
+  expect(peak).toBeLessThanOrEqual(20);
+  expect(active).toBe(0);
+});
+it.each([[undefined, 4], [1, 1]] as const)('limits concurrent uploads (concurrency %s)', async (concurrency, expected) => {
+  const files = Array.from({ length: 8 }, () => ({ size: 1 }));
+  let active = 0, peak = 0;
+  await uploadBounded(files, 2 * files.length, async () => {
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+  }, concurrency);
+  expect(peak).toBe(expected);
+  expect(active).toBe(0);
+});
+it('drains active uploads after failure without admitting more files', async () => {
+  let started = 0, settled = 0, release!: () => void, fail!: () => void, ready!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const failGate = new Promise<void>(resolve => { fail = resolve; });
+  const four = new Promise<void>(resolve => { ready = resolve; });
+  const result = uploadBounded(Array.from({ length: 8 }, () => ({ size: 1 })), 16, async () => {
+    const index = ++started;
+    if (started === 4) ready();
+    await (index === 1 ? failGate : gate);
+    settled++;
+    if (index === 1) throw new Error('pool failure');
+  });
+  let completed = false;
+  void result.then(() => { completed = true; }, () => { completed = true; });
+  const rejection = expect(result).rejects.toThrow('pool failure');
+  await four;
+  fail();
+  await new Promise(resolve => setImmediate(resolve));
+  expect(completed).toBe(false);
+  expect(started).toBe(4);
+  release();
+  await rejection;
+  expect(started).toBe(4);
+  expect(settled).toBe(4);
+});
+
+const transferDefects: Array<{ name: string; error: string; arrange: (store: MemoryStorage, target: string) => void }> = [
+  { name: 'rejects a body corrupted in transit using Content-MD5', error: 'bad Content-MD5', arrange: store => {
+    const put = store.put.bind(store);
+    store.put = async (key, bytes, condition, contentType, contentMd5) => {
+      const body = bytes.slice();
+      if (contentMd5) body[0] ^= 1;
+      await put(key, body, condition, contentType, contentMd5);
+    };
+  } },
+  { name: 'rejects a mismatching tail even with matching metadata', error: 'tail or ETag mismatch', arrange: store => {
+    const get = store.get.bind(store);
+    store.get = async (key, range) => {
+      const object = await get(key, range);
+      return object && range ? { ...object, bytes: new Uint8Array(range.length) } : object;
+    };
+  } },
+  { name: 'rejects an interior change when R2 reports its recomputed single-PUT MD5 ETag', error: 'single-PUT MD5 ETag or size mismatch',
+    arrange: (store, target) => {
+    const put = store.put.bind(store);
+    store.put = async (key, bytes, condition, contentType, contentMd5, metadata) => {
+      await put(key, bytes, condition, contentType, contentMd5, metadata);
+      if (key !== target) return;
+      const object = store.objects.get(key)!, originalTail = object.bytes.slice(-32);
+      object.bytes[0] ^= 1;
+      expect(object.bytes.slice(-32)).toEqual(originalTail);
+      object.etag = md5Etag(object.bytes);
+    };
+  } },
+  { name: 'rejects an object changed between HEAD and tail even when the tail is unchanged', error: 'tail or ETag mismatch', arrange: (store, target) => {
+    const get = store.get.bind(store);
+    store.get = async (key, range) => {
+      if (key === target && range) { const object = store.objects.get(key)!; object.bytes[0] ^= 1; object.etag = md5Etag(object.bytes); }
+      return get(key, range);
+    };
+  } },
+  { name: 'rejects a tail response with a different ETag even when its bytes match', error: 'tail or ETag mismatch', arrange: store => {
+    const get = store.get.bind(store);
+    store.get = async (key, range) => {
+      const object = await get(key, range);
+      return object && range ? { ...object, etag: '"00000000000000000000000000000000"' } : object;
+    };
+  } }
+];
+for (const { name, error, arrange } of transferDefects) it(name, async () => {
+  const store = new MemoryStorage();
+  arrange(store, 'artifact');
+  await expect(writeImmutable(store, 'artifact', ARTIFACT, { contentType: 'application/octet-stream' })).rejects.toThrow(error);
+});
+it.each(['missing', 'size', 'hash', 'opaque', 'multipart'])('rejects %s artifact metadata after upload', async defect => {
+  const store = new MemoryStorage();
+  store.headOverride = (_key, result) => {
+    if (defect === 'missing') return null;
+    if (!result) return null;
+    if (defect === 'size') return { ...result, size: result.size + 1 };
+    if (defect === 'hash') return { ...result, etag: '"00000000000000000000000000000000"' };
+    if (defect === 'multipart') return { ...result, etag: `${result.etag.slice(0, -1)}-2"` };
+    return { ...result, etag: 'opaque' };
+  };
+  await expect(writeImmutable(store, 'artifact', ARTIFACT, { contentType: 'application/octet-stream' })).rejects.toThrow('single-PUT MD5 ETag or size mismatch');
+});
+it('cannot detect interior corruption when a dishonest backend returns a stale MD5 ETag', async () => {
+  const store = new MemoryStorage(), put = store.put.bind(store);
+  store.put = async (key, bytes, condition, contentType, contentMd5, metadata) => {
+    await put(key, bytes, condition, contentType, contentMd5, metadata);
+    store.objects.get(key)!.bytes[0] ^= 1;
+  };
+  await writeImmutable(store, 'artifact', ARTIFACT, { contentType: 'application/octet-stream' });
+  const object = store.objects.get('artifact')!;
+  expect(object.etag).not.toBe(md5Etag(object.bytes));
 });
 
 const receipts: ObjectReceipt[] = Array.from({ length: 40 }, (_, index) => ({ key: String(index), bytes: 10, sha256: 'a'.repeat(64), etag: 'etag' }));
