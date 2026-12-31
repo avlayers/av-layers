@@ -22,8 +22,8 @@ const filesIn = (folder: string, name: RegExp): readonly string[] =>
     .filter(file => name.test(file) && !file.includes('.test.') && !file.includes('node_modules'))
     .map(file => `${folder}/${file}`);
 const read = (file: string): string => readFileSync(`${ROOT}${file}`, 'utf8');
-const SHEETS = ['apps/web/src/styles', 'packages/sky', 'packages/ui/src/styles'].flatMap(folder =>
-  filesIn(folder, /\.css$/)
+const SHEETS = ['apps/web/src/styles', 'apps/web/src/relief', 'packages/sky', 'packages/ui/src/styles'].flatMap(
+  folder => filesIn(folder, /\.css$/)
 );
 const css = new Map(SHEETS.map(file => [file, read(file).replace(/\/\*.*?\*\//gs, '')]));
 
@@ -52,9 +52,13 @@ it('defines each class in one stylesheet', () => {
     for (const name of definedIn(text)) owners.set(name, (owners.get(name) ?? new Set()).add(file));
   expect([...owners].filter(([, files]) => files.size > 1).map(([name, files]) => [name, ...files])).toEqual([]);
 });
-const SOURCES = ['apps/web/src', 'packages/sky/src', 'packages/ui/src', 'packages/map/src'].flatMap(folder =>
-  filesIn(folder, /\.tsx?$/)
-);
+const SOURCES = [
+  'apps/web/src',
+  'packages/sky/src',
+  'packages/ui/src',
+  'packages/map/src',
+  'packages/route3d/src'
+].flatMap(folder => filesIn(folder, /\.tsx?$/));
 /** Functions of @av/sky whose first argument is a class. */
 const DRAWS = new Set(['circle', 'drawing', 'group', 'path', 'rect', 'words']);
 /** The words in all texts of the code, and the classes that it writes, as far as they do not depend on a value. */

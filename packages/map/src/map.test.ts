@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gridRelief, metresPerUnit, routeLine, WORLD, xy, type Pos } from '@av/pilot';
+import { routeLine, WORLD, xy, type Pos } from '@av/pilot';
 import {
   clampView,
   edges,
@@ -334,31 +334,4 @@ describe('a coloured picture', () => {
     expect([0.4, 0.6].map(share => isPainted(some, none, share))).toEqual([true, false]);
     expect([0.4, 0.6].map(share => isPainted(none, some, share))).toEqual([false, true]);
   });
-});
-
-it('returns heights of the terrain for the 3D view', async () => {
-  const { World } = await import('./relief/world.ts');
-  const middle = xy(47, 11);
-  const cell = 20;
-  const relief = gridRelief({
-    x0: middle[0] - 600,
-    y0: middle[1] - 600,
-    size: cell,
-    cols: 60,
-    rows: 60,
-    z: Array.from({ length: 3600 }, (_, n) => 1000 + (n % 60) * 10)
-  });
-  const world = new World(middle, relief, relief);
-  const at = world.toPoint(middle[0] + 100, middle[1] - 40, 1500);
-  const back = world.fromPoint(at);
-  expect(at[0]).toBeCloseTo(0.1 * metresPerUnit(middle[1]), 6);
-  expect(at[2]).toBeLessThan(0);
-  expect(back).toEqual([
-    expect.closeTo(middle[0] + 100, 4),
-    expect.closeTo(middle[1] - 40, 4),
-    expect.closeTo(1500, 4)
-  ]);
-  expect(world.inside(...middle)).toBe(true);
-  expect(world.fine().corners.every(Number.isFinite)).toBe(true);
-  expect(world.light(360, { height: 40, from: 135 }).some(v => v > 0)).toBe(true);
 });

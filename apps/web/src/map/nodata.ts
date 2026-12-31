@@ -39,12 +39,12 @@ interface Lost {
   /** Whether one of them has no value at a place. Null is one: no lift. */
   at(x: number, y: number): boolean;
 }
-export function lostIn(area: Area): Lost {
+function lostIn(area: Area): Lost {
   const fields = readValues().map(id => valueOf(layerAt(id, id === 'xc' ? xcHour() : mapHour(), area)));
   return { fields, at: (x, y) => fields.some(field => field !== null && field.at(x, y) === undefined) };
 }
 /** Where the ground is higher than the altitude of the wind, which must not look calm. These gaps are small, so they are those of its colours. */
-export const summitsIn = (colours: Drawn | null): readonly Rect[] =>
+const summitsIn = (colours: Drawn | null): readonly Rect[] =>
   shownLayer() === 'speed' && colours ? cellsWhere(colours.grid, Number.isNaN) : [];
 
 const grids = new Cache<'last', ValueGrid>(1);

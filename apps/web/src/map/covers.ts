@@ -29,10 +29,6 @@ const rectsOf = (areas: readonly Area[], up = 0): readonly Rect[] =>
     const by = isAbovePane ? up : 0;
     return [x0, y0 - by, x1, y1 - by];
   });
-export function coversOf(element: HTMLElement): Covers {
-  const [buttons, texts] = areasOver(element);
-  return [rectsOf(buttons), rectsOf(texts)];
-}
 
 /** What lies over the map, and the height of the pane then, px. */
 let measured: { readonly areas: ReturnType<typeof areasOver>; readonly below: number } = { areas: [[], []], below: 0 };

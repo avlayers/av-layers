@@ -85,11 +85,16 @@ export default defineConfig(({ command, mode }) => ({
           ],
           label: 'XC reach',
           limit: 11_800
+        },
+        {
+          entries: [/\/packages\/route3d\/src\/index\.ts$/],
+          label: '3D view',
+          limit: 260_000
         }
       ],
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),
       worker: { file: MAP_WORKER, limit: 150_000 },
-      css: { entry: 18_300, firstForecast: 18_300, lazy: 0 }
+      css: { entry: 18_300, firstForecast: 18_300, lazy: 2_100 }
     })
   ],
   envPrefix: ['VITE_', 'AV_API_BASE'],

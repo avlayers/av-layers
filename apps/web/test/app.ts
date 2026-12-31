@@ -5,6 +5,13 @@
 import { readFileSync } from 'node:fs';
 import { render as renderInto } from 'preact';
 import { vi } from 'vitest';
+import type {
+  Route3DCallbacks,
+  Route3DCameraMode,
+  Route3DController,
+  Route3DData,
+  Route3DViewState
+} from '@av/route3d/contract';
 import { mapReading, valueOf, type Choice, type Feed, type Week } from '@av/feed';
 import { createSheet } from '@av/map';
 import { latLon, xy, type LatLon, type Pos } from '@av/pilot';
@@ -50,6 +57,106 @@ vi.useFakeTimers({
     'performance'
   ]
 });
+export const route3dStub = {
+  callbacks: null as Route3DCallbacks | null,
+  data: null as Route3DData | null,
+  northDeg: 0,
+  middleLat: 47.26,
+  middleLon: 11.39,
+  mode: 'overview' as Route3DCameraMode,
+  playing: false,
+  metres: 0,
+  resizes: 0,
+  paddingUpdates: 0,
+  disposed: false,
+  failNext: false
+};
+const noop = (): void => {};
+const FAILED_ROUTE3D: Route3DController = {
+  works3d: false,
+  updateData: noop,
+  setState: noop,
+  jumpTo: noop,
+  focusPilot: noop,
+  resetNorth: noop,
+  zoomBy: noop,
+  stepCamera: noop,
+  resize: noop,
+  dispose: noop
+};
+function emitStubCamera(callbacks: Route3DCallbacks): void {
+  callbacks.onCameraChange?.({
+    mode: route3dStub.mode,
+    northDeg: route3dStub.northDeg,
+    middleLat: route3dStub.middleLat,
+    middleLon: route3dStub.middleLon
+  });
+}
+function createStubRoute3D(container: HTMLElement, callbacks: Route3DCallbacks = {}): Route3DController {
+  if (route3dStub.failNext) {
+    route3dStub.failNext = false;
+    callbacks.onError?.('3D not supported on this device');
+    return FAILED_ROUTE3D;
+  }
+  const canvas = Object.assign(document.createElement('canvas'), { className: 'route3d-canvas' });
+  container.prepend(canvas);
+  Object.assign(route3dStub, { callbacks, disposed: false, resizes: 0, paddingUpdates: 0 });
+  return {
+    works3d: true,
+    updateData(next: Route3DData) {
+      route3dStub.data = next;
+      const tp = next.turnpoints[0];
+      if (tp) Object.assign(route3dStub, { middleLat: tp.lat, middleLon: tp.lon });
+    },
+    setState(patch: Partial<Route3DViewState>) {
+      if (patch.padding) route3dStub.paddingUpdates++;
+      if (patch.metres !== undefined) route3dStub.metres = patch.metres;
+      if (patch.cameraMode !== undefined) {
+        route3dStub.mode = patch.cameraMode;
+        emitStubCamera(callbacks);
+      }
+      if (patch.playing !== undefined && patch.playing !== route3dStub.playing) {
+        route3dStub.playing = patch.playing;
+        callbacks.onPlayingChange?.(patch.playing);
+      }
+    },
+    jumpTo(target) {
+      if (target.metres !== undefined) {
+        route3dStub.metres = target.metres;
+        callbacks.onMetresChange?.(target.metres, route3dStub.data?.startMs ?? 0);
+      }
+      if (target.mode) {
+        route3dStub.mode = target.mode;
+        emitStubCamera(callbacks);
+      }
+    },
+    focusPilot: () => {
+      route3dStub.mode = 'chase';
+      emitStubCamera(callbacks);
+    },
+    resetNorth: () => {
+      route3dStub.northDeg = 0;
+      emitStubCamera(callbacks);
+    },
+    zoomBy: noop,
+    stepCamera(dxPx: number, dyPx: number) {
+      route3dStub.mode = 'free';
+      route3dStub.northDeg = (((route3dStub.northDeg + dxPx * 0.35) % 360) + 360) % 360;
+      route3dStub.middleLat += -dyPx * 0.001;
+      emitStubCamera(callbacks);
+    },
+    resize: () => {
+      route3dStub.resizes++;
+    },
+    dispose: () => {
+      route3dStub.disposed = true;
+      canvas.remove();
+    }
+  };
+}
+vi.mock('@av/route3d', () => ({
+  createRoute3DViewer: (container: HTMLElement, callbacks?: Route3DCallbacks) => createStubRoute3D(container, callbacks)
+}));
 furnish(frame);
 Object.assign(globalThis, {
   fetch: async (url: string | URL | Request) =>
@@ -179,6 +286,15 @@ export async function go(...acts: readonly string[]): Promise<void> {
 /** Opens the app like a first visit, then runs commands. */
 export async function open(...acts: readonly string[]): Promise<void> {
   S.still = true;
+  Object.assign(route3dStub, {
+    callbacks: null,
+    data: null,
+    northDeg: 0,
+    mode: 'overview' as Route3DCameraMode,
+    playing: false,
+    metres: 0,
+    disposed: false
+  });
   handOver();
   stopPlay();
   endScrub();

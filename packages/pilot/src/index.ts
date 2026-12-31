@@ -37,7 +37,6 @@ export {
   type Bound,
   type Heights
 } from './airspace.ts';
-export { areasOf } from './zoneparts.ts';
 export { GROUND_CELL, gridRelief, type Relief } from './relief.ts';
 export { groundCut } from './cut.ts';
 export { fillQuantities, quantity } from './quantities.ts';
@@ -128,7 +127,6 @@ export {
   type Ground,
   type Wing
 } from './glide/index.ts';
-export { sunlight } from './sunlight.ts';
 export type { Country } from './country.ts';
 export {
   flyRoute,

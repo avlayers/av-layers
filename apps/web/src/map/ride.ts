@@ -55,8 +55,11 @@ export function rides(pane: Pane, ride: Ride): Ride {
   };
   film(pane, {
     has: () => length() !== null,
-    start: () => fly(along() < length()! ? along() : 0),
+    start: () => {
+      if (!isIn3d()) fly(along() < length()! ? along() : 0);
+    },
     step(dt) {
+      if (isIn3d()) return true;
       const all = length();
       if (all === null || along() !== last) return false;
       fly(Math.min(all, last + (dt / seconds) * all));

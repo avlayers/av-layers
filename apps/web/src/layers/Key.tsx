@@ -11,7 +11,7 @@ import { runText } from '../core/forecast.ts';
 import { whyMissing } from '../core/lack.ts';
 import { act } from '../core/run.ts';
 import { frame, textScale } from '../core/size.ts';
-import { middle, S, shownLayer, XC_WING_NAMES } from '../core/state.ts';
+import { isIn3d, middle, S, shownLayer, XC_WING_NAMES } from '../core/state.ts';
 import { inSteps, slider } from '../core/touch.ts';
 import { isSurfaceDark } from '../core/view.ts';
 import { layerReading, scalesOf, xcHour } from '../map/fields.ts';
@@ -100,7 +100,7 @@ export function Key() {
   /** The run of the values. It stays while another hour loads. */
   const source = useRef<string | null>(null);
   const id = shownLayer();
-  if (!id) return null;
+  if (!id || isIn3d()) return null;
   const isXc = id === 'xc';
   const width = clamp(frame.w - 200, 128, 166);
   const cells = withRoom(cellsOf(id), width);

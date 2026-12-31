@@ -657,10 +657,6 @@
     fill: currentcolor;
     fill-opacity: 0.45;
   }
-  .flake-ground {
-    fill: var(--wm-on-strong);
-    fill-opacity: 0.85;
-  }
 
   /* ---- shared pictures ---- */
   .shot-text[data-verdict] {

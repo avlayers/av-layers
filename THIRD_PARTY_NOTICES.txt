@@ -66,6 +66,11 @@ Each line names the major version; pnpm-lock.yaml pins the exact one. License id
 of the installed packages at the pinned versions.
   maplibre-gl 6.x                          BSD-3-Clause
   earcut 3.x                               ISC
+  three 0.x                                MIT
+  postprocessing 6.x                       Zlib
+  @takram/three-atmosphere 0.x             MIT
+  @takram/three-clouds 0.x                 MIT
+  @takram/three-geospatial 0.x             MIT
   @deck.gl/core 9.x                        MIT
   @deck.gl/layers 9.x                      MIT
   @deck.gl/maplibre 9.x                    MIT

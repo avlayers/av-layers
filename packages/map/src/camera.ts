@@ -17,7 +17,7 @@ export interface Size {
   /** Pixels behind columns at the sides. The map stays in place for them. */
   readonly behind?: Sides;
 }
-export interface Sides {
+interface Sides {
   readonly left: number;
   readonly right: number;
   /** Lower end of the right one, px from the top. Without it the column is as high as the map. */

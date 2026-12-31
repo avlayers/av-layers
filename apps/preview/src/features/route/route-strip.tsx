@@ -270,8 +270,11 @@ export function RouteStrip(props: StripProps) {
     legSpeedMps: fresh?.legSpeedMps,
     speedSpans: fresh?.speedSpans,
     blockedAtM: fresh?.blockedAtM ?? null,
-    scrub: actions.scrub
-  }), [props.points, props.speedKmh, fresh, checking, actions.scrub]);
+    scrub: actions.scrub,
+    profile: fresh,
+    timeZone: props.timeZone,
+    units
+  }), [props.points, props.speedKmh, fresh, checking, actions.scrub, props.timeZone, units]);
   useEffect(() => { syncRouteSnowglobe(globeSpec); }, [globeSpec]);
   useEffect(() => () => syncRouteSnowglobe(null), []);
   useEffect(() => {

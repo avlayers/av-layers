@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Fab } from '@av/ui';
 import { feed } from '../core/feed.ts';
 import { inPane, paneWidth } from '../core/size.ts';
-import { S } from '../core/state.ts';
+import { isIn3d, S } from '../core/state.ts';
 import { Key } from '../layers/Key.tsx';
 import { WindHeight } from '../layers/WindHeight.tsx';
 import { Starts } from '../map/starts.tsx';
@@ -25,12 +25,19 @@ type View = PaneView | null;
 const ROWS = { search: 2, relief: 3, own: 4, all: 6 };
 const Corners = ({ view }: { readonly view: View }) => {
   const rows = buttonRows();
+  const in3d = isIn3d();
   return (
     <>
       <div class="corner" data-side="left">
         {inPane() || S.relief ? <WayOut /> : <SettingsButton word="Settings" />}
       </div>
-      {!view?.isAlone && rows >= ROWS.search && (
+      {!view?.isAlone && in3d && (
+        <div class="corner" data-side="right">
+          <ReliefTools />
+          <LayersButton />
+        </div>
+      )}
+      {!view?.isAlone && !in3d && rows >= ROWS.search && (
         <div class="corner" data-side="right">
           <Fab act="show:search" icon="search" label="Search" word="Search" />
           {view?.Corner && rows >= ROWS.own && <view.Corner />}
@@ -42,7 +49,7 @@ const Corners = ({ view }: { readonly view: View }) => {
 function Floats({ view }: { readonly view: View }) {
   const pane = inPane();
   const rows = buttonRows();
-  if (view?.isAlone || rows < 1) return null;
+  if (view?.isAlone || isIn3d() || rows < 1) return null;
   return (
     <div class="floats">
       <div data-side="left">
@@ -90,7 +97,7 @@ function Panel() {
           <Safe>{view ? <view.Body w={paneWidth()} /> : pane && <Waiting />}</Safe>
         </div>
       </div>
-      <Safe>{!view?.isAlone && <TimeBar />}</Safe>
+      <Safe>{!view?.isAlone && !isIn3d() && <TimeBar />}</Safe>
     </div>
   );
 }

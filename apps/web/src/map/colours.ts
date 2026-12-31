@@ -69,7 +69,7 @@ function samplesAt(places: Places): Samples {
   };
 }
 /** Keeps the samples of every hour, as long as they cover the view, and the last picture. */
-export function createColours() {
+function createColours() {
   const drawings = new Cache<'last', Drawn>(1);
   let picture: HTMLCanvasElement | null = null;
   let samples: Samples | null = null;

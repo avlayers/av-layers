@@ -1,0 +1,217 @@
+// @vitest-environment happy-dom
+import { render } from 'preact';
+import { act } from 'preact/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PointFrame, PointSeries } from '@av/client';
+import type { Route3DCallbacks, Route3DController, Route3DData, Route3DViewState } from '@av/route3d/contract';
+import { resetSnowglobeState, snowglobeRoute } from '../../app/snowglobe-state';
+import { createPreviewStore } from '../../stores/app-store';
+import { createStartup } from '../../app/startup';
+import { buildV1Point3DData } from './route-3d-point';
+import { Route3DV1View } from './route-3d-view';
+
+const mockViewer = {
+  lastCallbacks: null as Route3DCallbacks | null,
+  lastData: null as Route3DData | null,
+  statePatches: [] as Partial<Route3DViewState>[],
+  jumps: [] as unknown[],
+  disposed: false
+};
+
+vi.mock('@av/route3d', () => ({
+  createRoute3DViewer(_host: HTMLElement, callbacks: Route3DCallbacks): Route3DController {
+    mockViewer.lastCallbacks = callbacks;
+    mockViewer.disposed = false;
+    return {
+      works3d: true,
+      updateData(next: Route3DData) {
+        mockViewer.lastData = next;
+      },
+      setState(patch: Partial<Route3DViewState>) {
+        mockViewer.statePatches.push(patch);
+      },
+      jumpTo(target) {
+        mockViewer.jumps.push(target);
+      },
+      focusPilot() {
+        mockViewer.statePatches.push({ cameraMode: 'chase' });
+      },
+      resetNorth() {},
+      zoomBy() {},
+      stepCamera() {},
+      resize() {},
+      dispose() {
+        mockViewer.disposed = true;
+      }
+    };
+  }
+}));
+
+vi.mock('../airspace/airspace-query', () => ({
+  metresPerTileUnit: () => 1,
+  tilesAround: async () => []
+}));
+
+function makePointFrame(id: string, validTime: string, u10: number, v10: number, uAloft: number, vAloft: number): PointFrame {
+  return {
+    id,
+    validTime,
+    layers: {
+      'usable-lift-msl': { value: 2400, status: 'valid', unit: 'm' },
+      'thermal-top-msl': { value: 2550, status: 'valid', unit: 'm' },
+      'surface-lcl-msl': { value: 2900, status: 'valid', unit: 'm' },
+      'thermal-velocity': { value: 2.2, status: 'valid', unit: 'm/s' },
+      'wind-10m-u': { value: u10, status: 'valid', unit: 'm/s' },
+      'wind-10m-v': { value: v10, status: 'valid', unit: 'm/s' },
+      'cloud-cover-low': { value: 25, status: 'valid', unit: '%' },
+      'cloud-cover-total': { value: 35, status: 'valid', unit: '%' }
+    },
+    profile: {
+      status: 'valid',
+      modelTerrainM: 800,
+      levels: [
+        { pressureHpa: 900, heightM: 1000, temperatureC: 14, dewPointC: 5, uWindMps: u10, vWindMps: v10, omegaPaS: 0 },
+        { pressureHpa: 750, heightM: 2500, temperatureC: 2, dewPointC: -4, uWindMps: uAloft, vWindMps: vAloft, omegaPaS: 0 }
+      ]
+    }
+  } as unknown as PointFrame;
+}
+
+describe('V1 shared @av/route3d view & adapter', () => {
+  let host: HTMLDivElement;
+
+  beforeEach(() => {
+    resetSnowglobeState();
+    window.dispatchEvent(new Event('online'));
+    mockViewer.lastCallbacks = null;
+    mockViewer.lastData = null;
+    mockViewer.statePatches = [];
+    mockViewer.jumps = [];
+    mockViewer.disposed = false;
+    host = document.createElement('div');
+    document.body.appendChild(host);
+  });
+
+  afterEach(() => {
+    render(null, host);
+    host.remove();
+    resetSnowglobeState();
+    window.dispatchEvent(new Event('online'));
+  });
+
+  it('extracts multi-altitude windAtAlt, 10 m surface wind, and offline lacks in buildV1Point3DData', () => {
+    const f1 = makePointFrame('f1', '2026-07-01T10:00:00Z', 2, 0, 12, 0);
+    const f2 = makePointFrame('f2', '2026-07-01T12:00:00Z', 3, 1, 14, 2);
+    const series: PointSeries = { layers: [], frames: [f1, f2] };
+
+    const built = buildV1Point3DData({
+      at: { lat: -44.827, lon: 168.832 },
+      name: 'Coronet Peak',
+      elevationM: 800,
+      series,
+      build: null,
+      selectedFrameId: 'f2',
+      validMs: Date.parse('2026-07-01T12:00:00Z'),
+      timeZone: 'Pacific/Auckland',
+      units: 'metric',
+      basemap: 'satellite',
+      isOnline: false,
+      cloudsOn: true,
+      rainOn: true,
+      windOn: true,
+      liftOn: true,
+      airspaceOn: false,
+      glide: null,
+      landmarks: [],
+      airspace: []
+    });
+
+    expect(built.hours).toHaveLength(2);
+    expect(built.selectedMetres).toBe(100);
+    expect(built.data.lacks).toBe('Offline');
+    const s0 = built.data.samples[0]!;
+    expect(s0.surfaceWindU).toBeCloseTo(2, 1);
+    expect(s0.windAtAlt).toBeTypeOf('function');
+    const [uHigh] = s0.windAtAlt!(2500);
+    expect(uHigh).toBeGreaterThan(10);
+  });
+
+  it('renders V1 unified Flight Console in Route mode with Stops, Display options, speeds, and clean disposal', async () => {
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    const onClose = vi.fn();
+    snowglobeRoute.value = {
+      points: [
+        { lat: -44.827, lon: 168.832, name: 'Coronet Peak' },
+        { lat: -44.71, lon: 168.89, name: 'Treble Cone' }
+      ],
+      speedMps: 11,
+      startMs: Date.parse('2026-07-01T11:00:00Z'),
+      timeZone: 'Pacific/Auckland',
+      units: 'metric'
+    };
+
+    render(<Route3DV1View store={store} onClose={onClose} />, host);
+    await vi.waitFor(() => {
+      expect(host.querySelector('.v1-r3d-console')).not.toBeNull();
+    });
+
+    expect(mockViewer.lastData?.mode).toBe('route');
+    expect(mockViewer.lastData?.airspeedMps).toBe(11);
+    expect(host.querySelector('.v1-r3d-rail')).toBeNull();
+
+    // Playback + speed cycle (32× -> 64× -> 128×)
+    const playBtn = host.querySelector<HTMLButtonElement>('.v1-r3d-play')!;
+    expect(playBtn.textContent).toContain('Fly');
+    act(() => playBtn.click());
+    expect(playBtn.textContent).toContain('Pause');
+
+    const speedBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Playback speed"]')!;
+    expect(speedBtn.textContent).toBe('32×');
+    act(() => speedBtn.click());
+    expect(speedBtn.textContent).toBe('64×');
+    act(() => speedBtn.click());
+    expect(speedBtn.textContent).toBe('128×');
+
+    // Camera buttons expose aria-pressed
+    const followBtn = [...host.querySelectorAll<HTMLButtonElement>('.v1-r3d-seg button')].find(b => b.textContent === 'Follow')!;
+    expect(followBtn.getAttribute('aria-pressed')).toBe('true');
+
+    // Stops popover
+    const stopsBtn = [...host.querySelectorAll<HTMLButtonElement>('.v1-r3d-btn')].find(b => b.textContent === 'Stops')!;
+    act(() => stopsBtn.click());
+    expect(host.querySelector('.v1-r3d-pop[aria-label="Route stops"]')).not.toBeNull();
+
+    // Display options popover toggles Top of lift rings
+    const optsBtn = host.querySelector<HTMLButtonElement>('button[aria-label="3D display options"]')!;
+    act(() => optsBtn.click());
+    const pop = host.querySelector('.v1-r3d-pop[aria-label="3D display options"]');
+    expect(pop).not.toBeNull();
+    const liftToggle = pop!.querySelector<HTMLButtonElement>('.v1-r3d-toggle')!;
+    expect(liftToggle.textContent).toBe('On');
+    act(() => liftToggle.click());
+    await vi.waitFor(() => {
+      expect(mockViewer.lastData?.layers.lift).toBe(false);
+    });
+
+    // Close button & cleanup
+    act(() => host.querySelector<HTMLButtonElement>('.v1-r3d-close')!.click());
+    expect(onClose).toHaveBeenCalledOnce();
+    render(null, host);
+    expect(mockViewer.disposed).toBe(true);
+  });
+
+  it('shows Offline badge and Point/Hour strip in V1 Point 3D mode', async () => {
+    window.dispatchEvent(new Event('offline'));
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    const selectFrameId = vi.fn();
+
+    render(<Route3DV1View store={store} commands={{ selectFrameId } as never} onClose={() => {}} />, host);
+    await vi.waitFor(() => {
+      expect(host.querySelector('.v1-r3d-console')).not.toBeNull();
+    });
+
+    expect(host.querySelector('.v1-r3d-lack')?.textContent).toBe('Offline');
+    const modeLabels = [...host.querySelectorAll('.v1-r3d-seg button')].map(b => b.textContent);
+    expect(modeLabels).toEqual(['Orbit', 'Launch', 'Aloft']);
+  });
+});

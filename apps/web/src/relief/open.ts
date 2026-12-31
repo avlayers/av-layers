@@ -1,13 +1,13 @@
 /** What the 3D view shows: the open launch, glide or route, or else the launches on the map. */
-import type { Vec3 } from '@av/map/relief';
 import { bearing, flownSteps, meanHeight, type Flight, type Pos, type Spot, type Verdict } from '@av/pilot';
 import { clamp, mix } from '@av/air/math';
 import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
-import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 
+type Vec3 = readonly [number, number, number];
+
 /** A place on a flight path: its position, its height and the ground there, m above the sea, and its distance from the start, m. */
-export interface FlightPoint {
+interface FlightPoint {
   readonly at: Pos;
   readonly z: number;
   readonly ground: number;
@@ -26,11 +26,6 @@ export interface OpenView {
   /** The place on the path that the wing was moved to, and its direction there, degrees. */
   readonly wing: { readonly at: Vec3; readonly course: number } | null;
 }
-/** Whether the wing flies along the path. */
-export const isInFlight = ({ wing }: OpenView): boolean => S.play && wing !== null;
-/** Whether the launches of the map are marked. On a phone an open launch has the picture for itself. */
-export const showsLaunches = ({ kind }: OpenView): boolean =>
-  S.map.launches && (kind === 'map' || (kind === 'launch' && isWide()));
 
 /** The pane with the subject: the open one, or the one that it was opened from, such as a route below the airspace. */
 function paneBelow(): 'launch' | 'glide' | 'route' | null {
@@ -39,12 +34,8 @@ function paneBelow(): 'launch' | 'glide' | 'route' | null {
 }
 
 const glideParts = lazyUntilLoaded(async () => {
-  const [{ glideNow }, { glideStart }, { reachPaint }] = await Promise.all([
-    import('../glide/model.ts'),
-    import('../glide/start.ts'),
-    import('../glide/reach/index.ts')
-  ]);
-  return { glideNow, glideStart, reachPaint };
+  const [{ glideNow }, { glideStart }] = await Promise.all([import('../glide/model.ts'), import('../glide/start.ts')]);
+  return { glideNow, glideStart };
 });
 const routeParts = lazyUntilLoaded(() => import('../route/flight.ts'));
 /** The parts of the open glide; null without one, and while its code is loading. */
@@ -106,5 +97,3 @@ export function openView(): OpenView {
   if (pane === 'launch' && site) return { ...NO_FLIGHT, kind: 'launch', spot: site };
   return { ...NO_FLIGHT, kind: 'map', spot: null };
 }
-/** The reach of the open glide, for the ground. */
-export const reachOver = () => glide()?.reachPaint() ?? null;

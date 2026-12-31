@@ -1,0 +1,391 @@
+/** Maps V1 (`apps/preview`) Point, Launch & Glide state + nearby sites + airspace into `@av/route3d` `Route3DData`. */
+import {
+  formatAltitude,
+  routeSampleValues,
+  sampleFrameWindAtMsl,
+  type DisplayUnits,
+  type GeoPoint,
+  type PinnedBuild,
+  type PointFrame,
+  type PointSeries
+} from '@av/client';
+import { condition } from '@av/client/route/reading';
+import { distanceM, EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
+import { windSpeedUnitLabel } from '@av/contracts/units';
+import {
+  DEFAULT_ROUTE3D_THEME,
+  type Route3DAirspaceZone,
+  type Route3DAnchor,
+  type Route3DBasemap,
+  type Route3DData,
+  type Route3DLandmark,
+  type Route3DSample,
+  type Route3DVerdict
+} from '@av/route3d/contract';
+import type { SnowglobeGlideState } from '../../app/snowglobe-state';
+import { SATELLITE_TILES, satelliteTileUrl } from '../map/basemap';
+import type { SiteCatalog } from '../sites/site-catalog';
+import { shortenSiteLabel } from '../sites/site-catalog';
+import { CONDITION_COLOUR } from './route-colour';
+import { clockText } from './route-profile';
+
+const RAD = Math.PI / 180;
+
+export function v1SatelliteUrl(): string | null {
+  return SATELLITE_TILES ? satelliteTileUrl(SATELLITE_TILES, 'base') : null;
+}
+
+export function windVectorFrom(mps: number, fromDeg: number | null | undefined): readonly [number, number] {
+  const rad = ((fromDeg ?? 0) + 180) * RAD;
+  return [Math.sin(rad) * mps, Math.cos(rad) * mps];
+}
+
+export function mapV1Condition(c: ReturnType<typeof condition>): Route3DVerdict {
+  if (c === 'good') return 'ok';
+  if (c === 'weak' || c === 'low' || c === 'advisory' || c === 'unstable') return 'care';
+  if (c === 'hazard' || c === 'nolift') return 'no';
+  return 'unknown';
+}
+
+interface PointHourEntry {
+  readonly frameId: string;
+  readonly metres: number;
+  readonly timeMs: number;
+  readonly label: string;
+  readonly verdict: Route3DVerdict;
+}
+
+interface BuiltV1PointData {
+  readonly data: Route3DData;
+  readonly hours: readonly PointHourEntry[];
+  readonly selectedMetres: number;
+}
+
+function sampleFromPointFrame(
+  at: GeoPoint,
+  frame: PointFrame,
+  build: PinnedBuild | null,
+  groundM: number,
+  metres: number
+): Route3DSample {
+  const v = routeSampleValues(frame, build);
+  const topM = v.thermalTopM ?? v.liftMslM ?? groundM + 650;
+  const lclM = v.cloudBaseM ?? v.lclM ?? topM + 250;
+  const altM = Math.max(groundM + 80, v.liftMslM ?? topM);
+  const spd = v.windMps ?? 0;
+  const [windU, windV] = windVectorFrom(spd, v.windFromDeg);
+  const surf = sampleFrameWindAtMsl(frame, groundM + 10, groundM);
+  const [surfaceWindU, surfaceWindV] = surf ? windVectorFrom(surf.mps, surf.fromDeg) : [windU, windV];
+  const hasProfile = frame.profile?.status === 'valid' && frame.profile.levels.length > 0;
+  const windAtAlt = hasProfile
+    ? (targetAltM: number): readonly [number, number] => {
+        const w = sampleFrameWindAtMsl(frame, targetAltM, groundM);
+        return w ? windVectorFrom(w.mps, w.fromDeg) : [windU, windV];
+      }
+    : null;
+
+  const lowFrac = v.lowCloudPercent !== null ? v.lowCloudPercent / 100 : (v.lowCloud ? 0.75 : 0);
+  const totFrac = v.cloudCoverPercent !== null ? v.cloudCoverPercent / 100 : lowFrac;
+  const cond = condition(v, groundM);
+  const validMs = Date.parse(frame.validTime);
+
+  return {
+    lat: at.lat,
+    lon: at.lon,
+    metres,
+    timeMs: Number.isFinite(validMs) ? validMs : Date.now(),
+    groundM,
+    altM,
+    windAtAlt,
+    topM,
+    lclM,
+    climbMps: v.climbMps ?? v.wStarMps ?? 0,
+    windU,
+    windV,
+    surfaceWindU,
+    surfaceWindV,
+    gustMps: spd * 1.25,
+    waveW: 0,
+    cloudLow: lowFrac,
+    cloudMid: Math.max(0, (totFrac - lowFrac) * 0.5),
+    cloudHigh: Math.max(0, totFrac - lowFrac) * 0.5,
+    cloudTotal: totFrac,
+    cape: (v.stormLevel ?? 0) >= 2 ? 1200 : v.advisories.includes('unstable') ? 750 : 0,
+    precipRate: v.precipMmHr ?? 0,
+    stormLevel: v.stormLevel ?? 0,
+    fogTopM: null,
+    visibilityM: null,
+    tempC: v.surfaceTempC,
+    dewpointC: v.dewPointC,
+    verdict: mapV1Condition(cond),
+    reason: v.hazard ?? v.weatherCap ?? null
+  };
+}
+
+export function buildV1Point3DData(opts: {
+  readonly at: GeoPoint;
+  readonly name: string;
+  readonly elevationM: number | null;
+  readonly series: PointSeries | null;
+  readonly build: PinnedBuild | null;
+  readonly selectedFrameId: string | null;
+  readonly validMs: number | null;
+  readonly timeZone: string;
+  readonly units: DisplayUnits;
+  readonly basemap: Route3DBasemap;
+  readonly isOnline: boolean;
+  readonly cloudsOn: boolean;
+  readonly rainOn: boolean;
+  readonly windOn: boolean;
+  readonly liftOn: boolean;
+  readonly airspaceOn: boolean;
+  readonly glide: SnowglobeGlideState | null;
+  readonly landmarks: readonly Route3DLandmark[];
+  readonly airspace: readonly Route3DAirspaceZone[];
+}): BuiltV1PointData {
+  const { at, name, series, build, selectedFrameId, timeZone, units, glide } = opts;
+  const groundM = opts.elevationM ?? glide?.groundM ?? 650;
+
+  const allFrames = series?.frames ?? [];
+  const anchorMs = opts.validMs ?? (allFrames[0] ? Date.parse(allFrames[0].validTime) : Date.now());
+  const selectedIdx = selectedFrameId ? allFrames.findIndex(f => f.id === selectedFrameId) : -1;
+  const dayStart = Math.max(0, selectedIdx >= 0 ? selectedIdx - 5 : 0);
+  const windowFrames = allFrames.slice(dayStart, Math.min(allFrames.length, dayStart + 14));
+
+  const samples: Route3DSample[] = [];
+  const hours: PointHourEntry[] = [];
+
+  if (windowFrames.length > 0) {
+    windowFrames.forEach((frame, idx) => {
+      const m = idx * 100;
+      const sample = sampleFromPointFrame(at, frame, build, groundM, m);
+      samples.push(sample);
+      hours.push({
+        frameId: frame.id,
+        metres: m,
+        timeMs: sample.timeMs,
+        label: clockText(sample.timeMs, timeZone, sample.timeMs),
+        verdict: sample.verdict
+      });
+    });
+  } else {
+    samples.push({
+      lat: at.lat,
+      lon: at.lon,
+      metres: 0,
+      timeMs: anchorMs,
+      groundM,
+      altM: groundM + 700,
+      topM: groundM + 850,
+      lclM: groundM + 1200,
+      climbMps: 1.4,
+      windU: 2.5,
+      windV: 1.5,
+      surfaceWindU: 2.5,
+      surfaceWindV: 1.5,
+      gustMps: 4,
+      waveW: 0,
+      cloudLow: 0.28,
+      cloudMid: 0,
+      cloudHigh: 0.1,
+      cloudTotal: 0.28,
+      cape: 0,
+      precipRate: 0,
+      stormLevel: 0,
+      fogTopM: null,
+      visibilityM: null,
+      tempC: null,
+      dewpointC: null,
+      verdict: 'unknown'
+    });
+  }
+
+  const totalMetres = Math.max(100, (samples.length - 1) * 100);
+  const matchedHour = selectedFrameId ? hours.find(h => h.frameId === selectedFrameId) : null;
+  const selectedMetres = matchedHour?.metres ?? 0;
+
+  const anchors: Route3DAnchor[] = [
+    {
+      id: 'overview',
+      kind: 'overview',
+      label: name || 'Launch',
+      sub: formatAltitude(groundM, units),
+      metres: selectedMetres,
+      tone: matchedHour?.verdict ?? samples[0]!.verdict
+    }
+  ];
+
+  const stride = hours.length > 7 ? 2 : 1;
+  hours.forEach((h, idx) => {
+    if (idx % stride !== 0 && h.frameId !== selectedFrameId) return;
+    anchors.push({
+      id: `hr-${h.frameId}`,
+      kind: 'turnpoint',
+      label: h.label,
+      sub: '',
+      metres: h.metres,
+      tone: h.verdict
+    });
+  });
+
+  const glidePath = glide?.path?.length
+    ? glide.path.map(p => ({ lat: p.lat, lon: p.lon, altM: p.altitude, groundM: p.ground }))
+    : undefined;
+
+  const data: Route3DData = {
+    mode: 'point',
+    routeKey: `pt:${at.lat.toFixed(4)},${at.lon.toFixed(4)}:${glidePath?.length ?? 0}`,
+    totalMetres,
+    startMs: samples[0]!.timeMs,
+    endMs: samples.at(-1)!.timeMs,
+    windUnit: windSpeedUnitLabel(opts.units),
+    heightUnit: opts.units === 'imperial' ? 'ft' : 'm',
+    heightRef: 'msl',
+    turnpoints: [
+      {
+        id: 'point-center',
+        index: 0,
+        name: name || 'Launch',
+        lat: at.lat,
+        lon: at.lon,
+        metres: 0,
+        timeMs: anchorMs,
+        groundM,
+        verdict: matchedHour?.verdict ?? samples[0]!.verdict,
+        clockLabel: clockText(anchorMs, timeZone, anchorMs),
+        distLabel: formatAltitude(groundM, units)
+      }
+    ],
+    samples,
+    ...(glidePath ? { glidePath } : {}),
+    airspace: opts.airspace,
+    landmarks: opts.landmarks,
+    anchors,
+    lacks: !opts.isOnline ? 'Offline' : null,
+    theme: {
+      ...DEFAULT_ROUTE3D_THEME,
+      verdict: {
+        ok: CONDITION_COLOUR.good,
+        care: CONDITION_COLOUR.weak,
+        no: CONDITION_COLOUR.hazard,
+        unknown: '#94a3b8'
+      },
+      online: opts.isOnline,
+      basemap: opts.basemap,
+      satelliteUrl: v1SatelliteUrl()
+    },
+    layers: {
+      clouds: opts.cloudsOn,
+      rain: opts.rainOn,
+      wind: opts.windOn,
+      lift: opts.liftOn,
+      airspace: opts.airspaceOn,
+      ribbon: true,
+      labels: true
+    }
+  };
+
+  return { data, hours, selectedMetres };
+}
+
+/** Loads nearby catalog & saved launches within 16 km of `at` as clickable 3D pins. */
+export function nearbyLaunchLandmarks(
+  at: GeoPoint,
+  siteCatalog: SiteCatalog | null,
+  units: DisplayUnits,
+  fallbackElevM: number
+): readonly Route3DLandmark[] {
+  if (!siteCatalog) return [];
+  const out: Array<{ dist: number; lm: Route3DLandmark }> = [];
+  for (const s of siteCatalog.sites()) {
+    const name = s.name?.trim();
+    if (!name) continue;
+    const dM = distanceM(at, s);
+    if (dM < 250 || dM > 16_000) continue;
+    const elev = s.altitude ?? fallbackElevM;
+    out.push({
+      dist: dM,
+      lm: {
+        id: `v1-site-${s.lat.toFixed(4)}-${s.lon.toFixed(4)}`,
+        name: shortenSiteLabel(name),
+        sub: formatAltitude(elev, units),
+        kind: 'launch',
+        lat: s.lat,
+        lon: s.lon,
+        elevM: elev,
+        priority: 70
+      }
+    });
+  }
+  out.sort((a, b) => a.dist - b.dist);
+  return out.slice(0, 14).map(x => x.lm);
+}
+
+/** Loads OpenAIP 3D airspace walls around `at` directly from V1's `airspace-query` module. */
+export async function loadV1AirspaceZones(
+  at: GeoPoint,
+  centerElevM: number,
+  levels: readonly { readonly pressureHpa: number | null; readonly heightM: number | null }[] | undefined,
+  signal: AbortSignal
+): Promise<readonly Route3DAirspaceZone[]> {
+  const aq = await import('../airspace/airspace-query').catch(() => null);
+  if (!aq || signal.aborted) return [];
+  const mPerUnit = aq.metresPerTileUnit(at.lat);
+  if (!(mPerUnit > 0)) return [];
+  const rM = 16_000;
+  const around = await aq.tilesAround(at.lat, at.lon, rM).catch(() => []);
+  if (signal.aborted || !around.length) return [];
+
+  const cosLat = Math.max(0.2, Math.cos(at.lat * RAD));
+  const byId = new Map<string, { zone: Omit<Route3DAirspaceZone, 'rings'>; rings: Array<Array<readonly [number, number]>> }>();
+
+  for (const { cx, cy, parts } of around) {
+    if (!parts) continue;
+    for (const part of parts) {
+      const { props, rings } = part;
+      const k = props.k;
+      if (k === 'notice') continue;
+      let entry = byId.get(props.id);
+      if (!entry) {
+        const { floor, ceiling } = aq.limits(props);
+        const floorAgl = !aq.isSurface(floor) && floor.u !== 'UNL' && floor.u !== 'FL' && floor.d === 'GND';
+        const resolveAlt = (lim: typeof floor, isCeil: boolean): number => {
+          if (lim.u === 'UNL') return 4800;
+          if (!isCeil && aq.isSurface(floor)) return 0;
+          if (lim.u === 'FL') {
+            return (levels?.length ? aq.flightLevelM(levels, lim.v) : null) ?? (isCeil ? aq.ceilingHighM(lim, 0) : aq.floorLowM(lim));
+          }
+          return aq.limitMetres(lim);
+        };
+        const floorM = resolveAlt(floor, false);
+        const ceilingM = Math.max(floorM + 120, resolveAlt(ceiling, true));
+        entry = {
+          zone: {
+            id: props.id,
+            name: aq.tagText(props.s || props.n, props.c, floor, ceiling).trim() || props.n || props.c,
+            kind: k,
+            floorM,
+            ceilingM: floorAgl ? centerElevM + ceilingM : ceilingM,
+            floorAgl
+          },
+          rings: []
+        };
+        byId.set(props.id, entry);
+      }
+      for (const ring of rings) {
+        if (ring.length < 3) continue;
+        const pts: Array<readonly [number, number]> = [];
+        for (const pt of ring) {
+          const eM = (pt.x - cx) * mPerUnit;
+          const nM = (cy - pt.y) * mPerUnit;
+          const lon = at.lon + eM / (EQUATOR_M_PER_DEGREE * cosLat);
+          const lat = at.lat + nM / EQUATOR_M_PER_DEGREE;
+          pts.push([lon, lat] as const);
+        }
+        entry.rings.push(pts);
+      }
+    }
+  }
+
+  return [...byId.values()].map(e => ({ ...e.zone, rings: e.rings }));
+}

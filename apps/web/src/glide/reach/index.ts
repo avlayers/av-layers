@@ -83,11 +83,7 @@ function drawHeightLines(c: CanvasRenderingContext2D, sheet: Sheet, map: GlideMa
     for (const { path } of linesOf(map).heights) strokeOn(c, line, path);
   });
 }
-/** For the ground of the 3D view. `key` changes with the reach. */
-export function reachPaint() {
-  const map = reachNow();
-  return map && { key: map, paint: (c: CanvasRenderingContext2D, sheet: Sheet) => paintReach(c, sheet, map) };
-}
+/** Draws the reach and the glide line on the map. */
 export function drawReach(stage: Stage): void {
   const now = glideNow();
   if (!now) return;

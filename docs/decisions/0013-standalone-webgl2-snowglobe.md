@@ -1,6 +1,6 @@
 # 0013. Render the 30 km 3D launch, glide, and route basin in a lazy standalone WebGL2 canvas
 
-**Status:** accepted, 2026-12-27
+**Status:** superseded by `@av/route3d`, 2026-12-31
 
 ## Context
 
@@ -22,7 +22,8 @@ the preview lazy feature budget.
 ## Decision
 
 Render the 30 km 3D basin in a focused WebGL2
-[feature](../../apps/preview/src/features/snowglobe/README.md), loaded on demand
+feature (now superseded by the shared [`@av/route3d`](../../packages/route3d/src/index.ts)
+engine mounted via [route-3d-view.tsx](../../apps/preview/src/features/route/route-3d-view.tsx)), loaded on demand
 as a single lazy chunk:
 
 - **Lazy Gate 0–1 boundary:** the WebGL2 renderer, shaders, scene geometry

@@ -19,7 +19,6 @@ export {
   isTower,
   jump,
   read,
-  stormCloud,
   strongestWind,
   windAt,
   type Air,

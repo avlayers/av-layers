@@ -1,6 +1,7 @@
 import { effect, signal } from '@preact/signals';
-import type { GeoPoint } from '@av/client';
+import type { DisplayUnits, GeoPoint } from '@av/client';
 import type { SpeedSpan, Turnpoint } from '@av/client/route/model';
+import type { RouteProfile } from '../features/route/route-profile';
 import type { Glide3DPayload, Launch } from '../features/glide/glide-view';
 import { GLIDE_DEFAULT_SETTINGS, type GlideMode } from '../features/glide/glide-settings';
 import type { Settings as GlideSettings } from '../features/glide/glide-model';
@@ -33,7 +34,7 @@ export interface SnowglobeGlideState {
   readonly setRatio?: (ratio: number) => void;
 }
 
-interface SnowglobeRouteState {
+export interface SnowglobeRouteState {
   readonly points: readonly Turnpoint[];
   readonly cumulative?: readonly number[];
   readonly startMs?: number;
@@ -42,6 +43,10 @@ interface SnowglobeRouteState {
   readonly speedSpans?: readonly SpeedSpan[];
   readonly blockedAtM?: number | null;
   readonly scrub?: (atM: number | null) => void;
+  /** Optional full V1 route profile for the shared `@av/route3d` explorer. */
+  readonly profile?: RouteProfile | null;
+  readonly timeZone?: string;
+  readonly units?: DisplayUnits;
 }
 
 interface SnowglobeUrlConfig {
@@ -72,7 +77,7 @@ function parseLatLon(raw: string | null): GeoPoint | null {
   return lat !== null && lon !== null && Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : null;
 }
 
-export function parseSnowglobeSearch(search: string): SnowglobeUrlConfig | null {
+function parseSnowglobeSearch(search: string): SnowglobeUrlConfig | null {
   if (!search) return null;
   const p = new URLSearchParams(search);
   if (p.get('3d') !== '1') return null;
@@ -106,17 +111,15 @@ const initialUrlCfg = typeof window !== 'undefined' && !offlineFixture ? parseSn
 export const snowglobeOpen = signal(initialUrlCfg !== null);
 export const snowglobeGlide = signal<SnowglobeGlideState | null>(null);
 export const snowglobeRoute = signal<SnowglobeRouteState | null>(null);
-export const snowglobeUrlConfig = signal<SnowglobeUrlConfig | null>(initialUrlCfg);
+const snowglobeUrlConfig = signal<SnowglobeUrlConfig | null>(initialUrlCfg);
 export const snowglobeZoom = signal<((factor: number) => void) | null>(null);
 
 let liveUrlCfg: SnowglobeUrlConfig | null = initialUrlCfg;
-let urlSyncReady = initialUrlCfg !== null;
 let latestGlideSnapshot: SnowglobeGlideState | null = null;
 let latestRouteSnapshot: SnowglobeRouteState | null = null;
 let openerElement: HTMLElement | null = null;
-let beforeCloseHook: (() => void) | null = null;
-let teardownCacheHook: (() => void) | null = null;
 let urlFlushHook: ((flush: () => void) => void) | null = null;
+let urlSyncReady = initialUrlCfg !== null;
 
 function rememberOpener(): void {
   if (typeof document === 'undefined') return;
@@ -126,8 +129,6 @@ function rememberOpener(): void {
     : null;
 }
 
-export function setOnBeforeSnowglobeClose(hook: (() => void) | null): void { beforeCloseHook = hook; }
-export function setSnowglobeCacheTeardown(hook: (() => void) | null): void { teardownCacheHook = hook; }
 /** Registers the host history-layer flush callback so `&3d=1` lands after `HistoryController.holdLayer()` without microtask racing. */
 export function setSnowglobeUrlFlushHook(hook: ((flush: () => void) => void) | null): void { urlFlushHook = hook; }
 
@@ -159,14 +160,11 @@ export function openRouteSnowglobe(route: SnowglobeRouteState): void {
 
 export function closeSnowglobe(fromPopState = false): void {
   if (!snowglobeOpen.peek()) return;
-  beforeCloseHook?.();
-  beforeCloseHook = null;
   snowglobeRoute.peek()?.scrub?.(null);
   snowglobeRoute.value = null;
   snowglobeUrlConfig.value = null;
   liveUrlCfg = null;
   snowglobeOpen.value = false;
-  teardownCacheHook?.();
   if (!fromPopState) syncSnowglobeBrowserUrl();
   const target = openerElement;
   openerElement = null;
@@ -180,18 +178,13 @@ export function closeSnowglobe(fromPopState = false): void {
 }
 
 export function resetSnowglobeState(): void {
-  liveUrlCfg = null; urlSyncReady = false;
+  liveUrlCfg = null;
+  urlSyncReady = false;
   latestGlideSnapshot = null; latestRouteSnapshot = null;
-  openerElement = null; beforeCloseHook = null; urlFlushHook = null;
-  teardownCacheHook?.();
+  openerElement = null; urlFlushHook = null;
   snowglobeZoom.value = null; snowglobeRoute.value = null;
   snowglobeGlide.value = null; snowglobeUrlConfig.value = null;
   snowglobeOpen.value = false;
-}
-
-export function setSnowglobeLiveUrlConfig(cfg: SnowglobeUrlConfig | null): void {
-  liveUrlCfg = cfg;
-  if (urlSyncReady) syncSnowglobeBrowserUrl();
 }
 
 export function withSnowglobeUrl(urlOrPath: string): string {

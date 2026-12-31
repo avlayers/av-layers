@@ -3,7 +3,8 @@ import type { IconName } from '@av/tokens/icons';
 import { Icon, spoken, Word } from '@av/ui';
 import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
-import { S } from '../core/state.ts';
+import { isWide } from '../core/size.ts';
+import { isIn3d, S } from '../core/state.ts';
 import { DIAL_PX, inSteps, slider } from '../core/touch.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { changeSpeed, hasSelection } from './commands.ts';
@@ -60,7 +61,8 @@ const PlaceTools = () => (
 );
 export function Tools() {
   useBeat();
-  if (hasSelection()) return <PlaceTools />;
+  if (isIn3d() && !isWide()) return null;
+  if (hasSelection()) return isIn3d() && S.play ? null : <PlaceTools />;
   return (
     <div class="route-tools">
       <Tool act="route-speed:-1" icon="minus" label="Slower" />
