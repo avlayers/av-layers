@@ -38,6 +38,7 @@ jobs:
         # Builds against production's API address and with an airspace release, so budgets and the preconnect check what deploy ships.
         env:
           AV_BUNDLE_REPORT: '1'
+          AV_BUNDLE_WARN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '' }}
           AV_API_BASE: https://windy-av-api-production.jdorrance.workers.dev
           VITE_AIRSPACE: airspace-2026-12-14-1
           VITE_SATELLITE_TILES: https://tiles.windmark.app/v1/satellite/{mode}/{z}/{x}/{y}

@@ -1,6 +1,9 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { expect, it } from 'vitest';
-import { browserBundleBudget } from './browser-bundle.ts';
+import { afterEach, expect, it } from 'vitest';
+import { browserBundleBudget, bundleOverrun } from './browser-bundle.ts';
 
 const chunk = (fileName: string, imports: string[] = [], dynamicImports: string[] = []) => ({
   fileName, type: 'chunk', code: `export default "${fileName}"`, imports, dynamicImports,
@@ -15,7 +18,12 @@ const fixture = {
   env: { AV_API_BASE: 'http://127.0.0.1:8080', VITE_BUILD_REVISION: 'smoke' }
 };
 
-function measure(roots: string[], limit = both, lazy = bytes('shared'), config?: typeof fixture) {
+afterEach(() => {
+  delete process.env.AV_BUNDLE_WARN;
+  delete process.env.GITHUB_STEP_SUMMARY;
+});
+
+function measure(roots: string[], limit = both, lazy = bytes('shared'), config?: typeof fixture, warnings: string[] = []) {
   const app = chunk('app', [], roots);
   const bundle = { app, suggest: chunk('suggest', ['shared']), field: chunk('field', ['shared']), shared: chunk('shared') };
   const plugin = browserBundleBudget({
@@ -26,8 +34,11 @@ function measure(roots: string[], limit = both, lazy = bytes('shared'), config?:
   if (config && typeof configResolved === 'function')
     configResolved.call({} as ThisParameterType<typeof configResolved>, config as unknown as Parameters<typeof configResolved>[0]);
   if (typeof hook !== 'function') throw new Error('Missing budget hook');
-  hook.call({ error(message: string) { throw new Error(message); } } as ThisParameterType<typeof hook>,
-    {} as Parameters<typeof hook>[0], bundle as unknown as Parameters<typeof hook>[1], false);
+  hook.call({
+    error(message: string) { throw new Error(message); },
+    warn(message: string) { warnings.push(message); }
+  } as unknown as ThisParameterType<typeof hook>,
+  {} as Parameters<typeof hook>[0], bundle as unknown as Parameters<typeof hook>[1], false);
 }
 
 it.each(['field', 'suggest'])('rejects a missing reachable %s entry even when its sibling fits', missing => {
@@ -49,4 +60,58 @@ it('only skips byte counts for a disposable loopback build and still checks its 
   expect(() => overBudget({ ...fixture, build: { minify: 'terser' } })).toThrow('XC missing or over budget');
   expect(() => overBudget({ ...fixture, env: { ...fixture.env, AV_API_BASE: 'https://api.example.org' } })).toThrow('XC missing or over budget');
   expect(() => overBudget({ ...fixture, env: { ...fixture.env, VITE_BUILD_REVISION: 'release' } })).toThrow('XC missing or over budget');
+});
+
+it('warns in the summary on a 10 B overrun when AV_BUNDLE_WARN is set, and fails without it', () => {
+  const roots = ['field', 'suggest'];
+  expect(() => measure(roots, both - 10)).toThrow('XC missing or over budget');
+  expect(() => measure(roots, both, bytes('shared') - 10)).toThrow('Browser JS budget exceeded');
+
+  const dir = mkdtempSync(join(tmpdir(), 'bundle-warn-'));
+  const summary = join(dir, 'summary.md');
+  try {
+    process.env.AV_BUNDLE_WARN = '1';
+    process.env.GITHUB_STEP_SUMMARY = summary;
+    const warnings: string[] = [];
+    measure(roots, both - 10, bytes('shared') - 10, undefined, warnings);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toContain('Browser JS budget exceeded');
+    expect(warnings[1]).toContain('XC missing or over budget');
+    const written = readFileSync(summary, 'utf8');
+    expect(written).toContain('Browser JS budget exceeded');
+    expect(written).toContain('XC missing or over budget');
+
+    const swWarnings: string[] = [];
+    bundleOverrun({ error(message: string) { throw new Error(message); }, warn(message: string) { swWarnings.push(message); } }, 'Service worker budget exceeded: 100/90 B gzip');
+    expect(swWarnings).toEqual(['Service worker budget exceeded: 100/90 B gzip']);
+    expect(readFileSync(summary, 'utf8')).toContain('Service worker budget exceeded: 100/90 B gzip');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('keeps structural checks as hard errors even when AV_BUNDLE_WARN is set', () => {
+  process.env.AV_BUNDLE_WARN = '1';
+  expect(() => measure(['field'])).toThrow('XC missing dynamic entry');
+
+  const run = (bundle: Record<string, unknown>, limits: Parameters<typeof browserBundleBudget>[0]) => {
+    const hook = browserBundleBudget(limits).generateBundle;
+    if (typeof hook !== 'function') throw new Error('Missing budget hook');
+    hook.call({ error(message: string) { throw new Error(message); }, warn() {} } as unknown as ThisParameterType<typeof hook>,
+      {} as Parameters<typeof hook>[0], bundle as Parameters<typeof hook>[1], false);
+  };
+
+  // MapLibre in entry
+  const mapEntry = { ...chunk('app'), modules: { '/node_modules/maplibre-gl/dist/maplibre-gl.js': { renderedLength: 10 } } };
+  expect(() => run({ app: mapEntry }, { entry: 1000, firstForecast: 1000, lazy: 0 })).toThrow('Entry chunk app includes');
+
+  // Server module in browser
+  const serverEntry = { ...chunk('app'), modules: { '/apps/api/src/index.ts': { renderedLength: 10 } } };
+  expect(() => run({ app: serverEntry }, { entry: 1000, firstForecast: 1000, lazy: 0 })).toThrow('emits server module');
+
+  // Missing lazy chunk
+  expect(() => run({ app: chunk('app') }, { entry: 1000, firstForecast: 1000, lazy: 100 })).toThrow('Browser JS budget exceeded or lazy chunk missing');
+
+  // Missing worker
+  expect(() => run({ app: chunk('app') }, { entry: 1000, firstForecast: 1000, lazy: 0, worker: { file: /worker\.js$/, limit: 100 } })).toThrow('Browser worker budget exceeded or worker missing: 0/100');
 });
