@@ -12,6 +12,7 @@ const OLD_KEY = '/index.html?__WB_REVISION__=rev-old';
 const NEW_KEY = '/index.html?__WB_REVISION__=rev-new';
 const LAUNCH_KEY = '/launches.html?__WB_REVISION__=directory';
 const LAUNCH_PAGE = { url: '/launches.html', revision: 'directory' };
+const KILL_DELAY_MS = 2_000;
 
 type Listener = (event: unknown) => void;
 
@@ -28,6 +29,8 @@ interface SwHarness {
   dispatchFetch(request: Request): { response: Promise<Response> | undefined; waitUntil: Promise<unknown>[] };
   dispatchInstall(): Promise<unknown>[];
   dispatchActivate(): Promise<unknown>[];
+  /** Posts a message on the pack channel, as a page does after a pack changes. */
+  broadcast(): void;
 }
 
 interface BootOptions {
@@ -114,8 +117,10 @@ async function bootWorker(fetchImpl: typeof fetch, options: BootOptions = {}): P
     }
   };
 
+  const channels: MockBroadcastChannel[] = [];
   class MockBroadcastChannel {
     onmessage: ((event: MessageEvent) => void) | null = null;
+    constructor() { channels.push(this); }
     close() {}
   }
 
@@ -189,6 +194,9 @@ async function bootWorker(fetchImpl: typeof fetch, options: BootOptions = {}): P
       const event = { waitUntil(promise: Promise<unknown>) { waitUntil.push(promise); } };
       for (const fn of listeners.get('activate') ?? []) fn(event);
       return waitUntil;
+    },
+    broadcast() {
+      for (const channel of channels) channel.onmessage?.(new MessageEvent('message', { data: 'changed' }));
     }
   };
 }
@@ -303,22 +311,64 @@ describe('files of the 3D view', () => {
     expect([shell.has(VIEW), shell.has('/assets/3d-old.js')]).toEqual([true, false]);
   });
 
-  it('stores only the front app\'s ahead with a pack', async () => {
-    const worker = await bootWorker(viewNet(), { onOpen: ['3d-new.js', '3d-other.js'], onOpenAhead: ['3d-new.js'] });
+  const addPack = async (id: string) => {
     const { openPackStore } = await import('@av/packs/store');
     const db = await openPackStore();
-    await db.put('packs', { id: 'a' } as never);
+    await db.put('packs', { id } as never);
     db.close();
-    await Promise.all(worker.dispatchInstall());
-    const shell = worker.cacheStore.get('av-shell-v1')!;
-    expect(shell.has(VIEW)).toBe(true);
-    expect(shell.has('/assets/3d-other.js')).toBe(false);
+  };
+  const fetched = (net: ReturnType<typeof viewNet>, path = VIEW) => net.mock.calls.filter(([input]) => input === path).length;
+  const opened = async (worker: SwHarness) => {
+    const nav = worker.dispatchFetch(navigateRequest('/'));
+    await vi.advanceTimersByTimeAsync(KILL_DELAY_MS);
+    await Promise.all(nav.waitUntil);
+  };
+  /** Lets the IndexedDB and cache work a message started run to its end. */
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
+
+  it('stay out of every install, with or without a pack (#2391)', async () => {
+    for (const pack of [false, true]) {
+      const net = viewNet();
+      const worker = await bootWorker(net, { onOpen: ['3d-new.js'] });
+      if (pack) await addPack('a');
+      await Promise.all(worker.dispatchInstall());
+      expect(fetched(net)).toBe(0);
+      await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; });
+    }
   });
 
-  it('stays out of the install of a device without a pack', async () => {
-    const worker = await bootWorker(viewNet(), { onOpen: ['3d-new.js'] });
-    await Promise.all(worker.dispatchInstall());
-    expect(worker.cacheStore.get('av-shell-v1')!.has(VIEW)).toBe(false);
+  it('stores only the front app\'s ahead once a pack holder\'s page opens', async () => {
+    const net = viewNet();
+    const worker = await bootWorker(net, { onOpen: ['3d-new.js', '3d-other.js'], onOpenAhead: ['3d-new.js'] });
+    await addPack('a');
+    await Promise.all(worker.dispatchActivate());
+    await opened(worker);
+    const shell = worker.cacheStore.get('av-shell-v1')!;
+    expect([shell.has(VIEW), shell.has('/assets/3d-other.js')]).toEqual([true, false]);
+    expect(fetched(net, '/assets/3d-other.js')).toBe(0);
+  });
+
+  it('stores nothing for a page opened on a device without a pack', async () => {
+    const net = viewNet();
+    await opened(await bootWorker(net, { onOpen: ['3d-new.js'] }));
+    expect(fetched(net)).toBe(0);
+  });
+
+  it('stores them again only on a pack message that changes the pack count', async () => {
+    const net = viewNet();
+    const worker = await bootWorker(net, { onOpen: ['3d-new.js'] });
+    const shell = worker.cacheStore.get('av-shell-v1')!;
+    await addPack('a');
+    worker.broadcast();
+    await vi.waitFor(() => expect(shell.has(VIEW)).toBe(true));
+    shell.delete(VIEW);
+    worker.broadcast();
+    await settle();
+    expect([fetched(net), shell.has(VIEW)]).toEqual([1, false]);
+    await addPack('b');
+    worker.broadcast();
+    await vi.waitFor(() => expect(shell.has(VIEW)).toBe(true));
+    expect(fetched(net)).toBe(2);
   });
 });
 

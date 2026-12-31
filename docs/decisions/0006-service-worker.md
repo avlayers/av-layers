@@ -29,7 +29,8 @@ patched `minimatch` override.
   on a broken download or a redirect to another resource. Only activation
   removes obsolete keys, so the old worker can serve its files while waiting.
 - The 3D view's chunk (`3d-*`) stays out of the precache. Its first opening
-  stores it, and so does a pack download, so a pack holder opens 3D offline.
+  stores it, and so does a pack holder's next page load or pack change, so a
+  pack holder opens 3D offline. Install and activation never wait on it.
 - Shell and hashed assets serve precache-first (falling back to network on a
   miss) so each worker serves `index.html` matched to its hashed chunks.
 - While v1 is in front, v2's page and chunks stay out of the precache. The

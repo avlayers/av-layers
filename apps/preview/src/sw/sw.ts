@@ -24,7 +24,11 @@ let store: Promise<PackStore> | undefined;
 const open = () => store ??= openPackStore(() => { store = undefined; }).catch(error => { store = undefined; throw error; });
 const channel = new BroadcastChannel(PACK_CHANNEL);
 const held = createHeldResponder({ store: open, caches, channel, fetch });
-channel.onmessage = () => { void held.refresh(); void holdOnOpen().catch(() => {}); };
+// Only a change in how many packs the device holds can change what `holdOnOpen` stores.
+channel.onmessage = () => {
+  void held.refresh();
+  void open().then(db => db.count('packs')).then(count => { if (count !== packs) void holdOnOpen(); }, () => {});
+};
 
 const assetsIn = (files?: string) => (files ?? '').split(' ').filter(Boolean).map(file => `/assets/${file}`);
 /** Files the first opening of a 3D view stores; `ahead` are the front app's, stored with a pack. */
@@ -35,11 +39,15 @@ async function storeOnOpen(request: RequestInfo): Promise<Response> {
   return response;
 }
 const matchOnOpen = (path: string) => caches.match(path, { cacheName: SHELL_CACHE }).catch(() => undefined);
-/** Stores the 3D view's files while the device holds a pack, so it opens offline. */
-async function holdOnOpen(): Promise<void> {
-  if (off || !ahead.length || await (await open()).count('packs') === 0) return;
+let holding: Promise<void> | undefined, packs = 0;
+/**
+ * Stores the 3D view's files while the device holds a pack, so it opens offline. It runs after a page opens
+ * and when the pack count changes, never inside install or activate, so a release goes live without waiting on them.
+ */
+const holdOnOpen = (): Promise<void> => holding ??= (async () => {
+  if (off || !ahead.length || !(packs = await (await open()).count('packs'))) return;
   for (const path of ahead) if (!await matchOnOpen(path)) await storeOnOpen(path);
-}
+})().catch(() => {}).finally(() => { holding = undefined; });
 
 const allWindows = () => self.clients.matchAll({ type: 'window', includeUncontrolled: true });
 const dropCaches = (match: (name: string) => boolean) =>
@@ -128,7 +136,7 @@ function syncV2(strict = false): Promise<void> {
 }
 
 self.addEventListener('install', event => {
-  event.waitUntil(installShell().then(() => holdOnOpen().catch(() => {})));
+  event.waitUntil(installShell());
   if (!V2_CACHE) return;
   event.waitUntil(Promise.all([allWindows(), caches.keys()])
     .then(([windows, names]) => (names.some(n => n.startsWith(V2_PREFIX)) || windows.some(w => w.url && isV2Nav(new URL(w.url).pathname))) ? syncV2(true) : undefined));
@@ -246,7 +254,7 @@ self.addEventListener('fetch', event => {
       : v2 ? (V2_CACHE ? matchV2(V2_SHELL).then(hit => hit ?? (sync = syncV2(), fetch(request))) : shell(request, V2_SHELL))
       : shell(request);
     event.respondWith(page);
-    event.waitUntil(page.then(killSwitch, killSwitch).then(() => sync));
+    event.waitUntil(page.then(killSwitch, killSwitch).then(() => sync).then(holdOnOpen));
   } else if (shellKeys.has(url.pathname)) {
     event.respondWith(shell(request, url.pathname));
   } else if (onOpen.has(url.pathname)) {
