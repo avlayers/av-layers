@@ -18,6 +18,8 @@ export const ROUTE_KEY = 'av.route.v1';
 export const ROUTE_CONTROLLED_KEY = 'av.route.controlled';
 export const ROUTE_SPEED_KEY = 'av.route.speed';
 export const ROUTE_MODE_KEY = 'av.route.speedMode';
+/** v1's recently closed routes, newest first (`route-recent.ts`). */
+export const ROUTE_RECENT_KEY = 'av.route.recent';
 export const PACKS_KEY = 'av.packs';
 export const UNIT_KEYS = { system: 'av.units', climb: 'av.climbUnit', wind: 'av.windUnit' } as const;
 export const LEGACY_UNITS_KEY = 'preview-units';

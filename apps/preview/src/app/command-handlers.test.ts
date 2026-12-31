@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { routeAside } from './route-wiring';
+import { createRouteWiring, routeAside, routeOpen } from './route-wiring';
+import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_RECENT_KEY } from '@av/versions';
 
 import { zoneDateKey } from '@av/client';
 import { fixtureBuild } from '~tests/forecast-fixture';
@@ -264,27 +265,58 @@ it('zooms the map in and out, skipping animation when reduced motion is preferre
   expect(test.mapZoomOut).toHaveBeenLastCalledWith({ duration: 0 });
 });
 
-it('clearLocationData clears saved location, camera, and recent places without deleting offline packs', () => {
+it('clearLocationData clears saved location, camera, recent places and routes without deleting offline packs', () => {
   const test = setupFieldSwitch();
+  vi.stubGlobal('localStorage', test.storage);
+  test.ctx.live.route = createRouteWiring(test.ctx, test.ops, { root: {} as HTMLElement, load: () => new Promise(() => {}) } as unknown as Parameters<typeof createRouteWiring>[2]);
+  // The address carries the camera, as once the map has loaded.
+  test.ops.writeUrl('replace');
   test.storage.setItem('av.view.v1', JSON.stringify({ lat: '45.8600', lon: '6.2100', z: '10' }));
   test.storage.setItem('preview-recent-sites', JSON.stringify([{ name: 'Annecy', lat: 45.86, lon: 6.21 }]));
+  test.storage.setItem(ROUTE_RECENT_KEY, JSON.stringify(['route-a 1', 'route-b 2']));
+  test.storage.setItem(ROUTE_KEY, 'route-b');
+  test.storage.setItem(ROUTE_CONTROLLED_KEY, 'route-b');
   test.storage.setItem('av.packs', '1');
-  test.storage.setItem('av.route.offline', 'saved-route');
+  // An older app's `1`: the stored route is the one kept offline.
+  test.storage.setItem('av.route.offline', '1');
   test.storage.setItem('av.places.v1', JSON.stringify([{ name: 'Home', lat: 45.86, lon: 6.21 }]));
   test.storage.setItem('av.units', 'imperial');
 
   test.commands.clearLocationData();
+  // An hour change writes the address, and with it the view.
+  test.store.writer.forecast({ selectedFrame: test.store.view.forecast.value.build!.manifest.frames[1]!.id });
+  test.ops.writeUrl('replace');
 
   expect(test.locationClear).toHaveBeenCalledTimes(1);
-  expect(test.storage.getItem('av.view.v1')).toBeNull();
-  expect(test.storage.getItem('preview-recent-sites')).toBeNull();
+  for (const key of ['av.view.v1', 'preview-recent-sites', ROUTE_RECENT_KEY, ROUTE_KEY, ROUTE_CONTROLLED_KEY]) expect(test.storage.getItem(key)).toBeNull();
   expect(test.startup.preferences.recentSites()).toEqual([]);
-  // Offline packs, starred places, and display preferences stay intact.
+  // Offline packs, the route kept offline, starred places, and display preferences stay intact.
   expect(test.storage.getItem('av.packs')).toBe('1');
-  expect(test.storage.getItem('av.route.offline')).toBe('saved-route');
+  expect(test.storage.getItem('av.route.offline')).toBe('route-b');
   expect(test.storage.getItem('av.places.v1')).not.toBeNull();
   expect(test.storage.getItem('av.units')).toBe('imperial');
   expect(test.store.view.notices.value.hint).toBe('Location data cleared');
+
+  // Once the map moves, the new view is stored.
+  Object.assign(test.ctx.live.map!, { getCenter: () => ({ lat: 46.5, lng: 7.5 }) });
+  test.ops.writeUrl('replace');
+  expect(JSON.parse(test.storage.getItem('av.view.v1')!)).toMatchObject({ lat: '46.5000', lon: '7.5000' });
+  vi.unstubAllGlobals();
+});
+
+it('clearLocationData keeps the open route and the one set aside', () => {
+  const test = setupFieldSwitch();
+  vi.stubGlobal('localStorage', test.storage);
+  test.ctx.live.route = createRouteWiring(test.ctx, test.ops, { root: {} as HTMLElement, load: () => new Promise(() => {}) } as unknown as Parameters<typeof createRouteWiring>[2]);
+  for (const open of [routeOpen, routeAside]) {
+    test.storage.setItem(ROUTE_KEY, 'route-a');
+    test.storage.setItem(ROUTE_RECENT_KEY, JSON.stringify(['route-b 1']));
+    open.value = true;
+    test.commands.clearLocationData();
+    open.value = false;
+    expect([test.storage.getItem(ROUTE_KEY), test.storage.getItem(ROUTE_RECENT_KEY)]).toEqual(['route-a', null]);
+  }
+  vi.unstubAllGlobals();
 });
 
 it('stages focusRegion on regional model switches so a failed load keeps camera and pending site intact', async () => {

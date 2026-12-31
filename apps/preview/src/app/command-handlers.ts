@@ -446,8 +446,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     locate() { live.locationController?.locate(); },
     clearLocationData() {
       live.locationController?.clear();
-      preferences.clearView();
+      preferences.clearView(new URLSearchParams(window.location.search));
       preferences.clearRecentSites();
+      live.route?.forget();
       commands.hint('Location data cleared');
     },
     zoomIn() { live.map?.zoomIn(prefersReducedMotion() ? { duration: 0 } : undefined); },
