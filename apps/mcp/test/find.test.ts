@@ -658,6 +658,17 @@ it('tests the wind 750 m up where the launch stands clear of the model\'s ground
   expect(level.day.windows).toHaveLength(1);
 });
 
+it('calls a hazard hour unchecked only when an input was not read', async () => {
+  // 57.6 km/h gusts at 16:00 local; then the same hour with its rain unread.
+  const gusts = and(frame => { if (utcHour(frame) === 15 && frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 16; });
+  const hourAt = async (edit: Edit) => (await pointAt(edit)).day.hours!.find(hour => hour.local_time === '16:00') as { reasons?: string[]; missing_checks: string[] };
+  expect(await hourAt(gusts)).toMatchObject({ checked: 'warning', hazards: ['gusts'], missing_checks: [], reasons: ['gusts', 'gusts-over-launch-limit'] });
+  const dry = and((frame, launch) => { gusts(frame, launch); if (utcHour(frame) === 15 && frame.layers['precip-rate']) Object.assign(frame.layers['precip-rate'], { value: null, status: 'unavailable' }); });
+  const unread = await hourAt(dry);
+  expect(unread.missing_checks).toContain('rain');
+  expect(unread.reasons).toEqual(['gusts', 'gusts-over-launch-limit', 'unchecked']);
+});
+
 it('keeps to the asked hours, and still says what comes after them', async () => {
   const storm = and(frame => { if (utcHour(frame) === 15 && frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 16; });
   expect(await pointAt(storm, { between: { from: '10:00', to: '13:00' } })).toMatchObject({ day: { windows: [{ from: '10:00', to: '12:00', hour_before: 'outside-your-hours', hour_after: 'outside-your-hours' }] } });
