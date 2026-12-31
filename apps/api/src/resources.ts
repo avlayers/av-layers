@@ -155,7 +155,7 @@ export class MaterializedReads<T> {
   private queued = new Map<string, QueuedRead<T>>();
   private queue: QueuedRead<T>[] = [];
   private waiters = 0;
-  constructor(readonly maxPending = 16, readonly timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, readonly maxWaiters = 32, readonly maxQueued = 64) {}
+  constructor(readonly maxPending = 16, readonly timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, readonly maxWaiters = 1024, readonly maxQueued = 64) {}
   run(key: string, load: (signal: AbortSignal) => Promise<T>, ctx?: WaitContext, waiterSignal?: AbortSignal): Promise<T> {
     if (waiterSignal?.aborted) return Promise.reject(waiterSignal.reason);
     const existing = this.pending.get(key);

@@ -24,6 +24,9 @@ The [replay](research/worker-memory.md) measured a small working set.
 ## At the limit
 
 - **Full pool or queue, or a missed deadline:** 503, uncached. Clients retry.
+- **Shared reads:** requests for the same object wait on one read, up to `maxWaiters` in each
+  `MaterializedReads`. A waiter takes about 2.5 KB. A run missing from its pointer waits up to
+  1 s for a fresh one, in places of its own.
 - **Rate limit per address:** 429, on every route for forecast data, also when the Worker's
   cache answers. Catalog, manifests and ridge tiles have none. The Worker settings hold the
   numbers.
