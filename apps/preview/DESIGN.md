@@ -42,6 +42,7 @@ TSX callers share more than the class.
 |---|---|---|---|
 | Glyph | `Glyph` in TSX, `glyphHtml` in islands | `width`, `height` | `aria-hidden` |
 | Toast | `p.toast` > `svg.toast-glyph` + text | `data-tone="info\|warn\|error\|busy"` | `role=status\|alert`, `hidden` |
+| Map panel | `section.map-panel` | Airspace and Glide share the border, shadow, scrolling and tabular figures. Each owns its background and geometry. | — |
 | Popover | `details.pop` > `summary` + `div.pop-body` | The view places the body and limits its height to the room it opens into | `open` |
 | Key | `p.key-title`, `div.key-ramp[data-banded]` > `div.key-stop`, `div.mini-scale-block` > `p.mini-scale-label` + `div.mini-scale-row` > `span.mini-chip`, `.key-action` | Chart keys put the chart's own swatch in a chip | — |
 | Switch | `[role=switch]` > `span.switch` | — | `aria-checked`, `aria-disabled` |

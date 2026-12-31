@@ -7,6 +7,9 @@
     --tick-height: 14px;
     --row-clearance: var(--dock-clearance, 150px);
     font-size: var(--av-type-3);
+    /* Resolve the shared hatch where the map theme sets --av-hazard. */
+    --storm-hatch: repeating-linear-gradient(45deg, var(--av-hazard) 0 1.5px, transparent 1.5px 4px),
+      repeating-linear-gradient(-45deg, var(--av-hazard) 0 1.5px, transparent 1.5px 4px);
   }
 
   /* The bottom stack: Field dock, Place sheet, Clock. The float row (tools left, wind right) rides on its top edge. */
@@ -51,8 +54,7 @@
   @media (not (max-width: 520px)) and (max-height: 560px) and (orientation: landscape) {
     /* Allow 148 px for the rail, 94 for compass and orbit and 40 for credits and gaps. */
     .app[data-glide] {
-      --chip-left: max(var(--av-edge), env(safe-area-inset-left));
-      --chip-width: min(224px, 100vw - var(--chip-left) - var(--rail-inset) - 230px);
+      --chip-width: min(224px, 100vw - max(var(--av-edge), env(safe-area-inset-left)) - var(--rail-inset) - 230px);
     }
     .app[data-glide] .model-selected { max-width: var(--chip-width); }
     .app[data-glide] .terrain-orbit { top: 0; right: calc(100% + 50px); }
@@ -297,7 +299,7 @@
   }
   /* The dock keeps its place on the Clock and the charts stand on it; full screen takes its row too. */
   @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) {
-    .app[data-glide] .glide-panel { max-height: calc(100dvh - var(--topbar-clearance, 52px) - var(--dock-clearance, 120px) - 60px); }
+    .app[data-glide] { --glide-gap: 60px; }
     .sh-bottom[data-place="detail"] .sh-place:not([data-full]) { margin-bottom: 8px; border-radius: 24px; }
   }
   .point-card {
@@ -401,7 +403,7 @@
   .ck[data-stars="loading"] :is(.ck-ribbon, .ck-lane) { opacity: .5; }
   .ck-hazard { position: absolute; top: 0; height: 100%; background: var(--swatch-bg, repeating-linear-gradient(135deg, var(--av-hazard) 0 3px, transparent 3px 6px)); }
   /* Storm-risk hours keep their stars' colour under Glide's storm cross-hatch along the top. */
-  .ck-storm-hours { position: absolute; top: 0; height: 40%; background: repeating-linear-gradient(45deg, var(--av-hazard) 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(-45deg, var(--av-hazard) 0 1.5px, transparent 1.5px 4px); }
+  .ck-storm-hours { position: absolute; top: 0; height: 40%; background: var(--storm-hatch); }
   /* Stars that could not be read: a dashed ribbon and dashed lanes, so a blank day never reads as a poor one. */
   .ck[data-stars="unavailable"] :is(.ck-ribbon, .ck-lane) { background: none; box-shadow: none; outline: 1px dashed var(--av-text-faint); outline-offset: -1px; }
   .ck-nowmark { position: absolute; top: 13px; width: 2px; height: 22px; margin-left: -1px; border-radius: 1px; background: var(--av-text); opacity: .55; }

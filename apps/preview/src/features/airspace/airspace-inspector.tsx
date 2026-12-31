@@ -153,12 +153,12 @@ export function AirspaceInspector({
     : `${count} · ${formatLateralDist(radiusM, units)}`;
 
   return (
-    <section ref={dialogRef} id="airspace-inspector" class="airspace-inspector" role="dialog" aria-label={`Airspace, ${title}`} onClick={e => e.stopPropagation()}>
+    <section ref={dialogRef} id="airspace-inspector" class="airspace-inspector map-panel" role="dialog" aria-label={`Airspace, ${title}`} onClick={e => e.stopPropagation()}>
       <header class="as-row">
         <span class="point-summary-place" title={title}>{title}</span>
         <div class="model-compare-modes as-scale" role="group" aria-label="Altitude scale">
           {SCALE_PRESETS.map(p => (
-            <button key={p.id} type="button" class="model-compare-mode airspace-scale-pill" aria-pressed={scale === p.id ? 'true' : 'false'}
+            <button key={p.id} type="button" class="model-compare-mode" aria-pressed={scale === p.id ? 'true' : 'false'}
               onClick={() => { scalePinnedRef.current = true; setScale(p.id); }}>{p.label}</button>
           ))}
         </div>
@@ -175,16 +175,15 @@ export function AirspaceInspector({
           </defs>
           {ticks.map(t => <line key={t.m} stroke="var(--av-border-subtle)" stroke-width="0.8" x1={L} y1={yOf(t.m)} x2={R} y2={yOf(t.m)} />)}
           <line stroke="var(--av-text-muted)" stroke-width="1" stroke-dasharray="3 3" opacity="0.65" x1={cx} y1={T} x2={cx} y2={B} />
-          <g clip-path="url(#as-above-floor)">{visibleShelves.map(s => {
+          <g clip-path="url(#as-above-floor)" cursor="pointer">{visibleShelves.map(s => {
             const key = shelfKey(s), sel = s === selectedShelf;
             const pt = shelfPaint(s.kind, airspaceControl, airspaceNoGo, airspaceCaution, sel);
             const x1 = xOf(s.fromM), x2 = xOf(s.toM);
             const y1 = s.terrainMissing && s.ceilingM === null ? T : yOf(Math.min(ceilingM, s.ceilingM ?? ceilingM));
             const y2 = s.terrainMissing && s.floorM === null ? B : yOf(s.floorM ?? floorM);
             return (
-              <rect key={key} class="airspace-shelf" data-shelf-id={s.id} data-kind={s.kind}
-                data-terrain-missing={s.terrainMissing ? '' : undefined}
-                data-selected={sel ? '' : undefined} data-dim={selectedShelf && !sel ? '' : undefined}
+              <rect key={key} data-shelf-id={s.id} data-terrain-missing={s.terrainMissing ? '' : undefined}
+                opacity={selectedShelf && !sel ? 0.22 : undefined}
                 x={x1} y={y1} width={Math.max(3, x2 - x1)} height={Math.max(3, y2 - y1)}
                 fill={s.terrainMissing ? 'url(#as-hatch)' : pt.c} fill-opacity={s.terrainMissing ? (sel ? 0.85 : 0.5) : pt.op}
                 stroke={pt.c} stroke-width={pt.w} stroke-dasharray={s.terrainMissing ? '3 3' : pt.d}
@@ -195,15 +194,15 @@ export function AirspaceInspector({
           })}</g>
           {terrainPath ? <path class="airspace-terrain" fill="color-mix(in srgb, var(--av-text-muted) 26%, var(--av-surface-subtle))" stroke="var(--av-text-muted)" stroke-width="1.2" d={terrainPath} /> : null}
           {elevationM !== null && Number.isFinite(elevationM) && elevationM <= ceilingM ? (
-            <polygon class="airspace-launch-mark" fill="var(--av-marker)" stroke="var(--av-surface)" stroke-width="1"
+            <polygon fill="var(--av-marker)" stroke="var(--av-surface)" stroke-width="1"
               points={`${cx},${yOf(elevationM) - 5} ${cx - 4},${yOf(elevationM) + 2} ${cx + 4},${yOf(elevationM) + 2}`} />
           ) : null}
           {!noLift && liftMslM !== null && Number.isFinite(liftMslM) && liftMslM <= ceilingM ? (
-            <line class={cloudBase ? 'airspace-cloud-line' : 'airspace-lift-line'} stroke={cloudBase ? 'var(--av-accent)' : 'var(--av-text-warn)'}
+            <line stroke={cloudBase ? 'var(--av-accent)' : 'var(--av-text-warn)'}
               stroke-width={cloudBase ? '1.6' : '1.5'} stroke-dasharray={cloudBase ? undefined : '4 2'} x1={cx - 24} y1={yOf(liftMslM)} x2={cx + 24} y2={yOf(liftMslM)} />
           ) : null}
           {!noLift && cloudBase && dryTopMslM !== undefined && Number.isFinite(dryTopMslM) && dryTopMslM > (liftMslM ?? 0) && dryTopMslM <= ceilingM ? (
-            <line class="airspace-lift-line" stroke="var(--av-text-warn)" stroke-width="1.5" stroke-dasharray="4 2" x1={cx - 16} y1={yOf(dryTopMslM)} x2={cx + 16} y2={yOf(dryTopMslM)} />
+            <line stroke="var(--av-text-warn)" stroke-width="1.5" stroke-dasharray="4 2" x1={cx - 16} y1={yOf(dryTopMslM)} x2={cx + 16} y2={yOf(dryTopMslM)} />
           ) : null}
           <g fill="var(--av-text-muted)" font-size="16.5" font-weight="600">
             {ticks.map((t, i) => {
@@ -246,7 +245,7 @@ export function AirspaceInspector({
               <text x="0" y="-20.6">N</text><text x="20.6" y="0">E</text><text x="0" y="20.6">S</text><text x="-20.6" y="0">W</text>
             </g>
           </svg>
-          <span class="airspace-compass-deg">{axis.label}</span>
+          <b class="as-deg">{axis.label}</b>
           <div class="as-row as-snaps" role="group" aria-label="Azimuth presets">
             <button type="button" class="model-compare-mode airspace-snap" aria-pressed={azimuth === 0 || azimuth === 180 ? 'true' : 'false'} onClick={() => setAzimuth(0)}>N–S</button>
             <button type="button" class="model-compare-mode airspace-snap" aria-pressed={azimuth === 90 || azimuth === 270 ? 'true' : 'false'} onClick={() => setAzimuth(90)}>E–W</button>
