@@ -20,7 +20,7 @@ import {
 import { cached, canonicalRequest, finish, mapCacheRepresentation, taggedJson } from './http';
 import { fail } from './problem';
 import { requireMapData } from './publication';
-import { ByteCache, edgeCache, ISOLATE_CACHE_BUDGETS, matchCache, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, readBoundedStream, reserveAllocation, ResourceLimitError, type WaitContext } from './resources';
+import { ByteCache, edgeCache, ISOLATE_CACHE_BUDGETS, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, readBoundedStream, reserveAllocation, ResourceLimitError, waitFor, type WaitContext } from './resources';
 import { PrunedRouteWeather, routeWeather } from './xc-weather';
 import { estimateSeries } from './xc-series';
 import { windFrame, windSpanRanges, windSpans } from './wind-data';
@@ -370,9 +370,9 @@ export async function serveRouteEstimate(
         }
       });
       execSignal.throwIfAborted();
-      // The Worker clock moves only on I/O: a lookup that always misses lets it catch up with the solve.
-      const cache = edgeCache();
-      if (cache) await matchCache(cache, canon);
+      // The Worker clock moves only on I/O, and no further than the next timer: a lookup that always misses lets it catch
+      // up with the solve, with the deadline as its only limit. The finished route is returned either way.
+      await waitFor(Promise.resolve(edgeCache()?.match(canon)), execSignal).catch(() => {});
       if (metrics) metrics.solveMs = performance.now() - solve;
       return await taggedJson(controlled ? { ...est, controlled } : est, m.expiresAt, MAX_XC_RESPONSE_BYTES);
     } finally {
