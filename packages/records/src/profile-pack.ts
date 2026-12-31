@@ -1,9 +1,6 @@
 /** Fixed-width native columns; model terrain and all heights use metres MSL. */
-import {
-  MAX_PROFILE_LEVELS, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_OMEGA_UNITS_PER_PA_S,
-  PROFILE_PRESSURE_UNITS_PER_HPA, PROFILE_TEMPERATURE_UNITS_PER_C, PROFILE_WIND_UNITS_PER_MPS,
-  STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type LayerId
-} from '@av/contracts';
+import { MAX_PROFILE_LEVELS, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_OMEGA_UNITS_PER_PA_S, PROFILE_PRESSURE_UNITS_PER_HPA, PROFILE_TEMPERATURE_UNITS_PER_C, PROFILE_WIND_UNITS_PER_MPS } from '@av/contracts/format';
+import { STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type LayerId } from '@av/contracts/layers';
 
 /** Scalar inputs to the soaring diagnostics for a native column. */
 export const PROFILE_DERIVED_LAYERS: readonly LayerId[] = [

@@ -13,7 +13,7 @@ import {
   createMaskDaylightTester
 } from './daylight.js';
 import { deriveColumn, precipitationRateStatus } from './science.js';
-import type { GridField } from './sampler.js';
+import type { GridField } from '@av/records/sampler';
 import type { NormalizedFrame } from './inputs.js';
 import type { DepthBranch, StarModel } from '@av/soaring';
 import type { TerrainReference } from './terrain-reference.js';

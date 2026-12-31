@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import type { LiftMosaic } from '@av/client';
 import { LIFT_COLORS, LIFT_EDGES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { encodeLift } from '@av/contracts/wind-data';
-import { planSample, sampleCells } from '@av/forecast/sampler';
+import { planSample, sampleCells } from '@av/contracts/sample-reduction';
 import { MAP_THEMES } from '../../themes/registry';
 import { HATCH_WASH, colourTexel, hatchLine, sampleTexel, liftNoLiftColour, liftPicture, liftRamp, type Rgba } from './lift-colour';
 

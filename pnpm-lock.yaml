@@ -49,6 +49,9 @@ importers:
       '@av/pilot':
         specifier: workspace:*
         version: link:packages/pilot
+      '@av/records':
+        specifier: workspace:*
+        version: link:packages/records
       '@av/sample':
         specifier: workspace:*
         version: link:packages/sample
@@ -163,9 +166,9 @@ importers:
       '@av/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@av/forecast':
+      '@av/records':
         specifier: workspace:*
-        version: link:../../packages/forecast
+        version: link:../../packages/records
       '@av/xc':
         specifier: workspace:*
         version: link:../../packages/xc
@@ -212,9 +215,9 @@ importers:
       '@av/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@av/forecast':
+      '@av/records':
         specifier: workspace:*
-        version: link:../../packages/forecast
+        version: link:../../packages/records
       '@av/soaring':
         specifier: workspace:*
         version: link:../../packages/soaring
@@ -245,6 +248,9 @@ importers:
       '@av/forecast':
         specifier: workspace:*
         version: link:../../packages/forecast
+      '@av/records':
+        specifier: workspace:*
+        version: link:../../packages/records
       '@av/thermodynamics':
         specifier: workspace:*
         version: link:../../packages/thermodynamics
@@ -479,9 +485,9 @@ importers:
       '@av/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@av/forecast':
+      '@av/records':
         specifier: workspace:*
-        version: link:../forecast
+        version: link:../records
       '@av/soaring':
         specifier: workspace:*
         version: link:../soaring
@@ -558,6 +564,9 @@ importers:
       '@av/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@av/records':
+        specifier: workspace:*
+        version: link:../records
       '@av/soaring':
         specifier: workspace:*
         version: link:../soaring
@@ -603,6 +612,12 @@ importers:
       '@av/versions':
         specifier: workspace:*
         version: link:../versions
+
+  packages/records:
+    dependencies:
+      '@av/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/sample:
     dependencies:

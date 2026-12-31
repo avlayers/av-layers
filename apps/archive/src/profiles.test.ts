@@ -15,12 +15,8 @@ import {
   type ManifestV5
 } from '@av/contracts';
 import { getProduct } from '@av/contracts/models';
-import {
-  prepareShardedSamplePackLayout,
-  profileRecordBytes,
-  SAMPLE_SHARD_TARGET_BYTES,
-  writeProfileRecord
-} from '@av/forecast';
+import { prepareShardedSamplePackLayout, SAMPLE_SHARD_TARGET_BYTES } from '@av/records/sample-pack';
+import { profileRecordBytes, writeProfileRecord } from '@av/records/profile-pack';
 import { benchmarkProfileReads, decodeProfilesZst, extractBuildProfiles, forEachArchivedProfilesPart, parseProfileArchiveManifest } from './profiles.js';
 import { createMemoryArchiveStore, sha256Hex, type ArchiveReadStore } from './storage.js';
 

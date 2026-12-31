@@ -1,0 +1,17 @@
+{
+  "name": "@av/records",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./profile-pack": "./src/profile-pack.ts",
+    "./sample-pack": "./src/sample-pack.ts",
+    "./sampler": "./src/sampler.ts",
+    "./wind": "./src/wind.ts"
+  },
+  "dependencies": {
+    "@av/contracts": "workspace:*"
+  }
+}

@@ -1,6 +1,7 @@
 import { DAY_MS, HOUR_MS } from '@av/contracts/time';
 import { SAMPLE_BLOCK_CELLS_WITH_HALO, SAMPLE_BLOCK_MASK_BYTES, SPARSE_HEADER_BYTES, SPARSE_INDEX_BYTES, SPARSE_BLOCK_BYTES, CELL_BYTES, DEFAULT_REQUEST_TIMEOUT_MS, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, PAGED_SPARSE_BLOCK_BYTES, PAGED_SPARSE_PAGE_BLOCKS, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, createSparseCoverage, decodePagedSparsePage, lookupPagedSparseBlock, pagedBlockExtent, pagedSparsePageIndex, parsePagedSparseRoot, sha256Hex, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type PagedSparseRoot, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
-import { SAMPLE_SHARD_TARGET_BYTES, planSample, prepareShardedSamplePackLayout, sampleGroups, type SampleGroup, type ShardedSamplePackLayout } from '@av/forecast';
+import { SAMPLE_SHARD_TARGET_BYTES, prepareShardedSamplePackLayout, sampleGroups, type SampleGroup, type ShardedSamplePackLayout } from '@av/records/sample-pack';
+import { planSample } from '@av/contracts/sample-reduction';
 import { countCacheHit, ByteCache, ISOLATE_CACHE_BUDGETS, MaterializedReads, ObjectSizeError, ResourceLimitError, perBucket, readVerifiedObject, parseBoundedJson, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 

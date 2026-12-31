@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { link, mkdir, open, rm, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { CELL_BYTES, MAX_PACK_CHANNELS, MAX_SAMPLE_VALUES, SAMPLE_BLOCK_MASK_BYTES, SAMPLE_BLOCK_SIZE, STATUS_OUTSIDE, sparseCoverageLookup, type SparseCoverage } from '@av/contracts';
-import { MAX_PACK_RECORD_BYTES, SAMPLE_SHARD_TARGET_BYTES, type GridField, type PackedGridField, type ShardedSamplePackLayout } from '@av/forecast';
+import { MAX_PACK_RECORD_BYTES, SAMPLE_SHARD_TARGET_BYTES, type ShardedSamplePackLayout } from '@av/records/sample-pack';
+import type { GridField, PackedGridField } from '@av/records/sampler';
 import { localPath, sha256 } from './local-file.js';
 
 const MAX_WRITE_CHUNK_BYTES = 1024 * 1024;

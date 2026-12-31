@@ -2,7 +2,7 @@ import { nearerContributor, prepareGridGeometry, type GeographicBounds, type Gri
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
 import { planPreparedSample, sampleScratch, type SamplePlan } from '@av/contracts/sample-reduction';
 import { LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, interleaveBytePlanesInPlace, validateOverviewMode, windSlot, type TileMask } from '@av/contracts/wind-data';
-import { decodePackedWindChunk, type PackedWindChunk } from '@av/forecast/wind';
+import { decodePackedWindChunk, type PackedWindChunk } from '@av/records/wind';
 import { MAX_CHUNKS, tileCellsForBounds, validLiftFlags, validFineCell } from './client-wind-tiles.ts';
 export { MAX_CHUNKS, tileCellsForBounds, validFineCell };
 

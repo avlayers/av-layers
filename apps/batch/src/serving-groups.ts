@@ -1,7 +1,7 @@
 import { link, lstat, mkdir, mkdtemp, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CELL_BYTES, SAMPLE_BLOCK_CELLS_WITH_HALO, type Grid } from '@av/contracts';
-import { prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/forecast';
+import { prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/records/sample-pack';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES } from './capacity.js';
 import { runConcurrent } from './concurrent.js';
 import { writeImmutable, type ObjectReceipt } from './immutable-upload.js';

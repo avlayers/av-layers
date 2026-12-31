@@ -1,5 +1,7 @@
 import { SPARSE_BLOCK_BYTES, CELL_BYTES, isConvergenceLayer, isStarRatingLayer, layerSurface, mapFrameCount, MAX_FORECAST_SHARDS, publishesNativeProfiles, renderedLayers, TERRAIN_COLUMN_METHOD, type CoverageMask, type LayerId, type ProductDefinition, type SparseCoverageMask, type WholeDomainGrid } from '@av/contracts';
-import { convergenceWorkingBytes, DENSE_FRAME_LAYERS, starRatingWorkingBytes, prepareShardedSamplePackLayout, profileRecordBytes, type ShardedSamplePackLayout } from '@av/forecast';
+import { convergenceWorkingBytes, DENSE_FRAME_LAYERS, starRatingWorkingBytes } from '@av/forecast';
+import { prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/records/sample-pack';
+import { profileRecordBytes } from '@av/records/profile-pack';
 import type { PreparedPackedTerrainColumns } from '@av/forecast/refinement';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES, normalizedFrameBytes } from '../capacity.js';
 import { deriveWorkerCount, DERIVE_WORKER_BYTES } from '../ts-worker.js';
