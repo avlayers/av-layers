@@ -802,7 +802,7 @@ export function createPreviewApp(options: {
     // A load that could not reach the server tries again once the network is back or the page is shown again.
     const retryDelays = [10_000, 30_000];
     let retryTimer: ReturnType<typeof setTimeout> | null = null, failedKey: string | null = null, backoffIndex = 0, apiRetried = false;
-    let windRetriedKey: string | null = null;
+    let windRetriedKey: string | null = null, prevWindStatus = view.wind.peek().status;
     const clearRetryTimer = (): void => { if (retryTimer !== null) { clearTimeout(retryTimer); retryTimer = null; } };
     const resetRetry = (): void => { clearRetryTimer(); failedKey = null; backoffIndex = 0; apiRetried = false; };
     const canRetry = (): boolean => !signal.aborted && document.visibilityState === 'visible' && navigator.onLine !== false;
@@ -834,9 +834,10 @@ export function createPreviewApp(options: {
       }
     }), { once: true });
     signal.addEventListener('abort', effect(() => {
-      const buildId = ctx.build()?.manifest.buildId, frame = ctx.selectedFrame();
+      const buildId = ctx.build()?.manifest.buildId, frame = ctx.selectedFrame(), windStatus = view.wind.value.status;
       const key = buildId && frame ? `${buildId}|${frame}` : null;
-      if (windRetriedKey && (key !== windRetriedKey || view.wind.value.status === 'ready')) windRetriedKey = null;
+      if (windRetriedKey && (key !== windRetriedKey || (windStatus === 'ready' && prevWindStatus !== 'ready'))) windRetriedKey = null;
+      prevWindStatus = windStatus;
     }), { once: true });
     const stopApiRetry = services.onApiSuccess(() => {
       if (!canRetry()) return;
@@ -847,9 +848,11 @@ export function createPreviewApp(options: {
       }
       const buildId = ctx.build()?.manifest.buildId, frame = ctx.selectedFrame();
       const windKey = buildId && frame ? `${buildId}|${frame}` : null;
-      if (windKey && windKey !== windRetriedKey) {
+      if (windKey && windKey !== windRetriedKey && wind.session.retryable) {
+        const wasReady = view.wind.peek().status === 'ready';
         services.windCache.clearFailures();
-        if (wind.session.retry()) windRetriedKey = windKey;
+        windRetriedKey = windKey;
+        if (!wind.session.retry() || (!wasReady && view.wind.peek().status === 'ready')) windRetriedKey = null;
       }
     });
     signal.addEventListener('abort', () => { clearRetryTimer(); stopApiRetry(); }, { once: true });

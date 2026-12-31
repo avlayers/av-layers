@@ -535,6 +535,7 @@ describe('wind warming recovery', () => {
       expect(wind.loads.filter(f => f === frame)).toHaveLength(4);
 
       // Recovery via retry() clears failures, loads again, and installs ready.
+      expect(test.session.retryable).toBe(true);
       wind.status = 'ready';
       expect(test.session.retry()).toBe(true);
       await vi.advanceTimersByTimeAsync(10);
@@ -543,6 +544,7 @@ describe('wind warming recovery', () => {
       expect(test.statuses.at(-1)).toBe('ready');
 
       // No-op when nothing failed.
+      expect(test.session.retryable).toBe(false);
       expect(test.session.retry()).toBe(false);
     } finally {
       vi.useRealTimers();
@@ -585,6 +587,7 @@ describe('wind warming recovery', () => {
     test.session.update();
     await until(() => expect(test.statuses.at(-1)).toBe('unavailable'));
 
+    expect(test.session.retryable).toBe(true);
     expect(test.session.retry()).toBe(true);
     await until(() => expect(test.statuses.at(-1)).toBe('ready'));
 
@@ -599,6 +602,7 @@ describe('wind warming recovery', () => {
     expect(source.loadHeight).toHaveBeenCalledTimes(callsAfterFail);
 
     source.loadHeight.mockResolvedValue(undefined);
+    expect(test.session.retryable).toBe(true);
     expect(test.session.retry()).toBe(true);
     expect(source.loadHeight).toHaveBeenCalledTimes(callsAfterFail + 1);
   });

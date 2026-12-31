@@ -85,6 +85,8 @@ export interface WindSession {
   update(): void;
   reconcile(): void;
   clear(): void;
+  /** True when the session is active and has a failed frame, display, or wind-aloft load to retry. */
+  readonly retryable: boolean;
   /** Retries failed frames, a failed display, or failed wind-aloft loading; returns true when any failure was cleared. */
   retry(): boolean;
   heightChanged(previous: WindHeight, previousReference?: WindReference): void;
@@ -838,15 +840,18 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (!active()) return;
     reconcile(); schedule(); schedulePreparation();
   });
+  const hasRetryableFailure = (): boolean =>
+    failures.size > 0 || displayFailure !== null || Boolean(installed?.aloftFailed) || [...jobs.values()].some(job => job.aloftFailed);
   return {
     update, reconcile, clear: reset,
+    get retryable() { return active() && hasRetryableFailure(); },
     retry() {
       if (destroyed || !active()) return false;
-      let cleared = failures.size > 0 || displayFailure !== null;
+      const cleared = hasRetryableFailure();
       failures.clear();
       displayFailure = null;
-      for (const job of jobs.values()) if (job.aloftFailed) { job.aloftFailed = false; cleared = true; }
-      for (const job of parked.values()) if (job.aloftFailed) { job.aloftFailed = false; cleared = true; }
+      for (const job of jobs.values()) job.aloftFailed = false;
+      for (const job of parked.values()) job.aloftFailed = false;
       if (!cleared) return false;
       if (timer !== null) { clearTimeout(timer); timer = null; }
       pump();
