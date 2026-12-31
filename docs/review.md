@@ -130,6 +130,7 @@ symbols, and units.
 - **Starts from:** Is each value physically right for its height, time, and
   model, and the same everywhere it appears? Can a wing glide beneath a shelf
   and regain lift with the time and terrain clearance it has?
+  Do pilot cutoffs share one source and have tests on both sides and at equality?
   Do late, partial, or stale data read as unknown? Would a pilot learn
   to ignore this warning?
 - **Blocks:** forecast values changed without versioning them and showing

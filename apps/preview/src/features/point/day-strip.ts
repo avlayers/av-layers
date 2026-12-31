@@ -1,3 +1,4 @@
+import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { assessHour, frameStepMs, timeZoneOffsetMinutesAt, zoneDateKey, type CautionId, type PinnedBuild, type PointHourStars, type PointSeries } from '@av/client';
 import { localTimeFromMs } from '../timeline/day-scale';
 import { hourMarks } from './hazard-items';
@@ -36,7 +37,7 @@ function offsetMinutesAtLocalHour(day: string, hour: number, timeZone: string): 
   const approxMs = Date.parse(`${day}T${String(hour).padStart(2, '0')}:00:00Z`);
   if (!Number.isFinite(approxMs)) return 0;
   const guess = timeZoneOffsetMinutesAt(approxMs, timeZone);
-  return timeZoneOffsetMinutesAt(approxMs - guess * 60_000, timeZone);
+  return timeZoneOffsetMinutesAt(approxMs - guess * MINUTE_MS, timeZone);
 }
 
 /** The selected hour's local day as strip cells: each local hour's first loaded frame and its stars. */
@@ -49,7 +50,7 @@ export function dayStrip(hours: readonly PointHour[], selectedMs: number, timeZo
     if (index >= 0 && index < STRIP_HOURS && cells[index]!.id === null) {
       cells[index] = { id: hour.id, stars: hour.stars, ...(hour.unchecked && { unchecked: true }), ...(hour.caution && { caution: hour.caution }) };
       cellMinutes[index] = local!.minute;
-      steps[index] = Math.max(1, Math.round((hour.stepMs ?? 3_600_000) / 3_600_000));
+      steps[index] = Math.max(1, Math.round((hour.stepMs ?? HOUR_MS) / HOUR_MS));
     }
   }
   const local = localTimeFromMs(selectedMs, timeZone), at = local ? local.hour - STRIP_FIRST_HOUR : -1;

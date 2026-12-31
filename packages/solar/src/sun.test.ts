@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_HORIZON_DEG, createGridDaylightTester, solarFluxFactor, solarPosition } from './index.js';
+import { DEFAULT_HORIZON_DEG, createGridDaylightTester, solarFluxFactor, solarPosition, sunriseSunsetInRange } from './index.js';
 import { solarEphemeris } from './position.js';
 
 const seattle = [47.6062, -122.3321] as const;
@@ -37,6 +37,18 @@ describe('@av/solar', () => {
     expect(regular!(1 * width + 0)).toBe(false);
     expect(regular!(1 * width + 2)).toBe(true);
     expect(solarEphemeris(timestamps[0]!).distanceFactor).toBeGreaterThan(0.95);
+  });
+
+  it('finds a polar day shorter than the sampling step and keeps the grid dark outside it', () => {
+    const start = Date.parse('2026-12-21T00:00:00Z'), end = Date.parse('2026-12-22T00:00:00Z');
+    const grid = { kind: 'regular-latlon', width: 1, height: 1, lat0: 67.395, lon0: 0, dx: 1, dy: -1 } as const;
+    const times = sunriseSunsetInRange(grid.lat0, grid.lon0, start, end)!;
+    expect(Math.abs(times.sunrise - Date.parse('2026-12-21T11:56:10Z'))).toBeLessThan(1000);
+    expect(Math.abs(times.sunset - Date.parse('2026-12-21T11:59:59Z'))).toBeLessThan(1000);
+    const daylight = (ms: number) => createGridDaylightTester(grid, [ms])(0);
+    expect([times.sunrise - 1000, times.sunrise + 1000, times.sunset - 1000, times.sunset + 1000].map(daylight))
+      .toEqual([false, true, true, false]);
+    expect(sunriseSunsetInRange(67.396, grid.lon0, start, end)).toBeNull();
   });
 
   it('guards against non-finite inputs without throwing or returning NaN normal sunrises', () => {

@@ -1,4 +1,5 @@
-import { CELL_BYTES, DEFAULT_REQUEST_TIMEOUT_MS, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, PAGED_SPARSE_BLOCK_BYTES, PAGED_SPARSE_PAGE_BLOCKS, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, createSparseCoverage, decodePagedSparsePage, lookupPagedSparseBlock, pagedBlockExtent, pagedSparsePageIndex, parsePagedSparseRoot, sha256Hex, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type PagedSparseRoot, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
+import { DAY_MS, HOUR_MS } from '@av/contracts/time';
+import { SAMPLE_BLOCK_CELLS_WITH_HALO, SAMPLE_BLOCK_MASK_BYTES, SPARSE_HEADER_BYTES, SPARSE_INDEX_BYTES, SPARSE_BLOCK_BYTES, CELL_BYTES, DEFAULT_REQUEST_TIMEOUT_MS, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, PAGED_SPARSE_BLOCK_BYTES, PAGED_SPARSE_PAGE_BLOCKS, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, createSparseCoverage, decodePagedSparsePage, lookupPagedSparseBlock, pagedBlockExtent, pagedSparsePageIndex, parsePagedSparseRoot, sha256Hex, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type PagedSparseRoot, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
 import { SAMPLE_SHARD_TARGET_BYTES, prepareShardedSamplePackLayout, sampleGroups, type SampleGroup, type ShardedSamplePackLayout } from '@av/records/sample-pack';
 import { planSample } from '@av/contracts/sample-reduction';
 import { countCacheHit, ByteCache, ISOLATE_CACHE_BUDGETS, MaterializedReads, ObjectSizeError, ResourceLimitError, perBucket, readVerifiedObject, parseBoundedJson, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
@@ -22,7 +23,7 @@ const tileFlights = new WeakMap<R2Bucket, MaterializedReads<SparseTiles>>();
 const COVERAGE_CACHE_BYTES = ISOLATE_CACHE_BUDGETS.coverage;
 // Each configured native/fine surface retains a mask and tile entry; the byte cap stays fixed.
 const COVERAGE_CACHE_ENTRIES = 48;
-const COVERAGE_BLOB_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const COVERAGE_BLOB_CACHE_TTL_MS = DAY_MS;
 const MAX_API_SPARSE_BYTES = MAX_SPARSE_COVERAGE_BYTES;
 interface SparseLease { refs: number; loading: boolean; bytes: number; release?: () => void; value?: ResolvedSparseCoverage }
 const sparseLeases = new WeakMap<R2Bucket, Map<string, SparseLease>>();
@@ -83,7 +84,7 @@ async function resolveSparseTiles(bucket: R2Bucket, surface: ForecastSurfaceV5, 
       const tiles = await readVerifiedBlob(bucket, `${prefix}/tiles.bin`, descriptor.files.tiles.sha256, descriptor.files.tiles.bytes, ctx, signal, 'Coverage tiles');
       if (tiles.length !== descriptor.files.tiles.bytes) throw new CoverageError('Coverage tiles hash mismatch');
       const value = { descriptor, tiles };
-      cache.set(cacheKey, value, tiles.byteLength + bytes.length * 4, Date.now() + 3_600_000);
+      cache.set(cacheKey, value, tiles.byteLength + bytes.length * 4, Date.now() + HOUR_MS);
       return value;
     }, ctx, waiterSignal) as SparseTiles;
   }
@@ -153,10 +154,10 @@ export async function resolveSparseCoverage(bucket: R2Bucket, surface: ForecastS
       if (descriptor.files.sparse.bytes > MAX_API_SPARSE_BYTES) throw new CoverageError('Sparse coverage exceeds serving byte budget');
       const groups = frameGroups(surface);
       const channelCounts = [...new Set(groups.map(group => group.channelCount))];
-      const blocks = (descriptor.files.sparse.bytes - 60) / 72;
-      const blockBytes = 289 * Math.max(...channelCounts) * 5;
+      const blocks = (descriptor.files.sparse.bytes - SPARSE_HEADER_BYTES) / SPARSE_BLOCK_BYTES;
+      const blockBytes = SAMPLE_BLOCK_CELLS_WITH_HALO * Math.max(...channelCounts) * CELL_BYTES;
       const maxShards = Math.ceil(blocks * blockBytes / (SAMPLE_SHARD_TARGET_BYTES - blockBytes)) + 1;
-      const retained = blocks * (72 + 8 * channelCounts.length) + 4 + tiles.byteLength + estimateJsonBytes(descriptor) + maxShards * 64 * channelCounts.length + 2048;
+      const retained = blocks * (SPARSE_BLOCK_BYTES + 8 * channelCounts.length) + 4 + tiles.byteLength + estimateJsonBytes(descriptor) + maxShards * 64 * channelCounts.length + 2048;
       if (!Number.isSafeInteger(retained) || retained > COVERAGE_CACHE_BYTES) throw new CoverageError('Sparse coverage exceeds serving byte budget');
       const releaseLoad = reserveAllocation(descriptor.files.sparse.bytes * 2 + retained);
       state.bytes = descriptor.files.sparse.bytes * 2 + retained;
@@ -173,7 +174,7 @@ export async function resolveSparseCoverage(bucket: R2Bucket, surface: ForecastS
         const actual = sparseRetainedBytes(result);
         if (actual > retained) throw new CoverageError('Sparse coverage exceeds serving byte budget');
         signal.throwIfAborted();
-        cache.set(cacheKey, result, actual, Date.now() + 3_600_000);
+        cache.set(cacheKey, result, actual, Date.now() + HOUR_MS);
         releaseLoad();
         state.bytes = 0;
         if (state.refs) { state.release = reserveAllocation(actual); state.bytes = actual; state.value = result; }
@@ -203,14 +204,14 @@ export async function resolveSparseCoverage(bucket: R2Bucket, surface: ForecastS
       const previous = state.release;
       state.release = () => { previous?.(); releaseExtra(); };
       state.bytes += actual;
-      cache.set(cacheKey, resolved!, sparseRetainedBytes(resolved!), Date.now() + 3_600_000);
+      cache.set(cacheKey, resolved!, sparseRetainedBytes(resolved!), Date.now() + HOUR_MS);
     } catch (error) { releaseExtra(); throw error; }
   };
   if (!scalarBindings.get(resolved)?.has(surface)) {
     const layouts = resolved.layouts as Map<number, ShardedSamplePackLayout>;
     const channelCounts = [...new Set(groups.map(group => group.channelCount))];
     for (const count of channelCounts) {
-      const blocks = mask.coverage.blockIds.length, blockBytes = 289 * count * 5;
+      const blocks = mask.coverage.blockIds.length, blockBytes = SAMPLE_BLOCK_CELLS_WITH_HALO * count * CELL_BYTES;
       const maximum = blocks * 8 + (Math.ceil(blocks * blockBytes / (SAMPLE_SHARD_TARGET_BYTES - blockBytes)) + 1) * 64;
       addLayout(layouts, count, maximum, count);
     }
@@ -259,7 +260,7 @@ async function loadSparseDescriptor(bucket: R2Bucket, surface: ForecastSurfaceV5
 }
 
 function assertPagedBinding(root: PagedSparseRoot, surface: ForecastSurfaceV5, descriptor: SparseCoverageDescriptor): void {
-  const blocks = (descriptor.files.sparse.bytes - 60) / PAGED_SPARSE_BLOCK_BYTES;
+  const blocks = (descriptor.files.sparse.bytes - SPARSE_HEADER_BYTES) / PAGED_SPARSE_BLOCK_BYTES;
   if (root.coverageHash !== surface.coverage.hash || root.gridHash !== descriptor.gridHash || root.gridHash !== surface.gridHash
     || root.sparseSha256 !== descriptor.files.sparse.sha256 || root.blockCount !== blocks || root.blockCount !== surface.samples.blockCount
     || root.totalStoredCells !== surface.samples.storedCells
@@ -319,21 +320,21 @@ async function loadPagedPointCoverage(bucket: R2Bucket, surface: ForecastSurface
       if (!first || first.ordinal !== 0 || !last || last.ordinal !== page.blockCount - 1) throw new CoverageError('Paged sparse page mismatch');
       const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       for (let i = 0; i < page.blockCount; i++) {
-        const origin = i * PAGED_SPARSE_BLOCK_BYTES;
+        const origin = i * PAGED_SPARSE_BLOCK_BYTES, outputStart = origin + SPARSE_INDEX_BYTES, haloStart = outputStart + SAMPLE_BLOCK_MASK_BYTES;
         records.push({
           id: view.getUint32(origin, true), prefix: view.getUint32(origin + 4, true),
-          output: bytes.subarray(origin + 8, origin + 40), halo: bytes.subarray(origin + 40, origin + 72)
+          output: bytes.subarray(outputStart, haloStart), halo: bytes.subarray(haloStart, origin + PAGED_SPARSE_BLOCK_BYTES)
         });
       }
     }
     const blockIds = Uint32Array.from(records, record => record.id);
-    const output = new Uint8Array(records.length * 32), halo = new Uint8Array(records.length * 32), offsets = new Uint32Array(records.length + 1);
+    const output = new Uint8Array(records.length * SAMPLE_BLOCK_MASK_BYTES), halo = new Uint8Array(records.length * SAMPLE_BLOCK_MASK_BYTES), offsets = new Uint32Array(records.length + 1);
     let active = 0;
     for (const [block, record] of records.entries()) {
       offsets[block] = active;
-      output.set(record.output, block * 32);
-      halo.set(record.halo, block * 32);
-      for (let i = 0; i < 32; i++) active += popcountByte(output[block * 32 + i]! | halo[block * 32 + i]!);
+      output.set(record.output, block * SAMPLE_BLOCK_MASK_BYTES);
+      halo.set(record.halo, block * SAMPLE_BLOCK_MASK_BYTES);
+      for (let i = 0; i < SAMPLE_BLOCK_MASK_BYTES; i++) active += popcountByte(output[block * SAMPLE_BLOCK_MASK_BYTES + i]! | halo[block * SAMPLE_BLOCK_MASK_BYTES + i]!);
     }
     offsets[records.length] = active;
     const coverage = createSparseCoverage({

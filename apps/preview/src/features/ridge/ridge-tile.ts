@@ -1,4 +1,5 @@
 /** Decodes the terrain manifest and response tiles for Ridge (apps/batch/src/ridge/README.md). */
+import { MERCATOR_WORLD_M } from '@av/contracts/geometry';
 import { LEE_MAX_M, leeMargin, TILE_PX } from './ridge-rules';
 import { RIDGE_BUILD, RIDGE_MAX_ZOOM } from './ridge-release';
 import type { RidgeWind } from './ridge-render';
@@ -6,7 +7,7 @@ import type { RidgeWind } from './ridge-render';
 export const RIDGE_SIZE = 512, RIDGE_ZOOM = 10;
 const N10 = 2 ** RIDGE_ZOOM, N11 = 2 ** RIDGE_MAX_ZOOM;
 /** Ground spacing of the stored response at the centre of a z10 tile row. */
-export const ridgeMetres = (row: number) => 40_075_016.686 / (N10 * RIDGE_SIZE * Math.cosh(Math.PI * (1 - 2 * (row + 0.5) / N10)));
+export const ridgeMetres = (row: number) => MERCATOR_WORLD_M / (N10 * RIDGE_SIZE * Math.cosh(Math.PI * (1 - 2 * (row + 0.5) / N10)));
 const HEADER_BYTES = 64, MAGIC = 0x47525641 /* 'AVRG' LE */, FORMAT = 2, SIDES = [512, 512, 128, 32] as const;
 const PLANE_BYTES = SIDES.reduce((n, side) => n + side * side, 0);
 

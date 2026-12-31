@@ -1,7 +1,8 @@
 import { layerIdSchema } from '@av/contracts';
 import { timestampSchema } from '@av/contracts/publication';
 import * as z from '@av/contracts/zod';
-import { ROUTES, type Route } from './routes';
+import { RESPONSES } from './responses';
+import { ROUTES } from './routes';
 
 /** The OpenAPI 3.1 document for `ROUTES`, built in Node by `scripts/generate-reference.ts`; the Worker serves the generated copy. */
 export function openApiDocument() {
@@ -30,21 +31,23 @@ export function openApiDocument() {
   };
   const responses = Object.fromEntries(Object.entries(descriptions).map(([code, description]) =>
     [code, { description, content: problemBody }]));
-  const operation = (route: Route) => {
+  const operation = (key: keyof typeof ROUTES) => {
+    const route = ROUTES[key], response = RESPONSES[key];
     const parameters = [
       ...Object.entries(route.params.shape).map(([name, schema]) => ({ in: 'path', name, required: true, schema: json(schema as z.ZodMiniType) })),
       ...Object.entries(route.query.shape).map(([name, schema]) => ({ in: 'query', name, required: !(schema as z.ZodMiniType).safeParse(undefined).success, schema: json(schema as z.ZodMiniType) }))
     ];
-    const { status, description, type, schema } = route.ok;
+    const { status, description, type, schema } = response.ok;
     return {
       ...(parameters.length ? { parameters } : {}),
       responses: {
         [status]: { description, ...(type && schema ? { content: { [type]: { schema: json(schema) } } } : {}) },
-        ...(route.etag ? { 304: { description: 'Not modified' } } : {}),
-        ...Object.fromEntries(route.problems.map(code => [code, { $ref: `#/components/responses/${code}` }]))
+        ...(response.etag ? { 304: { description: 'Not modified' } } : {}),
+        ...Object.fromEntries(response.problems.map(code => [code, { $ref: `#/components/responses/${code}` }]))
       }
     };
   };
-  const paths = Object.fromEntries(Object.values(ROUTES).map(route => [route.path.replace(/:(\w+)/g, '{$1}'), { get: operation(route) }]));
+  const keys = Object.keys(ROUTES) as (keyof typeof ROUTES)[];
+  const paths = Object.fromEntries(keys.map(key => [ROUTES[key].path.replace(/:(\w+)/g, '{$1}'), { get: operation(key) }]));
   return { openapi: '3.1.0', info: { title: 'AV Layers API', version: '1.0.0' }, paths, components: { schemas, responses } };
 }

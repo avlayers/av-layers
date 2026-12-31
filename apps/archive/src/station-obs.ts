@@ -1,3 +1,4 @@
+import { KPH_PER_MPS } from '@av/contracts/units';
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import { parseBoundedJson } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
@@ -9,7 +10,7 @@ import { compilePublicDomainRoster, isPublicDomainStationNetwork, type PublicDom
 import { putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const KT_TO_MPS = 0.514444;
-const KMH_TO_MPS = 1 / 3.6;
+const KMH_TO_MPS = 1 / KPH_PER_MPS;
 const DEFAULT_CONCURRENCY = 4;
 const MAX_CONCURRENCY = 16;
 const DEFAULT_TIMEOUT_MS = 15_000;

@@ -6,6 +6,7 @@ import {
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { cloudBaseM, compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { GLIDE_CLEARANCE_M } from '@av/soaring/glide';
 import { useComputed } from '@preact/signals';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PreviewCommands } from '../../app/preview-commands';
@@ -42,7 +43,10 @@ import {
   loadSnowglobeRidge, loadSnowglobeSatellite, loadSnowglobeTerrain, localToLatLon, lonScale, SNOWGLOBE_RADIUS_M,
   type SnowglobeLaunchPoi, type SnowglobeTerrain, type TileRequestSource
 } from './snowglobe-tiles';
+import { CLIMB_LABEL_MIN_MPS, GLIDE_START_MIN_AGL_M } from './snowglobe-thresholds';
 import './snowglobe.css';
+
+const GLIDE_RATIO_TOLERANCE = 0.05, WIND_DIRECTION_MIN_MPS = 0.2;
 
 type SnowglobeServices = Pick<Services, 'api' | 'mapSource'> & {
   readonly pointSeries?: PointSeriesController;
@@ -192,7 +196,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
       urlRatioSeedRef.current = undefined;
       prevGlideRatioRef.current = glideState.ratio;
       setGlideRatio(seeded);
-      if (Math.abs(glideState.ratio - seeded) > 0.05) glideState.setRatio?.(seeded);
+      if (Math.abs(glideState.ratio - seeded) > GLIDE_RATIO_TOLERANCE) glideState.setRatio?.(seeded);
     } else if (prevGlideRatioRef.current !== glideState.ratio) {
       prevGlideRatioRef.current = glideState.ratio;
       setGlideRatio(glideState.ratio);
@@ -622,7 +626,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   const hour = useMemo(() => assessedHourPresentation({ values: cardValues, units: intent.units, sectors: activeSite?.wind, sectorsEstimated: activeSite?.windEstimated }), [cardValues, intent.units, activeSite?.wind, activeSite?.windEstimated]);
   const activeSiteName = activeSite && 'name' in activeSite && activeSite.name ? activeSite.name : '';
   const fallbackWindSpd = localSpatial?.wU != null && localSpatial.wV !== null ? Math.hypot(localSpatial.wU, localSpatial.wV) : null;
-  const fallbackWindDir = fallbackWindSpd !== null && fallbackWindSpd > 0.2 ? ((Math.atan2(-localSpatial!.wU!, -localSpatial!.wV!) * 180) / Math.PI + 360) % 360 : null;
+  const fallbackWindDir = fallbackWindSpd !== null && fallbackWindSpd > WIND_DIRECTION_MIN_MPS ? ((Math.atan2(-localSpatial!.wU!, -localSpatial!.wV!) * 180) / Math.PI + 360) % 360 : null;
 
   const visibility = useMemo(() => {
     if (forecast.expired || outsideHere || seriesFailedHere || routeTpUnreached) return null;
@@ -662,8 +666,8 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   const windSw = useMemo(() => (windSpd === null && gustSpd === null ? null : fitInfo?.off ? HAZARD_SWATCH : gustSwatch(gustSpd ?? windSpd ?? 0, cardValues?.launchGustKmh, GUST_CROSS_KMH)), [windSpd, gustSpd, fitInfo?.off, cardValues?.launchGustKmh]);
 
   const liftLabel = formatMslAlt(liftMsl, intent.units), lclLabel = formatMslAlt(lclMsl, intent.units);
-  const climbSw = climbSwatch(climbMps), climbText = climbMps !== null && climbMps > 0.05 ? formatClimbRate(climbMps, intent.units) : null;
-  const canGlideFromTol = liftMsl !== null && groundM !== null && liftMsl > groundM + 80;
+  const climbSw = climbSwatch(climbMps), climbText = climbMps !== null && climbMps > CLIMB_LABEL_MIN_MPS ? formatClimbRate(climbMps, intent.units) : null;
+  const canGlideFromTol = liftMsl !== null && groundM !== null && liftMsl > groundM + GLIDE_START_MIN_AGL_M;
   const glideStartMsl = useMemo(() => {
     if (glideFromTol && canGlideFromTol && liftMsl !== null) return liftMsl;
     if (glideState?.startM != null) return glideState.startM;
@@ -718,7 +722,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
     );
     const canFallbackTo2D = Boolean(
       !glideFromTol && !forecast.expired && !evaluatedUnreachableInBasin && glideState && !glideState.pending &&
-      (!glideState.frameId || glideState.frameId === selectedFrameId) && Math.abs(glideState.ratio - glideRatio) < 0.05 &&
+      (!glideState.frameId || glideState.frameId === selectedFrameId) && Math.abs(glideState.ratio - glideRatio) < GLIDE_RATIO_TOLERANCE &&
       glideState.to && Math.abs(glideState.to.lat - glideTarget.lat) < 1e-5 && Math.abs(glideState.to.lon - glideTarget.lon) < 1e-5 &&
       (glideState.path.length >= 2 || Boolean(glideState.missing))
     );
@@ -742,7 +746,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   const valid2DGlideFallback = glideState && !glideState.pending && (!glideState.frameId || glideState.frameId === selectedFrameId) ? glideState : null;
   const activeGlide = showGlide && !forecast.expired && !routeTpUnreached ? (basinGlide ?? valid2DGlideFallback) : null;
   const arrivalReady = Boolean(activeGlide?.to && (activeGlide.arrivalM !== null || activeGlide.missing));
-  const arrivalLowThreshold = Math.max(50, activeGlide?.settings.minArrival ?? 0);
+  const arrivalLowThreshold = Math.max(GLIDE_CLEARANCE_M, activeGlide?.settings.minArrival ?? 0);
 
   useLayoutEffect(() => { if (lastAnchorsRef.current) syncAnchorDom(lastAnchorsRef.current); }, [liftLabel, lclLabel, ceilingIsBase, arrivalReady, intent.units, syncAnchorDom]);
 

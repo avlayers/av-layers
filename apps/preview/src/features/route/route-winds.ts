@@ -1,4 +1,5 @@
-import { FieldMapSource, sampleFieldMosaic, windFromComponents, type PinnedBuild } from '@av/client';
+import { SURFACE_WIND_AGL_M } from '@av/soaring/parameters';
+import { fineCellMetres, FieldMapSource, sampleFieldMosaic, windFromComponents, type PinnedBuild } from '@av/client';
 import { WindDataCache, WindDataSource, type WindReference } from '@av/client/wind';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { OVERVIEW_TERRAIN_FIELD, WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
@@ -70,7 +71,7 @@ export class RouteWinds {
           const ground = groundM(sample.atM);
           if (!Number.isFinite(ground)) continue;
           // Retained AGL levels follow overview terrain. MSL levels below the first rung use surface wind.
-          const datum = terrain?.at(sample.lat, sample.lon) ?? ground, floor = ground + 10;
+          const datum = terrain?.at(sample.lat, sample.lon) ?? ground, floor = ground + SURFACE_WIND_AGL_M;
           for (const heightM of heightsM) {
             if (heightM - ground < MIN_AGL_M) continue;
             const at = useMslModes ? bracket(Math.max(heightM, WIND_MSL_HEIGHTS[0]), WIND_MSL_HEIGHTS) : bracket(heightM - datum);
@@ -96,7 +97,7 @@ export class RouteWinds {
             if (useMslModes && a.status === 'no-lift' && b.status === 'valid') {
               if (!source.hasHeight('surface', 'agl')) await source.loadHeight('surface', signal, false, 'agl').catch(() => undefined);
               a = source.sample(sample.lat, sample.lon, 'surface', 'agl');
-              const floor = groundM(sample.atM) + 10;
+              const floor = groundM(sample.atM) + SURFACE_WIND_AGL_M;
               frac = surfaceFraction(heightM, floor, high);
             }
             if (a.status !== 'valid' || a.u === null || a.v === null || b.status !== 'valid' || b.u === null || b.v === null) continue;
@@ -119,7 +120,7 @@ export class RouteWinds {
     if (!native) return null;
     const fields = new FieldMapSource({ baseUrl: this.baseUrl, cache: this.cache, fetchImpl: this.lowPriority });
     try {
-      const cellM = native.kind === 'lambert-conformal' ? Math.abs(native.dxM) : Math.abs(native.dy) * 111_320;
+      const cellM = fineCellMetres(native);
       const mosaic = await fields.load({ build, frame, bounds, layer: OVERVIEW_TERRAIN_FIELD, metresPerPixel: Math.max(1, cellM * stride / 2), priority: 'background', signal }).catch(() => {
         signal.throwIfAborted();
         return 'unavailable' as const;

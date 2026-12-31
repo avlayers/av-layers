@@ -1,21 +1,19 @@
+import { HOUR_MS } from '@av/contracts/time';
 import type { PinnedBuild } from '../client-types.ts';
 import type { RouteSampleValues } from '../client-route.ts';
 import {
   clampGridCol, clampGridRow, ddaGridSegment, prepareGridGeometry, startVoronoiCell,
   type Grid, type GridGeometry
 } from '@av/contracts/geometry';
+import { PROJECTED_STEP_M } from '@av/contracts/route-limits';
 import { routePackSurface } from '@av/contracts/route-pack';
-import { STAR_RATING_PARAMETERS, type StarFactor } from '@av/soaring';
-import { cumulativeM, flightMs, frameIntervals, nearestFrame, pointAlong, type FrameInterval, type RouteFrame, type RouteSample, type SpeedSpan, type Turnpoint } from './model.ts';
+import type { StarFactor } from '@av/soaring';
+import { RAIN_HAZARD_MM_H } from '@av/soaring/parameters';
+import { cumulativeM, flightMs, frameIntervals, nearestFrame, pointAlong, SPAN_EPS_M, TIME_EPS_MS, type FrameInterval, type RouteFrame, type RouteSample, type SpeedSpan, type Turnpoint } from './model.ts';
 
 /** Per-departure unique `(nativeCell, frame)` cap: covers `MAX_ROUTE_M` (500 km) diagonally on a 1 km grid plus frame transitions. */
 export const MAX_HAZARD_CELLS = 1024;
-/** Leg subdivision length (m) so piecewise-linear grid DDA tracks projected curvature within a few metres. */
-const SUBSEG_M = 10_000;
 const EPS = 1e-9;
-/** 1 µs time tolerance (~4× 1 ULP at Unix epoch ms) for frame interval boundary comparisons. */
-const TIME_EPS_MS = 1e-3;
-const HOUR_MS = 3_600_000;
 
 /** One reached distance span `[startM, endM]` carrying an evaluated hazard or missing/unread hazard data. */
 export interface RouteHazardSpan {
@@ -320,7 +318,7 @@ export function traverseRouteHazardCells(
     const breaks = speedBreaksIn(options.speedSpans, legStart, legEnd);
     for (let b = 0; b + 1 < breaks.length; b++) {
       const pieceStart = breaks[b]!, pieceEnd = breaks[b + 1]!;
-      const subCount = Math.max(1, Math.ceil((pieceEnd - pieceStart) / SUBSEG_M));
+      const subCount = Math.max(1, Math.ceil((pieceEnd - pieceStart) / PROJECTED_STEP_M));
       for (let s = 0; s < subCount; s++) {
         const aM = pieceStart + (pieceEnd - pieceStart) * (s / subCount);
         const bM = s === subCount - 1 ? pieceEnd : pieceStart + (pieceEnd - pieceStart) * ((s + 1) / subCount);
@@ -441,7 +439,7 @@ export function collectHazardSpans(
     const startFrame = traversal.samples[sampleIndex]?.frame ?? null;
     const prevIdx = lastByHazard.get(hazard);
     const prev = prevIdx !== undefined ? out[prevIdx] : undefined;
-    if (prev && startM <= prev.endM + 1e-6 && endM >= prev.startM - 1e-6) {
+    if (prev && startM <= prev.endM + SPAN_EPS_M && endM >= prev.startM - SPAN_EPS_M) {
       out[prevIdx!] = { startM: Math.min(prev.startM, startM), endM: Math.max(prev.endM, endM), hazard, startFrame: startM < prev.startM ? startFrame : prev.startFrame ?? null };
     } else {
       lastByHazard.set(hazard, out.length);
@@ -457,7 +455,7 @@ export function collectHazardSpans(
     }
     const hazard = supportedHazard(value, traversal, support);
     if (hazard) push(span.startM, span.endM, hazard, span.sampleIndex);
-    else if (support === 'trailing' && traversal.precipTrailing && value.precipMmHr !== null && value.precipMmHr >= STAR_RATING_PARAMETERS.rainHazardMmPerHour) {
+    else if (support === 'trailing' && traversal.precipTrailing && value.precipMmHr !== null && value.precipMmHr >= RAIN_HAZARD_MM_H) {
       push(span.startM, span.endM, 'rain', span.sampleIndex);
       emit?.('hazards', 'rain', traversal.samples[span.sampleIndex]?.frame ?? null, span.startM, span.endM);
     }
@@ -507,8 +505,8 @@ export function applyHazardSpans(
     best.add(value.hazard, sample.atM);
     for (const span of hazardSpans) {
       const overlaps = span.endM > span.startM
-        ? span.endM > colStart + 1e-6 && span.startM < colEnd - 1e-6
-        : span.startM >= colStart - 1e-6 && span.startM <= colEnd + 1e-6;
+        ? span.endM > colStart + SPAN_EPS_M && span.startM < colEnd - SPAN_EPS_M
+        : span.startM >= colStart - SPAN_EPS_M && span.startM <= colEnd + SPAN_EPS_M;
       if (overlaps) best.add(span.hazard, span.startM);
     }
     return best.hazard === value.hazard ? value : { ...value, hazard: best.hazard };

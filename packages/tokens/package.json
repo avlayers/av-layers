@@ -12,5 +12,8 @@
     "./fai": "./src/fai.ts",
     "./icons": "./src/icons.ts",
     "./tokens.css": "./tokens.css"
+  },
+  "dependencies": {
+    "@av/contracts": "workspace:*"
   }
 }

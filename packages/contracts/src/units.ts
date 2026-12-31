@@ -1,13 +1,15 @@
-import { KNOTS_PER_MPS, LENSCHOW_F_MAX, LENSCHOW_PEAK_ZETA, lenschowNormalizedUpdraft, SINK_RATE_MPS, usableLiftDepthM } from '@av/soaring/velocity';
+import { KPH_PER_MPS, METRES_PER_FOOT, KNOTS_PER_MPS, LENSCHOW_F_MAX, LENSCHOW_PEAK_ZETA, lenschowNormalizedUpdraft, SINK_RATE_MPS, usableLiftDepthM } from '@av/soaring/velocity';
+import { CLIMB_THRESHOLDS, MM_PER_INCH, MPH_PER_MPS } from './display-scales.js';
 import { CLOUD_SUPPORT_MASK } from './layers.js';
 
-export { KNOTS_PER_MPS };
-export const METRES_PER_FOOT = 0.3048;
-export const METRES_PER_MILE = 1609.344;
-export const KPH_PER_MPS = 3.6;
-export const MPH_PER_MPS = 3600 / METRES_PER_MILE;
-export const DISPLAY_KNOTS_PER_MPS = 1.9438444924;
-export const MM_PER_INCH = 25.4;
+export { KNOTS_PER_MPS, KPH_PER_MPS, METRES_PER_FOOT };
+export * from './display-scales.js';
+
+const CLEARANCE_STEP_M = { imperial: 100 * METRES_PER_FOOT, metric: 50 } as const;
+const STEP_EPSILON = 1e-9;
+export const WIND_ROUNDING_EPSILON = 1e-6;
+const BARB_STEP_KT = 5;
+const GUST_MARGIN_KT = { belowYellow: 5, yellowAndAbove: 4 } as const;
 
 export type UnitSystem = 'metric' | 'imperial';
 export type ClimbUnit = 'm/s' | 'ft/min';
@@ -59,9 +61,9 @@ export function formatPrecipitation(mm: number, units: DisplayUnits): string {
  * A ceiling under the ground stays negative.
  */
 export function shownClearanceM(clearanceM: number, units: DisplayUnits): number {
-  const step = baseUnitSystem(units) === 'imperial' ? 100 * METRES_PER_FOOT : 50;
+  const step = CLEARANCE_STEP_M[baseUnitSystem(units)];
   // The nudge keeps an exact multiple of the step (304.8 m is 1,000 ft) on its own figure.
-  return Math.floor(clearanceM / step + 1e-9) * step;
+  return Math.floor(clearanceM / step + STEP_EPSILON) * step;
 }
 
 export function windSpeedUnitLabel(units: DisplayUnits): WindSpeedUnit {
@@ -77,12 +79,12 @@ export function displayedWindSpeed(speedMps: number, units: DisplayUnits): numbe
 /** A gust rounds up, so it never reads below the gust that judged it. */
 export function displayedGustSpeed(speedMps: number, units: DisplayUnits): number | null {
   const speed = displaySpeed(speedMps, units);
-  return Number.isFinite(speed) && speed >= 0 ? Math.max(0, Math.ceil(speed - 1e-6)) : null;
+  return Number.isFinite(speed) && speed >= 0 ? Math.max(0, Math.ceil(speed - WIND_ROUNDING_EPSILON)) : null;
 }
 
 /** WMO/ICAO wind barbs quantize true knots to the nearest 5 kt, with calm below 2.5 kt. */
 export function quantizedBarbSpeed(speedKt: number): number {
-  return Number.isFinite(speedKt) && speedKt >= WIND_SPEED_KNOT_THRESHOLDS.calmKt ? Math.round(speedKt / 5) * 5 : 0;
+  return Number.isFinite(speedKt) && speedKt >= WIND_SPEED_KNOT_THRESHOLDS.calmKt ? Math.round(speedKt / BARB_STEP_KT) * BARB_STEP_KT : 0;
 }
 
 const COMPASS_16 = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'] as const;
@@ -100,7 +102,7 @@ export type ParagliderWindLevel = 'missing' | 'calm' | 'ok' | 'moderate' | 'caut
  * the map reticle, so each barb glyph maps to one colour at every height.
  */
 export const WIND_SPEED_KNOT_THRESHOLDS = {
-  calmKt: 2.5,
+  calmKt: BARB_STEP_KT / 2,
   greenMaxKt: 12.5,
   whiteMaxKt: 17.5,
   yellowMaxKt: 27.5,
@@ -110,7 +112,7 @@ export const WIND_SPEED_KNOT_THRESHOLDS = {
 /** A 10 m gust that stands out from the wind it rides on: 4 kt over it from yellow-tier gusts up, 5 kt below. */
 export function gustStandsOut(windKt: number | null, gustKt: number | null): boolean {
   if (windKt === null || gustKt === null || !Number.isFinite(windKt) || !Number.isFinite(gustKt)) return false;
-  return gustKt - windKt >= (gustKt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt ? 4 : 5);
+  return gustKt - windKt >= (gustKt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt ? GUST_MARGIN_KT.yellowAndAbove : GUST_MARGIN_KT.belowYellow);
 }
 
 /** Wind-barb speed colour (knots to hex): green to 10 kt, white 15 kt, yellow 20–25 kt, coral 30–45 kt, magenta pennant. */
@@ -138,14 +140,14 @@ export function classifyParagliderWind(speedMps: number | null): ParagliderWindL
  * The Windgram's 6-band net-climb scale (modelled updraft minus `SINK_RATE_MPS` glider sink), in m/s:
  * 0.75 / 1.5 / 2.5 / 3.5 / 4.5 m/s ≈ 150 / 295 / 490 / 690 / 885 ft/min.
  */
-export const CLIMB_BANDS = [
-  { className: 'wg-climb-marginal', minMps: 0, maxMps: 0.75, color: '#3b82c4', label: 'Zero-sink' },
-  { className: 'wg-climb-light', minMps: 0.75, maxMps: 1.5, color: '#3ec483', label: 'Light' },
-  { className: 'wg-climb-moderate', minMps: 1.5, maxMps: 2.5, color: '#f2c12e', label: 'Moderate' },
-  { className: 'wg-climb-good', minMps: 2.5, maxMps: 3.5, color: '#f58220', label: 'Good' },
-  { className: 'wg-climb-strong', minMps: 3.5, maxMps: 4.5, color: '#e5484d', label: 'Strong Thermal' },
-  { className: 'wg-climb-booming', minMps: 4.5, maxMps: Infinity, color: '#b91c5c', label: 'Booming' },
-] as const;
+export const CLIMB_BANDS = /* @__PURE__ */ (() => [
+  { className: 'wg-climb-marginal', minMps: 0, maxMps: CLIMB_THRESHOLDS.light, color: '#3b82c4', label: 'Zero-sink' },
+  { className: 'wg-climb-light', minMps: CLIMB_THRESHOLDS.light, maxMps: CLIMB_THRESHOLDS.moderate, color: '#3ec483', label: 'Light' },
+  { className: 'wg-climb-moderate', minMps: CLIMB_THRESHOLDS.moderate, maxMps: CLIMB_THRESHOLDS.good, color: '#f2c12e', label: 'Moderate' },
+  { className: 'wg-climb-good', minMps: CLIMB_THRESHOLDS.good, maxMps: CLIMB_THRESHOLDS.strong, color: '#f58220', label: 'Good' },
+  { className: 'wg-climb-strong', minMps: CLIMB_THRESHOLDS.strong, maxMps: CLIMB_THRESHOLDS.booming, color: '#e5484d', label: 'Strong Thermal' },
+  { className: 'wg-climb-booming', minMps: CLIMB_THRESHOLDS.booming, maxMps: Infinity, color: '#b91c5c', label: 'Booming' },
+] as const)();
 
 /**
  * Peak net climb from a convective velocity w*, in m/s: the Windgram's peak updraft (w*·`LENSCHOW_F_MAX`) less

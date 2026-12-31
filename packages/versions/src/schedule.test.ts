@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { encodeSchedule, readSchedule } from './schedule.ts';
+import { encodeSchedule, readSchedule, scheduleKmh } from './schedule.ts';
+
+it('keeps half-step speed rounding stable in shared links', () => {
+  expect(scheduleKmh(10.0125)).toBe(36.04);
+});
 
 const POLARS = ['pg-club', 'pg-sport', 'pg-comp', 'hang-glider'] as const;
 const LIVE_BUILD = '20260814T060000Z-12345678-1234-4123-8123-123456789abc';

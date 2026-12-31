@@ -1,6 +1,9 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { bearingDeg, distanceM, lonNear } from '@av/contracts/geometry';
+import { MAX_ROUTE_M, MAX_TURNPOINTS } from '@av/contracts/route-limits';
 
-export { bearingDeg };
+export { bearingDeg, MAX_ROUTE_M, MAX_TURNPOINTS };
+export { DEFAULT_SPEED_KMH, MAX_SPEED_KMH, MIN_SPEED_KMH } from '@av/contracts/route-limits';
 
 /** A turnpoint; `name` and `launchAltM` (m MSL) are carried when the point is an explicitly selected launch. */
 export interface Turnpoint {
@@ -13,9 +16,9 @@ export interface Turnpoint {
 export const TASK_FORMATS = ['xctsk', 'cup', 'gpx', 'kml'] as const;
 export type TaskFormat = typeof TASK_FORMATS[number];
 
-export const MAX_TURNPOINTS = 30;
-export const MAX_ROUTE_M = 500_000;
-export const DEFAULT_SPEED_KMH = 20;
+/** 1 µs spans about four ULPs at Unix epoch milliseconds. */
+export const TIME_EPS_MS = 1e-3;
+export const SPAN_EPS_M = 1e-6;
 
 /** How the route speed is interpreted: still-air average (wind triangle applied) or achieved ground average. */
 export type SpeedMode = 'air' | 'ground';
@@ -244,7 +247,6 @@ export const answers = (read: RouteRequest, shown: RouteRequest): boolean =>
   && (read.launchDwellMs ?? 0) === (shown.launchDwellMs ?? 0)
   && read.buildId === shown.buildId;
 
-const HOUR_MS = 3_600_000;
 
 /** One forecast frame's contiguous support interval `[startMs, endMs]` under `nearestFrame`. */
 export interface FrameInterval {

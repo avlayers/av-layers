@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
 import type { projectClientManifest } from '@av/contracts/manifest-client';
 import { legacyRoutePackUrls, routePackPath } from '@av/contracts/paths';
@@ -20,7 +21,7 @@ const OVERNIGHT_STUB_FRAMES = 9;
 /** Steps a box side and a grid cell of route are sampled at to find the grid blocks under them. */
 const BOX_STEPS = 8, LINE_STEPS_PER_CELL = 2;
 /** Frames this long past still draw: the timeline opens on the current hour. */
-export const PAST_FRAME_MS = 3_600_000;
+export const PAST_FRAME_MS = HOUR_MS;
 /** Upper bound on wire header bytes (`AVRP` + length + JSON header + pad, including up to 1,024 native cell indices). */
 const ROUTE_PACK_HEADER_MAX = 16 * 1024;
 

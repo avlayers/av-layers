@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@av/contracts/time';
 import type { ComponentChildren } from 'preact';
 import { baseUnitSystem, checkedHour, formatAltitude, formatNumber, LOW_WIND_DEPTH_M, timeZoneOffsetMinutesAt, type DisplayUnits, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues } from '@av/client';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, formatPrecipitation, METRES_PER_FOOT, windSpeedUnitLabel } from '@av/contracts/units';
@@ -14,15 +15,18 @@ import { cautionItems, hazardItems } from './hazard-items';
 import type { PointHour } from './point-session';
 import { gustSwatch, HAZARD_SWATCH, type Swatch } from './tier-colours';
 
+// Point hazard detail starts at half a tenth of a mm/h (#650), below the rain symbol threshold.
+const PRECIP_CUE_MIN_MM_H = 0.05;
+
 const COMPASS_WORDS: Record<string, string> = { N: 'north', E: 'east', S: 'south', W: 'west' };
 
 /** The card's hour, "15:00", on the site's clock. */
 export function cardHour(validMs: number, timeZone: string): string {
-  return new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).toISOString().slice(11, 16);
+  return new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * MINUTE_MS).toISOString().slice(11, 16);
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-export const cardWeekday = (validMs: number, timeZone: string): string => WEEKDAYS[new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).getUTCDay()]!;
+export const cardWeekday = (validMs: number, timeZone: string): string => WEEKDAYS[new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * MINUTE_MS).getUTCDay()]!;
 
 const speed = (mps: number | null, units: DisplayUnits): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
 const gustSpeed = (mps: number, units: DisplayUnits): string => String(displayedGustSpeed(mps, units) ?? '–');
@@ -150,7 +154,7 @@ export function hazardCue(stars: PointCardStars, values: PointCardValues | null,
     details.push(`Gusts ${gustSpeed(values.gustMps, units)} ${unit}${w == null ? '' : w === 0 ? ' (instant)' : ` (${+w.toFixed(1)} h max)`}`);
   }
   const mm = stars.rain.state === 'value' ? stars.rain.mmPerHour : 0;
-  if (mm >= 0.05 && (has('rain') || has('showers') || stars.advisories.includes('wet'))) {
+  if (mm >= PRECIP_CUE_MIN_MM_H && (has('rain') || has('showers') || stars.advisories.includes('wet'))) {
     details.push(precipCueText(mm, values?.precipWindowH, values?.precipOutlook, units));
   }
   if (stars.missing.length) details.push(`Missing: ${stars.missing.map(c => MISSING_LABEL[c] ?? c.replace('-', ' ')).join(', ')}`);

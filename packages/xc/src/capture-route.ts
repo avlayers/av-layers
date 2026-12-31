@@ -4,13 +4,10 @@ import {
   STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, WIND_LIFT_MODE, type TileMask, type WindFrame
 } from '@av/contracts/wind-data';
 import {
-  ROUTE_FIELDS, WIND_500M_AGL_MODE, writeRouteCell,
+  CAPE, GUST, INTERIOR, LCL_FLAGS, LCL_MIN, LCL_SUPPORT, LCL_TIER, MISSING, NATIVE, PRECIP,
+  ROUTE_FIELDS, SCALAR_BYTES, SCALARS, STAR, STAR_NO_LIFT, TERRAIN, WIND_500M_AGL_MODE, WSTAR, writeRouteCell,
   type FootprintSample, type Lift, type RouteField, type Wind
 } from './route-inputs.ts';
-
-const MISSING = 4;
-const TERRAIN = 9, SCALARS = 12;
-const WSTAR = 17, PRECIP = 26, CAPE = 30, NATIVE = 34, INTERIOR = 52;
 
 interface CaptureFieldLevel {
   readonly scale: number;
@@ -53,7 +50,7 @@ function routeTerrain(cellBytes: number, ground: Float32Array, crest: Float32Arr
 }
 
 function writeNativeScalar(view: DataView, cell: number, field: number, code: number) {
-  writeScalar(view, cell * ROUTE_CELL_BYTES + SCALARS + field * 3, code);
+  writeScalar(view, cell * ROUTE_CELL_BYTES + SCALARS + field * SCALAR_BYTES, code);
 }
 
 function writeExtreme(view: DataView, at: number, layer: RouteField, sample: FootprintSample, value = sample.max) {
@@ -75,15 +72,15 @@ function writeHazards(view: DataView, cell: number, native: boolean, lcl: Footpr
   const at = cell * ROUTE_POOLED_BYTES + (native ? NATIVE : INTERIOR);
   if (native) {
     view.setFloat64(at, lcl.val ?? NaN, true);
-    writeExtreme(view, at + 8, 'surface-lcl-msl', lcl, lcl.min);
-    view.setUint8(at + 11, lcl.cFl);
-    view.setUint8(at + 12, lcl.orFl);
-    view.setUint8(at + 13, lcl.tier);
+    writeExtreme(view, at + LCL_MIN, 'surface-lcl-msl', lcl, lcl.min);
+    view.setUint8(at + LCL_FLAGS, lcl.cFl);
+    view.setUint8(at + LCL_SUPPORT, lcl.orFl);
+    view.setUint8(at + LCL_TIER, lcl.tier);
   } else {
     view.setFloat32(at, lcl.minClr ?? NaN, true);
   }
-  view.setUint8(at + 14, star.st | star.haz15 << STAR_HAZARD_SHIFT | (star.orFl & STAR_HAZARD_MISSING) | (star.noLift ? 128 : 0));
-  writeExtreme(view, at + 15, 'wind-gust-10m', gust);
+  view.setUint8(at + STAR, star.st | star.haz15 << STAR_HAZARD_SHIFT | (star.orFl & STAR_HAZARD_MISSING) | (star.noLift ? STAR_NO_LIFT : 0));
+  writeExtreme(view, at + GUST, 'wind-gust-10m', gust);
 }
 
 /**

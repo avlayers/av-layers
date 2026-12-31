@@ -1,6 +1,7 @@
+import { DAY_MS, MINUTE_MS } from '@av/contracts/time';
 import { resolvedWindUnit, shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type DisplayUnits, type PinnedBuild, type WindSpeedUnit } from '@av/client';
 import type { XcPolarId, XcRouteMode } from '@av/contracts/layers';
-import { METRES_PER_MILE } from '@av/contracts/units';
+import { KPH_PER_MPS, METRES_PER_MILE } from '@av/contracts/units';
 import type { RouteEstimateResponse, XcWindowMode } from '@av/contracts/xc-route';
 import type { WindgramTheme } from '@av/windgram';
 import type { ComponentChildren } from 'preact';
@@ -160,7 +161,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 /** Short local date (`Apr 3`) on the clock of `timeZone`. */
 function shortDate(ms: number, timeZone: string): string {
-  const clock = new Date(ms + timeZoneOffsetMinutesAt(ms, timeZone) * 60_000);
+  const clock = new Date(ms + timeZoneOffsetMinutesAt(ms, timeZone) * MINUTE_MS);
   return `${MONTHS[clock.getUTCMonth()]} ${clock.getUTCDate()}`;
 }
 
@@ -265,7 +266,7 @@ export function RouteStrip(props: StripProps) {
     points: props.points,
     cumulative: fresh?.cumulative,
     startMs: fresh?.startMs,
-    speedMps: fresh?.speedMps ?? props.speedKmh / 3.6,
+    speedMps: fresh?.speedMps ?? props.speedKmh / KPH_PER_MPS,
     legSpeedMps: fresh?.legSpeedMps,
     speedSpans: fresh?.speedSpans,
     blockedAtM: fresh?.blockedAtM ?? null,
@@ -763,7 +764,7 @@ const closed = (points: readonly Turnpoint[]) => points.length > 2 && points[0]!
 function savedWhen(ms: number | null): string {
   if (ms === null) return '';
   const at = new Date(ms), now = new Date();
-  return at.toDateString() === now.toDateString() ? at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : now.getTime() - ms < 6 * 86_400_000 ? WEEKDAYS[at.getDay()]! : at.toLocaleDateString([], { day: 'numeric', month: 'short' });
+  return at.toDateString() === now.toDateString() ? at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : now.getTime() - ms < 6 * DAY_MS ? WEEKDAYS[at.getDay()]! : at.toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
 
 /** Routes closed lately: the launch it starts on, its length and turnpoints, and when; a tap brings it back. */

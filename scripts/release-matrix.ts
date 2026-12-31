@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { pathToFileURL } from 'node:url';
 import { getProduct } from '@av/contracts/models';
 import { LEGACY_STARS, manifestV5Schema, RETENTION_DAYS, type ManifestV5, type ProductDefinition } from '@av/contracts';
@@ -46,7 +47,7 @@ export function classify(manifest: ManifestV5, product: ProductDefinition | unde
   if (!variant) throw new Error(`${manifest.model} ${manifest.buildId}: descriptors match no variant this checkout reads; run from the deployed revision or later`);
   const lastHour = Math.max(...manifest.frames.map(frame => Date.parse(frame.validTime)));
   return {
-    model: manifest.model, buildId: manifest.buildId, expiresAt: manifest.expiresAt, packsUntil: new Date(lastHour + 3_600_000).toISOString(), writer: manifest.recipe.sourceRevision.slice(0, 8),
+    model: manifest.model, buildId: manifest.buildId, expiresAt: manifest.expiresAt, packsUntil: new Date(lastHour + HOUR_MS).toISOString(), writer: manifest.recipe.sourceRevision.slice(0, 8),
     legacyClearance: variant.legacyClearance, legacyCloudSupport: variant.legacyCloudSupport, ...variant.legacyStormLevel && { legacyStormLevel: variant.legacyStormLevel }, ...variant.star && { star: variant.star },
     stormLevel: manifest.surfaces.some(surface => surface.layers.includes('storm-level'))
   };

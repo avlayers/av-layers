@@ -11,10 +11,12 @@ export function between(positions: readonly number[], values: readonly number[],
 /** Between the four corners of a square: a and b above, c and d below; `right` and `down` from 0 to 1. */
 export const mix4 = (a: number, b: number, c: number, d: number, right: number, down: number): number =>
   mix(mix(a, b, right), mix(c, d, right), down);
+/** Keep bilinear samples 0.001 cell inside the last row and column. */
+const EDGE_INSET = 1.001;
 /** Interpolates a grid of `columns` by `rows` samples at whole numbers. Outside of it the values at its edge continue. */
 export function bilinear(values: ArrayLike<number>, columns: number, rows: number, x: number, y: number): number {
-  const u = clamp(x, 0, columns - 1.001);
-  const v = clamp(y, 0, rows - 1.001);
+  const u = clamp(x, 0, columns - EDGE_INSET);
+  const v = clamp(y, 0, rows - EDGE_INSET);
   const [i, j] = [Math.floor(u), Math.floor(v)];
   const k = j * columns + i;
   return mix4(values[k]!, values[k + 1]!, values[k + columns]!, values[k + columns + 1]!, u - i, v - j);
@@ -45,15 +47,12 @@ export const f = (v: number): string => {
   return Object.is(r, -0) ? '0' : String(r);
 };
 /** Km/h in 1 m/s, and metres in a foot. */
-export const KMH = 3.6;
-export const FOOT = 0.3048;
-export const MINUTE_MS = 60_000;
-export const HOUR_MS = 60 * MINUTE_MS;
-export const DAY_MS = 24 * HOUR_MS;
+export { KPH_PER_MPS as KMH, METRES_PER_FOOT as FOOT } from '@av/soaring/velocity';
+export { MINUTE_MS, HOUR_MS, DAY_MS } from '@av/contracts/time';
 /** Smallest angle between two directions, degrees. */
 export const angleBetween = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180);
 /** The nearest of eight directions: 0 north, 2 east, 4 south, 6 west. */
-export const octant = (degrees: number): number => Math.round((((degrees % 360) + 360) % 360) / 45) % 8;
+export { octant } from '@av/contracts/weather';
 /** Radians in a degree. */
 export const RAD = Math.PI / 180;
 /** Direction of a vector, degrees clockwise from north. */

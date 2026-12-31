@@ -75,14 +75,15 @@ export function neighbourhood(grid: Grid, activeIndices: Uint32Array): Neighbour
 
 /** Kernel half-width cap in cells: 2 sigma of the wind-convergence filter on 1 km grids, and high-latitude rows of latitude-longitude grids. */
 const MAX_RADIUS = 12;
+const STEPS_PER_SIGMA = 256;
 interface Kernel { readonly taps: Float32Array; readonly radius: number }
 const KERNELS: Kernel[] = [], kernelIds = new Map<number, number>();
 /** Id of the Gaussian with taps `step` sigmas apart (quantized to 1/256), truncated at `filterTruncationSigmas` and `MAX_RADIUS`. */
 function kernelId(step: number): number {
-  const key = Math.max(1, Math.round(step * 256)), cached = kernelIds.get(key);
+  const key = Math.max(1, Math.round(step * STEPS_PER_SIGMA)), cached = kernelIds.get(key);
   if (cached !== undefined) return cached;
-  const radius = Math.min(MAX_RADIUS, Math.ceil(P.filterTruncationSigmas * 256 / key)), taps = new Float32Array(2 * radius + 1);
-  for (let k = -radius; k <= radius; k++) taps[k + radius] = Math.exp(-((k * key / 256) ** 2) / 2);
+  const radius = Math.min(MAX_RADIUS, Math.ceil(P.filterTruncationSigmas * STEPS_PER_SIGMA / key)), taps = new Float32Array(2 * radius + 1);
+  for (let k = -radius; k <= radius; k++) taps[k + radius] = Math.exp(-((k * key / STEPS_PER_SIGMA) ** 2) / 2);
   KERNELS.push({ taps, radius });
   kernelIds.set(key, KERNELS.length - 1);
   return KERNELS.length - 1;

@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { DEFAULT_MODEL, getProduct, mapFrameCount } from '@av/contracts/models';
@@ -9,8 +10,8 @@ import { monitoringEnvironment, selectWorkflowModels } from './workflow-models.j
 function forecastFindings(manifest: ManifestV5, now: number): string[] {
   const findings: string[] = [], product = getProduct(manifest.model);
   if (!product) return ['unknown-product: latest forecast model is not registered'];
-  const cycleAgeHours = (now - Date.parse(manifest.cycle)) / 3600000;
-  const horizonHours = (Math.max(...renderedFrames(manifest).map(f => Date.parse(f.validTime))) - now) / 3600000;
+  const cycleAgeHours = (now - Date.parse(manifest.cycle)) / HOUR_MS;
+  const horizonHours = (Math.max(...renderedFrames(manifest).map(f => Date.parse(f.validTime))) - now) / HOUR_MS;
   if (cycleAgeHours > product.monitoring.maxCycleAgeHours) findings.push('upstream-lag: source cycle exceeds the admitted age');
   const daylightFiltered = product.capabilities.daylightFrames === 'regional-daylight';
   // Publication validates the selected frames; omitted night hours preserve source coverage.

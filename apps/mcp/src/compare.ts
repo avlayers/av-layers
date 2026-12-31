@@ -1,3 +1,5 @@
+import { HOUR_MS as HOUR } from '@av/contracts/time';
+import { KPH_PER_MPS } from '@av/contracts/units';
 import pMap from 'p-map';
 import { ApiError, buildGustHazardKmh, comparableRuns, compensatedGustKmh, eligibleRun, isFineModel, isGoneRun, lateRun, localMs, modelCore, nextDay, previousRun, siteDay, type PinnedBuild, type PointFrame } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
@@ -6,7 +8,7 @@ import { getProduct, MODEL_IDS } from '@av/contracts/models';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { windFromComponents } from '@av/soaring';
 import { agreement, trend, type CompareHour, type CompareModel, type TrendRun } from './compare-verdict.ts';
-import { autoPicker, basis, covers, today, weekday, type Api, type Options, type Place } from './runs.ts';
+import { LATE_DAY, autoPicker, basis, covers, today, weekday, type Api, type Options, type Place } from './runs.ts';
 import { daylightHourOpen, judgeHour, localTime, lowVisibility, MELLOW, minVisibility, NOT_ASSESSED, remainingDaylightHours, round, rulesOf, windHeightUncertain, type Rules } from './hours.ts';
 import { launchByDeadline, launchAt, launchName, siteAt, type LaunchAt } from './launches.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
@@ -22,7 +24,7 @@ interface CompareRequest extends Place {
   readonly since_run?: string;
 }
 
-const HOUR = 3_600_000, CHAIN_GAP_MS = 6 * HOUR, KEPT_MS = 48 * HOUR, READ_MS = 20_000;
+const CHAIN_GAP_MS = 6 * HOUR, KEPT_MS = 48 * HOUR, READ_MS = 20_000;
 /** Requests one call may make, a ceiling under the 200 cap: measured live 37 for one Swiss day and 48 for three Virginia days, trends included. */
 const CEILING = 120, AT_ONCE = 4;
 /** Trends read for at most this many reference models in one call. */
@@ -176,8 +178,8 @@ export async function compareForecast(api: Api, request: CompareRequest, options
       ms, local: hour.local_time ?? '', daylight, window: !daylight || kept.some(reason => reason.kind !== 'unchecked') ? false : kept.length ? null : true,
       hazards: [...hour.hazards.filter(id => !WIND_HAZARDS.has(id)), ...hour.advisories.filter(id => id === 'storm-risk')], windHazards: [...new Set(wind)],
       stars: hour.stars, visibilityM: judged.visibilityM, gustKmh: gust, gustRawKmh: raw, gustLimitKmh: buildGustHazardKmh(build),
-      wind10m: hour.wind_10m.mps === null || hour.wind_10m.from_deg === null ? null : { kmh: hour.wind_10m.mps * 3.6, fromDeg: hour.wind_10m.from_deg },
-      windBl: bl && bl.speedMps !== null && bl.directionDeg !== null ? { kmh: bl.speedMps * 3.6, fromDeg: bl.directionDeg } : null,
+      wind10m: hour.wind_10m.mps === null || hour.wind_10m.from_deg === null ? null : { kmh: hour.wind_10m.mps * KPH_PER_MPS, fromDeg: hour.wind_10m.from_deg },
+      windBl: bl && bl.speedMps !== null && bl.directionDeg !== null ? { kmh: bl.speedMps * KPH_PER_MPS, fromDeg: bl.directionDeg } : null,
       liftTopMslM: hour.lift_top_msl_m, noLift: !!hour.no_lift, out: kept[0]?.id ?? null
     };
   };
@@ -250,7 +252,7 @@ export async function compareForecast(api: Api, request: CompareRequest, options
     const over = !daylightHours.length;
     const readHours = compared.flatMap(row => [...row.hours.keys()]).filter(ms => ms >= light.start && ms <= lookaheadEnd);
     const hours = over ? [] : [...new Set([...daylightHours, ...readHours])].sort((a, b) => a - b);
-    const coverTo = Math.min(localMs(date, 18 * 60, timeZone), light.sun?.sunset ?? Infinity);
+    const coverTo = Math.min(localMs(date, LATE_DAY, timeZone), light.sun?.sunset ?? Infinity);
     const label = (ms: number) => localTime(ms, timeZone) ?? new Date(ms).toISOString().slice(11, 16);
     const voted = agreement({ hours, daylightHours, coverTo, reference: refModel, models: voters, soaring: rules.goal === 'soaring', heightUnknown: !heightKnown && !fine, over, label });
     const cover = daylightHours.filter(ms => ms <= coverTo), chain = trends.get(refModel);

@@ -1,6 +1,6 @@
 import type { LiftLayer, LiftMosaic } from '@av/client';
 import { LAYERS, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { CLOUD_CUMULUS, LIFT_VALUE_OFFSET, STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
+import { CLOUD_CUMULUS, LIFT_VALUE_OFFSET, STAR_HAZARD_MAX, STAR_HAZARD_SHIFT, STAR_NO_LIFT_SHARE } from '@av/contracts/wind-data';
 import { layerRecord } from '../../layers/registry';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { sampleCloud, type CloudPlanes, type CloudSample } from './cloud-base-prep';
@@ -47,8 +47,12 @@ export interface NumericPicture {
   readonly cloud?: CloudPlanes;
 }
 
-/** A texel's hazard line alpha as a fraction of the hatch's own: none without a share, else at least half, full from half. */
-const texelLines = (flag: number): number => { const share = ((flag >> STAR_HAZARD_SHIFT) & 15) / 15; return share > 0 ? Math.max(0.5, Math.min(1, share / 0.5)) : 0; };
+/** Any hazard gets at least half ink. Reach full ink at the no-lift cut. */
+export const MIN_HATCH_INK = 0.5;
+const texelLines = (flag: number): number => {
+  const share = ((flag >> STAR_HAZARD_SHIFT) & STAR_HAZARD_MAX) / STAR_HAZARD_MAX;
+  return share > 0 ? Math.max(MIN_HATCH_INK, Math.min(1, share / STAR_NO_LIFT_SHARE)) : 0;
+};
 /** Hatch wash between the lines, as a fraction of the line alpha. */
 export const HATCH_WASH = 0.2;
 /** Both diagonals, 2 px lines every 8 CSS px, at CSS pixel (`x`, `y`) counted from the bottom left as `gl_FragCoord` is. */

@@ -1,6 +1,7 @@
 import type { XcSettings } from '../features/xc/xc-settings';
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { packsOpen } from './pack-wiring';
+import { routeAside } from './route-wiring';
 import { asStartField, CLOUD_COVER_OVERLAY, cloudsPrecluded, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
@@ -584,6 +585,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         if (!live.glide.plan()) commands.hint(live.glide.viewState()?.to ? 'Arrival out of reach' : 'Pin an arrival first');
         return;
       }
+      // With a point open the button starts there, like the card; a route set aside behind the card comes back.
+      if (live.point?.at() && ctx.store.view.point.peek().open && !routeAside.peek()) { commands.pointAction('route'); return; }
       live.route?.toggle();
     },
     togglePacks() { live.packs?.toggle(); },

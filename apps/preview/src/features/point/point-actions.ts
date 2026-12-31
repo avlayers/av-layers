@@ -19,5 +19,8 @@ export const POINT_ACTIONS: readonly PointAction[] = [
   { id: 'sounding', label: 'Sounding', hint: 'Sounding (Skew-T)', glyph: 'sounding', icon: true },
   { id: 'meteogram', label: 'Meteogram', hint: 'Meteogram', glyph: 'meteogram', icon: true },
   { id: 'models', label: 'Models', hint: 'Compare models at this point', glyph: 'models', inMenu: true },
-  { id: 'route', label: 'Route', hint: 'Start or add to route', glyph: 'route', icon: true }
+  { id: 'route', label: 'Route', hint: 'Route from here (X)', glyph: 'route-planner' }
 ];
+
+/** The Route action while a route waits behind the card. */
+export const ADD_TO_ROUTE: PointAction = { id: 'route', label: 'Add', hint: 'Add to route', glyph: 'plus' };

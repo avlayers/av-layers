@@ -8,6 +8,7 @@ import type { RouteSample } from './model.ts';
 
 /** Settled packs kept between edits and hours, beyond those a read in flight needs. */
 const CACHE_SIZE = 48;
+const GRID_STEPS = 2, MIN_SPACING_M = 1000, FALLBACK_SPACING_M = 3000;
 /** Columns read per hour the route crosses. */
 export const PER_FRAME = 32;
 
@@ -35,7 +36,7 @@ export class RouteForecast {
   /** Two cells of the build's finest grid: closer samples repeat a value. */
   static minSpacingM(build: PinnedBuild): number {
     const spacing = Math.min(...build.manifest.surfaces.map(surface => gridSpacingM(surface.grid)));
-    return Number.isFinite(spacing) ? Math.max(1000, 2 * spacing) : 3000;
+    return Number.isFinite(spacing) ? Math.max(MIN_SPACING_M, GRID_STEPS * spacing) : FALLBACK_SPACING_M;
   }
 
   /**

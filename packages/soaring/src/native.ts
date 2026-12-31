@@ -3,8 +3,9 @@ import {
   boltonLclHeightMetersAgl, dewPointFromMixingRatioC, mixingRatioFromDewPointKgKg,
   relativeHumidityFromTempAndDewpointPercent, THERMODYNAMIC_CONSTANTS as C, virtualHeatFluxKmPerS, virtualTemperatureK
 } from '@av/thermodynamics';
+import { POTENTIAL_TEMPERATURE_REFERENCE_HPA as REFERENCE_HPA } from '@av/thermodynamics/constants';
 import { parcelExcessTolerance } from './column.js';
-import { NATIVE_DIAGNOSTIC_PARAMETERS as P } from './parameters.js';
+import { NATIVE_DIAGNOSTIC_PARAMETERS as P, STAR_LOW_CLOUD } from './parameters.js';
 import { deriveCloudRegime } from './views.js';
 
 export interface NativeDiagnosticLevel {
@@ -91,7 +92,7 @@ function mixedLayerLcl(input: NativeDiagnosticInput, count: number, top: number 
   if (!finite(pressure) || pressure <= 0) return null;
   // Retain the consumer's mixed-layer exponent independently of the exact dry-air ratio.
   const kappa = P.mixedLayerPoissonExponent;
-  let z = terrainM, p = pressure, theta = (t + C.kelvinOffset) * (1000 / pressure) ** kappa;
+  let z = terrainM, p = pressure, theta = (t + C.kelvinOffset) * (REFERENCE_HPA / pressure) ** kappa;
   let r = mixingRatioFromDewPointKgKg(Math.min(t, td), pressure), sumTheta = 0, sumR = 0;
   if (!finite(r)) return null;
   for (let i = 0; i < count; i++) {
@@ -100,7 +101,7 @@ function mixedLayerLcl(input: NativeDiagnosticInput, count: number, top: number 
     if (!finite(l.heightM) || l.heightM <= z || !finite(l.pressureHpa) || l.pressureHpa <= 0 || l.pressureHpa >= p ||
       !finite(l.temperatureC) || l.temperatureC <= -C.kelvinOffset || !finite(l.dewPointC)) return null;
     let upperP = l.pressureHpa;
-    let upperTheta = (l.temperatureC + C.kelvinOffset) * (1000 / upperP) ** kappa;
+    let upperTheta = (l.temperatureC + C.kelvinOffset) * (REFERENCE_HPA / upperP) ** kappa;
     let upperR = mixingRatioFromDewPointKgKg(Math.min(l.temperatureC, l.dewPointC), upperP);
     if (!finite(upperR)) return null;
     if (l.heightM > top) {
@@ -114,7 +115,7 @@ function mixedLayerLcl(input: NativeDiagnosticInput, count: number, top: number 
     sumR += 0.5 * (r + upperR) * dp;
     if (l.heightM >= top) {
       const mass = pressure - upperP;
-      const mixedT = sumTheta / mass * (pressure / 1000) ** kappa - C.kelvinOffset;
+      const mixedT = sumTheta / mass * (pressure / REFERENCE_HPA) ** kappa - C.kelvinOffset;
       return value(terrainM + boltonLclHeightMetersAgl(mixedT, Math.min(mixedT, dewPointFromMixingRatioC(sumR / mass, pressure))));
     }
     z = l.heightM; p = upperP; theta = upperTheta; r = upperR;
@@ -194,7 +195,7 @@ function cloudDiagnostics(input: NativeDiagnosticInput, levelCount: number, top:
       if (saturatedLayerM === null) saturatedLayerM = l.heightM;
       if (runStartM === null) { runStartM = l.heightM; runCount = 1; }
       else { runCount++; }
-      if (saturatedDeckM === null && runCount >= 2) {
+      if (saturatedDeckM === null && runCount >= STAR_LOW_CLOUD.fallbackSaturatedLevels) {
         saturatedDeckM = runStartM;
       }
     } else {

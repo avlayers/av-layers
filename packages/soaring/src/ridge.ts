@@ -1,0 +1,24 @@
+/** Shared terrain and wind rules for both ridge maps. Method and validation in docs/research/ridge-lift.md. */
+import { RIDGE_WIND_AGL_M, SURFACE_WIND_AGL_M, UPPER_WIND_AGL_M } from './thresholds.js';
+import { KPH_PER_MPS } from './velocity.js';
+
+export { RIDGE_WIND_AGL_M, SINK_MPS } from './thresholds.js';
+/** Logarithmic interpolation from the surface wind to the upper wind. */
+export const RIDGE_WIND_SHARE = Math.log(RIDGE_WIND_AGL_M / SURFACE_WIND_AGL_M) / Math.log(UPPER_WIND_AGL_M / SURFACE_WIND_AGL_M);
+/** Both maps stop lift at 36 km/h wind at 50 m or 44 km/h gusts at 10 m (ridge-lift.md). */
+export const TOO_STRONG_MPS = 10, TOO_STRONG_GUST_MPS = 44 / KPH_PER_MPS;
+/** Ground with less local relief reads clear (owner decision 5; `RELIEF_MIN_M` in apps/batch/src/ridge/ridge.py). */
+export const RELIEF_MIN_M = 30;
+/** Area ruggedness attenuates lift. Only the local 50 m gradient can flag a cliff. */
+export const RIX_K = 1, CLIFF_SLOPE = 0.85;
+/** Average the last 50 m of a sustained windward face, up to one terrain cell. */
+export const FACE_AVERAGE_M = 50;
+/** A face must rise or drop enough to clear canopy noise. Only a deeper descent casts a wake. */
+export const FACE_SLOPE = 0.18, LEE_MIN_MPS = 15 / KPH_PER_MPS, FACE_HEIGHT_M = 25, WAKE_DROP_M = 45;
+export const LEE_CARRY = 5, WAKE_MAX_M = 6_000, DESCENT_M = 2_000, LEE_MAX_M = WAKE_MAX_M + DESCENT_M;
+
+/**
+ * Stable air blocks lift up to these 50 m winds, indexed by `STABLE_*` class (@av/contracts/wind-data).
+ * Based on bulk Ri 0.05 at the lower edge of slight (0.5 K) and strong (1 K).
+ */
+export const STABLE_MAX_MPS: readonly number[] = [-1, -1, 5.7, 8.1];

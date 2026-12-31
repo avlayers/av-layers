@@ -1,4 +1,5 @@
 /** Checks for the wind at launch, above it, along a tow line and at the end of a flight. */
+import { TAILWIND_KMH, LEE_WIND_KMH } from '@av/contracts/weather';
 import { isLight, LIGHT, RULES, sideOf, verdictOf, type Strain, type Wind } from '@av/air';
 import { isBare } from '../bare.ts';
 import type { Facts, Spot } from '../facts.ts';
@@ -25,11 +26,11 @@ import {
 /** Wind and gusts from which any speed over the limit of the pilot is a no. */
 export const HARD_LIMITS = { wind: kmh(32), gust: kmh(42) };
 /** Wind from outside the launch sectors. A weaker one has no direction at launch, and from the second speed on it is a no. */
-export const OFF_SECTOR = { care: LIGHT, no: kmh(10) };
+export const OFF_SECTOR = { care: LIGHT, no: kmh(TAILWIND_KMH) };
 /** Wind above a launch that is a care, close to the speed of a paraglider, and that is a no. */
 export const ALOFT = { care: kmh(35), no: kmh(50) };
 /** Wind above launch from which the lee of a ridge can be turbulent. */
-const LEE = kmh(20);
+const LEE = kmh(LEE_WIND_KMH);
 /** Added to the limits for wind and gusts at launch, because stronger wind is acceptable in the air, m/s. */
 const IN_AIR = { wind: kmh(8), gust: kmh(4) };
 

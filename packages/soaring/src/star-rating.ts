@@ -7,8 +7,17 @@
  * `finishStarRating` adds the rain at the cell (or its neighbourhood maximum) and nearby storms.
  * The method is documented in docs/science.md "Star rating".
  */
-import { STAR_GUST_SUPPORT_ANCHORS, STAR_RATING_ANCHORS as A, STAR_RATING_PARAMETERS as P, STAR_WIND_SOFTENING_PARAMETERS as W, STORM_BOLT_PARAMETERS as B } from './parameters.js';
+import { KPH_PER_MPS } from './velocity.js';
+import {
+  MAX_STARS, SHOWN_STEPS_PER_STAR, STAR_GUST_SUPPORT_ANCHORS, STAR_LOW_CLOUD as DECK,
+  STAR_RATING_ANCHORS as A, STAR_RATING_PARAMETERS as P, STAR_ROUNDING_EPSILON,
+  STAR_WIND_SOFTENING_PARAMETERS as W, STORED_STEPS_PER_STAR, STORM_BOLT_PARAMETERS as B, WEAKER_SCORE_WEIGHT
+} from './parameters.js';
 import { usableLiftTopM, type SoaringViewInput } from './views.js';
+
+/** Relative to the nearest storm source. Only the inner radius sets the immediate hazard. */
+export const STORM_RING = 1, STORM_NEAR = 2;
+export type StormProximity = 0 | typeof STORM_RING | typeof STORM_NEAR;
 
 /** Reason codes in publication order; append only. */
 const STAR_FACTORS = [
@@ -27,6 +36,8 @@ export const STAR_FLAG_STORM = 1, STAR_FLAG_UNSTABLE = 2, STAR_FLAG_WET = 4;
 export const STAR_CHECK_WIND_LOW = 1, STAR_CHECK_GUSTS = 2, STAR_CHECK_WIND_ALOFT = 4, STAR_CHECK_WIND_PROFILE_MISSING = 8,
   STAR_CHECK_LOW_CLOUD = 16, STAR_CHECK_BOUNDARY_INCOMPLETE = 32, STAR_CHECK_HAZARD_INPUT_MISSING = 64;
 const STAR_REASON_FLAG_SHIFT = 5, STAR_REASON_CHECK_SHIFT = 8;
+const FACTOR_MASK = (1 << STAR_REASON_FLAG_SHIFT) - 1;
+const FLAG_MASK = (1 << (STAR_REASON_CHECK_SHIFT - STAR_REASON_FLAG_SHIFT)) - 1;
 
 export interface StarModel {
   /** Rain is concentrated in cells (convection-resolving model), so the grid passes a neighbourhood maximum. */
@@ -100,6 +111,7 @@ export interface StarRatingInput {
 }
 
 const KIND_UNAVAILABLE = 0, KIND_NIGHT = 1, KIND_NONE = 2, KIND_RATED = 3;
+const KIND_MASK = KIND_NIGHT | KIND_NONE;
 const STORM_READY = 4, SHOWERS_READY = 8, MOIST_TOP = 16, UNSTABLE = 32, RESOLVING = 64, DAY = 128;
 
 /** A column's rain-independent result; `finishStarRating` completes it. */
@@ -127,9 +139,6 @@ export interface StarRating {
   checks: number;
 }
 
-const KMH = 3.6;
-/** Low-cloud deck corroboration bounds: below min(usableLiftTop, terrain + 1500 m) (trimmed to surfaceLclM - 150 m on soarable cumulus days with surfaceLclM >= heightRefM + 500 m and >= ridgeM + 150 m) with >= 75% low cover or >= 85% total cover + multi-level deck. */
-const LOW_CLOUD_DECK_MAX_AGL_M = 1500, LOW_CLOUD_LCL_MARGIN_M = 150, LOW_CLOUD_CU_LCL_MIN_AGL_M = 500, LOW_CLOUD_DECK_PERCENT = 75, LOW_CLOUD_FALLBACK_TOTAL_PERCENT = 85;
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 const finite = (x: number | null | undefined): x is number => typeof x === 'number' && Number.isFinite(x);
 const factorIndex = (factor: StarFactor): number => STAR_FACTORS.indexOf(factor);
@@ -151,9 +160,9 @@ function lerpAnchors(x: number, anchors: readonly (readonly [number, number])[])
 export const gustWindowExcessKmh = (windowH: number): number => lerpAnchors(windowH, STAR_GUST_SUPPORT_ANCHORS);
 
 /** Stars as stored: an exact 0.05 step at or below `r`. */
-export const storedStars = (r: number): number => Math.floor(r * 20 + 1e-6) / 20;
+export const storedStars = (r: number): number => Math.floor(r * STORED_STEPS_PER_STAR + STAR_ROUNDING_EPSILON) / STORED_STEPS_PER_STAR;
 /** Stars as shown: the half star at or below the stored value. */
-export const shownStars = (stored: number): number => Math.floor(stored * 2 + 1e-6) / 2;
+export const shownStars = (stored: number): number => Math.floor(stored * SHOWN_STEPS_PER_STAR + STAR_ROUNDING_EPSILON) / SHOWN_STEPS_PER_STAR;
 
 /** Rain cap for the model's rain class. */
 const rainCap = (rainMmPerHour: number, resolving: boolean): number =>
@@ -187,13 +196,13 @@ export function rateStarColumnWithLimits(input: StarRatingInput, model: StarMode
   // On strong days the curves ease away from terrain; wind clear of mountain ridges eases halfway, fully once
   // the usable top is `ridgeClearFullM` above the ridge clearance.
   const m = clamp01((input.reliefM - P.mountainReliefStartM) / P.mountainReliefRampM);
-  const kmh = (x: number | null) => finite(x) ? x * KMH : 0;
+  const kmh = (x: number | null) => finite(x) ? x * KPH_PER_MPS : 0;
   const wlow = kmh(input.lowWindMps), wnear = kmh(input.nearWindMps), wridge = Math.max(wnear, m * kmh(input.crestWindMps) + (1 - m) * wnear);
   const wclear = kmh(input.clearWindMps), wclearHazard = Math.max(wclear, kmh(input.clearHazardWindMps));
 
   // The hazard reads the source gust as published; the cap allows for an interval maximum's excess.
   const w10 = kmh(wind10mMps);
-  const gust = finite(input.gust10mMps) ? input.gust10mMps * KMH : null;
+  const gust = finite(input.gust10mMps) ? input.gust10mMps * KPH_PER_MPS : null;
   const [[gustFirst], , [gustOff], [gustHalf]] = A.gust;
   const gale = P.galeKmh - P.mountainGaleReductionKmh * m;
   const lowCautionKmh = gale;
@@ -224,7 +233,7 @@ export function rateStarColumnWithLimits(input: StarRatingInput, model: StarMode
     if (!subInversionLoaded) {
       subInversionLoaded = true;
       const raw = typeof input.subInversionWindMps === 'function' ? input.subInversionWindMps() : input.subInversionWindMps;
-      subInversionKmh = finite(raw) ? raw * KMH : null;
+      subInversionKmh = finite(raw) ? raw * KPH_PER_MPS : null;
     }
     return subInversionKmh;
   };
@@ -239,7 +248,7 @@ export function rateStarColumnWithLimits(input: StarRatingInput, model: StarMode
   const clearHardFloorKmh = Math.min(hardRidgeKmh, hardClearKmh);
   const clearReach = clearTriggered && wclearHazard >= clearHardFloorKmh && wclearHazard < hardClearKmh
     && !windMissing && finite(zM) && input.clearWindReachM
-    ? input.clearWindReachM(clearHardFloorKmh / KMH) : null;
+    ? input.clearWindReachM(clearHardFloorKmh / KPH_PER_MPS) : null;
   const clearHighReach = !windMissing && finite(zM) && finite(clearReach)
     && clearReach >= Math.max(zM! + W.clearSoftMinAglM, input.ridgeM + W.clearSoftMinAglM);
   const hardLow = (strict || windMissing) ? lowTriggered : surfaceGale || (wlow >= hardLowKmh && (wlow >= P.extremeAloftKmh || !isLowShielded()));
@@ -259,11 +268,11 @@ export function rateStarColumnWithLimits(input: StarRatingInput, model: StarMode
   // Storms, continuous in cumulus depth and CAPE.
   const capeEff = finite(input.capeJkg) ? Math.max(0, input.capeJkg) * model.capeFactor : null;
   if (capeEff === null || gust === null) out.checks |= STAR_CHECK_HAZARD_INPUT_MISSING;
-  let capC = 5;
+  let capC = MAX_STARS;
   if (capeEff !== null) {
     const g = cuPot === null ? 0 : clamp01((cuPot + P.stormCuOffsetM) / P.stormCuRampM);
     const gEff = Math.max(g, lerpAnchors(capeEff, A.stormCapeWeight));
-    capC = 5 - gEff * (5 - lerpAnchors(capeEff, A.stormCape));
+    capC = MAX_STARS - gEff * (MAX_STARS - lerpAnchors(capeEff, A.stormCape));
     if (g >= P.stormGrowthMinimum && capeEff >= P.stormCapeJkg) out.bits |= STORM_READY;
     if (capeEff >= P.showersCapeJkg) out.bits |= SHOWERS_READY;
     if (capC <= P.unstableStars) out.bits |= UNSTABLE;
@@ -285,11 +294,11 @@ export function rateStarColumnWithLimits(input: StarRatingInput, model: StarMode
   const excess = gustWindowExcessKmh(model.gustWindowH);
   const convective = Math.min(P.convectiveGustKmhPerMps * Math.max(0, w), P.maximumConvectiveGustKmh);
   const taper = gust === null ? 0 : clamp01((gustOff - gust) / (gustOff - gustFirst));
-  const capB = gustTriggered ? 0 : gust === null ? 5 : lerpAnchors(Math.max(wind10mMps * KMH, gust - taper * (excess + convective)), A.gust);
+  const capB = gustTriggered ? 0 : gust === null ? MAX_STARS : lerpAnchors(Math.max(wind10mMps * KPH_PER_MPS, gust - taper * (excess + convective)), A.gust);
 
   // Cumulus spreading into broken or overcast cloud.
   const d = odPot === null ? 0 : clamp01((odPot + P.spreadingOffsetM) / P.spreadingRampM);
-  const capD = finite(rhTop) ? 5 - d * (5 - lerpAnchors(rhTop, A.spreadingHumidity)) : 5;
+  const capD = finite(rhTop) ? MAX_STARS - d * (MAX_STARS - lerpAnchors(rhTop, A.spreadingHumidity)) : MAX_STARS;
 
   // Stratiform low cloud, weighted to blue and weak-thermal hours. A fixed-pressure low-cloud band thins out smoothly
   // as surface pressure approaches its top; when low-band coverage is unconfirmed, saturated-layer deck evidence still
@@ -298,26 +307,26 @@ export function rateStarColumnWithLimits(input: StarRatingInput, model: StarMode
   const lowWeight = model.lowCloudTopHpa !== null && finite(input.surfacePressureHpa)
     ? clamp01((input.surfacePressureHpa - model.lowCloudTopHpa) / P.lowCloudPressureRampHpa) : 1;
   const lowConfirmed = finite(input.lowCloudPercent) ? lowWeight : 0;
-  const rawF1 = finite(input.lowCloudPercent) ? lerpAnchors(input.lowCloudPercent, A.lowCloud) : 5;
-  const f1 = 5 - lowConfirmed * (5 - rawF1);
+  const rawF1 = finite(input.lowCloudPercent) ? lerpAnchors(input.lowCloudPercent, A.lowCloud) : MAX_STARS;
+  const f1 = MAX_STARS - lowConfirmed * (MAX_STARS - rawF1);
   const f1Corroborate = lowConfirmed * rawF1 + (1 - lowConfirmed) * P.missingHazardDataStars;
-  const f2 = finite(input.saturatedLayerM) ? lerpAnchors(input.saturatedLayerM - zM, A.saturatedLayer) : 5;
+  const f2 = finite(input.saturatedLayerM) ? lerpAnchors(input.saturatedLayerM - zM, A.saturatedLayer) : MAX_STARS;
   // Cover and a low saturated layer corroborate a deck even under strong thermals.
-  const capF = Math.min(5 - f * (5 - Math.min(f1, f2)), Math.max(f1Corroborate, f2));
+  const capF = Math.min(MAX_STARS - f * (MAX_STARS - Math.min(f1, f2)), Math.max(f1Corroborate, f2));
   const heightRefM = zM + P.heightReferenceRidgeShare * m * (input.ridgeM - zM);
-  const baseDeckLimitM = top !== null ? Math.min(top, zM + LOW_CLOUD_DECK_MAX_AGL_M) : zM + LOW_CLOUD_DECK_MAX_AGL_M;
+  const baseDeckLimitM = top !== null ? Math.min(top, zM + DECK.maximumAglM) : zM + DECK.maximumAglM;
   const surfaceLclM = finite(input.surfaceLclM) ? input.surfaceLclM : null;
   const deckLimitM = top !== null && cuPot !== null && cuPot >= 0 && surfaceLclM !== null
-    && surfaceLclM - heightRefM >= LOW_CLOUD_CU_LCL_MIN_AGL_M && surfaceLclM - LOW_CLOUD_LCL_MARGIN_M >= input.ridgeM
-    ? Math.min(baseDeckLimitM, surfaceLclM - LOW_CLOUD_LCL_MARGIN_M)
+    && surfaceLclM - heightRefM >= DECK.minimumCuLclAboveReferenceM && surfaceLclM - DECK.lclMarginM >= input.ridgeM
+    ? Math.min(baseDeckLimitM, surfaceLclM - DECK.lclMarginM)
     : baseDeckLimitM;
-  const confirmedLowDeck = lowConfirmed > 0 && finite(input.lowCloudPercent) && input.lowCloudPercent >= LOW_CLOUD_DECK_PERCENT
+  const confirmedLowDeck = lowConfirmed > 0 && finite(input.lowCloudPercent) && input.lowCloudPercent >= DECK.minimumLowCoverPercent
     && finite(input.saturatedLayerM) && input.saturatedLayerM < deckLimitM;
-  const fallbackLowDeck = lowConfirmed === 0 && finite(input.cloudCoverTotalPercent) && input.cloudCoverTotalPercent >= LOW_CLOUD_FALLBACK_TOTAL_PERCENT
+  const fallbackLowDeck = lowConfirmed === 0 && finite(input.cloudCoverTotalPercent) && input.cloudCoverTotalPercent >= DECK.fallbackTotalCoverPercent
     && finite(input.saturatedDeckM) && input.saturatedDeckM < deckLimitM;
   if (confirmedLowDeck || fallbackLowDeck) out.checks |= STAR_CHECK_LOW_CLOUD;
   // Missing CAPE, gust or wind never reads as calm, stable air.
-  const capG = capeEff === null || gust === null || windMissing ? P.missingHazardDataStars : 5;
+  const capG = capeEff === null || gust === null || windMissing ? P.missingHazardDataStars : MAX_STARS;
 
   // Quality: climb and usable height above the terrain pilots fly from, part way from model ground to the ridges as
   // relief rises; whether there is usable lift at all is read above model ground.
@@ -328,12 +337,12 @@ export function rateStarColumnWithLimits(input: StarRatingInput, model: StarMode
   }
   const h = Math.max(0, top - heightRefM);
   const c = lerpAnchors(w * model.climbScale, A.climb), hs = lerpAnchors(h, A.height);
-  const q = (2 * Math.min(c, hs) + Math.max(c, hs)) / 3;
+  const q = (WEAKER_SCORE_WEIGHT * Math.min(c, hs) + Math.max(c, hs)) / (WEAKER_SCORE_WEIGHT + 1);
   let cloud = cuPot === null ? 0 : P.cloudBonusStars * Math.max(-1, Math.min(1, cuPot / P.cloudScaleM));
   if (cloud > 0) cloud *= clamp01((h - (P.cloudBonusFullHeightM - P.cloudBonusRampM)) / P.cloudBonusRampM);
   const strong = m * lerpAnchors(w, A.strongThermal) + (1 - m) * lerpAnchors(w, A.strongThermalFlat);
-  const quality = Math.min(5, Math.max(0, Math.min(q + cloud, strong)));
-  const qualityFactor = strong < Math.min(5, q + cloud) ? 'strong-thermals' : c <= hs ? 'climb' : 'height';
+  const quality = Math.min(MAX_STARS, Math.max(0, Math.min(q + cloud, strong)));
+  const qualityFactor = strong < Math.min(MAX_STARS, q + cloud) ? 'strong-thermals' : c <= hs ? 'climb' : 'height';
 
   // Minimum in tie order: hazard-like caps, then wind, then quality.
   const caps: [number, StarFactor][] = [[capC, 'storms'], [capLow, 'wind-low'], [capAloft, 'wind-aloft'], [capB, 'gusts'], [capD, 'spreading-out'],
@@ -379,14 +388,14 @@ export const dryLightningBolt = (rainMmPerHour: number, ltngNear: number, capeNe
  * null when missing), storms around it (`near` 2 within the dilation radius, 1 within the ring) and whether the cell
  * holds a storm bolt (`stormBolt`), which is its storm at every hour.
  */
-export function finishStarRating(column: StarColumn, rainMmPerHour: number | null, near: 0 | 1 | 2, bolt = false): StarRating {
-  const kind = column.bits & 3;
-  const capE = rainMmPerHour === null ? 5 : rainCap(rainMmPerHour, (column.bits & RESOLVING) !== 0);
+export function finishStarRating(column: StarColumn, rainMmPerHour: number | null, near: StormProximity, bolt = false): StarRating {
+  const kind = column.bits & KIND_MASK;
+  const capE = rainMmPerHour === null ? MAX_STARS : rainCap(rainMmPerHour, (column.bits & RESOLVING) !== 0);
   const hazard = bolt ? 'storm' : rainHazard(column, rainMmPerHour);
   const flags = (hazard === 'storm' || hazard === 'showers' || near > 0 ? STAR_FLAG_STORM : 0)
     | (column.bits & UNSTABLE ? STAR_FLAG_UNSTABLE : 0) | (hazard === 'rain' || capE <= P.wetStars ? STAR_FLAG_WET : 0);
   const windHazard = column.windHazard >= 0 ? STAR_FACTORS[column.windHazard]! : null;
-  const hazardFactor = hazard ?? (near === 2 ? 'storm-nearby' : windHazard);
+  const hazardFactor = hazard ?? (near === STORM_NEAR ? 'storm-nearby' : windHazard);
   const windMask = STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS | STAR_CHECK_WIND_ALOFT;
   const baseChecks = hazardFactor && column.hardChecks !== undefined
     ? (column.checks & ~windMask) | (column.hardChecks & windMask)
@@ -396,8 +405,8 @@ export function finishStarRating(column: StarColumn, rainMmPerHour: number | nul
   if (kind === KIND_NIGHT) return { status: 'valid', stars: 0, factor: 'night', flags, checks };
   if (kind === KIND_UNAVAILABLE) return { status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 };
   if (kind === KIND_NONE) return { status: 'valid', stars: 0, factor: STAR_FACTORS[column.factor]!, flags, checks };
-  const caps: [number, StarFactor][] = [[capE, 'rain'], [near === 1 ? P.stormRingStars : 5, 'storm-nearby'],
-    [rainMmPerHour === null ? P.missingHazardDataStars : 5, 'hazard-data-missing']];
+  const caps: [number, StarFactor][] = [[capE, 'rain'], [near === STORM_RING ? P.stormRingStars : MAX_STARS, 'storm-nearby'],
+    [rainMmPerHour === null ? P.missingHazardDataStars : MAX_STARS, 'hazard-data-missing']];
   let best: [number, StarFactor] = [column.stars, STAR_FACTORS[column.factor]!];
   for (const cap of caps) if (cap[0] < best[0]) best = cap;
   return { status: 'valid', stars: storedStars(Math.max(P.minimumStars, best[0])), factor: best[1], flags, checks };
@@ -408,5 +417,5 @@ export const starReasonCode = (rating: StarRating): number | null =>
   rating.factor === null ? null : factorIndex(rating.factor) + (rating.flags << STAR_REASON_FLAG_SHIFT) + (rating.checks << STAR_REASON_CHECK_SHIFT);
 /** `checks` is 0 on builds before star method v8, which carry no check bits: there it means unknown, not none. */
 export function decodeStarReason(code: number): { factor: StarFactor | null; flags: number; checks: number } {
-  return { factor: STAR_FACTORS[code & 31] ?? null, flags: (code >> STAR_REASON_FLAG_SHIFT) & 7, checks: code >> STAR_REASON_CHECK_SHIFT };
+  return { factor: STAR_FACTORS[code & FACTOR_MASK] ?? null, flags: (code >> STAR_REASON_FLAG_SHIFT) & FLAG_MASK, checks: code >> STAR_REASON_CHECK_SHIFT };
 }

@@ -7,6 +7,7 @@
 // with tiles/tiles.json (the tiles that exist, x * 128 + y), format (`TILE_FORMAT`),
 // counts.json (kept airspaces per country), index.json (the next build's diff base), report.json (rejected and
 // dropped records) and diff.md (rejected records, then added, removed and changed airspaces by name).
+import { AIRSPACE_M_PER_DEGREE as M_PER_DEG } from '@av/contracts/geometry';
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -50,7 +51,6 @@ type AreaFeature = Feature<{ type: 'Polygon'; coordinates: Polygon }, AreaProps>
 type LabelFeature = Feature<{ type: 'Point' | 'LineString'; coordinates: unknown }, LabelProps>;
 interface Launch { lat: number; lon: number }
 
-const M_PER_DEG = 111_195;
 /** Parts smaller than this are slivers beside a larger part, m². A record that is all small keeps its parts. */
 const MIN_PART_M2 = 10_000;
 /** Inset of a label line: the smaller of this and a fifth of the part's mean width, m. */

@@ -1,5 +1,6 @@
 import { sampleStatusName, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
 import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
+import { CONVECTION_RESOLVING_SPACING_M, PARAMETERISED_TWO_STAR_MM_H, RESOLVING_TWO_STAR_MM_H } from '@av/soaring/parameters';
 import { windFromComponents, type StarFactor } from '@av/soaring';
 import { gridSpacingM, nearerContributor, nearestSampleCell, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { planPreparedSample, publishedReduction, sampleCells, sampleScratch, type Cell } from '@av/contracts/sample-reduction';
@@ -8,6 +9,8 @@ import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.
 import { assessHour, completeHourChecks, type Advisory, type CautionId, type Hazard } from './client-assessment.ts';
 
 // Kept apart from client-view.ts so the route planner's reader loads with the planner, not at startup.
+
+const ROUTE_CAUTION_STARS = 2;
 
 /** Sub-hazard weather or wind star cap surfaced on a route sample (`<= 2★` for wind/gusts, or `rain`). */
 export type RouteWeatherCap = 'rain' | 'gusts' | 'wind-low' | 'wind-aloft';
@@ -88,15 +91,16 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
   const baseM = cloudBaseM(read('surface-lcl-msl'), support);
   const precipMmHr = read('precip-rate');
   const nativeGrid = build?.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
-  const rainCapMmHr = nativeGrid && gridSpacingM(nativeGrid) <= 4_500 ? 0.3 : 0.5;
+  const rainCapMmHr = nativeGrid && gridSpacingM(nativeGrid) <= CONVECTION_RESOLVING_SPACING_M
+    ? RESOLVING_TWO_STAR_MM_H : PARAMETERISED_TWO_STAR_MM_H;
   const cautionCap = (hour.status !== 'valid' && gustTrailing ? hour.cautions?.find(id => id !== 'gusts') : undefined)
     ?? hour.cautions?.[0] ?? null;
   const weatherCap: RouteWeatherCap | null =
     hour.status !== 'valid' ? cautionCap
-      : (hour.factor === 'rain' && hour.stars !== null && hour.stars <= 2)
+      : (hour.factor === 'rain' && hour.stars !== null && hour.stars <= ROUTE_CAUTION_STARS)
         || hour.advisories.includes('wet')
         || (precipMmHr !== null && precipMmHr >= rainCapMmHr) ? 'rain'
-      : (hour.factor === 'gusts' || hour.factor === 'wind-low' || hour.factor === 'wind-aloft') && hour.stars !== null && hour.stars <= 2 ? hour.factor
+      : (hour.factor === 'gusts' || hour.factor === 'wind-low' || hour.factor === 'wind-aloft') && hour.stars !== null && hour.stars <= ROUTE_CAUTION_STARS ? hour.factor
       : cautionCap;
   return {
     covered: msl?.status === 'valid' || noLift, noLift, night: hour.factor === 'night',

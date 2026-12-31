@@ -1,3 +1,4 @@
+import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { localMs, nextDay, type CautionId } from '@av/client';
 import { starFigure, starSwatch } from '../layers/bands';
 import { localTimeFromMs, nearestFrameIndexForDay } from '../features/timeline/day-scale';
@@ -33,7 +34,6 @@ type Lane = { chip: Chip; button: HTMLElement; lane: HTMLElement; name: HTMLElem
 
 const CAUTION_GLYPH: Readonly<Record<CautionId, GlyphId>> = { gusts: 'gust', 'wind-low': 'wind-low', 'wind-aloft': 'wind-aloft' };
 const CAUTION_SPEECH: Readonly<Record<CautionId, string>> = { gusts: 'gusts', 'wind-low': 'low-level wind', 'wind-aloft': 'wind aloft' };
-const HOUR_MS = 3_600_000;
 /** A frame's reach either side on the ribbon: the most any frame covers (3-hourly). */
 const HALF_STEP_MS = 1.5 * HOUR_MS;
 /**
@@ -175,7 +175,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     css(nowMark, 'left', `${x(nowMs)}px`);
     now.toggleAttribute('disabled', win.off() || !win.frames[index] || current < 0 || current === index);
     view.clearTimeout(nowTimer);
-    if (!doc.hidden) nowTimer = view.setTimeout(() => { if (!destroyed) markNow(); }, 60_000);
+    if (!doc.hidden) nowTimer = view.setTimeout(() => { if (!destroyed) markNow(); }, MINUTE_MS);
   }
   const seen = () => { if (!destroyed && !doc.hidden) markNow(); };
   doc.addEventListener('visibilitychange', seen);

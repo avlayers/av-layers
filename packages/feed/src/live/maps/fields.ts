@@ -2,7 +2,7 @@
 import type { PinnedBuild } from '@av/client';
 import { gridSpacingM } from '@av/contracts/geometry';
 import { convergenceTopMps, type LayerId } from '@av/contracts/layers';
-import { PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
+import { PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_MAX, STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
 import { latLon, type Box } from '@av/pilot';
 import type { Choice, Field, FieldId } from '../../feed.ts';
 import { blank, isBlank, unserved, type Blank, type Reading } from '../../reading.ts';
@@ -54,8 +54,6 @@ function strongestMotion(build: PinnedBuild): number | undefined {
   return grid ? Math.round(convergenceTopMps(gridSpacingM(grid)) * 10) / 10 : undefined;
 }
 const share: Read = tiles => known(converted(numbers(tiles), shareOf));
-/** The share of a coarse cell that has a hazard, and so no stars, in parts of `all`. */
-const HAZARDS = { shift: STAR_HAZARD_SHIFT, all: 15 };
 
 /** @internal */
 export const RECIPES: Readonly<Record<MapField, Recipe>> = {
@@ -65,11 +63,11 @@ export const RECIPES: Readonly<Record<MapField, Recipe>> = {
   stars: fromLayer('star-rating', tiles => {
     const stars = known(numbers(tiles));
     const isForbidden = isEmptyIn(tiles);
-    const hazards = bits(tiles, HAZARDS.all << HAZARDS.shift, HAZARDS.shift);
+    const hazards = bits(tiles, STAR_HAZARD_MAX << STAR_HAZARD_SHIFT, STAR_HAZARD_SHIFT);
     return (lat, lon) => {
       if (isForbidden(lat, lon)) return 0;
       const value = stars(lat, lon);
-      return value == null ? value : value * (1 - (hazards(lat, lon) ?? 0) / HAZARDS.all);
+      return value == null ? value : value * (1 - (hazards(lat, lon) ?? 0) / STAR_HAZARD_MAX);
     };
   }),
   vertical: { ...fromLayer('bl-w', plain), strongest: strongestMotion },

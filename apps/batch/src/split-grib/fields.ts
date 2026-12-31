@@ -1,5 +1,6 @@
+import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
 import { sourceIntervalHours } from '@av/contracts';
-import type { SplitSource } from './source.js';
+import { WINDOW_TOLERANCE_HOURS, type SplitSource } from './source.js';
 import { sourceCycle, sourceCycleParts, sourceUrl, sourceWindowStart } from '../source.js';
 import type { DecodedSplitGribField } from './grib.js';
 import { stacAssetKey, stacObjectKey } from './stac.js';
@@ -117,7 +118,7 @@ export function verifySplitGribFieldMetadata(source: SplitSource,
 
   const expectedHour = spec.kind === 'time-invariant' ? 0 : (options.hour ?? 0);
   if (spec.templateNumber === 0) {
-    if (Math.abs(p.endHour - expectedHour) > 1e-6) {
+    if (Math.abs(p.endHour - expectedHour) > WINDOW_TOLERANCE_HOURS) {
       throw new Error(
         `Split GRIB ${field} forecast hour mismatch: expected f${expectedHour}, got f${p.endHour}`
       );
@@ -126,8 +127,8 @@ export function verifySplitGribFieldMetadata(source: SplitSource,
     const startHour = spec.statisticalProcessCode === 2 ? expectedHour - sourceIntervalHours(source.model.forecast, expectedHour) : sourceWindowStart(source.model.forecast, expectedHour);
     if (
       p.statisticalProcessCode !== spec.statisticalProcessCode ||
-      Math.abs(p.startHour - startHour) > 1e-6 ||
-      Math.abs(p.endHour - expectedHour) > 1e-6
+      Math.abs(p.startHour - startHour) > WINDOW_TOLERANCE_HOURS ||
+      Math.abs(p.endHour - expectedHour) > WINDOW_TOLERANCE_HOURS
     ) {
       throw new Error(
         `Split GRIB ${field} statistical interval mismatch: expected ${startHour}..${expectedHour}h (process ${spec.statisticalProcessCode}), got ${p.startHour}..${p.endHour}h (process ${p.statisticalProcessCode})`
@@ -145,7 +146,7 @@ export function verifySplitGribFieldMetadata(source: SplitSource,
   }
 
   if (options.level !== undefined && options.level !== null) {
-    const expectedSurfaceValue = spec.kind === 'isobaric-level' ? options.level * 100 : options.level;
+    const expectedSurfaceValue = spec.kind === 'isobaric-level' ? options.level * THERMODYNAMIC_CONSTANTS.pascalsPerHectopascal : options.level;
     if (p.firstFixedSurfaceValue !== expectedSurfaceValue) {
       throw new Error(
         `Split GRIB ${field} model level mismatch: expected ${expectedSurfaceValue}, got ${String(p.firstFixedSurfaceValue)}`

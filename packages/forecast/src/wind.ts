@@ -1,3 +1,5 @@
+import { SURFACE_WIND_AGL_M } from '@av/soaring/parameters';
+import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
 import type { WindColumn, WindLevel, WindVector } from '@av/records/wind';
 import type { NormalizedFrame } from './inputs.js';
 
@@ -11,7 +13,7 @@ export function normalizedWindColumn(frame: NormalizedFrame, slot: number): Wind
   const groundPressure = frame.missing.surfacePressure[slot] ? NaN : frame.surfacePressurePa[slot];
   const surface = pair(read(frame.auxSurface?.u10mMps), read(frame.auxSurface?.v10mMps));
   const groundValid = Number.isFinite(terrain) && Number.isFinite(groundPressure) && groundPressure > 0;
-  const surfaceHeight = Math.fround(terrain + 10);
+  const surfaceHeight = Math.fround(terrain + SURFACE_WIND_AGL_M);
   let canAnchor = groundValid && surface !== null && surfaceHeight > terrain;
   // A spare slot retains every missing native interval when adding the 10 m anchor.
   const levels: WindLevel[] = [null];
@@ -19,7 +21,7 @@ export function normalizedWindColumn(frame: NormalizedFrame, slot: number): Wind
   for (let i = 0; i < frame.hgtM.length; i++) {
     const rawHeight = frame.missing.hgt[i][slot] ? NaN : frame.hgtM[i][slot];
     const height = Math.fround(rawHeight);
-    const pressure = frame.pressurePa ? (frame.missing.pressure![i][slot] ? NaN : frame.pressurePa[i][slot]) : frame.pressureLevelsHpa![i] * 100;
+    const pressure = frame.pressurePa ? (frame.missing.pressure![i][slot] ? NaN : frame.pressurePa[i][slot]) : frame.pressureLevelsHpa![i] * THERMODYNAMIC_CONSTANTS.pascalsPerHectopascal;
     const wind = pair(read(frame.auxLevels?.uWindMps?.[i]), read(frame.auxLevels?.vWindMps?.[i]));
     const monotonic = Number.isFinite(height) && height > terrain && height > previousHeight;
     const level = groundValid && Number.isFinite(pressure) && pressure > 0 && pressure < groundPressure && monotonic && wind ? { height, wind } : null;

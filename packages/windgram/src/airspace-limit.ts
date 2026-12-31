@@ -1,6 +1,9 @@
 // Airspace at one point: limit heights for an hour (shared by the Windgram's lines and the point card), and the zone
 // the card's box shows. No markup, so the point session's chunk loads it alone.
 
+import { METRES_PER_FOOT } from '@av/contracts/units';
+import { FEET_PER_FL } from '@av/contracts/airspace';
+import { ISA } from '@av/thermodynamics/constants';
 import type { PointFrame, PointTerrain } from '@av/client';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 
@@ -39,11 +42,9 @@ export const isCaution = (zone: Pick<ChartAirspace, 'kind'>) => zone.kind === 'd
 /** What a limit's height needs from an hour: its pressure levels and its ground. */
 type LimitHour = Pick<PublishedForecastHour, 'levels' | 'modelTerrainM' | 'fineTerrainM'>;
 
-const ISA_T0 = 288.15, ISA_LAPSE = 0.0065, ISA_EXPONENT = 5.25588, FOOT_M = 0.3048;
-
 /** Height (m MSL) of flight level `fl`'s standard pressure in the hour's levels, or null where no two levels bracket it. */
 export function flightLevelM(levels: readonly { readonly pressureHpa?: number | null; readonly heightM?: number | null }[], fl: number): number | null {
-  const pressure = 1013.25 * (1 - ISA_LAPSE * fl * 100 * FOOT_M / ISA_T0) ** ISA_EXPONENT;
+  const pressure = ISA.seaLevelHpa * (1 - ISA.lapseKPerM * fl * FEET_PER_FL * METRES_PER_FOOT / ISA.seaLevelK) ** ISA.pressureExponent;
   const known = levels.filter(level => level.pressureHpa != null && level.heightM != null)
     .map(level => ({ p: level.pressureHpa!, z: level.heightM! })).sort((a, b) => b.p - a.p);
   for (let i = 1; i < known.length; i++) {

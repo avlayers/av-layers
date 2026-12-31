@@ -3,7 +3,11 @@ import type { TransectResponse } from '@av/contracts/transect';
 
 export const W_MASK_MPS = 0.5;
 const CLOUD_RH_THRESHOLD = 90;
-const ROTOR_AGL_MAX_M = 1600;
+// Route section screen (#901). Reversal tolerates missing levels. Shear requires adjacent levels.
+const ROTOR_AGL_MAX_M = 1600, ROTOR_PADDING_M = 150;
+const REVERSAL_FROM_MPS = 2, REVERSAL_TO_MPS = 1, SHEAR_STEP_MPS = 8;
+const MAX_COLUMN_SPACING_GRIDS = 3, CLOUD_HALF_DEPTH_M = 125;
+const AXIS_STEP_M = 500, MIN_AXIS_SPAN_M = 1000;
 
 export interface RectCell { readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number }
 
@@ -21,9 +25,9 @@ export function altitudeRange(transect: TransectResponse): { minZ: number; maxZ:
     for (const z of col.z) if (z !== null) { minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); }
   }
   if (!Number.isFinite(minZ) || !Number.isFinite(maxZ) || maxZ <= minZ) return { minZ: 0, maxZ: FLYABLE_TOP_M };
-  const floor = Math.max(0, Math.floor(minZ / 500) * 500);
-  const ceil = Math.ceil(Math.min(maxZ, Math.max(FLYABLE_TOP_M, peak + OVER_TERRAIN_M)) / 500) * 500;
-  return { minZ: floor, maxZ: Math.max(floor + 1000, ceil) };
+  const floor = Math.max(0, Math.floor(minZ / AXIS_STEP_M) * AXIS_STEP_M);
+  const ceil = Math.ceil(Math.min(maxZ, Math.max(FLYABLE_TOP_M, peak + OVER_TERRAIN_M)) / AXIS_STEP_M) * AXIS_STEP_M;
+  return { minZ: floor, maxZ: Math.max(floor + MIN_AXIS_SPAN_M, ceil) };
 }
 
 /** Cloud deck cells where RH >= 90%. */
@@ -39,8 +43,8 @@ export function extractCloudCells(transect: TransectResponse, thresholdRh = CLOU
       if (z === null || rh === null || rh < thresholdRh) continue;
       const zPrev = k > 0 ? col.z[k - 1] : col.terrainM;
       const zNext = k < col.z.length - 1 ? col.z[k + 1] : null;
-      const z0 = zPrev !== null ? (zPrev + z) / 2 : z - 125;
-      const z1 = zNext !== null ? (z + zNext) / 2 : z + 125;
+      const z0 = zPrev !== null ? (zPrev + z) / 2 : z - CLOUD_HALF_DEPTH_M;
+      const z1 = zNext !== null ? (z + zNext) / 2 : z + CLOUD_HALF_DEPTH_M;
       cells.push({ x0, x1, z0, z1 });
     }
   }
@@ -52,7 +56,7 @@ export function isRouteWaveCapable(transect: TransectResponse): boolean {
   if (!transect.waveCapable) return false;
   const cols = transect.columns.length;
   if (cols < 2 || !(transect.gridKm > 0)) return false;
-  return transect.lengthM / (cols - 1) <= 3 * transect.gridKm * 1000;
+  return transect.lengthM / (cols - 1) <= MAX_COLUMN_SPACING_GRIDS * transect.gridKm * 1000;
 }
 
 /** Lee-rotor hazard bands, gated strictly on route wave capability (gridKm <= 3.5 and spacing <= 3× gridKm). */
@@ -71,8 +75,9 @@ export function detectLeeRotorBands(transect: TransectResponse): RectCell[] {
       if (z === null || u === null || z < col.terrainM || z > col.terrainM + ROTOR_AGL_MAX_M) continue;
       // Opposite measured winds establish a reversal across a hole. A shear step needs adjacent levels.
       const prevU = previous < 0 ? null : col.uAlong[previous];
-      const reversal = prevU !== null && ((prevU > 2 && u < -1) || (prevU < -2 && u > 1));
-      const shear = prevU !== null && previous === k - 1 && Math.abs(u - prevU) >= 8;
+      const reversal = prevU !== null && ((prevU > REVERSAL_FROM_MPS && u < -REVERSAL_TO_MPS)
+        || (prevU < -REVERSAL_FROM_MPS && u > REVERSAL_TO_MPS));
+      const shear = prevU !== null && previous === k - 1 && Math.abs(u - prevU) >= SHEAR_STEP_MPS;
       if (reversal || shear) {
         minRotorZ = Math.min(minRotorZ, z);
         maxRotorZ = Math.max(maxRotorZ, z);
@@ -80,7 +85,7 @@ export function detectLeeRotorBands(transect: TransectResponse): RectCell[] {
       previous = k;
     }
     if (Number.isFinite(minRotorZ)) {
-      bands.push({ x0, x1, z0: Math.max(col.terrainM, minRotorZ - 150), z1: maxRotorZ + 150 });
+      bands.push({ x0, x1, z0: Math.max(col.terrainM, minRotorZ - ROTOR_PADDING_M), z1: maxRotorZ + ROTOR_PADDING_M });
     }
   }
   return bands;

@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import * as z from 'zod';
 import { layerSurface } from '@av/contracts';
 import { getProduct, PRODUCTS, type ModelDefinition } from '@av/contracts/models';
@@ -218,7 +219,7 @@ export function generateHoldoutSplits(options: GenerateHoldoutSplitsOptions): Ho
   const trainEndMs = Date.parse(trainEndUtc);
   const valEndMs = Date.parse(valEndUtc);
   const testEndMs = Date.parse(testEndUtc);
-  const embargoMs = embargoHours * 3_600_000;
+  const embargoMs = embargoHours * HOUR_MS;
   if (!Number.isFinite(trainEndMs) || !Number.isFinite(valEndMs) || !Number.isFinite(testEndMs)) {
     throw new RangeError('Temporal split boundaries must be valid ISO-8601 timestamps');
   }
@@ -375,7 +376,7 @@ export function assertNoSplitLeakage(artifact: HoldoutSplitArtifact): void {
   if (!Number.isFinite(artifact.temporal.embargoHours) || artifact.temporal.embargoHours < 0) {
     throw new Error('Temporal leakage: embargoHours must be finite and non-negative');
   }
-  const embargoMs = artifact.temporal.embargoHours * 3_600_000;
+  const embargoMs = artifact.temporal.embargoHours * HOUR_MS;
   const trainEnd = Date.parse(artifact.temporal.trainEndUtc);
   const valStart = Date.parse(artifact.temporal.valStartUtc);
   const valEnd = Date.parse(artifact.temporal.valEndUtc);

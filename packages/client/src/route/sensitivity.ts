@@ -1,9 +1,11 @@
+import { HOUR_MS } from '@av/contracts/time';
+import { KPH_PER_MPS } from '@av/contracts/units';
 import { routePackHazardValues, type RouteSampleValues } from '../client-route.ts';
 import type { PinnedBuild } from '../client-types.ts';
 import type { RouteForecast } from './forecast.ts';
 import { flightHazards, traverseRouteHazardCells } from './hazards.ts';
 import { flightVerdict, planFlight, type FlownRoute, type WeatherFlight } from './hours.ts';
-import { etaAt, flightMs, nearestFrame, pointAlong, type RouteFrame, type SpeedMode } from './model.ts';
+import { etaAt, flightMs, MIN_SPEED_KMH, nearestFrame, pointAlong, type RouteFrame, type SpeedMode } from './model.ts';
 import type { ParentReading } from './parent.ts';
 import { integrateRouteSync, parentHazard, warnedParentByFrame, type Verdict } from './reading.ts';
 
@@ -26,7 +28,7 @@ export type SensitivityScenario =
     readonly speedMode: SpeedMode;
   };
 
-const MIN_MPS = 5 / 3.6, HOUR_MS = 3_600_000;
+const MIN_MPS = MIN_SPEED_KMH / KPH_PER_MPS;
 
 /**
  * Evaluates `+30m`, `+60m` and `−5 km/h` scenarios synchronously from in-memory packs via `forecast.readIfLoaded()`
@@ -42,7 +44,7 @@ export function evaluateSensitivity(
   const speedMode: SpeedMode = profile.speedMode ?? 'air', length = profile.cumulative.at(-1) ?? 0;
   const byFrame = warnedParentByFrame(profile.samples, profile.parent);
   const specs: readonly [SensitivityId, number, number][] = [
-    ['delay30', profile.startMs + 1_800_000, profile.speedMps],
+    ['delay30', profile.startMs + HOUR_MS / 2, profile.speedMps],
     ['delay60', profile.startMs + HOUR_MS, profile.speedMps],
     ['slower', profile.startMs, profile.speedMps - MIN_MPS]
   ];

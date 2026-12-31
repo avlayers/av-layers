@@ -2,7 +2,7 @@
 // distance, with the Windgram's rows (times and Peak net above, distance and ground temperature below) and its cursor.
 
 import { baseUnitSystem, isHazard, type RouteSampleValues } from '@av/client';
-import { climbBandForNet, shownClearanceM } from '@av/contracts/units';
+import { climbBandForNet, METRES_PER_MILE, shownClearanceM } from '@av/contracts/units';
 import { climbDomePaths, resolveConvectiveEnvelope } from './windgram-climb.ts';
 import { cloudGlyph, skyCoverSpanSvg } from './windgram-cloud-svg.ts';
 import { appendSkyCoverSpan, CU_TOP_REACH_M, HIGH_ONLY_LOW_CLOUD_PERCENT, skyCoverTier, type SkyCoverSpan } from './windgram-clouds.ts';
@@ -221,7 +221,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   const { width, height, lengthM, columns, system } = input, { scale, left, right, x, y } = layout;
   const theme = input.theme ?? 'paper', chips = theme !== 'navy';
   const idPrefix = (input.idPrefix || 'route-section').replace(/[^a-zA-Z0-9_-]/g, '-');
-  const unitM = baseUnitSystem(system) === 'imperial' ? 1609.344 : 1000, unit = baseUnitSystem(system) === 'imperial' ? 'mi' : 'km';
+  const unitM = baseUnitSystem(system) === 'imperial' ? METRES_PER_MILE : 1000, unit = baseUnitSystem(system) === 'imperial' ? 'mi' : 'km';
   const plotW = right - left, plotH = scale.bottom - scale.top;
   const parts: string[] = [
     `<svg class="windgram windgram-hybrid windgram-compact route-section" data-wg-theme="${theme}" width="${fmt(width)}" height="${fmt(height)}" viewBox="0 0 ${fmt(width)} ${fmt(height)}" role="img" aria-label="Climb, top of lift, cloud and wind along ${fmt(lengthM / unitM)} ${unit} of route">`,

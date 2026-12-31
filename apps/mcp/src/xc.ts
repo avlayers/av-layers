@@ -1,3 +1,4 @@
+import { DAY_MS } from '@av/contracts/time';
 import { ApiError, InvalidApiResponseError } from '@av/client';
 import { unpackSuggestedRoute } from '@av/client/route/suggestion';
 import { fetchRouteEstimate } from '@av/client/xc';
@@ -48,7 +49,7 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
   const canonicalLon = roundedLon === 180 ? -180 : roundedLon;
   const day = solarDayWindow(canonicalLon, args.start ? ms : Date.parse(date + 'T12:00Z') - canonicalLon * 240000);
   const earliest = Math.max(options.now(), args.start ? ms : day.startMs);
-  const solar_date = iso(day.index * 86400000).slice(0, 10);
+  const solar_date = iso(day.index * DAY_MS).slice(0, 10);
   const context = { ...head, mode, solar_date, earliest_utc: iso(earliest), not_assessed: unchecked };
   if (earliest >= day.endMs) return { ...context, kind: 'past' };
   const frames = renderedFrames(build.manifest);
@@ -72,7 +73,9 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
     throw error;
   }
   const mismatch = () => new InvalidApiResponseError('Route estimate differs from request');
-  const same = (p: Place) => Math.abs(p.lat - lat) < 0.00006 && Math.abs(normalizeLon(p.lon - lon)) < 0.00006;
+  // #1738 accepts small coordinate differences in the returned route origin.
+  const ORIGIN_TOLERANCE_DEG = 0.00006;
+  const same = (p: Place) => Math.abs(p.lat - lat) < ORIGIN_TOLERANCE_DEG && Math.abs(normalizeLon(p.lon - lon)) < ORIGIN_TOLERANCE_DEG;
   const { routes, summary } = estimate;
   const routeControlled = estimate.controlled === 'include';
   if (!same(estimate.origin) || estimate.localSolarDate !== solar_date || (polar && polar !== estimate.polar)

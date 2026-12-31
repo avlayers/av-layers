@@ -1,3 +1,4 @@
+import { DAY_MS as DAY, HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { classifyForecastDays, LIFT_LAYERS, lateRun, localMs, resolveAutoBuild, runCycle, timeZoneOffsetMinutesAt, zoneClock, type ApiClient, type GeoPoint, type PinnedBuild } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import { getProduct } from '@av/contracts/models';
@@ -7,17 +8,19 @@ import { round } from './hours.ts';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+/** Local minutes. Prefer coverage through 18:00. A day must reach 13:00 to represent the afternoon. */
+export const AFTERNOON = 13 * 60, LATE_DAY = 18 * 60;
+
 export class AskError extends Error {}
 
-const DAY = 86_400_000;
 
 /** Reject a missing or repeated civil time unless the caller chose the offset. */
 export function instant(time: string, zone: string): number {
   if (/Z$|[+-]\d\d:\d\d$/.test(time)) return Date.parse(time);
   const local = Date.parse(time + 'Z');
   const offsets = new Set([local - DAY, local, local + DAY].map(ms => timeZoneOffsetMinutesAt(ms, zone)));
-  const matches = [...offsets].map(offset => local - offset * 60_000)
-    .filter(ms => ms + timeZoneOffsetMinutesAt(ms, zone) * 60_000 === local);
+  const matches = [...offsets].map(offset => local - offset * MINUTE_MS)
+    .filter(ms => ms + timeZoneOffsetMinutesAt(ms, zone) * MINUTE_MS === local);
   if (matches.length !== 1) throw new AskError('Ambiguous or missing local hour. Give an explicit UTC offset or Z');
   return matches[0]!;
 }
@@ -34,7 +37,7 @@ export function basis(build: PinnedBuild, now: number, groundM: number | null = 
   let next: number | null = null;
   for (let day = 0; day < 3 && next === null; day++) {
     const midnight = Date.UTC(new Date(cycleMs).getUTCFullYear(), new Date(cycleMs).getUTCMonth(), new Date(cycleMs).getUTCDate() + day);
-    next = hours.map(hour => midnight + hour * 3_600_000).find(ms => ms > cycleMs) ?? null;
+    next = hours.map(hour => midnight + hour * HOUR_MS).find(ms => ms > cycleMs) ?? null;
   }
   return {
     model: manifest.model,
@@ -42,7 +45,7 @@ export function basis(build: PinnedBuild, now: number, groundM: number | null = 
     forced_by: product?.forcingModel ?? null,
     grid_km: product ? Math.round(product.nominalDxMeters / 100) / 10 : null,
     cycle_utc: new Date(dataMs).toISOString(),
-    age_hours: Math.round((now - dataMs) / 360_000) / 10,
+    age_hours: Math.round((now - dataMs) / (HOUR_MS / 10)) / 10,
     late: lateRun(manifest.model, manifest.cycle, now),
     next_run_cycle_utc: next === null ? null : new Date(next).toISOString(),
     model_ground_m: round(groundM),
@@ -106,18 +109,18 @@ export function autoPicker(api: Api, place: Place, signal: AbortSignal, now: () 
   const at = async (day: string, minute: number, timeZone: string) => (await resolveAutoBuild(cached, { ...place, validTimeMs: localMs(day, minute, timeZone), now, layers: LIFT_LAYERS, signal }))?.build;
   let shared: Promise<PinnedBuild | null> | null = null;
   const forAll = async (timeZone: string) => {
-    for (const day of together.toReversed()) { const build = await at(day, 18 * 60, timeZone); if (build) return build; }
+    for (const day of together.toReversed()) { const build = await at(day, LATE_DAY, timeZone); if (build) return build; }
     return null;
   };
   return async (day: string, timeZone: string): Promise<PinnedBuild | null> => {
     const one = together.length > 1 ? await (shared ??= forAll(timeZone)) : null;
     const held = one && dayFrames(one, day, timeZone);
-    if (held?.kind === 'map' && Math.max(...held.frames.values()) >= localMs(day, 13 * 60, timeZone)) return one;
-    for (const minute of [18 * 60, 13 * 60]) {
+    if (held?.kind === 'map' && Math.max(...held.frames.values()) >= localMs(day, AFTERNOON, timeZone)) return one;
+    for (const minute of [LATE_DAY, AFTERNOON]) {
       const build = await at(day, minute, timeZone);
       if (build) return build;
     }
     const global = await cached.latest(DEFAULT_MODEL, { signal });
-    return Date.parse(global.manifest.frames.at(-1)?.validTime ?? '') >= localMs(day, 13 * 60, timeZone) ? global : null;
+    return Date.parse(global.manifest.frames.at(-1)?.validTime ?? '') >= localMs(day, AFTERNOON, timeZone) ? global : null;
   };
 }

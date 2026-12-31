@@ -43,9 +43,10 @@ const isOutside = (answer: Reading<unknown>): boolean => answer.state === 'blank
 
 const isShown = ({ moment: { now, next } }: RunAtMoment): boolean => now.shown && next.shown;
 const hasLayer = ({ build }: LiveRun, layer: LayerId): boolean => build.manifest.layers.includes(layer);
-/** A run can replace a finer one that lacks a layer if its cells are at most twice as large. Few models have visibility, so any can. */
+/** Limit loss of resolution when a run lacks a layer. Few models have visibility, so any can supply it. */
+const MAX_GRID_RATIO = 2;
 const canReplace = (one: LiveRun, finest: LiveRun, layer: LayerId): boolean =>
-  hasLayer(one, layer) && (layer === 'visibility' || one.gridKm <= 2 * finest.gridKm);
+  hasLayer(one, layer) && (layer === 'visibility' || one.gridKm <= MAX_GRID_RATIO * finest.gridKm);
 
 export function createFrameResolver({ runs, clockOf }: ResolverOptions) {
   const frameOf = (at: RunAtMoment, ms: number): MapFrame => ({ ...at, at: ms, name: nameOf(at) });

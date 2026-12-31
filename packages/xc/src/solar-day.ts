@@ -1,5 +1,8 @@
+import { DAY_MS, HOUR_MS } from '@av/contracts/time';
 import { solarDayWindow } from '@av/contracts/xc-day';
 export { solarDayIndex } from '@av/contracts/xc-day';
+
+const MIN_FRAME_STEP_MS = HOUR_MS / 2;
 
 export interface XcFrameMeta {
   readonly id: string;
@@ -9,7 +12,7 @@ export interface XcFrameMeta {
 
 function localSolarDayWindow(lonDeg: number, refMs: number) {
   const { index, startMs, endMs } = solarDayWindow(lonDeg, refMs);
-  return { date: new Date(index * 86_400_000).toISOString().slice(0, 10), startMs, endMs };
+  return { date: new Date(index * DAY_MS).toISOString().slice(0, 10), startMs, endMs };
 }
 
 /**
@@ -22,8 +25,8 @@ export function selectSolarDayFrames(
   refMs: number
 ): { date: string; frames: XcFrameMeta[]; outOfHorizon: boolean } {
   const firstMs = frames[0]?.validMs ?? Infinity, lastMs = frames.at(-1)?.validMs ?? -Infinity;
-  const firstStepMs = frames.length > 1 ? Math.max(1_800_000, frames[1]!.validMs - firstMs) : 3_600_000;
-  const lastStepMs = frames.length > 1 ? Math.max(1_800_000, lastMs - frames.at(-2)!.validMs) : 3_600_000;
+  const firstStepMs = frames.length > 1 ? Math.max(MIN_FRAME_STEP_MS, frames[1]!.validMs - firstMs) : HOUR_MS;
+  const lastStepMs = frames.length > 1 ? Math.max(MIN_FRAME_STEP_MS, lastMs - frames.at(-2)!.validMs) : HOUR_MS;
   const outside = !frames.length || refMs < firstMs - firstStepMs * 0.5 || refMs > lastMs + lastStepMs * 0.5;
   const { date, startMs, endMs } = localSolarDayWindow(lonDeg, outside ? refMs : Math.min(lastMs, Math.max(firstMs, refMs)));
   const picked = outside ? [] : frames.filter(f => f.validMs >= startMs && f.validMs < endMs);
@@ -43,7 +46,7 @@ export function selectSolarDateFrames(
   if (!Number.isFinite(utcMidnight) || new Date(utcMidnight).toISOString().slice(0, 10) !== date) {
     return { date, frames: [], outOfHorizon: true };
   }
-  const win = localSolarDayWindow(lonDeg, utcMidnight + Math.round((12 - lonDeg / 15) * 3_600_000));
+  const win = localSolarDayWindow(lonDeg, utcMidnight + Math.round((12 - lonDeg / 15) * HOUR_MS));
   const picked = frames.filter(f => f.validMs >= win.startMs && f.validMs < win.endMs);
   return { date: win.date, frames: picked, outOfHorizon: !picked.length };
 }

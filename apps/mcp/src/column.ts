@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { localMs, LIFT_LAYERS, resolveAutoBuild, sampleFrameWindAtMsl, timeZoneOffsetMinutesAt, zoneClock, type PinnedBuild, type PointFrame } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { getProduct } from '@av/contracts/models';
@@ -7,7 +8,7 @@ import type { ModelId } from '@av/contracts/publication';
 import type { ProfileResponse } from '@av/contracts/point-products';
 import { STAR_WIND_SOFTENING_PARAMETERS, windFromComponents } from '@av/soaring';
 import { sunriseSunsetInRange } from '@av/solar';
-import { appLink, autoPicker, basis, covers, instant, pinnedBuild, today, type Api, type Options, type Place } from './runs.ts';
+import { AFTERNOON, appLink, autoPicker, basis, covers, instant, pinnedBuild, today, type Api, type Options, type Place } from './runs.ts';
 import { degrees, localTime, round } from './hours.ts';
 
 type Frame = ProfileResponse['frames'][number];
@@ -15,7 +16,6 @@ type Level = Frame['profile']['levels'][number];
 /** An inversion: base and top are levels, rise in °C. */
 export interface Layer { readonly base: number; readonly top: number; readonly rise: number; readonly strong: boolean }
 
-const HOUR_MS = 3_600_000;
 /** Inversions are looked for this far above the model's ground; a rise under MIN_RISE_C is noise. */
 const INVERSION_DEPTH_M = 4000, MIN_RISE_C = 0.3;
 const { inversionMinLidAglM, inversionMinRiseC, inversionMinGradientCPerM } = STAR_WIND_SOFTENING_PARAMETERS;
@@ -267,7 +267,7 @@ export async function dayColumn(api: Api, request: ColumnRequest, options: Optio
     heights_agl_m: shape.heights, ...(shape.launchMslM === undefined ? {} : { launch_msl_m: shape.launchMslM }), ...(shape.shearAglM ? { shear_agl_m: shape.shearAglM } : {}) } };
   if (date < today(now, timeZone)) return { ...head, available: false as const, kind: 'past', reason: 'no past soundings are kept: point gives a past day at a named launch' };
   if (pinned && !covers(pinned, place)) return { ...head, available: false as const, kind: 'not_covered', reason: 'that model does not cover this place' };
-  const build = await pick(api, request, place, timeZone, localMs(date, 13 * 60, timeZone), options);
+  const build = await pick(api, request, place, timeZone, localMs(date, AFTERNOON, timeZone), options);
   if (!build) return { ...head, available: false as const, kind: 'out_of_horizon', reason: 'no run reaches that day' };
   const inSpan = (ms: number) => { const clock = zoneClock(ms, timeZone); return clock?.day === date && clock.minute >= span.from * 60 && clock.minute < (span.to + 1) * 60; };
   const frames = build.manifest.frames.filter(frame => inSpan(Date.parse(frame.validTime)));

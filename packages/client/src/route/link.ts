@@ -1,4 +1,5 @@
 import type { ClimbUnit, UnitSystem, WindSpeedUnit } from '../client-view.ts';
+import { SPEED_PRECISION, MAX_DWELL_SECONDS, MAX_LEGS, MAX_LEG_SPEED_KMH, MAX_SPEED_KMH, MIN_LEG_SPEED_KMH, MIN_SPEED_KMH } from '@av/contracts/route-limits';
 import type { SpeedMode } from './model.ts';
 
 /** A URL parameter as a finite number, or null. */
@@ -57,15 +58,15 @@ export function appendLinkedUnits(params: URLSearchParams, units: LinkedUnits | 
 
 export function routeParams(params: URLSearchParams) {
   const rawRouteSpeed = finiteParam(params.get('routeSpeed')), departure = params.get('routeAt');
-  const routeSpeed = rawRouteSpeed !== null && rawRouteSpeed >= 5 && rawRouteSpeed <= 80 ? rawRouteSpeed : null;
+  const routeSpeed = rawRouteSpeed !== null && rawRouteSpeed >= MIN_SPEED_KMH && rawRouteSpeed <= MAX_SPEED_KMH ? rawRouteSpeed : null;
   const route = /^[?-~]{4,400}$/.test(params.get('route') ?? '') ? params.get('route') : null;
   const routeModeParam: SpeedMode = params.get('routeMode') === 'ground' ? 'ground' : 'air';
   const groundRoute = Boolean(route && routeSpeed !== null && routeModeParam === 'ground');
   const rawLegs = groundRoute ? (params.get('routeLegs') ?? '').split(',').filter(Boolean).map(finiteParam) : [];
-  const routeLegSpeeds = rawLegs.length >= 1 && rawLegs.length <= 12 && rawLegs.every((v): v is number => v !== null && v >= 1.8 && v <= 150)
-    ? rawLegs.map(v => Math.round(v * 100) / 100) : null;
+  const routeLegSpeeds = rawLegs.length >= 1 && rawLegs.length <= MAX_LEGS && rawLegs.every((v): v is number => v !== null && v >= MIN_LEG_SPEED_KMH && v <= MAX_LEG_SPEED_KMH)
+    ? rawLegs.map(v => Math.round(v * SPEED_PRECISION) / SPEED_PRECISION) : null;
   const rawDwell = groundRoute ? finiteParam(params.get('routeDwell')) : null;
-  const routeLaunchDwellS = rawDwell !== null && rawDwell > 0 && rawDwell <= 43_200 ? Math.round(rawDwell) : null;
+  const routeLaunchDwellS = rawDwell !== null && rawDwell > 0 && rawDwell <= MAX_DWELL_SECONDS ? Math.round(rawDwell) : null;
   return {
     /** The route planner's encoded turnpoints (`@av/client/route/model`), validated when the planner decodes it. */
     route,
@@ -99,7 +100,7 @@ export function appendRouteParams(params: URLSearchParams, state: {
       set('routeSpeed', state.routeSpeed);
       if (state.routeSpeedMode === 'ground') {
         set('routeMode', 'ground');
-        set('routeLegs', state.routeLegSpeeds?.length ? state.routeLegSpeeds.map(v => Math.round(v * 100) / 100).join() : null);
+        set('routeLegs', state.routeLegSpeeds?.length ? state.routeLegSpeeds.map(v => Math.round(v * SPEED_PRECISION) / SPEED_PRECISION).join() : null);
         set('routeDwell', (state.routeLaunchDwellS ?? 0) > 0 && Math.round(state.routeLaunchDwellS!));
       }
     }

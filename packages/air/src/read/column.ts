@@ -9,10 +9,12 @@ import type { Band } from './model.ts';
 /** The winds of an hour. */
 export type WindColumn = Pick<Hour, 'ground' | 'u' | 'v' | 'levels'>;
 type AirColumn = WindColumn & Partial<Pick<Hour, 'temp' | 'dew'>>;
-/** The ground is the lowest level, with the 2 m temperature and the 10 m wind. */
+/** Merge the 10 m wind with the temperature at 2 m. Ignore profile levels too close to that surface sample. */
+const SURFACE_AGL_M = 2;
+const MIN_PROFILE_AGL_M = 12;
 export const column = perObject(({ ground, temp = null, dew = null, u, v, levels }: AirColumn): readonly Level[] => [
-  { z: ground + 2, temp, dew, u, v, up: null },
-  ...levels.filter(({ z }) => z > ground + 12)
+  { z: ground + SURFACE_AGL_M, temp, dew, u, v, up: null },
+  ...levels.filter(({ z }) => z > ground + MIN_PROFILE_AGL_M)
 ]);
 /** Change in temperature between two levels, °C per km. */
 export const lapse = (a: Level, b: Level): number | null =>
@@ -39,11 +41,12 @@ export function bands(
   }
   return out;
 }
+const BORDER_BISECTIONS = 10;
 /** Layers in which a value is at least `edge`, with their exact limits by bisection. */
 export function bandsOver(levels: readonly Level[], valueAt: (z: number) => number | null, edge: number): Band[] {
   const border = (outside: number, inside: number): number => {
     let [out, within] = [outside, inside];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < BORDER_BISECTIONS; i++) {
       const middle = (out + within) / 2;
       if ((valueAt(middle) ?? 0) >= edge) within = middle;
       else out = middle;
@@ -79,7 +82,7 @@ export interface FullWind extends Wind {
 /** Wind at a height. Below the lowest level it approaches the 10 m wind. */
 export function windAt(hour: WindColumn, z: number): FullWind | null {
   const levels = column(hour);
-  const height = Math.max(z, hour.ground + 2);
+  const height = Math.max(z, hour.ground + SURFACE_AGL_M);
   const u = at(levels, 'u', height);
   const v = at(levels, 'v', height);
   return u === null || v === null ? null : { u, v, ...polar(u, v) };

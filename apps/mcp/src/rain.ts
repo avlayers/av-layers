@@ -1,9 +1,9 @@
-import { eligibleRun, precipWindowHours, type PinnedBuild, type PointFrame } from '@av/client';
+import { HOUR_MS } from '@av/contracts/time';
+import { eligibleRun, readableRun, precipWindowHours, type PinnedBuild, type PointFrame } from '@av/client';
 import type { Api, Place } from './runs.ts';
 import { localTime, round } from './hours.ts';
 
 type RainFrame = Pick<PointFrame, 'validTime' | 'intervalStart' | 'intervalEnd'> & { readonly layers: Partial<Record<string, { readonly status: string; readonly value: number | null }>> };
-const HOUR_MS = 3_600_000, EXPIRY_MARGIN_MS = 600_000;
 /** The rest of the forecast is in hand by now: an answer waits this long for an earlier run. */
 const EARLIER_MS = 3_000;
 
@@ -30,7 +30,7 @@ export async function overnightRain(api: Api, build: PinnedBuild, frames: readon
     const reads = AbortSignal.any([signal, AbortSignal.timeout(EARLIER_MS)]);
     try {
       const { model } = build.manifest, ptr = build.retained ? build : await api.latest(model, { signal: reads }), ok = (id: string) => eligibleRun(ptr, id, api);
-      const id = (ptr.retained ?? []).filter(row => Date.parse(row.cycle) <= from && Date.parse(row.expiresAt) - EXPIRY_MARGIN_MS > now && ok(row.buildId)).sort((a, b) => Date.parse(b.cycle) - Date.parse(a.cycle) || Date.parse(b.expiresAt) - Date.parse(a.expiresAt))[0]?.buildId;
+      const id = (ptr.retained ?? []).filter(row => Date.parse(row.cycle) <= from && readableRun(ptr, row, now, api)).sort((a, b) => Date.parse(b.cycle) - Date.parse(a.cycle) || Date.parse(b.expiresAt) - Date.parse(a.expiresAt))[0]?.buildId;
       if (id) {
         const run = await api.run(model, id, { signal: reads });
         const wanted = ok(id) ? run.manifest.frames.filter(frame => Date.parse(frame.validTime) > from && Date.parse(frame.intervalStart) < own.startMs).map(frame => frame.id) : [];
