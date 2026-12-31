@@ -554,3 +554,88 @@ it('keeps exact milliseconds for land_by_margin_min and pickup arrivalInterval w
     }
   });
 });
+
+it('tells how to recover from a deleted link run, and answers when called with those arguments (#2035)', async () => {
+  const past = '2026-10-28T10:00:00.000Z', deletedRun = '20261028T06Z-deadbeef';
+  const link = new URL('/v1/', options.appOrigin);
+  link.searchParams.set('model', model);
+  link.searchParams.set('run', deletedRun);
+  link.searchParams.set('route', encodeRoute(points));
+  link.searchParams.set('routeAt', past);
+  link.searchParams.set('routeSpeed', '25');
+  link.searchParams.set('routeMode', 'ground');
+  link.searchParams.set('routeLegs', '25.25');
+  link.searchParams.set('routeDwell', '300');
+  const url = link.href;
+
+  const api = new LaunchClient({ baseUrl: 'https://api.test', now: options.now, fetchImpl: async input => {
+    const req = new URL(String(input));
+    if (req.pathname.endsWith('/catalog')) return Response.json({ models: [{ model, available: true, cycle: build.manifest.cycle }] });
+    if (req.pathname.endsWith('/latest')) return Response.json(fixtureLatest(build.manifest));
+    if (req.pathname.includes(deletedRun)) return Response.json({ title: 'not-retained' }, { status: 404 });
+    return Response.json({ title: 'not-found' }, { status: 404 });
+  } });
+  clearLine();
+  const handler = createMcpHandler(() => createServer({ ...options, gate: async work => ({ value: await work(api) }) }));
+
+  const gone = await callTool(handler, 'route', { url });
+  expect(gone.isError).toBe(true);
+  expect(gone.content[0]?.text).toBe('The forecast of this link is no longer kept. Call again with model auto, start, speed_kmh and speed_basis');
+
+  // Calling with the arguments named in the error succeeds even though the departure in the link has passed.
+  const recovered = await callTool(handler, 'route', { url, model: 'auto', start, speed_kmh: 25, speed_basis: 'ground' });
+  expect(recovered.isError).toBeFalsy();
+  expect(parseTool(recovered)).toMatchObject({ kind: 'route', supported: true, model, run: buildId, speed_kmh: 25, speed_basis: 'ground' });
+
+  // Explicit `run` still keeps the original message.
+  const explicitRun = await callTool(handler, 'route', { points, model, run: deletedRun, start, speed_kmh: 25, speed_basis: 'ground' });
+  expect(explicitRun.isError).toBe(true);
+  expect(explicitRun.content[0]?.text).toBe('That run is no longer kept. Call again without run to read the latest one');
+});
+
+it('returns busy text for an unpinned link or dropped link run when latest is gone (#2035)', async () => {
+  const unpinned = new URL('/v2/', options.appOrigin);
+  unpinned.searchParams.set('model', model);
+  unpinned.searchParams.set('route', encodeRoute(points));
+  unpinned.searchParams.set('routeAt', start);
+  unpinned.searchParams.set('routeSpeed', '25');
+  unpinned.searchParams.set('routeMode', 'ground');
+
+  const pinnedOtherModel = new URL('/v1/', options.appOrigin);
+  pinnedOtherModel.searchParams.set('model', 'icon-eu');
+  pinnedOtherModel.searchParams.set('run', '20261028T06Z-deadbeef');
+  pinnedOtherModel.searchParams.set('route', encodeRoute(points));
+  pinnedOtherModel.searchParams.set('routeAt', start);
+  pinnedOtherModel.searchParams.set('routeSpeed', '25');
+
+  const api = new LaunchClient({ baseUrl: 'https://api.test', now: options.now, fetchImpl: async () =>
+    Response.json({ title: 'not-retained' }, { status: 404 })
+  });
+  const handler = createMcpHandler(() => createServer({ ...options, gate: async work => ({ value: await work(api) }) }));
+
+  const resUnpinned = await callTool(handler, 'route', { url: unpinned.href });
+  expect(resUnpinned.isError).toBe(true);
+  expect(resUnpinned.content[0]?.text).toBe('The forecast service is busy or unreachable. Try again in a minute');
+
+  // Naming another model drops the link's run, so a gone latest run is busy rather than a deleted link run.
+  const resDropped = await callTool(handler, 'route', { url: pinnedOtherModel.href, model, start, speed_kmh: 25, speed_basis: 'ground' });
+  expect(resDropped.isError).toBe(true);
+  expect(resDropped.content[0]?.text).toBe('The forecast service is busy or unreachable. Try again in a minute');
+});
+
+it('returns busy text when a planning read outlives its deadline (#2035)', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  const api = new LaunchClient({ baseUrl: 'https://api.test', now: options.now, fetchImpl: (input, init) => {
+    if (new URL(String(input)).pathname.endsWith('/latest')) return Promise.resolve(Response.json(fixtureLatest(build.manifest)));
+    return new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+    });
+  } });
+  const handler = createMcpHandler(() => createServer({ ...options, gate: async work => ({ value: await work(api) }) }));
+
+  const pending = callTool(handler, 'suggest', { ...origin, model, start });
+  await vi.advanceTimersByTimeAsync(20_100);
+  const res = await pending;
+  expect(res.isError).toBe(true);
+  expect(res.content[0]?.text).toBe('The forecast service is busy or unreachable. Try again in a minute');
+});
