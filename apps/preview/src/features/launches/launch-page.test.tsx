@@ -268,8 +268,10 @@ beforeEach(() => {
   document.body.appendChild(host);
 });
 
-afterEach(() => {
+afterEach(async () => {
   render(null, host);
+  // Runs Preact's queued effects on the fake clock: a queue left waiting blocks every later test's effects.
+  await vi.advanceTimersByTimeAsync(100);
   win.close();
   vi.useRealTimers();
 });
@@ -407,6 +409,34 @@ describe('LaunchPage build expiry', () => {
     seen.at(-1)!([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
     await flushEffects();
     expect(mocks.compareShow).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])('loads the hill after the forecast, at idle, unless Save-Data (%s) (#2291)', async saveData => {
+    vi.stubGlobal('navigator', Object.assign(Object.create(win.navigator), { connection: { saveData } }));
+    mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000));
+    mountPage({ now: () => BASE_TIME_MS });
+    await flushEffects(8);
+    expect(mocks.deckMount).toHaveBeenCalledOnce();
+    expect(mocks.deckMount.mock.lastCall![3].groundAlong).toBeUndefined();
+    expect(typeof mocks.deckRefresh.mock.lastCall?.[1].groundAlong).toBe(saveData ? 'undefined' : 'function');
+  });
+
+  it('holds the hill back while the forecast is still loading (#2291)', async () => {
+    let finish = () => {};
+    mocks.seriesLoad.mockImplementation(async (build: PinnedBuild | null, _, { onProgress }) => {
+      if (!build) return;
+      onProgress(makeSeries(build), build.manifest.frames.length, true);
+      finish = () => onProgress(makeSeries(build), build.manifest.frames.length, false);
+    });
+    mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000));
+    mountPage({ now: () => BASE_TIME_MS });
+    await flushEffects(8);
+    const given = () => [...mocks.deckMount.mock.calls.map(call => call[3]), ...mocks.deckRefresh.mock.calls.map(call => call[1])].some(opts => opts.groundAlong);
+    expect(mocks.deckMount).toHaveBeenCalledOnce();
+    expect(given()).toBe(false);
+    finish();
+    await flushEffects(8);
+    expect(given()).toBe(true);
   });
 
   it('saves a scroll before navigation, even without scrollend', async () => {
@@ -3565,9 +3595,9 @@ describe('LaunchPage default hour address hygiene (#1951)', () => {
   }
 
   function latestDeckOnFrame(): (frameId: string) => void {
-    const refreshCalls = mocks.deckRefresh.mock.calls;
-    if (refreshCalls.length > 0) return (refreshCalls.at(-1)![1] as { onFrame: (id: string) => void }).onFrame;
-    return (mocks.deckMount.mock.calls.at(-1)![3] as { onFrame: (id: string) => void }).onFrame;
+    // The newer of the last refresh and the last mount: a new build mounts a new deck.
+    const refreshed = (mocks.deckRefresh.mock.invocationCallOrder.at(-1) ?? -1) > mocks.deckMount.mock.invocationCallOrder.at(-1)!;
+    return ((refreshed ? mocks.deckRefresh.mock.lastCall![1] : mocks.deckMount.mock.lastCall![3]) as { onFrame: (id: string) => void }).onFrame;
   }
 
   it('keeps the plain address after 300 ms when opened without t=, keeps t= on Copy link / Map / Nearby / model switch, and adds t= when picking an hour', async () => {
