@@ -6,7 +6,8 @@ import { inPane, paneWidth } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { Key } from '../layers/Key.tsx';
 import { WindHeight } from '../layers/WindHeight.tsx';
-import { LayersButton, ReliefButton, ReliefTools, Starts, WayOut } from '../parts/doors.tsx';
+import { FromHere, Starts, startsOnMap } from '../map/starts.tsx';
+import { LayersButton, ReliefButton, ReliefTools, WayOut } from '../parts/doors.tsx';
 import { attachPane, buttonRows, hasLegend } from '../parts/pane/index.ts';
 import { paneView, type PaneView } from '../parts/panes.ts';
 import { Safe } from '../parts/Safe.tsx';
@@ -49,6 +50,7 @@ function Floats({ view }: { readonly view: View }) {
       </div>
       <div>
         {!pane && <Starts />}
+        {pane === 'launch' && startsOnMap() && <FromHere />}
         {rows >= (pane ? ROWS.relief : ROWS.all) && (
           <>
             <ReliefTools />

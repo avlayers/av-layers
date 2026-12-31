@@ -23,6 +23,7 @@ import {
   fromLaunch,
   hasSelection,
   inViewRoute,
+  isStartGiven,
   pull,
   remember,
   settle,
@@ -113,7 +114,7 @@ const xcStartMark = (): readonly Extra[] => {
 
 tool('route', {
   tap(at) {
-    if (S.page === 'xc') {
+    if (S.page === 'xc' && !isStartGiven()) {
       addPoint(at, true);
       return;
     }

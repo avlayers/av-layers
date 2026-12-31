@@ -2,7 +2,7 @@ import { effect, signal } from '@preact/signals';
 import type { ReadonlySignal } from '@preact/signals';
 import type { RouteWiring } from '../features/route/route-types';
 import { packsOpen } from './pack-wiring';
-import { routeOpen } from './route-wiring';
+import { routeAside, routeOpen } from './route-wiring';
 
 /** Whether the glide planner is open; lives here so startup never imports the glide chunk. */
 export const glideOpen = signal(false);
@@ -22,8 +22,9 @@ export function installExclusivePanels(
   glide: { close(): void } | null = null
 ): { clearAside(): void } {
   let pointWas = false, routeWas = false, packsWas = false, glideWas = false, aside: string | null = null;
+  const keep = (encoded: string | null) => { aside = encoded; routeAside.value = encoded !== null; };
   const setAside = () => {
-    aside = route?.encoded() ?? null;
+    keep(route?.encoded() ?? null);
     if (route?.suspend) route.suspend(false);
     else route?.restore(null, false);
   };
@@ -48,25 +49,25 @@ export function installExclusivePanels(
     if (gliding && (pointNew || routeNew)) {
       glide?.close();
       if (pointOpen && planning) {
-        if (routeNew || !pointNew) { aside = null; point.close(); }
+        if (routeNew || !pointNew) { keep(null); point.close(); }
         else setAside();
       }
       return;
     }
     if (pointOpen && planning) {
       // Both at once (a link carrying both): the route wins.
-      if (routeNew || !pointNew) { aside = null; point.close(); return; }
+      if (routeNew || !pointNew) { keep(null); point.close(); return; }
       setAside();
       return;
     }
-    if (planning) aside = null;
+    if (planning) keep(null);
     if (closed && aside !== null && !planning && !pointOpen && !downloading && !gliding) {
       const back = aside;
-      aside = null;
+      keep(null);
       route?.restore(back, false);
       writeUrl();
     }
   });
   signal.addEventListener('abort', stop, { once: true });
-  return { clearAside: () => { aside = null; } };
+  return { clearAside: () => { keep(null); } };
 }

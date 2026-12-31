@@ -11,6 +11,7 @@ import { canSaveAreas } from '../core/feed.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
 import { offerBelow } from '../map/tools.ts';
+import { startsOnMap } from '../map/starts.tsx';
 import { Head, judged } from '../parts/Head.tsx';
 import { isSaved } from '../places/known.ts';
 
@@ -30,7 +31,9 @@ export function SaveButton({ spot }: { readonly spot: Spot }) {
 }
 export const GlideButton = () => <IconButton act="glide" icon="slope" label="Glide" />;
 export const RouteButton = ({ wide }: { readonly wide?: boolean }) =>
-  wide && (offerBelow() || S.words) ? null : <IconButton act="route-from" icon="route" label="Route" />;
+  wide && (offerBelow() || S.words || startsOnMap()) ? null : (
+    <IconButton act="route-from" icon="route" label="Route" />
+  );
 /** Gives the place to the pane below, for example as a turnpoint. */
 export function OfferButton() {
   const offer = offerBelow();

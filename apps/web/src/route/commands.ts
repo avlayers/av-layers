@@ -122,6 +122,10 @@ export function xcSpot(): Reading<Spot | null> {
 
 export type NamedStanding = Standing & { readonly name?: string; readonly isTow?: boolean };
 let heldOrigin: NamedStanding | null = null;
+/** The place a route was started from: the next tap on the map sets its goal. */
+let given: Pos | null = null;
+export const isStartGiven = (): boolean =>
+  given !== null && S.route.points.length === 1 && isSamePlace(S.route.points[0]!, given);
 
 export function xcOrigin(): readonly [NamedStanding | null, boolean] {
   if (!feed().online) return [null, false];
@@ -274,6 +278,10 @@ const savedById = (id: string) => S.routes.find(one => one.id === id);
 define({
   route() {
     if (!(resumedUnder && routeUnder?.route === S.route && (isFlying() || matchesViews(routeUnder.views)))) {
+      if (openPlace(S)) {
+        act('route-from');
+        return;
+      }
       resetOffScreenRoute();
     }
     openRoute();
@@ -283,6 +291,7 @@ define({
     if (S.route.points.length > 1 && isSamePlace(S.route.points[0]!, start)) openRoute();
     else {
       replaceRoute([start], true);
+      given = start;
       S.page = 'xc';
     }
   },

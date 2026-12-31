@@ -6,6 +6,9 @@ import type { PreviewOps } from './display-ops';
 /** Whether the planner is open, for the Route button. */
 export const routeOpen = signal(false);
 
+/** Whether a route waits behind an open forecast: the card then adds to it. */
+export const routeAside = signal(false);
+
 /**
  * The route's handle in the startup bundle. The planner chunk loads on first use (the Route button, **X**, the
  * point card or a `route=` link) and its session does the rest; until then the map's clicks and Escape are its own.

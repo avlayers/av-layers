@@ -12,6 +12,7 @@ import { define, named } from '../core/run.ts';
 import { isLandscape, isPaneBeside, isWide, paneWidth } from '../core/size.ts';
 import { LAUNCH_PAGES, launchPage, S, SPANS, type LaunchPage } from '../core/state.ts';
 import { offerBelow } from '../map/tools.ts';
+import { startsOnMap } from '../map/starts.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { isDeep, scrollTo, showPage } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';
@@ -33,14 +34,15 @@ const ROOMY = 350;
 const PhoneHead = ({ spot }: { readonly spot: Spot }) => (
   <LaunchHead spot={spot} act={`page:${S.page ? '' : S.lastPage}`}>
     <SaveButton spot={spot} />
-    {offerBelow() ? (
-      <OfferButton />
-    ) : (
-      <>
-        <GlideButton />
-        {paneWidth() >= (S.words ? 380 : ROOMY) && <RouteButton />}
-      </>
-    )}
+    {!startsOnMap() &&
+      (offerBelow() ? (
+        <OfferButton />
+      ) : (
+        <>
+          <GlideButton />
+          {paneWidth() >= (S.words ? 380 : ROOMY) && <RouteButton />}
+        </>
+      ))}
     <ShareButton />
     {paneWidth() >= ROOMY && <StepButton />}
   </LaunchHead>

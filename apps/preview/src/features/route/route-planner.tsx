@@ -1190,7 +1190,8 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       // A route off screen (the map moved to another place) gives way to a new one here.
       if (planner) close();
       const start = map.project([point.lon, point.lat]), end = map.unproject([start.x + map.getContainer().clientWidth * 0.2, start.y]).wrap();
-      open([point, shortened(point, { lat: end.lat, lon: end.lng })], { push: true, autoSuggest: true });
+      // The profile can cover the goal: the map then makes room, at most at this zoom.
+      open([point, shortened(point, { lat: end.lat, lon: end.lng })], { fit: true, push: true, autoSuggest: true });
     },
     escape: () => planner?.escape() ?? false,
     key: event => planner?.key(event) ?? false,

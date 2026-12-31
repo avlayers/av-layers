@@ -30,6 +30,20 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     expect([S.t, clockNow().date(Math.floor(S.t / 24))]).toEqual([t, date]);
   });
 
+  it('starts at the open place with the Route button, keeps the scale, and sets the goal with the next tap', async () => {
+    for (const size of [PHONE, DESKTOP]) {
+      resize(size);
+      await open('open:elfer');
+      const { at } = S.site!;
+      const { k } = S.map;
+      await go('route');
+      expect([S.pane, S.page, S.route.points, S.map.k]).toEqual(['route', 'xc', [at], k]);
+      expect(document.querySelector('.tap-hint [aria-label]')?.getAttribute('aria-label')).toBe('Tap the map: goal');
+      await go(`tap:${xy(47.2, 11.5).join()}`);
+      expect([S.route.points.length, S.route.points[0]]).toEqual([2, at]);
+    }
+  });
+
   it('defaults to Day start window, toggles to Hour, surfaces XContest points, FAI score badge, Danger/Model-edge cues, and opens Route from Launch in 1 tap', async () => {
     resize(PHONE);
     await open('open:elfer');
@@ -73,16 +87,17 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     await settle();
     expect(textOf('.head small')).toMatch(/FAI \d+ pt/);
 
-    /* Desktop S.words = true: persisted off-screen route resets in place on Search -> go-launch -> Route */
+    /* Desktop S.words = true: Search -> go-launch -> Route starts there in place of a persisted off-screen route */
     resize(DESKTOP);
     await open(setLine(xy(47.39, 11.18), xy(47.41, 11.22)), 'close');
     S.words = true;
     await go('show:search', 'go-launch:47.16,11.86,Mt John');
     const atSearch = [S.map.x, S.map.y] as const;
+    const found = S.site!.at;
     await go('route');
-    expect([S.route.points, [S.map.x, S.map.y]]).toEqual([[], atSearch]);
+    expect([S.route.points, [S.map.x, S.map.y]]).toEqual([[found], atSearch]);
 
-    /* Manual pan/zoom inside Route before Leave still resumes off-screen Rofan on Route, while panning after Leave resets */
+    /* Manual pan/zoom inside Route before Leave still resumes off-screen Rofan on Route, while panning after Leave starts at the open launch */
     await open('open:elfer', 'route', 'route-load:rofan');
     const rofanLen = S.route.points.length;
     S.map.x += 12;
@@ -96,8 +111,9 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     handOver();
     leaveSections();
     await settle();
+    const elfer = S.site!.at;
     await go('route');
-    expect(S.route.points).toEqual([]);
+    expect(S.route.points).toEqual([elfer]);
 
     /* Cross-timezone Launch -> Route -> XC pan updates middle() and queries origin's local solar day */
     const now = Date.UTC(2026, 7, 13, 8, 6);
