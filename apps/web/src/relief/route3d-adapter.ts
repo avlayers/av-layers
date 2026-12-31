@@ -29,7 +29,7 @@ import {
   type Route3DSample,
   type Route3DTurnpoint
 } from '@av/route3d/contract';
-import { feed, format, msOf, S } from '@av/state';
+import { feed, format, msOf, S, TURNPOINT_M } from '@av/state';
 import { LAYERS } from '../map/layers.ts';
 import { launchesInView } from '../map/launches.ts';
 import { airspaceInks } from '../map/lines.ts';
@@ -383,7 +383,7 @@ export function buildV2Route3DData(basemapOverride: Route3DBasemap | null, showL
   const landmarks = [
     ...buildPeakLandmarks(mid, maxSpanM, relief),
     ...buildLaunchLandmarks(mid, maxSpanM, false)
-  ].filter(lm => points.every(at => distance(xy(lm.lat, lm.lon), at) > 200));
+  ].filter(lm => points.every(at => distance(xy(lm.lat, lm.lon), at) > TURNPOINT_M));
 
   return {
     mode: 'route',

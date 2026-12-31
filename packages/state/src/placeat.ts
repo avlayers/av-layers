@@ -23,7 +23,7 @@ export function completeAt(at: Pos): Spot | null {
   return launch && !isBare(launch) ? launch : null;
 }
 /** A turnpoint this close to a launch is that launch, m. */
-const TURNPOINT_M = 80;
+export const TURNPOINT_M = 80;
 export const launchOfTurnpoint = (at: Pos): Reading<Spot | null> => launchWithin(TURNPOINT_M, at);
 
 /** Two positions this close together are the same place for the app, m. */
