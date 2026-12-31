@@ -19,7 +19,6 @@ import { createRuns } from '../src/live/runs/index.ts';
 import { createXcTiles, type XcServer } from '../src/live/xc/tiles.ts';
 import { buildOf, CYCLE, firstHours, HOUR, NO_STORAGE, NOW, PLACE } from './served.ts';
 
-const CLOCK = clockAt('Europe/Vienna', NOW);
 export const DEFAULT_XC_OPTS = { shape: 'open', window: 'hour', polar: 'pg-sport' } as const;
 
 /** The UTC date of a moment. */
@@ -83,10 +82,13 @@ export function createXcTestHarness(
   fetchXcTile: ReturnType<typeof vi.fn>,
   {
     builds,
+    zone = 'Europe/Vienna',
     online = true,
     budgetBytes = 16 * 1024 * 1024
   }: {
     builds?: readonly PinnedBuild[];
+    /** The time zone of the places in view. */
+    zone?: string;
     online?: boolean;
     budgetBytes?: number;
   } = {}
@@ -99,7 +101,7 @@ export function createXcTestHarness(
         model,
         available: true,
         bounds: [-180, -90, 180, 90],
-        nominalDxMeters: 2200
+        nominalDxMeters: model === 'gfs' ? 28_000 : 2200
       })),
     latest: async (model: string) => byModel.get(model),
     sample: async () => ({ frames: [{ layers: { 'sfc-temp-c': { status: 'ok', value: 20 } } }] }),
@@ -122,7 +124,7 @@ export function createXcTestHarness(
     server,
     requests,
     runs,
-    clockOf: () => CLOCK,
+    clockOf: () => clockAt(zone, NOW),
     isOnline: () => isOnline,
     fetchTile: fetchXcTile as unknown as NonNullable<Parameters<typeof createXcTiles>[0]['fetchTile']>
   });
@@ -133,12 +135,12 @@ export function createXcTestHarness(
     requests,
     budget,
     evictCache,
-    async settle(opts: Parameters<typeof tiles>[0], ms: number, box: Box) {
+    async settle(opts: Parameters<typeof tiles>[0], ms: number, box: Box, day?: XcDay) {
       for (let i = 0; i < 4; i++) {
-        tiles(opts, ms, box, { model: null });
+        tiles(opts, ms, box, { model: null }, day);
         await vi.advanceTimersByTimeAsync(50);
       }
-      return tiles(opts, ms, box, { model: null });
+      return tiles(opts, ms, box, { model: null }, day);
     },
     setOnline: (v: boolean) => {
       isOnline = v;

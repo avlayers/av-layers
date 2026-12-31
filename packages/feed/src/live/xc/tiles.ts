@@ -14,7 +14,7 @@ import {
 import { fetchXcTile, XcTileCapacityError } from '@av/client/xc';
 import { sampleXc, xcDaySpanKey, xcTileBytes } from '@av/client/xc-sample';
 import { normalizeLon } from '@av/contracts/geometry';
-import type { XcDay } from '@av/contracts/xc-day';
+import { solarDayAt, xcDayIndex, type XcDay } from '@av/contracts/xc-day';
 import { XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM } from '@av/contracts/xc-file';
 import { UNITS_PER_DEGREE, latLon, WORLD, type Box, type LatLon } from '@av/pilot';
 import { Cache } from '@av/air/cache';
@@ -151,6 +151,13 @@ export async function withXcRoom<T>(
   }
 }
 
+/** A moment of the chosen day in the middle of the box, so that the run is one that has this day. */
+function momentOf(day: XcDay, ms: number, [x0, y0, x1, y1]: Box): number {
+  const zone = Math.round(normalizeLon(latLon([(x0 + x1) / 2, (y0 + y1) / 2]).lon) / 15);
+  const { startMs, noonMs, endMs } = solarDayAt(zone * 15, xcDayIndex(zone, day));
+  return ms >= startMs && ms < endMs ? ms : noonMs;
+}
+
 function tileFieldKey(buildId: string, { details, approximate, options, frameId, day }: FieldSpec, box: Box): string {
   const timeKey =
     options.window === 'day'
@@ -243,7 +250,7 @@ export function createXcTiles(config: XcTilesOptions) {
   const retries = new Cache<string, boolean>(MAX_DETAIL_TILES);
 
   const read = (options: XcOptions, ms: number, box: Box, choice: Choice, day: XcDay): Reading<Field> => {
-    const seen = viewAt(box, ms, choice);
+    const seen = viewAt(box, options.window === 'day' ? momentOf(day, ms, box) : ms, choice);
     if (seen.state !== 'ready') return seen;
     const { frame } = seen.value;
     const { buildId } = frame.run.build.manifest;
