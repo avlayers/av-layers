@@ -75,12 +75,6 @@
     .launch-summary .point-rose { width: 68px; height: 68px; }
   }
 
-  /* Grow day targets upward to leave the first plotted hour free. */
-  .launch-wg-panel .launch-chart-host:has(.wg-day-banner) { padding-top: 30px; }
-  .launch-wg-panel .windgram-stitched { overflow: visible; }
-  .launch-wg-panel .wg-day-banner { transform: translateY(-9px); }
-  .launch-wg-panel .wg-day-banner-hit { y: -14px; height: 47px; }
-
   .launch-sticky-bar > .launch-keep { display: flex; width: fit-content; margin: 0 auto 4px; }
 
   /* Full days plus a glimpse of the next day, regardless of the number of stars. */

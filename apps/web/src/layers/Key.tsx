@@ -113,7 +113,7 @@ export function Key() {
       </b>
       <span
         class="key-colours"
-        data-dark={attr(isXc && isSurfaceDark())}
+        data-dark={attr(isSurfaceDark())}
         style={{ '--fade': String(S.map.opacity * drawn.layer.opacity) }}
       >
         {cells.map(({ color }, i) => (

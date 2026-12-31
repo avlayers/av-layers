@@ -1,5 +1,5 @@
 /** Numbers as text, in the units of the pilot. */
-import { formatter, isTowField, signed, type Format, type Spot } from '@av/pilot';
+import { formatter, isTowField, type Format, type Spot } from '@av/pilot';
 import { S } from './state.ts';
 
 let current: Format = formatter(S.units);
@@ -11,4 +11,4 @@ export function format(): Format {
 export const isAbove = (spot: Spot): boolean => S.above || isTowField(spot);
 /** A height above the sea, or above the place like the scale in its pictures. */
 export const heightText = (z: number, spot: Spot | null): string =>
-  spot && isAbove(spot) ? signed(z - spot.alt, format().height) : format().height(z);
+  format().heightFrom(z, spot && isAbove(spot) ? spot.alt : null);

@@ -211,44 +211,51 @@ function stepSubframe(
 
     if (va > 0) {
       const bonusM = land[cell] && workM > BONUS_RESERVE_M ? Math.min(BONUS_RANGE_M, (workM - BONUS_RESERVE_M) * gr * BONUS_GLIDE_SHARE) : 0;
-      for (let k = 0; k < HEADINGS; k++) {
-        const hx = DIR_UX[k * 2]!, hy = DIR_UY[k * 2]!, rDx = (va * hx + wu) * subDt, rDy = (va * hy + wv) * subDt, totM = Math.hypot(rDx, rDy);
-        if (totM < MIN_PROGRESS_M) continue;
-        const sink = tSink / Math.max(MIN_GROUND_SPEED_MPS, Math.hypot(tAir * hx + wu, tAir * hy + wv)), tFx = c + rDx * fxE + rDy * fxN, tFy = r + rDx * fyE + rDy * fyN;
-        const stopM = traceAdvectionRay(env, cell, c, r, tFx, tFy, totM, ceil, sink, totM / subDt, minClr, false, false, at);
-        if (stopM !== null && stopM < minStep) continue;
-        const legM = stopM ?? at.reachM, frac = legM / totM, dx = Math.fround(rDx * frac), dy = Math.fround(rDy * frac);
-        const eFx = Math.fround(frac < 1 ? c + (tFx - c) * frac : tFx), eFy = Math.fround(frac < 1 ? r + (tFy - r) * frac : tFy);
-        const canCont = stopM === null && prepareContinuation(at, okNext, vAir, contOff, crestM, triC, rawTriCrestM, at.endAltM, minClr, C, R, wrap, cell, eFx, eFy);
+      let oddMask = 0;
+      for (let pass = 0; pass < 2; pass++) {
+        if (pass === 1 && !oddMask) break;
+        for (let k = 0; k < HEADINGS; k++) {
+          if (pass === 1 && !(oddMask & (1 << k))) continue;
+          const h = k * 2 + pass;
+          const hx = DIR_UX[h]!, hy = DIR_UY[h]!, rDx = (va * hx + wu) * subDt, rDy = (va * hy + wv) * subDt, totM = Math.hypot(rDx, rDy);
+          if (totM < MIN_PROGRESS_M) continue;
+          const sink = tSink / Math.max(MIN_GROUND_SPEED_MPS, Math.hypot(tAir * hx + wu, tAir * hy + wv)), tFx = c + rDx * fxE + rDy * fxN, tFy = r + rDx * fyE + rDy * fyN;
+          const stopM = traceAdvectionRay(env, cell, c, r, tFx, tFy, totM, ceil, sink, totM / subDt, minClr, false, false, at);
+          if (pass === 0 && stopM !== null) oddMask |= (1 << k) | (1 << ((k + HEADINGS - 1) % HEADINGS));
+          if (stopM !== null && stopM < minStep) continue;
+          const legM = stopM ?? at.reachM, frac = legM / totM, dx = Math.fround(rDx * frac), dy = Math.fround(rDy * frac);
+          const eFx = Math.fround(frac < 1 ? c + (tFx - c) * frac : tFx), eFy = Math.fround(frac < 1 ? r + (tFy - r) * frac : tFy);
+          const canCont = stopM === null && prepareContinuation(at, okNext, vAir, contOff, crestM, triC, rawTriCrestM, at.endAltM, minClr, C, R, wrap, cell, eFx, eFy);
 
-        let dest = -1, stepOk = false, canBonus = false;
-        for (let off = -3; off <= 2; off++) {
-          const m = (k * 2 + off + DIRS) % DIRS, ux = DIR_UX[m]!, uy = DIR_UY[m]!, gain = dx * ux + dy * uy;
-          if (gain <= 0) continue;
-          let tot = gain;
-          if (stopM === null) {
-            const cont = canCont ? continuationM(dpNext, at, m) : 0;
-            if (cont > 0) tot += cont;
-            else {
-              if (dest < 0) {
-                stepNeighbors(c, r, eFx, eFy, C, R, wrap);
-                dest = STEP_NB[0]!;
-                const fwd = STEP_NB[1]!, fwdOk = fwd !== cell && land[fwd] === 1 && okNext[fwd] === 1 && at.endAltM - (fwd === triC ? rawTriCrestM : crestM[fwd]!) >= minClr;
-                stepOk = dest !== cell ? safeEnd(dest) : fwdOk && safeEnd(fwd);
-                canBonus = stepOk && bonusM > MIN_PROGRESS_M && clMps[cOff + dest]! > MIN_THERMAL_MPS;
-              }
-              if (!stepOk) {
-                if (at.lastSafeM < minStep) continue;
-                tot = gain * (at.lastSafeM / legM);
-              } else if (canBonus) {
-                // Even an unobstructed terminal glide adds at most bonusM to this Float32 score.
-                if (Math.fround(gain + bonusM) < dpCur[cBase + m]!) continue;
-                const bE = bonusM * ux, bN = bonusM * uy, bGs = Math.max(MIN_GROUND_SPEED_MPS, Math.hypot(tAir * ux + wu, tAir * uy + wv));
-                tot += traceAdvectionRay(env, dest, eFx, eFy, eFx + bE * fxE + bN * fxN, eFy + bE * fyE + bN * fyN, bonusM, at.endAltM, tSink / bGs, bGs, GLIDE_CLEARANCE_M, true, true) ?? bonusM;
+          let dest = -1, stepOk = false, canBonus = false;
+          for (let off = pass ? 0 : -3, end = pass ? 0 : 2; off <= end; off++) {
+            const m = (h + off + DIRS) % DIRS, ux = DIR_UX[m]!, uy = DIR_UY[m]!, gain = dx * ux + dy * uy;
+            if (gain <= 0) continue;
+            let tot = gain;
+            if (stopM === null) {
+              const cont = canCont ? continuationM(dpNext, at, m) : 0;
+              if (cont > 0) tot += cont;
+              else {
+                if (dest < 0) {
+                  stepNeighbors(c, r, eFx, eFy, C, R, wrap);
+                  dest = STEP_NB[0]!;
+                  const fwd = STEP_NB[1]!, fwdOk = fwd !== cell && land[fwd] === 1 && okNext[fwd] === 1 && at.endAltM - (fwd === triC ? rawTriCrestM : crestM[fwd]!) >= minClr;
+                  stepOk = dest !== cell ? safeEnd(dest) : fwdOk && safeEnd(fwd);
+                  canBonus = stepOk && bonusM > MIN_PROGRESS_M && clMps[cOff + dest]! > MIN_THERMAL_MPS;
+                }
+                if (!stepOk) {
+                  if (at.lastSafeM < minStep) continue;
+                  tot = gain * (at.lastSafeM / legM);
+                } else if (canBonus) {
+                  // Even an unobstructed terminal glide adds at most bonusM to this Float32 score.
+                  if (Math.fround(gain + bonusM) < dpCur[cBase + m]!) continue;
+                  const bE = bonusM * ux, bN = bonusM * uy, bGs = Math.max(MIN_GROUND_SPEED_MPS, Math.hypot(tAir * ux + wu, tAir * uy + wv));
+                  tot += traceAdvectionRay(env, dest, eFx, eFy, eFx + bE * fxE + bN * fxN, eFy + bE * fyE + bN * fyN, bonusM, at.endAltM, tSink / bGs, bGs, GLIDE_CLEARANCE_M, true, true) ?? bonusM;
+                }
               }
             }
+            if (tot > dpCur[cBase + m]!) dpCur[cBase + m] = tot;
           }
-          if (tot > dpCur[cBase + m]!) dpCur[cBase + m] = tot;
         }
       }
       continue;

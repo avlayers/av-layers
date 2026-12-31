@@ -8,10 +8,11 @@ pnpm input:proof --model icon-eu    # reads every configured field at one cell
 ```
 
 Each message has to match the configured parameter, level and time window before its
-values count. Winds come back relative to true north, and rain as the rate over the
-last interval of the run. Pinned-cycle admission waits up to 40 min once any host
-answers, falls back to configured mirrors when the primary fails to connect, and fails
-after 3 min when no host answers.
+values count; a downloaded file that fails these checks is read once more, then fails
+the build with its URL. Winds come back relative to true north, and rain as the rate
+over the last interval of the run. Pinned-cycle admission waits up to 40 min once any
+host answers, falls back to configured mirrors when the primary fails to connect, and
+fails after 3 min when no host answers.
 
 ## ICON-EU and ICON (DWD)
 

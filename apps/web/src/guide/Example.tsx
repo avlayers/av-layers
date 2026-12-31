@@ -4,8 +4,8 @@ import type { Topic } from '@av/sky';
 import { asSlider, circle, drawing } from '@av/sky/svg';
 import { S } from '@av/state';
 import { Icon, Svg } from '@av/ui';
-import { AirValues } from '../launch/reading.tsx';
-import { timeLine } from '../paint/sheet.ts';
+import { AirValues, timeLine } from '@av/charts';
+import { readerOf } from '../paint/view.ts';
 import { dayOf } from './skies/library.ts';
 import { paintSky, placeIn, WHOLE, type Paper, type View } from './skies/paint.ts';
 import { pointAt } from './skies/point.ts';
@@ -47,7 +47,7 @@ function OpenPicture({ sky, view, topic }: PictureProps) {
       </div>
       <div class="guide-read">
         <time>{Math.round(hour)}</time>
-        <AirValues day={dayOf(sky)} hour={hour} z={z} spot={null} topic={isMoved ? undefined : topic} />
+        <AirValues reader={readerOf(null)} day={dayOf(sky)} hour={hour} z={z} topic={isMoved ? undefined : topic} />
       </div>
     </>
   );

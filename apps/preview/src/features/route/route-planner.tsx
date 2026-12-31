@@ -2,7 +2,7 @@ import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { scheduleKmh } from '@av/versions/schedule';
 import { batch, computed, effect, signal } from '@preact/signals';
 import { render } from 'preact';
-import { frameStepMs, hasNativeProfiles, type DisplayUnits, type PinnedBuild, type RouteSampleValues } from '@av/client';
+import { frameStepMs, hasNativeProfiles, outlineMeetsView, type DisplayUnits, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { DEFAULT_XC_POLAR, type XcPolarId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import type { RouteEstimateResponse, SuggestedXcRoute, XcRouteMode, XcWindowMode } from '@av/contracts/xc-route';
@@ -20,11 +20,12 @@ import { condition, clearedGround, conditionRuns, groundNear, hazardRuns, legWin
 import { CONDITION_COLOUR, segmentColour } from './route-colour';
 import { RouteWinds } from './route-winds';
 import { offlineAfter, offlineRoute, packStates, ROUTE_PACK, routeOffline, routeOfflineEnabled, routePackBounds, setOfflineRoute } from '../../app/pack-wiring';
-import { routeAside } from '../../app/route-wiring';
+import { clearStoredRoutes, routeAside } from '../../app/route-wiring';
+import { glideOpen } from '../../app/exclusive-panels';
 import { packsSupported } from '../packs/pack-flag';
 import { apiBaseUrl, offlineFixture } from '../../app/services';
 import { groundAlong, groundEnvelope, releaseGround, type GroundEnvelope } from './route-ground';
-import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_MODE_KEY, ROUTE_SPEED_KEY } from '@av/versions';
+import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_MODE_KEY, ROUTE_RECENT_KEY, ROUTE_SPEED_KEY } from '@av/versions';
 import { KPH_PER_MPS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { knownHazard } from './route-verdict';
 import { RouteStrip, type RouteActions, type RouteMode, type Sheet } from './route-strip';
@@ -40,7 +41,7 @@ import { AIRSPACE_TAG } from '../airspace/airspace-release';
 
 /** Wind rows: read every 250 m, up to 1 km above the highest lift. */
 const WIND_STEP_M = 250, WIND_ABOVE_M = 1000;
-const EDITED_KEY = 'av.route.edited', SHEET_KEY = 'av.route.sheet', RECENT_KEY = 'av.route.recent', STEPS = 50;
+const EDITED_KEY = 'av.route.edited', SHEET_KEY = 'av.route.sheet', STEPS = 50;
 const GROUND_SAMPLES = 200;
 /** The opening line and the point card's first leg stay this short however far out the map is. */
 const FIRST_LEG_MAX_M = 100_000;
@@ -53,7 +54,7 @@ const readSpeed = (): number => { const value = Number(readStored(ROUTE_SPEED_KE
 const readSpeedMode = (): SpeedMode => readStored(ROUTE_MODE_KEY) === 'ground' ? 'ground' : 'air';
 
 const readRecent = (): string[] => {
-  try { const value: unknown = JSON.parse(readStored(RECENT_KEY) ?? '[]'); return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []; } catch { return []; }
+  try { const value: unknown = JSON.parse(readStored(ROUTE_RECENT_KEY) ?? '[]'); return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []; } catch { return []; }
 };
 
 const readSheet = (): Sheet => { const value = readStored(SHEET_KEY); return value === 'peek' || value === 'full' ? value : 'half'; };
@@ -1159,7 +1160,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     if (!planner) return;
     if (unpin && encodedNow) closed = { stored: readStored(ROUTE_KEY), points: planner.points(), requestedTime: ctx.intent().requestedTime, briefing: planner.briefing() };
     // The route closing joins the recent ones in ⋯.
-    if (encodedNow) writeStored(RECENT_KEY, JSON.stringify(withRecent(readRecent(), encodedNow, Date.now(), planner.routeControlled)));
+    if (encodedNow) writeStored(ROUTE_RECENT_KEY, JSON.stringify(withRecent(readRecent(), encodedNow, Date.now(), planner.routeControlled)));
     ctx.live.channels.splice(ctx.live.channels.indexOf(planner), 1);
     planner.destroy();
     planner = null; encodedNow = null;
@@ -1207,6 +1208,12 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       // The profile can cover the goal: the map then makes room, at most at this zoom.
       open([point, shortened(point, { lat: end.lat, lon: end.lng })], { fit: true, push: true, autoSuggest: true });
     },
+    forget() {
+      // Glide suspends the route without setting it aside: its Back brings the route back.
+      const keep = !!planner || (suspended !== null && (routeAside.peek() || glideOpen.peek()));
+      clearStoredRoutes(keep);
+      if (!keep) closed = suspended = null;
+    },
     escape: () => planner?.escape() ?? false,
     key: event => planner?.key(event) ?? false,
     encoded: () => encodedNow,
@@ -1250,10 +1257,10 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
   };
 };
 
-/** Whether any turnpoint of `points` is on screen. */
+/** Whether any part of the drawn route is on screen, on any world copy. */
 function inView(map: Map, points: readonly Turnpoint[]): boolean {
-  const bounds = map.getBounds();
-  return points.some(point => bounds.contains([point.lon, point.lat]));
+  const b = map.getBounds();
+  return outlineMeetsView([unwrapped(points)], { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() });
 }
 
 /** Keeps `--route-strip-height` on the app, so the map tools and the wind column stand just above the sheet (`shell.css`). */

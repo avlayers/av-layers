@@ -10,6 +10,7 @@ import type { BrowserContext, BrowserContextOptions, ConsoleMessage, Page } from
 import { buildWorker } from '../apps/preview/vite.config.js';
 import { ANALYTICS_ENV, ANALYTICS_INTEGRITY, ANALYTICS_SCRIPT_SRC } from './analytics.js';
 import { LAUNCH, openBrowser } from './built-site.js';
+import { checkEntryLoadFailure } from './check-shell.js';
 import { FIXTURE_BUILD_ARGS, startFixtureStack } from './fixture-stack.js';
 import { AIRSPACE_RELEASE, routeAlpsLand } from './fixtures/alps-land.js';
 import { prepareAlpsData } from './fixtures/alps.js';
@@ -418,6 +419,17 @@ try {
   await context.close();
   await checkWayBack('a pause', leaveAndReturn);
   await checkWayBack('a reload', page => reloadUntil(page, V1));
+  const { context: bootContext } = await newDevice({ ...PHONE, serviceWorkers: 'block' });
+  try {
+    await checkEntryLoadFailure(() => bootContext.newPage(), baseUrl, [
+      { path: `/?${PLACE}`, ready: V1 },
+      { path: `/v2/?${PLACE}`, ready: V2 },
+      { path: '/launches/@47.1200,11.3300', ready: '.launch-wg-panel .launch-chart-host svg' }
+    ]);
+    check(true, 'entry 404 shows Reload and blocked third-party script shows none on /, /v2/, and launches');
+  } finally {
+    await bootContext.close();
+  }
   await checkAnalytics();
 } finally {
   await browser.close();

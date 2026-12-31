@@ -1,3 +1,5 @@
+/** MapLibre's Earth radius (`LngLat.distanceTo`), the one radius every route and map distance uses. */
+export const EARTH_RADIUS_M = 6_371_008.8;
 /** Web Mercator world width at the equator, rounded to the millimetre. */
 export const MERCATOR_WORLD_M = 40_075_016.686;
 /** Approximate equatorial arc used to choose grid strides and compare nearby fixes. */

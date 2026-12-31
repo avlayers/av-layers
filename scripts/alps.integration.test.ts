@@ -40,10 +40,11 @@ describe('a week at one place', () => {
     v1.hours.forEach((hour, i) => {
       const frame = loaded.get(build.manifest.frames[i]!.id)!;
       const before = readServedHour(hour, 12, v1.semantics.capeFactor)!;
-      const now = hourFrom({ now: frame, next: frame }, build, whenOf(hour.validAt));
+      const now = hourFrom({ now: frame, next: frame }, build, whenOf(hour.validAt))!;
       const { status, stars } = assessHour(frame, build);
-      /* the charts of v1 have no visibility and no storms nearby, and tell from the frame which hours are after the last map */
-      expect({ ...now, sight: null, risks: null, rough: before.rough }, hour.validAt).toEqual({
+      /* the hours of v1 have no visibility, no storms nearby and no torn lift, and tell from the frame which are after the last map */
+      const lift = { ...now.lift, torn: undefined };
+      expect({ ...now, lift, sight: null, risks: null, rough: before.rough }, hour.validAt).toEqual({
         ...before,
         stars: status === 'hazard' ? 0 : stars
       });

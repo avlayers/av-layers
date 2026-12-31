@@ -3,13 +3,14 @@ import type { PinnedBuild, PointFrame } from '@av/client';
 import { SUPPORT_CUMULUS } from '@av/contracts/layers';
 import { finishStarRating, rateStarColumn, stormBolt, type StarModel, type StarRatingInput } from '@av/soaring';
 import { describe, expect, it } from 'vitest';
-import { SCENARIOS } from './fixtures/scenarios.ts';
-import { scenarioForecast } from './fixtures/sounding.ts';
+import { SCENARIOS } from '../../air/test/scenarios.ts';
+import { scenarioForecast } from '../../air/test/scenario.ts';
+import { REAL_DAYS } from '../../air/test/skies.ts';
+import { recorded } from '~tests/windgram-harness.ts';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localDateKey } from './internal-meteo.ts';
 import { levelIndex, meteogramKeyMarkup, renderMeteogram, type MeteogramInput } from './meteogram.ts';
 import { daylightForDate } from './windgram-time-axis.ts';
-import { loadRealDay, REAL_DAYS } from './fixtures/real.ts';
 import { analyzeHourCloudLayers } from './windgram-clouds.ts';
 import { hourSampling } from './windgram-sampling.ts';
 import { precipIntervalDetail } from './windgram-format.ts';
@@ -285,8 +286,8 @@ describe('Meteogram', () => {
         daylight: true, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 3500, thermalVelocityMps: 2.4,
         effectiveCloudLimitM: 2500, surfaceLclM: 3100, mixedLayerLclM: 3800, saturatedLayerM: null,
         thermalTopRhPercent: 60, surfacePressureHpa: 950, wind10mMps: 10 / 3.6, gust10mMps: gustKmh / 3.6,
-        blMeanWindMps: 12 / 3.6, crestWindMps: 0, lowWindMps: 0, nearWindMps: 0, clearWindMps: 12 / 3.6,
-        clearHazardWindMps: 12 / 3.6, capeJkg: 1000, lowCloudPercent: 10
+        blMeanWindMps: 12 / 3.6, lowWindMps: 0, nearWindMps: 0, clearWindMps: 12 / 3.6,
+        capeJkg: 1000, lowCloudPercent: 10
       };
       return finishStarRating(rateStarColumn(colInput, model), rainMmHr, 0, stormBolt(rainMmHr, 1000, model));
     };
@@ -463,8 +464,8 @@ describe('Meteogram', () => {
     expect(new Set(barbs.slice(1).map((v, i) => Math.round(v - barbs[i]!))).size).toBe(1);
   });
 
-  it('shades a real low layer with the model\'s low cover instead of adding a deck under it', async () => {
-    const day = REAL_DAYS.find(d => d.id === 'rangitikei')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
+  it('shades a real low layer with the model\'s low cover instead of adding a deck under it', () => {
+    const day = recorded('rangitikei'), fc = day.forecast, tz = fc.site.timeZone;
     const drawn = renderMeteogram({
       hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
       width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'r',
@@ -584,20 +585,17 @@ describe('Meteogram', () => {
   });
 
   it('caps a humid layer at the model\'s total cover: a mostly clear hour draws faint, a clear one not at all', () => {
-    const day = REAL_DAYS.find(d => d.id === 'point-mountain')!;
-    return loadRealDay(day).then(fc => {
-      const tz = fc.site.timeZone, opts = { width: 600, height: 320, system: 'metric' as const, theme: 'paper' as const, frame: () => pointFrame({}), build, southernHemisphere: false, idPrefix: 'p' };
-      const render = (total: number) => svg(renderMeteogram({ ...opts, hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverTotalPercent: total, cloudCoverLowPercent: Math.min(total, h.surface.cloudCoverLowPercent ?? 0) } })), axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz }));
-      const ops = (total: number) => [...render(total).querySelectorAll('.wg-mg-cloud')].map(shade);
-      // No streak is guessed from the total any more: the strongest shape is the profile's own layer (about 0.62 here).
-      expect(Math.max(...ops(100))).toBeGreaterThan(0.5);
-      expect(Math.max(...ops(13))).toBeLessThanOrEqual(0.06 + 0.84 * 0.13 + 0.006);
-      expect(ops(2)).toHaveLength(0);
-    });
+    const day = recorded('point-mountain'), fc = day.forecast, tz = fc.site.timeZone, opts = { width: 600, height: 320, system: 'metric' as const, theme: 'paper' as const, frame: () => pointFrame({}), build, southernHemisphere: false, idPrefix: 'p' };
+    const render = (total: number) => svg(renderMeteogram({ ...opts, hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverTotalPercent: total, cloudCoverLowPercent: Math.min(total, h.surface.cloudCoverLowPercent ?? 0) } })), axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz }));
+    const ops = (total: number) => [...render(total).querySelectorAll('.wg-mg-cloud')].map(shade);
+    // No streak is guessed from the total any more: the strongest shape is the profile's own layer (about 0.62 here).
+    expect(Math.max(...ops(100))).toBeGreaterThan(0.5);
+    expect(Math.max(...ops(13))).toBeLessThanOrEqual(0.06 + 0.84 * 0.13 + 0.006);
+    expect(ops(2)).toHaveLength(0);
   });
 
-  it('caps a stratiform layer at the model\'s own band cover by its pressure: a humid middle layer the model keeps clear isn\'t drawn; cumulus stays', async () => {
-    const day = REAL_DAYS.find(d => d.id === 'roldanillo')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
+  it('caps a stratiform layer at the model\'s own band cover by its pressure: a humid middle layer the model keeps clear isn\'t drawn; cumulus stays', () => {
+    const day = recorded('roldanillo'), fc = day.forecast, tz = fc.site.timeZone;
     const render = (forecast: SiteForecast) => renderMeteogram({
       hours: forecast.hours, axis: forecast.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(forecast, day.date, tz) }], timeZone: tz,
       width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: false, idPrefix: 'r',
@@ -631,8 +629,8 @@ describe('Meteogram', () => {
     expect(asIs.readout(hours[0]!.validAt)).toMatch(/cloud 100%,/);
   });
 
-  it('puts the model\'s low cover on no layer the profile lacks, even with its middle band clear, and never reads a band past the total', async () => {
-    const day = REAL_DAYS.find(d => d.id === 'roldanillo')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
+  it('puts the model\'s low cover on no layer the profile lacks, even with its middle band clear, and never reads a band past the total', () => {
+    const day = recorded('roldanillo'), fc = day.forecast, tz = fc.site.timeZone;
     const render = (forecast: SiteForecast) => renderMeteogram({
       hours: forecast.hours, axis: forecast.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(forecast, day.date, tz) }], timeZone: tz,
       width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: false, idPrefix: 'k',
@@ -732,8 +730,8 @@ describe('Meteogram', () => {
     expect(box(here('.is-cirrus')[0]!).y1).toBeLessThanOrEqual(box(here(':not(.is-cirrus):not(.is-cumulus)')[0]!).y0 + 1);
   });
 
-  it('leaves cumulus reaching into the middle band as its regime draws it: instant middle cover leaves out subgrid cumulus', async () => {
-    const day = REAL_DAYS.find(d => d.id === 'wanaka')!, fc = await loadRealDay(day), tz = fc.site.timeZone, ICON_TOPS = { lowTop: 0.8, midTop: 0.4, ofSurface: true } as const;
+  it('leaves cumulus reaching into the middle band as its regime draws it: instant middle cover leaves out subgrid cumulus', () => {
+    const day = recorded('wanaka'), fc = day.forecast, tz = fc.site.timeZone, ICON_TOPS = { lowTop: 0.8, midTop: 0.4, ofSurface: true } as const;
     const render = (forecast: SiteForecast) => renderMeteogram({
       hours: forecast.hours, axis: forecast.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(forecast, day.date, tz) }], timeZone: tz,
       width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'w',
@@ -748,14 +746,14 @@ describe('Meteogram', () => {
     for (const cx of drawn) expect(cumulus(clear, cx)).toEqual(cumulus(asIs, cx));
   });
 
-  it('caps a low layer at the model\'s low cover: a humid layer under cirrus the model keeps clear down low isn\'t drawn', async () => {
-    const day = REAL_DAYS.find(d => d.id === 'coronet')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
+  it('caps a low layer at the model\'s low cover: a humid layer under cirrus the model keeps clear down low isn\'t drawn', () => {
+    const day = recorded('coronet'), fc = day.forecast, tz = fc.site.timeZone;
     const drawn = renderMeteogram({
       hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
       width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'c',
     });
     const clearLow = fc.hours.filter(h => localDateKey(h.validAt, tz) === day.date && h.levels.length && (h.surface.cloudCoverLowPercent ?? 100) < 5 &&
-      analyzeHourCloudLayers(h, hourSampling(h)).moisture.some(l => l.topM < (h.modelTerrainM ?? 0) + 2000 && l.maxRh >= 90));
+      hourSampling(h).cloudHumidityPercent.some(({ altitudeM, value }) => altitudeM < (h.modelTerrainM ?? 0) + 2000 && value >= 90));
     expect(clearLow.length).toBeGreaterThan(0);
     // The same hours with the model's low cover at its total: the humid layer then draws down to its base.
     const lowFull = renderMeteogram({
@@ -771,8 +769,8 @@ describe('Meteogram', () => {
     }
   });
 
-  it('keeps a low deck at the low fraction even when total cover is higher', async () => {
-    const day = REAL_DAYS.find(d => d.id === 'wanaka')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
+  it('keeps a low deck at the low fraction even when total cover is higher', () => {
+    const day = recorded('wanaka'), fc = day.forecast, tz = fc.site.timeZone;
     const drawn = renderMeteogram({
       hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
       width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'w',
@@ -784,7 +782,7 @@ describe('Meteogram', () => {
     expect(shade(here[0]!)).toBeCloseTo(0.06 + 0.84 * h.surface.cloudCoverLowPercent! / 100, 2);
   });
 
-  it('keeps the shapes of one hour apart inside the hour, not only at its edges', async () => {
+  it('keeps the shapes of one hour apart inside the hour, not only at its edges', () => {
     // A shape's outline as points: curves (shoulders) in steps, bump arcs as their chords (they only rise above the top).
     const outline = (d: string) => {
       const pts: [number, number][] = [];
@@ -801,8 +799,8 @@ describe('Meteogram', () => {
       pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]!; if ((p[0] - x) * (q[0] - x) <= 0 && p[0] !== q[0]) ys.push(p[1] + (q[1] - p[1]) * (x - p[0]) / (q[0] - p[0])); });
       return ys.length ? [Math.min(...ys), Math.max(...ys)] as const : null;
     };
-    for (const day of REAL_DAYS) for (const width of [390, 1200]) {
-      const fc = await loadRealDay(day), tz = fc.site.timeZone, drawn = svg(renderMeteogram({
+    for (const day of REAL_DAYS.map(({ id }) => recorded(id))) for (const width of [390, 1200]) {
+      const fc = day.forecast, tz = fc.site.timeZone, drawn = svg(renderMeteogram({
         hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
         width, height: 360, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: false, idPrefix: day.id,
       }));
@@ -818,8 +816,8 @@ describe('Meteogram', () => {
     }
   });
 
-  it('omits a humid upper layer when the model lacks high cover', async () => {
-    const day = REAL_DAYS.find(d => d.id === 'wanaka')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
+  it('omits a humid upper layer when the model lacks high cover', () => {
+    const day = recorded('wanaka'), fc = day.forecast, tz = fc.site.timeZone;
     const drawn = renderMeteogram({
       hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
       width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'hi',
@@ -830,8 +828,8 @@ describe('Meteogram', () => {
     expect(shade(here[0]!)).toBeCloseTo(0.06 + 0.84 * fc.hours[9]!.surface.cloudCoverLowPercent! / 100, 2);
   });
 
-  it('draws layers overlapping in height as one shape', async () => {
-    const day = REAL_DAYS.find(d => d.id === 'rangitikei')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
+  it('draws layers overlapping in height as one shape', () => {
+    const day = recorded('rangitikei'), fc = day.forecast, tz = fc.site.timeZone;
     const drawn = renderMeteogram({
       hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
       width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'm',
@@ -842,10 +840,10 @@ describe('Meteogram', () => {
     expect([...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')].filter(c => box(c).x0 < cx && box(c).x1 > cx)).toHaveLength(1);
   });
 
-  it('joins each cloud layer to the next hour\'s one to one, at matching height and shade, with no two shapes stacked at an hour edge', async () => {
+  it('joins each cloud layer to the next hour\'s one to one, at matching height and shade, with no two shapes stacked at an hour edge', () => {
     let joins = 0, bumps = 0, flat = 0, loose = 0;
-    for (const day of REAL_DAYS) {
-      const fc = await loadRealDay(day), tz = fc.site.timeZone, drawn = svg(renderMeteogram({
+    for (const day of REAL_DAYS.map(({ id }) => recorded(id))) {
+      const fc = day.forecast, tz = fc.site.timeZone, drawn = svg(renderMeteogram({
         hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
         width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: false, idPrefix: day.id,
       }));

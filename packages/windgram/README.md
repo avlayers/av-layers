@@ -1,6 +1,7 @@
 # `@av/windgram`
 
-Draws the Windgram, Sounding, Meteogram and route profile.
+The charts of a point in v1: Windgram, Meteogram and Sounding, and the route
+profile.
 
 ```ts
 import { disposePointWindgram, renderPointWindgram } from '@av/windgram';
@@ -13,9 +14,11 @@ disposePointWindgram(container);
 ```
 
 Rendering again into the same container refreshes the chart while the build and
-the point stay the same. A build without profiles gets a simpler chart of its
-sampled values.
+the point stay the same.
 
-`SCENARIOS` and `@av/windgram/guide-examples` serve the synthetic cases and chart keys;
-`REAL_DAYS` holds the recorded ones. The **Examples** link in the chart key shows them all,
-and `pnpm windgram:example` records another day.
+[`@av/charts`](../charts/README.md) draws the Windgram and the Sounding.
+[`view.ts`](src/view.ts) gives it the point's hours, ground and airspace, and
+[`charts.tsx`](src/charts.tsx) mounts it with the values line, pointer, touch and
+keys. The Meteogram and the route profile are drawn here.
+
+`@av/windgram/guide` has the keys and the example skies of the Guide.

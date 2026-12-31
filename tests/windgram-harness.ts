@@ -1,19 +1,12 @@
-// Builders shared by the windgram tests: merged point frames, sounding levels, views, a bound tile callout and a mounted chart host.
+// Builders shared by the windgram tests: merged point frames, sounding levels and a point's forecast.
 // Every function returns fresh objects.
-import { vi } from 'vitest';
 import type { PinnedBuild, PointFrame } from '@av/client';
-import { buildStitchedWindgramView } from '../packages/windgram/src/windgram-stitched.ts';
-import { buildWindgramView } from '../packages/windgram/src/windgram-view.ts';
+import { dateOf, raw } from '../packages/air/test/skies.ts';
 import { createPointForecast } from '../packages/windgram/src/from-av-profile.ts';
-import { readWindgram } from '../packages/windgram/src/windgram-inspector.ts';
-import { type SiteForecast } from '../packages/windgram/src/internal-meteo.ts';
-import type { StitchedWindgramOptions } from '../packages/windgram/src/windgram-stitched.ts';
-import type { WindgramOptions } from '../packages/windgram/src/scene-types.ts';
-import { tile2x2Renderer } from '../packages/windgram/src/windgram-callout-tile.ts';
+import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
+import type { PublishedForecastHour, SiteForecast } from '../packages/windgram/src/internal-meteo.ts';
 import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse } from './client-point-fixture.ts';
-import type { UnitSystem } from '../packages/windgram/src/windgram-format.ts';
 
-type Reading = ReturnType<typeof readWindgram>;
 type Layers = PointFrame['layers'];
 type Framed = { layers: Layers };
 
@@ -25,27 +18,9 @@ export function merged<F extends Framed>({ sample, profile }: { sample: { frames
   });
 }
 
-/** Sets `value` on existing layers in place. */
-export function set(frame: Framed, values: Record<string, number | null>): void {
-  for (const [key, value] of Object.entries(values)) frame.layers[key as keyof Layers]!.value = value;
-}
-
 /** Adds (or replaces) layers as copies of the surface temperature layer with a new value. */
 export function add(frame: Framed, values: Record<string, number | null>): void {
   for (const [key, value] of Object.entries(values)) frame.layers[key as keyof Layers] = { ...frame.layers['sfc-temp-c']!, value };
-}
-
-/** Marks usable lift as `no-usable-lift` in place (MSL null, AGL 0) with zero thermal velocity. */
-export function noLift(frame: Framed): void {
-  Object.assign(frame.layers['usable-lift-msl']!, { value: null, status: 'no-usable-lift' });
-  Object.assign(frame.layers['usable-lift-agl']!, { value: 0, status: 'no-usable-lift' });
-  frame.layers['thermal-velocity']!.value = 0;
-}
-
-export function level(
-  pressureHpa: number, heightM: number | null, temperatureC: number, dewPointC: number | null, uWindMps: number, vWindMps: number, omegaPaS: number | null = 0,
-) {
-  return { pressureHpa, heightM, temperatureC, dewPointC, uWindMps, vWindMps, omegaPaS };
 }
 
 export function siteTerrain(elevationM: number, over: Record<string, unknown> = {}) {
@@ -58,68 +33,47 @@ export function forecastOf(build: PinnedBuild, at: { lat: number; lon: number },
   return createPointForecast(build, at, options)(build.manifest.frames, new Map(frames.map(frame => [frame.id, frame])) as unknown as Loaded);
 }
 
+/** A recorded day (`packages/air/test/real`) as the forecast of its point, and its local date. */
+export function recorded(id: string) {
+  const day = raw(id);
+  return { id, date: dateOf(day), forecast: day as unknown as SiteForecast };
+}
+
+/** The point frame that `hour` of a recorded or constructed day came from. `frame` is its place in a build. */
+export function frameOf(hour: PublishedForecastHour, frame: Pick<PointFrame, 'id' | 'validTime' | 'intervalStart' | 'intervalEnd'> = {
+  id: hour.validAt, validTime: hour.validAt, intervalStart: hour.validAt, intervalEnd: hour.validAt,
+}): PointFrame {
+  const { surface, thermalVelocityMps: velocity, thermalTopM, surfaceLclM } = hour;
+  const reachesCloud = hour.cuPotentialM != null ? hour.cuPotentialM >= 0 : thermalTopM !== null && surfaceLclM !== null && thermalTopM >= surfaceLclM;
+  const support = (velocity !== null && velocity > 0 && reachesCloud ? SUPPORT_CUMULUS : 0) |
+    (hour.overdeveloped ? SUPPORT_OVERDEVELOPED : 0) | (hour.cloudCapped ? SUPPORT_CLOUD_CAPPED : 0);
+  const cell = (value: number | null | undefined, missing: 'unavailable' | 'no-usable-lift' = 'unavailable', support = 0) => value == null
+    ? { status: missing, value: null, support: 0, interpolated: false, surfaceId: 'gfs-fine' }
+    : { status: 'valid' as const, value, support, interpolated: false, surfaceId: 'gfs-fine' };
+  return {
+    ...frame,
+    layers: {
+      'usable-lift-msl': cell(hour.mapLift.mslM, 'no-usable-lift'), 'usable-lift-agl': cell(hour.mapLift.aglM, 'no-usable-lift'),
+      'surface-lcl-msl': cell(surfaceLclM), 'thermal-velocity': cell(velocity, 'unavailable', support), 'thermal-top-msl': cell(thermalTopM),
+      'sfc-temp-c': cell(surface.temperatureC), 'sfc-dewpoint-c': cell(surface.dewPointC),
+      'wind-10m-u': cell(surface.windU), 'wind-10m-v': cell(surface.windV), 'wind-gust-10m': cell(surface.windGustMps),
+    },
+    profile: { status: 'valid', modelTerrainM: hour.modelTerrainM ?? 0, surfacePressureHpa: hour.surfacePressureHpa ?? 1013, levels: [...hour.levels] },
+    derived: {
+      effectiveCloudLimitM: hour.effectiveCloudLimitM, mixedLayerLclM: hour.mixedLayerLclM ?? null, cuPotentialM: hour.cuPotentialM ?? null,
+      cloudCapped: hour.cloudCapped ?? false, overdeveloped: hour.overdeveloped ?? false,
+    },
+  } as unknown as PointFrame;
+}
+
 export const point = { lat: 37.65, lon: -79.8 };
 
-/** A profile build over `hours` with its sample and profile responses at `point`, and that point's forecast and metric view. */
+/** A profile build over `hours` with its sample and profile responses at `point`, and that point's forecast. */
 export function fixture(hours: readonly number[], mapFrameCount = hours.length) {
   const build = fixtureProfileBuild({ frameHours: hours, mapFrameCount });
   const url = `https://api.test/point?lat=${point.lat}&lon=${point.lon}&frame=${build.manifest.frames.map(frame => frame.id).join(',')}&layers=`;
   const sample = fixturePointSample(build, url + 'usable-lift-msl,usable-lift-agl');
   const profile = fixtureProfileResponse(build, url + 'thermal-top-msl,pbl-height-agl,thermal-velocity,sfc-temp-c,wind-gust-10m,cloud-cover-total,cloud-cover-low');
   const forecast = (frames: readonly PointFrame[]) => forecastOf(build, point, frames);
-  const view = (frames: readonly PointFrame[]) => {
-    const site = forecast(frames);
-    return buildWindgramView(site, { unitSystem: 'metric', timeZone: site.site.timeZone, hours: site.hours });
-  };
-  return { build, sample, profile, forecast, view };
-}
-
-/** Metric day view of every site hour in the site's zone. */
-export function dayView(site: SiteForecast, over: Partial<WindgramOptions> = {}) {
-  return buildWindgramView(site, { unitSystem: 'metric', timeZone: site.site.timeZone, hours: site.hours, ...over });
-}
-
-/** Metric view of one local day. */
-export function dateView(site: SiteForecast, dateKey: string, over: Partial<WindgramOptions> = {}) {
-  return dayView(site, { heightRange: 'soaring', hours: { timeZone: site.site.timeZone, dateKey }, ...over });
-}
-
-export function stitchedView(site: SiteForecast, over: Partial<StitchedWindgramOptions> & Pick<StitchedWindgramOptions, 'dateKeys'>) {
-  return buildStitchedWindgramView(site, { unitSystem: 'metric', timeZone: site.site.timeZone, ...over });
-}
-
-interface PaintOptions { tol?: boolean; unit?: UnitSystem; compactTime?: string; maxWidth?: number }
-
-/** The real tile-2x2 callout markup, bound for painting; `el('tile-hazard')` is its `[data-tile-hazard]` node. Needs a DOM environment. */
-export function tile() {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.innerHTML = tile2x2Renderer.renderSvg();
-  const bound = tile2x2Renderer.bind(svg);
-  const el = (name: string) => {
-    const node = svg.querySelector(`[data-${name}]`);
-    if (!node) throw new Error(`The tile has no [data-${name}] node`);
-    return node;
-  };
-  const paint = (reading: Reading, aglText: string, mslText: string, { tol = false, unit = 'metric', compactTime = '', maxWidth }: PaintOptions = {}) =>
-    bound.paint({ maxWidth, aglText, mslText, useTol: tol, telemetry: { compactTime }, reading, unitSystem: unit });
-  const text = (name: string) => el(name).textContent;
-  return { el, paint, text, texts: (...names: string[]) => names.map(text), cls: (name: string) => el(name).getAttribute('class') };
-}
-
-/**
- * A detached chart host for `mountWindgram`. The DOM is real; only layout is stubbed: the host's bounds and the
- * SVG's screen transform, both shifted down by `offsetY()` CSS pixels as if the page had scrolled.
- */
-export function svgHost(view: { width: number; height: number }, offsetY = () => 0) {
-  const host = document.createElement('div');
-  vi.spyOn(host, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, offsetY(), view.width, view.height));
-  vi.spyOn(SVGSVGElement.prototype, 'getScreenCTM').mockImplementation(() => new DOMMatrix([1, 0, 0, 1, 0, offsetY()]));
-  const pointer = (type: string, clientX: number, clientY: number, extra: PointerEventInit = {}) =>
-    host.dispatchEvent(new PointerEvent(type, { pointerType: 'mouse', pointerId: 1, isPrimary: true, clientX, clientY, ...extra }));
-  const node = (name: string) => {
-    const found = host.querySelector(`[data-${name}]`);
-    if (!found) throw new Error(`The chart has no [data-${name}] node`);
-    return found;
-  };
-  return { host, pointer, text: (name: string) => node(name).textContent, attr: (name: string, attribute: string) => node(name).getAttribute(attribute) };
+  return { build, sample, profile, forecast };
 }

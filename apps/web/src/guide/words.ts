@@ -4,19 +4,14 @@
  */
 import { RIDGE } from '@av/feed';
 import { ALOFT, CLEARANCE, FAR_OVER, HARD_LIMITS, OFF_SECTOR, SIGHT, type Reason } from '@av/pilot';
-import { BASE_ERROR, CHECKED, WORDS, type shapes, type Topic } from '@av/sky';
+import { BASE_ERROR, CHECKED, type Topic } from '@av/sky';
 import { RULES as R } from '@av/air';
 import { MIN_CHANGE } from '@av/state';
+import { CLIMB_RATE, SOUNDING_ROWS, TOP_OF_LIFT, type Entry, type SoundingRow } from '@av/charts';
 import { slopeLines } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 import type { Colour } from '../map/layers.ts';
 import type { View } from './skies/paint.ts';
-
-/** What a sign means, and details in small type. */
-export type Entry = readonly [text: string, how?: string];
-/** What is said on several pages. */
-const CLIMB_RATE = `As on the vario in the core: updraft minus {climb ${R.sink}} sink rate`;
-const TOP_OF_LIFT = 'Vario at zero, or cloud base';
 
 /* ---- sky: every topic with an example ---- */
 export type SkyTopic = readonly [topic: Topic, sky: string, view: View];
@@ -80,57 +75,6 @@ export const SKY_TOPICS: readonly (readonly [title: string, topics: readonly Sky
   ]
 ];
 
-/* ---- the chart ---- */
-export const CHART_COLOUR: Entry = [CLIMB_RATE];
-/** The lines of the windgram, by their class in sky.css. */
-export const CHART_LINES: readonly (readonly [name: string, title: string, ...entry: Entry])[] = [
-  ['lift-edge', 'Top of lift', TOP_OF_LIFT],
-  ['dry-top', 'Top of lift without cloud', 'Only where cloud base is lower'],
-  ['mixed-top', 'Top of thermals', 'Above the top of lift: too weak to climb'],
-  ['inversion', WORDS.inversion.name, 'Warmer air above. Thickness: strength'],
-  ['condensation', 'Condensation level', 'Cumulus where thermals reach it'],
-  ['freezing-level', WORDS.freeze.name, '{temperature 0}'],
-  ['isotherm', 'Isotherms', 'Equal temperature']
-];
-export type ChartRow = 'climb' | 'torn' | 'suck' | 'cover' | 'ground' | 'model' | 'humid' | 'barb';
-export const CHART_ROWS: readonly (readonly [id: ChartRow, title: string, ...entry: Entry])[] = [
-  ['climb', 'Strongest climb', 'For each hour'],
-  ['torn', WORDS.shear.name, WORDS.shear.means],
-  [
-    'suck',
-    'Cloud suck',
-    'Strong lift below the base and in the cloud',
-    `Cumulus from {height ${R.suckDepth}} depth, climb from {climb ${R.suckClimb}}`
-  ],
-  ['cover', 'Cloud cover', 'Dark: overcast'],
-  ['ground', 'Ground temperature', '{height 2} above the ground'],
-  [
-    'model',
-    'Model ground',
-    'The smoothed terrain of the model. Real peaks and valleys can be higher or lower',
-    'Fog found on it is drawn down to the valley'
-  ],
-  ['humid', 'Humid air', `Relative humidity from ${R.humid * 100}%`],
-  ['barb', 'Wind', `Amber from {wind ${ALOFT.care}}, red from {wind ${ALOFT.no}}`]
-];
-
-/** The looks of the clouds, from hour to hour. */
-interface CloudSample {
-  readonly look: shapes.CloudLook;
-  readonly name: string;
-  /** 0 to 1. */
-  readonly cover: number;
-  readonly isLayer: boolean;
-}
-export const CHART_CLOUDS: readonly CloudSample[] = [
-  { look: 'white', name: 'Cumulus', cover: 0.5, isLayer: false },
-  { look: 'grey', name: 'Spreading', cover: 0.85, isLayer: false },
-  { look: 'dark', name: 'Storm', cover: 1, isLayer: false },
-  { look: 'few', name: `Cloud to ${R.coverBroken * 100}%`, cover: 0.3, isLayer: true },
-  { look: 'broken', name: `Cloud to ${R.coverFull * 100}%`, cover: 0.65, isLayer: true },
-  { look: 'grey', name: 'Overcast', cover: 1, isLayer: true }
-];
-
 /* ---- days ---- */
 /** Height of the picture for days with something to see far above the lift, m above the ground. */
 export const TALL: Readonly<Record<string, number>> = {
@@ -187,9 +131,7 @@ export type NumberId =
   | 'along'
   | 'models'
   | 'runs'
-  | 'temperature'
-  | 'dew'
-  | 'trigger';
+  | SoundingRow;
 type Row = readonly [id: NumberId, title: string, ...entry: Entry];
 export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[] = [
   [
@@ -257,19 +199,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
       ['runs', 'Runs', 'Start times of the last runs', 'Large change between runs: low confidence']
     ]
   ],
-  [
-    'Sounding',
-    [
-      ['temperature', 'Temperature', 'Vertical: dry-adiabatic. Leaning right: stable'],
-      ['dew', 'Dew point', 'Meets temperature at saturation', 'Small spread: moist layer'],
-      [
-        'trigger',
-        'Trigger temperature',
-        'Valley temperature for thermals above launch',
-        'Dry adiabat through the warmest layer up to launch'
-      ]
-    ]
-  ]
+  ['Sounding', SOUNDING_ROWS]
 ];
 
 /* ---- map ---- */

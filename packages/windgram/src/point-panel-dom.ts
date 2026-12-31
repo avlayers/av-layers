@@ -1,7 +1,16 @@
-// Builds the point windgram panel: chart host, status lines, readout, and the bar (back to Top of Lift, the view switch, Models, key).
+// Builds the point windgram panel: chart host, status lines, readout, and the bar (the view switch, Models, key).
 
-import { elementFactory } from './panel-dom.ts';
 import { bindAccessibleHost } from './windgram-live-readout.ts';
+
+/** Creates an element with an optional class and text. */
+function elementFactory(owner: Document) {
+  return <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => {
+    const el = owner.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  };
+}
 
 /** Replaces the container content with the panel, and `barHost`'s with the bar when given; returns the nodes the controller updates. */
 export function buildPointPanel(owner: Document, container: HTMLElement, idPrefix: string, supportsMultiDay: boolean, hasCompare = false, barHost?: HTMLElement) {
@@ -13,11 +22,11 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   profileStatus.role = 'status';
   const incomplete = node('p', 'av-point-incomplete', 'Some hours missing');
   incomplete.role = 'status';
-  const chartHost = node('div', 'av-windgram-host');
+  const chartHost = node('div', 'av-windgram-host av-chart');
   // The Models view takes the chart's place, so comparing adds no height to the card.
   const compareHost = node('div', 'av-windgram-compare');
   compareHost.hidden = true;
-  // The Sounding takes the chart's place the same way: the hour between steps, the diagram, the values under the pointer.
+  // The Sounding takes the chart's place the same way: the hour between steps, then the diagram.
   const soundingHost = node('div', 'av-windgram-sounding');
   soundingHost.hidden = true;
   const soundingHead = node('div', 'wg-sounding-head');
@@ -27,19 +36,17 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   soundingNext.ariaLabel = 'Next hour';
   const soundingHour = node('span', 'wg-sounding-hour');
   soundingHead.append(soundingPrev, soundingHour, soundingNext);
-  const soundingChart = node('div', 'wg-sounding-chart');
-  const soundingRead = node('p', 'wg-sounding-read');
-  soundingRead.ariaHidden = 'true';
-  soundingHost.append(soundingHead, soundingChart, soundingRead);
+  const soundingChart = node('div', 'wg-sounding-chart av-chart');
+  soundingHost.append(soundingHead, soundingChart);
   // The Meteogram takes the chart's place too; it takes focus for hour stepping.
   const meteogramHost = node('div', 'av-windgram-meteogram');
   meteogramHost.hidden = true;
 
-  const srReadout = node('p', 'windgram-readout');
+  const srReadout = node('p', 'sr-only');
   srReadout.id = `${idPrefix}-readout`;
   bindAccessibleHost(meteogramHost, srReadout, 'Meteogram. Use arrow keys to change hours.');
 
-  // The bar: back to Top of Lift, the view switch, Models and the key.
+  // The bar: the view switch, Models and the key.
   const bar = node('div', 'av-windgram-bar');
   if (supportsMultiDay) bar.setAttribute('data-day-views', '');
   const compareBtn = node('button', 'wg-models-btn');
@@ -68,12 +75,6 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   const soundingBtn = viewButton('sounding', 'Sounding', 'M4 3v18h17M9 18 19 6M8 15l4-1 1-3 1-6', 1.8);
   const meteogramBtn = viewButton('meteogram', 'Meteogram', 'M6 20v-4M10 20v-7M14 20v-3M18 20v-6M4 9c3-4 6 1 9-2s5-3 7-2');
 
-  const snapTolBtn = node('button', 'wg-chip is-alt', '↺');
-  snapTolBtn.append(node('span', '', '\u00a0TOL'));
-  snapTolBtn.type = 'button';
-  snapTolBtn.title = snapTolBtn.ariaLabel = 'Return cursor to Top of Lift';
-  snapTolBtn.hidden = true;
-
   const keyPop = node('details', 'pop av-windgram-key-pop');
   const keySummary = node('summary', 'av-windgram-key-btn');
   keySummary.ariaLabel = 'Windgram key';
@@ -89,7 +90,7 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   keySummary.append(keyIcon);
   const keyCard = node('div', 'pop-body av-windgram-key');
   keyPop.append(keySummary, keyCard);
-  bar.append(snapTolBtn, views, compareBtn, keyPop);
+  bar.append(views, compareBtn, keyPop);
 
   section.append(chartHost, compareHost, soundingHost, meteogramHost, liftSummary, time, profileStatus, incomplete, srReadout);
   if (barHost) barHost.replaceChildren(bar); else section.append(bar);
@@ -97,9 +98,9 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
 
   return {
     section, time, liftSummary, profileStatus, incomplete, chartHost, compareHost, srReadout, bar,
-    compareBtn, snapTolBtn, keyPop, keySummary, keyCard,
+    compareBtn, keyPop, keySummary, keyCard,
     windgramBtn,
-    sounding: { host: soundingHost, head: soundingHead, button: soundingBtn, prev: soundingPrev, next: soundingNext, hour: soundingHour, chart: soundingChart, read: soundingRead },
+    sounding: { host: soundingHost, head: soundingHead, button: soundingBtn, prev: soundingPrev, next: soundingNext, hour: soundingHour, chart: soundingChart },
     meteogram: { host: meteogramHost, button: meteogramBtn },
   };
 }

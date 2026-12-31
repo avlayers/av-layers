@@ -122,6 +122,8 @@ export function formatter(units: Units) {
     /** Height above the sea, without and with its unit. */
     height,
     altitude: (m: number): string => `${height(m)} ${units.height}`,
+    /** Height above the sea on a scale that counts from `from`, m; null for the sea. */
+    heightFrom: (m: number, from: number | null): string => (from === null ? height(m) : signed(m - from, height)),
     /** Difference in height, in finer steps up to 300 m, without and with its unit. */
     up,
     rise: (m: number): string => `${up(m)} ${units.height}`,

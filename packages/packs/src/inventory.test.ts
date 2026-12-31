@@ -127,3 +127,27 @@ it('resolves heldFrames, inventory and downloadPoints for a workers.dev-cached b
     db.close();
   }
 });
+
+it('reads a complete download Ready past the map forecast, shows nothing at an hour without a frame and Partial without the profile or the done mark', async () => {
+  const db = await openPackStore();
+  const pack = { ...area, points: [here, near, far] };
+  await db.put('packs', pack);
+  // A download stopped before its done mark: the profile alone is not Ready.
+  await writePoint(db, 'held', 'profile', far, { frames: [{ id: 'f001' }, { id: 'f002' }] });
+  await writePoint(db, 'held', 'sample', here, { frames: [{ id: 'f001' }] });
+  await writePoint(db, 'held', 'profile', here, { frames: [{ id: 'f001' }, { id: 'f002' }] });
+  await markPoint(db, 'held', here);
+  await writePoint(db, 'held', 'sample', near, { frames: [{ id: 'f001' }, { id: 'f002' }] });
+  await markPoint(db, 'held', near);
+  db.close();
+  const at = (hours: number) => new Date(Date.parse(run.cycle) + hours * 3_600_000).toISOString();
+  const manifest = { frames: [{ id: 'f001', validTime: at(0) }, { id: 'f002', validTime: at(3) }] };
+  vi.stubGlobal('caches', { open: async () => ({ match: async () => Response.json({ manifest }) }) });
+  try {
+    const status = async (hours: number) => (await inventory(pack, [pack], at(hours), 0, 'https://api.test')).map(row => row.models[0]?.status);
+    expect(await status(0)).toEqual(['Ready', 'Partial', 'Partial']);
+    expect(await status(3)).toEqual(['Ready', 'Partial', 'Partial']);
+    expect(await status(1)).toEqual([null, null, 'Partial']);
+    expect(await nearestHeld({ lat: 0, lon: -179.98 }, 'gfs', 'held', 'f002', 0)).toMatchObject({ point: here });
+  } finally { vi.unstubAllGlobals(); }
+});

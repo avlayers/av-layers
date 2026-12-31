@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, mapReading, ready, type Feed } from '@av/feed';
 import {
+  bareSpot,
   distance,
   isDark,
   kmh,
@@ -12,7 +13,8 @@ import {
   WAITING,
   type Pos,
   IMPERIAL,
-  type Settled
+  type Settled,
+  type Spot
 } from '@av/pilot';
 import { beat, clockNow, drawNow, lastHour, msOf, render, S, timeText } from '@av/state';
 import { blow, noon } from '../../../packages/pilot/test/noon.ts';
@@ -391,17 +393,20 @@ it('withholds landing and post-stall times when headwind stops the wing', async 
   expect([z.stalledAt, timeAt(z, 0), landsAt(z), textsOf('.leg time')]).toEqual([0, 13, null, ['–']]);
 });
 
-it('sends the launch height to the instrument even when relief disagrees', async () => {
-  await fly(changed({ relief: () => ready({ at: () => 1200 }) }, calmWeek()));
+it('sends the listed height of a launch to the instrument, else the height of the ground', async () => {
   const saved = vi.spyOn(files, 'saveFile').mockImplementation(() => {});
-  try {
+  const bare = (spot: Spot): Spot => (spot.id === 'elfer' ? bareSpot({ ...spot, alt: 0 }) : spot);
+  const unlisted: Feed['launches'] = view => mapReading(feed.launches(view), all => all.map(bare));
+  const sent = async (doors: Partial<Feed>) => {
+    await fly(changed(doors, calmWeek()));
+    saved.mockClear();
     await go('route-page:send', 'route-file:xctsk');
-    expect(saved).toHaveBeenCalledOnce();
     const [file, name] = saved.mock.calls[0]!;
-    expect(name).toBe('route.xctsk');
-    expect(file.type).toBe('application/xctsk');
-    expect(JSON.parse(await file.text()).turnpoints[0].waypoint).toMatchObject({ name: 'Elfer', altSmoothed: 1790 });
-  } finally {
-    saved.mockRestore();
-  }
+    expect([name, file.type]).toEqual(['route.xctsk', 'application/xctsk']);
+    return JSON.parse(await file.text()).turnpoints[0].waypoint;
+  };
+  const relief: Feed['relief'] = () => ready({ at: () => 1200 });
+  expect(await sent({ relief })).toMatchObject({ name: 'Elfer', altSmoothed: 1790 });
+  expect(await sent({ relief, launches: unlisted })).toMatchObject({ name: 'Elfer', altSmoothed: 1200 });
+  expect(await sent({ relief: () => blank('failed'), launches: unlisted })).not.toHaveProperty('altSmoothed');
 });

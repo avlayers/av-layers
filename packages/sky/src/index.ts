@@ -4,5 +4,5 @@ export { nowGeo, paintNow, rose, type NowFrame, type NowGeo, type PartName } fro
 export { paintField } from './paint/field.ts';
 export { paintLift, type LiftColumn } from './paint/lift.ts';
 export { paintColumn, type Column } from './paint/column.ts';
-export { BASE_ERROR, CHECKED, topicOf, WORDS, type Topic } from './words.ts';
+export { BASE_ERROR, CHECKED, NAMES, SHEARED, topicOf, WORDS, type Topic } from './words.ts';
 export * as shapes from './shapes/index.ts';

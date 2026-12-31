@@ -1,3 +1,10 @@
+/** Map bounds from west, south, east and north in degrees, as MapLibre's `getBounds()` gives them. */
+export function viewBounds(west: number, south: number, east: number, north: number) {
+  return {
+    getWest: () => west, getSouth: () => south, getEast: () => east, getNorth: () => north
+  };
+}
+
 /** Preview map with the controls and projection used by the route editor and planner fixtures. */
 export function mockMap(container: HTMLElement) {
   const noop = () => {};
@@ -14,7 +21,7 @@ export function mockMap(container: HTMLElement) {
     on: noop, off: noop, once: noop,
     getBearing: () => 0, getPitch: () => 0, getZoom: () => 9,
     easeTo: noop, fitBounds: noop,
-    getBounds: () => ({ contains: () => true }),
+    getBounds: () => viewBounds(-180, -90, 180, 90),
     getLayersOrder: () => [] as string[],
     getSource: () => undefined,
     getLayer: () => undefined,

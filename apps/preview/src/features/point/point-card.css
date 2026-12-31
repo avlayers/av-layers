@@ -103,9 +103,9 @@
     .app:has(.point-card[data-wg-fit]:not([hidden])) :is(.topbar, .right-rail):not(:has([open], .site-search-panel)) { visibility: hidden; }
   }
   @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) {
-    /* Centred and as wide as the chart at its own shape, inside the sheet (shell.css: the window less 220 px, and its padding). */
+    /* Centred, all charts a little wider than high, inside the sheet (shell.css: the window less 220 px, and its padding). */
     .point-card[data-wg-fit] {
-      --av-wg-chart-max-width: calc(100vw - 236px);
+      --av-wg-chart-max-width: min(100vw - 236px, var(--av-wg-chart-max-height) * 1.108 - 34px);
     }
   }
   .point-action:hover { background: var(--av-surface-track); }
@@ -233,11 +233,6 @@
     /* Let the host grow after notices clear so its resize observer redraws the chart. */
     .point-card .av-windgram-host { min-height: min(100vw - 16px, var(--av-wg-chart-max-height)); }
     .point-card[data-wg-fit] .av-windgram-host { height: var(--av-wg-chart-max-height); }
-    /* A phone is narrower than the chart's shape at full height: the chart keeps it and pans sideways. */
-    .point-card[data-wg-fit] {
-      --av-wg-chart-max-width: none;
-      --av-wg-touch-action: pan-x;
-    }
   }
   @media (max-width: 760px) {
     .app:has(.point-card:not([hidden], [data-collapsed])) { --row-clearance: var(--dock-clearance, 200px); }

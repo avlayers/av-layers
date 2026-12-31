@@ -36,7 +36,7 @@ interface CalloutPlacementResult {
  * 2) The active convective thermal dome (`y >= ceilingY`)
  * 3) Rapid side-flipping during smooth horizontal scrubbing (`preferredSide` hysteresis)
  */
-export function placeWindgramCallout(input: CalloutPlacementInput): CalloutPlacementResult {
+function placeWindgramCallout(input: CalloutPlacementInput): CalloutPlacementResult {
   const pad = 4;
   const { cursorX, cursorY, width, height, bounds, ceilingSamples, preferredSide = 'right', touchMode = false } = input;
   const minX = bounds.left + pad;

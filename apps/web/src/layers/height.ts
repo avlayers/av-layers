@@ -1,12 +1,12 @@
 /** The altitudes of the wind on the map: the surface, steps above the ground or above the sea, and the top of the lift. */
-import { valueOf, type WindHeight } from '@av/feed';
+import { valueOf, WIND_TOP, type WindHeight } from '@av/feed';
 import { clamp } from '@av/air/math';
 import { placeNow, S } from '@av/state';
 
 /** The altitudes of the slider between its two ends, m. With a `power` below 1 the lowest ones have more room. */
 export const RANGE = {
-  ground: { from: 50, to: 3000, step: 50, power: 0.55 },
-  sea: { from: 800, to: 3800, step: 100, power: 1 }
+  ground: { from: 50, to: WIND_TOP.ground, step: 50, power: 0.55 },
+  sea: { from: 800, to: WIND_TOP.sea, step: 100, power: 0.55 }
 } as const;
 /** What the pilot measures altitudes from. */
 export const reference = (): keyof typeof RANGE => (S.above ? 'ground' : 'sea');

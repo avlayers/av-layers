@@ -3,7 +3,7 @@ import { rises } from '@av/air';
 import { clamp, f, RAD } from '@av/air/math';
 import { path, placed } from '@av/sky/svg';
 import { liftArrows, liftStep } from '@av/tokens';
-import { wing } from '../../paint/wing.ts';
+import { wing } from '@av/charts';
 import { HILL, line, type Draw } from './pieces.ts';
 
 const FOUR = [0, 1, 2, 3] as const;

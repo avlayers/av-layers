@@ -19,12 +19,10 @@ import { clamp, f, minBy } from '@av/air/math';
 import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
 import { format, NO_BAR, strainNow, wetOf } from '@av/state';
 import { hatch, markAt, noDataAt } from '@av/ui';
+import { skySheet, ticksOn, wing } from '@av/charts';
 import { heightLines } from '../paint/heights.ts';
 import { runsOf, type Run } from '../paint/runs.ts';
-import { skySheet } from '../paint/sheet.ts';
-import { ticksOn } from '../paint/ticks.ts';
 import { weather } from '../paint/weather.ts';
-import { wing } from '../paint/wing.ts';
 import { airspaceAlong, type Along, type ZoneName } from '../paint/zones.ts';
 import { middleOf, reasonAt } from './flight.ts';
 import { flownPath } from './way.ts';
@@ -161,7 +159,7 @@ function windArt({ flight: { stretches }, points, under, w, h, lo, hi, x, y }: P
     columns,
     { y, strain: strainNow() },
     {
-      heights: ticksOn(lo, y, lo, hi),
+      heights: ticksOn(format(), lo, y, lo, hi),
       half: format().halfFeather,
       hasRoom: (at, down) => down < y(groundAt(at)) - MARK_R
     },

@@ -22,11 +22,22 @@ import { barbShapeMarkup } from './windgram-glyphs.ts';
 import { escapeMarkup as escape } from './windgram-markup.ts';
 import { hourSampling } from './windgram-sampling.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
-import { pairByOverlap } from './windgram-geometry.ts';
 import { windgramClock, formatWindgramHourLabel, hourSteps } from './windgram-time-axis.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
 import './styles/windgram-chart.css';
 import './styles/windgram-meteogram.css';
+
+/**
+ * Pairs the items of two neighbouring hours one to one by their overlap in height (`span`: low and high end), most overlap
+ * first, never crossing (by the high end); `may` rules out pairs.
+ */
+function pairByOverlap<T>(a: readonly T[], b: readonly T[], span: (item: T) => readonly [number, number], may = (_p: T, _q: T) => true): (readonly [T, T])[] {
+  const pairs = a.flatMap(p => b.map(q => [p, q, Math.min(span(p)[1], span(q)[1]) - Math.max(span(p)[0], span(q)[0])] as const))
+    .filter(([p, q, v]) => v > 0 && may(p, q)).sort((x, y) => y[2] - x[2]);
+  const taken: (readonly [T, T])[] = [];
+  for (const [p, q] of pairs) if (!taken.some(([s, o]) => s === p || o === q || (span(s)[1] - span(p)[1]) * (span(o)[1] - span(q)[1]) < 0)) taken.push([p, q]);
+  return taken;
+}
 
 /** Least model high cover drawn. */
 const HIGH_STREAK_PERCENT = 10;

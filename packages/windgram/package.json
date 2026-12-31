@@ -7,8 +7,7 @@
   "sideEffects": ["*.css"],
   "exports": {
     ".": "./src/index.ts",
-    "./fixtures": "./src/fixtures/gallery.ts",
-    "./guide-examples": "./src/fixtures/guide-examples.ts",
+    "./guide": "./src/guide.ts",
     "./wind-barb": "./src/wind-barb.ts",
     "./sky": "./src/sky.ts",
     "./glyphs": "./src/windgram-glyphs.ts",
@@ -17,12 +16,20 @@
     "./launch-deck": "./src/launch-deck.ts"
   },
   "dependencies": {
+    "@av/air": "workspace:*",
+    "@av/charts": "workspace:*",
     "@av/client": "workspace:*",
     "@av/contracts": "workspace:*",
+    "@av/feed": "workspace:*",
+    "@av/pilot": "workspace:*",
+    "@av/sky": "workspace:*",
     "@av/soaring": "workspace:*",
     "@av/solar": "workspace:*",
     "@av/thermodynamics": "workspace:*",
-    "d3-contour": "4.0.2"
+    "@av/tokens": "workspace:*",
+    "@av/ui": "workspace:*",
+    "d3-contour": "4.0.2",
+    "preact": "10.29.8"
   },
   "devDependencies": {
     "@types/d3-contour": "3.0.6"

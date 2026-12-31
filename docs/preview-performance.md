@@ -36,7 +36,9 @@ Substitute `@av/web` for v2. A cap moves in a pull request of its own that gives
 reason and the measured bytes.
 
 The map, Launches and v2 builds [inline fixed numeric design tokens](../scripts/fixed-metrics.ts)
-from each app’s token sheet, including in lazy CSS. Keep these values in CSS.
+from each app’s token sheet, including in lazy CSS. The v1 builds also inline the
+numbers of [@av/charts](../packages/charts/tokens.css) and the colours that its two looks
+share. Keep these values in CSS.
 A value that changes with context or that JavaScript reads belongs in a scoped
 rule. An override or a literal runtime reference fails the build.
 

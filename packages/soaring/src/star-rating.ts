@@ -79,16 +79,12 @@ export interface StarRatingInput {
   readonly blMeanWindMps: number | null;
   /** Terrain reference: high terrain around the cell, m MSL (`terrainReference`). */
   readonly ridgeM: number;
-  /** At model terrain + 1000 m when within the near-terrain band; 0 when above it; null when unknown. */
-  readonly crestWindMps: number | null;
   /** Strongest from the ground to 500 m above it. */
   readonly lowWindMps: number | null;
   /** Strongest from 500 m above the ground to min(`ridgeClearanceM` above the terrain reference, max(usable top, ridge + `ridgeFlightMarginM`)). */
   readonly nearWindMps: number | null;
   /** Strongest from max(500 m above the ground, `ridgeClearanceM` above the terrain reference) to the usable top. */
   readonly clearWindMps: number | null;
-  /** Same clear-band wind for the hazard (bounded by usable top). */
-  readonly clearHazardWindMps: number | null;
   /** True when any wind band above is incomplete (missing level or truncated profile), even if observed lower-band winds are finite. */
   readonly windProfileMissing?: boolean;
   /**
@@ -192,13 +188,12 @@ export function rateStarColumnWithLimits(input: StarRatingInput, model: StarMode
   const odPot = finite(zT) && finite(input.mixedLayerLclM) ? zT - input.mixedLayerLclM : null;
   const rhTop = input.thermalTopRhPercent;
 
-  // Wind in three bands: near the ground, near the terrain (with crest wind as relief rises) and clear above it.
+  // Wind in three bands: near the ground, near the terrain and clear above it.
   // On strong days the curves ease away from terrain; wind clear of mountain ridges eases halfway, fully once
   // the usable top is `ridgeClearFullM` above the ridge clearance.
   const m = clamp01((input.reliefM - P.mountainReliefStartM) / P.mountainReliefRampM);
   const kmh = (x: number | null) => finite(x) ? x * KPH_PER_MPS : 0;
-  const wlow = kmh(input.lowWindMps), wnear = kmh(input.nearWindMps), wridge = Math.max(wnear, m * kmh(input.crestWindMps) + (1 - m) * wnear);
-  const wclear = kmh(input.clearWindMps), wclearHazard = Math.max(wclear, kmh(input.clearHazardWindMps));
+  const wlow = kmh(input.lowWindMps), wridge = kmh(input.nearWindMps), wclear = kmh(input.clearWindMps);
 
   // The hazard reads the source gust as published; the cap allows for an interval maximum's excess.
   const w10 = kmh(wind10mMps);
@@ -216,16 +211,15 @@ export function rateStarColumnWithLimits(input: StarRatingInput, model: StarMode
   const hardColumnKmh = limits?.columnKmh ?? P.galeKmh;
   const strict = Boolean(limits?.strict);
   // A band whose wind is unknown or incomplete is missing data, like CAPE and gust: a check bit and the missing-data cap.
-  const windMissing = Boolean(input.windProfileMissing) || input.lowWindMps === null || input.nearWindMps === null || input.clearWindMps === null
-    || input.clearHazardWindMps === null || (m > 0 && input.crestWindMps === null);
+  const windMissing = Boolean(input.windProfileMissing) || input.lowWindMps === null || input.nearWindMps === null || input.clearWindMps === null;
   // Ordinary gale and >= 40 km/h gust exceedances set their check bit (surfaced as a ½★ caution on valid hours); hard 0★
   // hatching fires on severe/extreme gales, 10 m surface gales, full-column gales, or when an incomplete profile prevents softening.
   const surfaceGale = w10 >= Math.min(P.columnGaleKmh, hardLowKmh);
   const lowTriggered = surfaceGale || wlow >= Math.min(lowCautionKmh, hardLowKmh);
   const gustTriggered = gust !== null && gust >= Math.min(gustHalf, hardGustKmh);
   const ridgeTriggered = wridge >= Math.min(ridgeCautionKmh, hardRidgeKmh);
-  const clearTriggered = wclearHazard >= Math.min(clearCautionKmh, hardClearKmh);
-  const columnTriggered = wlow >= Math.min(columnCautionKmh, hardColumnKmh) && Math.max(wridge, wclearHazard) >= Math.min(columnCautionKmh, hardColumnKmh);
+  const clearTriggered = wclear >= Math.min(clearCautionKmh, hardClearKmh);
+  const columnTriggered = wlow >= Math.min(columnCautionKmh, hardColumnKmh) && Math.max(wridge, wclear) >= Math.min(columnCautionKmh, hardColumnKmh);
   const aloftTriggered = ridgeTriggered || clearTriggered || columnTriggered;
   let subInversionLoaded = false;
   let subInversionKmh: number | null = null;
@@ -246,7 +240,7 @@ export function rateStarColumnWithLimits(input: StarRatingInput, model: StarMode
     return v !== null && v < ridgeCautionKmh;
   };
   const clearHardFloorKmh = Math.min(hardRidgeKmh, hardClearKmh);
-  const clearReach = clearTriggered && wclearHazard >= clearHardFloorKmh && wclearHazard < hardClearKmh
+  const clearReach = clearTriggered && wclear >= clearHardFloorKmh && wclear < hardClearKmh
     && !windMissing && finite(zM) && input.clearWindReachM
     ? input.clearWindReachM(clearHardFloorKmh / KPH_PER_MPS) : null;
   const clearHighReach = !windMissing && finite(zM) && finite(clearReach)
@@ -254,8 +248,8 @@ export function rateStarColumnWithLimits(input: StarRatingInput, model: StarMode
   const hardLow = (strict || windMissing) ? lowTriggered : surfaceGale || (wlow >= hardLowKmh && (wlow >= P.extremeAloftKmh || !isLowShielded()));
   const hardGust = gust !== null && gust >= hardGustKmh;
   const hardRidge = (strict || windMissing) ? ridgeTriggered : (wridge >= hardRidgeKmh && (wridge >= P.extremeAloftKmh || !isRidgeShielded()));
-  const hardClear = (strict || windMissing) ? clearTriggered : wclearHazard >= (clearHighReach ? hardClearKmh : Math.min(hardRidgeKmh, hardClearKmh));
-  const hardColumn = (strict || windMissing) ? columnTriggered : (wlow >= hardColumnKmh && Math.max(wridge, wclearHazard) >= hardColumnKmh && !isLowShielded());
+  const hardClear = (strict || windMissing) ? clearTriggered : wclear >= (clearHighReach ? hardClearKmh : Math.min(hardRidgeKmh, hardClearKmh));
+  const hardColumn = (strict || windMissing) ? columnTriggered : (wlow >= hardColumnKmh && Math.max(wridge, wclear) >= hardColumnKmh && !isLowShielded());
   const hardAloft = hardColumn || hardRidge || hardClear;
   out.checks = (lowTriggered ? STAR_CHECK_WIND_LOW : 0) | (gustTriggered ? STAR_CHECK_GUSTS : 0)
     | (aloftTriggered ? STAR_CHECK_WIND_ALOFT : 0) | (windMissing ? STAR_CHECK_WIND_PROFILE_MISSING : 0);

@@ -41,7 +41,7 @@ export {
   type Heights
 } from './airspace.ts';
 export { areasOf } from './zoneparts.ts';
-export { GROUND_CELL, gridRelief, type Relief } from './relief.ts';
+export { GROUND_AROUND, GROUND_CELL, gridRelief, type Relief } from './relief.ts';
 export { groundCut } from './cut.ts';
 export { fillQuantities, quantity } from './quantities.ts';
 export { compact, formatter, IMPERIAL, METRIC, MILE, signed, UNITS, type Format, type Units } from './units.ts';

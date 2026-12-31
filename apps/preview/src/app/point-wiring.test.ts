@@ -803,4 +803,54 @@ describe('point wiring history', () => {
     expect(hint).toHaveBeenCalledExactlyOnceWith("Couldn't load: try again");
     expect(store.view.point.value.open).toBe(false);
   });
+
+  it('leaves focus on body during loading() when no point is open, and moves focus to the map when closing an open card', async () => {
+    const build = fixtureBuild();
+    const frameId = build.manifest.frames[0]!.id;
+    const store = createPreviewStore(createStartup('', null).initial);
+    store.writer.forecast({ build, selectedFrame: frameId });
+    const loader = (pinned: PinnedBuild): PointSeriesLoader => ({
+      load: (_horizon, _signal, options) => {
+        const payload = { layers: [], frames: pinned.manifest.frames.map(frame => ({ ...frame, layers: {} })) } as unknown as PointSeries;
+        options?.onProgress?.(payload, payload.frames.length, false);
+        return Promise.resolve(payload);
+      },
+      dispose() {}
+    });
+    const series = new PointSeriesController({ pointSeries: loader });
+
+    const docBody = { tagName: 'BODY' };
+    const doc = {
+      body: docBody,
+      activeElement: docBody as unknown,
+      querySelector: (selector: string) => selector === '#map .maplibregl-canvas' ? canvas : null,
+      querySelectorAll: () => []
+    };
+    const canvas = {
+      focus: vi.fn(() => { doc.activeElement = canvas; })
+    };
+    vi.stubGlobal('document', doc);
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+
+    const root = { ownerDocument: doc, querySelector: () => null, querySelectorAll: () => [] } as unknown as HTMLElement;
+    const point = createPointWiring({
+      root, map: {} as never, store, series, build: () => store.view.forecast.value.build, selectedFrame: () => frameId,
+      mapOffsetMinutes: () => 0, displayedFrame: () => frameId, wind: () => null, ensureLive: () => true,
+      timeline: () => null, selectFrameById: () => {}, setViewMode: () => {}, setHorizon: () => {},
+      destroyed: () => false, selectModel: () => {},
+      siteAt: () => ({ site: null, saved: false }),
+      siteChanged: () => {}, pointMoved: () => {}
+    });
+    onTestFinished(() => point.feature.dispose());
+
+    point.loading('gfs');
+    expect(doc.activeElement).toBe(docBody);
+    expect(canvas.focus).not.toHaveBeenCalled();
+
+    await point.open(LAUNCH, 'card');
+    expect(point.isOpen()).toBe(true);
+    point.close();
+    expect(canvas.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(doc.activeElement).toBe(canvas);
+  });
 });

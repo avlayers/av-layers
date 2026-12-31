@@ -6,7 +6,7 @@ import { by } from '@av/air/math';
 import { circle, drawing, widthOf } from '@av/sky/svg';
 import { format, heightText, S } from '@av/state';
 import { Svg } from '@av/ui';
-import { wing } from '../../paint/wing.ts';
+import { wing } from '@av/charts';
 import type { HeightMark } from '../objects/index.ts';
 import type { LabelSheet } from './sheet.tsx';
 

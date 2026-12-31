@@ -1,7 +1,7 @@
 /** The controls of the app. `act` is the name of a command (`open:elfer`), which the input handling runs (apps/web/src/shell/input). */
 import type { ComponentChildren } from 'preact';
 import { asSlider } from '@av/sky/svg';
-import type { Command, CommandName } from '@av/state';
+import type { Command } from '@av/state';
 import type { IconSize, MarkSize } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 import { iconSvg, markSvg, type IconLook, type MarkKind, type MarkLook } from './signs.ts';
@@ -18,19 +18,6 @@ interface MarkProps extends MarkLook {
   readonly label?: string;
 }
 export const Mark = ({ kind, size, label, ...look }: MarkProps) => <Svg of={markSvg(kind, size, look, label)} />;
-
-/** The attributes that carry a command: of a tap, of a tap on a mark of the map, of a button that the finger drags, and of a field, whose text follows. */
-declare module 'preact' {
-  // eslint-disable-next-line @typescript-eslint/no-namespace -- Preact declares its attributes in one
-  namespace JSX {
-    interface HTMLAttributes {
-      'data-act'?: Command | undefined;
-      'data-mark'?: Command | '' | undefined;
-      'data-key-act'?: Command | undefined;
-      'data-type'?: CommandName | undefined;
-    }
-  }
-}
 
 interface Act {
   readonly act: Command;

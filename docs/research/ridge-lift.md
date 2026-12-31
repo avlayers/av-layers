@@ -369,39 +369,6 @@ fixture, limited to the containing parent. Neutral air and 7 m/s wind.
 The coastal increase makes Torrey Pines a priority for [flight-track
 validation](https://github.com/avlayers/av-layers/issues/1149).
 
-## Client v4 check
-
-Green Mountain, RRFS 2026-12-20 06Z f014, z12.02, 47.5172° N 121.6626° W.
-The overview gave 35.7 km/h at 50 m. Its next cell east lacked 100 m
-wind at all four native nodes. Detail gives 43.7 km/h and flags both sides
-of the former climb / unknown boundary as too strong on phone and desktop.
-
-## Client v3 checks
-
-On production terrain `ridge-v2-fa356a37-20261219T0000Z`, with a uniform 7 m/s
-southerly wind, daylight and neutral air, the 4 km square around Daniels
-(38.3105, −78.512) went from 0% to 18.2% visible climb and 69.9% to 19.5% lee.
-The Sorriso fixture remained clear at 9.9 m/s. These comparisons isolate the
-client rules.
-
-At Woodstock launch (38.8706, −78.4500), RRFS 2026-12-20 06Z +38 h
-gave 4.86 m/s from 298° at 50 m. The local response gave −0.02 m/s net.
-The windward average gives +0.11 m/s at launch and +0.49 m/s about 120 m
-northwest. The descent stays blank. This checks placement on one forecast.
-
-On the [Perdigão lidar transect](https://www.pa.op.dlr.de/PERDIGAO2017/index.html),
-decay from the crest intersected the ground before the valley floor.
-With 7 m/s from 236°, decay from the foot keeps the lower inner slope
-hatched to about 200 m southwest of lidar 1. Recirculation length varies
-with wind and stability ([Menke et al.](https://acp.copernicus.org/articles/19/2713/2019/)).
-The factor of five and the drop thresholds are working assumptions.
-
-At Perdigão's RIX of 0.31, the neutral mean above gives 0.22 after scaling,
-up from 0.16 with the original coefficient. The observed mean was 0.16 ± 0.07.
-The stronger response risks overstating lift on rugged faces.
-[Flight tracks](https://github.com/avlayers/av-layers/issues/1149) remain
-the calibration check for lift and the warning thresholds.
-
 ## Validation before it ships
 
 The original plan fixed these thresholds before the measurements.
@@ -475,16 +442,11 @@ Decided by the owner on 2026-12-17:
    about twice the lift: "why dont we fix it so its not over stated?", then
    "is this the best way to do it?". The original client used
    `exp(−2 × RIX)` and blanked RIX above 0.45. The one-site error bars
-   allow coefficients of 0.8 to 3.8. [Client v3 checks](#client-v3-checks)
-   cover the change to a gentler penalty and a local cliff test.
+   allow coefficients of 0.8 to 3.8. The gentler penalty gives 0.22 at
+   Perdigão's RIX of 0.31, against an observed 0.16 ± 0.07, so it may overstate
+   lift on rugged faces; [flight tracks](https://github.com/avlayers/av-layers/issues/1149)
+   calibrate it.
 
 **Accepted risks**. Small wind turns can shift the wake edge within a block.
 A second ridge can remain sheltered beyond the hatch.
 Pilot tracks will test both the wake extent and the climb scale.
-
-## Review
-
-Depth: Deep, lenses: Forecaster, Pilot panel, Software engineer, Platform
-architect, Steward. Five rounds; the first round's two blocks (air speed drawn
-on the net-climb ramp) and later rounds' lee, height and hazard findings were
-fixed; round five left nothing open.

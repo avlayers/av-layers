@@ -612,8 +612,8 @@ it('renders instability advisory cue and never unqualified good for zero-rain CA
   const rating = finishStarRating(rateStarColumn({
     daylight: true, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 2800, thermalVelocityMps: wStar,
     effectiveCloudLimitM: 2800, surfaceLclM: 1800, mixedLayerLclM: 1800, saturatedLayerM: 0, thermalTopRhPercent: 60,
-    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
-    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 900, lowCloudPercent: 20
+    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, windProfileMissing: false, capeJkg: 900, lowCloudPercent: 20
   }, model), 0, 0);
   expect(rating).toMatchObject({ status: 'valid', factor: 'storms' });
 
@@ -751,8 +751,8 @@ it('renders warn-tier rain and wind/gust star-cap advisories with cockpit badges
   const baseColumn = {
     daylight: true, terrainM: 350, reliefM: 0, ridgeM: 350, thermalTopM: 2200, thermalVelocityMps: wStar,
     effectiveCloudLimitM: 2200, surfaceLclM: 2100, mixedLayerLclM: 2600, saturatedLayerM: 0, thermalTopRhPercent: 55,
-    surfacePressureHpa: 970, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
-    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 10
+    surfacePressureHpa: 970, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 10
   };
   const cell = (value: number | null, status: 'valid' | 'hazard' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
   const toSample = (rating: ReturnType<typeof finishStarRating>, liftMslM = 1254, precipMmHr = 0) => routeSampleValues({ layers: {
@@ -1022,6 +1022,10 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
 
     // stepHours > 1 suppresses minute-precise ETAs in summary head and avoids duplicate ≈ across midnight in Ground mode.
     expect(coarseClockText(startMs + 2 * 3_600_000 + 16 * 60_000, 'UTC', startMs)).toBe('≈14h');
+    // Non-whole-hour zones round in local time rather than UTC (13:59 IST -> ≈14h, 13:14 NPT -> ≈13h, 23:45 IST -> Wed ≈00h).
+    expect(coarseClockText(Date.parse('2026-12-08T08:29:00Z'), 'Asia/Kolkata', Date.parse('2026-12-08T06:30:00Z'))).toBe('≈14h');
+    expect(coarseClockText(Date.parse('2026-12-08T07:29:00Z'), 'Asia/Kathmandu', Date.parse('2026-12-08T06:15:00Z'))).toBe('≈13h');
+    expect(coarseClockText(Date.parse('2026-12-08T18:15:00Z'), 'Asia/Kolkata', Date.parse('2026-12-08T06:30:00Z'))).toBe('Wed ≈00h');
     const lateStart = Date.parse('2026-12-08T22:00:00Z');
     const midnightGroundHtml = renderToString(<RouteStrip
       points={points} profile={{ ...profile, startMs: lateStart, speedMode: 'ground' }} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} current taskBlocked={false} loading={false}

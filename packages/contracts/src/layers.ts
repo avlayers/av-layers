@@ -137,8 +137,8 @@ function nativeLayer(methodGroup: NativeMethodGroup, spec: NativeSpecInput & { p
 
 /** Layers of the boundary-layer convergence pass: up/down that terrain flow and deep motion leave unexplained, the part they explain, 10 m wind convergence, and the whole up/down (the first two summed). */
 export const CONVERGENCE_LAYER_IDS = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence', 'bl-w'] as const;
-/** Top edge of the convergence swatch (m/s, as drawn for grids up to 4.5 km) and its clear band about zero. */
-export const CONVERGENCE_SWATCH_TOP = 1.46, CONVERGENCE_SWATCH_NEUTRAL = 0.1;
+/** Top edge of the convergence swatch (m/s, as drawn for grids up to 4.5 km). */
+export const CONVERGENCE_SWATCH_TOP = 1.46;
 /** Grids coarser than this resolve only large-scale ascent, so they draw no lines. */
 export const CONVERGENCE_LINE_MAX_SPACING_M = 12_000;
 // Display breakpoints from 76a9d8886. Grid-dependent shading is independent of wave filtering.

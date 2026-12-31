@@ -1,7 +1,16 @@
+/** The icons of @av/charts, on their own so that an app with those charts loads no other icon of this app. */
+export const chartIcons = {
+  storm: '<path d="M7 13.5a4 4 0 0 1-.4-8 5.6 5.6 0 0 1 10.8 1.2 3.5 3.5 0 0 1 .2 6.8M12.8 10.5l-3.3 5.2h4.2l-2.2 5"/>',
+  lift: '<path d="M6 19l6-5 6 5M6 13l6-5 6 5M8.5 6L12 3l3.5 3"/>',
+  shear: '<path d="M3 6.5h17M15.5 2l4.5 4.5-4.5 4.5M3 17.5h8M8 14.5l3 3-3 3"/>',
+  thermo: '<path d="M9.5 14.2V5a2.5 2.5 0 0 1 5 0v9.2a4.3 4.3 0 1 1-5 0zM12 9v8"/>',
+  help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.7 9.5a2.4 2.4 0 1 1 3.3 2.3c-.7.3-1 .8-1 1.6M12 16.6h.01"/>'
+} as const;
 /**
  * All icons of the app: strokes on a grid of 24 units, drawn with `stroke="currentColor"`. Each icon has one meaning.
  */
 export const icons = {
+  ...chartIcons,
   bolt: '<path d="M13 3L5.5 13.5H11L10 21l8-11h-5.5z"/>',
   haze: '<path d="M3.5 8.2h17M6 12h12M3.5 15.8h17M8.5 19.6h7M9 4.4h6"/>',
   snow: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.7L12 7l2.5-2.3M9.5 19.3L12 17l2.5 2.3"/>',
@@ -25,15 +34,12 @@ export const icons = {
   route:
     '<circle cx="5.5" cy="18.5" r="2.3"/><circle cx="18.5" cy="5.5" r="2.3"/><path d="M7.8 18c7.7-.6 2-11.4 8.4-12.3"/>',
   hazard: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9l6 6M15 9l-6 6"/>',
-  shear: '<path d="M3 6.5h17M15.5 2l4.5 4.5-4.5 4.5M3 17.5h8M8 14.5l3 3-3 3"/>',
   sock: '<path d="M5 21V3.5M5 5l14 2.7v4.2L5 14.5zM10 6v7.5M14.5 6.9v5.9"/>',
   cloud: '<path d="M7 18.5a4.3 4.3 0 0 1-.5-8.6 5.8 5.8 0 0 1 11.2 1.2A3.8 3.8 0 0 1 17.2 18.5z"/>',
   rain: '<path d="M7 14.5a4 4 0 0 1-.4-8 5.6 5.6 0 0 1 10.8 1.2 3.5 3.5 0 0 1-.3 6.8zM8.5 17.5l-1 3M12.5 17.5l-1 3M16.5 17.5l-1 3"/>',
-  storm: '<path d="M7 13.5a4 4 0 0 1-.4-8 5.6 5.6 0 0 1 10.8 1.2 3.5 3.5 0 0 1 .2 6.8M12.8 10.5l-3.3 5.2h4.2l-2.2 5"/>',
   sector: '<path d="M12 20.5L4.2 8.6a10.6 10.6 0 0 1 15.6 0z"/>',
   guessed: '<path stroke-dasharray="2.6 4.2" d="M12 20.5L4.2 8.6a10.6 10.6 0 0 1 15.6 0z"/>',
   lee: '<path d="M2 20.5l6.5-8.5 6 8.5M2.5 7.5c4.5-4.5 11-4.5 15.3-1.2 3.6 2.8 3.7 8 .6 9.2-2.4.9-4.3-1.8-2.4-3.7M12.8 14.3l3.2-2.7 2.3 3.3"/>',
-  lift: '<path d="M6 19l6-5 6 5M6 13l6-5 6 5M8.5 6L12 3l3.5 3"/>',
   cross: '<path d="M3.5 10C7 3.5 17 3.5 20.5 10M3.5 17h16M15.5 13l4 4-4 4"/>',
   behind: '<path d="M3.5 10C7 3.5 17 3.5 20.5 10M12 21.5v-10M7.8 15.7L12 11.5l4.2 4.2"/>',
   moon: '<path d="M19.5 14.5A8.2 8.2 0 0 1 9.5 4.5a8.2 8.2 0 1 0 10 10z"/>',
@@ -45,7 +51,6 @@ export const icons = {
   gust: '<path d="M4 21V3.5M4 5l10.5 2.2v4L4 14.5zM8 6v7.2M19.5 4v7M19.5 15h.01"/>',
   aloft: '<path d="M3 8h11.5a2.6 2.6 0 1 0-2.5-3.4M3 20.5l6-7.5 4.2 5 2.3-2.5 5.5 5"/>',
   models: '<path d="M4 18.5l4-8 4 5 4-9 4 5M4 13.5l4-3.5 4 .5 4-5"/>',
-  thermo: '<path d="M9.5 14.2V5a2.5 2.5 0 0 1 5 0v9.2a4.3 4.3 0 1 1-5 0zM12 9v8"/>',
   why: '<path d="M4 6.5l1.5 1.5L8.5 5M4 13l1.5 1.5 3-3M4 19.5L5.5 21l3-3M12 6.5h8M12 13h8M12 19.5h8"/>',
   pin: '<path d="M12 21c4.5-5 6.8-8.4 6.8-11.2a6.8 6.8 0 0 0-13.6 0C5.2 12.6 7.5 16 12 21z"/><circle cx="12" cy="9.8" r="2.3"/>',
   settings:
@@ -86,7 +91,6 @@ export const icons = {
   undo: '<path d="M8.5 5L4 9.5 8.5 14M4.5 9.5H14a5 5 0 0 1 0 10h-3"/>',
   trash: '<path d="M4.5 7h15M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/>',
   edit: '<path d="M4.5 19.5l1-4.3L16 4.7l3.3 3.3L8.8 18.5z"/>',
-  help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.7 9.5a2.4 2.4 0 1 1 3.3 2.3c-.7.3-1 .8-1 1.6M12 16.6h.01"/>',
   sun: '<circle cx="12" cy="12" r="3.8"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>',
   car: '<path d="M4 16.5v-4l2-5h12l2 5v4zM4 12.5h16M6.5 16.5v2M17.5 16.5v2M7.5 14.6h.01M16.5 14.6h.01"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',

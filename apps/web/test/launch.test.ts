@@ -16,9 +16,10 @@ import {
   S,
   viewBars
 } from '@av/state';
+import { momentOf } from '@av/charts';
 import { blow, QUIET } from '../../../packages/pilot/test/noon.ts';
 import { partText } from '../src/launch/parts.ts';
-import { momentOf } from '../src/paint/moment.ts';
+import { forecastOf } from '../src/paint/forecast.ts';
 import {
   changed,
   eachHour,
@@ -82,7 +83,7 @@ it('has one number for a gust in every view: rounded up, and over the limit if t
     'Wind at launch 12, gusts 37 km/h, headwind'
   ]);
   await go('page:windgram');
-  expect(textOf('[data-section=windgram] .values [data-verdict=care]')).toBe('12 (37) km/h');
+  expect(textOf('[data-section=windgram] .values [data-verdict=care]')).toBe('Wind from NE 12 gusts (37) km/h');
   expect(textsOf('[data-section=windgram] .sky .on-plate')).toContain('1237');
   await go('page:meteogram');
   expect(meteogramRows()).toMatchObject({ 'Wind at launch, km/h': '12, gusts 37, marginal' });
@@ -328,5 +329,5 @@ it('has the time of the run, with its day if it is not from today', async () => 
 it('has values between those of two hours at half past', async () => {
   await open('open:elfer');
   const [before, after] = [NOON, NOON + 1].map(t => hourAt(S.site!, t)!.gust!) as [number, number];
-  expect(momentOf(S.site!, NOON + 0.5).gust).toBeCloseTo(mix(before, after, 0.5), 6);
+  expect(momentOf(forecastOf(S.site!), NOON + 0.5).gust).toBeCloseTo(mix(before, after, 0.5), 6);
 });

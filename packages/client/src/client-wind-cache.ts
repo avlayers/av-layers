@@ -77,6 +77,7 @@ export class WindDataCache {
   constructor(private readonly budgetBytes = WIND_NUMERIC_BYTES, private readonly entryLimit = WIND_WINDOW_ENTRIES, private budget?: PreparationBudget) {
     if (!Number.isSafeInteger(budgetBytes) || budgetBytes < WIND_FRAME_LIMIT || budgetBytes > WIND_WINDOW_BYTES
       || !Number.isSafeInteger(entryLimit) || entryLimit < 1 || entryLimit > WIND_WINDOW_ENTRIES) throw new RangeError('Invalid wind cache budget');
+    if (budget) this.registerReclaim(budget);
   }
 
   /** Pair the map and wind caches only for fine chunks in flight. */
@@ -89,6 +90,20 @@ export class WindDataCache {
     if (this.budget === budget) return;
     if (this.budget || this.entries.size) throw new Error('Wind cache budget must be bound before use');
     this.budget = budget;
+    this.registerReclaim(budget);
+  }
+
+  private registerReclaim(budget: PreparationBudget): void {
+    budget.onReclaim(needed => {
+      let freed = 0;
+      for (const entry of this.entries) {
+        if (freed >= needed) break;
+        if (!entry.references && !entry.pending && entry.bytes.length) {
+          freed += entry.bytes.length;
+          this.remove(entry);
+        }
+      }
+    });
   }
 
   get allocatedBytes(): number {
@@ -108,20 +123,12 @@ export class WindDataCache {
   private available(): void { for (const listener of [...this.availability]) listener(); }
 
   reserveResponse(bytes: number, foreground = true): PreparationLease | undefined {
-    return this.reserveEvicting('response', bytes, foreground);
+    return this.reserveBudget('response', bytes, foreground);
   }
 
-  /** Reserves preparation bytes, removing idle entries until they fit. */
-  private reserveEvicting(category: string, bytes: number, foreground: boolean): PreparationLease | undefined {
+  private reserveBudget(category: string, bytes: number, foreground: boolean): PreparationLease | undefined {
     if (!this.budget) return undefined;
-    const reserve = () => this.budget!.reserve(category, bytes, foreground ? 'foreground' : 'background');
-    let lease = reserve();
-    if (!lease) for (const entry of this.entries) {
-      if (!entry.references && !entry.pending) {
-        this.remove(entry);
-        if ((lease = reserve())) break;
-      }
-    }
+    const lease = this.budget.reserve(category, bytes, foreground ? 'foreground' : 'background');
     if (!lease) throw new WindCapacityError();
     return lease;
   }
@@ -310,7 +317,7 @@ export class WindDataCache {
       if (!e.references && !e.pending) this.remove(e);
     }
     if (this.bytes + limit > this.budgetBytes) throw new WindCapacityError(undefined, 'numeric');
-    const lease = this.reserveEvicting('wind-numeric', limit, foreground);
+    const lease = this.reserveBudget('wind-numeric', limit, foreground);
     let bytes: Uint8Array;
     try { bytes = new Uint8Array(limit); } catch (error) { lease?.release(); throw error; }
     entry.bytes = bytes; entry.lease = lease; this.bytes += limit;

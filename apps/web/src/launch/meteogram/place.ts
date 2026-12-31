@@ -2,9 +2,8 @@
 import { lackOf, type Airspace } from '@av/feed';
 import { checkOf, limitsOver, REASONS } from '@av/pilot';
 import { rect, words } from '@av/sky/svg';
-import { airspaceAt, whyMissing, zonesOver } from '@av/state';
-import { EDGE, GUTTER } from '../../paint/sheet.ts';
-import { zoneChip, zoneWords } from '../../paint/zones.ts';
+import { airspaceAt, format, isAbove, whyMissing, zonesOver } from '@av/state';
+import { EDGE, GUTTER, zoneChip, zoneWords } from '@av/charts';
 import { blankRow, failedRow, HIGH, type Day, type MakeRow, type Row } from './row.ts';
 import { signOf } from './value.ts';
 
@@ -39,7 +38,7 @@ export const lightRow: MakeRow = (day, ids) => {
 
 function chipRow({ w, spot }: Day, zone: Airspace): Row {
   const room = limitsOver(zone, spot.alt);
-  const heights = zoneWords(zone, room, true, spot);
+  const heights = zoneWords(format(), zone, room, true, isAbove(spot));
   return {
     high: HIGH,
     icon: 'air',
@@ -53,7 +52,7 @@ function chipRow({ w, spot }: Day, zone: Airspace): Row {
         rect('zone-plate', box, { zone: zone.kind }) +
         words('on-zone', GUTTER + 9, line, zone.name, { size: 'sm' }) +
         words('on-zone', w - EDGE - 9, line, heights, { size: 'sm', anchor: 'end' });
-      return zoneChip(zone, room, true, art);
+      return zoneChip(format(), zone, room, true, art);
     }
   };
 }

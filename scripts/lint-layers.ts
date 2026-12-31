@@ -21,11 +21,14 @@ const WEB_FOLDERS: Layers = [
   ['shell'],
   ['']
 ];
-/** The packages of v2, lowest layer first. Packages that are not listed are shared with v1 and import none of these. */
-export const V2_PACKAGES: Layers = [['air'], ['pilot'], ['feed'], ['state'], ['tokens'], ['sky'], ['map', 'ui', 'sample']];
+/** The packages of v2, lowest layer first. */
+export const V2_PACKAGES: Layers = [['air'], ['pilot'], ['feed'], ['state'], ['tokens'], ['sky'], ['map', 'ui', 'sample'], ['charts']];
+
+/** Packages that are not listed import none of these. `windgram` draws v1's charts from them. */
+const PACKAGES: Layers = [...V2_PACKAGES, ['windgram']];
 
 /** The packages that hold a look. Every other package has to work under any front end. */
-export const LOOK_PACKAGES = ['tokens', 'sky', 'map', 'ui', 'windgram'];
+export const LOOK_PACKAGES = ['tokens', 'sky', 'map', 'ui', 'charts', 'windgram'];
 /** The apps, and the libraries and files that decide how a front end is built. */
 const FRONT_END = /^(@av\/(web|preview)|preact|@preact\/.+|maplibre-gl)(\/|$)|\.css(\?|$)/;
 /** Whether an import or a dependency ties a package to one front end. */
@@ -43,7 +46,7 @@ function homeOf(path: string): Home {
   const [, folder = ''] = /^apps\/web\/src\/(?:([^/]+)\/)?/.exec(path) ?? [];
   if (path.startsWith('apps/web/')) return { root: 'apps/web', name: folder, layers: WEB_FOLDERS };
   const [, area = '', name = ''] = /^([^/]+)\/([^/]+)/.exec(path) ?? [];
-  return { root: `${area}/${name}`, name, layers: V2_PACKAGES };
+  return { root: `${area}/${name}`, name, layers: PACKAGES };
 }
 const levelOf = ({ layers, name }: Home): number => layers.findIndex(line => line.includes(name));
 
@@ -73,7 +76,7 @@ function importError(file: string, source: string): string | null {
   const target = homeOf(isNear ? posix.join(posix.dirname(file), source) : `packages/${named}/`);
   if (isNear && target.root !== home.root) return 'Import a package by its name.';
   const isSame = target.root === home.root && target.name === home.name;
-  const isOther = target.layers !== home.layers || (target.layers === V2_PACKAGES && levelOf(target) < 0);
+  const isOther = target.layers !== home.layers || (target.layers === PACKAGES && levelOf(target) < 0);
   if (isSame || isOther || levelOf(target) < levelOf(home)) return null;
   return `${target.name || 'src'} is not a lower layer than ${home.name || 'src'} (scripts/lint-layers.ts). Move what both need to a lower ${home.layers === WEB_FOLDERS ? 'folder, or to @av/state' : 'package'}.`;
 }

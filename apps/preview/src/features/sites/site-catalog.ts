@@ -144,6 +144,11 @@ export class SiteCatalog {
     return Boolean(known && typeof known === 'object' && 'name' in known);
   }
 
+  /** Tiles whose last fetch failed. */
+  failedTiles(): number[] {
+    return [...this.tiles].flatMap(([key, tile]) => typeof tile === 'number' ? [key] : []);
+  }
+
   /** Resolves one tile asynchronously, returning its launches (or empty on failure). Pass `force` to bypass failure backoff on resume. */
   loadTile(key: number, force = false): Promise<readonly Site[]> {
     if (!hasSiteTile(key)) return Promise.resolve([]);

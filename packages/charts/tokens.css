@@ -1,0 +1,210 @@
+/* Written by `pnpm tokens` from packages/tokens/src. Change values there. */
+@layer tokens {
+:root {
+  --wm-outline: #15304f;
+  --wm-on-strong: #ffffff;
+  --wm-ok: #0b6b3a;
+  --wm-ok-edge: #06492a;
+  --wm-care: #f5b324;
+  --wm-care-edge: #a86c00;
+  --wm-no: #b3261e;
+  --wm-no-edge: #7e1510;
+  --wm-time: #f97316;
+  --wm-on-time: #101e30;
+  --wm-airspace: #5a3e9b;
+  --wm-notam: #2b7a78;
+  --wm-lift-1: #3b82c4;
+  --wm-lift-2: #3ec483;
+  --wm-lift-3: #f2c12e;
+  --wm-lift-4: #f58220;
+  --wm-lift-5: #e5484d;
+  --wm-lift-6: #b91c5c;
+  --wm-on-lift-1: #ffffff;
+  --wm-on-lift-2: #15304f;
+  --wm-on-lift-3: #15304f;
+  --wm-on-lift-4: #15304f;
+  --wm-on-lift-5: #ffffff;
+  --wm-on-lift-6: #ffffff;
+  --wm-lift-top: #15304f;
+  --wm-sky-dawn: #f2b27c;
+  --wm-sky-night-low: #24405e;
+  --wm-moon: #f3e6b3;
+  --wm-ground-edge: #2f4a40;
+  --wm-cloud: #ffffff;
+  --wm-cloud-edge: #8fa5bc;
+  --wm-cloud-shade: #d3dee9;
+  --wm-overcast: #c4d0dc;
+  --wm-overcast-low: #8696a9;
+  --wm-overcast-edge: #64768b;
+  --wm-storm: #33404f;
+  --wm-storm-top: #66788d;
+  --wm-storm-edge: #1e2833;
+  --wm-lightning: #ffd54a;
+  --wm-rain: #2f7ec0;
+  --wm-rain-pale: #c6d8ea;
+  --wm-fog: #dce5ed;
+  --wm-haze: #c9c2b4;
+  --wm-smog: #8c7b6b;
+  --wm-inversion-glow: #ebc9a4;
+  --wm-cold-air: #5e7fa6;
+  --wm-sinking-air: #5f7891;
+  --wm-no-data: #7d8fa3;
+  --wm-font: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --wm-tracking: -.015em;
+  --wm-values: 32px;
+  --wm-space-2xs: 2px;
+  --wm-space-xs: 4px;
+  --wm-space-md: 8px;
+  --wm-space-xl: 12px;
+  --wm-text-2xs: 0.6875rem;
+  --wm-text-md: 0.875rem;
+  --wm-drawn-2xs: 11px;
+  --wm-drawn-xs: 12px;
+  --wm-drawn-sm: 13px;
+  --wm-drawn-md: 14px;
+  --wm-drawn-base: 15px;
+  --wm-drawn-lg: 16px;
+  --wm-drawn-xl: 18px;
+  --wm-weight-text: 640;
+  --wm-weight-strong: 740;
+  --wm-weight-heavy: 800;
+}
+:root, [data-look='light'] {
+  --wm-ink: #15304f;
+  --wm-ink-soft: #4b5c70;
+  --wm-tile: #e9eff5;
+  --wm-paper: #ffffff;
+  --wm-halo: rgb(255 255 255 / 0.94);
+  --wm-ok-text: #0b6b3a;
+  --wm-care-text: #7d4c00;
+  --wm-no-text: #b3261e;
+  --wm-airspace-line: #5a3e9b;
+  --wm-notam-line: #2b7a78;
+  --wm-lift-text-1: #2a68a3;
+  --wm-lift-text-2: #0f7545;
+  --wm-lift-text-3: #856000;
+  --wm-lift-text-4: #a84f0a;
+  --wm-lift-text-5: #bd262d;
+  --wm-lift-text-6: #a11650;
+  --wm-sky-top: #d3e2f0;
+  --wm-sky-low: #f3f8fc;
+  --wm-night: #1b3049;
+  --wm-ground: #476659;
+  --wm-ice: #2b6cb0;
+  --wm-inversion: #7a4423;
+  --wm-wave: #8e3b9e;
+  --wm-front: #1d5bd6;
+  --wm-breeze: #0b7f93;
+}
+[data-look='dark'] {
+  --wm-ink: #eaf1f8;
+  --wm-ink-soft: #a9b9ca;
+  --wm-tile: #1f344d;
+  --wm-paper: #101e30;
+  --wm-halo: rgb(16 30 48 / 0.9);
+  --wm-ok-text: #66d19a;
+  --wm-care-text: #ffc94d;
+  --wm-no-text: #ff9a90;
+  --wm-airspace-line: #b9a2f2;
+  --wm-notam-line: #6fc3bf;
+  --wm-lift-text-1: #8cc0ef;
+  --wm-lift-text-2: #68d8a1;
+  --wm-lift-text-3: #f5cf58;
+  --wm-lift-text-4: #ffab68;
+  --wm-lift-text-5: #ff9698;
+  --wm-lift-text-6: #ff9cc0;
+  --wm-sky-top: #1b3049;
+  --wm-sky-low: #29425f;
+  --wm-night: #0b1826;
+  --wm-ground: #5e8172;
+  --wm-ice: #cfe3f5;
+  --wm-inversion: #e0996c;
+  --wm-wave: #d892e6;
+  --wm-front: #8fb4ff;
+  --wm-breeze: #5cc4d6;
+}
+[data-verdict='ok'] {
+  --verdict: var(--wm-ok);
+  --on-verdict: var(--wm-on-strong);
+  --verdict-edge: var(--wm-ok-edge);
+  --verdict-text: var(--wm-ok-text);
+}
+[data-verdict='care'] {
+  --verdict: var(--wm-care);
+  --on-verdict: var(--wm-outline);
+  --verdict-edge: var(--wm-care-edge);
+  --verdict-text: var(--wm-care-text);
+}
+[data-verdict='no'] {
+  --verdict: var(--wm-no);
+  --on-verdict: var(--wm-on-strong);
+  --verdict-edge: var(--wm-no-edge);
+  --verdict-text: var(--wm-no-text);
+}
+[data-verdict='unknown'] {
+  --verdict: var(--wm-tile);
+  --on-verdict: var(--wm-ink);
+  --verdict-edge: var(--wm-ink-soft);
+  --verdict-text: var(--wm-ink-soft);
+}
+[data-lift='1'] {
+  --lift: var(--wm-lift-1);
+  --on-lift: var(--wm-on-lift-1);
+  --lift-text: var(--wm-lift-text-1);
+}
+[data-lift='2'] {
+  --lift: var(--wm-lift-2);
+  --on-lift: var(--wm-on-lift-2);
+  --lift-text: var(--wm-lift-text-2);
+}
+[data-lift='3'] {
+  --lift: var(--wm-lift-3);
+  --on-lift: var(--wm-on-lift-3);
+  --lift-text: var(--wm-lift-text-3);
+}
+[data-lift='4'] {
+  --lift: var(--wm-lift-4);
+  --on-lift: var(--wm-on-lift-4);
+  --lift-text: var(--wm-lift-text-4);
+}
+[data-lift='5'] {
+  --lift: var(--wm-lift-5);
+  --on-lift: var(--wm-on-lift-5);
+  --lift-text: var(--wm-lift-text-5);
+}
+[data-lift='6'] {
+  --lift: var(--wm-lift-6);
+  --on-lift: var(--wm-on-lift-6);
+  --lift-text: var(--wm-lift-text-6);
+}
+[data-zone='ctl'] {
+  --zone: var(--wm-airspace);
+  --zone-line: var(--wm-airspace-line);
+  --zone-dash: none;
+  --zone-tint: 0.08;
+}
+[data-zone='radio'] {
+  --zone: var(--wm-airspace);
+  --zone-line: var(--wm-airspace-line);
+  --zone-dash: 8 6;
+  --zone-tint: 0.04;
+}
+[data-zone='nogo'] {
+  --zone: var(--wm-no);
+  --zone-line: var(--wm-no-text);
+  --zone-dash: none;
+  --zone-tint: 0.12;
+}
+[data-zone='danger'] {
+  --zone: var(--wm-no);
+  --zone-line: var(--wm-no-text);
+  --zone-dash: 8 6;
+  --zone-tint: 0.05;
+}
+[data-zone='notice'] {
+  --zone: var(--wm-notam);
+  --zone-line: var(--wm-notam-line);
+  --zone-dash: 3 6;
+  --zone-tint: 0.03;
+}
+}

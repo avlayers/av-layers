@@ -1,16 +1,15 @@
-/** `pnpm skies`: packs the example days of `@av/windgram` and further cases into one file for the guide of `apps/web`. */
+/** `pnpm skies`: packs the example days and further cases into one file for the guides of both apps. */
 import { HOUR_MS } from '@av/contracts/time';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Hour } from '@av/air';
-import { packHour, type Sky } from '../apps/web/src/guide/skies/packed.js';
+import { packHour, type Sky } from '../packages/charts/src/skies/packed.js';
 import { EDGES } from '../packages/air/test/make.js';
-import { EXAMPLES } from '../packages/air/test/skies.js';
-import { REAL_DAYS } from '../packages/windgram/src/fixtures/real.js';
-import { SCENARIOS } from '../packages/windgram/src/fixtures/scenarios.js';
+import { SCENARIOS } from '../packages/air/test/scenarios.js';
+import { EXAMPLES, REAL_DAYS } from '../packages/air/test/skies.js';
 
-export const SKIES = new URL('../apps/web/src/guide/skies/skies.json', import.meta.url);
+export const SKIES = new URL('../packages/charts/skies.json', import.meta.url);
 /** The place of the further cases, and which of them the guide shows. The others are for tests only. */
 const PLACE = { lat: 47.2, lon: 11.4 };
 const CASES = {
@@ -41,8 +40,8 @@ const spelled = (title: string): string => title.replace(/\b[A-Z]{2}(?= ·)/, co
 
 type Example = Omit<Sky, 'at' | 'hours'> & { readonly hours: readonly Hour[] };
 function examples(): readonly Example[] {
-  const titles = new Map([...SCENARIOS, ...REAL_DAYS].map(({ id, title }) => [id, title]));
-  const recorded = new Set(REAL_DAYS.map(({ id }) => id));
+  const titles = new Map<string, string>([...SCENARIOS, ...REAL_DAYS].map(({ id, title }) => [id, title]));
+  const recorded = new Set<string>(REAL_DAYS.map(({ id }) => id));
   const days = EXAMPLES.map(({ id, lat, lon, hours }) => {
     const place = { lat: Number(lat.toFixed(2)), lon: Number(lon.toFixed(2)) };
     return {

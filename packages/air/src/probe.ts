@@ -1,11 +1,11 @@
 /** What the pictures of a day show at a position, for the readout of a touch. */
 import type { Day, Kind, Layers } from './day/index.ts';
 import type { Wind } from './math.ts';
-import { airAt, windAt, type Air } from './read/index.ts';
+import { airAt, isInAir, windAt, type Air } from './read/index.ts';
 
 /** The wind and the air at a height; null where the forecast has none. */
 export function probe({ hour }: Air, z: number): Values {
-  const wind = windAt(hour, z);
+  const wind = isInAir(hour, z) ? windAt(hour, z) : null;
   const at = airAt(hour, z);
   return {
     wind: wind && { speed: wind.speed, from: wind.from },

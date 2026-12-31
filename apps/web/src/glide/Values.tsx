@@ -2,8 +2,8 @@
 import type { Glide } from '@av/pilot';
 import { format } from '@av/state';
 import { Icon } from '@av/ui';
+import { WindValue } from '@av/charts';
 import { useBeat } from '../parts/hooks.ts';
-import { WindValue } from '../parts/Values.tsx';
 import { ZoneAt } from '../parts/ZoneAt.tsx';
 import { windOnPath, type GlideNow } from './model.ts';
 import { heightOf, wingOn } from './wing.ts';
@@ -36,7 +36,7 @@ export function GlideValues({ now, line }: { readonly now: GlideNow; readonly li
         <span>
           +{rise(heightOf(here))} <small>AGL</small>
         </span>
-        <WindValue wind={windOnPath(now, here)} />
+        <WindValue format={format()} wind={windOnPath(now, here)} />
         <span data-hold="Ground speed">
           <Icon id="gauge" size="xs" />
           {line.hasWind ? (

@@ -21,6 +21,7 @@ describe('the layers of v2', () => {
     ['apps/web/src/launch/meteogram/sky.ts', "import { place } from '../../paint/place.ts';"],
     [SKY, "import { ink } from '@av/tokens';"],
     [SKY, "import { rect } from '../svg.ts';"],
+    ['packages/windgram/src/view.ts', "import { sky } from '@av/charts';"],
     ['packages/feed/src/open.ts', "import { units } from '@av/contracts/units';"],
     ['packages/client/src/index.ts', "import { units } from '@av/contracts/units';"]
   ])('lets %s contain %s', async (file, code) => {
@@ -41,6 +42,7 @@ describe('the layers of v2', () => {
     ['packages/air/src/read/index.ts', "import '@av/feed';", 'feed is not a lower layer than air'],
     [SKY, "import '../../../pilot/src/index.ts';", 'Import a package by its name'],
     ['packages/ui/src/pane.ts', "import '@av/map';", 'map is not a lower layer than ui'],
+    ['packages/charts/src/sky.ts', "import '@av/windgram';", 'windgram is not a lower layer than charts'],
     ['packages/client/src/index.ts', "import '@av/sky';", 'client serves every front end and cannot import @av/sky'],
     ['packages/radar/src/index.ts', "import '@av/sky';", 'radar serves every front end and cannot import @av/sky']
   ])('does not let %s contain %s', async (file, code, message) => {

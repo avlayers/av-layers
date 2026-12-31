@@ -238,10 +238,10 @@ describe('point card values', () => {
       { pressureHpa: 860, heightM: 1397.2, temperatureC: 8, dewPointC: 1, uWindMps: 0, vWindMps: -(35 / 3.6), omegaPaS: null },
       { pressureHpa: 845, heightM: 1525, temperatureC: 7, dewPointC: 0, uWindMps: 0, vWindMps: -(37 / 3.6), omegaPaS: null }
     ];
-    let launchM: number | undefined;
+    let launch: ReturnType<NonNullable<PointSessionOptions['getLaunch']>> = null;
     const session = createPointSession({
       ...test.options,
-      getLaunchM: () => launchM,
+      getLaunch: () => launch,
       getExpanded: () => false,
       idle: () => () => {},
       getAloft: () => mapAloft,
@@ -277,9 +277,9 @@ describe('point card values', () => {
     emit({ layers: [], frames: [dawnFrame, middayLiftFrame] }, 2, false);
     expect(cards.at(-1)?.values?.aloft?.mps).toBeCloseTo(37 / 3.6, 5);
 
-    // 2) Offline catalogued cliff launch (launchM = 900 m) without siteTerrain or DEM yields 500 m model-ground mapAloft to 900 m crestWind.
+    // 2) Offline catalogued cliff launch (900 m) without siteTerrain or DEM yields 500 m model-ground mapAloft to 900 m crestWind.
     demM = null;
-    launchM = 900;
+    launch = { name: 'Cliff', altitude: 900 };
     await session.open({ lat: 39.163, lon: -78.41 });
     emit({
       layers: [],
@@ -298,7 +298,7 @@ describe('point card values', () => {
     expect(cards.at(-1)?.values?.aloft?.mps).toBeCloseTo(11, 5);
 
     // 3) When DEM agrees with siteTerrain within 50 m (660 m vs 647.2 m), 4-donor map aloft stands and syncAloft propagates updates.
-    launchM = undefined;
+    launch = null;
     demM = 660;
     mapAloft = { mps: 35.2 / 3.6, fromDeg: 0 };
     await session.open({ lat: 39.162, lon: -78.41 });
@@ -342,7 +342,7 @@ describe('point card values', () => {
     };
     const session = createPointSession({
       ...test.options,
-      getLaunchM: () => 600,
+      getLaunch: () => ({ name: 'Launch', altitude: 600 }),
       getExpanded: () => false,
       idle: () => () => {},
       getAloft: () => undefined,

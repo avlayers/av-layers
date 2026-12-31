@@ -218,6 +218,48 @@ it('drops a delayed old-build response and clears the Clock stars while a point 
   expect(last(t.apply)!.stars.size).toBe(0);
 });
 
+it('asks again on retry only after a failed centre read, and once per failure for a live answer (#2003)', async () => {
+  const t = setup();
+  let finish!: (value: typeof payload) => void;
+  t.fieldSeries.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  t.stars.settled(); await vi.advanceTimersByTimeAsync(600);
+  // The first request still runs: no second one.
+  t.stars.retry(); await vi.advanceTimersByTimeAsync(600);
+  expect(t.fieldSeries).toHaveBeenCalledTimes(1);
+  finish(payload); await vi.advanceTimersByTimeAsync(0);
+  // Stars shown: no request.
+  t.stars.retry(); t.stars.retry(true); await vi.advanceTimersByTimeAsync(600);
+  expect(t.fieldSeries).toHaveBeenCalledTimes(1);
+  expect(last(t.apply)).toMatchObject({ state: 'ready' });
+
+  t.state.centre = { lat: 47, lon: 8 };
+  t.fieldSeries.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
+  t.stars.settled(); await vi.advanceTimersByTimeAsync(600);
+  expect(last(t.apply)).toMatchObject({ state: 'unavailable' });
+  t.stars.retry(true);
+  expect(last(t.apply)).toMatchObject({ state: 'loading' });
+  await vi.advanceTimersByTimeAsync(600);
+  expect(t.fieldSeries).toHaveBeenCalledTimes(3);
+  // The live answer's retry failed too: later answers ask nothing until the link returns.
+  t.stars.retry(true); await vi.advanceTimersByTimeAsync(600);
+  expect(t.fieldSeries).toHaveBeenCalledTimes(3);
+  // The link's return fails too: the next live answer asks once more.
+  t.fieldSeries.mockRejectedValueOnce(new Error('offline'));
+  t.stars.retry(); await vi.advanceTimersByTimeAsync(600);
+  expect(t.fieldSeries).toHaveBeenCalledTimes(4);
+  t.stars.retry(true); await vi.advanceTimersByTimeAsync(600);
+  expect(t.fieldSeries).toHaveBeenCalledTimes(5);
+  expect(last(t.apply)).toMatchObject({ state: 'ready' });
+
+  // An open card's hours drive the stars: no request.
+  t.state.centre = { lat: 48, lon: 8 };
+  t.fieldSeries.mockRejectedValueOnce(new Error('offline'));
+  t.stars.settled(); await vi.advanceTimersByTimeAsync(600);
+  t.state.hours = [];
+  t.stars.retry(); await vi.advanceTimersByTimeAsync(600);
+  expect(t.fieldSeries).toHaveBeenCalledTimes(6);
+});
+
 it('reads the outlook frames past the map too, and nothing extra for an open point on the day horizon', async () => {
   const outlook = { manifest: { buildId: 'b2', layers: ['star-rating'], mapFrameCount: 1, frames: [{ id: 'h1' }, { id: 'h2' }, { id: 't1' }] } } as unknown as PinnedBuild;
   const t = setup({ build: outlook });

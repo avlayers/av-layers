@@ -7,7 +7,7 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import pRetry from 'p-retry';
 import { setTimeout as delay } from 'node:timers/promises';
-import { connectFailure, retriable } from '../retriable.js';
+import { connectFailure, retriable, retryableHttpStatus, RetryableHttpError, waitRetryAfter } from '../retriable.js';
 import { createNodeJ2kDecoderPool, type J2kDecoderPool } from '@azohra/meteo.grib/j2k-node';
 import { gridVectorToEarth, prepareGridGeometry, sourceIntervalHours } from '@av/contracts';
 import { THERMODYNAMIC_CONSTANTS, bulkRichardsonBoundaryLayerHeightM, kelvinToCelsius, omegaFromGeometricWPaS, specificHumidityFromDewPointKgKg } from '@av/thermodynamics';
@@ -34,7 +34,6 @@ const MAX_CONCURRENCY = 32;
 const MAX_TRANSFER_ATTEMPTS = 5;
 /** First retry waits about this long, doubling for each later try. */
 const RETRY_BACKOFF_MS = 1_000;
-const RETRYABLE_HTTP_STATUS = [408, 429, 500, 502, 503, 504];
 /** A session stops reading from a mirror once it has failed this many objects and more than a fifth of its tries. */
 const MIRROR_FAILURE_LIMIT = 3;
 /** A mirror read gets less time than the primary so a stalled mirror costs little before the fallback. */
@@ -212,7 +211,8 @@ async function loadSplitGribField(
       if (!response.ok) {
         await response.body?.cancel().catch(() => {});
         const message = `HTTP ${response.status} for ${target}`;
-        if (!RETRYABLE_HTTP_STATUS.includes(response.status) && !(range && response.status === 416)) throw new InvalidSplitGribResponse(message);
+        if (retryableHttpStatus(response.status)) throw new RetryableHttpError(message, response);
+        if (!(range && response.status === 416)) throw new InvalidSplitGribResponse(message);
         throw new Error(message);
       }
       const body = await readBoundedBody(response, MAX_SPLIT_OBJECT_BYTES, reason => new InvalidSplitGribResponse(`${reason === 'missing' ? 'Empty Split GRIB object body' : 'Split GRIB object byte length out of bounds'} from ${target}`),
@@ -285,7 +285,7 @@ async function loadSplitGribField(
     const resume = partial && partial.length > 0 ? partial : undefined;
     if (!resume) partial = undefined;
     return await transfer(url, timing.stallMs, timing.timeoutMs, signal, resume && { Range: `bytes=${resume.length}-`, 'If-Range': resume.validator }, response => {
-      if (response.status === 416 || (!response.ok && !RETRYABLE_HTTP_STATUS.includes(response.status))) partial = undefined;
+      if (response.status === 416 || (!response.ok && !retryableHttpStatus(response.status))) partial = undefined;
       else if (response.ok && response.status !== 206) partial = resumable(response);
       else if (response.status === 206) {
         const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') ?? '');
@@ -340,8 +340,9 @@ async function loadSplitGribField(
       throw retriable(primaryError);
     }, { retries: MAX_TRANSFER_ATTEMPTS - 1, minTimeout: timing.backoffMs, randomize: true, signal: objectSignal,
       shouldConsumeRetry: ({ error }) => !connectFailure(error),
-      onFailedAttempt: async ({ error, retriesLeft }) => {
-        if (!connectFailure(error) || retriesLeft === 0) return;
+      onFailedAttempt: async context => {
+        if (!connectFailure(context.error)) return await waitRetryAfter(context, { signal: objectSignal });
+        if (context.retriesLeft === 0) return;
         stats.connectWaits += 1;
         await delay(timing.connectRetryMs, undefined, { signal: objectSignal });
       },
@@ -364,7 +365,23 @@ async function loadSplitGribField(
   }
   if (mirrorResult) return mirrorResult;
   options.signal?.throwIfAborted();
-  const decoded = await timedDecode(buffer!);
+  // A complete body that does not decode (an error page, a damaged copy) gets one fresh read, so a format change still fails fast.
+  let decoded: DecodedSplitGribField;
+  try { decoded = await timedDecode(buffer!); } catch (first) {
+    options.signal?.throwIfAborted();
+    partial = undefined;
+    stats.retries += 1;
+    let reread = false;
+    const started = performance.now();
+    try {
+      try { buffer = await primary(objectSignal); reread = true; } finally { stats.downloadMs += performance.now() - started; }
+      options.signal?.throwIfAborted();
+      decoded = await timedDecode(buffer);
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      throw new Error(`Split GRIB object ${url} did not decode (${transferFailure(first)}); ${reread ? 'nor did its second read' : 'its second read failed'}: ${transferFailure(error)}`, { cause: error });
+    }
+  }
   options.signal?.throwIfAborted();
   return await keep(buffer!, decoded);
 }

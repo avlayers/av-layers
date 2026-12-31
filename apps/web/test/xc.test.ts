@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { blank, mapReading, preparing, ready, XC_POLARS_LIST, type Field, type XcEstimate } from '@av/feed';
 import { xy } from '@av/pilot';
 import { clockNow, msOf, S, XC_WING_NAMES, XC_WING_OPTIONS } from '@av/state';
-import { restore, save } from '@av/state/store';
 import { scalesOf, xcHour } from '../src/map/fields.ts';
 import { COLOURS } from '../src/map/layers.ts';
 import { tintOver } from '../src/relief/tint.ts';
@@ -132,21 +131,6 @@ describe('XC reach layer and picker', () => {
     use(changed({}));
     S.t = 12;
 
-    /* XC options persist across store save/restore */
-    const map = new Map<string, string>();
-    const mem = {
-      getItem: (k: string) => map.get(k) ?? null,
-      setItem: (k: string, v: string) => void map.set(k, v),
-      removeItem: (k: string) => void map.delete(k)
-    };
-    await go('xc-haz');
-    await go('xc-start:hour');
-    save(mem);
-    S.xc = { shape: 'open', window: 'hour', polar: 'pg-sport', hatches: true, start: 'day' };
-    restore(mem, { language: 'en-US', zone: 'Europe/Vienna', now: Date.now() });
-    expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp', hatches: false, start: 'hour' });
-    S.xc = { ...S.xc, hatches: true, start: 'day' };
-
     /* None toggle clears coloured layer cleanly */
     await go('layer:call');
     expect(S.map.layer).toBe('call');
@@ -181,6 +165,19 @@ describe('XC reach layer and picker', () => {
     const darkColors = scalesOf('xc').up.colors;
     expect(darkColors).not.toEqual(lightColors);
     expect(document.querySelector('.key-colours')?.hasAttribute('data-dark')).toBe(true);
+  });
+
+  it('sets data-dark on the legend for top, climb, and base on satellite only', async () => {
+    await open();
+    for (const layer of ['top', 'climb', 'base'] as const) {
+      await go(`layer:${layer}`);
+      for (const theme of ['stone', 'slate', 'chart'] as const) {
+        await go(`theme:${theme}`);
+        expect(document.querySelector('.key-colours')?.hasAttribute('data-dark')).toBe(false);
+      }
+      await go('theme:sat');
+      expect(document.querySelector('.key-colours')?.hasAttribute('data-dark')).toBe(true);
+    }
   });
 
   it('shows honest preparing, offline, failed, and coarse-overview status chips without breaking the legend', async () => {

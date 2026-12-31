@@ -2,7 +2,7 @@
 import { clamp, mix } from '@av/air/math';
 import { animate, beat, beforeDraw, dayOf, DAYS, firstBarDay, isStill, isWide, S } from '@av/state';
 import { durations } from '@av/tokens';
-import type { Change, Shown } from '../paint/sky/index.ts';
+import type { Change, Shown } from '@av/charts';
 
 let shown: Shown = { from: 0, span: 1 };
 /** The days of the state. They stay during a drag, and while the open one is among them. */

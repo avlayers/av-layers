@@ -2,9 +2,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HOLD_MS } from '@av/map';
 import { dayOf, define, defineLazy, hourOf, S, shownT, toast, watch, type CommandName } from '@av/state';
+import { heightAt } from '@av/charts';
 import { slider } from '../src/dom/touch.ts';
-import { heightAt } from '../src/paint/sky/index.ts';
 import { rests } from '../src/parts/pane/index.ts';
+import { viewOf } from '../src/paint/view.ts';
 import { fillScreen, finger, pointer } from './hand.ts';
 import { DESKTOP, find, findAll, go, nameOf, NOON, open, pass, resize, root, settle, tap, textOf } from './app.ts';
 
@@ -46,7 +47,7 @@ describe('a chart', () => {
     const values = (): string => textOf('[data-section=windgram] .values > div')!;
     const atLaunch = values();
     const h = 844;
-    const launch = Array.from({ length: h }, (_, y) => y).find(y => heightAt(S.site!, y, h) <= S.site!.alt)!;
+    const launch = Array.from({ length: h }, (_, y) => y).find(y => heightAt(viewOf(S.site!), y, h) <= S.site!.alt)!;
     const { t } = S;
     for (const [aside, isSame] of [
       [-6, true],

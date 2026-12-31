@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@av/thermodynamics": "workspace:*",
+    "@av/charts": "workspace:*",
     "@av/client": "workspace:*",
     "@av/contracts": "workspace:*",
     "@av/packs": "workspace:*",

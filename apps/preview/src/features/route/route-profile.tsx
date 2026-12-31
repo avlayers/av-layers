@@ -1,6 +1,6 @@
 import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { traceRoute } from '../../platform/trace';
-import { baseUnitSystem, routeSampleValues, type DisplayUnits, type RouteSampleValues } from '@av/client';
+import { baseUnitSystem, routeSampleValues, timeZoneOffsetMinutesAt, type DisplayUnits, type RouteSampleValues } from '@av/client';
 import { METRES_PER_FOOT } from '@av/contracts/units';
 import type { WindgramTheme } from '@av/windgram';
 import type { RouteAirspace } from '@av/windgram/route-section';
@@ -63,7 +63,8 @@ type RoutePick = NonNullable<ReturnType<Mounted['pick']>>;
 /** A route time, `—` when never reached; one on a later local day than `fromMs` leads with its weekday: `Wed 07:14`. */
 export function clockText(ms: number, timeZone: string, fromMs?: number, coarse = false): string {
   if (!Number.isFinite(ms)) return '—';
-  const shown = coarse ? Math.round(ms / HOUR_MS) * HOUR_MS : Math.round(ms / MINUTE_MS) * MINUTE_MS;
+  const offset = coarse ? timeZoneOffsetMinutesAt(ms, timeZone) * MINUTE_MS : 0;
+  const shown = coarse ? Math.round((ms + offset) / HOUR_MS) * HOUR_MS - offset : Math.round(ms / MINUTE_MS) * MINUTE_MS;
   const time = coarse ? `≈${cardHour(shown, timeZone).slice(0, 2)}h` : cardHour(shown, timeZone), day = cardWeekday(shown, timeZone);
   return fromMs !== undefined && day !== cardWeekday(fromMs, timeZone) ? `${day} ${time}` : time;
 }
@@ -78,7 +79,7 @@ let sectionModule: Promise<Section> | null = null;
 export const loadSection = () => sectionModule ??= importWithStyles(
   () => import('@av/windgram/route-section'),
   'route-section',
-  ['windgram', 'guide-examples']
+  ['windgram', 'guide']
 ).catch(error => {
   sectionModule = null;
   throw error;

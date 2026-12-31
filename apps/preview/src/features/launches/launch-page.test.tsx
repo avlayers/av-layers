@@ -105,7 +105,6 @@ vi.mock('@av/windgram/launch-deck', () => ({
       dispose: mocks.deckDispose,
       stepHour: mocks.deckStep,
       selectDay: () => {},
-      snapToTol: () => {}
     };
   }
 }));
@@ -979,7 +978,7 @@ describe('LaunchPage model switching', () => {
     expect(summary.hasAttribute('data-stale')).toBe(false);
     expect(summary.textContent).toContain(expected.stars);
     expect(summary.textContent).toContain(expected.ceiling);
-    expect(host.querySelector('.av-windgram-host')?.hasAttribute('data-stale')).toBe(false);
+    expect(host.querySelector('.launch-wg-panel .launch-chart-host')?.hasAttribute('data-stale')).toBe(false);
     const chart = lastMountedChart();
     expect(chart.model).toBe(expected.model);
     expect(chart.liftAglM).toBe(expected.liftAglM);
@@ -1040,7 +1039,7 @@ describe('LaunchPage model switching', () => {
     expect(host.querySelector('.launch-summary-hour svg[data-sky]')).toBeNull();
     expect(host.querySelector('aside.launch-time-dock')?.hasAttribute('data-stale')).toBe(true);
     expect(host.querySelector('aside.launch-time-dock .point-stars')).toBeNull();
-    expect(host.querySelector('.av-windgram-host')?.hasAttribute('data-stale')).toBe(true);
+    expect(host.querySelector('.launch-wg-panel .launch-chart-host')?.hasAttribute('data-stale')).toBe(true);
     expect(host.querySelector('.launch-meta')?.textContent).toContain('GFS');
     expect(lastMountedChart().model).toBe('gfs');
 

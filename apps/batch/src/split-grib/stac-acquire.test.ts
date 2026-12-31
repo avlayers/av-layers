@@ -12,6 +12,9 @@ import { readdir, readFile } from 'node:fs/promises';
 import { decodeSplitGribField, fixedSurfaceValue } from './grib.js';
 import { gribMessage, gribSection, gribSurface, signed16, type GribField } from '~tests/sources-grib.js';
 import { useTempDirs } from '~tests/temp-dirs.js';
+import { onFakeClock } from '~tests/fakeable-delay.js';
+
+vi.mock('node:timers/promises', async original => ({ ...await original(), setTimeout: (await import('~tests/fakeable-delay.js')).fakeableSetTimeout }));
 
 // A four-cell MeteoSwiss-shaped source: STAC-resolved signed URLs, multi-level objects of three full levels (four half
 // levels), ensemble control templates 4.1/4.11, and constants stamped with another cycle.
@@ -199,6 +202,19 @@ it('fails admission at once on a permanent STAC error and waits through transpor
   let failures = 1;
   const flaky = vi.fn<typeof fetch>(async (input, init) => String(input).endsWith('/search') && failures-- > 0 ? new Response(null, { status: 503 }) : fetchImpl(input, init));
   expect(await stacCycleMissing(source, cycle, { fetchImpl: flaky })).toEqual([]);
+});
+
+it.each(['/search', '-3-t-ctrl'])('waits as long as a busy MeteoSwiss server asks for %s', async path => {
+  const fetchImpl = transport(), asked: number[] = [];
+  let busy: string | undefined;
+  const flaky: typeof fetch = async (input, init) => {
+    const key = `${String(input)} ${String(init?.body)} ${new Headers(init?.headers).get('range')}`;
+    if (String(input).includes(path) && (busy ??= key) === key && asked.push(Date.now()) === 1) return new Response(null, { status: 503, headers: { 'retry-after': '30' } });
+    return await fetchImpl(input, init);
+  };
+  const session = temp.closeLater(await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir: await cacheDirectory(), fetchImpl: flaky }));
+  await onFakeClock(() => session.acquire(3));
+  expect(asked[1]! - asked[0]!).toBeGreaterThanOrEqual(30_000);
 });
 
 it('keeps DWD and HRDPS cache file names', () => {

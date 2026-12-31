@@ -6,8 +6,8 @@ import { f } from '@av/air/math';
 import { circle, path, words } from '@av/sky/svg';
 import { assess, chosen, dayOf, format, momentParts, momentText, noonOf, readBars, runAt, S } from '@av/state';
 import { blankAt, Svg } from '@av/ui';
+import { EDGE, GUTTER } from '@av/charts';
 import { chart, hourScale, rowIcon, windScale } from '../paint/chart.ts';
-import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { HourRow, HourRows } from '../parts/HourRow.tsx';
 
 /** Runs before the newest one. */

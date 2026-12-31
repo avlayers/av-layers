@@ -2,7 +2,7 @@
 import { f } from '@av/air/math';
 import { path, words } from '@av/sky/svg';
 import { format } from '@av/state';
-import { ticksOn } from './ticks.ts';
+import { ticksOn } from '@av/charts';
 
 interface Paper {
   readonly w: number;
@@ -18,7 +18,7 @@ const FOOT = 14;
 const APART = 20;
 export function heightLines({ w, lo, hi, y }: Paper): string {
   const { axis } = format();
-  const lines = ticksOn(lo, y, lo, hi, APART)
+  const lines = ticksOn(format(), lo, y, lo, hi, APART)
     .map(z => ({ at: y(z), text: axis(z) }))
     .filter(({ at }) => at > TOP && at < y(lo) - FOOT);
   return (

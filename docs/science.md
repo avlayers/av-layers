@@ -76,6 +76,17 @@ every donor falls back to [terrain clearance](#terrain-clearance). On a
 Background: [TopoSCALE](https://doi.org/10.5194/gmd-7-387-2014) and a
 [review of boundary layers over mountains](https://doi.org/10.3389/feart.2015.00077).
 
+## Temperature at launch
+
+[`groundTemp`](../packages/air/src/read/ground.ts) moves the 2 m temperature from the model's ground
+to launch along the free air, and dry adiabatically where launch is lower. A launch more than 1,000 m
+below the model's ground keeps the model's value, and the trigger temperature its distance from it. The Windgram's bottom row and the values line at
+launch show it.
+
+The Sounding's trigger temperature is at the same height. Thermals then rise dry adiabatically to
+250 m above launch ([`triggerOf`](../packages/sky/src/paint/column.ts)). It shows at hours without
+lift.
+
 ## Terrain clearance
 
 For a valley that no model column reaches down to. The top of convection and the buoyancy
@@ -332,6 +343,6 @@ references and comparisons from the changes that introduced local heuristics.
 | Speed, height and displayed bands | [Conversions](../packages/soaring/src/scales.ts), [display scales](../packages/contracts/src/display-scales.ts), [rounding](../packages/contracts/src/units.ts) | [NIST conversion factors](https://www.nist.gov/pml/us-surveyfoot/revised-unit-conversion-factors). The displayed knot factor retains its historical precision at rounding boundaries. |
 | Sun, lapse rate and cloud phase | [Orbit](../packages/solar/src/orbit.ts), [thermodynamics](../packages/thermodynamics/src/constants.ts) | [NOAA solar calculation](https://gml.noaa.gov/grad/solcalc/calcdetails.html), [ice saturation](https://doi.org/10.1256/qj.04.94) and Windgrams above. The cloud humidity blend and the GFS decoder use different phase intervals. The positive RH floor protects the dew-point logarithm. Its precise value comes from [the original conversion](https://github.com/avlayers/av-layers/commit/6e6db5885). |
 | Lift, rain and storm ratings | [Method parameters](../packages/soaring/src/parameters.ts), [warning thresholds](../packages/soaring/src/thresholds.ts) | [Star rating](#star-rating) and [wind replay](research/wind-hazard-replay.md). The [fallback day ranking](../packages/windgram/src/point-view-mode.ts) predates stars and retains [its wind discounts](https://github.com/avlayers/av-layers/pull/142). |
-| Cloud, shear and precipitation cues | [Shared weather rules](../packages/contracts/src/weather.ts), [Windgram](../packages/windgram/src/sky.ts), [Air](../packages/air/src/rules.ts) | [Windgram](https://github.com/avlayers/av-layers/pull/144) and [weather symbols](https://github.com/avlayers/av-layers/pull/1536) give the display history. The [Air wet-bulb coefficient](../packages/air/src/air.ts) is consistent with a rounded heat balance. Its original derivation is unconfirmed. |
+| Cloud, shear and precipitation cues | [Shared weather rules](../packages/contracts/src/weather.ts), [weather symbols](../packages/windgram/src/sky.ts), [Air](../packages/air/src/rules.ts) | [Windgram](https://github.com/avlayers/av-layers/pull/144) and [weather symbols](https://github.com/avlayers/av-layers/pull/1536) give the display history. The [Air wet-bulb coefficient](../packages/air/src/air.ts) is consistent with a rounded heat balance. Its original derivation is unconfirmed. |
 | Launch and ridge wind | [Launch fit](../packages/client/src/client-launch-fit.ts), [slope sectors](../packages/air/src/slope.ts), [ridge](../packages/soaring/src/ridge.ts) | [Launch rules](https://github.com/avlayers/av-layers/pull/226) and [ridge study](research/ridge-lift.md). Both maps stop ridge lift at 50 m wind ≥ 36 km/h or 10 m gust ≥ 44 km/h. V1 can hatch the area. V2 leaves it uncoloured. |
 | Glide and XC suggestions | [Glide](../packages/soaring/src/glide.ts), [XC flight](../packages/xc/src/flight.ts), [polar](../packages/xc/src/polar.ts), [search](../packages/xc/src/candidate-graph.ts) | [Ten-launch comparison](#glide-reach), [speed model](https://github.com/avlayers/av-layers/pull/1580), [shorelines](https://github.com/avlayers/av-layers/pull/1774), [shelf clearance](https://github.com/avlayers/av-layers/pull/1808) and [danger areas](decisions/0015-xc-airspace-danger-soft-avoidance.md). Search weights and water reserves are design choices. |

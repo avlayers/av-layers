@@ -1,42 +1,14 @@
-import { barbGeometry, type WindBarbGeometry } from './wind-barb.ts';
-import { WINDGRAM_PRESENTATION, type WindgramPresentation } from './windgram-presentation.ts';
+import { type WindBarbGeometry } from './wind-barb.ts';
 
-interface GlyphBox { x: number; y: number; width: number; height: number }
 type Point = readonly [number, number];
-const CALM_RADIUS = WINDGRAM_PRESENTATION.glyphs.calmRadius;
+/** px. */
+const CALM_RADIUS = 3;
 
 /** A barb's outline and fill, or the calm ring, at the origin. */
 export function barbShapeMarkup(geometry: WindBarbGeometry): string {
   if (geometry.calm) return `<circle r="${CALM_RADIUS}" class="wg-barb-rim"/><circle r="${CALM_RADIUS}" class="wg-barb"/>`;
   return ['wg-barb-rim', 'wg-barb'].map(className => `<path d="${geometry.staff}" class="${className}"/>${geometry.flags.map(flag =>
     `<path d="${flag}" class="${className === 'wg-barb' && flag.endsWith('Z') ? 'wg-barb wg-barb-flag' : className}"/>`).join('')}`).join('');
-}
-
-/** The returned scale is also the exact scale written into the SVG transform. */
-export function windgramCloudScale(view: { columnWidth: number; presentation: WindgramPresentation }): number {
-  const scale = view.presentation.glyphs.cloudScale;
-  return Number(Math.max(scale.minimum, Math.min(scale.maximum, view.columnWidth / scale.columnDivisor)).toFixed(2));
-}
-
-const bounds = (points: readonly Point[], strokeWidth: number): GlyphBox => {
-  const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
-  const x = Math.min(...xs) - strokeWidth / 2, y = Math.min(...ys) - strokeWidth / 2;
-  return { x, y, width: Math.max(...xs) + strokeWidth / 2 - x, height: Math.max(...ys) + strokeWidth / 2 - y };
-};
-const positioned = (box: GlyphBox, x: number, y: number, scale = 1): GlyphBox => ({
-  x: x + box.x * scale, y: y + box.y * scale, width: box.width * scale, height: box.height * scale,
-});
-
-/** Bounds include every rendered feather, pennant and the outer outline. */
-export function windBarbGlyph(
-  barb: { x: number; y: number; speedKt: number; directionDeg: number; southernHemisphere: boolean },
-  presentation: WindgramPresentation,
-) {
-  const geometry = barbGeometry(barb.speedKt, barb.directionDeg, presentation.glyphs.barbStaff, barb.southernHemisphere);
-  const local = geometry.calm
-    ? bounds([[-CALM_RADIUS, -CALM_RADIUS], [CALM_RADIUS, CALM_RADIUS]], WINDGRAM_PRESENTATION.strokes.barbRim)
-    : geometry.points.length ? bounds(geometry.points, WINDGRAM_PRESENTATION.strokes.barbRim) : { x: 0, y: 0, width: 0, height: 0 };
-  return { ...geometry, bounds: positioned(local, barb.x, barb.y) };
 }
 
 // The flat bottom is the indicated cloud base; every lobe is above it.
@@ -47,18 +19,8 @@ const cloudCurves: readonly (readonly [Point, Point, Point, Point])[] = [
   [[20, -14], [30, -14], [32, 0], [22, 0]],
 ];
 export const CLOUD_PATH = `M${cloudCurves[0][0].join(' ')}${cloudCurves.map(curve => `C${curve.slice(1).flat().join(' ')}`).join('')}Z`;
-export const SNOWFLAKE_PATH = 'M-4 0H4M-2-3.46L2 3.46M-2 3.46L2-3.46';
 /**
  * @internal The map's storm bolt in a unit square: `BOLT_POINTS` in the preview's `features/sky/bolt-shape.ts`, copied
  * because importing it from here costs the first forecast 123 B gzip; the preview's `storm-bolts.test.ts` keeps them equal.
  */
 export const BOLT_POINTS = [[0.58, 0.02], [0.18, 0.56], [0.46, 0.56], [0.34, 0.98], [0.82, 0.4], [0.54, 0.4], [0.7, 0.02]] as const;
-/** `BOLT_POINTS` as a path `size` tall, its top centre at (x, y). */
-export const boltPath = (x: number, y: number, size: number) =>
-  `M${BOLT_POINTS.map(([px, py]) => `${+(x + (px - 0.5) * size).toFixed(2)} ${+(y + py * size).toFixed(2)}`).join('L')}Z`;
-
-// The control hull also covers the stroke when a compact cloud replaces a shallow layer.
-const cloudBounds = bounds(cloudCurves.flat(), WINDGRAM_PRESENTATION.strokes.cloud);
-const freezingBounds = bounds([[-4, -3.46], [4, 3.46]], WINDGRAM_PRESENTATION.strokes.freezingMark);
-export const cloudGlyphBounds = (x: number, y: number, scale: number) => positioned(cloudBounds, x, y, scale);
-export const freezingGlyphBounds = (x: number, y: number) => positioned(freezingBounds, x, y);

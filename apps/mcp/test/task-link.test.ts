@@ -47,18 +47,14 @@ it('requires a new pace after build replacement before reading route fields', as
   expect(run).not.toHaveBeenCalled();
 });
 
-it('keeps short date-line driver links and omits a driver link when the v2 route would disappear or lose a leg', () => {
+it('keeps short date-line driver links and omits a driver link when the v2 route would lose a leg', () => {
   const crossing = [{ lat: 0, lon: 179.9 }, { lat: 0, lon: -179.9 }];
   const crossingUrl = taskLink(options, build, valid, crossing, pace, start);
   expect(taskInput({ url: driverLink(crossingUrl, build)!.driver_url }, appOrigin).points).toEqual(crossing);
-  for (const route of [
-    [{ lat: 0, lon: 0 }, { lat: 0, lon: 4.495 }],
-    [{ lat: 70, lon: 1 }, { lat: 70, lon: 1.00001 }, { lat: 70, lon: 1.3 }]
-  ]) {
-    const url = taskLink(options, build, valid, route, pace, start);
-    expect(taskInput({ url }, appOrigin).points).toEqual(route);
-    expect(driverLink(url, build)).toBeUndefined();
-  }
+  const route = [{ lat: 70, lon: 1 }, { lat: 70, lon: 1.00001 }, { lat: 70, lon: 1.3 }];
+  const url = taskLink(options, build, valid, route, pace, start);
+  expect(taskInput({ url }, appOrigin).points).toEqual(route);
+  expect(driverLink(url, build)).toBeUndefined();
 });
 
 it('shares a manual driver page, and omits the page for a schedule without a reproducible wing', () => {

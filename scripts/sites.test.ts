@@ -2,10 +2,13 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { useTempDirs } from '~tests/temp-dirs.js';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
+import { find as exactZonesAt } from 'geo-tz/all';
 import { FIT_OFF, leeSide, tailWind, launchFit } from '../apps/preview/src/features/sites/launch-fit';
-import { siteTileAt as tileKey } from '@av/client/sites';
+import { decodeIndex, siteTileAt as tileKey, type SiteIndex as ClientSiteIndex } from '@av/client/sites';
+import { SITE_TILES } from '@av/client/site-version';
+import { resolveSiteTimeZone } from '@av/client/timezone';
 import { launchGround, launchTerrain, patchWindow } from './site-terrain';
-import { formatSiteVersionModule, launchWind, nextPriorSiteVersions, oDirection, regionFinder, repaired, siteIndex, siteTiles, writtenSectors } from './sites';
+import { formatSiteVersionModule, formatSiteZonesModule, launchWind, nextPriorSiteVersions, oDirection, regionFinder, repaired, sameYearOffsets, siteIndex, siteTiles, siteZoneOverrides, verifySiteZoneOverrides, writtenSectors } from './sites';
 
 const temp = useTempDirs();
 
@@ -361,4 +364,36 @@ it('records the replaced catalogue version in prior versions without duplicates 
   expect(formatSiteVersionModule('abcdef123456', '0'.repeat(64), ['8b1e4c2e9207', '720f36c91a89'])).toContain(
     "export const SITE_PRIOR_VERSIONS: readonly string[] = ['8b1e4c2e9207', '720f36c91a89'];"
   );
+});
+
+it('builds, formats and verifies border-launch time zone overrides', () => {
+  const sample = [
+    { name: 'Same offset', lat: 46.5, lon: 7.5 },
+    { name: 'Border launch', lat: 40.1988, lon: 19.5727 }
+  ];
+  const exactAt = (lat: number) => lat < 45 ? ['Europe/Tirane'] : ['Europe/Zurich'];
+  const baseAt = (lat: number) => lat < 45 ? 'Europe/Athens' : 'Europe/Berlin';
+  const overrides = siteZoneOverrides(sample, exactAt, baseAt);
+  expect(overrides).toEqual([{ lat: 40.2, lon: 19.57, timeZone: 'Europe/Tirane' }]);
+  expect(() => verifySiteZoneOverrides(sample, overrides, exactAt, baseAt)).not.toThrow();
+  expect(() => verifySiteZoneOverrides(sample, [], exactAt, baseAt)).toThrow(/Border launch/);
+  const source = formatSiteZonesModule(overrides);
+  expect(source).toContain('OpenStreetMap');
+  expect(source).toContain('ODbL 1.0');
+  expect(source).toContain('Europe/Tirane|');
+});
+
+it('resolves every listed launch to the UTC offset of geo-tz/all', () => {
+  const indexPath = new URL(`../apps/preview/public/sites/${SITE_TILES.version}/index.json`, import.meta.url);
+  const { sites } = decodeIndex(JSON.parse(readFileSync(indexPath, 'utf8')) as ClientSiteIndex);
+  const mismatches: string[] = [];
+  for (const site of sites) {
+    const exact = exactZonesAt(site.lat, site.lon);
+    if (!exact.length) continue;
+    const resolved = resolveSiteTimeZone(site.lat, site.lon).timeZone;
+    if (!exact.some(zone => sameYearOffsets(resolved, zone))) {
+      mismatches.push(`${site.name} (${site.lat},${site.lon}): got ${resolved}, expected ${exact.join('|')}`);
+    }
+  }
+  expect(mismatches).toEqual([]);
 });

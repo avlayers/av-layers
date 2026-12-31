@@ -5,12 +5,20 @@ const production = process.argv.includes('--production');
 // references across workspaces when a workspace's own tsconfig carries `paths`.
 const paths = (root: string) => ({ '~tests/*': [`${root}tests/*`] });
 
+// The normal run finds scripts from package.json and the workflows. A study run by hand from a research doc is an entry
+// until its issue closes, then it goes.
+const STUDIES = [
+  'scripts/seed-stalled.ts', // #401
+  'scripts/worker-memory.mjs', // #401
+  'scripts/star-profile-study.ts' // #1022
+];
+
 // `--production` (entries and files marked `!`) reports exports only tests reach; mark a deliberate test seam `@internal`.
 export default {
   workspaces: {
     '.': {
       paths: paths(''),
-      entry: ['scripts/*.{ts,mjs}!', 'scripts/masks/check_fine_masks.ts!'],
+      entry: [...(production ? ['scripts/*.{ts,mjs}!'] : STUDIES), 'scripts/masks/check_fine_masks.ts!'],
       project: ['scripts/*.{ts,mjs}!', 'scripts/masks/*.ts!', 'scripts/fixtures/**/*.ts', 'tests/**/*.ts'],
       ignoreDependencies: ['@av/solar']
     },
@@ -23,7 +31,7 @@ export default {
       project: ['src/**/*.ts!']
     },
     'apps/preview': { paths: paths('../../'),
-      entry: ['src/index.tsx!', 'src/launches.tsx!', 'launch-worker.ts!', 'src/windgram-fixtures.ts!', 'src/sw/sw.ts!', 'lift-map-check.ts!'],
+      entry: ['src/index.tsx!', 'src/launches.tsx!', 'launch-worker.ts!', 'src/sw/sw.ts!', 'lift-map-check.ts!'],
       project: ['src/**/*.{ts,tsx}!', '*.ts!']
     },
     // `demo.ts` and `@av/sample` are for tests, the demo and screenshots. The deployed app does not contain them.

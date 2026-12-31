@@ -329,7 +329,8 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     const { root, manifest } = await fixture(), store = new MemoryStorage();
     if (defect === 'old cycle') manifest.cycle = '2026-10-29T00:00:00.000Z';
     else {
-      manifest.mapFrameCount = 2;
+      // The last map hour is 3 h ahead: inside the build's frames, short of the 6 h minimum.
+      manifest.mapFrameCount = 3;
       manifest.artifacts = manifest.artifacts.slice(0, manifest.mapFrameCount);
     }
     await expect(publish(store, root, manifest, at)).rejects.toThrow('useful forecast horizon');
@@ -360,16 +361,16 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     expect(get.mock.calls.some(([read, range]) => read === key && !range)).toBe(true);
     expect(writes.slice(-3)).toEqual([key, MANIFEST, POINTER]);
   });
-  it.each(['missing', 'corrupt'])('rejects %s provenance readback before committing a publication', async defect => {
+  it.each([['Provenance', 'missing'], ['Provenance', 'corrupt'], ['Manifest', 'missing'], ['Manifest', 'corrupt']] as const)('rejects %s readback that is %s before committing a publication', async (object, defect) => {
     const { root, manifest } = await fixture(), store = new MemoryStorage();
-    const get = store.get.bind(store);
+    const target = object === 'Provenance' ? manifest.source.provenanceKey : MANIFEST, get = store.get.bind(store);
     store.get = async (key, range) => {
       const result = await get(key, range);
-      if (key !== manifest.source.provenanceKey || range) return result;
-      return defect === 'missing' ? null : { bytes: Buffer.from('corrupt receipt'), etag: 'corrupt' };
+      if (key !== target || range) return result;
+      return defect === 'missing' ? null : { bytes: Buffer.from('corrupt object'), etag: 'corrupt' };
     };
-    await expect(publish(store, root, manifest, at)).rejects.toThrow('Provenance readback mismatch');
-    expect(committed(store)).toEqual([false, false]);
+    await expect(publish(store, root, manifest, at)).rejects.toThrow(`${object} readback mismatch`);
+    expect(store.objects.has(POINTER)).toBe(false);
   });
   it('rejects a partial provenance reference before uploading any objects', async () => {
     const { root, manifest } = await fixture(), store = new MemoryStorage();
@@ -633,6 +634,17 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValue(10);
     try {
       await expect(rollback(store, 'gfs', id, authority, last - 10 * 60_000 - 5)).rejects.toThrow('fell under 10 minutes of map hours during verification');
+    } finally { clock.mockRestore(); }
+    expect(store.objects.get(POINTER)!.bytes).toEqual(before);
+  });
+  it('refuses a rollback whose target expires while it verifies', async () => {
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
+    manifest.expiresAt = '2026-10-30T12:00:00.000Z'; // before the last map hour, so only expiry can stop it
+    await publish(store, root, manifest, at);
+    const before = store.objects.get(POINTER)!.bytes;
+    const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValue(10);
+    try {
+      await expect(rollback(store, 'gfs', id, authority, Date.parse(manifest.expiresAt) - 5)).rejects.toThrow('expired during verification');
     } finally { clock.mockRestore(); }
     expect(store.objects.get(POINTER)!.bytes).toEqual(before);
   });

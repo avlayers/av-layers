@@ -1,5 +1,5 @@
 /** Wind barbs at chosen hours or places, and heights, in the colours of their verdicts. */
-import { verdictOf, windAt, type Air, type Day, type Place } from '@av/air';
+import { isInAir, verdictOf, windAt, type Air, type Day, type Place } from '@av/air';
 import { barb } from '../../shapes/index.ts';
 import type { Column, Frame } from './paper.ts';
 
@@ -20,7 +20,7 @@ export function paintWinds(
 ): string {
   const mark = (x: number, air: Air, z: number): string => {
     const wind = windAt(air.hour, z);
-    if (!wind || z < air.hour.ground - 50 || !hasRoom(x, y(z))) return '';
+    if (!wind || !isInAir(air.hour, z) || !hasRoom(x, y(z))) return '';
     const verdict = verdictOf(strain(wind.speed));
     return barb(x, y(z), wind, { half, halo: true, verdict: verdict !== 'ok' && verdict, south });
   };

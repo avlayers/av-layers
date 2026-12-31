@@ -357,7 +357,7 @@ async function checkShell() {
   await launches.setOffline(true);
   const cold = await launches.newPage();
   await cold.goto(savedUrl);
-  await cold.locator('.launch-page .av-windgram-host:not([hidden])').waitFor({ timeout: 30_000 });
+  await cold.locator('.launch-wg-panel .sky-days').first().waitFor({ timeout: 30_000 });
   check('a standalone saved launch reopens its Windgram offline', await cold.locator('h1').textContent() === 'Fixture Hill');
   await cold.getByText('Offline ✓').waitFor();
   const unknown = await launches.newPage();

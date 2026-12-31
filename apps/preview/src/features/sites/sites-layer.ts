@@ -105,6 +105,8 @@ export class SitesChannel implements MapChannel {
   private readonly partial = new Set<number>();
   private readonly deliveredTiles = new Set<number>();
   private readonly inFlightTiles = new Set<number>();
+  /** Failed tiles a live answer already retried. */
+  private readonly answered = new Set<number>();
 
   /**
    * `snapPx` is the click radius in CSS pixels: wider for touch. `onSites` runs after each tile's launches arrive. `wind` is
@@ -300,20 +302,30 @@ export class SitesChannel implements MapChannel {
     this.request(tilesFor({ west: point.lon, south: point.lat, east: point.lon, north: point.lat }, point));
   }
 
+  /** Asks again for the launch tiles and checks that failed; `once` asks once per failure, for a live API answer. */
+  retry(once = false): void {
+    if (this.destroyed) return;
+    const tiles = this.catalog.failedTiles().filter(key => !(once && this.answered.has(key)));
+    for (const key of tiles) if (once) this.answered.add(key); else this.answered.delete(key);
+    if (tiles.length) this.request(tiles, true);
+    if (this.hazards?.retry(once)) this.refit();
+  }
+
   private readonly load = (): void => {
     if (this.map.getZoom() < LOAD_MIN_ZOOM) return;
     const bounds = this.map.getBounds(), center = this.map.getCenter();
     this.request(tilesFor({ west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() }, { lat: center.lat, lon: center.lng }));
   };
 
-  private request(keys: readonly number[]): void {
+  private request(keys: readonly number[], force = false): void {
     for (const key of keys) {
       if (this.deliveredTiles.has(key) || this.inFlightTiles.has(key)) continue;
       this.inFlightTiles.add(key);
-      void this.catalog.loadTile(key).then(sites => {
+      void this.catalog.loadTile(key, force).then(sites => {
         this.inFlightTiles.delete(key);
         if (this.destroyed || !this.catalog.hasLoadedTile(key) || this.deliveredTiles.has(key)) return;
         this.deliveredTiles.add(key);
+        this.answered.delete(key);
         this.applyTileSites(sites);
       });
     }

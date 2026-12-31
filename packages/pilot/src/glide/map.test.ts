@@ -134,12 +134,12 @@ describe('the grid of a glide', () => {
     expect([into.ok, east(into.contact?.at)]).toEqual([false, 27]);
   });
   it('is stopped by everything before the goal, also shortly before it', () => {
-    /* a wall 200 m before the goal: the wing is 473 m above the ground there */
+    /* a wall 200 m before the goal: the wing is 474 m above the ground there */
     const wall = (top: number): Relief => ({ at: at => (Math.abs(at - GOAL[0] + 3) < 1 ? 600 + top : 600) });
     const over = (top: number) => glideTo({ ...map, relief: wall(top) }, GOAL)!;
     expect([480, 470].map(top => over(top).contact !== null)).toEqual([true, false]);
     expect([480, 470, 440, 420].map(top => said(over(top)))).toEqual(['no terrain', 'no terrain', 'care just', 'ok']);
-    expect(over(440).lowest!.height).toBeCloseTo(33, 0);
+    expect(over(440).lowest!.height).toBeCloseTo(34, 0);
   });
   it('can be flown again along the same path', () => {
     const wall: Relief = { at: (at, up) => (Math.abs(at - x - 20) < 4 && up > y - 12 ? 2500 : 600) };

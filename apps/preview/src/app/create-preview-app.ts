@@ -883,6 +883,8 @@ export function createPreviewApp(options: {
         windRetriedKey = windKey;
         if (!wind.session.retry() || (!wasReady && view.wind.peek().status === 'ready')) windRetriedKey = null;
       }
+      clockStars.retry(true);
+      sites?.retry(true);
     });
     signal.addEventListener('abort', () => { clearRetryTimer(); stopApiRetry(); }, { once: true });
     const retry = (): void => {
@@ -896,18 +898,19 @@ export function createPreviewApp(options: {
         runSessionRetry();
       }
       if (state.pendingSite && !ctx.forecast().resolving) void ops.openPendingSite();
-      // The hour on the map, airspace over the open point, and map tiles in view, that failed to load (no-ops otherwise).
+      // The hour on the map, airspace over the open point, map tiles in view, and launches, that failed to load (no-ops otherwise).
       overlay.retry();
       wind.session.retry();
       live.point?.syncAirspace();
       airspaceChannel?.retry();
       live.sky?.retry();
+      sites?.retry();
       if (view.intent.peek().satelliteActive) {
         ensureSatelliteMeta(updateCredits);
         if (view.notices.peek().satelliteFailed && map.getSource?.(SATELLITE_SOURCE_ID)) map.refreshTiles?.(SATELLITE_SOURCE_ID);
       }
-      // The previous run's stars, which are read at a paint.
-      clockStars.refresh();
+      // The Clock's stars that failed to load, and the previous run's, which are read at a paint.
+      clockStars.retry();
     };
     document.addEventListener('visibilitychange', () => { ops.updateFreshness(); retry(); }, { signal });
     window.addEventListener('online', retry, { signal });

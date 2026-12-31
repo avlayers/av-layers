@@ -10,7 +10,7 @@ import { project, type Mat4 } from './gl.ts';
 import { Painter } from './painter.ts';
 import { groundAt, isHidden } from './pick.ts';
 import { Rig } from './rig.ts';
-import type { FrameContext, ReliefScene, Shapes, Subject } from './scene.ts';
+import type { FrameContext, ReliefScene, Subject } from './scene.ts';
 import { groundAround, World, type ReadHeights } from './world.ts';
 
 /** What the picture shows. */
@@ -50,6 +50,8 @@ interface ReliefHost {
 const MIN_PX = 40;
 /** Longest frame, s, so movements continue where they were after a pause. */
 const LONGEST = 0.05;
+/** Least time between two streak frames, ms, matching the 2D wind trails on 120 Hz screens. */
+const LEAST_STEP_MS = 12;
 
 export class ReliefView {
   readonly canvas = Object.assign(document.createElement('canvas'), { className: 'relief-canvas' });
@@ -59,8 +61,8 @@ export class ReliefView {
   private world: World | null = null;
   /** Null when it has to be made again. */
   private scene: ReliefScene | null = null;
-  /** The camera for which its shapes were built, and the shapes. */
-  private built: { readonly camera: Mat4; readonly shapes: Shapes } | null = null;
+  /** The camera for which the painter's static shapes were built. */
+  private builtCamera: Mat4 | null = null;
   private subject = '';
   /** The camera of the last frame. */
   private pose: Pose | null = null;
@@ -137,7 +139,12 @@ export class ReliefView {
   private request(): void {
     this.frame ||= requestAnimationFrame(() => {
       this.frame = 0;
-      if (this.el?.isConnected) this.draw();
+      if (!this.el?.isConnected) return;
+      if (this.scene && performance.now() - this.clock <= LEAST_STEP_MS) {
+        this.request();
+        return;
+      }
+      this.draw();
     });
   }
   /** Tilts back to the flat map, which takes input again at once, then calls `done`. */
@@ -275,7 +282,7 @@ export class ReliefView {
       if (!world) return;
       if (!this.scene || world !== before) {
         this.scene = this.host.scene(world);
-        this.built = null;
+        this.builtCamera = null;
       } else {
         shouldNotify = false;
       }
@@ -288,11 +295,12 @@ export class ReliefView {
       const { camera } = shared;
       const context = this.contextFor(world, pose, camera, size);
       const moving = scene.moving(context, dt);
-      if (!this.built?.camera.every((v, i) => v === camera[i])) this.built = { camera, shapes: scene.build(context) };
-      const { flat, free } = this.built.shapes;
+      if (!this.builtCamera?.every((v, i) => v === camera[i])) {
+        painter.setShapes(scene.build(context));
+        this.builtCamera = camera;
+      }
       painter.flat(moving, shared, false);
-      painter.flat(flat, shared, false);
-      painter.flat(free, shared, true);
+      painter.drawShapes(shared);
       if (!this.isClosing) this.tell(this.sightOf(world, pose, context));
       if (moving.length && !this.host.isStill()) this.request();
     } finally {

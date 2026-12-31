@@ -1,4 +1,16 @@
-export { blankAt, hatch, iconAt, iconSvg, markAt, markSvg, noDataAt, type MarkKind } from './signs.ts';
+export {
+  artAt,
+  artSvg,
+  blankAt,
+  hatch,
+  iconAt,
+  iconSvg,
+  markAt,
+  markSvg,
+  noDataAt,
+  signOver,
+  type MarkKind
+} from './signs.ts';
 export { Svg } from './svg.tsx';
 export {
   Blank,

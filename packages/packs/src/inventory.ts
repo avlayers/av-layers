@@ -35,6 +35,7 @@ export async function inventory(pack: Pack, packs: readonly Pack[], valid: strin
   });
 }
 
+/** Ready needs the `done` mark, written only once every requested row is stored, and this hour's profile; null where the model has no frame at this hour. */
 async function pointStatus(db: PackStore, build: string, at: PackPoint, frame: string | null) {
   const key = pointKey(at);
   const [done, sample, profile] = await Promise.all([
@@ -42,7 +43,8 @@ async function pointStatus(db: PackStore, build: string, at: PackPoint, frame: s
     db.getKey('points', [build, 'sample', key, frame ?? '']),
     db.getKey('points', [build, 'profile', key, frame ?? ''])
   ]);
-  if (frame && done && sample && profile) return 'Ready';
+  if (done && !frame) return null;
+  if (done && profile) return 'Ready';
   return done || sample || profile ? 'Partial' : 'Queued';
 }
 

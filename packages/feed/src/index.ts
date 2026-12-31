@@ -16,7 +16,20 @@ export {
 } from './reading.ts';
 export { BESIDE, covers, reaches, type Areas, type Extent, type SavedArea } from './areas.ts';
 export { solarDayIndex, solarDayWindow, type XcDay } from '@av/contracts/xc-day';
-export { clockAt, dayName, type Clock } from './clock.ts';
+export { clockAt, dayName, hourOfDay, type Clock } from './clock.ts';
+export { lightHours } from './light.ts';
+export {
+  dayOf,
+  heldTo,
+  hourAtOffset,
+  hourOf,
+  isInDay,
+  MIDDAY,
+  nearestHour,
+  noonOf,
+  offsetOf,
+  wholeHour
+} from './time.ts';
 export { hasMissingParts, loadWithRetry } from './retry.ts';
 export { HEIGHT_TILES } from './terrain.ts';
 export { XC_POLAR_WINGS } from './xc-wings.ts';
@@ -29,6 +42,7 @@ export {
   daysOf,
   RIDGE,
   SURFACE_M,
+  WIND_TOP,
   windHeight,
   XC_MAX_KM,
   XC_MODES_LIST,
