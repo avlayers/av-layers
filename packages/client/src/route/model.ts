@@ -1,5 +1,6 @@
 import { HOUR_MS } from '@av/contracts/time';
 import { bearingDeg, distanceM, lonNear } from '@av/contracts/geometry';
+import { decodePolyline, encodePolyline } from '@av/contracts/polyline';
 import { MAX_ROUTE_M, MAX_TURNPOINTS } from '@av/contracts/route-limits';
 
 export { bearingDeg, MAX_ROUTE_M, MAX_TURNPOINTS };
@@ -303,49 +304,15 @@ export function alongTrackMps(speedMps: number, fromDeg: number, courseDeg: numb
   return -speedMps * Math.cos(((fromDeg - courseDeg) * Math.PI) / 180);
 }
 
-// Google's encoded polyline (latitude then longitude, 1e5), as route links carry it.
-function encodeSigned(value: number): string {
-  let v = value < 0 ? ~(value << 1) : value << 1, out = '';
-  while (v >= 0x20) { out += String.fromCharCode((0x20 | (v & 0x1f)) + 63); v >>= 5; }
-  return out + String.fromCharCode(v + 63);
-}
-
-/** Encodes `values` as signed deltas per column of `stride` at `factor`. */
-function encodePolyline(values: readonly number[], stride: number, factor = 1e5): string {
-  const last = new Array<number>(stride).fill(0);
-  let out = '';
-  values.forEach((value, i) => {
-    const scaled = Math.round(value * factor), column = i % stride;
-    out += encodeSigned(scaled - last[column]!);
-    last[column] = scaled;
-  });
-  return out;
-}
-
-/** Signed integers of a polyline without deltas, as XCTrack's QR turnpoints use them. */
-export function encodeIntegers(values: readonly number[]): string {
-  return values.map(value => encodeSigned(Math.round(value))).join('');
-}
-
-export function encodeRoute(points: readonly Turnpoint[]): string {
-  return encodePolyline(points.flatMap(point => [point.lat, point.lon]), 2);
-}
+export const encodeRoute = (points: readonly Turnpoint[]): string => encodePolyline(points);
 
 /** The turnpoints of a `route=` value, or null when it is malformed, has fewer than two or more than 30 points, or runs past 500 km. */
 export function decodeRoute(encoded: string): Turnpoint[] | null {
-  const numbers: number[] = [];
-  let current = 0, shift = 0;
-  for (let i = 0; i < encoded.length; i++) {
-    const b = encoded.charCodeAt(i) - 63;
-    if (b < 0 || b > 63) return null;
-    current |= (b & 0x1f) << shift;
-    if (b < 0x20) { numbers.push(current & 1 ? ~(current >> 1) : current >> 1); current = 0; shift = 0; } else if ((shift += 5) > 30) return null;
-  }
-  if (shift !== 0 || numbers.length % 2 || numbers.length < 4 || numbers.length > MAX_TURNPOINTS * 2) return null;
+  const numbers = decodePolyline(encoded);
+  if (!numbers || numbers.length % 2 || numbers.length < 4 || numbers.length > MAX_TURNPOINTS * 2) return null;
   const points: Turnpoint[] = [];
-  let lat = 0, lon = 0;
   for (let i = 0; i < numbers.length; i += 2) {
-    lat += numbers[i]!; lon += numbers[i + 1]!;
+    const lat = numbers[i]!, lon = numbers[i + 1]!;
     if (Math.abs(lat) > 90e5 || Math.abs(lon) > 180e5) return null;
     points.push({ lat: lat / 1e5, lon: lon / 1e5 });
   }
