@@ -52,7 +52,7 @@ defineRest(() => Promise.all([fillAll(), relief()]));
 
 /** The shortcuts. A failed load is tried again, and stays missing for the reload at the next online event. */
 export const listenKeysLater = (root: HTMLElement): Promise<void> =>
-  loadWithRetry(keys).then(({ listenKeys }) => listenKeys(root));
+  loadWithRetry(async () => (await import('./shell/keys.ts')).listenKeys).then(listenKeys => listenKeys(root));
 /** Loads one after the other while the app is idle, so they open at once and work offline. */
 export async function warmUp(): Promise<void> {
   await fillAll();
