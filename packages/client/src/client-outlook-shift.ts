@@ -59,7 +59,7 @@ export function previousRun(build: PinnedBuild, nowMs: number, { before = build.
 const sameValue = (a: unknown, b: unknown): boolean => a === b || (!!a && !!b && typeof a === 'object' && typeof b === 'object'
   && Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([key, value]) => sameValue(value, (b as Record<string, unknown>)[key])));
 
-function starIdentity(manifest: ManifestV5): unknown[] | null {
+function starIdentity(manifest: PinnedBuild['manifest']): unknown[] | null {
   const methodId = manifest.descriptors.layers['star-rating']?.methodId;
   const coverage = manifest.surfaces.find(surface => surface.kind === 'native' && surface.layers.includes('star-rating'))?.coverage.hash;
   return methodId && coverage ? [methodId, manifest.descriptors.methods[methodId], coverage, manifest.method.hash] : null;

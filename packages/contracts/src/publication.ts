@@ -78,12 +78,13 @@ const sampleV5Base = {
   blockSize: z.literal(SAMPLE_BLOCK_SIZE), channelOrder: z.literal('frame-then-layer'), channelCount: safePositive,
   coverageHash: sha256, blockCount: safePositive, storedCells: safePositive
 };
+const hasValidProfileRecord = (pack: { levelCount: number; recordBytes: number }) => pack.recordBytes === PROFILE_HEADER_BYTES + pack.levelCount * PROFILE_LEVEL_BYTES;
 const profilePackSchema = z.strictObject({
   format: z.literal(PROFILE_PACK_FORMAT), blockSize: z.literal(SAMPLE_BLOCK_SIZE),
   levelCount: safePositive.check(z.lte(MAX_PROFILE_LEVELS)), recordBytes: safePositive,
   coverageHash: sha256, blockCount: safePositive, storedCells: safePositive,
   groups: z.array(z.strictObject({ firstFrame: safeNonnegative, frameCount: safePositive, shards: z.array(shardSchema).check(z.minLength(1), z.maxLength(MAX_JSON_CONTAINER_ENTRIES)) })).check(z.minLength(1), z.maxLength(MAX_JSON_CONTAINER_ENTRIES))
-}).check(z.refine(pack => pack.recordBytes === PROFILE_HEADER_BYTES + pack.levelCount * PROFILE_LEVEL_BYTES, 'Profile record width differs from level capacity'));
+}).check(z.refine(hasValidProfileRecord, 'Profile record width differs from level capacity'));
 const surfaceV5Schema = z.strictObject({
   id: modelIdSchema, kind: z.enum(['native', 'fine']), grid: gridSchema, gridHash: sha256,
   coverage: z.strictObject({ ...coverageReferenceSchema.shape, gridHash: sha256 }),
@@ -119,6 +120,11 @@ export const manifestV5Schema = manifestV5BaseSchema.check(z.superRefine((manife
   catch (error) { ctx.addIssue({ code: 'custom', message: error instanceof Error ? error.message : 'Invalid v5 manifest' }); }
 }));
 export type ManifestV5 = z.infer<typeof manifestV5Schema>;
+/** @internal */
+export const manifestV5ClientSchemaParts = /* @__PURE__ */ (() => ({
+  manifest: manifestV5BaseSchema, surface: surfaceV5Schema, profiles: profilePackSchema,
+  safePositive, safeNonnegative, hasValidProfileRecord, validate: validateV5Records
+}))();
 /** Whether `forcing` can be the parent run behind `cycle`: on the hour, at or before it, less than a day earlier. */
 export function isForcingCycle(forcing: unknown, cycle: string): forcing is string {
   const at = typeof forcing === 'string' ? Date.parse(forcing) : NaN, age = Date.parse(cycle) - at;
@@ -196,7 +202,13 @@ export function validateArtifactRecordsV5(manifest: ManifestV5): void {
   validateV5Records(manifestV5BaseSchema.parse(manifest));
 }
 
-function validateV5Records(manifest: ManifestV5): void {
+type ValidatedFrameGroup = { readonly firstFrame: number; readonly frameCount: number };
+type ValidatedSamples = ForecastSurfaceV5['samples'] | (Omit<ForecastSurfaceV5['samples'], 'shards'> & { readonly groups: readonly ValidatedFrameGroup[] });
+type ValidatedProfiles = NonNullable<ForecastSurfaceV5['profiles']> | (Omit<NonNullable<ForecastSurfaceV5['profiles']>, 'groups'> & { readonly groups: readonly ValidatedFrameGroup[] });
+type ValidatedSurface = Omit<ForecastSurfaceV5, 'samples' | 'profiles'> & { readonly samples: ValidatedSamples; readonly profiles?: ValidatedProfiles };
+type ValidatedManifest = Omit<ManifestV5, 'surfaces'> & { readonly surfaces: readonly ValidatedSurface[] };
+
+function validateV5Records(manifest: ValidatedManifest): void {
   if (manifest.mapFrameCount !== undefined && manifest.mapFrameCount > manifest.frames.length) throw new Error('Invalid map frame prefix');
   if (!/^\d{8}T\d{6}Z-[a-f0-9-]{36}$/.test(manifest.buildId)) throw new Error('Invalid build ID');
   const frames = new Set(manifest.frames.map(frame => frame.id)), mapFrames = new Set(renderedFrames(manifest).map(frame => frame.id)), layers = new Set(manifest.layers);
@@ -231,25 +243,35 @@ function validateV5Records(manifest: ManifestV5): void {
     if (samples.channelCount !== expectedChannels) throw new Error('Invalid channel count');
     const blockSlots = Math.ceil(surface.grid.width / SAMPLE_BLOCK_SIZE) * Math.ceil(surface.grid.height / SAMPLE_BLOCK_SIZE);
     if (!Number.isSafeInteger(blockSlots) || samples.blockCount > blockSlots) throw new Error('Invalid sample block count');
-    let nextBlock = 0, cells = 0, nextFrame = 0, group = -1, blockShard = 0, groupFirstFrame = 0, groupFrameCount = 0;
-    for (const shard of samples.shards) {
-      if (shard.group !== group) {
-        if (shard.group !== group + 1 || (group >= 0 && (nextBlock !== samples.blockCount || cells !== samples.storedCells))
-          || shard.firstFrame !== nextFrame) throw new Error('Invalid sample frame group');
-        group = shard.group; groupFirstFrame = shard.firstFrame; groupFrameCount = shard.frameCount;
-        nextFrame += shard.frameCount; nextBlock = 0; cells = 0; blockShard = 0;
+    if ('shards' in samples) {
+      let nextBlock = 0, cells = 0, nextFrame = 0, group = -1, blockShard = 0, groupFirstFrame = 0, groupFrameCount = 0;
+      for (const shard of samples.shards) {
+        if (shard.group !== group) {
+          if (shard.group !== group + 1 || (group >= 0 && (nextBlock !== samples.blockCount || cells !== samples.storedCells))
+            || shard.firstFrame !== nextFrame) throw new Error('Invalid sample frame group');
+          group = shard.group; groupFirstFrame = shard.firstFrame; groupFrameCount = shard.frameCount;
+          nextFrame += shard.frameCount; nextBlock = 0; cells = 0; blockShard = 0;
+        }
+        if (shard.firstFrame !== groupFirstFrame || shard.frameCount !== groupFrameCount || shard.blockShard !== blockShard++) throw new Error('Invalid sample frame group');
+        const channels = shard.frameCount * surface.layers.length;
+        const expectedKey = `${prefix}/surfaces/${surface.id}/samples/g${shard.group}-b${shard.blockShard}.bin`;
+        const bytes = shard.storedCells * channels * CELL_BYTES;
+        if (shard.firstBlock !== nextBlock || shard.storedCells < shard.blockCount || shard.storedCells > shard.blockCount * (SAMPLE_BLOCK_SIZE + 1) ** 2
+          || !Number.isSafeInteger(bytes) || shard.bytes !== bytes
+          || shard.key !== expectedKey || keys.has(shard.key)) throw new Error('Invalid sample shard');
+        nextBlock += shard.blockCount; cells += shard.storedCells; keys.add(shard.key);
+        if (!Number.isSafeInteger(nextBlock) || !Number.isSafeInteger(cells)) throw new Error('Sample shard arithmetic overflow');
       }
-      if (shard.firstFrame !== groupFirstFrame || shard.frameCount !== groupFrameCount || shard.blockShard !== blockShard++) throw new Error('Invalid sample frame group');
-      const channels = shard.frameCount * surface.layers.length;
-      const expectedKey = `${prefix}/surfaces/${surface.id}/samples/g${shard.group}-b${shard.blockShard}.bin`;
-      const bytes = shard.storedCells * channels * CELL_BYTES;
-      if (shard.firstBlock !== nextBlock || shard.storedCells < shard.blockCount || shard.storedCells > shard.blockCount * (SAMPLE_BLOCK_SIZE + 1) ** 2
-        || !Number.isSafeInteger(bytes) || shard.bytes !== bytes
-        || shard.key !== expectedKey || keys.has(shard.key)) throw new Error('Invalid sample shard');
-      nextBlock += shard.blockCount; cells += shard.storedCells; keys.add(shard.key);
-      if (!Number.isSafeInteger(nextBlock) || !Number.isSafeInteger(cells)) throw new Error('Sample shard arithmetic overflow');
+      if (nextBlock !== samples.blockCount || cells !== samples.storedCells || nextFrame !== expectedFrames) throw new Error('Incomplete sample shard ranges');
+    } else {
+      let nextFrame = 0;
+      for (const group of samples.groups) {
+        if (group.firstFrame !== nextFrame) throw new Error('Invalid sample frame group');
+        nextFrame += group.frameCount;
+        if (!Number.isSafeInteger(nextFrame)) throw new Error('Sample shard arithmetic overflow');
+      }
+      if (nextFrame !== expectedFrames) throw new Error('Incomplete sample shard ranges');
     }
-    if (nextBlock !== samples.blockCount || cells !== samples.storedCells || nextFrame !== expectedFrames) throw new Error('Incomplete sample shard ranges');
     if (surface.profiles) {
       const profiles = surface.profiles;
       if (surface.kind !== 'native' || profiles.coverageHash !== surface.coverage.hash || profiles.blockCount !== samples.blockCount || profiles.storedCells !== samples.storedCells) throw new Error('Profile coverage identity mismatch');
@@ -271,21 +293,25 @@ function validateV5Records(manifest: ManifestV5): void {
   }
 }
 
-function validateProfileShards(profiles: z.infer<typeof profilePackSchema>, frames: number, prefix: string, keys: Set<string>): void {
+function validateProfileShards(profiles: ValidatedProfiles, frames: number, prefix: string, keys: Set<string>): void {
+  const groups: readonly (NonNullable<ForecastSurfaceV5['profiles']>['groups'][number] | ValidatedFrameGroup)[] = profiles.groups;
   let nextFrame = 0;
-  for (const [groupIndex, group] of profiles.groups.entries()) {
+  for (const [groupIndex, group] of groups.entries()) {
     if (group.firstFrame !== nextFrame) throw new Error('Invalid profile frame group');
-    let nextBlock = 0, cells = 0;
-    for (const [blockShard, shard] of group.shards.entries()) {
-      const bytes = shard.storedCells * group.frameCount * profiles.recordBytes;
-      if (shard.firstBlock !== nextBlock || shard.storedCells < shard.blockCount || shard.storedCells > shard.blockCount * (SAMPLE_BLOCK_SIZE + 1) ** 2
-        || !Number.isSafeInteger(bytes) || shard.bytes !== bytes || keys.has(shard.key)
-        || shard.key !== `${prefix}/g${groupIndex}-b${blockShard}.bin`) throw new Error('Invalid profile shard');
-      nextBlock += shard.blockCount; cells += shard.storedCells; keys.add(shard.key);
-      if (!Number.isSafeInteger(nextBlock) || !Number.isSafeInteger(cells)) throw new Error('Profile shard arithmetic overflow');
+    if ('shards' in group) {
+      let nextBlock = 0, cells = 0;
+      for (const [blockShard, shard] of group.shards.entries()) {
+        const bytes = shard.storedCells * group.frameCount * profiles.recordBytes;
+        if (shard.firstBlock !== nextBlock || shard.storedCells < shard.blockCount || shard.storedCells > shard.blockCount * (SAMPLE_BLOCK_SIZE + 1) ** 2
+          || !Number.isSafeInteger(bytes) || shard.bytes !== bytes || keys.has(shard.key)
+          || shard.key !== `${prefix}/g${groupIndex}-b${blockShard}.bin`) throw new Error('Invalid profile shard');
+        nextBlock += shard.blockCount; cells += shard.storedCells; keys.add(shard.key);
+        if (!Number.isSafeInteger(nextBlock) || !Number.isSafeInteger(cells)) throw new Error('Profile shard arithmetic overflow');
+      }
+      if (nextBlock !== profiles.blockCount || cells !== profiles.storedCells) throw new Error('Incomplete profile block ranges');
     }
-    if (nextBlock !== profiles.blockCount || cells !== profiles.storedCells) throw new Error('Incomplete profile block ranges');
     nextFrame += group.frameCount;
+    if (!Number.isSafeInteger(nextFrame)) throw new Error('Profile shard arithmetic overflow');
   }
   if (nextFrame !== frames) throw new Error('Incomplete profile frame groups');
 }
@@ -380,6 +406,6 @@ export function renderedFrames(manifest: { frames: ManifestV5['frames']; mapFram
   return manifest.mapFrameCount !== undefined ? manifest.frames.slice(0, manifest.mapFrameCount) : manifest.frames;
 }
 
-export function surfaceFrameCount(manifest: ManifestV5, surface: Pick<ForecastSurfaceV5, 'kind'>): number {
+export function surfaceFrameCount(manifest: Pick<ManifestV5, 'frames' | 'mapFrameCount'>, surface: Pick<ForecastSurfaceV5, 'kind'>): number {
   return surface.kind === 'fine' ? manifest.mapFrameCount ?? manifest.frames.length : manifest.frames.length;
 }

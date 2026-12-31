@@ -515,13 +515,13 @@ export function samePoint(a: GeoPoint | null | undefined, b: GeoPoint | null | u
   return Math.abs(a.lat - b.lat) <= 1e-9 && Math.abs(a.lon - b.lon) <= 1e-9;
 }
 
-function layerSurface(manifest: ManifestV5, layer: LayerId) {
+function layerSurface(manifest: PinnedBuild['manifest'], layer: LayerId) {
   const surface = manifest.surfaces.find(surface => surface.layers.includes(layer));
   if (!surface) throw new Error(`No surface owns ${layer}`);
   return surface;
 }
 
-export function layerMaxZoom(manifest: ManifestV5, layer: LayerId): number {
+export function layerMaxZoom(manifest: PinnedBuild['manifest'], layer: LayerId): number {
   return layerSurface(manifest, layer).coverage.maxZoom;
 }
 

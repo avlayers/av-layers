@@ -122,7 +122,7 @@ interface PackLayout {
   readonly slots: ReadonlyMap<string, { day: number; frame: number }>;
   readonly days: readonly (readonly string[])[];
 }
-type PackManifest = Pick<ManifestV5, 'buildId' | 'surfaces' | 'frames' | 'mapFrameCount'>;
+type PackManifest = Pick<ManifestV5, 'buildId' | 'frames' | 'mapFrameCount'> & { readonly surfaces: readonly Pick<ManifestV5['surfaces'][number], 'kind' | 'grid'>[] };
 const layouts = new WeakMap<PackManifest, PackLayout>();
 
 /** One day's ordered ids and each frame's inverse lookup, shared by admission and both route readers. */

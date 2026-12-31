@@ -1,7 +1,7 @@
 import { getProduct } from '@av/contracts/models';
-import { CELL_BYTES, computeFreshness, createRecipeIdentity, createWholeDomainDescriptors, getProvenanceReference,
+import { CELL_BYTES, clientLatestSchema, computeFreshness, createRecipeIdentity, createWholeDomainDescriptors, getProvenanceReference,
   latestV5Schema, layerSurface, manifestV5Schema, PALETTES, planWholeDomainGrid,
-  renderedLayers, SAMPLE_BLOCK_SIZE, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
+  renderedLayers, SAMPLE_BLOCK_SIZE, validateArtifactRecordsV5, type ClientManifestV5, type ManifestV5 } from '@av/contracts';
 import type { ForecastClient, PinnedBuild } from '@av/client';
 import { RollbackHistory } from '@av/client/rollback';
 
@@ -123,23 +123,23 @@ export function fixtureManifestV5(overrides: Partial<ManifestV5> = {}): Manifest
   return manifest;
 }
 
-export function fixtureLatest(manifest = fixtureManifestV5(), baseUrl = 'https://api.test') {
-  return latestV5Schema.parse({
+export function fixtureLatest<M extends ClientManifestV5 = ManifestV5>(manifest: M = fixtureManifestV5() as M, baseUrl = 'https://api.test') {
+  return clientLatestSchema.parse({
     pointer: { version: 1, model: manifest.model, latestBuildId: manifest.buildId, retained: [{ buildId: manifest.buildId, manifestKey: `builds/${manifest.model}/${manifest.buildId}/manifest.json`, cycle: manifest.cycle, expiresAt: manifest.expiresAt }] },
     manifest,
     templates: Object.fromEntries(renderedLayers(manifest.layers, manifest.descriptors.layers).map(layer => [layer,
       `${baseUrl}/tiles/${manifest.model}/${manifest.buildId}/${layer}/{frame}/{z}/{x}/{y}.webp`])),
     freshness: computeFreshness(manifest, Date.parse(manifest.createdAt))
-  });
+  }) as Omit<ReturnType<typeof latestV5Schema.parse>, 'manifest'> & { manifest: M };
 }
 
-export function fixtureBuild(overrides: Partial<ManifestV5> = {}, baseUrl = 'https://api.test'): PinnedBuild {
+export function fixtureBuild(overrides: Partial<ManifestV5> = {}, baseUrl = 'https://api.test'): Omit<PinnedBuild, 'manifest'> & { manifest: ManifestV5 } {
   const { manifest, templates } = fixtureLatest(fixtureManifestV5(overrides), baseUrl);
   return { manifest: manifest!, templates: templates! as PinnedBuild['templates'], expiresAtMs: Date.parse(manifest!.expiresAt) };
 }
 
 /** A pinned build of `rasterFreeManifest`: no artifacts and no tile templates. */
-export function rasterFreeBuild(overrides: Partial<ManifestV5> = {}, baseUrl = 'https://api.test'): PinnedBuild {
+export function rasterFreeBuild(overrides: Partial<ManifestV5> = {}, baseUrl = 'https://api.test'): Omit<PinnedBuild, 'manifest'> & { manifest: ManifestV5 } {
   const { manifest, templates } = fixtureLatest(rasterFreeManifest(overrides), baseUrl);
   return { manifest: manifest!, templates: templates! as PinnedBuild['templates'], expiresAtMs: Date.parse(manifest!.expiresAt) };
 }

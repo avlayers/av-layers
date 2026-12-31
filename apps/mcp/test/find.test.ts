@@ -122,7 +122,7 @@ function api(edit: Edit, { runs = [build], kept, complete, without = [], gone = 
   return { client, calls };
 }
 /** `build` of another model or age. */
-function copy(changes: Partial<PinnedBuild['manifest']>, of = build): PinnedBuild {
+function copy(changes: Partial<PinnedBuild['manifest']>, of: PinnedBuild = build): PinnedBuild {
   const manifest = structuredClone(of.manifest), text = JSON.stringify(manifest).replaceAll(`builds/${manifest.model}/${manifest.buildId}`, `builds/${changes.model ?? manifest.model}/${changes.buildId ?? manifest.buildId}`);
   return { ...of, manifest: { ...JSON.parse(text) as typeof manifest, ...changes } };
 }

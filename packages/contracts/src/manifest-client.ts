@@ -1,8 +1,28 @@
 import { CELL_BYTES } from './format.js';
+import { MAX_JSON_CONTAINER_ENTRIES } from './json.js';
 import { isLayerId } from './layers.js';
 import { layerDescriptorSchema } from './layer-schemas.js';
 import { methodDescriptorSchema } from './method-schemas.js';
-import { manifestV5Schema, type ManifestV5 } from './publication.js';
+import { manifestV5ClientSchemaParts } from './publication.js';
+import * as z from './zod.ts';
+
+const { manifest: manifestBase, surface: surfaceBase, profiles: profilesBase, safePositive, safeNonnegative, hasValidProfileRecord, validate } = manifestV5ClientSchemaParts;
+const frameGroupsSchema = z.array(z.strictObject({ firstFrame: safeNonnegative, frameCount: safePositive })).check(z.minLength(1), z.maxLength(MAX_JSON_CONTAINER_ENTRIES));
+const { shards: _sampleShards, ...sampleWithoutShards } = surfaceBase.shape.samples.shape;
+const clientSurfaceV5Schema = z.strictObject({
+  ...surfaceBase.shape,
+  samples: z.union([surfaceBase.shape.samples, z.strictObject({ ...sampleWithoutShards, groups: frameGroupsSchema })]),
+  profiles: z.optional(z.strictObject({ ...profilesBase.shape, groups: z.union([profilesBase.shape.groups, frameGroupsSchema]) }).check(z.refine(hasValidProfileRecord, 'Profile record width differs from level capacity')))
+});
+const clientManifestV5Schema = z.strictObject({
+  ...manifestBase.shape,
+  surfaces: z.array(clientSurfaceV5Schema).check(z.minLength(1), z.maxLength(2))
+}).check(z.superRefine((manifest, ctx) => {
+  try { validate(manifest); }
+  catch (error) { ctx.addIssue({ code: 'custom', message: error instanceof Error ? error.message : 'Invalid v5 manifest' }); }
+}));
+
+export type ClientManifestV5 = z.infer<typeof clientManifestV5Schema>;
 
 const EXTRA_ID = /^[a-z][a-z0-9-]{0,63}$/;
 const MAX_EXTRAS = 8;
@@ -38,7 +58,7 @@ interface MutableSurface {
   kind?: unknown;
   layers?: unknown;
   coverage?: MutableCoverage;
-  samples?: { format?: unknown; channelCount?: number; shards?: MutableShard[] };
+  samples?: { format?: unknown; channelCount?: number; shards?: MutableShard[]; groups?: unknown };
 }
 interface MutableManifest {
   layers: string[];
@@ -93,14 +113,14 @@ function frameCount(manifest: MutableManifest, kind: unknown): number {
  * Shard byte lengths on the projection follow the known channel count. `extraScalars` keeps the published descriptor and method.
  * `publication` keeps the published method id and each surface's id, kind, layer list, and coverage. Appended scalars stay on `extraScalars`.
  */
-export function projectClientManifest(value: unknown): { manifest: ManifestV5; extraScalars: ExtraScalarField[]; publication?: PublishedIdentity } {
+export function projectClientManifest(value: unknown): { manifest: ClientManifestV5; extraScalars: ExtraScalarField[]; publication?: PublishedIdentity } {
   if (!value || typeof value !== 'object' || !Array.isArray((value as { layers?: unknown }).layers)) throw new Error(SCHEMA_ERROR);
   const listed = (value as { layers: unknown[] }).layers;
   if (listed.some(id => typeof id !== 'string') || new Set(listed).size !== listed.length) throw new Error(SCHEMA_ERROR);
   const layers = listed as string[];
   const unknown = layers.filter(id => !isLayerId(id));
   if (!unknown.length) {
-    const parsed = manifestV5Schema.safeParse(value);
+    const parsed = clientManifestV5Schema.safeParse(value);
     if (!parsed.success) throw new Error(SCHEMA_ERROR);
     return { manifest: parsed.data, extraScalars: [] };
   }
@@ -134,7 +154,7 @@ export function projectClientManifest(value: unknown): { manifest: ManifestV5; e
     const layers = published.filter(id => !extra.has(id));
     if (!layers.length) throw new Error('Unsupported scalar layout');
     const samples = surface.samples;
-    if (!samples || !Array.isArray(samples.shards)) throw new Error('Unsupported contract');
+    if (!samples || (!Array.isArray(samples.shards) && !Array.isArray(samples.groups))) throw new Error('Unsupported contract');
     const frames = frameCount(copy, surface.kind);
     admitSampleBytes(samples, published.length, frames, layers.length);
     publishedSurfaces.push({
@@ -152,7 +172,7 @@ export function projectClientManifest(value: unknown): { manifest: ManifestV5; e
   for (const id of Object.keys(methods)) if (!referenced.has(id)) delete methods[id];
   for (const method of Object.values(methods)) if (!Array.isArray(method.outputs) || !method.outputs.length) throw new Error('Unsupported scalar layout');
   copy.method.id = methodIdOf(copy.layers, descriptors);
-  const parsed = manifestV5Schema.safeParse(copy);
+  const parsed = clientManifestV5Schema.safeParse(copy);
   if (!parsed.success) throw new Error('Unsupported contract');
   return { manifest: parsed.data, extraScalars, publication: { method: { id: publishedMethodId, hash: parsed.data.method.hash }, surfaces: publishedSurfaces } };
 }
@@ -171,7 +191,8 @@ function methodIdOf(layers: readonly string[], descriptors: Record<string, { met
 /** Checks each shard's bytes for `layerCount` layers, then rewrites them for the `kept` layers the client reads. */
 function admitSampleBytes(samples: NonNullable<MutableSurface['samples']>, layerCount: number, frames: number, kept: number): void {
   const channels = frames * layerCount;
-  if (samples.format !== 'frame-group-block-shards-v1' || !Number.isSafeInteger(channels) || samples.channelCount !== channels || !samples.shards) throw new Error('Unsupported contract');
+  if (samples.format !== 'frame-group-block-shards-v1' || !Number.isSafeInteger(channels) || samples.channelCount !== channels) throw new Error('Unsupported contract');
+  if (!Array.isArray(samples.shards)) return;
   for (const shard of samples.shards) {
     const stored = shard.storedCells, frameCount = Number(shard.frameCount);
     const bytes = Number(stored) * frameCount * layerCount * CELL_BYTES;
