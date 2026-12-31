@@ -145,8 +145,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (away) { state.pendingSite = null; state.pendingPointView = null; state.pendingGlide = null; state.arriving = false; }
       // The next model opens on the hour on screen.
       if (model !== AUTO_MODEL_ID) pinShownHour(ctx);
-      // Auto's hold lasts until a build ends it, since a map move restarts its resolve.
-      const switched = await ctx.forecastSession.load(model, undefined, !temporary).finally(model === AUTO_MODEL_ID ? undefined : release);
+      // Auto's hold lasts until a build ends it, since a map move restarts its resolve; a switch that settles with Auto not taken ends it.
+      const switched = await ctx.forecastSession.load(model, undefined, !temporary).finally(() => { if (model !== AUTO_MODEL_ID || ctx.intent().model !== AUTO_MODEL_ID) release?.(); });
       const committed = switched === true || (switched === undefined && ctx.intent().model === model);
       if (away) {
         if (committed) ops.focusRegion(model);
