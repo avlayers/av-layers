@@ -180,6 +180,7 @@ function evalCellClosedTriangleAtFrame(
   f0: number,
   cell: number,
   openMaxM: number,
+  climbS: number,
   sc: TriScratch
 ): number {
   if (openMaxM < MIN_OPEN_M) return 0;
@@ -197,7 +198,9 @@ function evalCellClosedTriangleAtFrame(
     fullWinSec += flightSec(f0 + maxWin, cell);
     maxWin++;
   }
-  if (!maxWin) return 0;
+  // The circuit starts at cloud base, after the climb from launch (#2405).
+  fullWinSec -= climbS;
+  if (!maxWin || !(fullWinSec > 0)) return 0;
 
   const r0 = (cell / C) | 0, c0 = cell - r0 * C;
   const fxE = basis.dFxEast[cell]!, fyE = basis.dFyEast[cell]!, fxN = basis.dFxNorth[cell]!, fyN = basis.dFyNorth[cell]!;
@@ -439,7 +442,7 @@ export function solveXcGrid(
     backCap12: new Float32Array(TRI_DIRS),
     env: null
   };
-  return solveXcOpenGrid(rawLattice, polar, options, (ctx, f, cell, maxD) => {
+  return solveXcOpenGrid(rawLattice, polar, options, (ctx, f, cell, maxD, climbS) => {
     if (maxD < MIN_OPEN_M) return 0;
     const { lattice, vAirField } = ctx;
     sc.env ??= {
@@ -451,6 +454,6 @@ export function solveXcGrid(
       clearM: 0
     };
     landRayCaps ??= precomputeLandRayCaps(lattice, ctx.basis);
-    return evalCellClosedTriangleAtFrame(ctx, landRayCaps, f, cell, maxD, sc);
+    return evalCellClosedTriangleAtFrame(ctx, landRayCaps, f, cell, maxD, climbS, sc);
   });
 }
