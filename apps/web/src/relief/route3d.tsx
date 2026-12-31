@@ -4,6 +4,7 @@ import { Loading } from '@av/ui';
 import { free3DGeometry } from './bridge.ts';
 import { FlightConsole } from './route3d-chrome.tsx';
 import { mountRoute3DHost, prepareRoute3DView } from './route3d-host.ts';
+import '@av/route3d/console.css';
 import './route3d.css';
 
 export function Route3DStage() {
@@ -26,13 +27,14 @@ export function Route3DStage() {
       style={{ '--r3d-cx': `${geo.cx}px`, '--r3d-free-w': `${geo.w}px`, '--r3d-bottom': `${geo.bottom}px` }}
       ref={hostRef}
     >
-      {!s.ready && <Loading label={s.isPoint ? 'Loading 3D view' : 'Loading 3D route'} />}
+      {!s.ready && <Loading label="Loading 3D view" />}
       {s.data?.lacks && <span class="relief-lack">{s.data.lacks}</span>}
       {s.ready && (
         <FlightConsole
           isPoint={s.isPoint}
-          freeW={geo.w}
-          data={s.data}
+          width={geo.w}
+          anchors={s.data?.anchors ?? []}
+          metres={s.selectedMetres}
           telemetry={s.telemetry}
           activeAnchor={shownAnchor}
           playing={s.playing}
@@ -41,7 +43,7 @@ export function Route3DStage() {
           quality={s.quality}
           liftOn={s.showLift}
           basemap={shownBasemap}
-          online={s.data?.theme.online ?? true}
+          hasSatellite={Boolean(s.data?.theme.online && s.data.theme.imagery)}
           menu={s.menu}
         />
       )}

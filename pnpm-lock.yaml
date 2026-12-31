@@ -357,6 +357,9 @@ importers:
       '@av/packs':
         specifier: workspace:*
         version: link:../../packages/packs
+      '@av/pilot':
+        specifier: workspace:*
+        version: link:../../packages/pilot
       '@av/route3d':
         specifier: workspace:*
         version: link:../../packages/route3d
@@ -696,6 +699,9 @@ importers:
       postprocessing:
         specifier: 6.39.6
         version: 6.39.6(three@0.172.0)
+      preact:
+        specifier: 10.29.8
+        version: 10.29.8(preact-render-to-string@6.8.3)
       three:
         specifier: 0.172.0
         version: 0.172.0

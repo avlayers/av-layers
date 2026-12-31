@@ -16,6 +16,7 @@ import { distanceM, EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
 import type { LayerId } from '@av/contracts/layers';
 import { displayedWindSpeed, KNOTS_PER_MPS, pilotCeiling, windBarbSpeedColor } from '@av/contracts/units';
 import { WEATHER_DISPLAY } from '@av/contracts/weather';
+import { isDark } from '@av/pilot';
 import {
   DEFAULT_ROUTE3D_THEME,
   type Route3DAirspaceZone,
@@ -28,6 +29,8 @@ import {
   type Route3DVerdict
 } from '@av/route3d/contract';
 import type { SnowglobeGlideState } from '../../app/snowglobe-state';
+import type { AltitudeReference } from '../../layers/lift';
+import { HAZARD_WORD } from '../point/hazard-items';
 import { DEM_TILES } from '@av/packs/sources';
 import { satelliteImagery } from '../map/basemap';
 import type { SiteCatalog } from '../sites/site-catalog';
@@ -49,6 +52,20 @@ export function mapV1Condition(c: ReturnType<typeof condition>): Route3DVerdict 
   return 'unknown';
 }
 
+const HALF_HOUR_MS = 1_800_000;
+const dayKey = (ms: number, timeZone: string): string => new Date(ms).toLocaleDateString('en-CA', { timeZone });
+/**
+ * The frames of the day of `dayMs` with light at `at`: v2's day hours (`lightHours` in `@av/state`), an hour lit half an
+ * hour after it starts or before it ends.
+ */
+function daylightFrames(frames: readonly PointFrame[], dayMs: number, at: GeoPoint, timeZone: string): readonly PointFrame[] {
+  const day = dayKey(dayMs, timeZone);
+  return frames.filter(f => {
+    const ms = Date.parse(f.validTime);
+    return dayKey(ms, timeZone) === day && (!isDark(at, ms + HALF_HOUR_MS) || !isDark(at, ms - HALF_HOUR_MS));
+  });
+}
+
 interface PointHourEntry {
   readonly frameId: string;
   readonly metres: number;
@@ -63,13 +80,41 @@ interface BuiltV1PointData {
   readonly selectedMetres: number;
 }
 
-/** v1 wind text and Windgram barb colours, and heights above the sea. */
-export function v1Format(units: DisplayUnits): Route3DFormat {
+/** v1 wind text and Windgram barb colours, and lift tops over the ground or the sea as the lift layer reads. */
+export function v1Format(units: DisplayUnits, reference: AltitudeReference): Route3DFormat {
   return {
-    key: JSON.stringify(units),
+    key: `${JSON.stringify(units)}|${reference}`,
     wind: mps => String(displayedWindSpeed(mps, units) ?? ''),
-    top: topM => formatAltitude(topM, units),
+    top: (topM, groundM) => (reference === 'agl' ? `+${formatAltitude(Math.max(0, topM - groundM), units)}` : formatAltitude(topM, units)),
     windColour: mps => windBarbSpeedColor(mps * KNOTS_PER_MPS)
+  };
+}
+
+/** A 3D alert's label: the hazard's short word. */
+export const hazardWord = (reason: string): string => (HAZARD_WORD as Readonly<Record<string, string>>)[reason] ?? 'Hazard';
+
+/** The colour a token or CSS colour has on the page, for the 3D scene, which reads no CSS variables. */
+function resolved(colour: string): string {
+  const name = /^var\((--[\w-]+)\)$/.exec(colour)?.[1];
+  if (!name || typeof document === 'undefined') return colour;
+  const root = document.getElementById('app') ?? document.documentElement;
+  return getComputedStyle(root).getPropertyValue(name).trim() || colour;
+}
+
+/** Verdict colours, height and satellite tiles of v1's 3D view. */
+export function v1Theme(online: boolean, basemap: Route3DBasemap): Route3DData['theme'] {
+  return {
+    ...DEFAULT_ROUTE3D_THEME,
+    verdict: {
+      ok: resolved(CONDITION_COLOUR.good),
+      care: resolved(CONDITION_COLOUR.weak),
+      no: resolved(CONDITION_COLOUR.hazard),
+      unknown: resolved('var(--av-border)')
+    },
+    online,
+    basemap,
+    heightTiles: DEM_TILES[0]!,
+    imagery: satelliteImagery('base')
   };
 }
 
@@ -145,6 +190,7 @@ export function buildV1Point3DData(opts: {
   readonly validMs: number | null;
   readonly timeZone: string;
   readonly units: DisplayUnits;
+  readonly reference: AltitudeReference;
   readonly basemap: Route3DBasemap;
   readonly isOnline: boolean;
   readonly cloudsOn: boolean;
@@ -161,9 +207,8 @@ export function buildV1Point3DData(opts: {
 
   const allFrames = series?.frames ?? [];
   const anchorMs = opts.validMs ?? (allFrames[0] ? Date.parse(allFrames[0].validTime) : Date.now());
-  const selectedIdx = selectedFrameId ? allFrames.findIndex(f => f.id === selectedFrameId) : -1;
-  const dayStart = Math.max(0, selectedIdx >= 0 ? selectedIdx - 5 : 0);
-  const windowFrames = allFrames.slice(dayStart, Math.min(allFrames.length, dayStart + 14));
+  const selected = allFrames.find(f => f.id === selectedFrameId) ?? allFrames[0];
+  const windowFrames = selected ? daylightFrames(allFrames, Date.parse(selected.validTime), at, timeZone) : [];
 
   const samples: Route3DSample[] = [];
   const hours: PointHourEntry[] = [];
@@ -219,9 +264,9 @@ export function buildV1Point3DData(opts: {
     }
   ];
 
-  const stride = hours.length > 7 ? 2 : 1;
+  const stride = Math.max(1, Math.ceil(hours.length / 6));
   hours.forEach((h, idx) => {
-    if (idx % stride !== 0 && h.frameId !== selectedFrameId) return;
+    if (idx % stride !== 0) return;
     anchors.push({
       id: `hr-${h.frameId}`,
       kind: 'turnpoint',
@@ -242,7 +287,7 @@ export function buildV1Point3DData(opts: {
     totalMetres,
     startMs: samples[0]!.timeMs,
     endMs: samples.at(-1)!.timeMs,
-    format: v1Format(units),
+    format: v1Format(units, opts.reference),
     turnpoints: [
       {
         id: 'point-center',
@@ -264,19 +309,7 @@ export function buildV1Point3DData(opts: {
     landmarks: opts.landmarks,
     anchors,
     lacks: !opts.isOnline ? 'Offline' : windowFrames.length === 0 ? 'No forecast' : null,
-    theme: {
-      ...DEFAULT_ROUTE3D_THEME,
-      verdict: {
-        ok: CONDITION_COLOUR.good,
-        care: CONDITION_COLOUR.weak,
-        no: CONDITION_COLOUR.hazard,
-        unknown: '#94a3b8'
-      },
-      online: opts.isOnline,
-      basemap: opts.basemap,
-      heightTiles: DEM_TILES[0]!,
-      imagery: satelliteImagery('base')
-    },
+    theme: v1Theme(opts.isOnline, opts.basemap),
     layers: {
       clouds: opts.cloudsOn,
       rain: opts.rainOn,

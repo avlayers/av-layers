@@ -257,30 +257,17 @@ export interface Route3DController {
   dispose(): void;
 }
 
-export const ROUTE3D_SPEEDS = [1, 16, 32, 64, 128] as const;
+const ROUTE3D_SPEEDS = [1, 16, 32, 64, 128] as const;
+
+/** The playback speed after `speedX`, round to the slowest. */
+export function nextSpeed(speedX: number): number {
+  return ROUTE3D_SPEEDS[(ROUTE3D_SPEEDS.indexOf(speedX as (typeof ROUTE3D_SPEEDS)[number]) + 1) % ROUTE3D_SPEEDS.length]!;
+}
 
 export const ROUTE3D_QUALITIES: readonly (readonly [Route3DQuality, string])[] = [
   ['low', 'Lite'],
   ['medium', 'Med'],
   ['high', 'High']
-];
-
-export const ROUTE3D_ROUTE_MODES: readonly (readonly [Route3DCameraMode, string])[] = [
-  ['overview', 'Overview'],
-  ['chase', 'Follow'],
-  ['cockpit', 'Cockpit']
-];
-
-export const ROUTE3D_COMPACT_ROUTE_MODES: readonly (readonly [Route3DCameraMode, string])[] = [
-  ['overview', 'Over'],
-  ['chase', 'Follow'],
-  ['cockpit', 'POV']
-];
-
-export const ROUTE3D_POINT_MODES: readonly (readonly [Route3DCameraMode, string])[] = [
-  ['overview', 'Orbit'],
-  ['stand', 'Launch'],
-  ['chase', 'Aloft']
 ];
 
 type Route3DVarioTone = 'up' | 'down' | 'flat';

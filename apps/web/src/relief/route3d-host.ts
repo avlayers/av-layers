@@ -2,7 +2,7 @@
 import { xy } from '@av/pilot';
 import {
   dataKey,
-  ROUTE3D_SPEEDS,
+  nextSpeed,
   type Route3DBasemap,
   type Route3DCameraMode,
   type Route3DController,
@@ -10,6 +10,7 @@ import {
   type Route3DQuality,
   type Route3DTelemetry
 } from '@av/route3d/contract';
+import { dismissMenuOn, type Route3DMenu } from '@av/route3d/console';
 import { act, endDraw, isStill, onBeat, placeText, render, S } from '@av/state';
 import { onResize } from '../dom/measure.ts';
 import { opening } from '../map/tools.ts';
@@ -17,11 +18,10 @@ import { covered, onCover, type Cover } from '../parts/pane/index.ts';
 import { metresNow } from '../route/flight.ts';
 import { moveWing } from '../route/wing.ts';
 import { compute3DPadding, coverFlatMap, giveUp, noteMiddle, setRoute3DController, turnCompass } from './bridge.ts';
+import { setReliefMenuCloser } from './menu.ts';
 import { openView } from './open.ts';
 import { buildV2Route3DData } from './route3d-adapter.ts';
 import { buildV2Point3DData } from './route3d-point-adapter.ts';
-
-export type ReliefMenu = 'stops' | 'alerts' | 'options' | null;
 
 interface ReliefSessionState {
   ready: boolean;
@@ -33,7 +33,9 @@ interface ReliefSessionState {
   telemetry: Route3DTelemetry | null;
   basemap: Route3DBasemap | null;
   showLift: boolean;
-  menu: ReliefMenu;
+  menu: Route3DMenu;
+  /** The playhead of the day, m. */
+  selectedMetres: number;
   isPoint: boolean;
   data: Route3DData | null;
   layout: Cover;
@@ -75,6 +77,7 @@ const R3D: ReliefSessionState = {
   basemap: null,
   showLift: true,
   menu: null,
+  selectedMetres: 0,
   isPoint: false,
   data: null,
   layout: covered()
@@ -162,6 +165,7 @@ export function prepareRoute3DView(): ReliefSessionState {
   const active = buildActiveData(R3D.basemap, R3D.showLift);
   R3D.isPoint = active.isPoint;
   R3D.data = active.data;
+  R3D.selectedMetres = active.selectedMetres;
   hours = active.hours;
   if (prevIsPoint !== null && prevIsPoint !== active.isPoint) {
     R3D.playing = false;
@@ -236,6 +240,8 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
   prevIsPoint = null;
   northRef.current = 0;
 
+  setReliefMenuCloser(closeMenu);
+  const stopDismiss = dismissMenuOn(host, () => R3D.menu !== null, closeMenu);
   const uncover = coverFlatMap(northRef);
   const stopEvents = bindHostEvents();
 
@@ -262,7 +268,7 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
           if (kind === 'launch') act(opening(xy(lat, lon), `pin:${id.slice('launch-'.length)}`));
         },
         onTerrainTap: (lat, lon) => act(`tap:${placeText(xy(lat, lon))}`),
-        onError: giveUp,
+        onError: () => giveUp('3D unavailable'),
         onDrawn() {
           R3D.ready = true;
           render();
@@ -271,13 +277,15 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
       if (next.works3d) initMountedViewer(next);
     })
     .catch(() => {
-      if (alive) giveUp('3D view not loaded');
+      if (alive) giveUp('3D unavailable');
     });
 
   return () => {
     alive = false;
     stopEvents();
     uncover();
+    setReliefMenuCloser(null);
+    stopDismiss();
     setRoute3DController(null);
     ctrl?.dispose();
     ctrl = null;
@@ -286,26 +294,12 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
   };
 }
 
-/** Dismisses an open console popover when tapping outside `root` or pressing Escape. */
-export function bindReliefMenuDismiss(root: HTMLDivElement): () => void {
-  const onDown = (e: PointerEvent) => {
-    if (R3D.menu && !root.contains(e.target as Node)) {
-      R3D.menu = null;
-      render();
-    }
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (R3D.menu && e.key === 'Escape') {
-      R3D.menu = null;
-      render();
-    }
-  };
-  window.addEventListener('pointerdown', onDown);
-  window.addEventListener('keydown', onKey);
-  return () => {
-    window.removeEventListener('pointerdown', onDown);
-    window.removeEventListener('keydown', onKey);
-  };
+/** Closes an open console popover; true when one was open. */
+function closeMenu(): boolean {
+  if (!R3D.menu) return false;
+  R3D.menu = null;
+  render();
+  return true;
 }
 
 export function toggleReliefPlay(): void {
@@ -321,8 +315,7 @@ export function toggleReliefPlay(): void {
 }
 
 export function cycleReliefSpeed(): void {
-  const idx = ROUTE3D_SPEEDS.indexOf(R3D.speedX as (typeof ROUTE3D_SPEEDS)[number]);
-  const next = ROUTE3D_SPEEDS[(idx + 1) % ROUTE3D_SPEEDS.length]!;
+  const next = nextSpeed(R3D.speedX);
   R3D.speedX = next;
   ctrl?.setState({ speedX: next });
   render();
@@ -350,7 +343,7 @@ export function pickReliefAnchor(id: string): void {
 }
 
 export function toggleReliefMenu(arg: string): void {
-  const next = (arg || null) as ReliefMenu;
+  const next = (arg || null) as Route3DMenu;
   R3D.menu = R3D.menu === next ? null : next;
   render();
 }
