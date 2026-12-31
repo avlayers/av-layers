@@ -527,6 +527,42 @@ it('names a ridge that ends inside the box by the way it runs, its ends at its t
   expect(cross).toEqual([expect.objectContaining({ axis: 'N-S' })]);
 });
 
+it('reads a long ridge wholly inside the box as a line, and a blob or a ring as a patch', async () => {
+  // Every outline closes inside the box.
+  const { x: centre, y: middle } = cellOf(place.lat, place.lon), read = async (on: (dx: number, dy: number) => boolean) => {
+    const answer = await areaForecast(api(build(), { convergence: (x, y, h) => ({ mps: h === 12 && on(x - centre, y - middle) ? 3 : 0 }) }).client,
+      ask({ radius_km: 30, parts: ['convergence'], detail: 'hours' }), options());
+    if (answer.kind !== 'ok') throw new Error(answer.kind);
+    return (answer.convergence as { hours: { local_time: string; lines: { axis: string; ends?: number[][]; centre?: number[] }[] }[] }).hours.find(item => item.local_time === '14:00')!.lines;
+  };
+  const km = (dx: number, dy: number) => Math.hypot(dx * 0.76, dy * 1.11);
+  const [ridge, ...rest] = await read((dx, dy) => Math.abs(dx) <= 1 && Math.abs(dy) <= 20);
+  expect(rest).toEqual([]);
+  expect(ridge).toMatchObject({ axis: 'N-S' });
+  expect(ridge).not.toHaveProperty('centre');
+  const [north, south] = [...ridge!.ends!].sort((a, b) => b[0]! - a[0]!);
+  expect(north![0]).toBeCloseTo(place.lat + 0.2, 1);
+  expect(south![0]).toBeCloseTo(place.lat - 0.2, 1);
+  // An L from 20 km north of the place down to it, then 20 km east: its ends are the two tips.
+  const [bend] = await read((dx, dy) => (Math.abs(dx) <= 1 && dy >= -18 && dy <= 1) || (Math.abs(dy) <= 1 && dx >= -1 && dx <= 26));
+  const tips = [...bend!.ends!].sort((a, b) => b[0]! - a[0]!);
+  expect(tips[0]![0]).toBeCloseTo(place.lat + 0.18, 1);
+  expect(tips[1]![1]).toBeCloseTo(place.lon + 0.26, 1);
+  // A calm hole in a long ridge leaves it a line.
+  const [holed] = await read((dx, dy) => Math.abs(dx) <= 4 && Math.abs(dy) <= 20 && !(Math.abs(dx) <= 1 && Math.abs(dy) <= 6));
+  expect(holed).toMatchObject({ axis: 'N-S' });
+  // Either side of the rule: an ellipse three times as long as wide is a line, one twice as long a patch.
+  const ellipse = (a: number, b: number) => (dx: number, dy: number) => (dx * 0.76 / a) ** 2 + (dy * 1.11 / b) ** 2 <= 1;
+  expect((await read(ellipse(4, 12)))[0]).toMatchObject({ axis: 'N-S' });
+  // A disc, a lobed blob 20 km across, a 5 by 10 km ellipse and a ring.
+  const lobed = (dx: number, dy: number) => km(dx, dy) <= 10 + 2 * Math.cos(6 * Math.atan2(dy * 1.11, dx * 0.76));
+  for (const shape of [(dx: number, dy: number) => km(dx, dy) <= 8, lobed, ellipse(5, 10), (dx: number, dy: number) => km(dx, dy) >= 6 && km(dx, dy) <= 10]) {
+    const [blob, ...others] = await read(shape);
+    expect(others).toEqual([]);
+    expect(blob).toMatchObject({ axis: 'patch', centre: [expect.closeTo(place.lat, 1), expect.closeTo(place.lon, 1)] });
+  }
+});
+
 it('traces a convergence line through the circle and reads no-lift cells as not evaluated', async () => {
   const line = cellOf(place.lat, place.lon + 0.1);
   const weather: Weather = { convergence: (x, y, h) => Math.abs(x - line.x) <= 1 && h === 12 ? { mps: 3 } : { mps: 0, status: x < line.x - 20 ? STATUS_NO_LIFT : STATUS_VALID } };
