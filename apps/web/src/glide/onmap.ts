@@ -53,7 +53,7 @@ function goalMark(): readonly Extra[] {
 }
 function wingMarks(): readonly Extra[] {
   const line = glideNow()?.line;
-  if (!line || S.glide.along === null) return [];
+  if (!line?.hasWind || S.glide.along === null) return [];
   const here = wingOn(line);
   const label = `+${format().rise(heightOf(here))}`;
   return [wingMark({ at: here.at, label, act: 'glide-rest' }, `${label} AGL`)];

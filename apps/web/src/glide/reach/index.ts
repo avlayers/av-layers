@@ -5,7 +5,7 @@ import { minBy } from '@av/air/math';
 import { drawn, type Stroke } from '@av/tokens';
 import { shownLayer } from '../../core/state.ts';
 import { glideNow, lowPlace } from '../model.ts';
-import { reachNow } from '../search.ts';
+import { hasRangeWind, reachNow } from '../search.ts';
 import { linesOf, pictureOf } from './picture.ts';
 import type { Piece, Place } from './shape.ts';
 
@@ -86,17 +86,21 @@ function drawHeightLines(c: CanvasRenderingContext2D, sheet: Sheet, map: GlideMa
 /** For the ground of the 3D view. `key` changes with the reach. */
 export function reachPaint() {
   const map = reachNow();
-  return map && { key: map, paint: (c: CanvasRenderingContext2D, sheet: Sheet) => paintReach(c, sheet, map) };
+  return hasRangeWind(map)
+    ? { key: map, paint: (c: CanvasRenderingContext2D, sheet: Sheet) => paintReach(c, sheet, map) }
+    : null;
 }
 export function drawReach(stage: Stage): void {
   const now = glideNow();
   if (!now) return;
   const c = stage.sheet('lines');
   const { map, line } = now;
-  const sheet = sheetOf(stage);
-  paintReach(c, sheet, map);
-  drawHeightLines(c, sheet, map);
-  if (!line) return;
+  if (hasRangeWind(map)) {
+    const sheet = sheetOf(stage);
+    paintReach(c, sheet, map);
+    drawHeightLines(c, sheet, map);
+  }
+  if (!line?.hasWind) return;
   drawWay(line, stage, c);
   drawLowPlace(line, stage, c);
 }
@@ -108,7 +112,7 @@ const HALF = 6;
 const middleOf = ([from, to]: Piece): Place => [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
 export function writeHeights(stage: Stage, c: CanvasRenderingContext2D, room: Room): void {
   const map = reachNow();
-  if (!map) return;
+  if (!hasRangeWind(map)) return;
   const { at } = placeOn(sheetOf(stage), map);
   const { side } = map;
   c.textAlign = 'center';
