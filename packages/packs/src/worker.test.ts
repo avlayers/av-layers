@@ -943,6 +943,49 @@ it('answers unheld run data as missing after one wait when discovery came from t
   expect((await unheldAfterCatalog).status).toBe(404);
 });
 
+it('keeps device-discovery patience across a service worker restart until live discovery answers', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`;
+  const storedLatest = { pointer: { latestBuildId: 'build-a', retained: [{ buildId: 'build-a', expiresAt: new Date(EXPIRES).toISOString() }] }, manifest: { buildId: 'build-a', expiresAt: new Date(EXPIRES).toISOString() } };
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(storedLatest) } });
+  const signalOf = (input: RequestInfo | URL, init?: RequestInit) => init?.signal ?? (input instanceof Request ? input.signal : undefined);
+  const stall = vi.fn<typeof fetch>((input, init) => new Promise((_resolve, reject) => {
+    signalOf(input, init)?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+  }));
+  // First worker instance falls back to device discovery.
+  const first = responder(stall, caches);
+  await first.refresh();
+  const latest = get(first, latestUrl);
+  await waitFor(() => expect(stall).toHaveBeenCalledTimes(1));
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect((await latest).headers.get(DEVICE_HEADER)).toBe('1');
+  // Fresh worker instance (simulating mobile idle termination) still applies 1.5 s patience + 30 s cooldown.
+  const restarted = responder(stall, caches);
+  const span = get(restarted, `${RUN}/data/f000/lift-2/5-7`);
+  await waitFor(() => expect(stall).toHaveBeenCalledTimes(2));
+  await vi.advanceTimersByTimeAsync(1_500);
+  const reply = await span;
+  expect(reply.status).toBe(404);
+  expect(reply.headers.get(MISS_HEADER)).toBe('1');
+  // Subsequent unheld tile answers immediately on cooldown without another fetch.
+  expect((await get(restarted, `${RUN}/data/f000/lift-2/7`)).status).toBe(404);
+  expect(stall).toHaveBeenCalledTimes(2);
+  // Once live discovery succeeds, a subsequent restart no longer shortens slow unheld requests.
+  const live = responder(async () => Response.json(storedLatest), caches);
+  await live.refresh();
+  expect((await get(live, latestUrl)).headers.has(DEVICE_HEADER)).toBe(false);
+  const slowFetch = vi.fn<typeof fetch>((input, init) => new Promise((resolve, reject) => {
+    const signal = signalOf(input, init);
+    const timer = setTimeout(() => resolve(new Response('slow-live')), 4_000);
+    signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('aborted', 'AbortError')); }, { once: true });
+  }));
+  const afterLive = responder(slowFetch, caches);
+  const slowReq = get(afterLive, `${RUN}/data/f000/lift-2/7`);
+  await waitFor(() => expect(slowFetch).toHaveBeenCalledTimes(1));
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(await (await slowReq).text()).toBe('slow-live');
+});
+
 it('serves the stored part of a run still downloading to a model with no whole run, and never beside one', async () => {
   await db.put('packs', pack([build({ held: false })]));
   await db.put('meta', JSON.stringify({ models: [{ model: 'gfs' }] }), 'catalog');

@@ -21,7 +21,6 @@ function connect() {
   return { ...network, onChange, ask };
 }
 afterEach(() => {
-  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
