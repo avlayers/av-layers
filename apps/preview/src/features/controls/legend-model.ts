@@ -9,7 +9,7 @@ import { convergenceLinesTraceable } from '../lift-map/convergence-lines-channel
 import { fieldName } from '../../layers/channels';
 import type { PreviewIntent } from '../../stores/app-store';
 import type { TermKey } from '../../content/term-glossary';
-import { fieldOf, NO_LINES } from './field-overlays';
+import { fieldOf, LINES_FAILED, NO_LINES } from './field-overlays';
 import { formatModelResolutionKm, modelLabel } from './topbar-model';
 import { bandSwatches, rgba, swatchLand } from '../../layers/bands';
 import { canHideSink, CLIMB_DRAWN_MPS, CLOUD_COVER_CLEAR_PCT, layerRecord, scalarHelp, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
@@ -237,10 +237,10 @@ export function fieldNotes(intent: Pick<PreviewIntent, 'requestedLayer' | 'custo
   };
 }
 
-/** What convergence lines over the `displayed` Field show, or why they cannot draw; null without lines. */
-export function linesNote(intent: PreviewIntent, notes: FieldNotes, displayed: RasterSelection | null): string | null {
+/** What convergence lines over the `displayed` Field show, or why they cannot draw (`failed`: the hour's lines didn't load); null without lines. */
+export function linesNote(intent: PreviewIntent, notes: FieldNotes, displayed: RasterSelection | null, failed = false): string | null {
   if (!intent.convergenceLinesVisible || intent.peeking || !displayed || displayed.layer === 'bl-convergence') return null;
-  return !notes.convergence ? NO_LINES : notes.linesBlocked ?? convergenceLinesNote(displayed.build, intent.units);
+  return !notes.convergence ? NO_LINES : notes.linesBlocked ?? (failed ? LINES_FAILED : convergenceLinesNote(displayed.build, intent.units));
 }
 
 /** A ramp's stops as one CSS gradient, left to right. */
