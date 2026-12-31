@@ -1,11 +1,15 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { ApiClient, ApiError, InvalidApiResponseError } from '@av/client';
+import { retryDelayMs, waitForRetry } from '@av/client/retry';
 import { encodeBoundedJson, probeKey, probeMessage, PROBE_LIMIT, PROBE_LIFETIME_MS, PROBE_PREFIX, type ManifestV5, type PublicationProbe } from '@av/contracts';
 import type { PublicationAuthority } from '../apps/batch/src/authority.js';
 import { readPointer, rollback, type RecordedActivation } from '../apps/batch/src/publication.js';
 import type { ObjectStorage } from '../apps/batch/src/storage.js';
 import { confirmActivation } from './activation-confirm.js';
 import { probeApi, readResponseBytes, verifyPublishedForecast } from './smoke-api.js';
+
+/** Fallback pause before repeating a busy probe request when `Retry-After` is absent. */
+const PROBE_RETRY_BACKOFF_MS = 200;
 
 interface Context {
   store: ObjectStorage;
@@ -31,6 +35,13 @@ export async function probeCandidate({ store, authority, apiBaseUrl, signal }: C
   };
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(PROBE_LIFETIME_MS)]);
   let resource: string | undefined;
+  const retryWait = async (response: Response, attempt: number, waitSignal: AbortSignal): Promise<boolean> => {
+    if (attempt > 0) return false;
+    const delay = retryDelayMs(response.headers.get('retry-after'), PROBE_RETRY_BACKOFF_MS);
+    if (delay >= probe.expires - Date.now()) return false;
+    await waitForRetry(delay, waitSignal);
+    return true;
+  };
   const signed: typeof fetch = async (input, init) => {
     resource = undefined;
     const url = new URL(input instanceof Request ? input.url : input);
@@ -40,19 +51,24 @@ export async function probeCandidate({ store, authority, apiBaseUrl, signal }: C
     headers.set('authorization', `AV-Probe ${nonce}.${mac}`);
     const target = new URL(url);
     target.pathname = PROBE_PREFIX + url.pathname;
-    const response = await fetch(target, { ...init, headers, redirect: 'error', cache: 'no-store' });
-    if (response.headers.get('x-av-probe') !== '1' || !response.headers.get('cache-control')?.includes('no-store')) {
-      await response.body?.cancel();
-      throw new Error('Worker lacks private publication probes');
+    const requestSignal = init?.signal ? AbortSignal.any([deadline, init.signal]) : deadline;
+    for (let attempt = 0; ; attempt++) {
+      const response = await fetch(target, { ...init, headers, signal: requestSignal, redirect: 'error', cache: 'no-store' });
+      if (response.headers.get('x-av-probe') !== '1' || !response.headers.get('cache-control')?.includes('no-store')) {
+        await response.body?.cancel();
+        if (response.status >= 500 && response.status < 600 && await retryWait(response, attempt, requestSignal)) continue;
+        throw new Error('Worker lacks private publication probes');
+      }
+      if (response.status === 503) {
+        const bytes = await readResponseBytes(response, 8192);
+        const problem = JSON.parse(new TextDecoder().decode(bytes)) as { title?: string; detail?: string };
+        if (problem.title === 'publication-invalid') throw new ContentFault(`${url.pathname}${url.search} ${problem.detail}`);
+        if (await retryWait(response, attempt, requestSignal)) continue;
+        throw new Error('Worker unavailable during publication probe');
+      }
+      if (response.ok) resource = url.pathname + url.search;
+      return response;
     }
-    if (response.status === 503) {
-      const bytes = await readResponseBytes(response, 8192);
-      const problem = JSON.parse(new TextDecoder().decode(bytes)) as { title?: string; detail?: string };
-      if (problem.title === 'publication-invalid') throw new ContentFault(`${url.pathname}${url.search} ${problem.detail}`);
-      throw new Error('Worker unavailable during publication probe');
-    }
-    if (response.ok) resource = url.pathname + url.search;
-    return response;
   };
   try {
     await store.put(key, encodeBoundedJson(probe, PROBE_LIMIT), { ifNoneMatch: '*', signal: deadline }, 'application/json');
@@ -64,7 +80,12 @@ export async function probeCandidate({ store, authority, apiBaseUrl, signal }: C
     }
     throw error;
   } finally {
-    await store.delete([key], AbortSignal.timeout(5_000));
+    try {
+      await store.delete([key], AbortSignal.timeout(5_000));
+    } catch (error) {
+      const message = String(error).replaceAll(nonce, '[redacted]').replaceAll(probe.secret, '[redacted]');
+      console.warn(JSON.stringify({ event: 'publication-probe-cleanup-warning', model: manifest.model, buildId: entry.buildId, error: message }));
+    }
   }
 }
 
