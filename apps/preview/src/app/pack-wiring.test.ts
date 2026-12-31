@@ -82,6 +82,9 @@ describe('createPackWiring startup gating', () => {
     const emitPacks = (ids: string[]) => {
       reportProgress?.(null, false, ids.length > 0, new Map(ids.map(id => [id, { status: 'whole' as const }])), new Set());
     };
+    const emitProgress = (fraction: number | null) => {
+      reportProgress?.(fraction, false, fraction === null, new Map(), new Set());
+    };
     const controller = new AbortController();
     const wiring = createPackWiring({
       root: { toggleAttribute() {} } as unknown as HTMLElement,
@@ -93,7 +96,7 @@ describe('createPackWiring startup gating', () => {
       signal: controller.signal,
       ...(options.whenReady ? { whenReady: options.whenReady } : {})
     });
-    return { wiring, load, sync, retitle, resume, hint, emitPacks, controller, win, doc, nav, stored };
+    return { wiring, load, sync, retitle, resume, hint, emitPacks, emitProgress, controller, win, doc, nav, stored };
   }
 
   it('bounds the default startup wait to PRESENTED_WAIT_MS when av:presented never fires', async () => {
@@ -299,6 +302,62 @@ describe('createPackWiring startup gating', () => {
       expect(online.sync).toHaveBeenCalledTimes(1);
       expect(online.resume).not.toHaveBeenCalled();
     } finally { online.controller.abort(); }
+  });
+
+  it('retries the delayed area check after a running download ends without aborting it', async () => {
+    vi.useFakeTimers();
+    const saved = [{ lat: 46.5, lon: 7.9, name: 'My secret hill' }];
+    const env = await setup({ saved, connection: { type: 'wifi' }, whenReady: () => Promise.resolve() });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      await env.wiring.toggle();
+      env.emitProgress(0.4);
+
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(env.sync).not.toHaveBeenCalled();
+
+      env.emitProgress(0.7);
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(env.sync).not.toHaveBeenCalled();
+
+      env.emitProgress(null);
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(env.sync).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(env.sync).toHaveBeenCalledTimes(1);
+    } finally { env.controller.abort(); }
+  });
+
+  it('drops the re-armed area check if the link becomes metered or the wiring aborts', async () => {
+    vi.useFakeTimers();
+    const saved = [{ lat: 46.5, lon: 7.9, name: 'My secret hill' }];
+
+    const metered = await setup({ saved, connection: { type: 'wifi' }, whenReady: () => Promise.resolve() });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      await metered.wiring.toggle();
+      metered.emitProgress(0.5);
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(metered.sync).not.toHaveBeenCalled();
+
+      metered.nav.connection = { type: 'cellular' };
+      metered.emitProgress(null);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(metered.sync).not.toHaveBeenCalled();
+    } finally { metered.controller.abort(); }
+
+    const aborted = await setup({ saved, connection: { type: 'wifi' }, whenReady: () => Promise.resolve() });
+    await vi.advanceTimersByTimeAsync(0);
+    await aborted.wiring.toggle();
+    aborted.emitProgress(0.5);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(aborted.sync).not.toHaveBeenCalled();
+
+    aborted.controller.abort();
+    aborted.emitProgress(null);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(aborted.sync).not.toHaveBeenCalled();
   });
 
   describe('iOS Safari tab first-pack keep warning', () => {
