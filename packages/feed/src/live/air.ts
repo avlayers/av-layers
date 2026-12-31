@@ -8,7 +8,7 @@ import {
 import { nativeCloud, pointMapLift, type FrameSample, type PinnedBuild, type PointFrame } from '@av/client';
 import { cloudBandTops, lowCloudBandTop, type LayerId } from '@av/contracts/layers';
 import { cappedPeakNetClimbMps } from '@av/contracts/units';
-import { air, mixedUpTo, type Hour, type Level } from '@av/air';
+import { air, mixedUpTo, RULES, type Hour, type Level } from '@av/air';
 import { clamp } from '@av/air/math';
 import { LENSCHOW_F_MAX, shearedLift, SINK_RATE_MPS, usableLiftTopM } from '@av/soaring';
 import { MIXED_LAYER_CAPE_FACTOR } from '@av/soaring/parameters';
@@ -17,7 +17,6 @@ import { checksIn } from './risks.ts';
 
 /** Net climb rate in a thermal, minus the sink rate of the glider. @internal */
 export const climbOf = (velocity: number): number => Math.max(0, velocity * LENSCHOW_F_MAX - SINK_RATE_MPS);
-const ALMOST_M = 25;
 
 type Served = NonNullable<PointFrame['profile']>['levels'][number];
 /** Vertical wind from the pressure change, by the hydrostatic equation. */
@@ -109,11 +108,10 @@ function condensation({ derived }: PointFrame, read: ReadLayer): number | null {
 export const baseOver = (lcl: number, ground: number): number => Math.max(lcl, ground);
 const NO_CLOUDS = { overdeveloped: false, cloudCapped: false, cuPotentialM: null };
 /** A frame without a profile: the flags of its thermals tell the kind of cumulus, but not how low the base of spreading ones is. */
-export function withFlags<T extends FrameSample>(frame: T): T & Pick<PointFrame, 'derived'> {
+export function withFlags(frame: PointFrame): PointFrame {
   const { regime, capped } = nativeCloud(frame);
   const heights = { cuPotentialM: null, effectiveCloudLimitM: null, mixedLayerLclM: null };
-  return { ...frame, derived: { ...heights, overdeveloped: regime === 'OD', cloudCapped: capped } } as T &
-    Pick<PointFrame, 'derived'>;
+  return { ...frame, derived: { ...heights, overdeveloped: regime === 'OD', cloudCapped: capped } } as PointFrame;
 }
 /** Whether the wind tears the thermals, from the ratio of their updraft to the shear, if the API has it. */
 function shearIn({ derived }: PointFrame, climb: number | null, rain: number | null): Pick<Hour['lift'], 'torn'> {
@@ -130,7 +128,7 @@ function cloudyLift(frame: PointFrame, build: PinnedBuild, ground: number, read:
   const mixed = read('thermal-top-msl');
   const above = velocity && mixed !== null ? { thermals: mixed } : {};
   const reach = Math.max(mixed ?? -Infinity, top ?? -Infinity);
-  const isCloudy = overdeveloped || cloudCapped || (base !== null && reach >= base - ALMOST_M);
+  const isCloudy = overdeveloped || cloudCapped || (base !== null && reach >= base - RULES.cumulusReach);
   if (base === null || !velocity || !isCloudy) {
     /* without the condensation level thermals can have clouds */
     const clouds = velocity === null || (velocity > 0 && base === null) ? null : 'none';

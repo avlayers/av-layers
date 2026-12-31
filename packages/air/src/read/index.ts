@@ -55,8 +55,11 @@ function lowestBase(decks: readonly Deck[], cumulus: number | null): number | nu
 }
 type Cloud = Pick<Air, 'fog' | 'layers' | 'cumulus' | 'highCloud'>;
 type Unplaced = Air['unplaced'];
+/** Whether the thermals reach the base of their cumulus. If not, its height is not that of the cloud that the forecast tells. */
+const isReached = ({ thermals, base }: Hour['lift']): boolean =>
+  thermals === undefined || base === null || thermals >= base - R.cumulusReach;
 /** Cloud in the cover of the model that none of the known clouds explains. */
-function unexplained({ cover, bands }: Hour, isHumidityKnown: boolean, cloud: Cloud): Unplaced {
+function unexplained({ cover, bands, lift }: Hour, isHumidityKnown: boolean, cloud: Cloud): Unplaced {
   const { fog, layers, cumulus, highCloud } = cloud;
   const known = [
     ...(fog === null ? [] : [{ lo: -Infinity, hi: fog }]),
@@ -64,7 +67,7 @@ function unexplained({ cover, bands }: Hour, isHumidityKnown: boolean, cloud: Cl
   ];
   /* without the humidity of the levels, which would show other clouds, the cumulus explain at most a broken sky */
   const isCumulus = (share: number, below: number): boolean =>
-    cumulus !== null && cumulus < below && (isHumidityKnown || !isCeiling(share));
+    cumulus !== null && cumulus < below && isReached(lift) && (isHumidityKnown || !isCeiling(share));
   const unplaced = (share: number | null, from: number, to: number, canBeHigh = false): Unplaced => {
     if (share === null || share <= R.coverFew || isCumulus(share, to)) return [];
     return known.some(({ lo, hi }) => lo < to && hi > from) ? [] : [{ cover: share, from, canBeHigh }];

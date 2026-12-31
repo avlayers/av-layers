@@ -101,7 +101,7 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
     };
     return { frames, get, has: (id: string) => ids.has(id) };
   }
-  /** Marks read a pair of frames. Lists open the week, with a whole forecast on days with low cloud. */
+  /** Marks read a pair of frames. Lists open the week, with a whole forecast on days with cloud that can be low. */
   const daysWith =
     (fallback?: DayOf): DayOf =>
     (run, place, ids, repeat) => {

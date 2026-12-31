@@ -174,6 +174,11 @@ describe('spreading cumulus', () => {
   });
 });
 
+it('keeps the warning of low cloud in a list without the whole forecast', async () => {
+  setup = flagged(0, { 'cloud-cover-low': 80 });
+  wholeDay.mockReturnValue(blank('offline'));
+  expect(judge(await inList())).toMatchObject({ verdict: 'care', reason: 'low-cloud' });
+});
 describe('without the flag', () => {
   it.each([
     ['zero', 0],
@@ -183,6 +188,26 @@ describe('without the flag', () => {
     for (const hour of [await onMap(), await inList()])
       expect(judge(hour)).toMatchObject({ verdict: 'ok', soft: false });
     expect(wholeDay).not.toHaveBeenCalled();
+  });
+  it('a cap is cumulus at the condensation level, also for thermals that end just below it', async () => {
+    setup = flagged(SUPPORT_CLOUD_CAPPED, {
+      'surface-lcl-msl': 1130,
+      'thermal-top-msl': 1090,
+      'usable-lift-msl': 1080
+    });
+    expect(judge(await onMap())).toMatchObject({ verdict: 'no', reason: 'in-cloud' });
+    setup = { ...setup, states: {} };
+    expect(judge(await onMap())).toMatchObject({ verdict: 'ok' });
+  });
+  it('thermals that end below the cumulus of a cap do not explain other low cloud', async () => {
+    const values = { 'cloud-cover-low': 31, 'surface-lcl-msl': 1819, 'thermal-top-msl': 1733, 'usable-lift-msl': 1700 };
+    setup = flagged(SUPPORT_CLOUD_CAPPED, values);
+    const hour = await onMap();
+    expect(hour.lift).toMatchObject({ clouds: 'cumulus', base: 1819 });
+    expect(judge(hour)).toMatchObject({ verdict: 'ok', soft: true, reason: 'cloud-unchecked' });
+    /* they do where they reach it */
+    setup = flagged(SUPPORT_CLOUD_CAPPED, { ...values, 'thermal-top-msl': 1800 });
+    expect(judge(await onMap())).toMatchObject({ verdict: 'ok', soft: false });
   });
   it('a value that is not valid has no flag, and an unknown updraft leaves the cloud open as before', async () => {
     setup = flagged(STATUS_UNAVAILABLE | SUPPORT_OVERDEVELOPED);
