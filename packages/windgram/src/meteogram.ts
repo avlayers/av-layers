@@ -30,7 +30,7 @@ import './styles/windgram-meteogram.css';
 
 /** Least model high cover drawn. */
 const HIGH_STREAK_PERCENT = 10;
-/** Depth of the model's high-cloud band the panel shows at least, m. */
+/** Room the panel leaves over the base of the model's high band, m: display room only, so the band reads; no claimed depth. */
 const HIGH_SHOWN_M = 1000;
 
 type Daylight = { readonly sunrise: number; readonly sunset: number } | null;
@@ -321,9 +321,10 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   // The floor is the lowest ground the hours stand on: the model's, or the place's where that is lower.
   const grounds = ready.flatMap(h => [h.hour.modelTerrainM, effectiveHourGroundM(h.hour)].filter((g): g is number => g !== null && Number.isFinite(g)));
   const floorM = grounds.length ? Math.min(...grounds) : 0;
-  // The panel fits the layers and the base of the model's high cloud: 6 km over the lowest ground at least, 12 km at most.
-  const highBase = (h: Ready) => (h.clouds[0] ?? 0) >= HIGH_STREAK_PERCENT ? highCloudBaseM(h.hour) : null;
-  const topM = Math.max(...ready.flatMap(h => [...h.layers.map(l => l.topM), (highBase(h) ?? floorM - HIGH_SHOWN_M) + HIGH_SHOWN_M]), floorM);
+  // The panel fits the layers and, as Windy's does, the model's high band (whatever its cover, so the scale doesn't change
+  // with the day's cirrus): 6 km over the lowest ground at least, 12 km at most.
+  const highBases = ready.map(h => highCloudBaseM(h.hour)), roomM = (m: number | null) => m === null ? floorM : m + HIGH_SHOWN_M;
+  const topM = Math.max(...ready.flatMap((h, i) => [...h.layers.map(l => l.topM), roomM(highBases[i]!)]), floorM);
   const ceilM = Math.max(floorM + 6000, Math.min(floorM + 12000, topM + 500));
   // Heights by pressure level, as Windy's meteogram: the standard levels evenly spaced, so the low air where fog and
   // stratus sit gets room. Levels sit at fixed standard-atmosphere heights, so the axis doesn't move from hour to hour.
@@ -371,11 +372,11 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       if (last && l.baseM < last.top) Object.assign(last, { top: Math.max(last.top, l.topM), cover: Math.max(last.cover, cover), cumulus: cover > last.cover ? l.kind !== 'stratiform' : last.cumulus });
       else merged.push({ base: l.baseM, top: l.topM, cover, cumulus: l.kind !== 'stratiform' });
     }
-    // The model's high cover shades its own band from that band's base up, where the profile has no layer there to show it.
+    // The model's high cover shades its own band from that band's base, or the top of a profile layer reaching into it, up.
     // Its low cover with no layer under 2 km over this ground goes on one under 2 km over the model ground, if any; cover with
     // no layer to carry it has no height, so it is not drawn (the symbols and the readout still give it).
-    const hb = highBase(h);
-    if (hb !== null && !merged.some(m => m.top > hb)) cell(hb, ceilM, h.clouds[0]!, 'cirrus');
+    const hb = highBases[hi];
+    if (hb != null && (h.clouds[0] ?? 0) >= HIGH_STREAK_PERCENT) cell(Math.max(hb, ...merged.map(m => m.top)), ceilM, h.clouds[0]!, 'cirrus');
     if (!low) {
       const mg = h.hour.modelTerrainM ?? g, hit = merged.find(m => m.base < mg + LOW_CLOUD_TOP_AGL_M && m.top > mg + 100);
       if (hit) hit.cover = Math.max(hit.cover, h.clouds[2] ?? 0);

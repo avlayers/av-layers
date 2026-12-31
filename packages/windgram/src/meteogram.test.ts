@@ -449,6 +449,10 @@ describe('Meteogram', () => {
     const [top, bottom] = [Number(clip.getAttribute('y')), Number(clip.getAttribute('y')) + Number(clip.getAttribute('height'))];
     for (const y of high) expect(y >= top && y <= bottom).toBe(true);
     expect(drawn.querySelector('g[clip-path="url(#t-mg-cloud-clip)"] .wg-mg-cloud')).not.toBeNull();
+    // The scale doesn't follow the day's cirrus: the panel reaches the model's high band with or without high cover.
+    const ticks = (high: number) => [...svg(draw(withTops(forecast(() => ({ cloudCoverTotalPercent: high, cloudCoverLowPercent: 0, cloudCoverHighPercent: high })), GFS_TOPS)))
+      .querySelectorAll('text')].map(t => t.textContent).join('|');
+    expect(ticks(0)).toBe(ticks(80));
   });
 
   it('steps 3-hourly data off the clock\'s 3 h marks evenly', () => {
@@ -722,6 +726,10 @@ describe('Meteogram', () => {
     };
     expect(stratusAt13(drawnClearHigh)).toHaveLength(0);
     expect(stratusAt13(drawnOvercastHigh)).toHaveLength(1);
+    // The model's high band shades from the top of that layer up, never under it.
+    const cx = cursorX(drawnOvercastHigh, at(13)), here = (kind: string) => [...svg(drawnOvercastHigh).querySelectorAll(`.wg-mg-cloud${kind}`)].filter(c => box(c).x0 < cx && box(c).x1 > cx);
+    expect(here('.is-cirrus')).toHaveLength(1);
+    expect(box(here('.is-cirrus')[0]!).y1).toBeLessThanOrEqual(box(here(':not(.is-cirrus):not(.is-cumulus)')[0]!).y0 + 1);
   });
 
   it('leaves cumulus reaching into the middle band as its regime draws it: instant middle cover leaves out subgrid cumulus', async () => {
