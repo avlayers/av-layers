@@ -7,17 +7,14 @@ import { writtenWind } from './texts.ts';
 
 const format = formatter(METRIC);
 const kmh = (value: number): number => value / 3.6;
-it('writes a wind several days ahead in coarse steps, with gusts that are never lower', () => {
-  const written = (speed: number, from: number, gust: number | null, rough: 'outlook' | null) => {
-    const { wind, gust: gusts } = writtenWind(format, { speed: kmh(speed), from }, gust === null ? null : kmh(gust), {
-      rough
-    });
-    return [format.wind(wind.speed), wind.from, gusts === null ? null : format.gust(gusts)];
+it('writes a wind several days ahead in coarse steps', () => {
+  const written = (speed: number, from: number, rough: 'outlook' | null) => {
+    const wind = writtenWind(format, { speed: kmh(speed), from }, { rough });
+    return [format.wind(wind.speed), wind.from];
   };
-  expect(written(7, 350, 6, 'outlook')).toEqual(['5', 0, '10']);
-  expect(written(13, 100, 13, 'outlook')).toEqual(['15', 90, '15']);
-  expect(written(13, 100, null, 'outlook')).toEqual(['15', 90, null]);
-  expect(written(13, 100, 21, null)).toEqual(['13', 100, '21']);
+  expect(written(7, 350, 'outlook')).toEqual(['5', 0]);
+  expect(written(13, 100, 'outlook')).toEqual(['15', 90]);
+  expect(written(13, 100, null)).toEqual(['13', 100]);
 });
 it('writes one climb rate for a frame several days ahead, not one for each of its hours', () => {
   const day = (rough: 'outlook' | null) =>

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { pointCardValues, type PinnedBuild, type PointFrame } from '@av/client';
 import { KPH_PER_MPS } from '@av/contracts/units';
-import { heightAt, sky } from '@av/charts';
+import { heightAt, sky, windBetween } from '@av/charts';
 import { hourFrom } from '@av/feed/hour';
 import { REAL_DAYS } from '../../air/test/skies.ts';
 import { fixtureProfileBuild, outlookPointBuild } from '~tests/client-point-fixture.ts';
@@ -85,10 +85,12 @@ it('keeps the hours of the clock on the day it changes', () => {
   expect([view.frameAt(day * 24 + 10), view.frameAt(day * 24 + 14)]).toEqual(['f063', 'f067']);
 });
 
-it('rounds the climb and the top of an outlook day coarsely with ~, and that of a map day not', () => {
+it('rounds the climb and the top of an outlook day coarsely with ~, and that of a map day not, with the wind at launch of the card', () => {
   const build = outlookPointBuild(), frames = build.manifest.frames.map(frame => {
     const hour = recorded('alice-springs').forecast.hours.find(({ thermalVelocityMps }) => (thermalVelocityMps ?? 0) > 2)!;
-    return frameOf(hour, frame);
+    const made = frameOf(hour, frame);
+    add(made, { 'wind-10m-u': -3, 'wind-10m-v': 0, 'wind-gust-10m': 7 });
+    return made;
   });
   const view = viewer(build, frames)(), of = (date: string) => view.dayNumber(date);
   const map = of('2026-10-31'), outlook = of('2026-11-04');
@@ -103,6 +105,8 @@ it('rounds the climb and the top of an outlook day coarsely with ~, and that of 
     const top = (day: number) => view.hourAt(noon(day))!.lift.top!;
     expect(drawn(view, noon(map), map, span).texts).toContain(view.format.heightFrom(top(map), view.from));
     expect(drawn(view, noon(outlook), outlook, span).texts).toContain(view.format.roughHeightFrom(top(outlook), view.from));
+    // 10.8 km/h with gusts of 25.2, on one day beside the time line.
+    if (span === 1) expect(drawn(view, noon(outlook), outlook).now).toMatch(/>11<tspan[^>]*>26</);
   }
 });
 
@@ -231,10 +235,10 @@ it('draws the ceiling of the card under a closed layer of cloud, and a climb too
 it('draws no wind below the ground of the model, and that on the ground also on level ground', () => {
   const { build, sample, profile } = fixture([14, 15, 16]), frames = merged({ sample, profile });
   for (const frame of frames) add(frame, { 'wind-10m-u': -3, 'wind-10m-v': 0, 'wind-gust-10m': 11 });
-  const chips = (launch: ChartLaunch | null) => {
-    const view = viewer(build, frames)({ launch }), t = view.timeOf(frames[1]!.validTime), { now } = sky(view, { t, z: view.spot.alt, w: 390, h: 340, open: 1, shown: { from: 0, span: 1 }, change: null });
+  const chips = (launch: ChartLaunch | null, relief: ViewInput['relief'] = null, h = 340) => {
+    const view = viewer(build, frames)({ launch, relief }), t = view.timeOf(frames[1]!.validTime), { now } = sky(view, { t, z: view.spot.alt, w: 390, h, open: 1, shown: { from: 0, span: 1 }, change: null });
     const paper = [...now.matchAll(/translate\(([\d.]+),? ([\d.]+)\)[^>]*><path class="wind-arrow/g)].map(([, , y]) => Number(y));
-    return { heights: paper.map(y => heightAt(view, y, 340)), now };
+    return { heights: paper.map(y => heightAt(view, y, h)), now, view, t };
   };
   // The model's ground is at 1,500 m, the valley and the launch are 500 m lower.
   const low = chips({ name: 'Low', altitude: 1000, wind: 0b10 });
@@ -242,5 +246,9 @@ it('draws no wind below the ground of the model, and that on the ground also on 
   expect(aloft.length).toBeGreaterThan(0);
   expect(Math.min(...aloft)).toBeGreaterThan(1440);
   // 10.8 km/h, gusts 39.6.
-  for (const { now } of [low, chips(null)]) expect(now).toMatch(/>11<.*>40</);
+  const field = chips(null);
+  for (const { now } of [low, field]) expect(now).toMatch(/>11<.*>40</);
+  // A tow field without directions: the wind 50 m above it matters, and always has a chip, also where the picture is low.
+  const { view, t, now } = chips({ name: 'Tow', altitude: 1500 }, { at: () => 1500 }, 200);
+  expect([...now.matchAll(/class="on-plate"[^>]*>([^<]*)/g)].map(([, speed]) => speed)).toContain(view.format.wind(windBetween(view, view.spot.alt + 50, t)!.speed));
 });

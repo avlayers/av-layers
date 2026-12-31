@@ -135,6 +135,10 @@ describe('Point windgram panel', () => {
     expect(metric.querySelector('.windgram-legend')!.getAttribute('data-look')).toBe('dark');
     expect(mixed.querySelector('.windgram-legend')!.getAttribute('data-look')).toBe('light');
     expect(key(soundingKeyMarkup('imperial', 'window')).textContent).toContain('Wind (mph)');
+    // The Guide can open over a card with a key: a shared id would leave its patterns empty.
+    const ids = [metric, mixed].flatMap(part => [...part.querySelectorAll('[id]')].map(({ id }) => id));
+    expect(ids.length).toBeGreaterThan(10);
+    expect(new Set(ids).size).toBe(ids.length);
     // No quantity of an explanation is left without its unit.
     expect(metric.innerHTML).not.toMatch(/\{\w+\}/);
   });

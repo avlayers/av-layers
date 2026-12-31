@@ -1,6 +1,7 @@
 /** The wind by height as a column of chips, and beside the time line also the top of the lift. */
 import { isInAir, verdictOf, type Wind } from '@av/air';
 import { clamp } from '@av/air/math';
+import type { Verdict } from '@av/pilot';
 import { placed, widthOf, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { hasLift, windBetween, type Moment } from './moment.ts';
@@ -26,22 +27,40 @@ interface Margin {
 const ROWS: Margin = { top: 38, bottom: 24 };
 /** Least distance of a chip from the one of the launch, px. */
 const FROM_LAUNCH = 23;
+/** Least distance of two other chips, px. Only close to level ground do they have less. */
+const APART = 19;
+/** The heights with a chip and their places, around that of the launch. On level ground the lowest wind always has one: it matters for a tow. */
+function rungs(
+  paper: Paper,
+  { now }: Line,
+  { top, bottom }: Margin,
+  atLaunch: number
+): (readonly [z: number, at: number])[] {
+  const { scale, h, y } = paper;
+  const shown: (readonly [number, number])[] = [];
+  for (const z of windHeights(paper)) {
+    const isLowest = scale.flat && !shown.length;
+    const at = isLowest ? Math.min(y(z), atLaunch - FROM_LAUNCH) : y(z);
+    const isFree = Math.abs(at - atLaunch) > FROM_LAUNCH && shown.every(([, other]) => Math.abs(other - at) >= APART);
+    if (isInAir(now, z) && (isLowest || isFree) && at >= top && at <= h - bottom) shown.push([z, at]);
+  }
+  return shown;
+}
 /** `wingAt` is the height of a wing on the line, px, beside which a chip moves aside. */
-export function winds(paper: Paper, { x, side, t, now }: Line, margin: Margin, wingAt = -Infinity): string {
+export function winds(paper: Paper, line: Line, margin: Margin, wingAt = -Infinity): string {
   const { view, spot, h, y } = paper;
-  const within = (at: number): boolean => at >= margin.top && at <= h - margin.bottom;
+  const { x, side, t, now } = line;
   const atLaunch = clamp(y(spot.alt), margin.top, h - margin.bottom);
-  const chip = (at: number, wind: Wind | null, gust?: number | null): string => {
-    if (!wind) return '';
-    const verdict = gust === undefined ? verdictOf(view.strain(wind.speed)) : view.atLaunch(wind.speed, gust);
+  const chip = (at: number, wind: Wind, verdict: Verdict, gust?: number | null): string => {
     const aside = Math.abs(at - wingAt) < WING.high ? WING.aside : 0;
-    return windChip(view.format, x + side * aside, at, side, { ...writtenWind(view.format, wind, gust, now), verdict });
+    return windChip(view.format, x + side * aside, at, side, { wind, gust, verdict });
   };
-  const isShown = (z: number): boolean => isInAir(now, z) && within(y(z)) && Math.abs(y(z) - atLaunch) > FROM_LAUNCH;
-  const chips = windHeights(paper)
-    .filter(isShown)
-    .map(z => ({ z, art: chip(y(z), windBetween(view, z, t)) }));
-  chips.push({ z: spot.alt, art: chip(atLaunch, now.wind, now.gust) });
+  const chips = rungs(paper, line, margin, atLaunch).map(([z, at]) => {
+    const wind = windBetween(view, z, t);
+    return { z, art: wind ? chip(at, writtenWind(view.format, wind, now), verdictOf(view.strain(wind.speed))) : '' };
+  });
+  const { wind, gust } = now;
+  if (wind) chips.push({ z: spot.alt, art: chip(atLaunch, wind, view.atLaunch(wind.speed, gust), gust) });
   return chips
     .sort((a, b) => a.z - b.z)
     .map(({ art }) => art)

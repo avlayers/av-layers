@@ -20,8 +20,7 @@ export {
   SOUNDING_ROWS,
   soundingSample,
   TOP_OF_LIFT,
-  WEATHER,
-  weatherSample,
+  weatherSamples,
   windLimits,
   type Entry,
   type SoundingRow

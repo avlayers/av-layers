@@ -1,7 +1,7 @@
 // The keys of the Windgram and the Sounding in the layer Key's form (host ui/key.css): titled groups of chips with the samples of @av/charts.
 
 import type { DisplayUnits } from '@av/client';
-import { barbSamples, CHART_CLOUDS, CHART_LINES, CHART_ROWS, CLIMB_RATE, climbSteps, cloudSample, lineSample, rowSample, SOUNDING_ROWS, soundingSample, WEATHER, weatherSample, windLimits, type Entry } from '@av/charts';
+import { barbSamples, CHART_CLOUDS, CHART_LINES, CHART_ROWS, CLIMB_RATE, climbSteps, cloudSample, lineSample, rowSample, SOUNDING_ROWS, soundingSample, weatherSamples, windLimits, type Entry } from '@av/charts';
 import { fillQuantities, type Format } from '@av/pilot';
 import { keyGroup } from './key-markup.ts';
 import { formatFor } from './view.ts';
@@ -31,7 +31,7 @@ export function windgramKeyMarkup(units: DisplayUnits, theme: WindgramTheme, sou
     keyGroup('Lines', rows(format, CHART_LINES, lineSample)),
     keyGroup('Marks', rows(format, CHART_ROWS, id => rowSample(id, format))),
     keyGroup('Clouds', CHART_CLOUDS.map((cloud, i) => chip(format, cloudSample(cloud, i), cloud.name))),
-    keyGroup('Weather', WEATHER.map(([name, art]) => chip(format, weatherSample(art), name))),
+    keyGroup('Weather', weatherSamples().map(({ name, art }) => chip(format, art, name))),
     winds(format, [...barbSamples(format, south), ...windLimits(format)]),
   ]);
 }

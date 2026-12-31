@@ -72,6 +72,17 @@ const BARBS = [0, 1, 2, 3, 10, 13] as const;
 /* ---- the samples ---- */
 const sample = (w: number, h: number, art: string, [x, y]: readonly [number, number] = [0, 0]): string =>
   drawing('', { width: w, height: h, view: [x, y, w, h] }, art);
+let made = 0;
+/** A key can be on the page twice, so that each sample has ids of its own. */
+function ownId(): string {
+  made++;
+  return `key-${made}`;
+}
+/** A box filled with a pattern. */
+function filled(pattern: (id: string, gap: number) => string, gap: number): string {
+  const id = ownId();
+  return pattern(id, gap) + rect('', { width: 40, height: ROW_H }, { fill: id });
+}
 /** The top of the lift has the colour of the lift below it. */
 const LIFTED: readonly string[] = ['lift-edge', 'dry-top'];
 export function lineSample(name: string): string {
@@ -87,7 +98,7 @@ const ROWS: Readonly<Record<ChartRow, (format: Format) => string>> = {
   ground: format =>
     rect('key-ground', { y: 2, width: 40, height: 16 }) +
     words('ground-number', 20, 14, format.degrees(18), { size: 'xs', anchor: 'middle' }),
-  humid: () => dots('key-humid', 5) + rect('', { width: 40, height: 20 }, { fill: 'key-humid' }),
+  humid: () => filled(dots, 5),
   barb: format => shapes.barb(28, 7, STRONG, { half: format.halfFeather })
 };
 const ROW_H = 20;
@@ -104,7 +115,7 @@ export function cloudSample({ look, cover, isLayer }: CloudSample, i: number): s
   const { w, h } = CLOUD;
   const slice = (share: number, top: number): shapes.Slice => ({ x: share * w, top, base: h - 4, cover, look });
   const cloud = [slice(0.04, 14), slice(0.3, 8), slice(0.6, 4), slice(0.96, 14)];
-  return sample(w, h, shapes.cloudBody(cloud, { id: `key-cloud-${i}`, puff: 26, isLayer, seed: i }));
+  return sample(w, h, shapes.cloudBody(cloud, { id: ownId(), puff: 26, isLayer, seed: i }));
 }
 /** The steps of the climb rate from weak to strong: the attribute for their colour, and where they begin. */
 export const climbSteps = (format: Format) =>
@@ -123,20 +134,20 @@ export const windLimits = (format: Format) =>
   });
 const FALLING = { rate: 2, melt: null, gap: 9 } as const;
 /** The weather, the airspace and the launch in the charts. */
-export const WEATHER: readonly (readonly [name: string, art: string])[] = [
-  [NAMES.rain, shapes.fall(0, 40, 0, ROW_H, { ...FALLING, kind: 'rain' })],
-  [NAMES.snow, shapes.fall(0, 40, 0, ROW_H, { ...FALLING, kind: 'snow' })],
-  [NAMES.fog, shapes.fog(shapes.flat(0, 40, 9), ROW_H, 'key-fog')],
-  [NAMES.storm, shapes.bolt(20, 10, 1)],
-  [NAMES.dry, shapes.bolt(20, 10, 1, true)],
-  [NAMES.icing, shapes.flake(12, 10, 5.2) + shapes.flake(28, 10, 5.2)],
-  [NAMES.wave, shapes.waves(-3, 50, 0, ROW_H, 1)],
-  [NAMES.sink, shapes.sinking(0, 40, -2, ROW_H + 4, 1)],
-  ['Controlled airspace', zone('ctl')],
-  ['No-go', zone('nogo')],
-  ['Danger area', zone('danger')],
-  ['TMZ, RMZ', zone('radio')],
-  ['Launch', path('launch-line', 'M0 10H40')],
-  [NAMES.missing, hatching('key-gap', 8) + rect('', { width: 40, height: ROW_H }, { fill: 'key-gap' })]
-];
-export const weatherSample = (art: string): string => sample(40, ROW_H, art);
+export const weatherSamples = (): readonly { readonly name: string; readonly art: string }[] =>
+  Object.entries({
+    [NAMES.rain]: shapes.fall(0, 40, 0, ROW_H, { ...FALLING, kind: 'rain' }),
+    [NAMES.snow]: shapes.fall(0, 40, 0, ROW_H, { ...FALLING, kind: 'snow' }),
+    [NAMES.fog]: shapes.fog(shapes.flat(0, 40, 9), ROW_H, ownId()),
+    [NAMES.storm]: shapes.bolt(20, 10, 1),
+    [NAMES.dry]: shapes.bolt(20, 10, 1, true),
+    [NAMES.icing]: shapes.flake(12, 10, 5.2) + shapes.flake(28, 10, 5.2),
+    [NAMES.wave]: shapes.waves(-3, 50, 0, ROW_H, 1),
+    [NAMES.sink]: shapes.sinking(0, 40, -2, ROW_H + 4, 1),
+    'Controlled airspace': zone('ctl'),
+    'No-go': zone('nogo'),
+    'Danger area': zone('danger'),
+    'TMZ, RMZ': zone('radio'),
+    Launch: path('launch-line', 'M0 10H40'),
+    [NAMES.missing]: filled(hatching, 8)
+  }).map(([name, art]) => ({ name, art: sample(40, ROW_H, art) }));

@@ -195,7 +195,7 @@ it('tells unknown lift from none at launch, and a storm at every height', () => 
 
 it('speaks the lift and what the heights count from, and draws the climb of the selected hour', () => {
   draw();
-  expect(status.textContent).toMatch(/^\W*Fri 30 12:00, Top of lift [\d,]+ m, climb [\d.]+ m\/s, [\d,]+ m MSL, Wind \? km\/h, /);
+  expect(status.textContent).toMatch(/^Fri 30 12:00, Top of lift [\d,]+ m, climb [\d.]+ m\/s, [\d,]+ m MSL, Wind \? km\/h, /);
   for (const t of [noon, noon + 1]) {
     draw({ t });
     const { climb } = view.hourAt(t)!.lift, chips = [...drawing().querySelectorAll('.climb-number')].map(text => text.textContent);

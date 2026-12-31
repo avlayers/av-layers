@@ -26,7 +26,7 @@ export function AirValues({ reader, day, hour, z, ground, topic }: AirProps) {
   const temp = ground ? groundTemp(air.hour, z) : free.temp;
   const dew = temp === null || free.dew === null ? null : Math.min(temp, free.dew);
   const { wind, gust } = ground ?? { wind: free.wind, gust: undefined };
-  const written = wind && writtenWind(format, wind, gust, air.hour);
+  const written = wind && !ground ? writtenWind(format, wind, air.hour) : wind;
   /* the air of the forecast begins at its own ground */
   const { climb, more } = climbAndMore(format, day, hour, ground ? Math.max(z, air.hour.ground) : z, topic);
   /* no lift has no text, so that unknown lift is told from it. At launch the lift only begins: the climb rate of the hour is above the windgram */
@@ -40,19 +40,19 @@ export function AirValues({ reader, day, hour, z, ground, topic }: AirProps) {
       <b>
         {heightText(reader, z)} <small>{datum ? `${units.height} ${datum}` : units.height}</small>
       </b>
-      <WindValue
-        format={format}
-        wind={written && written.wind}
-        gust={written ? written.gust : gust}
-        verdict={verdict === 'ok' ? undefined : verdict}
-      />
+      <WindValue format={format} wind={written} gust={gust} verdict={verdict === 'ok' ? undefined : verdict} />
       {/* what has no room is left out from the end */}
       {more && <More {...more} />}
       {temp !== null && (
         <span>
           <span class="sr-only">Temperature and dew point </span>
           {degrees(temp)}
-          {dew !== null && <i>{degrees(dew)}</i>}
+          {dew !== null && (
+            <>
+              <span class="sr-only">, </span>
+              <i>{degrees(dew)}</i>
+            </>
+          )}
         </span>
       )}
       {lift && (

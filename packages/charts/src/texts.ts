@@ -53,19 +53,10 @@ export function onClock(
   return texts.map((_, i) => shown.has(i));
 }
 
-/** The wind and its gusts as they are written: several days ahead in coarse steps and in one of eight directions. */
-export function writtenWind<Gust extends number | null | undefined>(
-  { roughStep }: Format,
-  wind: Wind,
-  gust: Gust,
-  { rough }: Pick<Hour, 'rough'>
-): { readonly wind: Wind; readonly gust: Gust | number } {
-  if (rough !== 'outlook') return { wind, gust };
-  const speed = Math.round(wind.speed / roughStep) * roughStep;
-  return {
-    wind: { speed, from: (Math.round(wind.from / 45) * 45) % 360 },
-    gust: gust == null ? gust : Math.max(speed, Math.ceil(gust / roughStep - 1e-9) * roughStep)
-  };
+/** The wind in the air as it is written: several days ahead in coarse steps and in one of eight directions. That at launch is written as it is. */
+export function writtenWind({ roughStep }: Format, wind: Wind, { rough }: Pick<Hour, 'rough'>): Wind {
+  if (rough !== 'outlook') return wind;
+  return { speed: Math.round(wind.speed / roughStep) * roughStep, from: (Math.round(wind.from / 45) * 45) % 360 };
 }
 
 /** A climb rate, in coarse steps where the forecast is several days ahead. */
