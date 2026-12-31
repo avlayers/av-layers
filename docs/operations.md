@@ -287,6 +287,7 @@ pnpm exec wrangler r2 bucket dev-url disable windy-av-layer-staging
 pnpm exec wrangler r2 bucket lock add windy-av-layer-staging forecast-builds builds/ --retention-days 2
 pnpm exec wrangler r2 bucket lifecycle add windy-av-layer-staging forecast-build-expiry builds/ --expire-days 3
 pnpm exec wrangler r2 bucket lifecycle add windy-av-layer-staging terrain-checkpoint-expiry terrain/checkpoints/ --expire-days 7
+pnpm exec wrangler r2 bucket lifecycle add windy-av-layer-staging publication-probe-expiry publication-probes/ --expire-days 1
 pnpm exec wrangler r2 bucket create windy-av-archive-staging
 pnpm exec wrangler r2 bucket dev-url disable windy-av-archive-staging
 pnpm exec wrangler pages project create windy-av-preview-staging --production-branch main

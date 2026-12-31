@@ -1276,4 +1276,145 @@ describe('publication probes', () => {
       } finally { latest.mockRestore(); vi.unstubAllGlobals(); }
     }
   );
+
+  it.each(['/sample', '/data/frame-0'])(
+    'retries a busy 503 with Retry-After once and publishes for %s', async route => {
+      vi.useFakeTimers();
+      const store = prepare();
+      const headers = { 'cache-control': 'private, no-store', 'x-av-probe': '1' };
+      const firstFetch = deferred<void>();
+      const fetch = vi.fn()
+        .mockImplementationOnce(async () => {
+          firstFetch.resolve();
+          return Response.json({ title: 'resource-limit', detail: 'Serving resource budget exceeded' }, { status: 503, headers: { ...headers, 'retry-after': '1' } });
+        })
+        .mockResolvedValueOnce(Response.json({ ok: true }, { status: 200, headers }));
+      vi.stubGlobal('fetch', fetch);
+      fake.probe.mockImplementationOnce(async ({ fetchImpl }) => {
+        const response = await fetchImpl(`https://api.example/v1/models/gfs/runs/${manifest.buildId}${route}`);
+        expect(response.status).toBe(200);
+        return manifest;
+      });
+      try {
+        const run = finalizeAndPublish();
+        await firstFetch.promise;
+        await vi.advanceTimersByTimeAsync(999);
+        expect(fetch).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1);
+        await run;
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(fake.verifyServing).toHaveBeenCalledOnce();
+        expect(store.delete).toHaveBeenCalledOnce();
+      } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+    }
+  );
+
+  it('fails before moving the pointer when a busy 503 persists', async () => {
+    vi.useFakeTimers();
+    const store = prepare();
+    const headers = { 'cache-control': 'private, no-store', 'x-av-probe': '1', 'retry-after': '1' };
+    const firstFetch = deferred<void>();
+    const fetch = vi.fn(async () => {
+      firstFetch.resolve();
+      return Response.json({ title: 'resource-limit', detail: 'Serving resource budget exceeded' }, { status: 503, headers });
+    });
+    vi.stubGlobal('fetch', fetch);
+    fake.probe.mockImplementationOnce(async ({ fetchImpl }) => fetchImpl(`https://api.example/v1/models/gfs/runs/${manifest.buildId}/sample`));
+    try {
+      const run = finalizeAndPublish();
+      const rejection = expect(run).rejects.toThrow('Worker unavailable during publication probe');
+      await firstFetch.promise;
+      await vi.advanceTimersByTimeAsync(1000);
+      await rejection;
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(store.delete).toHaveBeenCalledOnce();
+      none(fake.verifyServing, fake.cleanup, fake.rollback);
+    } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+  });
+
+  it('retries a 5xx without probe headers once, but fails immediately on a 2xx or 4xx without headers', async () => {
+    vi.useFakeTimers();
+    prepare();
+    const headers = { 'cache-control': 'private, no-store', 'x-av-probe': '1' };
+    const firstFetch = deferred<void>();
+    const fetch = vi.fn()
+      .mockImplementationOnce(async () => {
+        firstFetch.resolve();
+        return new Response('bad gateway', { status: 502 });
+      })
+      .mockResolvedValueOnce(Response.json({ ok: true }, { status: 200, headers }))
+      .mockResolvedValueOnce(new Response('not found', { status: 404 }));
+    vi.stubGlobal('fetch', fetch);
+    fake.probe.mockImplementationOnce(async ({ fetchImpl }) => {
+      const ok = await fetchImpl(`https://api.example/v1/models/gfs/runs/${manifest.buildId}/sample`);
+      expect(ok.status).toBe(200);
+      return manifest;
+    });
+    try {
+      const run = finalizeAndPublish();
+      await firstFetch.promise;
+      await vi.advanceTimersByTimeAsync(1000);
+      await run;
+      expect(fetch).toHaveBeenCalledTimes(2);
+
+      prepare();
+      fake.probe.mockImplementationOnce(async ({ fetchImpl }) => fetchImpl(`https://api.example/v1/models/gfs/runs/${manifest.buildId}/sample`));
+      await expect(finalizeAndPublish()).rejects.toThrow('Worker lacks private publication probes');
+      expect(fetch).toHaveBeenCalledTimes(3);
+    } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+  });
+
+  it('does not wait past the probe lifetime when Retry-After exceeds remaining time', async () => {
+    vi.useFakeTimers();
+    prepare();
+    const headers = { 'cache-control': 'private, no-store', 'x-av-probe': '1', 'retry-after': '120' };
+    const fetch = vi.fn(async () => Response.json({ title: 'resource-limit', detail: 'busy' }, { status: 503, headers }));
+    vi.stubGlobal('fetch', fetch);
+    fake.probe.mockImplementationOnce(async ({ fetchImpl }) => fetchImpl(`https://api.example/v1/models/gfs/runs/${manifest.buildId}/sample`));
+    try {
+      await expect(finalizeAndPublish()).rejects.toThrow('Worker unavailable during publication probe');
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+  });
+
+  it('publishes with a warning without logging the nonce or secret when probe cleanup fails', async () => {
+    const store = prepare();
+    const warn = quiet('warn');
+    store.delete.mockImplementationOnce(async ([key]: string[]) => {
+      throw new Error(`Object deletion failed: ${key}`);
+    });
+    try {
+      await finalizeAndPublish();
+      expect(fake.verifyServing).toHaveBeenCalledOnce();
+      expect(fake.cleanup).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledOnce();
+      const [key, raw] = store.put.mock.calls[0] as [string, Uint8Array];
+      const nonce = key.replace(/^publication-probes\/|\.json$/g, '');
+      const { secret } = JSON.parse(new TextDecoder().decode(raw)) as { secret: string };
+      const logged = String(warn.mock.calls[0]?.[0] ?? '');
+      expect(logged).not.toContain(nonce);
+      expect(logged).not.toContain(secret);
+    } finally { warn.mockRestore(); }
+  });
+
+  it('reaches the second recovery probe and rollback when probe cleanup fails', async () => {
+    const store = prepare();
+    const warn = quiet('warn');
+    const latest = vi.spyOn(ApiClient.prototype, 'latest').mockResolvedValue({ manifest, expiresAtMs: 0, templates: {} });
+    const headers = { 'cache-control': 'private, no-store', 'x-av-probe': '1' };
+    const fetch = vi.fn(async () => Response.json({ title: 'publication-invalid', detail: 'corruption' }, { status: 503, headers }));
+    vi.stubGlobal('fetch', fetch);
+    fake.verifyServing.mockRejectedValueOnce(new Error('invalid content'));
+    fake.probe.mockResolvedValueOnce(manifest);
+    for (let i = 0; i < 2; i++) {
+      fake.probe.mockImplementationOnce(async ({ fetchImpl }) => fetchImpl(`https://api.example/v1/models/gfs/runs/${manifest.buildId}/sample`));
+    }
+    store.delete.mockResolvedValueOnce(undefined).mockRejectedValue(new Error('delete timed out'));
+    try {
+      await expect(finalizeAndPublish()).rejects.toThrow('serving verification failed');
+      expect(fake.rollback).toHaveBeenCalledOnce();
+      expect(fake.verifyServing).toHaveBeenCalledTimes(2);
+      expect(warn).toHaveBeenCalledTimes(3);
+    } finally { warn.mockRestore(); latest.mockRestore(); vi.unstubAllGlobals(); }
+  });
 });
