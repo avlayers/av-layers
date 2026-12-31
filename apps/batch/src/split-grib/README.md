@@ -16,8 +16,10 @@ fails after 3 min when no host answers.
 
 ## ICON-EU and ICON (DWD)
 
-Cells come from DWD's [triangular mesh](../../../../docs/data.md#coverage-and-resolution),
-and one with no mesh cell in reach fails the build. ICON has no humidity at 2 m or
+Cells come from DWD's [triangular
+mesh](../../../../docs/data.md#coverage-and-resolution), and one with no mesh cell in
+reach fails the build. The plan job reads the mesh constants and level heights once a
+cycle; shards take them from the plan artifact. ICON has no humidity at 2 m or
 boundary-layer depth, so both are [derived](../../../../docs/science.md#input-fields).
 
 ## ICON-CH (MeteoSwiss)

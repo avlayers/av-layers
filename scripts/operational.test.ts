@@ -2,10 +2,13 @@
 import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { useTempDirs } from '~tests/temp-dirs.js';
-import { join } from 'node:path';
+import { join, matchesGlob } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import { DEFAULT_MODEL } from '@av/contracts/models';
+import { DEFAULT_MODEL, getProduct } from '@av/contracts/models';
+import { splitGribCachePath } from '../apps/batch/src/split-grib/acquire.js';
+import { splitGribFieldUrl } from '../apps/batch/src/split-grib/fields.js';
+import { splitSource } from '../apps/batch/src/split-grib/source.js';
 import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
 
 const temp = useTempDirs();
@@ -289,6 +292,19 @@ describe('declarative workflows', () => {
     }
     expect(archiveRun.environment).toBe('${{ matrix.environment }}');
     expect(record(archiveRun.concurrency)).toEqual({ group: 'forecast-archive-${{ matrix.environment }}', 'cancel-in-progress': false });
+  });
+
+  it('carries every constant the plan stages to the shards in the plan artifact', () => {
+    const plan = steps(record(workflow('forecast-model.yml').jobs).prepare).find(step => step.name === 'Share immutable build plan')!;
+    const paths = String(record(plan.with).path).split('\n').map(line => line.trim()).filter(Boolean);
+    const cycle = '2026-12-31T00:00:00Z';
+    for (const model of ['hrdps', 'icon', 'icon-eu', 'icon-ch1', 'icon-ch2']) {
+      const source = splitSource(getProduct(model)!), native = source.upstream.nativeGrid;
+      const urls = [splitGribFieldUrl(source, source.fields.staticTerrain, cycle, { hour: 0 }),
+        ...native ? [native.latitude.field, native.longitude.field].map(field => splitGribFieldUrl(source, field, cycle, { hour: 0 })) : [],
+        ...source.fields.halfLevelHeight ? source.halfLevels.map(level => splitGribFieldUrl(source, source.fields.halfLevelHeight!, cycle, { level })) : []];
+      for (const url of urls) expect(paths.some(path => matchesGlob(splitGribCachePath('output/source', url), path)), `${model} ${url}`).toBe(true);
+    }
   });
 
   it('runs plan, shards and publish at the served commit when it is on main and its forecast YAML matches HEAD', async () => {
