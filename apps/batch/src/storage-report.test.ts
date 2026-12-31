@@ -71,7 +71,7 @@ it('measures builds by part and classifies both series and routeWeather copies w
   const store = new Store();
   store.set('catalog/gfs/latest.json', json({ version: 1, model: 'gfs', latestBuildId: LATEST, retained: [entry(LATEST), entry(PREVIOUS)] }));
   for (const [key, size] of [
-    [`builds/gfs/${LATEST}/manifest.json`, 10], [`builds/gfs/${LATEST}/map-data/f1/fine-0.bin`, 100], [`builds/gfs/${LATEST}/usable-lift-msl/f001.pmtiles`, 50],
+    [`builds/gfs/${LATEST}/manifest.json`, 10], [`builds/gfs/${LATEST}/map-data/f1/fine-0.bin`, 100],
     [`builds/gfs/${PREVIOUS}/manifest.json`, 1], [`builds/gfs/${PREVIOUS}/surfaces/native/samples/g0-b0.bin`, 30],
     [`builds/gfs/${PREVIOUS}/surfaces/native/samples/src-g0-b0.bin`, 20], [`builds/gfs/${PREVIOUS}/surfaces/native/profiles/g0-b0.bin`, 8],
     [`builds/gfs/${OLD}/manifest.json`, 5], [`builds/gfs/${OLD}/map-data/f1.json`, 7],
@@ -98,7 +98,7 @@ it('measures builds by part and classifies both series and routeWeather copies w
   expect(report.latestBuildId).toBe(LATEST);
   expect(report.projectionLatestBuildId).toBe(LATEST);
   expect(report.builds).toEqual({
-    retained: { objects: 7, bytes: 219, parts: { root: 11, 'map-data': 100, raster: 50, samples: 30, inputs: 20, profiles: 8 } },
+    retained: { objects: 6, bytes: 169, parts: { root: 11, 'map-data': 100, samples: 30, inputs: 20, profiles: 8 } },
     unreferenced: { objects: 2, bytes: 12, parts: { root: 5, 'map-data': 7 } },
     cleanupEligible: { objects: 2, bytes: 12 }, unknownSizes: 0
   });

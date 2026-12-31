@@ -47,7 +47,6 @@ const empty = (): Bytes => ({ objects: 0, bytes: 0 });
 const add = (total: Bytes, size = 0) => { total.objects++; total.bytes += size; };
 
 function part(key: string, rest: readonly string[]): string {
-  if (key.endsWith('.pmtiles')) return 'raster';
   if (rest.length < 2) return 'root';
   if (rest[0] === 'surfaces') return rest[2] === 'profiles' ? 'profiles' : rest.at(-1)!.startsWith('src-') ? 'inputs' : 'samples';
   return rest[0]!;

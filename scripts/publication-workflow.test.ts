@@ -1094,7 +1094,7 @@ it('runs a worker without constructing publication storage or resolving another 
   none(fake.storage, fake.discover, fake.publish);
 });
 it('logs shard phase timings from the completed receipt', async () => {
-  const log = quiet('log'), phasesMs = { acquireMs: 10, deriveMs: 20, packMs: 3, renderMs: 40 };
+  const log = quiet('log'), phasesMs = { acquireMs: 10, deriveMs: 20, packMs: 3, uploadMs: 40 };
   fake.readLocal.mockImplementation(async (path: string) => Buffer.from(JSON.stringify(path === 'output/shards/2/receipt.json'
     ? { metrics: { phasesMs, acquisition: { downloads: 4, downloadMs: 12.6, source: 'hpfx', transport: { bytes: 7, hosts: ['a'] } } } } : manifest)));
   await runForecastShard(2);

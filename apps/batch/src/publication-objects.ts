@@ -16,13 +16,10 @@ interface ForecastObject {
 }
 
 
-/** List numeric packs before raster archives in publication order. */
+/** List numeric packs in publication order. */
 export function forecastObjects(manifest: ManifestV5): ForecastObject[] {
   const packs = manifest.surfaces.flatMap(surface => [...surface.samples.shards, ...(surface.profiles?.groups.flatMap(group => group.shards) ?? [])]);
-  return [
-    ...packs.map(({ key, sha256, bytes }) => ({ key, sha256, bytes, contentType: 'application/octet-stream' })),
-    ...manifest.artifacts.map(({ tilesKey: key, tilesSha256: sha256 }) => ({ key, sha256, contentType: 'application/vnd.pmtiles' }))
-  ];
+  return packs.map(({ key, sha256, bytes }) => ({ key, sha256, bytes, contentType: 'application/octet-stream' }));
 }
 
 async function readDescriptorBytes(root: string, key: string, limit: number, expectedBytes: number, remote?: { store: Pick<ObjectStorage, 'get'>; signal?: AbortSignal }): Promise<Uint8Array> {

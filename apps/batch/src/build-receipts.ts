@@ -35,8 +35,7 @@ export async function verifyPublicationReceipts(options: {
   product: ProductDefinition; whole: WholeDomainPrepared; signal?: AbortSignal;
 }): Promise<ObjectReceipt[]> {
   const { root, manifest, store, plan, receipts, product, whole, signal } = options;
-  if (!sameJsonValue(manifest.frames, plan.groups.flat().map(hour => forecastFrame(plan.cycle, hour, sourceIntervalHours(product, hour))))
-      || !sameJsonValue(manifest.artifacts, receipts.flatMap(receipt => receipt.artifacts))) throw new Error('Manifest forecast receipt mismatch');
+  if (!sameJsonValue(manifest.frames, plan.groups.flat().map(hour => forecastFrame(plan.cycle, hour, sourceIntervalHours(product, hour))))) throw new Error('Manifest forecast receipt mismatch');
   const provenance = getProvenanceReference(manifest), provenanceBytes = await readLocalFile(localPath(root, provenance.key), MAX_PROVENANCE_BYTES);
   if (sha256(provenanceBytes) !== provenance.sha256 || !sameJsonValue(parseProvenance(parseBoundedJson(provenanceBytes, MAX_PROVENANCE_JSON_TOKENS), manifest).frames, receipts.flatMap(receipt => receipt.provenance))) throw new Error('Manifest provenance receipt mismatch');
   if (!sameJsonValue(manifest.surfaces.map(surface => surface.id), receipts[0].surfaces.map(surface => surface.id))
@@ -72,7 +71,6 @@ export async function verifyPublicationReceipts(options: {
   const hourSamples = receipts.flatMap(receipt => receipt.surfaces.flatMap(surface => surface.shards.map(shard => ({ key: shard.key, sha256: shard.sha256, bytes: shard.bytes }))));
   const hourExpected = [...hourSamples,
     ...manifest.surfaces.flatMap(surface => (surface.profiles?.groups.flatMap(group => group.shards) ?? []).map(shard => ({ key: shard.key, sha256: shard.sha256, bytes: shard.bytes }))),
-    ...manifest.artifacts.map(artifact => ({ key: artifact.tilesKey, sha256: artifact.tilesSha256 })),
     ...receipts.flatMap(receipt => receipt.provenance.map(item => ({ key: item.key, sha256: item.sha256, bytes: item.bytes })))];
   const byKey = new Map(objects.map(object => [object.key, object]));
   if (byKey.size !== objects.length || byKey.size !== hourExpected.length || hourExpected.some(item => {
