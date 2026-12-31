@@ -62,33 +62,42 @@ function xcSummary(approx: boolean | undefined, fromName: string | undefined, ok
       `${approx ? '≈' : ''}${shape === 'triangle' ? 'Δ' : '→'} ${WIN_TEXT[st]} · ${wing}${S.model && fromName ? ` · ${fromName}` : ''}`
   ] as const;
 }
-function keyMeta(id: Colour, source: { current: string | null }) {
+/** The run of the values, with the model and layer they belong to. */
+type Source = { current: readonly [of: string, run: string] | null };
+/** The run stays while another hour loads and goes with another model or layer. */
+function runOf(id: Colour, source: Source, from: Parameters<typeof runText>[0] | undefined, missing: unknown) {
+  const of = S.model + id;
+  if (from) source.current = [of, runText(from)];
+  if (missing) source.current = null;
+  return source.current?.[0] === of ? source.current[1] : null;
+}
+function keyMeta(id: Colour, source: Source) {
   const { name, short = name, unit, isBeta } = LAYERS[id];
   const reading = layerReading(id);
   const lack = lackOf(reading);
   const missing = whyMissing(reading);
   const field = valueOf(reading);
   const from = field?.from;
-  if (from) source.current = runText(from);
-  if (missing) source.current = null;
+  /* While values load the row of a chosen model's run stays empty, so the legend does not jump. */
+  const run = runOf(id, source, from, missing) ?? (lack?.state === 'loading' ? '' : null);
   const unitText = unit();
   const xc = id === 'xc' ? xcSummary(field?.approximate, from?.name, !missing) : null;
-  const footer = (xc ? xc[1] : S.model && source.current) || null;
+  const footer = xc ? xc[1] || null : S.model && run;
   const about = [
     name,
     isBeta && 'beta',
     xc?.[0],
     missing?.name.toLowerCase() ?? unitText,
     S.xc.hatches && xc?.[1] && 'hazard areas',
-    source.current
+    run
   ]
     .filter(Boolean)
     .join(', ');
   return [short, unitText, isBeta && 'Beta', missing, lack, about, footer] as const;
 }
 export function Key() {
-  /** The run of the values. It stays while another hour loads. */
-  const source = useRef<string | null>(null);
+  /** The run of the values. */
+  const source = useRef<Source['current']>(null);
   const id = shownLayer();
   if (!id || isIn3d()) return null;
   const isXc = id === 'xc';
@@ -125,7 +134,7 @@ export function Key() {
           <u key={i}>{text}</u>
         ))}
       </span>
-      {footer && (
+      {footer !== null && (
         <small class="key-source">
           <span data-pinned={attr(S.model)}>{footer}</span>
           {isXc && S.xc.hatches && (

@@ -1,12 +1,13 @@
 /** Labels on the colour scales of a phone. */
 import { h, render } from 'preact';
 import { expect, it } from 'vitest';
+import { LOADING, type Feed } from '@av/feed';
 import { IMPERIAL, METRIC } from '@av/pilot';
 import { widthOf } from '@av/sky/svg';
-import { S } from '@av/state';
+import { msOf, S } from '@av/state';
 import { Key } from '../src/layers/Key.tsx';
 import { COLOURS } from '../src/map/layers.ts';
-import { open, resize, textOf } from './app.ts';
+import { changed, feed, go, nameOf, open, resize, textOf, use } from './app.ts';
 
 it.each([
   [320, 128],
@@ -37,4 +38,24 @@ it.each([
       expect(numbered.filter(isTouching), `${id}, ${units.wind}`).toEqual([]);
     }
   render(null, legend);
+});
+
+it('names the run only of the model and layer whose values it shows', async () => {
+  const loads = (late: (model: string | null, ms: number) => boolean): void => {
+    const field: Feed['field'] = (id, ms, ...how) => (late(how[1].model, ms) ? LOADING : feed.field(id, ms, ...how));
+    use(changed({ field }));
+  };
+  await open('layer:climb', 'model:gfs');
+  const run = textOf('.key-source')!;
+  expect(run).toMatch(/^GFS run /);
+  const now = msOf(S.t);
+  loads((_, ms) => ms > now);
+  await go('later:1');
+  expect([textOf('.key-source'), nameOf('.key')]).toEqual([run, expect.stringContaining(run)]);
+  loads(model => model === 'icon-eu');
+  for (const act of ['model:icon-eu', 'layer:base']) {
+    await go(act);
+    /* The empty row keeps the height of the legend. */
+    expect([textOf('.key-source'), nameOf('.key')], act).toEqual(['', expect.not.stringContaining(' run ')]);
+  }
 });
