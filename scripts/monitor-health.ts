@@ -70,6 +70,24 @@ async function postPublishWarnings(
   return checked.filter((warning): warning is string => warning !== undefined);
 }
 
+type ClientTotals = { count: number; retries: number; failed: number; maxElapsedMs: number };
+/** Limits per check on the API client's requests, about twice the worst of 40 green runs (December 2026, #1955). */
+const CLIENT_LIMITS = { repeatedRequests: 2, slowestMs: { catalog: 5_000, latest: 5_000, sample: 5_000, samples: 5_000, profile: 15_000 } } as const;
+
+/** Faults a check survived by asking again, or answers too slow for a pilot. Names the route and value: a runner's bad link looks the same. */
+function clientFindings(requests: Partial<Record<ApiClientMetric['route'], ClientTotals>>): string[] {
+  const findings: string[] = [], entries = Object.entries(requests) as [ApiClientMetric['route'], ClientTotals][];
+  for (const [route, totals] of entries) if (totals.failed) findings.push(`failed-request: ${route} failed ${totals.failed} of ${totals.count} requests`);
+  const repeated = entries.filter(([, totals]) => totals.retries);
+  const retries = repeated.reduce((sum, [, totals]) => sum + totals.retries, 0);
+  if (retries > CLIENT_LIMITS.repeatedRequests) findings.push(`repeated-requests: ${retries} in one check (${repeated.map(([route, totals]) => `${route} ${totals.retries}`).join(', ')})`);
+  for (const [route, totals] of entries) {
+    const limit = (CLIENT_LIMITS.slowestMs as Partial<Record<ApiClientMetric['route'], number>>)[route];
+    if (limit !== undefined && totals.maxElapsedMs > limit) findings.push(`slow-answer: ${route} took ${(totals.maxElapsedMs / 1000).toFixed(1)} s, limit ${limit / 1000} s`);
+  }
+  return findings;
+}
+
 /** Check live serving integrity and configured forecast freshness. */
 export async function monitor(
   baseUrl: string,
@@ -79,7 +97,7 @@ export async function monitor(
 ) {
   const findings: string[] = [], warnings: string[] = [], checkedAt = new Date().toISOString();
   const probes: Record<string, ProbeReading> = {};
-  const clientRequests: Partial<Record<ApiClientMetric['route'], { count: number; retries: number; failed: number; maxElapsedMs: number }>> = {};
+  const clientRequests: Partial<Record<ApiClientMetric['route'], ClientTotals>> = {};
   let buildId: string | undefined, sourceRevision: string | undefined, manifest: ClientManifestV5 | undefined;
   try {
     if (!getProduct(model)) throw new Error('Unknown forecast model');
@@ -102,6 +120,8 @@ export async function monitor(
         warnings.push(...forecastWarnings(observed));
       }
     });
+    // A probe that failed reports itself below; its requests would say it twice.
+    findings.push(...clientFindings(clientRequests));
   } catch (error) { findings.push(signal?.aborted ? `timeout: no result in ${MODEL_TIMEOUT_MS / 60_000} min` : `serving-integrity: ${String(error)}`); }
   if (manifest && !signal?.aborted) {
     warnings.push(...await postPublishWarnings(baseUrl, manifest, Date.now(), { ...options, signal }));

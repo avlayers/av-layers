@@ -216,9 +216,11 @@ A forecast run uploads its receipts:
 The logs of a run share its model, build, run and attempt, in `forecast-stage`,
 `forecast-published` and `forecast-failure`.
 
-`health.yml` checks each model that has `monitoring.environments` against its thresholds,
-probes MCP, and opens `/` (with `/launches`) and `/v2/` in a browser against the live API. The
-browser check catches a page that fails to start, cannot read the API, or draws no time bar; it
+`health.yml` checks each model that has `monitoring.environments` against its thresholds and
+fails on any failed API request, more than two repeated requests, or an answer slower than 5 s
+(15 s for a profile) even when the check got its answers: the limits are `CLIENT_LIMITS` in
+`scripts/monitor-health.ts`. It also probes MCP, and opens `/` (with `/launches`) and `/v2/` in
+a browser against the live API. The browser check catches a page that fails to start, cannot read the API, or draws no time bar; it
 leaves WebGL canvas pixels unchecked and retries once before failing. Pass `-f origin=URL` on a
 manual run to check another origin without opening or closing production issues.
 
