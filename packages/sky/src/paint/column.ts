@@ -4,11 +4,8 @@
  */
 import { DRY_LAPSE_K_PER_KM } from '@av/thermodynamics/constants';
 import { liftStep } from '@av/tokens';
-import { climbAt } from '../climb.ts';
-import { valleyOf, type Place } from '../hour.ts';
-import { clamp, f, mix } from '../math.ts';
-import { airAt, type Air, type Lift } from '../read/index.ts';
-import { RULES as R } from '../rules.ts';
+import { airAt, climbAt, RULES as R, valleyOf, type Air, type Lift, type Place } from '@av/air';
+import { clamp, f, mix } from '@av/air/math';
 import { climbArrows, flake, flat, flock, fog, inversion, layer, polyline, type Pt } from '../shapes/index.ts';
 import { gradient, group, path, words, type Stop } from '../svg.ts';
 

@@ -1,6 +1,6 @@
 /** The scale of heights: numbers in the gutter, lines across the sky, and a dotted line at launch. */
 import { compact, signed } from '@av/pilot';
-import { f } from '@av/sky/math';
+import { f } from '@av/air/math';
 import { path, rect, words } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
 import { S } from '../../core/state.ts';

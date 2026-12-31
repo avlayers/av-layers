@@ -7,4 +7,5 @@ export const MM_PER_INCH = 25.4;
 export const FAHRENHEIT_PER_CELSIUS = 1.8, FREEZING_F = 32;
 
 /** Net-climb band boundaries (m/s). Sky has its own lower limit for showing marginal lift. */
+export const MARGINAL_CLIMB_MPS = 0.35;
 export const CLIMB_THRESHOLDS = { light: 0.75, moderate: 1.5, good: 2.5, strong: 3.5, booming: 4.5 } as const;

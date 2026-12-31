@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { windAt } from '@av/sky';
+import { windAt } from '@av/air';
 import { blow, inWords, noon, QUIET } from '../../test/noon.ts';
 import { country, FIRM, fly, GROUND, lift, options, over, routeEast, say, type Weather } from '../../test/routes.ts';
 import { KREUZJOCH, NEDER, sea, square, zoneOn } from '../../test/zones.ts';

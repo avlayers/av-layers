@@ -19,8 +19,8 @@ import {
   type Relief,
   type Settled
 } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
-import { minBy } from '@av/sky/math';
+import { Cache } from '@av/air/cache';
+import { minBy } from '@av/air/math';
 import { knownZones } from '../core/airspace.ts';
 import { assessAt } from '../core/assessment.ts';
 import { fullHour, msOf } from '../core/clock.ts';

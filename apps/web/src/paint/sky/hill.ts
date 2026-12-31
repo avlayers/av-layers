@@ -1,6 +1,7 @@
 /** The hill of the launch. It is as wide as the picture of the hour, and shrinks into the gutter for the day. */
-import { shapes, sideOf, type NowGeo, type Wind } from '@av/sky';
-import { mix, smoothstep } from '@av/sky/math';
+import { shapes, type NowGeo } from '@av/sky';
+import { sideOf, type Wind } from '@av/air';
+import { mix, smoothstep } from '@av/air/math';
 import { placeOf } from '../place.ts';
 import { GUTTER } from '../sheet.ts';
 import type { Paper } from './paper.ts';

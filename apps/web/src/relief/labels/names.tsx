@@ -1,7 +1,7 @@
 /** Names of visible summits and, in the view from outside, of towns. */
 import { isSummit } from '@av/map';
 import { distance, type Pos } from '@av/pilot';
-import { by } from '@av/sky/math';
+import { by } from '@av/air/math';
 import { widthOf } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
 import { mapStage } from '../../map/MapView.tsx';

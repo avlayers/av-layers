@@ -1,5 +1,5 @@
 /** A fallback hour can outlive its run in the catalogue, including on a launch page. */
-import type { Hour } from '@av/sky';
+import type { Hour } from '@av/air';
 
 const withdrawn = new WeakMap<Hour, () => boolean>();
 

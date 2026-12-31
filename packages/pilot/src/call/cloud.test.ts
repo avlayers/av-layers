@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { read, type Hour } from '@av/sky';
+import { read, type Hour } from '@av/air';
 import { GROUND, noon, say, slope } from '../../test/noon.ts';
 import { facts } from '../facts.ts';
 import { cloudCheck } from './cloud.ts';

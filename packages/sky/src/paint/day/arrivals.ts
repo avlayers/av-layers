@@ -1,6 +1,6 @@
 /** Fronts, breezes and the outflow of storms. */
-import type { Arrival, Feature } from '../../day/index.ts';
-import { clamp, f, mix } from '../../math.ts';
+import type { Arrival, Feature } from '@av/air';
+import { clamp, f, mix } from '@av/air/math';
 import type { Pt } from '../../shapes/index.ts';
 import { gradient, path, type Data } from '../../svg.ts';
 import type { Paper } from './paper.ts';

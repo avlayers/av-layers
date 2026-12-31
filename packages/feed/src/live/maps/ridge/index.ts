@@ -2,7 +2,7 @@
 import { UPPER_WIND_AGL_M } from '@av/soaring/parameters';
 import { STABLE_MASK, STABLE_NONE, STABLE_SHIFT, STABLE_STRONG, STABLE_UNKNOWN } from '@av/contracts/wind-data';
 import { daylightInBox, isDark, latLon, metresPerUnit, type Box } from '@av/pilot';
-import { clamp } from '@av/sky/math';
+import { clamp } from '@av/air/math';
 import {
   CLIFF_SLOPE,
   FACE_AVERAGE_M,

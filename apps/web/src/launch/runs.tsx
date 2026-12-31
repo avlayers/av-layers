@@ -1,8 +1,8 @@
 /** Comparison of the last runs of a forecast for one day. */
 import type { Choice, Run } from '@av/feed';
 import { quantity, type Spot } from '@av/pilot';
-import { RULES, UNKNOWN } from '@av/sky';
-import { f } from '@av/sky/math';
+import { RULES, UNKNOWN } from '@av/air';
+import { f } from '@av/air/math';
 import { circle, path, words } from '@av/sky/svg';
 import { blankAt, Svg } from '@av/ui';
 import { assess } from '../core/assessment.ts';

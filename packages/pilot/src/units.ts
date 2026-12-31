@@ -1,6 +1,6 @@
 /** Numbers in the units of the pilot. Every quantity has its own unit. */
 import { FAHRENHEIT_PER_CELSIUS, FREEZING_F, METRES_PER_MILE as MILE } from '@av/contracts/units';
-import { FOOT, KMH } from '@av/sky/math';
+import { FOOT, KMH } from '@av/air/math';
 
 /** The units to choose from for each quantity: those of v1, so no knots. */
 export const UNITS = {

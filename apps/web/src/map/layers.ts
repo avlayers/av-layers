@@ -1,7 +1,7 @@
 /** The coloured layers of the map: names, colours and number formats, for the picker, the key, the map and the marks. */
 import { XC_MAX_KM } from '@av/feed';
 import { MILE, aloftBounds, launchBounds, signed, strainIn, type Spot, type Verdict } from '@av/pilot';
-import { UNKNOWN, rises, RULES, verdictOf } from '@av/sky';
+import { UNKNOWN, rises, RULES, verdictOf } from '@av/air';
 import { overLimit, scales, type Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
 import { format, heightText } from '../core/format.ts';

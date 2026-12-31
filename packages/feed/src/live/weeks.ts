@@ -1,7 +1,7 @@
 /** The forecast of a place for its days, each hour from the finest run that has it. */
 import type { LatLon } from '@av/pilot';
-import type { Hour } from '@av/sky';
-import { Cache } from '@av/sky/cache';
+import type { Hour } from '@av/air';
+import { Cache } from '@av/air/cache';
 import { hourOfDay, type Clock } from '../clock.ts';
 import { choiceKey, DAYS, type Choice, type Week } from '../feed.ts';
 import { blank, lackOf, mapReading, ready, valueOf, worstLack, type Reading } from '../reading.ts';

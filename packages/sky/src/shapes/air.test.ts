@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { Zone } from '../hour.ts';
+import type { Zone } from '@av/air';
 import { airspace } from './air.ts';
 
 it('airspace shows its floor, or its ceiling if it starts at the ground', () => {

@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { blank, clockAt, LOADING, mapReading, ready, valueOf, waitingFeed, type Feed, type Reading } from '@av/feed';
 import { bareSpot, kmh, lengthOf, type Spot } from '@av/pilot';
-import { valleyOf, type Hour } from '@av/sky';
-import { HOUR_MS } from '@av/sky/math';
+import { valleyOf, type Hour } from '@av/air';
+import { HOUR_MS } from '@av/air/math';
 import { fromRun } from '../../../packages/feed/src/standin.ts';
 import { noon, QUIET } from '../../../packages/pilot/test/noon.ts';
 import { assess } from '../src/core/assessment.ts';

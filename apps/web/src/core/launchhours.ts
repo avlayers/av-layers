@@ -1,8 +1,8 @@
 /** One hour of the launches in view, from map data. */
 import { choiceKey, known, standIn, type Choice, type Feed, type Reading } from '@av/feed';
 import type { Box, Spot } from '@av/pilot';
-import type { Hour } from '@av/sky';
-import { Cache } from '@av/sky/cache';
+import type { Hour } from '@av/air';
+import { Cache } from '@av/air/cache';
 import { fullHour } from './clock.ts';
 import { chosen, dataVersion, feed, viewFeed } from './feed.ts';
 import { beforeDraw } from './run.ts';

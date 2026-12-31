@@ -1,6 +1,6 @@
 /** Pictures of the layers for the picker: the current hour at one place, with the value of the layer. */
 import type { Spot } from '@av/pilot';
-import { UNKNOWN, isStormy } from '@av/sky';
+import { isStormy, UNKNOWN } from '@av/air';
 import { drawing, words } from '@av/sky/svg';
 import type { Assessment } from '../../core/assessment.ts';
 import { S, shownLayer } from '../../core/state.ts';

@@ -1,6 +1,6 @@
 /** The settings of a glide as dials, dragged sideways or tapped at the ends, and the height at the start, dragged on the picture. */
 import { compact, GLIDE_RANGES, WING_RANGES, type ValueRange } from '@av/pilot';
-import { clamp, stepped } from '@av/sky/math';
+import { clamp, stepped } from '@av/air/math';
 import { asSlider } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Word } from '@av/ui';

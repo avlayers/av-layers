@@ -2,7 +2,7 @@
 import { bordersOf, valueOf, type Airspace } from '@av/feed';
 import { strokeOn, trace, type Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
-import { perObject } from '@av/sky/cache';
+import { perObject } from '@av/air/cache';
 import { drawn, mapStyle, type MapStyle } from '@av/tokens';
 import { viewFeed } from '../core/feed.ts';
 import { isDarkMap, S, shownLayer } from '../core/state.ts';

@@ -13,7 +13,7 @@ import {
   type Relief,
   type Spot
 } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 
 import { ORIGIN, type SampleMap } from '../ground.ts';
 import { LAUNCHES, sectorsOf } from '../region.ts';

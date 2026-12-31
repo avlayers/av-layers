@@ -10,8 +10,8 @@
     "./fai": "./src/fai.ts"
   },
   "dependencies": {
+    "@av/air": "workspace:*",
     "@av/contracts": "workspace:*",
-    "@av/sky": "workspace:*",
     "@av/soaring": "workspace:*",
     "@av/solar": "workspace:*",
     "@av/versions": "workspace:*"

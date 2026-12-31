@@ -1,5 +1,6 @@
 /** Checks for the launch itself, daylight, storms, rain and visibility. */
-import { isWet, RULES, SURFACE_VISIBILITY_BANDS_M, type Hour } from '@av/sky';
+import { isWet, RULES, type Hour } from '@av/air';
+import { SURFACE_VISIBILITY_BANDS_M } from '@av/soaring';
 import type { Spot } from '../facts.ts';
 import { shownRain } from '../units.ts';
 import { care, FINE, MISSING, no, settle, unchecked, type Judgement, type Settled } from './judge.ts';

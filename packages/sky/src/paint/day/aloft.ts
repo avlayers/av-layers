@@ -1,7 +1,7 @@
 /** High up: cirrus, wave, sinking air. */
 import { area } from '../../contour.ts';
-import { clamp, mix } from '../../math.ts';
-import { RULES as R } from '../../rules.ts';
+import { clamp, mix } from '@av/air/math';
+import { RULES as R } from '@av/air';
 import { cirrus, sinking, waves } from '../../shapes/index.ts';
 import { clipShape, group, path } from '../../svg.ts';
 import type { Paper } from './paper.ts';

@@ -1,6 +1,6 @@
 /** The limits of a pilot, the wing, and the ranges of all values that a pilot can set. Speeds and climbs in m/s, heights in m. */
 import { DEFAULT_SPEED_KMH, MAX_SPEED_KMH, MIN_SPEED_KMH } from '@av/contracts/route-limits';
-import { KMH } from '@av/sky/math';
+import { KMH } from '@av/air/math';
 import { GLIDE_DEFAULT_POLAR, GLIDE_POLAR_RANGES } from '@av/versions';
 import type { Wing } from './glide/search.ts';
 

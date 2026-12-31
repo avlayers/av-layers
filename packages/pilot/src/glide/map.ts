@@ -1,5 +1,5 @@
 /** Glides on the map: the range from a start, and the best path to a goal. */
-import { Cache, perObject } from '@av/sky/cache';
+import { Cache, perObject } from '@av/air/cache';
 import { RANK } from '../call/judge.ts';
 import { metresPerUnit, type Pos } from '../geo.ts';
 import type { Relief } from '../relief.ts';

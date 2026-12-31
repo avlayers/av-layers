@@ -1,7 +1,7 @@
 /** Lines of routes, XC schedule validity, and the saved ones. */
 import type { Run } from '@av/feed';
 import type { Pos } from '@av/pilot';
-import { MINUTE_MS } from '@av/sky/math';
+import { MINUTE_MS } from '@av/air/math';
 import { openPane } from './navigation.ts';
 import { assign, S, type RouteState, type SavedRoute } from './state.ts';
 

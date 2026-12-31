@@ -1,5 +1,10 @@
 /** Colour scales of the map layers: thresholds in SI units, and one colour for each step at or above them. */
-import { CLIMB_THRESHOLDS, METRES_PER_FOOT as FOOT, METRES_PER_MILE as MILE } from '@av/contracts/units';
+import {
+  CLIMB_THRESHOLDS,
+  MARGINAL_CLIMB_MPS,
+  METRES_PER_FOOT as FOOT,
+  METRES_PER_MILE as MILE
+} from '@av/contracts/units';
 import { between, fade } from './color.ts';
 import { CLIMB, paint } from './palette.ts';
 
@@ -64,7 +69,7 @@ export const scales = {
   /** Climb rate of a glider, m/s. */
   climb: {
     steps: [
-      0.35,
+      MARGINAL_CLIMB_MPS,
       CLIMB_THRESHOLDS.light,
       CLIMB_THRESHOLDS.moderate,
       CLIMB_THRESHOLDS.good,

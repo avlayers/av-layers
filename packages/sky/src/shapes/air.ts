@@ -1,7 +1,7 @@
 /** Moving air without a cloud, inversions and airspace. */
 import { liftArrows, liftStep } from '@av/tokens';
-import type { Zone } from '../hour.ts';
-import { f } from '../math.ts';
+import type { Zone } from '@av/air';
+import { f } from '@av/air/math';
 import { gradient, path, rect } from '../svg.ts';
 import { strip, through, type Pt } from './line.ts';
 

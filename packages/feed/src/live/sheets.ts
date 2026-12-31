@@ -2,7 +2,7 @@
 import type { ApiClient, FrameSample } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import type { LatLon } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 import { lackOf, worstLack, type Reading } from '../reading.ts';
 import type { Pair } from './frames.ts';
 import { DELAY_MS, type RequestCache } from './requests.ts';

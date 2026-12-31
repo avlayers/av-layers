@@ -13,8 +13,8 @@ import {
 } from '@av/feed';
 import { gridStep, type Stage } from '@av/map';
 import type { Spot } from '@av/pilot';
-import { Cache, perObject } from '@av/sky/cache';
-import { clamp, mix } from '@av/sky/math';
+import { Cache, perObject } from '@av/air/cache';
+import { clamp, mix } from '@av/air/math';
 import type { Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
 import { clockNow, fullHour, msOf } from '../core/clock.ts';

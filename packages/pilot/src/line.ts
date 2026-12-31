@@ -1,7 +1,7 @@
 /** Lines on the map: route limits and positions along a route. */
 import { lonNear } from '@av/contracts/longitude';
 import { MAX_ROUTE_M, MAX_TURNPOINTS } from '@av/contracts/route-limits';
-import { minBy } from '@av/sky/math';
+import { minBy } from '@av/air/math';
 import {
   UNITS_PER_DEGREE,
   between,

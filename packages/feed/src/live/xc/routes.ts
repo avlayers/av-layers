@@ -1,5 +1,5 @@
 /** On-demand XC task suggestions (`fai`, `flat`, `oar`, `open`) from `/route-estimate`. */
-import { MINUTE_MS } from '@av/sky/math';
+import { MINUTE_MS } from '@av/air/math';
 import { ApiError } from '@av/client';
 import { fetchRouteEstimate } from '@av/client/xc';
 import { lonNear } from '@av/contracts/longitude';
@@ -8,7 +8,7 @@ import { MAX_LAUNCH_ALT_M, MIN_LAUNCH_ALT_M, MIN_LEG_SPEED_MPS } from '@av/contr
 import { KPH_PER_MPS } from '@av/contracts/units';
 import { xcEstimateStart, type RouteEstimateResponse } from '@av/contracts/xc-route';
 import { lengthOf, routeLine, type LatLon } from '@av/pilot';
-import { perObject } from '@av/sky/cache';
+import { perObject } from '@av/air/cache';
 import type { Clock } from '../../clock.ts';
 import type { Choice, Standing, XcEstimate, XcPolar, XcUnflyableDetail, XcWindow } from '../../feed.ts';
 import { blank, unserved, type Blank, type Reading } from '../../reading.ts';

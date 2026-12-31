@@ -2,7 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import { valueOf } from '@av/feed';
 import type { Pos } from '@av/pilot';
-import { polar } from '@av/sky/math';
+import { polar } from '@av/air/math';
 import { Mark } from '@av/ui';
 import { clockNow } from '../core/clock.ts';
 import { format } from '../core/format.ts';

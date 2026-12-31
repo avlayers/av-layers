@@ -1,5 +1,5 @@
 /** Real launches (ParaglidingEarth, OpenStreetMap) of the sample region. Airspace and routes are invented. */
-import type { Fit } from '@av/sky';
+import type { Fit } from '@av/air';
 
 type LaunchRow = readonly [
   id: string,

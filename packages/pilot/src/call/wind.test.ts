@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { verdictOf, type Hour, type Wind } from '@av/sky';
+import { verdictOf, type Hour, type Wind } from '@av/air';
 import { LOOSE } from '../../test/limits.ts';
 import { blow, field, GROUND, noon, say, slope } from '../../test/noon.ts';
 import { facts } from '../facts.ts';

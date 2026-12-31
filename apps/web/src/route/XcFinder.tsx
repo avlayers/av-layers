@@ -14,7 +14,7 @@ import {
   type XcWindow
 } from '@av/feed';
 import { bearing, distance, pointName, ROUTE_SPEEDS, routeLine, type Format } from '@av/pilot';
-import { MINUTE_MS, clamp } from '@av/sky/math';
+import { MINUTE_MS, clamp } from '@av/air/math';
 import type { IconName } from '@av/tokens/icons';
 import { Blank, Icon, Loading, Segments, Svg, Toggle } from '@av/ui';
 import { useEffect, useRef } from 'preact/hooks';

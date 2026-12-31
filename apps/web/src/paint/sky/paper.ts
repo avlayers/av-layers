@@ -1,7 +1,7 @@
 /** The scale of heights of a sky. It is the same for the whole week, so days can be compared. */
 import { isTowField, type Spot } from '@av/pilot';
-import { read, valleyOf, type Hour } from '@av/sky';
-import { clamp } from '@av/sky/math';
+import { read, valleyOf, type Hour } from '@av/air';
+import { clamp } from '@av/air/math';
 import { hourAt } from '../../core/forecast.ts';
 import { DAYS } from '../../core/time.ts';
 import { placeOf } from '../place.ts';

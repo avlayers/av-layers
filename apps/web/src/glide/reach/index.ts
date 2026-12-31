@@ -1,7 +1,7 @@
 /** The reach of a glide on the map, and the path to the goal. */
 import { strokeOn, textWidth, trace, writeOn, type Room, type Stage } from '@av/map';
 import type { Glide, GlideMap } from '@av/pilot';
-import { minBy } from '@av/sky/math';
+import { minBy } from '@av/air/math';
 import { drawn, type Stroke } from '@av/tokens';
 import { shownLayer } from '../../core/state.ts';
 import { glideNow, lowPlace } from '../model.ts';

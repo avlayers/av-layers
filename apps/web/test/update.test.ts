@@ -1,7 +1,7 @@
 /** New versions: the service worker, which only some devices have, reloads, which never lose a forecast, and browsers that are too old. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadWithRetry } from '@av/feed';
-import { MINUTE_MS } from '@av/sky/math';
+import { MINUTE_MS } from '@av/air/math';
 import { pass, root } from './app.ts';
 
 const { happyDOM } = globalThis as unknown as { readonly happyDOM: { setURL(url: string): void } };

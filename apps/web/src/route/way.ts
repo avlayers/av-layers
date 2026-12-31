@@ -1,5 +1,5 @@
 /** The heights at which a route is flown, as a line in a picture. */
-import { f } from '@av/sky/math';
+import { f } from '@av/air/math';
 
 /** A line is a climb if it moves less than this to the side and more than this up, px. */
 const STRAIGHT = 1.5;

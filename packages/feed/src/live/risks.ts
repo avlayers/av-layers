@@ -1,6 +1,6 @@
 /** The warnings of the forecast: thunderstorms and showers nearby, gusts and strong wind above. A single column of air does not show them. */
 import { assessHour, type CautionId, type HazardId, type HourAssessment, type PinnedBuild } from '@av/client';
-import type { Hour, Risks } from '@av/sky';
+import type { Hour, Risks } from '@av/air';
 import { MAX_STARS, RAIN_HAZARD_MM_H, STAR_GUST_ANCHORS } from '@av/soaring/parameters';
 import type { Pair } from './frames.ts';
 

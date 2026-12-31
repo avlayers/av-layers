@@ -1,5 +1,6 @@
 /** Values in the line above a chart (`.values`). */
-import { NO_GUSTS, shapes, UNKNOWN, type Wind } from '@av/sky';
+import { NO_GUSTS, UNKNOWN, type Wind } from '@av/air';
+import { shapes } from '@av/sky';
 import { drawing } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { format } from '../core/format.ts';

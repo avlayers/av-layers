@@ -594,7 +594,7 @@ export class WindDataSource {
 
     const fetchTasks = async (tasks: WindChunkTask[], targetOverview?: Overview) => {
       const decode = (kind: string, bytes: Uint8Array) => {
-        const measure = (import.meta as { env?: { DEV: boolean } }).env?.DEV && this.options.onDecode;
+        const measure = this.options.onDecode;
         const start = measure ? performance.now() : 0;
         const chunk = validateChunk(kind, bytes, descriptor.tileSize, descriptor.levels, !!targetOverview, planarChunks(descriptor));
         if (measure) measure(this, start);

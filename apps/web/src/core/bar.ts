@@ -15,8 +15,8 @@ import {
   type Span,
   type Verdict
 } from '@av/pilot';
-import { isStormy, isWet, NO_DATA, rises } from '@av/sky';
-import { clamp, minBy, mix } from '@av/sky/math';
+import { isStormy, isWet, NO_DATA, rises } from '@av/air';
+import { clamp, minBy, mix } from '@av/air/math';
 import type { IconName } from '@av/tokens/icons';
 import { dayHours, firstHour } from './time.ts';
 

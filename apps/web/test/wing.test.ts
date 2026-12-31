@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { valueOf } from '@av/feed';
 import { distance, kmh, passingAt, wayReason, xy, type Pos } from '@av/pilot';
-import { climbAt } from '@av/sky';
+import { climbAt } from '@av/air';
 import { rows, type Row } from '../src/board/rows.ts';
 import { assessNow } from '../src/core/assessment.ts';
 import { clockNow } from '../src/core/clock.ts';

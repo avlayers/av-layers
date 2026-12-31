@@ -1,5 +1,5 @@
 /** Heights of the terrain. */
-import { bilinear, compass } from '@av/sky/math';
+import { bilinear, compass } from '@av/air/math';
 import { metresPerUnit, step, type Pos } from './geo.ts';
 
 /** Heights at world positions, m above the sea; null if they are not known or not loaded. */

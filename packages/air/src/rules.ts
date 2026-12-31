@@ -18,11 +18,11 @@ import {
   STORM_RING_RADIUS_M
 } from '@av/soaring/parameters';
 import { KPH_PER_MPS, SINK_RATE_MPS } from '@av/soaring/velocity';
-import { scales } from '@av/tokens';
+import { MARGINAL_CLIMB_MPS } from '@av/contracts/units';
 
 export const RULES = {
-  /** Least net climb rate in which a glider climbs, m/s: the first colour. (av: without the sink rate) */
-  climbMin: scales.climb.steps[0]!,
+  /** Least net climb rate in which a glider climbs, m/s. The first colour of lift in @av/tokens is the same. (av: without the sink rate) */
+  climbMin: MARGINAL_CLIMB_MPS,
   /** Sink rate of a glider, which the climb rate of the forecast already leaves out, m/s. (av) */
   sink: SINK_RATE_MPS,
   /** Least increase in temperature of an inversion, and the increase that is drawn with the greatest strength, °C. (av: any increase; values are new) */

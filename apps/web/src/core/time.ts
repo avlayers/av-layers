@@ -1,6 +1,6 @@
 /** The hours of the app. `t` is in hours since midnight today at the place (`Clock` in @av/feed). */
 import { DAYS, type Clock } from '@av/feed';
-import { clamp } from '@av/sky/math';
+import { clamp } from '@av/air/math';
 
 const hoursFrom = (first: number, last: number): readonly number[] =>
   Array.from({ length: last - first + 1 }, (_, i) => first + i);

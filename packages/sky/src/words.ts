@@ -3,10 +3,7 @@
  * `see`: how it is drawn. `means`: its effect on a flight. `how`: how it is calculated, with quantities in SI units, such as `{height 300}`,
  * for `fillQuantities` in @av/pilot.
  */
-import type { Kind } from './day/index.ts';
-import { NO_DATA } from './hour.ts';
-import type { Found } from './probe.ts';
-import { RULES as R } from './rules.ts';
+import { NO_DATA, RULES as R, type Found, type Kind } from '@av/air';
 
 export type Topic = Kind | 'spread' | 'tower' | 'dry' | 'cold' | 'freeze' | 'limit' | 'missing' | 'outlook';
 interface Explanation {

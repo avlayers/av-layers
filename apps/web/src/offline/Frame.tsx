@@ -2,7 +2,7 @@
 import { valueOf, type Extent } from '@av/feed';
 import { edges, type Stage } from '@av/map';
 import { squareAround } from '@av/pilot';
-import { clamp } from '@av/sky/math';
+import { clamp } from '@av/air/math';
 import { drawn } from '@av/tokens';
 import { Icon, IconButton } from '@av/ui';
 import { clockNow, dayLabel } from '../core/clock.ts';

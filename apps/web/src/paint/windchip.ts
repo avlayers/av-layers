@@ -1,6 +1,7 @@
 /** Wind on a plate: an arrow, the speed and the gusts. */
 import { isWarning, type Verdict } from '@av/pilot';
-import { NO_GUSTS, shapes, type Wind } from '@av/sky';
+import { NO_GUSTS, type Wind } from '@av/air';
+import { shapes } from '@av/sky';
 import { format } from '../core/format.ts';
 
 const ARROW = 15;

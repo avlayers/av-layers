@@ -2,7 +2,7 @@
 import { TAP_PX } from '@av/map';
 import { checkOf, FAR_OVER, isWarning, type Call, type CheckId, type Verdict } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { f } from '@av/sky/math';
+import { f } from '@av/air/math';
 import { drawing, path, rect, words } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';

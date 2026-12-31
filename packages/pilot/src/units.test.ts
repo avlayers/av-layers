@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SURFACE_VISIBILITY_BANDS_M } from '@av/sky';
+import { SURFACE_VISIBILITY_BANDS_M } from '@av/soaring';
 import { SIGHT } from './call/index.ts';
 import { fillQuantities } from './quantities.ts';
 import { formatter, IMPERIAL, METRIC, signed, UNITS, whole } from './units.ts';
