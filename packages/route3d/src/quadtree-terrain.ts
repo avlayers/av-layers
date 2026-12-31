@@ -108,7 +108,7 @@ function within(z: number, x: number, y: number, atZ: number): Within {
   const ty = y >> shift;
   return { z: z - shift, x: tx, y: ty, u0: (x - (tx << shift)) * span, v0: (y - (ty << shift)) * span, span };
 }
-/** The height tile of a node: at least twice as fine as its mesh, and shared by its neighbours. The flat map reads zoom 10 too. */
+/** The height tile of a node, shared by its neighbours. To zoom 14 it is finer than the mesh. The flat map reads zoom 10 too. */
 const demZOf = (z: number): number => (z > 13 ? DEM_Z_MAX : z > 10 ? 10 : z > 9 ? 8 : 6);
 
 interface SharedTexture {
@@ -601,7 +601,7 @@ export class QuadtreeTerrain {
       node.nextSat = null;
       node.satTex = tex;
       this.applyMap(node);
-      this.onChange(true);
+      this.onChange(false);
     });
   }
 
@@ -911,9 +911,7 @@ export class QuadtreeTerrain {
       if (node.children) node.children.forEach(hideSubtree);
     };
 
-    // Ground beside the view does not hold back the ground in it.
-    const isShowable = (node: QuadNode): boolean =>
-      node.state === 'ready' || !this.inView(node) || (node.children?.every(isShowable) ?? false);
+    const isShowable = (node: QuadNode): boolean => node.state === 'ready' || (node.children?.every(isShowable) ?? false);
     const isCovering = !this.hasCovered;
 
     const visit = (node: QuadNode) => {
@@ -967,7 +965,8 @@ export class QuadtreeTerrain {
         return;
       }
       if (node.mesh) node.mesh.visible = true;
-      if (node.isBlurred && node.mesh && !isCovering && !isSplit) {
+      // A split node is about to give way to its children, unless one failed.
+      if (node.isBlurred && node.mesh && !isCovering && (!isSplit || node.children!.some(k => k.state === 'failed'))) {
         node.isBlurred = false;
         this.retrySat(node);
       }

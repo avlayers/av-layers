@@ -9,10 +9,10 @@ interface Node {
   readonly children: readonly Node[] | null;
 }
 const isAnyShown = (node: Node): boolean => !!node.mesh?.visible || (node.children?.some(isAnyShown) ?? false);
-/** Once over the part of the node that the camera sees: its own mesh, or all of its children's. */
-function isShownOnce(node: Node, inView: (node: Node) => boolean): boolean {
+/** Once over the whole node: its own mesh, or all of its children's. */
+function isShownOnce(node: Node): boolean {
   if (node.mesh?.visible) return !node.children?.some(isAnyShown);
-  return !inView(node) || (node.children?.every(child => isShownOnce(child, inView)) ?? false);
+  return node.children?.every(isShownOnce) ?? false;
 }
 
 beforeEach(() => {
@@ -36,9 +36,7 @@ it('covers the view with each piece of ground once, whatever the camera does whi
     splitPx: 700,
     fallbackElevation: () => () => 1000
   });
-  const { roots } = terrain as unknown as { readonly roots: readonly Node[] };
-  const isSeen = (node: Node): boolean => (terrain as unknown as { inView(node: Node): boolean }).inView(node);
-  const isRight = (root: Node): boolean => isShownOnce(root, isSeen);
+  const roots = (terrain as unknown as { readonly roots: readonly Node[] }).roots;
   const camera = new THREE.PerspectiveCamera(75, 1, 10, 300_000);
   let seed = 3;
   const random = (): number => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647;
@@ -53,9 +51,9 @@ it('covers the view with each piece of ground once, whatever the camera does whi
     const wasCovered = terrain.isCovered;
     terrain.update(camera, 600);
     if (wasCovered) {
-      const wrong = roots.filter(root => root.state === 'ready' && !isRight(root));
+      const wrong = roots.filter(root => root.state === 'ready' && !isShownOnce(root));
       expect(wrong, `step ${step}`).toEqual([]);
-      checked += roots.filter(isRight).length;
+      checked += roots.filter(isShownOnce).length;
     }
     if (random() < 0.6) await new Promise(resolve => setTimeout(resolve));
   }
@@ -202,33 +200,55 @@ it('gives up a stalled picture, asks again, and frees each picture once with the
   vi.useRealTimers();
 }, 30_000);
 
-it('covers the view with a few shared pictures, then gives each piece of ground its own', async () => {
+it.each([
+  ['arrives', 0],
+  ['is missing', 404]
+])('covers the view with a few shared pictures, then sharpens what shows, when finer detail %s', async (_, detail) => {
   vi.stubGlobal('navigator', { onLine: true });
   const asked: string[] = [];
+  const zoomOf = (url: string): number => Number(url.split('/')[3]);
   vi.stubGlobal('fetch', async (url: string) => {
     if (url.includes('heights')) return new Response(null, { status: 404 });
     asked.push(url);
-    return new Response(url);
+    return detail && zoomOf(url) > 12 ? new Response(null, { status: detail }) : new Response(url);
   });
   vi.stubGlobal('createImageBitmap', async () => ({ close: () => {} }));
   const terrain = new QuadtreeTerrain({
-    originLat: 47, originLon: 11, routeSpanM: 32_000, exaggeration: 1, maxAnisotropy: 1, online: true, useTopo: false, heightTiles: 'https://heights.test/{z}/{x}/{y}',
-    imagery: { url: 'https://pictures.test/{z}/{x}/{y}', size: 256, deepest: 17 }, splitPx: 512, fallbackElevation: () => () => 1000
+    originLat: 47,
+    originLon: 11,
+    routeSpanM: 32_000,
+    exaggeration: 1,
+    maxAnisotropy: 1,
+    online: true,
+    useTopo: false,
+    heightTiles: `https://heights.test/${detail}/{z}/{x}/{y}`,
+    imagery: { url: 'https://pictures.test/{z}/{x}/{y}', size: 256, deepest: 17 },
+    splitPx: 512,
+    fallbackElevation: () => () => 1000
   });
   const camera = new THREE.PerspectiveCamera(52, 0.5, 10, 300_000);
   camera.position.set(0, 4000, 6000);
   camera.lookAt(0, 1000, 0);
-  const settle = async (done: () => boolean) => {
-    while (!done()) {
+  const walk = async (times: number, isDone = () => false) => {
+    for (let i = 0; i < times && !isDone(); i++) {
       terrain.update(camera, 865);
       await new Promise(resolve => setTimeout(resolve));
     }
   };
-  await settle(() => terrain.isCovered);
-  const zooms = () => asked.map(url => Number(url.split('/')[3]));
+  await walk(500, () => terrain.isCovered);
   expect(asked.length).toBeLessThan(15);
-  expect(Math.max(...zooms())).toBe(10);
-  await settle(() => zooms().includes(15));
-  expect(new Set(asked).size).toBe(asked.length);
+  expect(Math.max(...asked.map(zoomOf))).toBe(10);
+
+  type Shown = Node & { readonly z: number; readonly sat: { readonly z: number } | null };
+  const all = (node: Node): readonly Node[] => [node, ...(node.children?.flatMap(all) ?? [])];
+  const { roots } = terrain as unknown as { readonly roots: readonly Node[] };
+  const shown = () => roots.flatMap(all).filter(({ mesh }) => mesh?.visible) as Shown[];
+  const deepest = () => Math.max(...shown().map(({ z }) => z));
+  await walk(1);
+  expect(deepest()).toBe(12);
+
+  await walk(300);
+  expect(deepest()).toBe(detail ? 12 : 15);
+  expect(shown().filter(({ z, sat }) => sat?.z !== z)).toEqual([]);
   terrain.dispose();
 }, 10_000);
