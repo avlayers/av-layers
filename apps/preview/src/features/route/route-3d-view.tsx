@@ -131,7 +131,7 @@ function buildV1Route3DData(
       lat: sp.lat,
       lon: sp.lon,
       metres: sp.atM,
-      timeMs: sp.etaMs,
+      timeMs: Number.isFinite(sp.etaMs) ? sp.etaMs : startMs + (sp.atM / speedMps) * 1000,
       groundM: gnd,
       altM: Math.max(gnd + 90, Math.min((lift.lclM ?? Infinity) - 60, v?.liftMslM ?? lift.topM ?? gnd + 90)),
       windAtAlt: windAtFrom(windsAt.get(sp.atM) ?? []),

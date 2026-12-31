@@ -226,7 +226,7 @@ export function buildFlightTrack(
   }
   const first = samples[0]!;
   const last = samples.at(-1)!;
-  const rawDurS = Math.max(60, (last.timeMs - first.timeMs) / 1000);
+  const rawDurS = Math.max(60, Number.isFinite(last.timeMs - first.timeMs) ? (last.timeMs - first.timeMs) / 1000 : 0);
   const dwellS = Math.max(0, Math.min(rawDurS * 0.35, launchDwellS));
   const mPerDegLonAt = (lat: number) => EQUATOR_M_PER_DEGREE * Math.max(0.2, Math.cos(lat * RAD));
 
@@ -404,8 +404,8 @@ export function buildFlightTrack(
   // Fallback when no explicit sawtooth `way` is provided (e.g. V1 routes): synthesize altitude-wind glides & climbs
   const cruiseDurS = Math.max(45, rawDurS - dwellS);
   const totalDurationS = dwellS + cruiseDurS;
-  const stepS = Math.max(3, Math.min(12, totalDurationS / 640));
-  const steps = Math.max(30, Math.ceil(totalDurationS / stepS));
+  const steps = Math.min(960, Math.max(30, Math.ceil(totalDurationS / 3)));
+  const stepS = totalDurationS / steps;
   const points: TrackPoint[] = [];
   const thermals: ThermalColumnSpec[] = [];
   const startTopAlt = Math.max(first.altM, Math.min((first.lclM ?? Infinity) - 60, first.topM ?? first.altM));

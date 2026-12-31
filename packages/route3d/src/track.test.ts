@@ -207,3 +207,13 @@ describe('dataKey', () => {
     expect(dataKey({ ...data([known, gap]), theme: { ...THEME, basemap: 'topo' } })).not.toBe(empty);
   });
 });
+
+describe('buildFlightTrack without a way', () => {
+  it('stays bounded when an arrival time is unknown', () => {
+    const route = samples();
+    const open = [...route.slice(0, -1), { ...route.at(-1)!, timeMs: Number.POSITIVE_INFINITY }];
+    const track = buildFlightTrack(open, 10_000);
+    expect(track.points.length).toBeLessThanOrEqual(961);
+    expect(Number.isFinite(track.totalDurationS)).toBe(true);
+  });
+});
