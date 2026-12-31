@@ -2,7 +2,9 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ApiClient, PinnedBuild } from '@av/client';
 import { STATUS_VALID } from '@av/contracts/layers';
 import { fixtureBuild } from '~tests/forecast-fixture';
-import { pilotHorizonFrameOrder, SynopticSampler } from './synoptic-sampler';
+import { distanceM } from '../map/mercator';
+import { buildIsobarGeoJson } from './isobars';
+import { pilotHorizonFrameOrder, scaleAdaptiveSampleBox, synopticFieldCoversView, SynopticSampler } from './synoptic-sampler';
 
 const build = { manifest: { buildId: 'b1', layers: ['cloud-cover-total', 'cloud-cover-low'], frames: [], descriptors: {} }, expiresAtMs: Date.now() + 60_000 } as unknown as PinnedBuild;
 
@@ -357,7 +359,8 @@ describe('SynopticSampler pressure field', () => {
     expect(load).toHaveBeenCalledWith(expect.objectContaining({ layer: 'mslp-hpa', frame, priority: 'foreground' }));
     expect(field!.hasMslp).toBe(true);
     expect(field!.mslp.every(value => Math.abs(value - 1013.2) < 1e-3)).toBe(true);
-    expect(released).toEqual([frame]);
+    // The one coarse chunk that finds out whether the build publishes the field, then the read.
+    expect(released).toEqual([frame, frame]);
   });
 
   it('falls back to samples for a build without the field', async () => {
@@ -382,5 +385,73 @@ describe('SynopticSampler pressure field', () => {
     expect(load).not.toHaveBeenCalled();
     expect(calls).toHaveLength(1);
     expect(calls[0]!.layers).toContain('mslp-hpa');
+  });
+});
+
+describe('pressure lattice on wide views (#1990)', () => {
+  const km = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => distanceM(a, b) / 1000;
+  /** A low 600 km across at half depth (sigma 255 km), 8 hPa deep, on 1012 hPa: the 1008 isobar rings it only if a point lies within about 300 km of its centre. */
+  const lowAt = (centre: { lat: number; lon: number }) => (point: { lat: number; lon: number }) => 1012 - 8 * Math.exp(-(km(point, centre) ** 2) / (2 * 255 ** 2));
+  const lattice = (box: { west: number; east: number; south: number; north: number }, cols: number, rows: number) =>
+    Array.from({ length: cols * rows }, (_, n) => ({ lat: box.north - (Math.floor(n / cols) / (rows - 1)) * (box.north - box.south), lon: box.west + ((n % cols) / (cols - 1)) * (box.east - box.west) }));
+  /** A build on a 1° world grid whose pressure field (or `/samples`, without one) reads `pressure`. */
+  function world(pressure: (point: { lat: number; lon: number }) => number, published: boolean) {
+    const grid = { kind: 'regular-latlon', width: 360, height: 181, earthRadiusM: 6_371_229, lon0: -180, lat0: 90, dx: 1, dy: -1, wrapLongitude: true };
+    const build = { manifest: { buildId: `w${published}`, layers: ['mslp-hpa'], frames: [], surfaces: [{ kind: 'native', grid }], descriptors: { maxSampleValues: 256 } }, expiresAtMs: Date.now() + 60_000 } as unknown as PinnedBuild;
+    const values = Uint16Array.from({ length: 360 * 181 }, (_, n) => Math.round(pressure({ lat: 90 - Math.floor(n / 360), lon: -180 + (n % 360) }) * 10));
+    const load = vi.fn(async ({ frame, layer }: { frame: string; layer: string }) => published ? {
+      buildId: build.manifest.buildId, frame, layer, stride: 1, originX: 0, originY: 0, width: 360, height: 181, scale: 10, offset: 0,
+      values, flags: new Uint8Array(values.length).fill(STATUS_VALID), bytes: 0, release: () => {}
+    } : 'unavailable' as const);
+    const asked: number[] = [];
+    const api = samplesApi(() => ({}));
+    api.samples.mockImplementation(async (_b: unknown, request: SampleRequest) => (asked.push(request.points.length), {
+      points: request.points.map((point, index) => ({ index, sample: { frames: request.frames.map(id => ({ id, layers: { 'mslp-hpa': { value: pressure(point) } } })) } }))
+    }));
+    return { asked, build, load, subject: new SynopticSampler(api as never, { load } as never) };
+  }
+  const wideView = { west: -15, south: 42, east: 45, north: 58 };
+
+  it('reads a view 5,000 km wide from the pressure field at most 350 km apart, with no samples request', async () => {
+    const { asked, build, subject } = world(() => 1012, true);
+    const wide = (await subject.load(build, 'f0', wideView, { needClouds: false, needMslp: true }))!;
+    expect(asked).toEqual([]);
+    expect(wide.cols * wide.rows).toBeLessThanOrEqual(192);
+    // Widest row (nearest the equator) and a column.
+    expect(km({ lat: wide.south, lon: wide.west }, { lat: wide.south, lon: wide.west + (wide.east - wide.west) / (wide.cols - 1) })).toBeLessThanOrEqual(350);
+    expect(km({ lat: wide.south, lon: 0 }, { lat: wide.south + (wide.north - wide.south) / (wide.rows - 1), lon: 0 })).toBeLessThanOrEqual(350);
+  });
+
+  it('keeps one samples request of 48 points on a build without the field, however wide the view', async () => {
+    const { asked, build, subject } = world(() => 1012, false);
+    const wide = (await subject.load(build, 'f0', wideView, { needClouds: false, needMslp: true }))!;
+    expect([wide.cols, wide.rows, asked]).toEqual([8, 6, [48]]);
+  });
+
+  it('keeps a wide view\'s field over a pan of two point spacings', () => {
+    // Europe at z4.6 on a 1280 x 800 screen; two spacings of 350 km at 42° N, each way.
+    const view = { west: -8.6, south: 42, east: 28.6, north: 56.9 }, box = scaleAdaptiveSampleBox(view, true);
+    expect(box.cols * box.rows).toBeGreaterThan(64);
+    for (const shift of [-8.4, 8.4]) expect(synopticFieldCoversView(box, { ...view, west: view.west + shift, east: view.east + shift })).toBe(true);
+  });
+
+  it('closes a ring around a 600 km low between the old points, which the old 8 x 6 lattice missed', async () => {
+    // Before #1990 this view was padded 20° and 6° and sampled 8 x 6.
+    const box = scaleAdaptiveSampleBox(wideView, true), oldBox = { west: -35, east: 65, south: 35.5, north: 64.5 };
+    // The worst place for the new lattice (the middle of one of its cells) that is also far from every old point.
+    const fresh = lattice(box, box.cols, box.rows), old = lattice(oldBox, 8, 6);
+    const centres = fresh.flatMap((p, n) => (n % box.cols < box.cols - 1 && n < fresh.length - box.cols ? [{ lat: (p.lat + fresh[n + box.cols + 1]!.lat) / 2, lon: (p.lon + fresh[n + box.cols + 1]!.lon) / 2 }] : []))
+      .filter(c => c.lat > wideView.south + 5 && c.lat < wideView.north - 5 && c.lon > wideView.west + 5 && c.lon < wideView.east - 5);
+    const centre = centres.reduce((best, c) => Math.min(...old.map(p => km(p, c))) > Math.min(...old.map(p => km(p, best))) ? c : best);
+    const pressure = lowAt(centre);
+    // Every old point reads above the 1008 isobar, so the old lattice could not draw it.
+    expect(Math.min(...old.map(pressure))).toBeGreaterThan(1008);
+    const { build, subject } = world(pressure, true);
+    const field = (await subject.load(build, 'f0', wideView, { needClouds: false, needMslp: true }))!;
+    const rings = buildIsobarGeoJson(field.mslp, field.cols, field.rows, field, 3.8).lines.features.filter(({ properties, geometry: { coordinates: c } }) =>
+      properties.hpa === 1008 && c.length > 4 && c[0]![0] === c.at(-1)![0] && c[0]![1] === c.at(-1)![1]
+      && Math.min(...c.map(([lon]) => lon)) < centre.lon && Math.max(...c.map(([lon]) => lon)) > centre.lon
+      && Math.min(...c.map(([, lat]) => lat)) < centre.lat && Math.max(...c.map(([, lat]) => lat)) > centre.lat);
+    expect(rings).toHaveLength(1);
   });
 });

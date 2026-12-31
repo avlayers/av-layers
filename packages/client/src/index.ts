@@ -1,7 +1,6 @@
 export * from './client-types.ts';
 export { ApiClient, ApiError, assertNotExpired, ExpiredBuildError, ForecastClient, InvalidApiResponseError, isGoneRun, type ApiClientMetric } from './client-api.ts';
 export { readBoundedBody } from './client-body.ts';
-export { samplePageSize, samplesInPages } from './client-sample-pages.ts';
 export { failureKind } from './client-failure.ts';
 export * from './client-auto.ts';
 export { hasNativeProfiles, pointLiftExpectation, pointSelection } from './client-point.ts';

@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '@av/client';
 import { latLon, metresPerUnit, xy, type Box } from '@av/pilot';
 import { answerOf, evenly, mapSourceWith, varying } from '../../../test/mapsource.ts';
 import { unserved, valueOf } from '../../reading.ts';
-import { linesAt } from './lines.ts';
+import { distanceM } from '@av/contracts/geometry';
+import { linesAt, pressureLattice } from './lines.ts';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -72,4 +73,46 @@ it('draws them up to the last place with a value', async () => {
 it('has no convergence lines on a grid that is too coarse for them', () => {
   const { maps } = mapSourceWith({ layers: { 'bl-convergence': evenly(0) } });
   expect(linesAt(maps, 'meeting', 0, BOX, { model: null })).toEqual(unserved('meeting'));
+});
+
+describe('pressure points on wide views (#1990)', () => {
+  // A view 5,000 km wide at its south edge, as for v1.
+  const [x0, y1] = xy(42, -15);
+  const [x1, y0] = xy(58, 45);
+  const WIDE: Box = [x0, y0, x1, y1];
+  const km = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => distanceM(a, b) / 1000;
+
+  it("spaces the field's points at most 350 km apart, and keeps a close view on 8 x 8", () => {
+    const { cols, rows } = pressureLattice(WIDE);
+    const south = (i: number) => latLon([x0 + ((x1 - x0) * i) / (cols - 1), y1]);
+    expect(cols * rows).toBeLessThanOrEqual(192);
+    expect(km(south(0), south(1))).toBeLessThanOrEqual(350);
+    expect(km(latLon([x0, y0]), latLon([x0, y0 + (y1 - y0) / (rows - 1)]))).toBeLessThanOrEqual(350);
+    expect(pressureLattice(BOX)).toMatchObject({ cols: 8, rows: 8 });
+  });
+
+  it('reads a wide view from the field at eight cells between points, and from one samples request of 8 x 8 without it', async () => {
+    const samples = vi.fn(async (_build: unknown, { points }: { points: readonly unknown[] }) => ({
+      points: points.map(() => ({ sample: { frames: [{ layers: { 'mslp-hpa': { status: 'valid', value: 1012 } } }] } }))
+    }));
+    const withField = mapSourceWith({
+      layers: { 'mslp-hpa': varying(RISING) },
+      samples: samples as unknown as ApiClient['samples']
+    }).maps;
+    const layer = vi.spyOn(withField, 'layer');
+    await answerOf(() => linesAt(withField, 'pressure', 0, WIDE, { model: null }));
+    expect(samples).not.toHaveBeenCalled();
+    const { view } = layer.mock.calls[0]![1];
+    const [vx0, vy0, vx1, vy1] = view.box;
+    const { cols, rows } = pressureLattice(view.box);
+    const across = Math.max(vx1 - vx0, vy1 - vy0) * metresPerUnit((vy0 + vy1) / 2);
+    expect(cols * rows).toBeGreaterThan(64);
+    expect(view.metresPerPixel({} as never)).toBeCloseTo(across / (8 * Math.max(cols, rows)), 6);
+    const without = mapSourceWith({
+      layers: { 'mslp-hpa': null },
+      samples: samples as unknown as ApiClient['samples']
+    }).maps;
+    await answerOf(() => linesAt(without, 'pressure', 0, WIDE, { model: null }));
+    expect(samples.mock.calls.map(([, { points }]) => points.length)).toEqual([64]);
+  });
 });

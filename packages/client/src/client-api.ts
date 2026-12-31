@@ -44,7 +44,7 @@ interface SampleRequest extends RequestOptions {
   now?: number;
 }
 
-export interface MultiPointSampleRequest extends Omit<SampleRequest, 'lat' | 'lon'> {
+interface MultiPointSampleRequest extends Omit<SampleRequest, 'lat' | 'lon'> {
   points: readonly GeoPoint[];
 }
 
