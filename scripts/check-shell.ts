@@ -1,11 +1,39 @@
-import { chromium } from 'playwright';
+import { pathToFileURL } from 'node:url';
+import pRetry from 'p-retry';
+import { chromium, type Page } from 'playwright';
 import { preview } from 'vite';
 import { ApiClient } from '@av/client';
-import { coveredPoint } from './smoke-api.js';
+import { coveredPoint, readResponseBytes } from './smoke-api.js';
 
-/** Boot the built shell against the previous Worker or the still-live shell against its replacement. */
-export async function checkShell(origin: string, api: string, revision: string, local: boolean): Promise<void> {
-  const client = new ApiClient({ baseUrl: api });
+const BUILD_MARKER_RE = /name="build-deployment" content="([^"]+)"/;
+// The Clock's tape, or the timeline of the shell before it: the still-live shell a deploy checks can be either until the Clock's first deploy is the one being replaced. v2 has a time bar (docs/swap.md).
+const TIME_BAR_SELECTOR = '.ck-track, .ct-track, [data-shell="ready"] .timebar, [data-shell="ready"] .weekline';
+
+export interface CheckShellOptions {
+  /** Also open `/v2/` and verify its API reads and time bar. */
+  v2?: boolean;
+}
+
+async function openPage(page: Page, url: string, revision: string): Promise<void> {
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  if (await page.locator('meta[name="build-deployment"]').getAttribute('content') !== revision) throw new Error('Wrong shell revision');
+}
+
+function waitForApi(page: Page, apiOrigin: string, matches: (path: string) => boolean) {
+  return page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.origin === apiOrigin && response.ok() && matches(url.pathname);
+  }, { timeout: 45_000 });
+}
+
+/**
+ * Boot the built shell against the previous Worker or the live shell against the API.
+ * Catches a page that fails to start, cannot read the API, or draws no time bar; leaves WebGL canvas pixels unchecked.
+ */
+export async function checkShell(origin: string, api: string, revision: string, local: boolean, options?: CheckShellOptions): Promise<void> {
+  origin = origin.replace(/\/+$/, '');
+  const apiOrigin = new URL(api).origin;
+  const client = new ApiClient({ baseUrl: apiOrigin });
   const catalog = await client.catalog(), published = catalog.filter(item => item.available);
   const entry = published.find(item => item.model === 'gfs') ?? published[0];
   if (!entry) return;
@@ -25,29 +53,74 @@ export async function checkShell(origin: string, api: string, revision: string, 
       server = await preview({ root: 'apps/preview', preview: { host: '127.0.0.1', port: 0 } });
       origin = new URL(server.resolvedUrls!.local[0]).origin;
     }
-    const page = await browser.newPage({ serviceWorkers: 'block' });
-    const open = async (path: string) => {
-      await page.goto(origin + path, { waitUntil: 'domcontentloaded' });
-      if (await page.locator('meta[name="build-deployment"]').getAttribute('content') !== revision) throw new Error('Wrong shell revision');
+    const checkMap = async (page: Page, basePath: string) => {
+      await Promise.all([
+        waitForApi(page, apiOrigin, path => path === '/v1/catalog'),
+        // The tiles of the layer in the link.
+        waitForApi(page, apiOrigin, path => path.startsWith(`/tiles/${model}/`) || path.startsWith(`/v1/models/${model}/runs/`) && path.includes('/data/')),
+        openPage(page, `${origin}${basePath}?lat=${lat}&lon=${lon}&z=7&model=${model}&layer=thermal-velocity`, revision)
+      ]);
+      await page.locator(TIME_BAR_SELECTOR).first().waitFor();
     };
-    const read = (matches: (path: string) => boolean) => page.waitForResponse(response => {
-      const url = new URL(response.url());
-      return url.origin === api && response.ok() && matches(url.pathname);
-    }, { timeout: 45_000 });
-    await Promise.all([
-      read(path => path === '/v1/catalog'),
-      // The tiles of the layer in the link.
-      read(path => path.startsWith(`/tiles/${model}/`) || path.startsWith(`/v1/models/${model}/runs/`) && path.includes('/data/')),
-      open(`/?lat=${lat}&lon=${lon}&z=7&model=${model}&layer=thermal-velocity`)
-    ]);
-    // The Clock's tape, or the timeline of the shell before it: the still-live shell a deploy checks can be either until the Clock's first deploy is the one being replaced. v2 has a time bar (docs/swap.md).
-    await page.locator('.ck-track, .ct-track, [data-shell="ready"] .timebar, [data-shell="ready"] .weekline').first().waitFor();
+    const page = await browser.newPage({ serviceWorkers: 'block' });
+    await checkMap(page, '/');
     const base = `/v1/models/${model}/runs/${run}`;
     await Promise.all([
-      read(path => path === base), read(path => path === base + '/sample'),
-      held.manifest.surfaces.some(s => s.profiles) && read(path => path === base + '/profile'),
-      open(`/launches/@${lat},${lon}?model=${model}&run=${run}`)
+      waitForApi(page, apiOrigin, path => path === base),
+      waitForApi(page, apiOrigin, path => path === base + '/sample'),
+      held.manifest.surfaces.some(s => s.profiles) && waitForApi(page, apiOrigin, path => path === base + '/profile'),
+      openPage(page, `${origin}/launches/@${lat},${lon}?model=${model}&run=${run}`, revision)
     ]);
     await page.locator('.launch-chart-host.av-windgram-host svg').first().waitFor();
+    if (options?.v2) {
+      const v2Page = await browser.newPage({ serviceWorkers: 'block' });
+      try { await checkMap(v2Page, '/v2/'); }
+      finally { await v2Page.close(); }
+    }
   } finally { await Promise.all([browser.close(), server?.close()]); }
+}
+
+/** Read the live `build-deployment` meta tag from `origin`. */
+export async function readBuildMarker(origin: string, fetchImpl: typeof fetch = fetch): Promise<string> {
+  const response = await fetchImpl(origin, { cache: 'no-store', headers: { accept: 'text/html' }, signal: AbortSignal.timeout(30_000) });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`Live site ${origin} returned status ${response.status}`);
+  }
+  const html = new TextDecoder().decode(await readResponseBytes(response));
+  const marker = BUILD_MARKER_RE.exec(html)?.[1];
+  if (!marker) throw new Error(`Missing build-deployment marker at ${origin}`);
+  return marker;
+}
+
+/**
+ * Open the live public site (`/` with `/launches`, and `/v2/` map) with one retry before failing.
+ * Catches a page that fails to start, cannot read the API, or draws no time bar; leaves WebGL canvas pixels unchecked.
+ */
+export async function checkLiveSite(
+  origin: string,
+  api: string,
+  deps?: { fetchImpl?: typeof fetch; runShell?: typeof checkShell; minTimeoutMs?: number }
+): Promise<string> {
+  const normalizedOrigin = origin.replace(/\/+$/, '');
+  const normalizedApi = api.replace(/\/+$/, '');
+  const fetchImpl = deps?.fetchImpl ?? fetch;
+  const runShell = deps?.runShell ?? checkShell;
+  return pRetry(async () => {
+    const marker = await readBuildMarker(normalizedOrigin, fetchImpl);
+    await runShell(normalizedOrigin, normalizedApi, marker, false, { v2: true });
+    return marker;
+  }, { retries: 1, minTimeout: deps?.minTimeoutMs ?? 5_000 });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const origin = process.env.SITE_ORIGIN?.trim(), api = process.env.API_BASE_URL?.trim();
+  if (!origin || !api) {
+    console.error('SITE_ORIGIN and API_BASE_URL are required');
+    process.exit(2);
+  }
+  await checkLiveSite(origin, api).then(
+    marker => { console.log(JSON.stringify({ ok: true, origin, api, marker })); process.exit(0); },
+    error => { console.error(error); process.exit(1); }
+  );
 }

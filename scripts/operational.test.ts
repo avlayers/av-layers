@@ -406,4 +406,76 @@ describe('declarative workflows', () => {
     }
     expect([...checked].sort()).toEqual(Object.keys(OPERATION_ENV).sort());
   });
+
+  it('tracks one open issue per fault across deploy.yml and health.yml', async () => {
+    const health = workflow('health.yml'), jobs = record(health.jobs);
+    expect(health.permissions).toEqual({ contents: 'read' });
+    expect(health.concurrency).toEqual({ group: "health-${{ inputs.environment || 'production' }}", 'cancel-in-progress': false });
+    expect(record(record(record(health.on).workflow_dispatch).inputs).origin).toMatchObject({ type: 'string', default: '', required: false });
+    expect(Object.keys(jobs)).toEqual(['check', 'site', 'alert']);
+    expect(record(jobs.check).permissions).toBeUndefined();
+    expect(record(jobs.site).permissions).toBeUndefined();
+    expect(record(jobs.alert).permissions).toEqual({ contents: 'read', issues: 'write' });
+    expect(record(jobs.alert).needs).toEqual(['check', 'site']);
+    expect(record(jobs.alert).if).toBe("${{ always() && github.ref == 'refs/heads/main' && (inputs.environment || 'production') == 'production' }}");
+    expect(steps(jobs.site).some(step => step.run === 'node --import tsx scripts/check-shell.ts')).toBe(true);
+    const healthAlertRun = steps(jobs.alert).map(step => String(step.run ?? '')).join('\n');
+    expect(healthAlertRun).toContain("bash scripts/track-issue.sh 'fix(api-ops): production check failing'");
+    expect(healthAlertRun).toContain("bash scripts/track-issue.sh 'fix(api-ops): forecast model stale'");
+    const deployAlertRun = steps(record(workflow('deploy.yml').jobs).alert).map(step => String(step.run ?? '')).join('\n');
+    expect(deployAlertRun).toContain("bash scripts/track-issue.sh 'fix(api-ops): main deploy failing'");
+
+    const bin = await temp.dir(), log = join(bin, 'gh.log');
+    writeFileSync(join(bin, 'gh'), [
+      '#!/bin/sh',
+      `printf '%s\\n' "$*" >> ${log}`,
+      'case "$*" in',
+      '  *"issues?state=open"*) printf %s "$FAKE_ISSUES" ;;',
+      '  *"repos/owner/repo/issues -f title="*) echo 42 ;;',
+      'esac'
+    ].join('\n') + '\n');
+    chmodSync(join(bin, 'gh'), 0o755);
+    const script = new URL('./track-issue.sh', import.meta.url).pathname;
+    const call = (args: string[], openIssues: unknown[]) => {
+      writeFileSync(log, '');
+      const result = spawnSync('bash', [script, ...args], {
+        encoding: 'utf8',
+        env: {
+          PATH: `${bin}:${process.env.PATH}`,
+          GITHUB_REPOSITORY: 'owner/repo',
+          ACTOR: 'jdorrance',
+          FAKE_ISSUES: JSON.stringify(openIssues)
+        }
+      });
+      return { status: result.status, stderr: result.stderr, calls: readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) };
+    };
+    const title = 'fix(api-ops): production check failing';
+    // First fault opens one issue and assigns it.
+    const opened = call([title, 'Site failed: https://run/1', 'false', 'Passed: https://run/1', 'Closes on the next green check.'], []);
+    expect(opened.status).toBe(0);
+    expect(opened.calls).toEqual([
+      'api repos/owner/repo/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100',
+      `api repos/owner/repo/issues -f title=${title} -f body=Site failed: https://run/1. Closes on the next green check. --jq .number`,
+      'api repos/owner/repo/issues/42/assignees -f assignees[]=jdorrance --silent'
+    ]);
+    // Second fault comments on the existing issue without opening another.
+    const commented = call([title, 'Site failed: https://run/2', 'false', 'Passed: https://run/2'], [{ number: 42, title }]);
+    expect(commented.status).toBe(0);
+    expect(commented.calls).toEqual([
+      'api repos/owner/repo/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100',
+      'api repos/owner/repo/issues/42/comments -f body=Site failed: https://run/2 --silent'
+    ]);
+    // Unproven run leaves the open issue alone.
+    const unproven = call([title, '', 'false', 'Passed: https://run/3'], [{ number: 42, title }]);
+    expect(unproven.status).toBe(0);
+    expect(unproven.calls).toEqual(['api repos/owner/repo/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100']);
+    // Green run comments and closes the open issue.
+    const closed = call([title, '', 'true', 'Passed: https://run/4'], [{ number: 42, title }]);
+    expect(closed.status).toBe(0);
+    expect(closed.calls).toEqual([
+      'api repos/owner/repo/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100',
+      'api repos/owner/repo/issues/42/comments -f body=Passed: https://run/4 --silent',
+      'api -X PATCH repos/owner/repo/issues/42 -f state=closed -f state_reason=completed --silent'
+    ]);
+  });
 });
