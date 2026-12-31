@@ -32,6 +32,7 @@ async function harness(initialFrames?: PinnedBuild['manifest']['frames']) {
   let units: 'metric' | 'imperial' = 'metric';
   let wind: PointWind | null = { build, frame: selectedFrame, sample };
   const publish = { open: vi.fn(), close: vi.fn(), status: vi.fn(), busy: vi.fn(), wind: vi.fn() };
+  const onLoadFailed = vi.fn();
   let rootElement: HTMLElement | null = null;
   const feature = createPointFeature({
     root: () => rootElement,
@@ -45,10 +46,11 @@ async function harness(initialFrames?: PinnedBuild['manifest']['frames']) {
     getWind: () => wind,
     ensureLive: () => true,
     selectFrameById: vi.fn(),
+    onLoadFailed,
     publish
   });
   return {
-    build, sample, publish, feature, session,
+    build, sample, publish, onLoadFailed, feature, session,
     setRoot(next: HTMLElement | null) { rootElement = next; },
     setUnits(next: 'metric' | 'imperial') { units = next; },
     setWind(next: PointWind | null) { wind = next; },
@@ -83,14 +85,26 @@ describe('point map wind readout', () => {
     test.feature.dispose();
   });
 
-  it('leaves a failed lazy open uncommitted and lets the next tap retry', async () => {
+  it('leaves a failed lazy open uncommitted, reports the failure, and lets the next tap retry', async () => {
     const test = await harness(), opened = vi.fn();
     lazy.createPointSession.mockImplementationOnce(() => { throw new Error('chunk unavailable'); });
     await test.feature.open(point, opened);
     expect(opened).not.toHaveBeenCalled();
+    expect(test.onLoadFailed).toHaveBeenCalledOnce();
     expect(test.feature.pending).toBe(false);
     await test.feature.open(point, opened);
     expect(opened).toHaveBeenCalledOnce();
+    expect(test.onLoadFailed).toHaveBeenCalledOnce();
+    test.feature.dispose();
+  });
+
+  it('suppresses onLoadFailed when a failing lazy open is closed before settling', async () => {
+    const test = await harness();
+    lazy.createPointSession.mockImplementationOnce(() => { throw new Error('chunk unavailable'); });
+    const pending = test.feature.open(point);
+    test.feature.close();
+    await pending;
+    expect(test.onLoadFailed).not.toHaveBeenCalled();
     test.feature.dispose();
   });
 

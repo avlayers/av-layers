@@ -133,7 +133,7 @@ export function createPreviewApp(options: {
       waitSignal.addEventListener('abort', stop, { once: true });
     });
     void registerWorkerWhenPresented(whenFirstForecast);
-    reloadOnDeploy(ctx.lifecycle.signal, () => packsProgress.peek() !== null);
+    reloadOnDeploy(ctx.lifecycle.signal, () => packsProgress.peek() !== null, () => { ops.writeUrl?.('replace'); });
     const installHost = root.querySelector<HTMLElement>('#install-host');
     if (installHost) {
       void whenFirstForecast().then(async () => {
@@ -504,6 +504,7 @@ export function createPreviewApp(options: {
       setHorizon: horizon => commands.setPointHorizon(horizon),
       api: offlineFixture ? undefined : services.api, selectModel: model => { void commands.selectModel(model); },
       onWindgramExit: () => state.outlook?.exit?.(),
+      hint: commands.hint,
       previous: () => clockStars.previous(),
       siteAt: (at, session) => {
         const launch = catalog?.launchAt(at) ?? null;
