@@ -393,16 +393,18 @@ it('checks API destinations and account identity before invoking Cloudflare', ()
   expect(() => validateCiEnvironment({ ...base, API_BASE_URL: 'https://windy-av-api-staging.account.workers.dev' }, config)).not.toThrow();
 });
 
-it('caps each address at 100,000 point and 200,000 numeric requests per 10 s in every Wrangler environment', () => {
+it('caps each address at 100,000 point and 200,000 numeric requests, and each location at 100 new estimates, per 10 s in every Wrangler environment', () => {
   const wrangler = JSON.parse(readFileSync(new URL('../apps/api/wrangler.json', import.meta.url), 'utf8'));
   for (const environment of [wrangler, wrangler.env.staging, wrangler.env.production]) {
     expect(environment.ratelimits).toEqual([
       { name: 'SAMPLE_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 100000, period: 10 } },
-      { name: 'NUMERIC_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 200000, period: 10 } }
+      { name: 'NUMERIC_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 200000, period: 10 } },
+      // One count for all callers of a location.
+      { name: 'ESTIMATE_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 100, period: 10 } }
     ]);
   }
   const ids = [wrangler, wrangler.env.staging, wrangler.env.production].flatMap(environment => environment.ratelimits.map((limiter: { namespace_id: string }) => limiter.namespace_id));
-  expect(new Set(ids).size).toBe(6);
+  expect(new Set(ids).size).toBe(9);
 });
 
 it('reads the BUCKET binding by name', async () => {

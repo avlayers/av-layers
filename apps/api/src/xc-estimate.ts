@@ -23,7 +23,7 @@ import {
 import { cached, canonicalRequest, finish, mapCacheRepresentation, taggedJson } from './http';
 import { fail } from './problem';
 import { requireMapData } from './publication';
-import { ByteCache, edgeCache, ISOLATE_CACHE_BUDGETS, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, readBoundedStream, reserveAllocation, ResourceLimitError, waitFor, type WaitContext } from './resources';
+import { ByteCache, edgeCache, ISOLATE_CACHE_BUDGETS, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, readBoundedStream, reserveAllocation, reserveLatticeAllocation, ResourceLimitError, waitFor, type WaitContext } from './resources';
 import { PrunedRouteWeather, routeWeather } from './xc-weather';
 import { estimateSeries } from './xc-series';
 import { windFrame, windSpanRanges, windSpans } from './wind-data';
@@ -31,6 +31,10 @@ import { windFrame, windSpanRanges, windSpans } from './wind-data';
 const WINDOW_RADIUS_M = 250_000;
 const FRAME_CONCURRENCY = 2, FIELD_CONCURRENCY = 2, BATCH_CONCURRENCY = 2;
 const MAX_BATCH_GAP_BYTES = 512 * 1024;
+/** Estimates one isolate builds at a time. A solve computes without yielding, so more would only hold memory. */
+const MAX_ESTIMATES = 4;
+/** Solver checkpoints. The clock stands still while a Worker computes, so this ends a long solve. Measured solves take up to 31,900. */
+const MAX_SOLVE_STEPS = 40_000;
 const BARE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const STRICT_ISO_TIME_RE = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(Z|([+-])(\d{2}):(\d{2}))$/;
 const STRICT_DECIMAL_RE = /^[+-]?\d+(?:\.\d+)?$/;
@@ -106,6 +110,36 @@ async function loadWindowAirspace(base: string, tilesInWindow: ReturnType<typeof
   }
 }
 
+interface EstimatePlace { until: number; releaseLattice?: () => void; releaseSolve?: () => void }
+const estimates = new Set<EstimatePlace>();
+function leaveEstimate(place: EstimatePlace): void {
+  estimates.delete(place);
+  place.releaseSolve?.();
+  place.releaseLattice?.();
+}
+/** A place among `MAX_ESTIMATES`. It lapses with its memory if the platform ends the request before it leaves. */
+function enterEstimate(): EstimatePlace {
+  const now = Date.now();
+  for (const place of estimates) if (place.until <= now) leaveEstimate(place);
+  if (estimates.size >= MAX_ESTIMATES) throw new ResourceLimitError('Too many route estimates');
+  const place = { until: now + 2 * ESTIMATE_DEADLINE_MS };
+  estimates.add(place);
+  return place;
+}
+
+type EstimateLimiter = { limit(options: { key: string }): Promise<{ success: boolean }> };
+/** Counts every new estimate of a Cloudflare location under one key. A limiter fault lets the estimate through. */
+async function chargeEstimate(total: EstimateLimiter, signal: AbortSignal): Promise<void> {
+  let allowed = { success: true };
+  try {
+    allowed = await waitFor(total.limit({ key: 'all' }), signal);
+  } catch (error) {
+    signal.throwIfAborted();
+    console.error('Estimate rate limiter failed', String(error));
+  }
+  if (!allowed.success) fail(429, 'rate-limit-exceeded', 'Route estimate rate exceeded');
+}
+
 type Entry = StoredModelPointer['retained'][number];
 
 function numParam(url: URL, key: string, min: number, max: number): number {
@@ -171,7 +205,8 @@ export async function serveRouteEstimate(
   entry: Entry,
   url: URL,
   airspaceUrl?: string,
-  copies: { series?: boolean; weather?: boolean } = {}
+  copies: { series?: boolean; weather?: boolean } = {},
+  total?: EstimateLimiter
 ): Promise<Response> {
   const rawLat = numParam(url, 'lat', -90, 90), rawLon = numParam(url, 'lon', -180, 180);
   const lat = cleanCoord(rawLat, 4);
@@ -315,8 +350,10 @@ export async function serveRouteEstimate(
       }
     };
 
-    let latticeRelease: (() => void) | undefined, solveRelease: (() => void) | undefined;
+    let place: EstimatePlace | undefined;
     try {
+      const held = place = enterEstimate();
+      if (total) await chargeEstimate(total, execSignal);
       let coverage: Promise<AirspaceLoadResult> | undefined;
       const build = (compact: boolean) => buildMapDataXcLattice({
         model: m.model,
@@ -339,7 +376,7 @@ export async function serveRouteEstimate(
             return result;
           }).finally(() => { if (metrics) metrics.airspaceMs = performance.now() - miss; });
         },
-        onAllocateBytes: bytes => { latticeRelease ??= reserveAllocation(Math.max(4096, bytes)); },
+        onAllocateBytes: bytes => { held.releaseLattice ??= reserveLatticeAllocation(Math.max(4096, bytes)); },
         signal: execSignal
       });
       const weather = build(true).catch(error => {
@@ -368,12 +405,13 @@ export async function serveRouteEstimate(
         mode,
         ...(resolvedPolar.id !== 'custom' ? { polar: resolvedPolar.id } : { speedKmh: speed }),
         preferredStartMs,
-        onAllocateBytes: bytes => { solveRelease = reserveAllocation(bytes); },
+        onAllocateBytes: bytes => { held.releaseSolve = reserveAllocation(bytes); },
         checkpoint() {
           execSignal.throwIfAborted();
-          if (++steps > 40_000 || performance.now() - miss >= ESTIMATE_DEADLINE_MS) throw new ResourceLimitError('Route estimate deadline exceeded');
+          if (++steps > MAX_SOLVE_STEPS || performance.now() - miss >= ESTIMATE_DEADLINE_MS) throw new ResourceLimitError('Route estimate deadline exceeded');
         }
       });
+      held.releaseSolve?.();
       execSignal.throwIfAborted();
       // The Worker clock moves only on I/O, and no further than the next timer: a lookup that always misses lets it catch
       // up with the solve, with the deadline as its only limit. The finished route is returned either way.
@@ -383,8 +421,7 @@ export async function serveRouteEstimate(
     } finally {
       clearTimeout(deadlineTimer);
       reqScope.abort();
-      solveRelease?.();
-      latticeRelease?.();
+      if (place) leaveEstimate(place);
     }
   }, mapCacheRepresentation(mapData, `route-estimate-v18-${airspaceRep}`), undefined, MAX_XC_RESPONSE_BYTES);
   if (metrics) metrics.estimateLookupMs ??= performance.now() - started;
