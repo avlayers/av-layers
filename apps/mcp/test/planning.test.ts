@@ -161,7 +161,38 @@ it('uses a matching launch height for the optimizer and preserves attribution', 
   const api = client(() => Response.json({ ...estimate, origin: { ...estimate.origin, groundM: 2160 } }), calls);
   const answer = await suggest(api, { ...origin, start, model }, options);
   expect(calls.at(-1)?.searchParams.get('ground')).toBe('2160');
-  expect(answer).toMatchObject({ launch_height: 'catalogue', launch: { restriction: 'unspecified', attribution: expect.stringContaining('ParaglidingEarth') } });
+  expect(answer).toMatchObject({ launch_height: 'catalogue', optimizer_ground_msl_m: 2160, launch: { restriction: 'unspecified', attribution: expect.stringContaining('ParaglidingEarth') } });
+  expect(answer).not.toHaveProperty('launch_altitude_msl_m');
+});
+
+it('accepts a clamped launch height from the optimizer and reports the sent height (#2037)', async () => {
+  const clamped = client(() => Response.json({ ...estimate, origin: { ...estimate.origin, groundM: 923 } }));
+  const given = await suggest(clamped, { ...origin, start, model, launch_altitude_msl_m: 560 }, options);
+  expect(given).toMatchObject({
+    kind: 'proposals',
+    launch_height: 'given',
+    optimizer_ground_msl_m: 923,
+    launch_altitude_msl_m: 560,
+    tasks: [expect.objectContaining({ mode: 'open' })]
+  });
+
+  vi.mocked(launchAt).mockResolvedValueOnce({ launch: { name: 'Interlaken', altitude: 560 } } as Awaited<ReturnType<typeof launchAt>>);
+  const catalogue = await suggest(clamped, { ...origin, start, model }, options);
+  expect(catalogue).toMatchObject({
+    kind: 'proposals',
+    launch_height: 'catalogue',
+    optimizer_ground_msl_m: 923,
+    launch_altitude_msl_m: 560,
+    tasks: [expect.objectContaining({ mode: 'open' })]
+  });
+
+  const equal = await suggest(clamped, { ...origin, start, model, launch_altitude_msl_m: 923 }, options);
+  expect(equal).toMatchObject({ kind: 'proposals', launch_height: 'given', optimizer_ground_msl_m: 923 });
+  expect(equal).not.toHaveProperty('launch_altitude_msl_m');
+
+  const modelGround = await suggest(clamped, { ...origin, start, model }, options);
+  expect(modelGround).toMatchObject({ kind: 'proposals', launch_height: 'model_ground', optimizer_ground_msl_m: 923 });
+  expect(modelGround).not.toHaveProperty('launch_altitude_msl_m');
 });
 
 it('uses the rain interval containing pickup while keeping instantaneous gusts on the snapshot', async () => {
