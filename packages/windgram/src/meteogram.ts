@@ -321,7 +321,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   // The floor is the lowest ground the hours stand on: the model's, or the place's where that is lower.
   const grounds = ready.flatMap(h => [h.hour.modelTerrainM, effectiveHourGroundM(h.hour)].filter((g): g is number => g !== null && Number.isFinite(g)));
   const floorM = grounds.length ? Math.min(...grounds) : 0;
-  // The panel fits the layers and, as Windy's does, the model's high band (whatever its cover, so the scale doesn't change
+  // The panel fits the layers and the model's high band (whatever its cover, so the scale doesn't change
   // with the day's cirrus): 6 km over the lowest ground at least, 12 km at most.
   const highBases = ready.map(h => highCloudBaseM(h.hour)), roomM = (m: number | null) => m === null ? floorM : m + HIGH_SHOWN_M;
   const topM = Math.max(...ready.flatMap((h, i) => [...h.layers.map(l => l.topM), roomM(highBases[i]!)]), floorM);
