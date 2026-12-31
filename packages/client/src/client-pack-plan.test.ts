@@ -31,6 +31,13 @@ it('holds every chunk a view inside the pack requests', () => {
   expect(fieldLayout(native, 1).total).toBeGreaterThan(ids('field-precip-rate').length);
 });
 
+it('leaves out fields only the online map reads', () => {
+  const pressure = { ...layout.fields![0]!, layer: 'mslp-hpa' };
+  const kinds = new Set(packTiles({ ...layout, fields: [...layout.fields!, pressure] }, { native, fine }, pack).map(tile => tile.kind));
+  expect(kinds.has('field-precip-rate')).toBe(true);
+  expect(kinds.has('field-mslp-hpa')).toBe(false);
+});
+
 it('holds every height of the finest wind overview and native wind only for detail areas', () => {
   const finest = layout.overview![0]!.stride, shape = windOverviewLayout(native, finest), covered = tilesForBounds(native, pack, 32 * finest, 2 * finest)!;
   expect(shape.modes).toBe(WIND_OVERVIEW_MODES);

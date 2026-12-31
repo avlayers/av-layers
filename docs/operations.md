@@ -80,7 +80,7 @@ After you retire a model, delete its folder under each of `series/v1/`, `launche
 ### Series copy
 
 The map data again, ordered by time, so that an offline download reads up to 12 hours of a
-tile at once. Native wind is left out.
+tile at once. Native wind and sea-level pressure, which only the online map reads, are left out.
 
 ### Launch file
 
