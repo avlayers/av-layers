@@ -58,7 +58,7 @@ export interface StarRatingInput {
   readonly surfaceLclM: number | null;
   readonly mixedLayerLclM: number | null;
   readonly saturatedLayerM: number | null;
-  /** Lowest near-saturated level (m MSL) of a multi-level (>= 2 consecutive) or >= 150 m deep saturated deck. */
+  /** Base (m MSL) of the lowest run of two or more consecutive near-saturated levels. */
   readonly saturatedDeckM?: number | null;
   readonly thermalTopRhPercent: number | null;
   readonly surfacePressureHpa: number | null;
