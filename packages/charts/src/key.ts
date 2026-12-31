@@ -24,7 +24,7 @@ export const CHART_LINES: readonly (readonly [name: string, title: string, ...en
   ['freezing-level', NAMES.freeze, '{temperature 0}'],
   ['isotherm', 'Isotherms', 'Equal temperature']
 ];
-type ChartRow = 'climb' | 'torn' | 'suck' | 'cover' | 'ground' | 'humid' | 'barb';
+type ChartRow = 'climb' | 'torn' | 'suck' | 'cover' | 'ground' | 'model' | 'humid' | 'barb';
 export const CHART_ROWS: readonly (readonly [id: ChartRow, title: string, ...entry: Entry])[] = [
   ['climb', 'Strongest climb', 'For each hour'],
   ['torn', NAMES.shear, SHEARED],
@@ -36,6 +36,12 @@ export const CHART_ROWS: readonly (readonly [id: ChartRow, title: string, ...ent
   ],
   ['cover', 'Cloud cover', 'Dark: overcast'],
   ['ground', 'Ground temperature', '{height 2} above the ground'],
+  [
+    'model',
+    'Model ground',
+    'The smoothed terrain of the model. Real peaks and valleys can be higher or lower',
+    'Fog found on it is drawn down to the valley'
+  ],
   ['humid', 'Humid air', `Relative humidity from ${R.humid * 100}%`],
   ['barb', 'Wind', `Amber from {wind ${ALOFT.care}}, red from {wind ${ALOFT.no}}`]
 ];
@@ -98,6 +104,7 @@ const ROWS: Readonly<Record<ChartRow, (format: Format) => string>> = {
   ground: format =>
     rect('key-ground', { y: 2, width: 40, height: 16 }) +
     words('ground-number', 20, 14, format.degrees(18), { size: 'xs', anchor: 'middle' }),
+  model: () => path('model-ground', 'M0 20V9L14 6L26 8L40 5V20Z'),
   humid: () => filled(dots, 5),
   barb: format => shapes.barb(28, 7, STRONG, { half: format.halfFeather })
 };
