@@ -59,9 +59,9 @@ export function photoTiles(): Photo | null {
   return pictures?.photo ?? null;
 }
 
-/** Credits of the pictures in view. */
-export function photoCredits(): readonly PhotoCredit[] {
-  const now = picturesNow();
+/** Credits of the pictures in view; `anyStyle` for the 3D view, which drapes them whatever the map style. */
+export function photoCredits(anyStyle = false): readonly PhotoCredit[] {
+  const now = anyStyle && TILES !== undefined ? pictures : picturesNow();
   if (!now) return [];
   const [x0, y0, x1, y1] = viewBox();
   const [southWest, northEast] = [latLon([x0, y1]), latLon([x1, y0])];
