@@ -4,6 +4,7 @@ import { gridSpacingM } from '@av/contracts/geometry';
 import { convergenceTopMps, type LayerId } from '@av/contracts/layers';
 import { PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_MAX, STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
 import { latLon, type Box } from '@av/pilot';
+import { topOf } from '@av/air';
 import type { Choice, Field, FieldId } from '../../feed.ts';
 import { blank, isBlank, unserved, type Blank, type Reading } from '../../reading.ts';
 import { shareOf } from '../air.ts';
@@ -11,7 +12,7 @@ import { nativeGrid } from '../cells.ts';
 import { leveled } from './level.ts';
 import type { Hold } from './retained.ts';
 import type { MapFrame, MapSource, MapView } from './source.ts';
-import { cloudBase, cloudsOf, loadLift, riseOf, topOf, type Rising } from './thermals.ts';
+import { cloudBase, cloudsOf, loadLift, riseOf, type Rising } from './thermals.ts';
 import { bits, converted, hasValues, isEmptyIn, lowest, numbers, type LayerTiles, type Reader } from './tiles.ts';
 
 type MapField = Exclude<FieldId, 'ridge'>;

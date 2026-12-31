@@ -1,0 +1,88 @@
+/** The wind at the top of the lift. Where there is no lift it is the one at the surface, with the limits at launch. */
+import { expect, it } from 'vitest';
+import { ready, type Feed, type WindField } from '@av/feed';
+import { kmh } from '@av/pilot';
+import { overLimit, rgb } from '@av/tokens';
+import { clockNow } from '../src/core/clock.ts';
+import { S } from '../src/core/state.ts';
+import { drawnColours } from '../src/map/colours.ts';
+import { windNow } from '../src/map/fields.ts';
+import { changed, find, FROM, go, NOON, open, settle, textsOf, use } from './app.ts';
+import { imagesOn } from './pens.ts';
+import { calmWeek } from './weather.ts';
+
+type Place = Parameters<WindField['at']>[0];
+interface Blows {
+  /** Speeds without and with lift, km/h. */
+  readonly low: number;
+  readonly high: number;
+  /** Where there is no lift, by position and moment. */
+  readonly isLow: (x: Place, ms: number) => boolean;
+}
+/** A wind from the west with these speeds, and at every other altitude as if there were lift. */
+const blowing = ({ low, high, isLow }: Blows, weather?: Feed): Feed =>
+  changed(
+    {
+      wind({ kind }, ms) {
+        const isAtSurface = (x: Place): boolean => kind === 'top' && isLow(x, ms);
+        const at = (x: Place) => [kmh(isAtSurface(x) ? low : high), 0] as const;
+        return ready({ at, ...(kind === 'top' && { isAtSurface }), from: FROM });
+      }
+    },
+    weather
+  );
+async function show(source: Feed, map: Partial<typeof S.map> = {}): Promise<void> {
+  use(source);
+  await open();
+  Object.assign(S.map, { layer: 'speed', height: { kind: 'top' }, ...map });
+  await settle();
+}
+
+it('is at the launches their own wind where there is no lift', async () => {
+  const speedsWith = async (isLow: boolean): Promise<readonly string[]> => {
+    await show(blowing({ low: 60, high: 60, isLow: () => isLow }, calmWeek({ speed: 12 })), { numbers: true });
+    return [...new Set(textsOf('.mark-pin[data-form=value] b'))];
+  };
+  expect([await speedsWith(true), await speedsWith(false)]).toEqual([['12'], ['60']]);
+});
+it('has the limits at launch in its picture where there is no lift', async () => {
+  const verdictAt = async (height: typeof S.map.height, isLow: boolean): Promise<string | undefined> => {
+    await show(blowing({ low: 34, high: 34, isLow: () => isLow }, calmWeek({ speed: 34 })), { height });
+    await go('layers');
+    return find('[data-act="layer:speed"] [data-verdict]:not(.halo)').dataset['verdict'];
+  };
+  expect(await verdictAt({ kind: 'surface' }, false)).toBe('no');
+  expect(await verdictAt({ kind: 'sea', metres: 3000 }, false)).toBe('ok');
+  expect([await verdictAt({ kind: 'top' }, false), await verdictAt({ kind: 'top' }, true)]).toEqual(['ok', 'no']);
+});
+
+/** The colours on the map from the west to the east, each one once. */
+function coloursAcross(): readonly string[] {
+  const { data, width, height } = imagesOn(drawnColours()!.picture).at(-1)!;
+  const row = width * Math.floor(height / 2);
+  const colours = Array.from({ length: width }, (_, n) => data.slice((row + n) * 4, (row + n) * 4 + 3).join());
+  return colours.filter((colour, n) => colour !== colours[n - 1]);
+}
+const [CARE, NO] = [overLimit.care, overLimit.no].map(color => rgb(color).join());
+it('has colours by its own limits on each side of the lift, without a mix between the two', async () => {
+  const across = async (low: number, high: number): Promise<readonly string[]> => {
+    await show(blowing({ low, high, isLow: x => x < S.map.x }));
+    return coloursAcross();
+  };
+  /* the same speed is over the limit at the surface only */
+  const [atSurface, inLift, ...others] = await across(34, 34);
+  expect([atSurface, others]).toEqual([NO, []]);
+  expect([CARE, NO]).not.toContain(inLift);
+  const strongAloft = await across(5, 60);
+  expect([strongAloft.at(-1), strongAloft.includes(CARE!)]).toEqual([NO, false]);
+});
+it('is that of the nearest hour between one with lift and one without, also in the colours', async () => {
+  await show(blowing({ low: 5, high: 60, isLow: (_, ms) => ms > clockNow().ms(NOON) }));
+  const speedAt = async (t: number) => {
+    S.t = t;
+    await settle();
+    return [windNow()!(S.map.x, S.map.y)![0], coloursAcross().includes(NO!)];
+  };
+  expect(await speedAt(NOON + 0.4)).toEqual([kmh(60), true]);
+  expect(await speedAt(NOON + 0.6)).toEqual([kmh(5), false]);
+});

@@ -2,10 +2,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { blank, preparing, unserved, type Feed } from '@av/feed';
 import { fullHour, S, viewArea } from '@av/state';
+import { blow } from '../../../packages/pilot/test/noon.ts';
 import { windArea } from '../src/map/fields.ts';
 import { overlayLack } from '../src/map/overlays.ts';
-import { changed, feed, find, go, nameOf, open, saveData, settle, textOf, use } from './app.ts';
-import { calmWeek } from './weather.ts';
+import { changed, eachHour, feed, find, go, nameOf, open, saveData, settle, textOf, use } from './app.ts';
+import { calm } from './weather.ts';
 
 /** Wraps a feed to record every map-layer and overlay fetch initiated while active. */
 function spyMapFetches(source: Feed = feed) {
@@ -247,14 +248,22 @@ describe('V2 Layer Picker without eager fetches', () => {
     ]);
   });
 
-  it('has the wind at the launch in the picture of the wind at the top of lift without lift, and ? if the lift is not known', async () => {
-    const pictured = async (climb: number | null) => {
-      use(calmWeek({ speed: 12, lift: { top: null, climb, base: null, cloudTop: null, clouds: null } }));
+  it('has the wind at the top of the lift in its picture, also of weak lift, and that at the launch without lift', async () => {
+    const pictured = async (top: number | null, climb: number | null) => {
+      const strongAloft = eachHour(hour => {
+        const low = calm(hour, { speed: 34, lift: { top, climb, base: null, cloudTop: null, clouds: null } });
+        return { ...low, levels: low.levels.map(level => (level.z < 2500 ? level : { ...level, ...blow(45, 60) })) };
+      });
+      use(strongAloft);
       await open();
       Object.assign(S.map, { launches: false, wind: false, height: { kind: 'top' } });
       await go('layers');
-      return textOf('[data-act="layer:speed"] .thumb-value');
+      const { verdict } = find('[data-act="layer:speed"] [data-verdict]:not(.halo)').dataset;
+      return [textOf('[data-act="layer:speed"] .thumb-value'), verdict];
     };
-    expect([await pictured(0), await pictured(null)]).toEqual(['12', '?']);
+    expect(await pictured(3500, 0.1)).toEqual(['60', 'no']);
+    expect(await pictured(2000, 0.1)).toEqual(['34', 'ok']);
+    expect(await pictured(null, 0)).toEqual(['34', 'no']);
+    expect((await pictured(null, null))[0]).toBe('?');
   });
 });

@@ -1,40 +1,43 @@
 /** Pictures of the layers about wind, clouds, storms and haze. */
-import type { Facts } from '@av/pilot';
+import type { Facts, Spot } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { windAt } from '@av/air';
+import { topOf, windAt, type Hour } from '@av/air';
 import { clamp, f, mix } from '@av/air/math';
 import { circle, group, path } from '@av/sky/svg';
-import { isWindShown, S } from '@av/state';
-import { valueReader } from '../../map/fields.ts';
+import { isWindShown, S, type Assessment } from '@av/state';
+import { launchWinds, type MapWind } from '../../map/fields.ts';
 import { verdictOnMap } from '../../map/layers.ts';
 import { isMapHidden } from '../../parts/pane/index.ts';
 import { HILL, line, type Draw } from './pieces.ts';
 
-/** Wind speed at the selected map altitude from the place's forecast, m/s. Loads nothing. */
-export function speedFromFacts(facts: Facts | null): number | null {
-  if (!facts) return null;
+/** The altitude of the map's wind over a place, m above the sea. Null at the surface, undefined if it is not known or below the ground. */
+function altitudeOver({ ground, lift }: Hour): number | null | undefined {
   const { height } = S.map;
-  /* as on the map. The top is null for unknown lift too */
-  const isWithoutLift = height.kind === 'top' && facts.climb === 0;
-  if (height.kind === 'surface' || isWithoutLift) return facts.wind?.speed ?? null;
-  let z: number | null;
-  if (height.kind === 'sea') {
-    if (height.metres < facts.hour.ground) return null;
-    z = height.metres;
-  } else if (height.kind === 'ground') z = facts.hour.ground + height.metres;
-  else z = facts.top;
-  return z === null ? null : (windAt(facts.hour, z)?.speed ?? null);
+  if (height.kind === 'surface') return null;
+  if (height.kind === 'top') return topOf(lift);
+  if (height.kind === 'ground') return ground + height.metres;
+  return height.metres < ground ? undefined : height.metres;
 }
+/** The wind at the altitude of the map from the forecast of a place. */
+function windFrom(facts: Facts | null): MapWind {
+  const z = facts ? altitudeOver(facts.hour) : undefined;
+  if (!facts || z === undefined) return { speed: null, isAtSurface: false };
+  const wind = z === null ? facts.wind : windAt(facts.hour, z);
+  return { speed: wind?.speed ?? null, isAtSurface: z === null };
+}
+/** The same from the map where it has the wind. Loads nothing. */
+export const windFor = ({ facts }: Assessment, { at }: Spot): MapWind =>
+  !isMapHidden() && isWindShown() ? launchWinds()(facts, at) : windFrom(facts);
 
 /** Longer lines are stronger wind at the height of the layer. */
-export const speedThumb: Draw = ({ facts }, spot) => {
-  const speed =
-    (!isMapHidden() && isWindShown() ? valueReader('speed')?.(...spot.at) : null) ?? speedFromFacts(facts) ?? 0;
-  const long = 14 + 26 * clamp(speed / 12.5);
+export const speedThumb: Draw = (assessment, spot) => {
+  const shown = windFor(assessment, spot);
+  const { speed, isAtSurface } = shown.speed === null ? windFrom(assessment.facts) : shown;
+  const long = 14 + 26 * clamp((speed ?? 0) / 12.5);
   const lines = [5, 13, 21].map(
     (y, i) => `M${f(6 + i * 4)} ${y}q${f(long * 0.3)} -3 ${f(long * 0.55)} 0t${f(long * 0.45)} -.5`
   );
-  return HILL + line('wind', lines.join(''), { verdict: verdictOnMap(speed) });
+  return HILL + line('wind', lines.join(''), { verdict: verdictOnMap(speed ?? 0, isAtSurface) });
 };
 export const gustThumb: Draw = ({ facts }) => {
   const speed = facts?.gust ?? facts?.wind?.speed ?? 0;
