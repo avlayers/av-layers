@@ -2,7 +2,7 @@ import { HOUR_MS } from '@av/contracts/time';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { DEFAULT_MODEL, getProduct, mapFrameCount, type Environment } from '@av/contracts/models';
-import { DEFAULT_PROBE_TIMEOUT_MS, renderedFrames, type ManifestV5 } from '@av/contracts';
+import { DEFAULT_PROBE_TIMEOUT_MS, renderedFrames, type ClientManifestV5 } from '@av/contracts';
 import { LAUNCH_ZOOM } from '@av/contracts/launch-file';
 import { runRoot } from '@av/contracts/paths';
 import { XC_OVERVIEW_ZOOM } from '@av/contracts/xc-file';
@@ -10,7 +10,7 @@ import type { ApiClientMetric } from '@av/client';
 import { mcpOrigin, probeApi, probeMcp, readResponseBytes, type ProbeReading } from './smoke-api.js';
 import { monitoringEnvironment, selectWorkflowModels } from './workflow-models.js';
 
-function forecastFindings(manifest: ManifestV5, now: number): string[] {
+function forecastFindings(manifest: ClientManifestV5, now: number): string[] {
   const findings: string[] = [], product = getProduct(manifest.model);
   if (!product) return ['unknown-product: latest forecast model is not registered'];
   const cycleAgeHours = (now - Date.parse(manifest.cycle)) / HOUR_MS;
@@ -26,7 +26,7 @@ function forecastFindings(manifest: ManifestV5, now: number): string[] {
 }
 
 /** Findings that do not fail the check: a configured point tail (the 7-day outlook) that the latest build lacks. */
-function forecastWarnings(manifest: ManifestV5): string[] {
+function forecastWarnings(manifest: ClientManifestV5): string[] {
   const product = getProduct(manifest.model);
   if (!product || product.frameHours.length <= mapFrameCount(product) || renderedFrames(manifest).length < manifest.frames.length) return [];
   return ['outlook-missing: the latest build publishes no frames after the map prefix'];
@@ -42,7 +42,7 @@ const POST_PUBLISH_FILES = [
 /** Warnings for post-publish files still missing more than 2 h after the build was created. */
 async function postPublishWarnings(
   baseUrl: string,
-  manifest: ManifestV5,
+  manifest: ClientManifestV5,
   now: number,
   options: { fetchImpl?: typeof fetch; environment?: Environment; signal?: AbortSignal }
 ): Promise<string[]> {
@@ -76,7 +76,7 @@ export async function monitor(
   const findings: string[] = [], warnings: string[] = [], checkedAt = new Date().toISOString();
   const probes: Record<string, ProbeReading> = {};
   const clientRequests: Partial<Record<ApiClientMetric['route'], { count: number; retries: number; failed: number; maxElapsedMs: number }>> = {};
-  let buildId: string | undefined, sourceRevision: string | undefined, manifest: ManifestV5 | undefined;
+  let buildId: string | undefined, sourceRevision: string | undefined, manifest: ClientManifestV5 | undefined;
   try {
     if (!getProduct(model)) throw new Error('Unknown forecast model');
     manifest = await probeApi({ baseUrl, model, requireLive: false, signal, fetchImpl: options?.fetchImpl,

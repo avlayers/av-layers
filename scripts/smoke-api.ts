@@ -75,7 +75,7 @@ type SamplePayload = Awaited<ReturnType<ApiClient['sample']>>;
 
 const SAMPLE_CANDIDATES = [[40.5, 44.5], [50, 10], [39, -98]] as const;
 
-function sampleCandidates(manifest: ManifestV5): Array<readonly [number, number]> {
+function sampleCandidates(manifest: Pick<ManifestV5, 'descriptors'>): Array<readonly [number, number]> {
   const [west, south, east, north] = manifest.descriptors.bounds;
   const candidates: Array<readonly [number, number]> = [[(south + north) / 2, (west + east) / 2], ...SAMPLE_CANDIDATES];
   return candidates.filter(([lat, lon], index) => lat >= south && lat <= north && lon >= west && lon <= east
@@ -190,12 +190,12 @@ export async function probeApi(options: {
   /** `/healthz` retries before the first route; a caller with its own retry loop passes 0 to see each failure. */
   readinessRetries?: number;
   expectedBuild?: Pick<ManifestV5, 'buildId' | 'frames' | 'layers'> & Partial<Pick<ManifestV5, 'mapData'>>; signal?: AbortSignal;
-  fetchImpl?: typeof fetch; now?: () => number; observeManifest?: (manifest: ManifestV5) => void;
+  fetchImpl?: typeof fetch; now?: () => number; observeManifest?: (manifest: PinnedBuild['manifest']) => void;
   observeProbe?: (route: MeasuredRoute, reading: ProbeReading) => void;
   observeClient?: (metric: ApiClientMetric) => void;
   /** A deployment that changes the map-data format meets builds published in the old one until each model's next cycle. */
   allowSupersededMapData?: boolean;
-}): Promise<ManifestV5> {
+}): Promise<PinnedBuild['manifest']> {
   const baseUrl = options.baseUrl.replace(/\/+$/, ''), request = options.fetchImpl ?? fetch;
   const fetchImpl: typeof fetch = options.observeProbe ? async (input, init) => {
     const startedAt = performance.now(), response = await request(input, init);

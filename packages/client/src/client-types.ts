@@ -1,4 +1,4 @@
-import type { ExtraScalarField, PublishedIdentity } from '@av/contracts/manifest-client';
+import type { ClientManifestV5, ExtraScalarField, PublishedIdentity } from '@av/contracts/manifest-client';
 import type { LayerId } from '@av/contracts/layers';
 import type { ProfileResponse } from '@av/contracts/point-products';
 import type { ManifestV5, ModelPointer, sampleResponseV5Schema } from '@av/contracts/publication';
@@ -10,7 +10,7 @@ export type FrameSampleLayer = FrameSample['layers'][string];
 export type PointFrame = FrameSample & Partial<Pick<ProfileResponse['frames'][number], 'profile' | 'derived'>>;
 
 export interface PinnedBuild {
-  manifest: ManifestV5;
+  manifest: ClientManifestV5;
   templates: Partial<Record<LayerId, string>>;
   expiresAtMs: number;
   extraScalars?: readonly ExtraScalarField[];

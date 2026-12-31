@@ -1,7 +1,7 @@
 import { waitFor } from '~tests/wait-for.js';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient } from './client-api';
-import { MAX_POINT_RESPONSE_BYTES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS, estimateProfileResponseBytes, manifestV5Schema, maxProfileFrames } from '@av/contracts';
+import { MAX_POINT_RESPONSE_BYTES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS, estimateProfileResponseBytes, manifestV5Schema, maxProfileFrames, projectClientManifest } from '@av/contracts';
 import { WIND_FINE_CELL_BYTES, encodeTileMask, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout } from '@av/contracts/wind-data';
 import { pointLiftExpectation, pointSelection, pointSeriesSelection } from './client-point';
 import { PointTerrainCache } from './client-point-terrain';
@@ -361,6 +361,40 @@ describe('cached point forecast pages', () => {
     expect(profilePages[0]).toEqual(['f001']);
     expect(profilePages.flat().sort()).toEqual(build.manifest.frames.map(frame => frame.id).sort());
     expect(series.frames).toHaveLength(hours);
+  });
+
+  it('requests the same sample and profile pages for a manifest without storage shards', async () => {
+    const longBuild = outlookPointBuild({ profiles: true });
+    const shortRaw = structuredClone(longBuild.manifest) as unknown as {
+      surfaces: Array<{
+        samples: { shards?: Array<{ group: number; firstFrame: number; frameCount: number }>; groups?: Array<{ firstFrame: number; frameCount: number }> };
+        profiles?: { groups: Array<{ firstFrame: number; frameCount: number; shards?: unknown }> };
+      }>;
+    };
+    for (const surface of shortRaw.surfaces) {
+      const seen = new Set<number>();
+      surface.samples.groups = [];
+      for (const shard of surface.samples.shards ?? []) {
+        if (seen.has(shard.group)) continue;
+        seen.add(shard.group);
+        surface.samples.groups.push({ firstFrame: shard.firstFrame, frameCount: shard.frameCount });
+      }
+      delete surface.samples.shards;
+      if (surface.profiles) surface.profiles.groups = surface.profiles.groups.map(({ firstFrame, frameCount }) => ({ firstFrame, frameCount }));
+    }
+    const shortBuild: PinnedBuild = { ...longBuild, manifest: projectClientManifest(shortRaw).manifest };
+    const collect = async (build: PinnedBuild) => {
+      const pages: Array<[string, string[]]> = [];
+      const { loader } = pointApi(build, url => {
+        pages.push([url.pathname.split('/').at(-1)!, frameParam(url)]);
+        return undefined;
+      });
+      await loader.load('forecast', undefined, { frameId: 'f048' });
+      return pages;
+    };
+    const [longPages, shortPages] = await Promise.all([collect(longBuild), collect(shortBuild)]);
+    expect(shortPages).toEqual(longPages);
+    expect(shortPages.filter(([route]) => route === 'profile').length).toBeGreaterThan(1);
   });
 
   const profiledCount = (series?: PointSeries) => series?.frames.filter(frame => frame.profile?.status === 'valid').length ?? 0;
