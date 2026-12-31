@@ -13,7 +13,7 @@ import { createDismissStack } from '../../app/dismiss-stack';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PlaceName, PointCard, roseLabel, SaveStar, Verdict } from './point-card';
-import { AirspaceBox, assessedHourPresentation, DayStrip, gustWindowLabel, hazardCue, WindRose } from './point-widgets';
+import { AirspaceBox, assessedHourPresentation, DayStrip, gustWindowLabel, hazardCue, verdictItems, WindRose } from './point-widgets';
 import { hazardItems } from './hazard-items';
 import { windSwatch } from './tier-colours';
 
@@ -1213,4 +1213,26 @@ it('shows a caution Low cloud chip when lowCloud is set, alone and with low visi
   render(<Verdict stars={deckHazard} cue={hazardCue(deckHazard, values, 'metric').text} />, host);
   expect(host.querySelector('.point-hazard')?.hasAttribute('data-caution')).toBe(false);
   expect(host.querySelector('.point-hazard')?.getAttribute('aria-label')).toBe('Storm nearby · Low cloud');
+});
+
+it('keeps every glyph emitted by verdictItems available in the standalone /launches bundle (#1940)', async () => {
+  const cases: PointCardStars[] = [
+    { ...stars({ stars: 0, factor: 'no-thermals', text: '0★ (no thermals)' }), lowCloud: true },
+    { ...stars({ status: 'hazard', stars: null, factor: 'storm', text: 'Hazard: storm' }), hazards: [{ id: 'storm', level: 2 }], lowCloud: true },
+    { ...stars({ stars: 2, factor: 'climb', flags: STAR_FLAG_WET, text: '2★ (limited by climb) · precip' }), cautions: ['gusts', 'wind-low', 'wind-aloft'], advisories: ['wet', 'storm-risk'], missing: ['storm'], lowCloud: true }
+  ];
+  const glyphs = [...new Set(cases.flatMap(hour => verdictItems(hour).map(item => item.glyph)))];
+  expect(glyphs).toContain('clouds');
+
+  vi.resetModules();
+  vi.stubEnv('LAUNCHES', 'true');
+  try {
+    const { glyphHtml } = await import('../../ui/glyphs');
+    for (const id of glyphs) {
+      expect(glyphHtml(id)).toContain('<svg ');
+    }
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  }
 });
