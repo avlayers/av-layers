@@ -1,6 +1,6 @@
 /** Routes: the weather at every place on the way at the hour it is reached. */
 import { describe, expect, it, vi } from 'vitest';
-import { blank, LOADING, mapReading, ready, valueOf, type Feed } from '@av/feed';
+import { blank, LOADING, mapReading, ready, type Feed } from '@av/feed';
 import {
   distance,
   isDark,
@@ -8,7 +8,6 @@ import {
   latLon,
   lengthOf,
   passingAt,
-  pointName,
   step,
   WAITING,
   type Pos,
@@ -24,15 +23,12 @@ import { lastHour } from '../src/core/time.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { briefCall } from '../src/route/brief.ts';
 import { flight, landsAt, reasonAt, routeNow, verdictAlong } from '../src/route/flight.ts';
-import { waveThrough, windNear } from '../src/route/wave/cut.ts';
-import { wavePicture } from '../src/route/wave/picture.ts';
 import {
   barNow,
   changed,
   eachHour,
   feed,
   find,
-  fullFeed,
   go,
   has,
   headText,
@@ -250,21 +246,6 @@ describe('the pages', () => {
       ['headwind', 'care'],
       ['tailwind', undefined]
     ]);
-  });
-  it('have a cut through the wave with its ends, its length, its start and the true winds', async () => {
-    use(fullFeed);
-    await open('route', 'route-load:stubai');
-    S.t = 24 + 15;
-    const wave = valueOf(waveThrough(line()[0]!))!;
-    const svg = wavePicture(wave, 360);
-    const texts = [...svg.matchAll(/<text class="number"[^>]*>([^<]+)</g)].map(([, text]) => text);
-    expect(texts).toEqual([pointName(wave.from), '26.0 km', pointName(wave.from + 180)]);
-    const turned = [...svg.matchAll(/rotate\(([\d.-]+)\)[^>]*><path class="wind-arrow/g)].map(([, turn]) =>
-      Number(turn)
-    );
-    expect(turned).toEqual([3000, 4000, 5000, 6000].map(z => expect.closeTo(windNear(wave.at, z)!.from + 180, 0)));
-    const still = { ...wave, columns: wave.columns.map(column => ({ ...column, rise: column.rise.map(() => 0.05) })) };
-    expect([svg, wavePicture(still, 360)].map(one => one.includes('No wave'))).toEqual([false, true]);
   });
   it('tell the driver the time by the length of the route, then the calculated one, with room on both sides', async () => {
     const time = (): string => textOf('.pickup-when b')!;

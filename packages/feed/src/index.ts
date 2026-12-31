@@ -36,6 +36,7 @@ export {
 } from './feed.ts';
 export type {
   AirColumn,
+  AirCut,
   Airspace,
   Along,
   Choice,

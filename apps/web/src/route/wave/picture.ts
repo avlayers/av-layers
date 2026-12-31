@@ -3,7 +3,7 @@ import type { AirColumn } from '@av/feed';
 import { pointName } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f, minBy, mix } from '@av/air/math';
-import { blur, circle, drawing, group, path, placed, rect, words } from '@av/sky/svg';
+import { blur, circle, drawing, group, hatching, path, placed, rect, words } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
 import { verdictAloft } from '../../core/limits.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
@@ -42,16 +42,20 @@ function toneOf(rise: number): readonly [way: Way, step: number] {
   const way = rise > 0 ? 'rising' : 'sinking';
   return [way, Math.round(clamp(Math.abs(rise) / FULL[way]) * STEPS)];
 }
+/** A missing value can hide a wave, so one is enough. */
+const isUnknown = ({ rise }: AirColumn): boolean => !rise.length || rise.includes(null);
 const isCalm = (columns: readonly AirColumn[]): boolean =>
-  columns.every(({ rise }) => rise.every(one => toneOf(one ?? 0)[1] === 0));
-/** Tiles of a cut, a path for each step of rising and of sinking air, blurred into one picture. */
+  columns.every(column => !isUnknown(column) && column.rise.every(one => toneOf(one ?? 0)[1] === 0));
+/** Tiles of a cut, a path for each step of rising and of sinking air, blurred into one picture, and hatching where the air is unknown. */
 function airArt({ wave: { columns }, wide, x }: Paper): string {
   const tall = (H - 4) / ROWS;
   const middle = (i: number): number => (x(columns[i - 1]!.metres) + x(columns[i]!.metres)) / 2;
   const tiles = { rising: Array<string>(STEPS + 1).fill(''), sinking: Array<string>(STEPS + 1).fill('') };
+  let gaps = '';
   columns.forEach((column, i) => {
     const left = i ? middle(i) : GUTTER;
     const right = i < columns.length - 1 ? middle(i + 1) : GUTTER + wide;
+    if (isUnknown(column)) gaps += `M${f(left)} 0H${f(right)}V${H}H${f(left)}z`;
     for (let row = 0; row < ROWS; row++) {
       const rise = riseAt(column, HIGH - ((row + 0.5) * (HIGH - LOW)) / ROWS) ?? 0;
       const [way, step] = toneOf(rise);
@@ -66,7 +70,8 @@ function airArt({ wave: { columns }, wide, x }: Paper): string {
   return (
     rect('chart-sky', box) +
     blur('wave-blur', wide / columns.length, 3) +
-    group('', rect('', box) + air.join(''), { filter: 'wave-blur' })
+    group('', rect('', box) + air.join(''), { filter: 'wave-blur' }) +
+    (gaps && hatching('wave-gap', 7) + path('', gaps, { fill: 'wave-gap' }))
   );
 }
 const lensArt = ({ wave, x, y }: Paper): string =>
@@ -95,10 +100,14 @@ function heightArt({ wide, y }: Paper): string {
 }
 const calmText = ({ wave: { columns }, wide, y }: Paper): string =>
   isCalm(columns) ? words('label', GUTTER + wide / 2, y(4500), 'No wave', { anchor: 'middle' }) : '';
+/** The name of a model on its plate. */
+const NAME = { size: 'xs' } as const;
 /** Heights with a wind, m. */
 const WINDS = [3000, 4000, 5000, 6000];
 /** North is up in their arrows, as on the page of the sky: only one of them blows exactly along the cut. */
-function windArt({ wave: { at }, y }: Paper): string {
+function windArt({ wave: { at, other }, wide, y }: Paper): string {
+  /* the winds of one model do not explain the wave of another one */
+  if (other !== null) return shapes.plate(GUTTER + wide - 6 - shapes.plateWidth(other, NAME), 20, other, NAME);
   /* far above any launch */
   return WINDS.map(z => {
     const wind = windNear(at, z);

@@ -12,7 +12,7 @@ export function WavePage({ w }: { readonly w: number }) {
   if (!isElsewhere) return <Nothing of={wave} />;
   return (
     <div class="wave-blank">
-      <Blank icon="ridge" label="Grid too coarse for wave here" size="pane" />
+      <Blank icon="ridge" label="No wave data" size="pane" />
     </div>
   );
 }
