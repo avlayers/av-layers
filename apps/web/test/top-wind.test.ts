@@ -1,10 +1,9 @@
 /** The wind at the top of the lift. Where there is no lift it is the one at the surface, with the limits at launch. */
-import { expect, it } from 'vitest';
-import { ready, type Feed, type WindField } from '@av/feed';
+import { describe, expect, it } from 'vitest';
+import { LOADING, ready, type Feed, type WindField } from '@av/feed';
 import { kmh } from '@av/pilot';
+import { clockNow, S } from '@av/state';
 import { overLimit, rgb } from '@av/tokens';
-import { clockNow } from '../src/core/clock.ts';
-import { S } from '../src/core/state.ts';
 import { drawnColours } from '../src/map/colours.ts';
 import { windNow } from '../src/map/fields.ts';
 import { changed, find, FROM, go, NOON, open, settle, textsOf, use } from './app.ts';
@@ -38,12 +37,26 @@ async function show(source: Feed, map: Partial<typeof S.map> = {}): Promise<void
   await settle();
 }
 
-it('is at the launches their own wind where there is no lift', async () => {
-  const speedsWith = async (isLow: boolean): Promise<readonly string[]> => {
-    await show(blowing({ low: 60, high: 60, isLow: () => isLow }, calmWeek({ speed: 12 })), { numbers: true });
-    return [...new Set(textsOf('.mark-pin[data-form=value] b'))];
-  };
-  expect([await speedsWith(true), await speedsWith(false)]).toEqual([['12'], ['60']]);
+describe('at the launches', () => {
+  const speeds = (): readonly string[] => [...new Set(textsOf('.mark-pin[data-form=value] b'))];
+  const blowingAt60 = (isLow: boolean): Feed =>
+    blowing({ low: 60, high: 60, isLow: () => isLow }, calmWeek({ speed: 12 }));
+  it('is their own wind where there is no lift', async () => {
+    const speedsWith = async (isLow: boolean): Promise<readonly string[]> => {
+      await show(blowingAt60(isLow), { numbers: true });
+      return speeds();
+    };
+    expect([await speedsWith(true), await speedsWith(false)]).toEqual([['12'], ['60']]);
+  });
+  it('is that also while the next hour loads', async () => {
+    const source = blowingAt60(true);
+    const wind: Feed['wind'] = (height, ms, ...how) =>
+      ms > clockNow().ms(NOON) ? LOADING : source.wind(height, ms, ...how);
+    await show(changed({ wind }, source), { numbers: true });
+    S.t = NOON + 0.6;
+    await settle();
+    expect(speeds()).toEqual(['12']);
+  });
 });
 it('has the limits at launch in its picture where there is no lift', async () => {
   const verdictAt = async (height: typeof S.map.height, isLow: boolean): Promise<string | undefined> => {
