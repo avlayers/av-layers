@@ -1472,7 +1472,7 @@ export function createRoute3DViewer(
 
       if (terrain && now - lastQuadNow >= 150) {
         lastQuadNow = now;
-        terrain.update(camera, lookTarget, pxPerRadian());
+        terrain.update(camera, pxPerRadian());
       }
       projectLabels(true, 180, now);
       if (windSilk && data.layers.wind) {
@@ -1708,7 +1708,7 @@ export function createRoute3DViewer(
 
       if (terrain && now - lastQuadNow >= 150) {
         lastQuadNow = now;
-        terrain.update(camera, lookTarget, pxPerRadian());
+        terrain.update(camera, pxPerRadian());
       }
 
       projectLabels(data.layers.labels, 240, now);

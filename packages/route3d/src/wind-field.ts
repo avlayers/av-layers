@@ -187,7 +187,7 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
   const badgeBySeed = new Map<number, SurfaceBadgeSlot>();
   const surfaceBadges: SurfaceBadgeSlot[] = [];
   for (let i = 3; i < streamCount; i += 15) {
-    const sMat = new THREE.SpriteMaterial({ transparent: true, depthTest: true, depthWrite: false, opacity: 0.84 });
+    const sMat = new THREE.SpriteMaterial({ depthWrite: false });
     const sprite = new THREE.Sprite(sMat);
     sprite.visible = false;
     sprite.renderOrder = 9;
@@ -356,11 +356,7 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
       }
 
       if (dirty) {
-        geo.getAttribute('position').needsUpdate = true;
-        geo.getAttribute('aTangent').needsUpdate = true;
-        geo.getAttribute('aSide').needsUpdate = true;
-        geo.getAttribute('aColor').needsUpdate = true;
-        geo.getAttribute('aFlow').needsUpdate = true;
+        for (const attribute of Object.values(geo.attributes)) attribute.needsUpdate = true;
       }
       hasBuilt = true;
       lastFocusX = focusX;

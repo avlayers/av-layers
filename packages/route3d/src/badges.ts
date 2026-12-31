@@ -71,7 +71,6 @@ function badgeTexture(label: string, strokeHex: string, w: number, h: number, pi
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
   badgeTextures.set(key, tex);
   return tex;
 }
@@ -130,7 +129,7 @@ export function badgeWorldH(camera: THREE.PerspectiveCamera, dist: number, px: n
 
 /** A wind badge that sits on its arrow. Its depth is nearer than its place, so the slope beside it does not cut the label. */
 export function buildWindBadge(map: THREE.Texture | null = null): THREE.Sprite {
-  const mat = new THREE.SpriteMaterial({ map, transparent: true, depthTest: true, depthWrite: false });
+  const mat = new THREE.SpriteMaterial({ map, depthWrite: false });
   mat.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader.replace(
       '#include <logdepthbuf_vertex>',
