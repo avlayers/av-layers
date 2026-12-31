@@ -36,7 +36,10 @@ const SAVED = ['==', ['get', 's'], true] as ExpressionSpecification, OWN_OFF = [
 /** Layers that draw saved places only. */
 const SAVED_LAYERS = [STAR, STAR_ON, BADGE];
 /** Filters of the other layers; with launches off they draw saved places only too. */
-const FILTERS: Partial<Record<string, ExpressionSpecification>> = { [DOT]: ['!=', ['get', 's'], true], [ICON]: OWN_OFF, [ICON_ON]: OWN_OFF, [LABEL]: ['has', 'n'] };
+const FILTERS: Partial<Record<string, ExpressionSpecification>> = {
+  // Below z10 discs draw only the ring around a saved launch's star.
+  [DOT]: ['!=', ['get', 's'], true], [DISC]: ['any', SAVED, ['>=', ['zoom'], ICON_MIN_ZOOM]], [ICON]: OWN_OFF, [ICON_ON]: OWN_OFF, [LABEL]: ['has', 'n']
+};
 const SWITCHED = LAYERS.filter(id => !SAVED_LAYERS.includes(id));
 function filterOf(id: string, launches: boolean): ExpressionSpecification | null {
   if (SAVED_LAYERS.includes(id)) return SAVED;
@@ -55,7 +58,7 @@ export function snapRadius(lat: number, zoom: number, px: number): number {
 }
 
 const dotColour = (marker: string) => byFit(LAUNCH_GREEN, marker, marker, marker);
-/** Stroke of dots and discs: a green ring on cross launches. */
+/** Stroke of dots and discs: a green ring, a little wider, on cross launches at every zoom. */
 const ringColour = (halo: string) => byFit(halo, LAUNCH_GREEN, halo, halo);
 const discColour = (halo: string) => byFit(LAUNCH_GREEN, halo, halo, halo);
 
@@ -218,7 +221,7 @@ export class SitesChannel implements MapChannel {
     if (repaint) {
       const { marker, text, halo } = colours(this.theme);
       for (const [layer, prop, value] of [
-        [DOT, 'circle-color', dotColour(marker)], [DOT, 'circle-stroke-color', halo],
+        [DOT, 'circle-color', dotColour(marker)], [DOT, 'circle-stroke-color', ringColour(halo)],
         [DISC, 'circle-color', discColour(halo)], [DISC, 'circle-stroke-color', ringColour(halo)],
         [WEATHER_HALO, 'circle-stroke-color', halo],
         [LABEL, 'text-color', text], [LABEL, 'text-halo-color', halo]
@@ -391,20 +394,24 @@ export class SitesChannel implements MapChannel {
     this.map.addLayer({
       id: DOT, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM + 1, ...this.filter(DOT), layout: { visibility },
       paint: {
-        'circle-color': dotColour(marker), 'circle-stroke-color': halo,
+        'circle-color': dotColour(marker), 'circle-stroke-color': ringColour(halo),
         'circle-radius': byZoom(DOT_MIN_ZOOM, 2, SITES_MIN_ZOOM, 3, ICON_MIN_ZOOM, 3.75),
-        'circle-stroke-width': byZoom(DOT_MIN_ZOOM, 1, SITES_MIN_ZOOM, 1.25),
+        'circle-stroke-width': byZoom(DOT_MIN_ZOOM, byFit(1, 1.75, 1, 1), SITES_MIN_ZOOM, byFit(1.25, 2.25, 1.25, 1.25)),
         'circle-opacity': byZoom(ICON_MIN_ZOOM, shown, ICON_MIN_ZOOM + DOT_FADE, 0),
         'circle-stroke-opacity': byZoom(ICON_MIN_ZOOM, shown, ICON_MIN_ZOOM + DOT_FADE, 0)
       }
     }, before);
-    // On: a green disc behind a white wing or star. Cross: a green ring around the plain icon.
+    // On: a green disc behind a white wing or star. Cross: a green ring around the plain icon, and below z10 around a saved
+    // launch's star, which has no dot.
+    const savedRing = clear(['case', SAVED, byFit(0, 1, 0, 0), 0] as ExpressionSpecification);
     this.map.addLayer({
-      id: DISC, type: 'circle', source: SOURCE, minzoom: ICON_MIN_ZOOM, ...this.filter(DISC), layout: { visibility },
+      id: DISC, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, ...this.filter(DISC), layout: { visibility },
       paint: {
-        'circle-radius': byZoom(ICON_MIN_ZOOM, 10.5, 13, 15.5),
-        'circle-color': discColour(halo), 'circle-opacity': byFit(1, 1, 0, 0),
-        'circle-stroke-color': ringColour(halo), 'circle-stroke-width': byFit(1.5, 2.5, 0, 0), 'circle-stroke-opacity': byFit(1, 1, 0, 0)
+        'circle-radius': byZoom(DOT_MIN_ZOOM, 6, 9.99, 8.5, ICON_MIN_ZOOM, 10.5, 13, 15.5),
+        'circle-color': discColour(halo), 'circle-opacity': ['step', ['zoom'], 0, ICON_MIN_ZOOM, byFit(1, 1, 0, 0)],
+        'circle-stroke-color': ringColour(halo),
+        'circle-stroke-width': ['step', ['zoom'], 1.75, ICON_MIN_ZOOM, byFit(1.5, 2.5, 0, 0)],
+        'circle-stroke-opacity': ['step', ['zoom'], savedRing, ICON_MIN_ZOOM, byFit(1, 1, 0, 0)]
       }
     }, before);
     const iconSize = byZoom(ICON_MIN_ZOOM, 1.15, 13, 1.6);

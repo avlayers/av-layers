@@ -2,7 +2,7 @@ import { sampleStatusName, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contr
 import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
 import { CONVECTION_RESOLVING_SPACING_M, PARAMETERISED_TWO_STAR_MM_H, RESOLVING_TWO_STAR_MM_H } from '@av/soaring/parameters';
 import { windFromComponents, type StarFactor } from '@av/soaring';
-import { gridSpacingM, nearerContributor, nearestSampleCell, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
+import { gridSpacingM, nearestSampleCell, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { planPreparedSample, publishedReduction, sampleCells, sampleScratch, type Cell } from '@av/contracts/sample-reduction';
 import { routePackLayout, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
@@ -206,12 +206,9 @@ export function routePackHazardValues(build: PinnedBuild, read: RoutePackRead, p
 function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<string, RoutePack>, wanted: readonly LayerId[]): RouteSampleValues | null {
   if (!read?.neighbours.length) return null;
   const frame = read.frame, fine = routePackLayout(build.manifest)?.isNative === false;
-  let nativeDonors = false, legacy = false;
   for (const neighbour of read.neighbours) {
     const pack = packs.get(neighbour.pack);
     if (pack?.buildId !== build.manifest.buildId || pack.frames[frame] !== read.frameId) return null;
-    if (fine && pack.version === 2) nativeDonors = true;
-    if (fine && pack.version === 1) legacy = true;
   }
   const layers: Record<string, FrameSampleLayer> = {};
   for (const layer of wanted) {
@@ -220,9 +217,8 @@ function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<
       const msl = layers['usable-lift-msl']?.status;
       if (msl === 'valid' || msl === 'no-usable-lift') continue;
     }
-    let neighbours = read.neighbours;
-    const categorical = (ROUTE_NATIVE_LAYERS as readonly string[]).includes(layer);
-    if (categorical && nativeDonors) {
+    // Fine packs carry categorical layers on the native grid only.
+    if (fine && (ROUTE_NATIVE_LAYERS as readonly string[]).includes(layer)) {
       for (const neighbour of read.neighbours) {
         const pack = packs.get(neighbour.pack)!, native = pack.native;
         if (!native || read.nativeCell === null) continue;
@@ -235,12 +231,9 @@ function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<
         layers[layer] = { ...sample, status: sampleStatusName(sample.status, layer) } as FrameSampleLayer;
         break;
       }
-      if (layers[layer]) continue;
-      const nearest = neighbours.reduce((best, cell) => nearerContributor(cell.weight, cell.row, cell.column, best.weight, best.row, best.column) ? cell : best);
-      if (packs.get(nearest.pack)!.version !== 1) continue;
-      neighbours = [{ ...nearest, weight: 1 }];
+      continue;
     }
-    const cells = neighbours.map(n => {
+    const cells = read.neighbours.map(n => {
       const pack = packs.get(n.pack)!, l = offset(pack.layers, layer);
       if (l < 0) return null;
       const i = (l * pack.frames.length + frame) * pack.columns * pack.rows + n.index, raw = pack.values[i]!;
@@ -248,16 +241,9 @@ function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<
     });
     if (cells.some(cell => !cell)) continue;
     let sample;
-    try { sample = sampleCells({ contributors: neighbours }, cells as Cell[], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
+    try { sample = sampleCells({ contributors: read.neighbours }, cells as Cell[], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
     catch { continue; }
     layers[layer] = { ...sample, status: sampleStatusName(sample.status, layer) } as FrameSampleLayer;
   }
-  const value = routeSampleValues({ layers }, build);
-  // Version 1 fine packs resampled categorical donors. Preserve a warning; completeness requires native data.
-  if (legacy) {
-    const { otherHazards: _, hazardChecksIncomplete: __, ...rest } = value;
-    const hazard = isHazard(value) ? 'unknown' : 'hazard-data-missing';
-    return { ...rest, hazard, ...(hazard === 'unknown' && value.hazardChecksIncomplete ? { hazardChecksIncomplete: true } : {}), advisories: [], weatherCap: null };
-  }
-  return value;
+  return routeSampleValues({ layers }, build);
 }

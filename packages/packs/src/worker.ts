@@ -1,5 +1,5 @@
 import { TILE_FORMAT } from '@av/contracts/airspace';
-import { latestManifestPath, legacyRoutePackUrls } from '@av/contracts/paths';
+import { latestManifestPath } from '@av/contracts/paths';
 import { expireDecisions, latestPointer, mergeDecision, rollbackDecisions, type Decisions, type Rollback } from '@av/client/rollback';
 import { retryDelayMs } from '@av/client/retry';
 import { packTileUnder } from './sources';
@@ -268,14 +268,13 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   }
 
   /**
-   * Fall back to the stored copy on failure, timeout, 429 or 5xx. Legacy route packs also cover other non-2xx
-   * responses. Discovery waits through JSON validation, with more time for a run still downloading.
+   * Fall back to the stored copy on failure, timeout, 429 or 5xx. Discovery waits through JSON validation, with more time for a run still downloading.
    * Network errors, 429s and long, terrain, or unheld-data timeouts put the host on cooldown.
    */
   async function network(
     request: Request,
     stored: (() => Promise<Response>) | undefined,
-    policy?: 'terrain' | 'legacy' | 'unheld' | Discovery,
+    policy?: 'terrain' | 'unheld' | Discovery,
     begun?: boolean
   ): Promise<Response> {
     request.signal.throwIfAborted();
@@ -292,7 +291,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     try {
       const response = await fetch(request, { signal });
       if (!stored && !response.ok) return response;
-      if (response.status === 429 || (policy === 'legacy' ? !response.ok : response.status >= 500)) {
+      if (response.status === 429 || response.status >= 500) {
         void response.body?.cancel().catch(() => {});
         if (response.status === 429) {
           const at = now(), retry = retryDelayMs(response.headers.get('retry-after'), 0, at);
@@ -408,13 +407,6 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
           const cache = await openBuild(build);
           hit = await matchPack(cache, url.href);
           if (!hit && item.type === 'run') hit = await heldLatest(build, `${url.origin}${latestManifestPath(build.model)}`, cache);
-          if (!hit) for (const legacy of legacyRoutePackUrls(url)) {
-            const stored = await matchPack(cache, legacy);
-            if (stored) return network(request, async () => {
-              while (registry) await registry;
-              return activeBuild(build) ? markDevice(stored) : deviceMiss();
-            }, 'legacy');
-          }
         }
         // The run can expire or be withdrawn while storage reads are in flight.
         if (hit) {

@@ -178,14 +178,14 @@ it('reports a missing pack and keeps the profiles', async () => {
   expect(lackOf(answer)).toEqual(blank('failed'));
   expect(valueOf(answer)!.at(pointAt(11.38), NOON)).toMatchObject({ rough: 'nearby', gust: 6 });
 });
-it('uses hazard categories of native cells only, because version 1 packs resample them', async () => {
+it('uses hazard categories of native cells only on a fine grid', async () => {
   const surfaces = [
     { kind: 'native', grid: GRID },
     { kind: 'fine', grid: GRID }
   ];
   const fine = { ...BUILD, manifest: { ...BUILD.manifest, surfaces } } as unknown as PinnedBuild;
   const packs = createPacks(
-    { routePack: async (build, block, day) => ({ ...packOf(build, block, day, () => ({})), version: 1 }) },
+    { routePack: async (build, block, day) => packOf(build, block, day, () => ({})) },
     new RequestCache()
   );
   const layers = await until(() => {
@@ -395,15 +395,13 @@ it('rejects an equal-length day swap through ApiClient + feed without caching or
 });
 
 it.each(AGREEMENT_CASES)(
-  'agrees between client and feed on %s v%i (%s) across local midnight rollover and reuses the layout plan',
-  async (kind, version, label, reasonCode) => {
-    const { build, plan, rows } = await compareDayReaders(kind, version, reasonCode);
+  'agrees between client and feed on %s (%s) across local midnight rollover and reuses the layout plan',
+  async (kind, label, reasonCode) => {
+    const { build, plan, rows } = await compareDayReaders(kind, reasonCode);
     expect([plan.days[0], plan.days[1]![0]]).toEqual([['f22', 'f23', 'f24', 'f25'], 'f26']);
     for (const row of rows) {
       expect([row.frameId, row.feed]).toEqual([row.id, row.client]);
-      expect([row.hazard, row.incomplete]).toEqual(
-        kind === 'fine' && version === 1 ? ['hazard-data-missing', false] : [null, label === 'missing-flag']
-      );
+      expect([row.hazard, row.incomplete]).toEqual([null, label === 'missing-flag']);
     }
     expect(routePackLayout(build.manifest)).toBe(plan);
   }
