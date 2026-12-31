@@ -362,17 +362,19 @@ it('gates the pointer on the selected model’s deployed reader', async () => {
   expect(fake.publish).toHaveBeenCalledWith({}, 'output', manifest, expect.anything());
 });
 
-it.each(['gfs', 'hrdps'])('passes the global catalog pin for %s', async model => {
+it.each(['gfs', 'hrdps', 'icon', 'icon-eu', 'icon-ch2'])('passes the global catalog pin for %s and stages split GRIB constants only', async model => {
   vi.stubEnv('MODEL', model);
   const cacheTerrain = vi.fn().mockResolvedValue({ compressedBytes: 42, sha256: 'd'.repeat(64) }), close = vi.fn();
-  warm.mockResolvedValue({ cacheTerrain, close });
+  const cacheStatics = vi.fn().mockResolvedValue([{ compressedBytes: 7 }]);
+  warm.mockResolvedValue({ cacheTerrain, cacheStatics, close, stats: { downloadedBytes: 7 } });
   await planFresh();
   expect(fake.pointer).toHaveBeenCalledWith({}, model, expect.any(AbortSignal));
-  if (model === 'hrdps') {
+  if (model === 'gfs') expect(warm).not.toHaveBeenCalled();
+  else {
     expect(warm).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ cacheDir: 'output/source', cycle: fake.plan.mock.calls[0]![1].cycle }));
-    expect(cacheTerrain).toHaveBeenCalledOnce();
+    expect(model === 'hrdps' ? cacheTerrain : cacheStatics).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
-  } else expect(warm).not.toHaveBeenCalled();
+  }
   expect(fake.plan).toHaveBeenCalledWith(model, expect.objectContaining({ wholeDomain: { catalogRef, storage: {}, cacheOnly: true } }));
 });
 it('prepares reusable terrain before cycle selection', async () => {

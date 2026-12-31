@@ -332,8 +332,8 @@ async function assertCompatibleApiReader(apiUrl: URL, product: ModelDefinition, 
   return planning ? pRetry(check, { retries: HEALTH_RETRY.retries, minTimeout: HEALTH_RETRY.delayMs, factor: 1, maxRetryTime: 60_000, signal }) : check();
 }
 
-/** HRDPS and MeteoSwiss models stage their constants at plan time; the plan artifact carries them to every shard. */
-const stagesSource = (model: string) => model === 'hrdps' || Boolean((getProduct(model)?.upstream as { stac?: unknown } | undefined)?.stac);
+/** HRDPS and the models on an ICON mesh stage their constants at plan time; the plan artifact carries them to every shard. */
+const stagesSource = (model: string) => model === 'hrdps' || Boolean((getProduct(model)?.upstream as { nativeGrid?: unknown } | undefined)?.nativeGrid);
 const forecastCache = (model: string) => stagesSource(model) ? 'output/source' : `.cache/${model}`;
 
 /** Resolve the cycle once before independent workers receive the immutable plan. */
