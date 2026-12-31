@@ -798,6 +798,14 @@
     opacity: 0.85;
   }
 
+  .launch-day-hazard {
+    flex: none;
+  }
+
+  .launch-day-btn:not([aria-pressed="true"]) .launch-day-hazard {
+    color: var(--av-hazard);
+  }
+
   .launch-peak-btn {
     min-height: 28px;
     padding: 3px 9px;
