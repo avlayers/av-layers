@@ -17,6 +17,7 @@ import { VECTOR_TILEJSON_URL } from './sources';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './download';
 import { createEstimator } from './estimate';
 import { routePackBounds } from './ids';
+import { heldFrames, servedRuns } from './inventory';
 import { hasValidRoutePack, ROUTE_STORED_RATIO, routePackUrls } from './route';
 import { createPacks } from './session';
 import { buildCache, heldBuilds, openPackStore, PackQuotaError, packWhole, storedTiles, type PackStore } from './store';
@@ -643,6 +644,10 @@ it('downloads route and area packs crossing the antimeridian with route-pack blo
     for (const { block, day } of expectedReads) {
       expect(routeCache.has(`${root}/route-pack?block=${block[0]},${block[1]}&day=${day}&version=2`)).toBe(true);
     }
+    // A point added to a held area costs the fallback per held frame: the session has no profile levels at hand.
+    const held = await Promise.all(servedRuns(routePack, packs.state().packs, NOW).map(run => heldFrames(routeCaches, API, run)));
+    expect(held.flat().length).toBeGreaterThan(0);
+    expect(await packs.pointSize(routePack, { lat: route[0]!.lat + 0.01, lon: route[0]!.lon })).toBe(held.flat().length * 9_200);
   } finally {
     packs.dispose();
   }
@@ -738,11 +743,15 @@ it('estimates incremental weather deltas (tiles, route extras, points, headroom)
   expect(fresh.builds).toHaveLength(1);
   expect(synced.builds[0]).toMatchObject({ ...fresh.builds[0], held: true });
   // Each chunk class at its measured ratio (offline-pack-sizing.md), and points at the fallback for a run without profile levels.
-  const ratio: Record<string, number> = { fine: 0.3, wind: 0.7, lift: 0.25, field: 0.2, overview: 0.5 };
+  const ratio: Record<string, number> = { fine: 0.3, wind: 0.75, lift: 0.25, field: 0.2, overview: 0.55 };
   const tiles = packTiles(layoutOf(manifestOf(A)), gridsOf(manifestOf(A)), BOUNDS), frames = new Set([...await storedTiles(db, A)].map(key => key.split('/')[0])).size;
   expect(new Set(tiles.map(tile => tile.kind.split('-')[0])).size).toBeGreaterThan(2);
   expect(fresh.tiles).toBeCloseTo(frames * tiles.reduce((sum, tile) => sum + tile.bytes * ratio[tile.kind.split('-')[0]!]!, 0), 3);
   expect(fresh.points).toBe(manifestOf(A).frames.length * 9_200);
+  // A launch's native wind detail is the one class still missing once the area is held.
+  const wind = packTiles(layoutOf(manifestOf(A)), gridsOf(manifestOf(A)), BOUNDS, { detail: [BOUNDS] }).filter(tile => tile.kind === 'wind');
+  expect(wind.length).toBeGreaterThan(0);
+  expect((await estimate({ bounds: BOUNDS, detail: [BOUNDS] }, live)).tiles).toBeCloseTo(frames * wind.reduce((sum, tile) => sum + tile.bytes, 0) * 0.75, 3);
 
   // Without cached XC tiles, only the uncached XC estimate remains; once XC tiles are cached, delta drops to 0.
   const afterSync = await estimate({ bounds: BOUNDS, detail: [], points: [pointA] }, live);
