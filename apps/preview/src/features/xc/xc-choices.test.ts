@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DisplayUnits } from '@av/client';
 import { UNFLYABLE_CAUSES, type UnflyableDetail, type UnflyableReason } from '@av/contracts/xc-route';
-import { formatUnflyable } from './xc-choices';
+import type { SuggestedXcRoute } from '@av/contracts/xc-route';
+import { formatUnflyable, xcTaskCue } from './xc-choices';
 
 const METRIC: DisplayUnits = { system: 'metric' };
 const IMPERIAL: DisplayUnits = { system: 'imperial' };
@@ -78,5 +79,17 @@ describe('formatUnflyable', () => {
     for (const [unflyableReason, glyph, label, tone] of legacy) {
       expect(formatUnflyable({ unflyableReason }, METRIC)).toEqual({ glyph, label, text: label, tone });
     }
+  });
+
+  it('names where the forecast ends in place of a weak-day cause or Tight window (#2370)', () => {
+    const forecastEndsAt = '2026-07-15T12:00:00.000Z';
+    expect(formatUnflyable({ unflyableReason: 'no-lift', unflyableDetail: { cause: 'no-lift', scope: 'start' }, forecastEndsAt }, METRIC, 'Europe/Zurich'))
+      .toEqual({ glyph: null, label: 'Forecast ends 14:00', text: 'Forecast ends 14:00', tone: 'muted' });
+    expect(formatUnflyable({ unflyableReason: 'no-lift', unflyableDetail: { cause: 'no-route', scope: 'corridor' }, forecastEndsAt }, METRIC).text).toBe('Forecast ends 12:00 UTC');
+    expect(formatUnflyable({ unflyableReason: 'hazard', unflyableDetail: { cause: 'storm', scope: 'start' }, forecastEndsAt }, METRIC).label).toBe('Storm');
+    const found = { domainClipped: false, robustLate30m: false } as SuggestedXcRoute;
+    expect(xcTaskCue(found)).toEqual(['warn', 'Tight window']);
+    expect(xcTaskCue({ ...found, robustLate30m: true }, forecastEndsAt, 'Europe/Zurich')).toEqual(['warn', 'Forecast ends 14:00']);
+    expect(xcTaskCue({ ...found, domainClipped: true }, forecastEndsAt)).toEqual(['grid-edge', 'Model edge']);
   });
 });

@@ -15,7 +15,7 @@ import {
 } from './grid-solver.ts';
 import {
   SCORE_EPSILON_M, BELOW_SEA_LAND_M, DANGER_FACTOR, LATE_START_MS, MAX_BASE_DETOUR, MIN_LEG_M, MIN_TASK_M,
-  MIN_THERMAL_MPS, PROBE_BEARINGS_DEG, ROUTE_CLEARANCE_M
+  MIN_THERMAL_MPS, PROBE_BEARINGS_DEG, ROUTE_CLEARANCE_M, forecastCutMs
 } from './flight.ts';
 import { CLOUD_LAND_MIN_M } from '@av/contracts/wind-data';
 import { locateLatticePoint, type XcLattice } from './lattice.ts';
@@ -133,6 +133,7 @@ export function suggestXcRoutes(
     alternatives: SuggestedXcRoute[] = []
   ): RouteEstimateResponse => {
     const openR = best?.get('open')?.route, topR = routes[0];
+    const cutMs = reason === 'outside-domain' ? undefined : forecastCutMs(lattice, oLat, oLon);
     return {
       version: 1, model: lattice.model, buildId: lattice.buildId,
       origin: originTp,
@@ -148,7 +149,8 @@ export function suggestXcRoutes(
         bestStartFrame: topR?.startFrame ?? null,
         bestBearingDeg: openR && openR.turnpoints.length >= 2 ? Math.round(bearingDeg(openR.turnpoints[0]!, openR.turnpoints.at(-1)!)) % 360 : null,
         unflyableReason: reason,
-        ...(!routes.length && detail ? { unflyableDetail: detail } : {})
+        ...(!routes.length && detail ? { unflyableDetail: detail } : {}),
+        ...(cutMs !== undefined ? { forecastEndsAt: frames[F - 1]!.validTime } : {})
       },
       routes,
       ...(alternatives.length ? { alternatives } : {})

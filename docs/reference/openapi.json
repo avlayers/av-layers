@@ -2056,6 +2056,11 @@
                   "null"
                 ]
               },
+              "forecastEndsAt": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
               "maxFaiTriangleKm": {
                 "minimum": 0,
                 "type": "number"

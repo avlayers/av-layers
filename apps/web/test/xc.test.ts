@@ -236,4 +236,26 @@ describe('XC reach layer and picker', () => {
     expect(faiRow.textContent).not.toContain('Windy');
     expect(faiRow.getAttribute('aria-label')).not.toContain('Windy');
   });
+
+  it('names where the forecast ends in place of Tight window and of a weak-day blank (#2370)', async () => {
+    await open('route', 'route-page:xc');
+    const cut = (est: XcEstimate): XcEstimate => ({
+      ...est,
+      forecastEndsMs: est.routes[0]!.arrivalMs,
+      routes: est.routes.map(r => ({ ...r, robustLate30m: false }))
+    });
+    use(changed({ xcRoutes: (...args) => mapReading(feed.xcRoutes(...args), cut) }));
+    await settle();
+    const openRow = find('[data-act="route-xc:open"]');
+    expect(openRow.textContent).toContain('Forecast ends');
+    expect(openRow.textContent).not.toContain('Tight window');
+    use(
+      changed({
+        xcRoutes: (...args) =>
+          mapReading(feed.xcRoutes(...args), est => ({ ...cut(est), routes: [], unflyableReason: 'no-lift' }))
+      })
+    );
+    await settle();
+    expect(textOf('.wave-blank')).toContain('Forecast ends');
+  });
 });

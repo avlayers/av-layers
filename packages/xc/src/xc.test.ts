@@ -4692,7 +4692,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     }
   });
 
-  it('ends flight at the last frame where the run ends in daylight, on the map and in the finder (#2323)', () => {
+  it('ends flight at the last frame where the run ends in daylight, on the map and in the finder, and says so (#2323, #2370)', () => {
     const C = 40, cells = C * C, oCell = (C / 2) * C + C / 2, sport = XC_POLAR_PRESETS['pg-sport'];
     const lats = new Float64Array(cells), lons = new Float64Array(cells);
     for (let r = 0; r < C; r++) for (let c = 0; c < C; c++) { lats[r * C + c] = 46 + (C / 2 - r) * 0.04; lons[r * C + c] = 6.2 + (c - C / 2) * 0.055; }
@@ -4721,6 +4721,16 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const slice = { ...lattice, horizonMs: lastMs + 3 * 3_600_000 };
     expect(solveXcOpenGrid(slice, sport, { allowWindHazard: true }).openM[(F - 1) * cells + oCell]!).toBeGreaterThan(0);
     expect(suggestXcRoutes(slice, origin, { polar: 'pg-sport' }).routes.some(r => Date.parse(r.arrivalTime) > lastMs)).toBe(true);
+    // The reply says where the forecast ends (#2370), also when nothing flies, and only where the run cut the day.
+    expect(est.summary.forecastEndsAt).toBe(frames[F - 1]!.validTime);
+    expect(suggestXcRoutes(lattice, origin, { polar: 'pg-sport', preferredStartMs: lastMs + 1_500_000 }).summary.forecastEndsAt).toBe(frames[F - 1]!.validTime);
+    expect(suggestXcRoutes(slice, origin, { polar: 'pg-sport' }).summary.forecastEndsAt).toBeUndefined();
+    // Sunset is about 19:20Z here: a run ending at 19Z or later loses no daylight worth naming.
+    for (const end of [19, 21]) {
+      const late = [end - 3, end - 2, end - 1, end].map(h => { const validMs = Date.UTC(2026, 6, 15, h); return { id: `h${h}`, validTime: new Date(validMs).toISOString(), validMs }; });
+      expect(suggestXcRoutes({ ...lattice, frames: late }, origin, { polar: 'pg-sport' }).summary.forecastEndsAt).toBeUndefined();
+    }
+    expect(routeEstimateResponseSchema.safeParse(est).success).toBe(true);
   });
 
   it('matches wholeDomain vs inland window hazard/unavailable on 1-cell low-cloud/unavailable inputs and checks all 4 atEdge corners (#1589)', async () => {

@@ -133,6 +133,8 @@ export interface RouteEstimateResponse {
     readonly bestBearingDeg: number | null;
     readonly unflyableReason: UnflyableReason | null;
     readonly unflyableDetail?: UnflyableDetail;
+    /** Valid time of the run's last frame where the forecast ends in daylight at the launch (#2370). */
+    readonly forecastEndsAt?: string;
   };
   /** The best route of each type, best first. */
   readonly routes: readonly SuggestedXcRoute[];
@@ -185,7 +187,8 @@ export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> =
     bestStartFrame: nul(str),
     bestBearingDeg: nul(num),
     unflyableReason: nul(z.enum(UNFLYABLE_REASONS)),
-    unflyableDetail: opt(unflyableDetailSchema)
+    unflyableDetail: opt(unflyableDetailSchema),
+    forecastEndsAt: opt(idStr)
   }),
   routes: arr(suggestedRouteSchema),
   alternatives: opt(arr(suggestedRouteSchema))

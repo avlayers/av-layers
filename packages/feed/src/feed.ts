@@ -174,6 +174,8 @@ export interface XcEstimate extends FromRun {
   readonly recommendedMode: XcMode | null;
   readonly unflyableReason: UnflyableReason | null;
   readonly unflyableDetail?: XcUnflyableDetail | undefined;
+  /** Where the run's forecast ends in daylight at the launch on this date. */
+  readonly forecastEndsMs?: number | undefined;
   /** The best route of each type, best first. */
   readonly routes: readonly XcTask[];
   /** Routes that go elsewhere and rank close behind the best of their type, best first. */

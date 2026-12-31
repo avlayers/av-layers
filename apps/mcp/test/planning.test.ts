@@ -250,6 +250,9 @@ it('rejects schedule, day and launch mismatches, and never retries a cold optimi
   expect(calls).toHaveLength(2);
   const none = { ...estimate, summary: { ...estimate.summary, unflyableReason: 'hazard', recommendedMode: null, bestBearingDeg: null, bestStartFrame: null }, routes: [] };
   expect(await suggest(client(() => Response.json(none)), { ...origin, model, start }, options)).toMatchObject({ kind: 'no_task', reason: 'hazard' });
+  const cut = { ...none, summary: { ...none.summary, forecastEndsAt: '2026-10-30T12:00:00.000Z' } };
+  const ends = await suggest(client(() => Response.json(cut)), { ...origin, model, start }, options);
+  expect(ends).toMatchObject({ kind: 'no_task', forecast_ends_utc: '2026-10-30T12:00Z', forecast_ends_local: '2026-10-30T13:00' });
 });
 
 it('keeps a negative XC result and the exact frame, and refuses a withdrawn run before any tile read', async () => {

@@ -292,7 +292,7 @@ const ALOFT_GALE = `${Math.min(P.galeKmh - P.mountainGaleReductionKmh, P.clearGa
 /** What every field and verdict of the answers means; the instructions point here. */
 const GLOSSARY = {
   reach: 'XC map distance_km on a wing preset at the selected hour or civil day peak. bearing_deg points along the best open direction. checked_km follows one line at the supplied pace up to the first issue or scan limit.',
-  suggest: 'Ranked tasks on a solar day from 03:00. optimizer_margin_m uses the search grid. robust_late_30m means the solver also found the task possible 30 minutes later. Check wind warnings with route.',
+  suggest: 'Ranked tasks on a solar day from 03:00. optimizer_margin_m uses the search grid. robust_late_30m means the solver also found the task possible 30 minutes later. forecast_ends_utc is where the run ends that day in daylight. Check wind warnings with route.',
   route: 'still_air applies forecast wind to average pace. ground uses achieved speeds. A linked schedule includes any launch climb and leg speeds. A positive land_by_margin_min is time left. assumed_arrival_utc lacks a supported timing check. Geometry scores the supplied line.',
   median_w_star_mps: 'Median convective velocity scale in each compass sector. Larger values indicate stronger thermal development. The pilot’s climb depends on the wing and the core.',
 

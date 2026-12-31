@@ -36,6 +36,12 @@ export const afterLastFrameMs = ({ frames, horizonMs }: Pick<XcLattice, 'frames'
   return Math.min(last + HOUR_MS, horizonMs ?? last);
 };
 
+/** The run's last frame where the forecast ends there with half an hour of daylight still to come at the point (#2370). */
+export const forecastCutMs = (lattice: Pick<XcLattice, 'frames' | 'horizonMs'>, lat: number, lon: number): number | undefined => {
+  const last = lattice.frames.at(-1)?.validMs;
+  return last !== undefined && afterLastFrameMs(lattice) === last && solarPosition(lat, lon, last + LATE_START_MS).isDaylight ? last : undefined;
+};
+
 /**
  * When flight ends at `cell` after its daylight frame `f` (#2075): sunset (`solarPosition().isDaylight`, the lattice's
  * daylight edge) before the next frame, else the next frame, or `afterLastFrameMs` after the last frame. The map and

@@ -116,8 +116,10 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
     ...raw.validTime ? { valid_utc: raw.validTime, ...(Number.isFinite(validMs) ? { valid_local: localTime(validMs, timeZone) } : {}) } : {}
   } : undefined;
   const sentGround = ground !== undefined ? Math.round(ground) || 0 : undefined;
+  const endsMs = summary.forecastEndsAt ? Date.parse(summary.forecastEndsAt) : NaN;
   return { ...context, kind: tasks.length ? 'proposals' : 'no_task', reason: summary.unflyableReason,
     ...detail ? { detail } : {},
+    ...Number.isFinite(endsMs) ? { forecast_ends_utc: utcMinute(endsMs), forecast_ends_local: localDateTime(endsMs, timeZone) } : {},
     wing: estimate.polar ?? 'custom', solver_speed_kmh: speed, trim_kmh: estimate.trimSpeedKmh, optimizer_ground_msl_m: estimate.origin.groundM,
     ...sentGround !== undefined && estimate.origin.groundM !== sentGround ? { launch_altitude_msl_m: sentGround } : {},
     launch_height: given !== undefined ? 'given' : site?.launch ? 'catalogue' : 'model_ground',
