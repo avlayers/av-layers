@@ -6,7 +6,7 @@ import type { Hour } from '@av/air';
 import { buildOf, CYCLE, firstHours, frameOf, HOUR, NOW, PLACE, valid } from '../../test/served.ts';
 import { until } from '../../test/until.ts';
 import { clockAt } from '../clock.ts';
-import { blank, lackOf, ready, unserved, valueOf } from '../reading.ts';
+import { blank, lackOf, LOADING, ready, unserved, valueOf, type Reading } from '../reading.ts';
 import { createDays } from './days.ts';
 import { createPlaceHours, type PlacesAt } from './placehours.ts';
 import { RequestCache } from './requests.ts';
@@ -64,10 +64,12 @@ beforeEach(() => {
 interface World {
   readonly run?: LiveRun;
   readonly day?: Weeks['day'];
+  /** The state of the runs that follow, such as a coarser model that is still loading. */
+  readonly later?: Reading<never>;
 }
-function start({ run = RUN, day = vi.fn() }: World = {}) {
+function start({ run = RUN, day = vi.fn(), later }: World = {}) {
   const requests = new RequestCache();
-  const runs = { chain: () => ready([run]), leaveOut: vi.fn() } as unknown as Runs;
+  const runs = { chain: () => ready([run], later), leaveOut: vi.fn() } as unknown as Runs;
   const { areFew, hoursAt } = createPlaceHours({ api: client, requests, runs, weeks: { day }, clockOf: () => VIENNA });
   const asked = (places: readonly LatLon[], ms: number): PlacesAt => ({
     ...{ places, ms, choice: { model: null } },
@@ -149,9 +151,16 @@ it('has the forecast of a saved area without a request', () => {
   const { read } = start({ run: { ...RUN, isStored: true }, day });
   expect([read(LATER, PLACE), profile.mock.calls.length]).toEqual([[ready(saved)], 0]);
 });
-it('is blank after the end of the run, and reports a place that the model excludes', async () => {
+it('is blank after the end of the runs, and reports a place that the model excludes', async () => {
   const short = buildOf({ model: 'gfs', id: 'short', cycle: CYCLE, hours: [1, 2] });
   expect(start({ run: { ...RUN, build: short } }).read(LATER, PLACE)).toEqual([blank('outside')]);
+  /* until a later run that may have the hour has loaded, or failed */
+  for (const later of [LOADING, blank('failed')])
+    expect(start({ run: { ...RUN, build: short }, later }).read(LATER, PLACE)).toEqual([later]);
+  /* an hour of the finest run does not wait for them */
+  const finest = start({ later: LOADING });
+  await finest.loaded(NOON, PLACE);
+  expect(lackOf(finest.read(NOON, PLACE)[0]!)).toBeNull();
   isOutside = true;
   const { read, runs } = start();
   expect(read(LATER, PLACE).map(lackOf)).toEqual([{ state: 'loading' }]);
