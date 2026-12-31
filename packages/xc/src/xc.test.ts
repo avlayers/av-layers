@@ -294,7 +294,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const lattice = makeSyntheticLattice({ windU: 0, windV: 0, climbMps: 2.0, ceilingM: 2700 });
       const cells = lattice.columns * lattice.rows, center = 16 * 32 + 16;
       lattice.daylight.fill(0, cells); // a one-hour window, so time binds
-      lattice.groundM[center] = groundM;
+      lattice.groundM[center] = lattice.crestM[center] = groundM;
       return solveXcGrid(lattice, XC_POLAR_PRESETS['pg-sport']).triangleM[center]!;
     };
     // 1,400 m less to climb at 2 m/s gives the circuit 700 s more, at no less than 5 m/s round the course.
@@ -4334,7 +4334,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     grid.crestM.fill(750);
     grid.windU.fill(0);
     grid.windV.fill(0);
-    // A quick climb from launch leaves the circuit nearly the whole window (#2405).
+    // A quick climb from launch leaves the circuit nearly the whole window, so the jet wedge stays time-bound (#2405).
     grid.groundM[origin] = grid.crestM[origin] = 2600;
     // North wedge (d0=0, evaluated first) gets a modest tailwind on Leg 1 & Leg 3 (~117 km baseline, above the old 1.6x bound).
     // South-west wedge (d0=6 -> d2=8, Leg 2 heading 300° WNW) gets a 7.5 m/s tailwind along 300° (ux=-0.866, uy=+0.5)

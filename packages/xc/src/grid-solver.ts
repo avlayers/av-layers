@@ -469,15 +469,16 @@ export function solveXcOpenGrid(
     if (sunF[cell] !== f) { sunF[cell] = f; sunS[cell] = (cellSunsetMs(lattice, f, cell) - frames[f]!.validMs) / 1000; }
     return Math.min(dt, sunS[cell]!);
   };
+  /** Seconds to climb from launch to cloud base at frame-cell `fc`, at that frame's lift. */
+  const climbSec = (fc: number, cell: number): number => {
+    const g = lattice.groundM[cell]!;
+    return Math.max(0, ceilM[fc]! - (Number.isFinite(g) ? g : crM[cell]!)) / clM[fc]!;
+  };
   /**
    * Reach from a launch at frame `f` (#2322): the reach from cloud base when the climb from the ground at the frame's lift
    * tops out, read between this frame's `fromBaseM` and the next frame's `nextFromBaseM` by the climb's share of the step,
    * or toward 0 at sunset.
    */
-  const climbSec = (fc: number, cell: number): number => {
-    const g = lattice.groundM[cell]!;
-    return Math.max(0, ceilM[fc]! - (Number.isFinite(g) ? g : crM[cell]!)) / clM[fc]!;
-  };
   const launchReachM = (f: number, cell: number, fromBaseM: number, nextFromBaseM: number): number => {
     const fc = f * cells + cell;
     if (!(clM[fc]! > MIN_THERMAL_MPS) || !(fromBaseM > 0)) return 0;
