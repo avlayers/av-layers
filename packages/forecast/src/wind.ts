@@ -1,5 +1,6 @@
+import { SURFACE_WIND_AGL_M } from '@av/soaring/parameters';
 import { STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { WIND_CHUNK_LIMIT, WIND_HEADER_BYTES, WIND_LEVEL_BYTES, WIND_VECTOR_BYTES, windColumnBytes } from '@av/contracts/wind-data';
+import { MAX_WIND_LEVELS, WIND_CHUNK_LIMIT, WIND_HEADER_BYTES, WIND_LEVEL_BYTES, WIND_VECTOR_BYTES, windColumnBytes } from '@av/contracts/wind-data';
 import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
 import type { NormalizedFrame } from './inputs.js';
 import { nearerContributor, type SamplePlan } from './sampler.js';
@@ -8,8 +9,7 @@ export type WindVector = { u: number; v: number };
 type WindLevel = { height: number; wind: WindVector } | null;
 interface WindColumn { surface: WindVector | null; levels: WindLevel[] }
 
-const CHUNK_MAGIC = 0x32444e57, CHUNK_VERSION = 1, MAX_LEVELS = 256;
-const SURFACE_WIND_AGL_M = 10;
+const CHUNK_MAGIC = 0x32444e57, CHUNK_VERSION = 1;
 const VECTOR_STATUS = WIND_VECTOR_BYTES - 1, LEVEL_STATUS = WIND_LEVEL_BYTES - 1;
 
 export function normalizedWindColumn(frame: NormalizedFrame, slot: number): WindColumn {
@@ -45,7 +45,7 @@ export function normalizedWindColumn(frame: NormalizedFrame, slot: number): Wind
 
 export function encodeWindColumns(columns: readonly (WindColumn | null)[], levelCount?: number): Uint8Array {
   const levels = columns.find(column => column !== null)?.levels.length ?? levelCount;
-  if (!columns.length || levels === undefined || levels < 1 || levels > MAX_LEVELS || columns.some(column => column && column.levels.length !== levels)) throw new RangeError('Invalid wind dimensions');
+  if (!columns.length || levels === undefined || levels < 1 || levels > MAX_WIND_LEVELS || columns.some(column => column && column.levels.length !== levels)) throw new RangeError('Invalid wind dimensions');
   const length = WIND_HEADER_BYTES + columns.length * windColumnBytes(levels);
   if (!Number.isSafeInteger(length) || length > WIND_CHUNK_LIMIT) throw new RangeError('Wind chunk exceeds byte budget');
   const bytes = new Uint8Array(length), view = new DataView(bytes.buffer);
@@ -80,7 +80,7 @@ export interface PackedWindChunk { view: DataView; count: number; levels: number
 export function decodePackedWindChunk(bytes: Uint8Array): PackedWindChunk {
   if (!(bytes instanceof Uint8Array) || bytes.byteLength < WIND_HEADER_BYTES || bytes.byteLength > WIND_CHUNK_LIMIT) throw new RangeError('Invalid wind chunk length');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), levels = view.getUint16(6, true), count = view.getUint32(8, true);
-  if (view.getUint32(0, true) !== CHUNK_MAGIC || view.getUint16(4, true) !== CHUNK_VERSION || levels < 1 || levels > MAX_LEVELS || count < 1 || WIND_HEADER_BYTES + count * windColumnBytes(levels) !== bytes.byteLength) throw new RangeError('Invalid wind chunk header');
+  if (view.getUint32(0, true) !== CHUNK_MAGIC || view.getUint16(4, true) !== CHUNK_VERSION || levels < 1 || levels > MAX_WIND_LEVELS || count < 1 || WIND_HEADER_BYTES + count * windColumnBytes(levels) !== bytes.byteLength) throw new RangeError('Invalid wind chunk header');
   let offset = WIND_HEADER_BYTES;
   const validateVector = (): number => {
     const u = view.getFloat32(offset, true), v = view.getFloat32(offset + 4, true), status = view.getUint8(offset + VECTOR_STATUS); offset += WIND_VECTOR_BYTES;

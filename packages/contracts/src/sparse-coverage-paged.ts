@@ -1,13 +1,13 @@
 import * as z from './zod.ts';
 import { encodeBoundedJson, parseBoundedJson, ResourceLimitError } from './json.js';
-import { PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, SAMPLE_BLOCK_MASK_BYTES as MASK_BYTES } from './format.js';
+import { SPARSE_BLOCK_BYTES as PAGED_SPARSE_BLOCK_BYTES, SPARSE_INDEX_BYTES, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, SAMPLE_BLOCK_MASK_BYTES as MASK_BYTES } from './format.js';
 export { PAGED_SPARSE_ROOT_LIMIT } from './format.js';
 import { sha256Hex } from './reader-digest.js';
 import type { SparseCoverage } from './sparse-coverage.js';
 
 /** Stored blocks in one paged directory page. 512 × 72 B is about 37 KiB. */
 export const PAGED_SPARSE_PAGE_BLOCKS = 512;
-export const PAGED_SPARSE_BLOCK_BYTES = 8 + 2 * MASK_BYTES;
+export { PAGED_SPARSE_BLOCK_BYTES };
 const PAGED_ROOT_TOKENS = 262_144;
 const PAGED_ROOT_ENTRIES = 16_384;
 
@@ -114,8 +114,8 @@ export function lookupPagedSparseBlock(bytes: Uint8Array, slot: number): PagedSp
   const origin = lo * PAGED_SPARSE_BLOCK_BYTES;
   return {
     ordinal: lo, blockId: slot, prefixStoredCells: view.getUint32(origin + 4, true),
-    output: bytes.subarray(origin + 8, origin + 8 + MASK_BYTES),
-    halo: bytes.subarray(origin + 8 + MASK_BYTES, origin + PAGED_SPARSE_BLOCK_BYTES)
+    output: bytes.subarray(origin + SPARSE_INDEX_BYTES, origin + SPARSE_INDEX_BYTES + MASK_BYTES),
+    halo: bytes.subarray(origin + SPARSE_INDEX_BYTES + MASK_BYTES, origin + PAGED_SPARSE_BLOCK_BYTES)
   };
 }
 
@@ -137,8 +137,8 @@ export async function encodePagedSparseCoverage(coverage: SparseCoverage, grid: 
       const origin = i * PAGED_SPARSE_BLOCK_BYTES;
       view.setUint32(origin, blockId, true);
       view.setUint32(origin + 4, prefix, true);
-      bytes.set(coverage.output.subarray(block * MASK_BYTES, (block + 1) * MASK_BYTES), origin + 8);
-      bytes.set(coverage.halo.subarray(block * MASK_BYTES, (block + 1) * MASK_BYTES), origin + 8 + MASK_BYTES);
+      bytes.set(coverage.output.subarray(block * MASK_BYTES, (block + 1) * MASK_BYTES), origin + SPARSE_INDEX_BYTES);
+      bytes.set(coverage.halo.subarray(block * MASK_BYTES, (block + 1) * MASK_BYTES), origin + SPARSE_INDEX_BYTES + MASK_BYTES);
       prefix += cells;
       if (prefix > 0xffffffff) throw new Error('Paged sparse cell count exceeds uint32');
     }

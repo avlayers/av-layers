@@ -1,4 +1,9 @@
 /** Response schemas and descriptions for the OpenAPI generator. The Worker serves the generated document. */
+import { ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES } from '@av/contracts/route-pack';
+import { LAUNCH_ZOOM } from '@av/contracts/launch-file';
+import { XC_DETAIL_ZOOM } from '@av/contracts/xc-file';
+import { HISTORY_FIRST_MONTH, HISTORY_LIST_DAYS } from '@av/contracts/history';
+import { XC_POLARS } from '@av/contracts/layers';
 import * as z from '@av/contracts/zod';
 import { catalogSchema, clientLatestSchema, healthSchema, frameProvenanceSchema, manifestV5Schema, modelPointerSchema, multiPointSampleResponseSchema, paletteSchema,
   profileResponseSchema, provenanceSchema, sampleResponseV5Schema } from '@av/contracts';
@@ -37,16 +42,16 @@ export const RESPONSES = {
   dataChunk: responses(ok(binary, 'Verified numeric wind, fine, overview, lift or scalar field chunk (single tile or start-end span)', 'application/octet-stream'), numeric),
   series: responses(ok(windSeriesLayoutSchema.clone().register(z.globalRegistry, { id: 'NumericSeriesLayout' })), point, false),
   seriesPack: responses(ok(binary, 'The named chunk runs (`kind:window:first-last`, comma separated), each chunk as its bytes for every frame of its window, verified and joined as asked. `order=plane` returns each planar chunk with one plane across the window', 'application/octet-stream'), point),
-  launches: responses(ok(binary, 'Every named launch of a z8 tile inside the model, with its forecast for each frame; layout in `@av/contracts/launch-file`. 404 `launches-not-ready` until the run has its launch file, `no-launches` where the tile has none inside the model', 'application/octet-stream'), point),
-  xc: responses(ok(binary, 'Precomputed 4-polar XC distance tile (`0/0/0` domain overview or `5/{x}/{y}` detail tile) across all daylight frames; layout in `@av/contracts/xc-file`. 404 `xc-not-ready` until the run has its XC file, `no-xc` outside covered tiles', 'application/octet-stream'), point),
+  launches: responses(ok(binary, `Every named launch of a z${LAUNCH_ZOOM} tile inside the model, with its forecast for each frame; layout in \`@av/contracts/launch-file\`. 404 \`launches-not-ready\` until the run has its launch file, \`no-launches\` where the tile has none inside the model`, 'application/octet-stream'), point),
+  xc: responses(ok(binary, `Precomputed ${XC_POLARS.length}-polar XC distance tile (\`0/0/0\` domain overview or \`${XC_DETAIL_ZOOM}/{x}/{y}\` detail tile) across all daylight frames; layout in \`@av/contracts/xc-file\`. 404 \`xc-not-ready\` until the run has its XC file, \`no-xc\` outside covered tiles`, 'application/octet-stream'), point),
   historyRuns: responses(ok(z.object({ model: z.string(), from: z.string(), first: z.optional(z.string()), complete: z.boolean(),
-    runs: z.array(z.object({ buildId: z.string(), created: z.string() })) }), 'The model\'s kept runs, oldest first, created in the UTC `month` (YYYY-MM, from 2026-12 to next month), or without it in the 30 UTC days ending today: each production run\'s launch file and manifest outlive the build, without end, and with a month `first` is when the oldest kept run was made. `complete` is false when the list stopped short of the window\'s end. Cached to the end of the UTC hour'), point),
+    runs: z.array(z.object({ buildId: z.string(), created: z.string() })) }), `The model's kept runs, oldest first, created in the UTC \`month\` (YYYY-MM, from ${HISTORY_FIRST_MONTH} to next month), or without it in the ${HISTORY_LIST_DAYS} UTC days ending today: each production run's launch file and manifest outlive the build, without end, and with a month \`first\` is when the oldest kept run was made. \`complete\` is false when the list stopped short of the window's end. Cached to the end of the UTC hour`), point),
   historyRun: responses(ok(manifest, 'A kept run\'s build manifest. 404 `not-kept` when the run is not kept or was withdrawn'), point),
-  historyLaunches: responses(ok(binary, 'A z8 tile of a kept run\'s launch file, as `…/launches/8/{x}/{y}` serves a live one. 404 `not-kept` when the run is not kept or was withdrawn', 'application/octet-stream'), point),
+  historyLaunches: responses(ok(binary, `A z${LAUNCH_ZOOM} tile of a kept run's launch file, as \`…/launches/${LAUNCH_ZOOM}/{x}/{y}\` serves a live one. 404 \`not-kept\` when the run is not kept or was withdrawn`, 'application/octet-stream'), point),
   sample: responses(ok(sampleResponseV5Schema), point),
   samples: responses(ok(multiPointSampleResponseSchema), point),
-  routePack: responses(ok(binary, 'Route layers for one 16 × 16 block of route grid cells over one local day of frames; layout in `@av/contracts/route-pack`', 'application/octet-stream'), point),
-  routePacks: responses(ok(binary, 'The route packs of up to 8 blocks (`x,y;x,y`) for one local day, each as a `u32` little-endian length and its bytes, in the order asked; 512 KiB of values at most; layout in `@av/contracts/route-pack`', 'application/octet-stream'), point),
+  routePack: responses(ok(binary, `Route layers for one ${ROUTE_PACK_SIDE} × ${ROUTE_PACK_SIDE} block of route grid cells over one local day of frames; layout in \`@av/contracts/route-pack\``, 'application/octet-stream'), point),
+  routePacks: responses(ok(binary, `The route packs of up to ${ROUTE_PACKS_MAX} blocks (\`x,y;x,y\`) for one local day, each as a \`u32\` little-endian length and its bytes, in the order asked; ${ROUTE_PACKS_MAX_BYTES / 1024} KiB of values at most; layout in \`@av/contracts/route-pack\``, 'application/octet-stream'), point),
   routeEstimate: responses(ok(routeEstimateResponseSchema.clone().register(z.globalRegistry, { id: 'RouteEstimateResponse' }), 'Estimated achievable XC distances and suggested multi-mode task turnpoints'), numeric),
   profile: responses(ok(profileResponseSchema), numeric),
   transect: responses(ok(transectResponseSchema), numeric),

@@ -1,9 +1,7 @@
-import { SAMPLE_BLOCK_SIZE, SAMPLE_BLOCK_MASK_BYTES as MASK_BYTES } from './format.js';
+import { SPARSE_HEADER_BYTES as HEADER_BYTES, SPARSE_BLOCK_BYTES as BLOCK_BYTES, SPARSE_INDEX_BYTES, MAX_SPARSE_COVERAGE_BYTES as MAX_BYTES, SAMPLE_BLOCK_SIZE, SAMPLE_BLOCK_MASK_BYTES as MASK_BYTES } from './format.js';
 
 const BLOCK_SIZE = SAMPLE_BLOCK_SIZE;
-const HEADER_BYTES = 60;
-const BLOCK_BYTES = 8 + 2 * MASK_BYTES;
-const MAX_BYTES = 256 * 1024 * 1024;
+const GRID_HASH_OFFSET = 28;
 const MAGIC = 0x31564353;
 
 export interface SparseCoverage {
@@ -151,13 +149,13 @@ export function encodeSparseCoverage(coverage: SparseCoverage): Uint8Array {
   view.setUint32(16, wrapLongitude ? 1 : 0, true);
   view.setUint32(20, count, true);
   view.setUint32(24, offsets[count], true);
-  for (let i = 0; i < 32; i++) bytes[28 + i] = Number.parseInt(gridHash.slice(i * 2, i * 2 + 2), 16);
+  for (let i = 0; i < HEADER_BYTES - GRID_HASH_OFFSET; i++) bytes[GRID_HASH_OFFSET + i] = Number.parseInt(gridHash.slice(i * 2, i * 2 + 2), 16);
   for (let i = 0; i < count; i++) {
-    view.setUint32(HEADER_BYTES + i * 8, blockIds[i], true);
-    view.setUint32(HEADER_BYTES + i * 8 + 4, offsets[i], true);
+    view.setUint32(HEADER_BYTES + i * SPARSE_INDEX_BYTES, blockIds[i], true);
+    view.setUint32(HEADER_BYTES + i * SPARSE_INDEX_BYTES + 4, offsets[i], true);
   }
-  bytes.set(output, HEADER_BYTES + count * 8);
-  bytes.set(halo, HEADER_BYTES + count * 8 + output.length);
+  bytes.set(output, HEADER_BYTES + count * SPARSE_INDEX_BYTES);
+  bytes.set(halo, HEADER_BYTES + count * SPARSE_INDEX_BYTES + output.length);
   return bytes;
 }
 
@@ -169,15 +167,15 @@ export function decodeSparseCoverage(bytes: Uint8Array, expectedGridHash?: strin
   const count = view.getUint32(20, true), active = view.getUint32(24, true);
   const { blocks } = dimensions(width, height);
   if (flags > 1 || count > blocks || HEADER_BYTES + count * BLOCK_BYTES !== bytes.length) throw new Error('Invalid sparse coverage directory length');
-  const gridHash = Array.from(bytes.subarray(28, 60), value => value.toString(16).padStart(2, '0')).join('');
+  const gridHash = Array.from(bytes.subarray(GRID_HASH_OFFSET, HEADER_BYTES), value => value.toString(16).padStart(2, '0')).join('');
   if (expectedGridHash !== undefined && gridHash !== expectedGridHash) throw new Error('Sparse coverage grid identity mismatch');
   const blockIds = new Uint32Array(count), offsets = new Uint32Array(count + 1);
   for (let i = 0; i < count; i++) {
-    blockIds[i] = view.getUint32(HEADER_BYTES + i * 8, true);
-    offsets[i] = view.getUint32(HEADER_BYTES + i * 8 + 4, true);
+    blockIds[i] = view.getUint32(HEADER_BYTES + i * SPARSE_INDEX_BYTES, true);
+    offsets[i] = view.getUint32(HEADER_BYTES + i * SPARSE_INDEX_BYTES + 4, true);
   }
   offsets[count] = active;
-  const start = HEADER_BYTES + count * 8;
+  const start = HEADER_BYTES + count * SPARSE_INDEX_BYTES;
   return createSparseCoverage({ width, height, wrapLongitude: flags === 1, gridHash, blockIds, offsets,
     output: bytes.slice(start, start + count * MASK_BYTES), halo: bytes.slice(start + count * MASK_BYTES) });
 }

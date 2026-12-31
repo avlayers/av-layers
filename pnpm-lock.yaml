@@ -245,6 +245,9 @@ importers:
       '@av/forecast':
         specifier: workspace:*
         version: link:../../packages/forecast
+      '@av/thermodynamics':
+        specifier: workspace:*
+        version: link:../../packages/thermodynamics
       '@aws-sdk/checksums':
         specifier: 3.1002.0
         version: 3.1002.0

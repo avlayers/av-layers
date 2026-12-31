@@ -1,6 +1,13 @@
 import { HOUR_MS } from './time.js';
 /** Shared storage and wire-format limits consumed by producers and readers. */
 export const CELL_BYTES = 5;
+/** Wind overview heights in metres AGL and MSL. */
+export const WIND_HEIGHTS = [20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000] as const;
+export const WIND_MSL_HEIGHTS = [100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4500, 5500] as const;
+/** Height above the model's ground of the wind aloft stored in a launch file, m. */
+export const LAUNCH_FILE_WIND_AGL_M = 750;
+/** Storm levels in the precipitation field and launch forecasts. */
+export const PRECIP_DRY_LIGHTNING = 1, PRECIP_STORM = 2, PRECIP_LIGHTNING = 3;
 export const PROFILE_PACK_FORMAT = 'native-column-profile-v1';
 export const PROFILE_HEADER_BYTES = 8;
 export const PROFILE_LEVEL_BYTES = 14;
@@ -12,6 +19,12 @@ export const PROFILE_OMEGA_UNITS_PER_PA_S = 10;
 export const MAX_PACK_CHANNELS = 8192;
 export const SAMPLE_BLOCK_SIZE = 16;
 export const SAMPLE_BLOCK_MASK_BYTES = SAMPLE_BLOCK_SIZE ** 2 / 8;
+/** Sparse coverage header followed by a block id and prefix per pair of output and halo masks. */
+export const SPARSE_HEADER_BYTES = 60, SPARSE_INDEX_BYTES = 2 * Uint32Array.BYTES_PER_ELEMENT;
+export const SPARSE_BLOCK_BYTES = SPARSE_INDEX_BYTES + 2 * SAMPLE_BLOCK_MASK_BYTES;
+export const MAX_SPARSE_COVERAGE_BYTES = 256 * 1024 * 1024;
+/** One extra row and column for interpolation over a block edge. */
+export const SAMPLE_BLOCK_CELLS_WITH_HALO = (SAMPLE_BLOCK_SIZE + 1) ** 2;
 export const MAX_SAMPLE_VALUES = 256;
 export const MAX_FORECAST_SHARDS = 256;
 export const MAX_SAMPLE_RANGE_BYTES = 256 * 1024;
