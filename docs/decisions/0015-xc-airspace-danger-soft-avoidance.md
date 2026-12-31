@@ -24,7 +24,7 @@ OpenAIP tiles encode five area kinds (`ctl`, `nogo`, `notice`, `radio`, `danger`
 - Clear corridors win over equal-distance `danger`-crossing corridors; sites surrounded by `danger` airspace still return suggestions carrying a visible `Danger` badge.
 - Straight legs cannot graze `nogo` corners between sample points. Default searches also enforce un-carved `ctl` corners.
 - `dangerAirspace` is strictly optional on the `/route-estimate` JSON schema for backwards-compatible wire rollout, and `AIRSPACE_RULE_VERSION` bumps to invalidate prior cached estimates.
-- `@av/xc` keeps its own tile reader; the client and `@av/feed` use `@mapbox/vector-tile`. On a generated tile of 700 areas (175 kB) the library takes 2.4 ms against 0.8 ms and adds 23 kB to the API Worker. Of 627 truncated copies of a small tile it accepts 11, and the reader of `@av/xc` none.
+- `@av/xc` keeps its own tile reader; the client and `@av/feed` use `@mapbox/vector-tile`. The library would add 23 kB to the API Worker, more than its cap leaves, to save under 1 ms on the 8 to 16 tiles of a route estimate. On the 50 densest tiles of `airspace-2026-12-31-29`, with the same rules and index, it takes 0.40 ms of CPU a tile against 0.44 ms. Of 1,731 truncated tiles it accepts 7, and the reader of `@av/xc` 1.
 - Each leg is traced once per search, as far as any flight along it gets, against the existing 16×16 CSR spatial bins and the bounding boxes of polygons and their edges. Its sub-steps read the stretches found. At the top of the lift a sub-step repeats the last one until an edge of airspace, the next hour, the end of the day or the goal.
 
 ## Revisit when
