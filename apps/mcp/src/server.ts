@@ -140,9 +140,11 @@ export function createServer(deps: ToolDeps): McpServer {
     }
   };
 
-  const planning = (signal: AbortSignal, pinnedRun: boolean, work: (api: LaunchClient, options: Options) => Promise<object>, units?: number) => {
-    const options = { appOrigin: deps.appOrigin, now: deps.now, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]) };
-    return run(api => slot(options.signal, () => work(api, options), true), pinnedRun, units);
+  // Route and lined-reach calls may hold up to MAX_PACK_BYTES (16 MiB) of packs, so two leases cap them at two per isolate.
+  const PLANNING_MS = 20_000, ROUTE_LEASES = 2;
+  const planning = (signal: AbortSignal, pinnedRun: boolean, work: (api: LaunchClient, options: Options) => Promise<object>, units?: number, leases = 1) => {
+    const options = { appOrigin: deps.appOrigin, now: deps.now, signal: AbortSignal.any([signal, AbortSignal.timeout(PLANNING_MS)]) };
+    return run(api => slot(options.signal, () => work(api, options), { leases, waitMs: PLANNING_MS }), pinnedRun, units);
   };
 
   server.registerTool('catalog', {
@@ -302,7 +304,7 @@ export function createServer(deps: ToolDeps): McpServer {
       .refine(paired, 'Give speed_kmh and speed_basis together')
       .refine(a => !(a.speed_kmh || a.headings) || !!(a.start && a.speed_kmh && a.shape !== 'triangle'), 'A line needs start, open shape and pace'),
     outputSchema: output, annotations: READ_ONLY
-  }, (args, ctx) => planning(ctx.mcpReq.signal, !!args.run, (api, options) => reach(api, args, options), args.speed_kmh ? ROUTE_UNITS : undefined));
+  }, (args, ctx) => planning(ctx.mcpReq.signal, !!args.run, (api, options) => reach(api, args, options), args.speed_kmh ? ROUTE_UNITS : undefined, args.speed_kmh ? ROUTE_LEASES : 1));
 
   server.registerTool('suggest', {
     title: 'Find XC tasks from a launch',
@@ -331,6 +333,6 @@ export function createServer(deps: ToolDeps): McpServer {
       .refine(paired, 'Give speed_kmh and speed_basis together')
       .refine(a => !a.fixed_hour || !(a.speed_kmh || a.pickup || a.land_by), 'Use a timed route for pace, pickup or deadline'),
     outputSchema: output, annotations: READ_ONLY
-  }, (args, ctx) => planning(ctx.mcpReq.signal, !!(args.run || args.url), (api, options) => task(api, args, { ...options, airspaceTag: deps.airspaceTag }), ROUTE_UNITS));
+  }, (args, ctx) => planning(ctx.mcpReq.signal, !!(args.run || args.url), (api, options) => task(api, args, { ...options, airspaceTag: deps.airspaceTag }), ROUTE_UNITS, ROUTE_LEASES));
   return server;
 }

@@ -6,7 +6,7 @@ import { encodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, W
 import { transposeSeriesWindow } from '@av/contracts/wind-series';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { NORTHERN_LAMBERT } from '~tests/lambert-fixtures';
-import { AreaBusyError, areaForecast, circleBox } from '../src/area.ts';
+import { AreaBusyError, areaForecast, circleBox, slot } from '../src/area.ts';
 import { framePackSpans, readFields } from '../src/fields.ts';
 import { LaunchClient, type Meter } from '../src/upstream.ts';
 
@@ -706,4 +706,45 @@ it('reports missing lift fields and unread daylight without substituting a zero'
   delete pinned.manifest.mapData;
   const absent = await areaForecast(api(pinned, {}).client, req, options());
   expect(absent).toMatchObject({ kind: 'ok', lift: { available: false, reason: 'no_map_data' } });
+});
+
+it('prevents a stream of single-lease calls from starving a waiting two-lease call and honours longer waits', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  const releases: Array<() => void> = [];
+  const hold = () => new Promise<void>(resolve => { releases.push(resolve); });
+  const order: string[] = [];
+
+  // Hold 3 single-lease slots.
+  const active = Array.from({ length: 3 }, () => slot(signal, hold));
+  // Queue a 2-lease caller with a 20 s wait (cannot fit in 1 free lease).
+  const route = slot(signal, async () => { order.push('route'); }, { leases: 2, waitMs: 20_000 });
+  // First 1-lease caller may backfill the idle 4th lease once; the next must queue behind `route`.
+  const backfill = slot(signal, async () => { order.push('backfill'); await hold(); });
+  const queued = slot(signal, async () => { order.push('queued'); });
+
+  // Advance past AREA_WAIT_MS (2 s) while 3 slots remain held: `queued` times out at 2 s, `route` stays waiting.
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(order).toEqual(['backfill']);
+  // Free the backfill slot and one of the first 3 so 2 leases are free: `route` starts ahead of `queued`.
+  releases[3]!();
+  releases[0]!();
+  await vi.advanceTimersByTimeAsync(50);
+  expect(order).toEqual(['backfill', 'route', 'queued']);
+  for (const free of releases.slice(1, 3)) free();
+  await Promise.all([...active, route, backfill, queued]);
+
+  // A 2-lease caller with a 20 s wait survives past AREA_WAIT_MS (2 s) while all 4 leases are held.
+  const fullReleases: Array<() => void> = [];
+  const full = Array.from({ length: 4 }, () => slot(signal, () => new Promise<void>(resolve => { fullReleases.push(resolve); })));
+  let started = false;
+  const patient = slot(signal, async () => { started = true; }, { leases: 2, waitMs: 20_000 });
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(started).toBe(false);
+  fullReleases[0]!();
+  fullReleases[1]!();
+  await vi.advanceTimersByTimeAsync(50);
+  expect(started).toBe(true);
+  fullReleases[2]!();
+  fullReleases[3]!();
+  await Promise.all([...full, patient]);
 });

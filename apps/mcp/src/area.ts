@@ -32,7 +32,7 @@ interface AreaRequest extends Place {
 const AREA_REQUESTS = 40, AREA_MS = 20_000;
 /** Padded box sides, in cells: rain and lift at the finest level that fits 60 (≤ 2×2 tiles), Convergence lines on native cells within 120 (≤ 3×3). */
 const AREA_CELLS = 60, LINE_CELLS = 120;
-/** Calls working at once per isolate, each holding up to about 4 MB; the next polls up to this long for a self-expiring lease. */
+/** Calls working at once per isolate, each holding up to about 4 MB; area calls wait up to `AREA_WAIT_MS` for a self-expiring lease. */
 const AREA_CALLS = 4, AREA_WAIT_MS = 2_000, AREA_LEASE_MS = AREA_MS + 1_000, AREA_POLL_MS = 25;
 // #1574. A negative line result requires coverage of half the circle. Flag partial reads separately.
 const LINE_COVERAGE = { minimum: 0.5, partialBelow: 0.8 } as const;
@@ -49,11 +49,14 @@ const SCORED = new Set(['gfs', 'rrfs']);
 
 export class AreaBusyError extends Error { constructor() { super('Too many map reads at once. Try again in a few seconds'); } }
 
-// Self-expiring per-request leases ensure cancelled Worker IoContexts release capacity even when `finally` skips.
+// Self-expiring per-request leases and waiters ensure cancelled Worker IoContexts release capacity even when `finally` skips.
 const leases = new Map<symbol, number>();
+interface Waiter { readonly expiresAt: number; readonly need: number; bypassed: boolean }
+const waiters = new Map<symbol, Waiter>();
 
-function pruneLeases(nowMs: number): void {
+function pruneSlots(nowMs: number): void {
   for (const [token, expiresAt] of leases) if (expiresAt <= nowMs) leases.delete(token);
+  for (const [token, waiter] of waiters) if (waiter.expiresAt <= nowMs) waiters.delete(token);
 }
 
 function pollWait(signal: AbortSignal, ms: number): Promise<void> {
@@ -65,23 +68,52 @@ function pollWait(signal: AbortSignal, ms: number): Promise<void> {
   });
 }
 
-/** Holds one of `AREA_CALLS` self-expiring leases for `work`, polling up to `AREA_WAIT_MS` (or until `signal` aborts) for one. */
-export async function slot<T>(signal: AbortSignal, work: () => Promise<T>, exclusive = false): Promise<T> {
+interface SlotOptions {
+  /** Leases to hold, from 1 to `AREA_CALLS` (default 1). */
+  readonly leases?: number;
+  /** How long to wait in FIFO order for capacity (default `AREA_WAIT_MS`). */
+  readonly waitMs?: number;
+}
+
+/** Holds `leases` of `AREA_CALLS` self-expiring leases for `work`, waiting in FIFO order up to `waitMs` (or until `signal` aborts). */
+export async function slot<T>(signal: AbortSignal, work: () => Promise<T>, { leases: need = 1, waitMs = AREA_WAIT_MS }: SlotOptions = {}): Promise<T> {
   signal.throwIfAborted();
-  const startMs = Date.now(), deadline = startMs + AREA_WAIT_MS;
+  const startMs = Date.now(), deadline = startMs + waitMs;
   let nowMs = startMs, waited = 0;
-  pruneLeases(nowMs);
-  while (leases.size >= (exclusive ? 1 : AREA_CALLS)) {
-    const remaining = Math.min(deadline - nowMs, AREA_WAIT_MS - waited);
-    if (remaining <= 0) throw new AreaBusyError();
-    const step = Math.min(AREA_POLL_MS, remaining);
-    await pollWait(signal, step);
-    signal.throwIfAborted();
-    waited += step;
-    nowMs = Math.max(Date.now(), startMs + waited);
-    pruneLeases(nowMs);
+  const ticket = Symbol(), entry: Waiter = { expiresAt: deadline, need, bypassed: false };
+  const leave = () => { waiters.delete(ticket); };
+  const tryAcquire = (): boolean => {
+    if (leases.size + need > AREA_CALLS) return false;
+    const head = waiters.values().next().value;
+    if (!head || head === entry) return true;
+    // Allow at most one smaller caller to use an idle lease while a larger waiter cannot yet fit, preventing starvation.
+    if (!head.bypassed && leases.size + head.need > AREA_CALLS) {
+      head.bypassed = true;
+      return true;
+    }
+    return false;
+  };
+  pruneSlots(nowMs);
+  if (!tryAcquire()) {
+    waiters.set(ticket, entry);
+    signal.addEventListener('abort', leave, { once: true });
+    try {
+      while (!tryAcquire()) {
+        const remaining = Math.min(deadline - nowMs, waitMs - waited);
+        if (remaining <= 0) throw new AreaBusyError();
+        const step = Math.min(AREA_POLL_MS, remaining);
+        await pollWait(signal, step);
+        signal.throwIfAborted();
+        waited += step;
+        nowMs = Math.max(Date.now(), startMs + waited);
+        pruneSlots(nowMs);
+      }
+    } finally {
+      signal.removeEventListener('abort', leave);
+      leave();
+    }
   }
-  const tokens = Array.from({ length: exclusive ? AREA_CALLS : 1 }, () => Symbol());
+  const tokens = Array.from({ length: need }, () => Symbol());
   for (const token of tokens) leases.set(token, nowMs + AREA_LEASE_MS);
   const release = () => { for (const token of tokens) leases.delete(token); };
   signal.addEventListener('abort', release, { once: true });

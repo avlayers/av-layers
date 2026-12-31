@@ -48,7 +48,7 @@ function clearLine() {
   vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_build, samples) => samples.map(() => clear));
   vi.spyOn(RouteForecast.prototype, 'readIfLoaded').mockReturnValue({ hit: true, value: clear });
 }
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 it.each([false, true])('keeps optimizer warnings with each proposal in tool text and structured results (include controlled %s)', async include_controlled => {
   const open = estimate.routes[0]!, triangle = [...points, { lat: 46.5, lon: 8.3 }, origin];
@@ -305,4 +305,117 @@ it('maps unflyableDetail to snake_case fields on no_task and rejects populated r
     summary: { ...estimate.summary, unflyableDetail: { cause: 'storm' as const, scope: 'start' as const } }
   };
   await expect(suggest(client(() => Response.json(contradictory)), { ...origin, model, start }, options)).rejects.toThrow();
+});
+
+async function callTool(handler: ReturnType<typeof createMcpHandler>, name: string, args: Record<string, unknown>) {
+  const response = await handler.fetch(new Request('https://mcp.test/mcp', { method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }));
+  const body = await response.text();
+  return (JSON.parse(/^data: (.*)$/m.exec(body)?.[1] ?? body) as { result: { isError?: boolean; structuredContent?: Record<string, unknown>; content: Array<{ text: string }> } }).result;
+}
+
+it('starts three suggest calls, one route and one area call together and gets five answers', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  const mapped = fixtureBuild({ model: 'gfs' });
+  mapped.manifest.mapData = fixtureManifestV5().mapData;
+  const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+  const api = new LaunchClient({ baseUrl: 'https://api.test', now: options.now, fetchImpl: async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/latest')) return Response.json(fixtureLatest(mapped.manifest));
+    if (url.pathname.endsWith('/route-estimate')) { await delay(2_200); return Response.json({ ...estimate, buildId: mapped.manifest.buildId }); }
+    if (url.pathname.endsWith('/data-layout')) { await delay(150); return Response.json({ title: 'not-found' }, { status: 404 }); }
+    return Response.json({ title: 'not-found' }, { status: 404 });
+  } });
+  const clear = { ...routeSampleValues({ layers: {} }), covered: true, hazard: null, liftMslM: 2500, climbMps: 2, windFromDeg: 0, windMps: 0 };
+  vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_build, samples) => { await delay(150); return samples.map(() => clear); });
+  vi.spyOn(RouteForecast.prototype, 'readIfLoaded').mockReturnValue({ hit: true, value: clear });
+  const handler = createMcpHandler(() => createServer({ ...options, gate: async work => ({ value: await work(api) }) }));
+
+  const pending = Promise.all([
+    callTool(handler, 'suggest', { ...origin, model, start }),
+    callTool(handler, 'suggest', { ...origin, model, start }),
+    callTool(handler, 'suggest', { ...origin, model, start }),
+    callTool(handler, 'route', { model, points, start, speed_kmh: 25, speed_basis: 'ground' }),
+    callTool(handler, 'area', { ...origin, model, date: '2026-10-30', radius_km: 10, parts: ['rain'] })
+  ]);
+  await vi.advanceTimersByTimeAsync(5_000);
+  const results = await pending;
+  for (const res of results) expect(res.isError).toBeFalsy();
+  expect(results.map(r => r.structuredContent?.kind)).toEqual(['proposals', 'proposals', 'proposals', 'route', 'ok']);
+});
+
+it('keeps two overlapping area calls running while a route still starts', async () => {
+  const mapped = fixtureBuild({ model: 'gfs' });
+  mapped.manifest.mapData = fixtureManifestV5().mapData;
+  let startedAreas = 0, releaseAreas = () => {}, notifyAreaStarted = () => {};
+  const twoAreasActive = new Promise<void>(resolve => { notifyAreaStarted = resolve; });
+  const holdAreas = new Promise<void>(resolve => { releaseAreas = resolve; });
+  const api = new LaunchClient({ baseUrl: 'https://api.test', now: options.now, fetchImpl: async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/latest')) return Response.json(fixtureLatest(mapped.manifest));
+    if (url.pathname.endsWith('/data-layout')) {
+      if (++startedAreas === 2) notifyAreaStarted();
+      await holdAreas;
+      return Response.json({ title: 'not-found' }, { status: 404 });
+    }
+    return Response.json({ title: 'not-found' }, { status: 404 });
+  } });
+  clearLine();
+  const handler = createMcpHandler(() => createServer({ ...options, gate: async work => ({ value: await work(api) }) }));
+
+  const area1 = callTool(handler, 'area', { ...origin, model, date: '2026-10-30', radius_km: 10, parts: ['rain'] });
+  const area2 = callTool(handler, 'area', { ...origin, model, date: '2026-10-30', radius_km: 10, parts: ['rain'] });
+  try {
+    await twoAreasActive;
+    const routeResult = await callTool(handler, 'route', { model, points, start, speed_kmh: 25, speed_basis: 'ground' });
+    expect(routeResult.isError).toBeFalsy();
+    expect(routeResult.structuredContent?.kind).toBe('route');
+  } finally {
+    releaseAreas();
+  }
+  const [res1, res2] = await Promise.all([area1, area2]);
+  expect(res1.isError).toBeFalsy();
+  expect(res2.isError).toBeFalsy();
+  expect([res1.structuredContent?.kind, res2.structuredContent?.kind]).toEqual(['ok', 'ok']);
+});
+
+it('gives reach without a line one lease and reach with a line two leases', async () => {
+  let startedSuggests = 0, notifyThree = () => {}, releaseSuggests = () => {};
+  const threeSuggestsActive = new Promise<void>(resolve => { notifyThree = resolve; });
+  const holdSuggests = new Promise<void>(resolve => { releaseSuggests = resolve; });
+  const api = new LaunchClient({ baseUrl: 'https://api.test', now: options.now, fetchImpl: async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/latest')) return Response.json(fixtureLatest(build.manifest));
+    if (url.pathname.endsWith('/route-estimate')) {
+      if (++startedSuggests === 3) notifyThree();
+      await holdSuggests;
+      return Response.json(estimate);
+    }
+    return Response.json({ title: 'xc-not-ready' }, { status: 404 });
+  } });
+  clearLine();
+  const handler = createMcpHandler(() => createServer({ ...options, gate: async work => ({ value: await work(api) }) }));
+
+  const suggests = Array.from({ length: 3 }, () => callTool(handler, 'suggest', { ...origin, model, start }));
+  let linedDone = false;
+  let lined: Promise<Awaited<ReturnType<typeof callTool>>>;
+  try {
+    await threeSuggestsActive;
+    // 3 leases held: reach without a line (1 lease) starts and finishes immediately.
+    const mapOnly = await callTool(handler, 'reach', { ...origin, model, start });
+    expect(mapOnly.isError).toBeFalsy();
+    expect(mapOnly.structuredContent?.kind).toBe('reach');
+    // Reach with a line (2 leases) waits while 3 leases are held.
+    lined = callTool(handler, 'reach', { ...origin, model, start, speed_kmh: 25, speed_basis: 'ground' })
+      .then(res => { linedDone = true; return res; });
+    await new Promise(resolve => setTimeout(resolve, 40));
+    expect(linedDone).toBe(false);
+  } finally {
+    releaseSuggests();
+  }
+  const [linedResult, ...suggestResults] = await Promise.all([lined!, ...suggests]);
+  expect(linedResult.isError).toBeFalsy();
+  expect(linedResult.structuredContent?.kind).toBe('reach');
+  for (const res of suggestResults) expect(res.isError).toBeFalsy();
 });
