@@ -1,6 +1,7 @@
 /** Maps V1 (`apps/preview`) Point, Launch & Glide state + nearby sites + airspace into `@av/route3d` `Route3DData`. */
 import {
   formatAltitude,
+  pointCardValues,
   routeSampleValues,
   sampleFrameWindAtMsl,
   type DisplayUnits,
@@ -50,7 +51,8 @@ export function windVectorFrom(mps: number, fromDeg: number | null | undefined):
 export function mapV1Condition(c: ReturnType<typeof condition>): Route3DVerdict {
   if (c === 'good') return 'ok';
   if (c === 'weak' || c === 'low' || c === 'advisory' || c === 'unstable') return 'care';
-  if (c === 'hazard' || c === 'nolift') return 'no';
+  if (c === 'hazard') return 'no';
+  if (c === 'nolift') return 'nolift';
   return 'unknown';
 }
 
@@ -58,11 +60,12 @@ const HALF_HOUR_MS = 1_800_000;
 const dayKey = (ms: number, timeZone: string): string => new Date(ms).toLocaleDateString('en-CA', { timeZone });
 /**
  * The frames of the day of `dayMs` with light at `at`: v2's day hours (`lightHours` in `@av/state`), an hour lit half an
- * hour after it starts or before it ends.
+ * hour after it starts or before it ends. The `selected` hour stays, dark or not.
  */
-function daylightFrames(frames: readonly PointFrame[], dayMs: number, at: GeoPoint, timeZone: string): readonly PointFrame[] {
-  const day = dayKey(dayMs, timeZone);
+function daylightFrames(frames: readonly PointFrame[], selected: PointFrame, at: GeoPoint, timeZone: string): readonly PointFrame[] {
+  const day = dayKey(Date.parse(selected.validTime), timeZone);
   return frames.filter(f => {
+    if (f === selected) return true;
     const ms = Date.parse(f.validTime);
     return dayKey(ms, timeZone) === day && (!isDark(at, ms + HALF_HOUR_MS) || !isDark(at, ms - HALF_HOUR_MS));
   });
@@ -111,6 +114,7 @@ export function v1Theme(online: boolean, basemap: Route3DBasemap, imagery: Route
       ok: resolved(CONDITION_COLOUR.good),
       care: resolved(CONDITION_COLOUR.weak),
       no: resolved(CONDITION_COLOUR.hazard),
+      nolift: resolved(CONDITION_COLOUR.nolift),
       unknown: resolved('var(--av-border)')
     },
     online,
@@ -144,6 +148,9 @@ const fogTopOf = (visibilityM: number | null, precipMmHr: number | null, groundM
     ? groundM
     : null;
 
+/** Notice where the forecast lacks cloud cover. */
+export const NO_CLOUD = 'No cloud data';
+
 export const fraction = (percent: number | null): number | null => (percent === null ? null : percent / 100);
 
 function sampleFromPointFrame(
@@ -156,7 +163,9 @@ function sampleFromPointFrame(
   const v = routeSampleValues(frame, build);
   const read = (id: LayerId): number | null => (frame.layers[id]?.status === 'valid' ? frame.layers[id].value : null);
   const lift = liftOf(v);
-  const wind = windOf(v.windMps, v.windFromDeg);
+  // The card's 10 m wind and gust.
+  const card = pointCardValues(frame, build ?? undefined);
+  const wind = windOf(card.windMps, card.windFromDeg);
   const visibilityM = read('visibility');
   const hasProfile = frame.profile?.status === 'valid' && frame.profile.levels.length > 0;
   const validMs = Date.parse(frame.validTime);
@@ -177,7 +186,7 @@ function sampleFromPointFrame(
     ...lift,
     windU: wind?.[0] ?? null,
     windV: wind?.[1] ?? null,
-    gustMps: read('wind-gust-10m'),
+    gustMps: card.gustMps,
     waveW: 0,
     cloudLow: fraction(v.lowCloudPercent),
     cloudMid: fraction(read('cloud-cover-mid')),
@@ -218,7 +227,7 @@ export function buildV1Point3DData(opts: {
   const allFrames = series?.frames ?? [];
   const anchorMs = opts.validMs ?? (allFrames[0] ? Date.parse(allFrames[0].validTime) : Date.now());
   const selected = allFrames.find(f => f.id === selectedFrameId) ?? allFrames[0];
-  const windowFrames = selected ? daylightFrames(allFrames, Date.parse(selected.validTime), at, timeZone) : [];
+  const windowFrames = selected ? daylightFrames(allFrames, selected, at, timeZone) : [];
 
   const samples: Route3DSample[] = [];
   const hours: PointHourEntry[] = [];
@@ -256,7 +265,8 @@ export function buildV1Point3DData(opts: {
 
   const stride = Math.max(1, Math.ceil(hours.length / 6));
   hours.forEach((h, idx) => {
-    if (idx % stride !== 0) return;
+    // A selected hour after dark is the last, and shows between the strides.
+    if (idx % stride !== 0 && !(h === matchedHour && idx === hours.length - 1)) return;
     anchors.push({
       id: `hr-${h.frameId}`,
       kind: 'turnpoint',
@@ -298,7 +308,7 @@ export function buildV1Point3DData(opts: {
     airspace: opts.airspace,
     landmarks: opts.landmarks,
     anchors,
-    lacks: !opts.isOnline ? 'Offline' : windowFrames.length === 0 ? 'No forecast' : null,
+    lacks: !opts.isOnline ? 'Offline' : windowFrames.length === 0 ? 'No forecast' : (samples[selectedMetres / 100] ?? samples[0]!).cloudLow === null ? NO_CLOUD : null,
     theme: v1Theme(opts.isOnline, opts.basemap, opts.imagery),
     layers: {
       clouds: true,

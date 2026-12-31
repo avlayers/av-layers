@@ -221,6 +221,9 @@
     border-radius: 1.5px;
     background: var(--r3d-no);
   }
+  [data-tone='nolift'] > .r3d-dot {
+    background: var(--r3d-none);
+  }
   [data-tone='unknown'] > .r3d-dot {
     border: 1.5px solid var(--r3d-none);
     background: transparent;

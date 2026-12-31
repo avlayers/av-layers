@@ -32,6 +32,8 @@ export interface SnowglobeRouteState {
   /** Optional full V1 route profile for the shared `@av/route3d` explorer. */
   readonly profile?: RouteProfile | null;
   readonly timeZone?: string;
+  /** What the profile could not read. */
+  readonly failed?: 'forecast' | 'terrain' | null;
 }
 
 /** Whether `search` opens the 3D view (`3d=1`). */

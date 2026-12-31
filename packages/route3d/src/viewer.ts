@@ -151,6 +151,8 @@ function createLocalStbnTexture(): THREE.Data3DTexture {
   return tex;
 }
 
+const isCircling = ({ phase }: Pick<Route3DTelemetry, 'phase'>): boolean => phase === 'dwell' || phase === 'thermal';
+
 function disposeObjectTree(root: THREE.Object3D): void {
   root.traverse(obj => {
     const mesh = obj as THREE.Mesh;
@@ -394,6 +396,8 @@ export function createRoute3DViewer(
   let windArrowsVisual: WindArrowsVisual | null = null;
   let pointColumn: PointColumnVisual | null = null;
   let airspaceGroup: THREE.Group | null = null;
+  /** The terrain's `heightEpoch` the airspace was built on. */
+  let airspaceEpoch = 0;
   let turnpointGroup: THREE.Group | null = null;
   let windSilk: WindSilkSystem | null = null;
   let routeLocalSamples: Array<{ readonly x: number; readonly z: number; readonly sample: Route3DSample }> = [];
@@ -402,6 +406,8 @@ export function createRoute3DViewer(
   let storms: readonly Route3DSample[] = [];
   let rainAnchors: Array<{ metres: number; x: number; z: number; groundY: number; phase: number }> = [];
   let labelAnchors: LabelAnchor[] = [];
+  /** A place's own label, over its top of lift. */
+  let placeLabel: LabelAnchor | null = null;
 
   let originLat = 0;
   let originLon = 0;
@@ -464,8 +470,12 @@ export function createRoute3DViewer(
   /** Wind silk and rain animate until this time, epoch ms of `performance.now()`, then the view rests. */
   let ambientUntil = performance.now() + AMBIENT_MS;
   let lastAmbientNow = 0;
-  const markDirty = (frames = 24) => {
+  /** Draws the next `frames` frames without waking the wind and rain. */
+  const drawAtLeast = (frames: number) => {
     dirtyFrames = Math.max(dirtyFrames, frames);
+  };
+  const markDirty = (frames = 24) => {
+    drawAtLeast(frames);
     ambientUntil = performance.now() + AMBIENT_MS;
   };
   let lastTelemetryKey = '';
@@ -568,6 +578,19 @@ export function createRoute3DViewer(
     }
   };
 
+  /** Draws the airspace over the heights known so far. */
+  const buildAirspace = () => {
+    if (!data) return;
+    if (airspaceGroup) {
+      overlayRoot.remove(airspaceGroup);
+      disposeObjectTree(airspaceGroup);
+    }
+    airspaceEpoch = terrain?.heightEpoch ?? 0;
+    airspaceGroup = buildAirspaceGroup(data.airspace, toLocal, (lat, lon) => terrain?.sampleElevationM(lat, lon) ?? 500, data.theme.airspace);
+    airspaceGroup.visible = data.layers.airspace;
+    overlayRoot.add(airspaceGroup);
+  };
+
   const rebuildSceneForData = (next: Route3DData, geometryChanged: boolean) => {
     const theme = next.theme;
     const tps = next.turnpoints;
@@ -603,8 +626,9 @@ export function createRoute3DViewer(
     }
     // The ground rebuilds only when it moves or its tiles change: a new day, hour or glide keeps every loaded tile.
     const spanM = tps.length === 1 ? 32_000 : next.totalMetres;
-    const groundKey = [originLat.toFixed(4), originLon.toFixed(4), Math.round(spanM / 1000), theme.online, theme.heightTiles, theme.imagery?.url ?? ''].join('|');
-    if (groundKey !== terrainKey || !terrain) {
+    const groundKey = [originLat.toFixed(4), originLon.toFixed(4), Math.round(spanM / 1000), theme.heightTiles].join('|');
+    const isNewImagery = !!theme.imagery && !!terrain?.imageryUrl && theme.imagery.url !== terrain.imageryUrl;
+    if (groundKey !== terrainKey || !terrain || isNewImagery) {
       terrainKey = groundKey;
       terrain?.dispose();
       while (terrainRoot.children.length) terrainRoot.remove(terrainRoot.children[0]!);
@@ -620,12 +644,18 @@ export function createRoute3DViewer(
         maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
         splitPx: isCoarsePointer() ? 512 : 360,
         fallbackElevation: () => data?.theme.fallbackElevationAt ?? null,
-        onTileReady: () => {
+        onChange: isNew => {
+          if (!isNew) {
+            drawAtLeast(2);
+            return;
+          }
           if (!demSyncTimer && !disposed) {
             demSyncTimer = setTimeout(() => {
               demSyncTimer = null;
               demEpoch++;
               for (const a of labelAnchors) if (a.onGround) a.pos.y = (terrain!.sampleElevationM(...a.onGround) + LABEL_AGL_M) * TERRAIN_EXAG;
+              // Airspace limits above ground follow the heights as they load.
+              if (terrain!.heightEpoch !== airspaceEpoch) buildAirspace();
               windSilk?.markDemUpdated();
               markDirty(8);
             }, 320);
@@ -635,6 +665,7 @@ export function createRoute3DViewer(
       });
       terrainRoot.add(terrain.group);
     } else {
+      terrain.setSource(theme.online, theme.imagery ?? null);
       terrain.setTopoMode(theme.basemap === 'topo');
     }
     terrain.setGroundOverlay(next.groundOverlay ?? null);
@@ -716,14 +747,8 @@ export function createRoute3DViewer(
       overlayRoot.add(turnpointGroup);
     }
 
-    airspaceGroup = buildAirspaceGroup(
-      next.airspace,
-      toLocal,
-      (lat, lon) => terrain?.sampleElevationM(lat, lon) ?? 500,
-      theme.airspace
-    );
-    airspaceGroup.visible = next.layers.airspace;
-    overlayRoot.add(airspaceGroup);
+    airspaceGroup = null;
+    buildAirspace();
 
     // World-anchored terrain-following surface wind (speed-colored + sparse terrain speed readouts!)
     windSilk = buildWindSilkSystem(next.format);
@@ -779,7 +804,7 @@ export function createRoute3DViewer(
     const anchors: LabelAnchor[] = [];
     tps.forEach((tp, idx) => {
       const s = interpolateSample(next.samples, isPointMode ? viewState.metres : tp.metres);
-      const topAlt = isPointMode ? Math.max(tp.groundM + LABEL_AGL_M, (s.topM ?? 0) + 100) : Math.max(tp.groundM + 580, s.altM + 200);
+      const topAlt = isPointMode ? tp.groundM + LABEL_AGL_M : Math.max(tp.groundM + 580, s.altM + 200);
       const isStart = idx === 0;
       const isGoal = !isPointMode && idx === tps.length - 1;
       anchors.push({
@@ -790,7 +815,7 @@ export function createRoute3DViewer(
         metres: isPointMode ? null : tp.metres,
         landmark: isPointMode ? { id: tp.id, name: tp.name, sub: tp.distLabel, kind: 'launch', lat: tp.lat, lon: tp.lon, elevM: tp.groundM } : null,
         pos: toLocal(tp.lat, tp.lon, topAlt),
-        onGround: isPointMode && s.topM === null ? [tp.lat, tp.lon] : null,
+        onGround: isPointMode ? [tp.lat, tp.lon] : null,
         priority: 100 - idx,
         el: null,
         shown: false,
@@ -800,6 +825,7 @@ export function createRoute3DViewer(
         lastY: Number.NaN
       });
     });
+    placeLabel = isPointMode && tps.length === 1 ? anchors[0]! : null;
     for (const lm of next.landmarks) {
       anchors.push({
         id: lm.id,
@@ -1039,7 +1065,7 @@ export function createRoute3DViewer(
     const layerCu = clouds.cloudLayers[0];
     const baseM = s.lowBaseM ?? (isRoute ? nearestBaseM(s.metres) : null);
     if (layerCu && baseM !== null) {
-      layerCu.altitude = Math.max(850, baseM * TERRAIN_EXAG + (isRoute ? 140 : 120));
+      layerCu.altitude = baseM * TERRAIN_EXAG;
       layerCu.height = Math.max(850, Math.min(4400, (Math.max(0, (s.topM ?? baseM) - baseM) + 850) * TERRAIN_EXAG + cape * 1.35));
       layerCu.densityScale = Math.max(0.05, 0.09 + (s.cloudLow ?? 0) * 0.11 + (cape >= 800 ? 0.05 : 0));
     }
@@ -1199,6 +1225,7 @@ export function createRoute3DViewer(
       const s = interpolateSample(data.samples, viewState.metres);
       const gnd = terrain ? terrain.sampleElevationM(originLat, originLon) : s.groundM;
       pointColumn?.update(s, gnd);
+      if (placeLabel) placeLabel.pos.y = Math.max(gnd + LABEL_AGL_M, (s.topM ?? 0) + 100) * TERRAIN_EXAG;
 
       if (now - lastTelemetryNow >= 160) {
         lastTelemetryNow = now;
@@ -1214,7 +1241,8 @@ export function createRoute3DViewer(
           groundSpeedMps: 0,
           headingDeg: windFrom ?? 0,
           courseDeg: windFrom ?? 0,
-          varioMps: s.climbMps ?? 0,
+          varioMps: s.climbMps,
+          glideRatio: null,
           windSpeedMps: hasWind ? Math.hypot(s.windU!, s.windV!) : null,
           windFromDeg: windFrom,
           gustMps: s.gustMps ?? null,
@@ -1329,16 +1357,13 @@ export function createRoute3DViewer(
         eyeX = camTarget.x - Math.sin(yawR) * horiz;
         eyeZ = camTarget.z + Math.cos(yawR) * horiz;
         eyeY = Math.min(Math.max(7800, camTarget.y + 4500), camTarget.y + Math.sin(pitchR) * camDistM);
-        // Keep Point/Glide Orbit cleanly VFR below cloudbase so clouds never park directly on the lens!
+        const floorY = terrain ? terrain.sampleElevationM(...localToLatLon(eyeX, eyeZ)) * TERRAIN_EXAG + 150 : -Infinity;
+        // Orbit stays below the cloud base, unless the ground at the camera is already above it.
         if (viewState.cameraMode !== 'free' && s.lowBaseM !== null && ((s.cloudLow ?? 0) >= 0.2 || (s.cloudMid ?? 0) >= 0.35)) {
           const vfrCeilingY = Math.max((gnd + 380) * TERRAIN_EXAG, s.lowBaseM * TERRAIN_EXAG - 160);
-          if (eyeY > vfrCeilingY) eyeY = vfrCeilingY;
+          if (vfrCeilingY > floorY) eyeY = Math.min(eyeY, vfrCeilingY);
         }
-        if (terrain) {
-          const [eLat, eLon] = localToLatLon(eyeX, eyeZ);
-          const floorY = terrain.sampleElevationM(eLat, eLon) * TERRAIN_EXAG + 150;
-          if (eyeY < floorY) eyeY = floorY;
-        }
+        eyeY = Math.max(eyeY, floorY);
       }
       camera.position.set(eyeX, eyeY, eyeZ);
       camera.lookAt(lookTarget);
@@ -1390,16 +1415,18 @@ export function createRoute3DViewer(
       if (now - lastTelemetryNow >= 120) {
         lastTelemetryNow = now;
         const hasWind = pt.windU !== null && pt.windV !== null;
+        const groundSpeedMps = pt.sample.speedMps ?? pt.groundSpeedKmh / KPH_PER_MPS;
         tell({
           timeMs: clockAt(pt.metres, pt.timeMs),
           metres: pt.metres,
           altM: safeAltM,
           groundM: terrainAtGlider,
           aglM: Math.max(0, safeAltM - terrainAtGlider),
-          groundSpeedMps: pt.groundSpeedKmh / KPH_PER_MPS,
+          groundSpeedMps,
           headingDeg: pt.headingDeg,
           courseDeg: pt.courseDeg,
-          varioMps: pt.varioMps,
+          varioMps: data.way ? pt.varioMps : pt.sample.climbMps,
+          glideRatio: isCircling(pt) || !data.sinkMps ? null : groundSpeedMps / data.sinkMps,
           windSpeedMps: hasWind ? Math.hypot(pt.windU!, pt.windV!) : null,
           windFromDeg: hasWind ? windFromDeg(pt.windU!, pt.windV!) : null,
           phase: pt.phase,
@@ -1610,7 +1637,8 @@ export function createRoute3DViewer(
                 bestS = entry.sample;
               }
             }
-            return sampleWindAtAltitude(bestS, localGndM + Math.min(aglM, 40));
+            // A station's wind says nothing about a valley far below it.
+            return localGndM < bestS.groundM - VALLEY_BELOW_M ? null : sampleWindAtAltitude(bestS, localGndM + Math.min(aglM, 40));
           }
         );
       }
@@ -1684,6 +1712,7 @@ export function createRoute3DViewer(
         const fl = lightningIntensity * (0.72 + 0.28 * Math.sin(animTimeS * 95));
         lightningMat.color.setRGB(Math.min(1, 0.85 * fl + 0.15), Math.min(1, 0.94 * fl + 0.06), 1.0);
         lightningIntensity *= 0.87;
+        drawAtLeast(2);
       } else {
         lightningMesh.visible = false;
       }

@@ -3,7 +3,7 @@ import { render } from 'preact';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import { samePoint, type DisplayUnits, type GeoPoint, type PinnedBuild, type PointSeriesLoader } from '@av/client';
 import { judgeHours, launchHours, markHours, paintHours, type HourJudgement } from './glide-hours';
-import { GLIDE_DEFAULT_SETTINGS, DEFAULT_GLIDE_MODE, type GlideMode, type GlideOpenOptions, type GlideSettings } from './glide-settings';
+import { GLIDE_DEFAULT_SETTINGS, DEFAULT_GLIDE_MODE, glideSettings, type GlideMode, type GlideOpenOptions, type GlideSettings } from './glide-settings';
 import { lonNear } from '../map/mercator';
 import { glideMap } from './glide-map';
 import { solveGlide } from './glide-model';
@@ -46,7 +46,8 @@ export function installGlide(options: GlideHost, initial: Launch) {
   const open = signal(false), pinned = signal(false);
   const launch = signal<Launch>(initial), target = signal<GeoPoint | null>(null);
   const mode = signal<GlideMode>(DEFAULT_GLIDE_MODE);
-  const settings = signal<GlideSettings>(GLIDE_DEFAULT_SETTINGS);
+  const settings = glideSettings;
+  settings.value = GLIDE_DEFAULT_SETTINGS;
   const minArrival = computed(() => settings.value.minArrival);
   const spanM = signal(radiusM);
   const surface = signal<Awaited<ReturnType<typeof loadTerrain>> | null | undefined>(undefined);

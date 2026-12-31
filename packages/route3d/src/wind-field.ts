@@ -151,7 +151,8 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
         vec3 perp = cross(toCam, aTangent);
         float lp = length(perp);
         perp = lp > 0.001 ? perp / lp : vec3(1.0, 0.0, 0.0);
-        vec3 displaced = wp.xyz + perp * aSide;
+        // A streak beside the camera narrows with distance, so it never fills the view.
+        vec3 displaced = wp.xyz + perp * aSide * min(1.0, distance(cameraPosition, wp.xyz) / 3000.0);
         gl_Position = projectionMatrix * viewMatrix * vec4(displaced, 1.0);
       }
     `,

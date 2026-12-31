@@ -3,8 +3,10 @@ import { useComputed } from '@preact/signals';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { DisplayUnits, GeoPoint } from '@av/client';
 import { cumulativeM } from '@av/client/route/model';
-import { condition } from '@av/client/route/reading';
+import { applyHazardSpans } from '@av/client/route/hazards';
+import { clearedGround, condition } from '@av/client/route/reading';
 import { distanceM } from '@av/contracts/geometry';
+import { KPH_PER_MPS } from '@av/contracts/units';
 import {
   dataKey,
   nextSpeed,
@@ -27,6 +29,7 @@ import type { Services } from '../../app/services';
 import { setSnowglobeMenuCloser, snowglobeGlide, snowglobeRoute, snowglobeZoom, type SnowglobeRouteState } from '../../app/snowglobe-state';
 import type { AltitudeReference } from '../../layers/lift';
 import { dismissMenuOn, type Route3DMenu } from '@av/route3d/console';
+import { glideSettings, type GlideSettings } from '../glide/glide-settings';
 import { modelCreditHtml, SATELLITE_TILES, satelliteCreditsForView, satelliteImagery } from '../map/basemap';
 import { prefersReducedMotion } from '../../platform/layout';
 import { online } from '../../platform/network';
@@ -42,6 +45,7 @@ import {
   liftOf,
   loadV1AirspaceZones,
   mapV1Condition,
+  NO_CLOUD,
   nearbyLaunchLandmarks,
   v1Format,
   v1Theme,
@@ -64,10 +68,10 @@ const CREDIT_SPAN = 0.15;
 /** Licence credits of what the 3D view draws: heights, forecast, imagery, launches and airspace. */
 function Credit3D({ data, at, model }: { readonly data: Route3DData | null; readonly at: GeoPoint; readonly model: string | null }) {
   const html = useMemo(() => {
-    const photo = data?.theme.basemap === 'satellite' && data.theme.online && SATELLITE_TILES;
+    const photo = data?.theme.basemap === 'satellite' && data.theme.imagery && SATELLITE_TILES;
     const box = [at.lon - CREDIT_SPAN, at.lat - CREDIT_SPAN, at.lon + CREDIT_SPAN, at.lat + CREDIT_SPAN] as const;
     return [modelCreditHtml(model), ...(photo ? satelliteCreditsForView(box, 12, 'base') : [])].filter(part => part !== undefined);
-  }, [data?.theme.basemap, data?.theme.online, at, model]);
+  }, [data?.theme.basemap, data?.theme.imagery, at, model]);
   return (
     <p class="v1-r3d-credit">
       {link('https://mapterhorn.com/attribution', '© Mapterhorn')}
@@ -93,14 +97,21 @@ function windAtFrom(levels: readonly RouteWind[]): Route3DSample['windAtAlt'] {
   };
 }
 
-/** The ground nearest to index `i` that has loaded; null until any has. */
-function groundNearest(profile: NonNullable<SnowglobeRouteState['profile']>, i: number): number | null {
-  const { groundMid, ground } = profile;
-  for (let d = 0; d < groundMid.length; d++)
+/** The ground (m MSL) nearest `atM` that has loaded; null until any has. */
+function groundNearest({ groundAt, groundMid, ground }: NonNullable<SnowglobeRouteState['profile']>, atM: number): number | null {
+  const last = groundAt.length - 1, i = Math.round((atM / (groundAt[last] || 1)) * last);
+  for (let d = 0; d <= last; d++)
     for (const at of [i - d, i + d])
       for (const m of [groundMid[at], ground[at]]) if (m !== undefined && Number.isFinite(m)) return m;
   return null;
 }
+
+/** Notices for what the profile could not read. */
+const LACKS = { forecast: 'No forecast', terrain: 'No terrain data' } as const;
+
+/** The planner's speed over the ground at `atM`; undefined where it has none. */
+const groundSpeedAt = ({ speedSpans }: NonNullable<SnowglobeRouteState['profile']>, atM: number): number | undefined =>
+  (speedSpans?.find(span => atM < span.endM) ?? speedSpans?.at(-1))?.speedMps ?? undefined;
 
 const routeKeyOf = (points: SnowglobeRouteState['points']): string => points.map(p => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`).join(';');
 
@@ -150,7 +161,7 @@ function routeWithoutForecast(
     })),
     airspace,
     landmarks,
-    lacks: route.profile ? null : isOnline ? 'No forecast' : 'Offline',
+    lacks: !isOnline ? 'Offline' : route.failed ? LACKS[route.failed] : route.profile ? null : LACKS.forecast,
     theme: v1Theme(isOnline, basemap, imagery)
   });
 }
@@ -164,6 +175,7 @@ function buildV1Route3DData(
   isOnline: boolean,
   imagery: Route3DImagery | null,
   showLift: boolean,
+  wing: GlideSettings,
   airspace: readonly Route3DAirspaceZone[],
   landmarks: readonly Route3DLandmark[]
 ): Route3DData | null {
@@ -183,9 +195,14 @@ function buildV1Route3DData(
   }
   for (const list of windsAt.values()) list.sort((a, b) => a.heightM - b.heightM);
 
+  // As the 2D line: hazards between samples count, and ceilings clear the highest ground around each.
+  const values = applyHazardSpans(profile.samples, profile.values, totalMetres, profile.hazardSpans);
+  const cleared = clearedGround(profile, profile.samples.map(sp => sp.atM));
   const samples: Route3DSample[] = profile.samples.map((sp, i) => {
-    const v = profile.values[i] ?? null;
-    const gnd = groundNearest(profile, i)!;
+    const v = values[i] ?? null;
+    const parent = profile.parent?.[i];
+    const isWarned = parent?.state === 'warning';
+    const gnd = groundNearest(profile, sp.atM)!;
     const lift = liftOf(v);
     const wind = v ? windOf(v.windMps, v.windFromDeg) : null;
     return {
@@ -194,6 +211,7 @@ function buildV1Route3DData(
       metres: sp.atM,
       timeMs: Number.isFinite(sp.etaMs) ? sp.etaMs : startMs + (sp.atM / speedMps) * 1000,
       groundM: gnd,
+      speedMps: groundSpeedAt(profile, sp.atM),
       altM: Math.max(gnd + 90, Math.min((lift.lclM ?? Infinity) - 60, v?.liftMslM ?? lift.topM ?? gnd + 90)),
       windAtAlt: windAtFrom(windsAt.get(sp.atM) ?? []),
       ...lift,
@@ -209,13 +227,13 @@ function buildV1Route3DData(
       stormLevel: v ? (v.stormLevel ?? 0) : null,
       fogTopM: null,
       visibilityM: null,
-      verdict: mapV1Condition(v ? condition(v, gnd) : 'none'),
-      reason: v?.hazard ?? v?.weatherCap ?? null
+      verdict: isWarned ? 'no' : mapV1Condition(v ? condition(v, cleared[i] ?? null) : 'none'),
+      reason: v?.hazard ?? (isWarned ? (parent?.assessment?.limit ?? 'hazard') : (v?.weatherCap ?? null))
     };
   });
 
-  const { unknownEnd } = arrivalCoverage(profile, false);
-  const reachM = blockedAlong(profile);
+  const { unknownEnd } = arrivalCoverage(profile, route.failed === 'forecast');
+  const reachM = unknownEnd ? 0 : blockedAlong(profile);
   const turnpoints: Route3DTurnpoint[] = route.points.map((pt, idx) => {
     const m = cum[idx] ?? 0;
     const eta = idx > 0 && unknownEnd ? Infinity : turnpointEtaMs(profile, idx);
@@ -255,7 +273,7 @@ function buildV1Route3DData(
         id: `v1-warn-${Math.round(s.metres)}`,
         kind: 'hazard',
         label: hazardWord(s.reason),
-        sub: clockText(unknownEnd || (reachM !== null && s.metres > reachM) ? Infinity : s.timeMs, tz, startMs),
+        sub: clockText(reachM !== null && s.metres > reachM ? Infinity : s.timeMs, tz, startMs),
         metres: s.metres,
         tone: s.verdict
       });
@@ -269,7 +287,8 @@ function buildV1Route3DData(
     totalMetres,
     startMs,
     endMs: samples.at(-1)?.timeMs ?? startMs + 3_600_000,
-    airspeedMps: speedMps,
+    airspeedMps: wing.speedKmh / KPH_PER_MPS,
+    sinkMps: wing.speedKmh / KPH_PER_MPS / wing.ratio + wing.extraSinkMs,
     reachM,
     format: v1Format(units, reference),
     turnpoints,
@@ -277,7 +296,7 @@ function buildV1Route3DData(
     airspace,
     landmarks,
     anchors,
-    lacks: !isOnline ? 'Offline' : null,
+    lacks: !isOnline ? 'Offline' : route.failed ? LACKS[route.failed] : samples.some(s => s.cloudLow === null) ? NO_CLOUD : null,
     theme: v1Theme(isOnline, basemap, imagery),
     layers: { clouds: true, rain: true, wind: true, airspace: true, lift: showLift, ribbon: true, labels: true }
   };
@@ -300,6 +319,7 @@ export function Route3DV1View({
   const forecast = useComputed(() => store.view.forecast.value).value;
   const intent = useComputed(() => store.view.intent.value).value;
   const isOnline = useComputed(() => online.value).value;
+  const wing = useComputed(() => glideSettings.value).value;
 
   const isRoute = Boolean(route && route.points.length >= 2);
   /** The tiles' description arrives after the view opens. */
@@ -444,10 +464,10 @@ export function Route3DV1View({
   const data = useMemo(
     () =>
       isRoute && route
-        ? (buildV1Route3DData(route, units, reference, basemap, isOnline, imagery, showLift, airspace.zones, landmarks) ??
+        ? (buildV1Route3DData(route, units, reference, basemap, isOnline, imagery, showLift, wing, airspace.zones, landmarks) ??
           routeWithoutForecast(route, units, reference, basemap, isOnline, imagery, airspace.zones, landmarks))
         : builtPoint?.data ?? null,
-    [isRoute, route, units, reference, basemap, isOnline, showLift, airspace, landmarks, builtPoint, imagery]
+    [isRoute, route, units, reference, basemap, isOnline, showLift, wing, airspace, landmarks, builtPoint, imagery]
   );
 
   const selectedPointMetres = builtPoint?.selectedMetres;
@@ -616,7 +636,7 @@ export function Route3DV1View({
           activeAnchor={activeAnchor === 'overview' && cameraMode !== 'overview' ? '' : activeAnchor}
           metres={builtPoint?.selectedMetres ?? 0}
           telemetry={telemetry}
-          readout={v1Readout(units, tz, data?.startMs)}
+          readout={v1Readout(units, tz, reference, data?.startMs)}
           playing={playing}
           speedX={speedX}
           cameraMode={cameraMode}

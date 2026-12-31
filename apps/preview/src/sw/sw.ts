@@ -10,6 +10,7 @@ declare const self: ServiceWorkerGlobalScope & {
   __SHELL_ASSETS: string;
   /** The 3D view's files, by name in `/assets/`. */
   __ON_OPEN: string;
+  __ON_OPEN_AHEAD: string;
   __V2_REV?: string;
 };
 
@@ -25,18 +26,19 @@ const channel = new BroadcastChannel(PACK_CHANNEL);
 const held = createHeldResponder({ store: open, caches, channel, fetch });
 channel.onmessage = () => { void held.refresh(); void holdOnOpen().catch(() => {}); };
 
-/** Files the first opening of the 3D view stores, and a pack download ahead of it. */
-const onOpen = new Set((self.__ON_OPEN ?? '').split(' ').filter(Boolean).map(file => `/assets/${file}`));
+const assetsIn = (files?: string) => (files ?? '').split(' ').filter(Boolean).map(file => `/assets/${file}`);
+/** Files the first opening of a 3D view stores; `ahead` are the front app's, stored with a pack. */
+const onOpen = new Set(assetsIn(self.__ON_OPEN)), ahead = assetsIn(self.__ON_OPEN_AHEAD);
 async function storeOnOpen(request: RequestInfo): Promise<Response> {
   const response = await fetch(request);
-  if (response.status === 200) await (await caches.open(SHELL_CACHE)).put(request, response.clone()).catch(() => {});
+  if (response.status === 200 && !off) await (await caches.open(SHELL_CACHE)).put(request, response.clone()).catch(() => {});
   return response;
 }
 const matchOnOpen = (path: string) => caches.match(path, { cacheName: SHELL_CACHE }).catch(() => undefined);
 /** Stores the 3D view's files while the device holds a pack, so it opens offline. */
 async function holdOnOpen(): Promise<void> {
-  if (!onOpen.size || await (await open()).count('packs') === 0) return;
-  for (const path of onOpen) if (!await matchOnOpen(path)) await storeOnOpen(path);
+  if (off || !ahead.length || await (await open()).count('packs') === 0) return;
+  for (const path of ahead) if (!await matchOnOpen(path)) await storeOnOpen(path);
 }
 
 const allWindows = () => self.clients.matchAll({ type: 'window', includeUncontrolled: true });

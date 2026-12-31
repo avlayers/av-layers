@@ -354,6 +354,8 @@ export async function buildWorker(
   const precache = await Promise.all(pages.map(revised));
   const sortedFiles = [...files].sort();
   const onOpen = (await readdir(join(dist, 'assets'))).filter(name => name.startsWith(ON_OPEN) && name.endsWith('.js')).sort();
+  const chunks = await Promise.all(sortedFiles.filter(file => file.endsWith('.js')).map(file => readFile(join(dist, file), 'utf8')));
+  const ahead = onOpen.filter(name => chunks.some(code => code.includes(name)));
   const assets = sortedFiles.map(file => `/${file}`);
   const packedAssets = sortedFiles.map(file => file.startsWith('assets/') ? file.slice(7) : `/${file}`).join(' ');
   if (process.env.AV_BUNDLE_REPORT) {
@@ -370,7 +372,8 @@ export async function buildWorker(
     define: {
       'self.__SHELL_PAGES': JSON.stringify(precache),
       'self.__SHELL_ASSETS': JSON.stringify(packedAssets),
-      'self.__ON_OPEN': JSON.stringify(onOpen.join(' '))
+      'self.__ON_OPEN': JSON.stringify(onOpen.join(' ')),
+      'self.__ON_OPEN_AHEAD': JSON.stringify(ahead.join(' '))
     },
     plugins: [swBudget(SW_BUDGET_BYTES)],
     build: { outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, sourcemap: true,

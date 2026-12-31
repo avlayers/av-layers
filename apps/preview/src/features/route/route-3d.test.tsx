@@ -144,6 +144,57 @@ describe('V1 shared @av/route3d view & adapter', () => {
     expect(s0.windAtAlt!(2500)?.[0]).toBeGreaterThan(10);
   });
 
+  it('keeps a selected hour after dark, reads calm air without lift apart from a hazard, and pairs the card wind with its gust', () => {
+    const day = makePointFrame('day', '2026-07-01T11:00:00Z', 3, 4, 14, 2), night = makePointFrame('night', '2026-07-01T23:00:00Z', 3, 4, 14, 2);
+    for (const { layers } of [day, night]) {
+      Object.assign(layers, { 'usable-lift-msl': { value: null, status: 'no-usable-lift' }, 'wind-gust-10m': { value: 4, status: 'valid', unit: 'm/s' } });
+    }
+    const built = buildV1Point3DData({
+      at: { lat: 46, lon: 8 }, name: '', elevationM: 900, series: { layers: [], frames: [day, night] }, build: null,
+      selectedFrameId: 'night', validMs: null, timeZone: 'UTC', units: 'metric', reference: 'msl', basemap: 'satellite',
+      isOnline: true, imagery: null, liftOn: true, airspaceOn: false, glide: null, landmarks: [], airspace: []
+    });
+    expect(built.hours.map(h => h.frameId)).toEqual(['day', 'night']);
+    expect(built.selectedMetres).toBe(100);
+    expect(built.data.samples[0]).toMatchObject({ windU: expect.closeTo(3), windV: expect.closeTo(4), gustMps: expect.closeTo(5) });
+    expect(built.data.samples[0]!.verdict).not.toBe('no');
+  });
+
+  it('marks a hazard between stations and a forcing model warning, and reads the ground under each station', async () => {
+    const store = createPreviewStore(createStartup('', null, false).initial), at = Date.parse('2026-07-01T11:00:00Z');
+    const value = { covered: true, hazard: null, advisories: [], climbMps: 2, liftMslM: 2500, cloudCoverPercent: 10, lowCloudPercent: 0 };
+    const atM = [0, 10_000, 20_000];
+    snowglobeRoute.value = {
+      points: [{ lat: 46, lon: 8 }, { lat: 46.18, lon: 8 }],
+      speedMps: 10,
+      startMs: at,
+      profile: {
+        samples: atM.map(m => ({ lat: 46 + m / 111_320, lon: 8, atM: m, etaMs: at + m * 100 })),
+        values: atM.map(() => value),
+        hazardSpans: [{ startM: 6000, endM: 7000, hazard: 'wind-gust' }],
+        parent: [{ state: 'clear' }, { state: 'clear' }, { state: 'warning', assessment: { limit: 'storm' } }],
+        speedSpans: [{ startM: 0, endM: 12_000, speedMps: 7 }, { startM: 12_000, endM: 20_000, speedMps: 13 }],
+        cumulative: [0, 20_000],
+        legSpeedMps: [10],
+        speedMps: 10,
+        startMs: at,
+        unforecastM: 0,
+        groundAt: [0, 5000, 10_000, 15_000, 20_000],
+        turnpointGround: [500, 900],
+        ground: Float32Array.of(500, 600, 700, 800, 900),
+        groundMid: Float32Array.of(500, 600, 700, 800, 900)
+      } as never
+    };
+    render(<Route3DV1View store={store} onClose={vi.fn()} />, host);
+    await vi.waitFor(() => expect(mockViewer.lastData?.mode).toBe('route'));
+    expect(mockViewer.lastData!.samples).toMatchObject([
+      { groundM: 500, speedMps: 7 },
+      { groundM: 700, speedMps: 7, verdict: 'no', reason: 'wind-gust' },
+      { groundM: 900, speedMps: 13, verdict: 'no', reason: 'storm' }
+    ]);
+    expect(mockViewer.lastData!.samples[0]!.verdict).not.toBe('no');
+  });
+
   it('draws no forecast without frames and says so', () => {
     const built = buildV1Point3DData({
       at: { lat: 46, lon: 8 },
@@ -186,6 +237,9 @@ describe('V1 shared @av/route3d view & adapter', () => {
         speedMps: 11,
         startMs: at,
         blockedAtM: 8000,
+        unforecastM: 0,
+        groundAt: [0, 11_000],
+        turnpointGround: [ground, NaN],
         ground: new Float32Array([ground, NaN]),
         groundMid: new Float32Array([ground, NaN])
       } as never
@@ -230,6 +284,8 @@ describe('V1 shared @av/route3d view & adapter', () => {
         legSpeedMps: [11],
         speedMps: 11,
         startMs: Date.parse('2026-07-01T11:00:00Z'),
+        groundAt: [0, 13_500],
+        turnpointGround: [1200, 900],
         ground: new Float32Array([1200, 900]),
         groundMid: new Float32Array([1200, 900]),
         winds: [
@@ -246,7 +302,7 @@ describe('V1 shared @av/route3d view & adapter', () => {
     });
 
     expect(mockViewer.lastData?.mode).toBe('route');
-    expect(mockViewer.lastData?.airspeedMps).toBe(11);
+    expect(mockViewer.lastData?.airspeedMps).toBe(10);
     const launch = mockViewer.lastData!.samples[0]!;
     expect(launch.topM).toBeNull();
     expect(launch.windAtAlt?.(2000)?.[0]).toBeCloseTo(7);

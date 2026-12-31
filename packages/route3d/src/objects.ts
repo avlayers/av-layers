@@ -116,6 +116,7 @@ export function buildFlightRibbonGroup(
     ok: overlayColor(verdictPalette.ok),
     care: overlayColor(verdictPalette.care),
     no: overlayColor(verdictPalette.no),
+    nolift: overlayColor(verdictPalette.nolift),
     unknown: overlayColor(verdictPalette.unknown)
   };
 

@@ -60,6 +60,8 @@ interface HourSampleInput {
 let cachedReachMap: GlideMap | null = null;
 let cachedReachUnit = '';
 let cachedReachOverlay: Route3DGroundOverlay | null = null;
+/** Numbers each painted picture, so the terrain takes every new one. */
+let reachPaints = 0;
 
 /** Frees the 1024 px glide-reach canvas when glide closes or the 3D view closes. */
 export function clearReachOverlayCache(): void {
@@ -109,7 +111,7 @@ function buildGlideGroundOverlay(open: OpenView): Route3DGroundOverlay | null {
   cachedReachMap = map;
   cachedReachUnit = unit;
   cachedReachOverlay = {
-    key: `reach:${map.at[0].toFixed(2)},${map.at[1].toFixed(2)}:${n}:${unit}:${Math.round(map.reach.ground.cell)}:${S.t.toFixed(1)}:${S.glide.startHeight}`,
+    key: `reach:${++reachPaints}`,
     bounds: [sw.lon, sw.lat, ne.lon, ne.lat],
     canvas
   };
@@ -271,7 +273,7 @@ export function buildV2Point3DData(open: OpenView, basemapOverride: Route3DBasem
   const landmarks = [
     ...(cruxMark ? [cruxMark] : []),
     ...buildPeakLandmarks(center.at, 32_000, relief),
-    ...buildLaunchLandmarks(center.at, 32_000)
+    ...buildLaunchLandmarks(center.at, 32_000, true)
   ].filter(lm => lm.id !== `launch-${center.spot?.id ?? ''}`);
   const day = dayOf(S.t);
 

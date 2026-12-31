@@ -1,6 +1,7 @@
 /** Framework-agnostic contract for the shared 3D route explorer and fly-along engine (`@av/route3d`). */
 
-export type Route3DVerdict = 'ok' | 'care' | 'no' | 'unknown';
+/** `nolift` is safe air without a climb; `unknown` lacks a forecast. */
+export type Route3DVerdict = 'ok' | 'care' | 'no' | 'nolift' | 'unknown';
 export type Route3DCameraMode = 'overview' | 'chase' | 'cockpit' | 'stand' | 'free';
 export type Route3DQuality = 'low' | 'medium' | 'high';
 export type Route3DBasemap = 'satellite' | 'topo';
@@ -176,7 +177,7 @@ export interface Route3DData {
   readonly way?: readonly (readonly [metres: number, altM: number])[];
   /** Pilot cruise airspeed in still air, m/s (used for wind-triangle crab & altitude-wind ground speed). */
   readonly airspeedMps?: number;
-  /** Sink of the pilot's wing in still air, m/s; a typical wing's when absent. */
+  /** Sink of the pilot's wing in still air, m/s. */
   readonly sinkMps?: number;
   /** Where headwind stops the wing, m from the start. No clock runs past it. */
   readonly reachM?: number | null;
@@ -228,7 +229,10 @@ export interface Route3DTelemetry {
   readonly groundSpeedMps: number;
   readonly headingDeg: number;
   readonly courseDeg: number;
-  readonly varioMps: number;
+  /** Climb, m/s: of the planned flight, or the forecast's where the host plans none. Null without either. */
+  readonly varioMps: number | null;
+  /** Distance over the ground for each metre the wing sinks; null in a climb or for an unknown wing. */
+  readonly glideRatio: number | null;
   readonly windSpeedMps: number | null;
   readonly windFromDeg: number | null;
   readonly gustMps?: number | null;
@@ -293,6 +297,7 @@ export const DEFAULT_ROUTE3D_THEME: Omit<Route3DTheme, 'heightTiles' | 'imagery'
     ok: '#22c55e',
     care: '#f59e0b',
     no: '#ef4444',
+    nolift: '#8a94a3',
     unknown: '#94a3b8'
   },
   airspace: {

@@ -6,23 +6,30 @@ import { format, S } from '@av/state';
 import { Icon } from '@av/ui';
 import { Credit } from '../map/Credit.tsx';
 import { metresNow, routeNow } from '../route/flight.ts';
+import { v2Format } from './route3d-adapter.ts';
 
 const ICON = { play: 'play', pause: 'pause', settings: 'settings', warn: 'hazard' } as const;
 const icon = (id: Route3DIcon) => <Icon id={ICON[id]} size="sm" />;
 
 function readout(t: Route3DTelemetry): Route3DReadout {
   const fmt = format();
-  const flown = routeNow();
+  const isPlace = t.phase === 'point';
+  const flown = isPlace ? null : routeNow();
+  const [alt = '', altUnit = ''] = isPlace
+    ? v2Format()
+        .top(t.altM, t.groundM)
+        .split(/ (?=\S+$)/)
+    : [fmt.height(t.altM), fmt.units.height];
   const pass = flown ? passingAt(flown, metresNow() ?? t.metres) : null;
   return {
     clock: t.timeMs === null ? '–' : fmt.clock(pass ? pass.t : S.t),
     speed: fmt.wind(t.groundSpeedMps),
     speedUnit: fmt.units.wind,
     course: pointName(t.courseDeg),
-    vario: signed(t.varioMps, fmt.climb),
+    vario: t.varioMps === null ? null : signed(t.varioMps, fmt.climb),
     varioUnit: fmt.units.climb,
-    alt: fmt.height(t.altM),
-    altUnit: fmt.units.height,
+    alt,
+    altUnit,
     agl: fmt.height(t.aglM),
     wind: t.windSpeedMps === null ? null : fmt.wind(t.windSpeedMps),
     windFrom: t.windFromDeg === null ? null : pointName(t.windFromDeg),

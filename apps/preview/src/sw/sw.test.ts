@@ -35,7 +35,7 @@ interface BootOptions {
   shell?: Map<string, Response>;
   pages?: { url: string; revision: string }[];
   assets?: string[];
-  onOpen?: string[]; v2Rev?: string;
+  onOpen?: string[]; onOpenAhead?: string[]; v2Rev?: string;
   windows?: { id: string; visibilityState: string; url?: string }[];
   caches?: Record<string, Record<string, string>>;
 }
@@ -123,6 +123,7 @@ async function bootWorker(fetchImpl: typeof fetch, options: BootOptions = {}): P
     __SHELL_PAGES: options.pages ?? [{ url: '/index.html', revision: 'rev-old' }, LAUNCH_PAGE],
     __SHELL_ASSETS: (options.assets ?? [OLD_CHUNK]).map(path => path.replace(/^\/assets\//, '')).join(' '),
     __ON_OPEN: (options.onOpen ?? []).join(' '),
+    __ON_OPEN_AHEAD: (options.onOpenAhead ?? options.onOpen ?? []).join(' '),
     __V2_REV: options.v2Rev ?? '',
     location: new URL(ORIGIN),
     clients: {

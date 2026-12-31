@@ -2,26 +2,27 @@
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dismissMenuOn, glideRatio, Route3DConsole } from './console.tsx';
-import type { Route3DAnchor } from './contract.ts';
+import { dismissMenuOn, Route3DConsole } from './console.tsx';
+import type { Route3DAnchor, Route3DTelemetry } from './contract.ts';
 
 const hour = (id: string, metres: number): Route3DAnchor => ({ id, kind: 'turnpoint', label: id, sub: '', metres, tone: 'ok' });
 const host = document.createElement('div');
 document.body.append(host);
 
-function show(over: { onAct?: (text: string) => void } = {}) {
+function show(over: { onAct?: (text: string) => void; flight?: Route3DTelemetry } = {}) {
   act(() => {
     render(
       <Route3DConsole
-        isPoint
+        isPoint={!over.flight}
         width={600}
         anchors={[{ ...hour('overview', 0), kind: 'overview' }, hour('h10', 0), hour('h11', 100), hour('h12', 200)]}
         activeAnchor="overview"
         metres={120}
-        telemetry={null}
-        readout={() => {
-          throw new Error('no telemetry');
-        }}
+        telemetry={over.flight ?? null}
+        readout={() => ({
+          clock: '10:00', speed: '32', speedUnit: 'km/h', course: 'N', vario: '-1.2', varioUnit: 'm/s', alt: '2,000', altUnit: 'm',
+          agl: '1,000', wind: null, windFrom: null, gust: null
+        })}
         playing={false}
         speedX={32}
         cameraMode="overview"
@@ -38,10 +39,10 @@ function show(over: { onAct?: (text: string) => void } = {}) {
   });
 }
 
-it('reads the glide ratio over the ground, and none in level flight or a climb', () => {
-  expect(glideRatio({ groundSpeedMps: 9, varioMps: -1.2 })).toBeCloseTo(7.5);
-  expect([0.8, 0, -0.05].map(varioMps => glideRatio({ groundSpeedMps: 9, varioMps }))).toEqual([null, null, null]);
-});
+const flight: Route3DTelemetry = {
+  timeMs: 0, metres: 0, altM: 2000, groundM: 1000, aglM: 1000, groundSpeedMps: 9, headingDeg: 0, courseDeg: 0,
+  varioMps: -1.2, glideRatio: 7.5, windSpeedMps: null, windFromDeg: null, phase: 'glide', verdict: 'ok'
+};
 
 describe('Route3DConsole', () => {
   afterEach(() => render(null, host));
@@ -50,6 +51,14 @@ describe('Route3DConsole', () => {
     show();
     const on = [...host.querySelectorAll('.r3d-hour[data-on]')].map(b => b.textContent);
     expect(on).toEqual(['h11']);
+  });
+
+  it('reads the glide ratio, a dash without one, and no climb the forecast lacks', () => {
+    show({ flight });
+    const text = () => [host.querySelector('[title="Glide ratio over ground"]')!.textContent, host.querySelector('[title="Climb"]')?.textContent];
+    expect(text()).toEqual(['7.5L/D', '-1.2m/s']);
+    show({ flight: { ...flight, varioMps: null, glideRatio: null } });
+    expect(text()).toEqual(['–L/D', undefined]);
   });
 
   it('closes the popover on Escape and keeps the key from the app', () => {

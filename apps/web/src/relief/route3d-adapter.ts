@@ -254,7 +254,8 @@ export function buildPeakLandmarks(mid: Pos, maxSpanM: number, relief: Relief | 
   return out;
 }
 
-export function buildLaunchLandmarks(mid: Pos, maxSpanM: number): readonly Route3DLandmark[] {
+/** Launches near `mid`, with the map hour's top of lift; without it on a route, whose own tops are at arrival time. */
+export function buildLaunchLandmarks(mid: Pos, maxSpanM: number, hasTops: boolean): readonly Route3DLandmark[] {
   if (!S.map.launches) return [];
   const fmt = format();
   const out: Route3DLandmark[] = [];
@@ -269,7 +270,7 @@ export function buildLaunchLandmarks(mid: Pos, maxSpanM: number): readonly Route
       lat: ll.lat,
       lon: ll.lon,
       elevM: spot.alt,
-      topM: assessment.facts?.top ?? null,
+      topM: hasTops ? (assessment.facts?.top ?? null) : null,
       climbMps: assessment.facts?.climb ?? null,
       verdict: assessment.call.verdict,
       priority: 72
@@ -304,9 +305,9 @@ export function buildV2Theme(basemapOverride: Route3DBasemap | null, relief: Rel
   const inks = airspaceInks();
   const online = feed().online && !feed().invented;
   const photo = online ? photoTiles() : null;
-  const basemap: Route3DBasemap = basemapOverride ?? (online ? 'satellite' : 'topo');
+  const basemap: Route3DBasemap = basemapOverride ?? 'satellite';
   return {
-    verdict: drawn.verdict,
+    verdict: { ...drawn.verdict, nolift: drawn.verdict.unknown },
     airspace: {
       ctl: inks.ctl.color,
       radio: inks.radio.color,
@@ -372,7 +373,7 @@ export function buildV2Route3DData(basemapOverride: Route3DBasemap | null, showL
   const anchors = buildAnchors(turnpoints, flown);
   const mid = points[Math.floor(points.length / 2)]!;
   const maxSpanM = Math.max(40_000, lengthOf(points) * 1.15);
-  const landmarks = [...buildPeakLandmarks(mid, maxSpanM, relief), ...buildLaunchLandmarks(mid, maxSpanM)];
+  const landmarks = [...buildPeakLandmarks(mid, maxSpanM, relief), ...buildLaunchLandmarks(mid, maxSpanM, false)];
 
   return {
     mode: 'route',

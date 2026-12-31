@@ -272,8 +272,9 @@ export function RouteStrip(props: StripProps) {
     speedMps: fresh?.speedMps ?? props.speedKmh / KPH_PER_MPS,
     scrub: actions.fly,
     profile: fresh,
-    timeZone: props.timeZone
-  }), [props.points, props.speedKmh, fresh, checking, actions.fly, props.timeZone]);
+    timeZone: props.timeZone,
+    failed: props.failed ?? null
+  }), [props.points, props.speedKmh, fresh, checking, actions.fly, props.timeZone, props.failed]);
   // An open 3D view keeps the last route while the forecast is checked again.
   const hasRoute = props.points.length > 1;
   useEffect(() => { if (globeSpec || !hasRoute) syncRouteSnowglobe(globeSpec); }, [globeSpec, hasRoute]);
