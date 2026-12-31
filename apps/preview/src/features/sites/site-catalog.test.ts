@@ -5,7 +5,8 @@ import { hasSiteTile } from '@av/client/site-inventory';
 import { SITE_ZOOM as TILE_ZOOM, siteTileAt as tileKey } from '@av/client/sites';
 import { SiteCatalog, tilesFor } from './site-catalog';
 import { LaunchCatalog } from './launch-catalog';
-import { SITE_TILES } from '@av/client/site-version';
+import { SITE_PRIOR_VERSIONS, SITE_TILES } from '@av/client/site-version';
+import { buildRedirects } from '../../../vite.config';
 
 const dir = new URL(`../../../public/sites/${SITE_TILES.version}/`, import.meta.url);
 const published = readdirSync(dir).filter(file => file !== 'index.json' && !file.startsWith('slug-'))
@@ -42,9 +43,15 @@ it('resolves one bucket on a cold link and uses the full index as fallback and w
 });
 
 describe('committed site tiles', () => {
-  it('keeps the previous shell’s uncached tile and search requests on a shipped catalogue', () => {
-    const redirects = readFileSync(new URL('../../_redirects', dir), 'utf8');
-    expect(redirects).toContain(`/sites/29e9e0ade4be/* /sites/${SITE_TILES.version}/:splat 302`);
+  it('keeps prior compatible catalogue versions redirected at build time with no hand-written versions in _redirects', () => {
+    const baseRedirects = readFileSync(new URL('../../_redirects', dir), 'utf8');
+    expect(baseRedirects).not.toMatch(/^\/(?:sites|airspace)\//m);
+    expect(SITE_PRIOR_VERSIONS).toEqual(expect.arrayContaining(['8b1e4c2e9207', '79004c28c1e5', 'c91742f9c89e', '6624cfb6aef1', '29e9e0ade4be']));
+    expect(SITE_PRIOR_VERSIONS).not.toContain(SITE_TILES.version);
+    const builtRedirects = buildRedirects({ base: baseRedirects, siteVersion: SITE_TILES.version, priorSiteVersions: SITE_PRIOR_VERSIONS });
+    for (const prior of SITE_PRIOR_VERSIONS) {
+      expect(builtRedirects).toContain(`/sites/${prior}/* /sites/${SITE_TILES.version}/:splat 302`);
+    }
     for (const name of ['2198.json', 'index.json']) expect(readFileSync(new URL(name, dir)).length).toBeGreaterThan(0);
   });
 

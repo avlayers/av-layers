@@ -262,11 +262,45 @@ describe('fetchAirspaceReleases', () => {
 
     expect(result.primaryTag).toBe('airspace-2026-12-14-3');
     expect(result.stagedTags).toEqual(['airspace-2026-12-14-3', 'airspace-2026-12-07-2']);
+    expect(result.redirectTags).toEqual(['airspace-2026-11-30-1']);
     expect(result.warnings).toEqual([]);
     expect(result.stale).toBe(false);
     expect(JSON.parse(await readFile(join(destRoot, 'airspace-2026-12-14-3', 'tiles.json'), 'utf8'))).toEqual([10, 20, 30]);
     expect(JSON.parse(await readFile(join(destRoot, 'airspace-2026-12-07-2', 'tiles.json'), 'utf8'))).toEqual([10, 20]);
     expect(existsSync(join(destRoot, 'airspace-2026-11-30-1'))).toBe(false);
+  });
+
+  it('excludes different-format, draft, and rejected releases from redirectTags and writes AV_AIRSPACE_REDIRECTS to GITHUB_ENV', async () => {
+    const destRoot = await temp.dir();
+    const envFile = join(await temp.dir(), 'github.env');
+    await writeFile(envFile, '');
+    const tile = tileKey(64, 45);
+    const { client } = await buildFixtureClient([
+      { tag: 'airspace-2026-12-10-1', publishedAt: '2026-12-10T05:00:00Z', format: 1, date: '2026-12-10', sourceRevision: SHA_A, tileKeys: [tile] },
+      { tag: 'airspace-2026-12-17-1', publishedAt: '2026-12-17T05:00:00Z', format: 2, date: '2026-12-17', sourceRevision: SHA_A, tileKeys: [tile] },
+      { tag: 'airspace-2026-12-24-1', publishedAt: '2026-12-24T05:00:00Z', format: 2, date: '2026-12-24', sourceRevision: SHA_A, tileKeys: [tile] },
+      { tag: 'airspace-2026-12-31-1', publishedAt: '2026-12-31T05:00:00Z', format: 2, date: '2026-12-31', sourceRevision: SHA_B, tileKeys: [tile] },
+      { tag: 'airspace-2027-01-07-1', publishedAt: '2027-01-07T05:00:00Z', format: 2, date: '2027-01-07', sourceRevision: SHA_B, tileKeys: [tile], draft: true }
+    ]);
+
+    const result = await fetchAirspaceReleases({
+      repo: 'avlayers/av-layers',
+      destRoot,
+      nowMs: Date.parse('2027-01-02T00:00:00Z'),
+      client
+    });
+
+    expect(result.primaryTag).toBe('airspace-2026-12-31-1');
+    expect(result.stagedTags).toEqual(['airspace-2026-12-31-1', 'airspace-2026-12-24-1']);
+    expect(result.redirectTags).toEqual(['airspace-2026-12-17-1']);
+
+    vi.stubEnv('GITHUB_ENV', envFile);
+    try {
+      await runCli(['fetch', '--repo', 'avlayers/av-layers', '--dest', await temp.dir()], client);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(await readFile(envFile, 'utf8')).toBe('VITE_AIRSPACE=airspace-2026-12-31-1\nAV_AIRSPACE_REDIRECTS=airspace-2026-12-17-1\n');
   });
 
   it('fails closed on archive SHA-256 digest mismatch without staging partial files', async () => {
