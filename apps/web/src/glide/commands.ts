@@ -10,6 +10,7 @@ import {
   NEW_GLIDE,
   openPane,
   openPlace,
+  placeText,
   positionIn,
   S
 } from '@av/state';
@@ -103,6 +104,6 @@ define({
     const start = glideStart();
     if (!start) return;
     const goal: Pos = glideGoal() ?? [start.at[0], start.at[1] - NORTH];
-    act(`route-set:${start.at.join()};${goal.join()}`);
+    act(`route-set:${placeText(start.at)};${placeText(goal)}`);
   }
 });

@@ -1,7 +1,7 @@
 /** What a pane adds to the map: marks, drawings, its time, and its own handling of taps and drags. */
 import type { MapDrag, Room, Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
-import { isWide, nearestHour, S, shownT, type Pane } from '@av/state';
+import { isWide, nearestHour, placeText, S, shownT, type Command, type Pane } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 
 /** A mark other than a launch: your position, a turnpoint, a goal. */
@@ -15,7 +15,7 @@ export interface Extra {
   readonly label?: string;
   readonly name: string;
   /** Command of a tap; null if there is none. */
-  readonly act: string | null;
+  readonly act: Command | null;
   /** Selected in the pane. */
   readonly on?: boolean;
   /** Offset from its place, px. */
@@ -61,11 +61,11 @@ export const toolsBelow = (): readonly Tool[] =>
 /** What the pane below can do with the open place; null if it is no such pane. */
 export const offerBelow = (): Tool['offer'] | null => toolsNow().at(-2)?.offer ?? null;
 /** Command of a tap on the mark of a place. */
-export const opening = (at: Pos, otherwise = `here:${at.join()}`): string =>
-  openTool()?.tap ? `tap:${at.join()}` : otherwise;
+export const opening = (at: Pos, otherwise: Command = `here:${placeText(at)}`): Command =>
+  openTool()?.tap ? `tap:${placeText(at)}` : otherwise;
 
 /** What a tap on the map or on a mark does. On a phone the layer picker covers the pane that would show it, so the first tap only closes it. */
-export const tapFor = (command: string): string => (S.isPicking && !isWide() ? 'layers' : command);
+export const tapFor = <T extends string>(command: T): T | Command => (S.isPicking && !isWide() ? 'layers' : command);
 
 const ownTime = (): number | null => openTool()?.time?.() ?? null;
 /** The moment of the map, and the hour of its data. */

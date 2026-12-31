@@ -17,6 +17,7 @@ import {
   type Wing
 } from '@av/pilot';
 import { MINUTE_MS } from '@av/air/math';
+import type { Command } from './commands.ts';
 import type { SignName, Theme } from './design.ts';
 
 export type Pane = 'launch' | 'board' | 'glide' | 'route' | 'zone' | 'frame';
@@ -218,7 +219,7 @@ export interface Message {
   readonly icon: SignName;
   readonly words: string;
   /** Command that undoes the change. */
-  readonly undo?: string | undefined;
+  readonly undo?: Command | undefined;
 }
 
 export interface State {

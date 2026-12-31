@@ -1,7 +1,21 @@
 /**
  * Keyboard shortcuts, loaded after the first draw. `docs/swap.md` names those that v1 uses for something else, `pages/more/Keys.tsx` lists all.
  */
-import { act, assign, define, drawNow, inPane, isIn3d, isPaneFull, isWide, render, S, unfoldPages } from '@av/state';
+import {
+  act,
+  actText,
+  assign,
+  define,
+  drawNow,
+  inPane,
+  isIn3d,
+  isPaneFull,
+  isWide,
+  render,
+  S,
+  unfoldPages,
+  type Command
+} from '@av/state';
 import { sliderOf } from '../dom/touch.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { paneView } from '../parts/panes.ts';
@@ -10,7 +24,7 @@ import { paneView } from '../parts/panes.ts';
 const ZOOM = 1.35;
 const STRIDE = 120;
 /** The command of a key, or a function that returns it. */
-type Commands = Readonly<Record<string, string | (() => string)>>;
+type Commands = Readonly<Record<string, Command | (() => Command)>>;
 /** These repeat while the key is held. */
 const STEPS: Commands = {
   ArrowRight: 'later:1',
@@ -92,7 +106,7 @@ function peek(on: boolean): void {
 
 /** Null leaves the key to the browser. */
 type Action = (() => void) | null;
-const command = (text: string) => (): void => {
+const command = (text: Command) => (): void => {
   act(text);
 };
 const isPress = (key: string): boolean => key === 'Enter' || key === ' ';
@@ -136,7 +150,7 @@ const isPressed = (key: string, focus: Element): boolean => isPress(key) && focu
 /** Enter and Space on an element that only has the role of a button. */
 function onDrawing(key: string, focus: Element): Action {
   const { act: text } = (focus as HTMLElement).dataset;
-  return isPress(key) && focus.matches('[role=button]') && text ? command(text) : null;
+  return isPress(key) && focus.matches('[role=button]') && text ? () => actText(text) : null;
 }
 /** Only `?` works on a full page. Letters can be turned off in the settings. */
 const isShortcut = (key: string): boolean => (S.full ? key === '?' : key.length > 1 || !S.hasNoLetterKeys);

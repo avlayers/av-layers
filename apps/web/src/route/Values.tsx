@@ -76,11 +76,10 @@ function Warnings({ flown, of }: { readonly flown: Flight; readonly of: ReturnTy
     const name = wayReason(part);
     const at = timeAt(flown, metres);
     const time = at === null ? '–' : clock(at);
-    const act = `route-at:${Math.round(metres)}`;
     return (
       <button
         key={name}
-        data-act={act}
+        data-act={`route-at:${Math.round(metres)}`}
         aria-label={at === null ? `${name}, ${distance(metres)}` : `${name}, ${time}, ${distance(metres)}`}
       >
         <Sign icon={REASONS[reason!].icon} name={name} verdict={isWarning(verdict) ? verdict : undefined} />

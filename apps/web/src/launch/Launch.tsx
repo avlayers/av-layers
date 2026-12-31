@@ -114,7 +114,7 @@ function Launch({ w }: { readonly w: number }) {
     <>
       <PhoneHead spot={spot} />
       {/* hidden until a page is open */}
-      <Tabs of={pageTabs} open={open} act="page" inert={!S.page} />
+      <Tabs of={pageTabs} open={open} act={id => `page:${id}`} inert={!S.page} />
       <Story spot={spot} w={w} open={open} />
     </>
   );

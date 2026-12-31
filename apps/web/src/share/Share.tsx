@@ -1,6 +1,6 @@
 /** The share page: a picture, a link, and a page for the driver. */
 import { useEffect, useState } from 'preact/hooks';
-import { act, dataVersion, define, S, toast } from '@av/state';
+import { act, dataVersion, define, S, toast, type Command } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, spoken, Svg, Word } from '@av/ui';
 import { PageHead } from '../parts/Head.tsx';
@@ -22,7 +22,7 @@ function useShot(): Shot | null {
   return shot;
 }
 interface OptionProps {
-  readonly act: string;
+  readonly act: Command;
   readonly icon: IconName;
   readonly word: string;
   readonly label: string;

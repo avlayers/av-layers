@@ -90,11 +90,11 @@ const WINDOWS = cap(XC_WINDOWS);
 const XcOptions = () => (
   <div class="xc-options" role="group" aria-label="XC reach options">
     <div>
-      <Segments act="xc-shape:" label="Task shape" value={S.xc.shape} options={SHAPES} />
-      <Segments act="xc-win:" label="Time window" value={S.xc.window} options={WINDOWS} />
+      <Segments act={shape => `xc-shape:${shape}`} label="Task shape" value={S.xc.shape} options={SHAPES} />
+      <Segments act={window => `xc-win:${window}`} label="Time window" value={S.xc.window} options={WINDOWS} />
     </div>
     <div>
-      <Segments act="xc-polar:" label="Wing class" value={S.xc.polar} options={XC_WING_OPTIONS} />
+      <Segments act={polar => `xc-polar:${polar}`} label="Wing class" value={S.xc.polar} options={XC_WING_OPTIONS} />
       <Toggle act="xc-haz" label="Hazards: hazard hatching" on={S.xc.hatches}>
         Hazards
       </Toggle>

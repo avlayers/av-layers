@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { blank } from '@av/feed';
-import { S, watch } from '@av/state';
+import { isCommand, S, watch } from '@av/state';
 import { borrowSettings, ownValue } from '@av/state/store';
 import { KEYS } from '../src/pages/more/Keys.tsx';
 import { SCREENS } from './screens.ts';
@@ -281,6 +281,12 @@ describe('the search', () => {
 
 it('every command that waits for a part is defined there', () => {
   expect(undefinedCommands).toEqual([]);
+});
+it('every command in the list is defined', () => {
+  const [, list = ''] = readFileSync('packages/state/src/commands.ts', 'utf8').split(/interface Arguments \{|^\}/m);
+  const names = [...list.matchAll(/^ {2}'?([a-z][\w-]*)'?:/gm)].map(([, name]) => name!);
+  expect(names.length).toBeGreaterThan(100);
+  expect(names.filter(name => !isCommand(name))).toEqual([]);
 });
 it('the back button closes pages and panes one after another', async () => {
   await open();

@@ -40,7 +40,7 @@ export function Guide() {
   }, [open, part]);
   return (
     <>
-      <PageHead tabs={<Tabs of={TABS} open={open} act="guide" />} />
+      <PageHead tabs={<Tabs of={TABS} open={open} act={id => `guide:${id}`} />} />
       <div class="guide" data-scroll key={open} ref={sheet}>
         {lack ? <Nothing of={lack} /> : <Page />}
       </div>

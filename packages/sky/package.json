@@ -14,6 +14,7 @@
     "@av/air": "workspace:*",
     "@av/thermodynamics": "workspace:*",
     "@av/solar": "workspace:*",
+    "@av/state": "workspace:*",
     "@av/tokens": "workspace:*"
   }
 }

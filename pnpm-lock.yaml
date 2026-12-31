@@ -694,6 +694,9 @@ importers:
       '@av/solar':
         specifier: workspace:*
         version: link:../solar
+      '@av/state':
+        specifier: workspace:*
+        version: link:../state
       '@av/thermodynamics':
         specifier: workspace:*
         version: link:../thermodynamics
@@ -740,6 +743,9 @@ importers:
       '@av/sky':
         specifier: workspace:*
         version: link:../sky
+      '@av/state':
+        specifier: workspace:*
+        version: link:../state
       '@av/tokens':
         specifier: workspace:*
         version: link:../tokens

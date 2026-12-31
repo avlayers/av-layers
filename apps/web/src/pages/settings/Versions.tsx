@@ -16,7 +16,7 @@ export function Versions() {
     <section>
       <Row name="Version">
         <Segments
-          act="version:"
+          act={path => `version:${path}`}
           label="Version"
           value={own.path}
           options={versions.map(({ name, path }) => ({ value: path, show: name }))}
