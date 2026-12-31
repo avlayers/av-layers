@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { manifestV5Schema, type ProvenanceFrameReference } from '@av/contracts';
 import { buildForecast } from './build.js';
 import { BUILD_BUDGETS } from './capacity.js';
-import { buildShard, createBuildPlan, finalizeBuild, type BuildPlan } from './parallel.js';
+import { buildShard, createBuildPlan, finalizeBuild, type BuildPlan, type WholeDomainReceipt } from './parallel.js';
 import { assertValidatedBuild } from './validate.js';
 import { sha256 } from './local-file.js';
 import { CYCLE, fixtureProvider, copyFixture, terrainFixture, mask, twoFrameProduct as product } from '../parallel-fixtures.js';
@@ -78,7 +78,7 @@ describe('whole-domain parallel receipt integrity', () => {
     artifacts: { layer: string; frame: string; tilesKey: string; tilesSha256: string }[];
     provenance: ProvenanceFrameReference[];
     surfaces: { id: 'native' | 'fine'; channelCount: number; shards: { firstBlock: number; blockCount: number; storedCells: number; bytes: number; key: string; sha256: string }[] }[];
-    metrics: { frames: Record<string, unknown> };
+    metrics: { frames: WholeDomainReceipt['metrics']['frames'] };
   };
   let receiptRoot: string, plan: BuildPlan, source: ReturnType<typeof fixtureProvider>;
   beforeAll(async () => {
@@ -228,7 +228,8 @@ describe('whole-domain parallel receipt integrity', () => {
     ['provenance-hour', receipt => { receipt.provenance[0]!.hour += 1; }, /provenance/],
     ['provenance-key', receipt => { receipt.provenance[0]!.key = 'builds/other/provenance/f002.json'; }, /provenance/],
     ['artifact-extra', receipt => { receipt.artifacts.push({ layer: 'usable-lift-msl', frame: 'f002', tilesKey: 'builds/tampered/tampered/x.pmtiles', tilesSha256: 'a'.repeat(64) }); }, /artifacts/],
-    ['metric-frames', receipt => { receipt.metrics.frames = { f999: {} }; }, /metric frames/],
+    ['metric-frames', receipt => { receipt.metrics.frames = { f999: Object.values(receipt.metrics.frames)[0]! }; }, /metric frames/],
+    ['metric-summary', receipt => { Object.values(receipt.metrics.frames)[0]!['usable-lift-msl']!.valid = -1; }, /usable-lift-msl/],
     ['surface-missing', receipt => { receipt.surfaces.pop(); }, /surface set/],
     ['surface-duplicate', receipt => { receipt.surfaces = [receipt.surfaces[0]!, structuredClone(receipt.surfaces[0]!)]; }, /surface set/],
     ['surface-order', receipt => { receipt.surfaces.reverse(); }, /surface set/],

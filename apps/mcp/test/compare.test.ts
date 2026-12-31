@@ -213,6 +213,19 @@ describe('compare', () => {
     expect(fine.kind === 'compared' && fine.models.every(m => !m.wind)).toBe(true);
   });
 
+  it('keeps a fully read gust hazard hour out of windows where the wind is unchecked', async () => {
+    // 57.6 km/h gusts at 13:00 local; a launch 500 m over the models' ground sets the gust hazard aside.
+    const day = (await compareForecast(multiClient(both, (model, frame) => {
+      fair(model, frame);
+      if (new Date(frame.validTime).getUTCHours() === 12 && frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 16;
+    }), { ...req, launch_altitude_msl_m: 2000 }, options)).days[0]!;
+    if (day.kind !== 'compared') throw new Error(day.kind);
+    expect(day.models).toMatchObject([
+      { model: 'icon-eu', wind: 'unchecked', windows: [{ from: '11:00', to: '12:00' }, { from: '14:00', to: '14:00' }] },
+      { model: 'gfs', wind: 'unchecked', windows: [{ from: '11:00', to: '12:00' }, { from: '14:00', to: '14:00' }] }
+    ]);
+  });
+
   it('splits on staggered storms across families without extra upstream reads, and attributes mixed-coverage late storms truthfully', async () => {
     // Staggered storm: 14:00 UTC (15:00 local) on icon-eu, 15:00 UTC (16:00 local) on gfs.
     const staggeredCalls: string[] = [];

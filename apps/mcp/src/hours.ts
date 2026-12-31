@@ -46,6 +46,8 @@ export interface Rules { readonly goal: 'soaring' | 'mellow' | 'wind'; /** Rank 
 export type Goal = Rules['goal'] | 'xc';
 export const rulesOf = ({ goal = 'soaring', limits, between }: { readonly goal?: Goal | undefined } & Pick<Rules, 'limits' | 'between'>): Rules =>
   ({ ...(goal === 'xc' ? { goal: 'soaring', xc: true } : { goal }), limits, between });
+/** The reason a fully read hazard hour has no stars: it keeps the hour out of windows, and no answer lists it. */
+export const NO_STARS = 'no-stars';
 /** Why an hour does not count. Answers show `id`; `kind` lets a caller set some aside, such as the launch fit once a pilot is in the air. */
 interface Reason { readonly id: string; readonly kind: 'hazard' | 'launch_fit' | 'unchecked' | 'height' | 'goal' | 'limit' }
 
@@ -221,7 +223,8 @@ export function judgeHour({ frame, aloft: given }: { readonly frame: PointFrame;
   if (launch.altitude !== undefined && baseM !== null && baseM <= launch.altitude) out('cloudbase-below-launch', 'height');
   if (rules.goal === 'mellow') for (const id of [...hour.advisories.filter(id => id === 'storm-risk' || id === 'wet'), ...hour.cautions ?? []]) out(id, 'goal');
   else if (rules.goal === 'soaring') {
-    if (hour.stars === null) unread();
+    // A hazard hour has no stars by rule: with every input read that is no unread check, yet the hour stays out where `compare` sets its wind hazard aside.
+    if (hour.stars === null) out(hour.checked === 'warning' && !hour.missing_checks.length ? NO_STARS : 'unchecked', 'unchecked');
     else if (!hour.stars || mapped && card.noLift) out('no-soarable-lift', 'goal');
     if (liftAboveM !== null && liftAboveM <= 0) out('lift-below-launch', 'height');
   }

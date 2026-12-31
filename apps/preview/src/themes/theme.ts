@@ -21,7 +21,6 @@ export const DAYLIGHT_RAIN = {
 /** Top of the lift palette, the last stop of every lift ramp. */
 export const MAX_LIFT_M = LIFT_EDGES[LIFT_EDGES.length - 1] ?? 6700;
 
-type LiftEncodingMode = 'smooth' | 'stepped-contour' | 'classic-raw';
 export type CloudStyleId = 'sunlit-veil' | 'nephanalysis' | 'satellite-ir';
 
 export interface RgbaStop {
@@ -107,8 +106,6 @@ export interface ThemeRecord<Id extends string = string> {
   /** False keeps the published Lift palette. */
   readonly remap: boolean;
   readonly darkChrome: boolean;
-  readonly liftMode: LiftEncodingMode;
-  readonly liftContourStepM: number;
   readonly cloudStyle: CloudStyleId;
   readonly isobar: IsobarThemeTokens;
   readonly cloudContours: CloudContourTokens;

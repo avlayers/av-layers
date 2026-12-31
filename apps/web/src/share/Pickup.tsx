@@ -66,10 +66,15 @@ function Meeting(end: End) {
           Directions
         </a>
         {t !== null && (
-          <Button act="send-driver" label="Send this page to the driver">
+          <button
+            class="button"
+            data-act="send-driver"
+            aria-label="Send this page to the driver"
+            disabled={end.isWaiting}
+          >
             <Icon id="message" size="lg" />
             Send
-          </Button>
+          </button>
         )}
       </div>
     </>

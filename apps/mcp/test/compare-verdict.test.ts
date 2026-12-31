@@ -495,6 +495,12 @@ describe('trend', () => {
     expect(trend([run('a', 6, blind), run('b', 12, blind)], cover, false, true).verdict).toBe('not_compared');
   });
 
+  it('never names the hidden no-stars reason as why a run has no window', () => {
+    // A hazard hour compare set aside, kept out by its lift as well, against the same hours unread.
+    const out = (id: string) => model('x', 'icon', 2, null, { edit: clock => clock >= 9 && clock <= 14 ? { out: id } : {} });
+    expect(trend([run('a', 6, out('no-stars')), run('b', 12, out('unchecked'))], cover, false, true).changes).toEqual([]);
+  });
+
   it('lists a run\'s windows apart, not as one span', () => {
     const two = model('x', 'icon', 2, null, { edit: clock => clock === 9 || clock === 10 || clock === 15 || clock === 16 ? { window: true, stars: 3, out: null } : {} });
     const result = trend([run('a', 6, two), run('b', 12, model('x', 'icon', 2, [9, 16]))], cover, false, true);

@@ -30,6 +30,8 @@ interface ViewInput {
   /** Heights count from the launch, as they always do at a tow field. */
   readonly above: boolean;
   readonly bestDay: string | null;
+  /** Outlook days whose stars changed since the previous run, `YYYY-MM-DD`, with the figures beside their name: `4→2★`. */
+  readonly changes: ReadonlyMap<string, string>;
   /** The first and the last of the days shown side by side, `YYYY-MM-DD`. */
   readonly shown: readonly [first: string, last: string];
 }
@@ -134,7 +136,7 @@ export function createPointView(build: PinnedBuild, point: GeoPoint, timeZone: s
   const painted = new Map<number, { readonly hours: readonly (Hour | null | undefined)[]; readonly day: Day }>();
   let place: { readonly key: string; readonly relief: Relief | null; readonly spot: Spot; readonly place: Place; factsOf(hour: Hour): Facts } | null = null;
 
-  return ({ loaded, isSettled, loading, hours: forecast, units, launch, airspace, relief, above, bestDay, shown }: ViewInput): PointView => {
+  return ({ loaded, isSettled, loading, hours: forecast, units, launch, airspace, relief, above, bestDay, changes, shown }: ViewInput): PointView => {
     const { format, strain } = formatFor(units);
     const lowM = model(forecast), ground = forecast.find(hour => hour.fineTerrainM != null)?.fineTerrainM ?? lowM ?? 0;
     const hourAt = (t: number): Hour | null | undefined => {
@@ -194,6 +196,7 @@ export function createPointView(build: PinnedBuild, point: GeoPoint, timeZone: s
         const date = clock.date(day), { short, number } = dayName(date);
         return `${date === bestDay ? '★ ' : ''}${short} ${number}`;
       },
+      dayMark: day => changes.get(clock.date(day)),
       lack: LACK,
       frameAt: t => momentAt(t)?.now.id ?? null,
       snap(t) {

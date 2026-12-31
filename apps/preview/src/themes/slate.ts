@@ -5,8 +5,6 @@ export const slateChrome = { id: 'slate', label: 'Dark Slate', darkChrome: true,
 
 export const slateLift = {
   remap: true,
-  liftMode: 'smooth',
-  liftContourStepM: 0,
   liftStops: [
     { at: 0, r: 78, g: 48, b: 24, a: 16 },
     { at: 300, r: 112, g: 67, b: 30, a: 56 },

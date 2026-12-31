@@ -5,7 +5,18 @@ import { blow, field, judge, noon, QUIET, say, slope } from '../../test/noon.ts'
 import { bareSpot } from '../bare.ts';
 import { airOver, facts } from '../facts.ts';
 import { DEFAULT_LIMITS, kmh } from '../limits.ts';
-import { airCall, checkOf, isWarning, longest, spansOf, RANK, REASONS, type CheckId, type Verdict } from './index.ts';
+import {
+  airCall,
+  checkOf,
+  isGrounded,
+  isWarning,
+  longest,
+  spansOf,
+  RANK,
+  REASONS,
+  type CheckId,
+  type Verdict
+} from './index.ts';
 
 describe('the call', () => {
   it('is ok on a calm day at noon', () => {
@@ -68,6 +79,14 @@ describe('the call', () => {
     expect(say(noon(), { at: slope({ closed: true }) })).toBe('no closed');
     expect(say(noon(), { at: slope({ closed: null }) })).toBe('ok? unlisted');
     expect(say(noon({ storm: 3 }), { at: slope({ closed: null }) })).toBe('no storm');
+  });
+  it('is marginal up to 1.35 times a lower limit of the pilot, compared in whole km/h', () => {
+    const limits = { ...DEFAULT_LIMITS, wind: kmh(15) };
+    const windy = (speed: number): string => say(noon({ speed, gust: kmh(speed + 1) }), { limits });
+    expect([20, 21].map(windy)).toEqual(['care wind', 'no wind-far']);
+  });
+  it('has no lift for anybody in an hour of rain', () => {
+    expect([noon(), noon({ rain: 3 })].map(hour => isGrounded(facts(hour, slope())))).toEqual([false, true]);
   });
   it('has at most four words for every reason', () => {
     for (const { name } of Object.values(REASONS)) expect(name.split(' ').length, name).toBeLessThanOrEqual(4);
