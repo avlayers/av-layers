@@ -277,6 +277,18 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(solved.triangleM[center]!).toBeGreaterThan(40_000);
   });
 
+  it('caps a triangle by the Open reach from launch, so a cell without lift to climb out shows none (#2388)', () => {
+    const lattice = makeSyntheticLattice({ windU: 1.5, windV: 0, climbMps: 2.0, ceilingM: 2700 });
+    const cells = lattice.columns * lattice.rows, center = 16 * 32 + 16;
+    lattice.climbMps[center] = 0; // no thermal at the launch in the first hour
+    const solved = solveXcGrid(lattice, XC_POLAR_PRESETS['pg-sport']);
+    expect(solved.openM[center]).toBe(0);
+    expect(solved.triangleM[center]).toBe(0);
+    expect(solved.triangleM[cells + center]!).toBeGreaterThan(40_000);
+    // Each leg is at most half the Open reach, as the triangle field caps it.
+    expect(Math.max(...solved.triangleM.map((t, fc) => t - 1.5 * solved.openM[fc]!))).toBeLessThanOrEqual(1);
+  });
+
   it('preserves low-speed headwind penetration and the water reserve for both XC solvers', () => {
     expect(wingFromSpeedKmh(5).trimSpeedKmh).toBe(34.5);
     expect(wingFromSpeedKmh(36)).toBe(XC_POLAR_PRESETS['pg-club']);
@@ -4593,8 +4605,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const axis = new Float32Array(cells).fill(1 / spacing), zero = new Float32Array(cells);
     const lat: XcLattice = { ...base, dxM: spacing, dyM: spacing, metricBasis: { dFxEast: axis, dFyNorth: axis, dFyEast: zero, dFxNorth: zero } };
     const fromBaseM: number[] = [];
-    const { openM } = solveXcOpenGrid(lat, polar, undefined, (_ctx, f, cell, maxD) => {
-      if (cell === c) fromBaseM[f] = maxD;
+    const { openM } = solveXcOpenGrid(lat, polar, undefined, ({ dpNext }, f, cell) => {
+      if (cell === c) fromBaseM[f] = Math.max(...dpNext.subarray(cell * DIRS, (cell + 1) * DIRS));
       return 0;
     });
     const share = (2600 - 600) / 1.8 / 3600;

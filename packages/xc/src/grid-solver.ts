@@ -441,6 +441,7 @@ export function solveXcOpenGrid(
   raw: XcLattice,
   polar: XcWingPolar = wingFromSpeedKmh(),
   opts?: SolveXcGridOptions,
+  /** Closed triangle at frame `f` from `cell`, capped by `openMaxM`, the Open reach after the climb from launch (#2388). */
   evalTri?: (ctx: OpenReachFrameContext, f: number, cell: number, openMaxM: number) => number
 ): SolvedXcFields {
   const sB = 8 * DIRS + 35 + (raw.airspace ? 5 : 0), fB = 19 + (opts?.allowWindHazard && raw.windTermQ ? 1 : 0) + (raw.airspace ? 4 : 0);
@@ -533,7 +534,7 @@ export function solveXcOpenGrid(
       if (bestM >= 0 && openD >= 1000) bearingDeg[fc] = Math.round((bestM * 360) / DIRS) % 360;
       if (openD > dayPeakOpenM[cell]!) { dayPeakOpenM[cell] = openD; bestStartFrameIdx[cell] = f; bestDayBearingDeg[cell] = bearingDeg[fc]!; }
       if (evalTri) {
-        const triM = evalTri(ctx, f, cell, maxD);
+        const triM = evalTri(ctx, f, cell, openD);
         triangleM[fc] = triM;
         if (triM > dayPeakTriangleM[cell]!) dayPeakTriangleM[cell] = triM;
       }
