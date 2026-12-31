@@ -225,15 +225,18 @@ describe('over time', () => {
     await becomes(['icon-eu-100']);
   });
   it('keeps the replacement of a withdrawn run while another model renews', async () => {
-    const { state, api, runs, requests, becomes } = server(buildAt('icon-eu'), buildAt('gfs', 6));
+    /* GFS runs longer, so its run stays in the chain after ICON-EU's newer one */
+    const gfs = (hours: number) =>
+      buildOf({ model: 'gfs', id: `gfs-${100 + hours}`, cycle: CYCLE + hours * HOUR, hours: firstHours(72) });
+    const { state, api, runs, becomes } = server(buildAt('icon-eu'), gfs(6));
     await becomes(['icon-eu-100', 'gfs-106']);
     /* in one check ICON-EU has a newer run that is slow to answer, and GFS is rolled back */
     let answer = (): void => {};
     const slow = new Promise<void>(resolve => {
       answer = resolve;
     });
-    state.rows = [rowOf(buildAt('icon-eu', 3)), rowOf(buildAt('gfs', 3), { rolledBackFrom: ['gfs-106'] })];
-    state.builds = [buildAt('icon-eu', 3), buildAt('gfs', 3)];
+    state.builds = [buildAt('icon-eu', 3), gfs(3)];
+    state.rows = [rowOf(state.builds[0]!), rowOf(state.builds[1]!, { rolledBackFrom: ['gfs-106'] })];
     api.isWithdrawn.mockImplementation((_model, id) => id === 'gfs-106');
     api.latest.mockClear().mockImplementation(async (model: string) => {
       if (model === 'icon-eu') await slow;
@@ -245,11 +248,7 @@ describe('over time', () => {
     await becomes(['icon-eu-100', 'gfs-103']);
     answer();
     await renewed;
-    await becomes(['icon-eu-103']);
-    expect(requests.held<LiveRun>('run').map(([, run]) => run.build.manifest.buildId)).toEqual([
-      'icon-eu-103',
-      'gfs-103'
-    ]);
+    await becomes(['icon-eu-103', 'gfs-103']);
     expect(api.latest.mock.calls.filter(([model]) => model === 'gfs')).toHaveLength(1);
   });
   it('evicts a run withdrawn between catalogue refreshes', async () => {
