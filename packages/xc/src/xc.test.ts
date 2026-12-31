@@ -3137,6 +3137,42 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(routes.length).toBe(1);
   });
 
+  describe('start-choice rules, on maps the finder solves (#2338)', () => {
+    const start = (lattice: XcLattice, mode?: 'open') => {
+      const o = 12 * 24 + 12, { routes } = suggestXcRoutes(lattice, { lat: lattice.lats[o]!, lon: lattice.lons[o]! }, { polar: 'pg-sport', ...(mode ? { mode } : {}) });
+      return routes[0]?.startFrame;
+    };
+
+    it('offers the first hour that reaches 60 % of the best start', () => {
+      // Lift that varies hour to hour leaves the first hour sixth by its own reach but above the 60 % share.
+      const lattice = makeSyntheticLattice({ columns: 24, rows: 24, frameCount: 10, windU: 1.46, windV: 1.09 }), cells = 576;
+      const climb = [2.19, 2.05, 2.53, 1.21, 1.93, 0.98, 1.03, 2.99, 1.65, 0.84], ceil = [2955, 1773, 1834, 1830, 2971, 2178, 1600, 2791, 2743, 2347];
+      for (let f = 0; f < 10; f++) { lattice.climbMps.fill(climb[f]!, f * cells, (f + 1) * cells); lattice.ceilingM.fill(ceil[f]!, f * cells, (f + 1) * cells); }
+      expect(start(lattice, 'open')).toBe('f010');
+    });
+
+    it('ranks starts the launch map cannot leave by the neighbours their ceiling clears', () => {
+      // Below the 2,200 m ring around the launch, 10:00-14:00 read no reach on the map. Of those, only 13:00 and 14:00 clear
+      // the ring with the route margin, and the finder offers its longest triangle from 13:00.
+      const lattice = makeSyntheticLattice({ columns: 24, rows: 24, frameCount: 10, windU: 1, windV: 0.5, climbMps: 1.8, ceilingM: 3200 });
+      const o = 12 * 24 + 12, cells = 576;
+      for (const d of [-25, -24, -23, -1, 1, 23, 24, 25]) lattice.crestM[o + d] = 2200;
+      for (let f = 0; f < 5; f++) lattice.ceilingM[f * cells + o] = f < 3 ? 2350 : 2450;
+      expect(start(lattice)).toBe('f013');
+    });
+
+    it('picks the early hour by neighbour reach when the launch map reads none at any start', () => {
+      // Every hour reads no reach on the map at the launch, and 10:00 does not clear the ring: the early slot goes by the
+      // neighbours' reach and starts at 11:00.
+      const lattice = makeSyntheticLattice({ columns: 24, rows: 24, frameCount: 10, windU: 0.99, windV: -0.64, climbMps: 1.8, ceilingM: 3200 });
+      const o = 12 * 24 + 12, cells = 576;
+      const ceil = [2350, 2537, 2487, 2529, 2512, 2350, 2350, 2350, 2507, 2520], climb = [0.79, 1.93, 1.89, 1.5, 2.61, 0.43, 1.35, 2.98, 0.82, 0.59];
+      for (const d of [-25, -24, -23, -1, 1, 23, 24, 25]) lattice.crestM[o + d] = 2200;
+      for (let f = 0; f < 10; f++) { lattice.ceilingM[f * cells + o] = ceil[f]!; lattice.climbMps[f * cells + o] = climb[f]!; }
+      expect(start(lattice, 'open')).toBe('f011');
+    });
+  });
+
   it('finds as long a closed route for one type as for all, after a windy morning', () => {
     const N = 41, cell = 20 * N + 20, lattice = makeSyntheticLattice({ columns: N, rows: N, frameCount: 9, windU: 0, windV: 0, climbMps: 1.8, ceilingM: 2600 });
     lattice.windU.fill(4, 0, 3 * N * N);
