@@ -1,9 +1,13 @@
 import tzLookup from '@photostructure/tz-lookup';
-import { normalizeLon } from '@av/contracts/geometry';
+import { distanceM, METRES_PER_DEGREE, normalizeLon } from '@av/contracts/geometry';
 import { formatPlaceTime, isUtcZone, longitudeOffsetHours, shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type PlaceTimeStyle } from './client-time.ts';
+import { SITE_ZONE_NAMES, SITE_ZONE_POINTS } from './site-zones.ts';
 
 export { shortTimeZoneNameAt, timeZoneOffsetMinutesAt };
 import type { GeoPoint } from './client-types.ts';
+
+const OVERRIDE_RADIUS_M = 1_000;
+const OVERRIDE_LAT_DEG = OVERRIDE_RADIUS_M / METRES_PER_DEGREE;
 
 interface SiteTimeZoneResolution {
   readonly timeZone: string;
@@ -16,9 +20,31 @@ function timeZoneForLongitude(lon: number): string {
   return offsetHours === 0 ? 'Etc/UTC' : `Etc/GMT${offsetHours > 0 ? '-' : '+'}${Math.abs(offsetHours)}`;
 }
 
+/** Raw `@photostructure/tz-lookup` zone without border-launch overrides. */
+export function baseCivilZone(lat: number, lon: number): string | null {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90) return null;
+  try { return tzLookup(lat, normalizeLon(lon)) || null; } catch { return null; }
+}
+
+function siteZoneOverride(lat: number, lon: number): string | null {
+  let best = OVERRIDE_RADIUS_M;
+  let zone: string | null = null;
+  for (let i = 0; i < SITE_ZONE_POINTS.length; i += 3) {
+    const slat = SITE_ZONE_POINTS[i]!;
+    if (Math.abs(lat - slat) > OVERRIDE_LAT_DEG) continue;
+    const d = distanceM({ lat, lon }, { lat: slat, lon: SITE_ZONE_POINTS[i + 1]! });
+    if (d <= best) {
+      best = d;
+      zone = SITE_ZONE_NAMES[SITE_ZONE_POINTS[i + 2]!] ?? null;
+    }
+  }
+  return zone;
+}
+
 /**
- * Resolves the civil IANA time zone for `(lat, lon)` via `@photostructure/tz-lookup`,
- * returning `{ timeZone: 'UTC', isUtcFallback: true }` over international waters.
+ * Resolves the civil IANA time zone for `(lat, lon)`, checking exact border-launch overrides
+ * within 1 km before `@photostructure/tz-lookup`, and returning `{ timeZone: 'UTC', isUtcFallback: true }`
+ * over international waters.
  */
 export function resolveSiteTimeZone(lat: number, lon: number): SiteTimeZoneResolution {
   const timeZone = civilZone(lat, lon);
@@ -27,7 +53,8 @@ export function resolveSiteTimeZone(lat: number, lon: number): SiteTimeZoneResol
 
 function civilZone(lat: number, lon: number): string | null {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90) return null;
-  try { return tzLookup(lat, normalizeLon(lon)) || null; } catch { return null; }
+  const wrappedLon = normalizeLon(lon);
+  return siteZoneOverride(lat, wrappedLon) ?? baseCivilZone(lat, wrappedLon);
 }
 
 /** Map clock zone: civil on land, nautical offshore, UTC when lookup fails. */
