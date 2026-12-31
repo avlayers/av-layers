@@ -32,7 +32,7 @@ interface ToolDeps {
   readonly now: () => number;
   readonly airspaceTag?: string;
   /** Runs `work` with a fresh metered client when the budget allows and charges what it spent; returns the refusal text otherwise. */
-  readonly gate: <T>(work: (api: LaunchClient) => Promise<T>, units?: number) => Promise<{ value: T } | { refused: string }>;
+  readonly gate: <T>(work: (api: LaunchClient) => Promise<T>, units?: number, tool?: string) => Promise<{ value: T } | { refused: string }>;
 }
 
 const MODEL = z.enum(['auto', ...MODEL_IDS])
@@ -116,8 +116,8 @@ function result(value: object) {
 const failure = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
 
 /** An error as the assistant can act on it; every one is logged. A latest run gone means publishing stalls: busy. */
-function explain(error: unknown, pinnedRun: boolean): string {
-  console.error('MCP tool failed', String(error));
+function explain(error: unknown, pinnedRun: boolean, tool: string): string {
+  console.error('MCP tool failed', { tool, error: String(error) });
   if (error instanceof SiteIndexUnavailable) return 'The site catalogue is unavailable. Try again; point needs only coordinates';
   if (error instanceof UpstreamLimitError || error instanceof AreaBusyError || error instanceof AskError) return error.message;
   if (error instanceof CompareDateError) return error.message;
@@ -131,19 +131,19 @@ function explain(error: unknown, pinnedRun: boolean): string {
 /** The MCP server for one request. Every tool is read-only, so retries and parallel calls are harmless. */
 export function createServer(deps: ToolDeps): McpServer {
   const server = new McpServer({ name: 'av-layers', title: 'AV Layers forecast', version: '1.0.0' }, { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } });
-  const run = async (work: (api: LaunchClient) => Promise<object>, pinnedRun = false, units?: number) => {
+  const run = async (tool: string, work: (api: LaunchClient) => Promise<object>, pinnedRun = false, units?: number) => {
     try {
-      const outcome = await deps.gate(work, units);
+      const outcome = await deps.gate(work, units, tool);
       return 'refused' in outcome ? failure(outcome.refused) : result(outcome.value);
     } catch (error) {
-      return failure(explain(error, pinnedRun));
+      return failure(explain(error, pinnedRun, tool));
     }
   };
 
   // Route and lined-reach calls may hold up to MAX_PACK_BYTES (16 MiB) of packs, so two leases cap them at two per isolate.
   const PLANNING_MS = 20_000, PLANNING_WAIT_MS = PLANNING_MS - 2_000, ROUTE_LEASES = 2;
-  const planning = (signal: AbortSignal, pinnedRun: boolean, work: (api: LaunchClient, options: Options) => Promise<object>, units?: number, leases = 1) =>
-    run(api => {
+  const planning = (tool: string, signal: AbortSignal, pinnedRun: boolean, work: (api: LaunchClient, options: Options) => Promise<object>, units?: number, leases = 1) =>
+    run(tool, api => {
       const options = { appOrigin: deps.appOrigin, now: deps.now, signal: AbortSignal.any([signal, AbortSignal.timeout(PLANNING_MS)]) };
       return slot(options.signal, () => work(api, options), { leases, waitMs: PLANNING_WAIT_MS });
     }, pinnedRun, units);
@@ -160,7 +160,7 @@ export function createServer(deps: ToolDeps): McpServer {
       .refine(args => !args.words || args.model === undefined, 'words and model: make two calls'),
     outputSchema: CATALOG_OUT,
     annotations: READ_ONLY
-  }, (args, ctx) => run(api => catalogAnswer(api, { place: args.lat !== undefined && args.lon !== undefined ? { lat: args.lat, lon: args.lon } : null, words: args.words, model: args.model }, { now: deps.now, signal: ctx.mcpReq.signal })));
+  }, (args, ctx) => run('catalog', api => catalogAnswer(api, { place: args.lat !== undefined && args.lon !== undefined ? { lat: args.lat, lon: args.lon } : null, words: args.words, model: args.model }, { now: deps.now, signal: ctx.mcpReq.signal })));
 
   server.registerTool('resolve', {
     title: 'Launches and towns',
@@ -177,7 +177,7 @@ export function createServer(deps: ToolDeps): McpServer {
       truncated: z.boolean(), attribution: z.string()
     }),
     annotations: READ_ONLY
-  }, (args, ctx) => run(() => args.name !== undefined
+  }, (args, ctx) => run('resolve', () => args.name !== undefined
     ? resolveName(deps.appOrigin, { name: args.name, country: args.country }, ctx.mcpReq.signal)
     : resolveNear(deps.appOrigin, { lat: args.lat!, lon: args.lon!, radius_km: args.radius_km, country: args.country }, ctx.mcpReq.signal)));
 
@@ -205,7 +205,7 @@ export function createServer(deps: ToolDeps): McpServer {
         { message: `places with detail hours: one day, and between a span of at most ${PLACE_HOURS} hours over all places together (6 places: 4 hours each)`, path: ['detail'] }),
     outputSchema: POINT_OUT,
     annotations: READ_ONLY
-  }, ({ places, lat, lon, include_night, launch_altitude_msl_m, ...args }, ctx) => run(async api => {
+  }, ({ places, lat, lon, include_night, launch_altitude_msl_m, ...args }, ctx) => run('point', async api => {
     const options = { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal };
     return places ? pointPlaces(api, { ...args, places }, options) : pointForecast(api, { ...args, lat: lat!, lon: lon!, include_night, launch_altitude_msl_m }, options);
   }, !!args.run));
@@ -223,7 +223,7 @@ export function createServer(deps: ToolDeps): McpServer {
     }).refine(...GOAL_FITS),
     outputSchema: FIND_OUT,
     annotations: READ_ONLY
-  }, (args, ctx) => run(api => findLaunches(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal })));
+  }, (args, ctx) => run('find', api => findLaunches(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal })));
 
   server.registerTool('area', {
     title: 'Storms, rain and lines around a place',
@@ -239,7 +239,7 @@ export function createServer(deps: ToolDeps): McpServer {
     }).refine(pinned, PINNED),
     outputSchema: AREA_OUT,
     annotations: READ_ONLY
-  }, (args, ctx) => run(api => areaForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run));
+  }, (args, ctx) => run('area', api => areaForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run));
   server.registerTool('compare', {
     title: 'How sure is it',
     description: 'Every model at one place for 1-3 local days from today: whether independent model families agree on a flying window (by the same hour rule as point), what splits them, and how the forecast moved over the last runs. Each day has meaning, one sentence to pass on; agreement.verdict agree_window or agree_no_window is the only agreement, and trend.verdict steady the only "it held". Use it when the pilot asks how sure, whether the models agree, or what changed since a run, or the day is marginal; for one or two places from find or point, not every candidate. Give the same goal, limits and hours as the point call it follows. Never say sure: models can share an error.',
@@ -255,7 +255,7 @@ export function createServer(deps: ToolDeps): McpServer {
     }).refine(...GOAL_FITS),
     outputSchema: COMPARE_OUT,
     annotations: READ_ONLY
-  }, (args, ctx) => run(api => compareForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal })));
+  }, (args, ctx) => run('compare', api => compareForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal })));
 
   server.registerTool('column', {
     title: 'Air above a place',
@@ -281,7 +281,7 @@ export function createServer(deps: ToolDeps): McpServer {
         { message: `to_local_hour must be at or after from_local_hour, at most ${MAX_SPAN_HOURS} hours: split longer spans`, path: ['to_local_hour'] }),
     outputSchema: COLUMN_OUT,
     annotations: READ_ONLY
-  }, (args, ctx) => run(api => columnForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run));
+  }, (args, ctx) => run('column', api => columnForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run));
 
   const forecast = {
     model: MODEL.optional(), run: RUN.optional(),
@@ -305,7 +305,7 @@ export function createServer(deps: ToolDeps): McpServer {
       .refine(paired, 'Give speed_kmh and speed_basis together')
       .refine(a => !(a.speed_kmh || a.headings) || !!(a.start && a.speed_kmh && a.shape !== 'triangle'), 'A line needs start, open shape and pace'),
     outputSchema: output, annotations: READ_ONLY
-  }, (args, ctx) => planning(ctx.mcpReq.signal, !!args.run, (api, options) => reach(api, args, options), args.speed_kmh ? ROUTE_UNITS : undefined, args.speed_kmh ? ROUTE_LEASES : 1));
+  }, (args, ctx) => planning('reach', ctx.mcpReq.signal, !!args.run, (api, options) => reach(api, args, options), args.speed_kmh ? ROUTE_UNITS : undefined, args.speed_kmh ? ROUTE_LEASES : 1));
 
   server.registerTool('suggest', {
     title: 'Find XC tasks from a launch',
@@ -317,7 +317,7 @@ export function createServer(deps: ToolDeps): McpServer {
     }).refine(pinned, PINNED).refine(a => !(a.start && a.date), 'Give start or date')
       .refine(a => !(a.solver_speed_kmh && a.wing), 'Choose one wing or custom speed'),
     outputSchema: output, annotations: READ_ONLY
-  }, (args, ctx) => planning(ctx.mcpReq.signal, !!args.run, (api, options) => suggest(api, args, options), SEARCH_UNITS));
+  }, (args, ctx) => planning('suggest', ctx.mcpReq.signal, !!args.run, (api, options) => suggest(api, args, options), SEARCH_UNITS));
 
   server.registerTool('route', {
     title: 'Check a task and its arrival times',
@@ -334,6 +334,6 @@ export function createServer(deps: ToolDeps): McpServer {
       .refine(paired, 'Give speed_kmh and speed_basis together')
       .refine(a => !a.fixed_hour || !(a.speed_kmh || a.pickup || a.land_by), 'Use a timed route for pace, pickup or deadline'),
     outputSchema: output, annotations: READ_ONLY
-  }, (args, ctx) => planning(ctx.mcpReq.signal, !!(args.run || args.url), (api, options) => task(api, args, { ...options, airspaceTag: deps.airspaceTag }), ROUTE_UNITS, ROUTE_LEASES));
+  }, (args, ctx) => planning('route', ctx.mcpReq.signal, !!(args.run || args.url), (api, options) => task(api, args, { ...options, airspaceTag: deps.airspaceTag }), ROUTE_UNITS, ROUTE_LEASES));
   return server;
 }

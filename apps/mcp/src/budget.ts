@@ -25,6 +25,8 @@ const keys = (caller: string, now: number) => {
   return [`m:${iso.slice(0, 7)}`, `d:${day}`, `c:${day}:${caller}`] as const;
 };
 
+const THRESHOLDS = [50, 80, 100] as const;
+
 /**
  * Month, day and per-caller counters in one Durable Object, so every isolate sees one total. Counts live in memory and
  * reach storage on `flush` (the object's alarm), so a call writes no rows; an eviction loses at most the unflushed seconds.
@@ -32,6 +34,9 @@ const keys = (caller: string, now: number) => {
 export class Ledger {
   private readonly counts = new Map<string, number>();
   private readonly dirty = new Set<string>();
+  /** Highest cap threshold logged for each month or day key in this memory. */
+  private readonly crossed = new Map<string, number>();
+  private caps?: Caps;
   /**
    * Units held by calls still running: counted against the caps but never written, so a reset drops them. A hold
    * whose settle never comes (a call cut off, a lost reply) lapses after `HOLD_MS`.
@@ -51,12 +56,21 @@ export class Ledger {
   /** Holds `units` for a call when every cap has room for them, naming the hold; else names the cap that is spent. */
   reserve(caller: string, caps: Caps, units: number, now: number): Promise<{ refused: Refusal } | { hold: string }> {
     return this.serial(async () => {
+      this.caps = caps;
       this.lapse(now);
       // A caller's clock a moment behind a day the ledger already started charges that day.
       const at = this.day && now < Date.parse(this.day) ? Date.parse(this.day) : now;
       const names = keys(caller, at), [month = 0, day = 0, mine = 0] = await this.read(names, at);
-      if (month + units > caps.month) return { refused: 'month' as const };
-      if (day + units > caps.day) return { refused: 'day' as const };
+      if (month + units > caps.month) {
+        const spent = Math.max(0, month - this.held(names[0]));
+        if (spent > 0 && spent + units > caps.month && units <= caps.month) this.reportThreshold(names[0], spent, caps.month, 100);
+        return { refused: 'month' as const };
+      }
+      if (day + units > caps.day) {
+        const spent = Math.max(0, day - this.held(names[1]));
+        if (spent > 0 && spent + units > caps.day && units <= caps.day) this.reportThreshold(names[1], spent, caps.day, 100);
+        return { refused: 'day' as const };
+      }
       if (mine + units > caps.day * caps.ipShare) return { refused: 'caller' as const };
       this.add(names, units);
       const hold = `${this.epoch}:${this.next++}`;
@@ -76,6 +90,7 @@ export class Ledger {
       const all = held?.names ?? keys(caller, now), names = all.filter(name => name.startsWith('m:') || name.slice(2, 12) >= this.day);
       await this.read(names, now);
       this.add(names, spent - (held?.units ?? 0));
+      if (this.caps && spent > 0) this.checkThresholds(names, spent, this.caps);
     });
   }
 
@@ -133,7 +148,7 @@ export class Ledger {
   private async read(names: readonly string[], now: number): Promise<number[]> {
     const day = new Date(now).toISOString().slice(0, 10);
     if (day > this.day) {
-      for (const name of this.counts.keys()) if (!name.startsWith('m:') && !name.includes(day)) { this.counts.delete(name); this.dirty.delete(name); }
+      for (const name of this.counts.keys()) if (!name.startsWith('m:') && !name.includes(day)) { this.counts.delete(name); this.dirty.delete(name); this.crossed.delete(name); }
       this.day = day;
     }
     for (const name of names) if (!this.counts.has(name)) this.counts.set(name, await this.storage.get<number>(name) ?? 0);
@@ -143,6 +158,25 @@ export class Ledger {
   private add(names: readonly string[], delta: number): void {
     for (const name of names) { this.counts.set(name, Math.max(0, this.counts.get(name)! + delta)); this.dirty.add(name); }
     this.changed();
+  }
+
+  private checkThresholds(names: readonly string[], spent: number, caps: Caps): void {
+    for (const name of names) {
+      const cap = name.startsWith('m:') ? caps.month : name.startsWith('d:') ? caps.day : 0;
+      if (cap <= 0) continue;
+      const after = Math.max(0, (this.counts.get(name) ?? 0) - this.held(name));
+      const before = after - spent;
+      for (const percent of THRESHOLDS) {
+        const limit = (cap * percent) / 100;
+        if (before < limit && after >= limit) this.reportThreshold(name, after, cap, percent);
+      }
+    }
+  }
+
+  private reportThreshold(name: string, spent: number, cap: number, percent: number): void {
+    if (percent <= (this.crossed.get(name) ?? 0)) return;
+    this.crossed.set(name, percent);
+    console.warn('MCP spend threshold', { period: name.startsWith('m:') ? 'month' : 'day', percent, spent, cap });
   }
 }
 

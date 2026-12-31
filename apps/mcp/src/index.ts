@@ -58,7 +58,7 @@ export default {
       appOrigin,
       now: Date.now,
       airspaceTag: env.AV_MCP_AIRSPACE_TAG,
-      gate: (work, units) => spend(meter => work(upstreamClient(env.API, ip, meter, env.AV_API_ORIGIN && URL.canParse(env.AV_API_ORIGIN) ? new URL(env.AV_API_ORIGIN).origin : undefined)), units)
+      gate: (work, units, tool) => spend(meter => work(upstreamClient(env.API, ip, meter, env.AV_API_ORIGIN && URL.canParse(env.AV_API_ORIGIN) ? new URL(env.AV_API_ORIGIN).origin : undefined)), units, tool)
     }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0, maxRequestBodySize: MAX_BODY_BYTES,
       // The SDK warns on every request that json mode drops mid-call notifications (none are sent); its errors are logged.
       logger: { warn: () => {}, debug: () => {} }, onerror: error => console.error('MCP handler', String(error)) });
