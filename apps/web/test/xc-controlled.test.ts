@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOADING, mapReading } from '@av/feed';
+import { LOADING, mapReading, type XcTask } from '@av/feed';
 import { clockNow } from '../src/core/clock.ts';
 import { routeRun } from '../src/core/forecast.ts';
 import { readLink, writeLink } from '../src/core/link/index.ts';
@@ -22,12 +22,14 @@ describe('XC suggestions including controlled airspace', () => {
     expect([has('.xc-task'), S.route.points.length]).toEqual([false, 0]);
     await go('xc-controlled');
     expect([button().getAttribute('aria-pressed'), has('.xc-task')]).toEqual(['false', true]);
+    const warned = (t: XcTask) => ({ ...t, dangerAirspace: true, windAdvisory: true });
     use(
       changed({
         xcRoutes: (...args) =>
           mapReading(feed.xcRoutes(...args), est => ({
             ...est,
-            routes: est.routes.map(t => ({ ...t, dangerAirspace: true, windAdvisory: true }))
+            routes: est.routes.map(warned),
+            alternatives: est.alternatives?.map(warned)
           }))
       })
     );

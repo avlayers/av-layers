@@ -96,14 +96,16 @@ describe('live XC route estimates', () => {
     const windyRes = sampleResponse(t0 + HOUR);
     fetchRouteEstimate.mockResolvedValueOnce({
       ...windyRes,
-      routes: [{ ...windyRes.routes[0]!, windAdvisory: true }]
+      routes: [{ ...windyRes.routes[0]!, windAdvisory: true }],
+      alternatives: windyRes.routes
     });
     h.routes(origin, t0 + HOUR, 'pg-sport', { model: null });
     await vi.advanceTimersByTimeAsync(50);
     expect(fetchRouteEstimate).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(400);
     expect(fetchRouteEstimate).toHaveBeenCalledTimes(2);
-    expect(valueOf(h.routes(origin, t0 + HOUR, 'pg-sport', { model: null }))!.routes[0]!.windAdvisory).toBe(true);
+    const windy = valueOf(h.routes(origin, t0 + HOUR, 'pg-sport', { model: null }))!;
+    expect([windy.routes[0]!.windAdvisory, windy.alternatives?.[0]?.metres]).toEqual([true, task.metres]);
 
     const read = vi.spyOn(h.requests, 'read');
     fetchRouteEstimate.mockResolvedValueOnce({ ...sampleResponse(t0), controlled: 'include' });
