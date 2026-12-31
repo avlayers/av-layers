@@ -171,10 +171,10 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
     // `start` returns the download's promise, so this stays raised until that pass finishes.
     void ready().then(packs => (deps.signal.aborted ? undefined : start(packs))).catch(() => {}).finally(() => { passes--; });
   };
-  const runSync = (awake = false) => { begin(packs => packs.sync(awake)); };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const runSync = (awake = false) => { clearTimeout(timer); begin(packs => packs.sync(awake)); };
   // A download the panel started does not raise `passes`. Its progress does, and either one means a new check would abort it.
   const quiet = () => passes === 0 && packsProgress.peek() === null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   const armSync = () => {
     clearTimeout(timer);
     timer = setTimeout(autoSync, SYNC_DELAY_MS);

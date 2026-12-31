@@ -360,6 +360,24 @@ describe('createPackWiring startup gating', () => {
     expect(aborted.sync).not.toHaveBeenCalled();
   });
 
+  it('cancels a pending startup area check when a direct sync starts before it fires', async () => {
+    vi.useFakeTimers();
+    const saved = [{ lat: 46.5, lon: 7.9, name: 'My secret hill' }];
+    const env = await setup({ saved, connection: { type: 'wifi' }, whenReady: () => Promise.resolve() });
+    let finishSync!: () => void;
+    env.sync.mockImplementation(() => new Promise<void>(resolve => { finishSync = resolve; }));
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      env.wiring.saved();
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(env.sync).toHaveBeenCalledTimes(1);
+
+      finishSync();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(env.sync).toHaveBeenCalledTimes(1);
+    } finally { env.controller.abort(); }
+  });
+
   describe('iOS Safari tab first-pack keep warning', () => {
     const iosSafari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1';
     const launch = { lat: 46.5, lon: 7.9, name: 'Interlaken' };
