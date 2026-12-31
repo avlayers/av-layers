@@ -14,7 +14,7 @@ import {
   type XcWindow
 } from '@av/feed';
 import { bearing, distance, pointName, ROUTE_SPEEDS, routeLine, type Format } from '@av/pilot';
-import { clamp } from '@av/air/math';
+import { MINUTE_MS, clamp } from '@av/air/math';
 import type { IconName } from '@av/tokens/icons';
 import { Blank, Icon, Loading, Segments, Svg, Toggle } from '@av/ui';
 import { useEffect, useRef } from 'preact/hooks';
@@ -69,7 +69,7 @@ let aMode: XcWindow | '' = '';
 let qMs = 0;
 let appMs: number | null = null;
 
-const near60s = (a: number, b: number | null): boolean => b !== null && Math.abs(a - b) < 60_000;
+const near60s = (a: number, b: number | null): boolean => b !== null && Math.abs(a - b) < MINUTE_MS;
 
 function xcEstimate(origin: Standing): Reading<XcEstimate> {
   const originKey = `${origin.lat.toFixed(4)},${origin.lon.toFixed(4)}`;
@@ -114,6 +114,7 @@ function applyTask(estimate: XcEstimate, task: XcTask): void {
     along: null,
     selected: null,
     drawing: false,
+    given: false,
     own,
     speed: clamp(task.averageSpeedMps, ...ROUTE_SPEEDS),
     overGround: true,

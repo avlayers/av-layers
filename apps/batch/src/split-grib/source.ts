@@ -162,6 +162,7 @@ export function splitSource(model: ModelDefinition, requirements?: AuxiliaryRequ
   return { model, upstream, grid, modelLevels, halfLevels, pressureLevelsHpa, levels, specs, fields };
 }
 export type SplitSource = ReturnType<typeof splitSource>;
+export const WINDOW_TOLERANCE_HOURS = 1e-6;
 export const MAX_SPLIT_OBJECT_BYTES = 8 * 1024 * 1024;
 /** Identifies systematic reads to upstream operators, as ECCC's usage policy asks. */
 export const SPLIT_GRIB_USER_AGENT = 'av-layers-forecast (+https://github.com/avlayers/av-layers)';

@@ -13,6 +13,7 @@
     "@av/air": "workspace:*",
     "@av/contracts": "workspace:*",
     "@av/soaring": "workspace:*",
-    "@av/solar": "workspace:*"
+    "@av/solar": "workspace:*",
+    "@av/versions": "workspace:*"
   }
 }

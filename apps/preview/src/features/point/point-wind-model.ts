@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import {
   baseUnitSystem,
   frameStepMs,
@@ -13,12 +14,13 @@ import {
 } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import {
+  KPH_PER_MPS,
   classifyParagliderWind,
   displayedGustSpeed,
   displayedWindSpeed,
   windSpeedUnitLabel
 } from '@av/contracts/units';
-import { STAR_RATING_PARAMETERS } from '@av/soaring';
+import { EXTREME_ALOFT_KMH } from '@av/soaring/parameters';
 import { ALOFT_M, GUST_CROSS_KMH, GUST_OFF_KMH, leeSide, STRONG_MPS, tailWind } from '../sites/launch-fit';
 import { localTimeFromMs } from '../timeline/day-scale';
 import {
@@ -361,7 +363,7 @@ export function buildPointWindRibbonSeries(
   const gustWindows: string[] = [];
 
   const cells: PointWindCell[] = scheduled.map((item, idx) => {
-    const stepMs = frameStepMs(build.manifest, item.frame), weight = Math.max(1, Math.round(stepMs / 3_600_000));
+    const stepMs = frameStepMs(build.manifest, item.frame), weight = Math.max(1, Math.round(stepMs / HOUR_MS));
     const hourLabel = item.local.minute === 0 ? pad2(item.local.hour) : `${pad2(item.local.hour)}:${pad2(item.local.minute)}`;
     const showHourLabel = !thinHours || idx % 2 === 0;
     const night = day ? !day.daylight(item.validMs) : (item.local.hour < 6 || item.local.hour >= 20);
@@ -393,7 +395,7 @@ export function buildPointWindRibbonSeries(
       skyLee = reference === 'agl' && windHeight === ALOFT_M && skyMps !== null && skyDeg !== null && leeSide(siteObj, { mps: skyMps, fromDeg: skyDeg });
     }
 
-    const skyHazard = skyLee || (skyMps !== null && skyMps * 3.6 >= STAR_RATING_PARAMETERS.extremeAloftKmh);
+    const skyHazard = skyLee || (skyMps !== null && skyMps * KPH_PER_MPS >= EXTREME_ALOFT_KMH);
     const sky = pointSky(loaded, values.stars, build);
     return {
       id: item.frame.id, validMs: item.validMs, stepMs, weight, hourLabel, showHourLabel, night, selected: false, sky, weather: SKY_LABELS[sky],
@@ -475,7 +477,7 @@ export function buildAmbientHorizonSeries(input: {
   const { valuesFor } = seriesWinds(build, input);
   const width = 340, height = 40;
   const raw = chosen.map(item => {
-    const stepMs = frameStepMs(build.manifest, item.frame), weight = Math.max(1, Math.round(stepMs / 3_600_000));
+    const stepMs = frameStepMs(build.manifest, item.frame), weight = Math.max(1, Math.round(stepMs / HOUR_MS));
     const loaded = byId.get(item.frame.id);
     if (!loaded) return { id: item.frame.id, validMs: item.validMs, stepMs, weight, hi: null, lo: null, hiHaz: false, hiCaution: false, loHaz: false };
     const values = valuesFor(loaded);

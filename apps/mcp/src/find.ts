@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import pMap from 'p-map';
 import { ApiError, eligibleRun, expectedDaylight, isGoneRun, launchTileHours, launchTileIndex, localMs, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
 import { ALL_GOOD } from '@av/client/launch-fit';
@@ -5,7 +6,7 @@ import { SITE_TILES } from '@av/client/site-version';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
-import { AskError, appLink, autoPicker, basis, covers, dayFrames, today, weekday, type Api, type Options, type Place } from './runs.ts';
+import { AFTERNOON, AskError, appLink, autoPicker, basis, covers, dayFrames, today, weekday, type Api, type Options, type Place } from './runs.ts';
 import { applied, cause, daylightHourOpen, daylightOver, daysRanked, dayWindows, judgeHour, localTime, lowVisibility, nearness, NOT_ASSESSED, round, rulesOf, union, WINDOWS, windHeightUncertain, withReason, type Goal, type JudgedHour, type Rules } from './hours.ts';
 import { askedDates, firstDays, FULL_DAYS, pastDays, pastDaysFit, pastFits, pastLists, pastModel } from './history.ts';
 import { directions, distanceKm, LAUNCH_TILE_READS as TILE_READS, nearbyLaunches, nearRow, SAME_PLACE_KM, type NearLaunch } from './launches.ts';
@@ -97,7 +98,7 @@ function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: Pinne
       // A point past the hourly map opens no window, yet its storm is the pilot's to know.
       return tail ? withReason(judged, { id: 'unchecked', kind: 'unchecked' }) : judged;
     });
-  const windows = dayWindows(hours, { rules, uncertain, mapped, cutMs: light.daylight(lastMapped + 3_600_000) ? lastMapped : null });
+  const windows = dayWindows(hours, { rules, uncertain, mapped, cutMs: light.daylight(lastMapped + HOUR_MS) ? lastMapped : null });
   const times = (keep: (hour: JudgedHour) => boolean) => hours.filter(keep).flatMap(({ hour }) => hour.local_time ?? []);
   // The whole day's, in a window or not: what stands an hour past the window is still the pilot's to know.
   const byId = (pick: (hour: JudgedHour['hour']) => readonly string[] | undefined) => Object.fromEntries(union(hours, pick).map(id => [id, times(({ hour }) => !!pick(hour)?.includes(id))]));
@@ -141,7 +142,7 @@ function rankDay(build: PinnedBuild, date: string, day: DayFrames, judged: reado
     const near = listed.find(other => distanceKm(other.item.launch, item.launch) <= SAME_PLACE_KM);
     if (near) near.also.push(item.launch); else if (listed.length < most) listed.push({ item, also: [] });
   }
-  const outlook = day.kind === 'outlook', light = siteDay(date, timeZone, place), last = lastFrame(day), short = !outlook && light.daylight(last + 3_600_000), lit = [...day.frames.values()].filter(light.daylight).length;
+  const outlook = day.kind === 'outlook', light = siteDay(date, timeZone, place), last = lastFrame(day), short = !outlook && light.daylight(last + HOUR_MS), lit = [...day.frames.values()].filter(light.daylight).length;
   // Nothing usable anywhere: the hour nearest to it says how bad the day is.
   const closest = usable.length ? undefined : judged.reduce<Judged | undefined>((best, item) => item.nearest && (!best || nearness(item.nearest, best.nearest!, rules) < 0) ? item : best, undefined), hour = closest?.nearest?.hour;
   const bestWindow = !outlook ? listed[0]?.item.windows[0]!.shown as MappedWindow | undefined : undefined;
@@ -246,7 +247,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     const wanted = dayFrames(latest, date, timeZone);
     if (!wanted) return null;
     // An earlier run may stop short of the day's flying hours: one that has no afternoon, or is over by now, cannot stand for the latest.
-    const until = Math.min(lastFrame(wanted), Math.max(localMs(date, 13 * 60, timeZone), date === localToday ? now : 0));
+    const until = Math.min(lastFrame(wanted), Math.max(localMs(date, AFTERNOON, timeZone), date === localToday ? now : 0));
     const reaches = (candidate: PinnedBuild) => { const day = dayFrames(candidate, date, timeZone); return day !== null && (day.kind === 'outlook' ? wanted.kind === 'outlook' || latest.manifest.model === DEFAULT_MODEL : lastFrame(day) >= until); };
     const ready = await runWithLaunches(api, latest, first, reaches, tried, error => { failed = error; lostRun = true; }, () => late() && (lostRun = true), signal);
     if (!ready) return 'not_ready';
@@ -386,7 +387,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
       if (!kept?.day) return { ...base, kind: kept ? 'no_run' : row.kind, ...'reason' in row && row.reason ? { unread_reason: row.reason } : {} };
       const { build, judged, missing, past: facts } = kept, created = new Date(Date.parse(build.manifest.createdAt)).toISOString();
       const counts = { ...missing.size ? { launches_unread: missing.size } : {}, ...facts!.notKept.size ? { launches_not_kept: facts!.notKept.size } : {}, ...facts!.notCovered.size ? { launches_not_covered: facts!.notCovered.size } : {} };
-      const runFacts = { basis: 'forecast_not_observed', run: build.manifest.buildId, ...dates.length > FULL_DAYS ? {} : { created }, lead_hours: Math.round((localMs(row.date, 13 * 60, timeZone) - Date.parse(build.manifest.cycle)) / 3_600_000),
+      const runFacts = { basis: 'forecast_not_observed', run: build.manifest.buildId, ...dates.length > FULL_DAYS ? {} : { created }, lead_hours: Math.round((localMs(row.date, AFTERNOON, timeZone) - Date.parse(build.manifest.cycle)) / HOUR_MS),
         ...facts!.hourlyFrom === undefined ? {} : { partial_day: true, hourly_from: localTime(facts!.hourlyFrom, timeZone) } };
       // Nothing judged: unread when a read failed or ran out of time or budget, else the run's file kept none of them.
       if (!judged.length) return { ...base, kind: missing.size ? 'unread' : 'not_kept', ...missing.size ? { unread_reason: late() || failed === undefined || failed instanceof UpstreamLimitError ? 'budget' : 'read_failed' } : {}, ...runFacts, ...counts };

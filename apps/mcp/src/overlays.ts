@@ -1,4 +1,5 @@
 /** Optional fixed-hour Wave section and versioned horizontal airspace crossings. */
+import { DAY_MS } from '@av/contracts/time';
 import { readBoundedBody, type PinnedBuild } from '@av/client';
 import { crossingLimits, decodeAirspaceParts, routeCrossings, TILES } from '@av/client/route/airspace';
 import { AIRSPACE_MAX_STALE_DAYS, AIRSPACE_PRODUCTION_TAG_RE, isSurface, tileKey, TILE_ZOOM, type AreaProps } from '@av/contracts/airspace';
@@ -90,7 +91,7 @@ export async function readAirspace(points: readonly Turnpoint[], options: Option
   options.signal.throwIfAborted();
   if (!source) return unavailable('not_configured');
   const release = source.baseUrl.split('/').at(-1)!, date = AIRSPACE_PRODUCTION_TAG_RE.exec(release)?.[1];
-  const published = Date.parse(`${date}T00:00:00Z`), age = Math.floor((options.now() - published) / 86_400_000);
+  const published = Date.parse(`${date}T00:00:00Z`), age = Math.floor((options.now() - published) / DAY_MS);
   if (!date || !Number.isFinite(published) || new Date(published).toISOString().slice(0, 10) !== date || age < 0
     || source.baseUrl !== `${options.appOrigin}/airspace/${release}`) return unavailable('invalid_release');
   if (age > AIRSPACE_MAX_STALE_DAYS) return unavailable('stale_release');

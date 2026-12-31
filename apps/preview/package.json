@@ -10,10 +10,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@av/thermodynamics": "workspace:*",
     "@av/client": "workspace:*",
     "@av/contracts": "workspace:*",
     "@av/packs": "workspace:*",
+    "@av/soaring": "workspace:*",
     "@av/solar": "workspace:*",
+    "@av/tokens": "workspace:*",
     "@av/versions": "workspace:*",
     "@av/windgram": "workspace:*",
     "@deck.gl/core": "9.4.1",

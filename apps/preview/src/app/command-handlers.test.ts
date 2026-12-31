@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { routeAside } from './route-wiring';
 
 import { zoneDateKey } from '@av/client';
 import { fixtureBuild } from '~tests/forecast-fixture';
@@ -699,6 +700,20 @@ it('toggleRoute never falls through to route.toggle() while Glide is open (#1090
   open = false;
   test.commands.toggleRoute();
   expect(routeToggle).toHaveBeenCalledOnce();
+});
+
+it('toggleRoute starts at the open point, and brings back a route set aside behind it', () => {
+  const test = setupFieldSwitch(), at = { lat: 46, lon: 7 }, toggle = vi.fn(), fromPoint = vi.fn();
+  test.ctx.live.route = { toggle, fromPoint } as never;
+  test.ctx.live.point = { at: () => at, close: vi.fn() } as never;
+  test.store.writer.point({ open: true });
+  test.commands.toggleRoute();
+  expect(fromPoint).toHaveBeenCalledExactlyOnceWith(at);
+  expect(toggle).not.toHaveBeenCalled();
+  routeAside.value = true;
+  test.commands.toggleRoute();
+  expect(toggle).toHaveBeenCalledOnce();
+  routeAside.value = false;
 });
 
 it('keeps Clouds allowed over Ridge or hidden Cloud cover and clamps clouds=0 when Cloud cover draws again', () => {

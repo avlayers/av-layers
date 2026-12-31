@@ -1,3 +1,4 @@
+import { DAY_MS, MINUTE_MS } from '@av/contracts/time';
 import { render } from 'preact';
 import { hasPacks } from '../packs/pack-flag';
 import { homeScreenBrowser } from '../packs/ios-keep';
@@ -9,7 +10,7 @@ import { heldInstallEvent, type InstallEvent } from './capture';
 
 /** `off`, or the first visit's local day number and the times the offer showed: `20431:1`. */
 const KEY = 'av.install';
-const MAX_SHOWS = 2, SHOW_MS = 12_000, DAY_MS = 86_400_000;
+const MAX_SHOWS = 2, SHOW_MS = 12_000;
 
 /** The stored offer state: null before the first visit. */
 export function installState(stored: string | null): 'off' | { first: number; shows: number } | null {
@@ -32,7 +33,7 @@ export function startInstallOffer(host: HTMLElement, signal: AbortSignal): void 
   };
   addEventListener('appinstalled', () => hide(true), { signal });
   signal.addEventListener('abort', () => hide(false), { once: true });
-  const today = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / DAY_MS), state = installState(readStored(KEY));
+  const today = Math.floor((Date.now() - new Date().getTimezoneOffset() * MINUTE_MS) / DAY_MS), state = installState(readStored(KEY));
   if (state === null) writeStored(KEY, `${today}:0`);
   if (state === null || state === 'off' || today <= state.first || state.shows >= MAX_SHOWS || !matchMedia(TOUCH_MEDIA).matches) return;
   const ios = homeScreenBrowser(navigator.userAgent, navigator.maxTouchPoints);

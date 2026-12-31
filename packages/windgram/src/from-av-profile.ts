@@ -1,3 +1,4 @@
+import { SURFACE_WIND_AGL_M } from '@av/soaring/parameters';
 import { CLOUD_SUPPORT_MASK, cloudBandTops, type LayerId } from '@av/contracts/layers';
 import {
   isUtcZone,
@@ -59,7 +60,7 @@ function computeMaxDepartureFromSurfaceMps(args: {
   if (layerTopM === null || layerTopM < modelTerrainM) return null;
   if (layerTopM === modelTerrainM) return 0;
 
-  const surfaceAnchorM = Math.min(layerTopM, modelTerrainM + 10);
+  const surfaceAnchorM = Math.min(layerTopM, modelTerrainM + SURFACE_WIND_AGL_M);
   if (layerTopM <= surfaceAnchorM) return 0;
 
   let z = surfaceAnchorM;

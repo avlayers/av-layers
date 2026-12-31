@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { copySourceIndices } from '../source.js';
 import type { IndexedSource } from './source.js';
 import { IndexedGribError } from './errors.ts';
@@ -83,7 +84,7 @@ function windowFromReceipt(receipt: DecodedFieldReceipt): { start: string; end: 
 
 function hoursInWindow(receipt: DecodedFieldReceipt): number {
   const window = windowFromReceipt(receipt);
-  return (Date.parse(window.end) - Date.parse(window.start)) / 3_600_000;
+  return (Date.parse(window.end) - Date.parse(window.start)) / HOUR_MS;
 }
 
 interface AcquisitionContext {
@@ -261,7 +262,7 @@ async function acquireFrame(context: AcquisitionContext, hour: number, target?: 
         spec.kind === 'latent-flux' ||
         spec.kind === 'precipitation',
     );
-    const intervalOutputs = new Map<string, { values: Float32Array; missing: Uint8Array; missingCount: number }>();
+    const intervalOutputs = new Map<string, ReturnType<typeof recoverTrailingWindow>>();
     const windowReceipts = new Map<string, { current: DecodedFieldReceipt; companion: DecodedFieldReceipt | null }>();
     const needsCompanion = indexedGribWindowNeedsCompanion(source, hour);
     const nextHour = hour + intervalHours;
@@ -426,15 +427,6 @@ async function acquireFrame(context: AcquisitionContext, hour: number, target?: 
       start: precipPair.companion ? windowFromReceipt(precipPair.companion).end : precipSource.start,
       end: precipSource.end,
     };
-    const fluxTolerance =
-      fluxPair.current.packingError +
-      (fluxPair.companion?.packingError ?? 0) +
-      1e-9;
-    const precipTolerance =
-      precipPair.current.packingError +
-      (precipPair.companion?.packingError ?? 0) +
-      1e-9;
-
     context.raw = nextRaw;
     return {
       schemaVersion: 1,
@@ -507,12 +499,12 @@ async function acquireFrame(context: AcquisitionContext, hour: number, target?: 
           flux: {
             current: fluxPair.current.idxLine,
             companion: fluxPair.companion?.idxLine ?? null,
-            tolerance: fluxTolerance,
+            tolerance: sensible.quantizationTolerance,
           },
           precipitation: {
             current: precipPair.current.idxLine,
             companion: precipPair.companion?.idxLine ?? null,
-            tolerance: precipTolerance,
+            tolerance: precipitation.quantizationTolerance,
           },
         },
       },

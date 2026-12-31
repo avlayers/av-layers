@@ -1,9 +1,10 @@
+import { DAY_MS } from '@av/contracts/time';
 import { MAX_TILE_BYTES, ridgeZoom } from '@av/contracts/format';
 import { getR2Object, readObjectBytes, type WaitContext } from './resources';
 import { edgeRevalidate, finish, response } from './http';
 import { fail } from './problem';
 
-const FAR = 365 * 86400_000; // keeps `ensureLive` satisfied; `response` caps max-age
+const FAR = 365 * DAY_MS; // keeps `ensureLive` satisfied; `response` caps max-age
 
 /** Serve the immutable manifest or one stored response tile (apps/batch/src/ridge/README.md). */
 export async function serveRidge(request: Request, bucket: R2Bucket, ctx: WaitContext, build: string, tile?: { z: string; x: string; y: string }): Promise<Response> {

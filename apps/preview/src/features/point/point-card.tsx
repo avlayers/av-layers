@@ -16,7 +16,8 @@ import { LONG_PRESS_MS } from '../../shell/gesture-tokens';
 import { positionTip, TermTip } from '../../ui/term-tip';
 import type { AirspaceInspectorProps } from '../airspace/airspace-inspector';
 import { ParentCheck } from './parent-check';
-import { POINT_ACTIONS, type PointActionId } from './point-actions';
+import { routeAside } from '../../app/route-wiring';
+import { POINT_ACTIONS, ADD_TO_ROUTE, type PointActionId } from './point-actions';
 import { RIDGE_EXPERIMENTAL_LABEL, RIDGE_EXPERIMENTAL_NOTE } from '../ridge/ridge-status';
 import { climbSwatch } from './tier-colours';
 import { pointHourFrame, PointSky } from './point-weather';
@@ -457,7 +458,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSno
           </div>
         )}
         <div class="point-actions">
-          {POINT_ACTIONS.filter(action => !action.inMenu && !action.icon).map(actionButton)}
+          {POINT_ACTIONS.filter(action => !action.inMenu && !action.icon).map(action => actionButton(action.id === 'route' && routeAside.value ? ADD_TO_ROUTE : action))}
           <div class="point-action-icons">{POINT_ACTIONS.filter(action => action.icon).map(actionButton)}</div>
         </div>
       </div>

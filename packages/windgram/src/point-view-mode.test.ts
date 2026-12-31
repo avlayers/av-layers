@@ -72,6 +72,14 @@ describe('findBestSoaringDayKey', () => {
     expect(findBestSoaringDayKey(only, hours, map, true)).toBeNull();
   });
 
+  it('ranks equal windows on the correct side of each fallback wind cutoff', () => {
+    for (const edge of [5.6, 8.4]) {
+      const choose = (wind: number) => rank(day => ({ surfaceWindMps: day === A ? wind : edge }), false);
+      expect(choose(edge)).toBe(A);
+      expect(choose(edge + 0.001)).toBe(B);
+    }
+  });
+
   it('keeps the depth or w* guard and the hour score without a star layer', () => {
     // Supported from 150 m depth or 0.4 m/s; missing terrain adds no depth.
     expect(rank((day, at) => day === A ? { terrainM: null, thermalVelocityMps: at < 13 ? 0.2 : 1 } : { thermalVelocityMps: 0.2, usableLiftTopM: at < 14 ? 1200 : 1100 }, false)).toBe(B);

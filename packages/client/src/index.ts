@@ -7,7 +7,7 @@ export { hasNativeProfiles, pointLiftExpectation, pointSelection } from './clien
 export { PointSeriesController, type PointSeriesContext } from './point-series-controller.ts';
 export * from './client-time.ts';
 export { classifyForecastDays, dayStars, daytime, outlookDayFigure, outlookDayName, wholeStars } from './client-outlook.ts';
-export { comparableRuns, eligibleRun, outlookShiftKit, previousRun, readableRuns, type OutlookShift, type OutlookShiftKit } from './client-outlook-shift.ts';
+export { comparableRuns, eligibleRun, outlookShiftKit, previousRun, readableRun, readableRuns, type OutlookShift, type OutlookShiftKit } from './client-outlook-shift.ts';
 export * from './client-view.ts';
 export { assessHour, boltLevel, buildGustHazardKmh, checkedHour, GUST_CAUTION_KMH, STORM_WORD_FACTORS, type CautionId, type HazardId, type HourAssessment } from './client-assessment.ts';
 /** @public The parts of an `HourAssessment`, for readers that name them. */
@@ -23,7 +23,7 @@ export { prefetchWindFrame } from './client-wind-descriptor.ts';
 export { WIND_PREPARED_GRID_BYTES } from './client-wind-preparation.ts';
 export { LiftMapSource, type LiftLayer, type LiftMosaic } from './client-lift-map.ts';
 export { FieldMapSource, copyFieldChunk, fieldValue, mosaicTexelAt, sampleFieldMosaic, validateFieldChunk, type FieldMosaic, type FieldViewRequest } from './client-field-map.ts';
-export { placeTiles } from './client-numeric-mosaic.ts';
+export { fineCellMetres, placeTiles } from './client-numeric-mosaic.ts';
 export { tileCellsForBounds } from './client-wind-sampling.ts';
 export { sampleFieldAt } from './client-field-sample.ts';
 export type { MosaicBox, SeriesWarmTarget } from './client-numeric-mosaic.ts';

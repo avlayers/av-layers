@@ -4,6 +4,7 @@ import { TERRAIN_TILE_SIZE as TILE } from '@av/client/terrain';
 import { lonNear, MAX_LAT, metresPerPixel, tileLat, worldY } from '../map/mercator';
 
 export const radiusM = 12000;
+export const BASE_STEP_M = 40;
 export const maxRadiusM = 48000;
 type Sample = (x: number, y: number) => number;
 type GroundTile = (key: string, signal: AbortSignal) => Promise<Int16Array | null>;
@@ -40,7 +41,7 @@ export async function loadTerrain(origin: GeoPoint, signal: AbortSignal, groundT
   };
   const height = ({ lat, lon }: GeoPoint) => sample((lonNear(lon, origin.lon) + 180) / 360, worldY(lat, 1));
   if (!finite(height(origin))) unavailable();
-  const stepM = 40 * spanM / radiusM;
+  const stepM = BASE_STEP_M * spanM / radiusM;
   return {
     grid: grid(origin, spanM, stepM, sample), height,
     preview(at: GeoPoint) {

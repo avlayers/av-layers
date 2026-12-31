@@ -1,6 +1,8 @@
 /** Aircraft polars, MacCready speed-to-fly, and crosswind-crabbed ground speed. */
+import { KPH_PER_MPS } from '@av/contracts/units';
 import { solverTrimKmh } from '@av/contracts/xc-file';
-import { DEFAULT_XC_POLAR, XC_POLARS, XC_POLAR_SPECS, XC_POLAR_SPEEDS_KMH, type XcPolarId } from '@av/contracts/xc-polars';
+import { DEFAULT_XC_POLAR, MAX_SOLVER_SPEED_KMH, MIN_SOLVER_SPEED_KMH, XC_POLARS, XC_POLAR_SPECS, XC_POLAR_SPEEDS_KMH, type XcPolarId } from '@av/contracts/xc-polars';
+import { MIN_COURSE_SPEED_MPS, MIN_CRUISE_CLIMB_MPS } from './flight.ts';
 
 export interface XcWingPolar {
   readonly id: XcPolarId | 'custom';
@@ -13,7 +15,15 @@ export interface XcWingPolar {
   readonly minClearanceM: number;
 }
 
-const preset = (id: XcPolarId, trimSinkMps: number, glideRatio: number, minClearanceM = 350): XcWingPolar => {
+// XC model assumptions introduced with the four presets (#1580).
+const THERMAL_CLEARANCE_M = 350;
+const CUSTOM_WING = {
+  presetToleranceKmh: 0.05, minBracketKmh: 0.1, maxGlideRatio: 14.5, slowMinGlideRatio: 7.2,
+  minGlideRatio: 7.5, minSpeedFactor: 1.25, minTrimSinkMps: 0.85, minSinkFactor: 1.35
+} as const;
+const BAR_START_MPS = 1.1, BAR_SPAN_MPS = 3.2, MAX_BAR_SHARE = 0.65;
+
+const preset = (id: XcPolarId, trimSinkMps: number, glideRatio: number): XcWingPolar => {
   const { trimSpeedKmh, maxSpeedKmh, maxSpeedSinkMps } = XC_POLAR_SPECS[id];
   return {
     id,
@@ -21,9 +31,9 @@ const preset = (id: XcPolarId, trimSinkMps: number, glideRatio: number, minClear
     trimSinkMps,
     maxSpeedKmh,
     maxSpeedSinkMps,
-    cruiseCapMps: maxSpeedKmh / 3.6,
+    cruiseCapMps: maxSpeedKmh / KPH_PER_MPS,
     glideRatio,
-    minClearanceM
+    minClearanceM: THERMAL_CLEARANCE_M
   };
 };
 
@@ -41,7 +51,7 @@ const ALOFT_WIND_TRIM_MULT = 1.5;
 
 /** Polar-relative aloft wind hard-veto ceiling (m/s). */
 export function aloftWindCeilingMps(polar: XcWingPolar): number {
-  return (polar.trimSpeedKmh / 3.6) * ALOFT_WIND_TRIM_MULT;
+  return (polar.trimSpeedKmh / KPH_PER_MPS) * ALOFT_WIND_TRIM_MULT;
 }
 
 /** Fastest preset wing's aloft wind hard-veto ceiling (m/s, `75 km/h` for `hang-glider`). */
@@ -49,10 +59,10 @@ export const MAX_ALOFT_WIND_CEILING_MPS = Math.max(...ORDERED_PRESETS.map(aloftW
 
 /** Monotonically maps trim or Route Planner speed (`5..85 km/h`) onto an `XcWingPolar`, matching `XC_POLAR_PRESETS` at preset speeds. */
 export function wingFromSpeedKmh(speedKmh = XC_POLAR_SPEEDS_KMH[DEFAULT_XC_POLAR]): XcWingPolar {
-  const raw = Number.isFinite(speedKmh) ? Math.max(5, Math.min(85, speedKmh)) : XC_POLAR_SPEEDS_KMH[DEFAULT_XC_POLAR];
+  const raw = Number.isFinite(speedKmh) ? Math.max(MIN_SOLVER_SPEED_KMH, Math.min(MAX_SOLVER_SPEED_KMH, speedKmh)) : XC_POLAR_SPEEDS_KMH[DEFAULT_XC_POLAR];
   const s = solverTrimKmh(raw);
   for (const p of ORDERED_PRESETS) {
-    if (Math.abs(s - p.trimSpeedKmh) < 0.05) return p;
+    if (Math.abs(s - p.trimSpeedKmh) < CUSTOM_WING.presetToleranceKmh) return p;
   }
   let lo = ORDERED_PRESETS[0]!, hi = ORDERED_PRESETS.at(-1)!;
   const trimSpeedKmh = Math.round(s * 10) / 10;
@@ -60,12 +70,12 @@ export function wingFromSpeedKmh(speedKmh = XC_POLAR_SPEEDS_KMH[DEFAULT_XC_POLAR
   if (s < lo.trimSpeedKmh) {
     const scale = s / lo.trimSpeedKmh;
     maxSpeedKmh = Math.round(lo.maxSpeedKmh * scale * 10) / 10;
-    glideRatio = Math.max(7.2, lo.glideRatio * scale);
+    glideRatio = Math.max(CUSTOM_WING.slowMinGlideRatio, lo.glideRatio * scale);
     trimSinkMps = lo.trimSinkMps;
     maxSpeedSinkMps = lo.maxSpeedSinkMps;
   } else if (s > hi.trimSpeedKmh) {
-    glideRatio = Math.min(14.5, hi.glideRatio + ((s - hi.trimSpeedKmh) / (85 - hi.trimSpeedKmh)) * (14.5 - hi.glideRatio));
-    trimSinkMps = trimSpeedKmh / 3.6 / glideRatio;
+    glideRatio = Math.min(CUSTOM_WING.maxGlideRatio, hi.glideRatio + ((s - hi.trimSpeedKmh) / (MAX_SOLVER_SPEED_KMH - hi.trimSpeedKmh)) * (CUSTOM_WING.maxGlideRatio - hi.glideRatio));
+    trimSinkMps = trimSpeedKmh / KPH_PER_MPS / glideRatio;
     maxSpeedKmh = Math.round(hi.maxSpeedKmh * (s / hi.trimSpeedKmh) * 10) / 10;
     maxSpeedSinkMps = trimSinkMps * (hi.maxSpeedSinkMps / hi.trimSinkMps);
   } else {
@@ -76,12 +86,12 @@ export function wingFromSpeedKmh(speedKmh = XC_POLAR_SPEEDS_KMH[DEFAULT_XC_POLAR
         break;
       }
     }
-    const t = Math.max(0, Math.min(1, (s - lo.trimSpeedKmh) / Math.max(0.1, hi.trimSpeedKmh - lo.trimSpeedKmh)));
+    const t = Math.max(0, Math.min(1, (s - lo.trimSpeedKmh) / Math.max(CUSTOM_WING.minBracketKmh, hi.trimSpeedKmh - lo.trimSpeedKmh)));
     const lerp = (a: number, b: number) => a + (b - a) * t;
-    maxSpeedKmh = Math.round(Math.max(s * 1.25, lerp(lo.maxSpeedKmh, hi.maxSpeedKmh)) * 10) / 10;
-    glideRatio = Math.max(7.5, Math.min(14.5, lerp(lo.glideRatio, hi.glideRatio)));
-    trimSinkMps = Math.max(0.85, lerp(lo.trimSinkMps, hi.trimSinkMps));
-    maxSpeedSinkMps = Math.max(trimSinkMps * 1.35, lerp(lo.maxSpeedSinkMps, hi.maxSpeedSinkMps));
+    maxSpeedKmh = Math.round(Math.max(s * CUSTOM_WING.minSpeedFactor, lerp(lo.maxSpeedKmh, hi.maxSpeedKmh)) * 10) / 10;
+    glideRatio = Math.max(CUSTOM_WING.minGlideRatio, Math.min(CUSTOM_WING.maxGlideRatio, lerp(lo.glideRatio, hi.glideRatio)));
+    trimSinkMps = Math.max(CUSTOM_WING.minTrimSinkMps, lerp(lo.trimSinkMps, hi.trimSinkMps));
+    maxSpeedSinkMps = Math.max(trimSinkMps * CUSTOM_WING.minSinkFactor, lerp(lo.maxSpeedSinkMps, hi.maxSpeedSinkMps));
   }
   return {
     id: 'custom',
@@ -89,9 +99,9 @@ export function wingFromSpeedKmh(speedKmh = XC_POLAR_SPEEDS_KMH[DEFAULT_XC_POLAR
     trimSinkMps,
     maxSpeedKmh,
     maxSpeedSinkMps,
-    cruiseCapMps: maxSpeedKmh / 3.6,
+    cruiseCapMps: maxSpeedKmh / KPH_PER_MPS,
     glideRatio,
-    minClearanceM: 350
+    minClearanceM: THERMAL_CLEARANCE_M
   };
 }
 
@@ -105,10 +115,10 @@ export function resolveXcPolar(polar?: XcPolarId, speedKmh?: number): XcWingPola
  * bounded by `polar.cruiseCapMps`.
  */
 export function effectiveXcAirspeedMps(polar: XcWingPolar, netClimbMps: number): number {
-  if (netClimbMps <= 0.12) return 0;
-  const barFrac = Math.min(1, Math.max(0, (netClimbMps - 1.1) / 3.2));
-  const glideAirMps = (polar.trimSpeedKmh + (polar.maxSpeedKmh - polar.trimSpeedKmh) * barFrac * 0.65) / 3.6;
-  const glideSinkMps = polar.trimSinkMps + (polar.maxSpeedSinkMps - polar.trimSinkMps) * barFrac * barFrac * 0.65;
+  if (netClimbMps <= MIN_CRUISE_CLIMB_MPS) return 0;
+  const barFrac = Math.min(1, Math.max(0, (netClimbMps - BAR_START_MPS) / BAR_SPAN_MPS));
+  const glideAirMps = (polar.trimSpeedKmh + (polar.maxSpeedKmh - polar.trimSpeedKmh) * barFrac * MAX_BAR_SHARE) / KPH_PER_MPS;
+  const glideSinkMps = polar.trimSinkMps + (polar.maxSpeedSinkMps - polar.trimSinkMps) * barFrac * barFrac * MAX_BAR_SHARE;
   const raw = (glideAirMps * netClimbMps) / (netClimbMps + glideSinkMps);
   return Math.min(polar.cruiseCapMps, raw);
 }
@@ -123,7 +133,7 @@ export function courseGroundSpeedMps(
   windV: number,
   courseUx: number,
   courseUy: number,
-  minGroundSpeedMps = 2.0
+  minGroundSpeedMps = MIN_COURSE_SPEED_MPS
 ): number {
   const cross = windU * courseUy - windV * courseUx;
   if (Math.abs(cross) >= airSpeedMps) return 0;

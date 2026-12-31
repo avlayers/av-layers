@@ -1,3 +1,4 @@
+import { MERCATOR_WORLD_M, AIRSPACE_M_PER_DEGREE } from '@av/contracts/geometry';
 import { limitsFlight, type ChartAirspace } from '@av/windgram/airspace';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import {
@@ -107,7 +108,7 @@ export async function airspaceAlong(
 }
 
 /** Metres per z7 tile unit at `lat` (Mercator scale). */
-export const metresPerTileUnit = (lat: number) => 40_075_016.686 * Math.cos(lat * Math.PI / 180) / (TILES * TILE_EXTENT);
+export const metresPerTileUnit = (lat: number) => MERCATOR_WORLD_M * Math.cos(lat * Math.PI / 180) / (TILES * TILE_EXTENT);
 
 function pointToSegmentDistSq(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
   const dx = bx - ax, dy = by - ay, lenSq = dx * dx + dy * dy;
@@ -118,7 +119,7 @@ function pointToSegmentDistSq(px: number, py: number, ax: number, ay: number, bx
 /** Loads all z7 tiles overlapping a `radiusM` square around `(lat, lon)`, with center coords in each tile. */
 export async function tilesAround(lat: number, lon: number, radiusM: number) {
   resetAirspacePresence();
-  const dLat = radiusM / 111_195, dLon = dLat / Math.max(0.05, Math.cos(lat * Math.PI / 180));
+  const dLat = radiusM / AIRSPACE_M_PER_DEGREE, dLon = dLat / Math.max(0.05, Math.cos(lat * Math.PI / 180));
   const a = world(Math.min(85, lat + dLat), lon - dLon), b = world(Math.max(-85, lat - dLat), lon + dLon);
   const y0 = Math.max(0, Math.floor(Math.min(a.fy, b.fy))), y1 = Math.min(TILES - 1, Math.floor(Math.max(a.fy, b.fy)));
   const x0 = Math.floor(Math.min(a.fx, b.fx)), x1 = Math.floor(Math.max(a.fx, b.fx));

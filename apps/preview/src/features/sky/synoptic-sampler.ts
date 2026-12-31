@@ -1,3 +1,4 @@
+import { DAY_MS, MINUTE_MS } from '@av/contracts/time';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { ApiClient, ForecastCapacityError, normalizePoint, type PinnedBuild, type RequestPriority } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
@@ -116,20 +117,20 @@ export function pilotHorizonFrameOrder(build: PinnedBuild, anchorFrame: string, 
 
   const anchorMs = Date.parse(frames[anchorIdx]!.validTime);
   if (bounded) {
-    const tomorrow = frames.findIndex(f => Date.parse(f.validTime) >= anchorMs + 86_400_000);
+    const tomorrow = frames.findIndex(f => Date.parse(f.validTime) >= anchorMs + DAY_MS);
     if (tomorrow >= 0) push(tomorrow);
     return ordered;
   }
   if (Number.isFinite(anchorMs)) {
-    const anchorTodMs = ((anchorMs % 86_400_000) + 86_400_000) % 86_400_000;
+    const anchorTodMs = ((anchorMs % DAY_MS) + DAY_MS) % DAY_MS;
     const sameHourIndices: Array<{ idx: number; dayDist: number }> = [];
     for (let i = 0; i < frames.length; i++) {
       if (seen.has(frames[i]!.id)) continue;
       const ms = Date.parse(frames[i]!.validTime);
       if (!Number.isFinite(ms)) continue;
-      const tod = ((ms % 86_400_000) + 86_400_000) % 86_400_000;
-      const diff = Math.min(Math.abs(tod - anchorTodMs), 86_400_000 - Math.abs(tod - anchorTodMs));
-      if (diff <= 90 * 60_000) {
+      const tod = ((ms % DAY_MS) + DAY_MS) % DAY_MS;
+      const diff = Math.min(Math.abs(tod - anchorTodMs), DAY_MS - Math.abs(tod - anchorTodMs));
+      if (diff <= 90 * MINUTE_MS) {
         sameHourIndices.push({ idx: i, dayDist: Math.abs(ms - anchorMs) });
       }
     }

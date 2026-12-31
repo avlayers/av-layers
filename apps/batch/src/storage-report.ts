@@ -1,3 +1,4 @@
+import { DAY_MS } from '@av/contracts/time';
 import { RETENTION_DAYS, type ModelId } from '@av/contracts';
 import { historyPrefix, historyRuns } from '@av/contracts/history';
 import { legacyRouteWeatherPrefixes, routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
@@ -113,7 +114,7 @@ export async function storageReport(store: ObjectStorage, model: ModelId, now = 
     if ((Date.parse(item.expiresAt) > now || item.buildId === pointer!.latestBuildId) && await store.head(item.manifestKey, signal)) live.add(item.buildId);
   }
   const cleanupBlocked = !pointer ? 'no pointer' as const : live.has(pointer.latestBuildId) ? undefined : 'latest manifest missing' as const;
-  const cutoff = now - RETENTION_DAYS * 86_400_000;
+  const cutoff = now - RETENTION_DAYS * DAY_MS;
   const builds: StorageReport['builds'] = { retained: { ...empty(), parts: {} }, unreferenced: { ...empty(), parts: {} }, cleanupEligible: empty(), unknownSizes: 0 };
   const prefix = `builds/${model}/`;
   const batches = store.listBuilds ? store.listBuilds(prefix, signal) : (async function* () { yield await store.list(prefix, signal); })();

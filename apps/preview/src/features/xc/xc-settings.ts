@@ -1,5 +1,8 @@
 import { DEFAULT_XC_POLAR, isXcPolar, type XcPolarId, type XcShapeMode, type XcWindowMode } from '@av/contracts/layers';
 
+// Outside 1½ solar time zones of Greenwich, a fallback UTC day can pick the wrong solar day (#1828).
+export const UTC_DAY_MAX_LONGITUDE_DEG = 22.5;
+
 export interface XcSettings {
   readonly xcShape: XcShapeMode;
   readonly xcWindow: XcWindowMode;

@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@av/contracts/time';
 import { sourceIntervalHours } from '@av/contracts';
 import pRetry from 'p-retry';
 import { recentSourceCycles } from '../source.js';
@@ -70,10 +71,10 @@ export async function admitIndexedGribRun(source: IndexedSource, cycle: string, 
   const transport = new IndexedGribTransport(options);
   let refresh = false;
   // Retries are bounded by the clock as well as the count, so slow inventory reads cannot outlast the plan job.
-  const deadline = Date.now() + ADMISSION_WAIT_MINUTES * 60_000;
+  const deadline = Date.now() + ADMISSION_WAIT_MINUTES * MINUTE_MS;
   return pRetry(() => checkRun(source, cycle, transport, refresh), {
-    retries: ADMISSION_WAIT_MINUTES, factor: 1, minTimeout: 60_000, maxTimeout: 60_000, randomize: false, ...(options.signal ? { signal: options.signal } : {}),
-    shouldRetry: ({ error }) => unavailableRun(error) && Date.now() + 60_000 <= deadline,
+    retries: ADMISSION_WAIT_MINUTES, factor: 1, minTimeout: MINUTE_MS, maxTimeout: MINUTE_MS, randomize: false, ...(options.signal ? { signal: options.signal } : {}),
+    shouldRetry: ({ error }) => unavailableRun(error) && Date.now() + MINUTE_MS <= deadline,
     onFailedAttempt: ({ error }) => {
       refresh = error instanceof IndexedGribError && error.code === 'record-missing';
       console.error(JSON.stringify({ phase: 'cycle-admission', cycle, state: 'waiting', error: error.message }));

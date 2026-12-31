@@ -1,6 +1,6 @@
 /** Daylight for regular or projected grids, without any forecast/model dependency. */
 import { DEFAULT_HORIZON_DEG } from './parameters.js';
-import { DEG_TO_RAD, clamp, mod } from './geometry.js';
+import { DEG_TO_RAD, solarHourAngleDeg, solarLatitudeRad } from './geometry.js';
 import { solarEphemeris } from './position.js';
 
 interface RegularLatLonGridShape {
@@ -42,8 +42,7 @@ function projectedSampleInDaylight(
 ): boolean {
   if (!Number.isFinite(sinLatitude) || !Number.isFinite(cosLatitude) || !Number.isFinite(longitudeDeg)) return false;
   for (let time = 0; time < sinDecl.length; time += 1) {
-    const trueSolarTimeMin = mod(baseSolarMinutes[time]! + 4 * longitudeDeg, 1440);
-    const hourAngleDeg = trueSolarTimeMin / 4 - 180;
+    const hourAngleDeg = solarHourAngleDeg(baseSolarMinutes[time]!, longitudeDeg);
     const sinElevation = sinLatitude * sinDecl[time]! + cosLatitude * cosDecl[time]! * Math.cos(hourAngleDeg * DEG_TO_RAD);
     if (sinElevation > sinHorizon) return true;
   }
@@ -62,7 +61,7 @@ export function prepareProjectedDaylightSamples(grid: ProjectedGridShape, cellIn
     if (!Number.isInteger(cell) || cell < 0 || cell >= totalCells) { sinLat[index] = Number.NaN; continue; }
     const point = gridToGeographic(cell % width, Math.floor(cell / width));
     if (!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lon)) { sinLat[index] = Number.NaN; continue; }
-    const latRad = clamp(point.lat, -89.999, 89.999) * DEG_TO_RAD;
+    const latRad = solarLatitudeRad(point.lat);
     sinLat[index] = Math.sin(latRad);
     cosLat[index] = Math.cos(latRad);
     lonDeg[index] = point.lon;
@@ -114,7 +113,7 @@ export function createRegularGridDaylightTester(
   const sinLat = new Float64Array(height);
   const cosLat = new Float64Array(height);
   for (let row = 0; row < height; row += 1) {
-    const latRad = clamp(lat0 + row * dy, -89.999, 89.999) * DEG_TO_RAD;
+    const latRad = solarLatitudeRad(lat0 + row * dy);
     sinLat[row] = Math.sin(latRad);
     cosLat[row] = Math.cos(latRad);
   }
@@ -124,8 +123,7 @@ export function createRegularGridDaylightTester(
     const baseSolarMinutes = ephemeris.utcMinutes + ephemeris.equationOfTimeMin;
     for (let col = 0; col < width; col += 1) {
       const lonDeg = lon0 + col * dx;
-      const trueSolarTimeMin = mod(baseSolarMinutes + 4 * lonDeg, 1440);
-      const hourAngleDeg = trueSolarTimeMin / 4 - 180;
+      const hourAngleDeg = solarHourAngleDeg(baseSolarMinutes, lonDeg);
       table[col] = Math.cos(hourAngleDeg * DEG_TO_RAD);
     }
     return table;
@@ -189,7 +187,7 @@ export const createGridDaylightTester = (
     if (!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lon)) {
       return false;
     }
-    const latRad = clamp(point.lat, -89.999, 89.999) * DEG_TO_RAD;
+    const latRad = solarLatitudeRad(point.lat);
     return projectedSampleInDaylight(Math.sin(latRad), Math.cos(latRad), point.lon, sinDecl, cosDecl, baseSolarMinutesByTime, sinHorizon);
   };
 };

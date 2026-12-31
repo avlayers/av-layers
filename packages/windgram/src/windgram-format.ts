@@ -3,10 +3,11 @@
 export type { DisplayUnits, UnitSystem } from '@av/client';
 import { baseUnitSystem, formatNumber, resolvedClimbUnit, resolvedWindUnit, type DisplayUnits } from '@av/client';
 import { FEET_PER_MINUTE_TO_MPS, KNOTS_PER_MPS } from '@av/soaring';
-import { compassPoint, displayedGustSpeed, formatPrecipitation, KPH_PER_MPS, MM_PER_INCH, MPH_PER_MPS } from '@av/contracts/units';
+import { METRES_PER_FOOT, FAHRENHEIT_PER_CELSIUS, FREEZING_F, compassPoint, displayedGustSpeed, formatPrecipitation, KPH_PER_MPS, MM_PER_INCH, MPH_PER_MPS } from '@av/contracts/units';
 import type { SiteForecast } from './internal-meteo.ts';
 
-const METRES_PER_FOOT = 0.3048;
+/** Conventional inch of mercury, keeping the chart's conversion precision. */
+const HPA_PER_INHG = 33.8638866667;
 const FEET_PER_METRE = 1 / METRES_PER_FOOT;
 export const METRES_PER_THOUSAND_FEET = 1000 * METRES_PER_FOOT;
 const FPM_PER_MPS = 1 / FEET_PER_MINUTE_TO_MPS;
@@ -16,8 +17,8 @@ export const svgNumber = (value: number) => Number(value.toFixed(2));
 
 export const knotsToMps = (knots: number): number => knots / KNOTS_PER_MPS;
 export const mpsToKnots = (mps: number): number => mps * KNOTS_PER_MPS;
-export const celsiusToFahrenheit = (celsius: number): number => (celsius * 9) / 5 + 32;
-export const fahrenheitToCelsius = (fahrenheit: number): number => (fahrenheit - 32) / 1.8;
+export const celsiusToFahrenheit = (celsius: number): number => (celsius * 9) / 5 + FREEZING_F;
+export const fahrenheitToCelsius = (fahrenheit: number): number => (fahrenheit - FREEZING_F) / FAHRENHEIT_PER_CELSIUS;
 
 export const compass16 = (directionDeg: number): string => compassPoint(directionDeg, 16);
 /** `SW 225°` style wind-direction label. */
@@ -43,11 +44,11 @@ const quantityDefinitions = {
   // Inputs remain physical values: metres, kilometres, Celsius, m/s, mm, hPa,
   // and the source windgram lapse gradient in Celsius per 1,000 feet.
   elevation: { imperial: [FEET_PER_METRE, 0, 'ft', 0], metric: [1, 0, 'm', 0] },
-  temperature: { imperial: [1.8, 32, '°F', 0], metric: [1, 0, '°C', 0] },
+  temperature: { imperial: [FAHRENHEIT_PER_CELSIUS, FREEZING_F, '°F', 0], metric: [1, 0, '°C', 0] },
   rainRate: { imperial: [1 / MM_PER_INCH, 0, 'in/h', 2], metric: [1, 0, 'mm/h', 1] },
   precipAmount: { imperial: [1 / MM_PER_INCH, 0, 'in', 2], metric: [1, 0, 'mm', 1] },
-  pressure: { imperial: [1 / 33.8638866667, 0, 'inHg', 2], metric: [1, 0, 'hPa', 0] },
-  lapseRate: { imperial: [1.8, 0, '°F/1,000 ft', 1], metric: [1000 / METRES_PER_THOUSAND_FEET, 0, '°C/km', 1] },
+  pressure: { imperial: [1 / HPA_PER_INHG, 0, 'inHg', 2], metric: [1, 0, 'hPa', 0] },
+  lapseRate: { imperial: [FAHRENHEIT_PER_CELSIUS, 0, '°F/1,000 ft', 1], metric: [1000 / METRES_PER_THOUSAND_FEET, 0, '°C/km', 1] },
 } as const;
 
 type QuantityKind = keyof typeof quantityDefinitions | 'wind' | 'lift';

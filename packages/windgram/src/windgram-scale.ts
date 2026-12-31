@@ -1,7 +1,7 @@
 // The chart's vertical extent: ground to above the day's lift, cloud and reachable wave.
 
 import type { PublishedForecastHour } from './internal-meteo.ts';
-import { WAVE_ASCENT_MIN_MPS, waveVelocityMps } from './windgram-atmosphere.ts';
+import { WAVE_RAIN_MM_H, WAVE_ASCENT_MIN_MPS, waveVelocityMps } from './windgram-atmosphere.ts';
 import { effectiveHourGroundM, effectiveHourUsableLiftTopM } from './windgram-climb.ts';
 import { classifyConvectiveCloudRegime, convectiveCloudBaseM, CU_TOP_REACH_M } from './windgram-clouds.ts';
 import { finiteScalar } from './windgram-format.ts';
@@ -45,7 +45,7 @@ export function buildWindgramVerticalScale(
   // Reachable ascent the chart draws as wave lift (same gate as the drawn field).
   const waveTops = hours.flatMap(hour => {
     const precip = finiteScalar(hour.surface.precipitationMmHr);
-    if (precip !== null && precip >= 0.08) return [];
+    if (precip !== null && precip >= WAVE_RAIN_MM_H) return [];
     const levels = hour.levels.filter((l): l is typeof l & { heightM: number } =>
       l.omegaPaS !== null && Number.isFinite(l.omegaPaS) && l.heightM !== null && Number.isFinite(l.heightM) && l.heightM <= floorM + WAVE_REACH_M);
     if (!levels.length) return [];

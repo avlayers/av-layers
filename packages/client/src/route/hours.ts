@@ -1,3 +1,4 @@
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { routePackHazardValues, type RouteSampleValues } from '../client-route.ts';
 import { timeZoneOffsetMinutesAt, zoneClock } from '../client-time.ts';
 import type { PinnedBuild } from '../client-types.ts';
@@ -10,7 +11,6 @@ import { clearedGround, condition, CONDITIONS, crux, integrateRoute, legWinds, v
 
 /** An hour takes the worst condition over at least this share of its route. */
 const HOUR_SHARE = 0.25;
-const HOUR_MS = 3_600_000;
 
 /** Half the scheduled cadence of `frame` (ms): 30 min for hourly frames, 90 min for 3-hourly frames. */
 export const frameHalfStepMs = (frame: Pick<Frame, 'stepMs'>): number => Math.max(HOUR_MS, frame.stepMs ?? HOUR_MS) / 2;
@@ -48,10 +48,10 @@ export function departure(frames: readonly Frame[], askedMs: number, timeZone = 
   if (askedMs >= first - frameHalfStepMs(firstFrame) && askedMs <= last + frameHalfStepMs(lastFrame)) {
     return { covered: true, frame: closestFrame(frames, askedMs).id, ms: askedMs };
   }
-  const day = 86_400_000, moved = askedMs < first ? askedMs + Math.ceil((first - askedMs) / day) * day : askedMs > last ? askedMs - Math.ceil((askedMs - last) / day) * day : askedMs;
+  const day = DAY_MS, moved = askedMs < first ? askedMs + Math.ceil((first - askedMs) / day) * day : askedMs > last ? askedMs - Math.ceil((askedMs - last) / day) * day : askedMs;
   // Whole days on the clock of `timeZone`, not 24 h: across a DST change the start keeps its clock time. A second pass
   // settles a time that lands next to the change itself.
-  const offset = (ms: number) => timeZoneOffsetMinutesAt(ms, timeZone) * 60_000;
+  const offset = (ms: number) => timeZoneOffsetMinutesAt(ms, timeZone) * MINUTE_MS;
   let at = moved + offset(askedMs) - offset(moved);
   at = moved + offset(askedMs) - offset(at);
   const rolled = startFrame(frames, at);

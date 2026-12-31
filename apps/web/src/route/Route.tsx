@@ -124,7 +124,11 @@ function NoLine() {
           drawing ? (
             <Sign icon="edit" name="Draw the line on the map" />
           ) : (
-            <TapHint {...(inView && open !== 'xc' ? GOAL_HINT : { icon: 'glide', name: 'Tap the map: start' })} />
+            <TapHint
+              {...(inView && (open !== 'xc' || S.route.given)
+                ? GOAL_HINT
+                : { icon: 'glide', name: 'Tap the map: start' })}
+            />
           )
         }
       >

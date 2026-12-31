@@ -4,6 +4,7 @@
  * (client) own the bytes; `routePackBlocks` counts the packs over a grid. `version=2` adds native categorical
  * donors. Version 1 stays readable; fine-grid categories leave hazard completeness unknown.
  */
+import { DAY_MS, HOUR_MS } from './time.js';
 import { renderedFrames, type ManifestV5 } from './publication.js';
 import { SAMPLE_BLOCK_SIZE } from './format.js';
 import { planPreparedSample, sampleScratch } from './sample-reduction.js';
@@ -82,7 +83,7 @@ export function routePackBlocks(grid: Grid): [number, number] {
 function dayOffsetMs(grid: Grid): number {
   let centre: { lon: number } | null = null;
   if (!grid.wrapLongitude) { try { centre = prepareGridGeometry(grid).gridToGeographic((grid.width - 1) / 2, (grid.height - 1) / 2); } catch { /* UTC */ } }
-  return ((centre?.lon ?? 0) / 15 - ROUTE_PACK_DAY_START_HOUR) * 3_600_000;
+  return ((centre?.lon ?? 0) / 15 - ROUTE_PACK_DAY_START_HOUR) * HOUR_MS;
 }
 
 /**
@@ -95,7 +96,7 @@ export function routePackDays(frames: readonly { readonly validTime: string }[],
   const days: [number, number][] = [];
   let last = NaN;
   frames.forEach((frame, index) => {
-    const day = Math.floor((Date.parse(frame.validTime) + offsetMs) / 86_400_000), open = days.at(-1);
+    const day = Math.floor((Date.parse(frame.validTime) + offsetMs) / DAY_MS), open = days.at(-1);
     if (open && day === last && open[1] < ROUTE_PACK_FRAMES) open[1]++; else days.push([index, 1]);
     last = day;
   });

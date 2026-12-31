@@ -2,6 +2,7 @@
 // Keeps `timeAxis` (which includes unavailable daylight ticks) distinct from
 // `hours` and `sampling` (which contain real forecast source data).
 
+import { HOUR_MS } from '@av/contracts/time';
 import { siteDay } from '@av/client';
 import { localDateKey, type SiteForecast } from './internal-meteo.ts';
 import type { WindgramHourFilterOptions } from './scene-types.ts';
@@ -123,7 +124,7 @@ export function hourSteps(axisMs: readonly number[]) {
     const d = step(i);
     if (d === null) return false;
     const around = Math.max(step(i - 1) ?? 0, step(i + 1) ?? 0);
-    return d > 3 * 3_600_000 || (around > 0 && d > 1.5 * around);
+    return d > 3 * HOUR_MS || (around > 0 && d > 1.5 * around);
   });
   return { step, gapBefore };
 }
@@ -134,7 +135,7 @@ export function windgramCadence(profile: SiteForecast, { hours, daySource }: Ret
     .slice(1)
     .map((hour, i) => Date.parse(hour.validAt) - Date.parse(stepSource[i].validAt))
     .filter(step => step > 0);
-  return steps.length ? median(steps) : 3_600_000;
+  return steps.length ? median(steps) : HOUR_MS;
 }
 
 /**

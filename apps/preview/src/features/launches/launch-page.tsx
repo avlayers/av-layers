@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@av/contracts/time';
 import '../point/point-widgets.css';
 import '../../ui/key.css';
 import './launch-page.css';
@@ -1018,7 +1019,7 @@ export function LaunchPage({
     const ms = Date.parse(iso);
     return `${formatShortDayLabel(zoneDateKey(ms, timeZone))} ${cardHour(ms, timeZone)}`;
   };
-  const offset = offer && requestedTime ? Math.round((Date.parse(offer) - Date.parse(requestedTime)) / 60_000) : 0;
+  const offset = offer && requestedTime ? Math.round((Date.parse(offer) - Date.parse(requestedTime)) / MINUTE_MS) : 0;
   const hourStamp = validMs !== null ? `${cardWeekday(validMs, timeZone)} ${cardHour(validMs, timeZone)}` : '–';
   const starSwatches = bandSwatches(theme);
   const outside = forecastState.kind === 'outside';

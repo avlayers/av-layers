@@ -9,7 +9,7 @@ body:
     id: problem
     attributes:
       label: Problem
-      description: Symptom, reproduction or observation, pinned main SHA, file:line anchors, and intent lines from the [review stages](https://github.com/avlayers/av-layers/blob/main/docs/review.md#stages).
+      description: Symptom, reproduction or observation, base SHA (main or pinned parent PR), file:line anchors, and intent lines from the [review stages](https://github.com/avlayers/av-layers/blob/main/docs/review.md#stages).
     validations:
       required: true
   - type: textarea
@@ -31,5 +31,5 @@ body:
     id: dependencies
     attributes:
       label: Dependencies
-      description: Blocking issues or PRs, if any.
-      placeholder: "avlayers/av-wrf#42 (leave blank if unblocked)"
+      description: Link each dependency, say what waits and how to verify it. Leave blank if independent.
+      placeholder: "Build now. Activate after avlayers/av-wrf#42 deploys and the new field is live."

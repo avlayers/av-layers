@@ -1,3 +1,4 @@
+import { DAY_MS } from '@av/contracts/time';
 import { encodeBoundedJson, MAX_MANIFEST_BYTES, modelIdSchema, parseBoundedJson, type ModelId } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
 import * as z from 'zod';
@@ -5,7 +6,6 @@ import { putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWri
 
 export const DEFAULT_MAX_COMPACT_DAYS_PER_CYCLE = 7;
 
-const DAY_MS = 86_400_000;
 const MAX_CHECKPOINT_RETRIES = 4;
 
 export function isValidUtcDateString(value: string): boolean {

@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { execFile } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
@@ -358,7 +359,7 @@ export async function planForecast(store?: ObjectStorage, nowMs = Date.now()): P
     const product = getProduct(model);
     if (!product) throw new Error(`No forecast product for ${model}`);
     const renderedEndHour = product.mapEndHour ?? product.frameHours.at(-1)!;
-    const renderedEndValidTime = new Date(Date.parse(cycle) + renderedEndHour * 3_600_000).toISOString();
+    const renderedEndValidTime = new Date(Date.parse(cycle) + renderedEndHour * HOUR_MS).toISOString();
     assertUsefulHorizon(
       { model, cycle, frames: [{ id: `f${String(renderedEndHour).padStart(3, '0')}`, validTime: renderedEndValidTime, intervalStart: renderedEndValidTime, intervalEnd: renderedEndValidTime }] },
       nowMs + SMOKE_VERIFY_RESERVE_MS

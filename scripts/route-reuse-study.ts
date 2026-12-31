@@ -4,6 +4,7 @@
  * Usage:
  *   pnpm study:route-reuse [--part all|api|workerd|browser] [--samples 21] [--browser-samples 5] [--json <file>]
  */
+import { HOUR_MS } from '@av/contracts/time';
 import { spawn } from 'node:child_process';
 import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
@@ -180,7 +181,7 @@ export function estimateProductionLayoutCost(
     const fineGrid = planWholeDomainGrid(product.grid, product.terrainSubdivisionFactor ?? 1).fine;
     const syntheticFrames = mapFrameHours.map(h => ({
       id: `h${String(h).padStart(3, '0')}`,
-      validTime: new Date(Date.parse(BENCHMARK_CYCLE) + h * 3_600_000).toISOString(),
+      validTime: new Date(Date.parse(BENCHMARK_CYCLE) + h * HOUR_MS).toISOString(),
       leadHours: h,
       map: true
     }));

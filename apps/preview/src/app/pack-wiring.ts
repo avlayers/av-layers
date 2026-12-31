@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@av/contracts/time';
 import { signal, type ReadonlySignal } from '@preact/signals';
 import type { ModelId } from '@av/contracts/publication';
 import type { maplibregl } from '../features/map/map-controller';
@@ -66,7 +67,7 @@ function sameSet<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
 /** How long after the first forecast is on screen a device with packs waits before it checks them for new runs. */
 const SYNC_DELAY_MS = 4_000;
 /** How long after a check the app, brought back to the front, checks again: models publish hours apart. */
-const REFRESH_MS = 30 * 60_000;
+const REFRESH_MS = 30 * MINUTE_MS;
 
 interface PackSession {
   toggle(): void;

@@ -1,10 +1,11 @@
+import { KPH_PER_MPS } from '@av/contracts/units';
 import type { GeoPoint } from '@av/client';
-import { clearanceM, glidePath, moveLoss, sinkMs, type Settings, type solveGlide } from './glide-model';
+import { clearanceM, DEPARTURE, glidePath, moveLoss, sinkMs, type Settings, type solveGlide } from './glide-model';
 import { arrivalPixel, lowM } from './glide-scale';
 import { lonNear, METRES_PER_DEGREE, mercY, EARTH_RADIUS_M } from '../map/mercator';
 import { sampleWind, type WindField } from './glide-wind';
 import type { GlideMode } from './glide-settings';
-import type { GlideTerrain } from './glide-terrain';
+import { BASE_STEP_M, type GlideTerrain } from './glide-terrain';
 
 type Reach = ReturnType<typeof solveGlide>;
 export interface Wind { eastMs: number; northMs: number; field?: WindField; windX?: number; windY?: number }
@@ -109,8 +110,6 @@ export function profilePoint(flight: GlideFlight, fraction: number, settings: Se
 
 type Vertex = [lon: number, lat: number, x: number, y: number, alt: number];
 
-const departureM = 80;
-
 /** A drawn launch-to-pin flight. */
 export type GlideFlight = Exclude<ReturnType<typeof tracePin>, null | undefined | 'Wind gap'>;
 
@@ -121,7 +120,7 @@ export type GlideFlight = Exclude<ReturnType<typeof tracePin>, null | undefined 
 export function tracePin(terrain: GlideTerrain, cells: Float32Array, at: GeoPoint, height: (point: GeoPoint) => number, settings: FlightAir) {
   const air = settings.field ? settings as FlightAir & { field: WindField } : undefined, min = settings.minArrival ?? 0;
   // The solver judges clearance at cell centres, so a sample may lag the ramp by one cell of still-air loss.
-  const lagM = terrain.stepM * sinkMs(settings) / (settings.speedKmh / 3.6);
+  const lagM = terrain.stepM * sinkMs(settings) / (settings.speedKmh / KPH_PER_MPS);
   const m = cells.length >> 1;
   if (m < 2) return null;
   const { size, stepM, ground } = terrain, half = size >> 1;
@@ -131,7 +130,7 @@ export function tracePin(terrain: GlideTerrain, cells: Float32Array, at: GeoPoin
   const origin = terrain.at(cells[0]!), a0 = terrain.at(0);
   const lonStep = lonNear(terrain.at(1).lon, a0.lon) - a0.lon;
   const mercStep = mercY(a0.lat) - mercY(terrain.at(size).lat);
-  const speed = air ? air.speedKmh / 3.6 : 0, sink = air ? sinkMs(air) : 0;
+  const speed = air ? air.speedKmh / KPH_PER_MPS : 0, sink = air ? sinkMs(air) : 0;
   const windOut: Wind = { eastMs: 0, northMs: 0 }, step = { east: 0, north: 0, distanceM: 1 }, probe = { lon: 0, lat: 0 };
   const groundAt = (lon: number, lat: number) => { probe.lon = lon; probe.lat = lat; return height(probe); };
   const readWind = (lon: number, lat: number, aglM: number) => sampleLocal(air!.field, origin, lon, lat, aglM, windOut, air);
@@ -155,11 +154,12 @@ export function tracePin(terrain: GlideTerrain, cells: Float32Array, at: GeoPoin
 
   // Preserve mandatory downhill launch departure on sloped terrain (matching glide-model.ts).
   let depIdx = 1;
-  while (depIdx < m - 1 && dist(v0, vertices[depIdx]!) < departureM) depIdx++;
+  while (depIdx < m - 1 && dist(v0, vertices[depIdx]!) < DEPARTURE.distanceM) depIdx++;
   const launchGround = height(origin), depV = vertices[depIdx]!, depDist = dist(v0, depV);
   const depGround = groundAt(depV[0], depV[1]);
   const slopeGrade = depDist && finite(launchGround) && finite(depGround) ? (launchGround - depGround) / depDist : 0;
-  const minGrade = slopeGrade >= 2 / departureM ? slopeGrade * 0.8 : 0, depBaseline = Math.min(departureM, depDist);
+  const minGrade = slopeGrade >= DEPARTURE.minReliefM / DEPARTURE.distanceM ? slopeGrade * DEPARTURE.minGradeShare : 0;
+  const depBaseline = Math.min(DEPARTURE.distanceM, depDist);
 
   let aIdx = 0, curAlt = v0[4], curDist = 0, curGround = ground[cells[0]!]!, segEndAlt = 0, segEndGround = 0;
   const path: Sample[] = [{ xy: [v0[0], v0[1]], distance: 0, ground: curGround, altitude: curAlt }];
@@ -176,7 +176,7 @@ export function tracePin(terrain: GlideTerrain, cells: Float32Array, at: GeoPoin
       if (!finite(g) || (launchGround - g) / probeDist < minGrade) return 3;
     }
     const maxLoss = a[4] - b[4] + 1e-4;
-    const count = 2 * Math.ceil(length / (out ? 40 : Math.max(40, stepM)));
+    const count = 2 * Math.ceil(length / (out ? BASE_STEP_M : Math.max(BASE_STEP_M, stepM)));
     const ds = length / count;
     let lpm = 0, prevLon = a[0], prevLat = a[1], prevAgl = curAlt - curGround;
     const stepLoss = (lon: number, lat: number, agl: number) =>

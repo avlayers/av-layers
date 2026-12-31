@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { createHash } from 'node:crypto';
 import { encodeBoundedJson, parseBoundedJson, type ModelId, type StoredModelPointer } from '@av/contracts';
 import { parseWindFrame, windDataSchema, windFrameLayout, windFrameParts } from '@av/contracts/wind-data';
@@ -84,7 +85,7 @@ async function copy(store: ObjectStorage, model: ModelId, entry: Entry & { mapDa
 }
 
 /** Default object-age grace window for reconciling `series/v1/<model>/`: exceeds the 45-minute series workflow timeout. */
-export const SERIES_SWEEP_GRACE_MS = 2 * 60 * 60 * 1000;
+export const SERIES_SWEEP_GRACE_MS = 2 * HOUR_MS;
 
 interface WindSeriesSweepOutcome {
   model: string;

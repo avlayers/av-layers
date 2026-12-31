@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@av/air": "workspace:*",
+    "@av/thermodynamics": "workspace:*",
     "@av/solar": "workspace:*",
     "@av/tokens": "workspace:*"
   }

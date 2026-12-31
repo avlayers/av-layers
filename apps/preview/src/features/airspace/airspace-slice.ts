@@ -1,3 +1,4 @@
+import { AIRSPACE_M_PER_DEGREE } from '@av/contracts/geometry';
 import { flightLevelM } from '@av/windgram/airspace';
 import {
   ceilingHighM, floorLowM, isSurface, limitMetres, limitText, tileKey,
@@ -61,7 +62,7 @@ export function sliceSamplePoints(
   const cosLat = Math.max(0.05, Math.cos(lat * Math.PI / 180));
   return Array.from({ length: count }, (_, i) => {
     const offsetM = count > 1 ? -radiusM + (2 * radiusM * i) / (count - 1) : 0;
-    return { lat: lat + (offsetM * cos) / 111_195, lon: wrapLon(lon + (offsetM * sin) / (111_195 * cosLat)), offsetM };
+    return { lat: lat + (offsetM * cos) / AIRSPACE_M_PER_DEGREE, lon: wrapLon(lon + (offsetM * sin) / (AIRSPACE_M_PER_DEGREE * cosLat)), offsetM };
   });
 }
 

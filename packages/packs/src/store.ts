@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { PointFrame } from '@av/client';
 import { expireDecisions, mergeDecision, type Decision, type Decisions } from '@av/client/rollback';
@@ -50,7 +51,7 @@ export const buildMissing = (build: Pick<PackBuild, 'missing'>): boolean =>
   Boolean(build.missing && Object.values(build.missing).some(keys => keys !== undefined && keys.length > 0));
 
 /** The device keeps and draws a run through the hour after its last stored one, past the API's expiry. */
-export const keptUntil = (build: Pick<PackBuild, 'throughMs'>): number => build.throughMs + 3_600_000;
+export const keptUntil = (build: Pick<PackBuild, 'throughMs'>): number => build.throughMs + HOUR_MS;
 const live = (build: PackBuild, now: number): boolean => build.held && keptUntil(build) > now;
 
 /**

@@ -1,7 +1,6 @@
-import { frameChunkPath, framePath } from '@av/contracts/paths';
+import { frameChunkPath, framePath, runRoot } from '@av/contracts/paths';
 import { normalizeLon, prepareGridGeometry, withinGeographicBounds } from '@av/contracts/geometry';
-import { runRoot } from './client-wind-descriptor.ts';
-import { validFineCell } from './client-wind-sampling.ts';
+import { validFineCell } from './client-wind-tiles.ts';
 import { planPreparedSample } from '@av/contracts/sample-reduction';
 import { fineTerrainSlots, sampleFineTerrain, type TileMask, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseWindFrame, planarChunks, windLayout } from '@av/contracts/wind-data';
 import type { GeoPoint, PinnedBuild, PointTerrain } from './client-types.ts';

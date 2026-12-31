@@ -1,3 +1,4 @@
+import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { traceRoute } from '../../platform/trace';
 import { baseUnitSystem, routeSampleValues, type DisplayUnits, type RouteSampleValues } from '@av/client';
 import { METRES_PER_FOOT } from '@av/contracts/units';
@@ -62,7 +63,7 @@ type RoutePick = NonNullable<ReturnType<Mounted['pick']>>;
 /** A route time, `—` when never reached; one on a later local day than `fromMs` leads with its weekday: `Wed 07:14`. */
 export function clockText(ms: number, timeZone: string, fromMs?: number, coarse = false): string {
   if (!Number.isFinite(ms)) return '—';
-  const shown = coarse ? Math.round(ms / 3_600_000) * 3_600_000 : Math.round(ms / 60_000) * 60_000;
+  const shown = coarse ? Math.round(ms / HOUR_MS) * HOUR_MS : Math.round(ms / MINUTE_MS) * MINUTE_MS;
   const time = coarse ? `≈${cardHour(shown, timeZone).slice(0, 2)}h` : cardHour(shown, timeZone), day = cardWeekday(shown, timeZone);
   return fromMs !== undefined && day !== cardWeekday(fromMs, timeZone) ? `${day} ${time}` : time;
 }

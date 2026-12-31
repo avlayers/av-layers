@@ -86,17 +86,17 @@ export function slope(relief: Relief, at: Pos): { readonly faces: number; readon
   return { faces: compass(-sx, sy), grade: Math.hypot(sx, sy) / weight / units };
 }
 
-/** The foot of a slope is searched up to this distance, m. */
-const FARTHEST = 5000;
+/** Search downhill for the foot of a slope. Keep the nearer point on nearly level ground. */
+const FOOT_M = { near: 400, far: 5000, step: 150, minDrop: 5 } as const;
 /** The lowest ground below `at` in the direction of the slope. */
 export function footOf(relief: Relief, at: Pos, faces: number): { readonly at: Pos; readonly metres: number } | null {
   let foot: { at: Pos; metres: number } | null = null;
   let low = Infinity;
-  for (let metres = 400; metres <= FARTHEST; metres += 150) {
+  for (let metres: number = FOOT_M.near; metres <= FOOT_M.far; metres += FOOT_M.step) {
     const p = step(at, faces, metres);
     const height = relief.at(...p);
     if (height === null) break;
-    if (height < low - 5) {
+    if (height < low - FOOT_M.minDrop) {
       low = height;
       foot = { at: p, metres };
     }

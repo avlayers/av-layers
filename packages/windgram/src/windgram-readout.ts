@@ -1,4 +1,5 @@
 // Format inspector readings; DOM interaction lives in windgram-interaction.ts.
+import { MINUTE_MS } from '@av/contracts/time';
 import { formatMapLiftCell, formatNumber, formatPlaceTime, formatPointMapLift, resolvedWindUnit } from '@av/client';
 import { MPH_PER_MPS } from '@av/contracts/units';
 import { shortTimeZoneNameAt, timeZoneOffsetMinutesAt } from '@av/client/timezone';
@@ -11,6 +12,8 @@ import type { WindgramReading } from './scene-types.ts';
 
 type MapLiftSummary = WindgramView['sourceHours'][number]['mapLift'];
 
+const CU_SNAP_TOLERANCE_M = 2, CAP_DROP_M = 25, MIN_CAPPED_CLIMB_MPS = 0.08;
+const CALM_KT = 0.1;
 const SHORT_WEEKDAYS_UTC = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const barbSpeed = (knots: number, system: DisplayUnits) => formatQuantity(knotsToMps(knots), 'wind', undefined, system);
 const windSources = {
@@ -71,7 +74,7 @@ function resolveHourClockMeta(view: WindgramView, hourIndex: number, validAt: st
 
   let compactTime = '';
   if (Number.isFinite(validMs)) {
-    const shifted = new Date(validMs + frameOffsetMinutes * 60_000);
+    const shifted = new Date(validMs + frameOffsetMinutes * MINUTE_MS);
     const h24 = shifted.getUTCHours();
     const mins = shifted.getUTCMinutes();
     const hm = `${String(h24).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
@@ -124,7 +127,7 @@ export function isAtCuBase(
 ): boolean {
   return Boolean(reading.cloudCapped) &&
     reading.cloudBaseM !== null &&
-    Math.abs(reading.heightM - reading.cloudBaseM) <= 2;
+    Math.abs(reading.heightM - reading.cloudBaseM) <= CU_SNAP_TOLERANCE_M;
 }
 
 interface SnappedTolClimbChoice {
@@ -137,8 +140,8 @@ export function resolveSnappedTolClimb(
   reading: Pick<WindgramReading, 'cloudCapped' | 'cloudBaseM' | 'nativeThermalTopM' | 'heightM' | 'estimatedClimbMps' | 'peakClimbMps'>,
 ): SnappedTolClimbChoice | null {
   const atCuBase = isAtCuBase(reading);
-  const capped = atCuBase || (reading.nativeThermalTopM !== null && reading.heightM < reading.nativeThermalTopM - 25);
-  if (capped && reading.estimatedClimbMps !== null && reading.estimatedClimbMps >= 0.08) {
+  const capped = atCuBase || (reading.nativeThermalTopM !== null && reading.heightM < reading.nativeThermalTopM - CAP_DROP_M);
+  if (capped && reading.estimatedClimbMps !== null && reading.estimatedClimbMps >= MIN_CAPPED_CLIMB_MPS) {
     return { climbMps: reading.estimatedClimbMps, tileCaption: atCuBase ? '▲ Cu base' : '▲ At ceiling' };
   }
   if (reading.peakClimbMps !== null && reading.peakClimbMps > 0) return { climbMps: reading.peakClimbMps, tileCaption: '▲ Peak lift' };
@@ -221,7 +224,7 @@ export function formatWindgramReading(view: WindgramView, reading: WindgramReadi
     reading.temperatureF == null ? 'Temperature unavailable' : `${formatQuantity(fahrenheitToCelsius(reading.temperatureF), 'temperature', 1, system)}`,
     reading.speedKt == null
       ? 'Wind unavailable'
-      : reading.speedKt < 0.1
+      : reading.speedKt < CALM_KT
         ? 'Calm'
         : `${barbSpeed(reading.speedKt, system)}${reading.directionDeg == null ? '' : ` from ${compassDegrees(reading.directionDeg)}`}`,
     reading.windSource === null ? null : windSources[reading.windSource],

@@ -30,6 +30,63 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     expect([S.t, clockNow().date(Math.floor(S.t / 24))]).toEqual([t, date]);
   });
 
+  it('starts at the open place with the Route button, keeps the scale, and sets the goal with the next tap', async () => {
+    for (const size of [PHONE, DESKTOP]) {
+      resize(size);
+      await open('open:elfer');
+      const { at } = S.site!;
+      const { k } = S.map;
+      await go('route');
+      expect([S.pane, S.page, S.route.points, S.map.k]).toEqual(['route', 'xc', [at], k]);
+      expect(document.querySelector('.tap-hint [aria-label]')?.getAttribute('aria-label')).toBe('Tap the map: goal');
+      await go(`tap:${xy(47.2, 11.5).join()}`);
+      expect([S.route.points.length, S.route.points[0]]).toEqual([2, at]);
+    }
+  });
+
+  it('keeps a chosen start while the map moves to the goal, and after a drag of the start', async () => {
+    resize(PHONE);
+    await open('open:elfer', 'route');
+    const [start] = S.route.points;
+    const far = xy(47.6, 12.6);
+    Object.assign(S.map, { x: far[0], y: far[1] });
+    handOver();
+    leaveSections();
+    await settle();
+    expect(inViewRoute()).toBe(true);
+    await go(`tap:${far.join()}`);
+    expect([S.route.points.length, S.route.points[0]]).toEqual([2, start]);
+    await go('route-undo', 'route-clear', `tap:${start!.join()}`, 'route-page:xc', `tap:${xy(47.15, 11.35).join()}`);
+    expect(S.route.points).toHaveLength(1);
+  });
+
+  it('starts a new search with a tap beside the task picked from a chosen start', async () => {
+    resize(DESKTOP);
+    await open('open:elfer', 'route', 'route-xc:open');
+    expect(S.route.points.length).toBeGreaterThan(1);
+    await go(`tap:${xy(47.15, 11.35).join()}`);
+    expect(S.route.points).toHaveLength(1);
+  });
+
+  it('goes back to the route below a place with the Route button, and starts at a place that still loads', async () => {
+    for (const size of [PHONE, DESKTOP]) {
+      resize(size);
+      await open('route', 'route-load:rofan');
+      const { points } = S.route;
+      await go('open:elfer', 'route');
+      expect([S.pane, S.route.points]).toEqual(['route', points]);
+    }
+    await open('route', 'route-clear', 'open:elfer');
+    const elfer = S.site!.at;
+    await go('route');
+    expect(S.route.points).toEqual([elfer]);
+    await open('close');
+    Object.assign(S, { pane: 'launch', site: null, requested: { lat: 47.16, lon: 11.86 } });
+    expect(document.querySelector('[data-act="offer"]')).toBeNull();
+    await go('route');
+    expect(S.route.points).toEqual([xy(47.16, 11.86)]);
+  });
+
   it('picks another route of the same type and marks only that one', async () => {
     resize(DESKTOP);
     await open('route', 'route-page:xc', 'route-xc:open');
@@ -95,16 +152,17 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     await settle();
     expect(textOf('.head small')).toMatch(/FAI \d+ pt/);
 
-    /* Desktop S.words = true: persisted off-screen route resets in place on Search -> go-launch -> Route */
+    /* Desktop S.words = true: Search -> go-launch -> Route starts there in place of a persisted off-screen route */
     resize(DESKTOP);
     await open(setLine(xy(47.39, 11.18), xy(47.41, 11.22)), 'close');
     S.words = true;
     await go('show:search', 'go-launch:47.16,11.86,Mt John');
     const atSearch = [S.map.x, S.map.y] as const;
+    const found = S.site!.at;
     await go('route');
-    expect([S.route.points, [S.map.x, S.map.y]]).toEqual([[], atSearch]);
+    expect([S.route.points, [S.map.x, S.map.y]]).toEqual([[found], atSearch]);
 
-    /* Manual pan/zoom inside Route before Leave still resumes off-screen Rofan on Route, while panning after Leave resets */
+    /* Manual pan/zoom inside Route before Leave still resumes off-screen Rofan on Route, while panning after Leave starts at the open launch */
     await open('open:elfer', 'route', 'route-load:rofan');
     const rofanLen = S.route.points.length;
     S.map.x += 12;
@@ -118,8 +176,9 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     handOver();
     leaveSections();
     await settle();
+    const elfer = S.site!.at;
     await go('route');
-    expect(S.route.points).toEqual([]);
+    expect(S.route.points).toEqual([elfer]);
 
     /* Cross-timezone Launch -> Route -> XC pan updates middle() and queries origin's local solar day */
     const now = Date.UTC(2026, 7, 13, 8, 6);
@@ -128,7 +187,7 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     const tzAt = ({ lon }: { readonly lon: number }) => (lon > 11.6 ? nzClock : laClock);
     const xcSpy = vi.fn(feed.xcRoutes.bind(feed));
     use(changed({ clock: tzAt, xcRoutes: xcSpy }));
-    await open('open:elfer', 'route-from');
+    await open('close', 'route', 'route-page:xc');
     const east = xy(47.16, 11.86);
     Object.assign(S.map, { x: east[0], y: east[1], k: 8 });
     handOver();

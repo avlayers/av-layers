@@ -6,7 +6,8 @@ import { inPane, paneWidth } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { Key } from '../layers/Key.tsx';
 import { WindHeight } from '../layers/WindHeight.tsx';
-import { LayersButton, ReliefButton, ReliefTools, Starts, WayOut } from '../parts/doors.tsx';
+import { Starts } from '../map/starts.tsx';
+import { LayersButton, ReliefButton, ReliefTools, WayOut } from '../parts/doors.tsx';
 import { attachPane, buttonRows, hasLegend } from '../parts/pane/index.ts';
 import { paneView, type PaneView } from '../parts/panes.ts';
 import { Safe } from '../parts/Safe.tsx';
@@ -48,7 +49,7 @@ function Floats({ view }: { readonly view: View }) {
         {pane ? view?.Left && <view.Left /> : <Fab act="board" icon="list" label="Launches" word="Launches" />}
       </div>
       <div>
-        {!pane && <Starts />}
+        {pane ? view?.Right && <view.Right /> : <Starts />}
         {rows >= (pane ? ROWS.relief : ROWS.all) && (
           <>
             <ReliefTools />

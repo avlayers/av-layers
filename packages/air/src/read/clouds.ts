@@ -1,4 +1,5 @@
 /** Cloud layers, and the clouds of thermals. */
+import { CU_ABOVE_BASE_M, CU_BELOW_BASE_M } from '@av/contracts/weather';
 import { at, cloudRh } from '../air.ts';
 import { perObject } from '../cache.ts';
 import type { Hour, Level } from '../hour.ts';
@@ -67,7 +68,7 @@ function joined(parts: readonly Deck[]): Deck[] {
   return out;
 }
 /** Least drawn depth of a cumulus. It belongs to a layer that starts at most this far above its base or ends at most this far below it, m. (av) */
-const CUMULUS = { min: 80, over: 180, under: 80 };
+const CUMULUS = { min: 80, over: CU_ABOVE_BASE_M, under: CU_BELOW_BASE_M };
 /** The base of the cumulus of the forecast, null without any. */
 export const cumulusOf = ({ lift: { clouds, base } }: Hour): number | null =>
   clouds === 'cumulus' || clouds === 'spread' ? base : null;

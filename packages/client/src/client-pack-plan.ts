@@ -3,7 +3,7 @@ import { decodeTileMask, fieldKind, fieldLevelOffsets, fieldLayout, FIELD_CHUNK_
   overviewChunkId, windLayout, windOverviewLayout, WIND_OVERVIEW_TILE_SIZE, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
 import { frameSpan } from '@av/contracts/paths';
 import type { Rollback } from './client-rollback.ts';
-import { MAX_CHUNKS, tileCellsForBounds } from './client-wind-sampling.ts';
+import { MAX_CHUNKS, tileCellsForBounds } from './client-wind-tiles.ts';
 import { spanStripe } from './client-wind-transport.ts';
 
 export interface CatalogEntry extends Rollback { readonly available: boolean; readonly nominalDxMeters?: number; readonly bounds?: GeographicBounds }

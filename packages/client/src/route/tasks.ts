@@ -52,11 +52,12 @@ export const xctrackLink = (points: readonly Turnpoint[]): string =>
 
 const xml = (text: string): string => text.replace(/[<>&'"]/g, letter => `&#${letter.charCodeAt(0)};`);
 const round6 = (v: number): number => Math.round(v * 1e6) / 1e6;
+const MILLIMINUTES_PER_DEGREE = 60_000;
 /** `DDMM.mmmN`. Rounded to thousandths of a minute first, so 59.9996' becomes the next degree instead of 60.000. */
 function angle(value: number, width: number, sides: string): string {
-  const parts = Math.round(Math.abs(value) * 60_000);
-  const degrees = Math.floor(parts / 60_000);
-  return `${String(degrees).padStart(width, '0')}${((parts % 60_000) / 1000).toFixed(3).padStart(6, '0')}${value < 0 ? sides[1] : sides[0]}`;
+  const parts = Math.round(Math.abs(value) * MILLIMINUTES_PER_DEGREE);
+  const degrees = Math.floor(parts / MILLIMINUTES_PER_DEGREE);
+  return `${String(degrees).padStart(width, '0')}${((parts % MILLIMINUTES_PER_DEGREE) / 1000).toFixed(3).padStart(6, '0')}${value < 0 ? sides[1] : sides[0]}`;
 }
 const FILES: Readonly<
   Record<TaskFormat, { readonly type: string; readonly text: (points: readonly Waypoint[]) => string }>

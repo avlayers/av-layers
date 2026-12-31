@@ -3,8 +3,8 @@ import type { Texture } from '@luma.gl/core';
 import { Geometry, Model, type ModelProps } from '@luma.gl/engine';
 import type { MosaicBox } from '@av/client';
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
-import { STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
-import { CLOUD_ALPHA, HATCH_WASH, type NumericPicture } from './lift-colour';
+import { STAR_HAZARD_MAX, STAR_HAZARD_SHIFT, STAR_NO_LIFT_SHARE } from '@av/contracts/wind-data';
+import { CLOUD_ALPHA, HATCH_WASH, MIN_HATCH_INK, type NumericPicture } from './lift-colour';
 import type { CloudPlanes } from './cloud-base-prep';
 import { lonNear, MAX_LAT } from '../map/mercator';
 import { STOP_RAMP_SIZE } from './palette-ramp';
@@ -169,8 +169,8 @@ bool hatchLine() {
 
 // texelLines (lift-colour.ts).
 float texelLines(uint flag) {
-  float share = float((flag >> ${STAR_HAZARD_SHIFT}u) & 15u) / 15.0;
-  return share > 0.0 ? max(0.5, min(1.0, share / 0.5)) : 0.0;
+  float share = float((flag >> ${STAR_HAZARD_SHIFT}u) & ${STAR_HAZARD_MAX}u) / ${STAR_HAZARD_MAX}.0;
+  return share > 0.0 ? max(${MIN_HATCH_INK}, min(1.0, share / ${STAR_NO_LIFT_SHARE})) : 0.0;
 }
 
 void main(void) {

@@ -300,6 +300,12 @@ describe('Meteogram', () => {
     expect([...svg(dryBoltDrawn).querySelectorAll('.wg-mg-symbol')].map(g => g.getAttribute('data-sky'))[12]).toBe('dry-storm');
     expect(dryBoltDrawn.readout(at(13))).toContain('dry lightning');
 
+    // A dry bolt from a nearby cell needs confirmed local rain below the threshold (#1705).
+    for (const [precipitationMmHr, warning] of [[0.299, 'dry lightning'], [0.3, 'thunderstorm'], [0.301, 'thunderstorm']] as const) {
+      const view = draw(forecast(() => ({ precipitationMmHr })), { frames: h => h === 13 ? dryBoltLayers : {} });
+      expect(view.readout(at(13))).toContain(warning);
+    }
+
     // Unassessed fallback (frame returns undefined) keeps high-CAPE + rain thunderstorm detection.
     const unassessed = draw(forecast(() => ({ cloudCoverTotalPercent: 85, precipitationMmHr: 2, capeJkg: 1500 })), { frame: () => undefined });
     expect([...svg(unassessed).querySelectorAll('.wg-mg-symbol')].map(g => g.getAttribute('data-sky'))[12]).toBe('storm');

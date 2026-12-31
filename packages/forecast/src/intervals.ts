@@ -2,6 +2,8 @@
  * windows and statistic semantics before calling. Keep source precision until
  * subtraction; only the normalized result is rounded to Float32.
  */
+// Allow floating-point subtraction at the limit of the two GRIB packing errors (docs/science.md#statistical-windows).
+const PACKING_ROUNDOFF = 1e-9;
 type TrailingStatistic = 'mean' | 'accumulation';
 
 export interface CompactTrailingWindowInput {
@@ -62,7 +64,7 @@ export function recoverTrailingWindow(input: CompactTrailingWindowInput): Compac
     throw new RangeError('Invalid GRIB packing error');
   }
   const derivedHours = companionValues ? currentHours - previousHours : currentHours;
-  const quantizationTolerance = packingErrorCurrent + packingErrorPrevious + 1e-9;
+  const quantizationTolerance = packingErrorCurrent + packingErrorPrevious + PACKING_ROUNDOFF;
   const values = new Float32Array(currentValues.length);
   const missing = new Uint8Array(currentValues.length);
   let missingCount = 0;

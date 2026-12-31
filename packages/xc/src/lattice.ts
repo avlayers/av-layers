@@ -11,15 +11,15 @@ import {
 } from '@av/contracts/layers';
 import type { ManifestV5 } from '@av/contracts/publication';
 import { InvalidRouteWeather, ROUTE_STEP_M, routeGrid } from '@av/contracts/route-weather';
-import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
+import { KPH_PER_MPS, cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
 import {
-  CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_LAND_MIN_M, CLOUD_MAYBE, CLOUD_SPREADS,
+  CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_HILLS_RELIEF_M, CLOUD_LAND, CLOUD_LAND_MIN_M, CLOUD_MAYBE, CLOUD_SPREADS,
   CLOUD_TIER_MASK, CLOUD_TIER_SHIFT,
   decodeLift, decodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE,
   fieldKind, fieldLayout, fieldLevelOffsets, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE,
   LIFT_VALUE_OFFSET, liftOverviewLayout, OVERVIEW_TERRAIN_CREST_SHIFT, OVERVIEW_TERRAIN_CREST_STEP_M, OVERVIEW_TERRAIN_FIELD,
   overviewChunkId, overviewStatus, overviewU, overviewV,
-  planarChunks, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT,
+  planarChunks, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_MAX, STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT,
   validateOverviewMode, WIND_INDEX_ENTRIES, WIND_LIFT_MODE, WIND_OVERVIEW_TILE_SIZE, WIND_SPAN_MAX_TILES,
   windOverviewLayout, type TileMask, type WindFrame
 } from '@av/contracts/wind-data';
@@ -27,6 +27,7 @@ import { STAR_RATING_PARAMETERS } from '@av/soaring';
 import { createRegularGridDaylightTester, DEFAULT_HORIZON_DEG, solarPosition } from '@av/solar';
 import type { XcAirspaceIndex } from './airspace.ts';
 import type { RouteFrameCapture } from './capture-route.ts';
+import { BELOW_SEA_LAND_M, SEVERE_WIND_KMH, WIND_CODES_PER_MPS } from './flight.ts';
 import { MAX_ALOFT_WIND_CEILING_MPS } from './polar.ts';
 import {
   EMPTY_SAMPLE, routeInputs, ROUTE_FIELDS, WIND_500M_AGL_MODE,
@@ -34,8 +35,19 @@ import {
 } from './route-inputs.ts';
 import type { XcFrameMeta } from './solar-day.ts';
 
-const LOW_CLOUD_CLEARANCE_M = 350;
-const SEVERE_RAIN_MM_H = 4, SEVERE_WIND_KMH = STAR_RATING_PARAMETERS.extremeAloftKmh;
+// docs/science.md#xc-reach. These are XC reductions of the model columns (#1580).
+const LOW_CLOUD_CLEARANCE_M = 350, MIN_TOP_WIND_AGL_M = 650;
+const MAX_TERRAIN_OFFSET_M = 150, MIN_WORK_M = 200, FULL_WORK_M = 750;
+const PEAK_CLIMB_SHARE = 0.72, SPREAD_CLIMB_FACTOR = 0.62;
+const atLeastQuarter = (n: number, total: number) => n * 4 >= total;
+const atLeastHalf = (n: number, total: number) => n * 2 >= total;
+
+// #1828 keeps wind-only relaxation away from convective rain, including the star hazard neighbourhood.
+const CONVECTION_BUFFER_M = 21_000, CALM_LIMIT_KMH = 30;
+const RAIN_CAPE_JKG = 25, MOIST_CAPE_JKG = 180, STAR_RAIN_MM_H = 0.5;
+const windCode = (mps: number) => Math.min(255, Math.ceil(mps * WIND_CODES_PER_MPS));
+
+const SEVERE_RAIN_MM_H = 4;
 export const XC_SEVERE_ROUTE = 1;
 export const XC_SEVERE_STORM = 2;
 /** Per-cell-frame hazard cause bitmask populated on windowed lattices for `unflyableDetail` classification. */
@@ -452,7 +464,7 @@ function poolFootprint(
   let crest = val !== null ? val + ((cFl >> CREST_SH) & 0x3f) * CREST_STEP : null;
   let ok = cSt === STATUS_VALID, noLift = cSt === STATUS_NO_LIFT, unav = cSt === STATUS_UNAVAILABLE, out = cSt === STATUS_OUTSIDE;
   let orFl = cFl & ~STATUS_MASK, tier = isKnown(cSt) ? ((cFl & CL_MASK) >> CL_SH) : 0;
-  let haz15 = (cFl >> STAR_HAZARD_SHIFT) & 0x0f, storm = (cFl & PR_MASK) >> PR_SH;
+  let haz15 = (cFl >> STAR_HAZARD_SHIFT) & STAR_HAZARD_MAX, storm = (cFl & PR_MASK) >> PR_SH;
 
   if (!('code' in f) && (nx1 > nx0 || ny1 > ny0)) {
     const lx0 = clampIdx(Math.floor(nx0 / f.stride), f.width - 1), lx1 = Math.min(f.width - 1, Math.max(lx0, Math.floor(nx1 / f.stride)));
@@ -489,7 +501,7 @@ function poolFootprint(
         if (min === null || v < min) min = v;
         if (kind === 'terr') {
           scratch[cnt - 1] = vc;
-          if (v > CLOUD_LAND_MIN_M * 0.5 || v < -0.6) { lCnt++; lSum += v; } else sSum0 += v;
+          if (v > CLOUD_LAND_MIN_M * 0.5 || v < BELOW_SEA_LAND_M) { lCnt++; lSum += v; } else sSum0 += v;
         } else if (kind === 'wstar') {
           if (v > 0) {
             pCnt++; pSum += v;
@@ -517,16 +529,16 @@ function poolFootprint(
       orFl |= fl & ~(STATUS_MASK | (isLcl ? CLOUD_HILLS : 0));
       if (!isLcl && isKnown(st)) tier = Math.max(tier, pT);
       else if (isLcl && st === STATUS_NO_LIFT) nlT = Math.max(nlT, pT);
-      haz15 = Math.max(haz15, (fl >> STAR_HAZARD_SHIFT) & 0x0f);
+      haz15 = Math.max(haz15, (fl >> STAR_HAZARD_SHIFT) & STAR_HAZARD_MAX);
       storm = Math.max(storm, (fl & PR_MASK) >> PR_SH);
     }
     const fSt = unav ? STATUS_UNAVAILABLE : ok ? STATUS_VALID : noLift ? STATUS_NO_LIFT : out ? STATUS_OUTSIDE : STATUS_UNAVAILABLE;
     if (kind === 'terr' && cnt > 0) {
-      val = lCnt * 4 >= cnt ? lSum / lCnt : cnt > lCnt ? sSum0 / (cnt - lCnt) : sum / cnt;
+      val = atLeastQuarter(lCnt, cnt) ? lSum / lCnt : cnt > lCnt ? sSum0 / (cnt - lCnt) : sum / cnt;
       crest = Math.max(val, kth(cnt, xs, ys));
     } else if (kind === 'wstar' && cnt > 0) {
-      val = pCnt * 4 >= cnt ? pSum / pCnt : sum / cnt;
-      if (pCnt > 0) orFl = (orFl & ~CLOUD_SUPPORT_MASK) | (cuN * 2 >= pCnt ? SUPPORT_CUMULUS : 0) | (odN * 2 >= pCnt ? SUPPORT_OVERDEVELOPED : 0) | (ccN * 2 >= pCnt ? SUPPORT_CLOUD_CAPPED : 0);
+      val = atLeastQuarter(pCnt, cnt) ? pSum / pCnt : sum / cnt;
+      if (pCnt > 0) orFl = (orFl & ~CLOUD_SUPPORT_MASK) | (atLeastHalf(cuN, pCnt) ? SUPPORT_CUMULUS : 0) | (atLeastHalf(odN, pCnt) ? SUPPORT_OVERDEVELOPED : 0) | (atLeastHalf(ccN, pCnt) ? SUPPORT_CLOUD_CAPPED : 0);
     } else if (isLcl) {
       if (cnt > 0) {
         const g = sCnt[0]! > 0 ? 0 : 1, hasCu = cuCnt[g]! > 0;
@@ -536,16 +548,16 @@ function poolFootprint(
           minClr = (hasCu ? cuMiss[g] || !Number.isFinite(cuClr[g]!) : sMiss[g] || !Number.isFinite(sClr[g]!))
             ? null : Math.fround(hasCu ? cuClr[g]! : sClr[g]!);
         }
-        const useCu = hasCu && cuCnt[g]! * 2 >= sCnt[g]! && !(tCnt > 0 && cuC[g]! < tCrest && sC[g]! > cuC[g]! && sV[g]! > cuV[g]!);
+        const useCu = hasCu && atLeastHalf(cuCnt[g]!, sCnt[g]!) && !(tCnt > 0 && cuC[g]! < tCrest && sC[g]! > cuC[g]! && sV[g]! > cuV[g]!);
         if (useCu) {
           val = Number.isFinite(cuC[g]!) ? cuV[g]! : cuSum[g]! / cuCnt[g]!;
-          const pT = odCnt[g]! * 2 >= cuCnt[g]! ? CLOUD_SPREADS : CLOUD_CUMULUS;
-          cFl = (fSt & STATUS_MASK) | (pT << CL_SH) | (lCnt * 4 >= cnt ? CLOUD_LAND : 0);
+          const pT = atLeastHalf(odCnt[g]!, cuCnt[g]!) ? CLOUD_SPREADS : CLOUD_CUMULUS;
+          cFl = (fSt & STATUS_MASK) | (pT << CL_SH) | (atLeastQuarter(lCnt, cnt) ? CLOUD_LAND : 0);
         } else {
           val = Number.isFinite(sC[g]!) ? sV[g]! : sSum[g]! / sCnt[g]!;
-          cFl = (fSt & STATUS_MASK) | (Math.min(CLOUD_MAYBE, tier) << CL_SH) | (lCnt * 4 >= cnt ? CLOUD_LAND : 0);
+          cFl = (fSt & STATUS_MASK) | (Math.min(CLOUD_MAYBE, tier) << CL_SH) | (atLeastQuarter(lCnt, cnt) ? CLOUD_LAND : 0);
         }
-        if (sHills[g] || (tCnt > 0 && tCrest - minG >= 300 && tier >= CLOUD_CUMULUS)) orFl |= CLOUD_HILLS;
+        if (sHills[g] || (tCnt > 0 && tCrest - minG >= CLOUD_HILLS_RELIEF_M && tier >= CLOUD_CUMULUS)) orFl |= CLOUD_HILLS;
       } else tier = nlT;
     } else if (val === null && cnt > 0) val = sum / cnt;
   }
@@ -867,7 +879,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
         const spG = n > 0 ? kth(n, xs, ys) : -Infinity;
         if (xcS === 1) return [m0, a0, st0, Math.max(spG, isKnown(st0) ? m0 - a0 : -Infinity), miss];
         if (st0 === STATUS_OUTSIDE) return [m0, a0, STATUS_OUTSIDE, spG, miss];
-        if (vC > 0 && vC * 4 >= vC + nlC) {
+        if (vC > 0 && atLeastQuarter(vC, vC + nlC)) {
           const msl = Math.round(sM / vC), agl = Math.max(1, Math.round(sA / vC));
           return [msl, agl, STATUS_VALID, Math.max(spG, msl - agl), miss];
         }
@@ -894,8 +906,8 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       return { frame, fields: fMap, lift, wind, interior, failure, edge };
     };
 
-    const radR = Math.max(1, Math.ceil(21_000 / Math.max(500, dyM))), maxRadC = wrap ? C >> 1 : Math.max(0, C - 1);
-    const radCAt = (r: number) => Math.min(maxRadC, Math.max(1, Math.ceil(21_000 * Math.abs(rowInvDx[r]!))));
+    const radR = Math.max(1, Math.ceil(CONVECTION_BUFFER_M / Math.max(500, dyM))), maxRadC = wrap ? C >> 1 : Math.max(0, C - 1);
+    const radCAt = (r: number) => Math.min(maxRadC, Math.max(1, Math.ceil(CONVECTION_BUFFER_M * Math.abs(rowInvDx[r]!))));
 
     const readFrame = async (fr: XcFrameMeta, f: number, fSig: AbortSignal, prev: Promise<void>) => {
       const inputs = read ? initIn ?? await decode(f) : await mapInputs(fr, f, fSig);
@@ -930,16 +942,16 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           const starMiss = (star.orFl & STAR_HAZARD_MISSING) !== 0, capeMiss = cape !== null && !isKnown(cape.st);
           const lowHills = (lcl.orFl & CLOUD_HILLS) !== 0 && (lcl.tier >= CLOUD_CUMULUS || (wStar.orFl & SUPPORT_CLOUD_CAPPED) !== 0);
           const lowByLcl = lowHills && (lcl.minClr !== null ? lcl.minClr < LOW_CLOUD_CLEARANCE_M : lcl.min !== null && lcl.min - cCrest < LOW_CLOUD_CLEARANCE_M);
-          const storm = prec.storm >= 1, rain = prec.max ?? -Infinity, gustKmh = gust.max !== null ? gust.max * 3.6 : -Infinity;
+          const storm = prec.storm >= 1, rain = prec.max ?? -Infinity, gustKmh = gust.max !== null ? gust.max * KPH_PER_MPS : -Infinity;
           const rainHaz = rain >= rainLim, gustHaz = gustKmh >= gustLim, cellHaz = starHaz || storm || rainHaz || gustHaz;
           const capeUnk = cape === null || capeMiss || cape.max === null;
-          let convPrec = storm || (rainHaz && (capeUnk || cape.max! >= 25)) || (rain >= moistLim && (capeUnk || cape.max! >= 180)) || (starHaz && rain >= 0.5 && (capeUnk || cape.max! >= 25));
+          let convPrec = storm || (rainHaz && (capeUnk || cape.max! >= RAIN_CAPE_JKG)) || (rain >= moistLim && (capeUnk || cape.max! >= MOIST_CAPE_JKG)) || (starHaz && rain >= STAR_RAIN_MM_H && (capeUnk || cape.max! >= RAIN_CAPE_JKG));
 
           if (cLiftSt === STATUS_OUTSIDE) {
             if (convPrec) conv[cell] = 1;
             if (cellHaz || lowByLcl) {
               covered[cell] = hazard[fc] = localHard[cell] = 1;
-              if (gust.max !== null && gust.max > 0) windTermQ[fc] = Math.min(255, Math.ceil(gust.max * 4));
+              if (gust.max !== null && gust.max > 0) windTermQ[fc] = windCode(gust.max);
               if (hazardMask) {
                 hazardMask[fc] = (storm ? XC_HAZ_STORM : 0) | (rainHaz ? XC_HAZ_RAIN : 0)
                   | (lowByLcl ? XC_HAZ_LOW_CLOUD : 0) | (gustHaz ? XC_HAZ_GUST : 0) | (starHaz ? XC_HAZ_STAR : 0);
@@ -958,7 +970,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           covered[cell] = 1;
           let windOk = false;
           const [u500, v500, st500] = inputs.wind(cell, WIND_500M_AGL_MODE, nx, ny);
-          const [uTop, vTop, stTop] = mslSt === STATUS_VALID && (aglVal >= 650 || (xcS > 1 && Number.isFinite(sGnd[cell]!) && mslVal - sGnd[cell]! >= 650))
+          const [uTop, vTop, stTop] = mslSt === STATUS_VALID && (aglVal >= MIN_TOP_WIND_AGL_M || (xcS > 1 && Number.isFinite(sGnd[cell]!) && mslVal - sGnd[cell]! >= MIN_TOP_WIND_AGL_M))
             ? inputs.wind(cell, WIND_LIFT_MODE, nx, ny) : [0, 0, STATUS_NO_LIFT];
           if (st500 !== STATUS_UNAVAILABLE && stTop !== STATUS_UNAVAILABLE && (st500 === STATUS_VALID || stTop === STATUS_VALID)) {
             const both = st500 === STATUS_VALID && stTop === STATUS_VALID;
@@ -967,8 +979,8 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
             windOk = true;
           }
           const maxLayerMps = Math.max(st500 === STATUS_VALID ? Math.hypot(u500, v500) : 0, stTop === STATUS_VALID ? Math.hypot(uTop, vTop) : 0);
-          windLayerQ[fc] = Math.min(255, Math.ceil(maxLayerMps * 4));
-          windTermQ[fc] = gust.max !== null && gust.max > 0 ? Math.min(255, Math.ceil(gust.max * 4)) : 0;
+          windLayerQ[fc] = windCode(maxLayerMps);
+          windTermQ[fc] = gust.max !== null && gust.max > 0 ? windCode(gust.max) : 0;
 
           const pTier = isKnown(lcl.cFl & STATUS_MASK) ? ((lcl.cFl & CL_MASK) >> CL_SH) : lcl.tier;
           const baseSup = lcl.tier >= CLOUD_CUMULUS && pTier < CLOUD_CUMULUS ? 0 : wStar.orFl & CLOUD_SUPPORT_MASK;
@@ -982,17 +994,19 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
             if (ceil !== null) {
               cellCeil = ceil;
               const cGnd = Number.isFinite(sGnd[cell]!) ? Math.min(sGnd[cell]!, cCrest) : isKnown(cLiftSt) ? Math.min(mslVal - aglVal, cCrest) : cCrest;
-              const workM = ceil - Math.min(0.5 * (cGnd + cCrest), cGnd + 150);
-              if (workM > 200 && wStar.st === STATUS_VALID && wStar.val !== null && wStar.val > 0) {
+              const workM = ceil - Math.min(0.5 * (cGnd + cCrest), cGnd + MAX_TERRAIN_OFFSET_M);
+              if (workM > MIN_WORK_M && wStar.st === STATUS_VALID && wStar.val !== null && wStar.val > 0) {
                 const effAgl = xcS > 1 && Number.isFinite(sGnd[cell]!) ? Math.max(aglVal, mslVal - sGnd[cell]!) : aglVal;
-                cellClimb = (cappedPeakNetClimbMps(wStar.val, mslVal, effAgl, base) ?? 0) * 0.72 * Math.min(1, Math.max(0, (workM - 200) / 550)) * ((wSup & SUPPORT_OVERDEVELOPED) !== 0 ? 0.62 : 1);
+                cellClimb = (cappedPeakNetClimbMps(wStar.val, mslVal, effAgl, base) ?? 0) * PEAK_CLIMB_SHARE
+                  * Math.min(1, Math.max(0, (workM - MIN_WORK_M) / (FULL_WORK_M - MIN_WORK_M)))
+                  * ((wSup & SUPPORT_OVERDEVELOPED) !== 0 ? SPREAD_CLIMB_FACTOR : 1);
               }
             }
           }
           const lowCloudHaz = lowByLcl || (lowHills && pCeil?.cloudBase === true && cellCeil - cCrest < LOW_CLOUD_CLEARANCE_M);
           const effAloftMps = windOk ? Math.max(Math.hypot(windU[fc]!, windV[fc]!), maxLayerMps) : 0;
-          const aloftWindHaz = windOk && effAloftMps * 3.6 >= SEVERE_WIND_KMH, sevWind = gustKmh >= SEVERE_WIND_KMH || (windOk && effAloftMps > MAX_ALOFT_WIND_CEILING_MPS);
-          const nwStar = starHaz && windOk && gustKmh < 30 && effAloftMps * 3.6 < 30;
+          const aloftWindHaz = windOk && effAloftMps * KPH_PER_MPS >= SEVERE_WIND_KMH, sevWind = gustKmh >= SEVERE_WIND_KMH || (windOk && effAloftMps > MAX_ALOFT_WIND_CEILING_MPS);
+          const nwStar = starHaz && windOk && gustKmh < CALM_LIMIT_KMH && effAloftMps * KPH_PER_MPS < CALM_LIMIT_KMH;
           if (nwStar && rain >= moistLim) convPrec = true;
           if (rainHaz || convPrec || nwStar || lowCloudHaz || sevWind || miss || (starHaz && (rClip || (cW && c < rRadC) || (cE && c >= C - rRadC)))) localHard[cell] = 1;
           if (convPrec) conv[cell] = 1;
@@ -1047,7 +1061,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       if (opts.landMask) {
         const r = (i / C) | 0;
         land[i] = opts.landMask(lats[i]!, lons[i]!, colNx[i - r * C]!, rowNy[r]!) ? 1 : 0;
-      } else if (lclLand[i] || gC > CLOUD_LAND_MIN_M * 0.5 || gC < -0.6) land[i] = 1;
+      } else if (lclLand[i] || gC > CLOUD_LAND_MIN_M * 0.5 || gC < BELOW_SEA_LAND_M) land[i] = 1;
     }
     return { ...baseLattice, metricBasis };
   } finally {

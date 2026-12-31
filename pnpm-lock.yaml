@@ -260,6 +260,9 @@ importers:
       '@av/records':
         specifier: workspace:*
         version: link:../../packages/records
+      '@av/thermodynamics':
+        specifier: workspace:*
+        version: link:../../packages/thermodynamics
       '@aws-sdk/checksums':
         specifier: 3.1002.0
         version: 3.1002.0
@@ -348,9 +351,18 @@ importers:
       '@av/packs':
         specifier: workspace:*
         version: link:../../packages/packs
+      '@av/soaring':
+        specifier: workspace:*
+        version: link:../../packages/soaring
       '@av/solar':
         specifier: workspace:*
         version: link:../../packages/solar
+      '@av/thermodynamics':
+        specifier: workspace:*
+        version: link:../../packages/thermodynamics
+      '@av/tokens':
+        specifier: workspace:*
+        version: link:../../packages/tokens
       '@av/versions':
         specifier: workspace:*
         version: link:../../packages/versions
@@ -485,9 +497,15 @@ importers:
 
   packages/air:
     dependencies:
+      '@av/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@av/soaring':
         specifier: workspace:*
         version: link:../soaring
+      '@av/thermodynamics':
+        specifier: workspace:*
+        version: link:../thermodynamics
 
   packages/client:
     dependencies:
@@ -636,6 +654,9 @@ importers:
       '@av/solar':
         specifier: workspace:*
         version: link:../solar
+      '@av/versions':
+        specifier: workspace:*
+        version: link:../versions
 
   packages/records:
     dependencies:
@@ -670,6 +691,9 @@ importers:
       '@av/solar':
         specifier: workspace:*
         version: link:../solar
+      '@av/thermodynamics':
+        specifier: workspace:*
+        version: link:../thermodynamics
       '@av/tokens':
         specifier: workspace:*
         version: link:../tokens
@@ -702,7 +726,14 @@ importers:
         specifier: 10.29.8
         version: 10.29.8(preact-render-to-string@6.8.3)
 
-  packages/versions: {}
+  packages/versions:
+    dependencies:
+      '@av/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@av/thermodynamics':
+        specifier: workspace:*
+        version: link:../thermodynamics
 
   packages/windgram:
     dependencies:
