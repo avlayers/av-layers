@@ -6,8 +6,8 @@ import { mapStage } from '../map/MapView.tsx';
 import { isDarkMap } from '../paint/look.ts';
 import { covered, type Cover } from '../parts/pane/index.ts';
 
-/** Height of the console and its credits, px. */
-const CONSOLE_PX = 180;
+/** Height of the folded console and its margin, px. */
+const CONSOLE_PX = 64;
 export function compute3DPadding(cov: Cover) {
   return {
     top: 66,
@@ -21,8 +21,7 @@ export function free3DGeometry(layout: Cover) {
   const freeLeft = isWide() ? layout.behind.left : 0;
   const freeRight = isWide() ? layout.behind.right : layout.beside;
   const freeW = Math.max(260, frame.w - freeLeft - freeRight);
-  const wideBottom = freeW < 680 ? 36 : 14;
-  const bottomPx = isWide() ? wideBottom : layout.below + 10;
+  const bottomPx = isWide() ? 14 : layout.below + 10;
   return { cx: Math.round(freeLeft + freeW / 2), w: Math.round(freeW), bottom: Math.round(bottomPx) };
 }
 

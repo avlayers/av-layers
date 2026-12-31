@@ -559,10 +559,10 @@ export function Route3DV1View({
 
   const hasPlayback = !isRoute || data?.mode === 'route';
 
-  // The camera centres its target above the console, which grows with the forecast and wraps on a phone.
+  // The camera centres its target above the console, which folds.
   useEffect(() => {
     const stage = hostRef.current, overlay = stage?.parentElement;
-    const dock = overlay?.querySelector('.r3d-console') ?? overlay?.querySelector('.r3d-bottom-stack');
+    const dock = overlay?.querySelector('.r3d-console');
     if (!stage || !dock || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() =>
       ctrlRef.current?.setState({ padding: { bottom: stage.getBoundingClientRect().bottom - dock.getBoundingClientRect().top } }));
@@ -647,11 +647,6 @@ export function Route3DV1View({
         {lacks && <span class="v1-r3d-lack">{lacks}</span>}
       </header>
 
-      {ready && drawn && !hasPlayback && (
-        <div class="r3d-bottom-stack">
-          <Credit3D data={data} at={centerAt} model={null} />
-        </div>
-      )}
       {ready && drawn && hasPlayback && (
         <V1FlightConsole
           isPoint={!isRoute}

@@ -1,5 +1,6 @@
-/** One 3D flight console for v1 and v2: readout or hour strip, play, camera, and popovers. Styled by `console.css`. */
+/** One 3D flight console for v1 and v2: a row with play, readout and alerts, controls that fold away, and popovers. Styled by `console.css`. */
 import type { ComponentChildren } from 'preact';
+import { useState } from 'preact/hooks';
 import {
   HOUR_METRES,
   ROUTE3D_QUALITIES,
@@ -63,16 +64,16 @@ function PlaceStrip({ t, text, icon }: { readonly t: Route3DTelemetry; readonly 
             <small>{text.speedUnit}</small>
           </span>
         )}
-        {t.aglM > 0 && t.varioMps !== null && (
-          <span class="r3d-vario" data-vario={varioToneOf(t.varioMps)} title="Climb">
-            <b>{text.vario}</b>
-            <small>{text.varioUnit}</small>
-          </span>
-        )}
         {t.aglM > 0 && (
           <span title="Top of lift">
             <b>{text.alt}</b>
             <small>{text.altUnit}</small>
+          </span>
+        )}
+        {t.aglM > 0 && t.varioMps !== null && (
+          <span class="r3d-vario" data-vario={varioToneOf(t.varioMps)} title="Climb">
+            <b>{text.vario}</b>
+            <small>{text.varioUnit}</small>
           </span>
         )}
       </span>
@@ -102,7 +103,7 @@ interface Route3DConsoleProps {
   readonly icon: (id: Route3DIcon) => ComponentChildren;
   /** Each tap's `data-act` text; leave out where the host reads `data-act` itself. */
   readonly onAct?: ((text: string) => void) | undefined;
-  /** Below the console: the credits. */
+  /** The credits, last in the display options. */
   readonly children?: ComponentChildren;
 }
 
@@ -141,39 +142,39 @@ export function dismissMenuOn(root: HTMLElement, isOpen: () => boolean, close: (
 
 const on = (yes: boolean): '' | undefined => (yes ? '' : undefined);
 
-function Strip({ t, text, wide, playing }: { readonly t: Route3DTelemetry; readonly text: Route3DReadout; readonly wide: boolean; readonly playing: boolean }) {
+/** The flight's values, most needed first: what has no room drops from the end. */
+function Strip({ t, text, wide }: { readonly t: Route3DTelemetry; readonly text: Route3DReadout; readonly wide: boolean }) {
   return (
     <div class="r3d-strip r3d-mono" aria-label="Flight telemetry">
       <span class="r3d-clock">
-        <i class="r3d-live" data-on={on(playing)} aria-hidden="true" />
         <b>{text.clock}</b>
       </span>
       <span class="r3d-metrics">
-        <span title="Ground speed">
-          <b>{text.speed}</b>
-          <small>{`${text.speedUnit} ${text.course}`}</small>
+        <span title="Altitude">
+          <b>{text.alt}</b>
+          <small>{text.altUnit}</small>
         </span>
+        {t.glideRatio !== null && (
+          <span title="Glide ratio over ground">
+            <b>{t.glideRatio.toFixed(1)}</b>
+            <small>L/D</small>
+          </span>
+        )}
         {t.varioMps !== null && (
           <span class="r3d-vario" data-vario={varioToneOf(t.varioMps)} title="Climb">
             <b>{text.vario}</b>
             <small>{text.varioUnit}</small>
           </span>
         )}
-        <span title="Glide ratio over ground">
-          <b>{t.glideRatio === null ? '–' : t.glideRatio.toFixed(1)}</b>
-          <small>L/D</small>
+        <span title="Ground speed">
+          <b>{text.speed}</b>
+          <small>{wide ? `${text.speedUnit} ${text.course}` : text.speedUnit}</small>
         </span>
-        <span title="Altitude">
-          <b>{text.alt}</b>
-          <small>{text.altUnit}</small>
+        <span title="Above ground">
+          {`+${text.agl}`}
+          <small>AGL</small>
         </span>
-        {wide && (
-          <span title="Above ground">
-            {`+${text.agl}`}
-            <small>AGL</small>
-          </span>
-        )}
-        {wide && text.wind !== null && text.windFrom !== null && (
+        {text.wind !== null && text.windFrom !== null && (
           <span title="Wind aloft">
             <small>{text.windFrom}</small>
             {text.wind}
@@ -188,7 +189,7 @@ function Strip({ t, text, wide, playing }: { readonly t: Route3DTelemetry; reado
 function Hours({ hours, metres }: { readonly hours: readonly Route3DAnchor[]; readonly metres: number }) {
   const near = hours.find(h => Math.abs(h.metres - metres) < HOUR_METRES / 2);
   return (
-    <nav class="r3d-strip r3d-hours" aria-label="Hours">
+    <nav class="r3d-hours" aria-label="Hours">
       {hours.map(a => (
         <button key={a.id} type="button" class="r3d-hour" data-tone={a.tone} data-on={on(a === near)} aria-pressed={a === near} data-act={`relief-anchor:${a.id}`}>
           <i class="r3d-dot" aria-hidden="true" />
@@ -264,29 +265,33 @@ function Options(p: Route3DConsoleProps) {
           </button>
         </div>
       )}
+      {p.children}
     </div>
   );
 }
 
-function Bar(p: Route3DConsoleProps & { readonly hasStops: boolean; readonly alerts: readonly Route3DAnchor[] }) {
+/** Free width, px, that holds the controls beside the readout: of a route, and of a place with its hours. */
+const ROOMY = 700;
+const ROOMY_HOURS = 900;
+/** The pilot's last fold of the controls, for the next 3D view. */
+let lastOpen: boolean | null = null;
+
+const menuButton = (menu: Route3DMenu, own: Exclude<Route3DMenu, null>) => ({
+  'data-on': on(menu === own),
+  'aria-expanded': menu === own,
+  'aria-haspopup': 'dialog' as const,
+  'data-act': `relief-menu:${own}` as const
+});
+
+/** Hours, playback speed, camera, stops and display options. */
+function Controls(p: Route3DConsoleProps & { readonly stops: readonly Route3DAnchor[] }) {
   const modes = p.isPoint ? POINT_MODES : ROUTE_MODES;
-  const worst = p.alerts.find(a => a.tone === 'no') ?? p.alerts[0];
-  const menuButton = (menu: Exclude<Route3DMenu, null>) => ({
-    'data-on': on(p.menu === menu),
-    'aria-expanded': p.menu === menu,
-    'aria-haspopup': 'dialog' as const
-  });
   return (
-    <div class="r3d-bar" role="toolbar" aria-label="3D controls">
-      <div class="r3d-group">
-        <button type="button" class="r3d-btn r3d-play" data-on={on(p.playing)} aria-pressed={p.playing} data-act="relief-play">
-          {p.icon(p.playing ? 'pause' : 'play')}
-          <span>{p.playing ? 'Pause' : p.isPoint ? 'Day' : 'Fly'}</span>
-        </button>
-        <button type="button" class="r3d-btn r3d-mono r3d-speed" data-live={on(p.playing)} aria-label="Playback speed" data-act="relief-speed">
-          {`${p.speedX}×`}
-        </button>
-      </div>
+    <div class="r3d-controls" role="toolbar" aria-label="3D controls">
+      {p.isPoint && p.stops.length > 1 && <Hours hours={p.stops} metres={p.metres} />}
+      <button type="button" class="r3d-btn r3d-mono r3d-speed" data-live={on(p.playing)} aria-label="Playback speed" data-act="relief-speed">
+        {`${p.speedX}×`}
+      </button>
       <div class="r3d-seg" role="group" aria-label="Camera">
         {modes.map(mode => (
           <button
@@ -301,58 +306,70 @@ function Bar(p: Route3DConsoleProps & { readonly hasStops: boolean; readonly ale
           </button>
         ))}
       </div>
-      <div class="r3d-group">
-        {p.hasStops && (
-          <button type="button" class="r3d-btn" {...menuButton('stops')} data-act="relief-menu:stops">
-            Stops
-          </button>
-        )}
-        {worst && (
-          <button
-            type="button"
-            class="r3d-btn r3d-alerts"
-            data-tone={worst.tone}
-            {...menuButton('alerts')}
-            aria-label={`${p.alerts.length} alerts`}
-            data-act="relief-menu:alerts"
-          >
-            {p.icon('warn')}
-            <span class="r3d-mono">{p.alerts.length}</span>
-          </button>
-        )}
-        <button type="button" class="r3d-btn r3d-icon" {...menuButton('options')} aria-label="3D display" data-act="relief-menu:options">
-          {p.icon('settings')}
+      {!p.isPoint && p.stops.length > 0 && (
+        <button type="button" class="r3d-btn" {...menuButton(p.menu, 'stops')}>
+          Stops
         </button>
-      </div>
+      )}
+      <button type="button" class="r3d-btn r3d-icon" {...menuButton(p.menu, 'options')} aria-label="3D display">
+        {p.icon('settings')}
+      </button>
     </div>
   );
 }
 
 /** The console under the 3D view. Taps carry `data-act` (`relief-play`, `relief-mode:chase`, …); `onAct` receives them. `dismissMenuOn` closes its popover. */
 export function Route3DConsole(p: Route3DConsoleProps) {
+  const isRoomy = p.width >= (p.isPoint ? ROOMY_HOURS : ROOMY);
+  const [picked, setPicked] = useState(lastOpen);
+  const isOpen = picked ?? isRoomy;
   const stops = p.anchors.filter(a => a.kind !== 'overview' && a.kind !== 'hazard');
   const alerts = p.isPoint ? [] : p.anchors.filter(a => a.kind === 'hazard');
-  const hasStops = !p.isPoint && stops.length > 0;
+  const worst = alerts.find(a => a.tone === 'no') ?? alerts[0];
+  const text = p.telemetry && p.readout(p.telemetry);
+  const playLabel = p.playing ? 'Pause' : p.isPoint ? 'Day' : 'Fly';
   const onAct = p.onAct;
   const onClick = onAct
     ? (e: MouseEvent) => {
-        const text = (e.target as Element).closest<HTMLElement>('[data-act]')?.dataset['act'];
-        if (text) onAct(text);
+        const act = (e.target as Element).closest<HTMLElement>('[data-act]')?.dataset['act'];
+        if (act) onAct(act);
       }
     : undefined;
 
   return (
     <div class="r3d-bottom-stack" onClick={onClick}>
-      {p.menu === 'stops' && hasStops && <Anchors label="Stops" items={stops} activeId={p.activeAnchor} />}
-      {p.menu === 'alerts' && alerts.length > 0 && <Anchors label="Alerts" items={alerts} activeId={p.activeAnchor} />}
+      {p.menu === 'stops' && !p.isPoint && stops.length > 0 && <Anchors label="Stops" items={stops} activeId={p.activeAnchor} />}
+      {p.menu === 'alerts' && worst && <Anchors label="Alerts" items={alerts} activeId={p.activeAnchor} />}
       {p.menu === 'options' && <Options {...p} />}
-      <div class="r3d-console" data-live={on(p.playing)}>
-        {!p.isPoint && p.telemetry && <Strip t={p.telemetry} text={p.readout(p.telemetry)} wide={p.width >= 480} playing={p.playing} />}
-        {p.isPoint && p.telemetry && <PlaceStrip t={p.telemetry} text={p.readout(p.telemetry)} icon={p.icon} />}
-        {p.isPoint && stops.length > 1 && <Hours hours={stops} metres={p.metres} />}
-        <Bar {...p} hasStops={hasStops} alerts={alerts} />
+      <div class="r3d-console" data-roomy={on(isRoomy)}>
+        <button type="button" class="r3d-btn r3d-icon r3d-play" aria-label={playLabel} title={playLabel} data-act="relief-play">
+          {p.icon(p.playing ? 'pause' : 'play')}
+        </button>
+        {p.telemetry &&
+          text &&
+          (p.isPoint ? (
+            <PlaceStrip t={p.telemetry} text={text} icon={p.icon} />
+          ) : (
+            <Strip t={p.telemetry} text={text} wide={isRoomy} />
+          ))}
+        {isOpen && <Controls {...p} stops={stops} />}
+        {worst && (
+          <button type="button" class="r3d-btn r3d-alerts" data-tone={worst.tone} {...menuButton(p.menu, 'alerts')} aria-label={`${alerts.length} alerts`}>
+            {p.icon('warn')}
+            <span class="r3d-mono">{alerts.length}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          class="r3d-btn r3d-icon r3d-fold"
+          aria-expanded={isOpen}
+          aria-label="3D controls"
+          data-act={p.menu ? `relief-menu:${p.menu}` : undefined}
+          onClick={() => setPicked((lastOpen = !isOpen))}
+        >
+          <i aria-hidden="true" />
+        </button>
       </div>
-      {p.children}
     </div>
   );
 }

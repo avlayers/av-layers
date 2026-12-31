@@ -2,19 +2,19 @@
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dismissMenuOn, Route3DConsole } from './console.tsx';
+import { dismissMenuOn, Route3DConsole, type Route3DMenu } from './console.tsx';
 import type { Route3DAnchor, Route3DTelemetry } from './contract.ts';
 
 const hour = (id: string, metres: number): Route3DAnchor => ({ id, kind: 'turnpoint', label: id, sub: '', metres, tone: 'ok' });
 const host = document.createElement('div');
 document.body.append(host);
 
-function show(over: { onAct?: (text: string) => void; flight?: Route3DTelemetry } = {}) {
+function show(over: { onAct?: (text: string) => void; flight?: Route3DTelemetry; width?: number; menu?: Route3DMenu } = {}) {
   act(() => {
     render(
       <Route3DConsole
         isPoint={!over.flight}
-        width={600}
+        width={over.width ?? 1000}
         anchors={[{ ...hour('overview', 0), kind: 'overview' }, hour('h10', 0), hour('h11', 100), hour('h12', 200)]}
         activeAnchor="overview"
         metres={120}
@@ -30,7 +30,7 @@ function show(over: { onAct?: (text: string) => void; flight?: Route3DTelemetry 
         liftOn
         basemap="satellite"
         hasSatellite={false}
-        menu={null}
+        menu={over.menu ?? null}
         icon={() => null}
         onAct={over.onAct}
       />,
@@ -53,12 +53,29 @@ describe('Route3DConsole', () => {
     expect(on).toEqual(['h11']);
   });
 
-  it('reads the glide ratio, a dash without one, and no climb the forecast lacks', () => {
+  it('reads the glide ratio and climb, and leaves out what the flight lacks', () => {
     show({ flight });
-    const text = () => [host.querySelector('[title="Glide ratio over ground"]')!.textContent, host.querySelector('[title="Climb"]')?.textContent];
+    const text = () => [host.querySelector('[title="Glide ratio over ground"]')?.textContent, host.querySelector('[title="Climb"]')?.textContent];
     expect(text()).toEqual(['7.5L/D', '-1.2m/s']);
+    expect([...host.querySelectorAll('.r3d-metrics > span')].map(e => (e as HTMLElement).title).slice(0, 3)).toEqual(['Altitude', 'Glide ratio over ground', 'Climb']);
     show({ flight: { ...flight, varioMps: null, glideRatio: null } });
-    expect(text()).toEqual(['–L/D', undefined]);
+    expect(text()).toEqual([undefined, undefined]);
+  });
+
+  it('folds the controls on a narrow view, and remembers how the pilot left them', () => {
+    const onAct = vi.fn();
+    const has = () => host.querySelector('.r3d-controls') !== null;
+    const fold = () => act(() => host.querySelector<HTMLButtonElement>('.r3d-fold')!.click());
+    show({ flight, width: 360 });
+    expect(has()).toBe(false);
+    fold();
+    expect(has()).toBe(true);
+    render(null, host);
+    show({ flight, width: 360, menu: 'options', onAct });
+    expect(has()).toBe(true);
+    fold();
+    expect([has(), onAct.mock.calls]).toEqual([false, [['relief-menu:options']]]);
+    fold();
   });
 
   it('closes the popover on Escape and keeps the key from the app', () => {
