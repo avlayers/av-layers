@@ -492,6 +492,15 @@ export function pickupPlan(): readonly Pos[] | Pos | null {
 }
 /** The open place, also while it is loading, or else the centre of the map. */
 export const middle = (): LatLon => S.requested ?? openPlace(S) ?? latLon([S.map.x, S.map.y]);
+/** The place whose time zone the clock shows: the start of the open route or glide, or else `middle()`. */
+export function clockPlace(): LatLon {
+  if (S.pane === 'route') {
+    const start = S.route.isDragged ? (S.route.history.at(-1)?.points[0] ?? S.route.points[0]) : S.route.points[0];
+    if (start) return latLon(start);
+  }
+  if (S.pane === 'glide' && S.glide.from) return S.glide.from.spot ?? latLon(S.glide.from.at);
+  return middle();
+}
 /** Greatest age of a position of the device, ms. */
 const POSITION_MS = 10 * MINUTE_MS;
 export const positionNow = (): Pos | null => (S.me && Date.now() - S.me.ms < POSITION_MS ? S.me.at : null);

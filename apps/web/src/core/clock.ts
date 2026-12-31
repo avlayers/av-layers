@@ -4,7 +4,7 @@ import type { LatLon } from '@av/pilot';
 import { dataVersion, feed, invalidate } from './feed.ts';
 import { format } from './format.ts';
 import { lightHours } from './light.ts';
-import { middle, pickupPlan, S, type LinkedMoment } from './state.ts';
+import { clockPlace, pickupPlan, S, type LinkedMoment } from './state.ts';
 import {
   dayHours,
   dayOf,
@@ -23,7 +23,7 @@ export const tick = (): void => {
   if (cached) cached = { ...cached, version: -1 };
 };
 /** The clock at the last `syncClock`, which `S.t` belongs to. */
-export const clockNow = (): Clock => cached?.clock ?? feed().clock(middle());
+export const clockNow = (): Clock => cached?.clock ?? feed().clock(clockPlace());
 /** A pickup stays on the departure clock across time zones, including edits to the departure. */
 function pickupOrigin(): LatLon | null {
   const { linked } = S;
@@ -37,7 +37,7 @@ function pickupOrigin(): LatLon | null {
  */
 export function syncClock(): void {
   const origin = pickupOrigin();
-  const at = origin ?? middle();
+  const at = origin ?? clockPlace();
   const key = origin ?? `${at.lat.toFixed(1)},${at.lon.toFixed(1)}`;
   const same = cached?.key === key ? cached : null;
   if (same?.version === dataVersion()) return;
