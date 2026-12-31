@@ -97,11 +97,12 @@ const SLOPES = ridgeTile(X, Y, column => face(column < SIDE / 2 ? 0.5 : -0.25, {
 type Files = Readonly<Record<string, Uint8Array<ArrayBuffer>>>;
 const FILES: Files = { manifest: INDEX, [`10/${X}/${Y}`]: SLOPES };
 function slopesFrom(files: Files) {
+  const requests = new RequestCache();
   const fetchImpl = vi.fn(async (url: string | URL | Request) => {
     const [, name] = /\/v1\/terrain\/ridge\/ridge-v2-[^/]+\/(.+)$/.exec(String(url)) ?? [];
     return name && files[name] ? new Response(files[name]) : new Response(null, { status: 404 });
   });
-  return { slopesOver: createSlopes({ requests: new RequestCache(), base: 'https://api.test', fetchImpl }), fetchImpl };
+  return { slopesOver: createSlopes({ requests, base: 'https://api.test', fetchImpl }), fetchImpl, requests };
 }
 
 describe('slopes of a view', () => {
@@ -123,6 +124,15 @@ describe('slopes of a view', () => {
       'flat'
     ]);
     expect([place(-0.1), land.fetchImpl.mock.calls.length]).toEqual([null, 2]);
+    expect(valueOf(land.slopesOver(BOX))).toBe(slopes);
+  });
+  it('keeps up to three tile blocks cached at once without remaking them', async () => {
+    const land = slopesFrom(FILES);
+    const west: Box = [BOX[0] - WIDE, BOX[1], BOX[2], BOX[3]];
+    const south: Box = [BOX[0], BOX[1], BOX[2], BOX[3] + WIDE];
+    const [a, b, c] = await Promise.all([BOX, west, south].map(box => settled(land, box).then(valueOf)));
+    expect([BOX, west, south].map(box => valueOf(land.slopesOver(box)))).toEqual([a, b, c]);
+    expect([BOX, west, south].map(box => valueOf(land.slopesOver(box)))).toEqual([a, b, c]);
   });
   it('have gaps for tiles that are missing or outside of the data', async () => {
     const land = slopesFrom({ manifest: INDEX });
@@ -261,5 +271,104 @@ describe('the ridge layer', () => {
       blank('failed'),
       { taken: 2, back: 2 }
     ]);
+  });
+  it('keeps the same Field until inputs change, and makes a new one when a terrain tile arrives', async () => {
+    vi.useRealTimers();
+    const files: Record<string, Uint8Array<ArrayBuffer>> = {
+      manifest: INDEX,
+      [`10/${X}/${Y - 1}`]: ridgeTile(X, Y - 1, () => face(0.5))
+    };
+    const { slopesOver, requests } = slopesFrom(files);
+    const wind = (height: unknown): Wind => (height === 'surface' ? [4, 0] : [8, 0]);
+    const { maps } = mapSourceWith({ wind, layers: GUSTY, at: NOON });
+    const ask = () => ridgeAt(maps, slopesOver, 0, BOX, { model: null });
+    const first = await until(() => {
+      const answer = ask();
+      expect(answer.state).toBe('ready');
+      expect(lackOf(answer)?.state).not.toBe('loading');
+      return valueOf(answer)!;
+    });
+    expect(valueOf(ask())).toBe(first);
+    expect(first.at((X + 0.4) * WIDE, (Y + 0.5) * WIDE)).toBeUndefined();
+
+    /* once the missing terrain tile arrives on retry, a new Field replaces the gap */
+    files[`10/${X}/${Y}`] = SLOPES;
+    requests.retry();
+    const after = await until(() => {
+      const answer = ask();
+      expect(answer.state).toBe('ready');
+      expect(lackOf(answer)).toBeNull();
+      return valueOf(answer)!;
+    });
+    expect(after).not.toBe(first);
+    expect(valueOf(ask())).toBe(after);
+    expect(after.at((X + 0.4) * WIDE, (Y + 0.5) * WIDE)).toBeGreaterThan(0);
+  });
+  it('keeps the same Field when only the missing-part status changes', async () => {
+    const wind = (height: unknown): Wind => (height === 'surface' ? [4, 0] : [8, 0]);
+    const { maps } = mapSourceWith({ wind, layers: GUSTY, at: NOON });
+    const slopes: Slopes = { at: () => face(0.5), rise: () => 0 };
+    let rest: ReturnType<typeof blank> | undefined = blank('failed');
+    const slopesOver = () => ready(slopes, rest);
+    const first = await answerOf(() => ridgeAt(maps, slopesOver, 0, BOX, { model: null }));
+    rest = undefined;
+    const second = ridgeAt(maps, slopesOver, 0, BOX, { model: null });
+    expect(valueOf(second)).toBe(valueOf(first));
+    expect([lackOf(first), lackOf(second)]).toEqual([blank('failed'), null]);
+  });
+  it('keeps both Fields when alternating between two hours with distinct upwind tile blocks', async () => {
+    vi.useRealTimers();
+    const { slopesOver } = slopesFrom(FILES);
+    const HOUR_MS = 3_600_000;
+    let currentMs = 0;
+    const { maps: base } = mapSourceWith({
+      wind: () => (currentMs === 0 ? [8, 0] : [-8, 0]),
+      layers: GUSTY,
+      at: NOON
+    });
+    const maps: typeof base = {
+      ...base,
+      viewAt(box, ms, choice, id) {
+        currentMs = ms;
+        const seen = base.viewAt(box, ms, choice, id);
+        return seen.state === 'ready'
+          ? ready({ ...seen.value, frame: { ...seen.value.frame, name: `h-${ms}`, at: NOON + ms } })
+          : seen;
+      }
+    };
+    const ask = (ms: number) => ridgeAt(maps, slopesOver, ms, BOX, { model: null });
+    const settledField = (ms: number) =>
+      until(() => {
+        const answer = ask(ms);
+        expect(answer.state).toBe('ready');
+        expect(lackOf(answer)?.state).not.toBe('loading');
+        return valueOf(answer)!;
+      });
+    const hour0 = await settledField(0);
+    const hour1 = await settledField(HOUR_MS);
+    expect(hour0).not.toBe(hour1);
+    expect(valueOf(ask(0))).toBe(hour0);
+    expect(valueOf(ask(HOUR_MS))).toBe(hour1);
+  });
+  it('returns a different Field when daylight changes within the same forecast frame', async () => {
+    const { maps: base } = mapSourceWith({
+      wind: (height: unknown): Wind => (height === 'surface' ? [4, 0] : [8, 0]),
+      layers: GUSTY,
+      at: NOON
+    });
+    const maps: typeof base = {
+      ...base,
+      viewAt(box, ms, choice, id) {
+        const seen = base.viewAt(box, ms, choice, id);
+        return seen.state === 'ready' ? ready({ ...seen.value, frame: { ...seen.value.frame, at: ms } }) : seen;
+      }
+    };
+    const slopes = slopesEverywhere(face(0.5));
+    const day = await answerOf(() => ridgeAt(maps, () => slopes, NOON, BOX, { model: null }));
+    const night = ridgeAt(maps, () => slopes, NIGHT, BOX, { model: null });
+    const point: readonly [number, number] = [(X + 0.5) * WIDE, (Y + 0.5) * WIDE];
+    expect(valueOf(night)).not.toBe(valueOf(day));
+    expect(valueOf(day)!.at(...point)).toBeGreaterThan(0);
+    expect(valueOf(night)!.at(...point)).toBe(0);
   });
 });

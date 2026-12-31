@@ -1,4 +1,5 @@
 /** The slopes of the terrain in a view, from tiles that do not depend on the weather. */
+import { Cache } from '@av/air/cache';
 import { metresPerUnit, type Box } from '@av/pilot';
 import { blank, lackOf, LOADING, ready, valueOf, worstLack, type Reading } from '../../../reading.ts';
 import { tilesUnder } from '../../block.ts';
@@ -67,6 +68,8 @@ export function createSlopes({ requests, base, fetchImpl }: SlopesOptions): Slop
     requests.read('ridge-tile', `${x},${y}`, async signal => readTile(await load(`${ZOOM}/${x}/${y}`, signal), x, y), {
       max: KEPT_TILES
     });
+  /* two entries keep the view and both upwind blocks between two hours without holding many extra decoded tiles */
+  const kept = new Cache<string, Slopes>(2);
   return box => {
     const block = tilesUnder(box, WIDE, MAX_TILES);
     if (!block) return blank('outside');
@@ -81,8 +84,10 @@ export function createSlopes({ requests, base, fetchImpl }: SlopesOptions): Slop
     const requested = answers.filter(answer => answer !== 'flat' && answer !== null);
     if (requested.some(({ state }) => state === 'loading')) return LOADING;
     const tiles = answers.map(answer => (answer === 'flat' || !answer ? answer : valueOf(answer)));
-    const slopes = slopesOf((x, y) =>
-      x < left || x >= left + wide ? null : (tiles[(y - top) * wide + x - left] ?? null)
+    const slopes = kept.of(
+      `${left},${top},${wide},${tiles.length}`,
+      () => slopesOf((x, y) => (x < left || x >= left + wide ? null : (tiles[(y - top) * wide + x - left] ?? null))),
+      tiles
     );
     return ready(slopes, worstLack(requested.map(lackOf)));
   };
