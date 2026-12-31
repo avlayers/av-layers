@@ -11,7 +11,8 @@ export const ROUTE_STEP_M = 6000;
 export const ROUTE_CELL_BYTES = 40;
 export const ROUTE_POOLED_BYTES = 80;
 const GLOBAL_TILE = 16;
-export const ROUTE_INDEX_LIMIT = 512 * 1024;
+// GFS's 103 map frames make five 24 h windows: 751,176 B of record references.
+export const ROUTE_INDEX_LIMIT = 1024 * 1024;
 export const ROUTE_RANGE_LIMIT = 512 * 1024;
 const MAX_PART = 32 * 1024 * 1024;
 const REF_BYTES = 4 + 32;
@@ -58,7 +59,8 @@ export function routeWeatherLayout(m: RouteWeatherManifest) {
   const recordBytes = hours * tile * tile * cellBytes;
   // Allow for gzip framing and incompressible data without padding each part to the joined range limit.
   const maxRecord = global ? 256 * 1024 : recordBytes + 8192;
-  const tilesPerPart = global ? 32 : Math.floor(MAX_PART / (windows * maxRecord));
+  // Global builds of up to four windows keep the 32 tiles they were published with.
+  const tilesPerPart = Math.min(global ? 32 : Infinity, Math.floor(MAX_PART / (windows * maxRecord)));
   const parts = Math.ceil(columns * rows / tilesPerPart);
   if ((columns * rows * windows + parts) * REF_BYTES > ROUTE_INDEX_LIMIT || tilesPerPart * windows * maxRecord > MAX_PART) return;
   return { ...cells, spatial: !global, tile, hours, recordBytes, columns, rows, windows, parts, tilesPerPart, maxRecord };

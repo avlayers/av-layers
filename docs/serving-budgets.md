@@ -17,8 +17,9 @@ One isolate plans for 110 MiB while it serves 20 requests:
 | Runtime and headroom | 22 |
 
 The caches allocate their 32 MiB share across `ISOLATE_CACHE_BUDGETS`. The coverage masks of
-all configured models stay in memory and take about 15 MiB of their 22 MiB coverage budget,
-leaving headroom for the next regional model.
+all configured models stay in memory and take about 15 MiB of their 20.25 MiB coverage budget,
+leaving headroom for the next regional model. Route weather indexes have a budget of their own,
+sized for two GFS indexes of 751,176 B at 103 map frames, so a run rollover keeps both.
 
 The [replay](research/worker-memory.md) measured a small working set.
 

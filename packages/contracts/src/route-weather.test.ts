@@ -26,6 +26,19 @@ it.each(PRODUCTS)('fits every rendered hour of $modelId in bounded route records
   expect(last.offset + last.bytes).toBe(shards.at(-1)!.bytes);
 });
 
+it('keeps the published GFS layout at 72 map frames and fits 103 in five windows', () => {
+  const base = fixtureManifestV5(), size = (frameCount: number) => {
+    const frames = Array.from({ length: frameCount }, (_, i) => ({ ...base.frames[0]!, id: `f${i}` }));
+    const m = { ...base, frames, mapFrameCount: frameCount }, { windows, tilesPerPart, parts, columns, rows } = routeWeatherLayout(m)!;
+    const count = columns * rows * windows, perPart = tilesPerPart * windows, ref = { bytes: 1, sha256: 'a'.repeat(64) };
+    const shards = Array.from({ length: parts }, (_, i) => ({ ...ref, bytes: Math.min(perPart, count - i * perPart) }));
+    const bytes = encodeRouteWeatherIndex(m, base.mapData!, shards, Array.from({ length: count }, () => ref)).byteLength;
+    return [windows, tilesPerPart, parts, bytes <= ROUTE_INDEX_LIMIT];
+  };
+  expect(size(72)).toEqual([3, 32, 130, true]);
+  expect(size(103)).toEqual([5, 25, 166, true]);
+});
+
 it('addresses every GFS record across part boundaries and binds the window to the published source', () => {
   const base = fixtureManifestV5(), map = base.mapData!;
   const frames = Array.from({ length: 72 }, (_, i) => ({ ...base.frames[0]!, id: `f${i}` }));

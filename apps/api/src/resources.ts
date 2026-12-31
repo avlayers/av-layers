@@ -20,9 +20,11 @@ export const MAX_ISOLATE_CACHE_BYTES = 32 * 1024 * 1024;
 export const ISOLATE_CACHE_BUDGETS = {
   pointer: 512 * 1024,
   manifest: 4 * 1024 * 1024,
-  // Every configured fine and native mask stays resident (worker.test.ts): ~15.0 MiB across 20 surfaces, leaving ~7 MiB of headroom.
-  coverage: 22 * 1024 * 1024,
+  // Every configured fine and native mask stays resident (worker.test.ts): ~15.0 MiB across 20 surfaces, leaving ~5 MiB of headroom.
+  coverage: 20.25 * 1024 * 1024,
   windObjects: 1536 * 1024,
+  // Two GFS route weather indexes at 103 map frames (751,176 B each) across a run rollover, beside the regional models' smaller ones.
+  routeIndexes: 1792 * 1024,
   airspaceIndex: 16 * 1024,
   airspaceTiles: 384 * 1024,
   windRoots: 256 * 1024,
