@@ -2765,7 +2765,7 @@ describe('XC route suggestions', () => {
     ['Faster', () => host.querySelector<HTMLButtonElement>('[aria-label="Faster"]')!],
     ['+15m', () => host.querySelector<HTMLButtonElement>('[aria-label="15 minutes later"]')!],
     ['another wing', () => host.querySelector<HTMLButtonElement>('.route-wing-choices button[aria-label="HG: Hang glider"]')!]
-  ] as const)('restores speed, mode, wing, start, leg speeds and arrival on Undo after adding a turnpoint and pressing %s', async (_label, button) => {
+  ] as const)('restores speed, mode, wing, start, leg speeds and arrival on Undo after adding a turnpoint and pressing %s', async (label, button) => {
     const initial = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000019');
     initial.manifest.expiresAt = '2099-01-01T00:00:00.000Z';
     const store = createPreviewStore(createStartup('', null, false).initial);
@@ -2785,7 +2785,7 @@ describe('XC route suggestions', () => {
       polar: q.polar ?? 'pg-sport', trimSpeedKmh: 39,
       routes: [{
         mode: 'oar', turnpoints: [{ lat: 45, lon: 8, name: 'A', groundM: 600 }, { lat: 45, lon: 8.64, groundM: 600 }, { lat: 45, lon: 8, name: 'A', groundM: 600 }],
-        closed: true, distanceKm: 100, xcMultiplier: 1, xcPoints: 100,
+        closed: true, distanceKm: q.polar === 'hang-glider' ? 120 : 100, xcMultiplier: 1, xcPoints: 100,
         legShares: [0.5, 0.5], legSpeedsKmh: [45, 18], launchDwellSeconds: 1800,
         startFrame: 'h10', startTime: '2026-03-30T10:00:00.000Z',
         arrivalTime: '2026-03-30T14:23:00.000Z', durationMinutes: 263,
@@ -2835,6 +2835,12 @@ describe('XC route suggestions', () => {
       });
 
       button().click();
+      if (label === 'another wing') {
+        await waitFor(() => {
+          expect(api.mock.calls.at(-1)?.[2].polar).toBe('hang-glider');
+          expect(host.querySelector('.route-suggest-pill[data-mode=oar]')?.textContent).toContain('120');
+        });
+      }
 
       groundSpy.mockClear();
       host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!.click();
@@ -2843,6 +2849,7 @@ describe('XC route suggestions', () => {
       expect(store.view.intent.peek().xcPolar ?? 'pg-sport').toBe(pickedWing);
       await waitFor(() => {
         expect(host.querySelector('.route-times')?.textContent).toBe(pickedArrival);
+        expect(host.querySelector('.route-suggest-pill[data-mode=oar]')?.getAttribute('aria-pressed')).toBe('true');
       });
       expect(groundSpy).toHaveBeenCalledTimes(1);
     } finally {

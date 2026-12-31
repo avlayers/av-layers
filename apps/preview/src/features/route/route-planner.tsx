@@ -395,7 +395,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         routeControlled.value = last.routeControlled;
         pick.value = last.pick;
         if (last.startMs !== undefined) startMs.value = last.startMs;
-        if (last.frameId && (last.startMs !== undefined || last.frameId !== frame.peek())) {
+        if (last.frameId) {
           followedMs = msOf(last.frameId);
           host.selectFrame(last.frameId);
         }
@@ -839,7 +839,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       const cached = estimateCache.get(reqKey);
       if (cached) {
         estimateCache.delete(reqKey); estimateCache.set(reqKey, cached);
-        pick.value = null; settled.value = { key: reqKey, result: cached }; suggesting.value = false;
+        if (pick.peek()?.source !== reqKey && pick.peek()?.applied !== reqKey) pick.value = null;
+        settled.value = { key: reqKey, result: cached }; suggesting.value = false;
         return;
       }
     } else {
