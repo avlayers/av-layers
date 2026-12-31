@@ -91,7 +91,7 @@ describe('pressure points on wide views (#1990)', () => {
     expect(pressureLattice(BOX)).toMatchObject({ cols: 8, rows: 8 });
   });
 
-  it('reads a wide view from the field at eight cells between points, and from one samples request of 8 x 8 without it', async () => {
+  it('reads the points of a wide view from the field at the old resolution, and from one samples request of 8 x 8 without it', async () => {
     const samples = vi.fn(async (_build: unknown, { points }: { points: readonly unknown[] }) => ({
       points: points.map(() => ({ sample: { frames: [{ layers: { 'mslp-hpa': { status: 'valid', value: 1012 } } }] } }))
     }));
@@ -107,7 +107,8 @@ describe('pressure points on wide views (#1990)', () => {
     const { cols, rows } = pressureLattice(view.box);
     const across = Math.max(vx1 - vx0, vy1 - vy0) * metresPerUnit((vy0 + vy1) / 2);
     expect(cols * rows).toBeGreaterThan(64);
-    expect(view.metresPerPixel({} as never)).toBeCloseTo(across / (8 * Math.max(cols, rows)), 6);
+    // The same 64 cells across as the old 8 x 8 points read, so the denser points add no field requests.
+    expect(view.metresPerPixel({} as never)).toBeCloseTo(across / 64, 6);
     const without = mapSourceWith({
       layers: { 'mslp-hpa': null },
       samples: samples as unknown as ApiClient['samples']

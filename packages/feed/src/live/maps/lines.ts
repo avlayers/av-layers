@@ -19,8 +19,8 @@ const POINTS = 8;
 const REFINEMENT = 4;
 const STEP_HPA = 2;
 const PRESSURE = 'mslp-hpa';
-/** Field cells between neighbouring points that the pressure is read at, as in v1, not the finest level that the map draws. */
-const TEXELS_PER_POINT = 8;
+/** Field cells across the view that the pressure is read at, not the finest level that the map draws. The denser points share them, so they add no requests. */
+const PRESSURE_TEXELS = 64;
 const round4 = (v: number): number => Math.round(v * 1e4) / 1e4;
 
 /** Columns and rows of pressure points over `box`, measured where the map scale is largest: the row nearest the equator. */
@@ -53,7 +53,7 @@ async function pressures(
       return { lat: round4(lat), lon: round4(((lon + 540) % 360) - 180) };
     });
   const dense = pressureLattice(box);
-  const metresPerPixel = metresAcross(box, TEXELS_PER_POINT * Math.max(dense.cols, dense.rows));
+  const metresPerPixel = metresAcross(box, PRESSURE_TEXELS);
   const coarse = { ...mapView, view: { ...mapView.view, metresPerPixel: () => metresPerPixel } };
   const tiles = await maps.layer(PRESSURE, coarse, signal, hold);
   if (tiles) {

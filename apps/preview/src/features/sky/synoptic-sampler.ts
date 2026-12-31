@@ -42,8 +42,8 @@ interface SynopticChannelNeed {
 const MIN_LATTICE = { cols: 8, rows: 6 } as const;
 /** Most point spacings a wide view pads each edge by. */
 const MARGIN_SPACINGS = 3;
-/** Field texels between neighbouring points when pressure comes from its map-data field. */
-const TEXELS_PER_POINT = 8;
+/** Field cells across the pressure read, as before the denser points: they share one mosaic, so they add no requests. */
+const PRESSURE_TEXELS = 64;
 
 type SampleBox = ViewportBounds & { readonly key: string; readonly cols: number; readonly rows: number };
 const MAX_FIELD_CACHE = 256;
@@ -532,7 +532,7 @@ export class SynopticSampler {
     if (!fields || this.pressureFields.has(buildId)) return Promise.resolve();
     let probe = this.pressureProbes.get(buildId);
     if (!probe) {
-      const { bounds, metresPerPixel } = fieldView(scaleAdaptiveSampleBox(raw, false), TEXELS_PER_POINT);
+      const { bounds, metresPerPixel } = fieldView(scaleAdaptiveSampleBox(raw, false), PRESSURE_TEXELS);
       probe = fields.load({ build, frame, layer: 'mslp-hpa', bounds, metresPerPixel, priority: 'foreground', signal: new AbortController().signal }).then(mosaic => {
         this.pressureFields.set(buildId, mosaic !== 'unavailable');
         if (mosaic !== 'unavailable') mosaic.release();
@@ -553,7 +553,7 @@ export class SynopticSampler {
   ): Promise<Float32Array[] | null> {
     const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
     if (!this.fields || !grid) return null;
-    const { bounds, metresPerPixel } = fieldView(box, TEXELS_PER_POINT * box.cols), geometry = prepareGridGeometry(grid);
+    const { bounds, metresPerPixel } = fieldView(box, PRESSURE_TEXELS), geometry = prepareGridGeometry(grid);
     const read = (frame: string) => this.fields!.load({ build, frame, layer: 'mslp-hpa', bounds, metresPerPixel, priority, signal });
     const mosaics = await Promise.allSettled(frames.map(read));
     try {
