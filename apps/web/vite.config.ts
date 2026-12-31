@@ -4,6 +4,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { webAnalytics } from '../../scripts/analytics.js';
 import { browserBundleBudget } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
+import { bundledNotices } from '../../scripts/licenses.js';
 
 /** The oldest supported browsers, the same as for v1. src/main.ts checks for them. */
 const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
@@ -92,7 +93,8 @@ export default defineConfig(({ command, mode }) => ({
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),
       worker: { file: MAP_WORKER, limit: 150_000 },
       css: { entry: 18_300, firstForecast: 18_300, lazy: 0 }
-    })
+    }),
+    bundledNotices({ fileName: 'v2/THIRD_PARTY_NOTICES.txt' })
   ],
   envPrefix: ['VITE_', 'AV_API_BASE'],
   publicDir: command === 'serve' ? SHARED_FILES : false,

@@ -7,6 +7,7 @@ import preact from '@preact/preset-vite';
 import { analyticsTag, webAnalytics } from '../../scripts/analytics.js';
 import { browserBundleBudget, bundleOverrun, reportBundle } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
+import { bundledNotices } from '../../scripts/licenses.js';
 import { build, defaultClientConditions, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
 import { createTilesWorker, resolveCatalog, type TilesEnv } from '../tiles/src/index';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -14,7 +15,6 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { createRequire } from 'node:module';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
@@ -23,8 +23,6 @@ const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
 
 // The browser floor supports modern syntax and block scoping without Safari 10 workarounds.
 const terserOptions = { ecma: 2020, safari10: false, compress: { passes: 3, inline: 1 } } as const;
-
-const require = createRequire(import.meta.url);
 
 /** Both MapLibre overlay modes use WebGL2. fp64arithmetic.source is WGSL, vs and fs are GLSL. */
 function webglFp64(): Plugin {
@@ -561,14 +559,7 @@ export default defineConfig(({ mode }) => ({
       // Layers, Key, Settings and Help: loaded after the first forecast.
       { entries: [/\/shell\/sheets\.tsx$/], label: 'Sheets', limit: 8_100, css: 3_500 }
     ],
-    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_500, lazy: 19_900 } }), {
-    name: 'emit-notices',
-    apply: 'build',
-    async generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'MapLibre-LICENSE.txt', source: await readFile(join(require.resolve('maplibre-gl/package.json'), '..', 'LICENSE.txt')) });
-      this.emitFile({ type: 'asset', fileName: 'THIRD_PARTY_NOTICES.txt', source: await readFile(new URL('../../THIRD_PARTY_NOTICES.txt', import.meta.url)) });
-    }
-  }, serviceWorker(apiBase(mode))],
+    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_500, lazy: 19_900 } }), bundledNotices({ fileName: 'THIRD_PARTY_NOTICES.txt' }), serviceWorker(apiBase(mode))],
   build: {
     modulePreload: { polyfill: false },
     minify: 'terser',

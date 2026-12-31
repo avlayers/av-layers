@@ -117,6 +117,7 @@
     "postcss": "8.5.32",
     "postcss-value-parser": "4.2.0",
     "prettier": "3.10.3",
+    "rollup-plugin-license": "3.7.2",
     "stylelint": "18.2.0",
     "stylelint-config-recommended": "19.1.0",
     "tsx": "4.23.15",

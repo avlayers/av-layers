@@ -52,7 +52,7 @@ export const Sources = () => (
         <LinkLine key={name} href={url} icon="link" name={name} small={what} />
       ))}
       <LinkLine href={SOURCE_CODE} icon="link" name="Source code" small="AGPL-3.0" />
-      {!isInvented() && <LinkLine href="/THIRD_PARTY_NOTICES.txt" icon="file" name="Licences" />}
+      {!isInvented() && <LinkLine href="/v2/THIRD_PARTY_NOTICES.txt" icon="file" name="Licences" />}
     </div>
   </>
 );
