@@ -364,7 +364,23 @@ async function loadSplitGribField(
   }
   if (mirrorResult) return mirrorResult;
   options.signal?.throwIfAborted();
-  const decoded = await timedDecode(buffer!);
+  // A complete body that does not decode (an error page, a damaged copy) gets one fresh read, so a format change still fails fast.
+  let decoded: DecodedSplitGribField;
+  try { decoded = await timedDecode(buffer!); } catch (first) {
+    options.signal?.throwIfAborted();
+    partial = undefined;
+    stats.retries += 1;
+    let reread = false;
+    const started = performance.now();
+    try {
+      try { buffer = await primary(objectSignal); reread = true; } finally { stats.downloadMs += performance.now() - started; }
+      options.signal?.throwIfAborted();
+      decoded = await timedDecode(buffer);
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      throw new Error(`Split GRIB object ${url} did not decode (${transferFailure(first)}); ${reread ? 'nor did its second read' : 'its second read failed'}: ${transferFailure(error)}`, { cause: error });
+    }
+  }
   options.signal?.throwIfAborted();
   return await keep(buffer!, decoded);
 }
