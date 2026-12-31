@@ -48,6 +48,9 @@ export function cloudCheck(air: Air, z: number | Heights, gap: number): Judgemen
   const unplaced = unplacedNear(air, heights[1], gap);
   if (unplaced === null) return MISSING;
   const isNear = unplaced.some(({ canBeHigh, cover }) => !canBeHigh && isCeiling(cover));
-  if (isNear || air.hour.risks?.lowCloud) return care('low-cloud');
+  if (isNear || air.hour.risks?.lowCloud) {
+    const hasHumidity = air.hour.levels.some(({ dew }) => dew !== null);
+    return hasHumidity ? care('low-cloud') : { ...care('low-cloud'), soft: true };
+  }
   return unplaced.length || canHideCloud(air.hour, heights[1] + gap) ? unchecked('cloud-unchecked') : (first ?? FINE);
 }
