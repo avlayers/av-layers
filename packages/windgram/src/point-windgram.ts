@@ -19,7 +19,7 @@ import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
 import { localDateKey } from './internal-meteo.ts';
 import './styles/windgram-panel.css';
 import { pickRepresentativeFrameInDay, type DayHour } from './point-calendar.ts';
-import { preparePointData, type PointWindgramInput, type PreviousRunStars } from './point-data.ts';
+import { nextBoundaryFrame, preparePointData, type PointWindgramInput, type PreviousRunStars } from './point-data.ts';
 import { buildPointPanel } from './point-panel-dom.ts';
 import {
   DEFAULT_MULTI_DAY_SPAN,
@@ -608,8 +608,9 @@ function createPointWindgram(
       const span = dayKeys.map(key => ({ key, hours: manifestCalendar.days.get(key) ?? data.days.get(key) ?? [] })), hours = span.flatMap(day => day.hours);
       const frames = hours.map(hour => data.loaded.get(hour.id));
       const pending = loading && frames.includes(undefined);
+      const cachedFrames = [...frames, nextBoundaryFrame(data, dayKeys)];
       const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${unitsKey(units)}|${theme}|${data.siteTerrainKey}|${pending}`;
-      if (meteogram?.key !== key || meteogram.frames.some((frame, i) => frame !== frames[i])) {
+      if (meteogram?.key !== key || meteogram.frames.length !== cachedFrames.length || meteogram.frames.some((frame, i) => frame !== cachedFrames[i])) {
         const drawn = module.renderMeteogram({
           hours: data.forecast.hours,
           loading: pending,
@@ -622,7 +623,7 @@ function createPointWindgram(
         });
         meteogramDom.host.innerHTML = drawn.svg;
         const drawnHours = new Set(drawn.hours);
-        meteogram = { drawn, key, hours: hours.filter(hour => drawnHours.has(hour.validAt)), frames };
+        meteogram = { drawn, key, hours: hours.filter(hour => drawnHours.has(hour.validAt)), frames: cachedFrames };
       }
       meteogramWidth = meteogramDom.host.clientWidth;
       meteogramHeight = meteogramDom.host.clientHeight;

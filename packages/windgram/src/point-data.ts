@@ -6,7 +6,7 @@ import {
   type PointSeries, type PointTerrain, type GeoPoint, pointLiftExpectation
 } from '@av/client';
 import { createPointForecast } from './from-av-profile.ts';
-import type { SiteForecast } from './internal-meteo.ts';
+import { localInstantMs, type SiteForecast } from './internal-meteo.ts';
 import type { OutlookChange } from './windgram-view.ts';
 import { calendarSelection, daylightDayKeys, groupFrames, type Calendar } from './point-calendar.ts';
 import { findBestSoaringDayKey } from './point-view-mode.ts';
@@ -157,4 +157,22 @@ export function createPointDataSource(
     };
     return result;
   };
+}
+
+/** First loaded frame at or after the end of `dayKeys` (its rain interval covers the pre-midnight stretch). */
+export function nextBoundaryFrame(data: PointData, dayKeys: readonly string[]): PointFrame | undefined {
+  const lastKey = dayKeys.at(-1);
+  if (!lastKey) return undefined;
+  const t1 = localInstantMs(lastKey, 24, data.forecast.site.timeZone);
+  let bestMs = Infinity;
+  let bestId: string | undefined;
+  for (const hour of data.forecast.hours) {
+    if (hour.unsampled) continue;
+    const ms = Date.parse(hour.validAt);
+    if (ms >= t1 && ms < bestMs) {
+      bestMs = ms;
+      bestId = data.frameIdByValidTime.get(hour.validAt);
+    }
+  }
+  return bestId ? data.loaded.get(bestId) : undefined;
 }
