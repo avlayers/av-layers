@@ -5,10 +5,8 @@ import { KPH_PER_MPS } from './velocity.js';
 export { RIDGE_WIND_AGL_M, SINK_MPS } from './thresholds.js';
 /** Logarithmic interpolation from the surface wind to the upper wind. */
 export const RIDGE_WIND_SHARE = Math.log(RIDGE_WIND_AGL_M / SURFACE_WIND_AGL_M) / Math.log(UPPER_WIND_AGL_M / SURFACE_WIND_AGL_M);
-/** V1 hatches wind at 50 m and gusts at 10 m from 36 and 44 km/h respectively (ridge-lift.md). */
-export const TOO_STRONG_MPS = 10, TOO_STRONG_GUST_MPS = 44 / KPH_PER_MPS;
-/** V2 suppresses lift at the lower cutoffs shipped in #1542. Keep this map policy independent of launch settings. */
-export const RIDGE_V2_LIMITS_MPS = { wind: 32 / KPH_PER_MPS, gust: 42 / KPH_PER_MPS } as const;
+/** Both maps stop ridge lift at these 50 m wind and 10 m gust speeds (ridge-lift.md), independent of launch limits. */
+export const TOO_STRONG_MPS = 36 / KPH_PER_MPS, TOO_STRONG_GUST_MPS = 44 / KPH_PER_MPS;
 /** Ground with less local relief reads clear (owner decision 5; `RELIEF_MIN_M` in apps/batch/src/ridge/ridge.py). */
 export const RELIEF_MIN_M = 30;
 /** Area ruggedness attenuates lift. Only the local 50 m gradient can flag a cliff. */

@@ -14,7 +14,7 @@ import type { UnflyableCause, UnflyableReason } from '@av/contracts/xc-route';
 import type { AirZone, AreaWind, Box, LatLon, Pos, Relief, Spot } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { DAY_MS } from '@av/air/math';
-import { RIDGE_WIND_AGL_M, SINK_MPS } from '@av/soaring/ridge';
+import { RIDGE_WIND_AGL_M, SINK_MPS, TOO_STRONG_GUST_MPS, TOO_STRONG_MPS } from '@av/soaring/ridge';
 import type { Areas } from './areas.ts';
 import type { Clock } from './clock.ts';
 import type { Reading } from './reading.ts';
@@ -82,8 +82,13 @@ export type FieldId =
   | 'base'
   | 'cover'
   | 'low-cloud';
-/** Ridge lift: the wind this far above the ground, m, minus the sink rate of a glider in straight flight close to its least sink, m/s. */
-export const RIDGE = { above: RIDGE_WIND_AGL_M, sink: SINK_MPS } as const;
+/** Ridge wind height above ground (m), straight-flight sink and inclusive cutoffs for wind and gusts (m/s). */
+export const RIDGE = {
+  above: RIDGE_WIND_AGL_M,
+  sink: SINK_MPS,
+  windLimitMps: TOO_STRONG_MPS,
+  gustLimitMps: TOO_STRONG_GUST_MPS
+} as const;
 /** The run that an answer over a view is from: that of the finest model here that has these values. */
 interface FromRun {
   readonly from: Pick<Run, 'model' | 'name' | 'cycle' | 'buildId'>;
