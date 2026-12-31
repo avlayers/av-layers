@@ -91,7 +91,9 @@ function keepMoment(before: Clock, after: Clock): void {
   const isLinked = linked?.t === S.t;
   S.t = dayOf(t) * 24 + heldToDay(hourOf(t));
   if (isLinked) S.linked = { ...linked, t: S.t };
-  S.paneHistory = S.paneHistory.map(opener => (opener.t === null ? opener : { ...opener, t: moved(opener.t, before, after) }));
+  S.paneHistory = S.paneHistory.map(opener =>
+    opener.t === null ? opener : { ...opener, t: moved(opener.t, before, after) }
+  );
 }
 
 export const nowT = (): number => clockNow().now;
