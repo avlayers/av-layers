@@ -102,7 +102,7 @@ grid, hours, units, status flags and sampling rule.
 
 | Caller needs | Read | Limits |
 | --- | --- | --- |
-| Map tiles, or many hours of them | Map data. The series copy holds the same chunks by hour | Native wind has no series |
+| Map tiles, or many hours of them | Map data. The series copy holds the same chunks by hour | Native wind and sea-level pressure (`MAP_ONLY_FIELDS`) have no series |
 | Point values, profiles or launch weather | Samples and profiles | Each keeps its own grid and levels. Profiles also read fine terrain. The launch file has a part of it for named launches |
 | Weather along a route | Route packs, through `@av/client` | Version 2 keeps categories on native cells |
 | XC reach or suggested tasks | `@av/client`, or the lattice of `@av/xc` | Both share one weather reduction. Its pooled inputs cannot give back a cell or a profile |

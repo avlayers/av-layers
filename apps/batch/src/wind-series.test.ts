@@ -52,6 +52,17 @@ function publish(store: Store, buildId: string, retained: string[] = [], frameCo
 }
 const Z = '20261130T180000Z-z', A = '20261201T000000Z-a', B = '20261201T060000Z-b', C = '20261201T120000Z-c', D = '20261201T180000Z-d';
 
+it('leaves the fields only the online map reads out of the copy', async () => {
+  const store = new Store();
+  // Pressure reuses the lift-2 chunks: the copy skips it before it reads any bytes.
+  publish(store, A, [], 14, (_, descriptor) => {
+    descriptor.fields = [{ layer: 'mslp-hpa', scale: 10, offset: 0, levels: [{ stride: 1 }], shards: (descriptor.lift as { shards: unknown }[])[0]!.shards }];
+  });
+  await writeWindSeries(store, 'gfs');
+  const index = windSeriesSchema.parse(JSON.parse(Buffer.from(store.bytes(`${seriesPrefix('gfs', A)}/index.json`)!).toString()));
+  expect(index.kinds.map(kind => kind.kind)).toEqual(['fine', 'lift-2']);
+});
+
 it.each([14, 24])('stores every chunk but native wind with a window of frames side by side, under digests the index names: %i frames', async frameCount => {
   const store = new Store();
   publish(store, A, [], frameCount);

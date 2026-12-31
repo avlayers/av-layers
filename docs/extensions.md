@@ -57,7 +57,8 @@ Turn on monitoring once the model publishes cleanly in production.
    calculation in its domain package. In `@av/forecast`, bind a field that the source
    publishes in `DIRECT_SURFACE`, or set a calculated one in `prepareNativeFields`. Nothing
    asks for this, and without it every cell is unavailable.
-3. For a map layer, give it an encoding in `FIELD_ENCODINGS`, then follow the steps of
+3. For a map layer, give it an encoding in `FIELD_ENCODINGS` (and list it in `MAP_ONLY_FIELDS`
+   if offline packs and the series copy should leave it out), then follow the steps of
    [v1](../apps/preview/README.md#add-a-map-layer) and
    [v2](../apps/web/README.md#add-a-map-layer).
 4. Enable it in the model configuration. The digest of each changed model moves, and a
