@@ -1,13 +1,14 @@
 /** XC distance at a point on a decoded tile. Callers choose a frame or their own day window. */
-import { HOUR_MS } from '@av/contracts/time';
+import { DAY_MS, HOUR_MS } from '@av/contracts/time';
 import { normalizeLon, withinGeographicBounds } from '@av/contracts/geometry';
 import { XC_MIN_KM, type XcShapeMode } from '@av/contracts/layers';
-import { solarDayIndex, solarDayWindow } from '@av/contracts/xc-day';
+import { solarDayAt, xcDayIndex, type XcDay } from '@av/contracts/xc-day';
 import {
   decodeXcBearing, decodeXcKm, XC_CELL_COVERED, XC_CELL_LAND,
   XC_FRAME_DAYLIGHT, XC_FRAME_HAZARD, XC_FRAME_UNAVAILABLE, type XcTile
 } from '@av/contracts/xc-file';
 import { solarPosition } from '@av/solar';
+import { localMs } from './client-time.ts';
 import type { PinnedBuild } from './client-types.ts';
 
 // One daylight hazard suffices on a short or coarsely sampled day.
@@ -36,7 +37,8 @@ export interface PreparedXcTile {
   readonly byFrame: ReadonlyMap<string, number>;
   readonly validMs: Float64Array;
   readonly allFrameValidMs: Float64Array;
-  dayHour: number;
+  /** The day `dayByZone` holds. */
+  day: XcDay | null;
   readonly dayByZone: Map<number, XcDayWindow | null>;
   readonly bytes: number;
   readonly point: Sample;
@@ -80,7 +82,7 @@ export function prepareXcTile(tile: XcTile, build: PinnedBuild): PreparedXcTile 
     byFrame,
     validMs,
     allFrameValidMs,
-    dayHour: NaN,
+    day: null,
     dayByZone: new Map(),
     bytes: xcTileBytes(tile),
     point: { status: 'outside', km: 0, bearingDeg: null, peakMs: null, night: false }
@@ -96,36 +98,42 @@ export function xcDay(prep: PreparedXcTile, startMs: number, endMs: number): XcD
   return { startMs, endMs, active };
 }
 
-/** Cached 15° solar-day active frame indices over `prep`; returns `undefined` when afternoon coverage is absent. */
-export function solarDayIndices(prep: PreparedXcTile, lonDeg: number, refMs: number): XcDayWindow | undefined {
-  const hour = Math.floor(refMs / HOUR_MS);
-  if (prep.dayHour !== hour) {
-    prep.dayHour = hour;
+/** The day of a `YYYY-MM-DD` date on the clock of `timeZone`. */
+export const xcDayOf = (date: string, timeZone: string): XcDay =>
+  ({ date: Date.parse(date) / DAY_MS, noonMs: localMs(date, 720, timeZone) });
+
+/**
+ * Active frame indices of the 15° solar day at `lonDeg`; `undefined` when afternoon coverage is absent.
+ * Pass one `day` object for a whole paint: another object clears the cache.
+ */
+export function solarDayIndices(prep: PreparedXcTile, lonDeg: number, day: XcDay): XcDayWindow | undefined {
+  if (prep.day !== day) {
+    prep.day = day;
     prep.dayByZone.clear();
   }
   const normLon = lonDeg < -180 || lonDeg > 180 ? normalizeLon(lonDeg) : lonDeg;
   const zone = Math.round(normLon / 15);
-  let day = prep.dayByZone.get(zone);
-  if (day === undefined) {
-    const { startMs, noonMs, endMs } = solarDayWindow(zone * 15, refMs);
+  let window = prep.dayByZone.get(zone);
+  if (window === undefined) {
+    const { startMs, noonMs, endMs } = solarDayAt(zone * 15, xcDayIndex(zone, day));
     // A mapped afternoon distinguishes polar night from a truncated morning-only run.
-    day = prep.allFrameValidMs.some(ms => ms >= noonMs && ms < endMs) ? xcDay(prep, startMs, endMs) : null;
-    prep.dayByZone.set(zone, day);
+    window = prep.allFrameValidMs.some(ms => ms >= noonMs && ms < endMs) ? xcDay(prep, startMs, endMs) : null;
+    prep.dayByZone.set(zone, window);
   }
-  return day ?? undefined;
+  return window ?? undefined;
 }
 
 /** Cache key across every 15° solar-day zone touched by `[westDeg, eastDeg]` (including global and antimeridian spans). */
-export function xcDaySpanKey(westDeg: number, eastDeg: number, refMs: number): string {
+export function xcDaySpanKey(westDeg: number, eastDeg: number, day: XcDay): string {
   const hi = eastDeg >= westDeg ? eastDeg : eastDeg + 360;
   const z0 = Math.round(westDeg / 15);
   const z1 = Math.max(z0, Math.min(z0 + 24, Math.round(hi / 15)));
-  let sum = 0;
+  const indices: number[] = [];
   for (let k = z0; k <= z1; k++) {
     const z = ((((k + 12) % 24) + 24) % 24) - 12;
-    sum += solarDayIndex(z * 15, refMs);
+    indices.push(xcDayIndex(z, day));
   }
-  return `d:${z0}:${z1}:${sum}`;
+  return `d:${z0}:${indices.join()}`;
 }
 
 function result(out: Sample, status: Sample['status']): Sample {

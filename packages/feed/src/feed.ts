@@ -10,6 +10,7 @@ import {
   type XcShapeMode,
   type XcWindowMode
 } from '@av/contracts/xc-polars';
+import type { XcDay } from '@av/contracts/xc-day';
 import type { UnflyableCause, UnflyableReason } from '@av/contracts/xc-route';
 import type { AirZone, AreaWind, Box, LatLon, Pos, Relief, Spot } from '@av/pilot';
 import type { Hour } from '@av/air';
@@ -303,8 +304,8 @@ export interface Feed {
   relief(view: Box, cell: number): Reading<Relief>;
   /** For a map that reads it at places `step` world units apart, 0 for any place. A value stands for the cells around such a place. */
   field(id: FieldId, ms: number, view: Box, choice: Choice, step: number): Reading<Field>;
-  /** Precomputed 4-polar XC reach over a view, in m (with optional hazard/bearing/peak metadata). */
-  xc(options: XcOptions, ms: number, view: Box, choice: Choice): Reading<Field>;
+  /** Precomputed 4-polar XC reach over a view, in m (with optional hazard/bearing/peak metadata). `day` is the date of `ms` on the clock that is shown. */
+  xc(options: XcOptions, ms: number, view: Box, choice: Choice, day: XcDay): Reading<Field>;
   /** Suggested XC tasks (`fai`, `flat`, `oar`, `open`) from `origin` starting at or after `ms` (or across its solar day when `startMode` is `'day'`). */
   xcRoutes(
     origin: Standing,

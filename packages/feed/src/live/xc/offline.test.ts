@@ -16,6 +16,7 @@ import {
 } from '@av/contracts/xc-file';
 import { xy, type Box } from '@av/pilot';
 import { buildOf, CYCLE, firstHours, NO_STORAGE, NOW } from '../../../test/served.ts';
+import { utcDay } from '../../../test/xc.ts';
 import { clockAt } from '../../clock.ts';
 import { valueOf } from '../../reading.ts';
 import { connectNetwork, NoResponse } from '../network.ts';
@@ -133,7 +134,7 @@ describe('offline V2 XC tiles', () => {
     const t0 = Date.parse(h.build.manifest.frames[0]!.validTime);
 
     const reading = await vi.waitFor(() => {
-      const r = h.tiles(DEFAULT_OPTS, t0, boxAround(47, 12, 10), { model: null });
+      const r = h.tiles(DEFAULT_OPTS, t0, boxAround(47, 12, 10), { model: null }, utcDay(t0));
       expect(r.state === 'ready' && !r.rest).toBe(true);
       return r;
     });
@@ -157,7 +158,7 @@ describe('offline V2 XC tiles', () => {
     const hCoarse = harness(build, missFetch, true);
     const t0 = Date.parse(hCoarse.build.manifest.frames[0]!.validTime);
     const coarse = await vi.waitFor(() => {
-      const r = hCoarse.tiles(DEFAULT_OPTS, t0, boxAround(48, 11, 20), { model: null });
+      const r = hCoarse.tiles(DEFAULT_OPTS, t0, boxAround(48, 11, 20), { model: null }, utcDay(t0));
       expect(r.state === 'ready' && r.rest?.state === 'blank').toBe(true);
       return r;
     });
@@ -175,7 +176,7 @@ describe('offline V2 XC tiles', () => {
     ]) {
       const hMiss = harness(storedBuild(), vi.fn(answer) as typeof fetch, false);
       const miss = await vi.waitFor(() => {
-        const r = hMiss.tiles(DEFAULT_OPTS, t0, boxAround(47, 12, 80), { model: null });
+        const r = hMiss.tiles(DEFAULT_OPTS, t0, boxAround(47, 12, 80), { model: null }, utcDay(t0));
         expect(r.state).toBe('blank');
         return r;
       });

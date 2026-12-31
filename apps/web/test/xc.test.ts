@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { blank, mapReading, preparing, ready, XC_POLARS_LIST, type Field, type XcEstimate } from '@av/feed';
 import { xy } from '@av/pilot';
-import { msOf } from '../src/core/clock.ts';
+import { clockNow, msOf } from '../src/core/clock.ts';
 import { S } from '../src/core/state.ts';
 import { restore, save } from '../src/core/store/index.ts';
 import { XC_WING_NAMES, XC_WING_OPTIONS } from '../src/core/xc-wings.ts';
@@ -52,6 +52,9 @@ describe('XC reach layer and picker', () => {
     await go('xc-shape:triangle');
     await go('xc-win:hour');
     await go('xc-win:day');
+    const { date, noonMs } = xcSpy.mock.lastCall![4];
+    expect(new Date(date * 86_400_000).toISOString().slice(0, 10)).toBe(clockNow().date(0));
+    expect(noonMs).toBe(msOf(12));
     await go('xc-polar:pg-comp');
     expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp', hatches: true, start: 'day' });
     expect(textOf('.key-source')).toContain('Δ Day · Comp');

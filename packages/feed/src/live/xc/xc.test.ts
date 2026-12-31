@@ -2,6 +2,7 @@
 import { deflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@av/client';
+import { xcDayOf } from '@av/client/xc-sample';
 import {
   decodeXcTile,
   encodeXcBearing,
@@ -137,6 +138,35 @@ describe('live XC tiles', () => {
       expect(field.peakAt?.(...point)).toBe(startUtc + (lon < 7.5 ? 26 : 10) * HOUR);
     }
     expect(fetchXcTile).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads one chosen date in Los Angeles from any clock', async () => {
+    const start = Date.UTC(2026, 6, 14);
+    const build = buildOf({ model: 'gfs', id: 'gfs-1', cycle: start, hours: firstHours(72) });
+    const h = harness({ builds: [build] });
+    /* 21:00 UTC on 14 and 15 July */
+    fetchXcTile.mockResolvedValue(
+      makeTile(build, {
+        activeFrames: [20, 44],
+        fill: ({ openCodes, dirCodes, cells }) => {
+          openCodes[1]!.fill(encodeXcKm(30), 0, cells).fill(encodeXcKm(90), cells);
+          dirCodes[1]!.fill(encodeXcBearing(90), 0, cells).fill(encodeXcBearing(225), cells);
+        }
+      })
+    );
+    const world = boxAround(0, 0, 180);
+    const opts = { ...DEFAULT_OPTS, window: 'day' } as const;
+    await h.settle(opts, start + 36 * HOUR, world);
+    const at = xy(37, -118);
+    for (const zone of ['America/Los_Angeles', 'Europe/Paris', 'Asia/Tokyo']) {
+      const day = xcDayOf('2026-07-15', zone);
+      const field = valueOf(h.tiles(opts, day.noonMs, world, { model: null }, day))!;
+      expect([field.at(...at), field.bearingAt?.(...at), field.peakAt?.(...at)]).toEqual([
+        90_000,
+        225,
+        start + 45 * HOUR
+      ]);
+    }
   });
 
   it('loads up to 6 background detail tiles when zoomed in, tracks approximate in Field key, and wraps antimeridian', async () => {

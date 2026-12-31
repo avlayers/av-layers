@@ -2,6 +2,7 @@
 import { squareAround, xy, type LatLon, type Spot } from '@av/pilot';
 import type { Choice, Feed } from '../src/feed.ts';
 import { valueOf, type Reading } from '../src/reading.ts';
+import { utcDay } from './xc.ts';
 
 type Method = Exclude<
   keyof Feed,
@@ -34,7 +35,7 @@ export function questionsTo(feed: Feed, { place, spot, ms }: Subject): Questions
     find: () => feed.find('el', place),
     relief: () => feed.relief(view, 200),
     field: () => feed.field('top', ms, view, CHOICE, 0),
-    xc: () => feed.xc({ shape: 'open', window: 'hour', polar: 'pg-sport' }, ms, view, CHOICE),
+    xc: () => feed.xc({ shape: 'open', window: 'hour', polar: 'pg-sport' }, ms, view, CHOICE, utcDay(ms)),
     xcRoutes: () => feed.xcRoutes(spot, ms, 'pg-sport', CHOICE),
     wind: () => feed.wind({ kind: 'top' }, ms, view, CHOICE, 0),
     winds: () => feed.winds(ms, view, CHOICE),

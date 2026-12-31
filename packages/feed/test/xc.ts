@@ -10,6 +10,7 @@ import {
   XC_POLARS,
   type XcTile
 } from '@av/contracts/xc-file';
+import type { XcDay } from '@av/contracts/xc-day';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import { xy, type Box } from '@av/pilot';
 import { clockAt } from '../src/clock.ts';
@@ -20,6 +21,12 @@ import { buildOf, CYCLE, firstHours, HOUR, NO_STORAGE, NOW, PLACE } from './serv
 
 const CLOCK = clockAt('Europe/Vienna', NOW);
 export const DEFAULT_XC_OPTS = { shape: 'open', window: 'hour', polar: 'pg-sport' } as const;
+
+/** The UTC date of a moment. */
+export const utcDay = (ms: number): XcDay => {
+  const date = Math.floor(ms / (24 * HOUR));
+  return { date, noonMs: (date * 24 + 12) * HOUR };
+};
 
 export function boxAround(lat: number, lon: number, degSpan: number): Box {
   const [cx, cy] = xy(lat, lon);
@@ -69,6 +76,9 @@ export function makeXcTestTile(build: PinnedBuild, options: TestTile = {}): XcTi
   };
 }
 
+type TileArgs = Parameters<ReturnType<typeof createXcTiles>>;
+type ReadArgs = [...how: [TileArgs[0], TileArgs[1], TileArgs[2], TileArgs[3]], day?: XcDay];
+
 export function createXcTestHarness(
   fetchXcTile: ReturnType<typeof vi.fn>,
   {
@@ -108,7 +118,7 @@ export function createXcTestHarness(
     evictCache
   };
   let isOnline = online;
-  const tiles = createXcTiles({
+  const read = createXcTiles({
     server,
     requests,
     runs,
@@ -116,6 +126,7 @@ export function createXcTestHarness(
     isOnline: () => isOnline,
     fetchTile: fetchXcTile as unknown as NonNullable<Parameters<typeof createXcTiles>[0]['fetchTile']>
   });
+  const tiles = (...[opts, ms, box, choice, day = utcDay(ms)]: ReadArgs) => read(opts, ms, box, choice, day);
   return {
     build: list[0]!,
     tiles,

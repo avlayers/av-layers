@@ -151,7 +151,7 @@ function mapReaders(
 ): Pick<LiveFeed, 'field' | 'xc' | 'xcRoutes' | 'wind' | 'winds' | 'lines' | 'airspace' | 'layerLack'> {
   return {
     field: (id, ms, view, choice, step) => readers()?.maps.field(id, ms, view, choice, step) ?? LOADING,
-    xc: (options, ms, view, choice) => fromXc(readXc(), r => r.xc(options, ms, view, choice)),
+    xc: (options, ms, view, choice, day) => fromXc(readXc(), r => r.xc(options, ms, view, choice, day)),
     xcRoutes: (...args) => (isOnline() ? fromXc(readXc(), r => r.xcRoutes(...args)) : blank('offline')),
     wind: (height, ms, view, choice, step) => readers()?.maps.wind(height, ms, view, choice, step) ?? LOADING,
     winds: (ms, view, choice) => readers()?.maps.winds(ms, view, choice) ?? LOADING,
