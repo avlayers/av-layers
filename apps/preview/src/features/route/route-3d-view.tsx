@@ -24,12 +24,11 @@ import {
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { Services } from '../../app/services';
 import { snowglobeGlide, snowglobeRoute, snowglobeZoom, type SnowglobeRouteState } from '../../app/snowglobe-state';
-import { modelCreditHtml, SATELLITE_TILES, satelliteCreditsForView } from '../map/basemap';
+import { modelCreditHtml, SATELLITE_TILES, satelliteCreditsForView, satelliteImagery } from '../map/basemap';
 import { prefersReducedMotion } from '../../platform/layout';
 import { online } from '../../platform/network';
 import type { PreviewStore } from '../../stores/app-store';
 import type { SiteCatalog } from '../sites/site-catalog';
-import { satelliteImagery } from '../map/basemap';
 import { distanceText } from '../../ui/distance';
 import { Glyph } from '../../ui/glyphs';
 import { CONDITION_COLOUR } from './route-colour';
