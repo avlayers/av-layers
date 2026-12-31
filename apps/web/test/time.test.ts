@@ -9,8 +9,9 @@ import { barsFor } from '../src/board/rows.ts';
 import { assess } from '../src/core/assessment.ts';
 import type { Bar, Bars } from '../src/core/bar.ts';
 import { barsName, dayBars, launchBars, modelBars } from '../src/core/bars.ts';
-import { dayLabel, msOf, tick } from '../src/core/clock.ts';
+import { clockNow, dayLabel, msOf, tick } from '../src/core/clock.ts';
 import { drawNow, render } from '../src/core/frames.ts';
+import { writeLink } from '../src/core/link/index.ts';
 import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours, firstHour, lastHour } from '../src/core/time.ts';
@@ -258,6 +259,42 @@ describe('a launch in another time zone than the centre of the map', () => {
       expect(common.length).toBeGreaterThan(least);
       expect(common.map(hour => listed.get(hour))).toEqual(common.map(hour => onPage.get(hour)));
     }
+  });
+  it.each(['route', 'glide'] as const)('keeps a %s start time across pans, links, and driver pickup', async kind => {
+    const [x, y] = (await across('Europe/London')).at;
+    const isRoute = kind === 'route';
+    await go(
+      ...(isRoute ? ['route', `route-set:${x},${y};${x + 200},${y}`] : ['open:elfer', 'glide', `tap:${x + 8},${y - 8}`])
+    );
+    [S.map.x, S.map.y, S.t] = [x + 100, y, 13];
+    await settle();
+    const startMs = msOf(S.t);
+    for (const cx of [x, x + 100]) {
+      [S.map.x, S.map.y] = [cx, y];
+      await settle();
+      expect(msOf(S.t)).toBe(startMs);
+    }
+    if (isRoute) {
+      const points = S.route.points;
+      const dragged = { history: [{ ...S.route, points }], points: [[x + 100, y], points[1]!], isDragged: true };
+      Object.assign(S.route, dragged);
+      await settle();
+      expect(msOf(S.t)).toBe(startMs);
+      Object.assign(S.route, { points, isDragged: false });
+    }
+    const param = isRoute ? 'routeAt' : 't';
+    const query = () => writeLink(S, clockNow());
+    const expected = new URLSearchParams(query()).get(param);
+    for (let i = 0; i < 3; i++) {
+      await open(query());
+      expect(new URLSearchParams(query()).get(param)).toBe(expected);
+    }
+    const share = vi.fn(async (_data: ShareData) => {});
+    vi.stubGlobal('navigator', { share });
+    await go('show:pickup', 'send-driver');
+    const { text, url } = share.mock.calls[0]![0];
+    await open(new URL(url!).search);
+    expect(text).toContain(textOf('.pickup-when b')!);
   });
 });
 
