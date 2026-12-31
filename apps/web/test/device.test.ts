@@ -1,10 +1,12 @@
 /** What the device stores: places, settings and areas for offline use, and that all of it can be deleted. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOADING, ready, valueOf, type Extent } from '@av/feed';
+import { clockAt, LOADING, ready, valueOf, type Extent } from '@av/feed';
 import type { Box } from '@av/pilot';
-import { S } from '@av/state';
+import { endScrub, msOf, remembered, S, scrubTo, setStartHour, startScrub } from '@av/state';
+import { readLink } from '@av/state/link';
 import type { Store } from '@av/state/store';
 import { WIPE_KEY } from '@av/versions';
+import { follow } from '../src/places/follow.ts';
 import { writeBack } from '../src/shell/writeback.ts';
 import {
   changed,
@@ -81,6 +83,54 @@ describe('the storage', () => {
     await go('open:kreuzjoch', 'save');
     dispatchEvent(new Event('pagehide'));
     expect(places()).toContain(S.site!.lat.toFixed(4));
+  });
+  it.each([false, true])('waits for the local hour before writing the address (cancel drag: %s)', async drag => {
+    const now = Date.UTC(2026, 7, 13, 11);
+    const before = '?layer=wind';
+    history.replaceState(null, '', before);
+    use(changed({ clock: () => ({ ...clockAt('America/New_York', now), lack: LOADING }) }));
+    setStartHour(false);
+    await go('layer:climb');
+    await pass(REST_MS);
+    expect(location.search).toBe(before);
+    const cancel = remembered();
+    if (drag) {
+      startScrub();
+      scrubTo(0, 10);
+    }
+    use(changed({ clock: () => clockAt('Europe/Vienna', now) }));
+    if (drag) {
+      await pass(2 * REST_MS);
+      expect(location.search).toBe(before);
+      cancel();
+      endScrub();
+    }
+    await settle();
+    await pass(REST_MS);
+    expect(readLink(location.search).at).toBe(now);
+  });
+  it('restores the linked departure before writing a cancelled scrub across a zone change', async () => {
+    await go('route', 'route-page:xc', 'route-xc:fai');
+    await pass(REST_MS);
+    const sent = location.search;
+    const departure = S.route.scheduledStartMs;
+    expect(sent).toContain('routeSchedule=');
+    await open();
+    use(changed({ clock: () => ({ ...clockAt('America/New_York', departure!), lack: LOADING }) }));
+    follow(readLink(sent));
+    await settle();
+    const cancel = remembered();
+    startScrub();
+    scrubTo(0, 16);
+    use(feed);
+    await settle();
+    cancel();
+    endScrub();
+    root.dispatchEvent(new Event('pointercancel'));
+    await settle();
+    await pass(REST_MS);
+    expect(msOf(S.t)).toBe(departure);
+    expect(location.search).toContain('routeSchedule=');
   });
   it('keeps the original address while a linked schedule waits for its forecast', async () => {
     await go('route', 'route-page:xc', 'route-xc:fai');

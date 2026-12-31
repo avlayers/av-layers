@@ -168,8 +168,8 @@ export interface RouteStep {
   readonly scheduledRun: Pick<Run, 'model' | 'cycle' | 'buildId'> | null;
   readonly scheduledPolar: XcPolar | null;
   readonly suggestedMode: XcMode | null;
-  /** Restored only when the step changed time (e.g. applying a suggested XC task). */
-  readonly t?: number;
+  /** The previous departure, either the pending local default or an instant in epoch ms. */
+  readonly departure?: NonNullable<State['starting']> | number;
   /** The saved route that this step deleted. */
   readonly removed?: SavedRoute;
 }
@@ -223,6 +223,8 @@ export interface Message {
 export interface State {
   /** The current time in hours of the app's clock (time.ts). */
   t: number;
+  /** First visit or return, until the time zone loads or the pilot picks a time. */
+  starting: { readonly first: boolean } | null;
   /** The time is being dragged. */
   scrub: boolean;
   play: boolean;
@@ -366,6 +368,7 @@ export const NEW_MAP: State['map'] = {
 };
 const initial = (): State => ({
   t: 12,
+  starting: null,
   scrub: false,
   play: false,
   site: null,
@@ -443,7 +446,7 @@ export const assign = <T extends object>(target: T, values: Partial<T>): void =>
   Object.assign(target, values);
 };
 /** Remembers the state. The returned function puts it back, after a touch that the system has cancelled. */
-export function remembered(): () => void {
+export function rememberState(): () => void {
   const { map, glide, route, xc } = S;
   const before = { all: { ...S }, map: { ...map }, glide: { ...glide }, route: { ...route }, xc: { ...xc } };
   return () => {
@@ -462,6 +465,11 @@ export function reset(change: Partial<State> = {}): void {
   const { map } = S;
   assign(map, { ...NEW_MAP, ...change.map });
   assign(S, { ...initial(), ...change, map });
+}
+/** An explicit choice takes precedence over the default, even at the same hour. */
+export function pickTime(t = S.t): void {
+  S.starting = null;
+  S.t = t;
 }
 /** The layer on the map, or null. */
 export const shownLayer = (): Exclude<LayerId, 'call'> | null =>

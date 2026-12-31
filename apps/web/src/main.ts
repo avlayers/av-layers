@@ -1,6 +1,6 @@
 /** The app with live data: stored settings first, then the link, then the view. Changes are stored from then on. */
 import { loadWithRetry, waitingFeed } from '@av/feed';
-import { act, connect, feed, firstPlace, isCommand, render, S, startHour } from '@av/state';
+import { act, connect, feed, firstPlace, isCommand, render, S, setStartHour } from '@av/state';
 import { readLink } from '@av/state/link';
 import { borrowSettings, countVisit, isFirstVisit, localStore, restore } from '@av/state/store';
 import { start } from './app.ts';
@@ -47,16 +47,13 @@ function run(root: HTMLElement): void {
   reloadOnDeploy();
   const { timeZone: zone } = Intl.DateTimeFormat().resolvedOptions();
   restore(store, { language: navigator.language, zone, now: Date.now() });
-  const hasPlace = !!(link.camera || link.site || link.route || link.glide);
-  const startsAtHome = isFirstVisit(store) && !hasPlace;
+  const startsAtHome = isFirstVisit(store) && !(link.camera || link.site || link.route || link.glide);
   start({
     root,
     feed: waitingFeed(),
     begin() {
-      if (startsAtHome) {
-        firstPlace(zone);
-        S.t = startHour(true);
-      }
+      if (startsAtHome) firstPlace(zone);
+      setStartHour(startsAtHome);
       borrowSettings(() => follow(link));
     },
     async ground(look) {

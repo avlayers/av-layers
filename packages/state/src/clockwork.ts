@@ -4,7 +4,7 @@ import { nowT } from './clock.ts';
 import { beat, nextFrame, render } from './frames.ts';
 import { isStill } from './motion.ts';
 import { define } from './run.ts';
-import { S, type Pane } from './state.ts';
+import { pickTime, S, type Pane } from './state.ts';
 import { dayOf, DAYS, firstDay, firstHour, heldToDay, hourOf, lastHour, wholeHour } from './time.ts';
 
 /** Time constant of the movement to a new time, ms. */
@@ -82,6 +82,7 @@ function nextT(t: number): number | null {
 /** The forecast from the current hour to the end of the last day. */
 const hours: Film = {
   start() {
+    pickTime();
     if (S.t >= (DAYS - 1) * 24 + lastHour()) S.t = dayOf(nowT()) * 24 + firstHour();
     shown = S.t;
   },
@@ -134,6 +135,7 @@ export function stopPlay(): void {
 const stepsPerHour = (): number => (S.pane === 'route' ? 4 : 1);
 export function startScrub(): void {
   stopPlay();
+  pickTime();
   S.scrub = true;
 }
 /** Shows a moment between hours, and sets `S.t` to the step nearest to it. */
@@ -163,10 +165,9 @@ export const holdDays = (is: boolean): void => {
 };
 /** Picks the day at a position on a row of days, 0 to 1. */
 export function pickDay(x: number): void {
-  const day = firstBarDay() + Math.floor(clamp(x, 0, 0.999) * DAYS);
-  if (day === dayOf(S.t)) return;
-  setDay(day);
-  render();
+  const before = S.t;
+  setDay(firstBarDay() + Math.floor(clamp(x, 0, 0.999) * DAYS));
+  if (S.t !== before) render();
 }
 /** The first of the seven days: today, or a past day while it is open. */
 export function firstBarDay(): number {
@@ -174,23 +175,18 @@ export function firstBarDay(): number {
   return first;
 }
 
-const setHour = (hour: number): void => {
-  S.t = dayOf(S.t) * 24 + heldToDay(hour);
-};
 /** To the next or the previous full hour. */
 export const moveHours = (by: number): void => {
   const hour = hourOf(S.t);
-  setHour((by > 0 ? Math.floor(hour) : Math.ceil(hour)) + by);
+  pickTime(dayOf(S.t) * 24 + heldToDay((by > 0 ? Math.floor(hour) : Math.ceil(hour)) + by));
 };
 const setDay = (day: number): void => {
-  S.t = day * 24 + hourOf(S.t);
+  pickTime(day * 24 + hourOf(S.t));
 };
 define({
   play: () => (S.play ? stopPlay() : startPlay()),
   later: by => moveHours(Number(by)),
   day: day => setDay(Number(day)),
   'day-by': by => setDay(clamp(dayOf(S.t) + Number(by), 0, DAYS - 1)),
-  now() {
-    S.t = wholeHour(Math.floor(nowT()));
-  }
+  now: () => pickTime(wholeHour(Math.floor(nowT())))
 });

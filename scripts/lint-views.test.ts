@@ -11,6 +11,7 @@ const VIEW = 'apps/web/src/launch/Launch.tsx';
 
 it.each([
   "import { feed } from '@av/state';",
+  "import { setStartHour } from '@av/state';",
   "import { define as add } from '@av/state';",
   "import * as state from '@av/state';",
   "export { feed } from '@av/state';",

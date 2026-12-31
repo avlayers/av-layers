@@ -5,12 +5,11 @@
 import { ready, type Reading } from '@av/feed';
 import { Cache } from '@av/air/cache';
 import type { Bar, Bars } from './bar.ts';
-import { hillsBefore } from './bars.ts';
-import { clockNow } from './clock.ts';
+import { barDate, hillsBefore } from './bars.ts';
 import { dataVersion } from './feed.ts';
 import { render } from './frames.ts';
 import { S } from './state.ts';
-import { dayHours, dayOf, firstHour, lastHour } from './time.ts';
+import { dayHours, dayOf } from './time.ts';
 
 interface Flights {
   /** What the flights depend on, apart from their day and the data. */
@@ -40,8 +39,7 @@ export function flightBars({ keyOf, barAt, awaited, isDragged }: Flights) {
   const days = new Cache<string, Bars>(40);
   /** The last bars of each date with the same hours, shown until new ones are ready. */
   const shown = new Cache<string, Bars>(40);
-  const dateOf = (day: number): string => [clockNow().date(day), firstHour(), lastHour()].join();
-  const keyNow = (day: number): string => `${keyOf()}|${dateOf(day)}`;
+  const keyNow = (day: number): string => `${keyOf()}|${barDate(day)}`;
   const waiting = new Set<number>();
   let part: Part | null = null;
 
@@ -62,7 +60,7 @@ export function flightBars({ keyOf, barAt, awaited, isDragged }: Flights) {
     bars.push(barAt(day * 24 + dayHours()[bars.length]!));
     if (bars.length < dayHours().length) return;
     days.put(`${key}|${version}`, bars);
-    shown.put(dateOf(day), bars);
+    shown.put(barDate(day), bars);
     part = null;
     render();
   }
@@ -97,7 +95,7 @@ export function flightBars({ keyOf, barAt, awaited, isDragged }: Flights) {
       const known = days.get(`${keyNow(day)}|${dataVersion()}`);
       if (known) return ready(known);
       if (!isDragged()) calculateSoon(day);
-      return ready(shown.get(dateOf(day)) ?? hillsBefore(day));
+      return ready(shown.get(barDate(day)) ?? hillsBefore(day));
     },
     /** For a new flight, whose hours have nothing to do with the last ones. */
     forget(): void {

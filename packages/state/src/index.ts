@@ -62,6 +62,8 @@ export {
   momentText,
   msOf,
   nowT,
+  remembered,
+  setStartHour,
   showMoment,
   syncClock,
   tick,
@@ -98,7 +100,7 @@ export {
   runsAtMiddle,
   viewFeed
 } from './feed.ts';
-export { firstPlace, startHour } from './first.ts';
+export { firstPlace } from './first.ts';
 export { isCalculating } from './flightbars.ts';
 export {
   detailVersion,
@@ -199,9 +201,9 @@ export {
   openPlace,
   OVERLAYS,
   ownSpeed,
+  pickTime,
   pickupPlan,
   positionNow,
-  remembered,
   reset,
   ROUTE_PAGES,
   S,

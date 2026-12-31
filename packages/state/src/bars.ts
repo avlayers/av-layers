@@ -1,16 +1,17 @@
 /** The bars of the time bar: of the open launch, of the open pane, or of the launch that stands for the view. */
 import { LOADING, mapReading, ready, valueOf, type Choice, type Reading } from '@av/feed';
 import { isInBox, latLon, xNear, type LatLon, type Pos, type Spot } from '@av/pilot';
+import { Cache } from '@av/air/cache';
 import { minBy } from '@av/air/math';
 import { assessAt, assessDay, type Assessment } from './assessment.ts';
 import { barOf, hillsOf, NO_BAR, soonBars, type Bar, type Bars } from './bar.ts';
-import { hoursThere, msOf } from './clock.ts';
+import { clockNow, hoursThere, msOf } from './clock.ts';
 import { chosen, feed, isHeld, viewFeed } from './feed.ts';
 import { weekOf } from './forecast.ts';
 import { siteNow } from './placeat.ts';
 import { isWide } from './size.ts';
 import { middle, S, type Pane } from './state.ts';
-import { hourIndex, noonOf } from './time.ts';
+import { DAYS, firstHour, hourIndex, lastHour, noonOf } from './time.ts';
 import { isInView, isMapMoving, wholeBox } from './view.ts';
 
 const barsFrom = (assessments: readonly Assessment[], { alt }: Spot): Bars =>
@@ -93,14 +94,15 @@ function paneProvider(): Provider | null {
 export function dayBars(day: number): Reading<Bars> {
   const reading = (paneProvider()?.bars ?? viewBars)(day);
   const bars = valueOf(reading);
-  if (bars && !bars[0]?.soon) last.set(day, bars);
+  if (bars && !bars[0]?.soon) last.put(barDate(day), bars);
   return reading;
 }
-/** The last known bars of each day. */
-const last = new Map<number, Bars>();
+/** The same local date and daylight hours can reuse the previous hills. */
+export const barDate = (day: number): string => [clockNow().zone, clockNow().date(day), firstHour(), lastHour()].join();
+const last = new Cache<string, Bars>(DAYS);
 /** The hills that were shown before. They stay while the data of a flight load, and while it is calculated. */
 export function hillsBefore(day: number): Bars {
-  const bars = last.get(day);
+  const bars = last.get(barDate(day));
   return bars ? hillsOf(bars) : soonBars();
 }
 /** The place whose bars stand for the view; null while the bars are those of a pane. */

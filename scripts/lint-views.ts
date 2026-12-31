@@ -12,8 +12,8 @@ const ELSEWHERE: readonly (readonly [module: RegExp, names: readonly string[]])[
       ...['define', 'defineLazy', 'defineRest', 'beforeDraw', 'provideBars'],
       ...['act', 'actText', 'assign', 'render', 'toast', 'scrubTo', 'selectTurn'],
       ...['openPane', 'closePane', 'closeAll', 'openPage', 'closePage', 'showMap', 'foldPages', 'unfoldPages', 'leaveSections'],
-      ...['startScrub', 'endScrub', 'moveHours', 'pickDay', 'stopPlay', 'openRoute', 'keepRoute', 'showLine', 'hold', 'reset'],
-      ...['holdDays', 'putOverPanes', 'moveList', 'firstPlace', 'showMoment', 'setView', 'setKeyboard', 'film', 'animate', 'invalidate', 'syncClock']
+      ...['startScrub', 'endScrub', 'moveHours', 'pickTime', 'pickDay', 'stopPlay', 'openRoute', 'keepRoute', 'showLine', 'hold', 'reset'],
+      ...['holdDays', 'putOverPanes', 'moveList', 'firstPlace', 'setStartHour', 'showMoment', 'setView', 'setKeyboard', 'film', 'animate', 'invalidate', 'syncClock']
     ]
   ],
   [/^@av\/state\/glide$/, ['dragGlide', 'releaseGlide', 'setGlideGoal', 'startGlide']],

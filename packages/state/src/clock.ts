@@ -2,8 +2,9 @@
 import { dayName, lightHours, type Clock } from '@av/feed';
 import type { LatLon } from '@av/pilot';
 import { dataVersion, feed, invalidate } from './feed.ts';
+import { startHour } from './first.ts';
 import { format } from './format.ts';
-import { clockPlace, pickupPlan, S, type LinkedMoment } from './state.ts';
+import { clockPlace, pickTime, pickupPlan, rememberState, S, type LinkedMoment } from './state.ts';
 import {
   dayHours,
   dayOf,
@@ -16,13 +17,30 @@ import {
   roundedHour
 } from './time.ts';
 
-let cached: { readonly key: string | LatLon; readonly clock: Clock; readonly version: number } | null = null;
+let cached: { readonly key: string | LatLon; readonly clock: Clock; version: number } | null = null;
 /** The next draw reads the time again. */
 export const tick = (): void => {
-  if (cached) cached = { ...cached, version: -1 };
+  if (cached) cached.version = -1;
 };
+/** Restore a cancelled gesture against its original clock before applying any zone change. */
+export function remembered(): () => void {
+  const before = cached;
+  const restore = rememberState();
+  return () => {
+    restore();
+    cached = before;
+    syncClock();
+  };
+}
 /** The clock at the last `syncClock`, which `S.t` belongs to. */
 export const clockNow = (): Clock => cached?.clock ?? feed().clock(clockPlace());
+/** Choose once with the available clock, then again when the place has its own. */
+export function setStartHour(first: boolean): void {
+  syncClock();
+  const clock = clockNow();
+  S.t = startHour(clock, first);
+  S.starting = clock.lack ? { first } : null;
+}
 /** A pickup stays on the departure clock across time zones, including edits to the departure. */
 function pickupOrigin(): LatLon | null {
   const { linked } = S;
@@ -41,44 +59,49 @@ export function syncClock(): void {
   const same = cached?.key === key ? cached : null;
   if (same?.version === dataVersion()) return;
   const clock = feed().clock(at);
-  cached = { key, clock, version: dataVersion() };
   const before = same?.clock ?? clock;
   const hasOtherHours = setDayHours(...lightHours(at, clock));
-  const newDay = before.date(0) !== clock.date(0);
-  const isCorrected = correctHour(!same || newDay);
-  const isOther = hasOtherHours || before.zone !== clock.zone || newDay;
-  if (isOther && !isCorrected) keepMoment(before, clock);
-  if (isOther || isCorrected) {
+  const newDay = before !== clock && before.date(0) !== clock.date(0);
+  if (S.starting && !clock.lack) {
+    pickTime(startHour(clock, S.starting.first));
+    S.paneHistory = S.paneHistory.map(opener => (opener.t === null ? opener : { ...opener, t: S.t }));
     invalidate();
-    cached = { key, clock, version: dataVersion() };
+  } else if (correctHour(!same || newDay)) invalidate();
+  else if (hasOtherHours || before.zone !== clock.zone || newDay) {
+    keepMoment(before, clock);
+    invalidate();
   }
+  cached = { key, clock, version: dataVersion() };
 }
 
-/** Whether the day of a moment at a place is on the time bar. */
-const isShowable = ({ ms, place }: Pick<LinkedMoment, 'ms' | 'place'>): boolean => isOnBar(feed().clock(place).t(ms));
-/** Shows the moment of a link: the nearest full hour, or for the start of a route the exact time. */
-export function showMoment(moment: Omit<LinkedMoment, 't' | 'zone'>): void {
+/** Shows a link at the nearest hour, or a route at its exact start. Returns whether the day is on the bar. */
+export function showMoment(moment: Omit<LinkedMoment, 't' | 'zone'>): boolean {
+  S.starting = null;
   const clock = feed().clock(moment.place);
   setDayHours(...lightHours(moment.place, clock));
-  if (isShowable(moment)) S.t = moment.isExact ? exactHour(clock, moment.ms) : roundedHour(clock, moment.ms);
+  const shown = isOnBar(clock.t(moment.ms));
+  if (shown) S.t = moment.isExact ? exactHour(clock, moment.ms) : roundedHour(clock, moment.ms);
   S.linked = { ...moment, t: S.t, zone: clock.zone };
+  return shown;
 }
 /** The moment of the opened link if it cannot be shown, epoch ms. Until time zones are loaded, days are those of the device. */
-export const missedMoment = (): number | null => (S.linked && !isShowable(S.linked) ? S.linked.ms : null);
+export function missedMoment(): number | null {
+  const { linked } = S;
+  return linked && !isOnBar(feed().clock(linked.place).t(linked.ms)) ? linked.ms : null;
+}
 /** A time zone correction or a new day can bring a pickup into range. */
 function correctHour(checkPickup: boolean): boolean {
   const { linked } = S;
   if (linked?.t !== S.t || (linked.pickup && linked.pickup !== pickupPlan())) return false;
   if (!(checkPickup && linked.pickup) && feed().clock(linked.place).zone === linked.zone) return false;
-  showMoment(linked);
-  return isShowable(linked);
+  return showMoment(linked);
 }
 /** The time of a moment by another clock. A day that is over is replaced by today. */
 function moved(t: number, before: Clock, after: Clock): number {
   const there = after.t(before.ms(t));
-  const day = t >= 0 ? Math.max(0, dayOf(there)) : dayOf(there);
   /* only a route starts between two full hours */
-  return day * 24 + (Number.isInteger(t) ? Math.floor(hourOf(there)) : hourOf(there));
+  const local = t >= 0 && there < 0 ? hourOf(there) : there;
+  return Number.isInteger(t) ? Math.floor(local) : local;
 }
 /**
  * Keeps the shown moment and those of the panes below after midnight, in another time zone and with other hours. The hours belong to the

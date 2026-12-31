@@ -1,11 +1,12 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { blank, clockAt, LOADING, valueOf, type Feed, type Reading } from '@av/feed';
+import { blank, clockAt, LOADING, ready, valueOf, type Feed, type Reading } from '@av/feed';
 import { NO_BAR, type Bar } from './bar.ts';
+import { dayBars, provideBars } from './bars.ts';
 import { syncClock } from './clock.ts';
 import { connect, invalidate } from './feed.ts';
 import { flightBars, isCalculating } from './flightbars.ts';
 import { S } from './state.ts';
-import { dayHours } from './time.ts';
+import { dayHours, setDayHours } from './time.ts';
 
 const clock = clockAt('Europe/Vienna', Date.UTC(2026, 7, 13, 8));
 connect({ clock: () => clock, subscribe: () => () => {} } as unknown as Feed);
@@ -130,4 +131,20 @@ it('bounds the shown fallback cache across many days', async () => {
   expect(firstBar(on(0))?.soon).toBe(true);
   expect(firstBar(on(84))?.name).toMatch(/^a/);
   await idle();
+});
+
+it('drops old hills when the local daylight hours change while the flight loads', () => {
+  const hours = dayHours();
+  const before = S.pane;
+  try {
+    S.pane = 'route';
+    provideBars('route', { name: () => '', place: () => null, bars: () => ready(hours.map(() => NO_BAR)) });
+    dayBars(0);
+    setDayHours(hours[0]! + 2, hours.at(-1)!);
+    lack = LOADING;
+    expect(valueOf(make().on(0))).toHaveLength(dayHours().length);
+  } finally {
+    S.pane = before;
+    setDayHours(hours[0]!, hours.at(-1)!);
+  }
 });

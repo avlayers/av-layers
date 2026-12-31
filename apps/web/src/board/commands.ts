@@ -1,5 +1,5 @@
 /** Commands of the list of launches. */
-import { act, beforeDraw, define, hourOf, isWide, moveList, openPane, S } from '@av/state';
+import { act, beforeDraw, define, hourOf, isWide, moveList, openPane, pickTime, S } from '@av/state';
 import { spotById } from '../places/known.ts';
 import { openSpot } from '../places/open.ts';
 import { keepOrder, startList } from './rows.ts';
@@ -34,6 +34,9 @@ define({
     const spot = spotById(text.slice(0, at));
     const t = Number(text.slice(at + 1)) * 24 + hourOf(S.t);
     keepOrder(t);
-    if (spot) openSpot(spot, { t });
+    if (spot) {
+      pickTime();
+      openSpot(spot, { t });
+    }
   }
 });

@@ -32,10 +32,7 @@ export const firstDay = (open: number): number => Math.min(0, open);
 export const weekDays = (open: number): readonly number[] => Array.from({ length: DAYS }, (_, i) => firstDay(open) + i);
 
 /** Whether the day of a time is on the time bar. */
-export function isOnBar(t: number): boolean {
-  const day = dayOf(t);
-  return day >= 0 && day < DAYS;
-}
+export const isOnBar = (t: number): boolean => t >= 0 && t < DAYS * 24;
 export const heldToDay = (hour: number): number => heldTo(hours, hour);
 /**
  * A time with the same weather as `t`. Between two full hours the rain is that of the later one, and the air that of the nearest one, so the

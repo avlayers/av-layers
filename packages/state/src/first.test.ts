@@ -1,8 +1,9 @@
 import { beforeEach, expect, it } from 'vitest';
 import { clockAt, type Feed } from '@av/feed';
 import { latLon } from '@av/pilot';
+import { setStartHour } from './clock.ts';
 import { connect } from './feed.ts';
-import { firstPlace, startHour } from './first.ts';
+import { firstPlace } from './first.ts';
 import { middle, reset, S } from './state.ts';
 
 beforeEach(() => {
@@ -12,7 +13,8 @@ beforeEach(() => {
 const at = (utc: string, first = false): number => {
   firstPlace('Europe/Vienna');
   connect({ subscribe: () => () => {}, clock: () => clockAt('Europe/Vienna', Date.parse(utc)) } as unknown as Feed);
-  return startHour(first);
+  setStartHour(first);
+  return S.t;
 };
 
 it('starts at the home region of the time zone, or at its longitude', () => {

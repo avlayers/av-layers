@@ -37,6 +37,7 @@ import {
   keptRoute,
   launchOfTurnpoint,
   middle,
+  msOf,
   named,
   openRoute,
   placeText,
@@ -183,7 +184,7 @@ export function beginTask(points: readonly Pos[]): boolean {
     routeTooLong();
     return false;
   }
-  remember({ t: S.t });
+  remember({ departure: S.starting ?? msOf(S.t) });
   forgetRouteDays();
   return true;
 }

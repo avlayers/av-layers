@@ -9,9 +9,8 @@ import {
   isSavingData,
   onTrend,
   runBeforeDraw,
-  S,
   setDraw,
-  startHour,
+  setStartHour,
   syncClock
 } from '@av/state';
 import type { LandTheme } from '@av/tokens';
@@ -68,7 +67,7 @@ interface Host {
   readonly root: HTMLElement;
   readonly feed: Feed;
   readonly ground: (look: LandTheme) => Promise<Ground>;
-  /** Sets the first view. Runs once the feed is connected, which knows the local time. */
+  /** Sets the first view. Runs once the feed is connected, which may still use the device clock. */
   readonly begin?: () => void;
   /** The other parts load after this. */
   readonly settled?: Promise<void>;
@@ -77,8 +76,8 @@ export function start({ root, feed, ground, begin, settled = Promise.resolve() }
   connect(feed);
   setGround(ground);
   watchSize(root);
-  S.t = startHour(false);
-  begin?.();
+  if (begin) begin();
+  else setStartHour(false);
   setDraw(() => drawApp(root));
   onTrend(() => beat('page'));
   listen(root);

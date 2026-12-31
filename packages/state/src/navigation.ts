@@ -10,6 +10,7 @@ import {
   assign,
   isIn3d,
   launchPage,
+  pickTime,
   S,
   shownNow,
   type FullPage,
@@ -116,6 +117,7 @@ export function openPane(pane: Pane, opening: Opening = {}): void {
   /* the pilot goes to a found place, and so does the map */
   if (S.full === 'search') S.cameFrom = null;
   else if (!S.pane) S.cameFrom = section();
+  if (opening.t !== undefined && opening.t !== S.t) pickTime();
   show(pane, under(pane, opening), opening.t ?? S.t);
   assign(S, { page: opening.page ?? null, isOverRelief: isIn3d() });
 }

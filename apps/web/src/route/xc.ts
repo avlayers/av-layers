@@ -29,6 +29,7 @@ import {
   named,
   NO_SCHEDULE,
   ownSpeed,
+  pickTime,
   routeRun,
   S,
   scheduled,
@@ -112,7 +113,7 @@ function applyTask(estimate: XcEstimate, task: XcTask): void {
     controlled: estimate.controlled,
     suggestedMode: task.mode
   });
-  S.t = start;
+  pickTime(start);
   appMs = task.startMs;
   showLine();
   if (isLost) toast('route', 'Route replaced', 'route-undo');

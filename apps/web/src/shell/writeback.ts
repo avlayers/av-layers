@@ -8,12 +8,13 @@ const REST_MS = 260;
 export function writeBack(root: HTMLElement, store: Store | null): void {
   let waiting: ReturnType<typeof setTimeout> | undefined;
   let pending = false;
+  const runToWrite = () => (S.starting || S.scrub ? undefined : routeRun());
   const write = (): void => {
     waiting = undefined;
     if (!save(store)) toast('save', 'Saving failed on this device');
     /* the address of an opened link stays as it is */
     if (S.full === 'shared' || S.full === 'pickup') return;
-    const run = routeRun();
+    const run = runToWrite();
     pending = run === undefined;
     if (!pending) history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow(), { run })}`);
   };
@@ -28,9 +29,9 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
       render();
     }
   };
-  // Keep the original URL until the departure forecast resolves, even on a slow cold load.
+  // Wait for the local start hour and the departure forecast before putting them in the address.
   beforeDraw(() => {
-    if (pending && routeRun() !== undefined) {
+    if (pending && runToWrite() !== undefined) {
       pending = false;
       soon();
     }
@@ -47,9 +48,8 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
   });
   document.addEventListener('visibilitychange', follow);
   /* gestures and sliders change the state without a command */
-  root.addEventListener('pointerup', soon);
-  root.addEventListener('keyup', soon);
-  root.addEventListener('wheel', soon, { passive: true });
+  for (const event of ['pointerup', 'pointercancel', 'keyup', 'wheel'])
+    root.addEventListener(event, soon, { passive: true });
   addEventListener('pagehide', () => {
     if (waiting === undefined) return;
     clearTimeout(waiting);
