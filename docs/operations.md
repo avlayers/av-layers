@@ -37,6 +37,9 @@ source is ready, and av-wrf [announces its own runs](extensions.md#publish-an-ex
   the same damaged content, it puts the previous build back. After any other failure, such
   as a missing file, the new build stays live: [roll back](#roll-back-or-clean-up) by hand.
   The run fails either way, and `recovery` in `serving.json` shows what was put back.
+- **Blank lift:** a run whose lift map has no valid cell in any hour, and unavailable cells
+  in some, fails before publication and the previous build stays live. A weather service
+  has usually changed a field that lift reads.
 - **Retry:** `gh run rerun RUN_ID --failed` keeps finished shards for 3 hours after the plan.
 - **Retention:** a build serves for 2 days. The model's next publication then deletes it,
   and R2 whatever is left after 3. Terrain, coverage and pointers stay.

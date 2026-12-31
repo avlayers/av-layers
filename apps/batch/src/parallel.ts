@@ -18,6 +18,7 @@ import { forecastSourcePinSchema, type ForecastSourcePin } from './provider.js';
 import { isPrivateUpstreamKey, pinnedSourcePrefix } from './source.js';
 import { validateSampleGroup } from './validate.js';
 import { failureReason } from './failure.js';
+import { frameSummarySchema, liftLayersWithoutData } from './summary.js';
 import { parseSparsePreparedTerrainManifest, sparseTerrainRefSchema, validateSparsePreparedTerrain, validateStoredSparseTerrain } from './terrain/sparse.js';
 import { parseTerrainReferenceManifest, terrainReferenceRefSchema, validateTerrainReference, validateStoredTerrainReference } from './terrain/reference.js';
 import { loadSparsePreparedTerrain } from './terrain/staging.js';
@@ -83,7 +84,7 @@ interface PlanOptions {
 }
 const nonnegativeNumber = z.number().check(z.nonnegative());
 const metricsSchema = z.strictObject({
-  frames: z.record(z.string(), z.record(z.string(), z.unknown())),
+  frames: z.record(z.string(), frameSummarySchema),
   phasesMs: z.strictObject({ acquireMs: nonnegativeNumber, deriveMs: nonnegativeNumber, packMs: nonnegativeNumber, renderMs: nonnegativeNumber, uploadMs: nonnegativeNumber }),
   renderer: z.record(z.string(), z.unknown()), acquisition: z.record(z.string(), z.unknown()),
   elapsedMs: nonnegativeNumber.check(z.lte(BUILD_BUDGETS.elapsedMs)), peakRssBytes: nonnegativeNumber.check(z.lte(BUILD_BUDGETS.peakRssBytes))
@@ -598,6 +599,9 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
   if (entries.some(entry => !entry.isDirectory()) || !sameJsonValue(entries.map(entry => entry.name).sort(), expected.sort())) throw new Error('Missing or extra forecast shard directories');
   if (options.store) await stagePlanTerrain(root, plan, whole, options.store, { needFineTerrain: true, needTerrainReference: false }, options.signal);
   const receipts = await readShardReceipts(root, plan, options.product, whole, options.provider.maxLevels);
+  // A blank lift map must not replace the live build.
+  const blankLift = liftLayersWithoutData(receipts.flatMap(receipt => Object.values(receipt.metrics.frames)));
+  if (blankLift.length) throw new Error(`Forecast run has no valid ${blankLift.join(', ')} cell in any map hour`);
   const assembledWind = await assembleWindData(root, plan, whole, receipts, options.store, options.signal);
   const mapData = assembledWind?.reference;
   const { capacity, layouts, profileLayout } = planWholeDomainCapacity(wholeDomainCapacityInput(options.product, options.provider, whole, plan.groups, false));
