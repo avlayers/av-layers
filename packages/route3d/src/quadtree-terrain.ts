@@ -848,12 +848,16 @@ export class QuadtreeTerrain {
           return;
         }
         for (const kid of sortedKids) hideSubtree(kid);
-        if (node.z > this.minZ && !node.children.some(k => k.state === 'failed')) return;
+        // An unloaded node leaves its place to the nearest loaded node above it.
+        if (!node.mesh && node.z > this.minZ && !node.children.some(k => k.state === 'failed')) return;
       }
 
       this.ensureLoaded(node);
       // Zoomed out before this node has loaded, its own children still show.
-      if (!node.mesh && node.children?.every(isShowable)) return;
+      if (!node.mesh && node.children?.every(isShowable)) {
+        node.children.forEach(visit);
+        return;
+      }
       if (node.mesh) node.mesh.visible = true;
       if (node.children) for (const kid of node.children) hideSubtree(kid);
     };
