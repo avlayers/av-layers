@@ -199,6 +199,7 @@ export function createRoute3DViewer(
   const overlayScene = new THREE.Scene();
   const depthOnlyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true });
   const camera = new THREE.PerspectiveCamera(52, initW / initH, 12, 290_000);
+  camera.userData['viewportPx'] = initH;
   /** Viewport height over 2·tan(fov/2), CSS px: a length L at distance D spans L/D times this on screen. */
   const pxPerRadian = () => container.clientHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
 
@@ -1676,6 +1677,7 @@ export function createRoute3DViewer(
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
       camera.aspect = w / h;
+      camera.userData['viewportPx'] = h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
       composer.setSize(w, h);
