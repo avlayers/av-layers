@@ -90,8 +90,6 @@ function detailLabel(d: XcUnflyableDetail, fallback: string, fmt: Format, agl: b
   return fallback;
 }
 
-/** Causes where the run's forecast ending in daylight (#2370) is the better reason. */
-
 function unflyableBlank(
   { unflyableReason: why, unflyableDetail: d }: Pick<XcEstimate, 'unflyableReason' | 'unflyableDetail'>,
   fmt: Format,

@@ -44,7 +44,6 @@ const forecastEnds = (at: string | undefined, timeZone?: string) => {
   const ms = at ? Date.parse(at) : NaN;
   return Number.isFinite(ms) ? `Forecast ends ${hourAt(ms, timeZone)}` : null;
 };
-/** Causes a cut forecast explains better than they do. */
 
 export function formatUnflyable(
   summary: Pick<RouteEstimateResponse['summary'], 'unflyableReason' | 'unflyableDetail' | 'forecastEndsAt'>,

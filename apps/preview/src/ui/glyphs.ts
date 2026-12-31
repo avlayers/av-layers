@@ -169,8 +169,8 @@ const GLYPHS = {
   step: row(path('M2 20h10V5h10')),
   visibility: row(path('M3 8h18M5 12h14M2 16h12m4 0h4')),
   terrain: glyph('0 0 16 9', stroke('1.6', false), path('M1 7.5 5.5 2l3 3.5L11 3l4 4.5')),
-  /** Clock face: the forecast run ends that day (`features/xc/xc-choices.tsx`). */
-  clock: glyph('0 0 16 16', stroke('1.8'), circle('8', '8', '6.4'), path('M8 4.6V8l2.4 1.6')),
+  // Clock face: the forecast run ends that day (`features/xc/xc-choices.tsx`).
+  clock: glyph('0 0 16 16', stroke('1.8'), circle('8', '8', '6.5'), path('M8 4.6V8l2.4 1.6')),
   warn: glyph('0 0 16 16', stroke('1.8'), path('M8 1.8 15 14H1zM8 6.5v3.2M8 11.8h.01')),
   tol: glyph('0 0 16 16', stroke('1.65'), path('M8 13.5V3.5m0 0-3 3m3-3 3 3M3 2h10')),
   shear: glyph('0 0 16 16', stroke('1.8'), path('M5 4.5h9m-3-3 3 3-3 3M11 11.5H2m3-3-3 3 3 3'))
