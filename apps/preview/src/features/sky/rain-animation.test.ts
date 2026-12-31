@@ -155,7 +155,7 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
 
   it('uses scale-adaptive viewport quantization so zoomed-in local views (e.g. Yerevan 2 mi) resample crisp local grids', () => {
     const regional = { west: 38, south: 35, east: 50, north: 45 }, yerevanLocal = { west: 44.42, south: 40.12, east: 44.72, north: 40.48 };
-    const localBox = scaleAdaptiveSampleBox(yerevanLocal);
+    const localBox = scaleAdaptiveSampleBox(yerevanLocal, false);
     expect(localBox.east - localBox.west).toBeLessThan(1.0);
     expect(synopticFieldCoversView(regional, yerevanLocal)).toBe(false);
   });

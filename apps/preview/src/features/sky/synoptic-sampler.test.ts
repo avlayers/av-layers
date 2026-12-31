@@ -256,7 +256,8 @@ describe('SynopticSampler warming', () => {
   it('keeps one hour in flight when a wide view needs several requests for it (#1990)', async () => {
     const { calls, subject } = held();
     subject.preferFrames(['f0', 'f1', 'f2', 'f3', 'f4', 'f5']);
-    subject.warmHorizon(hinted, 'f0', { west: -15, south: 42, east: 45, north: 58 }, { needClouds: true });
+    const withPressure = { ...hinted, manifest: { ...hinted.manifest, layers: [...hinted.manifest.layers, 'mslp-hpa'] } } as unknown as PinnedBuild;
+    subject.warmHorizon(withPressure, 'f0', { west: -15, south: 42, east: 45, north: 58 }, { needClouds: true, needMslp: true });
     await tick();
     expect(calls.length).toBeGreaterThan(1);
     expect(new Set(calls.map(call => call.frames.join()))).toEqual(new Set(['f1']));
@@ -365,16 +366,24 @@ describe('pressure lattice on wide views (#1990)', () => {
     expect([close!.cols, close!.rows, asked]).toEqual([8, 6, [48]]);
   });
 
+  it('keeps cloud cover alone on one request of 48 points however wide the view', async () => {
+    const asked: number[] = [];
+    const api = samplesApi(() => ({ 'cloud-cover-total': { value: 50 } }), request => asked.push(request.points.length));
+    const both = { ...mslpBuild, manifest: { ...mslpBuild.manifest, layers: ['cloud-cover-total', 'mslp-hpa'] } } as unknown as PinnedBuild;
+    const field = await new SynopticSampler(api as never).load(both, 'f0', { west: -15, south: 42, east: 45, north: 58 }, { needClouds: true, needMslp: false });
+    expect([field!.cols, field!.rows, asked]).toEqual([8, 6, [48]]);
+  });
+
   it('keeps a wide view\'s field over a pan of two point spacings', () => {
     // Europe at z4.6 on a 1280 x 800 screen; two spacings of 350 km at 42° N, each way.
-    const view = { west: -8.6, south: 42, east: 28.6, north: 56.9 }, box = scaleAdaptiveSampleBox(view);
+    const view = { west: -8.6, south: 42, east: 28.6, north: 56.9 }, box = scaleAdaptiveSampleBox(view, true);
     expect(box.cols * box.rows).toBeGreaterThan(64);
     for (const shift of [-8.4, 8.4]) expect(synopticFieldCoversView(box, { ...view, west: view.west + shift, east: view.east + shift })).toBe(true);
   });
 
   it('closes a ring around a 600 km low between the old points, which the old 8 x 6 lattice missed', async () => {
     // A view 5,000 km wide at its south edge. Before #1990 it was padded 20° and 6° and sampled 8 x 6.
-    const view = { west: -15, south: 42, east: 45, north: 58 }, box = scaleAdaptiveSampleBox(view);
+    const view = { west: -15, south: 42, east: 45, north: 58 }, box = scaleAdaptiveSampleBox(view, true);
     const oldBox = { west: -35, east: 65, south: 35.5, north: 64.5 };
     // The worst place for the new lattice (the middle of one of its cells) that is also far from every old point.
     const fresh = lattice(box, box.cols, box.rows), old = lattice(oldBox, 8, 6);

@@ -76,7 +76,8 @@ function latticeOf(box: ViewportBounds): { cols: number; rows: number; spaced: b
   return isobarLattice((box.east - box.west) * widestLonMetres(box), (box.north - box.south) * METRES_PER_DEGREE, MIN_LATTICE);
 }
 
-const sampleBox = (box: ViewportBounds & { readonly key: string }, { cols, rows }: { cols: number; rows: number }): SampleBox => ({ ...box, cols, rows });
+const sampleBox = (box: ViewportBounds & { readonly key: string }, { cols, rows }: { cols: number; rows: number }): SampleBox =>
+  ({ ...box, key: `${box.key}:${cols}x${rows}`, cols, rows });
 
 /** `raw` grown by the pads and moved outward onto a power-of-two degree lattice from 1/128° to `2 ** maxExponent`. */
 function snappedBox(raw: ViewportBounds, padLon: number, padLat: number, maxExponent: number): ViewportBounds & { readonly key: string } {
@@ -95,15 +96,16 @@ function snappedBox(raw: ViewportBounds, padLon: number, padLat: number, maxExpo
 
 /**
  * Padded sample box (`38%` per edge, at most 20° by 14°) with its edges moved outward onto a power-of-two degree lattice,
- * and its pressure lattice. Views that share a key therefore share the box and its sample points, so a cached field always
- * covers the view that finds it by key and repeated requests are identical. A view that would need more than one request
- * (a country or continent) pads one to `MARGIN_SPACINGS` point spacings instead, on a lattice up to 2°, so its points stay
- * at most `ISOBAR_SPACING_M` apart while pans keep the key.
+ * and its sample lattice. Views that share a key therefore share the box and its sample points, so a cached field always
+ * covers the view that finds it by key and repeated requests are identical. Without `pressure` (cloud cover alone) the
+ * lattice stays 8 x 6. With it, a view that would need more than one request (a country or continent) pads one to
+ * `MARGIN_SPACINGS` point spacings instead, on a lattice up to 2°, so its points stay at most `ISOBAR_SPACING_M` apart
+ * while pans keep the field.
  */
-export function scaleAdaptiveSampleBox(raw: ViewportBounds): SampleBox {
+export function scaleAdaptiveSampleBox(raw: ViewportBounds, pressure: boolean): SampleBox {
   const spanLon = Math.max(0.04, raw.east - raw.west), spanLat = Math.max(0.03, raw.north - raw.south);
   const padLon = Math.min(20, spanLon * 0.38), padLat = Math.min(14, spanLat * 0.38);
-  const padded = snappedBox(raw, padLon, padLat, -1), lattice = latticeOf(padded);
+  const padded = snappedBox(raw, padLon, padLat, -1), lattice = pressure ? latticeOf(padded) : MIN_LATTICE;
   if (lattice.cols * lattice.rows <= MAX_SAMPLE_POINTS) return sampleBox(padded, lattice);
   const marginLat = ISOBAR_SPACING_M / METRES_PER_DEGREE, marginLon = ISOBAR_SPACING_M / Math.max(0.1 * METRES_PER_DEGREE, widestLonMetres(raw));
   // As many spacings, up to MARGIN_SPACINGS, as keep the points that far apart, or one with the points spread evenly.
@@ -244,7 +246,7 @@ export class SynopticSampler {
     if (!wantClouds && !wantMslp) return null;
 
     const buildId = build.manifest.buildId;
-    const box = scaleAdaptiveSampleBox(raw);
+    const box = scaleAdaptiveSampleBox(raw, wantMslp);
     const exactKey = `${buildId}:${frame}:${box.key}`;
     const exact = this.cache.get(exactKey);
     if (exact && fieldSatisfies(exact, wantClouds, wantMslp)) {
@@ -285,7 +287,7 @@ export class SynopticSampler {
       return hit;
     }
 
-    const box = scaleAdaptiveSampleBox(raw);
+    const box = scaleAdaptiveSampleBox(raw, wantMslp);
     const buildId = build.manifest.buildId;
     const cacheKey = `${buildId}:${frame}:${box.key}`;
     const partial = this.cache.get(cacheKey);
@@ -355,7 +357,7 @@ export class SynopticSampler {
       return;
     }
 
-    const box = scaleAdaptiveSampleBox(raw);
+    const box = scaleAdaptiveSampleBox(raw, wantMslp);
     const layerCount = (wantClouds ? (hasLow ? 2 : 1) : 0) + (wantMslp ? 1 : 0), points = box.cols * box.rows;
     const requests = Math.ceil(points / samplePageSize(build, layerCount, 1));
     // Frames per request, with each request carrying an even share of the points.
