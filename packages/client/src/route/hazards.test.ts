@@ -187,6 +187,23 @@ describe('route-hazards (#863)', () => {
     expect(windNowSpans[0]!.hazard).toBe('wind-aloft');
   });
 
+  it('reads showers on the trailing rain interval, like rain (#1999)', () => {
+    const { build, routeFrames } = hourlyBuild('gfs', [12, 13, 14, 15]);
+    const startMs = routeFrames.find(f => f.id === 'f013')!.validMs, speedMps = 20 / 3.6;
+    const route = [{ lat: 46.5, lon: 8.0 }, { lat: 46.5 + 6_670 / DEG_LAT_M, lon: 8.0 }];
+    // 0.6 mm/h stays below the rain hazard, so only the showers rule can raise these spans.
+    const showersIn = (traversal: ReturnType<typeof traverseRouteHazardCells>, frame: string) => collectHazardSpans(traversal,
+      traversal.samples.map(s => s.frame === frame ? sampleValue({ hazard: 'showers', precipMmHr: 0.6 }) : sampleValue()));
+    // Showers in f014 (13, 14] fall during the 13:00-13:20 flight.
+    const now = traverseRouteHazardCells(build, route, { startMs, speedMps, frames: routeFrames });
+    expect(showersIn(now, 'f014').map(s => s.hazard)).toEqual(['showers']);
+    // Showers in f013 (12, 13] end exactly at a 13:00 takeoff: kept as a takeoff span (#1079).
+    expect(showersIn(now, 'f013')).toEqual([{ startM: 0, endM: 0, hazard: 'showers', startFrame: 'f013' }]);
+    // They ended before a 13:05 takeoff.
+    const later = traverseRouteHazardCells(build, route, { startMs: startMs + 5 * 60_000, speedMps, frames: routeFrames });
+    expect(showersIn(later, 'f013')).toEqual([]);
+  });
+
   it('intersects trailing max-gust intervals on models with interval-maximum gusts, keeping gusts ending at takeoff', () => {
     const { build, routeFrames } = hourlyBuild('icon-eu', [12, 13, 14, 15]);
     const startMs = routeFrames.find(f => f.id === 'f013')!.validMs;

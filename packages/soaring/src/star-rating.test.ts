@@ -179,6 +179,41 @@ describe('star rating worked examples', () => {
   });
 });
 
+/** One rule at a time: every other input is calm, so a broken rule cannot hide behind another that reacts to the same weather (#1999). */
+describe('star rating rules alone', () => {
+  const calm = { w: 3.4, h: 2400, cuPot: 400 };
+  it('rates the calm day 5 stars', () => {
+    expect(rate(calm)).toEqual({ status: 'valid', stars: 5, factor: 'climb', flags: 0, checks: 0 });
+  });
+  it('scales CAPE by the model before the storm cap', () => {
+    const half = { ...PARAMETERISED, capeFactor: 0.5 };
+    expect(rate({ ...calm, cape: 800 }, 0, half)).toEqual(rate({ ...calm, cape: 400 }));
+    expect(rate({ ...calm, cape: 800 }, 0, half).stars).toBeGreaterThan(rate({ ...calm, cape: 800 }).stars!);
+  });
+  it('makes light rain a storm under a moist top, and not under a dry one', () => {
+    const ready = { ...calm, cape: 1500, odPot: 100 }, light = 0.2;
+    expect(rate({ ...ready, rhTop: 90 }, light)).toMatchObject({ status: 'hazard', factor: 'storm' });
+    expect(rate({ ...ready, rhTop: 60 }, light)).toMatchObject({ status: 'valid', factor: 'storms' });
+    expect(rate({ ...ready, rhTop: 85 }, light)).toMatchObject({ status: 'hazard', factor: 'storm' });
+    expect(rate({ ...ready, rhTop: 90 }, 0.05)).toMatchObject({ status: 'valid', factor: 'storms' });
+  });
+  it('caps cumulus spreading out under a humid top', () => {
+    const spreading = rate({ ...calm, odPot: 200, rhTop: 88 });
+    expect(spreading).toMatchObject({ status: 'valid', factor: 'spreading-out' });
+    expect(spreading.stars).toBeLessThan(5);
+    // Either alone is no cap: a dry top over deep cumulus, or a humid top over shallow cumulus.
+    expect(rate({ ...calm, odPot: 200 })).toEqual(rate(calm));
+    expect(rate({ ...calm, rhTop: 88 })).toEqual(rate(calm));
+  });
+  it('weights low cloud to weak-thermal hours under cumulus', () => {
+    const weak = { w: 1, h: 2400, cuPot: 400 }, capped = rate({ ...weak, low: 90 });
+    expect(capped).toMatchObject({ status: 'valid', factor: 'low-cloud' });
+    expect(capped.stars).toBeLessThan(rate(weak).stars!);
+    // The same low cloud under strong cumulus climbs leaves the rating alone.
+    expect(rate({ ...calm, low: 90 })).toEqual(rate(calm));
+  });
+});
+
 describe('star rating states', () => {
   it('evaluates wind, rain and storm hazards at night while preserving night and 0★ when calm', () => {
     const night: Case = { w: 0, h: 0, cuPot: -400, daylight: false };
