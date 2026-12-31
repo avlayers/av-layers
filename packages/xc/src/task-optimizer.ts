@@ -46,8 +46,8 @@ const ALTERNATIVE_RANK = 0.85;
 /** and has a turnpoint this share of the best route's length away from the line of the routes before it, or they have one from its line. */
 const ALTERNATIVE_APART = 0.15;
 const MAX_ALTERNATIVES = 2;
-/** The finer open search moves the turnpoints of `REFINE_SEEDS` routes by a share of the route, halved once no move ranks higher. */
-const REFINE_SEEDS = 3, REFINE_FIRST = 0.3, REFINE_LAST = 0.04, REFINE_MOVES = 14, REFINE_EVALS = 1500;
+/** The finer search moves the turnpoints of `REFINE_SEEDS` routes of a type by a share of the route, halved once no move ranks higher. */
+const REFINE_SEEDS = 3, REFINE_FIRST = 0.3, REFINE_LAST = 0.04, REFINE_MOVES = 14, REFINE_EVALS = 2000;
 
 const MAX_OPEN_TURN_DEG = 55, MIN_OPEN_EXTENSION = 1.25;
 const MIN_CLOSED_SEARCH_M = 60_000, CLOSED_REACH_FACTOR = 3.1;
@@ -95,6 +95,8 @@ const START_MIN_TIME_S = 1800, START_MAX_TIME_S = 14_400, EARLY_START_SHARE = 0.
 const DEFAULT_EVALUATIONS = 36_000, FALLBACK_SHARE = 0.65, MIN_RETRY_EVALUATIONS = 1500;
 const MAX_BASE_SHARE = 0.52, MIN_BASE_ANGLE_DEG = 148;
 const MIN_VERTEX_ANGLE_DEG = 22, MAX_VERTEX_ANGLE_DEG = 172;
+/** Whether two turnpoints and the launch make a triangle, and not nearly a line. */
+const isWide = (azDeg: number): boolean => azDeg >= MIN_VERTEX_ANGLE_DEG && azDeg <= MAX_VERTEX_ANGLE_DEG;
 
 function rankRoute(r: SuggestedXcRoute, lastDaylightMs: number, robust: boolean, windHazShare: number, dangerShare: number): number {
   const dangerFactor = r.dangerAirspace ? DANGER_FACTOR - DANGER_PENALTY * dangerShare : 1;
@@ -555,7 +557,7 @@ export function suggestXcRoutes(
       }
       if (v >= maxTriV) continue;
       const d3 = pairDistM[u * V + v]!;
-      if (dAz >= MIN_VERTEX_ANGLE_DEG && dAz <= MAX_VERTEX_ANGLE_DEG) {
+      if (isWide(dAz)) {
         const perimM = du + dv + d3;
         if (perimM <= maxRouteM) {
           const minSh = Math.min(du, dv, d3) / perimM;
@@ -664,40 +666,60 @@ export function suggestXcRoutes(
     starts = closedRank;
   }
 
-  /** Move the turnpoints of the best open routes off the candidate rings while that ranks higher. */
-  const refineOpen = () => {
-    for (let at of choices('open', REFINE_SEEDS - 1)) {
+  /** The flyable turnpoints at and around a place. */
+  const around = (p: { readonly lat: number; readonly lon: number }, stepM: number) => {
+    const found = new Map<string, CandidateVertex>();
+    for (const { lat, lon } of [p, ...PROBE_BEARINGS_DEG.map(b => destinationPoint(p, b, stepM))]) {
+      const v = graph.vertexAt(lat, lon);
+      if (v) found.set(`${v.tp.lat},${v.tp.lon}`, v);
+    }
+    return [...found.values()];
+  };
+  const evaluatorOf = (local: readonly CandidateVertex[]) =>
+    createChainEvaluator(workLattice, polar, { vertices: local, ...linkVertices(local, 'open') }, oCell, originGnd, dayFrames, launch);
+  /** Fly an open route with its middle and end moved to the places around them. */
+  const moveOpen = ({ route, f0 }: FlownRoute, share: number) => {
+    const tps = route.turnpoints, far = tps.at(-1)!, mid = tps.length > 2 ? tps[1]! : destinationPoint(originTp, bearingDeg(originTp, far), distanceM(originTp, far) / 2);
+    const stepM = share * (distanceM(originTp, mid) + distanceM(mid, far));
+    const mids = around(mid, stepM), local = [vertices[0]!, ...mids, ...around(far, stepM)], ev = evaluatorOf(local);
+    for (let v = 1 + mids.length; v < local.length; v++) {
+      consider([0, v], f0, 'open', ev);
+      for (let u = 1; u <= mids.length; u++) if (keepsGoing(local[u]!, local[v]!)) consider([0, u, v], f0, 'open', ev);
+    }
+  };
+  /** Fly a closed route with one turnpoint at a time moved to the places around it. */
+  const moveClosed = ({ route, f0 }: FlownRoute, share: number) => {
+    const turns = route.turnpoints.slice(1, -1), stepM = share * route.distanceKm * 1000 / (turns.length + 1);
+    const near = turns.map(turn => around(turn, stepM)), local = [vertices[0]!], own: number[] = [];
+    for (const places of near) { own.push(local.length); local.push(...places); }
+    if (near.some(places => !places.length)) return;
+    const ev = evaluatorOf(local);
+    near.forEach((places, i) => {
+      for (let k = 1; k < places.length; k++) {
+        const moved = own.with(i, own[i]! + k);
+        if (moved.length !== 2 || isWide(turnDeg(local[moved[0]!]!, local[moved[1]!]!))) consider([0, ...moved, 0], f0, route.mode, ev);
+      }
+    });
+  };
+  /** Move the turnpoints of the best routes of a type off the candidate rings while that ranks higher. */
+  const refine = (mode: XcRouteMode) => {
+    for (let at of choices(mode, REFINE_SEEDS - 1)) {
       for (let share = REFINE_FIRST, moves = 0; share >= REFINE_LAST && moves < REFINE_MOVES; moves++) {
-        const tps = at.route.turnpoints, far = tps.at(-1)!, mid = tps.length > 2 ? tps[1]! : destinationPoint(originTp, bearingDeg(originTp, far), distanceM(originTp, far) / 2);
-        const stepM = share * (distanceM(originTp, mid) + distanceM(mid, far));
-        const around = (p: { readonly lat: number; readonly lon: number }) => {
-          const found = new Map<string, CandidateVertex>();
-          for (const { lat, lon } of [p, ...PROBE_BEARINGS_DEG.map(b => destinationPoint(p, b, stepM))]) {
-            const v = graph.vertexAt(lat, lon);
-            if (v) found.set(`${v.tp.lat},${v.tp.lon}`, v);
-          }
-          return [...found.values()];
-        };
-        const mids = around(mid), local = [vertices[0]!, ...mids, ...around(far)], from = pool.length;
-        const ev = createChainEvaluator(workLattice, polar, { vertices: local, ...linkVertices(local, 'open') }, oCell, originGnd, dayFrames, launch);
-        for (let v = 1 + mids.length; v < local.length; v++) {
-          consider([0, v], at.f0, 'open', ev);
-          for (let u = 1; u <= mids.length; u++) if (keepsGoing(local[u]!, local[v]!)) consider([0, u, v], at.f0, 'open', ev);
-        }
-        const was = at;
+        const from = pool.length, was = at;
+        (mode === 'open' ? moveOpen : moveClosed)(at, share);
         for (const flown of pool.slice(from)) if (flown.rank > at.rank) at = flown;
         if (at === was) share /= 2;
       }
     }
   };
-  // The routes near the best take what the search for the best leaves of the budget, less a share for `refineOpen`.
+  // The routes near the best take what the search for the best leaves of the budget, less a share for moving turnpoints.
   if (best.size) {
-    evalCap = Math.max(evals, maxEvals - (best.has('open') ? REFINE_EVALS : 0));
+    evalCap = Math.max(evals, maxEvals - REFINE_EVALS);
     evalOpenPairs(starts, ALTERNATIVE_RANK);
     evalTriCands(starts, ALTERNATIVE_RANK);
     evalCap = maxEvals;
   }
-  if (best.has('open')) refineOpen();
+  for (const mode of best.keys()) refine(mode);
 
   const byRank = (list: Iterable<FlownRoute>) => [...list].sort((a, b) => b.rank - a.rank).map(entry => entry.route);
   const routes = byRank(best.values());

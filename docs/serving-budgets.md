@@ -31,7 +31,12 @@ The [replay](research/worker-memory.md) measured a small working set.
   cache answers. Catalog, manifests and ridge tiles have none. The Worker settings hold the
   numbers.
 - **Route estimates:** an isolate builds `MAX_ESTIMATES` at a time and answers more with 503.
-  Their lattices hold at most half of the storage read pool, and a solve gives its memory back
+  [`searchRadiusM`](../packages/xc/src/lattice.ts) sizes the forecast around the launch: 450 km for
+  GFS, at most 3,395 cells up to 70° latitude, and 250 km for the other models, up to 14,235 in the
+  north of ICON-EU. The airspace of a GFS window is 12–36 tiles up to 50° latitude and 0.2–5 MB
+  decoded, most in the Alps, and up to 108 small tiles farther north. It comes from the storage
+  read pool too.
+  Their lattices hold at most half of that pool, and a solve gives its memory back
   before the next request runs. This keeps memory for other reads. `ESTIMATE_RATE_LIMITER`
   counts the new estimates of one Cloudflare location together and answers 429 past its limit.
   Cached estimates and every other route still answer. `MAX_SOLVE_STEPS` ends a long solve,

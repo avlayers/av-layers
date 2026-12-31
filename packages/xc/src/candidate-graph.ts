@@ -2,7 +2,7 @@
 import { bearingDeg, destinationPoint, distanceM, lonNear } from '@av/contracts/geometry';
 import { MAX_SUGGESTED_ROUTE_M, type XcQueryMode, type XcTurnpoint } from '@av/contracts/xc-route';
 import { isHardHazard, type SolvedXcFields } from './grid-solver.ts';
-import { locateLatticePoint, wrapDx, type LatticeLocation, type XcLattice } from './lattice.ts';
+import { locateLatticePoint, WIDE_CELL_M, wrapDx, type LatticeLocation, type XcLattice } from './lattice.ts';
 import { DANGER_FACTOR, MIN_CRUISE_CLIMB_MPS, PROBE_BEARINGS_DEG } from './flight.ts';
 import { wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
 
@@ -56,6 +56,10 @@ const MIN_REACH_M = 24_000, MIN_TRI_SCALE_M = 28_000;
 const RING_EDGES = [0.14, 0.23, 0.32, 0.41, 0.50, 0.59, 0.68, 0.78, 0.89, 1.0] as const;
 /** Rings past the farthest turnpoint of a closed route, for open routes only. */
 const OPEN_RING_EDGES = [1.25, 1.5, 1.75, 2.05] as const;
+/** Rings from there to the reach, on a day that goes much farther. */
+const FAR_RINGS = 2, MIN_FAR_SPAN = 0.2;
+/** The outer ring for triangles in a wide window, as hours at trim speed. Its open reach would push the rings too far apart. */
+const TRI_TURN_HOURS = 3;
 const SECTORS = 12, INNER_RING_SHARE = 0.04;
 const COARSE_GRID_M = 12_000, CHECK_NEIGHBOR_CELLS = 0.15, MIN_PROBE_TURN_M = 4000;
 const MAX_RING_PICKS = 96, MAX_COARSE_PICKS = 76, MAX_AXIS_PICKS = 124, MAX_OPEN_PICKS = 188;
@@ -91,9 +95,10 @@ export function buildCandidateGraph(
     }
   }
   // Triangles turn at most half the reach away. Out and return can go on to the open rings where terrain, not time, ends the reach.
-  const maxReachM = Math.max(MIN_REACH_M, Math.min(openCap, peakM * REACH_FACTOR)), triMaxM = Math.min(Math.max(MIN_REACH_M, maxReachM / 2), domRad * TRI_DOMAIN_FACTOR);
+  const maxReachM = Math.max(MIN_REACH_M, Math.min(openCap, peakM * REACH_FACTOR)), triMaxM = Math.min(Math.max(MIN_REACH_M, maxReachM / 2), domRad * TRI_DOMAIN_FACTOR, Math.max(dxM, dyM) >= WIDE_CELL_M ? TRI_TURN_HOURS * polar.trimSpeedKmh * 1000 : Infinity);
   const triScaleM = Math.max(MIN_TRI_SCALE_M, triMaxM), nRings = RING_EDGES.length;
-  const wantOpen = mode === 'auto' || mode === 'open', edges = [...RING_EDGES, ...OPEN_RING_EDGES];
+  const wantOpen = mode === 'auto' || mode === 'open', edges: number[] = [...RING_EDGES, ...OPEN_RING_EDGES], farSpan = maxReachM / triScaleM - 2;
+  if (farSpan > MIN_FAR_SPAN) for (let i = 1; i <= FAR_RINGS; i++) edges.push(OPEN_RING_EDGES.at(-1)! + farSpan * i / FAR_RINGS);
   const buckets: (CandidateVertex | undefined)[] = new Array(edges.length * SECTORS), eFld = new Float32Array(cells);
   const makeTp = (cell: number): XcTurnpoint => ({ lat: round5(lats[cell]!), lon: round5(lonNear(lons[cell]!, 0)), groundM: Math.round(gM[cell]!) });
   const cellEnergy = (cell: number, airMax: number): number => {

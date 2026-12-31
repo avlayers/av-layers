@@ -17,7 +17,7 @@ import { solarPosition } from '@av/solar';
 import pLimit from 'p-limit';
 import {
   AIRSPACE_TILE_ZOOM, airspaceTileKeys, airspaceTilesAround, buildMapDataXcLattice, xcHazardInputs, createXcAirspaceIndex, decodeAirspaceMvtTile,
-  resolveXcPolar, runBounded, selectSolarDateFrames, selectSolarDayFrames, suggestXcRoutes,
+  resolveXcPolar, runBounded, searchRadiusM, selectSolarDateFrames, selectSolarDayFrames, suggestXcRoutes,
   type ChunkSpan, type DecodedAirspaceTile, type MapDataChunkProvider, type XcAirspaceIndex, type XcFrameMeta
 } from '@av/xc';
 import { cached, canonicalRequest, finish, mapCacheRepresentation, taggedJson } from './http';
@@ -28,12 +28,11 @@ import { PrunedRouteWeather, routeWeather } from './xc-weather';
 import { estimateSeries } from './xc-series';
 import { windFrame, windSpanRanges, windSpans } from './wind-data';
 
-const WINDOW_RADIUS_M = 250_000;
-const FRAME_CONCURRENCY = 2, FIELD_CONCURRENCY = 2, BATCH_CONCURRENCY = 2;
+const FRAME_CONCURRENCY = 2, FIELD_CONCURRENCY = 2, BATCH_CONCURRENCY = 2, AIRSPACE_CONCURRENCY = 4;
 const MAX_BATCH_GAP_BYTES = 512 * 1024;
 /** Estimates one isolate builds at a time. A solve computes without yielding, so more would only hold memory. */
 const MAX_ESTIMATES = 4;
-/** Solver checkpoints. The clock stands still while a Worker computes, so this ends a long solve. Measured solves take up to 31,900. */
+/** Solver checkpoints. The clock stands still while a Worker computes, so this ends a long solve. The longest measured solve takes 36,900. */
 const MAX_SOLVE_STEPS = 40_000;
 const BARE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const STRICT_ISO_TIME_RE = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(Z|([+-])(\d{2}):(\d{2}))$/;
@@ -46,7 +45,7 @@ const airTileCache = new ByteCache<string, DecodedAirspaceTile>(128, ISOLATE_CAC
 const airKeyCache = new Map<string, string>();
 
 type AirspaceLoadResult =
-  | { readonly status: 'complete'; readonly index?: XcAirspaceIndex }
+  | { readonly status: 'complete'; readonly index?: XcAirspaceIndex; readonly bytes: number }
   | { readonly status: 'unavailable' };
 
 function normalizeAirspaceUrl(raw?: string): string | undefined {
@@ -71,6 +70,13 @@ async function airspaceRepresentation(url?: string): Promise<string> {
   return h;
 }
 
+/** Memory of a decoded tile, about 15 % low. */
+function tileBytes(tile: DecodedAirspaceTile): number {
+  let bytes = 128 + tile.polys.length * 320 + tile.offsets.byteLength + tile.indices.byteLength;
+  for (const poly of tile.polys) for (const ring of poly.rings) bytes += 168 + ring.pts.byteLength + (ring.boxes.length > 4 ? 200 + ring.boxes.byteLength : 0);
+  return bytes;
+}
+
 async function loadWindowAirspace(base: string, tilesInWindow: ReturnType<typeof airspaceTilesAround>, signal: AbortSignal, limitIO: NonNullable<WaitContext['limitIO']>, controlled?: RouteEstimateResponse['controlled']): Promise<AirspaceLoadResult> {
   const read = (path: string, limit: number, sig: AbortSignal) => limitIO(async () => {
     sig.throwIfAborted();
@@ -92,29 +98,28 @@ async function loadWindowAirspace(base: string, tilesInWindow: ReturnType<typeof
     }
     const wanted = tilesInWindow.filter(t => present.has(t.key));
     const tiles = new Map<number, DecodedAirspaceTile>();
-    await runBounded(wanted, 2, signal, async (t, sig) => {
+    await runBounded(wanted, AIRSPACE_CONCURRENCY, signal, async (t, sig) => {
       const key = `${base}:${t.key}`;
       let tile = airTileCache.get(key);
       if (!tile) {
         tile = decodeAirspaceMvtTile(await read(`${AIRSPACE_TILE_ZOOM}/${t.x}/${t.y}.pbf`, 512 * 1024, sig));
-        let bytes = 128 + tile.polys.length * 320 + tile.offsets.byteLength + tile.indices.byteLength;
-        for (const poly of tile.polys) for (const ring of poly.rings) bytes += 168 + ring.pts.byteLength + (ring.boxes.length > 4 ? 200 + ring.boxes.byteLength : 0);
-        airTileCache.set(key, tile, bytes, Date.now() + AIRSPACE_TTL_MS);
+        airTileCache.set(key, tile, tileBytes(tile), Date.now() + AIRSPACE_TTL_MS);
       }
       tiles.set(t.key, tile);
     });
-    return { status: 'complete', index: tiles.size ? createXcAirspaceIndex(tiles, controlled) : undefined };
+    return { status: 'complete', index: tiles.size ? createXcAirspaceIndex(tiles, controlled) : undefined, bytes: [...tiles.values()].reduce((sum, tile) => sum + tileBytes(tile), 0) };
   } catch {
     signal.throwIfAborted();
     return { status: 'unavailable' };
   }
 }
 
-interface EstimatePlace { until: number; releaseLattice?: () => void; releaseSolve?: () => void }
+interface EstimatePlace { until: number; releaseLattice?: () => void; releaseAirspace?: () => void; releaseSolve?: () => void }
 const estimates = new Set<EstimatePlace>();
 function leaveEstimate(place: EstimatePlace): void {
   estimates.delete(place);
   place.releaseSolve?.();
+  place.releaseAirspace?.();
   place.releaseLattice?.();
 }
 /** A place among `MAX_ESTIMATES`. It lapses with its memory if the platform ends the request before it leaves. */
@@ -354,6 +359,7 @@ export async function serveRouteEstimate(
     try {
       const held = place = enterEstimate();
       if (total) await chargeEstimate(total, execSignal);
+      const radiusM = searchRadiusM(native.grid);
       let coverage: Promise<AirspaceLoadResult> | undefined;
       const build = (compact: boolean) => buildMapDataXcLattice({
         model: m.model,
@@ -367,12 +373,13 @@ export async function serveRouteEstimate(
         ...xcHazardInputs(m.descriptors),
         frameConcurrency: FRAME_CONCURRENCY,
         fieldConcurrency: FIELD_CONCURRENCY,
-        window: { lat, lon, radiusM: WINDOW_RADIUS_M },
+        window: { lat, lon, radiusM },
         onWindow(grid) {
           if (!normalizedAirspaceUrl || coverage) return;
-          const tiles = airspaceTilesAround(lat, lon, WINDOW_RADIUS_M, grid);
+          const tiles = airspaceTilesAround(lat, lon, radiusM, grid);
           coverage = loadWindowAirspace(normalizedAirspaceUrl, tiles, execSignal, limitIO, controlled).then(result => {
             if (result.status !== 'complete') fail(503, 'airspace-unavailable', 'Airspace unavailable');
+            if (result.bytes) held.releaseAirspace = reserveAllocation(result.bytes);
             return result;
           }).finally(() => { if (metrics) metrics.airspaceMs = performance.now() - miss; });
         },
@@ -423,7 +430,7 @@ export async function serveRouteEstimate(
       reqScope.abort();
       if (place) leaveEstimate(place);
     }
-  }, mapCacheRepresentation(mapData, `route-estimate-v18-${airspaceRep}`), undefined, MAX_XC_RESPONSE_BYTES);
+  }, mapCacheRepresentation(mapData, `route-estimate-v19-${airspaceRep}`), undefined, MAX_XC_RESPONSE_BYTES);
   if (metrics) metrics.estimateLookupMs ??= performance.now() - started;
   if (!name || baseRes.status !== 200 || !baseRes.body) return baseRes;
   const rawBytes = await readBoundedStream(baseRes.body, MAX_XC_RESPONSE_BYTES, undefined, { signal: req.signal });
