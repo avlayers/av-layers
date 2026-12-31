@@ -37,8 +37,9 @@ act('words'); // the command of data-act="words"; draws in the next frame
 
 1. Add the field and its first value in [state.ts](src/state.ts): to `MapState` if it is
    about the map, else to `State`.
-2. Add its reader in [store/settings.ts](src/store/settings.ts), for a switch its name in
-   `flags`. Without one it is forgotten on reload.
+2. Add its reader in [store/settings.ts](src/store/settings.ts), for a switch of
+   the map its name in `flags`, for any other one `flag` in `pilotReader` or `lookReader`.
+   Without a reader it is forgotten on reload.
 3. List its command in [commands.ts](src/commands.ts), and `define` it beside the view
    that has the switch.
 
