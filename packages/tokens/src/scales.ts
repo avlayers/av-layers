@@ -1,7 +1,7 @@
 /** Colour scales of the map layers: thresholds in SI units, and one colour for each step at or above them. */
 import { CLIMB_THRESHOLDS, METRES_PER_FOOT as FOOT, METRES_PER_MILE as MILE } from '@av/contracts/units';
 import { between, fade } from './color.ts';
-import { light } from './theme.ts';
+import { CLIMB, paint } from './palette.ts';
 
 export interface Scale {
   /** Lower limit of each step, ascending. Lower values have no colour. */
@@ -16,8 +16,6 @@ export interface Scale {
 export const colorAt = ({ colors, opacities }: Scale, step: number): string =>
   opacities ? fade(colors[step]!, opacities[step]!) : colors[step]!;
 
-/** The climb rates of the windgram, as pilots know them from v1. */
-const CLIMB = ([1, 2, 3, 4, 5, 6] as const).map(step => light[`lift-${step}`]);
 /** Pale for little, dark red for much. The luminance decreases with every step, so the scale does not depend on colour vision. */
 const WARM = ['#ffda80', '#fbae5c', '#f07a56', '#d64654', '#8a1644'] as const;
 /** The same way in more steps, for heights above the sea, which differ more between flat land and high mountains. */
@@ -110,7 +108,7 @@ export const scales = {
 } as const satisfies Record<string, Scale>;
 
 /** Colours over the limit: of a care, and of a no. */
-export const overLimit = { care: light.care, no: '#c5463b' } as const;
+export const overLimit = { care: paint.care, no: '#c5463b' } as const;
 
 /** Number of the step a value has reached, from 1. 0 below the scale. */
 export function stepOf({ steps }: Scale, value: number): number {

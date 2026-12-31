@@ -288,12 +288,12 @@ describe('route reading', () => {
     const length = 99_500, groundAt = Array.from({ length: 200 }, (_, i) => i * 500);
     const line = { groundAt, ground: groundAt.map(at => at === length ? 1900 : 950), cumulative: [0, length], turnpointGround: [950, 1900] };
     const samples = [sample(0), sample(length)], values = samples.map(() => value({ liftMslM: 1500 }));
-    const approach = { atM: length - 145, m: 1160 };
-    const ridge = { ...line, approach };
+    const approach = { fromM: length - 145, toM: length - 70, m: 1160 };
+    const ridge = { ...line, approach: [approach] };
     const heights = clearedGround(ridge, [0, length]);
     expect(heights).toEqual([950, 1160]);
-    expect(clearedGround({ ...line, approach: { ...approach, m: NaN } }, [0, length])[1]).toBeNaN();
-    expect(crux(ridge, samples, values)).toMatchObject({ atM: approach.atM, clearanceM: 340 });
+    expect(clearedGround({ ...line, approach: [{ ...approach, m: NaN }] }, [0, length])[1]).toBeNaN();
+    expect(crux(ridge, samples, values)).toMatchObject({ atM: approach.fromM, clearanceM: 340 });
     expect(verdict(samples, values, heights, [], length, 10, ridge)).toEqual({ kind: 'low', clearanceM: 340 });
     expect(crux(line, samples, values)?.clearanceM).toBe(550);
   });
@@ -304,14 +304,28 @@ describe('route reading', () => {
     const baseLine: GroundLine = {
       groundAt: [0, 3000, 6000, 10_000],
       ground: [500, 500, 500, 500],
-      approach: { atM: 4500, m: 2400 },
+      approach: [{ fromM: 4500, toM: 4500, m: 2400 }],
       cumulative: [0, 1500, 10_000],
       turnpointGround: [500, 500, 500]
     };
-    // approach.atM (4500) < samples[samples.length - 2].atM (6000): interpolates [3000, 6000] to 2600 m (clearance 200 m), not clamped 3200 m (800 m).
+    // The approach (4500) < samples[samples.length - 2].atM (6000): interpolates [3000, 6000] to 2600 m (clearance 200 m), not clamped 3200 m (800 m).
     expect(crux(baseLine, samples, values)).toEqual({ atM: 4500, groundM: 2400, clearanceM: 200, drawn: true });
     // After approach advances the cursor to sample[2] (6000), turnpoint at 1500 m still interpolates [0, 3000] to 1700 m (clearance 100 m).
     expect(crux({ ...baseLine, turnpointGround: [500, 1600, 500] }, samples, values)).toEqual({ atM: 1500, groundM: 1600, clearanceM: 100, drawn: true });
+  });
+
+  it('makes every sample clear each ridge its span reaches before the landing', () => {
+    // The last two spans meet at 9900: the high ridge straddles it, the lower one lies in the last span alone.
+    const line: GroundLine = {
+      groundAt: [0, 5000, 10_000], ground: [500, 500, 500], cumulative: [0, 10_000], turnpointGround: [500, 500],
+      approach: [{ fromM: 9870, toM: 9920, m: 1900 }, { fromM: 9920, toM: 9960, m: NaN }]
+    };
+    expect(clearedGround(line, [0, 9800, 10_000])).toEqual([500, 1900, NaN]);
+    const lower = { ...line, approach: [{ fromM: 9000, toM: 9080, m: 1900 }, { fromM: 9920, toM: 9960, m: 1400 }] };
+    expect(clearedGround(lower, [0, 9800, 10_000])).toEqual([500, 1900, 1400]);
+    // A ceiling sloping down to the landing is tightest at the far end of the ridge.
+    const samples = [sample(0), sample(10_000)], values = [3000, 2000].map(liftMslM => value({ liftMslM }));
+    expect(crux({ ...line, approach: line.approach!.slice(0, 1) }, samples, values)).toMatchObject({ atM: 9920, groundM: 1900 });
   });
 
   it('clears the final approach while exempting the landing point', () => {

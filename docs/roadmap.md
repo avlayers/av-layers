@@ -31,8 +31,7 @@ tracks bare-domain links.
   [flight-track calibration](https://github.com/avlayers/av-layers/issues/1149)
   and [offline tiles](https://github.com/avlayers/av-layers/issues/1008).
 - **Crossing a ridge.** [Test finer terrain](https://github.com/avlayers/av-layers/issues/1513)
-  within the offline budget after correcting
-  [which pixels count along a route](https://github.com/avlayers/av-layers/issues/1512)
+  within the offline budget
   ([measurements](research/route-terrain.md#ridge-crossings)).
   Repeat the [3D display check](research/route-terrain.md#3d-display-check) when changing DEM sources.
 - **Revisiting a forecast.** Bring [yesterday's runs](https://github.com/avlayers/av-layers/issues/1043)

@@ -847,8 +847,8 @@ describe('App', () => {
     try {
       const w = world(), commands = { ...w.commands, pointAction: vi.fn(), collapsePoint: vi.fn(), closePoint: vi.fn(), pointElsewhere: () => null };
       w.store.writer.point({ open: true });
-      render(<App store={w.store} commands={commands as unknown as PreviewCommands} />, host);
-      await new Promise(resolve => setTimeout(resolve, 40));
+      act(() => render(<App store={w.store} commands={commands as unknown as PreviewCommands} />, host));
+      await vi.dynamicImportSettled();
       const place = host.querySelector<HTMLElement>('.sh-place')!;
       const grip = host.querySelector<HTMLButtonElement>('.sh-grip')!;
       place.setPointerCapture = () => {};
