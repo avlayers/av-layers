@@ -38,6 +38,12 @@ it('has a different shape for every verdict, checked in full or not', () => {
   expect(marks.every(isClosed)).toBe(true);
   expect(new Set(marks).size).toBe(6);
 });
+it('draws no-go as a bar, so that it does not look like the X of Close', () => {
+  for (const soft of [false, true])
+    expect(markSvg('no', 'md', { soft }).match(/class="mark-sign" d="([^"]+)"/)?.[1]).toMatch(
+      /^M[\d.]+ [\d.]+h[\d.]+$/
+    );
+});
 it('centres icons and marks at their point', () => {
   expect(iconAt(paneIcons.flag, 50, 40, 'sm')).toContain('x="41" y="31"');
   expect(markAt('ok', 50, 40, 'md')).toContain('x="38" y="28"');
