@@ -3,7 +3,7 @@ import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPO
 import * as sampler from '@av/records/sampler';
 import type { GridField, PackedGridField } from '@av/records/sampler';
 import { nativeSparseMask, sparseActiveIndices } from './whole-domain/coverage.js';
-import { summarizeFields } from './summary.js';
+import { liftLayersWithoutData, summarizeFields, type LayerSummary } from './summary.js';
 
 describe('per-frame scientific summaries', () => {
   it('counts output statuses and support and summarizes valid values only', () => {
@@ -54,7 +54,7 @@ describe('packed field summaries', () => {
 
   it('follows each partial list in order, even when reordering changes the sum', () => {
     const fields = { 'cape-jkg': pack() };
-    const read = (...indices: number[]) => summarizeFields(fields, mask, Uint32Array.from(indices))['cape-jkg'];
+    const read = (...indices: number[]) => summarizeFields(fields, mask, Uint32Array.from(indices))['cape-jkg']!;
     expect(read(4, 1, 3).mean).toBe(1 / 3);
     expect(read(1, 3, 4).mean).toBe(0);
     expect(read(5, 6)).toMatchObject({ noLift: 1, unavailable: 1, noValidOutput: true, min: null, max: null, mean: null });
@@ -68,5 +68,24 @@ describe('packed field summaries', () => {
     const bad = { ...field, values: field.values.slice().fill(Infinity) };
     expect(() => summarizeFields({ 'sfc-temp-c': field, 'cape-jkg': bad }, mask, undefined, ['sfc-temp-c', 'cape-jkg']))
       .toThrow('Non-finite valid sample in cape-jkg');
+  });
+});
+
+describe('lift layers without data', () => {
+  const summary = (counts: Partial<LayerSummary>): LayerSummary => ({ valid: 0, noLift: 0, unavailable: 0, outside: 0, parcelCrossing: 0, profileTop: 0, pblClosure: 0,
+    invalidValues: 0, noValidOutput: counts.valid === undefined || counts.valid === 0, min: null, max: null, mean: null, ...counts });
+  const lift = (counts: Partial<LayerSummary>) => ({ 'usable-lift-msl': summary(counts), 'usable-lift-agl': summary(counts) });
+
+  it('names a lift layer with unavailable cells and no valid cell in any frame', () => {
+    expect(liftLayersWithoutData([lift({ noLift: 30, unavailable: 10 }), lift({ unavailable: 40 })])).toEqual(['usable-lift-msl', 'usable-lift-agl']);
+    expect(liftLayersWithoutData([{ ...lift({ unavailable: 40 }), 'usable-lift-agl': summary({ valid: 1, unavailable: 39 }) }])).toEqual(['usable-lift-msl']);
+  });
+
+  it('passes one blank hour, a night, a lift-free day, other blank layers and models without lift', () => {
+    expect(liftLayersWithoutData([lift({ unavailable: 40 }), lift({ valid: 1, unavailable: 39 })])).toEqual([]);
+    expect(liftLayersWithoutData([lift({ noLift: 40 }), lift({ noLift: 40 })])).toEqual([]);
+    expect(liftLayersWithoutData([lift({}), { 'precip-rate': summary({ unavailable: 40 }) }])).toEqual([]);
+    expect(liftLayersWithoutData([{ 'precip-rate': summary({ unavailable: 40 }) }])).toEqual([]);
+    expect(liftLayersWithoutData([])).toEqual([]);
   });
 });

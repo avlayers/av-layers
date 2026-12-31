@@ -3,14 +3,18 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type CoverageMask, type ManifestV5, type ProductDefinition, MAX_FORECAST_SHARDS } from '@av/contracts';
+import { HOUR_MS } from '@av/contracts/time';
+import type { IsobaricFrame } from '@av/forecast/inputs';
+import { testAuthority } from '~tests/batch-fixtures.js';
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import { syntheticProvider } from '../../../scripts/fixtures/normalized-provider.js';
 import { buildForecast } from './build.js';
 import { BUILD_BUDGETS } from './capacity.js';
 import { buildShard, createBuildPlan, finalizeBuild, type BuildPlan } from './parallel.js';
+import { publish, readPointer } from './publication.js';
 import { assertValidatedBuild, validateBuild } from './validate.js';
 import { localPath } from './local-file.js';
-import { CYCLE, copyFixture, fixtureProvider, mask, product, readManifest } from '../parallel-fixtures.js';
+import { CYCLE, copyFixture, fixtureProvider, mask, product, publicationStore, readManifest } from '../parallel-fixtures.js';
 import { useTempDirs } from '~tests/temp-dirs.js';
 
 const temp = useTempDirs();
@@ -296,4 +300,47 @@ describe('forecast hour-group builds', () => {
     expect(await readdir(out)).toEqual([]);
   });
 
+});
+
+describe('runs with empty layers', () => {
+  // Every longitude at 45° N: each hour has dark and lit cells. Hour 56 meets the published model's horizon.
+  const grid = { ...product.grid, lat0: 46 };
+  const configured: ProductDefinition = { ...product, modelId: 'gfs', bounds: [-180, 44, 180, 46], grid, frameHours: [2, 56] };
+  const partlyDark: CoverageMask = { ...mask, grid, bounds: configured.bounds };
+  const hour = Math.floor(Date.now() / HOUR_MS) * HOUR_MS, store = publicationStore(), authority = testAuthority();
+  const maskHeatFlux = (hours: readonly number[]) => (frame: IsobaricFrame, hour: number) => {
+    if (!hours.includes(hour)) return;
+    frame.missing.sensibleHeatFlux.fill(1);
+    frame.missing.latentHeatFlux.fill(1);
+  };
+
+  async function publishRun(cycleOffsetHours: number, edit?: (frame: IsobaricFrame, hour: number) => void) {
+    const out = await temp.dir('av-parallel-blank-'), cycle = new Date(hour + cycleOffsetHours * HOUR_MS).toISOString();
+    const provider = syntheticProvider(grid, { id: configured.source.configurationId, intervalHours: configured.intervalHours, edit });
+    const inputs = { cycle, product: configured, mask: partlyDark, provider };
+    const runPlan = await createBuildPlan({ ...inputs, out, store, shards: 2, wholeDomain: await syntheticWholeDomain(out, configured), numericWind: true });
+    await Promise.all(runPlan.groups.map((_, shard) => buildShard({ ...inputs, plan: runPlan, shard, out, store })));
+    const receipts = await Promise.all(runPlan.groups.map(async (_, shard) => JSON.parse(await readFile(join(out, 'shards', String(shard), 'receipt.json'), 'utf8'))));
+    const lift = receipts.flatMap(receipt => Object.values(receipt.metrics.frames as Record<string, Record<string, { valid: number; noLift: number; unavailable: number }>>).map(frame => frame['usable-lift-msl']));
+    const finalized = finalizeBuild({ ...inputs, plan: runPlan, out, store, onValidated: result => publish(store, out, result.manifest, { authority, validated: result, publishNumericWind: true }) });
+    return { lift, finalized, buildId: runPlan.buildId };
+  }
+  const live = async () => (await readPointer(store, 'gfs')).pointer?.latestBuildId;
+
+  it('keeps the live build when heat flux is missing in every hour, and publishes a run with one blank hour', async () => {
+    const healthy = await publishRun(-2);
+    await healthy.finalized;
+    expect(healthy.lift.every(summary => summary.valid > 0 && summary.noLift > 0)).toBe(true);
+    expect(await live()).toBe(healthy.buildId);
+
+    const blank = await publishRun(-1, maskHeatFlux(configured.frameHours));
+    await expect(blank.finalized).rejects.toThrow('Forecast run has no valid usable-lift-msl, usable-lift-agl cell in any map hour');
+    expect(blank.lift.every(summary => summary.valid === 0 && summary.noLift > 0 && summary.unavailable > 0)).toBe(true);
+    expect(await live()).toBe(healthy.buildId);
+
+    const oneBlankHour = await publishRun(0, maskHeatFlux([2]));
+    await oneBlankHour.finalized;
+    expect(oneBlankHour.lift.map(summary => summary.valid > 0)).toEqual([false, true]);
+    expect(await live()).toBe(oneBlankHour.buildId);
+  }, 120_000);
 });
