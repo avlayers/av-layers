@@ -51,6 +51,11 @@ function selectedDay(day: number): boolean {
   const selected = document.querySelector(`[data-key-act="day:${day}"][aria-selected="true"]`);
   return !!selected || (!!hour && Math.floor(Number(hour) / 24) === day);
 }
+/** Presses a key where the focus is. Returns whether the app took it: the app starts to listen once it is idle, and a press before that is lost. */
+const pressed = (key: string): boolean =>
+  !(document.activeElement ?? document.body).dispatchEvent(
+    new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+  );
 /** Marks and labels on screen that are still loading. */
 const BUSY = '.mark[data-verdict=wait], [aria-label*="Loading"]';
 function ready({ target, busy }: { target: string; busy: string }): boolean {
@@ -181,6 +186,14 @@ async function look(browser: Browser, { address, name, today }: Visit, screen: k
       );
     }
   };
+  /** Presses until the app takes one, so the key counts once. */
+  const press = async (key: string): Promise<void> => {
+    try {
+      await page.waitForFunction(pressed, key, { timeout: TIMEOUT_MS, polling: 100 });
+    } catch (cause) {
+      throw new Error(`${name}, ${screen}: the app does not take ${key}`, { cause });
+    }
+  };
   await page.goto(address);
   await page.waitForSelector('[data-shell="ready"]', { timeout: TIMEOUT_MS });
   await settle(0);
@@ -198,7 +211,7 @@ async function look(browser: Browser, { address, name, today }: Visit, screen: k
   }
   for (let day = 0; day < DAYS; day++) {
     if (day) {
-      await page.keyboard.press('PageDown');
+      await press('PageDown');
       await settle(day);
     }
     const [marks, isOver] = [await marksOn(page), await isMapOver(page)];
@@ -211,7 +224,7 @@ async function look(browser: Browser, { address, name, today }: Visit, screen: k
       isEmpty || (!isTooEarly(status) && !blank.every(label => label.startsWith(NOT_SERVED)))
     );
   }
-  for (let day = 1; day < DAYS; day++) await page.keyboard.press('PageUp');
+  for (let day = 1; day < DAYS; day++) await press('PageUp');
   await settle(0);
   const pin = page.locator(LAUNCH).first();
   if (await pin.count()) {
