@@ -54,8 +54,7 @@ caller's share of the day is spent, further calls are refused.
 The [$20 monthly budget](../../docs/decisions/0010-mcp-server.md) assumes $2 per
 million units and reserves $4 for the ledger and for requests outside tool calls.
 That allows 7 million units in production and 1 million in staging.
-`AV_MCP_MONTHLY_UNITS`, `AV_MCP_DAILY_UNITS` and `AV_MCP_IP_SHARE` set the limits,
-lower in production for now.
+`AV_MCP_MONTHLY_UNITS`, `AV_MCP_DAILY_UNITS` and `AV_MCP_IP_SHARE` set the limits.
 
 Hosted assistants share their platform's address, and with it one share of the day.
 Handshakes, listings and refused calls cost no units but still incur Worker
