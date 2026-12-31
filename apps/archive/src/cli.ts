@@ -6,7 +6,6 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { activationConfirmationSchema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, parseBoundedJson, type ActivationConfirmation, type ModelId } from '@av/contracts';
 import { MODEL_IDS, type Environment } from '@av/contracts/models';
-import { compactPointGenerations, decodeCompactedPartZst, resolveLatestCompactionCatalog } from './compact.js';
 import { readArchivedRosterCoordinates, runArchiveCycle, type RunArchiveCycleSummary } from './cycle.js';
 import { decodeLayerState, decodePointsZst, extractBuildPoints, parseArchiveGenerationManifest, forEachGenerationPointsPart, type PointSampleRow } from './extract.js';
 import { archiveBuildGrid, restoreGridSample } from './grids.js';
@@ -248,11 +247,8 @@ const ARCHIVE_OPTIONS = {
   'extract-points': { type: 'string' },
   'extract-profiles': { type: 'string' },
   'archive-grids': { type: 'string' },
-  'compact-date': { type: 'string' },
-  'auto-compact-yesterday': { type: 'string' },
   'max-duration-seconds': { type: 'string' },
   'summary-path': { type: 'string' },
-  part: { type: 'string' },
   epoch: { type: 'string' },
   'as-of': { type: 'string' },
   'public-domain-only': { type: 'string' },
@@ -300,7 +296,6 @@ const ARCHIVE_COMMANDS = {
   'restore-grid': { required: ['archive', 'env', 'model', 'build', 'lat', 'lon'] },
   'extract-profiles': { required: ['archive', 'live', 'roster', 'env', 'model', 'build'], optional: ['read-mode'] },
   'benchmark-profiles': { required: ['live', 'roster', 'env', 'model', 'build'] },
-  compact: { required: ['archive', 'input', 'env', 'model'] },
   'run-cycle': {
     required: ['live', 'archive', 'env'],
     optional: [
@@ -310,8 +305,6 @@ const ARCHIVE_COMMANDS = {
       'extract-points',
       'extract-profiles',
       'archive-grids',
-      'compact-date',
-      'auto-compact-yesterday',
       'max-duration-seconds',
       'summary-path'
     ]
@@ -319,7 +312,6 @@ const ARCHIVE_COMMANDS = {
   'eligibility-matrix': { required: [], optional: ['models'] },
   'generate-splits': { required: ['input'] },
   'inspect-profiles': { required: ['archive'], optional: ['manifest', 'profiles'] },
-  'inspect-compacted': { required: ['archive', 'part'] },
   inspect: { required: ['archive', 'points'] }
 } as const satisfies Record<string, CommandSpec>;
 
@@ -527,17 +519,17 @@ function formatArchiveStepSummary(summary: RunArchiveCycleSummary): string {
     `- Recoverable: ${summary.recoverableBuilds} (expiring soon: ${summary.expiringSoonBuilds})`,
     `- Deferred: ${summary.deferredBuilds}`,
     `- Permanently lost: ${summary.permanentlyLostBuilds} (newly lost: ${summary.newlyPermanentlyLostBuilds})`,
-    `- Extracted: ${summary.pointsExtracted.length} points, ${summary.gridsArchived.length} grids, ${summary.profilesExtracted.length} profiles, ${summary.compactions.length} compactions`,
+    `- Extracted: ${summary.pointsExtracted.length} points, ${summary.gridsArchived.length} grids, ${summary.profilesExtracted.length} profiles`,
     '',
-    '| Model | Segments | Confirmations | Grids | Points | Profiles | Compactions | Recoverable | Expiring soon | Deferred | Permanently lost |',
-    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'
+    '| Model | Segments | Confirmations | Grids | Points | Profiles | Recoverable | Expiring soon | Deferred | Permanently lost |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'
   ];
   for (const [model, stats] of Object.entries(summary.models)) {
     const lostCell = stats.newlyPermanentlyLostBuilds > 0
       ? `${stats.permanentlyLostBuilds} (+${stats.newlyPermanentlyLostBuilds} new)`
       : String(stats.permanentlyLostBuilds);
     lines.push(
-      `| ${model} | ${stats.segmentsWritten} | ${stats.confirmationsCopied} | ${stats.gridsArchived} | ${stats.pointsExtracted} | ${stats.profilesExtracted} | ${stats.compactions} | ${stats.recoverableBuilds} | ${stats.expiringSoonBuilds} | ${stats.deferredBuilds} | ${lostCell} |`
+      `| ${model} | ${stats.segmentsWritten} | ${stats.confirmationsCopied} | ${stats.gridsArchived} | ${stats.pointsExtracted} | ${stats.profilesExtracted} | ${stats.recoverableBuilds} | ${stats.expiringSoonBuilds} | ${stats.deferredBuilds} | ${lostCell} |`
     );
   }
   if (summary.failures.length > 0) {
@@ -652,8 +644,6 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
     const extractPoints = parseBooleanOption(values['extract-points'], 'extract-points', true);
     const extractProfiles = parseBooleanOption(values['extract-profiles'], 'extract-profiles', false);
     const archiveRegionalGrids = parseBooleanOption(values['archive-grids'], 'archive-grids', true);
-    const autoCompactYesterday = parseBooleanOption(values['auto-compact-yesterday'], 'auto-compact-yesterday', false);
-    const compactDate = values['compact-date'];
     const maxDurationSecRaw = values['max-duration-seconds'];
     let maxDurationMs: number | undefined;
     if (maxDurationSecRaw !== undefined) {
@@ -679,8 +669,6 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
       extractPoints,
       extractProfiles,
       archiveRegionalGrids,
-      autoCompactYesterday,
-      ...(compactDate ? { compactDate } : {}),
       ...(maxDurationMs !== undefined ? { maxDurationMs } : {})
     });
     await mkdir(dirname(summaryPath), { recursive: true });
@@ -692,35 +680,6 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
     if (summary.failures.length > 0 || summary.newlyPermanentlyLostBuilds > 0) {
       process.exitCode = 1;
     }
-  } else if (command === 'compact') {
-    const env = requiredOption(values, 'env') as Environment;
-    const model = requiredOption(values, 'model') as ModelId;
-    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
-    const input = JSON.parse((await readFile(requiredOption(values, 'input'))).toString('utf8')) as {
-      partitionKey: string;
-      sourceManifestKeys: readonly string[];
-      spatialCellByCoordId: Readonly<Record<string, string>>;
-      maxPartBytes?: number;
-      maxPartRows?: number;
-    };
-    const out = await compactPointGenerations({
-      archiveStore,
-      environment: env,
-      model,
-      partitionKey: input.partitionKey,
-      sourceManifestKeys: input.sourceManifestKeys,
-      spatialCellByCoordId: new Map(Object.entries(input.spatialCellByCoordId)),
-      maxPartBytes: input.maxPartBytes,
-      maxPartRows: input.maxPartRows
-    });
-    const latest = await resolveLatestCompactionCatalog(archiveStore, env, model, input.partitionKey);
-    console.log(JSON.stringify({ catalog: latest, compactionId: out.manifest.compactionId, totalRows: out.manifest.totalRows, parts: out.manifest.parts.length }, null, 2));
-  } else if (command === 'inspect-compacted') {
-    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
-    const obj = await archiveStore.get(requiredOption(values, 'part'));
-    if (!obj) throw new Error('Compacted part not found');
-    const rows = decodeCompactedPartZst(obj.bytes);
-    console.log(JSON.stringify({ rows: rows.length, firstSpatialCellId: rows[0]?.spatialCellId ?? null, lastSpatialCellId: rows[rows.length - 1]?.spatialCellId ?? null }, null, 2));
   } else if (command === 'extract') {
     const archiveStore = openWriteStore(requiredOption(values, 'archive'));
     const liveStore = openReadStore(requiredOption(values, 'live'));

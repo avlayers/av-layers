@@ -4,10 +4,9 @@ import { parseBoundedJson } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
 import pMap from 'p-map';
 import pRetry from 'p-retry';
-import { isValidUtcDateString } from './compact-checkpoint.js';
 import { compareObservationRevision, observationRecordSchema, type ObservationRecord } from './matchup.js';
 import { compilePublicDomainRoster, isPublicDomainStationNetwork, type PublicDomainStationNetwork, type StationEpochInput } from './roster.js';
-import { putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
+import { isValidUtcDateString, putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const KT_TO_MPS = 0.514444;
 const KMH_TO_MPS = 1 / KPH_PER_MPS;
