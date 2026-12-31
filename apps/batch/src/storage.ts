@@ -74,7 +74,7 @@ async function* boundedChunks(body: Readable, maximum: number, key: string, sign
 }
 
 interface ObjectReadIdentity { etag: string; bytes: number }
-type ListedObject = { key: string; lastModified: Date; size?: number };
+type ListedObject = { key: string; lastModified: Date; size?: number; etag?: string };
 
 export interface ObjectStorage {
   get(key: string, range?: { offset: number; length: number }, maxBytes?: number, signal?: AbortSignal, onRetry?: () => void, identity?: ObjectReadIdentity): Promise<{ bytes: Uint8Array; etag: string } | null>;
@@ -237,11 +237,16 @@ export function r2Storage(env: NodeJS.ProcessEnv = process.env): ObjectStorage {
       yield page;
     } while (token);
   }
-  function listed(contents: Array<{ Key?: string; LastModified?: Date; Size?: number }>, prefix: string): ListedObject[] {
+  function listed(contents: Array<{ Key?: string; LastModified?: Date; Size?: number; ETag?: string }>, prefix: string): ListedObject[] {
     return contents.map(object => {
       if (!object.Key || !object.Key.startsWith(prefix) || !object.LastModified || !Number.isFinite(object.LastModified.getTime())) throw new Error('Incomplete object listing');
       if (object.Size !== undefined && (!Number.isSafeInteger(object.Size) || object.Size < 0)) throw new Error('Invalid object listing size');
-      return { key: object.Key, lastModified: object.LastModified, ...(object.Size === undefined ? {} : { size: object.Size }) };
+      return {
+        key: object.Key,
+        lastModified: object.LastModified,
+        ...(object.Size === undefined ? {} : { size: object.Size }),
+        ...(object.ETag === undefined ? {} : { etag: object.ETag })
+      };
     });
   }
   async function collect(prefix: string, signal: AbortSignal | undefined, budget: { pages: number }): Promise<ListedObject[]> {

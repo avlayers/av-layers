@@ -10,7 +10,7 @@ import { BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS } from './
 import { loadCoverage, readSparseCoverage } from './coverage.js';
 import { PREPARED_DESCRIPTOR_MAX_BYTES, PREPARED_TERRAIN_CELL_BYTES, validateSparsePreparedTerrain } from './terrain/sparse.js';
 import { assertAuthority, type PublicationAuthority } from './authority.js';
-import { hashRemoteObject, uploadBounded, writeImmutable, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
+import { hashRemoteObject, uploadBounded, writeImmutable, verifyPrefixReceipts, type ObjectReceipt } from './immutable-upload.js';
 import { readLocalProvenance } from './frame-provenance.js';
 import { forecastObjects, provenanceObjects } from './publication-objects.js';
 import { localWindData, parseWindRoot, windFrameObjects, windLayoutObjects } from './wind-data.js';
@@ -440,17 +440,22 @@ async function verifyRemoteWind(store: ObjectStorage, manifest: ManifestV5, refe
   const prefix = `builds/${manifest.model}/${manifest.buildId}`, root = await store.get(`${prefix}/map-data.json`, undefined, WIND_ROOT_LIMIT, signal);
   if (!root || root.bytes.length !== reference.bytes || sha256(root.bytes) !== reference.sha256) throw new Error('Remote wind root missing or corrupt');
   const { frames, layout, grids } = parseWindRoot(root.bytes, manifest), parts = new Array<ReturnType<typeof windFrameObjects>>(frames.length);
+  const expectedExtra = new Set<string>();
   let shared: FrameLayout | undefined;
   if (layout && layout !== 'heterogeneous') {
-    const object = await store.get(`${prefix}/map-data/layout.json`, undefined, layout.bytes, signal);
+    const layoutKey = `${prefix}/map-data/layout.json`;
+    const object = await store.get(layoutKey, undefined, layout.bytes, signal);
     if (!object) throw new Error('Remote wind layout missing');
     windLayoutObjects(prefix, layout, object.bytes);
     shared = parseFrameLayout(object.bytes);
+    expectedExtra.add(layoutKey);
   }
   await runConcurrent(frames.map((frame, index) => ({ frame, index })), REMOTE_WIND_CONCURRENCY, async ({ frame, index }) => {
-    const object = await store.get(`${prefix}/map-data/${frame.id}.json`, undefined, frame.bytes, signal);
+    const frameKey = `${prefix}/map-data/${frame.id}.json`;
+    const object = await store.get(frameKey, undefined, frame.bytes, signal);
     if (!object) throw new Error('Remote wind frame missing');
     parts[index] = windFrameObjects(prefix, frame, object.bytes, grids, shared).slice(1);
+    expectedExtra.add(frameKey);
   });
   const matchedReceipts: ObjectReceipt[] = [];
   const unreceipted: Array<{ key: string; expectedHash: string; limit: number; bytes: number; metadata: boolean }> = [];
@@ -459,9 +464,12 @@ async function verifyRemoteWind(store: ObjectStorage, manifest: ManifestV5, refe
     if (receipt) {
       if (receipt.bytes !== bytes || receipt.sha256 !== expectedHash) throw new Error(`Remote wind receipt mismatch: ${key}`);
       matchedReceipts.push(receipt);
-    } else unreceipted.push({ key, expectedHash, limit: metadata ? MAX_UPLOAD_ARTIFACT_BYTES : WIND_INDEX_ENTRIES * 32, bytes, metadata });
+    } else {
+      unreceipted.push({ key, expectedHash, limit: metadata ? MAX_UPLOAD_ARTIFACT_BYTES : WIND_INDEX_ENTRIES * 32, bytes, metadata });
+      expectedExtra.add(key);
+    }
   }
-  await verifyObjectReceipts(store, matchedReceipts, signal);
+  if (matchedReceipts.length) await verifyPrefixReceipts(store, `${prefix}/map-data/`, matchedReceipts, signal, expectedExtra);
   if (unreceipted.length) await runConcurrent(unreceipted, REMOTE_WIND_CONCURRENCY, item =>
     verifyRemoteHash(store, item.key, item.expectedHash, item.limit, item.bytes, signal, item.metadata)
   );

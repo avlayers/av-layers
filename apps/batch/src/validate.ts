@@ -15,8 +15,11 @@ import { buildObjects, provenanceObjects } from './publication-objects.js';
 import { localWindData } from './wind-data.js';
 import { loadBundledFineCoverage, nativeSparseMask, wholeDomainPlan } from './whole-domain/coverage.js';
 import { PREPARED_TERRAIN_CELL_BYTES, validateSparsePreparedTerrain } from './terrain/sparse.js';
-import { verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
+import { verifyObjectReceipts, verifyPrefixReceipts, type ObjectReceipt } from './immutable-upload.js';
+import { runConcurrent } from './concurrent.js';
 import type { ObjectStorage } from './storage.js';
+
+const FRAME_PROVENANCE_CONCURRENCY = 8;
 
 
 /** An in-process validation result, never a serialized trust token. Upload still rechecks each file. */
@@ -99,10 +102,10 @@ export async function validateBuild(root: string, raw: unknown, mask: CoverageMa
         || Date.parse(frame.intervalEnd) !== end || Date.parse(frame.validTime) !== end) throw new Error(`Invalid frame interval ${frame.id}`);
   }
   const provenance = await readLocalProvenance(root, manifest);
-  for (const [index, reference] of provenance.value.frames.entries()) {
+  await runConcurrent(provenance.value.frames.map((reference, index) => ({ reference, index })), FRAME_PROVENANCE_CONCURRENCY, async ({ reference, index }) => {
     const frame = manifest.frames[index]!, chunk = await readFrameProvenance(remote ?? root, manifest, frame, reference);
     if (!matchesFrameIntervals(chunk.intervals, frame, manifest.layers.includes('precip-rate'))) throw new Error('Provenance frame interval mismatch');
-  }
+  });
   for (const surface of manifest.surfaces) {
     const coverage = await readSparseCoverage(root, surface.coverage.hash), descriptor = coverage.descriptor;
     if (surface.coverage.maskKey !== `coverage/${surface.coverage.hash}/manifest.json` || descriptor.id !== product.coverageId
@@ -142,7 +145,13 @@ export async function validateBuild(root: string, raw: unknown, mask: CoverageMa
       const object = byKey.get(item.key);
       return !object || object.sha256 !== item.sha256 || (item.bytes !== undefined && object.bytes !== item.bytes);
     })) throw new Error('Remote receipt artifact set mismatch');
-    await verifyObjectReceipts(remote.store, objects, remote.signal);
+    const mapDataPrefix = `builds/${manifest.model}/${manifest.buildId}/map-data/`;
+    const mapDataObjects = objects.filter(object => object.key.startsWith(mapDataPrefix));
+    const otherObjects = objects.filter(object => !object.key.startsWith(mapDataPrefix));
+    await verifyObjectReceipts(remote.store, otherObjects, remote.signal);
+    if (manifest.mapData || mapDataObjects.length) {
+      await verifyPrefixReceipts(remote.store, mapDataPrefix, mapDataObjects, remote.signal);
+    }
     sealed = { store: remote.store, objects };
   }
   return validatedResult(root, manifest, sealed);
