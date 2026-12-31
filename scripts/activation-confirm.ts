@@ -2,6 +2,7 @@ import { activationConfirmationKey, activationConfirmationSchema, encodeBoundedJ
 import type { Environment } from '@av/contracts/models';
 import { readPointer, type RecordedActivation } from '../apps/batch/src/publication.js';
 import type { ObjectStorage } from '../apps/batch/src/storage.js';
+import { isPreconditionConflict } from '../apps/archive/src/storage.js';
 import { ServingSlow } from './smoke-api.js';
 
 const CONFIRMATION_LIMIT = 8 * 1024;
@@ -11,12 +12,6 @@ function activeSeq(pointer: Awaited<ReturnType<typeof readPointer>>['pointer']):
   const top = pointer.activations?.[0];
   if (!top || top.buildId !== pointer.latestBuildId) return null;
   return { epoch: pointer.epoch ?? 1, seq: top.seq, buildId: pointer.latestBuildId };
-}
-
-function isPreconditionConflict(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const value = error as { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } };
-  return value.$metadata?.httpStatusCode === 412 || value.name === 'PreconditionFailed' || value.Code === 'PreconditionFailed';
 }
 
 interface ConfirmActivationOutcome {

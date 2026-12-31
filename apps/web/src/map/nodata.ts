@@ -1,5 +1,5 @@
 /** Hatching where the layer or an overlay on the map has no value, for example outside of the model. */
-import { valueOf, type Field, type FieldId } from '@av/feed';
+import { valueOf, whole, type FieldId } from '@av/feed';
 import {
   cellsWhere,
   gridStep,
@@ -8,15 +8,13 @@ import {
   placesOver,
   sampleGrid,
   type Places,
-  type Rect,
   type Stage,
   type ValueGrid
 } from '@av/map';
 import { Cache } from '@av/air/cache';
-import { S, shownLayer, viewArea, type Area } from '@av/state';
+import { isWindShown, S, shownLayer, viewArea, type Area } from '@av/state';
 import { drawn } from '@av/tokens';
-import { drawnColours, type Drawn } from './colours.ts';
-import { layerAt, xcHour } from './fields.ts';
+import { layerAt, windReading, xcHour } from './fields.ts';
 import { mapHour } from './tools.ts';
 
 /** Between two samples, and the margin of the grid around the view, px. */
@@ -34,17 +32,18 @@ function readValues(): readonly ('xc' | FieldId)[] {
 }
 interface Lost {
   /** The fields that are on the map, null while they are loading. The same fields have values at the same places. */
-  readonly fields: readonly (Field | null)[];
-  /** Whether one of them has no value at a place. Null is one: no lift. */
+  readonly fields: readonly ({ at(x: number, y: number): unknown } | null)[];
+  /** Whether one of them has no value at a place. Null is none: no lift, or the ground above the wind. */
   at(x: number, y: number): boolean;
 }
 export function lostIn(area: Area): Lost {
-  const fields = readValues().map(id => valueOf(layerAt(id, id === 'xc' ? xcHour() : mapHour(), area)));
+  const fields = [
+    ...readValues().map(id => valueOf(layerAt(id, id === 'xc' ? xcHour() : mapHour(), area))),
+    /* the wind that is drawn, as that covers the view; a neighbour's stands in while it loads, and has no value beyond its own */
+    ...(isWindShown() ? [valueOf(whole(windReading()))] : [])
+  ];
   return { fields, at: (x, y) => fields.some(field => field !== null && field.at(x, y) === undefined) };
 }
-/** Where the ground is higher than the altitude of the wind, which must not look calm. These gaps are small, so they are those of its colours. */
-export const summitsIn = (colours: Drawn | null): readonly Rect[] =>
-  shownLayer() === 'speed' && colours ? cellsWhere(colours.grid, Number.isNaN) : [];
 
 const grids = new Cache<'last', ValueGrid>(1);
 let places: Places | null = null;
@@ -56,7 +55,7 @@ function gridOf(stage: Stage): ValueGrid {
   return grids.of('last', () => sampleGrid((x, y) => (lost.at(x, y) ? 1 : null), over), [over, ...lost.fields]);
 }
 export function drawNoData(stage: Stage): void {
-  const cells = [...cellsWhere(gridOf(stage), value => value === 1), ...summitsIn(drawnColours())];
+  const cells = cellsWhere(gridOf(stage), value => value === 1);
   const areas = cells.map(([x0, y0, x1, y1]) => [...stage.at(x0, y0), ...stage.at(x1, y1)] as const);
   if (areas.length) hatch(stage.sheet('lines'), areas, drawn.noData);
 }

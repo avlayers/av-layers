@@ -76,7 +76,7 @@ export default defineConfig(({ command, mode }) => ({
     webAnalytics(),
     /* slightly above the current size: enough for a fix, too little for another library */
     browserBundleBudget({
-      entry: 102_300,
+      entry: 102_450,
       firstForecast: 533_100,
       lazy: 184_600,
       features: [

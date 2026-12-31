@@ -112,6 +112,8 @@ export function mapSourceWith(air: Air) {
     load: async () => state,
     loadHeight,
     loadHeights: async () => true,
+    warmTerrain: async () => {},
+    groundAt: () => ground ?? null,
     sample(_lat: number, _lon: number, height: Height) {
       const [u, v] = wind(height, 'agl') ?? [null, null];
       return { status: u === null ? 'unavailable' : 'valid', u, v };

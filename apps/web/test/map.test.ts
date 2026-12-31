@@ -287,12 +287,19 @@ describe('the colours', () => {
     expect(await isHatched({ rain: false }, { rain: west })).toBe(false);
     expect(await isHatched({ rain: true }, { rain: west })).toBe(true);
   });
-  it('are hatched where the wind is below the ground, which is not calm', async () => {
-    const isHatched = async (wind: Wind | null): Promise<boolean> => {
-      await show(inWind(wind), { layer: 'speed' });
+  it('are hatched where the drawn wind has no value, but not where it is calm or below the ground', async () => {
+    const isHatched = async (wind: Wind | null | undefined, map: Partial<typeof S.map>): Promise<boolean> => {
+      const half: Feed['wind'] = () => ready({ at: x => (x > S.map.x ? wind : [0, 0]), from: FROM });
+      await show(changed({ wind: half }), { wind: true, height: { kind: 'sea', metres: 1500 }, ...map });
       return inkIn('lines').some(({ color }) => color === drawn.noData.color);
     };
-    expect([await isHatched([0, 0]), await isHatched(null)]).toEqual([false, true]);
+    for (const map of [{ layer: 'top' }, { layer: 'top', marks: true }, { layer: 'speed', wind: false }] as const)
+      expect([await isHatched(undefined, map), await isHatched(null, map), await isHatched([0, 0], map)]).toEqual([
+        true,
+        false,
+        false
+      ]);
+    expect(await isHatched(undefined, { layer: 'top', wind: false })).toBe(false);
   });
   it('have tags at the highest and lowest values', async () => {
     await open();

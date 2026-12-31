@@ -31,6 +31,7 @@
     "./history": "./src/history.ts",
     "./point-products": "./src/point-products.ts",
     "./transect": "./src/transect.ts",
+    "./polyline": "./src/polyline.ts",
     "./route-limits": "./src/route-limits.ts",
     "./route-weather": "./src/route-weather.ts",
     "./route-pack": "./src/route-pack.ts",

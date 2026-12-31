@@ -83,6 +83,27 @@ describe('the wind on the map', () => {
     const over = (metres: number) => at({ kind: 'sea', metres }, { wind });
     expect([await over(2900), await over(2600)]).toEqual([[4, 0], null]);
   });
+  it('above the sea knows above which height it has a value: closer to a served one above the ground', async () => {
+    const floorOver = async (height: WindHeight, ground?: number) => {
+      const { maps } = mapSourceWith({ wind: slanted, ...(ground !== undefined && { ground }) });
+      return valueOf(await answerOf(() => windAtHeight(maps, height, 0, BOX, CHOICE, 0)))?.floor?.(X, Y);
+    };
+    const sea = { kind: 'sea', metres: 1500 } as const;
+    const floors = [];
+    for (const ground of [1500, 1480, 50, 6000, undefined]) floors.push(await floorOver(sea, ground));
+    expect(floors).toEqual([1750, 1250, 0, null, null]);
+    expect(await floorOver({ kind: 'ground', metres: 500 }, 1500)).toBeUndefined();
+  });
+  it('above the sea is drawn without the terrain if that fails', async () => {
+    const { maps } = mapSourceWith({ wind: slanted });
+    const winds = maps.winds;
+    const failing: typeof winds = async (...how) =>
+      Object.assign((await winds(...how))!, { warmTerrain: () => Promise.reject(new Error('offline')) });
+    const answer = await answerOf(() =>
+      windAtHeight({ ...maps, winds: failing }, { kind: 'sea', metres: 2000 }, 0, BOX, CHOICE, 0)
+    );
+    expect(valueOf(answer)?.at(X, Y)).toEqual([2, 0]);
+  });
   it('is undefined where the model has no value', async () => {
     const wind = (): undefined => undefined;
     expect([await at({ kind: 'surface' }, { wind }), await at({ kind: 'top' }, { wind, ground: 1200 })]).toEqual([

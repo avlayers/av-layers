@@ -5,7 +5,8 @@ What to do when production breaks. [Operations](operations.md) has the details.
 ## The app is broken after a deploy
 
 Between deploys, `health.yml` opens `fix(api-ops): production check failing` when `/` or `/v2/`
-fails to start, cannot read the API, or draws no time bar, or when API serving probes fail.
+fails to start, cannot read the API, or draws no time bar, when API serving probes fail, or when
+a [layer is empty](#a-layer-is-empty).
 
 The summary of the deploy run names the Worker and Pages versions `before` and `after` it.
 
@@ -51,6 +52,14 @@ As a last resort, set `apps/preview/public/sw-off.json` to `{"off": true}` and d
 service worker that reads it **deletes its offline packs**, clears its caches and unregisters.
 A device that is offline keeps its packs until it reaches the switch. Deploy `{"off": false}`
 once the fault is fixed.
+
+## A layer is empty
+
+`health.yml` opens `fix(api-ops): production check failing`, and the run log of `health` names
+the model and layer: `empty-layer: precip-rate has no data in 72 of 72 frames`. The app and the
+API are fine, so do not roll them back. A weather service has usually sent that field with every
+value missing; find it in that model's latest run ([receipts](operations.md#check-a-failure)).
+The build stays live, and the next good run clears the finding.
 
 ## A model is stale or missing
 

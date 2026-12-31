@@ -41,30 +41,31 @@ export function readSurfaceSpecificHumidityKgKg(frame: NormalizedFrame, i: numbe
   return specificHumidityKgKg;
 }
 
-const read = (values: Float32Array, missing: Uint8Array, i: number): number => missing[i] ? NaN : values[i]!;
+/** A frame's value at cell `i`, NaN where the cell is missing. */
+export const readCell = (values: Float32Array, missing: Uint8Array, i: number): number => missing[i] ? NaN : values[i]!;
 
 export function readNativeColumn(frame: NormalizedFrame, i: number, scratch: NativeColumnScratch): number {
-  const terrain = read(frame.terrainM, frame.missing.terrain, i);
-  const pressure = read(frame.surfacePressurePa, frame.missing.surfacePressure, i) / pascalsPerHectopascal;
+  const terrain = readCell(frame.terrainM, frame.missing.terrain, i);
+  const pressure = readCell(frame.surfacePressurePa, frame.missing.surfacePressure, i) / pascalsPerHectopascal;
   const totalLevels = frame.pressurePa !== undefined ? frame.pressurePa.length : frame.pressureLevelsHpa.length;
   if (totalLevels > scratch.levels.length) throw new RangeError('Native column scratch is too small');
   let count = 0;
   for (let j = 0; j < totalLevels; j++) {
     const p = frame.pressurePa !== undefined
-      ? read(frame.pressurePa[j]!, frame.missing.pressure[j]!, i) / pascalsPerHectopascal
+      ? readCell(frame.pressurePa[j]!, frame.missing.pressure[j]!, i) / pascalsPerHectopascal
       : frame.pressureLevelsHpa[j]!;
-    const heightM = read(frame.hgtM[j]!, frame.missing.hgt[j]!, i);
+    const heightM = readCell(frame.hgtM[j]!, frame.missing.hgt[j]!, i);
     const validPressure = Number.isFinite(p) && p > 0;
     if ((validPressure && p >= pressure) || (Number.isFinite(heightM) && heightM <= terrain)) continue;
     const level = scratch.levels[count++]!;
     level.heightM = validPressure ? heightM : NaN;
-    level.temperatureC = read(frame.tempK[j]!, frame.missing.temp[j]!, i) - kelvinOffset;
+    level.temperatureC = readCell(frame.tempK[j]!, frame.missing.temp[j]!, i) - kelvinOffset;
   }
   scratch.terrainM = terrain;
   scratch.surfacePressureHpa = pressure;
-  scratch.surfaceTemperatureC = read(frame.temp2mK, frame.missing.temp2m, i) - kelvinOffset;
+  scratch.surfaceTemperatureC = readCell(frame.temp2mK, frame.missing.temp2m, i) - kelvinOffset;
   scratch.humidity.specificHumidityKgKg = readSurfaceSpecificHumidityKgKg(frame, i);
-  scratch.sensibleHeatFluxWm2 = read(frame.sensibleHeatFluxWm2, frame.missing.sensibleHeatFlux, i);
-  scratch.latentHeatFluxWm2 = read(frame.latentHeatFluxWm2, frame.missing.latentHeatFlux, i);
+  scratch.sensibleHeatFluxWm2 = readCell(frame.sensibleHeatFluxWm2, frame.missing.sensibleHeatFlux, i);
+  scratch.latentHeatFluxWm2 = readCell(frame.latentHeatFluxWm2, frame.missing.latentHeatFlux, i);
   return count;
 }

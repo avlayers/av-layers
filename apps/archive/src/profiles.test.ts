@@ -17,7 +17,7 @@ import {
 import { getProduct } from '@av/contracts/models';
 import { prepareShardedSamplePackLayout, SAMPLE_SHARD_TARGET_BYTES } from '@av/records/sample-pack';
 import { profileRecordBytes, writeProfileRecord } from '@av/records/profile-pack';
-import { benchmarkProfileReads, decodeProfilesZst, extractBuildProfiles, forEachArchivedProfilesPart, parseProfileArchiveManifest } from './profiles.js';
+import { decodeProfilesZst, extractBuildProfiles, forEachArchivedProfilesPart, parseProfileArchiveManifest } from './profiles.js';
 import { createMemoryArchiveStore, sha256Hex, type ArchiveReadStore } from './storage.js';
 
 function writeCell(buf: Uint8Array, offset: number, value: number, status = STATUS_VALID): void {
@@ -192,7 +192,7 @@ function buildSyntheticProfileFixture(lat0 = 47) {
   return { live, buildId, profileShardKey };
 }
 
-describe('native profile donor extraction & benchmark harness', () => {
+describe('native profile donor extraction', () => {
   it('omits a covered donor whose inverse projection falls beyond the pole', async () => {
     const { live, buildId } = buildSyntheticProfileFixture(-89.55);
     const archiveStore = createMemoryArchiveStore();
@@ -241,15 +241,7 @@ describe('native profile donor extraction & benchmark harness', () => {
     expect(rangeMan.integrity).toBe('etag-and-bounds');
     expect(rangeMan.generationHash).not.toBe(wholeMan.generationHash);
 
-    // Run whole vs range benchmark harness.
-    const report = await benchmarkProfileReads({
-      liveStore: live, environment: 'production', model: 'gfs', buildId, roster, rosterHash
-    });
-    expect(report.outputsIdentical).toBe(true);
-    expect(report.whole.integrity).toBe('object-sha256');
-    expect(report.range.integrity).toBe('etag-and-bounds');
-    expect(report.range.bytesRead).toBeLessThanOrEqual(report.whole.bytesRead);
-    expect(report.range.headCalls).toBeGreaterThan(0);
+    expect(decodeProfilesZst(wholeStore.raw.get(rangeMan.files.profiles.key)!.bytes)).toEqual(payload);
   });
 
   it('rejects injected range corruption and mid-read ETag drift', async () => {

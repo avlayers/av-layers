@@ -27,8 +27,8 @@ export interface PointData extends Calendar {
   bestDayKey: string | null;
   /** Outlook days (`classifyForecastDays`) with their figure for the banner's name: `about 3 stars`, `hazard` or empty. */
   outlookDays: ReadonlyMap<string, string>;
-  /** Outlook days whose stars changed since `previous` (`outlookShifts`), with what they were: `was 4 stars at 06Z`. */
-  outlookChanges: ReadonlyMap<string, string>;
+  /** Outlook days whose stars changed since `previous` (`outlookShifts`): `4→2★` beside the day's name, `was 4 stars at 06Z` in its accessible name. */
+  outlookChanges: ReadonlyMap<string, { readonly figures: string; readonly was: string }>;
   daylightDayCount: number;
   hasSounding: boolean;
   hasValues: boolean;
@@ -127,7 +127,7 @@ export function createPointDataSource(
     )]));
     const prior = nextOptions.previous, cycle = prior && prior.kit.cycleLabel(prior.build, build);
     const outlookChanges = new Map(prior ? [...prior.kit.outlookShifts({ build, stars: new Map([...loaded].map(([id, frame]) => [id, pointHourStars(frame, build)])) }, prior, forecast.site.timeZone)]
-      .map(([day, shift]) => [day, prior.kit.shiftWas(shift, cycle!)]) : []);
+      .map(([day, shift]) => [day, { figures: prior.kit.shiftFigures(shift), was: prior.kit.shiftWas(shift, cycle!) }]) : []);
     const siteTerrainKey = nextInput.siteTerrain
       ? `${nextInput.siteTerrain.status}:${nextInput.siteTerrain.elevationM ?? 'null'}`
       : '';

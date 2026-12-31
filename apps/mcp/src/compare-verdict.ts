@@ -2,6 +2,7 @@ import { HOUR_MS as HOUR } from '@av/contracts/time';
 import { KPH_PER_MPS } from '@av/contracts/units';
 import { circularSpreadDeg, SPLIT, type ModelCore } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
+import { NO_STARS } from './hours.ts';
 
 /** One judged hour of one model, as `compare` weighs it. */
 export interface CompareHour {
@@ -264,7 +265,7 @@ function figures(run: TrendRun, hours: readonly number[], soaring: boolean) {
   const stars = soaring ? (open.length ? open : held).flatMap(hour => hour.stars ?? []) : [], gusts = held.flatMap(hour => hour.gustKmh ?? []);
   const middle = open[Math.floor(open.length / 2)]?.wind10m ?? null;
   const reasons = new Map<string, number>();
-  for (const hour of held) if (hour.out && hour.out !== 'unchecked') reasons.set(hour.out, (reasons.get(hour.out) ?? 0) + 1);
+  for (const hour of held) if (hour.out && hour.out !== 'unchecked' && hour.out !== NO_STARS) reasons.set(hour.out, (reasons.get(hour.out) ?? 0) + 1);
   return { window: new Set(open.map(hour => hour.ms)), local: (ms: number) => run.hours.get(ms)?.local ?? '', stars: stars.length ? Math.max(...stars) : null, gust: gusts.length ? Math.max(...gusts) : null,
     hazards, direction: middle && middle.kmh >= SPLIT.calmWindKmh ? middle.fromDeg : null, reason: [...reasons].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null };
 }

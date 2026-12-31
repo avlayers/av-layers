@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { frameStepMs } from '../client-time.ts';
 import {
-  alongTrackMps, bearingDeg, cumulativeM, decodeRoute, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
+  alongTrackMps, bearingDeg, cumulativeM, decodeRoute, encodeRoute, MAX_TURNPOINTS,
   pathBetween, planSamples, pointAlong, simplify, frameIntervals, nearestFrame,
   answers, distanceAt, etaAt, flightMs
 } from './model.ts';
@@ -136,10 +136,6 @@ describe('route encoding', () => {
     expect(decodeRoute(encodeRoute(many))).toBeNull();
     expect(decodeRoute(encodeRoute([{ lat: 91, lon: 0 }, { lat: 91, lon: 1 }]))).toBeNull();
     expect(decodeRoute(encodeRoute([{ lat: 0, lon: 0 }, { lat: 0, lon: 4.6 }]))).toBeNull(); // Past 500 km.
-  });
-
-  it('writes plain signed integers for XCTrack', () => {
-    expect(encodeIntegers([0, 1, -1, 400])).toBe('?A@_X');
   });
 });
 

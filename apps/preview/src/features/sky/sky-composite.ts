@@ -279,7 +279,7 @@ export class SkyComposite implements MapChannel {
     }
   }
 
-  /** Evicts offscreen cached cloud and rain cuff bitmaps to free at least `requiredBytes`. */
+  /** Evicts offscreen cached cloud and rain cuff bitmaps, then the cloud texel tables, to free at least `requiredBytes`. */
   relievePressure(requiredBytes = 1): boolean {
     const freedClouds = this.clouds.relievePressure(requiredBytes);
     const remaining = Math.max(0, requiredBytes - freedClouds);

@@ -9,8 +9,7 @@ import {
   modelIdSchema,
   parseBoundedJson,
   prepareGridGeometry,
-  sampleStatusName,
-  type ModelId
+  sampleStatusName
 } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
 import { donorPlan, profileDonor } from '@av/records/sampler';
@@ -20,7 +19,7 @@ import { publishedReduction, sampleCells, type SamplePlan } from '@av/contracts/
 import { readShard, readSurfaceMask, writerBuild, type BuildSource } from './build-reader.js';
 import { generationPartKey, readGenerationParts } from './generation-parts.js';
 import { computeGenerationHash, type RosterCoordinate } from './extract.js';
-import { createMemoryArchiveStore, putImmutableVerified, sha256Hex, verifyArchiveSiblings, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
+import { putImmutableVerified, verifyArchiveSiblings, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const MAX_DECOMPRESSED_PROFILES_BYTES = 128 * 1024 * 1024;
 const DEFAULT_MAX_PROFILE_PART_UNCOMPRESSED_BYTES = 48 * 1024 * 1024;
@@ -459,94 +458,4 @@ export async function forEachArchivedProfilesPart(
     await onPart(payload, index);
     return rows;
   }, signal);
-}
-
-interface ProfileBenchmarkModeResult {
-  readonly readMode: 'whole' | 'range';
-  readonly integrity: 'object-sha256' | 'etag-and-bounds';
-  readonly getCalls: number;
-  readonly headCalls: number;
-  readonly bytesRead: number;
-  readonly durationMs: number;
-  readonly outputSha256: string;
-}
-
-interface ProfileBenchmarkReport {
-  readonly model: ModelId;
-  readonly buildId: string;
-  readonly rosterCount: number;
-  readonly donorCount: number;
-  readonly outputsIdentical: boolean;
-  readonly whole: ProfileBenchmarkModeResult;
-  readonly range: ProfileBenchmarkModeResult;
-}
-
-/** Benchmark whole-shard vs range-read profile extraction and verify byte-identical outputs. */
-export async function benchmarkProfileReads(options: Omit<ExtractBuildProfilesOptions, 'archiveStore' | 'readMode'>): Promise<ProfileBenchmarkReport> {
-  const runMode = async (readMode: 'whole' | 'range'): Promise<{ stats: ProfileBenchmarkModeResult; manifest: ProfileArchiveManifest; decoded: ArchivedProfilesPayload }> => {
-    let getCalls = 0, headCalls = 0, bytesRead = 0;
-    const meteredLive: ArchiveReadStore = {
-      async get(key, range, maxBytes, signal) {
-        getCalls++;
-        const res = await options.liveStore.get(key, range, maxBytes, signal);
-        if (res) bytesRead += res.bytes.byteLength;
-        return res;
-      },
-      async head(key, signal) {
-        headCalls++;
-        return options.liveStore.head(key, signal);
-      },
-      list: (prefix, signal) => options.liveStore.list(prefix, signal)
-    };
-    const scratch = createMemoryArchiveStore();
-    const start = performance.now();
-    const manifest = await extractBuildProfiles({ ...options, liveStore: meteredLive, archiveStore: scratch, readMode });
-    const durationMs = Math.round((performance.now() - start) * 100) / 100;
-    const allRows: ArchivedDonorProfileRow[] = [];
-    let firstHeader: Omit<ArchivedProfilesPayload, 'rows'> | null = null;
-    await forEachArchivedProfilesPart(scratch, manifest, (part, idx) => {
-      if (idx === 0) {
-        firstHeader = {
-          model: part.model,
-          buildId: part.buildId,
-          cycle: part.cycle,
-          surfaceId: part.surfaceId,
-          rosterDonors: part.rosterDonors
-        };
-      }
-      for (const r of part.rows) allRows.push(r);
-    });
-    const decoded: ArchivedProfilesPayload = { ...firstHeader!, rows: allRows };
-    const allPartSha = manifest.files.additionalProfiles && manifest.files.additionalProfiles.length > 0
-      ? sha256Hex(Buffer.from([manifest.files.profiles, ...manifest.files.additionalProfiles].map(p => p.sha256).join(':')))
-      : manifest.files.profiles.sha256;
-    return {
-      stats: {
-        readMode,
-        integrity: manifest.integrity,
-        getCalls,
-        headCalls,
-        bytesRead,
-        durationMs,
-        outputSha256: allPartSha
-      },
-      manifest,
-      decoded
-    };
-  };
-
-  const [whole, range] = [await runMode('whole'), await runMode('range')];
-  const outputsIdentical = JSON.stringify(whole.decoded) === JSON.stringify(range.decoded);
-  if (!outputsIdentical) {
-    throw new Error('Whole-shard and range-read profile extraction produced divergent outputs');
-  }
-  return {
-    model: options.model,
-    buildId: options.buildId,
-    rosterCount: options.roster.length,
-    donorCount: whole.manifest.donorCount,
-    outputsIdentical,
-    whole: whole.stats,
-    range: range.stats
-  };
 }

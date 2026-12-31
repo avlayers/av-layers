@@ -3,7 +3,7 @@ import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPO
 import * as sampler from '@av/records/sampler';
 import type { GridField, PackedGridField } from '@av/records/sampler';
 import { nativeSparseMask, sparseActiveIndices } from './whole-domain/coverage.js';
-import { liftLayersWithoutData, summarizeFields, type LayerSummary } from './summary.js';
+import { emptyLayerFrames, liftLayersWithoutData, summarizeFields, type LayerSummary } from './summary.js';
 
 describe('per-frame scientific summaries', () => {
   it('counts output statuses and support and summarizes valid values only', () => {
@@ -87,5 +87,14 @@ describe('lift layers without data', () => {
     expect(liftLayersWithoutData([lift({}), { 'precip-rate': summary({ unavailable: 40 }) }])).toEqual([]);
     expect(liftLayersWithoutData([{ 'precip-rate': summary({ unavailable: 40 }) }])).toEqual([]);
     expect(liftLayersWithoutData([])).toEqual([]);
+  });
+
+  it('counts the frames of each layer that hold no valid cell and an unavailable one', () => {
+    const frame = (rain: Partial<LayerSummary>, liftCounts: Partial<LayerSummary> = { valid: 10, noLift: 30 }) => ({ ...lift(liftCounts), 'precip-rate': summary(rain), 'bl-convergence': summary({ noLift: 40 }) });
+    expect(emptyLayerFrames([frame({ unavailable: 40 }), frame({ valid: 1, unavailable: 39 }), frame({ unavailable: 40 })])).toEqual({ 'precip-rate': { empty: 2, frames: 3 } });
+    expect(emptyLayerFrames([frame({ valid: 40 }, { noLift: 30, unavailable: 10 }), frame({ valid: 40 })]))
+      .toEqual({ 'usable-lift-msl': { empty: 1, frames: 2 }, 'usable-lift-agl': { empty: 1, frames: 2 } });
+    expect(emptyLayerFrames([frame({ valid: 40 }), { 'bl-convergence': summary({ noLift: 30, unavailable: 10 }) }])).toEqual({ 'bl-convergence': { empty: 1, frames: 2 } });
+    expect(emptyLayerFrames([frame({ valid: 40 }, { noLift: 40 }), frame({ valid: 0 })])).toBeUndefined();
   });
 });
