@@ -560,12 +560,14 @@ it('counts the launches it could not read, and one failed tile does not cost the
   await expect(find(good, {}, { failTile: () => true })).rejects.toThrow();
 });
 
-it('answers through the server, small and without nulls', async () => {
+it('answers through the server, small, once and without nulls', async () => {
   const { client } = api(good), handler = createMcpHandler(() => createServer({ appOrigin: options.appOrigin, now: () => now, gate: async work => ({ value: await work(client) }) }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
   const response = await handler.fetch(new Request('https://mcp.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'find', arguments: { ...near, days: 3 } } }) }));
-  const text = await response.text(), { result } = JSON.parse(/^data: (.*)$/m.exec(text)?.[1] ?? text) as { result: { isError?: boolean; content: { text: string }[] } };
+  const text = await response.text(), { result } = JSON.parse(/^data: (.*)$/m.exec(text)?.[1] ?? text) as { result: { isError?: boolean; content: { text: string }[]; structuredContent?: unknown } };
   expect(result.isError, result.content[0]!.text).toBeFalsy();
+  expect(result.structuredContent).toBeUndefined();
+  expect(Buffer.byteLength(text)).toBeLessThanOrEqual(Buffer.byteLength(result.content[0]!.text) * 1.2);
   expect(result.content[0]!.text).not.toContain('null');
   expect(result.content[0]!.text.length).toBeLessThan(12_000);
 });

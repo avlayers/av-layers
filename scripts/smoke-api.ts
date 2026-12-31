@@ -429,7 +429,9 @@ export async function verifyMcpDeployment(options: RetryOptions & { origin: stri
         throw new Error(`${params.name} failed: ${text.slice(0, 200)}`);
       }
       if (params.name === 'resolve') {
-        const { candidates } = z.object({ candidates: z.array(z.object({ name: z.string(), kind: z.string() })) }).parse(result.structuredContent);
+        const text = call.content[0]?.text;
+        invariant(typeof text === 'string', 'resolve returned no text');
+        const { candidates } = z.object({ candidates: z.array(z.object({ name: z.string(), kind: z.string() })) }).parse(JSON.parse(text));
         invariant(candidates.some(c => c.kind === 'town' && c.name === 'Queenstown'), 'resolve missed Queenstown');
       }
     }

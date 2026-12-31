@@ -87,23 +87,7 @@ const GOAL_FITS = [({ goal, limits }: { readonly goal?: string | undefined; read
 { message: `goal wind needs limits.min_wind_kmh, such as {"min_wind_kmh":15}: ask the pilot what the site needs. Goal mellow keeps wind under ${MELLOW.wind}: with a higher min_wind_kmh give max_wind_kmh too`, path: ['limits'] as string[] }] as const;
 const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false, destructiveHint: false } as const;
 
-/** Output schemas: loose, so new facts can land without breaking clients. */
-const DAYS = z.array(z.looseObject({ date: z.string(), weekday: z.string(), kind: z.string() }));
-const POINT_OUT = z.looseObject({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }).optional(), runs: z.record(z.string(), z.looseObject({ model: z.string() })), not_assessed: z.array(z.string()), days: DAYS.optional(),
-  places: z.array(z.looseObject({ label: z.string().optional(), lat: z.number(), lon: z.number(), unread: z.string().optional(), days: DAYS.optional() })).optional() });
-const FIND_OUT = z.looseObject({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), launches_in_radius: z.number(), attribution: z.string(), days: z.array(z.looseObject({ date: z.string(), kind: z.string() })).optional() });
-const AREA_OUT = z.looseObject({ now_utc: z.string(), kind: z.enum(['ok', 'past', 'not_covered', 'not_mapped']), date: z.string(), storms: z.looseObject({ storm_bolts: z.enum(['none', 'some', 'not_known', 'no_hours_left']) }).optional() });
-const ROW = z.array(z.number().nullable()).nullable(), NONE = z.literal(0);
-const COLUMN_HOUR = { profile_status: z.string().optional(), wind: z.array(ROW).optional(), inversions: z.union([z.array(z.array(z.number())), NONE]).optional(),
-  freezing_msl_m: z.array(z.number()).optional(), no_freezing_crossing: z.boolean().optional(), thermal_top_msl_m: z.number().optional() };
-const COLUMN_OUT = z.looseObject({ now_utc: z.string(), available: z.boolean(), kind: z.string().optional(), ...COLUMN_HOUR,
-  inversion_breaks: z.union([z.array(z.tuple([z.number(), z.number(), z.string(), z.string().nullable(), z.string()])), NONE]).optional(),
-  hours: z.array(z.looseObject({ local_time: z.string(), ...COLUMN_HOUR })).optional() });
 const HOUR = z.number().int().min(0).max(23);
-const VERDICT = z.enum(['agree_window', 'agree_no_window', 'split', 'one_core', 'not_judged']), MOVED = z.enum(['steady', 'better', 'worse', 'shifting', 'not_compared']);
-const COMPARE_OUT = z.looseObject({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), not_assessed: z.array(z.string()),
-  days: z.array(z.looseObject({ date: z.string(), kind: z.string(), meaning: z.string().optional(), agreement: z.looseObject({ verdict: VERDICT, reason: z.string().optional() }).optional(), trend: z.looseObject({ verdict: MOVED, reason: z.string().optional() }).optional() })) });
-const CATALOG_OUT = z.looseObject({ now_utc: z.string(), models: z.array(z.looseObject({ model: z.string() })).optional(), auto_pick_now: z.string().nullable().optional() });
 /** A run belongs to one model: `run` needs `model`. */
 const pinned = (args: { model?: string; run?: string }) => args.run === undefined || (args.model !== undefined && args.model !== 'auto');
 const PINNED = { message: 'run needs model: name the model the run belongs to', path: ['run'] };
@@ -111,7 +95,7 @@ const PINNED = { message: 'run needs model: name the model the run belongs to', 
 /** Compact forecast answers. An empty candidates list explicitly means no match. */
 function result(value: object) {
   const text = JSON.stringify(value, (key, field: unknown) => field === null || (key !== 'candidates' && Array.isArray(field) && !field.length) ? undefined : field);
-  return { content: [{ type: 'text' as const, text }], structuredContent: JSON.parse(text) as Record<string, unknown> };
+  return { content: [{ type: 'text' as const, text }] };
 }
 const failure = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
 
@@ -158,7 +142,6 @@ export function createServer(deps: ToolDeps): McpServer {
     }).refine(args => (args.lat === undefined) === (args.lon === undefined), 'give lat and lon together')
       .refine(args => args.lat === undefined || !args.words, 'lat and lon go with the models, not with words: make two calls')
       .refine(args => !args.words || args.model === undefined, 'words and model: make two calls'),
-    outputSchema: CATALOG_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run('catalog', api => catalogAnswer(api, { place: args.lat !== undefined && args.lon !== undefined ? { lat: args.lat, lon: args.lon } : null, words: args.words, model: args.model }, { now: deps.now, signal: ctx.mcpReq.signal })));
 
@@ -172,10 +155,6 @@ export function createServer(deps: ToolDeps): McpServer {
       country: COUNTRY.optional().describe('ISO 3166-1 two-letter country code')
     }).refine(args => (args.name === undefined) === (args.lat !== undefined && args.lon !== undefined) && (args.lat === undefined) === (args.lon === undefined), 'give name, or lat and lon')
       .refine(args => args.radius_km === undefined || args.lat !== undefined, 'radius_km goes with lat and lon'),
-    outputSchema: z.looseObject({
-      candidates: z.array(z.looseObject({ kind: z.enum(['launch', 'town']), name: z.string(), lat: LAT, lon: LON, country: z.string().optional(), region: z.string().optional() })),
-      truncated: z.boolean(), attribution: z.string()
-    }),
     annotations: READ_ONLY
   }, (args, ctx) => run('resolve', () => args.name !== undefined
     ? resolveName(deps.appOrigin, { name: args.name, country: args.country }, ctx.mcpReq.signal)
@@ -203,7 +182,6 @@ export function createServer(deps: ToolDeps): McpServer {
       .refine(given => !given.places || given.places.length * (given.days ?? 1) <= PLACE_DAYS, { message: `at most ${PLACE_DAYS} place-days a call: fewer days, or two calls`, path: ['days'] })
       .refine(given => !given.places || given.detail !== 'hours' || (given.days ?? 1) === 1 && !!given.between && given.places.length * Math.ceil((minutes(given.between.to) - minutes(given.between.from)) / 60) <= PLACE_HOURS,
         { message: `places with detail hours: one day, and between a span of at most ${PLACE_HOURS} hours over all places together (6 places: 4 hours each)`, path: ['detail'] }),
-    outputSchema: POINT_OUT,
     annotations: READ_ONLY
   }, ({ places, lat, lon, include_night, launch_altitude_msl_m, ...args }, ctx) => run('point', async api => {
     const options = { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal };
@@ -221,7 +199,6 @@ export function createServer(deps: ToolDeps): McpServer {
       ...RULES,
       country: COUNTRY.optional().describe('Only launches in this country, ISO 3166-1 two-letter code')
     }).refine(...GOAL_FITS),
-    outputSchema: FIND_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run('find', api => findLaunches(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal })));
 
@@ -237,7 +214,6 @@ export function createServer(deps: ToolDeps): McpServer {
       parts: z.array(z.enum(AREA_PARTS)).min(1).max(AREA_PARTS.length).optional().describe('Defaults to storms, rain and convergence. Request lift for hourly compass sectors of median thermal velocity w* in daylight. Use read_share for coverage'),
       model: MODEL.optional(), run: RUN.optional()
     }).refine(pinned, PINNED),
-    outputSchema: AREA_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run('area', api => areaForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run));
   server.registerTool('compare', {
@@ -253,7 +229,6 @@ export function createServer(deps: ToolDeps): McpServer {
       launch_altitude_msl_m: ALTITUDE.optional().describe('Height of the launch, summit or field, when it is not in the catalogue or differs: wind, lift and cloudbase are judged at it'),
       since_run: RUN.optional().describe('A run id from an earlier answer: what changed since then, against the newest run of that day\'s model')
     }).refine(...GOAL_FITS),
-    outputSchema: COMPARE_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run('compare', api => compareForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal })));
 
@@ -279,7 +254,6 @@ export function createServer(deps: ToolDeps): McpServer {
       .refine(args => args.time === undefined || (args.from_local_hour === undefined && args.to_local_hour === undefined), { message: 'hours go with date', path: ['from_local_hour'] })
       .refine(args => args.from_local_hour === undefined || args.to_local_hour === undefined || (args.to_local_hour >= args.from_local_hour && args.to_local_hour - args.from_local_hour < MAX_SPAN_HOURS),
         { message: `to_local_hour must be at or after from_local_hour, at most ${MAX_SPAN_HOURS} hours: split longer spans`, path: ['to_local_hour'] }),
-    outputSchema: COLUMN_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run('column', api => columnForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run));
 
@@ -295,7 +269,6 @@ export function createServer(deps: ToolDeps): McpServer {
     speed_basis: z.enum(['still_air', 'ground']).optional().describe('still_air applies forecast wind. ground uses the supplied ground average')
   };
   const paired = (p: { speed_kmh?: number; speed_basis?: string }) => (p.speed_kmh === undefined) === (p.speed_basis === undefined);
-  const output = z.looseObject({ now_utc: z.string(), kind: z.string(), not_assessed: z.array(z.string()) });
   server.registerTool('reach', {
     title: 'XC distance and bearing',
     description: 'Read the XC map estimate for one wing at start or the civil-day peak for date; name the wing and hour. If map.linked_map differs, also give the linked solar day\'s status or peak with its local date. Keep past peak, incomplete day, unread hours, hazard, darkness and zero distinct. With an open start and pilot pace, state speed_basis and report the single checked line, first issue and checked_km separately from map distance. Neither gives a landing field. For a tow use column for release-height wind and shear, then downwind.',
@@ -304,7 +277,7 @@ export function createServer(deps: ToolDeps): McpServer {
     }).refine(pinned, PINNED).refine(a => !(a.start && a.date), 'Give start or date')
       .refine(paired, 'Give speed_kmh and speed_basis together')
       .refine(a => !(a.speed_kmh || a.headings) || !!(a.start && a.speed_kmh && a.shape !== 'triangle'), 'A line needs start, open shape and pace'),
-    outputSchema: output, annotations: READ_ONLY
+    annotations: READ_ONLY
   }, (args, ctx) => planning('reach', ctx.mcpReq.signal, !!args.run, (api, options) => reach(api, args, options), args.speed_kmh ? ROUTE_UNITS : undefined, args.speed_kmh ? ROUTE_LEASES : 1));
 
   server.registerTool('suggest', {
@@ -316,7 +289,7 @@ export function createServer(deps: ToolDeps): McpServer {
       launch_altitude_msl_m: ALTITUDE.optional(), solver_speed_kmh: z.number().int().min(MIN_SOLVER_SPEED_KMH).max(MAX_SOLVER_SPEED_KMH).optional().describe('Solver input instead of a preset. Speeds below 36 map to a wing trim near 35 km/h. Use route for exact pace')
     }).refine(pinned, PINNED).refine(a => !(a.start && a.date), 'Give start or date')
       .refine(a => !(a.solver_speed_kmh && a.wing), 'Choose one wing or custom speed'),
-    outputSchema: output, annotations: READ_ONLY
+    annotations: READ_ONLY
   }, (args, ctx) => planning('suggest', ctx.mcpReq.signal, !!args.run, (api, options) => suggest(api, args, options), SEARCH_UNITS));
 
   server.registerTool('route', {
@@ -333,7 +306,7 @@ export function createServer(deps: ToolDeps): McpServer {
     }).refine(pinned, PINNED).refine(a => !!a.points !== !!a.url, 'Give points or url')
       .refine(paired, 'Give speed_kmh and speed_basis together')
       .refine(a => !a.fixed_hour || !(a.speed_kmh || a.pickup || a.land_by), 'Use a timed route for pace, pickup or deadline'),
-    outputSchema: output, annotations: READ_ONLY
+    annotations: READ_ONLY
   }, (args, ctx) => planning('route', ctx.mcpReq.signal, !!(args.run || args.url), (api, options) => task(api, args, { ...options, airspaceTag: deps.airspaceTag }), ROUTE_UNITS, ROUTE_LEASES));
   return server;
 }
