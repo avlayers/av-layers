@@ -16,7 +16,7 @@ import type { XcAirspaceIndex } from './airspace.ts';
 import { buildCandidateGraph, linkVertices } from './candidate-graph.ts';
 import { createChainEvaluator, resolveOriginAir } from './leg-evaluator.ts';
 import {
-  airspaceRing, airspaceTilesAround, airspaceTilesForBox, buildMapDataXcLattice, classifyHardHazard, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
+  AIRSPACE_TILE_ZOOM, airspaceRing, airspaceTilesAround, airspaceTilesForBox, buildMapDataXcLattice, classifyHardHazard, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
   getLatticeMetricBasis, isHardHazard, locateLatticePoint, oct8, searchRadiusM, selectSolarDayFrames, solarDayIndex, xcHazardInputs,
   DIRS, effectiveXcAirspeedMps, prepareSolvedLattice, solveXcGrid, solveXcOpenGrid, suggestXcRoutes, wingFromSpeedKmh,
   XC_HAZ_GUST, XC_HAZ_LOW_CLOUD, XC_HAZ_RAIN, XC_HAZ_STAR, XC_HAZ_STORM, XC_HAZ_WIND_ALOFT,
@@ -31,15 +31,85 @@ import {
 } from '@av/contracts/wind-data';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
 
-/** Airspace from a height limit at each point. A step of a leg takes the lower limit of its middle and its end. */
-const pointAir = (maxAltitudeM: XcAirspaceIndex['maxAltitudeM'], more: Partial<XcAirspaceIndex> = {}): XcAirspaceIndex => ({
-  maxAltitudeM,
-  traceLeg: (lat0, lon0, lat1, lon1) => {
-    const at = (t: number, groundM: number) => maxAltitudeM(lat0 + (lat1 - lat0) * t, lon0 + (lon1 - lon0) * t, groundM);
-    return { maxAltitudeM: (t0, t1, groundM) => Math.min(at(0.5 * (t0 + t1), groundM), at(t1, groundM)), edgeIn: t0 => t0, touchesDanger: () => false };
-  },
-  ...more
-});
+interface BoxZone {
+  readonly k: string; readonly c: string; readonly n: string; readonly f?: string; readonly t: string;
+  readonly short?: string; readonly s: number; readonly nLat: number; readonly w: number; readonly e: number;
+}
+const pushVar = (out: number[], v: number) => {
+  let n = v >>> 0;
+  while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n >>>= 7; }
+  out.push(n);
+};
+const zz = (n: number) => ((n << 1) ^ (n >> 31)) >>> 0;
+const msg = (tag: number, body: readonly number[]) => {
+  const out: number[] = []; pushVar(out, tag); pushVar(out, body.length);
+  for (const b of body) out.push(b);
+  return out;
+};
+const strBytes = (s: string) => [...new TextEncoder().encode(s)];
+const mercPt = (lat: number, lon: number, tx: number, ty: number, extent: number) => {
+  const rad = (lat * Math.PI) / 180, sin = Math.sin(rad);
+  const fx = ((lon + 180) / 360) * (1 << AIRSPACE_TILE_ZOOM);
+  const fy = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * (1 << AIRSPACE_TILE_ZOOM);
+  return [Math.round((fx - tx) * extent), Math.round((fy - ty) * extent)] as const;
+};
+const encodeMvtTile = (tx: number, ty: number, zones: readonly BoxZone[], omitExtent = false): Uint8Array => {
+  const keys = ['k', 'c', 'n', 'f', 't', 's'], extent = omitExtent ? 4096 : 8192;
+  const vals: string[] = [];
+  const valIdx = (s: string) => { const i = vals.indexOf(s); if (i >= 0) return i; vals.push(s); return vals.length - 1; };
+  const feats: number[][] = [];
+  for (const z of zones) {
+    const [x0, y0] = mercPt(z.nLat, z.w, tx, ty, extent), [x1, y1] = mercPt(z.s, z.e, tx, ty, extent);
+    const tags: number[] = [];
+    for (const [ki, sv] of [[0, z.k], [1, z.c], [2, z.n], [3, z.f], [4, z.t], [5, z.short ?? z.n]] as const) {
+      if (sv === undefined) continue;
+      pushVar(tags, ki); pushVar(tags, valIdx(sv));
+    }
+    const geom: number[] = [];
+    pushVar(geom, (1 << 3) | 1); pushVar(geom, zz(x0)); pushVar(geom, zz(y0));
+    pushVar(geom, (3 << 3) | 2);
+    pushVar(geom, zz(x1 - x0)); pushVar(geom, zz(0));
+    pushVar(geom, zz(0)); pushVar(geom, zz(y1 - y0));
+    pushVar(geom, zz(x0 - x1)); pushVar(geom, zz(0));
+    pushVar(geom, (1 << 3) | 7);
+    feats.push([...msg(18, tags), 24, 3, ...msg(34, geom)]);
+  }
+  const layer = [
+    120, 2, ...msg(10, strBytes('area')), ...omitExtent ? [] : [40, 128, 64],
+    ...keys.flatMap(k => msg(26, strBytes(k))),
+    ...vals.flatMap(v => msg(34, msg(10, strBytes(v)))),
+    ...feats.flatMap(f => msg(18, f))
+  ];
+  return Uint8Array.from(msg(26, layer));
+};
+
+/** Production airspace over lat/lon boxes, cut along the z7 tiles they cross. */
+const boxAir = (zones: readonly BoxZone[], controlled?: 'include'): XcAirspaceIndex => {
+  const tiles = new Map<number, DecodedAirspaceTile>(), Z = 1 << AIRSPACE_TILE_ZOOM;
+  const lonAt = (x: number) => (x / Z) * 360 - 180, latAt = (y: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / Z))) * 180) / Math.PI;
+  const byTile = new Map<number, BoxZone[]>();
+  for (const z of zones) {
+    const [x0, y0] = mercPt(z.nLat, z.w, 0, 0, 1e6).map(v => v / 1e6), [x1, y1] = mercPt(z.s, z.e, 0, 0, 1e6).map(v => v / 1e6);
+    for (let tx = Math.floor(x0); tx <= Math.floor(x1 - 1e-9); tx++) {
+      for (let ty = Math.floor(y0); ty <= Math.floor(y1 - 1e-9); ty++) {
+        const cut = { ...z, w: Math.max(z.w, lonAt(tx)), e: Math.min(z.e, lonAt(tx + 1)), nLat: Math.min(z.nLat, latAt(ty)), s: Math.max(z.s, latAt(ty + 1)) };
+        const key = tx * Z + ty;
+        byTile.set(key, [...byTile.get(key) ?? [], cut]);
+      }
+    }
+  }
+  for (const [key, cut] of byTile) tiles.set(key, decodeAirspaceMvtTile(encodeMvtTile(Math.floor(key / Z), key % Z, cut)));
+  return createXcAirspaceIndex(tiles, controlled);
+};
+/** A limit from `f` over 3 degrees around (`lat`, `lon`), but none within `half` degrees of it. */
+const holeAir = (lat: number, lon: number, half: number, f: string) => boxAir([
+  limitBox(lat - 3, lat - half, lon - 3, lon + 3, f), limitBox(lat + half, lat + 3, lon - 3, lon + 3, f),
+  limitBox(lat - half, lat + half, lon - 3, lon - half, f), limitBox(lat - half, lat + half, lon + half, lon + 3, f)
+]);
+/** Airspace with a limit only far from every test lattice: present, but nothing near the tests. */
+const farAir = () => boxAir([limitBox(-1, 0, 0, 1, '1000 m MSL')]);
+/** A limit from `f` (a published limit key such as `1950 m MSL`) over a lat/lon box. */
+const limitBox = (s: number, nLat: number, w: number, e: number, f: string, k = 'nogo'): BoxZone => ({ k, c: 'R', n: 'TEST', f, t: '195 FL STD', s, nLat, w, e });
 
 function makeSyntheticLattice(opts: {
   lon0?: number;
@@ -141,7 +211,9 @@ describe('@av/xc space-time solver & task optimizer', () => {
 
   it('checks just launch airspace when no start qualifies and prepares each covered grid cell once for both fields', () => {
     let calls = 0;
-    const airspace = pointAir(() => { calls++; return Infinity; });
+    // Counts the solver's own point reads, not the index's internal ones.
+    const far = farAir();
+    const airspace: XcAirspaceIndex = { ...far, maxAltitudeM: (la, lo, g) => { calls++; return far.maxAltitudeM(la, lo, g); } };
     const lattice = { ...makeSyntheticLattice({ columns: 12, rows: 12, climbMps: 0 }), airspace };
     const rejected = suggestXcRoutes(lattice, { lat: 45.8, lon: 6.2 });
     expect(rejected.summary.unflyableReason).toBe('no-lift');
@@ -273,8 +345,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
   it('solves a full 48x48x8 space-time grid AND 4-mode route optimization in milliseconds', () => {
     const lattice = makeSyntheticLattice({ columns: 48, rows: 48, windU: 1.8, windV: 0.9, climbMps: 2.1, ceilingM: 2900 });
     for (let i = 0; i < 3; i++) {
-      const warmSolved = solveXcGrid(lattice);
-      suggestXcRoutes(lattice, { lat: 45.8, lon: 6.2 }, { solved: warmSolved });
+      solveXcGrid(lattice);
+      suggestXcRoutes(lattice, { lat: 45.8, lon: 6.2 });
       suggestXcRoutes(lattice, { lat: 45.8, lon: 6.2 });
     }
     const t0 = performance.now();
@@ -405,7 +477,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const solved = solveXcGrid(lat, XC_POLAR_PRESETS['pg-sport']);
       expect(solved.dayPeakTriangleM[center]!).toBe(0);
       expect(solved.dayPeakOpenM[center]!).toBeLessThan(15_000);
-      const est = suggestXcRoutes(lat, { lat: lat.lats[center]!, lon: lat.lons[center]! }, { solved });
+      const est = suggestXcRoutes(lat, { lat: lat.lats[center]!, lon: lat.lons[center]! });
       expect(est.routes).toHaveLength(0);
       expect(est.summary.maxOpenKm).toBe(0);
     }
@@ -424,7 +496,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     for (let f = 0; f < poisoned.frames.length; f++) poisoned.hazard[f * 625 + midRow * 25 + midCol] = 1;
     const pLoc = locateLatticePoint(poisoned, clearOrig.lat, clearOrig.lon);
     const allFrames = poisoned.frames.map((_, i) => i);
-    const pSolved = solveXcGrid(clear, XC_POLAR_PRESETS['pg-sport'], { triangleCell: pLoc.cell });
+    const pSolved = solveXcGrid(clear, XC_POLAR_PRESETS['pg-sport']);
     const graph = buildCandidateGraph(clear, pSolved, clearOrig, pLoc, allFrames);
     const endIdx = graph.vertices.findIndex(v => distanceM(v.tp, baseOpen.turnpoints.at(-1)!) < 50);
     expect(endIdx).toBeGreaterThan(0);
@@ -453,8 +525,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const windy = makeSyntheticLattice({ windU: 4.0, windV: -1.5, climbMps: 2.0, ceilingM: 2700 });
     const orig = { lat: windy.lats[16 * 32 + 16]!, lon: windy.lons[16 * 32 + 16]!, groundM: 600 };
     const wLoc = locateLatticePoint(windy, orig.lat, orig.lon);
-    const wSolved = solveXcGrid(windy, XC_POLAR_PRESETS['pg-sport'], { triangleCell: wLoc.cell });
-    const windyEst = suggestXcRoutes(windy, orig, { solved: wSolved });
+    const wSolved = solveXcGrid(windy, XC_POLAR_PRESETS['pg-sport']);
+    const windyEst = suggestXcRoutes(windy, orig);
     const wFrames = windy.frames.map((_, i) => i);
     const wGraph = buildCandidateGraph(windy, wSolved, orig, wLoc, wFrames);
     for (const r of [...windyEst.routes, ...windyEst.alternatives!]) {
@@ -595,7 +667,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       if (y >= 4) grid.climbMps[i] = 0.7;
       if (y < 0 || Math.abs(x) > y + 1) grid.hazard[i] = 1;
     }
-    const distance = () => solveXcGrid(grid, XC_POLAR_PRESETS['pg-sport'], { triangleCell: origin }).triangleM[origin]!;
+    const distance = () => solveXcGrid(grid, XC_POLAR_PRESETS['pg-sport']).triangleM[origin]!;
     expect(distance()).toBeGreaterThan(35_000);
     for (let f = 0; f < 3; f++) for (const row of [4, 5]) grid.hazard[f * cells + origin + row * columns] = 1;
     expect(distance()).toBeLessThan(25_000);
@@ -638,7 +710,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
         }
       }
     }
-    const slopeSolved = solveXcGrid(slope, XC_POLAR_PRESETS['pg-sport'], { triangleCell: center12 });
+    const slopeSolved = solveXcGrid(slope, XC_POLAR_PRESETS['pg-sport']);
     const eastCell = 12 * 25 + 18;
     const slopeGraph = {
       vertices: [
@@ -738,7 +810,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
         if (c !== triOrigin) frameGapTri.hazard[f * 225 + c] = 1;
       }
     }
-    const gapSolved = solveXcGrid(frameGapTri, XC_POLAR_PRESETS['pg-sport'], { triangleCell: triOrigin });
+    const gapSolved = solveXcGrid(frameGapTri, XC_POLAR_PRESETS['pg-sport']);
     expect(gapSolved.triangleM[0 * 225 + triOrigin]!).toBe(0);
 
     // 6b. Closed-triangle solver verifies interior Leg-2 chord at actual candidate radius (blocked NE corridor cuts 0°->60° chord)
@@ -758,7 +830,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
         }
       }
     }
-    const baySolved = solveXcGrid(bayTri, XC_POLAR_PRESETS['pg-sport'], { triangleCell: bayOrig });
+    const baySolved = solveXcGrid(bayTri, XC_POLAR_PRESETS['pg-sport']);
     // Only a triangle small enough to pass south-west of the blocked chord cells fits.
     expect(baySolved.triangleM[bayOrig]!).toBeGreaterThan(20_000);
     expect(baySolved.triangleM[bayOrig]!).toBeLessThan(36_000);
@@ -1036,15 +1108,15 @@ describe('@av/xc space-time solver & task optimizer', () => {
       }
     }
     const midCell = gapMid * gapN + gapMid;
-    const gapSolved = solveXcGrid(gapLattice, XC_POLAR_PRESETS['pg-sport'], { triangleCell: midCell });
+    const gapSolved = solveXcGrid(gapLattice, XC_POLAR_PRESETS['pg-sport']);
     expect(gapSolved.openM[midCell]! / 1000).toBeLessThan(18);
-    expect(suggestXcRoutes(gapLattice, { lat: 45, lon: 6, groundM: 600 }, { solved: gapSolved }).routes).toHaveLength(0);
+    expect(suggestXcRoutes(gapLattice, { lat: 45, lon: 6, groundM: 600 }).routes).toHaveLength(0);
 
     const rainLattice = makeSyntheticLattice({ windU: 0, windV: 0, climbMps: 2.2 });
     const rainOrigin = locateLatticePoint(rainLattice, 45.8, 6.2).cell;
     // Frame 1 (`11:00`) carries trailing `(10:00, 11:00]` rain at launch
     rainLattice.hazard[1 * rainLattice.columns * rainLattice.rows + rainOrigin] = 1;
-    const rainSolved = solveXcGrid(rainLattice, XC_POLAR_PRESETS['pg-sport'], { triangleCell: rainOrigin });
+    const rainSolved = solveXcGrid(rainLattice, XC_POLAR_PRESETS['pg-sport']);
     expect(rainSolved.openM[rainOrigin]).toBe(0);
     const rainRoutes = suggestXcRoutes(rainLattice, { lat: 45.8, lon: 6.2, groundM: 600 }).routes;
     expect(rainRoutes.length).toBeGreaterThan(0);
@@ -1086,57 +1158,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
   });
 
   describe('OpenAIP ceilings', () => {
-    interface BoxZone {
-      readonly k: string; readonly c: string; readonly n: string; readonly f?: string; readonly t: string;
-      readonly short?: string; readonly s: number; readonly nLat: number; readonly w: number; readonly e: number;
-    }
-    const pushVar = (out: number[], v: number) => {
-      let n = v >>> 0;
-      while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n >>>= 7; }
-      out.push(n);
-    };
-    const zz = (n: number) => ((n << 1) ^ (n >> 31)) >>> 0;
-    const msg = (tag: number, body: readonly number[]) => {
-      const out: number[] = []; pushVar(out, tag); pushVar(out, body.length);
-      for (const b of body) out.push(b);
-      return out;
-    };
-    const strBytes = (s: string) => [...new TextEncoder().encode(s)];
-    const mercPt = (lat: number, lon: number, tx: number, ty: number, extent: number) => {
-      const rad = (lat * Math.PI) / 180, sin = Math.sin(rad);
-      const fx = ((lon + 180) / 360) * 128;
-      const fy = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * 128;
-      return [Math.round((fx - tx) * extent), Math.round((fy - ty) * extent)] as const;
-    };
-    const encodeMvtTile = (tx: number, ty: number, zones: readonly BoxZone[], omitExtent = false): Uint8Array => {
-      const keys = ['k', 'c', 'n', 'f', 't', 's'], extent = omitExtent ? 4096 : 8192;
-      const vals: string[] = [];
-      const valIdx = (s: string) => { const i = vals.indexOf(s); if (i >= 0) return i; vals.push(s); return vals.length - 1; };
-      const feats: number[][] = [];
-      for (const z of zones) {
-        const [x0, y0] = mercPt(z.nLat, z.w, tx, ty, extent), [x1, y1] = mercPt(z.s, z.e, tx, ty, extent);
-        const tags: number[] = [];
-        for (const [ki, sv] of [[0, z.k], [1, z.c], [2, z.n], [3, z.f], [4, z.t], [5, z.short ?? z.n]] as const) {
-          if (sv === undefined) continue;
-          pushVar(tags, ki); pushVar(tags, valIdx(sv));
-        }
-        const geom: number[] = [];
-        pushVar(geom, (1 << 3) | 1); pushVar(geom, zz(x0)); pushVar(geom, zz(y0));
-        pushVar(geom, (3 << 3) | 2);
-        pushVar(geom, zz(x1 - x0)); pushVar(geom, zz(0));
-        pushVar(geom, zz(0)); pushVar(geom, zz(y1 - y0));
-        pushVar(geom, zz(x0 - x1)); pushVar(geom, zz(0));
-        pushVar(geom, (1 << 3) | 7);
-        feats.push([...msg(18, tags), 24, 3, ...msg(34, geom)]);
-      }
-      const layer = [
-        120, 2, ...msg(10, strBytes('area')), ...omitExtent ? [] : [40, 128, 64],
-        ...keys.flatMap(k => msg(26, strBytes(k))),
-        ...vals.flatMap(v => msg(34, msg(10, strBytes(v)))),
-        ...feats.flatMap(f => msg(18, f))
-      ];
-      return Uint8Array.from(msg(26, layer));
-    };
 
     // Real Queenstown / Coronet Peak OpenAIP airspace stack (spanning the 168.75°E z7 tile seam 123/81 <-> 124/81)
     const zones: BoxZone[] = [
@@ -1243,8 +1264,9 @@ describe('@av/xc space-time solver & task optimizer', () => {
       // The launch is dark an hour before the west of its leg.
       for (let i = 5 * 1024; i < lattice.daylight.length; i++) if (i >= 6 * 1024 || i % 32 > 13) lattice.daylight[i] = 0;
       const vertices = ([[-45, 148], [-45.02, 147.5]] as const).map(([lat, lon]) => ({ ...locateLatticePoint(lattice, lat, lon), tp: { lat, lon, groundM: 600 }, clipped: false, distM: 0, azDeg: 0, score: 0 }));
+      const far = farAir();
       const fly = (edgeIn: (t0: number) => number) => createChainEvaluator(
-        { ...lattice, airspace: { maxAltitudeM: () => Infinity, traceLeg: () => ({ maxAltitudeM: () => Infinity, touchesDanger: () => false, edgeIn }) } },
+        { ...lattice, airspace: { ...far, traceLeg: (...leg) => ({ ...far.traceLeg(...leg), edgeIn }) } },
         XC_POLAR_PRESETS['pg-sport'], { vertices, ...linkVertices(vertices, 'open') }, vertices[0]!.cell, null, [0, 1, 2, 3, 4]
       ).evalChain([0, 1], 3, 'open', 29_067); // a step begins within 1 ms of the last frame
       expect(fly(t0 => t0)).not.toBeNull();
@@ -1739,7 +1761,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(lateRes.summary.unflyableReason).toBe('hazard');
 
     // Launch airspace ceiling between `lGnd + 200` and `reqAlt` (`lGnd + 350`) must diagnose `'hazard'`
-    const lowAirRes = suggestXcRoutes({ ...coarseLat, airspace: pointAir(() => 1950) }, { lat: -44.85, lon: 168.75, groundM: 1700 });
+    const lowAirRes = suggestXcRoutes({ ...coarseLat, airspace: boxAir([limitBox(-47, -43, 166, 171, '1980 m MSL')]) }, { lat: -44.85, lon: 168.75, groundM: 1700 });
     expect(lowAirRes.routes).toHaveLength(0);
     expect(lowAirRes.summary.unflyableReason).toBe('hazard');
   });
@@ -2228,7 +2250,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const graph = buildCandidateGraph(gfsLat, weakSolved, origin, origLoc, allFrames);
     expect(graph.triVertexLimit).toBeGreaterThan(1);
 
-    const res = suggestXcRoutes(gfsLat, origin, { polar: 'pg-sport', solved: weakSolved });
+    const res = suggestXcRoutes(gfsLat, origin, { polar: 'pg-sport' });
     expect(res.summary.unflyableReason).toBeNull();
     expect(res.summary.maxFaiTriangleKm + res.summary.maxFlatTriangleKm).toBeGreaterThan(15);
     expect(res.summary.maxOutAndReturnKm).toBeGreaterThan(15);
@@ -2243,7 +2265,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const eyeLat: XcLattice = { ...gfsLat, climbMps: eyeClimb, hazard: eyeHaz };
     const eyeGraph = buildCandidateGraph(eyeLat, weakSolved, origin, origLoc, allFrames);
     expect(eyeGraph.triVertexLimit).toBe(1);
-    const eyeRes = suggestXcRoutes(eyeLat, origin, { polar: 'pg-sport', solved: weakSolved });
+    const eyeRes = suggestXcRoutes(eyeLat, origin, { polar: 'pg-sport' });
     expect(eyeRes.routes).toHaveLength(0);
     expect(eyeRes.summary.unflyableReason).toBe('hazard');
 
@@ -2334,7 +2356,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const bLoc = locateLatticePoint(base, bOrig.lat, bOrig.lon);
     // Lower launch ceiling so glider climbs mid-leg and exercises the scaled 90 s climb budget across substeps
     for (let f = 0; f < base.frames.length; f++) base.ceilingM[f * bCells + bLoc.cell] = 1500;
-    const emptyAir = { ...base, airspace: pointAir(() => Infinity) };
+    const emptyAir = { ...base, airspace: farAir() };
     const bSolved = solveXcOpenGrid(base, XC_POLAR_PRESETS['hang-glider'], { allowWindHazard: true });
     const bFrames = base.frames.map((_, i) => i);
     const bGraph = buildCandidateGraph(base, bSolved, bOrig, bLoc, bFrames);
@@ -2647,11 +2669,11 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const evHaz = createChainEvaluator({ ...lat, hazard: hazAtF3 }, XC_POLAR_PRESETS['pg-sport'], graph, uCell, 500, [0, 1, 2, 3, 4]);
     expect(evHaz.evalChain([0, 1], 0, 'open')).toBeNull();
 
-    // 2. A strip between the 2500 m and 3000 m step ends blocks the leg.
+    // 2. A surface strip between the 2500 m and 3000 m step ends blocks the leg: the leg trace finds it.
     const midBarrierM = 2750;
     const barrierLon = uTp.lon + (vTp.lon - uTp.lon) * (midBarrierM / dM);
     const halfBandDeg = 80 / (111_195 * Math.cos(45 * Math.PI / 180)); // ±80 m wide -> misses 2500 m & 3000 m, hits 2750 m!
-    const midOnlyAir = pointAir((_la: number, lo: number) => Math.abs(lo - barrierLon) <= halfBandDeg ? 0 : Infinity);
+    const midOnlyAir = boxAir([limitBox(uTp.lat - 1, uTp.lat + 1, barrierLon - halfBandDeg, barrierLon + halfBandDeg, '0 ft GND')]);
     const evAir = createChainEvaluator({ ...lat, airspace: midOnlyAir }, XC_POLAR_PRESETS['pg-sport'], graph, uCell, 500, [0, 1, 2, 3, 4]);
     expect(evAir.evalChain([0, 1], 0, 'open')).toBeNull();
   });
@@ -2926,10 +2948,12 @@ describe('@av/xc space-time solver & task optimizer', () => {
       pairUy: Float32Array.of(0, 0, 0, 0)
     };
     const shelfMidLon = 0.5 * (uTp.lon + vTp.lon);
+    // A TMA from 1,830 m MSL over the east half of the leg: 1,800 m after the 30 m buffer.
+    const tmaAir = boxAir([limitBox(44, 46, shelfMidLon, 8, '1830 m MSL')]);
     const sport = XC_POLAR_PRESETS['pg-sport'];
-    const clearEv = createChainEvaluator({ ...shelfLat, airspace: pointAir(() => Infinity) }, sport, shelfGraph, uCell, 1200, [0, 1, 2, 3]);
+    const clearEv = createChainEvaluator({ ...shelfLat, airspace: farAir() }, sport, shelfGraph, uCell, 1200, [0, 1, 2, 3]);
     const tmaEv = createChainEvaluator(
-      { ...shelfLat, airspace: pointAir((_la, lo) => lo >= shelfMidLon ? 1800 : Infinity) },
+      { ...shelfLat, airspace: tmaAir },
       sport, shelfGraph, uCell, 1200, [0, 1, 2, 3]
     );
     const rClear = clearEv.evalChain([0, 1], 0, 'open')!;
@@ -2943,9 +2967,9 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const tightLat: XcLattice = { ...shelfLat, frames: frames.slice(0, 2) };
     const clearDurMs = Date.parse(rClear.arrivalTime) - baseMs;
     const tightOffMs = Math.max(60_000, Math.round(6_600_000 - clearDurMs));
-    const tightClear = createChainEvaluator({ ...tightLat, airspace: pointAir(() => Infinity) }, sport, shelfGraph, uCell, 1200, [0, 1]);
+    const tightClear = createChainEvaluator({ ...tightLat, airspace: farAir() }, sport, shelfGraph, uCell, 1200, [0, 1]);
     const tightTma = createChainEvaluator(
-      { ...tightLat, airspace: pointAir((_la, lo) => lo >= shelfMidLon ? 1800 : Infinity) },
+      { ...tightLat, airspace: tmaAir },
       sport, shelfGraph, uCell, 1200, [0, 1]
     );
     expect(tightClear.evalChain([0, 1], 0, 'open', tightOffMs)).not.toBeNull();
@@ -2955,18 +2979,18 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const midCell = 2 * cols + 3;
     descHaz[2 * cells + midCell] = 1;
     const hazClear = createChainEvaluator(
-      { ...shelfLat, hazard: descHaz, airspace: pointAir(() => Infinity) },
+      { ...shelfLat, hazard: descHaz, airspace: farAir() },
       sport, shelfGraph, uCell, 1200, [0, 1, 2, 3]
     );
     const hazTma = createChainEvaluator(
-      { ...shelfLat, hazard: descHaz, airspace: pointAir((_la, lo) => lo >= shelfMidLon ? 1800 : Infinity) },
+      { ...shelfLat, hazard: descHaz, airspace: tmaAir },
       sport, shelfGraph, uCell, 1200, [0, 1, 2, 3]
     );
     expect(hazClear.evalChain([0, 1], 0, 'open', 300_000)).not.toBeNull();
     expect(hazTma.evalChain([0, 1], 0, 'open', 300_000)).toBeNull();
     // Terrain clearance violation (`airMax = 1550 m < crest 1400 + 180`) rejects the leg
     const lowShelfEv = createChainEvaluator(
-      { ...shelfLat, airspace: pointAir((_la, lo) => lo >= shelfMidLon ? 1550 : Infinity) },
+      { ...shelfLat, airspace: boxAir([limitBox(44, 46, shelfMidLon, 8, '1580 m MSL')]) },
       sport, shelfGraph, uCell, 1200, [0, 1, 2, 3]
     );
     expect(lowShelfEv.evalChain([0, 1], 0, 'open')).toBeNull();
@@ -2981,24 +3005,17 @@ describe('@av/xc space-time solver & task optimizer', () => {
     };
     for (const order of [[[0, 1], [0, 2, 1]], [[0, 2, 1], [0, 1]]]) {
       const band = createChainEvaluator(
-        { ...shelfLat, airspace: pointAir((la, lo) => la > lats[3 * cols]! && Math.abs(lo - shelfMidLon) < 0.03 ? -Infinity : Infinity) },
+        { ...shelfLat, airspace: boxAir([limitBox(lats[3 * cols]!, 46, shelfMidLon - 0.03, shelfMidLon + 0.03, '0 ft GND')]) },
         sport, aroundGraph, uCell, 1200, [0, 1, 2, 3]
       );
       expect(order.map(chain => band.evalChain(chain, 0, 'open') !== null)).toEqual(order.map(chain => chain.length === 3));
     }
 
     // A 1,750 m shelf over a 1,400 m crest leaves 320 m after the buffer. One 500 m glide costs 52 m.
-    const shelf = (from = 6600, to = 6900, cap = 1720): NonNullable<XcLattice['airspace']> => {
+    const shelf = (from = 6600, to = 6900, cap = 1720) => {
       const west = uTp.lon + (vTp.lon - uTp.lon) * from / legDistM;
       const east = uTp.lon + (vTp.lon - uTp.lon) * to / legDistM;
-      return {
-        maxAltitudeM: (_, lon) => lon >= west && lon <= east ? cap : Infinity,
-        traceLeg: (_, a, _lat, b) => ({
-          maxAltitudeM: (t0, t1) => Math.min(a + (b - a) * t0, a + (b - a) * t1) <= east && Math.max(a + (b - a) * t0, a + (b - a) * t1) >= west ? cap : Infinity,
-          touchesDanger: () => false,
-          edgeIn: (t0, t1) => Math.min(...[west, east].map(at => (at - a) / (b - a)).filter(t => t >= t0 && t <= t1))
-        })
-      };
+      return boxAir([limitBox(44, 46, west, east, `${cap + 30} m MSL`)]);
     };
     const across = (change: Partial<XcLattice> = {}) => createChainEvaluator(
       { ...shelfLat, airspace: shelf(), ...change }, sport, shelfGraph, uCell, 1200, [0, 1, 2, 3]
@@ -3294,15 +3311,14 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(gridChecks).toBe(5);
 
     // Deterministic maxEvaluations caps chain evaluations even without a wall-clock check.
-    const solved = solveXcOpenGrid(lattice);
-    let cappedChecks = 0;
-    const capped = suggestXcRoutes(lattice, origin, {
-      solved,
-      maxEvaluations: 12,
-      checkpoint() { cappedChecks++; }
-    });
-    // Two setup checkpoints, then all 12 permitted evaluations.
-    expect(cappedChecks).toBe(14);
+    const run = (maxEvaluations: number) => {
+      let checks = 0;
+      const est = suggestXcRoutes(lattice, origin, { maxEvaluations, checkpoint() { checks++; } });
+      return { checks, est };
+    };
+    const capped = run(12).est;
+    // Each permitted evaluation adds one checkpoint, after the same setup and map solve.
+    expect(run(13).checks - run(12).checks).toBe(1);
     expect(capped.routes.map(r => [r.mode, r.xcPoints])).toEqual([['oar', 75.6], ['open', 37.8]]);
   });
 
@@ -4195,7 +4211,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
           if (offM >= gapM + step) lattice.ceilingM[i] = 1300;
           else if (offM >= gapM) { lattice.climbMps[i] = 0; lattice.crestM[cell] = 1000; }
         }
-        return solveXcGrid(lattice, polar, { triangleCell: middle }).triangleM[middle]!;
+        return solveXcGrid(lattice, polar).triangleM[middle]!;
       };
       for (const [gapM, fitsM] of [[10_000, 34_000], [14_000, 35_000]] as const) {
         expect(triangleM(gapM)).toBeGreaterThan(fitsM);
@@ -4240,7 +4256,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       }
     }
     const polar = XC_POLAR_PRESETS['hang-glider'];
-    const withJet = solveXcGrid(grid, polar, { triangleCell: origin }).triangleM[origin]!;
+    const withJet = solveXcGrid(grid, polar).triangleM[origin]!;
     // Control: remove the SW Leg-2 jet so only the smaller north baseline remains
     const noJet: XcLattice = { ...grid, windU: grid.windU.slice(), windV: grid.windV.slice() };
     for (let f = 0; f < 3; f++) {
@@ -4255,7 +4271,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
         }
       }
     }
-    const withoutJet = solveXcGrid(noJet, polar, { triangleCell: origin }).triangleM[origin]!;
+    const withoutJet = solveXcGrid(noJet, polar).triangleM[origin]!;
     expect(withJet).toBeGreaterThan(withoutJet + 1000);
   });
 
@@ -4830,20 +4846,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(['m3', 'm4']).toContain(fai!.startFrame);
     expect(fai!.distanceKm).toBeGreaterThan(50);
 
-    // Pre-solved solveXcGrid with triangleM = 0 on high-openM sheltered morning frames must not mix openM fallback with midday triangleM > 0
-    const triSolved = solveXcGrid(lat, XC_POLAR_PRESETS['pg-sport'], { triangleCell: oCell, allowWindHazard: true });
-    const mixedLat: XcLattice = { ...lat, windU: lat.windU.slice() };
-    for (let f = 0; f < 4; f++) {
-      triSolved.openM[f * cells + oCell] = 200_000;
-      triSolved.triangleM[f * cells + oCell] = 0;
-      mixedLat.windU[f * cells + oCell] = 0.5; // sheltered origin would score ~180k under openM fallback if mixed with triangleM
-    }
-    expect(triSolved.triangleM[4 * cells + oCell]!).toBeGreaterThan(0);
-    const triRes = suggestXcRoutes(mixedLat, origin, { mode: 'fai', polar: 'pg-sport', solved: triSolved });
-    const triFai = triRes.routes.find(r => r.mode === 'fai');
-    expect(triFai).toBeDefined();
-    expect(['m3', 'm4']).toContain(triFai!.startFrame);
-
     // Unavailable next-frame NaN wind (f=3 after valid start f=2) must not poison closedRank sorting in heuristic mode
     const nanWindLat: XcLattice = {
       ...lat,
@@ -4861,7 +4863,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(nanWindFai!.distanceKm).toBeGreaterThan(50);
   });
 
-  it('supports 2-leg open pairs across full V, 500 m lGnd NaN fallback, and mismatched solved allowWindHazard guard (#1593)', () => {
+  it('supports 2-leg open pairs across full V and the 500 m lGnd NaN fallback (#1593)', () => {
     // 1. 2-leg open route across full V: far vertex > 245 km (MAX_SUGGESTED_ROUTE_M * 0.49) only exists at index >= triVertexLimit
     const cols = 45, rows = 15, cells = cols * rows, F = 8, dxM = 10_000, dyM = 10_000;
     const baseMs = Date.UTC(2026, 6, 15, 9, 0, 0);
@@ -4898,9 +4900,17 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const nanLat = makeSyntheticLattice({ columns: 20, rows: 20, climbMps: 2.2, ceilingM: 2800, windU: 1.0, windV: 0 });
     const nanOrigCell = 10 * 20 + 10;
     nanLat.groundM[nanOrigCell] = Number.NaN;
-    const seenGnds: number[] = [];
+    const seenGnds: number[] = [], agl = boxAir([limitBox(40, 50, 0, 12, '2230 m GND')]);
+    const seenAir: XcAirspaceIndex = {
+      ...agl,
+      maxAltitudeM: (la, lo, g) => { seenGnds.push(g); return agl.maxAltitudeM(la, lo, g); },
+      traceLeg: (...leg) => {
+        const t = agl.traceLeg(...leg);
+        return { ...t, maxAltitudeM: (t0, t1, g) => { seenGnds.push(g); return t.maxAltitudeM(t0, t1, g); } };
+      }
+    };
     const nanRes = suggestXcRoutes(
-      { ...nanLat, airspace: pointAir((_la, _lo, g) => { seenGnds.push(g); return g + 2200; }) },
+      { ...nanLat, airspace: seenAir },
       { lat: nanLat.lats[nanOrigCell]!, lon: nanLat.lons[nanOrigCell]! },
       { mode: 'open', polar: 'pg-sport' }
     );
@@ -4908,32 +4918,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(seenGnds.every(Number.isFinite)).toBe(true);
     expect(nanRes.origin.groundM).toBeNull();
     expect(nanRes.routes.length).toBeGreaterThan(0);
-
-    // 3. Caller-supplied solved with mismatched allowWindHazard re-solves instead of silently capping at 24 km
-    const whBase = makeSyntheticLattice({ columns: 24, rows: 24, climbMps: 2.2, ceilingM: 2800, windU: 2.0, windV: 0 });
-    const whCells = whBase.columns * whBase.rows;
-    const whLat: XcLattice = {
-      ...whBase,
-      hazard: new Uint8Array(whBase.frames.length * whCells).fill(1),
-      windOnlyHazard: new Uint8Array(whBase.frames.length * whCells).fill(1)
-    };
-    const whOrigCell = 12 * 24 + 12;
-    const whOrig = { lat: whLat.lats[whOrigCell]!, lon: whLat.lons[whOrigCell]!, groundM: 600 };
-    const strictSolved = solveXcOpenGrid(whLat, XC_POLAR_PRESETS['pg-sport']);
-    expect(strictSolved.allowWindHazard).toBe(false);
-    expect(strictSolved.dayPeakOpenM[whOrigCell]!).toBe(0);
-
-    const freshRes = suggestXcRoutes(whLat, whOrig, { polar: 'pg-sport' });
-    const guardedRes = suggestXcRoutes(whLat, whOrig, { polar: 'pg-sport', solved: strictSolved });
-    expect(guardedRes.summary.maxOpenKm).toBeGreaterThan(40);
-    expect(guardedRes).toEqual(freshRes);
-
-    // Matching allowWindHazard: true solved is reused without re-solving
-    const relaxedSolved = solveXcOpenGrid(whLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
-    expect(relaxedSolved.allowWindHazard).toBe(true);
-    let checks = 0;
-    suggestXcRoutes(whLat, whOrig, { polar: 'pg-sport', solved: relaxedSolved, maxEvaluations: 8, checkpoint: () => { checks++; } });
-    expect(checks).toBeLessThanOrEqual(10);
   });
 
   it('reads only contract-bound 500 m AGL and lift-top overview modes with distinct vectors and statuses', async () => {
@@ -5127,11 +5111,11 @@ describe('@av/xc space-time solver & task optimizer', () => {
       }
     }
 
-    const gridSolved = solveXcGrid(ridge, XC_POLAR_PRESETS['pg-sport'], { triangleCell: origCell });
+    const gridSolved = solveXcGrid(ridge, XC_POLAR_PRESETS['pg-sport']);
     expect(gridSolved.dayPeakTriangleM[origCell]!).toBeGreaterThan(25_000);
 
     const origin = { lat: ridge.lats[origCell]!, lon: ridge.lons[origCell]!, name: 'Ridge Launch', groundM: 750 };
-    const est = suggestXcRoutes(ridge, origin, { mode: 'fai', polar: 'pg-sport', solved: gridSolved });
+    const est = suggestXcRoutes(ridge, origin, { mode: 'fai', polar: 'pg-sport' });
     expect(routeEstimateResponseSchema.safeParse(est).success).toBe(true);
     const fai = est.routes.find(r => r.mode === 'fai');
     expect(fai).toBeDefined();
@@ -5289,7 +5273,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       aftTq[fc] = 63;
     }
     const aftGustLat: XcLattice = { ...gustField, hazard: aftGustHaz, windOnlyHazard: aftWh, windLayerQ: gLq, windTermQ: aftTq };
-    const aftSolved = solveXcGrid(aftGustLat, XC_POLAR_PRESETS['pg-club'], { allowWindHazard: true, triangleCell: gOrig });
+    const aftSolved = solveXcGrid(aftGustLat, XC_POLAR_PRESETS['pg-club'], { allowWindHazard: true });
     expect(aftSolved.openM[gOrig]!).toBeGreaterThan(20_000);
     expect(aftSolved.openM[gCells + gOrig]!).toBe(0);
     const aftEst = suggestXcRoutes(aftGustLat, { lat: aftGustLat.lats[gOrig]!, lon: aftGustLat.lons[gOrig]!, groundM: 650 }, { polar: 'pg-club' });
@@ -5320,7 +5304,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       expect(seaSolved.dayPeakOpenM[6 * 24 + c]).toBe(0);
       expect(seaSolved.dayPeakTriangleM[6 * 24 + c]).toBe(0);
     }
-    const seaEst = suggestXcRoutes(bledSea, { lat: bledSea.lats[6 * 24 + 3]!, lon: bledSea.lons[6 * 24 + 3]!, groundM: 400 }, { polar: 'pg-sport', solved: seaSolved });
+    const seaEst = suggestXcRoutes(bledSea, { lat: bledSea.lats[6 * 24 + 3]!, lon: bledSea.lons[6 * 24 + 3]!, groundM: 400 }, { polar: 'pg-sport' });
     for (const r of seaEst.routes) {
       for (const tp of r.turnpoints) expect(tp.lon).toBeLessThan(bledSea.lons[6 * 24 + 6]!);
     }
@@ -5340,7 +5324,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
         }
       }
     }
-    const wallSolved = solveXcGrid(wallGap, XC_POLAR_PRESETS['pg-sport'], { triangleCell: wOrig });
+    const wallSolved = solveXcGrid(wallGap, XC_POLAR_PRESETS['pg-sport']);
     // What fits stays inside the 4.3 km lift column.
     expect(wallSolved.dayPeakTriangleM[wOrig]).toBeLessThan(15_000);
 
@@ -5363,7 +5347,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
         }
       }
     }
-    const shrunkSolved = solveXcGrid(shrunkT, XC_POLAR_PRESETS['pg-sport'], { triangleCell: sOrig });
+    const shrunkSolved = solveXcGrid(shrunkT, XC_POLAR_PRESETS['pg-sport']);
     // What fits stays inside the 4.45 km ridge row.
     expect(shrunkSolved.dayPeakTriangleM[sOrig]).toBeLessThan(15_000);
 
@@ -5374,7 +5358,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     }
     // Late-afternoon storm on final frame `f = 7` breaks `winLen = maxWin`, requiring step-down to pre-storm `winLen = 6`
     preStormRidge.hazard.fill(1, 7 * pCells, 8 * pCells);
-    const preStormSolved = solveXcGrid(preStormRidge, XC_POLAR_PRESETS['pg-sport'], { triangleCell: pOrig });
+    const preStormSolved = solveXcGrid(preStormRidge, XC_POLAR_PRESETS['pg-sport']);
     expect(preStormSolved.dayPeakTriangleM[pOrig]!).toBeGreaterThan(30_000);
 
     // Asymmetric ridge-baseline launch (`r = 16, c = 21` near east end of `c = 8..22` ridge with valley `r = 9..16`)
@@ -5431,7 +5415,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(allocated).toBe(0);
   });
 
-  it('ranks peak starts on zero-openM ties, keeps productive early starts in day mode, and falls back across climbable starts', () => {
+  it('reaches midday starts past weak mornings, starts at the asked hour, and falls back across climbable starts', () => {
     const cols = 20, rows = 20, cells = cols * rows, F = 8, dxM = 8000, dyM = 8000;
     const baseMs = Date.UTC(2026, 6, 15, 8, 0, 0);
     const frames: XcFrameMeta[] = Array.from({ length: F }, (_, i) => {
@@ -5453,8 +5437,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       daylight: new Uint8Array(F * cells).fill(1)
     });
 
-    // 1. Flank gliding launch whose `solved.openM[oCell] === 0` at every hour (morning hours weak `0.35-0.75 m/s`, peak `f = 3..5` at `2.2 m/s`)
-    // Previously `activeStarts` tied at `0` and checked only chronological `[0, 1, 2]`, never evaluating midday peak `h3..h5`.
+    // 1. Weak morning thermals at launch (`0.35-0.75 m/s`) and a corridor blocked until midday: the search reaches midday `h3..h5`.
     const flankLat = makeBase();
     const oCell = 10 * cols + 10;
     const origin = { lat: lats[oCell]!, lon: lons[oCell]!, groundM: 1100 };
@@ -5466,45 +5449,18 @@ describe('@av/xc space-time solver & task optimizer', () => {
         flankLat.hazard[f * cells + i] = 1;
       }
     }
-    const zeroOriginSolved = solveXcOpenGrid(flankLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
-    for (let f = 0; f < F; f++) zeroOriginSolved.openM[f * cells + oCell] = 0;
-    zeroOriginSolved.dayPeakOpenM[oCell] = 0;
-    const dayFromZero = suggestXcRoutes(flankLat, origin, { polar: 'pg-sport', solved: zeroOriginSolved });
+    const dayFromZero = suggestXcRoutes(flankLat, origin, { polar: 'pg-sport' });
     expect(dayFromZero.routes.length).toBeGreaterThan(0);
     expect(dayFromZero.summary.unflyableReason).toBeNull();
     expect(['h3', 'h4', 'h5']).toContain(dayFromZero.routes[0]!.startFrame);
 
-    // 2. Pure origin-proxy fallback when `solved.openM` is `0` across both origin AND its entire 3x3 neighborhood
-    const allZeroSolved = {
-      ...zeroOriginSolved,
-      openM: new Float32Array(F * cells),
-      triangleM: new Float32Array(F * cells),
-      dayPeakOpenM: new Float32Array(cells),
-      dayPeakTriangleM: new Float32Array(cells)
-    };
-    const pureProxy = suggestXcRoutes(flankLat, origin, { polar: 'pg-sport', solved: allZeroSolved });
-    expect(pureProxy.routes.length).toBeGreaterThan(0);
-    expect(['h3', 'h4', 'h5']).toContain(pureProxy.routes[0]!.startFrame);
-
-    // 3. Day mode keeps an earlier productive start (`h2`, `>= 60%` of peak) instead of wasting slot 0 on weak dawn `h0`,
-    // while explicit Hour mode (`preferredStartMs`) still prioritizes the requested hour (`h0`).
+    // 3. Hour mode (`preferredStartMs`) starts at the requested hour (`h0`) although its climb is weak.
     const earlyLat = makeBase();
-    const earlySolved = solveXcOpenGrid(earlyLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
-    // Force `h0` to zero openM + weak climb, `h2` to 65% of peak (`65 km`), and `h4`/`h5` to higher synthetic `openM` (`100 km`)
-    // while `h4..h7` have weaker climb (`0.8 m/s`) so `h2` yields a strictly longer verified open route than `h4`/`h5`.
     earlyLat.climbMps[0 * cells + oCell] = 0.25;
     earlyLat.climbMps[1 * cells + oCell] = 0.30;
     for (let f = 4; f < F; f++) earlyLat.climbMps.fill(0.8, f * cells, (f + 1) * cells);
-    earlySolved.openM[0 * cells + oCell] = 0;
-    earlySolved.openM[1 * cells + oCell] = 10_000;
-    earlySolved.openM[2 * cells + oCell] = 65_000;
-    earlySolved.openM[3 * cells + oCell] = 50_000;
-    earlySolved.openM[4 * cells + oCell] = 100_000;
-    earlySolved.openM[5 * cells + oCell] = 95_000;
-    const dayEarly = suggestXcRoutes(earlyLat, origin, { mode: 'open', polar: 'pg-sport', solved: earlySolved });
-    expect(dayEarly.routes[0]?.startFrame).toBe('h2');
     const hourAtH0 = suggestXcRoutes(earlyLat, origin, {
-      mode: 'open', polar: 'pg-sport', preferredStartMs: frames[0]!.validMs, solved: earlySolved
+      mode: 'open', polar: 'pg-sport', preferredStartMs: frames[0]!.validMs
     });
     expect(hourAtH0.routes[0]?.startFrame).toBe('h0');
 
@@ -5520,31 +5476,26 @@ describe('@av/xc space-time solver & task optimizer', () => {
         }
       }
     }
-    const bigSolved = solveXcOpenGrid(bigLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
-    for (let f = 0; f < 5; f++) bigSolved.openM[f * bigCells + bigO] = 120_000 - f * 5000;
     let bigSteps = 0;
     const fbRes = suggestXcRoutes(
       bigLat,
       { lat: bigLat.lats[bigO]!, lon: bigLat.lons[bigO]!, groundM: 600 },
-      { polar: 'pg-sport', solved: bigSolved, checkpoint: () => { bigSteps++; } }
+      { polar: 'pg-sport', checkpoint: () => { bigSteps++; } }
     );
     expect(new Set(fbRes.routes.map(r => r.mode))).toEqual(new Set(['fai', 'flat', 'oar', 'open']));
     expect(fbRes.summary.unflyableReason).toBeNull();
     expect(fbRes.routes[0]!.startFrame).toBe(bigLat.frames[5]!.id);
-    expect(bigSteps).toBeLessThan(15_000);
+    // All four modes above show the blocked starts did not starve the search. This caps its cost: 32,600 checkpoints today.
+    expect(bigSteps).toBeLessThan(40_000);
 
     // 5. Un-climbable start hours (`canClimbOut === false`) are excluded before `activeStarts` selection:
-    // top 3 inflated starts (`h0..h2`) pass `validStarts` (`climbMps = 0.16`) but fail climb-out crossing into `h3` hazard,
+    // three starts (`h0..h2`) pass `validStarts` (`climbMps = 0.16`) but fail climb-out crossing into `h3` hazard,
     // so only pre-filtering keeps `h4..h6` reachable inside 10 evals.
     const unClimbLat = makeBase();
     for (const f of [0, 1, 2]) unClimbLat.climbMps[f * cells + oCell] = 0.16;
     unClimbLat.hazard[3 * cells + oCell] = 1;
-    const unClimbSolved = solveXcOpenGrid(unClimbLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
-    unClimbSolved.openM[0 * cells + oCell] = 140_000;
-    unClimbSolved.openM[1 * cells + oCell] = 130_000;
-    unClimbSolved.openM[2 * cells + oCell] = 120_000;
     const bounded = suggestXcRoutes(unClimbLat, origin, {
-      mode: 'open', polar: 'pg-sport', maxEvaluations: 10, solved: unClimbSolved
+      mode: 'open', polar: 'pg-sport', maxEvaluations: 10
     });
     expect(bounded.routes.length).toBeGreaterThan(0);
     expect(['h4', 'h5', 'h6']).toContain(bounded.routes[0]!.startFrame);
@@ -5580,11 +5531,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       highNbLat.climbMps[f * cells + oCell] = 0.6;
       for (let i = 0; i < cells; i++) if (i !== oCell) highNbLat.climbMps[f * cells + i] = 0;
     }
-    const highNbSolved = solveXcOpenGrid(highNbLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
-    for (let f = 0; f < F; f++) highNbSolved.openM[f * cells + oCell] = 0;
-    // Inflate unreachable high-crest neighbor at `h0..h2` while reachable valley neighbors only open at `h4`
-    for (let f = 0; f < 3; f++) highNbSolved.openM[f * cells + highNbCell] = 200_000;
-    const highNbRes = suggestXcRoutes(highNbLat, origin, { polar: 'pg-sport', solved: highNbSolved });
+    const highNbRes = suggestXcRoutes(highNbLat, origin, { polar: 'pg-sport' });
     expect(highNbRes.routes.length).toBeGreaterThan(0);
     expect(['h3', 'h4', 'h5']).toContain(highNbRes.routes[0]!.startFrame);
   });
@@ -5782,15 +5729,17 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(okRes.summary.unflyableReason).toBeNull();
     expect(okRes.summary.unflyableDetail).toBeUndefined();
 
-    // (b) Airspace start blocks: surface, MSL 6500 ft, FL75 (no ceilingM/datum), 500 ft AGL, Dead Sea -278 m, and mock fallback.
+    // (b) Airspace start blocks: surface, MSL 6500 ft, FL85 (no ceilingM/datum), 500 ft AGL and FL75 over 1,800 m ground.
     const airCases = [
-      [pointAir(() => -Infinity, { blockingCeiling: () => ({ kind: 'surface' as const }) }), { cause: 'airspace-surface', scope: 'start' }],
-      [pointAir(() => 1951, { blockingCeiling: () => ({ kind: 'ceiling' as const, floorM: 1981.2, datum: 'MSL' as const }) }), { cause: 'airspace-ceiling', scope: 'start', ceilingM: 1981, ceilingDatum: 'MSL' }],
-      [pointAir(() => 1600, { blockingCeiling: () => ({ kind: 'ceiling' as const, flightLevel: 75 }) }), { cause: 'airspace-ceiling', scope: 'start', flightLevel: 75 }],
-      [pointAir(() => 722, { blockingCeiling: () => ({ kind: 'ceiling' as const, floorM: 152.4, datum: 'AGL' as const }) }), { cause: 'airspace-ceiling', scope: 'start', ceilingM: 152, ceilingDatum: 'AGL' }],
-      [pointAir(() => 900), { cause: 'airspace-ceiling', scope: 'start', ceilingM: 900, ceilingDatum: 'MSL' }]
+      ['0 ft GND', { cause: 'airspace-surface', scope: 'start' }],
+      ['6500 ft MSL', { cause: 'airspace-ceiling', scope: 'start', ceilingM: 1981, ceilingDatum: 'MSL' }],
+      ['85 FL STD', { cause: 'airspace-ceiling', scope: 'start', flightLevel: 85 }],
+      // The FL75 floor, estimated at 960 hPa and ISA -20 °C (1,680 m MSL), sits below this ground: it blocks as surface airspace (#2339).
+      ['75 FL STD', { cause: 'airspace-surface', scope: 'start' }],
+      ['500 ft GND', { cause: 'airspace-ceiling', scope: 'start', ceilingM: 152, ceilingDatum: 'AGL' }]
     ] as const;
-    for (const [airspace, expected] of airCases) {
+    for (const [floor, expected] of airCases) {
+      const airspace = boxAir([limitBox(44, 47, 4, 8, floor)]);
       const lat = makeBase();
       lat.groundM.fill(1800); lat.crestM.fill(1800);
       const res = suggestXcRoutes({ ...lat, airspace }, { ...origin, groundM: 1800 }, { polar: 'pg-sport' });
@@ -5800,15 +5749,15 @@ describe('@av/xc space-time solver & task optimizer', () => {
       expect(routeEstimateResponseSchema.safeParse(res).success).toBe(true);
     }
 
-    // Dead Sea negative-MSL airspace ceiling (-278 m) validates cleanly.
+    // A 100 m AGL ceiling over Dead Sea ground (-400 m) validates cleanly.
     {
       const lat = makeBase();
       lat.groundM.fill(-400); lat.crestM.fill(-400);
       const res = suggestXcRoutes({
         ...lat,
-        airspace: pointAir(() => -308, { blockingCeiling: () => ({ kind: 'ceiling', floorM: -278, datum: 'MSL' }) })
+        airspace: boxAir([limitBox(44, 47, 4, 8, '100 m GND')])
       }, { ...origin, groundM: -400 }, { polar: 'pg-sport' });
-      expect(res.summary.unflyableDetail).toEqual({ cause: 'airspace-ceiling', scope: 'start', ceilingM: -278, ceilingDatum: 'MSL' });
+      expect(res.summary.unflyableDetail).toEqual({ cause: 'airspace-ceiling', scope: 'start', ceilingM: 100, ceilingDatum: 'AGL' });
       expect(routeEstimateResponseSchema.safeParse(res).success).toBe(true);
     }
 
@@ -5868,11 +5817,10 @@ describe('@av/xc space-time solver & task optimizer', () => {
       expect(noRoute.summary.unflyableReason).toBe('no-lift');
       expect(noRoute.summary.unflyableDetail).toEqual({ cause: 'no-route', scope: 'corridor' });
 
-      const nearOrigin = (la: number, lo: number) => Math.abs(la - origin.lat) < 0.03 && Math.abs(lo - origin.lon) < 0.03;
       const ringAirLat = makeBase();
       const surfRing = suggestXcRoutes({
         ...ringAirLat,
-        airspace: pointAir((la, lo) => nearOrigin(la, lo) ? Infinity : -Infinity)
+        airspace: holeAir(origin.lat, origin.lon, 0.03, '0 ft GND')
       }, origin, { polar: 'pg-sport' });
       expect(surfRing.routes).toHaveLength(0);
       expect(surfRing.summary.unflyableReason).toBe('hazard');
@@ -5880,7 +5828,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
 
       const ceilRing = suggestXcRoutes({
         ...ringAirLat,
-        airspace: pointAir((la, lo) => nearOrigin(la, lo) ? Infinity : 800)
+        airspace: holeAir(origin.lat, origin.lon, 0.03, '830 m MSL')
       }, origin, { polar: 'pg-sport' });
       expect(ceilRing.routes).toHaveLength(0);
       expect(ceilRing.summary.unflyableReason).toBe('hazard');
@@ -5937,24 +5885,23 @@ describe('@av/xc space-time solver & task optimizer', () => {
       for (let f = 0; f < F; f++) {
         sunsetLat.climbMps[f * cells + oCell] = f === F - 1 ? 0.16 : 0; // only lastDayF has slow climb -> cannot climb out before sunset
       }
-      const nearOriginSunset = (la: number, lo: number) => Math.abs(la - origin.lat) < 0.03 && Math.abs(lo - origin.lon) < 0.03;
       const sunsetRes = suggestXcRoutes({
         ...sunsetLat,
-        airspace: pointAir((la, lo) => nearOriginSunset(la, lo) ? Infinity : -Infinity)
+        airspace: holeAir(origin.lat, origin.lon, 0.03, '0 ft GND')
       }, origin, { polar: 'pg-sport' });
       expect(sunsetRes.routes).toHaveLength(0);
       expect(sunsetRes.summary.unflyableReason).toBe('no-lift');
       expect(sunsetRes.summary.unflyableDetail).toEqual({ cause: 'no-route', scope: 'corridor' });
 
-      // 0 FL STD over sub-sea-level terrain (-400 m) omits schema-invalid flightLevel: 0 while preserving airspace-ceiling cause.
+      // 0 FL STD over sub-sea-level terrain (-200 m) omits schema-invalid flightLevel: 0 and reports the buffered height it leaves.
       const fl0 = suggestXcRoutes({
         ...makeBase(),
-        groundM: new Float32Array(cells).fill(-400),
-        crestM: new Float32Array(cells).fill(-400),
-        airspace: pointAir(() => 0, { blockingCeiling: () => ({ kind: 'ceiling', flightLevel: 0 }) })
-      }, origin, { polar: 'pg-sport' });
+        groundM: new Float32Array(cells).fill(-200),
+        crestM: new Float32Array(cells).fill(-200),
+        airspace: boxAir([limitBox(44, 47, 4, 8, '0 FL STD')]) // reports the index's buffered estimate, not a published limit
+      }, { ...origin, groundM: -200 }, { polar: 'pg-sport' });
       expect(fl0.summary.unflyableReason).toBe('hazard');
-      expect(fl0.summary.unflyableDetail).toEqual({ cause: 'airspace-ceiling', scope: 'start' });
+      expect(fl0.summary.unflyableDetail).toEqual({ cause: 'airspace-ceiling', scope: 'start', ceilingM: -30, ceilingDatum: 'MSL' });
     }
 
     // (g) unavailable, outside-domain, no-daylight.
@@ -6248,7 +6195,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const solved4 = solveXcGrid(lat4, XC_POLAR_PRESETS['pg-sport']);
     expect(solved4.dayPeakOpenM[spireCell4]!).toBeGreaterThan(10_000);
     // Barrier at c=6 (~24 km east of c=2) blocks all eastward routes from tunneling past c=6
-    const est4 = suggestXcRoutes(lat4, { lat: lat4.lats[spireCell4]!, lon: lat4.lons[spireCell4]!, groundM: 600 }, { polar: 'pg-sport', solved: solved4 });
+    const est4 = suggestXcRoutes(lat4, { lat: lat4.lats[spireCell4]!, lon: lat4.lons[spireCell4]!, groundM: 600 }, { polar: 'pg-sport' });
     for (const r of est4.routes) for (const tp of r.turnpoints) expect(tp.lon).toBeLessThan(lat4.lons[6 * C4 + 6]!);
 
     // 2. 2x2 XC cells (3 km native -> xcS=2, span = 2): OVERVIEW_TERRAIN_CREST_SHIFT fine-DEM ridge (2 pixels/cell -> preserved) vs 1-pixel spire (dropped)
@@ -6538,7 +6485,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     // 5. Queenstown - Crown Terrace (lGnd = 600 m on 1600 m flank overlooking 310 m basin under 884 m buffered NZQN CTA = 284 m AGL < 350 m) stays 'hazard'!
     const crownLat: XcLattice = {
       ...diagLat,
-      airspace: pointAir((la, lo) => Math.hypot(la - diagLat.lats[oMid]!, lo - diagLat.lons[oMid]!) < 0.05 ? 884 : Infinity)
+      airspace: boxAir([limitBox(diagLat.lats[oMid]! - 0.035, diagLat.lats[oMid]! + 0.035, diagLat.lons[oMid]! - 0.035, diagLat.lons[oMid]! + 0.035, '914 m MSL')])
     };
     crownLat.groundM.fill(310); crownLat.crestM.fill(310);
     crownLat.groundM[oMid] = 600; crownLat.crestM[oMid] = 1600;
