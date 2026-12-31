@@ -100,6 +100,12 @@ const FIXED_OBJECT_BYTES = 65 * 1024, LEVEL_OBJECT_BYTES = 256;
 const { kelvinOffset: K, pascalsPerHectopascal: PA, waterDryAirMolarMassRatio: EPSILON,
   gravityMps2: G, dryAirGasConstantJkgK: RD } = THERMODYNAMIC_CONSTANTS;
 
+/** Counts a cell's failure and names it on the cell's probe. */
+function failCell(metrics: TerrainColumnMetrics, probe: TerrainColumnProbe | undefined, reason: keyof TerrainColumnMetrics): void {
+  metrics[reason]++;
+  if (probe) probe.reason = reason;
+}
+
 /** @internal */
 export function terrainColumnDaylightBufferBytes(grid: Grid, timestampCount: number): number {
   if (!Number.isSafeInteger(timestampCount) || timestampCount < 0 || timestampCount > 3 ||
@@ -376,9 +382,8 @@ function columnDeriver(source: Grid, target: Grid, activeIndices: Uint32Array, m
           for (let i = 0; i < count; i++) { probe.donorIndices.push(donorIndices[slots[offset + i]!]!); probe.donorWeights.push(weights[offset + i]!); }
           probes.push(probe);
         }
-        const fail = (reason: keyof TerrainColumnMetrics) => { metrics[reason]++; if (probe) probe.reason = reason; };
-        if (terrain.valid[outputIndex] !== 1 || !Number.isFinite(h)) { fail('invalidDem'); continue; }
-        if (!count) { fail('missingDonor'); continue; }
+        if (terrain.valid[outputIndex] !== 1 || !Number.isFinite(h)) { failCell(metrics, probe, 'invalidDem'); continue; }
+        if (!count) { failCell(metrics, probe, 'missingDonor'); continue; }
         if (!daylight(index)) {
           msl.values[outputIndex] = h; agl.values[outputIndex] = 0; msl.flags[outputIndex] = STATUS_NO_LIFT; agl.flags[outputIndex] = STATUS_NO_LIFT;
           metrics.dark++; if (probe) { probe.reason = 'dark'; probe.msl = h; probe.agl = 0; }
@@ -401,7 +406,7 @@ function columnDeriver(source: Grid, target: Grid, activeIndices: Uint32Array, m
           }
           if (donorState[donor] !== 1) { bad = donorState[donor] === 2 ? 'missingDonor' : 'invalidDonorInput'; break; }
         }
-        if (bad) { fail(bad); continue; }
+        if (bad) { failCell(metrics, probe, bad); continue; }
         let excess = 0;
         for (let i = 0; i < count; i++) {
           const slot = slots[offset + i]!, weight = weights[offset + i]!;
@@ -428,7 +433,7 @@ function columnDeriver(source: Grid, target: Grid, activeIndices: Uint32Array, m
             ((cf & STATUS_MASK) === STATUS_VALID ? Number.isFinite(cv) && cv > 0 : (cf & STATUS_MASK) === STATUS_NO_LIFT && cv === 0) &&
             Number.isFinite(mv) && mv === Math.fround(h + cv);
           if (workspace.failure !== 'belowGroundBridgeExceeded' || !clearanceKnown) {
-            fail(workspace.failure ?? 'unsupportedHeight'); continue;
+            failCell(metrics, probe, workspace.failure ?? 'unsupportedHeight'); continue;
           }
           msl.values[outputIndex] = mv!; agl.values[outputIndex] = cv!; msl.flags[outputIndex] = mf!; agl.flags[outputIndex] = cf!;
           metrics.filledBelowGroundBridgeExceeded!++; metrics.clearance!++;
@@ -464,7 +469,7 @@ function columnDeriver(source: Grid, target: Grid, activeIndices: Uint32Array, m
           const vf = rh * saturationVaporPressureHpa(tf - K), rf = EPSILON * vf / (pf / PA - vf), qf = rf / (1 + rf);
           if (![t0, tf, p0, q0, tv, pf, rh, vf, qf].every(Number.isFinite) || t0 <= 0 || tf <= 0 || tv <= 0 || pf <= 0 ||
               q0 < 0 || q0 >= 1 || rh < 0 || rh > 1 + DEFAULT_SOARING_PARAMETERS.saturationRelativeTolerance ||
-              pf / PA <= vf || qf < 0 || qf >= 1) { fail('invalidSurfaceState'); continue; }
+              pf / PA <= vf || qf < 0 || qf >= 1) { failCell(metrics, probe, 'invalidSurfaceState'); continue; }
           if (probe) Object.assign(probe, { referenceTerrainM: h0, surfaceTemperatureK: tf, groundEnvironmentK: ef,
             surfacePressurePa: pf, humidityKgKg: qf, sensibleHeatFluxWm2: sh, latentHeatFluxWm2: lh });
           result = columnResult(h, workspace.solve({ surfaceTemperatureC: workspace.environmentAtGroundC + excess, surfacePressureHpa: pf / PA,
@@ -472,7 +477,7 @@ function columnDeriver(source: Grid, target: Grid, activeIndices: Uint32Array, m
         }
         if (workspace.bridgeUsed) metrics.belowGroundBridge++;
         if (result.msl.value === null || result.agl.value === null || !Number.isFinite(result.msl.value) || !Number.isFinite(result.agl.value)) {
-          fail('solverRejected'); continue;
+          failCell(metrics, probe, 'solverRejected'); continue;
         }
         let cloudSupport = 0;
         if (nativeClearance) {

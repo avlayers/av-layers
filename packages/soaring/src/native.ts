@@ -40,18 +40,19 @@ function checkLevelCount(input: NativeDiagnosticInput, count: number): void {
   if (!Number.isSafeInteger(count) || count < 0 || count > input.levels.length) throw new RangeError('Invalid active profile level count');
 }
 
+const depthResult = (depthM: number | null, branch: NativeDepthBranch) => ({ depthM, branch });
+
 function parcelDepth(input: NativeDiagnosticInput, count: number): { depthM: number | null; branch: NativeDepthBranch } {
   const { terrainM, surfaceTemperatureC: t, levels, pblHeightM, sensibleHeatFluxWm2: sh, latentHeatFluxWm2: lh } = input;
-  const result = (depthM: number | null, branch: NativeDepthBranch) => ({ depthM, branch });
   let previousHeight = terrainM, above = 0;
   for (let i = 0; i < count; i++) {
     const l = levels[i];
-    if (!finite(l.heightM) || !finite(l.temperatureC) || l.temperatureC <= -C.kelvinOffset || l.heightM <= previousHeight) return result(null, 'unavailable');
+    if (!finite(l.heightM) || !finite(l.temperatureC) || l.temperatureC <= -C.kelvinOffset || l.heightM <= previousHeight) return depthResult(null, 'unavailable');
     previousHeight = l.heightM;
     if (l.heightM > terrainM + P.minimumLevelAglM) above++;
   }
-  if (!finite(terrainM) || !finite(t) || t <= -C.kelvinOffset || above < P.minimumThermalLevels) return result(null, 'unavailable');
-  if (input.daylight === false) return result(0, 'non-convective');
+  if (!finite(terrainM) || !finite(t) || t <= -C.kelvinOffset || above < P.minimumThermalLevels) return depthResult(null, 'unavailable');
+  if (input.daylight === false) return depthResult(0, 'non-convective');
   let previous: NativeDiagnosticLevel | undefined;
   for (let i = 0; i < count; i++) {
     const level = levels[i], height = level.heightM - terrainM;
@@ -62,15 +63,15 @@ function parcelDepth(input: NativeDiagnosticInput, count: number): { depthM: num
     if (previous) {
       const previousAgl = previous.heightM - terrainM;
       const previousExcess = Math.max(0, t - previousAgl * C.dryLapseRateKperM - previous.temperatureC);
-      return result(previousAgl + previousExcess / (previousExcess - excess) * (height - previousAgl), 'parcel-crossing');
+      return depthResult(previousAgl + previousExcess / (previousExcess - excess) * (height - previousAgl), 'parcel-crossing');
     }
-    if (!finite(sh) || !finite(lh)) return result(null, 'unavailable');
-    if (sh + P.shallowLatentHeatCoefficient * (t + C.kelvinOffset) * lh <= 0) return result(0, 'non-convective');
-    if (finite(pblHeightM) && pblHeightM > 0) return result(Math.min(height, pblHeightM), 'model-pbl-fallback');
+    if (!finite(sh) || !finite(lh)) return depthResult(null, 'unavailable');
+    if (sh + P.shallowLatentHeatCoefficient * (t + C.kelvinOffset) * lh <= 0) return depthResult(0, 'non-convective');
+    if (finite(pblHeightM) && pblHeightM > 0) return depthResult(Math.min(height, pblHeightM), 'model-pbl-fallback');
     const boost = Math.min(P.maximumShallowTemperatureC, Math.max(0, sh) * P.shallowTemperaturePerFlux);
-    return boost === 0 ? result(0, 'non-convective') : result(excess >= -boost ? height : height * boost / -excess, 'heat-flux-fallback');
+    return boost === 0 ? depthResult(0, 'non-convective') : depthResult(excess >= -boost ? height : height * boost / -excess, 'heat-flux-fallback');
   }
-  return result(levels[count - 1].heightM - terrainM, 'profile-top');
+  return depthResult(levels[count - 1].heightM - terrainM, 'profile-top');
 }
 
 function thermalVelocity(input: NativeDiagnosticInput, depth: number | null, pressure: number | null): number | null {
@@ -254,10 +255,11 @@ export function nativeColumnHumidityAtHeight(input: NativeDiagnosticInput, heigh
   return topHumidity(input, levelCount, heightM);
 }
 
+const rh = (temp: number, dew: number) => value(relativeHumidityFromTempAndDewpointPercent(temp, dew));
+
 function topHumidity(input: NativeDiagnosticInput, count: number, top: number | null): number | null {
   if (!finite(top)) return null;
   let height = input.terrainM, t = input.surfaceTemperatureC, td = input.surfaceDewPointC;
-  const rh = (temp: number, dew: number) => value(relativeHumidityFromTempAndDewpointPercent(temp, dew));
   if (top === height) return finite(t) && finite(td) ? rh(t, td) : null;
   for (let i = 0; i < count; i++) {
     const level = input.levels[i];

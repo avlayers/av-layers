@@ -160,6 +160,29 @@ export const storedStars = (r: number): number => Math.floor(r * STORED_STEPS_PE
 /** Stars as shown: the half star at or below the stored value. */
 export const shownStars = (stored: number): number => Math.floor(stored * SHOWN_STEPS_PER_STAR + STAR_ROUNDING_EPSILON) / SHOWN_STEPS_PER_STAR;
 
+// Module level: the loader keeps names, so a per-cell named closure costs a defineProperty (#2091).
+const kmhOrCalm = (x: number | null): number => finite(x) ? x * KPH_PER_MPS : 0;
+const windCap = (x: number, lenient: readonly (readonly [number, number])[], weight: number): number =>
+  weight * lerpAnchors(x, lenient) + (1 - weight) * lerpAnchors(x, A.wind);
+
+/** The capping-inversion wind in km/h, read at most once and only when asked: the callback walks the column. */
+function onceKmh(source: StarRatingInput['subInversionWindMps']): () => number | null {
+  let loaded = false, kmh: number | null = null;
+  return () => {
+    if (!loaded) {
+      loaded = true;
+      const raw = typeof source === 'function' ? source() : source;
+      kmh = finite(raw) ? raw * KPH_PER_MPS : null;
+    }
+    return kmh;
+  };
+}
+/** Wind below the lid stays under `limitKmh`. */
+const shielded = (lid: () => number | null, limitKmh: number): boolean => {
+  const v = lid();
+  return v !== null && v < limitKmh;
+};
+
 /** Rain cap for the model's rain class. */
 const rainCap = (rainMmPerHour: number, resolving: boolean): number =>
   lerpAnchors(rainMmPerHour, resolving ? A.rainResolving : A.rainParameterised);
@@ -192,11 +215,10 @@ export function rateStarColumnWithLimits(input: StarRatingInput, model: StarMode
   // On strong days the curves ease away from terrain; wind clear of mountain ridges eases halfway, fully once
   // the usable top is `ridgeClearFullM` above the ridge clearance.
   const m = clamp01((input.reliefM - P.mountainReliefStartM) / P.mountainReliefRampM);
-  const kmh = (x: number | null) => finite(x) ? x * KPH_PER_MPS : 0;
-  const wlow = kmh(input.lowWindMps), wridge = kmh(input.nearWindMps), wclear = kmh(input.clearWindMps);
+  const wlow = kmhOrCalm(input.lowWindMps), wridge = kmhOrCalm(input.nearWindMps), wclear = kmhOrCalm(input.clearWindMps);
 
   // The hazard reads the source gust as published; the cap allows for an interval maximum's excess.
-  const w10 = kmh(wind10mMps);
+  const w10 = kmhOrCalm(wind10mMps);
   const gust = finite(input.gust10mMps) ? input.gust10mMps * KPH_PER_MPS : null;
   const [[gustFirst], , [gustOff], [gustHalf]] = A.gust;
   const gale = P.galeKmh - P.mountainGaleReductionKmh * m;
@@ -221,35 +243,18 @@ export function rateStarColumnWithLimits(input: StarRatingInput, model: StarMode
   const clearTriggered = wclear >= Math.min(clearCautionKmh, hardClearKmh);
   const columnTriggered = wlow >= Math.min(columnCautionKmh, hardColumnKmh) && Math.max(wridge, wclear) >= Math.min(columnCautionKmh, hardColumnKmh);
   const aloftTriggered = ridgeTriggered || clearTriggered || columnTriggered;
-  let subInversionLoaded = false;
-  let subInversionKmh: number | null = null;
-  const getSubInversionKmh = (): number | null => {
-    if (!subInversionLoaded) {
-      subInversionLoaded = true;
-      const raw = typeof input.subInversionWindMps === 'function' ? input.subInversionWindMps() : input.subInversionWindMps;
-      subInversionKmh = finite(raw) ? raw * KPH_PER_MPS : null;
-    }
-    return subInversionKmh;
-  };
-  const isLowShielded = (): boolean => {
-    const v = getSubInversionKmh();
-    return v !== null && v < lowCautionKmh;
-  };
-  const isRidgeShielded = (): boolean => {
-    const v = getSubInversionKmh();
-    return v !== null && v < ridgeCautionKmh;
-  };
+  const lid = onceKmh(input.subInversionWindMps);
   const clearHardFloorKmh = Math.min(hardRidgeKmh, hardClearKmh);
   const clearReach = clearTriggered && wclear >= clearHardFloorKmh && wclear < hardClearKmh
     && !windMissing && finite(zM) && input.clearWindReachM
     ? input.clearWindReachM(clearHardFloorKmh / KPH_PER_MPS) : null;
   const clearHighReach = !windMissing && finite(zM) && finite(clearReach)
     && clearReach >= Math.max(zM! + W.clearSoftMinAglM, input.ridgeM + W.clearSoftMinAglM);
-  const hardLow = (strict || windMissing) ? lowTriggered : surfaceGale || (wlow >= hardLowKmh && (wlow >= P.extremeAloftKmh || !isLowShielded()));
+  const hardLow = (strict || windMissing) ? lowTriggered : surfaceGale || (wlow >= hardLowKmh && (wlow >= P.extremeAloftKmh || !shielded(lid, lowCautionKmh)));
   const hardGust = gust !== null && gust >= hardGustKmh;
-  const hardRidge = (strict || windMissing) ? ridgeTriggered : (wridge >= hardRidgeKmh && (wridge >= P.extremeAloftKmh || !isRidgeShielded()));
+  const hardRidge = (strict || windMissing) ? ridgeTriggered : (wridge >= hardRidgeKmh && (wridge >= P.extremeAloftKmh || !shielded(lid, ridgeCautionKmh)));
   const hardClear = (strict || windMissing) ? clearTriggered : wclear >= (clearHighReach ? hardClearKmh : Math.min(hardRidgeKmh, hardClearKmh));
-  const hardColumn = (strict || windMissing) ? columnTriggered : (wlow >= hardColumnKmh && Math.max(wridge, wclear) >= hardColumnKmh && !isLowShielded());
+  const hardColumn = (strict || windMissing) ? columnTriggered : (wlow >= hardColumnKmh && Math.max(wridge, wclear) >= hardColumnKmh && !shielded(lid, lowCautionKmh));
   const hardAloft = hardColumn || hardRidge || hardClear;
   out.checks = (lowTriggered ? STAR_CHECK_WIND_LOW : 0) | (gustTriggered ? STAR_CHECK_GUSTS : 0)
     | (aloftTriggered ? STAR_CHECK_WIND_ALOFT : 0) | (windMissing ? STAR_CHECK_WIND_PROFILE_MISSING : 0);
@@ -279,8 +284,6 @@ export function rateStarColumnWithLimits(input: StarRatingInput, model: StarMode
   const top = starLiftTopM(view);
   const k = top === null ? 1 : clamp01(1 - (top - input.ridgeM - P.ridgeClearanceM) / P.ridgeClearFullM);
   const s = clamp01((w - P.windLeniencyStartMps) / P.windLeniencyRampMps);
-  const windCap = (x: number, lenient: readonly (readonly [number, number])[], weight: number) =>
-    weight * lerpAnchors(x, lenient) + (1 - weight) * lerpAnchors(x, A.wind);
   const capLow = lowTriggered ? 0 : windCap(wlow, A.lowWindLenient, s * (1 - m));
   const capAloft = aloftTriggered ? 0 : Math.min(windCap(wridge, A.climbWindLenient, s * (1 - m)), windCap(wclear, A.climbWindLenient, s * (1 - m * k / 2)));
   // Launch gust, less the source window's excess and convective gust; both taper out linearly over 24–36 km/h on raw
