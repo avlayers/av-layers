@@ -74,4 +74,20 @@ describe('Day peak of a chosen date', () => {
         expect([field.from.model, field.at(...xy(39, -98))]).toEqual([model, 60_000]);
       }
   });
+
+  it.each([
+    /* The run starts after noon in Japan, the middle of a wide view. */
+    ['starts', 'Asia/Tokyo', 6, 48, boxAround(0, 170, 250), -118],
+    /* The run ends at 18:00 UTC, after noon in the Alps and before 13:00 in Los Angeles. */
+    ['ends', 'Europe/Paris', 0, 18, boxAround(47, 10, 50), 10]
+  ] as const)('keeps a day in which the only run %s', async (_, zone, hour, hours, box, lon) => {
+    const cycle = Date.UTC(2026, 6, 16, hour);
+    const build = buildOf({ model: 'gfs', id: 'gfs-1', cycle, hours: firstHours(hours) });
+    const h = harness({ builds: [build], zone });
+    fetchXcTile.mockResolvedValue(makeTile(build, { activeFrames: build.manifest.frames.map((_frame, i) => i) }));
+    const day = xcDayOf('2026-07-16', 'America/Los_Angeles');
+    const opts = { ...DEFAULT_OPTS, window: 'day' } as const;
+    const field = valueOf(await h.settle(opts, day.noonMs + HOUR, box, day));
+    expect(field?.at(...xy(39, lon))).toBe(60_000);
+  });
 });

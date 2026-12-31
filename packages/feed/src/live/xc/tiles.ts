@@ -151,11 +151,14 @@ export async function withXcRoom<T>(
   }
 }
 
-/** A moment of the chosen day in the middle of the box, so that the run is one that has this day. */
-function momentOf(day: XcDay, ms: number, [x0, y0, x1, y1]: Box): number {
+/**
+ * Moments to pick the run by, best first: one in the chosen day at the middle of the box, so that the run has this day there, then one that
+ * a run can have when it starts or ends within that day.
+ */
+function momentsOf(day: XcDay, ms: number, [x0, y0, x1, y1]: Box): readonly [number, number] {
   const zone = Math.round(normalizeLon(latLon([(x0 + x1) / 2, (y0 + y1) / 2]).lon) / 15);
   const { startMs, noonMs, endMs } = solarDayAt(zone * 15, xcDayIndex(zone, day));
-  return ms >= startMs && ms < endMs ? ms : noonMs;
+  return ms >= startMs && ms < endMs ? [ms, noonMs] : [noonMs, ms];
 }
 
 function tileFieldKey(buildId: string, { details, approximate, options, frameId, day }: FieldSpec, box: Box): string {
@@ -250,7 +253,9 @@ export function createXcTiles(config: XcTilesOptions) {
   const retries = new Cache<string, boolean>(MAX_DETAIL_TILES);
 
   const read = (options: XcOptions, ms: number, box: Box, choice: Choice, day: XcDay): Reading<Field> => {
-    const seen = viewAt(box, options.window === 'day' ? momentOf(day, ms, box) : ms, choice);
+    const [first, second] = options.window === 'day' ? momentsOf(day, ms, box) : [ms, ms];
+    let seen = viewAt(box, first, choice);
+    if (second !== first && seen.state === 'blank' && seen.why === 'outside') seen = viewAt(box, second, choice);
     if (seen.state !== 'ready') return seen;
     const { frame } = seen.value;
     const { buildId } = frame.run.build.manifest;
