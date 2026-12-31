@@ -1183,6 +1183,149 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     }
   });
 
+  it('reuses a 5,450-key airspace index and 36 real-sized tiles without re-fetching, while preserving 1 h TTL and release isolation (#2052)', async () => {
+    const grid = {
+      kind: 'regular-latlon' as const, width: 32, height: 18, lon0: -180, lat0: 55, dx: 11.25, dy: -1, wrapLongitude: true, earthRadiusM: 6371229
+    };
+    const { f } = makeFixtureWithMapData({ model: { grid, bounds: [-180, 38, 180, 56] } });
+    const bucket = estimateBucket(f);
+    const pushV = (out: number[], v: number) => { let n = v >>> 0; while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n >>>= 7; } out.push(n); };
+    const wrapMsg = (tag: number, body: readonly number[]) => { const o: number[] = []; pushV(o, tag); pushV(o, body.length); o.push(...body); return o; };
+    const encS = (s: string) => [...new TextEncoder().encode(s)];
+    const zz = (n: number) => ((n << 1) ^ (n >> 31)) >>> 0;
+    const makeSizedTilePbf = (targetBytes: number, blocked: boolean): Uint8Array => {
+      // Build a valid MVT tile whose encoded size is at least `targetBytes` (24–84 kB) using multi-vertex rings.
+      const ringVerts = 256;
+      const geom: number[] = [];
+      const cx = 4096, cy = 4096, r = 1200;
+      let px = cx + r, py = cy;
+      pushV(geom, 9); pushV(geom, zz(px)); pushV(geom, zz(py));
+      pushV(geom, (ringVerts << 3) | 2);
+      for (let i = 1; i <= ringVerts; i++) {
+        const a = (i / ringVerts) * Math.PI * 2;
+        const nx = Math.round(cx + Math.cos(a) * r), ny = Math.round(cy + Math.sin(a) * r);
+        pushV(geom, zz(nx - px)); pushV(geom, zz(ny - py));
+        px = nx; py = ny;
+      }
+      pushV(geom, 15);
+      const feat = wrapMsg(18, [...wrapMsg(18, [0, 0, 1, 1, 2, 2, 3, 3, 4, 4]), 24, 3, ...wrapMsg(34, geom)]);
+      const count = Math.max(1, Math.ceil(targetBytes / feat.length));
+      const features: number[] = [];
+      for (let i = 0; i < count; i++) features.push(...feat);
+      const layer = [
+        120, 2, ...wrapMsg(10, encS('area')), 40, 128, 64,
+        ...['k', 'c', 'n', 'f', 't'].flatMap(k => wrapMsg(26, encS(k))),
+        ...(blocked
+          ? ['nogo', 'P', 'PROHIBITED ZONE', '0 ft GND', 'UNL']
+          : ['notice', 'G', 'CLEAR ZONE', '0 ft GND', '100 ft MSL']).flatMap(v => wrapMsg(34, wrapMsg(10, encS(v)))),
+        ...features
+      ];
+      return Uint8Array.from(wrapMsg(26, layer));
+    };
+
+    // 5,450 keys including every tile in the 450 km GFS window around the Alps (47° N, 8° E -> 36+ tiles).
+    const windowTiles = airspaceTilesAround(47, 8, 450_000);
+    const keySet = new Set<number>(windowTiles.map(t => t.key));
+    for (let k = 0; keySet.size < 5450; k++) keySet.add(k);
+    const indexJson = JSON.stringify([...keySet]);
+    expect(keySet.size).toBe(5450);
+
+    // Pre-build 7 real-sized tile variants spanning 24 kB to 84 kB.
+    const sizes = [24_000, 34_000, 44_000, 54_000, 64_000, 74_000, 84_000];
+    const clearPbfs = sizes.map(s => makeSizedTilePbf(s, false));
+    const blockedPbfs = sizes.map(s => makeSizedTilePbf(s, true));
+    for (let i = 0; i < sizes.length; i++) {
+      expect(clearPbfs[i]!.byteLength).toBeGreaterThanOrEqual(24_000);
+      expect(clearPbfs[i]!.byteLength).toBeLessThanOrEqual(90_000);
+    }
+
+    const origFetch = globalThis.fetch;
+    const cache = new MemoryCache();
+    vi.stubGlobal('caches', { default: cache });
+    const fetches = new Map<string, { index: number; tiles: number }>();
+    let blocked = false;
+    let inFlight = 0, maxInFlight = 0;
+    const record = (base: string) => {
+      let c = fetches.get(base);
+      if (!c) { c = { index: 0, tiles: 0 }; fetches.set(base, c); }
+      return c;
+    };
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const u = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      for (const base of ['https://real-airspace.test/rel-1', 'https://real-airspace.test/rel-2']) {
+        if (u === `${base}/tiles.json`) {
+          record(base).index++;
+          return new Response(indexJson);
+        }
+        const m = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/7/(\\d+)/(\\d+)\\.pbf$`).exec(u);
+        if (m) {
+          inFlight++;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          try {
+            record(base).tiles++;
+            const idx = (Number(m[1]) + Number(m[2])) % sizes.length;
+            await Promise.resolve();
+            return new Response((blocked ? blockedPbfs : clearPbfs)[idx]!);
+          } finally {
+            inFlight--;
+          }
+        }
+      }
+      return origFetch(input, init);
+    });
+    try {
+      const call = (airspaceUrl: string, speed: number) => fetchApi(
+        f.app,
+        `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=47&lon=8&speed=${speed}`,
+        workerEnv(bucket, { NUMERIC_RATE_LIMITER: limiter(), SAMPLE_RATE_LIMITER: limiter(), AV_AIRSPACE_URL: airspaceUrl })
+      );
+
+      // First estimate populates index bit set + Cache API raw tiles (36+ tiles).
+      const r1 = await call('https://real-airspace.test/rel-1', 38);
+      expect(r1.status).toBe(200);
+      expect(r1.headers.get('x-av-response-cache')).toBe('miss');
+      expect((await r1.json() as { routes: unknown[] }).routes.length).toBeGreaterThan(0);
+      const rel1 = record('https://real-airspace.test/rel-1');
+      expect(rel1.index).toBe(1);
+      expect(rel1.tiles).toBeGreaterThanOrEqual(36);
+      const firstTileCount = rel1.tiles;
+      expect(maxInFlight).toBeLessThanOrEqual(8);
+
+      // Second estimate at the same launch (different speed misses response cache) fetches nothing from airspace.
+      vi.setSystemTime(NOW + 3_000_000);
+      blocked = true;
+      const r2 = await call('https://real-airspace.test/rel-1', 42);
+      expect(r2.status).toBe(200);
+      expect(r2.headers.get('x-av-response-cache')).toBe('miss');
+      expect((await r2.json() as { routes: unknown[] }).routes.length).toBeGreaterThan(0);
+      expect(rel1.index).toBe(1);
+      expect(rel1.tiles).toBe(firstTileCount);
+
+      // Past 1 h from the first estimate (only 10 min after r2): decoded copies must not extend TTL to 2 h.
+      vi.setSystemTime(NOW + 3_600_000);
+      const r3 = await call('https://real-airspace.test/rel-1', 44);
+      expect(r3.status).toBe(200);
+      expect(rel1.index).toBe(2);
+      expect(rel1.tiles).toBe(firstTileCount * 2);
+
+      // A new airspace release must not read old tiles.
+      const r4 = await call('https://real-airspace.test/rel-2', 46);
+      expect(r4.status).toBe(200);
+      const rel2 = record('https://real-airspace.test/rel-2');
+      expect(rel2.index).toBe(1);
+      expect(rel2.tiles).toBe(firstTileCount);
+
+      // Hashed keys never leak raw release URLs into Cache API.
+      for (const key of cache.internal.keys()) {
+        expect(key).not.toContain('rel-1');
+        expect(key).not.toContain('rel-2');
+      }
+      expect(inFlightAllocationBytes()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('halts /route-estimate promptly when the request signal aborts or solver deadline is exceeded', async () => {
     const { f } = makeFixtureWithMapData();
     const bucket = estimateBucket(f);
