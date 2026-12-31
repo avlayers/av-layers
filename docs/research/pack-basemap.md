@@ -8,7 +8,7 @@ owns the refresh decision.
 
 ## What a pilot downloads
 
-Two 60 km squares use the pack planner of v1 at `196b5c82`. Counts include
+Two 60 km squares, from the pack planner of v1 on 21 Dec 2026. Counts include
 z0–13. Estimates use 3,700 stored bytes per vector tile plus 18 glyph ranges and
 four sprite files shared across packs (970 kB). Terrain, launches, airspace,
 forecasts and response headers are separate.
@@ -32,63 +32,6 @@ fetched the root, one leaf and the tile. The repeat fetched only the tile.
 Local medians cover 25 in-memory decodes on Node 22.23.4 including directory
 work. Measure Worker CPU, edge hit rate and p95 on a canary before budgeting
 production. A tile held by the service worker needs zero upstream reads.
-
-<details>
-<summary>Replay on one machine</summary>
-
-Use a disposable checkout of `196b5c82` with its pinned PMTiles reader.
-After `pnpm install`, put this test in `apps/api/map-probe.test.ts`
-and run `pnpm test apps/api/map-probe.test.ts --reporter=verbose --silent=false`.
-Use the archive URL above as `PLANET`. Each centre needs four bounded ranges.
-
-```ts
-import { it } from 'vitest';
-import { PMTiles } from 'pmtiles';
-import { packAssets } from '../../packages/packs/src/assets';
-
-it('reads two pack centres', async () => {
-  const url = process.env.PLANET!;
-  for (const [lat, lon, x, y] of [[45.95, 7.05, 4256, 2916], [-45.03, 168.66, 7933, 5246]] as const) {
-    const h = 30 / 111.32, w = h / Math.cos(lat * Math.PI / 180);
-    const assets = packAssets([lon-w, lat-h, lon+w, lat+h], 'https://v.test/{z}/{x}/{y}',
-      { origin: 'https://app.test', airspaceTag: '' });
-    const tiles = assets.filter(a => a.url.startsWith('https://v.test/'));
-    console.log(tiles.length, tiles.filter(a => a.url.includes('/13/')).length);
-    const saved = new Map<number, ArrayBuffer>();
-    const archive = new PMTiles({ getKey: () => url, async getBytes(start, length) {
-      if (length > 524288) throw Error('large range');
-      const end = start + length - 1;
-      const res = await fetch(url, { headers: { Range: `bytes=${start}-${end}` }, signal: AbortSignal.timeout(15000) });
-      if (res.status !== 206 || res.headers.get('content-range') !== `bytes ${start}-${end}/88134557153`) {
-        await res.body?.cancel();
-        throw Error('archive changed');
-      }
-      const data = await res.arrayBuffer();
-      saved.set(start, data);
-      console.log(start, length);
-      return { data };
-    } });
-    for (let i = 0; i < 2; i++) {
-      const t = performance.now(), tile = await archive.getZxy(13, x, y);
-      console.log(tile?.data.byteLength, performance.now() - t);
-    }
-    const copy = () => new PMTiles({ getKey: () => url, getBytes: async pos => ({ data: saved.get(pos)! }) });
-    const warm = copy();
-    await warm.getZxy(13, x, y);
-    for (const open of [copy, () => warm]) {
-      const samples = [];
-      for (let i = 0; i < 25; i++) {
-        const t = performance.now();
-        await open().getZxy(13, x, y);
-        samples.push(performance.now() - t);
-      }
-      console.log(samples.sort((a, b) => a - b)[12]);
-    }
-  }
-}, 180000);
-```
-
-</details>
 
 ## Monthly cost
 
