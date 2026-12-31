@@ -27,7 +27,7 @@ interface Run {
   readonly shown?: number;
   readonly grid?: Grid;
   /** Hours of rain and gusts before each frame; the step from the frame before by default. */
-  readonly window?: number;
+  readonly intervalHours?: number;
 }
 /** Values for the interval that a frame ends, not for its moment. */
 const INTERVALS = {
@@ -41,7 +41,7 @@ export const buildOf = ({
   hours,
   shown = hours.length,
   grid = WORLD_GRID,
-  window
+  intervalHours
 }: Run): PinnedBuild => {
   const time = (h: number): string => new Date(cycle + h * HOUR).toISOString();
   const { layers } = PRODUCTS.find(({ modelId }) => modelId === model) ?? DEFAULT_PRODUCT;
@@ -60,7 +60,7 @@ export const buildOf = ({
       frames: hours.map((h, i) => ({
         id: `f${h}`,
         validTime: time(h),
-        intervalStart: time(window === undefined ? (hours[i - 1] ?? h - 1) : h - window),
+        intervalStart: time(intervalHours === undefined ? (hours[i - 1] ?? h - 1) : h - intervalHours),
         intervalEnd: time(h)
       })),
       surfaces: [{ kind: 'native', grid, layers, profiles: {} }],

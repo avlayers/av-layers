@@ -119,7 +119,8 @@ export function withFlags(frame: PointFrame): PointFrame {
 /** Whether the wind tears the thermals, from the ratio of their updraft to the shear, if the API has it. */
 function shearIn({ derived }: PointFrame, climb: number | null, rain: number | null): Pick<Hour['lift'], 'torn'> {
   const ratio = derived?.buoyancyShearRatio ?? null;
-  return ratio === null ? {} : { torn: shearedLift(climb, ratio, rain) };
+  /* rain damps the tearing, so without it the answer is open */
+  return ratio === null || rain === null ? {} : { torn: shearedLift(climb, ratio, rain) };
 }
 /** Thermals with their cumulus. */
 function cloudyLift(frame: PointFrame, build: PinnedBuild, ground: number, read: ReadLayer): Hour['lift'] {
@@ -193,7 +194,7 @@ export function surfaceFrom(frames: Frames, build: PinnedBuild, ground: number, 
   const read = readerOf(frames, build, ms);
   return {
     rain: read('precip-rate'),
-    ...checksIn(frames, build),
+    ...checksIn(frames, build, ms),
     cover: { all: share(read('cloud-cover-total')), low: share(read('cloud-cover-low')) },
     lift: liftFrom(frames.now, build, ground, read)
   };

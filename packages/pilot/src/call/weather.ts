@@ -23,10 +23,7 @@ export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Jud
   if (risks?.grows) return care('storm-grow');
   return storm === null || (risks?.storm ?? null) === null ? unchecked('storm-unchecked') : FINE;
 }
-/**
- * Rain here or close by, and showers from unstable air nearby. Some outlook hours have no rain, because the model gives it for the
- * last hour of each step alone; the other checks still decide there.
- */
+/** Rain here or close by, and showers from unstable air nearby. An outlook hour can lack rain between frames; the other checks still decide there. */
 export function rainCheck({ rain, risks, rough }: Pick<Hour, 'rain' | 'risks' | 'rough'>): Judgement {
   if (risks?.showers === 2) return no('showers');
   if (rain === null) return rough === 'outlook' ? unchecked('rain-unchecked') : MISSING;

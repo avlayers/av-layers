@@ -53,10 +53,7 @@ const scheduleOf = perObject(({ manifest }: PinnedBuild): Schedule => {
     since: new Map(manifest.frames.map(({ id, intervalStart }) => [id, Date.parse(intervalStart)]))
   };
 });
-/**
- * The frame that a layer reads at a moment. Null where the interval of a value before the frame leaves the moment out: after hour 72
- * ICON-CH2 has a frame every 3 h, but its rain and gusts are of the last hour alone.
- */
+/** The frame that a layer reads at a moment; null outside (intervalStart, intervalEnd] of a value before the frame ([data](../../../../docs/data.md)). */
 export function sideAt<T extends { readonly id: string }>(
   layer: LayerId,
   pair: Pair<T>,

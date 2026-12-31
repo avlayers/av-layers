@@ -97,6 +97,8 @@ describe('mountLaunchDeck', () => {
     const frames = merged(full);
     deck.refresh({ frames }, { point, frameId: 'f016', unitSystem: 'metric', theme: 'paper', viewMode: '1d', totalFrames: 5, onFrame: vi.fn() });
     expect(gaps()).toBe(0);
+    /* the fixture's 16 -> 19 step reads rain of 18-19 alone */
+    expect(hosts.meteogram.querySelectorAll('.wg-mg-unread').length).toBe(1);
     deck.dispose();
   });
 

@@ -160,8 +160,14 @@ describe('an hour from the API', () => {
   });
   it('has no rain and gusts in the hours that a step of 3 h with values of 1 h leaves out', () => {
     const values = { 'precip-rate': valid(0), 'wind-gust-10m': valid(9), 'sfc-temp-c': valid(18) };
-    const hoursOf = (window?: number) => {
-      const run = buildOf({ model: 'gfs', id: 'b', cycle: CYCLE, hours: [72, 75, 78], ...(window && { window }) });
+    const hoursOf = (intervalHours?: number) => {
+      const run = buildOf({
+        model: 'gfs',
+        id: 'b',
+        cycle: CYCLE,
+        hours: [72, 75, 78],
+        ...(intervalHours && { intervalHours })
+      });
       return [73, 74, 75, 76.5, 77.5, 78].map(hours => {
         const ms = CYCLE + hours * HOUR;
         const moment = momentIn(run, ms)!;
@@ -237,6 +243,31 @@ describe('an hour from the API', () => {
       const gusts = { stars: 3, factor: 'climb', checks: STAR_CHECK_GUSTS } as const;
       expect(hourWith(rain, { 'precip-rate': valid(3) }).risks).toEqual(NONE);
       expect(hourWith(gusts, { 'wind-gust-10m': valid(11) }).risks).toEqual(NONE);
+    });
+    it('keeps them where the hour does not show the rain and gusts of the frame', () => {
+      const run = buildOf({ model: 'gfs', id: 'b', cycle: CYCLE, hours: [72, 75], intervalHours: 1 });
+      const { layers } = run.manifest.descriptors;
+      const star = { 'star-rating': { methodId: 'native-star-rating-v19' } };
+      const tail = {
+        ...run,
+        manifest: { ...run.manifest, descriptors: { ...run.manifest.descriptors, layers: { ...layers, ...star } } }
+      };
+      const frame = (rating: Rating, more: object) => ({ ...frameWith(rating, more), id: 'f75' });
+      const at = (rating: Rating, more: object, hours: number) =>
+        hourFrom({ now: frame(rating, more), next: frame(rating, more) }, tail as unknown as PinnedBuild, {
+          ...when,
+          at: CYCLE + hours * HOUR
+        })!.risks;
+      const rain = { stars: null, factor: 'rain' } as const;
+      const gusts = { stars: 3, factor: 'climb', checks: STAR_CHECK_GUSTS } as const;
+      expect([at(rain, { 'precip-rate': valid(5) }, 73), at(rain, { 'precip-rate': valid(5) }, 75)]).toEqual([
+        { ...NONE, showers: 2 },
+        NONE
+      ]);
+      expect([at(gusts, { 'wind-gust-10m': valid(11) }, 73), at(gusts, { 'wind-gust-10m': valid(11) }, 75)]).toEqual([
+        { ...NONE, gust: 1 },
+        NONE
+      ]);
     });
     it('takes storms, showers and gusts from the next frame, and the rest from the nearest', () => {
       const wind = frameWith({ stars: null, factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT });
