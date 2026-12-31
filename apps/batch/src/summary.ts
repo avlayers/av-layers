@@ -1,4 +1,4 @@
-import { coverageIndices, LAYER_IDS, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PBL_CLOSURE, SUPPORT_PROFILE_TOP, type CoverageMask, type LayerId, type SparseCoverage } from '@av/contracts';
+import { coverageIndices, LAYER_IDS, layerSurface, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PBL_CLOSURE, SUPPORT_PROFILE_TOP, type CoverageMask, type LayerId, type SparseCoverage } from '@av/contracts';
 import { fieldOffset, type GridField, type PackedGridField } from '@av/records/sampler';
 import * as z from '@av/contracts/zod';
 
@@ -56,7 +56,8 @@ export function summarizeFields(
   }));
 }
 
-const LIFT_LAYERS = ['usable-lift-msl', 'usable-lift-agl'] as const satisfies readonly LayerId[];
+// The fine-terrain layers are the lift layers, whose dark cells are no-lift.
+const LIFT_LAYERS = LAYER_IDS.filter(layer => layerSurface(layer) === 'fine');
 
 /**
  * Lift layers with no valid cell in any of `frames` and an unavailable cell in some: the run lacked an input lift needs.
