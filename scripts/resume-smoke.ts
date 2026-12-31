@@ -40,9 +40,6 @@ try {
   // The fixture's run is the current hour; its second hour's map reads, and the shared data layout, fail as a lost
   // connection until `offline` is cleared. Failing the layout too keeps the retry on the reads that failed.
   const second = new Date((Math.floor(data.now / HOUR_MS) + 2) * HOUR_MS), secondUtc = second.toISOString().slice(11, 16);
-  // The map clock follows the open place's zone: Central time at the fixture's centre.
-  const clock = (date: Date, minute = false) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', ...(minute ? { minute: '2-digit' } : {}), hourCycle: 'h23', timeZone: 'America/Chicago' }).format(date);
-  const beforeLabel = clock(new Date(second.getTime() - HOUR_MS), true);
   let offline = true;
   await context.route(url => url.href.startsWith(`${stack.apiUrl}/`) && /\/data\/f002\b|\/data-layout$/.test(url.pathname), route => offline ? route.abort('internetdisconnected') : route.fallback());
   const page = await context.newPage(), errors: string[] = [];
@@ -53,11 +50,17 @@ try {
   await page.waitForFunction(() => performance.getEntriesByName('av:presented').length > 0, undefined, { timeout: 60_000 });
 
   const first = await readout(page);
-  // Before the tap, the map shows the opening hour; stepping there passes through the hour before. Either may stay drawn.
-  const drawn = new Set([clock(new Date(Date.parse(new URL(page.url()).searchParams.get('t') ?? '')), true), beforeLabel]);
+  const linkTime = () => Date.parse(new URL(page.url()).searchParams.get('t') ?? '');
+  // The map clock names the weekday only when the drawn hour and the requested hour fall on different local dates.
+  const timeZone = 'America/Chicago', day = new Intl.DateTimeFormat('en-US', { timeZone });
+  const label = (ms: number) => new Intl.DateTimeFormat('en-GB', {
+    timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    weekday: day.format(ms) === day.format(second) ? undefined : 'short'
+  }).format(ms);
+  // Either the opening hour or the hour we stepped through may stay drawn.
+  const drawn = [linkTime(), second.getTime() - HOUR_MS].map(label);
   check('the readout shows the linked time', !!first.utc && first.utc === linkUtc(page), `${first.text} | t=${linkUtc(page)}`);
   // The Clock steps an hour with the arrow keys.
-  const linkTime = () => Date.parse(new URL(page.url()).searchParams.get('t') ?? '');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); // The focused map takes arrow keys as pans.
   for (let step = 0; step < 4 && linkTime() !== second.getTime(); step++) {
     const before = linkTime();
@@ -66,7 +69,7 @@ try {
   }
   const failed = await eventually(async () => (await page.locator('#tile-error').innerText()).includes('Couldn\'t load this time'));
   const held = await readout(page);
-  check('a failed hour keeps the hour before on screen, marked unavailable', failed && [...drawn].some(label => held.text.includes(`Showing ${label}`)) && held.text.includes('unavailable') && !held.text.includes('No forecast') && linkUtc(page) === secondUtc, held.text);
+  check('a failed hour keeps the hour before on screen, marked unavailable', failed && drawn.some(time => held.text.includes(`Showing ${time} · unavailable`)) && !held.text.includes('No forecast') && linkUtc(page) === secondUtc, held.text);
   offline = false;
   await context.setOffline(true); await context.setOffline(false); // The browser's `online` event.
   const resumed = await eventually(async () => (await readout(page)).utc === secondUtc && !(await page.locator('#tile-error').innerText()));

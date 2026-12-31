@@ -54,11 +54,11 @@ function profile({ path, distance }: GlideFlight, low: ReturnType<typeof lowPoin
   const y = (m: number) => 60 - (m - floor) / span * 54;
   const points = (key: 'ground' | 'altitude') => path.map(p => (p.distance / distance * 300).toFixed(1) + ',' + y(p[key]).toFixed(1)).join(' ');
   return <svg class="glide-profile" viewBox="0 0 300 66" role="img" aria-label="Glide above terrain" preserveAspectRatio="none">
-    <path class="glide-grid" d="M0 20H300M0 40H300M0 60H300" />
-    <polygon class="glide-ground" points={'0,66 ' + points('ground') + ' 300,66'} />
-    <polyline class="glide-track" points={points('altitude')} />
+    <path stroke="var(--av-border)" stroke-dasharray="2 3" d="M0 20H300M0 40H300M0 60H300" />
+    <polygon fill="var(--av-text-muted)" points={'0,66 ' + points('ground') + ' 300,66'} />
+    <polyline fill="none" stroke="var(--av-highlight)" stroke-width="2.5" points={points('altitude')} />
     {low && <circle cx={low.distance / distance * 300} cy={y(low.altitude)} r="4" fill={arrivalColour(low.altitude - low.ground)} stroke="var(--av-halo)" />}
-    <line class="glide-drop" x1="299" x2="299" y1={y(last.altitude)} y2={y(last.ground)} />
+    <line stroke="var(--av-playhead)" stroke-width="4" x1="299" x2="299" y1={y(last.altitude)} y2={y(last.ground)} />
   </svg>;
 }
 
@@ -182,7 +182,7 @@ export function GlidePanel(props: PanelProps) {
   const noData = status?.startsWith('No ');
   const warning = 'Launch · ' + (judgement?.word ?? 'Unchecked');
   const updating = status && area ? status : pending ? 'Updating…' : null;
-  return <section class="glide-panel glass" aria-label="Glide planner" tabIndex={-1} aria-busy={pending || (!!area && !!status && !noData)}>
+  return <section class="glide-panel glass map-panel" aria-label="Glide planner" tabIndex={-1} aria-busy={pending || (!!area && !!status && !noData)}>
     <div class="glide-row glide-head">
       {tool('Launch forecast', 'launch', 24, () => onForecast(at))}
       <strong>{at.name || (start !== null ? alt(start) + ' MSL' : at.lat.toFixed(4) + '°, ' + at.lon.toFixed(4) + '°')}</strong>

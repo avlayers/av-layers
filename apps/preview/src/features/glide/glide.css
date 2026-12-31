@@ -1,7 +1,7 @@
 @layer features {
   [data-glide] :is(.map-readout, .map-reticle) { display: none; }
   [data-glide] .maplibregl-canvas { cursor: crosshair; }
-  /* Each hour's bar says its clearance or hazard under a mouse. */
+  /* Hour bars take the pointer for a clearance or hazard readout. */
   [data-glide] .ck-cell { pointer-events: auto; }
   [data-glide] .ck-cell::after {
     content: ''; position: absolute; inset: 0;
@@ -10,15 +10,13 @@
   [data-glide] .ck-cell[data-short]::after {
     background: repeating-linear-gradient(120deg, var(--glide-hour) 0 3px, transparent 3px 6px);
   }
-  /* The launch's own forecast, in the reticle's cross-hatch: hazard hours cut from solid, storm hours drawn on a tint. Neither shows a reach colour. */
+  /* Hazards and storms replace the reach color. Caution stays visible over dimmed unchecked hours. */
   [data-glide] .ck-cell[data-hazard]::after {
     background: repeating-linear-gradient(45deg, var(--av-surface) 0 1px, transparent 1px 4px),
       repeating-linear-gradient(-45deg, var(--av-surface) 0 1px, transparent 1px 4px), var(--av-hazard);
   }
   [data-glide] .ck-cell[data-storm]::after {
-    background: repeating-linear-gradient(45deg, var(--av-hazard) 0 1.5px, transparent 1.5px 4px),
-      repeating-linear-gradient(-45deg, var(--av-hazard) 0 1.5px, transparent 1.5px 4px),
-      color-mix(in srgb, var(--av-hazard) 18%, transparent);
+    background: var(--storm-hatch), color-mix(in srgb, var(--av-hazard) 18%, transparent);
   }
   [data-glide] .ck-cell[data-caution]::before {
     content: ''; position: absolute; inset: 0 0 auto; z-index: 1; height: 1.5px;
@@ -32,12 +30,11 @@
   .glide-panel {
     position: absolute; z-index: var(--av-z-chrome);
     top: calc(var(--topbar-clearance, 52px) + 10px); left: max(12px, env(safe-area-inset-left));
-    border: 1px solid var(--av-border); border-radius: 13px;
-    background: var(--av-surface-glass); color: var(--av-text); box-shadow: var(--av-shadow-card);
-    font: 550 0.78rem/1.3 var(--av-font-sans); font-variant-numeric: tabular-nums;
+    border-radius: 13px; background: var(--av-surface-glass);
+    font-weight: 550; font-size: 0.78rem; line-height: 1.3;
     width: 334px; padding: 0 12px; overscroll-behavior: contain;
-    max-height: calc(100dvh - var(--topbar-clearance, 52px) - var(--dock-clearance, 120px) - 26px);
-    overflow: auto; scrollbar-width: thin;
+    max-height: calc(100dvh - var(--topbar-clearance, 52px) - var(--dock-clearance, 120px) - var(--glide-gap, 26px));
+    scrollbar-width: thin;
   }
   .glide-panel button {
     display: inline-flex; align-items: center; justify-content: center; gap: 5px; cursor: pointer;
@@ -45,18 +42,18 @@
     border: 0; background: transparent; color: inherit; font: inherit; font-weight: 670;
   }
   .glide-panel button::before { inset-inline: 0; }
-  .glide-row { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
+  .glide-row, .glide-status { display: flex; align-items: center; justify-content: space-between; }
+  .glide-row { gap: 7px; }
   .glide-head { margin-inline: -10px; height: 44px; gap: 2px; }
   .glide-head button { min-width: var(--av-hit); }
   .glide-head strong {
     flex: 1; min-width: 0; font-size: 0.9rem; overflow: hidden; overflow-wrap: anywhere;
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   }
+  .glide-status { min-height: 73px; }
   .glide-status button { background: var(--av-surface-subtle); }
-  .glide-modes {
-    display: flex; gap: 3px;
-    background: var(--av-surface-hover); border-radius: 9px; padding: 2px;
-  }
+
+  .glide-modes { background: var(--av-surface-hover); display: flex; gap: 3px; border-radius: 9px; padding: 2px; }
   .glide-modes button { flex: 1; min-height: 28px; }
   .glide-modes button::before { top: -1px; }
   .glide-modes span { display: grid; place-items: center; width: 30px; }
@@ -65,56 +62,48 @@
   @media (hover: hover) {
     .glide-panel button:hover:not([aria-pressed="true"]) { background: var(--av-surface-track); }
   }
-  .glide-panel [aria-pressed="true"] { color: var(--av-accent-on); background: var(--av-accent); }
-  .glide-wind { display: inline-flex; align-items: center; gap: 4px; }
-  .glide-details { padding: 4px 0 10px; color: var(--av-text-muted); font-size: 0.71rem; }
-  .glide-status { display: flex; align-items: center; justify-content: space-between; min-height: 73px; }
+  .glide-panel [aria-pressed="true"], .glide-reading .glide-plan { color: var(--av-accent-on); background: var(--av-accent); }
+  .glide-wind, .glide-probe-values span { display: flex; align-items: center; gap: 4px; }
+  .glide-details { padding: 4px 0 10px; font-size: 0.71rem; }
+  .glide-details, .glide-adjust span, .glide-ramp, .glide-caption, .glide-limit { color: var(--av-text-muted); }
   .glide-adjust { border-bottom: 1px solid var(--av-border-subtle); padding: 3px 0; }
   .glide-adjust button { width: 100%; justify-content: space-between; padding: 0; white-space: nowrap; }
-  .glide-adjust button > :is(b, span) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .glide-adjust button > .glyph { flex-shrink: 0; }
-  .glide-adjust span { color: var(--av-text-muted); }
+  .glide-adjust button > :is(b, span), .glide-caption > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .glide-range { display: grid; grid-template-columns: 70px 1fr 72px; align-items: center; gap: 6px; }
-  .glide-range input { height: 32px; cursor: pointer; width: 100%; margin: 0; min-width: 0; accent-color: var(--av-accent); }
+  .glide-panel input { width: 100%; margin: 0; }
+  .glide-range input { height: 32px; cursor: pointer; min-width: 0; accent-color: var(--av-accent); }
   .glide-range b { text-align: right; }
   .glide-key { padding-block: 12px; }
-  .glide-ramp { position: relative; height: 26px; margin-top: 7px; color: var(--av-text-muted); }
+  .glide-ramp, .glide-section { position: relative; margin-top: 7px; }
+  .glide-ramp { height: 26px; }
   .glide-ramp > div { height: 9px; border-radius: 3px; background: var(--glide-gradient); }
-  .glide-ramp :is(i, span) { left: var(--glide-x); }
+  .glide-ramp :is(i, span) { position: absolute; left: var(--glide-x); translate: -50%; }
   .glide-ramp i {
-    position: absolute; top: -3px; width: 6px; height: 15px; transform: translateX(-50%);
+    top: -3px; width: 6px; height: 15px;
     background: var(--av-ink); border: 1.5px solid var(--av-halo); border-radius: 3px; box-shadow: var(--av-shadow-raised);
   }
-  .glide-ramp span { position: absolute; bottom: 0; font-size: 0.65rem; transform: translateX(-50%); }
-  .glide-ramp span:first-of-type { transform: none; }
-  .glide-ramp span:last-child { transform: translateX(-100%); }
-  .glide-ramp span::before { content: ''; position: absolute; top: -3px; left: 50%; height: 2px; border-left: 1px solid var(--av-text-muted); }
-  .glide-ramp span:first-of-type::before, .glide-ramp span:last-child::before { display: none; }
+  .glide-ramp span { bottom: 0; font-size: 0.65rem; }
+  .glide-ramp span:first-of-type { translate: none; }
+  .glide-ramp span:last-child { translate: -100%; }
+  .glide-ramp span:not(:first-of-type, :last-child)::before { content: ''; position: absolute; top: -3px; left: 50%; height: 2px; border-left: 1px solid var(--av-text-muted); }
   .glide-reading { padding: 10px 0 12px; border-top: 1px solid var(--av-border-subtle); min-height: 156px; }
-  .glide-reading > .glide-row:first-child { margin-inline: -4px -6px; gap: 3px; min-height: 34px; white-space: nowrap; }
-  .glide-reading button.glide-value { margin-right: auto; background: var(--av-surface-hover); }
-  .glide-reading [data-low] { color: var(--av-text-warn); }
-  .glide-reading .glide-low { min-height: 18px; height: 18px; margin: 0; padding: 0 3px; line-height: 18px; color: var(--av-text-warn); }
-  .glide-reading .glide-plan { margin-left: auto; padding-inline: 12px; border-radius: var(--av-radius-pill); background: var(--av-accent); color: var(--av-accent-on); }
-  .glide-caption { font-size: 0.7rem; color: var(--av-text-muted); margin-top: 6px; min-height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; }
-  .glide-caption > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .glide-limit { color: var(--av-text-muted); }
-  .glide-section { position: relative; height: 68px; margin-top: 7px; }
-  .glide-section input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: crosshair; touch-action: none; }
+  .glide-reading > :first-child { margin-inline: -4px -6px; gap: 3px; min-height: 34px; white-space: nowrap; }
+  button.glide-value { margin-right: auto; background: var(--av-surface-hover); }
+  .glide-reading [data-low], .glide-reading .glide-low { color: var(--av-text-warn); }
+  .glide-reading .glide-low { min-height: 18px; height: 18px; padding: 0 3px; }
+  .glide-reading .glide-plan { margin-left: auto; padding-inline: 12px; border-radius: var(--av-radius-pill); }
+  .glide-caption { font-size: 0.7rem; margin-top: 6px; min-height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; }
+  .glide-section { height: 68px; }
+  .glide-section input { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: crosshair; touch-action: none; }
   .glide-section:has(input:focus-visible) { outline: 2px solid var(--av-accent); }
   .glide-section i { position: absolute; inset-block: 0; left: var(--glide-x); border-left: 2px solid var(--av-playhead); }
   .glide-probe-values { height: 34px; }
   .glide-probe-values b { font-size: 1rem; }
-  .glide-probe-values span { display: flex; align-items: center; gap: 4px; }
   .glide-profile { display: block; width: 100%; height: 100%; background: var(--av-surface-hover); border-radius: 4px; }
-  .glide-grid { stroke: var(--av-border); stroke-dasharray: 2 3; }
-  .glide-ground { fill: var(--av-text-muted); }
-  .glide-track { fill: none; stroke: var(--av-highlight); stroke-width: 2.5; }
-  .glide-drop { stroke: var(--av-playhead); stroke-width: 4; }
-  .glide-origin, .glide-tip {
-    position: absolute; left: 0; top: 0; cursor: grab; touch-action: none; user-select: none;
-    box-shadow: var(--av-shadow-card);
+  .glide-origin, .glide-tip, .glide-probe {
+    position: absolute; left: 0; top: 0; box-shadow: var(--av-shadow-card);
   }
+  .glide-origin, .glide-tip { cursor: grab; touch-action: none; user-select: none; }
   .glide-origin:active, .glide-tip:active { cursor: grabbing; }
   .glide-origin::before, .glide-tip::before { content: ''; position: absolute; inset: -6px; }
   .glide-tip::before { bottom: calc(-14px - var(--gap)); }
@@ -138,7 +127,7 @@
   .glide-tip[data-below]::after { top: calc(-6px - var(--gap)); }
   .glide-tip[data-blocked] { color: var(--av-warn); }
   .glide-tip[data-probe] { visibility: hidden; }
-  .glide-probe { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; box-shadow: var(--av-shadow-card); }
+  .glide-probe { z-index: 2; pointer-events: none; }
   .glide-tip::after, .glide-probe::after {
     content: ''; position: absolute; top: calc(100% + var(--gap, 9px) - 6px); left: calc(50% - 6px);
     width: 12px; height: 12px; border-radius: 50%; background: var(--av-playhead);
@@ -146,7 +135,7 @@
   }
   @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
     .glide-panel {
-      top: auto; bottom: calc(var(--row-clearance, 205px) + 6px); left: 8px; right: 8px;
+      inset: auto 8px calc(var(--row-clearance, 205px) + 6px);
       width: auto; max-height: min(45dvh, calc(100dvh - var(--row-clearance, 205px) - var(--glide-clear, 95px)));
     }
   }
