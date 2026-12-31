@@ -317,5 +317,6 @@ pnpm release:matrix --api https://api.windmark.app
 
 Run it from the candidate revision against staging and production. It lists each branch that
 reads an older format, the builds that still need it, and when it can go. Code on devices
-waits for offline packs to expire. Delete the branch, its
+waits for offline packs to expire, and stays while the first kept run of a model, which serves
+its past days, still needs it. Delete the branch, its
 [fixtures](../tests/fixtures/retained-writers/README.md) and its date comment together.

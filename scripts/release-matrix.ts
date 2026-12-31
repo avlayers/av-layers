@@ -2,17 +2,22 @@ import { HOUR_MS } from '@av/contracts/time';
 import { pathToFileURL } from 'node:url';
 import { getProduct } from '@av/contracts/models';
 import { LEGACY_STARS, manifestV5Schema, RETENTION_DAYS, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { HISTORY_FIRST_MONTH } from '@av/contracts/history';
 import { publishedVariant } from '../apps/api/src/published-variant.js';
 
 /**
  * Compatibility code kept for published builds, and how to tell a build still needs it. API code may go once no retained
  * build needs it. Code that reads a build on the device (`device: true`) also serves offline packs, which keep a build
- * an hour past its last forecast hour (`keptUntil`), after the API has dropped it.
+ * an hour past its last forecast hour (`keptUntil`), after the API has dropped it. Device code also reads the kept runs
+ * of past days (`/v1/history`), which never expire, so it stays while one of them needs it.
  */
 const STORM_FALLBACKS = 'no-storm-level fallbacks: @av/windgram meteogram and point-windgram, preview site-hazards and star-hazards';
-const CAPABILITIES: readonly { id: string; code: string; device: boolean; uses: (build: Classified) => boolean }[] = [
-  ...LEGACY_STARS.map(variant => ({ id: `star ${variant} descriptors`, device: false,
-    code: 'published-variant.ts, contracts LegacyStar', uses: (b: Classified) => b.star === variant })),
+type Capability = { id: string; code: string } & (
+  | { device: true; uses: (build: Reading) => boolean }
+  | { device: false; uses: (build: Classified) => boolean });
+const CAPABILITIES: readonly Capability[] = [
+  ...LEGACY_STARS.map((variant): Capability => ({ id: `star ${variant} descriptors`, device: false,
+    code: 'published-variant.ts, contracts LegacyStar', uses: b => b.star === variant })),
   { id: 'star < v8 wind checks', code: 'packages/client/src/client-assessment.ts WIND_CHECKS_STAR_METHOD_VERSION', device: true,
     uses: b => b.star !== undefined && Number(b.star.slice(1)) < 8 },
   { id: 'star < v13 low-cloud check', code: 'packages/client/src/client-assessment.ts LOW_CLOUD_CHECK_STAR_METHOD_VERSION', device: true,
@@ -25,9 +30,14 @@ const CAPABILITIES: readonly { id: string; code: string; device: boolean; uses: 
   { id: 'no storm level', code: STORM_FALLBACKS, device: true, uses: b => !b.stormLevel }
 ];
 
-interface Classified {
+/** What device code reads of a build: its star method version (`v19`) and whether it has a storm level. */
+interface Reading {
   model: string;
   buildId: string;
+  star?: string;
+  stormLevel: boolean;
+}
+interface Classified extends Reading {
   expiresAt: string;
   /** An hour after the last forecast hour: when an offline pack stops holding the build (`keptUntil`). */
   packsUntil: string;
@@ -36,8 +46,6 @@ interface Classified {
   legacyClearance: boolean;
   legacyCloudSupport: boolean;
   legacyStormLevel?: 'v1';
-  star?: string;
-  stormLevel: boolean;
 }
 
 /** One retained build's compatibility needs; throws when the current API would not read it. */
@@ -53,21 +61,28 @@ export function classify(manifest: ManifestV5, product: ProductDefinition | unde
   };
 }
 
+/** A kept run's needs, read from its descriptors: the API checks them against a variant for live builds only. */
+export function readKept(manifest: ManifestV5): Reading {
+  const star = /-(v\d+)$/.exec(manifest.descriptors.layers['star-rating']?.methodId ?? '')?.[1];
+  return { model: manifest.model, buildId: manifest.buildId, ...star && { star }, stormLevel: manifest.surfaces.some(surface => surface.layers.includes('storm-level')) };
+}
+
 /**
  * Per capability: the retained builds that use it, the revision that wrote the newest of them, and when its code can go: `null` now, `'newest'` while
  * a model's newest build uses it, else the last such build's expiry, for device code the later of that and its packs'
  * end. A device row no retained build uses can go `packDays` after it first reads so: an expired build's packs outlive
- * its expiry by up to the longest forecast less the retention period.
+ * its expiry by up to the longest forecast less the retention period. Device code a kept run uses stays (`'past days'`).
  */
-export function matrix(builds: readonly Classified[], packDays: number, latestBuildIds: ReadonlyMap<string, string> = new Map()) {
+export function matrix(builds: readonly Classified[], packDays: number, latestBuildIds: ReadonlyMap<string, string> = new Map(), kept: readonly Reading[] = []) {
   const latest = (values: string[]) => new Date(Date.parse(values.reduce((a, b) => Date.parse(a) > Date.parse(b) ? a : b))).toISOString();
   const newestByModel = new Map<string, Classified>();
   for (const build of builds) if (build.buildId > (newestByModel.get(build.model)?.buildId ?? '')) newestByModel.set(build.model, build);
   const active = builds.filter(build => newestByModel.get(build.model) === build || latestBuildIds.get(build.model) === build.buildId);
   return CAPABILITIES.map(({ id, code, device, uses }) => {
-    const using = builds.filter(uses);
-    const until = !using.length ? null : active.some(uses) ? 'newest' : latest(using.flatMap(build => device ? [build.expiresAt, build.packsUntil] : [build.expiresAt]));
-    return { id, code, device, until, builds: using.length, models: [...new Set(using.map(build => build.model))].sort(),
+    const using = builds.filter(uses), past = device ? [...new Set(kept.filter(uses).map(run => run.model))].sort() : [];
+    const until = past.length ? 'past days' : !using.length ? null : active.some(uses) ? 'newest'
+      : latest(using.flatMap(build => device ? [build.expiresAt, build.packsUntil] : [build.expiresAt]));
+    return { id, code, device, until, past, builds: using.length, models: [...new Set(using.map(build => build.model))].sort(),
       lastWriter: using.reduce<Classified | undefined>((a, b) => a && a.buildId > b.buildId ? a : b, undefined)?.writer ?? '', packDays };
   });
 }
@@ -113,7 +128,7 @@ async function json(url: string, missing?: 'skip'): Promise<unknown> {
 export async function collectBuilds(
   base: string,
   fetchJson: (url: string, missing?: 'skip') => Promise<unknown> = json
-): Promise<{ models: CatalogModel[]; builds: Classified[]; idle: string[]; latestBuildIds: Map<string, string> }> {
+): Promise<{ models: CatalogModel[]; builds: Classified[]; idle: string[]; latestBuildIds: Map<string, string>; kept: Reading[] }> {
   const catalog = await fetchJson(`${base}/v1/catalog`) as { models: CatalogModel[] };
   const builds: Classified[] = [], idle: string[] = [], latestBuildIds = new Map<string, string>();
   for (const entry of catalog.models) {
@@ -138,7 +153,25 @@ export async function collectBuilds(
       if (manifest !== undefined) builds.push(classify(manifestV5Schema.parse(manifest))); // undefined: expired since listed
     }
   }
-  return { models: catalog.models, builds, idle, latestBuildIds };
+  const kept: Reading[] = [];
+  for (const { model } of catalog.models) {
+    const run = await firstKept(base, model, fetchJson);
+    if (run) kept.push(readKept(manifestV5Schema.parse(run)));
+  }
+  return { models: catalog.models, builds, idle, latestBuildIds, kept };
+}
+
+/**
+ * The manifest of a model's oldest kept run, which has its oldest format; undefined when none is kept or the API has no
+ * history. Listed by month: without one the route lists only its last days.
+ */
+async function firstKept(base: string, model: string, fetchJson: (url: string, missing?: 'skip') => Promise<unknown>): Promise<unknown> {
+  type Listed = { first?: string; runs: { buildId: string }[] } | undefined;
+  const list = (month: string) => fetchJson(`${base}/v1/history/${model}/runs?month=${month}`, 'skip') as Promise<Listed>;
+  let listed = await list(HISTORY_FIRST_MONTH);
+  if (listed?.runs.length === 0 && listed.first) listed = await list(listed.first.slice(0, 7));
+  const buildId = listed?.runs[0]?.buildId;
+  return buildId === undefined ? undefined : fetchJson(`${base}/v1/history/${model}/runs/${buildId}`, 'skip'); // undefined: withdrawn since listed
 }
 
 async function main(args: string[]) {
@@ -147,14 +180,14 @@ async function main(args: string[]) {
     return;
   }
   const base = parseApiBase(args);
-  const { models, builds, idle, latestBuildIds } = await collectBuilds(base);
-  const rows = matrix(builds, packDaysFor(models), latestBuildIds);
-  console.log(`${builds.length} retained builds on ${base}, ${new Date().toISOString()}${idle.length ? `; nothing published for ${idle.join(', ')}` : ''}\n`);
-  console.log('| Capability | Retained builds using it | Models | Last writer | Code can go | Code |\n| --- | ---: | --- | --- | --- | --- |');
+  const { models, builds, idle, latestBuildIds, kept } = await collectBuilds(base);
+  const rows = matrix(builds, packDaysFor(models), latestBuildIds, kept);
+  console.log(`${builds.length} retained builds and the first kept run of ${kept.length} models on ${base}, ${new Date().toISOString()}${idle.length ? `; nothing published for ${idle.join(', ')}` : ''}\n`);
+  console.log('| Capability | Retained builds using it | Models | Past days need it | Last writer | Code can go | Code |\n| --- | ---: | --- | --- | --- | --- | --- |');
   for (const row of rows) {
-    const until = row.until === 'newest' ? 'a newest build uses it' : row.until !== null ? `after ${row.until}`
+    const until = row.until === 'past days' ? 'a past day uses it' : row.until === 'newest' ? 'a newest build uses it' : row.until !== null ? `after ${row.until}`
       : row.device ? `${row.packDays} days after this first reads so` : 'now';
-    console.log(`| ${row.id} | ${row.builds} | ${row.models.join(', ')} | ${row.lastWriter} | ${until} | ${row.code} |`);
+    console.log(`| ${row.id} | ${row.builds} | ${row.models.join(', ')} | ${row.past.join(', ')} | ${row.lastWriter} | ${until} | ${row.code} |`);
   }
 }
 
