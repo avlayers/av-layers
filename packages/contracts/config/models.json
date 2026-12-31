@@ -711,7 +711,7 @@
         "derivedSurface": {"pblHeightM": "bulk-richardson"}
       },
       "terrainSubdivisionFactor": 10,
-      "execution": {"zoom": 10, "parallelism": 16}
+      "execution": {"zoom": 10, "parallelism": 40}
     },
     {
       "modelId": "rrfs",
