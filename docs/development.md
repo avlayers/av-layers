@@ -63,7 +63,7 @@ A WRF model [reads the store of an av-wrf run](../apps/batch/src/wrf-zarr/README
 | `pnpm smoke:web` | [Both web apps](swap.md) in one site, the swap, and the way back |
 | `pnpm smoke:screens` | Every screen of v2 at four sizes: errors, buttons out of reach |
 | `pnpm live:web` | v2 on the API that [`build:site`](swap.md#comparing) was given, in several regions: missing launches, verdicts or data |
-| `AV_API_BASE=https://… pnpm live:marks` | On the site built with the same address, v2 gives a launch the same verdict and wind on the map as on its page |
+| `AV_API_BASE=https://… pnpm live:marks` | Compares map and list launch calls against detailed launch pages, split by surface and inferred source with directional counts and masked vetoes |
 | `API_BASE_URL=https://… MODEL=all pnpm health` | A live API against the thresholds of every monitored model. Without `MODEL`, GFS alone |
 
 `pnpm format` fixes formatting. `pnpm docs:generate` rewrites the [reference](reference.md)
@@ -81,7 +81,12 @@ the full-quality [scrub benchmark](preview-performance.md) in a fresh page.
 [Live checks](../.github/workflows/web-live.yml)
 cover Stubai on routine PRs. Changes to the web apps, API, shared packages,
 dependencies or live checks run every region and `speed:web`, as do nightly
-and manual runs.
+and manual runs. A green `live:marks` run guarantees every checked place has
+launches, every checked map, list and page hour has forecast data, list hours
+are known whenever the page verdict is known, and exact (`inferred:page`) reads
+match the page on verdict, primary reason, completeness and wind. Reduced
+(`inferred:file` and `inferred:average`) differences and masked vetoes are
+reported directionally in the summary.
 
 For a change of structure, compare with a checkout of `main`:
 
