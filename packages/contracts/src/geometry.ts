@@ -1,7 +1,7 @@
 import type { Grid, LambertConformalGrid, RotatedLatLonGrid } from './grid-schema.js';
-import { lonNear } from './longitude.ts';
+import { EARTH_RADIUS_M, lonNear } from './longitude.ts';
 export type { Grid, LambertConformalGrid, RegularLatLonGrid, RotatedLatLonGrid } from './grid-schema.js';
-export { lonNear, MERCATOR_WORLD_M, EQUATOR_M_PER_DEGREE } from './longitude.ts';
+export { EARTH_RADIUS_M, lonNear, MERCATOR_WORLD_M, EQUATOR_M_PER_DEGREE } from './longitude.ts';
 
 export const MAX_GRID_DIMENSION = 0x7fffffff;
 export const LAMBERT_GRID_FIELDS = ['kind', 'width', 'height', 'earthRadiusM', 'centralMeridianDeg', 'latitudeOfOriginDeg',
@@ -31,8 +31,6 @@ export const worldY = (lat: number, size: number): number => (1 - mercY(lat) / M
 /** Latitude of pixel row `y` in a Mercator world `size` pixels (or tiles) square. */
 export const tileLat = (y: number, size: number): number => invMercY(Math.PI * (1 - 2 * y / size));
 
-/** MapLibre's Earth radius (`LngLat.distanceTo`), the one radius every route and map distance uses. */
-export const EARTH_RADIUS_M = 6_371_008.8;
 /** Ground metres per degree of latitude (and of longitude at the equator). */
 export const METRES_PER_DEGREE = EARTH_RADIUS_M * RAD;
 /** Airspace tile and intersection approximations use whole metres per degree (#369). */
