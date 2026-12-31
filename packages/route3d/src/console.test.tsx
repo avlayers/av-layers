@@ -57,6 +57,7 @@ describe('Route3DConsole', () => {
     show({ flight });
     const text = () => [host.querySelector('[title="Glide ratio over ground"]')?.textContent, host.querySelector('[title="Climb"]')?.textContent];
     expect(text()).toEqual(['7.5L/D', '-1.2m/s']);
+    expect([...host.querySelectorAll('.r3d-metrics > span')].map(e => (e as HTMLElement).title).slice(0, 3)).toEqual(['Altitude', 'Glide ratio over ground', 'Climb']);
     show({ flight: { ...flight, varioMps: null, glideRatio: null } });
     expect(text()).toEqual([undefined, undefined]);
   });

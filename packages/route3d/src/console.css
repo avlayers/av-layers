@@ -34,14 +34,15 @@
     width: 400px;
   }
   .r3d-console[data-roomy] {
+    flex-wrap: nowrap;
     width: auto;
   }
   .r3d-strip {
     display: flex;
     flex: 1 1 0;
     align-items: center;
-    justify-content: space-between;
     gap: var(--r3d-gap);
+    min-width: 0;
     padding: 0 calc(var(--r3d-gap) / 2);
     white-space: nowrap;
   }
@@ -53,15 +54,21 @@
     order: -1;
     align-items: center;
     justify-content: space-between;
+    min-width: 0;
     border-bottom: 1px solid var(--r3d-line);
   }
   .r3d-console[data-roomy] .r3d-controls {
-    flex-basis: auto;
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
     order: 0;
     border: 0;
   }
+  .r3d-console[data-roomy] .r3d-strip {
+    min-width: min-content;
+  }
   .r3d-console[data-roomy] .r3d-hours {
-    flex-basis: auto;
+    flex: 0 1 auto;
+    min-width: 0;
   }
   .r3d-clock,
   .r3d-metrics,
@@ -71,8 +78,8 @@
     gap: calc(var(--r3d-gap) / 2);
   }
   .r3d-metrics {
+    flex: 1;
     flex-wrap: wrap;
-    justify-content: flex-end;
     gap: 0 var(--r3d-gap);
     height: 1lh;
     overflow: hidden;
@@ -128,6 +135,9 @@
   .r3d-pop .r3d-btn,
   .r3d-chip {
     border-color: var(--r3d-line);
+  }
+  .r3d-controls :is(.r3d-btn, .r3d-seg button) {
+    padding: 0 6px;
   }
   .r3d-hour {
     padding: 0 4px;

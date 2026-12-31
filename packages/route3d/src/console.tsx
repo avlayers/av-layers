@@ -64,16 +64,16 @@ function PlaceStrip({ t, text, icon }: { readonly t: Route3DTelemetry; readonly 
             <small>{text.speedUnit}</small>
           </span>
         )}
-        {t.aglM > 0 && t.varioMps !== null && (
-          <span class="r3d-vario" data-vario={varioToneOf(t.varioMps)} title="Climb">
-            <b>{text.vario}</b>
-            <small>{text.varioUnit}</small>
-          </span>
-        )}
         {t.aglM > 0 && (
           <span title="Top of lift">
             <b>{text.alt}</b>
             <small>{text.altUnit}</small>
+          </span>
+        )}
+        {t.aglM > 0 && t.varioMps !== null && (
+          <span class="r3d-vario" data-vario={varioToneOf(t.varioMps)} title="Climb">
+            <b>{text.vario}</b>
+            <small>{text.varioUnit}</small>
           </span>
         )}
       </span>
@@ -150,25 +150,25 @@ function Strip({ t, text, wide }: { readonly t: Route3DTelemetry; readonly text:
         <b>{text.clock}</b>
       </span>
       <span class="r3d-metrics">
-        <span title="Ground speed">
-          <b>{text.speed}</b>
-          <small>{wide ? `${text.speedUnit} ${text.course}` : text.speedUnit}</small>
+        <span title="Altitude">
+          <b>{text.alt}</b>
+          <small>{text.altUnit}</small>
         </span>
-        {t.varioMps !== null && (
-          <span class="r3d-vario" data-vario={varioToneOf(t.varioMps)} title="Climb">
-            <b>{text.vario}</b>
-            <small>{text.varioUnit}</small>
-          </span>
-        )}
         {t.glideRatio !== null && (
           <span title="Glide ratio over ground">
             <b>{t.glideRatio.toFixed(1)}</b>
             <small>L/D</small>
           </span>
         )}
-        <span title="Altitude">
-          <b>{text.alt}</b>
-          <small>{text.altUnit}</small>
+        {t.varioMps !== null && (
+          <span class="r3d-vario" data-vario={varioToneOf(t.varioMps)} title="Climb">
+            <b>{text.vario}</b>
+            <small>{text.varioUnit}</small>
+          </span>
+        )}
+        <span title="Ground speed">
+          <b>{text.speed}</b>
+          <small>{wide ? `${text.speedUnit} ${text.course}` : text.speedUnit}</small>
         </span>
         <span title="Above ground">
           {`+${text.agl}`}
