@@ -2,21 +2,55 @@
 import { missing, ready, valueOf, type Reading } from '@av/feed';
 import {
   boxAround,
+  distance,
   GROUND_CELL,
   isBare,
   isOnlyNamed,
   latLon,
   placeId,
+  reachesPast,
+  searchRadius,
+  type GlideMap,
   type Pos,
   type Relief,
   type Spot
 } from '@av/pilot';
+import { Cache } from '@av/air/cache';
 import { feed, launchAt, S } from '@av/state';
 import { slopeAt } from '../places/slope.ts';
 
 /** Radius of the ground that is loaded around the start, m. */
-export const AROUND = 26_000;
-export const reliefAround = (at: Pos): Reading<Relief> => feed().relief(boxAround(at, AROUND), GROUND_CELL);
+const AROUND = 26_000;
+/** Distance between two heights of the ground beyond it, about half the cells of the searches that read it, m. */
+const FAR_CELL = 300;
+/** Starts whose range reaches past the ground around them. */
+const farStarts = new Cache<string, true>(8);
+const keyOf = (at: Pos): string => at.map(v => v.toFixed(1)).join();
+/** From now on the glide from this start reads its ground, wind and airspace as far as a search goes. */
+export const goFar = (at: Pos): void => void farStarts.put(keyOf(at), true);
+const isFar = (at: Pos): boolean =>
+  !!farStarts.get(keyOf(at)) || (S.glide.goal !== null && distance(S.glide.goal, at) > AROUND);
+/** Whether a search ended at the edge of the ground around its start, which it did not read beyond. */
+export const reachesOut = (map: GlideMap): boolean => !isFar(map.at) && reachesPast(map, AROUND);
+/** Radius of the ground, wind and airspace of the glide, m: around the start, or as far as a search goes. */
+export const radiusOf = (at: Pos): number => (isFar(at) ? searchRadius(at) : AROUND);
+/** The fine ground around the start, and beyond it the coarser one. */
+const joinedGround = new Cache<string, Relief>(4);
+function nearAndFar(at: Pos, near: Relief, far: Relief): Relief {
+  const box = boxAround(at, AROUND);
+  const [x0, y0, x1, y1] = box;
+  const make = (): Relief => ({ at: (x, y) => (x >= x0 && x <= x1 && y >= y0 && y <= y1 ? near : far).at(x, y) });
+  return joinedGround.of(box.join(), make, [near, far]);
+}
+/** The ground of the glide. Unknown ground beyond is a wall if the coarser ground fails. */
+export function reliefAround(at: Pos): Reading<Relief> {
+  const near = feed().relief(boxAround(at, AROUND), GROUND_CELL);
+  if (!isFar(at) || near.state !== 'ready') return near;
+  const far = feed().relief(boxAround(at, searchRadius(at)), FAR_CELL);
+  if (far.state === 'loading') return far;
+  const known = valueOf(far);
+  return known ? ready(nearAndFar(at, near.value, known), near.rest) : near;
+}
 
 export interface Start {
   readonly at: Pos;
