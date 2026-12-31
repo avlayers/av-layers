@@ -57,32 +57,20 @@ function partitionForecastHours(hours: readonly number[], count: number): number
 }
 
 /**
- * The workflow shard groups for `hours`, the product's frame hours. Without
- * `tailFramesPerShard` every hour shares one even split over `execution.shards` (or the test-only `shards` override).
- * With it, map hours (≤ `mapEndHour`) split evenly over the shards the tail does not take, and later hours are chunked
- * by `tailFramesPerShard` at their configured positions, so a dropped hour shrinks only its own group. The map/tail split
- * is read from `hours`.
+ * The workflow shard groups of the product's frame hours. Without `tailFramesPerShard` every hour shares one even split
+ * over `execution.shards` (or the test-only `shards` override). With it, map hours (≤ `mapEndHour`) split evenly over
+ * the shards the tail does not take, and later hours are chunked by `tailFramesPerShard`.
  */
 export function forecastShardGroups(product: Pick<ProductDefinition, 'frameHours' | 'mapEndHour' | 'tailFramesPerShard' | 'execution'>,
-  hours: readonly number[], shards?: number): number[][] {
-  const tailSize = product.tailFramesPerShard;
+  shards?: number): number[][] {
+  const hours = product.frameHours, tailSize = product.tailFramesPerShard;
   if (tailSize === undefined) return partitionForecastHours(hours, shards ?? product.execution.shards);
   if (shards !== undefined) throw new Error('Forecast shard override requires a product without tail shards');
-  const configuredMap = mapFrameCount(product), configuredTail = product.frameHours.length - configuredMap;
-  const mapShards = product.execution.shards - Math.ceil(configuredTail / tailSize);
-  const split = mapFrameCount({ frameHours: hours, mapEndHour: product.mapEndHour });
-  const map = hours.slice(0, split), tail: number[][] = [];
+  const split = mapFrameCount(product), map = hours.slice(0, split), tail = hours.slice(split);
+  const mapShards = product.execution.shards - Math.ceil(tail.length / tailSize);
   if (!Number.isSafeInteger(tailSize) || tailSize < 1 || (map.length && mapShards < 1)) throw new Error('Invalid forecast shard count');
-  // Tail groups keep their configured boundaries, so companion hours stay together when an hour is dropped.
-  let current = -1;
-  for (const hour of hours.slice(split)) {
-    const index = product.frameHours.indexOf(hour) - configuredMap;
-    if (index < 0) throw new Error('Forecast hour is not a configured tail hour');
-    const group = Math.floor(index / tailSize);
-    if (group === current) tail.at(-1)!.push(hour);
-    else { tail.push([hour]); current = group; }
-  }
-  const groups = [...(map.length ? partitionForecastHours(map, mapShards) : []), ...tail];
+  const groups = [...(map.length ? partitionForecastHours(map, mapShards) : []),
+    ...Array.from({ length: Math.ceil(tail.length / tailSize) }, (_, i) => tail.slice(i * tailSize, (i + 1) * tailSize))];
   if (!groups.length || groups.length > MAX_FORECAST_SHARDS) throw new Error('Invalid forecast shard count');
   return groups;
 }
