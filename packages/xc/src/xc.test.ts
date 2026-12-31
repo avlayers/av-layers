@@ -1457,7 +1457,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const provider: MapDataChunkProvider = {
         async readFrame(frameId) {
           return {
-            version: 5, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
+            version: 6, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
             wind: [], fine: [],
             overview: [{ stride: 1, shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }],
             lift: [{ stride: scenario === 'fringe-storm' || scenario === 'fringe-gust' ? 1 : 2, shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }],
@@ -1950,7 +1950,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const provider: MapDataChunkProvider = {
       async readFrame(frameId) {
         return {
-          version: 5, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
+          version: 6, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
           wind: [], fine: [],
           overview: [{ stride: 1, shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }],
           lift: [{ stride: 2, shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }],
@@ -2017,7 +2017,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const emptyProvider: MapDataChunkProvider = {
       async readFrame(frameId) {
         return {
-          version: 5, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
+          version: 6, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
           wind: [], fine: [], overview: [], lift: [{ stride: 2, shards: [] }], fields: []
         };
       },
@@ -2126,7 +2126,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const provider: MapDataChunkProvider = {
       async readFrame(frameId) {
         return {
-          version: 5, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
+          version: 6, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
           wind: [], fine: [],
           overview: [{ stride: 1, shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }],
           lift: [{ stride: 2, shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }],
@@ -2698,7 +2698,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const provider: MapDataChunkProvider = {
         async readFrame(frameId) {
           return {
-            version: 5, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
+            version: 6, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
             wind: [], fine: [],
             overview: [{ stride: 1, shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }],
             lift: [{ stride: 1, shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }],
@@ -3330,7 +3330,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       return {
         async readFrame(frameId) {
           return {
-            version: 5, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
+            version: 6, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
             wind: [], fine: [],
             overview: [{ stride: 1, shards: shard }],
             lift: [{ stride: liftS, shards: shard }],
@@ -3591,7 +3591,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const gfsDay = await buildMapDataXcLattice({
       model: 'gfs', buildId: 'term', localSolarDate: '2026-03-20', nativeGrid: gfsStrip, fineGrid: gfsStrip, frames: termFrames, targetStepM: 28_000,
       provider: {
-        async readFrame(frameId) { return { version: 5, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const, wind: [], fine: [], lift: [{ stride: 2, shards: [] }], overview: [], fields: [] }; },
+        async readFrame(frameId) { return { version: 6, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const, wind: [], fine: [], lift: [{ stride: 2, shards: [] }], overview: [], fields: [] }; },
         async readSpans() { return new Map(); }
       }
     });

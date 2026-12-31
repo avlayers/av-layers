@@ -8,6 +8,7 @@ import {
   encodeLift,
   liftOverviewLayout,
   liftOverviewStrides,
+  toBytePlanes,
   windLayout
 } from '@av/contracts/wind-data';
 import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture.ts';
@@ -117,7 +118,7 @@ function cachedLiftFixture() {
     { sha256: 'b'.repeat(64), indexSha256: 'c'.repeat(64), count, bytes: count * bytes }
   ];
   const descriptor = {
-    version: 4,
+    version: 6,
     frame,
     levels: 1,
     tileSize: 16,
@@ -147,8 +148,8 @@ function cachedLiftFixture() {
   const fetchImpl = vi.fn<typeof fetch>(async input => {
     const url = String(input);
     if (url.endsWith(`/${frame}`)) return jsonResponse(descriptor);
-    if (url.includes('/fine/')) return bytesResponse(fineChunk);
-    if (url.includes('/lift')) return bytesResponse(liftChunk);
+    if (url.includes('/fine/')) return bytesResponse(toBytePlanes(fineChunk, WIND_FINE_CELL_BYTES));
+    if (url.includes('/lift')) return bytesResponse(toBytePlanes(liftChunk, LIFT_OVERVIEW_CELL_BYTES));
     return new Response(null, { status: 404 });
   });
   const view = {

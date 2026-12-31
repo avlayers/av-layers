@@ -187,7 +187,7 @@ it('stores a run so the worker can serve it, and resumes without fetching what i
   const chunks = resumed.seen.filter(url => url.includes('/pack?'));
   // What the first call stored is not asked for again: its first three frame packs arrived before the failure.
   const stored = [...first].filter(url => url.includes('/pack?')).slice(0, 3);
-  expect(stored).toContain(`${API}/v1/models/gfs/runs/${A}/data/f003/pack?spans=overview-2:2817,overview-2:3093`);
+  expect(stored).toContain(`${API}/v1/models/gfs/runs/${A}/data/f003/pack?spans=overview-2:2817,overview-2:3093,overview-2:3369,overview-2:3645,overview-2:3921,overview-2:4197,overview-2:4473,overview-2:4749,overview-2:5025,overview-2:5301,overview-2:5577,overview-2:5853,overview-2:6129,overview-2:6405`);
   expect(stored).toHaveLength(3);
   expect(chunks.filter(url => stored.includes(url))).toEqual([]);
   expect(chunks.length).toBeGreaterThan(0);

@@ -62,7 +62,7 @@ describe('offline fixture and local seeding', () => {
     const size = descriptor.fineTileSize, chunk = size ** 2 * WIND_FINE_CELL_BYTES;
     const fineBytes = await readFile(join(base, id, 'fine-0.bin'));
     expect(fineBytes.length).toBe(descriptor.fine[0]!.count * chunk);
-    for (let at = 0; at < fineBytes.length; at += chunk) validateChunk('fine', fineBytes.subarray(at, at + chunk), size, 0, false, true);
+    for (let at = 0; at < fineBytes.length; at += chunk) validateChunk('fine', fineBytes.subarray(at, at + chunk), size, 0, false);
     const fineView = new DataView(fineBytes.buffer, fineBytes.byteOffset, fineBytes.byteLength);
     const liftChunk = LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES;
     let checked = 0;
@@ -71,7 +71,7 @@ describe('offline fixture and local seeding', () => {
         const bytes = await readFile(join(base, id, `lift-${level.stride}-${page}.bin`));
         expect(bytes.length).toBe(shard.count * liftChunk);
         for (let tile = 0; tile < shard.count; tile++) {
-          const view = validateLiftChunk(bytes.subarray(tile * liftChunk, (tile + 1) * liftChunk), true);
+          const view = validateLiftChunk(bytes.subarray(tile * liftChunk, (tile + 1) * liftChunk));
           if (level.stride === 2 && !page && !tile) checked = checkLiftMeans(fineView, size, view);
         }
       }

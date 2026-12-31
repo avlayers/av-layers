@@ -35,7 +35,7 @@ function inlineProvenance(manifest: ManifestV5, input?: RequestInfo | URL): Resp
 const validWindFrame = (frame: string) => {
   const shard = { bytes: 4, count: 1, sha256: 'a'.repeat(64), indexSha256: 'b'.repeat(64) };
   return JSON.stringify({
-    version: 5, frame, levels: 3, tileSize: 16, fineTileSize: 64,
+    version: 6, frame, levels: 3, tileSize: 16, fineTileSize: 64,
     windMask: 'AQ==', fineMask: 'AQ==',
     wind: [shard], fine: [shard],
     lift: [{ stride: 4, mask: 'AQ==', shards: [shard] }],

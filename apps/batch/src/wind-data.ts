@@ -249,7 +249,7 @@ async function encodeLiftTile(fine: WholeDomainGrid['fine'], stride: number, tx:
   return bytes;
 }
 
-// Scalar fields: native-grid layers published as numeric pyramids (map-data version 5), stored as `FIELD_ENCODINGS` says.
+// Scalar fields: native-grid layers published as numeric pyramids, stored as `FIELD_ENCODINGS` says.
 
 /** Stored tiles of each field level: native tiles over acquired cells, then every level tile over a stored one below. */
 function selectFieldLevels(native: WholeDomainGrid['native'], sparsity?: WindSparsity): TileSelection[] {

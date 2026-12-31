@@ -107,7 +107,7 @@ export function copyFieldChunk(mosaic: FieldMosaic, tile: Placement, view: DataV
 }
 
 /**
- * Loads mosaics of a native-grid scalar field (version 5 `fields`): the native cells, or a
+ * Loads mosaics of a native-grid scalar field (the map-data `fields`): the native cells, or a
  * coarser level of the field's pyramid when zoomed out. Each layer keeps its own level hysteresis.
  */
 export class FieldMapSource extends NumericMosaicSource<FieldViewRequest, FieldMosaic> {

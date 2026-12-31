@@ -55,7 +55,7 @@ export function tileCellsForBounds(grid: Grid, bounds: GeographicBounds, size: n
 /** A lift flags byte: status bits 0–1 and support bits 2–7; outside carries no support. */
 export const validLiftFlags = (flags: number): boolean => (flags & ~(STATUS_MASK | SUPPORT_MASK)) === 0 && ((flags & STATUS_MASK) !== STATUS_OUTSIDE || flags === STATUS_OUTSIDE);
 
-/** A v4 fine cell: packed uses bits 0–1 and 4 only, terrain is never no-lift, both lift flag bytes are valid. */
+/** A fine cell: packed uses bits 0–1 and 4 only, terrain is never no-lift, both lift flag bytes are valid. */
 export function validFineCell(view: DataView, pos: number): boolean {
   return validFineTerrain(view, pos)
     && validLiftFlags(view.getUint8(pos + FINE_CELL.mslFlags)) && validLiftFlags(view.getUint8(pos + FINE_CELL.aglFlags));

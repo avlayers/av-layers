@@ -440,7 +440,7 @@ it('binds direct and compact XC wind reads to 500 m AGL and lift-top with distin
     return { id: `h${hour}`, validMs, validTime: new Date(validMs).toISOString() };
   });
   const mode500 = overviewMode(500);
-  const lay = windOverviewLayout(grid, 2, 6);
+  const lay = windOverviewLayout(grid, 2);
   expect(lay.tiles).toBe(1);
 
   // Per overview column wx (0..5) -> distinct 500 m AGL vs lift-top vectors and statuses.
@@ -799,7 +799,7 @@ it('preserves canonical parity on node-aligned (N-1)*2+1 regional alpine-lake py
           }
           map.set(id, toBytePlanes(raw, 6));
         } else if (kind.startsWith('overview-')) {
-          const tiles = windOverviewLayout(regNat, 2, 6).tiles;
+          const tiles = windOverviewLayout(regNat, 2).tiles;
           const top = Math.floor(id / tiles) === WIND_LIFT_MODE;
           map.set(id, encodeOverviewMode(
             new Float32Array(WIND_OVERVIEW_CELLS).fill(top ? 2.5 : 1.5),

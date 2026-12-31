@@ -173,7 +173,7 @@ function buildSyntheticStore(opts: {
     });
 
     const overview = oStrides.map(stride => {
-      const lay = windOverviewLayout(grid, stride, 6);
+      const lay = windOverviewLayout(grid, stride);
       const cols = Math.ceil(lay.width / 32);
       const chunks: Uint8Array[] = [];
       for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {

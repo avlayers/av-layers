@@ -1,8 +1,7 @@
 import { SURFACE_WIND_AGL_M } from '@av/soaring/parameters';
-import { fineCellMetres, FieldMapSource, sampleFieldMosaic, windFromComponents, type PinnedBuild } from '@av/client';
+import { windFromComponents, type PinnedBuild } from '@av/client';
 import { WindDataCache, WindDataSource, type WindReference } from '@av/client/wind';
-import { prepareGridGeometry } from '@av/contracts/geometry';
-import { OVERVIEW_TERRAIN_FIELD, WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
+import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import { lonNear } from '../map/mercator';
 import { unwrapped, type RouteSample } from '@av/client/route/model';
 
@@ -62,74 +61,49 @@ export class RouteWinds {
       const firstMsl = heightsM.find(h => Number.isFinite(h) && h >= WIND_MSL_HEIGHTS[0]);
       const initialHeight = firstMsl !== undefined ? (bracket(firstMsl, WIND_MSL_HEIGHTS)?.low ?? WIND_MSL_HEIGHTS[0]) : WIND_HEIGHTS[0];
       if (await source.load({ build, frame, bounds, signal, overview: true, height: initialHeight, reference: firstMsl !== undefined ? 'msl' : 'agl' }) !== 'ready') return [];
-      const useMslModes = (source.frameVersion ?? 0) >= 6;
-      const terrain = useMslModes ? null : await this.loadOverviewTerrain(build, frame, bounds, source.overviewStride, signal);
-      try {
-        const reference: WindReference = useMslModes ? 'msl' : 'agl';
-        const pairs = new Map<string, { sample: RouteSample; heightM: number; low: number | 'surface'; high: number; t: number }[]>();
-        for (const sample of list) {
-          const ground = groundM(sample.atM);
-          if (!Number.isFinite(ground)) continue;
-          // Retained AGL levels follow overview terrain. MSL levels below the first rung use surface wind.
-          const datum = terrain?.at(sample.lat, sample.lon) ?? ground, floor = ground + SURFACE_WIND_AGL_M;
-          for (const heightM of heightsM) {
-            if (heightM - ground < MIN_AGL_M) continue;
-            const at = useMslModes ? bracket(Math.max(heightM, WIND_MSL_HEIGHTS[0]), WIND_MSL_HEIGHTS) : bracket(heightM - datum);
-            if (!at) continue;
-            const { high } = at;
-            const surface = useMslModes && (heightM < WIND_MSL_HEIGHTS[0] || at.low <= floor);
-            const low = surface ? 'surface' : at.low;
-            append(pairs, `${low}/${high}`, { sample, heightM, low, high, t: surface ? surfaceFraction(heightM, floor, high) : at.t });
-          }
+      const reference: WindReference = 'msl';
+      const pairs = new Map<string, { sample: RouteSample; heightM: number; low: number | 'surface'; high: number; t: number }[]>();
+      for (const sample of list) {
+        const ground = groundM(sample.atM);
+        if (!Number.isFinite(ground)) continue;
+        // MSL levels below the first rung, or whose lower rung is underground, use surface wind.
+        const floor = ground + SURFACE_WIND_AGL_M;
+        for (const heightM of heightsM) {
+          if (heightM - ground < MIN_AGL_M) continue;
+          const at = bracket(Math.max(heightM, WIND_MSL_HEIGHTS[0]), WIND_MSL_HEIGHTS);
+          if (!at) continue;
+          const { high } = at;
+          const surface = heightM < WIND_MSL_HEIGHTS[0] || at.low <= floor;
+          const low = surface ? 'surface' : at.low;
+          append(pairs, `${low}/${high}`, { sample, heightM, low, high, t: surface ? surfaceFraction(heightM, floor, high) : at.t });
         }
-        // A source frees older heights as new ones arrive. Sample every pair before loading the next.
-        const out: RouteWind[] = [];
-        for (const pair of pairs.values()) {
-          const { low, high } = pair[0]!;
-          const lowRef: WindReference = low === 'surface' ? 'agl' : reference;
-          if (!source.hasHeight(low, lowRef)) await source.loadHeight(low, signal, true, lowRef).catch(() => undefined);
-          source.trimHeights(low, high, lowRef, reference);
-          if (high !== low && !source.hasHeight(high, reference)) await source.loadHeight(high, signal, false, reference).catch(() => undefined);
-          for (const { sample, heightM, t } of pair) {
-            let a = source.sample(sample.lat, sample.lon, low, lowRef);
-            const b = source.sample(sample.lat, sample.lon, high, reference);
-            let frac = t;
-            if (useMslModes && a.status === 'no-lift' && b.status === 'valid') {
-              if (!source.hasHeight('surface', 'agl')) await source.loadHeight('surface', signal, false, 'agl').catch(() => undefined);
-              a = source.sample(sample.lat, sample.lon, 'surface', 'agl');
-              const floor = groundM(sample.atM) + SURFACE_WIND_AGL_M;
-              frac = surfaceFraction(heightM, floor, high);
-            }
-            if (a.status !== 'valid' || a.u === null || a.v === null || b.status !== 'valid' || b.u === null || b.v === null) continue;
-            const wind = windFromComponents(a.u + (b.u - a.u) * frac, a.v + (b.v - a.v) * frac);
-            out.push({ atM: sample.atM, heightM, mps: wind.speedMps!, fromDeg: wind.directionDeg ?? 0 });
-          }
-        }
-        return out;
-      } finally {
-        terrain?.release();
       }
+      // A source frees older heights as new ones arrive. Sample every pair before loading the next.
+      const out: RouteWind[] = [];
+      for (const pair of pairs.values()) {
+        const { low, high } = pair[0]!;
+        const lowRef: WindReference = low === 'surface' ? 'agl' : reference;
+        if (!source.hasHeight(low, lowRef)) await source.loadHeight(low, signal, true, lowRef).catch(() => undefined);
+        source.trimHeights(low, high, lowRef, reference);
+        if (high !== low && !source.hasHeight(high, reference)) await source.loadHeight(high, signal, false, reference).catch(() => undefined);
+        for (const { sample, heightM, t } of pair) {
+          let a = source.sample(sample.lat, sample.lon, low, lowRef);
+          const b = source.sample(sample.lat, sample.lon, high, reference);
+          let frac = t;
+          if (a.status === 'no-lift' && b.status === 'valid') {
+            if (!source.hasHeight('surface', 'agl')) await source.loadHeight('surface', signal, false, 'agl').catch(() => undefined);
+            a = source.sample(sample.lat, sample.lon, 'surface', 'agl');
+            const floor = groundM(sample.atM) + SURFACE_WIND_AGL_M;
+            frac = surfaceFraction(heightM, floor, high);
+          }
+          if (a.status !== 'valid' || a.u === null || a.v === null || b.status !== 'valid' || b.u === null || b.v === null) continue;
+          const wind = windFromComponents(a.u + (b.u - a.u) * frac, a.v + (b.v - a.v) * frac);
+          out.push({ atM: sample.atM, heightM, mps: wind.speedMps!, fromDeg: wind.directionDeg ?? 0 });
+        }
+      }
+      return out;
     } finally {
       source.dispose();
-    }
-  }
-
-  private async loadOverviewTerrain(build: PinnedBuild, frame: string, bounds: [number, number, number, number], stride: number | null, signal: AbortSignal): Promise<{ at(lat: number, lon: number): number | null; release(): void } | null> {
-    if (stride === null) return null;
-    const native = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
-    if (!native) return null;
-    const fields = new FieldMapSource({ baseUrl: this.baseUrl, cache: this.cache, fetchImpl: this.lowPriority });
-    try {
-      const cellM = fineCellMetres(native);
-      const mosaic = await fields.load({ build, frame, bounds, layer: OVERVIEW_TERRAIN_FIELD, metresPerPixel: Math.max(1, cellM * stride / 2), priority: 'background', signal }).catch(() => {
-        signal.throwIfAborted();
-        return 'unavailable' as const;
-      });
-      if (mosaic === 'unavailable') return null;
-      const geometry = prepareGridGeometry(native);
-      return { at: (lat, lon) => sampleFieldMosaic(mosaic, native, geometry, lat, lon), release: () => mosaic.release() };
-    } finally {
-      fields.dispose();
     }
   }
 }

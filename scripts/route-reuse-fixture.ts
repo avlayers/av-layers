@@ -589,7 +589,7 @@ export async function buildStudyFixture(
 
     const modeChunk = encodeOverviewMode(new Float32Array(1024).fill(5.2), new Float32Array(1024).fill(0.6), new Uint8Array(1024).fill(STATUS_VALID));
     const overview = oStrides.map(stride => {
-      const lay = windOverviewLayout(grid, stride, 6);
+      const lay = windOverviewLayout(grid, stride);
       return { stride, shards: putShard(`${dir}/overview-${stride}-0.bin`, Array.from({ length: lay.tiles * WIND_OVERVIEW_MODES }, () => modeChunk)) };
     });
 

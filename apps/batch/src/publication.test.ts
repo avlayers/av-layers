@@ -932,7 +932,7 @@ it('rejects independent digest and byte-length mapData conflicts on publish and 
       lift.push({ stride, shards: [{ ...lBinRef, indexSha256: lIdxRef.sha256, count: total }] });
     }
     const desc = Buffer.from(JSON.stringify({
-      version: 5, frame: frame.id, levels: 1, tileSize: 16, fineTileSize: WIND_FINE_TILE_SIZE,
+      version: 6, frame: frame.id, levels: 1, tileSize: 16, fineTileSize: WIND_FINE_TILE_SIZE,
       wind: [{ ...wBinRef, indexSha256: wIdxRef.sha256, count: windLay.count }],
       fine: [{ ...fBinRef, indexSha256: fIdxRef.sha256, count: fineLay.count }],
       lift

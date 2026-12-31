@@ -2,15 +2,15 @@ import { frameChunkPath, framePath, runRoot } from '@av/contracts/paths';
 import { normalizeLon, prepareGridGeometry, withinGeographicBounds } from '@av/contracts/geometry';
 import { validFineCell } from './client-wind-tiles.ts';
 import { planPreparedSample } from '@av/contracts/sample-reduction';
-import { fineTerrainSlots, sampleFineTerrain, type TileMask, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseWindFrame, planarChunks, windLayout } from '@av/contracts/wind-data';
+import { fineTerrainSlots, sampleFineTerrain, type TileMask, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseWindFrame, windLayout } from '@av/contracts/wind-data';
 import type { GeoPoint, PinnedBuild, PointTerrain } from './client-types.ts';
 import { coalescedFetch, type InFlightTask } from './client-inflight.ts';
 import { readBoundedBody } from './client-body.ts';
 import { lruSet } from './client-lru.ts';
 
-function createFineCompanionView(stored: Uint8Array, expectedBytes: number, planar: boolean): DataView {
+function createFineCompanionView(stored: Uint8Array, expectedBytes: number): DataView {
   if (stored.byteLength !== expectedBytes) throw new Error('Fine terrain chunk length mismatch');
-  const bytes = planar ? interleaveBytePlanesInPlace(stored, WIND_FINE_CELL_BYTES) : stored;
+  const bytes = interleaveBytePlanesInPlace(stored, WIND_FINE_CELL_BYTES);
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
@@ -36,7 +36,6 @@ async function readBoundedBytes(
 
 interface CachedDescriptor {
   readonly chunkBytes: number;
-  readonly planar: boolean;
   readonly mask: TileMask | null;
 }
 
@@ -123,7 +122,6 @@ export class PointTerrainCache {
               build.manifest.buildId,
               {
                 chunkBytes: fineTotal.chunkBytes,
-                planar: planarChunks(parsed),
                 mask,
               },
               MAX_CACHED_DESCRIPTORS,
@@ -134,7 +132,7 @@ export class PointTerrainCache {
       }
       if (descriptor === 'unavailable') return null;
 
-      const { chunkBytes, planar, mask } = descriptor;
+      const { chunkBytes, mask } = descriptor;
       const neededSlots = fineTerrainSlots(fine.grid, plan, mask);
       const tileMap = new Map<number, DataView>();
       await Promise.all(
@@ -149,7 +147,7 @@ export class PointTerrainCache {
                 const bytes = await readBoundedBytes(fetchImpl, frameChunkPath(root, 'fine', slot), 'application/octet-stream', chunkBytes, sharedSignal);
                 sharedSignal.throwIfAborted();
                 if (bytes === 'unavailable') return 'unavailable';
-                return lruSet(this.tiles, tileKey, createFineCompanionView(bytes, chunkBytes, planar), MAX_CACHED_FINE_TILES);
+                return lruSet(this.tiles, tileKey, createFineCompanionView(bytes, chunkBytes), MAX_CACHED_FINE_TILES);
               },
               signal,
             );
