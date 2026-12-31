@@ -1,4 +1,6 @@
 /** XC route finder in the Route pane: tasks, schedule/polar persistence, Pickup ETA, and drag isolation. */
+import { speedName } from '../src/route/text.ts';
+import { briefCall, landsAt, routeNow, routeSpeedNow, selectedPlace, speedNow } from '@av/state/route';
 import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, mapReading, ready, XC_POLARS_LIST } from '@av/feed';
 import { fitView, toScreen, WHOLE_WORLD } from '@av/map';
@@ -6,9 +8,7 @@ import { bareSpot, between, boxOf, distance, latLon, lengthOf, passingAt, WORLD,
 import * as state from '@av/state';
 import { readLink, writeLink } from '@av/state/link';
 import { follow } from '../src/places/follow.ts';
-import { briefCall } from '../src/route/brief.ts';
 import { inViewRoute } from '../src/route/commands.ts';
-import { landsAt, routeNow, routeSpeedNow, selectedPlace, speedName, speedNow } from '../src/route/flight.ts';
 import { routeShot } from '../src/share/shot/route.ts';
 import { writeBack } from '../src/shell/writeback.ts';
 import { crossingFeed, mismatchRuns, UNFLYABLE_CASES, unflyableEstimate, withRun } from './xc-crossing.ts';

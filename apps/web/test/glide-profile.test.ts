@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import { IMPERIAL, kmh, type Pos } from '@av/pilot';
 import { beat, drawNow, invalidate, render, S } from '@av/state';
-import { glideNow } from '../src/glide/model.ts';
+import { glideNow } from '@av/state/glide';
 import { glideProfile } from '../src/glide/profile.ts';
 import { eachHour, find, open, settle, use } from './app.ts';
 import { calm, calmWeek } from './weather.ts';

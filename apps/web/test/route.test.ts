@@ -17,11 +17,10 @@ import {
   type Spot
 } from '@av/pilot';
 import { beat, clockNow, drawNow, lastHour, msOf, render, S, timeText } from '@av/state';
+import { briefCall, flight, landsAt, reasonAt, routeNow, selectedPlace, timeAt, verdictAlong } from '@av/state/route';
 import { blow, noon } from '../../../packages/pilot/test/noon.ts';
 import * as files from '../src/dom/files.ts';
 import { mapStage } from '../src/map/MapView.tsx';
-import { briefCall } from '../src/route/brief.ts';
-import { flight, landsAt, reasonAt, routeNow, selectedPlace, timeAt, verdictAlong } from '../src/route/flight.ts';
 import { routeShot } from '../src/share/shot/route.ts';
 import {
   barNow,

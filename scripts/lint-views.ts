@@ -16,6 +16,8 @@ const ELSEWHERE: readonly (readonly [module: RegExp, names: readonly string[]])[
       ...['holdDays', 'putOverPanes', 'moveList', 'firstPlace', 'showMoment', 'setView', 'setKeyboard', 'film', 'animate', 'invalidate', 'syncClock']
     ]
   ],
+  [/^@av\/state\/glide$/, ['dragGlide', 'releaseGlide', 'setGlideGoal', 'startGlide']],
+  [/^@av\/state\/route$/, ['changeLine', 'detachSpeed', 'forgetRouteDays', 'pull', 'releaseRoute', 'remember', 'undoRoute']],
   [/^@av\/state\/store$/, ['choose', 'write']],
   [/\/dom\/touch\.ts$/, ['slider', 'explain']],
   [/\/map\/tools\.ts$/, ['tool']]

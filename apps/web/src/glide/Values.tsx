@@ -1,11 +1,11 @@
 /** The line of values above the side view of a glide: at the wing, and beside them the glide ratios. */
 import type { Glide } from '@av/pilot';
 import { format } from '@av/state';
+import { windOnPath, type GlideNow } from '@av/state/glide';
 import { Icon } from '@av/ui';
 import { WindValue } from '@av/charts';
 import { useBeat } from '../parts/hooks.ts';
 import { ZoneAt } from '../parts/ZoneAt.tsx';
-import { windOnPath, type GlideNow } from './model.ts';
 import { heightOf, wingOn } from './wing.ts';
 
 const ratio = (value: number): string => (value > 99 || !Number.isFinite(value) ? '–' : value.toFixed(1));

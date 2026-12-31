@@ -1,7 +1,7 @@
 /** The open glide as a shared picture. */
 import { latLon } from '@av/pilot';
 import { format, glideWing, runAt, S, timeText } from '@av/state';
-import { glideNow, type GlideNow } from '../../glide/model.ts';
+import { glideNow, type GlideNow } from '@av/state/glide';
 import { glideProfile } from '../../glide/profile.ts';
 import { arrivalText, glideReason, lengthText } from '../../glide/texts.ts';
 import { limitsText } from '../limits.ts';

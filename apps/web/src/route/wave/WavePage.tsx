@@ -1,7 +1,7 @@
 import { S } from '@av/state';
+import { selectedPlace } from '@av/state/route';
 import { Blank, Svg } from '@av/ui';
 import { Nothing } from '../../parts/Nothing.tsx';
-import { selectedPlace } from '../flight.ts';
 import { waveThrough } from './cut.ts';
 import { wavePicture } from './picture.ts';
 

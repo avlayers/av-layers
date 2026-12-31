@@ -4,8 +4,8 @@ import { blank, type Feed } from '@av/feed';
 import { HOLD_MS } from '@av/map';
 import { encodePoints, step, type Pos } from '@av/pilot';
 import { S } from '@av/state';
+import { pull } from '@av/state/route';
 import { nameAround } from '../src/map/near.ts';
-import { pull } from '../src/route/commands.ts';
 import {
   changed,
   DESKTOP,

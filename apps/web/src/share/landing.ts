@@ -2,9 +2,10 @@
 import { roughArrival } from '@av/contracts/route-limits';
 import { distance, lengthOf, type Pos } from '@av/pilot';
 import { act, beforeDraw, define, isLoadingCommand, missedMoment, openPage, pickupPlan, S, timeText } from '@av/state';
-import { glideNow } from '../glide/model.ts';
+import { roughText } from '../route/text.ts';
+import { glideNow } from '@av/state/glide';
+import { landsAt, routeNow, routeSpeedNow } from '@av/state/route';
 import { nameOfTurn } from '../map/near.ts';
-import { landsAt, roughText, routeNow, routeSpeedNow } from '../route/flight.ts';
 import { linkTo, sendLink } from './send.ts';
 
 export interface Arrival {

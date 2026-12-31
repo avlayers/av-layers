@@ -1,75 +1,9 @@
 /** Commands of the glide pane. */
-import { valueOf } from '@av/feed';
-import { GLIDE_HEIGHTS_M, isReached, latLon, routeLine, type GlideMap, type Pos, type Spot } from '@av/pilot';
-import {
-  act,
-  completeAt,
-  define,
-  isSamePlace,
-  launchAt,
-  NEW_GLIDE,
-  openPane,
-  openPlace,
-  placeText,
-  positionIn,
-  S
-} from '@av/state';
+import { latLon, routeLine, type Pos } from '@av/pilot';
+import { act, define, placeText, positionIn, S } from '@av/state';
+import { glideGoal, glideStart, startGlide } from '@av/state/glide';
 import { requestPlace } from '../places/open.ts';
-import { glideGoal, reachNow } from './search.ts';
-import { glideStart } from './start.ts';
 import { moveWing } from './wing.ts';
-
-function heightAt(spot: Spot | null): number {
-  if (!spot) return GLIDE_HEIGHTS_M.pin;
-  return spot.flat ? GLIDE_HEIGHTS_M.winch : GLIDE_HEIGHTS_M.slope;
-}
-interface Start {
-  readonly at: Pos;
-  /** Its launch, if it is one. */
-  readonly spot: Spot | null;
-  /** m above the ground. */
-  readonly height: number;
-  /** The time there, if it is not the open one. */
-  readonly t?: number;
-}
-/** Whether the last glide was from this start. The settings of a link end with its glide. */
-function isAgain(at: Pos): boolean {
-  const { from, wing } = S.glide;
-  return from !== null && !wing && isSamePlace(from.at, at);
-}
-/** Opens the range from a start, with the goal of the last glide from there. The pane below keeps its own glide. */
-function openGlide({ at, spot, height, t }: Start): void {
-  const { glide } = S;
-  const goal = isAgain(at) ? glide.goal : null;
-  openPane('glide', { t });
-  const last = glide.wing ? NEW_GLIDE : glide;
-  S.glide = { ...last, from: { at, spot }, startHeight: height, goal, along: null, still: false };
-  S.extent = { points: () => edgeOf(reachNow()), pad: 26, max: 2.6 };
-}
-/** From the open place, a launch, or a position over any other place. */
-function openAt(at: Pos): void {
-  const { glide } = S;
-  const site = openPlace(S);
-  const spot = site && isSamePlace(site.at, at) ? site : completeAt(at);
-  const isSame = isAgain(at);
-  /* also from a launch whose ground is still loading */
-  openGlide({ at, spot, height: heightAt(spot ?? valueOf(launchAt(at))) });
-  /* also with its height, but always with the wind of the forecast */
-  if (isSame) S.glide = { ...glide, still: false };
-}
-
-/** Every so many cells of the reach are enough for its extent. */
-const EVERY = 7;
-function edgeOf(map: GlideMap | null): readonly Pos[] | null {
-  if (!map) return null;
-  const { at, side, cell, reach } = map;
-  const { height, ground } = reach;
-  const { n } = ground;
-  const seen: Pos[] = [];
-  for (let k = 0; k < height.length; k += EVERY)
-    if (isReached(height[k]!)) seen.push([at[0] + ((k % n) - side) * cell, at[1] + (Math.floor(k / n) - side) * cell]);
-  return seen;
-}
 
 /** Length of a new route without a goal, world units to the north. */
 const NORTH = 40;
@@ -80,8 +14,7 @@ define({
     const raw = positionIn(place);
     if (!raw) return;
     const at = routeLine([raw])[0]!;
-    if (height === undefined) openAt(at);
-    else openGlide({ at, spot: null, height: Number(height), t: Number(t) });
+    startGlide(at, height === undefined ? undefined : { height: Number(height), t: Number(t) });
   },
   /** The forecast at the goal itself, also with a launch close to it. */
   'glide-goal'() {

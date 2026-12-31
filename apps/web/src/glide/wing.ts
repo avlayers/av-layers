@@ -2,8 +2,8 @@
 import { glidingAt, type Glide } from '@av/pilot';
 import { asSlider } from '@av/sky/svg';
 import { format, S } from '@av/state';
+import { glideNow } from '@av/state/glide';
 import { followWing, rides } from '../map/ride.ts';
-import { glideNow } from './model.ts';
 import { metresUnder } from './profile.ts';
 
 /** Where the wing is. It rests at the start. */

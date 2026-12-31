@@ -3,8 +3,8 @@ import type { Feed } from '@av/feed';
 import { kmh } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { S } from '@av/state';
+import { routeNow } from '@av/state/route';
 import { blow, QUIET } from '../../../packages/pilot/test/noon.ts';
-import { routeNow } from '../src/route/flight.ts';
 import { eachHour, go, open, setLine, use } from './app.ts';
 
 /** What makes an hour dry and clear, with all of its checks made. */

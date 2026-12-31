@@ -12,6 +12,8 @@
   ],
   "exports": {
     ".": "./src/index.ts",
+    "./glide": "./src/glide/index.ts",
+    "./route": "./src/route/index.ts",
     "./link": "./src/link/index.ts",
     "./store": "./src/store/index.ts"
   },

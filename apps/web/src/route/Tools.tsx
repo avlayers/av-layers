@@ -1,10 +1,10 @@
 /** Tools for the route, or for the selected place on it. */
 import { format, S, type Command } from '@av/state';
+import { routeSpeedNow } from '@av/state/route';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, spoken, Word } from '@av/ui';
 import { useBeat } from '../parts/hooks.ts';
 import { hasSelection } from './commands.ts';
-import { routeSpeedNow } from './flight.ts';
 
 interface ToolProps {
   readonly act: Command;

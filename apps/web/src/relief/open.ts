@@ -37,14 +37,16 @@ function paneBelow(): 'launch' | 'glide' | 'route' | null {
 }
 
 const glideParts = lazyUntilLoaded(async () => {
-  const [{ glideNow }, { glideStart }, { reachPaint }] = await Promise.all([
-    import('../glide/model.ts'),
-    import('../glide/start.ts'),
+  const [{ glideNow, glideStart }, { reachPaint }] = await Promise.all([
+    import('@av/state/glide'),
     import('../glide/reach/index.ts')
   ]);
   return { glideNow, glideStart, reachPaint };
 });
-const routeParts = lazyUntilLoaded(() => import('../route/flight.ts'));
+const routeParts = lazyUntilLoaded(async () => {
+  const { metresNow, routeNow } = await import('@av/state/route');
+  return { metresNow, routeNow };
+});
 /** The parts of the open glide; null without one, and while its code is loading. */
 const glide = () => (paneBelow() === 'glide' ? loaded(glideParts) : null);
 

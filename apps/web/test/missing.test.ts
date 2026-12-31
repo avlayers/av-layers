@@ -16,10 +16,10 @@ import {
   S,
   viewBars
 } from '@av/state';
+import { glideNow } from '@av/state/glide';
 import { momentOf, windBetween } from '@av/charts';
 import { fromRun } from '../../../packages/feed/src/standin.ts';
 import { noon, QUIET } from '../../../packages/pilot/test/noon.ts';
-import { glideNow } from '../src/glide/model.ts';
 import { reachPaint } from '../src/glide/reach/index.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';

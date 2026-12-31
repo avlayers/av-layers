@@ -75,7 +75,7 @@ do the rest. [Lint](../../scripts/lint-views.ts) keeps it so, except in `map/Map
 | File | Has |
 | --- | --- |
 | `Glide.tsx` | The markup. Gets everything from `glideNow()`, and plain settings from `S` |
-| `model.ts` | `glideNow()`: what is open, from the state and the feed |
+| [`@av/state/glide`](../../packages/state/src/glide/index.ts) | `glideNow()` reads the open glide, including its path, range and verdict |
 | `commands.ts` | `define` with what a tap does to `S` |
 | `settings.ts` | The dials: what each shows and changes, and their slider |
 
@@ -88,6 +88,8 @@ do the rest. [Lint](../../scripts/lint-views.ts) keeps it so, except in `map/Map
   as `S.glide.along`, itself: a value handed down from its parent would stand still.
 - Call the model while drawing, never at the top of a file or in an effect. The feed drops
   what a draw did not ask for.
+- For a new layout, read `glideNow()` or [`routeNow()`](../../packages/state/src/route/index.ts)
+  in the view. Keep wording, gestures and camera movement in the app.
 
 ## Add a pane or a page
 

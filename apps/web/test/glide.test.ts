@@ -4,13 +4,13 @@ import { blank, LOADING, mapReading, ready, type Airspace, type Feed } from '@av
 import { bareSpot, distance, glidingAt, IMPERIAL, kmh, lengthOf, passingAt, xy, type Pos, type Spot } from '@av/pilot';
 import { minBy } from '@av/air/math';
 import { clockNow, dayHours, format, glideWing, leaveSections, S } from '@av/state';
+import { glideNow, lowPlace } from '@av/state/glide';
+import { routeNow } from '@av/state/route';
 import { writeLink } from '@av/state/link';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { sea, square, zoneOn } from '../../../packages/pilot/test/zones.ts';
 import { launchesInView } from '../src/map/launches.ts';
-import { glideNow, lowPlace } from '../src/glide/model.ts';
 import { arrivalText } from '../src/glide/texts.ts';
-import { routeNow } from '../src/route/flight.ts';
 import { glideShot } from '../src/share/shot/glide.ts';
 import {
   barNow,

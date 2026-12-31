@@ -14,6 +14,9 @@ it.each([
   "import { define as add } from '@av/state';",
   "import * as state from '@av/state';",
   "export { feed } from '@av/state';",
+  "import { dragGlide as move } from '@av/state/glide';",
+  "import { releaseRoute } from '@av/state/route';",
+  "import { undoRoute } from '@av/state/route';",
   "import { choose } from '@av/state/store';",
   "import { slider } from '../dom/touch.ts';",
   "import { tool } from '../map/tools.ts';",
@@ -36,6 +39,8 @@ it.each([
 });
 
 it.each([
+  "import { glideNow } from '@av/state/glide'; export const read = glideNow;",
+  "import { routeNow } from '@av/state/route'; export const read = routeNow;",
   "import { isOnline, S } from '@av/state'; export const t = isOnline() ? S.t : 0;",
   'let n = 0; n++; n = 2;',
   'const next = [0, 1]; next[0] = 2;',

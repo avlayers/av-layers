@@ -1,41 +1,27 @@
 /** The glide on the map: its reach, its start and its goal. */
-import type { MapDrag } from '@av/map';
-import type { Pos } from '@av/pilot';
-import { assign, format, render, S } from '@av/state';
+import { type MapDrag } from '@av/map';
+import { format, render, S } from '@av/state';
+import { dragGlide, glideGoal, glideNow, glideStart, releaseGlide, setGlideGoal } from '@av/state/glide';
 import { iconSvg } from '@av/ui';
 import { dragWing, wingMark } from '../map/ride.ts';
 import { tool, type Extra } from '../map/tools.ts';
-import { glideNow } from './model.ts';
 import { drawReach, writeHeights } from './reach/index.ts';
-import { glideGoal, setDragged } from './search.ts';
-import { glideStart } from './start.ts';
 import { heightOf, ride, wingOn } from './wing.ts';
 
-function setGoal(at: Pos): void {
-  assign(S.glide, { goal: at, along: null });
-  /* a reach that is still loading does not move the map any more */
-  S.extent = null;
+function drag(end: 'start' | 'goal'): MapDrag {
+  return {
+    move(at) {
+      dragGlide(end, at);
+      render();
+    },
+    end() {
+      releaseGlide();
+      render();
+    }
+  };
 }
-function release(): void {
-  setDragged(null);
-  render();
-}
-const dragStart: MapDrag = {
-  move(at) {
-    assign(S.glide, { from: { at, spot: null }, along: null });
-    setDragged('start');
-    render();
-  },
-  end: release
-};
-const dragGoal: MapDrag = {
-  move(at) {
-    setGoal(at);
-    setDragged('goal');
-    render();
-  },
-  end: release
-};
+const dragStart = drag('start');
+const dragGoal = drag('goal');
 
 function startMark(): readonly Extra[] {
   const start = glideStart();
@@ -58,9 +44,9 @@ function wingMarks(): readonly Extra[] {
 }
 
 tool('glide', {
-  tap: setGoal,
+  tap: setGlideGoal,
   keeps: () => [S.glide.from?.at, S.glide.goal].filter(at => at != null),
-  offer: { icon: 'pin', label: 'Set as goal', take: setGoal },
+  offer: { icon: 'pin', label: 'Set as goal', take: setGlideGoal },
   take(mark) {
     const spot = glideStart()?.spot;
     const line = mark === 'wing' ? glideNow()?.line : null;

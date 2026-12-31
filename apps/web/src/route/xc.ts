@@ -35,8 +35,8 @@ import {
   showLine,
   toast
 } from '@av/state';
+import { verdictOffered } from '@av/state/route';
 import { beginTask, xcOrigin } from './commands.ts';
-import { verdictOffered } from './flight.ts';
 
 let aOrigin = '';
 let aMode: XcWindow | '' = '';

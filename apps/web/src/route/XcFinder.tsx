@@ -21,12 +21,12 @@ import {
   XC_WING_OPTIONS,
   type Command
 } from '@av/state';
+import { verdictAlong } from '@av/state/route';
 import type { IconName } from '@av/tokens/icons';
 import { Blank, Icon, Mark, Segments, Svg, Toggle } from '@av/ui';
 import { useEffect, useRef } from 'preact/hooks';
 import { useLoadedRows } from '../parts/loadedRows.ts';
 import { xcOrigin, type NamedStanding } from './commands.ts';
-import { verdictAlong } from './flight.ts';
 import { thumb } from './Saved.tsx';
 import { callOf, heading, isActiveEstimate, rowsOf, startClock, xcEstimate } from './xc.ts';
 import { XcWait } from './XcWait.tsx';

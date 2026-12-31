@@ -4,8 +4,8 @@ import { blank, LOADING, mapReading, ready, valueOf, type Feed } from '@av/feed'
 import { WHOLE_WORLD } from '@av/map';
 import { bareSpot, type Box } from '@av/pilot';
 import { assessHour, clockNow, dayBars, firstHour, lastHour, launchHour, msOf, render, S, viewBox } from '@av/state';
+import { glideStart } from '@av/state/glide';
 import { readLink } from '@av/state/link';
-import { glideStart } from '../src/glide/start.ts';
 import { lookAhead, nextHour } from '../src/map/ahead.ts';
 import { isTooWide, launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';

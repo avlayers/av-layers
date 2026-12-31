@@ -16,7 +16,7 @@ import {
   type Spot
 } from '@av/pilot';
 import { launchOfTurnpoint, representative, S, setView, viewArea } from '@av/state';
-import { glideStart } from '../src/glide/start.ts';
+import { glideStart } from '@av/state/glide';
 import { flyTo, inSight, setScreen } from '../src/map/camera.ts';
 import { sampleStep } from '../src/map/fields.ts';
 import { updateLaunches } from '../src/map/launches.ts';

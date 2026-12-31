@@ -15,19 +15,13 @@ import {
 import type { Hour } from '@av/air';
 import { Cache } from '@av/air/cache';
 import { minBy } from '@av/air/math';
-import {
-  assessHour,
-  callWithout,
-  chosen,
-  dataVersion,
-  feed,
-  fullHour,
-  isOnline,
-  launchOfTurnpoint,
-  limitsNow,
-  ownSpeed,
-  S
-} from '@av/state';
+import { assessHour } from '../assessment.ts';
+import { callWithout } from '../lack.ts';
+import { chosen, dataVersion, feed, isOnline } from '../feed.ts';
+import { fullHour } from '../clock.ts';
+import { launchOfTurnpoint } from '../placeat.ts';
+import { limitsNow } from '../limits.ts';
+import { ownSpeed, S } from '../state.ts';
 import { flightKey, reliefOf, zonesOf } from './flight.ts';
 
 /** Distance between two points, m, and the greatest number of them. */

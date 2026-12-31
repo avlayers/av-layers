@@ -15,7 +15,11 @@ import {
   type Pos
 } from '@av/pilot';
 import { Cache } from '@av/air/cache';
-import { chosen, feed, fullHour, glideWing, hourAt, hourOver, S } from '@av/state';
+import { chosen, feed } from '../feed.ts';
+import { fullHour } from '../clock.ts';
+import { glideWing, S } from '../state.ts';
+import { hourAt } from '../forecast.ts';
+import { hourOver } from '../country.ts';
 import { AROUND, glideStart, reliefAround } from './start.ts';
 
 /** The end of the glide that is dragged. */

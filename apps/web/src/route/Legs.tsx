@@ -2,9 +2,10 @@
 import { distance, isWarning, lengthOf, passingAt, REASONS, settle, type Flight } from '@av/pilot';
 import { mean } from '@av/air/math';
 import { format, S } from '@av/state';
+import { roughText } from './text.ts';
+import { climbOn, metresNow, reasonAt, turnTime } from '@av/state/route';
 import { Icon, Mark } from '@av/ui';
 import { Climb, Push } from './cells.tsx';
-import { climbOn, metresNow, reasonAt, roughText, turnTime } from './flight.ts';
 
 const windText = (push: number | null, wind: (speed: number) => string): string => {
   if (push === null) return 'no wind data';

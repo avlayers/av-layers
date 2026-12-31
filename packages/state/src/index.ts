@@ -2,12 +2,11 @@
  * What the web app is doing, without how it looks: its state, the commands that change it, time, forecasts and verdicts of the open place, links
  * and stored settings.
  */
-export { airspaceAt, knownZones, zonesOver, type KnownZones } from './airspace.ts';
+export { airspaceAt, zonesOver } from './airspace.ts';
 export {
   airCallAt,
   assess,
   assessAll,
-  assessAt,
   assessDay,
   assessHour,
   assessNow,
@@ -20,7 +19,6 @@ export {
   type Assessment
 } from './assessment.ts';
 export {
-  barFrom,
   barOf,
   barsOf,
   barText,
@@ -31,7 +29,6 @@ export {
   liftIn,
   NO_BAR,
   noBars,
-  offerOf,
   skyOf,
   soonBars,
   wetOf,
@@ -84,7 +81,6 @@ export {
   stopPlay
 } from './clockwork.ts';
 export { placeText, type ArgumentOf, type Command, type CommandName } from './commands.ts';
-export { countryOf, hourOver } from './country.ts';
 export { cursorOver } from './cursor.ts';
 export { THEMES, type Theme } from './design.ts';
 export {
@@ -103,7 +99,7 @@ export {
   viewFeed
 } from './feed.ts';
 export { firstPlace, startHour } from './first.ts';
-export { flightBars, isCalculating } from './flightbars.ts';
+export { isCalculating } from './flightbars.ts';
 export {
   detailVersion,
   extentAt,
@@ -117,7 +113,7 @@ export {
 } from './forecast.ts';
 export { format, heightText, isAbove } from './format.ts';
 export { beat, drawNow, nextFrame, onBeat, render, setDraw } from './frames.ts';
-export { callWithout, isOffline, NOTHING_THERE, whyMissing, type Lack } from './lack.ts';
+export { NOTHING_THERE, whyMissing, type Lack } from './lack.ts';
 export { inSteps, launchHour, launchHoursIn, launchHoursReading } from './launchhours.ts';
 export { lazy, lazyUntilLoaded, loaded, type Lazy } from './lazy.ts';
 export { limitsKey, limitsNow, limitsOf, strainNow, verdictAloft, verdictAtLaunch } from './limits.ts';
@@ -141,7 +137,7 @@ export {
   type Opening
 } from './navigation.ts';
 export { isOnWifi, isSavingData } from './net.ts';
-export { completeAt, isSamePlace, launchAt, launchOfTurnpoint, requestedPlace, siteNow } from './placeat.ts';
+export { isSamePlace, launchAt, launchOfTurnpoint, requestedPlace, siteNow } from './placeat.ts';
 export { UNNAMED } from './placename.ts';
 export { reasonWithValue } from './reasons.ts';
 export {
@@ -150,13 +146,10 @@ export {
   isSameLine,
   keepRoute,
   keptRoute,
-  lineKey,
   openRoute,
   scheduled,
   selectTurn,
-  showLine,
-  unscheduledSpeed,
-  type ScheduledRoute
+  showLine
 } from './routes.ts';
 export {
   act,
@@ -228,7 +221,6 @@ export {
   type Pane,
   type RequestedPlace,
   type RoutePage,
-  type RouteStep,
   type SavedRoute
 } from './state.ts';
 export {
@@ -248,7 +240,6 @@ export {
   noonOf,
   offsetOf,
   setDayHours,
-  weatherTime,
   weekDays,
   wholeHour
 } from './time.ts';

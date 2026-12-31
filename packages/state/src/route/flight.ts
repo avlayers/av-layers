@@ -22,32 +22,20 @@ import {
 } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import { minBy } from '@av/air/math';
-import {
-  activeSchedule,
-  assessAt,
-  callWithout,
-  chosen,
-  countryOf,
-  dataVersion,
-  dayOf,
-  feed,
-  fullHour,
-  isOffline,
-  knownZones,
-  launchOfTurnpoint,
-  limitsKey,
-  limitsNow,
-  lineKey,
-  msOf,
-  runAt,
-  S,
-  stableOrigin,
-  timeOf,
-  unscheduledSpeed,
-  weatherTime,
-  type ScheduledRoute
-} from '@av/state';
-import { slopeAt } from '../places/slope.ts';
+import { activeSchedule, lineKey, unscheduledSpeed, type ScheduledRoute } from '../routes.ts';
+import { assessAt } from '../assessment.ts';
+import { callWithout, isOffline } from '../lack.ts';
+import { chosen, dataVersion, feed } from '../feed.ts';
+import { countryOf } from '../country.ts';
+import { dayOf, weatherTime } from '../time.ts';
+import { fullHour, msOf } from '../clock.ts';
+import { knownZones } from '../airspace.ts';
+import { launchOfTurnpoint } from '../placeat.ts';
+import { limitsKey, limitsNow } from '../limits.ts';
+import { runAt, stableOrigin } from '../forecast.ts';
+import { S } from '../state.ts';
+import { timeOf } from '../navigation.ts';
+import { slopeAt } from '../slope.ts';
 
 /** The start of the open route. */
 const startNow = (): number => timeOf('route');
@@ -248,10 +236,5 @@ export function turnTime(flown: Flight, i: number): number | null {
   if (flown.stalledAt !== null && end && end.metres + end.length > flown.stalledAt + SAME) return null;
   return flown.times[i] ?? null;
 }
-/** The name of the speed that is set. */
-export const speedName = (): string => (routeSpeedNow().overGround ? 'Average ground speed' : 'Average speed');
 /** Time of the landing; null if wind stops the wing on the way. */
 export const landsAt = ({ times, stalledAt }: Flight): number | null => (stalledAt === null ? times.at(-1)! : null);
-/** Marks a clock string with `≈` (or `about ` when `spoken`) if its arrival is rough. */
-export const roughText = (text: string, rough: boolean, spoken = false): string =>
-  rough ? `${spoken ? 'about ' : '≈'}${text}` : text;

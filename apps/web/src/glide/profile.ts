@@ -17,12 +17,11 @@ import { Cache } from '@av/air/cache';
 import { clamp, f } from '@av/air/math';
 import { control, drawing, path, placed, rect } from '@av/sky/svg';
 import { assess, dataVersion, format, fullHour, glideWing, S } from '@av/state';
+import { lineTone, lowPlace, type Start } from '@av/state/glide';
 import { markAt } from '@av/ui';
 import { skySheet, wing } from '@av/charts';
 import { heightLines } from '../paint/heights.ts';
 import { airspaceAlong } from '../paint/zones.ts';
-import { lineTone, lowPlace } from './model.ts';
-import type { Start } from './start.ts';
 import { arrivalText } from './texts.ts';
 
 /** Width of the ground behind the start, with the handle, and of the ground beyond the goal, px. */

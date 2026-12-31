@@ -27,6 +27,10 @@ act('words'); // the command of data-act="words"; draws in the next frame
   `runBeforeDraw()` clears what was kept for the last draw.
 - `@av/state/link` reads and writes the address, `@av/state/store` the local storage. Both
   use the formats of v1.
+- [`@av/state/glide`](src/glide/index.ts) and [`@av/state/route`](src/route/index.ts)
+  load with the features that need them. Read `glideNow()` and `routeNow()` during a draw.
+  They share the forecast, path and hourly verdicts across the pane, 3D view and shared link.
+  Use the same imports in commands to move a glide endpoint or edit and undo a route.
 - The app measures the page: `frame` and `setKeyboard` get the size, `setView` the part of
   the map on the screen.
 

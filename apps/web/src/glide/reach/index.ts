@@ -3,9 +3,8 @@ import { strokeOn, textWidth, trace, writeOn, type Room, type Stage } from '@av/
 import type { Glide, GlideMap } from '@av/pilot';
 import { minBy } from '@av/air/math';
 import { shownLayer } from '@av/state';
+import { glideNow, hasRangeWind, lowPlace, reachNow } from '@av/state/glide';
 import { drawn, type Stroke } from '@av/tokens';
-import { glideNow, lowPlace } from '../model.ts';
-import { hasRangeWind, reachNow } from '../search.ts';
 import { linesOf, pictureOf } from './picture.ts';
 import type { Piece, Place } from './shape.ts';
 

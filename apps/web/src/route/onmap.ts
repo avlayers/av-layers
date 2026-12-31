@@ -4,6 +4,8 @@ import { trace, type MapDrag, type Stage } from '@av/map';
 import { between, isRoughAt, passingAt, simplified, wayReason, xNear, type Pos } from '@av/pilot';
 import { faiOverlay } from '@av/pilot/fai';
 import { format, isWide, placeText, render, representative, S, selectTurn } from '@av/state';
+import { roughText } from './text.ts';
+import { pull, reasonAt, releaseRoute, routeNow, selectedPlace, timeAt, turnTime, wingNow } from '@av/state/route';
 import { drawn } from '@av/tokens';
 import { FAI_DASHES, faiPalette } from '@av/tokens/fai';
 import { iconSvg, markSvg } from '@av/ui';
@@ -17,14 +19,11 @@ import {
   fromLaunch,
   hasSelection,
   inViewRoute,
-  pull,
-  remember,
-  settle,
+  routeTooLong,
   snapped,
   xcSpot
 } from './commands.ts';
 import { isSurfaceDark } from '../paint/look.ts';
-import { selectedPlace, reasonAt, roughText, routeNow, timeAt, turnTime, wingNow } from './flight.ts';
 import { ride } from './wing.ts';
 
 /** Distance on the screen, px. */
@@ -38,15 +37,12 @@ const BUMP = 14;
 function drag(lineTo: (at: Pos) => readonly Pos[], done: () => readonly Pos[]): MapDrag {
   return {
     move(to) {
-      if (!S.route.isDragged) remember();
-      S.route.isDragged = true;
       pull(lineTo(to));
       render();
     },
     end() {
       if (!S.route.isDragged) return;
-      S.route.isDragged = false;
-      settle(done());
+      if (releaseRoute(done()) === null) routeTooLong();
       render();
     }
   };

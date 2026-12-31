@@ -1,20 +1,44 @@
 /** A glide without a wind forecast draws no range and hides wind-dependent numbers until still air is chosen. */
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { UNKNOWN } from '@av/air';
-import { blank, LOADING, ready } from '@av/feed';
+import { blank, LOADING, ready, type Feed } from '@av/feed';
 import { kmh } from '@av/pilot';
 import { S } from '@av/state';
-import { glideNow } from '../src/glide/model.ts';
+import { glideNow } from '@av/state/glide';
 import { reachPaint } from '../src/glide/reach/index.ts';
 import { moveWing, ride } from '../src/glide/wing.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { glideShot } from '../src/share/shot/glide.ts';
 import { changed, find, go, has, open, settle, textOf, use } from './app.ts';
+import { finger } from './hand.ts';
 import { inkOn } from './pens.ts';
 import { calmWeek } from './weather.ts';
 
 /** A goal that a glide from Elfer reaches. */
 const GOAL = 'tap:195912,129480';
+
+it.each(['elfer', 'glide-goal'])('holds the forecast while dragging %s, then requests the new path', async id => {
+  const along = vi.fn<Feed['along']>(() => blank('outside'));
+  use(changed({ along }));
+  await open('open:elfer', 'glide', GOAL);
+  const path = () => [S.glide.from!.at, S.glide.goal!];
+  const before = path();
+  expect(along.mock.calls.at(-1)?.[0]).toEqual(before);
+  along.mockClear();
+  const hand = finger(find(`[data-id="${id}"]`))
+    .down(100, 100)
+    .to(120, 110);
+  await settle();
+  hand.to(140, 115);
+  await settle();
+  const moved = id === 'elfer' ? 0 : 1;
+  expect(path()[moved]).not.toEqual(before[moved]);
+  expect(path()[1 - moved]).toEqual(before[1 - moved]);
+  expect(along).not.toHaveBeenCalled();
+  hand.up();
+  await settle();
+  expect(along.mock.calls.at(-1)?.[0]).toEqual(path());
+});
 
 it('draws no range and hides wind-dependent numbers without a wind forecast, until still air is chosen', async () => {
   const view = () => [

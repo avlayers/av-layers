@@ -4,8 +4,8 @@ import { TASK_FORMATS } from '@av/client/route/model';
 import { taskFile, waypoints, type Waypoint } from '@av/client/route/tasks';
 import { isOnlyNamed, latLon } from '@av/pilot';
 import { act, define, launchOfTurnpoint, named, S, toast } from '@av/state';
+import { reliefOf } from '@av/state/route';
 import { saveFile } from '../dom/files.ts';
-import { reliefOf } from './flight.ts';
 
 export function turnpoints(): readonly Waypoint[] {
   const { points } = S.route;

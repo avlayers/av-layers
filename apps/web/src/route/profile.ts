@@ -18,13 +18,13 @@ import { Cache } from '@av/air/cache';
 import { clamp, f, minBy } from '@av/air/math';
 import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
 import { format, NO_BAR, strainNow, wetOf } from '@av/state';
+import { middleOf, reasonAt } from '@av/state/route';
 import { hatch, markAt, noDataAt } from '@av/ui';
 import { skySheet, ticksOn, wing } from '@av/charts';
 import { heightLines } from '../paint/heights.ts';
 import { runsOf, type Run } from '../paint/runs.ts';
 import { weather } from '../paint/weather.ts';
 import { airspaceAlong, type Along, type ZoneName } from '../paint/zones.ts';
-import { middleOf, reasonAt } from './flight.ts';
 import { flownPath } from './way.ts';
 
 type Stretch = Flight['stretches'][number];

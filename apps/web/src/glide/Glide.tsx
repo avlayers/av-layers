@@ -2,6 +2,7 @@
 import { UNKNOWN } from '@av/air';
 import { signed, type Glide as Line } from '@av/pilot';
 import { format, hasRouteBelow, isShort, isWide, S, type Command } from '@av/state';
+import { glideGround, glideNow, type GlideNow } from '@av/state/glide';
 import { IconButton, Loading, Svg } from '@av/ui';
 import { Head, judged } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
@@ -11,10 +12,8 @@ import { GOAL_HINT, TapHint } from '../parts/TapHint.tsx';
 import { deselect } from './commands.ts';
 import './days.ts';
 import { Dials, Face } from './dials.tsx';
-import { glideNow, type GlideNow } from './model.ts';
 import './onmap.ts';
 import { glideProfile, glideWingArt } from './profile.ts';
-import { glideGround } from './start.ts';
 import { glideReason, lengthText } from './texts.ts';
 import { GlideValues } from './Values.tsx';
 import { asWing } from './wing.ts';

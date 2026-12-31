@@ -16,6 +16,7 @@ import {
   stableOrigin,
   type RoutePage
 } from '@av/state';
+import { awaited, landsAt, metresNow, reliefOf, routeNow, verdictAlong, zonesOf } from '@av/state/route';
 import { Fab, IconButton, Sign, Svg } from '@av/ui';
 import { nameAround, nameOfTurn } from '../map/near.ts';
 import { Head, judged, RoughTime } from '../parts/Head.tsx';
@@ -25,7 +26,6 @@ import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
 import { GOAL_HINT, TapHint } from '../parts/TapHint.tsx';
 import { deselect, inViewRoute, xcSpot } from './commands.ts';
-import { awaited, landsAt, metresNow, reliefOf, routeNow, verdictAlong, zonesOf } from './flight.ts';
 import { Legs } from './Legs.tsx';
 import './onmap.ts';
 import { routeProfile, routeWing } from './profile.ts';

@@ -3,13 +3,14 @@ import { valueOf } from '@av/feed';
 import { isRoughAt, isWarning, nameOf, passingAt, REASONS, wayReason, type Flight } from '@av/pilot';
 import { climbAt } from '@av/air';
 import { format, S } from '@av/state';
+import { roughText } from './text.ts';
+import { metresNow, reasonAt, reliefOf, timeAt, warningsOn, zonesOf } from '@av/state/route';
 import { Sign } from '@av/ui';
 import { WindValue } from '@av/charts';
 import { RoughTime } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
 import { ZoneAt } from '../parts/ZoneAt.tsx';
 import { Climb } from './cells.tsx';
-import { metresNow, reasonAt, reliefOf, roughText, timeAt, warningsOn, zonesOf } from './flight.ts';
 
 type Place = ReturnType<typeof passingAt>;
 interface PlaceProps {

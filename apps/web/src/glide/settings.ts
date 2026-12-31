@@ -2,9 +2,9 @@
 import { compact, GLIDE_RANGES, WING_RANGES, type ValueRange } from '@av/pilot';
 import { clamp, stepped } from '@av/air/math';
 import { define, format, glideWing, named, render, S, type GlideSettings } from '@av/state';
+import { glideStart } from '@av/state/glide';
 import type { IconName } from '@av/tokens/icons';
 import { DIAL_PX, inSteps, slider } from '../dom/touch.ts';
-import { glideStart } from './start.ts';
 
 export const DIAL_IDS = ['ratio', 'speed', 'sink', 'startHeight', 'goalHeight'] as const;
 export type DialId = (typeof DIAL_IDS)[number];
