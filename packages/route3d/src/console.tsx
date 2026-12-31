@@ -270,8 +270,9 @@ function Options(p: Route3DConsoleProps) {
   );
 }
 
-/** Free width, px, that holds the controls beside the readout. */
+/** Free width, px, that holds the controls beside the readout: of a route, and of a place with its hours. */
 const ROOMY = 700;
+const ROOMY_HOURS = 860;
 /** The pilot's last fold of the controls, for the next 3D view. */
 let lastOpen: boolean | null = null;
 
@@ -319,7 +320,7 @@ function Controls(p: Route3DConsoleProps & { readonly stops: readonly Route3DAnc
 
 /** The console under the 3D view. Taps carry `data-act` (`relief-play`, `relief-mode:chase`, …); `onAct` receives them. `dismissMenuOn` closes its popover. */
 export function Route3DConsole(p: Route3DConsoleProps) {
-  const isRoomy = p.width >= ROOMY;
+  const isRoomy = p.width >= (p.isPoint ? ROOMY_HOURS : ROOMY);
   const [picked, setPicked] = useState(lastOpen);
   const isOpen = picked ?? isRoomy;
   const stops = p.anchors.filter(a => a.kind !== 'overview' && a.kind !== 'hazard');

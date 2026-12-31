@@ -140,7 +140,8 @@
     padding: 0 6px;
   }
   .r3d-hour {
-    padding: 0 4px;
+    min-width: max-content;
+    padding: 0 2px;
     color: var(--r3d-ink-soft);
     font-variant-numeric: tabular-nums;
   }
