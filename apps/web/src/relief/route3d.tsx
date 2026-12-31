@@ -1,7 +1,6 @@
 /** V2-native 3D Route, Launch & Glide Explorer powered by the shared `@av/route3d` engine. */
 import { useEffect, useRef } from 'preact/hooks';
 import { Loading } from '@av/ui';
-import { Credit } from '../map/Credit.tsx';
 import { free3DGeometry } from './bridge.ts';
 import { FlightConsole } from './route3d-chrome.tsx';
 import { mountRoute3DHost, prepareRoute3DView } from './route3d-host.ts';
@@ -12,13 +11,7 @@ type Session = ReturnType<typeof prepareRoute3DView>;
 
 /** The flight's console; a route without a forecast has no flight to play. */
 function Dock({ s, width }: { readonly s: Session; readonly width: number }) {
-  if (!s.isPoint && s.data?.mode !== 'route') {
-    return (
-      <div class="r3d-bottom-stack">
-        <Credit />
-      </div>
-    );
-  }
+  if (!s.isPoint && s.data?.mode !== 'route') return null;
   return (
     <FlightConsole
       isPoint={s.isPoint}

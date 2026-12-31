@@ -6,8 +6,8 @@ import { mapStage } from '../map/MapView.tsx';
 import { isDarkMap } from '../paint/look.ts';
 import { covered, type Cover } from '../parts/pane/index.ts';
 
-/** Height of the console and its credits, px. */
-const CONSOLE_PX = 180;
+/** Height of the folded console and its margin, px. */
+const CONSOLE_PX = 64;
 export function compute3DPadding(cov: Cover) {
   return {
     top: 66,

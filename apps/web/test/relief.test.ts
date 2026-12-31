@@ -124,11 +124,13 @@ describe('route 3D fly-along & glide handoff', () => {
     await tap('.r3d-play');
     expect([S.play, route3dStub.playing]).toEqual([true, true]);
 
+    expect(has('.r3d-speed')).toBe(false);
+    await tap('.r3d-fold');
     await tap('.r3d-speed');
     expect(find('.r3d-speed').textContent).toBe('64×');
 
     await tap('[aria-label="3D display"]');
-    expect(has('.r3d-pop-opts')).toBe(true);
+    expect(has('.r3d-pop-opts .credit')).toBe(true);
     await press('Escape');
     expect([has('.r3d-pop-opts'), S.relief]).toEqual([false, 'open']);
     await tap('[aria-label="3D display"]');

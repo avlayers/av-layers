@@ -345,9 +345,9 @@ describe('V1 shared @av/route3d view & adapter', () => {
 
     // Playback + speed cycle (32× -> 64× -> 128×)
     const playBtn = host.querySelector<HTMLButtonElement>('.r3d-play')!;
-    expect(playBtn.textContent).toContain('Fly');
+    expect(playBtn.title).toBe('Fly');
     act(() => playBtn.click());
-    expect(playBtn.textContent).toContain('Pause');
+    expect(playBtn.title).toBe('Pause');
 
     const speedBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Playback speed"]')!;
     expect(speedBtn.textContent).toBe('32×');
@@ -404,9 +404,10 @@ describe('V1 shared @av/route3d view & adapter', () => {
     const pickPoint = vi.fn();
     render(<Route3DV1View store={store} commands={{ selectFrameId: vi.fn(), pickPoint } as never} onClose={() => {}} />, host);
     await vi.waitFor(() => {
-      expect(host.querySelector('.v1-r3d-credit')).not.toBeNull();
+      expect(host.querySelector('.r3d-console')).not.toBeNull();
     });
 
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="3D display"]')!.click());
     expect(host.querySelector('.v1-r3d-credit')?.textContent).toContain('Mapterhorn');
     act(() => mockViewer.lastCallbacks!.onTerrainTap!(46.5, 8.1));
     expect(pickPoint).toHaveBeenLastCalledWith({ lat: 46.5, lon: 8.1 }, undefined);
