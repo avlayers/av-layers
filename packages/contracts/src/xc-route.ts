@@ -5,6 +5,7 @@ import { FAI_MIN_SHARE } from './fai.ts';
 import { XC_POLARS, XC_ROUTE_MODES, type XcPolarId, type XcRouteMode, type XcShapeMode, type XcWindowMode } from './layers.ts';
 import { solarDayIndex, solarDayWindow } from './xc-day.ts';
 import * as z from './zod.ts';
+import { UNFLYABLE_CAUSES, type UnflyableCause } from './xc-causes.ts';
 
 export { type XcRouteMode, type XcShapeMode, type XcWindowMode };
 
@@ -80,13 +81,7 @@ export type UnflyableReason = (typeof UNFLYABLE_REASONS)[number];
 
 export const controlledAirspaceSchema = opt(z.literal('include'));
 
-/** Closed contract enum of empty-route causes; adding a cause requires client-before-API cutover (like `UNFLYABLE_REASONS`). */
-export const UNFLYABLE_CAUSES = [
-  'airspace-surface', 'airspace-ceiling', 'storm', 'rain', 'low-cloud',
-  'gusts', 'wind-aloft', 'hazard', 'low-top', 'no-lift', 'no-route',
-  'unavailable', 'outside-domain', 'no-daylight'
-] as const;
-export type UnflyableCause = (typeof UNFLYABLE_CAUSES)[number];
+export { UNFLYABLE_CAUSES, type UnflyableCause } from './xc-causes.ts';
 
 export interface UnflyableDetail {
   readonly cause: UnflyableCause;
@@ -133,6 +128,8 @@ export interface RouteEstimateResponse {
     readonly bestBearingDeg: number | null;
     readonly unflyableReason: UnflyableReason | null;
     readonly unflyableDetail?: UnflyableDetail;
+    /** Valid time of the run's last frame where the forecast ends in daylight at the launch (#2370). */
+    readonly forecastEndsAt?: string;
   };
   /** The best route of each type, best first. */
   readonly routes: readonly SuggestedXcRoute[];
@@ -185,7 +182,8 @@ export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> =
     bestStartFrame: nul(str),
     bestBearingDeg: nul(num),
     unflyableReason: nul(z.enum(UNFLYABLE_REASONS)),
-    unflyableDetail: opt(unflyableDetailSchema)
+    unflyableDetail: opt(unflyableDetailSchema),
+    forecastEndsAt: opt(idStr)
   }),
   routes: arr(suggestedRouteSchema),
   alternatives: opt(arr(suggestedRouteSchema))

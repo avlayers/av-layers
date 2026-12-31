@@ -1,4 +1,5 @@
 /** Lazy XC route finder page (`fai`, `flat`, `oar`, `open`) in the Route pane. */
+import { FORECAST_CUT_CAUSES } from '@av/contracts/xc-causes';
 import {
   LOADING,
   type Reading,
@@ -61,12 +62,13 @@ const UNFLYABLE_CAUSE: Readonly<Record<XcUnflyableCause, CauseRow>> = {
   'no-daylight': ['moon', 'Night']
 };
 
-function taskNotes(t: XcTask): readonly (readonly [IconRef, string])[] {
+function taskNotes(t: XcTask, ends: string | null): readonly (readonly [IconRef, string])[] {
   const out: (readonly [IconRef, string])[] = [];
   if (t.dangerAirspace) out.push([paneIcons.hazard, t.windAdvisory ? 'Danger · Windy' : 'Danger']);
   else if (t.windAdvisory) out.push(['wind', 'Windy']);
   if (t.domainClipped) out.push(['globe', 'Model edge']);
-  if (!t.robustLate30m) out.push(['clock', 'Tight window']);
+  if (ends) out.push(['clock', ends]);
+  else if (!t.robustLate30m) out.push(['clock', 'Tight window']);
   return out;
 }
 
@@ -92,9 +94,11 @@ function unflyableBlank(
   { unflyableReason: why, unflyableDetail: d }: Pick<XcEstimate, 'unflyableReason' | 'unflyableDetail'>,
   fmt: Format,
   clock: ReturnType<typeof clockNow>,
-  agl: boolean
+  agl: boolean,
+  ends: string | null
 ): readonly [IconRef, string, undefined, 'no'?] {
   const cause: XcUnflyableCause = d?.cause ?? why ?? 'unavailable';
+  if (ends && FORECAST_CUT_CAUSES.has(cause)) return ['clock', ends, undefined];
   const [icon, base, near] = UNFLYABLE_CAUSE[cause];
   const fallback = d?.scope === 'corridor' && near ? `${near} nearby` : base;
   const text = d ? detailLabel(d, fallback, fmt, agl) : fallback;
@@ -129,12 +133,14 @@ function finderBody(
   const fmt = format();
   const c = startClock(origin);
   const { controlled, routes } = r.value;
-  if (!routes.length) return tileBlank(...unflyableBlank(r.value, fmt, c, S.above || Boolean(origin?.isTow)));
+  const endsMs = r.value.forecastEndsMs;
+  const ends = endsMs === undefined ? null : `Forecast ends ${fmt.clock(c.t(endsMs))}`;
+  if (!routes.length) return tileBlank(...unflyableBlank(r.value, fmt, c, S.above || Boolean(origin?.isTow), ends));
   const active = isActiveEstimate(r.value);
   const { clock, wind, units } = fmt;
   return rowsOf(r.value).map(([m, rank, task], row) => {
     const [glyph, name] = MODE_META[m];
-    const notes = task ? taskNotes(task) : [];
+    const notes = task ? taskNotes(task, ends) : [];
     const head = (
       <b>
         <span aria-hidden="true">{glyph}</span> {!rank && name}

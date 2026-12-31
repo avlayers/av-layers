@@ -25,6 +25,7 @@
     "./wind-data": "./src/wind-data.ts",
     "./wind-series": "./src/wind-series.ts",
     "./launch-file": "./src/launch-file.ts",
+    "./xc-causes": "./src/xc-causes.ts",
     "./xc-day": "./src/xc-day.ts",
     "./xc-file": "./src/xc-file.ts",
     "./xc-polars": "./src/xc-polars.ts",

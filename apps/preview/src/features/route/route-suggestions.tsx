@@ -57,7 +57,7 @@ function XcSuggestBar({ estimate, suggesting, activeMode, units, timeZone, warni
             const found = estimate?.routes.find(r => r.mode === m);
             const dist = found ? `${dispDist(found.distanceKm, imperial)} ${unit}` : suggesting ? '…' : '—';
             const danger = found?.dangerAirspace, windy = found?.windAdvisory;
-            const cue = found && (found.domainClipped || (!danger && !windy)) ? xcTaskCue(found) : null;
+            const cue = found && (found.domainClipped || (!danger && !windy)) ? xcTaskCue(found, estimate?.summary.forecastEndsAt, timeZone) : null;
             const tip = found ? [label, dist, warning, danger && 'Danger', windy && 'Windy', cue?.[1]].filter(Boolean).join(', ')
               : `${label}, ${suggesting ? 'loading' : 'unavailable'}`;
             return (

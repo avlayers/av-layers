@@ -63,6 +63,7 @@ function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, 
     };
   };
   const unflyableDetail = toUnflyableDetail(res.summary.unflyableDetail);
+  const endsMs = Date.parse(res.summary.forecastEndsAt ?? '');
   return {
     from: run,
     controlled: res.controlled,
@@ -72,6 +73,7 @@ function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, 
     recommendedMode: res.summary.recommendedMode,
     unflyableReason: res.summary.unflyableReason,
     ...(unflyableDetail && { unflyableDetail }),
+    ...(Number.isFinite(endsMs) && { forecastEndsMs: endsMs }),
     routes: res.routes.map(toTask),
     ...(res.alternatives && { alternatives: res.alternatives.map(toTask) })
   };
