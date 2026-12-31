@@ -3,7 +3,7 @@ import type { ComponentType } from 'preact';
 import { valueOf } from '@av/feed';
 import { lengthOf, type Flight } from '@av/pilot';
 import { faiOverlay } from '@av/pilot/fai';
-import { Blank, Fab, IconButton, Loading, Sign, Svg } from '@av/ui';
+import { Fab, IconButton, Sign, Svg } from '@av/ui';
 import { feed } from '../core/feed.ts';
 import { stableOrigin } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
@@ -29,6 +29,7 @@ import { Tools } from './Tools.tsx';
 import { WavePage } from './wave/WavePage.tsx';
 import { RouteValues } from './Values.tsx';
 import { asWing } from './wing.ts';
+import { XcWait } from './XcWait.tsx';
 
 interface PageProps {
   /** Null while the ground or the forecast is loading. */
@@ -37,19 +38,8 @@ interface PageProps {
 }
 const xcFinder = lazyUntilLoaded(() => import('./XcFinder.tsx').then(m => m.XcFinder));
 const XcPage = () => {
-  const online = feed().online;
-  const Comp = (xcFinder.value || online) && loaded(xcFinder);
-  return Comp ? (
-    <Comp />
-  ) : (
-    <div class={online ? 'picture-wait' : 'wave-blank'}>
-      {online ? (
-        <Loading label="Finding XC routes" />
-      ) : (
-        <Blank size="tile" icon="nosignal" label="No signal" retry="retry" />
-      )}
-    </div>
-  );
+  const Comp = (xcFinder.value || feed().online) && loaded(xcFinder);
+  return Comp ? <Comp /> : <XcWait />;
 };
 const PAGES: Readonly<Record<RoutePage, { readonly name: string; readonly Body: ComponentType<PageProps> }>> = {
   legs: { name: 'Legs', Body: ({ flown }) => flown && <Legs flown={flown} /> },

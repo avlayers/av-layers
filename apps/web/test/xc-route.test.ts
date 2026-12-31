@@ -415,7 +415,9 @@ describe('XC route finder in Route pane', () => {
     try {
       stage.redraw();
       await panTo([S.map.x + 5, S.map.y], S.map.k);
-      eq([relSpy.mock.calls.length, xcSpy.mock.calls.every(([o]) => o.lat === spot.lat)], [0, true]);
+      /* the rows read the ground of their routes; the start reads none */
+      const starts = relSpy.mock.calls.filter(([[left, , right]]) => right - left <= 120);
+      eq([starts, xcSpy.mock.calls.every(([o]) => o.lat === spot.lat)], [[], true]);
       vi.clearAllMocks();
       await panTo(far, 8);
       eq([has('[aria-label="Finding XC routes"]'), xcSpy.mock.calls.length, relSpy.mock.calls.length], [true, 0, 0]);
