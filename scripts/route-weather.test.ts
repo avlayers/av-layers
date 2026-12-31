@@ -96,6 +96,14 @@ it('pruneRouteWeather deletes nothing on missing pointer, ignores nested index.b
   nestedOnly.set(`${routeWeatherPrefix('gfs', A)}/nested/index.bin`, Uint8Array.of(1), { metadata: { sha256: 'b'.repeat(64) } });
   expect(await needsRouteWeather(nestedOnly, 'gfs', A, false)).toBe(true);
 
+  // An XC file written before v4 keeps a published v3 copy; an undigested v3 index does not count (#1987).
+  const older = new MemoryStorage(), v3 = routeWeatherKey(routeWeatherPrefix('gfs', A, 'v3'));
+  older.set(v3, Uint8Array.of(1));
+  expect(await needsRouteWeather(older, 'gfs', A, true)).toBe(true);
+  older.set(v3, Uint8Array.of(1), { metadata: { sha256: 'b'.repeat(64) } });
+  expect(await needsRouteWeather(older, 'gfs', A, true)).toBe(false);
+  expect(await needsRouteWeather(older, 'gfs', A, false)).toBe(true);
+
   // Missing ending pointer deletes nothing.
   const missing = new MemoryStorage();
   seed(missing);
