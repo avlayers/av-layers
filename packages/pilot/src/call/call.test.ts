@@ -5,8 +5,18 @@ import { blow, field, judge, noon, QUIET, say, slope } from '../../test/noon.ts'
 import { bareSpot } from '../bare.ts';
 import { airOver, facts } from '../facts.ts';
 import { DEFAULT_LIMITS, kmh } from '../limits.ts';
-import { isGrounded } from './checks.ts';
-import { airCall, checkOf, isWarning, longest, spansOf, RANK, REASONS, type CheckId, type Verdict } from './index.ts';
+import {
+  airCall,
+  checkOf,
+  isGrounded,
+  isWarning,
+  longest,
+  spansOf,
+  RANK,
+  REASONS,
+  type CheckId,
+  type Verdict
+} from './index.ts';
 
 describe('the call', () => {
   it('is ok on a calm day at noon', () => {
