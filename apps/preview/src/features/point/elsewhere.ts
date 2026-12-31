@@ -1,3 +1,4 @@
+import { SURFACE_WIND_AGL_M } from '@av/soaring/parameters';
 import { HOUR_MS } from '@av/contracts/time';
 import { linkAltitudeM } from '@av/versions';
 import type { LayerId } from '@av/contracts/layers';
@@ -96,7 +97,7 @@ const CLOUD_FIELDS: readonly (LayerId | null)[] = ['precip-rate', 'cloud-cover-t
 function meteoblueLevel(msl: number | 'ground', groundM: number | null): readonly [string, string] {
   if (msl === 'ground') return ['10 m above gnd', '10 m'];
   const hPa = nearestLevel([850, 700, 500, 250], msl, groundM ?? -Infinity);
-  return groundM !== null && msl - groundM - 10 < Math.abs(linkAltitudeM(hPa) - msl) ? ['10 m above gnd', '10 m'] : [`${hPa} mb`, `${hPa} hPa`];
+  return groundM !== null && msl - groundM - SURFACE_WIND_AGL_M < Math.abs(linkAltitudeM(hPa) - msl) ? ['10 m above gnd', '10 m'] : [`${hPa} mb`, `${hPa} hPa`];
 }
 
 /** Meteoblue's map at the point: wind at the nearest of its levels, or clouds and rain; its own default where the height can't be placed. */

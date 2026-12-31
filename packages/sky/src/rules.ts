@@ -2,10 +2,21 @@
  * Thresholds that decide what counts as lift, an inversion, cloud, fog, wave or a storm. Thresholds of a single reader are in its file.
  * `av`: the same as in v1 (packages/windgram, packages/soaring). `new`: chosen here, not yet checked against flights.
  */
-import { WEATHER_DISPLAY } from '@av/contracts/weather';
-import { LAUNCH_FILE_WIND_AGL_M } from '@av/contracts/launch-file';
-import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
-import { SHEARED_LIFT, STAR_RATING_PARAMETERS, STORM_BOLT_PARAMETERS } from '@av/soaring/parameters';
+import {
+  LAUNCH_FILE_WIND_AGL_M,
+  PRECIP_DRY_LIGHTNING,
+  PRECIP_LIGHTNING,
+  PRECIP_STORM,
+  WEATHER_DISPLAY
+} from '@av/contracts/weather';
+import {
+  PARAMETERISED_CAPE_JKG,
+  RAIN_HAZARD_MM_H,
+  RESOLVING_CAPE_JKG,
+  SHEARED_LIFT,
+  STORM_DILATION_RADIUS_M,
+  STORM_RING_RADIUS_M
+} from '@av/soaring/parameters';
 import { KPH_PER_MPS, SINK_RATE_MPS } from '@av/soaring/velocity';
 import { scales } from '@av/tokens';
 
@@ -42,8 +53,8 @@ export const RULES = {
   towerDepth: 3000,
   stormDepth: 4500,
   /** Energy with which rain is a storm, J/kg: with most models, and with grids of 4.5 km or finer. (av) */
-  stormCape: STORM_BOLT_PARAMETERS.parameterisedCapeJkg,
-  stormCapeFine: STORM_BOLT_PARAMETERS.resolvingCapeJkg,
+  stormCape: PARAMETERISED_CAPE_JKG,
+  stormCapeFine: RESOLVING_CAPE_JKG,
   /** Vertical wind of the model above the thermals, m/s, with less rain than this, mm/h. (av; rain is new) */
   waveUp: WEATHER_DISPLAY.waveAscentMps,
   sinkDown: WEATHER_DISPLAY.subsidenceMps,
@@ -73,14 +84,14 @@ export const RULES = {
   snow: WEATHER_DISPLAY.snowWetBulbC,
   sleet: WEATHER_DISPLAY.sleetWetBulbC,
   /** Rate of the star rating's rain hazard, mm/h. The pilot call compares after display rounding. */
-  rainHazard: STAR_RATING_PARAMETERS.rainHazardMmPerHour,
+  rainHazard: RAIN_HAZARD_MM_H,
   /** Storm levels: dry lightning, storm with rain, and severe, which has no usable lift. (av) */
   stormDry: PRECIP_DRY_LIGHTNING,
   storm: PRECIP_STORM,
   stormOver: PRECIP_LIGHTNING,
   /** Distances of the warnings `Risks.storm` 2 and 1, m. (av) */
-  stormNear: STAR_RATING_PARAMETERS.stormDilationRadiusM,
-  stormAround: STAR_RATING_PARAMETERS.stormRingRadiusM,
+  stormNear: STORM_DILATION_RADIUS_M,
+  stormAround: STORM_RING_RADIUS_M,
   /** Heights above launch of the wind at launch and of the wind over the ridge, and height above the ground of the wind at the end of a flight, m. (new) */
   overLaunch: 30,
   aloft: LAUNCH_FILE_WIND_AGL_M,

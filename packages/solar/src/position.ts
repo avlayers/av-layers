@@ -6,9 +6,11 @@
  */
 
 import {
-  DEFAULT_HORIZON_DEG, HORIZON_SEARCH, MIN_AZIMUTH_SIN_ZENITH, MINUTE_MS,
-  MINUTES_PER_DAY, MINUTES_PER_DEGREE, SOLAR_ORBIT as ORBIT
+  DEFAULT_HORIZON_DEG, HORIZON_MAX_RANGE_MS, HORIZON_STEP_MS, CROSSING_TOLERANCE_MS, EXTREMUM_TOLERANCE_MS,
+  MIN_AZIMUTH_SIN_ZENITH, MINUTE_MS,
+  MINUTES_PER_DAY, MINUTES_PER_DEGREE
 } from './parameters.js';
+import * as ORBIT from './orbit.js';
 import { DEG_TO_RAD, RAD_TO_DEG, clamp, mod, solarHourAngleDeg, solarLatitudeRad } from './geometry.js';
 
 const DAY_MS = MINUTES_PER_DAY * MINUTE_MS;
@@ -179,7 +181,7 @@ export function sunriseSunsetInRange(
 ): { sunrise: number; sunset: number } | null {
   if (
     ![startMs, endMs, latDeg, lonDeg].every(Number.isFinite) ||
-    endMs <= startMs || endMs - startMs > HORIZON_SEARCH.maxRangeMs ||
+    endMs <= startMs || endMs - startMs > HORIZON_MAX_RANGE_MS ||
     Math.abs(latDeg) > 90 ||
     !Number.isFinite(new Date(startMs).getTime()) ||
     !Number.isFinite(new Date(endMs).getTime())
@@ -189,14 +191,14 @@ export function sunriseSunsetInRange(
   const above = (ms: number) => solarPosition(latDeg, lonDeg, ms).isDaylight;
   const elevation = (ms: number) => solarPosition(latDeg, lonDeg, ms).elevationDeg;
   const refine = (a: number, b: number, rising: boolean) => {
-    while (b - a > HORIZON_SEARCH.crossingToleranceMs) {
+    while (b - a > CROSSING_TOLERANCE_MS) {
       const mid = (a + b) / 2;
       if (above(mid) === rising) b = mid;
       else a = mid;
     }
     return Math.round((a + b) / 2);
   };
-  const step = HORIZON_SEARCH.stepMs;
+  const step = HORIZON_STEP_MS;
   const sample = (time: number) => {
     const { elevationDeg, isDaylight } = solarPosition(latDeg, lonDeg, time);
     return { time, elevation: elevationDeg, isDaylight };
@@ -211,7 +213,7 @@ export function sunriseSunsetInRange(
     const minimum = current.elevation <= previous.elevation && current.elevation < next.elevation;
     if (!maximum && !minimum) continue;
     let a = previous.time, b = next.time;
-    while (b - a > HORIZON_SEARCH.extremumToleranceMs) {
+    while (b - a > EXTREMUM_TOLERANCE_MS) {
       const left = a + (b - a) / 3, right = b - (b - a) / 3;
       if ((elevation(left) < elevation(right)) === maximum) a = left;
       else b = right;

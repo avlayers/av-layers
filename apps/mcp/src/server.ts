@@ -1,3 +1,4 @@
+import { CALM_KMH, STRONG_KMH, GUST_OFF_KMH } from '@av/client/launch-fit';
 import { MIN_LAUNCH_ALT_M, MAX_LAUNCH_ALT_M } from '@av/contracts/route-limits';
 import { MIN_SOLVER_SPEED_KMH, MAX_SOLVER_SPEED_KMH } from '@av/contracts/xc-polars';
 import { McpServer } from '@modelcontextprotocol/server';
@@ -58,9 +59,9 @@ const A_SECTOR = [(given: Sector) => given.wind_from_deg === undefined || given.
 const RULES = {
   goal: z.enum(['soaring', 'xc', 'mellow', 'wind']).optional().describe(`soaring (default): hours with thermal stars and lift above launch. xc: the same launch hours, days and launches ranked by how long and how strong the lift stays afterwards (which day, or from where, to go far). mellow: calm air for students, tandems and sled rides, with wind under ${MELLOW.wind} km/h, gusts under ${MELLOW.gust} km/h and climb under ${MELLOW.climb} m/s. wind: enough steady wind on the face of a ridge, dune or coast, thermals not needed; needs limits.min_wind_kmh and a known facing`),
   limits: strictArgs({
-    min_wind_kmh: z.number().min(6).max(27).optional().describe('Mean 10 m wind, at least: what a ridge or coast site needs, often 15 for a paraglider. Ask the pilot'),
-    max_wind_kmh: z.number().min(0).max(100).optional().describe('Mean 10 m wind, at most. The launch check still keeps out wind from 28 km/h'),
-    max_gust_kmh: z.number().min(0).max(150).optional().describe('Gust, at most. The launch check still keeps out gusts from 36 km/h'),
+    min_wind_kmh: z.number().min(CALM_KMH).max(STRONG_KMH - 1).optional().describe('Mean 10 m wind, at least: what a ridge or coast site needs, often 15 for a paraglider. Ask the pilot'),
+    max_wind_kmh: z.number().min(0).max(100).optional().describe(`Mean 10 m wind, at most. The launch check still keeps out wind from ${STRONG_KMH} km/h`),
+    max_gust_kmh: z.number().min(0).max(150).optional().describe(`Gust, at most. The launch check still keeps out gusts from ${GUST_OFF_KMH} km/h`),
     max_climb_mps: z.number().min(0).max(10).optional().describe('Peak climb in the core, at most, for someone who wants gentle air'),
     min_lift_above_launch_m: z.number().min(0).max(5000).optional().describe('Top of lift this far above launch, at least'),
     ...SECTOR
@@ -246,7 +247,7 @@ export function createServer(deps: ToolDeps): McpServer {
       ...RULES,
       // Wind days judge ridge lift no model splits on yet: compare weighs thermal and calm-air days only.
       goal: z.enum(['soaring', 'xc', 'mellow'], { error: 'compare does not judge goal wind: agreement for a ridge, dune or coast wind day is not assessed; say so, and use point for that day' }).optional().describe('soaring (default), xc or mellow, as point; compare does not judge goal wind'),
-      launch_altitude_msl_m: z.number().min(-450).max(8900).optional().describe('Height of the launch, summit or field, when it is not in the catalogue or differs: wind, lift and cloudbase are judged at it'),
+      launch_altitude_msl_m: ALTITUDE.optional().describe('Height of the launch, summit or field, when it is not in the catalogue or differs: wind, lift and cloudbase are judged at it'),
       since_run: RUN.optional().describe('A run id from an earlier answer: what changed since then, against the newest run of that day\'s model')
     }).refine(...GOAL_FITS),
     outputSchema: COMPARE_OUT,

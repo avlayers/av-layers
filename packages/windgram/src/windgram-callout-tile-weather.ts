@@ -6,13 +6,11 @@ import { MPH_PER_MPS } from '@av/contracts/units';
 import { shearedLift } from '@av/soaring';
 import type { TileReading } from './scene-types.ts';
 import type { paintSkyCell, paintWindCell, TileConditions, TileElements } from './windgram-callout-tile-cells.ts';
-import { HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
+import { CU_BASE_INSET_M, CU_TOP_TOLERANCE_M, HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
 import { convertQuantity, formatQuantity, METRES_PER_THOUSAND_FEET, precipIntervalDetail, unitLabel, type DisplayUnits } from './windgram-format.ts';
 import { isAtCuBase } from './windgram-readout.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
 
-// Keep the cursor inside the tower while allowing for the sampled cloud top.
-const CU_BASE_INSET_M = 20, CU_TOP_TOLERANCE_M = 10;
 const DANGER_CAPE_JKG = 1800, COLD_OD_DEPTH_M = 1500;
 
 export function paintWeatherCell(

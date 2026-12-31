@@ -1,3 +1,4 @@
+import { octant, TAILWIND_KMH, LEE_WIND_KMH } from '@av/contracts/weather';
 import { KPH_PER_MPS } from '@av/contracts/units';
 import { LAUNCH_FILE_WIND_AGL_M } from '@av/contracts/launch-file';
 import { STAR_GUST_ANCHORS } from '@av/soaring';
@@ -11,13 +12,14 @@ type FitReason = 'on' | 'cross' | 'estimated' | 'gusty' | 'strong-wind' | 'gusts
 
 // Launch marker rules (#226). Calm and light valley tailwinds withhold the sector verdict.
 // Strong ground wind and rough air aloft each turn a launch off.
-export const CALM_MPS = 6 / KPH_PER_MPS;
-const TAIL_MPS = 10 / KPH_PER_MPS;
+export const CALM_KMH = 6, STRONG_KMH = 28;
+export const CALM_MPS = CALM_KMH / KPH_PER_MPS;
+const TAIL_MPS = TAILWIND_KMH / KPH_PER_MPS;
 export const ROUGH_MPS = 35 / KPH_PER_MPS;
-export const STRONG_MPS = 28 / KPH_PER_MPS;
+export const STRONG_MPS = STRONG_KMH / KPH_PER_MPS;
 /** Wind over the crest from behind the launch at this speed puts it in the lee. */
 export const ALOFT_M = LAUNCH_FILE_WIND_AGL_M;
-const LEE_MPS = 20 / KPH_PER_MPS;
+const LEE_MPS = LEE_WIND_KMH / KPH_PER_MPS;
 /** The sectors of a launch that takes any wind. */
 export const ALL_GOOD = 0xaaaa;
 /** A raw published launch gust (km/h) from the star rating's second `gust` anchor is at best cross, from its third off. */
@@ -28,7 +30,7 @@ export const GUST_OFF_KMH = GUST_OFF;
 
 /** Sector `index` (0 N, clockwise by 45°) of `sectors` (`Site.wind`): 2 good, 1 possible, 0 neither. */
 export const sectorLevel = (sectors: number, index: number): number => sectors >> (2 * index) & 3;
-const levelFrom = (sectors: number, fromDeg: number) => sectorLevel(sectors, Math.round((fromDeg % 360 + 360) % 360 / 45) % 8);
+const levelFrom = (sectors: number, fromDeg: number) => sectorLevel(sectors, octant(fromDeg));
 
 /** Whether the wind `ALOFT_M` above the ground blows over the crest from behind the launch (lee rotor). */
 export function leeSide(site: { readonly wind?: number; readonly windEstimated?: boolean }, aloft: { mps: number; fromDeg: number } | null | undefined): boolean {

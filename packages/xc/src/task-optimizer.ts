@@ -1,4 +1,5 @@
 /** Multi-mode (`fai`, `flat`, `oar`, `open`) XC task optimizer over `buildCandidateGraph` and `createChainEvaluator`. */
+import { MIN_CEILING_M, MAX_CEILING_M, MIN_FLIGHT_LEVEL, MAX_FLIGHT_LEVEL } from '@av/contracts/route-limits';
 import { HOUR_MS } from '@av/contracts/time';
 import { KPH_PER_MPS } from '@av/contracts/units';
 import { bearingDeg, destinationPoint, distanceM, METRES_PER_DEGREE, normalizeLon, type GeographicPoint } from '@av/contracts/geometry';
@@ -13,7 +14,7 @@ import {
   type HardHazardClassification, type SolveXcGridOptions, type SolvedXcFields, type WeatherHazardCause
 } from './grid-solver.ts';
 import {
-  BELOW_SEA_LAND_M, DANGER_FACTOR, LATE_START_MS, MAX_BASE_DETOUR, MIN_LEG_M, MIN_TASK_M,
+  SCORE_EPSILON_M, BELOW_SEA_LAND_M, DANGER_FACTOR, LATE_START_MS, MAX_BASE_DETOUR, MIN_LEG_M, MIN_TASK_M,
   MIN_THERMAL_MPS, PROBE_BEARINGS_DEG, ROUTE_CLEARANCE_M
 } from './flight.ts';
 import { CLOUD_LAND_MIN_M } from '@av/contracts/wind-data';
@@ -24,6 +25,8 @@ import { effectiveXcAirspeedMps, resolveXcPolar } from './polar.ts';
 const round5 = (v: number) => Math.round(v * 1e5) / 1e5;
 
 // Ranking weights, with soft avoidance of danger airspace per docs/decisions/0015-xc-airspace-danger-soft-avoidance.md.
+// Three-turn ridge candidates (#1774). Weight the perimeter by the middle turn before full evaluation.
+const TURN_BASE = 0.75, TURN_WEIGHT = 0.015, MAX_TURN_SCORE = 20;
 const MIN_CLEARANCE_FACTOR = 0.75, REFERENCE_CLEARANCE_M = 600;
 const LATE_FAILURE_FACTOR = 0.93, WIND_PENALTY = 0.20, DANGER_PENALTY = 0.15;
 const ARRIVAL_BONUS_PER_HOUR = 0.002;
@@ -193,7 +196,7 @@ export function suggestXcRoutes(
     const blk = workLattice.airspace?.blockingCeiling?.(oLat, oLon, lGnd);
     const boundedCeil = (m: number, datum: 'MSL' | 'AGL'): UnflyableDetail => {
       const cm = Math.round(m);
-      return cm >= -1000 && cm <= 30_000
+      return cm >= MIN_CEILING_M && cm <= MAX_CEILING_M
         ? { cause: 'airspace-ceiling', scope: 'start', ceilingM: cm, ceilingDatum: datum }
         : { cause: 'airspace-ceiling', scope: 'start' };
     };
@@ -201,7 +204,7 @@ export function suggestXcRoutes(
       ? blk.kind === 'surface'
         ? { cause: 'airspace-surface', scope: 'start' }
         : 'flightLevel' in blk
-          ? blk.flightLevel >= 1 && blk.flightLevel <= 999
+          ? blk.flightLevel >= MIN_FLIGHT_LEVEL && blk.flightLevel <= MAX_FLIGHT_LEVEL
             ? { cause: 'airspace-ceiling', scope: 'start', flightLevel: blk.flightLevel }
             : { cause: 'airspace-ceiling', scope: 'start' }
           : boundedCeil(blk.floorM, blk.datum)
@@ -604,12 +607,12 @@ export function suggestXcRoutes(
         const isFai = minSh >= FAI_MIN_LEG_SHARE, tMode = isFai ? 'fai' : 'flat';
         if (want !== 'auto' && want !== tMode) continue;
         const mult = XC_MULTIPLIERS[tMode], d0b = pairDistM[b]!;
-        if (Math.max(subBasePts, closedSubTriPts(d0a, dab, d0b), closedSubTriPts(d0b, dbc, d0c)) >= perimM * mult - 1e-3) continue;
+        if (Math.max(subBasePts, closedSubTriPts(d0a, dab, d0b), closedSubTriPts(d0b, dbc, d0c)) >= perimM * mult - SCORE_EPSILON_M) continue;
         const chains: (readonly number[])[] = [];
         if (simpleQuad(a, b, c)) chains.push([0, a, b, c, 0]);
         if (simpleQuad(c, b, a)) chains.push([0, c, b, a, 0]);
         if (!chains.length) continue;
-        const cand = { chains, perimM, mult, q: perimM * (0.75 + 0.015 * Math.min(20, vertices[b]!.score)) };
+        const cand = { chains, perimM, mult, q: perimM * (TURN_BASE + TURN_WEIGHT * Math.min(MAX_TURN_SCORE, vertices[b]!.score)) };
         if (isFai) {
           if (!fai1 || cand.q > fai1.q) { fai2 = fai1; fai1 = cand; }
           else if (!fai2 || cand.q > fai2.q) fai2 = cand;

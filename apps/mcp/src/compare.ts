@@ -8,7 +8,7 @@ import { getProduct, MODEL_IDS } from '@av/contracts/models';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { windFromComponents } from '@av/soaring';
 import { agreement, trend, type CompareHour, type CompareModel, type TrendRun } from './compare-verdict.ts';
-import { autoPicker, basis, covers, today, weekday, type Api, type Options, type Place } from './runs.ts';
+import { LATE_DAY, autoPicker, basis, covers, today, weekday, type Api, type Options, type Place } from './runs.ts';
 import { daylightHourOpen, judgeHour, localTime, lowVisibility, MELLOW, minVisibility, NOT_ASSESSED, remainingDaylightHours, round, rulesOf, windHeightUncertain, type Rules } from './hours.ts';
 import { launchByDeadline, launchAt, launchName, siteAt, type LaunchAt } from './launches.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
@@ -252,7 +252,7 @@ export async function compareForecast(api: Api, request: CompareRequest, options
     const over = !daylightHours.length;
     const readHours = compared.flatMap(row => [...row.hours.keys()]).filter(ms => ms >= light.start && ms <= lookaheadEnd);
     const hours = over ? [] : [...new Set([...daylightHours, ...readHours])].sort((a, b) => a - b);
-    const coverTo = Math.min(localMs(date, 18 * 60, timeZone), light.sun?.sunset ?? Infinity);
+    const coverTo = Math.min(localMs(date, LATE_DAY, timeZone), light.sun?.sunset ?? Infinity);
     const label = (ms: number) => localTime(ms, timeZone) ?? new Date(ms).toISOString().slice(11, 16);
     const voted = agreement({ hours, daylightHours, coverTo, reference: refModel, models: voters, soaring: rules.goal === 'soaring', heightUnknown: !heightKnown && !fine, over, label });
     const cover = daylightHours.filter(ms => ms <= coverTo), chain = trends.get(refModel);

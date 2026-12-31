@@ -1,3 +1,4 @@
+import { PRECIP_DRY_LIGHTNING } from '@av/contracts/weather';
 import { assessHour, type HourAssessment, type PinnedBuild, type PointFrame } from '@av/client';
 import { CLOUD_SUPPORT_MASK, cloudBandTops, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
 import { solarPosition } from '@av/solar';
@@ -35,7 +36,7 @@ export function pointSky(frame: PointFrame | undefined, stars: HourAssessment | 
   const profile = frame.profile?.status === 'valid' ? frame.profile : null;
   return classifySky({
     storm: Boolean(stormHazard),
-    dryLightning: stormHazard?.level === 1,
+    dryLightning: stormHazard?.level === PRECIP_DRY_LIGHTNING,
     showery: hour.hazards.some(item => item.id === 'showers') || (cloudSupport & CLOUD_SUPPORT_MASK) !== 0,
     rainMmHr,
     tempC,

@@ -1,5 +1,5 @@
 import type { ClimbUnit, UnitSystem, WindSpeedUnit } from '../client-view.ts';
-import { MAX_DWELL_SECONDS, MAX_LEGS, MAX_LEG_SPEED_KMH, MAX_SPEED_KMH, MIN_LEG_SPEED_KMH, MIN_SPEED_KMH } from '@av/contracts/route-limits';
+import { SPEED_PRECISION, MAX_DWELL_SECONDS, MAX_LEGS, MAX_LEG_SPEED_KMH, MAX_SPEED_KMH, MIN_LEG_SPEED_KMH, MIN_SPEED_KMH } from '@av/contracts/route-limits';
 import type { SpeedMode } from './model.ts';
 
 /** A URL parameter as a finite number, or null. */
@@ -64,7 +64,7 @@ export function routeParams(params: URLSearchParams) {
   const groundRoute = Boolean(route && routeSpeed !== null && routeModeParam === 'ground');
   const rawLegs = groundRoute ? (params.get('routeLegs') ?? '').split(',').filter(Boolean).map(finiteParam) : [];
   const routeLegSpeeds = rawLegs.length >= 1 && rawLegs.length <= MAX_LEGS && rawLegs.every((v): v is number => v !== null && v >= MIN_LEG_SPEED_KMH && v <= MAX_LEG_SPEED_KMH)
-    ? rawLegs.map(v => Math.round(v * 100) / 100) : null;
+    ? rawLegs.map(v => Math.round(v * SPEED_PRECISION) / SPEED_PRECISION) : null;
   const rawDwell = groundRoute ? finiteParam(params.get('routeDwell')) : null;
   const routeLaunchDwellS = rawDwell !== null && rawDwell > 0 && rawDwell <= MAX_DWELL_SECONDS ? Math.round(rawDwell) : null;
   return {
@@ -100,7 +100,7 @@ export function appendRouteParams(params: URLSearchParams, state: {
       set('routeSpeed', state.routeSpeed);
       if (state.routeSpeedMode === 'ground') {
         set('routeMode', 'ground');
-        set('routeLegs', state.routeLegSpeeds?.length ? state.routeLegSpeeds.map(v => Math.round(v * 100) / 100).join() : null);
+        set('routeLegs', state.routeLegSpeeds?.length ? state.routeLegSpeeds.map(v => Math.round(v * SPEED_PRECISION) / SPEED_PRECISION).join() : null);
         set('routeDwell', (state.routeLaunchDwellS ?? 0) > 0 && Math.round(state.routeLaunchDwellS!));
       }
     }

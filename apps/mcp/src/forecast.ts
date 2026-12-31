@@ -9,11 +9,11 @@ import { launchTileAt } from '@av/contracts/launch-file';
 import { SITE_TILES } from '@av/client/site-version';
 import { PRODUCTS } from '@av/contracts/models';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
-import { AFTERNOON, askedDates, FULL_DAYS, keptList, MORNING, pastDays, pastDaysFit, pastFits, pastLists, pastModel, reachOf, runMonths } from './history.ts';
+import { askedDates, FULL_DAYS, keptList, MORNING, pastDays, pastDaysFit, pastFits, pastLists, pastModel, reachOf, runMonths } from './history.ts';
 import { applied, cause, daylightHourOpen, daylightOver, daysRanked, dayWindows, hourOf, judgeHour, localTime, reading, round, lowVisibility, MELLOW, NOT_ASSESSED, rulesOf, WINDOWS, withReason, type Goal, type Hour, type Rules } from './hours.ts';
 import { launchByDeadline, directions, distanceKm, LAUNCH_TILE_READS, launchAt, nearbyLaunches, launchName, nearRow, SAME_PLACE_KM, siteAt, type LaunchAt, type NearLaunch } from './launches.ts';
 import { overnightRain } from './rain.ts';
-import { AskError, appLink, autoPicker, basis, covers, pinnedBuild, today, weekday, type Api, type Options, type Place } from './runs.ts';
+import { AFTERNOON, AskError, appLink, autoPicker, basis, covers, pinnedBuild, today, weekday, type Api, type Options, type Place } from './runs.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
 import { UpstreamLimitError, type KeptBuild, type LaunchClient } from './upstream.ts';
 
@@ -195,7 +195,7 @@ export async function pointForecast(api: Api | PointApi, request: PointRequest, 
     const mapIds = new Set(renderedFrames(build.manifest).map(frame => frame.id));
     const classified = classifyForecastDays(frames, index => mapIds.has(frames[index]!.id), timeZone).find(day => day.day === date);
     const base = { ...head, run: build.manifest.buildId, ...past ? {
-      basis: 'forecast_not_observed' as const, lead_hours: Math.round((localMs(date, 13 * 60, timeZone) - Date.parse(build.manifest.cycle)) / HOUR_MS),
+      basis: 'forecast_not_observed' as const, lead_hours: Math.round((localMs(date, AFTERNOON, timeZone) - Date.parse(build.manifest.cycle)) / HOUR_MS),
       ...row && 'hourlyFrom' in row && row.hourlyFrom !== undefined ? { partial_day: true, hourly_from: localTime(row.hourlyFrom, timeZone) } : {}
     } : {} };
     if (!classified) return { ...base, kind: 'out_of_horizon' as const };
@@ -230,7 +230,7 @@ export async function pointForecast(api: Api | PointApi, request: PointRequest, 
     const remaining = ahead.length === indices.length ? undefined : !rated ? 'none' as const
       : dayStars(ahead.map(index => ({ validMs: Date.parse(frames[index]!.validTime), stars: pointHourStars(frames[index]!, build) })), timeZone);
     const whole = (stars: typeof figure) => classified.kind === 'outlook' && typeof stars === 'number' ? wholeStars(stars) : stars;
-    const linkHour = frames[listed.find(index => (zoneClock(Date.parse(frames[index]!.validTime), timeZone)?.minute ?? 0) >= 13 * 60) ?? listed[0] ?? indices[0]!]!;
+    const linkHour = frames[listed.find(index => (zoneClock(Date.parse(frames[index]!.validTime), timeZone)?.minute ?? 0) >= AFTERNOON) ?? listed[0] ?? indices[0]!]!;
     return {
       ...base,
       kind: classified.kind,

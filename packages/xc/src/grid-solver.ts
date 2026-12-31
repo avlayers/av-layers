@@ -1,5 +1,6 @@
 /** Barrier-safe Float32 space-time reach solver (`solveXcOpenGrid`) over `ddaGridSegment` and `getLatticeMetricBasis`. */
-import { KPH_PER_MPS } from '@av/contracts/units';
+import { MAX_DIAGNOSTIC_WIND_KMH } from '@av/contracts/route-limits';
+import { WIND_ROUNDING_EPSILON, KPH_PER_MPS } from '@av/contracts/units';
 import { solarDayIndex } from '@av/contracts/xc-day';
 import { ddaGridSegment, lonNear } from '@av/contracts/geometry';
 import {
@@ -7,7 +8,7 @@ import {
   XC_HAZ_GUST, XC_HAZ_LOW_CLOUD, XC_HAZ_RAIN, XC_HAZ_STORM, XC_HAZ_WIND_ALOFT, XC_SEVERE_STORM,
   type GridMetricBasis, type XcLattice
 } from './lattice.ts';
-import { MIN_CRUISE_CLIMB_MPS, MIN_THERMAL_MPS, SEVERE_WIND_KMH, SHORE_DIAGONALS, WIND_STEP_MPS, waterRangeM } from './flight.ts';
+import { SPAN_EPSILON_M, MIN_CRUISE_CLIMB_MPS, MIN_THERMAL_MPS, SEVERE_WIND_KMH, SHORE_DIAGONALS, WIND_STEP_MPS, waterRangeM } from './flight.ts';
 import { aloftWindCeilingMps, effectiveXcAirspeedMps, maxTerminalGustMps, wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
 
 const RAD = Math.PI / 180;
@@ -149,7 +150,7 @@ function traceAdvectionRay(
     if (hasAir && altM > airCapM[idx]!) altM = airCapM[idx]!;
     if (idx !== orig && (!cov[idx] || haz[cOff + idx] || unav[cOff + idx] || haz[nOff + idx] || unav[nOff + idx] || altM < req)) return false;
     endI = idx;
-    if (seg <= 1e-3) return true;
+    if (seg <= SPAN_EPSILON_M) return true;
     const isL = land[idx] === 1;
     if (isL) wM = 0;
     else if (idx !== orig && (wM += seg) - slopM > waterRangeM(altM, gr)) return false;
@@ -159,8 +160,8 @@ function traceAdvectionRay(
         const tk = Math.min(seg, rem, Math.max(0, (altM - req) / sink));
         altM -= tk * sink; rem -= tk;
         if (idx !== orig && lOk && tk > 1) safeM = sM + tk;
-        const short = tk + 1e-3 < seg;
-        return rem <= 1e-3 && (short || eM < totM - 1e-3) ? endStep(sM + tk) : !short;
+        const short = tk + SPAN_EPSILON_M < seg;
+        return rem <= SPAN_EPSILON_M && (short || eM < totM - SPAN_EPSILON_M) ? endStep(sM + tk) : !short;
       }
     } else {
       if (altM > ceil && sink > 0) altM -= Math.min(seg, rem, (altM - ceil) / sink) * sink;
@@ -172,7 +173,7 @@ function traceAdvectionRay(
       const tk = Math.min(seg, rem);
       rem -= tk;
       if (idx !== orig && lOk && tk > 1) safeM = sM + tk;
-      return tk + 1e-3 < seg ? endStep(sM + tk) : true;
+      return tk + SPAN_EPSILON_M < seg ? endStep(sM + tk) : true;
     }
     if (idx !== orig && lOk) safeM = eM;
     return true;
@@ -328,7 +329,7 @@ export interface HardHazardClassification {
 
 const ceilKmh = (mps: number): number | undefined => {
   if (!Number.isFinite(mps) || mps <= 0) return undefined;
-  const v = Math.min(500, Math.ceil(mps * KPH_PER_MPS - 1e-6));
+  const v = Math.min(MAX_DIAGNOSTIC_WIND_KMH, Math.ceil(mps * KPH_PER_MPS - WIND_ROUNDING_EPSILON));
   return v > 0 ? v : undefined;
 };
 

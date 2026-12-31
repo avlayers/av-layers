@@ -1,3 +1,4 @@
+import { OCTANT_DEG, OCTANTS } from '@av/contracts/weather';
 import { HOUR_MS } from '@av/contracts/time';
 import { checkedHour, nativeCloud, pointCardValues, surfaceVisibilityM, SURFACE_VISIBILITY_BANDS_M, wholeStars, zoneClock, type PinnedBuild, type PointFrame, type siteDay } from '@av/client';
 import { ALL_GOOD, assessLaunchFit, CALM_MPS, FIT_CROSS, FIT_OFF, FIT_ON, GUST_CROSS_KMH, sectorLevel } from '@av/client/launch-fit';
@@ -179,7 +180,7 @@ export function judgeHour({ frame, aloft: given }: { readonly frame: PointFrame;
   // An outlook hour has neither launch gust nor top of lift: its fit is direction and mean wind alone, and `checked` stays unknown.
   const { fit, reason } = assessLaunchFit(site, ground, aloft, mapped ? card.launchGustKmh : 0);
   // The check calls an estimated facing cross whatever the wind: only a wind off the good sectors comes from the side.
-  const fromSide = fit === FIT_CROSS && sectorLevel(site.wind!, Math.round(ground!.fromDeg / 45) % 8) !== 2;
+  const fromSide = fit === FIT_CROSS && sectorLevel(site.wind!, Math.round(ground!.fromDeg / OCTANT_DEG) % OCTANTS) !== 2;
   const gusty = mapped && (card.launchGustKmh ?? 0) >= GUST_CROSS_KMH;
   // Calm air still needs the wind aloft read.
   const suits = fromSide ? 'cross' as const : fit === FIT_ON || fit === FIT_CROSS ? reason

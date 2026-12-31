@@ -73,7 +73,9 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
     throw error;
   }
   const mismatch = () => new InvalidApiResponseError('Route estimate differs from request');
-  const same = (p: Place) => Math.abs(p.lat - lat) < 0.00006 && Math.abs(normalizeLon(p.lon - lon)) < 0.00006;
+  // #1738 accepts small coordinate differences in the returned route origin.
+  const ORIGIN_TOLERANCE_DEG = 0.00006;
+  const same = (p: Place) => Math.abs(p.lat - lat) < ORIGIN_TOLERANCE_DEG && Math.abs(normalizeLon(p.lon - lon)) < ORIGIN_TOLERANCE_DEG;
   const { routes, summary } = estimate;
   const routeControlled = estimate.controlled === 'include';
   if (!same(estimate.origin) || estimate.localSolarDate !== solar_date || (polar && polar !== estimate.polar)

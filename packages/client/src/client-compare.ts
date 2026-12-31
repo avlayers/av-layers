@@ -1,3 +1,4 @@
+import { PRECIP_LIGHTNING } from '@av/contracts/weather';
 import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import type { LayerId } from '@av/contracts/layers';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
@@ -264,7 +265,7 @@ const isHourHazard = (a: HourAssessment | null | undefined): boolean =>
 function hazardSeverity(a: HourAssessment): number {
   let rank = a.status === 'hazard' ? 2 : 0;
   for (const h of a.hazards) {
-    const r = h.id === 'storm' ? (h.level === 3 ? 7 : 6)
+    const r = h.id === 'storm' ? (h.level === PRECIP_LIGHTNING ? 7 : 6)
       : h.id === 'storm-nearby' ? 5
       : h.id === 'gusts' || h.id === 'wind-low' || h.id === 'wind-aloft' ? 4
       : h.id === 'showers' || h.id === 'rain' ? 3

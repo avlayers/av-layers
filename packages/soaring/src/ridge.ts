@@ -1,13 +1,9 @@
 /** Shared terrain and wind rules for both ridge maps. Method and validation in docs/research/ridge-lift.md. */
+import { RIDGE_WIND_AGL_M, SURFACE_WIND_AGL_M, UPPER_WIND_AGL_M } from './thresholds.js';
 import { KPH_PER_MPS } from './velocity.js';
 
-/** Straight-flight sink. */
-export const SINK_MPS = 1;
-/** Reference height AGL for Ridge upslope wind and speed limits. */
-export const RIDGE_WIND_AGL_M = 50;
-export const UPPER_WIND_AGL_M = 100;
+export { RIDGE_WIND_AGL_M, SINK_MPS } from './thresholds.js';
 /** Logarithmic interpolation from the surface wind to the upper wind. */
-const SURFACE_WIND_AGL_M = 10;
 export const RIDGE_WIND_SHARE = Math.log(RIDGE_WIND_AGL_M / SURFACE_WIND_AGL_M) / Math.log(UPPER_WIND_AGL_M / SURFACE_WIND_AGL_M);
 /** V1 hatches wind at 50 m and gusts at 10 m from 36 and 44 km/h respectively (ridge-lift.md). */
 export const TOO_STRONG_MPS = 10, TOO_STRONG_GUST_MPS = 44 / KPH_PER_MPS;

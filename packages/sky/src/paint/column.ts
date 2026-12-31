@@ -2,7 +2,7 @@
  * The sounding: temperature and dew point by height at one hour. The temperature scale is skewed along the dry adiabat, so a thermal rises
  * straight up until its line crosses that of the temperature.
  */
-import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
+import { DRY_LAPSE_K_PER_KM } from '@av/thermodynamics/constants';
 import { liftStep } from '@av/tokens';
 import { climbAt } from '../climb.ts';
 import { valleyOf, type Place } from '../hour.ts';
@@ -32,7 +32,7 @@ export interface Column {
 }
 
 /** Cooling of rising dry air, °C per km. */
-const DRY = THERMODYNAMIC_CONSTANTS.dryLapseRateKperM * 1000;
+const DRY = DRY_LAPSE_K_PER_KM;
 const SOUNDING = { minStepM: 20, intervals: 90, minSamples: 3, marginC: 1.5, gapSteps: 1.5 } as const;
 interface Sample {
   readonly z: number;

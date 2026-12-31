@@ -1,24 +1,16 @@
 /** Lenschow updraft profile and usable depth above ground for a chosen sink rate. */
-import { DEFAULT_SOARING_PARAMETERS } from './parameters.js';
+import { FEET_PER_MINUTE_TO_MPS } from './scales.js';
+export { METRES_PER_FOOT, FEET_PER_MINUTE_TO_MPS, KPH_PER_MPS, KNOTS_PER_MPS } from './scales.js';
 
-const {
-  lenschowScale: LENSCHOW_SCALE,
-  lenschowShape: LENSCHOW_SHAPE,
-  maximumBisectionIterations: MAX_ROOT_ITERATIONS
-} = DEFAULT_SOARING_PARAMETERS;
-
-export const METRES_PER_FOOT = 0.3048;
-export const FEET_PER_MINUTE_TO_MPS = METRES_PER_FOOT / 60;
-export const KPH_PER_MPS = 3.6;
-export const KNOTS_PER_MPS = 3600 / 1852;
+export const LENSCHOW_SCALE = 4, LENSCHOW_SHAPE = 0.8, MAX_ROOT_ITERATIONS = 60;
 
 /** Classic wxtofly / RASP minimum sink rate in meters per second (225 ft/min, ~1.143 m/s). */
 export const WXTOFLY_SINK_MPS = 225 * FEET_PER_MINUTE_TO_MPS;
 
 /** Default operational paraglider sink-rate threshold in meters per second (1.2 m/s). */
-export const SINK_RATE_MPS = DEFAULT_SOARING_PARAMETERS.sinkRateMps;
+export const SINK_RATE_MPS = 1.2;
 
-export const LENSCHOW_PEAK_ZETA = DEFAULT_SOARING_PARAMETERS.lenschowPeakZeta;
+export const LENSCHOW_PEAK_ZETA = 1 / (4 * LENSCHOW_SHAPE);
 
 export const LENSCHOW_F_MAX =
   LENSCHOW_SCALE * /* @__PURE__ */ Math.cbrt(LENSCHOW_PEAK_ZETA) * (1 - LENSCHOW_SHAPE * LENSCHOW_PEAK_ZETA);

@@ -1,5 +1,4 @@
 import { HOUR_MS } from '@av/contracts/time';
-import { KPH_PER_MPS } from '@av/contracts/units';
 import {
   baseUnitSystem,
   frameStepMs,
@@ -15,12 +14,13 @@ import {
 } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import {
+  KPH_PER_MPS,
   classifyParagliderWind,
   displayedGustSpeed,
   displayedWindSpeed,
   windSpeedUnitLabel
 } from '@av/contracts/units';
-import { STAR_RATING_PARAMETERS } from '@av/soaring';
+import { EXTREME_ALOFT_KMH } from '@av/soaring/parameters';
 import { ALOFT_M, GUST_CROSS_KMH, GUST_OFF_KMH, leeSide, STRONG_MPS, tailWind } from '../sites/launch-fit';
 import { localTimeFromMs } from '../timeline/day-scale';
 import {
@@ -395,7 +395,7 @@ export function buildPointWindRibbonSeries(
       skyLee = reference === 'agl' && windHeight === ALOFT_M && skyMps !== null && skyDeg !== null && leeSide(siteObj, { mps: skyMps, fromDeg: skyDeg });
     }
 
-    const skyHazard = skyLee || (skyMps !== null && skyMps * KPH_PER_MPS >= STAR_RATING_PARAMETERS.extremeAloftKmh);
+    const skyHazard = skyLee || (skyMps !== null && skyMps * KPH_PER_MPS >= EXTREME_ALOFT_KMH);
     const sky = pointSky(loaded, values.stars, build);
     return {
       id: item.frame.id, validMs: item.validMs, stepMs, weight, hourLabel, showHourLabel, night, selected: false, sky, weather: SKY_LABELS[sky],

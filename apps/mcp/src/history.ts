@@ -3,7 +3,7 @@ import { localMs, nextDay } from '@av/client';
 import { HISTORY_FIRST_MONTH } from '@av/contracts/history';
 import { PRODUCTS } from '@av/contracts/models';
 import type { ModelId } from '@av/contracts/publication';
-import { AskError, covers, type Place } from './runs.ts';
+import { AFTERNOON, AskError, covers, type Place } from './runs.ts';
 import { MAX_UPSTREAM_REQUESTS, type KeptBuild, type KeptRuns, type LaunchClient } from './upstream.ts';
 
 /** Manifests tried for one day before it is left unread, so that a day of many short runs cannot take the call's requests from the others. */
@@ -50,8 +50,6 @@ const SEC_MS = 1_000;
 /** The flying day a run must cover hourly to speak for it whole: 08:00 to 20:00 local, the run in hand that morning. */
 export const MORNING = 8 * 60;
 const EVENING = 20 * 60;
-/** A run made during the day speaks for it only when hourly by 13:00 local: one with no afternoon cannot stand for the day, as for a coming day. */
-export const AFTERNOON = 13 * 60;
 /** The first whole hour a run made at `ms` can be hourly from. */
 const firstHour = (ms: number): number => Math.ceil(ms / HOUR_MS) * HOUR_MS;
 

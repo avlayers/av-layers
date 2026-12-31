@@ -1,4 +1,5 @@
 /** Ridge lift from the shared slope and shelter rules, with v2 speed limits. Method and validation: docs/research/ridge-lift.md. */
+import { UPPER_WIND_AGL_M } from '@av/soaring/parameters';
 import { STABLE_MASK, STABLE_NONE, STABLE_SHIFT, STABLE_STRONG, STABLE_UNKNOWN } from '@av/contracts/wind-data';
 import { daylightInBox, isDark, latLon, metresPerUnit, type Box } from '@av/pilot';
 import { clamp } from '@av/sky/math';
@@ -12,8 +13,7 @@ import {
   RIDGE_V2_LIMITS_MPS,
   RIDGE_WIND_SHARE,
   RIX_K,
-  STABLE_MAX_MPS,
-  UPPER_WIND_AGL_M
+  STABLE_MAX_MPS
 } from '@av/soaring/ridge';
 import { RIDGE, type Choice, type Field } from '../../../feed.ts';
 import { blank, lackOf, missing, ready, unserved, worstLack, type Blank, type Reading } from '../../../reading.ts';

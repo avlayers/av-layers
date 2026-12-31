@@ -28,6 +28,8 @@ import { hourX } from './windgram-time-axis.ts';
 /** Minimum resolved statically stable upward vertical velocity (m/s, ~120 / ~295 ft/min) contoured as model ascent aloft. */
 export const WAVE_ASCENT_MIN_MPS = WEATHER_DISPLAY.waveAscentMps;
 const WAVE_ASCENT_STRONG_MPS = 1.5;
+/** V1 hides model wave lift in precipitation, both on the chart and when choosing its extent. */
+export const WAVE_RAIN_MM_H = 0.08;
 /** Minimum resolved statically stable downward vertical velocity magnitude (m/s) contoured as subsidence above the convective BL. */
 export const SUBSIDENCE_MIN_MPS = WEATHER_DISPLAY.subsidenceMps;
 const SUBSIDENCE_STRONG_MPS = 0.7;
@@ -257,7 +259,7 @@ export function buildInversionAndCloudDeckPaths(args: {
       continue;
     }
     const precip = finiteScalar(src.surface.precipitationMmHr);
-    if (precip !== null && precip >= 0.08) {
+    if (precip !== null && precip >= WAVE_RAIN_MM_H) {
       wProfilesByHour.push(null);
       subProfilesByHour.push(null);
       continue;

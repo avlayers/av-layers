@@ -1,5 +1,6 @@
 /** WebGL2 (`#version 300 es`) shaders for the lazy 3D launch, glide, and route view. */
 
+import { CLIMB_THRESHOLDS } from '@av/contracts/units';
 import { GLIDE_CLEARANCE_M } from '@av/soaring/glide';
 
 const HORIZON_SKY_GLSL = `
@@ -70,11 +71,11 @@ ${HORIZON_SKY_GLSL}
 
 vec3 windgramClimbVec(float netClimb) {
   float net = max(0.05, netClimb);
-  if (net < 0.75) return vec3(0.231, 0.510, 0.769);
-  if (net < 1.50) return vec3(0.243, 0.769, 0.514);
-  if (net < 2.50) return vec3(0.949, 0.757, 0.180);
-  if (net < 3.50) return vec3(0.961, 0.510, 0.125);
-  if (net < 4.50) return vec3(0.898, 0.282, 0.302);
+  if (net < ${CLIMB_THRESHOLDS.light.toFixed(2)}) return vec3(0.231, 0.510, 0.769);
+  if (net < ${CLIMB_THRESHOLDS.moderate.toFixed(2)}) return vec3(0.243, 0.769, 0.514);
+  if (net < ${CLIMB_THRESHOLDS.good.toFixed(2)}) return vec3(0.949, 0.757, 0.180);
+  if (net < ${CLIMB_THRESHOLDS.strong.toFixed(2)}) return vec3(0.961, 0.510, 0.125);
+  if (net < ${CLIMB_THRESHOLDS.booming.toFixed(2)}) return vec3(0.898, 0.282, 0.302);
   return vec3(0.725, 0.110, 0.361);
 }
 

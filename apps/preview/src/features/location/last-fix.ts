@@ -1,5 +1,5 @@
-import { MINUTE_MS } from '@av/contracts/time';
-import { EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
+import { DAY_MS, MINUTE_MS } from '@av/contracts/time';
+import { EQUATOR_M_PER_DEGREE } from '@av/contracts/longitude';
 import { FIX_KEY } from '@av/versions';
 import type { StorageLike } from '../navigation/stored-view';
 
@@ -14,7 +14,7 @@ export interface Fix {
 }
 
 /** A stored fix expires after 24 h so stale coordinates do not seed Nearby or warm jumps indefinitely. */
-export const MAX_FIX_AGE_MS = 24 * 60 * 60 * 1000;
+export const MAX_FIX_AGE_MS = DAY_MS;
 /** A fix this tight lands on screen at the jump zoom; a wider one is a desktop IP fix. */
 const ON_SCREEN_M = 10_000;
 /** A fix stamped later than this ahead of the clock is a bad device clock. */

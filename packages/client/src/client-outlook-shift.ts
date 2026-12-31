@@ -1,4 +1,4 @@
-import { HOUR_MS } from '@av/contracts/time';
+import { DAY_MS, MINUTE_MS } from '@av/contracts/time';
 import type { ManifestV5, ModelId, ModelPointer } from '@av/contracts/publication';
 import { classifyForecastDays, dayStars, daytime, wholeStars, type DayStars } from './client-outlook.ts';
 import type { PinnedBuild } from './client-types.ts';
@@ -14,7 +14,7 @@ export interface OutlookShift { readonly now: ShiftStars; readonly was: ShiftSta
 interface RunStars { readonly build: PinnedBuild; readonly stars: ReadonlyMap<string, PointHourStars> }
 type WithdrawalCheck = { isWithdrawn?(model: ModelId, buildId: string): boolean };
 
-const EXPIRY_MARGIN_MS = 600_000, MAX_GAP_MS = 24 * HOUR_MS;
+const EXPIRY_MARGIN_MS = 10 * MINUTE_MS, MAX_GAP_MS = DAY_MS;
 
 /** Whether retained build `id` listed on `build` is eligible for automatic use: not withdrawn by the client or displaced by `build`'s own rollback. */
 export function eligibleRun(build: PinnedBuild, id: string, api?: WithdrawalCheck): boolean {
@@ -24,7 +24,7 @@ export function eligibleRun(build: PinnedBuild, id: string, api?: WithdrawalChec
 
 type Retained = ModelPointer['retained'][number];
 
-function readable(build: PinnedBuild, row: Retained, nowMs: number, api?: WithdrawalCheck) {
+export function readableRun(build: PinnedBuild, row: Retained, nowMs: number, api?: WithdrawalCheck) {
   return Date.parse(row.expiresAt) - EXPIRY_MARGIN_MS > nowMs && eligibleRun(build, row.buildId, api);
 }
 
@@ -35,7 +35,7 @@ function newestFirst(a: Retained, b: Retained): number {
 
 /** Readable retained runs including the current cycle, in the same order as previousRun. */
 export function readableRuns(build: PinnedBuild, nowMs: number, api?: WithdrawalCheck) {
-  return (build.retained ?? []).filter(row => readable(build, row, nowMs, api)).sort(newestFirst);
+  return (build.retained ?? []).filter(row => readableRun(build, row, nowMs, api)).sort(newestFirst);
 }
 
 /**
@@ -50,7 +50,7 @@ export function previousRun(build: PinnedBuild, nowMs: number, { before = build.
   let best: Retained | null = null;
   for (const entry of build.retained ?? []) {
     const gap = cycle - Date.parse(entry.cycle);
-    if (gap < minGapMs || gap > maxGapMs || !readable(build, entry, nowMs, api)) continue;
+    if (gap < minGapMs || gap > maxGapMs || !readableRun(build, entry, nowMs, api)) continue;
     if (!best || newestFirst(entry, best) < 0) best = entry;
   }
   return best;

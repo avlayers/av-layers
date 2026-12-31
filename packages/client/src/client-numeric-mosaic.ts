@@ -1,13 +1,13 @@
 import { EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
-import { frameChunkPath, framePath } from '@av/contracts/paths';
+import { frameChunkPath, framePath, runRoot } from '@av/contracts/paths';
 import type { GeographicBounds, Grid } from '@av/contracts/geometry';
 import type { TileMask, FrameLayout } from '@av/contracts/wind-data';
 import type { PinnedBuild } from './client-types.ts';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { RequestPriority } from './client-request-scheduler.ts';
-import { tileCellsForBounds } from './client-wind-sampling.ts';
+import { tileCellsForBounds } from './client-wind-tiles.ts';
 import { WindCapacityError, type WindDataCache } from './client-wind-cache.ts';
-import { WindFormatError, loadWindFrame, runRoot } from './client-wind-descriptor.ts';
+import { WindFormatError, loadWindFrame } from './client-wind-descriptor.ts';
 import { WindTransport, type WindChunkTask, type WindTransportOptions } from './client-wind-transport.ts';
 
 /** One view of map-data to load as a mosaic. */

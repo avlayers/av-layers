@@ -126,7 +126,7 @@ export function isForcingCycle(forcing: unknown, cycle: string): forcing is stri
 }
 export const clientLatestSchema = z.object({ pointer: modelPointerSchema, manifest: z.optional(z.unknown()), templates: z.optional(z.record(z.string(), z.string())), freshness: freshnessSchema });
 /** @internal */
-export const latestV5Schema = z.extend(clientLatestSchema, { manifest: z.optional(manifestV5Schema) });
+export const latestV5Schema = /* @__PURE__ */ (() => z.extend(clientLatestSchema, { manifest: z.optional(manifestV5Schema) }))();
 
 const sampleValueV5Schema = z.strictObject({ value: z.nullable(z.number()), status: sampleStatusSchema,
   support: z.number().check(z.int()), interpolated: z.boolean(), surfaceId: modelIdSchema });
@@ -181,8 +181,10 @@ const catalogModelBase = {
   /** Point-only frames past the map's (the GFS outlook); absent while the map holds every frame. */
   outlookFrames: z.optional(z.number().check(z.int(), z.positive()))
 };
-const catalogModelSchema = z.object({ ...catalogModelBase, error: z.optional(z.enum(CATALOG_MODEL_ERRORS)) });
-export const catalogSchema = z.object({ models: z.array(catalogModelSchema).check(z.maxLength(256)), deploymentId: z.optional(z.string().check(z.maxLength(128))) });
+export const catalogSchema = /* @__PURE__ */ (() => {
+  const catalogModelSchema = z.object({ ...catalogModelBase, error: z.optional(z.enum(CATALOG_MODEL_ERRORS)) });
+  return z.object({ models: z.array(catalogModelSchema).check(z.maxLength(256)), deploymentId: z.optional(z.string().check(z.maxLength(128))) });
+})();
 /** Forward-compatible catalog schema for clients: accepts future per-model error codes without rejecting `/v1/catalog`. */
 export const clientCatalogSchema = z.object({
   models: z.array(z.object({ ...catalogModelBase, error: z.optional(z.string()) })).check(z.maxLength(256)),

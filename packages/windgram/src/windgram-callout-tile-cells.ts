@@ -5,7 +5,7 @@ import { baseUnitSystem, formatNumber } from '@av/client';
 import { shearedLift } from '@av/soaring';
 import type { TileReading } from './scene-types.ts';
 import { SUBSIDENCE_MIN_MPS } from './windgram-atmosphere.ts';
-import { CLEAR_SKY_MAX_PERCENT, skyCoverageCode } from './windgram-clouds.ts';
+import { CU_BASE_INSET_M, CLEAR_SKY_MAX_PERCENT, skyCoverageCode } from './windgram-clouds.ts';
 import {
   clamp,
   compass16,
@@ -25,6 +25,8 @@ import { setAttr, setText } from './windgram-svg-dom.ts';
 import { CLIMB_BANDS, classifyParagliderWind, compassPoint, displayedGustSpeed, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
 
 
+const SURFACE_GUST_MAX_AGL_M = 150, WAVE_READOUT_MPS = 0.5, CLOUD_LOOKAHEAD_M = 4000, CLOUD_LOOKBELOW_M = 2500;
+const MIN_TOWER_DEPTH_M = 50, COVER_DISAGREEMENT_POINTS = 25;
 const INVERSION_LAPSE_C_PER_KFT = 0.05;
 /** Half of the smallest displayed tenth of a metre per second. */
 const MIN_SHOWN_CLIMB_MPS = 0.05;
@@ -91,8 +93,8 @@ export function tileConditions(reading: TileReading, useTol: boolean) {
     !useTol &&
     activeLayer !== null &&
     activeLayer.kind !== 'stratiform' &&
-    activeLayer.depthM >= 50 &&
-    reading.heightM > activeLayer.baseM + 20;
+    activeLayer.depthM >= MIN_TOWER_DEPTH_M &&
+    reading.heightM > activeLayer.baseM + CU_BASE_INSET_M;
   const inAnyCloudAtHeight = inSaturatedCloud || inStratiformDeck || inConvectiveTower;
   const inInversion = reading.lapseCPer1000Ft != null && Number.isFinite(reading.lapseCPer1000Ft) && reading.lapseCPer1000Ft > INVERSION_LAPSE_C_PER_KFT;
   const precipMm = reading.precipitationMmHr;
@@ -125,7 +127,7 @@ export function paintWindCell(
   const speedMps = reading.speedKt === null ? null : knotsToMps(reading.speedKt);
   const pgWind = classifyParagliderWind(speedMps);
   const modelAglM = reading.modelTerrainM === null ? NaN : reading.heightM - reading.modelTerrainM;
-  const nearSurface = reading.heightAglM === null ? modelAglM >= 0 && modelAglM <= 150 : reading.heightAglM <= 150;
+  const nearSurface = reading.heightAglM === null ? modelAglM >= 0 && modelAglM <= SURFACE_GUST_MAX_AGL_M : reading.heightAglM <= SURFACE_GUST_MAX_AGL_M;
   const surfaceWindKt = reading.surfaceWindSpeedMps !== null && Number.isFinite(reading.surfaceWindSpeedMps)
     ? mpsToKnots(reading.surfaceWindSpeedMps)
     : null;
@@ -211,7 +213,7 @@ export function paintClimbCell(
     } else {
       climbCaption = '▲ Thermal';
     }
-  } else if (!hasRain && reading.waveVelocityMps != null && reading.waveVelocityMps >= 0.5) {
+  } else if (!hasRain && reading.waveVelocityMps != null && reading.waveVelocityMps >= WAVE_READOUT_MPS) {
     displayClimbMps = reading.waveVelocityMps;
     climbCaption = '△ Model ascent';
     climbSubClass = 'wg-tile-sub is-wave';
@@ -285,7 +287,7 @@ export function paintSkyCell(
   const layers = reading.cloudLayers ?? [];
   const count = reading.cloudSpanCount ?? 0;
   const maxLayerCover = layers.length ? Math.max(...layers.map(l => l.coverPercent)) : null;
-  const suppliedDisagreesWithLayer = cloudPct !== null && maxLayerCover !== null && maxLayerCover - cloudPct >= 25;
+  const suppliedDisagreesWithLayer = cloudPct !== null && maxLayerCover !== null && maxLayerCover - cloudPct >= COVER_DISAGREEMENT_POINTS;
   const effectiveCoverPct = cloudPct !== null && maxLayerCover !== null
     ? (suppliedDisagreesWithLayer ? cloudPct : Math.max(cloudPct, maxLayerCover))
     : (cloudPct ?? maxLayerCover ?? (inSaturatedCloud ? 100 : null));
@@ -362,14 +364,14 @@ export function paintSkyCell(
   } else if (useTol && isAtCuBase(reading)) {
     setText(cloudText, liquidRhVal !== null ? `At Cu base · RH ${liquidRhVal}%` : 'At Cu base');
     setAttr(cloudText, 'class', 'wg-tile-sub is-cloud');
-  } else if (reading.nearestCloudBaseAboveM != null && reading.nearestCloudBaseAboveM - reading.heightM <= 4000) {
+  } else if (reading.nearestCloudBaseAboveM != null && reading.nearestCloudBaseAboveM - reading.heightM <= CLOUD_LOOKAHEAD_M) {
     const clearanceM = reading.nearestCloudBaseAboveM - reading.heightM;
     setText(cloudText, `${outsidePrefix} · Base ${formatClearance(clearanceM, unitSystem, reading.outlook, '+')}`);
     setAttr(cloudText, 'class', 'wg-tile-sub');
   } else if (highOnly) {
     setText(cloudText, 'Clear · High cirrus');
     setAttr(cloudText, 'class', 'wg-tile-sub');
-  } else if (reading.nearestCloudTopBelowM != null && reading.heightM - reading.nearestCloudTopBelowM <= 2500) {
+  } else if (reading.nearestCloudTopBelowM != null && reading.heightM - reading.nearestCloudTopBelowM <= CLOUD_LOOKBELOW_M) {
     const aboveM = reading.heightM - reading.nearestCloudTopBelowM;
     setText(cloudText, `${outsidePrefix} · Top ${formatClearance(aboveM, unitSystem, reading.outlook, '-')}`);
     setAttr(cloudText, 'class', 'wg-tile-sub');

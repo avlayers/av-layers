@@ -6,6 +6,7 @@ export const latestPath = (model: string) => `${modelPath(model)}/latest`;
 export const latestManifestPath = (model: string) => `${latestPath(model)}?expand=manifest`;
 export const runSuffix = (buildId: string) => `/runs/${encodeURIComponent(buildId)}`;
 export const runPath = ({ model, buildId }: Run) => modelPath(model) + runSuffix(buildId);
+export const runRoot = (baseUrl: string, { manifest }: { readonly manifest: Run }) => baseUrl.replace(/\/+$/, '') + runPath(manifest);
 export const historyRunsPath = (model: string) => `/v1/history/${encodeURIComponent(model)}/runs`;
 export const historyRunPath = ({ model, buildId }: Run) => `${historyRunsPath(model)}/${encodeURIComponent(buildId)}`;
 

@@ -1,3 +1,4 @@
+import { SURFACE_WIND_AGL_M, UPPER_WIND_AGL_M } from '@av/soaring/parameters';
 import { KPH_PER_MPS, CLIMB_BANDS, climbBandForNet, KNOTS_PER_MPS, peakNetClimbMps, WIND_SPEED_KNOT_THRESHOLDS } from '@av/contracts/units';
 import { STABLE_NONE, STABLE_SLIGHT, STABLE_SLIGHT_K, STABLE_STRONG, STABLE_STRONG_K, STABLE_UNKNOWN, SURFACE_STABILITY } from '@av/contracts/wind-data';
 import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, usableLiftDepthM } from '@av/soaring';
@@ -226,13 +227,16 @@ const hexToRgb01 = (hex: string): [number, number, number] => [
   parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255
 ];
 
+// Colour the last few metres over the ground red, then amber up to the green ramp.
+const GLIDE_RED_M = 5, GLIDE_GREEN_M = 80, GLIDE_GREEN_RAMP_M = 550;
+
 function glideClearanceRgb(aglM: number): [number, number, number] {
-  if (aglM <= 5) return [0.95, 0.30, 0.32];
-  if (aglM < 80) {
-    const t = (aglM - 5) / 75;
+  if (aglM <= GLIDE_RED_M) return [0.95, 0.30, 0.32];
+  if (aglM < GLIDE_GREEN_M) {
+    const t = (aglM - GLIDE_RED_M) / (GLIDE_GREEN_M - GLIDE_RED_M);
     return [0.97 - t * 0.05, 0.56 + t * 0.24, 0.16 + t * 0.06];
   }
-  const hi = Math.min(1, (aglM - 80) / 550);
+  const hi = Math.min(1, (aglM - GLIDE_GREEN_M) / GLIDE_GREEN_RAMP_M);
   return [0.22 - hi * 0.06, 0.86 + hi * 0.08, 0.62 + hi * 0.28];
 }
 
@@ -441,7 +445,7 @@ export function solveGlideTarget(
       tailDrop = (tailDist * sink) / speedMs;
     } else {
       const midE = (anchor.eastM + toEastM) * 0.5, midN = (anchor.northM + toNorthM) * 0.5, midG = (anchor.gndM + endGround) * 0.5;
-      const [wU, wV] = sampleWind3DForGlide(frame, midE, midN, Math.max(midG + 10, anchor.altM), midG);
+      const [wU, wV] = sampleWind3DForGlide(frame, midE, midN, Math.max(midG + SURFACE_WIND_AGL_M, anchor.altM), midG);
       if (!Number.isFinite(wU) || !Number.isFinite(wV)) return null;
       tailDrop = moveLoss({ east: dE / tailDist, north: dN / tailDist, distanceM: tailDist }, speedMs, sink, { eastMs: wU, northMs: wV });
     }
@@ -725,8 +729,8 @@ export function buildSnowglobeSceneGeometry(params: {
   const fallbackGustSafe = pt.launchGustKmh != null && pt.launchGustKmh < TOO_STRONG_GUST_MPS * KPH_PER_MPS;
   if (layers.ridge && sunElDeg > 0 && ridge.rgba && ridge.side > 4 && f && f.levels.length > 0) {
     const side = ridge.side, rgba = ridge.rgba, sp = f.spatialWind?.windValid ? f.spatialWind : null;
-    const profGroundM = f.profileTerrainM ?? Math.min(t.centerElevM, f.levels[0]!.heightM - 10);
-    const prof10 = sampleProfileLevelWind(f.levels, profGroundM + 10), prof100 = sampleProfileLevelWind(f.levels, profGroundM + 100);
+    const profGroundM = f.profileTerrainM ?? Math.min(t.centerElevM, f.levels[0]!.heightM - SURFACE_WIND_AGL_M);
+    const prof10 = sampleProfileLevelWind(f.levels, profGroundM + SURFACE_WIND_AGL_M), prof100 = sampleProfileLevelWind(f.levels, profGroundM + UPPER_WIND_AGL_M);
     const profShearU50 = prof10 && prof100 ? (prof100[0] - prof10[0]) * WIND_50M_T : null;
     const profShearV50 = prof10 && prof100 ? (prof100[1] - prof10[1]) * WIND_50M_T : null;
     const prof50Direct = sampleProfileLevelWind(f.levels, profGroundM + 50);

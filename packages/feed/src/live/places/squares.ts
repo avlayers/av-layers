@@ -1,4 +1,5 @@
 /** The listed launches, from the files of the site, one per square. */
+import { OCTANTS } from '@av/contracts/weather';
 import { SITE_TILES } from '@av/client/site-version';
 import { hasSiteTile } from '@av/client/site-inventory';
 import { eachRow, isShut, SITE_ZOOM, siteTileKey, validSection, type SiteIndex } from '@av/client/sites';
@@ -20,7 +21,7 @@ export interface Row extends Listed {
 type Section = NonNullable<SiteIndex['pge']>;
 /** Two bits for each of the eight wind directions. */
 const sectorsOf = (wind: number): readonly Fit[] =>
-  Array.from({ length: 8 }, (_, i) => Math.min(2, (wind >> (i * 2)) & 3) as Fit);
+  Array.from({ length: OCTANTS }, (_, i) => Math.min(2, (wind >> (i * 2)) & 3) as Fit);
 function rowsOf(section: Section): Row[] {
   const rows: Row[] = [];
   eachRow(section, (i, lat, lon) => {

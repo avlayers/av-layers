@@ -1,5 +1,5 @@
 import { HOUR_MS as HOUR } from '@av/contracts/time';
-import { WEATHER_DISPLAY } from '@av/contracts/weather';
+import { OCTANT_DEG, OCTANTS, WEATHER_DISPLAY } from '@av/contracts/weather';
 import { localMs, mosaicTexelAt, nextDay, siteDay, type PinnedBuild } from '@av/client';
 import { convergenceLines, extentM, LINE_MIN_CELLS, LINE_MIN_EXTENT_M } from '@av/client/convergence-lines';
 import { resolveSiteTimeZone } from '@av/client/timezone';
@@ -89,7 +89,7 @@ export async function slot<T>(signal: AbortSignal, work: () => Promise<T>, exclu
 }
 
 const RAD = Math.PI / 180;
-const sector = (deg: number) => Math.floor((deg + 22.5) / 45) % 8;
+const sector = (deg: number) => Math.floor((deg + OCTANT_DEG / 2) / OCTANT_DEG) % OCTANTS;
 const floorTo = (km: number, step: number) => Math.floor(km / step) * step;
 /** `count` of `of` to 2 decimals, never rounded to 0 or to 1 when it is neither. */
 const share = (count: number, of: number) => !count ? 0 : count >= of ? 1 : Math.min(0.99, Math.max(0.01, Math.round(count / of * 100) / 100));
@@ -467,7 +467,7 @@ function convergencePart(read: FieldRead | null, field: Missing, circle: Lattice
       });
       return {
         bold: feature.properties.strong, extent_km: Math.round(extentM(points) / 1000),
-        axis: closed ? 'patch' : AXES[Math.floor((bearingDeg({ lat: start[1], lon: start[0] }, { lat: end[1], lon: end[0] }) + 22.5) / 45) % 4]!,
+        axis: closed ? 'patch' : AXES[Math.floor((bearingDeg({ lat: start[1], lon: start[0] }, { lat: end[1], lon: end[0] }) + OCTANT_DEG / 2) / OCTANT_DEG) % AXES.length]!,
         nearest_km: floorTo(near, 2), direction_from_place: near < 1 ? 'here' : COMPASS[sector(bearingDeg(place, { lat: at[1], lon: at[0] }))]!,
         ...closed ? { centre: [round2((box[1] + box[3]) / 2), round2(normalizeLon((box[0] + box[2]) / 2))] } : { ends: [[round2(start[1]), round2(normalizeLon(start[0]))], [round2(end[1]), round2(normalizeLon(end[0]))]] },
         ...edge ? { cut_at_edge: true as const } : {}, near, box

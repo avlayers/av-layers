@@ -1,18 +1,13 @@
 import { KPH_PER_MPS, METRES_PER_FOOT, KNOTS_PER_MPS, LENSCHOW_F_MAX, LENSCHOW_PEAK_ZETA, lenschowNormalizedUpdraft, SINK_RATE_MPS, usableLiftDepthM } from '@av/soaring/velocity';
+import { CLIMB_THRESHOLDS, MM_PER_INCH, MPH_PER_MPS } from './display-scales.js';
 import { CLOUD_SUPPORT_MASK } from './layers.js';
 
 export { KNOTS_PER_MPS, KPH_PER_MPS, METRES_PER_FOOT };
-/** International mile (NIST SP 811, Appendix B.8). */
-export const METRES_PER_MILE = 1609.344;
-export const MPH_PER_MPS = 3600 / METRES_PER_MILE;
-/** Keep the display precision used at rounding boundaries. Wind barbs use KNOTS_PER_MPS. */
-export const DISPLAY_KNOTS_PER_MPS = 1.9438444924;
-export const MM_PER_INCH = 25.4;
-export const FAHRENHEIT_PER_CELSIUS = 1.8, FREEZING_F = 32;
+export * from './display-scales.js';
 
 const CLEARANCE_STEP_M = { imperial: 100 * METRES_PER_FOOT, metric: 50 } as const;
 const STEP_EPSILON = 1e-9;
-const GUST_ROUNDING_EPSILON = 1e-6;
+export const WIND_ROUNDING_EPSILON = 1e-6;
 const BARB_STEP_KT = 5;
 const GUST_MARGIN_KT = { belowYellow: 5, yellowAndAbove: 4 } as const;
 
@@ -84,7 +79,7 @@ export function displayedWindSpeed(speedMps: number, units: DisplayUnits): numbe
 /** A gust rounds up, so it never reads below the gust that judged it. */
 export function displayedGustSpeed(speedMps: number, units: DisplayUnits): number | null {
   const speed = displaySpeed(speedMps, units);
-  return Number.isFinite(speed) && speed >= 0 ? Math.max(0, Math.ceil(speed - GUST_ROUNDING_EPSILON)) : null;
+  return Number.isFinite(speed) && speed >= 0 ? Math.max(0, Math.ceil(speed - WIND_ROUNDING_EPSILON)) : null;
 }
 
 /** WMO/ICAO wind barbs quantize true knots to the nearest 5 kt, with calm below 2.5 kt. */
@@ -140,9 +135,6 @@ export function classifyParagliderWind(speedMps: number | null): ParagliderWindL
   if (kt < WIND_SPEED_KNOT_THRESHOLDS.redMaxKt) return 'danger';
   return 'pennant';
 }
-
-/** Net-climb band boundaries (m/s). Sky has its own lower limit for showing marginal lift. */
-export const CLIMB_THRESHOLDS = { light: 0.75, moderate: 1.5, good: 2.5, strong: 3.5, booming: 4.5 } as const;
 
 /**
  * The Windgram's 6-band net-climb scale (modelled updraft minus `SINK_RATE_MPS` glider sink), in m/s:

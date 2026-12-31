@@ -1,6 +1,6 @@
 import { DAY_MS } from './time.js';
 import { solarPosition } from '@av/solar';
-import { MAX_ROUTE_M } from './route-limits.ts';
+import { MIN_CEILING_M, MAX_CEILING_M, MIN_FLIGHT_LEVEL, MAX_FLIGHT_LEVEL, MAX_DIAGNOSTIC_WIND_KMH, MAX_ROUTE_M } from './route-limits.ts';
 import { FAI_MIN_SHARE } from './fai.ts';
 import { XC_POLARS, XC_ROUTE_MODES, type XcPolarId, type XcRouteMode, type XcShapeMode, type XcWindowMode } from './layers.ts';
 import { solarDayIndex, solarDayWindow } from './xc-day.ts';
@@ -101,10 +101,10 @@ export interface UnflyableDetail {
 const unflyableDetailSchema = obj({
   cause: z.enum(UNFLYABLE_CAUSES),
   scope: opt(z.enum(['start', 'corridor'])),
-  ceilingM: opt(rng(-1000, 30_000)),
+  ceilingM: opt(rng(MIN_CEILING_M, MAX_CEILING_M)),
   ceilingDatum: opt(z.enum(['MSL', 'AGL'])),
-  flightLevel: opt(rng(1, 999)),
-  windKmh: opt(rng(0, 500)),
+  flightLevel: opt(rng(MIN_FLIGHT_LEVEL, MAX_FLIGHT_LEVEL)),
+  windKmh: opt(rng(0, MAX_DIAGNOSTIC_WIND_KMH)),
   validTime: opt(idStr)
 });
 

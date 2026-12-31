@@ -1,4 +1,4 @@
-import { frameLayoutPath, framePath, runPath } from '@av/contracts/paths';
+import { frameLayoutPath, framePath, runRoot } from '@av/contracts/paths';
 import type { Grid } from '@av/contracts/geometry';
 import { WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, parseWindFrame, parseFrameLayout, windLayout, type TileMask, type WindFrame, type FrameLayout } from '@av/contracts/wind-data';
 import type { PreparationBudget } from './client-preparation-budget.ts';
@@ -62,8 +62,6 @@ async function readDescriptor(transport: WindTransport, cache: WindDataCache, ur
     return { entry, layout: entry.layout ??= validate(entry.bytes.subarray(0, used), frame, grids) };
   } catch (error) { transport.release(entry); throw error; }
 }
-
-export const runRoot = (baseUrl: string, { manifest }: PinnedBuild) => baseUrl.replace(/\/+$/, '') + runPath(manifest);
 
 /**
  * Starts reading `frame`'s descriptor into `source.cache` so a later `loadWindFrame` of that frame joins it.

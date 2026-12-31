@@ -1,7 +1,7 @@
 import type { Grid, LambertConformalGrid, RotatedLatLonGrid } from './grid-schema.js';
 import { lonNear } from './longitude.ts';
 export type { Grid, LambertConformalGrid, RegularLatLonGrid, RotatedLatLonGrid } from './grid-schema.js';
-export { lonNear };
+export { lonNear, MERCATOR_WORLD_M, EQUATOR_M_PER_DEGREE } from './longitude.ts';
 
 export const MAX_GRID_DIMENSION = 0x7fffffff;
 export const LAMBERT_GRID_FIELDS = ['kind', 'width', 'height', 'earthRadiusM', 'centralMeridianDeg', 'latitudeOfOriginDeg',
@@ -37,10 +37,6 @@ export const EARTH_RADIUS_M = 6_371_008.8;
 export const METRES_PER_DEGREE = EARTH_RADIUS_M * RAD;
 /** Airspace tile and intersection approximations use whole metres per degree (#369). */
 export const AIRSPACE_M_PER_DEGREE = Math.round(METRES_PER_DEGREE);
-/** Web Mercator world width at the equator, rounded to the millimetre. */
-export const MERCATOR_WORLD_M = 40_075_016.686;
-/** Approximate equatorial arc used to choose grid strides and compare nearby fixes. */
-export const EQUATOR_M_PER_DEGREE = 111_320;
 
 /** Great-circle distance in metres. */
 export function distanceM(a: GeographicPoint, b: GeographicPoint): number {

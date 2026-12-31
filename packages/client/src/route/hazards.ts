@@ -7,7 +7,8 @@ import {
 } from '@av/contracts/geometry';
 import { PROJECTED_STEP_M } from '@av/contracts/route-limits';
 import { routePackSurface } from '@av/contracts/route-pack';
-import { STAR_RATING_PARAMETERS, type StarFactor } from '@av/soaring';
+import type { StarFactor } from '@av/soaring';
+import { RAIN_HAZARD_MM_H } from '@av/soaring/parameters';
 import { cumulativeM, flightMs, frameIntervals, nearestFrame, pointAlong, SPAN_EPS_M, TIME_EPS_MS, type FrameInterval, type RouteFrame, type RouteSample, type SpeedSpan, type Turnpoint } from './model.ts';
 
 /** Per-departure unique `(nativeCell, frame)` cap: covers `MAX_ROUTE_M` (500 km) diagonally on a 1 km grid plus frame transitions. */
@@ -454,7 +455,7 @@ export function collectHazardSpans(
     }
     const hazard = supportedHazard(value, traversal, support);
     if (hazard) push(span.startM, span.endM, hazard, span.sampleIndex);
-    else if (support === 'trailing' && traversal.precipTrailing && value.precipMmHr !== null && value.precipMmHr >= STAR_RATING_PARAMETERS.rainHazardMmPerHour) {
+    else if (support === 'trailing' && traversal.precipTrailing && value.precipMmHr !== null && value.precipMmHr >= RAIN_HAZARD_MM_H) {
       push(span.startM, span.endM, 'rain', span.sampleIndex);
       emit?.('hazards', 'rain', traversal.samples[span.sampleIndex]?.frame ?? null, span.startM, span.endM);
     }

@@ -1,5 +1,6 @@
 // Physical column sampling and interval lapse-rate reconstruction.
 
+import { SURFACE_WIND_AGL_M } from '@av/soaring/parameters';
 import { WEATHER_DISPLAY } from '@av/contracts/weather';
 import {
   lapseRateCPer1000Ft,
@@ -13,6 +14,8 @@ import {
 } from '@av/thermodynamics';
 import { finiteScalar } from './windgram-format.ts';
 
+export const SAMPLE_MATCH_EPSILON = 0.00001;
+const HEIGHT_RESOLUTION_M = 0.01;
 export type Point = { x: number; y: number };
 export const CLOUD_RH_THRESHOLD_PERCENT = WEATHER_DISPLAY.saturatedRhPercent;
 
@@ -28,10 +31,10 @@ export function sampleField<Axis extends string>(nodes: readonly (Record<Axis, n
   if (!nodes.length || position < nodes[0][axis] || position > nodes[nodes.length - 1][axis]) return null;
   for (let i = 0; i < nodes.length; i++) {
     const a = nodes[i];
-    if (Math.abs(a[axis] - position) < 0.00001) {
+    if (Math.abs(a[axis] - position) < SAMPLE_MATCH_EPSILON) {
       if (Number.isFinite(a.value)) return a.value;
       const next = nodes[i + 1];
-      if (next && Math.abs(next[axis] - position) < 0.00001 && Number.isFinite(next.value)) return next.value;
+      if (next && Math.abs(next[axis] - position) < SAMPLE_MATCH_EPSILON && Number.isFinite(next.value)) return next.value;
       return null;
     }
     const b = nodes[i + 1];
@@ -145,7 +148,7 @@ export function hourSampling(hour: ProfileHour): HourSampling {
   const surface = hour.surface;
   // ICON's lowest native level sits at the 10 m wind's height: the 10 m wind is read there, or the level when it has none
   // (the map's wind keeps the level; the two differ by about 0.1 m/s at most).
-  const wind10 = floorM === null ? null : { altitudeM: floorM + 10, ...wind(surface.windU, surface.windV) };
+  const wind10 = floorM === null ? null : { altitudeM: floorM + SURFACE_WIND_AGL_M, ...wind(surface.windU, surface.windV) };
   const nativeWinds = levels.map((l) => ({ altitudeM: finiteScalar(l.heightM)!, ...wind(l.uWindMps, l.vWindMps) }));
   const at10 = (node: { altitudeM: number }) => node.altitudeM === wind10?.altitudeM;
   const known10 = wind10 !== null && Number.isFinite(wind10.uMps);
@@ -170,7 +173,7 @@ export function hourSampling(hour: ProfileHour): HourSampling {
       Number.isFinite(a.value) && Number.isFinite(b.value)
         ? lapseRateCPer1000Ft({ heightM: a.altitudeM, temperatureC: a.value }, { heightM: b.altitudeM, temperatureC: b.value }) ?? NaN
         : NaN;
-    const upperAlt = i < lastIdx && b.altitudeM - a.altitudeM > 0.02 ? b.altitudeM - 0.01 : b.altitudeM;
+    const upperAlt = i < lastIdx && b.altitudeM - a.altitudeM > 2 * HEIGHT_RESOLUTION_M ? b.altitudeM - HEIGHT_RESOLUTION_M : b.altitudeM;
     return [{ altitudeM: a.altitudeM, value }, { altitudeM: upperAlt, value }];
   });
   const sampled: HourSampling = {
@@ -241,7 +244,7 @@ export function crossings(nodes: readonly FieldNode[], target: number): number[]
     if (!Number.isFinite(a.value) || !Number.isFinite(b.value) || a.value === b.value) continue;
     if (target < Math.min(a.value, b.value) || target > Math.max(a.value, b.value)) continue;
     const z = crossingHeight(a, b, target);
-    if (!heights.some((h) => Math.abs(h - z) < 0.01)) heights.push(z);
+    if (!heights.some((h) => Math.abs(h - z) < HEIGHT_RESOLUTION_M)) heights.push(z);
   }
   return heights;
 }

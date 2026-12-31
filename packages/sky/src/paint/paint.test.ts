@@ -151,6 +151,12 @@ it('every hour can be drawn as a picture, a field and a sounding', () => {
       expect(c.thermal).toBeLessThanOrEqual(330);
     }
 });
+it('keeps a valley trigger just above the minimum warming at the dry-lapse rounding boundary', () => {
+  const levels = levelsAt([500, -4.6, -10]);
+  const air = read(fairHour(8, { ground: 0, temp: 0, dew: -5, levels, lift: NO_LIFT }));
+  const frame = { id: 'c', x0: 0, x1: 300, y: (z: number) => 300 - z / 20, lo: 0, hi: 500, isotherms: [] };
+  expect(paintColumn(air, hill(0, { launch: 250 }), frame).trigger).not.toBeNull();
+});
 it('the trigger temperature is that of the valley, whatever ground the model has', () => {
   const VALLEY = 600;
   const morning = (ground: number): Hour => {

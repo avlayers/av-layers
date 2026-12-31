@@ -1,4 +1,5 @@
 /** Ridge prepares whole hours for a settled view. Only the selected image reaches MapLibre. */
+import { UPPER_WIND_AGL_M } from '@av/soaring/parameters';
 import type { ImageSource, Map as MapLibreMap } from 'maplibre-gl';
 import { computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
 import { fieldValue, mosaicTexelAt, type FieldMapSource, type GeoPoint, type PinnedBuild, type PreparationLease, type RequestPriority } from '@av/client';
@@ -6,7 +7,7 @@ import type { WindDataSource, WindSampleGrid } from '@av/client/wind';
 import { MERCATOR_WORLD_M, prepareGridGeometry, type GeographicBounds } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_VALID } from '@av/contracts/layers';
 import { STABLE_MASK, STABLE_SHIFT } from '@av/contracts/wind-data';
-import { RIDGE_WIND_SHARE, UPPER_WIND_AGL_M } from '@av/soaring/ridge';
+import { RIDGE_WIND_SHARE } from '@av/soaring/ridge';
 import { solarPosition } from '@av/solar';
 import type { Services } from '../../app/services';
 import { constrainedNetwork } from '../../platform/connection';

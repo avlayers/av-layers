@@ -1,5 +1,6 @@
 // Assemble time, altitude and profile geometry for a Windgram day.
 
+import { SURFACE_WIND_AGL_M } from '@av/soaring/parameters';
 import { isUtcZone, longitudeOffsetHours } from '@av/client';
 import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
 import { windFromComponents } from '@av/soaring';
@@ -290,7 +291,7 @@ function populateHourColumnMarks(args: {
       };
       for (let j = 0; j < sample.windU.length; j++) {
         const a = sample.windU[j]!, b = sample.windU[j + 1];
-        const surface = h.modelTerrainM !== null && a.altitudeM === h.modelTerrainM + 10;
+        const surface = h.modelTerrainM !== null && a.altitudeM === h.modelTerrainM + SURFACE_WIND_AGL_M;
         addBarb(a.altitudeM, false, surface);
         const ay = surface ? Math.min(bottom - 18, y(a.altitudeM)) : y(a.altitudeM);
         if (b && b.altitudeM - a.altitudeM <= 1000 && ay - y(b.altitudeM) >= 66) {

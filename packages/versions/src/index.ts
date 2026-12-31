@@ -1,5 +1,3 @@
-import { ISA } from '@av/thermodynamics/constants';
-
 /** The versions of the app that a deploy serves. scripts/fronts.ts writes the list; the settings of every version show it (docs/swap.md). */
 export interface AppVersion {
   readonly name: string;
@@ -76,8 +74,4 @@ export const loadVersions = (): Promise<readonly AppVersion[]> =>
     .then(response => response.json() as Promise<readonly AppVersion[]>)
     .catch(() => []);
 
-/** External forecast links retain the rounded inverse ISA fit from #360 when selecting pressure levels. */
-const LINK_ALTITUDE_SCALE_M = 44_330.8,
-  LINK_PRESSURE_EXPONENT = 0.190263;
-export const linkAltitudeM = (hPa: number): number =>
-  LINK_ALTITUDE_SCALE_M * (1 - (hPa / ISA.seaLevelHpa) ** LINK_PRESSURE_EXPONENT);
+export { linkAltitudeM } from './altitude.ts';

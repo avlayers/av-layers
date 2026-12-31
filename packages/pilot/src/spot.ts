@@ -1,4 +1,5 @@
 /** Creates a spot from a position and a name: its height, its direction, and its wind directions. */
+import { OCTANTS, OCTANT_DEG } from '@av/contracts/weather';
 import type { Fit } from '@av/sky';
 import { angleBetween, compass, towards } from '@av/sky/math';
 import { isClosedByName } from './bare.ts';
@@ -28,7 +29,7 @@ const FLAT = { grade: 0.07, riseM: 130, radiusM: 900 } as const;
 const HEIGHT_STEP_M = 5;
 /** Request enough terrain for the rounded search radius. */
 const SPOT_REACH_M = 1000;
-const SECTOR = { count: 8, degrees: 45, goodBelow: 25, possibleBelow: 70, minResultant: 0.5 } as const;
+const SECTOR = { count: OCTANTS, degrees: OCTANT_DEG, goodBelow: 25, possibleBelow: 70, minResultant: 0.5 } as const;
 
 /** Heights at a tow field count from the field. */
 export const isTowField = ({ flat, kind }: Pick<Spot, 'flat' | 'kind'>): boolean => flat && kind === 'launch';

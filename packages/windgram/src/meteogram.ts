@@ -2,6 +2,7 @@
 // hour (or every few, as width allows); below, the temperature curve over precipitation bars, cloud drawn at its heights,
 // and the wind and gust curves with wind barbs. Nights are shaded; hours not loaded yet are hatched.
 
+import { PRECIP_DRY_LIGHTNING } from '@av/contracts/weather';
 import { HOUR_MS } from '@av/contracts/time';
 import { ISA } from '@av/thermodynamics/constants';
 import { assessHour, baseUnitSystem, formatNumber, resolvedWindUnit, type HourAssessment, type PinnedBuild, type PointFrame } from '@av/client';
@@ -123,7 +124,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     return [{
       validAt, ms, gapBefore: gapBefore[i]!, a: Math.max(t0, ms - (back ?? own) / 2), b: Math.min(t1, ms + (fwd ?? own) / 2), hour,
       storm: hour ? thundery(hour, assessed, capeFactor) : false,
-      dryLightning: stormHazard?.level === 1,
+      dryLightning: stormHazard?.level === PRECIP_DRY_LIGHTNING,
       showery: Boolean(assessed?.hazards.some(item => item.id === 'showers')) || (((hour?.cloudSupport ?? 0) & CLOUD_SUPPORT_MASK) !== 0),
       weatherUnknown: assessed?.rain.state === 'missing' || assessed?.stormLevel.kind === 'unknown',
       lowCloud: assessed?.lowCloud === true,

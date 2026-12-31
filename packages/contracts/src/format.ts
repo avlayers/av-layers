@@ -1,13 +1,6 @@
 import { HOUR_MS } from './time.js';
 /** Shared storage and wire-format limits consumed by producers and readers. */
 export const CELL_BYTES = 5;
-/** Wind overview heights in metres AGL and MSL. */
-export const WIND_HEIGHTS = [20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000] as const;
-export const WIND_MSL_HEIGHTS = [100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4500, 5500] as const;
-/** Height above the model's ground of the wind aloft stored in a launch file, m. */
-export const LAUNCH_FILE_WIND_AGL_M = 750;
-/** Storm levels in the precipitation field and launch forecasts. */
-export const PRECIP_DRY_LIGHTNING = 1, PRECIP_STORM = 2, PRECIP_LIGHTNING = 3;
 export const PROFILE_PACK_FORMAT = 'native-column-profile-v1';
 export const PROFILE_HEADER_BYTES = 8;
 export const PROFILE_LEVEL_BYTES = 14;

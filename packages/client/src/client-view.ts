@@ -12,8 +12,8 @@ import { renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import { LAUNCH_FILE_WIND_AGL_M } from '@av/contracts/launch-file';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
-import { FEET_PER_MINUTE_TO_MPS, gustWindowExcessKmh, NATIVE_DIAGNOSTIC_PARAMETERS, shearedLift, STAR_RATING_PARAMETERS, windFromComponents, type StarFactor } from '@av/soaring';
-import { STAR_RATING_ANCHORS } from '@av/soaring/parameters';
+import { FEET_PER_MINUTE_TO_MPS, gustWindowExcessKmh, NATIVE_DIAGNOSTIC_PARAMETERS, shearedLift, windFromComponents, type StarFactor } from '@av/soaring';
+import { CLEAR_GALE_KMH, GALE_KMH, MOUNTAIN_GALE_REDUCTION_KMH, STAR_WIND_ANCHORS } from '@av/soaring/parameters';
 import { assessHour, boltLevel, hourStars, RING_SUPPRESSING_FACTORS, STORM_WORD_FACTORS, type HourAssessment } from './client-assessment.ts';
 import { runCycle } from './client-time.ts';
 
@@ -272,10 +272,10 @@ export const precipWindowHours = (build: PinnedBuild, frame: { intervalStart: st
 
 export const LOW_WIND_DEPTH_M = 500;
 // A low bit names one fixed band. Aloft can mean ridge, crest or crossing flow, so require a peak sufficient in either upper band on any terrain.
-const MIN_LOW_MPS = (STAR_RATING_PARAMETERS.galeKmh - STAR_RATING_PARAMETERS.mountainGaleReductionKmh) / KPH_PER_MPS;
-const ALOFT_MPS = Math.max(STAR_RATING_PARAMETERS.galeKmh, STAR_RATING_PARAMETERS.clearGaleKmh) / KPH_PER_MPS;
-const WIND_ONE_STAR_MPS = STAR_RATING_ANCHORS.wind[3][0] / KPH_PER_MPS;
-const WIND_CAP_MPS = STAR_RATING_ANCHORS.wind[0][0] / KPH_PER_MPS;
+const MIN_LOW_MPS = (GALE_KMH - MOUNTAIN_GALE_REDUCTION_KMH) / KPH_PER_MPS;
+const ALOFT_MPS = Math.max(GALE_KMH, CLEAR_GALE_KMH) / KPH_PER_MPS;
+const WIND_ONE_STAR_MPS = STAR_WIND_ANCHORS[3][0] / KPH_PER_MPS;
+const WIND_CAP_MPS = STAR_WIND_ANCHORS[0][0] / KPH_PER_MPS;
 
 type ProfileLevel = NonNullable<PointFrame['profile']>['levels'][number];
 const hasProfileWind = (l: ProfileLevel): l is ProfileLevel & { heightM: number; uWindMps: number; vWindMps: number } =>

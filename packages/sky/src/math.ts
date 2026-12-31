@@ -52,7 +52,7 @@ export { MINUTE_MS, HOUR_MS, DAY_MS } from '@av/contracts/time';
 /** Smallest angle between two directions, degrees. */
 export const angleBetween = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180);
 /** The nearest of eight directions: 0 north, 2 east, 4 south, 6 west. */
-export const octant = (degrees: number): number => Math.round((((degrees % 360) + 360) % 360) / 45) % 8;
+export { octant } from '@av/contracts/weather';
 /** Radians in a degree. */
 export const RAD = Math.PI / 180;
 /** Direction of a vector, degrees clockwise from north. */

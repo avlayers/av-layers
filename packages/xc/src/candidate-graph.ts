@@ -47,6 +47,11 @@ const MIN_ENERGY = 0.15, MIN_HEIGHT_FACTOR = 0.4, MAX_HEIGHT_FACTOR = 1.4, REFER
 const WIND_FACTOR = 0.85, LATE_FACTOR = 1.25;
 const MIN_DANGER_CEILING_M = 150, DANGER_CHECK_M = 200;
 const MIN_TURN_M = 3500, MIN_TRI_PROBE_M = 5000, MIN_OPEN_PROBE_M = 6000;
+// Candidate search tuning (#1580, #1605). Expand the sampled reach, then prefer turns near each ring centre.
+const MIN_DOMAIN_M = 20_000, OPEN_ROUTE_SHARE = 0.96, OPEN_DOMAIN_FACTOR = 1.08;
+const REACH_FACTOR = 1.15, TRI_DOMAIN_FACTOR = 1.03, AXIS_REACH_FACTOR = 1.02;
+const RING_CENTRE_WEIGHT = 1.2, RING_EDGE_PENALTY = 0.35, MIN_HALF_WIDTH = 0.03;
+const PREFERRED_RING = 4, RING_PENALTY = 0.18, RING_DISTANCE_SCALE = 5;
 const MIN_REACH_M = 24_000, MIN_TRI_SCALE_M = 28_000;
 const RING_EDGES = [0.14, 0.23, 0.32, 0.41, 0.50, 0.59, 0.68, 0.78, 0.89, 1.0] as const;
 /** Rings past the farthest turnpoint of a closed route, for open routes only. */
@@ -76,7 +81,7 @@ export function buildCandidateGraph(
     const i = r * C + c;
     maxCornerM = Math.max(maxCornerM, distanceM(originTp, { lat: lats[i]!, lon: lonNear(lons[i]!, 0) }));
   }
-  const domRad = Math.min(MAX_SUGGESTED_ROUTE_M, Math.max(20_000, maxCornerM)), openCap = Math.min(MAX_SUGGESTED_ROUTE_M * 0.96, domRad * 1.08);
+  const domRad = Math.min(MAX_SUGGESTED_ROUTE_M, Math.max(MIN_DOMAIN_M, maxCornerM)), openCap = Math.min(MAX_SUGGESTED_ROUTE_M * OPEN_ROUTE_SHARE, domRad * OPEN_DOMAIN_FACTOR);
   let peakM = solved.dayPeakOpenM[origLoc.cell]!;
   for (let dr = -1; dr <= 1; dr++) {
     const nr = oRow + dr;
@@ -86,7 +91,7 @@ export function buildCandidateGraph(
     }
   }
   // Triangles turn at most half the reach away. Out and return can go on to the open rings where terrain, not time, ends the reach.
-  const maxReachM = Math.max(MIN_REACH_M, Math.min(openCap, peakM * 1.15)), triMaxM = Math.min(Math.max(MIN_REACH_M, maxReachM / 2), domRad * 1.03);
+  const maxReachM = Math.max(MIN_REACH_M, Math.min(openCap, peakM * REACH_FACTOR)), triMaxM = Math.min(Math.max(MIN_REACH_M, maxReachM / 2), domRad * TRI_DOMAIN_FACTOR);
   const triScaleM = Math.max(MIN_TRI_SCALE_M, triMaxM), nRings = RING_EDGES.length;
   const wantOpen = mode === 'auto' || mode === 'open', edges = [...RING_EDGES, ...OPEN_RING_EDGES];
   const buckets: (CandidateVertex | undefined)[] = new Array(edges.length * SECTORS), eFld = new Float32Array(cells);
@@ -131,7 +136,7 @@ export function buildCandidateGraph(
     const last = rawD > triMaxM ? edges.length - 1 : nRings - 1;
     while (ring < last && frac > edges[ring]!) ring++;
     const rLo = ring === 0 ? INNER_RING_SHARE : edges[ring - 1]!, rHi = edges[ring]!;
-    const bias = 1.2 - 0.35 * Math.min(1, Math.abs(frac - 0.5 * (rLo + rHi)) / Math.max(0.03, 0.5 * (rHi - rLo)));
+    const bias = RING_CENTRE_WEIGHT - RING_EDGE_PENALTY * Math.min(1, Math.abs(frac - 0.5 * (rLo + rHi)) / Math.max(MIN_HALF_WIDTH, 0.5 * (rHi - rLo)));
     const slot = ring * SECTORS + (Math.floor(bearingDeg(originTp, pt) / (360 / SECTORS)) % SECTORS);
     const score = en * bias * dngFac(cell, pt.lat, pt.lon, airMax);
     if (score > (buckets[slot]?.score ?? 0)) buckets[slot] = centreOf(cell, score);
@@ -188,7 +193,7 @@ export function buildCandidateGraph(
     for (let ring = 0; ring < nRings; ring++) {
       const rLo = ring === 0 ? INNER_RING_SHARE : RING_EDGES[ring - 1]!, rHi = RING_EDGES[ring]!, pM = Math.round(triScaleM * 0.5 * (rLo + rHi));
       if (pM < MIN_TRI_PROBE_M || pM > triMaxM) continue;
-      const ringBias = 1 - 0.18 * Math.abs(ring - 4) / 5;
+      const ringBias = 1 - RING_PENALTY * Math.abs(ring - PREFERRED_RING) / RING_DISTANCE_SCALE;
       for (let s = 0; s < SECTORS; s++) {
         if (buckets[ring * SECTORS + s]) continue;
         const dest = destinationPoint(originTp, (s + 0.5) * (360 / SECTORS), pM), v = insideCoarse(dest.lat, dest.lon);
@@ -214,7 +219,7 @@ export function buildCandidateGraph(
   if (wantOpen || mode === 'oar') {
     const axes = new Set<number>(PROBE_BEARINGS_DEG);
     if (bestBrg >= 0) { axes.add((bestBrg + 360) % 360); axes.add((bestBrg + 180) % 360); }
-    for (const brg of axes) for (const fr of AXIS_PROBES) probe(brg, triMaxM * fr, MIN_TRI_PROBE_M, triMaxM * 1.02, MAX_AXIS_PICKS);
+    for (const brg of axes) for (const fr of AXIS_PROBES) probe(brg, triMaxM * fr, MIN_TRI_PROBE_M, triMaxM * AXIS_REACH_FACTOR, MAX_AXIS_PICKS);
   }
   for (const item of buckets.slice(nRings * SECTORS)) if (item) { picked.push(item); seen.add(item.fy * C + item.fx); }
   const oarVertexLimit = picked.length + 1;

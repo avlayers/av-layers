@@ -1,22 +1,22 @@
 /** Converts an hour from the API to an `Hour` of @av/sky. */
-import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
+import {
+  DRY_AIR_GAS_CONSTANT as GAS,
+  GRAVITY_MPS2 as GRAVITY,
+  PASCALS_PER_HECTOPASCAL as PA_PER_HPA,
+  ZERO_CELSIUS_K as KELVIN
+} from '@av/thermodynamics/constants';
 import { pointMapLift, type FrameSample, type PinnedBuild, type PointFrame } from '@av/client';
 import { cloudBandTops, lowCloudBandTop, type LayerId } from '@av/contracts/layers';
 import { cappedPeakNetClimbMps } from '@av/contracts/units';
 import { air, mixedUpTo, type Hour, type Level } from '@av/sky';
 import { clamp } from '@av/sky/math';
-import { LENSCHOW_F_MAX, shearedLift, SINK_RATE_MPS, STAR_RATING_PARAMETERS, usableLiftTopM } from '@av/soaring';
+import { LENSCHOW_F_MAX, shearedLift, SINK_RATE_MPS, usableLiftTopM } from '@av/soaring';
+import { MIXED_LAYER_CAPE_FACTOR } from '@av/soaring/parameters';
 import { sideOf, type Pair } from './frames.ts';
 import { checksIn } from './risks.ts';
 
 /** Net climb rate in a thermal, minus the sink rate of the glider. @internal */
 export const climbOf = (velocity: number): number => Math.max(0, velocity * LENSCHOW_F_MAX - SINK_RATE_MPS);
-const {
-  dryAirGasConstantJkgK: GAS,
-  gravityMps2: GRAVITY,
-  kelvinOffset: KELVIN,
-  pascalsPerHectopascal: PA_PER_HPA
-} = THERMODYNAMIC_CONSTANTS;
 const ALMOST_M = 25;
 
 type Served = NonNullable<PointFrame['profile']>['levels'][number];
@@ -171,7 +171,7 @@ const levelsFrom = (served: readonly Served[], ground: number): Level[] =>
 /** The energy of mixed air is less than the one of the most unstable air. The factor is the one of the star rating. */
 function capeFactor({ manifest }: PinnedBuild): number {
   const parcel = manifest.descriptors.layers['cape-jkg']?.definition;
-  return parcel?.kind === 'cape' && parcel.parcel === 'mixed-layer' ? STAR_RATING_PARAMETERS.mixedLayerCapeFactor : 1;
+  return parcel?.kind === 'cape' && parcel.parcel === 'mixed-layer' ? MIXED_LAYER_CAPE_FACTOR : 1;
 }
 
 /** Ground of the model, m above the sea; null outside of its area. */

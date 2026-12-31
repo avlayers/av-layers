@@ -15,6 +15,10 @@ import {
 } from './parameters.js';
 import { usableLiftTopM, type SoaringViewInput } from './views.js';
 
+/** Relative to the nearest storm source. Only the inner radius sets the immediate hazard. */
+export const STORM_RING = 1, STORM_NEAR = 2;
+export type StormProximity = 0 | typeof STORM_RING | typeof STORM_NEAR;
+
 /** Reason codes in publication order; append only. */
 const STAR_FACTORS = [
   'night', 'no-thermals', 'cloud-too-low', 'climb', 'height', 'strong-thermals', 'wind-aloft', 'gusts',
@@ -384,14 +388,14 @@ export const dryLightningBolt = (rainMmPerHour: number, ltngNear: number, capeNe
  * null when missing), storms around it (`near` 2 within the dilation radius, 1 within the ring) and whether the cell
  * holds a storm bolt (`stormBolt`), which is its storm at every hour.
  */
-export function finishStarRating(column: StarColumn, rainMmPerHour: number | null, near: 0 | 1 | 2, bolt = false): StarRating {
+export function finishStarRating(column: StarColumn, rainMmPerHour: number | null, near: StormProximity, bolt = false): StarRating {
   const kind = column.bits & KIND_MASK;
   const capE = rainMmPerHour === null ? MAX_STARS : rainCap(rainMmPerHour, (column.bits & RESOLVING) !== 0);
   const hazard = bolt ? 'storm' : rainHazard(column, rainMmPerHour);
   const flags = (hazard === 'storm' || hazard === 'showers' || near > 0 ? STAR_FLAG_STORM : 0)
     | (column.bits & UNSTABLE ? STAR_FLAG_UNSTABLE : 0) | (hazard === 'rain' || capE <= P.wetStars ? STAR_FLAG_WET : 0);
   const windHazard = column.windHazard >= 0 ? STAR_FACTORS[column.windHazard]! : null;
-  const hazardFactor = hazard ?? (near === 2 ? 'storm-nearby' : windHazard);
+  const hazardFactor = hazard ?? (near === STORM_NEAR ? 'storm-nearby' : windHazard);
   const windMask = STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS | STAR_CHECK_WIND_ALOFT;
   const baseChecks = hazardFactor && column.hardChecks !== undefined
     ? (column.checks & ~windMask) | (column.hardChecks & windMask)
@@ -401,7 +405,7 @@ export function finishStarRating(column: StarColumn, rainMmPerHour: number | nul
   if (kind === KIND_NIGHT) return { status: 'valid', stars: 0, factor: 'night', flags, checks };
   if (kind === KIND_UNAVAILABLE) return { status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 };
   if (kind === KIND_NONE) return { status: 'valid', stars: 0, factor: STAR_FACTORS[column.factor]!, flags, checks };
-  const caps: [number, StarFactor][] = [[capE, 'rain'], [near === 1 ? P.stormRingStars : MAX_STARS, 'storm-nearby'],
+  const caps: [number, StarFactor][] = [[capE, 'rain'], [near === STORM_RING ? P.stormRingStars : MAX_STARS, 'storm-nearby'],
     [rainMmPerHour === null ? P.missingHazardDataStars : MAX_STARS, 'hazard-data-missing']];
   let best: [number, StarFactor] = [column.stars, STAR_FACTORS[column.factor]!];
   for (const cap of caps) if (cap[0] < best[0]) best = cap;

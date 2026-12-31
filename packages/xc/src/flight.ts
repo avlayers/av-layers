@@ -1,9 +1,13 @@
 import { MINUTE_MS } from '@av/contracts/time';
-import { STAR_RATING_PARAMETERS } from '@av/soaring';
+import { EXTREME_ALOFT_KMH } from '@av/soaring/parameters';
 
-/** Shared limits for the reach grid and suggested tasks. See docs/science.md#xc-reach. */
+// Shared limits for the reach grid and suggested tasks. See docs/science.md#xc-reach.
+/** A segment no longer than this only touches a grid corner. */
+export const SPAN_EPSILON_M = 1e-3;
+/** Tolerance for a tie between a closed subtriangle and the scored task. */
+export const SCORE_EPSILON_M = 1e-3;
 export const MIN_CRUISE_CLIMB_MPS = 0.12, MIN_THERMAL_MPS = 0.15, MIN_COURSE_SPEED_MPS = 2;
-export const SEVERE_WIND_KMH = STAR_RATING_PARAMETERS.extremeAloftKmh;
+export const SEVERE_WIND_KMH = EXTREME_ALOFT_KMH;
 export const WIND_CODES_PER_MPS = 4, WIND_STEP_MPS = 1 / WIND_CODES_PER_MPS;
 export const BELOW_SEA_LAND_M = -0.6;
 // Both candidate selection and final scoring penalize crossing a danger area (ADR 0015).

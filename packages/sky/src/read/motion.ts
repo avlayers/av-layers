@@ -1,5 +1,5 @@
 /** Vertical motion without thermals, and inversions. */
-import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
+import { DRY_LAPSE_K_PER_KM } from '@av/thermodynamics/constants';
 import { at, liquidRh } from '../air.ts';
 import type { Hour, Level } from '../hour.ts';
 import { clamp, isNum } from '../math.ts';
@@ -30,7 +30,7 @@ export const inversionsOf = (levels: readonly Level[], ground: number, ceiling: 
   });
 
 /** Air with this lapse rate mixes without wind, °C per km. */
-const DRY_LAPSE = -THERMODYNAMIC_CONSTANTS.dryLapseRateKperM * 1000;
+const DRY_LAPSE = -DRY_LAPSE_K_PER_KM;
 /** Waves start this far above the mixed air, m. */
 const OVER_MIXED = 20;
 /** Large areas of rising and sinking air above the mixed air. Not with rain or storms, because they move air as well. */

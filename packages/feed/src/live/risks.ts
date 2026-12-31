@@ -1,7 +1,7 @@
 /** The warnings of the forecast: thunderstorms and showers nearby, gusts and strong wind above. A single column of air does not show them. */
 import { assessHour, type CautionId, type HazardId, type HourAssessment, type PinnedBuild } from '@av/client';
 import type { Hour, Risks } from '@av/sky';
-import { MAX_STARS, STAR_GUST_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
+import { MAX_STARS, RAIN_HAZARD_MM_H, STAR_GUST_ANCHORS } from '@av/soaring/parameters';
 import type { Pair } from './frames.ts';
 
 /** Greatest star rating of a day whose storm energy is the limit. */
@@ -31,7 +31,7 @@ const CAUTIONS: Readonly<Record<CautionId, Warning>> = {
  * place are interpolated between cells.
  */
 function warningsOf({ hazards, cautions = [], advisories, rain, gust }: HourAssessment): readonly Warning[] {
-  const isRainHere = rain.state === 'value' && rain.mmPerHour >= STAR_RATING_PARAMETERS.rainHazardMmPerHour;
+  const isRainHere = rain.state === 'value' && rain.mmPerHour >= RAIN_HAZARD_MM_H;
   const isGustHere = gust.state === 'value' && gust.kmh >= STRONG_GUST;
   return [
     ...hazards.filter(({ id }) => id !== 'rain' || !isRainHere).map(({ id }) => HAZARDS[id]),

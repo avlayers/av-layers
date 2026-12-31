@@ -2,7 +2,7 @@
 import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { KPH_PER_MPS } from '@av/contracts/units';
 import { FLAT_MIN_SHARE, MIN_GEOM_M } from '@av/contracts/fai';
-import { MIN_LEG_SPEED_KMH, PROJECTED_STEP_M } from '@av/contracts/route-limits';
+import { SPEED_PRECISION, MIN_LEG_SPEED_KMH, PROJECTED_STEP_M } from '@av/contracts/route-limits';
 import { ddaGridSegment, lonNear, METRES_PER_DEGREE } from '@av/contracts/geometry';
 import {
   FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, FLAT_MIN_LEG_SHARE,
@@ -11,7 +11,7 @@ import {
 import type { LegAirspace } from './airspace.ts';
 import type { CandidateGraph } from './candidate-graph.ts';
 import {
-  LATE_START_MS, MAX_BASE_DETOUR, MIN_LEG_M, MIN_TASK_M, MIN_THERMAL_MPS, ROUTE_CLEARANCE_M,
+  SPAN_EPSILON_M, SCORE_EPSILON_M, LATE_START_MS, MAX_BASE_DETOUR, MIN_LEG_M, MIN_TASK_M, MIN_THERMAL_MPS, ROUTE_CLEARANCE_M,
   SHORE_DIAGONALS, waterRangeM
 } from './flight.ts';
 import { isHardHazard } from './grid-solver.ts';
@@ -33,7 +33,6 @@ const UNSET_CLEARANCE_M = 32_000, FALLBACK_CLEARANCE_M = 400;
 // The launch contributes to both wind and danger exposure even while stationary.
 const LAUNCH_WEIGHT_M = 4000;
 // Only the goal may extend into the first dark interval (#1771).
-const LEG_SPEED_PRECISION = 100;
 const GOAL_FRAME_SHARE = 0.42, MAX_EXTENSION_MS = 40 * MINUTE_MS;
 const goalExtensionMs = (stepMs: number) => Math.min(MAX_EXTENSION_MS, Math.round(stepMs * GOAL_FRAME_SHARE));
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -277,7 +276,7 @@ export function createChainEvaluator(
       if (!spanSafe(cell, tMs, tMs, isGoal, cornerGoal, fLo)) return stop();
       const crest = cell === originCell && useOCrest ? oCrest : crM[cell]!, airGnd = Number.isFinite(gM[cell]!) ? gM[cell]! : crest;
       const spanM = endM - startM;
-      if (spanM <= 1e-3) return altM - crest < (shelfGlide ? GLIDE_CLEARANCE_M : cornerGoal ? GOAL_ENTRY_M : ROUTE_CLEARANCE_M) ? stop() : true;
+      if (spanM <= SPAN_EPSILON_M) return altM - crest < (shelfGlide ? GLIDE_CLEARANCE_M : cornerGoal ? GOAL_ENTRY_M : ROUTE_CLEARANCE_M) ? stop() : true;
 
       const subN = Math.max(1, Math.ceil(spanM / stepCapM)), ds = spanM / subN, isLand = land[cell] === 1;
       if (isLand) waterM = 0;
@@ -405,7 +404,7 @@ export function createChainEvaluator(
       } else out = flyLeg(u, v, tMs, altM, isGoal, maxArr);
       if (!out) return null;
 
-      const kmh = Math.floor((out.dist / Math.max(1, (out.arr - tMs) / 1000)) * (KPH_PER_MPS * LEG_SPEED_PRECISION)) / LEG_SPEED_PRECISION;
+      const kmh = Math.floor((out.dist / Math.max(1, (out.arr - tMs) / 1000)) * (KPH_PER_MPS * SPEED_PRECISION)) / SPEED_PRECISION;
       if (kmh < MIN_LEG_SPEED_KMH) return null;
       legDists[i] = out.dist; legSpeedsKmh[i] = kmh;
       totM += out.dist; remM -= out.dist; tMs += (out.dist / (kmh / KPH_PER_MPS)) * 1000;
@@ -424,7 +423,7 @@ export function createChainEvaluator(
         const a = chain[1]!, b = chain[2]!, c = chain[3]!, dBase = pairDistM[c * V + a]!, d0b = pairDistM[b]!;
         if (legDists[0]! < MIN_LEG_M || legDists[3]! < MIN_LEG_M || dBase < MIN_LEG_M || legDists[0]! + legDists[3]! > MAX_BASE_DETOUR * dBase || !simpleQuad(a, b, c)) return null;
         scoredM = legDists[1]! + legDists[2]! + dBase;
-        if (scoredM < MIN_TASK_M || Math.max(closedSubTriPts(legDists[0]!, legDists[1]!, d0b), closedSubTriPts(d0b, legDists[2]!, legDists[3]!), closedSubTriPts(legDists[0]!, dBase, legDists[3]!)) >= scoredM * XC_MULTIPLIERS[mode] - 1e-3) return null;
+        if (scoredM < MIN_TASK_M || Math.max(closedSubTriPts(legDists[0]!, legDists[1]!, d0b), closedSubTriPts(d0b, legDists[2]!, legDists[3]!), closedSubTriPts(legDists[0]!, dBase, legDists[3]!)) >= scoredM * XC_MULTIPLIERS[mode] - SCORE_EPSILON_M) return null;
         triShares = [legDists[1]! / scoredM, legDists[2]! / scoredM, dBase / scoredM];
       } else if (chain.length !== 4) return null;
     }

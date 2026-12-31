@@ -5,7 +5,7 @@
  */
 import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { acceptDirectScalar, gridSpacingM, lowCloudBandTop, sourceIntervalHours, weatherFieldDefinition, type Grid, type ProductDefinition } from '@av/contracts';
-import { CONVECTION_RESOLVING_SPACING_M, dryLightningBolt, finishStarRating, rainHazard, stormBolt, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_RATING_PARAMETERS as P, STORM_BOLT_PARAMETERS as B, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
+import { STORM_RING, STORM_NEAR, type StormProximity, CONVECTION_RESOLVING_SPACING_M, dryLightningBolt, finishStarRating, rainHazard, stormBolt, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_RATING_PARAMETERS as P, STORM_BOLT_PARAMETERS as B, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
 import { neighbourhood } from './convergence.js';
 import type { TerrainReference } from './terrain-reference.js';
 import type { AuxField, NormalizedFrame } from './inputs.js';
@@ -30,6 +30,8 @@ export function starRatingModel(product: Pick<ProductDefinition, 'modelId' | 'gr
 // Extend the donor search on an exact cell edge. The squared distance still decides inclusion (#970).
 const SEARCH_ROUNDOFF_CELLS = 1e-9;
 const READY = 1;
+// Internal bolt states before the model lightning check assigns the published PRECIP_* level.
+const WET_BOLT = 1, MISSING_CAPE = 2, DRY_BOLT = 3;
 /** Even a dense frame can need the boundary masks and row minima when a column is missing. */
 export function starRatingWorkingBytes(active: number, { width, height }: Pick<Grid, 'width' | 'height'>): number {
   const columns = active * (6 * 4 + 8);
@@ -111,8 +113,7 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
       }
     }
     const rainAt = (i: number): number | null => Number.isNaN(rainN[i]!) ? null : rainN[i]!;
-    // Bolts first: a bolt is the cell's own storm hazard (`finishStarRating`). `bolt` holds 1 for a wet bolt, 2
-    // where rain or dry lightning could make one but no CAPE is within reach, 3 for dry lightning, else 0.
+    // A bolt is the cell's own storm hazard, even outside soaring hours.
     const surface = frame.auxSurface?.capeJkg, unstable = frame.auxSurface?.capeMostUnstableJkg;
     const accept = (field: AuxField | undefined, j: number): number =>
       !field || field.missing[j] ? NaN : acceptDirectScalar('cape-jkg', field.values[j]!).value ?? NaN;
@@ -129,14 +130,14 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
       if (r >= B.rainMmPerHour) {
         let most = -Infinity;
         around(i, B.capeRadiusM, true, j => { if (cape[j]! > most) most = cape[j]!; });
-        bolt[i] = most === -Infinity ? 2 : stormBolt(r, most, model) ? 1 : 0;
+        bolt[i] = most === -Infinity ? MISSING_CAPE : stormBolt(r, most, model) ? WET_BOLT : 0;
       } else if (lightning && r < B.rainMmPerHour) {
         let maxLtng = -Infinity;
         around(i, B.lightningRadiusM, true, j => { if (!lightning.missing[j] && lightning.values[j]! > maxLtng) maxLtng = lightning.values[j]!; });
         if (maxLtng >= B.dryLtngMinimum) {
           let most = -Infinity;
           around(i, B.capeRadiusM, true, j => { if (cape[j]! > most) most = cape[j]!; });
-          bolt[i] = most === -Infinity ? 2 : dryLightningBolt(r, maxLtng, most) ? 3 : 0;
+          bolt[i] = most === -Infinity ? MISSING_CAPE : dryLightningBolt(r, maxLtng, most) ? DRY_BOLT : 0;
         }
       }
     }
@@ -153,8 +154,8 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
       if (!isSource[i]) continue;
       const index = activeIndices[i]!, x = index % width, y = Math.floor(index / width);
       if ([at(x - 1, y), at(x + 1, y), at(x, y - 1), at(x, y + 1)].every(j => j >= 0 && isSource[j])) continue;
-      around(i, ringM, true, j => { if (near[j]! < 1) near[j] = 1; });
-      around(i, P.stormDilationRadiusM, false, j => { near[j] = 2; });
+      around(i, ringM, true, j => { if (near[j]! < STORM_RING) near[j] = STORM_RING; });
+      around(i, P.stormDilationRadiusM, false, j => { near[j] = STORM_NEAR; });
     }
     // Flag cells whose 15 km hazard neighbourhood clips a grid edge or an interior missing donor.
     let readyCount = 0;
@@ -226,14 +227,14 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
         }
       }
       if (boundaryIncomplete) checks[i] = checks[i]! | STAR_CHECK_BOUNDARY_INCOMPLETE;
-      write(i, finishStarRating(load(i), rainAt(i), isSource[i] ? 0 : near[i] as 0 | 1 | 2, bolt[i] === 1 || bolt[i] === 3));
+      write(i, finishStarRating(load(i), rainAt(i), isSource[i] ? 0 : near[i] as StormProximity, bolt[i] === WET_BOLT || bolt[i] === DRY_BOLT));
     }
     if (!storm) return;
     for (let i = 0; i < n; i++) {
       // Rain enough for a bolt but no CAPE within reach: the level is unknown.
-      if (bolt[i] === 2) { storm(i, NaN); continue; }
-      if (bolt[i] === 3) { storm(i, PRECIP_DRY_LIGHTNING); continue; }
-      if (bolt[i] !== 1) continue;
+      if (bolt[i] === MISSING_CAPE) { storm(i, NaN); continue; }
+      if (bolt[i] === DRY_BOLT) { storm(i, PRECIP_DRY_LIGHTNING); continue; }
+      if (bolt[i] !== WET_BOLT) continue;
       let flash = false;
       if (lightning) around(i, B.lightningRadiusM, true, j => { if (!lightning.missing[j] && lightning.values[j]! >= B.ltngMinimum) flash = true; });
       storm(i, flash ? PRECIP_LIGHTNING : PRECIP_STORM);

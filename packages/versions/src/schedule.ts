@@ -1,4 +1,5 @@
 import {
+  SPEED_PRECISION,
   MIN_SPEED_KMH,
   MAX_SPEED_KMH,
   MIN_LEG_SPEED_KMH,
@@ -21,7 +22,6 @@ interface Schedule<Polar extends string> {
   readonly legSpeeds: readonly number[];
 }
 
-const SPEED_PRECISION = 100;
 export const scheduleKmh = (mps: number): number => Math.round(mps * (KPH_PER_MPS * SPEED_PRECISION)) / SPEED_PRECISION;
 export function encodeSchedule(value: Schedule<string>): string {
   const { model, cycle, buildId, startMs, polar, speed, launchDwellS, legSpeeds } = value;

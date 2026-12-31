@@ -9,7 +9,7 @@ import {
   type OpenReachFrameContext, type SolvedXcFields, type SolveXcGridOptions
 } from './grid-solver.ts';
 import type { GridMetricBasis, XcLattice } from './lattice.ts';
-import { MIN_COURSE_SPEED_MPS } from './flight.ts';
+import { SPAN_EPSILON_M, MIN_COURSE_SPEED_MPS } from './flight.ts';
 import { courseGroundSpeedMps, wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
 
 const RAD = Math.PI / 180;
@@ -87,7 +87,7 @@ function corridorSpanEffectiveGs(
     const idx = row * C + col;
     if (!covered[idx]) return false;
     const segM = endM - startM;
-    if (segM > 1e-3) endCell = idx;
+    if (segM > SPAN_EPSILON_M) endCell = idx;
     if (fHazEnd > fEnd) {
       const hFc = fHazEnd * cells + idx;
       if (hazard[hFc] || unavailable[hFc]) return false;
@@ -96,14 +96,14 @@ function corridorSpanEffectiveGs(
     for (let fi = fStart; fi <= fEnd; fi++) {
       const fc = fi * cells + idx, va = vAirField[fc]!;
       if (va <= 0) { thermOk = false; break; }
-      if (segM > 1e-3) {
+      if (segM > SPAN_EPSILON_M) {
         const gs = courseGroundSpeedMps(va, windU[fc]!, windV[fc]!, ux, uy);
         if (gs <= 0) return false;
         invGsSum += 1 / gs;
       }
     }
     if (thermOk) {
-      if (segM > 1e-3) {
+      if (segM > SPAN_EPSILON_M) {
         if (inGap) {
           const nextReq = crestM[idx]! + minClearM;
           for (let fi = fStart; fi <= fEnd; fi++) {
@@ -127,11 +127,11 @@ function corridorSpanEffectiveGs(
         if (entryAlt - crest < minClearM + GAP_MARGIN_M) return false;
         const gs = courseGroundSpeedMps(trimAirMps, windU[fc]!, windV[fc]!, ux, uy);
         if (gs <= 0 || entryAlt - segM * (trimSinkMps / gs) - crest < minClearM) return false;
-        if (segM > 1e-3) invGsSum += 1 / gs;
+        if (segM > SPAN_EPSILON_M) invGsSum += 1 / gs;
       }
-      if (segM > 1e-3) { inGap = true; gapCell = idx; gapSegM = segM; }
+      if (segM > SPAN_EPSILON_M) { inGap = true; gapCell = idx; gapSegM = segM; }
     }
-    if (segM > 1e-3) totalSec += segM * (invGsSum / nFrames);
+    if (segM > SPAN_EPSILON_M) totalSec += segM * (invGsSum / nFrames);
     return true;
   }, SOLVER_DDA_OPTS);
   return ok && !inGap && totalSec > 0 && endCell >= 0 && land[endCell] ? distM / totalSec : 0;
@@ -167,7 +167,7 @@ function precomputeLandRayCaps(lattice: XcLattice, basis: GridMetricBasis, onlyC
         if (col < 0 || row < 0) return false;
         const idx = row * C + col;
         if (!covered[idx] || !land[idx]) return false;
-        if (endM - startM > 1e-3) cap = endM;
+        if (endM - startM > SPAN_EPSILON_M) cap = endM;
         return true;
       }, SOLVER_DDA_OPTS);
       caps[base + d] = cap;
