@@ -1,4 +1,4 @@
-import { XC_POLARS, XC_POLAR_SPEEDS_KMH, type XcPolarId } from './xc-polars.ts';
+import { XC_MAX_KM, XC_POLARS, XC_POLAR_SPEEDS_KMH, type XcPolarId } from './xc-polars.ts';
 import * as z from './zod.ts';
 import { normalizeLon, type GeographicBounds } from './geometry.ts';
 import { encodeTileFile, inflateTile, parseTileFile, ROW_BYTES, tileRange, type TileRange } from './tile-file.ts';
@@ -40,7 +40,7 @@ export const xcFileKey = (model: string, buildId: string): string => `xc/v1/${mo
 export function encodeXcKm(km: number): number {
   if (!(km > 0)) return 0;
   if (km <= 160) return Math.min(160, Math.round(km));
-  return Math.min(255, 160 + Math.round((km - 160) / 4));
+  return 160 + Math.round((Math.min(km, XC_MAX_KM) - 160) / 4);
 }
 
 export function decodeXcKm(code: number): number {

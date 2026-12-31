@@ -40,6 +40,8 @@ it('keeps civil-day peak time, wing, bearing, hazards and missing hours together
   const hour = { ...input, window: 'hour' } as const;
   expect(await readReach(client, build, { ...hour, shape: 'triangle', wing: 'pg-club' }, options)).toEqual({ status: 'valid', distance_km: 50 });
   expect(await readReach(client, build, { ...hour, frame: 'f006' }, options)).toEqual({ status: 'valid', distance_km: 0 });
+  const far = api(async () => response({ closedCodes: XC_POLARS.map(() => new Uint8Array(16).fill(255)) }));
+  expect(await readReach(far, build, { ...hour, shape: 'triangle' }, options)).toEqual({ status: 'valid', distance_km: 540, at_least: true });
   expect(await readReach(client, build, { ...hour, frame: 'f003' }, options)).toEqual({ status: 'night' });
   expect(await readReach(client, build, { ...hour, frame: 'f009' }, options)).toEqual({ status: 'hazard' });
   expect(await readReach(client, build, { ...hour, frame: 'f015' }, options)).toEqual({ status: 'unavailable' });

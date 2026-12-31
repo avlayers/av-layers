@@ -102,6 +102,14 @@ it('has its values at the mouse in the wide layout, but not over a mark or durin
     texts.push(await valuesAfter('pointermove'));
   }
   expect(texts).toEqual(['40%', '–', '2510 m MSL']);
+  /* a longer flight than XC files hold */
+  for (const [metres, text] of [
+    [536_000, '536 km'],
+    [540_000, '540+ km']
+  ] as const) {
+    await show(changed({ xc: () => ready({ at: () => metres, from: FROM }) }), { layer: 'xc' });
+    expect(await valuesAfter('pointermove')).toBe(text);
+  }
 });
 
 describe('the wind', () => {
