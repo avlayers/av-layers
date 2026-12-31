@@ -118,7 +118,7 @@ export {
 export { format, heightText, isAbove } from './format.ts';
 export { beat, drawNow, nextFrame, onBeat, render, setDraw } from './frames.ts';
 export { callWithout, isOffline, NOTHING_THERE, whyMissing, type Lack } from './lack.ts';
-export { launchHour, launchHoursIn, launchHoursReading } from './launchhours.ts';
+export { inSteps, launchHour, launchHoursIn, launchHoursReading } from './launchhours.ts';
 export { lazy, lazyUntilLoaded, loaded, type Lazy } from './lazy.ts';
 export { limitsKey, limitsNow, limitsOf, strainNow, verdictAloft, verdictAtLaunch } from './limits.ts';
 export { animate, isAnimating, isStill, stopAnimation } from './motion.ts';

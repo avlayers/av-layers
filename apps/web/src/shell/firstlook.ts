@@ -23,6 +23,7 @@ function hasMap(): boolean {
   if (isMapCovered() || isMapHidden() || hidesMap()) return true;
   const layer = shownLayer();
   if (layer && layer !== 'xc' && layerReading(layer).state === 'loading') return false;
+  if (!S.map.launches) return true;
   const all = readLaunches(viewBox());
   const shown = launchesInView();
   /* a launch that waits for its terrain does not count: the land loads after this and needs the same tiles */
