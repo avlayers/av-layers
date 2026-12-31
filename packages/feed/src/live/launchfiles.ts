@@ -7,11 +7,11 @@ import { launchTileIndex, launchTileRow, type LaunchHour, type PointFrame } from
 import { LAUNCH_FILE_WIND_AGL_M, launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import type { LatLon } from '@av/pilot';
 import { isCeiling, type Hour } from '@av/air';
-import { perObject } from '@av/air/cache';
+import { Cache, perObject } from '@av/air/cache';
 import { MINUTE_MS, vector } from '@av/air/math';
 import type { Clock } from '../clock.ts';
 import type { Choice, Week } from '../feed.ts';
-import { ready, valueOf, type Reading } from '../reading.ts';
+import { ready, valueOf, type Blank, type Reading } from '../reading.ts';
 import { shareOf, valueIn, withFlags } from './air.ts';
 import type { DayFrames, DayOf } from './days.ts';
 import type { PlacesAt } from './placehours.ts';
@@ -27,6 +27,79 @@ const AT_ONCE = 4;
 const MOST_TILES = 6;
 /** Least number of launches of a list in a tile. For fewer their whole forecasts are smaller than the file. */
 const LEAST_LAUNCHES = 4;
+/** Greatest number of fully decoded rows kept per tile (`Cache` holds at most twice as many). */
+const MAX_FULL_ROWS = 24;
+/** Greatest number of decoded frames kept per mark row (`Cache` holds at most twice as many). */
+const MAX_MARK_FRAMES = 8;
+
+const restKey = (rest: Blank | null): string =>
+  rest ? `${rest.why}|${rest.gap ?? ''}|${rest.preparing ? 1 : ''}` : '';
+
+/** Per-tile decoded rows: bounded mark frames for every viewed launch, and at most `MAX_FULL_ROWS` full rows for lists. */
+function createTileRows() {
+  const made = perObject((tile: LaunchTile) => ({
+    ids: new Map(tile.frames.map((id, k) => [id, k])),
+    marks: new Map<number, ReturnType<typeof markReaderOf>>(),
+    full: new Cache<number, ReturnType<typeof fullReaderOf>>(MAX_FULL_ROWS)
+  }));
+  function markReaderOf(tile: LaunchTile, i: number, { build }: LiveRun) {
+    const { ids, full } = made(tile);
+    const frames = new Cache<string, PointFrame>(MAX_MARK_FRAMES);
+    const read = launchTileRow(tile, i, build);
+    const get = (id: string) => {
+      const known = frames.get(id);
+      if (known) return known;
+      const fromFull = full.get(i)?.frames.get(id);
+      if (fromFull) return frames.put(id, fromFull);
+      const k = ids.get(id);
+      if (k === undefined) return undefined;
+      return frames.put(id, withAir(read(k), tile.groundM[i]!));
+    };
+    return { frames, get, has: (id: string) => ids.has(id) };
+  }
+  function fullReaderOf(tile: LaunchTile, i: number, { build }: LiveRun) {
+    const { ids, marks } = made(tile);
+    const frames = new Map<string, PointFrame>();
+    const readings = new Map<string, Reading<DayFrames>>();
+    const read = launchTileRow(tile, i, build);
+    const get = (id: string) => {
+      const known = frames.get(id);
+      if (known) return known;
+      const fromMark = marks.get(i)?.frames.get(id);
+      if (fromMark) {
+        frames.set(id, fromMark);
+        return fromMark;
+      }
+      const k = ids.get(id);
+      if (k === undefined) return undefined;
+      const frame = withAir(read(k), tile.groundM[i]!);
+      frames.set(id, frame);
+      return frame;
+    };
+    const reading = (rest: Blank | null): Reading<DayFrames> => {
+      const key = restKey(rest);
+      let known = readings.get(key);
+      if (!known) {
+        known = ready(frames, rest);
+        readings.set(key, known);
+      }
+      return known;
+    };
+    return { frames, get, reading };
+  }
+  return {
+    markRow(tile: LaunchTile, i: number, run: LiveRun) {
+      const { marks } = made(tile);
+      let row = marks.get(i);
+      if (!row) {
+        row = markReaderOf(tile, i, run);
+        marks.set(i, row);
+      }
+      return row;
+    },
+    fullRow: (tile: LaunchTile, i: number, run: LiveRun) => made(tile).full.of(i, () => fullReaderOf(tile, i, run))
+  };
+}
 
 /** A frame with its cloud flags, the model ground and, where available, the launch file's single wind aloft at its published height. */
 function withAir({ frame: served, aloft }: LaunchHour, ground: number): PointFrame {
@@ -83,25 +156,7 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
       { max: MAX, atOnce: AT_ONCE, repeat, refreshPendingAfter: MINUTE_MS }
     );
   };
-  const made = perObject((tile: LaunchTile) => ({
-    ids: new Map(tile.frames.map((id, k) => [id, k])),
-    rows: new Map<number, ReturnType<typeof readerOf>>()
-  }));
-  function readerOf(tile: LaunchTile, i: number, { build }: LiveRun) {
-    const { ids } = made(tile);
-    const frames = new Map<string, PointFrame>();
-    const read = launchTileRow(tile, i, build);
-    const get = (id: string) => {
-      const known = frames.get(id);
-      if (known) return known;
-      const k = ids.get(id);
-      if (k === undefined) return undefined;
-      const frame = withAir(read(k), tile.groundM[i]!);
-      frames.set(id, frame);
-      return frame;
-    };
-    return { frames, get, has: (id: string) => ids.has(id) };
-  }
+  const { markRow, fullRow } = createTileRows();
   /** Marks read a pair of frames. Lists open the week, with a whole forecast on days with cloud that can be low. */
   const daysWith =
     (fallback?: DayOf): DayOf =>
@@ -114,19 +169,14 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
       /* Keep point days while checking again, but wait for the file before starting new ones. */
       const refreshing = answer.state === 'ready' && answer.rest?.state === 'loading';
       if (tile && i != null) {
-        const { rows } = made(tile);
-        let row = rows.get(i);
-        if (!row) {
-          row = readerOf(tile, i, run);
-          rows.set(i, row);
-        }
-        if (!fallback) return ready(row);
+        if (!fallback) return ready(markRow(tile, i, run));
+        const row = fullRow(tile, i, run);
         const whole = ids.some(id => needsWhole(row.get(id))) ? fallback(run, place, ids, repeat, refreshing) : null;
         if (whole && whole.state !== 'blank') return whole;
         /* Cached weeks keep only decoded frames, so tiles can be evicted. */
         if (row.frames.size < tile.frames.length) tile.frames.forEach(row.get);
         /* without the whole forecast the file still warns; a coarser run might not */
-        return ready(row.frames, whole);
+        return row.reading(whole);
       }
       return fallback ? fallback(run, place, ids, repeat, refreshing) : ready(NO_FRAMES);
     };
