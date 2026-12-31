@@ -9,8 +9,8 @@ const MAX_RECEIPT_HEAD_OPERATIONS = 16;
 const MAX_UPLOAD_OPERATIONS = 4;
 // Resends after 1, 2, 4, 8 and 8 s.
 const CONFLICT_RETRIES = 5;
-// A new build object is created with one conditional PUT and proved by the ETag it returns. Above this size, or once a
-// store has refused one (a resumed shard meets mostly existing objects), the HEAD comes first so no body is sent in vain.
+// A `createFirst` write sends one conditional PUT and is proved by the ETag it returns. Above this size, or once a store
+// has refused one (a resumed shard meets mostly existing objects), the HEAD comes first so no body is sent in vain.
 const CREATE_FIRST_MAX_BYTES = 8 * 1024 * 1024;
 const refusedCreate = new WeakSet<object>();
 
@@ -86,11 +86,12 @@ export async function verifyPrefixReceipts(
 /**
  * Writes `bytes` once under an immutable key and returns its receipt. `expectedSha256` rejects changed local bytes
  * before any request. A retry proves every byte of an existing object and never overwrites it;
- * `requireDigestMetadata` also requires its `sha256` metadata. A key under `builds/` sends the PUT first (see
- * CREATE_FIRST_MAX_BYTES): R2 refuses a body whose Content-MD5 differs, so a returned MD5 ETag proves the stored bytes.
+ * `requireDigestMetadata` also requires its `sha256` metadata. `createFirst`, for objects that are new on a normal run,
+ * sends the PUT first (see CREATE_FIRST_MAX_BYTES): R2 refuses a body whose Content-MD5 differs, so a returned MD5 ETag
+ * proves the stored bytes.
  */
 export async function writeImmutable(store: Pick<ObjectStorage, 'get' | 'head' | 'put'>, key: string, bytes: Uint8Array, options: {
-  contentType: string; signal?: AbortSignal; expectedSha256?: string; requireDigestMetadata?: boolean;
+  contentType: string; signal?: AbortSignal; expectedSha256?: string; requireDigestMetadata?: boolean; createFirst?: boolean;
 }): Promise<ObjectReceipt> {
   const { contentType, signal, expectedSha256, requireDigestMetadata = false } = options;
   signal?.throwIfAborted();
@@ -106,7 +107,7 @@ export async function writeImmutable(store: Pick<ObjectStorage, 'get' | 'head' |
     if (await hashRemoteObject(store, key, head, signal) !== sha) throw new Error(`Immutable object hash mismatch: ${key}`);
     return { key, bytes: head.size, sha256: sha, etag: head.etag };
   };
-  const createFirst = key.startsWith('builds/') && bytes.byteLength <= CREATE_FIRST_MAX_BYTES && !refusedCreate.has(store);
+  const createFirst = options.createFirst === true && bytes.byteLength <= CREATE_FIRST_MAX_BYTES && !refusedCreate.has(store);
   if (!createFirst) {
     const existing = await proveExisting();
     if (existing) return existing;

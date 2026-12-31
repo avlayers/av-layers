@@ -337,8 +337,8 @@ describe('verifyPrefixReceipts', () => {
   });
 });
 
-describe('a build object is created with the PUT first', () => {
-  const type = { contentType: 'application/octet-stream', requireDigestMetadata: true };
+describe('a createFirst write sends the PUT first', () => {
+  const type = { contentType: 'application/octet-stream', requireDigestMetadata: true, createFirst: true };
   const counted = (store: MemoryStorage) => ({ head: vi.spyOn(store, 'head'), put: vi.spyOn(store, 'put'), get: vi.spyOn(store, 'get') });
   it('costs one request for a new object and sends its sha256 metadata', async () => {
     const store = new MemoryStorage(), calls = counted(store), bytes = Buffer.from('new map object');
@@ -346,11 +346,11 @@ describe('a build object is created with the PUT first', () => {
     expect([calls.head.mock.calls.length, calls.put.mock.calls.length, calls.get.mock.calls.length]).toEqual([0, 1, 0]);
     expect(calls.put.mock.calls[0]![5]).toEqual({ sha256: sha256(bytes) });
   });
-  it('keeps the HEAD first outside builds/ and sends no PUT for an existing object', async () => {
+  it('keeps the HEAD first without createFirst and sends no PUT for an existing object', async () => {
     const store = new MemoryStorage(), bytes = Buffer.from('coverage');
     await store.put('coverage/x.bin', bytes, { ifNoneMatch: '*' }, undefined, undefined, { sha256: sha256(bytes) });
     const calls = counted(store);
-    await expect(writeImmutable(store, 'coverage/x.bin', bytes, type)).resolves.toMatchObject({ etag: md5Etag(bytes) });
+    await expect(writeImmutable(store, 'coverage/x.bin', bytes, { ...type, createFirst: false })).resolves.toMatchObject({ etag: md5Etag(bytes) });
     expect(calls.put).not.toHaveBeenCalled();
   });
   it('proves an existing identical object by content, then puts the HEAD first for the rest of that store', async () => {

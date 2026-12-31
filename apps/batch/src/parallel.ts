@@ -391,7 +391,7 @@ async function uploadShardFiles(root: string, store: ObjectStorage, files: reado
   const readers = [first, ...Array.from({ length: lanes - 1 }, () => createLocalFileReader(MAX_V5_SHARD_BYTES))];
   await uploadBounded(files.map((file, index) => ({ ...file, index })), bytes, async file => {
     const path = localPath(root, file.key);
-    const write = (bytes: Uint8Array) => writeImmutable(store, file.key, bytes, { contentType: file.contentType, signal, expectedSha256: file.sha256, requireDigestMetadata: true });
+    const write = (bytes: Uint8Array) => writeImmutable(store, file.key, bytes, { contentType: file.contentType, signal, expectedSha256: file.sha256, requireDigestMetadata: true, createFirst: true });
     if (file.size > MAX_V5_SHARD_BYTES) { receipts[file.index] = await write(await readLocalFile(path, BUILD_BUDGETS.samplePackBytes, file.size, signal)); return; }
     const read = readers.pop()!;
     try { receipts[file.index] = await read(path, file.size, write, signal); } finally { readers.push(read); }

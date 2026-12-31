@@ -189,13 +189,11 @@ describe('immutable publication', () => {
     const { root, manifest } = await fixture(), store = await uploaded(root);
     store.failKey = MANIFEST;
     await expect(publish(store, root, manifest, at)).rejects.toThrow('injected');
-    const existing = new Set(store.objects.keys()), writes: string[] = [], provenance = store.objects.get(manifest.source.provenanceKey)!.bytes.slice();
+    const existing = new Set(store.objects.keys()), writes: string[] = [];
     store.failKey = ''; store.beforePut = key => { writes.push(key); };
     await publish(store, root, manifest, at);
-    // The existing provenance refuses one create-first PUT and is proved by content, not rewritten.
-    expect(writes).toEqual([manifest.source.provenanceKey, MANIFEST, POINTER]);
+    expect(writes).toEqual([MANIFEST, POINTER]);
     expect(existing.has(manifest.source.provenanceKey)).toBe(true);
-    expect(store.objects.get(manifest.source.provenanceKey)!.bytes).toEqual(provenance);
   });
   it.each([MANIFEST, POINTER])('reconciles an ambiguous successful write of %s', async key => {
     const { root, manifest } = await fixture(), store = await uploaded(root), put = store.put.bind(store);

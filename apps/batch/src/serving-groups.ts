@@ -280,7 +280,7 @@ export async function writeServingGroups(input: ServingPlan & { root: string; st
           const read = readers.pop()!;
           try {
             uploaded[index] = await read(localPath(input.root, shard.key), shard.bytes,
-              bytes => writeImmutable(input.store!, shard.key, bytes, { contentType: 'application/octet-stream', signal: stop.signal, expectedSha256: shard.sha256, requireDigestMetadata: true }), stop.signal);
+              bytes => writeImmutable(input.store!, shard.key, bytes, { contentType: 'application/octet-stream', signal: stop.signal, expectedSha256: shard.sha256, requireDigestMetadata: true, createFirst: true }), stop.signal);
           } finally { readers.push(read); }
         });
         objects.push(...uploaded);
