@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { STATUS_NO_LIFT } from '@av/contracts/layers';
+import { STATUS_NO_LIFT, STATUS_UNAVAILABLE } from '@av/contracts/layers';
 import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT, WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import type { Box } from '@av/pilot';
 import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsource.ts';
@@ -50,7 +50,10 @@ describe('the wind on the map', () => {
     const high = evenLift(5900, 4700);
     expect(await at(height, { ground, lift: high })).toEqual([33, 0]);
     expect(await at(height, { ground, lift: high, layers: cloudsFrom(5400) })).toBeUndefined();
-    expect(await at(height, { ground, lift: evenLift(1200, 0, STATUS_NO_LIFT) })).toBeNull();
+  });
+  it('at the top of the lift is the one at the surface without lift, and not known if the lift is not', async () => {
+    const over = (status: number) => at({ kind: 'top' }, { ground: 1200, lift: evenLift(1200, 0, status) });
+    expect([await over(STATUS_NO_LIFT), await over(STATUS_UNAVAILABLE)]).toEqual([[1, 0], undefined]);
   });
   it('is loaded at both served heights around it', async () => {
     const { maps, loadHeight } = mapSourceWith({ wind: slanted });

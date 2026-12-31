@@ -14,7 +14,7 @@ import type { MapSource, MapView } from './source.ts';
 import { loadLift, topOf } from './thermals.ts';
 
 export type Wind = readonly [east: number, north: number];
-/** Null where there is none, below the ground or without lift. Undefined where the model has no value. */
+/** Null below the ground, undefined where the model has no value. */
 type MaybeWind = Wind | null | undefined;
 type Height = number | 'surface';
 /** Greatest number of cached answers. */
@@ -134,7 +134,10 @@ const loadAt =
       return above ? mixed(below(lat, lon), above(lat, lon), share) : below(lat, lon);
     };
   };
-/** At the top of the lift, for which the server has the wind. If the lift ends lower, at a cloud base, it is between two heights. */
+/**
+ * At the top of the lift, for which the server has the wind. If the lift ends lower, at a cloud base, it is between two heights. Without lift it
+ * is at the surface.
+ */
 const loadAtTop: Load = async (maps, mapView, isAveraged, [signal, hold]) => {
   const [source, liftAt] = await Promise.all([
     maps.surfaceWinds(mapView, { heights: WIND_HEIGHTS, withGround: true, isAveraged }, signal, hold),
@@ -147,7 +150,8 @@ const loadAtTop: Load = async (maps, mapView, isAveraged, [signal, hold]) => {
     const at = (height: Height | 'lift'): MaybeWind => windOver(source, lat, lon, height) ?? undefined;
     const lift = liftAt(lat, lon);
     const top = topOf(lift);
-    if (top == null) return top;
+    if (top === undefined) return undefined;
+    if (top === null) return at('surface');
     if (top !== lift.base) return at('lift');
     const ground = source.groundAt(lat, lon);
     if (ground === null || top - ground > HIGHEST) return undefined;

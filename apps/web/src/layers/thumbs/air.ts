@@ -14,7 +14,9 @@ import { HILL, line, type Draw } from './pieces.ts';
 export function speedFromFacts(facts: Facts | null): number | null {
   if (!facts) return null;
   const { height } = S.map;
-  if (height.kind === 'surface') return facts.wind?.speed ?? null;
+  /* as on the map. The top is null for unknown lift too */
+  const isWithoutLift = height.kind === 'top' && facts.climb === 0;
+  if (height.kind === 'surface' || isWithoutLift) return facts.wind?.speed ?? null;
   let z: number | null;
   if (height.kind === 'sea') {
     if (height.metres < facts.hour.ground) return null;
