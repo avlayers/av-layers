@@ -16,7 +16,7 @@ const seen = (over: { frames?: readonly PointFrame[]; airspace?: readonly ChartA
     loaded: new Map(loaded.map(frame => [frame.id, frame])), isSettled: () => true, loading: false,
     hours: forecastOf(build, point, loaded, { timeZone: TIME_ZONE }).hours, units: 'metric',
     launch: { name: 'Ridge', altitude: 1600, wind: 0b10 }, airspace: over.airspace ?? [], relief: null, above: over.above ?? false,
-    bestDay: null, shown: ['2026-10-30', '2026-10-31'],
+    bestDay: null, changes: new Map(), shown: ['2026-10-30', '2026-10-31'],
   });
 };
 const view = seen(), noon = view.timeOf(frames[2]!.validTime), day = Math.floor(noon / 24);
@@ -134,7 +134,7 @@ it('draws the ground around a launch as its hill, and a plain slope where a part
   const { signal } = new AbortController(), load = (z: (points: readonly { lat: number }[]) => Float32Array) => launchRelief(point, points => Promise.resolve(z(points)), signal);
   const hill = (relief: Awaited<ReturnType<typeof load>>) => viewOf({
     loaded: new Map(), isSettled: () => true, loading: false, hours: [], units: 'metric', launch: { name: 'Ridge', altitude: 1000, wind: 0b10 },
-    airspace: [], relief, above: false, bestDay: null, shown: ['2026-10-30', '2026-10-30'],
+    airspace: [], relief, above: false, bestDay: null, changes: new Map(), shown: ['2026-10-30', '2026-10-30'],
   }).place;
   const relief = await load(falling), { front, back } = hill(relief);
   const heightAt = (cut: typeof front, x: number) => cut.reduce((near, one) => Math.abs(one[0] - x) < Math.abs(near[0] - x) ? one : near)[1];
