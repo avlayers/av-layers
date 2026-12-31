@@ -13,7 +13,6 @@ import { launchDirectoryUrl, parseLaunchRoute, syncBrowserPath, type LaunchRoute
 import { hasPacks } from './features/packs/pack-flag';
 import { createSavedPlaces } from './features/sites/saved-places';
 import { LaunchCatalog } from './features/sites/launch-catalog';
-import { reloadOnDeploy } from './platform/deploy-reload';
 import { readStored, safeStorage, writeStored } from './platform/storage';
 import { resolveUnits, toUnitPreferences, writeUnitPreferences, type LinkedUnits } from './platform/units';
 import { THEME_STORAGE_KEY, DEFAULT_THEME, parseMapTheme, themeChrome, type MapTheme } from './themes/registry';
@@ -42,8 +41,10 @@ function resolveRouteUnits(routeUnits: LinkedUnits | null): UnitPreferences {
   return resolveUnits(routeUnits, safeStorage(), language, browserTimeZone());
 }
 
+const SITE_FETCH_TIMEOUT_MS = 8_000;
+
 const fetchJson = async (url: string): Promise<unknown> => {
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(SITE_FETCH_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 };
@@ -72,7 +73,9 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   // Mount the shared popover dismiss stack (Escape returns focus to summary, outside press swallows click)
   useEffect(() => {
     const ac = new AbortController();
-    reloadOnDeploy(ac.signal, () => false);
+    void import('./platform/deploy-reload').then(({ reloadOnDeploy }) => {
+      if (!ac.signal.aborted) reloadOnDeploy(ac.signal, () => false);
+    }, () => {});
     const popovers = createDismissStack(document, ac.signal);
     document.addEventListener('pointerdown', event => { popovers.pressOutside(event.target); }, { signal: ac.signal });
     document.addEventListener('keydown', event => {

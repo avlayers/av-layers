@@ -120,16 +120,40 @@ export function catalogSlugIndex(catalog: SiteCatalog): SiteSlugIndex | null {
 const bucket = (slug: string) => hash32(slug) & 15;
 const filename = (i: number) => `slug-${i.toString(16)}.json`;
 export const slugFile = (slug: string) => filename(bucket(slug));
-export type SlugRow = [lat: number, lon: number, altitude: number, name: string, region: string, country: string, english?: string, regionEnglish?: string];
+export type SlugRow = [
+  lat: number,
+  lon: number,
+  altitude: number,
+  name: string,
+  region: string,
+  country: string,
+  english?: string,
+  regionEnglish?: string,
+  wind?: number,
+  est?: 0 | 1,
+  ref?: number
+];
 
 /** Partition the canonical slugs after resolving collisions across the full index. */
 export function slugShards(index: SiteSlugIndex): Map<string, string> {
   const shards = Array.from({ length: 16 }, (): Record<string, SlugRow> => ({}));
   for (const [slug, site] of index.bySlug) {
-    const row: SlugRow = [Math.round(site.lat * 1e5), Math.round(site.lon * 1e5), site.altitude ?? 0,
-      site.name, site.region ?? '', site.country ?? ''];
-    if (site.english || site.regionEnglish) row.push(site.english ?? '');
-    if (site.regionEnglish) row.push(site.regionEnglish);
+    const wind = site.wind ?? 0;
+    const est: 0 | 1 = wind && site.windEstimated ? 1 : 0;
+    const ref = site.ref ?? 0;
+    const row: SlugRow = [
+      Math.round(site.lat * 1e5),
+      Math.round(site.lon * 1e5),
+      site.altitude ?? 0,
+      site.name,
+      site.region ?? '',
+      site.country ?? '',
+      site.english ?? '',
+      site.regionEnglish ?? '',
+      wind
+    ];
+    if (est || ref) row.push(est);
+    if (ref) row.push(ref);
     shards[bucket(slug)]![slug] = row;
   }
   return new Map(shards.map((rows, i) => [filename(i), JSON.stringify(rows)]));
