@@ -2,7 +2,7 @@
 import { render } from 'preact';
 import { describe, expect, it, vi } from 'vitest';
 import { blank, ready, unserved, type Airspace, type Field } from '@av/feed';
-import { World, type FrameContext, type Vec3 } from '@av/map/relief';
+import { FINE, World, type FrameContext, type Vec3 } from '@av/map/relief';
 import { facts, isUnder, kmh, type Bound, type Pos } from '@av/pilot';
 import { read, stormCloud, type Hour } from '@av/air';
 import { noon, slope } from '../../../packages/pilot/test/noon.ts';
@@ -61,6 +61,13 @@ function objects(draw: (out: SceneObjects) => void): SceneObjects {
 }
 const cornersOf = (flat: readonly number[]): readonly Vec3[] =>
   Array.from({ length: flat.length / 7 }, (_, i) => [flat[i * 7]!, flat[i * 7 + 1]!, flat[i * 7 + 2]!]);
+const verticalsOf = (corners: readonly Vec3[]): readonly Vec3[] =>
+  Array.from({ length: corners.length / 6 }, (_, i) => corners.slice(i * 6, i * 6 + 6))
+    .filter(q => {
+      const span = (k: 0 | 1 | 2) => Math.max(...q.map(p => p[k])) - Math.min(...q.map(p => p[k]));
+      return span(0) < 5 && span(1) < 5 && span(2) > 500;
+    })
+    .map(q => q[0]!);
 
 describe('the weather', () => {
   const towers = ({ puffs }: Weather) => puffs.filter(({ kind }) => kind === 'tower');
@@ -240,6 +247,28 @@ describe('a zone', () => {
       y - 104 + Math.floor(i / 12) * 18 + 0.7
     ]);
     expect(places.map(hasFloorOver)).toEqual(places.map(at => isUnder(zone, at)));
+  });
+  it('clips walls whose corners lie outside the view and omits vertical edges at clip points', () => {
+    const gnd: Bound = { metres: 0, overGround: true };
+    const box = (x0: number, y0: number, x1: number, y1: number): Airspace['rings'] => [
+      [
+        [x + x0, y + y0],
+        [x + x1, y + y0],
+        [x + x1, y + y1],
+        [x + x0, y + y1]
+      ]
+    ];
+    const crossing = drawn(zoneOf(gnd, sea(3000), box(30, -600, 600, 600)));
+    const cornerInside = drawn(zoneOf(gnd, sea(3000), box(30, -600, 600, 0)));
+    expect(crossing.length).toBeGreaterThan(0);
+    expect(crossing.every(([px, py]) => Math.abs(px - x) <= FINE + 2 && Math.abs(py - y) <= FINE + 2)).toBe(true);
+    expect(verticalsOf(crossing)).toEqual([]);
+    expect(drawn(zoneOf(gnd, sea(3000), box(400, -600, 600, 600)))).toEqual([]);
+    expect(verticalsOf(cornerInside)).toHaveLength(1);
+    expect(Math.hypot(verticalsOf(cornerInside)[0]![0] - (x + 30), verticalsOf(cornerInside)[0]![1] - y)).toBeLessThan(
+      2
+    );
+    expect(verticalsOf(drawn(zoneOf(gnd, sea(3000))))).toHaveLength(4);
   });
 });
 
