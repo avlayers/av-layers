@@ -3,7 +3,7 @@ import { getProduct } from '@av/contracts/models';
 import { CELL_BYTES, MAX_PACK_CHANNELS, MAX_SAMPLE_RANGE_BYTES, MAX_SAMPLE_VALUES, layerSurface, type LayerId } from '@av/contracts';
 import { latlon } from '~tests/science-fixtures.js';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
-import { planSample, type SamplePlan } from './sampler.js';
+import { planSample, type SamplePlan } from '@av/contracts/sample-reduction';
 import { packedCellsFromRange, packedRecordsFromRange, planShardedPackedSample, prepareShardedSamplePackLayout, sampleGroups, SAMPLE_SHARD_TARGET_BYTES } from './sample-pack.js';
 
 const grid = (width: number, height: number, wrapLongitude: boolean) => latlon({ width, height, wrapLongitude, lat0: height - 1 });

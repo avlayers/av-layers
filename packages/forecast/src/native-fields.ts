@@ -14,8 +14,8 @@ import {
 } from '@av/contracts/wind-data';
 import { directSurfaceBinding } from './direct-scalars.js';
 import type { AuxField, AuxSurfaceId, NormalizedFrame } from './inputs.js';
-import type { GridField } from './sampler.js';
-import { profileRecordBytes, writeProfileRecord, type ProfileLevelInput } from './profile-pack.js';
+import type { GridField } from '@av/records/sampler';
+import { profileRecordBytes, writeProfileRecord, type ProfileLevelInput } from '@av/records/profile-pack';
 import { readSurfaceSpecificHumidityKgKg } from './column-input.js';
 import { convergencePass } from './convergence.js';
 import { surfaceStabilityPass } from './surface-stability.js';

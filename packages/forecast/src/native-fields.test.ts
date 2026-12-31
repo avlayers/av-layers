@@ -9,7 +9,7 @@ import { deriveFrame } from './frame.js';
 import { validateNormalizedFrame } from './inputs.js';
 import { cloudBaseBits, columnReader, prepareNativeProfiles, starInput } from './native-fields.js';
 import { CLOUD_BLUE, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
-import { readProfileRecord } from './profile-pack.js';
+import { readProfileRecord } from '@av/records/profile-pack';
 import type { AuxField } from './inputs.js';
 
 const STAR_MODEL = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 } as const;

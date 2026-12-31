@@ -4,7 +4,7 @@ import {
   createRecipeIdentity, createWholeDomainDescriptors, encodeSparseCoverage, gridToGeographic, isCovered, layerSurface, manifestV5Schema,
   mapFrameCount, renderedLayers, SAMPLE_BLOCK_SIZE, sourceIntervalHours, type ForecastSurfaceV5, type ManifestV5, type ProductDefinition
 } from '@av/contracts';
-import { prepareShardedSamplePackLayout } from '@av/forecast';
+import { prepareShardedSamplePackLayout } from '@av/records/sample-pack';
 import { describeSparseCoverage, loadCoverage } from '../../batch/src/coverage';
 import { loadBundledFineCoverage, nativeSparseMask, wholeDomainPlan } from '../../batch/src/whole-domain/coverage';
 

@@ -2,7 +2,7 @@ import { frameChunkPath } from '@av/contracts/paths';
 import { nearerContributor, normalizeLon, prepareGridGeometry, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { FINE_CELL, FINE_CELL_OUTPUT, fineCellOffset, windSlot, OVERVIEW_TERRAIN_FIELD, decodeLift, planarChunks, encodeWindByte, WIND_CHUNK_LIMIT, WIND_FRAME_LIMIT, WIND_FRAME_VERSION, WIND_HEIGHTS, WIND_OVERVIEW_TILE_SIZE, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, windOverviewLayout, type TileMask } from '@av/contracts/wind-data';
-import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, type PackedWindChunk } from '@av/forecast/wind';
+import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, type PackedWindChunk } from '@av/records/wind';
 import { FieldMapSource, sampleFieldMosaic, type FieldMosaic } from './client-field-map.ts';
 import type { PinnedBuild } from './client-types.ts';
 import type { PreparationBudget } from './client-preparation-budget.ts';

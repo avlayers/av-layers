@@ -1,8 +1,8 @@
 /** Point-samples a whole dense or packed field through the live plan, coverage and reduction steps, for sampler parity tests. */
 import { STATUS_OUTSIDE, type LayerId } from '@av/contracts/layers';
 import type { Grid } from '@av/contracts/geometry';
-import type { ReductionSpec, Sample } from '@av/contracts/sample-reduction';
-import { fieldOffset, planSample, sampleCells, samplingCovered, type GridField, type PackedGridField, type SamplingMask } from '@av/forecast/sampler';
+import { fieldOffset, samplingCovered, type GridField, type PackedGridField, type SamplingMask } from '@av/records/sampler';
+import { planSample, sampleCells, type ReductionSpec, type Sample } from '@av/contracts/sample-reduction';
 
 function validateSamplingField(grid: Grid, field: GridField, mask?: SamplingMask): void {
   if (!(field.values instanceof Float32Array) || !(field.flags instanceof Uint8Array)) throw new RangeError('Invalid field arrays');

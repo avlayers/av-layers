@@ -20,7 +20,8 @@ import {
   type ProductDefinition,
   type SparseCoverageMask
 } from '@av/contracts';
-import { prepareShardedSamplePackLayout, profileRecordBytes, writeProfileRecord, type NativeProfileInput, type ShardedSamplePackLayout } from '@av/forecast';
+import { prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/records/sample-pack';
+import { profileRecordBytes, writeProfileRecord, type NativeProfileInput } from '@av/records/profile-pack';
 import { describeSparseCoverage } from '../../batch/src/coverage';
 import { createApp } from '../src/index';
 import { fetchApi, workerEnv } from './api-env';

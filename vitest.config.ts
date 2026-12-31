@@ -17,7 +17,7 @@ const webApp = ['apps/web/test/*.test.{ts,tsx}'];
 const webIntegration = ['scripts/alps*.integration.test.ts'];
 // These Node tests can share imports. Keep mock-heavy app tests and product config reloads in fresh workers.
 const shared = [
-  '{apps/archive,packages/{client,forecast,soaring,solar,thermodynamics,versions}}/**/*.test.ts',
+  '{apps/archive,packages/{client,forecast,records,soaring,solar,thermodynamics,versions}}/**/*.test.ts',
   'packages/contracts/src/!(products).test.ts'
 ];
 // Measure the full solver only when competing test workers have finished.

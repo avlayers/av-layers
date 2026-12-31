@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { link, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { prepareShardedSamplePackLayout } from '@av/forecast';
+import { prepareShardedSamplePackLayout } from '@av/records/sample-pack';
 import type { RegularLatLonGrid } from '@av/contracts';
 import { useTempDirs } from '~tests/temp-dirs.js';
 import { laneBarrier } from '~tests/lane-barrier.js';

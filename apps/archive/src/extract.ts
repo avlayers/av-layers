@@ -4,7 +4,9 @@ import {
   surfaceFrameCount, type ForecastSurfaceV5, type LayerId
 } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
-import { packedChannelCellsFromRange, planSample, planShardedPackedSample, prepareShardedSamplePackLayout, profileDonorFromPlan, publishedReduction, sampleCells, sampleGroups, samplingCovered, type Cell, type SamplePlan } from '@av/forecast';
+import { packedChannelCellsFromRange, planShardedPackedSample, prepareShardedSamplePackLayout, sampleGroups } from '@av/records/sample-pack';
+import { planSample, publishedReduction, sampleCells, type Cell, type SamplePlan } from '@av/contracts/sample-reduction';
+import { profileDonorFromPlan, samplingCovered } from '@av/records/sampler';
 import * as z from 'zod';
 import { readBuildProvenance, readShard, readSurfaceMask, writerBuild, type BuildSource } from './build-reader.js';
 import { generationPartKey, readGenerationParts } from './generation-parts.js';

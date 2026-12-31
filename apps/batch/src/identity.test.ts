@@ -50,7 +50,7 @@ it('binds whole-domain terrain, coverage and the lift method to their respective
 
 async function sourceFixture(interpolation: 'step' | 'linear-rgb'): Promise<string> {
   const root = await temp.dir('av-render-identity-'), git = promisify(execFile);
-  for (const directory of ['apps/batch/src', 'packages/contracts/src', 'packages/contracts/config', 'packages/contracts/schemas', 'packages/forecast/src', 'packages/soaring/src', 'packages/solar/src', 'packages/thermodynamics/src']) {
+  for (const directory of ['apps/batch/src', 'packages/contracts/src', 'packages/contracts/config', 'packages/contracts/schemas', 'packages/forecast/src', 'packages/records/src', 'packages/soaring/src', 'packages/solar/src', 'packages/thermodynamics/src']) {
     await mkdir(join(root, directory), { recursive: true });
   }
   await writeFile(join(root, 'packages/contracts/src/layers.ts'), `export const liftInterpolation = '${interpolation}';\n`);
@@ -65,6 +65,15 @@ async function sourceFixture(interpolation: 'step' | 'linear-rgb'): Promise<stri
   await git('git', ['-c', 'user.name=Source test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'fixture'], { cwd: root });
   return root;
 }
+
+it('changes the recipe for a record format edit while science identity holds', async () => {
+  const root = await sourceFixture('step'), coverageHash = 'a'.repeat(64);
+  const before = await buildIdentity(INDEXED_PRODUCT, coverageHash, { root });
+  await writeFile(join(root, 'packages/records/src/wind.ts'), 'export const header = 12;\n');
+  const after = await buildIdentity(INDEXED_PRODUCT, coverageHash, { root });
+  expect(after.recipe.hash).not.toBe(before.recipe.hash);
+  expect(after.scienceHash).toBe(before.scienceHash);
+});
 
 it('changes the render recipe for a lift interpolation source change while science identity holds', async () => {
   const step = await sourceFixture('step'), linear = await sourceFixture('linear-rgb');

@@ -17,7 +17,7 @@ import {
   type StoredModelPointer
 } from '@av/contracts';
 import { getProduct } from '@av/contracts/models';
-import { profileRecordBytes, writeProfileRecord } from '@av/forecast';
+import { profileRecordBytes, writeProfileRecord } from '@av/records/profile-pack';
 import { readCompactionCheckpoint } from './compact-checkpoint.js';
 import { compactPointGenerations, resolveLatestCompactionCatalog } from './compact.js';
 import { readArchivedRosterCoordinates, runArchiveCycle } from './cycle.js';
