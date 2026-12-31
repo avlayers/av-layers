@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { flyRoute, step, xy, type Pos } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { noon } from '../../../../packages/pilot/test/noon.ts';
-import { country, GROUND, options, over } from '../../../../packages/pilot/test/routes.ts';
+import { country, GROUND, lift, options, over } from '../../../../packages/pilot/test/routes.ts';
 import { metresUnder, routeProfile, routeWing } from './profile.ts';
 
 const W = 390;
@@ -33,7 +33,7 @@ it('has the climb rate by height, in the bands of the windgram', () => {
       country(() => over(noon({ lift: { ...noon().lift, climb } })))
     );
     const svg = routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W);
-    return [...svg.matchAll(/class="climb-band" data-lift="(\d)"/g)].map(([, lift]) => lift!);
+    return [...svg.matchAll(/class="climb-band" data-lift="(\d)"/g)].map(([, band]) => band!);
   };
   expect([bandsAt(0.5), bandsAt(2.4)]).toEqual([['1'], ['1', '2', '3']]);
 });
@@ -114,4 +114,17 @@ it('has the wind at several heights above the ground if the picture is high', ()
   expect(new Set(drawn.map(([, y]) => y)).size).toBeGreaterThan(2);
   expect(Math.max(...drawn.map(([x]) => metresUnder(x!, W, 1)))).toBeLessThan(0.5);
   expect(feet()).toEqual([]);
+});
+it('holds its ground and flight line in high mountains without lift', () => {
+  const START = xy(34.2, 77.6);
+  const points = [START, step(START, 90, 30_000)];
+  /* from 3,450 m at the start to 4,300 m at the end */
+  const groundAt = ([east]: Pos): number => 3450 + (850 * (east - START[0])) / (points[1]![0] - START[0]);
+  const flown = flyRoute(points, 13, options, country(over(lift(null, null)), groundAt));
+  const svg = routeProfile(flown, { points, relief: { at: (...at) => groundAt(at) }, zones: [] }, W);
+  const ys = [...svg.matchAll(/class="(?:ground|route-line)" d="([^"]+)"/g)].flatMap(([, d]) =>
+    [...d!.matchAll(/[ML]-?[\d.]+ (-?[\d.]+)/g)].map(([, y]) => Number(y))
+  );
+  expect(ys.length).toBeGreaterThan(20);
+  expect(ys.filter(y => y < 0 || y > 132 + 3)).toEqual([]);
 });

@@ -163,6 +163,21 @@ describe('the cut through the airspace', () => {
     const [, y] = /M[\d.-]+ ([\d.-]+)/.exec(find('.pane-page path.lift-end').getAttribute('d')!)!;
     expect(Number(y)).toBeGreaterThan(0);
   });
+  it('holds its ground in high mountains without zones or lift above it', async () => {
+    const high = { at: (x: number, y: number) => 4200 + Math.abs(x - ELFER[0]) + Math.abs(y - ELFER[1]) };
+    use(changed({ airspace: () => ready([]), relief: () => ready(high) }, calmWeek({ lift: NO_LIFT })));
+    await openCut();
+    const picture = find('.pane-page svg[aria-label="Airspace cross-section"]');
+    const h = Number(picture.getAttribute('height'));
+    const ys = [
+      ...picture
+        .querySelector('path.ground')!
+        .getAttribute('d')!
+        .matchAll(/L[\d.-]+ ([\d.-]+)/g)
+    ];
+    expect(ys.length).toBeGreaterThan(100);
+    expect(ys.map(([, y]) => Number(y)).filter(y => y < 0 || y > h)).toEqual([]);
+  });
   it('is not known without a forecast of the lift', async () => {
     const zones = { airspace: () => ready([zone({ floor: fromGround(900) })]) };
     use(changed({ ...zones, week: () => blank('failed') }));
