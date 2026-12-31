@@ -54,7 +54,7 @@ interface Preferences {
   setFields(fields: StoredFields): void;
   /** Stores the view a URL describes, which a bare open starts on (`stored-view.ts`). */
   setView(params: URLSearchParams, auto: ModelId | null): void;
-  /** Removes the stored view and stores none while the map stays at the camera of `params`. */
+  /** Removes the stored view and, in this tab, stores none while the map stays at the camera of `params`. */
   clearView(params: URLSearchParams): void;
   setRecentSites(sites: readonly Site[]): void;
   clearRecentSites(): void;

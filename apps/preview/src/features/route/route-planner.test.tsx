@@ -1,4 +1,4 @@
-import { installExclusivePanels } from '../../app/exclusive-panels';
+import { glideOpen, installExclusivePanels } from '../../app/exclusive-panels';
 import { signal } from '@preact/signals';
 import { createRouteWiring, routeAside, routeOpen } from '../../app/route-wiring';
 import { waitFor } from '~tests/wait-for.js';
@@ -454,7 +454,16 @@ it('forgets the closed route on Clear location data, so the Route button opens a
     session.toggle();
     expect(session.encoded()).not.toBeNull();
     expect(session.encoded()).not.toBe(route);
+    // Glide over the route: its Back still brings the route back.
+    session.restore(route, false);
+    glideOpen.value = true;
+    const back = session.suspend(false)!;
+    session.forget();
+    glideOpen.value = false;
+    back();
+    expect([win.localStorage.getItem(ROUTE_KEY), session.encoded()]).toEqual([route, route]);
   } finally {
+    glideOpen.value = false;
     session.restore(null, false);
     win.localStorage.clear();
     vi.unstubAllGlobals();

@@ -21,6 +21,7 @@ import { CONDITION_COLOUR, segmentColour } from './route-colour';
 import { RouteWinds } from './route-winds';
 import { offlineAfter, offlineRoute, packStates, ROUTE_PACK, routeOffline, routeOfflineEnabled, routePackBounds, setOfflineRoute } from '../../app/pack-wiring';
 import { clearStoredRoutes, routeAside } from '../../app/route-wiring';
+import { glideOpen } from '../../app/exclusive-panels';
 import { packsSupported } from '../packs/pack-flag';
 import { apiBaseUrl, offlineFixture } from '../../app/services';
 import { groundAlong, groundEnvelope, releaseGround, type GroundEnvelope } from './route-ground';
@@ -1207,7 +1208,12 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       // The profile can cover the goal: the map then makes room, at most at this zoom.
       open([point, shortened(point, { lat: end.lat, lon: end.lng })], { fit: true, push: true, autoSuggest: true });
     },
-    forget() { if (clearStoredRoutes()) closed = suspended = null; },
+    forget() {
+      // Glide suspends the route without setting it aside: its Back brings the route back.
+      const keep = !!planner || (suspended !== null && (routeAside.peek() || glideOpen.peek()));
+      clearStoredRoutes(keep);
+      if (!keep) closed = suspended = null;
+    },
     escape: () => planner?.escape() ?? false,
     key: event => planner?.key(event) ?? false,
     encoded: () => encodedNow,

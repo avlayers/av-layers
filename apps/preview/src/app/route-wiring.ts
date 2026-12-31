@@ -12,15 +12,14 @@ export const routeOpen = signal(false);
 /** Whether a route waits behind an open forecast: the card then adds to it. */
 export const routeAside = signal(false);
 
-/** Removes the recent routes and, with no route open or set aside, the stored one; true when that went too. */
-export function clearStoredRoutes(): boolean {
+/** Clear location data: removes the recent routes and, unless `keep` (a route shows or waits behind a panel), the stored one. */
+export function clearStoredRoutes(keep: boolean): void {
   writeStored(ROUTE_RECENT_KEY, null);
-  if (routeOpen.peek() || routeAside.peek()) return false;
+  if (keep) return;
   // An older `1` names the stored route as the one kept offline: read it before that goes.
   offlineRoute();
   writeStored(ROUTE_KEY, null);
   writeStored(ROUTE_CONTROLLED_KEY, null);
-  return true;
 }
 
 /**
@@ -62,7 +61,7 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
     toggle: () => { void later(route => route.toggle()); },
     // Read at the press: the card closes next, which brings the route back.
     fromPoint: at => { const adds = routeAside.peek(); void later(route => route.fromPoint(at, adds)); },
-    forget: () => { if (session) session.forget(); else clearStoredRoutes(); },
+    forget: () => { if (session) session.forget(); else clearStoredRoutes(routeOpen.peek() || routeAside.peek()); },
     escape: () => session?.escape() ?? false,
     key: event => session?.key(event) ?? false,
     encoded: () => session ? session.encoded() : pending?.encoded ?? null,

@@ -1,7 +1,7 @@
 import type { XcSettings } from '../features/xc/xc-settings';
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { packsOpen } from './pack-wiring';
-import { routeAside } from './route-wiring';
+import { clearStoredRoutes, routeAside } from './route-wiring';
 import { asStartField, CLOUD_COVER_OVERLAY, cloudsPrecluded, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
@@ -448,7 +448,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       live.locationController?.clear();
       preferences.clearView(new URLSearchParams(window.location.search));
       preferences.clearRecentSites();
-      live.route?.forget();
+      // Without a map (no WebGL) there is no planner, but its keys may be stored.
+      if (live.route) live.route.forget(); else clearStoredRoutes(false);
       commands.hint('Location data cleared');
     },
     zoomIn() { live.map?.zoomIn(prefersReducedMotion() ? { duration: 0 } : undefined); },
