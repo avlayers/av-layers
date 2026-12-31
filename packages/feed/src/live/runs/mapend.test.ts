@@ -5,7 +5,9 @@ import { rowOf } from '../../../test/runs.ts';
 import { until } from '../../../test/until.ts';
 import { clockAt } from '../../clock.ts';
 import type { Choice } from '../../feed.ts';
-import { lackOf, LOADING, valueOf } from '../../reading.ts';
+import { blank, lackOf, LOADING, valueOf } from '../../reading.ts';
+import { xy } from '@av/pilot';
+import { DAY_MS } from '@av/contracts/time';
 import { createFrameResolver } from '../mapframe.ts';
 import { RequestCache } from '../requests.ts';
 import { createRuns } from './index.ts';
@@ -31,6 +33,11 @@ function server(...builds: PinnedBuild[]) {
     });
   return { api, runs, best, becomes };
 }
+
+const [X, Y] = xy(PLACE.lat, PLACE.lon);
+const BOX = [X, Y, X, Y] as const;
+/** A day whose noon is after the first run, 83 h after its cycle. */
+const DAY = { date: Math.floor((CYCLE + 83 * HOUR) / DAY_MS), noonMs: CYCLE + 83 * HOUR };
 
 describe('the run whose map ends last', () => {
   const gfs = buildOf({ model: 'gfs', id: 'gfs-168', cycle: CYCLE, hours: firstHours(168), shown: 72 });
@@ -85,8 +92,11 @@ describe('the run whose map ends last', () => {
     });
     expect(best({ model: 'hrdps' })).toEqual(['hrdps-74']);
     /* an hour after the first run waits for the later ones */
-    const { frameAt } = createFrameResolver({ runs, clockOf: () => clockAt('UTC', CYCLE) });
+    const { frameAt, dayViewAt } = createFrameResolver({ runs, clockOf: () => clockAt('UTC', CYCLE) });
     expect(frameAt(PLACE, CYCLE + 76 * HOUR, { model: null })).toBe(LOADING);
+    expect(valueOf(frameAt(PLACE, CYCLE + 10 * HOUR, { model: null }))?.run.buildId).toBe('hrdps-74');
+    /* and the XC day waits for noon of the day rather than show another moment */
+    expect(dayViewAt(BOX, CYCLE + 10 * HOUR, { model: null }, DAY)).toBe(LOADING);
     await until(() => {
       expect(best({ model: 'gfs' })).toEqual(['gfs-168']);
     });
@@ -95,5 +105,19 @@ describe('the run whose map ends last', () => {
     await becomes(['hrdps-74', 'icon-eu-77', 'gfs-168']);
     expect(best({ model: 'gfs' })).toEqual(['gfs-168', 'icon-eu-77']);
     expect(valueOf(frameAt(PLACE, CYCLE + 76 * HOUR, { model: null }))?.run.buildId).toBe('icon-eu-77');
+  });
+
+  it('reads the failure of a later run, and the XC day falls back to the other moment', async () => {
+    const { api, runs, becomes } = server(runWith('hrdps', 74), runWith('icon-eu', 77));
+    const { frameAt, dayViewAt } = createFrameResolver({ runs, clockOf: () => clockAt('UTC', CYCLE) });
+    const baseLatest = api.latest.getMockImplementation()!;
+    api.latest.mockImplementation(async (model: string) =>
+      model === 'icon-eu' ? Promise.reject(new Error('503')) : baseLatest(model)
+    );
+    await becomes(['hrdps-74']);
+    await until(() => {
+      expect(frameAt(PLACE, CYCLE + 76 * HOUR, { model: null })).toEqual(blank('failed'));
+    });
+    expect(valueOf(dayViewAt(BOX, CYCLE + 10 * HOUR, { model: null }, DAY))?.frame.run.buildId).toBe('hrdps-74');
   });
 });
