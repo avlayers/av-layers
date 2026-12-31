@@ -16,8 +16,9 @@ One isolate plans for 110 MiB while it serves 20 requests:
 | Parsed metadata | 8 |
 | Runtime and headroom | 22 |
 
-The caches fill their share. The coverage masks of all models stay in memory and take
-22 MiB of it, so the next region needs masks that load in part.
+The caches allocate their 32 MiB share across `ISOLATE_CACHE_BUDGETS`. The coverage masks of
+all configured models stay in memory and take about 15 MiB of their 22 MiB coverage budget,
+leaving headroom for the next regional model.
 
 The [replay](research/worker-memory.md) measured a small working set.
 
