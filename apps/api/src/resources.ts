@@ -277,6 +277,9 @@ export function reserveOptionalAllocation(bytes: number): (() => void) | undefin
   return () => { if (!released) { released = true; optionalFillBytes -= bytes; release(); } };
 }
 
+/** The Cache API of the data centre, absent outside a Worker. */
+export const edgeCache = (): Cache | undefined => typeof caches === 'undefined' ? undefined : (caches as CacheStorage & { default?: Cache }).default;
+
 /** A Cache API lookup slower than this is a miss: a stalled cache must not hold a request past the client's timeout. */
 export const CACHE_MATCH_TIMEOUT_MS = 1000;
 /** `cache.match(request)`, as undefined when it rejects or outlasts `CACHE_MATCH_TIMEOUT_MS`; a late hit's body is discarded. */

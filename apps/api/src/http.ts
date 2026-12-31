@@ -2,7 +2,7 @@ import type { Context } from 'hono';
 import fresh from 'fresh';
 import { CoverageError } from './coverage';
 import { sha256Hex } from '@av/contracts';
-import { countCacheHit, reserveAllocation, boundCachedResponse, createBoundedResponse, forkResponseForCache, matchCache, transferBodyLease, estimateJsonBytes, ObjectSizeError, ResourceLimitError, StorageUnavailableError, waitFor, type WaitContext } from './resources';
+import { countCacheHit, reserveAllocation, boundCachedResponse, createBoundedResponse, edgeCache, forkResponseForCache, matchCache, transferBodyLease, estimateJsonBytes, ObjectSizeError, ResourceLimitError, StorageUnavailableError, waitFor, type WaitContext } from './resources';
 import { Problem, fail } from './problem';
 
 const IMMUTABLE_TTL = 86400;
@@ -147,7 +147,7 @@ export async function cached(request: Request, expiresAt: string | undefined, ct
     if (ctx.metrics) ctx.metrics.responseCache = 'bypass';
     return finish(request, await build(), expiresAt, edgeUntil);
   }
-  const cache = typeof caches !== 'undefined' ? (caches as CacheStorage & { default?: Cache }).default : undefined;
+  const cache = edgeCache();
   const cacheUrl = new URL(request.url);
   if (representation) cacheUrl.searchParams.set('__representation', representation);
   const key = new Request(cacheUrl, { method: 'GET' });
