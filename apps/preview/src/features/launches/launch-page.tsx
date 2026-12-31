@@ -45,6 +45,8 @@ import { useForecastController } from '../forecast/use-forecast-controller';
 import { ParentCheck } from '../point/parent-check';
 import { airspaceAt, UNKNOWN_AIRSPACE } from '../airspace/airspace-query';
 import { resetAirspacePresence } from '../airspace/airspace-tiles';
+import { constrainedNetwork } from '../../platform/connection';
+import { whenIdle } from '../../platform/idle';
 import { online } from '../../platform/network';
 import { readStored } from '../../platform/storage';
 import { FIELDS_STORAGE_KEY, storedAirspace } from '../controls/field-overlays';
@@ -725,6 +727,13 @@ export function LaunchPage({
     if (span === '3d' && series && !seriesLoading && !isSwitching && !expired && seriesError === null) loadFullHorizon();
   }, [expired, isSwitching, loadFullHorizon, series, seriesError, seriesLoading, span]);
 
+  // The hill's terrain tiles (130-480 kB) wait until the forecast has loaded and the page idles; Save-Data skips them.
+  const [hillReady, setHillReady] = useState(false);
+  useEffect(() => {
+    if (hillReady || !series || seriesLoading || constrainedNetwork()) return;
+    return whenIdle(() => setHillReady(true));
+  }, [hillReady, series, seriesLoading]);
+
   // 5. Mount & refresh the synchronized Windgram + Meteogram + Skew-T deck
   useEffect(() => {
     if (!build || expired || siteLat === null || siteLon === null || !series || !windgramHost.current || !meteogramHost.current || !soundingHost.current) return;
@@ -735,7 +744,7 @@ export function LaunchPage({
       theme: wgTheme,
       timeZone,
       launch: site,
-      groundAlong,
+      groundAlong: hillReady ? groundAlong : undefined,
       airspace,
       totalFrames,
       loading: seriesLoading,
@@ -759,7 +768,7 @@ export function LaunchPage({
     } else {
       deckRef.current.refresh(series, opts);
     }
-  }, [airspace, build, expired, frameId, loadFullHorizon, selectFrame, series, seriesLoading, site, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
+  }, [airspace, build, expired, frameId, hillReady, loadFullHorizon, selectFrame, series, seriesLoading, site, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
 
   // Dispose deck when build, expiry, or coordinates change
   useEffect(() => () => {
