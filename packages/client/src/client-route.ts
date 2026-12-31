@@ -217,7 +217,6 @@ function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<
       const msl = layers['usable-lift-msl']?.status;
       if (msl === 'valid' || msl === 'no-usable-lift') continue;
     }
-    const neighbours = read.neighbours;
     // Fine packs carry categorical layers on the native grid only.
     if (fine && (ROUTE_NATIVE_LAYERS as readonly string[]).includes(layer)) {
       for (const neighbour of read.neighbours) {
@@ -234,7 +233,7 @@ function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<
       }
       continue;
     }
-    const cells = neighbours.map(n => {
+    const cells = read.neighbours.map(n => {
       const pack = packs.get(n.pack)!, l = offset(pack.layers, layer);
       if (l < 0) return null;
       const i = (l * pack.frames.length + frame) * pack.columns * pack.rows + n.index, raw = pack.values[i]!;
@@ -242,7 +241,7 @@ function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<
     });
     if (cells.some(cell => !cell)) continue;
     let sample;
-    try { sample = sampleCells({ contributors: neighbours }, cells as Cell[], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
+    try { sample = sampleCells({ contributors: read.neighbours }, cells as Cell[], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
     catch { continue; }
     layers[layer] = { ...sample, status: sampleStatusName(sample.status, layer) } as FrameSampleLayer;
   }
