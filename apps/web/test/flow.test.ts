@@ -1,0 +1,90 @@
+/** Wind trails with reduced motion: position on the land while dragging and strip fill at rest. */
+import { expect, it, vi } from 'vitest';
+import { ready, type Feed } from '@av/feed';
+import { Flow } from '@av/map';
+import { S } from '@av/state';
+import { mapStage } from '../src/map/MapView.tsx';
+import { changed, FROM, NOON, open, pass, settle, use } from './app.ts';
+import { inkOn } from './pens.ts';
+
+type Box = readonly [number, number, number, number];
+type Pt = readonly [number, number];
+
+const inWind = (east: number, north: number): Feed =>
+  changed({ wind: () => ready({ at: () => [east, north], from: FROM }) });
+
+const inBoxes = ([x, y]: Pt, boxes: readonly Box[]): boolean =>
+  boxes.some(([bx, by, bw, bh]) => x >= bx && x <= bx + bw && y >= by && y <= by + bh);
+
+it('keeps still trails in place while the map moves, and fills only the new strip at rest', async () => {
+  const rawStill = Flow.prototype.still;
+  let activeClip: Box[] | null = null;
+  let pendingRects: Box[] = [];
+  const restClips: Box[][] = [];
+  let painted: Pt[] = [];
+  const still = vi.spyOn(Flow.prototype, 'still').mockImplementation(function (this: Flow, ctx) {
+    rawStill.call(this, ctx);
+    const last = inkOn(mapStage()!.sheet('flow').canvas).at(-1)?.points ?? [];
+    if (activeClip) {
+      painted = painted.filter(pt => !inBoxes(pt, activeClip!));
+      painted.push(...last.filter(pt => inBoxes(pt, activeClip!)));
+      activeClip = null;
+    } else {
+      painted = last.slice();
+    }
+  });
+  let c: CanvasRenderingContext2D | null = null;
+  try {
+    use(inWind(5, 0));
+    await open();
+    Object.assign(S.map, { wind: true, marks: false, flow: true, launches: false });
+    await settle();
+
+    const stage = mapStage()!;
+    c = stage.sheet('flow');
+    const { w, h } = stage.size;
+    const before = painted.slice();
+    expect(before.length).toBeGreaterThan(50);
+
+    Object.assign(c, {
+      rect(rx: number, ry: number, rw: number, rh: number) {
+        pendingRects.push([rx, ry, rw, rh]);
+      },
+      clip() {
+        activeClip = pendingRects.slice();
+        pendingRects = [];
+        restClips.push(activeClip);
+      },
+      drawImage(_img: unknown, dx: number, dy: number) {
+        painted = painted
+          .map(([x, y]): Pt => [x + dx, y + dy])
+          .filter(([x, y]) => x >= 0 && x <= w && y >= 0 && y <= h);
+      }
+    });
+
+    for (let i = 0; i < 30; i++) {
+      stage.drag(1, 0);
+      await pass(17);
+    }
+    expect(still).toHaveBeenCalledTimes(1);
+    await pass(150);
+
+    expect(still.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(restClips).toEqual([[[0, 0, expect.closeTo(30, 5), h]]]);
+    const expected = before.map(([x, y]): Pt => [x + 30, y]).filter(([x, y]) => x >= 0 && x <= w && y >= 0 && y <= h);
+    const inPlace = expected.filter(([ex, ey]) => painted.some(([px, py]) => Math.hypot(px - ex, py - ey) <= 2));
+    expect(inPlace.length / expected.length).toBeGreaterThanOrEqual(0.95);
+
+    /* a new hour or height still draws a new picture at once */
+    const callsAfterRest = still.mock.calls.length;
+    S.t = NOON + 1;
+    await settle();
+    expect(still).toHaveBeenCalledTimes(callsAfterRest + 1);
+    S.map.height = { kind: 'sea', metres: 3000 };
+    await settle();
+    expect(still).toHaveBeenCalledTimes(callsAfterRest + 2);
+  } finally {
+    if (c) Object.assign(c, { rect: undefined, clip: undefined, drawImage: undefined });
+    still.mockRestore();
+  }
+});
