@@ -352,8 +352,8 @@ export const windDataSchema = /* @__PURE__ */ (() => {
   const reference = z.strictObject({ sha256: digest, bytes: z.number().check(z.int(), z.positive(), z.lte(WIND_FRAME_LIMIT)) });
   return z.strictObject({ version: z.literal(1), model: z.string(), buildId: z.string(),
     frames: z.array(z.strictObject({ id: z.string().check(z.regex(/^[A-Za-z0-9_-]{1,128}$/)), ...reference.shape })).check(z.minLength(1), z.maxLength(MAX_WIND_FRAMES)),
-    /** Shared frame layout object, or `heterogeneous` when frames differ. Absent on builds written before layout objects. */
-    layout: z.optional(z.union([reference, z.literal('heterogeneous')]))
+    /** Shared frame layout object, or `heterogeneous` when frames differ. */
+    layout: z.union([reference, z.literal('heterogeneous')])
   });
 })();
 /** Descriptor fields shared by every frame of a build, with shards described by `shardSchema`. */

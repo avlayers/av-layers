@@ -19,7 +19,7 @@ import { coverageMemory } from '../src/coverage';
 import { inFlightAllocationBytes, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST } from '../src/resources';
 import { readPointFineTerrainM } from '../src/wind-data';
 import { createApp } from '../src/index';
-import { apiRequest, bodyOf, fetchApi, gate, limiter, MemoryCache, rangeCalls, sha256Hex, storeManifest, waitContext, workerEnv, wrapGet } from './api-env';
+import { apiRequest, bodyOf, fetchApi, gate, limiter, MemoryCache, rangeCalls, sha256Hex, storeManifest, storeMapData, waitContext, workerEnv, wrapGet } from './api-env';
 import { NOW, attachNativeProfiles, createGroupedV5Fixture, createV5Fixture, finePoint, nativePoint } from './v5-fixture';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
@@ -635,8 +635,7 @@ describe('native profile API', () => {
       const descRef = putObj(`${prefix}/${frame.id}.json`, descBytes);
       return { id: frame.id, ...descRef };
     });
-    const rootBytes = new TextEncoder().encode(JSON.stringify({ version: 1, model: 'gfs', buildId: f.buildId, frames: frameRefs }));
-    const mapDataRef = putObj(`${prefix}.json`, rootBytes);
+    const mapDataRef = storeMapData(f, frameRefs);
     f.manifest.mapData = mapDataRef;
     storeManifest(f);
     const ptrKey = 'catalog/gfs/latest.json';

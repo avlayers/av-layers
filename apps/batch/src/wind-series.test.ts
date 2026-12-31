@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
+import { parseWindFrame, windFrameLayout } from '@av/contracts/wind-data';
 import { seriesPrefix, windSeriesSchema } from '@av/contracts/wind-series';
 import { MemoryStorage } from '~tests/memory-storage.js';
 import { isTopLevelIndexedCopyIndex, retainedIndexedCopies } from './indexed-copy-retention.js';
@@ -41,7 +42,9 @@ function publish(store: Store, buildId: string, retained: string[] = [], frameCo
     store.set(`${prefix}/map-data/f${frame}.json`, bytes);
     return { id: `f${frame}`, sha256: sha(bytes), bytes: bytes.length };
   });
-  const root = json({ version: 1, model: 'gfs', buildId, frames });
+  const layout = json(windFrameLayout(parseWindFrame(store.bytes(`${prefix}/map-data/f0.json`)!)));
+  store.set(`${prefix}/map-data/layout.json`, layout);
+  const root = json({ version: 1, model: 'gfs', buildId, frames, layout: { sha256: sha(layout), bytes: layout.length } });
   store.set(`${prefix}/map-data.json`, root);
   const entry = (id: string) => ({ buildId: id, manifestKey: `builds/gfs/${id}/manifest.json`, cycle: '2026-12-01T00:00:00.000Z', expiresAt: '2026-12-09T00:00:00.000Z',
     ...(id === buildId ? { mapData: { sha256: sha(root), bytes: root.length } } : {}) });

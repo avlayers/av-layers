@@ -12,65 +12,31 @@ it.each(index)('classifies the retained writer $file', entry => {
     model: string; product: object; responses: { manifest: { bytes: string } };
   };
   const manifest = manifestV5Schema.parse(JSON.parse(Buffer.from(corpus.responses.manifest.bytes, 'base64').toString()));
-  const build = classify(manifest, { ...getProduct(corpus.model)!, ...corpus.product });
-  expect(build).toMatchObject({ stormLevel: true, legacyClearance: true, legacyCloudSupport: false });
+  // `classify` reads the star version from the method id, as device code does.
+  expect(classify(manifest, { ...getProduct(corpus.model)!, ...corpus.product })).toMatchObject({ stormLevel: true, star: 'v19' });
 });
 
-it.each(['gfs', 'icon'])('checks each %s terrain column against its own clearance version', model => {
+it.each(['gfs', 'icon'])('reads each %s terrain column only with today\'s clearance caveat', model => {
   const product = getProduct(model)!;
-  const descriptors = createWholeDomainDescriptors(product);
-  const manifest = fixtureManifestV5({ model, layers: [...product.layers], descriptors });
-  const { layers, methods } = manifest.descriptors;
-  const id = layers['usable-lift-msl'].methodId;
-  expect(id).toMatch(/-v4$/);
-  expect(classify(manifest)).toMatchObject({ legacyClearance: false, legacyCloudSupport: false });
-  const method = methods[id]!;
-  const previous = id.replace(/-v4$/, '-v3');
+  const manifest = fixtureManifestV5({ model, layers: [...product.layers], descriptors: createWholeDomainDescriptors(product) });
+  const method = manifest.descriptors.methods[manifest.descriptors.layers['usable-lift-msl'].methodId]!;
+  expect(method.id).toMatch(/-v4$/);
+  expect(classify(manifest)).toMatchObject({ model });
   const fallback = method.caveats.findIndex(text => text.includes('native-lift-terrain-clearance-v3'));
-  expect(fallback).toBeGreaterThanOrEqual(0);
-  const current = method.caveats[fallback]!;
-  method.caveats[fallback] = current.replace('clearance-v3', 'clearance-v2');
-  expect(() => classify(manifest)).toThrow('descriptors match no variant');
-  function rename(to: string) {
-    for (const layer of Object.values(layers)) if (layer.methodId === method.id) layer.methodId = to;
-    manifest.method.id = manifest.method.id.replace(method.id, to);
-    delete methods[method.id];
-    method.id = to;
-    methods[to] = method;
-  }
-  rename(previous);
-  expect(classify(manifestV5Schema.parse(manifest))).toMatchObject({ legacyClearance: true, legacyCloudSupport: false });
-  method.caveats[fallback] = current;
-  expect(() => classify(manifest)).toThrow('descriptors match no variant');
-  rename(id.replace(/-v4$/, '-v03'));
+  method.caveats[fallback] = method.caveats[fallback]!.replace('clearance-v3', 'clearance-v2');
   expect(() => classify(manifest)).toThrow('descriptors match no variant');
 });
 
-const build = (model: string, buildId: string, uses: { star?: string; legacyStormLevel?: 'v1'; stormLevel?: boolean; expiresAt?: string; packsUntil?: string }) => ({
-  model, buildId, writer: `w${buildId}`, expiresAt: `2026-12-1${buildId}T00:00:00.000Z`, packsUntil: `2026-12-2${buildId}T00:00:00.000Z`,
-  legacyClearance: false, legacyCloudSupport: false, stormLevel: true, ...uses
+const build = (model: string, buildId: string, uses: { star?: string; stormLevel?: boolean; expiresAt?: string; packsUntil?: string }) => ({
+  model, buildId, writer: `w${buildId}`, expiresAt: `2026-12-1${buildId}T00:00:00.000Z`, packsUntil: `2026-12-2${buildId}T00:00:00.000Z`, stormLevel: true, ...uses
 });
 
-it('dates each capability by the builds that still use it', () => {
-  const rows = Object.fromEntries(matrix([
-    build('gfs', '1', { star: 'v9', legacyStormLevel: 'v1' }), build('gfs', '2', {}),
-    build('icon', '1', { star: 'v7' }), build('icon', '3', { star: 'v7' }), build('icon', '4', {})
-  ], 6).map(row => [row.id, row]));
-  expect(rows['earlier cloud support caveat']).toMatchObject({ builds: 0, until: null });
-  expect(rows['storm-level v1 descriptors']).toMatchObject({ builds: 1, models: ['gfs'], lastWriter: 'w1', until: '2026-12-11T00:00:00.000Z', device: false });
-  // The API reads a legacy star build until it expires; each variant is dated on its own.
-  expect(rows['star v9 descriptors']).toMatchObject({ builds: 1, models: ['gfs'], lastWriter: 'w1', until: '2026-12-11T00:00:00.000Z' });
-  expect(rows['star v7 descriptors']).toMatchObject({ builds: 2, lastWriter: 'w3', until: '2026-12-13T00:00:00.000Z' });
-  // GFS's newest build still has lift rasters.
-});
-
-it('tracks star < v8 wind checks as device code separate from API descriptors', () => {
+it('tracks star < v8 wind checks as device code', () => {
   const rows = Object.fromEntries(matrix([
     build('gfs', '1', { star: 'v7' }),
     build('gfs', '2', { star: 'v9' }),
     build('gfs', '3', {})
   ], 6).map(row => [row.id, row]));
-  expect(rows['star v7 descriptors']).toMatchObject({ builds: 1, device: false, until: '2026-12-11T00:00:00.000Z' });
   expect(rows['star < v8 wind checks']).toMatchObject({
     builds: 1, device: true, models: ['gfs'], lastWriter: 'w1', until: '2026-12-21T00:00:00.000Z',
     code: 'packages/client/src/client-assessment.ts WIND_CHECKS_STAR_METHOD_VERSION'
@@ -99,12 +65,12 @@ it('dates device code by the later of expiry and offline packs', () => {
 
 it('compares timestamps numerically and treats a rolled-back latestBuildId as active', () => {
   const rows = Object.fromEntries(matrix([
-    build('gfs', '1', { star: 'v7', expiresAt: '2026-12-11T00:00:00+02:00' }),
-    build('gfs', '2', { star: 'v7', expiresAt: '2026-12-10T23:00:00Z' }),
+    build('gfs', '1', { star: 'v7', expiresAt: '2026-12-11T00:00:00+02:00', packsUntil: '2026-12-11T00:00:00+02:00' }),
+    build('gfs', '2', { star: 'v7', expiresAt: '2026-12-10T23:00:00Z', packsUntil: '2026-12-10T23:00:00Z' }),
     build('gfs', '3', {})
   ], 6).map(row => [row.id, row]));
   // 2026-12-10T23:00:00Z is later than 2026-12-11T00:00:00+02:00 (22:00Z), even though the string sorts earlier.
-  expect(rows['star v7 descriptors']).toMatchObject({ until: '2026-12-10T23:00:00.000Z' });
+  expect(rows['star < v8 wind checks']).toMatchObject({ until: '2026-12-10T23:00:00.000Z' });
 
   // A rolled-back active build (latestBuildId = '1') keeps its capabilities marked 'newest'.
   const rolledBack = Object.fromEntries(matrix(
@@ -112,7 +78,6 @@ it('compares timestamps numerically and treats a rolled-back latestBuildId as ac
     6,
     new Map([['gfs', '1']])
   ).map(row => [row.id, row]));
-  expect(rolledBack['star v7 descriptors']).toMatchObject({ until: 'newest' });
   expect(rolledBack['star < v8 wind checks']).toMatchObject({ until: 'newest' });
 });
 
@@ -134,7 +99,7 @@ it('parses --api flags cleanly', () => {
 it('handles catalog unavailability: skips publication-unavailable, checks not-retained runs, and aborts on invalid/incomplete', async () => {
   const product = getProduct('gfs')!, model = product.modelId;
   const fixtureManifest = fixtureManifestV5({
-    model, layers: [...product.layers], descriptors: createWholeDomainDescriptors(product, { legacyStar: 'v9' })
+    model, layers: [...product.layers], descriptors: createWholeDomainDescriptors(product)
   });
 
   const requested: string[] = [];
@@ -158,7 +123,7 @@ it('handles catalog unavailability: skips publication-unavailable, checks not-re
   expect(requested).not.toContain('https://api.example.com/v1/models/icon/runs');
   expect(res.idle).toEqual(['icon', 'hrrr']);
   expect(res.builds).toHaveLength(1);
-  expect(res.builds[0]).toMatchObject({ model, buildId: fixtureManifest.buildId, star: 'v9' });
+  expect(res.builds[0]).toMatchObject({ model, buildId: fixtureManifest.buildId, star: 'v19' });
 
   for (const error of ['publication-invalid', 'publication-incomplete', undefined]) {
     await expect(collectBuilds('https://api.example.com', async () => ({
@@ -174,8 +139,6 @@ it('keeps device code that the first kept run of a past day uses, also for a sta
   expect(rows([])['star < v8 wind checks']).toMatchObject({ builds: 0, until: null, past: [] });
   expect(rows([v7])['star < v8 wind checks']).toMatchObject({ builds: 0, until: 'past days', past: ['gfs'] });
   expect(rows([v7])['no storm level']).toMatchObject({ until: 'past days', past: ['gfs'] });
-  // The API checks descriptors of live builds only, so its rows may still go.
-  expect(rows([v7])['star v7 descriptors']).toMatchObject({ until: null, past: [] });
   expect(rows([{ ...v7, star: 'v19', stormLevel: true }])['star < v19 cautions and 44 km/h gust hazard']).toMatchObject({ until: null, past: [] });
 
   // A kept run's star version is read from its method id, without matching a descriptor variant.
@@ -188,7 +151,7 @@ it('keeps device code that the first kept run of a past day uses, also for a sta
 
 it('reads the first kept run of each model by month, and accepts an API without history', async () => {
   const product = getProduct('gfs')!;
-  const kept = fixtureManifestV5({ model: 'gfs', layers: [...product.layers], descriptors: createWholeDomainDescriptors(product, { legacyStar: 'v9' }) });
+  const kept = fixtureManifestV5({ model: 'gfs', layers: [...product.layers], descriptors: createWholeDomainDescriptors(product) });
   const requested: string[] = [];
   const fetchJson = (history: (url: string) => unknown) => async (url: string, missing?: 'skip') => {
     requested.push(url);
@@ -203,7 +166,7 @@ it('reads the first kept run of each model by month, and accepts an API without 
     if (url.endsWith('/history/icon/runs?month=2026-12')) return { runs: [] };
     return undefined;
   }));
-  expect(res.kept).toEqual([{ model: 'gfs', buildId: kept.buildId, star: 'v9', stormLevel: kept.surfaces.some(surface => surface.layers.includes('storm-level')) }]);
+  expect(res.kept).toEqual([{ model: 'gfs', buildId: kept.buildId, star: 'v19', stormLevel: kept.surfaces.some(surface => surface.layers.includes('storm-level')) }]);
   expect(requested.filter(url => url.includes('/history/'))).toHaveLength(4);
   // A 404 from an API without the history route.
   expect((await collectBuilds('https://api.example.com', fetchJson(() => undefined))).kept).toEqual([]);

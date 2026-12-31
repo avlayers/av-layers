@@ -382,7 +382,7 @@ async function verifyRemoteWind(store: ObjectStorage, manifest: ManifestV5, refe
   const { frames, layout, grids } = parseWindRoot(root.bytes, manifest), parts = new Array<ReturnType<typeof windFrameObjects>>(frames.length);
   const expectedExtra = new Set<string>();
   let shared: FrameLayout | undefined;
-  if (layout && layout !== 'heterogeneous') {
+  if (layout !== 'heterogeneous') {
     const layoutKey = `${prefix}/map-data/layout.json`;
     const object = await store.get(layoutKey, undefined, layout.bytes, signal);
     if (!object) throw new Error('Remote wind layout missing');
