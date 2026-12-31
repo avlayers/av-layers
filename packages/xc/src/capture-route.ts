@@ -5,7 +5,7 @@ import {
 } from '@av/contracts/wind-data';
 import {
   CAPE, GUST, INTERIOR, LCL_FLAGS, LCL_MIN, LCL_SUPPORT, LCL_TIER, MISSING, NATIVE, PRECIP,
-  ROUTE_FIELDS, SCALAR_BYTES, SCALARS, STAR, STAR_NO_LIFT, TERRAIN, WIND_500M_AGL_MODE, WSTAR, writeRouteCell,
+  ROUTE_FIELDS, RouteGroundRange, SCALAR_BYTES, SCALARS, STAR, STAR_NO_LIFT, TERRAIN, WIND_500M_AGL_MODE, WSTAR, writeRouteCell,
   type FootprintSample, type Lift, type RouteField, type Wind
 } from './route-inputs.ts';
 
@@ -124,7 +124,7 @@ export function captureRouteFrames(save: (index: number, bytes: Uint8Array | und
           writeRouteCell(output, cell, lift, wind(cell, WIND_500M_AGL_MODE, nx, ny), wind(cell, WIND_LIFT_MODE, nx, ny),
             cellBytes, !!interior && edge(c, r));
         } catch (err) {
-          if (!(err instanceof RangeError)) throw err;
+          if (!(err instanceof RouteGroundRange)) throw err;
           unsupported = true;
           supported = false;
         }

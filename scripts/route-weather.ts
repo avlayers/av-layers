@@ -14,10 +14,14 @@ import type { ObjectStorage } from '../apps/batch/src/storage.js';
 /** An XC file written before `v4` keeps its `v3` copy, so the map and the finder follow one airspace rule (#1987). */
 export async function needsRouteWeather(store: ObjectStorage, model: string, buildId: string, hasXc: boolean, signal?: AbortSignal): Promise<boolean> {
   const head = await store.head(routeWeatherKey(routeWeatherPrefix(model, buildId)), signal);
-  if (!head) return !(hasXc && await store.head(routeWeatherKey(routeWeatherPrefix(model, buildId, 'v3')), signal));
-  if (!/^[a-f0-9]{64}$/.test(head.metadata?.sha256 ?? '')) throw new Error('Missing route weather index digest');
+  if (!head) {
+    const old = hasXc && await store.head(routeWeatherKey(routeWeatherPrefix(model, buildId, 'v3')), signal);
+    return !(old && DIGEST.test(old.metadata?.sha256 ?? ''));
+  }
+  if (!DIGEST.test(head.metadata?.sha256 ?? '')) throw new Error('Missing route weather index digest');
   return false;
 }
+const DIGEST = /^[a-f0-9]{64}$/;
 
 /** Stage one shard per file in forecast order, then pack its time windows in the reader's range order. */
 export async function stageRouteWeather(

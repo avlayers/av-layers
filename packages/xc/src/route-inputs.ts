@@ -58,8 +58,10 @@ function writeWind(view: DataView, at: number, [u, v, status]: Wind) {
 
 // `v4` stores the crest and the lowest ground as whole metres in Int16, `NO_GROUND` where the crest is missing.
 const NO_GROUND = -32768;
+/** Ground a `v4` cell can't hold: the writer withdraws the copy (`capture-route.ts`). */
+export class RouteGroundRange extends RangeError {}
 const groundCode = (m: number) => {
-  if (!(m > NO_GROUND && m <= 32767) || !Number.isInteger(m)) throw new RangeError('Route ground out of range');
+  if (!(m > NO_GROUND && m <= 32767) || !Number.isInteger(m)) throw new RouteGroundRange('Route ground out of range');
   return m;
 };
 

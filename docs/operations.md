@@ -117,7 +117,8 @@ grid, horizon, fields and terrain. `AV_ROUTE_WEATHER` lists the models whose cop
 number in `route-estimate-v…`, the cache key of the API.
 
 After a deploy that raises the version of the folder, new builds get the new copy from their own
-jobs. To give live builds one sooner:
+jobs. Leave `v4` to them: a copy started by hand beside an older XC file follows another airspace
+rule than the map. For a later version, to give live builds one sooner:
 
 1. Start the job for each live build that has no copy yet, a few models at a time.
 2. Read `routeWeather` in the job's summary. A new copy reports its objects and bytes.
