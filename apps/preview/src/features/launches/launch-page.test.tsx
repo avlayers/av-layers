@@ -2800,6 +2800,56 @@ describe('LaunchPage Peak shortcut', () => {
     expect(activeDayBtn?.querySelector<HTMLElement>('.launch-day-dot')?.style.getPropertyValue('--swatch-bg')).toBe(starSwatch('hazard', bandSwatches('stone')));
     expect(host.querySelector('button.launch-peak-btn')).toBeNull();
   });
+
+  it('marks mixed hazard days on the day chip: hatched dot when peak is below ½★, stars plus warn glyph otherwise (#1938)', async () => {
+    const build = makeBuild();
+    const morningFrame = build.manifest.frames.find(f => f.id === 'f009')!;
+    const ratedFrame = build.manifest.frames.find(f => f.id === 'f012')!;
+    const hazardSwatch = starSwatch('hazard', bandSwatches('stone'));
+
+    // Hazard + clean 0★ -> hatched dot, no stars, no warn glyph, spoken hazard.
+    mountWithSeries(build, makeSeriesFromStars(build, id => (id === ratedFrame.id ? 0 : 'hazard')), morningFrame.validTime);
+    await flushEffects();
+    let activeDayBtn = host.querySelector<HTMLButtonElement>('button.launch-day-btn[aria-pressed="true"]')!;
+    expect(activeDayBtn.hasAttribute('data-hazard')).toBe(true);
+    expect(activeDayBtn.querySelector<HTMLElement>('.launch-day-dot')?.style.getPropertyValue('--swatch-bg')).toBe(hazardSwatch);
+    expect(activeDayBtn.querySelector('.launch-day-stars')).toBeNull();
+    expect(activeDayBtn.querySelector('.launch-day-hazard')).toBeNull();
+    expect(activeDayBtn.querySelector('.sr-only')?.textContent).toBe(', hazard');
+    expect(host.querySelector('button.launch-peak-btn')).toBeNull();
+
+    // Hazard + clean 3★ -> 3★ dot + 3★ text + warn glyph + spoken hazard; Peak still targets the 3★ hour.
+    const completeRaw = { 'wind-gust-10m': 4, 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0 };
+    const cleanMixedSeries: PointSeries = {
+      model: 'gfs', buildId: build.manifest.buildId, point: { lat: SITE.lat, lon: SITE.lon }, siteTerrain: 1200,
+      frames: build.manifest.frames.map(f => {
+        const base = f.id === ratedFrame.id
+          ? starHour(3, 'climb', 0, completeRaw)
+          : starHour('hazard', 'storm', 0, { ...completeRaw, 'storm-level': 3 });
+        return { ...base, id: f.id, validTime: f.validTime, intervalStart: f.intervalStart, intervalEnd: f.intervalEnd };
+      })
+    } as unknown as PointSeries;
+    render(null, host);
+    mountWithSeries(build, cleanMixedSeries, morningFrame.validTime);
+    await flushEffects();
+    activeDayBtn = host.querySelector<HTMLButtonElement>('button.launch-day-btn[aria-pressed="true"]')!;
+    expect(activeDayBtn.hasAttribute('data-hazard')).toBe(true);
+    expect(activeDayBtn.querySelector<HTMLElement>('.launch-day-dot')?.style.getPropertyValue('--swatch-bg')).toBe(starSwatch(3, bandSwatches('stone')));
+    expect(activeDayBtn.querySelector('.launch-day-stars [aria-hidden="true"]')?.textContent).toBe('3★');
+    expect(activeDayBtn.querySelector('.launch-day-stars .sr-only')?.textContent).toBe(', 3 stars, hazard');
+    expect(activeDayBtn.querySelector('.launch-day-hazard')).not.toBeNull();
+    expect(host.querySelector('button.launch-peak-btn')).not.toBeNull();
+
+    // All clean 0★ -> no dot, no stars, no warn glyph, no data-hazard.
+    render(null, host);
+    mountWithSeries(build, makeSeriesFromStars(build, () => 0), morningFrame.validTime);
+    await flushEffects();
+    activeDayBtn = host.querySelector<HTMLButtonElement>('button.launch-day-btn[aria-pressed="true"]')!;
+    expect(activeDayBtn.hasAttribute('data-hazard')).toBe(false);
+    expect(activeDayBtn.querySelector('.launch-day-dot')).toBeNull();
+    expect(activeDayBtn.querySelector('.launch-day-stars')).toBeNull();
+    expect(activeDayBtn.querySelector('.launch-day-hazard')).toBeNull();
+  });
 });
 
 describe('LaunchPage selected hour', () => {

@@ -55,7 +55,7 @@ export interface Site extends GeoPoint {
   readonly region?: string;
   readonly regionEnglish?: string;
   readonly country?: string;
-  /** From the search index: metres above sea level. */
+  /** From a loaded tile or the search index: metres above sea level. */
   readonly altitude?: number;
   /** From the search index: the English name where it differs. */
   readonly english?: string;
