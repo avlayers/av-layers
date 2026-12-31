@@ -1,5 +1,5 @@
 /** A run of a model, and the order of several runs for a moment. */
-import { lateRun, type PinnedBuild } from '@av/client';
+import { lateRun, runCycle, type PinnedBuild } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { midnightOf, type Clock } from '../../clock.ts';
@@ -28,6 +28,7 @@ export function runFrom(build: PinnedBuild, now: () => number, isWithdrawn = () 
     name: option?.label ?? model.toUpperCase(),
     gridKm: gridOf(option?.nominalDxMeters ?? UNLISTED_GRID),
     cycle: Date.parse(manifest.cycle),
+    forced: Date.parse(runCycle(manifest)),
     start: Date.parse(manifest.frames[0]?.validTime ?? manifest.cycle),
     end: Date.parse(manifest.frames.at(-1)?.validTime ?? manifest.cycle),
     mapUntil: Date.parse(renderedFrames(manifest).at(-1)?.validTime ?? manifest.cycle),

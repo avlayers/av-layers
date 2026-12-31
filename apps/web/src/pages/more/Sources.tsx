@@ -35,7 +35,7 @@ function RunLine({ run }: { readonly run: Run }) {
       <b>
         {run.name}
         <small>
-          {momentText(run.cycle)}
+          {momentText(run.forced)}
           {run.late && <Icon id="clock" size="xs" />}
         </small>
       </b>

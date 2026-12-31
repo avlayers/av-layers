@@ -102,7 +102,7 @@ export const unflyableEstimate = (
   unflyableReason: XcEstimate['unflyableReason'],
   unflyableDetail?: XcEstimate['unflyableDetail']
 ): XcEstimate => ({
-  from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
+  from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0, forced: 0 },
   polar: 'pg-sport',
   trimSpeedMps: kmh(39),
   localSolarDate: '2026-08-14',
@@ -127,6 +127,7 @@ const CROSSING_RUN: Run = {
   model: 'gfs',
   name: 'GFS',
   cycle: 0,
+  forced: 0,
   buildId: 'gfs-dl-1',
   gridKm: 28,
   start: 0,

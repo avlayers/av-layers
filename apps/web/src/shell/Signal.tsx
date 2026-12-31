@@ -24,11 +24,11 @@ interface Status {
   readonly action?: string;
 }
 /** The age of a run: `22 h`. A time would read as that of the map. */
-const ageText = ({ cycle }: Run): string => `${Math.round((msOf(nowT()) - cycle) / HOUR_MS)} h`;
+const ageText = ({ forced }: Run): string => `${Math.max(0, Math.round((msOf(nowT()) - forced) / HOUR_MS))} h`;
 function offline(run: Run | null | undefined): Status {
   const { icon, name } = REASONS.offline;
   return run
-    ? { icon, from: ageText(run), label: `${name}. Forecast from ${momentText(run.cycle)}` }
+    ? { icon, from: ageText(run), label: `${name}. Forecast from ${momentText(run.forced)}` }
     : { icon, from: '', label: name };
 }
 /** The time is before the first hour of the forecasts, or after their last one. */
@@ -56,7 +56,7 @@ function noForecast(extent: ReturnType<typeof extentAt>, lack: Reading<never> | 
 /** What is wrong with the run of this time. */
 function doubt(run: Run, lack: Reading<never> | null): Status | null {
   const { name } = run;
-  const made = momentText(run.cycle);
+  const made = momentText(run.forced);
   if (lack?.state === 'blank')
     return { icon: 'off', from: name, label: `Part of the forecast missing. Showing ${name}` };
   if (S.model && run.model !== S.model) {
@@ -156,7 +156,7 @@ export function Signal() {
     if (!run) return at && noForecast(extent, lack, lack ? undefined : week?.start);
     /* the server did not answer in time, although other requests get through */
     if (run.isStored)
-      return { icon: 'nosignal', from: ageText(run), label: `Saved forecast from ${momentText(run.cycle)}` };
+      return { icon: 'nosignal', from: ageText(run), label: `Saved forecast from ${momentText(run.forced)}` };
     return end ?? doubt(run, lack) ?? xcStatus();
   }
   return (
