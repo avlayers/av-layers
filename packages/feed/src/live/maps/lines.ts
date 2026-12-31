@@ -1,14 +1,14 @@
 /** Isobars and convergence lines. */
 import { distanceM, gridSpacingM } from '@av/contracts/geometry';
-import { CONVERGENCE_LINE_MAX_SPACING_M, CONVERGENCE_SWATCH_TOP, convergenceTopMps } from '@av/contracts/layers';
-import { isobarLattice } from '@av/client/contours';
+import { CONVERGENCE_LINE_LEVELS, CONVERGENCE_LINE_MAX_SPACING_M, convergenceScale } from '@av/contracts/layers';
+import { contourLines, isobarLattice } from '@av/client/contours';
 import { distance, latLon, metresPerUnit, xy, type Box, type Pos } from '@av/pilot';
 import type { Choice, LineId, Lines } from '../../feed.ts';
 import { blank, unserved, type Reading } from '../../reading.ts';
 import { valueIn } from '../air.ts';
 import { geometryOf, nativeGrid } from '../cells.ts';
 import { metresAcross } from '../view.ts';
-import { crests, isolines, smoothed, type Dot, type Lattice } from '../trace.ts';
+import { crests, smoothed, type Dot, type Lattice } from '../trace.ts';
 import type { Hold } from './retained.ts';
 import type { MapSource, MapView } from './source.ts';
 import { fieldValue, numbers, type LayerTiles } from './tiles.ts';
@@ -83,11 +83,13 @@ function isobars(lattice: Lattice, at: (dot: Dot) => Pos): Lines['lines'] {
   const known = Array.from(lattice.v).filter(Number.isFinite);
   const finer = Math.max(DENSE_REFINEMENT, Math.ceil(TRACE_CELLS / (Math.max(lattice.cols, lattice.rows) - 1)));
   const fine = smoothed(lattice, finer);
+  const valid = Uint8Array.from(fine.v, v => Number(Number.isFinite(v)));
+  const place = (i: number, j: number) => at([i / finer, j / finer]) as [number, number];
   const lines: Lines['lines'][number][] = [];
   const highest = Math.max(...known);
   for (let value = Math.ceil(Math.min(...known) / STEP_HPA) * STEP_HPA; value <= highest; value += STEP_HPA)
-    for (const line of isolines(fine, value))
-      if (line.length > 3) lines.push({ value, points: line.map(([i, j]) => at([i / finer, j / finer])) });
+    for (const points of contourLines(fine.v, fine.cols, fine.rows, value, place, { valid, minVertices: 4 }))
+      lines.push({ value, points });
   return lines;
 }
 
@@ -98,8 +100,8 @@ const SHORTEST_M = 6000;
 function meetings({ mosaic, grid }: LayerTiles): Lines['lines'] {
   const { stride, originX, originY, width: cols, height: rows } = mosaic;
   const geometry = geometryOf(grid);
-  /* a third of the greatest value on the scale of this layer */
-  const min = (0.49 * convergenceTopMps(gridSpacingM(grid))) / CONVERGENCE_SWATCH_TOP;
+  /* the thin Convergence line: about a third of the top of the scale of this grid */
+  const min = CONVERGENCE_LINE_LEVELS[0] * convergenceScale(gridSpacingM(grid));
   const v = Float64Array.from({ length: cols * rows }, (_, i) => fieldValue(mosaic, i) ?? 0);
   const place = ([i, j]: Dot): Pos[] => {
     const centre = (stride - 1) / 2;
