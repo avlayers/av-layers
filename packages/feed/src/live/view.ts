@@ -1,6 +1,6 @@
 /** Rounds views to steps, so a small movement of the map needs no request and every answer is larger than the screen. */
 import type { GeographicBounds, Grid } from '@av/contracts/geometry';
-import { latLon, metresPerUnit, WORLD, type Box, type LatLon } from '@av/pilot';
+import { UNITS_PER_DEGREE, latLon, metresPerUnit, WORLD, type Box, type LatLon } from '@av/pilot';
 
 export interface View {
   readonly key: string;
@@ -34,8 +34,13 @@ export function viewOf([x0, y0, x1, y1]: Box): View {
   return {
     key: box.join(),
     box,
-    middle: { lat: round(latLon(middle).lat), lon: turn(middle[0] / 1024 - 180) },
-    bounds: [all ? -180 : turn(box[0] / 1024 - 180), round(south), all ? 180 : turn(box[2] / 1024 - 180), round(north)],
+    middle: { lat: round(latLon(middle).lat), lon: turn(middle[0] / UNITS_PER_DEGREE - 180) },
+    bounds: [
+      all ? -180 : turn(box[0] / UNITS_PER_DEGREE - 180),
+      round(south),
+      all ? 180 : turn(box[2] / UNITS_PER_DEGREE - 180),
+      round(north)
+    ],
     metresPerPixel: () => metresPerPixel
   };
 }

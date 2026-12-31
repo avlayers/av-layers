@@ -1,4 +1,5 @@
 // Launch terrain for `pnpm sites:build`: altitude and the sectors a launch faces, from Copernicus GLO-30.
+import { EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
 import { existsSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { fromUrl } from 'geotiff';
@@ -61,7 +62,8 @@ interface RasterGrid { readonly west: number; readonly north: number; readonly d
 
 /** The pixel window `[x0, y0, x1, y1)` to read around a point, and the point's place in it. */
 export function patchWindow(grid: RasterGrid, lat: number, lon: number): { box: readonly [number, number, number, number]; x: number; y: number; dxM: number; dyM: number } {
-  const dxM = 111320 * Math.cos(lat * Math.PI / 180) * Math.abs(grid.dx), dyM = 110540 * Math.abs(grid.dy);
+  const latitudeMetresPerDegree = 110_540;
+  const dxM = EQUATOR_M_PER_DEGREE * Math.cos(lat * Math.PI / 180) * Math.abs(grid.dx), dyM = latitudeMetresPerDegree * Math.abs(grid.dy);
   const cx = (lon - grid.west) / grid.dx, cy = (lat - grid.north) / grid.dy, hx = Math.ceil(WINDOW_M / dxM), hy = Math.ceil(WINDOW_M / dyM);
   const box = [Math.max(0, Math.floor(cx) - hx), Math.max(0, Math.floor(cy) - hy), Math.min(grid.width, Math.floor(cx) + hx + 1), Math.min(grid.height, Math.floor(cy) + hy + 1)] as const;
   return { box, x: cx - box[0], y: cy - box[1], dxM, dyM };

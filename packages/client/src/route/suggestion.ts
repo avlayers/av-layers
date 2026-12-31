@@ -1,5 +1,7 @@
+import { KPH_PER_MPS } from '@av/contracts/units';
 import type { SuggestedXcRoute } from '@av/contracts/xc-route';
-import type { Turnpoint } from './model.ts';
+import { MIN_LEG_SPEED_MPS } from '@av/contracts/route-limits';
+import { MAX_SPEED_KMH, MIN_SPEED_KMH, type Turnpoint } from './model.ts';
 
 /** Restore the selected launch and turn the optimizer's leg speeds into a ground schedule. */
 export function unpackSuggestedRoute(route: SuggestedXcRoute, o: Turnpoint) {
@@ -9,8 +11,8 @@ export function unpackSuggestedRoute(route: SuggestedXcRoute, o: Turnpoint) {
   });
   return {
     points,
-    taskSpeed: Math.max(5, Math.min(80, Math.round(route.averageSpeedKmh))),
-    legSpeeds: route.legSpeedsKmh?.length === points.length - 1 ? route.legSpeedsKmh.map(v => Math.max(0.5, v / 3.6)) : null,
+    taskSpeed: Math.max(MIN_SPEED_KMH, Math.min(MAX_SPEED_KMH, Math.round(route.averageSpeedKmh))),
+    legSpeeds: route.legSpeedsKmh?.length === points.length - 1 ? route.legSpeedsKmh.map(v => Math.max(MIN_LEG_SPEED_MPS, v / KPH_PER_MPS)) : null,
     dwellS: Math.round(route.launchDwellSeconds ?? 0),
     startMs: Date.parse(route.startTime)
   };

@@ -1,3 +1,5 @@
+import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
+import { scheduleKmh } from '@av/versions/schedule';
 import { batch, computed, effect, signal } from '@preact/signals';
 import { render } from 'preact';
 import { frameStepMs, hasNativeProfiles, type DisplayUnits, type PinnedBuild, type RouteSampleValues } from '@av/client';
@@ -8,7 +10,8 @@ import { solarPosition } from '@av/solar';
 import type { Map } from 'maplibre-gl';
 import { barbImage, createRouteEditor, windMarkPlacement } from './route-editor';
 import { RouteForecast } from '@av/client/route/forecast';
-import { cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, pointAlong, unwrapped, type SpeedMode, type Turnpoint } from '@av/client/route/model';
+import { MIN_LEG_SPEED_MPS } from '@av/contracts/route-limits';
+import { cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, MIN_SPEED_KMH, MAX_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, pointAlong, unwrapped, type SpeedMode, type Turnpoint } from '@av/client/route/model';
 import { withRecent } from './route-recent';
 import { departure, flightScore, planFlight, profileStart, readFlight, startHours } from '@av/client/route/hours';
 import { evaluateSensitivity } from '@av/client/route/sensitivity';
@@ -22,7 +25,7 @@ import { packsSupported } from '../packs/pack-flag';
 import { apiBaseUrl, offlineFixture } from '../../app/services';
 import { groundAlong, groundEnvelope, releaseGround, type GroundEnvelope } from './route-ground';
 import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_MODE_KEY, ROUTE_SPEED_KEY } from '@av/versions';
-import { displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { KPH_PER_MPS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { knownHazard } from './route-verdict';
 import { RouteStrip, type RouteActions, type RouteMode, type Sheet } from './route-strip';
 import { arrivalCoverage, loadSection, type RouteProfile } from './route-profile';
@@ -46,7 +49,7 @@ const MIN_VIEW_M = 15_000, OPEN_VIEW_M = 40_000;
 /** A recent route takes the name of a launch this close to its start. */
 const RECENT_NAME_M = 3000;
 
-const readSpeed = (): number => { const value = Number(readStored(ROUTE_SPEED_KEY)); return value >= 5 && value <= 80 ? value : DEFAULT_SPEED_KMH; };
+const readSpeed = (): number => { const value = Number(readStored(ROUTE_SPEED_KEY)); return value >= MIN_SPEED_KMH && value <= MAX_SPEED_KMH ? value : DEFAULT_SPEED_KMH; };
 const readSpeedMode = (): SpeedMode => readStored(ROUTE_MODE_KEY) === 'ground' ? 'ground' : 'air';
 
 const readRecent = (): string[] => {
@@ -87,7 +90,7 @@ const sitePoint = (s: { readonly lat: number; readonly lon: number; readonly nam
   ...(s.altitude != null && Number.isFinite(s.altitude) ? { launchAltM: s.altitude } : {})
 });
 const parseSchedule = (pts: readonly Turnpoint[], b: RouteBriefing, fallbackRun: string | null) => {
-  const legs = b.routeSpeedMode === 'ground' && b.routeLegSpeeds?.length === pts.length - 1 ? b.routeLegSpeeds.map(v => Math.max(0.5, v / 3.6)) : null;
+  const legs = b.routeSpeedMode === 'ground' && b.routeLegSpeeds?.length === pts.length - 1 ? b.routeLegSpeeds.map(v => Math.max(MIN_LEG_SPEED_MPS, v / KPH_PER_MPS)) : null;
   const dwell = b.routeSpeedMode === 'ground' && (b.routeLaunchDwellS ?? 0) > 0 ? Math.round(b.routeLaunchDwellS!) : 0;
   return legs || dwell ? { legs, dwell, buildId: b.routeScheduleBuildId ?? (b.run !== undefined ? b.run : fallbackRun) } : null;
 };
@@ -211,12 +214,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const complete = computed(() => loading.value ? null : profile.value);
   const stepHours = computed(() => {
     const p = profile.value, frames = runFrames.value;
-    const max = p ? Math.max(3_600_000, ...p.samples.map(s => frames.find(f => f.id === s.frame)?.stepMs ?? 0)) : 3_600_000;
-    return max > 3_600_000 ? Math.round(max / 3_600_000) : undefined;
+    const max = p ? Math.max(HOUR_MS, ...p.samples.map(s => frames.find(f => f.id === s.frame)?.stepMs ?? 0)) : HOUR_MS;
+    return max > HOUR_MS ? Math.round(max / HOUR_MS) : undefined;
   });
   const canStep = (deltaMin: number) => {
     const at = departureMs.value;
-    return at !== null && !!departure(runFrames.value, at + deltaMin * 60_000, timeZone.value)?.covered;
+    return at !== null && !!departure(runFrames.value, at + deltaMin * MINUTE_MS, timeZone.value)?.covered;
   };
   // Hour chips usually share packs. Recompute scenarios only when their evidence changes.
   const packs = computed(() => { void hourScores.value; return forecast.version; });
@@ -282,7 +285,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   function commit(next: readonly Turnpoint[], { edited = true, seed = false, warned = false } = {}): void {
     if (next.length < 2) return;
     const kept = next.slice(0, MAX_TURNPOINTS);
-    if ((cumulativeM(kept).at(-1) ?? 0) > MAX_ROUTE_M) { host.hint('Routes stop at 500 km'); editor.setPoints(points.value); return; }
+    if ((cumulativeM(kept).at(-1) ?? 0) > MAX_ROUTE_M) { host.hint(`Routes stop at ${MAX_ROUTE_M / 1000} km`); editor.setPoints(points.value); return; }
     batch(() => {
       pushUndo();
       if (!seed) {
@@ -331,7 +334,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const { points: nextPts, taskSpeed, legSpeeds, dwellS, startMs: nextMs } = xc.unpackSuggestedRoute(route, startOrigin);
     if ((cumulativeM(nextPts).at(-1) ?? 0) > MAX_ROUTE_M) {
       if (reseedOrigin.peek()) dropReseed();
-      host.hint('Routes stop at 500 km');
+      host.hint(`Routes stop at ${MAX_ROUTE_M / 1000} km`);
       return;
     }
     batch(() => {
@@ -434,7 +437,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     },
     speed(kmh: number) {
       cancelReseed();
-      const clamped = Math.max(5, Math.min(80, Math.round(kmh * 10) / 10));
+      const clamped = Math.max(MIN_SPEED_KMH, Math.min(MAX_SPEED_KMH, Math.round(kmh * 10) / 10));
       batch(() => { clearSchedule(); speedKmh.value = clamped; });
       writeStored(ROUTE_SPEED_KEY, String(clamped));
       host.changed();
@@ -497,7 +500,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       cancelReseed();
       const currentMs = departureMs.peek() ?? startMs.peek();
       if (currentMs === null) return;
-      const next = departure(runFrames.peek(), currentMs + deltaMin * 60_000, timeZone.peek());
+      const next = departure(runFrames.peek(), currentMs + deltaMin * MINUTE_MS, timeZone.peek());
       if (!next?.covered) return;
       batch(() => { if (next.ms !== startMs.peek()) clearSchedule(); startMs.value = next.ms; });
       followedMs = msOf(next.frame);
@@ -694,7 +697,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
 
   async function load(p: readonly Turnpoint[], speed: number, mode: SpeedMode, legSpeeds: readonly number[] | null, dwellMs: number, build: PinnedBuild, departure: number, signal: AbortSignal): Promise<void> {
     const frames = runFrames.peek();
-    const speedMps = speed / 3.6;
+    const speedMps = speed / KPH_PER_MPS;
     const plan = planFlight(build, p, frames, departure, speedMps, mode, legSpeeds ?? undefined, dwellMs || undefined);
     const cumulative = cumulativeM(p), length = cumulative.at(-1) ?? 0;
     const groundAt = Array.from({ length: GROUND_SAMPLES }, (_, i) => length * (i / (GROUND_SAMPLES - 1)));
@@ -947,13 +950,13 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     briefing: () => {
       const at = startMs.peek(), spd = speedKmh.peek(), sched = activeSchedule.peek();
       const legs = sched.mode === 'ground' ? sched.legSpeeds : null, dwellS = sched.mode === 'ground' ? Math.round(sched.dwellMs / 1000) : 0;
-      const hasLegs = legs?.length === points.peek().length - 1 && (dwellS > 0 || legs.some(v => Math.abs(v * 3.6 - spd) > 0.05));
+      const hasLegs = legs?.length === points.peek().length - 1 && (dwellS > 0 || legs.some(v => Math.abs(v * KPH_PER_MPS - spd) > 0.05));
       return {
         ...(routeControlled.peek() ? { routeControlled: true } : {}),
         routeAt: at === null ? null : new Date(at).toISOString(),
         routeSpeed: spd,
         routeSpeedMode: sched.mode,
-        ...(hasLegs ? { routeLegSpeeds: legs!.map(v => Math.round(v * 360) / 100) } : {}),
+        ...(hasLegs ? { routeLegSpeeds: legs!.map(scheduleKmh) } : {}),
         ...(dwellS > 0 ? { routeLaunchDwellS: dwellS } : {}),
         ...(sched.buildId && (hasLegs || dwellS > 0) ? { routeScheduleBuildId: sched.buildId } : {})
       };

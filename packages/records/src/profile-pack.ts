@@ -1,5 +1,5 @@
 /** Fixed-width native columns; model terrain and all heights use metres MSL. */
-import { MAX_PROFILE_LEVELS, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_OMEGA_UNITS_PER_PA_S } from '@av/contracts/format';
+import { MAX_PROFILE_LEVELS, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_OMEGA_UNITS_PER_PA_S, PROFILE_PRESSURE_UNITS_PER_HPA, PROFILE_TEMPERATURE_UNITS_PER_C, PROFILE_WIND_UNITS_PER_MPS } from '@av/contracts/format';
 import { STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type LayerId } from '@av/contracts/layers';
 
 /** Scalar inputs to the soaring diagnostics for a native column. */
@@ -10,6 +10,9 @@ export const PROFILE_DERIVED_LAYERS: readonly LayerId[] = [
 
 const MISSING = -32768;
 const VERSION = 1;
+// Pressure uses unsigned 16-bit samples with zero reserved for missing values.
+const encodePressure = (hpa: number | null) => hpa === null ? 0 : quantize(hpa, PROFILE_PRESSURE_UNITS_PER_HPA, 1, 65535);
+const decodePressure = (encoded: number) => encoded ? encoded / PROFILE_PRESSURE_UNITS_PER_HPA : null;
 
 /** Known coordinates stay ordered across null row gaps. */
 interface ProfileLevel {
@@ -67,21 +70,21 @@ export function writeProfileRecord(bytes: Uint8Array, profile: NativeProfileInpu
   view.setInt16(0, terrain, true);
   view.setUint8(4, status);
   view.setUint8(5, VERSION);
-  view.setUint16(6, profile.surfacePressureHpa == null ? 0 : quantize(profile.surfacePressureHpa, 10, 1, 65535), true);
+  view.setUint16(6, encodePressure(profile.surfacePressureHpa ?? null), true);
   let count = 0, previousHeight = Number.NEGATIVE_INFINITY, previousPressure = Number.POSITIVE_INFINITY;
   for (const level of profile.levels) {
-    const pressure = level.pressureHpa === null ? 0 : quantize(level.pressureHpa, 10, 1, 65535);
+    const pressure = encodePressure(level.pressureHpa);
     const height = level.heightM === null ? MISSING : quantize(level.heightM, 1);
-    const temperature = level.temperatureC === null ? MISSING : quantize(level.temperatureC, 100);
+    const temperature = level.temperatureC === null ? MISSING : quantize(level.temperatureC, PROFILE_TEMPERATURE_UNITS_PER_C);
     if ((height !== MISSING && ((terrain !== MISSING && height < terrain) || height <= previousHeight))
       || (pressure !== 0 && pressure >= previousPressure)) throw new RangeError('Profile levels require ascending heights and descending pressures');
     const offset = PROFILE_HEADER_BYTES + count * PROFILE_LEVEL_BYTES;
     view.setUint16(offset, pressure, true);
     view.setInt16(offset + 2, height, true);
     view.setInt16(offset + 4, temperature, true);
-    view.setInt16(offset + 6, level.dewPointC === null ? MISSING : quantize(level.dewPointC, 100), true);
-    view.setInt16(offset + 8, level.uWindMps === null ? MISSING : quantize(level.uWindMps, 100), true);
-    view.setInt16(offset + 10, level.vWindMps === null ? MISSING : quantize(level.vWindMps, 100), true);
+    view.setInt16(offset + 6, level.dewPointC === null ? MISSING : quantize(level.dewPointC, PROFILE_TEMPERATURE_UNITS_PER_C), true);
+    view.setInt16(offset + 8, level.uWindMps === null ? MISSING : quantize(level.uWindMps, PROFILE_WIND_UNITS_PER_MPS), true);
+    view.setInt16(offset + 10, level.vWindMps === null ? MISSING : quantize(level.vWindMps, PROFILE_WIND_UNITS_PER_MPS), true);
     view.setInt16(offset + 12, level.omegaPaS === null ? MISSING : quantize(level.omegaPaS, PROFILE_OMEGA_UNITS_PER_PA_S), true);
     if (height !== MISSING) previousHeight = height;
     if (pressure !== 0) previousPressure = pressure;
@@ -111,8 +114,8 @@ function readRecord(bytes: Uint8Array, decode: boolean): NativeProfile | undefin
         const value = view.getInt16(offset + position, true);
         return value === MISSING ? null : value / scale;
       };
-      levels.push({ pressureHpa: pressure ? pressure / 10 : null, heightM: height === MISSING ? null : height, temperatureC: temperature === MISSING ? null : temperature / 100,
-        dewPointC: optional(6, 100), uWindMps: optional(8, 100), vWindMps: optional(10, 100), omegaPaS: optional(12, PROFILE_OMEGA_UNITS_PER_PA_S) });
+      levels.push({ pressureHpa: decodePressure(pressure), heightM: height === MISSING ? null : height, temperatureC: temperature === MISSING ? null : temperature / PROFILE_TEMPERATURE_UNITS_PER_C,
+        dewPointC: optional(6, PROFILE_TEMPERATURE_UNITS_PER_C), uWindMps: optional(8, PROFILE_WIND_UNITS_PER_MPS), vWindMps: optional(10, PROFILE_WIND_UNITS_PER_MPS), omegaPaS: optional(12, PROFILE_OMEGA_UNITS_PER_PA_S) });
     }
     if (height !== MISSING) previousHeight = height;
     if (pressure !== 0) previousPressure = pressure;
@@ -120,7 +123,7 @@ function readRecord(bytes: Uint8Array, decode: boolean): NativeProfile | undefin
   for (let offset = PROFILE_HEADER_BYTES + count * PROFILE_LEVEL_BYTES; offset < bytes.byteLength; offset++) {
     if (bytes[offset] !== 0) throw new RangeError('Invalid profile padding');
   }
-  if (levels) return { modelTerrainM: terrain === MISSING ? null : terrain, surfacePressureHpa: pressure ? pressure / 10 : null,
+  if (levels) return { modelTerrainM: terrain === MISSING ? null : terrain, surfacePressureHpa: decodePressure(pressure),
     status: status === STATUS_VALID ? 'valid' : status === STATUS_UNAVAILABLE ? 'unavailable' : 'outside-domain', levels };
 }
 

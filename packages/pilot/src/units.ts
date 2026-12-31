@@ -1,4 +1,5 @@
 /** Numbers in the units of the pilot. Every quantity has its own unit. */
+import { FAHRENHEIT_PER_CELSIUS, FREEZING_F, METRES_PER_MILE as MILE } from '@av/contracts/units';
 import { FOOT, KMH } from '@av/air/math';
 
 /** The units to choose from for each quantity: those of v1, so no knots. */
@@ -14,12 +15,14 @@ export const METRIC: Units = { height: 'm', distance: 'km', wind: 'km/h', climb:
 export const IMPERIAL: Units = { height: 'ft', distance: 'mi', wind: 'mph', climb: 'ft/min', temp: '°F' };
 
 export const FT = 1 / FOOT;
-export const MILE = 1609.344;
-export const PER_MS: Record<Units['wind'], number> = { 'km/h': KMH, mph: 2.236936, 'm/s': 1 };
+export { MILE };
+/** v2 dials and verdicts use the same six-decimal conversion introduced in #1542. */
+const DIAL_MPH_PER_MPS = 2.236936;
+export const PER_MS: Record<Units['wind'], number> = { 'km/h': KMH, mph: DIAL_MPH_PER_MPS, 'm/s': 1 };
 export const CLIMB_PER_MS: Record<Units['climb'], number> = { 'm/s': 1, 'ft/min': FT * 60 };
 export const DEGREES: Record<Units['temp'], { readonly factor: number; readonly offset: number }> = {
   '°C': { factor: 1, offset: 0 },
-  '°F': { factor: 1.8, offset: 32 }
+  '°F': { factor: FAHRENHEIT_PER_CELSIUS, offset: FREEZING_F }
 };
 /** Displayed steps, in the units: of 1 or more, or of 0.1. */
 const WIND_STEP: Record<Units['wind'], number> = { 'km/h': 1, mph: 1, 'm/s': 0.1 };

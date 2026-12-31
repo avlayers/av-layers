@@ -1,3 +1,4 @@
+import { shownStars } from '@av/soaring';
 import { baseUnitSystem, formatAltitude, formatClimbRate, formatNumber, stormWord, type ApiClient, type DisplayUnits } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
 import { METRES_PER_FOOT, peakNetClimbMps } from '@av/contracts/units';
@@ -68,8 +69,6 @@ export function lazyHazardLookup(api: Pick<ApiClient, 'samples'>, repaint: () =>
   };
 }
 const stormless = (glyphs: readonly GlyphId[] | null, storm: NumericReadout['storm']) => storm && glyphs ? glyphs.filter(id => id !== 'storm') : glyphs;
-/** A star rating to the half star below it. */
-const halfStars = (value: number): number => Math.floor(value * 2 + 1e-6) / 2;
 
 /**
  * A map reading: dry top behind its `▲` badge (0 where there is no lift), climb on the Windgram's
@@ -91,7 +90,7 @@ function stormChip({ level, coarse }: NonNullable<NumericReadout['storm']>): str
 function fieldHtml(readout: NumericReadout, units: DisplayUnits, hazards?: HazardLookup): string {
   if (isLiftLayer(readout.layer)) return `<span class="tol-badge">▲ Dry top</span>${readout.status === 'no-lift' ? '0' : formatReadout(readout, units)}`;
   if (readout.layer === 'star-rating' && readout.status === 'valid' && readout.value !== null) {
-    return `${STAR}<span>${(readout.coarse ? '≈' : '') + halfStars(readout.value)}</span>${readout.hazardNearby ? hazardBadge(null) : ''}`;
+    return `${STAR}<span>${(readout.coarse ? '≈' : '') + shownStars(readout.value)}</span>${readout.hazardNearby ? hazardBadge(null) : ''}`;
   }
   // The storm chip carries the storm on a hazard cell, so the badge drops its own.
   if (readout.hazardCell) return glyphHtml('star-outline', READOUT_GLYPH) + hazardBadge(stormless(hazards?.(readout) ?? null, readout.storm));
@@ -111,7 +110,7 @@ function cloudReadout(readout: NumericReadout, units: DisplayUnits): string {
 
 /** A lift height (descriptor unit `m …`), star rating (to the half star below), CAPE (to its 25 J/kg step) or climb rate (`m/s`), converted for imperial display. */
 function formatValue(value: number, unit: string, units: DisplayUnits, digits: number): string {
-  if (unit === 'stars') return `${halfStars(value)}★`;
+  if (unit === 'stars') return `${shownStars(value)}★`;
   if (unit === 'J/kg') return `${formatNumber(Math.round(value / 25) * 25)} J/kg`;
   if (unit === '%') return `${Math.round(value)}%`;
   return unit.split(' ')[0] === 'm' ? formatAltitude(value, units) : formatClimbRate(value, units, digits);

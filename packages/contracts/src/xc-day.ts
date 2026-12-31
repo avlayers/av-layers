@@ -1,5 +1,6 @@
 /** XC days start at 03:00 solar time. The map passes its zone's central longitude. */
-const HOUR_MS = 3_600_000, DAY_MS = 24 * HOUR_MS, ROLLOVER = 3;
+import { HOUR_MS, DAY_MS } from './time.js';
+const ROLLOVER = 3;
 const offset = (lonDeg: number) => (lonDeg / 15 - ROLLOVER) * HOUR_MS;
 
 export function solarDayIndex(lonDeg: number, refMs: number): number {

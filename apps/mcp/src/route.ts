@@ -1,4 +1,5 @@
 /** Weather along one pinned route, with the same timing and crossed-cell checks as the planner. */
+import { MINUTE_MS } from '@av/contracts/time';
 import { frameStepMs, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { RouteForecast } from '@av/client/route/forecast';
 import { isTrailingHazard, type RouteIssueSink } from '@av/client/route/hazards';
@@ -9,7 +10,7 @@ import { parentHazard, type Verdict } from '@av/client/route/reading';
 import { evaluateSensitivity } from '@av/client/route/sensitivity';
 import { destinationPoint } from '@av/contracts/geometry';
 import { renderedFrames } from '@av/contracts/publication';
-import { pilotCeiling } from '@av/contracts/units';
+import { KPH_PER_MPS, pilotCeiling } from '@av/contracts/units';
 import { solarPosition } from '@av/solar';
 import pLimit from 'p-limit';
 import { degrees, round } from './hours.ts';
@@ -154,9 +155,9 @@ async function analyze(
   const byId = new Map(frames.map(f => [f.id, f.validMs]));
   const validTime = (id: string | null) => id ? iso(byId.get(id)!) : null;
   const issues = warnings(validTime);
-  const plan = planFlight(build, points, frames, startMs, input.speedKmh / 3.6,
+  const plan = planFlight(build, points, frames, startMs, input.speedKmh / KPH_PER_MPS,
     fixed || input.legSpeedsKmh || input.speedBasis === 'ground' ? 'ground' : 'air',
-    input.legSpeedsKmh?.map(v => v / 3.6), (input.dwellS ?? 0) * 1000);
+    input.legSpeedsKmh?.map(v => v / KPH_PER_MPS), (input.dwellS ?? 0) * 1000);
   const flight = await readFlight(forecast, build, points, plan, signal, lost, undefined, undefined, { fixed, emit: issues.add });
   signal.throwIfAborted();
   const { samples, values, speedSpans, unforecastFromM } = flight;
@@ -227,7 +228,7 @@ async function analyze(
     }
     return {
       leg: i + 1, distance_km: km(end - start), tailwind_mps: round(wind.along, 1), crosswind_mps: round(wind.cross, 1),
-      ground_kmh: fixed || (blockedM !== undefined && end > blockedM) ? undefined : round(flight.legSpeedMps[i]! * 3.6, 1),
+      ground_kmh: fixed || (blockedM !== undefined && end > blockedM) ? undefined : round(flight.legSpeedMps[i]! * KPH_PER_MPS, 1),
       min_ceiling_msl_m: round(ceiling), min_lift_agl_m: round(lift), min_peak_pg_climb_mps: round(climb, 1)
     };
   }) : undefined;
@@ -242,7 +243,7 @@ async function analyze(
     distance_km: km(length), supported: firstM > length && !blocked && !!(fixed ? finish.valid_utc : finish.eta_utc),
     timing_basis: fixed ? 'fixed' : input.legSpeedsKmh ? 'ground_schedule' : input.speedBasis,
     start_utc: iso(startMs), arrival_utc: finish.eta_utc, assumed_arrival_utc: finish.assumed_eta_utc,
-    land_by_margin_min: input.landByMs !== undefined && finish.eta_utc ? Math.floor((input.landByMs - Date.parse(finish.eta_utc)) / 60000) : undefined,
+    land_by_margin_min: input.landByMs !== undefined && finish.eta_utc ? Math.floor((input.landByMs - Date.parse(finish.eta_utc)) / MINUTE_MS) : undefined,
     blocked_km: blockedM === undefined ? undefined : km(blockedM),
     unforecast_km: km(flight.unforecastM), unforecast_from_km: unforecastFromM === null ? undefined : km(unforecastFromM),
     verdict: verdict(shown), ...summary, turnpoints, last_checked: lastChecked, legs, previews, forcing: parent && [...comparisons.values()],

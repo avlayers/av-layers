@@ -8,5 +8,9 @@
     ".": "./src/index.ts",
     "./homes": "./src/homes.ts",
     "./schedule": "./src/schedule.ts"
+  },
+  "dependencies": {
+    "@av/thermodynamics": "workspace:*",
+    "@av/contracts": "workspace:*"
   }
 }

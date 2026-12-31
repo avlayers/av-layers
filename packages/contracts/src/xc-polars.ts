@@ -11,6 +11,9 @@ export type XcWindowMode = 'hour' | 'day';
 /** XC files hold longer flights as this distance. */
 export const XC_MAX_KM = 540;
 
+/** A solver speed selects a wing. A suggested leg carries an achieved ground speed. */
+export const MIN_SOLVER_SPEED_KMH = 5, MAX_SOLVER_SPEED_KMH = 85;
+
 interface XcPolarSpec {
   readonly trimSpeedKmh: number;
   readonly maxSpeedKmh: number;

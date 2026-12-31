@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { METRES_PER_DEGREE } from '@av/contracts/geometry';
 import { PER_FRAME, RouteForecast } from './forecast.ts';
-import { clearedGround, condition, conditionRuns, crux, groundOver, groundSpeedMps, hazardRuns, integrateRoute, legSpeed, legWinds, roughArrival, unforecastM, verdict as routeVerdict, type GroundLine, type LegWind } from './reading.ts';
+import { clearedGround, condition, conditionRuns, crux, groundOver, groundArrivalRangeMs, groundSpeedMps, hazardRuns, integrateRoute, legSpeed, legWinds, roughArrival, unforecastM, verdict as routeVerdict, type GroundLine, type LegWind } from './reading.ts';
 import { applyHazardSpans, type RouteHazardSpan } from './hazards.ts';
 import { cumulativeM, flightMs, planSamples, type RouteFrame, type RouteSample } from './model.ts';
 
@@ -23,6 +23,14 @@ const verdict = (samples: readonly RouteSample[], values: readonly (RouteSampleV
   routeVerdict(samples, values, groundM, legs, lengthM, speedMps, crux(line ?? { groundAt: samples.map(item => item.atM), ground: groundM.map(m => m ?? NaN), cumulative: [0, lengthM + 1], turnpointGround: [] }, samples, values));
 
 describe('route reading', () => {
+  it('applies the pace band reciprocally and flags the exact unforecast threshold', () => {
+    expect(groundArrivalRangeMs(1000, 3_600_000)).toEqual([3_001_000, 4_501_000]);
+    for (const [length, threshold] of [[10_000, 2000], [100_000, 5000], [500_000, 10_000]] as const) {
+      expect(roughArrival(threshold - 1, length)).toBe(false);
+      expect(roughArrival(threshold, length)).toBe(true);
+    }
+  });
+
   it('holds the ceiling under cloud base', () => {
     expect(usableCeilingM(value({ cloudBaseM: 1800 }))).toBe(1800);
     expect(usableCeilingM(value())).toBe(2000);

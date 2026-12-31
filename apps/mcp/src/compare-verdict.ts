@@ -1,3 +1,5 @@
+import { HOUR_MS as HOUR } from '@av/contracts/time';
+import { KPH_PER_MPS } from '@av/contracts/units';
 import { circularSpreadDeg, SPLIT, type ModelCore } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 
@@ -44,8 +46,11 @@ type Agreement = 'agree_window' | 'agree_no_window' | 'split' | 'one_core' | 'no
 type NotJudged = 'reference_unread' | 'no_daylight_left' | 'some_models_have_windows' | 'core_unread' | 'core_stale' | 'after_window_unchecked' | 'unchecked_hours' | 'under_3_shared_hours' | 'wind_one_core' | 'launch_height_unknown';
 interface Differ { readonly what: 'window' | 'hazard' | 'stars' | 'gust' | 'wind_direction' | 'lift_top'; readonly level?: '10m' | 'bl'; readonly low: number | string | null; readonly high: number | string | null; readonly models_low: readonly ModelId[]; readonly models_high: readonly ModelId[]; readonly hours: readonly string[] }
 
-const HOUR = 3_600_000, AFTER = 3 * HOUR;
-const mps = (kmh: number | null) => kmh === null ? null : Math.round(kmh / 0.36) / 10;
+// MCP agreement and run trend (#1576). Model-to-model spread lives in SPLIT.
+const MIN_CORES = 2, MIN_SHARED_HOURS = 3, MIN_WINDOW_HOURS = 2;
+const TREND = { changeHours: 2, changeShare: 0.25, overlapShare: 0.75, changeStars: 1 } as const;
+const AFTER = 3 * HOUR;
+const mps = (kmh: number | null) => kmh === null ? null : Math.round(kmh / (KPH_PER_MPS / 10)) / 10;
 type Status = 'held' | 'beyond' | 'missing';
 const status = (model: CompareModel, ms: number): Status => model.hours.has(ms) ? 'held' : ms > model.lastMs ? 'beyond' : 'missing';
 const checked = (model: CompareModel, ms: number) => model.hours.get(ms)?.window != null;
@@ -68,7 +73,7 @@ function coreVote(members: readonly CompareModel[], ms: number): 'votes' | 'none
 /** Two window sets split when one has a window the other lacks or they overlap under 2 h of what they share; a wind-unchecked model's window, which leaves wind out, never splits. */
 function windowsSplit(a: CompareModel, aHours: ReadonlySet<number>, b: CompareModel, bHours: ReadonlySet<number>): boolean {
   const both = [...aHours].filter(ms => bHours.has(ms)).length;
-  if (both >= 2) return false;
+  if (both >= MIN_WINDOW_HOURS) return false;
   if (aHours.size && !bHours.size) return a.windChecked;
   if (bHours.size && !aHours.size) return b.windChecked;
   // Both have one: too little shared, unless the hours compared hold no more of either.
@@ -105,10 +110,10 @@ export function agreement({ hours, daylightHours, coverTo, reference, models, so
   const allHours = daylightHours ? [...new Set([...hours, ...daylight])].sort((a, b) => a - b) : hours;
   const votes = new Map([...cores].map(([core, members]) => [core, new Map(allHours.map(ms => [ms, coreVote(members, ms)]))]));
   const voting = (ms: number) => coreList.filter(core => votes.get(core)!.get(ms) === 'votes');
-  const shared = daylight.filter(ms => voting(ms).length >= 2);
+  const shared = daylight.filter(ms => voting(ms).length >= MIN_CORES);
   const holders = (ms: number) => models.filter(model => !model.stale && status(model, ms) === 'held');
   const checkedShared = shared.filter(ms => holders(ms).every(model => checked(model, ms)));
-  const windCounts = (ms: number) => voting(ms).filter(core => cores.get(core)!.some(model => model.windChecked && !model.stale && status(model, ms) === 'held')).length >= 2;
+  const windCounts = (ms: number) => voting(ms).filter(core => cores.get(core)!.some(model => model.windChecked && !model.stale && status(model, ms) === 'held')).length >= MIN_CORES;
   const base = { cores: Object.fromEntries([...cores].map(([core, members]) => [core, members.map(model => model.model)])), shared_hours: shared.map(local) };
   const notJudged = (reason: NotJudged, unchecked?: readonly number[]) => ({ ...base, verdict: 'not_judged' as Agreement, reason, agreed_hours: [] as string[], differ: [] as Differ[],
     ...reason === 'unchecked_hours' ? { unchecked_hours: (unchecked ?? shared.filter(ms => !checkedShared.includes(ms))).map(local) } : {} });
@@ -118,7 +123,7 @@ export function agreement({ hours, daylightHours, coverTo, reference, models, so
   if (!daylight.some(ms => refModel.hours.has(ms))) return notJudged('reference_unread');
   if (!shared.length) {
     // Two cores exist but one is stopped: that, not a lone core, is why nothing is judged.
-    const stopped = (reason: 'core_unread' | 'core_stale') => cores.size >= 2 && daylight.some(ms => [...votes.values()].some(row => row.get(ms) === reason || reason === 'core_unread' && row.get(ms) === 'unread'));
+    const stopped = (reason: 'core_unread' | 'core_stale') => cores.size >= MIN_CORES && daylight.some(ms => [...votes.values()].some(row => row.get(ms) === reason || reason === 'core_unread' && row.get(ms) === 'unread'));
     for (const reason of ['core_unread', 'core_stale'] as const) if (stopped(reason)) return notJudged(reason);
     return { ...base, verdict: 'one_core' as Agreement, reason: null, agreed_hours: [], differ: [] };
   }
@@ -130,7 +135,7 @@ export function agreement({ hours, daylightHours, coverTo, reference, models, so
   for (const [a, b] of pairs) {
     if (a.stale || b.stale) continue;
     const common = checkedShared.filter(ms => a.hours.has(ms) && b.hours.has(ms) && checked(a, ms) && checked(b, ms));
-    if (common.length < 2) continue;
+    if (common.length < MIN_WINDOW_HOURS) continue;
     const aw = windowHours(a, common), bw = windowHours(b, common);
     if (windowsSplit(a, aw, b, bw)) {
       const [low, high] = aw.size <= bw.size ? [a, b] : [b, a];
@@ -143,7 +148,7 @@ export function agreement({ hours, daylightHours, coverTo, reference, models, so
   const fires = (model: CompareModel, ms: number) => { const hour = model.hours.get(ms); return hour ? [...hour.hazards, ...model.windChecked ? hour.windHazards : []] : []; };
   const coreWindow = (core: ModelCore, ms: number) => cores.get(core)!.filter(model => !model.stale && model.hours.has(ms)).every(model => model.hours.get(ms)!.window !== false);
   const agreedAt = shared.filter(ms => voting(ms).every(core => coreWindow(core, ms)) && holders(ms).some(model => model.hours.get(ms)!.window === true) && holders(ms).every(model => !fires(model, ms).length));
-  const span = spans(agreedAt).filter(run => run.length >= 2).sort((a, b) => b.length - a.length)[0] ?? [];
+  const span = spans(agreedAt).filter(run => run.length >= MIN_WINDOW_HOURS).sort((a, b) => b.length - a.length)[0] ?? [];
   const windowOrRef = span.length ? span : [...windowHours(refModel, daylight)];
   const watch = windowOrRef.length ? range(windowOrRef[0]!, windowOrRef.at(-1)! + AFTER).filter(ms => allHours.includes(ms)) : [];
   // Hazards are looked for over every fresh model's window too, so one just before the agreed hours is seen.
@@ -214,9 +219,9 @@ export function agreement({ hours, daylightHours, coverTo, reference, models, so
   // A late run never makes agreement, but its hazard still stops one.
   if (guard.some(ms => models.some(model => model.stale && fires(model, ms).length))) return notJudged('core_stale');
   if (span.length) {
-    if (shared.length < 3) return notJudged('under_3_shared_hours');
+    if (shared.length < MIN_SHARED_HOURS) return notJudged('under_3_shared_hours');
     const after = watch.filter(ms => ms > span.at(-1)! && daylightSet.has(ms));
-    if (after.some(ms => voting(ms).length < 2)) return notJudged('after_window_unchecked');
+    if (after.some(ms => voting(ms).length < MIN_CORES)) return notJudged('after_window_unchecked');
     const unchecked = [...span, ...after].filter(ms => !checkedShared.includes(ms));
     if (unchecked.length) return notJudged('unchecked_hours', unchecked);
     if (heightUnknown) return notJudged('launch_height_unknown');
@@ -234,15 +239,15 @@ export function agreement({ hours, daylightHours, coverTo, reference, models, so
     const agreeing = coreList.filter(core => span.some(ms => voting(ms).includes(core)));
     return { ...base, verdict: 'agree_window' as Agreement, reason: null, agreed_hours: span.map(local), agreeing_cores: agreeing, differ, stars_range: best.length ? [Math.min(...best), Math.max(...best)] : null, ...Object.keys(shared_hazards).length ? { shared_hazards } : {} };
   }
-  if (checkedShared.length < 3) return notJudged(shared.length < 3 ? 'under_3_shared_hours' : 'unchecked_hours');
+  if (checkedShared.length < MIN_SHARED_HOURS) return notJudged(shared.length < MIN_SHARED_HOURS ? 'under_3_shared_hours' : 'unchecked_hours');
   const missing = needed.filter(ms => !checkedShared.includes(ms));
   if (missing.length) return notJudged('unchecked_hours', missing);
-  const washed = (ms: number) => voting(ms).filter(core => cores.get(core)!.some(model => !model.stale && (model.hours.get(ms)?.hazards.length ?? 0) > 0)).length >= 2;
+  const washed = (ms: number) => voting(ms).filter(core => cores.get(core)!.some(model => !model.stale && (model.hours.get(ms)?.hazards.length ?? 0) > 0)).length >= MIN_CORES;
   if (!needed.every(ms => windCounts(ms) || washed(ms))) return notJudged(heightUnknown ? 'launch_height_unknown' : 'wind_one_core');
   // Windows too short or apart to split or agree on, or a far-ground model's on lift alone, anywhere in remaining daylight: still windows, so no agreement that there is none.
   if (daylight.some(ms => holders(ms).some(model => model.hours.get(ms)!.window === true))) return notJudged('some_models_have_windows');
   const agreeing = coreList.filter(core => needed.some(ms => voting(ms).includes(core)));
-  if (!needed.length || agreeing.length < 2) return notJudged('unchecked_hours');
+  if (!needed.length || agreeing.length < MIN_CORES) return notJudged('unchecked_hours');
   return { ...base, verdict: 'agree_no_window' as Agreement, reason: null, agreed_hours: [], agreeing_cores: agreeing, differ };
 }
 
@@ -265,6 +270,14 @@ function figures(run: TrendRun, hours: readonly number[], soaring: boolean) {
 }
 type Figures = ReturnType<typeof figures>;
 const overlap = (a: Figures, b: Figures) => [...a.window].filter(ms => b.window.has(ms)).length;
+function durationChanged(a: Figures, b: Figures): boolean {
+  const delta = Math.abs(a.window.size - b.window.size), longer = Math.max(a.window.size, b.window.size);
+  return delta >= TREND.changeHours || (longer > 0 && delta / longer >= TREND.changeShare);
+}
+function enoughOverlap(a: Figures, b: Figures): boolean {
+  const hours = overlap(a, b);
+  return hours >= MIN_WINDOW_HOURS && hours >= TREND.overlapShare * Math.max(a.window.size, b.window.size);
+}
 /** The same hazard hours, each within 1 h. */
 const sameTiming = (at: readonly number[], other: readonly number[]) => at.every(ms => other.some(o => Math.abs(o - ms) <= HOUR)) && other.every(ms => at.some(o => Math.abs(o - ms) <= HOUR));
 const sameHazards = (a: Figures, b: Figures) => a.hazards.size === b.hazards.size && [...a.hazards].every(([id, at]) => { const other = b.hazards.get(id); return !!other && sameTiming(at, other); });
@@ -281,7 +294,7 @@ export function trend(runs: readonly TrendRun[], cover: readonly number[], since
   const row = (run: TrendRun, f: Figures) => ({ run: run.run, cycle_utc: new Date(run.cycleMs).toISOString(), windows: spans([...f.window].sort((a, b) => a - b)).map(run => ({ from: f.local(run[0]!), to: f.local(run.at(-1)!) })),
     best_stars: f.stars, hazard_hours: Object.fromEntries([...f.hazards].map(([id, at]) => [id, at.map(f.local)])), max_gust_mps: mps(f.gust) });
   if (!newest) return none('fewer_than_2_runs');
-  if (cover.length < 3) return none('under_3_common_hours');
+  if (cover.length < MIN_SHARED_HOURS) return none('under_3_common_hours');
   const newestWindow = [...newest.hours.values()].filter(hour => hour.window && cover.includes(hour.ms)).map(hour => hour.ms);
   const span = newestWindow.length ? [...new Set([...cover, ...range(Math.max(...newestWindow), Math.max(...newestWindow) + AFTER).filter(ms => newest.hours.get(ms)?.daylight)])].sort((a, b) => a - b) : cover;
   if (!complete(newest, span) || (sinceRun && runs[1] && !complete(runs[1], span))) return none('runs_cover_part_of_day');
@@ -290,18 +303,18 @@ export function trend(runs: readonly TrendRun[], cover: readonly number[], since
   // Stars are a soaring measure: a calm-air day is not better for stronger thermals.
   const all = kept.map(run => figures(run, span, soaring)), now = all[0]!, was = all.at(-1)!;
   const newHazards = [...now.hazards.keys()].filter(id => !was.hazards.has(id)), goneHazards = [...was.hazards.keys()].filter(id => !now.hazards.has(id));
-  const grow = now.window.size - was.window.size, moved = Math.abs(grow) >= 2 || (Math.max(now.window.size, was.window.size) > 0 && Math.abs(grow) / Math.max(now.window.size, was.window.size) >= 0.25);
+  const grow = now.window.size - was.window.size, moved = durationChanged(was, now);
   // Every rule steady checks, between two runs, so a trend that is not steady always says what moved.
   const diff = (a: Figures, b: Figures, at: { readonly from_run?: string; readonly to_run?: string } = {}): Change[] => {
     const out: Change[] = [], spansOf = (f: Figures) => spans([...f.window].sort((x, y) => x - y)).map(hours => `${f.local(hours[0]!)}-${f.local(hours.at(-1)!)}`).join(', ');
     for (const id of b.hazards.keys()) if (!a.hazards.has(id)) out.push({ what: 'hazard', was: null, now: id, hours: b.hazards.get(id)!.map(b.local), ...at });
     for (const id of a.hazards.keys()) if (!b.hazards.has(id)) out.push({ what: 'hazard', was: id, now: null, hours: a.hazards.get(id)!.map(a.local), ...at });
     for (const [id, hours] of a.hazards) { const other = b.hazards.get(id); if (other && !sameTiming(hours, other)) out.push({ what: 'hazard', was: id, now: id, was_hours: hours.map(a.local), hours: other.map(b.local), ...at }); }
-    const longer = Math.max(a.window.size, b.window.size), grown = b.window.size - a.window.size;
-    const windowMoved = Math.abs(grown) >= 2 || (longer > 0 && Math.abs(grown) / longer >= 0.25) || (longer > 0 && (overlap(a, b) < 2 || overlap(a, b) < 0.75 * longer));
+    const longer = Math.max(a.window.size, b.window.size);
+    const windowMoved = durationChanged(a, b) || (longer > 0 && !enoughOverlap(a, b));
     if (windowMoved) out.push({ what: 'window', was: spansOf(a) || null, now: spansOf(b) || null, hours: [...b.window].sort((x, y) => x - y).map(b.local), ...at });
     if (!longer && a.reason !== b.reason) out.push({ what: 'no_window_reason', was: a.reason, now: b.reason, hours: [], ...at });
-    if (a.stars !== null && b.stars !== null && Math.abs(b.stars - a.stars) >= 1) out.push({ what: 'stars', was: a.stars, now: b.stars, hours: [], ...at });
+    if (a.stars !== null && b.stars !== null && Math.abs(b.stars - a.stars) >= TREND.changeStars) out.push({ what: 'stars', was: a.stars, now: b.stars, hours: [], ...at });
     if (a.gust !== null && b.gust !== null && Math.abs(b.gust - a.gust) >= SPLIT.gustKmh) out.push({ what: 'gust', was: mps(a.gust), now: mps(b.gust), hours: [], ...at });
     if (a.direction !== null && b.direction !== null && (circularSpreadDeg([a.direction, b.direction]) ?? 0) >= SPLIT.directionDeg) out.push({ what: 'wind_direction', was: a.direction, now: b.direction, hours: [], ...at });
     return out;
@@ -316,8 +329,8 @@ export function trend(runs: readonly TrendRun[], cover: readonly number[], since
   const starsMove = now.stars !== null && was.stars !== null ? now.stars - was.stars : 0;
   const pairSteady = (a: Figures, b: Figures) => {
     const longer = Math.max(a.window.size, b.window.size);
-    const windows = longer === 0 ? a.reason === b.reason : overlap(a, b) >= 2 && overlap(a, b) >= 0.75 * longer;
-    return windows && (a.stars === null || b.stars === null || Math.abs(a.stars - b.stars) < 1) && sameHazards(a, b)
+    const windows = longer === 0 ? a.reason === b.reason : enoughOverlap(a, b);
+    return windows && (a.stars === null || b.stars === null || Math.abs(a.stars - b.stars) < TREND.changeStars) && sameHazards(a, b)
       && (a.gust === null || b.gust === null || Math.abs(a.gust - b.gust) < SPLIT.gustKmh)
       && (a.direction === null || b.direction === null || (circularSpreadDeg([a.direction, b.direction]) ?? 0) < SPLIT.directionDeg);
   };
@@ -326,7 +339,7 @@ export function trend(runs: readonly TrendRun[], cover: readonly number[], since
   const shrank = grow < 0 && moved, grew = grow > 0 && moved;
   const between = all.length < 3 || all[1]!.stars === null || now.stars === null || was.stars === null || (all[1]!.stars - now.stars) * (all[1]!.stars - was.stars) <= 0;
   const verdict: Trend = steady ? 'steady'
-    : newHazards.length || lost || shrank || (starsMove <= -1 && between) ? 'worse'
-      : !newHazards.length && (gained || grew || (starsMove >= 1 && between) || goneHazards.length) ? 'better' : 'shifting';
+    : newHazards.length || lost || shrank || (starsMove <= -TREND.changeStars && between) ? 'worse'
+      : !newHazards.length && (gained || grew || (starsMove >= TREND.changeStars && between) || goneHazards.length) ? 'better' : 'shifting';
   return { verdict, reason: null as TrendReason | null, changes: steady ? [] : changes, runs: kept.map((run, i) => row(run, all[i]!)), span_hours: Math.round((newest.cycleMs - kept.at(-1)!.cycleMs) / HOUR) };
 }

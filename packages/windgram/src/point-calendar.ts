@@ -1,5 +1,6 @@
 // Groups point frames into local forecast days and picks the hours the day controls step through.
 
+import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
 import { localDateKey } from './internal-meteo.ts';
 import type { SiteForecast } from './internal-meteo.ts';
@@ -32,7 +33,7 @@ export function groupFrames(frames: readonly FrameRef[], timeZone: string): Cale
 }
 
 function localMinutesOfDay(ms: number, timeZone: string): number {
-  const shifted = new Date(ms + timeZoneOffsetMinutesAt(ms, timeZone) * 60_000);
+  const shifted = new Date(ms + timeZoneOffsetMinutesAt(ms, timeZone) * MINUTE_MS);
   return shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
 }
 
@@ -59,7 +60,7 @@ export function pickRepresentativeFrameInDay(
 }
 
 /** Daylight the run's first or last day must span to count as a forecast day, ms: a night or early-morning tail doesn't. */
-const MIN_END_DAYLIGHT_SPAN_MS = 3 * 3_600_000;
+const MIN_END_DAYLIGHT_SPAN_MS = 3 * HOUR_MS;
 
 /**
  * Forecast days: every day with frames, but the run's first and last only when their frames span `MIN_END_DAYLIGHT_SPAN_MS`

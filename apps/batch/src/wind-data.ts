@@ -3,7 +3,7 @@ import { mkdir, open, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, FINE_CELL_OUTPUT, LIFT_VALUE_OFFSET, OVERVIEW_TERRAIN_CREST_SHIFT, OVERVIEW_TERRAIN_CREST_STEP_M, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT, STABLE_MASK, STABLE_SHIFT, STABLE_STRONG, STABLE_UNKNOWN, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_FINE_TILE_SIZE, WIND_HEIGHTS, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
+import { MAX_WIND_LEVELS, MAX_WIND_TILE_SIZE, MAX_WIND_FRAMES, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, FINE_CELL_OUTPUT, LIFT_VALUE_OFFSET, OVERVIEW_TERRAIN_CREST_SHIFT, OVERVIEW_TERRAIN_CREST_STEP_M, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT, STABLE_MASK, STABLE_SHIFT, STABLE_STRONG, STABLE_UNKNOWN, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_MAX, STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, STAR_NO_LIFT_SHARE, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_FINE_TILE_SIZE, WIND_HEIGHTS, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
 import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, renderedFrames, sameGrid, sameJsonValue, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
 import { decodeStarReason, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_WIND_PROFILE_MISSING } from '@av/forecast';
 import { encodeWindColumns } from '@av/records/wind';
@@ -56,9 +56,12 @@ function selectActiveTiles(grid: WholeDomainGrid['native'], size: number, kind: 
   return { total, count: tiles.length, tiles, mask: encodeTileMask(present, total) };
 }
 
+// WND2 layout from #106. Switch to smaller tiles before the chunk byte limit.
+const FULL_TILE_MAX_LEVELS = 77, DEEP_TILE_SIZE = 8;
+
 export function estimateWindData(maxLevels: number, plan: WindGrids, capacity: WindCapacity, sparsity?: WindSparsity) {
-  const tileSize = maxLevels <= 77 ? 16 : 8;
-  if (!Number.isSafeInteger(maxLevels) || maxLevels < 1 || maxLevels > 256 || !Number.isSafeInteger(capacity.mapFrames) || capacity.mapFrames < 1 || capacity.mapFrames > 256 || !Number.isSafeInteger(capacity.numericBytes) || capacity.numericBytes < 0 || !Number.isSafeInteger(capacity.estimatedPeakBytes) || capacity.estimatedPeakBytes < 0) throw new Error('Invalid wind capacity');
+  const tileSize = maxLevels <= FULL_TILE_MAX_LEVELS ? MAX_WIND_TILE_SIZE : DEEP_TILE_SIZE;
+  if (!Number.isSafeInteger(maxLevels) || maxLevels < 1 || maxLevels > MAX_WIND_LEVELS || !Number.isSafeInteger(capacity.mapFrames) || capacity.mapFrames < 1 || capacity.mapFrames > MAX_WIND_FRAMES || !Number.isSafeInteger(capacity.numericBytes) || capacity.numericBytes < 0 || !Number.isSafeInteger(capacity.estimatedPeakBytes) || capacity.estimatedPeakBytes < 0) throw new Error('Invalid wind capacity');
   const windSel = selectActiveTiles(plan.native, tileSize, 'wind', sparsity), fineSel = selectActiveTiles(plan.fine, WIND_FINE_TILE_SIZE, 'fine', sparsity);
   if (windSel.count > WIND_INDEX_ENTRIES * WIND_FRAME_MAX_PAGES || fineSel.count > WIND_INDEX_ENTRIES * WIND_FRAME_MAX_PAGES) throw new Error('Wind grid exceeds index budget');
   const wind = windLayout(plan.native.width, plan.native.height, tileSize, maxLevels, windSel.count);
@@ -392,7 +395,7 @@ function encodeStarTile(
     const covered = valid + hazard + unavailable;
     if (covered === 0 || covered < outside) { writeFieldCell(view, pos, 0, STATUS_OUTSIDE); continue; }
     const share = valid + hazard > 0 ? hazard / (valid + hazard) : 0;
-    let fifteenths = Math.round(share * 15);
+    let fifteenths = Math.round(share * STAR_HAZARD_MAX);
     if (share > 0 && fifteenths === 0 && stride * stride <= FLOOR_CELLS) fifteenths = 1;
     // Hazard-critical: any unavailable covered child within `FLOOR_CELLS` marks the cell unavailable while preserving hazard share and missing-reason bits; continental strides fall back to majority-unavailable.
     if (valid + hazard === 0 || (anyUnavailable ? unavailable > 0 : unavailable > valid + hazard)) {
@@ -400,7 +403,7 @@ function encodeStarTile(
       continue;
     }
     const value = second >= 0 ? second : Math.max(0, best);
-    writeFieldCell(view, pos, Math.round(value * encoding.scale) + encoding.offset, (share >= 0.5 ? STATUS_NO_LIFT : STATUS_VALID) | (fifteenths << STAR_HAZARD_SHIFT) | missingHazard);
+    writeFieldCell(view, pos, Math.round(value * encoding.scale) + encoding.offset, (share >= STAR_NO_LIFT_SHARE ? STATUS_NO_LIFT : STATUS_VALID) | (fifteenths << STAR_HAZARD_SHIFT) | missingHazard);
   }
   return bytes;
 }

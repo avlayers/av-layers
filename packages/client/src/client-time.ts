@@ -1,3 +1,4 @@
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { normalizeLon } from '@av/contracts/geometry';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { isForcingCycle, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
@@ -27,7 +28,7 @@ const monthDayFormatter = new Intl.DateTimeFormat('en-US', MONTH_DAY);
 /** Local calendar date `YYYY-MM-DD` for a fixed offset from UTC. */
 export function placeDateKey(utcMs: number, offsetMinutes: number): string {
   if (!Number.isFinite(utcMs) || !Number.isFinite(offsetMinutes)) return '';
-  return new Date(utcMs + offsetMinutes * 60_000).toISOString().slice(0, 10);
+  return new Date(utcMs + offsetMinutes * MINUTE_MS).toISOString().slice(0, 10);
 }
 
 function clockDigits(utcMs: number): string {
@@ -42,7 +43,7 @@ function monthDay(utcMs: number): string {
 /** Local time for a fixed offset. The clock and full stamp include UTC. */
 export function formatPlaceTime(utcMs: number, offsetMinutes: number, style: PlaceTimeStyle = 'stamp'): string {
   if (!Number.isFinite(utcMs) || !Number.isFinite(offsetMinutes)) return '—';
-  const localMs = utcMs + offsetMinutes * 60_000;
+  const localMs = utcMs + offsetMinutes * MINUTE_MS;
   const localClock = clockDigits(localMs);
   if (style === 'local') return `${monthDay(localMs)} ${localClock}`;
   const utcClock = clockDigits(utcMs);
@@ -180,7 +181,7 @@ export function runCycle(manifest: Pick<ManifestV5, 'cycle' | 'source'>): string
 export function formatRunAge(cycle: string, now = Date.now()): string {
   const cycleMs = Date.parse(cycle);
   if (!Number.isFinite(cycleMs)) return '';
-  const minutes = Math.max(0, Math.round((now - cycleMs) / 60_000));
+  const minutes = Math.max(0, Math.round((now - cycleMs) / MINUTE_MS));
   const age = minutes < 60 ? `${minutes} min` : minutes < 2880 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1440)} d`;
   return `${new Date(cycleMs).toISOString().slice(11, 13)}Z run · ${age} old`;
 }
@@ -188,10 +189,9 @@ export function formatRunAge(cycle: string, now = Date.now()): string {
 /** Whether `model`'s run of `cycle` is past the cycle age its monitoring alerts on; false without a cycle. */
 export function lateRun(model: string, cycle: string | undefined, now = Date.now()): boolean {
   const hours = MODEL_OPTIONS.find(option => option.modelId === model)?.lateAfterHours, cycleMs = Date.parse(cycle ?? '');
-  return hours !== undefined && Number.isFinite(cycleMs) && now - cycleMs > hours * 3_600_000;
+  return hours !== undefined && Number.isFinite(cycleMs) && now - cycleMs > hours * HOUR_MS;
 }
 
-const HOUR_MS = 3_600_000;
 
 /**
  * Scheduled cadence (ms) of `frame` in `manifest`: the larger of the frame's own interval and the model's tail step
@@ -294,7 +294,7 @@ export function timeZoneOffsetMinutesAt(validMs: number, timeZone: string): numb
   const at = quarter * QUARTER_HOUR_MS, parts = formatter.formatToParts(new Date(at));
   const get = (type: string) => Number(parts.find(p => p.type === type)?.value ?? 0);
   const localAsUtcMs = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
-  const offset = Math.round((localAsUtcMs - at) / 60_000) || 0;
+  const offset = Math.round((localAsUtcMs - at) / MINUTE_MS) || 0;
   if (offsetCache.size >= 4096) offsetCache.clear();
   offsetCache.set(key, offset);
   return offset;
@@ -308,7 +308,7 @@ export function zoneDateKey(utcMs: number, timeZone: string): string {
 /** Local `YYYY-MM-DD` and minute of day of `ms` in IANA `timeZone`; null for a bad time. */
 export function zoneClock(ms: number, timeZone: string): { readonly day: string; readonly minute: number } | null {
   if (!Number.isFinite(ms)) return null;
-  const shifted = new Date(ms + timeZoneOffsetMinutesAt(ms, timeZone) * 60_000), day = shifted.toISOString().slice(0, 10);
+  const shifted = new Date(ms + timeZoneOffsetMinutesAt(ms, timeZone) * MINUTE_MS), day = shifted.toISOString().slice(0, 10);
   return /^\d{4}-/.test(day) ? { day, minute: shifted.getUTCHours() * 60 + shifted.getUTCMinutes() } : null;
 }
 
@@ -329,10 +329,10 @@ export function shortTimeZoneNameAt(validMs: number, timeZone: string): string {
 
 /** UTC instant of local clock `minute` on `day` in `timeZone`. */
 export function localMs(day: string, minute: number, timeZone: string): number {
-  const wall = Date.parse(`${day}T00:00:00Z`) + minute * 60_000;
-  const shift = (ms: number) => timeZoneOffsetMinutesAt(ms, timeZone) * 60_000;
+  const wall = Date.parse(`${day}T00:00:00Z`) + minute * MINUTE_MS;
+  const shift = (ms: number) => timeZoneOffsetMinutesAt(ms, timeZone) * MINUTE_MS;
   const offset = shift(wall), first = wall - offset, second = wall - shift(first);
-  const earlier = second === first && offset > -2 * 3_600_000 ? wall - shift(first - 2 * 3_600_000) : first;
+  const earlier = second === first && offset > -2 * HOUR_MS ? wall - shift(first - 2 * HOUR_MS) : first;
   const candidates = [Math.min(first, second, earlier), Math.max(first, second, earlier)];
   // An exact wall-clock match (first occurrence on fall-back), else (a skipped hour, e.g. a DST change at midnight) the first instant still on `day`.
   return candidates.find(ms => ms + shift(ms) === wall)
@@ -340,4 +340,4 @@ export function localMs(day: string, minute: number, timeZone: string): number {
     ?? first;
 }
 
-export const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+export const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);

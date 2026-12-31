@@ -14,6 +14,12 @@ describe('@av/thermodynamics', () => {
     expect([saturationVaporPressureHpa(20), dewpointFromTempAndRhC(20, 50)]).toEqual([expect.closeTo(23.37, 1), expect.closeTo(9.27, 1)]);
   });
 
+  it.each([dewpointFromTempAndRhC, dewpointFromGfsV16RhC])('floors positive RH only in %s', dewpoint => {
+    expect(dewpoint(-12, 0)).toBeNaN();
+    expect(dewpoint(-12, 0.01)).toBe(dewpoint(-12, 0.1));
+    expect(dewpoint(-12, 0.11)).toBeGreaterThan(dewpoint(-12, 0.1));
+  });
+
   it('computes Murphy & Koop ice vapor pressure and mixed-phase cloud RH continuously across 0..-40 °C', () => {
     // At >= 0 °C, mixed-phase and ice saturation join liquid Bolton continuously
     expect([gfsV16SaturationVaporPressureHpa(0), effectiveCloudHumidityPercent(10, 5), effectiveCloudHumidityPercent(12, 8)])

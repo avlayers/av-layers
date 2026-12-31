@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import pMap from 'p-map';
 import {
   classifyForecastDays, readableRuns, launchTileHours, launchTileIndex, pointCardValues, SURFACE_VISIBILITY_BANDS_M, type PointFrame, dayStars, daytime, expectedDaylight, localMs, pointHourStars,
@@ -8,11 +9,11 @@ import { launchTileAt } from '@av/contracts/launch-file';
 import { SITE_TILES } from '@av/client/site-version';
 import { PRODUCTS } from '@av/contracts/models';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
-import { AFTERNOON, askedDates, FULL_DAYS, keptList, MORNING, pastDays, pastDaysFit, pastFits, pastLists, pastModel, reachOf, runMonths } from './history.ts';
+import { askedDates, FULL_DAYS, keptList, MORNING, pastDays, pastDaysFit, pastFits, pastLists, pastModel, reachOf, runMonths } from './history.ts';
 import { applied, cause, daylightHourOpen, daylightOver, daysRanked, dayWindows, hourOf, judgeHour, localTime, reading, round, lowVisibility, MELLOW, NOT_ASSESSED, rulesOf, WINDOWS, withReason, type Goal, type Hour, type Rules } from './hours.ts';
 import { launchByDeadline, directions, distanceKm, LAUNCH_TILE_READS, launchAt, nearbyLaunches, launchName, nearRow, SAME_PLACE_KM, siteAt, type LaunchAt, type NearLaunch } from './launches.ts';
 import { overnightRain } from './rain.ts';
-import { AskError, appLink, autoPicker, basis, covers, pinnedBuild, today, weekday, type Api, type Options, type Place } from './runs.ts';
+import { AFTERNOON, AskError, appLink, autoPicker, basis, covers, pinnedBuild, today, weekday, type Api, type Options, type Place } from './runs.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
 import { UpstreamLimitError, type KeptBuild, type LaunchClient } from './upstream.ts';
 
@@ -78,7 +79,7 @@ export interface PointRequest extends Place {
 }
 
 /** From 18:00, the evening before a flying day. */
-const EVENING_MS = 6 * 3_600_000;
+const EVENING_MS = 6 * HOUR_MS;
 /** What several days show of a window. */
 const BRIEF = ['from', 'to', 'best_hour', 'stars', 'launch_fit', 'wind_10m', 'max_lift_above_launch_m', 'cross_hours', 'gusty_hours', 'cautions', 'advisories', 'low_cloud', 'min_visibility_m', 'hour_after'];
 
@@ -92,7 +93,7 @@ async function keptDays(api: PointApi, request: PointRequest, place: Place, foun
   if (asked && request.run) {
     // A run find named: every asked day from it, where it reaches.
     // A run made during a day speaks for it from its first hour, as find reads it; one not hourly by 13:00 not at all.
-    const build = await api.keptRun(asked, request.run, signal), made = build ? Date.parse(build.manifest.createdAt) : NaN, first = Math.ceil(made / 3_600_000) * 3_600_000;
+    const build = await api.keptRun(asked, request.run, signal), made = build ? Date.parse(build.manifest.createdAt) : NaN, first = Math.ceil(made / HOUR_MS) * HOUR_MS;
     return { model: asked, reason: 'asked_run' as const, keptSince: null, rows: dates.map(date => {
       if (!build) return { date, kind: 'not_kept' as const };
       if (first > localMs(date, AFTERNOON, timeZone)) return { date, kind: 'no_run' as const };
@@ -194,7 +195,7 @@ export async function pointForecast(api: Api | PointApi, request: PointRequest, 
     const mapIds = new Set(renderedFrames(build.manifest).map(frame => frame.id));
     const classified = classifyForecastDays(frames, index => mapIds.has(frames[index]!.id), timeZone).find(day => day.day === date);
     const base = { ...head, run: build.manifest.buildId, ...past ? {
-      basis: 'forecast_not_observed' as const, lead_hours: Math.round((localMs(date, 13 * 60, timeZone) - Date.parse(build.manifest.cycle)) / 3_600_000),
+      basis: 'forecast_not_observed' as const, lead_hours: Math.round((localMs(date, AFTERNOON, timeZone) - Date.parse(build.manifest.cycle)) / HOUR_MS),
       ...row && 'hourlyFrom' in row && row.hourlyFrom !== undefined ? { partial_day: true, hourly_from: localTime(row.hourlyFrom, timeZone) } : {}
     } : {} };
     if (!classified) return { ...base, kind: 'out_of_horizon' as const };
@@ -217,19 +218,19 @@ export async function pointForecast(api: Api | PointApi, request: PointRequest, 
       const hour = judgeHour(aloft ? { frame, aloft: aloft.get(frame.id) ?? null } : { frame }, build, { timeZone, now, mapped: mapped && !tail, rules, launch: site, uncertain });
       return [tail ? withReason(hour, { id: 'unchecked', kind: 'unchecked' }) : hour];
     });
-    const windows = dayWindows(judged, { rules, uncertain, mapped, cutMs: light.daylight(lastMapped + 3_600_000) ? lastMapped : null });
+    const windows = dayWindows(judged, { rules, uncertain, mapped, cutMs: light.daylight(lastMapped + HOUR_MS) ? lastMapped : null });
     const reasons = new Map(judged.map(hour => [hour.validTime, [...new Set(hour.reasons.map(({ id }) => id))]]));
     const withHours = (request.detail ?? (count === 1 || request.include_night ? 'hours' : 'day')) === 'hours';
     const listing = (index: number) => { const ids = reasons.get(frames[index]!.validTime); return { ...read(index), ...(ids?.length ? { reasons: ids } : {}) }; };
     const hours = listed.map(read), night = request.include_night ? indices.filter(index => !listed.includes(index)).map(read) : null;
     const nightly = (checked: Hour['checked']) => night!.flatMap(hour => hour.checked === checked && !hour.past ? hour.local_time ?? [] : []);
     // Today, the stars of the hours not yet over, beside the whole day's.
-    const ahead = indices.filter(index => Date.parse(frames[index]!.validTime) + 3_600_000 > now);
+    const ahead = indices.filter(index => Date.parse(frames[index]!.validTime) + HOUR_MS > now);
     const rated = ahead.some(index => daytime(Date.parse(frames[index]!.validTime), timeZone));
     const remaining = ahead.length === indices.length ? undefined : !rated ? 'none' as const
       : dayStars(ahead.map(index => ({ validMs: Date.parse(frames[index]!.validTime), stars: pointHourStars(frames[index]!, build) })), timeZone);
     const whole = (stars: typeof figure) => classified.kind === 'outlook' && typeof stars === 'number' ? wholeStars(stars) : stars;
-    const linkHour = frames[listed.find(index => (zoneClock(Date.parse(frames[index]!.validTime), timeZone)?.minute ?? 0) >= 13 * 60) ?? listed[0] ?? indices[0]!]!;
+    const linkHour = frames[listed.find(index => (zoneClock(Date.parse(frames[index]!.validTime), timeZone)?.minute ?? 0) >= AFTERNOON) ?? listed[0] ?? indices[0]!]!;
     return {
       ...base,
       kind: classified.kind,

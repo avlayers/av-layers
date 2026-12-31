@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@av/contracts/time';
 import { REFUSAL_TEXT, type Caps, type Refusal } from './budget.ts';
 import { MAX_UPSTREAM_REQUESTS, type Meter } from './upstream.ts';
 
@@ -13,7 +14,7 @@ export class LedgerUnavailableError extends Error {}
 type Remembered = Map<string, { readonly until: number; readonly refusal: Refusal }>;
 /** Refusals this isolate has seen, by `month`, `day` or caller: later calls skip the ledger until they lapse. */
 const isolateRefusals: Remembered = new Map();
-const RECHECK_MS = 60_000, MAX_REMEMBERED = 10_000;
+const RECHECK_MS = MINUTE_MS, MAX_REMEMBERED = 10_000;
 
 /**
  * Runs a tool call inside the spend cap: reserves the most a call may spend, runs `work` with a fresh meter, then settles

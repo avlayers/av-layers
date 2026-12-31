@@ -1,3 +1,4 @@
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { stat } from 'node:fs/promises';
 import { getProduct } from '@av/contracts/models';
 import { assertSparseCoverageHalo, canonicalGridJson, sparseCoverageDescriptorSchema, decodeSparseCoverage, encodePagedSparseCoverage, sameGrid, sameObjectRef, coveragePrefix, encodeBoundedJson, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_POINTER_ACTIVATIONS, MAX_POINTER_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseBoundedJson, renderedFrames, renderedLayers, getProvenanceReference, manifestV5Schema, MAX_RETAINED_BUILDS, RETENTION_DAYS, modelIdSchema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, type ManifestV5, type ModelId, type PointerActivation, type StoredModelPointer } from '@av/contracts';
@@ -25,7 +26,7 @@ const pointerKey = (model: ModelId): string => `catalog/${model}/latest.json`;
 const manifestKey = (model: ModelId, id: string): string => `builds/${model}/${id}/manifest.json`;
 export const MAX_UPLOAD_ARTIFACT_BYTES = BUILD_BUDGETS.samplePackBytes;
 const MAX_UPLOAD_RESERVED_BYTES = 2 * MAX_UPLOAD_ARTIFACT_BYTES;
-export const SMOKE_VERIFY_RESERVE_MS = 60_000;
+export const SMOKE_VERIFY_RESERVE_MS = MINUTE_MS;
 
 
 function assertLifetime(manifest: ManifestV5, now: number): void {
@@ -51,8 +52,8 @@ async function casPointer(store: ObjectStorage, model: ModelId, pointer: StoredM
 export function assertUsefulHorizon(manifest: Pick<ManifestV5, 'model' | 'cycle' | 'frames' | 'mapFrameCount'>, now: number): void {
   const product = getProduct(manifest.model);
   if (!product) throw new Error('No trusted publication recipe');
-  const cycleAgeHours = (now - Date.parse(manifest.cycle)) / 3600000;
-  const horizonHours = (Math.max(...renderedFrames(manifest).map(frame => Date.parse(frame.validTime))) - now) / 3600000;
+  const cycleAgeHours = (now - Date.parse(manifest.cycle)) / HOUR_MS;
+  const horizonHours = (Math.max(...renderedFrames(manifest).map(frame => Date.parse(frame.validTime))) - now) / HOUR_MS;
   const daylightFiltered = product.capabilities.daylightFrames === 'regional-daylight';
   const coverageHours = daylightFiltered ? (product.mapEndHour ?? product.frameHours.at(-1)!) - cycleAgeHours : horizonHours;
   if (cycleAgeHours < -(product.freshness.maxEarlyHours ?? 0) || cycleAgeHours > product.freshness.maxCycleAgeHours || coverageHours < product.freshness.minHorizonHours || horizonHours <= 0) {
@@ -335,7 +336,7 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
   );
 }
 
-const ROLLBACK_MIN_AHEAD_MS = 10 * 60_000;
+const ROLLBACK_MIN_AHEAD_MS = 10 * MINUTE_MS;
 const ROLLBACK_CAS_ATTEMPTS = 3;
 
 export async function rollback(store: ObjectStorage, model: ModelId, target: string, authority: PublicationAuthority, now = Date.now(), options: { signal?: AbortSignal; guard?: RecordedActivation & { etag: string }; preflight?: Preflight; onPointerOutcome?: (outcome: 'unconfirmed' | 'confirmed') => void; onActivation?: (recorded: RecordedActivation) => void } = {}): Promise<void> {
@@ -515,7 +516,7 @@ export async function cleanup(store: ObjectStorage, model: ModelId, authority: P
     signal?.throwIfAborted();
     const batches = store.listBuilds ? store.listBuilds(prefix, signal) : (async function* () { yield await store.list(prefix, signal); })();
     let deleted = 0;
-    const cutoff = now - RETENTION_DAYS * 86400000;
+    const cutoff = now - RETENTION_DAYS * DAY_MS;
     for await (const objects of batches) {
       signal?.throwIfAborted();
       if (objects.length > 100_000) throw new Error('Object listing exceeds maintenance budget');

@@ -1,4 +1,5 @@
-import { CLIMB_BANDS, climbBandForNet, KNOTS_PER_MPS, peakNetClimbMps, WIND_SPEED_KNOT_THRESHOLDS } from '@av/contracts/units';
+import { SURFACE_WIND_AGL_M, UPPER_WIND_AGL_M } from '@av/soaring/parameters';
+import { KPH_PER_MPS, CLIMB_BANDS, climbBandForNet, KNOTS_PER_MPS, peakNetClimbMps, WIND_SPEED_KNOT_THRESHOLDS } from '@av/contracts/units';
 import { STABLE_NONE, STABLE_SLIGHT, STABLE_SLIGHT_K, STABLE_STRONG, STABLE_STRONG_K, STABLE_UNKNOWN, SURFACE_STABILITY } from '@av/contracts/wind-data';
 import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, usableLiftDepthM } from '@av/soaring';
 import { potentialTemperatureK, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
@@ -11,6 +12,7 @@ import {
   STABLE_MAX_MPS, TOO_STRONG_GUST_MPS, TOO_STRONG_MPS, WAKE_DROP_M, WAKE_MAX_M
 } from '../ridge/ridge-rules';
 import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, launchFit, STRONG_MPS } from '../sites/launch-fit';
+import { BASIN_LIFT_MASK, LOCAL_LIFT_MASK_MIN, MIN_CLIMB_MPS } from './snowglobe-thresholds';
 import { bilerpGrid, WIND_GRID_SIDE, type SnowglobeFrameData, type SpatialWindGrid, type VerticalWindLevel } from './snowglobe-data';
 import {
   FIELD_TEX_SIDE, latLonToLocal, localToLatLon, SNOWGLOBE_EXAG, SNOWGLOBE_RADIUS_M,
@@ -24,6 +26,10 @@ const WIND_50M_T = Math.log(50 / 10) / Math.log(100 / 10);
 const KELVIN_OFFSET = THERMODYNAMIC_CONSTANTS.kelvinOffset;
 const THERMAL_SIDES = 18;
 const THERMAL_SLICES = 24;
+// Point markers clear the local ground. Background columns need a stronger
+// lift signal than the selected point to appear in the 3D view (#1560).
+const POINT_LIFT_AGL_M = 25, POINT_LCL_AGL_M = 40;
+const BACKGROUND_LIFT_MASK_MIN = 0.48, BACKGROUND_LIFT_AGL_M = 140, BACKGROUND_CLIMB_MPS = 0.05;
 
 export type WindSpeedTier = 'green' | 'white' | 'amber' | 'red';
 
@@ -226,13 +232,16 @@ const hexToRgb01 = (hex: string): [number, number, number] => [
   parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255
 ];
 
+// Colour the last few metres over the ground red, then amber up to the green ramp.
+const GLIDE_RED_M = 5, GLIDE_GREEN_M = 80, GLIDE_GREEN_RAMP_M = 550;
+
 function glideClearanceRgb(aglM: number): [number, number, number] {
-  if (aglM <= 5) return [0.95, 0.30, 0.32];
-  if (aglM < 80) {
-    const t = (aglM - 5) / 75;
+  if (aglM <= GLIDE_RED_M) return [0.95, 0.30, 0.32];
+  if (aglM < GLIDE_GREEN_M) {
+    const t = (aglM - GLIDE_RED_M) / (GLIDE_GREEN_M - GLIDE_RED_M);
     return [0.97 - t * 0.05, 0.56 + t * 0.24, 0.16 + t * 0.06];
   }
-  const hi = Math.min(1, (aglM - 80) / 550);
+  const hi = Math.min(1, (aglM - GLIDE_GREEN_M) / GLIDE_GREEN_RAMP_M);
   return [0.22 - hi * 0.06, 0.86 + hi * 0.08, 0.62 + hi * 0.28];
 }
 
@@ -434,14 +443,14 @@ export function solveGlideTarget(
   const dE = toEastM - anchor.eastM, dN = toNorthM - anchor.northM, tailDist = Math.hypot(dE, dN);
   const baseCfg = layers.glideSettings ?? GLIDE_DEFAULT_SETTINGS;
   const cfg: GlideSettings = { ...baseCfg, ratio: Math.max(3, Math.min(18, layers.glideRatio ?? baseCfg.ratio)) };
-  const sink = sinkMs(cfg), speedMs = Math.max(5, cfg.speedKmh / 3.6);
+  const sink = sinkMs(cfg), speedMs = Math.max(5, cfg.speedKmh / KPH_PER_MPS);
   let tailDrop = 0;
   if (tailDist > 1e-3) {
     if ((layers.glideMode ?? DEFAULT_GLIDE_MODE) === 'Still air') {
       tailDrop = (tailDist * sink) / speedMs;
     } else {
       const midE = (anchor.eastM + toEastM) * 0.5, midN = (anchor.northM + toNorthM) * 0.5, midG = (anchor.gndM + endGround) * 0.5;
-      const [wU, wV] = sampleWind3DForGlide(frame, midE, midN, Math.max(midG + 10, anchor.altM), midG);
+      const [wU, wV] = sampleWind3DForGlide(frame, midE, midN, Math.max(midG + SURFACE_WIND_AGL_M, anchor.altM), midG);
       if (!Number.isFinite(wU) || !Number.isFinite(wV)) return null;
       tailDrop = moveLoss({ east: dE / tailDist, north: dN / tailDist, distanceM: tailDist }, speedMs, sink, { eastMs: wU, northMs: wV });
     }
@@ -588,18 +597,18 @@ export function buildSnowglobeSceneGeometry(params: {
   };
 
   const [u01Pt, v01Pt] = basinUv(pt.eastM, pt.northM);
-  const spatialMaskPt = f ? bilerpGrid(f.liftMask64, FIELD_TEX_SIDE, u01Pt, v01Pt) : 0;
-  const spatialLiftPt = f && spatialMaskPt >= 0.45 ? bilerpGrid(f.liftMsl64, FIELD_TEX_SIDE, u01Pt, v01Pt) : null;
-  const spatialDryLiftPt = f && spatialMaskPt >= 0.45 ? bilerpGrid(f.dryLiftMsl64, FIELD_TEX_SIDE, u01Pt, v01Pt) : null;
-  const spatialWStarPt = f && spatialMaskPt >= 0.45 ? bilerpGrid(f.climb64, FIELD_TEX_SIDE, u01Pt, v01Pt) : 0;
-  const spatialCappedClimbPt = f && spatialMaskPt >= 0.45 ? bilerpGrid(f.cappedClimb64, FIELD_TEX_SIDE, u01Pt, v01Pt) : null;
+  const localLift = f && bilerpGrid(f.liftMask64, FIELD_TEX_SIDE, u01Pt, v01Pt) >= LOCAL_LIFT_MASK_MIN ? f : null;
+  const spatialLiftPt = localLift ? bilerpGrid(localLift.liftMsl64, FIELD_TEX_SIDE, u01Pt, v01Pt) : null;
+  const spatialDryLiftPt = localLift ? bilerpGrid(localLift.dryLiftMsl64, FIELD_TEX_SIDE, u01Pt, v01Pt) : null;
+  const spatialWStarPt = localLift ? bilerpGrid(localLift.climb64, FIELD_TEX_SIDE, u01Pt, v01Pt) : 0;
+  const spatialCappedClimbPt = localLift ? bilerpGrid(localLift.cappedClimb64, FIELD_TEX_SIDE, u01Pt, v01Pt) : null;
 
   const liftMsl = pt.noLift ? null : (pt.liftMslM ?? spatialLiftPt);
   const dryLiftMsl = pt.noLift ? null : (pt.dryLiftMslM ?? spatialDryLiftPt ?? liftMsl);
-  const hasLiftBar = liftMsl !== null && liftMsl > pGroundM + 25;
+  const hasLiftBar = liftMsl !== null && liftMsl > pGroundM + POINT_LIFT_AGL_M;
   const lclMsl = pt.lclMslM ?? null;
   const activePointLiftMsl = hasLiftBar ? liftMsl : null;
-  const activePointLclMsl = lclMsl !== null && lclMsl > pGroundM + 40 ? lclMsl : null;
+  const activePointLclMsl = lclMsl !== null && lclMsl > pGroundM + POINT_LCL_AGL_M ? lclMsl : null;
   let heroTolWorld: [number, number, number] | null = null;
 
   const topMsl = Math.max(pGroundM + 1100, liftMsl ?? 0, lclMsl ?? 0);
@@ -610,7 +619,7 @@ export function buildSnowglobeSceneGeometry(params: {
     ? pt.rawWStarMps
     : heroCapClimb !== null && heroCapClimb > 0 ? (heroCapClimb + SINK_RATE_MPS) / LENSCHOW_F_MAX : spatialWStarPt;
 
-  if (hasLiftBar && layers.lift && (heroCapClimb === null || heroCapClimb > 0.02)) {
+  if (hasLiftBar && layers.lift && (heroCapClimb === null || heroCapClimb > MIN_CLIMB_MPS)) {
     const hero = buildDriftedThermalColumn(pt.eastM, pt.northM, pGroundM, liftMsl!, Math.max(liftMsl!, dryLiftMsl ?? liftMsl!), heroWStar, heroCapClimb, 0.88, 1.18, true);
     heroTolWorld = [hero.topWx, hero.topWy, hero.topWz];
     const [capR, capG, capB] = windgramClimbRgb(hero.peakNet);
@@ -642,7 +651,7 @@ export function buildSnowglobeSceneGeometry(params: {
         const mask = bilerpGrid(f.liftMask64, FIELD_TEX_SIDE, u01, v01), liftM = bilerpGrid(f.liftMsl64, FIELD_TEX_SIDE, u01, v01);
         const dryLiftM = bilerpGrid(f.dryLiftMsl64, FIELD_TEX_SIDE, u01, v01), wStar = bilerpGrid(f.climb64, FIELD_TEX_SIDE, u01, v01);
         const cappedNet = bilerpGrid(f.cappedClimb64, FIELD_TEX_SIDE, u01, v01);
-        if (mask < 0.48 || liftM < bestG + 140 || cappedNet <= 0.05) continue;
+        if (mask < BACKGROUND_LIFT_MASK_MIN || liftM < bestG + BACKGROUND_LIFT_AGL_M || cappedNet <= BACKGROUND_CLIMB_MPS) continue;
         const col = buildDriftedThermalColumn(bestE, bestN, bestG, liftM, Math.max(liftM, dryLiftM), wStar, cappedNet, 0.36, 1.25, false);
         const [pr, pg, pb] = windgramClimbRgb(col.peakNet);
         pushRingAt(col.topWx, col.topWy, col.topWz, 270, pr, pg, pb, 0.38, true);
@@ -722,11 +731,11 @@ export function buildSnowglobeSceneGeometry(params: {
     pushLine(pwx, py + 7, pwz, pwx, py + 58, pwz, 0.98, 0.96, 0.90, 0.55);
   }
 
-  const fallbackGustSafe = pt.launchGustKmh != null && pt.launchGustKmh < TOO_STRONG_GUST_MPS * 3.6;
+  const fallbackGustSafe = pt.launchGustKmh != null && pt.launchGustKmh < TOO_STRONG_GUST_MPS * KPH_PER_MPS;
   if (layers.ridge && sunElDeg > 0 && ridge.rgba && ridge.side > 4 && f && f.levels.length > 0) {
     const side = ridge.side, rgba = ridge.rgba, sp = f.spatialWind?.windValid ? f.spatialWind : null;
-    const profGroundM = f.profileTerrainM ?? Math.min(t.centerElevM, f.levels[0]!.heightM - 10);
-    const prof10 = sampleProfileLevelWind(f.levels, profGroundM + 10), prof100 = sampleProfileLevelWind(f.levels, profGroundM + 100);
+    const profGroundM = f.profileTerrainM ?? Math.min(t.centerElevM, f.levels[0]!.heightM - SURFACE_WIND_AGL_M);
+    const prof10 = sampleProfileLevelWind(f.levels, profGroundM + SURFACE_WIND_AGL_M), prof100 = sampleProfileLevelWind(f.levels, profGroundM + UPPER_WIND_AGL_M);
     const profShearU50 = prof10 && prof100 ? (prof100[0] - prof10[0]) * WIND_50M_T : null;
     const profShearV50 = prof10 && prof100 ? (prof100[1] - prof10[1]) * WIND_50M_T : null;
     const prof50Direct = sampleProfileLevelWind(f.levels, profGroundM + 50);
@@ -1138,7 +1147,7 @@ export function buildSnowglobeSceneGeometry(params: {
       const r = Math.hypot(eM, nM), maxTpR = SNOWGLOBE_RADIUS_M * 0.94;
       const cScale = r > maxTpR ? maxTpR / r : 1, ce = eM * cScale, cn = nM * cScale, gndM = t.elevAt(ce, cn);
       const [u01, v01] = basinUv(ce, cn), mask = f ? bilerpGrid(f.liftMask64, FIELD_TEX_SIDE, u01, v01) : 0;
-      const tolM = f && mask >= 0.4 ? Math.max(gndM + 260, bilerpGrid(f.liftMsl64, FIELD_TEX_SIDE, u01, v01)) : gndM + 750;
+      const tolM = f && mask >= BASIN_LIFT_MASK ? Math.max(gndM + 260, bilerpGrid(f.liftMsl64, FIELD_TEX_SIDE, u01, v01)) : gndM + 750;
       return { idx, label: tp.label, eM, nM, inside: r <= maxTpR, gndM, tolM };
     });
 

@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { computed, effect, signal, type Signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { render } from 'preact';
@@ -266,13 +267,13 @@ export const through = (timeZone = 'UTC'): Intl.DateTimeFormat => {
   return format;
 };
 const windgrams = (count: number) => `${count} Windgram${count === 1 ? '' : 's'}`;
-const ROUTE_SHORT_MS = 12 * 3_600_000;
+const ROUTE_SHORT_MS = 12 * HOUR_MS;
 function routeDaysLabel(days: RouteDays | undefined, now: number, format?: (ms: number) => string): { text: string; short: string } | null {
   if (!days || days.held >= days.total) return null;
   if (!days.held || (days.throughMs !== undefined && days.throughMs <= now)) return { text: 'No route', short: '0' };
   if (format && days.throughMs !== undefined) return { text: `Route → ${format(days.throughMs)}`, short: `${days.held} d` };
   if (days.throughMs !== undefined && days.throughMs - now < ROUTE_SHORT_MS) {
-    const hours = Math.max(1, Math.round((days.throughMs - now) / 3_600_000));
+    const hours = Math.max(1, Math.round((days.throughMs - now) / HOUR_MS));
     return { text: `Route ${hours} h`, short: `${hours} h` };
   }
   return { text: `Route ${days.held} d`, short: `${days.held} d` };

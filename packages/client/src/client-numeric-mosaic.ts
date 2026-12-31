@@ -1,12 +1,13 @@
-import { frameChunkPath, framePath } from '@av/contracts/paths';
+import { EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
+import { frameChunkPath, framePath, runRoot } from '@av/contracts/paths';
 import type { GeographicBounds, Grid } from '@av/contracts/geometry';
 import type { TileMask, FrameLayout } from '@av/contracts/wind-data';
 import type { PinnedBuild } from './client-types.ts';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { RequestPriority } from './client-request-scheduler.ts';
-import { tileCellsForBounds } from './client-wind-sampling.ts';
+import { tileCellsForBounds } from './client-wind-tiles.ts';
 import { WindCapacityError, type WindDataCache } from './client-wind-cache.ts';
-import { WindFormatError, loadWindFrame, runRoot } from './client-wind-descriptor.ts';
+import { WindFormatError, loadWindFrame } from './client-wind-descriptor.ts';
 import { WindTransport, type WindChunkTask, type WindTransportOptions } from './client-wind-transport.ts';
 
 /** One view of map-data to load as a mosaic. */
@@ -69,11 +70,10 @@ export interface SeriesWarmTarget {
 export const MOSAIC_VIEW_MAX_BYTES = 1024 * 1024;
 /** Largest mosaic, so that masked holes or a wide box cannot allocate far past the fetched bytes. */
 const MOSAIC_MAX_BYTES = 2 * MOSAIC_VIEW_MAX_BYTES;
-const METRES_PER_DEGREE = 111_320;
 
 /** Grid cell size in metres: `dxM` on Lambert grids, |dy| degrees of latitude otherwise. */
 export function fineCellMetres(grid: Grid): number {
-  return grid.kind === 'lambert-conformal' ? Math.abs(grid.dxM) : Math.abs(grid.dy) * METRES_PER_DEGREE;
+  return grid.kind === 'lambert-conformal' ? Math.abs(grid.dxM) : Math.abs(grid.dy) * EQUATOR_M_PER_DEGREE;
 }
 
 /**

@@ -1,8 +1,9 @@
+import { DAY_MS, HOUR_MS } from '@av/contracts/time';
 import { localMs, nextDay } from '@av/client';
 import { HISTORY_FIRST_MONTH } from '@av/contracts/history';
 import { PRODUCTS } from '@av/contracts/models';
 import type { ModelId } from '@av/contracts/publication';
-import { AskError, covers, type Place } from './runs.ts';
+import { AFTERNOON, AskError, covers, type Place } from './runs.ts';
 import { MAX_UPSTREAM_REQUESTS, type KeptBuild, type KeptRuns, type LaunchClient } from './upstream.ts';
 
 /** Manifests tried for one day before it is left unread, so that a day of many short runs cannot take the call's requests from the others. */
@@ -23,7 +24,7 @@ export const pastDaysFit = (tiles: number, lists: number): number => Math.floor(
 /** The most past days any call fits: one launch's tile, one model's lists of two months. The schemas' upper bound; a call says its own. */
 export const PAST_DAYS = pastDaysFit(1, 2);
 
-const back = (date: string, days: number): string => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+const back = (date: string, days: number): string => new Date(Date.parse(`${date}T00:00:00Z`) - days * DAY_MS).toISOString().slice(0, 10);
 
 /**
  * Which kept run speaks for each past local day of one model, from the launch history (`@av/contracts/history`). A day's
@@ -45,12 +46,10 @@ interface PastDays {
   readonly days: readonly PastDay[];
 }
 
-const HOUR_MS = 3_600_000, SEC_MS = 1_000;
+const SEC_MS = 1_000;
 /** The flying day a run must cover hourly to speak for it whole: 08:00 to 20:00 local, the run in hand that morning. */
 export const MORNING = 8 * 60;
 const EVENING = 20 * 60;
-/** A run made during the day speaks for it only when hourly by 13:00 local: one with no afternoon cannot stand for the day, as for a coming day. */
-export const AFTERNOON = 13 * 60;
 /** The first whole hour a run made at `ms` can be hourly from. */
 const firstHour = (ms: number): number => Math.ceil(ms / HOUR_MS) * HOUR_MS;
 
@@ -204,7 +203,7 @@ const localDay = (ms: number, timeZone: string): string => new Intl.DateTimeForm
  */
 export function askedDates(request: { readonly date?: string | undefined; readonly days?: number | undefined; readonly issued_days_before?: number | undefined }, localToday: string, fallback: number) {
   const issuedBy = request.issued_days_before, dates = [request.date ?? localToday], endBefore = issuedBy === undefined ? localToday : back(localToday, -issuedBy);
-  const wanted = request.days ?? (dates[0]! < endBefore ? Math.min(fallback, Math.round((Date.parse(endBefore) - Date.parse(dates[0]!)) / 86_400_000)) : fallback);
+  const wanted = request.days ?? (dates[0]! < endBefore ? Math.min(fallback, Math.round((Date.parse(endBefore) - Date.parse(dates[0]!)) / DAY_MS)) : fallback);
   while (dates.length < wanted) dates.push(nextDay(dates.at(-1)!));
   const past = issuedBy !== undefined || dates[0]! < localToday;
   if (issuedBy !== undefined && back(dates.at(-1)!, issuedBy) >= localToday) {

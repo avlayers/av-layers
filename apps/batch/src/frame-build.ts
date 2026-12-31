@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import type { CoverageMask, ManifestV5, ProductDefinition } from '@av/contracts';
 import type { DeriveFrameOptions } from '@av/forecast';
 import type { ForecastProvider, ForecastSourcePin, ForecastSourceStore } from './provider.js';
@@ -15,7 +16,7 @@ export interface ForecastInputs { product: ProductDefinition; mask: CoverageMask
 export interface BuildStamp { buildId: string; createdAt: string }
 
 export function forecastFrame(cycle: string, hour: number, intervalHours: number): ManifestV5['frames'][number] {
-  const start = new Date(Date.parse(cycle) + (hour - intervalHours) * 3_600_000).toISOString();
-  const end = new Date(Date.parse(cycle) + hour * 3_600_000).toISOString();
+  const start = new Date(Date.parse(cycle) + (hour - intervalHours) * HOUR_MS).toISOString();
+  const end = new Date(Date.parse(cycle) + hour * HOUR_MS).toISOString();
   return { id: `f${String(hour).padStart(3, '0')}`, validTime: end, intervalStart: start, intervalEnd: end };
 }

@@ -1,4 +1,4 @@
-import { XC_MAX_KM, XC_POLARS, XC_POLAR_SPEEDS_KMH, type XcPolarId } from './xc-polars.ts';
+import { MIN_SOLVER_SPEED_KMH, XC_MAX_KM, XC_POLARS, XC_POLAR_SPEEDS_KMH, type XcPolarId } from './xc-polars.ts';
 import * as z from './zod.ts';
 import { normalizeLon, type GeographicBounds } from './geometry.ts';
 import { encodeTileFile, inflateTile, parseTileFile, ROW_BYTES, tileRange, type TileRange } from './tile-file.ts';
@@ -22,9 +22,12 @@ export const XC_TILE_RAW_BYTES = 32 * 1024 * 1024;
 const MAGIC = 0x31_43_58_41; // "AXC1"
 const FORMAT = { name: 'XC', magic: MAGIC, headBytes: XC_HEAD_BYTES, tileBytes: XC_TILE_BYTES, rawBytes: XC_TILE_RAW_BYTES } as const;
 
-/** A low task average still needs a wing that can penetrate a headwind. */
+// #1580 compresses slow task averages into the band just below Club trim for headwind penetration.
+const MIN_TRIM_KMH = 34.5, CLUB_TRIM_KMH = XC_POLAR_SPEEDS_KMH['pg-club'];
 export function solverTrimKmh(speedKmh: number): number {
-  return speedKmh < 36 ? 34.5 + ((speedKmh - 5) / 31) * 1.5 : speedKmh;
+  return speedKmh < CLUB_TRIM_KMH
+    ? MIN_TRIM_KMH + ((speedKmh - MIN_SOLVER_SPEED_KMH) / (CLUB_TRIM_KMH - MIN_SOLVER_SPEED_KMH)) * (CLUB_TRIM_KMH - MIN_TRIM_KMH)
+    : speedKmh;
 }
 
 const REFERENCE_POLAR_INDEX = 1; // `pg-sport` anchor for modulo-256 delta planes

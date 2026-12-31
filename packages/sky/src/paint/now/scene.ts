@@ -58,11 +58,13 @@ export interface Light {
   /** For the stylesheet: the colours of the sky, and the dark look for everything on it. */
   readonly look: Data;
 }
+/** Sky colours follow sun elevation. The daylight verdict uses civil twilight in @av/pilot. */
+const LIGHT_DEG = { nightBelow: -5, dayFrom: 7 } as const;
 export function lightOf({ storm: level, hour }: Air, { lat, lon }: Place): Light {
   const sun = solarPosition(lat, lon, hour.at).elevationDeg;
   const storm = isStormy(level);
-  const light = sun < 7 ? 'dusk' : 'day';
-  const dark = sun < -5 ? 'night' : storm && 'storm';
+  const light = sun < LIGHT_DEG.dayFrom ? 'dusk' : 'day';
+  const dark = sun < LIGHT_DEG.nightBelow ? 'night' : storm && 'storm';
   return { storm, dark: !!dark, look: { light: dark || light, look: !!dark && 'dark' } };
 }
 /** Cloud in the picture, m above the sea. */
@@ -88,12 +90,14 @@ export interface Scene extends Light {
   readonly wind: LaunchWind;
 }
 
+/** Omit the second number for a small gust spread, m/s. */
+const GUST_SPREAD_MPS = 0.7;
 export function launchWindOf({ hour }: Air, place: Place, { launchWind, speed, speedUnit }: NowFrame): LaunchWind {
   const own = launchWind ?? (hour.u === null || hour.v === null ? null : windAt(hour, place.launch));
   const strength = own?.speed ?? 0;
   const given = launchWind ? launchWind.gust : hour.gust;
   const speedText = speed(strength);
-  const gustsOf = (gust: number) => (gust - strength < 0.7 ? '' : speed(gust));
+  const gustsOf = (gust: number) => (gust - strength < GUST_SPREAD_MPS ? '' : speed(gust));
   const gusts = given === null ? NO_GUSTS : gustsOf(Math.max(given, strength));
   const gustText = [gusts, speedUnit].filter(Boolean).join(' ');
   return {

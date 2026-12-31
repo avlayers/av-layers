@@ -1,3 +1,4 @@
+import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { PointFrame } from '@av/client';
 import { expireDecisions, mergeDecision, type Decision, type Decisions } from '@av/client/rollback';
@@ -51,7 +52,7 @@ export const buildMissing = (build: Pick<PackBuild, 'missing'>): boolean =>
   Boolean(build.missing && Object.values(build.missing).some(keys => keys !== undefined && keys.length > 0));
 
 /** The device keeps and draws a run through the hour after its last stored one, past the API's expiry. */
-export const keptUntil = (build: Pick<PackBuild, 'throughMs'>): number => build.throughMs + 3_600_000;
+export const keptUntil = (build: Pick<PackBuild, 'throughMs'>): number => build.throughMs + HOUR_MS;
 const live = (build: PackBuild, now: number): boolean => build.held && keptUntil(build) > now;
 
 /**
@@ -157,7 +158,7 @@ export function packAge(pack: Pick<Pack, 'syncedAt' | 'createdAt' | 'builds'>, n
   const reference = retained.length
     ? Math.min(...retained.map(build => buildStoredAt(build, pack.createdAt)))
     : (Math.max(pack.syncedAt ?? 0, ...held.map(build => build.heldAt ?? 0)) || pack.createdAt);
-  const minutes = Math.max(0, now - reference) / 60_000;
+  const minutes = Math.max(0, now - reference) / MINUTE_MS;
   return minutes < 1 ? 'just now' : `${minutes < 60 ? `${Math.floor(minutes)} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`} ago`;
 }
 /** Whether the pack's stored airspace and site asset generations match the current shell. */

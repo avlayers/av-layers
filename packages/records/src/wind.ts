@@ -1,5 +1,5 @@
 import { STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { WIND_CHUNK_LIMIT } from '@av/contracts/wind-data';
+import { MAX_WIND_LEVELS, WIND_CHUNK_LIMIT, WIND_HEADER_BYTES, WIND_LEVEL_BYTES, WIND_VECTOR_BYTES, windColumnBytes } from '@av/contracts/wind-data';
 import { nearerContributor } from '@av/contracts/geometry';
 import type { SamplePlan } from '@av/contracts/sample-reduction';
 
@@ -7,22 +7,23 @@ export type WindVector = { u: number; v: number };
 export type WindLevel = { height: number; wind: WindVector } | null;
 export interface WindColumn { surface: WindVector | null; levels: WindLevel[] }
 
-const HEADER = 12, MAX_LEVELS = 256;
+const CHUNK_MAGIC = 0x32444e57, CHUNK_VERSION = 1;
+const VECTOR_STATUS = WIND_VECTOR_BYTES - 1, LEVEL_STATUS = WIND_LEVEL_BYTES - 1;
 
 export function encodeWindColumns(columns: readonly (WindColumn | null)[], levelCount?: number): Uint8Array {
   const levels = columns.find(column => column !== null)?.levels.length ?? levelCount;
-  if (!columns.length || levels === undefined || levels < 1 || levels > MAX_LEVELS || columns.some(column => column && column.levels.length !== levels)) throw new RangeError('Invalid wind dimensions');
-  const length = HEADER + columns.length * (9 + 13 * levels);
+  if (!columns.length || levels === undefined || levels < 1 || levels > MAX_WIND_LEVELS || columns.some(column => column && column.levels.length !== levels)) throw new RangeError('Invalid wind dimensions');
+  const length = WIND_HEADER_BYTES + columns.length * windColumnBytes(levels);
   if (!Number.isSafeInteger(length) || length > WIND_CHUNK_LIMIT) throw new RangeError('Wind chunk exceeds byte budget');
   const bytes = new Uint8Array(length), view = new DataView(bytes.buffer);
-  view.setUint32(0, 0x32444e57, true); view.setUint16(4, 1, true); view.setUint16(6, levels, true); view.setUint32(8, columns.length, true);
-  let offset = HEADER;
+  view.setUint32(0, CHUNK_MAGIC, true); view.setUint16(4, CHUNK_VERSION, true); view.setUint16(6, levels, true); view.setUint32(8, columns.length, true);
+  let offset = WIND_HEADER_BYTES;
   const write = (wind: WindVector | null, status: number) => {
     if (wind) {
       if (!Number.isFinite(wind.u) || !Number.isFinite(wind.v) || !Number.isFinite(Math.fround(wind.u)) || !Number.isFinite(Math.fround(wind.v))) throw new RangeError('Invalid wind vector');
       view.setFloat32(offset, wind.u, true); view.setFloat32(offset + 4, wind.v, true);
     }
-    view.setUint8(offset + 8, status); offset += 9;
+    view.setUint8(offset + VECTOR_STATUS, status); offset += WIND_VECTOR_BYTES;
   };
   for (const column of columns) {
     write(column?.surface ?? null, column ? column.surface ? STATUS_VALID : STATUS_UNAVAILABLE : STATUS_OUTSIDE);
@@ -44,12 +45,12 @@ export function encodeWindColumns(columns: readonly (WindColumn | null)[], level
 export interface PackedWindChunk { view: DataView; count: number; levels: number }
 
 export function decodePackedWindChunk(bytes: Uint8Array): PackedWindChunk {
-  if (!(bytes instanceof Uint8Array) || bytes.byteLength < HEADER || bytes.byteLength > WIND_CHUNK_LIMIT) throw new RangeError('Invalid wind chunk length');
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < WIND_HEADER_BYTES || bytes.byteLength > WIND_CHUNK_LIMIT) throw new RangeError('Invalid wind chunk length');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), levels = view.getUint16(6, true), count = view.getUint32(8, true);
-  if (view.getUint32(0, true) !== 0x32444e57 || view.getUint16(4, true) !== 1 || levels < 1 || levels > MAX_LEVELS || count < 1 || HEADER + count * (9 + 13 * levels) !== bytes.byteLength) throw new RangeError('Invalid wind chunk header');
-  let offset = HEADER;
+  if (view.getUint32(0, true) !== CHUNK_MAGIC || view.getUint16(4, true) !== CHUNK_VERSION || levels < 1 || levels > MAX_WIND_LEVELS || count < 1 || WIND_HEADER_BYTES + count * windColumnBytes(levels) !== bytes.byteLength) throw new RangeError('Invalid wind chunk header');
+  let offset = WIND_HEADER_BYTES;
   const validateVector = (): number => {
-    const u = view.getFloat32(offset, true), v = view.getFloat32(offset + 4, true), status = view.getUint8(offset + 8); offset += 9;
+    const u = view.getFloat32(offset, true), v = view.getFloat32(offset + 4, true), status = view.getUint8(offset + VECTOR_STATUS); offset += WIND_VECTOR_BYTES;
     if ((status !== STATUS_VALID && status !== STATUS_UNAVAILABLE && status !== STATUS_OUTSIDE) || !Number.isFinite(u) || !Number.isFinite(v) || (status !== STATUS_VALID && (u !== 0 || v !== 0))) throw new RangeError('Invalid wind status or vector');
     return status;
   };
@@ -72,16 +73,16 @@ export function samplePackedWindColumns(plan: SamplePlan, chunks: readonly (Pack
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i], c = plan.contributors[i], best = plan.contributors[nearest];
     if (!chunk || offsets[i] < 0 || offsets[i] >= chunk.count) throw new RangeError('Column outside wind chunk');
-    const view = chunk.view, start = HEADER + offsets[i] * (9 + 13 * chunk.levels), surfaceStatus = view.getUint8(start + 8);
+    const view = chunk.view, start = WIND_HEADER_BYTES + offsets[i] * windColumnBytes(chunk.levels), surfaceStatus = view.getUint8(start + VECTOR_STATUS);
     let status = surfaceStatus === STATUS_OUTSIDE ? STATUS_OUTSIDE : STATUS_UNAVAILABLE, cu = 0, cv = 0, underground = false;
     if (height === 'surface') {
       if ((status = surfaceStatus) === STATUS_VALID) { cu = view.getFloat32(start, true); cv = view.getFloat32(start + 4, true); }
     } else if (surfaceStatus !== STATUS_OUTSIDE && Number.isFinite(height)) {
       for (let j = 0, first = true; j < chunk.levels; j++) {
-        const pos = start + 9 + j * 13;
-        if (view.getUint8(pos + 12) !== STATUS_VALID) continue;
+        const pos = start + WIND_VECTOR_BYTES + j * WIND_LEVEL_BYTES, next = pos + WIND_LEVEL_BYTES;
+        if (view.getUint8(pos + LEVEL_STATUS) !== STATUS_VALID) continue;
         const h0 = view.getFloat32(pos, true), a = view.getFloat32(pos + 4, true), b = view.getFloat32(pos + 8, true);
-        const nextValid = j + 1 < chunk.levels && view.getUint8(pos + 25) === STATUS_VALID;
+        const nextValid = j + 1 < chunk.levels && view.getUint8(next + LEVEL_STATUS) === STATUS_VALID;
         if (first) {
           first = false;
           if (height < h0) {
@@ -92,10 +93,10 @@ export function samplePackedWindColumns(plan: SamplePlan, chunks: readonly (Pack
         }
         if (height === h0) { status = STATUS_VALID; cu = a; cv = b; break; }
         if (nextValid) {
-          const h1 = view.getFloat32(pos + 13, true);
+          const h1 = view.getFloat32(next, true);
           if (h0 < height && height < h1) {
             const t = (height - h0) / (h1 - h0);
-            status = STATUS_VALID; cu = a + t * (view.getFloat32(pos + 17, true) - a); cv = b + t * (view.getFloat32(pos + 21, true) - b); break;
+            status = STATUS_VALID; cu = a + t * (view.getFloat32(next + 4, true) - a); cv = b + t * (view.getFloat32(next + 8, true) - b); break;
           }
         }
       }

@@ -19,7 +19,9 @@ import { readCoordinatePair } from './point-query';
 import { fail } from './problem';
 import { MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, reserveAllocation, waitFor, type WaitContext } from './resources';
 
-const R = 6_371_229, D = Math.PI / 180, K0 = THERMODYNAMIC_CONSTANTS.kelvinOffset;
+// /transect has measured along-track distance on the model sphere since #901.
+const TRANSECT_RADIUS_M = 6_371_229;
+const D = Math.PI / 180, K0 = THERMODYNAMIC_CONSTANTS.kelvinOffset;
 /** Always bridge intra-row gaps up to this size to cut R2 read count at negligible byte cost. */
 const MAX_TRANSECT_COALESCE_GAP_BYTES = 4096;
 type Pt = { lat: number; lon: number };
@@ -33,7 +35,7 @@ const fin = (v: number, s: number) => Number.isFinite(v) ? rnd(v, s) : null;
 function distM(a: Pt, b: Pt): number {
   const dLat = (b.lat - a.lat) * D, dLon = (b.lon - a.lon) * D;
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * D) * Math.cos(b.lat * D) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+  return 2 * TRANSECT_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
 function bearingDeg(a: Pt, b: Pt): number {
@@ -44,7 +46,7 @@ function bearingDeg(a: Pt, b: Pt): number {
 function slerp(a: Pt, b: Pt, f: number): Pt {
   if (f <= 0) return a;
   if (f >= 1) return b;
-  const d = distM(a, b) / R;
+  const d = distM(a, b) / TRANSECT_RADIUS_M;
   if (d < 1e-9) return a;
   const l1 = a.lat * D, n1 = a.lon * D, l2 = b.lat * D, n2 = b.lon * D;
   const sd = Math.sin(d), w1 = Math.sin((1 - f) * d) / sd, w2 = Math.sin(f * d) / sd;

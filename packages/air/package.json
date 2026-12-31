@@ -11,6 +11,8 @@
     "./math": "./src/math.ts"
   },
   "dependencies": {
-    "@av/soaring": "workspace:*"
+    "@av/contracts": "workspace:*",
+    "@av/soaring": "workspace:*",
+    "@av/thermodynamics": "workspace:*"
   }
 }

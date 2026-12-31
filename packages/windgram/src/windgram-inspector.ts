@@ -1,5 +1,8 @@
 // Physical readings at an hour and height, with published diagnostic context.
 
+import { MELTING_LAYER } from '@av/contracts/weather';
+import { HOUR_MS } from '@av/contracts/time';
+import { SURFACE_WIND_AGL_M, SHEARED_LIFT } from '@av/soaring/parameters';
 import { windFromComponents } from '@av/soaring';
 import { omegaToVerticalVelocityMps } from './windgram-atmosphere.ts';
 import {
@@ -13,8 +16,8 @@ import {
   mpsToKnots,
   finiteScalar,
 } from './windgram-format.ts';
-import { hourPilotCeiling } from './windgram-clouds.ts';
-import { CLOUD_RH_THRESHOLD_PERCENT, sampleHeight } from './windgram-sampling.ts';
+import { CU_TOP_TOLERANCE_M, LCL_TOLERANCE_M, hourPilotCeiling } from './windgram-clouds.ts';
+import { SAMPLE_MATCH_EPSILON, CLOUD_RH_THRESHOLD_PERCENT, sampleHeight } from './windgram-sampling.ts';
 import type { WindgramView } from './windgram-view.ts';
 
 import { isBelowGroundBridgeExceeded } from './sounding-physics.ts';
@@ -44,7 +47,7 @@ function samplePressureHpaAtHeight(levels: WindgramView['sourceHours'][number]['
   for (const l of levels) {
     const z = l.heightM, p = l.pressureHpa;
     if (z === null || !Number.isFinite(z) || p === null || !Number.isFinite(p) || p <= 0) continue;
-    if (Math.abs(z - zM) < 0.00001) return p;
+    if (Math.abs(z - zM) < SAMPLE_MATCH_EPSILON) return p;
     if (z <= zM && z > loZ) { loZ = z; loP = p; }
     if (z >= zM && z < hiZ) { hiZ = z; hiP = p; }
   }
@@ -66,6 +69,10 @@ function surfaceWindVector(surface: WindgramView['sourceHours'][number]['surface
   return { u: -speed * Math.sin(rad), v: -speed * Math.cos(rad) };
 }
 
+// Windgram shift cue (#144). Ignore stale pairs, light winds and small turns.
+const SHIFT_MAX_HOURS = 1.5, SHIFT_MIN_MPS = 3, SHIFT_DELTA_KT = 10, SHIFT_TURN_DEG = 45, SHIFT_PEAK_KT = 18;
+const STRATUS_MARGIN_M = 5, CU_BASE_MARGIN_M = 15;
+
 function detectSurfaceWindShift(
   sourceHours: WindgramView['sourceHours'],
   index: number,
@@ -74,18 +81,18 @@ function detectSurfaceWindShift(
   if (index <= 0) return null;
   const cur = sourceHours[index], prev = sourceHours[index - 1];
   if (!cur || !prev) return null;
-  const dtHours = (Date.parse(cur.validAt) - Date.parse(prev.validAt)) / 3_600_000;
-  if (!(dtHours > 0 && dtHours <= 1.5)) return null;
+  const dtHours = (Date.parse(cur.validAt) - Date.parse(prev.validAt)) / HOUR_MS;
+  if (!(dtHours > 0 && dtHours <= SHIFT_MAX_HOURS)) return null;
   const w1 = surfaceWindVector(cur.surface), w0 = surfaceWindVector(prev.surface);
   if (!w1 || !w0) return null;
   const s1 = Math.hypot(w1.u, w1.v), s0 = Math.hypot(w0.u, w0.v);
-  if (s1 < 3.0 || s0 < 3.0) return null;
+  if (s1 < SHIFT_MIN_MPS || s0 < SHIFT_MIN_MPS) return null;
   const deltaKt = mpsToKnots(Math.hypot(w1.u - w0.u, w1.v - w0.v));
-  if (deltaKt < 10) return null;
+  if (deltaKt < SHIFT_DELTA_KT) return null;
   const cosAngle = clamp((w1.u * w0.u + w1.v * w0.v) / (s1 * s0), -1, 1);
   const shiftDeg = (Math.acos(cosAngle) * 180) / Math.PI;
   const peakKt = Math.max(mpsToKnots(s1), gustKt ?? 0);
-  if (shiftDeg < 45 || peakKt < 18) return null;
+  if (shiftDeg < SHIFT_TURN_DEG || peakKt < SHIFT_PEAK_KT) return null;
   return { deltaKt: Math.round(deltaKt), shiftDeg: Math.round(shiftDeg) };
 }
 
@@ -95,18 +102,18 @@ function hasWarmLayerAboveSubfreezing(
 ): boolean {
   const nodes = sample?.temperatureC;
   if (!nodes?.length) return false;
-  const activePrecip = precipMmHr !== null && Number.isFinite(precipMmHr) && precipMmHr > 0.04;
+  const activePrecip = precipMmHr !== null && Number.isFinite(precipMmHr) && precipMmHr > SHEARED_LIFT.maximumRainMmPerHour;
   const rhNodes = sample?.cloudHumidityPercent ?? sample?.relativeHumidityPercent;
   let lowestSubfreezingM: number | null = null;
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i]!;
     if (!Number.isFinite(node.value)) continue;
-    if (node.value <= -0.5 && (lowestSubfreezingM === null || node.altitudeM < lowestSubfreezingM)) {
+    if (node.value <= MELTING_LAYER.coldC && (lowestSubfreezingM === null || node.altitudeM < lowestSubfreezingM)) {
       lowestSubfreezingM = node.altitudeM;
     }
-    if (lowestSubfreezingM !== null && node.altitudeM > lowestSubfreezingM && node.altitudeM <= lowestSubfreezingM + 3500 && node.value > 0.5) {
+    if (lowestSubfreezingM !== null && node.altitudeM > lowestSubfreezingM && node.altitudeM <= lowestSubfreezingM + MELTING_LAYER.reachM && node.value > MELTING_LAYER.warmC) {
       const rhVal = rhNodes?.[i]?.value ?? sampleHeight(rhNodes ?? [], node.altitudeM);
-      if (activePrecip || (rhVal !== null && Number.isFinite(rhVal) && rhVal >= 80) || (rhVal === null && precipMmHr === null)) {
+      if (activePrecip || (rhVal !== null && Number.isFinite(rhVal) && rhVal >= MELTING_LAYER.moistRhPercent) || (rhVal === null && precipMmHr === null)) {
         return true;
       }
     }
@@ -154,9 +161,9 @@ export function cloudsAtHeight(view: WindgramView, index: number, z: number) {
   const cloudLayers = analysis?.layers ?? [];
   const highCloudOnly = analysis?.highCloudOnly ?? false;
   const activeCloudLayer =
-    cloudLayers.find(l => l.kind === 'stratiform' && l.saturated && z >= l.baseM - 5 && z <= l.topM + 5) ??
-    cloudLayers.find(l => l.kind === 'stratiform' && z >= l.baseM - 5 && z <= l.topM + 5) ??
-    cloudLayers.find(l => l.kind !== 'stratiform' && z >= l.baseM - 15 && z <= l.topM + 10) ??
+    cloudLayers.find(l => l.kind === 'stratiform' && l.saturated && z >= l.baseM - STRATUS_MARGIN_M && z <= l.topM + STRATUS_MARGIN_M) ??
+    cloudLayers.find(l => l.kind === 'stratiform' && z >= l.baseM - STRATUS_MARGIN_M && z <= l.topM + STRATUS_MARGIN_M) ??
+    cloudLayers.find(l => l.kind !== 'stratiform' && z >= l.baseM - CU_BASE_MARGIN_M && z <= l.topM + CU_TOP_TOLERANCE_M) ??
     null;
   // Analysis orders layers by base and keeps unsupported moisture separate.
   let cloudSpanCount = 0, highest = -Infinity;
@@ -199,7 +206,7 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
   const omega = sample ? sampleHeight(sample.verticalVelocityPaS, z) : null;
   const pressureHpa = samplePressureHpaAtHeight(source?.levels, z);
   const waveVelocityMps = omegaToVerticalVelocityMps(omega, t, pressureHpa, z);
-  const nativeWind = wind.speedMps !== null && sample?.windU.some(n => Math.abs(n.altitudeM - z) < .00001 && Number.isFinite(n.value));
+  const nativeWind = wind.speedMps !== null && sample?.windU.some(n => Math.abs(n.altitudeM - z) < SAMPLE_MATCH_EPSILON && Number.isFinite(n.value));
   const surface = source?.surface;
   const pblDepthM = surface?.pblHeightM ?? null;
   const modelTerrainM = source?.modelTerrainM ?? null;
@@ -241,14 +248,14 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
     directionDeg: wind.directionDeg,
     gustKt,
     cloud: cloudHumidityPercent !== null && cloudHumidityPercent >= CLOUD_RH_THRESHOLD_PERCENT ? 'humidity'
-      : base != null && Math.abs(z - base) < 25 ? 'potential' : null,
+      : base != null && Math.abs(z - base) < LCL_TOLERANCE_M ? 'potential' : null,
     dewPointC,
     relativeHumidityPercent: liquidRhPercent,
     verticalVelocityPaS: omega,
     windSource: wind.speedMps === null ? null : !nativeWind ? 'interpolated'
-      : modelTerrainM !== null && Math.abs(z - modelTerrainM - 10) < .00001 ? 'surface-10m' : 'model-level',
+      : modelTerrainM !== null && Math.abs(z - modelTerrainM - SURFACE_WIND_AGL_M) < SAMPLE_MATCH_EPSILON ? 'surface-10m' : 'model-level',
     windShear: windShearAtHeight(sample, z),
-    verticalVelocitySource: omega === null ? null : sample?.verticalVelocityPaS.some(n => Math.abs(n.altitudeM - z) < .00001) ? 'model-level' : 'interpolated',
+    verticalVelocitySource: omega === null ? null : sample?.verticalVelocityPaS.some(n => Math.abs(n.altitudeM - z) < SAMPLE_MATCH_EPSILON) ? 'model-level' : 'interpolated',
     verticalVelocityUnavailableReason: omega === null
       ? (source?.levels.some(l => l.omegaPaS !== null && Number.isFinite(l.omegaPaS))
           ? 'Vertical motion unavailable at this height'

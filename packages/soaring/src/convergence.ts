@@ -12,6 +12,8 @@ export interface VerticalMotionLevel {
   readonly vMps?: number | null;
 }
 
+/** Avoid cancellation in 1/x − 1/expm1(x) for thin pressure slices. */
+const SERIES_LOG_PRESSURE_SPAN = 1e-3;
 const finite = (value: number | null | undefined): value is number => typeof value === 'number' && Number.isFinite(value);
 
 /**
@@ -44,7 +46,7 @@ function layerMeanW(levels: readonly VerticalMotionLevel[], count: number, terra
     if (to > from) {
       const a = (from - z) / (z2 - z), b = (to - z) / (z2 - z), dp = Math.exp(lnP + a * (lnP2 - lnP)) - Math.exp(lnP + b * (lnP2 - lnP));
       // Mass-weighted mean position in [a, b] under p ∝ exp(−k s): (b − a)(1/x − 1/expm1(x)), x = k(b − a).
-      const x = (lnP - lnP2) * (b - a), mean = a + (b - a) * (x < 1e-3 ? 0.5 - x / 12 : 1 / x - 1 / Math.expm1(x));
+      const x = (lnP - lnP2) * (b - a), mean = a + (b - a) * (x < SERIES_LOG_PRESSURE_SPAN ? 0.5 - x / 12 : 1 / x - 1 / Math.expm1(x));
       sum += (w + mean * (w2 - w)) * dp; mass += dp; covered = to;
     }
     z = z2; lnP = lnP2; w = w2;

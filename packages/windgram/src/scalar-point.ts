@@ -1,3 +1,4 @@
+import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { formatPlaceTime, formatPointMapTimes, placeDateKey, pointFrameView, sameDisplayUnits, seriesTable, unitsKey, type DisplayUnits, type GeoPoint, type PinnedBuild, type PointSeries } from '@av/client';
 import { formatSitePlaceTime, pointOffsetMinutesAt } from '@av/client/timezone';
 import { elementFactory } from './panel-dom.ts';
@@ -55,7 +56,7 @@ export function renderPointSeries(
   const percent = (meters: number) => Math.min(100, Math.max(0, (meters - minimum) / span * 100));
   const positions = new Map(build.manifest.frames.map((frame, index) => [frame.id, index]));
   const elapsed = payload.frames.map((frame, index) => index && positions.get(frame.id) === positions.get(payload.frames[index - 1].id)! + 1
-    ? (Date.parse(frame.validTime) - Date.parse(payload.frames[index - 1].validTime)) / 3600000 : 0);
+    ? (Date.parse(frame.validTime) - Date.parse(payload.frames[index - 1].validTime)) / HOUR_MS : 0);
   const offsetAt = (iso: string | undefined) => {
     const ms = iso ? Date.parse(iso) : NaN;
     return Number.isFinite(ms) ? pointOffsetMinutesAt(options.point, ms).offsetMinutes : 0;
@@ -67,7 +68,7 @@ export function renderPointSeries(
     const localDate = placeDateKey(frameMs, frameOffset);
     const previousDate = prevFrame ? placeDateKey(Date.parse(prevFrame.validTime), offsetAt(prevFrame.validTime)) : '';
     const firstOfDay = index === 0 || localDate !== previousDate;
-    const localHour = new Date(frameMs + frameOffset * 60_000).getUTCHours();
+    const localHour = new Date(frameMs + frameOffset * MINUTE_MS).getUTCHours();
     const gapText = elapsed[index] > 1 ? `+${elapsed[index]} h` : '', gapWidth = gapText ? Math.max(24, gapText.length * 6) : 0;
     const button = node('button', firstOfDay ? 'av-point-bar is-day-start' : 'av-point-bar');
     const plot = node('span', 'av-point-plot');

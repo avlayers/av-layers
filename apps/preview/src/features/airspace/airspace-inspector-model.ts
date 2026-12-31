@@ -1,3 +1,4 @@
+import { octant } from '@av/contracts/weather';
 import { baseUnitSystem, type DisplayUnits } from '@av/client';
 import { METRES_PER_FOOT, METRES_PER_MILE } from '@av/contracts/units';
 import type { SliceShelf } from './airspace-slice';
@@ -58,9 +59,9 @@ export function normalizeAzimuth(deg: number): number {
 /** Left/right cardinal ends and 3-digit degree readout for a slice azimuth (0 = S→N, 90 = W→E). */
 export function azimuthAxisLabels(deg: number): { readonly left: string; readonly right: string; readonly label: string } {
   const norm = normalizeAzimuth(deg);
-  const idx = Math.round(norm / 45) % 8;
+  const idx = octant(norm);
   return {
-    left: CARDINALS[(idx + 4) % 8]!,
+    left: CARDINALS[(idx + CARDINALS.length / 2) % CARDINALS.length]!,
     right: CARDINALS[idx]!,
     label: `${String(norm).padStart(3, '0')}°`
   };

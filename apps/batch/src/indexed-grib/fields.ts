@@ -1,3 +1,4 @@
+import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
 import { sourceIntervalHours } from '@av/contracts';
 import type { IndexedSource } from './source.js';
 import { sourceCycle, sourceCycleParts, sourceUrl } from '../source.js';
@@ -12,7 +13,7 @@ export function indexedGribFirstFixedSurface(level: string): readonly [number, n
   if (height) return [103, Number(height[1])];
   if (level === 'mean sea level') return [101, 0];
   const pressure = /^(\d+) mb$/.exec(level);
-  if (pressure) return [100, Number(pressure[1]) * 100];
+  if (pressure) return [100, Number(pressure[1]) * THERMODYNAMIC_CONSTANTS.pascalsPerHectopascal];
   throw new Error(`Unsupported Indexed GRIB fixed surface: ${level}`);
 }
 

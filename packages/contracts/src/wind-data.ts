@@ -1,9 +1,12 @@
+import { STORED_STEPS_PER_STAR } from '@av/soaring/parameters';
 import * as z from './zod.ts';
+import { PRECIP_DRY_LIGHTNING, PRECIP_STORM, PRECIP_LIGHTNING } from './weather.js';
 import { parseBoundedJson, ResourceLimitError } from './json.ts';
 import { nearerContributor, type Grid } from './geometry.ts';
 import type { SamplePlan } from './sample-reduction.ts';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_VALID, type LayerId } from './layers.ts';
 
+/** Wind overview heights in metres AGL and MSL. */
 export const WIND_HEIGHTS = [20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000] as const;
 export const WIND_MSL_HEIGHTS = [100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4500, 5500] as const;
 export const WIND_OVERVIEW_TILE_SIZE = 32;
@@ -18,6 +21,13 @@ export const WIND_OVERVIEW_CELLS = WIND_OVERVIEW_TILE_SIZE ** 2;
 export const WIND_OVERVIEW_CHUNK_BYTES = WIND_OVERVIEW_CELLS * 5;
 /** Stored overview wind = round(m/s × WIND_SPEED_SCALE), as int16. Covers ±327.67 m/s. */
 export const WIND_SPEED_SCALE = 100;
+/** WND2 chunk. Each column starts with a surface vector (Float32 u and v, one status byte).
+ * Each upper level adds a Float32 height before its vector. */
+export const MAX_WIND_LEVELS = 256, MAX_WIND_TILE_SIZE = 16, MAX_WIND_FRAMES = 256;
+export const WIND_HEADER_BYTES = 12;
+export const WIND_VECTOR_BYTES = 2 * Float32Array.BYTES_PER_ELEMENT + 1;
+export const WIND_LEVEL_BYTES = Float32Array.BYTES_PER_ELEMENT + WIND_VECTOR_BYTES;
+export const windColumnBytes = (levels: number): number => WIND_VECTOR_BYTES + levels * WIND_LEVEL_BYTES;
 export const WIND_CHUNK_LIMIT = 256 * 1024;
 export const WIND_INDEX_ENTRIES = 512;
 /** One chunk-span request: at most this many tiles of one index page and this many bytes. */
@@ -75,14 +85,21 @@ export const fieldKind = (layer: string): string => `field-${layer}`;
  */
 export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' | 'min' | 'stars' | 'rain' | 'cloud-base' | 'cover' }
 /** Star rating field cells carry their hazard share, 0–15 fifteenths, at this bit; no-lift when it reaches half. Bit 6 marks missing hazard checks (`hazard-data-missing`). */
-export const STAR_HAZARD_SHIFT = 2, STAR_HAZARD_MISSING = 1 << 6;
+export const STAR_HAZARD_SHIFT = 2, STAR_HAZARD_MAX = 0x0f, STAR_HAZARD_MISSING = 1 << 6;
+export const STAR_NO_LIFT_SHARE = 0.5;
 /**
  * Precip-rate field cells carry a storm level in bits 2–3: 0 none, `PRECIP_DRY_LIGHTNING` (1) dry lightning
  * (model lightning with CAPE nearby, rain below `rainMmPerHour`, RRFS), `PRECIP_STORM` (2) a thunderstorm (rain with CAPE
  * nearby, `STORM_BOLT_PARAMETERS`), `PRECIP_LIGHTNING` (3) a thunderstorm with model lightning nearby (RRFS).
  * Point samples publish the level separately as `storm-level`.
  */
-export const PRECIP_STORM_SHIFT = 2, PRECIP_STORM_MASK = 3 << PRECIP_STORM_SHIFT, PRECIP_DRY_LIGHTNING = 1, PRECIP_STORM = 2, PRECIP_LIGHTNING = 3;
+export const PRECIP_STORM_SHIFT = 2, PRECIP_STORM_MASK = 3 << PRECIP_STORM_SHIFT;
+export { PRECIP_DRY_LIGHTNING, PRECIP_STORM, PRECIP_LIGHTNING };
+/** The storm level a point sample reaches, including an interpolated value. */
+export function stormCode(value: number | null | undefined): 0 | 1 | 2 | 3 {
+  if (value == null) return 0;
+  return value >= PRECIP_LIGHTNING ? PRECIP_LIGHTNING : value >= PRECIP_STORM ? PRECIP_STORM : value >= PRECIP_DRY_LIGHTNING ? PRECIP_DRY_LIGHTNING : 0;
+}
 /** Least rain (mm/h) the map draws, and a native wet storm bolt's own rain. */
 export const MIN_RAIN_MMH = 0.15;
 /**
@@ -126,7 +143,7 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
   'bl-convergence': { scale: 1000, offset: 32768, aggregate: 'max' },
   'bl-w': { scale: 1000, offset: 32768, aggregate: 'max' },
   // 0.05 stars, exact steps of the stored rating.
-  'star-rating': { scale: 20, offset: 0, aggregate: 'stars' },
+  'star-rating': { scale: STORED_STEPS_PER_STAR, offset: 0, aggregate: 'stars' },
   // Launch marks and Ridge read the raw gust before any interval-maximum adjustment. Negative gusts are unavailable.
   'wind-gust-10m': { scale: 100, offset: 0, aggregate: 'max' },
   // 25 J/kg, 0 … 1.6 MJ/kg as the model's own parcel (surface-based, mixed-layer or most-unstable).
@@ -329,22 +346,24 @@ export function decodeTileMask(encoded: string | undefined, totalTiles: number):
 
 export function windLayout(width: number, height: number, size: number, levels?: number, storedCount?: number) {
   const total = Math.ceil(width / size) * Math.ceil(height / size), count = storedCount ?? total;
-  const chunkBytes = levels === undefined ? size ** 2 * WIND_FINE_CELL_BYTES : 12 + size ** 2 * (9 + 13 * levels);
+  const chunkBytes = levels === undefined ? size ** 2 * WIND_FINE_CELL_BYTES : WIND_HEADER_BYTES + size ** 2 * windColumnBytes(levels);
   return { total, count, chunkBytes, pages: Math.ceil(count / WIND_INDEX_ENTRIES), pageCount: (page: number) => Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES) };
 }
 
 const digest = z.string().check(z.regex(/^[a-f0-9]{64}$/));
 const tileMaskString = z.string().check(z.minLength(4), z.maxLength(8192));
-const reference = z.strictObject({ sha256: digest, bytes: z.number().check(z.int(), z.positive(), z.lte(WIND_FRAME_LIMIT)) });
 const shard = z.strictObject({ sha256: digest, bytes: z.number().check(z.int(), z.positive(), z.lte(256 * 1024 * 1024)), indexSha256: digest, count: z.number().check(z.int(), z.positive(), z.lte(WIND_INDEX_ENTRIES)) });
-export const windDataSchema = z.strictObject({ version: z.literal(1), model: z.string(), buildId: z.string(),
-  frames: z.array(z.strictObject({ id: z.string().check(z.regex(/^[A-Za-z0-9_-]{1,128}$/)), ...reference.shape })).check(z.minLength(1), z.maxLength(256)),
-  /** Shared frame layout object, or `heterogeneous` when frames differ. Absent on builds written before layout objects. */
-  layout: z.optional(z.union([reference, z.literal('heterogeneous')]))
-});
+export const windDataSchema = /* @__PURE__ */ (() => {
+  const reference = z.strictObject({ sha256: digest, bytes: z.number().check(z.int(), z.positive(), z.lte(WIND_FRAME_LIMIT)) });
+  return z.strictObject({ version: z.literal(1), model: z.string(), buildId: z.string(),
+    frames: z.array(z.strictObject({ id: z.string().check(z.regex(/^[A-Za-z0-9_-]{1,128}$/)), ...reference.shape })).check(z.minLength(1), z.maxLength(MAX_WIND_FRAMES)),
+    /** Shared frame layout object, or `heterogeneous` when frames differ. Absent on builds written before layout objects. */
+    layout: z.optional(z.union([reference, z.literal('heterogeneous')]))
+  });
+})();
 /** Descriptor fields shared by every frame of a build, with shards described by `shardSchema`. */
-const frameShape = <S extends z.ZodMiniType>(shardSchema: S) => ({ version: z.union(WIND_FRAME_VERSIONS.map(version => z.literal(version))), levels: z.number().check(z.int(), z.gte(1), z.lte(256)),
-  tileSize: z.number().check(z.int(), z.gte(1), z.lte(16)), fineTileSize: z.literal(WIND_FINE_TILE_SIZE),
+const frameShape = <S extends z.ZodMiniType>(shardSchema: S) => ({ version: z.union(WIND_FRAME_VERSIONS.map(version => z.literal(version))), levels: z.number().check(z.int(), z.gte(1), z.lte(MAX_WIND_LEVELS)),
+  tileSize: z.number().check(z.int(), z.gte(1), z.lte(MAX_WIND_TILE_SIZE)), fineTileSize: z.literal(WIND_FINE_TILE_SIZE),
   windMask: z.optional(z.string().check(z.minLength(4), z.maxLength(8192))), fineMask: z.optional(z.string().check(z.minLength(4), z.maxLength(8192))),
   wind: z.array(shardSchema).check(z.minLength(1), z.maxLength(WIND_FRAME_MAX_PAGES)), fine: z.array(shardSchema).check(z.minLength(1), z.maxLength(WIND_FRAME_MAX_PAGES)),
   overview: z.optional(z.array(z.strictObject({ stride: z.number().check(z.int(), z.gte(2), z.lte(65536)), shards: z.array(shardSchema).check(z.minLength(1), z.maxLength(WIND_FRAME_MAX_PAGES)) })).check(z.maxLength(16))),

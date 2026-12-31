@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@av/contracts/time';
 import { sunriseSunsetInRange } from '@av/solar';
 import { localMs, nextDay, zoneDateKey } from '@av/client';
 import { localDayGroups, localTimeFromMs, type DayGroup } from './day-scale';
@@ -140,7 +141,7 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
       const start = localMs(day, 0, timeZone), end = localMs(nextDay(day), 0, timeZone);
       const span = sunriseSunsetInRange(latitude, longitude, start, end);
       // A day that is light (or dark) from midnight to midnight has no night to fold.
-      const light = span && span.sunset > span.sunrise + 30 * 60_000 && (span.sunrise > start + 60_000 || span.sunset < end - 60_000)
+      const light = span && span.sunset > span.sunrise + 30 * MINUTE_MS && (span.sunrise > start + MINUTE_MS || span.sunset < end - MINUTE_MS)
         ? { sunrise: Math.max(start, span.sunrise), sunset: Math.min(end, span.sunset) } : null;
       lruSet(lightCache, key, light, SOLAR_CACHE_DAYS);
       return light;

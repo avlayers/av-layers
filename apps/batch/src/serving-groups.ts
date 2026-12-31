@@ -1,6 +1,6 @@
 import { link, lstat, mkdir, mkdtemp, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { CELL_BYTES, SAMPLE_BLOCK_SIZE, type Grid } from '@av/contracts';
+import { CELL_BYTES, SAMPLE_BLOCK_CELLS_WITH_HALO, type Grid } from '@av/contracts';
 import { prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/records/sample-pack';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES } from './capacity.js';
 import { runConcurrent } from './concurrent.js';
@@ -172,7 +172,7 @@ function estimateGroupResources(input: ServingPlan, groups: readonly PlannedGrou
     const retained = [...present].reduce((n, part) => n + stagedBytes[part]!, 0);
     outputBytes += group.layout.byteLength;
     diskBytes = Math.max(diskBytes, outputBytes + retained);
-    mergeBytes = Math.max(mergeBytes, (SAMPLE_BLOCK_SIZE + 1) ** 2 * CELL_BYTES * (group.layout.channelCount + group.sources.reduce((n, source) => n + input.parts[source.partIndex]!.frameCount * input.layers, 0)));
+    mergeBytes = Math.max(mergeBytes, SAMPLE_BLOCK_CELLS_WITH_HALO * CELL_BYTES * (group.layout.channelCount + group.sources.reduce((n, source) => n + input.parts[source.partIndex]!.frameCount * input.layers, 0)));
     for (const part of staged) if (lastUse[part] === group.group) staged.delete(part);
   }
   if (![diskBytes, sourceBytes, outputBytes, mergeBytes].every(Number.isSafeInteger) || outputBytes > BUILD_BUDGETS.numericBytes || sourceBytes > BUILD_BUDGETS.numericBytes) throw new Error('Serving sample bytes exceed build budget');

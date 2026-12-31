@@ -636,6 +636,12 @@ it('exposes non-hazard rain, wind/gust star caps (<= 2★), and spreading-out ov
   const paramMaskedRain = finishStarRating(rateStarColumn({ ...baseInput, saturatedLayerM: 800, lowCloudPercent: 95 }, paramModel), 0.55, 0);
   expect(paramMaskedRain.factor).toBe('low-cloud');
   expect(fromRating(paramMaskedRain, 0.55, paramBuild)).toMatchObject({ hazard: null, lowCloud: true, weatherCap: 'rain' });
+  // Keep the low-cloud cap fixed to isolate the route reader's own rain check.
+  for (const [target, boundary] of [[paramBuild, 0.5], [fixtureBuild({ model: 'av-wrf' }), 0.3]] as const) {
+    expect(fromRating(paramMaskedRain, boundary - 0.001, target).weatherCap).toBeNull();
+    expect(fromRating(paramMaskedRain, boundary, target).weatherCap).toBe('rain');
+    expect(fromRating(paramMaskedRain, boundary + 0.001, target).weatherCap).toBe('rain');
+  }
   // Convection-resolving neighbourhood rain (STAR_FLAG_WET from 0.8 mm/h nearby while local cell precip is 0.1 mm/h) masked by low-cloud still surfaces weatherCap: 'rain'.
   expect(fromRating(lowCloudRain, 0.1)).toMatchObject({ hazard: null, lowCloud: true, advisories: ['wet'], weatherCap: 'rain' });
 

@@ -3,6 +3,7 @@
 // Checks: the time shown is the time in the link; an hour whose reads fail on the network shows the hour before, marked
 // unavailable; once the browser is back online that hour loads without another tap. Phone layout is the compact-viewport
 // smoke's, offline packs pack-smoke's. Other hosts (basemap, fonts, terrain) answer empty, so a run asks nothing of them.
+import { HOUR_MS } from '@av/contracts/time';
 import { parseArgs } from 'node:util';
 import { chromium, type Page } from 'playwright';
 import { parseScrubOptions } from './preview-scrub-marks.js';
@@ -38,10 +39,10 @@ try {
   await context.route(url => !url.href.startsWith(stack.baseUrl) && !url.href.startsWith(stack.apiUrl), route => route.fulfill({ status: 200, contentType: 'application/x-protobuf', body: '' }));
   // The fixture's run is the current hour; its second hour's map reads, and the shared data layout, fail as a lost
   // connection until `offline` is cleared. Failing the layout too keeps the retry on the reads that failed.
-  const second = new Date((Math.floor(data.now / 3_600_000) + 2) * 3_600_000), secondUtc = second.toISOString().slice(11, 16);
+  const second = new Date((Math.floor(data.now / HOUR_MS) + 2) * HOUR_MS), secondUtc = second.toISOString().slice(11, 16);
   // The map clock follows the open place's zone: Central time at the fixture's centre.
   const clock = (date: Date, minute = false) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', ...(minute ? { minute: '2-digit' } : {}), hourCycle: 'h23', timeZone: 'America/Chicago' }).format(date);
-  const beforeLabel = clock(new Date(second.getTime() - 3_600_000), true);
+  const beforeLabel = clock(new Date(second.getTime() - HOUR_MS), true);
   let offline = true;
   await context.route(url => url.href.startsWith(`${stack.apiUrl}/`) && /\/data\/f002\b|\/data-layout$/.test(url.pathname), route => offline ? route.abort('internetdisconnected') : route.fallback());
   const page = await context.newPage(), errors: string[] = [];

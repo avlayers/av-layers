@@ -1,4 +1,5 @@
 /** Load a point's selected sample first, with bounded pages for the remaining forecast. */
+import { HOUR_MS } from '@av/contracts/time';
 import { CONVERGENCE_LAYER_IDS, STAR_RATING_LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { maxProfileFrames } from '@av/contracts/point-products';
 import { renderedFrames, surfaceFrameCount, type ManifestV5 } from '@av/contracts/publication';
@@ -7,7 +8,7 @@ import type { PinnedBuild, PointFrame, PointHorizon, PointSeries, PointSeriesLoa
 const MAX_PAGES = 16;
 const MAX_PROFILE_GROUPS_PER_PAGE = 6;
 const PROFILE_PROGRESS_COALESCE_MS = 50;
-const VISIBLE_DAY_HALF_WINDOW_MS = 12 * 3600_000;
+const VISIBLE_DAY_HALF_WINDOW_MS = 12 * HOUR_MS;
 const liftLayers = ['usable-lift-msl', 'usable-lift-agl'] as const;
 const headlineLiftLayers = ['thermal-velocity', 'surface-lcl-msl'] as const;
 const surfaceWindLayers = ['wind-10m-u', 'wind-10m-v', 'wind-gust-10m'] as const;

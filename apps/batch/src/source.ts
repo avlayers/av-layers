@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 import { modelIdSchema, sourceIntervalHours, type ModelDefinition, type ProductDefinition } from '@av/contracts';
 
 type SourceIdentity = Pick<ProductDefinition, 'modelId'> & Partial<Pick<ModelDefinition, 'upstream'>>;
@@ -23,11 +24,11 @@ export function sourceWindowStart(forecast: Pick<ProductDefinition, 'intervalHou
 }
 
 export function recentSourceCycles(now: Date, hours: readonly number[], lag: number, count: number): string[] {
-  const anchor = Math.floor((now.getTime() - lag * 3_600_000) / 3_600_000) * 3_600_000;
+  const anchor = Math.floor((now.getTime() - lag * HOUR_MS) / HOUR_MS) * HOUR_MS;
   if (!Number.isFinite(anchor)) throw new RangeError('Invalid discovery clock');
   const cycles: string[] = [];
   for (let offset = 0; offset < count * 24 && cycles.length < count; offset++) {
-    const date = new Date(anchor - offset * 3_600_000);
+    const date = new Date(anchor - offset * HOUR_MS);
     if (hours.includes(date.getUTCHours())) cycles.push(date.toISOString());
   }
   return cycles;

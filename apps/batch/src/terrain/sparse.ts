@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { canonicalGridJson, encodeSparseCoverage, gridSchema, MAX_COVERAGE_DESCRIPTOR_BYTES, prepareGridGeometry, sameGrid, SAMPLE_BLOCK_SIZE, sparseCoverageDescriptorSchema, type Grid, type SparseCoverage } from '@av/contracts';
+import { canonicalGridJson, encodeSparseCoverage, gridSchema, MAX_COVERAGE_DESCRIPTOR_BYTES, prepareGridGeometry, sameGrid, SAMPLE_BLOCK_MASK_BYTES, SAMPLE_BLOCK_SIZE, sparseCoverageDescriptorSchema, type Grid, type SparseCoverage } from '@av/contracts';
 import { writeImmutable } from '../immutable-upload.js';
 import { ASSET_MAX_BYTES, encodeJson, parseJson, TERRAIN_BATCH_POINTS, terrainAssetSchema, terrainCatalogSchema, type TerrainAsset, type TerrainCatalog, type TerrainStorage } from './contract.js';
 import { sha256 } from '../local-file.js';
@@ -252,13 +252,13 @@ export async function prepareSparseTerrain(options: SparseTerrainOptions): Promi
     return Math.max(1, Math.min(TERRAIN_BATCH_POINTS, limits.maxOutputPixels,
       count > cacheBlocks ? Math.floor(limits.maxDecodedPixels / (4 * blockPixels)) : TERRAIN_BATCH_POINTS));
   }
-  const columns = Math.ceil(target.grid.width / SAMPLE_BLOCK_SIZE), maskBytes = SAMPLE_BLOCK_SIZE * SAMPLE_BLOCK_SIZE / 8;
+  const columns = Math.ceil(target.grid.width / SAMPLE_BLOCK_SIZE);
   function* targets() {
     for (let block = 0; block < target.coverage.blockIds.length; block++) {
       let offset = target.coverage.offsets[block];
       const id = target.coverage.blockIds[block], x0 = (id % columns) * SAMPLE_BLOCK_SIZE, y0 = Math.floor(id / columns) * SAMPLE_BLOCK_SIZE;
       for (let local = 0; local < SAMPLE_BLOCK_SIZE * SAMPLE_BLOCK_SIZE; local++) {
-        const index = block * maskBytes + Math.floor(local / 8);
+        const index = block * SAMPLE_BLOCK_MASK_BYTES + Math.floor(local / 8);
         if (!((target.coverage.output[index] | target.coverage.halo[index]) & (1 << (local % 8)))) continue;
         yield { x: x0 + local % SAMPLE_BLOCK_SIZE, y: y0 + Math.floor(local / SAMPLE_BLOCK_SIZE), offset };
         offset++;

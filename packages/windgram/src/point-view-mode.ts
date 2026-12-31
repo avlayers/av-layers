@@ -1,3 +1,4 @@
+import { HOUR_MS } from '@av/contracts/time';
 // Point forecast view modes and pure multi-day window helpers.
 
 export type PointViewMode = '1d' | '3d';
@@ -114,17 +115,24 @@ export interface SoaringHour {
   missing?: readonly string[];
 }
 
-const HOUR_MS = 3_600_000;
 /** A gap between a day's frames past this always ends a window. */
 const MAX_GAP_MS = 3 * HOUR_MS;
+
+// Legacy best-day tie-break from #142. The weight trades a m/s of w* for metres of depth.
+// Keep this separate from the published star method.
+const FALLBACK_DAY = {
+  minDepthM: 150, minVelocityMps: 0.4, velocityWeightS: 320,
+  fullWindMps: 5.6, moderateWindMps: 8.4, moderateFactor: 0.8, strongOrUnknownFactor: 0.35
+} as const;
 
 /** The hour score: (usable depth + 320 × w*) × surface-wind factor; missing terrain or wind never raises it. */
 function hourScore(fh: SoaringHour): number {
   const agl = fh.usableLiftTopM !== null && fh.terrainM !== null ? Math.max(0, fh.usableLiftTopM - fh.terrainM) : 0;
   const wStar = fh.thermalVelocityMps !== null ? Math.max(0, fh.thermalVelocityMps) : 0;
   const sfcWind = fh.surfaceWindMps ?? null;
-  const windFactor = sfcWind === null ? 0.35 : sfcWind <= 5.6 ? 1 : sfcWind <= 8.4 ? 0.8 : 0.35;
-  return (agl + wStar * 320) * windFactor;
+  const { fullWindMps, moderateWindMps, moderateFactor, strongOrUnknownFactor } = FALLBACK_DAY;
+  const windFactor = sfcWind === null ? strongOrUnknownFactor : sfcWind <= fullWindMps ? 1 : sfcWind <= moderateWindMps ? moderateFactor : strongOrUnknownFactor;
+  return (agl + wStar * FALLBACK_DAY.velocityWeightS) * windFactor;
 }
 
 /**
@@ -148,7 +156,7 @@ export function findBestSoaringDayKey(
     && (fh.missing?.length ?? 0) === 0;
   const supported = (fh: SoaringHour | undefined): fh is SoaringHour => !!fh && isClear(fh) && (starsPublished
     ? fh.stars != null && fh.stars >= 1
-    : (fh.usableLiftTopM !== null && fh.terrainM !== null && fh.usableLiftTopM - fh.terrainM >= 150) || (fh.thermalVelocityMps ?? 0) >= 0.4);
+    : (fh.usableLiftTopM !== null && fh.terrainM !== null && fh.usableLiftTopM - fh.terrainM >= FALLBACK_DAY.minDepthM) || (fh.thermalVelocityMps ?? 0) >= FALLBACK_DAY.minVelocityMps);
   const strength = (fh: SoaringHour) => starsPublished ? fh.stars! : hourScore(fh);
   let bestKey: string | null = null, best = { hours: 0, mean: -Infinity };
   for (const key of dayKeys) {
