@@ -63,7 +63,8 @@ export function createFrameResolver({ runs, clockOf }: ResolverOptions) {
     if (chain.state !== 'ready') return chain;
     const clock = clockOf(place);
     const candidates = runsWith(chain.value, ms, clock);
-    if (!candidates.length) return blank('outside');
+    /* a later run that may have the hour is still loading, or failed */
+    if (!candidates.length) return lackOf(chain) ?? blank('outside');
     const finest = candidates.find(isShown);
     if (!finest) return unserved('map-days');
     if (!layer || hasLayer(finest.run, layer)) return ready(frameOf(finest, ms));
@@ -85,7 +86,8 @@ export function createFrameResolver({ runs, clockOf }: ResolverOptions) {
   }
   /**
    * The view for Day mode, and its run: the one at `ms`, or at noon if `ms` is not in the chosen day at the middle of the box. A run can start
-   * or end between the two, so the other moment is next.
+   * or end between the two, so the other moment is next. While a later run that may have the first moment loads, it waits; a failed one
+   * falls back to the other moment.
    */
   function dayViewAt(box: Box, ms: number, choice: Choice, day: XcDay): Reading<MapView> {
     const zone = Math.round(normalizeLon(viewOf(box).middle.lon) / 15);
