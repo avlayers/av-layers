@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiClient, PinnedBuild } from '@av/client';
 import { PRODUCTS } from '@av/contracts/models';
-import type { CatalogModelEntry } from '@av/contracts/publication';
 import type { LatLon } from '@av/pilot';
+import { buildAt, rowOf, server, unreadRow } from '../../../test/runs.ts';
 import { until } from '../../../test/until.ts';
 import { buildOf, CYCLE, firstHours, HOUR, NOW, PLACE } from '../../../test/served.ts';
 import { clockAt } from '../../clock.ts';
@@ -12,57 +12,6 @@ import { RequestCache } from '../requests.ts';
 import { createRuns } from './index.ts';
 import { isNewer, isOlderList } from './newer.ts';
 import { runFrom, runsWith, type LiveRun } from './run.ts';
-
-const SPACING: Readonly<Record<string, number>> = { hrdps: 2500, rrfs: 3000, 'icon-eu': 7000, gfs: 25_000 };
-const rowOf = (build: PinnedBuild, more: Partial<CatalogModelEntry> = {}): CatalogModelEntry => {
-  const { model, cycle, buildId, expiresAt } = build.manifest;
-  const bounds: CatalogModelEntry['bounds'] = [-180, -90, 180, 90];
-  const spacing = { nominalDxMeters: SPACING[model]! };
-  return { ...{ model, cycle, latestBuildId: buildId, expiresAt, available: true, bounds, ...spacing }, ...more };
-};
-/** The entry of a model that the server could not read. */
-const unreadRow = ({ manifest: { model } }: PinnedBuild): CatalogModelEntry => ({
-  ...{ model, available: false, error: 'storage-unavailable', bounds: [-180, -90, 180, 90] },
-  nominalDxMeters: SPACING[model]!
-});
-const buildAt = (model: string, hours = 0, id = `${model}-${100 + hours}`): PinnedBuild =>
-  buildOf({ model, id, cycle: CYCLE + hours * HOUR, hours: firstHours(48) });
-
-/** A server with a changing list of runs, and places without data. */
-function server(...builds: PinnedBuild[]) {
-  const state = {
-    builds,
-    rows: builds.map(build => rowOf(build)),
-    isOut: (_model: string, _place: LatLon): boolean => false,
-    /** The list is from the storage of the phone. */
-    isListStored: false,
-    now: NOW
-  };
-  const api = {
-    catalog: vi.fn(async () => state.rows),
-    latest: vi.fn(async (model: string) => {
-      const build = state.builds.find(({ manifest }) => manifest.model === model);
-      if (!build) throw new Error('404');
-      return build;
-    }),
-    isWithdrawn: vi.fn((_model: string, _id: string) => false),
-    sample: vi.fn(async ({ manifest }: PinnedBuild, { layers, ...place }: LatLon & { layers: readonly string[] }) => {
-      const status = state.isOut(manifest.model, place) ? 'outside-domain' : 'valid';
-      return { frames: [{ layers: Object.fromEntries(layers.map(id => [id, { status, value: null }])) }] };
-    })
-  };
-  const requests = new RequestCache();
-  const storage = { setStored: vi.fn(), isListStored: () => state.isListStored };
-  const runs = createRuns(api as unknown as ApiClient, requests, () => state.now, storage);
-  const best = (place = PLACE, choice: Choice = { model: null }, isSure = false) =>
-    valueOf(runs.chain(place, choice, isSure))?.map(({ build }) => build.manifest.buildId);
-  /** The runs for a place once they have settled. */
-  const becomes = (ids: readonly string[] | undefined, ...how: Parameters<typeof best>): Promise<void> =>
-    until(() => {
-      expect(best(...how)).toEqual(ids);
-    });
-  return { state, api, runs, requests, storage, best, becomes };
-}
 
 describe('the runs for a place', () => {
   /* a rotated rectangle that ends north of Denver, although its bounding box is much larger */
@@ -274,6 +223,33 @@ describe('over time', () => {
     state.builds = [good, buildAt('gfs')];
     requests.retry();
     await becomes(['icon-eu-100']);
+  });
+  it('keeps the replacement of a withdrawn run while another model renews', async () => {
+    /* GFS runs longer, so its run stays in the chain after ICON-EU's newer one */
+    const gfs = (hours: number) =>
+      buildOf({ model: 'gfs', id: `gfs-${100 + hours}`, cycle: CYCLE + hours * HOUR, hours: firstHours(72) });
+    const { state, api, runs, becomes } = server(buildAt('icon-eu'), gfs(6));
+    await becomes(['icon-eu-100', 'gfs-106']);
+    /* in one check ICON-EU has a newer run that is slow to answer, and GFS is rolled back */
+    let answer = (): void => {};
+    const slow = new Promise<void>(resolve => {
+      answer = resolve;
+    });
+    state.builds = [buildAt('icon-eu', 3), gfs(3)];
+    state.rows = [rowOf(state.builds[0]!), rowOf(state.builds[1]!, { rolledBackFrom: ['gfs-106'] })];
+    api.isWithdrawn.mockImplementation((_model, id) => id === 'gfs-106');
+    api.latest.mockClear().mockImplementation(async (model: string) => {
+      if (model === 'icon-eu') await slow;
+      return state.builds.find(({ manifest }) => manifest.model === model)!;
+    });
+    const renewed = runs.renew();
+    await until(() => expect(api.latest).toHaveBeenCalled());
+    /* the screen replaces the withdrawn run before the check comes to it */
+    await becomes(['icon-eu-100', 'gfs-103']);
+    answer();
+    await renewed;
+    await becomes(['icon-eu-103', 'gfs-103']);
+    expect(api.latest.mock.calls.filter(([model]) => model === 'gfs')).toHaveLength(1);
   });
   it('evicts a run withdrawn between catalogue refreshes', async () => {
     const { state, api, runs, requests, becomes } = server(buildAt('gfs', 6));
