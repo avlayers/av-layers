@@ -116,7 +116,7 @@ export const flightKey = (points: readonly Pos[], r: ScheduledRoute = S.route, o
     dayOf(open)
   ].join('|');
 };
-/** More than the hours of a day and the open flight: the bars keep their own, so a flight from a dragged time is rarely read again. */
+/** More than the hours of a day and the open flight; the bars keep their own. A time scrubbed back to after 40 others is flown again. */
 const flights = new Cache<string, Flight>(40);
 /** Of the routes in the XC finder. They keep their forecasts, so they are few. */
 const offers = new Cache<string, Flight>(16);
