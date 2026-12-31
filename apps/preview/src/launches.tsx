@@ -42,9 +42,11 @@ function resolveRouteUnits(routeUnits: LinkedUnits | null): UnitPreferences {
   return resolveUnits(routeUnits, safeStorage(), language, browserTimeZone());
 }
 
+const SITE_FETCH_TIMEOUT_MS = 8_000;
+
 const fetchJson = async (url: string): Promise<unknown> => {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const res = await fetch(url, { signal: AbortSignal.timeout(SITE_FETCH_TIMEOUT_MS) });
+  if (!res.ok || !res.headers.get('content-type')?.includes('json')) throw new Error(`HTTP ${res.status}`);
   return res.json();
 };
 

@@ -144,13 +144,16 @@ export class SiteCatalog {
     return Boolean(known && typeof known === 'object' && 'name' in known);
   }
 
-  /** Resolves one tile asynchronously, returning its launches (or empty on failure). */
-  loadTile(key: number): Promise<readonly Site[]> {
+  /** Resolves one tile asynchronously, returning its launches (or empty on failure). Pass `force` to bypass failure backoff on resume. */
+  loadTile(key: number, force = false): Promise<readonly Site[]> {
     if (!hasSiteTile(key)) return Promise.resolve([]);
     const known = this.tiles.get(key);
     if (known && typeof known === 'object' && 'name' in known) return Promise.resolve([...sitesIn(known)]);
     if (known instanceof Promise) return known;
-    if (typeof known === 'number' && known > this.now()) return Promise.resolve([]);
+    if (typeof known === 'number') {
+      if (!force && known > this.now()) return Promise.resolve([]);
+      this.tiles.delete(key);
+    }
     this.want([key], () => {});
     const started = this.tiles.get(key);
     return started instanceof Promise ? started : Promise.resolve([]);

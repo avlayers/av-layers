@@ -16,6 +16,8 @@ import { PointCard } from '../point/point-card';
 import { assessedHourPresentation } from '../point/point-widgets';
 import type { Site } from '../sites/site-catalog';
 import { LaunchCatalog } from '../sites/launch-catalog';
+import { slugFile, type SlugRow } from '../sites/site-slug';
+import { siteTileAt } from '@av/client/sites';
 import { LaunchDirectory } from './launch-directory';
 import { LaunchPage, type LaunchPageProps } from './launch-page';
 import { parseLaunchRoute, type LaunchRoute } from './launch-route';
@@ -193,11 +195,14 @@ function makeSeries(
 }
 
 function makeCatalog(): LaunchCatalog {
+  let loaded = false;
   return {
     worldLoaded: true,
     resolveSlug: async () => SITE,
     loadWorld: () => Promise.resolve(),
-    loadTile: () => Promise.resolve(),
+    loadTile: () => { loaded = true; return Promise.resolve([SITE]); },
+    hasLoadedTile: () => loaded,
+    hasDirections: () => loaded,
     at: () => SITE,
     launchAt: () => SITE,
     named: () => [SITE]
@@ -3201,5 +3206,198 @@ describe('LaunchPage audit cleanups (#943)', () => {
     const peakBtn = host.querySelector('.launch-peak-btn[data-caution]');
     expect(peakBtn).not.toBeNull();
     expect(peakBtn?.getAttribute('aria-label')).toBe('Jump to peak hour with caution');
+  });
+});
+
+describe('LaunchPage missing launch directions (#1936)', () => {
+  const SLUG = 'fr-auvergne-rhone-alpes-planfait';
+  const TILE_KEY = siteTileAt(SITE.lat, SITE.lon);
+  // South-facing launch (sector 4 = S, good = 2): northerly wind is both tailwind and lee aloft.
+  const SOUTH_WIND = 2 << 8;
+  const TILE_BODY = {
+    pge: {
+      name: [SITE.name],
+      lat: [Math.round(SITE.lat * 1e5)],
+      lon: [Math.round(SITE.lon * 1e5)],
+      alt: [SITE.altitude ?? 960],
+      wind: [SOUTH_WIND],
+      ref: [1234]
+    }
+  };
+  const LEGACY_SHARD: Record<string, SlugRow> = {
+    [SLUG]: [Math.round(SITE.lat * 1e5), Math.round(SITE.lon * 1e5), SITE.altitude ?? 960, SITE.name, SITE.region ?? '', SITE.country ?? '']
+  };
+
+  function makeTailwindLeeSeries(build: PinnedBuild): PointSeries {
+    return {
+      point: { lat: SITE.lat, lon: SITE.lon },
+      siteTerrain: { status: 'valid', elevationM: 960 },
+      frames: build.manifest.frames.map(frame => ({
+        ...starHour(3, 'climb', 0, {
+          'wind-10m-u': 0,
+          'wind-10m-v': -8,
+          'wind-gust-10m': 9.7
+        }),
+        profile: {
+          status: 'valid',
+          modelTerrainM: 960,
+          levels: [
+            { pressureHpa: 850, heightM: 1710, temperatureC: 8, dewPointC: 2, uWindMps: 0, vWindMps: -9.2, omegaPaS: null },
+            { pressureHpa: 800, heightM: 2100, temperatureC: 5, dewPointC: 0, uWindMps: 0, vWindMps: -9.2, omegaPaS: null }
+          ]
+        },
+        id: frame.id,
+        validTime: frame.validTime,
+        intervalStart: frame.intervalStart,
+        intervalEnd: frame.intervalEnd
+      }))
+    } as unknown as PointSeries;
+  }
+
+  function setupForecast() {
+    const build = makeBuild();
+    mocks.latest.mockResolvedValue(build);
+    mocks.seriesLoad.mockImplementation((b: PinnedBuild | null, _fid: string | null, cb: { onProgress: (s: PointSeries, t: number, l: boolean) => void }) => {
+      if (b) cb.onProgress(makeTailwindLeeSeries(b), b.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+    return build;
+  }
+
+  it('shows the unknown mark when a site tile fails and recovers tailwind/lee on resume', async () => {
+    setupForecast();
+    let tileFails = true;
+    const requested: string[] = [];
+    const catalog = new LaunchCatalog(async url => {
+      requested.push(url);
+      if (url.endsWith(slugFile(SLUG))) return LEGACY_SHARD;
+      if (url.endsWith(`/${TILE_KEY}.json`)) {
+        if (tileFails) throw new Error('offline');
+        return TILE_BODY;
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+
+    mountPage({ catalog, route: makeRoute({ slug: SLUG }) });
+    await flushEffects();
+
+    const rose = () => host.querySelector<SVGElement>('.point-rose');
+    const roseBtn = () => host.querySelector<HTMLButtonElement>('#point-rose');
+    expect(rose()?.hasAttribute('data-sectors-unknown')).toBe(true);
+    expect(rose()?.querySelector('.rose-unknown')?.textContent).toBe('?');
+    expect(roseBtn()?.getAttribute('aria-label')).toContain('Launch directions unknown');
+    expect(rose()?.hasAttribute('data-lee')).toBe(false);
+
+    // Tile recovers on resume without waiting for the 60 s tile retry backoff.
+    tileFails = false;
+    win.dispatchEvent(new win.Event('online'));
+    await flushEffects();
+
+    expect(requested.filter(url => url.endsWith(`/${TILE_KEY}.json`)).length).toBeGreaterThanOrEqual(2);
+    expect(rose()?.hasAttribute('data-sectors-unknown')).toBe(false);
+    expect(rose()?.querySelector('.rose-unknown')).toBeNull();
+    expect(rose()?.hasAttribute('data-lee')).toBe(true);
+    expect(roseBtn()?.getAttribute('aria-label')).toContain('Tailwind');
+    expect(roseBtn()?.getAttribute('aria-label')).toContain('Lee aloft');
+  });
+
+  it('shows the unknown mark while a site tile stalls and never shows a clean dial', async () => {
+    setupForecast();
+    const stalled = deferred<unknown>();
+    const catalog = new LaunchCatalog(async url => {
+      if (url.endsWith(slugFile(SLUG))) return LEGACY_SHARD;
+      if (url.endsWith(`/${TILE_KEY}.json`)) return stalled.promise;
+      throw new Error(`unexpected ${url}`);
+    });
+
+    mountPage({ catalog, route: makeRoute({ slug: SLUG }) });
+    await flushEffects();
+
+    expect(host.querySelector('.point-rose')?.hasAttribute('data-sectors-unknown')).toBe(true);
+    expect(host.querySelector('.rose-unknown')?.textContent).toBe('?');
+    expect(host.querySelector('#point-rose')?.getAttribute('aria-label')).toContain('Launch directions unknown');
+
+    stalled.resolve(TILE_BODY);
+    await flushEffects();
+
+    expect(host.querySelector('.point-rose')?.hasAttribute('data-sectors-unknown')).toBe(false);
+    expect(host.querySelector('.point-rose')?.hasAttribute('data-lee')).toBe(true);
+  });
+
+  it('keeps a launch with no published directions clean without "?" and skips the tile fetch when the shard carries directions', async () => {
+    setupForecast();
+    const requested: string[] = [];
+    const shardWithNoWind: Record<string, SlugRow> = {
+      [SLUG]: [Math.round(SITE.lat * 1e5), Math.round(SITE.lon * 1e5), SITE.altitude ?? 960, SITE.name, SITE.region ?? '', SITE.country ?? '', '', '', 0]
+    };
+    const catalog = new LaunchCatalog(async url => {
+      requested.push(url);
+      if (url.endsWith(slugFile(SLUG))) return shardWithNoWind;
+      throw new Error(`unexpected ${url}`);
+    });
+
+    mountPage({ catalog, route: makeRoute({ slug: SLUG }) });
+    await flushEffects();
+
+    expect(requested.some(url => url.endsWith(`/${TILE_KEY}.json`))).toBe(false);
+    expect(host.querySelector('.point-rose')?.hasAttribute('data-sectors-unknown')).toBe(false);
+    expect(host.querySelector('.rose-unknown')).toBeNull();
+    expect(host.querySelector('#point-rose')?.getAttribute('aria-label')).not.toContain('Launch directions unknown');
+  });
+
+  it('preserves a downloaded launch record directions when online and the site tile fails', async () => {
+    setupForecast();
+    mocks.hasPacks.mockReturnValue(true);
+    mocks.savedLaunch.mockResolvedValue({ ...SITE, wind: SOUTH_WIND, ref: 1234 });
+    const catalog = new LaunchCatalog(async url => {
+      if (url.endsWith(slugFile(SLUG))) return LEGACY_SHARD;
+      throw new Error('tile failed');
+    });
+
+    mountPage({ catalog, route: makeRoute({ slug: SLUG }) });
+    await flushEffects();
+
+    const rose = host.querySelector<SVGElement>('.point-rose');
+    const label = host.querySelector<HTMLButtonElement>('#point-rose')?.getAttribute('aria-label') ?? '';
+    expect(rose?.hasAttribute('data-sectors-unknown')).toBe(false);
+    expect(rose?.hasAttribute('data-lee')).toBe(true);
+    expect(label).toContain('Tailwind');
+    expect(label).toContain('Lee aloft');
+  });
+
+  it('reaches the forecast within 8 s on a coordinate link with a stalled tile, shows "?", and recovers when the tile arrives', async () => {
+    setupForecast();
+    const stalled = deferred<unknown>();
+    const catalog = new LaunchCatalog(async url => {
+      if (url.endsWith(`/${TILE_KEY}.json`)) return stalled.promise;
+      throw new Error(`unexpected ${url}`);
+    });
+
+    const spotSlug = `@${SITE.lat.toFixed(5)},${SITE.lon.toFixed(5)}`;
+    mountPage({
+      catalog,
+      route: makeRoute({ slug: spotSlug, spot: { lat: SITE.lat, lon: SITE.lon } })
+    });
+    await flushEffects(2);
+    expect(host.textContent).toContain('Loading launch');
+    expect(mocks.latest).not.toHaveBeenCalled();
+
+    // Advancing to the 8 s site-tile timeout unblocks the forecast and marks directions unknown.
+    await vi.advanceTimersByTimeAsync(8_000);
+    await flushEffects();
+
+    expect(mocks.latest).toHaveBeenCalled();
+    expect(host.querySelector('.point-rose')?.hasAttribute('data-sectors-unknown')).toBe(true);
+    expect(host.querySelector('.rose-unknown')?.textContent).toBe('?');
+    expect(host.querySelector('#point-rose')?.getAttribute('aria-label')).toContain('Launch directions unknown');
+
+    // Late tile arrival clears "?" and restores the launch name, tailwind, and lee.
+    stalled.resolve(TILE_BODY);
+    await flushEffects();
+
+    expect(host.querySelector('h1')?.textContent).toBe(SITE.name);
+    expect(host.querySelector('.point-rose')?.hasAttribute('data-sectors-unknown')).toBe(false);
+    expect(host.querySelector('.point-rose')?.hasAttribute('data-lee')).toBe(true);
+    expect(host.querySelector('#point-rose')?.getAttribute('aria-label')).toContain('Tailwind');
   });
 });

@@ -59,6 +59,7 @@ import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip,
 import { climbSwatch } from '../point/tier-colours';
 import { deviceWithdrawals, hasPacks, packsSupported } from '../packs/pack-flag';
 import { defaultName, UNSAVED_PLACES, type SavedPlace } from '../sites/saved-places';
+import { hasSiteTile } from '@av/client/site-inventory';
 import { siteTileAt as tileKey } from '@av/client/sites';
 import { type Site } from '../sites/site-catalog';
 import { formatAway, nearestSites } from '../sites/site-search';
@@ -91,6 +92,18 @@ export interface LaunchPageProps {
 }
 
 const USABLE_PROBE_STATUSES = new Set(['valid', 'no-usable-lift', 'not-evaluated', 'hazard']);
+const SITE_TILE_WAIT_MS = 8_000;
+
+/** Merge a saved/earlier launch record under a newer online record without losing directions or leaking `own`. */
+function mergeSaved(saved: Site | null, online: Site): Site {
+  if (!saved) return online;
+  const { own: _own, wind: savedWind, windEstimated: savedEst, ...savedRest } = saved;
+  return {
+    ...savedRest,
+    ...(online.wind === undefined && savedWind !== undefined ? { wind: savedWind, ...(savedEst ? { windEstimated: true as const } : {}) } : {}),
+    ...online
+  };
+}
 
 /** Fallback for Auto on LaunchPage when `resolveAutoBuild` finds no map-horizon model covering `validTimeMs`. */
 async function resolvePointHorizonBuild(
@@ -219,8 +232,8 @@ function summaryWind(values: PointCardValues | null, units: DisplayUnits) {
   };
 }
 
-function WindHours({ build, series, frameId, site, units, timeZone }: {
-  build: PinnedBuild; series: PointSeries; frameId: string; site: Site; units: DisplayUnits; timeZone: string;
+function WindHours({ build, series, frameId, site, sectorsUnknown, units, timeZone }: {
+  build: PinnedBuild; series: PointSeries; frameId: string; site: Site; sectorsUnknown?: boolean; units: DisplayUnits; timeZone: string;
 }) {
   const frames = build.manifest.frames;
   const start = frames.findIndex(f => f.id === frameId);
@@ -244,7 +257,7 @@ function WindHours({ build, series, frameId, site, units, timeZone }: {
             <td>{formatClimbRate(values?.climbMps ?? null, units)}{values?.sheared && <Glyph id="shear" width={13} height={13} aria-hidden="false" role="img" aria-label="Sheared lift" />}</td>
             <td>
               <Verdict stars={stars} inlineEdge />
-              {fit.lee ? 'LEE' : fit.off ? <span role="img" aria-label="Wind off">!</span> : null}
+              {fit.lee ? 'LEE' : fit.off ? <span role="img" aria-label="Wind off">!</span> : sectorsUnknown && !site.wind ? <span role="img" aria-label="Launch directions unknown">?</span> : null}
               {!stars ? <span role="img" aria-label="Incomplete checks">?</span> : null}
             </td>
           </tr>;
@@ -285,6 +298,7 @@ export function LaunchPage({
   const api = useMemo(() => new ForecastClient({ baseUrl: apiBaseUrl, now, fetchImpl }), [apiBaseUrl, now, fetchImpl]);
   const loadHeld = useCallback(() => import('../packs/launch-offline').then(m => m.fromPack(apiBaseUrl)), [apiBaseUrl]);
   const [{ kind: siteState, site }, setSiteLookup] = useState<SiteLookup>(loadingSite);
+  const [directionsUnknown, setDirectionsUnknown] = useState(false);
   const [siteAttempt, setSiteAttempt] = useState({ lookup });
   const retrySite = useCallback(() => setSiteAttempt({ lookup: null }), []);
   const [Download, setDownload] = useState<typeof import('../packs/launch-offline').LaunchDownload | null>(null);
@@ -556,9 +570,11 @@ export function LaunchPage({
   // 1. Resolve launch from slug or @lat,lon
   useEffect(() => {
     let active = true;
+    let tileTimer: ReturnType<typeof setTimeout> | undefined;
     resetForecast();
     controller.reset({ model: routeSyncedRef.current.model, run: routeSyncedRef.current.run, requestedTime: routeSyncedRef.current.validTime });
     setSiteLookup(loadingSite);
+    setDirectionsUnknown(false);
     setWindOpen(false);
     setAirspace([]);
 
@@ -574,10 +590,18 @@ export function LaunchPage({
       }
       const spot = spotLat !== null && spotLon !== null ? { lat: spotLat, lon: spotLon } : null;
       let found: Site;
+      let needsTile = false;
       if (spot) {
-        await catalog.loadTile(tileKey(spot.lat, spot.lon));
+        const key = tileKey(spot.lat, spot.lon);
+        await Promise.race([
+          catalog.loadTile(key),
+          new Promise<void>(done => { tileTimer = setTimeout(done, SITE_TILE_WAIT_MS); })
+        ]);
+        clearTimeout(tileTimer);
         if (!active) return;
-        found = catalog.at(spot) ?? { ...spot, name: defaultName(spot), own: true };
+        const resolved = catalog.at(spot);
+        found = resolved ? mergeSaved(fallback, resolved) : fallback ?? { ...spot, name: defaultName(spot), own: true };
+        needsTile = !fallback && hasSiteTile(key) && !catalog.hasLoadedTile(key);
       } else {
         const launch = await (siteAttempt.lookup ?? catalog.resolveSlug(route.slug ?? ''));
         if (!active) return;
@@ -585,19 +609,40 @@ export function LaunchPage({
           if (!fallback) setSiteLookup({ kind: launch === null ? 'missing' : 'error' });
           return;
         }
-        found = launch;
-        catalog.loadTile(tileKey(found.lat, found.lon)).then(() => {
-          if (!active) return;
-          const tiled = catalog.launchAt(found);
-          if (tiled) setSiteLookup({ kind: 'ready', site: { ...found, ...tiled } });
-        });
+        found = mergeSaved(fallback, launch);
+        needsTile = !fallback && !catalog.hasDirections(launch);
       }
       setSiteLookup({ kind: 'ready', site: found });
+      setDirectionsUnknown(needsTile);
       if (catalog.worldLoaded) setWorldLoaded(true);
     };
     resolve();
-    return () => { active = false; };
+    return () => { active = false; clearTimeout(tileTimer); };
   }, [catalog, controller, resetForecast, route.slug, siteAttempt, spotLat, spotLon]);
+
+  // Load missing tile directions (legacy shards, directory navigation, or failed/stalled tiles) and retry on resume.
+  useEffect(() => {
+    if (!directionsUnknown || siteLat === null || siteLon === null) return;
+    let active = true;
+    const key = tileKey(siteLat, siteLon);
+    const at = { lat: siteLat, lon: siteLon };
+    const read = async (force: boolean) => {
+      await catalog.loadTile(key, force);
+      if (!active || !catalog.hasLoadedTile(key)) return;
+      const tiled = route.spot ? catalog.at(at) : catalog.launchAt(at);
+      if (tiled) {
+        setSiteLookup(current => current.kind === 'ready' ? { kind: 'ready', site: mergeSaved(current.site, tiled) } : current);
+      }
+      setDirectionsUnknown(false);
+    };
+    void read(false);
+    const stop = onResume(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+        void read(true);
+      }
+    });
+    return () => { active = false; stop(); };
+  }, [catalog, directionsUnknown, route.spot, siteLat, siteLon]);
 
   // A coordinate matching a catalog tile needs the world index for its launch altitude.
   const needsAltitude = route.spot && site && !site.own && site.altitude === undefined;
@@ -611,7 +656,7 @@ export function LaunchPage({
         if (!active || !catalog.worldLoaded) return;
         setWorldLoaded(true);
         const enriched = route.spot && catalog.at(route.spot);
-        if (enriched) setSiteLookup({ kind: 'ready', site: enriched });
+        if (enriched) setSiteLookup(current => current.kind === 'ready' ? { kind: 'ready', site: mergeSaved(current.site, enriched) } : current);
       });
     };
     const timer = discovering ? setTimeout(run, 10_000) : undefined;
@@ -953,11 +998,13 @@ export function LaunchPage({
   const { readout: windReadout, window: gustWindow } = summaryWind(cardValues, units);
   const priorWind = prior && summaryWind(prior.values, units);
   const canShowWind = !isSwitching && build && series && selectedFrame;
+  const sectorsUnknown = directionsUnknown && !site.wind;
   const hour = assessedHourPresentation({
     values: cardValues,
     units,
     sectors: site.wind,
     sectorsEstimated: site.windEstimated,
+    sectorsUnknown,
     suppressAssessment: isSwitching
   });
   const verdict = <Verdict key={`${activeId}/${frameId}`} stars={hour.stars} rough={hour.rough} cue={hour.stars && hazardCue(hour.stars, cardValues, units, hour.rough).text} />;
@@ -1130,7 +1177,7 @@ export function LaunchPage({
             <section class="launch-summary" aria-label="Selected hour" data-stale={staleAttr}>
               <div class="launch-summary-hero">
                 <div class="launch-compass-wrap">
-                  <WindRose values={cardValues} units={units} sectors={site.wind} sectorsEstimated={site.windEstimated} hazard={hour.hazard} ariaLabel={hour.ariaLabel}
+                  <WindRose values={cardValues} units={units} sectors={site.wind} sectorsEstimated={site.windEstimated} sectorsUnknown={sectorsUnknown} hazard={hour.hazard} ariaLabel={hour.ariaLabel}
                     expanded={windOpen} onToggle={canShowWind ? () => setWindOpen(!windOpen) : null} />
                 </div>
                 <div class="launch-summary-metrics">
@@ -1147,7 +1194,7 @@ export function LaunchPage({
                     {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}
                   </div>
                   {windOpen && canShowWind ? (
-                    <WindHours build={build} series={series} frameId={selectedFrame.id} site={site} units={units} timeZone={timeZone} />
+                    <WindHours build={build} series={series} frameId={selectedFrame.id} site={site} sectorsUnknown={sectorsUnknown} units={units} timeZone={timeZone} />
                   ) : (
                     <div class="launch-kpi-grid">
                       <div class="launch-kpi">

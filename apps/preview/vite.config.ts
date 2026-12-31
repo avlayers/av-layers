@@ -1,5 +1,5 @@
-import { decodeIndex } from '@av/client/sites';
-import { createSiteSlugIndex, slugShards } from './src/features/sites/site-slug';
+import { decodeIndex, type SiteIndex } from '@av/client/sites';
+import { createSiteSlugIndex, enrichSitesFromTiles, slugShards } from './src/features/sites/site-slug';
 import { SITE_TILES } from '@av/client/site-version';
 import preact from '@preact/preset-vite';
 import { browserBundleBudget, bundleOverrun, reportBundle } from '../../scripts/browser-bundle.js';
@@ -121,7 +121,15 @@ function contentSecurityPolicy(base: string | undefined, satelliteTiles?: string
 
 function launchIndex(dir: string) {
   const body = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'));
-  const index = createSiteSlugIndex(decodeIndex(body).sites);
+  const tiles = new Map<number, Pick<SiteIndex, 'pge' | 'osm'>>();
+  const sites = enrichSitesFromTiles(decodeIndex(body).sites, key => {
+    if (!tiles.has(key)) {
+      const file = join(dir, `${key}.json`);
+      if (existsSync(file)) tiles.set(key, JSON.parse(readFileSync(file, 'utf8')));
+    }
+    return tiles.get(key);
+  });
+  const index = createSiteSlugIndex(sites);
   if (!index.bySlug.size) throw new Error('Missing launch catalog');
   return index;
 }

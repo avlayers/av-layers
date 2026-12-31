@@ -13,7 +13,7 @@ import { gzipSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 import { closedSiteName, paraglidingExcludedName } from '@av/contracts/site-name';
 import { decodeIndex, SITE_ZOOM, siteTileAt } from '@av/client/sites';
-import { createSiteSlugIndex, slugShards } from '../apps/preview/src/features/sites/site-slug';
+import { createSiteSlugIndex, enrichSitesFromTiles, slugShards } from '../apps/preview/src/features/sites/site-slug';
 import { widenSectors } from '../apps/preview/src/features/sites/site-facing';
 import { launchTerrain, type LaunchTerrain } from './site-terrain';
 
@@ -405,7 +405,8 @@ async function main(args: readonly string[]): Promise<void> {
   await mkdir(dir, { recursive: true });
   for (const [key, body] of bodies) await writeFile(new URL(`${key}.json`, dir), body);
   await writeFile(new URL('index.json', dir), index);
-  for (const [file, body] of slugShards(createSiteSlugIndex(decodeIndex(searchIndex).sites))) await writeFile(new URL(file, dir), body);
+  const slugIndex = createSiteSlugIndex(enrichSitesFromTiles(decodeIndex(searchIndex).sites, key => tiles.get(key)));
+  for (const [file, body] of slugShards(slugIndex)) await writeFile(new URL(file, dir), body);
   const mask = new Int32Array(4 ** SITE_ZOOM / 32);
   for (const key of tiles.keys()) mask[key >> 5]! |= 1 << (key & 31);
   await writeFile(new URL('../packages/client/src/site-version.ts', import.meta.url),

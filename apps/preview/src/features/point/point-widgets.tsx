@@ -319,7 +319,7 @@ const effectiveGust = (values: PointCardValues | null) =>
   values?.gustMps == null ? null : values.windMps == null ? values.gustMps : Math.max(values.gustMps, values.windMps);
 
 /** Ground wind, gust, tailwind, lee or rough air aloft, and launch sectors. */
-export function roseLabel(values: PointCardValues | null, units: DisplayUnits, sectors?: number, sectorsEstimated = false): string {
+export function roseLabel(values: PointCardValues | null, units: DisplayUnits, sectors?: number, sectorsEstimated = false, sectorsUnknown = false): string {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = effectiveGust(values);
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const point = from === null ? null : compassPoint(from);
@@ -329,7 +329,8 @@ export function roseLabel(values: PointCardValues | null, units: DisplayUnits, s
   const tail = from !== null && mps !== null && tailWind(site, { mps, fromDeg: from });
   const high = leeSide(site, aloft) ? 'Lee' : aloft && aloft.mps >= ROUGH_MPS ? 'Rough' : '';
   const above = high && aloft ? `. ${high} aloft ${speed(aloft.mps, units)} ${windSpeedUnitLabel(units)} ${compassPoint(aloft.fromDeg) ?? ''}` : '';
-  return `${wind}${tail ? '. Tailwind' : ''}${above}${sectors ? `. ${formatWind(sectors, sectorsEstimated)}` : ''}`;
+  const sectorNote = sectors ? `. ${formatWind(sectors, sectorsEstimated)}` : sectorsUnknown ? '. Launch directions unknown' : '';
+  return `${wind}${tail ? '. Tailwind' : ''}${above}${sectorNote}`;
 }
 
 /** Shared WindRose and verdict presentation for an assessed hour across PointCard and LaunchPage. */
@@ -338,14 +339,15 @@ export function assessedHourPresentation(options: {
   readonly units: DisplayUnits;
   readonly sectors?: number;
   readonly sectorsEstimated?: boolean;
+  readonly sectorsUnknown?: boolean;
   readonly suppressAssessment?: boolean;
 }) {
-  const { values, units, sectors, sectorsEstimated = false, suppressAssessment = false } = options;
+  const { values, units, sectors, sectorsEstimated = false, sectorsUnknown = false, suppressAssessment = false } = options;
   const stars = suppressAssessment ? null : values?.stars ?? null;
   const status = stars?.status ?? null;
   const lee = leeSide({ wind: sectors, windEstimated: sectorsEstimated }, values?.aloft);
   const hazard = Boolean(stars && (stars.status === 'hazard' || stars.hazards.length > 0)) || lee;
-  const ariaLabel = roseLabel(values, units, sectors, sectorsEstimated);
+  const ariaLabel = roseLabel(values, units, sectors, sectorsEstimated, sectorsUnknown);
   const rough = !lee && (values?.aloft?.mps ?? 0) >= ROUGH_MPS;
   return { stars, status, hazard, ariaLabel, rough } as const;
 }
@@ -359,11 +361,12 @@ export function roseFit(values: PointCardValues | null, site: { wind?: number; w
 }
 
 /** The ground-wind dial with launch good/possible sectors around the rim. */
-export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ariaLabel, showSurface, expanded, loading, onToggle, idPrefix = 'point' }: {
+export function WindRose({ values, units, sectors, sectorsEstimated, sectorsUnknown, hazard, ariaLabel, showSurface, expanded, loading, onToggle, idPrefix = 'point' }: {
   values: PointCardValues | null;
   units: DisplayUnits;
   sectors?: number;
   sectorsEstimated?: boolean;
+  sectorsUnknown?: boolean;
   hazard: boolean;
   ariaLabel?: string;
   showSurface?: boolean;
@@ -374,13 +377,14 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ari
 }) {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = effectiveGust(values);
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
-  const label = (showSurface ? 'SFC (surface) · ' : '') + (ariaLabel ?? roseLabel(values, units, sectors, sectorsEstimated));
+  const unknownSectors = Boolean(sectorsUnknown && !sectors);
+  const label = (showSurface ? 'SFC (surface) · ' : '') + (ariaLabel ?? roseLabel(values, units, sectors, sectorsEstimated, unknownSectors));
   const { off, lee } = roseFit(values, { wind: sectors, windEstimated: sectorsEstimated });
   const face = off ? HAZARD_SWATCH : gustSwatch(mps === null ? null : gust ?? mps, values?.launchGustKmh, GUST_CROSS_KMH);
   const interactive = Boolean(onToggle);
   const hatchId = `${idPrefix}-rose-hatch`;
   const svg = (
-    <svg class="point-rose" data-lee={lee ? '' : undefined} viewBox="0 0 64 64" width="58" height="58"
+    <svg class="point-rose" data-lee={lee ? '' : undefined} data-sectors-unknown={unknownSectors ? '' : undefined} viewBox="0 0 64 64" width="58" height="58"
       role={interactive ? undefined : 'img'} aria-label={interactive ? undefined : label} aria-hidden={interactive ? 'true' : undefined}
       style={face ? { '--swatch-ink': face.ink } : undefined}>
       <defs>
@@ -389,7 +393,7 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ari
       {sectors ? [0, 1, 2, 3, 4, 5, 6, 7].map(i => {
         const level = sectorLevel(sectors, i);
         return level === 2 || level === 1 ? <path key={`s${i}`} d={sectorPath(i)} fill="none" stroke={level === 2 ? LAUNCH_GREEN : `url(#${hatchId})`} stroke-width="4.5" /> : null;
-      }) : null}
+      }) : unknownSectors ? <circle cx="32" cy="32" r="29" class="rose-unknown-rim" /> : null}
       <circle cx="32" cy="32" r="23.5" class="rose-ring" data-hazard={hazard || lee ? '' : undefined} style={face ? { '--swatch-bg': face.bg } : undefined} />
       <circle cx="32" cy="32" r="19" class="rose-face" style={face ? { '--swatch-bg': face.bg } : undefined} />
       <path class="rose-north" d="M32 8.5v4" stroke-width="1.6" />
@@ -400,6 +404,12 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ari
       {gust === null ? null : <text x="32" y="48" class="rose-num" font-size="11">G{gustSpeed(gust, units)}</text>}
       {(lee || gustWindow) && <text x="32" y={lee || sectors && sectorLevel(sectors, 4) ? 70 : 62}
         class={lee ? 'rose-num rose-lee' : 'rose-num rose-gust-window'} font-size={lee ? 8 : 7.5}>{lee ? 'LEE' : gustWindow}</text>}
+      {unknownSectors && (
+        <g class="rose-unknown-mark">
+          <circle cx="55" cy="9" r="7.5" class="rose-unknown-badge" />
+          <text x="55" y="12.5" class="rose-unknown" font-size="10">?</text>
+        </g>
+      )}
     </svg>
   );
   if (!onToggle) return svg;
