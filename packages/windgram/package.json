@@ -28,7 +28,7 @@
     "@av/thermodynamics": "workspace:*",
     "@av/tokens": "workspace:*",
     "@av/ui": "workspace:*",
-    "d3-contour": "4.0.2",
+    "d3-contour": "4.0.3",
     "preact": "10.29.8"
   },
   "devDependencies": {

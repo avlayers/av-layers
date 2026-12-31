@@ -11,11 +11,11 @@ minimumReleaseAgeExclude:
   - "@anthropic-ai/*"
 
 catalog:
-  "@cloudflare/workers-types": "5.20261030.1"
+  "@cloudflare/workers-types": "5.20261216.1"
   "typescript": "npm:@typescript/typescript6@6.0.2"
   "vite": "7.3.7"
-  "vitest": "5.0.5"
-  "wrangler": "4.156.0"
+  "vitest": "5.1.2"
+  "wrangler": "4.175.0"
   "zod": "4.6.7"
 
 # Patched transitive versions until their dependents' constraints admit them (pnpm audit).

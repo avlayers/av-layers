@@ -22,7 +22,7 @@
     "@av/tokens": "workspace:*",
     "@av/ui": "workspace:*",
     "@av/versions": "workspace:*",
-    "maplibre-gl": "6.16.0",
+    "maplibre-gl": "6.22.0",
     "preact": "10.29.8",
     "uqr": "0.1.3"
   },
@@ -31,8 +31,8 @@
     "@av/sample": "workspace:*",
     "@av/soaring": "workspace:*",
     "@preact/preset-vite": "2.10.6",
-    "preact-render-to-string": "6.8.3",
-    "terser": "5.51.3",
+    "preact-render-to-string": "6.8.4",
+    "terser": "5.51.4",
     "typescript": "catalog:",
     "vite": "catalog:"
   }
