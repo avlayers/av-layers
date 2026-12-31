@@ -1,10 +1,9 @@
 /** Tools for the route, or for the selected place on it. */
-import { format, render, S, type Command } from '@av/state';
+import { format, S, type Command } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, spoken, Word } from '@av/ui';
-import { DIAL_PX, inSteps, slider } from '../dom/touch.ts';
 import { useBeat } from '../parts/hooks.ts';
-import { changeSpeed, hasSelection } from './commands.ts';
+import { hasSelection } from './commands.ts';
 import { routeSpeedNow } from './flight.ts';
 
 interface ToolProps {
@@ -21,15 +20,6 @@ const Tool = ({ act, icon, label, word = label, disabled }: ToolProps) => (
     <Word is={word} />
   </button>
 );
-/** A tap changes the kind of the speed, a drag sideways the speed. */
-slider('route-speed', {
-  sideways: true,
-  pullOnly: true,
-  ...inSteps(DIAL_PX, steps => {
-    changeSpeed(steps);
-    render();
-  })
-});
 function SpeedButton() {
   const { speed, overGround } = routeSpeedNow();
   const { wind, units } = format();

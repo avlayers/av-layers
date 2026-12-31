@@ -1,6 +1,6 @@
 import { metresPerUnit } from '@av/pilot';
 import { f } from '@av/air/math';
-import { feed, format, isIn3d, S } from '@av/state';
+import { format, isIn3d, isInvented, S } from '@av/state';
 import { photoCredits } from '../map/photo.ts';
 import { isViewDark } from '../paint/look.ts';
 
@@ -25,6 +25,6 @@ export const Credit = () => (
     {photoCredits().map(name => (
       <span key={name}>{name}</span>
     ))}
-    {feed().invented && <b>Sample</b>}
+    {isInvented() && <b>Sample</b>}
   </button>
 );

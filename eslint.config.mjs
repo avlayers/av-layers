@@ -1,6 +1,7 @@
 import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 import { layers, V2_PACKAGES } from './scripts/lint-layers.ts';
+import { views } from './scripts/lint-views.ts';
 
 // UI copy is glanced at, not read: no disclaimers and no "X, not Y" contrasts (AGENTS.md, UI text).
 const COPY_NODES = ['Literal[value', 'TemplateElement[value.raw', 'JSXText[value'];
@@ -109,8 +110,14 @@ export default tseslint.config(
   {
     files: ['packages/*/src/**/*.{ts,tsx}', 'apps/web/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
-    plugins: { av: { rules: { layers } } },
+    plugins: { av: { rules: { layers, views } } },
     rules: { 'av/layers': 'error' }
+  },
+  {
+    files: ['apps/web/src/**/*.tsx'],
+    // These draw on a canvas or hold one.
+    ignores: ['**/*.test.tsx', 'apps/web/src/map/{MapView,scene}.tsx', 'apps/web/src/relief/host.tsx'],
+    rules: { 'av/views': 'error' }
   },
   {
     files: ['packages/{client,packs,records,windgram,xc}/src/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],

@@ -1,5 +1,7 @@
-/** Commands of the guide. */
-import { define, GUIDE_PAGES, isStill, named, openPage, S } from '@av/state';
+/** Commands of the guide, and the marker in an open picture. */
+import { clamp } from '@av/air/math';
+import { define, GUIDE_PAGES, isStill, named, openPage, render, S } from '@av/state';
+import { slider } from '../dom/touch.ts';
 
 /** The next draw is over after this time, ms. */
 const DRAWN_MS = 40;
@@ -20,5 +22,21 @@ define({
     const topic = S.guide.topic === id ? null : id;
     S.guide = { ...S.guide, topic, probe: null };
     if (topic) scrollToOpenCard();
+  }
+});
+/** Step of an arrow key as a share of the picture. */
+const STEP = 1 / 12;
+const probeAt = (id: string, u: number, v: number): void => {
+  S.guide = { ...S.guide, probe: { id, u: clamp(u), v: clamp(v) } };
+};
+slider('probe', {
+  sideways: true,
+  move({ x, y, arg }) {
+    probeAt(arg, x, y);
+    render();
+  },
+  step(by, arg) {
+    const { u, v } = S.guide.probe?.id === arg ? S.guide.probe : { u: 0.5, v: 0.5 };
+    probeAt(arg, u + by * STEP, v);
   }
 });

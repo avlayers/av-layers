@@ -1,7 +1,7 @@
 /** The connected feed, and the version of its data. */
-import { waitingFeed, type Choice, type Feed } from '@av/feed';
+import { valueOf, waitingFeed, type Choice, type Feed, type Run } from '@av/feed';
 import { render } from './frames.ts';
-import { S } from './state.ts';
+import { middle, S } from './state.ts';
 
 let connected: Feed | null = null;
 let disconnect = (): void => {};
@@ -26,6 +26,12 @@ export function feed(): Feed {
   if (!connected) throw new Error('No feed is connected');
   return connected;
 }
+/** Whether the last request got an answer. */
+export const isOnline = (): boolean => feed().online;
+/** Whether this is the demo, with invented data. */
+export const isInvented = (): boolean => feed().invented === true;
+/** The runs of the models that cover the open launch, or the centre of the map: not those at the start of a glide or a route. */
+export const runsAtMiddle = (): readonly Run[] => valueOf(feed().runs(middle())) ?? [];
 /** The whole map, and the hours of the view in the time bar. */
 type Part = 'map' | 'bars';
 const held = new Set<Part>();

@@ -26,8 +26,8 @@ of stylesheets for months.
   `GapId`, and the screen shows their place as empty.
 - [@av/tokens](../../packages/tokens/README.md) has all colours, sizes and
   fonts. Stylesheets set the look; TypeScript sets geometry, class names and
-  data. Lint rules enforce both, the order of imports, functions below 80 lines
-  and one declaration per line. Prettier formats v2 and its packages.
+  data. Lint rules enforce both, the order of imports, views that only
+  draw, functions below 80 lines and one declaration per line. Prettier formats v2 and its packages.
 - MapLibre draws the land and Preact the page. Four parts are custom:
   - `Stage` draws layers, wind and marks on canvases above the land, so a change
     of the map theme does not redraw them.

@@ -75,7 +75,7 @@ function importError(file: string, source: string): string | null {
   const isSame = target.root === home.root && target.name === home.name;
   const isOther = target.layers !== home.layers || (target.layers === V2_PACKAGES && levelOf(target) < 0);
   if (isSame || isOther || levelOf(target) < levelOf(home)) return null;
-  return `${target.name || 'src'} is not a lower layer than ${home.name || 'src'} (scripts/lint-layers.ts).`;
+  return `${target.name || 'src'} is not a lower layer than ${home.name || 'src'} (scripts/lint-layers.ts). Move what both need to a lower ${home.layers === WEB_FOLDERS ? 'folder, or to @av/state' : 'package'}.`;
 }
 
 interface Node {

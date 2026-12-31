@@ -33,5 +33,17 @@ act('words'); // the command of data-act="words"; draws in the next frame
 [main.ts](../../apps/web/src/main.ts) has the order of a start: `restore` the settings,
 `connect` a feed, set the time, then follow the link.
 
+## Add a setting
+
+1. Add the field and its first value in [state.ts](src/state.ts): to `MapState` if it is
+   about the map, else to `State`.
+2. Add its reader in [store/settings.ts](src/store/settings.ts), for a switch of
+   the map its name in `flags`, for any other one `flag` in `pilotReader` or `lookReader`.
+   Without a reader it is forgotten on reload.
+3. List its command in [commands.ts](src/commands.ts), and `define` it beside the view
+   that has the switch.
+
+## Names for the design
+
 `Theme` and the `icon` of a `Message` or a `Bar` are names only. A table typed by them, as
 in [look.ts](../../apps/web/src/paint/look.ts), makes the compiler ask for what is missing.

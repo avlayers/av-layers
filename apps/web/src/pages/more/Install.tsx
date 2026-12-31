@@ -1,8 +1,9 @@
 /** Installing the app: a button if the browser offers it, else the steps in its menu. */
-import { canSaveAreas, define } from '@av/state';
+import { canSaveAreas } from '@av/state';
 import { Button, Icon } from '@av/ui';
-import { canInstall, install } from '../../dom/install.ts';
+import { canInstall } from '../../dom/install.ts';
 import { PageHead } from '../../parts/Head.tsx';
+import './commands.ts';
 
 const Then = () => <Icon id="next" size="sm" bold />;
 const OnApple = () => (
@@ -48,4 +49,3 @@ export function Install() {
     </>
   );
 }
-define({ install });

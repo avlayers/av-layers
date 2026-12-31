@@ -10,27 +10,19 @@ import {
   dayOf,
   DAYS,
   dayText,
-  endScrub,
   firstBarDay,
   firstHour,
   GLIDE_DOWN,
-  holdDays,
-  hourAtOffset,
   hourOf,
   lastHour,
   liftIn,
-  moveHours,
   noBars,
   nowT,
   offsetOf,
   openBar,
   passingT,
-  pickDay,
   S,
-  scrubTo,
   shownT,
-  startScrub,
-  stopPlay,
   trendOf,
   whyMissing,
   type Bars,
@@ -39,20 +31,16 @@ import {
 } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch, Svg } from '@av/ui';
-import { explain, slider, type Touch } from '../dom/touch.ts';
 import { hillAt, hills, hourNumbers, NUMBERS, signs, verdicts, type Tall } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { goneArt, markerArt, nowStep, passingArt } from './art.ts';
 import { same } from './pages.ts';
 import { PlayButton } from './PlayButton.tsx';
-import { dayWords, hourWords, openWords } from './words.ts';
+import { FLOOR, HIGH, measuresOf, TOP } from './weekmeasures.ts';
+import './weektouch.ts';
+import { openWords } from './words.ts';
 
-/** Gap between two days, height of the names, ground line and height of the row, px. */
-const GAP = 20;
-const TOP = 22;
-const FLOOR = TOP + 50;
-const HIGH = FLOOR + 4;
 /** The middle of the verdict line below the ground line. */
 const LINE = 2;
 /** Hours with a number, on narrow and on wide days, and the width of an hour between the two, px. */
@@ -62,12 +50,6 @@ const WIDE_HOUR = 8.5;
 /** The number of the open hour covers the others up to this distance, px. */
 const COVERED = 21;
 const tall: Tall = height => (height < GLIDE_DOWN ? 12 : 15 + liftIn(height) * 30);
-
-/** Width of a day and of an hour, and the left edge of a day, px. */
-const measuresOf = (w: number) => {
-  const day = (w - GAP * (DAYS - 1)) / DAYS;
-  return { day, hour: day / dayHours().length, left: (page: number) => page * (day + GAP) };
-};
 
 interface DayView {
   readonly bars: Bars;
@@ -201,36 +183,3 @@ export function WeekLine() {
     </div>
   );
 }
-
-/** The day and the hour at a position, 0 to 1, in a row that is `w` wide. */
-function timeAt(share: number, w: number): readonly [day: number, hour: number] {
-  const { day, hour, left } = measuresOf(w);
-  const x = share * w;
-  const page = clamp(Math.floor((x + GAP / 2) / (day + GAP)), 0, DAYS - 1);
-  return [firstBarDay() + page, hourAtOffset((x - left(page)) / hour)];
-}
-const isName = (y: number): boolean => y * HIGH < TOP - 3;
-/** The touch started on the names of the days: it picks a day and keeps the hour. */
-let isOnNames = false;
-const pull = (touch: Touch): void => (isOnNames ? pickDay(touch.x) : scrubTo(...timeAt(touch.x, Number(touch.arg))));
-slider('weekline', {
-  start(touch) {
-    isOnNames = isName(touch.y);
-    if (isOnNames) {
-      stopPlay();
-      holdDays(true);
-    } else startScrub();
-    pull(touch);
-  },
-  move: pull,
-  end() {
-    if (isOnNames) holdDays(false);
-    else endScrub();
-  },
-  step: moveHours
-});
-explain('weekline', (clientX, clientY, el) => {
-  const { left, top, width, height } = el.getBoundingClientRect();
-  const [day, hour] = timeAt((clientX - left) / width, width);
-  return isName((clientY - top) / height) ? dayWords(day) : hourWords(day, hour);
-});

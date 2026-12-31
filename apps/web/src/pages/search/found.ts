@@ -36,3 +36,4 @@ export function foundNow(): Reading<readonly Result[]> {
   const others = (valueOf(found) ?? []).filter(({ place }) => !listed.has(placeId(place)));
   return ready([...saved, ...others.map(resultOf)], lackOf(found));
 }
+export const findsSummits = (): boolean => feed().finds.includes('summit');

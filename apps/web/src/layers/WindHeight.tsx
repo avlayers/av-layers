@@ -1,21 +1,20 @@
 /** The altitude of the wind on the map, as a column of air from the surface to the top of the lift. */
 import type { WindHeight as Height } from '@av/feed';
-import { clamp, f } from '@av/air/math';
+import { f } from '@av/air/math';
 import { asSlider, drawing, path, placed, words } from '@av/sky/svg';
-import { format, frame, isLandscape, render, S, shownLayer } from '@av/state';
+import { format, frame, isLandscape, S, shownLayer } from '@av/state';
 import { Svg } from '@av/ui';
-import { slider } from '../dom/touch.ts';
 import { belowButtons } from '../map/camera.ts';
 import { windReading } from '../map/fields.ts';
 import { wing } from '../paint/wing.ts';
 import { hasLegend, rests } from '../parts/pane/index.ts';
-import { heightAbove, heightBeside, RANGE, reference, setHeight } from './height.ts';
+import { RANGE, reference } from './height.ts';
+import { positionOf } from './heightslider.ts';
 
-/** Size of the column, and of its two ends, which select the top of the lift and the surface, px. */
+/** Size of the column, px. */
 const WIDE = 44;
 const HIGH = 236;
 const SHORT = 146;
-const END = 44;
 /** Least difference between two numbers, m. */
 const APART = 900;
 /** A number is under the line of the slider up to this distance, px. */
@@ -29,28 +28,6 @@ function columnHeight(): number | null {
   const room = frame.h - rests().below - belowButtons() - AROUND - (hasLegend() ? SCALE : 0);
   return [HIGH, SHORT].find(h => h <= room) ?? null;
 }
-/** The position of an altitude, px, and the altitude at a position. */
-function positionOf(height: Height, h: number): number {
-  if (height.kind === 'top') return END / 2;
-  if (height.kind === 'surface') return h - END / 2;
-  const { from, to, power } = RANGE[height.kind];
-  return END + (1 - clamp((height.metres - from) / (to - from)) ** power) * (h - 2 * END);
-}
-function heightAt(y: number, h: number): Height {
-  if (y < END) return { kind: 'top' };
-  if (y > h - END) return { kind: 'surface' };
-  const { from, to, power } = RANGE[reference()];
-  const share = 1 - (y - END) / (h - 2 * END);
-  return heightAbove(from + share ** (1 / power) * (to - from));
-}
-slider('height', {
-  move({ y, el }) {
-    const h = el.offsetHeight;
-    setHeight(heightAt(y * h, h));
-    render();
-  },
-  step: by => setHeight(heightBeside(S.map.height, by))
-});
 
 const REFERENCE = { ground: 'AGL', sea: 'MSL' } as const;
 const other = (): keyof typeof REFERENCE => (reference() === 'sea' ? 'ground' : 'sea');

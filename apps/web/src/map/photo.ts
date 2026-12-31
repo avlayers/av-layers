@@ -2,7 +2,7 @@
 import type { Photo } from '@av/map';
 import { latLon, zoomOf } from '@av/pilot';
 import { MINUTE_MS } from '@av/air/math';
-import { feed, render, S, viewBox } from '@av/state';
+import { isInvented, render, S, viewBox } from '@av/state';
 import { land, landNames, type LandName } from '@av/tokens';
 import { creditsIn, type Source } from './credits.ts';
 
@@ -20,7 +20,7 @@ const TEMPLATE = String(import.meta.env.VITE_SATELLITE_TILES ?? '');
 const [HOST = '', TILES] = TEMPLATE.split('/v1/satellite/');
 /** The map styles to choose from. Satellite pictures need a tile server; the sample map has painted ones. */
 export const mapStyles = (): readonly LandName[] =>
-  TILES === undefined && !feed().invented ? landNames.filter(id => !land[id].photo) : landNames;
+  TILES === undefined && !isInvented() ? landNames.filter(id => !land[id].photo) : landNames;
 const DEEPEST = 19;
 const picturesOf = ({ tileSize, maxZoom = DEEPEST, sources = [], attribution = '' }: Meta): Pictures => ({
   photo: { tiles: TEMPLATE.replaceAll('{mode}', 'base'), size: tileSize === 512 ? 512 : 256, deepest: maxZoom },

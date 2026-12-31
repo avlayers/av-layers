@@ -1,23 +1,12 @@
 /** The page of a shared link: the picture, the limits it was checked against, and the way into the app. */
 import type { Spot } from '@av/pilot';
-import {
-  define,
-  launchPage,
-  missedMoment,
-  missedText,
-  momentText,
-  openPane,
-  S,
-  siteNow,
-  stillLoading
-} from '@av/state';
+import { missedMoment, missedText, momentText, S, siteNow, stillLoading } from '@av/state';
 import { Button, Icon, Svg } from '@av/ui';
-import { flyTo } from '../map/camera.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
-import { PLACE_SCALE } from '../places/open.ts';
 import { TimeBar } from '../timebar/TimeBar.tsx';
 import { limitsText } from './limits.ts';
+import './openshared.ts';
 import { launchShot, SHOT_W } from './shot/index.ts';
 
 function Note({ sent }: { readonly sent: number }) {
@@ -69,10 +58,3 @@ export function Shared() {
     </div>
   );
 }
-
-/** The launch on the page of the sender. */
-function open(): void {
-  openPane('launch', { page: launchPage(S) });
-  if (S.site) flyTo(S.site.at, Math.max(S.map.k, PLACE_SCALE));
-}
-define({ 'shared-open': open });

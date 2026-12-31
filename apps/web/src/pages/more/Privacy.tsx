@@ -23,6 +23,7 @@ function Clear() {
   return (
     <>
       {isAsked && <p>{GONE}</p>}
+      {/* eslint-disable-next-line av/views -- asks again within this page, which no command needs to know */}
       <button class="button" data-wide type="button" onClick={() => ask(!isAsked)}>
         <Icon id={isAsked ? 'undo' : 'trash'} />
         {isAsked ? 'Keep data' : 'Delete all data'}

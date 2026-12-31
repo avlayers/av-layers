@@ -1,5 +1,4 @@
 /** The time bar: the hours of one day, and below them the days as tabs. Hours and days can be dragged. */
-import { TAP_PX } from '@av/map';
 import { clamp, f } from '@av/air/math';
 import { asSlider, drawing } from '@av/sky/svg';
 import {
@@ -8,78 +7,24 @@ import {
   dayOf,
   DAYS,
   dayText,
-  endScrub,
   firstBarDay,
   firstHour,
   frame,
-  holdDays,
   hourOf,
   lastHour,
-  moveHours,
-  named,
   offsetOf,
   passingT,
-  pickDay,
-  render,
   S,
-  splitCommand,
-  startScrub,
-  stopPlay,
   trendOf
 } from '@av/state';
 import { Svg } from '@av/ui';
-import { explain, slider, type Touch } from '../dom/touch.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { passingArt } from './art.ts';
+import { rails, type Name } from './bartouch.ts';
 import { FLOOR, HIGH, NIGHT } from './measures.ts';
 import { PlayButton } from './PlayButton.tsx';
-import { Rail } from './rail.ts';
+import type { Rail } from './rail.ts';
 import { dayWords, openWords } from './words.ts';
-
-/** The bar below the pane, and the one on the page of a shared forecast over it. */
-const NAMES = ['main', 'shared'] as const;
-type Name = (typeof NAMES)[number];
-const rails: Readonly<Record<Name, Rail>> = { main: new Rail('main'), shared: new Rail('shared') };
-const railOf = ({ arg }: Pick<Touch, 'arg'>): Rail => rails[named(NAMES, arg)];
-/** The words of a position on a part of the bar, with its share of the width. */
-const explainOn = (part: string, textAt: (rail: Rail, share: number) => string): void =>
-  explain(part, (clientX, _, el) => {
-    const { left, width } = el.getBoundingClientRect();
-    return textAt(railOf({ arg: splitCommand(el.dataset['slide']!)[1] }), (clientX - left) / width);
-  });
-explainOn('bar', (rail, share) => rail.wordsAt(share));
-explainOn('days', (_, share) => dayWords(firstBarDay() + Math.floor(clamp(share, 0, 0.999) * DAYS)));
-
-slider('bar', {
-  sideways: true,
-  start(touch) {
-    startScrub();
-    railOf(touch).pull(touch);
-  },
-  move: touch => railOf(touch).pull(touch),
-  end(touch) {
-    railOf(touch).drop();
-    endScrub();
-  },
-  step: moveHours
-});
-
-slider('days', {
-  start(touch) {
-    stopPlay();
-    holdDays(true);
-    pickDay(touch.x);
-  },
-  move(touch) {
-    pickDay(touch.x);
-    if (Math.abs(touch.dx) > TAP_PX) railOf(touch).sayDay();
-  },
-  end(touch) {
-    holdDays(false);
-    railOf(touch).bubble = null;
-    render();
-  }
-});
 
 const PAGES = Array.from({ length: DAYS }, (_, i) => i);
 /** Half the width of a wide bubble, px. */

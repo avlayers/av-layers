@@ -97,6 +97,9 @@ export {
   feed,
   hold,
   invalidate,
+  isInvented,
+  isOnline,
+  runsAtMiddle,
   viewFeed
 } from './feed.ts';
 export { firstPlace, startHour } from './first.ts';

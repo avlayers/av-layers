@@ -1,13 +1,13 @@
 /** The settings: limits, units and appearance, links to the other pages, and the version of the app. */
-import { define, feed, isWide, S, type FullPage } from '@av/state';
+import { isInvented, isWide, S, type FullPage } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Switch } from '@av/ui';
 import { PageHead } from '../../parts/Head.tsx';
 import { nameOfPage } from '../../parts/panes.ts';
-import { linkTo, sendLink } from '../../share/send.ts';
 import { CONTACT, reportLink } from '../contact.ts';
 import { GoLine, LinkLine } from '../Line.tsx';
 import { Appearance, UnitRows } from './appearance.tsx';
+import './commands.ts';
 import { LimitRows } from './limits.tsx';
 import { Versions } from './Versions.tsx';
 
@@ -22,7 +22,7 @@ const Pages = () => (
     <PageLine id="sources" icon="models" />
     <LinkLine href={reportLink()} icon="message" name="Report a problem" small={CONTACT} />
     {/* the demo cannot be installed */}
-    {!feed().invented && <PageLine id="install" icon="phone" />}
+    {!isInvented() && <PageLine id="install" icon="phone" />}
     <PageLine id="privacy" icon="lock" />
     {isWide() && <PageLine id="keys" icon="kbd" />}
   </section>
@@ -45,9 +45,3 @@ export const Settings = () => (
     </div>
   </>
 );
-define({
-  'send-view': () => sendLink(linkTo({}), async () => undefined),
-  words() {
-    S.words = !S.words;
-  }
-});
