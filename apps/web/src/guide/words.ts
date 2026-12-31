@@ -153,7 +153,7 @@ export const CALLS = {
 /** The warnings of a launch, whose signs are also above the hours. */
 export const WARNINGS: readonly Reason[] = [
   ...(['wind', 'gust', 'behind', 'across', 'sector-edge', 'aloft', 'lee', 'jump'] as const),
-  ...(['storm', 'rain', 'in-cloud', 'sight', 'airspace', 'dusk', 'dark'] as const)
+  ...(['storm', 'rain', 'in-cloud', 'sight', 'airspace', 'dark'] as const)
 ];
 export const BAR = {
   hill: ['Height: top of lift AGL. Colour: climb rate', 'Flat: night, rain or storm'],
