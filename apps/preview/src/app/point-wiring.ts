@@ -61,6 +61,8 @@ interface PointWiringOptions {
   readonly previous?: PointSessionOptions['previous'];
   /** The Windgram collapsed to its card, or the point closed: a temporary GFS view ends here. */
   readonly onWindgramExit?: () => void;
+  /** Transient status hint shown when the lazy point chunk fails to load. */
+  readonly hint?: (text: string) => void;
 }
 
 /** The card waits this long for a launch's altitude before showing the grid's height above ground. */
@@ -327,6 +329,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     },
     onRequestFullHorizon: () => view.intent.value.pointHorizon !== 'forecast' ? options.setHorizon('forecast') : undefined,
     onVisibleDaysChange: days => options.timeline()?.setHighlightedDays(days),
+    onLoadFailed: () => options.hint?.("Couldn't load: try again"),
     compare: compareView,
     previous: options.previous,
     publish: {

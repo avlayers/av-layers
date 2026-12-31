@@ -3,11 +3,20 @@ import { PointSeriesController, type PinnedBuild, type PointSeries, type PointSe
 import { fixtureBuild } from '~tests/forecast-fixture';
 
 const easePointIntoClearView = vi.hoisted(() => vi.fn(() => false));
+const lazyState = vi.hoisted(() => ({ failOnce: false }));
 vi.mock('@av/windgram', () => ({
   renderPointWindgram: () => () => {},
   disposePointWindgram: () => {}
 }));
-vi.mock('../features/lazy', async () => ({ createPointSession: (await import('../features/point/point-session')).createPointSession }));
+vi.mock('../features/lazy', async () => {
+  const { createPointSession } = await import('../features/point/point-session');
+  return {
+    createPointSession: (...args: Parameters<typeof createPointSession>) => {
+      if (lazyState.failOnce) { lazyState.failOnce = false; throw new Error('chunk unavailable'); }
+      return createPointSession(...args);
+    }
+  };
+});
 vi.mock('../features/point/point-marker', () => ({ createPointMarker: () => ({ show() {}, sync() {}, clear() {} }) }));
 vi.mock('../features/point/point-anchor', () => ({ createPointAnchor: () => ({ show() {}, sync() {}, clear() {} }) }));
 vi.mock('../features/point/point-camera', () => ({ easePointIntoClearView }));
@@ -768,5 +777,30 @@ describe('point wiring history', () => {
       vi.doUnmock('../features/airspace/airspace-release');
       vi.doUnmock('../features/airspace/airspace-query');
     }
+  });
+
+  it('shows the retry hint when the lazy point chunk fails to load', async () => {
+    const build = fixtureBuild();
+    const frameId = build.manifest.frames[0]!.id;
+    const store = createPreviewStore(createStartup('', null).initial);
+    store.writer.forecast({ build, selectedFrame: frameId });
+    const series = new PointSeriesController({ pointSeries: () => ({ load: () => Promise.resolve({ layers: [], frames: [] } as unknown as PointSeries), dispose() {} }) });
+    const hint = vi.fn();
+    const root = { ownerDocument: { activeElement: null }, querySelector: () => null, querySelectorAll: () => [] } as unknown as HTMLElement;
+    const point = createPointWiring({
+      root, map: {} as never, store, series, build: () => store.view.forecast.value.build, selectedFrame: () => frameId,
+      mapOffsetMinutes: () => 0, displayedFrame: () => frameId, wind: () => null, ensureLive: () => true,
+      timeline: () => null, selectFrameById: () => {}, setViewMode: () => {}, setHorizon: () => {},
+      destroyed: () => false, selectModel: () => {},
+      siteAt: () => ({ site: null, saved: false }),
+      siteChanged: () => {}, pointMoved: () => {}, hint
+    });
+    onTestFinished(() => point.feature.dispose());
+
+    lazyState.failOnce = true;
+    await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
+
+    expect(hint).toHaveBeenCalledExactlyOnceWith("Couldn't load: try again");
+    expect(store.view.point.value.open).toBe(false);
   });
 });
