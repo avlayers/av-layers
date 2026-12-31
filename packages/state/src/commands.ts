@@ -5,7 +5,7 @@
 import type { XcMode, XcPolar, XcShape, XcWindow } from '@av/feed';
 import type { Pos, Units } from '@av/pilot';
 import type { Theme } from './design.ts';
-import type { FullPage, GuidePage, LaunchPage, LayerId, Overlay, RoutePage, Span } from './state.ts';
+import type { Drawing, FullPage, GuidePage, LaunchPage, LayerId, Overlay, RoutePage, Span } from './state.ts';
 
 /** A position on the map or a distance on the screen, `x,y`. */
 type Pair = `${number},${number}`;
@@ -66,7 +66,7 @@ interface Arguments {
   'next-layer': number;
   'last-layer': null;
   over: Overlay;
-  drawn: 'flow' | 'marks' | 'numbers' | 'peaks';
+  drawn: Drawing;
   bare: null;
   above: null;
   fade: number;

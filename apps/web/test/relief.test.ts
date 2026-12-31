@@ -344,10 +344,10 @@ describe('has', () => {
   it('no switches without an effect', async () => {
     const isOff = (act: string): boolean => find(`.layers [data-act="${act}"]`).hasAttribute('disabled');
     const [FLAT, BOTH] = [
-      ['over:meeting', 'over:pressure', 'drawn:marks', 'drawn:numbers'],
+      ['over:meeting', 'over:pressure', 'drawn:marks', 'drawn:speeds', 'drawn:numbers'],
       ['over:launches', 'over:rain', 'over:cloud', 'over:airspace', 'over:wind']
     ];
-    await open('layers', 'over:wind');
+    await open('layers', 'over:wind', 'drawn:marks');
     expect([...FLAT, ...BOTH].some(isOff)).toBe(false);
     await go('relief');
     expect([FLAT.every(isOff), BOTH.some(isOff)]).toEqual([true, false]);

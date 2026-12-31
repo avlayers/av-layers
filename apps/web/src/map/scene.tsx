@@ -71,12 +71,12 @@ function paintSheets(stage: Stage): void {
   if (S.map.rain) drawRain(stage, fieldAt('rain', t), fieldAt('storm', t));
   drawFlow(stage, onColours);
   if (xcField) loaded(xcOverlays)?.drawXcArrows(stage, xcField);
-  drawingsIf(hasBarbs() && !isFlowing())?.drawBarbs(stage, 'lines', onColours);
+  drawingsIf(hasBarbs() && !barbsOnTop())?.drawBarbs(stage, 'lines', onColours);
   drawShade(stage, onLand);
 }
-/** Barbs are drawn above the trails, and without trails below everything else. */
 const hasBarbs = (): boolean => S.map.marks && S.map.wind;
-const isFlowing = (): boolean => S.map.flow && S.map.wind;
+/** Draw above trails. Labelled barbs follow panes on label-only redraws. */
+const barbsOnTop = (): boolean => S.map.flow || S.map.speeds;
 
 /** A mark of a pane that is not open: it shows where something is, and has no action. */
 const still = (extra: Extra): Extra => ({ ...extra, act: null, on: false, isBelow: true });
@@ -134,7 +134,8 @@ export const publishView = (stage: Stage): void =>
     has: at => isOn(stage, at)
   });
 function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
-  const { onLand, onColours } = stylesNow();
+  const styles = stylesNow();
+  const { onLand, onColours } = styles;
   const tool = openTool();
   if (parts === 'all') paintSheets(stage);
 
@@ -151,8 +152,8 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
 
   stage.clear('top');
   const top = stage.sheet('top');
-  drawSmallLaunches(top, small);
-  drawingsIf(hasBarbs() && isFlowing())?.drawBarbs(stage, 'top', onColours);
+  const barbs = drawingsIf(hasBarbs() && barbsOnTop())?.drawBarbs(stage, 'top', onColours);
+  drawSmallLaunches(top, small, barbs ? room : undefined);
   drawingsIf(S.map.pressure)?.drawPressure(stage, top, onLand, room);
   drawingsIf(S.map.airspace)?.drawZoneNames(stage, top, onLand, room);
   drawingsIf(S.map.peaks)?.drawPeaks(stage, top, room);
@@ -161,7 +162,7 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
     wordy: S.words,
     height: metres => format().height(metres)
   });
-  drawingsIf(S.map.numbers)?.drawNumbers(stage, top, onLand, room);
+  drawingsIf(S.map.numbers || !!barbs)?.drawNumbers(stage, room, styles, barbs);
   for (const one of [...toolsBelow(), tool]) one?.over?.(stage, top, room);
 }
 export function paint(stage: Stage, parts: Parts): void {
