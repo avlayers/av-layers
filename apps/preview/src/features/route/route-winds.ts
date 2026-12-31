@@ -109,7 +109,7 @@ export class RouteWinds {
 }
 
 /** The published heights around `value` (m) on `ladder` and how far between them it lies; null below the lowest or above the highest. @internal */
-export function bracket(value: number, ladder: readonly number[] = WIND_HEIGHTS): { low: number; high: number; t: number } | null {
+export function bracket(value: number, ladder: readonly number[]): { low: number; high: number; t: number } | null {
   if (!Number.isFinite(value) || value < ladder[0]!) return null;
   const above = ladder.findIndex(height => height >= value);
   if (above < 0) return null;

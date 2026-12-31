@@ -812,7 +812,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
               const slot = x < grid.width && y < grid.height ? slotFor(y * grid.width + x) : -1;
               return slot < 0 ? null : normalizedWindColumn(frame, slot);
             }), frame.hgtM.length + 1) : encodeFineTargets(prepared, terrain, lift, x0, y0);
-            // Version 5 stores fine and lift chunks as byte planes.
+            // Fine and lift chunks are stored as byte planes.
             return liftLayout ? toBytePlanes(cells, LIFT_OVERVIEW_CELL_BYTES) : kind === 'fine' ? toBytePlanes(cells, WIND_FINE_CELL_BYTES) : cells;
       });
     };

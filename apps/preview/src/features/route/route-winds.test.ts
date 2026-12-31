@@ -101,12 +101,12 @@ function makeFetch(descriptor: WindFrame, overviewTerrainM: number) {
 
 describe('route winds', () => {
   it('reads between the published heights, exact at the lowest, and null below lowest or above highest', () => {
-    expect(bracket(WIND_HEIGHTS[0] - 1)).toBeNull();
-    expect(bracket(-300)).toBeNull();
-    expect(bracket(WIND_HEIGHTS[0])).toEqual({ low: WIND_HEIGHTS[0], high: WIND_HEIGHTS[0], t: 0 });
-    expect(bracket(300)).toEqual({ low: 250, high: 500, t: 0.2 });
-    expect(bracket(WIND_HEIGHTS.at(-1)!)).toMatchObject({ high: WIND_HEIGHTS.at(-1) });
-    expect(bracket(WIND_HEIGHTS.at(-1)! + 1)).toBeNull();
+    expect(bracket(WIND_HEIGHTS[0] - 1, WIND_HEIGHTS)).toBeNull();
+    expect(bracket(-300, WIND_HEIGHTS)).toBeNull();
+    expect(bracket(WIND_HEIGHTS[0], WIND_HEIGHTS)).toEqual({ low: WIND_HEIGHTS[0], high: WIND_HEIGHTS[0], t: 0 });
+    expect(bracket(300, WIND_HEIGHTS)).toEqual({ low: 250, high: 500, t: 0.2 });
+    expect(bracket(WIND_HEIGHTS.at(-1)!, WIND_HEIGHTS)).toMatchObject({ high: WIND_HEIGHTS.at(-1) });
+    expect(bracket(WIND_HEIGHTS.at(-1)! + 1, WIND_HEIGHTS)).toBeNull();
   });
 
   it('reads route winds directly from MSL overview modes without fetching overview-terrain-m', async () => {
