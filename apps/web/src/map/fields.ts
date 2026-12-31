@@ -43,7 +43,7 @@ import { isSurfaceDark } from '../paint/look.ts';
 import { mapHour, mapMoment } from './tools.ts';
 
 /** Distance between two samples of the colours and of the storms, px. The feed gets it, so that nothing is lost between them. */
-const SAMPLES = 12;
+export const SAMPLES = 12;
 export const sampleStep = ({ view }: Stage): number => gridStep(view.k, SAMPLES);
 /** Changes when data arrives, or with another model or reference of altitudes. */
 const dataKey = (): string => `${S.model ?? ''}|${S.above}|${dataVersion()}`;
