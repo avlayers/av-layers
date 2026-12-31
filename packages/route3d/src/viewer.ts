@@ -64,7 +64,7 @@ import {
   type WindSilkSystem
 } from './objects.ts';
 import { buildStormMark, disposeSharedLiftCaches, STORM_AGL_M } from './lift-visuals.ts';
-import { QuadtreeTerrain } from './quadtree-terrain.ts';
+import { COVER_WAIT_MS, QuadtreeTerrain } from './quadtree-terrain.ts';
 import { fogOf, SpatialWeatherMapper } from './spatial-weather.ts';
 import {
   buildFlightTrack,
@@ -74,12 +74,18 @@ import {
   interpolateTrackByTime,
   isWet,
   sampleWindAtAltitude,
-  type BuiltTrack
+  type BuiltTrack,
+  glideRatioOf,
+  planClimbMps
 } from './track.ts';
 
 const RAD = THREE.MathUtils.DEG2RAD;
 /** Distance outside a cloud layer over which it returns to full density, m. */
 const CLOUD_CLEAR_M = 250;
+/** Shares of the way from the camera to its target where a ridge may hide the target. */
+const SIGHT_STEPS = [0.2, 0.4, 0.6, 0.8] as const;
+/** Share of a cloud that stays drawn around a pilot standing in it. */
+const IN_CLOUD_SHARE = 0.3;
 /** Sine of the lowest sun the scene is lit with, 8° up. The atmosphere tables band the haze under a lower one. */
 const DUSK_SIN = Math.sin(8 * RAD);
 /** Viewers alive; the last to close frees the shared lift geometry. */
@@ -88,8 +94,6 @@ let viewers = 0;
 const ALL_LAYERS = { clouds: true, rain: true, wind: true, airspace: true, ribbon: true, labels: true, lift: true } as const;
 /** How long wind silk and rain keep moving after the last change, ms. */
 const AMBIENT_MS = 8_000;
-/** The view opens with the ground it has after this long, ms. */
-const COVER_WAIT_MS = 8_000;
 /** Height of a label over ground without a forecast top, m. */
 const LABEL_AGL_M = 220;
 /** A point's wind does not draw over ground this far below it, m. */
@@ -152,7 +156,6 @@ function createLocalStbnTexture(): THREE.Data3DTexture {
   return tex;
 }
 
-const isCircling = ({ phase }: Pick<Route3DTelemetry, 'phase'>): boolean => phase === 'dwell' || phase === 'thermal';
 
 function disposeObjectTree(root: THREE.Object3D): void {
   root.traverse(obj => {
@@ -175,6 +178,7 @@ function isCoarsePointer(): boolean {
 
 const DAY_SKY = new THREE.Color('#8fb4d8');
 const DUSK_SKY = new THREE.Color('#6d6a78');
+const CLOUD_SKY = new THREE.Color('#9a9fa8');
 /** The software renderer draws every pixel on the CPU, so the plain view takes one per CSS pixel. */
 const pixelRatioOf = (quality: Route3DQuality): number =>
   Math.min(quality === 'off' ? 1 : isCoarsePointer() ? 1.5 : 2, window.devicePixelRatio || 1);
@@ -494,20 +498,30 @@ export function createRoute3DViewer(
 
   /** Prepares the atmosphere once a quality needs it. The plain view stands in until then, or if it fails. */
   let isPreparing = false;
+  let atmosphereFailed = false;
+  /** Lost WebGL contexts so far; what was prepared in one is gone in the next. */
+  let losses = 0;
   const prepareAtmosphere = () => {
     if (precomputeReady || isPreparing) return;
     isPreparing = true;
+    atmosphereFailed = false;
+    const preparedIn = losses;
     precomputeGen
       .update()
-      .then(() => {
-        precomputeReady = true;
-        markDirty(45);
-      })
-      .catch(() => {
-        viewState.quality = 'off';
-      })
-      .finally(() => {
+      .then(
+        () => true,
+        () => false
+      )
+      .then(isPrepared => {
         isPreparing = false;
+        if (disposed || contextLost) return;
+        if (preparedIn !== losses) {
+          if (viewState.quality !== 'off') prepareAtmosphere();
+          return;
+        }
+        precomputeReady = isPrepared;
+        atmosphereFailed = !isPrepared;
+        markDirty(45);
       });
   };
   if (initQuality !== 'off') prepareAtmosphere();
@@ -662,6 +676,7 @@ export function createRoute3DViewer(
         fallbackElevation: () => data?.theme.fallbackElevationAt ?? null,
         onChange: isNew => {
           if (!isNew) {
+            lastQuadNow = 0;
             drawAtLeast(2);
             return;
           }
@@ -671,7 +686,7 @@ export function createRoute3DViewer(
               demEpoch++;
               for (const a of labelAnchors) if (a.onGround) a.pos.y = (terrain!.sampleElevationM(...a.onGround) + LABEL_AGL_M) * TERRAIN_EXAG;
               // Airspace limits above ground follow the heights as they load.
-              if (terrain!.heightEpoch !== airspaceEpoch) buildAirspace();
+              if (terrain!.isCovered && terrain!.heightEpoch !== airspaceEpoch) buildAirspace();
               windSilk?.markDemUpdated();
               markDirty(8);
             }, 320);
@@ -984,6 +999,7 @@ export function createRoute3DViewer(
   const onContextLost = (e: Event) => {
     e.preventDefault();
     contextLost = true;
+    losses++;
   };
   const onContextRestored = () => {
     if (disposed) return;
@@ -1019,6 +1035,8 @@ export function createRoute3DViewer(
   const axis = new THREE.Vector3();
   const sunLocal = new THREE.Vector4();
   const plainSky = new THREE.Color();
+  const cloudySky = new THREE.Color();
+  let plainCover = 0;
   let cloudDensity: readonly number[] = [];
   const projVec = new THREE.Vector3();
   const tmpGliderPos = new THREE.Vector3();
@@ -1038,6 +1056,13 @@ export function createRoute3DViewer(
     if (height >= DUSK_SIN) return;
     sun.addScaledVector(upEcef, -height).normalize();
     sun.multiplyScalar(Math.sqrt(1 - DUSK_SIN ** 2)).addScaledVector(upEcef, DUSK_SIN);
+  };
+
+  /** Centres the camera's target in the part of the view that the host leaves free. */
+  const frameFreeArea = () => {
+    const { top, right, bottom, left } = viewState.padding;
+    const shift = (from: number, to: number, size: number) => THREE.MathUtils.clamp((to - from) / 2, -size * 0.3, size * 0.3);
+    camera.setViewOffset(vw, vh, shift(left, right, vw), shift(top, bottom, vh), vw, vh);
   };
 
   const syncSunAndMoon = (timeMs: number) => {
@@ -1064,10 +1089,37 @@ export function createRoute3DViewer(
     return best?.lowBaseM ?? null;
   };
 
+  /** Height of the mid deck, scene metres: over the low cloud, or 2,500 m over the ground where the forecast has no base. */
+  const midDeckY = (s: Route3DSample, gndM: number, baseM: number | null): number =>
+    Math.max(3400, (baseM === null ? gndM + 2500 : baseM + ((s.cloudLow ?? 0) >= 0.2 ? 1400 : 0)) * TERRAIN_EXAG);
+  /**
+   * The camera's height for a wanted `eyeY`: under the clouds that cover the place, over the ground, and high enough to
+   * see `target` past the ridges between. Where the ground at the camera is already in the cloud it goes above the tops.
+   */
+  const clearEyeY = (eyeX: number, eyeY: number, eyeZ: number, target: THREE.Vector3, s: Route3DSample, gndM: number, isUnderCloud: boolean): number => {
+    const groundY = (x: number, z: number) => (terrain ? terrain.sampleElevationM(...localToLatLon(x, z)) * TERRAIN_EXAG : -Infinity);
+    const floorY = groundY(eyeX, eyeZ) + 150;
+    let y = eyeY;
+    if (isUnderCloud) {
+      const isLow = s.lowBaseM !== null && (s.cloudLow ?? 0) >= 0.2;
+      const deckY = isLow ? s.lowBaseM! * TERRAIN_EXAG : (s.cloudMid ?? 0) >= 0.35 ? midDeckY(s, gndM, s.lowBaseM) - CLOUD_CLEAR_M : Infinity;
+      const capY = Math.max((gndM + 380) * TERRAIN_EXAG, deckY - 160);
+      const low = clouds.cloudLayers[0]!;
+      if (capY > floorY) y = Math.min(y, capY);
+      else if (isLow) y = Math.max(y, Math.min(y + 3000, low.altitude + low.height + CLOUD_CLEAR_M));
+    }
+    for (const f of SIGHT_STEPS) {
+      const ridgeY = groundY(eyeX + (target.x - eyeX) * f, eyeZ + (target.z - eyeZ) * f) + 60;
+      y = Math.max(y, Math.min(y + 2500, (ridgeY - target.y * f) / (1 - f)));
+    }
+    return Math.max(y, floorY);
+  };
+
   const syncAtmosphere = (s: Route3DSample, gndM: number, cloudsOn: boolean, isRoute: boolean) => {
     clouds.skipRendering = !cloudsOn;
     clouds.cloudLayers.forEach((layer, i) => (layer.densityScale = cloudDensity[i] ?? layer.densityScale));
     if (!isRoute) spatialWeather.paintUniform(s);
+    plainCover = cloudsOn ? Math.max(s.cloudLow ?? 0, s.cloudMid ?? 0) * THREE.MathUtils.clamp(sunLocal.y * 3 + 0.3, 0, 0.9) : 0;
     const fogDens = fogOf(s);
     const cape = s.cape ?? 0;
     // Locked at 0.50 with layer coverageFilterWidth = 0.46 -> exact CDF sky cover & 0.0% phantom cloud leakage!
@@ -1087,7 +1139,7 @@ export function createRoute3DViewer(
     if (layerMid) {
       const isWave = isRoute && s.waveW >= 0.55;
       if (isWave && s.topM !== null) layerMid.altitude = Math.max(2600, (s.topM + 600) * TERRAIN_EXAG);
-      else if (baseM !== null) layerMid.altitude = Math.max(isRoute ? 3500 : 3400, (baseM + 1400) * TERRAIN_EXAG);
+      else layerMid.altitude = midDeckY(s, gndM, baseM);
       layerMid.height = isWave ? 520 : 800;
       layerMid.densityScale = Math.max(0.008, (isRoute ? 1 : (s.cloudMid ?? 0)) * 0.1 + (isWave ? 0.12 : 0));
     }
@@ -1108,11 +1160,12 @@ export function createRoute3DViewer(
     cloudDensity = clouds.cloudLayers.map(layer => layer.densityScale);
   };
 
-  /** Clears a cloud layer while the camera is inside it, so following the glider into cloud still shows the ground. */
+  /** Thins a cloud layer while the camera is inside it, so following the glider into cloud still shows the ground. */
   const clearCloudAtCamera = () => {
     clouds.cloudLayers.forEach((layer, i) => {
       const outsideM = Math.max(layer.altitude - camera.position.y, camera.position.y - layer.altitude - layer.height);
-      layer.densityScale = (cloudDensity[i] ?? layer.densityScale) * THREE.MathUtils.smoothstep(outsideM, 0, CLOUD_CLEAR_M);
+      const least = viewState.cameraMode === 'stand' ? IN_CLOUD_SHARE : 0;
+      layer.densityScale = (cloudDensity[i] ?? layer.densityScale) * Math.max(least, THREE.MathUtils.smoothstep(outsideM, 0, CLOUD_CLEAR_M));
     });
   };
 
@@ -1250,7 +1303,7 @@ export function createRoute3DViewer(
           timeMs: s.timeMs,
           metres: viewState.metres,
           altM,
-          groundM: gnd,
+          groundM: s.groundM,
           aglM: Math.max(0, altM - gnd),
           groundSpeedMps: 0,
           headingDeg: windFrom ?? 0,
@@ -1371,13 +1424,7 @@ export function createRoute3DViewer(
         eyeX = camTarget.x - Math.sin(yawR) * horiz;
         eyeZ = camTarget.z + Math.cos(yawR) * horiz;
         eyeY = Math.min(Math.max(7800, camTarget.y + 4500), camTarget.y + Math.sin(pitchR) * camDistM);
-        const floorY = terrain ? terrain.sampleElevationM(...localToLatLon(eyeX, eyeZ)) * TERRAIN_EXAG + 150 : -Infinity;
-        // Orbit stays below the cloud base, unless the ground at the camera is already above it.
-        if (viewState.cameraMode !== 'free' && s.lowBaseM !== null && ((s.cloudLow ?? 0) >= 0.2 || (s.cloudMid ?? 0) >= 0.35)) {
-          const vfrCeilingY = Math.max((gnd + 380) * TERRAIN_EXAG, s.lowBaseM * TERRAIN_EXAG - 160);
-          if (vfrCeilingY > floorY) eyeY = Math.min(eyeY, vfrCeilingY);
-        }
-        eyeY = Math.max(eyeY, floorY);
+        eyeY = clearEyeY(eyeX, eyeY, eyeZ, camTarget, s, gnd, viewState.cameraMode !== 'free');
       }
       camera.position.set(eyeX, eyeY, eyeZ);
       camera.lookAt(lookTarget);
@@ -1439,8 +1486,8 @@ export function createRoute3DViewer(
           groundSpeedMps,
           headingDeg: pt.headingDeg,
           courseDeg: pt.courseDeg,
-          varioMps: data.way ? pt.varioMps : pt.sample.climbMps,
-          glideRatio: isCircling(pt) || !data.sinkMps ? null : groundSpeedMps / data.sinkMps,
+          varioMps: data.way ? planClimbMps(pt) : pt.sample.climbMps,
+          glideRatio: data.sinkMps ? glideRatioOf(pt, data.sinkMps, !!data.way) : null,
           windSpeedMps: hasWind ? Math.hypot(pt.windU!, pt.windV!) : null,
           windFromDeg: hasWind ? windFromDeg(pt.windU!, pt.windV!) : null,
           phase: pt.phase,
@@ -1534,11 +1581,12 @@ export function createRoute3DViewer(
           );
           const midPt = track.points[Math.floor(track.points.length * 0.5)]!;
           toLocalInto(midPt.centerlineLat, midPt.centerlineLon, midPt.groundM + 350, tmpMidPos);
-          const longBlend = data.totalMetres > 35_000 ? 0.84 : 0.45;
+          // A narrow view holds the glider, not the whole route.
+          const longBlend = data.totalMetres > 35_000 || camera.aspect < 1 ? 0.84 : 0.6;
           tmpDesiredTarget.lerpVectors(tmpMidPos, tmpOverviewPos, longBlend);
           desiredYaw = (pt.courseDeg + 26) % 360;
           desiredPitch = 19;
-          desiredDist = Math.min(16_500, Math.max(7_500, data.totalMetres * 0.28));
+          desiredDist = Math.min(16_500, Math.max(7_500, data.totalMetres * 0.28)) / Math.max(0.6, Math.min(1, camera.aspect));
         } else if (viewState.cameraMode === 'chase') {
           tmpDesiredTarget.lerpVectors(gliderPos, tmpAheadPos, 0.36);
           const sway = viewState.playing && !viewState.reducedMotion && (pt.phase === 'thermal' || pt.phase === 'dwell') ? Math.sin(animTimeS * 0.16) * 20 : 0;
@@ -1605,17 +1653,7 @@ export function createRoute3DViewer(
         const maxTropoY = Math.max(7800, gliderPos.y + 4400);
         eyeY = Math.min(maxTropoY, camTarget.y + Math.sin(pitchR) * camDistM);
 
-        const sky = pt.sample;
-        const hasLowCeiling = (sky.cloudLow ?? 0) >= 0.35 || (sky.cloudMid ?? 0) >= 0.45 || (sky.cape ?? 0) >= 800;
-        if (viewState.cameraMode !== 'overview' && viewState.cameraMode !== 'free' && hasLowCeiling && sky.lowBaseM !== null) {
-          const vfrCeilingY = Math.max(gliderPos.y + 185, sky.lowBaseM * TERRAIN_EXAG - 80);
-          if (eyeY > vfrCeilingY) eyeY = vfrCeilingY;
-        }
-        if (terrain) {
-          const [eLat, eLon] = localToLatLon(eyeX, eyeZ);
-          const gndUnderEye = terrain.sampleElevationM(eLat, eLon) * TERRAIN_EXAG + 150;
-          if (eyeY < gndUnderEye) eyeY = gndUnderEye;
-        }
+        eyeY = clearEyeY(eyeX, eyeY, eyeZ, camTarget, pt.sample, pt.groundM, viewState.cameraMode === 'chase');
       }
 
       camera.position.set(eyeX, eyeY, eyeZ);
@@ -1734,13 +1772,14 @@ export function createRoute3DViewer(
 
     // 1. Render Takram physical sky + sunlit z15 terrain + volumetric clouds + AgX tonemapping
     // NEVER mutate renderer.autoClear while PrecomputedTexturesGenerator is yielding across frames!
-    const isPlain = viewState.quality === 'off' || (drawn && !precomputeReady);
+    const isLate = now - openedAt >= COVER_WAIT_MS;
+    const isPlain = viewState.quality === 'off' || atmosphereFailed || (!precomputeReady && (drawn || isLate));
     if (!isPlain && !precomputeReady) {
       markDirty(2);
       return;
     }
     // The page still covers the view: nothing to draw until ground fills it.
-    if (!drawn && !terrain?.isCovered && now - openedAt < COVER_WAIT_MS) {
+    if (!drawn && !terrain?.isCovered && !isLate) {
       markDirty(2);
       return;
     }
@@ -1749,7 +1788,8 @@ export function createRoute3DViewer(
     const target = renderer.getRenderTarget();
     if (isPlain) {
       renderer.setRenderTarget(null);
-      scene.background = plainSky;
+      // The sky greys with the cover, since the plain view draws no clouds.
+      scene.background = cloudySky.copy(plainSky).lerp(CLOUD_SKY, plainCover);
       renderer.render(scene, camera);
       scene.background = null;
     } else {
@@ -1765,10 +1805,13 @@ export function createRoute3DViewer(
     pointColumn?.updateForCamera(camera);
     const prevAutoClear = renderer.autoClear;
     renderer.autoClear = false;
-    renderer.clearDepth();
-    scene.overrideMaterial = depthOnlyMat;
-    renderer.render(scene, camera);
-    scene.overrideMaterial = null;
+    // The plain view left its depth in the canvas; the composer keeps its own.
+    if (!isPlain) {
+      renderer.clearDepth();
+      scene.overrideMaterial = depthOnlyMat;
+      renderer.render(scene, camera);
+      scene.overrideMaterial = null;
+    }
     renderer.render(overlayScene, camera);
     renderer.autoClear = prevAutoClear;
     renderer.setRenderTarget(target);
@@ -1823,6 +1866,8 @@ export function createRoute3DViewer(
           bottom: patch.padding.bottom ?? viewState.padding.bottom,
           left: patch.padding.left ?? viewState.padding.left
         };
+        frameFreeArea();
+        markDirty(4);
       }
     },
 
@@ -1912,7 +1957,7 @@ export function createRoute3DViewer(
       vh = h;
       camera.aspect = w / h;
       camera.userData['viewportPx'] = h;
-      camera.updateProjectionMatrix();
+      frameFreeArea();
       renderer.setSize(w, h);
       composer.setSize(w, h);
       markDirty(15);
@@ -1951,6 +1996,8 @@ export function createRoute3DViewer(
       depthOnlyMat.dispose();
       composer.dispose();
       const gl = renderer.getContext();
+      // Every sprite shares three's one geometry, which would hold this renderer.
+      new THREE.Sprite().geometry.dispose();
       renderer.dispose();
       gl.getExtension('WEBGL_lose_context')?.loseContext();
       dom.remove();

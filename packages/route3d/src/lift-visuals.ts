@@ -71,7 +71,7 @@ const TOL_FRAGMENT_SHADER = /* glsl */ `
 `;
 
 /** Playback moves the top every frame; its label steps by this, m. */
-const LABEL_STEP_M = 25;
+const LABEL_STEP_M = 10;
 /** A forecast top without a usable climb. */
 const NO_CLIMB_HEX = '#cbd5e1';
 

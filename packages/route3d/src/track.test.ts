@@ -3,7 +3,7 @@ import { MARGINAL_CLIMB_MPS } from '@av/contracts/units';
 import { WEATHER_DISPLAY } from '@av/contracts/weather';
 import { liftColorHexFor } from './badges.ts';
 import { dataKey, DEFAULT_ROUTE3D_THEME, type Route3DData, type Route3DSample } from './contract.ts';
-import { buildFlightTrack, elapsedForMetres, hasLightning, interpolateSample, interpolateTrackByTime, isWet, sampleWindAtAltitude } from './track.ts';
+import { buildFlightTrack, elapsedForMetres, hasLightning, interpolateSample, interpolateTrackByTime, isWet, sampleWindAtAltitude, glideRatioOf, planClimbMps } from './track.ts';
 
 const START_MS = Date.UTC(2026, 6, 1, 10);
 /** 0.09° of latitude is about 10 km. */
@@ -218,5 +218,20 @@ describe('buildFlightTrack without a way', () => {
     const track = buildFlightTrack(open, 10_000);
     expect(track.points.length).toBeLessThanOrEqual(961);
     expect(Number.isFinite(track.totalDurationS)).toBe(true);
+  });
+});
+
+describe('telemetry', () => {
+  const at = { phase: 'glide', varioMps: -1.2, groundSpeedKmh: 36, sample: known } as const;
+  it('names a glide ratio only while the wing sinks', () => {
+    expect(glideRatioOf(at, 1.25, true)).toBeCloseTo(8);
+    expect(glideRatioOf({ ...at, varioMps: 1 }, 1.25, true)).toBeNull();
+    expect(glideRatioOf({ ...at, phase: 'thermal' }, 1.25, false)).toBeNull();
+  });
+  it('shows no climb where the plan only follows rising ground', () => {
+    const still = { ...known, climbMps: 0, waveW: 0 };
+    expect(planClimbMps({ ...at, varioMps: 2, sample: still })).toBeNull();
+    expect(planClimbMps({ ...at, varioMps: 2, sample: { ...still, waveW: 1 } })).toBe(2);
+    expect(planClimbMps({ ...at, sample: still })).toBe(-1.2);
   });
 });

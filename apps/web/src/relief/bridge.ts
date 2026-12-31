@@ -6,11 +6,13 @@ import { mapStage } from '../map/MapView.tsx';
 import { isDarkMap } from '../paint/look.ts';
 import { covered, type Cover } from '../parts/pane/index.ts';
 
+/** Height of the console and its credits on a phone, px. */
+const CONSOLE_PX = 180;
 export function compute3DPadding(cov: Cover) {
   return {
     top: 66,
     right: (isWide() ? cov.behind.right : cov.beside) + 16,
-    bottom: isWide() ? 104 : cov.below + 92,
+    bottom: isWide() ? 104 : cov.below + CONSOLE_PX,
     left: (isWide() ? cov.behind.left : 0) + 16
   };
 }

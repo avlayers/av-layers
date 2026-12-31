@@ -1,7 +1,7 @@
 import { batch, computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
 import { render } from 'preact';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
-import { samePoint, type DisplayUnits, type GeoPoint, type PinnedBuild, type PointSeriesLoader } from '@av/client';
+import { samePoint, type DisplayUnits, type GeoPoint, type PinnedBuild, type PointSeries, type PointSeriesLoader } from '@av/client';
 import { judgeHours, launchHours, markHours, paintHours, type HourJudgement } from './glide-hours';
 import { GLIDE_DEFAULT_SETTINGS, DEFAULT_GLIDE_MODE, glideSettings, type GlideMode, type GlideOpenOptions, type GlideSettings } from './glide-settings';
 import { lonNear } from '../map/mercator';
@@ -138,14 +138,16 @@ export function installGlide(options: GlideHost, initial: Launch) {
     return () => current?.dispose();
   });
   // The launch's hour judgements mark the hour cells in either mode, pinned or not.
+  const daySeries = signal<PointSeries | null | undefined>(null);
   const judged = signal<ReadonlyMap<string, HourJudgement> | null>(null);
   watch(() => {
     const run = active.value && build.value, at = launch.value;
-    judged.value = null;
+    judged.value = null; daySeries.value = null;
     if (!run || !options.series) return;
+    daySeries.value = undefined;
     const controller = new AbortController(), { loader, release } = untracked(() => options.series!(run, at));
-    const judge = (series: Parameters<typeof judgeHours>[0]) => { if (!controller.signal.aborted) judged.value = judgeHours(series, run); };
-    loader.load('day', controller.signal, { onProgress: judge }).then(judge, () => {});
+    const judge = (series: Parameters<typeof judgeHours>[0]) => { if (!controller.signal.aborted) { judged.value = judgeHours(series, run); daySeries.value = series; } };
+    loader.load('day', controller.signal, { onProgress: judge }).then(judge, () => { if (!controller.signal.aborted) daySeries.value ??= null; });
     return () => { controller.abort(); release(); };
   });
   watch(() => {
@@ -405,7 +407,9 @@ export function installGlide(options: GlideHost, initial: Launch) {
       p => moveLaunch(p, true),
       r => { settings.value = { ...settings.peek(), ratio: r }; options.changed?.(); },
       frame.value ?? null,
-      busy
+      busy,
+      area ?? null,
+      daySeries.value
     ]);
     const panel = <GlidePanel mode={mode.value} units={units.value} settings={settings.value} at={at} ground={ground}
       wind={flow} status={status} pending={busy} judgement={dragging.value ? undefined : judged.value?.get(frame.value ?? '')}

@@ -167,6 +167,17 @@ function routeWithoutForecast(
   });
 }
 
+const MAX_ALERTS = 3;
+/** Where each stretch of one hazard starts, along the route: hazards before cautions, and every kind before a repeat. */
+function alertsOf(samples: readonly Route3DSample[]): readonly (Route3DSample & { readonly reason: string })[] {
+  const starts = samples.flatMap((s, i) => {
+    const isAlert = (s.verdict === 'no' || s.verdict === 'care') && !!s.reason;
+    return isAlert && samples[i - 1]?.reason !== s.reason ? [{ ...s, reason: s.reason! }] : [];
+  });
+  const rank = (s: (typeof starts)[number]) => (s.verdict === 'no' ? 0 : 2) + (starts.find(o => o.reason === s.reason) === s ? 0 : 1);
+  return starts.sort((a, b) => rank(a) - rank(b) || a.metres - b.metres).slice(0, MAX_ALERTS).sort((a, b) => a.metres - b.metres);
+}
+
 /** The route profile in `@av/route3d` terms; null until the profile and its ground have loaded. */
 function buildV1Route3DData(
   route: SnowglobeRouteState,
@@ -200,7 +211,8 @@ function buildV1Route3DData(
   const values = applyHazardSpans(profile.samples, profile.values, totalMetres, profile.hazardSpans);
   const cleared = clearedGround(profile, profile.samples.map(sp => sp.atM));
   const samples: Route3DSample[] = profile.samples.map((sp, i) => {
-    const v = values[i] ?? null;
+    // Past the place where headwind stops the wing, the weather at the nominal time.
+    const v = values[i] ?? profile.unreached?.[i] ?? null;
     const parent = profile.parent?.[i];
     const isWarned = parent?.state === 'warning';
     const gnd = groundNearest(profile, sp.atM)!;
@@ -266,20 +278,15 @@ function buildV1Route3DData(
     }))
   ];
 
-  let hazards = 0;
-  for (const s of samples) {
-    if (hazards >= 3) break;
-    if ((s.verdict === 'no' || s.verdict === 'care') && s.reason && s.metres > totalMetres * 0.08) {
-      anchors.push({
-        id: `v1-warn-${Math.round(s.metres)}`,
-        kind: 'hazard',
-        label: hazardWord(s.reason),
-        sub: clockText(reachM !== null && s.metres > reachM ? Infinity : s.timeMs, tz, startMs),
-        metres: s.metres,
-        tone: s.verdict
-      });
-      hazards++;
-    }
+  for (const s of alertsOf(samples)) {
+    anchors.push({
+      id: `v1-warn-${Math.round(s.metres)}`,
+      kind: 'hazard',
+      label: hazardWord(s.reason),
+      sub: clockText(reachM !== null && s.metres > reachM ? Infinity : s.timeMs, tz, startMs),
+      metres: s.metres,
+      tone: s.verdict
+    });
   }
 
   return {
@@ -436,14 +443,18 @@ export function Route3DV1View({
 
   const builtPoint = useMemo(() => {
     if (isRoute) return null;
+    const isPointHere = !glide || (!!point.at && distanceM(point.at, glide.from) < 1);
+    const series = glide?.series ?? (isPointHere ? point.series : null) ?? null;
+    const frame = forecast.build?.manifest.frames.find(f => f.id === forecast.selectedFrame);
     return buildV1Point3DData({
       at: centerAt,
       name: glide?.from.name || point.location || 'Launch',
       elevationM: point.elevationM ?? null,
-      series: point.series ?? null,
+      series,
+      isLoading: !series && (forecast.resolving || (glide ? glide.series === undefined : point.busy)),
       build: forecast.expired ? null : forecast.build,
       selectedFrameId: forecast.selectedFrame,
-      validMs: point.validMs ?? null,
+      validMs: frame ? Date.parse(frame.validTime) : (point.validMs ?? null),
       timeZone: tz,
       units,
       reference,
@@ -544,6 +555,12 @@ export function Route3DV1View({
       ctrlRef.current = null;
     };
   }, []);
+
+  // The camera centres its target above the console, which wraps on a phone.
+  useEffect(() => {
+    const stage = hostRef.current?.getBoundingClientRect(), console = hostRef.current?.parentElement?.querySelector('.r3d-bottom-stack')?.getBoundingClientRect();
+    if (stage && console) ctrlRef.current?.setState({ padding: { bottom: stage.bottom - console.top } });
+  }, [ready, drawn, width, footPx, isRoute]);
 
   const dataSig = useMemo(() => (data ? dataKey(data) : ''), [data]);
   useEffect(() => {

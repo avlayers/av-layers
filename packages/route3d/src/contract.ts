@@ -280,20 +280,24 @@ export function nextSpeed(speedX: number): number {
 }
 
 const SOFTWARE_GL = /swiftshader|llvmpipe|softpipe|software|basic render/i;
+let softwareGl: boolean | undefined;
 /** Whether the CPU draws WebGL here, where the atmosphere takes a minute to prepare. */
 function isSoftwareGl(): boolean {
   const gl = document.createElement('canvas').getContext('webgl2');
   const info = gl?.getExtension('WEBGL_debug_renderer_info');
   const name = gl?.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) as string | undefined;
   gl?.getExtension('WEBGL_lose_context')?.loseContext();
-  return SOFTWARE_GL.test(name ?? '');
+  return (softwareGl = SOFTWARE_GL.test(name ?? ''));
 }
 /** The quality this device opens with. */
 export function defaultQuality(): Route3DQuality {
   if (typeof document === 'undefined') return 'medium';
-  if (isSoftwareGl()) return 'off';
+  if (softwareGl ?? isSoftwareGl()) return 'off';
   return window.matchMedia?.('(pointer: coarse)').matches ? 'low' : 'medium';
 }
+
+/** The playhead's distance between two hours of a place's day. */
+export const HOUR_METRES = 100;
 
 export const ROUTE3D_QUALITIES: readonly (readonly [Route3DQuality, string])[] = [
   ['off', 'Off'],

@@ -14,6 +14,12 @@ const IMAGERY_Z_MAX = 17;
 const COVER_Z = 12;
 /** The first cover splits this much later, for fewer tiles. */
 const COVER_SPLIT = 1.6;
+/** The first cover holds back detail for at most this long, ms. */
+export const COVER_WAIT_MS = 8_000;
+/** A tile that has not arrived by now has failed, ms. */
+const TILE_WAIT_MS = 45_000;
+/** Marks the service worker's 404 for a tile this device does not hold, which the server may have. */
+const MISS_HEADER = 'x-av-miss';
 /** A failed tile is asked for again after this long, ms. */
 const RETRY_MS = 15_000;
 /** Each failure doubles the wait, up to this many times. */
@@ -52,8 +58,10 @@ const heightsLoading = new Map<string, Promise<DecodedDemTile | null>>();
 const absent = new Set<string>();
 /** A tile's bytes, or null when it failed. */
 async function fetchTile(url: string, signal?: AbortSignal): Promise<Blob | null> {
-  const res = await fetch(url, { mode: 'cors', signal: signal ?? null });
-  if (res.status === 404) absent.add(url);
+  if (absent.has(url)) return null;
+  const late = AbortSignal.timeout(TILE_WAIT_MS);
+  const res = await fetch(url, { mode: 'cors', signal: signal ? AbortSignal.any([signal, late]) : late });
+  if (res.status === 404 && !res.headers.has(MISS_HEADER)) absent.add(url);
   return res.ok ? res.blob() : null;
 }
 function keepHeights(url: string, tile: DecodedDemTile): void {
@@ -103,6 +111,7 @@ function within(z: number, x: number, y: number, atZ: number): Within {
 const demZOf = (z: number): number => Math.min(DEM_Z_MAX, Math.max(0, z - 1));
 
 interface SharedTexture {
+  readonly key: string;
   readonly tex: Promise<THREE.Texture | null>;
   refs: number;
 }
@@ -119,8 +128,8 @@ interface QuadNode {
   satTex: THREE.Texture | null;
   topoTex: THREE.CanvasTexture | null;
   mat: THREE.ShaderMaterial | null;
-  /** Imagery tile key the node holds a reference to. */
-  satKey: string | null;
+  /** The imagery tile the node holds a reference to. */
+  sat: SharedTexture | null;
   state: 'idle' | 'loading' | 'ready' | 'failed';
   /** Failed loads so far; sets the wait before the next. */
   tries: number;
@@ -240,6 +249,7 @@ export class QuadtreeTerrain {
   readonly sun = { value: new THREE.Vector4() };
   /** Counts height tiles as the ground takes them. */
   heightEpoch = 0;
+  private readonly openedAt = performance.now();
   private readonly maxConcurrentLoads = 24;
   private useTopo: boolean;
   private disposed = false;
@@ -433,7 +443,7 @@ export class QuadtreeTerrain {
       satTex: null,
       topoTex: null,
       mat: null,
-      satKey: null,
+      sat: null,
       state: 'idle',
       tries: 0,
       disposed: false,
@@ -475,7 +485,7 @@ export class QuadtreeTerrain {
     if (!shared) {
       const tex = loadBitmap(key, this.abortCtrl.signal).then(bmp => {
         if (!bmp) {
-          this.satTextures.delete(key);
+          this.forgetSat(made);
           return null;
         }
         const t = new THREE.Texture(bmp);
@@ -489,21 +499,25 @@ export class QuadtreeTerrain {
         t.needsUpdate = true;
         return t;
       });
-      shared = { tex, refs: 0 };
-      this.satTextures.set(key, shared);
+      const made: SharedTexture = { key, tex, refs: 0 };
+      shared = made;
+      this.satTextures.set(key, made);
     }
     shared.refs++;
-    node.satKey = key;
+    node.sat = shared;
     return shared.tex;
   }
 
+  /** Lets the next node ask for the tile again. A newer load of the same tile stays. */
+  private forgetSat(shared: SharedTexture): void {
+    if (this.satTextures.get(shared.key) === shared) this.satTextures.delete(shared.key);
+  }
+
   private releaseSat(node: QuadNode): void {
-    const key = node.satKey;
-    if (!key) return;
-    node.satKey = null;
-    const shared = this.satTextures.get(key);
+    const shared = node.sat;
+    node.sat = null;
     if (!shared || --shared.refs > 0) return;
-    this.satTextures.delete(key);
+    this.forgetSat(shared);
     void shared.tex.then(t => {
       (t?.image as { close?: () => void } | undefined)?.close?.();
       t?.dispose();
@@ -572,7 +586,7 @@ export class QuadtreeTerrain {
 
   /** Asks again for the imagery of a node that shows without it. */
   private retrySat(node: QuadNode): void {
-    if (this.disposed || node.disposed || node.satTex || node.satKey || !this.imagery || absent.has(this.satUrl(node))) return;
+    if (this.disposed || node.disposed || node.satTex || node.sat || !this.imagery || absent.has(this.satUrl(node))) return;
     void this.acquireSat(node).then(tex => {
       if (this.disposed || node.disposed) return;
       if (!tex) {
@@ -616,12 +630,13 @@ export class QuadtreeTerrain {
     this.inFlight++;
     if (node.z <= COVER_Z) this.coverInFlight++;
 
-    const fail = () => {
+    /** `missing` are the tiles this load could not do without. */
+    const fail = (missing: readonly string[]) => {
       node.state = 'failed';
       this.releaseSat(node);
       this.needsQuadWalk = true;
       this.onChange(false);
-      if (absent.has(this.demUrlOf(node)) || (this.imagery && absent.has(this.satUrl(node)))) return;
+      if (missing.some(url => absent.has(url))) return;
       this.later(node, () => {
         if (this.disposed || node.disposed) return;
         node.state = 'idle';
@@ -643,8 +658,11 @@ export class QuadtreeTerrain {
           return;
         }
         // Imagery above stays in place of ground without it.
-        if ((!dem && !this.fallbackElevation()) || (!satTex && imagery && hasImageryAbove(node))) {
-          fail();
+        const missing: string[] = [];
+        if (!dem && !this.fallbackElevation()) missing.push(this.demUrlOf(node));
+        if (!satTex && imagery && hasImageryAbove(node)) missing.push(this.satUrl(node));
+        if (missing.length > 0) {
+          fail(missing);
           return;
         }
         if (!satTex) this.releaseSat(node);
@@ -653,195 +671,195 @@ export class QuadtreeTerrain {
         else if (!satTex) this.retrySat(node);
         if (!dem) this.later(node, () => this.retryHeights(node));
       })
-      .catch(fail);
+      .catch(() => fail([]));
   }
 
   /** Draws a node from its heights, or the host's where `dem` is null, in place of what it drew before. */
   private build(node: QuadNode, dem: DecodedDemTile | null, satTex: THREE.Texture | null): void {
-        const { u0: subU0, v0: subV0, span: subSpan } = within(node.z, node.x, node.y, demZOf(node.z));
-        if (dem && node.z === this.minZ) this.rootHeights.set(this.demUrlOf(node), dem);
-        if (dem && node.z <= COVER_Z) this.heightEpoch++;
+    const { u0: subU0, v0: subV0, span: subSpan } = within(node.z, node.x, node.y, demZOf(node.z));
+    if (dem && node.z === this.minZ) this.rootHeights.set(this.demUrlOf(node), dem);
+    if (dem && node.z <= COVER_Z) this.heightEpoch++;
 
-        const segs = node.z >= 14 ? 20 : 24;
-        const n = segs + 1;
-        const innerVerts = n * n;
-        const skirtVerts = n * 4;
-        const positions = new Float32Array((innerVerts + skirtVerts) * 3);
-        const normals = new Float32Array((innerVerts + skirtVerts) * 3);
-        const uvs = new Float32Array((innerVerts + skirtVerts) * 2);
+    const segs = node.z >= 14 ? 20 : 24;
+    const n = segs + 1;
+    const innerVerts = n * n;
+    const skirtVerts = n * 4;
+    const positions = new Float32Array((innerVerts + skirtVerts) * 3);
+    const normals = new Float32Array((innerVerts + skirtVerts) * 3);
+    const uvs = new Float32Array((innerVerts + skirtVerts) * 2);
 
-        const elevAt = (u: number, v: number, lat: number, lon: number): number => {
-          if (dem && u >= 0 && u <= 1 && v >= 0 && v <= 1) {
-            return this.sampleFromDemTile(dem, subU0 + u * subSpan, subV0 + v * subSpan);
-          }
-          // Fall back to parent/neighbor DEM tile in cache so tile borders have seamless normals & zero cliff seams!
-          return this.sampleElevationM(lat, lon);
-        };
+    const elevAt = (u: number, v: number, lat: number, lon: number): number => {
+      if (dem && u >= 0 && u <= 1 && v >= 0 && v <= 1) {
+        return this.sampleFromDemTile(dem, subU0 + u * subSpan, subV0 + v * subSpan);
+      }
+      // Fall back to parent/neighbor DEM tile in cache so tile borders have seamless normals & zero cliff seams!
+      return this.sampleElevationM(lat, lon);
+    };
 
-        const stepU = 1 / segs;
-        const stepV = 1 / segs;
-        const halfSpanX = Math.max(4, node.sizeM / segs);
-        const halfSpanZ = Math.max(4, node.sizeM / segs);
+    const stepU = 1 / segs;
+    const stepV = 1 / segs;
+    const halfSpanX = Math.max(4, node.sizeM / segs);
+    const halfSpanZ = Math.max(4, node.sizeM / segs);
 
-        for (let j = 0; j < n; j++) {
-          const v = j / segs;
-          const lat = tileYToLat(node.y + v, node.z);
-          const latN = tileYToLat(node.y + v - stepV, node.z);
-          const latS = tileYToLat(node.y + v + stepV, node.z);
-          const zSouth = (this.originLat - lat) * EQUATOR_M_PER_DEGREE;
-          for (let i = 0; i < n; i++) {
-            const u = i / segs;
-            const lon = tileXToLon(node.x + u, node.z);
-            const lonW = tileXToLon(node.x + u - stepU, node.z);
-            const lonE = tileXToLon(node.x + u + stepU, node.z);
-            const xEast = (lon - this.originLon) * this.mPerDegLon;
-            const elevM = elevAt(u, v, lat, lon);
-            const idx = j * n + i;
-            positions[idx * 3] = xEast;
-            positions[idx * 3 + 1] = elevM * this.exaggeration;
-            positions[idx * 3 + 2] = zSouth;
-            uvs[idx * 2] = u;
-            uvs[idx * 2 + 1] = v;
+    for (let j = 0; j < n; j++) {
+      const v = j / segs;
+      const lat = tileYToLat(node.y + v, node.z);
+      const latN = tileYToLat(node.y + v - stepV, node.z);
+      const latS = tileYToLat(node.y + v + stepV, node.z);
+      const zSouth = (this.originLat - lat) * EQUATOR_M_PER_DEGREE;
+      for (let i = 0; i < n; i++) {
+        const u = i / segs;
+        const lon = tileXToLon(node.x + u, node.z);
+        const lonW = tileXToLon(node.x + u - stepU, node.z);
+        const lonE = tileXToLon(node.x + u + stepU, node.z);
+        const xEast = (lon - this.originLon) * this.mPerDegLon;
+        const elevM = elevAt(u, v, lat, lon);
+        const idx = j * n + i;
+        positions[idx * 3] = xEast;
+        positions[idx * 3 + 1] = elevM * this.exaggeration;
+        positions[idx * 3 + 2] = zSouth;
+        uvs[idx * 2] = u;
+        uvs[idx * 2 + 1] = v;
 
-            // Compute exact un-exaggerated true physical DEM normal (no TERRAIN_EXAG slope bias, seamless across tile edges!)
-            const hW = elevAt(u - stepU, v, lat, lonW);
-            const hE = elevAt(u + stepU, v, lat, lonE);
-            const hN = elevAt(u, v - stepV, latN, lon);
-            const hS = elevAt(u, v + stepV, latS, lon);
-            const dzdx = (hE - hW) / (2 * halfSpanX);
-            const dzdz = (hS - hN) / (2 * halfSpanZ);
-            const nx = -dzdx;
-            const ny = 1;
-            const nz = -dzdz;
-            const nl = Math.hypot(nx, ny, nz) || 1;
-            normals[idx * 3] = nx / nl;
-            normals[idx * 3 + 1] = ny / nl;
-            normals[idx * 3 + 2] = nz / nl;
-          }
+        // Compute exact un-exaggerated true physical DEM normal (no TERRAIN_EXAG slope bias, seamless across tile edges!)
+        const hW = elevAt(u - stepU, v, lat, lonW);
+        const hE = elevAt(u + stepU, v, lat, lonE);
+        const hN = elevAt(u, v - stepV, latN, lon);
+        const hS = elevAt(u, v + stepV, latS, lon);
+        const dzdx = (hE - hW) / (2 * halfSpanX);
+        const dzdz = (hS - hN) / (2 * halfSpanZ);
+        const nx = -dzdx;
+        const ny = 1;
+        const nz = -dzdz;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        normals[idx * 3] = nx / nl;
+        normals[idx * 3 + 1] = ny / nl;
+        normals[idx * 3 + 2] = nz / nl;
+      }
+    }
+
+    // Lazy topo synthesis: skip 16k-pixel CPU generation completely while in Satellite mode!
+    const topoTex = this.useTopo || !satTex ? this.buildTopoTextureFor(node, dem) : null;
+
+    const indices: number[] = [];
+    for (let j = 0; j < segs; j++) {
+      for (let i = 0; i < segs; i++) {
+        const a = j * n + i;
+        const b = a + 1;
+        const c = a + n;
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+
+    // Watertight outward-facing skirts along all 4 tile borders
+    const skirtDrop = Math.max(140, node.sizeM * 0.045);
+    let sv = innerVerts;
+    const addSkirt = (edgeIndices: number[], reverse: boolean) => {
+      const startSv = sv;
+      for (const src of edgeIndices) {
+        positions[sv * 3] = positions[src * 3]!;
+        positions[sv * 3 + 1] = positions[src * 3 + 1]! - skirtDrop;
+        positions[sv * 3 + 2] = positions[src * 3 + 2]!;
+        normals[sv * 3] = normals[src * 3]!;
+        normals[sv * 3 + 1] = normals[src * 3 + 1]!;
+        normals[sv * 3 + 2] = normals[src * 3 + 2]!;
+        uvs[sv * 2] = uvs[src * 2]!;
+        uvs[sv * 2 + 1] = uvs[src * 2 + 1]!;
+        sv++;
+      }
+      for (let k = 0; k < edgeIndices.length - 1; k++) {
+        const t0 = edgeIndices[k]!;
+        const t1 = edgeIndices[k + 1]!;
+        const b0 = startSv + k;
+        const b1 = startSv + k + 1;
+        if (reverse) indices.push(t0, t1, b0, t1, b1, b0);
+        else indices.push(t0, b0, t1, t1, b0, b1);
+      }
+    };
+    addSkirt(Array.from({ length: n }, (_, i) => i), true);
+    addSkirt(Array.from({ length: n }, (_, i) => segs * n + i), false);
+    addSkirt(Array.from({ length: n }, (_, j) => j * n), false);
+    addSkirt(Array.from({ length: n }, (_, j) => j * n + segs), true);
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+
+    // Unlit albedo shader outputting linear RGB into Takram AerialPerspectiveEffect + live GPU-draped reach overlay!
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: null },
+        uIsTopo: { value: 0 },
+        uSub: { value: new THREE.Vector3(0, 0, 1) },
+        uOverlay: this.sharedOverlayUniforms.uOverlay,
+        uOverlayBounds: this.sharedOverlayUniforms.uOverlayBounds,
+        uHasOverlay: this.sharedOverlayUniforms.uHasOverlay,
+        uOrigin: this.sharedOverlayUniforms.uOrigin,
+        uSun: this.sun
+      },
+      vertexShader: /* glsl */ `
+        uniform vec3 uSub;
+        varying vec2 vUv;
+        varying vec3 vWorldPos;
+        varying vec3 vNormalW;
+        void main() {
+          vNormalW = normal;
+          vUv = uSub.xy + uv * uSub.z;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
         }
-
-        // Lazy topo synthesis: skip 16k-pixel CPU generation completely while in Satellite mode!
-        const topoTex = this.useTopo || !satTex ? this.buildTopoTextureFor(node, dem) : null;
-
-        const indices: number[] = [];
-        for (let j = 0; j < segs; j++) {
-          for (let i = 0; i < segs; i++) {
-            const a = j * n + i;
-            const b = a + 1;
-            const c = a + n;
-            const d = c + 1;
-            indices.push(a, c, b, b, c, d);
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uMap;
+        uniform float uIsTopo;
+        uniform sampler2D uOverlay;
+        uniform vec4 uOverlayBounds;
+        uniform float uHasOverlay;
+        uniform vec3 uOrigin;
+        uniform vec4 uSun;
+        varying vec3 vNormalW;
+        varying vec2 vUv;
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 base = texture2D(uMap, vUv);
+          // Gently lift pre-baked dark satellite ravine shadows so real Takram sky-only slopes never crush to pitch black
+          if (uIsTopo < 0.5) {
+            base.rgb = max(base.rgb, base.rgb * 0.72 + vec3(0.028, 0.032, 0.038));
           }
+          if (uHasOverlay > 0.5) {
+            float lon = uOrigin.x + vWorldPos.x / uOrigin.z;
+            float lat = uOrigin.y - vWorldPos.z / 111320.0;
+            float ou = (lon - uOverlayBounds.x) / max(1e-6, uOverlayBounds.z - uOverlayBounds.x);
+            float ov = (uOverlayBounds.w - lat) / max(1e-6, uOverlayBounds.w - uOverlayBounds.y);
+            if (ou >= 0.0 && ou <= 1.0 && ov >= 0.0 && ov <= 1.0) {
+              vec4 ovCol = texture2D(uOverlay, vec2(ou, ov));
+              base.rgb = mix(base.rgb, ovCol.rgb, ovCol.a);
+            }
+          }
+          // Drawn straight to the page, without the atmosphere, the sun shades the ground here.
+          if (uSun.w > 0.5) base.rgb *= 0.6 + 0.7 * max(0.0, dot(normalize(vNormalW), uSun.xyz));
+          gl_FragColor = vec4(base.rgb, 1.0);
+          #include <colorspace_fragment>
         }
+      `
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.visible = node.mesh?.visible ?? false;
+    this.dropMesh(node);
+    this.group.add(mesh);
 
-        // Watertight outward-facing skirts along all 4 tile borders
-        const skirtDrop = Math.max(140, node.sizeM * 0.045);
-        let sv = innerVerts;
-        const addSkirt = (edgeIndices: number[], reverse: boolean) => {
-          const startSv = sv;
-          for (const src of edgeIndices) {
-            positions[sv * 3] = positions[src * 3]!;
-            positions[sv * 3 + 1] = positions[src * 3 + 1]! - skirtDrop;
-            positions[sv * 3 + 2] = positions[src * 3 + 2]!;
-            normals[sv * 3] = normals[src * 3]!;
-            normals[sv * 3 + 1] = normals[src * 3 + 1]!;
-            normals[sv * 3 + 2] = normals[src * 3 + 2]!;
-            uvs[sv * 2] = uvs[src * 2]!;
-            uvs[sv * 2 + 1] = uvs[src * 2 + 1]!;
-            sv++;
-          }
-          for (let k = 0; k < edgeIndices.length - 1; k++) {
-            const t0 = edgeIndices[k]!;
-            const t1 = edgeIndices[k + 1]!;
-            const b0 = startSv + k;
-            const b1 = startSv + k + 1;
-            if (reverse) indices.push(t0, t1, b0, t1, b1, b0);
-            else indices.push(t0, b0, t1, t1, b0, b1);
-          }
-        };
-        addSkirt(Array.from({ length: n }, (_, i) => i), true);
-        addSkirt(Array.from({ length: n }, (_, i) => segs * n + i), false);
-        addSkirt(Array.from({ length: n }, (_, j) => j * n), false);
-        addSkirt(Array.from({ length: n }, (_, j) => j * n + segs), true);
-
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-        geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-        geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-        geo.setIndex(indices);
-
-        // Unlit albedo shader outputting linear RGB into Takram AerialPerspectiveEffect + live GPU-draped reach overlay!
-        const mat = new THREE.ShaderMaterial({
-          uniforms: {
-            uMap: { value: null },
-            uIsTopo: { value: 0 },
-            uSub: { value: new THREE.Vector3(0, 0, 1) },
-            uOverlay: this.sharedOverlayUniforms.uOverlay,
-            uOverlayBounds: this.sharedOverlayUniforms.uOverlayBounds,
-            uHasOverlay: this.sharedOverlayUniforms.uHasOverlay,
-            uOrigin: this.sharedOverlayUniforms.uOrigin,
-            uSun: this.sun
-          },
-          vertexShader: /* glsl */ `
-            uniform vec3 uSub;
-            varying vec2 vUv;
-            varying vec3 vWorldPos;
-            varying vec3 vNormalW;
-            void main() {
-              vNormalW = normal;
-              vUv = uSub.xy + uv * uSub.z;
-              vec4 wp = modelMatrix * vec4(position, 1.0);
-              vWorldPos = wp.xyz;
-              gl_Position = projectionMatrix * viewMatrix * wp;
-            }
-          `,
-          fragmentShader: /* glsl */ `
-            uniform sampler2D uMap;
-            uniform float uIsTopo;
-            uniform sampler2D uOverlay;
-            uniform vec4 uOverlayBounds;
-            uniform float uHasOverlay;
-            uniform vec3 uOrigin;
-            uniform vec4 uSun;
-            varying vec3 vNormalW;
-            varying vec2 vUv;
-            varying vec3 vWorldPos;
-            void main() {
-              vec4 base = texture2D(uMap, vUv);
-              // Gently lift pre-baked dark satellite ravine shadows so real Takram sky-only slopes never crush to pitch black
-              if (uIsTopo < 0.5) {
-                base.rgb = max(base.rgb, base.rgb * 0.72 + vec3(0.028, 0.032, 0.038));
-              }
-              if (uHasOverlay > 0.5) {
-                float lon = uOrigin.x + vWorldPos.x / uOrigin.z;
-                float lat = uOrigin.y - vWorldPos.z / 111320.0;
-                float ou = (lon - uOverlayBounds.x) / max(1e-6, uOverlayBounds.z - uOverlayBounds.x);
-                float ov = (uOverlayBounds.w - lat) / max(1e-6, uOverlayBounds.w - uOverlayBounds.y);
-                if (ou >= 0.0 && ou <= 1.0 && ov >= 0.0 && ov <= 1.0) {
-                  vec4 ovCol = texture2D(uOverlay, vec2(ou, ov));
-                  base.rgb = mix(base.rgb, ovCol.rgb, ovCol.a);
-                }
-              }
-              // Drawn straight to the page, without the atmosphere, the sun shades the ground here.
-              if (uSun.w > 0.5) base.rgb *= 0.6 + 0.7 * max(0.0, dot(normalize(vNormalW), uSun.xyz));
-              gl_FragColor = vec4(base.rgb, 1.0);
-              #include <colorspace_fragment>
-            }
-          `
-        });
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.visible = node.mesh?.visible ?? false;
-        this.dropMesh(node);
-        this.group.add(mesh);
-
-        node.mesh = mesh;
-        node.satTex = satTex;
-        node.topoTex = topoTex;
-        node.mat = mat;
-        this.applyMap(node);
-        node.state = 'ready';
-        this.needsQuadWalk = true;
-        this.onChange(true);
+    node.mesh = mesh;
+    node.satTex = satTex;
+    node.topoTex = topoTex;
+    node.mat = mat;
+    this.applyMap(node);
+    node.state = 'ready';
+    this.needsQuadWalk = true;
+    this.onChange(true);
   }
 
   /** Ground has filled the view once. Sharper tiles may still be on their way. */
@@ -948,9 +966,10 @@ export class QuadtreeTerrain {
     };
 
     for (const root of this.roots) visit(root);
-    if (isCovering && this.coverInFlight === 0) {
+    if (isCovering && (this.coverInFlight === 0 || performance.now() - this.openedAt >= COVER_WAIT_MS)) {
       this.hasCovered = true;
       this.needsQuadWalk = true;
+      this.onChange(true);
     }
 
     if (this.frameIdx % 45 === 0) {

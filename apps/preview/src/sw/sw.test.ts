@@ -303,6 +303,18 @@ describe('files of the 3D view', () => {
     expect([shell.has(VIEW), shell.has('/assets/3d-old.js')]).toEqual([true, false]);
   });
 
+  it('stores only the front app\'s ahead with a pack', async () => {
+    const worker = await bootWorker(viewNet(), { onOpen: ['3d-new.js', '3d-other.js'], onOpenAhead: ['3d-new.js'] });
+    const { openPackStore } = await import('@av/packs/store');
+    const db = await openPackStore();
+    await db.put('packs', { id: 'a' } as never);
+    db.close();
+    await Promise.all(worker.dispatchInstall());
+    const shell = worker.cacheStore.get('av-shell-v1')!;
+    expect(shell.has(VIEW)).toBe(true);
+    expect(shell.has('/assets/3d-other.js')).toBe(false);
+  });
+
   it('stays out of the install of a device without a pack', async () => {
     const worker = await bootWorker(viewNet(), { onOpen: ['3d-new.js'] });
     await Promise.all(worker.dispatchInstall());

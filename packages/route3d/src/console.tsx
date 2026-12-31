@@ -1,6 +1,7 @@
 /** One 3D flight console for v1 and v2: readout or hour strip, play, camera, and popovers. Styled by `console.css`. */
 import type { ComponentChildren } from 'preact';
 import {
+  HOUR_METRES,
   ROUTE3D_QUALITIES,
   varioToneOf,
   type Route3DAnchor,
@@ -174,7 +175,7 @@ function Strip({ t, text, wide, playing }: { readonly t: Route3DTelemetry; reado
 }
 
 function Hours({ hours, metres }: { readonly hours: readonly Route3DAnchor[]; readonly metres: number }) {
-  const near = hours.reduce((best, h) => (Math.abs(h.metres - metres) < Math.abs(best.metres - metres) ? h : best), hours[0]!);
+  const near = hours.find(h => Math.abs(h.metres - metres) < HOUR_METRES / 2);
   return (
     <nav class="r3d-strip r3d-hours" aria-label="Hours">
       {hours.map(a => (

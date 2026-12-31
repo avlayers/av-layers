@@ -65,7 +65,8 @@ it('asks a missing tile once, a failed one after longer waits, and all of them w
   const nav = { onLine: true };
   vi.stubGlobal('navigator', nav);
   let status = 404;
-  const fetched = vi.fn(async () => new Response(null, { status }));
+  let headers = {};
+  const fetched = vi.fn(async () => new Response(null, { status, headers }));
   vi.stubGlobal('fetch', fetched);
   const open = (heightTiles: string) => {
     const onChange = vi.fn();
@@ -92,6 +93,14 @@ it('asks a missing tile once, a failed one after longer waits, and all of them w
   expect([await callsIn(600_000), missing.onChange.mock.calls.length]).toEqual([0, 0]);
   missing.terrain.dispose();
 
+  // The service worker's 404 speaks for this device, so the server is asked again.
+  headers = { 'x-av-miss': '1' };
+  const unheld = open('https://unheld.test/{z}/{x}/{y}');
+  await callsIn(1000);
+  expect(await callsIn(30_000)).toBeGreaterThan(0);
+  unheld.terrain.dispose();
+  headers = {};
+
   status = 503;
   const failing = open('https://failing.test/{z}/{x}/{y}');
   await callsIn(1000);
@@ -106,5 +115,25 @@ it('asks a missing tile once, a failed one after longer waits, and all of them w
   window.dispatchEvent(new Event('online'));
   expect(fetched).toHaveBeenCalled();
   failing.terrain.dispose();
+  vi.useRealTimers();
+});
+
+it('stops waiting for a height tile that never arrives', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('navigator', { onLine: true });
+  vi.stubGlobal('fetch', () => new Promise(() => {}));
+  const terrain = new QuadtreeTerrain({
+    originLat: 47, originLon: 11, routeSpanM: 32_000, online: false, useTopo: true, heightTiles: 'https://stalled.test/{z}/{x}/{y}', splitPx: 360, fallbackElevation: () => null
+  });
+  const camera = new THREE.PerspectiveCamera(75, 1, 10, 300_000);
+  camera.position.set(0, 3000, 0);
+  camera.updateMatrixWorld();
+  const isCoveredAfter = async (ms: number) => {
+    await vi.advanceTimersByTimeAsync(ms);
+    terrain.update(camera, new THREE.Vector3(5000, 1000, 5000), 600);
+    return terrain.isCovered;
+  };
+  expect([await isCoveredAfter(0), await isCoveredAfter(1000), await isCoveredAfter(10_000)]).toEqual([false, false, true]);
+  terrain.dispose();
   vi.useRealTimers();
 });

@@ -22,11 +22,13 @@ import { isDark } from '@av/pilot';
 import {
   DEFAULT_ROUTE3D_THEME,
   emptySample,
+  HOUR_METRES,
   type Route3DAirspaceZone,
   type Route3DAnchor,
   type Route3DBasemap,
   type Route3DData,
   type Route3DFormat,
+  type Route3DGroundOverlay,
   type Route3DImagery,
   type Route3DLandmark,
   type Route3DSample,
@@ -201,11 +203,27 @@ function sampleFromPointFrame(
   };
 }
 
+let reachPaints = 0;
+const reachOverlays = new WeakMap<ImageData, Route3DGroundOverlay>();
+/** The glide reach of the 2D map, draped over the terrain. */
+function reachOverlay({ image, corners }: NonNullable<SnowglobeGlideState['reach']>): Route3DGroundOverlay {
+  let overlay = reachOverlays.get(image);
+  if (!overlay) {
+    const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+    canvas.getContext('2d')?.putImageData(image, 0, 0);
+    const [[west, north], , [east, south]] = corners;
+    overlay = { key: `reach:${++reachPaints}`, bounds: [west, south, east, north], canvas };
+    reachOverlays.set(image, overlay);
+  }
+  return overlay;
+}
+
 export function buildV1Point3DData(opts: {
   readonly at: GeoPoint;
   readonly name: string;
   readonly elevationM: number | null;
   readonly series: PointSeries | null;
+  readonly isLoading?: boolean;
   readonly build: PinnedBuild | null;
   readonly selectedFrameId: string | null;
   readonly validMs: number | null;
@@ -222,7 +240,7 @@ export function buildV1Point3DData(opts: {
   readonly airspace: readonly Route3DAirspaceZone[];
 }): BuiltV1PointData {
   const { at, name, series, build, selectedFrameId, timeZone, units, glide } = opts;
-  const groundM = opts.elevationM ?? glide?.groundM ?? 650;
+  const groundM = glide?.groundM ?? opts.elevationM ?? 650;
 
   const allFrames = series?.frames ?? [];
   const anchorMs = opts.validMs ?? (allFrames[0] ? Date.parse(allFrames[0].validTime) : Date.now());
@@ -233,7 +251,7 @@ export function buildV1Point3DData(opts: {
   const hours: PointHourEntry[] = [];
 
   windowFrames.forEach((frame, idx) => {
-    const m = idx * 100;
+    const m = idx * HOUR_METRES;
     const sample = sampleFromPointFrame(at, frame, build, groundM, m);
     samples.push(sample);
     hours.push({
@@ -248,7 +266,7 @@ export function buildV1Point3DData(opts: {
     samples.push(emptySample(at.lat, at.lon, groundM, anchorMs));
   }
 
-  const totalMetres = Math.max(100, (samples.length - 1) * 100);
+  const totalMetres = Math.max(1, samples.length - 1) * HOUR_METRES;
   const matchedHour = selectedFrameId ? hours.find(h => h.frameId === selectedFrameId) : null;
   const selectedMetres = matchedHour?.metres ?? 0;
 
@@ -265,8 +283,7 @@ export function buildV1Point3DData(opts: {
 
   const stride = Math.max(1, Math.ceil(hours.length / 6));
   hours.forEach((h, idx) => {
-    // A selected hour after dark is the last, and shows between the strides.
-    if (idx % stride !== 0 && !(h === matchedHour && idx === hours.length - 1)) return;
+    if (idx % stride !== 0) return;
     anchors.push({
       id: `hr-${h.frameId}`,
       kind: 'turnpoint',
@@ -305,10 +322,11 @@ export function buildV1Point3DData(opts: {
     ],
     samples,
     ...(glidePath ? { glidePath } : {}),
+    groundOverlay: glide?.reach ? reachOverlay(glide.reach) : null,
     airspace: opts.airspace,
     landmarks: opts.landmarks,
     anchors,
-    lacks: !opts.isOnline ? 'Offline' : windowFrames.length === 0 ? 'No forecast' : (samples[selectedMetres / 100] ?? samples[0]!).cloudLow === null ? NO_CLOUD : null,
+    lacks: !opts.isOnline ? 'Offline' : windowFrames.length === 0 ? (opts.isLoading ? null : 'No forecast') : (samples[selectedMetres / HOUR_METRES] ?? samples[0]!).cloudLow === null ? NO_CLOUD : null,
     theme: v1Theme(opts.isOnline, opts.basemap, opts.imagery),
     layers: {
       clouds: true,

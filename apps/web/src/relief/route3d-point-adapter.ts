@@ -23,6 +23,7 @@ import type {
   Route3DLandmark,
   Route3DSample
 } from '@av/route3d/contract';
+import { HOUR_METRES } from '@av/route3d/contract';
 import { assess, dayHours, dayOf, feed, format, hourAt, knownZones, msOf, S, wholeHour } from '@av/state';
 import { glideNow, lowPlace } from '../glide/model.ts';
 import { reachPaint } from '../glide/reach/index.ts';
@@ -236,7 +237,7 @@ function buildDaySeries(
 ) {
   const day = dayOf(S.t);
   const allHours = dayHours();
-  const totalMetres = Math.max(1000, (allHours.length - 1) * 1000);
+  const totalMetres = Math.max(1, allHours.length - 1) * HOUR_METRES;
   const samples: Route3DSample[] = [];
   const hours: { readonly t: number; readonly metres: number }[] = [];
   let selectedMetres = 0;
@@ -245,7 +246,7 @@ function buildDaySeries(
 
   for (let i = 0; i < allHours.length; i++) {
     const t = day * 24 + allHours[i]!;
-    const metres = i * 1000;
+    const metres = i * HOUR_METRES;
     const hr = hourAt(place, t);
     const verdict: Verdict = spot ? assess(spot, t).call.verdict : 'unknown';
     samples.push(sampleForHour({ lat: place.lat, lon: place.lon, groundM, t, metres, hr, verdict }));
