@@ -5,7 +5,7 @@ import {
   PASCALS_PER_HECTOPASCAL as PA_PER_HPA,
   ZERO_CELSIUS_K as KELVIN
 } from '@av/thermodynamics/constants';
-import { pointMapLift, type FrameSample, type PinnedBuild, type PointFrame } from '@av/client';
+import { nativeCloud, pointMapLift, type FrameSample, type PinnedBuild, type PointFrame } from '@av/client';
 import { cloudBandTops, lowCloudBandTop, type LayerId } from '@av/contracts/layers';
 import { cappedPeakNetClimbMps } from '@av/contracts/units';
 import { air, mixedUpTo, type Hour, type Level } from '@av/air';
@@ -108,6 +108,13 @@ function condensation({ derived }: PointFrame, read: ReadLayer): number | null {
 /** The base of cumulus, m. A cloud on the ground is fog, so it is not below the ground. */
 export const baseOver = (lcl: number, ground: number): number => Math.max(lcl, ground);
 const NO_CLOUDS = { overdeveloped: false, cloudCapped: false, cuPotentialM: null };
+/** A frame without a profile: the flags of its thermals tell the kind of cumulus, but not how low the base of spreading ones is. */
+export function withFlags<T extends FrameSample>(frame: T): T & Pick<PointFrame, 'derived'> {
+  const { regime, capped } = nativeCloud(frame);
+  const heights = { cuPotentialM: null, effectiveCloudLimitM: null, mixedLayerLclM: null };
+  return { ...frame, derived: { ...heights, overdeveloped: regime === 'OD', cloudCapped: capped } } as T &
+    Pick<PointFrame, 'derived'>;
+}
 /** Whether the wind tears the thermals, from the ratio of their updraft to the shear, if the API has it. */
 function shearIn({ derived }: PointFrame, climb: number | null, rain: number | null): Pick<Hour['lift'], 'torn'> {
   const ratio = derived?.buoyancyShearRatio ?? null;

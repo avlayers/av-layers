@@ -1,13 +1,7 @@
 /** Surface weather of every grid cell along a route, from the route packs of the API: 16 × 16 cells of the finest grid for one day. */
 import type { ApiClient, PinnedBuild, PointFrame } from '@av/client';
 import { gridSpacingM, type Grid } from '@av/contracts/geometry';
-import {
-  sampleStatusName,
-  STATUS_MASK,
-  SUPPORT_CLOUD_CAPPED,
-  SUPPORT_MASK,
-  SUPPORT_OVERDEVELOPED
-} from '@av/contracts/layers';
+import { sampleStatusName, STATUS_MASK, SUPPORT_MASK } from '@av/contracts/layers';
 import {
   ROUTE_NATIVE_LAYERS,
   ROUTE_PACK_NULL,
@@ -17,7 +11,7 @@ import {
 } from '@av/contracts/route-pack';
 import { distance, latLon, type LatLon, type Pos } from '@av/pilot';
 import { lackOf, valueOf, worstLack, type Reading } from '../../reading.ts';
-import type { Frames } from '../air.ts';
+import { withFlags, type Frames } from '../air.ts';
 import { cellAt, nativeGrid, type Cell } from '../cells.ts';
 import { momentIn } from '../frames.ts';
 import { createPairCache } from '../paircache.ts';
@@ -87,18 +81,7 @@ function frameIn(pack: RoutePack, { isNative }: Layout, at: { cell: Cell; native
   const categories =
     donor < 0 ? {} : layersOf(pack.native!, { cells: pack.native!.cells.length, cell: donor, frames, frame });
   const layers = isNative ? own : { ...withoutCategories(own), ...categories };
-  const support = (layers['thermal-velocity']?.support ?? 0) | (layers['thermal-top-msl']?.support ?? 0);
-  return {
-    id: pack.frames[frame]!,
-    layers,
-    derived: {
-      overdeveloped: (support & SUPPORT_OVERDEVELOPED) !== 0,
-      cloudCapped: (support & SUPPORT_CLOUD_CAPPED) !== 0,
-      cuPotentialM: null,
-      effectiveCloudLimitM: null,
-      mixedLayerLclM: null
-    }
-  } as unknown as PointFrame;
+  return withFlags({ id: pack.frames[frame]!, layers } as unknown as PointFrame);
 }
 
 type Answers = ReadonlyMap<string, Reading<RoutePack>>;

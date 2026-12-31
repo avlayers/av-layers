@@ -1,7 +1,7 @@
 /**
  * Forecasts of launches from the launch files. One answer has the values at all launches of a zoom 8 tile, with all hours of a run, but of the air
- * above them only the wind at one height. That is enough for a mark, and for a row of a list on a day without low cloud, but not for the page of a
- * launch.
+ * above them only the wind at one height. That is enough for a mark, and for a row of a list on a day without cloud that can be low, but not for
+ * the page of a launch.
  */
 import { launchTileIndex, launchTileRow, type LaunchHour, type PointFrame } from '@av/client';
 import { LAUNCH_FILE_WIND_AGL_M, launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
@@ -12,7 +12,7 @@ import { MINUTE_MS, vector } from '@av/air/math';
 import type { Clock } from '../clock.ts';
 import type { Choice, Week } from '../feed.ts';
 import { ready, valueOf, type Reading } from '../reading.ts';
-import { shareOf, valueIn } from './air.ts';
+import { shareOf, valueIn, withFlags } from './air.ts';
 import type { DayFrames, DayOf } from './days.ts';
 import type { PlacesAt } from './placehours.ts';
 import type { RequestCache } from './requests.ts';
@@ -28,8 +28,9 @@ const MOST_TILES = 6;
 /** Least number of launches of a list in a tile. For fewer their whole forecasts are smaller than the file. */
 const LEAST_LAUNCHES = 4;
 
-/** A frame with the model ground and, where available, the launch file's single wind aloft at its published height. */
-function withAir({ frame, aloft }: LaunchHour, ground: number): PointFrame {
+/** A frame with its cloud flags, the model ground and, where available, the launch file's single wind aloft at its published height. */
+function withAir({ frame: served, aloft }: LaunchHour, ground: number): PointFrame {
+  const frame = withFlags(served);
   if (!Number.isFinite(ground)) return frame;
   const levels = [];
   if (aloft && Number.isFinite(aloft.mps) && Number.isFinite(aloft.fromDeg)) {
@@ -48,10 +49,11 @@ function withAir({ frame, aloft }: LaunchHour, ground: number): PointFrame {
   return { ...frame, profile } as PointFrame;
 }
 
-/** A closed layer of low cloud. Its height decides the verdict of a launch, and the file does not have it. */
+/** Spreading cumulus or a closed layer of low cloud. Its height decides the verdict of a launch, and the file does not have it. */
 function hasLowCloud(frame: PointFrame | undefined): boolean {
-  const cover = frame ? valueIn(frame, 'cloud-cover-low') : null;
-  return cover !== null && isCeiling(shareOf(cover));
+  if (!frame) return false;
+  const cover = valueIn(frame, 'cloud-cover-low');
+  return frame.derived?.overdeveloped === true || (cover !== null && isCeiling(shareOf(cover)));
 }
 
 const NO_FRAMES: DayFrames = new Map();
@@ -107,6 +109,8 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
       if (answer.state === 'loading') return answer;
       const tile = valueOf(answer);
       const i = tile && launchTileIndex(tile, place, 'last');
+      /* Keep point days while checking again, but wait for the file before starting new ones. */
+      const refreshing = answer.state === 'ready' && answer.rest?.state === 'loading';
       if (tile && i != null) {
         const { rows } = made(tile);
         let row = rows.get(i);
@@ -115,16 +119,14 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
           rows.set(i, row);
         }
         if (!fallback) return ready(row);
-        if (!ids.some(id => hasLowCloud(row.get(id)))) {
-          /* Cached weeks keep only decoded frames, so tiles can be evicted. */
-          if (row.frames.size < tile.frames.length) tile.frames.forEach(row.get);
-          return ready(row.frames);
-        }
+        const whole = ids.some(id => hasLowCloud(row.get(id))) ? fallback(run, place, ids, repeat, refreshing) : null;
+        if (whole && whole.state !== 'blank') return whole;
+        /* Cached weeks keep only decoded frames, so tiles can be evicted. */
+        if (row.frames.size < tile.frames.length) tile.frames.forEach(row.get);
+        /* without the whole forecast the file still warns; a coarser run might not */
+        return ready(row.frames, whole);
       }
-      if (!fallback) return ready(NO_FRAMES);
-      /* Keep point days while checking again, but wait for the file before starting new ones. */
-      const refreshing = answer.state === 'ready' && answer.rest?.state === 'loading';
-      return fallback(run, place, ids, repeat, refreshing);
+      return fallback ? fallback(run, place, ids, repeat, refreshing) : ready(NO_FRAMES);
     };
   const weeksWith = (dayOf: DayOf): Weeks => createWeeks({ requests, runs, dayOf, clockOf });
   /* a wide map has too many launches for whole forecasts: hours of a run without a file stay unknown */
