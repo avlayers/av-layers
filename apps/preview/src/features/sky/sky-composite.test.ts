@@ -773,6 +773,31 @@ describe('SkyComposite warming', () => {
     sky.setVisibility({ cloudsVisible: false });
     expect(prepSignal.aborted).toBe(true);
   });
+
+  it('aborts the sibling cloud warm on partial rejection and ignores stale preferredFrames', async () => {
+    vi.useFakeTimers();
+    const constrainedSpy = vi.spyOn(connection, 'constrainedNetwork').mockReturnValue(false);
+    const offWifiSpy = vi.spyOn(connection, 'offWifi').mockReturnValue(true);
+    onTestFinished(() => { constrainedSpy.mockRestore(); offWifiSpy.mockRestore(); });
+
+    const release = vi.fn();
+    const load = vi.fn().mockResolvedValue({ stride: 1, flags: new Uint8Array([252]), release });
+    const calls: Array<{ frame: string; layer: string; signal: AbortSignal }> = [];
+    const warm = vi.fn(async (req: unknown) => {
+      const r = req as { frame: string; layer: string; signal: AbortSignal };
+      calls.push({ frame: r.frame, layer: r.layer, signal: r.signal });
+      if (r.layer === 'cloud-cover-total') throw new Error('budget full');
+      await new Promise(() => {});
+    });
+    const { sky } = create({ clouds: true, isobars: false, rain: false, load, warm });
+    const nb = numericBuild('n3');
+    // Stale preferredFrames from another build/hour does not include f4: falls back to pilotHorizonFrameOrder (f5 first).
+    sky.preferFrames(['other-0', 'other-1', 'other-2']);
+    sky.select(nb, 'f4');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls.map(c => `${c.frame}:${c.layer}`)).toEqual(['f5:cloud-cover-total', 'f5:cloud-cover-low']);
+    expect(calls[1]!.signal.aborted).toBe(true);
+  });
 });
 
 describe('SkyComposite without 2D canvas support', () => {

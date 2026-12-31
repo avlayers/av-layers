@@ -480,7 +480,7 @@ export class SkyComposite implements MapChannel {
 
   private coverWarmFrames(build: PinnedBuild, anchor: string): string[] {
     const limit = offWifi() ? CLOUD_WARM_CELLULAR : CLOUD_WARM_WIFI;
-    const source = this.preferredFrames.length
+    const source = this.preferredFrames.includes(anchor)
       ? this.preferredFrames
       : build.manifest.frames?.length ? pilotHorizonFrameOrder(build, anchor) : [];
     return source.filter(frame => frame !== anchor).slice(0, limit);
@@ -497,7 +497,7 @@ export class SkyComposite implements MapChannel {
           if (signal.aborted || this.disposed || build.expiresAtMs <= Date.now()) return;
           await warmCloudCover(this.fields, build, frame, raw, CLOUD_CANVAS_W, signal);
         }
-      } catch { /* The hour's own load reports its failure. */ }
+      } catch { controller.abort(); /* The hour's own load reports its failure. */ }
       finally { if (this.coverWarm === controller) this.coverWarm = undefined; }
     })();
   }
