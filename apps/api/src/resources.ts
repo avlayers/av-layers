@@ -23,7 +23,7 @@ export const ISOLATE_CACHE_BUDGETS = {
   // Every configured fine and native mask stays resident (worker.test.ts): ~15.0 MiB across 20 surfaces, leaving ~7 MiB of headroom.
   coverage: 22 * 1024 * 1024,
   windObjects: 1536 * 1024,
-  airspaceIndex: 128 * 1024,
+  airspaceIndex: 16 * 1024,
   airspaceTiles: 384 * 1024,
   windRoots: 256 * 1024,
   windFrames: 512 * 1024,
