@@ -15,8 +15,9 @@ import { positionOf } from './heightslider.ts';
 const WIDE = 44;
 const HIGH = 236;
 const SHORT = 146;
-/** Least difference between two numbers, m. */
+/** Least difference between two numbers, m, on the tall and short columns. */
 const APART = 900;
+const SHORT_APART = 1500;
 /** A number is under the line of the slider up to this distance, px. */
 const UNDER = 9;
 /** The space above it and the button below it, and the scale of the map, which is above the list button beside a legend, px. */
@@ -41,7 +42,7 @@ function column(h: number, line: number): string {
   const kind = reference();
   const { from, to } = RANGE[kind];
   const { ticks, axis } = format();
-  const numbers = ticks(from, to, APART).map(metres => {
+  const numbers = ticks(from, to, h < HIGH ? SHORT_APART : APART).map(metres => {
     const y = positionOf({ kind, metres }, h);
     const isFree = Math.abs(y - line) > UNDER;
     return isFree ? words('height-number', WIDE / 2, y + 4, axis(metres), { size: 'xs', anchor: 'middle' }) : '';
