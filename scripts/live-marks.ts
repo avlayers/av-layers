@@ -1,8 +1,8 @@
 /**
  * `pnpm live:marks [--url <site>] [--place <name>]…`: compares the launches of the map and of a list by week with their pages, with the forecasts of
  * the API in `AV_API_BASE`. A mark has the verdict and the wind of the page. The marks of a wide view and the weeks of a list are read from the
- * launch files, or from averages: another verdict is only counted. Fails if another mark differs, and for a mark, a week, a page or a place without
- * data.
+ * launch files, or from averages: another verdict is only counted. Fails if another mark differs, if a list is unknown when the page knows, and
+ * for a mark, a week, a page or a place without data.
  */
 import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -26,6 +26,7 @@ const PLACES: Readonly<Record<string, Place>> = {
   'Annecy, wide': { lat: 45.8, lon: 6.25, z: 8.4 },
   'Alps, wide': { lat: 46.8, lon: 10.5, z: 7 },
   Utah: { lat: 40.48, lon: -111.9, z: 9.6 },
+  'Fraser Valley': { lat: 49.2, lon: -122.0, z: 9.6 },
   Valle: { lat: 19.1, lon: -100.1, z: 9.6 }
 };
 /** Half of a phone, and the distance of two samples of the map on it, px. */
@@ -107,10 +108,12 @@ async function compare(name: string): Promise<void> {
   const times: string[] = [];
   const count: Record<Source, number> = { page: 0, file: 0, average: 0 };
   const wrong: Record<Source, string[]> = { page: [], file: [], average: [] };
-  /** Compares what the map or the list shows with the page. Without data on one side only, it is a fault. */
+  /** Compares what the map or the list shows with the page. Missing data, or unknown in the list when the page knows, is a fault. */
   const check = (hour: Hour | null | undefined, own: string, spot: Spot, where: string): void => {
     const shown = shownIn(hour, spot);
-    const from = [shown, own].includes(NO_DATA) ? 'page' : sourceOf(hour);
+    const unknownInList =
+      where.startsWith('list ') && verdictIn(shown) === 'unknown' && own !== NO_DATA && verdictIn(own) !== 'unknown';
+    const from = [shown, own].includes(NO_DATA) || unknownInList ? 'page' : sourceOf(hour);
     count[from]++;
     const isSame = from === 'page' ? shown === own && own !== NO_DATA : verdictIn(shown) === verdictIn(own);
     if (!isSame) wrong[from].push(`${where} ${spot.name}: ${shown}, page ${own}`);
