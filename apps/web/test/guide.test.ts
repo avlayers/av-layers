@@ -2,6 +2,8 @@
 import { expect, it, vi } from 'vitest';
 import { fillQuantities, IMPERIAL, METRIC, type Units } from '@av/pilot';
 import { SURFACE_VISIBILITY_BANDS_M } from '@av/soaring';
+import { modelNames } from '@av/contracts/model-names';
+import { LIGHTNING_MODELS, VISIBILITY_MODELS } from '@av/contracts/model-options';
 import { NAMES, WORDS, type Topic } from '@av/sky';
 import { S } from '@av/state';
 import { written } from '../src/guide/parts.tsx';
@@ -66,4 +68,10 @@ it('states the shared surface visibility thresholds in metric and imperial', () 
     `Marginal below ${SURFACE_VISIBILITY_BANDS_M.reduced / 1000} km. No-go below ${SURFACE_VISIBILITY_BANDS_M.veryLow / 1000} km`
   );
   expect(fillQuantities(LAYER.sight[1]!, IMPERIAL)).toContain('Marginal below 3 mi. No-go below 0.9 mi');
+});
+it('names the models that publish visibility and lightning', () => {
+  // Typed, to spare the bytes of a lookup: this keeps them true.
+  for (const text of [LAYER.sight[1], WORDS.haze.how])
+    expect(text).toContain(`. ${modelNames(VISIBILITY_MODELS)} only`);
+  expect(WORDS.dry.how).toMatch(new RegExp(`^${modelNames(LIGHTNING_MODELS)} only `));
 });

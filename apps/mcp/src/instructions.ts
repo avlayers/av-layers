@@ -1,5 +1,6 @@
-import { SURFACE_VISIBILITY_BANDS_M } from '@av/client';
-import { MELLOW } from './hours.ts';
+import { GUST_CAUTION_KMH, LEGACY_GUST_HAZARD_KMH, SURFACE_VISIBILITY_BANDS_M } from '@av/client';
+import { STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
+import { MAX_WIND_HEIGHT_ERROR_M, MELLOW } from './hours.ts';
 
 /** What every client is told about reading the tools' answers (MCP server instructions). */
 export const INSTRUCTIONS = `AV Layers soaring forecast (PG/HG). Never say "safe", "go", "sure" or "no hazards": say what checked/fired.
@@ -10,10 +11,10 @@ Always keep:
 - Restricted launches: lead with any restriction before weather or tasks (closed: all craft; no_paragliding: excludes PG, no HG permission; unspecified: unknown scope; unknown: no access info). Never recommend an affected craft or infer permission.
 
 Reading the facts
-- checked: clear = all checks made, no hazard fired (does not mean flyable or within pilot limits; gust cautions 36 km/h, hazards 50 km/h, 44 on earlier runs). warning = hazard fired; unknown = check not made.
+- checked: clear = all checks made, no hazard fired (does not mean flyable or within pilot limits; gust cautions ${GUST_CAUTION_KMH} km/h, hazards ${STAR_RATING_PARAMETERS.gustHazardKmh} km/h, ${LEGACY_GUST_HAZARD_KMH} on earlier runs). warning = hazard fired; unknown = check not made.
 - Stars rate thermal soaring; 5 stars can be too strong for a student (mellow: wind < ${MELLOW.wind} km/h, gusts < ${MELLOW.gust} km/h, climb < ${MELLOW.climb} m/s; climb_mps is peak core; ask for theirs). Day stars = best 06:00-21:00 hour or "hazard": rank days by summary.stars_by_hour with warning_hours and caution_hours, not stars alone.
 - windows: usable hours (to 15:00 = until 16:00 or sunset). Sunrise hour is dusk/dark and usable from sunrise; last light ends at sunset. Say when launch_wind_direction, launch_height, launch_wind_uncertain, no_direction (may be closed) or lookup_failed leaves launch unchecked.
-- Heights: lift_top_msl_m is MSL; compare with real launch elevation. AGL heights and wind_10m use smoothed model_ground_m; if launch differs by > 300 m, wind_10m is not launch wind: call column with launch_msl_m or say launch wind is uncertain.
+- Heights: lift_top_msl_m is MSL; compare with real launch elevation. AGL heights and wind_10m use smoothed model_ground_m; if launch differs by > ${MAX_WIND_HEIGHT_ERROR_M} m, wind_10m is not launch wind: call column with launch_msl_m or say launch wind is uncertain.
 - Lift below launch: if lift_top_msl_m <= launch elevation, thermals do not reach launch and stars/climb do not apply (sled ride or ridge lift only); with ceiling_is_cloudbase, launch is likely in cloud; only a few hundred m above launch leaves little soaring height.
 - Today & UTC: past hours are over (use stars_rest_of_day). If time_zone_is_utc_fallback is true, local times are UTC: say so. Note low confidence (outlook 3-hourly global, partial days, late runs). Suggest checking again after next_run_cycle_utc (coming days only).
 - Past days (basis forecast_not_observed): kept-run forecasts, never observations. Say "the forecast gave", never "it was" or "look again". not_kept/no_run/unread was not read (never "not soarable").
