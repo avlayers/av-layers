@@ -395,7 +395,7 @@ export class SitesChannel implements MapChannel {
       paint: {
         'circle-color': dotColour(marker), 'circle-stroke-color': ringColour(halo),
         'circle-radius': byZoom(DOT_MIN_ZOOM, 2, SITES_MIN_ZOOM, 3, ICON_MIN_ZOOM, 3.75),
-        'circle-stroke-width': byZoom(DOT_MIN_ZOOM, byFit(1, 1.75, 1, 1), SITES_MIN_ZOOM, byFit(1.25, 2, 1.25, 1.25)),
+        'circle-stroke-width': byZoom(DOT_MIN_ZOOM, byFit(1, 1.75, 1, 1), SITES_MIN_ZOOM, byFit(1.25, 2.25, 1.25, 1.25)),
         'circle-opacity': byZoom(ICON_MIN_ZOOM, shown, ICON_MIN_ZOOM + DOT_FADE, 0),
         'circle-stroke-opacity': byZoom(ICON_MIN_ZOOM, shown, ICON_MIN_ZOOM + DOT_FADE, 0)
       }
@@ -406,7 +406,7 @@ export class SitesChannel implements MapChannel {
     this.map.addLayer({
       id: DISC, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, ...this.filter(DISC), layout: { visibility },
       paint: {
-        'circle-radius': byZoom(DOT_MIN_ZOOM, 6, ICON_MIN_ZOOM - 0.01, 8.5, ICON_MIN_ZOOM, 10.5, 13, 15.5),
+        'circle-radius': byZoom(DOT_MIN_ZOOM, 6, 9.99, 8.5, ICON_MIN_ZOOM, 10.5, 13, 15.5),
         'circle-color': discColour(halo), 'circle-opacity': ['step', ['zoom'], 0, ICON_MIN_ZOOM, byFit(1, 1, 0, 0)],
         'circle-stroke-color': ringColour(halo),
         'circle-stroke-width': ['step', ['zoom'], 1.75, ICON_MIN_ZOOM, byFit(1.5, 2.5, 0, 0)],

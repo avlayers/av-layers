@@ -141,14 +141,15 @@ describe('SitesChannel', () => {
     // The paint MapLibre would draw: the installed layer, then any later setPaintProperty.
     const paint = (layer: string, prop: string) => map.setPaintProperty.mock.calls.findLast(([id, key]) => id === layer && key === prop)?.[2]
       ?? (map.layers[layer]!.paint as Record<string, unknown>)[prop];
-    const mark = (zoom: number, fit: number, saved: boolean) => {
-      const props = saved ? { s: true } : {}, state = { fit }, draws = (layer: string) => {
+    const mark = (zoom: number, fit: number, saved: boolean, hazard = 'clear') => {
+      const props = saved ? { s: true } : {}, state = { fit, hazard }, draws = (layer: string) => {
         const { minzoom = 0, maxzoom = 24, filter = true } = map.layers[layer] as { minzoom?: number; maxzoom?: number; filter?: unknown };
         return zoom >= minzoom && zoom < maxzoom && Boolean(evalExpr(filter, zoom, props, state));
       };
       const ring = draws('av-sites-disc') && Number(evalExpr(paint('av-sites-disc', 'circle-stroke-opacity'), zoom, props, state)) > 0
         ? [evalExpr(paint('av-sites-disc', 'circle-stroke-color'), zoom, props, state), evalExpr(paint('av-sites-disc', 'circle-stroke-width'), zoom, props, state)] : null;
-      const dot = draws('av-sites-dot') ? ['circle-color', 'circle-stroke-color', 'circle-stroke-width'].map(prop => evalExpr(paint('av-sites-dot', prop), zoom, props, state)) : null;
+      const dot = draws('av-sites-dot') && Number(evalExpr(paint('av-sites-dot', 'circle-stroke-opacity'), zoom, props, state)) > 0
+        ? ['circle-color', 'circle-stroke-color', 'circle-stroke-width'].map(prop => evalExpr(paint('av-sites-dot', prop), zoom, props, state)) : null;
       return { dot, ring };
     };
     for (const { id } of [...THEME_PICKER, THEME_PICKER[0]]) {
@@ -160,6 +161,8 @@ describe('SitesChannel', () => {
         if (saved) expect(check.ring?.[1]).toBeGreaterThan(1.5);
         else expect(check.dot![2]).toBeGreaterThan(plain.dot![2] as number);
         expect(plain.ring).toBeNull();
+        // A hazard or missing weather hides the ring and the dot: the red triangle and grey ring stay the strongest marks.
+        for (const hazard of ['hazard', 'unknown']) expect(mark(zoom, FIT_CROSS, saved, hazard)).toEqual({ dot: null, ring: null });
       }
     }
   });
