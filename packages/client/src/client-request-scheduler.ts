@@ -49,7 +49,7 @@ const BACKGROUND_BYTES = 2 * 1024 * 1024;
 const FOREGROUND_RESERVE_ACTIVE = 2;
 const FOREGROUND_RESERVE_BYTES = 2 * 1024 * 1024;
 
-type CapacityCode = 'capacity' | 'configuration';
+type CapacityCode = 'capacity' | 'queue-full' | 'configuration';
 
 export class ForecastCapacityError extends Error {
   constructor(readonly code: CapacityCode, message: string) {
@@ -128,7 +128,7 @@ function createScheduler(options: SchedulerOptions) {
   function admits(foreground: boolean, reserve: number, precharged = false): boolean {
     if (active.size >= maxActive) return false;
     if (bodyBytes + reserve > maxInFlightBytes) return false;
-    if (options.budget && !precharged && !options.budget.canReserve(reserve, foreground ? 'foreground' : 'background')) return false;
+    if (options.budget && !precharged && !(foreground ? options.budget.reclaim(reserve, 'foreground') : options.budget.canReserve(reserve, 'background'))) return false;
     if (foreground) return true;
     return !foregroundPending && backgroundActive < maxBackgroundActive
       && active.size < maxActive - reserveActive
@@ -352,10 +352,10 @@ function createScheduler(options: SchedulerOptions) {
       settleResponse();
       return { response, settled, get started() { return started; }, promote() {}, cancel() {} };
     }
-    if (!admits(foreground, taskReserve, !!lease) && queued.length >= maxQueued) {
+    if (queued.length >= maxQueued && !admits(foreground, taskReserve, !!lease)) {
       const evict = foreground ? queued.findIndex(item => !item.isForeground()) : -1;
       if (evict < 0) {
-        const error = new ForecastCapacityError('capacity', 'Forecast request queue is full');
+        const error = new ForecastCapacityError('queue-full', 'Forecast request queue is full');
         signal?.removeEventListener('abort', externalAbort);
         controller.signal.removeEventListener('abort', abort);
         releaseCharge();

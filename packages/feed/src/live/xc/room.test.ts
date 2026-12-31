@@ -62,7 +62,7 @@ describe('withXcRoom', () => {
     }
   });
 
-  it('recovers from mid-stream ForecastCapacityError by evicting WindDataCache and retrying once', async () => {
+  it('reclaims idle WindDataCache entries mid-stream without retrying the fetch', async () => {
     const payload = new Uint8Array(100 * 1024);
     const fetchImpl = vi.fn(
       async () =>
@@ -73,10 +73,48 @@ describe('withXcRoom', () => {
     );
     const { server, cache, scheduler, requests } = makeServer(200 * 1024, fetchImpl as unknown as typeof fetch);
     try {
-      /* 80 KiB free (>= 64 KiB pre-reserve, < 100 KiB response): admission succeeds, charge() throws ForecastCapacityError */
+      /* 80 KiB free (>= 64 KiB pre-reserve, < 100 KiB response): lease.resize() reclaims idle tiles inline */
       expect(cache.seedReady('https://example.test/wind/2', new Uint8Array(120 * 1024), Date.now() + 60_000)).toBe(
         true
       );
+      const { signal } = new AbortController();
+      const buf = await withXcRoom(server, requests, 'foreground', signal, async () => {
+        const handle = server.request({
+          url: 'https://example.test/xc/5/17/11.bin',
+          kind: 'raster',
+          priority: 'foreground',
+          maxResponseBytes: 128 * 1024
+        });
+        const response = await handle.response;
+        return response.arrayBuffer();
+      });
+      expect(buf.byteLength).toBe(payload.byteLength);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    } finally {
+      scheduler.dispose();
+      cache.clear();
+      requests.dispose();
+    }
+  });
+
+  it('recovers from mid-stream ForecastCapacityError by clearing hidden RequestCache entries and retrying once', async () => {
+    const payload = new Uint8Array(100 * 1024);
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(payload, {
+          status: 200,
+          headers: { 'content-length': String(payload.byteLength) }
+        })
+    );
+    const { server, budget, cache, scheduler, requests } = makeServer(200 * 1024, fetchImpl as unknown as typeof fetch);
+    try {
+      /* Hidden RequestCache entry holds a 120 KiB lease; only clearHidden() releases it on retry */
+      const lease = budget.reserve('wind-answer', 120 * 1024)!;
+      requests.read('wind', 'hidden', async () => lease, { release: l => l.release() });
+      await vi.waitFor(() => expect(requests.known('wind', 'hidden')?.state).toBe('ready'));
+      requests.beginDraw();
+      requests.endDraw();
+      expect(budget.used).toBe(120 * 1024);
       const { signal } = new AbortController();
       const buf = await withXcRoom(server, requests, 'foreground', signal, async () => {
         const handle = server.request({
