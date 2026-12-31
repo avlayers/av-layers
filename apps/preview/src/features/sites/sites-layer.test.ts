@@ -15,6 +15,8 @@ import { hourLaunchHazard } from './site-hazards';
 import { spotKey } from './saved-places';
 import { traceMark } from '../../platform/trace';
 import { gustReader, type GustLoad } from './launch-gust';
+import { evalExpr } from '~tests/map-expression';
+import { THEME_PICKER } from '../../themes/registry';
 
 vi.mock('../../platform/trace', async original => ({ ...await original<typeof import('../../platform/trace')>(), traceMark: vi.fn() }));
 vi.mock('./site-icon', () => ({ hazardDotIcon: () => ({ triangle: true }), weatherIcon: (warning: boolean) => ({ warning }), wingIcon: (ink: string, halo: string) => ({ ink, halo }), starIcon: (ink: string, halo: string) => ({ star: ink, halo }) }));
@@ -132,6 +134,34 @@ describe('SitesChannel', () => {
     map.styled = true;
     map.fire('style.load');
     expect(map.sources['av-sites']!.data.features).toHaveLength(2);
+  });
+
+  it('tells a Check launch from a Plain one below z10 in every theme, after a theme change and when saved (#1985)', async () => {
+    const { map, channel } = await rested();
+    // The paint MapLibre would draw: the installed layer, then any later setPaintProperty.
+    const paint = (layer: string, prop: string) => map.setPaintProperty.mock.calls.findLast(([id, key]) => id === layer && key === prop)?.[2]
+      ?? (map.layers[layer]!.paint as Record<string, unknown>)[prop];
+    const mark = (zoom: number, fit: number, saved: boolean) => {
+      const props = saved ? { s: true } : {}, state = { fit }, draws = (layer: string) => {
+        const { minzoom = 0, maxzoom = 24, filter = true } = map.layers[layer] as { minzoom?: number; maxzoom?: number; filter?: unknown };
+        return zoom >= minzoom && zoom < maxzoom && Boolean(evalExpr(filter, zoom, props, state));
+      };
+      const ring = draws('av-sites-disc') && Number(evalExpr(paint('av-sites-disc', 'circle-stroke-opacity'), zoom, props, state)) > 0
+        ? [evalExpr(paint('av-sites-disc', 'circle-stroke-color'), zoom, props, state), evalExpr(paint('av-sites-disc', 'circle-stroke-width'), zoom, props, state)] : null;
+      const dot = draws('av-sites-dot') ? ['circle-color', 'circle-stroke-color', 'circle-stroke-width'].map(prop => evalExpr(paint('av-sites-dot', prop), zoom, props, state)) : null;
+      return { dot, ring };
+    };
+    for (const { id } of [...THEME_PICKER, THEME_PICKER[0]]) {
+      channel.update(view({ theme: id }));
+      for (const zoom of [6, 7, 8, 9.9]) for (const saved of [false, true]) {
+        const check = mark(zoom, FIT_CROSS, saved), plain = mark(zoom, FIT_PLAIN, saved);
+        expect(check, `${id} z${zoom}${saved ? ' saved' : ''}`).not.toEqual(plain);
+        // Wider, not only greener: the ring is told apart without colour.
+        if (saved) expect(check.ring?.[1]).toBeGreaterThan(1.5);
+        else expect(check.dot![2]).toBeGreaterThan(plain.dot![2] as number);
+        expect(plain.ring).toBeNull();
+      }
+    }
   });
 
   it('draws the tiles around a rested view as dots and truncated names', async () => {
@@ -274,7 +304,8 @@ describe('SitesChannel', () => {
     const filtered = map.setFilter.mock.calls.length;
     expect(map.setFilter).not.toHaveBeenCalledWith('av-sites-star', expect.anything());
     expect(map.layers['av-sites-icon']!.filter).toEqual(['all', ['!=', ['get', 'o'], true], SAVED]);
-    expect(map.layers['av-sites-disc']!.filter).toEqual(SAVED);
+    const DISC = ['any', SAVED, ['>=', ['zoom'], 10]];
+    expect(map.layers['av-sites-disc']!.filter).toEqual(['all', DISC, SAVED]);
     expect(map.layers['av-sites-star']!.filter).toEqual(SAVED);
     expect(channel.snap({ lat: 46.005, lon: 7.0 }, 10)).toBeNull();
     expect(channel.snap({ lat: 46.1, lon: 7.1 }, 10)).toMatchObject({ name: 'My ridge' });
@@ -287,7 +318,7 @@ describe('SitesChannel', () => {
     expect(map.layers['av-sites-label']!.filter).toEqual(['all', ['has', 'n'], SAVED]);
     expect(map.layers['av-sites-hazard']!.filter).toEqual(SAVED);
     channel.update(view());
-    expect(map.layers['av-sites-disc']!.filter).toBeNull();
+    expect(map.layers['av-sites-disc']!.filter).toEqual(DISC);
     expect(map.layers['av-sites-dot']!.filter).toEqual(['!=', ['get', 's'], true]);
     expect(channel.snap({ lat: 46.005, lon: 7.0 }, 10)).toMatchObject({ name: 'Launch' });
     expect(channel.launch({ lat: 46.0, lon: 7.0 }, 2_000)).toMatchObject({ name: 'Launch' });
