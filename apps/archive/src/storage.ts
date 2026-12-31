@@ -33,7 +33,8 @@ export function isValidUtcDateString(value: string): boolean {
   return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value;
 }
 
-function isPreconditionConflict(error: unknown): boolean {
+/** An S3/R2 conditional write refused because the object exists (HTTP 412). */
+export function isPreconditionConflict(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const value = error as { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } };
   return value.$metadata?.httpStatusCode === 412 || value.name === 'PreconditionFailed' || value.Code === 'PreconditionFailed';
