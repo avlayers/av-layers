@@ -1,7 +1,6 @@
-/** Measures and parts that all drawings share. */
-import { f } from '@av/air/math';
-import { circle, gradient, group, path, rect } from '@av/sky/svg';
-import { chart, heights } from '@av/tokens';
+/** Measures that all drawings share, and the number of an hour. */
+import { rect, words } from '@av/sky/svg';
+import { chart, drawnScale, heights, type DrawnSize } from '@av/tokens';
 
 /** Free space left and right of the hours, px. */
 export const { gutter: GUTTER, edge: EDGE } = chart;
@@ -9,19 +8,18 @@ export const { gutter: GUTTER, edge: EDGE } = chart;
 export const { picture: PICTURE_H } = heights;
 export const SCALE_H = 27;
 
-/** The sky behind a drawing. */
-export const skySheet = (id: string, width: number, height: number): string =>
-  gradient(id, [
-    ['sky-top', 0],
-    ['sky-low', 1]
-  ]) + rect('', { width, height }, { fill: id });
-/** Around the ring, for a finger, px. */
-const GRIP = 20;
-/** The ring at the values above a chart. It can be pulled in every direction. */
-export const ring = (x: number, y: number): string =>
-  group('', circle('touch', x, y, GRIP) + circle('cursor', x, y, 5), { grip: true });
-/** The line of the current time, down to `y`. */
-export function timeLine(x: number, y: number, from = 0): string {
-  const d = `M${f(x)} ${f(from)}V${f(y)}`;
-  return path('time-line halo', d) + path('time-line', d);
+interface NumberStyle {
+  /** Its baseline, px. */
+  readonly y: number;
+  readonly size: DrawnSize;
+  readonly isNow?: boolean;
+  /** What it is on. Without a value it is on paper. */
+  readonly look?: Readonly<Record<string, string | undefined>> | undefined;
+}
+/** The number of an hour, the current one on a chip. */
+export function hourNumber(hour: number, x: number, { y, size, isNow = false, look = {} }: NumberStyle): string {
+  const high = drawnScale[size];
+  const chip = { x: x - high, y: y - high - 1, width: high * 2, height: high + 5, round: 5 };
+  const style = { size, anchor: 'middle', ...(isNow ? { now: true } : look) } as const;
+  return (isNow ? rect('time-chip', chip) : '') + words('hour-number', x, y, String(hour), style);
 }

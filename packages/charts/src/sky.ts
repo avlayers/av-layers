@@ -15,7 +15,8 @@ import { cursor, dayRows, dayWinds, lineAt, marksOn, sideAt, textsOn } from './m
 import { momentOf } from './moment.ts';
 import { paperOf, type Paper } from './paper.ts';
 import { roofAreas, roofChips, roofsArt, roofsOver, type Area } from './roofs.ts';
-import { EDGE, GUTTER, PICTURE_H, skySheet } from './sheet.ts';
+import { skySheet } from './parts.ts';
+import { EDGE, GUTTER, PICTURE_H } from './sheet.ts';
 import { dayOf, hourOf, isInDay } from '@av/feed';
 import type { View } from './view.ts';
 

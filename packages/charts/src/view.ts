@@ -2,6 +2,7 @@
 import type { Airspace } from '@av/feed';
 import type { Facts, Format, Spot, Verdict } from '@av/pilot';
 import type { Air, Day, Hour, Place, Strain, Wind } from '@av/air';
+import { roughHeight } from './rough.ts';
 
 /** Heights and speeds as the pilot reads them. */
 export interface Reader {
@@ -49,4 +50,4 @@ export const heightText = (
   { format, from }: Pick<Reader, 'format' | 'from'>,
   z: number,
   hour?: Pick<Hour, 'rough'>
-): string => (hour?.rough === 'outlook' ? format.roughHeightFrom : format.heightFrom)(z, from);
+): string => (hour?.rough === 'outlook' ? roughHeight(format, z, from) : format.heightFrom(z, from));

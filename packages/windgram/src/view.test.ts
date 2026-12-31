@@ -100,11 +100,11 @@ it('rounds the climb and the top of an outlook day coarsely with ~, and that of 
   const climbs = (day: number, span: 1 | 2) => new Set(drawn(view, noon(day), day, span).texts.filter(text => /^(\d\.\d|~\d)$/.test(text)));
   for (const span of [1, 2] as const) {
     expect(climbs(map, span)).toEqual(new Set([view.format.climb(view.hourAt(noon(map))!.lift.climb!)]));
-    expect(climbs(outlook, span)).toEqual(new Set([view.format.roughClimb(view.hourAt(noon(outlook))!.lift.climb!)]));
+    expect(climbs(outlook, span)).toEqual(new Set([`~${Math.round(view.hourAt(noon(outlook))!.lift.climb!)}`]));
     // The top of the lift too, on 250 m.
     const top = (day: number) => view.hourAt(noon(day))!.lift.top!;
     expect(drawn(view, noon(map), map, span).texts).toContain(view.format.heightFrom(top(map), view.from));
-    expect(drawn(view, noon(outlook), outlook, span).texts).toContain(view.format.roughHeightFrom(top(outlook), view.from));
+    expect(drawn(view, noon(outlook), outlook, span).texts).toContain(`~${Math.round(top(outlook) / 250) * 250}`);
     // 10.8 km/h with gusts of 25.2, on one day beside the time line.
     if (span === 1) expect(drawn(view, noon(outlook), outlook).now).toMatch(/>11<tspan[^>]*>26</);
   }

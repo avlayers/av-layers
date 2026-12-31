@@ -79,9 +79,6 @@ export interface FullWind extends Wind {
   readonly u: number;
   readonly v: number;
 }
-/** Down to this far below its ground a forecast stands for the air of the real terrain, m. */
-const BELOW_GROUND_M = 50;
-export const isInAir = ({ ground }: Pick<WindColumn, 'ground'>, z: number): boolean => z >= ground - BELOW_GROUND_M;
 /** Wind at a height. Below the lowest level it approaches the 10 m wind, which it also is below the ground (`isInAir`). */
 export function windAt(hour: WindColumn, z: number): FullWind | null {
   const levels = column(hour);

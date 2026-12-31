@@ -2,6 +2,7 @@
 import type { Format } from '@av/pilot';
 import type { Hour, Wind } from '@av/air';
 import { shapes } from '@av/sky';
+import { roughClimb, roughWind } from './rough.ts';
 
 /** Least free space between two texts, px. */
 const GAP = 8;
@@ -53,12 +54,9 @@ export function onClock(
   return texts.map((_, i) => shown.has(i));
 }
 
-/** The wind in the air as it is written: several days ahead in coarse steps and in one of eight directions. That at launch is written as it is. */
-export function writtenWind({ roughStep }: Format, wind: Wind, { rough }: Pick<Hour, 'rough'>): Wind {
-  if (rough !== 'outlook') return wind;
-  return { speed: Math.round(wind.speed / roughStep) * roughStep, from: (Math.round(wind.from / 45) * 45) % 360 };
-}
-
+/** The wind in the air as it is written, in coarse steps where the forecast is several days ahead. That at launch is written as it is. */
+export const writtenWind = (format: Format, wind: Wind, { rough }: Pick<Hour, 'rough'>): Wind =>
+  rough === 'outlook' ? roughWind(format, wind) : wind;
 /** A climb rate, in coarse steps where the forecast is several days ahead. */
 export const climbText = (format: Format, climb: number, { rough }: Pick<Hour, 'rough'>): string =>
-  rough === 'outlook' ? format.roughClimb(climb) : format.climb(climb);
+  rough === 'outlook' ? roughClimb(format, climb) : format.climb(climb);

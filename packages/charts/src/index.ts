@@ -6,7 +6,7 @@ export { sky } from './sky.ts';
 export { cameraAt, stripAt, type Change, type Shown, type Strip } from './camera.ts';
 export { heightAt, peakOf, scaleOf, touchedAt } from './paper.ts';
 export { axis } from './axis.ts';
-export { hourNumber, hourRow } from './hours.ts';
+export { hourRow } from './hours.ts';
 export {
   barbSamples,
   CHART_CLOUDS,
@@ -30,7 +30,8 @@ export { sounding } from './sounding.ts';
 export { explainedAt } from './finding.ts';
 export { AirValues } from './values.tsx';
 export { limitsAround, limitText, zoneChip, zoneWords } from './zones.ts';
-export { EDGE, GUTTER, PICTURE_H, SCALE_H, skySheet, timeLine } from './sheet.ts';
+export { skySheet, timeLine } from './parts.ts';
+export { EDGE, GUTTER, hourNumber, PICTURE_H, SCALE_H } from './sheet.ts';
 export { climbText, spread } from './texts.ts';
 export { ticksOn } from './ticks.ts';
 export { windChip } from './windchip.ts';

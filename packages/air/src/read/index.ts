@@ -12,8 +12,8 @@ import { icingOf, inversionsOf, shearOf, waveAndSink } from './motion.ts';
 import { freezingHeight, lowCloudsOf, precipitationOf, warmNoseOf } from './water.ts';
 
 export { areOneCloud, isTower } from './clouds.ts';
-export { airAt, isInAir, isSparseWind, jump, strongestWind, windAt } from './column.ts';
-export { groundTemp } from './ground.ts';
+export { airAt, isSparseWind, jump, strongestWind, windAt } from './column.ts';
+export { groundTemp, isInAir } from './ground.ts';
 export type { FullWind, WindColumn } from './column.ts';
 export type { Air, Band, Deck, Inversion, Lift, Precipitation, ThermalCloud } from './model.ts';
 
@@ -96,11 +96,10 @@ const TORN = { times: 1.6, share: 0.45 };
 function liftOf(hour: Hour, decks: readonly Deck[], shear: readonly Band[]): Air['lift'] {
   const { ground, storm, lift } = hour;
   const { top, climb, isGiven } = lift;
-  if (top === null || !climb || climb < 0) return null;
-  if (!isGiven && (!rises(climb) || (storm ?? 0) >= R.stormOver)) return null;
-  const bases = isGiven
-    ? []
-    : decks.filter(({ cover, lo }) => isCeiling(cover) && lo > ground + LOW_LAYER).map(({ lo }) => lo);
+  if (top === null || !climb || climb < 0 || !(isGiven ?? (rises(climb) && (storm ?? 0) < R.stormOver))) return null;
+  const bases = decks
+    .filter(({ cover, lo }) => !isGiven && isCeiling(cover) && lo > ground + LOW_LAYER)
+    .map(({ lo }) => lo);
   return {
     top: Math.min(top, ...bases),
     climb,

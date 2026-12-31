@@ -12,7 +12,7 @@ import { isInLift } from './ladder.ts';
 import { momentOf } from './moment.ts';
 import { hourStep, windHeights, type Paper } from './paper.ts';
 import type { Area } from './roofs.ts';
-import { ring, timeLine } from './sheet.ts';
+import { ring, timeLine } from './parts.ts';
 import { MIDDAY } from '@av/feed';
 import { climbText } from './texts.ts';
 import { heightText, type View } from './view.ts';

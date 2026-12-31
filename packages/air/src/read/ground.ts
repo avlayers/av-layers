@@ -1,4 +1,4 @@
-/** The temperature at the ground of a place, which is higher or lower than that of the forecast. */
+/** The ground of a place, which is higher or lower than that of the forecast. */
 import { DRY_LAPSE_RATE_K_PER_M as DRY } from '@av/thermodynamics/constants';
 import type { Hour } from '../hour.ts';
 import { clamp, isNum, mix } from '../math.ts';
@@ -30,3 +30,7 @@ export function groundTemp(
   };
   return free() + temp - atGround;
 }
+
+/** Down to this far below its ground a forecast stands for the air of the real terrain, m. */
+const BELOW_M = 50;
+export const isInAir = ({ ground }: Pick<Hour, 'ground'>, z: number): boolean => z >= ground - BELOW_M;
