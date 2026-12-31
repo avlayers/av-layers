@@ -1734,6 +1734,7 @@ The API serves its [OpenAPI document](reference/openapi.json) at `/openapi.json`
 - `GET /healthz`.
 - `GET /openapi.json`.
 - `GET /v1/catalog`.
+- `POST /v1/events/client-error`.
 - `GET /v1/events/lift-fallback`.
 - `GET /v1/history/{model}/runs`.
 - `GET /v1/history/{model}/runs/{buildId}`.

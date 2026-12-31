@@ -12,6 +12,12 @@
       "bucket_name": "windy-av-layer"
     }
   ],
+  "analytics_engine_datasets": [
+    {
+      "binding": "CLIENT_ERRORS",
+      "dataset": "av_client_errors"
+    }
+  ],
   "ratelimits": [
     {
       "name": "SAMPLE_RATE_LIMITER",
@@ -36,6 +42,14 @@
         "limit": 100,
         "period": 10
       }
+    },
+    {
+      "name": "CLIENT_ERROR_RATE_LIMITER",
+      "namespace_id": "78190313",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
     }
   ],
   "env": {
@@ -45,6 +59,12 @@
         {
           "binding": "BUCKET",
           "bucket_name": "windy-av-layer-staging"
+        }
+      ],
+      "analytics_engine_datasets": [
+        {
+          "binding": "CLIENT_ERRORS",
+          "dataset": "av_client_errors_staging"
         }
       ],
       "ratelimits": [
@@ -71,6 +91,14 @@
             "limit": 100,
             "period": 10
           }
+        },
+        {
+          "name": "CLIENT_ERROR_RATE_LIMITER",
+          "namespace_id": "78190314",
+          "simple": {
+            "limit": 30,
+            "period": 60
+          }
         }
       ],
       "vars": {
@@ -92,6 +120,12 @@
         {
           "binding": "BUCKET",
           "bucket_name": "windy-av-layer"
+        }
+      ],
+      "analytics_engine_datasets": [
+        {
+          "binding": "CLIENT_ERRORS",
+          "dataset": "av_client_errors_production"
         }
       ],
       "ratelimits": [
@@ -118,6 +152,14 @@
             "limit": 100,
             "period": 10
           }
+        },
+        {
+          "name": "CLIENT_ERROR_RATE_LIMITER",
+          "namespace_id": "78190315",
+          "simple": {
+            "limit": 30,
+            "period": 60
+          }
         }
       ],
       "vars": {
@@ -133,5 +175,6 @@
     "enabled": true,
     "head_sampling_rate": 0.1,
     "redact_query_string": true
-  }
+  },
+  "minify": true
 }

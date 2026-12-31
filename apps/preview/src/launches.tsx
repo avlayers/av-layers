@@ -2,6 +2,7 @@ import './styles/index.css';
 import './features/launches/launches.css';
 
 import { browserTimeZone, createForecastFetch, setNumberLanguage, type UnitPreferences } from '@av/client';
+import { installClientErrorReporter } from '@av/client/error-report';
 import type { WindgramTheme } from '@av/windgram';
 import { render, type ComponentType } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -20,6 +21,9 @@ import { WG_THEME_STORAGE_KEY, DEFAULT_CHART_THEME, parseChartTheme } from './th
 
 const offlineFixture = import.meta.env.VITE_OFFLINE_FIXTURE === 'true';
 const apiBaseUrl = import.meta.env.AV_API_BASE ?? 'http://localhost:8787';
+const errorReporter = offlineFixture
+  ? null
+  : installClientErrorReporter({ app: 'launches', apiBaseUrl });
 
 function readRoute(): LaunchRoute {
   return parseLaunchRoute(window.location.pathname, window.location.search, offlineFixture);
@@ -89,7 +93,10 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     setChunkFailed(false);
     import('./features/launches/launch-page').then(
       mod => { if (active) setLaunchPageComp(() => mod.LaunchPage); },
-      () => { if (active) setChunkFailed(true); }
+      error => {
+        errorReporter?.report('chunk', error);
+        if (active) setChunkFailed(true);
+      }
     );
     return () => { active = false; };
   }, [LaunchPageComp, chunkAttempt, route.kind]);

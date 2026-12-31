@@ -428,11 +428,12 @@ it('caps each address at 100,000 point and 200,000 numeric requests, and each lo
       { name: 'SAMPLE_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 100000, period: 10 } },
       { name: 'NUMERIC_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 200000, period: 10 } },
       // One count for all callers of a location.
-      { name: 'ESTIMATE_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 100, period: 10 } }
+      { name: 'ESTIMATE_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 100, period: 10 } },
+      { name: 'CLIENT_ERROR_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 30, period: 60 } }
     ]);
   }
   const ids = [wrangler, wrangler.env.staging, wrangler.env.production].flatMap(environment => environment.ratelimits.map((limiter: { namespace_id: string }) => limiter.namespace_id));
-  expect(new Set(ids).size).toBe(9);
+  expect(new Set(ids).size).toBe(12);
 });
 
 it('reads the BUCKET binding by name', async () => {

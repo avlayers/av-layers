@@ -341,21 +341,22 @@ describe('read-only worker', () => {
     expect(((await latest.json()) as { manifest: { buildId: string } }).manifest.buildId).toBe(primary);
     expect((await call('/v1/palettes/lift.json')).status).toBe(200);
     expect((await call('/v1/palettes/rain.svg')).headers.get('content-type')).toContain('image/svg+xml');
-    type Operation = { get: { parameters: { name: string }[]; responses: Record<string, { $ref?: string; content?: Record<string, { schema: { type?: string } }> }> } };
+    type Endpoint = { parameters?: { name: string }[]; responses: Record<string, { $ref?: string; content?: Record<string, { schema: { type?: string } }> }> };
+    type Operation = { get?: Endpoint; post?: Endpoint };
     const { paths, components } = await (await call('/openapi.json')).json() as {
       paths: Record<string, Operation>; components: { responses: Record<string, unknown> };
     };
-    for (const { get } of Object.values(paths)) for (const [status, response] of Object.entries(get.responses)) {
+    for (const item of Object.values(paths)) for (const op of Object.values(item)) for (const [status, response] of Object.entries(op.responses)) {
       if (Number(status) < 400) continue;
       expect(response.$ref).toBe(`#/components/responses/${status}`);
       expect(components.responses[status]).toHaveProperty(['content', 'application/problem+json', 'schema']);
     }
-    const sample = paths['/v1/models/{model}/runs/{buildId}/sample']!.get, webp = '/tiles/{model}/{buildId}/{layer}/{frame}/{z}/{x}/{y}.webp';
+    const sample = paths['/v1/models/{model}/runs/{buildId}/sample']!.get!, webp = '/tiles/{model}/{buildId}/{layer}/{frame}/{z}/{x}/{y}.webp';
     for (const path of ['/v1/catalog', '/v1/models/{model}/latest', '/v1/models/{model}/runs/{buildId}/sample',
       '/v1/models/{model}/runs/{buildId}/provenance']) {
       expect(paths[path]!.get).toBeDefined();
     }
-    expect(sample.parameters.map(p => p.name)).toEqual(expect.arrayContaining(['lat', 'lon', 'frame', 'layers']));
+    expect(sample.parameters!.map(p => p.name)).toEqual(expect.arrayContaining(['lat', 'lon', 'frame', 'layers']));
     expect(sample.responses['200']!.content?.['application/json']!.schema).toHaveProperty('properties.version.const', 5);
     expect(paths[webp]).toBeUndefined();
     expect(Object.keys(paths).some(path => path.endsWith('/tilejson.json'))).toBe(false);
