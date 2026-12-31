@@ -65,8 +65,8 @@ it('has the same wind over an area as at each of its places', () => {
 });
 it('has less lift at a ridge than the wind that causes it', () => {
   const { ms } = feed.clock(launches[0]!);
-  let strongest = 0,
-    suppressed = 0;
+  let strongest = 0;
+  let suppressed = 0;
   for (let t = 9; t < 7 * 24; t += 3) {
     const lift = valueOf(feed.field('ridge', ms(t), EVERYWHERE, { model: null }, 0))!;
     const wind = valueOf(feed.winds(ms(t), EVERYWHERE, { model: null }))!;
