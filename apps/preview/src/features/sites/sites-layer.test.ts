@@ -224,6 +224,37 @@ describe('SitesChannel', () => {
     expect(added[0]!.map(feature => [feature.id, feature.properties.n])).toEqual([[2, 'Neighbour']]);
   });
 
+  it('asks again for a failed tile on retry without a pan, once per failure for a live answer (#2002)', async () => {
+    const map = fakeMap(), down = new Set([tileKey(46, 7)]);
+    const fetcher = vi.fn((url: string) => {
+      const key = Number(/(\d+)\.json$/.exec(url)![1]), body = bodies[key];
+      return body && !down.has(key) ? Promise.resolve(body) : Promise.reject(new Error('offline'));
+    });
+    const channel = new SitesChannel(map as unknown as Map, view(), new SiteCatalog(fetcher));
+    await settle();
+    const opened = fetcher.mock.calls.length, drawn = () => {
+      const source = map.sources['av-sites'];
+      return (source?.data.features.length ?? 0) + (source?.updateData.mock.calls.flatMap(([diff]) => (diff as { add?: Feature[] }).add ?? []).length ?? 0);
+    };
+    expect(drawn()).toBe(0);
+    channel.retry(true);
+    await settle();
+    expect(fetcher.mock.calls.length - opened).toBe(1);
+    // That retry failed too: later live answers ask nothing until the link returns.
+    channel.retry(true);
+    await settle();
+    expect(fetcher.mock.calls.length - opened).toBe(1);
+    down.clear();
+    channel.retry();
+    await settle();
+    expect(fetcher.mock.calls.length - opened).toBe(2);
+    expect(drawn()).toBe(2);
+    // Nothing failed: no request.
+    channel.retry(); channel.retry(true);
+    await settle();
+    expect(fetcher.mock.calls.length - opened).toBe(2);
+  });
+
   it('snaps a nearby click at z8 and above to the launch', async () => {
     const { channel } = await rested();
     expect(channel.snap({ lat: 46.005, lon: 7.0 }, 10)).toEqual({ name: 'Launch', lat: 46, lon: 7, wind: 512 });
