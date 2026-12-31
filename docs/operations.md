@@ -133,7 +133,10 @@ gh workflow run deploy.yml --ref main -f environment=staging
 A push to `main` deploys production, one run at a time. A run that `main` has moved past still
 deploys, unless production already serves its commit or a later one.
 
-1. CI runs. The job fetches [airspace](#airspace-data) and builds both web apps.
+1. CI runs. The job fetches [airspace](#airspace-data), builds both web apps, and copies hashed
+   `/assets/*` files from up to 3 prior live releases into the upload (tracked in root
+   `assets-manifest.json`, capped at the 20,000-file Pages limit) so open and cached pages keep
+   loading across the switch.
 2. If `VITE_SATELLITE_TILES` is set, the [imagery Worker](../apps/tiles/README.md) goes first.
    A failure rolls it back and stops the deploy.
 3. The built app and the live app are checked in Chromium against the API that is live. If the
@@ -141,8 +144,11 @@ deploys, unless production already serves its commit or a later one.
 4. The API deploys and has to serve every model that it served before. After a failed check
    it tries once more, then rolls back.
 5. The live app is checked against the new API when it passed step 3.
-6. Pages is promoted and checked. A failure restores Pages, then the API. If Pages cannot be
-   restored, the new API stays.
+6. The upload is staged to the `prewarm` preview branch and checked (`/`, `/launches`, `/v2/`
+   and every chunk their modules reference) so all content-hashed files exist at the edge before
+   production switches. Pages is then promoted to `main` and checked again while a 1 s poller
+   watches `/` and `/v2/` and their `/assets/*` files through the switch. A failure restores
+   Pages, then the API. If Pages cannot be restored, the new API stays.
 7. The [MCP Worker](../apps/mcp/README.md#deploy) deploys and answers test calls. A failure
    rolls it back where possible and leaves the rest in place.
 
