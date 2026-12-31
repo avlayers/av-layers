@@ -93,7 +93,8 @@ export function nearestSampleCell(grid: Grid, lat: number, lon: number, geometry
   return { column, row };
 }
 
-function sampleGeometry(grid: Grid): GridGeometry | null {
+/** `prepareGridGeometry`, or null for a grid it rejects. */
+export function sampleGeometry(grid: Grid): GridGeometry | null {
   try { return prepareGridGeometry(grid); } catch { return null; }
 }
 

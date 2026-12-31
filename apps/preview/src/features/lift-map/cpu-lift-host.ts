@@ -131,7 +131,6 @@ export function cpuLiftHost(map: Map, post?: PostTask, ready?: () => void): Lift
   const draping = () => !!ready || !!map.getTerrain();
   const prepared = () => { ready?.(); ready = undefined; };
   const tasks = post ? { post, close() {} } : messageTasks();
-  const geometries = new WeakMap<Grid, GridGeometry>();
   /** Latest props, and the props and key of the colouring in progress or last shown. */
   let props: Props | null = null, key = '', coloured: Props | null = null, colouredKey = '';
   /** The camera settled while hidden: the shown image is for an older view. */
@@ -198,8 +197,7 @@ export function cpuLiftHost(map: Map, post?: PostTask, ready?: () => void): Lift
     const shown = props, { mosaic, grid } = shown ?? {};
     if (!shown || !mosaic || !grid) return;
     try {
-      let geometry = geometries.get(grid);
-      if (!geometry) geometries.set(grid, geometry = prepareGridGeometry(grid));
+      const geometry = prepareGridGeometry(grid);
       const bounds = map.getBounds(), zoom = map.getZoom(), lat = (bounds.getSouth() + bounds.getNorth()) / 2;
       const texelMetres = (geometry.rotationAndMetrics(lat, (bounds.getWest() + bounds.getEast()) / 2)?.metersPerColumn ?? 0) * mosaic.stride;
       const { box, width, height } = viewImage([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()], zoom, texelMetres / metresPerPixel(lat, zoom), draping());
