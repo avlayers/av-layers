@@ -12,10 +12,8 @@ export const WIND_MSL_HEIGHTS = [100, 250, 500, 750, 1000, 1500, 2000, 2500, 300
 export const WIND_OVERVIEW_TILE_SIZE = 32;
 /** Overview mode index for top of usable lift (`0` = surface, `1..10` = `WIND_HEIGHTS` AGL, `11` = top of lift). */
 export const WIND_LIFT_MODE = WIND_HEIGHTS.length + 1;
-const WIND_LEGACY_OVERVIEW_MODES = WIND_LIFT_MODE + 1;
-/** Wind heights a version 6 overview carries: `0..11` as in versions 4–5, plus `12..23` = `WIND_MSL_HEIGHTS` MSL. */
-export const WIND_OVERVIEW_MODES = WIND_LEGACY_OVERVIEW_MODES + WIND_MSL_HEIGHTS.length;
-const overviewModesFor = (version = WIND_FRAME_VERSION): number => version >= 6 ? WIND_OVERVIEW_MODES : WIND_LEGACY_OVERVIEW_MODES;
+/** Wind heights an overview carries: `0..11` as above, plus `12..23` = `WIND_MSL_HEIGHTS` MSL. */
+export const WIND_OVERVIEW_MODES = WIND_LIFT_MODE + 1 + WIND_MSL_HEIGHTS.length;
 export const WIND_OVERVIEW_CELLS = WIND_OVERVIEW_TILE_SIZE ** 2;
 /** One mode of one overview tile: int16 u plane, int16 v plane, uint8 status plane. */
 export const WIND_OVERVIEW_CHUNK_BYTES = WIND_OVERVIEW_CELLS * 5;
@@ -48,13 +46,13 @@ export const WIND_FRAME_LIMIT = 32 * 1024;
 export const WIND_FRAME_MAX_PAGES = 128;
 export const WIND_FINE_CELL_BYTES = 10;
 /**
- * Map-data frame descriptor version the batch writes. Version 4 carries both lift layers, the lift
- * pyramid and one wind height per overview chunk; version 5 stores fine and lift chunks as byte
- * planes and adds scalar field pyramids; version 6 appends `WIND_MSL_HEIGHTS` overview modes.
- * Readers accept `WIND_FRAME_VERSIONS`, so a client deploy can precede the batch one.
+ * Map-data frame descriptor version the batch writes: both lift layers and the lift pyramid, fine and lift
+ * chunks as byte planes, scalar field pyramids, and `WIND_MSL_HEIGHTS` overview modes after the AGL ones.
+ * Readers accept `WIND_FRAME_VERSIONS`; at the next bump it lists the old and new version until no retained
+ * build or saved area has the old one, so a client deploy can precede the batch one.
  */
 export const WIND_FRAME_VERSION = 6;
-const WIND_FRAME_VERSIONS = [4, 5, 6] as const;
+const WIND_FRAME_VERSIONS = [WIND_FRAME_VERSION] as const;
 /** Stored lift = round(metres) + LIFT_VALUE_OFFSET, as uint16. Covers −1000 … 64535 m. */
 export const LIFT_VALUE_OFFSET = 1000;
 export const LIFT_OVERVIEW_TILE_SIZE = 32;
@@ -240,9 +238,6 @@ export function sampleFineTerrain(
   return { elevationM: interpolated ? blended : nearestM, status: 'valid', interpolated };
 }
 
-/** True when a descriptor's fine and lift chunks are stored as byte planes. */
-export const planarChunks = (frame: Pick<FrameLayout, 'version'>): boolean => frame.version >= 5;
-
 /**
  * Cells of `cellBytes` bytes as byte planes: byte 0 of every cell, then byte 1 of every cell, and
  * so on. Neighbouring cells share their high bytes and flags, so planes compress far better on the wire.
@@ -254,7 +249,7 @@ export function toBytePlanes(cells: Uint8Array, cellBytes: number): Uint8Array {
   return out;
 }
 
-/** The inverse of `toBytePlanes`: cells of `cellBytes` bytes, interleaved as in version 4. */
+/** The inverse of `toBytePlanes`: cells of `cellBytes` bytes, interleaved. */
 export function fromBytePlanes(planes: Uint8Array, cellBytes: number): Uint8Array {
   return interleavePlanes(planes, cellBytes, new Uint8Array(planes.length));
 }
@@ -370,7 +365,7 @@ const frameShape = <S extends z.ZodMiniType>(shardSchema: S) => ({ version: z.un
   lift: z.array(z.strictObject({ stride: z.number().check(z.int(), z.gte(2), z.lte(65536)), mask: z.optional(z.string().check(z.minLength(4), z.maxLength(8192))),
     shards: z.array(shardSchema).check(z.minLength(1), z.maxLength(WIND_FRAME_MAX_PAGES)) })).check(z.minLength(1), z.maxLength(16)),
   /**
-   * Version 5: scalar layers on the native grid, each a pyramid from stride 1 (native cells) with
+   * Scalar layers on the native grid, each a pyramid from stride 1 (native cells) with
    * stored = round(value × scale) + offset as uint16 and a flags byte per cell, in byte planes.
    * One chunk kind per layer holds every level's stored tiles, level after level, so a field
    * costs a page or two of objects rather than one per level.
@@ -379,15 +374,14 @@ const frameShape = <S extends z.ZodMiniType>(shardSchema: S) => ({ version: z.un
     levels: z.array(z.strictObject({ stride: z.number().check(z.int(), z.gte(1), z.lte(65536)), mask: z.optional(tileMaskString) })).check(z.minLength(1), z.maxLength(17)),
     shards: z.array(shardSchema).check(z.minLength(1), z.maxLength(WIND_FRAME_MAX_PAGES)) })).check(z.maxLength(MAX_FRAME_FIELDS)))
 });
-const fieldsNeedV5 = [(frame: { version: number; fields?: unknown }) => frame.fields === undefined || frame.version >= 5, { message: 'Scalar fields need map-data version 5' }] as const;
 const { version, ...frameRest } = frameShape(shard);
-export const windFrameSchema = z.strictObject({ version, frame: z.string(), ...frameRest }).check(z.refine(...fieldsNeedV5));
+export const windFrameSchema = z.strictObject({ version, frame: z.string(), ...frameRest });
 /**
  * A build's frame layout: every frame descriptor with its frame id and checksums removed, served
  * once per build when all frames match. Clients plan chunk requests from it; the API still checks
  * every chunk against its frame's checksums.
  */
-export const frameLayoutSchema = z.strictObject(frameShape(z.pick(shard, { bytes: true, count: true }))).check(z.refine(...fieldsNeedV5));
+export const frameLayoutSchema = z.strictObject(frameShape(z.pick(shard, { bytes: true, count: true })));
 export type WindFrame = z.infer<typeof windFrameSchema>;
 export type FrameLayout = z.infer<typeof frameLayoutSchema>;
 
@@ -432,7 +426,7 @@ export function assertWindFrameLayout(frame: FrameLayout, grids: { native: Pick<
   for (const level of frame.overview ?? []) {
     if (level.stride !== previous * 2) throw new Error('Wind overview stride mismatch');
     previous = level.stride;
-    const layout = windOverviewLayout(grids.native, level.stride, frame.version);
+    const layout = windOverviewLayout(grids.native, level.stride);
     if (level.shards.length !== layout.pages || layout.chunkBytes > WIND_CHUNK_LIMIT) throw new Error('Wind overview layout mismatch');
     for (const [page, shard] of level.shards.entries()) {
       const expected = layout.pageCount(page);
@@ -516,14 +510,13 @@ export function liftOverviewStrides(fine: Pick<Grid, 'width' | 'height'>): numbe
 // Status codes as in `layers.ts` (`STATUS_VALID`, `STATUS_UNAVAILABLE`), which this module does not import.
 const OVERVIEW_VALID = 0, OVERVIEW_UNAVAILABLE = 2;
 
-/** Mode index for a wind height and altitude reference in `version`, or -1 when the overview does not carry it. */
-export function overviewMode(height: 'surface' | 'lift' | number, reference: 'agl' | 'msl' = 'agl', version = WIND_FRAME_VERSION): number {
+/** Mode index for a wind height and altitude reference, or -1 when the overview does not carry it. */
+export function overviewMode(height: 'surface' | 'lift' | number, reference: 'agl' | 'msl' = 'agl'): number {
   if (height === 'surface') return 0;
   if (height === 'lift') return WIND_LIFT_MODE;
   if (reference === 'msl') {
-    if (version < 6) return -1;
     const index = (WIND_MSL_HEIGHTS as readonly number[]).indexOf(height);
-    return index < 0 ? -1 : WIND_LEGACY_OVERVIEW_MODES + index;
+    return index < 0 ? -1 : WIND_LIFT_MODE + 1 + index;
   }
   const index = (WIND_HEIGHTS as readonly number[]).indexOf(height);
   return index < 0 ? -1 : index + 1;
@@ -566,9 +559,9 @@ export const overviewU = (view: DataView, cell: number): number => view.getInt16
 export const overviewV = (view: DataView, cell: number): number => view.getInt16(WIND_OVERVIEW_CELLS * 2 + cell * 2, true) / WIND_SPEED_SCALE;
 export const overviewStatus = (view: DataView, cell: number): number => view.getUint8(WIND_OVERVIEW_CELLS * 4 + cell);
 
-/** Overview level `stride`: `tiles` tiles of 32×32 cells, published as `count` = tiles × modes chunks for `version`. */
-export function windOverviewLayout(grid: Pick<Grid, 'width' | 'height'>, stride: number, version = WIND_FRAME_VERSION) {
-  const width = Math.ceil(grid.width / stride), height = Math.ceil(grid.height / stride), modes = overviewModesFor(version);
+/** Overview level `stride`: `tiles` tiles of 32×32 cells, published as `count` = tiles × modes chunks. */
+export function windOverviewLayout(grid: Pick<Grid, 'width' | 'height'>, stride: number) {
+  const width = Math.ceil(grid.width / stride), height = Math.ceil(grid.height / stride), modes = WIND_OVERVIEW_MODES;
   const tiles = Math.ceil(width / WIND_OVERVIEW_TILE_SIZE) * Math.ceil(height / WIND_OVERVIEW_TILE_SIZE), count = tiles * modes;
   return { width, height, tiles, modes, count, chunkBytes: WIND_OVERVIEW_CHUNK_BYTES, pages: Math.ceil(count / WIND_INDEX_ENTRIES), pageCount: (page: number) => Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES) };
 }

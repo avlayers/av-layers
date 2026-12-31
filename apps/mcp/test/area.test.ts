@@ -76,7 +76,7 @@ function api(pinned: PinnedBuild, weather: Weather, { series = true, failSeries,
       const n = Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES);
       return { bytes: n * FIELD_CHUNK_BYTES, count: n };
     });
-    if (path.endsWith('/data-layout')) return json({ version: 5, levels: 1, tileSize: 16, fineTileSize: 64, wind: [{ bytes: 1, count: 1 }], fine: [{ bytes: 1, count: 1 }],
+    if (path.endsWith('/data-layout')) return json({ version: 6, levels: 1, tileSize: 16, fineTileSize: 64, wind: [{ bytes: 1, count: 1 }], fine: [{ bytes: 1, count: 1 }],
       lift: [{ stride: 2, shards: [{ bytes: 1, count: 1 }] }], fields: Object.entries(FIELDS).map(([layer, encoding]) => ({ layer, ...encoding, levels, shards: shard(offsets.at(-1)!) })) });
     if (path.endsWith('/series')) return series ? json({ frames: ids, kinds: Object.keys(FIELDS).map(layer => ({ kind: `field-${layer}`, chunkBytes: FIELD_CHUNK_BYTES, window: 12, chunks: offsets.at(-1)! })) }) : json({ title: 'not-found' }, 404);
     if (path.endsWith('/series/pack')) {

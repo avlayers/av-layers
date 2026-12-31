@@ -310,7 +310,7 @@ describe('map-data single-listing verification across validateBuild and publish'
         return { layer, scale: encoding.scale, offset: encoding.offset, levels: [{ stride: 1 }], shards: [{ ...binRef, indexSha256: idxRef.sha256, count: 1 }] };
       });
       const descriptor = {
-        version: 5 as const, frame: frame.id, levels: 1, tileSize: 16, fineTileSize: WIND_FINE_TILE_SIZE as 64,
+        version: 6 as const, frame: frame.id, levels: 1, tileSize: 16, fineTileSize: WIND_FINE_TILE_SIZE as 64,
         wind: [{ ...wBinRef, indexSha256: wIdxRef.sha256, count: windLay.count }],
         fine: [{ ...fBinRef, indexSha256: fIdxRef.sha256, count: fineLay.count }],
         lift,

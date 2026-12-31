@@ -249,7 +249,7 @@ async function encodeLiftTile(fine: WholeDomainGrid['fine'], stride: number, tx:
   return bytes;
 }
 
-// Scalar fields: native-grid layers published as numeric pyramids (map-data version 5), stored as `FIELD_ENCODINGS` says.
+// Scalar fields: native-grid layers published as numeric pyramids, stored as `FIELD_ENCODINGS` says.
 
 /** Stored tiles of each field level: native tiles over acquired cells, then every level tile over a stored one below. */
 function selectFieldLevels(native: WholeDomainGrid['native'], sparsity?: WindSparsity): TileSelection[] {
@@ -812,7 +812,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
               const slot = x < grid.width && y < grid.height ? slotFor(y * grid.width + x) : -1;
               return slot < 0 ? null : normalizedWindColumn(frame, slot);
             }), frame.hgtM.length + 1) : encodeFineTargets(prepared, terrain, lift, x0, y0);
-            // Version 5 stores fine and lift chunks as byte planes.
+            // Fine and lift chunks are stored as byte planes.
             return liftLayout ? toBytePlanes(cells, LIFT_OVERVIEW_CELL_BYTES) : kind === 'fine' ? toBytePlanes(cells, WIND_FINE_CELL_BYTES) : cells;
       });
     };

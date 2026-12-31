@@ -6,7 +6,7 @@ import { buildIdSchema, canonicalGridJson, MAX_PROFILE_LEVELS, prepareGridGeomet
 import { frameChunkPath, framePath, runPath } from '@av/contracts/paths';
 import { getProduct } from '@av/contracts/models';
 import {
-  assertWindFrameLayout, decodeTileMask, FINE_CELL, interleaveBytePlanesInPlace, parseWindFrame, planarChunks, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, windLayout
+  assertWindFrameLayout, decodeTileMask, FINE_CELL, interleaveBytePlanesInPlace, parseWindFrame, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, windLayout
 } from '@av/contracts/wind-data';
 import { starRatingModel, terrainReference } from '@av/forecast';
 import { decodeStarReason, deriveNativeColumnDiagnostics, STAR_CHECK_GUSTS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_RATING_PARAMETERS as P } from '@av/soaring';
@@ -80,7 +80,7 @@ async function terrain(plan: WholeDomainGrid, rows: Profile[], cache: string, ap
     if (!tile) {
       const raw = await bytes(slot, layout.chunkBytes);
       if (raw.length !== layout.chunkBytes) throw new Error('Truncated terrain tile');
-      if (planarChunks(frame)) interleaveBytePlanesInPlace(raw, WIND_FINE_CELL_BYTES);
+      interleaveBytePlanesInPlace(raw, WIND_FINE_CELL_BYTES);
       tile = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
       tiles.set(slot, tile);
     }

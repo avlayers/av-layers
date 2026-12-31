@@ -138,7 +138,7 @@ it('rejects an encoded object set that cannot fit its receipt before creating ar
   expect(write(1, 120)).toThrow('Wind objects exceed receipt budget');
 });
 
-it('encodes v4 fine cells with both lift layers, statuses, support and coverage', () => {
+it('encodes fine cells with both lift layers, statuses, support and coverage', () => {
   const grid = latlon(8, 1), prepared = prepare({ native: grid, fine: grid }, dense(8, 1, x => x < 6, x => x === 6, 'a'));
   // 0 valid, 1 no-lift (MSL = terrain, AGL = 0), 2 unavailable (NaN), 3 lift beyond uint16, 4 terrain beyond int16, 5 invalid terrain, 6 halo, 7 outside.
   const terrain = { elevationM: Float32Array.of(123.4, 845.6, 10, 10, 40000, 21, 30), valid: Uint8Array.of(1, 1, 1, 1, 1, 0, 1) };

@@ -138,7 +138,7 @@ function makeFixtureWithMapData(opts?: { readonly nativeWidth?: number; readonly
   }));
   const modeChunk = encodeOverviewMode(new Float32Array(1024).fill(5.5), new Float32Array(1024).fill(0.5), new Uint8Array(1024).fill(STATUS_VALID));
   const overview = oStrides.map(stride => ({
-    stride, shards: putShard(`overview-${stride}-0`, windOverviewLayout(native.grid, stride, 6).tiles * WIND_OVERVIEW_MODES, modeChunk)
+    stride, shards: putShard(`overview-${stride}-0`, windOverviewLayout(native.grid, stride).tiles * WIND_OVERVIEW_MODES, modeChunk)
   }));
 
   const makeField = (layer: string, { scale, offset }: { scale: number; offset: number }, val: number) => {

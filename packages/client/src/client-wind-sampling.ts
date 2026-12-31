@@ -79,12 +79,12 @@ export function overviewCoordinate(point: number, length: number, stride: number
 }
 
 /**
- * A lift pyramid tile: 32×32 six-byte cells with valid flag bytes. A planar (v5) tile is
+ * A lift pyramid tile: 32×32 six-byte cells with valid flag bytes, stored as byte planes. It is
  * interleaved in place first, so the cache holds one copy; decode each fetched buffer once.
  */
-export function validateLiftChunk(stored: Uint8Array, planar = false): DataView {
+export function validateLiftChunk(stored: Uint8Array): DataView {
   if (stored.length !== LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES) throw new Error('Invalid lift chunk size');
-  const bytes = planar ? interleaveBytePlanesInPlace(stored, LIFT_OVERVIEW_CELL_BYTES) : stored;
+  const bytes = interleaveBytePlanesInPlace(stored, LIFT_OVERVIEW_CELL_BYTES);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   for (let i = 0; i < bytes.length; i += LIFT_OVERVIEW_CELL_BYTES) {
     if (!validLiftFlags(view.getUint8(i + 4)) || !validLiftFlags(view.getUint8(i + 5))) throw new Error('Invalid lift chunk');
@@ -93,19 +93,19 @@ export function validateLiftChunk(stored: Uint8Array, planar = false): DataView 
 }
 
 /**
- * Validates one fetched chunk. `planar` (v5) fine and lift chunks are interleaved in place as in
- * v4, so readers see one layout and the cache holds one copy; decode each fetched buffer once.
+ * Validates one fetched chunk. Fine and lift chunks, stored as byte planes, are interleaved in place,
+ * so readers see one layout and the cache holds one copy; decode each fetched buffer once.
  */
-export function validateChunk(kind: string, stored: Uint8Array, tileSize: number, levels: number, isOverview: boolean, planar = false): PackedWindChunk | DataView {
+export function validateChunk(kind: string, stored: Uint8Array, tileSize: number, levels: number, isOverview: boolean): PackedWindChunk | DataView {
   let bytes = stored;
   if (kind === 'wind') {
     const columns = decodePackedWindChunk(bytes);
     if (columns.count !== tileSize ** 2 || columns.levels !== levels) throw new Error('Numeric chunk dimensions mismatch');
     return columns;
   }
-  if (kind.startsWith('lift-')) return validateLiftChunk(bytes, planar);
+  if (kind.startsWith('lift-')) return validateLiftChunk(bytes);
   if (isOverview) return validateOverviewMode(bytes);
-  if (planar) bytes = interleaveBytePlanesInPlace(bytes, WIND_FINE_CELL_BYTES);
+  bytes = interleaveBytePlanesInPlace(bytes, WIND_FINE_CELL_BYTES);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   for (let i = 0; i < bytes.length; i += WIND_FINE_CELL_BYTES) if (!validFineCell(view, i)) throw new Error('Invalid numeric companion');
   return view;

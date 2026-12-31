@@ -35,7 +35,7 @@ function publish(store: Store, buildId: string, retained: string[] = [], frameCo
       store.set(`${prefix}/map-data/f${frame}/${kind}-${page}.bin`, bytes);
       return { sha256: sha(bytes), bytes: bytes.length, indexSha256: 'a'.repeat(64), count };
     }));
-    const descriptor = { version: 5, frame: `f${frame}`, levels: 1, tileSize: 1, fineTileSize: 64, wind: shards[2], fine: shards[0], lift: [{ stride: 2, shards: shards[1] }] };
+    const descriptor = { version: 6, frame: `f${frame}`, levels: 1, tileSize: 1, fineTileSize: 64, wind: shards[2], fine: shards[0], lift: [{ stride: 2, shards: shards[1] }] };
     change?.(frame, descriptor);
     const bytes = json(descriptor);
     store.set(`${prefix}/map-data/f${frame}.json`, bytes);

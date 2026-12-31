@@ -12,7 +12,7 @@ const shards = [{ bytes: 1, count: 1 }];
 const fineTotal = windLayout(fine.width, fine.height, 64).total, present = new Uint8Array(Math.ceil(fineTotal / 8)).fill(0xff);
 present[0] = 0xfe;
 const layout: FrameLayout = {
-  version: 5, levels: 20, tileSize: 16, fineTileSize: 64, fineMask: encodeTileMask(present, fineTotal), wind: shards, fine: shards,
+  version: 6, levels: 20, tileSize: 16, fineTileSize: 64, fineMask: encodeTileMask(present, fineTotal), wind: shards, fine: shards,
   overview: overviewStrides(native).map(stride => ({ stride, shards })),
   lift: liftOverviewStrides(fine).map(stride => ({ stride, shards })),
   fields: [{ layer: 'precip-rate', scale: 100, offset: 0, levels: fieldStrides(native).map(stride => ({ stride })), shards }]
@@ -32,11 +32,9 @@ it('holds every chunk a view inside the pack requests', () => {
 });
 
 it('holds every height of the finest wind overview and native wind only for detail areas', () => {
-  const finest = layout.overview![0]!.stride, shape = windOverviewLayout(native, finest, layout.version), covered = tilesForBounds(native, pack, 32 * finest, 2 * finest)!;
-  expect(shape.modes).toBe(12);
-  expect(ids(`overview-${finest}`)).toEqual(Array.from({ length: shape.modes }, (_, mode) => covered.map(tile => mode * shape.tiles + tile)).flat());
-  const v6OverviewIds = packTiles({ ...layout, version: 6 }, { native, fine }, pack).filter(tile => tile.kind === `overview-${finest}`).map(tile => tile.tile);
-  expect(v6OverviewIds).toEqual(Array.from({ length: WIND_OVERVIEW_MODES }, (_, mode) => covered.map(tile => mode * shape.tiles + tile)).flat());
+  const finest = layout.overview![0]!.stride, shape = windOverviewLayout(native, finest), covered = tilesForBounds(native, pack, 32 * finest, 2 * finest)!;
+  expect(shape.modes).toBe(WIND_OVERVIEW_MODES);
+  expect(ids(`overview-${finest}`)).toEqual(Array.from({ length: WIND_OVERVIEW_MODES }, (_, mode) => covered.map(tile => mode * shape.tiles + tile)).flat());
   expect(tiles.some(tile => tile.kind.startsWith('overview-') && tile.kind !== `overview-${finest}`)).toBe(false);
   // A pack too wide for 64 tiles of a level also holds the next one, which a view of the whole pack loads.
   const big: Grid = { ...native, width: 8192, height: 4096, dx: 0.01, dy: 0.01 }, box: GeographicBounds = [1, 1, 60, 39];

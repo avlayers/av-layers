@@ -1,4 +1,4 @@
-import { fineTerrainSlots, sampleFineTerrain, validFineTerrain, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseFrameLayout, planarChunks, windFrameLayout, windFrameParts, windDataSchema, windLayout, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
+import { fineTerrainSlots, sampleFineTerrain, validFineTerrain, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseFrameLayout, windFrameLayout, windFrameParts, windDataSchema, windLayout, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
 import { planPreparedSample } from '@av/contracts/sample-reduction';
 import { hexSlice, prepareGridGeometry, sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { renderedFrames } from '@av/contracts/publication';
@@ -295,7 +295,6 @@ export async function readPointFineTerrainM(
   const mask = decodeTileMask(descriptor.fineMask, fineTotal.count);
   const neededSlots = fineTerrainSlots(fine.grid, plan, mask);
   const tileBytes = fineTotal.chunkBytes;
-  const planar = planarChunks(descriptor);
   const chunkCache = windObjects(bucket);
   const until = Date.parse(entry.expiresAt);
   const views = new Map<number, DataView>();
@@ -307,7 +306,7 @@ export async function readPointFineTerrainM(
     } else {
       const raw = await windChunk(bucket, m, entry, firstFrame, 'fine', slot, ctx, reads);
       if (raw.byteLength !== tileBytes) fail(503, 'publication-invalid', 'Invalid fine terrain chunk length');
-      bytes = planar ? interleaveBytePlanesInPlace(raw, WIND_FINE_CELL_BYTES) : raw;
+      bytes = interleaveBytePlanesInPlace(raw, WIND_FINE_CELL_BYTES);
       chunkCache.set(chunkKey, bytes, bytes.byteLength, until);
     }
     views.set(slot, new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength));
