@@ -1,7 +1,7 @@
 import './styles/index.css';
 import './features/launches/launches.css';
 
-import { browserTimeZone, setNumberLanguage, type UnitPreferences } from '@av/client';
+import { browserTimeZone, createForecastFetch, setNumberLanguage, type UnitPreferences } from '@av/client';
 import { installClientErrorReporter } from '@av/client/error-report';
 import type { WindgramTheme } from '@av/windgram';
 import { render, type ComponentType } from 'preact';
@@ -13,7 +13,6 @@ import { launchDirectoryUrl, parseLaunchRoute, syncBrowserPath, type LaunchRoute
 import { hasPacks } from './features/packs/pack-flag';
 import { createSavedPlaces } from './features/sites/saved-places';
 import { LaunchCatalog } from './features/sites/launch-catalog';
-import { reloadOnDeploy } from './platform/deploy-reload';
 import { readStored, safeStorage, writeStored } from './platform/storage';
 import { resolveUnits, toUnitPreferences, writeUnitPreferences, type LinkedUnits } from './platform/units';
 import { THEME_STORAGE_KEY, DEFAULT_THEME, parseMapTheme, themeChrome, type MapTheme } from './themes/registry';
@@ -56,14 +55,11 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   const [wgTheme, setWgThemeState] = useState<WindgramTheme>(() => resolveRouteWgTheme(route.wgTheme));
   const [units, setUnitsState] = useState<UnitPreferences>(() => resolveRouteUnits(route.units));
 
-  const [launchPage, setLaunchPage] = useState<{
-    readonly Page: ComponentType<LaunchPageProps>;
-    readonly createFetch: typeof import('./features/launches/launch-page').createForecastFetch;
-  } | null>(null);
+  const [LaunchPageComp, setLaunchPageComp] = useState<ComponentType<LaunchPageProps> | null>(null);
   const [opening, setOpening] = useState<{ slug: string; lookup: ReturnType<LaunchCatalog['resolveSlug']> } | null>(null);
   const [chunkFailed, setChunkFailed] = useState(false);
   const [chunkAttempt, setChunkAttempt] = useState(0);
-  const scheduler = useMemo(() => route.kind === 'launch' && launchPage ? launchPage.createFetch() : null, [launchPage, route.kind]);
+  const scheduler = useMemo(() => route.kind === 'launch' ? createForecastFetch() : null, [route.kind]);
   useEffect(() => () => scheduler?.dispose(), [scheduler]);
   const catalog = useMemo(() => new LaunchCatalog(fetchJson), []);
   const savedPlaces = useMemo(() => createSavedPlaces(safeStorage()), []);
@@ -77,7 +73,9 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   // Mount the shared popover dismiss stack (Escape returns focus to summary, outside press swallows click)
   useEffect(() => {
     const ac = new AbortController();
-    reloadOnDeploy(ac.signal, () => false);
+    void import('./platform/deploy-reload').then(({ reloadOnDeploy }) => {
+      if (!ac.signal.aborted) reloadOnDeploy(ac.signal, () => false);
+    }, () => {});
     const popovers = createDismissStack(document, ac.signal);
     document.addEventListener('pointerdown', event => { popovers.pressOutside(event.target); }, { signal: ac.signal });
     document.addEventListener('keydown', event => {
@@ -88,23 +86,23 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
 
   const slug = route.spot ? null : route.slug;
   useEffect(() => {
-    setOpening(!launchPage && slug && navigator.onLine && !hasPacks() && !catalog.worldLoaded
+    setOpening(!LaunchPageComp && slug && navigator.onLine && !hasPacks() && !catalog.worldLoaded
       ? { slug, lookup: catalog.resolveSlug(slug) } : null);
-  }, [launchPage, catalog, slug]);
+  }, [LaunchPageComp, catalog, slug]);
 
   useEffect(() => {
-    if (route.kind !== 'launch' || launchPage) return;
+    if (route.kind !== 'launch' || LaunchPageComp) return;
     let active = true;
     setChunkFailed(false);
     import('./features/launches/launch-page').then(
-      mod => { if (active) setLaunchPage({ Page: mod.LaunchPage, createFetch: mod.createForecastFetch }); },
+      mod => { if (active) setLaunchPageComp(() => mod.LaunchPage); },
       error => {
         errorReporter?.report('chunk', error);
         if (active) setChunkFailed(true);
       }
     );
     return () => { active = false; };
-  }, [launchPage, chunkAttempt, route.kind]);
+  }, [LaunchPageComp, chunkAttempt, route.kind]);
 
   useLayoutEffect(() => {
     const dark = themeChrome(theme).darkChrome;
@@ -207,7 +205,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
         </main>
       );
     }
-    if (!launchPage) {
+    if (!LaunchPageComp) {
       return (
         <>
           <nav class="launch-sticky-bar glass" aria-label="Launch controls">
@@ -221,7 +219,6 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
         </>
       );
     }
-    const LaunchPageComp = launchPage.Page;
     return (
       <LaunchPageComp
         key={route.slug ?? ''}

@@ -69,8 +69,6 @@ import { firstVisitTime } from '../timeline/arrival-hour';
 import { DisplaySettingsPopover } from './display-settings';
 import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, syncBrowserPath, type LaunchRoute } from './launch-route';
 
-export { createForecastFetch } from '@av/client';
-
 export interface LaunchPageProps {
   readonly route: LaunchRoute;
   readonly apiBaseUrl: string;
@@ -99,12 +97,12 @@ const SITE_TILE_WAIT_MS = 8_000;
 /** Merge a saved/earlier launch record under a newer online record without losing directions or leaking `own`. */
 function mergeSaved(saved: Site | null, online: Site): Site {
   if (!saved) return online;
-  const { own: _own, wind: savedWind, windEstimated: savedEst, ...savedRest } = saved;
-  return {
-    ...savedRest,
-    ...(online.wind === undefined && savedWind !== undefined ? { wind: savedWind, ...(savedEst ? { windEstimated: true as const } : {}) } : {}),
-    ...online
-  };
+  const { own: _, wind, windEstimated, ...rest } = saved;
+  return { ...rest, ...(online.wind === undefined && wind !== undefined ? { wind, ...(windEstimated ? { windEstimated } : {}) } : {}), ...online };
+}
+
+function patchReadySite(current: SiteLookup, next: Site): SiteLookup {
+  return current.kind === 'ready' ? { kind: 'ready', site: mergeSaved(current.site, next) } : current;
 }
 
 /** Fallback for Auto on LaunchPage when `resolveAutoBuild` finds no map-horizon model covering `validTimeMs`. */
@@ -201,9 +199,10 @@ function trackScroll(main: HTMLElement) {
 
 function onResume(check: () => void) {
   const events = new AbortController(), options = { signal: events.signal };
-  window.addEventListener('pageshow', check, options);
-  document.addEventListener('visibilitychange', check, options);
-  window.addEventListener('online', check, options);
+  const run = () => { if (document.visibilityState === 'visible' && navigator.onLine !== false) check(); };
+  window.addEventListener('pageshow', run, options);
+  document.addEventListener('visibilitychange', run, options);
+  window.addEventListener('online', run, options);
   return () => events.abort();
 }
 
@@ -635,17 +634,11 @@ export function LaunchPage({
       await catalog.loadTile(key, force);
       if (!active || !catalog.hasLoadedTile(key)) return;
       const tiled = route.spot ? catalog.at(at) : catalog.launchAt(at);
-      if (tiled) {
-        setSiteLookup(current => current.kind === 'ready' ? { kind: 'ready', site: mergeSaved(current.site, tiled) } : current);
-      }
+      if (tiled) setSiteLookup(current => patchReadySite(current, tiled));
       setDirectionsUnknown(false);
     };
     void read(false);
-    const stop = onResume(() => {
-      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
-        void read(true);
-      }
-    });
+    const stop = onResume(() => { void read(true); });
     return () => { active = false; stop(); };
   }, [catalog, directionsUnknown, route.spot, siteLat, siteLon]);
 
@@ -661,7 +654,7 @@ export function LaunchPage({
         if (!active || !catalog.worldLoaded) return;
         setWorldLoaded(true);
         const enriched = route.spot && catalog.at(route.spot);
-        if (enriched) setSiteLookup(current => current.kind === 'ready' ? { kind: 'ready', site: mergeSaved(current.site, enriched) } : current);
+        if (enriched) setSiteLookup(current => patchReadySite(current, enriched));
       });
     };
     const timer = discovering ? setTimeout(run, 10_000) : undefined;
@@ -694,7 +687,7 @@ export function LaunchPage({
     };
     void read();
     const stop = onResume(() => {
-      if (missing && document.visibilityState === 'visible' && navigator.onLine !== false) {
+      if (missing) {
         resetAirspacePresence();
         void read();
       }
