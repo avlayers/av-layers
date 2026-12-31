@@ -85,8 +85,8 @@ interface PlanOptions {
 const nonnegativeNumber = z.number().check(z.nonnegative());
 const metricsSchema = z.strictObject({
   frames: z.record(z.string(), frameSummarySchema),
-  phasesMs: z.strictObject({ acquireMs: nonnegativeNumber, deriveMs: nonnegativeNumber, packMs: nonnegativeNumber, renderMs: nonnegativeNumber, uploadMs: nonnegativeNumber }),
-  renderer: z.record(z.string(), z.unknown()), acquisition: z.record(z.string(), z.unknown()),
+  phasesMs: z.strictObject({ acquireMs: nonnegativeNumber, deriveMs: nonnegativeNumber, packMs: nonnegativeNumber, uploadMs: nonnegativeNumber }),
+  packFinishWallMs: nonnegativeNumber, acquisition: z.record(z.string(), z.unknown()),
   elapsedMs: nonnegativeNumber.check(z.lte(BUILD_BUDGETS.elapsedMs)), peakRssBytes: nonnegativeNumber.check(z.lte(BUILD_BUDGETS.peakRssBytes))
 });
 function withProcessPeakRss(metrics: z.infer<typeof metricsSchema>) {
@@ -98,7 +98,6 @@ function withProcessPeakRss(metrics: z.infer<typeof metricsSchema>) {
 const sampleShardSchema = z.strictObject({ firstBlock: z.number().check(z.int(), z.nonnegative()), blockCount: z.number().check(z.int(), z.positive()), storedCells: z.number().check(z.int(), z.positive()), bytes: z.number().check(z.int(), z.positive()), key: z.string().check(z.minLength(1)), sha256: digestSchema });
 const wholeDomainReceiptSchema = z.strictObject({
   version: z.literal(2), planHash: digestSchema, shard: z.number().check(z.int(), z.gte(0), z.lte(MAX_FORECAST_SHARDS - 1)),
-  artifacts: z.tuple([]),
   provenance: z.array(provenanceFrameReferenceSchema).check(z.minLength(1), z.maxLength(MAX_SAMPLE_VALUES)),
   surfaces: z.array(z.strictObject({ id: z.enum(['native', 'fine']), channelCount: z.number().check(z.int(), z.positive()), shards: z.array(sampleShardSchema).check(z.minLength(1)),
     profiles: z.optional(z.strictObject({ levelCount: z.number().check(z.int(), z.positive(), z.lte(256)), recordBytes: z.number().check(z.int(), z.positive()), shards: z.array(sampleShardSchema).check(z.minLength(1)) })) })).check(z.minLength(1), z.maxLength(2)),
@@ -391,7 +390,7 @@ async function uploadShardFiles(root: string, store: ObjectStorage, files: reado
   const readers = [first, ...Array.from({ length: lanes - 1 }, () => createLocalFileReader(MAX_V5_SHARD_BYTES))];
   await uploadBounded(files.map((file, index) => ({ ...file, index })), bytes, async file => {
     const path = localPath(root, file.key);
-    const write = (bytes: Uint8Array) => writeImmutable(store, file.key, bytes, { contentType: file.contentType, signal, expectedSha256: file.sha256, requireDigestMetadata: true });
+    const write = (bytes: Uint8Array) => writeImmutable(store, file.key, bytes, { contentType: file.contentType, signal, expectedSha256: file.sha256, requireDigestMetadata: true, createFirst: true });
     if (file.size > MAX_V5_SHARD_BYTES) { receipts[file.index] = await write(await readLocalFile(path, BUILD_BUDGETS.samplePackBytes, file.size, signal)); return; }
     const read = readers.pop()!;
     try { receipts[file.index] = await read(path, file.size, write, signal); } finally { readers.push(read); }
@@ -477,7 +476,7 @@ export async function buildShard(options: ForecastInputs & { plan: BuildPlan; sh
     }
     const metrics = { ...result.metrics, phasesMs: { ...result.metrics.phasesMs, uploadMs: Date.now() - uploadStarted } };
     const receipt: WholeDomainReceipt = wholeDomainReceiptSchema.parse({ version: 2, planHash: planHash(plan), shard,
-      artifacts: [], provenance,
+      provenance,
       surfaces: result.surfaces.map(surface => ({ id: surface.kind, channelCount: surface.layout.channelCount,
         shards: surface.shards!,
         ...(surface.profiles ? { profiles: { levelCount: surface.profiles.levelCount, recordBytes: surface.profiles.recordBytes, shards: surface.profiles.shards } } : {}) })), metrics: withProcessPeakRss(metrics), ...(objects.length ? { objects } : {}), ...(plan.numericWind ? { numeric: { frames: numericResult.frames, objects: numericObjects } } : {}) });
@@ -648,12 +647,12 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
       layers: [...layers], layout, shards, ...(profiles ? { profiles } : {}), ...(id === 'fine' ? { terrain: { dataId: terrainData.descriptor.dataId, verticalDatum: terrainData.descriptor.source.verticalDatum,
       surface: terrainData.descriptor.source.surface, ref: whole.terrain, layoutVersion: 1 as const } } : {}) });
   }
-  const phasesMs = { acquireMs: 0, deriveMs: 0, packMs: 0, renderMs: 0, uploadMs: 0 };
+  const phasesMs = { acquireMs: 0, deriveMs: 0, packMs: 0, uploadMs: 0 };
   for (const receipt of receipts) for (const key of Object.keys(phasesMs) as (keyof typeof phasesMs)[]) phasesMs[key] += receipt.metrics.phasesMs[key];
   const frames = plannedFrames(plan, options.product);
   const result: FinishWholeDomainOptions['result'] = { cycle: plan.cycle, forcingCycle: plan.forcingCycle, forcingModel: plan.forcingModel, frames,
     receipts: receipts.flatMap(receipt => receipt.provenance), surfaces, capacity,
-    metrics: { phasesMs: { ...phasesMs, ...scalarPhasesMs }, renderer: { shards: receipts.map(receipt => receipt.metrics.renderer) }, emptyLayers,
+    metrics: { phasesMs: { ...phasesMs, ...scalarPhasesMs }, emptyLayers,
       peakRssBytes: Math.max(plan.preparation.peakRssBytes, process.resourceUsage().maxRSS * 1024, ...receipts.map(receipt => receipt.metrics.peakRssBytes)) } };
   const hourObjects = options.store ? receipts.flatMap(receipt => {
     if (!receipt.objects) throw new Error('Forecast shard lacks remote object receipts');

@@ -139,22 +139,19 @@ function corridorSpanEffectiveGs(
 
 const LAND_RAY_CAP_CACHE = new WeakMap<Uint8Array, { readonly tag: number; readonly caps: Float32Array }>();
 
-function precomputeLandRayCaps(lattice: XcLattice, basis: GridMetricBasis, onlyCell?: number): Float32Array {
+function precomputeLandRayCaps(lattice: XcLattice, basis: GridMetricBasis): Float32Array {
   const { columns: C, rows: R, covered, land, dxM, dyM, wrapLongitude } = lattice;
   const cells = C * R;
   let tag = (((C * 65537 + R) ^ Math.imul(Math.round(dxM), 257) ^ Math.imul(Math.round(dyM), 131)) << 1) | (wrapLongitude ? 1 : 0);
-  if (onlyCell === undefined) {
-    for (let i = 0; i < cells; i++) tag = (Math.imul(tag, 31) + (covered[i]! << 1) + land[i]!) | 0;
-    const hit = LAND_RAY_CAP_CACHE.get(land);
-    if (hit && hit.tag === tag && hit.caps.length === cells * TRI_DIRS) return hit.caps;
-  }
+  for (let i = 0; i < cells; i++) tag = (Math.imul(tag, 31) + (covered[i]! << 1) + land[i]!) | 0;
+  const hit = LAND_RAY_CAP_CACHE.get(land);
+  if (hit && hit.tag === tag && hit.caps.length === cells * TRI_DIRS) return hit.caps;
   const maxDomainM = Math.min(MAX_RAY_M, Math.hypot(C * dxM, R * dyM));
   const gridSpec = { width: C, height: R, wrapLongitude };
   const { dFxEast, dFyEast, dFxNorth, dFyNorth } = basis;
   const caps = new Float32Array(cells * TRI_DIRS);
-  const startCell = onlyCell ?? 0, endCell = onlyCell !== undefined ? onlyCell + 1 : cells;
 
-  for (let cell = startCell; cell < endCell; cell++) {
+  for (let cell = 0; cell < cells; cell++) {
     if (!covered[cell] || !land[cell]) continue;
     const r0 = (cell / C) | 0, c0 = cell - r0 * C;
     const fxE = dFxEast[cell]!, fyE = dFyEast[cell]!, fxN = dFxNorth[cell]!, fyN = dFyNorth[cell]!;
@@ -173,7 +170,7 @@ function precomputeLandRayCaps(lattice: XcLattice, basis: GridMetricBasis, onlyC
       caps[base + d] = cap;
     }
   }
-  if (onlyCell === undefined) LAND_RAY_CAP_CACHE.set(land, { tag, caps });
+  LAND_RAY_CAP_CACHE.set(land, { tag, caps });
   return caps;
 }
 
@@ -186,7 +183,7 @@ function evalCellClosedTriangleAtFrame(
   sc: TriScratch
 ): number {
   if (openMaxM < MIN_OPEN_M) return 0;
-  const { lattice, basis, maxLatticeVAir, maxWindMps, maxCircuitGsMps, vAirField, frameDtSec, dpNext, dayIds, termBlocked } = ctx;
+  const { lattice, basis, maxLatticeVAir, maxWindMps, maxCircuitGsMps, vAirField, flightSec, dpNext, dayIds, termBlocked } = ctx;
   const { columns: C, windU, windV } = lattice;
   const cells = C * lattice.rows, F = lattice.frames.length;
   const startDay = dayIds[f0 * cells + cell]!;
@@ -197,7 +194,7 @@ function evalCellClosedTriangleAtFrame(
   while (maxWin < MAX_TRI_WINDOW_FRAMES && f0 + maxWin < F) {
     const fc = (f0 + maxWin) * cells + cell;
     if (dayIds[fc] !== startDay || vAirField[fc]! <= 0) break;
-    fullWinSec += frameDtSec[f0 + maxWin]!;
+    fullWinSec += flightSec(f0 + maxWin, cell);
     maxWin++;
   }
   if (!maxWin) return 0;
@@ -287,7 +284,7 @@ function evalCellClosedTriangleAtFrame(
     const ts4 = f0 + ((winLen * SPLIT_IN) | 0);
     const checkT = allowT && !triedT && !returnBlocked(ts4, h3);
     if (vBlocked && !checkT) {
-      totalSec -= frameDtSec[f0 + winLen - 1]!;
+      totalSec -= flightSec(f0 + winLen - 1, cell);
       continue;
     }
 
@@ -418,7 +415,7 @@ function evalCellClosedTriangleAtFrame(
         triedT = true;
       }
     }
-    totalSec -= frameDtSec[f0 + winLen - 1]!;
+    totalSec -= flightSec(f0 + winLen - 1, cell);
   }
   return bestTriM;
 }
@@ -427,9 +424,8 @@ function evalCellClosedTriangleAtFrame(
 export function solveXcGrid(
   rawLattice: XcLattice,
   polar: XcWingPolar = wingFromSpeedKmh(),
-  options?: SolveXcGridOptions
+  options?: Pick<SolveXcGridOptions, 'checkpoint' | 'onAllocateBytes' | 'allowWindHazard'>
 ): SolvedXcFields {
-  const onlyTriCell = options?.triangleCell;
   let landRayCaps: Float32Array | null = null;
   const sc: TriScratch = {
     rayCap12: new Float32Array(TRI_DIRS),
@@ -444,7 +440,7 @@ export function solveXcGrid(
     env: null
   };
   return solveXcOpenGrid(rawLattice, polar, options, (ctx, f, cell, maxD) => {
-    if (maxD < MIN_OPEN_M || (onlyTriCell !== undefined && cell !== onlyTriCell)) return 0;
+    if (maxD < MIN_OPEN_M) return 0;
     const { lattice, vAirField } = ctx;
     sc.env ??= {
       gridSpec: { width: lattice.columns, height: lattice.rows, wrapLongitude: lattice.wrapLongitude },
@@ -454,7 +450,7 @@ export function solveXcGrid(
       ceilingM: lattice.ceilingM, crestM: lattice.crestM, vAirField, windU: lattice.windU, windV: lattice.windV,
       clearM: 0
     };
-    landRayCaps ??= precomputeLandRayCaps(lattice, ctx.basis, onlyTriCell);
+    landRayCaps ??= precomputeLandRayCaps(lattice, ctx.basis);
     return evalCellClosedTriangleAtFrame(ctx, landRayCaps, f, cell, maxD, sc);
   });
 }

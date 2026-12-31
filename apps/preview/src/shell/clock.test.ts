@@ -16,7 +16,7 @@ const GFS: TimelineLink = { name: 'GFS', outlook: true };
  * The Clock on five days of hourly frames, with frames and timers stepped by hand. `onSelect` answers as the app does:
  * it takes the hour and echoes it through `update`.
  */
-function world(options: { link?: TimelineLink; hours?: number; tail?: number; lane?: number; needle?: number; selected?: number; centre?: [number, number]; zone?: string; start?: number } = {}) {
+function world(options: { link?: TimelineLink; hours?: number; tail?: number; hourly?: number; lane?: number; needle?: number; selected?: number; centre?: [number, number]; zone?: string; start?: number } = {}) {
   const window = new Window({ url: 'http://localhost/' }), doc = window.document as unknown as Document;
   let clock = 1000, ids = 0, selected = options.selected ?? 30, link = options.link ?? null, refuse = false;
   const frames = new Map<number, (time: number) => void>(), timers = new Map<number, { at: number; run(): void }>();
@@ -44,7 +44,7 @@ function world(options: { link?: TimelineLink; hours?: number; tail?: number; la
   /** The outlook's hours past the map's last, as the app passes them once a place is open. */
   const tail = Array.from({ length: options.tail ?? 0 }, (_, index) => ({ id: `t${index}`, validTime: new Date(DAY0 + (list.length + index) * HOUR).toISOString() }));
   let shown: readonly { id: string; validTime: string }[] = list;
-  const show = (index: number, disabled = false) => { selected = index; timeline.update(shown, shown[index]!.id, disabled, tail, link); };
+  const show = (index: number, disabled = false) => { selected = index; timeline.update(shown, shown[index]!.id, disabled, tail, link, options.hourly); };
   const timeline = createClock(host, {
     timeZone: options.zone ?? 'UTC',
     ...options.centre && { latitude: options.centre[0], longitude: options.centre[1] },
@@ -686,6 +686,25 @@ it('opens the day\u2019s Windgram from the outlook hours past the map\u2019s las
   clock.pointer(clock.tape, 'pointerup', CENTRE + 12 * PX_PER_HOUR);
   clock.run(700);
   expect(clock.outlooked).toHaveLength(1);
+});
+
+it('marks the map\u2019s days past its hourly map as outlook, paints them paler, and moves the map from their chips (#1546)', async () => {
+  const clock = world({ hours: 120, hourly: 72 });
+  await vi.dynamicImportSettled();
+  clock.show(30); clock.run(700);
+  const chips = [...clock.week.querySelectorAll<HTMLElement>('.ck-chip')];
+  expect(chips.map(chip => chip.hasAttribute('data-outlook'))).toEqual([false, false, false, true, true]);
+  const palette = { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null };
+  clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f30', 3], ['f100', 3]]), palette, state: 'ready' });
+  const ribbon = clock.host.querySelector<HTMLElement>('.ck-ribbon')!.style.background;
+  expect(ribbon).toContain('#333 ');
+  expect(ribbon).toContain('color-mix(in srgb, #333 60%, transparent)');
+  clock.calls.length = 0;
+  clock.pointer(clock.week, 'pointerdown', chipX(4));
+  clock.pointer(clock.week, 'pointerup', chipX(4));
+  clock.run(700);
+  expect(clock.outlooked).toEqual([]);
+  expect(clock.selected()).toBeGreaterThanOrEqual(96);
 });
 
 it('names a wide day in full, and keeps the name across a redraw', () => {

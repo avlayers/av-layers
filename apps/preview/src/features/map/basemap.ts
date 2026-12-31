@@ -152,6 +152,18 @@ export function resolveSatelliteMode(
   return QUARTERS[Math.floor(month / 3)] ?? 'q3';
 }
 
+/** The satellite tiles the 2D map draws in `mode`, so another view reads the same cached tiles; null until the server has answered. */
+export function satelliteImagery(mode: SatelliteTileMode, tilesUrl = SATELLITE_TILES): { url: string; size: 256 | 512; deepest: number } | null {
+  if (!tilesUrl) return null;
+  void metaStore().revision.value;
+  const meta = getMeta(tilesUrl);
+  if (!meta) {
+    void ensureSatelliteMeta(undefined, tilesUrl);
+    return null;
+  }
+  return { url: satelliteTileUrl(tilesUrl, mode), size: meta.tileSize, deepest: mode === 'base' ? meta.maxZoom : meta.seasonalMaxZoom };
+}
+
 export function satelliteTileUrl(template: string, mode: SatelliteTileMode): string {
   if (template.includes('{mode}')) return template.replaceAll('{mode}', mode);
   if (mode !== 'base' && template.includes('/v1/satellite/{z}/')) {
@@ -500,7 +512,7 @@ function buildOverlayLayers(t: BasemapTokens): LayerSpecification[] {
       'line-color': t.roadMajor,
       'line-width': majorWidth
     }, { join: 'miter' }),
-    lineLayer('admin_sub', 'boundary', ['all', ['>=', ['get', 'admin_level'], 3], ['<=', ['get', 'admin_level'], 6], ['!=', ['get', 'maritime'], 1]], {
+    lineLayer('admin_sub', 'boundary', ['all', ['has', 'admin_level'], ['>=', ['get', 'admin_level'], 3], ['<=', ['get', 'admin_level'], 6], ['!=', ['get', 'maritime'], 1]], {
       'line-color': t.borderMinor,
       'line-dasharray': [3, 1, 1, 1],
       'line-width': expWidth(1.4, 4, 0.4, 5, 1, 12, 1.8)
@@ -1000,12 +1012,4 @@ export class BasemapChannel implements MapChannel {
       map.setLayoutProperty?.(WEATHER_CEILING_ID, 'visibility', 'visible');
     }
   }
-}
-
-/** Maximum published satellite zoom for `mode` from `/v1/satellite/meta` (single owner with `BasemapChannel`). */
-export function satelliteMaxZoom(mode: string, tilesUrl = SATELLITE_TILES): number {
-  const meta = getMeta(tilesUrl);
-  const baseMax = meta?.maxZoom ?? DEFAULT_SATELLITE_MAX_ZOOM;
-  const seasonalMax = meta?.seasonalMaxZoom ?? Math.min(baseMax, DEFAULT_SEASONAL_MAX_ZOOM);
-  return mode === 'base' ? baseMax : seasonalMax;
 }

@@ -15,7 +15,8 @@ type FitReason = 'on' | 'cross' | 'estimated' | 'gusty' | 'strong-wind' | 'gusts
 export const CALM_KMH = 6, STRONG_KMH = 28;
 export const CALM_MPS = CALM_KMH / KPH_PER_MPS;
 const TAIL_MPS = TAILWIND_KMH / KPH_PER_MPS;
-export const ROUGH_MPS = 35 / KPH_PER_MPS;
+export const ROUGH_KMH = 35;
+export const ROUGH_MPS = ROUGH_KMH / KPH_PER_MPS;
 export const STRONG_MPS = STRONG_KMH / KPH_PER_MPS;
 /** Wind over the crest from behind the launch at this speed puts it in the lee. */
 export const ALOFT_M = LAUNCH_FILE_WIND_AGL_M;

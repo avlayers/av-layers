@@ -1,10 +1,9 @@
 import { KPH_PER_MPS } from '@av/contracts/units';
-import type { GeoPoint } from '@av/client';
+import type { GeoPoint, PointSeries } from '@av/client';
 import { clearanceM, DEPARTURE, glidePath, moveLoss, sinkMs, type Settings, type solveGlide } from './glide-model';
 import { arrivalPixel, lowM } from './glide-scale';
 import { lonNear, METRES_PER_DEGREE, mercY, EARTH_RADIUS_M } from '../map/mercator';
 import { sampleWind, type WindField } from './glide-wind';
-import type { GlideMode } from './glide-settings';
 import { BASE_STEP_M, type GlideTerrain } from './glide-terrain';
 
 type Reach = ReturnType<typeof solveGlide>;
@@ -14,10 +13,9 @@ export type { Settings };
 export type Launch = GeoPoint & { name?: string };
 
 export type Glide3DPayload = readonly [
-  at: Launch, ground: number | null, cfg: Settings, mode: GlideMode,
-  to: GeoPoint | null, hit: { readonly missing: string; readonly flight: Pick<GlideFlight, 'arrival' | 'distance' | 'path'> | null } | null,
+  at: Launch, ground: number | null, hit: { readonly flight: Pick<GlideFlight, 'path'> | null } | null,
   pick: (pt: GeoPoint | null) => unknown, moveLaunch: (pt: Launch) => void,
-  setRatio: (ratio: number) => void, frameId?: string | null, pending?: boolean
+  area: ReturnType<typeof footprint> | null, /** The launch's day; undefined while it loads. */ series: PointSeries | null | undefined
 ];
 
 /** Tally the same cells the map paints. */
@@ -39,7 +37,7 @@ export function footprint(terrain: GlideTerrain, reach: Reach, minArrival = 0) {
   const clipped = !left || !top || right === size - 1 || bottom === size - 1;
   const extentM = Math.max(half - left, right - half, half - top, bottom - half) * stepM;
   return { image, limit: clipped ? half * stepM : null, extentM, missingWind: reach.missingWind, areaM2: count * stepM ** 2,
-    sw: terrain.at(bottom * size + left), ne: terrain.at(top * size + right) };
+    corners: terrain.corners, sw: terrain.at(bottom * size + left), ne: terrain.at(top * size + right) };
 }
 
 /** Trace the exact pin through the reach, naming why it is missing when it is. */

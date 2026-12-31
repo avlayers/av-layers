@@ -88,7 +88,7 @@ function setupFieldSwitch() {
       timeline: { cancelGesture: vi.fn(), update: vi.fn() },
       locationController: { clear: locationClear }
     },
-    state: { pendingSite: null, arriving: false, urlReady: true, selectingOverlay: false, previousField: null, outlook: null },
+    state: { pending: null, urlReady: true, selectingOverlay: false, previousField: null, outlook: null },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build,
     forecast: () => store.view.forecast.value,
@@ -335,18 +335,15 @@ it('stages focusRegion on regional model switches so a failed load keeps camera 
   const test = setupFieldSwitch();
   const committed = test.store.view.forecast.value.build;
   test.inView.mockReturnValue(false);
-  test.ctx.state.pendingSite = { lat: -45.03, lon: 168.66 };
-  test.ctx.state.pendingPointView = { mode: 'expanded', chart: 'meteogram' };
-  test.ctx.state.arriving = true;
+  const shared = { site: { lat: -45.03, lon: 168.66 }, view: { mode: 'expanded', chart: 'meteogram' }, arriving: true } as const;
+  test.ctx.state.pending = shared;
 
   // Failed switch: camera never moves, pending site and its chart stay (#2076), committed build and model stay intact.
   const load = vi.spyOn(test.ctx.forecastSession, 'load').mockResolvedValueOnce(false);
   await test.commands.selectModel('icon-eu');
   expect(load).toHaveBeenCalledWith('icon-eu', undefined, true);
   expect(test.focusRegion).not.toHaveBeenCalled();
-  expect(test.ctx.state.pendingSite).toEqual({ lat: -45.03, lon: 168.66 });
-  expect(test.ctx.state.pendingPointView).toEqual({ mode: 'expanded', chart: 'meteogram' });
-  expect(test.ctx.state.arriving).toBe(true);
+  expect(test.ctx.state.pending).toBe(shared);
   expect(test.store.view.forecast.value.build).toBe(committed);
   expect(test.store.view.intent.value.model).toBe('gfs');
 
@@ -361,8 +358,53 @@ it('stages focusRegion on regional model switches so a failed load keeps camera 
   await switching;
   expect(test.focusRegion).toHaveBeenCalledTimes(1);
   expect(test.focusRegion).toHaveBeenCalledWith('icon-eu');
-  expect(test.ctx.state.pendingSite).toBeNull();
-  expect(test.ctx.state.arriving).toBe(false);
+  expect(test.ctx.state.pending?.site).toBeUndefined();
+});
+
+it('keeps a waiting site set aside when a second away switch replaces the first', async () => {
+  const test = setupFieldSwitch();
+  test.inView.mockReturnValue(false);
+  test.ctx.state.pending = { site: { lat: -45.03, lon: 168.66 }, view: null, arriving: false };
+  const finish: ((committed: boolean) => void)[] = [];
+  vi.spyOn(test.ctx.forecastSession, 'load').mockImplementation(() => new Promise<boolean>(resolve => { finish.push(resolve); }));
+  const first = test.commands.selectModel('icon-eu'), second = test.commands.selectModel('av-wrf');
+  // The second choice cancels the first: that load ends uncommitted while the second still loads.
+  finish[0]!(false);
+  await first;
+  expect(test.ctx.state.pending?.site).toBeUndefined();
+  finish[1]!(true);
+  await second;
+  expect(test.ctx.state.pending?.site).toBeUndefined();
+  expect(test.focusRegion).toHaveBeenCalledWith('av-wrf');
+});
+
+it.each(['pickPoint', 'closePoint', 'openWindgramAt'] as const)('a %s during a failed away switch stays: no site, chart or glide comes back (#2275)', async how => {
+  const test = setupFieldSwitch();
+  Object.assign(test.ctx.live, { camera: { zoneReady: Promise.resolve(), sync: () => ({ changed: false }) } });
+  Object.assign(test.ctx.live.point!, { open: vi.fn(async () => {}), feature: { current: null } });
+  test.inView.mockReturnValue(false);
+  test.ctx.state.pending = { site: { lat: -45.03, lon: 168.66 }, view: { mode: 'expanded', chart: 'meteogram' }, arriving: true };
+  let fail!: (committed: boolean) => void;
+  vi.spyOn(test.ctx.forecastSession, 'load').mockImplementationOnce(() => new Promise<boolean>(resolve => { fail = resolve; }));
+  const switching = test.commands.selectModel('icon-eu');
+  if (how === 'closePoint') test.commands.closePoint(); else void test.commands[how]!({ lat: 46, lon: 7 });
+  const picked = test.ctx.state.pending;
+  fail(false);
+  await switching;
+  expect(test.ctx.state.pending).toBe(picked);
+  expect(test.ctx.state.pending?.site).not.toEqual({ lat: -45.03, lon: 168.66 });
+  test.ops.writeUrl('replace');
+  expect(test.location.search).not.toContain('site=-45.03');
+});
+
+it('brings a glide a link still has to open back after a failed away switch (#2275)', async () => {
+  const test = setupFieldSwitch();
+  test.inView.mockReturnValue(false);
+  const glide = { glide: { from: { lat: 40, lon: -100 } } };
+  test.ctx.state.pending = glide;
+  vi.spyOn(test.ctx.forecastSession, 'load').mockResolvedValueOnce(false);
+  await test.commands.selectModel('icon-eu');
+  expect(test.ctx.state.pending).toBe(glide);
 });
 
 it('opens the next model on the hour Auto shows when no hour was asked (#985)', async () => {
@@ -403,13 +445,11 @@ it('openSite frames broad places without opening PointCard, while coordinates ju
   const openPending = vi.spyOn(test.ops, 'openPendingSite');
 
   // Broad place/town: instant jumpTo at town zoom, closes any open card, does not open PointCard.
-  test.ctx.state.pendingSite = { lat: 46, lon: 7 };
-  test.ctx.state.arriving = true;
+  test.ctx.state.pending = { site: { lat: 46, lon: 7 }, view: null, arriving: true };
   test.commands.openSite({ name: 'Annecy', lat: 45.9, lon: 6.117, country: 'FR', place: true });
   expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [6.117, 45.9], zoom: 11 });
   expect(test.pointClose).toHaveBeenCalledTimes(1);
-  expect(test.ctx.state.pendingSite).toBeNull();
-  expect(test.ctx.state.arriving).toBe(false);
+  expect(test.ctx.state.pending).toBeNull();
   expect(openPending).not.toHaveBeenCalled();
 
   // Pasted coordinates: jumps AND opens PointCard at that point.
@@ -443,7 +483,7 @@ it('a search pick or a place ends the glide a link still had to open, in the app
   for (const site of [{ name: 'Planfait', lat: 45.86, lon: 6.19 }, { name: 'Annecy', lat: 45.9, lon: 6.117, place: true as const }]) {
     const test = setupFieldSwitch(), openGlide = vi.fn(async () => {});
     Object.assign(test.ctx.live, { openGlide, camera: { zoneReady: Promise.resolve(), sync: () => ({ changed: false }) } });
-    test.ctx.state.pendingGlide = { from: { lat: 40, lon: -100 } };
+    test.ctx.state.pending = { glide: { from: { lat: 40, lon: -100 } } };
     test.ops.writeUrl('replace');
     expect(test.location.search).toContain('glide=');
     test.commands.openSite(site);
@@ -468,7 +508,7 @@ it('a search jump outside the chosen regional model switches to Auto; the site o
   test.commands.openSite(annecy);
   expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [6.19, 45.86], zoom: 11 });
   expect(select).toHaveBeenCalledWith('auto');
-  expect(test.ctx.state.pendingSite).toEqual({ lat: 45.86, lon: 6.19 });
+  expect(test.ctx.state.pending?.site).toEqual({ lat: 45.86, lon: 6.19 });
   expect(openPending).not.toHaveBeenCalled();
 
   // A second jump before Auto commits resolves Auto again for the new view, even inside HRDPS; only the latest opens the site.
@@ -693,7 +733,7 @@ it('openSite starts Auto resolution at frame 0, skips duplicate loadAuto on spot
     expect(loadAuto).not.toHaveBeenCalled();
     expect(openSpy).toHaveBeenCalledTimes(1);
 
-    // Out-of-bounds `pickPoint` under Auto closes the prior open point, omits `pointCamera` so `map-wiring` triggers `loadAuto()`, and defers open via `pendingSite`.
+    // Out-of-bounds `pickPoint` under Auto closes the prior open point, omits `pointCamera` so `map-wiring` triggers `loadAuto()`, and defers open via the pending site.
     openSpy.mockClear();
     test.pointClose.mockClear();
     const baseBuild = test.ctx.build()!;
@@ -705,9 +745,9 @@ it('openSite starts Auto resolution at frame 0, skips duplicate loadAuto on spot
     expect(test.pointClose).toHaveBeenCalledTimes(1);
     expect(loadAuto).toHaveBeenCalledTimes(1);
     expect(openSpy).not.toHaveBeenCalled();
-    expect(test.ctx.state.pendingSite).toEqual({ lat: 37.5, lon: -122.25 });
+    expect(test.ctx.state.pending?.site).toEqual({ lat: 37.5, lon: -122.25 });
 
-    // In-bounds `pickPoint` while Auto is still resolving (`resolving: true`) or while a model switch is pending (`pendingModel !== null`) defers via `pendingSite`.
+    // In-bounds `pickPoint` while Auto is still resolving (`resolving: true`) or while a model switch is pending (`pendingModel !== null`) defers via the pending site.
     loadAuto.mockClear();
     openSpy.mockClear();
     test.pointClose.mockClear();
@@ -716,7 +756,7 @@ it('openSite starts Auto resolution at frame 0, skips duplicate loadAuto on spot
     expect(test.pointClose).toHaveBeenCalledTimes(1);
     expect(loadAuto).toHaveBeenCalledTimes(1);
     expect(openSpy).not.toHaveBeenCalled();
-    expect(test.ctx.state.pendingSite).toEqual({ lat: 46.2, lon: 7.5, name: 'Sion' });
+    expect(test.ctx.state.pending?.site).toEqual({ lat: 46.2, lon: 7.5, name: 'Sion' });
 
     test.store.writer.intent({ model: 'gfs' });
     test.store.writer.forecast({ resolving: false, pendingModel: 'gfs' });
@@ -724,7 +764,7 @@ it('openSite starts Auto resolution at frame 0, skips duplicate loadAuto on spot
     test.commands.pickPoint?.({ lat: 46.25, lon: 7.5 }, 'Sierre');
     expect(test.pointClose).toHaveBeenCalledTimes(1);
     expect(openSpy).not.toHaveBeenCalled();
-    expect(test.ctx.state.pendingSite).toEqual({ lat: 46.25, lon: 7.5, name: 'Sierre' });
+    expect(test.ctx.state.pending?.site).toEqual({ lat: 46.25, lon: 7.5, name: 'Sierre' });
   } finally {
     lifecycle.abort();
   }

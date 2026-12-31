@@ -1,5 +1,5 @@
 import { computed, effect, untracked } from '@preact/signals';
-import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type GeoPoint, type PinnedBuild } from '@av/client';
+import { AUTO_MODEL_ID, drawableFrames, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type GeoPoint, type PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
@@ -59,7 +59,7 @@ import { installMapReticle, reticleParts, visibleCentre, type MapReticle } from 
 import { COARSE_MEDIA } from '../platform/layout';
 import type { GlideOpenOptions } from '../features/glide/glide-settings';
 import { createPointWiring } from './point-wiring';
-import { closeSnowglobe, flushSnowglobeBrowserUrl, resetSnowglobeState, setSnowglobeUrlFlushHook, snowglobeOpen } from './snowglobe-state';
+import { closeSnowglobe, closeSnowglobeMenu, flushSnowglobeBrowserUrl, resetSnowglobeState, setSnowglobeUrlFlushHook, snowglobeOpen } from './snowglobe-state';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
 import { singleKeysEnabled } from '../features/controls/single-keys';
@@ -422,7 +422,7 @@ export function createPreviewApp(options: {
       preferredIndices = indices;
       const current = ctx.build(), selected = ctx.selectedFrame();
       if (!current || !selected) return;
-      const frames = renderedFrames(current.manifest).map(frame => frame.id);
+      const frames = drawableFrames(current).map(frame => frame.id);
       const constrained = constrainedNetwork(), bounded = offWifi();
       const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []), constrained, bounded);
       state.targetFrames = constrained || bounded ? intent.frames.slice(0, intent.near) : intent.frames;
@@ -559,7 +559,7 @@ export function createPreviewApp(options: {
     const stepWith = (pick: (frames: ReturnType<typeof renderedFrames>, index: number, step: number) => number, step: number) => {
       const current = ctx.build();
       if (!current || !ctx.forecastSession.ensureLive()) return false;
-      const frames = renderedFrames(current.manifest), next = pick(frames, frames.findIndex(frame => frame.id === ctx.selectedFrame()), step);
+      const frames = drawableFrames(current), next = pick(frames, frames.findIndex(frame => frame.id === ctx.selectedFrame()), step);
       if (next < 0) return false;
       ops.selectIndex(next, 'replace');
       return true;
@@ -595,7 +595,7 @@ export function createPreviewApp(options: {
     publishClearances(root, signal);
     installShortcuts({
       root, signal, store, commands, popovers,
-      point: { isOpen: point.isOpen, back: () => state.pendingSite ? commands.closePoint() : point.back(), isFull: () => view.point.value.full ?? false },
+      point: { isOpen: point.isOpen, back: () => state.pending?.site ? commands.closePoint() : point.back(), isFull: () => view.point.value.full ?? false },
       zoom: { in: commands.zoomIn, out: commands.zoomOut, owns: target => map.getCanvasContainer().contains(target) },
       stepFrame: step => stepWith(stepFrameIndex, step),
       stepDay: step => stepWith((frames, index, by) => stepDayIndex(frames, index, by, ctx.forecast().timeZone), step),
@@ -641,7 +641,8 @@ export function createPreviewApp(options: {
           untracked(clockStars.settled);
         }), { once: true });
       }
-      state.pendingGlide = null;
+      // An opened glide takes the place of a pending glide and of what a model switch set aside.
+      if (!state.pending?.site) state.pending = null;
       commands.setPeeking(false);
       live.glide.open(at, destination, glideOptions);
     };
@@ -664,7 +665,7 @@ export function createPreviewApp(options: {
         root, hint: commands.hint, snap, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null, load: options.routePlanner,
         selectFrame: selectFrameById, openGlide, openPoint: at => {
           ctx.history.cancelRestore();
-          state.pendingSite = null; state.pendingPointView = null; state.pendingGlide = null; state.arriving = false;
+          state.pending = null;
           point.open(at).catch(() => undefined);
         },
         closePoint: () => { if (store.view.point.value.open) point.close(); },
@@ -726,7 +727,7 @@ export function createPreviewApp(options: {
     }), { once: true });
     const panels = installExclusivePanels(
       store,
-      { close: () => state.pendingSite ? commands.closePoint() : point.close() },
+      { close: () => state.pending?.site ? commands.closePoint() : point.close() },
       live.route,
       live.packs && { close: () => void live.packs?.escape() },
       () => ops.writeUrl('replace'),
@@ -898,7 +899,7 @@ export function createPreviewApp(options: {
         failedKey = SESSION_RETRY_KEY;
         runSessionRetry();
       }
-      if (state.pendingSite && !ctx.forecast().resolving) void ops.openPendingSite();
+      if (state.pending?.site && !ctx.forecast().resolving) void ops.openPendingSite();
       // The hour on the map, airspace over the open point, map tiles in view, launches, convergence lines and XC reach, that failed to load (no-ops otherwise).
       overlay.retry();
       wind.session.retry();
@@ -924,7 +925,7 @@ export function createPreviewApp(options: {
       get depth() { return popovers.depth + (snowglobeOpen.peek() ? 1 : 0); },
       closeTop(target?: EventTarget | null) {
         if (popovers.closeTop(target)) return true;
-        if (snowglobeOpen.peek()) { closeSnowglobe(true); return true; }
+        if (snowglobeOpen.peek()) { if (!closeSnowglobeMenu()) closeSnowglobe(true); return true; }
         return false;
       }
     };
@@ -932,20 +933,24 @@ export function createPreviewApp(options: {
 
     wind.syncSupport(); ops.syncLayers(); ops.updateScale();
     // A site link opens that site's forecast once the first build is in, and names it from the site's tile.
-    state.pendingSite = startup.query.site ?? (
+    const site = startup.query.site ?? (
       snowglobeOpen.peek() && !startup.query.glide && !startup.query.route && startup.camera
         ? { lat: startup.camera.center[1], lon: startup.camera.center[0] }
         : null
     );
-    if (state.pendingSite) {
-      state.pendingPointView = {
-        mode: startup.query.view ? 'expanded' : 'card',
-        ...(startup.query.view ? { chart: startup.query.view } : {}),
-        ...(startup.query.full ? { full: true } : {}),
-        ...(startup.query.span ? { span: startup.query.span } : {}),
-        ...(startup.query.ribbon ? { windOpen: true } : {})
+    if (site) {
+      state.pending = {
+        site,
+        view: {
+          mode: startup.query.view ? 'expanded' : 'card',
+          ...(startup.query.view ? { chart: startup.query.view } : {}),
+          ...(startup.query.full ? { full: true } : {}),
+          ...(startup.query.span ? { span: startup.query.span } : {}),
+          ...(startup.query.ribbon ? { windOpen: true } : {})
+        },
+        arriving: false
       };
-      sites?.want(state.pendingSite);
+      sites?.want(site);
     }
     void ctx.forecastSession.load(ctx.intent().model).finally(() => { if (!ctx.build() && !ctx.forecast().pendingModel && !ctx.forecast().resolving) revealTerrain(); });
   }

@@ -9,6 +9,7 @@ import {
   type DisplayUnits
 } from '@av/client';
 import { CONVERGENCE_LINE_MAX_SPACING_M, SKY_COVER_TIERS } from '@av/contracts/layers';
+import { modelNames } from '@av/contracts/model-names';
 import { LIGHTNING_MODELS, VISIBILITY_MODELS } from '@av/contracts/model-options';
 import {
   displayedGustSpeed,
@@ -27,14 +28,12 @@ import {
 } from '@av/soaring/parameters';
 import type { Sky as ExampleSky } from '@av/windgram/guide';
 import type { Sky } from '@av/windgram/sky';
-import { SNOWGLOBE_RADIUS_M } from '../../app/snowglobe-state';
 import { fieldButton } from '../../layers/channels';
 import { CLIMB_DRAWN_MPS, CLOUD_COVER_CLEAR_PCT, scalarLayer } from '../../layers/registry';
 import { visibilityThresholds } from '../../layers/visibility';
 import type { GlyphId } from '../../ui/glyphs';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { LAYER_FIELDS } from '../controls/field-overlays';
-import { modelLabel } from '../controls/topbar-model';
 import { SATELLITE_TILES } from '../map/basemap';
 import {
   RELIEF_MIN_M,
@@ -151,13 +150,6 @@ function ridgeSinkText(units: DisplayUnits): string {
   return formatClimbRate(SINK_MPS, units);
 }
 
-function joinModels(ids: readonly string[]): string {
-  const names = ids.map(id => modelLabel(id as Parameters<typeof modelLabel>[0]));
-  if (names.length <= 1) return names[0] ?? '';
-  if (names.length === 2) return `${names[0]} and ${names[1]}`;
-  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-}
-
 export const GUIDE_COPY = {
   windRoseTitle: 'Ground wind and sectors',
   windRoseBody: 'Wedge sits upwind pointing downwind; solid green good, hatched possible',
@@ -209,8 +201,8 @@ export function pointSymbolRows(units: DisplayUnits): readonly GuideRow[] {
   const stormRain = rainText(STORM_BOLT_PARAMETERS.rainMmPerHour, units);
   const fineGrid = gridSpacingText(CONVECTION_RESOLVING_SPACING_M, units);
   const vis = visibilityThresholds(units);
-  const visModels = joinModels(VISIBILITY_MODELS);
-  const lightningModels = joinModels(LIGHTNING_MODELS);
+  const visModels = modelNames(VISIBILITY_MODELS);
+  const lightningModels = modelNames(LIGHTNING_MODELS);
   const minStars = '½';
   return [
     { id: 'stars', title: `Stars (${minStars}–5★)`, body: `${minStars} to 5★ soaring rating for comparing regions`, detail: 'Hazard hours replace stars with a warning badge (hatched on map); blank means night or no thermals' },
@@ -237,7 +229,7 @@ export const SKY_SYMBOL_GROUPS: readonly (readonly [title: string, skies: readon
 
 export const CLOCK_ROWS: readonly GuideRow[] = [
   { id: 'ribbon', title: 'Star ribbon', body: 'Hour-by-hour colour bar along the Clock tape', detail: 'Hatched: hazard · Dashed: unavailable · Dark band: night' },
-  { id: 'chips', title: 'Day chips and outlook', body: 'Tap a day to jump; arrows ↑ ↓ flag large run-to-run shifts', detail: 'Hollow chips open multi-day Windgram outlook; last chip switches to the next model' },
+  { id: 'chips', title: 'Day chips and outlook', body: 'Tap a day to jump; arrows ↑ ↓ flag large run-to-run shifts', detail: 'Hollow chips are less certain; with no map hours they open the Windgram; last chip switches to the next model' },
   { id: 'glide-route', title: 'Glide and Route', body: 'Glide traces terrain clearance from a pin; Route samples weather at arrival', detail: 'Triangles draw FAI sectors and 5% / 20% closing rings' }
 ];
 
@@ -252,7 +244,7 @@ export function mapFieldRows(units: DisplayUnits): readonly MapFieldInfo[] {
   const climbMin = formatClimbRate(CLIMB_DRAWN_MPS, units);
   const xcMin = imperial ? `${Math.round(XC_MIN_KM * 1000 / METRES_PER_MILE)} mi` : `${XC_MIN_KM} km`;
   const vis = visibilityThresholds(units);
-  const visModels = joinModels(VISIBILITY_MODELS);
+  const visModels = modelNames(VISIBILITY_MODELS);
 
   const copyByField: Readonly<Record<(typeof LAYER_FIELDS)[number], { readonly body: string; readonly detail?: string }>> = {
     lift: {
@@ -313,7 +305,7 @@ export function mapFieldRows(units: DisplayUnits): readonly MapFieldInfo[] {
 
 export function mapOverlayRows(units: DisplayUnits): readonly GuideRow[] {
   const convMax = gridSpacingText(CONVERGENCE_LINE_MAX_SPACING_M, units);
-  const lightningModels = joinModels(LIGHTNING_MODELS);
+  const lightningModels = modelNames(LIGHTNING_MODELS);
   return [
     { id: 'clouds', title: 'Clouds', body: `Shaded cloud veil with ${SKY_COVER_TIERS.broken}% BKN and ${SKY_COVER_TIERS.overcast}% OVC total-cover contours`, detail: 'Hidden while Cloud cover draws as the Field' },
     { id: 'rain', title: 'Precip and storms', body: 'Precipitation rate plus storm bolts', detail: `Diamond bolt marks storm with model lightning on ${lightningModels}` },
@@ -324,12 +316,11 @@ export function mapOverlayRows(units: DisplayUnits): readonly GuideRow[] {
   ];
 }
 
-export function windControlRows(units: DisplayUnits): readonly GuideRow[] {
-  const basin = distText(2 * SNOWGLOBE_RADIUS_M, units);
+export function windControlRows(): readonly GuideRow[] {
   return [
     { id: 'wind-style', title: 'Trails · Barbs · Both', body: 'Switch animated wind streams and WMO barbs in Layers', detail: 'Map barbs draw monochrome with speed labels' },
     { id: 'wind-column', title: 'Wind column', body: `Drag from TOL (top of lift) down through height rungs to SFC (${SURFACE_WIND_M} m)`, detail: 'Tap AGL / MSL to switch reference; underground MSL rungs dim' },
-    { id: 'terrain-3d', title: '3D terrain and 3D view', body: `3D tilts terrain under the map; Point card ··· → 3D view opens the ${basin} launch basin`, detail: 'Basin shows thermal columns, clouds, ridge arrows, glide ring, and airspace' }
+    { id: 'terrain-3d', title: '3D terrain and 3D view', body: `3D tilts terrain under the map; the point card’s ··· and a route’s 3D button open the 3D view`, detail: 'Shows clouds, wind by height, top of lift, storms, and airspace' }
   ];
 }
 

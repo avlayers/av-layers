@@ -19,6 +19,7 @@ await packs.add({ name: 'Annecy', bounds: [6, 45.6, 6.5, 46.1] });
 | `cover`, `ids` | Boxes and names of areas |
 | `reply` | Headers of the worker's answers, and the channel that announces a change |
 | `sources` | Addresses of the map files, which the map and a pack share |
+| `sizing` | What a download stores per chunk class and per point-forecast frame, which `pnpm pack:size` also reads |
 
 The app passes its own origin, airspace release and storage, and chooses when to download. `worker`
 registers or removes its service worker, and `off` reads the switch that stops saved areas. [ADR 0006](../../docs/decisions/0006-service-worker.md) has the rules of the worker, and

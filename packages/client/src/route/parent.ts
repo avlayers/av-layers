@@ -26,6 +26,8 @@ export interface ParentReading {
 }
 
 export const parentLayers = ['star-rating', 'star-rating-reason', 'storm-level', 'wind-gust-10m', 'precip-rate', 'cape-jkg'] as const;
+/** Parent /samples pages in flight per route: a slow line fits the 3 s deadline, and the API counts requests per address. */
+const PARENT_READS = 4;
 const isOffline = () => (globalThis as { navigator?: { onLine?: boolean } }).navigator?.onLine === false;
 const pinned = new WeakMap<PinnedBuild, PinnedBuild[]>();
 const held = new WeakMap<PinnedBuild, Map<string, ParentReading>>();
@@ -210,18 +212,21 @@ async function parentBatch(api: ParentReader, child: PinnedBuild, locations: rea
     points.set(key, point);
     groups.set(group, points);
   }
+  const pages: { build: PinnedBuild; request: Check['request']; page: RoutePoint[] }[] = [];
   for (const points of groups.values()) {
     const list = [...points.values()];
     const { build, request } = checks[list[0]!.indices[0]!]!;
     if (!build || !api.samples) continue;
     const limit = Math.min(MAX_SAMPLE_POINTS, Math.floor(build.manifest.descriptors.maxSampleValues / request.layers.length));
-    if (limit < 1) continue;
-    for (let i = 0; i < list.length; i += limit) {
-      if (io.aborted) return finish(readings);
-      if (parent.withdrawn(build.manifest.buildId)) break;
-      const page = list.slice(i, i + limit);
+    for (let i = 0; limit >= 1 && i < list.length; i += limit) pages.push({ build, request, page: list.slice(i, i + limit) });
+  }
+  const queue = pages.values();
+  const reader = async () => {
+    for (const { build, request, page } of queue) {
+      if (io.aborted) return;
+      if (parent.withdrawn(build.manifest.buildId)) continue;
       try {
-        const result = await wait(api.samples(build, { ...request, points: page }));
+        const result = await wait(api.samples!(build, { ...request, points: page }));
         if (!result) continue;
         for (const { index, sample } of result.points) {
           const indices = page[index]!.indices;
@@ -230,6 +235,7 @@ async function parentBatch(api: ParentReader, child: PinnedBuild, locations: rea
         }
       } catch { signal.throwIfAborted(); }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARENT_READS, pages.length) }, reader));
   return finish(readings);
 }

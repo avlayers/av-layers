@@ -49,7 +49,7 @@ it('skips cross-origin stylesheets whose cssRules throw SecurityError', async ()
   const drawImage = vi.fn();
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
     drawImage
-  } as unknown as CanvasRenderingContext2D);
+  } as never);
 
   const canvas = await rasterised('<svg width="20" height="10"></svg>', 2);
   expect([canvas.width, canvas.height]).toEqual([40, 20]);

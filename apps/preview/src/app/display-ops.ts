@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, runCycle, mapForecastHorizonNotice, syncCoverageSeam, type DisplayUnits, type GeoPoint, type PinnedBuild } from '@av/client';
+import { AUTO_MODEL_ID, drawableFrames, formatBuildFreshness, hourlyFrameCount, formatRunAge, formatZoneTime, runCycle, mapForecastHorizonNotice, syncCoverageSeam, type DisplayUnits, type GeoPoint, type PinnedBuild } from '@av/client';
 import { toUnitPreferences } from '../platform/units';
 import { RIDGE_VISIBLE_ZOOM } from '../features/ridge/ridge-release';
 import { isobarsFar } from '../features/sky/isobars';
@@ -146,7 +146,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
 
     updatePreparation() {
       const current = ctx.build(), raster = view.overlay.value;
-      const allFrames = current && !ctx.forecast().expired ? renderedFrames(current.manifest) : [];
+      const allFrames = current && !ctx.forecast().expired ? drawableFrames(current) : [];
       const target = live.ridgeTargets ?? state.targetFrames;
       const frames = target.length ? allFrames.filter(frame => target.includes(frame.id)) : allFrames;
       const compatible = raster.requested?.build === current && raster.requested?.layer === ctx.layer();
@@ -186,7 +186,8 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     },
 
     updateTimeUi() {
-      const current = ctx.build(), frames = current ? renderedFrames(current.manifest) : [];
+      // Offline from a pack, the map's days past the hourly map it holds stay outlook chips that open the Windgram.
+      const current = ctx.build(), frames = current ? drawableFrames(current) : [];
       // Online, with no pinned run (`run=`), the Clock ends in a link chip on the day after its last covered afternoon.
       // In Auto it opens the next model Auto ranks there (Alps: ICON-CH1, ICON-CH2, then GFS). Otherwise another model's
       // Clock links GFS's outlook where GFS can answer: its latitude band holds the open point (else the map centre),
@@ -197,7 +198,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const next = day ? ctx.forecastSession.autoNext(linkMs(day, Date.parse(frames.at(-1)!.validTime), timeZone)) : null;
       const link = next && next !== OUTLOOK_MODEL ? { name: modelLabel(next), outlook: false }
         : open && current.manifest.model !== OUTLOOK_MODEL && lat >= south! && lat <= north! && ctx.forecastSession.outlook(OUTLOOK_MODEL) ? { name: modelLabel(OUTLOOK_MODEL), outlook: true } : null;
-      live.timeline?.update(frames, ctx.selectedFrame(), !current || ctx.forecast().expired || ctx.forecast().mapFailed, current?.manifest.frames.slice(frames.length), link);
+      live.timeline?.update(frames, ctx.selectedFrame(), !current || ctx.forecast().expired || ctx.forecast().mapFailed, current?.manifest.frames.slice(frames.length), link, current ? hourlyFrameCount(current.manifest) : 0);
     },
 
     updateWind() { live.wind?.session.update(); live.point?.feature.syncWind(); },

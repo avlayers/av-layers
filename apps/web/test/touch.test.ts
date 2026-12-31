@@ -228,7 +228,7 @@ describe('a slider', () => {
     }
     expect(heights).toEqual([
       { kind: 'surface' },
-      { kind: 'sea', metres: expect.closeTo(2400, -3) as number },
+      { kind: 'sea', metres: expect.closeTo(3000, -3) as number },
       { kind: 'top' }
     ]);
   });

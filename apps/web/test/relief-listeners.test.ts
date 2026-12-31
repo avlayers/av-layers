@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { frame } from '@av/state';
 import { cover, NOTHING } from '../src/parts/pane/cover.ts';
-import { reliefView } from '../src/relief/host.tsx';
-import { go, open } from './app.ts';
 import { watchSize } from '../src/dom/measure.ts';
+import { go, open, route3dStub } from './app.ts';
 
 describe('relief listeners', () => {
   it('unsubscribes its cover and resize listeners when closed', async () => {
@@ -32,29 +31,34 @@ describe('relief listeners', () => {
     vi.stubGlobal('visualViewport', realViewport);
 
     await open('relief');
-    const redraw = vi.spyOn(reliefView()!, 'redraw');
+    cover(NOTHING);
+    const padBefore = route3dStub.paddingUpdates;
+    const resizesBefore = route3dStub.resizes;
 
-    /* while mounted, cover and resize trigger redraw */
+    /* while mounted, cover and resize trigger padding / resize updates */
     cover({ ...NOTHING, below: 140 });
-    expect(redraw).toHaveBeenCalledTimes(1);
+    expect(route3dStub.paddingUpdates).toBe(padBefore + 1);
     size = { w: 410, h: 860 };
     measure!();
-    expect(redraw).toHaveBeenCalledTimes(2);
+    expect(route3dStub.resizes).toBe(resizesBefore + 1);
 
-    /* after closing 3D, cover and resize no longer trigger redraw */
+    /* after closing 3D, cover and resize no longer trigger updates */
     await go('relief');
-    redraw.mockClear();
+    expect(route3dStub.disposed).toBe(true);
+    const padClosed = route3dStub.paddingUpdates;
+    const resizesClosed = route3dStub.resizes;
     cover({ ...NOTHING, below: 200 });
     cover(NOTHING);
     size = { w: 390, h: 844 };
     measure!();
-    expect(redraw).not.toHaveBeenCalled();
+    expect(route3dStub.paddingUpdates).toBe(padClosed);
+    expect(route3dStub.resizes).toBe(resizesClosed);
 
     /* reopening does not duplicate listeners either */
     await go('relief');
-    redraw.mockClear();
+    const padReopen = route3dStub.paddingUpdates;
     cover({ ...NOTHING, below: 140 });
-    expect(redraw).toHaveBeenCalledTimes(1);
+    expect(route3dStub.paddingUpdates).toBe(padReopen + 1);
     await go('relief');
     cover(NOTHING);
   });

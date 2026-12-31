@@ -13,6 +13,8 @@ export const HAZARD_WORD: Record<FactorHazard | 'hazard-data-missing', string> &
   storm: 'Storm', storms: 'Storm', 'storm-nearby': STORM_NEARBY, showers: 'Showers', rain: 'Precip', gusts: 'Gusts',
   'wind-low': 'Low-level wind', 'wind-aloft': 'Wind aloft', 'hazard-data-missing': 'Missing data'
 };
+/** A hazard's word; one without a word of its own, or with an unreadable reason, is `Hazard`. */
+export const hazardWord = (factor: StarFactor | 'unknown' | null): string => (factor && factor !== 'unknown' && HAZARD_WORD[factor]) || 'Hazard';
 
 type Item = { glyph: GlyphId; word: string };
 
@@ -24,7 +26,7 @@ type Item = { glyph: GlyphId; word: string };
 export function hazardItems(hour: Pick<HourAssessment, 'status' | 'limit' | 'hazards' | 'advisories'>): Item[] {
   const factor = hour.limit, hazard = hour.status === 'hazard', bolt = stormWord(boltLevel(hour));
   const named = hazard && bolt !== null && STORM_WORD_FACTORS.has(factor);
-  const items: Item[] = hazard ? [{ glyph: (factor && HAZARD_GLYPH[factor]) || 'warn', word: named ? bolt : (factor && HAZARD_WORD[factor]) || 'Hazard' }] : [];
+  const items: Item[] = hazard ? [{ glyph: (factor && HAZARD_GLYPH[factor]) || 'warn', word: named ? bolt : hazardWord(factor) }] : [];
   const has = (glyph: GlyphId) => items.some(item => item.glyph === glyph);
   if (bolt && !named) items.push({ glyph: 'storm', word: bolt });
   for (const { id } of hour.hazards) {

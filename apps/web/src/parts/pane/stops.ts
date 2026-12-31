@@ -12,6 +12,7 @@ import {
   frame,
   inPane,
   isLandscape,
+  isIn3d,
   isPaneBeside,
   isPaneFull,
   isShort,
@@ -66,7 +67,7 @@ export function measure(): void {
   content = Math.round(parts.reduce((sum, part) => sum + part.getBoundingClientRect().height, 0));
   if (!S.page) contentAlone = content;
 }
-export const barHeight = (): number => (view()?.isAlone ? 0 : bar);
+export const barHeight = (): number => (view()?.isAlone || (!isWide() && isIn3d()) ? 0 : bar);
 /** What covers the map with the pane at a height, px. */
 export const coverOf = (height: number): number => Math.round(height) + barHeight();
 function fullHeight(): number {
@@ -159,4 +160,4 @@ export const pickerHeight = (): number =>
   isPaneBeside() ? fullHeight() : frame.h - barHeight() - AROUND - PICKER_ROWS * BUTTON;
 /** The legend takes the room of its open launch or route on a lower map, in buttons. */
 const LEGEND_ROWS = 5;
-export const hasLegend = (): boolean => buttonRows() >= LEGEND_ROWS;
+export const hasLegend = (): boolean => !isIn3d() && buttonRows() >= LEGEND_ROWS;

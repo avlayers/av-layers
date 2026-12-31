@@ -122,7 +122,7 @@ export function wholeDomainSampleGroupLayouts(input: Omit<WholeDomainCapacityInp
 
 export interface WholeDomainCapacity {
   /** `shardMapFrames` bounds the map frames one shard's receipt lists. */
-  frames: number; mapFrames: number; shardMapFrames: number; nativeLayers: number; fineLayers: number; tiles: 0;
+  frames: number; mapFrames: number; shardMapFrames: number; nativeLayers: number; fineLayers: number;
   nativeStoredCells: number; fineStoredCells: number; nativeSampleBytes: number; fineSampleBytes: number; profileBytes: number; numericBytes: number;
   deriveWorkers: number; prefetchFrameCount: 0 | 1; deriveFrameCopyBytes: number; workingSet: Record<string, number>; estimatedPeakBytes: number; terrainPhaseBytes: number; violations: string[];
 }
@@ -249,7 +249,7 @@ function planCapacity(input: WholeDomainCapacityInput) {
   if (Math.max(estimatedPeakBytes, terrainPhaseBytes) > BUILD_BUDGETS.workingSetBytes) shardViolations.push(`whole-domain working set exceeds the ${BUILD_BUDGETS.workingSetBytes / 1024 ** 3} GiB process budget`);
   if (fineFields > 512 * 1024 * 1024) shardViolations.push('live fine packed fields exceed the inline budget');
   const violations = [...budgetViolations, ...shardViolations];
-  const capacity: WholeDomainCapacity = { frames, mapFrames, shardMapFrames: Math.min(mapFrames, input.groupFrames ?? frames), nativeLayers, fineLayers, tiles: 0, nativeStoredCells: layouts.native?.storedCells ?? 0, fineStoredCells: layouts.fine?.storedCells ?? 0,
+  const capacity: WholeDomainCapacity = { frames, mapFrames, shardMapFrames: Math.min(mapFrames, input.groupFrames ?? frames), nativeLayers, fineLayers, nativeStoredCells: layouts.native?.storedCells ?? 0, fineStoredCells: layouts.fine?.storedCells ?? 0,
     nativeSampleBytes, fineSampleBytes, profileBytes, numericBytes, deriveWorkers, prefetchFrameCount,
     deriveFrameCopyBytes: deriveWorkers ? deriveJobCopyBytes + Math.max(0, BUILD_BUDGETS.workingSetBytes - estimatedPeakBytes) : 0,
     workingSet, estimatedPeakBytes, terrainPhaseBytes, violations };

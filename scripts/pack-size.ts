@@ -35,9 +35,8 @@ import { decodeXcTile, XC_DETAIL_ZOOM } from '@av/contracts/xc-file';
 import { pointSelection } from '@av/client';
 import { batchFrameSpans, packModels, packSpan, packSpans, packTiles, spanBytes, type CatalogEntry, type PackSpan } from '@av/client/pack-plan';
 import { seriesMatchesFrames, seriesRequest, seriesWindows } from '@av/client/series';
+import { pointFrameBytes, storedRatio } from '@av/packs/sizing';
 
-const ESTIMATE_STORED_RATIO = 0.3;
-const ESTIMATE_POINT_FRAME_BYTES = 5_600;
 const BASELINE_ROUTE_PACKS = 240;
 const BOX_STEPS = 8;
 const DETAIL_HALF_DEG = 0.06;
@@ -558,7 +557,7 @@ for (const entry of selectedEntries) {
   const totalDeflateBytes = sampledDeflateBytes * frameScale;
   const totalActualRawBytes = sampledRawBytes * frameScale;
   const deflateRatio = totalActualRawBytes > 0 ? totalDeflateBytes / totalActualRawBytes : 0;
-  const estTileBytes = plannedRawBytes * ESTIMATE_STORED_RATIO;
+  const estTileBytes = tiles.reduce((sum, tile) => sum + tile.bytes * storedRatio(tile.kind), 0) * mapFrames.length;
   const tileDeltaPct = totalDeflateBytes > 0 ? ((estTileBytes - totalDeflateBytes) / totalDeflateBytes) * 100 : 0;
 
   for (const kind of [...byKind.keys()].sort()) {
@@ -776,7 +775,8 @@ for (const entry of selectedEntries) {
     const totalDeflate =
       profileDeflatePerFrame * allFrameIds.length + sampleDeflatePerFrame * sampleFrameIds.length;
     const combinedPerFrame = totalStored / Math.max(1, allFrameIds.length);
-    const deltaPct = combinedPerFrame > 0 ? ((ESTIMATE_POINT_FRAME_BYTES - combinedPerFrame) / combinedPerFrame) * 100 : 0;
+    const estPerFrame = pointFrameBytes(selection.profile?.levelCount);
+    const deltaPct = combinedPerFrame > 0 ? ((estPerFrame - combinedPerFrame) / combinedPerFrame) * 100 : 0;
 
     pointMetrics = {
       levels: selection.profile?.levelCount ?? 0,
@@ -785,7 +785,7 @@ for (const entry of selectedEntries) {
       profileBytesPerFrame: Math.round(profileFrameBytesAvg),
       sampleBytesPerFrame: Math.round(sampleFrameBytesAvg),
       combinedBytesPerFrame: Math.round(combinedPerFrame),
-      estBytesPerFrame: ESTIMATE_POINT_FRAME_BYTES,
+      estBytesPerFrame: estPerFrame,
       deltaPct: round2(deltaPct),
       pointStoredKB: kb(totalStored),
       pointWireKB: kb(totalWire),
@@ -966,7 +966,7 @@ if (args.json) {
     console.table(routeRows);
   }
   if (pointRows.length) {
-    console.log('=== Point Forecast (/profile + /sample JSON vs POINT_FRAME_BYTES=5600) ===');
+    console.log('=== Point Forecast (/profile + /sample JSON vs the level-aware point estimate) ===');
     console.table(pointRows);
   }
   console.log('=== XC Reach Tiles (xc/0/0/0 + intersecting xc/5/{x}/{y}) ===');

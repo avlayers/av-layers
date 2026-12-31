@@ -13,7 +13,9 @@ const V1 = {
   _redirects: '/launches/ /launches 301\n',
   'manifest.webmanifest': '{"id":"/","name":"AV Layers","start_url":"/","scope":"/","display":"standalone"}',
   'boot-error.js': '/* boot-error */',
-  'assets/index-a1.js': 'import("./m-c3.js")',
+  'assets/index-a1.js': 'import("./m-c3.js");import("./3d-e5.js")',
+  'assets/3d-e5.js': 'import"./m-f6.js"',
+  'assets/m-f6.js': '',
   'assets/m-c3.js': '',
   'assets/l-b2.js': 'import"./l-d4.js"',
   'assets/l-d4.js': ''
@@ -62,7 +64,7 @@ beforeEach(async () => {
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
-it('finds every file that a page can load', async () => {
+it('finds every file that a page can load, less the 3D view', async () => {
   expect([...(await assetsOf(site, 'index.html'))].sort()).toEqual(['assets/index-a1.js', 'assets/m-c3.js']);
 });
 

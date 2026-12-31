@@ -39,10 +39,11 @@ ready, [av-wrf](https://github.com/avlayers/av-wrf) after each
 | [thermodynamics](../packages/thermodynamics/README.md) | Moist air and parcels |
 | [solar](../packages/solar/README.md) | Sun position and daylight |
 | [xc](../packages/xc/README.md) | XC reach and suggested tasks |
+| [route3d](../packages/route3d/README.md) | The 3D view of both web apps: terrain, sky, flight and airspace |
 | [versions](../packages/versions/README.md) | What the two web apps share: addresses, storage keys, link defaults |
 
 The packages of v2 import only from those above them. `map`, `ui` and `sample` do not
-import each other. `tokens`, `sky`, `map`, `ui`, `charts` and `windgram` hold a look. Every
+import each other. `tokens`, `sky`, `map`, `ui`, `charts`, `windgram` and `route3d` hold a look. Every
 other package works under any front end, and [lint](../scripts/lint-layers.ts) keeps it so.
 
 | Package | Holds |
@@ -53,7 +54,7 @@ other package works under any front end, and [lint](../scripts/lint-layers.ts) k
 | [state](../packages/state/README.md) | What the app is doing: commands, navigation, time, links, settings and verdicts |
 | [tokens](../packages/tokens/README.md) | Colours, sizes, fonts, scales and icons |
 | [sky](../packages/sky/README.md) | Drawings of the air |
-| [map](../packages/map/README.md) | Map, gestures and 3D view |
+| [map](../packages/map/README.md) | Map and gestures |
 | [ui](../packages/ui/README.md) | Buttons, sliders, marks and panes |
 | [charts](../packages/charts/README.md) | The Windgram and the Sounding of a place, in both apps |
 | [windgram](../packages/windgram/README.md) | v1's charts of a point, with its Meteogram, and its route profile |
@@ -102,7 +103,7 @@ grid, hours, units, status flags and sampling rule.
 
 | Caller needs | Read | Limits |
 | --- | --- | --- |
-| Map tiles, or many hours of them | Map data. The series copy holds the same chunks by hour | Native wind has no series |
+| Map tiles, or many hours of them | Map data. The series copy holds the same chunks by hour | Native wind and sea-level pressure (`MAP_ONLY_FIELDS`) have no series |
 | Point values, profiles or launch weather | Samples and profiles | Each keeps its own grid and levels. Profiles also read fine terrain. The launch file has a part of it for named launches |
 | Weather along a route | Route packs, through `@av/client` | Version 2 keeps categories on native cells |
 | XC reach or suggested tasks | `@av/client`, or the lattice of `@av/xc` | Both share one weather reduction. Its pooled inputs cannot give back a cell or a profile |

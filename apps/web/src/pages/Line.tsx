@@ -1,11 +1,12 @@
 /** Rows of the lists on full pages. */
 import type { Command } from '@av/state';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 interface LinkLineProps {
   readonly href: string;
-  readonly icon: IconName;
+  readonly icon: IconRef;
   readonly name: string;
   readonly small?: string;
 }
@@ -22,7 +23,7 @@ export const LinkLine = ({ href, icon, name, small }: LinkLineProps) => (
 );
 interface GoLineProps {
   readonly act: Command;
-  readonly icon: IconName;
+  readonly icon: IconRef;
   readonly name: string;
 }
 /** Opens another page. */
@@ -30,6 +31,6 @@ export const GoLine = ({ act, icon, name }: GoLineProps) => (
   <button class="line" data-act={act} aria-label={name}>
     <Icon id={icon} size="lg" />
     <b>{name}</b>
-    <Icon id="next" size="sm" />
+    <Icon id={paneIcons.next} size="sm" />
   </button>
 );

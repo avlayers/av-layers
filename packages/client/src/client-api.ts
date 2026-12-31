@@ -547,24 +547,14 @@ export class ApiClient extends ForecastClient {
   async routePack(build: PinnedBuild, block: readonly [number, number], day: number, signal?: AbortSignal, priority: RequestPriority | RequestDemand = 'foreground'): Promise<RoutePack> {
     assertNotExpired(build.manifest.expiresAt, this.now());
     const root = runPath(build.manifest);
-    const read = async (version: 1 | 2) => {
-      const { bytes, fromDevice } = await this.get('route-pack', routePackPath(root, block, day, version), signal, 'application/octet-stream', async (response, aborted) => ({
-        bytes: (await readBoundedBody(response, MAX_ROUTE_PACK_BYTES, aborted)).bytes,
-        fromDevice: response.headers.has(DEVICE_HEADER)
-      }), priority);
-      const pack = admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
-      if (!routePackMatches(pack, build.manifest, block, day)
-        || (version === 2 && pack.version !== 2 && !fromDevice)) {
-        throw new InvalidApiResponseError('route pack does not match pinned build or block, day or version');
-      }
-      assertNotExpired(build.manifest.expiresAt, this.now());
-      return pack;
-    };
-    try { return await read(2); }
-    catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 400 || error.code !== 'invalid-query' || !error.message.includes('version')) throw error;
-      return read(1);
+    const bytes = await this.get('route-pack', routePackPath(root, block, day), signal, 'application/octet-stream',
+      async (response, aborted) => (await readBoundedBody(response, MAX_ROUTE_PACK_BYTES, aborted)).bytes, priority);
+    const pack = admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
+    if (!routePackMatches(pack, build.manifest, block, day) || pack.version !== 2) {
+      throw new InvalidApiResponseError('route pack does not match pinned build or block, day or version');
     }
+    assertNotExpired(build.manifest.expiresAt, this.now());
+    return pack;
   }
 
   async samples(build: PinnedBuild, request: MultiPointSampleRequest): Promise<MultiPointSampleResponse> {

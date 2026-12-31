@@ -6,7 +6,7 @@ import { createWholeDomainDescriptors, encodeBoundedJson, manifestV5Schema, MAX_
   type ManifestV5 } from '@av/contracts';
 import type { BuildStamp, ForecastInputs } from '../frame-build.js';
 import { failureReason } from '../failure.js';
-import { BUILD_BUDGETS, checkPerformance, rendererTotals } from '../capacity.js';
+import { BUILD_BUDGETS, checkPerformance } from '../capacity.js';
 import { finalizeValidatedMetrics, validateBuild, type ValidatedBuild } from '../validate.js';
 import { localPath, readLocalFile, sha256 } from '../local-file.js';
 import { writeServingGroups } from '../serving-groups.js';
@@ -20,7 +20,7 @@ export interface FinishWholeDomainOptions extends ForecastInputs, BuildStamp {
   out: string; signal?: AbortSignal;
   prepared: WholeDomainPrepared;
   result: Omit<WholeDomainFrameResult, 'metrics'> & {
-    metrics: Pick<WholeDomainFrameResult['metrics'], 'phasesMs' | 'renderer' | 'peakRssBytes'> & { emptyLayers?: EmptyLayers };
+    metrics: Pick<WholeDomainFrameResult['metrics'], 'phasesMs' | 'peakRssBytes'> & { emptyLayers?: EmptyLayers };
   };
   identity: { recipe: ManifestV5['recipe']; scienceHash: string; components: Record<string, string> };
   preparation?: { elapsedMs: number; peakRssBytes: number };
@@ -117,7 +117,8 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
     const provenanceKey = `${prefix}/provenance.json`, provenancePath = localPath(root, provenanceKey);
     const provenanceBytes = encodeBoundedJson({ version: 2, model: product.modelId, buildId, cycle: result.cycle, provider: provider.provider,
       temporalApproximation, frames: result.receipts }, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS);
-    if (!('shards' in result.metrics.renderer)) await writeFile(localPath(root, `${prefix}/diagnostics.json`),
+    // A local build (not merged from shard receipts) keeps its per-frame diagnostics beside the manifest.
+    if (!options.sampleGroups) await writeFile(localPath(root, `${prefix}/diagnostics.json`),
       encodeBoundedJson({ ...result.metrics, capacity: result.capacity }, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS), { flag: 'wx' });
     await mkdir(dirname(provenancePath), { recursive: true });
     await writeFile(provenancePath, provenanceBytes, { flag: 'wx' });
@@ -175,7 +176,6 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
     const validated = await validateBuild(root, manifestV5Schema.parse(base), options.mask, product, options.remote);
     const completed = finalizeValidatedMetrics(root, validated, {
       elapsedMs: Date.now() - started,
-      renderer: rendererTotals(result.metrics.renderer),
       peakRssBytes: Math.max(result.metrics.peakRssBytes, options.preparation?.peakRssBytes ?? 0, process.resourceUsage().maxRSS * 1024),
       phasesMs: { ...result.metrics.phasesMs, ...(options.preparation ? { preparationMs: options.preparation.elapsedMs } : {}), assemblyMs: tValidate - assemblyStartedAt, validateMs: Date.now() - tValidate },
       active: prepared.acquisitionActive.length, capacity: result.capacity,

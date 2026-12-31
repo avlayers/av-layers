@@ -22,6 +22,8 @@ export interface TileReading {
   readonly cloudCapped: boolean;
   readonly cloudCoverPercent: number | null;
   readonly precipMmHr: number | null;
+  /** The model gives this column no lift, so an empty climb reads 'No thermal'; else it reads '—'. */
+  readonly noLift: boolean;
 }
 
 interface TilePaint {
@@ -121,7 +123,7 @@ export function bindTile(svg: ParentNode | null) {
 
   function paintClimb(reading: TileReading, useTol: boolean, inTower: boolean, units: DisplayUnits): void {
     const { estimatedClimbMps: here, peakClimbMps: peak, heightM, thermalTopM } = reading;
-    let climb: number | null = null, caption = 'No thermal', tone = '';
+    let climb: number | null = null, caption = reading.noLift ? 'No thermal' : '—', tone = '';
     if (useTol) {
       const atBase = isAtCuBase(reading), capped = atBase || (thermalTopM !== null && heightM < thermalTopM - CAP_DROP_M);
       if (capped && here !== null && here >= MIN_CAPPED_CLIMB_MPS) [climb, caption] = [here, atBase ? '▲ Cu base' : '▲ At ceiling'];

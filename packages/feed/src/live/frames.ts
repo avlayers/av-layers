@@ -1,5 +1,5 @@
 /** The frames of a run for a moment. */
-import type { PinnedBuild } from '@av/client';
+import { hourlyFrameCount, type PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { perObject } from '@av/air/cache';
@@ -11,6 +11,8 @@ interface Frame {
   readonly at: number;
   /** Has map tiles. */
   readonly shown: boolean;
+  /** In the hourly map (`hourlyFrameCount`); later frames are the less certain outlook. */
+  readonly hourly: boolean;
 }
 /** The two frames around a moment. They are often the same. */
 export interface Pair<T> {
@@ -20,11 +22,13 @@ export interface Pair<T> {
   readonly next: T;
 }
 export type Moment = Pair<Frame>;
-/** The one of the two that a layer uses. */
-export function sideOf<T>(layer: LayerId, { now, next }: Pair<T>, { manifest }: PinnedBuild): T {
+const isInterval = (layer: LayerId, { manifest }: PinnedBuild): boolean => {
   const support = manifest.descriptors.layers[layer]?.timeSupport;
-  return support === 'interval-mean' || support === 'interval-maximum' ? next : now;
-}
+  return support === 'interval-mean' || support === 'interval-maximum';
+};
+/** The one of the two that a layer uses. */
+export const sideOf = <T>(layer: LayerId, { now, next }: Pair<T>, build: PinnedBuild): T =>
+  isInterval(layer, build) ? next : now;
 /** Longest step between two frames, ms. A longer gap has no data. */
 const LONGEST_MS = 6 * HOUR_MS;
 
@@ -32,14 +36,33 @@ interface Schedule {
   readonly frames: readonly Frame[];
   /** Start of the interval of the first frame. */
   readonly from: number;
+  /** Start of the interval of each frame, by id. */
+  readonly since: ReadonlyMap<string, number>;
 }
 const scheduleOf = perObject(({ manifest }: PinnedBuild): Schedule => {
-  const shown = new Set(renderedFrames(manifest).map(({ id }) => id));
+  const shown = renderedFrames(manifest).length;
+  const hourly = hourlyFrameCount(manifest);
   return {
-    frames: manifest.frames.map(({ id, validTime }) => ({ id, at: Date.parse(validTime), shown: shown.has(id) })),
-    from: Date.parse(manifest.frames[0]?.intervalStart ?? '')
+    frames: manifest.frames.map(({ id, validTime }, index) => ({
+      id,
+      at: Date.parse(validTime),
+      shown: index < shown,
+      hourly: index < hourly
+    })),
+    from: Date.parse(manifest.frames[0]?.intervalStart ?? ''),
+    since: new Map(manifest.frames.map(({ id, intervalStart }) => [id, Date.parse(intervalStart)]))
   };
 });
+/** The frame that a layer reads at a moment; null outside (intervalStart, intervalEnd] of a value before the frame ([data](../../../../docs/data.md)). */
+export function sideAt<T extends { readonly id: string }>(
+  layer: LayerId,
+  pair: Pair<T>,
+  build: PinnedBuild,
+  ms: number
+): T | null {
+  if (!isInterval(layer, build)) return pair.now;
+  return ms > (scheduleOf(build).since.get(pair.next.id) ?? -Infinity) ? pair.next : null;
+}
 /** Index of the first frame at or after a moment. The frames are in ascending order. */
 function firstFrom(frames: readonly Frame[], ms: number): number {
   let low = 0;

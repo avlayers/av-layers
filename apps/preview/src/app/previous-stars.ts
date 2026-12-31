@@ -1,4 +1,4 @@
-import { comparableRuns, eligibleRun, outlookShiftKit as kit, pointHourStars, previousRun, type ApiClient, type GeoPoint, type PinnedBuild, type PointHourStars } from '@av/client';
+import { comparableRuns, eligibleRun, hourlyFrameCount, outlookShiftKit as kit, pointHourStars, previousRun, type ApiClient, type GeoPoint, type PinnedBuild, type PointHourStars } from '@av/client';
 import type { StarPaint } from '../features/timeline/timeline-types';
 import { lruSet } from '../platform/lru';
 
@@ -89,8 +89,8 @@ export function createPreviousStars(options: PreviousStarsOptions): PreviousStar
       if (!readable(build, pick)) return null;
       const cached = options.series.get(keyOf(was, at));
       if (cached) return { now: build, build: was, stars: cached, kit };
-      // Only the frames past the map are compared: the previous run's frames over the same intervals.
-      const frames = build.manifest.frames, tail = new Set(frames.slice(build.manifest.mapFrameCount ?? frames.length).map(span));
+      // Only the outlook's frames, past the hourly map, are compared: the previous run's frames over the same intervals.
+      const frames = build.manifest.frames, tail = new Set(frames.slice(hourlyFrameCount(build.manifest)).map(span));
       const ids = was.manifest.frames.filter(frame => tail.has(span(frame))).map(frame => frame.id);
       if (!ids.length) return null;
       const payload = await options.api.fieldSeries(was, { ...at, layers: ['star-rating'], frames: ids, priority: 'background', signal });

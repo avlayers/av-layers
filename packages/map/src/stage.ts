@@ -40,8 +40,6 @@ export interface Ground {
   draw(view: View, size: Size): void;
   /** Satellite pictures belong to the look `sat`; null shows the relief below them. */
   look(look: LandTheme, photo?: Photo | null): void;
-  /** A square of the land, `size` px wide, for the 3D view. Without it that view colours the land by height. */
-  picture?(box: readonly [number, number, number, number], size: number): HTMLCanvasElement;
   /** Towns and summits near the view. */
   names(): readonly Name[];
   /** Calls back when tiles have changed it. */

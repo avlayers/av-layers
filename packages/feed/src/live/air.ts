@@ -12,7 +12,7 @@ import { air, mixedUpTo, RULES, type Hour, type Level } from '@av/air';
 import { clamp } from '@av/air/math';
 import { LENSCHOW_F_MAX, shearedLift, SINK_RATE_MPS, usableLiftTopM } from '@av/soaring';
 import { MIXED_LAYER_CAPE_FACTOR } from '@av/soaring/parameters';
-import { sideOf, type Pair } from './frames.ts';
+import { sideAt, type Pair } from './frames.ts';
 import { checksIn } from './risks.ts';
 
 /** Net climb rate in a thermal, minus the sink rate of the glider. @internal */
@@ -52,10 +52,13 @@ export function valueIn({ layers }: Pick<FrameSample, 'layers'>, layer: LayerId)
   return cell?.status === 'valid' ? cell.value : null;
 }
 type ReadLayer = (layer: LayerId) => number | null;
+/** Reads the layers at a moment; rain and gusts are unknown outside the interval they cover. */
 const readerOf =
-  (frames: Frames, build: PinnedBuild): ReadLayer =>
-  layer =>
-    valueIn(sideOf(layer, frames, build), layer);
+  (frames: Frames, build: PinnedBuild, ms: number): ReadLayer =>
+  layer => {
+    const frame = sideAt(layer, frames, build, ms);
+    return frame && valueIn(frame, layer);
+  };
 
 /** Thermals as the API serves them. */
 interface Thermals {
@@ -116,7 +119,8 @@ export function withFlags(frame: PointFrame): PointFrame {
 /** Whether the wind tears the thermals, from the ratio of their updraft to the shear, if the API has it. */
 function shearIn({ derived }: PointFrame, climb: number | null, rain: number | null): Pick<Hour['lift'], 'torn'> {
   const ratio = derived?.buoyancyShearRatio ?? null;
-  return ratio === null ? {} : { torn: shearedLift(climb, ratio, rain) };
+  /* rain damps the tearing, so without it the answer is open */
+  return ratio === null || rain === null ? {} : { torn: shearedLift(climb, ratio, rain) };
 }
 /** Thermals with their cumulus. */
 function cloudyLift(frame: PointFrame, build: PinnedBuild, ground: number, read: ReadLayer): Hour['lift'] {
@@ -166,7 +170,7 @@ export function bandsFrom(
 }
 /** Tolerate a level just below the reported surface when decoding the model profile. */
 const BELOW_GROUND_M = 5;
-const levelsFrom = (served: readonly Served[], ground: number): Level[] =>
+export const levelsFrom = (served: readonly Served[], ground: number): Level[] =>
   served
     .flatMap((level): Level[] => {
       const { heightM: z, temperatureC: temp, dewPointC: dew, uWindMps: u, vWindMps: v } = level;
@@ -186,11 +190,11 @@ export const groundIn = (frame: PointFrame, build: PinnedBuild): number | null =
 interface Surface extends Pick<Hour, 'rain' | 'storm' | 'risks' | 'stars' | 'lift'> {
   readonly cover: Pick<Hour['cover'], 'all' | 'low'>;
 }
-export function surfaceFrom(frames: Frames, build: PinnedBuild, ground: number): Surface {
-  const read = readerOf(frames, build);
+export function surfaceFrom(frames: Frames, build: PinnedBuild, ground: number, ms: number): Surface {
+  const read = readerOf(frames, build, ms);
   return {
     rain: read('precip-rate'),
-    ...checksIn(frames, build),
+    ...checksIn(frames, build, ms),
     cover: { all: share(read('cloud-cover-total')), low: share(read('cloud-cover-low')) },
     lift: liftFrom(frames.now, build, ground, read)
   };
@@ -201,11 +205,11 @@ export function hourFrom(frames: Frames, build: PinnedBuild, when: When): Hour |
   const { profile } = now;
   const ground = groundIn(now, build);
   if (ground === null) return null;
-  const read = readerOf(frames, build);
+  const read = readerOf(frames, build, when.at);
   const levels = profile?.status === 'valid' ? profile.levels : [];
   const pressure = profile?.surfacePressureHpa ?? null;
   const cape = read('cape-jkg');
-  const surface = surfaceFrom(frames, build, ground);
+  const surface = surfaceFrom(frames, build, ground, when.at);
   return {
     ...when,
     ...surface,

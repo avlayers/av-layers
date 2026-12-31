@@ -138,7 +138,7 @@ it('rejects an encoded object set that cannot fit its receipt before creating ar
   expect(write(1, 120)).toThrow('Wind objects exceed receipt budget');
 });
 
-it('encodes v4 fine cells with both lift layers, statuses, support and coverage', () => {
+it('encodes fine cells with both lift layers, statuses, support and coverage', () => {
   const grid = latlon(8, 1), prepared = prepare({ native: grid, fine: grid }, dense(8, 1, x => x < 6, x => x === 6, 'a'));
   // 0 valid, 1 no-lift (MSL = terrain, AGL = 0), 2 unavailable (NaN), 3 lift beyond uint16, 4 terrain beyond int16, 5 invalid terrain, 6 halo, 7 outside.
   const terrain = { elevationM: Float32Array.of(123.4, 845.6, 10, 10, 40000, 21, 30), valid: Uint8Array.of(1, 1, 1, 1, 1, 0, 1) };
@@ -714,6 +714,18 @@ describe('lift pyramid', () => {
     expect(at(6, 0, 0)).toEqual({ stored: 600, status: STATUS_VALID });
     // Neighbouring clear block remains 20,000 m.
     expect(at(4, 1, 0)).toEqual({ stored: 20_000, status: STATUS_VALID });
+  });
+
+  it('publishes sea-level pressure in 0.1 hPa steps and averages it at wider strides', async () => {
+    const { view } = await writeMockedField('mslp-hpa', FIELD_ENCODINGS['mslp-hpa']!, (pressure, coverage) => {
+      pressure.values.fill(1013.24);
+      for (const [x, y, hpa] of [[0, 0, 981.66], [1, 0, 990], [0, 1, 1000], [1, 1, 1010]] as const) pressure.values[sparseCoverageLookup(coverage, x, y)!.offset] = hpa;
+    });
+    const at = (chunk: number, x: number, y: number) => fieldAt(view)(chunk, x, y);
+    expect(at(0, 0, 0)).toEqual({ stored: 9817, status: STATUS_VALID });
+    expect(at(0, 5, 5)).toEqual({ stored: 10132, status: STATUS_VALID });
+    // Stride 2 (chunk 4) cell (0,0): the mean of 981.7, 990, 1000 and 1010 hPa.
+    expect(at(4, 0, 0)).toEqual({ stored: 9954, status: STATUS_VALID });
   });
 
   it('packs Cloud cover mean and peak percent with ±1e-4 GRIB quantization clamping across pyramid strides', async () => {

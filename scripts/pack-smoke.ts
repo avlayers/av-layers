@@ -654,26 +654,25 @@ async function checkArea() {
   await presented(page);
   const card = await page.locator('#point-summary .point-line').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
   check('a saved launch\'s point card opens offline', launchHeld && card && await page.locator('.point-summary-failed').count() === 0);
-  // Open Snowglobe 3D offline from the point card, verify DEM canvas renders with no terrain error, and close cleanly.
+  // Open shared 3D view offline from the point card, verify WebGL canvas + offline badge render, and close cleanly.
   await page.locator('#point-summary .point-more > summary').click();
   await page.locator('#point-summary [data-point-action="snowglobe"]').click();
-  const sgCanvas = page.locator('#snowglobe-view canvas.sg-canvas');
+  const sgCanvas = page.locator('.v1-r3d-overlay canvas.route3d-canvas');
   const sgOpen = await sgCanvas.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false);
-  const sgSettled = await page.locator('#snowglobe-view .sg-status').waitFor({ state: 'detached', timeout: 30_000 }).then(() => true, () => false);
-  const sgTerrainDrawn = await page.locator('#snowglobe-view .sg-compass:not([hidden])').first().waitFor({ state: 'visible', timeout: 45_000 }).then(() => true, () => false);
+  const sgConsoleReady = await page.locator('.v1-r3d-overlay .r3d-console').waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false);
   const sgState = await page.evaluate(() => {
-    const canvas = document.querySelector<HTMLCanvasElement>('#snowglobe-view canvas.sg-canvas');
+    const canvas = document.querySelector<HTMLCanvasElement>('.v1-r3d-overlay canvas.route3d-canvas');
     const box = canvas?.getBoundingClientRect();
     return {
       width: Math.round(box?.width ?? 0),
       height: Math.round(box?.height ?? 0),
-      terrainError: document.querySelector('#snowglobe-view .sg-error')?.textContent?.trim() ?? '',
-      offlineBadge: !!document.querySelector('#snowglobe-view .sg-offline')
+      // Without any ground the badge reads "No terrain data".
+      lack: document.querySelector('.v1-r3d-overlay .v1-r3d-lack')?.textContent
     };
   });
-  await page.locator('#snowglobe-view .sg-back').click();
-  const sgClosed = await page.locator('#snowglobe-view').waitFor({ state: 'detached', timeout: 10_000 }).then(() => true, () => false);
-  check('Snowglobe 3D renders DEM terrain offline and closes cleanly', sgOpen && sgSettled && sgTerrainDrawn && sgState.width > 100 && sgState.height > 100 && sgState.terrainError === '' && sgState.offlineBadge && sgClosed, JSON.stringify({ sgOpen, sgSettled, sgTerrainDrawn, sgClosed, ...sgState }));
+  await page.locator('.v1-r3d-overlay .v1-r3d-close').click();
+  const sgClosed = await page.locator('.v1-r3d-overlay').waitFor({ state: 'detached', timeout: 10_000 }).then(() => true, () => false);
+  check('3D view renders offline via shared engine and closes cleanly', sgOpen && sgConsoleReady && sgState.width > 100 && sgState.height > 100 && sgState.lack === 'Offline' && sgClosed, JSON.stringify({ sgOpen, sgConsoleReady, sgClosed, ...sgState }));
   await page.locator('#point-summary [data-point-action="windgram"]').first().click().catch(() => {});
   const windgram = await page.locator('#point-body .av-point-series').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
   check('its Windgram draws offline', launchHeld && windgram && await page.locator('#point-card .point-status').isHidden(), await page.locator('#point-card .point-status').textContent() ?? '');

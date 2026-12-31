@@ -48,6 +48,7 @@
   background: var(--av-surface-hover); cursor: pointer;
 }
 .route-tool::before { inset: -4px; }
+.route-tool.route-3d { width: 44px; border-radius: var(--av-radius-pill); font-weight: 700; }
 .route-offline-dot { position: absolute; inset: 5px 5px auto auto; width: 7px; height: 7px; border-radius: 50%; background: var(--av-accent); }
 .route-offline-dot[data-status="stopped"] { background: var(--av-text-warn); }
 .route-menu[open] > .route-tool > .route-offline-dot { background: var(--av-accent-on); }

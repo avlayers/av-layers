@@ -87,6 +87,14 @@ interface Arguments {
   'relief-zoom': number;
   'relief-step': Pair;
   'relief-tap': null;
+  'relief-play': null;
+  'relief-speed': null;
+  'relief-mode': 'overview' | 'chase' | 'cockpit' | 'stand' | 'free';
+  'relief-anchor': string;
+  'relief-menu': 'stops' | 'alerts' | 'options' | '';
+  'relief-lift': null;
+  'relief-basemap': 'satellite' | 'topo';
+  'relief-quality': 'off' | 'low' | 'medium' | 'high';
 
   /* glide */
   glide: null;

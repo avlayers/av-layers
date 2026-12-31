@@ -174,3 +174,20 @@ describe('a pickup link', () => {
     });
   });
 });
+
+describe('a shared link whose day is over', () => {
+  it('names the day that is shown, which is tomorrow after dark', async () => {
+    const link = '?site=47.09860,11.32430&t=2026-08-10T11:00:00Z&sent=2026-08-09T18:00Z';
+    for (const [hour, shown] of [
+      [10, 'today'],
+      [20, 'Fri 14']
+    ] as const) {
+      await open();
+      /* the hour in UTC of Thu 13, so noon and 22:00 in Vienna */
+      use(changed({ clock: () => clockAt('Europe/Vienna', Date.UTC(2026, 7, 13, hour)) }));
+      S.t = state.startHour(false);
+      await go(link);
+      expect(textOf('.shared .pickup-note')).toBe(`Mon 10 is over. Showing ${shown}`);
+    }
+  });
+});

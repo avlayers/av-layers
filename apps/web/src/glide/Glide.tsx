@@ -18,6 +18,7 @@ import { glideGround } from './start.ts';
 import { glideReason, lengthText } from './texts.ts';
 import { GlideValues } from './Values.tsx';
 import { asWing } from './wing.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 /** Weaker wind along the path is shown as none, m/s. */
 const NO_WIND = 0.3;
@@ -103,7 +104,7 @@ function Glide({ w }: { readonly w: number }) {
         {goal && <Numbers now={now} />}
         {goal && <IconButton act="glide-tune" icon="settings" label="Wing and wind" pressed={S.glide.tuned} />}
         {!hasRouteBelow() && <IconButton act="glide-route" icon="route" label="Create route" word="Route" />}
-        <IconButton act="show:share" icon="share" label="Share" />
+        <IconButton act="show:share" icon={paneIcons.share} label="Share" />
       </Head>
       {line && <Pictures line={line} now={now} w={w} />}
       {!goal && (

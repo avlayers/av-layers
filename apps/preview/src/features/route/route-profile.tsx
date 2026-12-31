@@ -12,7 +12,7 @@ import { etaAt, flightMs, pointAlong, type SpeedSpan } from '@av/client/route/mo
 import { applyHazardSpans } from '@av/client/route/hazards';
 import { crux, groundNear, unforecastM, type GroundLine } from '@av/client/route/reading';
 import type { FlownRoute } from '@av/client/route/hours';
-import { hazardItems } from '../point/hazard-items';
+import { hazardItems, hazardWord } from '../point/hazard-items';
 import { cardHour, cardWeekday } from '../point/point-card';
 import { solarPosition } from '@av/solar';
 import type { RouteWind } from './route-winds';
@@ -203,9 +203,10 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
       width, height, lengthM: length, system: units, southern: (profile.points[0]?.lat ?? 0) < 0,
       columns: samples.map((sample, i) => {
         const col = columnValues[i] ?? profile.unreached?.[i] ?? NO_VALUES;
-        const suppressEdge = profile.parent?.[i]?.state === 'clear';
+        const suppressEdge = profile.parent?.[i]?.state === 'clear', { hazard } = col;
         return {
           ...parentAt(i), ...col, ...(suppressEdge && col.boundaryIncomplete ? { boundaryIncomplete: false } : {}),
+          ...hazard ? { hazardLabel: hazardWord(hazard) } : {},
           atM: sample.atM, groundM: i === samples.length - 1 ? ground.at(-1)!.m : groundNear(profile.groundAt, profile.ground, sample.atM),
           // Times wait for the ground-speed read: until then they are still-air guesses.
           ...Number.isFinite(sample.etaMs) && !checking ? { time: noArrival && i > 0 ? '—' : coarse && i > 0 ? coarseClockText(sample.etaMs, timeZone) : cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)

@@ -11,6 +11,7 @@ import { Nothing } from '../parts/Nothing.tsx';
 import { directions } from '../places/elsewhere.ts';
 import { endNow, inTens, type Arrival, type End } from './landing.ts';
 import { weatherNote, type Note } from './landingweather.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 /** The driver arrives this much before the landing and waits this much after it, h. */
 const EARLY = 0.35;
@@ -44,7 +45,7 @@ function NoEnd() {
   if (S.pane === 'glide' && S.glide.goal && !glideNow()) return <Nothing of={glideGround()} />;
   return (
     <Button act="choose-landing" label="Choose a landing" tone="strong" wide>
-      <Icon id="flag" size="lg" />
+      <Icon id={paneIcons.flag} size="lg" />
       Choose a landing
     </Button>
   );
@@ -63,7 +64,7 @@ function Meeting(end: End) {
       {note && <NoteLine {...note} />}
       <div class="pickup-doors">
         <a class="button" data-tone="plan" href={directions(at)} target="_blank" rel="noreferrer">
-          <Icon id="car" size="lg" />
+          <Icon id={paneIcons.car} size="lg" />
           Directions
         </a>
         {t !== null && (
@@ -73,7 +74,7 @@ function Meeting(end: End) {
             aria-label="Send this page to the driver"
             disabled={end.isWaiting}
           >
-            <Icon id="message" size="lg" />
+            <Icon id={paneIcons.message} size="lg" />
             Send
           </button>
         )}

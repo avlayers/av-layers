@@ -45,6 +45,8 @@ import { useForecastController } from '../forecast/use-forecast-controller';
 import { ParentCheck } from '../point/parent-check';
 import { airspaceAt, UNKNOWN_AIRSPACE } from '../airspace/airspace-query';
 import { resetAirspacePresence } from '../airspace/airspace-tiles';
+import { constrainedNetwork } from '../../platform/connection';
+import { whenIdle } from '../../platform/idle';
 import { online } from '../../platform/network';
 import { readStored } from '../../platform/storage';
 import { FIELDS_STORAGE_KEY, storedAirspace } from '../controls/field-overlays';
@@ -345,6 +347,7 @@ export function LaunchPage({
 
   const deckRef = useRef<LaunchDeckController | null>(null);
   const compareRef = useRef<ModelComparison | null>(null);
+  const [modelsNear, setModelsNear] = useState(typeof IntersectionObserver !== 'function');
   const seriesCtrlRef = useRef<PointSeriesController | null>(null);
   const loadGenRef = useRef(0);
   const fullHorizonLoaded = useRef(false);
@@ -724,6 +727,13 @@ export function LaunchPage({
     if (span === '3d' && series && !seriesLoading && !isSwitching && !expired && seriesError === null) loadFullHorizon();
   }, [expired, isSwitching, loadFullHorizon, series, seriesError, seriesLoading, span]);
 
+  // The hill's terrain tiles (130-480 kB) wait until the forecast has loaded and the page idles; Save-Data skips them.
+  const [hillReady, setHillReady] = useState(false);
+  useEffect(() => {
+    if (hillReady || !series || seriesLoading || constrainedNetwork()) return;
+    return whenIdle(() => setHillReady(true));
+  }, [hillReady, series, seriesLoading]);
+
   // 5. Mount & refresh the synchronized Windgram + Meteogram + Skew-T deck
   useEffect(() => {
     if (!build || expired || siteLat === null || siteLon === null || !series || !windgramHost.current || !meteogramHost.current || !soundingHost.current) return;
@@ -734,7 +744,7 @@ export function LaunchPage({
       theme: wgTheme,
       timeZone,
       launch: site,
-      groundAlong,
+      groundAlong: hillReady ? groundAlong : undefined,
       airspace,
       totalFrames,
       loading: seriesLoading,
@@ -743,7 +753,9 @@ export function LaunchPage({
       onViewModeChange: setSpan,
       onRequestFullHorizon: () => { if (build === interactiveBuild.current) loadFullHorizon(); },
       onVisibleDaysChange: setVisibleDays,
-      onSoundingAvailable: setHasSounding
+      onSoundingAvailable: setHasSounding,
+      above: reference === 'agl',
+      onAboveChange: (above: boolean) => setReference(above ? 'agl' : 'msl')
     } as const;
     if (!deckRef.current) {
       deckRef.current = mountLaunchDeck({
@@ -758,7 +770,7 @@ export function LaunchPage({
     } else {
       deckRef.current.refresh(series, opts);
     }
-  }, [airspace, build, expired, frameId, loadFullHorizon, selectFrame, series, seriesLoading, site, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
+  }, [airspace, build, expired, frameId, hillReady, loadFullHorizon, reference, selectFrame, series, seriesLoading, site, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
 
   // Dispose deck when build, expiry, or coordinates change
   useEffect(() => () => {
@@ -785,10 +797,21 @@ export function LaunchPage({
     };
   }, [discover, now, selectModel]);
 
+  // The table sits below the charts: it loads once its panel nears the screen.
   useEffect(() => {
-    if (!modelsHost.current || siteLat === null || siteLon === null || !visibleDays?.length || expired) return;
+    const panel = modelsHost.current?.parentElement;
+    if (modelsNear || !panel) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setModelsNear(true);
+    }, { rootMargin: '0px 0px 50% 0px' });
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [modelsNear, visibleDays]);
+
+  useEffect(() => {
+    if (!modelsNear || !modelsHost.current || siteLat === null || siteLon === null || !visibleDays?.length || expired) return;
     compareRef.current?.show(modelsHost.current, visibleDays, timeZone);
-  }, [expired, siteLat, siteLon, timeZone, visibleDays]);
+  }, [expired, modelsNear, siteLat, siteLon, timeZone, visibleDays]);
 
   // Derived point card summary values for the selected hour
   const selectedFrame = frameId ? series?.frames.find(f => f.id === frameId) : undefined;

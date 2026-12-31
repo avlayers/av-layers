@@ -3,11 +3,12 @@
  * are closed at first.
  */
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { BIG, isPaneFull, S } from '@av/state';
+import { BIG, isIn3d, isPaneFull, S } from '@av/state';
 import { Fab } from '@av/ui';
 import { Key } from '../../layers/Key.tsx';
 import { layersPane } from '../../layers/Layers.tsx';
 import { WindHeight } from '../../layers/WindHeight.tsx';
+import { Credit } from '../../map/Credit.tsx';
 import { Pointer } from '../../map/Pointer.tsx';
 import { Starts } from '../../map/starts.tsx';
 import { LayersButton, ReliefButton, ReliefTools } from '../../parts/doors.tsx';
@@ -15,7 +16,6 @@ import { attachPane } from '../../parts/pane/index.ts';
 import { paneView, type PaneView } from '../../parts/panes.ts';
 import { Safe } from '../../parts/Safe.tsx';
 import { WeekLine } from '../../timebar/WeekLine.tsx';
-import { Credit } from '../Credit.tsx';
 import { SettingsButton } from '../SettingsButton.tsx';
 import { Signal } from '../Signal.tsx';
 import { Launches, ListButton } from './Launches.tsx';
@@ -73,7 +73,7 @@ export function Wide() {
         <div class="wide-key">
           <Key />
         </div>
-        <Credit />
+        {!isIn3d() && <Credit />}
       </main>
       <aside class="wide-side" data-pane-page={pane ?? 'none'} ref={side}>
         <Safe>

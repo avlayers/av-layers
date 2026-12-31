@@ -18,7 +18,7 @@ Adopted:
 | R2 storage | `@aws-sdk/client-s3` | Batch storage and archive reads, listings and conditional writes |
 | Retries with backoff, predicates and cancellation | `p-retry` 9 | batch source, R2, NOAA and terrain transports, archive R2 requests; publication and smoke scripts; browser wind and raster reads. Loops that retry every failure pass errors through `retriable`, because p-retry stops on unrecognised `TypeError`s and non-Error throws |
 | Conditional requests (`If-None-Match`, weak comparison) | `fresh` | `finish()` in the API |
-| Bounded concurrent maps | `p-map` 7 | `mapBounded` in the API: frame and series packs, frame layouts, point ranges, `route-packs`. The API aborts remaining reads on failure. The archive uses it for shard ranges, sibling checks, station feeds, and XC files |
+| Bounded concurrent maps | `p-map` 7 | `mapBounded` in the API: frame and series packs, point ranges, `route-packs`. The API aborts remaining reads on failure. The archive uses it for shard ranges, sibling checks, station feeds, and XC files |
 | Fixed concurrency shared by many callers | `p-limit` 7 | MeteoSwiss object reads and STAC lookups per session |
 | Unused files, exports and dependencies | `knip` | `pnpm knip`, part of `pnpm verify` |
 | Fixed CSS sizes and weights | PostCSS 8 and `postcss-value-parser` 4 | [Build both apps](../../scripts/fixed-metrics.ts) with numeric root tokens inlined across stylesheets |

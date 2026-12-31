@@ -6,7 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { SCENARIOS } from '../../air/test/scenarios.ts';
 import { scenarioForecast } from '../../air/test/scenario.ts';
 import { REAL_DAYS } from '../../air/test/skies.ts';
-import { recorded } from '~tests/windgram-harness.ts';
+import { forecastOf, frameOf, point, recorded } from '~tests/windgram-harness.ts';
+import { fixtureProfileBuild } from '~tests/client-point-fixture.ts';
+import { groundAir } from '@av/air';
+import { createPointView } from './view.ts';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localDateKey } from './internal-meteo.ts';
 import { levelIndex, meteogramKeyMarkup, renderMeteogram, type MeteogramInput } from './meteogram.ts';
@@ -1009,6 +1012,19 @@ describe('Meteogram', () => {
     expect(Math.abs(threeWindow1[0]![0] - x(14))).toBeLessThanOrEqual(1);
     expect(Math.abs(threeWindow1[0]![1] - x(15))).toBeLessThanOrEqual(1);
 
+    // Unread hours: with a 1 h window on a 3-hourly axis the two hours before each window are hatched, not dry; a full window leaves none.
+    const unread = (drawn: ReturnType<typeof draw>) => [...svg(drawn).querySelectorAll('.wg-mg-unread')].map(r => {
+      const left = Number(r.getAttribute('x'));
+      return [left, left + Number(r.getAttribute('width'))] as const;
+    });
+    const tail = threeHourly.map(hour => ({ ...hour, precipWindowH: 1, surface: { ...hour.surface, precipitationMmHr: 0 } }));
+    const gaps = unread(draw({ ...base, hours: tail }, { axis: threeAxis }));
+    expect(gaps).toHaveLength(threeHourly.length - 1);
+    expect(Math.abs(gaps[4]![0] - x(12))).toBeLessThanOrEqual(1);
+    expect(Math.abs(gaps[4]![1] - x(14))).toBeLessThanOrEqual(1);
+    for (const w of [undefined, 3] as const) expect(unread(draw(rainAt15(threeHourly, w), { axis: threeAxis }))).toEqual([]);
+    expect(unread(draw(rainAt15(base.hours, 3)))).toEqual([]);
+
     // 00:00 belongs to the day before: skip its bar (no sliver at the left edge) and rain axis label.
     const midnightOnly = draw(forecast(h => ({ precipitationMmHr: h === 0 ? 3 : 0 })));
     expect(barEdges(midnightOnly)).toHaveLength(0);
@@ -1060,5 +1076,81 @@ describe('Meteogram', () => {
       precipWindowH: undefined,
     };
     expect(barEdges(draw({ ...dryDay, hours: [...dryDay.hours, next03] }))).toHaveLength(0);
+  });
+
+  it("prints the air at the launch, as the Windgram does, and keeps the model's freezing level (#1994)", () => {
+    const { forecast } = recorded('wanaka'), base = fixtureProfileBuild({ frameHours: forecast.hours.map((_, i) => 10 + i) });
+    const pinned = { ...base, manifest: { ...base.manifest, model: forecast.model } } as PinnedBuild;
+    const frames = forecast.hours.map((hour, i) => frameOf(hour, pinned.manifest.frames[i]!)), tz = forecast.site.timeZone;
+    const { hours } = forecastOf(pinned, point, frames, { timeZone: tz }), date = localDateKey(hours[12]!.validAt, tz);
+    const view = createPointView(pinned, point, tz, Date.parse(hours[0]!.validAt))({
+      loaded: new Map(frames.map(frame => [frame.id, frame])), isSettled: () => true, loading: false, hours, units: 'metric', airspace: [],
+      launch: { name: 'Wanaka', altitude: forecast.hours[0]!.fineTerrainM! }, relief: null, above: false, bestDay: null, changes: new Map(), shown: [date, date],
+    });
+    const at = (siteM?: number) => renderMeteogram({
+      hours, axis: hours.map(h => h.validAt), days: [{ key: date, daylight: daylightForDate({ ...forecast, hours }, date, tz) }], timeZone: tz,
+      width: 600, height: 360, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'air', siteM,
+    });
+    const site = view.spot.alt, drawn = at(site), model = at();
+    const air = (validAt: string) => view.hourAt(view.timeOf(validAt))!;
+    const shown = hours.filter(h => drawn.hours.includes(h.validAt)), daytime = shown.filter(h => air(h.validAt).hour >= 9 && air(h.validAt).hour <= 18);
+    expect(daytime.length).toBeGreaterThan(8);
+    expect(site).toBeLessThan(daytime[0]!.modelTerrainM! - 400);
+    // Every hour, night too, reads as the Windgram's values line at the launch: temperature and dew point.
+    for (const hour of shown) {
+      const { temp, dew } = groundAir(air(hour.validAt), site);
+      const readout = drawn.readout(hour.validAt);
+      expect(readout, hour.validAt).toContain(`temperature ${Math.round(temp!)} °C at launch`);
+      expect(readout, hour.validAt).toContain(`dew point ${Math.round(dew!)} °C`);
+    }
+    // By day the mixed air below the model's ground warms the launch above the model's 2 m value.
+    for (const hour of daytime) expect(groundAir(air(hour.validAt), site).temp!, hour.validAt).toBeGreaterThan(hour.surface.temperatureC! + 2);
+    expect(model.readout(shown[0]!.validAt)).not.toContain('at launch');
+    // More than 1,000 m below the model's ground the air at launch is unknown: no temperature or dew point, and no curve.
+    const deep = at(shown[0]!.modelTerrainM! - 1100);
+    expect(deep.readout(shown[0]!.validAt)).not.toMatch(/temperature|dew point/);
+    expect(svg(deep).querySelector('.wg-mg-dew')).toBeNull();
+    // Without the model's ground the values stay the model's, and are not called the launch's.
+    const groundless = renderMeteogram({
+      hours: hours.map(h => ({ ...h, modelTerrainM: null })), axis: hours.map(h => h.validAt), days: [{ key: date, daylight: daylightForDate({ ...forecast, hours }, date, tz) }],
+      timeZone: tz, width: 600, height: 360, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'air', siteM: site,
+    });
+    expect(groundless.readout(shown[0]!.validAt)).toContain(`temperature ${Math.round(shown[0]!.surface.temperatureC!)} °C`);
+    expect(groundless.readout(shown[0]!.validAt)).not.toContain('at launch');
+    const freezing = (m: ReturnType<typeof at>) => svg(m).querySelector('.wg-mg-freezing-level')!.getAttribute('d');
+    expect(freezing(drawn)).toBe(freezing(model));
+  });
+
+  it('judges rain, sleet or snow in the air at the launch, and keeps the model\'s where that is unknown (#2381)', () => {
+    const { forecast } = recorded('wanaka'), base = fixtureProfileBuild({ frameHours: forecast.hours.map((_, i) => 10 + i) });
+    const pinned = { ...base, manifest: { ...base.manifest, model: forecast.model } } as PinnedBuild;
+    const frames = forecast.hours.map((hour, i) => frameOf(hour, pinned.manifest.frames[i]!)), tz = forecast.site.timeZone;
+    const { hours: real } = forecastOf(pinned, point, frames, { timeZone: tz }), date = localDateKey(real[12]!.validAt, tz);
+    // The recorded day 7 °C colder: snow and sleet at the model's ground, 437 m above the launch.
+    const cold = (t: number | null) => (t === null ? null : t - 7);
+    const hours = real.map((h, i) => ({
+      ...h,
+      surface: { ...h.surface, precipitationMmHr: forecast.hours[i]!.surface.precipitationMmHr, temperatureC: cold(h.surface.temperatureC), dewPointC: cold(h.surface.dewPointC) },
+      levels: h.levels.map(l => ({ ...l, temperatureC: cold(l.temperatureC), dewPointC: cold(l.dewPointC) })),
+    }));
+    const at = (siteM?: number) => renderMeteogram({
+      hours, axis: hours.map(h => h.validAt), days: [{ key: date, daylight: daylightForDate({ ...forecast, hours }, date, tz) }], timeZone: tz,
+      width: 1100, height: 360, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'air', siteM,
+    });
+    const ground = hours[0]!.modelTerrainM!, site = forecast.hours[0]!.fineTerrainM!, drawn = at(site), model = at();
+    const symbols = (m: ReturnType<typeof at>) => [...svg(m).querySelectorAll('.wg-mg-symbol')].map(g => g.getAttribute('data-sky'));
+    const frozen = (m: ReturnType<typeof at>, validAt: string) => /snow|sleet/.test(m.readout(validAt));
+    const wet = hours.filter(h => (h.surface.precipitationMmHr ?? 0) >= 0.1 && drawn.hours.includes(h.validAt));
+    // Wherever the model's ground reads snow or sleet and the launch reads 9 °C or more (rain whatever the humidity from 8 °C), it rains.
+    const launchC = (validAt: string) => Number(/temperature (-?\d+) °C at launch/.exec(drawn.readout(validAt))![1]);
+    const warm = wet.filter(h => frozen(model, h.validAt) && launchC(h.validAt) >= 9);
+    expect(warm.length).toBeGreaterThan(1);
+    for (const h of warm) expect(frozen(drawn, h.validAt), h.validAt).toBe(false);
+    const frozenSky = (sky: string | null) => /snow|sleet/.test(sky ?? '');
+    expect([symbols(model).slice(-3).every(frozenSky), symbols(drawn).slice(-3).some(frozenSky)]).toEqual([true, false]);
+    // Where the launch is as cold as the model's ground, it still snows.
+    expect(wet.some(h => frozen(drawn, h.validAt))).toBe(true);
+    // A launch at the model's ground, or one whose air is unknown, keeps today's symbols.
+    for (const same of [at(ground), at(ground - 1100)]) expect(symbols(same)).toEqual(symbols(model));
   });
 });

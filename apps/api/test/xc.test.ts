@@ -24,7 +24,7 @@ import { routeWeather } from '../src/xc-weather';
 import { fetchRouteEstimate, fetchXcTile } from '@av/client/xc';
 import type { PinnedBuild } from '@av/client';
 import { attachNativeProfiles, createV5Fixture, finePoint, NOW } from './v5-fixture';
-import { apiRequest, fetchApi, gate, limiter, MemoryCache, storeManifest, waitContext, workerEnv } from './api-env';
+import { apiRequest, fetchApi, gate, limiter, MemoryCache, storeManifest, storeMapData, waitContext, workerEnv } from './api-env';
 
 // `steps` lengthens the next solves to that many without changing their answers. `heldBytes` is what the last one had reserved.
 const solver = vi.hoisted(() => ({ steps: 0, heldBytes: 0 }));
@@ -138,7 +138,7 @@ function makeFixtureWithMapData(opts?: { readonly nativeWidth?: number; readonly
   }));
   const modeChunk = encodeOverviewMode(new Float32Array(1024).fill(5.5), new Float32Array(1024).fill(0.5), new Uint8Array(1024).fill(STATUS_VALID));
   const overview = oStrides.map(stride => ({
-    stride, shards: putShard(`overview-${stride}-0`, windOverviewLayout(native.grid, stride, 6).tiles * WIND_OVERVIEW_MODES, modeChunk)
+    stride, shards: putShard(`overview-${stride}-0`, windOverviewLayout(native.grid, stride).tiles * WIND_OVERVIEW_MODES, modeChunk)
   }));
 
   const makeField = (layer: string, { scale, offset }: { scale: number; offset: number }, val: number) => {
@@ -172,10 +172,7 @@ function makeFixtureWithMapData(opts?: { readonly nativeWidth?: number; readonly
     return { id: fr.id, sha256: sha(descBytes), bytes: descBytes.length };
   });
 
-  const rootBytes = encJson({ version: 1, model: f.manifest.model, buildId: f.buildId, frames: frameRefs });
-  const mapDataRef = { sha256: sha(rootBytes), bytes: rootBytes.length };
-  f.objects.set(`${prefix}/map-data.json`, rootBytes);
-  f.shardSha.set(`${prefix}/map-data.json`, mapDataRef.sha256);
+  const mapDataRef = storeMapData(f, frameRefs);
   const ptrKey = `catalog/${f.manifest.model}/latest.json`;
   const ptr = JSON.parse(new TextDecoder().decode(f.objects.get(ptrKey)!)) as { retained: Array<Record<string, unknown>> };
   ptr.retained[0]!.mapData = mapDataRef;
@@ -419,6 +416,30 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect((await read(model, pruning)).headers.get('server-timing')).not.toContain('route-weather');
       expect(inFlightAllocationBytes()).toBe(0);
     }
+
+    // A build with a v4 copy reads it, not v3 (#1987): a corrupt v4 index fails rather than falling back.
+    const v4Index = routeWeatherKey(routeWeatherPrefix(model, f.buildId, 'v4')), junk = Uint8Array.of(1, 2, 3);
+    f.objects.set(v4Index, junk);
+    f.shardSha.set(v4Index, sha(junk));
+    const v4First = await read(model, estimateBucket(f));
+    expect(v4First.status).toBe(503);
+    expect(await v4First.json()).toMatchObject({ title: 'publication-invalid' });
+    expect(inFlightAllocationBytes()).toBe(0);
+    // A valid v4 index is decoded as v4: these v3 cells then fail its checks, so the version reaches the cells.
+    const v4Prefix = routeWeatherPrefix(model, f.buildId, 'v4');
+    for (const [key, bytes] of [...f.objects]) if (key.startsWith(prefix + '/')) {
+      const copy = bytes.slice(), at = key.endsWith('/index.bin') ? Buffer.from(copy).indexOf('route-weather/v3') : -1;
+      if (at >= 0) copy.set(new TextEncoder().encode('route-weather/v4'), at);
+      f.objects.set(v4Prefix + key.slice(prefix.length), copy);
+      f.shardSha.set(v4Prefix + key.slice(prefix.length), at >= 0 ? sha(copy) : f.shardSha.get(key)!);
+    }
+    const asV4 = await read(model, estimateBucket(f));
+    expect(asV4.status).toBe(503);
+    expect(inFlightAllocationBytes()).toBe(0);
+    for (const key of [...f.objects.keys()]) if (key.startsWith(v4Prefix + '/')) f.objects.delete(key);
+    const v3Again = await read(model, estimateBucket(f));
+    expect(v3Again.headers.get('server-timing')).toContain('route-weather');
+    expect(await v3Again.text()).toBe(expected);
   });
 
   it('shares verified hours, matches the original ordered tasks and falls back on a pruned copy', async () => {
@@ -818,9 +839,9 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(named.origin.name).toBe('LaunchOne');
       expect([...named.routes, ...named.alternatives!].every(r => r.turnpoints[0]!.name === 'LaunchOne')).toBe(true);
       expect(memCache.puts).toBe(1);
-      const [v20Key] = memCache.entries.keys();
-      expect(v20Key).toBeDefined();
-      expect(new URL(v20Key!).searchParams.get('__representation')).toMatch(/^route-estimate-v20-none:map-v1:/);
+      const [v24Key] = memCache.entries.keys();
+      expect(v24Key).toBeDefined();
+      expect(new URL(v24Key!).searchParams.get('__representation')).toMatch(/^route-estimate-v24-none:map-v1:/);
       expect([...memCache.internal.keys()].some(url => decodeURIComponent(url).includes('/wind:'))).toBe(false);
       const readsAfterFirst = r2Gets;
       const c2 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&speed=39&name=LaunchTwo`, cachedEnv);
@@ -828,11 +849,11 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect((await c2.json() as { origin: { name?: string } }).origin.name).toBe('LaunchTwo');
       expect(r2Gets).toBe(readsAfterFirst);
 
-      // A stale pre-bump route-estimate-v19 Cache API entry never satisfies v20 requests.
-      const v20Entry = memCache.entries.get(v20Key!)!;
+      // A stale pre-bump route-estimate-v23 Cache API entry never satisfies v24 requests.
+      const v24Entry = memCache.entries.get(v24Key!)!;
       memCache.entries.clear();
-      memCache.entries.set(v20Key!.replace('route-estimate-v20-', 'route-estimate-v19-'), {
-        ...v20Entry,
+      memCache.entries.set(v24Key!.replace('route-estimate-v24-', 'route-estimate-v23-'), {
+        ...v24Entry,
         bytes: encJson({ poisoned: true })
       });
       const c3 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`, cachedEnv);
@@ -840,7 +861,7 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(c3.headers.get('x-av-response-cache')).toBe('miss');
       expect(await c3.json()).not.toHaveProperty('poisoned');
       expect(memCache.puts).toBe(2);
-      expect(memCache.entries.has(v20Key!)).toBe(true);
+      expect(memCache.entries.has(v24Key!)).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -1830,10 +1851,7 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
         f.shardSha.set(`${dir}.json`, sha(descBytes));
         return { id: fr.id, sha256: sha(descBytes), bytes: descBytes.byteLength };
       });
-      const rootBytes = encJson({ version: 1, model: f.manifest.model, buildId: f.buildId, frames: frameRefs });
-      const mapDataRef = { sha256: sha(rootBytes), bytes: rootBytes.byteLength };
-      f.objects.set(`${prefix}/map-data.json`, rootBytes);
-      f.shardSha.set(`${prefix}/map-data.json`, mapDataRef.sha256);
+      const mapDataRef = storeMapData(f, frameRefs);
       if (includeManifestMapData) f.manifest.mapData = mapDataRef; else delete f.manifest.mapData;
       storeManifest(f);
 

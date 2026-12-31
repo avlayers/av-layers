@@ -1,42 +1,11 @@
-/** The 3D view: sunlit slopes, wind, lift, clouds, airspace and the flight path, from outside or from launch. */
+/** The 3D view: unified `@av/route3d` explorer & fly-along for every V2 3D view (route, launch, glide, map). */
 import './commands.ts';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { drawing, path, placed } from '@av/sky/svg';
-import { onBeat } from '@av/state';
-import { Loading, Svg } from '@av/ui';
-import { onResize } from '../dom/measure.ts';
-import { onCover } from '../parts/pane/index.ts';
-import { giveUp, openedView, redraw, setLabels, setNeedle } from './host.tsx';
+import { Svg } from '@av/ui';
+import { setNeedle } from './bridge.ts';
+import { Route3DStage } from './route3d.tsx';
 
-function Relief() {
-  const box = useRef<HTMLDivElement>(null);
-  const labels = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const view = openedView();
-    setLabels(labels.current);
-    const stopCover = onCover(redraw);
-    const stopResize = onResize(redraw);
-    if (view.works3d) view.show(box.current!);
-    else giveUp('3D not supported on this device');
-    const stopBeat = onBeat(place => {
-      if (place === 'map') redraw();
-    });
-    return () => {
-      stopBeat();
-      stopCover();
-      stopResize();
-      view.hide();
-      setLabels(null);
-    };
-  }, []);
-  useEffect(redraw);
-  return (
-    <div class="relief" ref={box}>
-      <div class="map-marks" ref={labels} />
-      <Loading label="Loading the 3D view" />
-    </div>
-  );
-}
 const NORTH = 'M12 2.5l4.5 9.5h-9z';
 const SOUTH = 'M12 21.5L7.5 12h9z';
 function Compass() {
@@ -55,4 +24,4 @@ function Compass() {
     </button>
   );
 }
-export const reliefParts = { Relief, Compass };
+export const reliefParts = { Relief: Route3DStage, Compass };

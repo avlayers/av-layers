@@ -3,6 +3,7 @@ import { h, render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { roughArrival } from '@av/contracts/route-limits';
+import { routeSampleValues } from '@av/client';
 import { arrivalCoverage, clockText, type RouteProfile } from './route-profile';
 
 const routeSectionPromise = import('@av/windgram/route-section');
@@ -324,6 +325,29 @@ describe('RouteProfileChart section load retry and cleanup', () => {
       unmount();
     }
   });
+});
+
+it('passes each column its hazard word for the cursor', async () => {
+  vi.resetModules();
+  stubResizeObserver();
+  const section = await routeSectionPromise;
+  const mount = vi.spyOn(section, 'mountRouteSection');
+  const styleImport = await import('../../platform/import-with-styles');
+  vi.spyOn(styleImport, 'importWithStyles').mockResolvedValue(section as never);
+  const { RouteProfileChart } = await import('./route-profile');
+  const blank = routeSampleValues({ layers: {} });
+  const profile: RouteProfile = {
+    ...sampleProfile(),
+    samples: [0, 4500, 9000].map((atM, i) => ({ atM, lat: 0, lon: atM / 90_000, leg: 0, etaMs: i * 60_000, frame: 'f0' })),
+    values: [{ ...blank, hazard: 'storm' }, { ...blank, hazard: 'hazard-data-missing' }, { ...blank, hazard: null }]
+  };
+  const host = document.createElement('div');
+  document.body.append(host);
+  try {
+    await act(() => { render(h(RouteProfileChart, { profile, units: 'metric', timeZone: 'UTC', theme: 'paper', airspace: false, loading: false, onScrub: () => {} }), host); });
+    await act(flush);
+    expect(mount.mock.calls.at(-1)![1].columns.map(column => column.hazardLabel)).toEqual(['Storm', 'Missing data', undefined]);
+  } finally { render(null, host); host.remove(); }
 });
 
 it('marks rough arrivals up to half a 60 km route and withholds past half', () => {

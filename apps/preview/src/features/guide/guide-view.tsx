@@ -278,7 +278,7 @@ function MapTab({ units, mapTheme }: {
 }) {
   const fields = mapFieldRows(units);
   const overlays = mapOverlayRows(units);
-  const controls = windControlRows(units);
+  const controls = windControlRows();
   return (
     <div class="gd-stack">
       <section class="gd-section">

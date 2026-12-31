@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { withProbe } from '~tests/terrain-canvas';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { A, API, BOUNDS, cacheStorage, createPackNetwork, live, NOW } from '~tests/pack-download-fixture';
@@ -42,10 +43,10 @@ beforeEach(async () => {
   vi.stubGlobal('OffscreenCanvas', class {
     private body = 'asset';
     getContext() {
-      return {
+      return withProbe({
         drawImage: (bitmap: { body?: string }) => { this.body = bitmap.body ?? 'asset'; },
         getImageData: () => ({ data: this.body === 'translucent' ? translucent : opaque })
-      };
+      });
     }
   });
   db = await openPackStore();

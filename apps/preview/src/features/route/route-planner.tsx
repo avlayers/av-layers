@@ -35,6 +35,7 @@ import './route.css';
 import { traceRoute as mark } from '../../platform/trace';
 import { readStored, writeStored } from '../../platform/storage';
 import { distanceM } from '../map/mercator';
+import { snowglobeOpen } from '../../app/snowglobe-state';
 import { effectiveMapTheme } from '../map/basemap';
 import { online } from '../../platform/network';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
@@ -479,10 +480,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       scrubFrame = requestAnimationFrame(() => {
         scrubFrame = 0;
         const p = points.value, ready = complete.peek();
-        editor.setCursor(scrubAt === null || p.length < 2 ? null : pointAlong(p, ready?.cumulative ?? cumulativeM(p), scrubAt));
+        if (!snowglobeOpen.peek()) editor.setCursor(scrubAt === null || p.length < 2 ? null : pointAlong(p, ready?.cumulative ?? cumulativeM(p), scrubAt));
         if (scrubAt !== null) followArrival(scrubAt, scenarioFrame);
       });
     },
+    fly(atM, timeMs) { actions.scrub(atM, timeMs === undefined ? undefined : timeMs === null ? null : nearestFrame(runFrames.peek(), timeMs)); },
     close() { host.closed(); },
     retry() { if (!loading.peek()) retries.value++; },
     hint: host.hint,
@@ -637,7 +639,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
 
   const stopWinds = effect(() => {
     const p = complete.value;
-    if (!p || sheet.value === 'peek' || winds.peek()) return;
+    // The 3D view draws the winds aloft, whatever the sheet shows.
+    if (!p || (sheet.value === 'peek' && !snowglobeOpen.value) || winds.peek()) return;
     const ctrl = new AbortController();
     void readWinds(p, build.peek()!, ctrl.signal);
     return () => ctrl.abort();
@@ -1066,6 +1069,10 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
   let suspended: { encoded: string; points: readonly Turnpoint[]; edits: Edits; briefing: RouteBriefing } | null = null;
   // The recipient can resume a shared briefing without adopting its speed as a personal preset.
   let closed: { stored: string | null; points: readonly Turnpoint[]; requestedTime: string | null; briefing: RouteBriefing } | null = null;
+  // Lines the planner placed itself (the Route button's line, on a launch or not, and Clear's): untouched, they are not stored.
+  const placed = new Set<string>();
+  // The Recent entry the route on screen wrote when last closed: its edits replace it there.
+  let wrote: string | null = null;
   // Stops refitting a route opened from a link: an edit, another route or closing ends it.
   let settling = () => {};
   const scheduleRouteSync = () => {
@@ -1090,6 +1097,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     suspended = null;
     closed = null;
     const points = given ?? defaultLine(map);
+    if (!given) placed.add(encodeRoute(points));
     planner = createRoutePlanner({
       map, root: host, store: ctx.store, api: ctx.services.api, request: ctx.services.mapSource?.request,
       snap: deps.snap, launch: deps.launch, hint: deps.hint,
@@ -1097,7 +1105,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       zoneAt: ctx.live.camera ? (lat, lon) => ctx.live.camera!.zoneAt(lat, lon) : undefined,
       zoneReady: ctx.live.camera?.zoneReady,
       winds: new RouteWinds(apiBaseUrl, ctx.services.windCache, ctx.services.forecastScheduler.fetch),
-      fresh: () => { const line = defaultLine(map); return atLaunch(map, line, deps.launch) ?? line; },
+      fresh: () => { const line = defaultLine(map), shown = atLaunch(map, line, deps.launch) ?? line; placed.add(encodeRoute(shown)); return shown; },
       changed: (edited = true) => { settling(); remember(planner?.points() ?? points, edited); ops.writeUrl('replace'); },
       saveXc: patch => { ctx.startup.preferences?.setFields({ ...ctx.startup.preferences.fields(), ...patch }); ops.writeUrl('replace'); },
       selectFrame: deps.selectFrame, openPoint: deps.openPoint, openGlide: deps.openGlide, closePoint: deps.closePoint, jumped: deps.jumped,
@@ -1128,21 +1136,31 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       const [left, right] = [0, map.getContainer().clientWidth].map(x => map.unproject([x, 0])), widthM = distanceM({ lat: left!.lat, lon: left!.lng }, { lat: right!.lat, lon: right!.lng });
       const scale = widthM > 0 && widthM < MIN_VIEW_M ? OPEN_VIEW_M / widthM : 1;
       if (scale > 1) map.easeTo({ zoom: map.getZoom() - Math.log2(scale), bearing: 0, pitch: 0, duration: 450 });
-      const line = defaultLine(map, scale); remember(line);
+      const line = defaultLine(map, scale), launched = atLaunch(map, line, deps.launch, scale);
+      for (const shown of [line, launched]) if (shown) placed.add(encodeRoute(shown));
+      remember(line);
       // On a launch where one is in view: one Undo puts the plain line back.
-      planner.seed(line, atLaunch(map, line, deps.launch, scale));
+      planner.seed(line, launched);
     }
     if (given && fit) settling = fitSettled(map, points, host, !!push);
     return planner;
   }
 
-  /** The route on screen is the one the URL carries and the Route button reopens; the route kept offline follows `offlineAfter`. */
+  /**
+   * The route on screen is the one the URL carries and the Route button reopens, unless the planner placed it and it is
+   * untouched. A stored route it replaces other than by an edit joins ⋯; the route kept offline follows `offlineAfter`.
+   */
   function remember(points: readonly Turnpoint[], edited = false): void {
-    const prev = readStored(ROUTE_KEY), kept = offlineRoute();
+    const before = encodedNow, stored = readStored(ROUTE_KEY), kept = offlineRoute();
     encodedNow = encodeRoute(points);
+    if (placed.has(encodedNow)) { routeOffline.value = kept === encodedNow; return; }
+    if (stored && stored !== encodedNow && !(edited && before === stored)) {
+      addRecent(stored, readStored(ROUTE_CONTROLLED_KEY) === stored);
+      wrote = null;
+    }
     rememberWarning();
     writeStored(ROUTE_KEY, encodedNow);
-    const next = offlineAfter(kept, prev, encodedNow, edited, routePackBounds(points) !== null);
+    const next = offlineAfter(kept, before, encodedNow, edited, routePackBounds(points) !== null);
     if (next !== kept) {
       setOfflineRoute(next);
       // The pack goes with a route past one pack, and follows one edited within it.
@@ -1152,15 +1170,20 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
   }
 
   function rememberWarning(): void {
-    writeStored(ROUTE_CONTROLLED_KEY, planner?.routeControlled ? encodedNow : null);
+    if (encodedNow && !placed.has(encodedNow)) writeStored(ROUTE_CONTROLLED_KEY, planner?.routeControlled ? encodedNow : null);
   }
 
-  function close(unpin = false): void {
+  function addRecent(encoded: string, controlled: boolean, replaces: string | null = null): void {
+    writeStored(ROUTE_RECENT_KEY, JSON.stringify(withRecent(readRecent(), encoded, Date.now(), controlled, replaces)));
+  }
+
+  /** `record`: the route on screen joins the recent ones in ⋯; one set aside stays stored until a route replaces it. */
+  function close(unpin = false, record = unpin): void {
     settling();
     if (!planner) return;
-    if (unpin && encodedNow) closed = { stored: readStored(ROUTE_KEY), points: planner.points(), requestedTime: ctx.intent().requestedTime, briefing: planner.briefing() };
-    // The route closing joins the recent ones in ⋯.
-    if (encodedNow) writeStored(ROUTE_RECENT_KEY, JSON.stringify(withRecent(readRecent(), encodedNow, Date.now(), planner.routeControlled)));
+    const own = encodedNow !== null && !placed.has(encodedNow) ? encodedNow : null;
+    if (unpin && own) closed = { stored: readStored(ROUTE_KEY), points: planner.points(), requestedTime: ctx.intent().requestedTime, briefing: planner.briefing() };
+    if (record && own) { addRecent(own, planner.routeControlled, wrote); wrote = own; }
     ctx.live.channels.splice(ctx.live.channels.indexOf(planner), 1);
     planner.destroy();
     planner = null; encodedNow = null;
@@ -1212,7 +1235,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       // Glide suspends the route without setting it aside: its Back brings the route back.
       const keep = !!planner || (suspended !== null && (routeAside.peek() || glideOpen.peek()));
       clearStoredRoutes(keep);
-      if (!keep) closed = suspended = null;
+      if (!keep) { closed = suspended = null; wrote = null; }
     },
     escape: () => planner?.escape() ?? false,
     key: event => planner?.key(event) ?? false,
@@ -1239,7 +1262,8 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
         rememberWarning();
         return;
       }
-      if (encoded === null) { close(); return; }
+      // Back records the route; the page's teardown does not.
+      if (encoded === null) { close(false, !ctx.aborted()); return; }
       if (encoded === suspended?.encoded) {
         const mergedBriefing: RouteBriefing = {
           ...suspended.briefing,

@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 const ORIGIN = 'https://app.test';
 const LIVE_SITE = '<html><body>site</body></html><!-- injected -->';
@@ -12,6 +12,7 @@ const OLD_KEY = '/index.html?__WB_REVISION__=rev-old';
 const NEW_KEY = '/index.html?__WB_REVISION__=rev-new';
 const LAUNCH_KEY = '/launches.html?__WB_REVISION__=directory';
 const LAUNCH_PAGE = { url: '/launches.html', revision: 'directory' };
+const KILL_DELAY_MS = 2_000;
 
 type Listener = (event: unknown) => void;
 
@@ -28,6 +29,8 @@ interface SwHarness {
   dispatchFetch(request: Request): { response: Promise<Response> | undefined; waitUntil: Promise<unknown>[] };
   dispatchInstall(): Promise<unknown>[];
   dispatchActivate(): Promise<unknown>[];
+  /** Posts a message on the pack channel, as a page does after a pack changes. */
+  broadcast(): void;
 }
 
 interface BootOptions {
@@ -35,7 +38,7 @@ interface BootOptions {
   shell?: Map<string, Response>;
   pages?: { url: string; revision: string }[];
   assets?: string[];
-  v2Rev?: string;
+  onOpen?: string[]; onOpenAhead?: string[]; v2Rev?: string;
   windows?: { id: string; visibilityState: string; url?: string }[];
   caches?: Record<string, Record<string, string>>;
 }
@@ -114,14 +117,18 @@ async function bootWorker(fetchImpl: typeof fetch, options: BootOptions = {}): P
     }
   };
 
+  const channels: MockBroadcastChannel[] = [];
   class MockBroadcastChannel {
     onmessage: ((event: MessageEvent) => void) | null = null;
+    constructor() { channels.push(this); }
     close() {}
   }
 
   const swSelf = {
     __SHELL_PAGES: options.pages ?? [{ url: '/index.html', revision: 'rev-old' }, LAUNCH_PAGE],
     __SHELL_ASSETS: (options.assets ?? [OLD_CHUNK]).map(path => path.replace(/^\/assets\//, '')).join(' '),
+    __ON_OPEN: (options.onOpen ?? []).join(' '),
+    __ON_OPEN_AHEAD: (options.onOpenAhead ?? options.onOpen ?? []).join(' '),
     __V2_REV: options.v2Rev ?? '',
     location: new URL(ORIGIN),
     clients: {
@@ -187,6 +194,9 @@ async function bootWorker(fetchImpl: typeof fetch, options: BootOptions = {}): P
       const event = { waitUntil(promise: Promise<unknown>) { waitUntil.push(promise); } };
       for (const fn of listeners.get('activate') ?? []) fn(event);
       return waitUntil;
+    },
+    broadcast() {
+      for (const channel of channels) channel.onmessage?.(new MessageEvent('message', { data: 'changed' }));
     }
   };
 }
@@ -282,6 +292,131 @@ function redirected(target: string, body = LIVE_SITE) {
   Object.defineProperty(response, 'url', { value: new URL(target, ORIGIN).href });
   return response;
 }
+
+describe('files of the 3D view', () => {
+  const VIEW = '/assets/3d-new.js';
+  const viewNet = () => vi.fn(async (input: RequestInfo | URL) => {
+    if (input === VIEW) return new Response('3d');
+    throw new TypeError('offline');
+  });
+
+  it('stores them on first opening, then answers from the device and drops the old ones', async () => {
+    const net = viewNet();
+    const worker = await bootWorker(net, { onOpen: ['3d-new.js'] });
+    worker.cacheStore.get('av-shell-v1')!.set('/assets/3d-old.js', new Response('old'));
+    for (let i = 0; i < 2; i++) expect(await (await worker.dispatchFetch(new Request(ORIGIN + VIEW)).response!).text()).toBe('3d');
+    expect(net.mock.calls.filter(([input]) => input === VIEW)).toHaveLength(1);
+    await Promise.all(worker.dispatchActivate());
+    const shell = worker.cacheStore.get('av-shell-v1')!;
+    expect([shell.has(VIEW), shell.has('/assets/3d-old.js')]).toEqual([true, false]);
+  });
+
+  const addPack = async (id: string) => {
+    const { openPackStore } = await import('@av/packs/store');
+    const db = await openPackStore();
+    await db.put('packs', { id } as never);
+    db.close();
+  };
+  const fetched = (net: ReturnType<typeof viewNet>, path = VIEW) => net.mock.calls.filter(([input]) => input === path).length;
+  const opened = async (worker: SwHarness) => {
+    const nav = worker.dispatchFetch(navigateRequest('/'));
+    await vi.advanceTimersByTimeAsync(KILL_DELAY_MS);
+    await Promise.all(nav.waitUntil);
+  };
+  const takeOver = async (worker: SwHarness) => {
+    worker.vote([{ id: 'page', visibilityState: 'hidden' }]);
+    const waits: Promise<unknown>[] = [];
+    const message = { source: { id: 'page' }, data: 'skip-waiting', ports: [], waitUntil: (work: Promise<unknown>) => waits.push(work) };
+    for (const fn of worker.listeners.get('message')!) fn(message);
+    await Promise.all(waits);
+  };
+
+  it('stay out of every install, with or without a pack (#2391)', async () => {
+    for (const pack of [false, true]) {
+      const net = viewNet();
+      const worker = await bootWorker(net, { onOpen: ['3d-new.js'] });
+      if (pack) await addPack('a');
+      await Promise.all(worker.dispatchInstall());
+      expect(fetched(net)).toBe(0);
+      await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; });
+    }
+  });
+
+  it('stores only the front app\'s ahead once a pack holder\'s page opens', async () => {
+    const net = viewNet();
+    const worker = await bootWorker(net, { onOpen: ['3d-new.js', '3d-other.js'], onOpenAhead: ['3d-new.js'] });
+    await addPack('a');
+    await Promise.all(worker.dispatchActivate());
+    await opened(worker);
+    const shell = worker.cacheStore.get('av-shell-v1')!;
+    expect([shell.has(VIEW), shell.has('/assets/3d-other.js')]).toEqual([true, false]);
+    expect(fetched(net, '/assets/3d-other.js')).toBe(0);
+  });
+
+  it('stores nothing for a page opened on a device without a pack', async () => {
+    const net = viewNet();
+    await opened(await bootWorker(net, { onOpen: ['3d-new.js'] }));
+    expect(fetched(net)).toBe(0);
+  });
+
+  it('stores them before a hidden takeover, so they open offline after an update', async () => {
+    let online = true;
+    const net = vi.fn(async (input: RequestInfo | URL) => {
+      if (online && input === VIEW) return new Response('3d');
+      throw new TypeError('offline');
+    });
+    const worker = await bootWorker(net, { onOpen: ['3d-new.js'] });
+    worker.cacheStore.get('av-shell-v1')!.set('/assets/3d-old.js', new Response('old'));
+    await addPack('a');
+    await Promise.all(worker.dispatchInstall());
+    await takeOver(worker);
+    expect(worker.skipWaiting).toHaveBeenCalledOnce();
+    await Promise.all(worker.dispatchActivate());
+    online = false;
+    expect(await (await worker.dispatchFetch(new Request(ORIGIN + VIEW)).response!).text()).toBe('3d');
+    expect(worker.cacheStore.get('av-shell-v1')!.has('/assets/3d-old.js')).toBe(false);
+  });
+
+  it('still takes over when the 3D files fail to download', async () => {
+    const net = vi.fn(async () => { throw new TypeError('offline'); });
+    const worker = await bootWorker(net, { onOpen: ['3d-new.js'] });
+    await addPack('a');
+    await takeOver(worker);
+    expect(worker.skipWaiting).toHaveBeenCalledOnce();
+  });
+
+  it('stores them again only on a pack message that changes the pack count, or after a failed try', async () => {
+    let online = true;
+    const net = vi.fn(async (input: RequestInfo | URL) => {
+      if (online && input === VIEW) return new Response('3d');
+      throw new TypeError('offline');
+    });
+    const worker = await bootWorker(net, { onOpen: ['3d-new.js'] });
+    const shell = worker.cacheStore.get('av-shell-v1')!;
+    const counts = vi.spyOn(IDBObjectStore.prototype, 'count');
+    onTestFinished(() => counts.mockRestore());
+    /** Posts a message and waits past its count of packs, so whatever it started has run. */
+    const post = async () => {
+      const before = counts.mock.results.length;
+      worker.broadcast();
+      await vi.waitFor(() => expect(counts.mock.results.length).toBeGreaterThan(before));
+      for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
+    };
+    await addPack('a');
+    online = false;
+    await post();
+    expect([net.mock.calls.length, shell.has(VIEW)]).toEqual([1, false]);
+    online = true;
+    await post();
+    expect([net.mock.calls.length, shell.has(VIEW)]).toEqual([2, true]);
+    shell.delete(VIEW);
+    await post();
+    expect([net.mock.calls.length, shell.has(VIEW)]).toEqual([2, false]);
+    await addPack('b');
+    await post();
+    expect([net.mock.calls.length, shell.has(VIEW)]).toEqual([3, true]);
+  });
+});
 
 describe('service worker shell() precache-first', () => {
   const launchWorker = (fetchPage: (request: Request) => Promise<Response>) =>

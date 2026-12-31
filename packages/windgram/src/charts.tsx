@@ -45,6 +45,8 @@ interface ChartActions {
   showDays?(): void;
   /** The cursor has moved or counts from elsewhere, so every chart of the point draws again. */
   moved(): void;
+  /** The scale was tapped: heights now count from the launch (`true`) or the sea. */
+  above?(above: boolean): void;
 }
 
 export interface MountedChart {
@@ -160,7 +162,7 @@ export function mountChart(kind: Kind, host: HTMLElement, statusNow: () => HTMLE
   const capture = (id: number) => { try { host.setPointerCapture(id); } catch { /* the pointer has gone */ } };
   const press = (target: Element) => {
     const act = target.closest('[data-act]')?.getAttribute('data-act');
-    if (act === 'above') { cursor.above = !cursor.above; actions.moved(); return true; }
+    if (act === 'above') { cursor.above = !cursor.above; actions.above?.(cursor.above); actions.moved(); return true; }
     if (!act?.startsWith('zone:')) return false;
     note = target.closest('[data-hold]')?.getAttribute('data-hold') ?? null;
     paint();
@@ -267,9 +269,16 @@ export function mountChart(kind: Kind, host: HTMLElement, statusNow: () => HTMLE
       cursor.z = clamp((cursor.z ?? view.spot.alt) + (isUp ? STEP_M : -STEP_M), lo, hi);
       actions.moved();
     } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') actions.step(event.key === 'ArrowLeft' ? -1 : 1);
-    else if (isWindgram && (event.key === 'Home' || event.key === 'End')) {
-      const day = event.key === 'Home' ? shown.from : shown.from + shown.span - 1;
-      actions.pick(view.snap(day * 24 + view.hours.at(event.key === 'Home' ? 0 : -1)!));
+    else if (event.key === 'Home' || event.key === 'End') {
+      if (isWindgram) {
+        const day = event.key === 'Home' ? shown.from : shown.from + shown.span - 1;
+        actions.pick(view.snap(day * 24 + view.hours.at(event.key === 'Home' ? 0 : -1)!));
+      } else {
+        // The Sounding's ends: the launch, and the top of lift (the launch without lift).
+        const facts = view.factsAt(timeIn(frame)), { hi } = scaleOf(view);
+        cursor.z = event.key === 'End' && facts?.top != null && facts.climb ? Math.min(facts.top, hi) : null;
+        actions.moved();
+      }
     } else return;
     pointed = note = null;
     event.preventDefault();

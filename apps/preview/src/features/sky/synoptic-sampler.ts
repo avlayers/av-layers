@@ -1,12 +1,12 @@
 import { DAY_MS, MINUTE_MS } from '@av/contracts/time';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { ApiClient, ForecastCapacityError, normalizePoint, samplePageSize, samplesInPages, type PinnedBuild, type RequestPriority } from '@av/client';
-import { isobarLattice, ISOBAR_SPACING_M } from '@av/client/contours';
-import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
+import { ApiClient, ForecastCapacityError, normalizePoint, sampleFieldMosaic, type FieldMapSource, type PinnedBuild, type RequestPriority } from '@av/client';
+import { prepareGridGeometry } from '@av/contracts/geometry';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
+import { fieldView } from './cloud-cover';
 import { alignedTo, lonWindow, type LonLatWindow } from './lon-window';
-import { MAX_LAT, METRES_PER_DEGREE } from '../map/mercator';
+import { MAX_LAT } from '../map/mercator';
 import { lruSet } from '../../platform/lru';
 import { offWifi } from '../../platform/connection';
 
@@ -36,17 +36,21 @@ interface SynopticChannelNeed {
   readonly needMslp?: boolean;
 }
 
+// Single 48-point batch (8x6) fits inside MAX_SAMPLE_POINTS=64 and packs 2–5 frames per HTTP request.
+// Pressure alone comes from its map-data field where the build publishes one.
+const SAMPLE_COLS = 8;
+const SAMPLE_ROWS = 6;
+/** Texels across the box when pressure comes from its map-data field: eight between neighbouring points. */
+const PRESSURE_TEXELS = 8 * SAMPLE_COLS;
 const MAX_FIELD_CACHE = 256;
 const MAX_FOREGROUND_INFLIGHT = 3;
-/** Warming `/samples` requests in flight at once (each carries up to `batchSize` hours). A cold read is R2-latency bound (about 1.7 s for 80 ranges), so they overlap. */
+/** Warming requests in flight at once (each carries up to `batchSize` hours). A cold `/samples` read is R2-latency bound (about 1.7 s for 80 ranges), so they overlap. */
 const WARM_CONCURRENCY = 3;
 
 interface WarmPlan {
   readonly build: PinnedBuild;
   readonly raw: ViewportBounds;
-  readonly box: SampleBox;
-  /** Requests one hour takes: the plan warms that many times fewer hours. */
-  readonly requests: number;
+  readonly box: ViewportBounds & { readonly key: string };
   readonly wantClouds: boolean;
   readonly wantMslp: boolean;
   readonly hasLow: boolean;
@@ -60,31 +64,19 @@ export function rawMapViewBounds(map: MapLibreMap): ViewportBounds {
   return lonWindow(b.getWest(), b.getSouth(), b.getEast(), b.getNorth());
 }
 
-/** Today's lattice: every view it already samples densely enough keeps it, and its one request. */
-const MIN_LATTICE = { cols: 8, rows: 6 } as const;
-/** Most point spacings a wide view pads each edge by. */
-const MARGIN_SPACINGS = 3;
-
-type SampleBox = ViewportBounds & { readonly key: string; readonly cols: number; readonly rows: number };
-
-/** Metres per degree of longitude on the row of `box` nearest the equator, where a degree is longest. */
-const widestLonMetres = (box: ViewportBounds): number =>
-  METRES_PER_DEGREE * Math.cos((box.south <= 0 && box.north >= 0 ? 0 : Math.min(Math.abs(box.south), Math.abs(box.north))) * Math.PI / 180);
-
-/** Pressure lattice of `box`: its width measured on the row nearest the equator, so no row is sparser. */
-function latticeOf(box: ViewportBounds): { cols: number; rows: number; spaced: boolean } {
-  return isobarLattice((box.east - box.west) * widestLonMetres(box), (box.north - box.south) * METRES_PER_DEGREE, MIN_LATTICE);
-}
-
-const sampleBox = (box: ViewportBounds & { readonly key: string }, { cols, rows }: { cols: number; rows: number }): SampleBox =>
-  ({ ...box, key: `${box.key}:${cols}x${rows}`, cols, rows });
-
-/** `raw` grown by the pads and moved outward onto a power-of-two degree lattice from 1/128° to `2 ** maxExponent`. */
-function snappedBox(raw: ViewportBounds, padLon: number, padLat: number, maxExponent: number): ViewportBounds & { readonly key: string } {
-  const spanLon = Math.max(0.04, raw.east - raw.west), spanLat = Math.max(0.03, raw.north - raw.south);
+/**
+ * Padded sample box (`38%` per edge) with its edges moved outward onto a power-of-two degree
+ * lattice. Views that share a key therefore share the box and its sample points, so a cached
+ * field always covers the view that finds it by key and repeated requests are identical.
+ */
+export function scaleAdaptiveSampleBox(raw: ViewportBounds): ViewportBounds & { readonly key: string } {
+  const spanLon = Math.max(0.04, raw.east - raw.west);
+  const spanLat = Math.max(0.03, raw.north - raw.south);
+  const padLon = Math.min(20, spanLon * 0.38);
+  const padLat = Math.min(14, spanLat * 0.38);
   const box = lonWindow(raw.west - padLon, raw.south - padLat, raw.east + padLon, raw.north + padLat);
-  // Every step divides 360, so a view a whole turn away lands on the same lattice.
-  const step = 2 ** Math.max(-7, Math.min(maxExponent, Math.floor(Math.log2(Math.min(spanLon, spanLat) * 0.12))));
+  // 1/128° to 1/2°: every step divides 360, so a view a whole turn away lands on the same lattice.
+  const step = 2 ** Math.max(-7, Math.min(-1, Math.floor(Math.log2(Math.min(spanLon, spanLat) * 0.12))));
   let west = Math.floor(box.west / step) * step, east = Math.ceil(box.east / step) * step;
   if (east - west > 360) { west = -180; east = 180; }
   // Unequal outward moves can carry the centre past ±180, which a MapLibre image source rejects; a whole turn keeps the lattice.
@@ -92,27 +84,6 @@ function snappedBox(raw: ViewportBounds, padLon: number, padLat: number, maxExpo
   west += turn; east += turn;
   const south = Math.max(-MAX_LAT, Math.floor(box.south / step) * step), north = Math.min(MAX_LAT, Math.ceil(box.north / step) * step);
   return { west, south, east, north, key: `${west},${south},${east},${north}` };
-}
-
-/**
- * Padded sample box (`38%` per edge, at most 20° by 14°) with its edges moved outward onto a power-of-two degree lattice,
- * and its sample lattice. Views that share a key therefore share the box and its sample points, so a cached field always
- * covers the view that finds it by key and repeated requests are identical. Without `pressure` (cloud cover alone) the
- * lattice stays 8 x 6. With it, a view that would need more than one request (a country or continent) pads one to
- * `MARGIN_SPACINGS` point spacings instead, on a lattice up to 2°, so its points stay at most `ISOBAR_SPACING_M` apart
- * while pans keep the field.
- */
-export function scaleAdaptiveSampleBox(raw: ViewportBounds, pressure: boolean): SampleBox {
-  const spanLon = Math.max(0.04, raw.east - raw.west), spanLat = Math.max(0.03, raw.north - raw.south);
-  const padLon = Math.min(20, spanLon * 0.38), padLat = Math.min(14, spanLat * 0.38);
-  const padded = snappedBox(raw, padLon, padLat, -1), lattice = pressure ? latticeOf(padded) : MIN_LATTICE;
-  if (lattice.cols * lattice.rows <= MAX_SAMPLE_POINTS) return sampleBox(padded, lattice);
-  const marginLat = ISOBAR_SPACING_M / METRES_PER_DEGREE, marginLon = ISOBAR_SPACING_M / Math.max(0.1 * METRES_PER_DEGREE, widestLonMetres(raw));
-  // As many spacings, up to MARGIN_SPACINGS, as keep the points that far apart, or one with the points spread evenly.
-  for (let spacings = MARGIN_SPACINGS; ; spacings--) {
-    const margined = snappedBox(raw, Math.min(padLon, spacings * marginLon), Math.min(padLat, spacings * marginLat), 1), lattice = latticeOf(margined);
-    if (lattice.spaced || spacings === 1) return sampleBox(margined, lattice);
-  }
 }
 
 export function synopticFieldCoversView(field: ViewportBounds, view: ViewportBounds): boolean {
@@ -208,7 +179,8 @@ export class SynopticSampler {
   private preferred: readonly string[] = [];
   private active: SynopticField | null = null;
 
-  constructor(private readonly api: ApiClient) {}
+  /** `fields` reads pressure from its map-data field where the build publishes one; `/samples` otherwise. */
+  constructor(private readonly api: ApiClient, private readonly fields?: FieldMapSource) {}
 
   get current(): SynopticField | null {
     return this.active;
@@ -246,7 +218,7 @@ export class SynopticSampler {
     if (!wantClouds && !wantMslp) return null;
 
     const buildId = build.manifest.buildId;
-    const box = scaleAdaptiveSampleBox(raw, wantMslp);
+    const box = scaleAdaptiveSampleBox(raw);
     const exactKey = `${buildId}:${frame}:${box.key}`;
     const exact = this.cache.get(exactKey);
     if (exact && fieldSatisfies(exact, wantClouds, wantMslp)) {
@@ -287,7 +259,7 @@ export class SynopticSampler {
       return hit;
     }
 
-    const box = scaleAdaptiveSampleBox(raw, wantMslp);
+    const box = scaleAdaptiveSampleBox(raw);
     const buildId = build.manifest.buildId;
     const cacheKey = `${buildId}:${frame}:${box.key}`;
     const partial = this.cache.get(cacheKey);
@@ -357,23 +329,21 @@ export class SynopticSampler {
       return;
     }
 
-    const box = scaleAdaptiveSampleBox(raw, wantMslp);
-    const layerCount = (wantClouds ? (hasLow ? 2 : 1) : 0) + (wantMslp ? 1 : 0), points = box.cols * box.rows;
-    const requests = Math.ceil(points / samplePageSize(build, layerCount, 1));
-    // Frames per request, with each request carrying an even share of the points.
-    const batchSize = Math.max(1, Math.min(6, Math.floor(build.manifest.descriptors.maxSampleValues / (Math.ceil(points / requests) * layerCount))));
-    this.warmPlan = { build, anchorFrame, raw, box, requests, wantClouds, wantMslp, hasLow, batchSize, failed: new Set() };
+    const box = scaleAdaptiveSampleBox(raw);
+    const layerCount = (wantClouds ? (hasLow ? 2 : 1) : 0) + (wantMslp ? 1 : 0);
+    const maxValues = build.manifest.descriptors.maxSampleValues || 256;
+    const batchSize = Math.max(1, Math.min(6, Math.floor(maxValues / Math.max(1, SAMPLE_COLS * SAMPLE_ROWS * layerCount))));
+    this.warmPlan = { build, anchorFrame, raw, box, wantClouds, wantMslp, hasLow, batchSize, failed: new Set() };
     this.pumpWarming();
   }
 
   private pumpWarming(): void {
     const plan = this.warmPlan;
     if (!plan || this.preferred[0] !== plan.anchorFrame) return;
-    while (this.warmPlan === plan && this.warmInflight.size < Math.max(1, Math.floor(WARM_CONCURRENCY / plan.requests)) && plan.build.expiresAtMs > Date.now()) {
+    while (this.warmPlan === plan && this.warmInflight.size < WARM_CONCURRENCY && plan.build.expiresAtMs > Date.now()) {
       const { build, box, wantClouds, wantMslp } = plan, buildId = build.manifest.buildId;
-      const ahead = this.preferred.filter(frame => frame !== plan.anchorFrame);
-      const batch = ahead.slice(0, Math.ceil(ahead.length / plan.requests)).filter(frame => {
-        if (plan.failed.has(frame)) return false;
+      const batch = this.preferred.filter(frame => {
+        if (frame === plan.anchorFrame || plan.failed.has(frame)) return false;
         for (const warming of this.warmInflight.values()) if (warming.includes(frame)) return false;
         const key = `${buildId}:${frame}:${box.key}`;
         const exact = this.cache.get(key);
@@ -411,7 +381,7 @@ export class SynopticSampler {
   private async fetchBatch(
     build: PinnedBuild,
     frames: readonly string[],
-    box: SampleBox,
+    box: ViewportBounds & { readonly key: string },
     spec: { fetchClouds: boolean; hasLow: boolean; fetchMslp: boolean },
     signal: AbortSignal,
     priority: RequestPriority = 'foreground'
@@ -421,21 +391,23 @@ export class SynopticSampler {
       layers.push('cloud-cover-total');
       if (spec.hasLow) layers.push('cloud-cover-low');
     }
-    if (spec.fetchMslp) layers.push('mslp-hpa');
-    if (!layers.length || !frames.length) return [];
+    if (!spec.fetchClouds && !spec.fetchMslp || !frames.length) return [];
 
     const points: { lat: number; lon: number }[] = [];
-    for (let r = 0; r < box.rows; r++) {
-      const lat = box.north - (r / (box.rows - 1)) * (box.north - box.south);
-      for (let c = 0; c < box.cols; c++) {
-        const lon = box.west + (c / (box.cols - 1)) * (box.east - box.west);
+    for (let r = 0; r < SAMPLE_ROWS; r++) {
+      const lat = box.north - (r / (SAMPLE_ROWS - 1)) * (box.north - box.south);
+      for (let c = 0; c < SAMPLE_COLS; c++) {
+        const lon = box.west + (c / (SAMPLE_COLS - 1)) * (box.east - box.west);
         // Four decimals (about 11 m) keep the query short and identical between requests.
         points.push(normalizePoint(Math.round(lat * 1e4) / 1e4, Math.round(lon * 1e4) / 1e4));
       }
     }
 
     try {
-      const answered = await samplesInPages(this.api, build, { points, frames, layers, signal, priority });
+      // With clouds, the build has no cover field to read (`coarse`), so one `/samples` request carries both.
+      const pressure = spec.fetchMslp && !spec.fetchClouds && this.fields ? await this.pressureField(build, frames, box, points, signal, priority) : null;
+      if (spec.fetchMslp && !pressure) layers.push('mslp-hpa');
+      const res = layers.length ? await this.api.samples(build, { points, frames, layers, signal, priority }) : { points: [] };
       if (signal.aborted) return [];
 
       const buildId = build.manifest.buildId;
@@ -458,8 +430,8 @@ export class SynopticSampler {
 
         let validCloudCells = 0;
         let validMslpCells = 0;
-        for (let i = 0; i < points.length; i++) {
-          const sampleFrames = answered[i]?.sample.frames ?? [];
+        for (let i = 0; i < res.points.length; i++) {
+          const sampleFrames = res.points[i]!.sample.frames;
           const frameEntry = sampleFrames[fIdx]?.id === frameId
             ? sampleFrames[fIdx]
             : sampleFrames.find(entry => entry.id === frameId);
@@ -471,15 +443,13 @@ export class SynopticSampler {
             low[i] = lVal === null ? Number.NaN : cloudFraction(lVal);
             if (tVal !== null) validCloudCells++;
           }
-          if (spec.fetchMslp) {
-            const pCell = frameLayers?.['mslp-hpa'];
-            const pVal = pCell && pCell.status !== 'unavailable' && pCell.status !== 'outside-domain' ? pCell.value : null;
-            if (typeof pVal === 'number' && Number.isFinite(pVal) && pVal > 850 && pVal < 1090) {
-              mslp[i] = pVal;
-              validMslpCells++;
-            } else {
-              mslp[i] = Number.NaN;
-            }
+          if (spec.fetchMslp && !pressure) mslp[i] = cellValue(frameLayers?.['mslp-hpa']) ?? Number.NaN;
+        }
+        if (pressure) mslp.set(pressure[fIdx]!);
+        if (spec.fetchMslp) {
+          for (let i = 0; i < mslp.length; i++) {
+            if (mslp[i]! > 850 && mslp[i]! < 1090) validMslpCells++;
+            else mslp[i] = Number.NaN;
           }
         }
 
@@ -492,8 +462,8 @@ export class SynopticSampler {
           id: `${cacheKey}:${hasClouds ? 'c' : ''}${hasMslp ? 'p' : ''}`,
           buildId,
           frame: frameId,
-          cols: box.cols,
-          rows: box.rows,
+          cols: SAMPLE_COLS,
+          rows: SAMPLE_ROWS,
           west: box.west,
           south: box.south,
           east: box.east,
@@ -513,6 +483,35 @@ export class SynopticSampler {
     } catch (error) {
       if (priority === 'background' && error instanceof ForecastCapacityError) throw error;
       return [];
+    }
+  }
+
+  /** Pressure (hPa, NaN unknown) at `points` for each of `frames`, read from the map-data field; null where the build has none or a read fails. */
+  private async pressureField(
+    build: PinnedBuild,
+    frames: readonly string[],
+    box: ViewportBounds,
+    points: readonly { lat: number; lon: number }[],
+    signal: AbortSignal,
+    priority: RequestPriority
+  ): Promise<Float32Array[] | null> {
+    const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
+    if (!this.fields || !grid) return null;
+    const { bounds, metresPerPixel } = fieldView(box, PRESSURE_TEXELS), geometry = prepareGridGeometry(grid);
+    const read = (frame: string) => this.fields!.load({ build, frame, layer: 'mslp-hpa', bounds, metresPerPixel, priority, signal });
+    const mosaics = await Promise.allSettled(frames.map(read));
+    try {
+      const out: Float32Array[] = [];
+      for (const settled of mosaics) {
+        if (signal.aborted) throw signal.reason;
+        // Offline (packs leave the field out), out of preparation room, or any other failure: `/samples`, as before.
+        if (settled.status === 'rejected' || settled.value === 'unavailable') return null;
+        const mosaic = settled.value;
+        out.push(Float32Array.from(points, ({ lat, lon }) => sampleFieldMosaic(mosaic, grid, geometry, lat, lon) ?? Number.NaN));
+      }
+      return out;
+    } finally {
+      for (const settled of mosaics) if (settled.status === 'fulfilled' && settled.value !== 'unavailable') settled.value.release();
     }
   }
 }

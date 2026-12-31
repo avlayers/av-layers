@@ -129,7 +129,12 @@ it('repairs names that were decoded as Windows-1252, and keeps all others', () =
   expect(repaired('HohenpÃƒÆ’Ã‚Â¶lz')).toBe('Hohenpölz');
   expect(repaired('BartÃ„â€¦Ã…Â¼ek')).toBe('Bartążek');
   expect(repaired('DuonnavÃ\u00a0rri')).toBe('Duonnavàrri');
-  for (const name of ['Görlitz', 'Edelweißspitze', 'Dune de HapriÃ', 'Мала Планина', '高尾山', 'Elfer', ''])
+  expect(repaired("Rampa da Serra D'Ã¡gua")).toBe("Rampa da Serra D'água");
+  expect(repaired('Ã…l- skianlegget')).toBe('Ål- skianlegget');
+  expect(repaired('ELVANKÃ–Y - ETÄ°MESGUT')).toBe('ELVANKÖY - ETİMESGUT');
+  expect(repaired('SpieÃƒÅ¸horn - Krunkelbach')).toBe('Spießhorn - Krunkelbach');
+  // Correct names stay, also where their Windows-1252 bytes are not UTF-8, or the source lost a letter.
+  for (const name of ['Görlitz', 'Edelweißspitze', 'Dune de HapriÃ', 'Мала Планина', '高尾山', 'Elfer', '', 'Doña Ana', 'Höchi', 'Ma?a Czantoria'])
     expect(repaired(name)).toBe(name);
 });
 

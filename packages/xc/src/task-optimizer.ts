@@ -1,5 +1,5 @@
 /** Multi-mode (`fai`, `flat`, `oar`, `open`) XC task optimizer over `buildCandidateGraph` and `createChainEvaluator`. */
-import { MIN_CEILING_M, MAX_CEILING_M, MIN_FLIGHT_LEVEL, MAX_FLIGHT_LEVEL } from '@av/contracts/route-limits';
+import { MIN_CEILING_M, MAX_CEILING_M } from '@av/contracts/route-limits';
 import { HOUR_MS } from '@av/contracts/time';
 import { KPH_PER_MPS } from '@av/contracts/units';
 import { bearingDeg, destinationPoint, distanceM, METRES_PER_DEGREE, normalizeLon, type GeographicPoint } from '@av/contracts/geometry';
@@ -11,7 +11,7 @@ import {
 import { buildCandidateGraph, linkVertices, type CandidateVertex } from './candidate-graph.ts';
 import {
   classifyHardHazard, isHardHazard, solveXcOpenGrid,
-  type HardHazardClassification, type SolveXcGridOptions, type SolvedXcFields, type WeatherHazardCause
+  type HardHazardClassification, type SolveXcGridOptions, type WeatherHazardCause
 } from './grid-solver.ts';
 import {
   SCORE_EPSILON_M, BELOW_SEA_LAND_M, DANGER_FACTOR, LATE_START_MS, MAX_BASE_DETOUR, MIN_LEG_M, MIN_TASK_M,
@@ -83,7 +83,6 @@ interface SuggestXcOptions extends Pick<SolveXcGridOptions, 'checkpoint' | 'onAl
   readonly polar?: XcPolarId;
   readonly speedKmh?: number;
   readonly preferredStartMs?: number | null;
-  readonly solved?: SolvedXcFields;
   readonly maxEvaluations?: number;
 }
 
@@ -98,11 +97,11 @@ const MIN_VERTEX_ANGLE_DEG = 22, MAX_VERTEX_ANGLE_DEG = 172;
 /** Whether two turnpoints and the launch make a triangle, and not nearly a line. */
 const isWide = (azDeg: number): boolean => azDeg >= MIN_VERTEX_ANGLE_DEG && azDeg <= MAX_VERTEX_ANGLE_DEG;
 
-function rankRoute(r: SuggestedXcRoute, lastDaylightMs: number, robust: boolean, windHazShare: number, dangerShare: number): number {
+function rankRoute(r: SuggestedXcRoute, sunsetMs: number, robust: boolean, windHazShare: number, dangerShare: number): number {
   const dangerFactor = r.dangerAirspace ? DANGER_FACTOR - DANGER_PENALTY * dangerShare : 1;
   const base = r.xcPoints * Math.min(MAX_CLEARANCE_BOOST, Math.max(MIN_CLEARANCE_FACTOR, r.cruxClearanceM / REFERENCE_CLEARANCE_M)) * (robust ? MAX_ROBUST_BOOST : LATE_FAILURE_FACTOR)
     * (1 - WIND_PENALTY * windHazShare) * dangerFactor;
-  const bufferHrs = Math.max(0, (lastDaylightMs - Date.parse(r.arrivalTime)) / HOUR_MS);
+  const bufferHrs = Math.max(0, (sunsetMs - Date.parse(r.arrivalTime)) / HOUR_MS);
   return base + Math.min(MAX_ARRIVAL_BONUS, bufferHrs * ARRIVAL_BONUS_PER_HOUR);
 }
 
@@ -114,7 +113,7 @@ export function suggestXcRoutes(
   options.checkpoint?.();
   const polar = resolveXcPolar(options.polar, options.speedKmh);
   const {
-    columns: C, rows: R, frames, covered, land, hazard, windOnlyHazard,
+    columns: C, rows: R, frames, covered, land, windOnlyHazard,
     unavailable, daylight, ceilingM, climbMps, crestM, windU, windV, wrapLongitude
   } = lattice;
   const cells = C * R, F = frames.length;
@@ -195,7 +194,7 @@ export function suggestXcRoutes(
   const elig = dayFrames.filter(f => f >= minF);
   if (!elig.length) return reply('no-daylight', [], undefined, { cause: 'no-daylight' });
   if (oAirMax < reqAlt) {
-    const blk = workLattice.airspace?.blockingCeiling?.(oLat, oLon, lGnd);
+    const blk = workLattice.airspace?.blockingCeiling(oLat, oLon, lGnd, originAir.airLow);
     const boundedCeil = (m: number, datum: 'MSL' | 'AGL'): UnflyableDetail => {
       const cm = Math.round(m);
       return cm >= MIN_CEILING_M && cm <= MAX_CEILING_M
@@ -206,9 +205,7 @@ export function suggestXcRoutes(
       ? blk.kind === 'surface'
         ? { cause: 'airspace-surface', scope: 'start' }
         : 'flightLevel' in blk
-          ? blk.flightLevel >= MIN_FLIGHT_LEVEL && blk.flightLevel <= MAX_FLIGHT_LEVEL
-            ? { cause: 'airspace-ceiling', scope: 'start', flightLevel: blk.flightLevel }
-            : { cause: 'airspace-ceiling', scope: 'start' }
+          ? { cause: 'airspace-ceiling', scope: 'start', flightLevel: blk.flightLevel }
           : boundedCeil(blk.floorM, blk.datum)
       : Number.isFinite(oAirMax)
         ? boundedCeil(oAirMax, 'MSL')
@@ -355,7 +352,7 @@ export function suggestXcRoutes(
         let rAir = 0, rAirSurface = false;
         for (const idx of ringCells) {
           const gRef = Number.isFinite(workLattice.groundM[idx]!) ? workLattice.groundM[idx]! : crestM[idx]!;
-          const cap = workLattice.airspace.maxAltitudeM(workLattice.lats[idx]!, workLattice.lons[idx]!, gRef);
+          const cap = workLattice.airspace.maxAltitudeM(workLattice.lats[idx]!, workLattice.lons[idx]!, gRef, workLattice.lowGroundM?.[idx]);
           if (cap < crestM[idx]! + polar.minClearanceM) {
             rAir++;
             if (cap === -Infinity) rAirSurface = true;
@@ -380,7 +377,7 @@ export function suggestXcRoutes(
   }
 
   const launch = prepareLaunch(workLattice, polar, oCell, originTp, dayFrames, originAir);
-  const { lastDayF, lastDayMs } = launch;
+  const { lastDayF, sunsetMs } = launch;
   const climbableStarts = validStarts.filter(launch.canClimbOut);
   if (!climbableStarts.length) {
     const nonSunset = validStarts.filter(f => f !== lastDayF);
@@ -388,8 +385,7 @@ export function suggestXcRoutes(
     return reply(d.reason, [], undefined, d.detail);
   }
 
-  const hasWh = Boolean(options.solved && !options.solved.allowWindHazard && windOnlyHazard && hazard.some((h, i) => h && !isHardHazard(workLattice, i, polar, true)));
-  const solved = options.solved && !hasWh && !(effCrest < crestM[oCell]!) ? options.solved : solveXcOpenGrid(workLattice, polar, {
+  const solved = solveXcOpenGrid(workLattice, polar, {
     checkpoint: options.checkpoint, onAllocateBytes: options.onAllocateBytes,
     triangleCell: oCell, triangleCellCrestM: effCrest, triangleCellAirMaxM: oAirMax, triangleCellExitMask: safeExitMask, allowWindHazard: true
   });
@@ -418,7 +414,6 @@ export function suggestXcRoutes(
   const { vertices, triVertexLimit, oarVertexLimit, pairDistM } = graph;
   const V = vertices.length;
 
-  const hasTri = climbableStarts.some(f => solved.triangleM[f * cells + oCell]! > 0);
   type StartMetric = { o: number; c: number; no: number; nc: number; po: number; pc: number; pb: number };
   const metric = new Map<number, StartMetric>();
   for (const f of climbableStarts) {
@@ -443,10 +438,10 @@ export function suggestXcRoutes(
       if (dC > nbC) nbC = dC;
     }
     const clF = Math.min(1, vEff / trimAir);
-    const rem = vEff * Math.max(START_MIN_TIME_S, Math.min(START_MAX_TIME_S, (lastDayMs - frames[f]!.validMs) / 1000));
+    const rem = vEff * Math.max(START_MIN_TIME_S, Math.min(START_MAX_TIME_S, (sunsetMs - frames[f]!.validMs) / 1000));
     metric.set(f, {
       o: oM * oPen,
-      c: hasTri ? solved.triangleM[fc]! * cPen : oM * cRat * cPen,
+      c: oM * cRat * cPen,
       no: nbO * clF,
       nc: nbC * clF * cRat,
       po: rem * oPen,
@@ -497,9 +492,9 @@ export function suggestXcRoutes(
     const base = ev.evalChain(chain, f0, mode, 0);
     if (!base) return;
     const wh = ev.windHazardShare(base), dn = ev.dangerShare(base), cut = cutOf(mode);
-    if (rankRoute(base, lastDayMs, true, wh, dn) <= cut) return;
+    if (rankRoute(base, sunsetMs, true, wh, dn) <= cut) return;
     const lateOk = ev.evalChain(chain, f0, mode, LATE_START_MS) !== null, route: SuggestedXcRoute = { ...base, robustLate30m: lateOk };
-    const flown = { route, rank: rankRoute(route, lastDayMs, lateOk, wh, dn), f0 };
+    const flown = { route, rank: rankRoute(route, sunsetMs, lateOk, wh, dn), f0 };
     if (flown.rank <= cut) return;
     pool.push(flown);
     if (flown.rank > (best.get(mode)?.rank ?? -1)) { best.set(mode, flown); evalCap = maxEvals; }

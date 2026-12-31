@@ -1,0 +1,83 @@
+/* Shared @av/route3d Explorer & Fly-Along overlay styled with V2 @av/tokens (lazy-loaded with route3d.tsx). */
+@layer app {
+  .route3d-stage {
+    --r3d-ink: var(--wm-ink);
+    --r3d-ink-soft: var(--wm-ink-soft);
+    --r3d-panel: color-mix(in srgb, var(--wm-paper) 92%, transparent);
+    --r3d-line: var(--wm-line);
+    --r3d-tile: var(--wm-tile);
+    --r3d-accent: var(--wm-plan);
+    --r3d-on-accent: var(--wm-on-strong);
+    --r3d-time: var(--wm-time);
+    --r3d-on-time: var(--wm-on-time);
+    --r3d-ok: var(--wm-ok);
+    --r3d-care: var(--wm-care);
+    --r3d-no: var(--wm-no);
+    --r3d-none: var(--wm-no-data);
+    --r3d-up: var(--wm-ok);
+    --r3d-down: var(--wm-care);
+    --r3d-hit: var(--wm-hit);
+    --r3d-gap: var(--wm-space-md);
+    --r3d-radius: var(--wm-radius-md);
+    --r3d-radius-lg: var(--wm-radius-xl);
+    --r3d-shadow: var(--wm-shadow);
+    --r3d-text: var(--wm-text-xs);
+    --r3d-text-sm: var(--wm-text-2xs);
+    --r3d-weight: var(--wm-weight-strong);
+    --r3d-z: var(--wm-z-toast);
+    background: var(--wm-night);
+  }
+  .r3d-pin {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: var(--wm-space-2xs) var(--wm-space-md);
+    border: 1px solid var(--wm-line);
+    border-radius: var(--wm-radius-md);
+    background: color-mix(in srgb, var(--wm-paper) 88%, transparent);
+    backdrop-filter: blur(8px);
+    color: var(--wm-ink);
+    font: inherit;
+    cursor: pointer;
+    pointer-events: auto;
+    white-space: nowrap;
+    box-shadow: var(--wm-shadow-mark);
+    will-change: transform, opacity;
+  }
+  .r3d-pin::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    width: 1px;
+    height: 11px;
+    background: linear-gradient(180deg, var(--wm-ink), transparent);
+    opacity: 0.55;
+    pointer-events: none;
+  }
+  .r3d-pin-title {
+    font-size: var(--wm-drawn-xs);
+    font-weight: var(--wm-weight-strong);
+    line-height: 1.15;
+  }
+  .r3d-pin-sub {
+    font-size: var(--wm-drawn-2xs);
+    color: var(--wm-ink-soft);
+    line-height: 1.15;
+  }
+  .r3d-pin[data-kind='start'] {
+    border-color: var(--wm-ok);
+  }
+  .r3d-pin[data-kind='goal'] {
+    border-color: var(--wm-time);
+  }
+  .r3d-pin[data-kind='tp'] {
+    border-color: var(--wm-plan);
+  }
+  .r3d-pop > .credit {
+    position: static;
+  }
+}

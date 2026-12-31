@@ -1,5 +1,6 @@
 /** Decode the published area layer and trace each leg once against the ceilings and danger areas that constrain XC routes. */
 import { AIRSPACE_M_PER_DEGREE } from '@av/contracts/geometry';
+import { MAX_FLIGHT_LEVEL, MIN_FLIGHT_LEVEL } from '@av/contracts/route-limits';
 import {
   AIRSPACE_KINDS, ceilingHighM, floorLowM, limitMetres, nzLegacy, parseLimitKey, tileKey as airspaceTileKey,
   TILE_EXTENT as EXTENT, TILE_ZOOM as AIRSPACE_TILE_ZOOM
@@ -38,17 +39,19 @@ type BlockingAirspace =
 export interface LegAirspace {
   /** Where a limit, a danger area or a gliding sector first begins or ends in `t0..t1`, else `Infinity`. */
   edgeIn(t0: number, t1: number): number;
-  maxAltitudeM(t0: number, t1: number, groundM: number): number;
+  /** SFC and AGL floors count from `lowGroundM`, the lowest ground in reach (#1987); all else from `groundM`. */
+  maxAltitudeM(t0: number, t1: number, groundM: number, lowGroundM?: number): number;
   touchesDanger(t0: number, t1: number, groundM: number, altLoM: number, altHiM: number): boolean;
 }
 
 export interface XcAirspaceIndex {
   readonly empty?: boolean;
-  maxAltitudeM(lat: number, lon: number, groundM: number): number;
-  readonly blockingCeiling?: (lat: number, lon: number, groundM: number) => BlockingAirspace | null;
-  readonly hasFreeCarveout?: (lat: number, lon: number, groundM: number) => boolean;
+  /** SFC and AGL floors count from `lowGroundM`, the lowest ground in reach (#1987); all else from `groundM`. */
+  maxAltitudeM(lat: number, lon: number, groundM: number, lowGroundM?: number): number;
+  readonly blockingCeiling: (lat: number, lon: number, groundM: number, lowGroundM?: number) => BlockingAirspace | null;
+  readonly hasFreeCarveout: (lat: number, lon: number, groundM: number, lowGroundM?: number) => boolean;
   readonly traceLeg: (lat0: number, lon0: number, lat1: number, lon1: number) => LegAirspace;
-  readonly touchesDanger?: (lat: number, lon: number, groundM: number, altM: number, altHiM?: number) => boolean;
+  readonly touchesDanger: (lat: number, lon: number, groundM: number, altM: number, altHiM?: number) => boolean;
 }
 
 function worldTile(lat: number, lon: number) {
@@ -105,6 +108,9 @@ function parseLim(raw: string, isCeil: boolean, free = false): ParsedLimit {
 }
 
 const evalLim = (lim: ParsedLimit, g: number) => lim.mode === 0 ? g : lim.mode === 2 ? lim.m + g : lim.m;
+/** The ground a floor counts from: the lowest for SFC and AGL floors, as the route planner draws them (#1987). */
+const floorGround = (lim: ParsedLimit, g: number, low: number) => lim.mode === 0 || lim.mode === 2 ? low : g;
+const lowOr = (low: number | undefined, g: number) => low !== undefined && Number.isFinite(low) ? Math.min(low, g) : g;
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
 function malformed(): never { throw new Error('Invalid airspace tile'); }
 
@@ -473,7 +479,7 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
 
   const idx: XcAirspaceIndex = {
     empty,
-    maxAltitudeM(lat: number, lon: number, groundM: number): number {
+    maxAltitudeM(lat: number, lon: number, groundM: number, lowGroundM?: number): number {
       lastFree = false;
       lastLim = null;
       if (!hasLimits) return Infinity;
@@ -486,22 +492,21 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
       const i0 = tile.offsets[bin]!, i1 = tile.offsets[bin + 1]!;
       if (i0 === i1) return Infinity;
       const { polys, indices } = tile;
-      const g = Number.isFinite(groundM) ? groundM : 0;
+      const g = Number.isFinite(groundM) ? groundM : 0, lo = lowOr(lowGroundM, g);
       let cap = Infinity, freeCap = Infinity;
       for (let k = i0; k < i1; k++) {
         const p = polys[indices[k]!]!;
         if (!limits(p.kind) || !containsPt(p, px, py)) continue;
-        const fM = evalLim(p.floor, g), cM = evalLim(p.ceil, g);
+        const fG = floorGround(p.floor, g, lo), fM = evalLim(p.floor, fG), cM = evalLim(p.ceil, g);
         if (cM <= g) continue;
-        if (fM > g + 1) {
+        if (fM > fG + 1) {
           const cand = fM - BUF_M;
           if (cand < cap) { cap = cand; lastLim = p.floor; }
           continue;
         }
-        if (p.kind === 'nogo') return -Infinity;
         // A taller overlapping wave box cannot cancel a gliding sector inside this control zone.
         let freeTop = -Infinity, freeLim: ParsedLimit | null = null;
-        for (let j = i0; j < i1; j++) {
+        for (let j = i0; p.kind === 'ctl' && j < i1; j++) {
           const sector = polys[indices[j]!]!;
           if (sector.kind !== 'free') continue;
           const top = evalLim(sector.ceil, g);
@@ -510,7 +515,14 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
             freeLim = sector.ceil;
           }
         }
-        if (freeTop === -Infinity) return -Infinity;
+        if (freeTop === -Infinity) {
+          // Held at the surface. A flight-level floor estimated at or below this ground keeps its flight level for `blockingCeiling` (#2339).
+          if (p.floor.fl === undefined) { lastLim = null; return -Infinity; }
+          // Report the lowest such flight level, as every finite cap keeps the lowest bound.
+          if (cap !== -Infinity || p.floor.fl < lastLim!.fl!) lastLim = p.floor;
+          cap = -Infinity;
+          continue;
+        }
         const cand = freeTop - BUF_M;
         freeCap = Math.min(freeCap, cand);
         if (cand < cap) { cap = cand; lastLim = freeLim; }
@@ -518,17 +530,17 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
       lastFree = Number.isFinite(freeCap) && cap === freeCap;
       return cap;
     },
-    blockingCeiling(lat: number, lon: number, groundM: number): BlockingAirspace | null {
-      const cap = idx.maxAltitudeM(lat, lon, groundM);
-      if (cap === -Infinity) return { kind: 'surface' };
-      if (!Number.isFinite(cap) || !lastLim) return null;
+    blockingCeiling(lat: number, lon: number, groundM: number, lowGroundM?: number): BlockingAirspace | null {
+      const cap = idx.maxAltitudeM(lat, lon, groundM, lowGroundM);
+      if (cap === -Infinity && !lastLim) return { kind: 'surface' };
+      if (cap === Infinity || !lastLim) return null;
       if (lastLim.fl !== undefined) {
-        return lastLim.fl >= 1 && lastLim.fl <= 999 ? { kind: 'ceiling', flightLevel: lastLim.fl } : null;
+        return lastLim.fl >= MIN_FLIGHT_LEVEL && lastLim.fl <= MAX_FLIGHT_LEVEL ? { kind: 'ceiling', flightLevel: lastLim.fl } : null;
       }
       return { kind: 'ceiling', floorM: lastLim.m, datum: lastLim.mode === 2 ? 'AGL' : 'MSL' };
     },
-    hasFreeCarveout(lat: number, lon: number, groundM: number): boolean {
-      return Number.isFinite(idx.maxAltitudeM(lat, lon, groundM)) && lastFree;
+    hasFreeCarveout(lat: number, lon: number, groundM: number, lowGroundM?: number): boolean {
+      return Number.isFinite(idx.maxAltitudeM(lat, lon, groundM, lowGroundM)) && lastFree;
     },
     traceLeg(lat0: number, lon0: number, lat1: number, lon1: number): LegAirspace {
       const caps: Span[] = [], frees: Span[] = [], dangers: Span[] = [], last = new Map<AirspacePoly, Span>();
@@ -567,17 +579,17 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
           }
           return edge;
         },
-        maxAltitudeM(t0: number, t1: number, groundM: number): number {
-          const g = Number.isFinite(groundM) ? groundM : 0;
+        maxAltitudeM(t0: number, t1: number, groundM: number, lowGroundM?: number): number {
+          const g = Number.isFinite(groundM) ? groundM : 0, lo = lowOr(lowGroundM, g);
           let cap = Infinity;
           advance(t0, t1);
           for (let i = cap0; i < caps.length; i++) {
             const s = caps[i]!;
             if (s.t0 > t1) break;
             if (s.t1 < t0) continue;
-            const fM = evalLim(s.p.floor, g), cM = evalLim(s.p.ceil, g);
+            const fG = floorGround(s.p.floor, g, lo), fM = evalLim(s.p.floor, fG), cM = evalLim(s.p.ceil, g);
             if (cM <= g) continue;
-            if (fM > g + 1) cap = Math.min(cap, fM - BUF_M);
+            if (fM > fG + 1) cap = Math.min(cap, fM - BUF_M);
             else cap = Math.min(cap, s.p.kind === 'nogo' ? -Infinity : carvedCap(frees, Math.max(s.t0, t0), Math.min(s.t1, t1), g, cM));
             if (cap === -Infinity) break;
           }

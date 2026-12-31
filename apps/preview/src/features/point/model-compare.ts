@@ -3,7 +3,6 @@ import {
   buildGustHazardKmh, circularSpreadDeg, comparisonInstant, compareModelDays, compensatedGustKmh, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, gustWindowHours, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, SPLIT, strongestClimb, strongestHourClimb, unitsKey, zoneClock,
   type ApiClient, type DisplayUnits, type GeoPoint, type ModelDayPeak, type ModelDaysRow, type ModelHourSample, type PinnedBuild
 } from '@av/client';
-import { solarPosition } from '@av/solar';
 import type { ModelId } from '@av/contracts/publication';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, KPH_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
 import { formatShortDayLabel } from '@av/windgram';
@@ -42,6 +41,8 @@ const NO_VALUE = '—';
 const starText = (stars: number): string => String(stars).replace(/^0(?=\.)/, '').replace('.5', '½');
 const kmText = (metres: number | null) => metres === null ? '' : metres >= 10_000 ? `${Math.round(metres / 1000)} km` : `${(metres / 1000).toFixed(1)} km`;
 const STATE_TEXT = { loading: 'Loading…', unavailable: 'Unavailable' } as const;
+/** A night hour is read once the scrub has rested this long, as the launch page's address bar waits. */
+const REST_MS = 300;
 type CompareMode = 'hour' | 'peak';
 
 type VisibleRow = Exclude<ModelDaysRow, { readonly state: 'outside' }>;
@@ -181,6 +182,8 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
   const { rollbacks } = options.api;
   let stopWithdrawals: (() => void) | undefined;
   let controller: AbortController | null = null;
+  // The read of a selected night hour the rows lack, after the scrub rests.
+  let night: { readonly timer: ReturnType<typeof setTimeout>; readonly controller: AbortController } | null = null;
   let request: { key: string; days: readonly string[]; timeZone: string; atMs: number } | null = null;
   let rows: readonly ModelDaysRow[] = [];
   /** User's explicit mode choice while open; defaults to Selected Hour when a clock is available. */
@@ -201,9 +204,9 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     return node;
   };
 
-  const sampleCell = (sample: (ModelDayPeak | ModelHourSample) | null | undefined, best: number | null, units: DisplayUnits, clock: Intl.DateTimeFormat, showTime: boolean) => {
+  const sampleCell = (sample: (ModelDayPeak | ModelHourSample) | null | undefined, best: number | null, units: DisplayUnits, clock: Intl.DateTimeFormat, showTime: boolean, pending: boolean) => {
     const td = element('td', undefined, 'model-compare-day');
-    if (!sample) { td.textContent = NO_VALUE; td.title = 'Not in this run'; return td; }
+    if (!sample) { td.textContent = pending ? '…' : NO_VALUE; td.title = pending ? 'Loading' : 'Not in this run'; return td; }
     if ('partial' in sample && sample.partial) {
       const count = `${sample.partial.received}/${sample.partial.expected}`;
       td.title = `${count} frames`;
@@ -250,6 +253,38 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     if (dayHazard && separate) addBadge(dayHazard.assessment, clock.format(new Date(dayHazard.at)));
     return td;
   };
+
+  /** Whether the run has a frame at `ms` that the row has not read. */
+  const lacks = (row: ModelDaysRow, ms: number) => row.state === 'ready' && !hourSampleAt(row, ms)
+    && row.build.manifest.frames.some(frame => Date.parse(frame.validTime) === ms);
+
+  function cancelNight(): void {
+    if (night) { clearTimeout(night.timer); night.controller.abort(); night = null; }
+  }
+  /** Reads the selected hour on each day where the rows lack it, once the scrub has rested; daylight hours are read already. */
+  function readNight(): void {
+    cancelNight();
+    const point = options.point(), selectedMs = Date.parse(options.selectedValidTime?.() ?? '');
+    if (!request || !point || !Number.isFinite(selectedMs) || rows.some(row => row.state === 'loading')) return;
+    const { days, timeZone } = request, targets = days.map(day => comparisonInstant(day, selectedMs, timeZone));
+    if (!rows.some(row => targets.some(ms => lacks(row, ms)))) return;
+    const active = new AbortController();
+    night = { controller: active, timer: setTimeout(() => {
+      compareModelDays(options.api, {
+        point, days, timeZone, selectedMs, selectedOnly: true, signal: active.signal, pinned: options.builds(), builds: [...loaded.values()], now: options.now
+      }).then(read => {
+        rows = rows.map(row => {
+          const got = read.find(next => next.model === row.model);
+          return row.state === 'ready' && got?.state === 'ready' && got.build.manifest.buildId === row.build.manifest.buildId
+            ? { ...row, hours: { ...row.hours, ...got.hours } } : row;
+        });
+      }, () => { /* Cancelled, or the hour stays blank. */ }).finally(() => {
+        if (night?.controller !== active) return;
+        night = null;
+        render(true);
+      });
+    }, REST_MS) };
+  }
 
   const live = (now: number): readonly ModelDaysRow[] => rows.map(row => row.state === 'ready'
     && (!(row.build.expiresAtMs > now) || rollbacks.isWithdrawn(row.model, row.build.manifest.buildId))
@@ -329,7 +364,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       name.append(label, element('span', detail, 'model-compare-detail'));
       if (lineage) name.append(element('span', lineage.label, 'model-compare-lineage'));
       tr.append(name);
-      if (row.state === 'ready') tr.append(...days.map((day, index) => sampleCell(cellSample(row, day, index), best[index] ?? null, units, clock, mode === 'peak')));
+      if (row.state === 'ready') tr.append(...days.map((day, index) => sampleCell(cellSample(row, day, index), best[index] ?? null, units, clock, mode === 'peak', mode === 'hour' && night !== null && lacks(row, dayTargets[index]!))));
       else {
         const cell = element('td', STATE_TEXT[row.state], 'model-compare-status');
         cell.colSpan = days.length;
@@ -384,7 +419,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       : `Daylight · Unflagged hours first · BL mean wind · ${heightsWord} MSL`;
     body.replaceChildren(modes, ...(summaryEl ? [summaryEl] : []), table, note);
     const loading = shown.filter(row => row.state === 'loading').length, ready = shown.filter(row => row.state === 'ready').length;
-    body.setAttribute('aria-busy', String(loading > 0));
+    body.setAttribute('aria-busy', String(loading > 0 || night !== null));
     const text = loading ? `Loading ${loading} model${loading === 1 ? '' : 's'}…` : `${ready} model${ready === 1 ? '' : 's'} with data at this point.`;
     if (status.textContent !== text) status.textContent = text;
   }
@@ -402,23 +437,27 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       const point = options.point();
       clearTimeout(expiry);
       if (!point || !days.length) {
-        controller?.abort(); controller = null; request = null; rows = [];
+        controller?.abort(); cancelNight(); controller = null; request = null; rows = [];
         body!.replaceChildren(element('p', 'Pick a point', 'model-compare-note'));
         return;
       }
       stopWithdrawals ??= rollbacks.onWithdrawal(() => render());
       const current = options.builds();
       const selectedMs = Date.parse(options.selectedValidTime?.() ?? '');
-      const extra = Number.isFinite(selectedMs) && days.some(day => {
-        const ms = comparisonInstant(day, selectedMs, timeZone);
-        return Number.isFinite(ms) && !solarPosition(point.lat, point.lon, ms).isDaylight;
-      });
-      const key = `${extra ? selectedMs : ''}|${point.lat},${point.lon}|${days.join(',')}|${timeZone}|${current.map(build => build.manifest.buildId).join(',')}`;
+      // The selected hour stays out of the key: a night hour is read on its own (`readNight`).
+      const key = `${point.lat},${point.lon}|${days.join(',')}|${timeZone}|${current.map(build => build.manifest.buildId).join(',')}`;
       const now = options.now?.() ?? Date.now(), started = request?.key === key ? request.atMs : null;
       // The same view refetches only for a run that expired since it loaded; its live rows stay until replaced.
       const stale = started !== null && rows.some(row => row.state === 'ready' && row.build.expiresAtMs > started && !(row.build.expiresAtMs > now));
-      if (started !== null && !stale) { arm(now); render(); return; }
+      if (started !== null && !stale) {
+        arm(now);
+        const was = night !== null;
+        readNight();
+        render(was || night !== null);
+        return;
+      }
       controller?.abort();
+      cancelNight();
       const active = controller = new AbortController(), kept = stale ? live(now).filter(row => row.state === 'ready') : [];
       request = { key, days, timeZone, atMs: now }; rows = stale ? rows : [];
       for (const [model, build] of loaded) if (!(build.expiresAtMs > now) || rollbacks.isWithdrawn(model, build.manifest.buildId)) loaded.delete(model);
@@ -430,6 +469,8 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
           arm(options.now?.() ?? Date.now());
           for (const row of next) if (row.state === 'ready') loaded.set(row.model, row.build);
           render();
+          // The selection may have moved to a night hour while the rows loaded.
+          if (!next.some(row => row.state === 'loading')) { readNight(); if (night) render(true); }
         }
       }).catch(() => { /* Cancelled: a newer request or a close owns the view. */ });
     },
@@ -437,6 +478,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       stopWithdrawals?.(); stopWithdrawals = undefined;
       clearTimeout(expiry);
       controller?.abort();
+      cancelNight();
       controller = null; request = null; rows = []; modeChoice = null; disclosureOpen = false;
       host?.replaceChildren();
       host = status = body = null;

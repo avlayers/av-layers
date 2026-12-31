@@ -2,9 +2,10 @@ import { fileURLToPath } from 'node:url';
 import { preact } from '@preact/preset-vite';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { webAnalytics } from '../../scripts/analytics.js';
-import { browserBundleBudget } from '../../scripts/browser-bundle.js';
+import { browserBundleBudget, chunkNames, compactShaders } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 import { bundledNotices } from '../../scripts/licenses.js';
+import { localTiles } from '../../scripts/local-tiles.js';
 
 /** The oldest supported browsers, the same as for v1. src/main.ts checks for them. */
 const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
@@ -70,15 +71,17 @@ function preloadFirstLook(api: string | undefined): Plugin {
 
 export default defineConfig(({ command, mode }) => ({
   plugins: [
+    compactShaders(),
     preact(),
     fixedMetrics(fileURLToPath(new URL('../../packages/tokens/tokens.css', import.meta.url))),
     preloadFirstLook(loadEnv(mode, process.cwd(), 'AV_API_BASE')['AV_API_BASE']),
     webAnalytics(),
+    localTiles(process.cwd(), mode),
     /* slightly above the current size: enough for a fix, too little for another library */
     browserBundleBudget({
-      entry: 102_450,
+      entry: 101_350,
       firstForecast: 533_100,
-      lazy: 184_600,
+      lazy: 162_000,
       features: [
         {
           entries: [
@@ -88,6 +91,13 @@ export default defineConfig(({ command, mode }) => ({
           ],
           label: 'XC reach',
           limit: 12_100
+        },
+        {
+          // Relief is the view's own chunk and imports its CSS.
+          entries: [/\/packages\/route3d\/src\/index\.ts$/, /\/apps\/web\/src\/relief\/Relief\.tsx$/],
+          label: '3D view',
+          limit: 250_600,
+          css: 1_800
         }
       ],
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),
@@ -108,10 +118,10 @@ export default defineConfig(({ command, mode }) => ({
     sourcemap: 'hidden',
     rollupOptions: {
       output: {
-        chunkFileNames: 'assets/w-[hash].js',
+        chunkFileNames: chunkNames('w'),
         entryFileNames: 'assets/w-[hash].js',
         // Combine tiny shared chunks while keeping XC overlays separate.
-        experimentalMinChunkSize: 820,
+        experimentalMinChunkSize: 700,
         hoistTransitiveImports: false
       }
     }

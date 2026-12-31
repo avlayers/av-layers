@@ -1,11 +1,9 @@
-/** XC reach layer, picker options, legend/status/pointer/launch-marks, and 3D hazard tint stability. */
+/** XC reach layer, picker options, and legend/status/pointer/launch-marks. */
 import { describe, expect, it, vi } from 'vitest';
 import { blank, mapReading, preparing, ready, XC_POLARS_LIST, type Field, type XcEstimate } from '@av/feed';
-import { xy } from '@av/pilot';
 import { clockNow, msOf, S, XC_WING_NAMES, XC_WING_OPTIONS } from '@av/state';
 import { scalesOf, xcHour } from '../src/map/fields.ts';
 import { COLOURS } from '../src/map/layers.ts';
-import { tintOver } from '../src/relief/tint.ts';
 import { changed, feed, find, go, has, open, settle, textOf, use } from './app.ts';
 
 describe('XC reach layer and picker', () => {
@@ -219,73 +217,6 @@ describe('XC reach layer and picker', () => {
     await settle();
     const markTexts = [...document.querySelectorAll('.mark-pin')].map(el => el.getAttribute('aria-label') ?? '');
     expect(markTexts.some(label => /XC reach (?:day )?hazard/.test(label) && !label.includes('hazard km'))).toBe(true);
-  });
-
-  it('keeps 3D tintOver().key referentially stable for non-XC layers and releases XC hazard on deactivation', async () => {
-    await open();
-    S.map.layer = 'top';
-    await settle();
-    const [cx, cy] = xy(47.2, 11.4);
-    const world = {
-      box: (side: number) => [cx - side, cy - side, cx + side, cy + side] as const
-    } as unknown as Parameters<typeof tintOver>[0];
-    const k1 = tintOver(world, () => {}).key;
-    const k2 = tintOver(world, () => {}).key;
-    expect(k1.length).toBe(k2.length);
-    for (let i = 0; i < k1.length; i++) expect(k1[i]).toBe(k2[i]);
-
-    /* Valid zero (e.g. night or isolated Day-mode hazard) keeps 3D hazard and no-data rects empty */
-    const calmField: Field = {
-      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0, forced: 0 },
-      at: () => null,
-      hazardAt: () => false
-    };
-    use(changed({ xc: () => ready(calmField) }));
-    S.map.layer = 'xc';
-    await settle();
-    const kCalm = tintOver(world, () => {}).key;
-    expect(kCalm[4]).toEqual([]);
-    expect(kCalm[6]).toEqual([]);
-
-    /* Missingness (`at() === undefined`, `hazardAt() === false`) hatches 3D no-data without hazard */
-    const unavField: Field = {
-      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0, forced: 0 },
-      at: () => undefined,
-      hazardAt: () => false
-    };
-    use(changed({ xc: () => ready(unavField) }));
-    await settle();
-    const kUnav = tintOver(world, () => {}).key;
-    expect((kUnav[4] as readonly unknown[]).length).toBeGreaterThan(0);
-    expect(kUnav[6]).toEqual([]);
-
-    /* Activating XC with a hazard field computes non-empty hazard rects; deactivating returns to NO_HAZARD reference */
-    const hazField: Field = {
-      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0, forced: 0 },
-      at: () => null,
-      hazardAt: () => true
-    };
-    use(changed({ xc: () => ready(hazField) }));
-    S.map.layer = 'xc';
-    await settle();
-    const kXc = tintOver(world, () => {}).key;
-    expect((kXc[6] as readonly unknown[]).length).toBeGreaterThan(0);
-    expect(kXc[6]).not.toBe(k1[6]);
-    /* When fine is blank and wide has a hazard Field, tintOver().key stays referentially stable across frames */
-    const smallSpan = 500;
-    use(changed({ xc: (_opts, _ms, box) => (box[2] - box[0] < smallSpan ? blank('outside') : ready(hazField)) }));
-    S.map.layer = 'xc';
-    await settle();
-    const kMix1 = tintOver(world, () => {}).key;
-    const kMix2 = tintOver(world, () => {}).key;
-    expect(kMix1[6]).toBe(kMix2[6]);
-    expect(kMix1[7]).toBe(kMix2[7]);
-
-    S.map.layer = 'top';
-    await settle();
-    const kBack = tintOver(world, () => {}).key;
-    expect(kBack[6]).toBe(k1[6]);
-    expect(kBack[7]).toBe(k1[7]);
   });
 
   it('renders terse Windy note in XcFinder when windAdvisory is true and omits it when absent (#1597)', async () => {

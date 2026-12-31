@@ -70,6 +70,17 @@ describe('a week', () => {
     expect(week.at(ms(14))).toMatchObject({ hour: 14, at: ms(14), rough: null });
     expect(week.at(ms(86))?.rough).toBe('outlook');
   });
+  it('keeps GFS past its hourly map rough where its map goes on (#1546)', async () => {
+    const mapped = buildOf({ model: 'gfs', id: 'wide', cycle: CYCLE - 6 * HOUR, hours: firstHours(150) });
+    const week = await loaded(
+      weeksOver({
+        ...api,
+        latest: async (model: string) => (model === 'gfs' ? { ...mapped, retained: [] } : fine)
+      } as unknown as ApiClient)
+    );
+    expect(week.at(ms(60))?.rough).toBeNull();
+    expect(week.at(ms(86))?.rough).toBe('outlook');
+  });
   it('starts with the chosen forecast even when an older model is listed', async () => {
     const noon = CYCLE + 12 * HOUR;
     const ch = buildOf({ model: 'icon-ch1', id: 'older', cycle: CYCLE + 6 * HOUR, hours: firstHours(30) });

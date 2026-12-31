@@ -4,7 +4,7 @@ import { lackOf, valueOf } from '@av/feed';
 import { isDark } from '@av/pilot';
 import { clamp } from '@av/air/math';
 import { widthOf } from '@av/sky/svg';
-import { frame, middle, msOf, runText, S, shownLayer, whyMissing, XC_WING_NAMES } from '@av/state';
+import { frame, isIn3d, middle, msOf, runText, S, shownLayer, whyMissing, XC_WING_NAMES } from '@av/state';
 import { colorAt, drawn, type Scale } from '@av/tokens';
 import { Icon } from '@av/ui';
 import { textScale } from '../dom/measure.ts';
@@ -90,7 +90,7 @@ export function Key() {
   /** The run of the values. It stays while another hour loads. */
   const source = useRef<string | null>(null);
   const id = shownLayer();
-  if (!id) return null;
+  if (!id || isIn3d()) return null;
   const isXc = id === 'xc';
   const width = clamp(frame.w - 200, 128, 166);
   const cells = withRoom(cellsOf(id), width);

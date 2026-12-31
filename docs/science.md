@@ -78,14 +78,24 @@ Background: [TopoSCALE](https://doi.org/10.5194/gmd-7-387-2014) and a
 
 ## Temperature at launch
 
-[`groundTemp`](../packages/air/src/read/ground.ts) moves the 2 m temperature from the model's ground
-to launch along the free air, and dry adiabatically where launch is lower. A launch more than 1,000 m
-below the model's ground keeps the model's value, and the trigger temperature its distance from it. The Windgram's bottom row and the values line at
-launch show it.
+[`groundAir`](../packages/air/src/read/ground.ts) moves the 2 m temperature from the model's ground
+to launch along the free air. Where launch is lower, it follows the lapse of the model's lowest
+300 m, from none (isothermal) to dry adiabatic. In a valley's cold pool, which a coarse model does
+not resolve, this tends to read warm over ICON-EU; GFS's own 2 m value can run colder. Against
+METARs at Alpine valley stations 300 to 1,000 m below the model's ground, it was 1.5 to 3 °C closer
+than the dry adiabat by night and by day, over two midwinter days only (#2372).
+The dew point is the profile's at or above the model's ground; below it, the model's 2 m dew point
+at constant mixing ratio ([Stull, Practical Meteorology, eq. 4.4](https://www.eoas.ubc.ca/books/Practical_Meteorology/mse3/Ch04-Moist.pdf#page=9)),
+about 1.8 °C warmer per km. More than 1,000 m below the model's ground both are unknown. The
+Windgram's bottom row, the values line at launch, v1's Meteogram curves and v2's Meteogram
+temperature row show them. v1's Meteogram judges rain, sleet or snow in that air, looking for a warm
+layer aloft from the launch up, so in a cold pool it may read rain where snow falls; where that air
+is unknown, at the model's ground. The symbols' cloud and storms, and the freezing level, stay the
+model's.
 
-The Sounding's trigger temperature is at the same height. Thermals then rise dry adiabatically to
-250 m above launch ([`triggerOf`](../packages/sky/src/paint/column.ts)). It shows at hours without
-lift.
+The Sounding's trigger temperature is at the same height. Thermals rise dry adiabatically from
+launch to 250 m above it ([`triggerOf`](../packages/sky/src/paint/column.ts)). It shows at hours
+without lift, only above the temperature at launch, and not where that is unknown.
 
 ## Terrain clearance
 
@@ -244,7 +254,10 @@ height so continuous ridges block while isolated corner spires drop out.
   650 m up.
 - **Speed** across country is $V = V_g\,c / (c + s_g)$ for a climb $c$. Glide speed $V_g$ and sink
   $s_g$ rise with the climb, as the pilot pushes more bar. `XC_POLAR_PRESETS` has the wings.
-- **Open** is the farthest of 16 directions before dark. It glides over up to 15 km of water.
+- **Open** is the farthest of 16 directions before sunset at each cell, on the map and in
+  suggestions, and before the last forecast frame where the run ends in daylight. It glides over
+  up to 15 km of water. The map starts after the climb from the ground to cloud base and ends its
+  final glide by sunset where the glide starts, as a suggested route does.
   **Closed** is the longest equilateral triangle, begun at a corner or halfway along a side.
 - **Steep flanks:** a launch at least 300 m below its cell's crest with 350 m of legal airspace
   above launch and a covered neighbour crest within 150 m of launch height climbs out and returns

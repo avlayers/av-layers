@@ -47,6 +47,9 @@ interface LaunchDeckOptions extends PointGround {
   readonly onRequestFullHorizon?: () => void;
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
   readonly onSoundingAvailable?: (available: boolean) => void;
+  /** Heights count from the launch: the page's switch, which a tap on the scale sets too. */
+  readonly above?: boolean;
+  readonly onAboveChange?: (above: boolean) => void;
 }
 
 export interface LaunchDeckController {
@@ -121,6 +124,11 @@ export function mountLaunchDeck(
       step: stepHour,
       openDay: dateKey => { opts.onViewModeChange?.('1d'); selectDay(dateKey); },
       showDays: () => opts.onViewModeChange?.('3d'),
+      onAbove: above => {
+        // Kept here too, so a redraw before the page answers keeps the tap.
+        opts = { ...opts, above };
+        opts.onAboveChange?.(above);
+      },
     },
   );
 
@@ -219,7 +227,7 @@ export function mountLaunchDeck(
       const frames = hours.map(hour => data.loaded.get(hour.id));
       const loading = Boolean(opts.loading) && frames.includes(undefined);
       const cachedFrames = [...frames, nextBoundaryFrame(data, windowDays)];
-      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${unitKey}|${theme}|${data.siteTerrainKey}|${loading}`;
+      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${unitKey}|${theme}|${data.siteTerrainKey}|${loading}|${opts.launch?.altitude}`;
       if (meteogramState?.key !== key || !sameFrames(meteogramState.frames, cachedFrames)) {
         const drawn = renderMeteogram({
           hours: data.forecast.hours,
@@ -230,6 +238,7 @@ export function mountLaunchDeck(
           frame: validAt => data.loaded.get(data.frameIdByValidTime.get(validAt) ?? ''),
           build, idPrefix: `${idPrefix}-mg`,
           capeFactor: data.forecast.semantics.capeFactor,
+          siteM: opts.launch?.altitude ?? null,
         });
         hosts.meteogram.innerHTML = drawn.svg;
         const drawnHours = new Set(drawn.hours);

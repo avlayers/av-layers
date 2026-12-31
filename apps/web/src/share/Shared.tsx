@@ -1,6 +1,6 @@
 /** The page of a shared link: the picture, the limits it was checked against, and the way into the app. */
 import type { Spot } from '@av/pilot';
-import { missedMoment, missedText, momentText, S, siteNow, stillLoading } from '@av/state';
+import { dayOf, dayText, missedMoment, missedText, momentText, nowT, S, siteNow, stillLoading } from '@av/state';
 import { Button, Icon, Svg } from '@av/ui';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
@@ -8,13 +8,16 @@ import { TimeBar } from '../timebar/TimeBar.tsx';
 import { limitsText } from './limits.ts';
 import './openshared.ts';
 import { launchShot, SHOT_W } from './shot/index.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
+/** `today`, or the day that is shown: after dark the app opens on tomorrow. */
+const shownDay = (): string => (dayOf(S.t) === dayOf(nowT()) ? 'today' : dayText(dayOf(S.t)));
 function Note({ sent }: { readonly sent: number }) {
   const missed = missedMoment();
   return (
     <p class="pickup-note">
-      <Icon id={missed === null ? 'message' : 'history'} />
-      {missed === null ? `Sent ${momentText(sent)}` : `${missedText(missed)}. Showing today`}
+      <Icon id={missed === null ? paneIcons.message : 'history'} />
+      {missed === null ? `Sent ${momentText(sent)}` : `${missedText(missed)}. Showing ${shownDay()}`}
     </p>
   );
 }

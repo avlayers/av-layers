@@ -129,8 +129,9 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
   private readonly previousStride = new Map<string, number>();
   protected readonly budget?: PreparationBudget;
   private disposed = false;
-  /** Sequence of foreground loads; only the latest one to start may write hysteresis. */
+  /** Sequence of foreground loads; only the latest one of a stride key (a layer) to start may write its hysteresis. */
   private loadSequence = 0;
+  private readonly latestLoad = new Map<string, number>();
   constructor(protected readonly options: NumericMosaicOptions) {
     if (options.budget) options.cache.bindBudget(options.budget);
     this.budget = options.budget ?? options.cache.preparationBudget;
@@ -193,7 +194,8 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
    * `'unavailable'`: the build has map-data, there is just nothing to draw there.
    */
   async load(request: Request): Promise<Mosaic | 'unavailable'> {
-    const sequence = request.priority === 'foreground' && (request.coarsen ?? 1) <= 1 ? ++this.loadSequence : 0;
+    const key = this.strideKey(request), sequence = request.priority === 'foreground' && (request.coarsen ?? 1) <= 1 ? ++this.loadSequence : 0;
+    if (sequence) this.latestLoad.set(key, sequence);
     const plan = await this.plan(request);
     if (plan === 'unavailable') return plan;
     try {
@@ -201,7 +203,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
       if (this.disposed) return 'unavailable';
       const mosaic = this.mosaic(plan, request, chunks);
       // Hysteresis follows the latest completed foreground view, never warms, background or aborted loads.
-      if (sequence && sequence === this.loadSequence) this.previousStride.set(this.strideKey(request), plan.level.stride);
+      if (sequence && sequence === this.latestLoad.get(key)) this.previousStride.set(key, plan.level.stride);
       return mosaic;
     } finally { plan.transport.releaseAll(); }
   }
@@ -217,6 +219,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
   dispose(): void {
     this.disposed = true;
     this.previousStride.clear();
+    this.latestLoad.clear();
     this.unsupportedBuilds.clear();
   }
 

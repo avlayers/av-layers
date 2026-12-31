@@ -7,7 +7,7 @@ import { mpsToKnots } from './windgram-format.ts';
 
 const BLUE: TileReading = {
   heightM: 1500, speedKt: mpsToKnots(4.5), directionDeg: 270, estimatedClimbMps: 1.6, peakClimbMps: 2, thermalTopM: 2400,
-  cloudBaseM: null, overdeveloped: false, cloudCapped: false, cloudCoverPercent: 35, precipMmHr: 0,
+  cloudBaseM: null, overdeveloped: false, cloudCapped: false, cloudCoverPercent: 35, precipMmHr: 0, noLift: false,
 };
 /** Cumulus from 2,200 to 3,450 m. */
 const CUMULUS: TileReading = { ...BLUE, cloudBaseM: 2200, thermalTopM: 3450, cloudCapped: true, cloudCoverPercent: 38, peakClimbMps: 2.8 };

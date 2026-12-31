@@ -1,22 +1,21 @@
 /** Temperature and dew point at launch, freezing level and pressure, each on its own scale. */
 import type { Spot } from '@av/pilot';
-import { air, airAt } from '@av/air';
+import { air, groundAir } from '@av/air';
 import { path } from '@av/sky/svg';
 import { dayHours, format, heightText, hourAt } from '@av/state';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import { hourLine } from '../../paint/chart.ts';
 import { airOf } from '../../paint/place.ts';
 import { blankRow, hourNumbers, type Day, type MakeRow } from './row.ts';
 import { LINE, NOT_KNOWN, type Value } from './value.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
-/** The air at the ground of the model counts for a launch within this height, m. */
-const NEAR = 150;
 interface Line {
   readonly id: 'temperature' | 'dew' | 'freezing' | 'pressure';
   readonly values: readonly (number | null)[];
 }
 interface Lines {
-  readonly icon: IconName;
+  readonly icon: IconRef;
   readonly name: string;
   readonly unit?: string;
   readonly high: number;
@@ -51,11 +50,10 @@ function linesRow(day: Day, { icon, name, unit, high, least, lines, textOf, valu
 }
 const hoursOf = ({ spot, midnight }: Day, read: (t: number, spot: Spot) => number | null): readonly (number | null)[] =>
   dayHours().map(hour => read(midnight + hour, spot));
-/** The air at launch, or at the ground of the model if that is about as high. */
+/** The air 2 m above the launch, as the Windgram's values line reads it. */
 function launchAir(t: number, spot: Spot): { readonly temp: number | null; readonly dew: number | null } | null {
   const hour = hourAt(spot, t);
-  if (!hour) return null;
-  return airAt(hour, spot.alt) ?? (Math.abs(spot.alt - hour.ground) < NEAR ? hour : null);
+  return hour ? groundAir(hour, spot.alt) : null;
 }
 export const temperatureRow: MakeRow = day => {
   const { degrees } = format();
@@ -85,7 +83,7 @@ export const freezingRow: MakeRow = day => {
     level !== null && level <= Math.max(spot.alt, assessments[i]!.facts?.top ?? 0);
   if (!values.some(isReached)) return null;
   return linesRow(day, {
-    icon: 'snow',
+    icon: paneIcons.snow,
     name: 'Freezing level',
     unit: format().units.height,
     high: 36,

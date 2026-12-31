@@ -8,6 +8,9 @@ import { createHeldResponder, decodedResponse, readText } from '@av/packs/worker
 declare const self: ServiceWorkerGlobalScope & {
   __SHELL_PAGES: Array<{ url: string; revision: string }>;
   __SHELL_ASSETS: string;
+  /** The 3D view's files, by name in `/assets/`. */
+  __ON_OPEN: string;
+  __ON_OPEN_AHEAD: string;
   __V2_REV?: string;
 };
 
@@ -21,7 +24,32 @@ let store: Promise<PackStore> | undefined;
 const open = () => store ??= openPackStore(() => { store = undefined; }).catch(error => { store = undefined; throw error; });
 const channel = new BroadcastChannel(PACK_CHANNEL);
 const held = createHeldResponder({ store: open, caches, channel, fetch });
-channel.onmessage = held.refresh;
+// Only a change in how many packs the device holds can change what `holdOnOpen` stores.
+channel.onmessage = () => {
+  void held.refresh();
+  void open().then(db => db.count('packs')).then(count => { if (count !== packs) void holdOnOpen(); }, () => {});
+};
+
+const assetsIn = (files?: string) => (files ?? '').split(' ').filter(Boolean).map(file => `/assets/${file}`);
+/** Files the first opening of a 3D view stores; `ahead` are the front app's, stored with a pack. */
+const onOpen = new Set(assetsIn(self.__ON_OPEN)), ahead = assetsIn(self.__ON_OPEN_AHEAD);
+async function storeOnOpen(request: RequestInfo): Promise<Response> {
+  const response = await fetch(request);
+  if (response.status === 200 && !off) await (await caches.open(SHELL_CACHE)).put(request, response.clone()).catch(() => {});
+  return response;
+}
+const matchOnOpen = (path: string) => caches.match(path, { cacheName: SHELL_CACHE }).catch(() => undefined);
+let holding: Promise<void> | undefined, packs = 0;
+/**
+ * Stores the 3D view's files while the device holds a pack, so it opens offline. Install never waits on it, so a
+ * release is ready without them. A hidden takeover does (activation drops the old ones), and so do a page load and
+ * a pack message that changes the count of packs `packs` last stored for.
+ */
+const holdOnOpen = (): Promise<void> => holding ??= (async () => {
+  const count = off || !ahead.length ? 0 : await (await open()).count('packs');
+  for (const path of count ? ahead : []) if (!await matchOnOpen(path) && (await storeOnOpen(path)).status !== 200) return;
+  packs = count;
+})().catch(() => {}).finally(() => { holding = undefined; });
 
 const allWindows = () => self.clients.matchAll({ type: 'window', includeUncontrolled: true });
 const dropCaches = (match: (name: string) => boolean) =>
@@ -64,7 +92,7 @@ async function installShell(): Promise<void> {
 /** Old pages and lazy chunks stay available until their worker hands over. */
 async function pruneShell(): Promise<void> {
   const cache = await caches.open(SHELL_CACHE);
-  const keep = new Set(Array.from(shellKeys.values(), key => new URL(key, self.location.origin).href));
+  const keep = new Set([...shellKeys.values(), ...onOpen].map(key => new URL(key, self.location.origin).href));
   for (const request of await cache.keys()) if (!keep.has(request.url)) await cache.delete(request);
 }
 
@@ -132,6 +160,9 @@ self.addEventListener('message', event => {
   if (event.data !== 'skip-waiting') return;
   const sender = (event.source as Client | null)?.id;
   event.waitUntil(allWindows()
+    // While every window is hidden the pilot sees no wait, and the old 3D files stay until this worker activates.
+    .then(windows => windows.every(client => client.visibilityState === 'hidden') ? holdOnOpen() : undefined)
+    .then(allWindows)
     .then(windows => windows.every(client => client.id === sender || client.visibilityState === 'hidden') ? self.skipWaiting() : event.ports[0]?.postMessage(false)));
 });
 
@@ -228,9 +259,11 @@ self.addEventListener('fetch', event => {
       : v2 ? (V2_CACHE ? matchV2(V2_SHELL).then(hit => hit ?? (sync = syncV2(), fetch(request))) : shell(request, V2_SHELL))
       : shell(request);
     event.respondWith(page);
-    event.waitUntil(page.then(killSwitch, killSwitch).then(() => sync));
+    event.waitUntil(page.then(killSwitch, killSwitch).then(() => sync).then(holdOnOpen));
   } else if (shellKeys.has(url.pathname)) {
     event.respondWith(shell(request, url.pathname));
+  } else if (onOpen.has(url.pathname)) {
+    event.respondWith(matchOnOpen(url.pathname).then(hit => hit ?? storeOnOpen(url.pathname)));
   } else if (V2_CACHE && (url.pathname.startsWith('/assets/') || url.pathname === V2_MANIFEST)) {
     event.respondWith(matchV2(url.pathname + url.search).then(hit => hit ?? fetch(request)));
   }

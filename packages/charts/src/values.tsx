@@ -1,5 +1,5 @@
 /** The values at a position of a chart, as a line above it (`.values`). What has no room is left out from the end. */
-import { groundTemp, probe, UNKNOWN, verdictOf, type Day, type Wind } from '@av/air';
+import { groundAir, probe, UNKNOWN, verdictOf, type Day, type Wind } from '@av/air';
 import { NAMES, type Topic } from '@av/sky';
 import { chartIcons } from '@av/tokens/icons';
 import { artSvg, Svg } from '@av/ui';
@@ -23,8 +23,8 @@ export function AirValues({ reader, day, hour, z, ground, topic }: AirProps) {
   const { format, strain, atLaunch, datum } = reader;
   const air = nearestAir(day, hour);
   const free = probe(air, z);
-  const temp = ground ? groundTemp(air.hour, z) : free.temp;
-  const dew = temp === null || free.dew === null ? null : Math.min(temp, free.dew);
+  const { temp, dew: wet } = ground ? groundAir(air.hour, z) : free;
+  const dew = temp === null || wet === null ? null : Math.min(temp, wet);
   const { wind, gust } = ground ?? { wind: free.wind, gust: undefined };
   const written = wind && !ground ? writtenWind(format, wind, air.hour) : wind;
   /* the air of the forecast begins at its own ground */

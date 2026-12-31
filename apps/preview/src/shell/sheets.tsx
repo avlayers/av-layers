@@ -12,7 +12,7 @@ import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { SATELLITE_TILES, satelliteSeasonOptions } from '../features/map/basemap';
 import { online } from '../platform/network';
 import { LayerKey } from '../features/controls/layer-key';
-import { ALL_MOTION_LAYER, CLOUD_COVER_OVERLAY, cloudsPrecluded, fieldOf, LAYER_FIELDS, NO_ALL_MOTION, NO_LINES } from '../features/controls/field-overlays';
+import { ALL_MOTION_LAYER, CLOUD_COVER_OVERLAY, cloudsPrecluded, fieldOf, LAYER_FIELDS, LINES_FAILED, NO_ALL_MOTION, NO_LINES } from '../features/controls/field-overlays';
 import { fieldNotes } from '../features/controls/legend-model';
 import { WIND_ENCODING_OPTIONS } from '../features/controls/topbar-model';
 import { controlsDisabled } from '../features/forecast/forecast-model';
@@ -148,7 +148,7 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
       {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, notices.airspaceFar ? 'Zoom in to see airspace' : didntLoad(intent.airspaceVisible, notices.airspaceFailed, 'Airspace'), () => commands.setAirspace(!intent.airspaceVisible), commands.hint) : null}
       {switchRow('toggle-launches', 'Launches', 'launch', intent.sitesVisible, null, () => commands.setLaunches(!intent.sitesVisible))}
       {switchRow(isobars.id, isobars.shortLabel, isobars.glyph, intent.isobarsVisible, intent.isobarsVisible && !intent.peeking && notices.skyStatus.isobars === 'unavailable' ? unavail(isobars.shortLabel) : null, () => commands.toggleWeatherLayer('isobars'))}
-      {switchRow(lines.id, lines.shortLabel, lines.glyph, intent.convergenceLinesVisible, linesHere ?? didntLoad(intent.convergenceLinesVisible, notices.convergenceFailed, lines.shortLabel), () => commands.toggleWeatherLayer('convergenceLines'), commands.hint, lines.experimental ? RIDGE_EXPERIMENTAL_LABEL : undefined)}
+      {switchRow(lines.id, lines.shortLabel, lines.glyph, intent.convergenceLinesVisible, linesHere ?? (intent.convergenceLinesVisible && notices.convergenceFailed ? LINES_FAILED : null), () => commands.toggleWeatherLayer('convergenceLines'), commands.hint, lines.experimental ? RIDGE_EXPERIMENTAL_LABEL : undefined)}
       {seg('Wind', 'Wind style', WIND_ENCODING_OPTIONS.map(o => [undefined, o.label, intent.windStyle === o.id, () => commands.setWind({ style: o.id, visible: true, paused: intent.windPaused, height: intent.windHeight }), o.summary]), 'wind',
         <button type="button" class="more-pause" aria-pressed={intent.windPaused} aria-label={intent.windPaused ? 'Play wind' : 'Pause wind'} disabled={!intent.windVisible || intent.windStyle === 'barbs'}
           onClick={() => commands.setWind({ style: intent.windStyle, visible: true, paused: !intent.windPaused, height: intent.windHeight })}>

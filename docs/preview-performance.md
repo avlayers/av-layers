@@ -35,6 +35,14 @@ pnpm --filter @av/preview build
 Substitute `@av/web` for v2. A cap moves in a pull request of its own that gives the
 reason and the measured bytes.
 
+The 3D view ([ADR 0016](decisions/0016-shared-3d-engine.md)) has its own JS and CSS caps in
+both apps, so the lazy caps track the rest. Its `3d-` chunks stay out of the shell precache:
+the first opening or a pack stores them ([ADR 0006](decisions/0006-service-worker.md)).
+[#2246](https://github.com/avlayers/av-layers/pull/2246) moved these caps when it added the
+view: v1 Glide 16,100 to 16,800 B, the Snowglobe cap of 58,500 B became '3D view' at
+250,000 B, and v2's `experimentalMinChunkSize` fell from 820 to 700. At 820, v2's entry is
+341 B larger (over its cap) and its first forecast loads 8 JS files instead of 9.
+
 The map, Launches and v2 builds [inline fixed numeric design tokens](../scripts/fixed-metrics.ts)
 from each app’s token sheet, including in lazy CSS. The v1 builds also inline the
 numbers of [@av/charts](../packages/charts/tokens.css) and the colours that its two looks

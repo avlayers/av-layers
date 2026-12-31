@@ -9,7 +9,7 @@ import {
   FIELD_TILE_SIZE, fieldKind, fieldLevelOffsets, fieldStrides, LIFT_OVERVIEW_CELL_BYTES,
   liftOverviewLayout, liftOverviewStrides, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD,
   overviewStrides, PRECIP_STORM_SHIFT, toBytePlanes, WIND_FINE_CELL_BYTES,
-  WIND_OVERVIEW_MODES, windLayout, windOverviewLayout
+  WIND_OVERVIEW_MODES, parseWindFrame, windFrameLayout, windLayout, windOverviewLayout
 } from '@av/contracts/wind-data';
 import {
   decodeXcKm, decodeXcTile, parseXcFile, XC_DETAIL_ZOOM, XC_FRAME_DAYLIGHT, XC_FRAME_HAZARD,
@@ -173,7 +173,7 @@ function buildSyntheticStore(opts: {
     });
 
     const overview = oStrides.map(stride => {
-      const lay = windOverviewLayout(grid, stride, 6);
+      const lay = windOverviewLayout(grid, stride);
       const cols = Math.ceil(lay.width / 32);
       const chunks: Uint8Array[] = [];
       for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
@@ -248,7 +248,9 @@ function buildSyntheticStore(opts: {
     return { id: fr.id, sha256: sha(descBytes), bytes: descBytes.length };
   });
 
-  const rootBytes = encJson({ version: 1, model, buildId, frames: frameRefs });
+  const layoutBytes = encJson(windFrameLayout(parseWindFrame(objects.get(`${prefix}/map-data/${frameRefs[0]!.id}.json`)!)));
+  objects.set(`${prefix}/map-data/layout.json`, layoutBytes);
+  const rootBytes = encJson({ version: 1, model, buildId, frames: frameRefs, layout: { sha256: sha(layoutBytes), bytes: layoutBytes.length } });
   const mapDataRef = { sha256: sha(rootBytes), bytes: rootBytes.length };
   objects.set(`${prefix}/map-data.json`, rootBytes);
 
@@ -326,7 +328,8 @@ describe('buildXcFile hazard refinement, corridor gating, and daylight invariant
     // instead test `2 * rowRadC + 1 >= columns` and dateline adjacency on a 4-column high-latitude ring (85°N, circumference ~3490 km).
     const { store, manifest, mapDataRef } = buildSyntheticStore({
       width: 4, height: 3, lat0: 85.0, lon0: -180, dLat: -0.5, dLon: 90, wrapLongitude: true,
-      frameTimes: ['2026-07-15T12:00:00Z'],
+      // Flight ends at the last frame (#2323), so the flying hour needs a frame after it.
+      frameTimes: ['2026-07-15T12:00:00Z', '2026-07-15T13:00:00Z'],
       cellAt: (_f, x) => {
         // Col 0 is flyable; col 3 is immediately west across the dateline with severe 72 km/h gust.
         if (x === 0) return { wStar: 2.6, liftMsl: 2800, liftAgl: 2200 };

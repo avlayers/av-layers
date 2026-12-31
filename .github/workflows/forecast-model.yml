@@ -217,7 +217,7 @@ jobs:
     if: needs.prepare.outputs.ready == 'true'
     continue-on-error: true
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     environment: ${{ inputs.environment }}
     permissions:
       contents: read
@@ -240,7 +240,7 @@ jobs:
         run: node --import tsx scripts/airspace-release.ts fetch --repo "$GITHUB_REPOSITORY" --dest output/airspace
       - name: Write XC files
         # A step out of time fails the job, which continue-on-error covers. A job out of time is cancelled instead.
-        timeout-minutes: 20
+        timeout-minutes: 30
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { solarPosition } from '@av/solar';
 import { selectSolarDateFrames, selectSolarDayFrames, type XcFrameMeta } from './solar-day.js';
+import { cellSunsetMs } from './flight.js';
 
 function hourlyFrames(startIso: string, count: number): XcFrameMeta[] {
   const startMs = Date.parse(startIso);
@@ -44,5 +46,23 @@ describe('selectSolarDateFrames', () => {
     expect(selectSolarDateFrames(frames, NaN, '2026-07-15')).toEqual({ date: '2026-07-15', frames: [], outOfHorizon: true });
     expect(selectSolarDateFrames(frames, Infinity, '2026-07-15')).toEqual({ date: '2026-07-15', frames: [], outOfHorizon: true });
     expect(selectSolarDateFrames([], 10, '2026-07-15')).toEqual({ date: '2026-07-15', frames: [], outOfHorizon: true });
+  });
+});
+
+describe('cellSunsetMs', () => {
+  const frames = hourlyFrames('2026-07-15T17:00:00.000Z', 4);
+  const at = (lon: number) => ({ frames, lats: Float64Array.of(46, 46), lons: Float64Array.of(lon, lon + 2) });
+
+  it('finds sunset at the cell to the minute, earlier to the east', () => {
+    const sunset = cellSunsetMs(at(6.2), 2, 0);
+    expect(sunset).toBeGreaterThan(frames[2]!.validMs);
+    expect(solarPosition(46, 6.2, sunset).isDaylight).toBe(true);
+    expect(solarPosition(46, 6.2, sunset + 60_000).isDaylight).toBe(false);
+    expect(cellSunsetMs(at(6.2), 2, 1)).toBeLessThan(sunset - 7 * 60_000);
+  });
+
+  it('ends at the next frame while the sun is up, and at the last frame where the forecast ends (#2323)', () => {
+    expect(cellSunsetMs(at(6.2), 0, 0)).toBe(frames[1]!.validMs);
+    expect(cellSunsetMs({ ...at(-60), frames: frames.slice(0, 1) }, 0, 0)).toBe(frames[0]!.validMs);
   });
 });

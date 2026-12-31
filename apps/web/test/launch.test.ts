@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, unserved, valueOf, type Choice, type Feed, type Run } from '@av/feed';
 import { kmh, type Verdict } from '@av/pilot';
-import type { Hour } from '@av/air';
+import { groundAir, type Hour } from '@av/air';
 import { mix } from '@av/air/math';
 import {
   assess,
@@ -11,6 +11,7 @@ import {
   assessSeen,
   dayHours,
   firstHour,
+  format,
   hourAt,
   limitsNow,
   S,
@@ -111,6 +112,7 @@ it('has its good hours in the head once the whole day is known', async () => {
 describe('the meteogram', () => {
   const [LAUNCH, ALOFT] = ['Wind at launch, km/h', 'Strongest wind up to 750 m AGL'] as const;
   const RAIN = 'Rain and thunderstorms';
+  const AIR = 'Temperature and dew point at launch';
   it('has the gusts of every hour, the ones of the open hour on the time line', async () => {
     /* with room for a number of two digits in every hour */
     resize({ w: 430, h: 900 });
@@ -150,6 +152,17 @@ describe('the meteogram', () => {
       }))
     });
     expect(await rowsIn(windy)).toMatchObject({ [ALOFT]: '40, no-go' });
+  });
+  it('has the air at a launch far below the ground of the model, as the values line reads it', async () => {
+    await open('open:elfer');
+    const spot = S.site!;
+    const rows = await rowsIn({ ground: spot.alt + 437 });
+    const { temp, dew } = groundAir(hourAt(spot, S.t)!, spot.alt);
+    const { degrees } = format();
+    expect([temp, dew]).not.toContain(null);
+    expect(rows).toMatchObject({ [AIR]: `${degrees(temp!)}, dew point ${degrees(dew!)}` });
+    /* unknown more than 1,000 m below it */
+    expect(await rowsIn({ ground: spot.alt + 1001 })).toHaveProperty([`${AIR}, no data`], '');
   });
   it('has rows for rain, the freezing level, poor visibility, darkness and a closed launch only then', async () => {
     const SIGHT = 'Surface visibility, km';

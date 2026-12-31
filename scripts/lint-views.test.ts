@@ -46,6 +46,6 @@ it.each([
   expect(await problems(VIEW, code)).toEqual([]);
 });
 
-it.each(['map/scene', 'map/MapView', 'relief/host'])('%s holds a canvas, and can change the state', async file => {
+it.each(['map/scene', 'map/MapView'])('%s holds a canvas, and can change the state', async file => {
   expect(await problems(`apps/web/src/${file}.tsx`, 'S.t = 1;')).toEqual([]);
 });

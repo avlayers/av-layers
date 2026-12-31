@@ -1442,7 +1442,7 @@ function fieldRequests() {
   });
   const levels = fieldStrides(native).map(stride => ({ stride })), fieldShards = shards(fieldLevelOffsets(native, levels).at(-1)!, FIELD_CHUNK_BYTES);
   const wind = windLayout(native.width, native.height, 16, 1);
-  const descriptor = (frame: string) => ({ version: 5, frame, levels: 1, tileSize: 16, fineTileSize: 64,
+  const descriptor = (frame: string) => ({ version: 6, frame, levels: 1, tileSize: 16, fineTileSize: 64,
     wind: shards(wind.count, wind.chunkBytes), fine: shards(windLayout(fine.width, fine.height, 64).count, 64 * 64 * WIND_FINE_CELL_BYTES),
     lift: liftOverviewStrides(fine).map(stride => ({ stride, shards: shards(liftOverviewLayout(fine, stride).total, 6144) })),
     fields: ['thermal-velocity', 'star-rating'].map(layer => ({ layer, scale: 100, offset: 0, levels, shards: fieldShards })) });

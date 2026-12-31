@@ -1,122 +1,75 @@
 import { effect, signal } from '@preact/signals';
-import type { GeoPoint } from '@av/client';
-import type { SpeedSpan, Turnpoint } from '@av/client/route/model';
-import type { Glide3DPayload, Launch } from '../features/glide/glide-view';
-import { GLIDE_DEFAULT_SETTINGS, type GlideMode } from '../features/glide/glide-settings';
-import type { Settings as GlideSettings } from '../features/glide/glide-model';
+import type { GeoPoint, PointSeries } from '@av/client';
+import type { Turnpoint } from '@av/client/route/model';
+import type { RouteProfile } from '../features/route/route-profile';
+import type { footprint, Glide3DPayload, Launch } from '../features/glide/glide-view';
 import { glideOpen } from './exclusive-panels';
 import { offlineFixture } from './services';
 
-/** Half-width of the 3D Snowglobe launch basin in metres (30 km across). */
-export const SNOWGLOBE_RADIUS_M = 15_000;
-
 interface SnowglobeGlideSample {
-  readonly lon: number; readonly lat: number; readonly altitude: number; readonly ground: number; readonly distance: number;
+  readonly lon: number; readonly lat: number; readonly altitude: number; readonly ground: number;
 }
 
 export interface SnowglobeGlideState {
   readonly from: GeoPoint & { readonly name?: string };
   readonly groundM: number | null;
-  readonly startM: number | null;
-  readonly ratio: number;
-  readonly settings: GlideSettings;
-  readonly mode: GlideMode;
-  readonly to: GeoPoint | null;
-  readonly arrivalM: number | null;
-  readonly distanceM: number | null;
-  readonly missing: string | null;
   readonly path: readonly SnowglobeGlideSample[];
-  readonly frameId?: string | null;
-  readonly pending?: boolean;
+  /** The reach as the 2D map paints it. */
+  readonly reach?: Pick<ReturnType<typeof footprint>, 'image' | 'corners'> | null;
+  /** The launch's day; undefined while it loads. */
+  readonly series?: PointSeries | null | undefined;
   readonly pick?: (at: GeoPoint | null) => unknown;
   readonly moveLaunch?: (at: Launch) => void;
-  readonly setRatio?: (ratio: number) => void;
 }
 
-interface SnowglobeRouteState {
+export interface SnowglobeRouteState {
   readonly points: readonly Turnpoint[];
   readonly cumulative?: readonly number[];
   readonly startMs?: number;
   readonly speedMps: number;
-  readonly legSpeedMps?: readonly (number | null)[];
-  readonly speedSpans?: readonly SpeedSpan[];
-  readonly blockedAtM?: number | null;
-  readonly scrub?: (atM: number | null) => void;
+  /** Moves the profile's cursor, and the map's hour to `timeMs`. */
+  readonly scrub?: (atM: number | null, timeMs?: number | null) => void;
+  /** Optional full V1 route profile for the shared `@av/route3d` explorer. */
+  readonly profile?: RouteProfile | null;
+  readonly timeZone?: string;
+  /** What the profile could not read. */
+  readonly failed?: 'forecast' | 'terrain' | null;
 }
 
-interface SnowglobeUrlConfig {
-  readonly azimuthDeg?: number;
-  readonly elevDeg?: number;
-  readonly glide?: boolean;
-  readonly glideRatio?: number;
-  readonly glideFromTol?: boolean;
-  readonly glideTo?: GeoPoint | null;
-  readonly ridge?: boolean;
-  readonly airspace?: boolean;
-}
-
-const PARAM_KEYS = ['3d', '3da', '3de', '3dg', '3dtol', '3dt', '3dr', '3das'] as const;
-
-function finiteNum(raw: string | null): number | null {
-  const trimmed = raw?.trim();
-  if (!trimmed) return null;
-  const n = Number(trimmed);
-  return Number.isFinite(n) ? n : null;
-}
-
-function parseLatLon(raw: string | null): GeoPoint | null {
-  if (!raw) return null;
-  const parts = raw.split(',');
-  if (parts.length !== 2) return null;
-  const lat = finiteNum(parts[0] ?? null), lon = finiteNum(parts[1] ?? null);
-  return lat !== null && lon !== null && Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : null;
-}
-
-export function parseSnowglobeSearch(search: string): SnowglobeUrlConfig | null {
-  if (!search) return null;
-  const p = new URLSearchParams(search);
-  if (p.get('3d') !== '1') return null;
-  const az = finiteNum(p.get('3da')), el = finiteNum(p.get('3de')), gr = finiteNum(p.get('3dg'));
-  const validGr = gr !== null && gr >= 3 && gr <= 18 ? gr : null;
-  const glideTo = parseLatLon(p.get('3dt'));
-  const hasGlide = validGr !== null || p.get('3dtol') === '1' || glideTo !== null;
-  return {
-    ...(az !== null ? { azimuthDeg: ((az % 360) + 360) % 360 } : {}),
-    ...(el !== null ? { elevDeg: Math.max(3, Math.min(68, el)) } : {}),
-    ...(hasGlide ? { glide: true } : {}),
-    ...(validGr !== null ? { glideRatio: validGr } : {}),
-    ...(p.get('3dtol') === '1' ? { glideFromTol: true } : {}),
-    ...(glideTo ? { glideTo } : {}),
-    ...(p.get('3dr') === '1' ? { ridge: true } : {}),
-    ...(p.get('3das') === '1' ? { airspace: true } : {})
-  };
+/** Whether `search` opens the 3D view (`3d=1`). */
+const opens3d = (search: string): boolean => new URLSearchParams(search).get('3d') === '1';
+/** Old links also carry camera and glide keys that start with `3d`. */
+const is3dKey = (key: string): boolean => key.startsWith('3d');
+function strip3d(params: URLSearchParams): void {
+  for (const key of [...params.keys()].filter(is3dKey)) params.delete(key);
 }
 
 /** Strips `3d*` parameters so `HistoryController`'s URL equality check matches `previewUrl`. */
 export function withoutSnowglobeSearch(search: string): string {
-  if (!search || !/[?&]3d(?:[aegtr]|tol|as)?=/.test(search)) return search;
+  if (!search || !/[?&]3d/.test(search)) return search;
   const p = new URLSearchParams(search);
-  for (const k of PARAM_KEYS) p.delete(k);
+  strip3d(p);
   const next = p.toString();
   return next ? `?${next}` : '';
 }
 
-const initialUrlCfg = typeof window !== 'undefined' && !offlineFixture ? parseSnowglobeSearch(window.location.search) : null;
+const initialOpen = typeof window !== 'undefined' && !offlineFixture && opens3d(window.location.search);
 
-export const snowglobeOpen = signal(initialUrlCfg !== null);
+export const snowglobeOpen = signal(initialOpen);
 export const snowglobeGlide = signal<SnowglobeGlideState | null>(null);
 export const snowglobeRoute = signal<SnowglobeRouteState | null>(null);
-export const snowglobeUrlConfig = signal<SnowglobeUrlConfig | null>(initialUrlCfg);
 export const snowglobeZoom = signal<((factor: number) => void) | null>(null);
+let menuCloser: (() => boolean) | null = null;
+/** The 3D view's open popover, which Back closes before the view. */
+export const setSnowglobeMenuCloser = (close: (() => boolean) | null): void => { menuCloser = close; };
+/** Closes the 3D view's open popover; true when one was open. */
+export const closeSnowglobeMenu = (): boolean => menuCloser?.() ?? false;
 
-let liveUrlCfg: SnowglobeUrlConfig | null = initialUrlCfg;
-let urlSyncReady = initialUrlCfg !== null;
 let latestGlideSnapshot: SnowglobeGlideState | null = null;
 let latestRouteSnapshot: SnowglobeRouteState | null = null;
 let openerElement: HTMLElement | null = null;
-let beforeCloseHook: (() => void) | null = null;
-let teardownCacheHook: (() => void) | null = null;
 let urlFlushHook: ((flush: () => void) => void) | null = null;
+let urlSyncReady = initialOpen;
 
 function rememberOpener(): void {
   if (typeof document === 'undefined') return;
@@ -126,8 +79,6 @@ function rememberOpener(): void {
     : null;
 }
 
-export function setOnBeforeSnowglobeClose(hook: (() => void) | null): void { beforeCloseHook = hook; }
-export function setSnowglobeCacheTeardown(hook: (() => void) | null): void { teardownCacheHook = hook; }
 /** Registers the host history-layer flush callback so `&3d=1` lands after `HistoryController.holdLayer()` without microtask racing. */
 export function setSnowglobeUrlFlushHook(hook: ((flush: () => void) => void) | null): void { urlFlushHook = hook; }
 
@@ -141,8 +92,6 @@ export function openSnowglobe(): void {
   if (offlineFixture) return;
   rememberOpener();
   snowglobeGlide.value = null;
-  snowglobeUrlConfig.value = null;
-  liveUrlCfg = null;
   snowglobeOpen.value = true;
 }
 
@@ -150,8 +99,6 @@ export function openRouteSnowglobe(route: SnowglobeRouteState): void {
   if (offlineFixture) return;
   rememberOpener();
   snowglobeGlide.value = null;
-  snowglobeUrlConfig.value = null;
-  liveUrlCfg = null;
   latestRouteSnapshot = route;
   snowglobeRoute.value = route;
   snowglobeOpen.value = true;
@@ -159,14 +106,9 @@ export function openRouteSnowglobe(route: SnowglobeRouteState): void {
 
 export function closeSnowglobe(fromPopState = false): void {
   if (!snowglobeOpen.peek()) return;
-  beforeCloseHook?.();
-  beforeCloseHook = null;
   snowglobeRoute.peek()?.scrub?.(null);
   snowglobeRoute.value = null;
-  snowglobeUrlConfig.value = null;
-  liveUrlCfg = null;
   snowglobeOpen.value = false;
-  teardownCacheHook?.();
   if (!fromPopState) syncSnowglobeBrowserUrl();
   const target = openerElement;
   openerElement = null;
@@ -180,45 +122,23 @@ export function closeSnowglobe(fromPopState = false): void {
 }
 
 export function resetSnowglobeState(): void {
-  liveUrlCfg = null; urlSyncReady = false;
+  urlSyncReady = false;
   latestGlideSnapshot = null; latestRouteSnapshot = null;
-  openerElement = null; beforeCloseHook = null; urlFlushHook = null;
-  teardownCacheHook?.();
+  openerElement = null; urlFlushHook = null; menuCloser = null;
   snowglobeZoom.value = null; snowglobeRoute.value = null;
-  snowglobeGlide.value = null; snowglobeUrlConfig.value = null;
+  snowglobeGlide.value = null;
   snowglobeOpen.value = false;
 }
 
-export function setSnowglobeLiveUrlConfig(cfg: SnowglobeUrlConfig | null): void {
-  liveUrlCfg = cfg;
-  if (urlSyncReady) syncSnowglobeBrowserUrl();
-}
-
 export function withSnowglobeUrl(urlOrPath: string): string {
-  if (!snowglobeOpen.peek() && !/[?&]3d(?:[aegtr]|tol|as)?=/.test(urlOrPath)) return urlOrPath;
+  if (!snowglobeOpen.peek() && !/[?&]3d/.test(urlOrPath)) return urlOrPath;
   const hasOrigin = /^https?:\/\//i.test(urlOrPath);
   const rawOrigin = typeof window !== 'undefined' ? window.location?.origin : undefined;
   const base = rawOrigin && /^https?:\/\//i.test(rawOrigin) ? rawOrigin : 'https://windmark.app';
   let u: URL;
   try { u = new URL(urlOrPath, base); } catch { return urlOrPath; }
-  for (const k of PARAM_KEYS) u.searchParams.delete(k);
-  if (snowglobeOpen.peek()) {
-    u.searchParams.set('3d', '1');
-    const c = liveUrlCfg;
-    if (c) {
-      if (c.azimuthDeg !== undefined && Number.isFinite(c.azimuthDeg)) u.searchParams.set('3da', String(((Math.round(c.azimuthDeg) % 360) + 360) % 360));
-      if (c.elevDeg !== undefined && Number.isFinite(c.elevDeg)) u.searchParams.set('3de', String(Math.round(Math.max(3, Math.min(68, c.elevDeg)))));
-      if (c.glide) {
-        u.searchParams.set('3dg', String(c.glideRatio !== undefined && Number.isFinite(c.glideRatio) ? c.glideRatio : GLIDE_DEFAULT_SETTINGS.ratio));
-        if (c.glideFromTol) u.searchParams.set('3dtol', '1');
-        if (c.glideTo && Number.isFinite(c.glideTo.lat) && Number.isFinite(c.glideTo.lon)) {
-          u.searchParams.set('3dt', `${c.glideTo.lat.toFixed(4)},${c.glideTo.lon.toFixed(4)}`);
-        }
-      }
-      if (c.ridge) u.searchParams.set('3dr', '1');
-      if (c.airspace) u.searchParams.set('3das', '1');
-    }
-  }
+  strip3d(u.searchParams);
+  if (snowglobeOpen.peek()) u.searchParams.set('3d', '1');
   return hasOrigin ? u.href : `${u.pathname}${u.search}${u.hash}`;
 }
 
@@ -238,10 +158,8 @@ export function flushSnowglobeBrowserUrl(): void {
 }
 
 export function syncSnowglobeFromSearch(search: string): void {
-  const parsed = offlineFixture ? null : parseSnowglobeSearch(search);
-  if (parsed) {
-    liveUrlCfg = parsed; urlSyncReady = true;
-    snowglobeUrlConfig.value = parsed;
+  if (!offlineFixture && opens3d(search)) {
+    urlSyncReady = true;
     if (latestRouteSnapshot && !snowglobeRoute.peek()) snowglobeRoute.value = latestRouteSnapshot;
     snowglobeOpen.value = true;
   } else if (snowglobeOpen.peek()) {
@@ -252,7 +170,7 @@ export function syncSnowglobeFromSearch(search: string): void {
 let wasSnowglobeOpen = snowglobeOpen.peek();
 effect(() => {
   if (!snowglobeOpen.value) {
-    wasSnowglobeOpen = false; urlSyncReady = false; liveUrlCfg = null;
+    wasSnowglobeOpen = false; urlSyncReady = false;
     syncSnowglobeBrowserUrl();
     return;
   }
@@ -275,27 +193,18 @@ function handleGlide3D(payload?: Glide3DPayload | null): void {
   if (offlineFixture) return;
   if (!payload) {
     rememberOpener();
-    snowglobeUrlConfig.value = null; liveUrlCfg = null;
     if (latestGlideSnapshot) snowglobeGlide.value = latestGlideSnapshot;
     snowglobeOpen.value = true;
     return;
   }
-  const [at, ground, cfg, mode, to, hit, pick, moveLaunch, setRatio, frameId = null, pending = false] = payload;
+  const [at, ground, hit, pick, moveLaunch, area, series] = payload;
   const flight = hit?.flight ?? null;
   const validGround = ground !== null && Number.isFinite(ground) ? ground : null;
   const snap: SnowglobeGlideState = {
     from: { lat: at.lat, lon: at.lon, ...(at.name ? { name: at.name } : {}) },
     groundM: validGround,
-    startM: validGround !== null ? validGround + cfg.extraM : null,
-    ratio: cfg.ratio,
-    settings: cfg,
-    mode,
-    to: to ?? null,
-    arrivalM: flight ? flight.arrival : null,
-    distanceM: flight ? flight.distance : null,
-    missing: flight ? null : (hit?.missing ?? null),
-    path: flight ? flight.path.map(p => ({ lon: p.xy[0]!, lat: p.xy[1]!, altitude: p.altitude, ground: p.ground, distance: p.distance })) : [],
-    frameId, pending, pick, moveLaunch, setRatio
+    path: flight ? flight.path.map(p => ({ lon: p.xy[0]!, lat: p.xy[1]!, altitude: p.altitude, ground: p.ground })) : [],
+    pick, moveLaunch, reach: area, series
   };
   latestGlideSnapshot = snap;
   if (snowglobeOpen.peek()) snowglobeGlide.value = snap;

@@ -16,7 +16,7 @@ it('captures prior-writer bytes', async () => {
   mkdirSync(destination, { recursive: true });
   for (const model of ['gfs', 'icon', 'hrdps']) {
     const product = getProduct(model)!;
-    const f = attachNativeProfiles(createV5Fixture({ product, framePrefix: 'f', legacyLiftDelivery: false,
+    const f = attachNativeProfiles(createV5Fixture({ product, framePrefix: 'f',
       nativeValue: layer => ({ 'star-rating': 3.5, 'star-rating-reason': 12, 'thermal-velocity': 2, 'thermal-top-msl': 1600,
         'surface-lcl-msl': 1300, 'sfc-temp-c': 20, 'sfc-dewpoint-c': 10, 'wind-10m-u': 3, 'wind-10m-v': 4,
         'wind-gust-10m': 8, 'bl-mean-wind-u': 2, 'bl-mean-wind-v': 1, 'cape-jkg': 100, 'precip-rate': 0 } as Record<string, number>)[layer] ?? 0 }));

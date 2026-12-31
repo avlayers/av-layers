@@ -30,6 +30,17 @@ const SURFACES = [
   { kind: 'native', grid: GRID },
   { kind: 'fine', grid: GRID }
 ];
+/** A layer whose value at each cell is `valueAt(lat, lon)`, stored in tenths. */
+export function varying(valueAt: (lat: number, lon: number) => number): FieldMosaic {
+  const { width, height, lat0, lon0, dx, dy } = GRID;
+  return {
+    ...evenly(0),
+    scale: 10,
+    values: Uint16Array.from({ length: width * height }, (_, i) =>
+      Math.round(valueAt(lat0 + dy * Math.floor(i / width), lon0 + dx * (i % width)) * 10)
+    )
+  };
+}
 /** A layer with the same value everywhere, and its extra bits. */
 export function evenly(value: number, spare = 0): FieldMosaic {
   const { width, height } = GRID;
@@ -52,8 +63,8 @@ type Height = number | 'surface' | 'lift';
 interface Air {
   /** The wind by height and its reference: null below the ground, undefined without a value. */
   readonly wind?: (height: Height, datum: string) => Wind | null | undefined;
-  /** Layers with tiles. An error is the response of the server. */
-  readonly layers?: Readonly<Record<string, FieldMosaic | Error>>;
+  /** Layers of the run and their tiles: an error is the response of the server, null a run that has no tiles of the layer. */
+  readonly layers?: Readonly<Record<string, FieldMosaic | Error | null>>;
   readonly lift?: LiftMosaic | null;
   /** Descriptors of layers. */
   readonly descriptors?: object;

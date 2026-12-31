@@ -62,7 +62,7 @@ no-go.
 
 | Region | Model | Hourly maps |
 |---|---|---|
-| 55°S–65°N | GFS 28 km | 72 h; points to 7 days |
+| 55°S–65°N | GFS 28 km | 72 h; 3-hourly maps to 165 h, points to 7 days |
 | Alps | ICON-CH1 1 km, ICON-CH2 2 km | 33 h, 72 h; ICON-CH2 points to 5 days |
 | Europe | ICON-EU 7 km | 72 h |
 | Contiguous United States | RRFS 3 km | 84 h |

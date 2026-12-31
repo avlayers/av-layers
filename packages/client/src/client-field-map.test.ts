@@ -23,7 +23,7 @@ function mapData(withFields = true) {
   });
   const wind = windLayout(native.width, native.height, 16, 1), fineCount = windLayout(fine.width, fine.height, 64).count;
   const levels = fieldStrides(native).map(stride => ({ stride }));
-  const descriptor = { version: 5, frame, levels: 1, tileSize: 16, fineTileSize: 64,
+  const descriptor = { version: 6, frame, levels: 1, tileSize: 16, fineTileSize: 64,
     wind: shards(wind.count, wind.chunkBytes), fine: shards(fineCount, 64 * 64 * WIND_FINE_CELL_BYTES),
     lift: liftOverviewStrides(fine).map(stride => ({ stride, shards: shards(liftOverviewLayout(fine, stride).total, 6144) })),
     ...(withFields ? { fields: [{ layer: 'precip-rate', scale: 100, offset: 0, levels, shards: shards(fieldLevelOffsets(native, levels).at(-1)!, FIELD_CHUNK_BYTES) }] } : {}) };
@@ -90,6 +90,16 @@ it('reads a scalar field at native cells and at a coarser level, with its own en
   if (cells === 'unavailable') throw new Error('unavailable');
   expect(cells.stride).toBe(1);
   fineView.release(); coarse.release(); cells.release();
+});
+
+it('keeps the hysteresis of a layer whose load a later load of another layer overtakes', async () => {
+  const fixture = mapData(), source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  const rain = source.load(view(fixture, 'precip-rate', [0, 0, 128, 64], 1e6));
+  const other = source.load(view(fixture, 'thermal-velocity', [0, 0, 128, 64], 1e6));
+  const [mosaic] = await Promise.all([rain, other]);
+  if (mosaic === 'unavailable') throw new Error('unavailable');
+  expect((source as unknown as { previousStride: Map<string, number> }).previousStride.get(`${fixture.pinned.manifest.buildId}|precip-rate`)).toBe(mosaic.stride);
+  mosaic.release();
 });
 
 it('gives unavailable for a layer the build does not publish as a field, and says so once on the first frame', async () => {

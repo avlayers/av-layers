@@ -4,19 +4,19 @@ import type { PointFrame } from '@av/client';
 import { fixture, forecastOf, merged, point } from '~tests/windgram-harness.ts';
 import { UNKNOWN_AIRSPACE, type ChartAirspace } from './airspace-limit.ts';
 import { mountChart, type Cursor, type MountedChart } from './charts.tsx';
-import { scaleOf } from '@av/charts';
+import { heightText, scaleOf } from '@av/charts';
 import { launchRelief } from './launch-relief.ts';
 import { createPointView } from './view.ts';
 
 const W = 390, H = 390, HOURS = [14, 15, 16, 17, 18, 38, 40, 42], TIME_ZONE = 'America/New_York';
 const { build, sample, profile } = fixture(HOURS), frames = merged({ sample, profile });
 const viewOf = createPointView(build, point, TIME_ZONE, Date.parse(frames[0]!.validTime));
-const seen = (over: { frames?: readonly PointFrame[]; airspace?: readonly ChartAirspace[]; above?: boolean } = {}) => {
+const seen = (over: { frames?: readonly PointFrame[]; airspace?: readonly ChartAirspace[]; above?: boolean; altitude?: number } = {}) => {
   const loaded = over.frames ?? frames;
   return viewOf({
     loaded: new Map(loaded.map(frame => [frame.id, frame])), isSettled: () => true, loading: false,
     hours: forecastOf(build, point, loaded, { timeZone: TIME_ZONE }).hours, units: 'metric',
-    launch: { name: 'Ridge', altitude: 1600, wind: 0b10 }, airspace: over.airspace ?? [], relief: null, above: over.above ?? false,
+    launch: { name: 'Ridge', altitude: over.altitude ?? 1600, wind: 0b10 }, airspace: over.airspace ?? [], relief: null, above: over.above ?? false,
     bestDay: null, changes: new Map(), shown: ['2026-10-30', '2026-10-31'],
   });
 };
@@ -237,4 +237,32 @@ it.each(['windgram', 'sounding'] as const)('steps the %s up and down by 100 m to
   expect(lo < view.spot.alt && view.spot.alt < top && top < hi).toBe(true);
   // Through the top of lift and the cloud without a stop, to the top of the scale and down to its bottom.
   expect(new Set([...walk('ArrowUp', hi), ...walk('ArrowDown', lo)])).toEqual(new Set([100, -100]));
+});
+
+it('reads the Sounding at the top of lift with End and at launch with Home, without a pointer', () => {
+  chart.dispose();
+  chart = mountChart('sounding', host, () => status, cursor, actions);
+  draw();
+  const press = (key: string) => host.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  const top = view.factsAt(noon)!.top!;
+  press('End');
+  expect(cursor.z).toBe(top);
+  expect(host.querySelector('.values b')!.textContent).toBe(`${heightText(view, top)} m MSL`);
+  expect(status.textContent).toMatch(/°.*°/);
+  expect(actions.pick).not.toHaveBeenCalled();
+  press('Home');
+  expect(cursor.z).toBeNull();
+  // Without lift, End stays at launch.
+  draw({ view: { ...view, factsAt: () => null } });
+  press('End');
+  expect(cursor.z).toBeNull();
+});
+
+it('prints no temperature at a launch more than 1,000 m below the model\'s ground', () => {
+  const ground = view.hourAt(noon)!.ground, warmth = (altitude: number) => {
+    draw({ view: seen({ altitude }) });
+    return host.querySelector('.values')!.textContent!.includes('Temperature');
+  };
+  expect(warmth(ground - 400)).toBe(true);
+  expect(warmth(ground - 1100)).toBe(false);
 });

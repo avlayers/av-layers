@@ -1,9 +1,8 @@
-import { ForecastCapacityError, seamInsertBefore, type MosaicBox, type PinnedBuild, type PreparationBudget, type SeriesWarmTarget } from '@av/client';
+import { drawableFrames, ForecastCapacityError, seamInsertBefore, type MosaicBox, type PinnedBuild, type PreparationBudget, type SeriesWarmTarget } from '@av/client';
 import { WindCapacityError, isTransientNumericError } from '@av/client/wind';
 import { prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_UNAVAILABLE, type LayerId } from '@av/contracts/layers';
 import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
-import { renderedFrames } from '@av/contracts/publication';
 import type { Map } from 'maplibre-gl';
 import type { ChannelView } from '../../channels/channel';
 import type { LiftSurface } from '../../channels/lift-surface';
@@ -102,7 +101,7 @@ interface Family { kind: NumericMapKind; group: string; layer: LayerId }
 /** The nearest of `size` cells to grid coordinate `value`. */
 const clampCell = (value: number, size: number): number => Math.min(size - 1, Math.max(0, Math.round(value)));
 const normalize = (lon: number) => lon - 360 * Math.floor((lon + 180) / 360);
-const mapFrames = (build: PinnedBuild) => renderedFrames(build.manifest).map(frame => frame.id);
+const mapFrames = (build: PinnedBuild) => drawableFrames(build).map(frame => frame.id);
 
 /** Rounds `value` down (`up` false) or up to a multiple of the largest power of two at or under `span / 16`. */
 function snap(value: number, span: number, up: boolean): number {
@@ -261,7 +260,6 @@ export class LiftMapOverlay implements LiftSurface {
   private choices: OpacityChoices | null = null;
   private visible = true;
   private ascentOnly = false;
-  private readonly geometries = new WeakMap<Grid, GridGeometry>();
   private readonly sample: TexelSample = { value: 0, noLiftWeight: 0, status: 0, share: 0, hazardNearby: false };
   private readonly cloudSample: CloudSample = { tier: 0, hills: false, base: 0 };
   private disposed = false;
@@ -533,7 +531,7 @@ export class LiftMapOverlay implements LiftSurface {
   /** The mosaic on screen, its layer, hour, whether it is a coarse preview, its grid and grid geometry, or null. */
   scene(): { mosaic: MosaicBox; layer: LayerId; build: PinnedBuild; frame: string; coarse: boolean; grid: Grid; geometry: GridGeometry } | null {
     const drawn = this.drawn, layer = drawn?.selection.layer, grid = layer && this.kindFor(layer)?.grid(drawn.selection.build);
-    return drawn && layer && grid ? { mosaic: drawn.mosaic, layer, build: drawn.selection.build, frame: drawn.selection.frame, coarse: drawn.coarse, grid, geometry: this.geometryOf(grid) } : null;
+    return drawn && layer && grid ? { mosaic: drawn.mosaic, layer, build: drawn.selection.build, frame: drawn.selection.frame, coarse: drawn.coarse, grid, geometry: prepareGridGeometry(grid) } : null;
   }
 
   /**
@@ -547,7 +545,7 @@ export class LiftMapOverlay implements LiftSurface {
     if (!drawn || !this.visible || this.disposed) return null;
     const { build, layer, frame } = drawn.selection, kind = this.kindFor(layer), grid = kind?.grid(build);
     if (!kind || !grid) return null;
-    const geometry = this.geometryOf(grid), base = { build, layer, frame, coarse: drawn.coarse }, outside = { ...base, value: null, status: 'outside' as const };
+    const geometry = prepareGridGeometry(grid), base = { build, layer, frame, coarse: drawn.coarse }, outside = { ...base, value: null, status: 'outside' as const };
     const point = geometry.geographicToGrid(lat, normalize(lon)), { mosaic } = drawn, { stride } = mosaic;
     // Area averages cannot supply a point ceiling, even when this level fills the settled view.
     if (isLiftLayer(layer) && stride > 1) return null;
@@ -581,12 +579,6 @@ export class LiftMapOverlay implements LiftSurface {
     const floor = aggregate === 'min' ? pooledMin(picture, x, y) : null;
     if (floor !== null) return { ...base, status: 'valid', value: floor / picture.scale, floor: true };
     return { ...base, coarse: base.coarse || aggregate === 'cover' || aggregate === 'mean', status: 'valid', value: sample.value / picture.scale, ...sample.share > 0 || sample.hazardNearby ? { hazardNearby: true as const } : {} };
-  }
-
-  private geometryOf(grid: Grid): GridGeometry {
-    let geometry = this.geometries.get(grid);
-    if (!geometry) { geometry = prepareGridGeometry(grid); this.geometries.set(grid, geometry); }
-    return geometry;
   }
 
   private kindFor(layer: LayerId): NumericMapKind | null {

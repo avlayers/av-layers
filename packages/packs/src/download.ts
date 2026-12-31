@@ -5,7 +5,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import { parseFrameLayout, validFrameSpan, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
 import { windSeriesLayoutSchema, type WindSeriesLayout } from '@av/contracts/wind-series';
 import { seriesMatchesFrames, seriesRequest, seriesWindows, type SeriesRun } from '@av/client/series';
-import { createStallTimeout, selectHostFrame } from '@av/client';
+import { createStallTimeout, hourlyFrameCount, selectHostFrame } from '@av/client';
 import { latestPointer, rollbackDecisions, type Rollback } from '@av/client/rollback';
 import { batchFrameSpans, PACK_SPANS, packModels, packSpan, packSpans, packTiles, spanBytes, type CatalogEntry, type PackSpan } from '@av/client/pack-plan';
 import { retryDelayMs, waitForRetry } from '@av/client/retry';
@@ -75,8 +75,6 @@ export interface BuildPlan {
   readonly pointFrames: number;
   readonly spans: readonly PackSpan[];
   readonly latest: Response;
-  /** Raw chunk bytes of the whole run. */
-  readonly rawBytes: number;
 }
 
 type ApiDeps = Pick<PackDownloadDeps, 'api' | 'fetch' | 'now' | 'busyMs'>;
@@ -134,6 +132,9 @@ export async function loadRun(deps: EstimateDeps, entry: CatalogEntry, signal: A
   return { ...run, layout: response.ok ? await readLayout(response) : null };
 }
 
+/** A pack holds the hourly map (`hourlyFrameCount`), not the less certain outlook a longer map goes on to. */
+const packFrames = (manifest: Parameters<typeof hourlyFrameCount>[0]) => manifest.frames.slice(0, hourlyFrameCount(manifest));
+
 function plannedFrames(allFrames: ReturnType<typeof renderedFrames>, at: number) {
   const upcoming = allFrames.filter(frame => Date.parse(frame.validTime) >= at - PAST_FRAME_MS);
   if (!upcoming.length) return [];
@@ -189,7 +190,7 @@ function areaTiles(manifest: Run['manifest'], layout: FrameLayout | null, pack: 
 export function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>, now: number, planRoute: RoutePackPlanner): BuildPlan | null {
   const { manifest, root, layout } = run;
   const tiles = areaTiles(manifest, layout, pack);
-  const rendered = renderedFrames(manifest), shown = plannedFrames(rendered, now);
+  const rendered = renderedFrames(manifest), shown = plannedFrames(packFrames(manifest), now);
   if (!tiles.length || !shown.length) return null;
   const frames = shown.map(frame => frame.id);
   const route = planRoute(root, manifest, pack, now);
@@ -197,8 +198,7 @@ export function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>
     build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(shown.at(-1)!.validTime), held: false, ...(route.routeDays ? { routeDays: route.routeDays } : {}) },
     manifest, root, frames, rendered, pointFrames: manifest.frames.length, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
     documents: [frameLayoutPath(root), ...frames.map(frame => framePath(root, frame))],
-    extras: route.reads,
-    rawBytes: tiles.reduce((sum, tile) => sum + tile.bytes, 0) * frames.length
+    extras: route.reads
   };
 }
 
@@ -619,7 +619,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     if (!resolved) return false;
     const root = `${deps.api}${runPath({ model, buildId })}`;
     const cachedUrls = new Set((await cache.keys()).map(({ url }) => url));
-    const frames = plannedFrames(renderedFrames(resolved), now()).map(frame => frame.id);
+    const frames = plannedFrames(packFrames(resolved), now()).map(frame => frame.id);
     for (const frame of frames) if (!cachedUrls.has(framePath(root, frame))) return false;
     if (resolved.mapData) {
       const layoutRes = await cache.match(frameLayoutPath(root));

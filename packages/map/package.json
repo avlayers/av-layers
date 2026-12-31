@@ -9,15 +9,13 @@
   ],
   "exports": {
     ".": "./src/index.ts",
-    "./maplibre": "./src/maplibre.ts",
-    "./relief": "./src/relief/index.ts"
+    "./maplibre": "./src/maplibre.ts"
   },
   "dependencies": {
     "@av/air": "workspace:*",
     "@av/pilot": "workspace:*",
     "@av/sky": "workspace:*",
     "@av/tokens": "workspace:*",
-    "earcut": "3.2.4",
     "maplibre-gl": "6.16.0"
   }
 }

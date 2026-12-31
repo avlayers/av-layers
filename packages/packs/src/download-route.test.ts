@@ -17,9 +17,10 @@ import { VECTOR_TILEJSON_URL } from './sources';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './download';
 import { createEstimator } from './estimate';
 import { routePackBounds } from './ids';
+import { heldFrames, servedRuns } from './inventory';
 import { hasValidRoutePack, ROUTE_STORED_RATIO, routePackUrls } from './route';
 import { createPacks } from './session';
-import { buildCache, heldBuilds, openPackStore, PackQuotaError, packWhole, type PackStore } from './store';
+import { buildCache, heldBuilds, openPackStore, PackQuotaError, packWhole, storedTiles, type PackStore } from './store';
 
 
 const network = createPackNetwork(VECTOR_TILEJSON_URL);
@@ -156,67 +157,7 @@ it('keeps a moved pack moved, on its old box, while the run it holds is of a mod
   expect(back.covered).toBeUndefined();
 });
 
-it('falls back to legacy route-pack URLs when an older API rejects version=2, serves them offline in a new held instance, and skips replacement downloads on resync (#1622)', async () => {
-  const net = network({ buildId: A, routePacks: true });
-  const legacyApi: typeof fetch = async (input, init) => {
-    const url = String(input);
-    if (url.includes('version=2')) return Response.json({ title: 'invalid-query', detail: 'Unknown query parameter: version' }, { status: 400 });
-    return net.fetchImpl(input, init);
-  };
-  const env = deps(legacyApi), pack = await createPack(db, { id: 'legacy', name: 'Legacy', bounds: BOUNDS }, NOW);
-  expect((await syncPack(env, pack.id, live)).whole).toBe(true);
-
-  const root = `${API}/v1/models/gfs/runs/${A}`;
-  const planned = routePackUrls(root, manifestOf(A), { bounds: BOUNDS }, NOW).reads;
-  expect(planned.length).toBeGreaterThan(0);
-
-  const cacheMap = env.caches.stores.get(buildCache(A))!;
-  const keys = [...cacheMap.keys()].filter(key => key.includes('/route-pack'));
-  expect(keys.length).toBe(planned.length);
-  expect(keys.every(key => !key.includes('version=2') && !key.includes('%2C') && /block=\d+,\d+&day=\d+$/.test(key))).toBe(true);
-
-  // Exercise every real planned v2 URL through a brand-new offline held responder instance.
-  const offlineHeld = createHeldResponder({ store: async () => db, caches: env.caches, fetch: async () => { throw new TypeError('Failed to fetch'); }, now: () => NOW });
-  for (const read of planned) {
-    const response = await offlineHeld.respond(new Request(read.url), new URL(read.url));
-    expect(response.status, read.url).toBe(200);
-    expect(response.headers.get('x-av-device'), read.url).toBe('1');
-    expect(new Uint8Array(await response.arrayBuffer())).toEqual(routePackBytes(A, read.block, String(read.day), 1));
-  }
-
-  // Repeat sync with valid literal legacy hits requires zero replacement route-pack downloads (even against a v2-capable API).
-  const resyncNet = network({ buildId: A, routePacks: true });
-  expect((await syncPack({ ...env, fetch: resyncNet.fetchImpl }, pack.id, live)).whole).toBe(true);
-  expect(resyncNet.seen.filter(url => url.includes('route-pack'))).toEqual([]);
-
-  // Escaped legacy keys (%2C) stored in cache also satisfy offline reads, repeat sync, and incremental estimation with zero replacement downloads.
-  for (const key of keys) {
-    const entry = cacheMap.get(key)!;
-    cacheMap.delete(key);
-    cacheMap.set(key.replace(',', '%2C'), entry);
-  }
-  const escapedHeld = createHeldResponder({ store: async () => db, caches: env.caches, fetch: async () => { throw new TypeError('Failed to fetch'); }, now: () => NOW });
-  for (const read of planned) {
-    const response = await escapedHeld.respond(new Request(read.url), new URL(read.url));
-    expect(response.status, read.url).toBe(200);
-    expect(response.headers.get('x-av-device'), read.url).toBe('1');
-    expect(new Uint8Array(await response.arrayBuffer())).toEqual(routePackBytes(A, read.block, String(read.day), 1));
-  }
-  const escapedResyncNet = network({ buildId: A, routePacks: true });
-  expect((await syncPack({ ...env, fetch: escapedResyncNet.fetchImpl }, pack.id, live)).whole).toBe(true);
-  expect(escapedResyncNet.seen.filter(url => url.includes('route-pack'))).toEqual([]);
-
-  // Even when holds() returns false and downloadBuild enters routePackWork, cached escaped legacy hits skip re-downloading.
-  cacheMap.delete(`${root}/data-layout`);
-  const repairNet = network({ buildId: A, routePacks: true });
-  expect((await syncPack({ ...env, fetch: repairNet.fetchImpl }, pack.id, live)).whole).toBe(true);
-  expect(repairNet.seen.filter(url => url.includes('route-pack'))).toEqual([]);
-
-  const estimate = createEstimator({ api: API, fetch: network({ buildId: A, routePacks: true }).fetchImpl, caches: env.caches, store: db, now: () => NOW });
-  expect((await estimate({ bounds: BOUNDS, detail: [] }, live)).route).toBe(0);
-});
-
-it('oversized v2 batch 400 falls back to single v2 packs without v1 downgrade', async () => {
+it('oversized v2 batch 400 falls back to single v2 packs', async () => {
   // Wide bounds span multiple route-pack blocks per day so downloadBuild attempts /route-packs batching.
   const wideBounds: GeographicBounds = [2, 41, 11, 50];
   const net = network({ buildId: A, routePacks: true, area: { bounds: wideBounds, detail: [] } });
@@ -237,7 +178,6 @@ it('oversized v2 batch 400 falls back to single v2 packs without v1 downgrade', 
   // Once 400 invalid-parameter sets together = false, subsequent groups stop attempting /route-packs (at most EXTRA_LANES in flight).
   expect(batchRequests.length).toBeLessThanOrEqual(3);
   expect(singleRequests.length).toBeGreaterThan(1);
-  // Neither batch nor fallback single requests downgrade version=2 to legacy v1.
   expect(batchRequests.every(url => url.includes('version=2'))).toBe(true);
   expect(singleRequests.every(url => url.includes('version=2'))).toBe(true);
   const keys = [...(env.caches.stores.get(buildCache(A))?.keys() ?? [])].filter(key => key.includes('/route-pack'));
@@ -704,6 +644,10 @@ it('downloads route and area packs crossing the antimeridian with route-pack blo
     for (const { block, day } of expectedReads) {
       expect(routeCache.has(`${root}/route-pack?block=${block[0]},${block[1]}&day=${day}&version=2`)).toBe(true);
     }
+    // A point added to a held area costs the fallback per held frame: the session has no profile levels at hand.
+    const held = await Promise.all(servedRuns(routePack, packs.state().packs, NOW).map(run => heldFrames(routeCaches, API, run)));
+    expect(held.flat().length).toBeGreaterThan(0);
+    expect(await packs.pointSize(routePack, { lat: route[0]!.lat + 0.01, lon: route[0]!.lon })).toBe(held.flat().length * 9_200);
   } finally {
     packs.dispose();
   }
@@ -798,6 +742,16 @@ it('estimates incremental weather deltas (tiles, route extras, points, headroom)
   const synced = await syncPack(deps(network({ buildId: A, routePacks: true }).fetchImpl, caches), pack.id, live);
   expect(fresh.builds).toHaveLength(1);
   expect(synced.builds[0]).toMatchObject({ ...fresh.builds[0], held: true });
+  // Each chunk class at its measured ratio (offline-pack-sizing.md), and points at the fallback for a run without profile levels.
+  const ratio: Record<string, number> = { fine: 0.3, wind: 0.75, lift: 0.25, field: 0.2, overview: 0.55 };
+  const tiles = packTiles(layoutOf(manifestOf(A)), gridsOf(manifestOf(A)), BOUNDS), frames = new Set([...await storedTiles(db, A)].map(key => key.split('/')[0])).size;
+  expect(new Set(tiles.map(tile => tile.kind.split('-')[0])).size).toBeGreaterThan(2);
+  expect(fresh.tiles).toBeCloseTo(frames * tiles.reduce((sum, tile) => sum + tile.bytes * ratio[tile.kind.split('-')[0]!]!, 0), 3);
+  expect(fresh.points).toBe(manifestOf(A).frames.length * 9_200);
+  // A launch's native wind detail is the one class still missing once the area is held.
+  const wind = packTiles(layoutOf(manifestOf(A)), gridsOf(manifestOf(A)), BOUNDS, { detail: [BOUNDS] }).filter(tile => tile.kind === 'wind');
+  expect(wind.length).toBeGreaterThan(0);
+  expect((await estimate({ bounds: BOUNDS, detail: [BOUNDS] }, live)).tiles).toBeCloseTo(frames * wind.reduce((sum, tile) => sum + tile.bytes, 0) * 0.75, 3);
 
   // Without cached XC tiles, only the uncached XC estimate remains; once XC tiles are cached, delta drops to 0.
   const afterSync = await estimate({ bounds: BOUNDS, detail: [], points: [pointA] }, live);
@@ -817,6 +771,19 @@ it('estimates incremental weather deltas (tiles, route extras, points, headroom)
   expect(withNewPoint.xc).toBe(0);
   expect(withNewPoint.weather).toBe(fresh.points);
   expect(withNewPoint.headroom).toBe(fresh.points);
+});
+
+it('estimates a point forecast by the levels of its profile', async () => {
+  const C = '20261030T000000Z-5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a', manifest = manifestOf(C);
+  const native = manifest.surfaces.find(surface => surface.kind === 'native')!;
+  // One profile group over every frame, keyed as the run's own shards are.
+  const { format, blockSize, recordBytes } = fixtureProfileBuild({ profileLevels: 40 }).manifest.surfaces.find(surface => surface.kind === 'native')!.profiles!;
+  const { blockCount, storedCells } = native.samples, prefix = native.samples.shards[0]!.key.split('/surfaces/')[0];
+  const shard = { firstBlock: 0, blockCount, storedCells, bytes: storedCells * manifest.frames.length * recordBytes, key: `${prefix}/surfaces/${native.id}/profiles/g0-b0.bin`, sha256: sha };
+  native.profiles = { format, blockSize, levelCount: 40, recordBytes, coverageHash: native.coverage.hash, blockCount, storedCells, groups: [{ firstFrame: 0, frameCount: manifest.frames.length, shards: [shard] }] };
+  manifest.tool = { ...manifest.tool, profileDewpointReference: 'liquid-vapor-pressure' };
+  const estimate = createEstimator({ api: API, fetch: network({ buildId: C }).fetchImpl, caches: cacheStorage(), store: db, now: () => NOW });
+  expect((await estimate({ bounds: BOUNDS, detail: [], points: [{ lat: 45.5, lon: 6.5 }] }, live)).points).toBe(manifest.frames.length * (2_600 + 170 * 40));
 });
 
 /** GFS 72 h fixture covering blocks 90,45 and 91,45 with equal-length 24-frame day 1 (f003..f026) and day 2 (f027..f050). */
@@ -1073,33 +1040,6 @@ it('rejects wrong-day, reordered, truncated, wrong-block/run, wrong-version, cor
     await deletePack(deps(net.fetchImpl, caches), pack.id);
   }
 
-  // 3b. Version negotiation (400 invalid-query mentioning version): rejects wrong-day v1, admits valid v1 under legacy key.
-  {
-    const caches = cacheStorage();
-    const negBadNet = makeFetch(oneBounds, url => {
-      if (url.includes('&version=2')) return Response.json({ title: 'invalid-query', detail: 'Unknown query parameter version' }, { status: 400 });
-      if (url === `${root}/route-pack?block=90,45&day=1`) return new Response(encodePack(block0, day2, { version: 1 }));
-      return undefined;
-    });
-    const pack = await createPack(db, { id: 'neg-v1-bad', name: 'Negotiated bad v1', bounds: oneBounds }, NOW);
-    await expect(syncPack(deps(negBadNet.fetchImpl, caches), pack.id, live)).rejects.toThrow();
-    expect(caches.stores.get(buildCache(buildId))?.has(`${root}/route-pack?block=90,45&day=1`)).toBe(false);
-    await deletePack(deps(negBadNet.fetchImpl, caches), pack.id);
-
-    const cachesOk = cacheStorage();
-    const negOkNet = makeFetch(oneBounds, url => url.includes('&version=2')
-      ? Response.json({ title: 'invalid-query', detail: 'Unknown query parameter version' }, { status: 400 })
-      : undefined);
-    const okPack = await createPack(db, { id: 'neg-v1-ok', name: 'Negotiated valid v1', bounds: oneBounds }, NOW);
-    expect((await syncPack(deps(negOkNet.fetchImpl, cachesOk), okPack.id, live)).whole).toBe(true);
-    expect(cachesOk.stores.get(buildCache(buildId))?.has(`${root}/route-pack?block=90,45&day=1`)).toBe(true);
-    expect(cachesOk.stores.get(buildCache(buildId))?.has(day1Url0)).toBe(false);
-    const idleNeg = makeFetch(oneBounds);
-    expect((await syncPack(deps(idleNeg.fetchImpl, cachesOk), okPack.id, live)).whole).toBe(true);
-    expect(idleNeg.seen.filter(url => url.includes('route-pack'))).toEqual([]);
-    await deletePack(deps(idleNeg.fetchImpl, cachesOk), okPack.id);
-  }
-
   // 4. Mid-read abort (both single and batch): cancels the active stream promptly and never persists partial data.
   for (const [label, bounds, targetUrl] of [
     ['single mid-read abort', oneBounds, day1Url0],
@@ -1145,15 +1085,13 @@ it('rejects wrong-day, reordered, truncated, wrong-block/run, wrong-version, cor
   await deletePack(deps(makeFetch(oneBounds).fetchImpl, fullCaches), quotaPack.id);
 }, 30_000);
 
-it('repairs preseeded bad hits online without discarding good blocks, keeps bad blocks unavailable/retryable offline and after interrupted replacement, and preserves zero-network valid current/legacy hits (#1624)', async () => {
+it('repairs preseeded bad hits online without discarding good blocks, keeps bad blocks unavailable/retryable offline and after interrupted replacement, and preserves zero-network valid hits (#1624)', async () => {
   const fx = gfsIdentityFixture('20261030T000000Z-77777777-7777-4777-8777-777777777770');
   const { buildId, manifest, layout, root, oneBounds, twoBounds, encodePack, makeFetch } = fx;
   const day1 = layout.days[1]!, day2 = layout.days[2]!;
   const block0: [number, number] = [90, 45], block1: [number, number] = [91, 45];
   const day1Url0 = `${root}/route-pack?block=90,45&day=1&version=2`;
   const day1Url1 = `${root}/route-pack?block=91,45&day=1&version=2`;
-  const legacyLit0 = `${root}/route-pack?block=90,45&day=1`;
-  const legacyEsc1 = `${root}/route-pack?block=91%2C45&day=1`;
 
   const caches = cacheStorage();
   const initialNet = makeFetch(twoBounds);
@@ -1313,53 +1251,16 @@ it('repairs preseeded bad hits online without discarding good blocks, keeps bad 
   expect(fixV1UnderV2Net.seen.filter(url => url.includes('route-pack'))).toEqual([day1Url0]);
   expect(new Uint8Array(await buildStore.get(day1Url1)!.clone().arrayBuffer())).toEqual(goodBlock1Before);
 
-  // 5. Supported legacy format-1 storage (literal comma and %2C-escaped) uses zero network,
-  //    keeps fine-grid format-1 hazard completeness unknown, and repairs only a corrupted legacy entry.
-  buildStore.delete(day1Url0);
-  buildStore.delete(day1Url1);
-  buildStore.set(legacyLit0, new Response(encodePack(block0, day1, { version: 1, rainByFrame: { f003: 10 } })));
-  buildStore.set(legacyEsc1, new Response(encodePack(block1, day1, { version: 1, rainByFrame: { f003: 10 } })));
-  const legacyIdleNet = makeFetch(twoBounds);
-  expect((await syncPack(deps(legacyIdleNet.fetchImpl, caches), pack.id, live)).whole).toBe(true);
-  expect(legacyIdleNet.seen.filter(url => url.includes('route-pack'))).toEqual([]);
-
-  const coldLegacy = createHeldResponder({ store: async () => db, caches, fetch: offlineFetch, now: () => NOW });
-  const legacyApi = new ApiClient({
-    baseUrl: API,
-    now: () => NOW,
-    fetchImpl: async (input, init) => { const req = new Request(input, init); return coldLegacy.respond(req, new URL(req.url)); }
-  });
-  const legacyPack0 = await legacyApi.routePack(pinned, block0, 1);
-  expect(legacyPack0.version).toBe(1);
-  expect(legacyPack0.frames).toEqual(day1);
-  // Format 1 on a fine grid leaves hazard completeness unknown (wet -> 'unknown', dry -> 'hazard-data-missing').
-  expect(routePackValues(pinned, samplePts.reads[0]!, new Map([['90,45,1', legacyPack0]]))).toMatchObject({ covered: true, precipMmHr: 10, hazard: 'unknown' });
-  expect(routePackValues(pinned, samplePts.reads[1]!, new Map([['90,45,1', legacyPack0]]))).toMatchObject({ covered: true, precipMmHr: 0, hazard: 'hazard-data-missing' });
-
-  // Corrupt v2 entry shadowing a valid legacy v1 entry: holds() rejects it (hasValidRoutePack returns false),
-  // resync evicts only the corrupt v2 key, and satisfies the sync from the valid legacy v1 entry with zero network.
+  // A wrong-day pack under the version 2 key is not held; resync evicts and replaces only that block.
   const day1Read0 = routePackUrls(root, manifest, { bounds: oneBounds }, NOW).reads.find(r => r.day === 1)!;
-  const buildCacheHandle = await caches.open(buildCache(buildId));
   buildStore.set(day1Url0, new Response(wrongDay0, { headers: { 'content-type': 'application/octet-stream' } }));
-  expect(await hasValidRoutePack(buildCacheHandle, manifest, day1Read0, live)).toBe(false);
-  const shadowNet = makeFetch(twoBounds);
-  const unshadowed = await syncPack(deps(shadowNet.fetchImpl, caches), pack.id, live);
-  expect(unshadowed.whole).toBe(true);
-  expect(unshadowed.builds[0]!.missing).toBeUndefined();
-  expect(shadowNet.seen.filter(url => url.includes('route-pack'))).toEqual([]);
-  expect(buildStore.has(day1Url0)).toBe(false);
-  expect(buildStore.has(legacyLit0)).toBe(true);
-  expect(await hasValidRoutePack(buildCacheHandle, manifest, day1Read0, live)).toBe(true);
+  expect(await hasValidRoutePack(await caches.open(buildCache(buildId)), manifest, day1Read0, live)).toBe(false);
+  const wrongDayNet = makeFetch(twoBounds);
+  expect((await syncPack(deps(wrongDayNet.fetchImpl, caches), pack.id, live)).whole).toBe(true);
+  expect(wrongDayNet.seen.filter(url => url.includes('route-pack'))).toEqual([day1Url0]);
+  expect(await hasValidRoutePack(await caches.open(buildCache(buildId)), manifest, day1Read0, live)).toBe(true);
 
-  // Preseed a wrong-day legacy hit on 90,45 while 91,45 stays valid legacy -> repairs only 90,45.
-  buildStore.set(legacyLit0, new Response(encodePack(block0, day2, { version: 1 })));
-  const legacyRepairNet = makeFetch(twoBounds);
-  expect((await syncPack(deps(legacyRepairNet.fetchImpl, caches), pack.id, live)).whole).toBe(true);
-  expect(legacyRepairNet.seen.filter(url => url.includes('route-pack'))).toEqual([day1Url0]);
-  expect(buildStore.has(legacyLit0)).toBe(false);
-  expect(buildStore.has(legacyEsc1)).toBe(true);
-
-  // 6. Corrupt and oversized (deflate-bomb) deflate-raw cached entries are bounded, evicted, and repaired without discarding 91,45.
+  // 5. Corrupt and oversized (deflate-bomb) deflate-raw cached entries are bounded, evicted, and repaired without discarding 91,45.
   vi.unstubAllGlobals();
   buildStore.set(day1Url0, new Response(new Uint8Array([1, 2, 3, 4, 5]), {
     headers: { 'content-type': 'application/octet-stream', 'x-av-enc': 'deflate-raw' }
@@ -1378,7 +1279,7 @@ it('repairs preseeded bad hits online without discarding good blocks, keeps bad 
   const bombRepairNet = makeFetch(twoBounds);
   expect((await syncPack(deps(bombRepairNet.fetchImpl, caches), pack.id, live)).whole).toBe(true);
   expect(bombRepairNet.seen.filter(url => url.includes('route-pack'))).toEqual([day1Url0]);
-  expect(buildStore.has(legacyEsc1)).toBe(true);
+  expect(new Uint8Array(await buildStore.get(day1Url1)!.clone().arrayBuffer())).toEqual(goodBlock1Before);
 
   // Valid deflate-raw cached entry passes resync with zero network.
   const deflateIdleNet = makeFetch(twoBounds);

@@ -139,16 +139,17 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       state.routeRun = false;
       // A model that draws in the camera keeps the view and redraws the open point; one that doesn't takes the map to its region once its build commits.
       const away = !ops.inView(model), release = live.point?.hold(away ? null : model);
-      const { pendingSite, pendingPointView, arriving } = state, prev = { pendingSite, pendingPointView, arriving };
-      if (away) { state.pendingSite = null; state.pendingPointView = null; state.pendingGlide = null; state.arriving = false; }
+      // What a link still has to open waits aside; a later pick, tap or switch replaces it.
+      const set = state.pending, aside = away ? { aside: set?.aside === undefined ? set : set.aside } : null;
+      if (aside) state.pending = aside;
       // The next model opens on the hour on screen.
       if (model !== AUTO_MODEL_ID) pinShownHour(ctx);
-      // Auto's hold lasts until a build ends it, since a map move restarts its resolve.
-      const switched = await ctx.forecastSession.load(model, undefined, !temporary).finally(model === AUTO_MODEL_ID ? undefined : release);
+      // Auto's hold lasts until a build ends it, since a map move restarts its resolve; a switch that settles with Auto not taken ends it.
+      const switched = await ctx.forecastSession.load(model, undefined, !temporary).finally(() => { if (model !== AUTO_MODEL_ID || ctx.intent().model !== AUTO_MODEL_ID) release?.(); });
       const committed = switched === true || (switched === undefined && ctx.intent().model === model);
-      if (away) {
+      if (aside) {
         if (committed) ops.focusRegion(model);
-        else if (state.pendingSite === null) Object.assign(state, prev);
+        else if (state.pending === aside) state.pending = aside.aside;
       }
       await live.point?.settled();
     },
@@ -418,17 +419,15 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (index >= 0) ops.selectIndex(index, mode);
     },
     updateRun() {
+      // A second tap while the run loads must not replace the first one's hold.
+      if (ctx.store.view.notices.peek().newRunState === 'loading') return;
       history.cancelRestore();
       state.routeRun = false;
-      // Loading a run closes the point card; reopen it at the same place so the windgram stays in view,
-      // and give focus a visible home because the notice holding the Update button hides.
-      const point = live.point?.feature.current?.point, before = ctx.build(), shown = live.point?.shownAs() ?? 'card';
-      const keepWind = Boolean(ctx.store.view.point.value.windOpen);
-      live.point?.hold(null);
-      void ctx.forecastSession.updateRun().then(async () => {
-        if (point && live.point && ctx.build() !== before) {
-          await live.point.open(point, shown, keepWind ? () => { writer.point({ windOpen: true }); } : undefined);
-        }
+      // The open point waits through the new run as a model switch's does, and the hold ends with the Update, Auto's too.
+      // Focus gets a visible home because the notice holding the Update button hides.
+      const release = live.point?.hold(ctx.intent().model);
+      void ctx.forecastSession.updateRun().finally(release).then(async () => {
+        await live.point?.settled();
         if (document.activeElement === document.body || document.activeElement?.closest('[hidden]')) focusPointOr(live.map?.getCanvas());
       }).catch(() => {});
     },
@@ -439,7 +438,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     async openWindgramAt(at, opened) {
       if (!live.map || ctx.mapFailed() || !live.point) return;
       history.cancelRestore();
-      state.pendingSite = null; state.pendingPointView = null; state.pendingGlide = null; state.arriving = false;
+      state.pending = null;
       const feature = live.point.feature;
       await live.point.open(at, 'windgram', opened).then(() => { if (feature.current) focusPointOr(); }, () => {});
     },
@@ -533,16 +532,10 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (openCard) {
         const keepWind = Boolean(ctx.store.view.point.value.windOpen);
         live.point.close();
-        state.pendingSite = at;
-        state.pendingPointView = keepWind ? { mode: 'card', windOpen: true } : null;
-        state.pendingGlide = null;
-        state.arriving = true;
+        state.pending = { site: at, view: keepWind ? { mode: 'card', windOpen: true } : null, arriving: true };
       } else if (site.place && !downloading) {
         live.point.close();
-        state.pendingSite = null;
-        state.pendingPointView = null;
-        state.pendingGlide = null;
-        state.arriving = false;
+        state.pending = null;
       }
       // Under Auto the move loads the build for the new view, and the site opens when that settles.
       const currentZoom = spotCameraTarget(map)?.zoom ?? map.getZoom();
@@ -553,10 +546,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (!live.map || ctx.mapFailed() || !live.point) return;
       history.cancelRestore();
       const keepWind = Boolean(ctx.store.view.point.value.windOpen);
-      state.pendingSite = null;
-      state.pendingPointView = null;
-      state.pendingGlide = null;
-      state.arriving = false;
+      state.pending = null;
       const pt = normalizePoint(at.lat, at.lon);
       ops.syncTimeZone(pt);
       const named = live.sites?.at(pt) ?? (siteName ? { ...pt, name: siteName } : pt);
@@ -565,16 +555,14 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const pendingView = keepWind ? { mode: 'card' as const, windOpen: true } : null;
       if (ctx.intent().model === AUTO_MODEL_ID && (!inCurrentBounds || ctx.forecast().resolving)) {
         live.point.close();
-        state.pendingSite = named;
-        state.pendingPointView = pendingView;
+        state.pending = { site: named, view: pendingView, arriving: false };
         live.map.jumpTo({ center: [pt.lon, pt.lat] });
         return;
       }
       live.map.jumpTo({ center: [pt.lon, pt.lat] }, inCurrentBounds ? { pointCamera: true } : undefined);
       if (commands.autoAfterJump(pt) || !curBuild || ctx.forecast().pendingModel !== null) {
         live.point.close();
-        state.pendingSite = named;
-        state.pendingPointView = pendingView;
+        state.pending = { site: named, view: pendingView, arriving: false };
         return;
       }
       void live.point.open(named, undefined, undefined, { push: false });
@@ -596,7 +584,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     togglePacks() { live.packs?.toggle(); },
     retryPacks() { live.packs?.retry(); },
     closePoint() {
-      state.pendingSite = null; state.pendingPointView = null; state.pendingGlide = null; state.arriving = false;
+      state.pending = null;
       const point = live.point;
       if (!point) return;
       const card = point.cardPushed?.() ?? false;

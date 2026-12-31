@@ -50,7 +50,7 @@ function setup(shown: GeoPoint | null = null, center = site) {
   const ctx = {
     store, startup, history,
     live: { point, map: { getCenter: () => ({ lat: center.lat, lng: center.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: zone.promise } },
-    state: { pendingSite: null, arriving: false, urlReady: true },
+    state: { pending: null, urlReady: true },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
@@ -171,7 +171,7 @@ it('preserves Auto and unpinned live runs across route history entries without r
   const ctx = {
     store: test.store, startup: createStartup('', null, false), history: test.history,
     live: { route, point: test.point, map: { getCenter: () => ({ lat: site.lat, lng: site.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: Promise.resolve() } },
-    state: { pendingSite: null, arriving: false, routeRun: false, urlReady: true },
+    state: { pending: null, routeRun: false, urlReady: true },
     aborted: () => false, mapFailed: () => false,
     build: () => test.store.view.forecast.value.build, forecast: () => test.store.view.forecast.value,
     intent: () => test.store.view.intent.value, selectedFrame: () => test.store.view.forecast.value.selectedFrame,
@@ -207,7 +207,7 @@ it.each([null, 'metric', 'imperial'])('carries only explicit units (%s) through 
   const ctx = {
     store, startup, history: test.history,
     live: { map: { getCenter: () => ({ lat: site.lat, lng: site.lon }), getZoom: () => 10 } },
-    state: { pendingSite: null, arriving: false, urlReady: true },
+    state: { pending: null, urlReady: true },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
@@ -282,7 +282,7 @@ it('keeps the evaluated UTC instant when opening a launch before manual scrubbin
   const ctx = {
     store, startup, history,
     live: { point, map: { getCenter: () => ({ lat: site.lat, lng: site.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: Promise.resolve() } },
-    state: { pendingSite: null, arriving: false, urlReady: true },
+    state: { pending: null, urlReady: true },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
@@ -358,7 +358,7 @@ it('freezes the evaluated UTC instant before Auto resolves on openSite and keeps
       },
       camera: { zoneReady: Promise.resolve() }
     },
-    state: { pendingSite: null, arriving: false, urlReady: true },
+    state: { pending: null, urlReady: true },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
@@ -445,7 +445,7 @@ it('steps cleanly through structured view states on Browser Back (Full -> Windgr
       map: { getCenter: () => ({ lat: arbitrary.lat, lng: arbitrary.lon }), getZoom: () => 10, jumpTo() {} },
       camera: { zoneReady: Promise.resolve() }
     },
-    state: { pendingSite: null, pendingPointView: null, arriving: false, urlReady: true },
+    state: { pending: null, urlReady: true },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
@@ -522,7 +522,7 @@ it('keeps current requestedTime, model, layer and reference when popping to an a
   const ctx = {
     store, startup, history,
     live: { point, map: { getCenter: () => ({ lat: site.lat, lng: site.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: Promise.resolve() } },
-    state: { pendingSite: null, pendingPointView: null, arriving: false, urlReady: true, outlook: null },
+    state: { pending: null, urlReady: true, outlook: null },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
@@ -604,7 +604,7 @@ it('writes the pending spotCamera destination into the pushed URL entry at frame
   const ctx = {
     store, startup, history,
     live: { point, map, camera: { zoneReady: Promise.resolve() } },
-    state: { pendingSite: null, pendingPointView: null, arriving: false, urlReady: true, outlook: null },
+    state: { pending: null, urlReady: true, outlook: null },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
@@ -640,7 +640,7 @@ it('builds share URLs with Auto hour stamped, fixed run preserved, and GFS outlo
   const ctx = {
     store, startup, history,
     live: { point: null, map, camera: { zoneReady: Promise.resolve() } },
-    state: { pendingSite: null, pendingPointView: null, pendingGlide: null, pendingLinkedTime: null, arriving: false, urlReady: true, outlook: null },
+    state: { pending: null, pendingLinkedTime: null, urlReady: true, outlook: null },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
@@ -682,7 +682,7 @@ it('restores cold URLs with glide settings', async () => {
       camera: { zoneReady: Promise.resolve() },
       openGlide
     },
-    state: { pendingSite: null, pendingPointView: null, pendingGlide: null, pendingLinkedTime: null, arriving: false, urlReady: true, outlook: null },
+    state: { pending: null, pendingLinkedTime: null, urlReady: true, outlook: null },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,

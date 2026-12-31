@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
+import { parseWindFrame, windFrameLayout } from '@av/contracts/wind-data';
 import { seriesPrefix, windSeriesSchema } from '@av/contracts/wind-series';
 import { MemoryStorage } from '~tests/memory-storage.js';
 import { isTopLevelIndexedCopyIndex, retainedIndexedCopies } from './indexed-copy-retention.js';
@@ -35,19 +36,32 @@ function publish(store: Store, buildId: string, retained: string[] = [], frameCo
       store.set(`${prefix}/map-data/f${frame}/${kind}-${page}.bin`, bytes);
       return { sha256: sha(bytes), bytes: bytes.length, indexSha256: 'a'.repeat(64), count };
     }));
-    const descriptor = { version: 5, frame: `f${frame}`, levels: 1, tileSize: 1, fineTileSize: 64, wind: shards[2], fine: shards[0], lift: [{ stride: 2, shards: shards[1] }] };
+    const descriptor = { version: 6, frame: `f${frame}`, levels: 1, tileSize: 1, fineTileSize: 64, wind: shards[2], fine: shards[0], lift: [{ stride: 2, shards: shards[1] }] };
     change?.(frame, descriptor);
     const bytes = json(descriptor);
     store.set(`${prefix}/map-data/f${frame}.json`, bytes);
     return { id: `f${frame}`, sha256: sha(bytes), bytes: bytes.length };
   });
-  const root = json({ version: 1, model: 'gfs', buildId, frames });
+  const layout = json(windFrameLayout(parseWindFrame(store.bytes(`${prefix}/map-data/f0.json`)!)));
+  store.set(`${prefix}/map-data/layout.json`, layout);
+  const root = json({ version: 1, model: 'gfs', buildId, frames, layout: { sha256: sha(layout), bytes: layout.length } });
   store.set(`${prefix}/map-data.json`, root);
   const entry = (id: string) => ({ buildId: id, manifestKey: `builds/gfs/${id}/manifest.json`, cycle: '2026-12-01T00:00:00.000Z', expiresAt: '2026-12-09T00:00:00.000Z',
     ...(id === buildId ? { mapData: { sha256: sha(root), bytes: root.length } } : {}) });
   store.set('catalog/gfs/latest.json', json({ version: 1, model: 'gfs', latestBuildId: buildId, retained: [buildId, ...retained].map(entry) }));
 }
 const Z = '20261130T180000Z-z', A = '20261201T000000Z-a', B = '20261201T060000Z-b', C = '20261201T120000Z-c', D = '20261201T180000Z-d';
+
+it('leaves the fields only the online map reads out of the copy', async () => {
+  const store = new Store();
+  // Pressure reuses the lift-2 chunks: the copy skips it before it reads any bytes.
+  publish(store, A, [], 14, (_, descriptor) => {
+    descriptor.fields = [{ layer: 'mslp-hpa', scale: 10, offset: 0, levels: [{ stride: 1 }], shards: (descriptor.lift as { shards: unknown }[])[0]!.shards }];
+  });
+  await writeWindSeries(store, 'gfs');
+  const index = windSeriesSchema.parse(JSON.parse(Buffer.from(store.bytes(`${seriesPrefix('gfs', A)}/index.json`)!).toString()));
+  expect(index.kinds.map(kind => kind.kind)).toEqual(['fine', 'lift-2']);
+});
 
 it.each([14, 24])('stores every chunk but native wind with a window of frames side by side, under digests the index names: %i frames', async frameCount => {
   const store = new Store();

@@ -1,7 +1,7 @@
 import { HOUR_MS } from '@av/contracts/time';
 import { pathToFileURL } from 'node:url';
 import { getProduct } from '@av/contracts/models';
-import { LEGACY_STARS, manifestV5Schema, RETENTION_DAYS, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { manifestV5Schema, RETENTION_DAYS, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { HISTORY_FIRST_MONTH } from '@av/contracts/history';
 import { publishedVariant } from '../apps/api/src/published-variant.js';
 
@@ -16,17 +16,12 @@ type Capability = { id: string; code: string } & (
   | { device: true; uses: (build: Reading) => boolean }
   | { device: false; uses: (build: Classified) => boolean });
 const CAPABILITIES: readonly Capability[] = [
-  ...LEGACY_STARS.map((variant): Capability => ({ id: `star ${variant} descriptors`, device: false,
-    code: 'published-variant.ts, contracts LegacyStar', uses: b => b.star === variant })),
   { id: 'star < v8 wind checks', code: 'packages/client/src/client-assessment.ts WIND_CHECKS_STAR_METHOD_VERSION', device: true,
     uses: b => b.star !== undefined && Number(b.star.slice(1)) < 8 },
   { id: 'star < v13 low-cloud check', code: 'packages/client/src/client-assessment.ts LOW_CLOUD_CHECK_STAR_METHOD_VERSION', device: true,
     uses: b => b.star !== undefined && Number(b.star.slice(1)) < 13 },
   { id: 'star < v19 cautions and 44 km/h gust hazard', code: 'packages/client/src/client-assessment.ts v19Cautions', device: true,
     uses: b => b.star !== undefined && Number(b.star.slice(1)) < 19 },
-  { id: 'clearance v2 fallback', code: 'published-variant.ts legacyClearance', device: false, uses: b => b.legacyClearance },
-  { id: 'earlier cloud support caveat', code: 'published-variant.ts LEGACY_CLOUD_SUPPORT', device: false, uses: b => b.legacyCloudSupport },
-  { id: 'storm-level v1 descriptors', code: 'published-variant.ts legacyStormLevel, contracts legacyStormLevelMethod', device: false, uses: b => b.legacyStormLevel === 'v1' },
   { id: 'no storm level', code: STORM_FALLBACKS, device: true, uses: b => !b.stormLevel }
 ];
 
@@ -43,29 +38,23 @@ interface Classified extends Reading {
   packsUntil: string;
   /** Batch revision that wrote it. */
   writer: string;
-  legacyClearance: boolean;
-  legacyCloudSupport: boolean;
-  legacyStormLevel?: 'v1';
 }
 
 /** One retained build's compatibility needs; throws when the current API would not read it. */
 export function classify(manifest: ManifestV5, product: ProductDefinition | undefined = getProduct(manifest.model)): Classified {
   if (!product) throw new Error(`${manifest.model}: model is not admitted`);
-  const variant = publishedVariant(manifest, product);
-  if (!variant) throw new Error(`${manifest.model} ${manifest.buildId}: descriptors match no variant this checkout reads; run from the deployed revision or later`);
+  if (!publishedVariant(manifest, product)) throw new Error(`${manifest.model} ${manifest.buildId}: descriptors match no variant this checkout reads; run from the deployed revision or later`);
   const lastHour = Math.max(...manifest.frames.map(frame => Date.parse(frame.validTime)));
   return {
-    ...reading(manifest), expiresAt: manifest.expiresAt, packsUntil: new Date(lastHour + HOUR_MS).toISOString(), writer: manifest.recipe.sourceRevision.slice(0, 8),
-    legacyClearance: variant.legacyClearance, legacyCloudSupport: variant.legacyCloudSupport, ...variant.legacyStormLevel && { legacyStormLevel: variant.legacyStormLevel }, ...variant.star && { star: variant.star }
+    ...readKept(manifest), expiresAt: manifest.expiresAt, packsUntil: new Date(lastHour + HOUR_MS).toISOString(), writer: manifest.recipe.sourceRevision.slice(0, 8)
   };
 }
 
 /** A kept run's needs, read from its descriptors: the API checks them against a variant for live builds only. */
 export function readKept(manifest: ManifestV5): Reading {
   const star = /-(v\d+)$/.exec(manifest.descriptors.layers['star-rating']?.methodId ?? '')?.[1];
-  return { ...reading(manifest), ...star && { star } };
+  return { model: manifest.model, buildId: manifest.buildId, stormLevel: manifest.surfaces.some(surface => surface.layers.includes('storm-level')), ...star && { star } };
 }
-const reading = (manifest: ManifestV5) => ({ model: manifest.model, buildId: manifest.buildId, stormLevel: manifest.surfaces.some(surface => surface.layers.includes('storm-level')) });
 
 /**
  * Per capability: the retained builds that use it, the revision that wrote the newest of them, and when its code can go: `null` now, `'newest'` while

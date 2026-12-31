@@ -1,11 +1,14 @@
 // The Meteogram: the day view's days at the point as pilots know them from meteoblue and yr. Weather symbols head each
 // hour (or every few, as width allows); below, the temperature curve over precipitation bars, cloud drawn at its heights,
-// and the wind and gust curves with wind barbs. Nights are shaded; hours not loaded yet are hatched.
+// and the wind and gust curves with wind barbs. Nights are shaded; hours not loaded yet are hatched,
+// and so is the foot of hours whose rain the model did not give.
 
 import { PRECIP_DRY_LIGHTNING } from '@av/contracts/weather';
 import { HOUR_MS } from '@av/contracts/time';
 import { STORM_BOLT_RAIN_MM_H } from '@av/soaring/parameters';
 import { ISA } from '@av/thermodynamics/constants';
+import { air as airMath, groundAir } from '@av/air';
+import { levelsFrom } from '@av/feed/hour';
 import { assessHour, baseUnitSystem, formatNumber, resolvedWindUnit, type HourAssessment, type PinnedBuild, type PointFrame } from '@av/client';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localInstantMs } from './internal-meteo.ts';
@@ -68,6 +71,8 @@ export interface MeteogramInput {
   readonly idPrefix: string;
   /** Multiplies source CAPE before comparing against `HIGH_INSTABILITY_CAPE_JKG` (1.5 for mixed-layer CAPE, 1 otherwise). */
   readonly capeFactor?: number;
+  /** Height of the launch, m MSL, at which the air temperature and dew point are printed, as in the Windgram; else the ground here. */
+  readonly siteM?: number | null;
 }
 
 export interface Meteogram {
@@ -107,8 +112,28 @@ interface Hour {
   readonly clouds: readonly [number | null, number | null, number | null];
   /** The profile's cloud layers (heights MSL). */
   readonly layers: readonly WindgramCloudLayerSummary[];
+  /** Temperature and dew point 2 m above the site, °C (`siteAir`). */
+  readonly air: SiteAir;
 }
 type Ready = Hour & { readonly hour: PublishedForecastHour };
+
+interface SiteAir {
+  readonly temp: number | null;
+  readonly dew: number | null;
+  /** Where the air was moved from the model's ground to the site: its height, m, and pressure, hPa. Null for the model's own 2 m values. */
+  readonly site: { readonly z: number; readonly pressure: number | null } | null;
+}
+const NO_AIR: SiteAir = { temp: null, dew: null, site: null };
+/**
+ * The air 2 m above the site at `siteM`, as the Windgram prints it: `groundAir` over the hour's column, its levels decoded
+ * as `hourFrom` decodes them. At the model's ground, or without a site or one, the model's 2 m values.
+ */
+function siteAir({ modelTerrainM: ground, surface, levels, surfacePressureHpa: ps }: PublishedForecastHour, siteM: number | null): SiteAir {
+  const { temperatureC: temp, dewPointC: dew, windU: u, windV: v } = surface;
+  if (siteM === null || ground === null || siteM === ground) return { temp, dew, site: null };
+  const pressure = ps == null || !Number.isFinite(ps) ? null : (ps * airMath.pressureAt(siteM)) / airMath.pressureAt(ground);
+  return { ...groundAir({ ground, temp, dew, u, v, levels: levelsFrom(levels, ground) }, siteM), site: { z: siteM, pressure } };
+}
 
 export function renderMeteogram(input: MeteogramInput): Meteogram {
   const { width: W, height: H, system, timeZone } = input;
@@ -153,6 +178,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       weatherUnknown: assessed?.rain.state === 'missing' || assessed?.stormLevel.kind === 'unknown',
       lowCloud: assessed?.lowCloud === true,
       ...(hour ? cloudRowsOf(hour) : { clouds: [null, null, null] as const, layers: [] }),
+      air: hour ? siteAir(hour, input.siteM ?? hour.fineTerrainM ?? null) : NO_AIR,
     }];
   });
   if (!hours.length) return none;
@@ -240,7 +266,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   // Temperature: a curve, red above freezing and blue below, each day's high and low named; precipitation bars on
   // the right-hand axis.
   const temp = (c: number | null) => convertQuantity(c, 'temperature', system);
-  const tValues = ready.flatMap(h => [temp(h.hour.surface.temperatureC), temp(h.hour.surface.dewPointC)].filter((t): t is number => t !== null));
+  const tValues = ready.flatMap(h => [temp(h.air.temp), temp(h.air.dew)].filter((t): t is number => t !== null));
   const freezing = temp(0)!;
   const tLow = tValues.length ? Math.min(...tValues) : freezing, tHigh = tValues.length ? Math.max(...tValues) : freezing + 10;
   const tStep = [2, 5, 10, 20].find(s => (tempH - 12) / ((tHigh - tLow) / s + 2) >= 18) ?? 20;
@@ -253,25 +279,28 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   parts.push(label(L - 3, tempY[0] + 8, unitLabel('temperature', system), 'end', 'wg-mg-unit'));
   // Precipitation is the mean over the interval ending at each valid time; the first hour of the next day covers the
   // stretch before midnight.
-  const rainBars: { lo: number; hi: number; p: number }[] = [];
-  const pushRain = (start: number, end: number, p: number | null) => {
+  // A window shorter than the step leaves the hours before it unread (ICON-CH2 after hour 72): they are hatched, not dry.
+  const rainBars: { lo: number; hi: number; p: number }[] = [], unread: [number, number][] = [];
+  const pushRain = (start: number, end: number, step: number, p: number | null) => {
+    if (end - start < step && end - step < t1 && start > t0) unread.push([Math.max(t0, end - step), Math.min(t1, start)]);
     const rate = finiteScalar(p);
     if (rate === null || rate < RAIN_MIN_MM || end <= t0 || start >= t1) return;
     rainBars.push({ lo: Math.max(t0, start), hi: Math.min(t1, end), p: rate });
   };
+  const windowMs = (w: number | null | undefined) => w != null && Number.isFinite(w) && w > 0 ? w * HOUR_MS : null;
   for (const h of ready) {
     const w = h.hour.precipWindowH;
-    const [start, end] = w === 0 ? [h.a, h.b] : [h.ms - (w != null && Number.isFinite(w) && w > 0 ? w * HOUR_MS : h.rainStep), h.ms];
-    pushRain(start, end, h.hour.surface.precipitationMmHr);
+    if (w === 0) pushRain(h.a, h.b, 0, h.hour.surface.precipitationMmHr);
+    else pushRain(h.ms - (windowMs(w) ?? h.rainStep), h.ms, h.gapBefore ? 0 : h.rainStep, h.hour.surface.precipitationMmHr);
   }
   if (afterMidnight && afterMidnight.hour.precipWindowH !== 0) {
     const lastHour = hours.at(-1)!;
-    const w = afterMidnight.hour.precipWindowH;
     const gap = afterMidnight.ms - lastHour.ms;
     const fallback = gap > 0 && gap <= 3 * HOUR_MS && gap <= 1.5 * Math.max(lastHour.rainStep, HOUR_MS) ? gap : lastHour.rainStep;
-    const start = afterMidnight.ms - (w != null && Number.isFinite(w) && w > 0 ? w * HOUR_MS : fallback);
-    pushRain(start, afterMidnight.ms, afterMidnight.hour.surface.precipitationMmHr);
+    pushRain(afterMidnight.ms - (windowMs(afterMidnight.hour.precipWindowH) ?? fallback), afterMidnight.ms, fallback, afterMidnight.hour.surface.precipitationMmHr);
   }
+  const unreadH = Math.min(8, tempH * 0.15);
+  for (const [a, b] of unread) parts.push(`<rect class="wg-mg-unread" x="${fmt(x(a))}" y="${fmt(tempY[1] - unreadH)}" width="${fmt(x(b) - x(a))}" height="${fmt(unreadH)}" fill="url(#${hatch})"/>`);
   const rain = (mm: number) => convertQuantity(mm, 'rainRate', system)!;
   const rainMax = Math.max(0, ...rainBars.map(bar => bar.p));
   const rainTop = baseUnitSystem(system) === 'imperial' ? Math.max(0.1, Math.ceil(rain(rainMax) * 20) / 20) : Math.max(2, Math.ceil(rainMax));
@@ -289,10 +318,10 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const v = h.hour ? value(h as Ready) : null, cut = i > 0 && h.gapBefore ? [null] : [];
     return [...cut, v === null ? null : [x(h.ms), y(v)] as [number, number]];
   });
-  const tempPath = path(series(h => temp(h.hour.surface.temperatureC), ty)), freezeY = Math.min(tempY[1], Math.max(tempY[0], ty(freezing)));
+  const tempPath = path(series(h => temp(h.air.temp), ty)), freezeY = Math.min(tempY[1], Math.max(tempY[0], ty(freezing)));
   parts.push(`<clipPath id="${warm}"><rect x="${L}" y="${tempY[0]}" width="${plotW}" height="${fmt(freezeY - tempY[0])}"/></clipPath><clipPath id="${cold}"><rect x="${L}" y="${fmt(freezeY)}" width="${plotW}" height="${fmt(tempY[1] - freezeY)}"/></clipPath>`);
   // Dew point dashed under the temperature; sea-level pressure as a thin line on its own scale, its last value named.
-  if (ready.some(h => h.hour.surface.dewPointC !== null)) parts.push(`<path class="wg-mg-dew" d="${path(series(h => temp(h.hour.surface.dewPointC), ty))}"/>`);
+  if (ready.some(h => h.air.dew !== null)) parts.push(`<path class="wg-mg-dew" d="${path(series(h => temp(h.air.dew), ty))}"/>`);
   const pValues = ready.flatMap(h => { const p = seaLevelHpa(h.hour); return p === null ? [] : [p]; });
   const pLow = Math.min(...pValues), pHigh = Math.max(...pValues), pMid = (pLow + pHigh) / 2, pSpan = Math.max(12, pHigh - pLow);
   const py = (v: number) => tempY[0] + tempH * 0.5 - (v - pMid) / pSpan * tempH * 0.6;
@@ -303,14 +332,14 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const extremes = (pick: (a: number, b: number) => boolean, dy: number, className: string) => {
     const picked: Ready[] = [];
     for (const d of dayRange) {
-      const inDay = ready.filter(h => h.ms >= d.start && h.ms < d.end && h.hour.surface.temperatureC !== null);
+      const inDay = ready.filter(h => h.ms >= d.start && h.ms < d.end && h.air.temp !== null);
       if (!inDay.length || d.px < 34) continue;
-      const best = inDay.reduce((m, h) => pick(h.hour.surface.temperatureC!, m.hour.surface.temperatureC!) ? h : m), prev = picked.at(-1);
+      const best = inDay.reduce((m, h) => pick(h.air.temp!, m.air.temp!) ? h : m), prev = picked.at(-1);
       if (!prev || x(best.ms) - x(prev.ms) > 22) picked.push(best);
-      else if (pick(best.hour.surface.temperatureC!, prev.hour.surface.temperatureC!)) picked[picked.length - 1] = best;
+      else if (pick(best.air.temp!, prev.air.temp!)) picked[picked.length - 1] = best;
     }
     for (const h of picked) {
-      const t = temp(h.hour.surface.temperatureC)!;
+      const t = temp(h.air.temp)!;
       const lx = Math.min(Math.max(x(h.ms), L + 8), W - R - 8), ly = Math.min(Math.max(ty(t) + dy, tempY[0] + 9), tempY[1] - 2);
       named.push({ x: lx, y: ly - 3.5, hw: `${formatNumber(Math.round(t))}°`.length * 2.7, t: Math.round(t) });
       parts.push(label(lx, ly, `${formatNumber(Math.round(t))}°`, 'middle', className));
@@ -535,7 +564,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (!c.hour) return out.join('');
     const s = c.hour.surface, tags: { y: number; text: string; className: string }[] = [];
     const dot = (y: number, className: string) => out.push(`<circle class="${className}" cx="${fmt(cx)}" cy="${fmt(y)}" r="2.8"/>`);
-    const t = temp(s.temperatureC), w = wind(s.windSpeedMps);
+    const t = temp(c.air.temp), w = wind(s.windSpeedMps);
     if (t !== null) dot(ty(t), 'wg-mg-dot-temp');
     // A high or low named beside the cursor already reads its temperature.
     if (t !== null && !named.some(n => n.t === Math.round(t) && Math.abs(n.x - cx) < Math.max(34, 2 * HOUR_MS * pxPerMs))) { tags.push({ y: Math.max(ty(t) - 7, tempY[0] + 5), text: `${formatNumber(Math.round(t))}°`, className: 'wg-mg-val-temp' }); }
@@ -579,8 +608,10 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (!c.hour) return [...said, input.loading === false ? 'unavailable' : 'loading'].join(', ');
     const s = c.hour.surface, wUnit = unitLabel('wind', system), tUnit = unitLabel('temperature', system);
     const speed = (mps: number) => `${formatNumber(Math.round(wind(mps)!))} ${wUnit}`;
-    const t = temp(s.temperatureC), td = temp(s.dewPointC);
-    if (t !== null) said.push(`temperature ${formatNumber(Math.round(t))} ${tUnit}`);
+    const t = temp(c.air.temp), td = temp(c.air.dew);
+    // Said once: the temperature and dew point that follow are those of the launch, not of the model's ground.
+    const atLaunch = input.siteM != null && c.air.site ? ' at launch' : '';
+    if (t !== null) said.push(`temperature ${formatNumber(Math.round(t))} ${tUnit}${atLaunch}`);
     if (td !== null) said.push(`dew point ${formatNumber(Math.round(td))} ${tUnit}`);
     const rainMm = finiteScalar(s.precipitationMmHr);
     if (rainMm !== null) {
@@ -701,16 +732,22 @@ function cloudRows(hour: PublishedForecastHour): { clouds: Hour['clouds']; layer
 
 function sampleOf(h: Hour): SkySampleInput | null {
   if (!h.hour) return h.storm ? { storm: true, dryLightning: h.dryLightning, rainMmHr: null, tempC: null, totalCover: null } : null;
-  const s = h.hour.surface;
+  const { hour } = h, s = hour.surface, ground = hour.modelTerrainM;
+  // Rain, sleet or snow is judged in the air at the launch, as the curve reads it; at the model's ground where that air is
+  // unknown or has lost the model's dew point.
+  const { site } = h.air, atSite = site !== null && h.air.temp !== null && (h.air.dew !== null || s.dewPointC === null);
+  const tempC = atSite ? h.air.temp : s.temperatureC;
+  // A warm layer is looked for from the launch up, never in the levels a model fills in below its own ground.
+  const aloft = () => (atSite && ground !== null ? hour.levels.filter(l => l.heightM !== null && l.heightM > ground) : hour.levels);
   return {
     storm: h.storm,
     dryLightning: h.dryLightning,
     showery: h.showery,
     rainMmHr: s.precipitationMmHr,
-    tempC: s.temperatureC,
-    dewPointC: s.dewPointC,
-    surfacePressureHpa: h.hour.surfacePressureHpa,
-    warmLayerAloft: (s.precipitationMmHr ?? 0) >= RAIN_MIN_MM && hasWarmMeltingLayerAloft(h.hour.levels, s.temperatureC, h.hour.modelTerrainM),
+    tempC,
+    dewPointC: atSite ? h.air.dew : s.dewPointC,
+    surfacePressureHpa: atSite ? site.pressure : h.hour.surfacePressureHpa,
+    warmLayerAloft: (s.precipitationMmHr ?? 0) >= RAIN_MIN_MM && hasWarmMeltingLayerAloft(aloft(), tempC, atSite ? site.z : ground),
     totalCover: s.cloudCoverTotalPercent,
     highCover: h.clouds[0],
     midCover: h.clouds[1],

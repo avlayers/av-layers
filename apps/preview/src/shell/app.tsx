@@ -58,7 +58,7 @@ function Scale({ store }: { store: PreviewStore }) {
 
 /** What the map draws, for screen readers. */
 function FrameStatus({ store }: { store: PreviewStore }) {
-  return <p id="frame-status" class="sr-only" role="status" aria-live="polite" data-quality={store.view.overlay.value.quality ?? 'none'}>{overlayStatus(store.view).frameStatus}</p>;
+  return <p id="frame-status" class="sr-only" role="status" aria-live="polite" data-quality={store.view.overlay.value.quality ?? 'none'}>{overlayStatus(store.view)}</p>;
 }
 
 /** The bottom of the screen, which knows whether a place is open; its children come from `App`, so a point update redraws none of them here. */
@@ -134,7 +134,7 @@ function MapTools({ store, commands }: { store: PreviewStore; commands: PreviewC
 
 type WindRibbonView = typeof import('../features/point/point-wind-ribbon').PointWindRibbon;
 type HourLoupeView = typeof import('./hour-loupe').HourLoupe;
-type SnowglobeComponent = typeof import('../features/snowglobe/snowglobe-view').SnowglobeView;
+type Route3DV1Component = typeof import('../features/route/route-3d-view').Route3DV1View;
 type GuideComponent = typeof import('../features/guide/guide-view').GuideView;
 
 /** Shared lazy stylesheet (`ui/key.css`) owned in one scope so Sheets, Guide, and Point Windgram never skip or cross-fail it. */
@@ -169,8 +169,8 @@ const loadGuideView = async (): Promise<GuideComponent> => {
   if (css.status === 'rejected') throw css.reason;
   return mod.value;
 };
-const loadSnowglobeView = (): Promise<SnowglobeComponent> =>
-  importWithStyles(async () => (await import('../features/snowglobe/snowglobe-view')).SnowglobeView, 'snowglobe');
+const loadRoute3DV1View = (): Promise<Route3DV1Component> =>
+  importWithStyles(async () => (await import('../features/route/route-3d-view')).Route3DV1View, 'route3d');
 
 function useHourLoupe(pointOpen: boolean): HourLoupeView | null {
   const [Loupe, setLoupe] = useState<HourLoupeView | null>(null);
@@ -381,7 +381,7 @@ export function App({ store, commands, services, Example }: Pick<PreviewApp, 'st
   const failSnowglobe = useCallback(() => { handleCloseSnowglobe(); commands.hint("Couldn't load: try again"); }, [handleCloseSnowglobe, commands]);
   const sheets = useSheets(store, sheet !== null && sheet !== 'guide', fail);
   const Guide = useLazyView(sheet === 'guide', loadGuideView, failGuide);
-  const Snowglobe = useLazyView(snowglobe, loadSnowglobeView, failSnowglobe);
+  const Route3DV1 = useLazyView(snowglobe, loadRoute3DV1View, failSnowglobe);
   const guideLoading = sheet === 'guide' && !Guide;
   const helpOpen = sheet === 'help' || (guideLoading && guideOrigin === 'help');
   const loading = guideLoading ? guideOrigin : sheets ? null : sheet;
@@ -393,7 +393,7 @@ export function App({ store, commands, services, Example }: Pick<PreviewApp, 'st
       <div id="map" class="map" />
       <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker store={store} commands={commands} /></div><RouteButton store={store} commands={commands} /></header>
       <TopRight store={store} commands={commands} help={helpOpen} loading={loading} onSettings={() => { openSheet('settings'); void loadVersions().then(setVersions); }} onHelp={() => openSheet(now => now === 'help' || (now === 'guide' && !Guide && guideOrigin === 'help') ? null : 'help')} />
-      {snowglobe && Snowglobe ? <Snowglobe store={store} commands={commands} services={services} onClose={handleCloseSnowglobe} /> : null}
+      {snowglobe && Route3DV1 ? <Route3DV1 store={store} commands={commands} services={services} onClose={handleCloseSnowglobe} /> : null}
       <Bottom store={store}>
         <div class="sh-float">
           <MapTools store={store} commands={commands} />

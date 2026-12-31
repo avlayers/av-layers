@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { effect } from '@preact/signals';
 import { h, render } from 'preact';
 import { Window } from 'happy-dom';
@@ -431,13 +431,13 @@ it('sets wind and Field to unavailable with a Reload notice when webglcontextres
   mocks.windPublish?.status('ready');
   mocks.windPublish?.displayed(true);
   expect(app.store.view.wind.value.status).toBe('ready');
-  expect(overlayStatus(app.store.view).frameStatus).toContain('Full detail');
+  expect(overlayStatus(app.store.view)).toContain('Full detail');
 
   map.fire('webglcontextrestored');
   expect(reload).not.toHaveBeenCalled();
   expect(app.store.view.wind.value).toMatchObject({ status: 'unavailable', displayed: false });
   expect(app.store.view.overlay.value).toMatchObject({ displayed: null, replacementFailed: true });
-  expect(overlayStatus(app.store.view).frameStatus).toBe('Forecast unavailable · No forecast shown');
+  expect(overlayStatus(app.store.view)).toBe('Forecast unavailable · No forecast shown');
   expect(app.store.view.notices.value.gpuLost).toBe(true);
 
   // Subsequent overlay/wind updates cannot overwrite the unavailable state until reload.
@@ -778,6 +778,179 @@ it('closes the point when the new model leaves it out, and when the pilot closes
   test.requests.at(-1)!.resolve({ build: next, frame: next.manifest.frames[0] });
   await until(() => expect(test.app.store.view.forecast.value.build).toBe(next));
   expect(mocks.point!.current).toBeNull();
+});
+
+describe('keeps the place the pilot picked while a run loads', () => {
+  type Built = ReturnType<typeof liveBuild>;
+  const later = (model = 'gfs') => liveBuild({ model, buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001' });
+  const tapAt = async (lat: number, lon: number) => {
+    map.fire('click', { lngLat: { lat, lng: lon } });
+    await until(() => expect(mocks.point!.current).toMatchObject({ point: { lat, lon } }));
+    mocks.pointOptions!.publish.open({ lat, lon });
+  };
+  /** A fixed-model app whose latest-run reads wait for `answer`. */
+  const fixed = async () => {
+    const reads: ((build: unknown) => void)[] = [];
+    vi.spyOn(ApiClient.prototype, 'latest').mockImplementation(() => new Promise(resolve => reads.push(resolve as never)));
+    const test = await harness(false, '?model=gfs&wind=0&lat=40&lon=-100&z=6', false);
+    reads.shift()!(test.build);
+    await until(() => expect(test.app.store.view.forecast.value.build).toBe(test.build));
+    await tapAt(40, -100);
+    return { ...test, answer: async (build: Built) => { await until(() => expect(reads).not.toHaveLength(0)); reads.shift()!(build); } };
+  };
+  const auto = async () => {
+    const test = await harness();
+    mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
+    return { ...test, answer: async (build: Built) => { test.requests.at(-1)!.resolve({ build, frame: build.manifest.frames[0] }); } };
+  };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it.each(['auto', 'gfs'])('opens the place tapped during an Update once the %s run lands', async model => {
+    const test = model === 'auto' ? await auto() : await fixed();
+    const next = later();
+    test.app.commands.updateRun();
+    await tapAt(41, -99);
+    await test.answer(next);
+    await until(() => expect(test.app.store.view.forecast.value.build).toBe(next));
+    await until(() => expect(mocks.point!.current).toEqual({ build: next, point: { lat: 41, lon: -99 } }));
+    expect(test.app.store.view.point.value.open).toBe(true);
+  });
+
+  it.each(['card', 'windgram'] as const)('keeps the %s, and its day wind, open across an Update', async shown => {
+    const test = await harness();
+    mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
+    if (shown === 'windgram') test.app.commands.pointAction('windgram'); else test.app.store.writer.point({ windOpen: true });
+    const next = later();
+    // A second tap on Update while the run loads changes nothing.
+    test.app.commands.updateRun(); test.app.commands.updateRun();
+    test.requests.at(-1)!.resolve({ build: next, frame: next.manifest.frames[0] });
+    await until(() => expect(mocks.point!.current).toEqual({ build: next, point: { lat: 40, lon: -100 } }));
+    expect(test.app.store.view.point.value).toMatchObject(shown === 'windgram' ? { open: true, expanded: true } : { open: true, expanded: false, windOpen: true });
+  });
+
+  it.each(['closePoint', 'Escape'] as const)('keeps the card closed by %s during an Update', async how => {
+    const test = await harness();
+    mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
+    const next = later();
+    test.app.commands.updateRun();
+    if (how === 'Escape') document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' })); else test.app.commands.closePoint();
+    // Closing can step back through history, which asks Auto again: the run that lands answers the last ask.
+    test.requests.at(-1)!.resolve({ build: next, frame: next.manifest.frames[0] });
+    await until(() => expect(test.app.store.view.forecast.value.build).toBe(next));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(mocks.point!.current).toBeNull();
+  });
+
+  it('opens the place tapped while a picked model loads', async () => {
+    const test = await fixed();
+    const next = later('hrrr');
+    void test.app.commands.selectModel('hrrr' as never);
+    await tapAt(41, -99);
+    await test.answer(next);
+    await until(() => expect(test.app.store.view.forecast.value.build).toBe(next));
+    await until(() => expect(mocks.point!.current).toEqual({ build: next, point: { lat: 41, lon: -99 } }));
+  });
+
+  it.each(['finds no run', 'fails'])('drops the Auto hold after an Auto switch that %s, so a later Auto build opens the history entry\'s place afresh', async outcome => {
+    const test = await fixed(), before = test.requests.length;
+    const switching = test.app.commands.selectModel('auto' as never);
+    await until(() => expect(test.requests).toHaveLength(before + 1));
+    if (outcome === 'fails') test.requests.at(-1)!.reject(new Error('offline')); else test.requests.at(-1)!.resolve(null);
+    await switching;
+    expect(test.app.store.view.forecast.value.build).toBe(test.build);
+    await tapAt(41, -99);
+    test.app.commands.pointAction('windgram');
+    // A popstate to an Auto entry takes no hold: no card waits on its build ("Loading forecast…"); the entry's site opens.
+    test.location.search = '?model=auto&lat=41&lon=-99&z=6&site=41.00000,-99.00000';
+    window.dispatchEvent(new Event('popstate'));
+    await until(() => expect(test.requests).toHaveLength(before + 2));
+    const next = later();
+    test.requests.at(-1)!.resolve({ build: next, frame: next.manifest.frames[0] });
+    await until(() => expect(mocks.point!.current).toEqual({ build: next, point: { lat: 41, lon: -99 } }));
+    expect(test.app.store.view.point.value).toMatchObject({ open: true, busy: false, expanded: false });
+  });
+
+  it.each(['fails', 'finds only an older run'])('lets a later Auto build close the card after an Update that %s', async outcome => {
+    const test = await harness();
+    mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
+    test.app.commands.updateRun();
+    const update = test.requests.at(-1)!, older = liveBuild({ buildId: '20261029T000000Z-00000000-0000-4000-8000-000000000000', cycle: '2026-10-29T00:00:00.000Z' });
+    if (outcome === 'fails') update.reject(new Error('offline')); else update.resolve({ build: older, frame: older.manifest.frames[0] });
+    await until(() => expect(test.app.store.view.notices.value.newRunState).not.toBe('loading'));
+    const next = later();
+    map.fire('moveend');
+    test.requests.at(-1)!.resolve({ build: next, frame: next.manifest.frames[0] });
+    await until(() => expect(test.app.store.view.forecast.value.build).toBe(next));
+    expect(mocks.point!.current).toBeNull();
+  });
+});
+
+describe('shows a model switch as busy, with its name', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  /** A GFS app on screen whose next latest-run reads wait. */
+  const onGfs = async () => {
+    const reads: { model: string; resolve: (build: unknown) => void }[] = [];
+    vi.spyOn(ApiClient.prototype, 'latest').mockImplementation(model => new Promise(resolve => reads.push({ model, resolve: resolve as never })));
+    const test = await harness(false, '?model=gfs&wind=0&lat=40&lon=-100&z=6', false);
+    reads.shift()!.resolve(test.build);
+    await until(() => expect(test.app.store.view.forecast.value.build).toBe(test.build));
+    return { ...test, reads };
+  };
+  const toasts = (app: ReturnType<typeof createPreviewApp>) => {
+    const win = new Window(), prevDoc = globalThis.document;
+    globalThis.document = win.document as unknown as Document;
+    const host = document.createElement('div');
+    try {
+      render(h(Toasts, { store: app.store, commands: app.commands }), host);
+      const at = (id: string) => host.querySelector<HTMLElement>(`#${id}`)!;
+      return { role: at('model-switch').getAttribute('role'), tone: at('model-switch').dataset.tone, text: at('model-switch').hidden ? '' : at('model-switch').textContent?.trim(), tileError: !at('tile-error').hidden, basemap: at('basemap-down').hidden ? '' : at('basemap-down').textContent?.trim() };
+    } finally { render(null, host); globalThis.document = prevDoc; void win.happyDOM.close(); }
+  };
+
+  it('names the model loading in a busy status toast and keeps the basemap notice', async () => {
+    const test = await onGfs();
+    test.app.store.writer.notices({ basemapDown: true });
+    void test.app.commands.selectModel('icon' as never);
+    expect(toasts(test.app)).toEqual({ role: 'status', tone: 'busy', text: 'Loading ICON…', tileError: false, basemap: 'Map tiles unavailable' });
+    await until(() => expect(test.reads).toHaveLength(1));
+    test.reads.shift()!.resolve(liveBuild({ model: 'icon' }));
+    await until(() => expect(test.app.store.view.forecast.value.build?.manifest.model).toBe('icon'));
+    expect(toasts(test.app).text).toBe('');
+  });
+
+  it('shows Auto as busy while the model on screen stays, until Auto settles', async () => {
+    const test = await onGfs();
+    void test.app.commands.selectModel('auto' as never);
+    await until(() => expect(toasts(test.app).text).toBe('Loading Auto…'));
+    expect(test.app.store.view.forecast.value.pendingModel).toBeNull();
+    const next = liveBuild({ model: 'icon' });
+    await until(() => expect(test.requests).not.toHaveLength(0));
+    test.requests.at(-1)!.resolve({ build: next, frame: next.manifest.frames[0] });
+    await until(() => expect(test.app.store.view.forecast.value.build).toBe(next));
+    expect(toasts(test.app).text).toBe('');
+  });
+
+  it.each(['icon', 'auto'])('goes back to the model on screen, without a read, when it is chosen while %s loads', async model => {
+    const test = await onGfs();
+    void test.app.commands.selectModel(model as never);
+    await until(() => expect(toasts(test.app).text).not.toBe(''));
+    await test.app.commands.selectModel('gfs' as never);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect([test.reads.length, test.app.store.view.forecast.value.build, toasts(test.app).text]).toEqual([model === 'icon' ? 1 : 0, test.build, '']);
+  });
+
+  it('ends on the second model chosen during a load', async () => {
+    const test = await onGfs();
+    void test.app.commands.selectModel('icon' as never);
+    void test.app.commands.selectModel('rrfs' as never);
+    await until(() => expect(test.reads.map(read => read.model)).toEqual(['icon', 'rrfs']));
+    expect(toasts(test.app).text).toBe('Loading RRFS…');
+    test.reads[1]!.resolve(liveBuild({ model: 'rrfs' }));
+    test.reads[0]!.resolve(liveBuild({ model: 'icon' }));
+    await until(() => expect(test.app.store.view.forecast.value.build?.manifest.model).toBe('rrfs'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect([test.app.store.view.intent.value.model, test.app.store.view.forecast.value.build?.manifest.model, toasts(test.app).text]).toEqual(['rrfs', 'rrfs', '']);
+  });
 });
 
 it('withholds map wind until the displayed Field matches the installed wind frame', async () => {
@@ -1235,7 +1408,7 @@ it('keeps sky on the hour the Field shows, including a reveal inside select, and
   expect(mocks.windShow).toHaveBeenLastCalledWith({ build: test.build, frame: f1.id });
   expect(mocks.liftSelect).not.toHaveBeenCalled();
   expect(test.app.store.view.notices.value.error).toBe('');
-  expect(overlayStatus(test.app.store.view).frameStatus).toBe('Field hidden');
+  expect(overlayStatus(test.app.store.view)).toBe('Field hidden');
 
   // Shown again before f1 loads, the Field still draws f0: every layer follows it, then the Field asks for f1.
   for (const show of [() => test.app.commands.toggleWeatherLayer('lift'), () => test.app.commands.selectLayer('lift')]) {

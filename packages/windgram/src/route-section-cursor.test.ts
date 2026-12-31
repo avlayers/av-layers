@@ -29,6 +29,26 @@ describe('route section cursor', () => {
     expect(hazardId).toBeTruthy();
     expect(host.querySelectorAll(`[fill="url(#${hazardId})"]`)).toHaveLength(1);
   });
+  it('names the hazard of the cursor column first on its tile and in the description', () => {
+    const host = document.createElement('div');
+    const cursor = mountRouteSection(host, input([
+      column(0, { hazard: 'storm', hazardLabel: 'Storm', parent: { label: 'RRFS Gusts', warning: true } }),
+      column(20_000, { hazard: 'hazard-data-missing', hazardLabel: 'Missing data' }), column(40_000)
+    ]));
+    const rows = () => [...host.querySelectorAll('[data-cursor-airspace] text')].map(node => node.textContent);
+    const at = (atM: number) => cursor.near({ atM, heightM: 1100, snap: null })!;
+    cursor.paint(at(0), false);
+    expect(rows()).toEqual(['Storm', 'RRFS Gusts']);
+    expect(host.querySelector('[data-cursor-airspace] > g')!.hasAttribute('data-nogo')).toBe(true);
+    expect(cursor.describe(at(0))).toMatch(/, Storm, RRFS Gusts$/);
+    cursor.paint(at(20_000), false);
+    expect(rows()).toEqual(['Missing data']);
+    expect(['data-nogo', 'data-unknown'].map(name => host.querySelector('[data-cursor-airspace] > g')!.hasAttribute(name))).toEqual([false, true]);
+    expect(cursor.describe(at(20_000))).toMatch(/, Missing data$/);
+    cursor.paint(at(40_000), false);
+    expect(rows()).toEqual([]);
+    expect(cursor.describe(at(40_000))).toMatch(/Climb [\d.]+ m\/s$/);
+  });
   it('snaps to the top of lift near it and never reads below the ground', () => {
     const { layout, cursor } = setup();
     expect(cursor.pick(layout.x(0), layout.y(2200) + 6)).toMatchObject({ index: 0, heightM: 2200, snap: 'tol' });
@@ -89,6 +109,18 @@ describe('route section cursor', () => {
     expect(tile('[data-tile-wind-speed]')).not.toBe('—');
     show(0, 2900);
     expect(tile('[data-tile-wind-speed]')).toBe('—');
+  });
+
+  it('reads No thermal only where the model has no lift', () => {
+    const none = { liftMslM: null, thermalTopM: null, lclM: null };
+    const columns = [column(0, { ...none, noLift: true }), column(10_000, { ...none, covered: false }), column(20_000, { pending: true }),
+      column(30_000, { wStarMps: null }), column(40_000, { wStarMps: 0 })];
+    const host = document.createElement('div'), cursor = mountRouteSection(host, input(columns));
+    const captionAt = (atM: number) => {
+      cursor.paint(cursor.near({ atM, heightM: 1500, snap: 'tol' })!, false);
+      return host.querySelector('[data-tile-climb-sub]')!.textContent;
+    };
+    expect([0, 10_000, 20_000, 30_000, 40_000].map(captionAt)).toEqual(['No thermal', '—', '—', '—', 'No thermal']);
   });
 
   it('reads only the reached column and interpolates inside its own profile', () => {

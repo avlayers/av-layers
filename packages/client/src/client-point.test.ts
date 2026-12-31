@@ -651,7 +651,7 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
       sha256: 'a'.repeat(64), indexSha256: 'b'.repeat(64), count: layout.pageCount(page), bytes: layout.pageCount(page) * layout.chunkBytes
     }));
     return {
-      version: 4 as const, frame: 'f001', levels: 4, tileSize: 16, fineTileSize: 64 as const,
+      version: 6 as const, frame: 'f001', levels: 4, tileSize: 16, fineTileSize: 64 as const,
       wind: makeShards(windLayout(native.grid.width, native.grid.height, 16, 4)), fineMask, fine: makeShards(windLayout(fine.grid.width, fine.grid.height, 64, undefined, count)),
       lift: liftOverviewStrides(fine.grid).map(stride => ({ stride, shards: makeShards(liftOverviewLayout(fine.grid, stride, stride === 2 ? count : undefined)) }))
     };
@@ -667,7 +667,7 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
     const fetchImpl = fakeFetch(url => {
       if (url.endsWith('/data/f001')) return jsonResponse(descriptor);
       const view = tiles[Number(url.split('/').at(-1))];
-      return view ? bytesResponse(new Uint8Array(view.buffer)) : new Response(null, { status: 404 });
+      return view ? bytesResponse(toBytePlanes(new Uint8Array(view.buffer), WIND_FINE_CELL_BYTES)) : new Response(null, { status: 404 });
     });
     const at = (col: number, row: number, signal?: AbortSignal) => cache.read(API, fetchImpl, build, { lat: row - 40, lon: col }, { signal });
     return { at, fetchImpl, fine };
@@ -740,7 +740,7 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
       fineTileView.setInt16(i, 2297, true);
       fineTileView.setUint8(i + 8, STATUS_VALID | 0x10); fineTileView.setUint8(i + 6, STATUS_NO_LIFT); fineTileView.setUint8(i + 7, STATUS_NO_LIFT);
     }
-    const fineReply = () => bytesResponse(fineTileBytes);
+    const fineReply = () => bytesResponse(toBytePlanes(fineTileBytes, WIND_FINE_CELL_BYTES));
     /** A build copy with its own buildId, so its terrain cache entry is fresh. */
     const variant = (buildId: string) => { const copy = structuredClone(deadlineBuild); copy.manifest.buildId = buildId; return copy; };
 
@@ -749,7 +749,7 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
     const loader = pointApi(build, (url, init) => {
       init?.signal?.throwIfAborted();
       if (url.pathname.endsWith('/data/f001')) { dataCalls++; return jsonResponse(descriptor); }
-      if (url.pathname.includes('/data/f001/fine/')) { dataCalls++; return bytesResponse(fineTileBytes); }
+      if (url.pathname.includes('/data/f001/fine/')) { dataCalls++; return fineReply(); }
       const payload = fixturePointFetch(build, String(url)) as Record<string, unknown>;
       if (url.pathname.endsWith('/sample')) {
         // All map frames interpolated or no-usable-lift so pointMapLift.terrainM === null
@@ -821,15 +821,6 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
     descGate.resolve();
     expect((await secondRead)?.status).toBe('valid');
     expect(descFetches).toBe(1);
-
-    // Version 5 serves the fine tile as byte planes; terrain reads the same elevation
-    const planarFetch = fakeFetch(input => {
-      const url = new URL(input);
-      if (url.pathname.endsWith('/data/f001')) return jsonResponse({ ...descriptor, version: 5 });
-      if (url.pathname.includes('/fine/')) return bytesResponse(toBytePlanes(fineTileBytes, WIND_FINE_CELL_BYTES));
-      throw new Error('Unexpected URL');
-    });
-    expect(await new PointTerrainCache().read(API, planarFetch, build, araPoint)).toMatchObject({ status: 'valid', elevationM: expect.closeTo(2297, 2) });
 
     // 1) Bounded terrain deadline: unresponsive terrain settles within 30 ms deadline so weather completes well under 180 ms
     const deadlineBuild = fixtureProfileBuild({ frameHours: [1, 2], mapFrameCount: 1 });

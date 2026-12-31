@@ -1,10 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiClient } from '@av/client';
-import { latLon, xy, type Box } from '@av/pilot';
-import { answerOf, evenly, mapSourceWith } from '../../../test/mapsource.ts';
+import { latLon, metresPerUnit, xy, type Box } from '@av/pilot';
+import { answerOf, evenly, mapSourceWith, varying } from '../../../test/mapsource.ts';
 import { unserved, valueOf } from '../../reading.ts';
-import { linesAt, pressureLattice } from './lines.ts';
-import { distanceM } from '@av/contracts/geometry';
+import { linesAt } from './lines.ts';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -18,26 +17,42 @@ interface Place {
   readonly lat: number;
   readonly lon: number;
 }
-/** The isobars if the pressure increases by 8 hPa for each degree to the north, and the last place with a value in a model that ends at `east`. */
+const RISING = (lat: number): number => 1012 + (lat - 47) * 8;
+/** The isobars from `/samples` if the pressure increases by 8 hPa for each degree to the north, and the last place with a value in a model that ends at `east`. */
 async function isobars(east = Infinity) {
   let last = -Infinity;
   const samples = async (_build: unknown, { points }: { points: readonly Place[] }) => ({
-    points: points.map(({ lat, lon }, index) => {
-      if (lon > east) return { index, sample: { frames: [{ layers: {} }] } };
+    points: points.map(({ lat, lon }) => {
+      if (lon > east) return { sample: { frames: [{ layers: {} }] } };
       last = Math.max(last, xy(lat, lon)[0]);
-      return {
-        index,
-        sample: { frames: [{ layers: { 'mslp-hpa': { status: 'valid', value: 1012 + (lat - 47) * 8 } } }] }
-      };
+      return { sample: { frames: [{ layers: { 'mslp-hpa': { status: 'valid', value: RISING(lat) } } }] } };
     })
   });
   const { maps } = mapSourceWith({
-    layers: { 'mslp-hpa': evenly(0) },
+    layers: { 'mslp-hpa': null },
     samples: samples as unknown as ApiClient['samples']
   });
   const { lines } = valueOf(await answerOf(() => linesAt(maps, 'pressure', 0, BOX, { model: null })))!;
   return { lines, last };
 }
+it('reads the pressure from its map-data field, with no samples request', async () => {
+  const samples = vi.fn();
+  const { maps } = mapSourceWith({ layers: { 'mslp-hpa': varying(RISING) }, samples });
+  const layer = vi.spyOn(maps, 'layer');
+  const { lines } = valueOf(await answerOf(() => linesAt(maps, 'pressure', 0, BOX, { model: null })))!;
+  expect(samples).not.toHaveBeenCalled();
+  // 64 field cells across the longer side of the view, a few for each point, not the level that the map draws at.
+  const { view } = layer.mock.calls[0]![1];
+  const [x0, y0, x1, y1] = view.box;
+  const across = Math.max(x1 - x0, y1 - y0) * metresPerUnit((y0 + y1) / 2);
+  expect(view.metresPerPixel({} as never)).toBeCloseTo(across / 64, 6);
+  const rounded = (drawn: typeof lines) =>
+    drawn.map(({ value, points }) => ({
+      value,
+      points: points.map(point => point.map(v => Math.round(v * 1e6) / 1e6))
+    }));
+  expect(rounded(lines)).toEqual(rounded((await isobars()).lines));
+});
 it('draws an isobar for every second hPa, where the pressure has this value', async () => {
   const { lines } = await isobars();
   expect(lines.length).toBeGreaterThan(1);
@@ -57,71 +72,4 @@ it('draws them up to the last place with a value', async () => {
 it('has no convergence lines on a grid that is too coarse for them', () => {
   const { maps } = mapSourceWith({ layers: { 'bl-convergence': evenly(0) } });
   expect(linesAt(maps, 'meeting', 0, BOX, { model: null })).toEqual(unserved('meeting'));
-});
-
-describe('pressure points on wide views (#1990)', () => {
-  // A view 5,000 km wide at its south edge, as for v1.
-  const [x0, y1] = xy(42, -15);
-  const [x1, y0] = xy(58, 45);
-  const WIDE: Box = [x0, y0, x1, y1];
-  const km = (a: Place, b: Place) => distanceM(a, b) / 1000;
-  const grid = (cols: number, rows: number) =>
-    Array.from({ length: cols * rows }, (_, n) =>
-      latLon([x0 + ((x1 - x0) * (n % cols)) / (cols - 1), y0 + ((y1 - y0) * Math.floor(n / cols)) / (rows - 1)])
-    );
-
-  it('keeps the points at most 350 km apart in requests of at most 64, and a close view on the old 8 x 8 in one request', async () => {
-    const { cols, rows } = pressureLattice(WIDE);
-    const points = grid(cols, rows);
-    const south = points.slice(-cols);
-    expect(cols * rows).toBeLessThanOrEqual(192);
-    expect(km(south[0]!, south[1]!)).toBeLessThanOrEqual(350);
-    expect(km(points[0]!, points[cols]!)).toBeLessThanOrEqual(350);
-    expect(pressureLattice(BOX)).toMatchObject({ cols: 8, rows: 8 });
-  });
-
-  it('closes a ring around a 600 km low that the old 8 x 8 points missed', async () => {
-    const { cols, rows } = pressureLattice(WIDE);
-    const fresh = grid(cols, rows);
-    const old = grid(8, 8);
-    const centres = fresh
-      .flatMap((p, n) =>
-        n % cols < cols - 1 && n < fresh.length - cols
-          ? [{ lat: (p.lat + fresh[n + cols + 1]!.lat) / 2, lon: (p.lon + fresh[n + cols + 1]!.lon) / 2 }]
-          : []
-      )
-      .filter(c => c.lat > 46 && c.lat < 54 && c.lon > -10 && c.lon < 40);
-    const centre = centres.reduce((best, c) =>
-      Math.min(...old.map(p => km(p, c))) > Math.min(...old.map(p => km(p, best))) ? c : best
-    );
-    const pressure = (p: Place) => 1012 - 8 * Math.exp(-(km(p, centre) ** 2) / (2 * 255 ** 2));
-    expect(Math.min(...old.map(pressure))).toBeGreaterThan(1008);
-    const asked: number[] = [];
-    const samples = async (_build: unknown, { points }: { points: readonly Place[] }) => {
-      asked.push(points.length);
-      return {
-        points: points.map((point, index) => ({
-          index,
-          sample: { frames: [{ layers: { 'mslp-hpa': { status: 'valid', value: pressure(point) } } }] }
-        }))
-      };
-    };
-    const { maps } = mapSourceWith({
-      layers: { 'mslp-hpa': evenly(0) },
-      samples: samples as unknown as ApiClient['samples']
-    });
-    const { lines } = valueOf(await answerOf(() => linesAt(maps, 'pressure', 0, WIDE, { model: null })))!;
-    expect(Math.max(...asked)).toBeLessThanOrEqual(64);
-    const [cx, cy] = xy(centre.lat, centre.lon);
-    const rings = lines.filter(
-      ({ value, points }) =>
-        value === 1008 &&
-        distanceM(latLon(points[0]!), latLon(points.at(-1)!)) < 1000 &&
-        Math.min(...points.map(([x]) => x)) < cx &&
-        Math.max(...points.map(([x]) => x)) > cx &&
-        Math.min(...points.map(([, y]) => y)) < cy &&
-        Math.max(...points.map(([, y]) => y)) > cy
-    );
-    expect(rings).toHaveLength(1);
-  });
 });

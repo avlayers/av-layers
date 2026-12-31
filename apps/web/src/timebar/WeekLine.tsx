@@ -159,8 +159,8 @@ export function WeekLine() {
   const hill = hillAt(days[pageOf(t)]!.bars, offsetOf(hourOf(t)), tall);
   const passing = passingT();
   const markers =
-    (passing === null ? '' : placed({ x: xAt(passing) }, passingArt(FLOOR))) +
-    placed({ x }, markerArt(hourOf(S.t), { hill, floor: FLOOR }));
+    placed({ x }, markerArt(hourOf(S.t), { hill, floor: FLOOR })) +
+    (passing === null ? '' : placed({ x: xAt(passing) }, passingArt(hourOf(passing), FLOOR)));
   return (
     <div class="weekline">
       <PlayButton size="lg" />

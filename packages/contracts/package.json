@@ -40,6 +40,7 @@
     "./models": "./src/products.ts",
     "./credits": "./src/credits.ts",
     "./model-options": "./src/model-options.ts",
+    "./model-names": "./src/model-names.ts",
     "./fixture-product": "./src/fixture-product.ts",
     "./client-error": "./src/client-error.ts",
     "./zod": "./src/zod.ts"

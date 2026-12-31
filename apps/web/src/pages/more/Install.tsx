@@ -4,11 +4,12 @@ import { Button, Icon } from '@av/ui';
 import { canInstall } from '../../dom/install.ts';
 import { PageHead } from '../../parts/Head.tsx';
 import './commands.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
-const Then = () => <Icon id="next" size="sm" bold />;
+const Then = () => <Icon id={paneIcons.next} size="sm" bold />;
 const OnApple = () => (
   <>
-    Safari <Icon id="share" size="lg" />
+    Safari <Icon id={paneIcons.share} size="lg" />
     <Then />
     <Icon id="plus" size="lg" /> Add to Home Screen
   </>
@@ -21,7 +22,7 @@ const OneTap = () => (
 );
 const InMenu = () => (
   <>
-    Browser menu <Icon id="more" size="lg" bold />
+    Browser menu <Icon id={paneIcons.more} size="lg" bold />
     <Then />
     Install app
   </>

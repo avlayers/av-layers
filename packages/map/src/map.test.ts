@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gridRelief, metresPerUnit, routeLine, WORLD, xy, type Pos, type View } from '@av/pilot';
+import { routeLine, WORLD, xy, type Pos, type View } from '@av/pilot';
 import {
   clampView,
   edges,
@@ -162,7 +162,7 @@ describe('marks of launches', () => {
   it('give the chosen launch its room before the others, with its name', () => {
     const [first, ...others] = place([wish('a', 100, 100), wish('b', 101, 100, { chosen: true, blank: true })]);
     expect([first, others]).toEqual([
-      { id: 'b', x: 101, y: 100, form: 'full', label: { side: 'right', from: 28 } },
+      { id: 'b', x: 101, y: 100, form: 'full', label: { side: 'right', from: 21 } },
       [{ id: 'a', x: 100, y: 100, form: 'small', label: null }]
     ]);
     expect(place([wish('a', 100, 100, { chosen: true, named: false })], true)[0]).toMatchObject({
@@ -180,7 +180,7 @@ describe('marks of launches', () => {
   it('shorten a name that fits on neither side', () => {
     const name = 'x'.repeat(40);
     expect(place([wish('a', 250, 100, { name, chosen: true })])[0]).toMatchObject({
-      label: { side: 'left', from: 28, max: 216 }
+      label: { side: 'left', from: 21, max: 223 }
     });
     expect(place([wish('a', 250, 100, { name })])[0]).toEqual({
       id: 'a',
@@ -191,7 +191,7 @@ describe('marks of launches', () => {
     });
   });
   it('have the name on the side with space', () => {
-    expect(place([wish('a', 370, 100)])[0]!.label).toEqual({ side: 'left', from: 20 });
+    expect(place([wish('a', 370, 100)])[0]!.label).toEqual({ side: 'left', from: 15 });
     expect(
       place(
         [wish('a', 100, 100)],
@@ -344,31 +344,4 @@ describe('a coloured picture', () => {
     expect([0.4, 0.6].map(share => isPainted(some, none, share))).toEqual([true, false]);
     expect([0.4, 0.6].map(share => isPainted(none, some, share))).toEqual([false, true]);
   });
-});
-
-it('returns heights of the terrain for the 3D view', async () => {
-  const { World } = await import('./relief/world.ts');
-  const middle = xy(47, 11);
-  const cell = 20;
-  const relief = gridRelief({
-    x0: middle[0] - 600,
-    y0: middle[1] - 600,
-    size: cell,
-    cols: 60,
-    rows: 60,
-    z: Array.from({ length: 3600 }, (_, n) => 1000 + (n % 60) * 10)
-  });
-  const world = new World(middle, relief, relief);
-  const at = world.toPoint(middle[0] + 100, middle[1] - 40, 1500);
-  const back = world.fromPoint(at);
-  expect(at[0]).toBeCloseTo(0.1 * metresPerUnit(middle[1]), 6);
-  expect(at[2]).toBeLessThan(0);
-  expect(back).toEqual([
-    expect.closeTo(middle[0] + 100, 4),
-    expect.closeTo(middle[1] - 40, 4),
-    expect.closeTo(1500, 4)
-  ]);
-  expect(world.inside(...middle)).toBe(true);
-  expect(world.fine().corners.every(Number.isFinite)).toBe(true);
-  expect(world.light(360, { height: 40, from: 135 }).some(v => v > 0)).toBe(true);
 });

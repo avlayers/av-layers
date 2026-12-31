@@ -468,7 +468,7 @@ describe('whole-domain v5 production', () => {
     expect(surface(serial, 'fine').layers).toEqual(['usable-lift-msl', 'usable-lift-agl']);
     expect(surface(serial, 'fine').terrain).toMatchObject({ coverageHash: surface(serial, 'fine').coverage.hash, layoutVersion: 1 });
     expect((serial.metrics.capacity as { estimatedPeakBytes: number }).estimatedPeakBytes).toBeLessThan(BUILD_BUDGETS.workingSetBytes);
-    expect(checkPerformance(serial)).toMatchObject({ passed: true, observed: { tiles: 0 } });
+    expect(checkPerformance(serial).passed).toBe(true);
 
     // Midnight rollover: an 18Z parent run behind a 00Z regional cycle is the run the picker names.
     const forcingCycle = '2026-06-20T18:00:00.000Z';
@@ -531,7 +531,7 @@ describe('whole-domain v5 production', () => {
     expect(foreignRead).not.toHaveBeenCalled();
     const head = vi.spyOn(store, 'head');
     await publish(store, out, manifest, { authority, validated: sealed, publishNumericWind: true });
-    expect(head.mock.calls.filter(([key]) => (key.endsWith('.bin') && !key.includes('/map-data/')) || key.endsWith('.pmtiles'))).toEqual([]);
+    expect(head.mock.calls.filter(([key]) => (key.endsWith('.bin') && !key.includes('/map-data/')))).toEqual([]);
     expect(store.objects.has('catalog/gfs/latest.json')).toBe(true);
     await verifySampleServing(store, manifest, configured);
   }, 60_000);
@@ -638,12 +638,11 @@ describe('whole-domain v5 production', () => {
     }
     const manifestBytes = await readFile(path);
     expect(() => parseBoundedJson(manifestBytes, MAX_METADATA_JSON_TOKENS)).not.toThrow();
-    expect(checkPerformance(manifest).observed.tiles).toBe(0);
     expect(manifest.metrics.frames).toBeUndefined();
     expect(manifest.metrics.acquisition).toBeUndefined();
     const privateReceipt = receipts.at(-1)!;
     expect(Object.keys(privateReceipt.metrics.frames)).toEqual([manifest.frames.at(-1)!.id]);
-    expect(privateReceipt.metrics.renderer).toMatchObject({ fine: { tiles: 0 } });
+    expect(privateReceipt.metrics.packFinishWallMs).toBeGreaterThanOrEqual(0);
     store.objects.set(`builds/${manifest.model}/${manifest.buildId}/manifest.json`, { bytes: manifestBytes, etag: 'manifest' });
     await verifySampleServing(store, manifest, configured);
     const provenanceKey = manifest.source.provenanceKey!, provenanceBytes = await readFile(join(out, provenanceKey));
@@ -725,8 +724,8 @@ describe('whole-domain v5 production', () => {
     const manifest = await readV5(path);
     expect(manifest.surfaces.every(surface => surface.coverage.maxZoom === 0)).toBe(true);
     expect(surface(manifest, 'fine').coverage.hash).toBe(setup.fine.hash);
-    expect(manifest.metrics.renderer).toEqual({ native: { tiles: 0 }, fine: { tiles: 0 } });
-    expect(manifest.metrics.capacity).toMatchObject({ deriveWorkers: 0, tiles: 0 });
+    expect(manifest.metrics.renderer).toBeUndefined();
+    expect(manifest.metrics.capacity).toMatchObject({ deriveWorkers: 0 });
     const inputs = { product: changed, mask: master, provider: source.provider };
     await expect(verifyBuildReceipts(out, manifest, store, undefined, inputs)).resolves.not.toHaveLength(0);
     for (let index = 0; index < manifest.surfaces.length; index++) {
@@ -759,47 +758,14 @@ describe('whole-domain v5 production', () => {
     expect(checkPerformance(unsafe).failures).toContain('invalid v5 shard size');
   });
 
-  it('rejects invalid v5 elapsed, RSS, and tile metrics', async () => {
+  it('rejects invalid v5 elapsed and RSS metrics', async () => {
     const manifest = await builtManifest();
     const invalid = structuredClone(manifest);
     invalid.metrics.elapsedMs = -1;
     invalid.metrics.peakRssBytes = BUILD_BUDGETS.peakRssBytes + 1;
-    invalid.metrics.renderer = { native: { tiles: -1 }, fine: { tiles: 4 } };
     const result = checkPerformance(invalid);
     expect(result.passed).toBe(false);
-    expect(result.failures).toEqual(expect.arrayContaining(['missing or invalid elapsedMs', `peakRssBytes: ${invalid.metrics.peakRssBytes} exceeds ${BUILD_BUDGETS.peakRssBytes}`, 'missing or invalid renderer tile counts']));
-  });
-
-  it('counts distinct native and fine raster work for direct and assembled v5 builds', async () => {
-    const manifest = await builtManifest();
-    manifest.metrics.capacity = { tiles: 8 };
-    for (const renderer of [
-      { native: { tiles: 4 }, fine: { tiles: 4 } },
-      { shards: [{ native: { tiles: 2 }, fine: { tiles: 2 } }, { native: { tiles: 2 }, fine: { tiles: 2 } }] }
-    ]) {
-      manifest.metrics.renderer = renderer;
-      const result = checkPerformance(manifest);
-      expect(result.passed).toBe(true);
-      expect(result.observed.tiles).toBe(8);
-    }
-    manifest.metrics.capacity = { tiles: 9 };
-    expect(checkPerformance(manifest).failures).toContain('rendered tile count differs from admitted coverage');
-    delete manifest.metrics.renderer;
-    expect(checkPerformance(manifest).passed).toBe(false);
-  });
-
-  it('keeps the v5 physical tile work limit inclusive and rejects malformed renderer counters', async () => {
-    const manifest = await builtManifest();
-    delete manifest.metrics.capacity;
-    manifest.metrics.renderer = { native: { tiles: 0 }, fine: { tiles: BUILD_BUDGETS.tiles } };
-    expect(checkPerformance(manifest)).toMatchObject({ passed: true, observed: { tiles: BUILD_BUDGETS.tiles } });
-    manifest.metrics.renderer = { native: { tiles: 0 }, fine: { tiles: BUILD_BUDGETS.tiles + 1 } };
-    expect(checkPerformance(manifest).failures).toContain(`tiles: ${BUILD_BUDGETS.tiles + 1} exceeds ${BUILD_BUDGETS.tiles}`);
-    for (const renderer of [null, { shards: [] }, { native: { tiles: 4 } },
-      { native: { tiles: 1.5 }, fine: { tiles: 4 } }, { native: { tiles: Number.MAX_SAFE_INTEGER }, fine: { tiles: 1 } }]) {
-      manifest.metrics.renderer = renderer;
-      expect(checkPerformance(manifest).failures).toContain('missing or invalid renderer tile counts');
-    }
+    expect(result.failures).toEqual(expect.arrayContaining(['missing or invalid elapsedMs', `peakRssBytes: ${invalid.metrics.peakRssBytes} exceeds ${BUILD_BUDGETS.peakRssBytes}`]));
   });
 
   it('acquires positive fine donors outside the public native mask without changing output support', async () => {
@@ -1131,7 +1097,6 @@ describe('whole-domain v5 production', () => {
     expect(threaded.workingSet.deriveSharedInputs).toBe(input.terrainBytes + fine.coverage.blockIds.byteLength
       + fine.coverage.offsets.byteLength + fine.coverage.output.byteLength + fine.coverage.halo.byteLength + activeBytes + copyBytes);
     expect(threaded.deriveFrameCopyBytes).toBe(copyBytes + BUILD_BUDGETS.workingSetBytes - threaded.estimatedPeakBytes);
-    expect(admitted.tiles).toBe(0);
     expect(admitted.estimatedPeakBytes).toBe(Object.values(admitted.workingSet).reduce((sum, value) => sum + value, 0));
     expect(fine.coverage.offsets[fine.coverage.blockIds.length]).toBe(180);
     expect(admitted.fineStoredCells).toBe((17 + 17 + 5) * 5);
@@ -1255,7 +1220,7 @@ it('keeps map bytes fixed across skipped hours, source intervals and native-only
   expect(serial.artifacts).toEqual([]);
   expect(surface(serial, 'native').samples.channelCount).toBe(140);
   expect(surface(serial, 'fine').samples.channelCount).toBe(2);
-  expect(serial.metrics.capacity).toMatchObject({ frames: 5, mapFrames: 1, tiles: 0 });
+  expect(serial.metrics.capacity).toMatchObject({ frames: 5, mapFrames: 1 });
   for (const [index, hour] of configured.frameHours.entries()) {
     const frame = serial.frames[index]!;
     expect(Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)).toBe((hour >= 123 ? 3 : 1) * 3_600_000);
@@ -1271,7 +1236,6 @@ it('keeps map bytes fixed across skipped hours, source intervals and native-only
   expect(first.status).toBe('valid'); expect(last.status).toBe('valid');
   expect(last.levels[0]!.temperatureC).toBe(first.levels[0]!.temperatureC);
 
-  expect(later.artifacts).toEqual([]);
   expect(later.surfaces.map((item: { id: string }) => item.id)).toEqual(['native']);
   expect(parallel.frames).toEqual(serial.frames);
   expect(parallel.mapFrameCount).toBe(1);
@@ -1301,7 +1265,6 @@ it('builds maps that end before frames in map and tail shards with serial parity
   expect(plan.groups).toEqual([[2], [4], [8, 12], [16, 20]]);
   await expect(createBuildPlan({ out: await temp.dir('av-wd-tail-override-'), cycle: CYCLE, ...inputs, wholeDomain: setup, shards: 2 })).rejects.toThrow('without tail shards');
   // The tail shards carry native samples and profiles only; map shards carry numeric map-data and fine samples.
-  expect(receipts.map(receipt => receipt.artifacts.length)).toEqual([0, 0, 0, 0]);
   expect(receipts.map(receipt => (receipt.numeric?.frames.length ?? 0) > 0)).toEqual([true, true, false, false]);
   expect(receipts.slice(2).map(receipt => receipt.surfaces.map((item: { id: string }) => item.id))).toEqual([['native'], ['native']]);
   for (const manifest of [serial, parallel]) {

@@ -11,7 +11,6 @@ import { planShardedPackedSample, prepareShardedSamplePackLayout } from '@av/rec
 import worker, { createApp } from '../src/index';
 import { createV5Fixture } from './v5-fixture';
 import { coverageMemory, resolveSparseCoverage } from '../src/coverage';
-import { publishedStar } from '~tests/legacy-stars.js';
 import { inFlightAllocationBytes, ISOLATE_CACHE_BUDGETS, ResourceLimitError } from '../src/resources';
 
 const now = Date.parse('2026-10-30T00:00:00Z');
@@ -247,15 +246,9 @@ describe('read-only worker', () => {
     // The parcel methods as production published them before the parcel bump: v2 with today's content.
     const v2 = ['soaring', 'cloud', 'wind'].reduce((descriptors, group) => earlier(descriptors, `native-${group}-v3`, `native-${group}-v2`), current);
     expect(Object.keys(v2.methods)).toEqual(expect.arrayContaining(['native-soaring-v2', 'native-cloud-v2', 'native-wind-v2']));
-    const published = (['v18', 'v17', 'v16', 'v15', 'v14', 'v13'] as const).map(generation => {
-      const { layers, method } = publishedStar('gfs', generation) as unknown as { layers: typeof current.layers; method: (typeof current.methods)[string] };
-      return [{ ...current, layers: { ...current.layers, ...layers },
-        methods: { ...Object.fromEntries(Object.entries(current.methods).filter(([id]) => id !== star)), [method.id]: method } }, 200] as const;
-    });
     const liftId = current.layers['usable-lift-msl']!.methodId, lift = current.methods[liftId]!;
     const driftedCloud = { ...current, methods: { ...current.methods, [liftId]: { ...lift, caveats: [...lift.caveats.slice(0, -1), 'changed'] } } };
-    const legacyStormV1 = createWholeDomainDescriptors(gfs, { legacyStormLevel: 'v1' });
-    const cases = [[both, 200], [sameContentV12V2, 200], [v2, 200], [legacyStormV1, 200], ...published,
+    const cases = [[both, 200], [sameContentV12V2, 200], [v2, 200],
       [driftedCloud, 503], [later, 503], [renamed, 503], [drift, 503]] as const;
     const publication = await realPublication(gfs, '20261030T000000Z-12345678-1234-4234-8234-000000000010', now);
     for (const [descriptors, status] of cases) {

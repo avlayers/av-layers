@@ -1,5 +1,5 @@
 import { normalizeLon } from '@av/contracts/geometry';
-import type { ForecastRequestHandle, ForecastRequestSpec, PinnedBuild, PreparationBudget } from '@av/client';
+import { drawableFrames, type ForecastRequestHandle, type ForecastRequestSpec, type PinnedBuild, type PreparationBudget } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { type WindDataCache, type WindPreparedGrid, type WindReference, WindCapacityError, WindDataSource, preparedBounds } from '@av/client/wind';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
@@ -384,7 +384,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   function ordered(): string[] {
     const s = state();
     if (!s.build || !s.selectedFrame) return [];
-    const frames = renderedFrames(s.build.manifest).map(frame => frame.id);
+    const frames = drawableFrames(s.build).map(frame => frame.id);
     const frameIndex = new Map<string, number>();
     for (let i = 0; i < frames.length; i++) if (!frameIndex.has(frames[i]!)) frameIndex.set(frames[i]!, i);
     const index = frameIndex.get(s.selectedFrame) ?? -1;
@@ -418,7 +418,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   function horizonWindow(): string[] {
     const s = state();
     if (!s.build) return [];
-    const frames = s.selectedFrame ? ordered() : renderedFrames(s.build.manifest).map(frame => frame.id);
+    const frames = s.selectedFrame ? ordered() : drawableFrames(s.build).map(frame => frame.id);
     return frames.slice(0, horizonLimit(frames));
   }
   function cancelOutOfWindowPreparation(): void {
@@ -426,11 +426,11 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (!new Set(allowedFrames()).has(preparing.job.frame)) cancelPreparation();
   }
   function sourceHorizon(target: PinnedBuild): number {
-    const total = renderedFrames(target.manifest).length;
+    const total = drawableFrames(target).length;
     if (total <= 1) return 1;
     if (constrainedNetwork()) return Math.max(1, target === state().build ? allowedFrames().length : Math.min(total, CONSTRAINED_HORIZON_FRAMES));
     if (target === state().build) {
-      const hinted = hintedFrames(renderedFrames(target.manifest).map(frame => frame.id));
+      const hinted = hintedFrames(drawableFrames(target).map(frame => frame.id));
       // The full intent prices tile padding. A shorter horizon can more than double bytes per hour.
       if (hinted.length) return offWifi() ? hinted.length : Math.min(hinted.length, WIFI_HORIZON_FRAMES);
     }

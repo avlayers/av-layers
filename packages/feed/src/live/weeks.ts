@@ -31,7 +31,7 @@ export function createHourOf(): HourOf {
       at: ms,
       hour: hourOfDay(clock, ms),
       validAt: now.at,
-      rough: next.shown ? null : ('outlook' as const)
+      rough: next.hourly ? null : ('outlook' as const)
     };
     const hour = fromRun(hourFrom(frames, build, when), isWithdrawn);
     made.set(key, hour);

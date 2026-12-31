@@ -1,6 +1,6 @@
 import { formatAltitude, type DisplayUnits } from '@av/client';
 import { displayedWindSpeed, shownClearanceM, windSpeedUnitLabel } from '@av/contracts/units';
-import { HAZARD_GLYPH, HAZARD_WORD } from '../point/hazard-items';
+import { HAZARD_GLYPH, HAZARD_WORD, hazardWord } from '../point/hazard-items';
 import type { GlyphId } from '../../ui/glyphs';
 import { distanceText } from '../../ui/distance';
 import type { Verdict } from '@av/client/route/reading';
@@ -14,12 +14,11 @@ export function verdictBadge(verdict: Verdict, units: DisplayUnits): { glyph: Gl
   switch (verdict.kind) {
     case 'hazard': {
       const factor = verdict.factor === 'unknown' ? null : verdict.factor;
-      return { glyph: (factor && HAZARD_GLYPH[factor]) ?? 'warn', figure: null, tone: 'hazard', label: (factor && HAZARD_WORD[factor]) ?? 'Hazard' };
+      return { glyph: (factor && HAZARD_GLYPH[factor]) ?? 'warn', figure: null, tone: 'hazard', label: hazardWord(factor) };
     }
     case 'parent-hazard': {
       const factor = verdict.factor === 'unknown' ? null : verdict.factor;
-      const word = (factor && HAZARD_WORD[factor]) ?? 'Hazard';
-      return { glyph: (factor && HAZARD_GLYPH[factor]) ?? 'warn', figure: verdict.model, tone: 'hazard', label: `${verdict.model} ${word}` };
+      return { glyph: (factor && HAZARD_GLYPH[factor]) ?? 'warn', figure: verdict.model, tone: 'hazard', label: `${verdict.model} ${hazardWord(factor)}` };
     }
     case 'headwind': case 'crosswind': {
       const head = verdict.kind === 'headwind', speed = `${displayedWindSpeed(Math.abs(verdict.mps), units) ?? 0}`;

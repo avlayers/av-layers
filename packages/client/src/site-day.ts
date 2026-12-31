@@ -1,15 +1,17 @@
 /** Solar bounds and scheduled forecast times for one local calendar day. */
 import { MINUTE_MS } from '@av/contracts/time';
-import { solarPosition, sunriseSunsetInRange } from '@av/solar';
+import { solarPosition, sunriseSunsetOfDay } from '@av/solar';
 import { frameStepMs, localMs, nextDay, timeZoneOffsetMinutesAt, zoneClock } from './client-time.ts';
 import type { GeoPoint, PinnedBuild } from './client-types.ts';
 
+/** `sun`: the day's sunrise and the sunset after it, which can fall on the next date; null where the sun does not rise or set. */
 export function siteDay(day: string, timeZone: string, point: GeoPoint) {
   const start = localMs(day, 0, timeZone), end = localMs(nextDay(day), 0, timeZone);
-  const sun = sunriseSunsetInRange(point.lat, point.lon, start, end);
-  const daylight = (ms: number) => ms >= start && ms < end && (sun
-    ? ms >= sun.sunrise && ms <= sun.sunset
-    : solarPosition(point.lat, point.lon, ms).isDaylight);
+  const sun = sunriseSunsetOfDay(point.lat, point.lon, start, end);
+  const isUp = (ms: number) => solarPosition(point.lat, point.lon, ms).isDaylight;
+  // Before sunrise the sun is up only when the last day's sunset falls after this midnight.
+  const lateDusk = sun !== null && isUp(start);
+  const daylight = (ms: number) => ms >= start && ms < end && (sun ? (ms < sun.sunrise ? lateDusk && isUp(ms) : ms <= sun.sunset) : isUp(ms));
   return { start, end, daylight, sun };
 }
 

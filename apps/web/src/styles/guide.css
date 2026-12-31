@@ -161,7 +161,7 @@
   }
   .guide-bands > [data-lift] {
     padding: var(--wm-space-sm) 0;
-    background: var(--lift);
+    background: var(--lift-chip);
     color: var(--on-lift);
   }
   .guide-bands > small {

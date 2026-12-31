@@ -1,10 +1,10 @@
 import { DAY_MS as DAY, HOUR_MS, MINUTE_MS } from '@av/contracts/time';
-import { classifyForecastDays, LIFT_LAYERS, lateRun, localMs, resolveAutoBuild, runCycle, timeZoneOffsetMinutesAt, zoneClock, type ApiClient, type GeoPoint, type PinnedBuild } from '@av/client';
+import { classifyForecastDays, hourlyFrameCount, LIFT_LAYERS, lateRun, localMs, resolveAutoBuild, runCycle, timeZoneOffsetMinutesAt, zoneClock, type ApiClient, type GeoPoint, type PinnedBuild } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import { getProduct } from '@av/contracts/models';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { renderedFrames, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
-import { round } from './hours.ts';
+import { localTime, round } from './hours.ts';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -28,6 +28,17 @@ export function instant(time: string, zone: string): number {
 export type Api = Pick<ApiClient, 'catalog' | 'latest' | 'run' | 'sample' | 'pointSeries' | 'profile'> & Partial<Pick<ApiClient, 'isWithdrawn'>>;
 export type Place = Readonly<GeoPoint>;
 export interface Options { readonly appOrigin: string; readonly now: () => number; readonly signal: AbortSignal }
+
+/** An answer's opening: when it was asked, and the place with its time zone (`today` there where the answer has days). */
+export const opening = (now: number, { lat, lon }: Place, zone: { readonly timeZone: string; readonly isUtcFallback: boolean }, today?: string) => ({
+  now_utc: new Date(now).toISOString(), place: { lat, lon, time_zone: zone.timeZone, time_zone_is_utc_fallback: zone.isUtcFallback, ...today === undefined ? {} : { today } }
+});
+
+/** What a past day read from a kept run is: its forecast, how long before the day's afternoon (`AFTERNOON`) it was made, and the hour from which a run made during the day read it. */
+export const pastRun = ({ manifest }: PinnedBuild, date: string, timeZone: string, hourlyFrom: number | undefined) => ({
+  basis: 'forecast_not_observed' as const, lead_hours: Math.round((localMs(date, AFTERNOON, timeZone) - Date.parse(manifest.cycle)) / HOUR_MS),
+  ...hourlyFrom === undefined ? {} : { partial_day: true, hourly_from: localTime(hourlyFrom, timeZone) }
+});
 
 /** Which run an answer read, how old its data is, when the next one starts, and the model's ground height at the place. */
 export function basis(build: PinnedBuild, now: number, groundM: number | null = null) {
@@ -77,8 +88,8 @@ export const covers = (model: ModelId, place: Place) => { const product = getPro
 
 /** The frames of `date` a run maps hourly or has as outlook points, as the `point` tool sorts them, with their times; `tail` holds a map day's three-hourly points past the hourly map. */
 export function dayFrames({ manifest }: PinnedBuild, date: string, timeZone: string) {
-  const mapped = new Set(renderedFrames(manifest).map(frame => frame.id));
-  const day = classifyForecastDays(manifest.frames, index => mapped.has(manifest.frames[index]!.id), timeZone).find(row => row.day === date);
+  const hourly = hourlyFrameCount(manifest);
+  const day = classifyForecastDays(manifest.frames, index => index < hourly, timeZone).find(row => row.day === date);
   const timed = (list: readonly number[]) => new Map(list.map(at => [at, Date.parse(manifest.frames[at]!.validTime)]));
   if (!day || day.kind === 'dropped') return null;
   return day.kind === 'map' ? { kind: day.kind, frames: timed(day.map), tail: timed(day.tail) } : { kind: day.kind, frames: timed([...day.map, ...day.tail]), tail: timed([]) };

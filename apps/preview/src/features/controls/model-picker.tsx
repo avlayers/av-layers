@@ -18,7 +18,8 @@ export function ModelPicker({ store, commands }: { store: PreviewStore; commands
       model: intent.model,
       pinned: Boolean(intent.requestedRun),
       build: forecast.build && !forecast.expired ? forecast.build : null,
-      disabled: forecast.mapFailed || forecast.pendingModel !== null,
+      // A second choice during a load replaces the first.
+      disabled: forecast.mapFailed,
       runAge: store.view.notices.value.runAge,
       isOnline: online.value,
       held: heldModels.value

@@ -1,6 +1,7 @@
 // The route section's cursor: the Windgram's crosshair and tile, stepping column to column and snapping to the
 // levels a pilot reads (ground, top of lift, cloud base, condensation level, cloud top), never below the ground.
 
+import { isHazard } from '@av/client';
 import { windFromComponents } from '@av/soaring';
 import { cursorParts, paintCursor, type CalloutHorizontalSide } from './windgram-callout-placement.ts';
 import { bindTile, type TileReading } from './route-tile.ts';
@@ -81,7 +82,8 @@ function windAt(input: RouteSectionInput, column: RouteSectionColumn, heightM: n
   return { speedKt: mpsToKnots(wind.speedMps!), directionDeg: wind.directionDeg };
 }
 
-function routeClimb(column: RouteSectionColumn, heightM: number) {
+function routeClimb(column: RouteSectionColumn, heightM: number): { estimatedClimbMps: number | null; peakClimbMps: number | null } {
+  if (column.pending || !column.covered) return { estimatedClimbMps: null, peakClimbMps: null };
   const ground = Number.isFinite(column.groundM) ? column.groundM : null;
   const climb = estimateThermalClimbAtHeight(heightM, ground, column.liftMslM, column.thermalTopM, column.lclM, column.wStarMps);
   // On the ground there is no climb to read. The tile then shows the column's peak.
@@ -93,7 +95,9 @@ const routeReading = (column: RouteSectionColumn, heightM: number, input: RouteS
   heightM, ...windAt(input, column, heightM), ...routeClimb(column, heightM), thermalTopM: column.thermalTopM,
   cloudBaseM: column.cloudBaseM, overdeveloped: column.overdeveloped,
   cloudCapped: column.cloudBaseM !== null && column.liftMslM !== null && column.liftMslM >= column.cloudBaseM - 2,
-  cloudCoverPercent: column.cloudCoverPercent, precipMmHr: column.precipMmHr
+  cloudCoverPercent: column.cloudCoverPercent, precipMmHr: column.precipMmHr,
+  // A known lift top, ground and w* that give no climb; without one of them the climb is unknown.
+  noLift: column.covered && !column.pending && (column.noLift || (column.wStarMps !== null && Number.isFinite(column.groundM)))
 });
 
 /** `showRows` puts the airspace rows' markup under the tile (route-section.ts owns that HTML sink). */
@@ -111,14 +115,16 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     if (cached) return cached;
     const [from, to] = layout.span(index);
     const found = routeZonesAt(scale, input.airspace ?? [], from, to);
-    // Airspace that failed to load over the column: a `?` chip first (as on the point's Windgram), the words in the description.
-    const label = (tag: string, nogo = false) => found.unshift({ tag, nogo, floor: null, ceiling: null, above: false });
+    // Airspace that failed to load over the column: a `?` chip (as on the point's Windgram), the words in the description.
+    const label = (tag: string, nogo = false, unknown = false) => found.unshift({ tag, nogo, unknown, floor: null, ceiling: null, above: false });
     if (input.airspaceUnknown?.some(([a, b]) => a < to && from < b)) label(UNKNOWN_TAG);
     const column = columns[index];
     if (column?.lowCloud) label('Low cloud · Base ?');
     if (column?.boundaryIncomplete) label('Grid edge · < 15 km');
     const parent = column?.parent;
     if (parent) label(parent.label, parent.warning);
+    // The column's own hazard leads: in the no-go colour as a parent's warning, missing data in the no-data grey.
+    if (column?.hazardLabel) label(column.hazardLabel, isHazard(column), !isHazard(column));
     zones.set(index, found);
     return found;
   };
