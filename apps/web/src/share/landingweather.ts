@@ -3,10 +3,11 @@ import { valueOf } from '@av/feed';
 import { isWarning, latLon, NO_CALL, rainCall, REASONS, type Pos } from '@av/pilot';
 import { HOUR_MS } from '@av/air/math';
 import { clockNow, dayOf, format, lastHour, weekOf } from '@av/state';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 export interface Note {
-  readonly icon: IconName;
+  readonly icon: IconRef;
   readonly text: string;
   /** No rain and no storm: the icon is enough. */
   readonly isDry?: true;
@@ -42,7 +43,7 @@ export function weatherNote(at: Pos, t: number): Note | null {
     return { icon, text: `${name}${from}, early or other landing possible` };
   }
   const [next] = wet;
-  if (!next) return isKnown ? { icon: 'sun', text: 'No rain or storms', isDry: true } : null;
+  if (!next) return isKnown ? { icon: paneIcons.sun, text: 'No rain or storms', isDry: true } : null;
   const { icon, name } = REASONS[next.reason!];
   const from = clock(next.hour - 1);
   return { icon, text: isKnown ? `Dry until ${from}` : `${name} from ${from}` };

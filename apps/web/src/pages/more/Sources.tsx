@@ -8,6 +8,7 @@ import { mapStage } from '../../map/MapView.tsx';
 import { photoCredits } from '../../map/photo.ts';
 import { PageHead } from '../../parts/Head.tsx';
 import { LinkLine } from '../Line.tsx';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 /** The sources of the forecasts, launches and airspace. The map lists its own. */
 const SOURCES: readonly Credit[] = [
@@ -51,14 +52,14 @@ export const Sources = () => (
         <RunLine key={run.model} run={run} />
       ))}
       {[...(mapStage()?.land?.credits ?? []), ...SOURCES].map(({ name, what, url }) => (
-        <LinkLine key={name} href={url} icon="link" name={name} small={what} />
+        <LinkLine key={name} href={url} icon={paneIcons.link} name={name} small={what} />
       ))}
       {photoCredits().map(({ name, url }) =>
         url ? (
-          <LinkLine key={name} href={url} icon="link" name={name} small="Imagery" />
+          <LinkLine key={name} href={url} icon={paneIcons.link} name={name} small="Imagery" />
         ) : (
           <div key={name} class="line">
-            <Icon id="sat" size="lg" />
+            <Icon id={paneIcons.sat} size="lg" />
             <b>
               {name}
               <small>Imagery</small>
@@ -67,7 +68,7 @@ export const Sources = () => (
           </div>
         )
       )}
-      <LinkLine href={SOURCE_CODE} icon="link" name="Source code" small="AGPL-3.0" />
+      <LinkLine href={SOURCE_CODE} icon={paneIcons.link} name="Source code" small="AGPL-3.0" />
       {!isInvented() && <LinkLine href="/v2/THIRD_PARTY_NOTICES.txt" icon="file" name="Licences" />}
     </div>
   </>

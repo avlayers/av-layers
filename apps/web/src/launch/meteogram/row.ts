@@ -3,7 +3,7 @@ import type { CheckId, Spot, Verdict } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { circle, rect, words } from '@av/sky/svg';
 import { NOTHING_THERE, type Assessment } from '@av/state';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import { blankAt } from '@av/ui';
 import { EDGE, GUTTER, spread } from '@av/charts';
 import { failed, type Hours } from '../../paint/chart.ts';
@@ -23,7 +23,7 @@ export interface Day {
 }
 export interface Row {
   readonly high: number;
-  readonly icon: IconName;
+  readonly icon: IconRef;
   readonly name: string;
   /** What lines and colours mean, for a long press on the icon. */
   readonly legend?: string;
@@ -41,7 +41,7 @@ export interface Row {
 export type MakeRow = (day: Day, ids: readonly CheckId[]) => Row | null;
 const BLANK_HIGH = 38;
 /** A check without data. */
-export const blankRow = ({ w }: Day, icon: IconName, name: string, why = NOTHING_THERE): Row => ({
+export const blankRow = ({ w }: Day, icon: IconRef, name: string, why = NOTHING_THERE): Row => ({
   high: BLANK_HIGH,
   icon,
   name: `${name}, ${why.name.toLowerCase()}`,

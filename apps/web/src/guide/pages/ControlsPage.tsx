@@ -4,6 +4,7 @@ import { isWide } from '@av/state';
 import { nameOfPage } from '../../parts/panes.ts';
 import { Art, Line, Sign } from '../parts.tsx';
 import { CONTROLS, type ControlRow, type Gesture } from '../words.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 const ring = (r: number): string => circle('finger-ring', 0, 0, r);
 /** An arrow away from the finger, turned clockwise from the right. */
@@ -27,7 +28,7 @@ const ControlSign = ({ of }: { readonly of: ControlRow[0] }) =>
 const KeysButton = () => (
   <button class="guide-line" data-act="show:keys">
     <span>
-      <Sign id="kbd" />
+      <Sign id={paneIcons.kbd} />
     </span>
     <b>{nameOfPage('keys')}</b>
   </button>

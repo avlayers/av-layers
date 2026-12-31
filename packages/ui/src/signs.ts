@@ -1,7 +1,7 @@
 /** Icons, marks and areas without data as SVG text, for drawings and for `Svg`. Their look is in styles/signs.css. */
 import { circle, drawing, group, hatching, path, rect, type Box, type Data } from '@av/sky/svg';
 import { iconSizes, markSizes, type IconSize, type MarkSize } from '@av/tokens';
-import { icons, type IconName } from '@av/tokens/icons';
+import { icons, type IconName, type IconRef } from '@av/tokens/icons';
 
 /** The grid of every icon. */
 const GRID = [0, 0, 24, 24] as const;
@@ -13,15 +13,17 @@ export interface IconLook {
 /** `art` has the strokes of an icon, for code that loads only its own icons. */
 export const artSvg = (art: string, size: IconSize = 'md', look: IconLook = {}): string =>
   drawing('icon', { width: iconSizes[size], height: iconSizes[size], view: GRID }, art, { size, ...look });
-export const iconSvg = (id: IconName, size?: IconSize, look?: IconLook): string => artSvg(icons[id], size, look);
+/** The art of an icon, from its name or as it is. */
+const artOf = (icon: IconRef): string => (Object.hasOwn(icons, icon) ? icons[icon as IconName] : icon);
+export const iconSvg = (id: IconRef, size?: IconSize, look?: IconLook): string => artSvg(artOf(id), size, look);
 /** An icon in a drawing, centred on a point. It has the text colour of the drawing. */
 export function artAt(art: string, x: number, y: number, size: IconSize = 'md', data: Data = {}): string {
   const wide = iconSizes[size];
   const place = { x: x - wide / 2, y: y - wide / 2, width: wide, height: wide, view: GRID };
   return drawing('icon', place, art, { size, ...data });
 }
-export const iconAt = (id: IconName, x: number, y: number, size?: IconSize, data?: Data): string =>
-  artAt(icons[id], x, y, size, data);
+export const iconAt = (id: IconRef, x: number, y: number, size?: IconSize, data?: Data): string =>
+  artAt(artOf(id), x, y, size, data);
 
 /** `wait` keeps the place of a call that is loading. */
 export type MarkKind = 'ok' | 'care' | 'no' | 'unknown' | 'wait';
@@ -77,7 +79,7 @@ export const hatch = (id: string, box: Box): string => hatching(id, 7) + rect(''
 const PLATE = 11;
 /** What stands over an area without data. */
 interface NoData {
-  readonly icon?: IconName | undefined;
+  readonly icon?: IconRef | undefined;
   /** The word that a tap on the sign shows, if a tap on the area does not show it. */
   readonly hold?: string;
 }
@@ -85,7 +87,7 @@ interface NoData {
 export const signOver = (x: number, y: number, art: string, data: Data = {}): string =>
   group('', circle('plate', x, y, PLATE) + artAt(art, x, y, 'xs'), data);
 export const noDataAt = (x: number, y: number, { icon = 'help', ...data }: NoData = {}): string =>
-  signOver(x, y, icons[icon], data);
+  signOver(x, y, artOf(icon), data);
 /** An area without data in a drawing. */
-export const blankAt = (id: string, box: Required<Omit<Box, 'round'>>, icon?: IconName): string =>
+export const blankAt = (id: string, box: Required<Omit<Box, 'round'>>, icon?: IconRef): string =>
   hatch(id, box) + noDataAt(box.x + box.width / 2, box.y + box.height / 2, { icon });

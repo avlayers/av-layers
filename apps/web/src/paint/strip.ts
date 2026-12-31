@@ -4,7 +4,7 @@ import { clamp, mix } from '@av/air/math';
 import { drawing } from '@av/sky/svg';
 import { barsOf, dayVerdictText, liftIn, soonBars, whyMissing, type Bars } from '@av/state';
 import { drawnScale } from '@av/tokens';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import { blankAt, hatch } from '@av/ui';
 import { barNumbers, hills, NUMBERS, signs, verdicts, type Row } from './hills.ts';
 import { weather } from './weather.ts';
@@ -68,7 +68,7 @@ interface BlankStyle {
   /** In a column of strips without data only one has a sign. */
   readonly hasSign?: boolean;
 }
-function blankStrip(id: string, w: number, h: number, icon: IconName, { top = 1, hasSign = true }: BlankStyle): string {
+function blankStrip(id: string, w: number, h: number, icon: IconRef, { top = 1, hasSign = true }: BlankStyle): string {
   const box = { x: 0, y: top, width: w, height: h - top - 1 };
   return drawing('strip', { width: w, height: h }, hasSign ? blankAt(id, box, icon) : hatch(id, box));
 }

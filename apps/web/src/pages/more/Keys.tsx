@@ -3,6 +3,7 @@ import { S } from '@av/state';
 import { Icon, Switch } from '@av/ui';
 import { PageHead } from '../../parts/Head.tsx';
 import './commands.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 export const KEYS: readonly { readonly keys: readonly string[]; readonly does: string }[] = [
   { keys: ['←', '→'], does: 'Hour' },
@@ -53,7 +54,7 @@ export const Keys = () => (
         ))}
       </dl>
       <Switch act="single-keys" label="Shortcuts: single keys" on={!S.hasNoLetterKeys}>
-        <Icon id="kbd" size="lg" />
+        <Icon id={paneIcons.kbd} size="lg" />
         Shortcuts
       </Switch>
     </div>

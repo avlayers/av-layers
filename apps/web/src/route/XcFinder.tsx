@@ -21,7 +21,7 @@ import {
   XC_WING_OPTIONS,
   type Command
 } from '@av/state';
-import type { IconName } from '@av/tokens/icons';
+import type { IconRef } from '@av/tokens/icons';
 import { Blank, Icon, Mark, Segments, Svg, Toggle } from '@av/ui';
 import { useEffect, useRef } from 'preact/hooks';
 import { useLoadedRows } from '../parts/loadedRows.ts';
@@ -30,6 +30,7 @@ import { verdictAlong } from './flight.ts';
 import { thumb } from './Saved.tsx';
 import { callOf, heading, isActiveEstimate, rowsOf, startClock, xcEstimate } from './xc.ts';
 import { XcWait } from './XcWait.tsx';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 const XC_WINDOWS = [
   { value: 'hour', show: 'Hour' },
@@ -42,7 +43,7 @@ const MODE_META: Readonly<Record<XcMode, readonly [string, string]>> = {
   open: ['→', 'Open distance']
 };
 /** Its sign and name, and for a hazard its name along the way. */
-type CauseRow = readonly [IconName, string, string?];
+type CauseRow = readonly [IconRef, string, string?];
 const UNFLYABLE_CAUSE: Readonly<Record<XcUnflyableCause, CauseRow>> = {
   'airspace-surface': ['air', 'Airspace', 'Airspace'],
   'airspace-ceiling': ['air', 'Airspace', 'Airspace'],
@@ -51,7 +52,7 @@ const UNFLYABLE_CAUSE: Readonly<Record<XcUnflyableCause, CauseRow>> = {
   'low-cloud': ['cloud', 'Low cloud', 'Low cloud'],
   gusts: ['gust', 'Gusts', 'Gusts'],
   'wind-aloft': ['aloft', 'Wind aloft', 'Wind aloft'],
-  hazard: ['hazard', 'Hazard at start', 'Hazard'],
+  hazard: [paneIcons.hazard, 'Hazard at start', 'Hazard'],
   'low-top': ['top', 'Low top'],
   'no-lift': ['sink', 'No lift'],
   'no-route': ['route', 'No XC route'],
@@ -60,9 +61,9 @@ const UNFLYABLE_CAUSE: Readonly<Record<XcUnflyableCause, CauseRow>> = {
   'no-daylight': ['moon', 'Night']
 };
 
-function taskNotes(t: XcTask): readonly (readonly [IconName, string])[] {
-  const out: (readonly [IconName, string])[] = [];
-  if (t.dangerAirspace) out.push(['hazard', t.windAdvisory ? 'Danger · Windy' : 'Danger']);
+function taskNotes(t: XcTask): readonly (readonly [IconRef, string])[] {
+  const out: (readonly [IconRef, string])[] = [];
+  if (t.dangerAirspace) out.push([paneIcons.hazard, t.windAdvisory ? 'Danger · Windy' : 'Danger']);
   else if (t.windAdvisory) out.push(['wind', 'Windy']);
   if (t.domainClipped) out.push(['globe', 'Model edge']);
   if (!t.robustLate30m) out.push(['clock', 'Tight window']);
@@ -92,7 +93,7 @@ function unflyableBlank(
   fmt: Format,
   clock: ReturnType<typeof clockNow>,
   agl: boolean
-): readonly [IconName, string, undefined, 'no'?] {
+): readonly [IconRef, string, undefined, 'no'?] {
   const cause: XcUnflyableCause = d?.cause ?? why ?? 'unavailable';
   const [icon, base, near] = UNFLYABLE_CAUSE[cause];
   const fallback = d?.scope === 'corridor' && near ? `${near} nearby` : base;
@@ -102,13 +103,13 @@ function unflyableBlank(
   return [icon, label, undefined, near ? 'no' : undefined];
 }
 
-const tileBlank = (icon: IconName, label: string, retry?: Command, verdict?: 'no') => (
+const tileBlank = (icon: IconRef, label: string, retry?: Command, verdict?: 'no') => (
   <div class="wave-blank" role={retry ? undefined : 'status'}>
     <Blank size="tile" icon={icon} label={label} {...(retry && { retry })} {...(verdict && { verdict })} />
   </div>
 );
 const labelOf = (...parts: readonly (string | false | undefined)[]) => parts.filter(Boolean).join(', ');
-const noteChip = ([id, text]: readonly [IconName, string]) => (
+const noteChip = ([id, text]: readonly [IconRef, string]) => (
   <small key={id}>
     <Icon id={id} size="xs" /> {text}
   </small>

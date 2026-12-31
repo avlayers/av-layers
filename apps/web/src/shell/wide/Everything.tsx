@@ -8,6 +8,7 @@ import { Page } from '../../launch/pages.tsx';
 import { offerBelow } from '../../map/tools.ts';
 import { hourScale } from '../../paint/chart.ts';
 import { picture } from '../../paint/picture.ts';
+import { paneIcons } from '@av/tokens/pane-icons';
 
 /** Least width for three columns, px. */
 const THIRD_FROM = 1700;
@@ -26,9 +27,9 @@ export const WideHead = ({ spot }: { readonly spot: Spot }) => (
     {isPaneFull() && !S.words && !offerBelow() && <RouteButton />}
     <ShareButton />
     {isPaneFull() ? (
-      <IconButton act="whole" icon="shrink" label="Back to the map" word="Map" />
+      <IconButton act="whole" icon={paneIcons.shrink} label="Back to the map" word="Map" />
     ) : (
-      <IconButton act="whole" icon="grow" label="All charts" word="Charts" />
+      <IconButton act="whole" icon={paneIcons.grow} label="All charts" word="Charts" />
     )}
   </LaunchHead>
 );

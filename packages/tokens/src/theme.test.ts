@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { rgb } from './color.ts';
 import { tokensCss } from './css.ts';
 import { icons } from './icons.ts';
+import { paneIcons } from './pane-icons.ts';
 import { land, landNames } from './land.ts';
 import { scales, type Scale } from './scales.ts';
 import { dark, light, type ColorName } from './theme.ts';
@@ -89,7 +90,7 @@ it('has one colour per step of a scale, and warm colours of decreasing luminance
   }
 });
 it('has no colours in icons', () => {
-  for (const [name, body] of Object.entries(icons))
+  for (const [name, body] of Object.entries({ ...icons, ...paneIcons }))
     expect(body.replaceAll('currentColor', ''), name).not.toMatch(/#[0-9a-f]{3}|rgb|stroke="(?!none)/i);
 });
 it('knows of every style of the land whether it is dark', () => {
