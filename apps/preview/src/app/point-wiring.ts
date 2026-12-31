@@ -503,6 +503,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     },
     isOpen: () => Boolean(view.point.value.open || feature.current || feature.pending),
     close() {
+      const wasOpen = wiring.isOpen();
       dropSpotWait();
       ease = null; held = null; cardPushed = false; expandedPushed = false; fullPushed = false;
       options.timeline()?.setHighlightedDays(null);
@@ -510,7 +511,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       marker.clear(); anchor.clear();
       feature.close();
       // Focus inside the closed card would fall to the page; the map takes it, so keys keep working.
-      if (doc && active && (active === doc.body || active.closest?.('#point-card, #point-summary, #point-wind-ribbon, #windgram-bar, .day-views'))) doc.querySelector<HTMLElement>('#map .maplibregl-canvas')?.focus({ preventScroll: true });
+      if (wasOpen && doc && active && (active === doc.body || active.closest?.('#point-card, #point-summary, #point-wind-ribbon, #windgram-bar, .day-views'))) doc.querySelector<HTMLElement>('#map .maplibregl-canvas')?.focus({ preventScroll: true });
       options.onWindgramExit?.();
     },
     cancelEase() { dropSpotWait(); ease = null; },
