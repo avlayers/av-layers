@@ -16,7 +16,7 @@ import type { XcAirspaceIndex } from './airspace.ts';
 import { buildCandidateGraph, linkVertices } from './candidate-graph.ts';
 import { createChainEvaluator, resolveOriginAir } from './leg-evaluator.ts';
 import {
-  airspaceTilesAround, airspaceTilesForBox, buildMapDataXcLattice, classifyHardHazard, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
+  airspaceRing, airspaceTilesAround, airspaceTilesForBox, buildMapDataXcLattice, classifyHardHazard, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
   getLatticeMetricBasis, isHardHazard, locateLatticePoint, oct8, selectSolarDayFrames, solarDayIndex, xcHazardInputs,
   DIRS, effectiveXcAirspeedMps, prepareSolvedLattice, solveXcGrid, solveXcOpenGrid, suggestXcRoutes, wingFromSpeedKmh,
   XC_HAZ_GUST, XC_HAZ_LOW_CLOUD, XC_HAZ_RAIN, XC_HAZ_STAR, XC_HAZ_STORM, XC_HAZ_WIND_ALOFT,
@@ -36,7 +36,7 @@ const pointAir = (maxAltitudeM: XcAirspaceIndex['maxAltitudeM'], more: Partial<X
   maxAltitudeM,
   traceLeg: (lat0, lon0, lat1, lon1) => {
     const at = (t: number, groundM: number) => maxAltitudeM(lat0 + (lat1 - lat0) * t, lon0 + (lon1 - lon0) * t, groundM);
-    return { maxAltitudeM: (t0, t1, groundM) => Math.min(at(0.5 * (t0 + t1), groundM), at(t1, groundM)), touchesDanger: () => false };
+    return { maxAltitudeM: (t0, t1, groundM) => Math.min(at(0.5 * (t0 + t1), groundM), at(t1, groundM)), edgeIn: t0 => t0, touchesDanger: () => false };
   },
   ...more
 });
@@ -1178,7 +1178,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const seen = new Set<string>();
       for (let i = 0; i < 60; i++) {
         const la0 = random(-45.4, -44.5), lo0 = random(168.2, 169.4), dLa = random(-45.4, -44.5) - la0, dLo = random(168.2, 169.4) - lo0;
-        const leg = air.traceLeg(la0, lo0, la0 + dLa, lo0 + dLo), n = 40, samples = 24;
+        const leg = air.traceLeg(la0, lo0, la0 + dLa, lo0 + dLo), n = 40, samples = 24, ahead: [number, boolean][] = [];
         for (let k = 0; k < n; k++) {
           let cap = Infinity, danger = false;
           for (let j = 0; j <= samples; j++) {
@@ -1193,10 +1193,62 @@ describe('@av/xc space-time solver & task optimizer', () => {
           seen.add(`${got === -Infinity ? 'blocked' : Math.round(got)}`).add(`danger ${hit}`);
           steps++;
           if (got === cap && hit === danger) equal++;
+          ahead.push([got, hit]);
+          // Up to the first edge every part of the step is the same.
+          const edge = leg.edgeIn(k / n, (k + 1) / n);
+          const part = (j: number) => [leg.maxAltitudeM((k + j / 8) / n, (k + (j + 1) / 8) / n, 400), leg.touchesDanger((k + j / 8) / n, (k + (j + 1) / 8) / n, 400, 900, 1200)];
+          for (let j = 1; j < 8 && (k + (j + 1) / 8) / n < edge; j++) expect(part(j)).toEqual(part(0));
         }
+        // Tracing follows the flight. Read from the end back, a leg is the same.
+        const back = air.traceLeg(la0, lo0, la0 + dLa, lo0 + dLo);
+        for (let k = n - 1; k >= 0; k--) expect([back.maxAltitudeM(k / n, (k + 1) / n, 400), back.touchesDanger(k / n, (k + 1) / n, 400, 900, 1200)]).toEqual(ahead[k]);
       }
       expect(equal / steps).toBeGreaterThan(0.99);
       expect(seen).toEqual(new Set(['Infinity', 'blocked', '1646', '2866', 'danger true', 'danger false']));
+    });
+
+    it('suggests the same routes when it repeats the steps at the top of the lift as when it flies each one', () => {
+      const air = createXcAirspaceIndex(new Map([123, 124].map(x => [x * 128 + 81, decodeAirspaceMvtTile(encodeMvtTile(x, 81, [
+        { ...zones[2]!, f: '7000 ft MSL' },
+        { k: 'nogo', c: 'P', n: 'P1', f: '0 ft GND', t: '4000 ft MSL', s: -45.24, nLat: -45.16, w: 168.4, e: 168.62 },
+        { k: 'danger', c: 'D', n: 'D1', f: '0 ft GND', t: '9000 ft MSL', s: -44.9, nLat: -44.6, w: 168.3, e: 169.2 }
+      ]))])));
+      // An edge at every step leaves nothing to repeat.
+      const each: XcAirspaceIndex = { ...air, traceLeg: (...leg) => Object.assign(air.traceLeg(...leg), { edgeIn: (t0: number) => t0 }) };
+      let seed = 7;
+      const random = (lo: number, hi: number) => { seed = (seed * 48271) % 2147483647; return lo + (hi - lo) * seed / 2147483647; };
+      const seen = new Set<string>();
+      for (let day = 0; day < 8; day++) {
+        const lattice = makeSyntheticLattice({ lat0: -45, lon0: 168.75, columns: 24, rows: 24, frameCount: 7, windU: random(-4, 4), windV: random(-4, 4) }), cells = 576;
+        const gusty = new Uint8Array(lattice.hazard.length);
+        for (let f = 0; f < 7; f++) {
+          const ceiling = random(2000, 2800), climb = random(1, 2.8);
+          for (let c = 0; c < cells; c++) {
+            lattice.ceilingM[f * cells + c] = ceiling + random(-150, 150);
+            lattice.climbMps[f * cells + c] = random(0, 1) < 0.06 ? 0 : climb * random(0.7, 1.2);
+            if (random(0, 1) < 0.05) gusty[f * cells + c] = lattice.hazard[f * cells + c] = 1;
+            if (f > 4 && random(0, 1) < 0.1 * (f - 4)) lattice.daylight[f * cells + c] = 0;
+          }
+        }
+        const suggest = (airspace: XcAirspaceIndex) => suggestXcRoutes({ ...lattice, windOnlyHazard: gusty, airspace }, { lat: -45 + 0.02 * day, lon: 168.75 }, { mode: (['auto', 'flat', 'fai'] as const)[day % 3], maxEvaluations: 1500 });
+        const repeated = suggest(air);
+        expect(repeated).toEqual(suggest(each));
+        for (const r of repeated.routes) seen.add(r.mode).add(r.dangerAirspace ? 'danger' : 'clear').add(r.windAdvisory ? 'wind' : 'calm');
+      }
+      expect(seen).toEqual(new Set(['fai', 'flat', 'oar', 'open', 'danger', 'clear', 'wind', 'calm']));
+    });
+
+    it('repeats no step past the last daylight frame of the launch', () => {
+      const lattice = makeSyntheticLattice({ lat0: -45, lon0: 148, frameCount: 7, windU: -3 });
+      // The launch is dark an hour before the west of its leg.
+      for (let i = 5 * 1024; i < lattice.daylight.length; i++) if (i >= 6 * 1024 || i % 32 > 13) lattice.daylight[i] = 0;
+      const vertices = ([[-45, 148], [-45.02, 147.5]] as const).map(([lat, lon]) => ({ ...locateLatticePoint(lattice, lat, lon), tp: { lat, lon, groundM: 600 }, clipped: false, distM: 0, azDeg: 0, score: 0 }));
+      const fly = (edgeIn: (t0: number) => number) => createChainEvaluator(
+        { ...lattice, airspace: { maxAltitudeM: () => Infinity, traceLeg: () => ({ maxAltitudeM: () => Infinity, touchesDanger: () => false, edgeIn }) } },
+        XC_POLAR_PRESETS['pg-sport'], { vertices, ...linkVertices(vertices, 'open') }, vertices[0]!.cell, null, [0, 1, 2, 3, 4]
+      ).evalChain([0, 1], 3, 'open', 29_067); // a step begins within 1 ms of the last frame
+      expect(fly(t0 => t0)).not.toBeNull();
+      expect(fly(() => Infinity)).toEqual(fly(t0 => t0));
     });
 
     describe('a leg through one odd-shaped no-go zone', () => {
@@ -1205,7 +1257,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const blocked = (rings: number[][], [ax, ay]: [number, number], [bx, by]: [number, number]) => {
         const xs = rings.flat().filter((_, i) => i % 2 === 0), ys = rings.flat().filter((_, i) => i % 2 === 1);
         const poly = {
-          ...tile.polys[0]!, rings: rings.map(ring => Int32Array.from(ring)),
+          ...tile.polys[0]!, rings: rings.map(ring => airspaceRing(Int32Array.from(ring))),
           x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys)
         };
         const everyBin = { polys: [poly], offsets: Uint32Array.from({ length: 257 }, (_, i) => i), indices: new Uint16Array(256) };
@@ -1233,6 +1285,17 @@ describe('@av/xc space-time solver & task optimizer', () => {
         const ring = [3024, 3715, 3204, 3795, 3204, 3965, 3024, 3965];
         const steps = blocked([ring], [2904.6040124370224, 3661.9351166386764], [3333.368335754559, 3852.4970381131375]);
         expect(steps).toEqual([0, 0, 1, 1, 1, 1, 1, 0, 0, 0].map(Boolean));
+      });
+
+      it.each([40, 100])('ends at each edge of a zone with %i edges', n => {
+        const at = (r: number, i: number): [number, number] => [4000 + r * Math.cos(i * 2 * Math.PI / n), 4000 + r * Math.sin(i * 2 * Math.PI / n)];
+        const ring = Array.from({ length: n }, (_, i) => at(2000, i).map(Math.round)).flat();
+        // From the centre through the middle of each edge, a little past half way and a little short of it.
+        for (let i = 0; i < n; i++) {
+          for (const [r, last] of [[3940, 6], [4070, 5]] as const) {
+            expect(blocked([ring], [4000, 4000], at(r, i + 0.5)), `edge ${i}`).toEqual(Array.from({ length: 10 }, (_, k) => k < last));
+          }
+        }
       });
 
       it('keeps it shut across an edge that two of its parts share', () => {
@@ -2932,7 +2995,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
         maxAltitudeM: (_, lon) => lon >= west && lon <= east ? cap : Infinity,
         traceLeg: (_, a, _lat, b) => ({
           maxAltitudeM: (t0, t1) => Math.min(a + (b - a) * t0, a + (b - a) * t1) <= east && Math.max(a + (b - a) * t0, a + (b - a) * t1) >= west ? cap : Infinity,
-          touchesDanger: () => false
+          touchesDanger: () => false,
+          edgeIn: (t0, t1) => Math.min(...[west, east].map(at => (at - a) / (b - a)).filter(t => t >= t0 && t <= t1))
         })
       };
     };
@@ -2942,6 +3006,14 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(across()).toMatchObject({ cruxClearanceM: 268, distanceKm: 28 });
     expect(across({ airspace: shelf(6600, 7900) })).toBeNull();
     expect(across({ airspace: shelf(6600, 6900, 1700) })).toBeNull();
+    // 160 m over the crest at the end of the leg is too low for a turn and enough for a goal, also after the turn was refused.
+    const lowEnd = createChainEvaluator({ ...shelfLat, airspace: shelf(27_700, 27_900, 1560) }, sport, aroundGraph, uCell, 1200, [0, 1, 2, 3]);
+    expect([[0, 1, 2], [0, 1]].map(chain => lowEnd.evalChain(chain, 0, 'open') !== null)).toEqual([false, true]);
+    // Surface gusts of 30 m/s stop a landing. A turn high above them stands.
+    const gusty = new Uint8Array(F * cells), gustQ = new Uint8Array(F * cells);
+    for (let f = 0; f < F; f++) { gusty[f * cells + vCell] = 1; gustQ[f * cells + vCell] = 30 * 4; }
+    const gusts = createChainEvaluator({ ...shelfLat, hazard: gusty, windOnlyHazard: gusty, windTermQ: gustQ }, sport, aroundGraph, uCell, 1200, [0, 1, 2, 3]);
+    expect([[0, 1], [0, 1, 2]].map(chain => gusts.evalChain(chain, 0, 'open') !== null)).toEqual([false, true]);
     expect(across({ windU: shelfLat.windU.slice().fill(-5) })).toBeNull();
     const overShelf = uCell + 1;
     for (const [field, value] of [['climbMps', 0], ['ceilingM', 1749], ['hazard', 1], ['unavailable', 1], ['daylight', 0]] as const) {
