@@ -106,6 +106,7 @@ export class WindOverlay implements MapChannel {
   private applyOptions(options: WindOverlayOptions): void {
     if (this.destroyed) return;
     this.options = options;
+    if (this.mapLost) return;
     try { this.deck.setOptions(options); } catch { /* the map is replacing its style; the next map sync re-applies them */ }
   }
 

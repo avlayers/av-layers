@@ -48,6 +48,7 @@ it('stays unmounted and ignores layer pushes or restores after WebGL context los
   const rendered = vi.fn();
   host.onAfterRender(rendered);
   expect(host.attach('wind')).toBe(true);
+  expect(host.attach('lift')).toBe(true);
   expect(host.mounted).toBe(true);
   const pushedBefore = deck.layers.length;
 
@@ -57,5 +58,6 @@ it('stays unmounted and ignores layer pushes or restores after WebGL context los
   expect(host.restore()).toBe(false);
   expect(host.attach('lift')).toBe(false);
   host.setLayers('wind', ['w2'] as never);
+  host.detach('lift');
   expect(deck.layers.length).toBe(pushedBefore);
 });

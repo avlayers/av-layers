@@ -75,6 +75,7 @@ export class MapDeck {
   }
 
   private push(): void {
+    if (this.lost) return;
     this.overlay?.setProps({ layers: ORDER.flatMap(owner => this.layers.get(owner) ?? []) });
   }
 

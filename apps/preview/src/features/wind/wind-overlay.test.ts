@@ -71,6 +71,8 @@ it('delegates render state, memory, pressure, and map events', () => {
   expect(instance.data).toHaveLength(0);
   overlay.install({ sample: () => ({ status: 0, u: 1, v: 2 }) }, null, 'replace', 'f004');
   expect(instance.data).toHaveLength(0);
+  overlay.update({ theme: 'stone', opacity: 1, opacityChoices: {}, units: 'imperial', peeking: false, customLayer: null, reference: 'agl', liftVisible: true, cloudsVisible: true, rainVisible: true, isobarsVisible: true, convergenceLinesVisible: false, ascentOnly: false, airspaceVisible: false, windVisible: true, windStyle: 'barbs', windPaused: false });
+  expect(instance.options.length).toBe(before + 2);
   overlay.destroy();
 });
 
