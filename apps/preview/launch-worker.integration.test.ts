@@ -19,7 +19,7 @@ beforeEach(async () => {
   const shell = await readFile(new URL('./launches.html', import.meta.url), 'utf8');
   const names = Object.fromEntries([...sites.bySlug].map(([slug, site]) =>
     [slug, [site.english || site.name, [site.regionEnglish || site.region, site.country].filter(Boolean).join(', '), resolveSiteTimeZone(site.lat, site.lon).timeZone]]));
-  vi.stubGlobal('LAUNCH_HEAD', { shell, names, revision: 'release', policy: "frame-ancestors 'none'", analytics: '' });
+  vi.stubGlobal('LAUNCH_HEAD', { shell, names, moved: { 'us-pnw-old-north': north }, revision: 'release', policy: "frame-ancestors 'none'", analytics: '' });
 });
 
 it('serves distinct launch HTML from the first response with stable canonical and social URLs', async () => {
@@ -43,6 +43,12 @@ it('serves distinct launch HTML from the first response with stable canonical an
   expect(sionPage).toContain('<title>Sion · AV Layers</title>');
   expect(sionPage).toContain('content="Sion · Valais, CH"');
   expect(await request(south!, { method: 'HEAD' }).text()).toBe('');
+});
+
+it('sends an old slug to its launch with the query', () => {
+  const response = request('US-PNW-Old-North?t=2026-12-22T21:00Z');
+  expect(response.status).toBe(301);
+  expect(response.headers.get('location')).toBe(`/launches/${north}?t=2026-12-22T21:00Z`);
 });
 
 it('previews a shared hour in launch time with a distinct social URL and validator', async () => {
@@ -102,7 +108,7 @@ it('adds the Cloudflare Web Analytics script only to named public launch pages w
   const names = Object.fromEntries([...sites.bySlug].map(([slug, site]) =>
     [slug, [site.english || site.name, [site.regionEnglish || site.region, site.country].filter(Boolean).join(', '), resolveSiteTimeZone(site.lat, site.lon).timeZone]]));
   const analytics = analyticsTag({ [ANALYTICS_ENV]: '1' });
-  vi.stubGlobal('LAUNCH_HEAD', { shell, names, revision: 'release', policy: "frame-ancestors 'none'", analytics });
+  vi.stubGlobal('LAUNCH_HEAD', { shell, names, moved: { 'us-pnw-old-north': north }, revision: 'release', policy: "frame-ancestors 'none'", analytics });
 
   const named = await request(south!).text();
   expect(named).toContain(`src="${ANALYTICS_SCRIPT_SRC}"`);
@@ -123,7 +129,7 @@ it('preloads the launch page chunk, style, and catalog on named and coordinate p
     styles: ['/assets/s-page.css'],
     catalog: 'https://api.windmark.app/v1/catalog'
   };
-  vi.stubGlobal('LAUNCH_HEAD', { shell, names, revision: 'release', policy: "frame-ancestors 'none'", analytics: '', preload });
+  vi.stubGlobal('LAUNCH_HEAD', { shell, names, moved: { 'us-pnw-old-north': north }, revision: 'release', policy: "frame-ancestors 'none'", analytics: '', preload });
 
   const expectedLinks = [
     '<link rel="modulepreload" href="/assets/l-page.js" crossorigin>',

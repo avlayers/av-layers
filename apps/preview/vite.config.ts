@@ -1,6 +1,4 @@
-import { decodeIndex } from '@av/client/sites';
-import { createSiteSlugIndex, slugShards } from './src/features/sites/site-slug';
-import { enrichSitesFromTiles } from './src/features/sites/site-slug-tiles';
+import { slugShards } from './src/features/sites/site-slug';
 import { SITE_PRIOR_VERSIONS, SITE_TILES } from '@av/client/site-version';
 import { AIRSPACE_PRODUCTION_TAG_RE } from '../../packages/contracts/src/airspace';
 import preact from '@preact/preset-vite';
@@ -8,6 +6,7 @@ import { analyticsTag, webAnalytics } from '../../scripts/analytics.js';
 import { browserBundleBudget, bundleOverrun, reportBundle } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 import { bundledNotices } from '../../scripts/licenses.js';
+import { readSlugAliases, readSlugIndex } from '../../scripts/site-slugs.js';
 import { build, defaultClientConditions, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
 import { createTilesWorker, resolveCatalog, type TilesEnv } from '../tiles/src/index';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -210,12 +209,7 @@ function contentSecurityPolicy(base: string | undefined, satelliteTiles: string 
 }
 
 function launchIndex(dir: string) {
-  const body = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'));
-  const sites = enrichSitesFromTiles(decodeIndex(body).sites, key => {
-    const file = join(dir, `${key}.json`);
-    return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
-  });
-  const index = createSiteSlugIndex(sites);
+  const index = readSlugIndex(dir, readSlugAliases());
   if (!index.bySlug.size) throw new Error('Missing launch catalog');
   return index;
 }
@@ -236,7 +230,7 @@ async function launchPreviews(root: string, dist: string, policy: string, preloa
   const revision = SITE_TILES.version + '-' + createHash('sha256').update(shell).update(analytics).update(JSON.stringify(preload)).digest('hex').slice(0, 16);
   await build({
     configFile: false, root, publicDir: false, logLevel: 'warn',
-    define: { LAUNCH_HEAD: JSON.stringify({ names, revision, shell, policy, analytics, preload }) },
+    define: { LAUNCH_HEAD: JSON.stringify({ names, moved: Object.fromEntries(index.moved), revision, shell, policy, analytics, preload }) },
     build: {
       outDir: dist, emptyOutDir: false, target: 'es2022',
       lib: { entry: resolve(root, 'launch-worker.ts'), formats: ['es'], fileName: () => '_worker.js' }

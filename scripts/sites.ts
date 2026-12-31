@@ -5,22 +5,25 @@
 //   `ne_10m_populated_places_simple` as GeoJSON
 //   terrain cache: launch terrain read earlier (site-terrain.ts), default output/site-terrain.json
 // Writes apps/preview/public/sites/<content hash>/<x * 64 + y>.json per non-empty z6 Web Mercator tile, the search
-// index index.json beside them, packages/client/src/site-version.ts and the shared tile bitmap.
+// index index.json beside them, packages/client/src/site-version.ts, the shared tile bitmap, and
+// scripts/site-slug-aliases.json: the old slugs of launches whose slug changed, so their links still open.
 import { METRES_PER_FOOT as FOOT_M } from '@av/contracts/units';
 import { distanceM, METRES_PER_DEGREE, normalizeLon } from '@av/contracts/geometry';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
-import { pathToFileURL } from 'node:url';
+import { existsSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { find as exactZonesAt } from 'geo-tz/all';
 import { closedSiteName, paraglidingExcludedName } from '@av/contracts/site-name';
 import { decodeIndex, SITE_ZOOM, siteTileAt, type SiteIndex as ClientSiteIndex } from '@av/client/sites';
 import { SITE_PRIOR_VERSIONS, SITE_TILES } from '@av/client/site-version';
 import { baseCivilZone, timeZoneOffsetMinutesAt } from '@av/client/timezone';
-import { createSiteSlugIndex, slugShards } from '../apps/preview/src/features/sites/site-slug';
+import { createSiteSlugIndex, nextSlugAliases, slugShards } from '../apps/preview/src/features/sites/site-slug';
 import { enrichSitesFromTiles } from '../apps/preview/src/features/sites/site-slug-tiles';
 import { widenSectors } from '../apps/preview/src/features/sites/site-facing';
 import { launchTerrain, type LaunchTerrain } from './site-terrain';
+import { formatSlugAliases, readSlugAliases, readSlugIndex, SLUG_ALIASES } from './site-slugs';
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 
@@ -575,13 +578,17 @@ async function main(args: readonly string[]): Promise<void> {
   for (const [key, body] of [...bodies, ['index', index] as const]) hash.update(`${key}\n${body}`);
   const version = hash.digest('hex').slice(0, 12);
   const root = new URL('../apps/preview/public/sites/', import.meta.url), dir = new URL(`${version}/`, root);
+  const priorDir = fileURLToPath(new URL(`${SITE_TILES.version}/`, root)), priorAliases = readSlugAliases();
+  const before = existsSync(priorDir) ? readSlugIndex(priorDir, priorAliases) : null;
   await rm(root, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
   for (const [key, body] of bodies) await writeFile(new URL(`${key}.json`, dir), body);
   await writeFile(new URL('index.json', dir), index);
   const decodedSites = decodeIndex(searchIndex).sites;
-  const slugIndex = createSiteSlugIndex(enrichSitesFromTiles(decodedSites, key => tiles.get(key)));
-  for (const [file, body] of slugShards(slugIndex)) await writeFile(new URL(file, dir), body);
+  const sites = enrichSitesFromTiles(decodedSites, key => tiles.get(key));
+  const aliases = before ? nextSlugAliases(priorAliases, before, createSiteSlugIndex(sites)) : priorAliases;
+  await writeFile(SLUG_ALIASES, formatSlugAliases(aliases));
+  for (const [file, body] of slugShards(createSiteSlugIndex(sites, aliases))) await writeFile(new URL(file, dir), body);
   const mask = new Int32Array(4 ** SITE_ZOOM / 32);
   for (const key of tiles.keys()) mask[key >> 5]! |= 1 << (key & 31);
   const prior = nextPriorSiteVersions(SITE_PRIOR_VERSIONS, SITE_TILES.version, version);
