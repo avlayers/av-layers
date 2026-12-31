@@ -58,14 +58,16 @@ function writeWind(view: DataView, at: number, [u, v, status]: Wind) {
 
 // `v4` stores the crest and the lowest ground as whole metres in Int16, `NO_GROUND` where the crest is missing.
 const NO_GROUND = -32768;
+/** Ground a `v4` cell can't hold: the writer withdraws the copy (`capture-route.ts`). */
+export class RouteGroundRange extends RangeError {}
 const groundCode = (m: number) => {
-  if (!(m > NO_GROUND && m <= 32767) || !Number.isInteger(m)) throw new RangeError('Route ground out of range');
+  if (!(m > NO_GROUND && m <= 32767) || !Number.isInteger(m)) throw new RouteGroundRange('Route ground out of range');
   return m;
 };
 
 export function writeRouteCell(
   view: DataView, cell: number, [msl, agl, status, maxGround, missing, minGround = NaN]: Lift,
-  mid: Wind, top: Wind, cellBytes: number, edge: boolean, version: RouteWeatherVersion = 'v3'
+  mid: Wind, top: Wind, cellBytes: number, edge: boolean, version: RouteWeatherVersion = 'v4'
 ) {
   const pos = cell * cellBytes;
   view.setUint8(pos, PRESENT | status | (missing ? MISSING : 0) | (edge ? EDGE : 0));
@@ -138,7 +140,7 @@ function pooledInputs(view: DataView) {
   return { terrain, fields };
 }
 
-export function routeInputs(bytes: Uint8Array, cellBytes = ROUTE_CELL_BYTES, version: RouteWeatherVersion = 'v3') {
+export function routeInputs(bytes: Uint8Array, cellBytes = ROUTE_CELL_BYTES, version: RouteWeatherVersion = 'v4') {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   const scalar = (index: number, { scale, offset }: { scale: number; offset: number }): RouteScalar => ({
     scale, offset, code(cell) {

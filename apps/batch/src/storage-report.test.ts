@@ -94,7 +94,7 @@ it('measures builds by part and classifies both series and routeWeather copies w
   expect(store.deletes).toEqual([]);
   expect(store.gets).toEqual(['catalog/gfs/latest.json', 'catalog/gfs/latest.json']);
   expect(store.heads).toEqual([`builds/gfs/${LATEST}/manifest.json`, `builds/gfs/${PREVIOUS}/manifest.json`]);
-  expect(store.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v3/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
+  expect(store.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v4/gfs/', 'route-weather/v3/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
   expect(report.latestBuildId).toBe(LATEST);
   expect(report.projectionLatestBuildId).toBe(LATEST);
   expect(report.builds).toEqual({
@@ -150,7 +150,7 @@ it('counts what cleanup counts: a pointer row without its manifest is unreferenc
   const none = await storageReport(store, 'gfs', NOW);
   expect(store.gets).toEqual(['catalog/gfs/latest.json', 'catalog/gfs/latest.json']);
   expect(store.heads).toEqual([]);
-  expect(store.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v3/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
+  expect(store.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v4/gfs/', 'route-weather/v3/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
   expect(store.puts).toEqual([]);
   expect(store.deletes).toEqual([]);
   expect(none).toMatchObject({
@@ -220,7 +220,7 @@ it('streams builds via listBuilds, classifies control/provenance/stray files, ig
   expect(listBuildsCalls).toBe(1);
   expect(store.gets).toEqual(['catalog/gfs/latest.json', 'catalog/gfs/latest.json']);
   expect(store.heads).toEqual([`builds/gfs/${LATEST}/manifest.json`]);
-  expect(store.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v3/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
+  expect(store.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v4/gfs/', 'route-weather/v3/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
   expect(store.puts).toEqual([]);
   expect(store.deletes).toEqual([]);
   expect(report.builds).toEqual({
@@ -300,7 +300,7 @@ it('distinguishes initial latestBuildId from projectionLatestBuildId when the po
   const changedReport = await storageReport(changed, 'gfs', NOW);
   expect(changed.gets).toEqual(['catalog/gfs/latest.json', 'catalog/gfs/latest.json']);
   expect(changed.heads).toEqual([`builds/gfs/${PREVIOUS}/manifest.json`, `builds/gfs/${OLD}/manifest.json`]);
-  expect(changed.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v3/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
+  expect(changed.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v4/gfs/', 'route-weather/v3/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
   expect(changed.puts).toEqual([]);
   expect(changed.deletes).toEqual([]);
   expect(changedReport.latestBuildId).toBe(PREVIOUS);
@@ -336,7 +336,7 @@ it('distinguishes initial latestBuildId from projectionLatestBuildId when the po
   const lostReport = await storageReport(lost, 'gfs', NOW);
   expect(lost.gets).toEqual(['catalog/gfs/latest.json', 'catalog/gfs/latest.json']);
   expect(lost.heads).toEqual([`builds/gfs/${LATEST}/manifest.json`, `builds/gfs/${PREVIOUS}/manifest.json`]);
-  expect(lost.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v3/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
+  expect(lost.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v4/gfs/', 'route-weather/v3/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
   expect(lost.puts).toEqual([]);
   expect(lost.deletes).toEqual([]);
   expect(lostReport.latestBuildId).toBe(LATEST);
@@ -375,7 +375,7 @@ it('distinguishes initial latestBuildId from projectionLatestBuildId when the po
   const appearedReport = await storageReport(appeared, 'gfs', NOW);
   expect(appeared.gets).toEqual(['catalog/gfs/latest.json', 'catalog/gfs/latest.json']);
   expect(appeared.heads).toEqual([]);
-  expect(appeared.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v3/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
+  expect(appeared.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v4/gfs/', 'route-weather/v3/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
   expect(appeared.puts).toEqual([]);
   expect(appeared.deletes).toEqual([]);
   expect(appearedReport.latestBuildId).toBeNull();

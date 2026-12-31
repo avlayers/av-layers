@@ -109,12 +109,12 @@ it('requires valid airspace tiles by default and succeeds without airspace only 
   }
 });
 
-function routeCopy(model = 'gfs') {
+function routeCopy(model = 'gfs', reads = 2) {
   vi.stubEnv('VITE_AIRSPACE', '');
   const manifest = fixtureManifestV5({ model, buildId: latest, mapData });
   Object.assign(manifest.surfaces.find(s => s.kind === 'native')!.grid, { width: 8, height: 8 });
   const ref = { manifest, sha256: 'c'.repeat(64) };
-  vi.mocked(readBuildManifest).mockResolvedValueOnce(ref).mockResolvedValueOnce(ref);
+  for (let i = 0; i < reads; i++) vi.mocked(readBuildManifest).mockResolvedValueOnce(ref);
   const prefix = routeWeatherPrefix(model, latest);
   return { store: published(true, model), index: routeWeatherKey(prefix), part: routeWeatherKey(prefix, 0) };
 }
@@ -131,6 +131,18 @@ it.each(MODEL_IDS)('publishes and backfills route weather for %s without repeati
   expect(store.bytes(part)).toBeDefined();
   expect(buildXcFile).toHaveBeenCalledTimes(1);
   expect(readXcLattice).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the v3 copy of a build whose XC file predates v4, and writes v4 with a new XC file (#1987)', async () => {
+  const { store, index } = routeCopy('gfs', 1), v3 = routeWeatherKey(routeWeatherPrefix('gfs', latest, 'v3'));
+  store.set(xcFileKey('gfs', latest), Uint8Array.of(1));
+  store.set(v3, Uint8Array.of(1), { metadata: { sha256: 'b'.repeat(64) } });
+  expect(await writeXcFile(store, 'gfs')).toEqual({ status: 'present', buildId: latest, deleted: 0 });
+  expect(store.bytes(index)).toBeUndefined();
+  expect(readXcLattice).not.toHaveBeenCalled();
+  await store.delete([xcFileKey('gfs', latest)]);
+  expect(await writeXcFile(store, 'gfs', { allowNoAirspace: true })).toMatchObject({ status: 'written', routeWeather: { objects: 2 } });
+  expect(store.bytes(index)).toBeDefined();
 });
 
 function planned(model = 'gfs') {

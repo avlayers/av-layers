@@ -28,7 +28,7 @@ const values = {
   'wind-gust-10m': 5.37, 'cape-jkg': 250, [OVERVIEW_TERRAIN_FIELD]: 500
 };
 
-function source(change?: 'terrain' | 'scale' | 'wind' | 'cape'): MapDataChunkProvider {
+function source(change?: 'terrain' | 'scale' | 'wind' | 'cape' | 'low' | 'tall'): MapDataChunkProvider {
   return {
     async readFrame(frame) {
       const fields = [OVERVIEW_TERRAIN_FIELD, ...ROUTE_FIELDS].map(layer => {
@@ -54,8 +54,8 @@ function source(change?: 'terrain' | 'scale' | 'wind' | 'cape'): MapDataChunkPro
             const x = i % LIFT_OVERVIEW_TILE_SIZE;
             // A covered fringe beside an outside center, a missing off-center and a no-lift center.
             const status = x === 2 ? STATUS_OUTSIDE : x === 5 ? STATUS_UNAVAILABLE : x === 6 ? STATUS_NO_LIFT : STATUS_VALID;
-            view.setUint16(i * 6, encodeLift(2700), true);
-            view.setUint16(i * 6 + 2, encodeLift(frame.frame === '0' && x % 2 ? 1100 : 2100), true);
+            view.setUint16(i * 6, encodeLift(change === 'tall' && x === 3 ? 40_000 : 2700), true);
+            view.setUint16(i * 6 + 2, encodeLift(frame.frame === '0' && x % 2 ? 1100 : change === 'low' && x % 4 === 0 ? 2300 : 2100), true);
             view.setUint8(i * 6 + 4, status);
           }
           map.set(id, toBytePlanes(raw, 6));
@@ -145,13 +145,13 @@ it('packs the crest and the lowest ground in v4 cells, and reads v3 cells withou
     // A lowest ground above the cell's own ground is cut to it.
     writeRouteCell(view, 1, [2700, 1100, STATUS_VALID, 1650, false, 1700], wind, wind, cellBytes, false, 'v4');
     writeRouteCell(view, 2, [0, 0, STATUS_UNAVAILABLE, -Infinity, true], calm, calm, cellBytes, false, 'v4');
-    writeRouteCell(view, 3, [2700, 1100, STATUS_VALID, 1650, false, 580], wind, wind, cellBytes, false);
+    writeRouteCell(view, 3, [2700, 1100, STATUS_VALID, 1650, false, 580], wind, wind, cellBytes, false, 'v3');
     const v4 = routeInputs(bytes, cellBytes, 'v4');
     expect(v4.lift(0)).toEqual([2700, 1100, STATUS_VALID, 1650, false, 580]);
     expect(v4.lift(1)![5]).toBe(1600);
     expect(v4.lift(2)).toEqual([0, 0, STATUS_UNAVAILABLE, -Infinity, true, NaN]);
     expect(v4.wind(0, WIND_LIFT_MODE)).toEqual(wind);
-    expect(routeInputs(bytes, cellBytes).lift(3)).toEqual([2700, 1100, STATUS_VALID, 1650, false, NaN]);
+    expect(routeInputs(bytes, cellBytes, 'v3').lift(3)).toEqual([2700, 1100, STATUS_VALID, 1650, false, NaN]);
     view.setInt16(7, 1660, true);
     expect(() => v4.lift(0)).toThrow('Bad route lift');
     view.setInt16(2 * cellBytes + 7, 0, true);
@@ -160,31 +160,37 @@ it('packs the crest and the lowest ground in v4 cells, and reads v3 cells withou
   }
 });
 
-it('takes the lowest ground from a v4 copy and the cell ground from a v3 copy (#1987)', async () => {
+it('measures the lowest ground on the map and in its v4 copy alike, and keeps the cell ground for a v3 copy (#1987)', async () => {
   const encoded: Uint8Array[] = [];
-  await buildMapDataXcLattice({ ...common, provider: source(), capture: captureRouteFrames(async (_, bytes) => { encoded.push(bytes!); }) });
-  // The same copy with each present cell's lowest ground 200 m under its lift ground, as v4 stores it.
-  const v4 = encoded.map(bytes => {
+  await buildMapDataXcLattice({ ...common, provider: source('low'), capture: captureRouteFrames(async (_, bytes) => { encoded.push(bytes!); }) });
+  const map = await buildMapDataXcLattice({ ...common, window, provider: source('low') });
+  // The same copy as `v3` stored it: a Float32 crest in place of the two Int16 grounds.
+  const v3 = encoded.map(bytes => {
     const out = bytes.slice(), view = new DataView(out.buffer), inputs = routeInputs(bytes);
-    for (let cell = 0; cell * ROUTE_CELL_BYTES < out.length; cell++) {
-      const lift = inputs.lift(cell);
-      if (!lift) continue;
-      const [msl, agl, , crest] = lift;
-      view.setInt16(cell * ROUTE_CELL_BYTES + 5, crest === -Infinity ? -32768 : crest, true);
-      view.setInt16(cell * ROUTE_CELL_BYTES + 7, crest === -Infinity ? -32768 : Math.min(crest, msl - agl) - 200, true);
-    }
+    for (let cell = 0; cell * ROUTE_CELL_BYTES < out.length; cell++) if (inputs.lift(cell)) view.setFloat32(cell * ROUTE_CELL_BYTES + 5, inputs.lift(cell)![3], true);
     return out;
   });
   const selection = { ...common, window, provider: unread };
-  const v3Copy = await buildMapDataXcLattice({ ...selection, readRouteWindow: select(encoded, nativeGrid) });
-  const v4Copy = await buildMapDataXcLattice({
-    ...selection, async readRouteWindow(xs, ys) { return Object.assign((await select(v4, nativeGrid)(xs, ys))!, { version: 'v4' as const }); }
+  const v4Copy = await buildMapDataXcLattice({ ...selection, readRouteWindow: select(encoded, nativeGrid) });
+  const v3Copy = await buildMapDataXcLattice({
+    ...selection, async readRouteWindow(xs, ys) { return Object.assign((await select(v3, nativeGrid)(xs, ys))!, { version: 'v3' as const }); }
   });
-  const center = Math.floor(v3Copy.covered.length / 2);
+  expect(v4Copy.lowGroundM).toEqual(map.lowGroundM);
+  expect(v4Copy.groundM).toEqual(map.groundM);
+  expect(v3Copy.groundM).toEqual(map.groundM);
   expect(v3Copy.lowGroundM).toEqual(v3Copy.groundM);
-  expect(v4Copy.groundM).toEqual(v3Copy.groundM);
-  expect(v4Copy.groundM[center]).toBe(500);
-  expect(v4Copy.lowGroundM![center]).toBe(400);
+  const lower = map.lowGroundM!.filter((low, cell) => low < map.groundM[cell]!);
+  expect(lower.length).toBeGreaterThan(0);
+  expect(Math.min(...lower)).toBe(400);
+});
+
+it('withdraws the copy and keeps the reach solve where ground does not fit a v4 cell (#1987)', async () => {
+  const saved: (Uint8Array | undefined)[] = [], errors: unknown[] = [];
+  const capture = captureRouteFrames(async (_, bytes, error) => { saved.push(bytes); errors.push(error); });
+  const lattice = await buildMapDataXcLattice({ ...common, provider: source('tall'), capture });
+  expect(lattice.covered.some(Boolean)).toBe(true);
+  expect(saved).toEqual([undefined]);
+  expect(errors).toEqual([undefined]);
 });
 
 it('rejects invalid compact wind or lost crest data', () => {

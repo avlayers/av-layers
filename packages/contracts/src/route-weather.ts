@@ -35,14 +35,15 @@ export function routeGrid(grid: Grid, targetStepM = ROUTE_STEP_M) {
 }
 
 /**
- * `v4` packs each cell's lowest ground next to its crest (#1987). Readers take both while `v3` copies are live; writers
- * stay on `v3` until every reader takes `v4`.
+ * `v4` packs each cell's lowest ground next to its crest (#1987). Writers make `v4`; readers also take the `v3` copies
+ * of builds published before it, until they expire.
  */
 export type RouteWeatherVersion = 'v3' | 'v4';
-export const routeWeatherPrefix = (model: string, buildId: string, version: RouteWeatherVersion = 'v3'): string =>
+export const routeWeatherPrefix = (model: string, buildId: string, version: RouteWeatherVersion = 'v4'): string =>
   `route-weather/${version}/${model}/${buildId}`;
-/** Previous route-weather prefixes, exported solely for transitional pruning and storage tallying until v1 and v2 empty. */
-export const legacyRouteWeatherPrefixes = (model: string, buildId = ''): readonly [string, string] => [
+/** Previous route-weather prefixes, exported solely for transitional pruning and storage tallying until they empty. */
+export const legacyRouteWeatherPrefixes = (model: string, buildId = ''): readonly [string, string, string] => [
+  `route-weather/v3/${model}/${buildId}`,
   `route-weather/v2/${model}/${buildId}`,
   `route-weather/v1/${model}/${buildId}`
 ];
@@ -95,7 +96,7 @@ function directory(m: RouteWeatherManifest, map: Ref, version: RouteWeatherVersi
 
 /** The index lists all part references then all record references in file order. */
 export function encodeRouteWeatherIndex(
-  m: RouteWeatherManifest, map: Ref, parts: readonly Ref[], records: readonly Ref[], version: RouteWeatherVersion = 'v3'
+  m: RouteWeatherManifest, map: Ref, parts: readonly Ref[], records: readonly Ref[], version: RouteWeatherVersion = 'v4'
 ): Uint8Array {
   const expected = directory(m, map, version);
   if (parts.length !== expected.parts || records.length !== expected.records) throw new RangeError('Incomplete route weather');
@@ -114,7 +115,7 @@ export function encodeRouteWeatherIndex(
   return out;
 }
 
-export function parseRouteWeatherIndex(bytes: Uint8Array, m: RouteWeatherManifest, map: Ref, version: RouteWeatherVersion = 'v3') {
+export function parseRouteWeatherIndex(bytes: Uint8Array, m: RouteWeatherManifest, map: Ref, version: RouteWeatherVersion = 'v4') {
   const layout = directory(m, map, version);
   const { header, length, records, windows, parts, columns, rows, tilesPerPart, maxRecord } = layout;
   if (bytes.length !== length || header.some((v, i) => bytes[i] !== v)) throw new Error('Wrong route weather index');

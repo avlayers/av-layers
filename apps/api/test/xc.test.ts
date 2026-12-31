@@ -355,7 +355,7 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
   it('serves the same canonical answers from published route inputs, including pruning and pressure', async () => {
     const { f } = makeFixtureWithMapData();
     const model = f.manifest.model, prefix = routeWeatherPrefix(model, f.buildId);
-    expect(prefix).toBe(`route-weather/v3/${model}/${f.buildId}`);
+    expect(prefix).toBe(`route-weather/v4/${model}/${f.buildId}`);
     // Ignores stale legacy route-weather/v1 and route-weather/v2 objects.
     for (const ver of ['v1', 'v2'] as const) for (const name of ['index.bin', '0.bin']) {
       const stale = `route-weather/${ver}/${model}/${f.buildId}/${name}`;
@@ -417,29 +417,24 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(inFlightAllocationBytes()).toBe(0);
     }
 
-    // A build with a v4 copy reads it, not v3 (#1987): a corrupt v4 index fails rather than falling back.
-    const v4Index = routeWeatherKey(routeWeatherPrefix(model, f.buildId, 'v4')), junk = Uint8Array.of(1, 2, 3);
-    f.objects.set(v4Index, junk);
-    f.shardSha.set(v4Index, sha(junk));
+    // A build with a v4 copy reads it, not v3 (#1987): a corrupt v3 index beside it changes nothing.
+    const v3Prefix = routeWeatherPrefix(model, f.buildId, 'v3'), v3Index = routeWeatherKey(v3Prefix), junk = Uint8Array.of(1, 2, 3);
+    f.objects.set(v3Index, junk);
+    f.shardSha.set(v3Index, sha(junk));
     const v4First = await read(model, estimateBucket(f));
-    expect(v4First.status).toBe(503);
-    expect(await v4First.json()).toMatchObject({ title: 'publication-invalid' });
-    expect(inFlightAllocationBytes()).toBe(0);
-    // A valid v4 index is decoded as v4: these v3 cells then fail its checks, so the version reaches the cells.
-    const v4Prefix = routeWeatherPrefix(model, f.buildId, 'v4');
+    expect(v4First.headers.get('server-timing')).toContain('route-weather');
+    expect(await v4First.text()).toBe(expected);
+    // Without the v4 copy a valid v3 index is decoded as v3: these v4 cells then fail its checks, so the version reaches the cells.
     for (const [key, bytes] of [...f.objects]) if (key.startsWith(prefix + '/')) {
-      const copy = bytes.slice(), at = key.endsWith('/index.bin') ? Buffer.from(copy).indexOf('route-weather/v3') : -1;
-      if (at >= 0) copy.set(new TextEncoder().encode('route-weather/v4'), at);
-      f.objects.set(v4Prefix + key.slice(prefix.length), copy);
-      f.shardSha.set(v4Prefix + key.slice(prefix.length), at >= 0 ? sha(copy) : f.shardSha.get(key)!);
+      const copy = bytes.slice(), at = key.endsWith('/index.bin') ? Buffer.from(copy).indexOf('route-weather/v4') : -1;
+      if (at >= 0) copy.set(new TextEncoder().encode('route-weather/v3'), at);
+      f.objects.set(v3Prefix + key.slice(prefix.length), copy);
+      f.shardSha.set(v3Prefix + key.slice(prefix.length), at >= 0 ? sha(copy) : f.shardSha.get(key)!);
+      f.objects.delete(key);
     }
-    const asV4 = await read(model, estimateBucket(f));
-    expect(asV4.status).toBe(503);
+    const asV3 = await read(model, estimateBucket(f));
+    expect(asV3.status).toBe(503);
     expect(inFlightAllocationBytes()).toBe(0);
-    for (const key of [...f.objects.keys()]) if (key.startsWith(v4Prefix + '/')) f.objects.delete(key);
-    const v3Again = await read(model, estimateBucket(f));
-    expect(v3Again.headers.get('server-timing')).toContain('route-weather');
-    expect(await v3Again.text()).toBe(expected);
   });
 
   it('shares verified hours, matches the original ordered tasks and falls back on a pruned copy', async () => {
@@ -839,9 +834,9 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(named.origin.name).toBe('LaunchOne');
       expect([...named.routes, ...named.alternatives!].every(r => r.turnpoints[0]!.name === 'LaunchOne')).toBe(true);
       expect(memCache.puts).toBe(1);
-      const [v25Key] = memCache.entries.keys();
-      expect(v25Key).toBeDefined();
-      expect(new URL(v25Key!).searchParams.get('__representation')).toMatch(/^route-estimate-v25-none:map-v1:/);
+      const [v26Key] = memCache.entries.keys();
+      expect(v26Key).toBeDefined();
+      expect(new URL(v26Key!).searchParams.get('__representation')).toMatch(/^route-estimate-v26-none:map-v1:/);
       expect([...memCache.internal.keys()].some(url => decodeURIComponent(url).includes('/wind:'))).toBe(false);
       const readsAfterFirst = r2Gets;
       const c2 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&speed=39&name=LaunchTwo`, cachedEnv);
@@ -849,11 +844,11 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect((await c2.json() as { origin: { name?: string } }).origin.name).toBe('LaunchTwo');
       expect(r2Gets).toBe(readsAfterFirst);
 
-      // A stale pre-bump route-estimate-v24 Cache API entry never satisfies v25 requests.
-      const v25Entry = memCache.entries.get(v25Key!)!;
+      // A stale pre-bump route-estimate-v25 Cache API entry never satisfies v26 requests.
+      const v26Entry = memCache.entries.get(v26Key!)!;
       memCache.entries.clear();
-      memCache.entries.set(v25Key!.replace('route-estimate-v25-', 'route-estimate-v24-'), {
-        ...v25Entry,
+      memCache.entries.set(v26Key!.replace('route-estimate-v26-', 'route-estimate-v25-'), {
+        ...v26Entry,
         bytes: encJson({ poisoned: true })
       });
       const c3 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`, cachedEnv);
@@ -861,7 +856,7 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(c3.headers.get('x-av-response-cache')).toBe('miss');
       expect(await c3.json()).not.toHaveProperty('poisoned');
       expect(memCache.puts).toBe(2);
-      expect(memCache.entries.has(v25Key!)).toBe(true);
+      expect(memCache.entries.has(v26Key!)).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }

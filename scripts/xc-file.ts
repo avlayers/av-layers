@@ -123,7 +123,7 @@ async function writeMissing(store: ObjectStorage, model: ModelId, buildId: strin
     routeFailure = { error };
     return undefined;
   }
-  const capture = await needsRouteWeather(store, model, buildId, signal).catch(deferRouteFailure);
+  const capture = await needsRouteWeather(store, model, buildId, hasXc, signal).catch(deferRouteFailure);
   return { status: hasXc ? 'present' : 'written', ...!hasXc || capture ? await write() : null };
 
   async function write() {

@@ -274,7 +274,8 @@ height so continuous ridges block while isolated corner spires drop out.
   wind-driven zero-CAPE rain stays local). That spans the 5 km for rain and the 15 km for storms of the
   [stars](#hazards-cautions-night-and-bit-encoding). Gusts at launch and goal have the same limit.
 - **Airspace:** no-go areas and control zones from the ground block a cell. A published sector for
-  free flight opens its zone. Airspace above ends the climb 30 m below its floor.
+  free flight opens its zone. Airspace above ends the climb 30 m below its floor. A floor given
+  as height above the ground counts from the lowest ground in the cell, water included.
 - **Suggestions** go up to 495 km by the rules of XContest. They rank higher if they still work half
   an hour later, and lower across windy cells or danger areas, and mark tasks that touch an
   uncovered cell or regional border with `Model edge`. Where the run ends in daylight with half an
