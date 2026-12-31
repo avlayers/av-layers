@@ -153,7 +153,8 @@ it.each([
   await expect(readFile(coordinateCachePath(cacheDir, field))).rejects.toMatchObject({ code: 'ENOENT' });
   invalid = false;
   expect([...(await session.acquire(3)).terrainM]).toEqual([110, 130, 120, 100]);
-  expect(fetchImpl.mock.calls.filter(([url]) => request(String(url)).field === field)).toHaveLength(2);
+  // A body that fails validation is read once more before the frame fails.
+  expect(fetchImpl.mock.calls.filter(([url]) => request(String(url)).field === field)).toHaveLength(3);
 });
 
 it('carries a native bitmap through the donor map and pairs missing wind components', async () => {
