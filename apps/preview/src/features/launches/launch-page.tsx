@@ -8,7 +8,6 @@ import {
   formatAltitude,
   formatClimbRate,
   formatRunAge,
-  expectedDaylight,
   lateRun,
   siteDay,
   zoneDateKey,
@@ -52,7 +51,7 @@ import { FIELDS_STORAGE_KEY, storedAirspace } from '../controls/field-overlays';
 import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
 import { createModelComparison, type ModelComparison } from '../point/model-compare';
 import { useSelectedStrip } from '../point/use-selected-strip';
-import { pointHoursFor } from '../point/day-strip';
+import { daySummaries, pointHoursFor } from '../point/day-strip';
 import { crestWind, windGround } from '../point/point-crest';
 import type { PointHour } from '../point/point-session';
 import { pointSky, WeatherIcon } from '../point/point-weather';
@@ -801,56 +800,9 @@ export function LaunchPage({
   const availableDays = [...dates.keys()];
   const activeDayKey = validMs !== null ? zoneDateKey(validMs, timeZone) : null;
   const dayStrip = useSelectedStrip('[aria-pressed="true"]', !expired && pointHours.length && activeDayKey ? `${activeId}/${activeDayKey}` : null);
-  const daySummaries = useMemo(() => {
-    type Acc = {
-      cPeak: number | null; cId: string | null;
-      fPeak: number | null; fId: string | null;
-      uPeak: number | null; uId: string | null;
-      hazard: boolean; n: number; exp: number;
-    };
-    const acc = new Map<string, Acc>();
-    const map = new Map<string, { peak: PointHour['stars']; bestId: string | null; unchecked: boolean; caution: boolean; n: number; exp: number }>();
-    if (!build) return map;
-    for (const [day, date] of dates) {
-      acc.set(day, { cPeak: null, cId: null, fPeak: null, fId: null, uPeak: null, uId: null, hazard: false, n: 0, exp: expectedDaylight(date, build) });
-    }
-    for (const hour of pointHours) {
-      const day = zoneDateKey(hour.validMs, timeZone);
-      const cur = acc.get(day);
-      if (!cur || !dates.get(day)?.daylight(hour.validMs)) continue;
-      cur.n++;
-      if (hour.warning || hour.stars === 'hazard') {
-        cur.hazard = true;
-      } else if (typeof hour.stars === 'number') {
-        if (!hour.unchecked && !hour.caution) {
-          if (cur.cPeak === null || hour.stars > cur.cPeak) {
-            cur.cPeak = hour.stars;
-            if (hour.stars >= 0.5) cur.cId = hour.id;
-          }
-        } else if (!hour.unchecked && hour.caution) {
-          if (cur.fPeak === null || hour.stars > cur.fPeak) {
-            cur.fPeak = hour.stars;
-            if (hour.stars >= 0.5) cur.fId = hour.id;
-          }
-        } else if (cur.uPeak === null || hour.stars > cur.uPeak) {
-          cur.uPeak = hour.stars;
-          if (hour.stars >= 0.5) cur.uId = hour.id;
-        }
-      }
-    }
-    for (const [day, cur] of acc) {
-      const useClean = cur.cId !== null || (cur.cPeak !== null && cur.fId === null && cur.uId === null);
-      const useCaution = !useClean && (cur.fId !== null || (cur.fPeak !== null && cur.uId === null));
-      const unchecked = !useClean && !useCaution && cur.uPeak !== null;
-      const caution = useCaution;
-      const peak: PointHour['stars'] = useClean ? cur.cPeak : useCaution ? cur.fPeak : cur.uPeak !== null ? cur.uPeak : cur.hazard ? 'hazard' : null;
-      const bestId = useClean ? cur.cId : useCaution ? cur.fId : cur.uId;
-      map.set(day, { peak, bestId, unchecked, caution, n: cur.n, exp: cur.exp });
-    }
-    return map;
-  }, [build, dates, pointHours, timeZone]);
+  const summaries = useMemo(() => daySummaries(pointHours, dates, timeZone, build), [build, dates, pointHours, timeZone]);
 
-  const activeDaySummary = activeDayKey ? daySummaries.get(activeDayKey) : undefined;
+  const activeDaySummary = activeDayKey ? summaries.get(activeDayKey) : undefined;
   const activeDayPeakId = activeDaySummary?.bestId ?? null;
   const activeDayPeakUnchecked = activeDaySummary?.unchecked ?? false;
   const activeDayPeakCaution = activeDaySummary?.caution ?? false;
@@ -1373,13 +1325,17 @@ export function LaunchPage({
             </div>
             <div ref={dayStrip} class="launch-dock-days" role="group" aria-label="Forecast day">
               {availableDays.map(day => {
-                const summary = daySummaries.get(day);
+                const summary = summaries.get(day);
                 const count = summary && summary.n < summary.exp ? `${summary.n}/${summary.exp}` : null;
-                const swatch = summary?.peak ? starSwatch(summary.peak, starSwatches) : undefined;
                 const hasStars = typeof summary?.peak === 'number' && summary.peak >= 0.5;
+                const swatch = hasStars
+                  ? starSwatch(summary!.peak, starSwatches)
+                  : summary?.hazard
+                    ? starSwatch('hazard', starSwatches)
+                    : undefined;
                 const fig = hasStars ? starFigure(summary!.peak as number) : null;
                 const starsNum = fig ? `${fig}★${summary?.unchecked ? '?' : summary?.caution ? '!' : ''}` : null;
-                const starsSpoken = fig ? `, ${fig} ${summary!.peak === 1 ? 'star' : 'stars'}${summary?.unchecked ? ', unchecked' : summary?.caution ? ', caution' : ''}` : null;
+                const starsSpoken = fig ? `, ${fig} ${summary!.peak === 1 ? 'star' : 'stars'}${summary?.unchecked ? ', unchecked' : summary?.caution ? ', caution' : ''}${summary?.hazard ? ', hazard' : ''}` : null;
                 return (
                   <button
                     key={day}
@@ -1388,6 +1344,7 @@ export function LaunchPage({
                     data-partial={count ? '' : undefined}
                     data-unchecked={summary?.unchecked ? '' : undefined}
                     data-caution={summary?.caution ? '' : undefined}
+                    data-hazard={summary?.hazard ? '' : undefined}
                     title={summary && summary.exp ? `${summary.n}/${summary.exp} frames` : undefined}
                     aria-pressed={day === activeDayKey ? 'true' : 'false'}
                     onClick={() => deckRef.current?.selectDay(day)}
@@ -1396,7 +1353,8 @@ export function LaunchPage({
                       {swatch ? <span class="launch-day-dot" style={{ '--swatch-bg': swatch }} aria-hidden="true" /> : null}
                       {formatShortDayLabel(day)}
                     </span>
-                    {starsNum ? <span class="launch-day-stars"><span aria-hidden="true">{starsNum}</span><span class="sr-only">{starsSpoken}</span></span> : null}
+                    {starsNum ? <span class="launch-day-stars"><span aria-hidden="true">{starsNum}</span><span class="sr-only">{starsSpoken}</span></span> : summary?.hazard ? <span class="sr-only">, hazard</span> : null}
+                    {hasStars && summary?.hazard ? <Glyph id="warn" class="launch-day-hazard" width={12} height={12} /> : null}
                     {count && <small aria-label={`${count} frames`}>{count}</small>}
                   </button>
                 );
