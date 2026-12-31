@@ -45,6 +45,18 @@ describe('a link', () => {
       tall: true
     });
   });
+  it('keeps a linked launch while it is still loading', () => {
+    const requested = { lat: 47.1451, lon: 11.3078, name: 'Elfer', aloft: 2650.4 };
+    expect(there({ requested, pane: 'launch', page: 'windgram', span: 3, tall: true })).toMatchObject({
+      site: { lat: 47.1451, lon: 11.3078 },
+      name: 'Elfer',
+      aloft: 2650,
+      page: 'windgram',
+      span: 3,
+      tall: true
+    });
+    expect(there({ requested }).site).toBeNull();
+  });
   it('opens the forecast at the height of a wing, and ignores a height that no wing has', () => {
     expect(there({ site: { ...elfer, aloft: 2650.4 }, pane: 'launch' }).aloft).toBe(2650);
     expect(['', 'high', '-5', '12000'].map(aloft => readLink(`?aloft=${aloft}`).aloft)).toEqual(Array(4).fill(null));

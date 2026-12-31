@@ -81,17 +81,17 @@ function glideParts(state: State): Parts | null {
   );
 }
 function placeParts(state: State): Parts {
-  const { site, tall } = state;
-  if (!site || state.pane !== 'launch') return {};
+  const place = state.site ?? state.requested;
+  if (!place || state.pane !== 'launch') return {};
   const page = launchPage(state);
   return {
     view: page ?? undefined,
     span: page ? `${state.span}d` : undefined,
-    full: flag(page !== null && tall),
+    full: flag(page !== null && state.tall),
     /* also of a listed launch: it is shown while the launches load */
-    name: site.name || undefined,
-    aloft: site.aloft === undefined ? undefined : String(Math.round(site.aloft)),
-    site: placeId(site)
+    name: place.name || undefined,
+    aloft: place.aloft === undefined ? undefined : String(Math.round(place.aloft)),
+    site: placeId(place)
   };
 }
 /** A shared link has the limits of the sender. The address keeps them for a reader without own limits, so that they survive a reload. */
