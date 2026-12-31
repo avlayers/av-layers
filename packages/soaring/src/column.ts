@@ -247,7 +247,7 @@ export class ReconstructedProfileWorkspace {
   readonly #knotSupport: Uint8Array;
   readonly #knotOrigin: Uint8Array;
   readonly #knotIndices: Uint8Array;
-  readonly #knotSlots: Int32Array;
+  readonly #knotSlots: Uint32Array;
   readonly #activeSlots: Uint32Array;
   readonly #activeWeights: Float64Array;
   readonly #cursors: Int32Array;
@@ -270,6 +270,7 @@ export class ReconstructedProfileWorkspace {
   #knotSlotCount = 0;
   #knotBridge = NaN;
   #knotCount = 0;
+  #knotBuildCount = 0;
 
   constructor(donorCount: number, maxLevels: number) {
     if (!Number.isSafeInteger(donorCount) || donorCount < 0 || !Number.isSafeInteger(maxLevels) || maxLevels < 1 ||
@@ -287,7 +288,7 @@ export class ReconstructedProfileWorkspace {
     this.#knotSupport = new Uint8Array(this.#knots.length);
     this.#knotOrigin = new Uint8Array(this.#knots.length);
     this.#knotIndices = new Uint8Array(4);
-    this.#knotSlots = new Int32Array(4);
+    this.#knotSlots = new Uint32Array(4);
     this.#activeSlots = new Uint32Array(4);
     this.#activeWeights = new Float64Array(4);
     this.#cursors = new Int32Array(4);
@@ -310,6 +311,7 @@ export class ReconstructedProfileWorkspace {
     return taperedWeight(weight, bridgeTaper(this.#ground, this.#grounds[slot]!, this.#bridgeBound), this.#groundAtBound) / this.#groundWeightSum;
   }
   get bridgeUsed(): boolean { return this.#bridgeUsed; }
+  get knotBuildCount(): number { return this.#knotBuildCount; }
   get maximumBelowGroundDepthM(): number { return this.#maximumBelowGroundDepth; }
   get failure(): 'unsupportedHeight' | 'belowGroundBridgeExceeded' | null { return this.#failure; }
 
@@ -394,6 +396,7 @@ export class ReconstructedProfileWorkspace {
       }
     }
     if (cached) return activeMask;
+    this.#knotBuildCount++;
     this.#knotBridge = bridgeM;
     this.#knotSlotCount = count;
     const start = bridgeM === 0 ? BRIDGE_SPANS : 0;

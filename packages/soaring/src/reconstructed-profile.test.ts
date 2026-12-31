@@ -146,7 +146,9 @@ it('ramps an entering donor in from its bound, so the ceiling moves with the ter
   const solve = (surfaceTemperatureC: number) => workspace.solve({ surfaceTemperatureC, surfacePressureHpa: 900,
     humidity: { specificHumidityKgKg: 0.005 }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 });
   // The warm high donor enters at 1000 m with no weight, so the parcel crosses inside its ramp, not at its bound.
+  expect(workspace.bridgeUsed).toBe(false);
   const result = solve(21);
+  expect(workspace.bridgeUsed).toBe(true);
   expect(result.branch).toBe('parcel-crossing');
   expect(result.depthM).toBeGreaterThan(1000);
   expect(result.depthM).toBeLessThan(1100);
@@ -244,6 +246,7 @@ it('shares quad knot rows without adding inactive donor knots', () => {
   try {
     expect(sets.map(set => run(reused, set))).toEqual(expected);
     expect(sort).not.toHaveBeenCalled();
+    expect(reused.knotBuildCount).toBe(1);
   } finally {
     sort.mockRestore();
   }

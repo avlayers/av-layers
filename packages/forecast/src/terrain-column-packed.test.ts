@@ -225,12 +225,15 @@ it.each([5, 10])('bounds knot rebuilds by native quads at k=%i', k => {
   expect(() => preparePackedTerrainColumns(plan, coverage, active, 3, { maxBytes: admitted - 1, expectedGridHash: gridHash(plan.fine) })).toThrow(/byte budget/);
   expect(() => preparePackedTerrainColumns(plan, coverage, active, 3, { maxBytes: admitted, expectedGridHash: gridHash(plan.fine) })).not.toThrow();
   const count = coverage.offsets[coverage.blockIds.length]!;
-  const sort = vi.spyOn(Float64Array.prototype, 'sort');
+  const reset = vi.spyOn(ReconstructedProfileWorkspace.prototype, 'reset');
   try {
     prepared.derive(frame, { elevationM: new Float32Array(count).fill(100), valid: new Uint8Array(count).fill(1) }, day, { daylightOnly: false });
-    expect(sort.mock.calls.length).toBeLessThanOrEqual(native.width * native.height);
+    const workspace = reset.mock.contexts[0] as ReconstructedProfileWorkspace | undefined;
+    expect(workspace).toBeDefined();
+    expect(workspace!.knotBuildCount).toBeGreaterThan(0);
+    expect(workspace!.knotBuildCount).toBeLessThanOrEqual(native.width * native.height);
   } finally {
-    sort.mockRestore();
+    reset.mockRestore();
   }
 });
 
