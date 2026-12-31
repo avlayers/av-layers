@@ -7,7 +7,7 @@ import { SCENARIOS } from './fixtures/scenarios.ts';
 import { scenarioForecast } from './fixtures/sounding.ts';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localDateKey } from './internal-meteo.ts';
-import { meteogramKeyMarkup, renderMeteogram, type MeteogramInput } from './meteogram.ts';
+import { levelIndex, meteogramKeyMarkup, renderMeteogram, type MeteogramInput } from './meteogram.ts';
 import { daylightForDate } from './windgram-time-axis.ts';
 import { loadRealDay, REAL_DAYS } from './fixtures/real.ts';
 import { analyzeHourCloudLayers } from './windgram-clouds.ts';
@@ -54,7 +54,32 @@ const GFS_TOPS = { lowTop: 642, midTop: 350 };
 /** The forecast as a model with its own middle and high bands (`tops`) or without them (null) publishes it. */
 const withTops = (fc: SiteForecast, tops: PublishedForecastHour['cloudBandTops'] = GFS_TOPS): SiteForecast => ({ ...fc, hours: fc.hours.map(hour => ({ ...hour, cloudBandTops: tops })) });
 
+describe('levelIndex', () => {
+  it('places the standard levels one step apart, continuous and rising beyond both ends', () => {
+    expect(levelIndex(111)).toBeCloseTo(0, 6);
+    expect(levelIndex(540)).toBeCloseTo(1, 6);
+    expect(levelIndex(1457)).toBeCloseTo(4, 6);
+    expect(levelIndex(13608)).toBeCloseTo(13, 6);
+    for (const z of [540, 11784]) expect(levelIndex(z + 1e-6) - levelIndex(z - 1e-6)).toBeLessThan(1e-6);
+    const heights = [-400, -1, 0, 111, 300, 540, 900, 3000, 9000, 13608, 16000];
+    for (let i = 1; i < heights.length; i++) expect(levelIndex(heights[i]!)).toBeGreaterThan(levelIndex(heights[i - 1]!));
+  });
+  it('gives the lowest 1.5 km over a sea-level site more of a 6 km panel than a linear axis does', () => {
+    expect((levelIndex(1500) - levelIndex(0)) / (levelIndex(6000) - levelIndex(0))).toBeGreaterThan(0.45);
+  });
+});
+
 describe('Meteogram', () => {
+  it('fills the model ground where it stands above the place, and marks the place on the height axis', () => {
+    const terrain = (model: number | null, fine: number | null) => ({ ...base, hours: base.hours.map(h => ({ ...h, modelTerrainM: model, fineTerrainM: fine })) });
+    const ground = (fc: SiteForecast) => svg(draw(fc)).querySelectorAll('.wg-mg-model-ground').length;
+    const wedge = (fc: SiteForecast) => svg(draw(fc)).querySelectorAll('.wg-launch').length;
+    expect(ground(terrain(450, 60))).toBe(1);
+    expect(ground(terrain(450, 600))).toBe(0);
+    expect(ground(terrain(null, 60))).toBe(0);
+    expect(wedge(terrain(450, 60))).toBe(1);
+    expect(wedge(terrain(450, null))).toBe(0);
+  });
   it('spans the day midnight to midnight with the night shaded; hourAt finds the hour', () => {
     const fc = forecast(), drawn = draw(fc);
     const x = (h: number) => cursorX(drawn, at(h));
@@ -658,6 +683,7 @@ describe('Meteogram', () => {
     const lowerLayers = analyzeHourCloudLayers(withCappedMidBelow[13]!, hourSampling(withCappedMidBelow[13]!)).layers;
     expect(lowerLayers.some(l => l.kind === 'stratiform')).toBe(false);
     expect(shapeAt13(withCappedMidBelow).y1).toBeCloseTo(shapeAt13(dryUpperCu).y1, 2);
+    // 600 m at 4 km is a few px on the pressure axis; the blur is 1 px vertically.
     expect(shapeAt13(withUncappedMidBelow).y1).toBeGreaterThan(shapeAt13(dryUpperCu).y1 + 2);
   });
 

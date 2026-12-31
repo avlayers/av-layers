@@ -327,19 +327,22 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   // The panel fits the layers: 6 km over the lowest ground at least, 12 km at most. The model's high cloud streaks its top.
   const topM = Math.max(...ready.flatMap(h => h.layers.map(l => l.topM)), floorM);
   const ceilM = Math.max(floorM + 6000, Math.min(floorM + 12000, topM + 500)), span = ceilM - floorM;
-  const fallbackM = { 0: [ceilM - span * 0.12, ceilM - span * 0.04], 2: [floorM + 800, floorM + 1400] } as const;
+  const fallbackM = { 0: [ceilM - span * 0.12, ceilM - span * 0.04], 2: [800, 1400] } as const;
   // Heights by pressure level, as Windy's meteogram: the standard levels evenly spaced, so the low air where fog and
   // stratus sit gets room. Levels sit at fixed standard-atmosphere heights, so the axis doesn't move from hour to hour.
   const level = levelIndex(floorM), levelSpan = Math.max(1e-6, levelIndex(ceilM) - level);
   const cy = (m: number) => cloudY[1] - (levelIndex(Math.min(ceilM, Math.max(floorM, m))) - level) / levelSpan * cloudH;
-  // Ticks every 500 m (1,000 ft), each kept 14 px from the last drawn.
-  const tick = baseUnitSystem(system) === 'imperial' ? 1000 / 3.28084 : 500;
+  // Round heights, the higher ones further apart; one that comes within 14 px of the last drawn is left out.
+  const ticks = baseUnitSystem(system) === 'imperial'
+    ? [1000, 2000, 3000, 5000, 7000, 10000, 15000, 20000, 30000, 40000].map(ft => ft / 3.28084)
+    : [500, 1000, 1500, 2000, 3000, 4000, 5000, 6000, 8000, 10000, 12000];
   let lastTickY = Infinity;
-  for (let m = Math.ceil(floorM / tick) * tick; m < ceilM; m += tick) {
-    if (m <= floorM || lastTickY - cy(m) < 14) continue;
+  for (const m of ticks) {
+    if (m <= floorM || m >= ceilM || lastTickY - cy(m) < 14) continue;
     lastTickY = cy(m);
     parts.push(`<path class="wg-grid wg-mg-grid" d="M${L} ${fmt(cy(m))}H${W - R}"/>`);
-    if (cy(m) > cloudY[0] + 18 && cy(m) < cloudY[1] - 4) parts.push(label(L - 3, cy(m) + 3, roundedElevationLabel(m, system), 'end'));
+    // Clear of the unit label at the panel's top.
+    if (cy(m) > cloudY[0] + 16 && cy(m) < cloudY[1] - 4) parts.push(label(L - 3, cy(m) + 3, roundedElevationLabel(m, system), 'end'));
   }
   parts.push(label(L - 3, cloudY[0] + 8, unitLabel('elevation', system), 'end', 'wg-mg-unit'));
   // Each hour's layers as segments, then drawn as ribbons: a layer runs smoothly into the overlapping layer of the next
@@ -375,7 +378,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     // where a real layer sits at that band's height, shades that layer.
     if ((h.clouds[0] ?? 0) >= FALLBACK_COVER_PERCENT) cell(fallbackM[0][0], fallbackM[0][1], h.clouds[0]!, 'cirrus');
     if (!low) {
-      const more = missedLow(h), [bandLo, bandHi] = fallbackM[2], hit = merged.find(m => m.base < bandHi && m.top > bandLo);
+      const more = missedLow(h), [bandLo, bandHi] = fallbackM[2].map(m => (h.hour.modelTerrainM ?? g) + m) as [number, number], hit = merged.find(m => m.base < bandHi && m.top > bandLo);
       if (hit) hit.cover = Math.max(hit.cover, h.clouds[2] ?? 0);
       else if (more >= FALLBACK_COVER_PERCENT) cell(bandLo, bandHi, more, 'stratus');
     }
@@ -746,6 +749,7 @@ export function meteogramKeyMarkup(semantics: SiteForecast['semantics'], system:
       chip('<rect class="wg-mg-cloud" fill-opacity="0.7" x="1" y="3" width="20" height="6" rx="3"/>', 'Cloud by height'),
       chip('<path class="wg-mg-freezing-level" d="M1 6H21"/>', 'Freezing level'),
       chip('<path class="wg-mg-model-ground" d="M1 12V7L8 5L14 6L21 4V12Z"/>', 'Model ground'),
+      chip('<path class="wg-launch" d="M7 1.5L15 6L7 10.5Z"/>', 'Ground here'),
     ]),
     keyGroup(windTitle(system), [
       chip('<path class="wg-mg-wind" d="M1 6H21"/>', 'Wind 10 m'),
