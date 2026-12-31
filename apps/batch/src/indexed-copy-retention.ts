@@ -26,7 +26,7 @@ export function retainedIndexedCopies(pointer: StoredModelPointer, buildId: stri
  * - On changed `latestBuildId`, unions the starting set for `requestedBuildId` with the ending set for
  *   `after.latestBuildId`.
  */
-export function indexedCopySurvivors(
+function indexedCopySurvivors(
   before: StoredModelPointer,
   after: StoredModelPointer | null,
   requestedBuildId: string
@@ -51,7 +51,7 @@ export function isTopLevelIndexedCopyIndex(root: string, key: string, indexFile:
  * Removes retired indexed copy objects in two phases: published top-level indexes first, then remaining payload parts.
  * A failed or aborted index deletion leaves payload objects intact.
  */
-export async function deleteIndexedCopyObjects(
+async function deleteIndexedCopyObjects(
   store: ObjectStorage,
   root: string,
   indexFile: string,

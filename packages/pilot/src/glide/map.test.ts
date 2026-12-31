@@ -107,7 +107,13 @@ describe('the grid of a glide', () => {
   });
   it('treats unknown ground as a wall', () => {
     const known: Relief = { at: at => (at < x + 50 ? 600 : null) };
-    expect([40, 60].map(units => glideTo(from(1600, known), eastOf(units))!.ok)).toEqual([true, false]);
+    const own = from(1600, known);
+    expect([40, 60].map(units => glideTo(own, eastOf(units))!.ok)).toEqual([true, false]);
+    /* the search stops at it, and so does a glide along a line */
+    const { reach, side, cell } = own;
+    const beyond = Array.from(reach.height).filter((_, k) => ((k % (2 * side + 1)) - side) * cell >= 50);
+    expect([beyond.length > 0, beyond.some(isReached)]).toEqual([true, false]);
+    expect(glideTo(own, eastOf(60))!.contact).not.toBeNull();
     expect(glideMap({ ...map, relief: { at: () => null } })).toBeNull();
   });
   it('includes ridges narrower than a cell', () => {

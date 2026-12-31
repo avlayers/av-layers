@@ -1,6 +1,6 @@
 /** The page for the driver: its landing, chosen in a glide, and kept while the linked departure is outside the forecast. */
 import { describe, expect, it, vi } from 'vitest';
-import { clockAt, LOADING } from '@av/feed';
+import { blank, clockAt, LOADING, type Feed } from '@av/feed';
 import { xy } from '@av/pilot';
 import * as state from '@av/state';
 import { S } from '@av/state';
@@ -118,6 +118,24 @@ describe('a pickup link', () => {
     unavailable();
     await go('shut', 'route-load:rofan', 'show:pickup');
     expect(has('.pickup-when b')).toBe(true);
+  });
+  it('sends a time once the wind on the way has loaded, and marks one without wind', async () => {
+    const share = vi.fn(async (_data: ShareData) => {});
+    vi.stubGlobal('navigator', { share });
+    const sent = async (doors: Partial<Feed> = {}): Promise<readonly unknown[]> => {
+      use(changed(doors));
+      await open('route', 'route-load:stubai', 'show:pickup', 'send-driver');
+      const text = share.mock.calls.at(-1)?.[0].text;
+      share.mockClear();
+      return [has('[data-act=send-driver]:disabled'), text];
+    };
+    expect(await sent({ along: () => LOADING })).toEqual([true, undefined]);
+    expect(await sent({ launches: () => LOADING })).toEqual([true, undefined]);
+    expect(await sent()).toEqual([false, `Pickup at Fulpmes, ${textOf('.pickup-when b')}`]);
+    expect(await sent({ along: () => blank('offline') })).toEqual([
+      false,
+      expect.stringMatching(/:\d0, without wind$/)
+    ]);
   });
   describe('with a landing chosen in a glide whose code loads', () => {
     /** Choose a landing runs `name` instead of the glide: a part that runs the glide once `part` has loaded. */

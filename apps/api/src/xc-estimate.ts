@@ -338,6 +338,11 @@ export async function serveRouteEstimate(
   }
 
   const keyframes = selectDaylightKeyframes(dayFrames, lat, lon, preferredStartMs);
+  // The answer depends on the start only through the first frame loaded and the first frame a flight may start.
+  const startKey: Record<string, string> = preferredStartMs === null ? {} : {
+    loaded: keyframes[0]?.id ?? '-',
+    from: keyframes.find(f => f.validMs >= preferredStartMs)?.id ?? '-'
+  };
   const canon = canonicalRequest(req, url, {
     lat: lat.toFixed(4),
     lon: lon.toFixed(4),
@@ -345,7 +350,7 @@ export async function serveRouteEstimate(
     mode,
     ...(controlled ? { controlled } : {}),
     ...(resolvedPolar.id !== 'custom' ? { polar: resolvedPolar.id } : { speed: String(speed) }),
-    ...(preferredStartMs !== null ? { startMin: String(Math.ceil(preferredStartMs / MINUTE_MS)) } : {}),
+    ...startKey,
     ...(ground !== undefined ? { ground: String(ground) } : {})
   });
   // When `name` is present, compute/cache the canonical unnamed response (preventing `?name=` Cache API busting)

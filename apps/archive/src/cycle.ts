@@ -32,7 +32,7 @@ import {
   MAX_ROSTER_JSON_TOKENS,
   MAX_ROSTER_SNAPSHOT_BYTES
 } from './roster.js';
-import { isValidUtcDateString, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
+import { isPreconditionConflict, isValidUtcDateString, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const DEFAULT_WHOLE_SHARD_THRESHOLD_BYTES = 256 * 1024 * 1024;
 const DEFAULT_MAX_DURATION_MS = 35 * 60 * 1000;
@@ -193,12 +193,6 @@ export async function readArchivedRosterCoordinates(
   return verifyDecodedRosterCoordinates(parsedJson, rosterHash, key);
 }
 
-function isPreconditionFailed(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const e = error as { name?: string; code?: string; status?: number; $metadata?: { httpStatusCode?: number } };
-  return e.name === 'PreconditionFailed' || e.code === 'PreconditionFailed' || e.status === 412 || e.$metadata?.httpStatusCode === 412;
-}
-
 async function putZstdJsonVerifiedByContentHash(
   archiveStore: ArchiveWriteStore,
   key: string,
@@ -215,7 +209,7 @@ async function putZstdJsonVerifiedByContentHash(
   try {
     await archiveStore.put(key, compressed, { ifNoneMatch: '*', signal }, 'application/zstd');
   } catch (error) {
-    if (!isPreconditionFailed(error)) throw error;
+    if (!isPreconditionConflict(error)) throw error;
     await verifyExisting();
   }
 }

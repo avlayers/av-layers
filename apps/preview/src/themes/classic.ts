@@ -6,8 +6,6 @@ export const classicChrome = { id: 'classic', label: 'Classic Soaring', ...DAYLI
 
 export const classicLift = {
   remap: false,
-  liftMode: 'classic-raw',
-  liftContourStepM: 0,
   // Classic draws the published palette unchanged (remap: false); the record type
   // still requires a lift ramp, so it carries Stone's.
   liftStops: stoneLift.liftStops

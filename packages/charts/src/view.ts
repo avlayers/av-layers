@@ -41,6 +41,8 @@ export interface View extends Reader, Forecast {
   factsAt(t: number): Facts | null;
   /** `Thu 13` */
   dayText(day: number): string;
+  /** What to put beside the name of a day where there is room, alone where only it fits: `4→2★`, its stars since the previous run. */
+  dayMark?(day: number): string | undefined;
   /** Why a day that has loaded is empty. */
   readonly lack: { readonly art: string; readonly name: string };
 }

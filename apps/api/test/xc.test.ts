@@ -711,6 +711,28 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     expect(await check('14:00', 85)).toEqual([]);
   });
 
+  it('keys a start time by the first frame it loads and the first it may start from', async () => {
+    const { f } = makeFixtureWithMapData({ model: { frameHours: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18], mapFrameCount: 11 } });
+    const memCache = new MemoryCache();
+    vi.stubGlobal('caches', { default: memCache });
+    try {
+      const env = workerEnv(estimateBucket(f), { NUMERIC_RATE_LIMITER: limiter(), SAMPLE_RATE_LIMITER: limiter() });
+      const puts = async (time: string) => {
+        const res = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&time=${time}`, env);
+        expect(res.status).toBe(200);
+        await res.arrayBuffer();
+        return memCache.puts;
+      };
+      expect(await puts('2026-11-01T10:01:00Z')).toBe(1);
+      expect(await puts('2026-11-01T10:59:00Z')).toBe(1);
+      expect(await puts('2026-11-01T11:00:00Z')).toBe(2);
+      expect(await puts('2026-11-01T11:01:00Z')).toBe(3);
+      expect(await puts('2026-11-01')).toBe(4);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('joins ICON-CH1 field rows within the 1 MiB page budget', () => {
     // An 11 by 8 tile window with six skipped tiles per row. Four full-resolution fields over 18 frames.
     const rows = Array.from({ length: 8 }, (_, y) => ({ start: y * 17, count: 11 }));

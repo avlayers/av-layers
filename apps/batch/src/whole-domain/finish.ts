@@ -10,6 +10,7 @@ import { BUILD_BUDGETS, checkPerformance, rendererTotals } from '../capacity.js'
 import { finalizeValidatedMetrics, validateBuild, type ValidatedBuild } from '../validate.js';
 import { localPath, readLocalFile, sha256 } from '../local-file.js';
 import { writeServingGroups } from '../serving-groups.js';
+import type { EmptyLayers } from '../summary.js';
 import type { WholeDomainFrameResult } from './frames.js';
 import type { WholeDomainPrepared } from './prepare.js';
 import type { ObjectStorage } from '../storage.js';
@@ -19,7 +20,7 @@ export interface FinishWholeDomainOptions extends ForecastInputs, BuildStamp {
   out: string; signal?: AbortSignal;
   prepared: WholeDomainPrepared;
   result: Omit<WholeDomainFrameResult, 'metrics'> & {
-    metrics: Pick<WholeDomainFrameResult['metrics'], 'phasesMs' | 'renderer' | 'peakRssBytes'>;
+    metrics: Pick<WholeDomainFrameResult['metrics'], 'phasesMs' | 'renderer' | 'peakRssBytes'> & { emptyLayers?: EmptyLayers };
   };
   identity: { recipe: ManifestV5['recipe']; scienceHash: string; components: Record<string, string> };
   preparation?: { elapsedMs: number; peakRssBytes: number };
@@ -179,7 +180,8 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
       phasesMs: { ...result.metrics.phasesMs, ...(options.preparation ? { preparationMs: options.preparation.elapsedMs } : {}), assemblyMs: tValidate - assemblyStartedAt, validateMs: Date.now() - tValidate },
       active: prepared.acquisitionActive.length, capacity: result.capacity,
       packing: { nativeIndexBytes: result.surfaces.find(s => s.kind === 'native')?.layout.indexBytes ?? 0,
-        fineIndexBytes: result.surfaces.find(s => s.kind === 'fine')?.layout.indexBytes ?? 0 }
+        fineIndexBytes: result.surfaces.find(s => s.kind === 'fine')?.layout.indexBytes ?? 0 },
+      ...(result.metrics.emptyLayers ? { emptyLayers: result.metrics.emptyLayers } : {})
     });
     const performance = checkPerformance(completed.manifest);
     if (!performance.passed) throw new Error(`Whole-domain build exceeds performance budget: ${performance.failures.join('; ')}`);

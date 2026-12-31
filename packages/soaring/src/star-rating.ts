@@ -140,7 +140,7 @@ const finite = (x: number | null | undefined): x is number => typeof x === 'numb
 const factorIndex = (factor: StarFactor): number => STAR_FACTORS.indexOf(factor);
 
 /** Piecewise-linear through `[x, y]` anchors, constant beyond the ends. */
-function lerpAnchors(x: number, anchors: readonly (readonly [number, number])[]): number {
+export function lerpAnchors(x: number, anchors: readonly (readonly [number, number])[]): number {
   if (x <= anchors[0]![0]) return anchors[0]![1];
   for (let i = 1; i < anchors.length; i++) {
     const [x1, y1] = anchors[i]!;

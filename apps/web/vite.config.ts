@@ -81,7 +81,7 @@ export default defineConfig(({ command, mode }) => ({
     browserBundleBudget({
       entry: 102_300,
       firstForecast: 533_100,
-      lazy: 183_700,
+      lazy: 184_600,
       features: [
         {
           entries: [
