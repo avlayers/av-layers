@@ -1,5 +1,6 @@
 /** The source of the map for one hour, with the same air at every place. For tests with fake timers. */
 import { vi } from 'vitest';
+import { MAX_SAMPLE_VALUES } from '@av/contracts/format';
 import { WindDataCache, type ApiClient, type FieldMosaic, type LiftMosaic } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
 import { LAYERS, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
@@ -74,7 +75,7 @@ function frameOf(at: number, { layers = {}, descriptors = {} }: Air): MapView['f
   const manifest = {
     surfaces: SURFACES,
     layers: ['usable-lift-msl', 'usable-lift-agl', ...Object.keys(layers)],
-    descriptors: { layers: descriptors }
+    descriptors: { layers: descriptors, maxSampleValues: MAX_SAMPLE_VALUES }
   };
   const run = { build: { manifest } };
   return {

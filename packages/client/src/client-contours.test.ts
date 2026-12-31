@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contourLines, type GeoPt } from './client-contours.ts';
+import { contourLines, type GeoPt, isobarLattice, ISOBAR_MAX_POINTS, ISOBAR_SPACING_M } from './client-contours.ts';
 
 // Row 0 is north: grid y grows southward, latitude northward.
 const toGeo = (gx: number, gy: number): GeoPt => [gx, -gy];
@@ -61,5 +61,19 @@ describe('contourLines', () => {
   it('drops the speck around a lone on-level vertex', () => {
     const grid = [0, 0, 0, 0, 1, 0, 0, 0, 0];
     expect(contourLines(grid, 3, 3, 1, toGeo, { minVertices: 2 })).toEqual([]);
+  });
+});
+
+describe('isobarLattice (#1990)', () => {
+  it('keeps points at most 350 km apart up to 192 of them, spreads them evenly past that, and keeps the least lattice', () => {
+    const wide = isobarLattice(5_000_000, 3_000_000, { cols: 8, rows: 6 });
+    expect(5_000_000 / (wide.cols - 1)).toBeLessThanOrEqual(ISOBAR_SPACING_M);
+    expect(3_000_000 / (wide.rows - 1)).toBeLessThanOrEqual(ISOBAR_SPACING_M);
+    expect(wide.cols * wide.rows).toBeLessThanOrEqual(ISOBAR_MAX_POINTS);
+    const world = isobarLattice(20_000_000, 12_000_000, { cols: 8, rows: 6 });
+    expect(world.cols * world.rows).toBeLessThanOrEqual(ISOBAR_MAX_POINTS);
+    expect(world.cols / world.rows).toBeCloseTo(20 / 12, 0);
+    expect(isobarLattice(800_000, 500_000, { cols: 8, rows: 6 })).toEqual({ cols: 8, rows: 6, spaced: true });
+    expect([wide.spaced, world.spaced]).toEqual([true, false]);
   });
 });

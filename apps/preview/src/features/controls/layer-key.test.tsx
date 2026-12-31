@@ -180,6 +180,16 @@ describe('LayerKey', () => {
     }
   });
 
+  it('keys the isobar steps the map draws: 4 and 8 hPa zoomed out to a continent (#1990)', () => {
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build: fixtureBuild(), selectedFrame: fixtureBuild().manifest.frames[0]!.id });
+    store.writer.intent({ isobarsVisible: true });
+    const key = () => /id="legend-isobars"[^>]*>.*?<\/strong>([^<]*)<\/div>/.exec(renderToString(<LayerKey store={store} commands={{} as PreviewCommands} />))?.[1]?.trim();
+    expect(key()).toBe('2 hPa, bold 4');
+    store.writer.notices({ isobarsFar: true });
+    expect(key()).toBe('4 hPa, bold 8');
+  });
+
   it('renders standalone Clouds and Precip overlay keys with unavailable notes (#1139)', () => {
     const build = fixtureBuild();
     build.manifest.model = 'rrfs';

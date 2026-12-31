@@ -50,4 +50,14 @@ describe('buildIsobarGeoJson', () => {
     const geo = buildIsobarGeoJson(grid, cols, rows, { west: -60, south: -30, east: -40, north: -15 }, 5);
     expect(geo.lines.features.length).toBe(0);
   });
+
+  it('still draws across a point with no pressure, as open sea has none (#1990)', () => {
+    const cols = 12, rows = 8, grid = new Float32Array(cols * rows), box = { west: 0, south: 0, east: 11, north: 7 };
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) grid[r * cols + c] = 1000 + c * 2;
+    // Point (5, 3) unknown: the four cells around it span lon 4 to 6 and lat 3 to 5.
+    grid[3 * cols + 5] = Number.NaN;
+    const vertices = buildIsobarGeoJson(grid, cols, rows, box, 5).lines.features.flatMap(f => f.geometry.coordinates);
+    // A coast point every 350 km would otherwise blank a cell on each side of every coast.
+    expect(vertices.filter(([lon, lat]) => lon > 4.01 && lon < 5.99 && lat > 3.01 && lat < 4.99).length).toBeGreaterThan(0);
+  });
 });

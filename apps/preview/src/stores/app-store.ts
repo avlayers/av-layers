@@ -190,6 +190,8 @@ interface NoticeView {
   readonly convergenceFailed?: boolean;
   /** The map is zoomed out past where Ridge draws. */
   readonly ridgeFar?: boolean;
+  /** The map is zoomed out to where isobars take their wider steps (`isobarsFar`). */
+  readonly isobarsFar?: boolean;
   /** Ridge's build, hour or a tile in view failed to load. */
   readonly ridgeFailed?: boolean;
   /** XC reach tile state (`not-ready` right after publication, `coarse` when detail fails, `offline` on saved packs, or `failed`). */

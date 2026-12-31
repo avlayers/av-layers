@@ -1,14 +1,16 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ApiClient, PinnedBuild } from '@av/client';
 import { fixtureBuild } from '~tests/forecast-fixture';
-import { pilotHorizonFrameOrder, SynopticSampler } from './synoptic-sampler';
+import { distanceM } from '../map/mercator';
+import { buildIsobarGeoJson } from './isobars';
+import { pilotHorizonFrameOrder, scaleAdaptiveSampleBox, SynopticSampler } from './synoptic-sampler';
 
-const build = { manifest: { buildId: 'b1', layers: ['cloud-cover-total', 'cloud-cover-low'], frames: [], descriptors: {} }, expiresAtMs: Date.now() + 60_000 } as unknown as PinnedBuild;
+const build = { manifest: { buildId: 'b1', layers: ['cloud-cover-total', 'cloud-cover-low'], frames: [], descriptors: { maxSampleValues: 256 } }, expiresAtMs: Date.now() + 60_000 } as unknown as PinnedBuild;
 
 function sampler(cells: (index: number) => Record<string, { status: string; value: number | null }>) {
   const api = {
     samples: async (_build: PinnedBuild, request: { points: unknown[] }) => ({
-      points: request.points.map((_p, i) => ({ sample: { frames: [{ id: 'f0', layers: cells(i) }] } }))
+      points: request.points.map((_p, i) => ({ index: i, sample: { frames: [{ id: 'f0', layers: cells(i) }] } }))
     })
   } as unknown as ApiClient;
   return new SynopticSampler(api);
@@ -104,7 +106,7 @@ describe('SynopticSampler eviction', () => {
     const pending: (() => void)[] = [];
     const api = {
       samples: (_b: PinnedBuild, request: { points: unknown[] }) => new Promise(resolve => pending.push(() => resolve({
-        points: request.points.map(() => ({ sample: { frames: [] } }))
+        points: request.points.map((_p, index) => ({ index, sample: { frames: [] } }))
       })))
     } as unknown as ApiClient;
     const sampler = new SynopticSampler(api);
@@ -142,7 +144,7 @@ describe('SynopticSampler horizon order', () => {
 
   it('warms frames in the app frame intent when it leads with the anchor', async () => {
     const frames = ['f0', 'f1', 'f2', 'f3'].map((id, hour) => ({ id, validTime: new Date(Date.UTC(2026, 0, 1, hour)).toISOString() }));
-    const hinted = { ...build, manifest: { ...build.manifest, frames, mapFrameCount: 4, descriptors: { maxSampleValues: 1 } } } as unknown as PinnedBuild;
+    const hinted = { ...build, manifest: { ...build.manifest, frames, mapFrameCount: 4, descriptors: { maxSampleValues: 128 } } } as unknown as PinnedBuild;
     const requested: string[] = [];
     const api = {
       samples: async (_build: PinnedBuild, request: { points: unknown[]; frames: string[] }) => {
@@ -160,13 +162,13 @@ describe('SynopticSampler horizon order', () => {
 
 describe('SynopticSampler warming', () => {
   const frames = ['f0', 'f1', 'f2', 'f3', 'f4', 'f5'].map((id, hour) => ({ id, validTime: new Date(Date.UTC(2026, 0, 1, hour)).toISOString() }));
-  const hinted = { ...build, manifest: { ...build.manifest, frames, mapFrameCount: 6, descriptors: { maxSampleValues: 1 } } } as unknown as PinnedBuild;
+  const hinted = { ...build, manifest: { ...build.manifest, frames, mapFrameCount: 6, descriptors: { maxSampleValues: 128 } } } as unknown as PinnedBuild;
   function held() {
     const calls: { frames: string[]; signal: AbortSignal; resolve: () => void }[] = [];
     const api = {
       samples: (_b: PinnedBuild, request: { points: unknown[]; frames: string[]; signal: AbortSignal }) => new Promise(resolve => calls.push({
         frames: request.frames, signal: request.signal,
-        resolve: () => resolve({ points: request.points.map(() => ({ sample: { frames: request.frames.map(id => ({ id, layers: { 'cloud-cover-total': { status: 'valid', value: 50 } } })) } })) })
+        resolve: () => resolve({ points: request.points.map((_p, index) => ({ index, sample: { frames: request.frames.map(id => ({ id, layers: { 'cloud-cover-total': { status: 'valid', value: 50 } } })) } })) })
       }))
     } as unknown as ApiClient;
     return { calls, subject: new SynopticSampler(api) };
@@ -221,7 +223,7 @@ describe('SynopticSampler warming', () => {
 
   it('drops obsolete batches, keeps overlap and lets only the new plan refill on reversal', async () => {
     const { calls, subject } = held();
-    const paired = { ...hinted, manifest: { ...hinted.manifest, descriptors: { maxSampleValues: 192 } } } as unknown as PinnedBuild;
+    const paired = { ...hinted, manifest: { ...hinted.manifest, descriptors: { maxSampleValues: 224 } } } as unknown as PinnedBuild;
     subject.preferFrames(['f0', 'f1', 'f2', 'f3', 'f4']);
     subject.warmHorizon(paired, 'f0', view, { needClouds: true });
     const load = subject.load(paired, 'f1', view, { needClouds: true });
@@ -244,7 +246,7 @@ describe('SynopticSampler warming', () => {
 
   it('counts requests, not hours, against the limit', async () => {
     const { calls, subject } = held();
-    const paired = { ...hinted, manifest: { ...hinted.manifest, descriptors: { maxSampleValues: 192 } } } as unknown as PinnedBuild;
+    const paired = { ...hinted, manifest: { ...hinted.manifest, descriptors: { maxSampleValues: 224 } } } as unknown as PinnedBuild;
     subject.preferFrames(['f0', 'f1', 'f2', 'f3', 'f4', 'f5']);
     subject.warmHorizon(paired, 'f0', view, { needClouds: true });
     await tick();
@@ -274,7 +276,7 @@ describe('SynopticSampler warming', () => {
   it('replans warming for mslp-hpa alone while retaining already-cached frames', async () => {
     const withMslp = {
       ...hinted,
-      manifest: { ...hinted.manifest, layers: ['cloud-cover-total', 'cloud-cover-low', 'mslp-hpa'] }
+      manifest: { ...hinted.manifest, layers: ['cloud-cover-total', 'cloud-cover-low', 'mslp-hpa'], descriptors: { maxSampleValues: 256 } }
     } as unknown as PinnedBuild;
     const calls: { frames: string[]; layers: string[]; signal: AbortSignal; resolve: () => void }[] = [];
     const api = {
@@ -283,7 +285,8 @@ describe('SynopticSampler warming', () => {
         layers: request.layers,
         signal: request.signal,
         resolve: () => resolve({
-          points: request.points.map(() => ({
+          points: request.points.map((_p, index) => ({
+            index,
             sample: {
               frames: request.frames.map(id => ({
                 id,
@@ -316,7 +319,7 @@ describe('SynopticSampler warming', () => {
     await tick();
     const replanned = calls.slice(beforeReplan);
     // f1 was retained in cache so pressure-only warming starts at f2 and asks only for mslp-hpa.
-    expect(replanned.map(c => c.frames)).toEqual([['f2'], ['f3'], ['f4']]);
+    expect(replanned.map(c => c.frames)).toEqual([['f2', 'f3', 'f4', 'f5']]);
     expect(replanned.every(c => c.layers.length === 1 && c.layers[0] === 'mslp-hpa')).toBe(true);
 
     // Calling warmHorizon with no needed channels pauses warming and starts zero new calls.
@@ -326,5 +329,54 @@ describe('SynopticSampler warming', () => {
     await tick(); await tick();
     expect(calls).toHaveLength(beforeStop);
     expect(replanned.every(c => c.signal.aborted)).toBe(true);
+  });
+});
+
+describe('pressure lattice on wide views (#1990)', () => {
+  const mslpBuild = { manifest: { buildId: 'b9', layers: ['mslp-hpa'], frames: [], descriptors: { maxSampleValues: 256 } }, expiresAtMs: Date.now() + 60_000 } as unknown as PinnedBuild;
+  const km = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => distanceM(a, b) / 1000;
+  /** A low 600 km across at half depth (sigma 255 km), 8 hPa deep, on 1012 hPa: the 1008 isobar rings it only if a point lies within about 300 km of its centre. */
+  const lowAt = (centre: { lat: number; lon: number }) => (point: { lat: number; lon: number }) => 1012 - 8 * Math.exp(-(km(point, centre) ** 2) / (2 * 255 ** 2));
+  const lattice = (box: { west: number; east: number; south: number; north: number }, cols: number, rows: number) =>
+    Array.from({ length: cols * rows }, (_, n) => ({ lat: box.north - (Math.floor(n / cols) / (rows - 1)) * (box.north - box.south), lon: box.west + ((n % cols) / (cols - 1)) * (box.east - box.west) }));
+
+  it('samples a view 5,000 km wide at most 350 km apart in requests of at most 64 points, and keeps one request for a close view', async () => {
+    const asked: number[] = [];
+    const api = samplesApi(() => ({ 'mslp-hpa': { value: 1012 } }), request => asked.push(request.points.length));
+    const subject = new SynopticSampler(api as never);
+    const wide = await subject.load(mslpBuild, 'f0', { west: -15, south: 42, east: 45, north: 58 }, { needMslp: true });
+    expect(wide!.cols * wide!.rows).toBeLessThanOrEqual(192);
+    // Widest row (nearest the equator) and a column.
+    expect(km({ lat: wide!.south, lon: wide!.west }, { lat: wide!.south, lon: wide!.west + (wide!.east - wide!.west) / (wide!.cols - 1) })).toBeLessThanOrEqual(350);
+    expect(km({ lat: wide!.south, lon: 0 }, { lat: wide!.south + (wide!.north - wide!.south) / (wide!.rows - 1), lon: 0 })).toBeLessThanOrEqual(350);
+    expect(asked.length).toBeGreaterThan(1);
+    expect(Math.max(...asked)).toBeLessThanOrEqual(64);
+    asked.length = 0;
+    const close = await subject.load(mslpBuild, 'f0', { west: 7, south: 46, east: 9, north: 47 }, { needMslp: true });
+    expect([close!.cols, close!.rows, asked]).toEqual([8, 6, [48]]);
+  });
+
+  it('closes a ring around a 600 km low between the old points, which the old 8 x 6 lattice missed', async () => {
+    // A view 5,000 km wide at its south edge. Before #1990 it was padded 20° and 6° and sampled 8 x 6.
+    const view = { west: -15, south: 42, east: 45, north: 58 }, box = scaleAdaptiveSampleBox(view);
+    const oldBox = { west: -35, east: 65, south: 35.5, north: 64.5 };
+    // The worst place for the new lattice (the middle of one of its cells) that is also far from every old point.
+    const fresh = lattice(box, box.cols, box.rows), old = lattice(oldBox, 8, 6);
+    const centres = fresh.flatMap((p, n) => (n % box.cols < box.cols - 1 && n < fresh.length - box.cols ? [{ lat: (p.lat + fresh[n + box.cols + 1]!.lat) / 2, lon: (p.lon + fresh[n + box.cols + 1]!.lon) / 2 }] : []))
+      .filter(c => c.lat > view.south + 5 && c.lat < view.north - 5 && c.lon > view.west + 5 && c.lon < view.east - 5);
+    const centre = centres.reduce((best, c) => Math.min(...old.map(p => km(p, c))) > Math.min(...old.map(p => km(p, best))) ? c : best);
+    const pressure = lowAt(centre);
+    // Every old point reads above the 1008 isobar, so the old lattice could not draw it.
+    expect(Math.min(...old.map(pressure))).toBeGreaterThan(1008);
+    const api = samplesApi(() => ({}));
+    api.samples.mockImplementation(async (_b: unknown, request: SampleRequest) => ({
+      points: request.points.map((point, index) => ({ index, sample: { frames: request.frames.map(id => ({ id, layers: { 'mslp-hpa': { value: pressure(point) } } })) } }))
+    }));
+    const field = (await new SynopticSampler(api as never).load(mslpBuild, 'f0', view, { needMslp: true }))!;
+    const rings = buildIsobarGeoJson(field.mslp, field.cols, field.rows, field, 3.8).lines.features.filter(({ properties, geometry: { coordinates: c } }) =>
+      properties.hpa === 1008 && c.length > 4 && c[0]![0] === c.at(-1)![0] && c[0]![1] === c.at(-1)![1]
+      && Math.min(...c.map(([lon]) => lon)) < centre.lon && Math.max(...c.map(([lon]) => lon)) > centre.lon
+      && Math.min(...c.map(([, lat]) => lat)) < centre.lat && Math.max(...c.map(([, lat]) => lat)) > centre.lat);
+    expect(rings).toHaveLength(1);
   });
 });
