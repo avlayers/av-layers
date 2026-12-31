@@ -8,7 +8,7 @@ import { isMapHidden } from '../parts/pane/index.ts';
 /** The altitudes of the slider between its two ends, m. With a `power` below 1 the lowest ones have more room. */
 export const RANGE = {
   ground: { from: 50, to: WIND_TOP.ground, step: 50, power: 0.55 },
-  sea: { from: 800, to: WIND_TOP.sea, step: 100, power: 0.55 }
+  sea: { from: 100, to: WIND_TOP.sea, step: 100, power: 0.8 }
 } as const;
 /** What the pilot measures altitudes from. */
 export const reference = (): keyof typeof RANGE => (S.above ? 'ground' : 'sea');

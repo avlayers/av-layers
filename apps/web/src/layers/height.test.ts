@@ -22,7 +22,7 @@ it('steps from the surface to the top of the lift, and back', () => {
   };
   const up = all(SURFACE, 1);
   expect([up.slice(0, 3), up.slice(-2)]).toEqual([
-    [SURFACE, sea(800), sea(900)],
+    [SURFACE, sea(100), sea(200)],
     [sea(5500), TOP]
   ]);
   expect(all(TOP, -1)).toEqual([...up].reverse());
@@ -36,12 +36,12 @@ it('steps from the surface to the top of the lift, and back', () => {
 it('keeps a high MSL link altitude when stepping down or up', () => {
   expect([heightBeside(sea(5000), -1), heightBeside(sea(5000), 1)]).toEqual([sea(4900), sea(5100)]);
 });
-it('gives 800 to 3800 m MSL most of the slider travel with 100 m steps reachable', () => {
+it('gives 800 to 3800 m MSL more than half of the slider travel, with every 100 m step reachable on the tall column', () => {
   const high = 236;
-  const span = positionOf(sea(800), high) - positionOf(sea(5500), high);
+  const span = positionOf(sea(100), high) - positionOf(sea(5500), high);
   const usual = positionOf(sea(800), high) - positionOf(sea(3800), high);
-  expect(usual / span).toBeGreaterThan(0.75);
-  for (let m = 1000; m < 3000; m += 100) {
+  expect(usual / span).toBeGreaterThan(0.5);
+  for (let m = 100; m < 5500; m += 100) {
     expect(positionOf(sea(m), high) - positionOf(sea(m + 100), high)).toBeGreaterThan(2);
   }
 });
