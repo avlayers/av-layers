@@ -15,7 +15,7 @@ Ask a model for its latest build, then read everything from that build. A build
 stays the same until it expires, while `latest` moves on.
 
 ```sh
-api_base='https://windy-av-api-production.jdorrance.workers.dev'
+api_base='https://api.windmark.app'
 forecast_model='icon-eu'
 
 forecast_build=$(

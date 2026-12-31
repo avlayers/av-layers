@@ -26,7 +26,7 @@ the airspace code):
 
 ```sh
 AV_BUNDLE_REPORT=1 \
-AV_API_BASE=https://windy-av-api-production.jdorrance.workers.dev \
+AV_API_BASE=https://api.windmark.app \
 VITE_AIRSPACE=airspace-2026-12-14-1 \
 VITE_SATELLITE_TILES='https://tiles.windmark.app/v1/satellite/{mode}/{z}/{x}/{y}' \
 pnpm --filter @av/preview build

@@ -22,7 +22,7 @@ import { uploadForecastControlPlan } from './forecast-control.js';
 import { writePlannedXcFile, writeXcFile } from './xc-file.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard, servesRevision } from './publication-workflow.js';
 import { ANALYTICS_ENV } from './analytics.js';
-import { ASSETS_MANIFEST_PATH, deployPair, deployApi, deployMcp, isAirspaceLive, liveWorker, mcpOrigin, PAGES_MAX_FILES, pagesBuildEnv, parsePagesDeployUrl, RETAINED_ASSET_RELEASES, stageRetainedAssets, tilesOrigin, withTilesSecrets, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+import { ASSETS_MANIFEST_PATH, deployPair, deployApi, deployMcp, isAirspaceLive, liveWorker, mcpOrigin, PAGES_MAX_FILES, pagesBuildEnv, parsePagesDeployUrl, readPriorPage, RETAINED_ASSET_RELEASES, stageRetainedAssets, tilesOrigin, withTilesSecrets, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 const temp = useTempDirs();
 
@@ -1601,4 +1601,63 @@ it('sets AV_WEB_ANALYTICS only for production Pages builds', () => {
 
   const staging = pagesBuildEnv('staging', 'https://api-staging.example.com', 'rev-2', { [ANALYTICS_ENV]: '1' });
   expect(staging[ANALYTICS_ENV]).toBeUndefined();
+});
+
+it('routes API staging and production on windmark.app custom domains while keeping workers.dev active', () => {
+  const wrangler = JSON.parse(readFileSync(new URL('../apps/api/wrangler.json', import.meta.url), 'utf8'));
+  expect(wrangler.env.staging.routes).toEqual([{ pattern: 'api-staging.windmark.app', custom_domain: true }]);
+  expect(wrangler.env.staging.workers_dev).toBe(true);
+  expect(wrangler.env.production.routes).toEqual([{ pattern: 'api.windmark.app', custom_domain: true }]);
+  expect(wrangler.env.production.workers_dev).toBe(true);
+});
+
+it('promotes a release over a live page built for the old API host and checks rollback against that host', async () => {
+  const oldApi = 'https://windy-av-api-production.jdorrance.workers.dev';
+  const newApi = 'https://api.windmark.app';
+  const priorRev = `${'a'.repeat(40)}-1-1`, nextRev = `${'b'.repeat(40)}-2-1`;
+  let liveRev = priorRev, liveApi = oldApi;
+  const pageFetch: typeof fetch = async url => {
+    if (String(url).endsWith('/assets/app.js')) {
+      return new Response('console.log(1)', { headers: { 'content-type': 'application/javascript', 'cache-control': 'public, max-age=31536000, immutable' } });
+    }
+    return new Response(`<meta name="build-deployment" content="${liveRev}" /><script src="/assets/app.js"></script>`, {
+      headers: {
+        'content-security-policy': `default-src 'self'; connect-src 'self' ${liveApi} https://tiles.openfreemap.org; frame-ancestors 'none'`,
+        'referrer-policy': 'strict-origin-when-cross-origin'
+      }
+    });
+  };
+  let worker: LiveWorker = { version: 'before' }, id: string | null = 'old', priorApi = newApi;
+  const checked: Array<[string, string, boolean]> = [];
+  const promoted = await deployPair('production', nextRev, {
+    live: async () => worker,
+    available: async () => new Map(),
+    pages: async () => ({ url: 'https://site.pages.dev', id, revision: liveRev, latest: undefined }),
+    revision: async () => {
+      const prior = await readPriorPage('https://site.pages.dev', newApi, pageFetch);
+      priorApi = prior.apiBaseUrl;
+      return prior.revision;
+    },
+    workerVersion: async () => JSON.stringify({ id: 'candidate', resources: { bindings: [{ name: 'AV_DEPLOYMENT_ID', type: 'plain_text', text: nextRev }] } }),
+    deploy: async () => { worker = { version: 'candidate' }; return 'candidate'; },
+    verify: async () => {},
+    compatible: async (rev, local) => {
+      const api = local ? newApi : priorApi;
+      checked.push([rev, api, local]);
+      // Live shell only answers on the API host it was built with.
+      if (!local && api !== oldApi) throw new Error('Timed out waiting for API');
+    },
+    promote: async () => { id = 'new'; liveRev = nextRev; liveApi = newApi; },
+    verifyPages: async rev => {
+      await verifyPagesRevision({
+        url: 'https://site.pages.dev/', expectedDeploymentId: rev,
+        apiBaseUrl: rev === nextRev ? newApi : priorApi, fetchImpl: pageFetch, retries: 0
+      });
+    },
+    restore: async target => { id = target; liveRev = priorRev; liveApi = oldApi; },
+    rollback: async target => { worker = { version: target }; },
+    superseded: async () => false, report: () => {}, retry: { retries: 0 }, againAfterMs: 0
+  });
+  expect(promoted).toBe(true);
+  expect(checked).toEqual([[nextRev, newApi, true], [priorRev, oldApi, false], [priorRev, oldApi, false]]);
 });

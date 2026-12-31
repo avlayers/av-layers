@@ -6,7 +6,7 @@ start with the [runbook](runbook.md).
 ## Deployments
 
 - **App:** [windmark.app](https://www.windmark.app/) on Cloudflare Pages
-- **API:** [`/docs`](https://windy-av-api-production.jdorrance.workers.dev/docs) on its
+- **API:** [`/docs`](https://api.windmark.app/docs) on its
   Worker
 - **MCP:** [`mcp.windmark.app`](../apps/mcp/README.md)
 - **Runs:** the [Actions history](https://github.com/avlayers/av-layers/actions)
@@ -312,7 +312,7 @@ which needs the API's reader.
 ## Retire compatibility code
 
 ```sh
-pnpm release:matrix --api https://windy-av-api-production.jdorrance.workers.dev
+pnpm release:matrix --api https://api.windmark.app
 ```
 
 Run it from the candidate revision against staging and production. It lists each branch that

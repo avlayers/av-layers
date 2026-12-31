@@ -1,7 +1,7 @@
 import { latestManifestPath } from '@av/contracts/paths';
 import { ForecastClient } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
-import { buildCache, fromApi, PackQuotaError, storageFull, hasPoint, markPoint, writePoint, writeTiles, type PackBuild, type PackPoint, type PackStore, type PointRoute } from './store';
+import { buildCache, fromApi, matchApiCache, PackQuotaError, storageFull, hasPoint, markPoint, writePoint, writeTiles, type PackBuild, type PackPoint, type PackStore, type PointRoute } from './store';
 
 const POINT_URL = /\/runs\/[^/]+\/(sample|profile)\?/, DATA_URL = /\/runs\/[^/]+\/data\/([^/?]+)(?:\/([a-z0-9-]+)\/(\d+))?$/;
 
@@ -12,13 +12,13 @@ const POINT_URL = /\/runs\/[^/]+\/(sample|profile)\?/, DATA_URL = /\/runs\/[^/]+
  * point are kept too. Returns whether every point is stored: one that fails is left for the next sync. A full device throws `PackQuotaError`.
  */
 export async function downloadPoints(deps: { api: string; store: PackStore; caches: CacheStorage; fetch: typeof fetch; now?: () => number }, build: PackBuild, points: readonly PackPoint[], signal: AbortSignal, step: () => void): Promise<boolean> {
-  const latestUrl = `${deps.api}${latestManifestPath(build.model)}`;
-  const cache = await deps.caches.open(buildCache(build.buildId)), latest = await cache.match(latestUrl);
+  const baseUrl = deps.api.replace(/\/+$/, ''), latestUrl = `${baseUrl}${latestManifestPath(build.model)}`;
+  const cache = await deps.caches.open(buildCache(build.buildId)), latest = await matchApiCache(cache, latestUrl);
   if (!latest) return false;
   let whole = true;
   let writes: Promise<unknown>[] = [];
   const { fetch } = deps, api = new ForecastClient({
-    baseUrl: deps.api, ...(deps.now ? { now: deps.now } : {}),
+    baseUrl, ...(deps.now ? { now: deps.now } : {}),
     fetchImpl: async (input, init) => {
       const url = input instanceof Request ? input.url : String(input);
       if (url === latestUrl) return latest.clone();

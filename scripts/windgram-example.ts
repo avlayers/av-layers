@@ -8,7 +8,7 @@ import type { ModelId } from '@av/contracts/publication';
 import { createPointForecast } from '../packages/windgram/src/from-av-profile.ts';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-  lat: { type: 'string' }, lon: { type: 'string' }, api: { type: 'string', default: 'https://windy-av-api-production.jdorrance.workers.dev' },
+  lat: { type: 'string' }, lon: { type: 'string' }, api: { type: 'string', default: 'https://api.windmark.app' },
 } });
 const [id, model, date] = positionals, { lat, lon } = values;
 if (!id || !/^[a-z0-9-]+$/.test(id) || !model || !date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !lat || !lon || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) {

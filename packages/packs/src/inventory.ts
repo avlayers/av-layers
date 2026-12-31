@@ -1,7 +1,7 @@
 import { latestManifestPath } from '@av/contracts/paths';
 import { distanceM } from '@av/contracts/geometry';
 import { launchPack } from './ids';
-import { buildCache, hasPoint, keptUntil, withPackStore, pointKey, readPacks, servedBuilds, type Pack, type PackBuild, type PackPoint, type PackStore } from './store';
+import { buildCache, hasPoint, keptUntil, matchApiCache, withPackStore, pointKey, readPacks, servedBuilds, type Pack, type PackBuild, type PackPoint, type PackStore } from './store';
 
 export const MAX_EXTRA_POINTS = 12;
 
@@ -12,7 +12,7 @@ export function servedRuns(pack: Pack, packs: readonly Pack[], now: number) {
 
 export async function heldFrames(storage: CacheStorage, api: string, build: PackBuild) {
   const cache = await storage.open(buildCache(build.buildId));
-  const latest = await cache.match(`${api}${latestManifestPath(build.model)}`);
+  const latest = await matchApiCache(cache, `${api.replace(/\/+$/, '')}${latestManifestPath(build.model)}`);
   const body = await latest?.json() as { manifest: { frames: { id: string; validTime: string }[] } } | undefined;
   return body?.manifest.frames ?? [];
 }
