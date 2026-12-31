@@ -6,8 +6,8 @@ import { SITE_TILES } from '@av/client/site-version';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
-import { AFTERNOON, AskError, appLink, autoPicker, basis, covers, dayFrames, today, weekday, type Api, type Options, type Place } from './runs.ts';
-import { applied, cause, daylightHourOpen, daylightOver, daysRanked, dayWindows, judgeHour, localTime, lowVisibility, nearness, NOT_ASSESSED, round, rulesOf, union, WINDOWS, windHeightUncertain, withReason, type Goal, type JudgedHour, type Rules } from './hours.ts';
+import { AFTERNOON, AskError, appLink, autoPicker, basis, covers, dayFrames, opening, pastRun, today, weekday, type Api, type Options, type Place } from './runs.ts';
+import { applied, cause, daysRanked, hoursById, judgeDay, localTime, lowVisibility, nearness, NOT_ASSESSED, round, rulesOf, WINDOWS, windHeightUncertain, type Goal, type JudgedHour, type Rules } from './hours.ts';
 import { askedDates, firstDays, FULL_DAYS, pastDays, pastDaysFit, pastFits, pastLists, pastModel } from './history.ts';
 import { directions, distanceKm, LAUNCH_TILE_READS as TILE_READS, nearbyLaunches, nearRow, SAME_PLACE_KM, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
@@ -89,24 +89,18 @@ const lastFrame = (day: DayFrames) => Math.max(...day.frames.values());
 
 /** One launch on one day, cut down to what an answer may show: a large radius judges thousands. */
 function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: PinnedBuild, day: DayFrames, timeZone: string, light: ReturnType<typeof siteDay>, rules: Rules, now: number) {
-  const mapped = day.kind === 'map', lastMapped = lastFrame(day), over = daylightOver(light, now);
   const groundM = Number.isNaN(tile.groundM[index]!) ? null : tile.groundM[index]!;
-  const uncertain = windHeightUncertain(groundM, launch.altitude);
-  const hours = over ? [] : launchTileHours(tile, index, build, at => { const ms = day.frames.get(at) ?? day.tail.get(at); return ms !== undefined && daylightHourOpen(light, ms, now); })
-    .map(hour => {
-      const tail = day.tail.size > 0 && Date.parse(hour.frame.validTime) > lastMapped, judged = judgeHour(hour, build, { timeZone, now, mapped: mapped && !tail, rules, launch, uncertain });
-      // A point past the hourly map opens no window, yet its storm is the pilot's to know.
-      return tail ? withReason(judged, { id: 'unchecked', kind: 'unchecked' }) : judged;
-    });
-  const windows = dayWindows(hours, { rules, uncertain, mapped, cutMs: light.daylight(lastMapped + HOUR_MS) ? lastMapped : null });
+  const uncertain = windHeightUncertain(groundM, launch.altitude), mapped = day.kind === 'map';
+  const { over, judged: hours, windows } = judgeDay(open => launchTileHours(tile, index, build, at => { const ms = day.frames.get(at) ?? day.tail.get(at); return ms !== undefined && open(ms); }),
+    build, { light, mapped, lastMappedMs: lastFrame(day), timeZone, now, rules, launch, uncertain });
   const times = (keep: (hour: JudgedHour) => boolean) => hours.filter(keep).flatMap(({ hour }) => hour.local_time ?? []);
   // The whole day's, in a window or not: what stands an hour past the window is still the pilot's to know.
-  const byId = (pick: (hour: JudgedHour['hour']) => readonly string[] | undefined) => Object.fromEntries(union(hours, pick).map(id => [id, times(({ hour }) => !!pick(hour)?.includes(id))]));
+  const facts = hours.map(({ hour }) => hour);
   return {
     launch, groundM: round(groundM), uncertain, sunset: light.sun && localTime(light.sun.sunset, timeZone),
     /** Nothing of the day could be checked, as past the edge of a regional model's stars: the global model may. */
     unread: hours.some(hour => hour.inHours) && hours.every(({ out, inHours }) => !inHours || out === 'unchecked'), windows: windows.slice(0, WINDOWS), more: Math.max(0, windows.length - WINDOWS), keptOut: windows.length ? null : cause(hours, over),
-    hazardHours: byId(hour => hour.hazards), cautionHours: byId(hour => hour.cautions), advisoryHours: byId(hour => hour.advisories), lowCloudHours: times(({ hour }) => !!hour.low_cloud),
+    hazardHours: hoursById(facts, hour => hour.hazards), cautionHours: hoursById(facts, hour => hour.cautions), advisoryHours: hoursById(facts, hour => hour.advisories), lowCloudHours: times(({ hour }) => !!hour.low_cloud),
     lowVisibilityHours: times(lowVisibility), visibilityRead: hours.length ? hours.some(({ visibilityM }) => visibilityM !== null) : null,
     uncheckedHours: times(({ hour, out }) => hour.checked === 'unknown' || out === 'unchecked'),
     nearest: windows.length ? undefined : hours.filter(hour => hour.inHours).sort((a, b) => nearness(a, b, rules))[0]
@@ -220,8 +214,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
   let known = near.filter(launch => launch.wind && !(rules.goal === 'wind' && launch.wind === ALL_GOOD));
   const first = known[0] && tileOf(known[0]);
   const head = {
-    now_utc: new Date(now).toISOString(),
-    place: { ...place, time_zone: timeZone, time_zone_is_utc_fallback: zone.isUtcFallback, today: localToday },
+    ...opening(now, place, zone, localToday),
     goal: request.goal ?? 'soaring', ...applied(rules), radius_km: radius, country: request.country?.toUpperCase() ?? null, launches_in_radius: near.length, launches_without_direction: near.length - known.length, attribution: ATTRIBUTION
   };
   if (!first) {
@@ -387,8 +380,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
       if (!kept?.day) return { ...base, kind: kept ? 'no_run' : row.kind, ...'reason' in row && row.reason ? { unread_reason: row.reason } : {} };
       const { build, judged, missing, past: facts } = kept, created = new Date(Date.parse(build.manifest.createdAt)).toISOString();
       const counts = { ...missing.size ? { launches_unread: missing.size } : {}, ...facts!.notKept.size ? { launches_not_kept: facts!.notKept.size } : {}, ...facts!.notCovered.size ? { launches_not_covered: facts!.notCovered.size } : {} };
-      const runFacts = { basis: 'forecast_not_observed', run: build.manifest.buildId, ...dates.length > FULL_DAYS ? {} : { created }, lead_hours: Math.round((localMs(row.date, AFTERNOON, timeZone) - Date.parse(build.manifest.cycle)) / HOUR_MS),
-        ...facts!.hourlyFrom === undefined ? {} : { partial_day: true, hourly_from: localTime(facts!.hourlyFrom, timeZone) } };
+      const runFacts = { run: build.manifest.buildId, ...dates.length > FULL_DAYS ? {} : { created }, ...pastRun(build, row.date, timeZone, facts!.hourlyFrom) };
       // Nothing judged: unread when a read failed or ran out of time or budget, else the run's file kept none of them.
       if (!judged.length) return { ...base, kind: missing.size ? 'unread' : 'not_kept', ...missing.size ? { unread_reason: late() || failed === undefined || failed instanceof UpstreamLimitError ? 'budget' : 'read_failed' } : {}, ...runFacts, ...counts };
       const ranked = rankDay(build, row.date, kept.day, judged, place, timeZone, rules, appOrigin, most);

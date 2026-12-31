@@ -114,5 +114,6 @@ const boxesMeet = (a: Pos, b: Pos, c: Pos, d: Pos): boolean =>
 export const doMeet = (a: Pos, b: Pos, c: Pos, d: Pos): boolean =>
   boxesMeet(a, b, c, d) && sideOf(a, b, c) * sideOf(a, b, d) <= 0 && sideOf(c, d, a) * sideOf(c, d, b) <= 0;
 
-const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
-export const pointName = (degrees: number): string => POINTS[octant(degrees)]!;
+/** The eight compass points, clockwise from north: octant `n` is `COMPASS[n]`. */
+export const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
+export const pointName = (degrees: number): string => COMPASS[octant(degrees)]!;

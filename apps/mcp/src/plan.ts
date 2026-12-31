@@ -6,7 +6,7 @@ import { appendLinkedUnits, type LinkedUnits } from '@av/client/route/link';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { mappedFrames } from './route.ts';
 import { localTime } from './hours.ts';
-import { AskError, appLink, basis, covers, instant, pinnedBuild, today, type Options, type Place } from './runs.ts';
+import { AskError, appLink, basis, covers, instant, opening, pinnedBuild, today, type Options, type Place } from './runs.ts';
 import type { LaunchClient } from './upstream.ts';
 
 export const TIMESTAMP = z.string().regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/)
@@ -37,11 +37,11 @@ export function mapLink(options: Options, build: PinnedBuild, place: Place, vali
 /** One forecast, chosen at departure. A withdrawn pin cannot become a latest-run answer. */
 export async function plan(api: LaunchClient, origin: Place, args: Selection, options: Options) {
   const { model, run, start } = args, now = options.now(), { signal } = options;
-  const { timeZone, isUtcFallback } = resolveSiteTimeZone(origin.lat, origin.lon);
+  const zone = resolveSiteTimeZone(origin.lat, origin.lon), { timeZone } = zone;
   const date = args.date ?? today(now, timeZone);
   const ms = instant(start ?? date + 'T12:00', timeZone);
   const context = {
-    now_utc: iso(now), place: { lat: origin.lat, lon: origin.lon, time_zone: timeZone, time_zone_is_utc_fallback: isUtcFallback },
+    ...opening(now, origin, zone),
     units: args.units, ...(start ? { start_utc: iso(ms), start_local: localTime(ms, timeZone), past_start: ms < now } : { date })
   };
   let build;
