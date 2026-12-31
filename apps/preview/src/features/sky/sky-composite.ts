@@ -119,7 +119,7 @@ export class SkyComposite implements MapChannel {
     this.isobarsVisible = options.isobarsVisible;
 
     this.supported = canRemapTiles();
-    this.sampler = new SynopticSampler(api);
+    this.sampler = new SynopticSampler(api, options.fields);
     this.fields = options.fields;
     this.clouds = new CloudLayerController(map, this.supported, options.budget);
     this.isobars = new IsobarLayerController(map);

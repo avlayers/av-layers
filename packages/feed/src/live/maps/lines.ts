@@ -7,8 +7,9 @@ import { blank, unserved, type Reading } from '../../reading.ts';
 import { valueIn } from '../air.ts';
 import { geometryOf, nativeGrid } from '../cells.ts';
 import { crests, isolines, smoothed, type Dot, type Lattice } from '../trace.ts';
+import type { Hold } from './retained.ts';
 import type { MapSource, MapView } from './source.ts';
-import { fieldValue, type LayerTiles } from './tiles.ts';
+import { fieldValue, numbers, type LayerTiles } from './tiles.ts';
 
 /** Number of points in each direction for the pressure. The field is smooth, so more are not needed. */
 const POINTS = 8;
@@ -18,17 +19,24 @@ const STEP_HPA = 2;
 const PRESSURE = 'mslp-hpa';
 const round4 = (v: number): number => Math.round(v * 1e4) / 1e4;
 
-/** Pressure at the points of a regular grid; NaN if it is not known. */
+/** Pressure at the points of a regular grid; NaN if it is not known. From the map-data field, or `/samples` for a run without it. */
 async function pressures(
   maps: MapSource,
-  { frame }: MapView,
+  mapView: MapView,
   at: (dot: Dot) => Pos,
-  signal: AbortSignal
+  signal: AbortSignal,
+  hold: Hold
 ): Promise<Lattice> {
   const points = Array.from({ length: POINTS * POINTS }, (_, n) => {
     const { lat, lon } = latLon(at([n % POINTS, Math.floor(n / POINTS)]));
     return { lat: round4(lat), lon: round4(((lon + 540) % 360) - 180) };
   });
+  const tiles = await maps.layer(PRESSURE, mapView, signal, hold);
+  if (tiles) {
+    const read = numbers(tiles);
+    return { cols: POINTS, rows: POINTS, v: points.map(({ lat, lon }) => read(lat, lon) ?? NaN) };
+  }
+  const { frame } = mapView;
   const answer = await maps.api.samples(frame.run.build, {
     points,
     frames: [frame.moment.now.id],
@@ -77,7 +85,7 @@ function pressureLines(maps: MapSource, mapView: MapView, repeat: () => unknown)
     ...REQUEST,
     ...mapView,
     what: 'pressure',
-    load: async signal => ({ lines: isobars(await pressures(maps, mapView, at, signal), at) }),
+    load: async (signal, hold) => ({ lines: isobars(await pressures(maps, mapView, at, signal, hold), at) }),
     repeat
   });
 }

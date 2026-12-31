@@ -1,8 +1,10 @@
 import { DAY_MS, MINUTE_MS } from '@av/contracts/time';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { ApiClient, ForecastCapacityError, normalizePoint, type PinnedBuild, type RequestPriority } from '@av/client';
+import { ApiClient, fieldValue, ForecastCapacityError, mosaicTexelAt, normalizePoint, type FieldMapSource, type PinnedBuild, type RequestPriority } from '@av/client';
+import { prepareGridGeometry } from '@av/contracts/geometry';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
+import { fieldView } from './cloud-cover';
 import { alignedTo, lonWindow, type LonLatWindow } from './lon-window';
 import { MAX_LAT } from '../map/mercator';
 import { lruSet } from '../../platform/lru';
@@ -37,6 +39,8 @@ interface SynopticChannelNeed {
 // Single 48-point batch (8x6) fits inside MAX_SAMPLE_POINTS=64 and packs 2–5 frames per HTTP request.
 const SAMPLE_COLS = 8;
 const SAMPLE_ROWS = 6;
+/** Texels across the box when pressure comes from its map-data field: eight between neighbouring points. */
+const PRESSURE_TEXELS = 8 * SAMPLE_COLS;
 const MAX_FIELD_CACHE = 256;
 const MAX_FOREGROUND_INFLIGHT = 3;
 /** Warming requests in flight at once (each carries up to `batchSize` hours). A cold `/samples` read is R2-latency bound (about 1.7 s for 80 ranges), so they overlap. */
@@ -174,7 +178,8 @@ export class SynopticSampler {
   private preferred: readonly string[] = [];
   private active: SynopticField | null = null;
 
-  constructor(private readonly api: ApiClient) {}
+  /** `fields` reads pressure from its map-data field where the build publishes one; `/samples` otherwise. */
+  constructor(private readonly api: ApiClient, private readonly fields?: FieldMapSource) {}
 
   get current(): SynopticField | null {
     return this.active;
@@ -385,8 +390,7 @@ export class SynopticSampler {
       layers.push('cloud-cover-total');
       if (spec.hasLow) layers.push('cloud-cover-low');
     }
-    if (spec.fetchMslp) layers.push('mslp-hpa');
-    if (!layers.length || !frames.length) return [];
+    if (!spec.fetchClouds && !spec.fetchMslp || !frames.length) return [];
 
     const points: { lat: number; lon: number }[] = [];
     for (let r = 0; r < SAMPLE_ROWS; r++) {
@@ -399,13 +403,9 @@ export class SynopticSampler {
     }
 
     try {
-      const res = await this.api.samples(build, {
-        points,
-        frames,
-        layers,
-        signal,
-        priority
-      });
+      const pressure = spec.fetchMslp && this.fields ? await this.pressureField(build, frames, box, points, signal, priority) : null;
+      if (spec.fetchMslp && !pressure) layers.push('mslp-hpa');
+      const res = layers.length ? await this.api.samples(build, { points, frames, layers, signal, priority }) : { points: [] };
       if (signal.aborted) return [];
 
       const buildId = build.manifest.buildId;
@@ -441,15 +441,13 @@ export class SynopticSampler {
             low[i] = lVal === null ? Number.NaN : cloudFraction(lVal);
             if (tVal !== null) validCloudCells++;
           }
-          if (spec.fetchMslp) {
-            const pCell = frameLayers?.['mslp-hpa'];
-            const pVal = pCell && pCell.status !== 'unavailable' && pCell.status !== 'outside-domain' ? pCell.value : null;
-            if (typeof pVal === 'number' && Number.isFinite(pVal) && pVal > 850 && pVal < 1090) {
-              mslp[i] = pVal;
-              validMslpCells++;
-            } else {
-              mslp[i] = Number.NaN;
-            }
+          if (spec.fetchMslp && !pressure) mslp[i] = cellValue(frameLayers?.['mslp-hpa']) ?? Number.NaN;
+        }
+        if (pressure) mslp.set(pressure[fIdx]!);
+        if (spec.fetchMslp) {
+          for (let i = 0; i < mslp.length; i++) {
+            if (mslp[i]! > 850 && mslp[i]! < 1090) validMslpCells++;
+            else mslp[i] = Number.NaN;
           }
         }
 
@@ -483,6 +481,37 @@ export class SynopticSampler {
     } catch (error) {
       if (priority === 'background' && error instanceof ForecastCapacityError) throw error;
       return [];
+    }
+  }
+
+  /** Pressure (hPa, NaN unknown) at `points` for each of `frames`, read from the map-data field; null where the build has none. */
+  private async pressureField(
+    build: PinnedBuild,
+    frames: readonly string[],
+    box: ViewportBounds,
+    points: readonly { lat: number; lon: number }[],
+    signal: AbortSignal,
+    priority: RequestPriority
+  ): Promise<Float32Array[] | null> {
+    const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
+    if (!this.fields || !grid) return null;
+    const { bounds, metresPerPixel } = fieldView(box, PRESSURE_TEXELS), geometry = prepareGridGeometry(grid);
+    const read = (frame: string) => this.fields!.load({ build, frame, layer: 'mslp-hpa', bounds, metresPerPixel, priority, signal });
+    const mosaics = await Promise.allSettled(frames.map(read));
+    try {
+      const out: Float32Array[] = [];
+      for (const settled of mosaics) {
+        if (settled.status === 'rejected') throw settled.reason;
+        const mosaic = settled.value;
+        if (mosaic === 'unavailable') return null;
+        out.push(Float32Array.from(points, ({ lat, lon }) => {
+          const texel = mosaicTexelAt(mosaic, grid, geometry, lat, lon);
+          return (texel < 0 ? null : fieldValue(mosaic, texel)) ?? Number.NaN;
+        }));
+      }
+      return out;
+    } finally {
+      for (const settled of mosaics) if (settled.status === 'fulfilled' && settled.value !== 'unavailable') settled.value.release();
     }
   }
 }

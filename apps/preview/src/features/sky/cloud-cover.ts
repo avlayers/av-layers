@@ -96,7 +96,8 @@ export function coverGrid(build: PinnedBuild): Grid | undefined {
   return m.mapData && m.layers.includes('cloud-cover-total') ? m.surfaces?.find(s => s.kind === 'native')?.grid : undefined;
 }
 
-function coverView(view: ViewportBounds, width: number): { bounds: [number, number, number, number]; metresPerPixel: number } {
+/** Bounds and resolution of a field read across `view` at `width` texels. */
+export function fieldView(view: ViewportBounds, width: number): { bounds: [number, number, number, number]; metresPerPixel: number } {
   const { west, south, east, north } = view, span = east - west;
   return {
     bounds: span >= 359.5 ? [-180, south, 180, north] : [normalizeLon(west), south, normalizeLon(east), north],
@@ -107,7 +108,7 @@ function coverView(view: ViewportBounds, width: number): { bounds: [number, numb
 /** Fetches a frame's cloud-cover chunks into the shared cache at background priority. */
 export async function warmCloudCover(source: Pick<FieldMapSource, 'warm'>, build: PinnedBuild, frame: string,
   view: ViewportBounds, width: number, signal: AbortSignal): Promise<void> {
-  const { bounds, metresPerPixel } = coverView(view, width);
+  const { bounds, metresPerPixel } = fieldView(view, width);
   const layers = build.manifest.layers.includes('cloud-cover-low') ? ['cloud-cover-total', 'cloud-cover-low'] : ['cloud-cover-total'];
   await Promise.all(layers.map(layer => source.warm({ build, frame, layer, bounds, metresPerPixel, priority: 'background', signal })));
 }
@@ -116,7 +117,7 @@ export async function warmCloudCover(source: Pick<FieldMapSource, 'warm'>, build
 export async function loadCloudCover(source: FieldMapSource, grid: Grid, build: PinnedBuild, frame: string,
   view: ViewportBounds, width: number, signal: AbortSignal): Promise<CloudCover | null> {
   const { west, south, east, north } = view;
-  const { bounds, metresPerPixel } = coverView(view, width);
+  const { bounds, metresPerPixel } = fieldView(view, width);
   const read = (layer: string) => source.load({ build, frame, layer, bounds, metresPerPixel, priority: 'foreground', signal });
   const [totRes, lowRes] = await Promise.allSettled([
     read('cloud-cover-total'),

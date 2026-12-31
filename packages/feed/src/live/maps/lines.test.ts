@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiClient } from '@av/client';
 import { latLon, xy, type Box } from '@av/pilot';
-import { answerOf, evenly, mapSourceWith } from '../../../test/mapsource.ts';
+import { answerOf, evenly, mapSourceWith, varying } from '../../../test/mapsource.ts';
 import { unserved, valueOf } from '../../reading.ts';
 import { linesAt } from './lines.ts';
 
@@ -17,23 +17,36 @@ interface Place {
   readonly lat: number;
   readonly lon: number;
 }
-/** The isobars if the pressure increases by 8 hPa for each degree to the north, and the last place with a value in a model that ends at `east`. */
+const RISING = (lat: number): number => 1012 + (lat - 47) * 8;
+/** The isobars from `/samples` if the pressure increases by 8 hPa for each degree to the north, and the last place with a value in a model that ends at `east`. */
 async function isobars(east = Infinity) {
   let last = -Infinity;
   const samples = async (_build: unknown, { points }: { points: readonly Place[] }) => ({
     points: points.map(({ lat, lon }) => {
       if (lon > east) return { sample: { frames: [{ layers: {} }] } };
       last = Math.max(last, xy(lat, lon)[0]);
-      return { sample: { frames: [{ layers: { 'mslp-hpa': { status: 'valid', value: 1012 + (lat - 47) * 8 } } }] } };
+      return { sample: { frames: [{ layers: { 'mslp-hpa': { status: 'valid', value: RISING(lat) } } }] } };
     })
   });
   const { maps } = mapSourceWith({
-    layers: { 'mslp-hpa': evenly(0) },
+    layers: { 'mslp-hpa': null },
     samples: samples as unknown as ApiClient['samples']
   });
   const { lines } = valueOf(await answerOf(() => linesAt(maps, 'pressure', 0, BOX, { model: null })))!;
   return { lines, last };
 }
+it('reads the pressure from its map-data field, with no samples request', async () => {
+  const samples = vi.fn();
+  const { maps } = mapSourceWith({ layers: { 'mslp-hpa': varying(RISING) }, samples });
+  const { lines } = valueOf(await answerOf(() => linesAt(maps, 'pressure', 0, BOX, { model: null })))!;
+  expect(samples).not.toHaveBeenCalled();
+  const rounded = (drawn: typeof lines) =>
+    drawn.map(({ value, points }) => ({
+      value,
+      points: points.map(point => point.map(v => Math.round(v * 1e6) / 1e6))
+    }));
+  expect(rounded(lines)).toEqual(rounded((await isobars()).lines));
+});
 it('draws an isobar for every second hPa, where the pressure has this value', async () => {
   const { lines } = await isobars();
   expect(lines.length).toBeGreaterThan(1);

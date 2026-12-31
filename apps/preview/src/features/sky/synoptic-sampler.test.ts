@@ -1,5 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ApiClient, PinnedBuild } from '@av/client';
+import { STATUS_VALID } from '@av/contracts/layers';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { pilotHorizonFrameOrder, SynopticSampler } from './synoptic-sampler';
 
@@ -326,5 +327,50 @@ describe('SynopticSampler warming', () => {
     await tick(); await tick();
     expect(calls).toHaveLength(beforeStop);
     expect(replanned.every(c => c.signal.aborted)).toBe(true);
+  });
+});
+
+describe('SynopticSampler pressure field', () => {
+  function setup(published: boolean) {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-20T00:00:00Z'));
+    onTestFinished(() => { vi.useRealTimers(); });
+    const build = fixtureBuild({ mapFrameCount: 6, createdAt: '2026-11-18T00:00:00Z', expiresAt: '2026-11-25T00:00:00Z' });
+    if (!build.manifest.layers.includes('mslp-hpa')) build.manifest.layers.push('mslp-hpa');
+    const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid as { width: number; height: number };
+    const calls: SampleRequest[] = [], released: string[] = [];
+    const api = samplesApi(() => ({ 'mslp-hpa': { value: 1000 } }), request => calls.push(request));
+    const texels = grid.width * grid.height;
+    const load = vi.fn(async ({ frame, layer }: { frame: string; layer: string }) => published ? {
+      buildId: build.manifest.buildId, frame, layer, stride: 1, originX: 0, originY: 0, width: grid.width, height: grid.height, scale: 10, offset: 0,
+      values: new Uint16Array(texels).fill(10132), flags: new Uint8Array(texels).fill(STATUS_VALID),
+      bytes: 0, release: () => released.push(frame)
+    } : 'unavailable' as const);
+    return { build, calls, load, released, subject: new SynopticSampler(api as never, { load } as never) };
+  }
+
+  it('reads pressure from the published field and sends no samples request for it', async () => {
+    const { build, calls, load, released, subject } = setup(true);
+    const frame = build.manifest.frames[0]!.id;
+    const field = await subject.load(build, frame, { west: 44, south: 39.8, east: 45.2, north: 40.8 }, { needClouds: false, needMslp: true });
+    expect(calls).toHaveLength(0);
+    expect(load).toHaveBeenCalledWith(expect.objectContaining({ layer: 'mslp-hpa', frame, priority: 'foreground' }));
+    expect(field!.hasMslp).toBe(true);
+    expect(field!.mslp.every(value => Math.abs(value - 1013.2) < 1e-3)).toBe(true);
+    expect(released).toEqual([frame]);
+  });
+
+  it('falls back to samples for a build without the field', async () => {
+    const { build, calls, subject } = setup(false);
+    const field = await subject.load(build, build.manifest.frames[0]!.id, { west: 44, south: 39.8, east: 45.2, north: 40.8 }, { needClouds: false, needMslp: true });
+    expect(calls.map(call => call.layers)).toEqual([['mslp-hpa']]);
+    expect(field!.mslp[0]).toBe(1000);
+  });
+
+  it('reads no pressure where the field has no chunk, as offline', async () => {
+    const { build, calls, load, subject } = setup(true);
+    load.mockRejectedValue(new TypeError('Failed to fetch'));
+    expect(await subject.load(build, build.manifest.frames[0]!.id, { west: 44, south: 39.8, east: 45.2, north: 40.8 }, { needClouds: false, needMslp: true })).toBeNull();
+    expect(calls).toHaveLength(0);
   });
 });
