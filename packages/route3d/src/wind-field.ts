@@ -48,14 +48,9 @@ export interface WindSilkSystem {
 
 interface SurfaceBadgeSlot {
   readonly sprite: THREE.Sprite;
-  readonly mat: THREE.SpriteMaterial;
   active: boolean;
-  x: number;
-  y: number;
-  z: number;
 }
 
-const tmpSurfPos = new THREE.Vector3();
 const tmpSurfNdc = new THREE.Vector3();
 const placedSurfBuf: Array<[number, number]> = [];
 
@@ -197,7 +192,7 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
     sprite.visible = false;
     sprite.renderOrder = 9;
     group.add(sprite);
-    const slot: SurfaceBadgeSlot = { sprite, mat: sMat, active: false, x: 0, y: 0, z: 0 };
+    const slot: SurfaceBadgeSlot = { sprite, active: false };
     badgeBySeed.set(i, slot);
     surfaceBadges.push(slot);
   }
@@ -309,13 +304,10 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
 
         const badge = badgeBySeed.get(s);
         if (badge) {
-          badge.mat.map = spd >= 1.2 ? getWindSpeedTexture(format, spd) : null;
-          badge.active = badge.mat.map !== null;
+          badge.sprite.material.map = spd >= 1.2 ? getWindSpeedTexture(format, spd) : null;
+          badge.active = badge.sprite.material.map !== null;
           const midK = SEGS >> 1;
-          badge.x = ptX[midK]!;
-          badge.y = ptY[midK]! + 26;
-          badge.z = ptZ[midK]!;
-          badge.sprite.position.set(badge.x, badge.y, badge.z);
+          badge.sprite.position.set(ptX[midK]!, ptY[midK]! + 26, ptZ[midK]!);
         }
 
         const vb = s * VPS;
@@ -382,17 +374,16 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
       const fadeStartM = 8_500;
       let placedLen = 0;
       for (const b of surfaceBadges) {
-        if (!b.active || (minOriginDistM > 0 && Math.hypot(b.x, b.z) < minOriginDistM)) {
+        if (!b.active || (minOriginDistM > 0 && Math.hypot(b.sprite.position.x, b.sprite.position.z) < minOriginDistM)) {
           b.sprite.visible = false;
           continue;
         }
-        tmpSurfPos.set(b.x, b.y, b.z);
-        const dist = camera.position.distanceTo(tmpSurfPos);
+        const dist = camera.position.distanceTo(b.sprite.position);
         if (dist > maxDistM || dist < 420) {
           b.sprite.visible = false;
           continue;
         }
-        tmpSurfNdc.copy(tmpSurfPos).project(camera);
+        tmpSurfNdc.copy(b.sprite.position).project(camera);
         if (tmpSurfNdc.z < -1 || tmpSurfNdc.z > 1 || Math.abs(tmpSurfNdc.x) > 0.94 || Math.abs(tmpSurfNdc.y) > 0.9) {
           b.sprite.visible = false;
           continue;
@@ -419,7 +410,7 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
         b.sprite.visible = true;
         scaleWindBadge(b.sprite, badgeWorldH(camera, dist, WIND_BADGE_PX));
         const fade = dist <= fadeStartM ? 1 : Math.max(0, 1 - (dist - fadeStartM) / (maxDistM - fadeStartM));
-        b.mat.opacity = 0.84 * fade;
+        b.sprite.material.opacity = 0.84 * fade;
       }
     }
   };
@@ -519,7 +510,7 @@ export function buildRouteWindArrows(
 
   const arrowPos: number[] = [];
   const arrowCol: number[] = [];
-  const mastPts: number[] = [];
+  const masts: THREE.Vector3[] = [];
 
   for (const m of stations.slice(0, 9)) {
     const s = interpolateSample(samples, m);
@@ -528,7 +519,9 @@ export function buildRouteWindArrows(
     const stepM = ceilingM - footM > 2200 ? 550 : 420;
     const pFoot = toLocal(s.lat, s.lon, s.groundM);
     const pTop = toLocal(s.lat, s.lon, ceilingM);
-    mastPts.push(pFoot.x, pFoot.y, pFoot.z, pTop.x, pTop.y, pTop.z);
+    // A route that comes back past a place keeps the winds of the first time.
+    if (masts.some(p => p.distanceTo(pFoot) < 1000)) continue;
+    masts.push(pFoot, pTop);
 
     let levelIdx = 0;
     // The lowest arrow is the wind and gust at the ground.
@@ -551,11 +544,12 @@ export function buildRouteWindArrows(
     }
   }
 
-  if (mastPts.length > 0) {
-    const mGeo = new THREE.BufferGeometry();
-    mGeo.setAttribute('position', new THREE.Float32BufferAttribute(mastPts, 3));
-    group.add(new THREE.LineSegments(mGeo, new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.28, depthWrite: false })));
-  }
+  group.add(
+    new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints(masts),
+      new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.28, depthWrite: false })
+    )
+  );
   if (arrowPos.length > 0) {
     const aGeo = new THREE.BufferGeometry();
     aGeo.setAttribute('position', new THREE.Float32BufferAttribute(arrowPos, 3));

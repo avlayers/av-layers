@@ -214,11 +214,18 @@ describe('windLabel', () => {
 });
 
 describe('buildRouteWindArrows', () => {
-  it('draws a light ground wind lowest, near the ground', () => {
-    const samples = [0, 1000].map(metres => ({ ...known, metres, groundWind: [0.5, 0] as const, windAtAlt: () => [0, 3] as const }));
-    const { group } = buildRouteWindArrows(samples, [], 1000, (_lat, _lon, altM) => new THREE.Vector3(0, altM, 0), data([]).format);
-    const arrows = group.children.find(child => child instanceof THREE.Mesh)!.geometry.getAttribute('position');
-    expect([arrows.getY(0), arrows.getX(8) > 0, arrows.getZ(8)]).toEqual([known.groundM + 80, true, 0]);
+  /** Ground positions of the arrows of a 40 km route whose stations stand at `eastOf(metres)`. */
+  const arrowsAt = (eastOf: (metres: number) => number) => {
+    const samples = [0, 20_000, 40_000].map(metres => ({ ...known, metres, lon: eastOf(metres), groundWind: [0.5, 0] as const }));
+    const { group } = buildRouteWindArrows(samples, [], 40_000, (_lat, lon, altM) => new THREE.Vector3(lon, altM, 0), data([]).format);
+    const at = (group.children.find(child => child instanceof THREE.Mesh) as THREE.Mesh).geometry.getAttribute('position');
+    return Array.from({ length: at.count / 18 }, (_, i) => [at.getX(i * 18), at.getY(i * 18)]);
+  };
+
+  it('draws a light ground wind near the ground, once at a place the route passes twice', () => {
+    const y = known.groundM + 80;
+    expect(arrowsAt(metres => metres)).toEqual([[10_000, y], [20_000, y], [30_000, y]]);
+    expect(arrowsAt(metres => Math.min(metres, 40_000 - metres))).toEqual([[10_000, y], [20_000, y]]);
   });
 });
 
