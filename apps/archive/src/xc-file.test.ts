@@ -328,7 +328,8 @@ describe('buildXcFile hazard refinement, corridor gating, and daylight invariant
     // instead test `2 * rowRadC + 1 >= columns` and dateline adjacency on a 4-column high-latitude ring (85°N, circumference ~3490 km).
     const { store, manifest, mapDataRef } = buildSyntheticStore({
       width: 4, height: 3, lat0: 85.0, lon0: -180, dLat: -0.5, dLon: 90, wrapLongitude: true,
-      frameTimes: ['2026-07-15T12:00:00Z'],
+      // Flight ends at the last frame (#2323), so the flying hour needs a frame after it.
+      frameTimes: ['2026-07-15T12:00:00Z', '2026-07-15T13:00:00Z'],
       cellAt: (_f, x) => {
         // Col 0 is flyable; col 3 is immediately west across the dateline with severe 72 km/h gust.
         if (x === 0) return { wStar: 2.6, liftMsl: 2800, liftAgl: 2200 };

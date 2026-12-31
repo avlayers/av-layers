@@ -420,6 +420,7 @@ export async function serveRouteEstimate(
         nativeGrid: native.grid,
         fineGrid: fine.grid,
         frames: keyframes,
+        horizonMs: frames.at(-1)!.validMs,
         provider,
         readRouteWindow: compact ? blocks?.read : undefined,
         ...xcHazardInputs(m.descriptors),
@@ -482,7 +483,7 @@ export async function serveRouteEstimate(
       reqScope.abort();
       if (place) leaveEstimate(place);
     }
-  }, mapCacheRepresentation(mapData, `route-estimate-v22-${airspaceRep}`), undefined, MAX_XC_RESPONSE_BYTES);
+  }, mapCacheRepresentation(mapData, `route-estimate-v23-${airspaceRep}`), undefined, MAX_XC_RESPONSE_BYTES);
   if (metrics) metrics.estimateLookupMs ??= performance.now() - started;
   if (!name || baseRes.status !== 200 || !baseRes.body) return baseRes;
   const rawBytes = await readBoundedStream(baseRes.body, MAX_XC_RESPONSE_BYTES, undefined, { signal: req.signal });

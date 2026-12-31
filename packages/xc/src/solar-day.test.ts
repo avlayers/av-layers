@@ -61,8 +61,8 @@ describe('cellSunsetMs', () => {
     expect(cellSunsetMs(at(6.2), 2, 1)).toBeLessThan(sunset - 7 * 60_000);
   });
 
-  it('ends at the next frame, or an hour after the last, while the sun is up', () => {
+  it('ends at the next frame while the sun is up, and at the last frame where the forecast ends (#2323)', () => {
     expect(cellSunsetMs(at(6.2), 0, 0)).toBe(frames[1]!.validMs);
-    expect(cellSunsetMs({ ...at(-60), frames: frames.slice(0, 1) }, 0, 0)).toBe(frames[0]!.validMs + 3_600_000);
+    expect(cellSunsetMs({ ...at(-60), frames: frames.slice(0, 1) }, 0, 0)).toBe(frames[0]!.validMs);
   });
 });

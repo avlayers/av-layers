@@ -1,5 +1,5 @@
 /** Authoritative Voronoi-DDA trajectory integrator (`createChainEvaluator`) across all occupied forecast frames. */
-import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
+import { MINUTE_MS } from '@av/contracts/time';
 import { KPH_PER_MPS } from '@av/contracts/units';
 import { FLAT_MIN_SHARE, MIN_GEOM_M } from '@av/contracts/fai';
 import { SPEED_PRECISION, MIN_LEG_SPEED_KMH, PROJECTED_STEP_M } from '@av/contracts/route-limits';
@@ -12,7 +12,7 @@ import type { LegAirspace } from './airspace.ts';
 import type { CandidateGraph } from './candidate-graph.ts';
 import {
   SPAN_EPSILON_M, SCORE_EPSILON_M, LATE_START_MS, MAX_BASE_DETOUR, MIN_LEG_M, MIN_TASK_M, MIN_THERMAL_MPS, ROUTE_CLEARANCE_M,
-  SHORE_DIAGONALS, cellSunsetMs, waterRangeM
+  SHORE_DIAGONALS, afterLastFrameMs, cellSunsetMs, waterRangeM
 } from './flight.ts';
 import { isHardHazard } from './grid-solver.ts';
 import { oct8, wrapDx, type XcLattice } from './lattice.ts';
@@ -137,10 +137,10 @@ export function prepareLaunch(
     }
     return ms;
   };
-  // No cell's sunset is past the frame after the last frame with daylight anywhere, or an hour after the last frame.
+  // No cell's sunset is past the frame after the last frame with daylight anywhere, or `afterLastFrameMs`.
   let lastLitF = F - 1;
   while (lastLitF > 0 && !day.subarray(lastLitF * cells, (lastLitF + 1) * cells).includes(1)) lastLitF--;
-  const dayEndMs = lastLitF + 1 < F ? frameMs[lastLitF + 1]! : frameMs[F - 1]! + HOUR_MS,
+  const dayEndMs = lastLitF + 1 < F ? frameMs[lastLitF + 1]! : afterLastFrameMs(lattice),
     sunsetMs = sunsetAt(originCell);
   /** Daylight at frame `fi`, or the hour after the last daylight frame, which callers end at sunset. */
   const lit = (fi: number, cell: number): boolean => day[fi * cells + cell] === 1 || (fi > 0 && day[(fi - 1) * cells + cell] === 1);

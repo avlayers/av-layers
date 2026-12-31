@@ -130,7 +130,8 @@ function makeSyntheticLattice(opts: {
   const columns = opts.columns ?? 32, rows = opts.rows ?? 32, cells = columns * rows;
   const lon0 = opts.lon0 ?? 6.2, lat0 = opts.lat0 ?? 45.8;
   const baseUtcHour = Math.round(10 - lon0 / 15);
-  const frames: XcFrameMeta[] = Array.from({ length: opts.frameCount ?? 8 }, (_, i) => {
+  // One frame after the flying hours, at night, so the last flying hour ends at a frame (#2323).
+  const frames: XcFrameMeta[] = Array.from({ length: (opts.frameCount ?? 8) + 1 }, (_, i) => {
     const validMs = Date.UTC(2026, 6, 15, baseUtcHour + i, 0, 0);
     return { id: `f0${10 + i}`, validTime: new Date(validMs).toISOString(), validMs };
   });
@@ -158,7 +159,7 @@ function makeSyntheticLattice(opts: {
   const windV = new Float32Array(F * cells).fill(opts.windV ?? 0.5);
   const hazard = new Uint8Array(F * cells);
   const unavailable = new Uint8Array(F * cells);
-  const daylight = new Uint8Array(F * cells).fill(1);
+  const daylight = new Uint8Array(F * cells).fill(1, 0, (F - 1) * cells);
 
   if (opts.afternoonBlowoutFromFrame !== undefined) {
     for (let f = opts.afternoonBlowoutFromFrame; f < F; f++) {
@@ -602,7 +603,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
       bLats[r * bigCols + c] = 45 + (r - 42) * (6000 / 111320);
       bLons[r * bigCols + c] = 6 + (c - 42) * (6000 / (111320 * Math.cos((45 * Math.PI) / 180)));
     }
-    const bigFrames: XcFrameMeta[] = Array.from({ length: 8 }, (_, i) => {
+    // Eight flying hours, then a night frame (#2323).
+    const bigFrames: XcFrameMeta[] = Array.from({ length: 9 }, (_, i) => {
       const validMs = Date.UTC(2026, 6, 15, 10 + i, 0, 0);
       return { id: `h${10 + i}`, validTime: new Date(validMs).toISOString(), validMs };
     });
@@ -613,10 +615,10 @@ describe('@av/xc space-time solver & task optimizer', () => {
       wrapLongitude: false, frames: bigFrames, lats: bLats, lons: bLons,
       groundM: new Float32Array(bigCells).fill(600), crestM: new Float32Array(bigCells).fill(750),
       covered: new Uint8Array(bigCells).fill(1), land: new Uint8Array(bigCells).fill(1),
-      ceilingM: new Float32Array(8 * bigCells).fill(2600), climbMps: new Float32Array(8 * bigCells).fill(1.9),
-      windU: new Float32Array(8 * bigCells), windV: new Float32Array(8 * bigCells),
-      hazard: new Uint8Array(8 * bigCells), unavailable: new Uint8Array(8 * bigCells),
-      daylight: new Uint8Array(8 * bigCells).fill(1)
+      ceilingM: new Float32Array(9 * bigCells).fill(2600), climbMps: new Float32Array(9 * bigCells).fill(1.9),
+      windU: new Float32Array(9 * bigCells), windV: new Float32Array(9 * bigCells),
+      hazard: new Uint8Array(9 * bigCells), unavailable: new Uint8Array(9 * bigCells),
+      daylight: new Uint8Array(9 * bigCells).fill(1, 0, 8 * bigCells)
     };
     const bigCenter = 42 * bigCols + 42;
     const bigEst = suggestXcRoutes(uniformBig, { lat: bLats[bigCenter]!, lon: bLons[bigCenter]! });
@@ -1268,7 +1270,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const fly = (edgeIn: (t0: number) => number) => createChainEvaluator(
         { ...lattice, airspace: { ...far, traceLeg: (...leg) => ({ ...far.traceLeg(...leg), edgeIn }) } },
         XC_POLAR_PRESETS['pg-sport'], { vertices, ...linkVertices(vertices, 'open') }, vertices[0]!.cell, null, [0, 1, 2, 3, 4]
-      ).evalChain([0, 1], 3, 'open', 29_067); // a step begins within 1 ms of the last frame
+      ).evalChain([0, 1], 3, 'open', 29_067); // a step begins within 1 ms of frame 6
       expect(fly(t0 => t0)).not.toBeNull();
       expect(fly(() => Infinity)).toEqual(fly(t0 => t0));
     });
@@ -1784,18 +1786,19 @@ describe('@av/xc space-time solver & task optimizer', () => {
       dFyEast: new Float32Array(cells),
       dFxNorth: new Float32Array(cells)
     });
+    /** The first `count` flying hours and a night frame after them (#2323). */
     const sliceFrames = (lat: XcLattice, count: number): XcLattice => {
-      const cells = lat.columns * lat.rows;
+      const cells = lat.columns * lat.rows, n = (count + 1) * cells;
       return {
         ...lat,
-        frames: lat.frames.slice(0, count),
-        ceilingM: lat.ceilingM.slice(0, count * cells),
-        climbMps: lat.climbMps.slice(0, count * cells),
-        windU: lat.windU.slice(0, count * cells),
-        windV: lat.windV.slice(0, count * cells),
-        hazard: lat.hazard.slice(0, count * cells),
-        unavailable: lat.unavailable.slice(0, count * cells),
-        daylight: lat.daylight.slice(0, count * cells)
+        frames: lat.frames.slice(0, count + 1),
+        ceilingM: lat.ceilingM.slice(0, n),
+        climbMps: lat.climbMps.slice(0, n),
+        windU: lat.windU.slice(0, n),
+        windV: lat.windV.slice(0, n),
+        hazard: lat.hazard.slice(0, n),
+        unavailable: lat.unavailable.slice(0, n),
+        daylight: lat.daylight.slice(0, n).fill(0, count * cells)
       };
     };
 
@@ -1952,7 +1955,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const baseMs = glideToThermal.frames[0]!.validMs;
     const threeHourFrames: XcFrameMeta[] = [
       { id: 'f000', validTime: new Date(baseMs).toISOString(), validMs: baseMs },
-      { id: 'f003', validTime: new Date(baseMs + 10_800_000).toISOString(), validMs: baseMs + 10_800_000 }
+      { id: 'f003', validTime: new Date(baseMs + 10_800_000).toISOString(), validMs: baseMs + 10_800_000 },
+      { id: 'f004', validTime: new Date(baseMs + 14_400_000).toISOString(), validMs: baseMs + 14_400_000 }
     ];
     const threeHourLat: XcLattice = { ...glideToThermal, frames: threeHourFrames };
     let threeHourF0EastM = -1;
@@ -2651,7 +2655,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       ceilingM: new Float32Array(F * cells).fill(2600), climbMps: new Float32Array(F * cells).fill(2.0),
       windU: new Float32Array(F * cells).fill(0), windV: new Float32Array(F * cells).fill(0),
       hazard: new Uint8Array(F * cells), unavailable: new Uint8Array(F * cells),
-      daylight: new Uint8Array(F * cells).fill(1)
+      daylight: new Uint8Array(F * cells).fill(1, 0, (F - 1) * cells)
     };
     const uCell = 2 * cols + 1, vCell = 2 * cols + 9;
     const uTp = { lat: lats[uCell]!, lon: lons[uCell]!, groundM: 500 };
@@ -2924,7 +2928,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
 
     // 4. Overhanging `3400 m -> 1800 m` TMA shelf charges controlled descent time rather than teleporting in 0 s,
     //    and rejects on deadline, hazard during descent, or terrain clearance failure
-    const cols = 10, rows = 5, cells = cols * rows, F = 4;
+    // Four flying hours, then a night frame (#2323).
+    const cols = 10, rows = 5, cells = cols * rows, F = 5;
     const dxM = 7000, dyM = 7000, baseMs = Date.UTC(2026, 6, 15, 11, 0);
     const frames: XcFrameMeta[] = Array.from({ length: F }, (_, i) => {
       const validMs = baseMs + i * 3_600_000;
@@ -2941,7 +2946,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       ceilingM: new Float32Array(F * cells).fill(3400), climbMps: new Float32Array(F * cells).fill(2.5),
       windU: new Float32Array(F * cells).fill(0), windV: new Float32Array(F * cells).fill(0),
       hazard: new Uint8Array(F * cells), unavailable: new Uint8Array(F * cells),
-      daylight: new Uint8Array(F * cells).fill(1)
+      daylight: new Uint8Array(F * cells).fill(1, 0, (F - 1) * cells)
     };
     const uCell = 2 * cols + 1, vCell = 2 * cols + 5; // 4 * 7 km = 28 km leg
     const uTp = { lat: lats[uCell]!, lon: lons[uCell]!, groundM: 1200 };
@@ -2972,8 +2977,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const expectedDescSec = (3400 - 1800) / sport.maxSpeedSinkMps;
     const deltaSec = (Date.parse(rTma.arrivalTime) - Date.parse(rClear.arrivalTime)) / 1000;
     expect(deltaSec).toBeGreaterThanOrEqual(expectedDescSec - 15);
-    // Tight deadline: the lattice ends at f1, so flight ends an hour later. The clear leg lands 10 min before that and the +12.7 min descent after it.
-    const tightLat: XcLattice = { ...shelfLat, frames: frames.slice(0, 2) };
+    // Tight deadline: daylight ends at f1, so flight ends at f2. The clear leg lands 10 min before that and the +12.7 min descent after it.
+    const tightLat: XcLattice = { ...shelfLat, frames: frames.slice(0, 3), daylight: shelfLat.daylight.slice().fill(0, 2 * cells) };
     const clearDurMs = Date.parse(rClear.arrivalTime) - baseMs;
     const tightOffMs = Math.max(60_000, Math.round(6_600_000 - clearDurMs));
     const tightClear = createChainEvaluator({ ...tightLat, airspace: farAir() }, sport, shelfGraph, uCell, 1200, [0, 1]);
@@ -4061,7 +4066,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
   it('retains 3h late-day reach and propagates trace endAltM into continuation and terminal glide bonus (#1591)', () => {
     const polar = XC_POLAR_PRESETS['pg-sport'];
     const eastM = 4;
-    const makeUniformGrid = (columns: number, rows: number, spacing: number, frameHours: readonly number[], darkLast = true): XcLattice => {
+    const makeUniformGrid = (columns: number, rows: number, spacing: number, frameHours: readonly number[]): XcLattice => {
       const cells = columns * rows, F = frameHours.length;
       const baseMs = Date.UTC(2026, 6, 15, 0, 0, 0);
       const frames: XcFrameMeta[] = frameHours.map((h, i) => {
@@ -4070,8 +4075,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
       });
       const lats = Float64Array.from({ length: cells }, (_, i) => 45 + (Math.floor(i / columns) - rows / 2) * (spacing / 111_195));
       const lons = Float64Array.from({ length: cells }, (_, i) => 6 + ((i % columns) - columns / 2) * (spacing / (111_195 * Math.cos(Math.PI / 4))));
-      const daylight = new Uint8Array(F * cells).fill(1);
-      if (darkLast) daylight.fill(0, (F - 1) * cells, F * cells);
+      // The last frame is dark, so flight ends there (#2323).
+      const daylight = new Uint8Array(F * cells).fill(1, 0, (F - 1) * cells);
       const axis = new Float32Array(cells).fill(1 / spacing), zero = new Float32Array(cells);
       return {
         model: 'gfs', buildId: 'cadence-1591', localSolarDate: '2026-07-15',
@@ -4097,7 +4102,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(sol3h.openM[0 * cells + orig]!).toBeGreaterThan(sol15h.openM[0 * cells + orig]! * 0.95);
 
     // 2. Ray endAltM (NOT origin ceiling) governs continuation crest clearance after gliding across dead air
-    const contLat = makeUniformGrid(24, 16, 3000, [12, 13], false);
+    const contLat = makeUniformGrid(24, 16, 3000, [12, 13, 14]);
     const cCols = 24, cCells = 24 * 16, cOrig = 8 * cCols + 3;
     contLat.ceilingM.fill(2900);
     contLat.climbMps.fill(0.8, 0, cCells); // 1h step ~16.6 km (~5.5 cells)
@@ -4122,7 +4127,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(contEastHighCrest).toBeLessThan(28_000); // rejects f=1 continuation when endAltM < crest + minClearanceM
 
     // 3. Terminal glide bonus traces from endAltM (NOT origin ceiling)
-    const bonusLat = makeUniformGrid(20, 8, 4000, [12], false);
+    const bonusLat = makeUniformGrid(20, 8, 4000, [12, 13]);
     const bCols = 20, bOrig = 4 * bCols + 3;
     for (let r = 0; r < 8; r++) {
       for (let c = 4; c < bCols; c++) {
@@ -4235,7 +4240,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const raw = makeSyntheticLattice({ columns, rows, windU: 0, windV: 0, climbMps: 2.0, ceilingM: 3200 });
     const axis = new Float32Array(cells).fill(1 / spacing), zero = new Float32Array(cells);
     const grid: XcLattice = {
-      ...raw, frames: raw.frames.slice(0, 3), dxM: spacing, dyM: spacing,
+      ...raw, frames: raw.frames.slice(0, 4), daylight: raw.daylight.slice().fill(0, 3 * cells), dxM: spacing, dyM: spacing,
       metricBasis: { dFxEast: axis, dFyNorth: axis, dFyEast: zero, dFxNorth: zero }
     };
     grid.covered.fill(1);
@@ -4547,6 +4552,37 @@ describe('@av/xc space-time solver & task optimizer', () => {
       // Within 5 % plus the map's final glide of up to 8 km. Before #2075 the 3-hourly map flew 25 % farther.
       expect(Math.abs(mapKm - open.distanceKm)).toBeLessThan(0.05 * open.distanceKm + 8);
     }
+  });
+
+  it('ends flight at the last frame where the run ends in daylight, on the map and in the finder (#2323)', () => {
+    const C = 40, cells = C * C, oCell = (C / 2) * C + C / 2, sport = XC_POLAR_PRESETS['pg-sport'];
+    const lats = new Float64Array(cells), lons = new Float64Array(cells);
+    for (let r = 0; r < C; r++) for (let c = 0; c < C; c++) { lats[r * C + c] = 46 + (C / 2 - r) * 0.04; lons[r * C + c] = 6.2 + (c - C / 2) * 0.055; }
+    // The run ends at 12Z, early afternoon at 46N 6E.
+    const frames: XcFrameMeta[] = [9, 10, 11, 12].map(h => { const validMs = Date.UTC(2026, 6, 15, h); return { id: `h${h}`, validTime: new Date(validMs).toISOString(), validMs }; });
+    const F = frames.length, lastMs = frames[F - 1]!.validMs;
+    const lattice: XcLattice = {
+      model: 'icon-eu', buildId: 'horizon-2323', localSolarDate: '2026-07-15', columns: C, rows: C, dxM: 4300, dyM: 4450,
+      rowInvDx: computeRowInvDx(C, C, lats, lons, 4300), wrapLongitude: false, frames, lats, lons,
+      groundM: new Float32Array(cells).fill(600), crestM: new Float32Array(cells).fill(750),
+      covered: new Uint8Array(cells).fill(1), land: new Uint8Array(cells).fill(1),
+      ceilingM: new Float32Array(F * cells).fill(2600), climbMps: new Float32Array(F * cells).fill(1.8),
+      windU: new Float32Array(F * cells).fill(1), windV: new Float32Array(F * cells).fill(0.5),
+      hazard: new Uint8Array(F * cells), unavailable: new Uint8Array(F * cells), daylight: new Uint8Array(F * cells).fill(1)
+    };
+    const map = solveXcOpenGrid(lattice, sport, { allowWindHazard: true });
+    expect(map.openM[(F - 1) * cells + oCell]).toBe(0);
+    expect(map.openM[(F - 2) * cells + oCell]!).toBeGreaterThan(0);
+    const origin = { lat: lats[oCell]!, lon: lons[oCell]! };
+    const est = suggestXcRoutes(lattice, origin, { polar: 'pg-sport' });
+    const flown = [...est.routes, ...(est.alternatives ?? [])];
+    expect(flown.length).toBeGreaterThan(0);
+    for (const r of flown) expect(Date.parse(r.arrivalTime)).toBeLessThanOrEqual(lastMs);
+    expect(suggestXcRoutes(lattice, origin, { polar: 'pg-sport', preferredStartMs: lastMs + 1_500_000 }).summary.unflyableReason).toBe('no-daylight');
+    // A slice of a longer run keeps the hour after its last frame, as before.
+    const slice = { ...lattice, horizonMs: lastMs + 3 * 3_600_000 };
+    expect(solveXcOpenGrid(slice, sport, { allowWindHazard: true }).openM[(F - 1) * cells + oCell]!).toBeGreaterThan(0);
+    expect(suggestXcRoutes(slice, origin, { polar: 'pg-sport' }).routes.some(r => Date.parse(r.arrivalTime) > lastMs)).toBe(true);
   });
 
   it('matches wholeDomain vs inland window hazard/unavailable on 1-cell low-cloud/unavailable inputs and checks all 4 atEdge corners (#1589)', async () => {
@@ -5892,7 +5928,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const sunsetBase = makeBase(), hours = 2 * 3_600_000;
       const sunsetLat = { ...sunsetBase, frames: sunsetBase.frames.map(f => ({ ...f, validMs: f.validMs + hours, validTime: new Date(f.validMs + hours).toISOString() })) };
       for (let f = 0; f < F; f++) {
-        sunsetLat.climbMps[f * cells + oCell] = f === F - 1 ? 0.16 : 0; // only lastDayF has slow climb -> cannot climb out before sunset
+        sunsetLat.climbMps[f * cells + oCell] = f === F - 2 ? 0.16 : 0; // only lastDayF (before the night frame) has slow climb -> cannot climb out before sunset
       }
       const sunsetRes = suggestXcRoutes({
         ...sunsetLat,
