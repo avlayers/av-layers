@@ -252,3 +252,7 @@ export function turnTime(flown: Flight, i: number): number | null {
 export const speedName = (): string => (routeSpeedNow().overGround ? 'Average ground speed' : 'Average speed');
 /** Time of the landing; null if wind stops the wing on the way. */
 export const landsAt = ({ times, stalledAt }: Flight): number | null => (stalledAt === null ? times.at(-1)! : null);
+/** Marks a clock string with `≈` when its arrival is rough. */
+export const roughClock = (text: string, rough: boolean): string => (rough ? `≈${text}` : text);
+/** Reads a rough clock string as `about …` for screen readers. */
+export const roughWords = (text: string, rough: boolean): string => (rough ? `about ${text}` : text);

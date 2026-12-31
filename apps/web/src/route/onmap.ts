@@ -1,7 +1,7 @@
 /** The route on the map: its line in the colours of its verdicts, turnpoints to drag, and drawing by hand. */
 import { valueOf } from '@av/feed';
 import { trace, type MapDrag, type Stage } from '@av/map';
-import { between, passingAt, simplified, wayReason, xNear, type Pos } from '@av/pilot';
+import { between, isRoughAt, passingAt, simplified, wayReason, xNear, type Pos } from '@av/pilot';
 import { faiOverlay } from '@av/pilot/fai';
 import { format, isWide, placeText, render, representative, S, selectTurn } from '@av/state';
 import { drawn } from '@av/tokens';
@@ -24,7 +24,7 @@ import {
   xcSpot
 } from './commands.ts';
 import { isSurfaceDark } from '../paint/look.ts';
-import { selectedPlace, reasonAt, routeNow, timeAt, turnTime, wingNow } from './flight.ts';
+import { selectedPlace, reasonAt, roughClock, roughWords, routeNow, timeAt, turnTime, wingNow } from './flight.ts';
 import { ride } from './wing.ts';
 
 /** Distance on the screen, px. */
@@ -220,13 +220,15 @@ tool('route', {
             } as const;
             if (!i) return { ...base, art: iconSvg('glide', 'sm'), name: 'Start' };
             const time = flown ? turnTime(flown, i) : null;
-            const t = time === null ? '' : clock(time);
+            const rough = time !== null && flown!.rough[i]!;
+            const clockTime = time === null ? '' : clock(time);
+            const t = roughClock(clockTime, rough);
             const isLast = i === last;
             return {
               ...base,
               ...(isLast ? { art: iconSvg('flag', 'xs') } : { text: String(i) }),
               ...(t && (!wing || pixels(wing.at, at) > AT_WING) && (isLast || S.map.k > TIMES_FROM) && { label: t }),
-              name: `Turnpoint ${i}${t ? `, ${t}` : ''}`
+              name: `Turnpoint ${i}${clockTime ? `, ${roughWords(clockTime, rough)}` : ''}`
             };
           });
     const mids = points.slice(1).flatMap((to, i) =>
@@ -263,8 +265,11 @@ tool('route', {
       ];
     }
     const wt = flown && S.route.along !== null ? timeAt(flown, S.route.along) : null;
-    const wLabel = wt === null ? '–' : clock(wt);
-    const wMark = wing ? [wingMark({ at: wing.at, label: wLabel, act: 'route-pick:' }, wLabel)] : [];
+    const wRough = wt !== null && isRoughAt(flown!, S.route.along!);
+    const wClock = wt === null ? '–' : clock(wt);
+    const wMark = wing
+      ? [wingMark({ at: wing.at, label: roughClock(wClock, wRough), act: 'route-pick:' }, roughWords(wClock, wRough))]
+      : [];
     return [...turns, ...mids, ...bad, ...wMark];
   }
 });

@@ -6,7 +6,7 @@ import { glideNow } from '../glide/model.ts';
 import { glideGround } from '../glide/start.ts';
 import { miniMap } from '../map/mini.ts';
 import { nameOfTurn } from '../map/near.ts';
-import { PageHead } from '../parts/Head.tsx';
+import { PageHead, RoughTime } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { directions } from '../places/elsewhere.ts';
 import { endNow, inTens, type Arrival, type End } from './landing.ts';
@@ -15,12 +15,15 @@ import { weatherNote, type Note } from './landingweather.ts';
 /** The driver arrives this much before the landing and waits this much after it, h. */
 const EARLY = 0.35;
 const LATE = 0.5;
-const When = ({ t, source }: Arrival) => {
+const When = ({ t, source, rough = false }: Arrival) => {
   const { clock } = format();
   const [from, to] = [inTens(t - EARLY, Math.floor), inTens(t + LATE, Math.ceil)];
   return (
     <p class="pickup-when" data-hold={source}>
-      <b>{timeText(inTens(t))}</b> {clock(from)}–{clock(to)}
+      <b>
+        <RoughTime text={timeText(inTens(t))} rough={rough} />
+      </b>{' '}
+      {clock(from)}–{clock(to)}
     </p>
   );
 };

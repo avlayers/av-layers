@@ -105,3 +105,15 @@ export const PageHead = ({ tabs, children }: PageHeadProps) => (
     {children}
   </header>
 );
+
+/** A time marked with `≈` on screen and read as "about" by screen readers when rough. */
+export const RoughTime = ({ text, rough }: { readonly text: string; readonly rough: boolean }) =>
+  rough ? (
+    <>
+      <span aria-hidden="true">≈</span>
+      <span class="sr-only">about </span>
+      {text}
+    </>
+  ) : (
+    <>{text}</>
+  );

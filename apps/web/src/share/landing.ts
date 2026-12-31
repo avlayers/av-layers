@@ -1,9 +1,10 @@
 /** Where and when the open route or glide lands, and the commands of the page for the driver. */
+import { roughArrival } from '@av/contracts/route-limits';
 import { distance, lengthOf, type Pos } from '@av/pilot';
 import { act, beforeDraw, define, missedMoment, openPage, pickupPlan, S, timeText } from '@av/state';
 import { glideNow } from '../glide/model.ts';
 import { nameOfTurn } from '../map/near.ts';
-import { landsAt, routeNow, routeSpeedNow } from '../route/flight.ts';
+import { landsAt, roughClock, routeNow, routeSpeedNow } from '../route/flight.ts';
 import { linkTo, sendLink } from './send.ts';
 
 export interface Arrival {
@@ -11,6 +12,7 @@ export interface Arrival {
   readonly t: number;
   /** Where the time is from. */
   readonly source: string;
+  readonly rough?: boolean;
 }
 export type End = Arrival | { readonly at: Pos; readonly t: null };
 const FORECAST = 'Landing, with forecast wind';
@@ -26,14 +28,17 @@ function routeEnd(): End | null {
     let hours = schedule.launchDwellS / 3600;
     for (let i = 0; i < schedule.legSpeeds.length; i++)
       hours += distance(points[i]!, points[i + 1]!) / schedule.legSpeeds[i]! / 3600;
-    return { at, t: S.t + hours, source: 'Landing, XC schedule' };
+    return { at, t: S.t + hours, source: 'Landing, XC schedule', rough: !!routeNow()?.rough.at(-1) };
   }
   if (overGround) return { at, t: S.t + lengthOf(points) / speed / 3600, source: 'Landing, ground speed' };
   const flown = routeNow();
-  if (!flown) return { at, t: S.t + lengthOf(points) / speed / 3600, source: NO_WIND };
+  if (!flown) {
+    const len = lengthOf(points);
+    return { at, t: S.t + len / speed / 3600, source: NO_WIND, rough: roughArrival(len, len) };
+  }
   const t = landsAt(flown);
   if (t === null) return { at, t: null };
-  return { at, t, source: flown.stretches.every(({ wind }) => wind) ? FORECAST : NO_WIND };
+  return { at, t, source: flown.stretches.every(({ wind }) => wind) ? FORECAST : NO_WIND, rough: flown.rough.at(-1)! };
 }
 /** Only for a goal that the glide reaches. */
 function glideEnd(): End | null {
@@ -74,7 +79,7 @@ define({
     if (!end || end.t === null) return;
     return sendLink(
       linkTo({ toDriver: true }),
-      async () => `Pickup at ${nameOfTurn(end.at)}, ${timeText(inTens(end.t))}`
+      async () => `Pickup at ${nameOfTurn(end.at)}, ${roughClock(timeText(inTens(end.t)), !!end.rough)}`
     );
   }
 });

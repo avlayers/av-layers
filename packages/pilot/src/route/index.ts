@@ -1,6 +1,7 @@
 /** Flies a route in time. Every kilometre is checked at the hour it is flown. */
 import { rises, windAt, type Air, type Wind } from '@av/air';
 import { clamp } from '@av/air/math';
+import { roughArrival } from '@av/contracts/route-limits';
 import { isCrossed, isPassed, isRestrictive, worstZone, zoneOnGround, zoneOver, type AirZone } from '../airspace.ts';
 import { decisive, MISSING, settle, type Settled } from '../call/judge.ts';
 import type { Country } from '../country.ts';
@@ -69,6 +70,8 @@ export interface Flight extends Settled {
   readonly stretches: readonly Stretch[];
   /** Time at each turnpoint, including the start. */
   readonly times: readonly number[];
+  /** Whether the arrival at each turnpoint, including the start, rests on enough missing wind to mark it rough. */
+  readonly rough: readonly boolean[];
   /** Distance from the start where the set air speed first makes no progress, m; null if it never stalls. */
   readonly stalledAt: number | null;
   readonly metres: number;
@@ -269,6 +272,22 @@ function fits(lower: Trace, original: Trace, below: ReadonlySet<AirZone>): boole
   return true;
 }
 
+function roughTurns(
+  stretches: readonly Stretch[],
+  lengthM: number,
+  { overGround, legSpeeds }: Pick<RouteOptions, 'overGround' | 'legSpeeds'>
+): readonly boolean[] {
+  const check = !overGround || !!legSpeeds?.length;
+  const rough = [false];
+  let missing = 0;
+  for (let i = 0; i < stretches.length; i++) {
+    const stretch = stretches[i]!;
+    if (check && !stretch.wind) missing += stretch.length;
+    if (stretch.leg !== stretches[i + 1]?.leg) rough.push(roughArrival(missing, lengthM));
+  }
+  return rough;
+}
+
 export function flyRoute(points: readonly Pos[], start: number, options: RouteOptions, country: Country): Flight {
   const ends = [country.groundAt(points[0]!), country.groundAt(points.at(-1)!)] as const;
   const dwellS =
@@ -296,9 +315,11 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
   const worst = worstOf(places);
   const { verdict, soft } = settle(places);
   const turns = stretches.filter(({ leg }, i) => leg !== stretches[i - 1]?.leg);
+  const rough = roughTurns(stretches, landing.metres, options);
   return {
     stretches,
     times: [start, ...turns.slice(1).map(({ t }) => t), landing.t],
+    rough,
     stalledAt,
     metres: landing.metres,
     ends,
@@ -309,6 +330,20 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
     reason: worst?.reason ?? null,
     soft
   };
+}
+
+/** Whether the arrival at `metres` from the start rests on enough missing wind to mark it rough. */
+export function isRoughAt(
+  { stretches, metres: lengthM, rough }: Pick<Flight, 'stretches' | 'metres' | 'rough'>,
+  metres: number
+): boolean {
+  if (!rough.at(-1)) return false;
+  let missing = 0;
+  for (const stretch of stretches) {
+    if (stretch.metres >= metres) break;
+    if (!stretch.wind) missing += Math.min(stretch.length, metres - stretch.metres);
+  }
+  return roughArrival(missing, lengthM);
 }
 
 /** A place on the way, as the wing passes it. */

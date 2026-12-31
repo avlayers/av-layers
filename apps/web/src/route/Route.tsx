@@ -18,7 +18,7 @@ import {
 } from '@av/state';
 import { Fab, IconButton, Sign, Svg } from '@av/ui';
 import { nameAround, nameOfTurn } from '../map/near.ts';
-import { Head, judged } from '../parts/Head.tsx';
+import { Head, judged, RoughTime } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
 import { NoPicture } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
@@ -146,13 +146,18 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
   const length = distance(rawM);
   const warning = S.route.controlled && CLEARANCE;
   const end = flown ? landsAt(flown) : null;
-  const details = [
+  const span = flown && (
+    <>
+      {clock(S.t)}–{end === null ? '' : <RoughTime text={clock(end)} rough={flown.rough.at(-1)!} />}
+    </>
+  );
+  const parts = [
     kept && length,
-    ...(flown ? [`${clock(S.t)}–${end === null ? '' : clock(end)}`, faiScore(faiOverlay(points), rawM, distance)] : []),
+    span,
+    flown && faiScore(faiOverlay(points), rawM, distance),
     !kept && nameOfTurn(stableOrigin(points)!)
-  ]
-    .filter(Boolean)
-    .join(', ');
+  ].filter(Boolean);
+  const details = parts.flatMap((part, i) => (i ? [', ', part] : [part]));
   const more = isOpen ? 'route-page:' : 'route-page:legs';
   const headTitle = kept?.name || length;
   return (
