@@ -244,7 +244,8 @@ height so continuous ridges block while isolated corner spires drop out.
   650 m up.
 - **Speed** across country is $V = V_g\,c / (c + s_g)$ for a climb $c$. Glide speed $V_g$ and sink
   $s_g$ rise with the climb, as the pilot pushes more bar. `XC_POLAR_PRESETS` has the wings.
-- **Open** is the farthest of 16 directions before dark. It glides over up to 15 km of water.
+- **Open** is the farthest of 16 directions before sunset at each cell, on the map and in
+  suggestions. It glides over up to 15 km of water.
   **Closed** is the longest equilateral triangle, begun at a corner or halfway along a side.
 - **Steep flanks:** a launch at least 300 m below its cell's crest with 350 m of legal airspace
   above launch and a covered neighbour crest within 150 m of launch height climbs out and returns
