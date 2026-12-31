@@ -91,6 +91,18 @@ describe('route section cursor', () => {
     expect(tile('[data-tile-wind-speed]')).toBe('—');
   });
 
+  it('reads No thermal only where the model has no lift', () => {
+    const none = { liftMslM: null, thermalTopM: null, lclM: null };
+    const columns = [column(0, { ...none, noLift: true }), column(10_000, { ...none, covered: false }), column(20_000, { pending: true }),
+      column(30_000, { wStarMps: null }), column(40_000, { wStarMps: 0 })];
+    const host = document.createElement('div'), cursor = mountRouteSection(host, input(columns));
+    const captionAt = (atM: number) => {
+      cursor.paint(cursor.near({ atM, heightM: 1500, snap: 'tol' })!, false);
+      return host.querySelector('[data-tile-climb-sub]')!.textContent;
+    };
+    expect([0, 10_000, 20_000, 30_000, 40_000].map(captionAt)).toEqual(['No thermal', '—', '—', '—', 'No thermal']);
+  });
+
   it('reads only the reached column and interpolates inside its own profile', () => {
     const host = document.createElement('div');
     const winds: RouteSectionWind[] = [

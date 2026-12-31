@@ -81,7 +81,8 @@ function windAt(input: RouteSectionInput, column: RouteSectionColumn, heightM: n
   return { speedKt: mpsToKnots(wind.speedMps!), directionDeg: wind.directionDeg };
 }
 
-function routeClimb(column: RouteSectionColumn, heightM: number) {
+function routeClimb(column: RouteSectionColumn, heightM: number): { estimatedClimbMps: number | null; peakClimbMps: number | null } {
+  if (column.pending || !column.covered) return { estimatedClimbMps: null, peakClimbMps: null };
   const ground = Number.isFinite(column.groundM) ? column.groundM : null;
   const climb = estimateThermalClimbAtHeight(heightM, ground, column.liftMslM, column.thermalTopM, column.lclM, column.wStarMps);
   // On the ground there is no climb to read. The tile then shows the column's peak.
@@ -93,7 +94,9 @@ const routeReading = (column: RouteSectionColumn, heightM: number, input: RouteS
   heightM, ...windAt(input, column, heightM), ...routeClimb(column, heightM), thermalTopM: column.thermalTopM,
   cloudBaseM: column.cloudBaseM, overdeveloped: column.overdeveloped,
   cloudCapped: column.cloudBaseM !== null && column.liftMslM !== null && column.liftMslM >= column.cloudBaseM - 2,
-  cloudCoverPercent: column.cloudCoverPercent, precipMmHr: column.precipMmHr
+  cloudCoverPercent: column.cloudCoverPercent, precipMmHr: column.precipMmHr,
+  // A known lift top, ground and w* that give no climb; without one of them the climb is unknown.
+  noLift: column.covered && !column.pending && (column.noLift || (column.wStarMps !== null && Number.isFinite(column.groundM)))
 });
 
 /** `showRows` puts the airspace rows' markup under the tile (route-section.ts owns that HTML sink). */
