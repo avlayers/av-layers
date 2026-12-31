@@ -20,6 +20,10 @@ const turn = (lon: number): number => {
   return round(v);
 };
 
+/** Metres per pixel when the longer side of `box` spans `pixels`. */
+export const metresAcross = ([x0, y0, x1, y1]: Box, pixels: number): number =>
+  (Math.max(x1 - x0, y1 - y0) * metresPerUnit((y0 + y1) / 2)) / pixels;
+
 export function viewOf([x0, y0, x1, y1]: Box): View {
   const size = 2 ** Math.ceil(Math.log2(Math.max(x1 - x0, y1 - y0, 1)));
   const step = size / STEPS;
@@ -30,7 +34,7 @@ export function viewOf([x0, y0, x1, y1]: Box): View {
   const south = latLon([0, box[3]]).lat;
   const all = box[2] - box[0] >= WORLD;
   const middle: readonly [number, number] = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
-  const metresPerPixel = (Math.max(box[2] - box[0], box[3] - box[1]) * metresPerUnit(middle[1])) / SCREEN;
+  const metresPerPixel = metresAcross(box, SCREEN);
   return {
     key: box.join(),
     box,

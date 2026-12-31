@@ -1,11 +1,12 @@
 /** Isobars and convergence lines. */
 import { gridSpacingM } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_MAX_SPACING_M, CONVERGENCE_SWATCH_TOP, convergenceTopMps } from '@av/contracts/layers';
-import { distance, latLon, metresPerUnit, xy, type Box, type Pos } from '@av/pilot';
+import { distance, latLon, xy, type Box, type Pos } from '@av/pilot';
 import type { Choice, LineId, Lines } from '../../feed.ts';
 import { blank, unserved, type Reading } from '../../reading.ts';
 import { valueIn } from '../air.ts';
 import { geometryOf, nativeGrid } from '../cells.ts';
+import { metresAcross } from '../view.ts';
 import { crests, isolines, smoothed, type Dot, type Lattice } from '../trace.ts';
 import type { Hold } from './retained.ts';
 import type { MapSource, MapView } from './source.ts';
@@ -33,8 +34,7 @@ async function pressures(
     const { lat, lon } = latLon(at([n % POINTS, Math.floor(n / POINTS)]));
     return { lat: round4(lat), lon: round4(((lon + 540) % 360) - 180) };
   });
-  const [x0, y0, x1, y1] = mapView.view.box;
-  const metresPerPixel = (Math.max(x1 - x0, y1 - y0) * metresPerUnit((y0 + y1) / 2)) / PRESSURE_TEXELS;
+  const metresPerPixel = metresAcross(mapView.view.box, PRESSURE_TEXELS);
   const coarse = { ...mapView, view: { ...mapView.view, metresPerPixel: () => metresPerPixel } };
   const tiles = await maps.layer(PRESSURE, coarse, signal, hold);
   if (tiles) {
