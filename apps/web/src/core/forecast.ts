@@ -1,9 +1,20 @@
 /** Forecasts of places. An hour is null if no forecast has it, and undefined while it is loading. */
-import { choiceKey, known, valueOf, type Choice, type Reading, type Run, type Week } from '@av/feed';
+import {
+  choiceKey,
+  known,
+  standIn,
+  valueOf,
+  type Choice,
+  type Feed,
+  type Reading,
+  type Run,
+  type Week
+} from '@av/feed';
 import { latLon, type LatLon, type Pos, type Spot } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { fullHour, momentText, msOf } from './clock.ts';
 import { chosen, feed } from './feed.ts';
+import { render } from './frames.ts';
 import { hourOnMap } from './launchhours.ts';
 import { beforeDraw } from './run.ts';
 import { S } from './state.ts';
@@ -11,23 +22,84 @@ import { S } from './state.ts';
 /** The places whose forecast this draw and the one before it read. */
 let read = new Set<string>();
 let readBefore = read;
+/** Resolved point forecasts read in this draw and the one before it, for the connected feed. */
+let loaded = new Map<string, Week>();
+let loadedBefore = loaded;
+let loadedFrom: Feed | null = null;
+/** Point hours already observed earlier in this draw (key -> ms -> hour), to detect mid-draw resolution or replacement. */
+const served = new Map<string, Map<number, Hour | undefined>>();
+let detail = 0;
+
+function syncLoaded(): void {
+  const current = feed();
+  if (loadedFrom !== current) {
+    loaded = new Map();
+    loadedBefore = loaded;
+    loadedFrom = current;
+    served.clear();
+  }
+}
+
 beforeDraw(() => {
   readBefore = read;
   read = new Set();
+  syncLoaded();
+  loadedBefore = loaded;
+  loaded = new Map();
+  served.clear();
 });
+/** Increments when an already-observed point hour resolves, changes, or clears during a draw. */
+export const detailVersion = (): number => detail;
 const keyOf = ({ lat, lon }: LatLon, choice: Choice): string => [lat, lon, choiceKey(choice)].join();
 /** The forecast of a place. The current day loads first. Of a choice for a comparison only the day of `ms` loads. */
 export function weekOf(place: LatLon, choice: Choice = chosen(), ms = msOf(S.t)): Reading<Week> {
-  read.add(keyOf(place, choice));
-  return choiceKey(choice) === choiceKey(chosen())
-    ? feed().week(place, choice, msOf(S.t))
-    : feed().day(place, choice, ms);
+  syncLoaded();
+  const key = keyOf(place, choice);
+  read.add(key);
+  const reading =
+    choiceKey(choice) === choiceKey(chosen()) ? feed().week(place, choice, msOf(S.t)) : feed().day(place, choice, ms);
+  const week = valueOf(reading) ?? undefined;
+  if (week) loaded.set(key, week);
+  else {
+    loaded.delete(key);
+    loadedBefore.delete(key);
+  }
+  const seen = served.get(key);
+  if (seen) {
+    let changed = false;
+    for (const [at, prev] of seen) {
+      const next = standIn(week?.at(at));
+      if (next !== prev) {
+        seen.set(at, next);
+        changed = true;
+      }
+    }
+    if (changed) {
+      detail++;
+      render();
+    }
+  }
+  return reading;
 }
 /** Whether a launch has a forecast of its own: something else on the screen shows it, or the launch was open, or is saved. */
 export function hasWeek(launch: Spot): boolean {
   const key = keyOf(launch, chosen());
   const isKnown = [S.visited, S.saved].some(list => list.some(({ id }) => id === launch.id));
   return (isKnown || read.has(key) || readBefore.has(key)) && weekOf(launch).state === 'ready';
+}
+/** A resolved point hour already in memory for this place and selection. Loads nothing. */
+export function loadedHourAt(place: LatLon, ms: number, choice: Choice = chosen()): Hour | undefined {
+  syncLoaded();
+  const key = keyOf(place, choice);
+  const week = loaded.get(key) ?? loadedBefore.get(key);
+  const hour = standIn(week?.at(ms));
+  let seen = served.get(key);
+  if (!seen) {
+    seen = new Map();
+    served.set(key, seen);
+  }
+  if (!seen.has(ms)) seen.set(ms, hour);
+  return hour;
 }
 /** The first and the last moment of the forecasts for a place, and the last one with map data, epoch ms; null while the runs are loading. */
 export function extentAt(place: LatLon): Readonly<Record<'start' | 'end' | 'mapUntil', number>> | null {
