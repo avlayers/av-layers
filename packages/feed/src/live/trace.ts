@@ -1,4 +1,4 @@
-/** Lines in a grid of values: contours, and ridges of high values. Positions are in grid steps. */
+/** Lines in a grid of values: ridges of high values, and the smoothing that isobars trace on. Positions are in grid steps. */
 import { clamp } from '@av/air/math';
 
 export interface Lattice {
@@ -7,67 +7,6 @@ export interface Lattice {
   readonly v: ArrayLike<number>;
 }
 export type Dot = readonly [x: number, y: number];
-
-/** Joins segments with a common end to long lines. */
-function join(pieces: readonly (readonly [Dot, Dot])[]): Dot[][] {
-  const name = ([x, y]: Dot) => `${x.toFixed(5)},${y.toFixed(5)}`;
-  const at = new Map<string, number[]>();
-  const used = new Set<number>();
-  const out: Dot[][] = [];
-  pieces.forEach((piece, i) =>
-    piece.forEach(end => {
-      const key = name(end);
-      at.set(key, [...(at.get(key) ?? []), i]);
-    })
-  );
-  const next = (end: Dot): Dot | null => {
-    const i = at.get(name(end))?.find(one => !used.has(one));
-    if (i === undefined) return null;
-    used.add(i);
-    return name(pieces[i]![0]) === name(end) ? pieces[i]![1] : pieces[i]![0];
-  };
-  pieces.forEach(([a, b], i) => {
-    if (used.has(i)) return;
-    used.add(i);
-    const line = [a, b];
-    for (let end = next(b); end; end = next(end)) line.push(end);
-    for (let end = next(a); end; end = next(end)) line.unshift(end);
-    out.push(line);
-  });
-  return out;
-}
-
-/** Marching squares. Cells with an unknown corner have no segments. */
-export function isolines({ cols, rows, v }: Lattice, level: number): Dot[][] {
-  const pieces: [Dot, Dot][] = [];
-  const above = (n: number) => v[n]! >= level;
-  const cross = (a: number, b: number): Dot => {
-    const k = Math.min(0.9999, Math.max(0.0001, (level - v[a]!) / (v[b]! - v[a]!)));
-    const ax = a % cols;
-    const ay = Math.floor(a / cols);
-    return [ax + ((b % cols) - ax) * k, ay + (Math.floor(b / cols) - ay) * k];
-  };
-  for (let j = 0; j < rows - 1; j++)
-    for (let i = 0; i < cols - 1; i++) {
-      const a = j * cols + i;
-      const ring = [a, a + 1, a + cols + 1, a + cols] as const;
-      if (ring.some(n => !Number.isFinite(v[n]!))) continue;
-      const cuts = ring.flatMap((n, k) => {
-        const m = ring[(k + 1) % 4]!;
-        return above(n) === above(m) ? [] : [n < m ? cross(n, m) : cross(m, n)];
-      });
-      if (cuts.length === 2) pieces.push([cuts[0]!, cuts[1]!]);
-      /* at a saddle the mean value decides which corners are connected */
-      else if (cuts.length === 4) {
-        const same = above(a) === ring.reduce((sum, n) => sum + v[n]!, 0) / 4 >= level;
-        pieces.push(
-          same ? [cuts[0]!, cuts[1]!] : [cuts[3]!, cuts[0]!],
-          same ? [cuts[2]!, cuts[3]!] : [cuts[1]!, cuts[2]!]
-        );
-      }
-    }
-  return join(pieces);
-}
 
 /** A curve from `b` to `c` with the slopes of its neighbours, limited to the range between the two. At the edge of the values it ends level. */
 function rounded(before: number, b: number, c: number, after: number, share: number): number {

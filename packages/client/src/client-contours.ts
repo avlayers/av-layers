@@ -9,7 +9,7 @@ interface ContourOptions {
 
 // Cell corners: 8 = top-left (x, y), 4 = top-right, 2 = bottom-right, 1 = bottom-left; row 0 is north.
 // Each segment runs between two cell edges with the high side (value >= level) on its LEFT in
-// (lon, lat) space. Saddles (5, 10) use the cell-centre mean: a high centre joins the two high corners.
+// (lon, lat) space; in a `toGeo` whose y grows southward (v2's world positions) it is on the right. Saddles (5, 10) use the cell-centre mean: a high centre joins the two high corners.
 type Edge = 0 | 1 | 2 | 3; // top, right, bottom, left
 const T = 0, R = 1, B = 2, L = 3;
 const CASES: ReadonlyArray<ReadonlyArray<readonly [Edge, Edge]>> = [
@@ -23,7 +23,7 @@ const SADDLES: Record<5 | 10, { high: ReadonlyArray<readonly [Edge, Edge]>; low:
 
 /**
  * Oriented marching squares over a `cols x rows` grid, stitched into polylines and Chaikin-smoothed.
- * The one contour routine for isobars, cloud edges and rain edges.
+ * The one contour routine of both apps for isobars, cloud and rain edges and Convergence lines.
  */
 export function contourLines(
   grid: ArrayLike<number>,
