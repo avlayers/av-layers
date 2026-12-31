@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { blank, mapReading, preparing, ready, XC_POLARS_LIST, type Field, type XcEstimate } from '@av/feed';
 import { xy } from '@av/pilot';
-import { msOf } from '../src/core/clock.ts';
+import { clockNow, msOf } from '../src/core/clock.ts';
 import { S } from '../src/core/state.ts';
 import { restore, save } from '../src/core/store/index.ts';
 import { XC_WING_NAMES, XC_WING_OPTIONS } from '../src/core/xc-wings.ts';
@@ -12,6 +12,17 @@ import { tintOver } from '../src/relief/tint.ts';
 import { changed, feed, find, go, has, open, settle, textOf, use } from './app.ts';
 
 describe('XC reach layer and picker', () => {
+  it('asks for the chosen day when the picker checks XC in Day mode', async () => {
+    const lackSpy = vi.fn(feed.layerLack.bind(feed));
+    await open();
+    use(changed({ layerLack: lackSpy }));
+    await go('layers');
+    expect(lackSpy.mock.calls.find(([what]) => what === 'xc')?.[6]).toEqual({
+      date: Date.parse(clockNow().date(0)) / 86_400_000,
+      noonMs: msOf(12)
+    });
+  });
+
   it('keeps 12 coloured layers in a 4×3 grid, moves None to layer-options, and does not eagerly load XC when opening Layers', async () => {
     const xcSpy = vi.fn(feed.xc.bind(feed));
     await open();
@@ -52,6 +63,9 @@ describe('XC reach layer and picker', () => {
     await go('xc-shape:triangle');
     await go('xc-win:hour');
     await go('xc-win:day');
+    const { date, noonMs } = xcSpy.mock.lastCall![4];
+    expect(new Date(date * 86_400_000).toISOString().slice(0, 10)).toBe(clockNow().date(0));
+    expect(noonMs).toBe(msOf(12));
     await go('xc-polar:pg-comp');
     expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp', hatches: true, start: 'day' });
     expect(textOf('.key-source')).toContain('Δ Day · Comp');

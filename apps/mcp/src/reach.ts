@@ -1,7 +1,7 @@
 /** One civil-day or hourly reading from the pinned XC map. */
 import { ApiError, expectedDaylight, siteDay, zoneDateKey, type PinnedBuild } from '@av/client';
 import { fetchXcTile } from '@av/client/xc';
-import { prepareXcTile, sampleXc, solarDayIndices, xcDay } from '@av/client/xc-sample';
+import { prepareXcTile, sampleXc, solarDayIndices, xcDay, xcDayOf } from '@av/client/xc-sample';
 import { normalizeLon } from '@av/contracts/geometry';
 import { XC_MIN_KM, type XcShapeMode, type XcWindowMode } from '@av/contracts/layers';
 import { XC_MAX_KM } from '@av/contracts/xc-polars';
@@ -76,7 +76,7 @@ export async function readReach(api: LaunchClient, build: PinnedBuild, input: Re
   options.signal.throwIfAborted();
   const prep = prepareXcTile(tile, build), polar = tile.polars.indexOf(input.wing);
   const ref = Date.parse(selected.validTime), now = options.now();
-  const day = input.window === 'day' ? siteDay(zoneDateKey(ref, timeZone), timeZone, input) : null;
+  const date = zoneDateKey(ref, timeZone), day = input.window === 'day' ? siteDay(date, timeZone, input) : null;
   const time = day ? xcDay(prep, day.start, day.end) : prep.byFrame.get(selected.id);
   const result: Reach = reading(sampleXc(prep, lat, lon, time, shape, polar, true), input, now);
   if (tile.z === XC_OVERVIEW_ZOOM && tile.detailTiles?.includes(addr)) result.approximate = true;
@@ -94,7 +94,7 @@ export async function readReach(api: LaunchClient, build: PinnedBuild, input: Re
     const expected = expectedDaylight(day, build);
     result.partial_day = mapped < expected || !!result.unread_hours_utc;
     if (result.status === 'night' && expected > 0) result.status = 'unavailable';
-    const solar = sampleXc(prep, lat, lon, solarDayIndices(prep, lon, ref), shape, polar, true);
+    const solar = sampleXc(prep, lat, lon, solarDayIndices(prep, lon, xcDayOf(date, timeZone)), shape, polar, true);
     const linked = reading(solar, input, now);
     if (linked.status !== result.status || linked.distance_km !== result.distance_km
       || linked.peak_utc !== result.peak_utc || linked.bearing_deg !== result.bearing_deg) {

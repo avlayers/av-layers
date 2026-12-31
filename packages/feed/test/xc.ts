@@ -10,6 +10,7 @@ import {
   XC_POLARS,
   type XcTile
 } from '@av/contracts/xc-file';
+import type { XcDay } from '@av/contracts/xc-day';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import { xy, type Box } from '@av/pilot';
 import { clockAt } from '../src/clock.ts';
@@ -18,8 +19,13 @@ import { createRuns } from '../src/live/runs/index.ts';
 import { createXcTiles, type XcServer } from '../src/live/xc/tiles.ts';
 import { buildOf, CYCLE, firstHours, HOUR, NO_STORAGE, NOW, PLACE } from './served.ts';
 
-const CLOCK = clockAt('Europe/Vienna', NOW);
 export const DEFAULT_XC_OPTS = { shape: 'open', window: 'hour', polar: 'pg-sport' } as const;
+
+/** The UTC date of a moment. */
+export const utcDay = (ms: number): XcDay => {
+  const date = Math.floor(ms / (24 * HOUR));
+  return { date, noonMs: (date * 24 + 12) * HOUR };
+};
 
 export function boxAround(lat: number, lon: number, degSpan: number): Box {
   const [cx, cy] = xy(lat, lon);
@@ -69,14 +75,20 @@ export function makeXcTestTile(build: PinnedBuild, options: TestTile = {}): XcTi
   };
 }
 
+type TileArgs = Parameters<ReturnType<typeof createXcTiles>>;
+type ReadArgs = [...how: [TileArgs[0], TileArgs[1], TileArgs[2], TileArgs[3]], day?: XcDay];
+
 export function createXcTestHarness(
   fetchXcTile: ReturnType<typeof vi.fn>,
   {
     builds,
+    zone = 'Europe/Vienna',
     online = true,
     budgetBytes = 16 * 1024 * 1024
   }: {
     builds?: readonly PinnedBuild[];
+    /** The time zone of the places in view. */
+    zone?: string;
     online?: boolean;
     budgetBytes?: number;
   } = {}
@@ -89,7 +101,7 @@ export function createXcTestHarness(
         model,
         available: true,
         bounds: [-180, -90, 180, 90],
-        nominalDxMeters: 2200
+        nominalDxMeters: model === 'gfs' ? 28_000 : 2200
       })),
     latest: async (model: string) => byModel.get(model),
     sample: async () => ({ frames: [{ layers: { 'sfc-temp-c': { status: 'ok', value: 20 } } }] }),
@@ -108,26 +120,27 @@ export function createXcTestHarness(
     evictCache
   };
   let isOnline = online;
-  const tiles = createXcTiles({
+  const read = createXcTiles({
     server,
     requests,
     runs,
-    clockOf: () => CLOCK,
+    clockOf: () => clockAt(zone, NOW),
     isOnline: () => isOnline,
     fetchTile: fetchXcTile as unknown as NonNullable<Parameters<typeof createXcTiles>[0]['fetchTile']>
   });
+  const tiles = (...[opts, ms, box, choice, day = utcDay(ms)]: ReadArgs) => read(opts, ms, box, choice, day);
   return {
     build: list[0]!,
     tiles,
     requests,
     budget,
     evictCache,
-    async settle(opts: Parameters<typeof tiles>[0], ms: number, box: Box) {
+    async settle(opts: Parameters<typeof tiles>[0], ms: number, box: Box, day?: XcDay) {
       for (let i = 0; i < 4; i++) {
-        tiles(opts, ms, box, { model: null });
+        tiles(opts, ms, box, { model: null }, day);
         await vi.advanceTimersByTimeAsync(50);
       }
-      return tiles(opts, ms, box, { model: null });
+      return tiles(opts, ms, box, { model: null }, day);
     },
     setOnline: (v: boolean) => {
       isOnline = v;

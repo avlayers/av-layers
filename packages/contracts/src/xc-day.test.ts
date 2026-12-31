@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { solarDayIndex, solarDayWindow } from './xc-day.ts';
+import { describe, expect, it } from 'vitest';
+import { solarDayIndex, solarDayWindow, xcDayIndex } from './xc-day.ts';
 
 it.each([
   [-180, '2027-01-01T15:00:00Z', '2027-01-02T00:00:00Z'],
@@ -25,4 +25,39 @@ it('keeps map zones distinct from exact longitudes at the half-zone', () => {
   const ms = Date.parse('2027-01-01T02:10:00Z');
   expect(solarDayIndex(7.5, ms)).toBe(20_818);
   expect(solarDayIndex(15, ms)).toBe(20_819);
+});
+
+const DATE = { july: '2026-07-16', january: '2027-01-14' };
+const LA = -8, NEW_YORK = -5, QUEENSTOWN = 11;
+/** The clock place's zone, and noon there in UTC hours after 00:00 UTC of the date. */
+const CLOCKS = [
+  ['Annecy', 0, { july: 10, january: 11 }],
+  ['Los Angeles', LA, { july: 19, january: 20 }],
+  ['Tokyo', 9, { july: 3, january: 3 }],
+  ['Queenstown', QUEENSTOWN, { july: 0, january: -1 }],
+  ['Chatham', -12, { july: -0.75, january: -1.75 }],
+  ['Apia', -11, { july: -1, january: -1 }],
+  ['Kiritimati', -10, { july: -2, january: -2 }],
+  ['Adak', -12, { july: 21, january: 22 }]
+] as const;
+const dayAt = (season: keyof typeof DATE, noon: number) => {
+  const midnight = Date.parse(DATE[season]);
+  return { date: midnight / 86_400_000, noonMs: midnight + noon * 3_600_000 };
+};
+
+describe.each(['july', 'january'] as const)('one chosen date in %s', season => {
+  it.each(CLOCKS)('keeps the day of the clock place: %s', (_, zone, noon) => {
+    const day = dayAt(season, noon[season]);
+    expect(xcDayIndex(zone, day)).toBe(solarDayIndex(zone * 15, day.noonMs));
+  });
+
+  it.each(CLOCKS.slice(0, 3))('shows the chosen date far from %s', (_, _zone, noon) => {
+    const day = dayAt(season, noon[season]);
+    for (const zone of [LA, NEW_YORK, 0, 9, QUEENSTOWN]) expect(xcDayIndex(zone, day)).toBe(day.date);
+  });
+
+  it.each(CLOCKS)('gives both sides of ±180° one window: %s', (_, _zone, noon) => {
+    const day = dayAt(season, noon[season]);
+    expect(xcDayIndex(-12, day)).toBe(xcDayIndex(12, day) - 1);
+  });
 });

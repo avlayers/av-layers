@@ -5,6 +5,7 @@ import type { LayerId } from '@av/contracts/layers';
 import { squareAround, xy, type Box } from '@av/pilot';
 import { fixtureLatest, fixtureManifestV5 } from '../../../../../tests/forecast-fixture.ts';
 import { answerOf, mapSourceWith } from '../../../test/mapsource.ts';
+import { utcDay } from '../../../test/xc.ts';
 import { until } from '../../../test/until.ts';
 import { blank, lackOf, LOADING, unserved, valueOf } from '../../reading.ts';
 import { createLiveFeed } from '../index.ts';
@@ -125,6 +126,12 @@ describe('live Feed.layerLack', () => {
       expect(live.layerLack('climb', unmappedMs, VIEW, { model: null })).toEqual(unserved('map-days'));
       expect(live.layerLack('pressure', unmappedMs, VIEW, { model: null })).toEqual(unserved('map-days'));
       expect(live.layerLack('xc', unmappedMs, VIEW, { model: null })).toEqual(unserved('map-days'));
+      /* Noon in Mongolia has maps, so Day mode has its run, as on the map. */
+      const mongolia = squareAround(xy(47, 100), 300);
+      await vi.waitFor(() =>
+        expect(live.layerLack('xc', unmappedMs, mongolia, { model: null })).toEqual(unserved('map-days'))
+      );
+      expect(live.layerLack('xc', unmappedMs, mongolia, { model: null }, 0, undefined, utcDay(shownMs))).toBe(LOADING);
 
       /* Zoom cutoffs for airspace and ridge without fetching tiles */
       expect(live.layerLack('airspace', shownMs, VIEW, { model: null })).toBe(LOADING);
@@ -169,9 +176,9 @@ describe('live Feed.layerLack', () => {
 
       /* Once an actual read hits 404 x-av-miss (device-miss), offline layerLack surfaces blank('offline') */
       await until(() => {
-        expect(live.xc({ shape: 'open', window: 'hour', polar: 'pg-sport' }, shownMs, VIEW, { model: null })).toEqual(
-          blank('offline')
-        );
+        expect(
+          live.xc({ shape: 'open', window: 'hour', polar: 'pg-sport' }, shownMs, VIEW, { model: null }, utcDay(shownMs))
+        ).toEqual(blank('offline'));
       });
       fetched.length = 0;
       expect(offline.layerLack('xc', shownMs, VIEW, { model: null })).toEqual(blank('offline'));

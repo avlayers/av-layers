@@ -14,6 +14,7 @@ import {
 import { fetchXcTile, XcTileCapacityError } from '@av/client/xc';
 import { sampleXc, xcDaySpanKey, xcTileBytes } from '@av/client/xc-sample';
 import { normalizeLon } from '@av/contracts/geometry';
+import type { XcDay } from '@av/contracts/xc-day';
 import { XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM } from '@av/contracts/xc-file';
 import { UNITS_PER_DEGREE, latLon, WORLD, type Box, type LatLon } from '@av/pilot';
 import { Cache } from '@av/air/cache';
@@ -84,16 +85,16 @@ interface FieldSpec {
   readonly details: ReadonlyMap<number, PreparedTile>;
   readonly approximate: boolean;
   readonly frameId: string;
-  readonly ms: number;
+  readonly day: XcDay;
   readonly options: XcOptions;
 }
 
-function buildField({ from, overview, details, approximate, frameId, ms, options }: FieldSpec): Field {
+function buildField({ from, overview, details, approximate, frameId, day, options }: FieldSpec): Field {
   const sample = (x: number, y: number, needMeta: boolean) => {
     const point = latLon([x, y]);
     const lon = normalizeLon(point.lon);
     const src = details.get(addrAt(x, y)) ?? overview;
-    const time = options.window === 'day' ? solarDayIndices(src, lon, ms) : src.byFrame.get(frameId);
+    const time = options.window === 'day' ? solarDayIndices(src, lon, day) : src.byFrame.get(frameId);
     return sampleXc(src, point.lat, lon, time, options.shape, src.tile.polars.indexOf(options.polar), needMeta);
   };
   return {
@@ -150,10 +151,10 @@ export async function withXcRoom<T>(
   }
 }
 
-function tileFieldKey(buildId: string, { details, approximate, options, frameId, ms }: FieldSpec, box: Box): string {
+function tileFieldKey(buildId: string, { details, approximate, options, frameId, day }: FieldSpec, box: Box): string {
   const timeKey =
     options.window === 'day'
-      ? xcDaySpanKey(box[0] / UNITS_PER_DEGREE - 180, box[2] / UNITS_PER_DEGREE - 180, ms)
+      ? xcDaySpanKey(box[0] / UNITS_PER_DEGREE - 180, box[2] / UNITS_PER_DEGREE - 180, day)
       : `h:${frameId}`;
   return [buildId, [...details.keys()].sort(), approximate, options.shape, options.window, options.polar, timeKey].join(
     '|'
@@ -236,17 +237,17 @@ async function loadXcTile(
 export function createXcTiles(config: XcTilesOptions) {
   const { requests, isOnline } = config;
   const fits = (bytes: number) => config.server.budget.canReserve(bytes, 'background');
-  const { viewAt } = createFrameResolver(config);
+  const { viewAt, dayViewAt } = createFrameResolver(config);
   const fields = new Cache<string, Field>(24);
   // A queued retry can outlive the draw that requested it. Another sibling's refusal must not silence it.
   const retries = new Cache<string, boolean>(MAX_DETAIL_TILES);
 
-  const read = (options: XcOptions, ms: number, box: Box, choice: Choice): Reading<Field> => {
-    const seen = viewAt(box, ms, choice);
+  const read = (options: XcOptions, ms: number, box: Box, choice: Choice, day: XcDay): Reading<Field> => {
+    const seen = options.window === 'day' ? dayViewAt(box, ms, choice, day) : viewAt(box, ms, choice);
     if (seen.state !== 'ready') return seen;
     const { frame } = seen.value;
     const { buildId } = frame.run.build.manifest;
-    const repeat = () => read(options, ms, box, choice);
+    const repeat = () => read(options, ms, box, choice, day);
     const readTile = (key: string, addr?: number): Reading<TileAnswer> => {
       const detail = addr !== undefined;
       return requests.read<TileAnswer>(
@@ -300,7 +301,7 @@ export function createXcTiles(config: XcTilesOptions) {
       });
     const approximate = details.size < visible.length;
     const frameId = frame.moment.now.id;
-    const spec: FieldSpec = { from: frame.run, overview, details, approximate, frameId, ms, options };
+    const spec: FieldSpec = { from: frame.run, overview, details, approximate, frameId, day, options };
     // Keep evicted tiles out of the lexical scope retained by repeat and load.
     const field = fields.of(tileFieldKey(buildId, spec, box), buildField.bind(null, spec));
     return ready(field, worstLack(lacks));

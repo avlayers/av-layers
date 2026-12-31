@@ -14,6 +14,7 @@ import {
 } from '@av/contracts/xc-file';
 import { WORLD, xy, type Box } from '@av/pilot';
 import { buildOf, HOUR, NO_STORAGE, NOW } from '../../../test/served.ts';
+import { utcDay } from '../../../test/xc.ts';
 import { clockAt } from '../../clock.ts';
 import { valueOf } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
@@ -89,12 +90,24 @@ describe('live XC evaluation parity', () => {
       const [cx, cy] = xy(47, 5);
       const wide: Box = [cx - 40 * 1024, cy - 40 * 1024, cx + 40 * 1024, cy + 40 * 1024];
       for (let i = 0; i < 4; i++) {
-        tiles({ shape: 'open', window: 'day', polar: 'pg-sport' }, dayUtc + 12 * HOUR, wide, { model: null });
+        tiles(
+          { shape: 'open', window: 'day', polar: 'pg-sport' },
+          dayUtc + 12 * HOUR,
+          wide,
+          { model: null },
+          utcDay(dayUtc)
+        );
         await vi.advanceTimersByTimeAsync(50);
       }
 
       const dayField = valueOf(
-        tiles({ shape: 'open', window: 'day', polar: 'pg-sport' }, dayUtc + 12 * HOUR, wide, { model: null })
+        tiles(
+          { shape: 'open', window: 'day', polar: 'pg-sport' },
+          dayUtc + 12 * HOUR,
+          wide,
+          { model: null },
+          utcDay(dayUtc)
+        )
       )!;
       // Short day (2 daylight frames): single 11Z hazard in cell 0 reports hazard
       expect(dayField.hazardAt?.(...xy(51.999, -4.999))).toBe(true);
@@ -104,10 +117,10 @@ describe('live XC evaluation parity', () => {
       for (let p = 0; p < XC_POLARS.length; p++) {
         const polar = XC_POLARS[p]!;
         const fOpen = valueOf(
-          tiles({ shape: 'open', window: 'day', polar }, dayUtc + 12 * HOUR, wide, { model: null })
+          tiles({ shape: 'open', window: 'day', polar }, dayUtc + 12 * HOUR, wide, { model: null }, utcDay(dayUtc))
         )!;
         const fTri = valueOf(
-          tiles({ shape: 'triangle', window: 'day', polar }, dayUtc + 12 * HOUR, wide, { model: null })
+          tiles({ shape: 'triangle', window: 'day', polar }, dayUtc + 12 * HOUR, wide, { model: null }, utcDay(dayUtc))
         )!;
         expect(fOpen.at(px, py)).toBeCloseTo(openKm[p]! * 1000, -2);
         expect(fOpen.at(px + WORLD, py)).toBeCloseTo(openKm[p]! * 1000, -2);
