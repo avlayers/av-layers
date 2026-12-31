@@ -1,16 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { WindOverlay } from './wind-overlay';
 
-const deck = vi.hoisted(() => ({ instances: [] as Array<{ data: unknown[]; options: unknown[]; cleared: number; destroyed: number; pressure: number; renderState: { generation: number; frame: string | null; installedGeneration: number }; memory: { canvasBytes: number; glBytes: number; limited: boolean } }> }));
+const deck = vi.hoisted(() => ({ instances: [] as Array<{ data: unknown[]; options: unknown[]; cleared: number; destroyed: number; pressure: number; failed: number; renderState: { generation: number; frame: string | null; installedGeneration: number }; memory: { canvasBytes: number; glBytes: number; limited: boolean } }> }));
 vi.mock('./wind-deck', () => ({
   WindDeck: class {
-    data: unknown[] = []; options: unknown[] = []; cleared = 0; destroyed = 0; pressure = 0;
+    data: unknown[] = []; options: unknown[] = []; cleared = 0; destroyed = 0; pressure = 0; failed = 0;
     renderState = { generation: 0, frame: null, installedGeneration: 0 };
     memory = { canvasBytes: 0, glBytes: 0, limited: false };
     constructor(public map: unknown, public budget: unknown) { deck.instances.push(this as never); }
     setData(field: unknown, prepared: unknown, frame: unknown, options: unknown) { this.data.push({ field, prepared, frame, options }); }
     setOptions(options: unknown) { this.options.push(options); }
-    fail() {}
+    fail() { this.failed++; }
     clear() { this.cleared++; }
     destroy() { this.destroyed++; }
     relievePressure() { this.pressure++; return true; }
@@ -65,8 +65,12 @@ it('delegates render state, memory, pressure, and map events', () => {
   expect(instance.options.length).toBe(before + 2);
   map.emit('webglcontextlost');
   expect(instance.options.length).toBe(before + 2);
+  expect(instance.failed).toBe(1);
   map.emit('webglcontextrestored');
-  expect(instance.data).toHaveLength(1);
+  expect(instance.failed).toBe(2);
+  expect(instance.data).toHaveLength(0);
+  overlay.install({ sample: () => ({ status: 0, u: 1, v: 2 }) }, null, 'replace', 'f004');
+  expect(instance.data).toHaveLength(0);
   overlay.destroy();
 });
 

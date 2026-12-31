@@ -251,6 +251,7 @@ export function createPreviewApp(options: {
     const reportFallback = (build: PinnedBuild, layer: LayerId, scope: FallbackScope) => { if (!offlineFixture) reportLiftFallback(apiBaseUrl, build, layer, scope); };
     const overlay = live.overlay = new LiftRouter({
       onState: next => {
+        if (view.notices.peek().gpuLost) return;
         if (next.displayed) revealTerrain();
         if (fieldDrawn()) convergence.follow(next.displayed);
         cloudLines.follow();

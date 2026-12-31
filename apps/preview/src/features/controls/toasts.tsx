@@ -20,6 +20,7 @@ export function Toasts({ store, commands, children }: { store: PreviewStore; com
       newRunState: notices.newRunState,
       basemapDown: notices.basemapDown,
       satelliteFailed: notices.satelliteFailed,
+      gpuLost: notices.gpuLost,
       error: notices.error,
       errorLink: notices.errorLink,
       tileError: overlayTileError(store.view),
@@ -37,6 +38,7 @@ export function Toasts({ store, commands, children }: { store: PreviewStore; com
             {/* Null when empty: an empty string is rewritten into its text node at every render. */}
             {toast.text || null}
             {toast.update && <> <button type="button" onClick={() => commands.updateRun()}>Update</button></>}
+            {toast.reload && <> <button type="button" onClick={() => location.reload()}>Reload</button></>}
             {toast.link && <> <a href={toast.link.href}>{toast.link.label}</a></>}
           </span>
         </p>

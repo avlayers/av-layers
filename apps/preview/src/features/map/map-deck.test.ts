@@ -37,3 +37,25 @@ it('resets a stale tile binding only in the shared context', () => {
     host.detach('wind');
   }
 });
+
+it('stays unmounted and ignores layer pushes or restores after WebGL context loss', () => {
+  const handlers = new Map<string, Set<() => void>>();
+  const map = {
+    addControl: vi.fn(), removeControl: vi.fn(), hasControl: () => true,
+    on: (name: string, listener: () => void) => { const set = handlers.get(name) ?? new Set(); set.add(listener); handlers.set(name, set); }
+  };
+  const host = mapDeck(map as never);
+  const rendered = vi.fn();
+  host.onAfterRender(rendered);
+  expect(host.attach('wind')).toBe(true);
+  expect(host.mounted).toBe(true);
+  const pushedBefore = deck.layers.length;
+
+  for (const listener of handlers.get('webglcontextlost') ?? []) listener();
+  expect(host.mounted).toBe(false);
+  expect(rendered).toHaveBeenCalledWith(false);
+  expect(host.restore()).toBe(false);
+  expect(host.attach('lift')).toBe(false);
+  host.setLayers('wind', ['w2'] as never);
+  expect(deck.layers.length).toBe(pushedBefore);
+});

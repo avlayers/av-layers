@@ -15,6 +15,12 @@ export function withoutPackWorker(): boolean {
   catch { return false; }
 }
 
+/** True when an active service worker controls this page and can serve cached packs across a reload. */
+export function hasPackWorker(): boolean {
+  try { return Boolean(navigator.serviceWorker?.controller); }
+  catch { return false; }
+}
+
 /** A pack can retain a withdrawal after the worker loses its catalog. */
 export function deviceWithdrawals(load: typeof import('@av/packs/parent').readWithdrawals) {
   if (hasPacks() && packsSupported()) return load();

@@ -114,7 +114,7 @@ vi.mock('../shell/clock', () => ({
 
 import { createPreviewApp } from './create-preview-app';
 import type { OverlayState } from '../channels/overlay-state';
-import { packsProgress } from './pack-wiring';
+import { heldAreas, packsProgress } from './pack-wiring';
 import { resetSnowglobeState, snowglobeOpen } from './snowglobe-state';
 
 let timelineOptions: ClockOptions;
@@ -394,10 +394,65 @@ it('reloads after a lost GPU context returns, once online and no pack download r
   const next = await harness();
   map.fire('webglcontextrestored');
   expect(reload).toHaveBeenCalledTimes(1);
+  expect(next.app.store.view.wind.value).toMatchObject({ status: 'unavailable', displayed: false });
+  expect(next.app.store.view.overlay.value).toMatchObject({ displayed: null, replacementFailed: true });
+  expect(next.app.store.view.notices.value.gpuLost).toBe(true);
   stored.clear();
   next.app.dispose();
   map.fire('webglcontextrestored');
   expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it('sets wind and Field to unavailable with a Reload notice when webglcontextrestored happens offline without a covering saved area', async () => {
+  const { app } = await harness();
+  const reload = vi.fn(), events = new EventTarget(), stored = new Map<string, string>();
+  vi.stubGlobal('location', { reload });
+  vi.stubGlobal('addEventListener', events.addEventListener.bind(events));
+  vi.stubGlobal('sessionStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
+  vi.stubGlobal('navigator', { onLine: false });
+  heldAreas.value = [];
+
+  const build = app.store.view.forecast.value.build!;
+  const frame = app.store.view.forecast.value.selectedFrame!;
+  const shown = { build, layer: 'usable-lift-agl' as const, frame };
+  mocks.liftState?.({ ...emptyOverlay, displayed: shown, requested: shown, quality: 'detail' });
+  mocks.windPublish?.status('ready');
+  mocks.windPublish?.displayed(true);
+  expect(app.store.view.wind.value.status).toBe('ready');
+  expect(overlayStatus(app.store.view).frameStatus).toContain('Full detail');
+
+  map.fire('webglcontextrestored');
+  expect(reload).not.toHaveBeenCalled();
+  expect(app.store.view.wind.value).toMatchObject({ status: 'unavailable', displayed: false });
+  expect(app.store.view.overlay.value).toMatchObject({ displayed: null, replacementFailed: true });
+  expect(overlayStatus(app.store.view).frameStatus).toBe('Forecast unavailable · No forecast shown');
+  expect(app.store.view.notices.value.gpuLost).toBe(true);
+
+  // Subsequent overlay/wind updates cannot overwrite the unavailable state until reload.
+  mocks.liftState?.({ ...emptyOverlay, displayed: shown, requested: shown, quality: 'detail' });
+  mocks.windPublish?.status('ready');
+  mocks.windPublish?.displayed(true);
+  expect(app.store.view.wind.value).toMatchObject({ status: 'unavailable', displayed: false });
+  expect(app.store.view.overlay.value).toMatchObject({ displayed: null, replacementFailed: true });
+  app.dispose();
+});
+
+it('reloads offline after webglcontextrestored when a controlling service worker and a saved area cover the view', async () => {
+  const { app } = await harness();
+  const reload = vi.fn(), events = new EventTarget(), stored = new Map<string, string>();
+  vi.stubGlobal('location', { reload });
+  vi.stubGlobal('addEventListener', events.addEventListener.bind(events));
+  vi.stubGlobal('sessionStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
+  vi.stubGlobal('navigator', { onLine: false, serviceWorker: { controller: {} } });
+  // Map center in harness is (40, -100); area outside it does not reload.
+  heldAreas.value = [[5, 45, 10, 48]];
+  map.fire('webglcontextrestored');
+  expect(reload).not.toHaveBeenCalled();
+  // Once a saved area covering the view is reported, reload fires.
+  heldAreas.value = [[-105, 38, -95, 42]];
+  expect(reload).toHaveBeenCalledTimes(1);
+  heldAreas.value = [];
+  app.dispose();
 });
 
 it('writes the wind height to the URL when the wind column sets it', async () => {
