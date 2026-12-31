@@ -15,7 +15,7 @@ import {
   type Vec3
 } from './gl.ts';
 import { lightingOf, scaled, tinted, towardsSun, type Lighting } from './lighting.ts';
-import type { Conditions, Layer, Puff, ReliefScene } from './scene.ts';
+import type { Conditions, Layer, Puff, ReliefScene, Shapes } from './scene.ts';
 import { MAX_LAYERS, SHADERS } from './shaders.ts';
 import { FIELD_N, FINE, LIGHT_N, TALL, WIDE, type World } from './world.ts';
 
@@ -33,6 +33,11 @@ interface Shared {
   readonly air: Vec3;
   /** Beyond this only haze is visible, km. */
   readonly far: number;
+}
+/** A vertex buffer of static flat shapes and its vertex count. */
+interface CachedFlat {
+  readonly buffer: WebGLBuffer;
+  count: number;
 }
 /** A square of ground: vertices, picture, the picture over it, light, and the heights above it. */
 interface Land {
@@ -76,8 +81,10 @@ export class Painter {
   private readonly programs: Readonly<Record<keyof typeof SHADERS, Program>>;
   private readonly fine: Land;
   private readonly wide: Land;
-  /** Vertices that change in every frame, and the full screen. */
+  /** Vertices that change in every frame, static shapes, and the full screen. */
   private readonly any: WebGLBuffer;
+  private readonly flatShapes: CachedFlat;
+  private readonly freeShapes: CachedFlat;
   private readonly screen: WebGLBuffer;
   private readonly shape: WebGLTexture;
   private readonly clouds: WebGLTexture;
@@ -113,6 +120,8 @@ export class Painter {
     this.fine = land();
     this.wide = land();
     this.any = chip.buffer();
+    this.flatShapes = { buffer: chip.buffer(), count: 0 };
+    this.freeShapes = { buffer: chip.buffer(), count: 0 };
     this.screen = chip.buffer(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]));
     this.shape = chip.texture();
     this.clouds = chip.texture();
@@ -155,16 +164,35 @@ export class Painter {
     this.puffs(picture, shared, mood);
     return shared;
   }
-  /** Flat shapes, hidden by the land or `over` it. */
+  /** Uploads static flat shapes, freeing a buffer when its new list is empty. */
+  setShapes({ flat, free }: Shapes): void {
+    this.uploadFlat(this.flatShapes, flat);
+    this.uploadFlat(this.freeShapes, free);
+  }
+  /** Flat shapes that change per frame, hidden by the land or `over` it. */
   flat(corners: Corners, shared: Shared, over: boolean): void {
     if (!corners.length) return;
+    this.drawFlat(this.chip.fill(this.any, new Float32Array(corners), true), corners.length / FLAT_SIZE, shared, over);
+  }
+  /** Draws the static flat shapes from the last `setShapes`. */
+  drawShapes(shared: Shared): void {
+    this.drawFlat(this.flatShapes.buffer, this.flatShapes.count, shared, false);
+    this.drawFlat(this.freeShapes.buffer, this.freeShapes.count, shared, true);
+  }
+  private uploadFlat(target: CachedFlat, corners: Corners): void {
+    const count = corners.length / FLAT_SIZE;
+    if (count || target.count) this.chip.fill(target.buffer, new Float32Array(corners));
+    target.count = count;
+  }
+  private drawFlat(buffer: WebGLBuffer, count: number, shared: Shared, over: boolean): void {
+    if (!count) return;
     const { gl } = this.chip;
     const { flat } = this.programs;
     if (over) gl.disable(gl.DEPTH_TEST);
     flat.use();
     flat.set({ ...shared });
-    flat.bind(this.chip.fill(this.any, new Float32Array(corners), true));
-    gl.drawArrays(gl.TRIANGLES, 0, corners.length / FLAT_SIZE);
+    flat.bind(buffer);
+    gl.drawArrays(gl.TRIANGLES, 0, count);
     flat.free();
     gl.enable(gl.DEPTH_TEST);
   }

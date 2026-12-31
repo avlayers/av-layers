@@ -272,6 +272,50 @@ describe('a zone', () => {
   });
 });
 
+it('caches more than 200 airspace zones per world without re-reading world.land on subsequent camera frames', () => {
+  const [x, y] = elfer.at;
+  const many: readonly Airspace[] = Array.from({ length: 300 }, (_, i) => {
+    const dx = ((i % 20) - 10) * 20;
+    const dy = (Math.floor(i / 20) - 7) * 20;
+    const ring: readonly Pos[] = [
+      [x + dx - 5, y + dy - 5],
+      [x + dx + 5, y + dy - 5],
+      [x + dx + 5, y + dy + 5],
+      [x + dx - 5, y + dy + 5]
+    ];
+    return {
+      id: `zone-${i}`,
+      name: `Z${i}`,
+      kind: 'ctl',
+      cls: 'D',
+      floor: { metres: 0, overGround: true },
+      ceiling: { metres: 3000, overGround: false },
+      rings: [ring],
+      hours: unserved('airspace-hours')
+    };
+  });
+  use(changed({ airspace: () => ready(many) }));
+  S.map.airspace = true;
+
+  const testWorld = new World(elfer.at, land, land);
+  const landSpy = vi.spyOn(testWorld, 'land');
+  const first = objects(out => airspace(out, { ...context, world: testWorld }));
+  expect(first.flat.length).toBeGreaterThan(0);
+  expect(landSpy).toHaveBeenCalled();
+
+  /* Second camera frame on the same world (moved eye) must not query world.land for any of the 300 zones */
+  landSpy.mockClear();
+  const second = objects(out => airspace(out, { ...context, world: testWorld, eye: [2, 3, 7] }));
+  expect(landSpy).not.toHaveBeenCalled();
+  expect(second.flat.length).toBe(first.flat.length);
+
+  /* A new world computes shapes against the new world's terrain */
+  const nextWorld = new World(elfer.at, land, land);
+  const nextLandSpy = vi.spyOn(nextWorld, 'land');
+  objects(out => airspace(out, { ...context, world: nextWorld }));
+  expect(nextLandSpy).toHaveBeenCalled();
+});
+
 describe('the ground', () => {
   it('has the colours of the layer up to the horizon', async () => {
     await open('layer:speed');

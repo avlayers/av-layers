@@ -36,27 +36,29 @@ function makeScene(overrides: Partial<ReliefScene> = {}): ReliefScene {
   };
 }
 
-function stubWebgl(hasWebgl: boolean): void {
+function stubWebgl(hasWebgl: boolean, own: Record<string, unknown> = {}): void {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
     this: HTMLCanvasElement,
     kind: string
   ) {
-    return kind === 'webgl' && hasWebgl ? (emptyWebgl(this) as never) : null;
+    return kind === 'webgl' && hasWebgl ? (emptyWebgl(this, own) as never) : null;
   });
 }
 
 function openView({
   hasWebgl = true,
+  webgl = {},
   relief = (): Relief | 'coming' | 'lost' => LEVEL,
   size = () => ({ w: 400, h: 400 }),
   scene = makeScene()
 }: {
   readonly hasWebgl?: boolean;
+  readonly webgl?: Record<string, unknown>;
   readonly relief?: () => Relief | 'coming' | 'lost';
   readonly size?: () => { readonly w: number; readonly h: number };
   readonly scene?: ReliefScene;
 } = {}) {
-  stubWebgl(hasWebgl);
+  stubWebgl(hasWebgl, webgl);
   const events: string[] = [];
   const host = {
     subject: () => ({ id: 'launch:elfer', at: [195_900, 129_500] as const, far: 4, along: 0, pitch: 25 }),
@@ -213,4 +215,101 @@ it('cancels a pending animation frame on hide() and draws cleanly when shown aga
   view.show(el);
   vi.advanceTimersByTime(20);
   expect([host.scene.mock.calls.length, host.afterDraw.mock.calls.length]).toEqual([1, 1]);
+});
+
+it('uploads static flat and free shapes once across 60 idle frames, re-uploads on camera move or context restore, and frees when empty', () => {
+  const uploads: number[] = [];
+  let flatDraws = 0;
+  const WALL_FLOATS = 700;
+  const FREE_FLOATS = 140;
+  const STREAK_FLOATS = 42;
+  const walls = Array.from({ length: WALL_FLOATS }, (_, i) => i);
+  const free = Array.from({ length: FREE_FLOATS }, (_, i) => i);
+  const streaks = Array.from({ length: STREAK_FLOATS }, (_, i) => i);
+  let hasWalls = true;
+  const build = vi.fn(() => (hasWalls ? { flat: walls, free } : { flat: [], free: [] }));
+  const moving = vi.fn(() => streaks);
+  const webgl = {
+    bufferData(_target: number, data: ArrayBufferView | null) {
+      uploads.push(data ? data.byteLength : 0);
+    },
+    drawArrays(_mode: number, _first: number, count: number) {
+      if (count === WALL_FLOATS / 7) flatDraws++;
+    }
+  };
+  const { view, host } = openView({ webgl, scene: makeScene({ build, moving }) });
+  host.isStill = () => false;
+
+  /* 60 frames at ~60 fps with camera at rest and wind streaks animating */
+  for (let i = 0; i < 60; i++) vi.advanceTimersByTime(17);
+
+  const wallBytes = WALL_FLOATS * 4;
+  const freeBytes = FREE_FLOATS * 4;
+  const streakBytes = STREAK_FLOATS * 4;
+  expect(build).toHaveBeenCalledTimes(1);
+  expect(uploads.filter(b => b === wallBytes)).toHaveLength(1);
+  expect(uploads.filter(b => b === freeBytes)).toHaveLength(1);
+  expect(uploads.filter(b => b === streakBytes).length).toBeGreaterThanOrEqual(60);
+  expect(flatDraws).toBeGreaterThanOrEqual(60);
+
+  /* Turning the camera rebuilds and uploads updated camera-facing edges once */
+  uploads.length = 0;
+  view.turn(20, 0);
+  vi.advanceTimersByTime(17);
+  expect(uploads.filter(b => b === wallBytes)).toHaveLength(1);
+
+  /* Lost and restored WebGL context re-uploads static shapes into the new painter buffers */
+  uploads.length = 0;
+  view.canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+  view.canvas.dispatchEvent(new Event('webglcontextrestored'));
+  vi.advanceTimersByTime(17);
+  expect(uploads.filter(b => b === wallBytes)).toHaveLength(1);
+  expect(uploads.filter(b => b === freeBytes)).toHaveLength(1);
+
+  /* Turning airspace off frees the static buffers with 0-byte uploads once */
+  uploads.length = 0;
+  hasWalls = false;
+  view.redraw();
+  vi.advanceTimersByTime(17);
+  expect(uploads.filter(b => b === 0)).toHaveLength(2);
+  uploads.length = 0;
+  view.redraw();
+  vi.advanceTimersByTime(17);
+  expect(uploads.filter(b => b === 0)).toHaveLength(0);
+});
+
+it('caps the cached-scene streak loop at 12 ms while keeping dt in elapsed time', () => {
+  const dts: number[] = [];
+  const moving = vi.fn((_ctx, dt: number) => {
+    dts.push(dt);
+    return Array.from({ length: 42 }, () => 0);
+  });
+  let now = 0;
+  const queued: FrameRequestCallback[] = [];
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(cb => {
+    queued.push(cb);
+    return queued.length;
+  });
+  const flush = (ms: number): void => {
+    now += ms;
+    const pending = queued.splice(0);
+    for (const cb of pending) cb(now);
+  };
+
+  const { host } = openView({ scene: makeScene({ moving }) });
+  host.isStill = () => false;
+
+  /* Initial draw runs immediately */
+  flush(8);
+  expect(dts).toHaveLength(1);
+
+  /* 120 Hz tick (8 ms <= 12 ms) skips drawing on the cached scene */
+  flush(8);
+  expect(dts).toHaveLength(1);
+
+  /* Next 120 Hz tick (16 ms > 12 ms) draws with the full 16 ms elapsed dt */
+  flush(8);
+  expect(dts).toHaveLength(2);
+  expect(dts[1]).toBeCloseTo(0.016, 4);
 });

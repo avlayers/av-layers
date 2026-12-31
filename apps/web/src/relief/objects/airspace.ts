@@ -2,7 +2,7 @@
 import { bordersOf, valueOf, type Airspace } from '@av/feed';
 import { area as fill, FINE, line, quad, type Corners, type FrameContext, type Vec3, type World } from '@av/map/relief';
 import { areasOf, limitsOver, type Pos } from '@av/pilot';
-import { Cache } from '@av/air/cache';
+import { perObject } from '@av/air/cache';
 import { mix } from '@av/air/math';
 import { feed, S } from '@av/state';
 import { objects3d } from '@av/tokens';
@@ -116,22 +116,32 @@ function shapeOf(zone: Airspace, world: World, isOpen: boolean): Shape {
     }
   return { areas, edges };
 }
-const shapes = new Cache<string, Shape>(200);
+interface CachedShape {
+  readonly zone: Airspace;
+  readonly inks: ReturnType<typeof airspaceInks>;
+  readonly isOpen: boolean;
+  readonly shape: Shape;
+}
+const shapesOf = perObject((_world: World) => new Map<string, CachedShape>());
 export function airspace({ flat }: SceneObjects, context: FrameContext): void {
   const { world } = context;
   const zones = valueOf(feed().airspace(world.box(FINE * 1.4))) ?? [];
   const open = openZone()?.id;
+  const inks = airspaceInks();
+  const shapes = shapesOf(world);
   /* edges are drawn over all areas */
   const lines: Corners = [];
   for (const zone of zones) {
     const isOpen = zone.id === open;
     const isOver = !zone.floor.overGround && zone.floor.metres >= HIGHEST;
     if (isOver || !(isOpen || S.map.airspace)) continue;
-    const make = (): Shape => shapeOf(zone, world, isOpen);
-    const { areas, edges } = shapes.of(zone.id, make, [zone, world, airspaceInks(), isOpen]);
+    const hit = shapes.get(zone.id);
+    const shape =
+      hit && hit.zone === zone && hit.inks === inks && hit.isOpen === isOpen ? hit.shape : shapeOf(zone, world, isOpen);
+    if (!hit || hit.shape !== shape) shapes.set(zone.id, { zone, inks, isOpen, shape });
     const { edge } = inksOf(zone, isOpen);
-    for (const value of areas) flat.push(value);
-    for (const [from, to] of edges) line(lines, from, to, edge, context);
+    for (const value of shape.areas) flat.push(value);
+    for (const [from, to] of shape.edges) line(lines, from, to, edge, context);
   }
   for (const value of lines) flat.push(value);
 }
