@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { effect } from '@preact/signals';
 import { h, render } from 'preact';
 import { Window } from 'happy-dom';
 import { fixtureBuild, rasterFreeBuild } from '~tests/forecast-fixture';
@@ -1734,6 +1735,106 @@ it('skips automatic retries while hidden, offline, disposed, or when the failure
     await vi.advanceTimersByTimeAsync(60_000);
     expect(mocks.liftRetry).toHaveBeenCalledTimes(1);
   } finally {
+    vi.stubGlobal('navigator', { onLine: true });
+    vi.useRealTimers();
+  }
+});
+
+it('retries a failed first load with 10 s, 30 s, and ~60 s backoff while visible, keeps failed state stable, and stops once loaded or hidden', async () => {
+  const { createServices } = await import('./services');
+  vi.useFakeTimers();
+  const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  try {
+    vi.stubGlobal('navigator', { onLine: true });
+    let attempts = 0;
+    const services = createServices();
+    const startMs = Date.now();
+    const onlineAtMs = startMs + 45_000;
+    const build = liveBuild({});
+    const frames = build.manifest.frames;
+    vi.spyOn(services.api, 'latest').mockImplementation(async () => {
+      attempts++;
+      if (Date.now() < onlineAtMs) throw new TypeError('Failed to fetch');
+      return build;
+    });
+    const test = await harness(true, '?model=gfs&wind=0&lat=40&lon=-100&z=6', false, { services });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(attempts).toBe(1);
+    expect(test.app.store.view.notices.value.error).toBe("Can't reach the forecast server");
+    expect(test.app.store.view.forecast.value.pendingModel).toBeNull();
+    expect(test.app.store.view.forecast.value.resolving).toBe(false);
+
+    // Track whether the error message or busy state ever flashes during background retries.
+    const seenErrors: string[] = [];
+    const seenPending: Array<string | null> = [];
+    const seenResolving: boolean[] = [];
+    const stopWatch = effect(() => {
+      seenErrors.push(test.app.store.view.notices.value.error);
+      seenPending.push(test.app.store.view.forecast.value.pendingModel);
+      seenResolving.push(test.app.store.view.forecast.value.resolving);
+    });
+
+    // 1st retry at 10 s fails; error message and settled Clock state stay stable (no flashing).
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(attempts).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(attempts).toBe(2);
+    expect(new Set(seenErrors)).toEqual(new Set(["Can't reach the forecast server"]));
+    expect(new Set(seenPending)).toEqual(new Set([null]));
+    expect(new Set(seenResolving)).toEqual(new Set([false]));
+
+    // 2nd retry at +30 s (t = 40 s) fails while server is still down (returns at 45 s).
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(attempts).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(attempts).toBe(3);
+    expect(test.app.store.view.forecast.value.build).toBeNull();
+    expect(new Set(seenErrors)).toEqual(new Set(["Can't reach the forecast server"]));
+    expect(new Set(seenPending)).toEqual(new Set([null]));
+    expect(new Set(seenResolving)).toEqual(new Set([false]));
+    stopWatch();
+
+    // Server comes back at t = 45 s; 3rd retry fires after ~60 s (Math.random() = 0.5 -> 60 s) and loads without any event or tap.
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(attempts).toBe(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(attempts).toBe(4);
+    expect(test.app.store.view.forecast.value.build).toBe(build);
+    expect(test.app.store.view.notices.value.error).toBe('');
+
+    // Once a build is shown, no further retry requests are sent.
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(attempts).toBe(4);
+    test.app.dispose();
+
+    // Hidden tab sends nothing while failed.
+    let hiddenAttempts = 0;
+    const servicesHidden = createServices();
+    vi.spyOn(servicesHidden.api, 'latest').mockImplementation(async () => {
+      hiddenAttempts++;
+      throw new TypeError('Failed to fetch');
+    });
+    const testHidden = await harness(true, '?model=gfs&wind=0&lat=40&lon=-100&z=6', false, { services: servicesHidden });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hiddenAttempts).toBe(1);
+    (document as { visibilityState: string }).visibilityState = 'hidden';
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(hiddenAttempts).toBe(1);
+    testHidden.app.dispose();
+
+    // "No forecast available" (server answered) does not retry.
+    let noForecastAttempts = 0;
+    const servicesEmpty = createServices();
+    const testEmpty = await harness(true, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, { services: servicesEmpty });
+    testEmpty.requests[0]!.resolve(null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(testEmpty.app.store.view.notices.value.error).toBe('No forecast available');
+    mocks.resolveAutoBuild.mockImplementation(async () => { noForecastAttempts++; return { build, frame: frames[0] }; });
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(noForecastAttempts).toBe(0);
+    testEmpty.app.dispose();
+  } finally {
+    randomSpy.mockRestore();
     vi.stubGlobal('navigator', { onLine: true });
     vi.useRealTimers();
   }

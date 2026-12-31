@@ -199,15 +199,39 @@ describe('forecast session', () => {
     mocks.resolveAutoBuild.mockReset().mockImplementation(async (api: Pick<ApiClient, 'latest'>) => api.latest('gfs').then(() => null, () => null));
     await test.session.load('auto');
     expect(test.calls).toContain("cleared:Can't reach the forecast server");
+    expect(test.session.retryable).toBe(true);
 
     test.latest.mockResolvedValue(test.builds[0]!);
     test.calls.length = 0;
-    test.session.retry();
-    await waitFor(() => expect(test.calls).toContain('cleared:No forecast available'));
+    await test.session.retry();
+    expect(test.calls).toContain('cleared:No forecast available');
+    expect(test.session.retryable).toBe(false);
+    // Quiet retry never flashed resolving or cleared the error before settling.
+    expect(test.calls).not.toContain('forecast:{"resolving":true}');
     test.calls.length = 0;
-    test.session.retry();
+    expect(test.session.retry()).toBeNull();
     await Promise.resolve();
     expect(test.calls).toEqual([]);
+  });
+
+  it('keeps the error message and settled state stable during a quiet fixed-model retry', async () => {
+    const test = harness();
+    test.latest.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await test.session.load('gfs');
+    expect(test.session.retryable).toBe(true);
+    test.calls.length = 0;
+
+    test.latest.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await test.session.retry();
+    expect(test.session.retryable).toBe(true);
+    expect(test.calls.some(c => c.startsWith('loading:'))).toBe(false);
+    expect(test.calls.some(c => c.includes('"pendingModel":"gfs"'))).toBe(false);
+
+    test.calls.length = 0;
+    test.latest.mockResolvedValueOnce(test.builds[0]!);
+    await test.session.retry();
+    expect(test.session.retryable).toBe(false);
+    expect(test.session.build).toBe(test.builds[0]);
   });
 
   it('passes a globe view through and omits a non-finite center', async () => {

@@ -199,6 +199,16 @@ export function selectAutoFrame<T extends FrameLike>(frames: readonly T[], valid
   return chosen;
 }
 
+/** True for network/timeout/rate-limit/5xx errors without importing `client-api` into the start-up bundle. */
+function isUnreachableError(error: unknown): boolean {
+  if (error instanceof TypeError) return true;
+  if (error instanceof Error && error.name === 'ApiError') {
+    const status = (error as { status?: unknown }).status;
+    return typeof status === 'number' && (status === 408 || status === 429 || status >= 500);
+  }
+  return false;
+}
+
 export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>, options: {
   lat?: number;
   lon?: number;
@@ -227,13 +237,37 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
     layers.find(id => mapDataLift && build.manifest.mapData && build.manifest.layers.includes(id));
   const hasViewport = viewBounds !== null && viewBounds !== undefined;
   let models: CatalogModelEntry[];
+  let unreachable = false;
   try { models = await api.catalog({ signal }); }
-  catch {
+  catch (error) {
     signal.throwIfAborted();
+    unreachable = isUnreachableError(error);
     models = MODEL_OPTIONS.map(({ modelId }) => ({ model: modelId, available: true }));
   }
   const fetchedBuilds = new Map<string, PinnedBuild>();
+  const failedModels = new Set<string>();
+  const pendingLatest = new Map<string, Promise<PinnedBuild | null>>();
   const deferredFutureOnly = new Set<string>();
+  const loadLatest = (model: string): Promise<PinnedBuild | null> => {
+    const cached = fetchedBuilds.get(model);
+    if (cached && cached.expiresAtMs > clock()) return Promise.resolve(cached);
+    if (failedModels.has(model)) return Promise.resolve(null);
+    let pending = pendingLatest.get(model);
+    if (!pending) {
+      pending = api.latest(model, { signal }).then(
+        build => { fetchedBuilds.set(model, build); return build; },
+        error => {
+          if (signal.aborted) throw error;
+          failedModels.add(model);
+          if (isUnreachableError(error)) unreachable = true;
+          return null;
+        }
+      ).finally(() => { pendingLatest.delete(model); });
+      pending.catch(() => undefined);
+      pendingLatest.set(model, pending);
+    }
+    return pending;
+  };
 
   const runPass = async (clampTime: boolean, onlyKeys?: ReadonlySet<string>): Promise<AutoForecastSelection | null> => {
     const candidates = rankCatalogModels({ models, lat, lon, bounds: viewBounds, validTimeMs, nowMs: clock(), globe, clampTime, currentBuild });
@@ -255,6 +289,24 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
       if (field && !build.manifest.layers.includes(field)) spacing += fieldFactor > 2 ? 1e9 : spacing;
       fallbacks.push({ selection: { build, frame }, tier, late, spacing });
     };
+    const beyondBest = (tier: number, late: boolean, spacing: number, model: string): boolean => {
+      if (!best) return false;
+      if (globe && best.model === DEFAULT_MODEL && best.tier < 2 && best.hasField && model !== DEFAULT_MODEL) return true;
+      if (!best.late) return tier > best.tier || late || spacing > (best.hasField ? 2 : fieldFactor) * best.spacing;
+      return late && (tier > best.tier || spacing > (best.hasField ? best.spacing : fieldFactor * best.spacing));
+    };
+    const fanOut = (fromIndex: number): void => {
+      for (let i = fromIndex; i < candidates.length; i += 1) {
+        const { key, model: entry, heldBuild, spacing, tier, futureOnly, late } = candidates[i]!;
+        const model = entry.model;
+        if (onlyKeys && !onlyKeys.has(key)) continue;
+        if (!clampTime && futureOnly && !(globe && model === DEFAULT_MODEL)) continue;
+        if (beyondBest(tier, late, spacing, model)) break;
+        if (heldBuild || (fieldFactor > 2 && best && !best.late && entry.surfaces && !entry.surfaces.some(s => s.layers.includes(field!)))) continue;
+        void loadLatest(model);
+      }
+    };
+    if (unreachable) fanOut(0);
     for (let index = 0; index < candidates.length; index += 1) {
       const { key, model: entry, heldBuild, spacing, tier, futureOnly, late } = candidates[index]!;
       const model = entry.model;
@@ -265,14 +317,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
         continue;
       }
       refreshBest(clock());
-      if (best) {
-        if (globe && best.model === DEFAULT_MODEL && best.tier < 2 && best.hasField && model !== DEFAULT_MODEL) break;
-        if (!best.late) {
-          if (tier > best.tier || late || spacing > (best.hasField ? 2 : fieldFactor) * best.spacing) break;
-        } else if (late && (tier > best.tier || spacing > (best.hasField ? best.spacing : fieldFactor * best.spacing))) {
-          break;
-        }
-      }
+      if (beyondBest(tier, late, spacing, model)) break;
       if (tried.has(key)) continue;
       tried.add(key);
       // Skip fetching `/latest` for an intermediate candidate whose catalog surfaces already show it lacks `field` behind a fresh `best`.
@@ -280,9 +325,11 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
       try {
         let build = heldBuild ?? fetchedBuilds.get(model);
         if (!build || build.expiresAtMs <= clock()) {
-          if (heldBuild) continue;
-          build = await api.latest(model, { signal });
-          fetchedBuilds.set(model, build);
+          if (heldBuild || failedModels.has(model)) continue;
+          const wasUnreachable = unreachable;
+          build = await loadLatest(model) ?? undefined;
+          if (!wasUnreachable && unreachable) fanOut(index + 1);
+          if (!build) continue;
         }
         const now = clock();
         if (build.expiresAtMs <= now) continue;

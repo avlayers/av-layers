@@ -85,8 +85,8 @@ interface ForecastSession {
   commitFrame(frameId: string, requestedTime: string): void;
   ensureLive(): boolean;
   expire(): void;
-  /** Loads again when the last load could not reach the server and left no forecast; otherwise nothing. */
-  retry(): void;
+  /** Loads again when the last load could not reach the server and left no forecast; otherwise null. */
+  retry(): Promise<boolean> | null;
   suspend(): void;
   /** Restarts freshness checks and resumes discovery. True when the current build needs repainting. */
   resume(): boolean;
@@ -95,6 +95,8 @@ interface ForecastSession {
   readonly selectedFrame: string | null;
   readonly pendingModel: ModelId | null;
   readonly expired: boolean;
+  /** True when the last load could not reach the server and left no forecast. */
+  readonly retryable: boolean;
 }
 
 /** `promise`, or a rejection with the signal's reason once it aborts first. */
@@ -280,12 +282,13 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     if (!intent().requestedRun) void (intent().model === AUTO_MODEL_ID ? loadAuto() : load(intent().model));
   }
 
-  /** `fresh` resolves without the pinned build, for an explicit update to a later run; `staging` keeps an active manual build intact until Auto commits. */
-  async function loadAuto(fresh = false, staging = false, chosen = false): Promise<boolean> {
+  /** `fresh` resolves without the pinned build, for an explicit update to a later run; `staging` keeps an active manual build intact until Auto commits; `quiet` retries without flashing loading state. */
+  async function loadAuto(fresh = false, staging = false, chosen = false, quiet = false): Promise<boolean> {
     if ((!staging && intent().model !== AUTO_MODEL_ID) || options.mapFailed() || options.aborted() || destroyed) return false;
     autoAbort?.abort();
     const request = new AbortController(); autoAbort = request;
     if (chosen) chosenRequest = request;
+    if (!quiet && !staging) failed = false;
     const prepare = handoff?.prepare;
     let descriptor: Promise<void> | undefined;
     let preparing: PinnedBuild | undefined, preparedFrame: string | undefined;
@@ -294,7 +297,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     const viewBounds = options.bounds?.() ?? null;
     const time = Date.parse(intent().requestedTime ?? '');
     const layers = intent().reference === 'agl' ? [...LIFT_LAYERS] : [...LIFT_LAYERS].reverse();
-    if (!build) { writer.notices({ freshness: 'Finding a forecast for this location…', error: '' }); writer.forecast({ resolving: true }); }
+    if (!build && !quiet) { writer.notices({ freshness: 'Finding a forecast for this location…', error: '' }); writer.forecast({ resolving: true }); }
     // No run answered and one failed in transit: that reads as no network, not as no coverage here.
     let reached = false, lost = false, requestError: unknown;
     const failedRequest = (error: unknown): never => { requestError = error; throw error; };
@@ -397,7 +400,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     }
   }
 
-  async function load(model: ModelId, resolved?: AutoForecastSelection, chosen = false): Promise<boolean> {
+  async function load(model: ModelId, resolved?: AutoForecastSelection, chosen = false, quiet = false): Promise<boolean> {
     if (options.mapFailed() || destroyed) return false;
     resumeLoad = null;
     if (chosen || model !== fallbackRunModel) fallbackRunModel = null;
@@ -436,12 +439,13 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     let answered = false;
     const run = chosen ? null : intent().requestedRun;
     const staging = Boolean(build && !expired && !run);
-    if (!staging) {
+    if (!staging && !quiet) {
+      failed = false;
       hooks.stopTimer(); disposeExpiry();
       writer.intent({ model, ...(chosen ? { requestedRun: null } : {}) });
       setPending(model); clearBuild(); writer.forecast({ expired: false });
       hooks.onLoading(model);
-    } else {
+    } else if (staging) {
       setPending(model);
     }
     try {
@@ -459,7 +463,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       const requested = intent().requestedTime, committed = committedFrame(next, requested, options.now());
       commitBuild(next, committed.id, false);
       if (committed.validTime) writer.intent({ requestedTime: keptRequest(requested, committed.validTime) });
-      if (staging) hooks.onLoading(model);
+      if (staging || quiet) hooks.onLoading(model);
       hooks.onBuild(next, committed.id, false);
       disposeExpiry = hooks.watchExpiry(next, expire);
       hooks.startTimer();
@@ -479,7 +483,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       return false;
     } finally {
       if (chosenRequest === request) chosenRequest = null;
-      if (loadAbort === request) { loadAbort = null; setPending(null); }
+      if (loadAbort === request) { loadAbort = null; if (pendingModel !== null) setPending(null); }
     }
   }
 
@@ -556,8 +560,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     },
     updateRun, commitFrame, ensureLive, expire,
     retry() {
-      if (!failed || destroyed || build || pendingModel !== null || autoAbort) return;
-      void (intent().model === AUTO_MODEL_ID ? loadAuto() : load(intent().model));
+      if (!failed || destroyed || build || pendingModel !== null || loadAbort || autoAbort) return null;
+      return intent().model === AUTO_MODEL_ID ? loadAuto(false, false, false, true) : load(intent().model, undefined, false, true);
     },
     suspend() {
       const chosen = !!chosenRequest && !chosenRequest.signal.aborted && (chosenRequest === loadAbort || chosenRequest === autoAbort);
@@ -581,6 +585,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     get build() { return build; },
     get selectedFrame() { return selectedFrame; },
     get pendingModel() { return pendingModel; },
-    get expired() { return expired; }
+    get expired() { return expired; },
+    get retryable() { return failed && !build; }
   };
 }

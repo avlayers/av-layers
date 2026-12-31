@@ -802,7 +802,8 @@ export function createPreviewApp(options: {
     });
     // A load that could not reach the server tries again once the network is back or the page is shown again.
     const retryDelays = [10_000, 30_000];
-    let retryTimer: ReturnType<typeof setTimeout> | null = null, failedKey: string | null = null, backoffIndex = 0, apiRetried = false;
+    const SESSION_RETRY_KEY = 'session', SESSION_POLL_MS = 60_000;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null, failedKey: string | null = null, backoffIndex = 0, apiRetried = false, sessionRetrying = false;
     let windRetriedKey: string | null = null, prevWindStatus = view.wind.peek().status;
     const clearRetryTimer = (): void => { if (retryTimer !== null) { clearTimeout(retryTimer); retryTimer = null; } };
     const resetRetry = (): void => { clearRetryTimer(); failedKey = null; backoffIndex = 0; apiRetried = false; };
@@ -814,9 +815,32 @@ export function createPreviewApp(options: {
       overlay.retry();
       live.sky?.retry();
     };
-    // A stalled load never fires `online`; back off while the hour stays on screen, and retry once on the next live API response.
+    const runSessionRetry = (): void => {
+      const attempt = ctx.forecastSession.retry();
+      if (!attempt) return;
+      sessionRetrying = true;
+      void attempt.finally(() => {
+        sessionRetrying = false;
+        if (!signal.aborted && ctx.forecastSession.retryable && failedKey === SESSION_RETRY_KEY) scheduleSessionRetry();
+      });
+    };
+    const scheduleSessionRetry = (): void => {
+      if (retryTimer !== null || sessionRetrying || !canRetry() || !ctx.forecastSession.retryable) return;
+      const delay = backoffIndex < retryDelays.length
+        ? retryDelays[backoffIndex]!
+        : Math.round(SESSION_POLL_MS * (0.85 + Math.random() * 0.3));
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        if (!canRetry() || !ctx.forecastSession.retryable) return;
+        backoffIndex++;
+        runSessionRetry();
+      }, delay);
+    };
+    // A stalled load never fires `online`; back off while the hour stays on screen or while no build has loaded, and retry once on the next live API response.
     signal.addEventListener('abort', effect(() => {
       const next = view.overlay.value, req = next.requested;
+      const forecast = view.forecast.value;
+      void view.notices.value.error;
       const key = req ? `${req.build.manifest.buildId}|${req.layer}|${req.frame}` : null;
       if (next.replacementFailed && req && key && overlay.retryable) {
         if (key !== failedKey) { resetRetry(); failedKey = key; }
@@ -829,6 +853,9 @@ export function createPreviewApp(options: {
             retryOverlay(scope);
           }, retryDelays[backoffIndex]!);
         }
+      } else if (!forecast.build && !forecast.resolving && forecast.pendingModel === null && ctx.forecastSession.retryable) {
+        if (failedKey !== SESSION_RETRY_KEY) { resetRetry(); failedKey = SESSION_RETRY_KEY; }
+        scheduleSessionRetry();
       } else {
         clearRetryTimer();
         if (!key || key !== failedKey || (sameSelection(next.displayed, req) && next.quality === 'detail')) resetRetry();
@@ -863,7 +890,10 @@ export function createPreviewApp(options: {
       windRetriedKey = null;
       services.mapCache.clearFailures();
       services.windCache.clearFailures();
-      ctx.forecastSession.retry();
+      if (ctx.forecastSession.retryable) {
+        failedKey = SESSION_RETRY_KEY;
+        runSessionRetry();
+      }
       if (state.pendingSite && !ctx.forecast().resolving) void ops.openPendingSite();
       // The hour on the map, airspace over the open point, and map tiles in view, that failed to load (no-ops otherwise).
       overlay.retry();

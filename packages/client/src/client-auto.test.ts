@@ -837,3 +837,72 @@ it('keeps a live confirmed grid ahead of a stalled device fallback when the fine
   await vi.advanceTimersByTimeAsync(1_000);
   expect((await selection)?.build.manifest.model).toBe('rrfs');
 });
+
+it('resolves stalled Auto requests within ~30 s, asks each model at most once across passes, keeps device winners, and aborts at once', async () => {
+  vi.useFakeTimers();
+  try {
+    const innsbruck = { lat: 47.269, lon: 11.404, bounds: [10, 46, 13, 48] as const };
+    const nowMs = Date.parse(autoTime(18));
+    vi.setSystemTime(nowMs);
+
+    // 1. All requests stall (including clamped second pass with validTimeMs + bounds): resolves in 30 s (15 s catalog + 15 s parallel round), each model asked once.
+    const stalledPaths: string[] = [];
+    const stalledFetch = vi.fn<typeof fetch>((input, init) => {
+      stalledPaths.push(pathOf(input));
+      return new Promise((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true });
+      });
+    });
+    const stalledApi = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: stalledFetch });
+    const startMs = Date.now();
+    const stalled = resolveAutoBuild(stalledApi, {
+      ...innsbruck, validTimeMs: Date.parse(autoTime(36)), layers: ['usable-lift-agl'], now: () => Date.now(), signal: new AbortController().signal,
+    });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await stalled).toBeNull();
+    expect(Date.now() - startMs).toBe(30_000);
+    const latestCalls = stalledPaths.filter(p => p.endsWith('/latest'));
+    expect(latestCalls.length).toBeGreaterThan(1);
+    expect(new Set(latestCalls).size).toBe(latestCalls.length);
+
+    // 2. One model held on the device still wins when all others stall, and candidate order holds when multiple answer.
+    const gfsBuild = autoBuild('gfs', [-180, -90, 180, 90], [1, 18, 36]);
+    const iconBuild = autoBuild('icon-eu', [-23.5, 29.5, 62.5, 70.5], [1, 18, 36]);
+    const deviceHeaders = { 'x-av-device': '1' };
+    const deviceFetch = (available: ReadonlyMap<string, Build>): typeof fetch => (input, init) => {
+      const path = pathOf(input), model = path.split('/')[3];
+      const hit = model ? available.get(model) : undefined;
+      if (hit && path.endsWith('/latest')) return Promise.resolve(Response.json(fixtureLatest(hit.manifest), { headers: deviceHeaders }));
+      if (hit && path.includes('/runs/') && !path.endsWith('/sample')) return Promise.resolve(Response.json(hit.manifest, { headers: deviceHeaders }));
+      if (hit && path.endsWith('/sample')) return Promise.resolve(Response.json(fixturePointSample(hit, String(input)), { headers: deviceHeaders }));
+      return new Promise((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true });
+      });
+    };
+    const oneDevice = resolveAutoBuild(new ApiClient({ baseUrl: 'https://api.test', fetchImpl: deviceFetch(new Map([['gfs', gfsBuild]])) }), {
+      ...innsbruck, validTimeMs: nowMs, layers: ['usable-lift-agl'], now: () => Date.now(), signal: new AbortController().signal,
+    });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await oneDevice)?.build.manifest.model).toBe('gfs');
+
+    const twoDevice = resolveAutoBuild(new ApiClient({ baseUrl: 'https://api.test', fetchImpl: deviceFetch(new Map([['gfs', gfsBuild], ['icon-eu', iconBuild]])) }), {
+      ...innsbruck, validTimeMs: nowMs, layers: ['usable-lift-agl'], now: () => Date.now(), signal: new AbortController().signal,
+    });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await twoDevice)?.build.manifest.model).toBe('icon-eu');
+
+    // 3. An abort while stalled throws at once without waiting for the request timeout.
+    const abortController = new AbortController();
+    const abortStart = Date.now();
+    const aborted = resolveAutoBuild(new ApiClient({ baseUrl: 'https://api.test', fetchImpl: stalledFetch }), {
+      ...innsbruck, layers: ['usable-lift-agl'], now: () => Date.now(), signal: abortController.signal,
+    });
+    const rejected = expect(aborted).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(16_000);
+    abortController.abort(new DOMException('Aborted', 'AbortError'));
+    await rejected;
+    expect(Date.now() - abortStart).toBe(16_000);
+  } finally {
+    vi.useRealTimers();
+  }
+});
