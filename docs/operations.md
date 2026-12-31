@@ -75,7 +75,7 @@ gh workflow run forecast-series.yml --ref main -f environment=production -f mode
 ```
 
 After you retire a model, delete its folder under each of `series/v1/`, `launches/v1/`,
-`xc/v1/` and `route-weather/v3/` (along with any remaining `route-weather/v2/` or `route-weather/v1/` folders).
+`xc/v1/` and `route-weather/v4/` (along with any remaining `route-weather/v3/`, `v2/` or `v1/` folders).
 
 ### Series copy
 
@@ -108,14 +108,16 @@ when the build goes live. Publication never waits for that job and passes if it 
 run ends with it, and so the other files start no sooner. The job after publication writes what
 is missing, and prunes.
 
-Both jobs also write compact inputs for suggested tasks to `route-weather/v3/`, and the later one
-drains older `route-weather/v2/` and `route-weather/v1/` copies. If a job reports
-`unsupported layout` or `unsupported inputs`, it wrote no copy: check the model's grid,
-horizon, fields and terrain. `AV_ROUTE_WEATHER` lists the models whose copies the API reads,
+Both jobs also write compact inputs for suggested tasks to `route-weather/v4/`, and the later one
+drains older `route-weather/v3/`, `v2/` and `v1/` copies. A build whose XC file was written
+before `v4` keeps its `v3` copy, so the map and the suggestions follow one airspace rule. If a
+job reports `unsupported layout` or `unsupported inputs`, it wrote no copy: check the model's
+grid, horizon, fields and terrain. `AV_ROUTE_WEATHER` lists the models whose copies the API reads,
 `*` for all. Clear it to go back to the slower readers. After a wrong answer, also raise the
 number in `route-estimate-v…`, the cache key of the API.
 
-After a deploy that raises the version of the folder:
+After a deploy that raises the version of the folder, new builds get the new copy from their own
+jobs. To give live builds one sooner:
 
 1. Start the job for each live build that has no copy yet, a few models at a time.
 2. Read `routeWeather` in the job's summary. A new copy reports its objects and bytes.

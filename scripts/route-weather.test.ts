@@ -94,7 +94,7 @@ it('pruneRouteWeather deletes nothing on missing pointer, ignores nested index.b
   // A nested index.bin alone never counts as a published top-level index.
   const nestedOnly = new MemoryStorage();
   nestedOnly.set(`${routeWeatherPrefix('gfs', A)}/nested/index.bin`, Uint8Array.of(1), { metadata: { sha256: 'b'.repeat(64) } });
-  expect(await needsRouteWeather(nestedOnly, 'gfs', A)).toBe(true);
+  expect(await needsRouteWeather(nestedOnly, 'gfs', A, false)).toBe(true);
 
   // Missing ending pointer deletes nothing.
   const missing = new MemoryStorage();

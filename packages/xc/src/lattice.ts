@@ -126,7 +126,7 @@ export const wrapDx = (d: number, C: number, wrap: boolean): number =>
 export const oct8 = (dx: number, dy: number): number =>
   Math.round(Math.atan2(dy, dx) / (Math.PI * 0.25)) & 7;
 
-/** Reads each selected frame of a route-weather copy, in order; `version` names the copy's layout (default `v3`). */
+/** Reads each selected frame of a route-weather copy, in order; `version` names the copy's layout (default `v4`). */
 export type RouteWindowReader = ((frame: number) => Promise<Uint8Array>) & { readonly version?: RouteWeatherVersion };
 
 export interface LatticeLocation {
@@ -876,13 +876,14 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
         const lx0 = cLx0[c]!, lx1 = cLx1[c]!, ly0 = cLy0[r]!, ly1 = cLy1[r]!, xs = lx1 - lx0 + 1, ys = ly1 - ly0 + 1;
         ensure(xs * ys);
         const [m0, a0, st0] = getLift(cLxC[c]!, cLyC[r]!);
-        let n = 0, vC = 0, sM = 0, sA = 0, nlC = 0, nlM = 0, nlA = 0, nlG = -Infinity, miss = st0 === STATUS_UNAVAILABLE;
+        let n = 0, vC = 0, sM = 0, sA = 0, nlC = 0, nlM = 0, nlA = 0, nlG = -Infinity, lo = Infinity, miss = st0 === STATUS_UNAVAILABLE;
         for (let y = ly0; y <= ly1; y++) for (let x = lx0; x <= lx1; x++) {
           const [m, a, s] = getLift(x, y);
           if (s === STATUS_UNAVAILABLE) miss = true;
           else if (isKnown(s)) {
             const g = m - a;
             scratch[n++] = g;
+            if (g < lo) lo = g;
             if (s === STATUS_VALID && a > 0) {
               vC++; sM += m; sA += a;
             } else {
@@ -892,19 +893,19 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           }
         }
         if (!miss && !n) return;
-        const spG = n > 0 ? kth(n, xs, ys) : -Infinity;
-        if (xcS === 1) return [m0, a0, st0, Math.max(spG, isKnown(st0) ? m0 - a0 : -Infinity), miss];
-        if (st0 === STATUS_OUTSIDE) return [m0, a0, STATUS_OUTSIDE, spG, miss];
+        const spG = n > 0 ? kth(n, xs, ys) : -Infinity, low = n > 0 ? lo : NaN;
+        if (xcS === 1) return [m0, a0, st0, Math.max(spG, isKnown(st0) ? m0 - a0 : -Infinity), miss, low];
+        if (st0 === STATUS_OUTSIDE) return [m0, a0, STATUS_OUTSIDE, spG, miss, low];
         if (vC > 0 && atLeastQuarter(vC, vC + nlC)) {
           const msl = Math.round(sM / vC), agl = Math.max(1, Math.round(sA / vC));
-          return [msl, agl, STATUS_VALID, Math.max(spG, msl - agl), miss];
+          return [msl, agl, STATUS_VALID, Math.max(spG, msl - agl), miss, low];
         }
         if (nlC > 0) {
           const g = isKnown(st0) ? m0 - a0 : nlG;
           return g >= -LIFT_VALUE_OFFSET && g <= 0xffff - LIFT_VALUE_OFFSET
-            ? [g, 0, STATUS_NO_LIFT, Math.max(spG, g), miss] : [nlM, nlA, STATUS_NO_LIFT, Math.max(spG, nlG), miss];
+            ? [g, 0, STATUS_NO_LIFT, Math.max(spG, g), miss, low] : [nlM, nlA, STATUS_NO_LIFT, Math.max(spG, nlG), miss, low];
         }
-        return [m0, a0, st0, spG, miss];
+        return [m0, a0, st0, spG, miss, low];
       };
       const wind = (_cell: number, mode: number, nx: number, ny: number): Wind => {
         if (!wLay || !wLvl || !wChunks) return [0, 0, STATUS_UNAVAILABLE];

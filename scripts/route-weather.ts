@@ -11,9 +11,10 @@ import { pruneIndexedCopies } from '../apps/batch/src/indexed-copy-retention.js'
 import { sha256 } from '../apps/batch/src/local-file.js';
 import type { ObjectStorage } from '../apps/batch/src/storage.js';
 
-export async function needsRouteWeather(store: ObjectStorage, model: string, buildId: string, signal?: AbortSignal): Promise<boolean> {
+/** An XC file written before `v4` keeps its `v3` copy, so the map and the finder follow one airspace rule (#1987). */
+export async function needsRouteWeather(store: ObjectStorage, model: string, buildId: string, hasXc: boolean, signal?: AbortSignal): Promise<boolean> {
   const head = await store.head(routeWeatherKey(routeWeatherPrefix(model, buildId)), signal);
-  if (!head) return true;
+  if (!head) return !(hasXc && await store.head(routeWeatherKey(routeWeatherPrefix(model, buildId, 'v3')), signal));
   if (!/^[a-f0-9]{64}$/.test(head.metadata?.sha256 ?? '')) throw new Error('Missing route weather index digest');
   return false;
 }
@@ -91,7 +92,7 @@ export async function pruneRouteWeather(
   store: ObjectStorage, before: StoredModelPointer, current: StoredModelPointer | null, buildId: string, signal?: AbortSignal
 ): Promise<number> {
   const indexFile = routeWeatherKey('').slice(1);
-  // Transitional v2 + v1 drain during route-weather/v3 rollout; remove legacy prefixes once v1/v2 empty (after 2027-01-06).
+  // Transitional v3 + v2 + v1 drain during the route-weather/v4 rollout; remove legacy prefixes once they empty (after 2027-01-08).
   let deleted = 0;
   for (const root of [routeWeatherPrefix(before.model, ''), ...legacyRouteWeatherPrefixes(before.model)]) {
     deleted += await pruneIndexedCopies(store, { root, indexFile, before, after: current, buildId, signal });

@@ -86,7 +86,7 @@ change one, follow [the cutover](extensions.md#change-an-on-disk-format-or-descr
 | [Launch file](operations.md#launch-file) | `launches/v1/{model}/{buildId}.bin` | `ALW1` |
 | [Launch history](operations.md#launch-file) | `history/v1/{model}/{buildId}.{bin,json.gz}` | `ALW1` and its manifest |
 | [XC file](operations.md#xc-file) | `xc/v1/{model}/{buildId}.bin` | `AXC1` |
-| [Inputs for suggested tasks](operations.md#xc-file) | `route-weather/v3/{model}/{buildId}/` | `route-weather/v3` |
+| [Inputs for suggested tasks](operations.md#xc-file) | `route-weather/v4/{model}/{buildId}/` | `route-weather/v4` |
 
 ### Historical archive format (`windy-av-archive`)
 

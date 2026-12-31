@@ -85,7 +85,8 @@ function writeHazards(view: DataView, cell: number, native: boolean, lcl: Footpr
 
 /**
  * Stage complete XC frames in forecast order. Every frame may start a route window, so terrain and the
- * selected wind, lift and scalar strides must agree. Undefined withdraws the entire copy on the first mismatch.
+ * selected wind, lift and scalar strides must agree. Undefined withdraws the entire copy on the first mismatch, and so
+ * does ground the `v4` cell can't hold: the XC file is still written.
  */
 export function captureRouteFrames(save: (index: number, bytes: Uint8Array | undefined, error?: unknown) => Promise<void>) {
   let supported = true, layout: string | undefined, template: Uint8Array | undefined;
@@ -112,13 +113,21 @@ export function captureRouteFrames(save: (index: number, bytes: Uint8Array | und
     template ??= routeTerrain(cellBytes, ground, crest, cell => readCode(terrain, cell % columns, Math.floor(cell / columns)));
     const bytes = template.slice(), output = new DataView(bytes.buffer);
     const scalars = ROUTE_FIELDS.map(layer => fields.get(layer)!);
+    let unsupported = false;
     return {
       write(cell: number, lift: Lift, nx: number, ny: number, c: number, r: number) {
+        if (unsupported) return;
         if (!interior) {
           for (let i = 0; i < scalars.length; i++) writeNativeScalar(output, cell, i, readCode(scalars[i]!, nx, ny));
         }
-        writeRouteCell(output, cell, lift, wind(cell, WIND_500M_AGL_MODE, nx, ny), wind(cell, WIND_LIFT_MODE, nx, ny),
-          cellBytes, !!interior && edge(c, r));
+        try {
+          writeRouteCell(output, cell, lift, wind(cell, WIND_500M_AGL_MODE, nx, ny), wind(cell, WIND_LIFT_MODE, nx, ny),
+            cellBytes, !!interior && edge(c, r));
+        } catch (err) {
+          if (!(err instanceof RangeError)) throw err;
+          unsupported = true;
+          supported = false;
+        }
       },
       pooled: interior && ((cell: number, lcl: FootprintSample, star: FootprintSample, gust: FootprintSample,
         thermal: FootprintSample, precip: FootprintSample, cape: FootprintSample, sample: (field: CaptureFieldLevel) => FootprintSample) => {
@@ -126,7 +135,7 @@ export function captureRouteFrames(save: (index: number, bytes: Uint8Array | und
         writeHazards(output, cell, true, lcl, star, gust);
         writeHazards(output, cell, false, lcl, sample(interior.get('star-rating')!), sample(interior.get('wind-gust-10m')!));
       }),
-      save: () => save(index, bytes)
+      save: () => save(index, unsupported ? undefined : bytes)
     };
   };
 }
