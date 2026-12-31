@@ -46,7 +46,8 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
   const later = (run: (route: RouteWiring) => void): Promise<void> => ready().then(route => { if (!ctx.aborted()) run(route); }, () => deps.hint('Couldn\'t load the route planner'));
   return {
     toggle: () => { void later(route => route.toggle()); },
-    fromPoint: at => { void later(route => route.fromPoint(at)); },
+    // Read at the press: the card closes next, which brings the route back.
+    fromPoint: at => { const adds = routeAside.peek(); void later(route => route.fromPoint(at, adds)); },
     escape: () => session?.escape() ?? false,
     key: event => session?.key(event) ?? false,
     encoded: () => session ? session.encoded() : pending?.encoded ?? null,

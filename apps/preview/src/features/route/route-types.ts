@@ -99,8 +99,8 @@ type At = { readonly lat: number; readonly lon: number; readonly name?: string; 
 export interface RouteWiring {
   /** Opens the planner (the saved route, or a default line), or closes it. */
   toggle(): void;
-  /** The point card's Route: starts a route at `at`, or appends `at` while planning. */
-  fromPoint(at: At): void;
+  /** The point card's Route: starts a route at `at`, or appends `at` to the one in sight. `adds`: to the open or set-aside route wherever it is. */
+  fromPoint(at: At, adds?: boolean): void;
   /** Escape: cancels a drag or stroke, then clears the selected turnpoint; false when neither applied. */
   escape(): boolean;
   /** The open planner's undo and delete keys (`RoutePlanner.key`); false while closed. */

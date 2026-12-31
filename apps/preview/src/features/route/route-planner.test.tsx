@@ -1,4 +1,6 @@
-import { routeAside } from '../../app/route-wiring';
+import { installExclusivePanels } from '../../app/exclusive-panels';
+import { signal } from '@preact/signals';
+import { createRouteWiring, routeAside } from '../../app/route-wiring';
 import { waitFor } from '~tests/wait-for.js';
 import { deferred } from '~tests/client-fetch';
 import { routeSampleValues, type ForecastRequestSpec, type RouteSampleValues } from '@av/client';
@@ -215,20 +217,6 @@ it('appends to a suspended in-view route on fromPoint instead of wiping it, and 
     undo().click();
     expect(session.encoded()).toBe(initial);
 
-    // While the card says Add, a route off the screen is added to, and the Route button brings it back.
-    session.suspend(false);
-    routeAside.value = true;
-    const far = { lat: 46, lon: 9 };
-    ctx.live.map!.getBounds = () => ({ contains: () => false }) as never;
-    session.fromPoint(far);
-    expect(session.encoded()).toBe(encodeRoute([a, b, far]));
-    await waitFor(() => expect(undo().disabled).toBe(false));
-    undo().click();
-    session.suspend(false);
-    session.toggle();
-    expect(session.encoded()).toBe(initial);
-    routeAside.value = false;
-
     // Closing via toggle uses replace (never pushes a closed entry).
     writeUrl.mockClear();
     session.toggle();
@@ -236,6 +224,42 @@ it('appends to a suspended in-view route on fromPoint instead of wiping it, and 
     expect(writeUrl).toHaveBeenCalledExactlyOnceWith('replace');
   } finally {
     session.restore(null, false);
+  }
+});
+
+it('adds a point to a route set aside off the screen, and brings that route back with the Route button', async () => {
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1; });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  const store = createPreviewStore(createStartup('', null, false).initial), map = mockMap(root);
+  const ctx = {
+    store, aborted: () => false, intent: () => store.view.intent.value,
+    build: () => null, selectedFrame: () => null, state: { routeRun: false },
+    services: { api: {}, windCache: {}, forecastScheduler: {} },
+    live: { map, channels: [] }
+  } as unknown as PreviewContext;
+  const route = createRouteWiring(ctx, { writeUrl: () => false }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), load: () => Promise.resolve({ createRouteSession })
+  } as unknown as Parameters<typeof createRouteWiring>[2]);
+  const point = signal({ open: false }), close = () => { point.value = { open: false }; }, stop = new AbortController();
+  installExclusivePanels({ view: { point } }, { close }, route, null, () => {}, stop.signal);
+  const a = { lat: 45, lon: 8 }, b = { lat: 45.5, lon: 8.5 }, far = { lat: 46, lon: 9 };
+  try {
+    await route.restore(encodeRoute([a, b]), false);
+    map.getBounds = () => ({ contains: () => false }) as never;
+    point.value = { open: true };
+    expect([route.encoded(), routeAside.value]).toEqual([null, true]);
+    route.toggle();
+    await waitFor(() => expect(route.encoded()).toBe(encodeRoute([a, b])));
+    expect(point.value.open).toBe(false);
+
+    // As the card's Add: the point closes at once, before the planner takes it.
+    point.value = { open: true };
+    route.fromPoint(far); close();
+    await waitFor(() => expect(route.encoded()).toBe(encodeRoute([a, b, far])));
+  } finally {
+    stop.abort();
+    void route.restore(null, false);
   }
 });
 

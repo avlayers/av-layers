@@ -39,6 +39,7 @@ function followRoute({ points, ...linked }: NonNullable<Linked['route']>): void 
   const isOwn = overGround === own.overGround && isNear(speed, own.speed) && !schedule;
   S.route = {
     ...S.route,
+    given: false,
     points,
     controlled: linked.controlled,
     includeControlled: undefined,

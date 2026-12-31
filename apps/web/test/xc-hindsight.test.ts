@@ -68,6 +68,10 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
       await go('open:elfer', 'route');
       expect([S.pane, S.route.points]).toEqual(['route', points]);
     }
+    await open('route', 'route-clear', 'open:elfer');
+    const elfer = S.site!.at;
+    await go('route');
+    expect(S.route.points).toEqual([elfer]);
     await open('close');
     Object.assign(S, { pane: 'launch', site: null, requested: { lat: 47.16, lon: 11.86 } });
     expect(document.querySelector('[data-act="offer"]')).toBeNull();

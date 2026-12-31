@@ -1183,13 +1183,13 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
         : shown && kept && readStored(ROUTE_CONTROLLED_KEY) === kept ? { routeControlled: true } : undefined;
       open(shown, { orDefault: true, push: true, briefing });
     },
-    fromPoint(at) {
+    fromPoint(at, adds = false) {
       const map = ctx.live.map;
       if (!map) return;
       const point = sitePoint(at);
-      if (planner && inView(map, planner.points())) { planner.add(point); return; }
-      // The card says Add while a route waits behind it, wherever that route is.
-      if (!planner && suspended && (routeAside.peek() || inView(map, suspended.points))) {
+      // The card said Add: the route takes the point wherever it is.
+      if (planner && (adds || inView(map, planner.points()))) { planner.add(point); return; }
+      if (!planner && suspended && (adds || inView(map, suspended.points))) {
         const draft = suspended;
         const restored = open(draft.points, { briefing: draft.briefing, edits: draft.edits, push: false });
         restored?.add(point);

@@ -2,16 +2,18 @@
 import type { ComponentChildren } from 'preact';
 import { valueOf } from '@av/feed';
 import { VERDICTS, type Pos, type Spot } from '@av/pilot';
-import { Icon, IconButton } from '@av/ui';
+import { Fab, Icon, IconButton } from '@av/ui';
 import { zonesOver } from '../core/airspace.ts';
 import { assessNow } from '../core/assessment.ts';
 import { goodHours } from '../core/bar.ts';
 import { launchBars } from '../core/bars.ts';
 import { canSaveAreas } from '../core/feed.ts';
-import { S } from '../core/state.ts';
+import { isLandscape, paneWidth } from '../core/size.ts';
+import { isIn3d, S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
+import { Tools } from '../map/starts.tsx';
 import { offerBelow } from '../map/tools.ts';
-import { startsOnMap } from '../map/starts.tsx';
+import { buttonRows } from '../parts/pane/index.ts';
 import { Head, judged } from '../parts/Head.tsx';
 import { isSaved } from '../places/known.ts';
 
@@ -29,15 +31,27 @@ export function SaveButton({ spot }: { readonly spot: Spot }) {
     />
   );
 }
-export const GlideButton = () => <IconButton act="glide" icon="slope" label="Glide" />;
-export const RouteButton = ({ wide }: { readonly wide?: boolean }) =>
-  wide && (offerBelow() || S.words || startsOnMap()) ? null : (
-    <IconButton act="route-from" icon="route" label="Route" />
-  );
-/** Gives the place to the pane below, for example as a turnpoint. */
-export function OfferButton() {
+export const RouteButton = () => <IconButton act="route-from" icon="route" label="Route" />;
+/** Rows of buttons that Glide and Route need on the map of a phone, with those that are always there. */
+const FROM_ROWS = 6;
+/** Whether they are on the map. Else they are in the head. */
+const startsOnMap = (): boolean => !isLandscape() && !isIn3d() && buttonRows() >= FROM_ROWS;
+/** What the open place is for: the start of a glide or a route, or a place in the one below it. */
+export function FromHere() {
+  if (!S.site || !startsOnMap()) return null;
   const offer = offerBelow();
-  return offer && <IconButton act="offer" icon={offer.icon} label={offer.label} word="Add" />;
+  return offer ? <Fab act="offer" icon="plus" label={offer.label} word="Add" from /> : <Tools />;
+}
+export function FromHead() {
+  if (startsOnMap()) return null;
+  const offer = offerBelow();
+  if (offer) return <IconButton act="offer" icon={offer.icon} label={offer.label} word="Add" />;
+  return (
+    <>
+      <IconButton act="glide" icon="slope" label="Glide" />
+      {(!S.words || paneWidth() >= 380) && <RouteButton />}
+    </>
+  );
 }
 export const ShareButton = () => <IconButton act="show:share" icon="share" label="Share" />;
 

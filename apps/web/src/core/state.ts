@@ -149,7 +149,7 @@ export interface RouteState {
   along: number | null;
   /** Drawing by hand is on. */
   drawing: boolean;
-  /** The start was a chosen place: while it is alone, the next tap on the map sets the goal. */
+  /** The route has only its start, which was chosen: the next tap on the map sets the goal. */
   given: boolean;
   /** The line or a turnpoint is being dragged. */
   isDragged: boolean;

@@ -18,7 +18,7 @@ import { NoPicture } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
 import { GOAL_HINT, TapHint } from '../parts/TapHint.tsx';
-import { hasSelection, inViewRoute, isStartGiven, xcSpot } from './commands.ts';
+import { hasSelection, inViewRoute, xcSpot } from './commands.ts';
 import { awaited, landsAt, metresNow, reliefOf, routeNow, verdictAlong, zonesOf } from './flight.ts';
 import { Legs } from './Legs.tsx';
 import './onmap.ts';
@@ -125,7 +125,7 @@ function NoLine() {
             <Sign icon="edit" name="Draw the line on the map" />
           ) : (
             <TapHint
-              {...(inView && (open !== 'xc' || isStartGiven())
+              {...(inView && (open !== 'xc' || S.route.given)
                 ? GOAL_HINT
                 : { icon: 'glide', name: 'Tap the map: start' })}
             />

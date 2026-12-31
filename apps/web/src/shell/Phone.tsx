@@ -3,10 +3,10 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Fab } from '@av/ui';
 import { feed } from '../core/feed.ts';
 import { inPane, paneWidth } from '../core/size.ts';
-import { openPlace, S } from '../core/state.ts';
+import { S } from '../core/state.ts';
 import { Key } from '../layers/Key.tsx';
 import { WindHeight } from '../layers/WindHeight.tsx';
-import { FromHere, Starts, startsOnMap } from '../map/starts.tsx';
+import { Starts } from '../map/starts.tsx';
 import { LayersButton, ReliefButton, ReliefTools, WayOut } from '../parts/doors.tsx';
 import { attachPane, buttonRows, hasLegend } from '../parts/pane/index.ts';
 import { paneView, type PaneView } from '../parts/panes.ts';
@@ -49,8 +49,7 @@ function Floats({ view }: { readonly view: View }) {
         {pane ? view?.Left && <view.Left /> : <Fab act="board" icon="list" label="Launches" word="Launches" />}
       </div>
       <div>
-        {!pane && <Starts />}
-        {pane && openPlace(S) && startsOnMap() && <FromHere />}
+        {pane ? view?.Right && <view.Right /> : <Starts />}
         {rows >= (pane ? ROWS.relief : ROWS.all) && (
           <>
             <ReliefTools />

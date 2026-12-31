@@ -7,6 +7,7 @@ import { frame, isPaneFull, listWidth } from '../../core/size.ts';
 import { S, type LaunchPage } from '../../core/state.ts';
 import { LaunchHead, RouteButton, SaveButton, ShareButton } from '../../launch/LaunchHead.tsx';
 import { Page } from '../../launch/pages.tsx';
+import { offerBelow } from '../../map/tools.ts';
 import { hourScale } from '../../paint/chart.ts';
 import { picture } from '../../paint/picture.ts';
 
@@ -23,7 +24,8 @@ const HIGH_PICTURE = 160;
 export const WideHead = ({ spot }: { readonly spot: Spot }) => (
   <LaunchHead spot={spot}>
     <SaveButton spot={spot} />
-    <RouteButton wide />
+    {/* the charts cover the button of the map */}
+    {isPaneFull() && !S.words && !offerBelow() && <RouteButton />}
     <ShareButton />
     {isPaneFull() ? (
       <IconButton act="whole" icon="shrink" label="Back to the map" word="Map" />

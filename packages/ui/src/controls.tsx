@@ -69,13 +69,7 @@ export function Fab({
   readonly children?: ComponentChildren;
 }) {
   return (
-    <button
-      class="fab"
-      data-act={act}
-      data-from={from && !on ? '' : undefined}
-      aria-label={spoken(word, label)}
-      aria-pressed={on}
-    >
+    <button class="fab" data-act={act} data-from={from || undefined} aria-label={spoken(word, label)} aria-pressed={on}>
       {children ?? <Icon id={icon!} />}
       <Word is={word} />
     </button>
