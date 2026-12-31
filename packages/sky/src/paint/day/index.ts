@@ -1,8 +1,6 @@
 /** The air of one day: hours to the right, height up. The same code draws the full screen, a card and one of several days. */
-import { cloudsOf, type Day } from '../../day/index.ts';
-import type { Place } from '../../hour.ts';
-import { between } from '../../math.ts';
-import type { Air } from '../../read/index.ts';
+import { cloudsOf, type Air, type Day, type Place } from '@av/air';
+import { between } from '@av/air/math';
 import { clipShape, group, rect } from '../../svg.ts';
 import { highCloud, sink, wave } from './aloft.ts';
 import { arrivals } from './arrivals.ts';

@@ -12,9 +12,9 @@ import {
   type Pos,
   type Settled
 } from '@av/pilot';
-import type { Hour } from '@av/sky';
-import { Cache } from '@av/sky/cache';
-import { minBy } from '@av/sky/math';
+import type { Hour } from '@av/air';
+import { Cache } from '@av/air/cache';
+import { minBy } from '@av/air/math';
 import { assessHour } from '../core/assessment.ts';
 import { fullHour } from '../core/clock.ts';
 import { chosen, dataVersion, feed } from '../core/feed.ts';

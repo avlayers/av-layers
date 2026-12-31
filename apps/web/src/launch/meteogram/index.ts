@@ -1,6 +1,6 @@
 /** The meteogram: the values that decide the verdict, and the air at launch, for each hour of the day. */
 import { checkOf, VERDICTS, type CheckId, type Spot } from '@av/pilot';
-import { f } from '@av/sky/math';
+import { f } from '@av/air/math';
 import { path } from '@av/sky/svg';
 import { assessDay } from '../../core/assessment.ts';
 import { format } from '../../core/format.ts';

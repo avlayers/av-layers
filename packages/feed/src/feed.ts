@@ -12,8 +12,8 @@ import {
 } from '@av/contracts/xc-polars';
 import type { UnflyableCause, UnflyableReason } from '@av/contracts/xc-route';
 import type { AirZone, AreaWind, Box, LatLon, Pos, Relief, Spot } from '@av/pilot';
-import type { Hour } from '@av/sky';
-import { DAY_MS } from '@av/sky/math';
+import type { Hour } from '@av/air';
+import { DAY_MS } from '@av/air/math';
 import type { Areas } from './areas.ts';
 import type { Clock } from './clock.ts';
 import type { Reading } from './reading.ts';

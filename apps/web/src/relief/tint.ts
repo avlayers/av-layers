@@ -3,7 +3,7 @@ import { valueOf } from '@av/feed';
 import type { Rect } from '@av/map';
 import type { Tint, World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 import { mapStyle } from '@av/tokens';
 import { S, shownLayer } from '../core/state.ts';
 import { createColours, type Drawn } from '../map/colours.ts';

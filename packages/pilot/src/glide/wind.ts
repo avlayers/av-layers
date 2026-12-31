@@ -1,6 +1,6 @@
 /** The wind over an area, for the search and the flight of a glide. */
-import { windAt, type WindColumn } from '@av/sky';
-import { perObject } from '@av/sky/cache';
+import { windAt, type WindColumn } from '@av/air';
+import { perObject } from '@av/air/cache';
 import type { Pos } from '../geo.ts';
 
 /** m/s to the east and to the north. */

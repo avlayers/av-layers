@@ -1,6 +1,6 @@
 /** Lines on the map: route limits and positions along a route. */
 import { lonNear } from '@av/contracts/longitude';
-import { minBy } from '@av/sky/math';
+import { minBy } from '@av/air/math';
 import { between, distance, lengthOf, nearestOn, WORLD, xNear, xy, type LatLon, type Pos } from './geo.ts';
 
 /** The greatest number of points and length of a link, the same as in v1. */

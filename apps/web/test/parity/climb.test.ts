@@ -1,6 +1,6 @@
 /** The climb rate at every height is the one of v1's windgram, for its recorded days. */
 import { expect, it } from 'vitest';
-import { climbAt } from '@av/sky';
+import { climbAt } from '@av/air';
 import { usable } from '../../../../packages/feed/src/live/air.ts';
 import { loadRealDay, REAL_DAYS } from '../../../../packages/windgram/src/fixtures/real.ts';
 import {

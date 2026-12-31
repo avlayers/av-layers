@@ -1,5 +1,5 @@
 /** The wind above the terrain through the week, by hour and height, km/h as [east, south]. */
-import { clamp, mix, towards } from '@av/sky/math';
+import { clamp, mix, towards } from '@av/air/math';
 
 export type Wind = readonly [east: number, south: number];
 type Pair = readonly [from: number, speed: number];

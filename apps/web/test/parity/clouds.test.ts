@@ -1,7 +1,7 @@
 /** The clouds have the base, the top and the cover of v1's windgram, on its recorded days. */
 import { expect, it } from 'vitest';
-import { read } from '@av/sky';
-import { EXAMPLES } from '../../../../packages/sky/test/skies.ts';
+import { read } from '@av/air';
+import { EXAMPLES } from '../../../../packages/air/test/skies.ts';
 import { loadRealDay, REAL_DAYS } from '../../../../packages/windgram/src/fixtures/real.ts';
 import { analyzeHourCloudLayers } from '../../../../packages/windgram/src/windgram-clouds.ts';
 import { hourSampling } from '../../../../packages/windgram/src/windgram-sampling.ts';

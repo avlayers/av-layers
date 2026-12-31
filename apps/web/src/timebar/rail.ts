@@ -1,6 +1,6 @@
 /** The scrolling row of days in the time bar, and the marker on it: dragged, scrolling on at an edge, or animated to the current time. */
 import { TAP_PX } from '@av/map';
-import { clamp, mix } from '@av/sky/math';
+import { clamp, mix } from '@av/air/math';
 import { durations } from '@av/tokens';
 import { markSvg } from '@av/ui';
 import { bestOf, type Bar, type Bars } from '../core/bar.ts';

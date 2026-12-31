@@ -1,6 +1,7 @@
 /** Wind on launch and above, and its change along a tow line. */
 import { checkOf, directionCheck, isWarning, quantity, type CheckId } from '@av/pilot';
-import { RULES, shapes, UNKNOWN } from '@av/sky';
+import { RULES, UNKNOWN } from '@av/air';
+import { shapes } from '@av/sky';
 import { rect } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
 import { limitsNow, verdictAtLaunch } from '../../core/limits.ts';

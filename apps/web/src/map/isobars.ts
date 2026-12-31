@@ -1,7 +1,7 @@
 /** Lines of the same pressure, with their numbers in a column. */
 import { valueOf } from '@av/feed';
 import { edges, trace, writeOn, type Room, type Stage } from '@av/map';
-import { minBy } from '@av/sky/math';
+import { minBy } from '@av/air/math';
 import type { MapStyle } from '@av/tokens';
 import { linesReading } from './fields.ts';
 

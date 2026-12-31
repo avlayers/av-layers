@@ -29,7 +29,7 @@ export default {
     // `demo.ts` and `@av/sample` are for tests, the demo and screenshots. The deployed app does not contain them.
     'apps/web': { paths: paths('../../'), entry: ['src/main.ts!', 'src/demo.ts', 'test/**/*.test.ts'], project: ['src/**/*.{ts,tsx}!', '!src/demo.ts!', 'test/**/*.ts'] },
     'packages/sample': { paths: paths('../../'), project: ['src/**/*.ts'] },
-    'packages/{feed,pilot,sky}': { paths: paths('../../'), project: ['src/**/*.ts!', 'test/**/*.ts'] },
+    'packages/{air,feed,pilot}': { paths: paths('../../'), project: ['src/**/*.ts!', 'test/**/*.ts'] },
     'packages/*': { paths: paths('../../'), project: ['src/**/*.{ts,tsx}!'] }
   },
   ...(production ? { ignoreWorkspaces: ['packages/sample'] } : {}),

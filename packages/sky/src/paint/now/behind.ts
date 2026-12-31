@@ -1,7 +1,6 @@
 /** Behind the hill: the sky, cirrus, wave, inversions, cumulus and the climbs below them. */
-import { clamp, f } from '../../math.ts';
-import type { ThermalCloud } from '../../read/model.ts';
-import { RULES as R } from '../../rules.ts';
+import { clamp, f } from '@av/air/math';
+import { RULES as R, type ThermalCloud } from '@av/air';
 import { cirrus, climbArrows, cloud, flat, inversion, lens, updraft, waves, type Pt } from '../../shapes/index.ts';
 import { circle, gradient, path, rect } from '../../svg.ts';
 import { freePlace, liftNumberAt, liftTop, windPlace } from './rooms.ts';

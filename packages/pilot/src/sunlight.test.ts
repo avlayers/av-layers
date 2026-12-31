@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { towards } from '@av/sky/math';
+import { towards } from '@av/air/math';
 import { grid } from '../test/grid.ts';
 import { sunlight } from './sunlight.ts';
 

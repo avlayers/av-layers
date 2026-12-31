@@ -1,5 +1,5 @@
 /** Smooth random fields that are the same in every run, for clouds, showers and small differences between places. */
-import { cellRandom, mix4, smoothstep } from '@av/sky/math';
+import { cellRandom, mix4, smoothstep } from '@av/air/math';
 
 const patch = (x: number, y: number, seed: number): number => {
   const i = Math.floor(x);

@@ -1,7 +1,7 @@
 /** The bars of the time bar: of the open launch, of the open pane, or of the launch that stands for the view. */
 import { LOADING, mapReading, ready, valueOf, type Choice, type Reading } from '@av/feed';
 import { isInBox, latLon, xNear, type LatLon, type Pos, type Spot } from '@av/pilot';
-import { minBy } from '@av/sky/math';
+import { minBy } from '@av/air/math';
 import { assessAt, assessDay, type Assessment } from './assessment.ts';
 import { barOf, hillsOf, NO_BAR, soonBars, type Bar, type Bars } from './bar.ts';
 import { hoursThere, msOf } from './clock.ts';

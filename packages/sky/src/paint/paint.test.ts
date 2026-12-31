@@ -1,9 +1,9 @@
+import { scales } from '@av/tokens';
 import { describe, expect, it } from 'vitest';
-import { airWith, EDGES, hill, hour as fairHour, levelsAt } from '../../test/make.ts';
-import { EXAMPLES } from '../../test/skies.ts';
-import type { Feature } from '../day/index.ts';
-import { airAt, paintColumn, paintDay, paintField, paintNow, paintWind, read, readDay, type Hour } from '../index.ts';
-import { RULES } from '../rules.ts';
+import { airWith, EDGES, hill, hour as fairHour, levelsAt } from '../../../air/test/make.ts';
+import { EXAMPLES } from '../../../air/test/skies.ts';
+import { airAt, read, readDay, RULES, type Feature, type Hour } from '@av/air';
+import { paintColumn, paintDay, paintField, paintNow, paintWind } from '../index.ts';
 import type { Frame } from './day/index.ts';
 import { paintLift } from './lift.ts';
 
@@ -370,4 +370,7 @@ describe('a day', () => {
     );
     sound(repeatedOnlySvg, 'repeated hour only');
   });
+});
+it('the first colour of lift starts where a glider climbs', () => {
+  expect(scales.climb.steps[0]).toBe(RULES.climbMin);
 });

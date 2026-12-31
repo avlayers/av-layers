@@ -2,10 +2,10 @@
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Hour } from '@av/sky';
+import type { Hour } from '@av/air';
 import { packHour, type Sky } from '../apps/web/src/guide/skies/packed.js';
-import { EDGES } from '../packages/sky/test/make.js';
-import { EXAMPLES } from '../packages/sky/test/skies.js';
+import { EDGES } from '../packages/air/test/make.js';
+import { EXAMPLES } from '../packages/air/test/skies.js';
 import { REAL_DAYS } from '../packages/windgram/src/fixtures/real.js';
 import { SCENARIOS } from '../packages/windgram/src/fixtures/scenarios.js';
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { groundCut } from './cut.ts';
-import type { Fit } from '@av/sky';
+import type { Fit } from '@av/air';
 import type { Spot } from './facts.ts';
 import { metresPerUnit, xy } from './geo.ts';
 import { along, footOf, gridRelief, range, slope, type Relief } from './relief.ts';

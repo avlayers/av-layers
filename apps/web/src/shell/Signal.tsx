@@ -1,7 +1,7 @@
 /** Status chip over the map: offline, saved data, failed requests, a substitute model, or an outdated run. */
 import { lackOf, valueOf, type Reading, type Run } from '@av/feed';
 import { REASONS } from '@av/pilot';
-import { HOUR_MS } from '@av/sky/math';
+import { HOUR_MS } from '@av/air/math';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Loading } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';

@@ -3,11 +3,10 @@
  * `av`: the same as in v1 (packages/windgram, packages/soaring). `new`: chosen here, not yet checked against flights.
  */
 import { SINK_RATE_MPS } from '@av/soaring/velocity';
-import { scales } from '@av/tokens';
 
 export const RULES = {
-  /** Least net climb rate in which a glider climbs, m/s: the first colour. (av: without the sink rate) */
-  climbMin: scales.climb.steps[0]!,
+  /** Least net climb rate in which a glider climbs, m/s. The first colour of lift in @av/tokens is the same. (av: without the sink rate) */
+  climbMin: 0.35,
   /** Sink rate of a glider, which the climb rate of the forecast already leaves out, m/s. (av) */
   sink: SINK_RATE_MPS,
   /** Least increase in temperature of an inversion, and the increase that is drawn with the greatest strength, °C. (av: any increase; values are new) */

@@ -3,8 +3,8 @@
  * it, so farther out the colours of a layer are as on its scale. Lines join places of the same height.
  */
 import type { GlideMap, Units } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
-import { clamp, FOOT } from '@av/sky/math';
+import { Cache } from '@av/air/cache';
+import { clamp, FOOT } from '@av/air/math';
 import { drawn, rgb, scales, stepOf, type Scale } from '@av/tokens';
 import { S } from '../../core/state.ts';
 import { lineAt, longLines, shapeOf, valueAt, type Piece, type Shape } from './shape.ts';

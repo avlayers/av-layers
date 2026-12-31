@@ -1,7 +1,8 @@
 /** The numbers in the picture of an hour as sentences, for a long press. */
 import { pointName, quantity, type Spot } from '@av/pilot';
-import { isLight, RULES, sideOf, type PartName } from '@av/sky';
-import { minBy } from '@av/sky/math';
+import { isLight, RULES, sideOf } from '@av/air';
+import type { PartName } from '@av/sky';
+import { minBy } from '@av/air/math';
 import { assess } from '../core/assessment.ts';
 import { format, heightText } from '../core/format.ts';
 

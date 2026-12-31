@@ -9,6 +9,7 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@av/air": "workspace:*",
     "@av/client": "workspace:*",
     "@av/feed": "workspace:*",
     "@av/map": "workspace:*",
@@ -24,6 +25,7 @@
   },
   "devDependencies": {
     "@av/sample": "workspace:*",
+    "@av/soaring": "workspace:*",
     "@preact/preset-vite": "2.10.6",
     "preact-render-to-string": "6.8.3",
     "terser": "5.51.3",

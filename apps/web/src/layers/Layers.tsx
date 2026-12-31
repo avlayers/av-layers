@@ -1,6 +1,6 @@
 /** The layer picker: one coloured layer, any number of overlays, and the map style. */
 import { blank, worstLack, type MapItem, type Reading } from '@av/feed';
-import { mix } from '@av/sky/math';
+import { mix } from '@av/air/math';
 import { land, type LandName } from '@av/tokens';
 import { Icon, Segments, Slider, spoken, Svg, Toggle } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';

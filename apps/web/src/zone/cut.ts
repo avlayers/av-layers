@@ -1,8 +1,8 @@
 /** A cut through the airspace over a place: the ground along a line, and the parts of the line in each zone. */
 import { LOADING, ready, whole, type Airspace, type Reading } from '@av/feed';
 import { boxAround, isUnder, limitsOver, step, type Box, type Pos, type Relief } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
-import { by } from '@av/sky/math';
+import { Cache } from '@av/air/cache';
+import { by } from '@av/air/math';
 import { dataVersion, feed } from '../core/feed.ts';
 import { S } from '../core/state.ts';
 import { middleOf, piecesIn, type Along, type Piece } from '../paint/zones.ts';

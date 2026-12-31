@@ -1,7 +1,7 @@
 /** The airspace at the wing, or the nearest one above or below it, and the height to its limit. */
 import type { Airspace } from '@av/feed';
 import { isRestrictive, isUnder, limitsOver, type Pos } from '@av/pilot';
-import { minBy } from '@av/sky/math';
+import { minBy } from '@av/air/math';
 import { format } from '../core/format.ts';
 import { zoneWords } from '../paint/zones.ts';
 

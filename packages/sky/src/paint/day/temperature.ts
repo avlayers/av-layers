@@ -1,9 +1,8 @@
 /** Temperature and humidity: lines of equal temperature, and humid air. */
-import { perObject } from '../../cache.ts';
+import { perObject } from '@av/air/cache';
+import { clamp, mix } from '@av/air/math';
+import { airAt, RULES } from '@av/air';
 import { area } from '../../contour.ts';
-import { clamp, mix } from '../../math.ts';
-import { airAt } from '../../read/index.ts';
-import { RULES } from '../../rules.ts';
 import { dots, path, words } from '../../svg.ts';
 import type { Paper } from './paper.ts';
 

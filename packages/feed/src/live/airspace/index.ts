@@ -1,7 +1,7 @@
 /** Airspace over a view, from the tiles of the site. */
 import { tileKey, TILE_ZOOM as ZOOM } from '@av/contracts/airspace';
 import { WORLD, type Box, type Pos } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 import type { Airspace } from '../../feed.ts';
 import { blank, joined, unserved, valueOf, type Reading } from '../../reading.ts';
 import { tilesUnder } from '../block.ts';

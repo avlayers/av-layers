@@ -1,8 +1,8 @@
 /** The hours of the launches in view, and of a list of places. */
 import { choiceKey, mapReading, type Choice, type Feed } from '@av/feed';
 import type { Box, LatLon } from '@av/pilot';
-import type { Hour } from '@av/sky';
-import { Cache } from '@av/sky/cache';
+import type { Hour } from '@av/air';
+import { Cache } from '@av/air/cache';
 import type { Maps } from './maps.ts';
 import { isInside, type Outside } from './outside.ts';
 import type { Places } from './places.ts';

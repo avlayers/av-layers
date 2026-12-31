@@ -1,6 +1,6 @@
 /** Pictures of the layers about lift. */
-import { rises } from '@av/sky';
-import { clamp, f, RAD } from '@av/sky/math';
+import { rises } from '@av/air';
+import { clamp, f, RAD } from '@av/air/math';
 import { path, placed } from '@av/sky/svg';
 import { liftArrows, liftStep } from '@av/tokens';
 import { wing } from '../../paint/wing.ts';

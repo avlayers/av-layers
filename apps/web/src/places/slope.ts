@@ -1,6 +1,6 @@
 /** The slope at a place as a launch, for a glide or a route that starts beside the listed ones. */
 import { latLon, spotOn, type Pos, type Relief, type Spot } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 
 const slopes = new Cache<string, Spot>(8);
 /** Null if its ground is not known. */

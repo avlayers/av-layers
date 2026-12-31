@@ -1,4 +1,4 @@
-import { DAY_MS, HOUR_MS, MINUTE_MS } from '@av/sky/math';
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '@av/air/math';
 import type { Reading } from './reading.ts';
 import { aheadOf } from './zone.ts';
 

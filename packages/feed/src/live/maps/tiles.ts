@@ -10,7 +10,7 @@ import {
   type SamplePlan
 } from '@av/contracts/sample-reduction';
 import { decodeLift } from '@av/contracts/wind-data';
-import { perObject } from '@av/sky/cache';
+import { perObject } from '@av/air/cache';
 import { geometryOf } from '../cells.ts';
 
 export { fieldValue };

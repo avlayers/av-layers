@@ -1,8 +1,9 @@
 /** The sky of a launch: an hour, the day by height, or three days. It zooms with the height of the pane. */
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { Spot } from '@av/pilot';
-import { NO_DATA, nowGeo, type Air } from '@av/sky';
-import { clamp, mix } from '@av/sky/math';
+import { NO_DATA, type Air } from '@av/air';
+import { nowGeo } from '@av/sky';
+import { clamp, mix } from '@av/air/math';
 import { durations } from '@av/tokens';
 import { IconButton, Svg, Toggle } from '@av/ui';
 import { assess } from '../core/assessment.ts';

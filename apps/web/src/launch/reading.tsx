@@ -1,8 +1,9 @@
 /** The values at a position of the sky: height, wind, temperature, dew point, and what is there. */
 import type { ComponentChildren, RefObject } from 'preact';
 import type { Facts, Spot } from '@av/pilot';
-import { probe, WORDS, type Day, type Topic, type Wind } from '@av/sky';
-import { minBy } from '@av/sky/math';
+import { probe, type Day, type Wind } from '@av/air';
+import { WORDS, type Topic } from '@av/sky';
+import { minBy } from '@av/air/math';
 import { Icon } from '@av/ui';
 import { assess } from '../core/assessment.ts';
 import { cursorOver } from '../core/cursor.ts';

@@ -1,7 +1,7 @@
 /** Airspace cross-section: the ground, the lift of the hour, every zone at its real heights, and a compass that turns the cut. */
 import { limitsOver, pointName, type Bound } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { f, minBy, towards } from '@av/sky/math';
+import { f, minBy, towards } from '@av/air/math';
 import { circle, control, drawing, path, placed, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { format } from '../core/format.ts';

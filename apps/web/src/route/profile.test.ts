@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { flyRoute, step, xy, type Pos } from '@av/pilot';
-import type { Hour } from '@av/sky';
+import type { Hour } from '@av/air';
 import { noon } from '../../../../packages/pilot/test/noon.ts';
 import { country, GROUND, options, over } from '../../../../packages/pilot/test/routes.ts';
 import { metresUnder, routeProfile, routeWing } from './profile.ts';

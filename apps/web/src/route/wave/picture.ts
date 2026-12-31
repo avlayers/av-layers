@@ -2,7 +2,7 @@
 import type { AirColumn } from '@av/feed';
 import { pointName } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { clamp, f, minBy, mix } from '@av/sky/math';
+import { clamp, f, minBy, mix } from '@av/air/math';
 import { blur, circle, drawing, group, path, placed, rect, words } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
 import { verdictAloft } from '../../core/limits.ts';

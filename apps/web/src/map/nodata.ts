@@ -12,7 +12,7 @@ import {
   type Stage,
   type ValueGrid
 } from '@av/map';
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 import { drawn } from '@av/tokens';
 import { S, shownLayer } from '../core/state.ts';
 import { viewArea, type Area } from '../core/view.ts';

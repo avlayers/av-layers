@@ -5,8 +5,8 @@
 import type { LayerId } from '@av/contracts/layers';
 import { PRECIP_STORM_MASK, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
 import type { Box } from '@av/pilot';
-import { RULES, type Hour, type Level, type Storm } from '@av/sky';
-import { Cache } from '@av/sky/cache';
+import { RULES, type Hour, type Level, type Storm } from '@av/air';
+import { Cache } from '@av/air/cache';
 import type { Standing } from '../../feed.ts';
 import { blank, lackOf, ready, worstLack, type Blank, type Reading } from '../../reading.ts';
 import { fromRun } from '../../standin.ts';

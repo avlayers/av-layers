@@ -3,7 +3,7 @@ import { valueOf, whole } from '@av/feed';
 import { landPicture, sampleGrid } from '@av/map';
 import { boxOf, metresPerUnit, type Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 import { circle, path, placed, rect } from '@av/sky/svg';
 import { land as lands, plainLand } from '@av/tokens';
 import { feed } from '../core/feed.ts';
