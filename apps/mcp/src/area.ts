@@ -1,7 +1,7 @@
 import { HOUR_MS as HOUR } from '@av/contracts/time';
 import { OCTANT_DEG, OCTANTS, WEATHER_DISPLAY } from '@av/contracts/weather';
-import { localMs, mosaicTexelAt, nextDay, siteDay, type PinnedBuild } from '@av/client';
-import { convergenceLines, extentM, LINE_MIN_CELLS, LINE_MIN_EXTENT_M } from '@av/client/convergence-lines';
+import { localMs, mosaicTexelAt, nextDay, siteDay, type FieldMosaic, type PinnedBuild } from '@av/client';
+import { convergenceLines, extentM, LINE_MIN_CELLS, LINE_MIN_EXTENT_M, lineValue } from '@av/client/convergence-lines';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { bearingDeg, destinationPoint, distanceM, gridSpacingM, lonNear, METRES_PER_DEGREE, normalizeLon, prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_LEVELS, CONVERGENCE_LINE_MAX_SPACING_M, convergenceScale, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
@@ -456,7 +456,71 @@ function rainPart(read: FieldRead | null, field: Missing, circle: Lattice | null
   };
 }
 
-interface Line { bold: boolean; extent_km: number; axis: string; nearest_km: number; direction_from_place: string; ends?: number[][]; centre?: number[]; cut_at_edge?: true; bold_core_km?: number; near: number; box: [number, number, number, number] }
+interface Line { bold: boolean; extent_km: number; axis: string; nearest_km: number; direction_from_place: string; ends?: number[][]; centre?: number[]; cut_at_edge?: true; bold_core_km?: number; near: number; region: number; host: number }
+/**
+ * Joins the valid texels of `mosaic` at or above `at` into regions, across a diagonal only where the tracer's saddle rule joins it.
+ * Returns the region of the nearest such corner of the cell holding a point, or -1.
+ */
+function regions(mosaic: FieldMosaic, geometry: GridGeometry, at: number) {
+  const { width: w, height: h, values, flags, stride, originX, originY } = mosaic, root = new Int32Array(w * h).fill(-1);
+  const valid = (i: number) => (flags[i]! & STATUS_MASK) === STATUS_VALID;
+  const find = (i: number) => { while (root[i] !== i) i = root[i] = root[root[i]!]!; return i; };
+  const join = (a: number, b: number) => { root[find(a)] = find(b); };
+  for (let i = 0; i < w * h; i++) if (valid(i) && values[i]! >= at) root[i] = i;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (root[i]! < 0) continue;
+    if (x + 1 < w && root[i + 1]! >= 0) join(i, i + 1);
+    if (y + 1 < h && root[i + w]! >= 0) join(i, i + w);
+  }
+  // Diagonal corners alone at or above the level join where the cell's mean is too, as the tracer's saddle rule (`SADDLES` in client-contours.ts) keeps them.
+  const high = (i00: number, i10: number, i01: number, i11: number) => valid(i00) && valid(i10) && valid(i01) && valid(i11) && 0.25 * (values[i00]! + values[i10]! + values[i11]! + values[i01]!) >= at;
+  for (let y = 0; y + 1 < h; y++) for (let x = 0; x + 1 < w; x++) {
+    const i00 = y * w + x, i10 = i00 + 1, i01 = i00 + w, i11 = i01 + 1, a = root[i00]! >= 0, b = root[i10]! >= 0, c = root[i01]! >= 0, d = root[i11]! >= 0;
+    if (a === d && b === c && a !== b && high(i00, i10, i01, i11)) join(a ? i00 : i10, a ? i11 : i01);
+  }
+  return (lat: number, lon: number): number => {
+    const point = geometry.geographicToGrid(lat, normalizeLon(lon));
+    if (!point) return -1;
+    const tx = (point.x - (stride - 1) / 2) / stride - originX, ty = (point.y - (stride - 1) / 2) / stride - originY;
+    let best = -1, bestD = Infinity;
+    for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+      const x = Math.floor(tx) + dx, y = Math.floor(ty) + dy, d = Math.hypot(x - tx, y - ty);
+      if (x >= 0 && y >= 0 && x < w && y < h && root[y * w + x]! >= 0 && d < bestD) { best = find(y * w + x); bestD = d; }
+    }
+    return best;
+  };
+}
+
+/**
+ * The tracer's lines on `mosaic`, one per ridge: a line per region of valid texels at or above its level, so both sides of a ridge
+ * the box cuts, and a hole's ring inside it, are one. `host` is the thin region holding a bold ridge.
+ */
+function ridges(mosaic: FieldMosaic, grid: Grid, geometry: GridGeometry, spacingM: number, nearLon: number) {
+  // Each level is labelled on its first lookup: an hour with no lines labels nothing.
+  const [thin, bold] = CONVERGENCE_LINE_LEVELS.map(level => {
+    let lookup: ReturnType<typeof regions> | undefined;
+    return (lat: number, lon: number) => (lookup ??= regions(mosaic, geometry, lineValue(mosaic, spacingM, level)))(lat, lon);
+  });
+  const found = new Map<string, { bold: boolean; members: [number, number][][]; region: number; host: number }>();
+  convergenceLines(mosaic, 'bl-convergence', grid, geometry).features.forEach((feature, index) => {
+    const strong = feature.properties.strong, points = feature.geometry.coordinates.map(([lon, lat]) => [lonNear(lon, nearLon), lat] as [number, number]);
+    const [lon, lat] = points[0]!, region = (strong ? bold : thin)!(lat, lon), key = region < 0 ? `-${index}` : `${strong}${region}`;
+    const ridge = found.get(key);
+    if (ridge) ridge.members.push(points); else found.set(key, { bold: strong, members: [points], region, host: strong ? thin!(lat, lon) : -1 });
+  });
+  return [...found.values()];
+}
+
+/** Whether `line` closes on itself: a patch, not a line with ends. */
+const isRing = (line: [number, number][]) => distanceM({ lat: line[0]![1], lon: line[0]![0] }, { lat: line.at(-1)![1], lon: line.at(-1)![0] }) < LINE_CLOSURE_M;
+
+/** The member that names a ridge's axis and ends: its longest open one, or its longest ring when all are rings. */
+function longestOpen(members: [number, number][][]) {
+  const open = members.filter(line => !isRing(line));
+  return (open.length ? open : members).reduce((a, b) => extentM(b) > extentM(a) ? b : a);
+}
+
 /** Lines an hour lists, nearest first: it bounds the answer; `longest_bold` covers them all. */
 export const LINES_PER_HOUR = 3;
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -483,28 +547,28 @@ function convergencePart(read: FieldRead | null, field: Missing, circle: Lattice
       if (status === STATUS_VALID) valid++; else if (status === STATUS_NO_LIFT) noLift++;
     }
     const evaluated = share(valid, circle.count);
-    const traced = frame ? convergenceLines(frame.mosaic, 'bl-convergence', grid, geometry).features.map((feature): Line => {
-      const points = feature.geometry.coordinates.map(([lon, lat]) => [lonNear(lon, place.lon), lat] as [number, number]), distances = points.map(([lon, lat]) => distanceM(place, { lat, lon }) / 1000);
-      const near = Math.min(...distances), at = points[distances.indexOf(near)]!, start = points[0]!, end = points.at(-1)!;
-      const closed = distanceM({ lat: start[1], lon: start[0] }, { lat: end[1], lon: end[0] }) < LINE_CLOSURE_M;
-      const lons = points.map(point => point[0]), lats = points.map(point => point[1]), box: Line['box'] = [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
+    const traced = frame ? ridges(frame.mosaic, grid, geometry, spacingM, place.lon).map(({ bold, members, region, host }): Line => {
+      const main = longestOpen(members), points = members.flat();
+      const distances = points.map(([lon, lat]) => distanceM(place, { lat, lon }) / 1000);
+      const near = Math.min(...distances), at = points[distances.indexOf(near)]!, start = main[0]!, end = main.at(-1)!;
+      const closed = isRing(main);
+      const lons = main.map(point => point[0]), lats = main.map(point => point[1]);
       const edge = points.some(([lon, lat]) => {
         const point = geometry.geographicToGrid(lat, normalizeLon(lon)), { mosaic } = frame;
         return !point || point.x - mosaic.originX < LINE_EDGE_CELLS || point.y - mosaic.originY < LINE_EDGE_CELLS || mosaic.originX + mosaic.width - 1 - point.x < LINE_EDGE_CELLS || mosaic.originY + mosaic.height - 1 - point.y < LINE_EDGE_CELLS;
       });
       return {
-        bold: feature.properties.strong, extent_km: Math.round(extentM(points) / 1000),
+        bold, extent_km: Math.round(extentM(points) / 1000),
         axis: closed ? 'patch' : AXES[Math.floor((bearingDeg({ lat: start[1], lon: start[0] }, { lat: end[1], lon: end[0] }) + OCTANT_DEG / 2) / OCTANT_DEG) % AXES.length]!,
         nearest_km: floorTo(near, 2), direction_from_place: near < 1 ? 'here' : COMPASS[sector(bearingDeg(place, { lat: at[1], lon: at[0] }))]!,
-        ...closed ? { centre: [round2((box[1] + box[3]) / 2), round2(normalizeLon((box[0] + box[2]) / 2))] } : { ends: [[round2(start[1]), round2(normalizeLon(start[0]))], [round2(end[1]), round2(normalizeLon(end[0]))]] },
-        ...edge ? { cut_at_edge: true as const } : {}, near, box
+        ...closed ? { centre: [round2((Math.min(...lats) + Math.max(...lats)) / 2), round2(normalizeLon((Math.min(...lons) + Math.max(...lons)) / 2))] } : { ends: [[round2(start[1]), round2(normalizeLon(start[0]))], [round2(end[1]), round2(normalizeLon(end[0]))]] },
+        ...edge ? { cut_at_edge: true as const } : {}, near, region, host
       };
     }).filter(line => line.near <= radiusKm) : [];
-    // A bold line inside a thin one is that line's core: report it on the thin line.
-    const within = (inner: Line['box'], outer: Line['box']) => inner[0] >= outer[0] && inner[1] >= outer[1] && inner[2] <= outer[2] && inner[3] <= outer[3];
+    // A bold ridge inside a thin one is that ridge's core: report it on the thin line.
     const thin = traced.filter(line => !line.bold), shown: Line[] = [...thin];
     for (const line of traced.filter(item => item.bold)) {
-      const host = thin.filter(item => within(line.box, item.box)).sort((a, b) => a.extent_km - b.extent_km)[0];
+      const host = line.host < 0 ? undefined : thin.find(item => item.region === line.host);
       if (host) host.bold_core_km = Math.max(host.bold_core_km ?? 0, line.extent_km); else shown.push(line);
     }
     for (const line of traced) if (line.bold && (!longest || line.extent_km > longest.extent_km)) {
@@ -515,7 +579,7 @@ function convergencePart(read: FieldRead | null, field: Missing, circle: Lattice
     if (verdict === 'none') checkedClear = true;
     if ((verdict === 'lines' || verdict === 'none') && evaluated < LINE_COVERAGE.partialBelow) partly.push(hour);
     if (verdict === 'lines') found.push(hour); else if (verdict === 'not_evaluated') unevaluated.push(hour); else if (verdict === 'not_known') unknown.push(hour);
-    rows.push({ local_time: hour.label, evaluated_share: evaluated, lines: verdict === 'lines' ? shown.slice(0, LINES_PER_HOUR).map(({ near: _, box: __, ...line }) => line) : verdict,
+    rows.push({ local_time: hour.label, evaluated_share: evaluated, lines: verdict === 'lines' ? shown.slice(0, LINES_PER_HOUR).map(({ near: _, region: __, host: ___, ...line }) => line) : verdict,
       ...shown.length > LINES_PER_HOUR ? { more_lines: shown.length - LINES_PER_HOUR } : {} });
   }
   return {

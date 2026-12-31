@@ -77,6 +77,9 @@ export function extentM(line: [number, number][]): number {
  */
 const BORDERLINE_CELLS = 2, BORDERLINE_MAX = 64, WINDOW_PAD = 3;
 
+/** The stored value of `mosaic` that draws the line at `level`, in swatch units (`CONVERGENCE_LINE_LEVELS`), on a grid of `spacingM`. */
+export const lineValue = (mosaic: Pick<FieldMosaic, 'scale' | 'offset'>, spacingM: number, level: number): number => level * (mosaic.scale * convergenceScale(spacingM)) + mosaic.offset;
+
 /** Whether lines can be traced on `grid`: grids coarser than `CONVERGENCE_LINE_MAX_SPACING_M` smear them out. */
 export const linesTraceable = (grid: Grid): boolean => gridSpacingM(grid) <= CONVERGENCE_LINE_MAX_SPACING_M;
 
@@ -89,7 +92,7 @@ export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid
   if (!levels.length || !linesTraceable(grid)) return EMPTY;
   const full = { values: mosaic.values, valid: mosaic.flags.map(flags => (flags & STATUS_MASK) === STATUS_VALID ? 1 : 0), width: mosaic.width, height: mosaic.height };
   const coarse = full.width * full.height > TRACE_TEXELS, field = coarse ? halve(full.values, full.valid, full.width, full.height) : full;
-  const units = mosaic.scale * convergenceScale(gridSpacingM(grid)), step = coarse ? 2 : 1, shift = coarse ? 0.5 : 0;
+  const step = coarse ? 2 : 1, shift = coarse ? 0.5 : 0;
   const cellM = gridSpacingM(grid) * stride, minExtentM = Math.max(LINE_MIN_EXTENT_M, LINE_MIN_CELLS * cellM);
   // Texel nodes sit at the centres of their stride blocks; a halved node at the centre of its 2×2 texels.
   const toGeo = (tx: number, ty: number): [number, number] => {
@@ -114,7 +117,7 @@ export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid
   let borderline = 0;
   // The strong level is traced first, so the re-traces go to the bold lines; the features keep level order.
   return { type: 'FeatureCollection', features: [...levels].reverse().map((level, fromStrong) => {
-    const at = level * units + mosaic.offset;
+    const at = lineValue(mosaic, gridSpacingM(grid), level);
     return contourLines(field.values, field.width, field.height, at, (x, y) => [x, y], { valid: field.valid })
       .flatMap(contour => unwrap(contour.map(([x, y]) => toGeo(x * step + shift, y * step + shift))).filter(line => {
         const extent = extentM(line);
