@@ -1228,6 +1228,19 @@ describe('@av/xc space-time solver & task optimizer', () => {
       expect(seen).toEqual(new Set(['fai', 'flat', 'oar', 'open', 'danger', 'clear', 'wind', 'calm']));
     });
 
+    it('repeats no step past the last daylight frame of the launch', () => {
+      const lattice = makeSyntheticLattice({ lat0: -45, lon0: 148, frameCount: 7, windU: -3 });
+      // The launch is dark an hour before the west of its leg.
+      for (let i = 5 * 1024; i < lattice.daylight.length; i++) if (i >= 6 * 1024 || i % 32 > 13) lattice.daylight[i] = 0;
+      const vertices = ([[-45, 148], [-45.02, 147.5]] as const).map(([lat, lon]) => ({ ...locateLatticePoint(lattice, lat, lon), tp: { lat, lon, groundM: 600 }, clipped: false, distM: 0, azDeg: 0, score: 0 }));
+      const fly = (edgeIn: (t0: number) => number) => createChainEvaluator(
+        { ...lattice, airspace: { maxAltitudeM: () => Infinity, traceLeg: () => ({ maxAltitudeM: () => Infinity, touchesDanger: () => false, edgeIn }) } },
+        XC_POLAR_PRESETS['pg-sport'], { vertices, ...linkVertices(vertices, 'open') }, vertices[0]!.cell, null, [0, 1, 2, 3, 4]
+      ).evalChain([0, 1], 3, 'open', 29_067); // a step begins within 1 ms of the last frame
+      expect(fly(t0 => t0)).not.toBeNull();
+      expect(fly(() => Infinity)).toEqual(fly(t0 => t0));
+    });
+
     describe('a leg through one odd-shaped no-go zone', () => {
       const tiles = decoded([{ ...ctr, k: 'nogo' }]), tile = [...tiles.values()][0]!;
       /** Limits over ten steps of a leg between two points of the tile. */

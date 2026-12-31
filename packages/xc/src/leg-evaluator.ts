@@ -107,7 +107,7 @@ export function prepareLaunch(
   originAir: ReturnType<typeof resolveOriginAir>
 ) {
   const { columns, rows, frames, covered: cov, land, windOnlyHazard: wh, unavailable: unav, daylight: day, ceilingM: ceilM, climbMps: clM, windU: wU, windV: wV, airspace: air } = lattice;
-  const cells = columns * rows, F = frames.length, ms = Float64Array.from(frames, f => f.validMs);
+  const cells = columns * rows, F = frames.length, frameMs = Float64Array.from(frames, f => f.validMs);
   const { lGnd, airMax: oAir, reqAlt, flank, carveoutFlank, safeExitMask, effCrest: oCrest } = originAir;
   const lastDayF = daylightFrames.at(-1)!, lastDayMs = frames[lastDayF]!.validMs;
   // Read on every step of every leg. 1 stops only a launch or a landing, 2 everything.
@@ -127,15 +127,15 @@ export function prepareLaunch(
   };
 
   const spanSafe = (cell: number, t0Ms: number, t1Ms: number, isGoal = false, term = false, fLo = 0): boolean => {
-    while (fLo + 1 < F && ms[fLo + 1]! <= t0Ms + 1) fLo++;
+    while (fLo + 1 < F && frameMs[fLo + 1]! <= t0Ms + 1) fLo++;
     let fHi = fLo;
-    while (fHi + 1 < F && ms[fHi]! < t1Ms - 1) fHi++;
+    while (fHi + 1 < F && frameMs[fHi]! < t1Ms - 1) fHi++;
     for (let fi = fLo; fi <= fHi; fi++) {
       const fc = fi * cells + cell;
       if (blocked(fc, term)) return false;
       if (!day[fc]) {
         if (!(isGoal && fi === fHi && fi > fLo)) return false;
-        const prevMs = ms[fi - 1]!, sMs = Math.max(3_600_000, ms[fi]! - prevMs);
+        const prevMs = frameMs[fi - 1]!, sMs = Math.max(3_600_000, frameMs[fi]! - prevMs);
         if (t1Ms > prevMs + Math.min(2_400_000, Math.round(sMs * 0.42))) return false;
       }
     }
@@ -191,7 +191,7 @@ export function prepareLaunch(
     }
   }
   const maxGs = Math.max(effectiveXcAirspeedMps(polar, maxCl), polar.trimSpeedKmh / 3.6) + maxW + 0.05;
-  return { canClimbOut, maxGs, flank, carveoutFlank, safeExitMask, oCrest, ms, blocked, frameAtMs, spanSafe, climbOutFor, lastDayF, lastDayMs };
+  return { canClimbOut, maxGs, flank, carveoutFlank, safeExitMask, oCrest, frameMs, blocked, frameAtMs, spanSafe, climbOutFor, lastDayF, lastDayMs };
 }
 
 export function createChainEvaluator(
@@ -212,7 +212,7 @@ export function createChainEvaluator(
     const s1 = ax * by - ay * bx, s2 = bx * cy - by * cx, s3 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
     return s1 * s2 > 0 && s1 * s3 > 0;
   };
-  const { maxGs, flank, carveoutFlank, safeExitMask, oCrest, ms, blocked, frameAtMs, spanSafe, climbOutFor, lastDayF, lastDayMs } = launch ?? prepareLaunch(
+  const { maxGs, flank, carveoutFlank, safeExitMask, oCrest, frameMs, blocked, frameAtMs, spanSafe, climbOutFor, lastDayF, lastDayMs } = launch ?? prepareLaunch(
     lattice, polar, originCell, oTp, daylightFrames, resolveOriginAir(lattice, polar, originCell, oTp.lat, oTp.lon, originGroundM, vertices[0])
   );
   const rWh = new WeakMap<SuggestedXcRoute, number>(), rDn = new WeakMap<SuggestedXcRoute, number>();
@@ -244,8 +244,8 @@ export function createChainEvaluator(
     let tMs = depMs, altM = alt0, minClear = 32_000, clSum = 0, whDist = 0, dngM = 0, waterM = 0, aborted = false;
     let fLo = 0, fNear = frameAtMs(depMs), shelfGlide = false;
     const stepF = () => {
-      while (fLo + 1 < F && ms[fLo + 1]! <= tMs + 1) fLo++;
-      while (fNear + 1 < F && Math.abs(ms[fNear + 1]! - tMs) < Math.abs(ms[fNear]! - tMs)) fNear++;
+      while (fLo + 1 < F && frameMs[fLo + 1]! <= tMs + 1) fLo++;
+      while (fNear + 1 < F && Math.abs(frameMs[fNear + 1]! - tMs) < Math.abs(frameMs[fNear]! - tMs)) fNear++;
     };
     stepF();
     const dfx = wrapDx(vv.fx - vu.fx, C, wrap), dfy = vv.fy - vu.fy;
@@ -313,11 +313,11 @@ export function createChainEvaluator(
           const vEff = effectiveXcAirspeedMps(polar, cl), gs = courseGroundSpeedMps(vEff, wU[fc]!, wV[fc]!, ux, uy, minGs);
           if (gs <= 0) return stop();
           dtSec = ds / gs;
-          const darkSec = dark2 ? Math.max(0, (tMs + dtSec * 1000 - ms[fLo + 1]!) / 1000) : 0;
+          const darkSec = dark2 ? Math.max(0, (tMs + dtSec * 1000 - frameMs[fLo + 1]!) / 1000) : 0;
           if (darkSec > 0) altM -= trimSink * darkSec;
           else if (ceil > altM + 1) {
             let climbSec = Math.max(90 * (ds / spanM), (ds / Math.max(4, vEff)) * 1.6);
-            if (dark2) climbSec = Math.min(climbSec, Math.max(0, (ms[fLo + 1]! - (tMs + dtSec * 1000)) / 1000));
+            if (dark2) climbSec = Math.min(climbSec, Math.max(0, (frameMs[fLo + 1]! - (tMs + dtSec * 1000)) / 1000));
             const gain = Math.min(ceil - altM, cl * climbSec);
             if (gain > 0) { dtSec += gain / cl; altM += gain; }
           }
@@ -332,7 +332,7 @@ export function createChainEvaluator(
             if (gsT <= 0) return stop();
             const thermSec = dT / gsT;
             dtSec = dG / gsG + thermSec;
-            const darkSec = dark2 ? Math.min(thermSec, Math.max(0, (tMs + dtSec * 1000 - ms[fLo + 1]!) / 1000)) : 0;
+            const darkSec = dark2 ? Math.min(thermSec, Math.max(0, (tMs + dtSec * 1000 - frameMs[fLo + 1]!) / 1000)) : 0;
             altM = ceil - trimSink * darkSec;
             clSum += cl * dT * Math.max(0, 1 - darkSec / Math.max(1e-6, thermSec));
           }
@@ -352,10 +352,10 @@ export function createChainEvaluator(
         if (danger) dngM += ds;
         tMs = tNext; stepF();
 
-        // At the top of the lift a step changes nothing but the time. The next ones repeat it up to an edge of airspace, the next hour or the goal.
+        // At the top of the lift a step changes nothing but the time. The next ones repeat it up to an edge of airspace, the next hour, the end of the day or the goal.
         if (!canTherm || altM !== altPre || shelfGlide) continue;
         if (legAir && edge < t0) edge = legAir.edgeIn(t0, endM / distM);
-        const until = Math.min(lo + 1 < F ? ms[lo + 1]! - 1 : lastDayMs, near + 1 < F ? 0.5 * (ms[near]! + ms[near + 1]!) : Infinity);
+        const until = Math.min(lastDayMs, lo + 1 < F ? frameMs[lo + 1]! - 1 : Infinity, near + 1 < F ? 0.5 * (frameMs[near]! + frameMs[near + 1]!) : Infinity);
         for (; s + 1 < subN && tMs + dtSec * 1000 < until; s++) {
           const next = startM + ds * (s + 2);
           if (next / distM >= edge || (isGoal && distM - next <= 1)) break;

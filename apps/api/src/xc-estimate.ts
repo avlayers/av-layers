@@ -95,7 +95,7 @@ async function loadWindowAirspace(base: string, tilesInWindow: ReturnType<typeof
       if (!tile) {
         tile = decodeAirspaceMvtTile(await read(`${AIRSPACE_TILE_ZOOM}/${t.x}/${t.y}.pbf`, 512 * 1024, sig));
         let bytes = 128 + tile.polys.length * 320 + tile.offsets.byteLength + tile.indices.byteLength;
-        for (const poly of tile.polys) for (const ring of poly.rings) bytes += 256 + ring.pts.byteLength + ring.boxes.byteLength;
+        for (const poly of tile.polys) for (const ring of poly.rings) bytes += 168 + ring.pts.byteLength + (ring.boxes.length > 4 ? 200 + ring.boxes.byteLength : 0);
         airTileCache.set(key, tile, bytes, Date.now() + AIRSPACE_TTL_MS);
       }
       tiles.set(t.key, tile);

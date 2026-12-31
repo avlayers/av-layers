@@ -35,7 +35,7 @@ type BlockingAirspace =
 
 /** The airspace along one leg. `t0` and `t1` are shares of the leg, 0 to 1. */
 export interface LegAirspace {
-  /** Where a limit or a danger area first begins or ends in `t0..t1`, else `Infinity`. */
+  /** Where a limit, a danger area or a gliding sector first begins or ends in `t0..t1`, else `Infinity`. */
   edgeIn(t0: number, t1: number): number;
   maxAltitudeM(t0: number, t1: number, groundM: number): number;
   touchesDanger(t0: number, t1: number, groundM: number, altLoM: number, altHiM: number): boolean;
@@ -109,7 +109,10 @@ function malformed(): never { throw new Error('Invalid airspace tile'); }
 
 /** Values in `pts` that one box covers: 16 edges, each ending at a point of its own. */
 const BOX_PTS = 32;
+/** Shared by the rings too short to skip an edge of. The box of their polygon serves them. */
+const ANYWHERE = Int32Array.of(-(2 ** 31), -(2 ** 31), 2 ** 31 - 1, 2 ** 31 - 1);
 export function airspaceRing(pts: Int32Array): AirspaceRing {
+  if (pts.length <= BOX_PTS) return { pts, boxes: ANYWHERE };
   const n = pts.length, boxes = new Int32Array(Math.ceil(n / BOX_PTS) * 4);
   for (let i = 0, b = 0; i < n; b += 4) {
     const from = i ? i - 2 : n - 2, end = Math.min(n, i + BOX_PTS);

@@ -24,7 +24,7 @@ OpenAIP tiles encode five area kinds (`ctl`, `nogo`, `notice`, `radio`, `danger`
 - Clear corridors win over equal-distance `danger`-crossing corridors; sites surrounded by `danger` airspace still return suggestions carrying a visible `Danger` badge.
 - Straight legs cannot graze `nogo` corners between sample points. Default searches also enforce un-carved `ctl` corners.
 - `dangerAirspace` is strictly optional on the `/route-estimate` JSON schema for backwards-compatible wire rollout, and `AIRSPACE_RULE_VERSION` bumps to invalidate prior cached estimates.
-- Each leg is traced once per search, as far as any flight along it gets, against the existing 16×16 CSR spatial bins and the bounding boxes of polygons and their edges. Its sub-steps read the stretches found. At the top of the lift a sub-step repeats the last one until an edge of airspace, the next hour or the goal.
+- Each leg is traced once per search, as far as any flight along it gets, against the existing 16×16 CSR spatial bins and the bounding boxes of polygons and their edges. Its sub-steps read the stretches found. At the top of the lift a sub-step repeats the last one until an edge of airspace, the next hour, the end of the day or the goal.
 
 ## Revisit when
 
