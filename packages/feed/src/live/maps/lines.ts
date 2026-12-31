@@ -39,7 +39,7 @@ function pressureLines(maps: MapSource, mapView: MapView, repeat: () => unknown)
     ...REQUEST,
     ...mapView,
     what: 'pressure',
-    /* the isobar code loads with the layer, not the first forecast, alongside the field so that neither waits for the other */
+    /* the isobar code loads with the layer, not the first forecast; the field read starts alongside it, so it does not wait for the chunk */
     load: async (signal, hold) => {
       const metresPerPixel = metresAcross(mapView.view.box, PRESSURE_TEXELS);
       const coarse = { ...mapView, view: { ...mapView.view, metresPerPixel: () => metresPerPixel } };

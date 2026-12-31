@@ -41,7 +41,7 @@ const placesIn =
 async function pressures(
   maps: MapSource,
   mapView: MapView,
-  layer: LayerId,
+  pressure: LayerId,
   tiles: LayerTiles | null,
   signal: AbortSignal
 ): Promise<{ lattice: Lattice; at: (dot: Dot) => Pos }> {
@@ -65,10 +65,10 @@ async function pressures(
   const answer = await maps.api.samples(frame.run.build, {
     points,
     frames: [frame.moment.now.id],
-    layers: [layer],
+    layers: [pressure],
     signal
   });
-  const v = answer.points.map(({ sample: { frames } }) => (frames[0] ? valueIn(frames[0], layer) : null) ?? NaN);
+  const v = answer.points.map(({ sample: { frames } }) => (frames[0] ? valueIn(frames[0], pressure) : null) ?? NaN);
   return { lattice: { cols: POINTS, rows: POINTS, v }, at };
 }
 /** A curve from `b` to `c` with the slopes of its neighbours, limited to the range between the two. At the edge of the values it ends level. */
@@ -112,14 +112,14 @@ function isobars(lattice: Lattice, at: (dot: Dot) => Pos): Lines['lines'] {
   return lines;
 }
 
-/** Isobars over the view, from the pressure in `layer`: its field `tiles`, or `/samples` without them. */
+/** Isobars over the view, from the layer `pressure`: its field `tiles`, or `/samples` without them. */
 export async function isobarLines(
   maps: MapSource,
   mapView: MapView,
-  layer: LayerId,
+  pressure: LayerId,
   tiles: LayerTiles | null,
   signal: AbortSignal
 ): Promise<Lines> {
-  const { lattice, at } = await pressures(maps, mapView, layer, tiles, signal);
+  const { lattice, at } = await pressures(maps, mapView, pressure, tiles, signal);
   return { lines: isobars(lattice, at) };
 }
