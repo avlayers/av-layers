@@ -32,13 +32,15 @@ export async function fetchBuildBytes(
   priority: RequestPriority,
   callerSignal?: AbortSignal
 ): Promise<Uint8Array> {
-  const m = build.manifest, now = o.now ?? Date.now, started = now();
-  assertNotExpired(m.expiresAt, reqNow ?? started);
+  const m = build.manifest, now = o.now ?? Date.now;
+  assertNotExpired(m.expiresAt, reqNow ?? now());
   const url = `${o.baseUrl.replace(/\/+$/, '')}${runPath(m)}/${suffix}`;
   const deadline = new AbortController();
   const timeoutMs = o.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  // The timeout and the retry limit count from when the request is sent, after any wait in the scheduler's queue.
+  let timer: ReturnType<typeof setTimeout> | undefined, sentAt: number | undefined;
   const armDeadline = () => {
+    sentAt ??= now();
     clearTimeout(timer);
     timer = setTimeout(
       () => deadline.abort(new DOMException('The operation timed out.', 'TimeoutError')),
@@ -52,11 +54,18 @@ export async function fetchBuildBytes(
     if (kind === 'json') init.cache = 'no-store';
     let res: Response;
     const canRetry = o.retry !== false && !build.fromDevice && (globalThis as { navigator?: { onLine?: boolean } }).navigator?.onLine !== false;
-    const retry = (delay: number) => canRetry && !signal.aborted && (kind === 'raster' || now() - started + delay < ESTIMATE_DEADLINE_MS);
+    const retry = (delay: number) => canRetry && !signal.aborted && (kind === 'raster' || now() - (sentAt ?? now()) + delay < ESTIMATE_DEADLINE_MS);
     for (let i = 0; ; i++) {
-      armDeadline();
       try {
-        res = await (o.request ? o.request({ url, priority, kind, maxResponseBytes, init }).response : (o.fetchImpl ?? fetch)(url, init));
+        if (o.request) {
+          const handle = o.request({ url, priority, kind, maxResponseBytes, init, onStart: armDeadline });
+          // A transport that does not say when it starts counts as started.
+          if (handle.started === undefined) armDeadline();
+          res = await handle.response;
+        } else {
+          armDeadline();
+          res = await (o.fetchImpl ?? fetch)(url, init);
+        }
       } catch (e) {
         if (i || e instanceof ForecastCapacityError || isAbortError(e) || !retry(RETRY_BACKOFF_MS)) throw e;
         await waitForRetry(RETRY_BACKOFF_MS, signal);

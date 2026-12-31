@@ -852,7 +852,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     suggesting.value = true;
     mark('suggest');
     void xc.fetchRouteEstimate({ baseUrl: apiBaseUrl, request: host.request }, q.pinned, {
-      ...q.params, priority: explicit ? 'foreground' : 'background', signal: ctrl.signal
+      ...q.params, priority: 'foreground', signal: ctrl.signal
     }).then(result => {
       if (ctrl.signal.aborted) return;
       const reseeding = reseedOrigin.peek() !== null;
