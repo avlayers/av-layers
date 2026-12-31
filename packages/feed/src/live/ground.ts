@@ -136,8 +136,8 @@ export function createGround(
     }
     return blank('failed');
   };
-  /* returns the same relief for the same tiles, so results that depend on it stay valid */
-  const reliefs = new Cache<string, Relief>(8);
+  /* returns the same relief for the same tiles, so results that depend on it stay valid; more than the XC finder lists */
+  const reliefs = new Cache<string, Relief>(16);
   const reliefIn = (parts: readonly Part[], tiles: Tiles): Relief =>
     reliefs.of([tiles.zoom, tiles.left, tiles.top, tiles.wide].join(), () => reliefOf(parts, tiles), parts);
   /** Heights in a box, once all tiles are loaded or have failed. Failed ones are gaps. */

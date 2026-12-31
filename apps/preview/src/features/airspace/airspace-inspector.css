@@ -1,23 +1,21 @@
 @layer features {
   .airspace-inspector {
-    position: fixed; z-index: calc(var(--av-z-open) + 2); inset: 50% auto auto 50%; transform: translate(-50%, -50%);
-    width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow-y: auto;
+    position: fixed; z-index: calc(var(--av-z-open) + 2); top: 50%; left: 50%; translate: -50% -50%;
+    width: 560px; max-height: calc(100dvh - 32px);
     display: flex; flex-direction: column; gap: 6px; padding: 8px 10px;
-    border-radius: 14px; border: 1px solid var(--av-border); background: var(--av-surface); color: var(--av-text);
-    box-shadow: var(--av-shadow-card); font-variant-numeric: tabular-nums;
+    border-radius: 14px; background: var(--av-surface);
   }
   .as-row, .as-col { display: flex; gap: 6px; min-width: 0; align-items: center; }
-  .as-scale { margin: 0 0 0 auto; flex: none; white-space: nowrap; }
-  .as-svg { flex: 1; width: 100%; height: auto; background: var(--av-surface-subtle); }
+  .as-scale, .as-col, .as-ring { flex: none; }
+  .as-scale { margin: 0 0 0 auto; }
+  .as-scale, .airspace-snap { white-space: nowrap; }
+  .as-svg { flex: 1; width: 100%; background: var(--av-surface-subtle); }
   /* The height axis waits for the ground, which sets its floor. */
   .as-svg[data-loading] > :not(defs) { visibility: hidden; }
-  .airspace-shelf { cursor: pointer; }
-  .airspace-shelf[data-dim] { opacity: 0.22; }
-  .as-col { flex: none; flex-direction: column; width: 78px; }
-  .as-ring { flex: none; touch-action: none; cursor: grab; }
-  .airspace-compass-deg { font-size: 0.69rem; font-weight: 700; color: var(--av-text-muted); }
-  .as-snaps { flex-direction: column; }
-  .airspace-snap { white-space: nowrap; }
+  .as-col { width: 78px; }
+  .as-ring { touch-action: none; cursor: grab; }
+  .as-deg { font-size: 0.69rem; color: var(--av-text-muted); }
+  .as-col, .as-snaps { flex-direction: column; }
   /* Neighbours 6 px apart split the gap; outer edges keep their 44 px hit pad. */
   @media (min-width: 761px) {
     .airspace-snap:not(:first-child)::before { top: -3px; }
@@ -26,7 +24,7 @@
   @media (min-width: 761px) and (pointer: coarse) {
     .airspace-snap { min-height: calc(var(--av-hit) - 6px); }
   }
-  .airspace-strip { justify-content: space-between; text-align: center; overflow-wrap: anywhere; font-size: 0.8rem; border-top: 1px solid var(--av-border-subtle); }
+  .airspace-strip { text-align: center; overflow-wrap: anywhere; font-size: 0.8rem; border-top: 1px solid var(--av-border-subtle); }
   .airspace-strip button { width: var(--av-hit); height: var(--av-hit); font-size: 1.5rem; }
   .as-picker { position: relative; display: flex; flex: 1; align-items: center; justify-content: center; min-height: var(--av-hit); }
   .as-caution-icon { color: var(--swatch-bg); margin-right: 4px; vertical-align: -2px; }
@@ -36,11 +34,11 @@
     .airspace-inspector {
       inset: auto max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
       max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-      transform: none; width: auto;
+      translate: none; width: auto;
     }
     .as-stage { flex-direction: column; }
     .as-svg { flex: none; }
-    .as-col { width: auto; flex-direction: row; flex-wrap: wrap; justify-content: center; row-gap: 14px; }
+    .as-col { width: auto; flex-flow: row wrap; justify-content: center; row-gap: 14px; }
     .as-snaps { flex-direction: row; }
     .airspace-snap { min-width: calc(var(--av-hit) - 6px); }
     .airspace-snap:not(:first-child)::before { left: -3px; }

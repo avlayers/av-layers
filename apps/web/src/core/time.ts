@@ -21,6 +21,11 @@ export const firstDay = (open: number): number => Math.min(0, open);
 export const weekDays = (open: number): readonly number[] => Array.from({ length: DAYS }, (_, i) => firstDay(open) + i);
 
 export const dayOf = (t: number): number => Math.floor(t / 24);
+/** Whether the day of a time is on the time bar. */
+export function isOnBar(t: number): boolean {
+  const day = dayOf(t);
+  return day >= 0 && day < DAYS;
+}
 /** The hour that represents a whole day. */
 export const MIDDAY = 13;
 export const noonOf = (day: number): number => day * 24 + MIDDAY;

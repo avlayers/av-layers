@@ -5,7 +5,17 @@ import { dataVersion, feed, invalidate } from './feed.ts';
 import { format } from './format.ts';
 import { lightHours } from './light.ts';
 import { middle, pickupPlan, S, type LinkedMoment } from './state.ts';
-import { dayHours, dayOf, DAYS, exactHour, heldToDay, hourOf, nearestHour, setDayHours, roundedHour } from './time.ts';
+import {
+  dayHours,
+  dayOf,
+  exactHour,
+  heldToDay,
+  hourOf,
+  isOnBar,
+  nearestHour,
+  setDayHours,
+  roundedHour
+} from './time.ts';
 
 let cached: { readonly key: string | LatLon; readonly clock: Clock; readonly version: number } | null = null;
 /** The next draw reads the time again. */
@@ -46,10 +56,7 @@ export function syncClock(): void {
 }
 
 /** Whether the day of a moment at a place is on the time bar. */
-function isShowable({ ms, place }: Pick<LinkedMoment, 'ms' | 'place'>): boolean {
-  const day = dayOf(feed().clock(place).t(ms));
-  return day >= 0 && day < DAYS;
-}
+const isShowable = ({ ms, place }: Pick<LinkedMoment, 'ms' | 'place'>): boolean => isOnBar(feed().clock(place).t(ms));
 /** Shows the moment of a link: the nearest full hour, or for the start of a route the exact time. */
 export function showMoment(moment: Omit<LinkedMoment, 't' | 'zone'>): void {
   const clock = feed().clock(moment.place);

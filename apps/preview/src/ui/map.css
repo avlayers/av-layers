@@ -1,0 +1,6 @@
+@layer ui {
+  .map-panel {
+    overflow: auto; font-variant-numeric: tabular-nums; color: var(--av-text);
+    border: 1px solid var(--av-border); box-shadow: var(--av-shadow-card);
+  }
+}

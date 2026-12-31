@@ -275,8 +275,8 @@ export interface Feed {
   week(place: LatLon, choice: Choice, first?: number): Reading<Week>;
   /** Only the day of a moment. */
   day(place: LatLon, choice: Choice, ms: number): Reading<Week>;
-  /** `first` is the current moment. The answer is ready with its day; the others follow. */
-  along(points: readonly Pos[], choice: Choice, first: number): Reading<Along>;
+  /** `first` is the current moment. The answer is ready with its day; the others follow, unless only this day is asked for. */
+  along(points: readonly Pos[], choice: Choice, first: number, onlyDay?: boolean): Reading<Along>;
   /** One moment along a straight line. Only grids of 3.5 km or finer resolve a mountain wave, and HRDPS has no vertical wind. */
   cut(from: Pos, to: Pos, ms: number, choice: Choice): Reading<AirCut>;
 
