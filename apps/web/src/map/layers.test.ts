@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
 import { DEFAULT_LIMITS, IMPERIAL, kmh, METRIC, UNITS, windVerdict, type Spot, type Verdict } from '@av/pilot';
-import { verdictOf } from '@av/air';
+import { UNKNOWN, verdictOf } from '@av/air';
 import { format, limitsNow, S, strainNow, type Assessment } from '@av/state';
 import { overLimit, stepOf } from '@av/tokens';
 import { LOOSE, STRICT } from '../../../../packages/pilot/test/limits.ts';
-import { LAYERS } from './layers.ts';
+import { LAYERS, NOTHING } from './layers.ts';
 
 const PEOPLE = [STRICT, DEFAULT_LIMITS, LOOSE, { ...LOOSE, wind: kmh(36), gust: kmh(44) }];
 const SPEEDS = Array.from({ length: 1700 }, (_, i) => 2 + i * 0.013);
@@ -27,6 +27,12 @@ it('has the cloud base above the sea in both modes, on the map and in the legend
     ['2600', 'm MSL'],
     ['2600', 'm MSL']
   ]);
+});
+it('has no cloud base only where the forecast has no cumulus', () => {
+  const said = (['none', 'spread', null] as const).map(clouds =>
+    LAYERS.base.at!({ facts: { air: { cumulus: null }, hour: { lift: { clouds } } } } as Assessment, {} as Spot)
+  );
+  expect(said).toEqual([NOTHING, UNKNOWN, UNKNOWN]);
 });
 it.each([METRIC, IMPERIAL])('colours wind and gusts like their verdict at launch, %o', units => {
   for (const limits of PEOPLE) {

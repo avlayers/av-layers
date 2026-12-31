@@ -81,7 +81,10 @@ export interface Hour {
   };
   /** Tops of the low and middle bands, m above the sea. */
   readonly bands: { readonly low: number; readonly mid: number };
-  /** Thermals: usable top (at most the cumulus base), climb rate, cloud base, cloud top, and the type of cloud. */
+  /**
+   * Thermals: usable top, climb rate, cloud base, cloud top, and the type of cloud. The top is at most the base of cumulus. On wide maps it can
+   * be higher where only a flag tells that they spread.
+   */
   readonly lift: {
     readonly top: number | null;
     readonly climb: number | null;
