@@ -55,17 +55,17 @@ export function classify(manifest: ManifestV5, product: ProductDefinition | unde
   if (!variant) throw new Error(`${manifest.model} ${manifest.buildId}: descriptors match no variant this checkout reads; run from the deployed revision or later`);
   const lastHour = Math.max(...manifest.frames.map(frame => Date.parse(frame.validTime)));
   return {
-    model: manifest.model, buildId: manifest.buildId, expiresAt: manifest.expiresAt, packsUntil: new Date(lastHour + HOUR_MS).toISOString(), writer: manifest.recipe.sourceRevision.slice(0, 8),
-    legacyClearance: variant.legacyClearance, legacyCloudSupport: variant.legacyCloudSupport, ...variant.legacyStormLevel && { legacyStormLevel: variant.legacyStormLevel }, ...variant.star && { star: variant.star },
-    stormLevel: manifest.surfaces.some(surface => surface.layers.includes('storm-level'))
+    ...reading(manifest), expiresAt: manifest.expiresAt, packsUntil: new Date(lastHour + HOUR_MS).toISOString(), writer: manifest.recipe.sourceRevision.slice(0, 8),
+    legacyClearance: variant.legacyClearance, legacyCloudSupport: variant.legacyCloudSupport, ...variant.legacyStormLevel && { legacyStormLevel: variant.legacyStormLevel }, ...variant.star && { star: variant.star }
   };
 }
 
 /** A kept run's needs, read from its descriptors: the API checks them against a variant for live builds only. */
 export function readKept(manifest: ManifestV5): Reading {
   const star = /-(v\d+)$/.exec(manifest.descriptors.layers['star-rating']?.methodId ?? '')?.[1];
-  return { model: manifest.model, buildId: manifest.buildId, ...star && { star }, stormLevel: manifest.surfaces.some(surface => surface.layers.includes('storm-level')) };
+  return { ...reading(manifest), ...star && { star } };
 }
+const reading = (manifest: ManifestV5) => ({ model: manifest.model, buildId: manifest.buildId, stormLevel: manifest.surfaces.some(surface => surface.layers.includes('storm-level')) });
 
 /**
  * Per capability: the retained builds that use it, the revision that wrote the newest of them, and when its code can go: `null` now, `'newest'` while
@@ -163,7 +163,7 @@ export async function collectBuilds(
 
 /**
  * The manifest of a model's oldest kept run, which has its oldest format; undefined when none is kept or the API has no
- * history. Listed by month: without one the route lists only its last days.
+ * history route. Listed by month: without one the route lists only its last days.
  */
 async function firstKept(base: string, model: string, fetchJson: (url: string, missing?: 'skip') => Promise<unknown>): Promise<unknown> {
   type Listed = { first?: string; runs: { buildId: string }[] } | undefined;
@@ -171,7 +171,9 @@ async function firstKept(base: string, model: string, fetchJson: (url: string, m
   let listed = await list(HISTORY_FIRST_MONTH);
   if (listed?.runs.length === 0 && listed.first) listed = await list(listed.first.slice(0, 7));
   const buildId = listed?.runs[0]?.buildId;
-  return buildId === undefined ? undefined : fetchJson(`${base}/v1/history/${model}/runs/${buildId}`, 'skip'); // undefined: withdrawn since listed
+  if (buildId === undefined) return undefined;
+  // A run withdrawn since listed: the next one may have a newer format, so the oldest is unknown.
+  return await fetchJson(`${base}/v1/history/${model}/runs/${buildId}`, 'skip') ?? Promise.reject(new Error(`${model} ${buildId}: kept run withdrawn since listed; run again`));
 }
 
 async function main(args: string[]) {

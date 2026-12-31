@@ -207,4 +207,7 @@ it('reads the first kept run of each model by month, and accepts an API without 
   expect(requested.filter(url => url.includes('/history/'))).toHaveLength(4);
   // A 404 from an API without the history route.
   expect((await collectBuilds('https://api.example.com', fetchJson(() => undefined))).kept).toEqual([]);
+  // A first run withdrawn between the list and the read leaves the oldest format unknown.
+  await expect(collectBuilds('https://api.example.com', fetchJson(url => url.endsWith('runs?month=2026-12') ? { runs: [{ buildId: 'gone' }] } : undefined)))
+    .rejects.toThrow('gfs gone: kept run withdrawn since listed');
 });
