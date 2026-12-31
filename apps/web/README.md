@@ -29,7 +29,8 @@ or blank. [`@av/pilot`](../../packages/pilot/README.md) turns them into calls.
 The launches in view and their calls load first, and the land waits for them. Panes and
 pages load on first use, or before it once the app is idle.
 
-A folder imports only from the layers below it, which lint checks. `dom` at
+A folder imports only from the [layers below it](../../scripts/lint-layers.ts), which lint
+checks. `dom` at
 the bottom measures and touches the page.
 
 ## Style
@@ -44,7 +45,8 @@ such as their head, is in `shell.css`, and the wide layout in `wide.css`.
 
 An icon has no word beside it, except on the first visits and with **Icon labels**
 on. `Sign`, `IconButton` and `Fab` of [`@av/ui`](../../packages/ui/README.md) take
-the word for a tap or a long press, the mouse and screen readers. Words that stay are
+the word for a tap or a long press, the mouse and screen readers. A long label of a
+button gets a short `word` too. Words that stay are
 names, units, whole pages of text, and what people without the app read: the shared
 picture and the pickup page.
 
@@ -53,8 +55,9 @@ picture and the pickup page.
 Calculations are tested beside their code. Everything that needs the app is tested by
 what a pilot does, on the sample week:
 
-- `open('open:elfer', 'glide')` puts the app back to noon and runs commands. `find`,
-  `tap` and `press` work on what is on the screen.
+- `open('open:elfer', 'glide')` puts the app back to noon and runs commands, and
+  `go('glide-tune')` more of them. `has`, `find`, `tap` and `press` work on what is on the
+  screen.
 - Time does not pass by itself. `settle` draws until nothing is requested any more,
   `pass(ms)` lets time go by.
 - `use(calmWeek({ speed: 60 }))` brings known weather, `changed({ … })` replaces
