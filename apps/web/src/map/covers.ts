@@ -3,7 +3,7 @@ import type { Covers, Rect } from '@av/map';
 import { covered } from '../parts/pane/index.ts';
 
 const BUTTONS = '.fab, .key, .wind-altitude, .wind-altitude > button, .signal, .wide-side, .wide-list, .wide-layers';
-const TEXTS = '.credit';
+const TEXTS = '.credit, .credit .scale';
 /** Around each area, px. */
 const RIM = 3;
 interface Area {

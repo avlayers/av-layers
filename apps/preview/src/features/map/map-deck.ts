@@ -14,24 +14,35 @@ const ORDER: readonly DeckOwner[] = ['lift', 'wind'];
 export class MapDeck {
   private overlay: MapLibreOverlay | null = null;
   private mode: boolean | null = null;
+  private lost = false;
   private readonly layers = new globalThis.Map<DeckOwner, LayersList>();
   private readonly owners = new Set<DeckOwner>();
   private readonly rendered = new Set<(success: boolean) => void>();
 
-  constructor(private readonly map: Map) {}
+  private readonly contextLost = (): void => {
+    this.lost = true;
+    for (const listener of this.rendered) listener(false);
+  };
+
+  constructor(private readonly map: Map) {
+    map.on?.('webglcontextlost', this.contextLost);
+    map.on?.('webglcontextrestored', this.contextLost);
+  }
 
   /** True when mounted interleaved, so layers may take a MapLibre `beforeId`. */
   get interleaved(): boolean { return this.mode === true; }
-  get mounted(): boolean { return !!this.overlay && this.map.hasControl(this.overlay); }
+  get mounted(): boolean { return !this.lost && !!this.overlay && this.map.hasControl(this.overlay); }
 
   /** Joins `owner` and mounts the overlay if needed; false when it cannot mount. */
   attach(owner: DeckOwner): boolean {
+    if (this.lost) return false;
     if (!this.overlay) this.overlay = this.mount(true) ?? this.mount(false);
     if (this.overlay) this.owners.add(owner);
     return !!this.overlay;
   }
 
   setLayers(owner: DeckOwner, layers: LayersList): void {
+    if (this.lost) return;
     if (!layers.length && !this.layers.get(owner)?.length) return;
     this.layers.set(owner, layers);
     this.push();
@@ -39,7 +50,7 @@ export class MapDeck {
 
   /** Re-adds the overlay after a style replacement removed it, and reinstalls the layers. */
   restore(): boolean {
-    if (!this.overlay) return false;
+    if (this.lost || !this.overlay) return false;
     try {
       if (!this.map.hasControl(this.overlay)) this.map.addControl(this.overlay);
       this.push();
@@ -64,6 +75,7 @@ export class MapDeck {
   }
 
   private push(): void {
+    if (this.lost) return;
     this.overlay?.setProps({ layers: ORDER.flatMap(owner => this.layers.get(owner) ?? []) });
   }
 
@@ -71,7 +83,7 @@ export class MapDeck {
     try {
       let failed = false;
       const notify = (success: boolean) => {
-        if (this.overlay === overlay) for (const listener of this.rendered) listener(success);
+        if (this.overlay === overlay) for (const listener of this.rendered) listener(this.lost ? false : success);
         else if (!success) failed = true;
       };
       const overlay = new MapLibreOverlay({

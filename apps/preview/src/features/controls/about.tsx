@@ -94,6 +94,8 @@ export function About({ view, onClearLocation }: { view: () => ReportView; onCle
         </dd>
         <dt>Visits</dt>
         <dd>{link('https://www.cloudflare.com/web-analytics/', 'Cloudflare Web Analytics')}</dd>
+        <dt>Errors</dt>
+        <dd>Counts, browser and message</dd>
         <dt>Contact</dt>
         <dd><a href="mailto:contact@windmark.app">contact@windmark.app</a></dd>
       </dl>

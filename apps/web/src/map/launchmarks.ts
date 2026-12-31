@@ -126,14 +126,16 @@ function bucketSmall(marks: readonly LaunchMark[]): readonly (readonly { mark: L
 }
 
 /** Draws launches without room for a button as small signs in their verdict's shape and colour. */
-export function drawSmallLaunches(c: CanvasRenderingContext2D, marks: readonly LaunchMark[]): void {
+export function drawSmallLaunches(c: CanvasRenderingContext2D, marks: readonly LaunchMark[], room?: Room): void {
   if (!marks.length) return;
   c.save();
   c.lineJoin = 'round';
   for (const bucket of bucketSmall(marks)) {
     for (const { mark, kind } of bucket) {
       const color = drawn.verdict[kind];
-      traceVerdict(c, kind, mark.placed.x, mark.placed.y);
+      const { x, y } = mark.placed;
+      room?.take([x - 6, y - 6, x + 6, y + 6]);
+      traceVerdict(c, kind, x, y);
       if (mark.call.soft || kind === 'unknown') {
         c.strokeStyle = drawn.halo;
         c.lineWidth = 3.2;

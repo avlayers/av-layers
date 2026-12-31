@@ -24,18 +24,59 @@ export async function hashRemoteObject(store: Pick<ObjectStorage, 'get'>, key: s
   return hash.digest('hex');
 }
 
-export async function verifyObjectReceipts(store: Pick<ObjectStorage, 'head'>, receipts: readonly ObjectReceipt[], signal?: AbortSignal): Promise<void> {
-  const keys = new Set<string>();
+function validateReceipts(receipts: readonly ObjectReceipt[]): Map<string, ObjectReceipt> {
+  const byKey = new Map<string, ObjectReceipt>();
   for (const receipt of receipts) {
-    if (keys.has(receipt.key) || !Number.isSafeInteger(receipt.bytes) || receipt.bytes < 1 || !/^[a-f0-9]{64}$/.test(receipt.sha256) || !receipt.etag) throw new Error('Invalid object receipt');
-    keys.add(receipt.key);
+    if (byKey.has(receipt.key) || !Number.isSafeInteger(receipt.bytes) || receipt.bytes < 1 || !/^[a-f0-9]{64}$/.test(receipt.sha256) || !receipt.etag) throw new Error('Invalid object receipt');
+    byKey.set(receipt.key, receipt);
   }
+  return byKey;
+}
+
+export async function verifyObjectReceipts(store: Pick<ObjectStorage, 'head'>, receipts: readonly ObjectReceipt[], signal?: AbortSignal): Promise<void> {
+  validateReceipts(receipts);
   await runConcurrent(receipts, MAX_RECEIPT_HEAD_OPERATIONS, async receipt => {
     signal?.throwIfAborted();
     const head = await store.head(receipt.key, signal);
     signal?.throwIfAborted();
     if (!head || head.size !== receipt.bytes || head.etag !== receipt.etag || head.metadata?.sha256 !== receipt.sha256) throw new Error(`Remote object receipt mismatch: ${receipt.key}`);
   });
+}
+
+/** Verify every receipt under `prefix` against one paged listing (same keys, sizes and ETags), rejecting unexpected extra keys. */
+export async function verifyPrefixReceipts(
+  store: Pick<ObjectStorage, 'list'>,
+  prefix: string,
+  receipts: readonly ObjectReceipt[],
+  signal?: AbortSignal,
+  expectedExtraKeys: ReadonlySet<string> = new Set()
+): Promise<void> {
+  if (!prefix.endsWith('/')) throw new Error('Invalid object receipt prefix');
+  const byKey = validateReceipts(receipts);
+  for (const key of byKey.keys()) {
+    if (!key.startsWith(prefix)) throw new Error('Invalid object receipt');
+  }
+  signal?.throwIfAborted();
+  const listed = await store.list(prefix, signal);
+  signal?.throwIfAborted();
+  const seen = new Set<string>();
+  let matched = 0;
+  for (const item of listed) {
+    if (!item.key.startsWith(prefix) || seen.has(item.key)) throw new Error(`Invalid remote object listing: ${item.key}`);
+    seen.add(item.key);
+    const receipt = byKey.get(item.key);
+    if (receipt) {
+      if (item.size !== receipt.bytes || item.etag !== receipt.etag) throw new Error(`Remote object receipt mismatch: ${item.key}`);
+      matched++;
+    } else if (!expectedExtraKeys.has(item.key)) {
+      throw new Error(`Unexpected remote object: ${item.key}`);
+    }
+  }
+  if (matched !== byKey.size) {
+    for (const key of byKey.keys()) {
+      if (!seen.has(key)) throw new Error(`Remote object receipt mismatch: ${key}`);
+    }
+  }
 }
 
 /**

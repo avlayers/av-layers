@@ -27,6 +27,12 @@ export interface ArchiveWriteStore extends ArchiveReadStore {
 
 export const sha256Hex = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
+export function isValidUtcDateString(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const ms = Date.parse(`${value}T00:00:00.000Z`);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value;
+}
+
 function isPreconditionConflict(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const value = error as { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } };

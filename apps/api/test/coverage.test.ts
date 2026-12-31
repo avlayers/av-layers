@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { encodeJson, MemoryCache, r2Object, requestMetrics, sha256Hex } from './api-env';
 import * as contracts from '@av/contracts';
 import { canonicalGridJson, gridSchema, sparseCoverageFromDense, type ForecastSurfaceV5, type Grid } from '@av/contracts';
-import { CoverageError, openPointCoverage, resolveSparseCoverage } from '../src/coverage';
+import { CoverageError, coverageMemory, openPointCoverage, resolveSparseCoverage } from '../src/coverage';
 import { describeSparseCoverage } from '../../batch/src/coverage';
 import { CACHE_MATCH_TIMEOUT_MS, inFlightAllocationBytes, reserveOptionalAllocation, type WaitContext } from '../src/resources';
 
@@ -90,15 +90,18 @@ it('rejects inconsistent frame groups before caching them or loading the mask', 
 });
 
 it('lazily verifies sparse coverage and binds its canonical sample layout', async () => {
-  const { coverage, mask, description, prefix, objects, surface, get, bucket } = sparseBlobFixture();
+  const { coverage, description, prefix, objects, surface, get, bucket } = sparseBlobFixture();
   const binding = vi.spyOn(contracts, 'assertSampleLayoutBindingV5');
   const results = await Promise.all([resolveSparseCoverage(bucket, surface), resolveSparseCoverage(bucket, surface)]);
   expect(binding).toHaveBeenCalledTimes(1);
   expect(results[0].coverage.mask).toBe(results[1].coverage.mask);
   expect(results[0].coverage.mask.coverage).toEqual(coverage);
+  expect(results[0].coverage.mask.tiles.byteLength).toBe(0);
   expect(results[0].coverage.layouts.get(1)!.storedCells).toBe(9);
+  expect(coverageMemory(bucket).cachedBytes).toBe(coverageMemory(bucket).leasedBytes);
   for (const result of results) result.release();
-  expect(get).toHaveBeenCalledTimes(3);
+  expect(get).toHaveBeenCalledTimes(2);
+  expect(get.mock.calls.some(([key]) => key.endsWith('/tiles.bin'))).toBe(false);
   (await resolveSparseCoverage(bucket, surface)).release();
   expect(binding).toHaveBeenCalledTimes(1);
   await expect(resolveSparseCoverage(bucket, surface, undefined, [-1, -1, 1, 1])).rejects.toThrow('disagrees');
@@ -110,10 +113,10 @@ it('lazily verifies sparse coverage and binds its canonical sample layout', asyn
   const { files } = description.descriptor;
   const oversized = encodeJson({ ...description.descriptor, files: { ...files, sparse: { ...files.sparse, bytes: 60 + 72 * 400000 } } });
   const oversizedHash = sha256Hex(oversized), oversizedKey = `coverage/${oversizedHash}/manifest.json`;
-  const oversizedGet = vi.fn(async (key: string) => r2Object(key === oversizedKey ? oversized : mask.tiles));
+  const oversizedGet = vi.fn(async (key: string) => r2Object(key === oversizedKey ? oversized : undefined));
   const oversizedSurface = { ...surface, coverage: { ...surface.coverage, hash: oversizedHash, maskKey: oversizedKey }, samples: { ...surface.samples, coverageHash: oversizedHash } };
   await expect(resolveSparseCoverage({ get: oversizedGet } as unknown as R2Bucket, oversizedSurface)).rejects.toThrow('serving byte budget');
-  expect(oversizedGet).toHaveBeenCalledTimes(2);
+  expect(oversizedGet).toHaveBeenCalledTimes(1);
 });
 
 it('reuses verified sparse coverage blobs through storage-cache with Cache-Control on a cold isolate', async () => {
@@ -124,10 +127,10 @@ it('reuses verified sparse coverage blobs through storage-cache with Cache-Contr
   const ctx: WaitContext = { cacheOrigin: 'https://api.test', waitUntil: (promise: Promise<unknown>) => { waited.push(promise); }, metrics: requestMetrics() };
   (await resolveSparseCoverage(bucket, surface, ctx)).release();
   await Promise.all(waited);
-  expect(get).toHaveBeenCalledTimes(3);
-  expect(ctx.metrics).toMatchObject({ r2Reads: 3, cacheHits: 0 });
+  expect(get).toHaveBeenCalledTimes(2);
+  expect(ctx.metrics).toMatchObject({ r2Reads: 2, cacheHits: 0 });
   expect(cache.entries.size).toBe(0);
-  expect(cache.internal.size).toBe(3);
+  expect(cache.internal.size).toBe(2);
   for (const [url, entry] of cache.internal) {
     expect(url.startsWith('https://api.test/__av-storage/v1/coverage%3A')).toBe(true);
     expect(entry.headers.get('cache-control')).toMatch(/^public, max-age=\d+$/);
@@ -138,7 +141,7 @@ it('reuses verified sparse coverage blobs through storage-cache with Cache-Contr
   const hit = await resolveSparseCoverage({ get: secondGet } as unknown as R2Bucket, surface, second);
   hit.release();
   expect(secondGet).not.toHaveBeenCalled();
-  expect(second.metrics).toMatchObject({ r2Reads: 0, cacheHits: 3 });
+  expect(second.metrics).toMatchObject({ r2Reads: 0, cacheHits: 2 });
   expect(hit.coverage.mask.coverage).toEqual(coverage);
   for (const entry of cache.internal.values()) entry.bytes[0] ^= 1;
   const thirdGet = vi.fn(get.getMockImplementation()!);
@@ -175,7 +178,7 @@ it('bounds oversized cached descriptors before falling back to R2', async () => 
   await Promise.all(waited);
   expect(sent).toBe(0);
   expect(cancel).toHaveBeenCalledOnce();
-  expect(get).toHaveBeenCalledTimes(3);
+  expect(get).toHaveBeenCalledTimes(2);
   expect(inFlightAllocationBytes()).toBe(0);
 });
 
@@ -216,8 +219,8 @@ it('times out a stalled coverage cache match after 1 s, falls back to R2, and ca
   const lease = await pending;
   expect(lease.coverage.mask.coverage).toEqual(coverage);
   lease.release();
-  expect(context.metrics).toMatchObject({ r2Reads: 3, cacheMatchTimeouts: 1 });
-  expect(get).toHaveBeenCalledTimes(3);
+  expect(context.metrics).toMatchObject({ r2Reads: 2, cacheMatchTimeouts: 1 });
+  expect(get).toHaveBeenCalledTimes(2);
   finish(new Response(new ReadableStream<Uint8Array>({ cancel }), { headers: { 'content-length': '1' } }));
   await vi.advanceTimersByTimeAsync(0);
   await Promise.allSettled(owners);
@@ -233,7 +236,7 @@ it('holds copied Cache API bodies in the optional allocation pool until every wr
     put(_request: Request, response: Response) { return new Promise<void>(finish => { puts.push({ response, finish }); }); }
   } });
   (await resolveSparseCoverage(bucket, surface, { cacheOrigin: 'https://api.test', waitUntil: promise => { owners.push(promise); } })).release();
-  await vi.waitFor(() => expect(puts).toHaveLength(3));
+  await vi.waitFor(() => expect(puts).toHaveLength(2));
   expect(inFlightAllocationBytes()).toBe(puts.reduce((sum, { response }) => sum + Number(response.headers.get('content-length')) * 2, 0));
   await Promise.all(puts.map(async ({ response, finish }) => { await response.arrayBuffer(); finish(); }));
   await Promise.all(owners);

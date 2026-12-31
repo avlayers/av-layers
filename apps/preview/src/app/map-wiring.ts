@@ -1,8 +1,11 @@
 import { effect } from '@preact/signals';
-import { packsOpen, packsProgress } from './pack-wiring';
+import { heldAreas, packsOpen, packsProgress } from './pack-wiring';
 import { routeOpen } from './route-wiring';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint } from '@av/client';
+import { normalizeLon, withinGeographicBounds } from '@av/contracts/geometry';
+import { emptyOverlay } from '../stores/app-store';
 import { basemapEvent, basemapHealth, basemapReconnect, SATELLITE_SOURCE_ID } from '../features/map/basemap';
+import { hasPackWorker } from '../features/packs/pack-flag';
 import { maplibregl } from '../features/map/map-controller';
 import { online } from '../platform/network';
 import { onSettle } from '../features/map/settle';
@@ -145,26 +148,51 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   ctx.lifecycle.signal.addEventListener('abort', onSettle(map, () => {
     if (ctx.intent().model !== AUTO_MODEL_ID && !spotCameraTarget(map)) ops.updateWind();
   }), { once: true });
-  // A lost GPU context takes the forecast's GPU state with it (deck layers, the numeric device); MapLibre restores only its own
-  // layers, and wind restores itself while the reload waits. A reload rebuilds everything and the URL brings the view back. It
-  // waits for the network, so the forecast on screen is never traded for an empty one, and for a running pack download. A loss
-  // within a minute of the last such reload keeps the map as it is, so a device short of GPU memory cannot loop.
+  // A lost GPU context drops deck.gl's GL objects (Field and wind); MapLibre rebuilds only its own layers.
+  // A reload rebuilds everything and the URL brings the view back. It runs online, or offline when the service
+  // worker controls the page and a saved area covers the view, and waits for any running pack download. When a
+  // restore does not reload (offline without a covering area, download running, blocked storage, or a second loss
+  // within a minute), Field and wind publish as unavailable with a Reload notice so nothing reads ready over an empty map.
+  const canReload = (): boolean => {
+    if (packsProgress.peek() !== null) return false;
+    if (navigator.onLine) return true;
+    if (!hasPackWorker()) return false;
+    const areas = heldAreas.peek();
+    if (!areas.length) return false;
+    const center = map.getCenter();
+    return areas.some(box => withinGeographicBounds(center.lat, normalizeLon(center.lng), box));
+  };
   let reloading = false;
   map.on('webglcontextrestored', () => {
-    if (ctx.aborted() || reloading || Date.now() - Number(sessionValue(GPU_RELOAD_KEY) ?? 0) < GPU_RELOAD_GAP_MS) return;
-    reloading = true;
+    if (ctx.aborted()) return;
     if (state.urlReady && !history.restoring()) ops.writeUrl('replace');
     let done = false;
-    const go = (): void => {
-      if (done || ctx.aborted() || !navigator.onLine || packsProgress.peek() !== null) return;
-      done = true;
+    const tryReload = (): boolean => {
+      if (done || ctx.aborted() || !canReload()) return false;
+      if (state.urlReady && !history.restoring()) ops.writeUrl('replace');
       // Storage that cannot hold the mark cannot space the reloads either, so the map stays as it is.
       const mark = String(Date.now());
       sessionValue(GPU_RELOAD_KEY, mark);
-      if (sessionValue(GPU_RELOAD_KEY) === mark) location.reload();
+      if (sessionValue(GPU_RELOAD_KEY) !== mark) { done = true; return false; }
+      done = true;
+      location.reload();
+      return true;
     };
-    addEventListener('online', go, { signal: ctx.lifecycle.signal });
-    ctx.lifecycle.signal.addEventListener('abort', effect(() => { void packsProgress.value; go(); }), { once: true });
+    const recent = Date.now() - Number(sessionValue(GPU_RELOAD_KEY) ?? 0) < GPU_RELOAD_GAP_MS;
+    if (!reloading && !recent) {
+      reloading = true;
+      if (tryReload()) return;
+      if (!done) {
+        addEventListener('online', tryReload, { signal: ctx.lifecycle.signal });
+        ctx.lifecycle.signal.addEventListener('abort', effect(() => { void packsProgress.value; void heldAreas.value; tryReload(); }), { once: true });
+      }
+    }
+    const current = ctx.store.view.overlay.peek();
+    const build = ctx.build(), layer = ctx.layer(), frame = ctx.selectedFrame();
+    const requested = current.requested ?? current.displayed ?? (build && layer && frame ? { build, layer, frame } : null);
+    writer.overlay({ ...emptyOverlay, requested, replacementFailed: true });
+    writer.wind({ status: 'unavailable', displayed: false, overview: false });
+    writer.notices({ gpuLost: true });
   });
   // Basemap hosts have no SLA: repeated failures with no tile loaded show one notice; a loaded tile clears it.
   const basemap = basemapHealth(), satHealth = basemapHealth();

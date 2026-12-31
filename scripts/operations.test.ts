@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { useTempDirs } from '~tests/temp-dirs.js';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
@@ -14,14 +14,14 @@ import * as publication from '../apps/batch/src/publication.js';
 import * as storage from '../apps/batch/src/storage.js';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { probeCandidate } from './candidate-probe.js';
-import { ServingSlow, verifyPublishedForecast } from './smoke-api.js';
+import { ServingSlow, verifyPublishedForecast, watchPagesAssets } from './smoke-api.js';
 import { readBuildPlan } from '../apps/batch/src/parallel.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { writePlannedXcFile, writeXcFile } from './xc-file.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard, servesRevision } from './publication-workflow.js';
-import { deployPair, deployApi, deployMcp, isAirspaceLive, liveWorker, mcpOrigin, tilesOrigin, withTilesSecrets, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+import { ASSETS_MANIFEST_PATH, deployPair, deployApi, deployMcp, isAirspaceLive, liveWorker, mcpOrigin, PAGES_MAX_FILES, parsePagesDeployUrl, RETAINED_ASSET_RELEASES, stageRetainedAssets, tilesOrigin, withTilesSecrets, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 const temp = useTempDirs();
 
@@ -428,11 +428,12 @@ it('caps each address at 100,000 point and 200,000 numeric requests, and each lo
       { name: 'SAMPLE_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 100000, period: 10 } },
       { name: 'NUMERIC_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 200000, period: 10 } },
       // One count for all callers of a location.
-      { name: 'ESTIMATE_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 100, period: 10 } }
+      { name: 'ESTIMATE_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 100, period: 10 } },
+      { name: 'CLIENT_ERROR_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 30, period: 60 } }
     ]);
   }
   const ids = [wrangler, wrangler.env.staging, wrangler.env.production].flatMap(environment => environment.ratelimits.map((limiter: { namespace_id: string }) => limiter.namespace_id));
-  expect(new Set(ids).size).toBe(9);
+  expect(new Set(ids).size).toBe(12);
 });
 
 it('reads the BUCKET binding by name', async () => {
@@ -1010,23 +1011,336 @@ describe('Pages deployment revision verification', () => {
     `<meta ${meta} /><script type="module" src="/assets/index-abc123.js"></script>`,
     { headers: { 'content-security-policy': csp, ...(referrerPolicy !== null ? { 'referrer-policy': referrerPolicy } : {}) } }
   );
-  const immutable = () => new Response('', { headers: { 'cache-control': 'public, max-age=31536000, immutable' } });
+  const immutable = () => new Response('export {};', { headers: { 'cache-control': 'public, max-age=31536000, immutable' } });
   const page = (meta: string, cacheControl = 'public, max-age=31536000, immutable') => vi.fn<typeof fetch>(async input => String(input).endsWith('.js')
-    ? new Response('', { headers: { 'cache-control': cacheControl } }) : html(meta));
+    ? new Response('export {};', { headers: { 'cache-control': cacheControl } }) : html(meta));
   it('accepts HTML with the exact marker for the deployed commit and immutable hashed assets', async () => {
     const fetchImpl = page(marker);
     await expect(verify(fetchImpl, {})).resolves.toBeUndefined();
     expect(fetchImpl).toHaveBeenCalledWith(new URL('https://preview.example/assets/index-abc123.js'), expect.anything());
   });
 
-  it('verifies https://www.windmark.app alongside pages.dev on production deploys only, probing both / and /launches', () => {
+  it('verifies https://www.windmark.app alongside pages.dev on production deploys only, probing /, /launches and /v2/', () => {
     expect(pagesVerificationUrls('production', 'https://windy-av-preview.pages.dev')).toEqual([
       'https://windy-av-preview.pages.dev', 'https://www.windmark.app'
     ]);
     expect(pagesVerificationUrls('staging', 'https://windy-av-preview-staging.pages.dev')).toEqual([
       'https://windy-av-preview-staging.pages.dev'
     ]);
-    expect(PAGES_VERIFICATION_PATHS).toEqual(['/', '/launches']);
+    expect(PAGES_VERIFICATION_PATHS).toEqual(['/', '/launches', '/v2/']);
+  });
+
+  it('follows chunks named by entry and transitive modules and fails the release when a named chunk is missing', async () => {
+    const imm = { 'cache-control': 'public, max-age=31536000, immutable' };
+    const files: Record<string, Response | (() => Response)> = {
+      '/assets/index-abc123.js': () => new Response('import"./w-boot11.js";import{a}from"./w-static00.js";const fallback="./worker.js";const d=["assets/w-lazy22.js","assets/s-lazy33.css"];', { headers: imm }),
+      '/assets/w-boot11.js': () => new Response('const w="/assets/maplibre-gl-worker-44.js";', { headers: imm }),
+      '/assets/w-static00.js': () => new Response('export const a=()=>import("./w-dyn55.js");', { headers: imm }),
+      '/assets/w-dyn55.js': () => new Response('export const y=2;', { headers: imm }),
+      '/assets/w-lazy22.js': () => new Response('export const x=1;', { headers: imm }),
+      '/assets/s-lazy33.css': () => new Response('', { headers: imm }),
+      '/assets/maplibre-gl-worker-44.js': () => new Response('self.onmessage=null;', { headers: imm })
+    };
+    const serve = (missing?: string) => vi.fn<typeof fetch>(async input => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/') return html(marker);
+      if (pathname === missing) return new Response('not found', { status: 404 });
+      const entry = files[pathname];
+      return entry ? (typeof entry === 'function' ? entry() : entry) : new Response('not found', { status: 404 });
+    });
+
+    const okFetch = serve();
+    await expect(verify(okFetch)).resolves.toBeUndefined();
+    const fetchedPaths = new Set(okFetch.mock.calls.map(([input]) => new URL(String(input)).pathname));
+    // Non-import string literal `"./worker.js"` is ignored; real static/dynamic imports, preloads, and /assets/ workers are all fetched.
+    expect(fetchedPaths).toEqual(new Set(['/', ...Object.keys(files)]));
+    expect(fetchedPaths.has('/assets/worker.js')).toBe(false);
+
+    // Missing chunk named only by an entry module fails verifyPagesRevision and rolls back the release.
+    await expect(verify(serve('/assets/w-lazy22.js'))).rejects.toThrow(/asset \/assets\/w-lazy22\.js status 404/);
+    // Missing transitive chunk named by a sub-module also fails.
+    await expect(verify(serve('/assets/maplibre-gl-worker-44.js'))).rejects.toThrow(/asset \/assets\/maplibre-gl-worker-44\.js status 404/);
+    // SPA HTML fallback (200 text/html) for a missing chunk also fails.
+    const fallbackFetch = vi.fn<typeof fetch>(async input => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/assets/w-lazy22.js') {
+        return new Response('<html>fallback</html>', { status: 200, headers: { 'content-type': 'text/html', ...imm } });
+      }
+      return serve()(input);
+    });
+    await expect(verify(fallbackFetch)).rejects.toThrow(/asset \/assets\/w-lazy22\.js status 200/);
+  });
+
+  it('stages preview upload before promoting, runs watchPages through promote, and skips Pages restore when stagePages fails', async () => {
+    const writes: string[] = [];
+    let worker: LiveWorker = { version: 'before' };
+    let id: string | null = 'old';
+    let watchAborted = false;
+    const makeSteps = (stageFails = false, verifyFails = false) => ({
+      live: async () => worker,
+      available: async () => new Map(),
+      pages: async () => ({ url: 'https://site.pages.dev', id, revision: id === 'new' ? 'revision' : undefined, latest: undefined }),
+      revision: async () => 'prior',
+      workerVersion: async (version: string) => JSON.stringify({ id: version, resources: { bindings: [{ name: 'AV_DEPLOYMENT_ID', type: 'plain_text', text: 'revision' }] } }),
+      deploy: async () => { writes.push('worker'); worker = { version: 'candidate' }; return 'candidate'; },
+      verify: async () => {},
+      compatible: async () => {},
+      stagePages: async () => {
+        writes.push('stagePages');
+        if (stageFails) throw new Error('preview upload failed');
+      },
+      watchPages: async (signal: AbortSignal) => {
+        writes.push('watch:start');
+        await new Promise<void>(resolve => {
+          signal.addEventListener('abort', () => { watchAborted = true; writes.push('watch:stop'); resolve(); }, { once: true });
+        });
+      },
+      promote: async () => { writes.push('promote'); id = 'new'; },
+      verifyPages: async (rev: string) => {
+        writes.push(`verifyPages:${rev}`);
+        if (verifyFails && rev === 'revision') throw new Error('asset /assets/w-missing.js status 404');
+      },
+      restore: async (target: string) => { writes.push(`restore:${target}`); id = target; },
+      rollback: async (target: string) => { writes.push(`rollback:${target}`); worker = { version: target }; },
+      superseded: async () => false,
+      report: () => {},
+      retry: { retries: 0 },
+      againAfterMs: 0
+    });
+
+    // Happy path: stagePages before watch+promote+verifyPages, then watch stops cleanly.
+    await expect(deployPair('production', 'revision', makeSteps())).resolves.toBe(true);
+    expect(writes).toEqual(['worker', 'stagePages', 'watch:start', 'promote', 'verifyPages:revision', 'watch:stop']);
+    expect(watchAborted).toBe(true);
+
+    // When stagePages fails, production Pages was not touched so only the Worker rolls back.
+    writes.length = 0; worker = { version: 'before' }; id = 'old';
+    await expect(deployPair('production', 'revision', makeSteps(true, false))).rejects.toThrow('preview upload failed');
+    expect(writes).toEqual(['worker', 'stagePages', 'rollback:before']);
+
+    // When a named chunk is missing after promote, watch stops, Pages restores prior, and Worker rolls back.
+    writes.length = 0; worker = { version: 'before' }; id = 'old'; watchAborted = false;
+    await expect(deployPair('production', 'revision', makeSteps(false, true))).rejects.toThrow('asset /assets/w-missing.js status 404');
+    expect(writes).toEqual(['worker', 'stagePages', 'watch:start', 'promote', 'verifyPages:revision', 'watch:stop', 'restore:old', 'verifyPages:prior', 'rollback:before']);
+    expect(watchAborted).toBe(true);
+  });
+
+  it('extracts preview deployment URLs matching the configured Pages project host', () => {
+    expect(parsePagesDeployUrl(
+      '✨ Deployment complete! Take a peek over at https://a1b2c3d4.windy-av-preview.pages.dev\n',
+      'https://windy-av-preview.pages.dev'
+    )).toBe('https://a1b2c3d4.windy-av-preview.pages.dev');
+    expect(parsePagesDeployUrl(
+      'https://a1b2c3d4.other-project.pages.dev',
+      'https://windy-av-preview.pages.dev'
+    )).toBeNull();
+  });
+
+  describe('Pages retained asset staging and deploy watcher', () => {
+  const makeDist = async (assets: Record<string, string>) => {
+    const dir = await temp.dir();
+    mkdirSync(join(dir, 'assets'), { recursive: true });
+    writeFileSync(join(dir, 'index.html'), '<html></html>');
+    for (const [name, content] of Object.entries(assets)) writeFileSync(join(dir, 'assets', name), content);
+    return dir;
+  };
+
+  it('copies hashed assets from recent live releases, drops releases older than maxPriorReleases, and writes root assets-manifest.json', async () => {
+    const distDir = await makeDist({ 'w-new.js': 'new-code', 'w-shared.js': 'shared-code', 'w-new.js.map': 'map' });
+    const liveFiles: Record<string, string> = {
+      [`/${ASSETS_MANIFEST_PATH}`]: JSON.stringify({
+        releases: [
+          { revision: 'rev-3', assets: ['w-r3.js', 'w-shared.js'] },
+          { revision: 'rev-2', assets: ['w-r2.js'] },
+          { revision: 'rev-1', assets: ['w-r1.js'] }
+        ]
+      }),
+      '/assets/w-r3.js': 'r3-code',
+      '/assets/w-r2.js': 'r2-code',
+      '/assets/w-r1.js': 'r1-code'
+    };
+    const fetchImpl = vi.fn<typeof fetch>(async input => {
+      const pathname = new URL(String(input)).pathname;
+      const body = liveFiles[pathname];
+      return body !== undefined
+        ? new Response(body, { headers: { 'content-type': pathname.endsWith('.json') ? 'application/json' : 'application/javascript' } })
+        : new Response('not found', { status: 404 });
+    });
+
+    const result = await stageRetainedAssets({
+      distDir,
+      revision: 'rev-4',
+      liveOrigin: 'https://windy-av-preview.pages.dev',
+      fetchImpl,
+      maxPriorReleases: 2
+    });
+
+    expect(result).toEqual({ baseFiles: 4, copied: 2, totalFiles: 7, retainedReleases: 2 });
+    expect(readFileSync(join(distDir, 'assets/w-r3.js'), 'utf8')).toBe('r3-code');
+    expect(readFileSync(join(distDir, 'assets/w-r2.js'), 'utf8')).toBe('r2-code');
+    // rev-1 was dropped because maxPriorReleases is 2.
+    expect(existsSync(join(distDir, 'assets/w-r1.js'))).toBe(false);
+    // w-shared.js already existed locally and was not re-downloaded.
+    expect(fetchImpl.mock.calls.some(([url]) => String(url).includes('w-shared.js'))).toBe(false);
+    // Manifest is at root (outside /assets/ so it is not served immutable) and excludes .map files.
+    const manifest = JSON.parse(readFileSync(join(distDir, ASSETS_MANIFEST_PATH), 'utf8'));
+    expect(manifest).toEqual({
+      releases: [
+        { revision: 'rev-4', assets: ['w-new.js', 'w-shared.js'] },
+        { revision: 'rev-3', assets: ['w-r3.js', 'w-shared.js'] },
+        { revision: 'rev-2', assets: ['w-r2.js'] }
+      ]
+    });
+    expect(RETAINED_ASSET_RELEASES).toBe(3);
+    expect(PAGES_MAX_FILES).toBe(20_000);
+  });
+
+  it('bootstraps live asset retention from HTML and JS modules when assets-manifest.json does not exist yet', async () => {
+    const distDir = await makeDist({ 'w-new.js': 'new-code' });
+    const fetchImpl = vi.fn<typeof fetch>(async input => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === `/${ASSETS_MANIFEST_PATH}`) return new Response('not found', { status: 404 });
+      if (pathname === '/') return new Response('<meta name="build-deployment" content="rev-old" /><script src="/assets/m-old.js"></script>');
+      if (pathname === '/launches') return new Response('<script src="/assets/l-old.js"></script>');
+      if (pathname === '/v2/') return new Response('<script src="/assets/w-old.js"></script>');
+      if (pathname === '/v2/precache.json') return new Response(JSON.stringify({ urls: ['/v2/index.html', '/assets/s-old.css'] }), { headers: { 'content-type': 'application/json' } });
+      if (pathname === '/assets/m-old.js') return new Response('import"./m-chunk.js";');
+      if (pathname === '/assets/m-chunk.js') return new Response('chunk');
+      if (pathname === '/assets/l-old.js') return new Response('launch');
+      if (pathname === '/assets/w-old.js') return new Response('v2');
+      if (pathname === '/assets/s-old.css') return new Response('css');
+      return new Response('not found', { status: 404 });
+    });
+
+    const result = await stageRetainedAssets({
+      distDir,
+      revision: 'rev-new',
+      liveOrigin: 'https://windy-av-preview.pages.dev',
+      fetchImpl
+    });
+
+    expect(result.copied).toBe(5);
+    expect(existsSync(join(distDir, 'assets/m-chunk.js'))).toBe(true);
+    expect(existsSync(join(distDir, 'assets/s-old.css'))).toBe(true);
+    const manifest = JSON.parse(readFileSync(join(distDir, ASSETS_MANIFEST_PATH), 'utf8'));
+    expect(manifest.releases[1]).toEqual({
+      revision: 'rev-old',
+      assets: ['l-old.js', 'm-chunk.js', 'm-old.js', 's-old.css', 'w-old.js']
+    });
+  });
+
+  it('falls back cleanly when assets-manifest.json or /v2/precache.json contains malformed JSON', async () => {
+    const distDir = await makeDist({ 'w-new.js': 'new-code' });
+    const fetchImpl = vi.fn<typeof fetch>(async input => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === `/${ASSETS_MANIFEST_PATH}`) return new Response('{truncated', { headers: { 'content-type': 'application/json' } });
+      if (pathname === '/') return new Response('<meta name="build-deployment" content="rev-old" /><script src="/assets/m-old.js"></script>');
+      if (pathname === '/launches') return new Response('not found', { status: 404 });
+      if (pathname === '/v2/') return new Response('not found', { status: 404 });
+      if (pathname === '/v2/precache.json') return new Response('{bad-json', { headers: { 'content-type': 'application/json' } });
+      if (pathname === '/assets/m-old.js') return new Response('export const x = 1;');
+      return new Response('not found', { status: 404 });
+    });
+
+    const result = await stageRetainedAssets({
+      distDir,
+      revision: 'rev-new',
+      liveOrigin: 'https://windy-av-preview.pages.dev',
+      fetchImpl
+    });
+
+    expect(result.copied).toBe(1);
+    expect(existsSync(join(distDir, 'assets/m-old.js'))).toBe(true);
+  });
+
+  it('drops older retained releases to stay within maxPagesFiles and rejects a base build over the limit', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const distDir = await makeDist({ 'w-new.js': 'new' });
+      const fetchImpl = vi.fn<typeof fetch>(async input => {
+        const pathname = new URL(String(input)).pathname;
+        if (pathname === `/${ASSETS_MANIFEST_PATH}`) {
+          return new Response(JSON.stringify({
+            releases: [
+              { revision: 'rev-2', assets: ['w-r2.js'] },
+              { revision: 'rev-1', assets: ['w-r1a.js', 'w-r1b.js'] }
+            ]
+          }), { headers: { 'content-type': 'application/json' } });
+        }
+        return new Response('ok', { headers: { 'content-type': 'application/javascript' } });
+      });
+      // baseFiles = 2 (index.html + w-new.js), +1 for manifest = 3; maxPagesFiles = 4 leaves room for 1 retained file (rev-2), dropping rev-1.
+      const result = await stageRetainedAssets({
+        distDir,
+        revision: 'rev-3',
+        liveOrigin: 'https://windy-av-preview.pages.dev',
+        fetchImpl,
+        maxPagesFiles: 4
+      });
+      expect(result).toEqual({ baseFiles: 2, copied: 1, totalFiles: 4, retainedReleases: 1 });
+      expect(existsSync(join(distDir, 'assets/w-r2.js'))).toBe(true);
+      expect(existsSync(join(distDir, 'assets/w-r1a.js'))).toBe(false);
+
+      await expect(stageRetainedAssets({
+        distDir,
+        revision: 'rev-3',
+        liveOrigin: null,
+        maxPagesFiles: 2
+      })).rejects.toThrow(/exceeding the 2-file limit/);
+    } finally { vi.restoreAllMocks(); }
+  });
+
+  it('polls / and /v2/ through a deploy switch and records zero 404s when old and new chunks stay reachable, and records 404s when a chunk is missing', async () => {
+    const abort = new AbortController();
+    let tick = 0;
+    const okFetch = vi.fn<typeof fetch>(async input => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/') {
+        tick++;
+        if (tick >= 3) abort.abort();
+        // Simulates old -> new -> brief flip back to old -> new across ticks.
+        const rev = tick === 2 ? 'new' : 'old';
+        return new Response(`<meta name="build-deployment" content="${rev}" /><script src="/assets/m-${rev}.js"></script>`);
+      }
+      if (pathname === '/v2/') {
+        const rev = tick >= 2 ? 'new' : 'old';
+        return new Response(`<meta name="build-deployment" content="${rev}" /><script src="/assets/w-${rev}.js"></script>`);
+      }
+      return new Response('', { status: 200, headers: { 'content-type': 'application/javascript' } });
+    });
+
+    const clean = await watchPagesAssets({
+      origins: ['https://www.windmark.app'],
+      intervalMs: 1,
+      signal: abort.signal,
+      fetchImpl: okFetch
+    });
+    expect(clean.polls).toBeGreaterThanOrEqual(2);
+    expect(clean.assetChecks).toBeGreaterThanOrEqual(4);
+    expect(clean.failures).toEqual([]);
+
+    // When a chunk named by /v2/ returns 404, watchPagesAssets records the failure.
+    const abortFail = new AbortController();
+    const failFetch = vi.fn<typeof fetch>(async input => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/') return new Response('<script src="/assets/m-ok.js"></script>');
+      if (pathname === '/v2/') return new Response('<script src="/assets/w-gone.js"></script>');
+      if (pathname === '/assets/w-gone.js') {
+        abortFail.abort();
+        return new Response('not found', { status: 404 });
+      }
+      return new Response('', { status: 200, headers: { 'content-type': 'application/javascript' } });
+    });
+    const broken = await watchPagesAssets({
+      origins: ['https://www.windmark.app'],
+      intervalMs: 1,
+      signal: abortFail.signal,
+      fetchImpl: failFetch
+    });
+    expect(broken.failures).toEqual([
+      expect.objectContaining({ url: 'https://www.windmark.app/assets/w-gone.js', status: 404 })
+    ]);
+  });
   });
 
   it('declares Referrer-Policy: strict-origin-when-cross-origin in apps/preview/public/_headers', () => {

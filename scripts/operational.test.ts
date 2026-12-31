@@ -136,6 +136,7 @@ describe('declarative workflows', () => {
     });
     expect(record(deploy.outputs).deployed).toBe('${{ steps.release.outputs.deployed }}');
     expect(record(deploy.outputs).v2_missing).toBe('${{ steps.release.outputs.v2_missing }}');
+    expect(record(alert.env).FAILED).toBe("${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}");
     expect(record(alert.env).SUCCEEDED).toBe("${{ needs.verify.result == 'success' && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' }}");
   });
 

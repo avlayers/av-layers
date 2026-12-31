@@ -191,6 +191,7 @@ export {
 } from './size.ts';
 export {
   assign,
+  DRAWINGS,
   FULL_PAGES,
   glideWing,
   GUIDE_PAGES,

@@ -1,4 +1,5 @@
 import { MINUTE_MS } from '@av/contracts/time';
+import type { GeographicBounds } from '@av/contracts/geometry';
 import { signal, type ReadonlySignal } from '@preact/signals';
 import type { ModelId } from '@av/contracts/publication';
 import type { maplibregl } from '../features/map/map-controller';
@@ -22,6 +23,8 @@ export const packsOpen = signal(false), packsProgress = signal<number | null>(nu
 export const packStates = signal<ReadonlyMap<string, PackState>>(new Map());
 /** Models with a live run held on the device, updated by the packs chunk once loaded. */
 export const heldModels = signal<ReadonlySet<ModelId>>(new Set());
+/** Saved area bounds whose stored run the device can draw offline, updated by the packs chunk once loaded. */
+export const heldAreas = signal<readonly GeographicBounds[]>([]);
 
 /**
  * The route kept offline, encoded as the planner stores routes: its pack follows this route, not the one on screen.
@@ -64,6 +67,10 @@ function sameSet<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
   return true;
 }
 
+function sameAreas(a: readonly GeographicBounds[], b: readonly GeographicBounds[]): boolean {
+  return a.length === b.length && a.every((box, i) => box.every((value, j) => value === b[i]![j]));
+}
+
 /** How long after the first forecast is on screen a device with packs waits before it checks them for new runs. */
 const SYNC_DELAY_MS = 4_000;
 /** How long after a check the app, brought back to the front, checks again: models publish hours apart. */
@@ -97,7 +104,7 @@ export interface PackSessionDeps {
   /** The resolved forecast model currently displayed on the map, if any. */
   readonly model?: ReadonlySignal<ModelId | null>;
   readonly opened: (open: boolean) => void;
-  readonly progress: (fraction: number | null, stopped: boolean, held: boolean, states: ReadonlyMap<string, PackState>, models: ReadonlySet<ModelId>) => void;
+  readonly progress: (fraction: number | null, stopped: boolean, held: boolean, states: ReadonlyMap<string, PackState>, models: ReadonlySet<ModelId>, areas?: readonly GeographicBounds[]) => void;
   readonly hint: (text: string, tone?: 'info' | 'warn') => void;
 }
 
@@ -139,10 +146,11 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
       deps.root.toggleAttribute('data-packs', open);
       if (open !== was) deps.onOpenChange?.(open);
     },
-    progress: (fraction, stopped, held, states, models) => {
+    progress: (fraction, stopped, held, states, models, areas) => {
       packsProgress.value = fraction; packsFailed.value = stopped; packsHeld.value = held;
       if (!sameStates(packStates.peek(), states)) packStates.value = states;
       if (!sameSet(heldModels.peek(), models)) heldModels.value = models;
+      if (areas && !sameAreas(heldAreas.peek(), areas)) heldAreas.value = areas;
       if (states.size > 0) {
         if (keepArmed && !keepWarned && keepToasted(iosBrowserTab(), 0)) {
           keepWarned = true;
@@ -191,7 +199,7 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   const reconnect = () => { if (!session) autoSync(); };
   window.addEventListener('online', reconnect, { signal: deps.signal });
   deps.signal.addEventListener('abort', onNetworkChange(reconnect), { once: true });
-  deps.signal.addEventListener('abort', () => { clearTimeout(timer); packStates.value = new Map(); heldModels.value = new Set(); }, { once: true });
+  deps.signal.addEventListener('abort', () => { clearTimeout(timer); packStates.value = new Map(); heldModels.value = new Set(); heldAreas.value = []; }, { once: true });
   return {
     toggle: () => { armKeep(); return ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')); },
     escape: () => session?.escape() ?? false,

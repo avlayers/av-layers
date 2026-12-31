@@ -1,6 +1,6 @@
 import { HOUR_MS } from '@av/contracts/time';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -19,7 +19,7 @@ import { confirmActivation } from './activation-confirm.js';
 import { probeCandidate } from './candidate-probe.js';
 import { assertCurrentMain, downloadForecastArtifact, isCurrentMain, servesRevision, SUPERSEDED, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
-import { apiHealth, availableModels, mcpOrigin, readResponseBytes, retryProbe, verifyApiDeployment, verifyMcpDeployment, verifyPublishedForecast, verifyWorkerReadiness, type RetryOptions } from './smoke-api.js';
+import { apiHealth, availableModels, htmlAssetPaths, MAX_ASSET_BYTES, mcpOrigin, moduleAssetPaths, readResponseBytes, retryProbe, runPool, verifyApiDeployment, verifyMcpDeployment, verifyPublishedForecast, verifyWorkerReadiness, watchPagesAssets, type RetryOptions } from './smoke-api.js';
 import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
 
 export type WranglerConfig = Record<Environment, { name: string; bucket: string }>;
@@ -147,7 +147,227 @@ export async function withTilesSecrets<T>(
     rmSync(dir, { recursive: true, force: true });
   }
 }
-export const PAGES_VERIFICATION_PATHS = ['/', '/launches'] as const;
+export const PAGES_VERIFICATION_PATHS = ['/', '/launches', '/v2/'] as const;
+/** Cloudflare Pages per-deployment file limit (https://developers.cloudflare.com/pages/platform/limits/#files). */
+export const PAGES_MAX_FILES = 20_000;
+/** Number of prior releases whose hashed `/assets/*` files are copied into the new Pages upload. */
+export const RETAINED_ASSET_RELEASES = 3;
+/** Root-level manifest (outside `/assets/`, so not served immutable) tracking retained hashed assets by release. */
+export const ASSETS_MANIFEST_PATH = 'assets-manifest.json';
+/** Preview branch used to upload content-hashed files into the Pages project before promoting `main`. */
+const PAGES_PREWARM_BRANCH = 'prewarm';
+const ASSET_CONCURRENCY = 16;
+const HASHED_ASSET_RE = /^(?!.*\.\.)[A-Za-z0-9._-]+\.(?:js|css|wasm|woff2?|png|svg|webp)$/;
+
+const assetManifestSchema = z.object({
+  releases: z.array(z.object({
+    revision: z.string().min(1),
+    assets: z.array(z.string().regex(HASHED_ASSET_RE))
+  }))
+});
+
+function parseJsonOrNull(text: string): unknown {
+  try { return JSON.parse(text); }
+  catch { return null; }
+}
+
+async function countFiles(dir: string): Promise<number> {
+  let total = 0;
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    total += entry.isDirectory() ? await countFiles(join(dir, entry.name)) : 1;
+  }
+  return total;
+}
+
+/** Extracts the deployment-specific preview URL printed by `wrangler pages deploy`. */
+export function parsePagesDeployUrl(output: string, pagesUrl: string): string | null {
+  const host = new URL(pagesUrl).hostname.replaceAll('.', '\\.');
+  return new RegExp(`https://[a-z0-9-]+\\.${host}\\b`, 'i').exec(output)?.[0] ?? null;
+}
+
+async function discoverLiveAssets(liveOrigin: string, fetchImpl: typeof fetch, timeoutMs: number): Promise<{ revision: string | null; assets: string[] }> {
+  const seen = new Set<string>();
+  let revision: string | null = null;
+  let wave: string[] = [];
+  for (const path of PAGES_VERIFICATION_PATHS) {
+    const response = await fetchImpl(new URL(path, liveOrigin), {
+      cache: 'no-store',
+      headers: { accept: 'text/html' },
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!response.ok) { await response.body?.cancel(); continue; }
+    const html = new TextDecoder().decode(await readResponseBytes(response));
+    revision ??= /name="build-deployment" content="([^"]+)"/.exec(html)?.[1] ?? null;
+    for (const assetPath of htmlAssetPaths(html)) {
+      const name = assetPath.slice('/assets/'.length);
+      if (HASHED_ASSET_RE.test(name) && !seen.has(name)) {
+        seen.add(name);
+        wave.push(name);
+      }
+    }
+  }
+  const precache = await fetchImpl(new URL('/v2/precache.json', liveOrigin), {
+    cache: 'no-store',
+    headers: { accept: 'application/json' },
+    signal: AbortSignal.timeout(timeoutMs)
+  }).catch(() => null);
+  if (precache) {
+    if (precache.ok && !precache.headers.get('content-type')?.includes('text/html')) {
+      const parsed = z.object({ urls: z.array(z.string()) }).safeParse(
+        parseJsonOrNull(new TextDecoder().decode(await readResponseBytes(precache)))
+      );
+      if (parsed.success) {
+        for (const url of parsed.data.urls) {
+          if (!url.startsWith('/assets/')) continue;
+          const name = url.slice('/assets/'.length);
+          if (HASHED_ASSET_RE.test(name) && !seen.has(name)) {
+            seen.add(name);
+            wave.push(name);
+          }
+        }
+      }
+    } else {
+      await precache.body?.cancel();
+    }
+  }
+  while (wave.length > 0) {
+    const jsWave = wave.filter(name => name.endsWith('.js'));
+    const next: string[] = [];
+    await runPool(jsWave, ASSET_CONCURRENCY, async name => {
+      const response = await fetchImpl(new URL(`/assets/${name}`, liveOrigin), { signal: AbortSignal.timeout(timeoutMs) });
+      if (!response.ok || response.headers.get('content-type')?.includes('text/html') || !response.body) {
+        await response.body?.cancel();
+        return;
+      }
+      const js = new TextDecoder().decode(await readResponseBytes(response, MAX_ASSET_BYTES));
+      for (const depPath of moduleAssetPaths(js)) {
+        const dep = depPath.slice('/assets/'.length);
+        if (HASHED_ASSET_RE.test(dep) && !seen.has(dep)) {
+          seen.add(dep);
+          next.push(dep);
+        }
+      }
+    });
+    wave = next;
+  }
+  return { revision, assets: [...seen].sort() };
+}
+
+async function readLiveAssetReleases(
+  liveOrigin: string,
+  fetchImpl: typeof fetch,
+  timeoutMs: number
+): Promise<Array<{ revision: string; assets: string[] }>> {
+  const response = await fetchImpl(new URL(`/${ASSETS_MANIFEST_PATH}`, liveOrigin), {
+    cache: 'no-store',
+    headers: { accept: 'application/json' },
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (response.ok && !response.headers.get('content-type')?.includes('text/html')) {
+    const parsed = assetManifestSchema.safeParse(
+      parseJsonOrNull(new TextDecoder().decode(await readResponseBytes(response)))
+    );
+    if (parsed.success) return parsed.data.releases;
+  } else {
+    await response.body?.cancel();
+  }
+  const live = await discoverLiveAssets(liveOrigin, fetchImpl, timeoutMs);
+  return live.assets.length > 0 ? [{ revision: live.revision ?? 'live', assets: live.assets }] : [];
+}
+
+/**
+ * Copies hashed `/assets/*` files from recent live releases into `distDir/assets` so pages still open or cached keep
+ * loading across a deploy, drops releases older than `maxPriorReleases` or over `maxPagesFiles`, and writes
+ * `assets-manifest.json` at the root of `distDir`.
+ */
+export async function stageRetainedAssets(options: {
+  distDir: string;
+  revision: string;
+  liveOrigin: string | null;
+  fetchImpl?: typeof fetch;
+  maxPriorReleases?: number;
+  maxPagesFiles?: number;
+  timeoutMs?: number;
+  tolerateFetchError?: boolean;
+}): Promise<{ baseFiles: number; copied: number; totalFiles: number; retainedReleases: number }> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const maxPriorReleases = options.maxPriorReleases ?? RETAINED_ASSET_RELEASES;
+  const maxPagesFiles = options.maxPagesFiles ?? PAGES_MAX_FILES;
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  const assetsDir = join(options.distDir, 'assets');
+  await mkdir(assetsDir, { recursive: true });
+  const currentAssets = (await readdir(assetsDir)).filter(name => HASHED_ASSET_RE.test(name)).sort();
+  const currentSet = new Set(currentAssets);
+  const manifestPath = join(options.distDir, ASSETS_MANIFEST_PATH);
+  const manifestDelta = existsSync(manifestPath) ? 0 : 1;
+  const baseFiles = await countFiles(options.distDir);
+  if (baseFiles + manifestDelta > maxPagesFiles) {
+    throw new Error(`Pages deployment has ${baseFiles + manifestDelta} files, exceeding the ${maxPagesFiles}-file limit`);
+  }
+
+  let priorReleases: Array<{ revision: string; assets: string[] }> = [];
+  if (options.liveOrigin && maxPriorReleases > 0) {
+    try {
+      priorReleases = (await readLiveAssetReleases(options.liveOrigin, fetchImpl, timeoutMs))
+        .filter(release => release.revision !== options.revision)
+        .slice(0, maxPriorReleases);
+    } catch (error) {
+      if (!options.tolerateFetchError) throw error;
+      console.warn(`Deployment: could not read live assets to retain (${String(error)}); continuing with current release only`);
+    }
+  }
+
+  const remainingBudget = maxPagesFiles - baseFiles - manifestDelta;
+  const planned = new Set<string>();
+  const selectedReleases: Array<{ revision: string; assets: string[] }> = [];
+  for (const release of priorReleases) {
+    const needed = release.assets.filter(name => !currentSet.has(name) && !planned.has(name));
+    if (planned.size + needed.length > remainingBudget) {
+      console.warn(`Deployment: dropping retained assets from ${release.revision} to stay within the ${maxPagesFiles}-file Pages limit`);
+      break;
+    }
+    for (const name of needed) planned.add(name);
+    selectedReleases.push(release);
+  }
+
+  const copied = new Set<string>();
+  if (options.liveOrigin && planned.size > 0) {
+    const origin = options.liveOrigin;
+    await runPool([...planned], ASSET_CONCURRENCY, async name => {
+      try {
+        const response = await fetchImpl(new URL(`/assets/${name}`, origin), { signal: AbortSignal.timeout(timeoutMs) });
+        if (!response.ok || response.headers.get('content-type')?.includes('text/html')) {
+          await response.body?.cancel();
+          console.warn(`Deployment: skipped missing prior asset /assets/${name} (status ${response.status})`);
+          return;
+        }
+        const bytes = await readResponseBytes(response, MAX_ASSET_BYTES);
+        await writeFile(join(assetsDir, name), bytes);
+        copied.add(name);
+      } catch (error) {
+        console.warn(`Deployment: skipped prior asset /assets/${name} (${String(error)})`);
+      }
+    });
+  }
+
+  const keptReleases = selectedReleases
+    .map(release => ({
+      revision: release.revision,
+      assets: release.assets.filter(name => currentSet.has(name) || copied.has(name))
+    }))
+    .filter(release => release.assets.length > 0);
+
+  await writeFile(manifestPath, JSON.stringify({
+    releases: [{ revision: options.revision, assets: currentAssets }, ...keptReleases]
+  }));
+
+  return {
+    baseFiles,
+    copied: copied.size,
+    totalFiles: baseFiles + copied.size + manifestDelta,
+    retainedReleases: keptReleases.length
+  };
+}
 
 /** The Pages origins a deploy verifies after publishing: the canonical pages.dev host, plus the custom domain on production. */
 export function pagesVerificationUrls(targetEnv: Environment, pagesUrl: string): string[] {
@@ -162,8 +382,10 @@ export async function verifyPagesRevision(options: RetryOptions & {
   url: string; expectedDeploymentId: string; apiBaseUrl: string; fetchImpl?: typeof fetch; timeoutMs?: number;
 }): Promise<void> {
   const marker = deploymentMarker(options.expectedDeploymentId);
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 30_000;
   await retryProbe('Pages revision', async () => {
-    const response = await (options.fetchImpl ?? fetch)(options.url, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(options.timeoutMs ?? 30_000) });
+    const response = await fetchImpl(options.url, { cache: 'no-store', headers: { accept: 'text/html' }, signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok) { await response.body?.cancel(); throw new Error(`status ${response.status}`); }
     const html = new TextDecoder().decode(await readResponseBytes(response));
     if (!html.includes(marker)) throw new Error('served HTML does not contain the expected revision marker');
@@ -176,13 +398,36 @@ export async function verifyPagesRevision(options: RetryOptions & {
     if (response.headers.get('referrer-policy')?.trim().toLowerCase() !== 'strict-origin-when-cross-origin') {
       throw new Error('served HTML lacks Referrer-Policy: strict-origin-when-cross-origin');
     }
-    const assets = new Set(html.match(/\/assets\/[\w.-]+\.(?:js|css)\b/g));
-    if (![...assets].some(path => path.endsWith('.js'))) throw new Error('served HTML references no /assets/*.js bundle');
-    for (const path of assets) {
-      const asset = await (options.fetchImpl ?? fetch)(new URL(path, options.url), { method: 'HEAD', signal: AbortSignal.timeout(options.timeoutMs ?? 30_000) });
-      await asset.body?.cancel();
-      if (!asset.ok || asset.headers.get('content-type')?.includes('text/html')) throw new Error(`asset ${path} status ${asset.status}`);
-      if (!asset.headers.get('cache-control')?.includes('immutable')) throw new Error('hashed assets are not served immutable');
+    const initialAssets = htmlAssetPaths(html);
+    if (!initialAssets.some(path => path.endsWith('.js'))) throw new Error('served HTML references no /assets/*.js bundle');
+    const seen = new Set(initialAssets);
+    let wave = initialAssets;
+    while (wave.length > 0) {
+      const next: string[] = [];
+      await runPool(wave, ASSET_CONCURRENCY, async path => {
+        const isJs = path.endsWith('.js');
+        const asset = await fetchImpl(new URL(path, options.url), {
+          method: isJs ? 'GET' : 'HEAD',
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+        if (!asset.ok || asset.headers.get('content-type')?.includes('text/html')) {
+          await asset.body?.cancel();
+          throw new Error(`asset ${path} status ${asset.status}`);
+        }
+        if (!asset.headers.get('cache-control')?.includes('immutable')) {
+          await asset.body?.cancel();
+          throw new Error('hashed assets are not served immutable');
+        }
+        if (!isJs || !asset.body) { await asset.body?.cancel(); return; }
+        const js = new TextDecoder().decode(await readResponseBytes(asset, MAX_ASSET_BYTES));
+        for (const dep of moduleAssetPaths(js)) {
+          if (!seen.has(dep)) {
+            seen.add(dep);
+            next.push(dep);
+          }
+        }
+      });
+      wave = next;
     }
   }, options);
 }
@@ -339,6 +584,10 @@ interface PairSteps extends Omit<ApiDeploySteps, 'deploy'> {
   revision(): Promise<string>;
   workerVersion(version: string): Promise<string>;
   compatible(revision: string, local: boolean): Promise<void>;
+  /** Upload the built Pages files to a preview branch before promoting production. */
+  stagePages?(): Promise<void>;
+  /** Polls live Pages assets through promotion until aborted. */
+  watchPages?(signal: AbortSignal): Promise<void>;
   promote(): Promise<void>;
   verifyPages(revision: string): Promise<void>;
   restore(id: string): Promise<void>;
@@ -496,10 +745,23 @@ export async function deployPair(environment: Environment, revision: string, ste
     try {
       if (old && oldShellHealthy) await steps.compatible(old, false);
       await checkLive(prior.id, { version: candidate });
-      attempted = true;
-      await steps.promote();
-      await retryProbe('Candidate Pages', readCandidate, steps.retry);
-      await steps.verifyPages(revision);
+      if (steps.stagePages) {
+        await steps.stagePages();
+        await checkLive(prior.id, { version: candidate });
+      }
+      const watchAbort = steps.watchPages ? new AbortController() : null;
+      const watchDone = watchAbort ? steps.watchPages!(watchAbort.signal).catch(error => {
+        console.warn(`Pages deploy watcher failed: ${String(error)}`);
+      }) : null;
+      try {
+        attempted = true;
+        await steps.promote();
+        await retryProbe('Candidate Pages', readCandidate, steps.retry);
+        await steps.verifyPages(revision);
+      } finally {
+        watchAbort?.abort();
+        await watchDone;
+      }
       if (targetAirspace && !airspaceLiveBefore && steps.airspaceReady) {
         await retryProbe('Airspace assets', async () => {
           if (!await steps.airspaceReady!(targetAirspace)) throw new Error('Airspace assets are not live');
@@ -753,6 +1015,15 @@ export async function runOperation(command: string): Promise<void> {
   // Adds v2 (docs/swap.md).
   await pnpm(['fronts'], buildEnv);
   if (await superseded()) return;
+  const retained = await stageRetainedAssets({
+    distDir: 'apps/preview/dist',
+    revision: deploymentId,
+    liveOrigin: pages.id ? pages.url : null,
+    tolerateFetchError: repair
+  });
+  const retainedNote = `Pages upload: ${retained.totalFiles}/${PAGES_MAX_FILES} files (${retained.copied} retained from ${retained.retainedReleases} prior release(s))`;
+  console.log(retainedNote);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${retainedNote}\n`);
   if (process.env.VITE_SATELLITE_TILES) {
     const tiles = (args: string[], capture = false, childEnv: NodeJS.ProcessEnv = process.env) =>
       pnpm(['--filter', '@av/tiles', 'exec', 'wrangler', ...args, '--env', cloud.targetEnv], childEnv, capture);
@@ -799,6 +1070,25 @@ export async function runOperation(command: string): Promise<void> {
       const { checkShell } = await import('./check-shell.js');
       await checkShell(pages.url, cloud.apiBaseUrl, revision, local);
     },
+    stagePages: async () => {
+      const output = await pnpm(['exec', 'wrangler', 'pages', 'deploy', 'apps/preview/dist', '--project-name', cloud.pagesProjectName,
+        '--branch', PAGES_PREWARM_BRANCH, '--commit-hash', GITHUB_SHA, '--commit-message', deploymentId], process.env, true);
+      const previewUrl = parsePagesDeployUrl(output, pages.url);
+      if (!previewUrl) throw new Error('Missing preview URL in Wrangler pages deploy output');
+      for (const path of PAGES_VERIFICATION_PATHS) {
+        await verifyPagesRevision({ url: new URL(path, previewUrl).href, expectedDeploymentId: deploymentId, apiBaseUrl: cloud.apiBaseUrl });
+      }
+    },
+    watchPages: pages.id ? async signal => {
+      const result = await watchPagesAssets({ origins: pagesUrls, paths: ['/', '/v2/'], signal });
+      const summary = JSON.stringify({ event: 'pages-deploy-watch', polls: result.polls, assetChecks: result.assetChecks, failures: result.failures.length });
+      console.log(summary);
+      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n    ${summary}\n`);
+      if (result.failures.length > 0) {
+        const sample = result.failures.slice(0, 5).map(item => `${item.status} ${item.url}`).join(', ');
+        console.log(`::warning title=Pages deploy asset 404::${result.failures.length} asset failure(s) during promotion (${sample})`);
+      }
+    } : undefined,
     promote: async () => {
       await pnpm(['exec', 'wrangler', 'pages', 'deploy', 'apps/preview/dist', '--project-name', cloud.pagesProjectName,
         '--branch', 'main', '--commit-hash', GITHUB_SHA, '--commit-message', deploymentId]);

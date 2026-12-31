@@ -48,6 +48,9 @@ export type LayerId = 'call' | 'speed' | 'xc' | Exclude<FieldId, 'rain' | 'rise'
 /** Overlays of the map, in the order of their buttons. */
 export const OVERLAYS = ['launches', 'wind', 'rain', 'cloud', 'airspace', 'meeting', 'pressure'] as const;
 export type Overlay = (typeof OVERLAYS)[number];
+/** Drawing options for the wind and the values on the map. */
+export const DRAWINGS = ['flow', 'marks', 'speeds', 'numbers', 'peaks'] as const;
+export type Drawing = (typeof DRAWINGS)[number];
 
 /** A requested place that is still loading. */
 export interface RequestedPlace extends LatLon {
@@ -79,18 +82,13 @@ export interface XcState extends XcOptions {
 }
 /** Range of the opacity of the colours. */
 export const OPACITY: ValueRange = [0.15, 1];
-export interface MapState extends Record<Overlay, boolean>, View {
+export interface MapState extends Record<Overlay | Drawing, boolean>, View {
   layer: LayerId;
   /** Shows the calls while `layer` keeps the selection. */
   hidesLayer: boolean;
   /** Opacity of the colours. */
   opacity: number;
   height: WindHeight;
-  /** Styles of the wind: moving lines, marks and numbers. */
-  flow: boolean;
-  marks: boolean;
-  numbers: boolean;
-  peaks: boolean;
 }
 
 /** What a pilot sets once for all glides: the wing, and the least height at a goal, m above the ground. */
@@ -356,6 +354,7 @@ export const NEW_MAP: State['map'] = {
   height: { kind: 'surface' },
   flow: true,
   marks: false,
+  speeds: false,
   numbers: false,
   peaks: false,
   launches: true,

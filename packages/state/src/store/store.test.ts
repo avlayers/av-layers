@@ -52,7 +52,7 @@ describe('stored data', () => {
       wing: { ratio: 10, speed: 12, sink: 0.2, goalHeight: 150 }
     };
     const limits = { ...LOOSE, gust: kmh(23) };
-    const map = { layer: 'climb', wind: true, marks: true, height: { kind: 'sea', metres: 2000 } };
+    const map = { layer: 'climb', wind: true, marks: true, speeds: true, height: { kind: 'sea', metres: 2000 } };
     Object.assign(S, settings, { limits });
     Object.assign(S.map, map, { x: 196_100, y: 130_900, k: 2 });
     save(store);

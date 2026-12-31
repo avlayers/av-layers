@@ -66,7 +66,7 @@ export class MemoryStorage implements ObjectStorage {
     await this.afterPut?.(key);
   }
   async list(prefix: string): ReturnType<ObjectStorage['list']> {
-    return [...this.objects].filter(([key]) => key.startsWith(prefix)).map(([key, object]) => ({ key, size: object.bytes.length, lastModified: object.lastModified ?? new Date(0) }));
+    return [...this.objects].filter(([key]) => key.startsWith(prefix)).map(([key, object]) => ({ key, size: object.bytes.length, etag: this.etag(key)!, lastModified: object.lastModified ?? new Date(0) }));
   }
   async delete(keys: string[]) { for (const key of keys) this.objects.delete(key); }
 }

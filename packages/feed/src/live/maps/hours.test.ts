@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT, WIND_HEIGHTS } from '@av/contracts/wind-data';
-import { call, facts, latLon, type Call, type Spot } from '@av/pilot';
+import { call, callText, DEFAULT_LIMITS, facts, kmh, latLon, type Call, type Spot } from '@av/pilot';
 import { windAt, type Hour, type Level } from '@av/air';
 import { LOOSE } from '../../../../pilot/test/limits.ts';
 import { blow, CLEAR, noon, slope } from '../../../../pilot/test/noon.ts';
@@ -39,7 +39,7 @@ describe('an hour from the tiles', () => {
   it('has the values of the tiles and of the column, and null for values that they do not have', () => {
     expect(read()).toEqual({
       ...when,
-      ...{ rough: null, ground: 1200, pressure: null, temp: null, dew: null, u: 2, v: 0 },
+      ...{ rough: 'nearby', ground: 1200, pressure: null, temp: null, dew: null, u: 2, v: 0 },
       ...{ gust: 7, rain: 0.2, storm: 1, risks: null, cape: null, stars: 3, sight: 9000 },
       cover: { all: 0.4, low: 0.3, mid: 0.6, high: null },
       bands: { low: 3200, mid: 7200 },
@@ -207,14 +207,55 @@ describe('a mark on the map', () => {
   const BOX = [195_000, 129_000, 196_000, 130_000] as const;
   const PLACE = latLon([195_400, 129_400]);
 
-  it('has the same verdict as the page of the launch, and is not complete without the column of the model', () => {
+  it('has the same verdict as the page of the launch, qualified as approximate from overview tiles', () => {
     const [hour, spot] = [noon(), slope()];
     const mark = (column: Column | null) => callOf(hourAt(tilesOf(hour), hour, spot, column)!, spot);
     expect([mark(columnOf(hour)), callOf(hour, spot), mark(null)]).toMatchObject([
-      { verdict: 'ok', soft: false },
-      { verdict: 'ok', soft: false },
-      { verdict: 'ok', soft: true }
+      { verdict: 'ok', soft: true, reason: 'nearby' },
+      { verdict: 'ok', soft: false, reason: null },
+      { verdict: 'ok', soft: true, reason: 'storm-unchecked' }
     ]);
+  });
+
+  it('qualifies spatial averaging reversal and unplaced low cloud while preserving vetoes and missing data (#1912)', () => {
+    /* Synthetic control #2: 2×2 terrain block at 1,000 m, NE launch in SW 12 km/h and 3 cells in NE 20 km/h -> mean NE 12 km/h */
+    const spot = slope({ lat: PLACE.lat, lon: PLACE.lon, alt: 1000, faces: 45, sectors: [1, 2, 1, 0, 0, 0, 0, 0] });
+    const [sw12, ne20] = [blow(225, 12), blow(45, 20)];
+    const meanU = (sw12.u + 3 * ne20.u) / 4;
+    const meanV = (sw12.v + 3 * ne20.v) / 4;
+    const point = noon({ from: 225, speed: 12, aloft: 12, aloftFrom: 225, gust: kmh(24), ground: 1000 });
+    const overviewBase = { ...point, u: meanU, v: meanV };
+    const meanTiles: Readers = {
+      ...tilesOf(overviewBase),
+      winds: () => ({
+        ground: 1000,
+        low: [meanU, meanV],
+        levels: WIND_HEIGHTS.slice(0, -1).map(h => level(1000 + h, meanU, meanV))
+      })
+    };
+    const col = columnOf(point);
+    const judgeDefault = (h: Hour) => call(facts(h, spot), spot, DEFAULT_LIMITS, CLEAR);
+
+    const averaged = judgeDefault(hourAt(meanTiles, point, spot, col)!);
+    expect(averaged).toMatchObject({ verdict: 'ok', soft: true, reason: 'nearby' });
+    expect(callText(averaged)).toBe('In limits, Approximate forecast');
+    expect(judgeDefault(point)).toMatchObject({ verdict: 'no', soft: false, reason: 'behind' });
+
+    /* unplaced low cloud on overview tiles is Marginal + soft */
+    const cloudy = judgeDefault(hourAt({ ...meanTiles, lowCover: () => 0.8 }, point, spot, col)!);
+    expect(cloudy).toMatchObject({ verdict: 'care', soft: true, reason: 'low-cloud' });
+    expect(callText(cloudy)).toBe('Marginal, Low cloud, incomplete');
+
+    /* definite veto and missing data stay preserved */
+    expect(judgeDefault(hourAt({ ...meanTiles, rain: () => 3 }, point, spot, col)!)).toMatchObject({
+      verdict: 'no',
+      soft: false,
+      reason: 'rain'
+    });
+    expect(judgeDefault(hourAt({ ...meanTiles, rain: () => null }, point, spot, col)!)).toMatchObject({
+      verdict: 'unknown',
+      reason: 'missing'
+    });
   });
 
   describe('750 m lee wind on wide maps', () => {
@@ -273,11 +314,11 @@ describe('a mark on the map', () => {
       const spot = slope({ lat: PLACE.lat, lon: PLACE.lon, alt: 1000 });
       const sw24 = blow(225, 24);
       const sw18 = blow(225, 18);
-      for (const [at750, bracketing, expected] of [
+      for (const [at750, bracketing, expectedDetail, expectedMark] of [
         /* 24 km/h at +750 m bracketed by NE 10: omitting +750 m interpolates NE 10 (ok) instead of no lee */
-        [sw24, NE10, { verdict: 'no', reason: 'lee' }],
+        [sw24, NE10, { verdict: 'no', reason: 'lee', soft: false }, { verdict: 'no', reason: 'lee', soft: false }],
         /* 18 km/h at +750 m bracketed by SW 24: omitting +750 m interpolates SW 24 (no lee) instead of ok */
-        [sw18, sw24, { verdict: 'ok', soft: false }]
+        [sw18, sw24, { verdict: 'ok', soft: false }, { verdict: 'ok', soft: true, reason: 'nearby' }]
       ] as const) {
         const detail = detailHour(1000, at750, bracketing);
         const windAtHeight = (height: number | 'surface' | 'lift'): Wind => {
@@ -287,8 +328,8 @@ describe('a mark on the map', () => {
         };
         const mark = await markHour(1000, windAtHeight, columnOf(detail), spot);
         expect(mark.levels.map(({ z }) => z)).toContain(1750);
-        expect(callOf(detail, spot)).toMatchObject(expected);
-        expect(callOf(mark, spot)).toMatchObject(expected);
+        expect(callOf(detail, spot)).toMatchObject(expectedDetail);
+        expect(callOf(mark, spot)).toMatchObject(expectedMark);
       }
     });
 
@@ -300,14 +341,14 @@ describe('a mark on the map', () => {
       /* elevated launch at 1,250 m over 1,000 m tile & model terrain: target is 2,000 m MSL (tile +1,000 m) */
       const elevated = slope({ lat: PLACE.lat, lon: PLACE.lon, alt: 1250 });
       const leeAt750Only = await markHour(1000, h => windOf(h === 750 ? sw24 : NE10), col1000, elevated);
-      expect(callOf(leeAt750Only, elevated)).toMatchObject({ verdict: 'ok', soft: false });
+      expect(callOf(leeAt750Only, elevated)).toMatchObject({ verdict: 'ok', soft: true, reason: 'nearby' });
       const leeAt1000 = await markHour(1000, h => windOf(h === 1000 ? sw24 : NE10), col1000, elevated);
       expect(callOf(leeAt1000, elevated)).toMatchObject({ verdict: 'no', reason: 'lee' });
 
       /* model ground (1,250 m) above launch & tile ground (1,000 m): target is 2,000 m MSL (tile +1,000 m) */
       const valley = slope({ lat: PLACE.lat, lon: PLACE.lon, alt: 1000 });
       const highModel = await markHour(1000, h => windOf(h === 750 ? sw24 : NE10), col1250, valley);
-      expect(callOf(highModel, valley)).toMatchObject({ verdict: 'ok', soft: false });
+      expect(callOf(highModel, valley)).toMatchObject({ verdict: 'ok', soft: true, reason: 'nearby' });
 
       /* tile ground (1,250 m) above model ground (1,000 m), launch at 1,250 m: tile +750 m is 2,000 m MSL */
       const ridge = await markHour(1250, h => windOf(h === 750 ? sw24 : NE10), col1000, elevated);
@@ -324,7 +365,7 @@ describe('a mark on the map', () => {
           .filter(h => h !== 750)
           .map(h => 1000 + h)
       );
-      expect(callOf(mark, spot)).toMatchObject({ verdict: 'ok', soft: false });
+      expect(callOf(mark, spot)).toMatchObject({ verdict: 'ok', soft: true, reason: 'nearby' });
     });
   });
 });

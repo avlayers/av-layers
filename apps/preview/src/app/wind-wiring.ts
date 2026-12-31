@@ -118,9 +118,9 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
     relieveDisplay: () => relieve(Math.max(1, protectedBytes())) || overlay.relievePressure(),
     field: overlay,
     publish: {
-      status: status => writer.wind({ status }),
-      quality: overview => writer.wind({ overview }),
-      displayed: displayed => writer.wind({ displayed }),
+      status: status => writer.wind({ status: view.notices.peek().gpuLost ? 'unavailable' : status }),
+      quality: overview => writer.wind({ overview: view.notices.peek().gpuLost ? false : overview }),
+      displayed: displayed => writer.wind({ displayed: view.notices.peek().gpuLost ? false : displayed }),
       reservation: syncReservation,
       groundM: groundM => writer.wind({ groundM }),
       autoStep: next => {

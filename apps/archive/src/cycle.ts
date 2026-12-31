@@ -2,11 +2,8 @@ import { DAY_MS } from '@av/contracts/time';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
-import pMap from 'p-map';
 import * as z from 'zod';
 import {
-  MAX_MANIFEST_BYTES,
-  MAX_MANIFEST_JSON_TOKENS,
   modelIdSchema,
   normalizeLon,
   parseBoundedJson,
@@ -17,19 +14,8 @@ import {
 import { getProduct, MODEL_IDS, PRODUCTS, type Environment } from '@av/contracts/models';
 import { readBuildCandidate } from './build-reader.js';
 import {
-  advanceCompactionCheckpoint,
-  DEFAULT_MAX_COMPACT_DAYS_PER_CYCLE,
-  deferCompactionRecheck,
-  initialCompactionDate,
-  isValidUtcDateString,
-  planCompactionDates,
-  readCompactionCheckpoint
-} from './compact-checkpoint.js';
-import { compactPointGenerations, readLatestCompactionManifest } from './compact.js';
-import {
   computeGenerationHash,
   extractBuildPoints,
-  parseArchiveGenerationManifest,
   type RosterCoordinate
 } from './extract.js';
 import { archiveBuildGrid, gridArchiveKey } from './grids.js';
@@ -46,12 +32,11 @@ import {
   MAX_ROSTER_JSON_TOKENS,
   MAX_ROSTER_SNAPSHOT_BYTES
 } from './roster.js';
-import { sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
+import { isValidUtcDateString, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const DEFAULT_WHOLE_SHARD_THRESHOLD_BYTES = 256 * 1024 * 1024;
 const DEFAULT_MAX_DURATION_MS = 35 * 60 * 1000;
 const RECENT_LIVE_BUILD_WINDOW_MS = 5 * DAY_MS;
-const COMPACT_DISCOVERY_CONCURRENCY = 8;
 
 const environmentSchema = z.enum(['staging', 'production']);
 const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
@@ -461,169 +446,6 @@ function isBuildIdRecent(buildId: string, nowMs: number, windowMs: number): bool
   return dayMs >= nowMs - windowMs;
 }
 
-const COMPACT_DAY_OFFSETS = [-2, -1, 0, 1, 2, 3] as const;
-
-function buildWindow(utcDate: string) {
-  const start = Date.parse(`${utcDate}T00:00:00Z`);
-  return COMPACT_DAY_OFFSETS.map(offset => start + offset * DAY_MS);
-}
-
-/** List each creation day once across the pending cycle dates. Older undated IDs come from the activation ledger. */
-async function listCompactionRuns(
-  store: ArchiveReadStore, prefix: string, dates: readonly string[], ledger: DrainLedgerResult | undefined, signal?: AbortSignal
-) {
-  const prefixes = new Set<string>();
-  for (const day of new Set(dates.flatMap(buildWindow))) {
-    const date = new Date(day).toISOString().slice(0, 10);
-    prefixes.add(`${date.replaceAll('-', '')}T`);
-    prefixes.add(`${date}T`);
-  }
-  for (const { buildId } of ledger?.builds ?? []) {
-    if (parseBuildIdTimestampDayMs(buildId) === null) prefixes.add(`${buildId}/`);
-  }
-  const manifests = await pMap(prefixes, async suffix => {
-    const objects = await store.list(prefix + suffix, signal);
-    return objects.filter(item => item.key.endsWith('/manifest.json'));
-  }, { concurrency: COMPACT_DISCOVERY_CONCURRENCY, signal });
-  return manifests.flat();
-}
-
-interface CompactModelUtcDateParams {
-  readonly archiveStore: ArchiveWriteStore;
-  readonly environment: Environment;
-  readonly model: ModelId;
-  readonly targetCompactDate: string;
-  readonly prefix: string;
-  readonly listedRuns: readonly { readonly key: string }[];
-  readonly activeRosterHash: string | undefined;
-  readonly rosterCoordinatesCache: Map<string, ArchivedRosterCoordinatesSnapshot>;
-  readonly forceRecompact: boolean;
-  readonly now: () => number;
-  readonly signal?: AbortSignal;
-}
-
-async function compactModelUtcDate(params: CompactModelUtcDateParams): Promise<{
-  readonly status: 'compacted' | 'empty';
-  readonly compaction: { readonly model: ModelId; readonly partitionKey: string; readonly seq: number; readonly totalRows: number } | null;
-}> {
-  const {
-    archiveStore,
-    environment,
-    model,
-    targetCompactDate,
-    prefix,
-    listedRuns,
-    activeRosterHash,
-    rosterCoordinatesCache,
-    forceRecompact,
-    now,
-    signal
-  } = params;
-
-  const existingCompaction = await readLatestCompactionManifest(archiveStore, environment, model, targetCompactDate, signal);
-  const lockedByBuildId = new Map<string, string>();
-  for (const src of existingCompaction?.manifest.sources ?? []) {
-    lockedByBuildId.set(src.buildId, src.manifestKey);
-  }
-
-  const days = new Set(buildWindow(targetCompactDate));
-  const candidateManifestKeys = [...lockedByBuildId].map(([buildId, manifestKey]) => ({ buildId, manifestKey }));
-  for (const { key } of listedRuns) {
-    const rel = key.slice(prefix.length).split('/');
-    if (rel.length !== 3) continue;
-    const buildId = rel[0]!;
-    if (lockedByBuildId.has(buildId)) continue;
-    const day = parseBuildIdTimestampDayMs(buildId);
-    if (day === null || days.has(day)) candidateManifestKeys.push({ buildId, manifestKey: key });
-  }
-  if (!candidateManifestKeys.length) return { status: 'empty', compaction: null };
-
-  const inspected = await pMap(candidateManifestKeys, async ({ buildId, manifestKey }) => {
-    const manObj = await archiveStore.get(manifestKey, undefined, MAX_MANIFEST_BYTES, signal);
-    if (!manObj && lockedByBuildId.has(buildId)) throw new Error(`Prior compacted source manifest missing: ${manifestKey}`);
-    if (!manObj) return null;
-    const genMan = parseArchiveGenerationManifest(manObj.bytes);
-    if (lockedByBuildId.get(buildId) === manifestKey) {
-      return { buildId, manifestKey, rosterHash: genMan.rosterHash, matchesDate: true };
-    }
-    const descKey = genMan.files.descriptors.key;
-    const expectedDescKey = manifestKey.replace(/\/manifest\.json$/, '/descriptors.json');
-    if (descKey !== expectedDescKey) {
-      throw new Error(`Descriptors key outside generation prefix: ${descKey}`);
-    }
-    const descObj = await archiveStore.get(descKey, undefined, MAX_MANIFEST_BYTES, signal);
-    if (
-      !descObj
-      || descObj.bytes.byteLength !== genMan.files.descriptors.bytes
-      || sha256Hex(descObj.bytes) !== genMan.files.descriptors.sha256
-    ) {
-      throw new Error(`Descriptors missing or hash mismatch: ${descKey}`);
-    }
-    const desc = parseBoundedJson(descObj.bytes, MAX_MANIFEST_JSON_TOKENS) as { cycle?: unknown };
-    const matchesDate = typeof desc.cycle === 'string' && desc.cycle.slice(0, 10) === targetCompactDate;
-    return { buildId, manifestKey, rosterHash: genMan.rosterHash, matchesDate };
-  }, { concurrency: COMPACT_DISCOVERY_CONCURRENCY, signal });
-
-  const byBuild = new Map<string, { manifestKey: string; rosterHash: string }>();
-  for (const entry of inspected) {
-    if (!entry || !entry.matchesDate) continue;
-    const prev = byBuild.get(entry.buildId);
-    const curIsActive = activeRosterHash !== undefined && entry.rosterHash === activeRosterHash;
-    const prevIsActive = activeRosterHash !== undefined && prev !== undefined && prev.rosterHash === activeRosterHash;
-    if (
-      !prev
-      || (curIsActive && !prevIsActive)
-      || (curIsActive === prevIsActive && entry.manifestKey > prev.manifestKey)
-    ) {
-      byBuild.set(entry.buildId, { manifestKey: entry.manifestKey, rosterHash: entry.rosterHash });
-    }
-  }
-
-  if (byBuild.size === 0) {
-    return { status: 'empty', compaction: null };
-  }
-
-  const allAlreadyCompacted = existingCompaction !== null
-    && byBuild.size === lockedByBuildId.size
-    && [...byBuild.entries()].every(([bId, val]) => lockedByBuildId.get(bId) === val.manifestKey);
-  if (allAlreadyCompacted && !forceRecompact) {
-    return { status: 'compacted', compaction: null };
-  }
-
-  const spatialCellByCoordId = new Map<string, string>();
-  const neededRosters = new Set([...byBuild.values()].map(v => v.rosterHash));
-  for (const rHash of neededRosters) {
-    let snap = rosterCoordinatesCache.get(rHash);
-    if (!snap) {
-      snap = await readArchivedRosterCoordinates(archiveStore, environment, rHash, signal);
-      rosterCoordinatesCache.set(rHash, snap);
-    }
-    for (const c of snap.coordinates) {
-      spatialCellByCoordId.set(c.coordId, c.spatialCellId);
-    }
-  }
-  const sourceManifestKeys = [...byBuild.values()].map(v => v.manifestKey).sort();
-  const compacted = await compactPointGenerations({
-    archiveStore,
-    environment,
-    model,
-    partitionKey: targetCompactDate,
-    sourceManifestKeys,
-    spatialCellByCoordId,
-    now: () => new Date(now()),
-    signal
-  });
-  return {
-    status: 'compacted',
-    compaction: {
-      model,
-      partitionKey: targetCompactDate,
-      seq: compacted.catalog.seq,
-      totalRows: compacted.manifest.totalRows
-    }
-  };
-}
-
 interface RunArchiveCycleOptions {
   readonly liveStore: ArchiveReadStore;
   readonly archiveStore: ArchiveWriteStore;
@@ -634,9 +456,6 @@ interface RunArchiveCycleOptions {
   readonly extractPoints?: boolean;
   readonly extractProfiles?: boolean;
   readonly archiveRegionalGrids?: boolean;
-  readonly compactDate?: string;
-  readonly autoCompactYesterday?: boolean;
-  readonly maxCompactDaysPerCycle?: number;
   readonly wholeShardThresholdBytes?: number;
   readonly maxDurationMs?: number;
   readonly now?: () => number;
@@ -649,7 +468,6 @@ interface ModelCycleSummary {
   readonly gridsArchived: number;
   readonly pointsExtracted: number;
   readonly profilesExtracted: number;
-  readonly compactions: number;
   readonly archivedBuilds: number;
   readonly recoverableBuilds: number;
   readonly expiringSoonBuilds: number;
@@ -667,7 +485,6 @@ export interface RunArchiveCycleSummary {
   readonly gridsArchived: readonly { readonly model: ModelId; readonly buildId: string }[];
   readonly pointsExtracted: readonly { readonly model: ModelId; readonly buildId: string; readonly rowCount: number; readonly readMode: string }[];
   readonly profilesExtracted: readonly { readonly model: ModelId; readonly buildId: string; readonly donorCount: number; readonly readMode: string }[];
-  readonly compactions: readonly { readonly model: ModelId; readonly partitionKey: string; readonly seq: number; readonly totalRows: number }[];
   readonly recoverableBuilds: number;
   readonly deferredBuilds: number;
   readonly expiringSoonBuilds: number;
@@ -685,7 +502,6 @@ export interface RunArchiveCycleSummary {
  *    - Archive standalone regional WRF full-grid bundles (`wrf-zarr-v3` models).
  *    - Extract covered point forecasts (`whole-shard` <= threshold, coalesced `range` > threshold).
  *    - Optionally extract deduplicated native atmospheric profiles.
- * 4. Compact a requested UTC cycle date, or retry pending dates through yesterday within `maxCompactDaysPerCycle`.
  */
 async function hasPointGenerationManifest(
   archiveStore: ArchiveReadStore,
@@ -711,9 +527,6 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
     extractPoints = true,
     extractProfiles = false,
     archiveRegionalGrids = true,
-    compactDate,
-    autoCompactYesterday = false,
-    maxCompactDaysPerCycle = DEFAULT_MAX_COMPACT_DAYS_PER_CYCLE,
     wholeShardThresholdBytes = DEFAULT_WHOLE_SHARD_THRESHOLD_BYTES,
     maxDurationMs = DEFAULT_MAX_DURATION_MS,
     now = () => Date.now(),
@@ -728,16 +541,10 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
   if (!Number.isSafeInteger(wholeShardThresholdBytes) || wholeShardThresholdBytes < 0) {
     throw new RangeError(`Invalid wholeShardThresholdBytes (expected non-negative safe integer): ${wholeShardThresholdBytes}`);
   }
-  if (!Number.isSafeInteger(maxCompactDaysPerCycle) || maxCompactDaysPerCycle < 1) {
-    throw new RangeError(`Invalid maxCompactDaysPerCycle (expected positive safe integer): ${maxCompactDaysPerCycle}`);
-  }
   const startedAt = now();
   const models = [...new Set((options.models ?? (MODEL_IDS as readonly ModelId[])).map(m => modelIdSchema.parse(m)))];
   if (models.length === 0) {
     throw new Error('runArchiveCycle requires at least one model ID');
-  }
-  if (compactDate !== undefined && !isValidUtcDateString(compactDate)) {
-    throw new Error(`Invalid compactDate (expected valid UTC YYYY-MM-DD): ${compactDate}`);
   }
 
   const failures: string[] = [];
@@ -779,29 +586,6 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
     }
   }
 
-  // Record each model's first pending date before extraction can exhaust the cycle budget.
-  const plans: { model: ModelId; checkpoint: Awaited<ReturnType<typeof readCompactionCheckpoint>>; targetDates: string[] }[] = [];
-  const reachedCompactionHour = new Date(startedAt).getUTCHours() >= 6;
-  const latestEligibleDate = new Date(startedAt - (reachedCompactionHour ? 1 : 2) * DAY_MS).toISOString().slice(0, 10);
-  const automatic = autoCompactYesterday && reachedCompactionHour;
-  if (compactDate !== undefined) {
-    for (const model of models) plans.push({ model, checkpoint: null, targetDates: [compactDate] });
-  } else if (automatic) {
-    for (const model of models) {
-      signal?.throwIfAborted();
-      try {
-        const checkpoint = await readCompactionCheckpoint(archiveStore, environment, model, signal);
-        const first = checkpoint?.lastCompactedDate ?? await initialCompactionDate(archiveStore, environment, model, latestEligibleDate, signal);
-        const completed = checkpoint && !checkpoint.retry ? checkpoint.lastCompactedDate : null;
-        const targetDates = planCompactionDates(completed, latestEligibleDate, maxCompactDaysPerCycle, first);
-        if (targetDates.length) plans.push({ model, checkpoint, targetDates });
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        failures.push(`compact(${model}/checkpoint): ${msg}`);
-      }
-    }
-  }
-
   // Phase 2: Compile and persist self-describing active roster snapshot when point/profile extraction is enabled.
   let rosterSnapshot: ArchivedRosterCoordinatesSnapshot | null = null;
   if (extractPoints || extractProfiles) {
@@ -840,8 +624,6 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
   const gridsArchived: { model: ModelId; buildId: string }[] = [];
   const pointsExtracted: { model: ModelId; buildId: string; rowCount: number; readMode: string }[] = [];
   const profilesExtracted: { model: ModelId; buildId: string; donorCount: number; readMode: string }[] = [];
-  const pointExtractionFailedModels = new Set<ModelId>();
-  const lateCycles = new Map<ModelId, Set<string>>();
   let deferredBuilds = 0;
   const deferredByModel = new Map<ModelId, number>();
   const markDeferred = (model: ModelId): void => {
@@ -888,7 +670,6 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      pointExtractionFailedModels.add(model);
       failures.push(`manifest(${model}/${buildId}): ${msg}`);
       continue;
     }
@@ -927,12 +708,6 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
         const alreadyExtracted = Boolean(await archiveStore.head(pointManKey, signal))
           || (cand.status === 'archived' && await hasPointGenerationManifest(archiveStore, environment, model, buildId, signal));
         if (!alreadyExtracted) {
-          const date = manifest.cycle.slice(0, 10);
-          if (compactDate === undefined && date <= latestEligibleDate) {
-            const dates = lateCycles.get(model) ?? new Set<string>();
-            dates.add(date);
-            lateCycles.set(model, dates);
-          }
           const genMan = await extractBuildPoints({
             ...candidate.source,
             archiveStore,
@@ -947,7 +722,6 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
         }
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
-        pointExtractionFailedModels.add(model);
         failures.push(`points(${model}/${buildId}): ${msg}`);
       }
     }
@@ -987,105 +761,6 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
     }
   }
 
-  // Phase 4: Optional (or checkpointed catch-up through yesterday >= 06:00 UTC) cycle-date compaction.
-  // A new extraction can land on a completed day between automatic runs.
-  for (const [model, dates] of lateCycles) {
-    try {
-      const plan = plans.find(p => p.model === model);
-      const checkpoint = automatic ? plan?.checkpoint : await readCompactionCheckpoint(archiveStore, environment, model, signal);
-      if (!checkpoint || checkpoint.retry || !dates.has(checkpoint.lastCompactedDate)) continue;
-      if (!plan) {
-        await deferCompactionRecheck(archiveStore, checkpoint, signal);
-      } else if (plan.targetDates[0] !== checkpoint.lastCompactedDate) {
-        plan.targetDates = planCompactionDates(null, latestEligibleDate, maxCompactDaysPerCycle, checkpoint.lastCompactedDate);
-      }
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      failures.push(`compact(${model}/checkpoint): ${msg}`);
-    }
-  }
-  const compactions: { model: ModelId; partitionKey: string; seq: number; totalRows: number }[] = [];
-  if (plans.length) {
-    const isPointExtractionIncomplete = (model: ModelId): boolean =>
-      ledgerErrors.has(model)
-      || (extractPoints && rosterSnapshot === null)
-      || pointExtractionFailedModels.has(model)
-      || (deferredByModel.get(model) ?? 0) > 0;
-    const rosterCoordinatesCache = new Map<string, ArchivedRosterCoordinatesSnapshot>();
-    if (rosterSnapshot) {
-      rosterCoordinatesCache.set(rosterSnapshot.rosterHash, rosterSnapshot);
-    }
-
-    const unfinished = new Set(plans);
-    for (const plan of plans) {
-      signal?.throwIfAborted();
-      if (now() - startedAt >= maxDurationMs) break;
-
-      const { model, targetDates } = plan;
-      let checkpoint = plan.checkpoint;
-      const prefix = `runs/${environment}/${model}/`;
-      let listedRuns: Awaited<ReturnType<ArchiveWriteStore['list']>>;
-      try {
-        listedRuns = await listCompactionRuns(archiveStore, prefix, targetDates, drainedByModel.get(model), signal);
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        failures.push(`compact(${model}): ${msg}`);
-        continue;
-      }
-
-      for (const targetCompactDate of targetDates) {
-        signal?.throwIfAborted();
-        if (now() - startedAt >= maxDurationMs) break;
-        try {
-          const result = await compactModelUtcDate({
-            archiveStore,
-            environment,
-            model,
-            targetCompactDate,
-            prefix,
-            listedRuns,
-            activeRosterHash: rosterSnapshot?.rosterHash,
-            rosterCoordinatesCache,
-            forceRecompact: compactDate !== undefined,
-            now,
-            signal
-          });
-          if (result.compaction) {
-            compactions.push(result.compaction);
-          }
-          if (compactDate === undefined && !isPointExtractionIncomplete(model)) {
-            checkpoint = await advanceCompactionCheckpoint(
-              archiveStore,
-              environment,
-              model,
-              targetCompactDate,
-              result.status,
-              new Date(now()).toISOString(),
-              checkpoint,
-              signal
-            );
-            unfinished.delete(plan);
-          }
-        } catch (error) {
-          const msg = error instanceof Error ? error.message : String(error);
-          failures.push(`compact(${model}/${targetCompactDate}): ${msg}`);
-          // Stop advancing dates for this model so the checkpoint stays before the failed date.
-          break;
-        }
-      }
-    }
-    // A failed recheck has no gap in the dates for the next run to discover.
-    for (const { model, checkpoint, targetDates } of unfinished) {
-      if (!checkpoint || checkpoint.retry || checkpoint.lastCompactedDate !== targetDates[0]) continue;
-      try {
-        await deferCompactionRecheck(archiveStore, checkpoint, signal);
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        failures.push(`compact(${model}/checkpoint): ${msg}`);
-      }
-    }
-  }
-
   const extractedPointKeys = new Set(pointsExtracted.map(p => `${p.model}/${p.buildId}`));
   const gridsByModel = new Map<ModelId, number>();
   for (const g of gridsArchived) gridsByModel.set(g.model, (gridsByModel.get(g.model) ?? 0) + 1);
@@ -1093,8 +768,6 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
   for (const p of pointsExtracted) pointsByModel.set(p.model, (pointsByModel.get(p.model) ?? 0) + 1);
   const profilesByModel = new Map<ModelId, number>();
   for (const p of profilesExtracted) profilesByModel.set(p.model, (profilesByModel.get(p.model) ?? 0) + 1);
-  const compactionsByModel = new Map<ModelId, number>();
-  for (const c of compactions) compactionsByModel.set(c.model, (compactionsByModel.get(c.model) ?? 0) + 1);
 
   let recoverableBuilds = 0;
   let expiringSoonBuilds = 0;
@@ -1138,7 +811,6 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
       gridsArchived: gridsByModel.get(model) ?? 0,
       pointsExtracted: pointsByModel.get(model) ?? 0,
       profilesExtracted: profilesByModel.get(model) ?? 0,
-      compactions: compactionsByModel.get(model) ?? 0,
       archivedBuilds: archivedCount,
       recoverableBuilds: recoverableCount,
       expiringSoonBuilds: expiringSoonCount,
@@ -1157,7 +829,6 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
     gridsArchived,
     pointsExtracted,
     profilesExtracted,
-    compactions,
     recoverableBuilds,
     deferredBuilds,
     expiringSoonBuilds,

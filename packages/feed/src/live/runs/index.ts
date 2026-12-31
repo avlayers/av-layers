@@ -43,6 +43,23 @@ const MAX_PLACES = 4000;
 
 /** Least additional time of a run that is added, ms. */
 const MIN_EXTENSION_MS = 6 * HOUR_MS;
+
+/** Adds the run in `candidates` whose map ends last, in rank order, if its map goes past every run in `covered`. */
+function withLongestMap(
+  candidates: readonly LiveRun[],
+  kept: readonly LiveRun[],
+  covered: readonly LiveRun[] = kept
+): readonly LiveRun[] {
+  let limit = -Infinity;
+  for (const { mapUntil } of covered) if (mapUntil > limit) limit = mapUntil;
+  let extra: LiveRun | null = null;
+  for (const run of candidates)
+    if (run.mapUntil > limit) {
+      limit = run.mapUntil;
+      extra = run;
+    }
+  return extra ? candidates.filter(run => kept.includes(run) || run === extra) : kept;
+}
 export function createRuns(
   api: ApiClient,
   requests: RequestCache,
@@ -86,11 +103,13 @@ export function createRuns(
     const answers = ids.value.map(id => run(id));
     const open = answers.findIndex(({ state }) => state === 'loading');
     const settled = joined(open < 0 ? answers : answers.slice(0, open), ids);
+    const available = (valueOf(settled) ?? []).filter(next => has(next, place));
     const links: LiveRun[] = [];
-    for (const next of valueOf(settled) ?? [])
-      if (has(next, place) && (!links.length || next.end > links.at(-1)!.end + MIN_EXTENSION_MS)) links.push(next);
+    for (const next of available)
+      if (!links.length || next.end > links.at(-1)!.end + MIN_EXTENSION_MS) links.push(next);
+    const all = open < 0 ? withLongestMap(available, links) : links;
     const lack = open < 0 ? lackOf(settled) : LOADING;
-    return links.length ? ready(links, lack) : (lack ?? blank('outside'));
+    return all.length ? ready(all, lack) : (lack ?? blank('outside'));
   };
   const isServed = (id: string): boolean =>
     valueOf(listed())?.entries.some(({ model, available }) => model === id && available) ?? true;
@@ -105,8 +124,11 @@ export function createRuns(
     const best = covering(place, has);
     const first = own && valueOf(own);
     if (!first || !has(first, place)) return best;
-    const later = (valueOf(best) ?? []).filter(({ end }) => end > first.end + MIN_EXTENSION_MS);
-    return ready([first, ...later], lackOf(best));
+    const pool = valueOf(best) ?? [];
+    const later = pool.filter(({ end }) => end > first.end + MIN_EXTENSION_MS);
+    const lack = lackOf(best);
+    const tail = lack?.state !== 'loading' ? withLongestMap(pool, later, [first, ...later]) : later;
+    return ready([first, ...tail], lack);
   };
   return { over, chain, renew, leaveOut: reach.leaveOut };
 }

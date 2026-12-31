@@ -4,10 +4,11 @@ import type { GeographicBounds } from '@av/contracts/geometry';
 import { A, API, BOUNDS, cacheStorage, createPackNetwork, live, NOW } from '~tests/pack-download-fixture';
 import { GLYPHS_URL, SPRITE_URL, VECTOR_TILEJSON_URL, isTerrain } from './sources';
 import { TERRAIN_TILE_SIZE as DEM_TILE_SIZE } from '@av/client/terrain';
-import { tileKey as airspaceTileKey } from '@av/contracts/airspace';
+import { tileKey as airspaceTileKey, TILE_FORMAT } from '@av/contracts/airspace';
 import { SITE_TILES } from '@av/client/site-version';
 import { estimateAssetBytes, packAssetUrls, terrainUrls, vectorMaxZoom } from './assets';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './download';
+import { DEVICE_HEADER } from './reply';
 import { ASSET_CACHE, heldBuilds, openPackStore, packMap, PackQuotaError, packWhole, type PackStore } from './store';
 
 const airspaceRelease = { tag: '' };
@@ -525,6 +526,7 @@ it('re-fetches airspace assets when the airspace release changes, preserves old 
   const pack = await createPack(db, { id: 'airspace-upgrade', name: 'Alps', bounds: BOUNDS }, NOW);
   const initial = await syncPack(deps(withAirspace().fetchImpl, caches), pack.id, live);
   expect(initial.airspaceTag).toBe(tagV1);
+  expect(initial.airspaceFormat).toBe(TILE_FORMAT);
   expect(initial.siteVersion).toBe(INITIAL_SITE_VERSION);
   expect(packWhole(initial, airspaceRelease.tag, NOW)).toBe(true);
   expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(true);
@@ -543,10 +545,22 @@ it('re-fetches airspace assets when the airspace release changes, preserves old 
   expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(true);
   expect(caches.stores.get(ASSET_CACHE)?.has(v1Tile)).toBe(true);
 
+  // Device-served fallback (DEVICE_HEADER) for a new version is rejected and never cached under the new URL.
+  const deviceFallback = withAirspace();
+  const deviceFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === v2Tile) return new Response('old-air-bytes', { status: 200, headers: { [DEVICE_HEADER]: '1' } });
+    return deviceFallback.fetchImpl(input, init);
+  }) as unknown as typeof fetch;
+  await expect(syncPack(deps(deviceFetch, caches), pack.id, live)).rejects.toThrow('Failed to fetch');
+  expect(caches.stores.get(ASSET_CACHE)?.has(v2Tile)).toBe(false);
+  expect(packWhole((await db.get('packs', pack.id))!, airspaceRelease.tag, NOW)).toBe(false);
+
   // Successful replacement sync fetches v2 tile, updates airspaceTag, restores readiness, and prunes v1 assets.
   const upgradedNet = withAirspace();
   const upgraded = await syncPack(deps(upgradedNet.fetchImpl, caches), pack.id, live);
   expect(upgraded.airspaceTag).toBe(tagV2);
+  expect(upgraded.airspaceFormat).toBe(TILE_FORMAT);
   expect(packWhole(upgraded, airspaceRelease.tag, NOW)).toBe(true);
   expect(upgradedNet.seen).toContain(v2Tile);
   expect(caches.stores.get(ASSET_CACHE)?.has(v2Index)).toBe(true);
@@ -560,6 +574,7 @@ it('re-fetches airspace assets when the airspace release changes, preserves old 
   const emptyNet = withAirspace();
   const cleared = await syncPack(deps(emptyNet.fetchImpl, caches), pack.id, live);
   expect(cleared.airspaceTag).toBe('');
+  expect(cleared.airspaceFormat).toBeUndefined();
   expect(packWhole(cleared, airspaceRelease.tag, NOW)).toBe(true);
   expect(emptyNet.seen.some(url => url.includes('/airspace/'))).toBe(false);
   expect(caches.stores.get(ASSET_CACHE)?.has(v2Index)).toBe(false);

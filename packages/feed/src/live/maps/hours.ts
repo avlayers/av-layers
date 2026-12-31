@@ -67,7 +67,7 @@ export function hourAt(
   const lift = read.lift(lat, lon);
   return {
     ...when,
-    rough: null,
+    rough: 'nearby',
     ground,
     pressure: null,
     temp: null,

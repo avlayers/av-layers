@@ -225,11 +225,11 @@ describe('API v5 metadata', () => {
     }
   });
 
-  it('loads the coverage descriptor and tile mask once per sample surface', async () => {
+  it('loads the coverage descriptor once per sample surface without reading tiles.bin', async () => {
     const fixture = createV5Fixture(), keys = () => fixture.get.mock.calls.map(([key]) => key);
     expect((await fixture.sample(commonPoint.lat, commonPoint.lon, '&layers=usable-lift-msl')).status).toBe(200);
     expect(keys().filter(key => key.endsWith('/manifest.json') && key.startsWith('coverage/'))).toHaveLength(1);
-    expect(keys().filter(key => key.endsWith('/tiles.bin'))).toHaveLength(1);
+    expect(keys().filter(key => key.endsWith('/tiles.bin'))).toHaveLength(0);
   });
 });
 

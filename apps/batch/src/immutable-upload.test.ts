@@ -1,7 +1,7 @@
 import { waitFor } from '~tests/wait-for.js';
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { writeImmutable, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
+import { writeImmutable, verifyObjectReceipts, verifyPrefixReceipts, type ObjectReceipt } from './immutable-upload.js';
 
 const waits = vi.hoisted(() => [] as number[]);
 vi.mock('node:timers/promises', () => ({ setTimeout: async (ms: number) => { waits.push(ms); } }));
@@ -129,5 +129,48 @@ describe('an R2 conflict on a conditional create with no object behind it', () =
     const store = storeFailing(1, 500);
     await expect(write(store)).rejects.toThrow('@aws-sdk XML parse error');
     expect(store.put).toHaveBeenCalledOnce();
+  });
+});
+
+describe('verifyPrefixReceipts', () => {
+  const prefix = 'builds/gfs/b1/map-data/';
+  const sha = 'a'.repeat(64);
+  const sample: ObjectReceipt[] = [
+    { key: `${prefix}f003/wind-0.bin`, bytes: 100, sha256: sha, etag: '"e1"' },
+    { key: `${prefix}f003/wind-0.idx`, bytes: 32, sha256: sha, etag: '"e2"' }
+  ];
+  const listedOf = (items: Array<{ key: string; size?: number; etag?: string }>) =>
+    items.map(item => ({ ...item, lastModified: new Date(0) }));
+
+  it('validates prefix and receipts before listing', async () => {
+    const list = vi.fn(async () => []);
+    await expect(verifyPrefixReceipts({ list }, 'builds/gfs/b1/map-data', sample)).rejects.toThrow('Invalid object receipt prefix');
+    await expect(verifyPrefixReceipts({ list }, prefix, [...sample, sample[0]!])).rejects.toThrow('Invalid object receipt');
+    await expect(verifyPrefixReceipts({ list }, prefix, [{ key: 'builds/gfs/b1/other.bin', bytes: 10, sha256: sha, etag: '"e"' }])).rejects.toThrow('Invalid object receipt');
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it('matches keys, sizes and ETags and allows expected extra keys', async () => {
+    const list = vi.fn(async () => listedOf([
+      { key: `${prefix}layout.json`, size: 50, etag: '"layout"' },
+      { key: `${prefix}f003.json`, size: 80, etag: '"frame"' },
+      { key: `${prefix}f003/wind-0.bin`, size: 100, etag: '"e1"' },
+      { key: `${prefix}f003/wind-0.idx`, size: 32, etag: '"e2"' }
+    ]));
+    await verifyPrefixReceipts({ list }, prefix, sample, undefined, new Set([`${prefix}layout.json`, `${prefix}f003.json`]));
+    expect(list).toHaveBeenCalledExactlyOnceWith(prefix, undefined);
+  });
+
+  it('rejects missing keys, wrong sizes, wrong ETags, missing ETags, unexpected extras and duplicates', async () => {
+    const base = [
+      { key: `${prefix}f003/wind-0.bin`, size: 100, etag: '"e1"' },
+      { key: `${prefix}f003/wind-0.idx`, size: 32, etag: '"e2"' }
+    ];
+    await expect(verifyPrefixReceipts({ list: async () => listedOf([base[0]!]) }, prefix, sample)).rejects.toThrow('Remote object receipt mismatch');
+    await expect(verifyPrefixReceipts({ list: async () => listedOf([{ ...base[0]!, size: 99 }, base[1]!]) }, prefix, sample)).rejects.toThrow('Remote object receipt mismatch');
+    await expect(verifyPrefixReceipts({ list: async () => listedOf([{ ...base[0]!, etag: '"other"' }, base[1]!]) }, prefix, sample)).rejects.toThrow('Remote object receipt mismatch');
+    await expect(verifyPrefixReceipts({ list: async () => listedOf([{ key: base[0]!.key, size: 100 }, base[1]!]) }, prefix, sample)).rejects.toThrow('Remote object receipt mismatch');
+    await expect(verifyPrefixReceipts({ list: async () => listedOf([...base, { key: `${prefix}extra.bin`, size: 1, etag: '"x"' }]) }, prefix, sample)).rejects.toThrow('Unexpected remote object');
+    await expect(verifyPrefixReceipts({ list: async () => listedOf([...base, base[0]!]) }, prefix, sample)).rejects.toThrow('Invalid remote object listing');
   });
 });

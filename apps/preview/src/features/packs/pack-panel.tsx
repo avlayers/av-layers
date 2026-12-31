@@ -541,12 +541,14 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
         : { status });
     }
     const models = workerReady ? new Set(selectHeldBuilds(held, now).latest.keys()) as ReadonlySet<ModelId> : new Set<ModelId>();
+    const areas = workerReady ? heldBoxes(held, now, undefined, served) : [];
     deps.progress(
       fraction === null ? (busy ? 0 : null) : Math.floor(fraction * 100) / 100,
       !busy && (failed !== null || (held.length > 0 && !workerReady) || held.some(pack => !ready(pack, held, now, served))),
       workerReady && held.length > 0 && held.every(pack => ready(pack, held, now, served)),
       states,
-      models
+      models,
+      areas
     );
   });
   // A pilot who pressed Download and filled the device is told once; the storage line shows it after.
