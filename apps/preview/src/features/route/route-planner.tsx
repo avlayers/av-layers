@@ -263,13 +263,20 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     schedule.value = null;
   }
 
-  function pushUndo(extra?: Partial<UndoSnapshot>): void {
+  function pushUndo(withTiming = false): void {
+    const currentSchedule = schedule.peek();
     undo.push({
       points: points.peek(),
-      schedule: schedule.peek(),
+      schedule: currentSchedule,
       routeControlled: routeControlled.peek(),
       pick: pick.peek(),
-      ...extra
+      ...(withTiming || currentSchedule ? {
+        speedKmh: speedKmh.peek(),
+        speedMode: speedMode.peek(),
+        xcPolar: xcPolar.peek(),
+        startMs: startMs.peek(),
+        frameId: frame.peek()
+      } : {})
     });
     if (undo.length > STEPS) undo.shift();
     canUndo.value = true;
@@ -338,13 +345,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       return;
     }
     batch(() => {
-      pushUndo({
-        speedKmh: speedKmh.peek(),
-        speedMode: speedMode.peek(),
-        xcPolar: xcPolar.peek(),
-        startMs: startMs.peek(),
-        frameId: frame.peek()
-      });
+      pushUndo(true);
       speedFor = taskSpeed;
       speedKmh.value = taskSpeed;
       speedMode.value = 'ground';

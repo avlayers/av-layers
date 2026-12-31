@@ -2759,4 +2759,144 @@ describe('XC route suggestions', () => {
       session.restore(null, false);
     }
   });
+
+  it.each([
+    ['Air', () => [...host.querySelectorAll<HTMLButtonElement>('.route-speed-mode button')].find(b => b.textContent === 'Air')!],
+    ['Faster', () => host.querySelector<HTMLButtonElement>('[aria-label="Faster"]')!],
+    ['+15m', () => host.querySelector<HTMLButtonElement>('[aria-label="15 minutes later"]')!],
+    ['another wing', () => host.querySelector<HTMLButtonElement>('.route-wing-choices button[aria-label="HG: Hang glider"]')!]
+  ] as const)('restores speed, mode, wing, start, leg speeds and arrival on Undo after adding a turnpoint and pressing %s', async (_label, button) => {
+    const initial = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000019');
+    initial.manifest.expiresAt = '2099-01-01T00:00:00.000Z';
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build: initial, selectedFrame: 'h10', timeZone: 'UTC' });
+    const map = { ...mockMap(root), getCenter: () => ({ lat: 45, lng: 8 }) };
+    const ctx = routeContext(store, map);
+    const selectFrame = vi.fn((id: string) => store.writer.forecast({ selectedFrame: id }));
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(), snap: () => null, launch: () => null,
+      selectFrame, openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+    const A = { lat: 45, lon: 8, name: 'A' };
+    const api = vi.spyOn((await import('./route-suggestions')).routeSuggestions, 'fetchRouteEstimate').mockImplementation(async (_o, b, q) => ({
+      version: 1,
+      model: b.manifest.model, buildId: b.manifest.buildId, localSolarDate: '2026-03-30',
+      origin: { lat: 45, lon: 8, name: 'A', groundM: 600 },
+      polar: q.polar ?? 'pg-sport', trimSpeedKmh: 39,
+      routes: [{
+        mode: 'oar', turnpoints: [{ lat: 45, lon: 8, name: 'A', groundM: 600 }, { lat: 45, lon: 8.64, groundM: 600 }, { lat: 45, lon: 8, name: 'A', groundM: 600 }],
+        closed: true, distanceKm: 100, xcMultiplier: 1, xcPoints: 100,
+        legShares: [0.5, 0.5], legSpeedsKmh: [45, 18], launchDwellSeconds: 1800,
+        startFrame: 'h10', startTime: '2026-03-30T10:00:00.000Z',
+        arrivalTime: '2026-03-30T14:23:00.000Z', durationMinutes: 263,
+        averageSpeedKmh: 26, cruxClearanceM: 1100, meanClimbMps: 1.8,
+        robustLate30m: true, domainClipped: false
+      }],
+      summary: {
+        recommendedMode: 'oar', bestStartFrame: 'h10', bestBearingDeg: 90, unflyableReason: null,
+        maxOpenKm: 0, maxFaiTriangleKm: 0, maxFlatTriangleKm: 0, maxOutAndReturnKm: 100
+      }
+    }));
+    const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples) => samples.map(() => ({
+      covered: true, noLift: false, night: false, liftMslM: 2600, liftAglM: 2000, climbMps: 1.8,
+      cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null,
+      wStarMps: 2.1, windFromDeg: 270, windMps: 5, hazard: null, advisories: [],
+      surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null
+    })));
+    const groundSpy = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _, groundAt) => {
+      const high = new Float32Array(groundAt.length).fill(600);
+      return { high, low: high, mid: high, turnpoints: new Float32Array(points.length).fill(600), failed: false };
+    });
+
+    try {
+      session.fromPoint(A);
+      await waitFor(() => expect(host.querySelector('.route-suggest-pill[data-mode=oar]')).not.toBeNull());
+      host.querySelector<HTMLButtonElement>('.route-suggest-pill[data-mode=oar]')!.click();
+      await waitFor(() => {
+        const txt = host.querySelector('.route-times')?.textContent ?? '';
+        expect(txt).toContain('–');
+        expect(txt).not.toContain('…');
+      });
+
+      const pickedBriefing = session.briefing();
+      const pickedWing = store.view.intent.peek().xcPolar ?? 'pg-sport';
+      const pickedArrival = host.querySelector('.route-times')?.textContent ?? '';
+
+      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      groundSpy.mockClear();
+      planner.edit([...planner.points(), { lat: 45.2, lon: 8.3 }]);
+      await waitFor(() => {
+        expect(groundSpy).toHaveBeenCalledTimes(1);
+        expect(host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')?.disabled).toBe(false);
+        const txt = host.querySelector('.route-times')?.textContent ?? '';
+        expect(txt).not.toBe(pickedArrival);
+        expect(txt).not.toContain('…');
+        expect(button()?.disabled).toBe(false);
+      });
+
+      button().click();
+
+      groundSpy.mockClear();
+      host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!.click();
+
+      expect(session.briefing()).toEqual(pickedBriefing);
+      expect(store.view.intent.peek().xcPolar ?? 'pg-sport').toBe(pickedWing);
+      await waitFor(() => {
+        expect(host.querySelector('.route-times')?.textContent).toBe(pickedArrival);
+      });
+      expect(groundSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      readSpy.mockRestore();
+      groundSpy.mockRestore();
+      api.mockRestore();
+      session.restore(null, false);
+    }
+  });
+
+  it('keeps speed and start unchanged on plain Undo of a turnpoint edit without a task schedule', async () => {
+    const initial = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000020');
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build: initial, selectedFrame: 'h10', timeZone: 'UTC' });
+    const map = { ...mockMap(root), getCenter: () => ({ lat: 45, lng: 8 }) };
+    const ctx = routeContext(store, map);
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(), snap: () => null, launch: () => null,
+      selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+    const A = { lat: 45, lon: 8 }, B = { lat: 45.2, lon: 8.2 }, C = { lat: 45.3, lon: 8.4 };
+    const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples) => samples.map(() => ({
+      covered: true, noLift: false, night: false, liftMslM: 2600, liftAglM: 2000, climbMps: 1.8,
+      cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null,
+      wStarMps: 2.1, windFromDeg: 270, windMps: 5, hazard: null, advisories: [],
+      surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null
+    })));
+    const groundSpy = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _, groundAt) => {
+      const high = new Float32Array(groundAt.length).fill(600);
+      return { high, low: high, mid: high, turnpoints: new Float32Array(points.length).fill(600), failed: false };
+    });
+
+    try {
+      session.restore(encodeRoute([A, B]), false, { routeAt: '2026-03-30T10:00:00.000Z', routeSpeed: 20, routeSpeedMode: 'air' });
+      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      groundSpy.mockClear();
+      planner.edit([A, B, C]);
+      await waitFor(() => {
+        expect(groundSpy).toHaveBeenCalledTimes(1);
+        expect(host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')?.disabled).toBe(false);
+        expect(host.querySelector<HTMLButtonElement>('[aria-label="15 minutes later"]')?.disabled).toBe(false);
+      });
+
+      host.querySelector<HTMLButtonElement>('[aria-label="Faster"]')!.click();
+      host.querySelector<HTMLButtonElement>('[aria-label="15 minutes later"]')!.click();
+      expect(session.briefing()).toEqual({ routeAt: '2026-03-30T10:15:00.000Z', routeSpeed: 21, routeSpeedMode: 'air' });
+
+      host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!.click();
+      expect(planner.points()).toHaveLength(2);
+      expect(session.briefing()).toEqual({ routeAt: '2026-03-30T10:15:00.000Z', routeSpeed: 21, routeSpeedMode: 'air' });
+    } finally {
+      readSpy.mockRestore();
+      groundSpy.mockRestore();
+      session.restore(null, false);
+    }
+  });
 });
