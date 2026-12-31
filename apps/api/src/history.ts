@@ -75,16 +75,16 @@ export async function keptManifest(bucket: R2Bucket, model: ModelId, buildId: st
   if (hit) { countCacheHit(ctx); return hit; }
   // A withdrawal check from the previous hour cannot serve a new caller.
   const loaded = await manifestReads(bucket).run(`${cacheKey}:${until}`, async owner => {
-    const manifest = await readKeptManifest(bucket, model, buildId, ctx, owner);
+    const { manifest, jsonBytes } = await readKeptManifest(bucket, model, buildId, ctx, owner);
     owner.throwIfAborted();
-    const bytes = manifestBytes(manifest);
+    const bytes = manifestBytes(jsonBytes);
     if (Date.now() < until) cache.set(cacheKey, manifest, bytes, until);
     return { manifest, bytes };
   }, ctx, signal);
   return loaded.manifest;
 }
 
-async function readKeptManifest(bucket: R2Bucket, model: ModelId, buildId: string, ctx: WaitContext, signal: AbortSignal): Promise<ManifestV5> {
+async function readKeptManifest(bucket: R2Bucket, model: ModelId, buildId: string, ctx: WaitContext, signal: AbortSignal): Promise<{ manifest: ManifestV5; jsonBytes: number }> {
   const keys = historyKeys(model, buildId);
   if (ctx.metrics) ctx.metrics.r2Reads++;
   if (await bucket.head(keys.withdrawn).catch((error: unknown) => { throw storageFailure(error); })) return notKept();
@@ -99,5 +99,5 @@ async function readKeptManifest(bucket: R2Bucket, model: ModelId, buildId: strin
   try { m = manifestV5Schema.parse(parseBoundedJson(bytes, MAX_MANIFEST_JSON_TOKENS)); }
   catch { return invalid('Invalid stored manifest'); }
   if (m.model !== model || m.buildId !== buildId) return invalid('Stored manifest identity mismatch');
-  return m;
+  return { manifest: m, jsonBytes: bytes.length };
 }

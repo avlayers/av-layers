@@ -22,7 +22,7 @@ export const manifestEntries = (bucket: R2Bucket) => perBucket(manifestCache, bu
 interface ManifestRead { manifest: ManifestV5; bytes: number; write?: { key: string; bytes: Uint8Array; verifiedSha256?: string } }
 const pendingManifests = new WeakMap<R2Bucket, MaterializedReads<ManifestRead>>();
 export const manifestReads = (bucket: R2Bucket) => perBucket(pendingManifests, bucket, () => new MaterializedReads(4));
-export const manifestBytes = (manifest: ManifestV5) => estimateJsonBytes(manifest) + 128;
+export const manifestBytes = (jsonBytes: number) => Math.ceil(jsonBytes * 1.75);
 
 const productValidations = new WeakMap<ManifestV5, { product: ProductDefinition; pending: Promise<void> }>();
 
@@ -156,7 +156,7 @@ export async function manifest(
       } else countCacheHit(ctx);
       provenanceReference(published);
       signal.throwIfAborted();
-      const bytes = manifestBytes(published);
+      const bytes = manifestBytes(raw!.length);
       return { manifest: published, bytes, write: raw !== shared?.bytes ? { key, bytes: raw!, verifiedSha256 } : undefined };
     }, ctx, waiterSignal);
     m = loaded.manifest;

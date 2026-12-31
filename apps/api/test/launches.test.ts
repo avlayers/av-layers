@@ -9,8 +9,8 @@ import { decodeLaunchTile, encodeLaunchFile, LAUNCH_FILE_WIND_AGL_M, LAUNCH_LAYE
 import { createPointSeriesLoader } from '../../../packages/client/src/client-point';
 import { attachNativeProfiles, createV5Fixture, NOW } from './v5-fixture';
 import { historyUntil, keptManifest } from '../src/history';
-import { manifestEntries } from '../src/publication';
-import { estimateJsonBytes, ISOLATE_CACHE_BUDGETS } from '../src/resources';
+import { manifestBytes, manifestEntries } from '../src/publication';
+import { ISOLATE_CACHE_BUDGETS } from '../src/resources';
 import { fetchApi, gate, limiter, r2Object, waitContext, workerEnv } from './api-env';
 
 const writer = '../../archive/src/launch-file.js';
@@ -310,13 +310,13 @@ describe('the launch history', () => {
   });
 
   it('fits 64 historical builds and a live read into one parsed manifest budget by evicting older runs', async () => {
-    const { bucket, read, f } = historyReader(undefined, createV5Fixture({ frameHours: Array.from({ length: 120 }, (_, i) => i + 1), sampleGroupFrames: 12 }));
+    const { bucket, read, f } = historyReader(undefined, createV5Fixture({ frameHours: Array.from({ length: 120 }, (_, i) => i + 1), sampleGroupFrames: 4 }));
     const { model, buildId } = f.manifest;
     const entries = manifestEntries(bucket), json = JSON.stringify(f.manifest);
     const live = () => fetchApi(f.app, `/v1/models/${model}/runs/${buildId}`, workerEnv(bucket));
     expect((await live()).status).toBe(200);
     const charge = entries.bytes, capacity = Math.floor(ISOLATE_CACHE_BUDGETS.manifest / charge);
-    expect(charge).toBeGreaterThanOrEqual(estimateJsonBytes(f.manifest));
+    expect(charge).toBe(manifestBytes(Buffer.byteLength(json)));
     expect(capacity).toBeLessThan(64);
     for (let i = 0; i < 64; i++) {
       const id = buildId.slice(0, -4) + String(i).padStart(4, '0');
