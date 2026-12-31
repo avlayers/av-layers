@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { withProbe } from '~tests/terrain-canvas';
 import { groundAlong, groundEnvelope, groundPixels, releaseGround } from './route-ground';
 import { cumulativeM, pointAlong } from '@av/client/route/model';
 import { DEM_PACK_ZOOM } from '@av/packs/sources';
@@ -10,7 +11,7 @@ function stubDecoder(spikes: Record<string, number>, fallbackM = 100, width = 51
   vi.stubGlobal('OffscreenCanvas', class {
     private key = '';
     getContext() {
-      return {
+      return withProbe({
         drawImage: (bitmap: { key: string }) => { this.key = bitmap.key; },
         getImageData: () => {
           const data = new Uint8ClampedArray(512 * 512 * 4), put = (i: number, m: number) => { data[i * 4] = (m + 32768) >> 8; data[i * 4 + 1] = (m + 32768) & 255; data[i * 4 + 3] = 255; };
@@ -22,7 +23,7 @@ function stubDecoder(spikes: Record<string, number>, fallbackM = 100, width = 51
           data[alphaAt === 'first' ? 3 : data.length - 1] = alpha;
           return { data };
         }
-      };
+      });
     }
   });
   return close;

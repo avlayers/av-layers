@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import { withProbe } from '~tests/terrain-canvas';
 import { decodeTerrarium, TERRAIN_TILE_SIZE, terrariumHeights, validateTerrarium } from './terrain.ts';
 
 function stubCanvas(rgba: Uint8ClampedArray | null) {
   vi.stubGlobal('OffscreenCanvas', class {
     getContext() {
-      return rgba ? { drawImage() {}, getImageData: () => ({ data: rgba }) } : null;
+      return rgba ? withProbe({ drawImage() {}, getImageData: () => ({ data: rgba }) }) : null;
     }
   });
 }
@@ -132,7 +133,7 @@ describe('@av/client/terrain', () => {
     const docCanvas = {
       width: 0,
       height: 0,
-      getContext: () => ({ drawImage() {}, getImageData: () => ({ data: rgba }) })
+      getContext: () => withProbe({ drawImage() {}, getImageData: () => ({ data: rgba }) })
     };
     vi.stubGlobal('OffscreenCanvas', undefined);
     vi.stubGlobal('document', { createElement: () => docCanvas });
@@ -165,7 +166,7 @@ describe('@av/client/terrain', () => {
         }),
         getImageData: vi.fn(() => ({ data: pixels }))
       };
-      return ctx;
+      return withProbe(ctx);
     };
     let lastCtx = makeCtx();
     const canvasCtor = vi.fn(function (this: { getContext: ReturnType<typeof vi.fn> }) {
@@ -183,15 +184,101 @@ describe('@av/client/terrain', () => {
     activeFill = [0, 0, 0, 0];
     lastCtx.globalCompositeOperation = 'source-over';
     expect(await decodeTerrarium(new Blob(['b']))).toBeNull();
-    expect(canvasCtor).toHaveBeenCalledTimes(1);
+    expect(canvasCtor).toHaveBeenCalledTimes(2); // the probe and the scratch canvas
 
     // Lost context forces canvas recreation.
     lost = true;
     activeFill = [130, 0, 0, 255];
     const third = await decodeTerrarium(new Blob(['c']));
     expect(third?.[0]).toBe(512);
-    expect(canvasCtor).toHaveBeenCalledTimes(2);
+    expect(canvasCtor).toHaveBeenCalledTimes(4);
     expect(ops).toEqual(['copy', 'copy', 'copy']);
     expect(close).toHaveBeenCalledTimes(3);
+  });
+
+  describe('when canvas reads are distorted, as in private windows', () => {
+    const flipRed = (rgba: Uint8ClampedArray) => { rgba[4] ^= 1; };
+    function stubDistorted() {
+      const draw = vi.fn(), close = vi.fn();
+      vi.stubGlobal('OffscreenCanvas', class { getContext() { return withProbe({ drawImage: draw, getImageData: () => ({ data: opaqueTile(9999) }) }, flipRed); } });
+      vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: TERRAIN_TILE_SIZE, height: TERRAIN_TILE_SIZE, close })));
+      return { draw, close };
+    }
+    function stubFrame(format: string | null, rgba: Uint8ClampedArray) {
+      const closed = vi.fn();
+      vi.stubGlobal('VideoFrame', class {
+        format = format;
+        close = closed;
+        async copyTo(into: Uint8ClampedArray, options: object) {
+          expect(options).toEqual({ rect: { x: 0, y: 0, width: TERRAIN_TILE_SIZE, height: TERRAIN_TILE_SIZE }, layout: [{ offset: 0, stride: TERRAIN_TILE_SIZE * 4 }] });
+          into.set(rgba);
+        }
+      });
+      return closed;
+    }
+
+    it.each([
+      // 1780 m is red 134, green 244: blue-first formats hold it as 0, 244, 134.
+      ['RGBA', [134, 244, 0, 255]],
+      ['RGBX', [134, 244, 0, 0]],
+      ['BGRA', [0, 244, 134, 255]],
+      ['BGRX', [0, 244, 134, 7]]
+    ] as const)('reads the picture through a %s VideoFrame, never the canvas', async (format, pixel) => {
+      const { draw, close } = stubDistorted();
+      const tile = new Uint8ClampedArray(TERRAIN_TILE_SIZE * TERRAIN_TILE_SIZE * 4);
+      for (let i = 0; i < tile.length; i += 4) tile.set(pixel, i);
+      const frameClosed = stubFrame(format, tile);
+      const heights = await decodeTerrarium(new Blob(['tile']));
+      expect([heights?.[0], heights?.at(-1)]).toEqual([1780, 1780]);
+      expect(draw).not.toHaveBeenCalled();
+      expect(frameClosed).toHaveBeenCalledOnce();
+      expect(close).toHaveBeenCalledOnce();
+    });
+
+    it('still rejects a translucent picture read through a VideoFrame', async () => {
+      stubDistorted();
+      const tile = opaqueTile(100);
+      tile[tile.length - 1] = 128;
+      stubFrame('RGBA', tile);
+      expect(await validateTerrarium(new Blob(['tile']))).toBe(false);
+    });
+
+    it.each([
+      ['no VideoFrame', () => vi.stubGlobal('VideoFrame', undefined)],
+      ['a frame of unknown format', () => stubFrame(null, opaqueTile())],
+      ['a frame in a YUV format', () => stubFrame('I420', opaqueTile())]
+    ] as const)('makes the ground not available with %s, as a device fault and not a corrupt tile', async (_label, stub) => {
+      const { close } = stubDistorted();
+      stub();
+      await expect(decodeTerrarium(new Blob(['tile']))).rejects.toThrow('Canvas reads are distorted');
+      await expect(validateTerrarium(new Blob(['tile']))).rejects.toThrow('Canvas reads are distorted');
+      expect(close).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads a wrong-sized picture as corrupt before probing', async () => {
+      stubDistorted();
+      vi.stubGlobal('VideoFrame', undefined);
+      vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 256, height: 256, close() {} })));
+      expect(await decodeTerrarium(new Blob(['tile']))).toBeNull();
+    });
+
+    it('keeps exact canvases on the canvas path even where VideoFrame exists', async () => {
+      const frame = vi.fn();
+      vi.stubGlobal('VideoFrame', frame);
+      stubCanvas(opaqueTile(100));
+      vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: TERRAIN_TILE_SIZE, height: TERRAIN_TILE_SIZE, close() {} })));
+      expect((await decodeTerrarium(new Blob(['tile'])))?.[0]).toBe(100);
+      expect(frame).not.toHaveBeenCalled();
+    });
+
+    it('probes once per scratch canvas', async () => {
+      const context = withProbe({ drawImage() {}, getImageData: () => ({ data: opaqueTile() }) });
+      const fill = vi.spyOn(context, 'fillRect');
+      vi.stubGlobal('OffscreenCanvas', class { getContext() { return context; } });
+      vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: TERRAIN_TILE_SIZE, height: TERRAIN_TILE_SIZE, close() {} })));
+      await decodeTerrarium(new Blob(['a']));
+      await decodeTerrarium(new Blob(['b']));
+      expect(fill).toHaveBeenCalledTimes(25);
+    });
   });
 });
