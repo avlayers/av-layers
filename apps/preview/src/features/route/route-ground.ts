@@ -109,8 +109,8 @@ function tilesCrossed(points: readonly { lat: number; lon: number }[], reads: re
   return seen.size;
 }
 
-/** Grid edges closer than this share of a leg are crossed together: the line passes through their corner. */
-const CORNER = 1e-12;
+/** Grid edges crossed within this many degrees (0.1 mm) are crossed together: the line passes through their corner. */
+const CORNER_DEG = 1e-9;
 
 /**
  * Every cell the line crosses on a world grid `n` cells wide (Mercator), in order, with the stretch of the route in it
@@ -119,7 +119,8 @@ const CORNER = 1e-12;
  */
 function walk(points: readonly { lat: number; lon: number }[], cumulative: readonly number[] | null, n: number, visit: (px: number, py: number, fromM: number, toM: number) => void) {
   for (let leg = 0; leg + 1 < points.length; leg++) {
-    const a = points[leg]!, b = points[leg + 1]!, x0 = worldX(a.lon, n), x1 = worldX(lonNear(b.lon, a.lon), n);
+    const a = points[leg]!, b = points[leg + 1]!, bLon = lonNear(b.lon, a.lon), x0 = worldX(a.lon, n), x1 = worldX(bLon, n);
+    const corner = CORNER_DEG / Math.max(Math.abs(bLon - a.lon), Math.abs(b.lat - a.lat));
     const from = cumulative?.[leg] ?? 0, span = cumulative ? cumulative[leg + 1]! - from : 0;
     const endX = Math.floor(x1), endY = Math.floor(worldY(b.lat, n));
     let px = Math.floor(x0), py = Math.floor(worldY(a.lat, n)), t = 0;
@@ -132,8 +133,8 @@ function walk(points: readonly { lat: number; lon: number }[], cumulative: reado
       visit(px, py, from + span * t, from + span * until);
       // Past the last edge, or a position that is not a number.
       if (!(next < Infinity)) break;
-      if (tx <= next + CORNER) px += east ? 1 : -1;
-      if (ty <= next + CORNER) py += south ? 1 : -1;
+      if (tx <= next + corner) px += east ? 1 : -1;
+      if (ty <= next + corner) py += south ? 1 : -1;
       t = until;
     }
   }

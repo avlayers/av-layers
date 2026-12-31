@@ -353,6 +353,12 @@ describe('groundEnvelope', () => {
     for (const points of [line, line.toReversed()]) expect(Array.from((await read(points, 4)).high)).toEqual([100, 100, 100, 100]);
   });
 
+  it('passes through a corner well off the middle of a short leg', async () => {
+    const line = [{ lat: 48.63514062628767, lon: 14.038166894680042 }, { lat: 48.60822942307276, lon: 14.04401075703071 }];
+    serve({ [named(282_593, 180_889)]: 3000, [named(282_592, 180_890)]: 3000 });
+    for (const points of [line, line.toReversed()]) expect(Math.max(...(await read(points, 40)).high)).toBe(100);
+  });
+
   it('counts a line along a pixel edge in the pixel east or south of it', async () => {
     // The equator and the prime meridian are pixel edges with exact coordinates.
     const mid = N / 2;
