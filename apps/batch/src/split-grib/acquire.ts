@@ -39,6 +39,8 @@ const RETRYABLE_HTTP_STATUS = [408, 429, 500, 502, 503, 504];
 const MIRROR_FAILURE_LIMIT = 3;
 /** A mirror read gets less time than the primary so a stalled mirror costs little before the fallback. */
 const MIRROR_TIMEOUT_MS = 10_000;
+/** Delays before retrying a usable mirror after the primary fails to connect while it has never answered. */
+const MIRROR_RETRY_DELAYS_MS = [2_000, 10_000] as const;
 /**
  * A primary read is abandoned once it has had no response or body bytes for this long. Global ICON objects reach 4.8 MB and
  * DWD serves some below 100 kB/s, so a fixed limit on the whole transfer failed slow reads that were still making progress.
@@ -120,8 +122,8 @@ interface SplitGribAcquisitionOptions {
   readonly transferTiming?: TransferTiming;
 }
 
-interface TransferTiming { readonly stallMs: number; readonly timeoutMs: number; readonly deadlineMs: number; readonly initialConnectDeadlineMs: number; readonly backoffMs: number; readonly connectRetryMs: number }
-const TRANSFER_TIMING: TransferTiming = { stallMs: OBJECT_STALL_MS, timeoutMs: OBJECT_TIMEOUT_MS, deadlineMs: OBJECT_DEADLINE_MS, initialConnectDeadlineMs: INITIAL_CONNECT_DEADLINE_MS, backoffMs: RETRY_BACKOFF_MS, connectRetryMs: CONNECT_RETRY_MS };
+interface TransferTiming { readonly stallMs: number; readonly timeoutMs: number; readonly deadlineMs: number; readonly initialConnectDeadlineMs: number; readonly backoffMs: number; readonly connectRetryMs: number; readonly mirrorRetryDelaysMs?: readonly number[] }
+const TRANSFER_TIMING: TransferTiming = { stallMs: OBJECT_STALL_MS, timeoutMs: OBJECT_TIMEOUT_MS, deadlineMs: OBJECT_DEADLINE_MS, initialConnectDeadlineMs: INITIAL_CONNECT_DEADLINE_MS, backoffMs: RETRY_BACKOFF_MS, connectRetryMs: CONNECT_RETRY_MS, mirrorRetryDelaysMs: MIRROR_RETRY_DELAYS_MS };
 
 /** The innermost cause's code and message: undici reports a reset socket as TypeError('fetch failed') with the code on its cause. */
 function transferFailure(error: unknown): string {
@@ -228,28 +230,36 @@ async function loadSplitGribField(
 
   // A mirror serves the same path. It gets one try per object, decode included, so an error page or a truncated
   // object falls back to the primary instead of failing the frame; the primary keeps its own retries.
-  for (const { url: mirrorUrl, mirror } of location.mirrors) {
-    if (!mirrorUsable(mirror)) continue;
-    mirror.tries += 1;
-    const started = performance.now();
-    let bytes: Uint8Array;
-    try { bytes = await transfer(mirrorUrl, MIRROR_TIMEOUT_MS / 2, MIRROR_TIMEOUT_MS); } catch {
+  const tryMirror = async (signal = options.signal) => {
+    for (const { url: mirrorUrl, mirror } of location.mirrors) {
+      if (!mirrorUsable(mirror)) continue;
+      mirror.tries += 1;
+      const started = performance.now();
+      let bytes: Uint8Array;
+      try { bytes = await transfer(mirrorUrl, MIRROR_TIMEOUT_MS / 2, MIRROR_TIMEOUT_MS, signal); } catch {
+        options.signal?.throwIfAborted();
+        if (signal?.aborted) return undefined;
+        mirror.failures += 1;
+        stats.mirrorFallbacks += 1;
+        continue;
+      } finally { stats.downloadMs += performance.now() - started; }
+      let decoded: DecodedSplitGribField;
+      try { decoded = await timedDecode(bytes); } catch {
+        options.signal?.throwIfAborted();
+        mirror.failures += 1;
+        stats.mirrorFallbacks += 1;
+        continue;
+      }
       options.signal?.throwIfAborted();
-      mirror.failures += 1;
-      stats.mirrorFallbacks += 1;
-      continue;
-    } finally { stats.downloadMs += performance.now() - started; }
-    let decoded: DecodedSplitGribField;
-    try { decoded = await timedDecode(bytes); } catch {
-      options.signal?.throwIfAborted();
-      mirror.failures += 1;
-      stats.mirrorFallbacks += 1;
-      continue;
+      stats.mirrorDownloads += 1;
+      return await keep(bytes, decoded);
     }
-    options.signal?.throwIfAborted();
-    stats.mirrorDownloads += 1;
-    return await keep(bytes, decoded);
-  }
+    return undefined;
+  };
+  const hasUsableMirror = () => location.mirrors.some(({ mirror }) => mirrorUsable(mirror));
+
+  const mirrored = await tryMirror();
+  if (mirrored) return mirrored;
 
   const timing = options.timing ?? TRANSFER_TIMING;
   const deadline = AbortSignal.timeout(timing.deadlineMs);
@@ -302,15 +312,32 @@ async function loadSplitGribField(
       clearTimeout(noConnectTimer);
     });
   };
-  let buffer: Uint8Array, tries = 0, failedTries = 0, lastFailure: unknown;
+  let buffer: Uint8Array | undefined, mirrorResult: Awaited<ReturnType<typeof tryMirror>>, mirrorRetried = false;
+  let tries = 0, failedTries = 0, lastFailure: unknown;
   try {
     buffer = await pRetry(async attempt => {
       tries = attempt;
       if (attempt > 1) stats.retries += 1;
       const started = performance.now();
+      let primaryError: unknown;
       try { return await primary(objectSignal); }
-      catch (error) { if (!deadline.aborted && !noConnect?.signal.aborted) { failedTries += 1; lastFailure = error; } throw retriable(error); }
-      finally { stats.downloadMs += performance.now() - started; }
+      catch (error) {
+        if (!deadline.aborted && !noConnect?.signal.aborted) { failedTries += 1; lastFailure = error; }
+        primaryError = error;
+      } finally { stats.downloadMs += performance.now() - started; }
+      // While the primary has never answered, give a usable mirror two more tries before the initial-connect limit ends the job.
+      if (!mirrorRetried && !options.connection.primaryConnected && connectFailure(primaryError) && hasUsableMirror()) {
+        mirrorRetried = true;
+        for (const waitMs of timing.mirrorRetryDelaysMs ?? MIRROR_RETRY_DELAYS_MS) {
+          if (options.connection.primaryConnected || !hasUsableMirror()) break;
+          await delay(waitMs, undefined, { signal: objectSignal });
+          if (options.connection.primaryConnected || !hasUsableMirror()) break;
+          mirrorResult = await tryMirror(objectSignal);
+          if (mirrorResult) return undefined;
+          if (objectSignal.aborted) break;
+        }
+      }
+      throw retriable(primaryError);
     }, { retries: MAX_TRANSFER_ATTEMPTS - 1, minTimeout: timing.backoffMs, randomize: true, signal: objectSignal,
       shouldConsumeRetry: ({ error }) => !connectFailure(error),
       onFailedAttempt: async ({ error, retriesLeft }) => {
@@ -335,10 +362,11 @@ async function loadSplitGribField(
   } finally {
     clearTimeout(noConnectTimer);
   }
+  if (mirrorResult) return mirrorResult;
   options.signal?.throwIfAborted();
-  const decoded = await timedDecode(buffer);
+  const decoded = await timedDecode(buffer!);
   options.signal?.throwIfAborted();
-  return await keep(buffer, decoded);
+  return await keep(buffer!, decoded);
 }
 
 type WindowField = Pick<DecodedSplitGribField, 'values' | 'missing' | 'product'> & Partial<Pick<DecodedSplitGribField, 'representation'>>;

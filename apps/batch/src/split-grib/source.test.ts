@@ -948,6 +948,45 @@ describe('ECCC HRDPS rotated-latlon isobaric adapter', () => {
     expect(mirrorCalls).toBe(6);
   });
 
+  const mirrorTiming = { stallMs: 200, timeoutMs: 10_000, deadlineMs: 10_000, initialConnectDeadlineMs: 200, backoffMs: 1, connectRetryMs: 40, mirrorRetryDelaysMs: [5, 15] };
+  const unreachablePrimary = () => new TypeError('fetch failed', { cause: Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' }) });
+
+  it('retries a working mirror when the primary host has no route', async () => {
+    const hostsByFile = new Map<string, string[]>();
+    let hiccups = 0;
+    const fetchImpl: typeof fetch = async input => {
+      const url = String(input);
+      const parsed = new URL(url);
+      hostsByFile.set(parsed.pathname, [...(hostsByFile.get(parsed.pathname) ?? []), parsed.host]);
+      if (url.startsWith(PRIMARY)) throw unreachablePrimary();
+      if (url.includes('_TMP_ISBL_0850_') && hiccups++ === 0) return new Response('busy', { status: 503 });
+      return toPrimary(url);
+    };
+    const session = await open(mirrored(), { activeIndices: Uint32Array.of(0, 1), fetchImpl, transferTiming: mirrorTiming });
+    const frame = await session.acquire(1, target());
+    const objects = frame.receipt.objects as readonly { url: string }[];
+    expect(objects.every(object => object.url.startsWith(`${PRIMARY}/`))).toBe(true);
+    expect(session.stats.mirrorDownloads).toBe(objects.length);
+    expect(session.stats.mirrorFallbacks).toBe(1);
+    const tmp850Path = new URL(objects.find(object => object.url.includes('_TMP_ISBL_0850_'))!.url).pathname;
+    expect(hostsByFile.get(tmp850Path)).toEqual(['hpfx.collab.science.gc.ca', 'dd.weather.gc.ca', 'hpfx.collab.science.gc.ca']);
+  });
+
+  it('still fails at the initial connect deadline when the primary has no route and the mirror is dead', async () => {
+    let mirrorCalls = 0;
+    const fetchImpl: typeof fetch = async input => {
+      const url = String(input);
+      if (url.startsWith(PRIMARY)) throw unreachablePrimary();
+      mirrorCalls += 1;
+      return new Response('unavailable', { status: 503 });
+    };
+    const started = performance.now();
+    const session = await open(mirrored(), { activeIndices: Uint32Array.of(0, 1), fetchImpl, transferTiming: { ...mirrorTiming, initialConnectDeadlineMs: 80, connectRetryMs: 35 } });
+    await expect(session.acquire(1, target())).rejects.toThrow(/made no connection within 0\.08 s/);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(mirrorCalls).toBe(3);
+  });
+
   it('parses the configured HRDPS mirror and fetch concurrency from models.json', () => {
     const source = splitSource(getProduct('hrdps')!);
     expect(source.upstream.fetchConcurrency).toBe(12);
