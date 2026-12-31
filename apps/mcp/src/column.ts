@@ -8,7 +8,7 @@ import type { ModelId } from '@av/contracts/publication';
 import type { ProfileResponse } from '@av/contracts/point-products';
 import { STAR_WIND_SOFTENING_PARAMETERS, windFromComponents } from '@av/soaring';
 import { sunriseSunsetInRange } from '@av/solar';
-import { AFTERNOON, appLink, autoPicker, basis, covers, instant, pinnedBuild, today, type Api, type Options, type Place } from './runs.ts';
+import { AFTERNOON, appLink, autoPicker, basis, covers, instant, opening, pinnedBuild, today, type Api, type Options, type Place } from './runs.ts';
 import { degrees, localTime, round } from './hours.ts';
 
 type Frame = ProfileResponse['frames'][number];
@@ -218,7 +218,7 @@ function context(request: ColumnRequest, options: Options) {
   const zone = resolveSiteTimeZone(place.lat, place.lon), timeZone = zone.timeZone;
   const shape: Shape = { heights: request.heights_agl_m ?? DEFAULT_HEIGHTS_AGL_M, launchMslM: request.launch_msl_m, shearAglM: request.shear_agl_m };
   const pinned = request.model && request.model !== 'auto' ? request.model : null;
-  const head = { now_utc: new Date(now).toISOString(), place: { lat: place.lat, lon: place.lon, time_zone: timeZone, time_zone_is_utc_fallback: zone.isUtcFallback } };
+  const head = opening(now, place, zone);
   return { place, now, timeZone, shape, pinned, head };
 }
 

@@ -161,13 +161,11 @@ export function remainingDaylightHours(light: SiteDay, now: number): number[] {
   return hours;
 }
 
-/** Whether no whole UTC daylight hour of `light` remains open at `now`. */
-export function daylightOver(light: SiteDay, now: number): boolean {
-  if (now >= light.end || (light.sun && now >= light.sun.sunset)) return true;
-  const from = Math.max(Math.ceil((light.sun?.sunrise ?? light.start) / HOUR_MS) * HOUR_MS, Math.floor(now / HOUR_MS) * HOUR_MS);
-  const to = light.sun ? Math.min(light.end, light.sun.sunset + 1) : light.end;
-  for (let ms = from; ms < to; ms += HOUR_MS) if (daylightHourOpen(light, ms, now)) return false;
-  return true;
+/** `items` cut into runs where each follows the one before (`joined`), in order. */
+export function consecutive<T>(items: readonly T[], joined: (before: T, item: T) => boolean): T[][] {
+  const runs: T[][] = [];
+  for (const item of items) { const last = runs.at(-1); if (last && joined(last.at(-1)!, item)) last.push(item); else runs.push([item]); }
+  return runs;
 }
 
 /** What the hour's launch check needs: a catalogued launch, or a place with a height at most. */
@@ -259,7 +257,7 @@ export type JudgedHour = ReturnType<typeof judgeHour>;
 /** Degrees clockwise from `from` to `to`. */
 const turn = (from: number, to: number) => ((to - from) % 360 + 360) % 360;
 /** A judged hour that can't open a window for one more reason. */
-export const withReason = (hour: JudgedHour, reason: Reason): JudgedHour => ({ ...hour, reasons: [...hour.reasons, reason], out: hour.out ?? reason.id });
+const withReason = (hour: JudgedHour, reason: Reason): JudgedHour => ({ ...hour, reasons: [...hour.reasons, reason], out: hour.out ?? reason.id });
 
 const most = (values: readonly (number | null | undefined)[]) => values.reduce<number | null>((best, value) => value != null && (best === null || value > best) ? value : best, null);
 const least = (values: readonly (number | null)[]) => { const read = values.filter(value => value !== null); return read.length ? Math.min(...read) : null; };
@@ -270,7 +268,7 @@ export function minVisibility(hours: readonly Visibility[]) {
   const visibility = least(hours.map(hour => hour.visibilityM));
   return visibility !== null && visibility < LOW_VISIBILITY_M ? { min_visibility_m: floor10(visibility) } : {};
 }
-export const union = <T>(hours: readonly JudgedHour[], pick: (hour: JudgedHour['hour']) => readonly T[] | undefined) => [...new Set(hours.flatMap(({ hour }) => pick(hour) ?? []))];
+const union = <T>(hours: readonly Hour[], pick: (hour: Hour) => readonly T[] | undefined) => [...new Set(hours.flatMap(hour => pick(hour) ?? []))];
 
 interface WindowOptions {
   readonly rules: Rules;
@@ -291,7 +289,7 @@ function windowOf(hours: readonly JudgedHour[], before: JudgedHour | undefined, 
   const best = ranked.reduce((a, b) => (!soaring ? unrest(b) < unrest(a) : ((b.hour.stars ?? 0) - (a.hour.stars ?? 0) || (b.hour.climb_mps ?? 0) - (a.hour.climb_mps ?? 0)) > 0) ? b : a);
   const at = (keep: (hour: JudgedHour) => boolean) => hours.filter(keep).flatMap(({ hour }) => hour.local_time ?? []), seen = minVisibility(hours);
   const rated = facts.some(hour => hour.stars !== null);
-  const cautions = union(hours, hour => hour.cautions), advisories = union(hours, hour => hour.advisories), lowCloud = facts.some(hour => hour.low_cloud);
+  const cautions = union(facts, hour => hour.cautions), advisories = union(facts, hour => hour.advisories), lowCloud = facts.some(hour => hour.low_cloud);
   const wind = most(facts.map(hour => hour.wind_10m.mps)), liftAboveM = most(hours.map(hour => hour.liftAboveM)), baseAboveM = least(hours.map(hour => hour.baseAboveM));
   const demerits = [best.crossing || hours.filter(hour => hour.crossing).length * 2 >= hours.length, uncertain, cautions.length > 0, advisories.length > 0, lowCloud, hours.some(lowVisibility), before?.hour.checked === 'warning' || after?.hour.checked === 'warning',
     // Only thermal soaring needs lift; the rest needs room under the cloud.
@@ -363,8 +361,35 @@ export function daysRanked(days: readonly { readonly date: string; readonly mode
   return days.length > 1 && ranked.length ? { days_ranked: ranked.map(({ date }) => date) } : {};
 }
 
+/** A forecast hour to judge: its frame, and the wind 750 m up where the caller read it apart. */
+type DayHour = Parameters<typeof judgeHour>[0];
+interface DayOptions extends Omit<JudgeOptions, 'mapped'> {
+  readonly light: SiteDay;
+  /** The day is on the hourly map. */
+  readonly mapped: boolean;
+  /** The day's last hour on the hourly map; read only on a map day. */
+  readonly lastMappedMs: number;
+}
+/**
+ * One day at one launch as `point` and `find` judge it, with its windows: none once its daylight is over, else each hour `hoursOf` gives
+ * for the daylight hours still open, through `judgeHour`. On a map day a three-hourly point past the hourly map opens no window, yet its hazards stay listed.
+ */
+export function judgeDay(hoursOf: (open: (ms: number) => boolean) => readonly DayHour[], build: PinnedBuild, { light, mapped, lastMappedMs, ...judging }: DayOptions) {
+  const over = !remainingDaylightHours(light, judging.now).length;
+  const judged = over ? [] : hoursOf(ms => daylightHourOpen(light, ms, judging.now)).map(read => {
+    const tail = mapped && Date.parse(read.frame.validTime) > lastMappedMs, hour = judgeHour(read, build, { ...judging, mapped: mapped && !tail });
+    return tail ? withReason(hour, { id: 'unchecked', kind: 'unchecked' }) : hour;
+  });
+  const windows = dayWindows(judged, { rules: judging.rules, uncertain: judging.uncertain, mapped, cutMs: mapped && light.daylight(lastMappedMs + HOUR_MS) ? lastMappedMs : null });
+  return { over, judged, windows };
+}
+
+/** Each id `pick` gives any of `hours`, with the local times of the hours that have it. */
+export const hoursById = (hours: readonly Hour[], pick: (hour: Hour) => readonly string[] | undefined) =>
+  Object.fromEntries(union(hours, pick).map(id => [id, hours.flatMap(hour => pick(hour)?.includes(id) ? hour.local_time ?? [] : [])]));
+
 /** The windows of one day, best first. `hours` are the day's daylight hours not yet over, in order. */
-export const dayWindows = (hours: readonly JudgedHour[], options: WindowOptions) =>
+const dayWindows = (hours: readonly JudgedHour[], options: WindowOptions) =>
   runsOf(hours, options.mapped).map(([from, to]) => {
     const window = windowOf(hours.slice(from, to + 1), hours[from - 1], hours[to + 1], options, hours[to]!.ms === options.cutMs), xc = options.rules.xc && options.mapped ? xcRun(hours, from, to, options.cutMs) : undefined;
     return { ...window, ...(xc ? { score: xc.score, hours: xc.good?.hours ?? 0 } : {}), xc };

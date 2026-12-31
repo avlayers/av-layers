@@ -6,6 +6,7 @@ import { SITE_TILES } from '@av/client/site-version';
 import { closedSiteName, paraglidingExcludedName } from '@av/contracts/site-name';
 import { distanceM } from '@av/contracts/geometry';
 import { LAUNCH_ZOOM, launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
+import { COMPASS } from '@av/pilot';
 import { windHeightUncertain, type LaunchSite, type Rules } from './hours.ts';
 import type { Place } from './runs.ts';
 import { catalogue, SiteIndexUnavailable } from './site-catalogue.ts';
@@ -119,7 +120,6 @@ export async function nearbyLaunches(appOrigin: string, place: Place, radiusKm: 
   }
 }
 
-const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 /** The winds a launch faces, by name. */
 export const directions = ({ wind = 0, windEstimated }: Pick<Site, 'wind' | 'windEstimated'>) => {
   const level = (wanted: number) => COMPASS.filter((_, sector) => sectorLevel(wind, sector) === wanted);
