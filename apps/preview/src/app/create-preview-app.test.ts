@@ -79,12 +79,14 @@ vi.mock('./clock-stars', async original => {
     return { ...stars, retry(once?: boolean) { starsRetry(once); stars.retry(once); } };
   } };
 });
+const sitesRetry = vi.hoisted(() => vi.fn());
 vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
   // A launch at 42.5001, -98.2502 that snaps clicks within 0.01° at z8 and above.
   snap(at: { lat: number; lon: number }, zoom: number) { return zoom >= 8 && Math.abs(at.lat - 42.5) < 0.01 ? { lat: 42.5001, lon: -98.2502 } : null; }
   want(at: unknown) { mocks.siteWanted = at; }
   setSaved() {}
   update() {} clear() {} destroy() {} refit() {}
+  retry(once?: boolean) { sitesRetry(once); }
 } }));
 vi.mock('../features/sites/site-catalog', async original => ({ ...await original<object>(), SiteCatalog: class {
   private saved: Array<{ name: string; lat: number; lon: number; own?: true; wind?: number }> = [];
@@ -1752,6 +1754,18 @@ it('asks the Clock stars again when the link returns and on a live API answer (#
   vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 200 }));
   await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
   expect(starsRetry).toHaveBeenLastCalledWith(true);
+});
+
+it('asks the launches again when the link returns and on a live API answer (#2002)', async () => {
+  const { createServices } = await import('./services');
+  const services = createServices();
+  await harness(false, undefined, true, { services });
+  sitesRetry.mockClear();
+  window.dispatchEvent(new Event('online'));
+  expect(sitesRetry).toHaveBeenCalledWith(undefined);
+  vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 200 }));
+  await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+  expect(sitesRetry).toHaveBeenLastCalledWith(true);
 });
 
 it('skips automatic retries while hidden, offline, disposed, or when the failure is not retryable', async () => {
