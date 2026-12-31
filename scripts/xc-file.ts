@@ -65,6 +65,7 @@ export async function writePlannedXcFile(store: ObjectStorage, model: ModelId, r
   }, { ...options, signal }) };
 }
 
+/** Writes what is missing for a published build, the latest by default, and prunes the files of builds past retention. */
 export async function writeXcFile(
   store: ObjectStorage,
   model: ModelId,

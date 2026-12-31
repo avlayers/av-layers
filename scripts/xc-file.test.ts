@@ -166,14 +166,20 @@ it('writes both files of a planned build before the pointer names it, then leave
   expect(readBuildManifest).not.toHaveBeenCalled();
 });
 
-it('leaves a planned build whose files failed to the published build', async () => {
-  const { store } = planned();
+it('leaves a planned build whose copy broke off to the published build', async () => {
+  const { store, manifest } = planned(), index = routeWeatherKey(routeWeatherPrefix('gfs', next));
   await expect(writePlannedXcFile(store, 'icon-eu', 'output')).rejects.toThrow('differs from the workflow model');
   vi.mocked(outlineForecastBuild).mockRejectedValueOnce(new Error('missing receipt'));
   await expect(writePlannedXcFile(store, 'gfs', 'output', { allowNoAirspace: true })).rejects.toThrow('missing receipt');
   expect(files(store)).toEqual([]);
+  store.failKey = index;
+  await expect(writePlannedXcFile(store, 'gfs', 'output', { allowNoAirspace: true })).rejects.toThrow('injected failure');
+  store.failKey = '';
   setTestPointer(store, next, [next, latest]);
-  expect(await writeXcFile(store, 'gfs', { allowNoAirspace: true })).toMatchObject({ status: 'written', buildId: next });
+  vi.mocked(readBuildManifest).mockResolvedValueOnce({ manifest, sha256: 'c'.repeat(64) });
+  expect(await writeXcFile(store, 'gfs')).toMatchObject({ status: 'present', buildId: next, routeWeather: { objects: 2 } });
+  expect(store.bytes(index)).toBeDefined();
+  expect(buildXcFile).toHaveBeenCalledTimes(1);
 });
 
 it('reports unsupported inputs and leaves reach available for a later backfill', async () => {

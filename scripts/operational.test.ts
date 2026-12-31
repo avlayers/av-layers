@@ -186,7 +186,9 @@ describe('declarative workflows', () => {
 
   it('writes the XC files beside publication, which never waits for them, under the lock of the writer that prunes', () => {
     const jobs = record(workflow('forecast-model.yml').jobs), xc = record(jobs.xc);
-    expect(xc).toMatchObject({ needs: ['prepare', 'shard'], 'continue-on-error': true });
+    expect(xc).toMatchObject({ needs: ['prepare', 'shard'], 'continue-on-error': true, permissions: { contents: 'read' } });
+    // A job past its own limit is cancelled, and av-clock reports a cancelled run as a failed forecast.
+    expect(Number(steps(xc).find(step => step.run === 'pnpm operations forecast-xc')!['timeout-minutes'])).toBeLessThan(Number(xc['timeout-minutes']));
     expect(record(jobs['build-publish']).needs).toEqual(['prepare', 'shard']);
     const lock = (value: string, environment: string, model: string) => value.replace(environment, 'E').replace(model, 'M');
     const copy = record(record(workflow('forecast-series.yml').jobs).copy);

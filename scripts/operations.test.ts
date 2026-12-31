@@ -19,6 +19,7 @@ import { readBuildPlan } from '../apps/batch/src/parallel.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
+import { writePlannedXcFile, writeXcFile } from './xc-file.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard, servesRevision } from './publication-workflow.js';
 import { deployPair, deployApi, deployMcp, isAirspaceLive, liveWorker, mcpOrigin, tilesOrigin, withTilesSecrets, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
@@ -38,6 +39,7 @@ vi.mock('../apps/batch/src/storage.js', async importOriginal => {
   return { ...original, r2ShardStorage: vi.fn(original.r2ShardStorage), sealShardCredentials: vi.fn(original.sealShardCredentials), assertBuildBucketLock: vi.fn() };
 });
 vi.mock('./forecast-control.js', () => ({ uploadForecastControlPlan: vi.fn() }));
+vi.mock('./xc-file.js', () => ({ writePlannedXcFile: vi.fn(async () => ({ status: 'written' })), writeXcFile: vi.fn(async () => ({ status: 'present' })) }));
 vi.mock('./candidate-probe.js', async importOriginal => ({ ...await importOriginal<typeof import('./candidate-probe.js')>(), probeCandidate: vi.fn() }));
 vi.mock('./smoke-api.js', async importOriginal => ({ ...await importOriginal<typeof import('./smoke-api.js')>(), verifyPublishedForecast: vi.fn() }));
 vi.mock('./publication-workflow.js', async importOriginal => ({ ...await importOriginal<typeof import('./publication-workflow.js')>(), assertCurrentMain: vi.fn(), isCurrentMain: vi.fn(), servesRevision: vi.fn(), planForecast: vi.fn(), runForecastShard: vi.fn() }));
@@ -283,6 +285,22 @@ it.each(['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast-xc', '
     await expect(runOperation(command)).rejects.toThrow('serialized');
     expect(assertCurrentMain).not.toHaveBeenCalled();
   } finally { vi.unstubAllEnvs(); }
+});
+
+it.each([
+  { command: 'forecast-xc', file: 'forecast', writer: writePlannedXcFile, other: writeXcFile, args: [DEFAULT_MODEL, 'output'] },
+  { command: 'xc-file', file: 'forecast-series', writer: writeXcFile, other: writePlannedXcFile, args: [DEFAULT_MODEL, {}] }
+])('$command writes XC files for the $file workflow', async ({ command, file, writer, other, args }) => {
+  stubEnv({ ...inputs, ...workflow, MODEL: DEFAULT_MODEL, RESUME_RUN_ID: undefined, SERIES_BUILD_ID: '', GITHUB_STEP_SUMMARY: undefined,
+    GITHUB_WORKFLOW_REF: `owner/repo/.github/workflows/${file}.yml@refs/heads/main` });
+  const store = { get: vi.fn(), put: vi.fn(), head: vi.fn(), list: vi.fn(), delete: vi.fn() }, log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  const r2 = vi.spyOn(storage, 'r2Storage').mockReturnValue(store);
+  vi.mocked(writer).mockClear(); vi.mocked(other).mockClear();
+  try {
+    await runOperation(command);
+    expect(vi.mocked(writer).mock.calls).toEqual([[store, ...args]]);
+    expect(other).not.toHaveBeenCalled();
+  } finally { vi.unstubAllEnvs(); log.mockRestore(); r2.mockRestore(); }
 });
 
 it('derives publication bucket from the selected Wrangler environment and needs one account ID', () => {

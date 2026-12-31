@@ -99,8 +99,9 @@ The Open and Closed-circuit reach over the whole model, for every daylight hour 
 wings, around the newest [airspace](#airspace-data).
 
 The forecast run writes it in a job of its own while the build publishes, so that it is there
-when the build goes live. Publication never waits for that job and passes if it fails: the job
-after publication writes what is missing, and prunes.
+when the build goes live. Publication never waits for that job and passes if it fails, but the
+run ends with it, and so the other files start no sooner. The job after publication writes what
+is missing, and prunes.
 
 Both jobs also write compact inputs for suggested tasks to `route-weather/v3/`, and the later one
 drains older `route-weather/v2/` and `route-weather/v1/` copies. If a job reports

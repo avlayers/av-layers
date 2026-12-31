@@ -705,8 +705,14 @@ export async function runOperation(command: string): Promise<void> {
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Launch file: \`${JSON.stringify(outcome)}\`\n`);
     } else if (command === 'xc-file' || command === 'forecast-xc') {
       const { writePlannedXcFile, writeXcFile } = await import('./xc-file.js');
-      const { SERIES_BUILD_ID: buildId } = command === 'xc-file' ? parseWorkflowEnv(['SERIES_BUILD_ID']) : {}, started = performance.now();
-      const outcome = { ...await (command === 'xc-file' ? writeXcFile(store, model, buildId ? { buildId } : {}) : writePlannedXcFile(store, model, 'output')), seconds: Math.round((performance.now() - started) / 1000), peakRssMiB: Math.round(process.resourceUsage().maxRSS / 1024) };
+      const started = performance.now();
+      let written;
+      if (command === 'forecast-xc') written = await writePlannedXcFile(store, model, 'output');
+      else {
+        const { SERIES_BUILD_ID: buildId } = parseWorkflowEnv(['SERIES_BUILD_ID']);
+        written = await writeXcFile(store, model, buildId ? { buildId } : {});
+      }
+      const outcome = { ...written, seconds: Math.round((performance.now() - started) / 1000), peakRssMiB: Math.round(process.resourceUsage().maxRSS / 1024) };
       console.log(JSON.stringify(outcome));
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `XC file: \`${JSON.stringify(outcome)}\`\n`);
     } else {
