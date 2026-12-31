@@ -268,6 +268,7 @@ describe('a zone', () => {
     expect(Math.hypot(verticalsOf(cornerInside)[0]![0] - (x + 30), verticalsOf(cornerInside)[0]![1] - y)).toBeLessThan(
       2
     );
+    expect(verticalsOf(drawn(zoneOf(gnd, sea(3000))))).toHaveLength(4);
   });
 });
 
