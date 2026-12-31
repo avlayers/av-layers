@@ -42,8 +42,8 @@ ready, [av-wrf](https://github.com/avlayers/av-wrf) after each
 | [versions](../packages/versions/README.md) | What the two web apps share: addresses, storage keys, link defaults |
 
 The packages of v2 import only from those above them. `map`, `ui` and `sample` do not
-import each other. The look starts at `tokens`: a new front end can use `air`, `pilot` and
-`feed` without it.
+import each other. `tokens`, `sky`, `map`, `ui` and `windgram` hold a look. Every other
+package works under any front end, and [lint](../scripts/lint-layers.ts) keeps it so.
 
 | Package | Holds |
 | --- | --- |
