@@ -285,7 +285,8 @@ it('has the time of the run, with its day if it is not from today', async () => 
   const cycle = feed.clock(S.site!).ms(-24 + 6);
   use(
     changed({
-      week: (...how) => mapReading(feed.week(...how), week => ({ ...week, run: ms => ({ ...week.run(ms)!, cycle }) }))
+      week: (...how) =>
+        mapReading(feed.week(...how), week => ({ ...week, run: ms => ({ ...week.run(ms)!, cycle, forced: cycle }) }))
     })
   );
   await go('page:info');

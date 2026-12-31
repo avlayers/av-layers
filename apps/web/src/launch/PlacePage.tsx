@@ -67,7 +67,7 @@ function SunFact({ spot }: { readonly spot: Spot }) {
 function SourceFact({ spot }: { readonly spot: Spot }) {
   const run = runAt(spot, S.t);
   if (!run) return null;
-  const more = `${run.gridKm} km, ${momentText(run.cycle)}`;
+  const more = `${run.gridKm} km, ${momentText(run.forced)}`;
   return <Fact icon="models" name="Forecast model, grid and run" value={run.name} more={more} />;
 }
 

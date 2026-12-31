@@ -41,12 +41,14 @@ export function createRuns(outside: Outside) {
     const { name, gridKm, reach } = MODELS[id];
     const start = NEWEST - EVERY * (before + (late ? 1 : 0));
     const lastOf = (day: number): number => clock.ms(day * 24 + 23);
+    const cycle = clock.ms(0) + start * HOUR_MS;
     return {
       model: id,
       buildId: 'sample',
       name,
       gridKm,
-      cycle: clock.ms(0) + start * HOUR_MS,
+      cycle,
+      forced: cycle,
       start: clock.ms(YESTERDAY * 24),
       end: lastOf(reach),
       get mapUntil() {

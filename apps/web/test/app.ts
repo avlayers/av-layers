@@ -239,7 +239,7 @@ export function meteogramRows(): Readonly<Record<string, string>> {
   return Object.fromEntries(rows.map(row => row.split(': ')).map(([name, value = '']) => [name, value]));
 }
 /** The run of invented answers over the map. */
-export const FROM = { model: 'icon-eu', name: 'ICON-EU', cycle: 0 } as const;
+export const FROM = { model: 'icon-eu', name: 'ICON-EU', cycle: 0, forced: 0 } as const;
 /** Clicks an element and draws. */
 export async function tap(query: string): Promise<void> {
   find(query).click();

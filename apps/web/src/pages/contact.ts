@@ -16,7 +16,7 @@ export function reportLink(): string {
       '',
       '',
       location.href,
-      run ? `${run.name}, ${new Date(run.cycle).toISOString()}` : 'No forecast',
+      run ? `${run.name}, ${new Date(run.forced).toISOString()}` : 'No forecast',
       navigator.userAgent
     ].join('\n')
   });
