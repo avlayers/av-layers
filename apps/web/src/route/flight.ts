@@ -1,5 +1,5 @@
 /** The open route: calculates it with @av/pilot from the state, the forecast, the ground and the airspace, and caches the result. */
-import { LOADING, missing, valueOf, XC_POLAR_WINGS, type Along, type Reading } from '@av/feed';
+import { lackOf, LOADING, missing, valueOf, XC_POLAR_WINGS, type Along, type Reading } from '@av/feed';
 import {
   boxOf,
   flyRoute,
@@ -29,7 +29,7 @@ import { chosen, dataVersion, feed } from '../core/feed.ts';
 import { runAt, stableOrigin } from '../core/forecast.ts';
 import { callWithout, isOffline } from '../core/lack.ts';
 import { limitsKey, limitsNow } from '../core/limits.ts';
-import { activeSchedule, lineKey, unscheduledSpeed } from '../core/routes.ts';
+import { activeSchedule, lineKey, unscheduledSpeed, type ScheduledRoute } from '../core/routes.ts';
 import { timeOf } from '../core/navigation.ts';
 import { S } from '../core/state.ts';
 import { dayOf, weatherTime } from '../core/time.ts';
@@ -39,10 +39,10 @@ import { slopeAt } from '../places/slope.ts';
 /** The start of the open route. */
 const startNow = (): number => timeOf('route');
 /** Effective route speed and wind mode at `start` (reverts to pilot's own speed when an XC schedule is viewed at another time/run). */
-export const routeSpeedNow = (points = S.route.points, start = startNow()) => {
-  const first = S.route.scheduledRun !== null ? stableOrigin(points) : undefined;
-  const schedule = activeSchedule(S.route, msOf(start), first ? runAt(latLon(first), start) : null, S.model);
-  const { speed, overGround } = schedule ? S.route : unscheduledSpeed(S.route);
+export const routeSpeedNow = (points = S.route.points, start = startNow(), route: ScheduledRoute = S.route) => {
+  const first = route.scheduledRun !== null ? stableOrigin(points) : undefined;
+  const schedule = activeSchedule(route, msOf(start), first ? runAt(latLon(first), start) : null, S.model);
+  const { speed, overGround } = schedule ? route : unscheduledSpeed(route);
   return { speed, overGround, schedule };
 };
 export const speedNow = (points = S.route.points, start = startNow()): number => routeSpeedNow(points, start).speed;
@@ -50,8 +50,12 @@ export const speedNow = (points = S.route.points, start = startNow()): number =>
 const MARGIN = 60;
 export const reliefOf = (points: readonly Pos[], grid = GROUND_CELL): Reading<Relief> =>
   feed().relief(boxOf(points, MARGIN), grid);
-/** While the line is dragged the forecast stays the one of the line before, so the movement needs no requests. */
-function airOf(points: readonly Pos[]): Reading<Along> {
+/**
+ * While the line is dragged the forecast stays the one of the line before, so the movement needs no requests. A route that is not open needs
+ * only the day of its start.
+ */
+function airOf(points: readonly Pos[], offered: number | null = null): Reading<Along> {
+  if (offered !== null) return feed().along(points, chosen(), fullHour(offered), true);
   const { isDragged, history } = S.route;
   const line = isDragged && points === S.route.points ? history.at(-1)!.points : points;
   if (isDragged && line.length < 2) return LOADING;
@@ -59,13 +63,14 @@ function airOf(points: readonly Pos[]): Reading<Along> {
 }
 /** The data of a line that is still missing; null once it is complete. */
 export const awaited = (points: readonly Pos[]): Reading<never> | null => missing(reliefOf(points), airOf(points));
-export const zonesOf = (points: readonly Pos[]) => knownZones(feed().airspace(boxOf(points, MARGIN)));
+const airspaceOf = (points: readonly Pos[]) => feed().airspace(boxOf(points, MARGIN));
+export const zonesOf = (points: readonly Pos[]) => knownZones(airspaceOf(points));
 
 /** The verdict of the launch or the slope where a line starts. Undefined while it is loading. */
 function startCall(at: Pos, t: number, relief: Relief): Settled | undefined {
   const { isDragged, history } = S.route;
   /* a start that is dragged passes many places, each with its own forecast */
-  if (isDragged && at !== history.at(-1)?.points[0]) return openCall('start-unchecked');
+  if (isDragged && at === S.route.points[0] && at !== history.at(-1)?.points[0]) return openCall('start-unchecked');
   const launch = launchOfTurnpoint(at);
   if (launch.state === 'loading') return undefined;
   const place = valueOf(launch) ?? slopeAt(at, relief);
@@ -78,8 +83,7 @@ function startCall(at: Pos, t: number, relief: Relief): Settled | undefined {
 
 const f2 = (n: number): string => n.toFixed(2);
 /** What a flight depends on apart from its start and the data. The weather between the profiles is loaded for the open day only. */
-export const flightKey = (points: readonly Pos[]): string => {
-  const r = S.route;
+export const flightKey = (points: readonly Pos[], r: ScheduledRoute = S.route, open = startNow()): string => {
   const w = S.wing;
   const sr = r.scheduledRun;
   return [
@@ -87,7 +91,7 @@ export const flightKey = (points: readonly Pos[]): string => {
     ...[r.speed, w.speed, ...(r.own ? [r.own.speed] : []), ...(r.legSpeeds ?? [])].map(f2),
     r.overGround,
     r.own?.overGround,
-    r.isDragged,
+    r === S.route && S.route.isDragged,
     r.launchDwellS,
     r.scheduledStartMs,
     sr && `${sr.model}:${sr.cycle}:${sr.buildId ?? ''}`,
@@ -96,20 +100,31 @@ export const flightKey = (points: readonly Pos[]): string => {
     w.sink,
     S.model,
     limitsKey(),
-    dayOf(startNow())
+    dayOf(open)
   ].join('|');
 };
 const flights = new Cache<string, Flight>(300);
-/** The flight along a line from a start time. Null while the ground or the forecast is loading or missing. */
-export function flight(points: readonly Pos[], start: number): Flight | null {
+/** Of the routes in the XC finder. They keep their forecasts, so they are few. */
+const offers = new Cache<string, Flight>(16);
+/**
+ * The flight along a line from a start time, with the timing of `route`. Null while the ground or the forecast is loading or missing. It is
+ * kept until one of `inputs` changes.
+ */
+export function flight(
+  points: readonly Pos[],
+  start: number,
+  route: ScheduledRoute = S.route,
+  inputs: readonly unknown[] = [dataVersion()]
+): Flight | null {
   if (points.length < 2) return null;
-  return flights.of([flightKey(points), dataVersion(), f2(start)].join('|'), () => {
+  const offered = route === S.route ? null : start;
+  const make = (): Flight | null => {
     const relief = valueOf(reliefOf(points));
-    const air = valueOf(airOf(points));
+    const air = valueOf(airOf(points, offered));
     const launch = relief && startCall(points[0]!, start, relief);
     if (!relief || !air || !launch) return null;
     const country = countryOf(relief, air);
-    const { speed, overGround, schedule } = routeSpeedNow(points, start);
+    const { speed, overGround, schedule } = routeSpeedNow(points, start, route);
     const flown = flyRoute(
       points,
       start,
@@ -129,16 +144,36 @@ export function flight(points: readonly Pos[], start: number): Flight | null {
       country
     );
     return country.isLoading() ? null : flown;
-  });
+  };
+  const cache = offered === null ? flights : offers;
+  return cache.of([flightKey(points, route, offered ?? startNow()), f2(start)].join('|'), make, inputs);
 }
 /** The climb rate on a part of a flight, m/s; null if it is not known. */
 export const climbOn = ({ air }: Flight['stretches'][number]): number | null => air?.hour.lift.climb ?? null;
 /** The open route from its start. */
 export const routeNow = (): Flight | null => flight(S.route.points, startNow());
+/** The verdict without a flight, by what is missing. */
+const callFor = (lack: Reading<never> | null): Settled =>
+  lack?.state === 'blank' ? callWithout(!isOffline(lack)) : WAITING;
 /** The verdict of a line from that time, also while it is loading and without data. */
 export function verdictAlong(points: readonly Pos[]): Settled {
   const lack = awaited(points);
-  return flight(points, startNow()) ?? (lack?.state === 'blank' ? callWithout(!isOffline(lack)) : WAITING);
+  return flight(points, startNow()) ?? callFor(lack);
+}
+/**
+ * The verdict that a route has once it is open. It waits for all data, because a part of them can give another verdict. A whole list of them
+ * is on the screen while the map loads, so each is kept until its own data change. A change of the run at the start changes `air`.
+ */
+export function verdictOffered(route: ScheduledRoute, start: number): Settled {
+  const { points } = route;
+  const relief = reliefOf(points);
+  const air = airOf(points, start);
+  const airspace = airspaceOf(points);
+  if ([relief, air, airspace].some(part => lackOf(part)?.state === 'loading')) return WAITING;
+  const ground = valueOf(relief);
+  const launch = ground && startCall(points[0]!, start, ground);
+  const inputs = [valueOf(air), valueOf(airspace), ground, launch?.verdict, launch?.reason, launch?.soft];
+  return flight(points, start, route, inputs) ?? callFor(missing(relief, air));
 }
 /** Distance of the selected place from the start, m: where the wing was moved to, or the selected turnpoint. Null without one. */
 export function metresNow(): number | null {

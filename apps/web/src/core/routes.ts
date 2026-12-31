@@ -13,7 +13,8 @@ interface ActiveSchedule {
   readonly cycle: number;
   readonly buildId: string;
 }
-type ScheduledRoute = Pick<
+/** What the timing and the verdict of a route depend on: the open one, or one that the XC finder offers. */
+export type ScheduledRoute = Pick<
   RouteState,
   | 'points'
   | 'speed'

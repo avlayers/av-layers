@@ -130,7 +130,7 @@ function serve({
   const clockOf = () => CLOCK;
   const weeks = createWeeks({ requests, runs, dayOf: createDays(api, requests, runs.leaveOut), clockOf });
   const along = createAlong({ weeks, runs, packs: createPacks(api, requests), clockOf });
-  return { along: (line = LINE, ms = NOON) => along(line, BEST, ms), routePack };
+  return { along: (line = LINE, ms = NOON, onlyDay = false) => along(line, BEST, ms, onlyDay), routePack };
 }
 /** The result once everything has loaded. */
 const settled = (ask: ReturnType<typeof serve>['along'], ms = NOON) =>
@@ -223,6 +223,7 @@ it('is ready with the current day, and loads the other days after that', async (
   const hourAt = (ms: number) => valueOf(ask())!.at(LINE[0]!, ms);
   expect([hourAt(NOON)?.gust, hourAt(inThreeDays), lackOf(answer)]).toEqual([6, undefined, LOADING]);
   expect(asked.lastIndexOf('today')).toBeLessThan(asked.indexOf('other day'));
+  await until(() => expect(lackOf(along(LINE, NOON, true))).toBeNull());
   finish();
   await until(() => {
     expect(hourAt(inThreeDays)).toMatchObject({ gust: 6 });
