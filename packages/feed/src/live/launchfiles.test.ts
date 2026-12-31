@@ -202,12 +202,12 @@ describe('published wind height (#1610)', () => {
       expect(checkOf(mountainCall, ['lee'])).toMatchObject({ verdict: 'unknown', reason: 'aloft-unchecked' });
       expect(mountainCall).toMatchObject({ verdict: 'ok', soft: true, reason: 'aloft-unchecked' });
 
-      /* low control: launch at model ground checks 1,250 m MSL, which IS published */
+      /* low control: launch at model ground checks 1,250 m MSL, which IS published, while +30 m launch wind is interpolated */
       expect(windAt(hour, low.alt + RULES.aloft)?.speed).toBeCloseTo(3, 5);
       const lowCall = call(facts(hour, low), low, DEFAULT_LIMITS, { airspace: null });
       expect(checkOf(lowCall, ['aloft'])).toMatchObject({ verdict: 'ok', reason: null });
       expect(checkOf(lowCall, ['lee'])).toMatchObject({ verdict: 'ok', reason: null });
-      expect(lowCall).toMatchObject({ verdict: 'ok', soft: false, reason: null });
+      expect(lowCall).toMatchObject({ verdict: 'ok', soft: true, reason: 'nearby' });
 
       /* full column with 15 m/s at 1,750 m MSL gives no / aloft */
       const fullColumn: Hour = {
@@ -235,13 +235,12 @@ describe('published wind height (#1610)', () => {
 
       const atEdge = eastSpot(500 + 150);
       const pastEdge = eastSpot(500 + 151);
-      expect(checkOf(call(facts(hour, atEdge), atEdge, DEFAULT_LIMITS, { airspace: null }), ['aloft'])).toMatchObject({
-        verdict: 'ok',
-        reason: null
-      });
-      expect(
-        checkOf(call(facts(hour, pastEdge), pastEdge, DEFAULT_LIMITS, { airspace: null }), ['aloft'])
-      ).toMatchObject({ verdict: 'unknown', reason: 'aloft-unchecked' });
+      const edgeCall = call(facts(hour, atEdge), atEdge, DEFAULT_LIMITS, { airspace: null });
+      const pastCall = call(facts(hour, pastEdge), pastEdge, DEFAULT_LIMITS, { airspace: null });
+      expect(checkOf(edgeCall, ['aloft'])).toMatchObject({ verdict: 'ok', reason: null });
+      expect(edgeCall).toMatchObject({ verdict: 'ok', soft: true, reason: 'nearby' });
+      expect(checkOf(pastCall, ['aloft'])).toMatchObject({ verdict: 'unknown', reason: 'aloft-unchecked' });
+      expect(pastCall).toMatchObject({ verdict: 'ok', soft: true, reason: 'aloft-unchecked' });
     }
   });
 

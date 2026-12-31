@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hour, levelsAt } from '../../test/make.ts';
 import { RULES } from '../rules.ts';
-import { airAt, bands, bandsOver, column, jump, lapse, strongestWind, windAt } from './column.ts';
+import { airAt, bands, bandsOver, column, isSparseWind, jump, lapse, strongestWind, windAt } from './column.ts';
 
 describe('column of air', () => {
   it('starts with the values at the ground and skips levels close to it', () => {
@@ -50,6 +50,18 @@ describe('values at a height', () => {
     expect(windAt(windy, 751)).toMatchObject({ u: expect.closeTo(4), v: 0, from: expect.closeTo(270) });
     expect([windAt(windy, 500)!.speed, windAt(windy, 1200)!.from]).toEqual([2, expect.closeTo(180)]);
     expect([windAt(windy, 1351), windAt(hour(12, { u: null, v: null, levels: [] }), 700)]).toEqual([null, null]);
+  });
+  it('flags launch-height wind interpolated between the surface and a single level aloft', () => {
+    const sparse = hour(12, { u: -2, v: 0, levels: levelsAt([1350, 10, 5, -3, 0]) });
+    expect([isSparseWind(sparse, 630), isSparseWind(sparse, 1000)]).toEqual([true, true]);
+    expect([isSparseWind(sparse, 602), isSparseWind(sparse, 550), isSparseWind(sparse, 1350)]).toEqual([
+      false,
+      false,
+      false
+    ]);
+    expect(isSparseWind(windy, 751)).toBe(false);
+    expect(isSparseWind(hour(12, { u: null, v: null, levels: sparse.levels }), 751)).toBe(false);
+    expect(isSparseWind(hour(12, { u: -2, v: 0, levels: [] }), 630)).toBe(false);
   });
   it('include the levels within a layer for the strongest wind', () => {
     expect(strongestWind(windy, 700, 1100)).toBeCloseTo(Math.hypot(2, 6.667), 1);

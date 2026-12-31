@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { read, type Hour } from '@av/air';
-import { GROUND, noon, say, slope } from '../../test/noon.ts';
+import { GROUND, noon, QUIET, say, slope } from '../../test/noon.ts';
 import { facts } from '../facts.ts';
 import { cloudCheck } from './cloud.ts';
+import { callText } from './index.ts';
 
 const cover = (low: number, mid = 0): Hour['cover'] => ({ all: Math.max(low, mid), low, mid, high: 0 });
 const cumulus = (base: number): Hour['lift'] => ({ ...noon().lift, base, clouds: 'cumulus' });
@@ -61,10 +62,14 @@ describe('cumulus', () => {
 describe('low cloud without a known height', () => {
   const { levels } = noon();
   const dry = levels.map(level => ({ ...level, temp: null, dew: null }));
-  it('is a care, with and without a profile', () => {
-    expect(say(noon({ cover: cover(0.9), levels: dry }))).toBe('care low-cloud');
+  it('is a care, qualified without a humidity profile and solid with one', () => {
+    expect(say(noon({ cover: cover(0.9), levels: dry }))).toBe('care? low-cloud');
     expect(say(noon({ cover: cover(0.9) }))).toBe('care low-cloud');
+    expect(say(noon({ risks: { ...QUIET, lowCloud: true }, levels: dry }))).toBe('care? low-cloud');
+    expect(say(noon({ risks: { ...QUIET, lowCloud: true } }))).toBe('care low-cloud');
+    expect(say(noon({ cover: cover(0.9), levels: dry, storm: 2 }))).toBe('no storm');
     expect(say(noon({ levels: dry }))).toBe('ok');
+    expect(callText({ verdict: 'care', reason: 'low-cloud', soft: true })).toBe('Marginal, Low cloud, incomplete');
   });
   it('leaves the call open if there is little of it, or if only the total cover is known', () => {
     expect(say(noon({ cover: cover(0.4) }))).toBe('ok? cloud-unchecked');
@@ -77,7 +82,7 @@ describe('low cloud without a known height', () => {
     expect(say(noon({ cover: cover(0.9, 0.9), wet: [[5000, 6000]] }))).toBe('care low-cloud');
     /* without humidity there can be more cloud than the cumulus */
     expect(say(noon({ cover: cover(0.4), levels: dry, ...heaps }))).toBe('ok');
-    expect(say(noon({ cover: cover(0.9), levels: dry, ...heaps }))).toBe('care low-cloud');
+    expect(say(noon({ cover: cover(0.9), levels: dry, ...heaps }))).toBe('care? low-cloud');
     expect(say(noon({ cover: { ...cover(0.9), low: null }, levels: dry, ...heaps }))).toBe('ok? cloud-unchecked');
   });
   it('is possible below spreading cumulus if the humidity is not known', () => {
