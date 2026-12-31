@@ -5,7 +5,8 @@ import { isCalm, isLight, type Wind } from '@av/air';
 import { KMH, vector } from '@av/air/math';
 import { verdictAloft, verdictAtLaunch } from '@av/state';
 import { liftColor, objects3d } from '@av/tokens';
-import { momentOf, windBetween } from '../../paint/moment.ts';
+import { momentOf, windBetween } from '@av/charts';
+import { forecastOf } from '../../paint/view.ts';
 import type { Weather } from '../weather/index.ts';
 import { inked, windInk, type SceneObjects } from './shared.ts';
 
@@ -45,7 +46,8 @@ function blow({ flat, marks }: SceneObjects, context: FrameContext, at: Vec3, { 
 export function mast(out: SceneObjects, context: FrameContext, spot: Spot, t: number, { air }: Weather): void {
   const { flat, marks } = out;
   const { world } = context;
-  const moment = momentOf(spot, t);
+  const forecast = forecastOf(spot);
+  const moment = momentOf(forecast, t);
   const { climb, top: liftTop, base } = moment;
   const foot = footOf(context, spot);
   const lifts = isLifting(moment);
@@ -56,7 +58,7 @@ export function mast(out: SceneObjects, context: FrameContext, spot: Spot, t: nu
   const { wind: own, gust } = moment;
   if (own) blow(out, context, put(lowest!), { z: lowest!, wind: own, verdict: verdictAtLaunch(own.speed, gust) });
   for (const z of others) {
-    const wind = windBetween(spot, z, t);
+    const wind = windBetween(forecast, z, t);
     if (wind) blow(out, context, put(z), { z, wind, verdict: verdictAloft(wind.speed) });
   }
   if (lifts) {
@@ -74,7 +76,7 @@ const UNDER = 0.085;
 const LAUNCH_ARROW = { min: 0.08, perKmh: 0.0022, max: 50 };
 /** The wind at launch as one arrow ahead of the camera. */
 export function launchWind({ free, marks }: SceneObjects, context: FrameContext, spot: Spot, t: number): void {
-  const { wind, gust } = momentOf(spot, t);
+  const { wind, gust } = momentOf(forecastOf(spot), t);
   if (!wind) return;
   const { speed } = wind;
   const { eye, axes } = context;

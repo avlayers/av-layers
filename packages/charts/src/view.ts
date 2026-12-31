@@ -1,0 +1,46 @@
+/** What the charts of a place are drawn from. The app builds it, and keeps `place`, `strain` and the days while they are the same. */
+import type { Airspace } from '@av/feed';
+import type { Facts, Format, Spot, Verdict } from '@av/pilot';
+import type { Air, Day, Hour, Place, Strain, Wind } from '@av/air';
+import type { IconName } from '@av/tokens/icons';
+
+/** Heights and speeds as the pilot reads them. */
+export interface Reader {
+  readonly format: Format;
+  /** The height that the numbers count from, m above the sea; null for the sea. */
+  readonly from: number | null;
+  /** Wind in the air against the limits. */
+  readonly strain: Strain;
+  /** Wind at launch against the limits, m/s. Unknown gusts are null. */
+  atLaunch(speed: number, gust: number | null): Verdict;
+}
+/** The forecast of a place. `t` is in hours since midnight today there. */
+export interface Forecast {
+  readonly spot: Spot;
+  /** Null if no forecast has the hour, undefined while it is loading. */
+  hourAt(t: number): Hour | null | undefined;
+}
+export interface LaunchWind {
+  readonly wind: Wind | null;
+  readonly gust: number | null;
+}
+export interface View extends Reader, Forecast {
+  readonly place: Place;
+  /** The airspace over the place. */
+  readonly zones: readonly Airspace[];
+  /** The hours of every day, and the days, in ascending order without gaps. */
+  readonly hours: readonly number[];
+  readonly days: readonly number[];
+  /** An hour without a forecast has only missing values. */
+  airAt(t: number): Air;
+  airOn(day: number): Day;
+  factsAt(t: number): Facts | null;
+  /** `Thu 13` */
+  dayText(day: number): string;
+  /** Why a day that has loaded is empty. */
+  readonly lack: { readonly icon: IconName; readonly name: string };
+}
+
+/** A height as the scale of its picture has it. */
+export const heightText = ({ format, from }: Pick<Reader, 'format' | 'from'>, z: number): string =>
+  format.heightFrom(z, from);

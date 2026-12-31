@@ -1,5 +1,15 @@
 /** The hours of the app. `t` is in hours since midnight today at the place (`Clock` in @av/feed). */
-import { DAYS, type Clock } from '@av/feed';
+import {
+  DAYS,
+  dayOf,
+  heldTo,
+  hourAtOffset as hourAt,
+  hourOf,
+  nearestHour,
+  offsetOf as offsetIn,
+  wholeHour as wholeIn,
+  type Clock
+} from '@av/feed';
 import { clamp } from '@av/air/math';
 
 const hoursFrom = (first: number, last: number): readonly number[] =>
@@ -16,23 +26,17 @@ export function setDayHours(first: number, last: number): boolean {
   return true;
 }
 export { DAYS };
+export { dayOf, hourOf, nearestHour, noonOf } from '@av/feed';
 /** The first day of the time bar: today, or `open` if that is in the past. */
 export const firstDay = (open: number): number => Math.min(0, open);
 export const weekDays = (open: number): readonly number[] => Array.from({ length: DAYS }, (_, i) => firstDay(open) + i);
 
-export const dayOf = (t: number): number => Math.floor(t / 24);
 /** Whether the day of a time is on the time bar. */
 export function isOnBar(t: number): boolean {
   const day = dayOf(t);
   return day >= 0 && day < DAYS;
 }
-/** The hour that represents a whole day. */
-export const MIDDAY = 13;
-export const noonOf = (day: number): number => day * 24 + MIDDAY;
-export const hourOf = (t: number): number => ((t % 24) + 24) % 24;
-export const heldToDay = (hour: number): number => clamp(hour, firstHour(), lastHour());
-/** The nearest full hour, the later one at half past. */
-export const nearestHour = (t: number): number => Math.floor(t + 0.5);
+export const heldToDay = (hour: number): number => heldTo(hours, hour);
 /**
  * A time with the same weather as `t`. Between two full hours the rain is that of the later one, and the air that of the nearest one, so the
  * weather changes only at full and at half hours.
@@ -55,7 +59,7 @@ export const barHour = (t: number): number => heldToDay(nearestHour(hourOf(t)));
 /** Its index in the hours of a day. */
 export const hourIndex = (t: number): number => barHour(t) - firstHour();
 /** The hours of a day side by side, each one wide: the middle of an hour from the left edge of the day, and the hour at such a place. */
-export const offsetOf = (hour: number): number => hour - firstHour() + 0.5;
-export const hourAtOffset = (offset: number): number => offset + firstHour() - 0.5;
+export const offsetOf = (hour: number): number => offsetIn(hours, hour);
+export const hourAtOffset = (offset: number): number => hourAt(hours, offset);
 /** The same as a time. */
-export const wholeHour = (t: number): number => dayOf(t) * 24 + barHour(t);
+export const wholeHour = (t: number): number => wholeIn(hours, t);

@@ -19,7 +19,7 @@
   "scripts": {
     "ridge": "node --import tsx apps/batch/src/ridge/cli.ts",
     "terrain": "node --import tsx apps/batch/src/terrain/cli.ts",
-    "lint": "prettier --check . && eslint . && stylelint \"apps/{preview,web}/src/**/*.css\" \"packages/windgram/src/styles/*.css\" \"packages/{tokens,sky,ui}/**/*.css\"",
+    "lint": "prettier --check . && eslint . && stylelint \"apps/{preview,web}/src/**/*.css\" \"packages/windgram/src/styles/*.css\" \"packages/{tokens,sky,ui,charts}/**/*.css\"",
     "format": "prettier --write .",
     "knip": "knip --no-progress --tsConfig tsconfig.base.json && knip --production --no-progress --tsConfig tsconfig.base.json",
     "lint:actions": "node scripts/setup-tool.mjs && .tools/actionlint -shellcheck= -pyflakes=",
@@ -29,6 +29,7 @@
     "typecheck:batch": "tsc -p apps/batch",
     "typecheck:preview": "tsc -p apps/preview",
     "typecheck:web": "tsc -p apps/web",
+    "typecheck:charts": "tsc -p packages/charts",
     "typecheck:ui": "tsc -p packages/ui",
     "typecheck:api": "tsc -p apps/api",
     "typecheck:mcp": "tsc -p apps/mcp",

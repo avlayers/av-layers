@@ -1,10 +1,10 @@
 /** Above and below the weather of a day: the greatest climb rate of each hour in its colour, the cloud cover, and the temperature on the ground. */
+import type { Format } from '@av/pilot';
 import { shapes } from '@av/sky';
 import type { Air } from '@av/air';
 import { rect, words } from '@av/sky/svg';
-import { format } from '@av/state';
 import { liftStep } from '@av/tokens';
-import { spread } from '../texts.ts';
+import { spread } from './texts.ts';
 
 /** The rows above the weather, px from the top, and the space beside the text of a chip. */
 const COVER = { y: 0, height: 4 };
@@ -15,8 +15,8 @@ interface Hours {
   readonly x: (hour: number) => number;
 }
 /** The greatest climb rate as a number on the colour of its band. */
-export function climbRow({ airs, x }: Hours): string {
-  const texts = airs.map(({ lift }) => (lift ? format().climb(lift.climb) : null));
+export function climbRow(format: Format, { airs, x }: Hours): string {
+  const texts = airs.map(({ lift }) => (lift ? format.climb(lift.climb) : null));
   const hourWide = x(1) - x(0);
   const shown = spread(texts, hourWide);
   return airs
@@ -49,8 +49,8 @@ export const GROUND_ROW = 15;
 /** A number on the ground of a drawing `h` px high. */
 export const groundNumber = (x: number, h: number, text: string): string =>
   words('ground-number', x, h - 4, text, { size: 'xs', anchor: 'middle' });
-export function warmthRow(h: number, { airs, x }: Hours): string {
-  const texts = airs.map(({ hour: { temp } }) => (temp === null ? null : format().degrees(temp)));
+export function warmthRow(format: Format, h: number, { airs, x }: Hours): string {
+  const texts = airs.map(({ hour: { temp } }) => (temp === null ? null : format.degrees(temp)));
   const shown = spread(texts, x(1) - x(0));
   return airs.map(({ hour }, i) => (shown[i] ? groundNumber(x(hour.hour), h, texts[i]!) : '')).join('');
 }

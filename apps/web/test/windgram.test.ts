@@ -2,9 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { IMPERIAL, kmh, METRIC } from '@av/pilot';
 import { act, beat, endScrub, firstHour, lastHour, S, scrubTo, setDayHours, startScrub } from '@av/state';
-import { axis } from '../src/paint/sky/axis.ts';
-import { cameraAt, stripAt } from '../src/paint/sky/camera.ts';
-import { sky } from '../src/paint/sky/index.ts';
+import { axis, cameraAt, sky, stripAt } from '@av/charts';
+import { viewOf } from '../src/paint/view.ts';
 import { eachHour, find, findAll, go, has, nameOf, NOON, open, pass, settle, textOf, textsOf, use } from './app.ts';
 import { SEEGRUBE, TOW_FIELD } from './screens.ts';
 import { calm, calmWeek, type Weather } from './weather.ts';
@@ -81,7 +80,10 @@ describe('the windgram', () => {
   it('leaves room for the windsock just below a round height', async () => {
     await open('open:elfer', 'page:windgram');
     const scale = { lo: 1200, hi: 3700, flat: false };
-    const labels = axis({ spot: S.site!, w: 390, h: 370, scale, y: z => (scale.hi - z) * 0.13 }, 42);
+    const labels = axis(
+      { view: viewOf(S.site!), spot: S.site!, w: 390, h: 370, scale, y: z => (scale.hi - z) * 0.13 },
+      42
+    );
     expect(labels).toContain('>2500<');
     expect(labels).not.toContain('>2000<');
   });
@@ -135,10 +137,10 @@ describe('the windgram', () => {
   it('has the winds of a short day at hours that it has', async () => {
     await open('open:elfer', 'page:windgram');
     const [first, last] = [firstHour(), lastHour()];
-    const shot = { open: 1, w: 720, h: 300, t: NOON, shown: { from: 0, span: 3 }, change: null } as const;
+    const shot = { open: 1, w: 720, h: 300, t: NOON, z: 0, shown: { from: 0, span: 3 }, change: null } as const;
     const columnsIn = (from: number, to: number): readonly number[] => {
       setDayHours(from, to);
-      const page = Object.assign(document.createElement('div'), { innerHTML: sky(S.site!, shot).still });
+      const page = Object.assign(document.createElement('div'), { innerHTML: sky(viewOf(S.site!), shot).still });
       return [...page.querySelectorAll('.sky-names > g')].map(day => {
         const barbs = [...day.querySelectorAll('.barb:not(.halo)')];
         return new Set(
@@ -195,7 +197,7 @@ describe('the windgram', () => {
   });
   it('has the days at the places of the ones before while they move', () => {
     const [one, three] = ([1, 3] as const).map(span =>
-      cameraAt({ open: 1, w: 390, day: 3, hour: 13, shown: { from: span === 1 ? 3 : 2, span } })
+      cameraAt(viewOf(S.site!), { open: 1, w: 390, day: 3, hour: 13, shown: { from: span === 1 ? 3 : 2, span } })
     );
     const at = (share: number, hour: number): number => {
       const { x, scale } = stripAt(one!, three!, 3, share);

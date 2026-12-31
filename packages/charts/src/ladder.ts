@@ -1,13 +1,13 @@
 /** The wind by height as a column of chips, and beside the time line also the top of the lift. */
 import { isLifting } from '@av/pilot';
-import type { Wind } from '@av/air';
+import { verdictOf, type Wind } from '@av/air';
 import { placed, widthOf, words } from '@av/sky/svg';
-import { format, heightText, verdictAloft, verdictAtLaunch } from '@av/state';
 import { liftStep } from '@av/tokens';
-import { windBetween, type Moment } from '../moment.ts';
-import { windChip } from '../windchip.ts';
-import { wing } from '../wing.ts';
+import { windBetween, type Moment } from './moment.ts';
 import { windHeights, type Paper } from './paper.ts';
+import { heightText } from './view.ts';
+import { windChip } from './windchip.ts';
+import { wing } from './wing.ts';
 
 interface Line {
   readonly x: number;
@@ -26,17 +26,17 @@ const ROWS: Margin = { top: 38, bottom: 24 };
 /** Least distance of a chip from the one of the launch, px. */
 const FROM_LAUNCH = 23;
 export function winds(paper: Paper, { x, side, t, now }: Line, margin: Margin): string {
-  const { spot, scale, h, y } = paper;
+  const { view, spot, scale, h, y } = paper;
   const chip = (z: number, wind: Wind | null, gust?: number | null): string => {
     const at = y(z);
     if (!wind || at < margin.top || at > h - margin.bottom) return '';
-    const judged = gust === undefined ? verdictAloft(wind.speed) : verdictAtLaunch(wind.speed, gust);
-    return windChip(x, at, side, wind, judged, gust);
+    const verdict = gust === undefined ? verdictOf(view.strain(wind.speed)) : view.atLaunch(wind.speed, gust);
+    return windChip(view.format, x, at, side, { wind, verdict, gust });
   };
   const isFree = (z: number): boolean => scale.flat || Math.abs(y(z) - y(spot.alt)) > FROM_LAUNCH;
   const chips = windHeights(paper)
     .filter(isFree)
-    .map(z => ({ z, art: chip(z, windBetween(spot, z, t)) }));
+    .map(z => ({ z, art: chip(z, windBetween(view, z, t)) }));
   if (!scale.flat) chips.push({ z: spot.alt, art: chip(spot.alt, now.wind, now.gust) });
   return chips
     .sort((a, b) => a.z - b.z)
@@ -51,19 +51,19 @@ const BELOW = 18;
 const BARB = 10;
 /** Whether a barb at a place would be in the numbers of the lift. */
 export function isInLift(
-  { spot, y }: Paper,
+  { view, y }: Paper,
   { x, side, now }: Omit<Line, 't'>,
   at: readonly [number, number]
 ): boolean {
   if (!isLifting(now)) return false;
   const away = (x - at[0]) * side;
   const down = at[1] - y(now.top);
-  const wide = BESIDE + widthOf(heightText(now.top, spot), 'base');
+  const wide = BESIDE + widthOf(heightText(view, now.top), 'base');
   return away > 0 && away < wide + BARB && down > -ABOVE - BARB && down < BELOW + BARB;
 }
 /** The cloud base has a number if it is this far below the top of the lift, px. */
 const OWN_BASE = 31;
-function lift({ spot, scale, y }: Paper, { x, side, now }: Line): string {
+function lift({ view, scale, y }: Paper, { x, side, now }: Line): string {
   if (!isLifting(now)) return '';
   const { climb, top, base } = now;
   const at = y(top);
@@ -71,13 +71,13 @@ function lift({ spot, scale, y }: Paper, { x, side, now }: Line): string {
   const hasBase = base !== null && y(top) - y(base) > OWN_BASE && base < scale.hi - 60;
   return (
     placed({ x, y: at - 5 }, wing(1.25)) +
-    words('number', x - side * BESIDE, at - 1, heightText(top, spot), { ...anchor, size: 'base' }) +
-    words('number', x - side * BESIDE, at + 14, format().climb(climb), {
+    words('number', x - side * BESIDE, at - 1, heightText(view, top), { ...anchor, size: 'base' }) +
+    words('number', x - side * BESIDE, at + 14, view.format.climb(climb), {
       ...anchor,
       size: 'sm',
       lift: liftStep(climb)
     }) +
-    (hasBase ? words('number', x - side * 10, y(base) + 13, heightText(base, spot), { ...anchor, size: 'sm' }) : '')
+    (hasBase ? words('number', x - side * 10, y(base) + 13, heightText(view, base), { ...anchor, size: 'sm' }) : '')
   );
 }
 export const ladder = (paper: Paper, line: Line): string => winds(paper, line, ROWS) + lift(paper, line);

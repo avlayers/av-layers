@@ -16,18 +16,19 @@ import {
   S,
   viewBars
 } from '@av/state';
+import { momentOf, windBetween } from '@av/charts';
 import { fromRun } from '../../../packages/feed/src/standin.ts';
 import { noon, QUIET } from '../../../packages/pilot/test/noon.ts';
 import { glideNow } from '../src/glide/model.ts';
 import { reachPaint } from '../src/glide/reach/index.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';
-import { momentOf, windBetween } from '../src/paint/moment.ts';
 import { placeOf } from '../src/paint/place.ts';
 import { launchShot } from '../src/share/shot/index.ts';
-import * as app from './app.ts';
+import { forecastOf } from '../src/paint/view.ts';
 import { inkOn } from './pens.ts';
 import { calm, calmWeek, STORM, type Weather } from './weather.ts';
+import * as app from './app.ts';
 
 const { changed, eachHour, feed, find, findAll, go, has, headMark, meteogramRows, namesOf, NOON } = app;
 const { open, settle, textOf, textsOf, use, withHours } = app;
@@ -188,8 +189,8 @@ describe('an hour that is not known', () => {
     await open('open:elfer');
     const spot = S.site!;
     const isKnownAt = (t: number): readonly boolean[] => {
-      const { wind, gust } = momentOf(spot, t);
-      return [wind !== null, gust !== null, windBetween(spot, spot.alt + 500, t) !== null];
+      const { wind, gust } = momentOf(forecastOf(spot), t);
+      return [wind !== null, gust !== null, windBetween(forecastOf(spot), spot.alt + 500, t) !== null];
     };
     expect([13.4, 13.6, 14, 14.4, 14.6].map(isKnownAt)).toEqual(
       [true, false, false, false, true].map(is => Array(3).fill(is))

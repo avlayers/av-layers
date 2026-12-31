@@ -439,6 +439,9 @@ importers:
       '@av/air':
         specifier: workspace:*
         version: link:../../packages/air
+      '@av/charts':
+        specifier: workspace:*
+        version: link:../../packages/charts
       '@av/client':
         specifier: workspace:*
         version: link:../../packages/client
@@ -518,6 +521,30 @@ importers:
       '@av/thermodynamics':
         specifier: workspace:*
         version: link:../thermodynamics
+
+  packages/charts:
+    dependencies:
+      '@av/air':
+        specifier: workspace:*
+        version: link:../air
+      '@av/feed':
+        specifier: workspace:*
+        version: link:../feed
+      '@av/pilot':
+        specifier: workspace:*
+        version: link:../pilot
+      '@av/sky':
+        specifier: workspace:*
+        version: link:../sky
+      '@av/tokens':
+        specifier: workspace:*
+        version: link:../tokens
+      '@av/ui':
+        specifier: workspace:*
+        version: link:../ui
+      preact:
+        specifier: 10.29.8
+        version: 10.29.8(preact-render-to-string@6.8.3)
 
   packages/client:
     dependencies:

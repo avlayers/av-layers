@@ -4,8 +4,7 @@ import { Cache } from '@av/air/cache';
 import { clamp } from '@av/air/math';
 import { rect } from '@av/sky/svg';
 import { format, strainNow } from '@av/state';
-import { skySheet } from '../../paint/sheet.ts';
-import { climbRow, coverRow, peakOf, warmthRow } from '../../paint/sky/index.ts';
+import { climbRow, coverRow, peakOf, skySheet, warmthRow } from '@av/charts';
 import { dayOf, groundOf, placeOf } from './library.ts';
 
 /** The visible part of a day. */
@@ -75,7 +74,7 @@ function paint(id: string, paper: Paper): string {
     (barbs ? paintWind(day, place, frame, { hours: barbs, heights, half: format().halfFeather }) : '') +
     (pale ? rect('far-ahead', { width: w, height: h }, { ahead: 1 }) : '') +
     rect('thumb-ground', { y: frame.floor, width: w, height: h - frame.floor + 1 }) +
-    (frame.detail === 'full' ? coverRow(about) + climbRow(about) + warmthRow(h, about) : '')
+    (frame.detail === 'full' ? coverRow(about) + climbRow(format(), about) + warmthRow(format(), h, about) : '')
   );
 }
 const drawn = new Cache<string, string>(160);

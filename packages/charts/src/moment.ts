@@ -1,8 +1,8 @@
 /** The air between two hours, interpolated, for smooth scrubbing. Pictures of weather only show full hours. */
-import { facts, type Spot } from '@av/pilot';
+import { facts } from '@av/pilot';
 import { RULES, windAt, type Storm, type Wind } from '@av/air';
 import { mix, polar, vector } from '@av/air/math';
-import { hourAt } from '@av/state';
+import type { Forecast } from './view.ts';
 
 export interface Moment {
   readonly wind: Wind | null;
@@ -36,9 +36,9 @@ function blend<T>({ before, after, share, nearest }: Between<T | null>, valueOf:
 }
 
 /** Interpolated as a vector: it turns the shorter way, and slows down where it reverses. */
-export function windBetween(spot: Spot, z: number, t: number): Wind | null {
+export function windBetween({ hourAt }: Pick<Forecast, 'hourAt'>, z: number, t: number): Wind | null {
   const { before, after, share, nearest } = between(t, hour => {
-    const air = hourAt(spot, hour);
+    const air = hourAt(hour);
     return air ? windAt(air, z) : null;
   });
   if (!before || !after) return nearest;
@@ -46,13 +46,14 @@ export function windBetween(spot: Spot, z: number, t: number): Wind | null {
   const [nextEast, nextNorth] = vector(after);
   return polar(mix(east, nextEast, share), mix(north, nextNorth, share));
 }
-export function momentOf(spot: Spot, t: number): Moment {
+export function momentOf(forecast: Forecast, t: number): Moment {
+  const { spot, hourAt } = forecast;
   const known = between(t, hour => {
-    const air = hourAt(spot, hour);
+    const air = hourAt(hour);
     return air ? facts(air, spot) : null;
   });
   return {
-    wind: windBetween(spot, spot.alt + RULES.overLaunch, t),
+    wind: windBetween(forecast, spot.alt + RULES.overLaunch, t),
     gust: blend(known, ({ gust }) => gust),
     climb: blend(known, ({ climb }) => climb) ?? 0,
     top: blend(known, ({ top }) => top ?? spot.alt) ?? spot.alt,

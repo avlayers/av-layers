@@ -1,7 +1,11 @@
 /** Positions of the days: one hour across the sheet, which opens into one day or three. */
 import { clamp, mix } from '@av/air/math';
-import { dayHours, DAYS, firstBarDay, hourAtOffset, offsetOf, type Span } from '@av/state';
-import { EDGE, GUTTER } from '../sheet.ts';
+import { EDGE, GUTTER } from './sheet.ts';
+import { hourAtOffset, offsetOf } from '@av/feed';
+import type { View } from './view.ts';
+
+/** The number of days beside each other. */
+export type Span = 1 | 3;
 
 /** The days beside each other: the first one, and their number. The first one has decimals while others come in. */
 export interface Shown {
@@ -34,11 +38,14 @@ const HOUR_AT = 0.66;
 /** The gap before a day, for each number of days, px. */
 const NIGHTS: Readonly<Record<Span, number>> = { 1: 26, 3: 6 };
 
-export function cameraAt({ open, shown: { from, span }, w, day, hour }: Shot): Camera {
+export function cameraAt(
+  { hours: ofDay, days }: Pick<View, 'hours' | 'days'>,
+  { open, shown: { from, span }, w, day, hour }: Shot
+): Camera {
   const night = NIGHTS[span];
-  const hours = dayHours().length;
+  const hours = ofDay.length;
   /* one hour is as wide as the sheet */
-  const closed = { wide: hours * w, left: w * (HOUR_AT - offsetOf(hour)) };
+  const closed = { wide: hours * w, left: w * (HOUR_AT - offsetOf(ofDay, hour)) };
   const opened = (w - GUTTER - EDGE - (span - 1) * night) / span;
   /* an even movement changes the width by equal factors */
   const wide = open === 1 ? opened : closed.wide * (opened / closed.wide) ** open;
@@ -46,7 +53,7 @@ export function cameraAt({ open, shown: { from, span }, w, day, hour }: Shot): C
   const left = open === 1 ? 0 : mix(closed.left, GUTTER + (day - from) * (opened + night), way);
   const leftOf = (which: number): number =>
     open === 1 ? GUTTER + (which - from) * (opened + night) : left + (which - day) * (wide + night);
-  const within = (at: number): number => (offsetOf(at) * wide) / hours;
+  const within = (at: number): number => (offsetOf(ofDay, at) * wide) / hours;
   return {
     wide,
     night,
@@ -54,9 +61,9 @@ export function cameraAt({ open, shown: { from, span }, w, day, hour }: Shot): C
     within,
     xOf: which => at => leftOf(which) + within(at),
     whenAt(x) {
-      const first = firstBarDay();
-      const which = first + clamp(Math.floor((x - leftOf(first) + night / 2) / (wide + night)), 0, DAYS - 1);
-      return { day: which, hour: hourAtOffset(((x - leftOf(which)) / wide) * hours) };
+      const first = days[0]!;
+      const which = first + clamp(Math.floor((x - leftOf(first) + night / 2) / (wide + night)), 0, days.length - 1);
+      return { day: which, hour: hourAtOffset(ofDay, ((x - leftOf(which)) / wide) * hours) };
     }
   };
 }

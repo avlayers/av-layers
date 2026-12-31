@@ -3,13 +3,13 @@
  * data attributes. Shared pictures carry a copy of this layer.
  */
 @layer drawing {
-  /* ---- what drawings have in common ---- */
-  svg {
+  /* ---- what drawings have in common: those of a page with a look, and pictures on their own ---- */
+  svg:where([data-look] *, svg:root, svg:root *) {
     fill: none;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  svg text {
+  svg text:where([data-look] *, svg:root *) {
     fill: var(--wm-ink);
     font-family: var(--wm-font);
     font-size: var(--wm-drawn-sm);

@@ -1,0 +1,23 @@
+{
+  "name": "@av/charts",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./charts.css": "./charts.css"
+  },
+  "dependencies": {
+    "@av/air": "workspace:*",
+    "@av/feed": "workspace:*",
+    "@av/pilot": "workspace:*",
+    "@av/sky": "workspace:*",
+    "@av/tokens": "workspace:*",
+    "@av/ui": "workspace:*",
+    "preact": "10.29.8"
+  }
+}

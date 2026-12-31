@@ -19,10 +19,10 @@ import {
 } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
+import { EDGE, GUTTER, SCALE_H } from '@av/charts';
 import { slider, type Slider, type Touch } from '../dom/touch.ts';
 import { hourNumbers } from './hills.ts';
 import { runsOf, type Run } from './runs.ts';
-import { EDGE, GUTTER, SCALE_H } from './sheet.ts';
 
 /** Where the hours are on a chart `w` px wide: the width of one, the middle of one, and the middle of the one with an index. */
 export interface Hours {

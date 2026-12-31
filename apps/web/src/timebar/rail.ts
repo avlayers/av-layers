@@ -32,9 +32,9 @@ import {
 } from '@av/state';
 import { durations } from '@av/tokens';
 import { markSvg } from '@av/ui';
+import { EDGE, GUTTER } from '@av/charts';
 import type { Touch } from '../dom/touch.ts';
 import { hillAt } from '../paint/hills.ts';
-import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { markerArt } from './art.ts';
 import { FLOOR, NIGHT, tall } from './measures.ts';
 import { Pages } from './pages.ts';

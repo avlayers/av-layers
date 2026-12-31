@@ -1,0 +1,177 @@
+/*
+ * The look of the Windgram and the Sounding. src/ draws their geometry over the pictures of the sky (packages/sky/sky.css). Shared pictures
+ * carry a copy of the drawing layer.
+ */
+@layer drawing {
+  /* ---- above and below the weather of a day ---- */
+  .climb-chip {
+    fill: var(--lift);
+  }
+  .climb-number {
+    fill: var(--on-lift);
+    font-weight: var(--wm-weight-strong);
+  }
+  .cover {
+    fill: var(--wm-storm-top);
+    fill-opacity: calc(0.75 * var(--share));
+  }
+  .ground-number,
+  .on-zone {
+    fill: var(--wm-on-strong);
+    font-weight: var(--wm-weight-strong);
+  }
+
+  /* ---- lines, and areas for a finger ---- */
+  .launch-line {
+    stroke: var(--wm-ink);
+    stroke-dasharray: 0.5 5.5;
+    stroke-width: 1.7;
+  }
+  .touch {
+    fill: none;
+    pointer-events: all;
+  }
+  [data-grip] {
+    cursor: grab;
+    pointer-events: auto;
+  }
+  .shown {
+    opacity: var(--shown);
+  }
+
+  /* ---- current time ---- */
+  .time-line {
+    stroke: var(--wm-time);
+    stroke-linecap: butt;
+    stroke-width: 2.2;
+  }
+  .time-line.halo {
+    stroke: var(--wm-on-strong);
+    stroke-opacity: 0.85;
+    stroke-width: 5;
+  }
+  .cursor {
+    fill: var(--wm-on-strong);
+    stroke: var(--wm-time);
+    stroke-width: 3;
+  }
+  .cursor-line {
+    stroke: var(--wm-time);
+    stroke-width: 1.6;
+  }
+
+  /* ---- days beside each other ---- */
+  .day-name {
+    fill: var(--wm-ink-soft);
+  }
+  .day-name:is([data-open], [data-weekend]) {
+    fill: var(--wm-ink);
+  }
+  .day-name[data-open] {
+    font-weight: var(--wm-weight-heavy);
+  }
+  /* ---- the sky of a day, and of days beside each other ---- */
+  .night {
+    fill: var(--wm-night);
+  }
+  .day-break {
+    fill: var(--wm-paper);
+  }
+  .moon {
+    fill: var(--wm-moon);
+  }
+  .far-ahead {
+    fill: var(--wm-sky-low);
+    fill-opacity: calc(0.05 * var(--ahead));
+  }
+
+  /* ---- airspace ---- */
+  /* ---- airspace ---- */
+  .zone-plate {
+    fill: var(--zone);
+    stroke: var(--wm-on-strong);
+    stroke-width: 1.5;
+  }
+  .zone-chip {
+    color: var(--wm-on-strong);
+    pointer-events: auto;
+  }
+
+  /* ---- a wing ---- */
+  .wing-halo {
+    stroke: var(--wm-on-strong);
+    stroke-width: 4;
+  }
+  .wing-lines {
+    stroke: var(--wm-outline);
+    stroke-width: 1;
+  }
+  .wing-canopy {
+    fill: var(--wm-time);
+    stroke: var(--wm-outline);
+    stroke-width: 1;
+  }
+  .wing[data-faint] .wing-canopy {
+    fill: var(--wm-cloud-shade);
+  }
+  .wing-pilot {
+    fill: var(--wm-outline);
+  }
+  .wing-pilot.halo {
+    fill: var(--wm-on-strong);
+  }
+
+  .wind-sign {
+    --wind: currentcolor;
+  }
+}
+
+@layer ui {
+  /* the line above a chart, with the values at its cursor: what has no room is left out */
+  .values {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--wm-space-xs);
+    height: var(--wm-values);
+    padding: 0 var(--wm-space-xs) 0 var(--wm-space-xl);
+    background: var(--wm-paper);
+    font-size: var(--wm-text-md);
+    font-weight: var(--wm-weight-strong);
+    letter-spacing: var(--wm-tracking);
+    white-space: nowrap;
+  }
+  .values > div:first-child {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 0 var(--wm-space-md);
+    height: 100%;
+    overflow: hidden;
+    line-height: var(--wm-values);
+  }
+  .values b {
+    font-weight: var(--wm-weight-heavy);
+  }
+  .values :is(span, em:not(.word)) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--wm-space-2xs);
+  }
+  .values small {
+    color: var(--wm-ink-soft);
+    font-size: var(--wm-text-2xs);
+    font-weight: var(--wm-weight-text);
+  }
+  .values i {
+    color: var(--wm-rain);
+    font-style: normal;
+  }
+  .values em:not(.word) {
+    color: var(--wm-ink-soft);
+    font-style: normal;
+  }
+  .values :is([data-verdict='care'], [data-verdict='no']) {
+    color: var(--verdict-text);
+  }
+}

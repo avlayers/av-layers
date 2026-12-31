@@ -5,8 +5,8 @@ import { f, minBy, towards } from '@av/air/math';
 import { circle, control, drawing, path, placed, words } from '@av/sky/svg';
 import { format, S, type Command } from '@av/state';
 import { liftStep } from '@av/tokens';
-import { skySheet } from '../paint/sheet.ts';
-import { bandOver, limitText, middleOf } from '../paint/zones.ts';
+import { limitText, skySheet } from '@av/charts';
+import { bandOver, middleOf } from '../paint/zones.ts';
 import { liftAt, type Lift } from './call.ts';
 import { HALF, zoneIn, type Crossed, type Cut } from './cut.ts';
 
@@ -101,9 +101,13 @@ function limitsOf(paper: Paper): readonly Written[] {
   const place = isBeside
     ? ({ x: right + 7, side: 1 } as const)
     : ({ x: Math.min(w - 8, right - 9), side: -1 } as const);
-  const top = { ...place, text: limitText(zone.ceiling, high), y: Math.max(18, band.top + (isBeside ? 5 : 18)) };
+  const top = {
+    ...place,
+    text: limitText(format(), zone.ceiling, high),
+    y: Math.max(18, band.top + (isBeside ? 5 : 18))
+  };
   if (low <= ground + FLOATS) return [top];
-  return [top, { ...place, text: limitText(zone.floor, low), y: band.low - 7 }];
+  return [top, { ...place, text: limitText(format(), zone.floor, low), y: band.low - 7 }];
 }
 /** Lift has a number if it is higher than this above the ground, m. */
 const LOW_LIFT = 60;

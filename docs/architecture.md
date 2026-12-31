@@ -43,8 +43,8 @@ ready, [av-wrf](https://github.com/avlayers/av-wrf) after each
 | [versions](../packages/versions/README.md) | What the two web apps share: addresses, storage keys, link defaults |
 
 The packages of v2 import only from those above them. `map`, `ui` and `sample` do not
-import each other. `tokens`, `sky`, `map`, `ui` and `windgram` hold a look. Every other
-package works under any front end, and [lint](../scripts/lint-layers.ts) keeps it so.
+import each other. `tokens`, `sky`, `map`, `ui`, `charts` and `windgram` hold a look. Every
+other package works under any front end, and [lint](../scripts/lint-layers.ts) keeps it so.
 
 | Package | Holds |
 | --- | --- |
@@ -56,6 +56,7 @@ package works under any front end, and [lint](../scripts/lint-layers.ts) keeps i
 | [sky](../packages/sky/README.md) | Drawings of the air |
 | [map](../packages/map/README.md) | Map, gestures and 3D view |
 | [ui](../packages/ui/README.md) | Buttons, sliders, marks and panes |
+| [charts](../packages/charts/README.md) | The Windgram and the Sounding of a place |
 | [sample](../packages/sample/README.md) | An invented week for tests and the demo |
 
 ## Build and storage

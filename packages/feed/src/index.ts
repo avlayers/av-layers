@@ -17,6 +17,7 @@ export {
 export { BESIDE, covers, reaches, type Areas, type Extent, type SavedArea } from './areas.ts';
 export { solarDayIndex, solarDayWindow, type XcDay } from '@av/contracts/xc-day';
 export { clockAt, dayName, type Clock } from './clock.ts';
+export { dayOf, heldTo, hourAtOffset, hourOf, MIDDAY, nearestHour, noonOf, offsetOf, wholeHour } from './time.ts';
 export { hasMissingParts, loadWithRetry } from './retry.ts';
 export { HEIGHT_TILES } from './terrain.ts';
 export { XC_POLAR_WINGS } from './xc-wings.ts';

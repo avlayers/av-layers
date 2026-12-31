@@ -6,7 +6,7 @@ import { clamp, f } from '@av/air/math';
 import { group, path, rect } from '@av/sky/svg';
 import { format, heightText, NO_BAR, skyOf, type Assessment, type Bar } from '@av/state';
 import { iconAt } from '@av/ui';
-import { EDGE, GUTTER } from '../../paint/sheet.ts';
+import { EDGE, GUTTER } from '@av/charts';
 import { weather } from '../../paint/weather.ts';
 import { dot, failedRow, hourNumbers, middleOf, unknownHours, type MakeRow } from './row.ts';
 import { LINE, NOT_KNOWN, PASSED, type Value } from './value.ts';

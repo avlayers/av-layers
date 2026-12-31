@@ -5,7 +5,7 @@ import { rose, shapes } from '@av/sky';
 import { path } from '@av/sky/svg';
 import { format } from '@av/state';
 import { Icon, markSvg, Svg, type MarkKind } from '@av/ui';
-import { wing } from '../../paint/wing.ts';
+import { wing } from '@av/charts';
 import { ClimbRate } from '../../parts/Climb.tsx';
 import { flownPath } from '../../route/way.ts';
 import { Art, Line, Sign, Text } from '../parts.tsx';

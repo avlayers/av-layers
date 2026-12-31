@@ -4,13 +4,12 @@ import { NO_DATA, type Air } from '@av/air';
 import { nowGeo } from '@av/sky';
 import { clamp } from '@av/air/math';
 import { beat, dayOf, endScrub, hourOf, paneWidth, S, scrubTo, shownT, startScrub, wholeHour } from '@av/state';
+import { cameraAt, EDGE, explainedAt, GUTTER, heightAt, touchedAt } from '@av/charts';
 import { explain, slider, type Touch } from '../dom/touch.ts';
 import { airOf, placeOf } from '../paint/place.ts';
-import { EDGE, GUTTER } from '../paint/sheet.ts';
-import { cameraAt, heightAt, touchedAt } from '../paint/sky/index.ts';
+import { viewOf } from '../paint/view.ts';
 import type { Within } from '../parts/hooks.ts';
 import { unrolled } from '../parts/pane/index.ts';
-import { explainedAt } from './finding.ts';
 import { partAt, partText } from './parts.ts';
 import type { Moment } from './reading.tsx';
 import { daysInPicture } from './skydays.ts';
@@ -21,16 +20,20 @@ export const isClosed = (): boolean => unrolled().open <= CLOSED;
 
 /* ---- a touch on the days picks the hour, and the height of the values above the picture ---- */
 /** The time at a position in the picture, px. */
-const whenAt = (x: number, w: number) =>
-  cameraAt({ open: unrolled().open, shown: daysInPicture().shown, w, day: dayOf(S.t), hour: hourOf(S.t) }).whenAt(
-    clamp(x, GUTTER, w - EDGE)
-  );
+const whenAt = (spot: Spot, x: number, w: number) =>
+  cameraAt(viewOf(spot), {
+    open: unrolled().open,
+    shown: daysInPicture().shown,
+    w,
+    day: dayOf(S.t),
+    hour: hourOf(S.t)
+  }).whenAt(clamp(x, GUTTER, w - EDGE));
 /** The hour and the height at a position in the picture. */
 function placeIn(spot: Spot, { x, y }: Within, el: HTMLElement) {
   const w = Number(el.dataset['w']);
   const { width, height } = el.getBoundingClientRect();
   const h = (height * w) / width;
-  return { ...whenAt(x * w, w), z: touchedAt(spot, clamp(y) * h, h) };
+  return { ...whenAt(spot, x * w, w), z: touchedAt(viewOf(spot), clamp(y) * h, h) };
 }
 function pick(touch: Touch): void {
   if (!S.site) return;
@@ -89,7 +92,7 @@ explain('sky', (clientX, clientY, el) => {
   const w = Number(el.dataset['w']) || paneWidth();
   const scale = box.width / w;
   const [x, y, h] = [(clientX - box.left) / scale, (clientY - box.top) / scale, box.height / scale];
-  const { day, hour } = isHour ? { day: dayOf(now), hour: hourOf(now) } : whenAt(x, w);
-  const z = isHour ? heightInPicture(spot, airOf(spot, now), y, h) : heightAt(spot, y, h);
-  return explainedAt(spot, day, hour, z);
+  const { day, hour } = isHour ? { day: dayOf(now), hour: hourOf(now) } : whenAt(spot, x, w);
+  const z = isHour ? heightInPicture(spot, airOf(spot, now), y, h) : heightAt(viewOf(spot), y, h);
+  return explainedAt(viewOf(spot), day, hour, z);
 });

@@ -3,8 +3,8 @@ import type { MapDrag } from '@av/map';
 import { metresTo, type Pos } from '@av/pilot';
 import { clamp } from '@av/air/math';
 import { beat, film, isIn3d, isInView, render, S, stopPlay, type Pane } from '@av/state';
+import { WING_MARK } from '@av/charts';
 import { slider, type Touch } from '../dom/touch.ts';
-import { WING_MARK } from '../paint/wing.ts';
 import { flyTo, isFlying } from './camera.ts';
 import { mapHour, type Extra } from './tools.ts';
 

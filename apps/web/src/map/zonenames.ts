@@ -3,15 +3,15 @@ import { valueOf, type Airspace } from '@av/feed';
 import { edges, textWidth, writeOn, type Rect, type Room, type Stage } from '@av/map';
 import { boxOf, isRestrictive, isUnder, type Bound, type Pos } from '@av/pilot';
 import { by } from '@av/air/math';
-import { S, viewBox, viewFeed } from '@av/state';
+import { format, S, viewBox, viewFeed } from '@av/state';
 import type { MapStyle } from '@av/tokens';
-import { limitText } from '../paint/zones.ts';
+import { limitText } from '@av/charts';
 import { isFlying } from './camera.ts';
 import { airspaceInks } from './lines.ts';
 
 /** `D 2900` for its floor, `D to 2900` from the ground up, `D FL 125` for a flight level. Limits above ground carry `AGL`. @internal */
 export function wordsOf({ cls, floor, ceiling }: Pick<Airspace, 'cls' | 'floor' | 'ceiling'>): string {
-  const text = (bound: Bound): string => limitText(bound, bound.metres) + (bound.overGround ? ' AGL' : '');
+  const text = (bound: Bound): string => limitText(format(), bound, bound.metres) + (bound.overGround ? ' AGL' : '');
   const limit = floor.metres > 0 ? text(floor) : `to ${text(ceiling)}`;
   return cls ? `${cls} ${limit}` : limit;
 }

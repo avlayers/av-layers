@@ -2,9 +2,8 @@
 import { shapes, type NowGeo } from '@av/sky';
 import { sideOf, type Wind } from '@av/air';
 import { mix, smoothstep } from '@av/air/math';
-import { placeOf } from '../place.ts';
-import { GUTTER } from '../sheet.ts';
 import type { Paper } from './paper.ts';
+import { GUTTER } from './sheet.ts';
 
 /** The transition from the picture into the gutter. */
 interface Morph {
@@ -23,9 +22,9 @@ interface Ground {
 }
 /** Width of the hill behind the launch, outside of the gutter, px. */
 const BEHIND = 21;
-function outline({ spot, scale: { lo, flat }, y }: Paper): readonly Ground[] {
+function outline({ view, spot, scale: { lo, flat }, y }: Paper): readonly Ground[] {
   if (flat) return [];
-  const { front, back } = placeOf(spot);
+  const { front, back } = view.place;
   const deep = -front[0]![0];
   return [
     ...front.map(([metres, z]) => ({ metres, z, inGutter: [GUTTER + (metres / deep) * GUTTER, y(z)] as const })),

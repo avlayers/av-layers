@@ -4,8 +4,8 @@ import { boxAround, GROUND_CELL, groundCut, latLon, type Spot } from '@av/pilot'
 import { read, readDay, valleyOf, type Air, type Day, type Hour, type Place } from '@av/air';
 import { Cache } from '@av/air/cache';
 import { isNum } from '@av/air/math';
-import { dayHours, DAYS, feed, hourAt, hourOf, msOf, noonOf, weekOf, zonesOver } from '@av/state';
-import { limitsAround, zoneWords } from './zones.ts';
+import { dayHours, DAYS, feed, format, hourAt, hourOf, isAbove, msOf, noonOf, weekOf, zonesOver } from '@av/state';
+import { limitsAround, noHour, zoneWords } from '@av/charts';
 
 /* ---- the ground ---- */
 /** How far around a launch the ground is read, m. */
@@ -32,7 +32,13 @@ export function placeOf(spot: Spot): Place {
   const valley = relief || flat ? alt : (lowGround(spot) ?? alt);
   const airspace = zones.map(zone => {
     const [from, to] = limitsAround(zone, spot);
-    return { name: zone.name, kind: zone.kind, from, to, label: zoneWords(zone, [from, to], false, spot) };
+    return {
+      name: zone.name,
+      kind: zone.kind,
+      from,
+      to,
+      label: zoneWords(format(), zone, [from, to], false, isAbove(spot))
+    };
   });
   const key = [name, alt, faces, flat, sectors, guessed, valley, JSON.stringify(airspace)].join('|');
   const make = (): Place => ({
@@ -49,30 +55,6 @@ export function placeOf(spot: Spot): Place {
 }
 
 /* ---- the air ---- */
-/** An hour without a forecast: every value is missing, so drawings show a gap. */
-const noHour = (at: number, hour: number, ground: number): Hour => ({
-  at,
-  hour,
-  validAt: at,
-  ground,
-  rough: null,
-  pressure: null,
-  temp: null,
-  dew: null,
-  u: null,
-  v: null,
-  gust: null,
-  rain: null,
-  storm: null,
-  risks: null,
-  cape: null,
-  stars: null,
-  sight: null,
-  cover: { all: null, low: null, mid: null, high: null },
-  bands: { low: 2400, mid: 6000 },
-  lift: { top: null, climb: null, base: null, cloudTop: null, clouds: null },
-  levels: []
-});
 function missing(spot: Spot, t: number): Hour {
   return noHour(msOf(t), hourOf(t), Math.round(valleyOf(placeOf(spot))));
 }

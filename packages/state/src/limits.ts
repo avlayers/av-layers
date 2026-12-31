@@ -1,7 +1,7 @@
 /** The limits in use, for values as they are displayed. */
 import { formatter, strainAloft, strictest, windVerdict, type Limits, type Units, type Verdict } from '@av/pilot';
 import { verdictOf, type Strain } from '@av/air';
-import { Cache } from '@av/air/cache';
+import { Cache, perObject } from '@av/air/cache';
 import { S, type State } from './state.ts';
 
 /**
@@ -29,8 +29,9 @@ export function limitsNow(): Limits {
     wind
   ]);
 }
-/** For the wind in the air. */
-export const strainNow = (): Strain => strainAloft(limitsNow());
+const strainOf = perObject(strainAloft);
+/** For the wind in the air: the same function while the limits are the same. */
+export const strainNow = (): Strain => strainOf(limitsNow());
 export const verdictAloft = (speed: number): Verdict => verdictOf(strainNow()(speed));
 /** For the wind at launch, which has the limits themselves. Unknown gusts are null. */
 export const verdictAtLaunch = (speed: number, gust: number | null): Verdict => windVerdict(limitsNow(), speed, gust);

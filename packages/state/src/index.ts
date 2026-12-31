@@ -245,7 +245,6 @@ export {
   hourOf,
   isOnBar,
   lastHour,
-  MIDDAY,
   nearestHour,
   noonOf,
   offsetOf,

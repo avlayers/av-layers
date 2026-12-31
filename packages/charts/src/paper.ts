@@ -2,8 +2,7 @@
 import { isTowField, type Spot } from '@av/pilot';
 import { read, valleyOf, type Hour } from '@av/air';
 import { clamp } from '@av/air/math';
-import { DAYS, hourAt } from '@av/state';
-import { placeOf } from '../place.ts';
+import type { View } from './view.ts';
 
 /** Free space below the lowest and above the highest height, for the rows of edges.ts, px. */
 const FOOT = 16;
@@ -31,6 +30,7 @@ interface Scale {
   readonly flat: boolean;
 }
 export interface Paper {
+  readonly view: View;
   readonly spot: Spot;
   readonly scale: Scale;
   readonly w: number;
@@ -39,22 +39,21 @@ export interface Paper {
   y(z: number): number;
 }
 
-export function scaleOf(spot: Spot): Scale {
-  const place = placeOf(spot);
+export function scaleOf({ spot, place, days, hourAt }: View): Scale {
   const lo = spot.flat ? spot.alt : Math.min(valleyOf(place), spot.alt - 150);
-  const days = Array.from({ length: DAYS }, (_, day) => day * 24);
-  const hours = days.flatMap(midnight => HIGHEST.flatMap(hour => hourAt(spot, midnight + hour) ?? []));
+  const hours = days.flatMap(day => HIGHEST.flatMap(hour => hourAt(day * 24 + hour) ?? []));
   const highest = Math.max(spot.alt + 1250, lo + 2300, ...hours.map(peakOf));
   const limit = highest + (highest - lo) * HIGHER;
   const cold = hours.map(hour => (read(hour).freezingLevel ?? 0) + OVER_FREEZING).filter(z => z <= limit);
   return { lo, hi: Math.ceil(Math.max(highest, ...cold) / 100) * 100, flat: isTowField(spot) };
 }
-export function paperOf(spot: Spot, w: number, h: number): Paper {
-  const scale = scaleOf(spot);
+export function paperOf(view: View, w: number, h: number): Paper {
+  const scale = scaleOf(view);
   const { lo, hi, flat } = scale;
   const room = h - FOOT - HEAD;
   return {
-    spot,
+    view,
+    spot: view.spot,
     scale,
     w,
     h,
@@ -62,17 +61,18 @@ export function paperOf(spot: Spot, w: number, h: number): Paper {
   };
 }
 /** The height at a position on a sheet `h` px high. */
-export function heightAt(spot: Spot, y: number, h: number): number {
-  const { lo, hi, flat } = scaleOf(spot);
+export function heightAt(view: View, y: number, h: number): number {
+  const { lo, hi, flat } = scaleOf(view);
   const share = Math.max(0, (h - FOOT - clamp(y, 2, h - FOOT)) / (h - FOOT - HEAD));
   return lo + (hi - lo) * share ** (flat ? 1 / FLAT_POWER : 1);
 }
 /** A finger this close to the launch means its height, px. */
 const AT_LAUNCH = 8;
 /** The height that a finger means, m above the sea. */
-export function touchedAt(spot: Spot, y: number, h: number): number {
-  const isAtLaunch = heightAt(spot, y + AT_LAUNCH, h) <= spot.alt && heightAt(spot, y - AT_LAUNCH, h) >= spot.alt;
-  return isAtLaunch ? spot.alt : heightAt(spot, y, h);
+export function touchedAt(view: View, y: number, h: number): number {
+  const { alt } = view.spot;
+  const isAtLaunch = heightAt(view, y + AT_LAUNCH, h) <= alt && heightAt(view, y - AT_LAUNCH, h) >= alt;
+  return isAtLaunch ? alt : heightAt(view, y, h);
 }
 
 /** Heights above flat ground with a wind mark, m. */

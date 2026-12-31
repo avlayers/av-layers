@@ -5,8 +5,8 @@ import type { Pos } from '@av/pilot';
 import { polar } from '@av/air/math';
 import { clockNow, format, S, shownLayer } from '@av/state';
 import { Mark } from '@av/ui';
+import { WindValue } from '@av/charts';
 import { useBeat, useMouse } from '../parts/hooks.ts';
-import { WindValue } from '../parts/Values.tsx';
 import { layerAt, valueReader, windNow, xcHour } from './fields.ts';
 import { LAYERS, withUnit, xcHazardText } from './layers.ts';
 import { mapStage } from './MapView.tsx';
@@ -63,7 +63,7 @@ export function Pointer() {
       style={{ '--x': `${x}px`, '--y': `${y}px` }}
     >
       {content}
-      {blow && <WindValue wind={polar(...blow)} />}
+      {blow && <WindValue format={format()} wind={polar(...blow)} />}
     </div>
   );
 }

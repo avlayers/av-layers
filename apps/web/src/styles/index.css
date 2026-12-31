@@ -4,6 +4,7 @@
 @import './base.css';
 @import '@av/sky/sky.css';
 @import '@av/ui/signs.css';
+@import '@av/charts/charts.css';
 @import './drawings.css';
 @import '@av/ui/controls.css';
 @import './shell.css';
