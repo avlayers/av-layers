@@ -105,7 +105,7 @@ export default defineConfig(({ command, mode }) => ({
         chunkFileNames: 'assets/w-[hash].js',
         entryFileNames: 'assets/w-[hash].js',
         // Combine tiny shared chunks while keeping XC overlays separate.
-        experimentalMinChunkSize: 704,
+        experimentalMinChunkSize: 768,
         hoistTransitiveImports: false
       }
     }

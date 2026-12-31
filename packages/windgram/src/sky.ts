@@ -3,12 +3,12 @@
  * across `PointCard`, `HourLoupe`, `PointWindRibbon`, `LaunchPage`, and `Meteogram`.
  */
 import { MELTING_LAYER, WEATHER_DISPLAY } from '@av/contracts/weather';
+import { STORM_BOLT_RAIN_MM_H } from '@av/soaring/parameters';
 import { ISA } from '@av/thermodynamics/constants';
 import { CLOUD_SUPPORT_MASK, SKY_COVER_TIERS } from '@av/contracts/layers';
 import { effectiveCloudHumidityPercent, saturationVaporPressureHpa, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
 
 export const RAIN_MIN_MM = WEATHER_DISPLAY.rainMinMmH;
-const DRY_LIGHTNING_MAX_MM = 0.3;
 const LIGHT_RAIN_MAX_MM = 0.5;
 const LIGHT_SNOW_MAX_MM = 1.0;
 const HEAVY_MM = WEATHER_DISPLAY.heavyMmH;
@@ -257,7 +257,7 @@ export function classifySky(rawInput: SkySampleInput): Sky {
   const partial = isPartialCover(totalCover, Boolean(showery));
 
   if (storm) {
-    if (dryLightning && rain !== null && rain < DRY_LIGHTNING_MAX_MM) return 'dry-storm';
+    if (dryLightning && rain !== null && rain < STORM_BOLT_RAIN_MM_H) return 'dry-storm';
     return rain !== null && rain >= RAIN_MIN_MM && partial && rain < HEAVY_MM ? 'thunder-showers' : 'storm';
   }
   if (rain === null) return 'unknown';
@@ -286,8 +286,8 @@ export function classifySlotSky(samples: readonly (SkySampleInput | null)[]): Sk
     if (
       loaded.length === samples.length &&
       !loaded.some(s => s.rainMmHr === null) &&
-      storms.every(s => s.dryLightning && (s.rainMmHr ?? 0) < DRY_LIGHTNING_MAX_MM) &&
-      !slotWet.some(s => !s.storm || (s.rainMmHr ?? 0) >= DRY_LIGHTNING_MAX_MM)
+      storms.every(s => s.dryLightning && (s.rainMmHr ?? 0) < STORM_BOLT_RAIN_MM_H) &&
+      !slotWet.some(s => !s.storm || (s.rainMmHr ?? 0) >= STORM_BOLT_RAIN_MM_H)
     ) {
       return 'dry-storm';
     }

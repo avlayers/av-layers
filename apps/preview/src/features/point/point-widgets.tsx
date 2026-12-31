@@ -15,6 +15,9 @@ import { cautionItems, hazardItems } from './hazard-items';
 import type { PointHour } from './point-session';
 import { gustSwatch, HAZARD_SWATCH, type Swatch } from './tier-colours';
 
+// Point hazard detail starts at half a tenth of a mm/h (#650), below the rain symbol threshold.
+const PRECIP_CUE_MIN_MM_H = 0.05;
+
 const COMPASS_WORDS: Record<string, string> = { N: 'north', E: 'east', S: 'south', W: 'west' };
 
 /** The card's hour, "15:00", on the site's clock. */
@@ -151,7 +154,7 @@ export function hazardCue(stars: PointCardStars, values: PointCardValues | null,
     details.push(`Gusts ${gustSpeed(values.gustMps, units)} ${unit}${w == null ? '' : w === 0 ? ' (instant)' : ` (${+w.toFixed(1)} h max)`}`);
   }
   const mm = stars.rain.state === 'value' ? stars.rain.mmPerHour : 0;
-  if (mm >= 0.05 && (has('rain') || has('showers') || stars.advisories.includes('wet'))) {
+  if (mm >= PRECIP_CUE_MIN_MM_H && (has('rain') || has('showers') || stars.advisories.includes('wet'))) {
     details.push(precipCueText(mm, values?.precipWindowH, values?.precipOutlook, units));
   }
   if (stars.missing.length) details.push(`Missing: ${stars.missing.map(c => MISSING_LABEL[c] ?? c.replace('-', ' ')).join(', ')}`);

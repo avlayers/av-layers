@@ -18,5 +18,9 @@ export const GALE_KMH = 45, MOUNTAIN_GALE_REDUCTION_KMH = 9, CLEAR_GALE_KMH = 45
 export const GUST_HAZARD_KMH = 50, EXTREME_ALOFT_KMH = 60;
 export const MIXED_LAYER_CAPE_FACTOR = 1.5;
 export const RAIN_HAZARD_MM_H = 1;
+/** Two-star rain anchors used even when another factor masks the cap on the route (#776). */
+export const RESOLVING_TWO_STAR_MM_H = 0.3, PARAMETERISED_TWO_STAR_MM_H = 0.5;
+/** Below this rate, a model lightning signal can qualify as dry (#1705). */
+export const STORM_BOLT_RAIN_MM_H = 0.3;
 export const STORM_DILATION_RADIUS_M = 15_000, STORM_RING_RADIUS_M = 30_000;
 export const PARAMETERISED_CAPE_JKG = 400, RESOLVING_CAPE_JKG = 600;

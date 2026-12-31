@@ -12,7 +12,7 @@ import {
   STABLE_MAX_MPS, TOO_STRONG_GUST_MPS, TOO_STRONG_MPS, WAKE_DROP_M, WAKE_MAX_M
 } from '../ridge/ridge-rules';
 import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, launchFit, STRONG_MPS } from '../sites/launch-fit';
-import { bilerpGrid, WIND_GRID_SIDE, type SnowglobeFrameData, type SpatialWindGrid, type VerticalWindLevel } from './snowglobe-data';
+import { BASIN_LIFT_MASK, bilerpGrid, LOCAL_LIFT_MASK_MIN, MIN_CLIMB_MPS, WIND_GRID_SIDE, type SnowglobeFrameData, type SpatialWindGrid, type VerticalWindLevel } from './snowglobe-data';
 import {
   FIELD_TEX_SIDE, latLonToLocal, localToLatLon, SNOWGLOBE_EXAG, SNOWGLOBE_RADIUS_M,
   type SnowglobeAirspaceRing, type SnowglobeAirspaceVolume, type SnowglobeLaunchPoi, type SnowglobeTerrain
@@ -25,6 +25,10 @@ const WIND_50M_T = Math.log(50 / 10) / Math.log(100 / 10);
 const KELVIN_OFFSET = THERMODYNAMIC_CONSTANTS.kelvinOffset;
 const THERMAL_SIDES = 18;
 const THERMAL_SLICES = 24;
+// Point markers clear the local ground. Background columns need a stronger
+// lift signal than the selected point to appear in the 3D view (#1560).
+const POINT_LIFT_AGL_M = 25, POINT_LCL_AGL_M = 40;
+const BACKGROUND_LIFT_MASK_MIN = 0.48, BACKGROUND_LIFT_AGL_M = 140, BACKGROUND_CLIMB_MPS = 0.05;
 
 export type WindSpeedTier = 'green' | 'white' | 'amber' | 'red';
 
@@ -592,18 +596,18 @@ export function buildSnowglobeSceneGeometry(params: {
   };
 
   const [u01Pt, v01Pt] = basinUv(pt.eastM, pt.northM);
-  const spatialMaskPt = f ? bilerpGrid(f.liftMask64, FIELD_TEX_SIDE, u01Pt, v01Pt) : 0;
-  const spatialLiftPt = f && spatialMaskPt >= 0.45 ? bilerpGrid(f.liftMsl64, FIELD_TEX_SIDE, u01Pt, v01Pt) : null;
-  const spatialDryLiftPt = f && spatialMaskPt >= 0.45 ? bilerpGrid(f.dryLiftMsl64, FIELD_TEX_SIDE, u01Pt, v01Pt) : null;
-  const spatialWStarPt = f && spatialMaskPt >= 0.45 ? bilerpGrid(f.climb64, FIELD_TEX_SIDE, u01Pt, v01Pt) : 0;
-  const spatialCappedClimbPt = f && spatialMaskPt >= 0.45 ? bilerpGrid(f.cappedClimb64, FIELD_TEX_SIDE, u01Pt, v01Pt) : null;
+  const localLift = f && bilerpGrid(f.liftMask64, FIELD_TEX_SIDE, u01Pt, v01Pt) >= LOCAL_LIFT_MASK_MIN ? f : null;
+  const spatialLiftPt = localLift ? bilerpGrid(localLift.liftMsl64, FIELD_TEX_SIDE, u01Pt, v01Pt) : null;
+  const spatialDryLiftPt = localLift ? bilerpGrid(localLift.dryLiftMsl64, FIELD_TEX_SIDE, u01Pt, v01Pt) : null;
+  const spatialWStarPt = localLift ? bilerpGrid(localLift.climb64, FIELD_TEX_SIDE, u01Pt, v01Pt) : 0;
+  const spatialCappedClimbPt = localLift ? bilerpGrid(localLift.cappedClimb64, FIELD_TEX_SIDE, u01Pt, v01Pt) : null;
 
   const liftMsl = pt.noLift ? null : (pt.liftMslM ?? spatialLiftPt);
   const dryLiftMsl = pt.noLift ? null : (pt.dryLiftMslM ?? spatialDryLiftPt ?? liftMsl);
-  const hasLiftBar = liftMsl !== null && liftMsl > pGroundM + 25;
+  const hasLiftBar = liftMsl !== null && liftMsl > pGroundM + POINT_LIFT_AGL_M;
   const lclMsl = pt.lclMslM ?? null;
   const activePointLiftMsl = hasLiftBar ? liftMsl : null;
-  const activePointLclMsl = lclMsl !== null && lclMsl > pGroundM + 40 ? lclMsl : null;
+  const activePointLclMsl = lclMsl !== null && lclMsl > pGroundM + POINT_LCL_AGL_M ? lclMsl : null;
   let heroTolWorld: [number, number, number] | null = null;
 
   const topMsl = Math.max(pGroundM + 1100, liftMsl ?? 0, lclMsl ?? 0);
@@ -614,7 +618,7 @@ export function buildSnowglobeSceneGeometry(params: {
     ? pt.rawWStarMps
     : heroCapClimb !== null && heroCapClimb > 0 ? (heroCapClimb + SINK_RATE_MPS) / LENSCHOW_F_MAX : spatialWStarPt;
 
-  if (hasLiftBar && layers.lift && (heroCapClimb === null || heroCapClimb > 0.02)) {
+  if (hasLiftBar && layers.lift && (heroCapClimb === null || heroCapClimb > MIN_CLIMB_MPS)) {
     const hero = buildDriftedThermalColumn(pt.eastM, pt.northM, pGroundM, liftMsl!, Math.max(liftMsl!, dryLiftMsl ?? liftMsl!), heroWStar, heroCapClimb, 0.88, 1.18, true);
     heroTolWorld = [hero.topWx, hero.topWy, hero.topWz];
     const [capR, capG, capB] = windgramClimbRgb(hero.peakNet);
@@ -646,7 +650,7 @@ export function buildSnowglobeSceneGeometry(params: {
         const mask = bilerpGrid(f.liftMask64, FIELD_TEX_SIDE, u01, v01), liftM = bilerpGrid(f.liftMsl64, FIELD_TEX_SIDE, u01, v01);
         const dryLiftM = bilerpGrid(f.dryLiftMsl64, FIELD_TEX_SIDE, u01, v01), wStar = bilerpGrid(f.climb64, FIELD_TEX_SIDE, u01, v01);
         const cappedNet = bilerpGrid(f.cappedClimb64, FIELD_TEX_SIDE, u01, v01);
-        if (mask < 0.48 || liftM < bestG + 140 || cappedNet <= 0.05) continue;
+        if (mask < BACKGROUND_LIFT_MASK_MIN || liftM < bestG + BACKGROUND_LIFT_AGL_M || cappedNet <= BACKGROUND_CLIMB_MPS) continue;
         const col = buildDriftedThermalColumn(bestE, bestN, bestG, liftM, Math.max(liftM, dryLiftM), wStar, cappedNet, 0.36, 1.25, false);
         const [pr, pg, pb] = windgramClimbRgb(col.peakNet);
         pushRingAt(col.topWx, col.topWy, col.topWz, 270, pr, pg, pb, 0.38, true);
@@ -1142,7 +1146,7 @@ export function buildSnowglobeSceneGeometry(params: {
       const r = Math.hypot(eM, nM), maxTpR = SNOWGLOBE_RADIUS_M * 0.94;
       const cScale = r > maxTpR ? maxTpR / r : 1, ce = eM * cScale, cn = nM * cScale, gndM = t.elevAt(ce, cn);
       const [u01, v01] = basinUv(ce, cn), mask = f ? bilerpGrid(f.liftMask64, FIELD_TEX_SIDE, u01, v01) : 0;
-      const tolM = f && mask >= 0.4 ? Math.max(gndM + 260, bilerpGrid(f.liftMsl64, FIELD_TEX_SIDE, u01, v01)) : gndM + 750;
+      const tolM = f && mask >= BASIN_LIFT_MASK ? Math.max(gndM + 260, bilerpGrid(f.liftMsl64, FIELD_TEX_SIDE, u01, v01)) : gndM + 750;
       return { idx, label: tp.label, eM, nM, inside: r <= maxTpR, gndM, tolM };
     });
 

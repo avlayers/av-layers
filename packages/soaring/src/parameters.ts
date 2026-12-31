@@ -1,6 +1,7 @@
 import {
   CLEAR_GALE_KMH, EXTREME_ALOFT_KMH, GALE_KMH, GUST_HAZARD_KMH, MIXED_LAYER_CAPE_FACTOR, MOUNTAIN_GALE_REDUCTION_KMH,
-  PARAMETERISED_CAPE_JKG, RAIN_HAZARD_MM_H, RESOLVING_CAPE_JKG, STORM_DILATION_RADIUS_M, STORM_RING_RADIUS_M
+  PARAMETERISED_CAPE_JKG, PARAMETERISED_TWO_STAR_MM_H, RAIN_HAZARD_MM_H, RESOLVING_CAPE_JKG,
+  RESOLVING_TWO_STAR_MM_H, STORM_BOLT_RAIN_MM_H, STORM_DILATION_RADIUS_M, STORM_RING_RADIUS_M
 } from './thresholds.js';
 import { LENSCHOW_SCALE, LENSCHOW_SHAPE, LENSCHOW_PEAK_ZETA, MAX_ROOT_ITERATIONS, SINK_RATE_MPS } from './velocity.js';
 export * from './thresholds.js';
@@ -96,8 +97,8 @@ export const STAR_RATING_ANCHORS = /* @__PURE__ */ Object.freeze({
   stormCape: [[200, 5], [400, 3], [800, 1.5], [1200, 1]],
   stormCapeWeight: [[600, 0], [1200, 0.4]],
   spreadingHumidity: [[80, 5], [90, 2]],
-  rainParameterised: [[0.2, 5], [0.5, 2], [1, 1]],
-  rainResolving: [[0.1, 5], [0.3, 2], [0.6, 1]],
+  rainParameterised: [[0.2, 5], [PARAMETERISED_TWO_STAR_MM_H, 2], [1, 1]],
+  rainResolving: [[0.1, 5], [RESOLVING_TWO_STAR_MM_H, 2], [0.6, 1]],
   lowCloud: [[60, 5], [80, 2], [95, 1]],
   saturatedLayer: [[300, 1], [1000, 5]]
 } as const);
@@ -207,7 +208,7 @@ export const STAR_WIND_SOFTENING_PARAMETERS = /* @__PURE__ */ Object.freeze({
  * Scores in docs/science.md#storm-bolts.
  */
 export const STORM_BOLT_PARAMETERS = /* @__PURE__ */ Object.freeze({
-  rainMmPerHour: 0.3,
+  rainMmPerHour: STORM_BOLT_RAIN_MM_H,
   parameterisedCapeJkg: PARAMETERISED_CAPE_JKG,
   resolvingCapeJkg: RESOLVING_CAPE_JKG,
   capeRadiusM: 15000,
