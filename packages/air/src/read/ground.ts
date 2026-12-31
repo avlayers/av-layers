@@ -9,16 +9,18 @@ const DEEPEST_M = 1000;
 const NO_AIR = { temp: null, dew: null } as const;
 /** The column of an hour that the air at a launch is read from. */
 type GroundColumn = Pick<Hour, 'ground' | 'temp' | 'dew' | 'u' | 'v' | 'levels'>;
-/** Below its ground the forecast's air keeps the lapse of its lowest this many metres, m. */
+/** The lowest this many metres of the forecast: below its ground its air keeps their lapse, and above it the 2 m offset fades over them, m. */
 const LOWEST_M = 300;
 
 /**
  * Temperature and dew point 2 m above ground at a height. The temperature is that of the forecast, moved from its own
- * ground along the free air, and below it along the lapse of its lowest 300 m, between none and dry adiabatic. In a
- * valley's cold pool this tends to read warm over ICON-EU; GFS's own 2 m value can run colder. The dew point is the
- * profile's at or above that ground, and below it the forecast's at constant mixing ratio, which air keeps unless it
- * condenses (Stull, Practical Meteorology, eq. 4.4); never above the temperature. With too few levels the temperature
- * is the forecast's, and below its ground the dew point too. Both are null more than 1,000 m below that ground.
+ * ground along the free air, and below it along the lapse of its lowest 300 m, between none and dry adiabatic. Above
+ * that ground, the gap between its 2 m air and the free air fades to none over those 300 m, so a ridge over a cold
+ * pool reads the forecast's air around it, a warm nose too. In a valley's cold pool this tends to read warm over
+ * ICON-EU; GFS's own 2 m value can run colder. The dew point is the profile's at or above that ground, and below it the
+ * forecast's at constant mixing ratio, which air keeps unless it condenses (Stull, Practical Meteorology, eq. 4.4);
+ * never above the temperature. With too few levels the temperature is the forecast's, and below its ground the dew
+ * point too. Both are null more than 1,000 m below that ground.
  */
 export function groundAir(
   hour: GroundColumn,
@@ -46,7 +48,8 @@ export function groundAir(
     const [a, b] = [known[above - 1]!, known[above]!];
     return mix(a.warm, b.warm, (z - a.z) / (b.z - a.z));
   };
-  const warm = free() + temp - atGround;
+  const kept = z <= ground ? 1 : Math.max(0, 1 - (z - ground) / LOWEST_M);
+  const warm = free() + (temp - atGround) * kept;
   return { temp: warm, dew: moist === null ? null : Math.min(warm, moist) };
 }
 /** The lapse from the forecast's 2 m `temp` up its lowest 300 m, none to dry adiabatic, K/m; dry if it ends lower. */
