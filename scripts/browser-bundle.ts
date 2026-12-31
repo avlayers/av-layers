@@ -100,7 +100,8 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
       const featureList = limits.features ?? [];
       const featureRoots = featureList.map(({ entries, label }) => new Set(entries.flatMap(pattern => {
         const matches = chunks.filter(c => counted.has(c.fileName) && !first.has(c.fileName) && c.isDynamicEntry
-          && pattern.test(c.facadeModuleId?.replaceAll('\\', '/') ?? ''));
+          // Rollup clears the facade of an entry it merges with a small chunk.
+          && (c.facadeModuleId ? [c.facadeModuleId] : c.moduleIds).some(id => pattern.test(id.replaceAll('\\', '/'))));
         if (!matches.length) this.error(`${label} missing dynamic entry ${pattern}`);
         return matches.map(c => c.fileName);
       })));

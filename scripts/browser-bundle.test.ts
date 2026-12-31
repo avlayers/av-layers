@@ -5,9 +5,9 @@ import { gzipSync } from 'node:zlib';
 import { afterEach, expect, it } from 'vitest';
 import { browserBundleBudget, bundleOverrun } from './browser-bundle.ts';
 
-const chunk = (fileName: string, imports: string[] = [], dynamicImports: string[] = []) => ({
+const chunk = (fileName: string, imports: string[] = [], dynamicImports: string[] = [], facadeModuleId: string | null = `/src/${fileName}`, moduleIds: string[] = []) => ({
   fileName, type: 'chunk', code: `export default "${fileName}"`, imports, dynamicImports,
-  facadeModuleId: `/src/${fileName}`, modules: {}, moduleIds: [],
+  facadeModuleId, modules: {}, moduleIds,
   isEntry: fileName === 'app', isDynamicEntry: fileName === 'field' || fileName === 'suggest'
 });
 const bytes = (name: string) => gzipSync(chunk(name).code).byteLength;
@@ -23,9 +23,9 @@ afterEach(() => {
   delete process.env.GITHUB_STEP_SUMMARY;
 });
 
-function measure(roots: string[], limit = both, lazy = bytes('shared'), config?: typeof fixture, warnings: string[] = []) {
+function measure(roots: string[], limit = both, lazy = bytes('shared'), config?: typeof fixture, warnings: string[] = [], field = chunk('field', ['shared'])) {
   const app = chunk('app', [], roots);
-  const bundle = { app, suggest: chunk('suggest', ['shared']), field: chunk('field', ['shared']), shared: chunk('shared') };
+  const bundle = { app, suggest: chunk('suggest', ['shared']), field, shared: chunk('shared') };
   const plugin = browserBundleBudget({
     entry: bytes('app'), firstForecast: bytes('app'), lazy,
     features: [{ entries: [/field$/, /suggest$/, /src\/suggest$/], label: 'XC', limit }]
@@ -43,6 +43,12 @@ function measure(roots: string[], limit = both, lazy = bytes('shared'), config?:
 
 it.each(['field', 'suggest'])('rejects a missing reachable %s entry even when its sibling fits', missing => {
   expect(() => measure(['field', 'suggest'].filter(name => name !== missing))).toThrow(new RegExp(`XC missing dynamic entry .*${missing}`));
+});
+
+it('finds a feature entry the bundler merged with a small chunk', () => {
+  const merged = chunk('field', ['shared'], [], null, ['/src/small', '/src/field']);
+  measure(['field', 'suggest'], both, bytes('shared'), undefined, [], merged);
+  expect(() => measure(['field', 'suggest'], both - 1, bytes('shared'), undefined, [], merged)).toThrow('XC missing or over budget');
 });
 
 it('charges both roots once and keeps shared imports in the lazy total', () => {

@@ -567,10 +567,10 @@ export default defineConfig(({ mode }) => {
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), inlineTokens(), webglFp64(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(base), basemapPreconnect(), webAnalytics(), contentSecurityPolicy(base, satelliteTilesEnv(mode), launchPreload), versionRedirects(airspaceTagEnv(mode), priorAirspaceEnv()), browserBundleBudget({ entry: 74_000, firstForecast: 802_700, lazy: 280_000,
+  plugins: [preact(), inlineTokens(), webglFp64(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(base), basemapPreconnect(), webAnalytics(), contentSecurityPolicy(base, satelliteTilesEnv(mode), launchPreload), versionRedirects(airspaceTagEnv(mode), priorAirspaceEnv()), browserBundleBudget({ entry: 74_000, firstForecast: 802_700, lazy: 274_800,
     features: [
       { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_800, css: 2_900 },
-      { entries: [/\/packages\/route3d\/src\/index\.ts$/], label: '3D view', limit: 260_000 },
+      { entries: [/\/packages\/route3d\/src\/index\.ts$/, /\/features\/route\/route-3d-view\.tsx$/], label: '3D view', limit: 260_000, css: 2_800 },
       { entries: [/\/features\/airspace\/airspace-inspector\.tsx$/], label: 'Airspace inspector', limit: 6_000, css: 1_200 },
       { entries: [/\/features\/route\/wave-transect\.tsx$/], label: 'Wave transect', limit: 6_500 },
       { entries: [/\/features\/ridge\/ridge-install\.ts$/], label: 'Ridge', limit: 5_100 },
@@ -581,7 +581,7 @@ export default defineConfig(({ mode }) => {
       // Layers, Key, Settings and Help: loaded after the first forecast.
       { entries: [/\/shell\/sheets\.tsx$/], label: 'Sheets', limit: 8_100, css: 3_500 }
     ],
-    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, css: { entry: 14_500, firstForecast: 18_500, lazy: 21_600 } }), bundledNotices({ fileName: 'THIRD_PARTY_NOTICES.txt' }), serviceWorker(base, launchPreload)],
+    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, css: { entry: 14_500, firstForecast: 18_500, lazy: 19_900 } }), bundledNotices({ fileName: 'THIRD_PARTY_NOTICES.txt' }), serviceWorker(base, launchPreload)],
   build: {
     modulePreload: { polyfill: false },
     minify: 'terser',
