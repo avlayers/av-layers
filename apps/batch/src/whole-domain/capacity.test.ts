@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import configuration from '../../../../packages/contracts/config/models.json' with { type: 'json' };
 import { defineProduct, getProduct, mapFrameCount, PRODUCTS } from '@av/contracts/models';
 import { sourceIntervalHours } from '@av/contracts';
-import { sourceWindowStart } from '../source.js';
 import { forecastShardGroups } from './capacity.js';
 
 const gfs = structuredClone(configuration.models.find(model => model.modelId === 'gfs')!);
@@ -53,19 +52,17 @@ describe('forecastShardGroups', () => {
     expect(() => forecastShardGroups(twoRate, twoRate.frameHours, 48)).toThrow('without tail shards');
   });
 
-  it('builds the configured GFS 168 h window hourly map shards first, with each 3 h companion inside its own shard', () => {
+  it('builds the configured GFS 168 h window map shards first, one frame each, then the tail', () => {
     const product = getProduct('gfs')!, groups = forecastShardGroups(product, product.frameHours), map = mapFrameCount(product);
-    // GitHub's concurrent job cap is about 60, so GFS keeps 40 jobs: the 72 hourly map shards run in two waves ahead of
-    // the 8 point-only tail shards (the matrix follows plan group order).
+    // GitHub's concurrent job cap is about 60, so GFS keeps 40 jobs: the 103 map shards (72 hourly, then 3-hourly to
+    // 165 h, #1546) run in three waves ahead of the one point-only tail shard (the matrix follows plan group order).
     expect(product.execution.parallelism).toBe(40);
-    expect(map).toBe(72);
+    expect(map).toBe(103);
+    expect(groups.slice(map)).toEqual([[168]]);
     expect(groups.slice(0, map).flat()).toEqual(product.frameHours.slice(0, map));
     expect(groups.slice(map).every(group => group[0]! > product.mapEndHour!)).toBe(true);
-    for (const group of groups) for (const hour of group) {
-      const interval = sourceIntervalHours(product, hour), companion = hour - interval;
-      expect(interval).toBe(hour > 72 ? 3 : 1);
-      if (sourceWindowStart(product.forecast, hour) !== companion && hour > 72) expect(group).toContain(companion);
-    }
+    // A shard without its 3 h companion fetches the companion's fields itself (indexed-grib/acquire.ts).
+    for (const hour of groups.flat()) expect(sourceIntervalHours(product, hour)).toBe(hour > 72 ? 3 : 1);
   });
 
   it('shards RRFS 84 h into 28 three-frame groups under GitHub Actions concurrency cap', () => {

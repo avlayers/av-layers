@@ -67,10 +67,10 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Bounds [west, south, east, north]: `[-180,-55,180,65]`.
 - Coverage: `soaring-land-v2`. Land and coastal buffer between 55°S and 65°N; Russia, China, Greenland, Antarctica and Africa excluded, except South Africa, Namibia, Botswana, Lesotho, eSwatini, Zimbabwe, Kenya, Tanzania, Morocco, Western Sahara and Tunisia.
 - Native tile zoom: 0–9.
-- Execution: 80 target shards; at most 40 simultaneous shard jobs; worker ceiling 3; 4 expected runs per day.
+- Execution: 104 target shards; at most 40 simultaneous shard jobs; worker ceiling 3; 4 expected runs per day.
 - Candidate forecast lead hours: 1–72, 75–168 every 3; interval: 1 h; frame policy: `all-hours`.
-- Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
-- Frames after the map prefix (32 of 104) build 4 per shard.
+- Map prefix ends at forecast hour 165; native samples and profiles retain the full selected axis.
+- Frames after the map prefix (1 of 104) build 4 per shard.
 - Source interval changes at hour 75 to 3 hours.
 - Vertical coordinate: `isobaric`; maximum levels: 21.
 - Calculation methods: `supported-terrain-column-1p2-v4`, `trailing-precipitation-rate-v2`, `native-soaring-v3`, `native-cloud-v3`, `native-surface-v1`, `native-wind-v3`, `native-convergence-v4`, `native-star-rating-v19`, `native-storm-level-v2`, `native-cloud-bands-v1`, `native-visibility-v1`.
