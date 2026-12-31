@@ -102,7 +102,7 @@ it('waits for a part for which the client had no room', async () => {
   const { read } = openDoor();
   let isFull = true;
   const part = async (): Promise<string> => {
-    if (isFull) throw new Error('Forecast request queue is full');
+    if (isFull) throw new ForecastCapacityError('queue-full', 'Forecast request queue is full');
     return 'gusts';
   };
   const load = async (_hold: Hold, optional: Optional) => `winds ${(await optional(part())) ?? '?'}`;
@@ -127,6 +127,26 @@ it('does not clear the memory for another error of its limits', async () => {
   read('one', wrong);
   await vi.advanceTimersByTimeAsync(200);
   expect([free.mock.calls.length, read('one', wrong)]).toEqual([0, blank('failed')]);
+});
+it('does not clear hidden map answers when the request queue is full', async () => {
+  const { read } = openDoor();
+  const free = vi.fn();
+  read('noon', async hold => {
+    hold(free);
+    return 'noon';
+  });
+  await vi.advanceTimersByTimeAsync(3000);
+  let full = true;
+  const queued = async (): Promise<string> => {
+    if (full) throw new ForecastCapacityError('queue-full', 'Forecast request queue is full');
+    return 'one';
+  };
+  read('one', queued);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect([free.mock.calls.length, read('one', queued)]).toEqual([0, LOADING]);
+  full = false;
+  await vi.advanceTimersByTimeAsync(300);
+  expect([free.mock.calls.length, read('one', queued)]).toEqual([0, ready('one')]);
 });
 it('forgets failed tiles of both frames of the hour before it loads', async () => {
   const forget = vi.spyOn(WindDataCache.prototype, 'clearFailuresFor');

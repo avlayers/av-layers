@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { ApiError } from '@av/client';
-import { connectNetwork, isNoResponse, NoResponse } from './network.ts';
+import { ApiError, ForecastCapacityError } from '@av/client';
+import { connectNetwork, isNoResponse, isUnsent, NoResponse } from './network.ts';
 
 const API = 'https://api.test';
 const RUN = `${API}/v1/models/gfs/runs/b`;
@@ -37,6 +37,14 @@ it('distinguishes a missing response from other errors', async () => {
   expect(isNoResponse(new ApiError(408, 'deadline-exceeded', 'Request deadline exceeded'))).toBe(true);
   const others = [new TypeError("Cannot read properties of undefined (reading 'length')"), new Error('503'), 'cut'];
   expect(others.map(isNoResponse)).toEqual([false, false, false]);
+});
+it('treats AbortError and queue-full ForecastCapacityError as unsent, not memory capacity', () => {
+  const queueFull = new ForecastCapacityError('queue-full', 'Forecast request queue is full');
+  expect(isUnsent(queueFull)).toBe(true);
+  expect(isUnsent(new Error('wrapped', { cause: queueFull }))).toBe(true);
+  expect(isUnsent(new DOMException('stopped', 'AbortError'))).toBe(true);
+  expect(isUnsent(new ForecastCapacityError('capacity', 'Preparation budget exhausted'))).toBe(false);
+  expect(isUnsent(new Error('queue is full'))).toBe(false);
 });
 it('passes on cancellation and every response of a server', async () => {
   const { ask, isOnline } = connect();

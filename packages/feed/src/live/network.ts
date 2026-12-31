@@ -13,7 +13,7 @@ export const isNoResponse = (error: unknown): boolean =>
 /** The client had no room for a request in its queue, or gave its place to another one. It can be sent again. */
 export const isUnsent = (error: unknown): boolean =>
   error instanceof Error &&
-  (error.name === 'AbortError' || /queue is full/.test(error.message) || isUnsent(error.cause));
+  (error.name === 'AbortError' || ('code' in error && error.code === 'queue-full') || isUnsent(error.cause));
 
 /** Set by the service worker (packages/packs/src/reply.ts): the phone has the answer, or neither the phone nor the server. */
 const STORED_HEADER = 'x-av-device';

@@ -861,3 +861,42 @@ it('accepts an exact-size response whose encoded length differs', async () => {
     await handle.settled;
   } finally { await teardown(scheduler, handle); }
 });
+
+it('rejects a full queue with ForecastCapacityError code queue-full', async () => {
+  const gate = deferred<Response>();
+  const scheduler = createForecastRequestScheduler({ maxActive: 1, maxQueued: 0, fetchImpl: vi.fn(() => gate.promise) });
+  const active = scheduler.request(spec('first'));
+  const rejected = scheduler.request(spec('second'));
+  try {
+    await expect(rejected.response).rejects.toMatchObject({ name: 'ForecastCapacityError', code: 'queue-full' });
+    await rejected.settled;
+  } finally {
+    gate.resolve(new Response('ok'));
+    await teardown(scheduler, active);
+  }
+});
+
+it('reclaims idle budget for foreground admission but not background admission', async () => {
+  const budget = createPreparationBudget(4096);
+  const idle = budget.reserve('idle', 4096)!;
+  const reclaimer = vi.fn(() => { idle.release(); });
+  budget.onReclaim(reclaimer);
+  const fetchImpl = vi.fn<typeof fetch>(async () => new Response('ok'));
+  const scheduler = createForecastRequestScheduler({ budget, fetchImpl });
+  const bg = scheduler.request(spec('bg', { priority: 'background', maxResponseBytes: 1024, initialReserveBytes: 1024 }));
+  try {
+    await Promise.resolve();
+    expect(reclaimer).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    const fg = scheduler.request(spec('fg', { priority: 'foreground', maxResponseBytes: 1024, initialReserveBytes: 1024 }));
+    expect((await read(fg.response)).byteLength).toBe(2);
+    expect(reclaimer).toHaveBeenCalledTimes(1);
+    await fg.settled;
+    expect((await read(bg.response)).byteLength).toBe(2);
+    await bg.settled;
+  } finally {
+    idle.release();
+    await teardown(scheduler, bg);
+  }
+});

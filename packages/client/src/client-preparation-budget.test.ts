@@ -117,3 +117,45 @@ it('preserves configured foreground headroom across background reserves and resi
   expect(budget.used).toBe(0);
   expect(() => createPreparationBudget(128, { foregroundReserveBytes: 129 })).toThrow(RangeError);
 });
+
+it('reclaims registered idle leases on reserve and resize without side effects in canReserve', () => {
+  const budget = createPreparationBudget(128, { foregroundReserveBytes: 32 });
+  const idle = [budget.reserve('idle', 64)!, budget.reserve('idle', 64)!];
+  const reclaimer = vi.fn((needed: number) => {
+    let freed = 0;
+    while (idle.length && freed < needed) {
+      const lease = idle.shift()!;
+      freed += lease.bytes;
+      lease.release();
+    }
+  });
+  const unregister = budget.onReclaim(reclaimer);
+
+  expect(budget.canReserve(32)).toBe(false);
+  expect(reclaimer).not.toHaveBeenCalled();
+
+  const fg = budget.reserve('json', 32)!;
+  expect(reclaimer).toHaveBeenCalledTimes(1);
+  expect(reclaimer).toHaveBeenCalledWith(32);
+  expect(idle).toHaveLength(1);
+  expect(budget.used).toBe(96);
+
+  // Growing past remaining capacity reclaims the second idle lease.
+  expect(fg.resize(128)).toBe(true);
+  expect(reclaimer).toHaveBeenCalledTimes(2);
+  expect(reclaimer).toHaveBeenCalledWith(64);
+  expect(idle).toHaveLength(0);
+
+  // Requests exceeding the ceiling do not invoke reclaimers.
+  reclaimer.mockClear();
+  expect(budget.reserve('huge', 129)).toBeNull();
+  expect(budget.reserve('bg-huge', 97, 'background')).toBeNull();
+  expect(reclaimer).not.toHaveBeenCalled();
+
+  fg.release();
+  unregister();
+  const kept = budget.reserve('kept', 128)!;
+  expect(budget.reserve('after-unregister', 1)).toBeNull();
+  expect(reclaimer).not.toHaveBeenCalled();
+  kept.release();
+});
