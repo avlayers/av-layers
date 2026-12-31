@@ -106,8 +106,7 @@ export function scaleAdaptiveSampleBox(raw: ViewportBounds): SampleBox {
   const padded = snappedBox(raw, padLon, padLat, -1), lattice = latticeOf(padded);
   if (lattice.cols * lattice.rows <= MAX_SAMPLE_POINTS) return sampleBox(padded, lattice);
   const marginLat = ISOBAR_SPACING_M / METRES_PER_DEGREE, marginLon = ISOBAR_SPACING_M / Math.max(0.1 * METRES_PER_DEGREE, widestLonMetres(raw));
-  // The widest margin the points can still cover at that spacing: a wider one lets longer pans keep the key.
-  // Wider than the points can cover at that spacing even with one: they spread evenly over the one-spacing margin.
+  // As many spacings, up to MARGIN_SPACINGS, as keep the points that far apart, or one with the points spread evenly.
   for (let spacings = MARGIN_SPACINGS; ; spacings--) {
     const margined = snappedBox(raw, Math.min(padLon, spacings * marginLon), Math.min(padLat, spacings * marginLat), 1), lattice = latticeOf(margined);
     if (lattice.spaced || spacings === 1) return sampleBox(margined, lattice);

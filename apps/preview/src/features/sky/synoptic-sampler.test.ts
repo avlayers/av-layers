@@ -3,7 +3,7 @@ import type { ApiClient, PinnedBuild } from '@av/client';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { distanceM } from '../map/mercator';
 import { buildIsobarGeoJson } from './isobars';
-import { pilotHorizonFrameOrder, scaleAdaptiveSampleBox, SynopticSampler } from './synoptic-sampler';
+import { pilotHorizonFrameOrder, scaleAdaptiveSampleBox, synopticFieldCoversView, SynopticSampler } from './synoptic-sampler';
 
 const build = { manifest: { buildId: 'b1', layers: ['cloud-cover-total', 'cloud-cover-low'], frames: [], descriptors: { maxSampleValues: 256 } }, expiresAtMs: Date.now() + 60_000 } as unknown as PinnedBuild;
 
@@ -253,6 +253,15 @@ describe('SynopticSampler warming', () => {
     expect(calls.map(call => call.frames)).toEqual([['f1', 'f2'], ['f3', 'f4'], ['f5']]);
   });
 
+  it('keeps one hour in flight when a wide view needs several requests for it (#1990)', async () => {
+    const { calls, subject } = held();
+    subject.preferFrames(['f0', 'f1', 'f2', 'f3', 'f4', 'f5']);
+    subject.warmHorizon(hinted, 'f0', { west: -15, south: 42, east: 45, north: 58 }, { needClouds: true });
+    await tick();
+    expect(calls.length).toBeGreaterThan(1);
+    expect(new Set(calls.map(call => call.frames.join()))).toEqual(new Set(['f1']));
+  });
+
   it('does not ask again in one plan for an hour that failed', async () => {
     const asked: string[] = [];
     const api = { samples: async (_b: PinnedBuild, request: { frames: string[] }) => { asked.push(...request.frames); throw new Error('503'); } } as unknown as ApiClient;
@@ -354,6 +363,13 @@ describe('pressure lattice on wide views (#1990)', () => {
     asked.length = 0;
     const close = await subject.load(mslpBuild, 'f0', { west: 7, south: 46, east: 9, north: 47 }, { needMslp: true });
     expect([close!.cols, close!.rows, asked]).toEqual([8, 6, [48]]);
+  });
+
+  it('keeps a wide view\'s field over a pan of two point spacings', () => {
+    // Europe at z4.6 on a 1280 x 800 screen; two spacings of 350 km at 42° N, each way.
+    const view = { west: -8.6, south: 42, east: 28.6, north: 56.9 }, box = scaleAdaptiveSampleBox(view);
+    expect(box.cols * box.rows).toBeGreaterThan(64);
+    for (const shift of [-8.4, 8.4]) expect(synopticFieldCoversView(box, { ...view, west: view.west + shift, east: view.east + shift })).toBe(true);
   });
 
   it('closes a ring around a 600 km low between the old points, which the old 8 x 6 lattice missed', async () => {
