@@ -4,7 +4,7 @@ import type { PointFrame } from '@av/client';
 import { fixture, forecastOf, merged, point } from '~tests/windgram-harness.ts';
 import { UNKNOWN_AIRSPACE, type ChartAirspace } from './airspace-limit.ts';
 import { mountChart, type Cursor, type MountedChart } from './charts.tsx';
-import { scaleOf } from '@av/charts';
+import { heightText, scaleOf } from '@av/charts';
 import { launchRelief } from './launch-relief.ts';
 import { createPointView } from './view.ts';
 
@@ -237,4 +237,23 @@ it.each(['windgram', 'sounding'] as const)('steps the %s up and down by 100 m to
   expect(lo < view.spot.alt && view.spot.alt < top && top < hi).toBe(true);
   // Through the top of lift and the cloud without a stop, to the top of the scale and down to its bottom.
   expect(new Set([...walk('ArrowUp', hi), ...walk('ArrowDown', lo)])).toEqual(new Set([100, -100]));
+});
+
+it('reads the Sounding at the top of lift with End and at launch with Home, without a pointer', () => {
+  chart.dispose();
+  chart = mountChart('sounding', host, () => status, cursor, actions);
+  draw();
+  const press = (key: string) => host.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  const top = view.factsAt(noon)!.top!;
+  press('End');
+  expect(cursor.z).toBe(top);
+  expect(host.querySelector('.values b')!.textContent).toBe(`${heightText(view, top)} m MSL`);
+  expect(status.textContent).toMatch(/°.*°/);
+  expect(actions.pick).not.toHaveBeenCalled();
+  press('Home');
+  expect(cursor.z).toBeNull();
+  // Without lift, End stays at launch.
+  draw({ view: { ...view, factsAt: () => null } });
+  press('End');
+  expect(cursor.z).toBeNull();
 });
