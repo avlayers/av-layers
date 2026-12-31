@@ -190,7 +190,7 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
   forecast reports **Forecast cleanup failed**, run only this. If the manifest of the latest
   build is missing, publish or roll back first.
 - **`report`** measures storage by build and kind of file.
-  [Cost allocation](research/costs.md) tests how to split the bill;
+  [Cost allocation](research/costs.md) shows how to split the bill;
   the real costs are open in [#1032](https://github.com/avlayers/av-layers/issues/1032).
 
 ## Check a failure
