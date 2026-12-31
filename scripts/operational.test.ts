@@ -72,6 +72,10 @@ describe('declarative workflows', () => {
       const checkout = steps(job).find(step => String(step.uses).startsWith('actions/checkout@'));
       expect(checkout?.with).toMatchObject({ ref: '${{ github.sha }}', 'persist-credentials': false });
     }
+    const webJob = record(record(workflow('web.yml').jobs).web);
+    expect(webJob['runs-on']).toBe('ubuntu-24.04');
+    const webCheckout = steps(webJob).find(step => String(step.uses).startsWith('actions/checkout@'));
+    expect(webCheckout?.with).toMatchObject({ ref: '${{ github.sha }}', 'persist-credentials': false });
   });
 
   it('gates deploy on every CI job, smokes included', () => {
@@ -107,11 +111,11 @@ describe('declarative workflows', () => {
     expect(Object.keys(record(web.on))).toEqual(['workflow_call', 'workflow_dispatch']);
     expect(web.concurrency).toEqual({
       group: 'web-${{ github.workflow }}-${{ github.ref }}',
-      'cancel-in-progress': "${{ github.event_name == 'pull_request' }}"
+      'cancel-in-progress': false
     });
     expect(record(web.jobs).web).toMatchObject({ strategy: { matrix: { check: ['test:web', 'verify:alps', 'smoke:screens', 'smoke:web'] } } });
-    const { AV_BUNDLE_WARN: ciWarn, ...ciBuildEnv } = envOf('ci.yml', 'foundation', command);
-    expect(ciWarn).toBe("${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '' }}");
+    const ciBuildEnv = envOf('ci.yml', 'foundation', command);
+    expect(ciBuildEnv.AV_BUNDLE_WARN).toBe("${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '' }}");
     expect(envOf('web.yml', 'web', command)).toEqual(ciBuildEnv);
     const callersOf = (target: string) => files.filter(name => Object.values(record(workflow(name).jobs)).some(job => record(job).uses === target));
     expect(callersOf('./.github/workflows/web.yml')).toEqual(['ci.yml']);
