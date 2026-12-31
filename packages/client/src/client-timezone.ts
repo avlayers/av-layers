@@ -1,13 +1,13 @@
 import tzLookup from '@photostructure/tz-lookup';
-import { distanceM, METRES_PER_DEGREE, normalizeLon } from '@av/contracts/geometry';
+import { normalizeLon } from '@av/contracts/geometry';
 import { formatPlaceTime, isUtcZone, longitudeOffsetHours, shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type PlaceTimeStyle } from './client-time.ts';
 import { SITE_ZONE_OVERRIDES } from './site-zones.ts';
 
 export { shortTimeZoneNameAt, timeZoneOffsetMinutesAt };
 import type { GeoPoint } from './client-types.ts';
 
-const OVERRIDE_RADIUS_M = 1_000;
-const OVERRIDE_LAT_DEG = OVERRIDE_RADIUS_M / METRES_PER_DEGREE;
+/** 1 km in degrees of latitude (`1_000 / 111_195`). */
+const OVERRIDE_DEG = 1 / 111.2;
 
 interface SiteTimeZoneResolution {
   readonly timeZone: string;
@@ -27,20 +27,24 @@ export function baseCivilZone(lat: number, lon: number): string | null {
 }
 
 function siteZoneOverride(lat: number, lon: number): string | null {
-  let best = OVERRIDE_RADIUS_M;
+  if (!SITE_ZONE_OVERRIDES) return null;
+  let best = OVERRIDE_DEG;
   let match: string | null = null;
-  for (const [zone, coords] of Object.entries(SITE_ZONE_OVERRIDES)) {
+  const cos = Math.cos(lat * Math.PI / 180);
+  for (const entry of SITE_ZONE_OVERRIDES.split(';')) {
+    const sep = entry.indexOf(':');
+    const nums = entry.slice(sep + 1).split(',');
     let y = 0;
     let x = 0;
-    for (let i = 0; i < coords.length; i += 2) {
-      y += coords[i]!;
-      x += coords[i + 1]!;
-      const slat = y / 1e3;
-      if (Math.abs(lat - slat) > OVERRIDE_LAT_DEG) continue;
-      const d = distanceM({ lat, lon }, { lat: slat, lon: x / 1e3 });
+    for (let i = 0; i < nums.length; i += 2) {
+      y += +nums[i]!;
+      x += +nums[i + 1]!;
+      const dy = Math.abs(lat - y / 100);
+      if (dy > best) continue;
+      const d = Math.hypot(dy, (lon - x / 100) * cos);
       if (d <= best) {
         best = d;
-        match = zone;
+        match = entry.slice(0, sep);
       }
     }
   }

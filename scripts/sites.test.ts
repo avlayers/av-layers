@@ -374,13 +374,13 @@ it('builds, formats and verifies border-launch time zone overrides', () => {
   const exactAt = (lat: number) => lat < 45 ? ['Europe/Tirane'] : ['Europe/Zurich'];
   const baseAt = (lat: number) => lat < 45 ? 'Europe/Athens' : 'Europe/Berlin';
   const overrides = siteZoneOverrides(sample, exactAt, baseAt);
-  expect(overrides).toEqual([{ lat: 40.199, lon: 19.573, timeZone: 'Europe/Tirane' }]);
+  expect(overrides).toEqual([{ lat: 40.2, lon: 19.57, timeZone: 'Europe/Tirane' }]);
   expect(() => verifySiteZoneOverrides(sample, overrides, exactAt, baseAt)).not.toThrow();
   expect(() => verifySiteZoneOverrides(sample, [], exactAt, baseAt)).toThrow(/Border launch/);
   const source = formatSiteZonesModule(overrides);
   expect(source).toContain('OpenStreetMap');
   expect(source).toContain('ODbL 1.0');
-  expect(source).toContain("'Europe/Tirane': [40199,19573]");
+  expect(source).toContain('Europe/Tirane:4020,1957');
 });
 
 it('resolves every listed launch to the UTC offset of geo-tz/all', () => {
