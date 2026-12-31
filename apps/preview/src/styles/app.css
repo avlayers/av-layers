@@ -13,3 +13,7 @@
   /* MapLibre keeps its own attribution link colour. */
   :where(.app) a:where(:not(.maplibregl-ctrl-attrib a)) { color: var(--av-link); }
 }
+
+@layer utilities {
+  .sr-only-focusable:focus { position: absolute; z-index: 10; top: 8px; left: max(8px, env(safe-area-inset-left)); padding: 8px 12px; border-radius: 8px; font: inherit; }
+}

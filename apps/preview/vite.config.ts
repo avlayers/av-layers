@@ -21,6 +21,36 @@ const terserOptions = { ecma: 2020, safari10: false, compress: { passes: 3, inli
 
 const require = createRequire(import.meta.url);
 
+/** Both MapLibre overlay modes use WebGL2. fp64arithmetic.source is WGSL, vs and fs are GLSL. */
+function webglFp64(): Plugin {
+  const file = '/dist/modules/math/fp64/fp64-arithmetic-wgsl.js';
+  const isShader = (id: string) => id.endsWith('/node_modules/@luma.gl/shadertools' + file);
+  const importer = (id: string) => id.slice(0, id.lastIndexOf('/') + 1) + 'fp64.js';
+  return {
+    name: 'webgl-fp64',
+    apply: 'build',
+    async load(id) {
+      if (!isShader(id)) return;
+      const pkg = JSON.parse(await readFile(id.slice(0, -file.length) + '/package.json', 'utf8'));
+      // Pin the sole consumer, WGSL template and interpolated integer helpers together.
+      const fingerprint = createHash('sha256').update(await readFile(importer(id))).update(await readFile(id))
+        .update(await readFile(join(id, '..', 'fp64-arithmetic-wgsl-integer.js'))).digest('hex');
+      if (pkg.name !== '@luma.gl/shadertools' || pkg.version !== '9.4.2' || fingerprint !== '45ad2558750e8d8e7c59af2f51466447ee4a3c4a12920fc4d096bedcddfd5542') {
+        this.error('Recheck the fp64 WGSL export before omitting it');
+      }
+      return 'export const fp64arithmeticWGSL = null;';
+    },
+    buildEnd(error) {
+      if (error) return;
+      const shaders = [...this.getModuleIds()].filter(isShader);
+      const info = shaders.length === 1 && this.getModuleInfo(shaders[0]);
+      if (!info || info.isEntry || info.dynamicImporters.length || info.importers.length !== 1 || info.importers[0] !== importer(info.id)) {
+        this.error('Expected fp64.js to be the sole importer of fp64 WGSL');
+      }
+    }
+  };
+}
+
 /** Preconnect to the API origin the app reads from `AV_API_BASE`; local origins need none. */
 function apiPreconnect(base: string | undefined) {
   const origin = base ? new URL(base).origin : null;
@@ -423,7 +453,7 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 794_600, lazy: 270_000,
+  plugins: [preact(), webglFp64(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 794_600, lazy: 270_000,
     features: [
       { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_100, css: 2_800 },
       { entries: [/\/features\/snowglobe\/snowglobe-view\.tsx$/], label: 'Snowglobe', limit: 58_500, css: 2_800 },
@@ -466,8 +496,7 @@ export default defineConfig(({ mode }) => ({
         manualChunks: id => {
           const path = id.replaceAll('\\', '/');
           // A new lazy importer can split the entry's shared dependencies and pull other chunks into startup.
-          if (/\/node_modules\/preact\/(?:jsx-runtime\/)?dist\//.test(path)
-            || /\/src\/(?:client-(?:auto|outlook|time)|site-version|wind-data|platform\/(?:storage|connection))\.ts$/.test(path)
+          if (/\/src\/(?:client-(?:auto|outlook|time)|site-version|wind-data|platform\/(?:storage|connection))\.ts$/.test(path)
             || /\/features\/(?:airspace\/airspace-release|navigation\/(?:stored-view|query-model)|packs\/pack-shell|timeline\/timeline-model)\.ts$/.test(path)) return 'startup';
           if (path.endsWith('/src/ui/distance.ts')) return 'distance';
           if (path.endsWith('/src/platform/perf-readout.ts')) return 'perf-readout';
