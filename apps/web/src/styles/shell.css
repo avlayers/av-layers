@@ -77,8 +77,13 @@
   .floats > [data-side='left']:empty ~ .credit {
     left: var(--wm-rim);
   }
+  .floats > .key {
+    anchor-name: --key;
+  }
+  /* above the legend, also when large text makes it taller (the first line for browsers without anchors) */
   .floats > .key ~ .credit {
     bottom: 70px;
+    bottom: max(70px, anchor(--key top, 0px) + var(--wm-space-2xs));
     left: var(--wm-rim);
   }
   .scale {
