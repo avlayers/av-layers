@@ -1,4 +1,7 @@
+import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { waitFor } from '~tests/wait-for.js';
+import { mapFrameCount, PRODUCTS } from '@av/contracts/models';
+import { encodeRouteWeatherIndex, routeWeatherLayout } from '@av/contracts/route-weather';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -72,6 +75,18 @@ describe('serving resource bounds', () => {
       expect(cache.get('short')).toBeUndefined();
       expect(cache.bytes).toBe(8);
     } finally { vi.useRealTimers(); }
+  });
+  it('holds every model\'s route weather index, and the largest twice across a run rollover', () => {
+    const sizes = PRODUCTS.map(product => {
+      const base = fixtureManifestV5({ model: product.modelId }), count = mapFrameCount(product);
+      const m = { ...base, frames: Array.from({ length: count }, (_, i) => ({ ...base.frames[0]!, id: `f${i}` })), mapFrameCount: count };
+      const layout = routeWeatherLayout(m);
+      if (!layout) return 0;
+      const records = layout.columns * layout.rows * layout.windows, perPart = layout.tilesPerPart * layout.windows, ref = { bytes: 1, sha256: 'a'.repeat(64) };
+      const parts = Array.from({ length: layout.parts }, (_, i) => ({ ...ref, bytes: Math.min(perPart, records - i * perPart) }));
+      return encodeRouteWeatherIndex(m, base.mapData!, parts, Array.from({ length: records }, () => ref)).byteLength;
+    });
+    expect(sizes.reduce((sum, bytes) => sum + bytes, 0) + Math.max(...sizes)).toBeLessThanOrEqual(ISOLATE_CACHE_BUDGETS.routeIndexes);
   });
   it('bounds the combined ceiling across all isolate-local caches within 32 MiB', () => {
     const total = Object.values(ISOLATE_CACHE_BUDGETS).reduce((sum, bytes) => sum + bytes, 0);
