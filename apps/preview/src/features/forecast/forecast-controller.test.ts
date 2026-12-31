@@ -610,4 +610,69 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
 
     ctrl.dispose();
   });
+
+  it.each(['online', 'visibilitychange'] as const)('reloads an expired live run on %s after an offline expiry without retry()', async event => {
+    let clock = BASE_MS;
+    let hidden = false;
+    const target = new EventTarget();
+    const { api, catalog, latest } = createMockApi();
+    const initial = makeBuild('gfs', '20261030T000000Z-gfs-1', { expiresAtMs: BASE_MS + 60_000 });
+    const fresh = makeBuild('gfs', '20261030T060000Z-gfs-2', { cycle: '2026-10-30T06:00:00Z', expiresAtMs: BASE_MS + 3_600_000 });
+    catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: fresh.manifest.cycle, latestBuildId: fresh.manifest.buildId }]);
+    latest
+      .mockResolvedValueOnce(initial)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(fresh);
+
+    const ctrl = createForecastController({
+      api,
+      now: () => clock,
+      lifecycle: { targets: [target], isHidden: () => hidden }
+    });
+    ctrl.setPolling(true);
+
+    expect(await ctrl.load({ model: 'gfs', run: null })).toBe(true);
+    clock = BASE_MS + 61_000;
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(ctrl.getState()).toMatchObject({ kind: 'expired', reason: 'expired', refreshing: false });
+    expect(latest).toHaveBeenCalledTimes(2);
+
+    // Hidden page sends nothing
+    hidden = true;
+    target.dispatchEvent(new Event(event));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(latest).toHaveBeenCalledTimes(2);
+    expect(ctrl.getState().kind).toBe('expired');
+
+    // Visible page reloads automatically when the link or tab returns
+    hidden = false;
+    target.dispatchEvent(new Event(event));
+    await waitFor(() => expect(ctrl.getState()).toMatchObject({ kind: 'ready', build: fresh }));
+    expect(latest).toHaveBeenCalledTimes(3);
+
+    ctrl.dispose();
+  });
+
+  it('drops a prior switchError on expiry and reloads the model on screen', async () => {
+    let clock = BASE_MS;
+    const { api, latest } = createMockApi();
+    const initial = makeBuild('gfs', '20261030T000000Z-gfs-1', { expiresAtMs: BASE_MS + 60_000 });
+    const fresh = makeBuild('gfs', '20261030T060000Z-gfs-2', { cycle: '2026-10-30T06:00:00Z', expiresAtMs: BASE_MS + 3_600_000 });
+    latest
+      .mockResolvedValueOnce(initial)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(fresh);
+
+    const ctrl = createForecastController({ api, now: () => clock });
+    expect(await ctrl.load({ model: 'gfs', run: null })).toBe(true);
+    expect(await ctrl.load({ model: 'icon-eu', run: null })).toBe(false);
+    expect(ctrl.getState()).toMatchObject({ kind: 'ready', model: 'gfs', switchError: { model: 'icon-eu' } });
+
+    clock = BASE_MS + 61_000;
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(ctrl.getState()).toMatchObject({ kind: 'ready', model: 'gfs', build: fresh, switchError: null });
+    expect(latest.mock.calls.map(([m]) => m)).toEqual(['gfs', 'icon-eu', 'gfs']);
+
+    ctrl.dispose();
+  });
 });

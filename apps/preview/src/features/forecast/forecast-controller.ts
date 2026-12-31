@@ -225,8 +225,8 @@ export function createForecastController(options: ForecastControllerOptions): Fo
   function expire(): void {
     if (destroyed || (state.kind === 'expired' && state.reason === 'expired')) return;
     loadAbort?.abort();
-    const sw = withBuild()?.switchError ?? null, autoReload = !state.run && !sw;
-    toExpired('expired', autoReload, sw);
+    const autoReload = !state.run;
+    toExpired('expired', autoReload, autoReload ? null : (withBuild()?.switchError ?? null));
     if (autoReload) void load({ model: state.model, run: null });
   }
 
@@ -397,8 +397,18 @@ export function createForecastController(options: ForecastControllerOptions): Fo
     }
     if (destroyed || lifecycleAbort || !options.lifecycle?.targets?.length) return;
     const ac = lifecycleAbort = new AbortController(), opt = { signal: ac.signal };
-    const onResume = () => { if (!destroyed && !isHidden()) void checkNewRun(true); };
-    const onOnline = () => { if (!destroyed) { if (state.kind === 'error' && state.unreachable) void retry(); if (!isHidden()) void checkNewRun(true); } };
+    const onResume = () => {
+      if (destroyed || isHidden()) return;
+      if (state.kind === 'expired' && state.reason === 'expired' && !state.run && !loadAbort) {
+        void load({ model: state.model, run: null });
+      }
+      void checkNewRun(true);
+    };
+    const onOnline = () => {
+      if (destroyed) return;
+      if (state.kind === 'error' && state.unreachable) void retry();
+      onResume();
+    };
     const onHide = () => { if (!catalogAbort || !catalogInUse) { catalogAbort?.abort(); catalogAbort = null; sharedCatalog = null; } };
     for (const t of options.lifecycle.targets) {
       t.addEventListener('visibilitychange', onResume, opt);
