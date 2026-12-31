@@ -187,6 +187,14 @@ it('shows the verdict\'s words as a hint on a tap of its badge, without toggling
   }
 });
 
+it('keeps a gap in the drawn terrain where the ground before the landing is unknown', () => {
+  const approach = [{ fromM: 9900, toM: 9930, m: 1000 }, { fromM: 9930, toM: 9960, m: NaN }, { fromM: 9960, toM: 9990, m: 1000 }];
+  const ground = chartGround({ groundAt: [0, 5000, 10_000], ground: [1000, 1000, NaN], cumulative: [0, 10_000], turnpointGround: [1000, 1000], approach });
+  const svg = routeSectionSvg({ width: 390, height: 300, lengthM: 10_000, system: 'metric', southern: false, columns: [], ground, turnpoints: [] });
+  expect(ground.filter(point => Number.isNaN(point.m)).map(point => point.atM)).toEqual([9930, 9960]);
+  expect(svg.match(/class="route-section-ground"/g)).toHaveLength(2);
+});
+
 it.each([undefined, { fromM: 39_855, toM: 39_925, m: 2320 }])('draws the least clearance from terrain to ceiling with approach %j', approach => {
   // 40 km over a 2,430 m crest at 26 km; the ceiling falls from 2,600 m to 2,300 m across it, so the least room lies between samples.
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.36 }], groundAt = Array.from({ length: 81 }, (_, i) => i * 500);

@@ -48,7 +48,7 @@ export function arrivalCoverage(profile: RouteProfile | null, failed: boolean, l
 
 export function chartGround({ groundAt, ground, approach, turnpointGround }: GroundLine) {
   const points = groundAt.map((atM, i) => ({ atM, m: ground[i] ?? NaN }));
-  const last = (approach ?? []).filter(({ m }) => Number.isFinite(m)).flatMap(({ fromM, toM, m }) => [{ atM: fromM, m }, { atM: toM, m }]);
+  const last = (approach ?? []).flatMap(({ fromM, toM, m }) => [{ atM: fromM, m }, { atM: toM, m }]);
   if (last.length) {
     points.at(-1)!.m = turnpointGround.at(-1) ?? NaN;
     points.splice(-1, 0, ...last);
