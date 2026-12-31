@@ -84,6 +84,9 @@ describe('the run whose map ends last', () => {
       expect(lackOf(runs.chain(PLACE, { model: null }))).toBe(LOADING);
     });
     expect(best({ model: 'hrdps' })).toEqual(['hrdps-74']);
+    /* an hour after the first run waits for the later ones */
+    const { frameAt } = createFrameResolver({ runs, clockOf: () => clockAt('UTC', CYCLE) });
+    expect(frameAt(PLACE, CYCLE + 76 * HOUR, { model: null })).toBe(LOADING);
     await until(() => {
       expect(best({ model: 'gfs' })).toEqual(['gfs-168']);
     });
@@ -91,5 +94,6 @@ describe('the run whose map ends last', () => {
     resolveLongest(longest);
     await becomes(['hrdps-74', 'icon-eu-77', 'gfs-168']);
     expect(best({ model: 'gfs' })).toEqual(['gfs-168', 'icon-eu-77']);
+    expect(valueOf(frameAt(PLACE, CYCLE + 76 * HOUR, { model: null }))?.run.buildId).toBe('icon-eu-77');
   });
 });
