@@ -30,10 +30,11 @@ interface ClientErrorReporterOptions {
   readonly userAgent?: string;
   readonly sendBeacon?: (url: string, data: BodyInit) => boolean;
   readonly fetchImpl?: typeof fetch;
+  readonly listen?: boolean;
 }
 
 interface ClientErrorReporter {
-  report(kind: ClientErrorKind, error?: unknown): boolean;
+  report(kind: ClientErrorKind, error?: unknown, fallbackStack?: string): boolean;
   dispose(): void;
 }
 
@@ -150,6 +151,9 @@ export function installClientErrorReporter(options: ClientErrorReporterOptions):
   const doc = options.doc ?? (typeof document === 'object' ? document : undefined);
   const noop: ClientErrorReporter = { report: () => false, dispose: () => {} };
   if (!target || !options.apiBaseUrl) return noop;
+  if (!options.fetchImpl && !options.sendBeacon && typeof navigator === 'object' && /HappyDOM|jsdom/i.test(navigator.userAgent)) {
+    return noop;
+  }
   if (isPrivateLaunchPath(target.location?.pathname ?? '')) return noop;
 
   const rate = options.sampleRate ?? defaultSampleRate(target);
@@ -174,14 +178,16 @@ export function installClientErrorReporter(options: ClientErrorReporterOptions):
         if (navigator.sendBeacon(endpoint, new Blob([body], { type: 'text/plain' }))) return true;
       }
       const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-      void fetchImpl?.(endpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'text/plain' },
-        body,
-        keepalive: true,
-        credentials: 'omit',
-        cache: 'no-store'
-      })?.catch(() => undefined);
+      if (fetchImpl) {
+        void Promise.resolve(fetchImpl(endpoint, {
+          method: 'POST',
+          headers: { 'content-type': 'text/plain' },
+          body,
+          keepalive: true,
+          credentials: 'omit',
+          cache: 'no-store'
+        })).catch(() => undefined);
+      }
       return true;
     } catch {
       return false;
@@ -189,39 +195,43 @@ export function installClientErrorReporter(options: ClientErrorReporterOptions):
   };
 
   const report = (kind: ClientErrorKind, error?: unknown, fallbackStack?: string): boolean => {
-    if (sentCount >= MAX_REPORTS_PER_VIEW || seenKinds.has(kind) || isPrivateLaunchPath(target.location?.pathname ?? '')) return false;
-    seenKinds.add(kind);
+    const resolved: ClientErrorKind = kind === 'error' && isChunkError(error) ? 'chunk' : kind;
+    if (sentCount >= MAX_REPORTS_PER_VIEW || seenKinds.has(resolved) || isPrivateLaunchPath(target.location?.pathname ?? '')) return false;
+    seenKinds.add(resolved);
     sentCount++;
-    const details = kind === 'webgl' ? {} : extractErrorDetails(error, ownOrigin);
+    const details = resolved === 'webgl' ? {} : extractErrorDetails(error, ownOrigin);
     const stack = details.stack ?? (fallbackStack ? sanitizeErrorStack(fallbackStack, ownOrigin) : undefined);
-    return send({ kind, app: options.app, revision, browser, ...details, ...(stack ? { stack } : {}) });
+    return send({ kind: resolved, app: options.app, revision, browser, ...details, ...(stack ? { stack } : {}) });
   };
 
   const onError = (event: ErrorEvent) => {
     const source = event.error ?? event.message;
     const fallback = event.filename ? `${event.filename}:${event.lineno || 0}:${event.colno || 0}` : undefined;
-    report(isChunkError(source) ? 'chunk' : 'error', source, fallback);
+    report('error', source, fallback);
   };
 
   const onRejection = (event: PromiseRejectionEvent) => {
-    const reason = event.reason;
-    report(isChunkError(reason) ? 'chunk' : 'error', reason);
+    report('error', event.reason);
   };
 
   const onWebglLost = () => {
     report('webgl');
   };
 
-  target.addEventListener('error', onError);
-  target.addEventListener('unhandledrejection', onRejection);
-  target.addEventListener('webglcontextlost', onWebglLost, true);
+  if (options.listen !== false) {
+    target.addEventListener('error', onError);
+    target.addEventListener('unhandledrejection', onRejection);
+    target.addEventListener('webglcontextlost', onWebglLost, true);
+  }
 
   return {
     report,
     dispose() {
-      target.removeEventListener('error', onError);
-      target.removeEventListener('unhandledrejection', onRejection);
-      target.removeEventListener('webglcontextlost', onWebglLost, true);
+      if (options.listen !== false) {
+        target.removeEventListener('error', onError);
+        target.removeEventListener('unhandledrejection', onRejection);
+        target.removeEventListener('webglcontextlost', onWebglLost, true);
+      }
     }
   };
 }

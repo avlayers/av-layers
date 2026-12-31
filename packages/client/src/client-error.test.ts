@@ -237,4 +237,17 @@ describe('installClientErrorReporter', () => {
     });
     reporter.dispose();
   });
+
+  it('does not make live network requests in test DOM environments without an injected transport', () => {
+    const spy = vi.spyOn(globalThis, 'fetch');
+    const reporter = installClientErrorReporter({
+      app: 'preview',
+      apiBaseUrl: 'https://api.windmark.app',
+      sampleRate: 1
+    });
+    expect(reporter.report('error', new Error('boom'))).toBe(false);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+    reporter.dispose();
+  });
 });
