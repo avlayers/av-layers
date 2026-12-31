@@ -342,7 +342,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     lastTickY = cy(m);
     parts.push(`<path class="wg-grid wg-mg-grid" d="M${L} ${fmt(cy(m))}H${W - R}"/>`);
     // Clear of the unit label at the panel's top.
-    if (cy(m) > cloudY[0] + 16 && cy(m) < cloudY[1] - 4) parts.push(label(L - 3, cy(m) + 3, roundedElevationLabel(m, system), 'end'));
+    if (cy(m) > cloudY[0] + 20 && cy(m) < cloudY[1] - 4) parts.push(label(L - 3, cy(m) + 3, roundedElevationLabel(m, system), 'end'));
   }
   parts.push(label(L - 3, cloudY[0] + 8, unitLabel('elevation', system), 'end', 'wg-mg-unit'));
   // Each hour's layers as segments, then drawn as ribbons: a layer runs smoothly into the overlapping layer of the next
