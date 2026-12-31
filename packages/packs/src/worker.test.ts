@@ -836,15 +836,111 @@ it('answers terrain over a held tile from the device at once after one stall', a
 
 it('does not take a slow answer for a dead network', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  const slow = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }));
-  const held = responder(slow), first = get(held, `${RUN}/data/f000/lift-2/7`);
-  await waitFor(() => expect(slow).toHaveBeenCalled());
-  await vi.advanceTimersByTimeAsync(4_000);
-  expect((await first).status).toBe(404);
-  const second = get(held, `${RUN}/data/f000/lift-2/7`);
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`;
+  const liveLatest = { pointer: { latestBuildId: 'build-a', retained: [] }, manifest: { buildId: 'build-a', expiresAt: new Date(EXPIRES).toISOString() } };
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(liveLatest) } });
+  const signalOf = (input: RequestInfo | URL, init?: RequestInit) => init?.signal ?? (input instanceof Request ? input.signal : undefined);
+  const delayed = (ms: number, response: () => Response): typeof fetch => (input, init) => new Promise((resolve, reject) => {
+    const signal = signalOf(input, init);
+    const timer = setTimeout(() => resolve(response()), ms);
+    signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('aborted', 'AbortError')); }, { once: true });
+  });
+  // Discovery answered slowly from the network: an unheld tile keeps waiting past the 1.5 s device-discovery patience.
+  const slow = vi.fn<typeof fetch>((input, init) =>
+    String(input instanceof Request ? input.url : input) === latestUrl
+      ? delayed(2_000, () => Response.json(liveLatest))(input, init)
+      : delayed(4_000, () => new Response('net'))(input, init));
+  const held = responder(slow, caches);
+  await held.refresh();
+  const discovered = get(held, latestUrl);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect((await discovered).headers.has(DEVICE_HEADER)).toBe(false);
+  const first = get(held, `${RUN}/data/f000/lift-2/7`);
   await waitFor(() => expect(slow).toHaveBeenCalledTimes(2));
   await vi.advanceTimersByTimeAsync(4_000);
-  await second;
+  expect(await (await first).text()).toBe('net');
+});
+
+it('answers unheld run data as missing after one wait when discovery came from the device, and lets arriving bodies finish', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`;
+  const storedLatest = { pointer: { latestBuildId: 'build-a', retained: [{ buildId: 'build-a', expiresAt: new Date(EXPIRES).toISOString() }] }, manifest: { buildId: 'build-a', expiresAt: new Date(EXPIRES).toISOString() } };
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(storedLatest) } });
+  await db.put('meta', JSON.stringify({ models: [{ model: 'gfs', available: true, latestBuildId: 'build-a' }] }), 'catalog');
+  const signalOf = (input: RequestInfo | URL, init?: RequestInit) => init?.signal ?? (input instanceof Request ? input.signal : undefined);
+  const stall = vi.fn<typeof fetch>((input, init) => new Promise((_resolve, reject) => {
+    signalOf(input, init)?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+  }));
+  let clock = Date.now();
+  const held = responder(stall, caches, () => clock);
+  await held.refresh();
+  // Discovery stalls for 3 s and answers from the device.
+  const latest = get(held, latestUrl);
+  await vi.advanceTimersByTimeAsync(3_000);
+  clock += 3_000;
+  expect((await latest).headers.get(DEVICE_HEADER)).toBe('1');
+  expect(stall).toHaveBeenCalledTimes(1);
+  // First unheld span waits 1.5 s, then answers 404 (x-av-miss) and puts the host on cooldown.
+  let settled = false;
+  const span = get(held, `${RUN}/data/f000/lift-2/5-7`).then(r => { settled = true; return r; });
+  await waitFor(() => expect(stall).toHaveBeenCalledTimes(2));
+  expect(settled).toBe(false);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(settled).toBe(false);
+  await vi.advanceTimersByTimeAsync(500);
+  clock += 1_500;
+  const spanReply = await span;
+  expect(spanReply.status).toBe(404);
+  expect(spanReply.headers.get(MISS_HEADER)).toBe('1');
+  // Single-tile retries after a 404 span answer at once without waiting again; held tiles still come from the device.
+  for (const tile of [7, 8]) {
+    const miss = await get(held, `${RUN}/data/f000/lift-2/${tile}`);
+    expect(miss.status).toBe(404);
+    expect(miss.headers.get(MISS_HEADER)).toBe('1');
+  }
+  expect(stall).toHaveBeenCalledTimes(2);
+  const hit = await get(held, `${RUN}/data/f000/lift-2/5`);
+  expect(hit.headers.get(DEVICE_HEADER)).toBe('1');
+  expect(new Uint8Array(await hit.arrayBuffer())).toEqual(chunk(5));
+  // After cooldown, a response whose headers arrive before 1.5 s keeps streaming its body past 1.5 s.
+  clock += 30_001;
+  let pushBody!: () => void;
+  const streaming = new ReadableStream<Uint8Array>({ start(controller) { pushBody = () => { controller.enqueue(new TextEncoder().encode('streamed')); controller.close(); }; } });
+  stall.mockImplementationOnce((input, init) => new Promise((resolve, reject) => {
+    const signal = signalOf(input, init);
+    const timer = setTimeout(() => resolve(new Response(streaming)), 500);
+    signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('aborted', 'AbortError')); }, { once: true });
+  }));
+  const bodyReq = get(held, `${RUN}/data/f000/lift-2/7`);
+  await waitFor(() => expect(stall).toHaveBeenCalledTimes(3));
+  await vi.advanceTimersByTimeAsync(500);
+  const bodyRes = await bodyReq;
+  await vi.advanceTimersByTimeAsync(2_000);
+  pushBody();
+  expect(await bodyRes.text()).toBe('streamed');
+  // Once discovery answers from the network, a slow unheld tile waits past 1.5 s again.
+  stall.mockResolvedValueOnce(Response.json(storedLatest));
+  expect((await get(held, latestUrl)).headers.has(DEVICE_HEADER)).toBe(false);
+  stall.mockImplementationOnce((input, init) => new Promise((resolve, reject) => {
+    const signal = signalOf(input, init);
+    const timer = setTimeout(() => resolve(new Response('slow-ok')), 4_000);
+    signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('aborted', 'AbortError')); }, { once: true });
+  }));
+  const slowOk = get(held, `${RUN}/data/f000/lift-2/7`);
+  await waitFor(() => expect(stall).toHaveBeenCalledTimes(5));
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(await (await slowOk).text()).toBe('slow-ok');
+  // Catalog answered from the device also enables the patience wait for its held runs.
+  const heldCatalog = responder(stall, caches, () => clock);
+  await heldCatalog.refresh();
+  const cat = get(heldCatalog, `${API}/v1/catalog`);
+  await waitFor(() => expect(stall).toHaveBeenCalledTimes(6));
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect((await cat).headers.get(DEVICE_HEADER)).toBe('1');
+  const unheldAfterCatalog = get(heldCatalog, `${RUN}/data/f000/lift-2/7`);
+  await waitFor(() => expect(stall).toHaveBeenCalledTimes(7));
+  await vi.advanceTimersByTimeAsync(1_500);
+  expect((await unheldAfterCatalog).status).toBe(404);
 });
 
 it('serves the stored part of a run still downloading to a model with no whole run, and never beside one', async () => {
