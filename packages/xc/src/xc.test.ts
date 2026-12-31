@@ -1379,6 +1379,15 @@ describe('@av/xc space-time solver & task optimizer', () => {
       expect(index([ctr, { ...gliding, t: '65 FL STD' }]).blockingCeiling!(-44.9289, 168.735, 1130)).toEqual({
         kind: 'ceiling', flightLevel: 65
       });
+      // FL75 estimated below 1,800 m ground holds the start and keeps its flight level; real surface airspace still wins (#2339).
+      const lowFl = { ...ctr, f: '75 FL STD', t: '135 FL STD' };
+      expect(index([lowFl]).maxAltitudeM(-44.9289, 168.735, 1800)).toBe(-Infinity);
+      expect(index([lowFl]).blockingCeiling!(-44.9289, 168.735, 1800)).toEqual({ kind: 'ceiling', flightLevel: 75 });
+      expect(index([lowFl, ctr]).blockingCeiling!(-44.9289, 168.735, 1800)).toEqual({ kind: 'surface' });
+      expect(index([ctr, lowFl]).blockingCeiling!(-44.9289, 168.735, 1800)).toEqual({ kind: 'surface' });
+      const fl95 = { ...lowFl, f: '95 FL STD' };
+      expect(index([fl95, lowFl]).blockingCeiling!(-44.9289, 168.735, 3000)).toEqual({ kind: 'ceiling', flightLevel: 75 });
+      expect(index([lowFl, fl95]).blockingCeiling!(-44.9289, 168.735, 3000)).toEqual({ kind: 'ceiling', flightLevel: 75 });
       expect(createXcAirspaceIndex(new Map()).blockingCeiling!(-44.9289, 168.735, 1130)).toBeNull();
       expect(index([ctr]).blockingCeiling!(-44.0, 168.0, 1130)).toBeNull();
       // With controlled = 'include' (#1812), blockingCeiling ignores ctl while still reporting nogo.
@@ -5734,8 +5743,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
       ['0 ft GND', { cause: 'airspace-surface', scope: 'start' }],
       ['6500 ft MSL', { cause: 'airspace-ceiling', scope: 'start', ceilingM: 1981, ceilingDatum: 'MSL' }],
       ['85 FL STD', { cause: 'airspace-ceiling', scope: 'start', flightLevel: 85 }],
-      // The FL75 floor, estimated at 960 hPa and ISA -20 °C (1,680 m MSL), sits below this ground: it blocks as surface airspace (#2339).
-      ['75 FL STD', { cause: 'airspace-surface', scope: 'start' }],
+      // The FL75 floor, estimated at 960 hPa and ISA -20 °C (1,680 m MSL), sits below this ground: it holds the start and reads as FL75 (#2339).
+      ['75 FL STD', { cause: 'airspace-ceiling', scope: 'start', flightLevel: 75 }],
       ['500 ft GND', { cause: 'airspace-ceiling', scope: 'start', ceilingM: 152, ceilingDatum: 'AGL' }]
     ] as const;
     for (const [floor, expected] of airCases) {
