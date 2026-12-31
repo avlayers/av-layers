@@ -72,7 +72,9 @@ function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, 
     recommendedMode: res.summary.recommendedMode,
     unflyableReason: res.summary.unflyableReason,
     ...(unflyableDetail && { unflyableDetail }),
-    ...(res.summary.forecastEndsAt && { forecastEndsMs: Date.parse(res.summary.forecastEndsAt) }),
+    ...(Number.isFinite(Date.parse(res.summary.forecastEndsAt ?? '')) && {
+      forecastEndsMs: Date.parse(res.summary.forecastEndsAt!)
+    }),
     routes: res.routes.map(toTask),
     ...(res.alternatives && { alternatives: res.alternatives.map(toTask) })
   };

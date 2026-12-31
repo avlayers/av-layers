@@ -277,8 +277,8 @@ height so continuous ridges block while isolated corner spires drop out.
 - **Suggestions** go up to 495 km by the rules of XContest. They rank higher if they still work half
   an hour later, and lower across windy cells or danger areas, and mark tasks that touch an
   uncovered cell or regional border with `Model edge`. Where the run ends in daylight with half an
-  hour of light still to come, they say `Forecast ends` with its time. Each type shows its best task and up to
-  two that go elsewhere and rank within 15 % of it. Under airspace too low to climb, they
+  hour of light still to come, they show `Forecast ends` with its time. Each type shows its best task
+  and up to two that go elsewhere and rank within 15 % of it. Under airspace too low to climb, they
   glide on with 250 m above the crests until they reach lift. The pilot can
   [allow controlled airspace](decisions/0015-xc-airspace-danger-soft-avoidance.md).
 - **Hatching** on the map marks storms, and near reachable cells rain from 4 mm/h, gusts from

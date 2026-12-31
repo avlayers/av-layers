@@ -1,4 +1,5 @@
 /** Lazy XC route finder page (`fai`, `flat`, `oar`, `open`) in the Route pane. */
+import { FORECAST_CUT_CAUSES } from '@av/contracts/xc-causes';
 import {
   LOADING,
   type Reading,
@@ -90,7 +91,6 @@ function detailLabel(d: XcUnflyableDetail, fallback: string, fmt: Format, agl: b
 }
 
 /** Causes where the run's forecast ending in daylight (#2370) is the better reason. */
-const CUT_CAUSES: ReadonlySet<XcUnflyableCause> = new Set(['no-lift', 'no-route', 'low-top']);
 
 function unflyableBlank(
   { unflyableReason: why, unflyableDetail: d }: Pick<XcEstimate, 'unflyableReason' | 'unflyableDetail'>,
@@ -100,7 +100,7 @@ function unflyableBlank(
   ends: string | null
 ): readonly [IconRef, string, undefined, 'no'?] {
   const cause: XcUnflyableCause = d?.cause ?? why ?? 'unavailable';
-  if (ends && CUT_CAUSES.has(cause)) return ['clock', ends, undefined];
+  if (ends && FORECAST_CUT_CAUSES.has(cause)) return ['clock', ends, undefined];
   const [icon, base, near] = UNFLYABLE_CAUSE[cause];
   const fallback = d?.scope === 'corridor' && near ? `${near} nearby` : base;
   const text = d ? detailLabel(d, fallback, fmt, agl) : fallback;

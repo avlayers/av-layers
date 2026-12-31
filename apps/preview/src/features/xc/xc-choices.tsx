@@ -3,7 +3,8 @@ import type { XcPolarId } from '@av/contracts/layers';
 import {
   displayedGustSpeed, displayedWindSpeed, KPH_PER_MPS, METRES_PER_FOOT, METRES_PER_MILE, windSpeedUnitLabel
 } from '@av/contracts/units';
-import type { RouteEstimateResponse, SuggestedXcRoute, UnflyableCause, XcWindowMode } from '@av/contracts/xc-route';
+import { FORECAST_CUT_CAUSES, type UnflyableCause } from '@av/contracts/xc-causes';
+import type { RouteEstimateResponse, SuggestedXcRoute, XcWindowMode } from '@av/contracts/xc-route';
 import type { GlyphId } from '../../ui/glyphs';
 import { cardHour } from '../point/point-widgets';
 
@@ -44,7 +45,6 @@ const forecastEnds = (at: string | undefined, timeZone?: string) => {
   return Number.isFinite(ms) ? `Forecast ends ${hourAt(ms, timeZone)}` : null;
 };
 /** Causes a cut forecast explains better than they do. */
-const CUT_CAUSES: ReadonlySet<UnflyableCause> = new Set(['no-lift', 'no-route', 'low-top']);
 
 export function formatUnflyable(
   summary: Pick<RouteEstimateResponse['summary'], 'unflyableReason' | 'unflyableDetail' | 'forecastEndsAt'>,
@@ -53,7 +53,7 @@ export function formatUnflyable(
 ): { readonly glyph: GlyphId | null; readonly label: string; readonly text: string; readonly tone: 'hazard' | 'muted' } {
   const d = summary.unflyableDetail;
   const cause: UnflyableCause = d?.cause ?? summary.unflyableReason ?? 'unavailable';
-  const ends = CUT_CAUSES.has(cause) ? forecastEnds(summary.forecastEndsAt, timeZone) : null;
+  const ends = FORECAST_CUT_CAUSES.has(cause) ? forecastEnds(summary.forecastEndsAt, timeZone) : null;
   if (ends) return { glyph: null, label: ends, text: ends, tone: 'muted' };
   const [glyph, base, near, haz] = CAUSE_META[cause];
   let label = d?.scope === 'corridor' && near ? near : base;
@@ -80,10 +80,10 @@ export function formatUnflyable(
   return { glyph, label, text: when ? `${label} · ${when}` : label, tone: haz ? 'hazard' : 'muted' };
 }
 
-export function xcTaskCue(found: SuggestedXcRoute, forecastEndsAt?: string, timeZone?: string): readonly ['grid-edge' | 'warn', string] | null {
+export function xcTaskCue(found: SuggestedXcRoute, forecastEndsAt?: string, timeZone?: string): readonly ['grid-edge' | 'clock' | 'warn', string] | null {
   if (found.domainClipped) return ['grid-edge', 'Model edge'];
   const ends = forecastEnds(forecastEndsAt, timeZone);
-  if (ends) return ['warn', ends];
+  if (ends) return ['clock', ends];
   return found.robustLate30m ? null : ['warn', 'Tight window'];
 }
 

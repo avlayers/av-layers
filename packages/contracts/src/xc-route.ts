@@ -5,6 +5,7 @@ import { FAI_MIN_SHARE } from './fai.ts';
 import { XC_POLARS, XC_ROUTE_MODES, type XcPolarId, type XcRouteMode, type XcShapeMode, type XcWindowMode } from './layers.ts';
 import { solarDayIndex, solarDayWindow } from './xc-day.ts';
 import * as z from './zod.ts';
+import { UNFLYABLE_CAUSES, type UnflyableCause } from './xc-causes.ts';
 
 export { type XcRouteMode, type XcShapeMode, type XcWindowMode };
 
@@ -80,13 +81,7 @@ export type UnflyableReason = (typeof UNFLYABLE_REASONS)[number];
 
 export const controlledAirspaceSchema = opt(z.literal('include'));
 
-/** Closed contract enum of empty-route causes; adding a cause requires client-before-API cutover (like `UNFLYABLE_REASONS`). */
-export const UNFLYABLE_CAUSES = [
-  'airspace-surface', 'airspace-ceiling', 'storm', 'rain', 'low-cloud',
-  'gusts', 'wind-aloft', 'hazard', 'low-top', 'no-lift', 'no-route',
-  'unavailable', 'outside-domain', 'no-daylight'
-] as const;
-export type UnflyableCause = (typeof UNFLYABLE_CAUSES)[number];
+export { UNFLYABLE_CAUSES, type UnflyableCause } from './xc-causes.ts';
 
 export interface UnflyableDetail {
   readonly cause: UnflyableCause;

@@ -89,7 +89,7 @@ describe('formatUnflyable', () => {
     expect(formatUnflyable({ unflyableReason: 'hazard', unflyableDetail: { cause: 'storm', scope: 'start' }, forecastEndsAt }, METRIC).label).toBe('Storm');
     const found = { domainClipped: false, robustLate30m: false } as SuggestedXcRoute;
     expect(xcTaskCue(found)).toEqual(['warn', 'Tight window']);
-    expect(xcTaskCue({ ...found, robustLate30m: true }, forecastEndsAt, 'Europe/Zurich')).toEqual(['warn', 'Forecast ends 14:00']);
+    expect(xcTaskCue({ ...found, robustLate30m: true }, forecastEndsAt, 'Europe/Zurich')).toEqual(['clock', 'Forecast ends 14:00']);
     expect(xcTaskCue({ ...found, domainClipped: true }, forecastEndsAt)).toEqual(['grid-edge', 'Model edge']);
   });
 });

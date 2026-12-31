@@ -241,13 +241,13 @@ describe('XC reach layer and picker', () => {
     await open('route', 'route-page:xc');
     const cut = (est: XcEstimate): XcEstimate => ({
       ...est,
-      forecastEndsMs: est.routes[0]!.arrivalMs,
+      forecastEndsMs: Math.ceil(est.routes[0]!.arrivalMs / 3_600_000) * 3_600_000,
       routes: est.routes.map(r => ({ ...r, robustLate30m: false }))
     });
     use(changed({ xcRoutes: (...args) => mapReading(feed.xcRoutes(...args), cut) }));
     await settle();
     const openRow = find('[data-act="route-xc:open"]');
-    expect(openRow.textContent).toContain('Forecast ends');
+    expect(openRow.textContent).toContain('Forecast ends 15:00');
     expect(openRow.textContent).not.toContain('Tight window');
     use(
       changed({
@@ -256,6 +256,6 @@ describe('XC reach layer and picker', () => {
       })
     );
     await settle();
-    expect(textOf('.wave-blank')).toContain('Forecast ends');
+    expect(textOf('.wave-blank')).toContain('Forecast ends 15:00');
   });
 });
