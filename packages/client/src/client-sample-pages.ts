@@ -9,7 +9,7 @@ export function samplePageSize(build: PinnedBuild, layers: number, frames: numbe
 
 /**
  * `samples` for any number of points: the points split evenly into the fewest requests the limits allow, sent together.
- * The answer lists every point by its index in `request.points`. One failed request aborts the others and rejects.
+ * The answer lists every point in request order, each with its index in `request.points`. One failed request aborts the others and rejects.
  */
 export async function samplesInPages(api: Pick<ApiClient, 'samples'>, build: PinnedBuild, request: MultiPointSampleRequest & Required<Pick<MultiPointSampleRequest, 'layers'>> & { readonly frames: readonly string[] }): Promise<MultiPointSampleResponse['points']> {
   const { points } = request, limit = samplePageSize(build, request.layers.length, request.frames.length);

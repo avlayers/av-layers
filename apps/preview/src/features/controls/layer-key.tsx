@@ -91,6 +91,7 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
   const activeCustom = custom?.kind === customKind ? custom : null;
   const build = displayed?.build ?? (overlay ? forecast.build : null), frame = displayed?.frame ?? forecast.selectedFrame;
   const layer = customOn ? null : displayed?.layer ?? null;
+  const isobarStep = isobarSteps(Boolean(notices.isobarsFar));
   const notes = fieldNotes(intent, forecast.build, fixture, forecast.resolving), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
   const fieldNote = ridgeOn ? ridgeStatus(store) ?? '' : xcOn ? activeCustom?.note ?? '' : overlay ? note ?? '' : notes.field || cloudNote;
   const lineNote = overlay || customOn ? null : linesNote(intent, notes, displayed);
@@ -201,7 +202,7 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
         </div>
       ) : null}
       {!overlay && intent.isobarsVisible ? (
-        <div id="legend-isobars" class="key-note"><strong><TermTip term="isobars">Isobars</TermTip>:</strong> {isobarSteps(Boolean(notices.isobarsFar)).minor} hPa, bold {isobarSteps(Boolean(notices.isobarsFar)).major}</div>
+        <div id="legend-isobars" class="key-note"><strong><TermTip term="isobars">Isobars</TermTip>:</strong> {isobarStep.minor} hPa, bold {isobarStep.major}</div>
       ) : null}
       {!overlay && AIRSPACE_TAG !== '' && intent.airspaceVisible ? (
         <div class="mini-scale-block">

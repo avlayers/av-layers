@@ -38,7 +38,7 @@ interface SynopticChannelNeed {
 
 const MAX_FIELD_CACHE = 256;
 const MAX_FOREGROUND_INFLIGHT = 3;
-/** Warming requests in flight at once (each carries up to `batchSize` hours). A cold `/samples` read is R2-latency bound (about 1.7 s for 80 ranges), so they overlap. */
+/** Warming `/samples` requests in flight at once (each carries up to `batchSize` hours). A cold read is R2-latency bound (about 1.7 s for 80 ranges), so they overlap. */
 const WARM_CONCURRENCY = 3;
 
 interface WarmPlan {
@@ -62,22 +62,27 @@ export function rawMapViewBounds(map: MapLibreMap): ViewportBounds {
 
 /** Today's lattice: every view it already samples densely enough keeps it, and its one request. */
 const MIN_LATTICE = { cols: 8, rows: 6 } as const;
+/** Most point spacings a wide view pads each edge by. */
+const MARGIN_SPACINGS = 3;
 
 type SampleBox = ViewportBounds & { readonly key: string; readonly cols: number; readonly rows: number };
 
+/** Metres per degree of longitude on the row of `box` nearest the equator, where a degree is longest. */
+const widestLonMetres = (box: ViewportBounds): number =>
+  METRES_PER_DEGREE * Math.cos((box.south <= 0 && box.north >= 0 ? 0 : Math.min(Math.abs(box.south), Math.abs(box.north))) * Math.PI / 180);
+
 /** Pressure lattice of `box`: its width measured on the row nearest the equator, so no row is sparser. */
 function latticeOf(box: ViewportBounds): { cols: number; rows: number; spaced: boolean } {
-  const widest = box.south <= 0 && box.north >= 0 ? 0 : Math.min(Math.abs(box.south), Math.abs(box.north));
-  return isobarLattice((box.east - box.west) * METRES_PER_DEGREE * Math.cos(widest * Math.PI / 180), (box.north - box.south) * METRES_PER_DEGREE, MIN_LATTICE);
+  return isobarLattice((box.east - box.west) * widestLonMetres(box), (box.north - box.south) * METRES_PER_DEGREE, MIN_LATTICE);
 }
 
 const sampleBox = (box: ViewportBounds & { readonly key: string }, { cols, rows }: { cols: number; rows: number }): SampleBox => ({ ...box, cols, rows });
 
-/** `raw` grown by the pads and moved outward onto a power-of-two degree lattice no coarser than `2 ** maxExponent`. */
+/** `raw` grown by the pads and moved outward onto a power-of-two degree lattice from 1/128° to `2 ** maxExponent`. */
 function snappedBox(raw: ViewportBounds, padLon: number, padLat: number, maxExponent: number): ViewportBounds & { readonly key: string } {
   const spanLon = Math.max(0.04, raw.east - raw.west), spanLat = Math.max(0.03, raw.north - raw.south);
   const box = lonWindow(raw.west - padLon, raw.south - padLat, raw.east + padLon, raw.north + padLat);
-  // 1/128° to 2°: every step divides 360, so a view a whole turn away lands on the same lattice.
+  // Every step divides 360, so a view a whole turn away lands on the same lattice.
   const step = 2 ** Math.max(-7, Math.min(maxExponent, Math.floor(Math.log2(Math.min(spanLon, spanLat) * 0.12))));
   let west = Math.floor(box.west / step) * step, east = Math.ceil(box.east / step) * step;
   if (east - west > 360) { west = -180; east = 180; }
@@ -92,21 +97,21 @@ function snappedBox(raw: ViewportBounds, padLon: number, padLat: number, maxExpo
  * Padded sample box (`38%` per edge, at most 20° by 14°) with its edges moved outward onto a power-of-two degree lattice,
  * and its pressure lattice. Views that share a key therefore share the box and its sample points, so a cached field always
  * covers the view that finds it by key and repeated requests are identical. A view that would need more than one request
- * (a country or continent) pads one point spacing instead, on a lattice up to 2°, so its points stay at most
- * `ISOBAR_SPACING_M` apart while small pans keep the key.
+ * (a country or continent) pads one to `MARGIN_SPACINGS` point spacings instead, on a lattice up to 2°, so its points stay
+ * at most `ISOBAR_SPACING_M` apart while pans keep the key.
  */
 export function scaleAdaptiveSampleBox(raw: ViewportBounds): SampleBox {
   const spanLon = Math.max(0.04, raw.east - raw.west), spanLat = Math.max(0.03, raw.north - raw.south);
   const padLon = Math.min(20, spanLon * 0.38), padLat = Math.min(14, spanLat * 0.38);
   const padded = snappedBox(raw, padLon, padLat, -1), lattice = latticeOf(padded);
   if (lattice.cols * lattice.rows <= MAX_SAMPLE_POINTS) return sampleBox(padded, lattice);
-  const marginLat = ISOBAR_SPACING_M / METRES_PER_DEGREE, widest = raw.south <= 0 && raw.north >= 0 ? 0 : Math.min(Math.abs(raw.south), Math.abs(raw.north));
-  const margined = snappedBox(raw, Math.min(padLon, marginLat / Math.max(0.1, Math.cos(widest * Math.PI / 180))), Math.min(padLat, marginLat), 1);
-  const spaced = latticeOf(margined);
-  if (spaced.spaced) return sampleBox(margined, spaced);
-  // Wider than the points can cover at that spacing: the view alone keeps them as close as they can be.
-  const bare = snappedBox(raw, 0, 0, 1);
-  return sampleBox(bare, latticeOf(bare));
+  const marginLat = ISOBAR_SPACING_M / METRES_PER_DEGREE, marginLon = ISOBAR_SPACING_M / Math.max(0.1 * METRES_PER_DEGREE, widestLonMetres(raw));
+  // The widest margin the points can still cover at that spacing: a wider one lets longer pans keep the key.
+  // Wider than the points can cover at that spacing even with one: they spread evenly over the one-spacing margin.
+  for (let spacings = MARGIN_SPACINGS; ; spacings--) {
+    const margined = snappedBox(raw, Math.min(padLon, spacings * marginLon), Math.min(padLat, spacings * marginLat), 1), lattice = latticeOf(margined);
+    if (lattice.spaced || spacings === 1) return sampleBox(margined, lattice);
+  }
 }
 
 export function synopticFieldCoversView(field: ViewportBounds, view: ViewportBounds): boolean {
@@ -363,7 +368,7 @@ export class SynopticSampler {
   private pumpWarming(): void {
     const plan = this.warmPlan;
     if (!plan || this.preferred[0] !== plan.anchorFrame) return;
-    while (this.warmPlan === plan && this.warmInflight.size < WARM_CONCURRENCY && plan.build.expiresAtMs > Date.now()) {
+    while (this.warmPlan === plan && this.warmInflight.size < Math.max(1, Math.floor(WARM_CONCURRENCY / plan.requests)) && plan.build.expiresAtMs > Date.now()) {
       const { build, box, wantClouds, wantMslp } = plan, buildId = build.manifest.buildId;
       const ahead = this.preferred.filter(frame => frame !== plan.anchorFrame);
       const batch = ahead.slice(0, Math.ceil(ahead.length / plan.requests)).filter(frame => {
@@ -431,9 +436,6 @@ export class SynopticSampler {
     try {
       const answered = await samplesInPages(this.api, build, { points, frames, layers, signal, priority });
       if (signal.aborted) return [];
-      // Each point by its own index: a page answers its points in any order.
-      const res = { points: [] as typeof answered };
-      for (const point of answered) res.points[point.index] = point;
 
       const buildId = build.manifest.buildId;
       const out: SynopticField[] = [];
@@ -456,7 +458,7 @@ export class SynopticSampler {
         let validCloudCells = 0;
         let validMslpCells = 0;
         for (let i = 0; i < points.length; i++) {
-          const sampleFrames = res.points[i]?.sample.frames ?? [];
+          const sampleFrames = answered[i]?.sample.frames ?? [];
           const frameEntry = sampleFrames[fIdx]?.id === frameId
             ? sampleFrames[fIdx]
             : sampleFrames.find(entry => entry.id === frameId);

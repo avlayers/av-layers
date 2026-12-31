@@ -7,16 +7,16 @@ const points = Array.from({ length: 150 }, (_, i) => ({ lat: i / 10, lon: 0 }));
 const request = { points, frames: ['f'], layers: ['mslp-hpa', 'cloud-cover-total'] as never };
 
 describe('samplesInPages', () => {
-  it('splits points evenly under the build limit, sends the pages together and keeps every point\'s own index', async () => {
+  it('splits points evenly under the build limit, sends the pages together and answers every point in request order with its own index', async () => {
     expect(samplePageSize(build, 2, 1)).toBe(64);
     expect(samplePageSize(build, 3, 2)).toBe(42);
     const samples = vi.fn(async (_b: PinnedBuild, { points: page }: { points: typeof points }) => ({
-      points: page.map((point, index) => ({ index, sample: { lat: point.lat } })).reverse()
+      points: page.map((point, index) => ({ index, sample: { lat: point.lat } }))
     }));
     const answer = await samplesInPages({ samples } as unknown as Pick<ApiClient, 'samples'>, build, request);
     expect(samples.mock.calls.map(([, page]) => page.points.length)).toEqual([50, 50, 50]);
-    expect(answer.map(point => (point.sample as unknown as { lat: number }).lat * 10).sort((a, b) => a - b)).toEqual(points.map((_, i) => i));
-    for (const point of answer) expect((point.sample as unknown as { lat: number }).lat).toBe(points[point.index]!.lat);
+    expect(answer.map(point => point.index)).toEqual(points.map((_, i) => i));
+    expect(answer.map(point => (point.sample as unknown as { lat: number }).lat)).toEqual(points.map(point => point.lat));
   });
 
   it('aborts the other pages when one fails, and all of them when the caller aborts', async () => {
