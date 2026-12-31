@@ -30,7 +30,7 @@ const SHELF_ENTRY_M = 550, THERMAL_ENTRY_M = 200, GOAL_ENTRY_M = 120, GOAL_EXIT_
 const MIN_DESCENT_MPS = 1.5, MIN_LEG_PROGRESS_MPS = 1.8;
 const CLIMB_TIME_S = 90, CLIMB_PACE_FLOOR_MPS = 4, CLIMB_TIME_FACTOR = 1.6;
 const UNSET_CLEARANCE_M = 32_000, FALLBACK_CLEARANCE_M = 400;
-// The launch contributes to both wind and danger exposure even while stationary.
+// Launch and open-goal landing weight (m) for stationary hazard exposure.
 const LAUNCH_WEIGHT_M = 4000;
 // Only the goal may extend into the first dark interval (#1771).
 const GOAL_FRAME_SHARE = 0.42, MAX_EXTENSION_MS = 40 * MINUTE_MS;
@@ -245,12 +245,6 @@ export function createChainEvaluator(
   /** Legs that airspace shuts at any hour. The last step is left out: a goal needs less height there than a turn. */
   const shutLegs = new Set<number>();
   const legAirs = new Map<number, LegAirspace>();
-  const legAirOf = (uv: number, lat0: number, lon0: number, dLat: number, dLon: number): LegAirspace | undefined => {
-    if (!air || air.empty) return undefined;
-    let legAir = legAirs.get(uv);
-    if (!legAir) legAirs.set(uv, legAir = air.traceLeg(lat0, lon0, lat0 + dLat, lon0 + dLon));
-    return legAir;
-  };
 
   const flyLeg = (u: number, v: number, depMs: number, alt0: number, isGoal: boolean, maxArrMs: number): LegOutcome | null => {
     const uv = u * V + v, distM = pairDistM[uv]!;
@@ -272,7 +266,9 @@ export function createChainEvaluator(
     const useOCrest = (u === 0 || (isGoal && v === 0)) && (carveoutFlank || (flank && (safeExitMask & (1 << oct8(ox, oy))) !== 0));
     const clipped = vu.clipped || vv.clipped;
     const latA = vu.tp.lat, lonA = vu.tp.lon, dLat = vv.tp.lat - latA, dLon = lonNear(vv.tp.lon, lonA) - lonA;
-    const legAir = legAirOf(uv, latA, lonA, dLat, dLon), stepCapM = legAir ? AIRSPACE_SUBSTEP_M : SUBSTEP_MAX_M;
+    let legAir = air && !air.empty ? legAirs.get(uv) : undefined;
+    if (air && !air.empty && !legAir) legAirs.set(uv, legAir = air.traceLeg(latA, lonA, vv.tp.lat, lonA + dLon));
+    const stepCapM = legAir ? AIRSPACE_SUBSTEP_M : SUBSTEP_MAX_M;
     const stop = () => { aborted = true; return false; };
 
     const visit = (col: number, row: number, startM: number, endM: number) => {
@@ -394,6 +390,10 @@ export function createChainEvaluator(
       x = end.fx; y = end.fy; from = to;
     }
     if (shelfGlide) return null;
+    if (isGoal && v && legAir) {
+      const g = Number.isFinite(gM[endCell]!) ? gM[endCell]! : crM[endCell]!;
+      if (air!.touchesDanger?.(vv.tp.lat, vv.tp.lon, g, g, altM)) dngM += LAUNCH_WEIGHT_M;
+    }
     return { arr: tMs, alt: altM, clr: minClear < UNSET_CLEARANCE_M ? Math.round(minClear) : FALLBACK_CLEARANCE_M, clW: clSum, whM: whDist, dangerM: dngM, dist: distM, clip: clipped };
   };
 
