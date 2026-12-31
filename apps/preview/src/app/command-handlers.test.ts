@@ -336,14 +336,16 @@ it('stages focusRegion on regional model switches so a failed load keeps camera 
   const committed = test.store.view.forecast.value.build;
   test.inView.mockReturnValue(false);
   test.ctx.state.pendingSite = { lat: -45.03, lon: 168.66 };
+  test.ctx.state.pendingPointView = { mode: 'expanded', chart: 'meteogram' };
   test.ctx.state.arriving = true;
 
-  // Failed switch: camera never moves, pending site stays, committed build and model stay intact.
+  // Failed switch: camera never moves, pending site and its chart stay (#2076), committed build and model stay intact.
   const load = vi.spyOn(test.ctx.forecastSession, 'load').mockResolvedValueOnce(false);
   await test.commands.selectModel('icon-eu');
   expect(load).toHaveBeenCalledWith('icon-eu', undefined, true);
   expect(test.focusRegion).not.toHaveBeenCalled();
   expect(test.ctx.state.pendingSite).toEqual({ lat: -45.03, lon: 168.66 });
+  expect(test.ctx.state.pendingPointView).toEqual({ mode: 'expanded', chart: 'meteogram' });
   expect(test.ctx.state.arriving).toBe(true);
   expect(test.store.view.forecast.value.build).toBe(committed);
   expect(test.store.view.intent.value.model).toBe('gfs');
@@ -434,6 +436,22 @@ it('openSite frames broad places without opening PointCard, while coordinates ju
     expect(openPending).not.toHaveBeenCalled();
   } finally {
     packsOpen.value = false;
+  }
+});
+
+it('a search pick or a place ends the glide a link still had to open, in the app and its address (#2076)', async () => {
+  for (const site of [{ name: 'Planfait', lat: 45.86, lon: 6.19 }, { name: 'Annecy', lat: 45.9, lon: 6.117, place: true as const }]) {
+    const test = setupFieldSwitch(), openGlide = vi.fn(async () => {});
+    Object.assign(test.ctx.live, { openGlide, camera: { zoneReady: Promise.resolve(), sync: () => ({ changed: false }) } });
+    test.ctx.state.pendingGlide = { from: { lat: 40, lon: -100 } };
+    test.ops.writeUrl('replace');
+    expect(test.location.search).toContain('glide=');
+    test.commands.openSite(site);
+    await test.ops.openPendingSite();
+    await test.ops.openPendingGlide!();
+    test.ops.writeUrl('replace');
+    expect(openGlide).not.toHaveBeenCalled();
+    expect(test.location.search).not.toContain('glide');
   }
 });
 
