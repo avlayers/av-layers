@@ -1,7 +1,7 @@
 /** Isobars and convergence lines. */
 import { gridSpacingM } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_MAX_SPACING_M, CONVERGENCE_SWATCH_TOP, convergenceTopMps } from '@av/contracts/layers';
-import { distance, latLon, xy, type Box, type Pos } from '@av/pilot';
+import { distance, latLon, metresPerUnit, xy, type Box, type Pos } from '@av/pilot';
 import type { Choice, LineId, Lines } from '../../feed.ts';
 import { blank, unserved, type Reading } from '../../reading.ts';
 import { valueIn } from '../air.ts';
@@ -17,6 +17,8 @@ const POINTS = 8;
 const REFINEMENT = 4;
 const STEP_HPA = 2;
 const PRESSURE = 'mslp-hpa';
+/** Field cells across the view that the pressure is read at: a few for each point, as in v1, not the finest level that the map draws. */
+const PRESSURE_TEXELS = 64;
 const round4 = (v: number): number => Math.round(v * 1e4) / 1e4;
 
 /** Pressure at the points of a regular grid; NaN if it is not known. From the map-data field, or `/samples` for a run without it. */
@@ -31,7 +33,10 @@ async function pressures(
     const { lat, lon } = latLon(at([n % POINTS, Math.floor(n / POINTS)]));
     return { lat: round4(lat), lon: round4(((lon + 540) % 360) - 180) };
   });
-  const tiles = await maps.layer(PRESSURE, mapView, signal, hold);
+  const [x0, y0, x1, y1] = mapView.view.box;
+  const metresPerPixel = (Math.max(x1 - x0, y1 - y0) * metresPerUnit((y0 + y1) / 2)) / PRESSURE_TEXELS;
+  const coarse = { ...mapView, view: { ...mapView.view, metresPerPixel: () => metresPerPixel } };
+  const tiles = await maps.layer(PRESSURE, coarse, signal, hold);
   if (tiles) {
     const read = numbers(tiles);
     return { cols: POINTS, rows: POINTS, v: points.map(({ lat, lon }) => read(lat, lon) ?? NaN) };

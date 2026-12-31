@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiClient } from '@av/client';
-import { latLon, xy, type Box } from '@av/pilot';
+import { latLon, metresPerUnit, xy, type Box } from '@av/pilot';
 import { answerOf, evenly, mapSourceWith, varying } from '../../../test/mapsource.ts';
 import { unserved, valueOf } from '../../reading.ts';
 import { linesAt } from './lines.ts';
@@ -38,8 +38,14 @@ async function isobars(east = Infinity) {
 it('reads the pressure from its map-data field, with no samples request', async () => {
   const samples = vi.fn();
   const { maps } = mapSourceWith({ layers: { 'mslp-hpa': varying(RISING) }, samples });
+  const layer = vi.spyOn(maps, 'layer');
   const { lines } = valueOf(await answerOf(() => linesAt(maps, 'pressure', 0, BOX, { model: null })))!;
   expect(samples).not.toHaveBeenCalled();
+  // 64 field cells across the longer side of the view, a few for each point, not the level that the map draws at.
+  const { view } = layer.mock.calls[0]![1];
+  const [x0, y0, x1, y1] = view.box;
+  const across = Math.max(x1 - x0, y1 - y0) * metresPerUnit((y0 + y1) / 2);
+  expect(view.metresPerPixel({} as never)).toBeCloseTo(across / 64, 6);
   const rounded = (drawn: typeof lines) =>
     drawn.map(({ value, points }) => ({
       value,
