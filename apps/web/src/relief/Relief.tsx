@@ -6,10 +6,6 @@ import { Svg } from '@av/ui';
 import { setNeedle } from './bridge.ts';
 import { Route3DStage } from './route3d.tsx';
 
-function Relief() {
-  return <Route3DStage />;
-}
-
 const NORTH = 'M12 2.5l4.5 9.5h-9z';
 const SOUTH = 'M12 21.5L7.5 12h9z';
 function Compass() {
@@ -28,4 +24,4 @@ function Compass() {
     </button>
   );
 }
-export const reliefParts = { Relief, Compass };
+export const reliefParts = { Relief: Route3DStage, Compass };

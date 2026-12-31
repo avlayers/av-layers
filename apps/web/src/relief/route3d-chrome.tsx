@@ -15,6 +15,7 @@ import {
 } from '@av/route3d/contract';
 import { format, S } from '@av/state';
 import { Icon } from '@av/ui';
+import { Credit } from '../map/Credit.tsx';
 import { metresNow, routeNow } from '../route/flight.ts';
 import { bindReliefMenuDismiss, type ReliefMenu } from './route3d-host.ts';
 import { AlertsPopover, OptionsPopover, StopsPopover } from './route3d-menus.tsx';
@@ -271,6 +272,7 @@ export function FlightConsole(p: FlightConsoleProps) {
           alertTone={worstAlert?.tone ?? null}
         />
       </div>
+      <Credit />
     </div>
   );
 }

@@ -40,10 +40,11 @@ ready, [av-wrf](https://github.com/avlayers/av-wrf) after each
 | [solar](../packages/solar/README.md) | Sun position and daylight |
 | [xc](../packages/xc/README.md) | XC reach and suggested tasks |
 | [windgram](../packages/windgram/README.md) | Windgram, Sounding, Meteogram and route charts |
+| [route3d](../packages/route3d/README.md) | The 3D view of both web apps: terrain, sky, flight and airspace |
 | [versions](../packages/versions/README.md) | What the two web apps share: addresses, storage keys, link defaults |
 
 The packages of v2 import only from those above them. `map`, `ui` and `sample` do not
-import each other. `tokens`, `sky`, `map`, `ui` and `windgram` hold a look. Every other
+import each other. `tokens`, `sky`, `map`, `ui`, `windgram` and `route3d` hold a look. Every other
 package works under any front end, and [lint](../scripts/lint-layers.ts) keeps it so.
 
 | Package | Holds |
@@ -54,7 +55,7 @@ package works under any front end, and [lint](../scripts/lint-layers.ts) keeps i
 | [state](../packages/state/README.md) | What the app is doing: commands, navigation, time, links, settings and verdicts |
 | [tokens](../packages/tokens/README.md) | Colours, sizes, fonts, scales and icons |
 | [sky](../packages/sky/README.md) | Drawings of the air |
-| [map](../packages/map/README.md) | Map, gestures and 3D view |
+| [map](../packages/map/README.md) | Map and gestures |
 | [ui](../packages/ui/README.md) | Buttons, sliders, marks and panes |
 | [sample](../packages/sample/README.md) | An invented week for tests and the demo |
 

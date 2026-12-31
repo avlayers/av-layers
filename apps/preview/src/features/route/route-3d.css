@@ -114,6 +114,20 @@
     pointer-events: none;
   }
 
+  .v1-r3d-credit {
+    max-width: min(92vw, 520px);
+    margin: 0;
+    padding: 2px 6px;
+    border-radius: 8px;
+    background: var(--av-surface-glass);
+    color: var(--av-text-muted);
+    font-size: var(--av-type-1);
+    line-height: 1.25;
+    text-align: center;
+    pointer-events: auto;
+  }
+  .v1-r3d-credit a { color: inherit; }
+
   .v1-r3d-console {
     display: flex;
     flex-direction: column;
