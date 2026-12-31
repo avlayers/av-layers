@@ -96,7 +96,7 @@ export async function pruneRouteWeather(
   store: ObjectStorage, before: StoredModelPointer, current: StoredModelPointer | null, buildId: string, signal?: AbortSignal
 ): Promise<number> {
   const indexFile = routeWeatherKey('').slice(1);
-  // Transitional v3 + v2 + v1 drain during the route-weather/v4 rollout; remove legacy prefixes once `route-weather/v3/` is empty (not before 2027-01-08).
+  // Transitional v3 + v2 + v1 drain during the route-weather/v4 rollout; remove legacy prefixes once `route-weather/v3/` is empty and `pnpm release:matrix` clears 'route weather v3' (not before 2027-01-08).
   let deleted = 0;
   for (const root of [routeWeatherPrefix(before.model, ''), ...legacyRouteWeatherPrefixes(before.model)]) {
     deleted += await pruneIndexedCopies(store, { root, indexFile, before, after: current, buildId, signal });
