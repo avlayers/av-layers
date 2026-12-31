@@ -2,7 +2,6 @@ import { DAY_MS } from '@av/contracts/time';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { routePath } from 'hono/route';
 import { latestPath } from '@av/contracts/paths';
-import { nominalGridSpacingMeters, PRODUCTS } from '@av/contracts/models';
 import {
   type ProductDefinition,
   CATALOG_MODEL_ERRORS,
@@ -14,6 +13,7 @@ import {
   computeFreshness,
   isPaletteId,
   modelPointerSchema,
+  nominalGridSpacingMeters,
   ARTIFACT_MAX_ZOOM_CAPABILITY, MANIFEST_FORMAT_CAPABILITIES, readerDigest, sha256Hex,
   type CatalogModelEntry,
   type CatalogModelError,
@@ -39,6 +39,7 @@ import { asProblem, ensureLive, query, unknownQuery, response, json, taggedJson,
 import { admitProbe } from './probe';
 import { Problem, fail } from './problem';
 import { apiDocs } from './api-docs';
+import { PRODUCTS } from './products';
 import { ROUTES, type Route } from './routes';
 import openApiDocument from './openapi-document.json';
 
@@ -59,7 +60,7 @@ type Env = {
   };
 };
 
-export function createApp({ products = Object.fromEntries(PRODUCTS.map(product => [product.modelId, product])) }: { products?: Record<string, ProductDefinition> } = {}) {
+export function createApp({ products = PRODUCTS }: { products?: Readonly<Record<string, ProductDefinition>> } = {}) {
 let discoveryConfig: Promise<string> | undefined;
 async function discovery(c: Context<Env>, build: () => unknown, observed: readonly (ModelPointer | Problem)[], expiries: readonly string[] = [], expiresAt?: string): Promise<Response> {
   const states = observed.map(pointerCacheState), now = Date.now();
