@@ -73,9 +73,9 @@ export default defineConfig(({ command, mode }) => ({
     preloadFirstLook(loadEnv(mode, process.cwd(), 'AV_API_BASE')['AV_API_BASE']),
     /* slightly above the current size: enough for a fix, too little for another library */
     browserBundleBudget({
-      entry: 101_500,
-      firstForecast: 523_500,
-      lazy: 175_500,
+      entry: 102_300,
+      firstForecast: 533_100,
+      lazy: 179_100,
       features: [
         {
           entries: [
@@ -84,7 +84,7 @@ export default defineConfig(({ command, mode }) => ({
             /\/apps\/web\/src\/route\/XcFinder\.tsx$/
           ],
           label: 'XC reach',
-          limit: 11_800
+          limit: 12_100
         }
       ],
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),

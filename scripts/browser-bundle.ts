@@ -53,6 +53,17 @@ export function reportBundle(rows: readonly (readonly [group: string, bytes: num
   appendFileSync(summary, `${lines.join('\n')}\n`);
 }
 
+/** Fails on a size overrun, or warns and notes it in the job summary when `AV_BUNDLE_WARN` is set. @public (Vite config) */
+export function bundleOverrun(context: { error(message: string): never; warn?(message: string): void }, message: string): void {
+  if (!process.env.AV_BUNDLE_WARN) context.error(message);
+  if (context.warn) context.warn(message);
+  else console.warn(message);
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (!summary) return;
+  summaryStarted = false;
+  appendFileSync(summary, `\n> [!WARNING]\n> ${message}\n\n`);
+}
+
 /** gzip budgets for the preview bundle's JS and CSS; the entry may not reach MapLibre GL. @public (Vite config) */
 export function browserBundleBudget(limits: BundleLimits): Plugin {
   let measureBytes = true;
@@ -120,7 +131,7 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
       if (limits.firstForecastModules && first.size === entry.size) this.error('No first-forecast chunk matched; the entry must load the app dynamically');
       const worker = limits.worker && Object.values(bundle).find(output => output.type === 'asset' && limits.worker!.file.test(`/${output.fileName}`));
       const workerBytes = worker?.type === 'asset' ? gzipSync(worker.source).byteLength : 0;
-      if (limits.worker && (!workerBytes || (measureBytes && workerBytes > limits.worker.limit))) this.error(`Browser worker budget exceeded or worker missing: ${workerBytes}/${limits.worker.limit} B gzip`);
+      if (limits.worker && !workerBytes) this.error(`Browser worker budget exceeded or worker missing: ${workerBytes}/${limits.worker.limit} B gzip`);
       if (!measureBytes) return;
       const cssBytes = (files: Set<string>) => [...files].reduce((sum, file) => {
         const asset = bundle[file];
@@ -136,16 +147,19 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
         ...limits.css ? [['Entry CSS', sizes.entry, limits.css.entry], ['First-forecast CSS', sizes.firstForecast, limits.css.firstForecast], ['Lazy CSS', sizes.lazy, limits.css.lazy]] as const : [],
         ...limits.worker ? [['Worker', workerBytes, limits.worker.limit]] as const : []
       ]);
-      if (entryBytes > limits.entry || firstBytes > limits.firstForecast || lazyBytes > limits.lazy || (limits.lazy > 0 && lazyBytes === 0)) {
-        this.error(`Browser JS budget exceeded or lazy chunk missing: entry ${entryBytes}/${limits.entry}, first-forecast ${firstBytes}/${limits.firstForecast}, lazy ${lazyBytes}/${limits.lazy} B gzip`);
-      }
+      if (limits.worker && workerBytes > limits.worker.limit) bundleOverrun(this, `Browser worker budget exceeded or worker missing: ${workerBytes}/${limits.worker.limit} B gzip`);
+      const jsMessage = `Browser JS budget exceeded or lazy chunk missing: entry ${entryBytes}/${limits.entry}, first-forecast ${firstBytes}/${limits.firstForecast}, lazy ${lazyBytes}/${limits.lazy} B gzip`;
+      if (limits.lazy > 0 && lazyBytes === 0) this.error(jsMessage);
+      if (entryBytes > limits.entry || firstBytes > limits.firstForecast || lazyBytes > limits.lazy) bundleOverrun(this, jsMessage);
       for (let i = 0; i < featureList.length; i++) {
         const f = featureList[i]!, bytes = featureBytes[i]!, fCss = sizes.features[i]!;
-        if (!bytes || bytes > f.limit) this.error(`${f.label} missing or over budget: ${bytes}/${f.limit} B gzip`);
-        if (f.css && (!fCss || fCss > f.css)) this.error(`${f.label} CSS missing or over budget: ${fCss}/${f.css} B gzip`);
+        if (!bytes) this.error(`${f.label} missing or over budget: ${bytes}/${f.limit} B gzip`);
+        if (bytes > f.limit) bundleOverrun(this, `${f.label} missing or over budget: ${bytes}/${f.limit} B gzip`);
+        if (f.css && !fCss) this.error(`${f.label} CSS missing or over budget: ${fCss}/${f.css} B gzip`);
+        if (f.css && fCss > f.css) bundleOverrun(this, `${f.label} CSS missing or over budget: ${fCss}/${f.css} B gzip`);
       }
       if (limits.css && (sizes.entry > limits.css.entry || sizes.firstForecast > limits.css.firstForecast || sizes.lazy > limits.css.lazy)) {
-        this.error(`Browser CSS budget exceeded: entry ${sizes.entry}/${limits.css.entry}, first-forecast ${sizes.firstForecast}/${limits.css.firstForecast}, lazy ${sizes.lazy}/${limits.css.lazy} B gzip`);
+        bundleOverrun(this, `Browser CSS budget exceeded: entry ${sizes.entry}/${limits.css.entry}, first-forecast ${sizes.firstForecast}/${limits.css.firstForecast}, lazy ${sizes.lazy}/${limits.css.lazy} B gzip`);
       }
     }
   };

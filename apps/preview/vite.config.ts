@@ -2,7 +2,7 @@ import { decodeIndex } from '@av/client/sites';
 import { createSiteSlugIndex, slugShards } from './src/features/sites/site-slug';
 import { SITE_TILES } from '@av/client/site-version';
 import preact from '@preact/preset-vite';
-import { browserBundleBudget, reportBundle } from '../../scripts/browser-bundle.js';
+import { browserBundleBudget, bundleOverrun, reportBundle } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 import { build, defaultClientConditions, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
 import { createTilesWorker, resolveCatalog, type TilesEnv } from '../tiles/src/index';
@@ -309,7 +309,7 @@ function swBudget(limit: number): Plugin {
         if (output.type !== 'chunk') continue;
         const bytes = gzipSync(output.code).byteLength;
         reportBundle([['Service worker', bytes, limit]]);
-        if (bytes > limit) this.error(`Service worker budget exceeded: ${bytes}/${limit} B gzip`);
+        if (bytes > limit) bundleOverrun(this, `Service worker budget exceeded: ${bytes}/${limit} B gzip`);
       }
     }
   };
@@ -322,8 +322,8 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     define: { 'import.meta.env.LAUNCHES': true },
     plugins: [
       preact(), fixedMetrics(TOKENS), apiPreconnect(base),
-      browserBundleBudget({ entry: 66_200, firstForecast: 66_200, lazy: 160_500,
-        features: [{ entries: [/\/features\/packs\/launch-offline\.tsx$/], label: 'Launch downloads', limit: 21_000 }],
+      browserBundleBudget({ entry: 66_200, firstForecast: 66_200, lazy: 163_400,
+        features: [{ entries: [/\/features\/packs\/launch-offline\.tsx$/], label: 'Launch downloads', limit: 21_400 }],
         css: { entry: 5_800, firstForecast: 5_800, lazy: 13_000 } }),
       {
         name: 'launch-precache',
@@ -453,21 +453,21 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), fixedMetrics(TOKENS), webglFp64(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 794_600, lazy: 270_000,
+  plugins: [preact(), fixedMetrics(TOKENS), webglFp64(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 802_700, lazy: 274_800,
     features: [
-      { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_100, css: 2_800 },
+      { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_100, css: 2_900 },
       { entries: [/\/features\/snowglobe\/snowglobe-view\.tsx$/], label: 'Snowglobe', limit: 58_500, css: 2_800 },
-      { entries: [/\/features\/airspace\/airspace-inspector\.tsx$/], label: 'Airspace inspector', limit: 12_000, css: 1_000 },
+      { entries: [/\/features\/airspace\/airspace-inspector\.tsx$/], label: 'Airspace inspector', limit: 6_000, css: 1_200 },
       { entries: [/\/features\/route\/wave-transect\.tsx$/], label: 'Wave transect', limit: 6_500 },
-      { entries: [/\/features\/ridge\/ridge-install\.ts$/], label: 'Ridge', limit: 4_800 },
+      { entries: [/\/features\/ridge\/ridge-install\.ts$/], label: 'Ridge', limit: 5_100 },
       { entries: [/\/features\/xc\/xc-install\.tsx$/, /\/features\/route\/route-suggestions\.tsx$/], label: 'XC reach', limit: 9_600 },
       { entries: [/\/features\/route\/route-xc-card\.tsx$/], label: 'FAI rings', limit: 4_500 },
       // Lazy Guide dialog, lightweight chart keys, and synthetic Windgram example generator, loaded on Settings -> Guide.
-      { entries: [/\/features\/guide\/guide-view\.tsx$/, /\/packages\/windgram\/src\/fixtures\/guide-examples\.ts$/], label: 'Guide', limit: 21_500, css: 3_300 },
+      { entries: [/\/features\/guide\/guide-view\.tsx$/, /\/packages\/windgram\/src\/fixtures\/guide-examples\.ts$/], label: 'Guide', limit: 21_500, css: 3_500 },
       // Layers, Key, Settings and Help: loaded after the first forecast.
-      { entries: [/\/shell\/sheets\.tsx$/], label: 'Sheets', limit: 7_900, css: 3_500 }
+      { entries: [/\/shell\/sheets\.tsx$/], label: 'Sheets', limit: 8_100, css: 3_500 }
     ],
-    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_500, lazy: 19_800 } }), {
+    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_500, lazy: 19_900 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

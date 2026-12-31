@@ -15,10 +15,25 @@ Compare runs on the same renderer. Software and hardware GL differ too much.
 
 ## Bundle caps
 
-Each group of chunks has a cap on its gzip size in the app's Vite config, and the build
-fails above it. `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints what each
-weighs. A cap moves in a pull request of its own that gives the reason and the measured
-bytes.
+Each group of chunks has a cap on its gzip size in the app's Vite config. Pull requests
+and the merge queue fail above a cap. A push to `main` and the deploy build set
+`AV_BUNDLE_WARN=1` so a size overrun prints a warning in the job summary and the release
+goes on. Structural checks (no MapLibre in the entry, no server or Node module in the
+browser, no missing lazy chunk or worker) fail the build everywhere.
+
+Measure sizes with the same variables CI builds with (without `VITE_AIRSPACE`, v1 omits
+the airspace code):
+
+```sh
+AV_BUNDLE_REPORT=1 \
+AV_API_BASE=https://windy-av-api-production.jdorrance.workers.dev \
+VITE_AIRSPACE=airspace-2026-12-14-1 \
+VITE_SATELLITE_TILES='https://tiles.windmark.app/v1/satellite/{mode}/{z}/{x}/{y}' \
+pnpm --filter @av/preview build
+```
+
+Substitute `@av/web` for v2. A cap moves in a pull request of its own that gives the
+reason and the measured bytes.
 
 The map, Launches and v2 builds [inline fixed numeric design tokens](../scripts/fixed-metrics.ts)
 from each app’s token sheet, including in lazy CSS. Keep these values in CSS.

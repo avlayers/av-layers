@@ -104,7 +104,9 @@ describe('declarative workflows', () => {
     };
     const command = 'pnpm ${{ matrix.check }}';
     expect(record(workflow('web.yml').jobs).web).toMatchObject({ strategy: { matrix: { check: ['test:web', 'verify:alps', 'smoke:screens', 'smoke:web'] } } });
-    expect(envOf('web.yml', 'web', command)).toEqual(envOf('ci.yml', 'foundation', command));
+    const { AV_BUNDLE_WARN: ciWarn, ...ciBuildEnv } = envOf('ci.yml', 'foundation', command);
+    expect(ciWarn).toBe("${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '' }}");
+    expect(envOf('web.yml', 'web', command)).toEqual(ciBuildEnv);
     const callers = files.filter(name => Object.values(record(workflow(name).jobs)).some(job => record(job).uses === './.github/workflows/web.yml'));
     expect(callers).toEqual(FRONT === 'v1' ? [] : ['ci.yml']);
   });
