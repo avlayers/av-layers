@@ -28,7 +28,7 @@ import { crestWind } from '../point/point-crest';
 import { pointHourFrame } from '../point/point-weather';
 import { assessedHourPresentation, gustWindowLabel, hazardCue } from '../point/point-widgets';
 import { climbSwatch, gustSwatch, HAZARD_SWATCH } from '../point/tier-colours';
-import { GUST_CROSS_KMH } from '../sites/launch-fit';
+import { GUST_CROSS_KMH, tailWind } from '../sites/launch-fit';
 import type { SiteCatalog } from '../sites/site-catalog';
 import { hourLaunchHazard } from '../sites/site-hazards';
 import {
@@ -655,7 +655,8 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   const spdUnit = windSpeedUnitLabel(intent.units);
   const dispSpd = windSpd !== null && Number.isFinite(windSpd) ? displayedWindSpeed(windSpd, intent.units) : null;
   const dispGust = gustSpd !== null && Number.isFinite(gustSpd) ? displayedGustSpeed(gustSpd, intent.units) : null;
-  const windOffSuffix = hour.lee ? ' · Lee' : hour.tail ? ' · Tailwind' : '';
+  const isTail = hour.tail || (!hour.lee && (cardValues?.windMps == null || cardValues?.windFromDeg == null) && windDir !== null && windSpd !== null && tailWind({ wind: activeSite?.wind, windEstimated: activeSite?.windEstimated }, { mps: windSpd, fromDeg: windDir }));
+  const windOffSuffix = hour.lee ? ' · Lee' : isTail ? ' · Tailwind' : '';
   const windText = dispSpd !== null || dispGust !== null
     ? `${windDir !== null ? `${compassPoint(windDir)} ` : ''}${dispSpd ?? ''}${dispGust !== null ? `${dispSpd !== null ? ' ' : ''}G${dispGust}` : ''} ${spdUnit}${windOffSuffix}`
     : null;
