@@ -61,22 +61,28 @@ function bearingAt(weather: Weather, x: number, y: number, t: number): number {
   return ((deg % 360) + 360) % 360;
 }
 
-function makeTask(origin: Pos, mode: XcMode, scaleKm: number, polar: XcPolar, startMs: number, dwellS: number): XcTask {
+function makeTask(
+  origin: Pos,
+  mode: XcMode,
+  scaleKm: number,
+  polar: XcPolar,
+  { startMs, dwellS, turn = 0 }: { readonly startMs: number; readonly dwellS: number; readonly turn?: number }
+): XcTask {
   const radiusM = scaleKm * 1000;
   let points: Pos[];
   let closed = true;
   let xcMultiplier = 1;
   if (mode === 'fai') {
-    points = [origin, step(origin, 200, radiusM * 0.34), step(origin, 265, radiusM * 0.33), origin];
+    points = [origin, step(origin, 200 + turn, radiusM * 0.34), step(origin, 265 + turn, radiusM * 0.33), origin];
     xcMultiplier = 1.6;
   } else if (mode === 'flat') {
-    points = [origin, step(origin, 195, radiusM * 0.42), step(origin, 240, radiusM * 0.34), origin];
+    points = [origin, step(origin, 195 + turn, radiusM * 0.42), step(origin, 240 + turn, radiusM * 0.34), origin];
     xcMultiplier = 1.4;
   } else if (mode === 'oar') {
-    points = [origin, step(origin, 225, radiusM * 0.5), origin];
+    points = [origin, step(origin, 225 + turn, radiusM * 0.5), origin];
   } else {
-    const p1 = step(origin, 215, radiusM * 0.52);
-    points = [origin, p1, step(p1, 245, radiusM * 0.48)];
+    const p1 = step(origin, 215 + turn, radiusM * 0.52);
+    points = [origin, p1, step(p1, 245 + turn, radiusM * 0.48)];
     closed = false;
   }
   const legs = points.slice(1).map((to, i) => distance(points[i]!, to));
@@ -213,12 +219,17 @@ function buildSampleEstimate(from: Weather, run: Run, outside: Outside, query: E
     startMs = outside.clock.ms(Math.max(t, day * 24 + 11));
   }
   const routes: XcTask[] = [
-    makeTask(at, 'fai', Math.min(28, openKm * 0.35), polar, startMs, 600),
-    makeTask(at, 'flat', Math.min(24, openKm * 0.3), polar, startMs, 600),
-    makeTask(at, 'oar', Math.min(22, openKm * 0.28), polar, startMs, 480),
-    makeTask(at, 'open', Math.min(30, openKm * 0.38), polar, startMs, 480)
+    makeTask(at, 'fai', Math.min(28, openKm * 0.35), polar, { startMs, dwellS: 600 }),
+    makeTask(at, 'flat', Math.min(24, openKm * 0.3), polar, { startMs, dwellS: 600 }),
+    makeTask(at, 'oar', Math.min(22, openKm * 0.28), polar, { startMs, dwellS: 480 }),
+    makeTask(at, 'open', Math.min(30, openKm * 0.38), polar, { startMs, dwellS: 480 })
   ];
-  return { ...base, recommendedMode: 'fai', unflyableReason: null, routes };
+  const alternatives = [
+    makeTask(at, 'fai', Math.min(26, openKm * 0.33), polar, { startMs, dwellS: 600, turn: 110 }),
+    makeTask(at, 'open', Math.min(28, openKm * 0.36), polar, { startMs, dwellS: 480, turn: 90 }),
+    makeTask(at, 'open', Math.min(26, openKm * 0.34), polar, { startMs, dwellS: 480, turn: -80 })
+  ];
+  return { ...base, recommendedMode: 'fai', unflyableReason: null, routes, alternatives };
 }
 
 export function createSampleXc(outside: Outside, runs: Runs, maps: Maps) {
