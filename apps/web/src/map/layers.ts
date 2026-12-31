@@ -1,4 +1,5 @@
 /** The coloured layers of the map: names, colours and number formats, for the picker, the key, the map and the marks. */
+import { XC_MAX_KM } from '@av/feed';
 import { aloftBounds, launchBounds, signed, strainIn, type Spot, type Verdict } from '@av/pilot';
 import { UNKNOWN, rises, RULES, verdictOf } from '@av/sky';
 import { overLimit, scales, type Scale } from '@av/tokens';
@@ -40,7 +41,8 @@ export const NOTHING = '–';
 export const xcHazardText = (): string => `${S.xc.window === 'day' ? 'Day' : 'XC'} hazard`;
 export const isXcHazard = (text: string): boolean => /^(?:XC|Day) hazard$/.test(text);
 const MILE = 1609.344;
-const xcStep = (v: number): string => String(Math.round(v / (format().units.distance === 'mi' ? MILE : 1000)));
+const xcStep = (v: number): string =>
+  `${Math.round(v / (format().units.distance === 'mi' ? MILE : 1000))}${Math.round(v / 1000) >= XC_MAX_KM ? '+' : ''}`;
 const XC_SCALES = [scales.xcMetresLight, scales.xcMetresDark, scales.xcMilesLight, scales.xcMilesDark] as const;
 
 /** A scale in shares of a value, for this value. */

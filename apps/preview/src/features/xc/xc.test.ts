@@ -90,6 +90,7 @@ describe('XC reach Field & status formatting', () => {
       shape: 'triangle', status: 'valid', approximate: true, peakTimeLabel: '14:00'
     }, metricUnits);
     expect(goldHtml).toContain('Δ ≈220 km · 14:00');
+    expect(xcHtml({ build: b, frame: 'f001', layer: 'xc-distance', km: 540, bearingDeg: 90, shape: 'open', status: 'valid' }, metricUnits)).toContain('540+ km E');
     expect(goldHtml).toContain('--swatch-ink:#0f172a');
 
     const violetHtml = xcHtml({
