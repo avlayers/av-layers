@@ -45,6 +45,8 @@ interface ChartActions {
   showDays?(): void;
   /** The cursor has moved or counts from elsewhere, so every chart of the point draws again. */
   moved(): void;
+  /** The scale was tapped: heights now count from the launch (`true`) or the sea. */
+  above?(above: boolean): void;
 }
 
 export interface MountedChart {
@@ -160,7 +162,7 @@ export function mountChart(kind: Kind, host: HTMLElement, statusNow: () => HTMLE
   const capture = (id: number) => { try { host.setPointerCapture(id); } catch { /* the pointer has gone */ } };
   const press = (target: Element) => {
     const act = target.closest('[data-act]')?.getAttribute('data-act');
-    if (act === 'above') { cursor.above = !cursor.above; actions.moved(); return true; }
+    if (act === 'above') { cursor.above = !cursor.above; actions.above?.(cursor.above); actions.moved(); return true; }
     if (!act?.startsWith('zone:')) return false;
     note = target.closest('[data-hold]')?.getAttribute('data-hold') ?? null;
     paint();

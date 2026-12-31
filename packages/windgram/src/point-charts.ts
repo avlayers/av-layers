@@ -29,6 +29,8 @@ interface PointChartsInput extends PointGround {
   readonly days: readonly string[];
   /** Valid time of the selected hour. */
   readonly selected: string | null;
+  /** Heights count from the launch. A host that sets it owns the switch; else the charts keep their own. */
+  readonly above?: boolean;
 }
 
 interface PointChartsActions {
@@ -36,6 +38,8 @@ interface PointChartsActions {
   step(delta: -1 | 1): void;
   openDay(dateKey: string): void;
   showDays(): void;
+  /** The scale was tapped. */
+  onAbove?(above: boolean): void;
 }
 
 interface PointCharts {
@@ -101,6 +105,7 @@ export function createPointCharts(
     openDay: (day: number) => { if (view) actions.openDay(view.dateKey(day)); },
     showDays: actions.showDays,
     moved: redraw,
+    above: actions.onAbove,
   };
   const loadRelief = () => {
     if (relief || !input?.launch || !input.groundAlong || performance.now() - reliefAskedAt < RELIEF_RETRY_MS) return;
@@ -113,7 +118,11 @@ export function createPointCharts(
   };
 
   return {
-    update(next) { input = next; renew(); },
+    update(next) {
+      input = next;
+      if (next.above !== undefined) cursor.above = next.above;
+      renew();
+    },
     windgram(w, h) {
       sizes.windgram = [w, h];
       windgram ??= mountChart('windgram', hosts.windgram, () => hosts.windgram.inert ? null : hosts.status, cursor, chartActions);

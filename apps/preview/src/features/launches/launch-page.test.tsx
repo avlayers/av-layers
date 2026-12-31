@@ -347,6 +347,24 @@ describe('LaunchPage build expiry', () => {
     expect(mocks.seriesLoad).toHaveBeenCalledOnce();
   });
 
+  it('shares one height switch with the charts', async () => {
+    mocks.latest.mockResolvedValueOnce(makeBuild(run00, BASE_TIME_MS + 60_000));
+    mountPage({ route: makeRoute({ reference: 'msl' }) });
+    await flushEffects(8);
+    const [agl, msl] = host.querySelectorAll<HTMLButtonElement>('[aria-label="Altitude reference"] button');
+    const above = () => (mocks.deckRefresh.mock.lastCall?.[1] ?? mocks.deckMount.mock.lastCall![3]).above;
+    expect(above()).toBe(false);
+    agl!.click();
+    await flushEffects();
+    expect(above()).toBe(true);
+    // A tap on the chart's scale sets the page's switch.
+    mocks.deckMount.mock.lastCall![3].onAboveChange(false);
+    await flushEffects();
+    expect(msl!.getAttribute('aria-pressed')).toBe('true');
+    expect(above()).toBe(false);
+    expect(new URL(win.location.href).searchParams.get('ref')).toBe('msl');
+  });
+
   it('shares the active catalog with comparison across cancellation and resume', async () => {
     const first = deferred<{ model: string; available: boolean }[]>();
     const models = [{ model: 'gfs', available: true }];
