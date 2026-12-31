@@ -523,6 +523,22 @@ it('rejects hazard-data-missing 3★ peaks and excludes post-sunset night hours 
   expect(strongestHourClimb(rows, '2026-12-01T16:00:00Z')).toBeNull();
 });
 
+it('reads only the selected hour outside daylight when asked for it alone (#2092)', async () => {
+  const frames = hourly('2026-12-01T13:00:00Z', 4);
+  const gfs = build('gfs', all, frames), client = api({ builds: { gfs, 'icon-eu': build('icon-eu', all, frames) } });
+  const read = (selectedMs: number) => compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, selectedMs, selectedOnly: true, builds: [gfs], signal: new AbortController().signal });
+  // 16:00Z is after sunset in Zurich: one frame of one sample, and no day peak.
+  const [row] = (await read(Date.parse('2026-12-01T16:00:00Z'))).filter(r => r.model === 'gfs');
+  expect(client.sample.mock.calls.map(call => call[1].frames)).toEqual([[frames[3]!.id]]);
+  expect(row!.state === 'ready' && row!.days['2026-12-01']).toBeNull();
+  expect(hourSampleAt(row!, '2026-12-01T16:00:00Z')).not.toBeNull();
+  // Only runs already loaded are read.
+  expect(client.latest).not.toHaveBeenCalled();
+  // A daylight hour is in the full read already: nothing to sample.
+  await read(Date.parse('2026-12-01T13:00:00Z'));
+  expect(client.sample).toHaveBeenCalledOnce();
+});
+
 it('samples a selected polar night hour once without inventing a daylight peak', async () => {
   const client = api({
     catalog: [{ model: 'gfs', available: true, bounds: [-180, -90, 180, 90] }],

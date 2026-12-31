@@ -391,6 +391,24 @@ describe('LaunchPage build expiry', () => {
     expect(charts.querySelectorAll('.launch-wg-panel, .launch-mg-panel, .launch-snd-panel, .launch-models-panel')).toHaveLength(4);
   });
 
+  it('compares the models once their panel nears the screen (#2092)', async () => {
+    const seen: IntersectionObserverCallback[] = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: IntersectionObserverCallback) { seen.push(callback); }
+      observe() {}
+      disconnect() {}
+    });
+    mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000));
+    mountPage({ now: () => BASE_TIME_MS });
+    await flushEffects();
+    mocks.deckMount.mock.calls[0]![3].onVisibleDaysChange(['2026-10-30']);
+    await flushEffects();
+    expect(mocks.compareShow).not.toHaveBeenCalled();
+    seen.at(-1)!([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
+    await flushEffects();
+    expect(mocks.compareShow).toHaveBeenCalledOnce();
+  });
+
   it('saves a scroll before navigation, even without scrollend', async () => {
     mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000));
     const onNavigate = vi.fn(() => window.history.state?.launchScroll);
