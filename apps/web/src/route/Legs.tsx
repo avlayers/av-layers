@@ -5,7 +5,7 @@ import { Icon, Mark } from '@av/ui';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { Climb, Push } from './cells.tsx';
-import { climbOn, metresNow, reasonAt } from './flight.ts';
+import { climbOn, metresNow, reasonAt, turnTime } from './flight.ts';
 
 const windText = (push: number | null, wind: (speed: number) => string): string => {
   if (push === null) return 'no wind data';
@@ -23,10 +23,11 @@ function Leg({ i, flown, isOpen }: { readonly i: number; readonly flown: Flight;
   const warning = isWarning(verdict) && own.find(one => one.verdict === verdict && one.reason === reason);
   const end = lengthOf(points.slice(0, i + 1));
   const metres = far(distance(points[i - 1]!, points[i]!));
-  const arrive = clock(flown.times[i]!);
+  const arrive = turnTime(flown, i);
+  const time = arrive === null ? '–' : clock(arrive);
   const words = [
     `Leg ${i}: ${metres}`,
-    `arrive ${arrive}`,
+    ...(arrive === null ? [] : [`arrive ${time}`]),
     windText(push, wind),
     climb === null ? 'no lift data' : `climbs ${rate(climb)}`,
     ...(reason ? [REASONS[reason].name] : [])
@@ -50,7 +51,7 @@ function Leg({ i, flown, isOpen }: { readonly i: number; readonly flown: Flight;
       </b>
       <Push of={push} />
       <Climb rate={climb} />
-      <time>{arrive}</time>
+      <time>{time}</time>
     </button>
   );
 }

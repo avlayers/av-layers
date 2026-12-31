@@ -40,9 +40,27 @@ describe('flight time of a route', () => {
         const trip = flyRoute(points, 13, { ...options, wing, speed: kmh(speed), overGround }, air);
         expect(inWords(trip)).toBe('no slow-ground');
         expect(trip.times.every(Number.isFinite)).toBe(true);
+        expect(trip.stalledAt).toBe(!overGround && speed === 20 ? 0 : null);
       }
     }
     expect(inWords(flyRoute(points, 13, { ...options, overGround: true }, air))).toBe('ok');
+  });
+  it('records stalledAt on the first stretch where set air speed makes no progress', () => {
+    const [x, y] = KREUZJOCH;
+    /* Leg 1 south (tailwind), Leg 2 north (headwind), Leg 3 east */
+    const points: readonly Pos[] = [KREUZJOCH, [x, y + 40], KREUZJOCH, [x + 40, y]];
+    const atWind = (speed: number, change: Partial<RouteOptions> = {}) =>
+      flyRoute(points, 13, { ...options, speed: kmh(20), ...change }, country(over(noon({ from: 0, speed }))));
+    const stalled = atWind(25);
+    const leg2Start = stalled.stretches.find(({ leg }) => leg === 2)!.metres;
+    expect([inWords(stalled), stalled.stalledAt, stalled.times.every(Number.isFinite)]).toEqual([
+      'no slow-ground',
+      leg2Start,
+      true
+    ]);
+    expect(atWind(12).stalledAt).toBeNull();
+    expect(atWind(25, { overGround: true }).stalledAt).toBeNull();
+    expect(atWind(25, { overGround: true, legSpeeds: [kmh(25), kmh(15), kmh(25)] }).stalledAt).toBeNull();
   });
 });
 

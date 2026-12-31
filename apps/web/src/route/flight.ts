@@ -8,6 +8,7 @@ import {
   lengthOf,
   NO_CALL,
   passingAt,
+  SAME,
   settle,
   openCall,
   WAITING,
@@ -187,20 +188,25 @@ export function wingNow() {
   const flown = along === null ? null : routeNow();
   return flown && passingAt(flown, along!);
 }
-/** A selected place: the time there, h, and the height of the wing, m above the sea; null without a forecast. */
+/** A selected place: the time there, h (null past a headwind stall), and the height of the wing, m above the sea. */
 interface RoutePlace {
   readonly at: Pos;
-  readonly t: number;
+  readonly t: number | null;
   readonly z: number | null;
 }
 /** The selected turnpoint, or the place that the wing was moved to. */
 export function selectedPlace(): RoutePlace | null {
   const { points, selected } = S.route;
-  if (selected === null) return wingNow();
-  const at = points[selected];
   const flown = routeNow();
+  const metres = metresNow();
+  if (selected === null) {
+    const wing = wingNow();
+    return wing && { at: wing.at, z: wing.z, t: timeAt(flown!, metres!) };
+  }
+  const at = points[selected];
   if (!at) return null;
-  return { t: startNow(), z: null, ...(flown && passingAt(flown, metresNow()!)), at };
+  const passed = flown && passingAt(flown, metres!);
+  return { at, z: passed?.z ?? null, t: flown ? timeAt(flown, metres!) : startNow() };
 }
 /** Distance of the middle of a part from the start, m. */
 export const middleOf = ({ metres, length }: Pick<RoutePart, 'metres' | 'length'>): number => metres + length / 2;
@@ -218,7 +224,19 @@ export function warningsOn({ worst, stretches }: Flight): readonly RoutePart[] {
   const all = parts.filter(({ reason }) => reason !== null);
   return all.filter((part, i) => all.findIndex(one => wayReason(one) === wayReason(part)) === i);
 }
+/** Time at a distance from the start, h; null past a headwind stall. */
+export function timeAt(flown: Flight, metres: number): number | null {
+  if (flown.stalledAt !== null && metres > flown.stalledAt + SAME) return null;
+  return passingAt(flown, metres).t;
+}
+/** Time at turnpoint `i`, h; null past a headwind stall. */
+export function turnTime(flown: Flight, i: number): number | null {
+  if (!i) return flown.times[0]!;
+  const end = flown.stretches.findLast(({ leg }) => leg === i);
+  if (flown.stalledAt !== null && end && end.metres + end.length > flown.stalledAt + SAME) return null;
+  return flown.times[i] ?? null;
+}
 /** The name of the speed that is set. */
 export const speedName = (): string => (routeSpeedNow().overGround ? 'Average ground speed' : 'Average speed');
-/** Time of the landing. */
-export const landsAt = ({ times }: Flight): number => times.at(-1)!;
+/** Time of the landing; null if wind stops the wing on the way. */
+export const landsAt = ({ times, stalledAt }: Flight): number | null => (stalledAt === null ? times.at(-1)! : null);

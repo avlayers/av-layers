@@ -145,7 +145,7 @@ describe('the wing', () => {
     expect([S.play, S.route.along > metres / 2, S.t]).toEqual([true, true, NOON]);
     await pass(14_000, 200);
     expect([S.play, S.route.along, S.t]).toEqual([false, metres, NOON]);
-    expect(textOf('[data-id=wing] span')).toBe(format().clock(hourOf(landsAt(routeNow()!))));
+    expect(textOf('[data-id=wing] span')).toBe(format().clock(hourOf(landsAt(routeNow()!)!)));
     await go('play');
     expect([S.play, S.route.along < metres / 10]).toEqual([true, true]);
     finger(profile()).down(100, 560).to(140, 562).to(middle, 562).up();
@@ -169,7 +169,9 @@ describe('the wing', () => {
     const windAt = (t: number): number => (t % 24) * 10;
     const turning = eachHour((hour, t) => calm(hour, { from: windAt(t), speed: 40 }));
     use(changed({ cut: (...how) => fullFeed.cut(...how) }, turning));
-    await open('route', 'route-load:stubai', 'route-at:20000');
+    await open('route', 'route-load:stubai');
+    S.route.overGround = true;
+    await go('route-at:20000');
     expect(mapHour()).toBeGreaterThan(NOON);
     expect(valueOf(waveThrough(line()[0]!))!.from).toBeCloseTo(windAt(mapHour()), 0);
   });

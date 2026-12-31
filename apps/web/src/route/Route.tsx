@@ -139,9 +139,10 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
   const rawM = flown?.metres ?? lengthOf(points);
   const length = distance(rawM);
   const warning = S.route.controlled && CLEARANCE;
+  const end = flown ? landsAt(flown) : null;
   const details = [
     kept && length,
-    ...(flown ? [`${clock(S.t)}–${clock(landsAt(flown))}`, faiScore(faiOverlay(points), rawM, distance)] : []),
+    ...(flown ? [`${clock(S.t)}–${end === null ? '' : clock(end)}`, faiScore(faiOverlay(points), rawM, distance)] : []),
     !kept && nameOfTurn(stableOrigin(points)!)
   ]
     .filter(Boolean)
