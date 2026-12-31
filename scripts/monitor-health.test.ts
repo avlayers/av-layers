@@ -115,6 +115,15 @@ it('fails an expired Virginia publication inside its monitoring age', async () =
   expect(result.findings.some(finding => finding.startsWith('upstream-lag'))).toBe(false);
 });
 
+it('fails health on a layer that has no data, naming the layer and its frame count', async () => {
+  const manifest = fixture();
+  manifest.metrics = { emptyLayers: { 'precip-rate': { empty: 72, frames: 72 }, 'visibility': { empty: 1, frames: 72 } } };
+  const result = await observe(manifest, Date.parse(manifest.cycle));
+  expect(result.healthy).toBe(false);
+  expect(result.findings).toEqual(['empty-layer: precip-rate has no data in 72 of 72 frames', 'empty-layer: visibility has no data in 1 of 72 frames']);
+  expect(summarizeHealth([result])).toEqual({ servingFailed: true, staleModels: [] });
+});
+
 it('reports an unknown model before probing', async () => {
   const probe = vi.spyOn(serving, 'probeApi');
   expect(text(await monitor('https://api.example', 'unknown'))).toContain('Unknown forecast model');

@@ -69,3 +69,23 @@ export function liftLayersWithoutData(frames: readonly FrameSummaries[]): LayerI
     return summaries.every(summary => summary.valid === 0) && summaries.some(summary => summary.unavailable > 0);
   });
 }
+
+/** Frames of a layer that hold no valid cell and an unavailable one, out of the frames that carry the layer. */
+export const emptyLayersSchema = z.record(z.string(), z.strictObject({ empty: cellCount, frames: cellCount }));
+export type EmptyLayers = z.infer<typeof emptyLayersSchema>;
+
+/**
+ * Layers with frames that hold no valid cell and an unavailable one: an input the layer reads was missing in that hour.
+ * `liftLayersWithoutData` owns the lift layers, whose dark cells are no-lift.
+ */
+export function emptyLayerFrames(frames: readonly FrameSummaries[]): EmptyLayers {
+  const counts: EmptyLayers = {};
+  for (const frame of frames) for (const layer of LAYER_IDS) {
+    const summary = frame[layer];
+    if (!summary || (LIFT_LAYERS as readonly LayerId[]).includes(layer)) continue;
+    const count = counts[layer] ??= { empty: 0, frames: 0 };
+    count.frames++;
+    if (summary.valid === 0 && summary.unavailable > 0) count.empty++;
+  }
+  return Object.fromEntries(Object.entries(counts).filter(([, count]) => count.empty > 0));
+}

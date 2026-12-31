@@ -327,9 +327,15 @@ describe('runs with empty layers', () => {
   }
   const live = async () => (await readPointer(store, 'gfs')).pointer?.latestBuildId;
 
+  it('publishes a run without rain and counts its empty frames', async () => {
+    const rain = await publishRun(-3, frame => frame.missing.precipitation!.fill(1));
+    expect((await readManifest(await rain.finalized)).metrics.emptyLayers).toEqual({ 'precip-rate': { empty: 2, frames: 2 } });
+    expect(await live()).toBe(rain.buildId);
+  }, 120_000);
+
   it('keeps the live build when heat flux is missing in every hour, and publishes a run with one blank hour', async () => {
     const healthy = await publishRun(-2);
-    await healthy.finalized;
+    expect((await readManifest(await healthy.finalized)).metrics.emptyLayers).toBeUndefined();
     expect(healthy.lift.every(summary => summary.valid > 0 && summary.noLift > 0)).toBe(true);
     expect(await live()).toBe(healthy.buildId);
 

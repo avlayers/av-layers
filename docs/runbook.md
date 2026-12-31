@@ -52,6 +52,14 @@ service worker that reads it **deletes its offline packs**, clears its caches an
 A device that is offline keeps its packs until it reaches the switch. Deploy `{"off": false}`
 once the fault is fixed.
 
+## A layer is empty
+
+`health.yml` reports `empty-layer: precip-rate has no data in 72 of 72 frames` when hours of
+the live build hold no valid cell of that layer and some unavailable ones. A weather service has
+usually sent the field with every value missing. The build stays live, and the next good run
+clears the finding. A run with an empty lift map
+[fails before publication](operations.md#publish-a-forecast).
+
 ## A model is stale or missing
 
 In production, `health.yml` tracks stale enrolled models in `fix(api-ops): forecast model stale`
