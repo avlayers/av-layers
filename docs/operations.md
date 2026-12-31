@@ -263,7 +263,7 @@ release it shows: v1 in `RIDGE_BUILD` and `RIDGE_DETAIL_BUILD`, v2 in `RELEASE` 
 ## Airspace data
 
 `airspace.yml` rebuilds the [tiles](../apps/preview/src/features/airspace/README.md) every
-Monday into a draft release. From 2027-01-13 it publishes them itself. If it stops because
+Monday into a draft release. From 2027-01-04 it publishes them itself. If it stops because
 airspace shrank, review the loss, then run it with `-f accept-shrink=true`.
 
 Publishing a release starts a deploy. A deploy serves the newest release that passes its

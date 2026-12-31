@@ -19,7 +19,7 @@ on:
 permissions: {}
 env:
   # From this date the refresh publishes its release itself; before it, a person publishes each draft.
-  AUTO_PUBLISH_FROM: '2027-01-13'
+  AUTO_PUBLISH_FROM: '2027-01-04'
 jobs:
   refresh:
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'

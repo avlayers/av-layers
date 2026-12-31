@@ -147,8 +147,13 @@ describe('declarative workflows', () => {
     for (const spec of specs) expect(spec).toMatch(/^[\w.-]+==[\w.]+$/);
   });
 
-  it('emits airspace release manifests and verifies their digests in deploy', () => {
-    const airspace = steps(record(workflow('airspace.yml').jobs).refresh);
+  it('emits airspace release manifests, verifies their digests in deploy, and keeps shrink acceptance manual', () => {
+    const airspaceFile = workflow('airspace.yml');
+    const autoPublishFrom = String(record(airspaceFile.env).AUTO_PUBLISH_FROM);
+    expect(autoPublishFrom).toBe('2027-01-04');
+    expect(readFileSync(new URL('../docs/operations.md', import.meta.url), 'utf8')).toContain(`From ${autoPublishFrom} it publishes them itself.`);
+    expect(record(record(record(airspaceFile.on).workflow_dispatch).inputs)['accept-shrink']).toMatchObject({ type: 'boolean', default: false });
+    const airspace = steps(record(airspaceFile.jobs).refresh);
     const releaseRun = String(airspace.find(step => step.name === 'Release')?.run);
     expect(releaseRun).toContain('node --import tsx scripts/airspace-release.ts manifest');
     expect(releaseRun).toContain('manifest-v$format.json');
