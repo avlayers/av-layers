@@ -1,10 +1,13 @@
 import { HOUR_MS } from '@av/contracts/time';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { DEFAULT_MODEL, getProduct, mapFrameCount } from '@av/contracts/models';
-import { renderedFrames, type ManifestV5 } from '@av/contracts';
+import { DEFAULT_MODEL, getProduct, mapFrameCount, type Environment } from '@av/contracts/models';
+import { DEFAULT_PROBE_TIMEOUT_MS, renderedFrames, type ManifestV5 } from '@av/contracts';
+import { LAUNCH_ZOOM } from '@av/contracts/launch-file';
+import { runRoot } from '@av/contracts/paths';
+import { XC_OVERVIEW_ZOOM } from '@av/contracts/xc-file';
 import type { ApiClientMetric } from '@av/client';
-import { mcpOrigin, probeApi, probeMcp, type ProbeReading } from './smoke-api.js';
+import { mcpOrigin, probeApi, probeMcp, readResponseBytes, type ProbeReading } from './smoke-api.js';
 import { monitoringEnvironment, selectWorkflowModels } from './workflow-models.js';
 
 function forecastFindings(manifest: ManifestV5, now: number): string[] {
@@ -29,15 +32,54 @@ function forecastWarnings(manifest: ManifestV5): string[] {
   return ['outlook-missing: the latest build publishes no frames after the map prefix'];
 }
 
+const POST_PUBLISH_GRACE_MS = 2 * HOUR_MS;
+const POST_PUBLISH_FILES = [
+  { key: 'xc-missing', label: 'XC file', path: `xc/${XC_OVERVIEW_ZOOM}/0/0`, missing: 'xc-not-ready' },
+  { key: 'launches-missing', label: 'launch file', path: `launches/${LAUNCH_ZOOM}/0/0`, missing: 'launches-not-ready' },
+  { key: 'series-missing', label: 'series copy', path: 'series', missing: 'unknown-resource' }
+] as const;
+
+/** Warnings for post-publish files still missing more than 2 h after the build was created. */
+async function postPublishWarnings(
+  baseUrl: string,
+  manifest: ManifestV5,
+  now: number,
+  options: { fetchImpl?: typeof fetch; environment?: Environment; signal?: AbortSignal }
+): Promise<string[]> {
+  if (now - Date.parse(manifest.createdAt) <= POST_PUBLISH_GRACE_MS) return [];
+  const root = runRoot(baseUrl, { manifest }), request = options.fetchImpl ?? fetch;
+  const environment = options.environment ?? 'production';
+  const repair = `gh workflow run forecast-series.yml --ref main -f environment=${environment} -f model=${manifest.model} -f build-id=${manifest.buildId}`;
+  const checked = await Promise.all(POST_PUBLISH_FILES.map(async file => {
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, AbortSignal.timeout(DEFAULT_PROBE_TIMEOUT_MS)])
+      : AbortSignal.timeout(DEFAULT_PROBE_TIMEOUT_MS);
+    try {
+      const response = await request(`${root}/${file.path}`, { cache: 'no-store', signal });
+      if (response.status !== 404) { await response.body?.cancel().catch(() => {}); return undefined; }
+      const body = await readResponseBytes(response, 16 * 1024);
+      const problem = JSON.parse(new TextDecoder().decode(body)) as { title?: unknown };
+      if (problem?.title === file.missing) return `${file.key}: ${manifest.model} build ${manifest.buildId} has no ${file.label}; run \`${repair}\``;
+    } catch { /* Optional post-publish probes warn only; serving checks own failures. */ }
+    return undefined;
+  }));
+  return checked.filter((warning): warning is string => warning !== undefined);
+}
+
 /** Check live serving integrity and configured forecast freshness. */
-export async function monitor(baseUrl: string, model = DEFAULT_MODEL, signal?: AbortSignal) {
+export async function monitor(
+  baseUrl: string,
+  model = DEFAULT_MODEL,
+  signal?: AbortSignal,
+  options?: { fetchImpl?: typeof fetch; environment?: Environment }
+) {
   const findings: string[] = [], warnings: string[] = [], checkedAt = new Date().toISOString();
   const probes: Record<string, ProbeReading> = {};
   const clientRequests: Partial<Record<ApiClientMetric['route'], { count: number; retries: number; failed: number; maxElapsedMs: number }>> = {};
-  let buildId: string | undefined, sourceRevision: string | undefined;
+  let buildId: string | undefined, sourceRevision: string | undefined, manifest: ManifestV5 | undefined;
   try {
     if (!getProduct(model)) throw new Error('Unknown forecast model');
-    await probeApi({ baseUrl, model, requireLive: false, signal,
+    manifest = await probeApi({ baseUrl, model, requireLive: false, signal, fetchImpl: options?.fetchImpl,
       observeProbe(route, reading) {
         const previous = probes[route];
         const success = (status: number) => status >= 200 && status < 300;
@@ -50,13 +92,16 @@ export async function monitor(baseUrl: string, model = DEFAULT_MODEL, signal?: A
         totals.failed += Number(outcome !== 'success');
         totals.maxElapsedMs = Math.max(totals.maxElapsedMs, Math.round(elapsedMs * 100) / 100);
       },
-      observeManifest(manifest) {
-        buildId = manifest.buildId; sourceRevision = manifest.recipe.sourceRevision;
-        findings.push(...forecastFindings(manifest, Date.now()));
-        warnings.push(...forecastWarnings(manifest));
+      observeManifest(observed) {
+        buildId = observed.buildId; sourceRevision = observed.recipe.sourceRevision;
+        findings.push(...forecastFindings(observed, Date.now()));
+        warnings.push(...forecastWarnings(observed));
       }
     });
   } catch (error) { findings.push(signal?.aborted ? `timeout: no result in ${MODEL_TIMEOUT_MS / 60_000} min` : `serving-integrity: ${String(error)}`); }
+  if (manifest && !signal?.aborted) {
+    warnings.push(...await postPublishWarnings(baseUrl, manifest, Date.now(), { ...options, signal }));
+  }
   return { version: 1, checkedAt, baseUrl, model, buildId, sourceRevision, healthy: findings.length === 0, findings, warnings, probes, clientRequests, runbook: 'docs/operations.md#check-a-failure' };
 }
 
@@ -109,7 +154,7 @@ async function main(baseUrl?: string): Promise<void> {
     const models = selectWorkflowModels({ selection, kind: 'health', environment });
     for (let index = 0; index < models.length; index += 2) await Promise.all(models.slice(index, index + 2).map(async ({ model }) => {
       // Two probes keep eight five-minute deadlines inside the job's 30-minute budget.
-      const result = await monitor(baseUrl!.replace(/\/+$/, ''), model, AbortSignal.timeout(MODEL_TIMEOUT_MS));
+      const result = await monitor(baseUrl!.replace(/\/+$/, ''), model, AbortSignal.timeout(MODEL_TIMEOUT_MS), { environment });
       results.push(result);
       await record(model, result);
     }));
