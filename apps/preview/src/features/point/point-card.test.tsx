@@ -13,7 +13,7 @@ import { createDismissStack } from '../../app/dismiss-stack';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PlaceName, PointCard, roseLabel, SaveStar, Verdict } from './point-card';
-import { AirspaceBox, assessedHourPresentation, DayStrip, gustWindowLabel, hazardCue, WindRose } from './point-widgets';
+import { AirspaceBox, assessedHourPresentation, DayStrip, gustWindowLabel, hazardCue, verdictItems, WindRose } from './point-widgets';
 import { hazardItems } from './hazard-items';
 import { windSwatch } from './tier-colours';
 
@@ -1167,4 +1167,72 @@ it('preserves the #point-summary DOM node and resets moreOpen across open/collap
   expect(host.querySelector<HTMLElement>('#point-summary')).toBe(initialSummary);
   expect(host.querySelector<HTMLElement>('#point-summary')!.style.getPropertyValue('--card-at')).toBe('translate(100px, 200px)');
   expect(host.querySelector<HTMLDetailsElement>('.point-more')!.open).toBe(false);
+});
+
+it('shows a caution Low cloud chip when lowCloud is set, alone and with low visibility, without repeating low cloud in the cue (#1940)', () => {
+  const clear: PointCardStars = { ...stars({ stars: 0, factor: 'no-thermals', text: '0★ (no thermals)' }), lowCloud: false };
+  render(<Verdict stars={clear} />, host);
+  expect(host.querySelector('.point-hazard')).toBeNull();
+  expect(hazardCue(clear, values, 'metric').details).toEqual([]);
+
+  // Low-cloud deck on a 0★ hour with no hazard: caution chip and Low cloud in the cue it opens.
+  const deck: PointCardStars = { ...clear, lowCloud: true };
+  const deckCue = hazardCue(deck, values, 'metric');
+  expect(deckCue.details).toEqual(['Low cloud']);
+  expect(deckCue.text).toBe('0★ (no thermals) · Low cloud');
+  render(<Verdict stars={deck} cue={deckCue.text} />, host);
+  const badge = host.querySelector('.point-hazard')!;
+  expect(badge).toBeTruthy();
+  expect(badge.hasAttribute('data-caution')).toBe(true);
+  expect(badge.hasAttribute('data-hazard')).toBe(false);
+  expect(badge.getAttribute('aria-label')).toBe('Caution: Low cloud');
+  expect(host.querySelector('.point-cue')?.getAttribute('aria-label')).toBe('Caution');
+  expect(host.querySelector('.point-cue')?.textContent).toBe('0★ (no thermals) · Low cloud');
+
+  // Rated hour with low-cloud deck: plain "Low cloud" label with caution tone.
+  const ratedDeck: PointCardStars = { ...stars({ stars: 2, factor: 'climb', text: '2★ (limited by climb)' }), lowCloud: true };
+  render(<Verdict stars={ratedDeck} cue={hazardCue(ratedDeck, values, 'metric').text} />, host);
+  expect(host.querySelector('.point-hazard')?.hasAttribute('data-caution')).toBe(true);
+  expect(host.querySelector('.point-hazard')?.getAttribute('aria-label')).toBe('Low cloud');
+  expect(host.querySelector('.point-cue')?.textContent).toBe('2★ (limited by climb) · Low cloud');
+
+  // Low cloud paired with low visibility keeps caution tone (never turns red).
+  render(<Verdict stars={deck} visibility="Visibility 2 km" cue={`${deckCue.text} · Visibility 2 km`} />, host);
+  const deckVis = host.querySelector('.point-hazard')!;
+  expect(deckVis.hasAttribute('data-caution')).toBe(true);
+  expect(deckVis.hasAttribute('data-hazard')).toBe(false);
+  expect(deckVis.getAttribute('aria-label')).toBe('Caution: Low cloud · Visibility 2 km');
+
+  // Do not repeat "Low cloud" in hazardCue when stars.text already says "low cloud".
+  const capped: PointCardStars = { ...stars({ stars: 1, factor: 'low-cloud', text: '1★ (low cloud)' }), lowCloud: true };
+  expect(hazardCue(capped, values, 'metric').details).toEqual([]);
+  expect(hazardCue(capped, values, 'metric').text).toBe('1★ (low cloud)');
+
+  // With a real hazard present, lowCloud does not downgrade hazard styling to caution.
+  const deckHazard: PointCardStars = { ...deck, hazards: [{ id: 'storm-ring' }] };
+  render(<Verdict stars={deckHazard} cue={hazardCue(deckHazard, values, 'metric').text} />, host);
+  expect(host.querySelector('.point-hazard')?.hasAttribute('data-caution')).toBe(false);
+  expect(host.querySelector('.point-hazard')?.getAttribute('aria-label')).toBe('Storm nearby · Low cloud');
+});
+
+it('keeps every glyph emitted by verdictItems available in the standalone /launches bundle (#1940)', async () => {
+  const cases: PointCardStars[] = [
+    { ...stars({ stars: 0, factor: 'no-thermals', text: '0★ (no thermals)' }), lowCloud: true },
+    { ...stars({ status: 'hazard', stars: null, factor: 'storm', text: 'Hazard: storm' }), hazards: [{ id: 'storm', level: 2 }], lowCloud: true },
+    { ...stars({ stars: 2, factor: 'climb', flags: STAR_FLAG_WET, text: '2★ (limited by climb) · precip' }), cautions: ['gusts', 'wind-low', 'wind-aloft'], advisories: ['wet', 'storm-risk'], missing: ['storm'], lowCloud: true }
+  ];
+  const glyphs = [...new Set(cases.flatMap(hour => verdictItems(hour).map(item => item.glyph)))];
+  expect(glyphs).toContain('clouds');
+
+  vi.resetModules();
+  vi.stubEnv('LAUNCHES', 'true');
+  try {
+    const { glyphHtml } = await import('../../ui/glyphs');
+    for (const id of glyphs) {
+      expect(glyphHtml(id)).toContain('<svg ');
+    }
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  }
 });

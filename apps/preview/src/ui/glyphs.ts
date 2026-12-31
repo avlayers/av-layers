@@ -82,7 +82,6 @@ const MAP_GLYPHS = import.meta.env.LAUNCHES ? null : ({
   ascent: row(path('M12 20V4M5 11l7-7 7 7')),
   // A parcel rising from the ground between cloud flanks: CAPE.
   parcel: row(circle('12', '19', '1.9'), path('M12 16.5V4.5M8.6 7.9 12 4.5l3.4 3.4'), path('M5.5 20.5c1.6-1.4 2.4-3.4 2.4-6.2M18.5 20.5c-1.6-1.4-2.4-3.4-2.4-6.2')),
-  clouds: row(path('M6.4 17.8h11.1a3.8 3.8 0 0 0 .5-7.56A5.3 5.3 0 0 0 7.5 8.9a3.6 3.6 0 0 0-1.1 8.9Z')),
   // A volume of airspace: a cylinder, as a CTR is drawn.
   airspace: row(path('M4 7.5c0-1.9 3.6-3.4 8-3.4s8 1.5 8 3.4-3.6 3.4-8 3.4-8-1.5-8-3.4Z'), path('M4 7.5v9c0 1.9 3.6 3.4 8 3.4s8-1.5 8-3.4v-9')),
   windgram: glyph('0 0 24 24', stroke('2.2', false), path('M4 20V4M4 20h16M8 16l3-5 3 3 5-8')),
@@ -142,6 +141,7 @@ const GLYPHS = {
   wind: row(path('M3 7.2h12.2a2.4 2.4 0 1 0-2.1-3.5M3 12h15.2a2.4 2.4 0 1 1-2.1 3.5M3 16.8h8.8')),
   // A cloud over a dashed base line: Cloud base.
   'cloud-base': row(path('M7.2 14h9.6a3.2 3.2 0 0 0 .4-6.37A4.5 4.5 0 0 0 8.1 6.5a3 3 0 0 0-.9 7.5Z'), path('M3 19.5h3.2M10.4 19.5h3.2M17.8 19.5h3.2')),
+  clouds: row(path('M6.4 17.8h11.1a3.8 3.8 0 0 0 .5-7.56A5.3 5.3 0 0 0 7.5 8.9a3.6 3.6 0 0 0-1.1 8.9Z')),
   rain: row(path('M6.4 13h10.9a3.3 3.3 0 0 0 .4-6.56A4.6 4.6 0 0 0 8.2 5.2 3.2 3.2 0 0 0 6.4 13Z'), path('m8.6 15.8-1.5 3.9M12.6 15.8l-1.5 3.9M16.6 15.8l-1.5 3.9')),
   // Star rating hazards, one each so a storm and wind aloft read apart at a glance (`features/point/point-card.tsx`).
   storm: row(path('M6.4 13h10.9a3.3 3.3 0 0 0 .4-6.56A4.6 4.6 0 0 0 8.2 5.2 3.2 3.2 0 0 0 6.4 13Z'), path('M13.2 13 10.4 17.4h3.4l-2.6 4.2')),
