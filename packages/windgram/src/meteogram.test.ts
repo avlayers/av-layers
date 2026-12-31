@@ -435,13 +435,14 @@ describe('Meteogram', () => {
     expect(steps.size).toBe(1);
   });
 
-  it('draws no low cloud the profile has no layer for (it would have no height), and keeps cloud inside its panel', () => {
-    // With no profile there is no layer to carry the model's 90% low cover, so it adds no shape (the high streak stays).
-    const flat = forecast(() => ({ cloudCoverTotalPercent: 90, cloudCoverLowPercent: 90, cloudCoverHighPercent: 40 }));
+  it('draws no cloud the profile gives no height for, and keeps cloud inside its panel', () => {
+    // With no profile there is no layer to carry the model's 90% low cover, nor a height for its high band: neither is drawn.
+    const flat = withTops(forecast(() => ({ cloudCoverTotalPercent: 90, cloudCoverLowPercent: 90, cloudCoverHighPercent: 40 })), GFS_TOPS);
     const bare = svg(draw({ ...flat, hours: flat.hours.map(h => ({ ...h, levels: [] })) }));
     expect([...bare.querySelectorAll('.wg-mg-cloud')].filter(e => !e.classList.contains('is-cirrus'))).toHaveLength(0);
-    expect(bare.querySelector('.wg-mg-cloud.is-cirrus')).not.toBeNull();
-    const drawn = svg(draw(forecast(() => ({ cloudCoverTotalPercent: 90, cloudCoverLowPercent: 90, cloudCoverHighPercent: 40 }))));
+    expect(bare.querySelector('.wg-mg-cloud.is-cirrus')).toBeNull();
+    // With one, the high band shades from its own base, inside the panel.
+    const drawn = svg(draw(flat));
     const high = [...drawn.querySelectorAll('.wg-mg-cloud.is-cirrus')].map(e => (box(e).y0 + box(e).y1) / 2);
     expect(high.length).toBeGreaterThanOrEqual(20);
     const clip = drawn.querySelector('[id="t-mg-cloud-clip"] rect')!;

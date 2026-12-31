@@ -121,6 +121,12 @@ function heightAtPressureM(levels: PublishedForecastHour['levels'], hPa: number)
   return below.z + (above.z - below.z) * Math.log(below.p / hPa) / Math.log(below.p / above.p);
 }
 
+/** Base of the model's own high-cloud band (its middle band's pressure top), m MSL; null where the model has no bands. */
+export function highCloudBaseM(hour: PublishedForecastHour): number | null {
+  const tops = hour.cloudBandTops, scale = tops?.ofSurface ? hour.surfacePressureHpa : 1;
+  return tops?.midTop && scale ? heightAtPressureM(hour.levels, tops.midTop * scale) : null;
+}
+
 interface MoistInterval {
   baseM: number;
   topM: number;
