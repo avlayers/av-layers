@@ -24,7 +24,7 @@ import {
   xcSpot
 } from './commands.ts';
 import { isSurfaceDark } from '../paint/look.ts';
-import { selectedPlace, reasonAt, roughClock, roughWords, routeNow, timeAt, turnTime, wingNow } from './flight.ts';
+import { selectedPlace, reasonAt, roughText, routeNow, timeAt, turnTime, wingNow } from './flight.ts';
 import { ride } from './wing.ts';
 
 /** Distance on the screen, px. */
@@ -222,13 +222,13 @@ tool('route', {
             const time = flown ? turnTime(flown, i) : null;
             const rough = time !== null && flown!.rough[i]!;
             const clockTime = time === null ? '' : clock(time);
-            const t = roughClock(clockTime, rough);
+            const t = roughText(clockTime, rough);
             const isLast = i === last;
             return {
               ...base,
               ...(isLast ? { art: iconSvg('flag', 'xs') } : { text: String(i) }),
               ...(t && (!wing || pixels(wing.at, at) > AT_WING) && (isLast || S.map.k > TIMES_FROM) && { label: t }),
-              name: `Turnpoint ${i}${clockTime ? `, ${roughWords(clockTime, rough)}` : ''}`
+              name: `Turnpoint ${i}${clockTime ? `, ${roughText(clockTime, rough, true)}` : ''}`
             };
           });
     const mids = points.slice(1).flatMap((to, i) =>
@@ -268,7 +268,12 @@ tool('route', {
     const wRough = wt !== null && isRoughAt(flown!, S.route.along!);
     const wClock = wt === null ? '–' : clock(wt);
     const wMark = wing
-      ? [wingMark({ at: wing.at, label: roughClock(wClock, wRough), act: 'route-pick:' }, roughWords(wClock, wRough))]
+      ? [
+          wingMark(
+            { at: wing.at, label: roughText(wClock, wRough), act: 'route-pick:' },
+            roughText(wClock, wRough, true)
+          )
+        ]
       : [];
     return [...turns, ...mids, ...bad, ...wMark];
   }

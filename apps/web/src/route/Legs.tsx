@@ -4,7 +4,7 @@ import { mean } from '@av/air/math';
 import { format, S } from '@av/state';
 import { Icon, Mark } from '@av/ui';
 import { Climb, Push } from './cells.tsx';
-import { climbOn, metresNow, reasonAt, roughClock, roughWords, turnTime } from './flight.ts';
+import { climbOn, metresNow, reasonAt, roughText, turnTime } from './flight.ts';
 
 const windText = (push: number | null, wind: (speed: number) => string): string => {
   if (push === null) return 'no wind data';
@@ -25,10 +25,10 @@ function Leg({ i, flown, isOpen }: { readonly i: number; readonly flown: Flight;
   const arrive = turnTime(flown, i);
   const rough = arrive !== null && flown.rough[i]!;
   const clockTime = arrive === null ? '–' : clock(arrive);
-  const time = roughClock(clockTime, rough);
+  const time = roughText(clockTime, rough);
   const words = [
     `Leg ${i}: ${metres}`,
-    ...(arrive === null ? [] : [`arrive ${roughWords(clockTime, rough)}`]),
+    ...(arrive === null ? [] : [`arrive ${roughText(clockTime, rough, true)}`]),
     windText(push, wind),
     climb === null ? 'no lift data' : `climbs ${rate(climb)}`,
     ...(reason ? [REASONS[reason].name] : [])

@@ -4,7 +4,7 @@ import { distance, lengthOf, type Pos } from '@av/pilot';
 import { act, beforeDraw, define, missedMoment, openPage, pickupPlan, S, timeText } from '@av/state';
 import { glideNow } from '../glide/model.ts';
 import { nameOfTurn } from '../map/near.ts';
-import { landsAt, roughClock, routeNow, routeSpeedNow } from '../route/flight.ts';
+import { landsAt, roughText, routeNow, routeSpeedNow } from '../route/flight.ts';
 import { linkTo, sendLink } from './send.ts';
 
 export interface Arrival {
@@ -79,7 +79,7 @@ define({
     if (!end || end.t === null) return;
     return sendLink(
       linkTo({ toDriver: true }),
-      async () => `Pickup at ${nameOfTurn(end.at)}, ${roughClock(timeText(inTens(end.t)), !!end.rough)}`
+      async () => `Pickup at ${nameOfTurn(end.at)}, ${roughText(timeText(inTens(end.t)), !!end.rough)}`
     );
   }
 });

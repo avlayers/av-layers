@@ -5,7 +5,7 @@ import { drawing } from '@av/sky/svg';
 import { CLEARANCE, format, keptRoute, runAt, S, timeText } from '@av/state';
 import { miniLine } from '../../map/mini.ts';
 import { nameOfLine } from '../../map/near.ts';
-import { landsAt, reliefOf, roughClock, routeNow, speedName, speedNow, zonesOf } from '../../route/flight.ts';
+import { landsAt, reliefOf, roughText, routeNow, speedName, speedNow, zonesOf } from '../../route/flight.ts';
 import { routeProfile } from '../../route/profile.ts';
 import { limitsText } from '../limits.ts';
 import { shot, SHOT_W, type Shot } from './card.ts';
@@ -20,7 +20,7 @@ export function routeShot(): Shot | null {
   if (!flown || !relief) return null;
   const { distance, clock, wind, units } = format();
   const end = landsAt(flown);
-  const arrival = end === null ? '' : `–${roughClock(clock(end), flown.rough.at(-1)!)}`;
+  const arrival = end === null ? '' : `–${roughText(clock(end), flown.rough.at(-1)!)}`;
   return shot({
     call: flown,
     why: flown.worst ? wayReason(flown.worst) : '',

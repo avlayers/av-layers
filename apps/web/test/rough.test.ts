@@ -4,6 +4,7 @@ import { ready } from '@av/feed';
 import { distance, step, type Pos } from '@av/pilot';
 import { render, S } from '@av/state';
 import { noon } from '../../../packages/pilot/test/noon.ts';
+import { routeNow } from '../src/route/flight.ts';
 import { routeShot } from '../src/share/shot/route.ts';
 import { changed, go, nameOf, open, setLine, settle, textOf, textsOf, use } from './app.ts';
 import { calm, calmWeek } from './weather.ts';
@@ -39,6 +40,10 @@ it('marks rough arrivals on missing wind across legs, map labels, route head, pi
     const legNames = [...document.querySelectorAll('.leg')].map(el => el.getAttribute('aria-label')!);
     const headHidden = [...document.querySelectorAll('.head small [aria-hidden="true"]')].map(el => el.textContent);
     const headSr = [...document.querySelectorAll('.head small .sr-only')].map(el => el.textContent);
+    await go(`route-at:${Math.round(routeNow()!.metres)}`);
+    const valuesHidden = [...document.querySelectorAll('.values b [aria-hidden="true"]')].map(el => el.textContent);
+    const valuesSr = [...document.querySelectorAll('.values b .sr-only')].map(el => el.textContent);
+    S.route.along = null;
     await go('route-page:');
     S.extent = null;
     [S.map.x, S.map.y, S.map.k] = [mid[0], mid[1], 1];
@@ -65,6 +70,8 @@ it('marks rough arrivals on missing wind across legs, map labels, route head, pi
       legNames,
       headHidden,
       headSr,
+      valuesHidden,
+      valuesSr,
       tp1Label,
       tp2Label,
       tp1Name,
@@ -79,7 +86,14 @@ it('marks rough arrivals on missing wind across legs, map labels, route head, pi
   const plain = await inspect(2900);
   expect(plain.legTimes.every(t => !t.startsWith('≈'))).toBe(true);
   expect(plain.legNames.every(n => !n.includes('about'))).toBe(true);
-  expect([plain.headHidden, plain.headSr, plain.pickupHidden, plain.pickupSr]).toEqual([[], [], [], []]);
+  expect([
+    plain.headHidden,
+    plain.headSr,
+    plain.valuesHidden,
+    plain.valuesSr,
+    plain.pickupHidden,
+    plain.pickupSr
+  ]).toEqual([[], [], [], [], [], []]);
   expect([plain.tp1Label, plain.tp2Label, plain.tp1Name, plain.tp2Name]).toEqual([
     expect.stringMatching(/^\d\d:\d\d$/),
     expect.stringMatching(/^\d\d:\d\d$/),
@@ -91,7 +105,12 @@ it('marks rough arrivals on missing wind across legs, map labels, route head, pi
   const rough = await inspect(3100);
   expect([rough.legTimes[0]!.startsWith('≈'), rough.legTimes[1]!.startsWith('≈')]).toEqual([false, true]);
   expect([rough.legNames[0]!.includes('about'), rough.legNames[1]!.includes('arrive about ')]).toEqual([false, true]);
-  expect([rough.headHidden, rough.headSr]).toEqual([['≈'], ['about ']]);
+  expect([rough.headHidden, rough.headSr, rough.valuesHidden, rough.valuesSr]).toEqual([
+    ['≈'],
+    ['about '],
+    ['≈'],
+    ['about ']
+  ]);
   expect([rough.tp1Label, rough.tp2Label, rough.tp1Name, rough.tp2Name]).toEqual([
     expect.stringMatching(/^\d\d:\d\d$/),
     expect.stringMatching(/^≈\d\d:\d\d$/),
