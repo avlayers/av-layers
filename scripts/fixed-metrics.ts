@@ -35,7 +35,7 @@ function inline(value: string, metrics: ReadonlyMap<string, string>): string {
   });
 }
 
-/** Resolve numeric design tokens across separately compiled sheets. Any override or runtime use breaks that contract. */
+/** Resolve numeric design tokens across separately compiled sheets. Any override or runtime use breaks that contract. @public (Vite config) */
 export function fixedMetrics(file: string): Plugin {
   const owner = realpathSync(file);
   const metrics = metricsOf(owner);
