@@ -205,9 +205,11 @@ describe('without the flag', () => {
     const hour = await onMap();
     expect(hour.lift).toMatchObject({ clouds: 'cumulus', base: 1819 });
     expect(judge(hour)).toMatchObject({ verdict: 'ok', soft: true, reason: 'cloud-unchecked' });
-    /* they do where they reach it */
-    setup = flagged(SUPPORT_CLOUD_CAPPED, { ...values, 'thermal-top-msl': 1800 });
-    expect(judge(await onMap())).toMatchObject({ verdict: 'ok', soft: false });
+    /* they do where the thermals or the usable lift reach it, also without a flag */
+    for (const layer of ['thermal-top-msl', 'usable-lift-msl'] as const) {
+      setup = flagged(0, { ...values, [layer]: 1810 });
+      expect(judge(await onMap()), layer).toMatchObject({ verdict: 'ok', soft: false });
+    }
   });
   it('a value that is not valid has no flag, and an unknown updraft leaves the cloud open as before', async () => {
     setup = flagged(STATUS_UNAVAILABLE | SUPPORT_OVERDEVELOPED);

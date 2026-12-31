@@ -56,8 +56,8 @@ function lowestBase(decks: readonly Deck[], cumulus: number | null): number | nu
 type Cloud = Pick<Air, 'fog' | 'layers' | 'cumulus' | 'highCloud'>;
 type Unplaced = Air['unplaced'];
 /** Whether the thermals reach the base of their cumulus. If not, its height is not that of the cloud that the forecast tells. */
-const isReached = ({ thermals, base }: Hour['lift']): boolean =>
-  thermals === undefined || base === null || thermals >= base - R.cumulusReach;
+const isReached = ({ thermals, top, base }: Hour['lift']): boolean =>
+  thermals === undefined || base === null || Math.max(thermals, top ?? thermals) >= base - R.cumulusReach;
 /** Cloud in the cover of the model that none of the known clouds explains. */
 function unexplained({ cover, bands, lift }: Hour, isHumidityKnown: boolean, cloud: Cloud): Unplaced {
   const { fog, layers, cumulus, highCloud } = cloud;
