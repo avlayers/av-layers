@@ -83,7 +83,7 @@ const HELP_GROUPS: readonly (readonly [title: string, rows: readonly Row[]])[] =
 ];
 
 /** The body of the `?` sheet, with the switch that turns single-character keys off (WCAG 2.1.4). */
-export function Help() {
+export function Help({ onGuide, guideLoading }: { readonly onGuide?: () => void; readonly guideLoading?: boolean } = {}) {
   const [enabled, setEnabled] = useState(singleKeysEnabled);
   const [TermsSection, setTermsSection] = useState<(() => JSX.Element) | null>(null);
   useEffect(() => {
@@ -93,6 +93,12 @@ export function Help() {
   }, []);
   return (
     <div class="sh-help">
+      {onGuide ? (
+        <button id="help-guide" type="button" class="more-row" aria-haspopup="dialog" aria-busy={guideLoading || undefined} onClick={onGuide}>
+          <Glyph id="book" width={20} height={20} />
+          <span class="more-row-label">Guide</span>
+        </button>
+      ) : null}
       {HELP_GROUPS.map(([title, rows]) => (
         <section key={title} aria-label={title} data-keyed={rows.every(([, , , f = 0]) => f & 1) ? '' : undefined}>
           <h3>{title}</h3>

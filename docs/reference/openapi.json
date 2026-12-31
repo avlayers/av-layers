@@ -1695,6 +1695,150 @@
       },
       "RouteEstimateResponse": {
         "properties": {
+          "alternatives": {
+            "items": {
+              "properties": {
+                "arrivalTime": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "averageSpeedKmh": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "closed": {
+                  "type": "boolean"
+                },
+                "cruxClearanceM": {
+                  "type": "number"
+                },
+                "dangerAirspace": {
+                  "type": "boolean"
+                },
+                "distanceKm": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "domainClipped": {
+                  "type": "boolean"
+                },
+                "durationMinutes": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "launchDwellSeconds": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "legShares": {
+                  "items": {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "legSpeedsKmh": {
+                  "items": {
+                    "exclusiveMinimum": 0,
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "meanClimbMps": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "mode": {
+                  "enum": [
+                    "fai",
+                    "flat",
+                    "oar",
+                    "open"
+                  ],
+                  "type": "string"
+                },
+                "robustLate30m": {
+                  "type": "boolean"
+                },
+                "startFrame": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "startTime": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "turnpoints": {
+                  "items": {
+                    "properties": {
+                      "groundM": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "lat": {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number"
+                      },
+                      "lon": {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number"
+                      },
+                      "name": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "lat",
+                      "lon"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "windAdvisory": {
+                  "type": "boolean"
+                },
+                "xcMultiplier": {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                "xcPoints": {
+                  "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "mode",
+                "closed",
+                "distanceKm",
+                "xcMultiplier",
+                "xcPoints",
+                "legShares",
+                "startFrame",
+                "startTime",
+                "arrivalTime",
+                "durationMinutes",
+                "averageSpeedKmh",
+                "cruxClearanceM",
+                "meanClimbMps",
+                "robustLate30m",
+                "domainClipped",
+                "turnpoints"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "buildId": {
             "maxLength": 128,
             "minLength": 1,
@@ -2822,6 +2966,14 @@
               "minLength": 1,
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2832,6 +2984,9 @@
                   "properties": {
                     "complete": {
                       "type": "boolean"
+                    },
+                    "first": {
+                      "type": "string"
                     },
                     "from": {
                       "type": "string"
@@ -2868,7 +3023,7 @@
                 }
               }
             },
-            "description": "The model's kept runs created in the 30 UTC days ending today, oldest first: each production run's launch file and manifest outlive the build. Cached to the end of the UTC hour"
+            "description": "The model's kept runs, oldest first, created in the UTC `month` (YYYY-MM, from 2026-12 to next month), or without it in the 30 UTC days ending today: each production run's launch file and manifest outlive the build, without end, and with a month `first` is when the oldest kept run was made. `complete` is false when the list stopped short of the window's end. Cached to the end of the UTC hour"
           },
           "304": {
             "description": "Not modified"
@@ -3840,19 +3995,13 @@
                       ]
                     },
                     "createdAt": {
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "type": "string"
+                      "$ref": "#/components/schemas/Timestamp"
                     },
                     "cycle": {
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "type": "string"
+                      "$ref": "#/components/schemas/Timestamp"
                     },
                     "expiresAt": {
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "type": "string"
+                      "$ref": "#/components/schemas/Timestamp"
                     },
                     "frames": {
                       "items": {
@@ -5168,9 +5317,7 @@
                       "type": "string"
                     },
                     "expiresAt": {
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "type": "string"
+                      "$ref": "#/components/schemas/Timestamp"
                     },
                     "model": {
                       "pattern": "^[a-z][a-z0-9-]{0,63}$",
@@ -5767,19 +5914,13 @@
                       "type": "array"
                     },
                     "createdAt": {
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "type": "string"
+                      "$ref": "#/components/schemas/Timestamp"
                     },
                     "cycle": {
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "type": "string"
+                      "$ref": "#/components/schemas/Timestamp"
                     },
                     "expiresAt": {
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "type": "string"
+                      "$ref": "#/components/schemas/Timestamp"
                     },
                     "frame": {
                       "properties": {

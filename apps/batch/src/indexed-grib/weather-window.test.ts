@@ -8,12 +8,14 @@ import { canonicalGridJson, planWholeDomainGrid, setBit, sourceIntervalHours, sp
 import { recoverTrailingWindow } from '@av/forecast/intervals';
 import { assertWrfWeatherDefinitions } from '@av/forecast/direct-scalars';
 import { deriveFrame } from '@av/forecast/frame';
-import { prepareNativeProfiles, readProfileRecord } from '@av/forecast';
+import { prepareNativeProfiles } from '@av/forecast';
+import { readProfileRecord } from '@av/records/profile-pack';
+import { decodePackedWindChunk, samplePackedWindColumns } from '@av/records/wind';
+import { normalizedWindColumn } from '@av/forecast/wind';
 import { preparePackedTerrainColumns } from '@av/forecast/refinement';
 import { validateNormalizedFrame, type AuxField, type AuxLevelId, type NormalizedFrame } from '@av/forecast/inputs';
 import { createAuxiliaryTargets } from '../provider.js';
 import { effectiveCloudHumidityPercent, gfsV16SaturationVaporPressureHpa, saturationVaporPressureHpa } from '@av/thermodynamics';
-import { decodePackedWindChunk, normalizedWindColumn, samplePackedWindColumns } from '@av/forecast/wind';
 import { normalizedFixtureFrame } from '../../../../scripts/fixtures/normalized-provider.js';
 import { createWindDataWriter } from '../wind-data.js';
 import type { WholeDomainPrepared } from '../whole-domain/prepare.js';

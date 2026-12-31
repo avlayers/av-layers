@@ -61,8 +61,8 @@ export function resolveWindgramPresentation(options: WindgramPresentationOptions
   const margins = style.margins;
   const labelWidth = Math.max(0, ...(options.altitudeLabels ?? []).map(altitudeLabelWidth));
   const right = Math.min(margins.right, width - 1);
-  // Include the tick gap and a small outer inset. Only unusually wide labels expand the axis.
-  const left = Math.min(Math.max(margins.left, Math.ceil(labelWidth + 14)), width - right - 1);
+  // Include the tick gap, bold major-tick width (+12%), and outer inset so 10,000+ ft labels never clip.
+  const left = Math.min(Math.max(margins.left, Math.ceil(labelWidth * 1.12 + 18)), width - right - 1);
   const plotWidth = width - left - right;
   const naturalHeight = Math.max(style.minimumPlotHeight, Math.round(plotWidth * style.plotAspectRatio));
   const availableHeight = options.heightPx === undefined || !Number.isFinite(options.heightPx)

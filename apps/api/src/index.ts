@@ -28,7 +28,7 @@ import { serveTransect } from './transect';
 import { paletteSvg } from './palette-svg';
 import { serveRidge } from './ridge';
 import { type RequestMetrics, boundResponse, mapBounded, r2WaitDuration, ResourceLimitError, StorageUnavailableError, waitFor, type WaitContext } from './resources';
-import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
+import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_QUERY_CHARS, WIND_PACK_MAX_SPANS, validFrameSpan } from '@av/contracts/wind-data';
 import { frameLayout, windChunk, windFrame, windSpanBytes, windSpanRanges, windSpans } from './wind-data';
 import { historyTile, launchTile } from './launches';
 import { historyUntil, keptManifest, keptRuns } from './history';
@@ -46,6 +46,7 @@ type Env = {
     BUCKET: R2Bucket;
     SAMPLE_RATE_LIMITER: { limit(options: { key: string }): Promise<{ success: boolean }> };
     NUMERIC_RATE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+    ESTIMATE_RATE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
     AV_LOCAL_DEVELOPMENT?: string;
     AV_DEPLOYMENT_ID?: string;
     AV_REQUEST_METRICS?: string;
@@ -358,7 +359,7 @@ app.get(ROUTES.dataFrame.path, async c => {
 /** A chunk span as its URL names it (`kind`, then `tile` or `first-last`), or a 400. */
 function chunkSpan(kind: string, tile: string): { kind: string; start: number; count: number } {
   const span = /^(0|[1-9][0-9]{0,9})(?:-(0|[1-9][0-9]{0,9}))?$/.exec(tile), start = span ? Number(span[1]) : -1, end = span ? Number(span[2] ?? span[1]) : -1;
-  if ((kind !== 'wind' && kind !== 'fine' && !/^(?:(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9])$/.test(kind)) || start < 0 || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || end - start >= WIND_SPAN_MAX_TILES || Math.floor(start / WIND_INDEX_ENTRIES) !== Math.floor(end / WIND_INDEX_ENTRIES)) fail(400, 'invalid-parameter', 'Invalid wind chunk');
+  if ((kind !== 'wind' && kind !== 'fine' && !/^(?:(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9])$/.test(kind)) || !validFrameSpan(start, end)) fail(400, 'invalid-parameter', 'Invalid wind chunk');
   return { kind, start, count: end - start + 1 };
 }
 /**
@@ -378,7 +379,7 @@ app.get(ROUTES.dataPack.path, async c => {
   const url = new URL(c.req.url);
   query(url, ['spans']);
   const frame = validateId(requiredParam(c, 'frame')), named = url.searchParams.get('spans') ?? '', list = named.split(',');
-  if (named.length > 2048 || list.length > WIND_PACK_MAX_SPANS) fail(400, 'invalid-parameter', 'Invalid wind pack');
+  if (named.length > WIND_PACK_MAX_QUERY_CHARS || list.length > WIND_PACK_MAX_SPANS) fail(400, 'invalid-parameter', 'Invalid wind pack');
   const spans = list.map(item => { const at = item.indexOf(':'); return chunkSpan(item.slice(0, Math.max(0, at)), item.slice(at + 1)); });
   const { entry, manifest: m } = await pinnedBuild(c);
   const mapData = requireMapData(m, entry);
@@ -429,7 +430,7 @@ app.get(ROUTES.seriesPack.path, async c => {
   const url = new URL(c.req.url);
   query(url, ['runs', 'order']);
   const named = url.searchParams.get('runs') ?? '', list = named.split(','), orderParam = url.searchParams.get('order');
-  if (named.length > 2048 || list.length > WIND_PACK_MAX_SPANS || (orderParam !== null && orderParam !== 'frame' && orderParam !== 'plane')) fail(400, 'invalid-parameter', 'Invalid series request');
+  if (named.length > WIND_PACK_MAX_QUERY_CHARS || list.length > WIND_PACK_MAX_SPANS || (orderParam !== null && orderParam !== 'frame' && orderParam !== 'plane')) fail(400, 'invalid-parameter', 'Invalid series request');
   const order = orderParam === 'plane' ? 'plane' : 'frame';
   const runs = list.map(item => {
     const run = /^(fine|(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9]):(0|[1-9][0-9]{0,2}):(0|[1-9][0-9]{0,9})(?:-(0|[1-9][0-9]{0,9}))?$/.exec(item);
@@ -464,21 +465,22 @@ get(ROUTES.xc, c => liveTile(c, xcTile, 'xc-v1'));
  * The launch history (`@av/contracts/history`): kept runs, a kept run's manifest and its launch tiles, after the build expires.
  * Answers are cached to the end of the UTC hour, keyed by deployment, so a withdrawn run is served for an hour at most.
  */
-const kept = (c: Context<Env>, build: (until: number) => Promise<Response>) => {
+const kept = (c: Context<Env>, url: URL, params: Record<string, string>, build: (until: number) => Promise<Response>) => {
   const until = historyUntil();
-  return cached(c.req.raw, undefined, c.executionCtx, () => build(until), `history-v1:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${until}`, until);
+  // Keyed on the query the route reads alone: no other spelling of a request is a second entry, each a miss that lists the bucket.
+  return cached(canonicalRequest(c.req.raw, url, params), undefined, c.executionCtx, () => build(until), `history-v1:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${until}`, until);
 };
-get(ROUTES.historyRuns, async c => {
-  const model = modelId(c);
-  return edgeRevalidate(await kept(c, async () => taggedJson(await keptRuns(c.env.BUCKET, model, c.executionCtx, c.req.raw.signal))));
+get(ROUTES.historyRuns, async (c, url) => {
+  const model = modelId(c), month = url.searchParams.get('month') ?? undefined;
+  return edgeRevalidate(await kept(c, url, month ? { month } : {}, async () => taggedJson(await keptRuns(c.env.BUCKET, model, month, c.executionCtx, c.req.raw.signal))));
 });
-get(ROUTES.historyRun, async c => {
+get(ROUTES.historyRun, async (c, url) => {
   const model = modelId(c), buildId = requiredParam(c, 'buildId');
-  return edgeRevalidate(await kept(c, async until => json(await keptManifest(c.env.BUCKET, model, buildId, until, c.executionCtx, c.req.raw.signal), undefined, `kept-${buildId}`)));
+  return edgeRevalidate(await kept(c, url, {}, async until => json(await keptManifest(c.env.BUCKET, model, buildId, until, c.executionCtx, c.req.raw.signal), undefined, `kept-${buildId}`)));
 });
-get(ROUTES.historyLaunches, async c => {
+get(ROUTES.historyLaunches, async (c, url) => {
   const model = modelId(c), buildId = requiredParam(c, 'buildId'), tile = { z: requiredParam(c, 'z'), x: requiredParam(c, 'x'), y: requiredParam(c, 'y') };
-  return edgeRevalidate(await kept(c, async until => {
+  return edgeRevalidate(await kept(c, url, {}, async until => {
     const m = await keptManifest(c.env.BUCKET, model, buildId, until, c.executionCtx, c.req.raw.signal);
     const { bytes, sha256 } = await historyTile(c.env.BUCKET, m, until, tile, c.executionCtx, c.req.raw.signal);
     return response(bytes, 'application/octet-stream', undefined, sha256);
@@ -517,7 +519,7 @@ get(
     const answer = await serveRouteEstimate(c.req.raw, c.env.BUCKET, c.executionCtx, m, entry, url, c.env.AV_AIRSPACE_URL, {
       series: c.env.AV_ROUTE_SERIES?.split(',').includes(m.model),
       weather: c.env.AV_ROUTE_WEATHER === '*' || c.env.AV_ROUTE_WEATHER?.split(',').includes(m.model)
-    });
+    }, c.env.ESTIMATE_RATE_LIMITER);
     // Only the Worker cache key includes the airspace release.
     answer.headers.set('cache-control', 'no-store');
     return answer;

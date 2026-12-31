@@ -79,7 +79,6 @@ export class LiftRouter implements LiftSurface {
   refresh(): void { this.lift.refresh(); }
   setOpacity(value: number): void { this.lift.setOpacity(value); }
   setTheme(theme: MapTheme): void { this.lift.setTheme(theme); }
-  setWindActive(): void { this.lift.setWindActive(); }
   relievePressure(requiredBytes = 1): boolean { return this.lift.relievePressure(requiredBytes); }
   clear(): void { this.last = null; this.lift.clear(); }
   destroy(): void { this.lift.destroy(); }

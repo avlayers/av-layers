@@ -53,6 +53,30 @@ it('gives each place its own forecast, in the order asked, from one read of the 
   expect(calls.filter(path => path.endsWith('/latest'))).toHaveLength(3);
 });
 
+it('starts at most three places and keeps request order after a late failure', async () => {
+  const { client } = api(), open = client.pointSeries.bind(client);
+  const places = [languard, field, south, { ...south, label: 'Last' }];
+  let active = 0, peak = 0;
+  vi.spyOn(client, 'pointSeries').mockImplementation((build, place, options) => {
+    const loader = open(build, place, options);
+    return {
+      dispose: () => loader.dispose(),
+      load: async (...args) => {
+        peak = Math.max(peak, ++active);
+        try {
+          await new Promise<void>(resolve => setImmediate(resolve));
+          if (place.lat === languard.lat) { await new Promise<void>(resolve => setImmediate(resolve)); throw new UpstreamLimitError(); }
+          return await loader.load(...args);
+        } finally { active--; }
+      }
+    };
+  });
+  const result = rows(await pointPlaces(client, { places, date, model: 'gfs' }, options));
+  expect(peak).toBe(3);
+  expect(result.map(row => row.label)).toEqual(places.map(place => 'label' in place ? place.label : undefined));
+  expect(result.map(row => row.unread)).toEqual(['request_limit', undefined, undefined, undefined]);
+});
+
 it('keeps concurrent places in order when one read of their shared site tile fails', async () => {
   const at = { ...options, appOrigin: 'https://same-tile.test' };
   await catalogue(at.appOrigin, at.signal);

@@ -113,12 +113,12 @@ export default tseslint.config(
     rules: { 'av/layers': 'error' }
   },
   {
-    files: ['packages/{client,windgram,xc}/src/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
+    files: ['packages/{client,records,windgram,xc}/src/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.ts'],
     rules: {
       'no-restricted-imports': ['error', {
-        paths: ['@av/contracts', '@av/contracts/models', '@av/forecast', '@av/forecast/frame', '@av/forecast/refinement'],
-        patterns: ['**/apps/batch/**', '**/apps/api/**', '**/models.json', '**/web/src/**', '@av/web']
+        paths: ['@av/contracts', '@av/contracts/models'],
+        patterns: ['@av/forecast', '@av/forecast/*', '**/apps/batch/**', '**/apps/api/**', '**/models.json', '**/web/src/**', '@av/web']
       }]
     }
   },
@@ -170,11 +170,11 @@ export default tseslint.config(
   },
   {
     files: ['packages/windgram/src/**/*.ts'],
-    ignores: ['**/*.test.ts', 'packages/windgram/src/{point-panel-dom,point-windgram,launch-deck,windgram-dom,route-section,fixtures/gallery}.ts'],
+    ignores: ['**/*.test.ts', 'packages/windgram/src/{chart-keys,point-panel-dom,point-windgram,launch-deck,windgram-dom,route-section,fixtures/gallery}.ts'],
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, HTML_SINKS, ...COPY_RULES] }
   },
   {
-    files: ['packages/windgram/src/{point-panel-dom,point-windgram,launch-deck,windgram-dom,route-section,fixtures/gallery}.ts'],
+    files: ['packages/windgram/src/{chart-keys,point-panel-dom,point-windgram,launch-deck,windgram-dom,route-section,fixtures/gallery}.ts'],
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...COPY_RULES] }
   },
   {

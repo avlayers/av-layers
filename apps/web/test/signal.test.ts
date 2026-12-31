@@ -108,8 +108,12 @@ describe('the status chip', () => {
     expect(chip()).toBe('No signal. Forecast from 08:00. Retry');
     await change(runIs({ cycle: TODAY, isStored: true }));
     expect(chip()).toBe('Saved forecast from 08:00. Retry');
+    await change(runIs({ cycle: TODAY }));
+    expect(chip()).toBeNull();
     await change(runIs({ cycle: TODAY, isBehind: true }));
     expect(chip()).toBe('Newer forecast not loaded. Showing 08:00. Retry');
+    await change(runIs({ cycle: TODAY }));
+    expect(chip()).toBeNull();
   });
   it('has the first hour of the forecast at a time before it', async () => {
     await open();
@@ -125,6 +129,23 @@ describe('the status chip', () => {
     });
     expect([textOf('.signal'), chip()]).toEqual(['08:00–', 'Forecast starts 08:00. Now']);
     await tap('.signal button');
+    expect(chip()).toBeNull();
+  });
+  it('uses the active start when an earlier model is listed but missing from the week', async () => {
+    await open('over:rain');
+    const start = clockNow().ms(14);
+    const week: Feed['week'] = (...how) =>
+      mapReading(feed.week(...how), source => ({
+        start,
+        at: ms => (ms < start ? null : source.at(ms)),
+        run: ms => (ms < start ? null : source.run(ms))
+      }));
+    await change({ week, ...layersAre(['storm'], blank('failed')) });
+    expect(chip()).toBe('Forecast starts 14:00. Missing on the map: rain. Now');
+    await change({ week: (...how) => ready(valueOf(week(...how))!, blank('failed')) });
+    expect(chip()).toBe('Forecast not loaded. Retry');
+    S.t = 14;
+    await change({ week });
     expect(chip()).toBeNull();
   });
   it('says that times are those of the device if the time zone of the place is not known', async () => {

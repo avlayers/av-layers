@@ -39,7 +39,6 @@ export {
 export { areasOf } from './zoneparts.ts';
 export { GROUND_CELL, gridRelief, type Relief } from './relief.ts';
 export { groundCut } from './cut.ts';
-export { homeOf } from './homes.ts';
 export { fillQuantities, quantity } from './quantities.ts';
 export { compact, formatter, IMPERIAL, METRIC, signed, UNITS, type Format, type Units } from './units.ts';
 export {
@@ -59,7 +58,8 @@ export {
   type Limits,
   type ValueRange
 } from './limits.ts';
-export { airOver, daylightInBox, facts, isDark, isLifting, standAt, type Facts, type Spot } from './facts.ts';
+export { daylightInBox } from './daylight-box.ts';
+export { airOver, facts, isDark, isLifting, standAt, type Facts, type Spot } from './facts.ts';
 export { bareSpot, isBare, isOnlyNamed, placeId } from './bare.ts';
 export { isTowField, spotOn, spotReach, type Listed } from './spot.ts';
 export {
@@ -138,16 +138,6 @@ export {
   type RoutePart,
   type Way
 } from './route/index.ts';
-export {
-  MAX_LENGTH_M,
-  MAX_POINTS,
-  metresTo,
-  placeOn,
-  routeLine,
-  withoutRepeats,
-  isSendable,
-  simplified,
-  stopsOn
-} from './line.ts';
+export { MAX_LENGTH_M, MAX_POINTS, metresTo, placeOn, routeLine, withoutRepeats, isSendable, stopsOn } from './line.ts';
+export { lineInBox, simplified } from './drawing.ts';
 export { decodeLine, encodeLine, encodePoints } from './polyline.ts';
-export { TASK_FORMATS, taskFile, waypoints, xctrackCode, xctrackLink, type Waypoint } from './tasks.ts';

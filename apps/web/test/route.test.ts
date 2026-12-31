@@ -17,6 +17,7 @@ import {
 } from '@av/pilot';
 import { blow, noon } from '../../../packages/pilot/test/noon.ts';
 import { clockNow, msOf, timeText } from '../src/core/clock.ts';
+import * as files from '../src/core/files.ts';
 import { beat, drawNow, render } from '../src/core/frames.ts';
 import { S } from '../src/core/state.ts';
 import { lastHour } from '../src/core/time.ts';
@@ -176,6 +177,44 @@ describe('the verdict', () => {
       await markWith((_, t) => t > NOON)
     ]).toEqual(['ok', 'no', 'no']);
   });
+  const clear = { storm: 0 } as const;
+  it.each([
+    ['storm on return', clear, STORM, 'no'],
+    ['clear', clear, clear, 'ok'],
+    ['storm at launch', STORM, clear, 'no'],
+    ['missing on return', clear, null, 'unknown']
+  ] as const)('checks both visits to the same place on a saved route: %s', async (_, launch, landing, verdict) => {
+    await open();
+    const points = S.routes.find(route => route.id === 'stubai')!.points.slice(0, 3);
+    use(
+      withHours((hour, { at, t }) => {
+        const visit = t === NOON ? launch : landing;
+        const weather = distance(at, points[0]!) < 3000 ? visit : clear;
+        return hour && weather && calm(hour, weather);
+      })
+    );
+    S.routes = [{ id: 'return', name: 'Return', points }];
+    await go('route', 'route-page:saved');
+    const row = find('.route-row .mark').dataset['verdict'];
+    await go('route-load:return');
+    const flown = routeNow()!;
+    expect(flown.stretches.at(-1)!.landing?.air?.hour.storm).toBe(landing?.storm);
+    expect([row, flown.verdict]).toEqual([verdict, verdict]);
+    if (verdict === 'no') expect([briefCall(points).reason, flown.reason]).toEqual(['storm', 'storm']);
+  });
+  it('checks the inbound hour on a retraced leg within eight weather reads', async () => {
+    await open();
+    const start = S.routes.find(route => route.id === 'stubai')!.points[0]!;
+    const source = withHours((hour, { at, t }) => {
+      const metres = distance(at, start);
+      return hour && calm(hour, metres > 8000 && metres < 9000 && t > NOON ? STORM : {});
+    });
+    const hoursAt = vi.fn(source.hoursAt);
+    use(changed({ hoursAt }, source));
+    const points = [start, step(start, 90, 30_000), start];
+    expect(briefCall(points)).toMatchObject({ verdict: 'no', reason: 'storm' });
+    expect(hoursAt).toHaveBeenCalledTimes(8);
+  });
   it('waits for the weather on the way', async () => {
     const source = calmWeek();
     await fly(source);
@@ -318,4 +357,19 @@ it('has the wind at a landing from above the ground there, not the one at 10 m',
     eachHour(hour => ({ ...calm(hour), levels: calm(hour).levels.map(level => ({ ...level, ...blow(45, 60) })) }))
   );
   expect(reason).toMatch(/^(wind|aloft)/);
+});
+
+it('sends the launch height to the instrument even when relief disagrees', async () => {
+  await fly(changed({ relief: () => ready({ at: () => 1200 }) }, calmWeek()));
+  const saved = vi.spyOn(files, 'saveFile').mockImplementation(() => {});
+  try {
+    await go('route-page:send', 'route-file:xctsk');
+    expect(saved).toHaveBeenCalledOnce();
+    const [file, name] = saved.mock.calls[0]!;
+    expect(name).toBe('route.xctsk');
+    expect(file.type).toBe('application/xctsk');
+    expect(JSON.parse(await file.text()).turnpoints[0].waypoint).toMatchObject({ name: 'Elfer', altSmoothed: 1790 });
+  } finally {
+    saved.mockRestore();
+  }
 });

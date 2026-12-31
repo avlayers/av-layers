@@ -130,6 +130,13 @@ describe('live XC tiles', () => {
     )!;
     expect(field.at(...xy(0, 0))).toBe(200_000); // Lon 0° sees Frame 26 (200 km)
     expect(field.at(...xy(0, 150))).toBe(150_000); // Lon +150° sees Frame 1 (150 km), excludes Frame 26
+    /* The 02:00 next-day peak leaves the window exactly when the map rounds into zone +1. */
+    for (const lon of [7.499, 7.501, 7.499]) {
+      const point = xy(0, lon);
+      expect(field.at(...point)).toBe(lon < 7.5 ? 200_000 : 50_000);
+      expect(field.peakAt?.(...point)).toBe(startUtc + (lon < 7.5 ? 26 : 10) * HOUR);
+    }
+    expect(fetchXcTile).toHaveBeenCalledTimes(1);
   });
 
   it('loads up to 6 background detail tiles when zoomed in, tracks approximate in Field key, and wraps antimeridian', async () => {

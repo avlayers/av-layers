@@ -7,9 +7,9 @@ import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-pro
 import { requiredAuxiliaryFields } from './direct-scalars.js';
 import { deriveFrame } from './frame.js';
 import { validateNormalizedFrame } from './inputs.js';
-import { cloudBaseBits, prepareNativeProfiles } from './native-fields.js';
+import { cloudBaseBits, columnReader, prepareNativeProfiles, starInput } from './native-fields.js';
 import { CLOUD_BLUE, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
-import { readProfileRecord } from './profile-pack.js';
+import { readProfileRecord } from '@av/records/profile-pack';
 import type { AuxField } from './inputs.js';
 
 const STAR_MODEL = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 } as const;
@@ -329,4 +329,34 @@ it('gives the surface-LCL field cloud bits on map frames only, and leaves its fl
   // Sample-only frames skip the bits; asking for them without the star pass is an error.
   expect(deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL })['surface-lcl-msl']!.cloud).toBeUndefined();
   expect(() => deriveFrame(frame, mask, { layers: ['surface-lcl-msl'], nativeCoverage: coverage, cloudBits: true })).toThrow('need the star pass');
+});
+
+it('exposes subInversionWindMps from starInput as a lazy callback matching inversion wind calculation', () => {
+  const { frame } = fixture(12), n = frame.activeIndices.length;
+  const values = (v: number) => new Float32Array(n).fill(v);
+  const aux = (v: number): AuxField => ({ values: values(v), missing: new Uint8Array(n) });
+  frame.terrainM.fill(800);
+  frame.surfacePressurePa.fill(101325 * Math.exp(-800 / 8400));
+  frame.temp2mK.fill(8 + 273.15);
+  frame.sensibleHeatFluxWm2.fill(0);
+  frame.latentHeatFluxWm2.fill(0);
+  frame.hgtM = [920, 1050, 1250, 1600].map(values);
+  frame.tempK = [9.0, 11.5, 10.0, 7.5].map(t => values(t + 273.15));
+  frame.pressureLevelsHpa = [920, 1050, 1250, 1600].map(h => 1013.25 * Math.exp(-h / 8400));
+  frame.missing.hgt = frame.hgtM.map(() => new Uint8Array(n));
+  frame.missing.temp = frame.tempK.map(() => new Uint8Array(n));
+  frame.auxSurface!.u10mMps = aux(3);
+  frame.auxSurface!.v10mMps = aux(0);
+  frame.auxLevels = { rhPercent: [40, 40, 40, 40].map(aux), uWindMps: [4.0, 6.5, 15.0, 15.0].map(aux), vWindMps: [0, 0, 0, 0].map(aux) };
+  const reader = columnReader(frame);
+  const count = reader.read(0);
+  reader.input.daylight = true;
+  const diagnostic = soaring.deriveNativeColumnDiagnostics(reader.input, count);
+  const input = starInput(frame, 0, reader.input, count, diagnostic, { ridgeM: 1020, reliefM: 600 }, true);
+  expect(typeof input.subInversionWindMps).toBe('function');
+  const resolved = (input.subInversionWindMps as () => number | null)();
+  // Lid sits at ridgeM = 1020 m between 920 m (4.0 m/s) and 1050 m (6.5 m/s): 4.0 + (100/130) * 2.5.
+  expect(resolved).toBeCloseTo(4 + (100 / 130) * 2.5, 5);
+  expect(soaring.rateStarColumn(input, STAR_MODEL, true))
+    .toEqual(soaring.rateStarColumn({ ...input, subInversionWindMps: resolved }, STAR_MODEL, true));
 });

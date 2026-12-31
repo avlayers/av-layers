@@ -2,7 +2,7 @@ import { waitFor } from '~tests/wait-for.js';
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
-import { SITE_TILES } from '../features/sites/site-tiles';
+import { SITE_TILES } from '@av/client/site-version';
 import { createPacks } from '../features/packs/packs';
 import { openPackStore, hasPoint, markPoint, clearPackStore } from '../features/packs/pack-store';
 import { offlineAfter, type PackSessionDeps } from './pack-wiring';

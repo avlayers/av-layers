@@ -1,4 +1,4 @@
-/** Lines on the map: the limits of a route, and simplification of lines drawn by hand. */
+/** Lines on the map: route limits and positions along a route. */
 import { lonNear } from '@av/contracts/longitude';
 import { minBy } from '@av/sky/math';
 import { between, distance, lengthOf, nearestOn, WORLD, xNear, xy, type LatLon, type Pos } from './geo.ts';
@@ -87,30 +87,4 @@ export function metresTo(points: readonly Pos[], at: Pos, from: From): number {
   const least = Math.min(...places.map(({ off }) => off));
   const near = places.filter(({ off }) => off <= least + from.within);
   return minBy(near, ({ metres }) => Math.abs(metres - from.metres))?.metres ?? 0;
-}
-
-/** Keeps the points that are more than `off` units away from the simplified line. */
-function simplify(points: readonly Pos[], off: number): readonly Pos[] {
-  if (points.length < 3) return points;
-  const a = points[0]!;
-  const b = points.at(-1)!;
-  const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-  let max = 0;
-  let at = 0;
-  for (let i = 1; i < points.length - 1; i++) {
-    const p = points[i]!;
-    const d = Math.abs((b[1] - a[1]) * p[0] - (b[0] - a[0]) * p[1] + b[0] * a[1] - b[1] * a[0]) / length;
-    if (d > max) {
-      max = d;
-      at = i;
-    }
-  }
-  return at > 0 && max > off
-    ? [...simplify(points.slice(0, at + 1), off).slice(0, -1), ...simplify(points.slice(at), off)]
-    : [a, b];
-}
-/** Simplifies a line drawn by hand. The tolerance starts at `off` units and grows until the line has few enough points. */
-export function simplified(points: readonly Pos[], off: number): readonly Pos[] {
-  const line = simplify(points, off);
-  return line.length > MAX_POINTS ? simplified(points, off > 0 ? off * 1.5 : 1e-6) : line;
 }

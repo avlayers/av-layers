@@ -19,7 +19,7 @@ import { escapeMarkup as escape } from './windgram-markup.ts';
 import { hourSampling } from './windgram-sampling.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
 import { pairByOverlap } from './windgram-geometry.ts';
-import { formatWindgramClock, formatWindgramHourLabel, hourSteps } from './windgram-time-axis.ts';
+import { windgramClock, formatWindgramHourLabel, hourSteps } from './windgram-time-axis.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
 import './styles/windgram-chart.css';
 import './styles/windgram-meteogram.css';
@@ -160,7 +160,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   for (const [a, b] of nights) parts.push(`<rect class="wg-mg-night" x="${fmt(x(a))}" y="${plotTop}" width="${fmt(x(b) - x(a))}" height="${plotBottom - plotTop}"/>`);
   for (const h of hours) if (!h.hour) parts.push(`<rect x="${fmt(x(h.a))}" y="${plotTop}" width="${fmt(x(h.b) - x(h.a))}" height="${plotBottom - plotTop}" fill="url(#${hatch})"/>`);
   const localHour = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' });
-  const weekday = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }), dayNumber = new Intl.DateTimeFormat('en-US', { timeZone, day: 'numeric' });
+  const { weekday, clock, weekdayTime } = windgramClock(timeZone), dayNumber = new Intl.DateTimeFormat('en-US', { timeZone, day: 'numeric' });
   const names = dayRange.map(d => { const noon = d.start + 12 * HOUR_MS, day = weekday.format(noon), n = dayNumber.format(noon); return [`${day} ${n}`, `${/^[ST]/.test(day) ? day.slice(0, 2) : day[0]}${n}`, n]; });
   // Every day takes the name form the narrowest day needs.
   const form = Math.max(...dayRange.map((d, i) => { const f = names[i]!.findIndex(n => n.length * 6 <= d.px - 4); return f < 0 ? 2 : f; }));
@@ -444,8 +444,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   parts.push('<g data-mg-cursor></g>');
 
   // The cursor layer: hour ticks, the cursor, its pill and its values.
-  const hourFormat = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
-  const hourLabel = (ms: number) => formatWindgramHourLabel(ms, hourFormat);
+  const hourLabel = (ms: number) => formatWindgramHourLabel(ms, clock);
   const tickEvery = plotW / ((t1 - t0) / HOUR_MS) * 6 >= 26 ? 6 : 12;
   const byValidAt = new Map(hours.map(h => [h.validAt, h]));
   const rainText = (mm: number) => `${formatPrecipitation(mm, system)} ${unitLabel('rainRate', system)}`;
@@ -455,7 +454,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const c = validAt === null ? undefined : byValidAt.get(validAt);
     const cx = c ? x(c.ms) : null, out: string[] = [];
     const gap = c && !c.hour ? (input.loading === false ? ' –' : ' …') : '';
-    const pill = c ? `${weekday.format(c.ms)} ${formatWindgramClock(c.ms, hourFormat)}${gap}` : null, pillW = pill ? pill.length * 5.6 + 10 : 0;
+    const pill = c ? weekdayTime(c.ms) + gap : null, pillW = pill ? pill.length * 5.6 + 10 : 0;
     const pillX = cx === null ? 0 : Math.min(Math.max(cx - pillW / 2, L - 8), W - R + 8 - pillW);
     for (const d of dayRange) {
       if (d.px < HOUR_LABEL_DAY_PX) continue;
@@ -513,7 +512,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const readout = (validAt: string): string => {
     const c = byValidAt.get(validAt);
     if (!c) return '';
-    const said = [`${weekday.format(c.ms)} ${formatWindgramClock(c.ms, hourFormat)}`];
+    const said = [weekdayTime(c.ms)];
     if (!c.hour) return [...said, input.loading === false ? 'unavailable' : 'loading'].join(', ');
     const s = c.hour.surface, wUnit = unitLabel('wind', system), tUnit = unitLabel('temperature', system);
     const speed = (mps: number) => `${formatNumber(Math.round(wind(mps)!))} ${wUnit}`;

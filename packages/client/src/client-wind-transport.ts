@@ -1,8 +1,9 @@
+import { frameChunkPath, framePackPath, frameSpan } from '@av/contracts/paths';
 import pRetry from 'p-retry';
 import { retryDelayMs, waitForRetry } from './client-retry.ts';
 import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus } from '@av/contracts/format';
 import { WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_BYTES, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
-import type { PackedWindChunk } from '@av/forecast/wind';
+import type { PackedWindChunk } from '@av/records/wind';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { ForecastRequestHandle, ForecastRequestSpec, RequestPriority } from './client-request-scheduler.ts';
 import { WindCapacityError, type CachedBytes, type PendingBytes, type WindDataCache, type WindOwner, type WindReadResult } from './client-wind-cache.ts';
@@ -159,7 +160,7 @@ export class WindTransport implements WindOwner {
     const coalesce = (this.options.coalesceSpans ?? !this.options.fetchImpl) && !this.cache.spansUnsupported;
     const tasks: Array<WindChunkTask & { entry: CachedBytes }> = [];
     try {
-      for (const item of rawTasks) tasks.push({ ...item, entry: this.hold(this.cache.take(`${root}/${item.kind}/${item.tile}`, item.bytes, expiresAtMs, this.foreground, true, item.kind)) });
+      for (const item of rawTasks) tasks.push({ ...item, entry: this.hold(this.cache.take(frameChunkPath(root, item.kind, item.tile), item.bytes, expiresAtMs, this.foreground, true, item.kind)) });
     } catch (error) {
       for (const { entry } of tasks) this.release(entry);
       throw error;
@@ -200,10 +201,10 @@ export class WindTransport implements WindOwner {
         try {
           let used: WindReadResult = 'retry-single';
           if (packed) {
-            const spans = batches.map(span => `${span[0]!.kind}:${span[0]!.tile}${span.length > 1 ? '-' + span.at(-1)!.tile : ''}`).join(',');
-            used = await this.read(`${root}/pack?spans=${spans}`, 'application/octet-stream', entries, owner);
+            const spans = batches.map(span => frameSpan(span[0]!.kind, span[0]!.tile, span.at(-1)!.tile));
+            used = await this.read(framePackPath(root, spans), 'application/octet-stream', entries, owner);
           } else if (!singles && batch.length > 1 && !this.cache.spansUnsupported) {
-            used = await this.read(`${root}/${first.kind}/${first.tile}-${batch.at(-1)!.tile}`, 'application/octet-stream', entries, owner);
+            used = await this.read(frameChunkPath(root, first.kind, first.tile, batch.at(-1)!.tile), 'application/octet-stream', entries, owner);
             if (used === 'unsupported-span') this.cache.recordSpanResult(false);
             else if (used !== 'retry-single') this.cache.recordSpanResult(true);
           }
@@ -213,7 +214,7 @@ export class WindTransport implements WindOwner {
               if (entries.every(entry => [...entry.owners].every(reader => reader.cache !== this.cache))) owner.controller.abort();
             }
             for (const item of batch) {
-              const single = await this.read(`${root}/${item.kind}/${item.tile}`, 'application/octet-stream', [item.entry], owner);
+              const single = await this.read(item.entry.url, 'application/octet-stream', [item.entry], owner);
               if (single === null && allowMissing) item.entry.missing = true;
               else check(single, item.bytes);
             }

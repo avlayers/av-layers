@@ -3,7 +3,10 @@ import { SITE_TILES } from '@av/client/site-version';
 import { bareSpot, isBare, WORLD, xy, type Box, type Relief } from '@av/pilot';
 import { until } from '../../../test/until.ts';
 import { blank, LOADING, ready, valueOf, type Reading } from '../../reading.ts';
+import { hasMissingParts } from '../../retry.ts';
 import { RequestCache } from '../requests.ts';
+import { createFind } from './find.ts';
+import { sitesFrom } from './squares.ts';
 import { createPlaces } from './index.ts';
 
 const ELFER = { lat: 47.0986, lon: 11.3243 };
@@ -259,6 +262,37 @@ describe('any other place', () => {
     expect(spotOver(LOADING)).toBe(LOADING);
     expect(spotOver(ready(holed, blank('failed')))).toEqual(blank('failed'));
     expect(spotOver(ready({ at: () => null }))).toEqual(blank('outside'));
+  });
+  it.each(['reconnect', 'dispose'])('tracks a missing search module until %s without reloading names', async action => {
+    const requests = new RequestCache();
+    const fetchIndex = vi.fn(async () => Response.json(index));
+    const { search } = await import('./search.ts');
+    const load = vi.fn(async () => search).mockRejectedValueOnce(new Error('offline'));
+    const find = createFind(requests, sitesFrom('', fetchIndex), load);
+    vi.useFakeTimers();
+    try {
+      expect(find('elf', ELFER)).toBe(LOADING);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(hasMissingParts()).toBe(true);
+      if (action === 'dispose') requests.dispose();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(hasMissingParts()).toBe(false);
+      expect(load).toHaveBeenCalledTimes(action === 'dispose' ? 1 : 2);
+      if (action === 'reconnect') expect(valueOf(find('elf', ELFER))?.[0]?.name).toBe('Elfer');
+      expect(fetchIndex).toHaveBeenCalledTimes(1);
+    } finally {
+      requests.dispose();
+      vi.useRealTimers();
+    }
+  });
+  it('shares one index across searches while the first result is loading', async () => {
+    const { places, asked } = setUp();
+    expect(asked).toHaveLength(0);
+    expect(places.find('elf', ELFER)).toBe(LOADING);
+    expect(places.find('neus', ELFER)).toBe(LOADING);
+    await until(() => expect(valueOf(places.find('neus', ELFER))?.[0]?.kind).toBe('town'));
+    expect(valueOf(places.find('elf', ELFER))?.[0]?.name).toBe('Elfer');
+    expect(asked).toEqual([expect.stringMatching(/index\.json$/)]);
   });
   it('is found by the start of its name, launches first', async () => {
     const { places } = setUp();

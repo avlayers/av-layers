@@ -1,14 +1,16 @@
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import {
-  buildIdSchema, CELL_BYTES, encodeBoundedJson, getProvenanceReference, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_PROVENANCE_BYTES,
-  MAX_PROVENANCE_JSON_TOKENS, modelIdSchema, parseBoundedJson, parseFrameProvenance, parseProvenance, STATUS_OUTSIDE, STATUS_UNAVAILABLE,
-  surfaceFrameCount, type ForecastSurfaceV5, type LayerId, type ModelId
+  buildIdSchema, CELL_BYTES, encodeBoundedJson, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, modelIdSchema, parseBoundedJson, STATUS_OUTSIDE, STATUS_UNAVAILABLE,
+  surfaceFrameCount, type ForecastSurfaceV5, type LayerId
 } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
-import { packedChannelCellsFromRange, planSample, planShardedPackedSample, prepareShardedSamplePackLayout, profileDonorFromPlan, publishedReduction, sampleCells, sampleGroups, samplingCovered, type Cell, type SamplePlan } from '@av/forecast';
+import { packedChannelCellsFromRange, planShardedPackedSample, prepareShardedSamplePackLayout, sampleGroups } from '@av/records/sample-pack';
+import { planSample, publishedReduction, sampleCells, type Cell, type SamplePlan } from '@av/contracts/sample-reduction';
+import { profileDonorFromPlan, samplingCovered } from '@av/records/sampler';
 import * as z from 'zod';
-import { readBuildManifest, readShard, readSurfaceMask } from './build-reader.js';
-import { putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
+import { readBuildProvenance, readShard, readSurfaceMask, writerBuild, type BuildSource } from './build-reader.js';
+import { generationPartKey, readGenerationParts } from './generation-parts.js';
+import { putImmutableVerified, sha256Hex, verifyArchiveSiblings, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const EXTRACTOR_VERSION = '1';
 const SCHEMA_VERSION = '1';
@@ -117,19 +119,15 @@ export function computeGenerationHash(input: {
  * Uses flat TypedArrays during shard scans and bounded Zstd JSON parts so large global rosters stay under
  * 150 MiB RAM and never hit V8 string limits or 128 MiB decompression budgets.
  */
-export async function extractBuildPoints(options: {
-  liveStore: ArchiveReadStore;
+export async function extractBuildPoints(options: BuildSource & {
   archiveStore: ArchiveWriteStore;
   environment: Environment;
-  model: ModelId;
-  buildId: string;
   roster: readonly RosterCoordinate[];
   rosterHash: string;
   readMode?: 'whole-shard' | 'range';
   omitUncoveredPoints?: boolean;
   maxPartUncompressedBytes?: number;
   now?: number;
-  signal?: AbortSignal;
 }): Promise<ArchiveGenerationManifest> {
   const {
     liveStore, archiveStore, environment, model, buildId, roster, rosterHash,
@@ -156,7 +154,7 @@ export async function extractBuildPoints(options: {
   const readMode = options.readMode ?? 'whole-shard';
   const inputIntegrity = readMode === 'whole-shard' ? 'object-sha256' : 'etag-and-bounds';
   const now = options.now ?? Date.now();
-  const { manifest, sha256: sourceManifestSha256 } = await readBuildManifest(liveStore, model, buildId, signal);
+  const { manifest, sha256: sourceManifestSha256 } = await writerBuild(options);
 
   const generationHash = computeGenerationHash({ sourceManifestSha256, rosterHash, inputIntegrity, omitUncoveredPoints });
   const prefix = `runs/${environment}/${model}/${buildId}/${generationHash}`;
@@ -169,14 +167,13 @@ export async function extractBuildPoints(options: {
         || parsed.rosterHash !== rosterHash || parsed.schemaVersion !== SCHEMA_VERSION
         || parsed.extractorVersion !== EXTRACTOR_VERSION || parsed.inputIntegrity !== inputIntegrity
         || Boolean(parsed.omitUncoveredPoints) !== omitUncoveredPoints
-        || parsed.files.points.key !== `${prefix}/points.json.zst`
+        || parsed.files.points.key !== generationPartKey(prefix, 'points')
         || parsed.files.descriptors.key !== `${prefix}/descriptors.json`) {
       throw new Error(`Existing archive generation manifest identity mismatch: ${manifestOutKey}`);
     }
     const existingAdditional = parsed.files.additionalPoints ?? [];
     for (let i = 0; i < existingAdditional.length; i++) {
-      const expectedPartKey = `${prefix}/points-part-${String(i + 1).padStart(4, '0')}.json.zst`;
-      if (existingAdditional[i]!.key !== expectedPartKey) {
+      if (existingAdditional[i]!.key !== generationPartKey(prefix, 'points', i + 1)) {
         throw new Error(`Existing archive generation manifest additionalPoints key mismatch: ${manifestOutKey}`);
       }
     }
@@ -339,9 +336,7 @@ export async function extractBuildPoints(options: {
     if (partIdx > MAX_ADDITIONAL_POINT_PARTS) {
       throw new RangeError(`Point generation exceeds maximum part count (${MAX_ADDITIONAL_POINT_PARTS + 1})`);
     }
-    const partKey = partIdx === 0
-      ? `${prefix}/points.json.zst`
-      : `${prefix}/points-part-${String(partIdx).padStart(4, '0')}.json.zst`;
+    const partKey = generationPartKey(prefix, 'points', partIdx);
     const rawJson = Buffer.from(`[${partRowsJson.join(',')}]`, 'utf8');
     const compressed = new Uint8Array(zstdCompressSync(rawJson));
     const res = await putImmutableVerified(archiveStore, partKey, compressed, 'application/zstd', signal);
@@ -395,26 +390,9 @@ export async function extractBuildPoints(options: {
   await flushPointsPart(partDigests.length === 0);
 
   // Verify and archive mandatory provenance index, per-frame source intervals, and forcingCycle.
-  const provenanceRef = getProvenanceReference(manifest);
-  const provObj = await liveStore.get(provenanceRef.key, undefined, MAX_PROVENANCE_BYTES, signal);
-  if (!provObj) {
-    throw new Error(`Provenance index missing: ${provenanceRef.key}`);
-  }
-  if (sha256Hex(provObj.bytes) !== provenanceRef.sha256) {
-    throw new Error(`Provenance index hash mismatch: ${provenanceRef.key}`);
-  }
-  const provenanceSha256 = provenanceRef.sha256;
+  const { sha256: provenanceSha256, frames } = await readBuildProvenance(liveStore, manifest, signal);
   const frameIntervals: Record<string, unknown> = {};
-  const prov = parseProvenance(parseBoundedJson(provObj.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest);
-  for (let i = 0; i < prov.frames.length; i++) {
-    const ref = prov.frames[i]!;
-    const frameObj = await liveStore.get(ref.key, undefined, Math.min(ref.bytes, MAX_PROVENANCE_BYTES), signal);
-    if (!frameObj || frameObj.bytes.byteLength !== ref.bytes || sha256Hex(frameObj.bytes) !== ref.sha256) {
-      throw new Error(`Frame provenance missing or hash mismatch: ${ref.key}`);
-    }
-    const parsedFrame = parseFrameProvenance(parseBoundedJson(frameObj.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest, manifest.frames[i]!);
-    frameIntervals[ref.frame] = parsedFrame.intervals;
-  }
+  for await (const { frame, intervals } of frames) frameIntervals[frame] = intervals;
   const forcingCycle = typeof manifest.source.forcingCycle === 'string' ? manifest.source.forcingCycle : undefined;
 
   const descriptorsPayload = encodeBoundedJson({
@@ -435,15 +413,8 @@ export async function extractBuildPoints(options: {
   const descriptorsKey = `${prefix}/descriptors.json`;
   const descRes = await putImmutableVerified(archiveStore, descriptorsKey, descriptorsPayload, 'application/json', signal);
 
-  // Verify sibling existence before committing manifest last.
-  const siblingTargets = [...partDigests, { key: descriptorsKey, bytes: descRes.bytes, sha256: descRes.sha256 }];
-  const heads = await Promise.all(siblingTargets.map(t => archiveStore.head(t.key, signal)));
-  for (let i = 0; i < siblingTargets.length; i++) {
-    const h = heads[i];
-    if (!h || (h.size >= 0 && h.size !== siblingTargets[i]!.bytes)) {
-      throw new Error('Archive sibling verification failed prior to manifest commit');
-    }
-  }
+  const descriptors = { key: descriptorsKey, sha256: descRes.sha256, bytes: descRes.bytes };
+  await verifyArchiveSiblings(archiveStore, [...partDigests, descriptors], signal);
 
   const primaryPoints = partDigests[0]!;
   const additionalPoints = partDigests.length > 1 ? partDigests.slice(1) : undefined;
@@ -467,7 +438,7 @@ export async function extractBuildPoints(options: {
     files: {
       points: primaryPoints,
       ...(additionalPoints ? { additionalPoints } : {}),
-      descriptors: { key: descriptorsKey, sha256: descRes.sha256, bytes: descRes.bytes }
+      descriptors
     }
   });
   await putImmutableVerified(
@@ -496,32 +467,16 @@ export async function forEachGenerationPointsPart(
   onPart: (rows: PointSampleRow[], partIndex: number) => Promise<void> | void,
   signal?: AbortSignal
 ): Promise<void> {
-  const expectedPrefix = `runs/${genMan.environment}/${genMan.model}/${genMan.buildId}/${genMan.generationHash}/`;
+  const prefix = `runs/${genMan.environment}/${genMan.model}/${genMan.buildId}/${genMan.generationHash}`;
   const parts = [genMan.files.points, ...(genMan.files.additionalPoints ?? [])];
-  let observedRows = 0;
-  for (let i = 0; i < parts.length; i++) {
-    signal?.throwIfAborted();
-    const part = parts[i]!;
-    const expectedKey = i === 0
-      ? `${expectedPrefix}points.json.zst`
-      : `${expectedPrefix}points-part-${String(i).padStart(4, '0')}.json.zst`;
-    if (part.key !== expectedKey) {
-      throw new Error(`Point generation part key outside prefix: ${part.key}`);
-    }
-    if (part.bytes > DEFAULT_MAX_POINTS_DECOMPRESSED_BYTES) {
-      throw new Error(`Point generation part exceeds size budget: ${part.bytes}`);
-    }
-    const obj = await archiveStore.get(part.key, undefined, part.bytes, signal);
-    if (!obj || obj.bytes.byteLength !== part.bytes || sha256Hex(obj.bytes) !== part.sha256) {
-      throw new Error(`Points missing or corrupt: ${part.key}`);
-    }
-    const decoded = decodePointsZst(obj.bytes);
-    observedRows += decoded.length;
-    await onPart(decoded, i);
-  }
-  if (observedRows !== genMan.rowCount) {
-    throw new Error(`Point generation rowCount mismatch: expected ${genMan.rowCount}, got ${observedRows}`);
-  }
+  await readGenerationParts(archiveStore, {
+    prefix, kind: 'points', parts, maxBytes: DEFAULT_MAX_POINTS_DECOMPRESSED_BYTES, rowCount: genMan.rowCount
+  }, async (bytes, index) => {
+    const payload = decodePointsZst(bytes);
+    const rows = payload.length;
+    await onPart(payload, index);
+    return rows;
+  }, signal);
 }
 
 /** @internal Read bounded generations for extraction checks. */

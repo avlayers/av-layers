@@ -48,6 +48,8 @@ export const daysOf = ({ cycle, end }: Pick<Run, 'cycle' | 'end'>): number =>
 export const DAYS = 7;
 /** The forecast of a place. All times in the feed are epoch ms. */
 export interface Week {
+  /** First forecast hour among the runs chosen for this place, when known. */
+  readonly start?: number;
   /** The air at a moment: null if no run has it, undefined while it is loading. */
   at(ms: number): Hour | null | undefined;
   /** The run of a moment: the finest one that has it. */
@@ -110,6 +112,7 @@ export type XcPolar = XcPolarId;
 export type XcMode = XcRouteMode;
 export const XC_POLARS_LIST = XC_POLARS;
 export const XC_MODES_LIST = XC_ROUTE_MODES;
+export { XC_MAX_KM } from '@av/contracts/xc-polars';
 export interface XcOptions {
   readonly shape: XcShape;
   readonly window: XcWindow;
@@ -163,7 +166,10 @@ export interface XcEstimate extends FromRun {
   readonly recommendedMode: XcMode | null;
   readonly unflyableReason: UnflyableReason | null;
   readonly unflyableDetail?: XcUnflyableDetail | undefined;
+  /** The best route of each type, best first. */
   readonly routes: readonly XcTask[];
+  /** Routes that go elsewhere and rank close behind the best of their type, best first. */
+  readonly alternatives?: readonly XcTask[] | undefined;
 }
 /** Height of the wind on the map: at the surface, at the top of the lift, or in metres above the sea or the ground. */
 export type WindHeight =

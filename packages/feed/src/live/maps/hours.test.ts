@@ -8,6 +8,7 @@ import { CLEAR, noon, slope } from '../../../../pilot/test/noon.ts';
 import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsource.ts';
 import type { Standing } from '../../feed.ts';
 import { blank, LOADING, ready, valueOf, type Reading } from '../../reading.ts';
+import { standIn } from '../../standin.ts';
 import { nativeGrid } from '../cells.ts';
 import type { Column } from './column.ts';
 import type { Columns } from './columns.ts';
@@ -108,6 +109,18 @@ describe('the hours of a view', () => {
     expect(hour.lift.climb).toBeCloseTo(peakNetClimbMps(2)!, 0);
     const heights = [1220, 1300, 1450, 1700, 2200, 2700, 3200, 4200];
     expect(hour.levels.map(({ z, u }) => [z, u])).toEqual(heights.map(z => [z, 9]));
+  });
+  it('checks the tile run before a partial hour stands in', async () => {
+    const { maps } = mapSourceWith({ layers: LAYERS, ground: 1200, wind: () => [4, 0] });
+    const { frame } = valueOf(maps.viewAt(box, 0, { model: null }))!;
+    const isWithdrawn = vi.fn(() => false);
+    const source = { ...frame, run: { ...frame.run, isWithdrawn } };
+    const hours = createHours(maps, () => ({ ...NO_COLUMNS, lack: LOADING }));
+    const found = await answerOf(() => hours({ box, step: 0, frame: source, places: [], repeat() {} }));
+    const hour = valueOf(found)!(PLACE);
+    expect(standIn(hour)?.u).toBe(4);
+    isWithdrawn.mockReturnValue(true);
+    expect(standIn(hour)).toBeUndefined();
   });
   it('of a wide map are read from its coarse tiles', async () => {
     const { maps } = mapSourceWith({ layers: LAYERS, lift: evenLift(2600, 1400) });

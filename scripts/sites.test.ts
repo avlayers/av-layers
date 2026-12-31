@@ -3,7 +3,7 @@ import { useTempDirs } from '~tests/temp-dirs.js';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { FIT_OFF, leeSide, tailWind, launchFit } from '../apps/preview/src/features/sites/launch-fit';
-import { tileKey } from '../apps/preview/src/features/sites/site-catalog';
+import { siteTileAt as tileKey } from '@av/client/sites';
 import { launchGround, launchTerrain, patchWindow } from './site-terrain';
 import { launchWind, oDirection, regionFinder, repaired, siteIndex, siteTiles, writtenSectors } from './sites';
 

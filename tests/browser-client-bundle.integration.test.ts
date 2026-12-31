@@ -33,7 +33,7 @@ it('bundles the validated ApiClient without forecast or server modules', async (
   expect(emitted.some(id => id.includes('/node_modules/zod/'))).toBe(true);
   expect(emitted.some(id => id.endsWith('/contracts/src/publication.ts'))).toBe(true);
   expect(emitted.some(id => id.endsWith('/contracts/src/point-products.ts'))).toBe(true);
-  expect(emitted.some(id => id.includes('/packages/forecast/'))).toBe(false);
+  expect(emitted.some(id => /\/packages\/(forecast|records)\//.test(id))).toBe(false);
 });
 
 it('rejects CSS over its gzip budget', async () => {

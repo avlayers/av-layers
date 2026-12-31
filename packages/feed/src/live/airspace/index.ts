@@ -1,11 +1,12 @@
 /** Airspace over a view, from the tiles of the site. */
+import { tileKey, TILE_ZOOM as ZOOM } from '@av/contracts/airspace';
 import { WORLD, type Box, type Pos } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import type { Airspace } from '../../feed.ts';
 import { blank, joined, unserved, valueOf, type Reading } from '../../reading.ts';
 import { tilesUnder } from '../block.ts';
 import type { RequestCache } from '../requests.ts';
-import { partsOf, SIDE, ZOOM, type Part } from './tile.ts';
+import { partsOf, SIDE, type Part } from './tile.ts';
 
 interface AirspaceOptions {
   readonly requests: RequestCache;
@@ -90,7 +91,7 @@ export function createAirspace({
     const known = filled();
     if (known.state !== 'ready') return known;
     const present = block.tiles.flatMap(([x, y], i) => {
-      if (!known.value.has(x * ACROSS + y)) return [];
+      if (!known.value.has(tileKey(x, y))) return [];
       const rawX = block.left + (i % block.wide);
       return [{ x, y, rawX, dx: Math.floor(rawX / ACROSS) * WORLD }];
     });

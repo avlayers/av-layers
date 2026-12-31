@@ -22,28 +22,23 @@ export const localBars = (spot: Spot, day: number, assess = (ms: number): Assess
   barsFrom(hoursThere(spot, day).map(assess), spot);
 
 let near: Reading<Spot> | null = null;
-/** The start of the open route. */
-const startOnly = (): Pos | undefined => (S.pane === 'route' ? S.route.points[0] : undefined);
-/** On the map, or under a pane of a phone. */
-const isStillThere = ({ at }: Spot): boolean => {
-  if (isInView(at)) return true;
-  if (isWide()) return false;
-  const box = wholeBox();
-  return isInBox(box, [xNear(at[0], (box[0] + box[2]) / 2), at[1]]);
-};
 /**
  * The place that stands for the view: the launch nearest to the start of a new route, else the one that the pilot had open last, else the one
  * nearest to the centre of the map. Without launches it is the start or the centre itself. A launch stands for the view as long as it is there,
  * and the one of the pilot again when it is back.
  */
 function nearest(): Reading<Spot> {
-  const start = startOnly();
-  const launches = viewFeed().launches(wholeBox());
+  const box = wholeBox();
+  const isThere = (at: Pos): boolean =>
+    isInView(at) || (!isWide() && isInBox(box, [xNear(at[0], (box[0] + box[2]) / 2), at[1]]));
+  const p0 = S.pane === 'route' && S.route.points[0];
+  const start = p0 && isThere(p0) ? p0 : undefined;
+  const launches = viewFeed().launches(box);
   const all = valueOf(launches);
   /** As the feed has it now: a launch can get its ground and its sectors later. One that stands in must be in the list. */
   const current = (spot: Spot | null, isOwn: boolean): Spot | null => {
     const now = spot && (all?.find(({ id }) => id === spot.id) ?? (isOwn || !all ? spot : null));
-    return now && isStillThere(now) ? now : null;
+    return now && isThere(now.at) ? now : null;
   };
   const kept = start ? null : (current(S.lastSite, true) ?? current(S.standIn, false));
   if (kept) {
@@ -62,12 +57,11 @@ function nearest(): Reading<Spot> {
 /** The bars of a launch, or why they are missing. */
 export const readBars = (spot: Spot, day: number, choice: Choice = chosen()): Reading<Bars> =>
   mapReading(weekOf(spot, choice, msOf(noonOf(day))), () => launchBars(spot, day, choice));
+const barsOf = (place: Reading<Spot>, day: number, choice?: Choice): Reading<Bars> =>
+  place.state === 'ready' ? readBars(place.value, day, choice) : place;
 /** The bars of the place that stands for the view. */
-export function viewBars(day: number, choice: Choice = chosen()): Reading<Bars> {
-  if (isHeld('bars')) return LOADING;
-  const place = nearest();
-  return place.state === 'ready' ? readBars(place.value, day, choice) : place;
-}
+export const viewBars = (day: number, choice?: Choice): Reading<Bars> =>
+  isHeld('bars') ? LOADING : barsOf(nearest(), day, choice);
 
 type DayBars = (day: number) => Reading<Bars>;
 interface Provider {
@@ -88,12 +82,8 @@ const providers = new Map<Pane, Provider>();
 export const provideBars = (pane: Pane, provider: Provider): void => {
   providers.set(pane, provider);
 };
-function siteBars(day: number, choice: Choice = chosen()): Reading<Bars> {
-  const site = siteNow();
-  return site.state === 'ready' ? readBars(site.value, day, choice) : site;
-}
-const siteName = (): string => S.site?.name ?? '';
-provideBars('launch', { bars: siteBars, name: siteName, place: middle });
+const siteBars = (day: number, choice?: Choice): Reading<Bars> => barsOf(siteNow(), day, choice);
+provideBars('launch', { bars: siteBars, name: () => S.site?.name ?? '', place: middle });
 function paneProvider(): Provider | null {
   const pane = S.pane;
   const provider = pane && providers.get(pane);
@@ -115,15 +105,14 @@ export function hillsBefore(day: number): Bars {
 }
 /** The place whose bars stand for the view; null while the bars are those of a pane. */
 export const representative = (): Spot | null => (paneProvider() ? null : valueOf(nearest()));
-const viewName = (): string => representative()?.name ?? '';
 const isLaunchOpen = (): boolean => S.pane === 'launch';
 /** The place that the screen is about: the open one, or the one that stands for the view, also during a flight. */
 export const placeNow = (): Reading<Spot> => (isLaunchOpen() ? siteNow() : nearest());
 /** Its bars from one model. */
 export const modelBars = (day: number, choice: Choice): Reading<Bars> =>
-  isLaunchOpen() ? siteBars(day, choice) : viewBars(day, choice);
+  (isLaunchOpen() ? siteBars : viewBars)(day, choice);
 /** What the bars are the hours of. */
-export const barsName = (): string => (paneProvider()?.name ?? viewName)();
+export const barsName = (): string => paneProvider()?.name() ?? representative()?.name ?? '';
 /** The place whose forecast is on the screen; null while the launches are loading, and while the hours of the view are held back. */
 export function forecastPlace(): LatLon | null {
   const provider = paneProvider();

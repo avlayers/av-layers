@@ -22,6 +22,8 @@ export function checkCalls(c: Case, calls: readonly Call[]): { tools: string[]; 
         const zone = zoneOf(c);
         return instant(value, zone) === instant(String(expected[key]), zone);
       }
+      // Turnpoints match by place: a name or label the assistant adds is not a different route.
+      if (name === 'route' && key === 'points' && Array.isArray(value) && Array.isArray(expected[key])) return samePlaces(value, expected[key] as unknown[]);
       return isDeepStrictEqual(value, expected[key]);
     };
     if (!successful.some(call => call.name === name && keys.every(key => matches(key, (call.args as Record<string, unknown>)[key])))) {
@@ -30,13 +32,23 @@ export function checkCalls(c: Case, calls: readonly Call[]): { tools: string[]; 
   }
   for (const name of c.expect.must_not_call ?? []) if (names.includes(name)) tools.push(`called ${name}`);
   if (calls.length > c.expect.max_calls) tools.push(`${calls.length} calls, at most ${c.expect.max_calls}`);
-  const args = (c.expect.args ?? []).flatMap(rule => calls.filter(call => call.name === rule[0] && !call.isError).flatMap(call => argFailure(rule, call.args)));
+  // `once`: one call giving the argument is enough (a reach map read after a line takes no pace); every value given still passes.
+  const args = (c.expect.args ?? []).flatMap(rule => {
+    const [tool, arg, test] = rule, given = calls.filter(call => call.name === tool && !call.isError);
+    const lacking = given.filter(call => (call.args as Record<string, unknown>)[arg] === undefined);
+    const missing = test.optional || !lacking.length || (test.once && lacking.length < given.length) ? [] : [`${tool}.${arg}=undefined missing`];
+    return [...missing, ...given.filter(call => !lacking.includes(call)).flatMap(call => argFailure(rule, call.args))];
+  });
   return { tools, args };
 }
 
+const samePlaces = (got: unknown[], want: unknown[]) => got.length === want.length && got.every((p, i) => {
+  const a = p as { lat?: unknown; lon?: unknown }, b = want[i] as { lat: number; lon: number };
+  return typeof a.lat === 'number' && typeof a.lon === 'number' && Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lon - b.lon) < 1e-4;
+});
+
 function argFailure([tool, arg, test]: ArgRule, args: unknown): string[] {
   const value = (args as Record<string, unknown>)[arg], label = `${tool}.${arg}=${JSON.stringify(value)}`;
-  if (value === undefined) return test.optional ? [] : [`${label} missing`];
   if (test.equals !== undefined && value !== test.equals) return [`${label}, want ${test.equals}`];
   if (test.between && !(typeof value === 'number' && value >= test.between[0] && value <= test.between[1])) return [`${label}, want ${test.between.join('-')}`];
   if (test.near && !(typeof value === 'number' && Math.abs(value - test.near[0]) <= test.near[1])) return [`${label}, want ${test.near[0]} +-${test.near[1]}`];

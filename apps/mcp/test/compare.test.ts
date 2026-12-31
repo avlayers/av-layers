@@ -42,6 +42,28 @@ describe('compare', () => {
     expect(calls.filter(path => /\/(sample|profile)$/.test(path)).length).toBeLessThan(20);
   });
 
+  it('pairs a late failed reference with its model across four simultaneous reads', async () => {
+    const api = client(), disposed = vi.fn(), order: string[] = [];
+    vi.spyOn(api, 'latest').mockImplementation(async model => ({ ...build, manifest: { ...build.manifest, model } }));
+    let active = 0, peak = 0;
+    vi.spyOn(api, 'pointSeries').mockImplementation(({ manifest: { model } }) => ({
+      dispose: disposed,
+      load: async () => {
+        peak = Math.max(peak, ++active);
+        await new Promise<void>(resolve => setImmediate(resolve));
+        if (model === 'gfs') await new Promise<void>(resolve => setImmediate(resolve));
+        order.push(model); active--;
+        if (model === 'gfs') throw new Error('lost reference');
+        return { frames: [], layers: [] };
+      }
+    }));
+    const day = (await compareForecast(api, place, options)).days[0]!;
+    expect(peak).toBe(4);
+    expect(order.at(-1)).toBe('gfs');
+    expect(day.kind === 'compared' && day.unread_models?.gfs).toBe('failed');
+    expect(disposed).toHaveBeenCalledTimes(order.length);
+  });
+
   it('after dark today reads nothing and says no daylight is left', async () => {
     const night = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T21:30:00Z`), calls: string[] = [];
     const day = (await compareForecast(client(calls), place, { ...options, now: () => night })).days[0]!;

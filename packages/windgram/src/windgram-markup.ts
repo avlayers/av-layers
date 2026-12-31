@@ -4,6 +4,7 @@ import type { climbBandForNet } from '@av/contracts/units';
 import { svgNumber as fmt, unitLabel, type DisplayUnits } from './windgram-format.ts';
 
 export const SVG_NS = 'http://www.w3.org/2000/svg';
+export const svgIdentifier = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 export const escapeMarkup = (value: string) =>
   value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!);
 export const svgText = (x: number, y: number, value: string, attrs = '') =>

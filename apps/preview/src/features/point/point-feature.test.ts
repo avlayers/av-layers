@@ -238,4 +238,20 @@ describe('point map wind readout', () => {
     }
     expect(test.sample).not.toHaveBeenCalled();
   });
+
+  it('delegates followMapFrame to the session without calling session.updateSelection directly', async () => {
+    const test = await harness();
+    await test.feature.open(point);
+    test.session.followMapFrame.mockClear();
+    test.session.updateSelection.mockClear();
+    test.publish.wind.mockClear();
+    test.setWind({ build: test.build, frame: 'f006', sample: test.sample });
+
+    test.feature.followMapFrame('f006');
+
+    expect(test.session.followMapFrame).toHaveBeenCalledExactlyOnceWith('f006');
+    expect(test.session.updateSelection).not.toHaveBeenCalled();
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind · ${expectedStamp(test.build, 'f006')} · 18 km/h`);
+    test.feature.dispose();
+  });
 });

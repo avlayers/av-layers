@@ -15,7 +15,7 @@ import {
   decodeXcKm, decodeXcTile, parseXcFile, XC_FRAME_DAYLIGHT, XC_FRAME_HAZARD, XC_FRAME_UNAVAILABLE,
   XC_OVERVIEW_ZOOM
 } from '@av/contracts/xc-file';
-import { suggestXcRoutes } from '@av/xc';
+import { createXcAirspaceIndex, suggestXcRoutes } from '@av/xc';
 import type { BuildStore } from './build-reader.js';
 import { buildXcFile, readXcLattice } from './xc-file.js';
 
@@ -384,6 +384,7 @@ describe('buildXcFile hazard refinement, corridor gating, and daylight invariant
     const midPolar = new AbortController();
     let airProbes = 0;
     const abortingAirspace = {
+      ...createXcAirspaceIndex(new Map()),
       maxAltitudeM() {
         airProbes++;
         if (airProbes === 1) midPolar.abort(new Error('abort-mid-polars'));

@@ -40,10 +40,13 @@ export type Storage = Pick<Network, 'setStored' | 'isListStored'>;
 export function createCatalogue(api: ApiClient, requests: RequestCache, now: () => number, storage: Storage) {
   let override: Override = {};
   /** The server withdraws a run whose data are wrong, including copies saved on the device. */
-  const isWithdrawn = ({ id, build }: LiveRun): boolean => api.isWithdrawn(id, build.manifest.buildId);
+  const from = (build: PinnedBuild, behind = false): LiveRun => {
+    const { model, buildId } = build.manifest;
+    return runFrom(build, now, api.isWithdrawn.bind(api, model, buildId), behind);
+  };
   /** Call it for every run that is used. */
   const used = (run: LiveRun): LiveRun => {
-    if (isWithdrawn(run)) throw new Error('Run withdrawn');
+    if (run.isWithdrawn()) throw new Error('Run withdrawn');
     storage.setStored(run.build.manifest.buildId, run.isStored);
     return run;
   };
@@ -65,10 +68,10 @@ export function createCatalogue(api: ApiClient, requests: RequestCache, now: () 
   const newest = (model: ModelId): Reading<LiveRun> =>
     override.run?.id === model
       ? ready(override.run)
-      : requests.read('run', model, async signal => used(runFrom(await api.latest(model, { signal }), now)));
+      : requests.read('run', model, async signal => used(from(await api.latest(model, { signal }))));
   /** The catalogue may have changed since the request, including while another model is being refreshed. */
   function checked(answer: Reading<LiveRun>, name: string, key: string): Reading<LiveRun> {
-    if (answer.state !== 'ready' || !isWithdrawn(answer.value)) return answer;
+    if (answer.state !== 'ready' || !answer.value.isWithdrawn()) return answer;
     if (answer.value !== override.run) requests.forget(name, key);
     return blank('failed');
   }
@@ -80,7 +83,7 @@ export function createCatalogue(api: ApiClient, requests: RequestCache, now: () 
     const key = `${build.manifest.buildId}|${before}`;
     const answer = requests.read('older', key, async signal => {
       const older = await earlier(api, model, build, before, signal);
-      return older ? used(runFrom(older, now)) : unserved('archive');
+      return older ? used(from(older)) : unserved('archive');
     });
     return checked(answer, 'older', key);
   };
@@ -94,6 +97,6 @@ export function createCatalogue(api: ApiClient, requests: RequestCache, now: () 
       override = {};
     }
   }
-  return { listed, run, listOf, used, isWithdrawn, under };
+  return { listed, run, listOf, used, from, under };
 }
 export type Catalogue = ReturnType<typeof createCatalogue>;

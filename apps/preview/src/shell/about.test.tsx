@@ -101,7 +101,7 @@ describe('About', () => {
   it('reads the active forecast at the press, including after the point closes', async () => {
     window.history.replaceState(null, '', '/?lat=45.8140&lon=6.2470&site=Home&route=abcd');
     const store = createPreviewStore(createStartup('', null, false).initial);
-    render(<SettingsSheet store={store} commands={{} as PreviewCommands} versions={[]} onClose={() => undefined} onHelp={() => undefined} />, host);
+    render(<SettingsSheet store={store} commands={{} as PreviewCommands} versions={[]} onClose={() => undefined} onGuide={() => undefined} onHelp={() => undefined} />, host);
     host.querySelector<HTMLDetailsElement>('.more-about')!.open = true;
     const report = await vi.waitFor(() => {
       const anchor = host.querySelector<HTMLAnchorElement>('.about-links a');
@@ -123,7 +123,7 @@ describe('About', () => {
     const versions = [{ name: 'v1', path: '/' }, { name: 'v2', path: '/v2/' }];
     const assign = vi.spyOn(location, 'assign').mockImplementation(() => {});
     const store = createPreviewStore(createStartup('', null, false).initial);
-    render(<SettingsSheet store={store} commands={{} as PreviewCommands} versions={versions} onClose={() => undefined} onHelp={() => undefined} />, host);
+    render(<SettingsSheet store={store} commands={{} as PreviewCommands} versions={versions} onClose={() => undefined} onGuide={() => undefined} onHelp={() => undefined} />, host);
     const buttons = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Version"] button')];
     expect(buttons.map(button => [button.textContent, button.getAttribute('aria-pressed')])).toEqual([['v1', 'true'], ['v2', 'false']]);
     buttons[1]!.click();

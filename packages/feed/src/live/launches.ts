@@ -8,6 +8,7 @@ import { Cache } from '@av/sky/cache';
 import { by, mix } from '@av/sky/math';
 import { choiceKey, type Choice, type Standing } from '../feed.ts';
 import { known, lackOf, LOADING, mapReading, ready, valueOf, worstLack, type Reading } from '../reading.ts';
+import { standIn } from '../standin.ts';
 import type { LaunchFiles } from './launchfiles.ts';
 import type { Maps } from './maps/index.ts';
 import type { MapFrame } from './maps/source.ts';
@@ -71,7 +72,10 @@ function createStandIns() {
     if (hour === null) return reading as Reading<null>;
     const key = `${moment}|${lat},${lon}`;
     const held = last.get(key);
-    if (hour === undefined) return held ? ready(held, LOADING) : LOADING;
+    if (hour === undefined) {
+      const previous = standIn(held);
+      return previous ? ready(previous, LOADING) : LOADING;
+    }
     if (held !== hour) last.put(key, hour);
     return reading as Reading<Hour>;
   };

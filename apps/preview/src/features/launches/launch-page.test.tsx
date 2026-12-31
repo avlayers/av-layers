@@ -15,7 +15,7 @@ import { bandSwatches, starSwatch } from '../../layers/bands';
 import { PointCard } from '../point/point-card';
 import { assessedHourPresentation } from '../point/point-widgets';
 import type { Site } from '../sites/site-catalog';
-import { LaunchCatalog } from '../sites/site-slug';
+import { LaunchCatalog } from '../sites/launch-catalog';
 import { LaunchDirectory } from './launch-directory';
 import { LaunchPage, type LaunchPageProps } from './launch-page';
 import { parseLaunchRoute, type LaunchRoute } from './launch-route';

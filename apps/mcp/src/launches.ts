@@ -1,10 +1,11 @@
-import { readBoundedBody } from '@av/client';
-import { eachRow, isShut, validSection, type Site, type SiteIndex } from '@av/client/sites';
+import pMap from 'p-map';
+import { launchSpot, readBoundedBody } from '@av/client';
+import { eachRow, isShut, SITE_ZOOM, siteTileKey, validSection, type Site, type SiteIndex } from '@av/client/sites';
 import { ALL_GOOD, sectorLevel } from '@av/client/launch-fit';
 import { SITE_TILES } from '@av/client/site-version';
 import { closedSiteName, paraglidingExcludedName } from '@av/contracts/site-name';
 import { distanceM } from '@av/contracts/geometry';
-import { launchTileAt } from '@av/contracts/launch-file';
+import { LAUNCH_ZOOM, launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import { windHeightUncertain, type LaunchSite, type Rules } from './hours.ts';
 import type { Place } from './runs.ts';
 import { catalogue, SiteIndexUnavailable } from './site-catalogue.ts';
@@ -19,14 +20,10 @@ const titleRestriction = (name: string) => closedSiteName(name) ? 'closed' : par
 export const launchName = ({ name, restriction }: Pick<NearLaunch, 'name' | 'restriction'>) => ({ name, restriction: restriction ?? titleRestriction(name) });
 
 export const distanceKm = (a: Place, b: Place): number => distanceM(a, b) / 1000;
-/** One key for a launch in the site index, its site tile and the launch file. */
-export const spot = (latE5: number, lonE5: number) => `${latE5},${lonE5}`;
-export const spotOf = ({ lat, lon }: Place) => spot(Math.round(lat * 1e5), Math.round(lon * 1e5));
-
 type Facing = Pick<NearLaunch, 'wind' | 'windEstimated' | 'restriction'>;
 type Winds = ReadonlyMap<string, Facing>;
 // Restrictions belong to the named launch even when another shares its coordinates.
-const siteKey = (site: Site) => spotOf(site) + ':' + site.name;
+const siteKey = (site: Site) => launchSpot(site) + ':' + site.name;
 function facing(site: Site, winds?: Winds): Facing | undefined {
   const restriction = titleRestriction(site.name);
   return restriction ? { restriction } : winds?.get(siteKey(site));
@@ -55,34 +52,26 @@ async function sectors(appOrigin: string, key: number, caller: AbortSignal): Pro
   return winds;
 }
 
-const keyOf = (site: Site) => { const { x, y } = launchTileAt(site.lat, site.lon); return (x >> 2) * 64 + (y >> 2); };
-
-/** Concurrent site-tile fetches: stays within the Worker's 6-connection pool. */
-const TILE_READS = 4;
-
-/** Runs `work` over `keys` with at most `TILE_READS` in flight; a thrown error stops further dequeues and rejects fail-fast. */
-async function readTiles(keys: readonly number[], work: (key: number) => Promise<void>): Promise<void> {
-  const queue = [...keys];
-  let stopped = false;
-  await Promise.all(Array.from({ length: Math.min(TILE_READS, queue.length) }, async () => {
-    while (!stopped) {
-      const key = queue.shift();
-      if (key === undefined) break;
-      try { await work(key); }
-      catch (error) { stopped = true; throw error; }
-    }
-  }));
+// Weather tiles clamp +180° to the final column. Retain that choice when grouping sectors.
+const SHIFT = LAUNCH_ZOOM - SITE_ZOOM;
+function keyOf(site: Site) {
+  const { x, y } = launchTileAt(site.lat, site.lon);
+  return siteTileKey(x >> SHIFT, y >> SHIFT);
 }
+
+/** Leave two of the Worker's six connections for other requests. */
+const SECTOR_READS = 4;
 
 /** Best effort for point and name lookups. Keep a failed tile distinct from a launch without wind directions. */
 export async function launchWinds(appOrigin: string, sites: readonly Site[], signal: AbortSignal) {
-  const keys = [...new Set(sites.map(keyOf))], loaded = new Map<number, Winds>();
-  await readTiles(keys, async key => {
+  const keys = new Set(sites.map(keyOf)), loaded = new Map<number, Winds>();
+  await pMap(keys, async key => {
+    if (signal.aborted) return;
     try { loaded.set(key, await sectors(appOrigin, key, signal)); }
     catch (error) {
       if (!signal.aborted) console.error('site tile', key, String(error));
     }
-  });
+  }, { concurrency: SECTOR_READS });
   return {
     get: (site: Site) => facing(site, loaded.get(keyOf(site))),
     read: (site: Site) => loaded.has(keyOf(site))
@@ -103,10 +92,12 @@ export async function nearbyLaunches(appOrigin: string, place: Place, radiusKm: 
     ordered.sort((a, b) => a.km - b.km);
     if (near.length) {
       // A radius search needs every tile to know which launches it could recommend.
-      const keys = [...new Set(ordered.map(({ site }) => keyOf(site)))], winds = new Map<number, Winds>();
+      const keys = new Set(ordered.map(({ site }) => keyOf(site))), winds = new Map<number, Winds>();
       const abort = new AbortController(), tileSignal = AbortSignal.any([signal, abort.signal]);
       try {
-        await readTiles(keys, async key => { winds.set(key, await sectors(appOrigin, key, tileSignal)); });
+        await pMap(keys, async key => {
+          winds.set(key, await sectors(appOrigin, key, tileSignal));
+        }, { concurrency: SECTOR_READS, signal: tileSignal });
       } catch (error) {
         abort.abort(error);
         throw error;
@@ -158,8 +149,8 @@ export async function launchAt(appOrigin: string, place: Place, signal: AbortSig
   }
   if (!at.length) return { launch: null, facingUnread: false, also: [], nearest };
   at.sort((a, b) => a.distanceKm - b.distanceKm);
-  const winds = await launchWinds(appOrigin, at, signal), key = spotOf(place);
-  const own = at.find(site => spotOf(site) === key) ?? at[0]!;
+  const winds = await launchWinds(appOrigin, at, signal), key = launchSpot(place);
+  const own = at.find(site => launchSpot(site) === key) ?? at[0]!;
   const faced = (site: NearLaunch) => ({ ...site, ...winds.get(site) });
   return { launch: faced(own), facingUnread: !winds.read(own), also: at.filter(site => site !== own).map(faced), nearest: null };
 }
@@ -183,3 +174,15 @@ export function siteAt(found: LaunchAt | null, { launch_altitude_msl_m: given, l
     height: given !== undefined ? 'given' : altitude === undefined ? 'not_checked' : launch ? 'catalogue' : 'model_ground',
     direction: wind ? launch!.windEstimated ? 'estimated_from_terrain' : 'checked' : limits?.wind_from_deg !== undefined ? 'your_directions' : 'not_checked' };
 }
+
+/** The row of an older catalogue's tile at `launch`, as the catalogue tells one launch from the next (`SAME_LAUNCH_KM`): the nearest; undefined when none is. */
+export function nearRow(tile: Pick<LaunchTile, 'latE5' | 'lonE5'>, launch: { lat: number; lon: number }): number | undefined {
+  let best: number | undefined, bestKm = SAME_LAUNCH_KM;
+  for (let i = 0; i < tile.latE5.length; i++) { const km = distanceKm(launch, { lat: tile.latE5[i]! / 1e5, lon: tile.lonE5[i]! / 1e5 }); if (km <= bestKm) { best = i; bestKm = km; } }
+  return best;
+}
+
+/** Launch-file tiles a call unpacks at once: a full tile takes megabytes. */
+export const LAUNCH_TILE_READS = 4;
+/** Launches this close share their weather: `find` lists the best one of them, and a past `point` reads the one this near the place. */
+export const SAME_PLACE_KM = 3;

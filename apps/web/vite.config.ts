@@ -82,7 +82,7 @@ export default defineConfig(({ command, mode }) => ({
             /\/apps\/web\/src\/route\/XcFinder\.tsx$/
           ],
           label: 'XC reach',
-          limit: 11_400
+          limit: 11_800
         }
       ],
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),
@@ -104,6 +104,8 @@ export default defineConfig(({ command, mode }) => ({
       output: {
         chunkFileNames: 'assets/w-[hash].js',
         entryFileNames: 'assets/w-[hash].js',
+        // Combine tiny shared chunks while keeping XC overlays separate.
+        experimentalMinChunkSize: 640,
         hoistTransitiveImports: false
       }
     }

@@ -3,7 +3,7 @@ import { sparseCoverageFromDense } from '@av/contracts';
 import { latlon } from '~tests/science-fixtures.js';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { prepareNativeProfiles } from './native-fields.js';
-import { profileRecordBytes, readProfileRecord, writeProfileRecord } from './profile-pack.js';
+import { profileRecordBytes, readProfileRecord, writeProfileRecord } from '@av/records/profile-pack';
 import { nativeColumnCloudDiagnostics, nativeColumnWindAtHeight } from '@av/soaring';
 
 function fixture(width = 4, height = 3) {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { daylightInBox, isDark } from './facts.ts';
+import { daylightInBox } from './daylight-box.ts';
+import { isDark } from './facts.ts';
 import { latLon, xy, type Box } from './geo.ts';
 
 describe('daylightInBox', () => {

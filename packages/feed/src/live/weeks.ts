@@ -5,6 +5,7 @@ import { Cache } from '@av/sky/cache';
 import { hourOfDay, type Clock } from '../clock.ts';
 import { choiceKey, DAYS, type Choice, type Week } from '../feed.ts';
 import { blank, lackOf, mapReading, ready, valueOf, worstLack, type Reading } from '../reading.ts';
+import { fromRun } from '../standin.ts';
 import { hourFrom, type Frames } from './air.ts';
 import { MAX_DAYS, type DayFrames, type DayOf } from './days.ts';
 import { momentIn, type Moment } from './frames.ts';
@@ -21,7 +22,7 @@ type HourOf = (run: LiveRun, frames: Frames, when: Moment, ms: number, clock: Cl
 /** Caches the calculated hour for its frames, moment and time zone. */
 export function createHourOf(): HourOf {
   const once = createPairCache();
-  return ({ build }, frames, { now, next }, ms, clock) => {
+  return ({ build, isWithdrawn }, frames, { now, next }, ms, clock) => {
     const made = once(frames.now, frames.next, () => new Map<string, Hour | null>());
     const key = `${ms}|${clock.zone}`;
     const cached = made.get(key);
@@ -32,14 +33,15 @@ export function createHourOf(): HourOf {
       validAt: now.at,
       rough: next.shown ? null : ('outlook' as const)
     };
-    const hour = hourFrom(frames, build, when);
+    const hour = fromRun(hourFrom(frames, build, when), isWithdrawn);
     made.set(key, hour);
     return hour;
   };
 }
 
 /** The local hours of a day that are loaded: those that can have light, and one more on both sides for the clock of a neighbour. */
-const [FIRST_HOUR, LAST_HOUR] = [3, 23];
+const FIRST_HOUR = 3;
+const LAST_HOUR = 23;
 const HOURS = Array.from({ length: LAST_HOUR - FIRST_HOUR + 1 }, (_, i) => FIRST_HOUR + i);
 const dayAt = (clock: Clock, ms: number): number => Math.floor(clock.t(ms) / 24);
 
@@ -78,6 +80,7 @@ interface Answer {
 }
 /** Input of a week. */
 interface Sources {
+  readonly chain: readonly LiveRun[];
   readonly parts: Parts;
   /** State of other runs for the place that are loading. */
   readonly lack: Reading<never> | null;
@@ -91,7 +94,9 @@ function findHour({ parts, lack, clock, hourOf }: Sources, ms: number): Answer |
     if (!moment) continue;
     /* waits for the finest run, because a coarser one in the meantime would flicker */
     if (frames.state === 'loading') return undefined;
-    const [now, next] = [moment.now, moment.next].map(({ id }) => valueOf(frames)?.get(id));
+    const day = valueOf(frames);
+    const now = day?.get(moment.now.id);
+    const next = day?.get(moment.next.id);
     const hour = now && next && hourOf(run, { now, next }, moment, ms, clock);
     if (hour) return { hour, run };
   }
@@ -104,6 +109,9 @@ function weekOf(sources: Sources): LiveWeek {
     return found.get(ms);
   };
   return {
+    get start() {
+      return Math.min(...sources.chain.map(run => run.start));
+    },
     at(ms) {
       const answer = find(ms);
       return answer && answer.hour;
@@ -116,8 +124,9 @@ function weekOf(sources: Sources): LiveWeek {
     }
   };
 }
+const framesOf = (parts: readonly Part[]) => parts.map(part => part.frames);
 function readingOf(sources: Sources): Reading<LiveWeek> {
-  const answers = [...sources.parts.values()].flat().map(({ frames }) => frames);
+  const answers = [...sources.parts.values()].flatMap(framesOf);
   const lacks = [...answers.map(lackOf), sources.lack];
   if (answers.some(({ state }) => state === 'ready')) return ready(weekOf(sources), worstLack(lacks));
   return lacks.find(lack => lack?.state === 'loading') ?? worstLack(lacks) ?? blank('outside');
@@ -169,20 +178,26 @@ export function createWeeks({ requests, runs, dayOf, clockOf }: WeeksOptions) {
     const chain = runs.chain(place, choice);
     if (chain.state !== 'ready') return chain;
     const clock = clockOf(place);
+    /* A renewal can change the run's status without changing its build or frames. */
     const builds = chain.value.map(({ build }) => build.manifest.buildId).join('|');
     const repeat = (): unknown => weekFrom(asked, choice, daysAt, cache);
     const parts = new Map(
       daysAt(clock).map(day => {
-        const all = legs.of([builds, clock.zone, clock.date(day)].join('|'), () => legsOn(chain.value, clock, day));
+        const all = legs.of(
+          [builds, clock.zone, clock.date(day)].join('|'),
+          () => legsOn(chain.value, clock, day),
+          chain.value
+        );
         return [day, partsOn(all, (run, ids) => dayOf(run, place, ids, repeat))];
       })
     );
     const lack = lackOf(chain);
-    if (!cache) return readingOf({ parts, lack, clock, hourOf });
-    const days = [...parts.keys()].toSorted((a, b) => a - b);
+    const make = () => readingOf({ chain: chain.value, parts, lack, clock, hourOf });
+    if (!cache) return make();
+    const days = [...parts.keys()].sort((a, b) => a - b);
     const key = [place.lat, place.lon, builds, clock.zone, clock.date(0), days.join(), lack?.state].join('|');
-    const answers = days.flatMap(day => parts.get(day)!.map(({ frames }) => frames));
-    return weeks.of(key, () => readingOf({ parts, lack, clock, hourOf }), answers);
+    const answers = days.flatMap(day => framesOf(parts.get(day)!));
+    return weeks.of(key, make, [...chain.value, ...answers]);
   }
   return {
     /** `first` is the moment whose day loads first, then the days after it. */
@@ -192,7 +207,7 @@ export function createWeeks({ requests, runs, dayOf, clockOf }: WeeksOptions) {
           const open = first === undefined ? 0 : dayAt(clock, first);
           const from = Math.min(0, open);
           const days = Array.from({ length: DAYS }, (_, i) => from + i);
-          return [...days.filter(day => day >= open), ...days.filter(day => day < open)];
+          return open > 0 ? days.slice(open).concat(days.slice(0, open)) : days;
         })
       ),
     /** A marker can read the tile directly. Keep only the hour when the tile leaves. */

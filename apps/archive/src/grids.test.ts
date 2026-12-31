@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   canonicalGridJson,
   CELL_BYTES,
@@ -16,15 +16,9 @@ import {
   type ManifestV5
 } from '@av/contracts';
 import { getProduct } from '@av/contracts/models';
-import {
-  packedCellsFromRange,
-  planSample,
-  planShardedPackedSample,
-  prepareShardedSamplePackLayout,
-  publishedReduction,
-  SAMPLE_SHARD_TARGET_BYTES,
-  sampleCells
-} from '@av/forecast';
+import { packedCellsFromRange, planShardedPackedSample, prepareShardedSamplePackLayout, SAMPLE_SHARD_TARGET_BYTES } from '@av/records/sample-pack';
+import { planSample, publishedReduction, sampleCells } from '@av/contracts/sample-reduction';
+import { readBuildCandidate } from './build-reader.js';
 import { archiveBuildGrid, gridArchiveKey, planarTransposeCells, planarUntransposeCells, restoreGridSample } from './grids.js';
 import { createMemoryArchiveStore, sha256Hex } from './storage.js';
 
@@ -229,9 +223,27 @@ describe('standalone regional full-grid archive & clean-room restore', () => {
     expect(() => planarTransposeCells(new Uint8Array(7))).toThrow('CELL_BYTES');
   });
 
+  it('pins the requested identity before the first read and rejects a different write target', async () => {
+    const { live, buildId } = buildSyntheticRegionalGridFixture();
+    const archiveStore = createMemoryArchiveStore();
+    const request = { liveStore: live, model: 'wrf-va-1km' as const, buildId };
+    const pending = readBuildCandidate(request);
+    request.buildId = buildId.replace('11111111', '22222222');
+    const candidate = await pending;
+    expect(candidate!.source.buildId).toBe(buildId);
+    await expect(archiveBuildGrid({ ...candidate!.source, archiveStore, environment: 'production', buildId: request.buildId }))
+      .rejects.toThrow('Archive candidate changed');
+    expect(archiveStore.raw.size).toBe(0);
+  });
+
   it('archives complete grid bundle and reproduces arbitrary off-roster coordinates from a disposable copy', async () => {
     const { live, buildId, manifest, sparseCov, fineBytes, nativeBytes } = buildSyntheticRegionalGridFixture();
     const archive = createMemoryArchiveStore();
+    const archiveStore = { ...archive, head: (key: string) => key.endsWith('/manifest.json') ? Promise.resolve(null) : archive.head(key) };
+    await expect(archiveBuildGrid({ liveStore: live, archiveStore, environment: 'production', model: 'wrf-va-1km', buildId }))
+      .rejects.toThrow('sibling missing');
+    expect(archive.raw.has(gridArchiveKey('production', 'wrf-va-1km', buildId))).toBe(false);
+    const get = vi.spyOn(live, 'get');
     const gridManifest = await archiveBuildGrid({
       liveStore: live,
       archiveStore: archive,
@@ -258,6 +270,14 @@ describe('standalone regional full-grid archive & clean-room restore', () => {
       buildId
     });
     expect(second).toEqual(gridManifest);
+    const key = `builds/wrf-va-1km/${buildId}/manifest.json`;
+    expect(get.mock.calls.filter(([k]) => k === key)).toHaveLength(2);
+    const standalone = { liveStore: live, archiveStore: archive, environment: 'production', model: 'wrf-va-1km', buildId } as const;
+    live.raw.set(key, { bytes: Buffer.from(JSON.stringify(manifest).replaceAll(buildId, '20261214T120000Z-11111111-1111-4111-8111-111111111111')), etag: 'wrong' });
+    await expect(archiveBuildGrid(standalone)).rejects.toThrow('identity mismatch');
+    live.raw.delete(key);
+    await expect(archiveBuildGrid(standalone)).rejects.toThrow('Missing build manifest');
+    await expect(archiveBuildGrid({ ...standalone, signal: AbortSignal.abort(new Error('stop')) })).rejects.toThrow('stop');
 
     // Clean-room restore from a disposable copy with ZERO live bindings.
     const disposableArchive = createMemoryArchiveStore();

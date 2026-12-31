@@ -7,6 +7,9 @@ import type { Settings as GlideSettings } from '../features/glide/glide-model';
 import { glideOpen } from './exclusive-panels';
 import { offlineFixture } from './services';
 
+/** Half-width of the 3D Snowglobe launch basin in metres (30 km across). */
+export const SNOWGLOBE_RADIUS_M = 15_000;
+
 interface SnowglobeGlideSample {
   readonly lon: number; readonly lat: number; readonly altitude: number; readonly ground: number; readonly distance: number;
 }

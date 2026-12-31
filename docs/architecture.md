@@ -32,6 +32,7 @@ ready, [av-wrf](https://github.com/avlayers/av-wrf) after each
 | --- | --- |
 | [contracts](../packages/contracts/README.md) | Formats, models, layers, grids and palettes |
 | [client](../packages/client/README.md) | API requests, map transport and the route method |
+| [records](../packages/records/README.md) | Packed samples, profiles and wind columns |
 | [forecast](../packages/forecast/README.md) | Forecast fields from model columns |
 | [soaring](../packages/soaring/README.md) | Lift, climb, convergence and star ratings |
 | [thermodynamics](../packages/thermodynamics/README.md) | Moist air and parcels |

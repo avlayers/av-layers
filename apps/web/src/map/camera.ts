@@ -16,7 +16,7 @@ import { clamp, easeInOut, mix } from '@av/sky/math';
 import { durations, heights } from '@av/tokens';
 import { render } from '../core/frames.ts';
 import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
-import { belowButtons, frame, isLandscape, isWide } from '../core/size.ts';
+import { belowButtons, frame, isPaneBeside } from '../core/size.ts';
 import { assign, S, shownLayer, type Extent } from '../core/state.ts';
 import { hasLegend, hidesMap, rests } from '../parts/pane/index.ts';
 import { openTool } from './tools.ts';
@@ -54,7 +54,7 @@ const MARK = { side: 42, above: 8, below: 36 };
 /** Half a turnpoint, px. */
 const TURN = 16;
 /** The buttons on the right: a column on a phone that is held upright, else a row at the top, px. */
-const onRight = (): number => (isWide() || isLandscape() ? 34 : heights.rim + heights.hit);
+const onRight = (): number => (isPaneBeside() ? 34 : heights.rim + heights.hit);
 /** What lies over the map: the buttons at the top and on the right, the altitude of the wind on the left, the legend and the scale, px. */
 const insets = (): Insets => ({
   top: belowButtons(),

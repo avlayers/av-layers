@@ -1,7 +1,8 @@
 # `@av/contracts`
 
 The schemas, models, layers, grids and palettes that the batch, the API and the
-browser share.
+browser share. The [airspace contract](src/airspace.ts) defines tile keys,
+properties and altitude bounds for readers and publishers.
 
 ```ts
 import { manifestV5Schema, type ManifestV5 } from '@av/contracts/publication';

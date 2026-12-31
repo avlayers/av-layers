@@ -29,25 +29,28 @@ export const seriesPrefix = (model: string, buildId: string): string => `series/
 /** Chunks one part object holds: whole chunks of a full window within `SERIES_PART_BYTES`, at least one. */
 export const seriesPartSlots = (chunkBytes: number): number => Math.min(WIND_INDEX_ENTRIES, Math.max(1, Math.floor(SERIES_PART_BYTES / (seriesWindow(chunkBytes) * chunkBytes))));
 
-const digest = z.string().check(z.regex(/^[a-f0-9]{64}$/));
-const object = z.strictObject({ sha256: digest, bytes: z.number().check(z.int(), z.positive(), z.lte(64 * 1024 * 1024)) });
-export const windSeriesSchema = z.strictObject({
-  version: z.literal(1), model: z.string(), buildId: z.string(),
-  /** The published map-data root the copy was built from. */
-  mapData: z.strictObject({ sha256: digest, bytes: z.number().check(z.int(), z.positive()) }),
-  frames: z.array(z.string().check(z.regex(/^[A-Za-z0-9_-]{1,128}$/))).check(z.minLength(1), z.maxLength(256)),
-  kinds: z.array(z.strictObject({
-    kind: z.string().check(z.regex(/^(?:fine|(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9])$/)),
-    chunkBytes: z.number().check(z.int(), z.positive(), z.lte(WIND_CHUNK_LIMIT)),
-    /** Frames a window: `seriesWindow(chunkBytes)` when written. */
-    window: z.number().check(z.int(), z.positive(), z.lte(64)),
-    /** Chunks a part object holds, but for a page's last: `seriesPartSlots(chunkBytes)` when written. */
-    slots: z.number().check(z.int(), z.positive(), z.lte(WIND_INDEX_ENTRIES)),
-    /** Per page: its chunk count, and per window the digest file's SHA-256 and the part objects in order. */
-    pages: z.array(z.strictObject({ count: z.number().check(z.int(), z.positive(), z.lte(WIND_INDEX_ENTRIES)),
-      windows: z.array(z.strictObject({ indexSha256: digest, parts: z.array(object).check(z.minLength(1), z.maxLength(WIND_INDEX_ENTRIES)) })).check(z.minLength(1), z.maxLength(256)) })).check(z.minLength(1), z.maxLength(256))
-  })).check(z.minLength(1), z.maxLength(128))
-});
+/** Only producers and API readers need the full index. Clients validate the public layout below. */
+export const windSeriesSchema = /* @__PURE__ */ (() => {
+  const digest = z.string().check(z.regex(/^[a-f0-9]{64}$/));
+  const object = z.strictObject({ sha256: digest, bytes: z.number().check(z.int(), z.positive(), z.lte(64 * 1024 * 1024)) });
+  return z.strictObject({
+    version: z.literal(1), model: z.string(), buildId: z.string(),
+    /** The published map-data root the copy was built from. */
+    mapData: z.strictObject({ sha256: digest, bytes: z.number().check(z.int(), z.positive()) }),
+    frames: z.array(z.string().check(z.regex(/^[A-Za-z0-9_-]{1,128}$/))).check(z.minLength(1), z.maxLength(256)),
+    kinds: z.array(z.strictObject({
+      kind: z.string().check(z.regex(/^(?:fine|(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9])$/)),
+      chunkBytes: z.number().check(z.int(), z.positive(), z.lte(WIND_CHUNK_LIMIT)),
+      /** Frames a window: `seriesWindow(chunkBytes)` when written. */
+      window: z.number().check(z.int(), z.positive(), z.lte(64)),
+      /** Chunks a part object holds, but for a page's last: `seriesPartSlots(chunkBytes)` when written. */
+      slots: z.number().check(z.int(), z.positive(), z.lte(WIND_INDEX_ENTRIES)),
+      /** Per page: its chunk count, and per window the digest file's SHA-256 and the part objects in order. */
+      pages: z.array(z.strictObject({ count: z.number().check(z.int(), z.positive(), z.lte(WIND_INDEX_ENTRIES)),
+        windows: z.array(z.strictObject({ indexSha256: digest, parts: z.array(object).check(z.minLength(1), z.maxLength(WIND_INDEX_ENTRIES)) })).check(z.minLength(1), z.maxLength(256)) })).check(z.minLength(1), z.maxLength(256))
+    })).check(z.minLength(1), z.maxLength(128))
+  });
+})();
 export type WindSeries = z.infer<typeof windSeriesSchema>;
 
 /** What `GET …/series` tells a download: the frames in copy order, and each kind's chunks and how many frames make its windows. */

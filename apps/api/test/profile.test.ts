@@ -8,14 +8,16 @@ import {
   STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, type LayerId
 } from '@av/contracts';
 import {
-  FINE_CELL, FINE_CELL_OUTPUT, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE,
-  WIND_FINE_CELL_BYTES, WIND_FINE_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout
+  FINE_CELL, FINE_CELL_OUTPUT,
+  WIND_FINE_CELL_BYTES, WIND_FINE_TILE_SIZE, encodeTileMask, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout
 } from '@av/contracts/wind-data';
 import { dewpointFromGfsV16RhC } from '@av/thermodynamics';
 import { nativeColumnCloudDiagnostics, nativeColumnHumidityAtHeight } from '@av/soaring';
-import { prepareShardedSamplePackLayout, profileRecordBytes } from '@av/forecast';
+import { prepareShardedSamplePackLayout } from '@av/records/sample-pack';
+import { profileRecordBytes } from '@av/records/profile-pack';
 import { coverageMemory } from '../src/coverage';
 import { inFlightAllocationBytes, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST } from '../src/resources';
+import { readPointFineTerrainM } from '../src/wind-data';
 import { createApp } from '../src/index';
 import { apiRequest, bodyOf, fetchApi, gate, limiter, MemoryCache, rangeCalls, sha256Hex, storeManifest, waitContext, workerEnv, wrapGet } from './api-env';
 import { NOW, attachNativeProfiles, createGroupedV5Fixture, createV5Fixture, finePoint, nativePoint } from './v5-fixture';
@@ -554,7 +556,7 @@ describe('native profile API', () => {
     assertReleased(legacy);
   });
 
-  function attachTerrain(f: Fixture) {
+  function attachTerrain(f: Fixture, version = 5, mask?: number) {
     const native = f.manifest.surfaces.find(s => s.kind === 'native')!;
     const fine = f.manifest.surfaces.find(s => s.kind === 'fine')!;
     const prefix = `builds/gfs/${f.buildId}/map-data`;
@@ -585,7 +587,25 @@ describe('native profile API', () => {
     setFineCell(summitCell.c, summitCell.r, 2600, true);
     setFineCell(oceanCell.c, oceanCell.r, 0, false);
 
-    const finePlanes = fineChunks.map(chunk => toBytePlanes(chunk, WIND_FINE_CELL_BYTES));
+    setFineCell(12, 17, 0, false);
+    setFineCell(10, 16, 0);
+    setFineCell(11, 16, -75);
+    const first = new DataView(fineChunks[0]!.buffer);
+    const pos = (column: number) => (16 * WIND_FINE_TILE_SIZE + column) * WIND_FINE_CELL_BYTES;
+    first.setUint8(pos(10) + FINE_CELL.aglFlags, STATUS_OUTSIDE | SUPPORT_CUMULUS);
+    first.setUint8(pos(11) + FINE_CELL.mslFlags, STATUS_OUTSIDE | SUPPORT_CUMULUS);
+    first.setUint8(pos(26) + FINE_CELL.packed, FINE_CELL_OUTPUT | STATUS_UNAVAILABLE);
+    first.setUint8(pos(27) + FINE_CELL.packed, 0x20);
+    first.setUint8(pos(28) + 9, 1);
+    if (fine.grid.width > 64 && fine.grid.height > 64) {
+      setFineCell(63, 63, 2100);
+      setFineCell(64, 63, 2200);
+      setFineCell(63, 64, 2300);
+      setFineCell(64, 64, 2588);
+    }
+    const fineMask = mask === undefined ? undefined : encodeTileMask(Uint8Array.of(mask), fineLayout.count);
+    const stored = fineChunks.filter((_, i) => mask === undefined || mask & (1 << i));
+    const finePlanes = version === 4 ? stored : stored.map(chunk => toBytePlanes(chunk, WIND_FINE_CELL_BYTES));
     const fineBin = new Uint8Array(finePlanes.reduce((sum, c) => sum + c.byteLength, 0));
     const fineIdx = new Uint8Array(finePlanes.length * 32);
     for (let i = 0, off = 0; i < finePlanes.length; i++) {
@@ -598,7 +618,7 @@ describe('native profile API', () => {
     const dummyWind = new Uint8Array(windLayoutInfo.count * windLayoutInfo.chunkBytes);
     const dummyWindIdx = new Uint8Array(windLayoutInfo.count * 32);
     const lift = liftOverviewStrides(fine.grid).map(stride => {
-      const { total, chunkBytes } = liftOverviewLayout(fine.grid, stride);
+      const { count: total, chunkBytes } = liftOverviewLayout(fine.grid, stride, stride === 2 ? stored.length : undefined);
       return { stride, shards: [{ bytes: total * chunkBytes, sha256: 'a'.repeat(64), indexSha256: 'b'.repeat(64), count: total }] };
     });
     const frameRefs = f.manifest.frames.map(frame => {
@@ -607,9 +627,9 @@ describe('native profile API', () => {
       const windBinRef = putObj(`${prefix}/${frame.id}/wind-0.bin`, dummyWind);
       const windIdxRef = putObj(`${prefix}/${frame.id}/wind-0.idx`, dummyWindIdx);
       const descBytes = new TextEncoder().encode(JSON.stringify({
-        version: 5, frame: frame.id, levels: 2, tileSize: windTileSize, fineTileSize: WIND_FINE_TILE_SIZE,
+        version, fineMask, frame: frame.id, levels: 2, tileSize: windTileSize, fineTileSize: WIND_FINE_TILE_SIZE,
         wind: [{ ...windBinRef, indexSha256: windIdxRef.sha256, count: windLayoutInfo.count }],
-        fine: [{ ...fineBinRef, indexSha256: fineIdxRef.sha256, count: fineLayout.count }],
+        fine: [{ ...fineBinRef, indexSha256: fineIdxRef.sha256, count: stored.length }],
         lift
       }));
       const descRef = putObj(`${prefix}/${frame.id}.json`, descBytes);
@@ -620,7 +640,7 @@ describe('native profile API', () => {
     f.manifest.mapData = mapDataRef;
     storeManifest(f);
     const ptrKey = 'catalog/gfs/latest.json';
-    const ptr = JSON.parse(new TextDecoder().decode(f.objects.get(ptrKey)!)) as { retained: Array<Record<string, unknown>> };
+    const ptr = contracts.storedModelPointerSchema.parse(JSON.parse(new TextDecoder().decode(f.objects.get(ptrKey)!)));
     ptr.retained[0]!.mapData = mapDataRef;
     f.objects.set(ptrKey, new TextEncoder().encode(JSON.stringify(ptr)));
 
@@ -629,8 +649,42 @@ describe('native profile API', () => {
       return `lat=${pt.lat}&lon=${pt.lon}&frame=h001,h002`;
     };
 
-    return { prefix, atCell, valleyCell, boundaryCell, summitCell, oceanCell };
+    return { prefix, entry: ptr.retained[0]!, atCell, valleyCell, boundaryCell, summitCell, oceanCell };
   }
+
+  it('reads static fine terrain without lift validation, rejecting reserved bytes even on warm reads', async () => {
+    const f = fixture();
+    const { entry } = attachTerrain(f);
+    const { ctx } = waitContext(), signal = new AbortController().signal;
+    const terrain = (x: number, y = 16) => {
+      const { lat, lon } = finePoint(x, y);
+      return readPointFineTerrainM(f.bucket, f.manifest, entry, lat, lon, ctx, signal);
+    };
+    expect(await terrain(12)).toBe(999);
+    const first = f.get.mock.calls.length;
+    expect(await terrain(12.2)).toBeCloseTo(1199.2, 6);
+    expect(await terrain(12, 16.8)).toBeNull();
+    expect(await terrain(10)).toBe(0);
+    expect(await terrain(11)).toBe(-75);
+    expect(await terrain(26)).toBeNull();
+    expect(await terrain(25.5)).toBe(2000);
+    for (const x of [27, 28]) await expect(terrain(x)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
+    expect(f.get.mock.calls).toHaveLength(first);
+    assertReleased(f);
+  });
+
+
+  it.each([undefined, 0b0101])('reads only stored v4 tiles at a four-way corner with mask %s', async mask => {
+    const grid = { ...column, width: 64, height: 34, dx: 360 / 64, dy: -0.5 };
+    const f = attachNativeProfiles(createV5Fixture({ grid, nativeLayers: layers, nativeValue }));
+    const { entry } = attachTerrain(f, 4, mask);
+    const { ctx } = waitContext(), signal = new AbortController().signal;
+    const at = (col: number) => readPointFineTerrainM(f.bucket, f.manifest, entry, 17 - 63.5 * 0.25, -180 + col * 360 / 128, ctx, signal);
+    expect(await at(63.5)).toBe(mask ? 2100 : 2297);
+    if (mask) expect(await at(63.9)).toBeNull();
+    expect(ranges(f).filter(([key]) => key.endsWith('fine-0.bin'))).toHaveLength(mask ? 2 : 4);
+    assertReleased(f);
+  });
 
   function coldProfile() {
     const grid = { ...column, width: 64, dx: 360 / 64 };
@@ -836,76 +890,7 @@ describe('native profile API', () => {
         ]
       })
     });
-    const native = f.manifest.surfaces.find(s => s.kind === 'native')!;
-    const fine = f.manifest.surfaces.find(s => s.kind === 'fine')!;
-    const prefix = `builds/gfs/${f.buildId}/map-data`;
-    const putObj = (key: string, bytes: Uint8Array) => {
-      const digest = sha256Hex(bytes);
-      f.objects.set(key, bytes);
-      f.shardSha.set(key, digest);
-      return { bytes: bytes.byteLength, sha256: digest };
-    };
-    const fineLayout = windLayout(fine.grid.width, fine.grid.height, WIND_FINE_TILE_SIZE);
-    const fineTilesAcross = Math.ceil(fine.grid.width / WIND_FINE_TILE_SIZE);
-    const fineChunks = Array.from({ length: fineLayout.count }, () => new Uint8Array(fineLayout.chunkBytes));
-    const setFineCell = (col: number, row: number, elevationM: number, output = true) => {
-      const tile = Math.floor(row / WIND_FINE_TILE_SIZE) * fineTilesAcross + Math.floor(col / WIND_FINE_TILE_SIZE);
-      const pos = ((row % WIND_FINE_TILE_SIZE) * WIND_FINE_TILE_SIZE + (col % WIND_FINE_TILE_SIZE)) * WIND_FINE_CELL_BYTES;
-      const view = new DataView(fineChunks[tile]!.buffer);
-      view.setInt16(pos + FINE_CELL.terrain, elevationM, true);
-      view.setUint8(pos + FINE_CELL.mslFlags, output ? STATUS_VALID : STATUS_OUTSIDE);
-      view.setUint8(pos + FINE_CELL.aglFlags, output ? STATUS_VALID : STATUS_OUTSIDE);
-      view.setUint8(pos + FINE_CELL.packed, output ? (STATUS_VALID | FINE_CELL_OUTPUT) : STATUS_OUTSIDE);
-    };
-    for (let r = 0; r < fine.grid.height; r++) for (let c = 0; c < fine.grid.width; c++) setFineCell(c, r, 2000, true);
-    // Fine cell (12, 16) sits at native cell (6, 8) center with 999 m valley terrain;
-    // fine cell (13, 16) sits 0.5 native cells east with 2000 m terrain, and (12, 17) is outside fine DEM.
-    setFineCell(12, 16, 999, true);
-    setFineCell(13, 16, 2000, true);
-    setFineCell(12, 17, 0, false);
-
-    const finePlanes = fineChunks.map(chunk => toBytePlanes(chunk, WIND_FINE_CELL_BYTES));
-    const fineBin = new Uint8Array(finePlanes.reduce((sum, c) => sum + c.byteLength, 0));
-    const fineIdx = new Uint8Array(finePlanes.length * 32);
-    for (let i = 0, off = 0; i < finePlanes.length; i++) {
-      fineBin.set(finePlanes[i]!, off);
-      off += finePlanes[i]!.byteLength;
-      fineIdx.set(Buffer.from(sha256Hex(finePlanes[i]!), 'hex'), i * 32);
-    }
-    const windTileSize = 16;
-    const windLayoutInfo = windLayout(native.grid.width, native.grid.height, windTileSize, 2);
-    const dummyWind = new Uint8Array(windLayoutInfo.count * windLayoutInfo.chunkBytes);
-    const dummyWindIdx = new Uint8Array(windLayoutInfo.count * 32);
-    const liftStride = 2;
-    const liftTiles = Math.ceil(Math.ceil(fine.grid.width / liftStride) / LIFT_OVERVIEW_TILE_SIZE) * Math.ceil(Math.ceil(fine.grid.height / liftStride) / LIFT_OVERVIEW_TILE_SIZE);
-    const liftChunkBytes = LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES;
-    const dummyLift = new Uint8Array(liftTiles * liftChunkBytes);
-    const dummyLiftIdx = new Uint8Array(liftTiles * 32);
-
-    const frameRefs = f.manifest.frames.map(frame => {
-      const fineBinRef = putObj(`${prefix}/${frame.id}/fine-0.bin`, fineBin);
-      const fineIdxRef = putObj(`${prefix}/${frame.id}/fine-0.idx`, fineIdx);
-      const windBinRef = putObj(`${prefix}/${frame.id}/wind-0.bin`, dummyWind);
-      const windIdxRef = putObj(`${prefix}/${frame.id}/wind-0.idx`, dummyWindIdx);
-      const liftBinRef = putObj(`${prefix}/${frame.id}/lift-0.bin`, dummyLift);
-      const liftIdxRef = putObj(`${prefix}/${frame.id}/lift-0.idx`, dummyLiftIdx);
-      const descBytes = new TextEncoder().encode(JSON.stringify({
-        version: 5, frame: frame.id, levels: 2, tileSize: windTileSize, fineTileSize: WIND_FINE_TILE_SIZE,
-        wind: [{ ...windBinRef, indexSha256: windIdxRef.sha256, count: windLayoutInfo.count }],
-        fine: [{ ...fineBinRef, indexSha256: fineIdxRef.sha256, count: fineLayout.count }],
-        lift: [{ stride: liftStride, shards: [{ ...liftBinRef, indexSha256: liftIdxRef.sha256, count: liftTiles }] }]
-      }));
-      const descRef = putObj(`${prefix}/${frame.id}.json`, descBytes);
-      return { id: frame.id, ...descRef };
-    });
-    const rootBytes = new TextEncoder().encode(JSON.stringify({ version: 1, model: 'gfs', buildId: f.buildId, frames: frameRefs }));
-    const mapDataRef = putObj(`${prefix}.json`, rootBytes);
-    f.manifest.mapData = mapDataRef;
-    storeManifest(f);
-    const ptrKey = 'catalog/gfs/latest.json';
-    const ptr = JSON.parse(new TextDecoder().decode(f.objects.get(ptrKey)!)) as { retained: Array<Record<string, unknown>> };
-    ptr.retained[0]!.mapData = mapDataRef;
-    f.objects.set(ptrKey, new TextEncoder().encode(JSON.stringify(ptr)));
+    attachTerrain(f);
 
     // 1. Valley fine cell (12, 16) -> native donor (6, 8), fineTerrainM = 999 m -> belowGroundBridgeExceeded = true
     const valleyPt = finePoint(12, 16);

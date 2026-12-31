@@ -8,6 +8,7 @@ const render = vi.fn((_host: HTMLElement, _payload: unknown, _build: unknown, _o
 const dispose = vi.fn();
 vi.mock('@av/windgram', () => ({ renderPointWindgram: render, disposePointWindgram: dispose }));
 
+import { importWithStyles } from '../../platform/import-with-styles';
 import { createPointSession } from './point-session';
 
 const previous = { value: null as unknown, listeners: new Set<() => void>() };
@@ -666,6 +667,30 @@ describe('point card values', () => {
     await session.expand();
     expect(render).toHaveBeenCalledTimes(1);
     expect((render.mock.calls[0]?.[3] as { loading?: boolean }).loading).toBe(false);
+    expect((render.mock.calls[0]?.[3] as { importModule?: unknown }).importModule).toBe(importWithStyles);
+    session.dispose();
+  });
+
+  it('updates selection once inside followMapFrame', async () => {
+    const test = harness();
+    const update = vi.fn();
+    render.mockReturnValue(update as never);
+    const publishCard = vi.fn();
+    test.series.followMapFrame = vi.fn((id: string | null) => { if (id) test.series.frameId = id; });
+    test.series.load = async (_h, _f, view) => { await view.prepare?.(); view.onProgress({ frames: [] }, 8, false); };
+    const session = createPointSession({
+      ...test.options,
+      publish: { ...test.options.publish, card: publishCard }
+    });
+    await session.open({ lat: 40, lon: -100 });
+    update.mockClear();
+    publishCard.mockClear();
+
+    session.followMapFrame('f027');
+
+    expect(test.series.followMapFrame).toHaveBeenCalledExactlyOnceWith('f027');
+    expect(publishCard).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledExactlyOnceWith('f027', 'metric', 'f024', undefined, 0, 'paper');
     session.dispose();
   });
 });

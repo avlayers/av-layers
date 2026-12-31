@@ -1,7 +1,7 @@
 import { solarPosition } from '@av/solar';
 import { FAI_MIN_SHARE } from './fai.ts';
 import { XC_POLARS, XC_ROUTE_MODES, type XcPolarId, type XcRouteMode, type XcShapeMode, type XcWindowMode } from './layers.ts';
-import { solarDayIndex } from './xc-day.ts';
+import { solarDayIndex, solarDayWindow } from './xc-day.ts';
 import * as z from './zod.ts';
 
 export { type XcRouteMode, type XcShapeMode, type XcWindowMode };
@@ -142,8 +142,38 @@ export interface RouteEstimateResponse {
     readonly unflyableReason: UnflyableReason | null;
     readonly unflyableDetail?: UnflyableDetail;
   };
+  /** The best route of each type, best first. */
   readonly routes: readonly SuggestedXcRoute[];
+  /** Routes that go elsewhere and rank close behind the best of their type, best first. */
+  readonly alternatives?: readonly SuggestedXcRoute[];
 }
+
+const suggestedRouteSchema = obj({
+  mode: modeEn,
+  closed: bool,
+  distanceKm: nonNeg,
+  xcMultiplier: posNum,
+  xcPoints: nonNeg,
+  legShares: arr(nonNeg),
+  legSpeedsKmh: opt(arr(posNum)),
+  launchDwellSeconds: opt(nonNeg),
+  startFrame: idStr,
+  startTime: idStr,
+  arrivalTime: idStr,
+  durationMinutes: nonNeg,
+  averageSpeedKmh: nonNeg,
+  cruxClearanceM: num,
+  meanClimbMps: nonNeg,
+  robustLate30m: bool,
+  domainClipped: bool,
+  dangerAirspace: opt(bool),
+  windAdvisory: opt(bool),
+  turnpoints: arr(obj({
+    ...latLon,
+    name: opt(idStr),
+    groundM: opt(nul(num))
+  })).check(z.minLength(2))
+});
 
 export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> = obj({
   version: z.literal(1),
@@ -165,32 +195,8 @@ export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> =
     unflyableReason: nul(z.enum(UNFLYABLE_REASONS)),
     unflyableDetail: opt(unflyableDetailSchema)
   }),
-  routes: arr(obj({
-    mode: modeEn,
-    closed: bool,
-    distanceKm: nonNeg,
-    xcMultiplier: posNum,
-    xcPoints: nonNeg,
-    legShares: arr(nonNeg),
-    legSpeedsKmh: opt(arr(posNum)),
-    launchDwellSeconds: opt(nonNeg),
-    startFrame: idStr,
-    startTime: idStr,
-    arrivalTime: idStr,
-    durationMinutes: nonNeg,
-    averageSpeedKmh: nonNeg,
-    cruxClearanceM: num,
-    meanClimbMps: nonNeg,
-    robustLate30m: bool,
-    domainClipped: bool,
-    dangerAirspace: opt(bool),
-    windAdvisory: opt(bool),
-    turnpoints: arr(obj({
-      ...latLon,
-      name: opt(idStr),
-      groundM: opt(nul(num))
-    })).check(z.minLength(2))
-  }))
+  routes: arr(suggestedRouteSchema),
+  alternatives: opt(arr(suggestedRouteSchema))
 }).check(z.refine(
   r => (r.routes.length
     ? r.summary.unflyableReason === null && !r.summary.unflyableDetail
@@ -201,23 +207,34 @@ export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> =
 const DAY_MS = 86_400_000;
 const iso = (ms: number): string => new Date(ms).toISOString();
 
-export function resolveXcEstimateTime(
+export function resolveXcEstimateTime(...args: Parameters<typeof xcEstimateStart>): string {
+  return xcEstimateStart(...args).time;
+}
+
+/** The estimator accepts a date or instant. A null start has no usable map coverage. */
+export function xcEstimateStart(
   selectedMs: number,
   frames: readonly { readonly validMs: number }[],
   lat: number,
   lon: number,
   startMode: XcWindowMode,
   nowMs: number
-): string {
-  if (startMode === 'hour') return iso(selectedMs);
+): { time: string; atMs: number | null } {
+  const instant = (atMs: number) => ({ time: iso(atMs), atMs });
+  if (startMode === 'hour') return instant(selectedMs);
   const rl = Number(Number(lon.toFixed(5)).toFixed(4)), cLon = rl === 180 ? -180 : rl;
-  const dIdx = solarDayIndex(cLon, selectedMs);
+  const { index: dIdx, noonMs } = solarDayWindow(cLon, selectedMs);
   const sel = iso((dIdx + 0.5) * DAY_MS).slice(0, 10);
-  if (!frames.length) return sel;
+  if (!frames.length) return { time: sel, atMs: null };
   const day = frames.filter(f => solarDayIndex(cLon, f.validMs) === dIdx);
-  if (!day.length) return iso(selectedMs);
-  const t0 = frames[0]!.validMs, t1 = frames.at(-1)!.validMs, b = Math.ceil(nowMs / 900_000) * 900_000;
-  if (dIdx === solarDayIndex(cLon, nowMs) && b > t0 && b <= t1 && day.some(f => f.validMs >= b && solarPosition(lat, cLon, f.validMs).isDaylight)) return iso(b);
-  const noon = Date.parse(sel) + Math.round((12 - cLon / 15) * 3_600_000);
-  return noon >= t0 && noon <= t1 ? sel : iso(day[0]!.validMs);
+  if (!day.length) return { time: iso(selectedMs), atMs: null };
+  const t0 = frames[0]!.validMs, t1 = frames.at(-1)!.validMs;
+  const today = dIdx === solarDayIndex(cLon, nowMs);
+  const bucket = Math.ceil(nowMs / 900_000) * 900_000;
+  const daylight = day.some(f => (!today || f.validMs >= bucket) && solarPosition(lat, cLon, f.validMs).isDaylight);
+  if (today && bucket > t0 && bucket <= t1 && daylight) return instant(bucket);
+  const noon = Math.round(noonMs);
+  if (noon >= t0 && noon <= t1) return { time: sel, atMs: daylight || selectedMs >= t0 ? noon : null };
+  const first = day[0]!.validMs;
+  return { time: iso(first), atMs: daylight ? first : null };
 }

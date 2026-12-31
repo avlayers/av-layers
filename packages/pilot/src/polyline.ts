@@ -1,4 +1,4 @@
-/** Encoded polylines (Google's algorithm) for links and XCTrack codes. */
+/** Encoded polylines (Google's algorithm) for links. */
 import { latLon, validPosition, type LatLon, type Pos } from './geo.ts';
 import { isSendable, MAX_POINTS, routeLine, withoutRepeats } from './line.ts';
 
@@ -13,9 +13,6 @@ function letters(value: number): string {
   }
   return out + String.fromCharCode(v + 63);
 }
-/** Encodes whole numbers one after another, as in XCTrack's turnpoints. */
-export const encodeNumbers = (values: readonly number[]): string =>
-  values.map(value => letters(Math.round(value))).join('');
 
 export function encodeLine(places: readonly LatLon[]): string {
   let lat = 0;

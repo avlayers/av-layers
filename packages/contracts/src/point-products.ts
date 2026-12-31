@@ -2,7 +2,7 @@
 import * as z from './zod.ts';
 import type { SoaringViews } from '@av/soaring';
 import { MAX_PROFILE_LEVELS, MAX_SAMPLE_VALUES } from './format.js';
-import { frameSchema, modelIdSchema, sampleResponseV5Schema } from './publication.js';
+import { frameSchema, modelIdSchema, sampleResponseV5Schema, timestampSchema } from './publication.js';
 
 export const MAX_SAMPLE_POINTS = 64;
 export const MAX_POINT_RESPONSE_BYTES = 1024 * 1024;
@@ -39,7 +39,7 @@ export function maxProfileFrames(levelCount: number, layerCount: number): number
   return Math.floor((MAX_POINT_RESPONSE_BYTES - PROFILE_RESPONSE_HEADER_BYTES) / profileFrameBytes(levelCount, layerCount));
 }
 export const multiPointSampleResponseSchema = z.strictObject({
-  version: z.literal(1), model: modelIdSchema, buildId: z.string(), expiresAt: z.iso.datetime(),
+  version: z.literal(1), model: modelIdSchema, buildId: z.string(), expiresAt: timestampSchema,
   points: z.array(z.strictObject({ index: z.number().check(z.int(), z.nonnegative(), z.lte(MAX_SAMPLE_POINTS - 1)), sample: sampleResponseV5Schema })).check(z.minLength(1), z.maxLength(MAX_SAMPLE_POINTS))
 }).check(z.superRefine((result, ctx) => {
   for (let i = 0; i < result.points.length; i++) {
@@ -76,7 +76,7 @@ const nativeProfileSchema = z.strictObject({
   }
 }));
 export const profileResponseSchema = z.strictObject({
-  version: z.literal(1), model: modelIdSchema, buildId: z.string(), cycle: z.iso.datetime(), createdAt: z.iso.datetime(), expiresAt: z.iso.datetime(),
+  version: z.literal(1), model: modelIdSchema, buildId: z.string(), cycle: timestampSchema, createdAt: timestampSchema, expiresAt: timestampSchema,
   lat: z.number().check(z.gte(-90), z.lte(90)), lon: z.number().check(z.gte(-180), z.lte(180)),
   cell: z.nullable(z.strictObject({ index: z.number().check(z.int(), z.nonnegative()), lat: z.number().check(z.gte(-90), z.lte(90)), lon: z.number().check(z.gte(-180), z.lte(180)), surfaceId: modelIdSchema })),
   method: sampleResponseV5Schema.shape.method, source: sampleResponseV5Schema.shape.source,

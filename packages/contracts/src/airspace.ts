@@ -1,10 +1,11 @@
-/** Published openAIP tile units, feature properties and vertical limits. */
-import { METRES_PER_FOOT } from '@av/contracts/units';
+// Published airspace vector tiles. The publisher and readers share bounds, units and legacy encodings.
+import { METRES_PER_FOOT } from './units.js';
 
 export const AIRSPACE_PRODUCTION_TAG_RE = /^airspace-(\d{4}-\d{2}-\d{2})-\d+$/;
 export const AIRSPACE_MAX_STALE_DAYS = 21;
 
-type AirspaceKind = 'ctl' | 'radio' | 'nogo' | 'danger' | 'notice';
+export const AIRSPACE_KINDS = ['ctl', 'radio', 'nogo', 'danger', 'notice'] as const;
+export type AirspaceKind = typeof AIRSPACE_KINDS[number];
 
 /** OpenAIP's NZ export files uncontrolled Class G CFZs as Class B and MBZs as Class A under type 0. */
 export const nzLegacy = (name: string, cls: string): 'cfz' | 'mbz' | null =>
@@ -43,15 +44,32 @@ export function ceilingHighM(limit: AirspaceLimit, groundM: number): number {
   return limitMetres(limit) + (limit.d === 'GND' ? groundM : 0);
 }
 
-/** A tile string back as its limit. */
-export function parseLimitKey(key: string): AirspaceLimit {
+/** A limit as published: `3000ft`, `FL95`, `300m AGL`, `SFC`, `UNL`. */
+export function limitText(limit: AirspaceLimit): string {
+  if (limit.u === 'UNL') return 'UNL';
+  if (limit.u === 'FL') return `FL${limit.v}`;
+  if (isSurface(limit)) return 'SFC';
+  return `${Math.round(limit.v)}${limit.u}${limit.d === 'GND' ? ' AGL' : ''}`;
+}
+
+/** What a map label shows: the floor, or `SFC–<ceiling>` for airspace from the ground. */
+export function floorText(floor: AirspaceLimit, ceiling: AirspaceLimit): string {
+  return isSurface(floor) ? `SFC–${limitText(ceiling)}` : limitText(floor);
+}
+
+/** A limit as a tile string, `<v> <unit> <datum>` or `UNL`. */
+export const limitKey = (limit: AirspaceLimit) => limit.u === 'UNL' ? 'UNL' : `${limit.v} ${limit.u} ${limit.d}`;
+function invalidLimit(): never { throw new Error('Invalid airspace limit'); }
+
+/** Read a published limit. A decoder may reject the whole tile on malformed input. */
+export function parseLimitKey(key: string, invalid = invalidLimit): AirspaceLimit {
   if (key === 'UNL') return { u: 'UNL' };
   const [raw, u, d, extra] = key.split(' '), v = Number(raw);
   if (raw && Number.isFinite(v) && v >= 0 && extra === undefined) {
     if (u === 'FL' && d === 'STD') return { v, u, d };
     if ((u === 'm' || u === 'ft') && (d === 'GND' || d === 'MSL')) return { v, u, d };
   }
-  throw new Error('Invalid airspace limit');
+  return invalid();
 }
 
 /** Tile zoom (overzoomed by the map) and extent: one unit is about 38 m at the equator. */
@@ -81,3 +99,6 @@ export interface AreaProps {
   /** Radius of the largest circle inside the part, metres: caps the inner band on small parts. */
   r: number;
 }
+
+/** Properties of a feature in a tile's `label` layer: a line inset in its area, or a point. `up` 1: the point is a launch and the text goes above its icon. */
+export interface LabelProps { k: AirspaceKind; lab: string; lo: number; pri: number; up?: 1 }

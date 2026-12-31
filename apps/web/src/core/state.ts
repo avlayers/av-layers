@@ -66,6 +66,8 @@ export interface LinkedMoment {
   readonly place: LatLon;
   /** Not only the nearest full hour. */
   readonly isExact: boolean;
+  /** The route points or glide goal opened by a driver link. */
+  readonly pickup?: readonly Pos[] | Pos | null;
   readonly t: number;
   readonly zone: string;
 }
@@ -481,8 +483,13 @@ export const ownSpeed = ({ route }: State): Pick<RouteState, 'speed' | 'overGrou
 /** The settings of the open glide. */
 export const glideWing = ({ glide, wing }: State): GlideSettings => glide.wing ?? wing;
 
+/** A new line or glide goal replaces the plan from a driver link. */
+export function pickupPlan(): readonly Pos[] | Pos | null {
+  if (S.pane === 'route') return S.route.points;
+  return S.pane === 'glide' ? S.glide.goal : null;
+}
 /** The open place, also while it is loading, or else the centre of the map. */
-export const middle = (): LatLon => S.requested ?? S.site ?? latLon([S.map.x, S.map.y]);
+export const middle = (): LatLon => S.requested ?? openPlace(S) ?? latLon([S.map.x, S.map.y]);
 /** Greatest age of a position of the device, ms. */
 const POSITION_MS = 10 * MINUTE_MS;
 export const positionNow = (): Pos | null => (S.me && Date.now() - S.me.ms < POSITION_MS ? S.me.at : null);

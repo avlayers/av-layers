@@ -1,12 +1,6 @@
-// Airspace rules and the tile contract shared by the data build (`scripts/airspace.ts`) and the map and charts.
 // Source: openAIP airspace records (https://www.openaip.net, CC BY-NC 4.0). Codes are the OpenAIP API's enums.
-
 import { METRES_PER_FOOT } from '@av/contracts/units';
-import { isSurface, type AirspaceLimit, type AreaProps } from '@av/client/route/airspace-format';
-export * from '@av/client/route/airspace-format';
-
-/** How an airspace draws: controlled (`ctl`, solid blue; `radio`, dashed blue), hard no-go (`nogo`, solid magenta), conditional/caution (`danger`, open dashed violet), `notice` (thin dashed, no tint or label). */
-type AirspaceKind = AreaProps['k'];
+import type { AirspaceKind, AirspaceLimit } from '@av/contracts/airspace';
 
 /** `classed`: controlled unless ICAO class E, F or G. `other`: by class, caution when unclassified. */
 type Rule = AirspaceKind | 'drop' | 'classed' | 'other';
@@ -103,27 +97,6 @@ export function airspaceLimit(raw: { value: number; unit: number; referenceDatum
   return { v: raw.value, u: u as 'm' | 'ft', d: d as 'GND' | 'MSL' };
 }
 
-/** A limit as published: `3000ft`, `FL95`, `300m AGL`, `SFC`, `UNL`. */
-export function limitText(limit: AirspaceLimit): string {
-  if (limit.u === 'UNL') return 'UNL';
-  if (limit.u === 'FL') return `FL${limit.v}`;
-  if (isSurface(limit)) return 'SFC';
-  return `${Math.round(limit.v)}${limit.u}${limit.d === 'GND' ? ' AGL' : ''}`;
-}
-
-/** A limit as a chart's box prints it: feet bare, `FL125`, `1500 AGL`, `600m`, `SFC`, `UNL`. */
-export const boxText = (limit: AirspaceLimit) => limitText(limit).replace(/^(\d+)ft/, '$1');
-
-/** What a map label shows: the floor, or `SFC–<ceiling>` for airspace from the ground. */
-export function floorText(floor: AirspaceLimit, ceiling: AirspaceLimit): string {
-  return isSurface(floor) ? `SFC–${limitText(ceiling)}` : limitText(floor);
-}
-
-/** A limit as a tile string, `<v> <unit> <datum>` or `UNL`. */
-export const limitKey = (limit: AirspaceLimit) => limit.u === 'UNL' ? 'UNL' : `${limit.v} ${limit.u} ${limit.d}`;
-/** The one tag format of the charts: short name, class, and the floor (`floorText`): `CTR ANNECY D SFC–4000ft`. */
-export const tagText = (short: string, cls: string, floor: AirspaceLimit, ceiling: AirspaceLimit) => [short, cls, floorText(floor, ceiling)].filter(Boolean).join(' ');
-
 /** Map priority: no-go and caution before controlled, then the lower floor. Lower sorts first. */
 export function labelPriority(kind: AirspaceKind, lowM: number): number {
   return (kind === 'nogo' || kind === 'danger' ? 0 : 100_000) + Math.min(99_999, Math.round(lowM));
@@ -149,6 +122,3 @@ export function shortName(type: number, name: string): string {
   if (new RegExp(`(^|[ /-])([A-Z]{2}-?)?${escape(code)}(?=[ \\d/-]|$)`).test(clean)) return clean;
   return clean ? `${code} ${clean}` : code;
 }
-
-/** Properties of a feature in a tile's `label` layer: a line inset in its area, or a point. `up` 1: the point is a launch and the text goes above its icon. */
-export interface LabelProps { k: AirspaceKind; lab: string; lo: number; pri: number; up?: 1 }

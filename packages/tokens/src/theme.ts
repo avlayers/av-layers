@@ -1,13 +1,11 @@
-/** Colours by purpose, for the light and the dark look. `pnpm tokens` writes them to tokens.css; code for canvases reads them here. */
+/** Colours by purpose, for the light and the dark look. `pnpm tokens` writes them to tokens.css. */
 import { fade } from './color.ts';
+import { CLIMB, lines, MIDNIGHT, NAVY, paint, WHITE } from './palette.ts';
 
 type Pair = readonly [light: string, dark: string];
 const both = (color: string): Pair => [color, color];
 
-const NAVY = '#15304f';
 const NIGHT = '#101e30';
-const MIDNIGHT = '#0b1826';
-const WHITE = '#ffffff';
 const BLACK = '#000000';
 const BLUE = '#2f6fe4';
 const PALE_BLUE = '#8fb4ff';
@@ -37,13 +35,13 @@ const verdict = {
   ok: both('#0b6b3a'),
   'ok-edge': both('#06492a'),
   'ok-text': ['#0b6b3a', '#66d19a'],
-  care: both('#f5b324'),
+  care: both(paint.care),
   'care-edge': both('#a86c00'),
   'care-text': ['#7d4c00', '#ffc94d'],
   'care-line': ['#a86c00', '#ffc94d'],
-  no: both('#b3261e'),
+  no: both(paint.no),
   'no-edge': both('#7e1510'),
-  'no-text': ['#b3261e', '#ff9a90']
+  'no-text': lines['no-text']
 } as const satisfies Record<string, Pair>;
 
 /** Colours with a fixed meaning. */
@@ -51,28 +49,28 @@ const meaning = {
   time: both('#f97316'),
   'on-time': both(NIGHT),
   /** Lines of the pilot: routes, glides, and areas to save. */
-  plan: both('#1d5bd6'),
-  'plan-edge': both('#0f3e9e'),
+  plan: both(paint.plan),
+  'plan-edge': both(paint['plan-edge']),
   /** Also links and the focus ring. */
-  'plan-text': ['#1d5bd6', PALE_BLUE],
+  'plan-text': [paint.plan, PALE_BLUE],
   /** Fills with white text, and lines. */
-  airspace: both('#5a3e9b'),
-  'airspace-line': ['#5a3e9b', '#b9a2f2'],
-  notam: both('#2b7a78'),
-  'notam-line': ['#2b7a78', '#6fc3bf'],
-  convergence: both('#5a0f2a'),
+  airspace: both(lines['airspace-line'][0]),
+  'airspace-line': lines['airspace-line'],
+  notam: both(lines['notam-line'][0]),
+  'notam-line': lines['notam-line'],
+  convergence: both(paint.convergence),
   here: [BLUE, PALE_BLUE],
   'here-glow': [fade(BLUE, 0.22), fade(PALE_BLUE, 0.25)]
 } as const satisfies Record<string, Pair>;
 
 /** The steps of a climb rate, from zero sink to strong: fills, text on them, and text on paper. */
 const lift = {
-  'lift-1': both('#3b82c4'),
-  'lift-2': both('#3ec483'),
-  'lift-3': both('#f2c12e'),
-  'lift-4': both('#f58220'),
-  'lift-5': both('#e5484d'),
-  'lift-6': both('#b91c5c'),
+  'lift-1': both(CLIMB[0]),
+  'lift-2': both(CLIMB[1]),
+  'lift-3': both(CLIMB[2]),
+  'lift-4': both(CLIMB[3]),
+  'lift-5': both(CLIMB[4]),
+  'lift-6': both(CLIMB[5]),
   'on-lift-1': both(WHITE),
   'on-lift-2': both(NAVY),
   'on-lift-3': both(NAVY),
@@ -110,9 +108,8 @@ const scene = {
   bar: ['#9db0c4', '#4a6382'],
   'bar-strong': ['#4a6484', '#a9c0da'],
   map: ['#e6ebdf', '#22303c'],
-  'map-line': ['#9db3a2', '#4f6a72'],
   /* below the colours of a layer, on the map and in the legend */
-  'under-layer': both('#f6f6f3')
+  'under-layer': both(paint['under-layer'])
 } as const satisfies Record<string, Pair>;
 
 /** Clouds, precipitation, and the air. */
@@ -126,8 +123,8 @@ const weather = {
   storm: both('#33404f'),
   'storm-top': both('#66788d'),
   'storm-edge': both('#1e2833'),
-  lightning: both('#ffd54a'),
-  rain: both('#2f7ec0'),
+  lightning: both(paint.lightning),
+  rain: both(paint.rain),
   /** In front of storm clouds and at night. */
   'rain-pale': both('#c6d8ea'),
   ice: ['#2b6cb0', '#cfe3f5'],
@@ -141,7 +138,7 @@ const weather = {
   wave: ['#8e3b9e', '#d892e6'],
   front: ['#1d5bd6', PALE_BLUE],
   breeze: ['#0b7f93', '#5cc4d6'],
-  'no-data': both('#7d8fa3')
+  'no-data': both(paint['no-data'])
 } as const satisfies Record<string, Pair>;
 
 const shadow = {
@@ -162,5 +159,5 @@ export type ColorName = keyof typeof theme;
 type Look = Readonly<Record<ColorName, string>>;
 const lookOf = (at: 0 | 1): Look =>
   Object.fromEntries(Object.entries(theme).map(([name, pair]) => [name, pair[at]])) as Look;
-export const light: Look = /* @__PURE__ */ lookOf(0);
-export const dark: Look = /* @__PURE__ */ lookOf(1);
+export const light: Look = lookOf(0);
+export const dark: Look = lookOf(1);

@@ -4,8 +4,8 @@ import type { GeographicBounds } from '@av/contracts/geometry';
 import { A, API, BOUNDS, cacheStorage, createPackNetwork, live, NOW } from '~tests/pack-download-fixture';
 import { GLYPHS_URL, SPRITE_URL, VECTOR_TILEJSON_URL } from '../map/basemap';
 import { DEM_TILE_SIZE, isTerrain } from '../map/dem';
-import { tileKey as airspaceTileKey } from '../airspace/airspace-format';
-import { SITE_TILES } from '../sites/site-tiles';
+import { tileKey as airspaceTileKey } from '@av/contracts/airspace';
+import { SITE_TILES } from '@av/client/site-version';
 import { estimateAssetBytes, packAssetUrls, terrainUrls, vectorMaxZoom } from './pack-assets';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { ASSET_CACHE, heldBuilds, openPackStore, packMap, PackQuotaError, packWhole, type PackStore } from './pack-store';
@@ -14,8 +14,8 @@ vi.mock('../../app/services', () => ({ get apiBaseUrl() { return API; } }));
 const airspaceRelease = vi.hoisted(() => ({ tag: '' }));
 const siteRelease = vi.hoisted(() => ({ version: '' }));
 vi.mock('../airspace/airspace-release', () => ({ get AIRSPACE_TAG() { return airspaceRelease.tag; }, AIRSPACE_MIN_ZOOM: 7 }));
-vi.mock('../sites/site-tiles', async () => {
-  const actual = await vi.importActual<typeof import('../sites/site-tiles')>('../sites/site-tiles');
+vi.mock('@av/client/site-version', async () => {
+  const actual = await vi.importActual<typeof import('@av/client/site-version')>('@av/client/site-version');
   siteRelease.version = actual.SITE_TILES.version;
   return { ...actual, SITE_TILES: { get version() { return siteRelease.version; } } };
 });
@@ -316,6 +316,18 @@ it('keeps the map when its host dates a new version, counts tiles stored under a
   expect(tiles.length).toBe(first + 3);
   expect([...(await heldBuilds(db, NOW)).builds.values()].map(build => build.held)).toEqual([true]);
 }, 20_000);
+
+it('includes both edges of each complete basemap level at the antimeridian', () => {
+  const seam = [179.99, 0, -179.99, 0.001] as const;
+  const tiles = packAssetUrls(seam, 'https://tiles.test/{z}/{x}/{y}', 'https://app.test')
+    .filter(url => url.startsWith('https://tiles.test/'));
+  expect(tiles[0]).toBe('https://tiles.test/0/0/0');
+  expect(tiles.slice(-4)).toEqual([
+    'https://tiles.test/13/8191/4095', 'https://tiles.test/13/0/4095',
+    'https://tiles.test/13/8191/4096', 'https://tiles.test/13/0/4096'
+  ]);
+  expect(new Set(tiles).size).toBe(tiles.length);
+});
 
 it('restores stored basemap maxzoom in ASSET_CACHE when a wide pack is deleted', async () => {
   const env = deps(network({ buildId: A }).fetchImpl);

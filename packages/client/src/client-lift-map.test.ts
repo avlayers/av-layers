@@ -4,7 +4,7 @@ import type { Grid } from '@av/contracts/geometry';
 import { STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
 import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, WIND_FINE_CELL_BYTES, decodeLift, decodeTileMask, encodeLift, encodeTileMask, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windFrameLayout, windLayout, type WindFrame } from '@av/contracts/wind-data';
 import { seriesPlaneBytes, transposeSeriesWindow } from '@av/contracts/wind-series';
-import { encodeWindColumns } from '@av/forecast/wind';
+import { encodeWindColumns } from '@av/records/wind';
 import { fixtureBuild } from '~tests/forecast-fixture.ts';
 import { LiftMapSource } from './client-lift-map.ts';
 import { MOSAIC_VIEW_MAX_BYTES as LIFT_VIEW_MAX_BYTES, fineCellMetres, selectLiftStride } from './client-numeric-mosaic.ts';

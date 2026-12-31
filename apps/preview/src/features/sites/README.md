@@ -9,7 +9,8 @@ pnpm sites:build sites.json ne_10m_admin_1_states_provinces.geojson ne_10m_popul
 ```
 
 The build writes a tile per map square and one search index, under a hash of their
-content. Copernicus GLO-30 fills in an altitude that is missing or more than 100 m below
+content. Both maps check the [tile inventory](../../../../../packages/client/src/site-inventory.ts)
+before requesting a square. Copernicus GLO-30 fills in an altitude that is missing or more than 100 m below
 the ground, and the wind sectors of a launch whose source names none. The app marks those
 sectors as taken from terrain. Finer surveys [changed too little](../../../../../docs/research/launch-terrain.md)
 to replace it.

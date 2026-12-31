@@ -217,28 +217,42 @@ they reach without clearance, and Mystic 45 %.
 
 How far a wing flies across country from each cell of land, by the hour it starts. The
 [XC file](operations.md#xc-file) holds Open and Closed reach for the map, and `/route-estimate`
-suggests tasks from one launch. Both use the cells of the model, on fine grids merged to about
-6 km with the mean climb, the worst hazard and the highest crest of each. The top of the lift and
-the cumulus base are those above the highest ground.
+suggests tasks from one launch. Both use the cells of the model, merged on fine grids to about
+6 km over node-aligned sub-cell footprints: a pooled cell counts as soarable land once at least a
+quarter of its known lift sub-cells have lift (averaging lift over those sub-cells, and land height
+over land sub-cells), pools $w_*$, cumulus base (when convective cumulus reaches half the convective
+sub-cells without a drier upper ridge) and same-column cumulus clearance at native spacing over
+convective ($w_* > 0$) sub-cells first so cold lake or coastal water pixels leave land cloud base
+intact, takes the worst hazard, and sets its barrier crest to the 4-connected minimax sub-cell
+height so continuous ridges block while isolated corner spires drop out.
 
-- **Climb** is 0.72 of the peak net climb below cloud base. Working height above the crest scales
-  it, from nothing at 200 m to all of it at 750 m, and cumulus that spreads takes off more.
+- **Climb** is 0.72 of the peak net climb below cloud base. Working height above
+  `min(0.5 * (ground + crest), ground + 150)` scales it, from nothing at 200 m to all of it at
+  750 m, and cumulus that spreads takes off more.
 - **Drift** is the wind 500 m above ground, averaged with the wind at the top of the lift where that is
   650 m up.
 - **Speed** across country is $V = V_g\,c / (c + s_g)$ for a climb $c$. Glide speed $V_g$ and sink
   $s_g$ rise with the climb, as the pilot pushes more bar. `XC_POLAR_PRESETS` has the wings.
 - **Open** is the farthest of 16 directions before dark. It glides over up to 15 km of water.
   **Closed** is the longest equilateral triangle, begun at a corner or halfway along a side.
-- **Blocked** cells: a star hazard, a storm bolt, rain from 1 mm/h, gusts from 60 km/h, wind above
-  1.5 times the trim speed of the wing, cumulus or a base set by cloud less than 350 m above a crest
-  with [hilltops in cloud](#cloud-base), and missing data.
-- **Wind** that is the only hazard can be crossed up to that limit, unless a shower or storm is
-  within 21 km. That spans the 5 km for rain and the 15 km for storms of the
+- **Steep flanks:** a launch at least 300 m below its cell's crest with 350 m of legal airspace
+  above launch and a covered neighbour crest within 150 m of launch height climbs out and returns
+  through the valley-facing open hemisphere while keeping the back-wall crest blocked.
+- **Blocked** cells: a calm-wind star hazard (`< 30 km/h` gusts and aloft wind), a storm bolt, rain
+  from 1 mm/h, gusts from 60 km/h, wind above 1.5 times the trim speed of the wing, convective
+  cumulus with less than 350 m of same-column clearance or a cloud-capped ceiling less than 350 m
+  above a crest with [hilltops in cloud](#cloud-base) (including pooled cells with at least 300 m of
+  relief), and missing data.
+- **Wind** that is the only hazard can be crossed up to that limit, unless convective precipitation
+  is within 21 km (a storm bolt, CAPE-backed showers, or a calm-wind star hazard with rain;
+  wind-driven zero-CAPE rain stays local). That spans the 5 km for rain and the 15 km for storms of the
   [stars](#hazards-cautions-night-and-bit-encoding). Gusts at launch and goal have the same limit.
 - **Airspace:** no-go areas and control zones from the ground block a cell. A published sector for
   free flight opens its zone. Airspace above ends the climb 30 m below its floor.
 - **Suggestions** go up to 495 km by the rules of XContest. They rank higher if they still work half
-  an hour later, and lower across windy cells or danger areas. Under airspace too low to climb, they
+  an hour later, and lower across windy cells or danger areas, and mark tasks that touch an
+  uncovered cell or regional border with `Model edge`. Each type shows its best task and up to
+  two that go elsewhere and rank within 15 % of it. Under airspace too low to climb, they
   glide on with 250 m above the crests until they reach lift. The pilot can
   [allow controlled airspace](decisions/0015-xc-airspace-danger-soft-avoidance.md).
 - **Hatching** on the map marks storms, and near reachable cells rain from 4 mm/h, gusts from

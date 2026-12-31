@@ -9,6 +9,7 @@ import { renderBuildDetails } from './build-details';
 import { pointHoursFor } from './day-strip';
 import { crestWind, windGround } from './point-crest';
 import type { PreviousStarsSource } from '../../app/previous-stars';
+import { importWithStyles } from '../../platform/import-with-styles';
 
 type PointWindgram = typeof import('@av/windgram');
 
@@ -286,7 +287,15 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   /** Loads the Windgram chunk and its key's look (ui/key.css) once; a failed import lets a later call retry. */
   function loadWindgram(): Promise<void> {
     if (windgram) return Promise.resolve();
-    loadingWindgram ??= Promise.all([import('@av/windgram'), import('../../ui/key.css')]).then(([module]) => { windgram = module; }).finally(() => { loadingWindgram = null; });
+    loadingWindgram ??= (async () => {
+      const [mod, css] = await Promise.allSettled([
+        importWithStyles(() => import('@av/windgram'), 'windgram', ['guide-examples', 'route-section']),
+        importWithStyles(() => import('../../ui/key.css'), 'key-css')
+      ]);
+      if (mod.status === 'rejected') throw mod.reason;
+      if (css.status === 'rejected') throw css.reason;
+      windgram = mod.value;
+    })().finally(() => { loadingWindgram = null; });
     return loadingWindgram;
   }
 
@@ -323,6 +332,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       onVisibleDaysChange: days => { visibleDays = days; if (expanded()) options.onVisibleDaysChange?.(days); },
       compare: options.compare,
       barHost: options.barHost?.() ?? undefined,
+      importModule: importWithStyles,
       onFrame(id) {
         if (options.getBuild() !== context.build || !options.ensureLive() || !series.selectFrame(context, id)) return;
         options.selectFrameById(id);

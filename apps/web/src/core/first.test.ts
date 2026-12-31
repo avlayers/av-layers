@@ -22,6 +22,8 @@ it('starts at the home region of the time zone, or at its longitude', () => {
     expect.closeTo(-105.25, 6),
     expect.closeTo((512 * 2 ** 9) / 368_640, 6)
   ]);
+  firstPlace('Asia/Calcutta');
+  expect([middle().lat, middle().lon]).toEqual([expect.closeTo(32.05, 6), expect.closeTo(76.7, 6)]);
   firstPlace('Africa/Nairobi', -180);
   expect([latLon([S.map.x, S.map.y]).lon, S.map.k < 0.02]).toEqual([expect.closeTo(45, 6), true]);
 });

@@ -10,6 +10,9 @@ export interface Turnpoint {
   readonly launchAltM?: number;
 }
 
+export const TASK_FORMATS = ['xctsk', 'cup', 'gpx', 'kml'] as const;
+export type TaskFormat = typeof TASK_FORMATS[number];
+
 export const MAX_TURNPOINTS = 30;
 export const MAX_ROUTE_M = 500_000;
 export const DEFAULT_SPEED_KMH = 20;

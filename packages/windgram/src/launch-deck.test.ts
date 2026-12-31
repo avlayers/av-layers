@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
 import { mountLaunchDeck } from './launch-deck.ts';
-import { soundingHourLabel } from './windgram-time-axis.ts';
+import { windgramClock } from './windgram-time-axis.ts';
 import { fixture, level, merged, point, set } from '~tests/windgram-harness.ts';
 
 function createHosts() {
@@ -107,6 +107,45 @@ describe('mountLaunchDeck', () => {
     deck.dispose();
   });
 
+  it('requests the missing local hour before selecting it and steps through both 01:00s at fall back', async () => {
+    const hosts = createHosts(), fix = fixture([14, 18, 22, 38, 42, 46, 53, 54, 63, 65, 67, 69, 71]);
+    const frames = merged(fix), partial = frames.filter(f => f.id !== 'f067');
+    const events: string[] = [];
+    const options = {
+      point, timeZone: 'America/New_York', frameId: 'f018', unitSystem: 'metric', theme: 'paper', viewMode: '1d',
+      onFrame: (id: string) => events.push(id), onRequestFullHorizon: () => events.push('request')
+    } as const;
+    const deck = mountLaunchDeck(hosts, { frames: partial }, fix.build, options);
+    deck.selectDay('2026-11-01');
+    expect(events).toEqual(['request', 'f067']);
+    deck.refresh({ frames: partial }, { ...options, frameId: 'f067', loading: true });
+    deck.stepHour(-1);
+    deck.stepHour(1);
+    expect(events.splice(0)).toEqual(['request', 'f067', 'f065', 'f069']);
+    deck.refresh({ frames }, { ...options, frameId: 'f053' });
+    const chart = hosts.meteogram.firstElementChild, bubbled = vi.fn();
+    hosts.root.addEventListener('keydown', bubbled);
+    const press = (key: string) => hosts.meteogram.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    press('Home');
+    press('ArrowRight');
+    press('End');
+    press('ArrowLeft');
+    expect(events.splice(0)).toEqual(['f054', 'f071', 'f046']);
+    expect(bubbled).not.toHaveBeenCalled();
+    deck.refresh({ frames }, { ...options, frameId: 'f054' });
+    expect(hosts.meteogram.firstElementChild).toBe(chart);
+    press('ArrowLeft');
+    deck.stepHour(1);
+    deck.refresh({ frames }, { ...options, frameId: 'f071' });
+    press('ArrowRight');
+    deck.dispose();
+    deck.selectDay('2026-10-30');
+    deck.stepHour(-1);
+    press('Home');
+    await Promise.resolve();
+    expect(events).toEqual(['f053', 'f063']);
+  });
+
   it('updates the Sounding reading on touch tap only, leaving vertical swipes steady and mouse hover unchanged', () => {
     const hosts = createHosts();
     const { build, sample, profile } = fixture([14, 15, 16]);
@@ -196,7 +235,7 @@ describe('mountLaunchDeck', () => {
     } as typeof Intl.DateTimeFormat);
     const callDelta = (timeZone: string) => {
       const before = allocated;
-      expect(soundingHourLabel(validAt, timeZone)).toMatch(/^[A-Z][a-z]{2} \d{2}:\d{2}$/);
+      expect(windgramClock(timeZone).weekdayTime(validAt)).toMatch(/^[A-Z][a-z]{2} \d{2}:\d{2}$/);
       return allocated - before;
     };
     try {

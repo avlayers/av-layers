@@ -1,7 +1,9 @@
 // Synthetic soundings: a scenario's background column, diurnal mixing and moisture become one local day of chart hours.
 
+import type { DisplayUnits } from '@av/client';
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
-import { deriveNativeColumnDiagnostics, deriveSoaringViews, windFromComponents } from '@av/soaring';
+import { PRECIP_STORM } from '@av/contracts/wind-data';
+import { deriveNativeColumnDiagnostics, deriveSoaringViews, SINK_RATE_MPS, stormBolt, usableLiftTopM, windFromComponents } from '@av/soaring';
 import { solarFluxFactor } from '@av/solar';
 import {
   dewPointFromMixingRatioC, mixingRatioFromDewPointKgKg, omegaFromGeometricWPaS, relativeHumidityFromTempAndDewpointPercent,
@@ -18,8 +20,8 @@ type Steps = readonly (readonly [number, number])[];
 export interface Scenario {
   readonly id: string;
   readonly title: string;
-  /** Synoptic setup and the inputs that set the day apart. */
-  readonly note: string;
+  /** Unit-aware synoptic setup and inputs that set the day apart. */
+  readonly note: (units: DisplayUnits) => string;
   /** Local date at the fixture site (YYYY-MM-DD). */
   readonly date: string;
   readonly terrainM: number;
@@ -177,12 +179,18 @@ export function scenarioForecast(s: Scenario): SiteForecast {
       });
       const views = deriveSoaringViews({ ...diag, terrainM, wind10mU: u10, wind10mV: v10 });
       const support = (views.cumulus ? SUPPORT_CUMULUS : 0) | (views.overdeveloped ? SUPPORT_OVERDEVELOPED : 0) | (views.cloudCapped ? SUPPORT_CLOUD_CAPPED : 0);
-      const liftTop = daylight ? views.usableLiftTopV2M : null;
+      // Match V1's dry usable-lift-msl map field (1.2 m/s sink, uncapped by cloud base) so Dry lift top and climb domes agree.
+      const liftTop = daylight ? usableLiftTopM({
+        terrainM, thermalTopM: diag.thermalTopM, thermalVelocityMps: diag.thermalVelocityMps, effectiveCloudLimitM: diag.effectiveCloudLimitM
+      }, SINK_RATE_MPS, false) : null;
       const rh = levels.map(l => relativeHumidityFromTempAndDewpointPercent(l.temperatureC, l.dewPointC));
       const surface = windFromComponents(u10, v10);
       // Daytime gusts bring down mixed-layer momentum plus a convective term; at night the surface layer decouples.
       const gust = Math.max(1.4 * (surface.speedMps ?? 0), daylight ? 0.9 * (views.blMeanWindSpeedMps ?? 0) : 0) + (daylight ? 1.2 * (diag.thermalVelocityMps ?? 0) : 0);
       const depth = diag.thermalDepthM ?? 0;
+      const precip = s.precip?.(h) ?? 0;
+      const cape = surfaceCape(levels, terrainM, t, td, p0);
+      const stormLevel = stormBolt(precip, cape, { convectionResolving: false }) ? PRECIP_STORM : 0;
 
       return {
         validAt: new Date(times[i]!).toISOString(),
@@ -192,7 +200,7 @@ export function scenarioForecast(s: Scenario): SiteForecast {
         mapLift: { msl: cell(liftTop, support), agl: cell(liftTop === null ? null : liftTop - terrainM, support), mslM: liftTop, aglM: liftTop === null ? null : liftTop - terrainM, terrainM },
         surface: {
           temperatureC: t, dewPointC: td, windSpeedMps: surface.speedMps, windDirectionDeg: surface.directionDeg, windU: u10, windV: v10,
-          windGustMps: gust, precipitationMmHr: s.precip?.(h) ?? 0, capeJkg: surfaceCape(levels, terrainM, t, td, p0), pblHeightM: depth,
+          windGustMps: gust, precipitationMmHr: precip, capeJkg: cape, pblHeightM: depth,
           cloudCoverTotalPercent: Math.max(...rh.map(cover)), cloudCoverLowPercent: Math.max(...rh.filter((_, j) => LEVELS_AGL[j]! < 2000).map(cover)),
         },
         levels,
@@ -210,6 +218,7 @@ export function scenarioForecast(s: Scenario): SiteForecast {
           meanSpeedMps: views.blMeanWindSpeedMps, meanDirectionDeg: views.blMeanWindDirDeg,
           topSpeedMps: views.blTopWindSpeedMps, topDirectionDeg: views.blTopWindDirDeg, surfaceToTopShearMps: views.blWindShearMps,
         },
+        stormLevel,
       } satisfies PublishedForecastHour;
     }),
   };

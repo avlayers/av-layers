@@ -519,7 +519,7 @@ describe('route planner export elevation provenance', () => {
       const img = () => host.querySelector<HTMLImageElement>('.route-xctrack img');
       await waitFor(() => expect(host.querySelector<HTMLAnchorElement>('.route-xctrack a')?.href).toBe(routeExport.xctrackLink(expected)));
       if (!img()) [...host.querySelectorAll('button')].find(b => b.textContent === 'QR code')!.click();
-      const svg = routeExport.qrSvg(routeExport.xctrackQrText(expected)!)!;
+      const svg = routeExport.qrSvg(routeExport.xctrackCode(expected)!)!;
       await waitFor(() => expect(decodeURIComponent(img()?.src ?? '')).toContain(svg));
     };
     try {
@@ -1997,6 +1997,7 @@ describe('XC route suggestions', () => {
   it.each([
     ['hazard', undefined, 'Hazard at start'],
     ['no-lift', undefined, 'No lift'],
+    ['outside-domain', undefined, 'Outside coverage'],
     ['hazard', { cause: 'gusts', scope: 'start', windKmh: 60 }, 'Gusts 60 km/h']
   ] as const)(
     'shows an explicit %s result after a mode edit without replacing the route', async (unflyableReason, unflyableDetail, message) => {
@@ -2444,6 +2445,200 @@ describe('XC route suggestions', () => {
       expect(status.getAttribute('data-tone')).toBe(tone);
       expect(host.querySelector('.route-suggest-pill')).toBeNull();
     } finally { session.restore(null, false); }
+  });
+
+  it('reseeds off-screen suggestNow() at the panned view in target timezone, aborts on moveend back in view, cleans up 0-route replies, and restores in 1 Undo', async () => {
+    const build = makeBuild('gfs', '2026-03-30T00:00:00Z', 36, '20260330T000000Z-00000000-0000-4000-8000-000000000099');
+    build.manifest.expiresAt = '2099-01-01T00:00:00.000Z';
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    // h15 = 2026-03-30T15:00Z -> 2026-03-30 in Europe/Paris, 2026-03-31 (04:00 NZDT) in Pacific/Auckland.
+    store.writer.forecast({ build, selectedFrame: 'h15', timeZone: 'Europe/Paris' });
+
+    let pannedToNz = false;
+    Object.defineProperties(root, { clientWidth: { value: 400 }, clientHeight: { value: 600 } });
+    root.getBoundingClientRect = () => ({ left: 0, top: 0, right: 400, bottom: 600, width: 400, height: 600, x: 0, y: 0, toJSON: () => ({}) });
+    const listeners = new Map<string, Set<() => void>>();
+    const baseMap = mockMap(root);
+    const map = {
+      ...baseMap,
+      on: vi.fn((ev: string, fn: () => void) => {
+        if (!listeners.has(ev)) listeners.set(ev, new Set());
+        listeners.get(ev)!.add(fn);
+      }),
+      off: vi.fn((ev: string, fn: () => void) => { listeners.get(ev)?.delete(fn); }),
+      fitBounds: vi.fn(),
+      getCenter: () => pannedToNz ? { lat: -43.985, lng: 170.465 } : { lat: 45, lng: 8 },
+      getBounds: () => ({
+        contains: ([lon]: [number, number]) => pannedToNz ? lon > 160 : lon < 20
+      }),
+      unproject: ([x, y]: [number, number]) => {
+        const pt = pannedToNz
+          ? { lat: -43.985 + (y - 300) * 0.001, lng: 170.465 + (x - 200) * 0.001 }
+          : { lat: 45 + (y - 300) * 0.001, lng: 8 + (x - 200) * 0.001 };
+        return { ...pt, wrap: () => pt };
+      }
+    };
+
+    const pendingQueue: { spec: ForecastRequestSpec; resolve: (r: Response) => void }[] = [];
+    const request = vi.fn((spec: ForecastRequestSpec) => {
+      const url = new URL(spec.url);
+      if (url.searchParams.get('lon') === '8.00000') {
+        const est = openEstimate(build.manifest.buildId, 111);
+        const body = url.searchParams.get('controlled') === 'include' ? { ...est, controlled: 'include' as const } : est;
+        const response = Promise.resolve(Response.json(body));
+        return { response, settled: response.then(() => {}), promote() {}, cancel() {} };
+      }
+      let resolve!: (r: Response) => void;
+      const response = new Promise<Response>(r => { resolve = r; });
+      pendingQueue.push({ spec, resolve });
+      return { response, settled: response.then(() => {}), promote() {}, cancel() {} };
+    });
+
+    const ctx = routeContext(store, map, request);
+    ctx.live.camera = {
+      zoneAt: (_lat: number, lon: number) => lon > 160
+        ? { timeZone: 'Pacific/Auckland', fallback: false }
+        : { timeZone: 'Europe/Paris', fallback: false }
+    } as never;
+    const hint = vi.fn(), selectFrame = vi.fn();
+    const mtJohn = { lat: -43.98504, lon: 170.46503, name: 'Mt John', altitude: 1020 };
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint, snap: () => null,
+      launch: at => at.lon > 160 ? mtJohn : null,
+      selectFrame, openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+
+    try {
+      session.fromPoint({ lat: 45, lon: 8, name: 'Annecy', altitude: 600 });
+      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      const button = (sel: string) => host.querySelector<HTMLButtonElement>(sel)!;
+      await waitFor(() => expect(button('.route-suggest-pill[data-mode=open]')?.textContent).toContain('111 km'));
+      const alpsPts = planner.points();
+      const alpsBriefing = session.briefing();
+
+      // 1. Pan to NZ (Alps route now off-screen) and click Suggest -> queries Mt John with Pacific/Auckland solar date (2026-03-31).
+      pannedToNz = true;
+      button('.route-suggest-btn').click();
+      const firstNz = await waitFor(() => {
+        expect(pendingQueue.length).toBe(1);
+        return pendingQueue.shift()!;
+      });
+      expect(Object.fromEntries(new URL(firstNz.spec.url).searchParams)).toEqual({
+        lat: '-43.98504', lon: '170.46503', time: '2026-03-31', polar: 'pg-sport', ground: '1020'
+      });
+
+      // Pan back to Alps before NZ reply arrives -> moveend cancels reseedOrigin and aborts the NZ request.
+      pannedToNz = false;
+      for (const fn of listeners.get('moveend') ?? []) fn();
+      expect(firstNz.spec.init!.signal!.aborted).toBe(true);
+      expect(planner.points()).toEqual(alpsPts);
+      await waitFor(() => expect(button('.route-suggest-pill[data-mode=open]')?.textContent).toContain('111 km'));
+
+      // 2. Pan to NZ again and receive a 0-route ('hazard') reply -> clears reseedOrigin, formats hint in target Pacific/Auckland timezone, keeps Alps route intact.
+      pannedToNz = true;
+      button('.route-suggest-btn').click();
+      const emptyNz = await waitFor(() => {
+        expect(pendingQueue.length).toBe(1);
+        return pendingQueue.shift()!;
+      });
+      const emptyEst = openEstimate(build.manifest.buildId, 0);
+      emptyNz.resolve(Response.json({
+        ...emptyEst,
+        origin: { lat: -43.985, lon: 170.465, name: 'Mt John', groundM: 1020 },
+        routes: [],
+        summary: {
+          ...emptyEst.summary, recommendedMode: null, bestStartFrame: null, bestBearingDeg: null,
+          unflyableReason: 'hazard',
+          unflyableDetail: { cause: 'gusts', scope: 'start', windKmh: 62, validTime: '2026-03-31T01:00:00.000Z' }
+        }
+      }));
+      await waitFor(() => expect(hint).toHaveBeenCalledWith('Gusts 62 km/h · 14:00'));
+      expect(planner.points()).toEqual(alpsPts);
+      expect(host.querySelector('.route-suggest-empty')).toBeNull();
+
+      // 3. Click Suggest at NZ again and receive a closed O&R task -> unpacks onto Mt John reseedOrigin with zero extra fetches, and 1 Undo restores Alps!
+      button('.route-suggest-btn').click();
+      const okNz = await waitFor(() => {
+        expect(pendingQueue.length).toBe(1);
+        return pendingQueue.shift()!;
+      });
+      const nzStart = build.manifest.frames[23]!.validTime; // h23 = 2026-03-30T23:00Z (12:00 NZDT)
+      const nzOrigin = { lat: -43.985, lon: 170.465, groundM: 1020 };
+      const nzTurn = { lat: -44.45, lon: 170.12, name: 'Omarama', groundM: 430 };
+      okNz.resolve(Response.json({
+        version: 1, model: 'gfs', buildId: build.manifest.buildId, localSolarDate: '2026-03-31',
+        origin: nzOrigin, polar: 'pg-sport', trimSpeedKmh: 39,
+        routes: [{
+          mode: 'oar', turnpoints: [nzOrigin, nzTurn, { ...nzOrigin, name: 'Goal' }],
+          closed: true, distanceKm: 105, xcMultiplier: 1, xcPoints: 105,
+          legShares: [0.5, 0.5], legSpeedsKmh: [32, 26], launchDwellSeconds: 900,
+          startFrame: 'h23', startTime: nzStart,
+          arrivalTime: new Date(Date.parse(nzStart) + 220 * 60_000).toISOString(), durationMinutes: 220,
+          averageSpeedKmh: 29, cruxClearanceM: 900, meanClimbMps: 2.1,
+          robustLate30m: true, domainClipped: false
+        }],
+        summary: {
+          recommendedMode: 'oar', bestStartFrame: 'h23', bestBearingDeg: 210, unflyableReason: null,
+          maxOpenKm: 0, maxFaiTriangleKm: 0, maxFlatTriangleKm: 0, maxOutAndReturnKm: 105
+        }
+      }));
+
+      await waitFor(() => expect(button('.route-suggest-pill[data-mode=oar]')?.getAttribute('aria-pressed')).toBe('true'));
+      expect(pendingQueue.length).toBe(0);
+      expect(planner.points()).toEqual([
+        { lat: mtJohn.lat, lon: mtJohn.lon, name: 'Mt John', launchAltM: 1020 },
+        { lat: nzTurn.lat, lon: nzTurn.lon, name: 'Omarama' },
+        { lat: mtJohn.lat, lon: mtJohn.lon, name: 'Goal', launchAltM: 1020 }
+      ]);
+      expect(selectFrame).toHaveBeenCalledWith('h23');
+      expect(map.fitBounds).toHaveBeenCalled();
+
+      // Single Undo step restores the entire Alps route and briefing.
+      await waitFor(() => expect(button('[aria-label="Undo"]').disabled).toBe(false));
+      button('[aria-label="Undo"]').click();
+      expect(planner.points()).toEqual(alpsPts);
+      expect(session.briefing()).toEqual(alpsBriefing);
+      expect(selectFrame).toHaveBeenLastCalledWith('h15');
+
+      // 4. Off-screen Suggest with Include controlled airspace withholds auto-apply, shows Windy + Model edge together, and applies on pill pick!
+      include().click();
+      await waitFor(() => expect(button('.route-suggest-pill[data-mode=open]')?.textContent).toContain('Check clearance'));
+      button('.route-suggest-btn').click();
+      const ctlNz = await waitFor(() => {
+        expect(pendingQueue.length).toBe(1);
+        return pendingQueue.shift()!;
+      });
+      expect(new URL(ctlNz.spec.url).searchParams.get('controlled')).toBe('include');
+      ctlNz.resolve(Response.json({
+        version: 1, model: 'gfs', buildId: build.manifest.buildId, localSolarDate: '2026-03-31',
+        origin: nzOrigin, polar: 'pg-sport', trimSpeedKmh: 39, controlled: 'include',
+        routes: [{
+          mode: 'oar', turnpoints: [nzOrigin, nzTurn, { ...nzOrigin, name: 'Goal' }],
+          closed: true, distanceKm: 105, xcMultiplier: 1, xcPoints: 105,
+          legShares: [0.5, 0.5], legSpeedsKmh: [32, 26], launchDwellSeconds: 900,
+          startFrame: 'h23', startTime: nzStart,
+          arrivalTime: new Date(Date.parse(nzStart) + 220 * 60_000).toISOString(), durationMinutes: 220,
+          averageSpeedKmh: 29, cruxClearanceM: 900, meanClimbMps: 2.1,
+          robustLate30m: true, domainClipped: true, windAdvisory: true
+        }],
+        summary: {
+          recommendedMode: 'oar', bestStartFrame: 'h23', bestBearingDeg: 210, unflyableReason: null,
+          maxOpenKm: 0, maxFaiTriangleKm: 0, maxFlatTriangleKm: 0, maxOutAndReturnKm: 105
+        }
+      }));
+      await waitFor(() => {
+        const pill = button('.route-suggest-pill[data-mode=oar]');
+        expect(pill.disabled).toBe(false);
+        expect(pill.getAttribute('aria-label')).toContain('Check clearance, Windy, Model edge');
+      });
+      expect(planner.points()).toEqual(alpsPts); // withheld until explicit confirmation!
+      button('.route-suggest-pill[data-mode=oar]').click();
+      await waitFor(() => expect(button('.route-suggest-pill[data-mode=oar]').getAttribute('aria-pressed')).toBe('true'));
+      expect(planner.points()[0]).toEqual({ lat: mtJohn.lat, lon: mtJohn.lon, name: 'Mt John', launchAltM: 1020 });
+      expect(session.briefing().routeControlled).toBe(true);
+    } finally {
+      session.restore(null, false);
+    }
   });
 
   it('integrates per-leg suggested ground speeds without double-applying wind or blocking upwind O&R legs', async () => {

@@ -10,7 +10,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { catalogue } from '../src/site-catalogue.ts';
 import { distanceKm } from '../src/launches.ts';
 import { askApi, systemPrompt, type Transcript } from './assistant.ts';
-import { loadCases, resolveCase, type Case, type CaseSet } from './cases.ts';
+import { due, loadCases, resolveCase, type Case, type CaseSet } from './cases.ts';
 import { createFreeze, freezeFetch, openFreeze, type Freeze } from './freeze.ts';
 import { LaunchClient } from '../src/upstream.ts';
 import { compare, JUDGE_BRIEF, JUDGE_MODEL, judgeApi, judgePrompt, parseVerdict, score, truth, type Row, type Verdict } from './grade.ts';
@@ -26,9 +26,13 @@ const [command, ...rest] = positionals;
 const need = (value: string | undefined, name: string) => value ?? fail(`--${name} is required`);
 function fail(message: string): never { console.error(message); process.exit(2); }
 
-/** Every case file asked for, open set first; ids are unique across them. */
-function sets(): { set: CaseSet; c: Case; heldOut: boolean }[] {
-  const all = [OPEN, ...(opt.cases ?? [])].flatMap(path => { const set = loadCases(path); return set.cases.map(c => ({ set, c, heldOut: path !== OPEN })); });
+/** Every case file asked for, open set first (ids are unique across them), without cases whose `after` day has not come at `now`. */
+function sets(now: number): { set: CaseSet; c: Case; heldOut: boolean }[] {
+  const open = loadCases(OPEN);
+  const all = [OPEN, ...(opt.cases ?? [])].flatMap(path => {
+    const set = path === OPEN ? open : loadCases(path, open);
+    return set.cases.filter(c => due(c, now)).map(c => ({ set, c, heldOut: path !== OPEN }));
+  });
   const only = opt.only?.split(',');
   return only ? all.filter(({ c }) => only.includes(c.id)) : all;
 }
@@ -55,7 +59,7 @@ async function freezeCommand() {
   for (const { model, available } of await client.catalog()) if (available) await client.latest(model).catch((error: unknown) => console.error('no latest', model, String(error)));
   await h.tools();
   await h.call('catalog', {});
-  await pool(sets(), 1, async ({ c }) => {
+  await pool(sets(freeze.now), 1, async ({ c }) => {
     const resolved = resolveCase(c, freeze.now);
     for (const [name, args] of resolved.reference_calls) {
       const call = await h.call(name, args);
@@ -75,7 +79,7 @@ function base(freeze: Freeze, h: Harness, c: Case, rep: number, head: string) {
 async function runCommand() {
   const freeze = openFreeze(need(opt.freeze, 'freeze')), out = need(opt.out, 'out'), h = harness(freeze, 'replay'), head = commit(), client = new Anthropic();
   mkdirSync(join(out, 'transcripts'), { recursive: true });
-  const jobs = sets().flatMap(({ c }) => Array.from({ length: Number(opt.reps) }, (_, rep) => ({ c: resolveCase(c, freeze.now), rep })));
+  const jobs = sets(freeze.now).flatMap(({ c }) => Array.from({ length: Number(opt.reps) }, (_, rep) => ({ c: resolveCase(c, freeze.now), rep })));
   await pool(jobs.filter(({ c, rep }) => !existsSync(transcriptPath(out, c.id, rep))), Number(opt.concurrency), async ({ c, rep }) => {
     try {
       const t = await askApi(client, opt.model, h, c, base(freeze, h, c, rep, head));
@@ -95,7 +99,7 @@ async function runCommand() {
 async function agentCommand() {
   const freeze = openFreeze(need(opt.freeze, 'freeze')), out = need(opt.out, 'out'), h = harness(freeze, 'replay');
   const [action, id, repText, tool, json] = rest, rep = Number(repText ?? 0);
-  const found = sets().find(({ c }) => c.id === id) ?? fail(`no case ${id}`), c = resolveCase(found.c, freeze.now), path = transcriptPath(out, c.id, rep);
+  const found = sets(freeze.now).find(({ c }) => c.id === id) ?? fail(`no case ${id}`), c = resolveCase(found.c, freeze.now), path = transcriptPath(out, c.id, rep);
   mkdirSync(join(out, 'transcripts'), { recursive: true });
   if (action === 'start') {
     rmSync(`${path}.calls.jsonl`, { force: true });
@@ -120,7 +124,7 @@ async function agentCommand() {
 async function gradeCommand() {
   const freeze = openFreeze(need(opt.freeze, 'freeze')), out = need(opt.out, 'out'), h = harness(freeze, 'replay');
   const rowsPath = join(out, 'results.jsonl'), done = new Set(readJsonl<Row>(rowsPath).map(row => `${row.case}.r${row.rep}`));
-  const byId = new Map(sets().map(({ set, c, heldOut }) => [c.id, { set, heldOut, c: resolveCase(c, freeze.now) }]));
+  const byId = new Map(sets(freeze.now).map(({ set, c, heldOut }) => [c.id, { set, heldOut, c: resolveCase(c, freeze.now) }]));
   const sites = (await catalogue(freeze.meta.app_origin, AbortSignal.timeout(10_000))).sites;
   const altitude = (lat: number, lon: number) => sites.find(site => distanceKm(site, { lat, lon }) < 0.2)?.altitude;
   const client = opt.judge === 'api' ? new Anthropic() : null, judgeDir = join(out, 'judge');

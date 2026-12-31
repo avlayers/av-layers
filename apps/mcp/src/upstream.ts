@@ -1,11 +1,11 @@
-import { framePath, historyRunPath, historyRunsPath, runPath } from '@av/contracts/paths';
+import { frameLayoutPath, framePackPath, framePath, historyRunPath, historyRunsPath, runPath, seriesPackPath, seriesPath } from '@av/contracts/paths';
 import { ApiClient, ApiError, InvalidApiResponseError, launchTilePath, readBoundedBody, readLaunchTile, type PinnedBuild } from '@av/client';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import type { LaunchTile } from '@av/contracts/launch-file';
 import { frameLayoutSchema, type FrameLayout } from '@av/contracts/wind-data';
 import { SERIES_INDEX_LIMIT, windSeriesLayoutSchema, type WindSeriesLayout } from '@av/contracts/wind-series';
 
-/** Most API requests one tool call may make; past this the call stops. A 7-day `point` on one model makes a few, Auto adds a catalog and each covering model's latest; `find` keeps its own tile budget under it. */
+/** Most API requests one tool call may make; past this the call stops. A 7-day `point` on one model makes a few, Auto adds a catalog and each covering model's latest; a past call plans its days and tiles to fit it (`pastFits`). */
 export const MAX_UPSTREAM_REQUESTS = 200;
 // The optimizer runs once per call, including a cold search.
 const ESTIMATE_UNITS = 1000;
@@ -22,8 +22,8 @@ const exactly = (bytes: number) => async (response: Response, aborted: AbortSign
   return body;
 };
 
-/** A model's kept runs, oldest first, from the first UTC day `from`; `complete` false when the list stopped short of the newest. */
-export interface KeptRuns { readonly runs: readonly { readonly buildId: string; readonly created: string }[]; readonly from: string; readonly complete: boolean }
+/** A model's kept runs, oldest first, from the first UTC day `from`; `complete` false when the list stopped short of its window's end. */
+export interface KeptRuns { readonly runs: readonly { readonly buildId: string; readonly created: string }[]; readonly from: string; /** When the oldest kept run was made, whatever the window. */ readonly first?: string; readonly complete: boolean }
 /** A kept run's build: never expires, and its tiles come from the launch history. */
 export type KeptBuild = PinnedBuild & { readonly kept: true };
 
@@ -50,13 +50,13 @@ export class LaunchClient extends ApiClient {
 
   /** The map-data layout every frame of the run shares (`/data-layout`). */
   dataLayout(build: PinnedBuild, signal: AbortSignal): Promise<FrameLayout> {
-    return this.getJson('fields', `${runPath(build.manifest)}/data-layout`, signal, value => frameLayoutSchema.parse(value));
+    return this.getJson('fields', frameLayoutPath(runPath(build.manifest)), signal, value => frameLayoutSchema.parse(value));
   }
 
   /** The run's series copy layout, or null before the run has one (404). */
   async seriesLayout(build: PinnedBuild, signal: AbortSignal): Promise<WindSeriesLayout | null> {
     try {
-      return await this.get('fields', `${runPath(build.manifest)}/series`, signal, 'application/json', async (response, aborted) =>
+      return await this.get('fields', seriesPath(runPath(build.manifest)), signal, 'application/json', async (response, aborted) =>
         windSeriesLayoutSchema.parse(JSON.parse(new TextDecoder().decode((await readBoundedBody(response, SERIES_INDEX_LIMIT, aborted)).bytes))), 'foreground');
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) return null;
@@ -64,15 +64,14 @@ export class LaunchClient extends ApiClient {
     }
   }
 
-  /** `runs` (`kind:window:first-last`, comma separated) of the series copy, plane order, exactly `bytes` long. */
-  seriesPack(build: PinnedBuild, runs: string, bytes: number, signal: AbortSignal): Promise<Uint8Array> {
-    const query = new URLSearchParams({ runs, order: 'plane' });
-    return this.get('fields', `${runPath(build.manifest)}/series/pack?${query}`, signal, 'application/octet-stream', exactly(bytes), 'foreground');
+  /** The selected series windows in plane order. */
+  seriesPack(build: PinnedBuild, { runs, bytes }: { runs: string; bytes: number }, signal: AbortSignal): Promise<Uint8Array> {
+    return this.get('fields', seriesPackPath(runPath(build.manifest), runs, 'plane'), signal, 'application/octet-stream', exactly(bytes), 'foreground');
   }
 
   /** `spans` (`kind:first-last`, comma separated) of one frame, exactly `bytes` long. */
-  framePack(build: PinnedBuild, frame: string, spans: string, bytes: number, signal: AbortSignal): Promise<Uint8Array> {
-    return this.get('fields', `${framePath(runPath(build.manifest), frame)}/pack?${new URLSearchParams({ spans })}`, signal, 'application/octet-stream', exactly(bytes), 'foreground');
+  framePack(build: PinnedBuild, frame: string, spans: readonly string[], bytes: number, signal: AbortSignal): Promise<Uint8Array> {
+    return this.get('fields', framePackPath(framePath(runPath(build.manifest), frame), spans, 'encoded'), signal, 'application/octet-stream', exactly(bytes), 'foreground');
   }
 
   /**
@@ -92,17 +91,22 @@ export class LaunchClient extends ApiClient {
     }
   }
 
-  /** A model's kept runs of the last 30 UTC days, oldest first (`GET /v1/history/{model}/runs`); null from an API without the route, which leaves past days unread. */
-  async keptRuns(model: string, signal: AbortSignal): Promise<KeptRuns | null> {
+  /**
+   * A model's kept runs made in a UTC `month` (YYYY-MM), oldest first (`GET /v1/history/{model}/runs`), with `first`, when its
+   * oldest kept run was made; null from an API without the route, which leaves past days unread. An API from before months
+   * refuses the query: it is asked once more for what it lists, its last 30 days.
+   */
+  async keptRuns(model: string, signal: AbortSignal, month?: string): Promise<KeptRuns | null> {
+    const list = (query: string) => this.getJson('run', `${historyRunsPath(model)}${query}`, signal, value => {
+      const list = value as { from?: unknown; first?: unknown; complete?: unknown; runs?: unknown };
+      if (typeof list?.from !== 'string' || typeof list.complete !== 'boolean' || !Array.isArray(list.runs) || (list.first !== undefined && !(typeof list.first === 'string' && Number.isFinite(Date.parse(list.first))))
+        || !list.runs.every(run => typeof run?.buildId === 'string' && typeof run.created === 'string' && Number.isFinite(Date.parse(run.created)))) {
+        throw new InvalidApiResponseError('kept runs do not match contract schema');
+      }
+      return list as KeptRuns;
+    });
     try {
-      return await this.getJson('run', historyRunsPath(model), signal, value => {
-        const list = value as { from?: unknown; complete?: unknown; runs?: unknown };
-        if (typeof list?.from !== 'string' || typeof list.complete !== 'boolean' || !Array.isArray(list.runs)
-          || !list.runs.every(run => typeof run?.buildId === 'string' && typeof run.created === 'string' && Number.isFinite(Date.parse(run.created)))) {
-          throw new InvalidApiResponseError('kept runs do not match contract schema');
-        }
-        return list as KeptRuns;
-      });
+      return await list(month ? `?month=${month}` : '').catch(error => { if (month && error instanceof ApiError && error.status === 400 && error.code === 'invalid-query') return list(''); throw error; });
     } catch (error) {
       if (error instanceof ApiError && error.status === 404 && error.code === 'not-found') return null;
       throw error;

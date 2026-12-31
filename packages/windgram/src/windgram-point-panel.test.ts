@@ -570,6 +570,42 @@ describe('Point windgram Sounding view', () => {
     expect([meteogram.hidden, view.sounding.hidden]).toEqual([true, false]);
   });
 
+  it('requests a partial day before selecting the local hour, then navigates the repeated hour on refresh', async () => {
+    const fix = fixture([14, 18, 22, 38, 42, 46, 53, 54, 63, 65, 67, 69, 71]);
+    const frames = merged(fix), partial = frames.filter(f => f.id !== 'f067');
+    const root = document.createElement('div'), events: string[] = [];
+    const options = {
+      point, timeZone: 'America/New_York', frameId: 'f018', unitSystem: 'metric', viewMode: '3d',
+      onFrame: (id: string) => events.push(id), onRequestFullHorizon: () => events.push('request')
+    } as const;
+    renderPointWindgram(root, { frames: partial }, fix.build, options);
+    root.querySelector('[data-windgram-day="2026-11-01"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(events.splice(0)).toEqual(['request', 'f067']);
+    const update = renderPointWindgram(root, { frames }, fix.build, { ...options, frameId: 'f053', viewMode: '1d' });
+    root.querySelector<HTMLButtonElement>('[data-point-view="meteogram"]')!.click();
+    await vi.dynamicImportSettled();
+    const host = root.querySelector<HTMLElement>('.av-windgram-meteogram')!;
+    const press = (key: string) => host.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    const chart = host.firstElementChild, bubbled = vi.fn();
+    root.addEventListener('keydown', bubbled);
+    press('Home');
+    press('ArrowRight');
+    press('End');
+    press('ArrowLeft');
+    expect(events.splice(0)).toEqual(['f054', 'f071', 'f046']);
+    expect(bubbled).toHaveBeenCalledTimes(4);
+    update('f054');
+    await vi.dynamicImportSettled();
+    expect(host.firstElementChild).toBe(chart);
+    press('ArrowLeft');
+    update('f071');
+    press('ArrowRight');
+    disposePointWindgram(root);
+    host.dispatchEvent(new MouseEvent('click', { clientX: 67, bubbles: true }));
+    press('Home');
+    expect(events).toEqual(['f053']);
+  });
+
   it('distinguishes pending and failed hours and removes the gap after a successful retry', async () => {
     const fix = fixture([14, 15, 16]), frames = merged(fix);
     const root = document.createElement('div');
@@ -641,5 +677,29 @@ describe('Point windgram Sounding view', () => {
     expect(lift.textContent).toBe('Outside GFS');
     expect(profileStatus.hidden).toBe(true);
     disposePointWindgram(root);
+  });
+
+  it('routes Sounding and Meteogram lazy imports through options.importModule with matching scopes', async () => {
+    vi.resetModules();
+    const { renderPointWindgram: freshRender, disposePointWindgram: freshDispose } = await import('./point-windgram.ts');
+    const { build, sample, profile } = fixture([14, 15]);
+    const root = document.createElement('div');
+    const scopes: string[] = [];
+    const importModule = <T,>(load: () => Promise<T>, scope: string): Promise<T> => {
+      scopes.push(scope);
+      return load();
+    };
+    freshRender(root, { frames: merged({ sample, profile }) }, build, {
+      point, frameId: 'f014', unitSystem: 'metric', viewMode: '1d', totalFrames: 2, onFrame: vi.fn(), importModule
+    });
+    try {
+      root.querySelector<HTMLButtonElement>('[data-point-view="sounding"]')!.click();
+      await vi.dynamicImportSettled();
+      root.querySelector<HTMLButtonElement>('[data-point-view="meteogram"]')!.click();
+      await vi.dynamicImportSettled();
+      expect(scopes).toEqual(['sounding', 'meteogram']);
+    } finally {
+      freshDispose(root);
+    }
   });
 });

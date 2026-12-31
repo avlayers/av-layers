@@ -4,6 +4,7 @@ import { METRES_PER_FOOT } from '@av/contracts/units';
 import type { WindgramTheme } from '@av/windgram';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { importWithStyles } from '../../platform/import-with-styles';
 import { online } from '../../platform/network';
 import type { ParentReading } from '@av/client/route/parent';
 import { etaAt, flightMs, pointAlong, type SpeedSpan } from '@av/client/route/model';
@@ -47,9 +48,10 @@ export function arrivalCoverage(profile: RouteProfile | null, failed: boolean, l
 
 export function chartGround({ groundAt, ground, approach, turnpointGround }: GroundLine) {
   const points = groundAt.map((atM, i) => ({ atM, m: ground[i] ?? NaN }));
-  if (approach && Number.isFinite(approach.m)) {
+  const last = (approach ?? []).flatMap(({ fromM, toM, m }) => [{ atM: fromM, m }, { atM: toM, m }]);
+  if (last.length) {
     points.at(-1)!.m = turnpointGround.at(-1) ?? NaN;
-    points.splice(-1, 0, approach);
+    points.splice(-1, 0, ...last);
   }
   return points;
 }
@@ -72,7 +74,14 @@ export const coarseClockText = (ms: number, timeZone: string, fromMs?: number): 
 const NO_VALUES = routeSampleValues({ layers: {} });
 // The section draws with the Windgram's chart pieces; the planner starts loading them as it opens, beside the first read.
 let sectionModule: Promise<Section> | null = null;
-export const loadSection = () => sectionModule ??= import('@av/windgram/route-section');
+export const loadSection = () => sectionModule ??= importWithStyles(
+  () => import('@av/windgram/route-section'),
+  'route-section',
+  ['windgram', 'guide-examples']
+).catch(error => {
+  sectionModule = null;
+  throw error;
+});
 const KEYS: Record<string, 'left' | 'right' | 'up' | 'down'> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 
 type Terrain = Pick<RouteProfile, 'points' | 'cumulative' | 'groundAt' | 'ground' | 'groundLow'>;
@@ -107,9 +116,31 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
     if (!node || typeof ResizeObserver !== 'function') return;
     const observer = new ResizeObserver(() => setSize(old => old.width === node.clientWidth && old.height === node.clientHeight ? old : { width: node.clientWidth, height: node.clientHeight }));
     observer.observe(node);
-    let live = true;
-    void loadSection().then(module => { if (live) setSection(module); });
-    return () => { live = false; observer.disconnect(); };
+    let live = true, timer = 0, stopOnline = () => {};
+    const clearRetry = () => {
+      clearTimeout(timer);
+      timer = 0;
+      stopOnline();
+      stopOnline = () => {};
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+    const onVisible = () => { if (live && document.visibilityState === 'visible' && online.peek()) load(); };
+    const load = () => {
+      clearRetry();
+      let was = online.peek();
+      void loadSection().then(
+        module => { if (live) setSection(module); },
+        () => {
+          if (!live) return;
+          if (!was && online.peek()) { load(); return; }
+          timer = window.setTimeout(() => { if (live) load(); }, 30_000);
+          stopOnline = online.subscribe(on => { if (on && !was) load(); was = on; });
+          document.addEventListener('visibilitychange', onVisible);
+        }
+      );
+    };
+    load();
+    return () => { live = false; clearRetry(); observer.disconnect(); };
   }, []);
 
   // A read with tiles that failed shows them as unknown and tries again after 30 s, or when the network is back.

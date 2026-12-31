@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { renderedFrames, type ManifestV5, type StoredModelPointer } from '@av/contracts';
-import { encodeRouteWeatherIndex, legacyRouteWeatherPrefix, routeRecordIndex, routeWeatherKey, routeWeatherLayout, routeWeatherPrefix } from '@av/contracts/route-weather';
+import { encodeRouteWeatherIndex, legacyRouteWeatherPrefixes, routeRecordIndex, routeWeatherKey, routeWeatherLayout, routeWeatherPrefix } from '@av/contracts/route-weather';
 import { runConcurrent } from '../apps/batch/src/concurrent.js';
 import { writeImmutable } from '../apps/batch/src/immutable-upload.js';
 import { pruneIndexedCopies } from '../apps/batch/src/indexed-copy-retention.js';
@@ -91,12 +91,10 @@ export async function pruneRouteWeather(
   store: ObjectStorage, before: StoredModelPointer, current: StoredModelPointer | null, buildId: string, signal?: AbortSignal
 ): Promise<number> {
   const indexFile = routeWeatherKey('').slice(1);
-  const v2 = await pruneIndexedCopies(store, {
-    root: routeWeatherPrefix(before.model, ''), indexFile, before, after: current, buildId, signal
-  });
-  // Transitional v1 drain during route-weather/v1 -> v2 rollout; remove once route-weather/v1 empties (after 2027-01-05).
-  const v1 = await pruneIndexedCopies(store, {
-    root: legacyRouteWeatherPrefix(before.model, ''), indexFile, before, after: current, buildId, signal
-  });
-  return v2 + v1;
+  // Transitional v2 + v1 drain during route-weather/v3 rollout; remove legacy prefixes once v1/v2 empty (after 2027-01-06).
+  let deleted = 0;
+  for (const root of [routeWeatherPrefix(before.model, ''), ...legacyRouteWeatherPrefixes(before.model)]) {
+    deleted += await pruneIndexedCopies(store, { root, indexFile, before, after: current, buildId, signal });
+  }
+  return deleted;
 }

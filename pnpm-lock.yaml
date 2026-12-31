@@ -49,6 +49,9 @@ importers:
       '@av/pilot':
         specifier: workspace:*
         version: link:packages/pilot
+      '@av/records':
+        specifier: workspace:*
+        version: link:packages/records
       '@av/sample':
         specifier: workspace:*
         version: link:packages/sample
@@ -163,9 +166,9 @@ importers:
       '@av/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@av/forecast':
+      '@av/records':
         specifier: workspace:*
-        version: link:../../packages/forecast
+        version: link:../../packages/records
       '@av/xc':
         specifier: workspace:*
         version: link:../../packages/xc
@@ -212,9 +215,9 @@ importers:
       '@av/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@av/forecast':
+      '@av/records':
         specifier: workspace:*
-        version: link:../../packages/forecast
+        version: link:../../packages/records
       '@av/soaring':
         specifier: workspace:*
         version: link:../../packages/soaring
@@ -245,6 +248,9 @@ importers:
       '@av/forecast':
         specifier: workspace:*
         version: link:../../packages/forecast
+      '@av/records':
+        specifier: workspace:*
+        version: link:../../packages/records
       '@aws-sdk/checksums':
         specifier: 3.1002.0
         version: 3.1002.0
@@ -299,6 +305,9 @@ importers:
       p-limit:
         specifier: 7.3.3
         version: 7.3.3
+      p-map:
+        specifier: 7.1.2
+        version: 7.1.2
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -406,6 +415,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@av/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@av/feed':
         specifier: workspace:*
         version: link:../../packages/feed
@@ -464,9 +476,9 @@ importers:
       '@av/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@av/forecast':
+      '@av/records':
         specifier: workspace:*
-        version: link:../forecast
+        version: link:../records
       '@av/soaring':
         specifier: workspace:*
         version: link:../soaring
@@ -543,6 +555,9 @@ importers:
       '@av/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@av/records':
+        specifier: workspace:*
+        version: link:../records
       '@av/soaring':
         specifier: workspace:*
         version: link:../soaring
@@ -582,6 +597,12 @@ importers:
       '@av/solar':
         specifier: workspace:*
         version: link:../solar
+
+  packages/records:
+    dependencies:
+      '@av/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/sample:
     dependencies:

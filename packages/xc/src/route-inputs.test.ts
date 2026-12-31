@@ -3,7 +3,7 @@ import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from
 import { gridToGeographic, type Grid } from '@av/contracts/geometry';
 import { ROUTE_CELL_BYTES, ROUTE_POOLED_BYTES, routeGrid } from '@av/contracts/route-weather';
 import {
-  CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_TIER_SHIFT, encodeLift, encodeOverviewMode, FIELD_ENCODINGS, FIELD_TILE_SIZE, fieldLayout, LIFT_OVERVIEW_TILE_SIZE,
+  CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_TIER_SHIFT, encodeLift, encodeOverviewMode, FIELD_ENCODINGS, FIELD_TILE_SIZE, fieldLayout, LIFT_OVERVIEW_TILE_SIZE,
   overviewChunkId, overviewMode, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, toBytePlanes, WIND_LIFT_MODE, WIND_OVERVIEW_CELLS, WIND_SPEED_SCALE, windOverviewLayout
 } from '@av/contracts/wind-data';
 import { captureRouteFrames } from './capture-route.ts';
@@ -624,7 +624,7 @@ it('resolves 500 m AGL overview mode once at module load and rejects an unmapped
   }
 });
 
-it('round-trips pooled route-weather/v2 minClr extremes, missing-terrain fallback, majority no-lift, and sub-sea-level basins', async () => {
+it('round-trips pooled route-weather/v3 minClr extremes, missing-terrain fallback, majority no-lift, and sub-sea-level basins', async () => {
   // 1. Direct codec validation: corrupt Infinity clearance fails explicitly, negative -2500 m and null (NaN) round-trip cleanly.
   const cell = new Uint8Array(ROUTE_POOLED_BYTES), dv = new DataView(cell.buffer);
   writeRouteCell(dv, 0, [2400, 600, STATUS_VALID, 1814, false], [1, 0, STATUS_VALID], [1, 0, STATUS_VALID], ROUTE_POOLED_BYTES, false);
@@ -639,12 +639,7 @@ it('round-trips pooled route-weather/v2 minClr extremes, missing-terrain fallbac
   dv.setFloat32(52, Infinity, true);
   expect(() => lclSample(cell)).toThrow('Bad route clearance');
 
-  // 2. End-to-end pooled parity across wholeDomain, route-weather/v2, and windowed map-data (both interior and atEdge) for:
-  //   - negative minClr (-2500 m),
-  //   - missing terrain pixel inside valid LCL block (minClr = null -> falls back to lcl.min - cCrest = 200 m < 350 m while cellCeil - cCrest = 1200 m),
-  //   - 1 STATUS_VALID center + 35 STATUS_NO_LIFT neighbors (majority no-lift),
-  //   - STATUS_UNAVAILABLE center + sub-sea-level (-400 m) STATUS_NO_LIFT neighbors (exercises nlG fallback branch),
-  //   - edge corner STATUS_OUTSIDE at c=14 so an edge window exercises atEdge = true (NATIVE hazards + minClr).
+  // 2. End-to-end pooled parity across wholeDomain, route-weather/v3, and windowed map-data (both interior and atEdge).
   const grid = projected[0]!; // Lambert conformal stride 6 (6x6 native pixels, 6x6 lift-2 texels per XC cell)
   const { stride } = routeGrid(grid);
   const centerSub = Math.floor((stride - 1) / 2);
@@ -671,20 +666,16 @@ it('round-trips pooled route-weather/v2 minClr extremes, missing-terrain fallbac
             const isCenter = sx === centerSub && sy === centerSub;
             let msl = 2700, agl = 1200, st = STATUS_VALID;
             if (r === 6 && c === 10) {
-              // Exact center texel is STATUS_VALID; remaining 35 texels are STATUS_NO_LIFT -> majority no-lift with msl - agl <= maxG.
               if (isCenter) { msl = 1900; agl = 1200; st = STATUS_VALID; }
               else { msl = 1100; agl = 0; st = STATUS_NO_LIFT; }
             } else if (r === 6 && c === 11) {
-              // Exact center texel is STATUS_UNAVAILABLE; remaining 35 texels are sub-sea-level (-400 m) STATUS_NO_LIFT.
               if (isCenter) { msl = 0; agl = 0; st = STATUS_UNAVAILABLE; }
               else { msl = -400; agl = 0; st = STATUS_NO_LIFT; }
             } else if (r === 6 && c === 12) {
               msl = sub === 0 ? 3500 : 2400; agl = sub === 0 ? 500 : 1200;
             } else if (r === 6 && c === 13) {
-              // 500 m lift ground so cCrest = 500 m and cellCeil (1700 m) - cCrest = 1200 m >= 350 m.
               msl = 1700; agl = 1200;
             } else if (r === 6 && c === 14 && sx === 0 && sy === 0) {
-              // Top-left corner outside coverage triggers atEdge = true for windows overlapping c=14.
               st = STATUS_OUTSIDE;
             }
             view.setUint16(i * 6, encodeLift(msl), true);
@@ -708,11 +699,7 @@ it('round-trips pooled route-weather/v2 minClr extremes, missing-terrain fallbac
             }
             if (!coarse && fd.layer === 'surface-lcl-msl') {
               flags = STATUS_VALID | CLOUD_HILLS | (CLOUD_CUMULUS << CLOUD_TIER_SHIFT);
-              // c=12: LCL = 500 m on 3000 m terrain -> minClr = -2500 m.
               if (r === 6 && c === 12) value = 500;
-              // c=13: sub=0 has missing terrain + LCL = 700 m (lcl.min - cCrest = 200 m < 350 m);
-              // sub>0 has 500 m terrain + LCL = 1800 m (same-pixel clr = 1300 m, cellCeil = 1700 m -> 1200 m >= 350 m).
-              // Thus hazard = 1 strictly isolates the minClr === null -> lcl.min - cCrest fallback.
               if (r === 6 && c === 13) value = sub === 0 ? 700 : 1800;
             }
             if (!coarse && fd.layer === 'wind-gust-10m' && r === 6 && c === 14) value = 20.25;
@@ -726,39 +713,188 @@ it('round-trips pooled route-weather/v2 minClr extremes, missing-terrain fallbac
     }
   };
 
-  const params = { ...common, nativeGrid: grid, fineGrid, frames: localFrames };
-  const encoded: Uint8Array[] = [];
-  const capture = captureRouteFrames(async (_, bytes) => { encoded.push(bytes!); });
-  const whole = await buildMapDataXcLattice({ ...params, provider, capture });
-  expect(encoded).toHaveLength(1);
-  // Check captured minClr directly in route-weather/v2 bytes:
-  expect(lclSample(encoded[0]!, 6 * whole.columns + 12).minClr).toBe(-2500);
-  expect(lclSample(encoded[0]!, 6 * whole.columns + 13).minClr).toBeNull();
-  // Verify exact wholeDomain === route-weather/v2 === windowed map-data parity on BOTH interior (c=5..13, atEdge=false) and atEdge (c=9..17, atEdge=true) windows.
+  const params1 = { ...common, nativeGrid: grid, fineGrid, frames: localFrames };
+  const encoded1: Uint8Array[] = [];
+  const capture1 = captureRouteFrames(async (_, bytes) => { encoded1.push(bytes!); });
+  const whole1 = await buildMapDataXcLattice({ ...params1, provider, capture: capture1 });
+  expect(encoded1).toHaveLength(1);
+  expect(lclSample(encoded1[0]!, 6 * whole1.columns + 12).minClr).toBe(-2500);
+  expect(lclSample(encoded1[0]!, 6 * whole1.columns + 13).minClr).toBeNull();
   for (const [cx, radiusM] of [[9.5, 10_000], [13.5, 12_000]] as const) {
     const origin = { ...gridToGeographic(grid, cx * stride, 6 * stride + centerSub)!, radiusM };
-    const raw = await buildMapDataXcLattice({ ...params, window: origin, provider });
-    const copy = await buildMapDataXcLattice({ ...params, window: origin, provider: unread, readRouteWindow: select(encoded, grid, 0) });
+    const raw = await buildMapDataXcLattice({ ...params1, window: origin, provider });
+    const copy = await buildMapDataXcLattice({ ...params1, window: origin, provider: unread, readRouteWindow: select(encoded1, grid, 0) });
     expect(data(copy, origin)).toEqual(data(raw, origin));
-    // Verify each cell inside the window matches the corresponding wholeDomain cell for climb/ceiling/hazard/unavailable.
     for (const checkC of [10, 11, 12, 13, 14]) {
       const pt = gridToGeographic(grid, checkC * stride + centerSub, 6 * stride + centerSub)!;
       const loc = copy.projectToLattice!(pt.lat, pt.lon);
       if (!loc) continue;
       const wc = Math.round(loc.fx), wr = Math.round(loc.fy);
       if (wc < 0 || wc >= copy.columns || wr < 0 || wr >= copy.rows) continue;
-      const wi = wr * copy.columns + wc, gi = 6 * whole.columns + checkC;
-      expect(copy.climbMps[wi]).toBe(whole.climbMps[gi]);
-      expect(Number.isNaN(copy.ceilingM[wi]) ? 'NaN' : copy.ceilingM[wi]).toBe(Number.isNaN(whole.ceilingM[gi]) ? 'NaN' : whole.ceilingM[gi]);
-      expect(copy.hazard[wi]).toBe(whole.hazard[gi]);
-      expect(copy.unavailable[wi]).toBe(whole.unavailable[gi]);
+      const wi = wr * copy.columns + wc, gi = 6 * whole1.columns + checkC;
+      expect(copy.climbMps[wi]).toBe(whole1.climbMps[gi]);
+      expect(Number.isNaN(copy.ceilingM[wi]) ? 'NaN' : copy.ceilingM[wi]).toBe(Number.isNaN(whole1.ceilingM[gi]) ? 'NaN' : whole1.ceilingM[gi]);
+      expect(copy.hazard[wi]).toBe(whole1.hazard[gi]);
+      expect(copy.unavailable[wi]).toBe(whole1.unavailable[gi]);
     }
   }
-  // Verify cell outcomes on wholeDomain:
-  expect(whole.climbMps[6 * whole.columns + 10]).toBe(0); // 1 valid center + 35 no-lift -> STATUS_NO_LIFT
-  expect(Number.isNaN(whole.ceilingM[6 * whole.columns + 10])).toBe(true);
-  expect(whole.unavailable[6 * whole.columns + 11]).toBe(1); // unavailable center + sub-sea-level (-400 m) no-lift
-  expect(whole.hazard[6 * whole.columns + 12]).toBe(1); // minClr = -2500 m -> hard lowCloudHaz (no uint16 wrap)
-  expect(whole.hazard[6 * whole.columns + 13]).toBe(1); // minClr = null -> lcl.min - cCrest = 200 m < 350 m fallback
-  expect(whole.hazard[6 * whole.columns + 14]).toBe(1); // atEdge native gust = 20.25 m/s
+  expect(whole1.climbMps[6 * whole1.columns + 10]).toBe(0);
+  expect(Number.isNaN(whole1.ceilingM[6 * whole1.columns + 10])).toBe(true);
+  expect(whole1.unavailable[6 * whole1.columns + 11]).toBe(1);
+  expect(whole1.hazard[6 * whole1.columns + 12]).toBe(1);
+  expect(whole1.hazard[6 * whole1.columns + 13]).toBe(1);
+  expect(whole1.hazard[6 * whole1.columns + 14]).toBe(1);
+});
+
+it('preserves canonical parity on node-aligned (N-1)*2+1 regional alpine-lake pyramids, from=1 sub-windows, and all-STATUS_OUTSIDE cells', async () => {
+  const regNat: Grid = {
+    kind: 'regular-latlon', width: 41, height: 41, earthRadiusM: 6_371_229,
+    lon0: 169.5, lat0: -43.5, dx: 0.018, dy: -0.014, wrapLongitude: false
+  };
+  const regFine: Grid = { ...regNat, width: (regNat.width - 1) * 2 + 1, height: (regNat.height - 1) * 2 + 1, dx: 0.009, dy: -0.007 };
+  const nzFrames = [0, 1, 2].map(h => {
+    const validMs = Date.UTC(2026, 11, 30, 0 + h);
+    return { id: `nz${h}`, validMs, validTime: new Date(validMs).toISOString() };
+  });
+  const { stride, width, height, cellBytes } = routeGrid(regNat);
+  expect(stride).toBe(4);
+  expect(cellBytes).toBe(ROUTE_POOLED_BYTES);
+  const fineLiftLay = { cols: Math.ceil(Math.ceil(regFine.width / 2) / LIFT_OVERVIEW_TILE_SIZE) };
+  const natFieldCols = Math.ceil(regNat.width / FIELD_TILE_SIZE);
+  const isLakeShore = (nx: number, ny: number) => nx >= 20 && nx <= 23 && ny >= 20 && ny <= 23;
+  const isShoreMount = (nx: number, ny: number) => isLakeShore(nx, ny) && nx === 23;
+
+  const regProvider: MapDataChunkProvider = {
+    async readFrame(id) {
+      const fields = [OVERVIEW_TERRAIN_FIELD, ...ROUTE_FIELDS].map(layer => {
+        const { scale, offset } = layer === OVERVIEW_TERRAIN_FIELD ? OVERVIEW_TERRAIN_ENCODING : FIELD_ENCODINGS[layer]!;
+        return { layer, scale, offset, levels: [{ stride: 1 }, { stride: 2 }, { stride: 4 }], shards: [] };
+      });
+      return {
+        version: 6, frame: id, levels: 1, tileSize: 16, fineTileSize: 64, wind: [], fine: [],
+        lift: [{ stride: 2, shards: [] }], overview: [{ stride: 2, shards: [] }], fields
+      };
+    },
+    async readSpans(frame, kind, _, size, spans) {
+      const map = new Map<number, Uint8Array>();
+      for (const { start, count } of spans) for (let id = start; id < start + count; id++) {
+        if (kind === 'lift-2') {
+          const raw = new Uint8Array(size), view = new DataView(raw.buffer);
+          const tx = (id % fineLiftLay.cols) * LIFT_OVERVIEW_TILE_SIZE, ty = Math.floor(id / fineLiftLay.cols) * LIFT_OVERVIEW_TILE_SIZE;
+          for (let i = 0; i < LIFT_OVERVIEW_TILE_SIZE ** 2; i++) {
+            const lx = tx + (i % LIFT_OVERVIEW_TILE_SIZE), ly = ty + Math.floor(i / LIFT_OVERVIEW_TILE_SIZE);
+            if (lx <= 3) {
+              view.setUint8(i * 6 + 4, STATUS_OUTSIDE);
+            } else if (isLakeShore(lx, ly) && !isShoreMount(lx, ly)) {
+              view.setUint16(i * 6, encodeLift(710), true);
+              view.setUint16(i * 6 + 2, encodeLift(0), true);
+              view.setUint8(i * 6 + 4, STATUS_NO_LIFT);
+            } else {
+              const gnd = isShoreMount(lx, nyFromLy(ly)) && frame.frame === 'nz0' && ly <= 22 ? 1500 : isShoreMount(lx, ly) ? 1030 : 650;
+              const msl = isShoreMount(lx, ly) ? 2050 : 2200;
+              view.setUint16(i * 6, encodeLift(msl), true);
+              view.setUint16(i * 6 + 2, encodeLift(msl - gnd), true);
+              view.setUint8(i * 6 + 4, STATUS_VALID);
+            }
+          }
+          map.set(id, toBytePlanes(raw, 6));
+        } else if (kind.startsWith('overview-')) {
+          const tiles = windOverviewLayout(regNat, 2, 6).tiles;
+          const top = Math.floor(id / tiles) === WIND_LIFT_MODE;
+          map.set(id, encodeOverviewMode(
+            new Float32Array(WIND_OVERVIEW_CELLS).fill(top ? 2.5 : 1.5),
+            new Float32Array(WIND_OVERVIEW_CELLS).fill(top ? -0.5 : 0.5),
+            new Uint8Array(WIND_OVERVIEW_CELLS).fill(STATUS_VALID)
+          ));
+        } else {
+          const fd = frame.fields!.find(f => kind === 'field-' + f.layer)!;
+          const coarse = id >= fieldLayout(regNat, 1).total;
+          const raw = new Uint8Array(size), view = new DataView(raw.buffer);
+          const tx = (id % natFieldCols) * FIELD_TILE_SIZE, ty = Math.floor(id / natFieldCols) * FIELD_TILE_SIZE;
+          for (let i = 0; i < FIELD_TILE_SIZE ** 2; i++) {
+            const nx = tx + (i % FIELD_TILE_SIZE), ny = ty + Math.floor(i / FIELD_TILE_SIZE);
+            let val = values[fd.layer as keyof typeof values], fl = nx <= 3 ? STATUS_OUTSIDE : STATUS_VALID;
+            if (fl === STATUS_VALID) {
+              if (fd.layer === OVERVIEW_TERRAIN_FIELD) val = isShoreMount(nx, ny) ? 1030 : isLakeShore(nx, ny) ? 710 : 650;
+              else if (fd.layer === 'thermal-velocity') val = coarse ? 0.12 : isShoreMount(nx, ny) ? 2.2 : isLakeShore(nx, ny) ? 0 : 2.0;
+              else if (fd.layer === 'surface-lcl-msl') {
+                if (isShoreMount(nx, ny)) { val = 2050; fl = STATUS_VALID | (CLOUD_CUMULUS << CLOUD_TIER_SHIFT) | CLOUD_LAND; }
+                else if (isLakeShore(nx, ny)) { val = 1080; fl = STATUS_VALID | CLOUD_HILLS | CLOUD_LAND; }
+                else { val = 2200; fl = STATUS_VALID | (CLOUD_CUMULUS << CLOUD_TIER_SHIFT) | CLOUD_LAND; }
+              }
+            }
+            view.setUint16(i * 3, Math.round(val * fd.scale) + fd.offset, true);
+            view.setUint8(i * 3 + 2, fl);
+          }
+          map.set(id, toBytePlanes(raw, 3));
+        }
+      }
+      return map;
+    }
+  };
+  function nyFromLy(ly: number) { return ly; }
+
+  const params = { model: 'wrf-nz-alps-1p5km', buildId: 'nz-v3', localSolarDate: '2026-12-30', nativeGrid: regNat, fineGrid: regFine, frames: nzFrames };
+  const encoded: Uint8Array[] = [];
+  const capture = captureRouteFrames(async (_, bytes) => {
+    expect(bytes?.length).toBe(width * height * cellBytes);
+    encoded.push(bytes!);
+  });
+  const whole = await buildMapDataXcLattice({ ...params, provider: regProvider, capture });
+  expect(encoded).toHaveLength(3);
+  expect(whole.covered[5 * whole.columns + 0]).toBe(0);
+  const shoreWhole = 5 * whole.columns + 5;
+  expect(whole.land[shoreWhole]).toBe(1);
+  expect(whole.climbMps[shoreWhole]).toBeGreaterThan(1.0);
+  expect(whole.ceilingM[shoreWhole]).toBeGreaterThan(1950);
+  expect(whole.hazard[shoreWhole]).toBe(0);
+
+  const origin = { ...gridToGeographic(regNat, 21.5, 21.5)!, radiusM: 25_000 };
+  for (const from of [0, 1]) {
+    const sel = { ...params, window: origin, frames: nzFrames.slice(from) };
+    const raw = await buildMapDataXcLattice({ ...sel, provider: regProvider });
+    const copy = await buildMapDataXcLattice({ ...sel, provider: unread, readRouteWindow: select(encoded, regNat, from) });
+    const sIdx = raw.rows >> 1 ? (raw.rows >> 1) * raw.columns + (raw.columns >> 1) : 0;
+    expect(copy.covered[5 * copy.columns + 0]).toBe(0);
+    expect(copy.crestM[sIdx]).toBe(from === 0 ? 1500 : 1030);
+    expect(copy.climbMps[sIdx]).toBeGreaterThan(1.0);
+    expect(data(copy, origin)).toEqual(data(raw, origin));
+    expect(suggestXcRoutes(copy, origin)).toEqual(suggestXcRoutes(raw, origin));
+  }
+
+  // Wrapped global node-aligned N*2 x ((M-1)*2+1) grid at -45S across the antimeridian also preserves exact Voronoi & archive parity.
+  const gfsNat: Grid = {
+    kind: 'regular-latlon', width: 720, height: 17, earthRadiusM: 6_371_229,
+    lon0: -180, lat0: -41, dx: 0.5, dy: -0.5, wrapLongitude: true
+  };
+  const gfsFine: Grid = { ...gfsNat, width: gfsNat.width * 2, height: (gfsNat.height - 1) * 2 + 1, dx: 0.25, dy: -0.25 };
+  const gfsEnc: Uint8Array[] = [];
+  const gfsProv: MapDataChunkProvider = {
+    async readFrame(id) { return source().readFrame(id); },
+    async readSpans(frame, kind, shards, size, spans, sig) {
+      if (kind !== 'lift-2') return source().readSpans(frame, kind, shards, size, spans, sig);
+      const map = new Map<number, Uint8Array>(), cols = Math.ceil(Math.ceil(gfsFine.width / 2) / LIFT_OVERVIEW_TILE_SIZE);
+      for (const { start, count } of spans) for (let id = start; id < start + count; id++) {
+        const raw = new Uint8Array(size), view = new DataView(raw.buffer), tx = (id % cols) * LIFT_OVERVIEW_TILE_SIZE;
+        for (let i = 0; i < LIFT_OVERVIEW_TILE_SIZE ** 2; i++) {
+          const lx = tx + (i % LIFT_OVERVIEW_TILE_SIZE);
+          if (lx === 10) { view.setUint8(i * 6 + 4, STATUS_OUTSIDE); continue; }
+          view.setUint16(i * 6, encodeLift(2600), true);
+          view.setUint16(i * 6 + 2, encodeLift(frame.frame === 'nz0' && lx % 3 === 0 ? 1400 : 1900), true);
+          view.setUint8(i * 6 + 4, STATUS_VALID);
+        }
+        map.set(id, toBytePlanes(raw, 6));
+      }
+      return map;
+    }
+  };
+  const gfsParams = { model: 'gfs', buildId: 'gfs-vor', localSolarDate: '2026-12-30', nativeGrid: gfsNat, fineGrid: gfsFine, frames: nzFrames };
+  await buildMapDataXcLattice({ ...gfsParams, provider: gfsProv, capture: captureRouteFrames(async (_, b) => { gfsEnc.push(b!); }) });
+  const gfsWin = { lat: -45, lon: 179.5, radiusM: 220_000 };
+  for (const from of [0, 1]) {
+    const sel = { ...gfsParams, window: gfsWin, frames: nzFrames.slice(from) };
+    const raw = await buildMapDataXcLattice({ ...sel, provider: gfsProv });
+    const copy = await buildMapDataXcLattice({ ...sel, provider: unread, readRouteWindow: select(gfsEnc, gfsNat, from) });
+    expect(data(copy, gfsWin)).toEqual(data(raw, gfsWin));
+  }
 });

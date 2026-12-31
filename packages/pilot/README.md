@@ -14,6 +14,8 @@ glides, routes and shared pictures agree. The worst check decides. Without a
 forecast a call is `unknown`. `soft` means that one check had no data.
 
 Speeds are in m/s and heights in m until the package turns them into text.
+Both maps use the same [first-visit areas](../versions/src/homes.ts) and
+[instrument exports](../client/src/route/tasks.ts).
 
 ## Add a check
 

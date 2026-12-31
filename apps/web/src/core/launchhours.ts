@@ -1,5 +1,5 @@
 /** One hour of the launches in view, from map data. */
-import { choiceKey, known, type Choice, type Feed, type Reading } from '@av/feed';
+import { choiceKey, known, standIn, type Choice, type Feed, type Reading } from '@av/feed';
 import type { Box, Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
@@ -46,7 +46,7 @@ export function launchHoursReading(t: number): Reading<Hours> {
 /** The hour of a launch as it is on the map. Undefined if it is not. Loads nothing. */
 export function hourOnMap(id: string | undefined, ms: number, choice: Choice): Hour | undefined {
   const held = id === undefined ? undefined : last.get(momentOf(ms, choice));
-  return held?.from === feed() ? (held.hours.get(id!) ?? undefined) : undefined;
+  return held?.from === feed() ? standIn(held.hours.get(id!)) : undefined;
 }
 /** The hour of a launch in view. Null without a forecast, undefined while it is loading. */
 export function launchHour({ id }: Spot, t: number): Hour | null | undefined {

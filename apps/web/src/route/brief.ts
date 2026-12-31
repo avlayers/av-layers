@@ -2,7 +2,6 @@
 import { known, type Standing } from '@av/feed';
 import {
   airOver,
-  distance,
   flyRoute,
   latLon,
   lengthOf,
@@ -41,18 +40,21 @@ function judge(points: readonly Pos[]): Settled {
   const every = Math.max(EVERY_M, length / (MAX_STOPS - 1));
   const launch = known(launchOfTurnpoint(points[0]!));
   if (launch === undefined) return WAITING;
-  const stops = stopsOn(points, every).map((at, i) => {
-    const hours = Math.min(i * every, length) / speed / 3600;
-    return { at, hour: hourOn((i === 0 && launch) || latLon(at), fullHour(S.t + hours)) };
+  // Rounding the spacing can put an extra stop just before the goal.
+  const places = stopsOn(points, every).slice(0, MAX_STOPS);
+  const stops = places.map((at, i) => {
+    const last = i === places.length - 1;
+    const metres = last ? length : i * every;
+    const place = (i === 0 && launch) || latLon(last ? points.at(-1)! : at);
+    return { metres, hour: hourOn(place, fullHour(S.t + metres / speed / 3600)) };
   });
   const relief = known(reliefOf(points, GRID));
   if (relief === undefined || stops.some(({ hour }) => hour === undefined)) return WAITING;
   if (!relief || stops.every(({ hour }) => hour === null)) return callWithout(feed().online);
-  const nearest = (at: Pos) => minBy(stops, one => distance(one.at, at))!;
   const country: Country = {
     groundAt: at => relief.at(...at),
-    airAt(at) {
-      const { hour } = nearest(at);
+    airAt(at, _t, metres) {
+      const { hour } = minBy(stops, one => Math.abs(one.metres - metres))!;
       /* the weather between the points is not known, so only a no is certain */
       return hour ? airOver({ ...hour, rough: 'nearby' }, latLon(at)) : null;
     }

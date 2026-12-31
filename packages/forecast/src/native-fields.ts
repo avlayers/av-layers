@@ -14,8 +14,8 @@ import {
 } from '@av/contracts/wind-data';
 import { directSurfaceBinding } from './direct-scalars.js';
 import type { AuxField, AuxSurfaceId, NormalizedFrame } from './inputs.js';
-import type { GridField } from './sampler.js';
-import { profileRecordBytes, writeProfileRecord, type ProfileLevelInput } from './profile-pack.js';
+import type { GridField } from '@av/records/sampler';
+import { profileRecordBytes, writeProfileRecord, type ProfileLevelInput } from '@av/records/profile-pack';
 import { readSurfaceSpecificHumidityKgKg } from './column-input.js';
 import { convergencePass } from './convergence.js';
 import { surfaceStabilityPass } from './surface-stability.js';
@@ -192,7 +192,11 @@ function bracketWindSpeed(input: NativeDiagnosticInput, height: number, count: n
   return null;
 }
 
-/** The star rating's inputs from one read column, its diagnostics and the cell's terrain reference. */
+/**
+ * The star rating's inputs from one read column, its diagnostics and the cell's terrain reference.
+ * The lazy `subInversionWindMps` and `clearWindReachM` callbacks borrow `columnReader`'s mutable column buffer and are
+ * valid only until the next `columnReader.read()` call.
+ */
 export function starInput(frame: Pick<NormalizedFrame, 'auxSurface'>, i: number, input: NativeDiagnosticInput, count: number, diagnostic: NativeColumnDiagnostics, terrain: StarTerrain, daylight: boolean): StarRatingInput {
   const aux = (layer: LayerId, id: AuxSurfaceId) => acceptDirectScalar(layer, at(frame.auxSurface?.[id], i)).value;
   const top = diagnostic.thermalTopM, limit = diagnostic.effectiveCloudLimitM;
@@ -236,6 +240,7 @@ export function starInput(frame: Pick<NormalizedFrame, 'auxSurface'>, i: number,
   const clearBase = nearCeiling === clearance ? near.end : boundary(clearance);
   const clear = usable !== null && usable > clearance ? strongest(clearBase, usable) : { speed: 0, complete: true, end: clearBase };
   const crestIncluded = Number.isFinite(ground) && ground + CREST_HEIGHT_M <= nearCeiling;
+  const inversionCeilingM = Math.max(lowTop.height, nearCeiling);
   return {
     daylight, terrainM: number(ground), reliefM: terrain.reliefM, ridgeM,
     thermalTopM: top, thermalVelocityMps: diagnostic.thermalVelocityMps, effectiveCloudLimitM: limit,
@@ -248,7 +253,7 @@ export function starInput(frame: Pick<NormalizedFrame, 'auxSurface'>, i: number,
     // Both cap and hazard stop at the usable top (never above TOL).
     clearWindMps: clear.speed, clearHazardWindMps: clear.speed,
     windProfileMissing: !lowTop.complete || !near.complete || !clear.complete,
-    subInversionWindMps: cappingInversionWindMps(input, count, Math.max(lowTop.height, nearCeiling), ridgeM, usable),
+    subInversionWindMps: () => cappingInversionWindMps(input, count, inversionCeilingM, ridgeM, usable),
     clearWindReachM: thresholdMps => nativeColumnWindReach(input, clearance, thresholdMps, count),
     capeJkg: aux('cape-jkg', 'capeJkg'), lowCloudPercent: aux('cloud-cover-low', 'cloudLowPct'), cloudCoverTotalPercent: aux('cloud-cover-total', 'cloudTotalPct')
   };

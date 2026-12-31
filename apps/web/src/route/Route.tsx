@@ -5,18 +5,20 @@ import { lengthOf, type Flight } from '@av/pilot';
 import { faiOverlay } from '@av/pilot/fai';
 import { Blank, Fab, IconButton, Loading, Sign, Svg } from '@av/ui';
 import { feed } from '../core/feed.ts';
+import { stableOrigin } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
 import { CLEARANCE, keptRoute, selectTurn } from '../core/routes.ts';
 import { isWide } from '../core/size.ts';
 import { ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
+import { nameAround, nameOfTurn } from '../map/near.ts';
 import { Head, judged } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
 import { NoPicture } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
 import { GOAL_HINT, TapHint } from '../parts/TapHint.tsx';
-import { hasSelection } from './commands.ts';
+import { hasSelection, inViewRoute, xcSpot } from './commands.ts';
 import { awaited, landsAt, metresNow, reliefOf, routeNow, verdictAlong, zonesOf } from './flight.ts';
 import { Legs } from './Legs.tsx';
 import './onmap.ts';
@@ -33,27 +35,24 @@ interface PageProps {
   readonly flown: Flight | null;
   readonly w: number;
 }
-const xcFinder = lazyUntilLoaded(() => import('./XcFinder.tsx').then(({ XcFinder }) => XcFinder));
+const xcFinder = lazyUntilLoaded(() => import('./XcFinder.tsx').then(m => m.XcFinder));
 const XcPage = () => {
-  if (!xcFinder.value && !feed().online) {
-    return (
-      <div class="wave-blank">
-        <Blank size="tile" icon="nosignal" label="No signal" retry="retry" />
-      </div>
-    );
-  }
-  const Comp = loaded(xcFinder);
+  const online = feed().online;
+  const Comp = (xcFinder.value || online) && loaded(xcFinder);
   return Comp ? (
     <Comp />
   ) : (
-    <div class="picture-wait">
-      <Loading label="Finding XC routes" />
+    <div class={online ? 'picture-wait' : 'wave-blank'}>
+      {online ? (
+        <Loading label="Finding XC routes" />
+      ) : (
+        <Blank size="tile" icon="nosignal" label="No signal" retry="retry" />
+      )}
     </div>
   );
 };
-const LegsPage = ({ flown }: PageProps) => flown && <Legs flown={flown} />;
 const PAGES: Readonly<Record<RoutePage, { readonly name: string; readonly Body: ComponentType<PageProps> }>> = {
-  legs: { name: 'Legs', Body: LegsPage },
+  legs: { name: 'Legs', Body: ({ flown }) => flown && <Legs flown={flown} /> },
   xc: { name: 'XC', Body: XcPage },
   wave: { name: 'Wave', Body: WavePage },
   send: { name: 'Export', Body: Send },
@@ -67,79 +66,27 @@ const NO_LINE_TABS = [
 /** Height of the picture where it has room: beside the map, and above a page, px. */
 const HIGH = 220;
 
-function Hint() {
-  const { drawing, points } = S.route;
-  if (drawing) return <Sign icon="edit" name="Draw the line on the map" />;
-  return (
-    <TapHint {...(points.length && S.page !== 'xc' ? GOAL_HINT : { icon: 'glide', name: 'Tap the map: start' })} />
-  );
-}
-/** Before there is a route: find an XC task, draw one, or open a saved one. */
-function NoLine() {
-  const open = S.page === 'xc' || S.page === 'saved' ? S.page : '';
-  const Body = open ? PAGES[open].Body : null;
+function Section({
+  of,
+  open,
+  flown,
+  w
+}: {
+  readonly of: Parameters<typeof Tabs>[0]['of'];
+  readonly open: RoutePage | '';
+  readonly flown?: Flight | null;
+  readonly w?: number;
+}) {
+  const Body = open && PAGES[open].Body;
   return (
     <>
-      <Head title="Route" sub={<Hint />}>
-        <IconButton act="route-draw" icon="edit" label="Freehand" pressed={S.route.drawing} />
-        {S.route.history.length > 0 && <IconButton act="route-undo" icon="undo" label="Undo" />}
-      </Head>
-      <Tabs of={NO_LINE_TABS} open={open} act="route-page" />
+      <Tabs of={of} open={open} act="route-page" />
       {Body && (
         <section key={open} class="over">
-          <Body flown={null} w={0} />
+          <Body flown={flown!} w={w!} />
         </section>
       )}
     </>
-  );
-}
-function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly isOpen: boolean }) {
-  const { distance, clock } = format();
-  const { points } = S.route;
-  const { id, name } = keptRoute(points) ?? {};
-  const warning = S.route.controlled && CLEARANCE;
-  const isSaved = id !== undefined;
-  const rawM = flown?.metres ?? lengthOf(points);
-  const length = distance(rawM);
-  const times = flown && `${clock(S.t)}–${clock(landsAt(flown))}`;
-  const [pts, badge, scoredM] = faiOverlay(points);
-  const xc =
-    flown &&
-    badge &&
-    `${badge}${Math.abs(scoredM - rawM) >= 100 ? ` ${distance(scoredM)} ·` : ''} ${Math.round(pts)} pt`;
-  const details = [name && length, times, xc].filter(Boolean).join(', ');
-  const more = isOpen ? 'route-page:' : 'route-page:legs';
-  return (
-    <Head
-      {...judged(verdictAlong(points))}
-      why={null}
-      title={name || length}
-      sub={
-        warning ? (
-          <>
-            <b>{warning}</b>
-            <br />
-            {details}
-          </>
-        ) : (
-          details
-        )
-      }
-      act={isWide() ? undefined : more}
-      name={['Route', name || length, warning].filter(Boolean).join(', ')}
-    >
-      <IconButton
-        act={isSaved ? `route-forget:${id}` : 'route-keep'}
-        icon="star"
-        label={isSaved ? 'Saved' : 'Save'}
-        pressed={isSaved}
-        filled={isSaved}
-      />
-      <IconButton act="show:share" icon="share" label="Share" />
-      {!isWide() && (
-        <IconButton act={more} icon={isOpen ? 'down' : 'chart'} label={isOpen ? 'Collapse' : 'Legs'} bold={isOpen} />
-      )}
-    </Head>
   );
 }
 function Picture({ flown, w }: PageProps) {
@@ -159,43 +106,111 @@ function Picture({ flown, w }: PageProps) {
     </>
   );
 }
-function Page(p: PageProps & { readonly id: RoutePage }) {
-  const { Body } = PAGES[p.id];
+/** Before there is a route: find an XC task, draw one, or open a saved one. */
+function NoLine() {
+  const { points, drawing, history } = S.route;
+  const open = S.page === 'xc' || S.page === 'saved' ? S.page : '';
+  const inView = inViewRoute();
+  const orig = inView && (open === 'xc' ? stableOrigin(points) : points[0]);
+  const title =
+    (orig && nameOfTurn(orig)) ||
+    (open === 'xc' && (valueOf(xcSpot())?.name || nameAround([S.map.x, S.map.y]))) ||
+    'Route';
   return (
     <>
-      <Tabs of={TABS} open={p.id} act="route-page" />
-      <section key={p.id} class="over">
-        <Body flown={p.flown} w={p.w} />
-      </section>
+      <Head
+        title={title}
+        sub={
+          drawing ? (
+            <Sign icon="edit" name="Draw the line on the map" />
+          ) : (
+            <TapHint {...(inView && open !== 'xc' ? GOAL_HINT : { icon: 'glide', name: 'Tap the map: start' })} />
+          )
+        }
+      >
+        <IconButton act="route-draw" icon="edit" label="Freehand" pressed={drawing} />
+        {history.length > 0 && <IconButton act="route-undo" icon="undo" label="Undo" />}
+      </Head>
+      <Section of={NO_LINE_TABS} open={open} />
     </>
   );
 }
+const faiScore = ([pts, badge, scoredM]: ReturnType<typeof faiOverlay>, rawM: number, dist: (m: number) => string) =>
+  badge && `${badge}${Math.abs(scoredM - rawM) >= 100 ? ` ${dist(scoredM)} ·` : ''} ${Math.round(pts)} pt`;
 const hasLine = (): boolean => S.route.points.length > 1;
+function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly isOpen: boolean }) {
+  const { distance, clock } = format();
+  const { points } = S.route;
+  const kept = keptRoute(points);
+  const rawM = flown?.metres ?? lengthOf(points);
+  const length = distance(rawM);
+  const warning = S.route.controlled && CLEARANCE;
+  const details = [
+    kept && length,
+    ...(flown ? [`${clock(S.t)}–${clock(landsAt(flown))}`, faiScore(faiOverlay(points), rawM, distance)] : []),
+    !kept && nameOfTurn(stableOrigin(points)!)
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const more = isOpen ? 'route-page:' : 'route-page:legs';
+  const headTitle = kept?.name || length;
+  return (
+    <Head
+      {...judged(verdictAlong(points))}
+      why={null}
+      title={headTitle}
+      sub={
+        warning ? (
+          <>
+            <b>{warning}</b>
+            <br />
+            {details}
+          </>
+        ) : (
+          details
+        )
+      }
+      act={isWide() ? undefined : more}
+      name={['Route', headTitle, warning].filter(Boolean).join(', ')}
+    >
+      <IconButton
+        act={kept ? `route-forget:${kept.id}` : 'route-keep'}
+        icon="star"
+        label={kept ? 'Saved' : 'Save'}
+        pressed={!!kept}
+        filled={!!kept}
+      />
+      <IconButton act="show:share" icon="share" label="Share" />
+      {!isWide() && (
+        <IconButton act={more} icon={isOpen ? 'down' : 'chart'} label={isOpen ? 'Collapse' : 'Legs'} bold={isOpen} />
+      )}
+    </Head>
+  );
+}
 function Route({ w }: { readonly w: number }) {
   if (!hasLine()) return <NoLine />;
   const flown = routeNow();
+  const wide = isWide();
   /* the wide layout has room for a page and the tools */
-  const open = ROUTE_PAGES.find(id => id === (S.page ?? (isWide() ? 'legs' : null)));
+  const open = ROUTE_PAGES.find(id => id === (S.page ?? (wide ? 'legs' : null)));
   return (
     <>
       <RouteHead flown={flown} isOpen={open !== undefined} />
       <Picture flown={flown} w={w} />
-      {(!open || isWide()) && <Tools />}
-      {open && <Page id={open} flown={flown} w={w} />}
+      {(!open || wide) && <Tools />}
+      {open && <Section of={TABS} open={open} flown={flown} w={w} />}
     </>
   );
 }
-const Corner = () => <Fab act="over:airspace" icon="air" label="Airspace" word="Airspace" on={S.map.airspace} />;
-function deselect(): boolean {
-  if (!hasSelection()) return false;
-  selectTurn(null);
-  return true;
-}
 export const routePane: PaneView = {
   Body: Route,
-  Corner,
+  Corner: () => <Fab act="over:airspace" icon="air" label="Airspace" word="Airspace" on={S.map.airspace} />,
   folds: true,
   firstPage: () => (hasLine() ? 'legs' : null),
   undo: 'route-undo',
-  deselect
+  deselect() {
+    if (!hasSelection()) return false;
+    selectTurn(null);
+    return true;
+  }
 };

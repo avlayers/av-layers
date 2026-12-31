@@ -47,6 +47,7 @@ describe('LaunchDownload iOS Safari tab keep warning', () => {
     launchImpl?: (state: Signal<Packs['state']['value']>, stored: Map<string, string>) => Promise<void>;
   } = {}) {
     vi.resetModules();
+    vi.stubEnv('LAUNCHES', 'true');
     dom = new Window({ url: 'https://app.test/launches/interlaken' });
     const stored = new Map<string, string>();
     if (options.hasPacks) stored.set('av.packs', '1');

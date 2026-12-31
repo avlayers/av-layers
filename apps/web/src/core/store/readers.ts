@@ -4,10 +4,6 @@ import { fieldsOf } from './storage.ts';
 
 export type Reader<T> = (value: unknown, now: T) => T;
 export const flag: Reader<boolean> = (value, now) => (typeof value === 'boolean' ? value : now);
-export const oneOf =
-  <T extends string>(known: readonly T[]): Reader<T> =>
-  (value, now) =>
-    known.find(one => one === value) ?? now;
 export const within =
   (range: ValueRange): Reader<number> =>
   (value, now) =>

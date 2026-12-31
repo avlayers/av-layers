@@ -31,13 +31,19 @@ function roomFor(memory: number): Room {
 
 /** The client of the forecast API, with the launch files. */
 export class ForecastClient extends ApiClient {
-  /** All launches of a tile with all hours of a run. Null if the run has no file, which is written some minutes after it, or no launch there. */
-  async launchTile({ manifest }: PinnedBuild, x: number, y: number, signal: AbortSignal): Promise<LaunchTile | null> {
+  /** All hours of the launches of a tile. Undefined while the file is being published, null for a missing tile. */
+  async launchTile(
+    { manifest }: PinnedBuild,
+    x: number,
+    y: number,
+    signal: AbortSignal
+  ): Promise<LaunchTile | null | undefined> {
     const path = launchTilePath(runPath(manifest), x, y);
     try {
       return await this.get('launches', path, signal, 'application/octet-stream', readLaunchTile, 'foreground');
     } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return null;
+      if (error instanceof ApiError && error.status === 404)
+        return error.code === 'launches-not-ready' ? undefined : null;
       throw error;
     }
   }

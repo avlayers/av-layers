@@ -60,6 +60,9 @@ export const CONVERGENCE_PARAMETERS = /* @__PURE__ */ Object.freeze({
   maximumAloftRemovalSpacingM: 4500
 } as const);
 
+/** Grids at or under this row spacing resolve convection, so their rain sits in cells. */
+export const CONVECTION_RESOLVING_SPACING_M = 4500;
+
 /** The star rating's launch-gust anchors (km/h): a launch fit reads the same speeds. */
 export const STAR_GUST_ANCHORS = [[24, 5], [30, 3], [36, 1], [40, 0.5]] as const;
 /** km/h an interval-maximum gust exceeds the gust at an instant, by the hours its window spans. */

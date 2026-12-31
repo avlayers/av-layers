@@ -19,7 +19,7 @@ import {
 import { airspaceLinesMarkup } from './windgram-airspace.ts';
 import { barbShapeMarkup, boltPath, SNOWFLAKE_PATH, windBarbGlyph, windgramCloudScale } from './windgram-glyphs.ts';
 import { displayedBarbs, layoutWindgramMarks, type PlacedTemperatureLabel } from './windgram-label-layout.ts';
-import { cloudDeckPatterns, escapeMarkup as escape, heightAxisHeader, liftChipMarkup, missingDataPattern, SVG_NS, svgText as text, tolPathMarkup } from './windgram-markup.ts';
+import { cloudDeckPatterns, escapeMarkup as escape, heightAxisHeader, liftChipMarkup, missingDataPattern, SVG_NS, svgIdentifier, svgText as text, tolPathMarkup } from './windgram-markup.ts';
 import { panelContainingHour, panelShowsX, visiblePanelHourIndices } from './windgram-panels.ts';
 import { hourSpans } from './windgram-hit-test.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
@@ -31,7 +31,6 @@ import type { WindgramView } from './windgram-view.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
 
 const DAY_BANNER_HIT = 24;
-const identifier = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 const temperature = (f: number, system: DisplayUnits) => convertQuantity(fahrenheitToCelsius(f), 'temperature', system)!;
 const barbSpeed = (knots: number, system: DisplayUnits) => `${displayedWindSpeed(knotsToMps(knots), system)} ${unitLabel('wind', system)}`;
 
@@ -83,7 +82,7 @@ export function renderWindgramSvg(
   const system = view.unitSystem;
   const theme = options.theme ?? 'paper';
   const chips = theme !== 'navy';
-  const id = identifier(options.idPrefix ?? 'windgram');
+  const id = svgIdentifier(options.idPrefix ?? 'windgram');
   const right = view.left + view.plotWidth;
   const dayPanels = view.dayPanels;
   const stitched = Boolean(dayPanels && dayPanels.length > 0);

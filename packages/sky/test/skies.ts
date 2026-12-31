@@ -13,22 +13,11 @@ interface Example {
   readonly hours: readonly Hour[];
 }
 
-/** The API serves a storm level per hour. The constructed days are older, so it is added by the documented rule. */
-function made(scenario: (typeof SCENARIOS)[number]): Served {
-  const day = scenarioForecast(scenario);
-  return {
-    ...day,
-    hours: day.hours.map(hour => ({
-      ...hour,
-      stormLevel: (hour.surface.precipitationMmHr ?? 0) >= 0.3 && (hour.surface.capeJkg ?? 0) >= 400 ? 2 : 0
-    }))
-  };
-}
 /** The format of an example before conversion. */
 export function raw(id: string): Served {
   const scenario = SCENARIOS.find(item => item.id === id);
   return scenario
-    ? made(scenario)
+    ? scenarioForecast(scenario)
     : (JSON.parse(
         readFileSync(new URL(`../../windgram/src/fixtures/real/${id}.json`, import.meta.url), 'utf8')
       ) as Served);
