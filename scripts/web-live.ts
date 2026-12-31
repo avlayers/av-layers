@@ -51,13 +51,20 @@ function selectedDay(day: number): boolean {
   const selected = document.querySelector(`[data-key-act="day:${day}"][aria-selected="true"]`);
   return !!selected || (!!hour && Math.floor(Number(hour) / 24) === day);
 }
-function ready(target: string): boolean {
+/** Marks and labels on screen that are still loading. */
+const BUSY = '.mark[data-verdict=wait], [aria-label*="Loading"]';
+function ready({ target, busy }: { target: string; busy: string }): boolean {
   return (
     !!document.querySelector(target) &&
-    ![...document.querySelectorAll('.mark[data-verdict=wait], [aria-label*="Loading"]')].some(
-      el => el.getBoundingClientRect().top < innerHeight
-    )
+    ![...document.querySelectorAll(busy)].some(el => el.getBoundingClientRect().top < innerHeight)
   );
+}
+/** What keeps `ready` false: how many targets there are, and the names of what is still loading on screen. */
+function blockers({ target, busy }: { target: string; busy: string }): string {
+  const left = [...document.querySelectorAll(busy)]
+    .filter(el => el.getBoundingClientRect().top < innerHeight)
+    .map(el => el.getAttribute('aria-label') ?? el.className);
+  return `${document.querySelectorAll(target).length} targets, ${left.length} loading${left.length ? `: ${left.slice(0, 4).join(' | ')}` : ''}`;
 }
 /** The status chip says so after the last hour of the maps. */
 const isMapOver = async (page: Page): Promise<boolean> =>
@@ -153,14 +160,25 @@ async function look(browser: Browser, { address, name, today }: Visit, screen: k
   watchModels(page, say);
   page.on('pageerror', error => say(`error ${error.message}`, true));
   const settle = async (day: number, target = '.mark-pin[data-mark^="pin:"]'): Promise<void> => {
+    const look = { target, busy: BUSY };
     try {
       await page.waitForFunction(selectedDay, day, { timeout: TIMEOUT_MS });
       await page.evaluate(
         () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
       );
-      await page.waitForFunction(ready, target, { timeout: TIMEOUT_MS, polling: 100 });
+      await page.waitForFunction(ready, look, { timeout: TIMEOUT_MS, polling: 100 });
     } catch (cause) {
-      throw new Error(`${name}, ${screen}: day ${day + 1} still loading ${target}`, { cause });
+      /* A page whose main thread is stuck never answers. */
+      const stuck = new Promise<string>(done => setTimeout(() => done('page not answering'), 5_000).unref());
+      const seen = Promise.all([page.evaluate(selectedDay, day), page.evaluate(blockers, look)])
+        .then(([isDay, busy]) => `day ${isDay ? '' : 'not '}selected, ${busy}`)
+        .catch(() => 'page closed');
+      const left = await Promise.race([seen, stuck]);
+      const answers = [...refused].map(([answer, count]) => `${count} × ${answer}`).join('; ') || 'none';
+      throw new Error(
+        `${name}, ${screen}: day ${day + 1} still loading ${target} (${left}; failed answers: ${answers})`,
+        { cause }
+      );
     }
   };
   await page.goto(address);
