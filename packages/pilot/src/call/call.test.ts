@@ -162,6 +162,13 @@ describe('missing data', () => {
     expect(say(noon({ rough: 'outlook', gust: kmh(35) }))).toBe('care? gust');
     expect(say(noon({ rough: 'outlook', storm: 2 }))).toBe('no storm');
   });
+  it('in an outlook hour without rain keep the verdict of the other checks and name the rain', () => {
+    const unread = { rough: 'outlook', rain: null, gust: null } as const;
+    expect(say(noon(unread))).toBe('ok? rain-unchecked');
+    expect(say(noon({ ...unread, storm: 2 }))).toBe('no storm');
+    expect(say(noon({ ...unread, risks: { ...QUIET, showers: 2 } }))).toBe('no showers');
+    expect(say(noon({ ...unread, risks: { ...QUIET, gust: 2 } }))).toBe('no gust-near');
+  });
 });
 
 it('the call is stricter for a student than for a cross-country pilot', () => {

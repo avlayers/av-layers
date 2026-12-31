@@ -1,6 +1,7 @@
 // The Meteogram: the day view's days at the point as pilots know them from meteoblue and yr. Weather symbols head each
 // hour (or every few, as width allows); below, the temperature curve over precipitation bars, cloud drawn at its heights,
-// and the wind and gust curves with wind barbs. Nights are shaded; hours not loaded yet are hatched.
+// and the wind and gust curves with wind barbs. Nights are shaded; hours not loaded yet are hatched,
+// and so is the foot of hours whose rain the model did not give.
 
 import { PRECIP_DRY_LIGHTNING } from '@av/contracts/weather';
 import { HOUR_MS } from '@av/contracts/time';
@@ -253,25 +254,28 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   parts.push(label(L - 3, tempY[0] + 8, unitLabel('temperature', system), 'end', 'wg-mg-unit'));
   // Precipitation is the mean over the interval ending at each valid time; the first hour of the next day covers the
   // stretch before midnight.
-  const rainBars: { lo: number; hi: number; p: number }[] = [];
-  const pushRain = (start: number, end: number, p: number | null) => {
+  // A window shorter than the step leaves the hours before it unread (ICON-CH2 after hour 72): they are hatched, not dry.
+  const rainBars: { lo: number; hi: number; p: number }[] = [], unread: [number, number][] = [];
+  const pushRain = (start: number, end: number, step: number, p: number | null) => {
+    if (end - start < step && end - step < t1 && start > t0) unread.push([Math.max(t0, end - step), Math.min(t1, start)]);
     const rate = finiteScalar(p);
     if (rate === null || rate < RAIN_MIN_MM || end <= t0 || start >= t1) return;
     rainBars.push({ lo: Math.max(t0, start), hi: Math.min(t1, end), p: rate });
   };
+  const windowMs = (w: number | null | undefined) => w != null && Number.isFinite(w) && w > 0 ? w * HOUR_MS : null;
   for (const h of ready) {
     const w = h.hour.precipWindowH;
-    const [start, end] = w === 0 ? [h.a, h.b] : [h.ms - (w != null && Number.isFinite(w) && w > 0 ? w * HOUR_MS : h.rainStep), h.ms];
-    pushRain(start, end, h.hour.surface.precipitationMmHr);
+    if (w === 0) pushRain(h.a, h.b, 0, h.hour.surface.precipitationMmHr);
+    else pushRain(h.ms - (windowMs(w) ?? h.rainStep), h.ms, h.gapBefore ? 0 : h.rainStep, h.hour.surface.precipitationMmHr);
   }
   if (afterMidnight && afterMidnight.hour.precipWindowH !== 0) {
     const lastHour = hours.at(-1)!;
-    const w = afterMidnight.hour.precipWindowH;
     const gap = afterMidnight.ms - lastHour.ms;
     const fallback = gap > 0 && gap <= 3 * HOUR_MS && gap <= 1.5 * Math.max(lastHour.rainStep, HOUR_MS) ? gap : lastHour.rainStep;
-    const start = afterMidnight.ms - (w != null && Number.isFinite(w) && w > 0 ? w * HOUR_MS : fallback);
-    pushRain(start, afterMidnight.ms, afterMidnight.hour.surface.precipitationMmHr);
+    pushRain(afterMidnight.ms - (windowMs(afterMidnight.hour.precipWindowH) ?? fallback), afterMidnight.ms, fallback, afterMidnight.hour.surface.precipitationMmHr);
   }
+  const unreadH = Math.min(8, tempH * 0.15);
+  for (const [a, b] of unread) parts.push(`<rect class="wg-mg-unread" x="${fmt(x(a))}" y="${fmt(tempY[1] - unreadH)}" width="${fmt(x(b) - x(a))}" height="${fmt(unreadH)}" fill="url(#${hatch})"/>`);
   const rain = (mm: number) => convertQuantity(mm, 'rainRate', system)!;
   const rainMax = Math.max(0, ...rainBars.map(bar => bar.p));
   const rainTop = baseUnitSystem(system) === 'imperial' ? Math.max(0.1, Math.ceil(rain(rainMax) * 20) / 20) : Math.max(2, Math.ceil(rainMax));

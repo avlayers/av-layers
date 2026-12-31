@@ -26,13 +26,23 @@ interface Run {
   readonly hours: readonly number[];
   readonly shown?: number;
   readonly grid?: Grid;
+  /** Hours of rain and gusts before each frame; the step from the frame before by default. */
+  readonly intervalHours?: number;
 }
 /** Values for the interval that a frame ends, not for its moment. */
 const INTERVALS = {
   'precip-rate': { timeSupport: 'interval-mean' },
   'wind-gust-10m': { timeSupport: 'interval-maximum' }
 };
-export const buildOf = ({ model, id, cycle, hours, shown = hours.length, grid = WORLD_GRID }: Run): PinnedBuild => {
+export const buildOf = ({
+  model,
+  id,
+  cycle,
+  hours,
+  shown = hours.length,
+  grid = WORLD_GRID,
+  intervalHours
+}: Run): PinnedBuild => {
   const time = (h: number): string => new Date(cycle + h * HOUR).toISOString();
   const { layers } = PRODUCTS.find(({ modelId }) => modelId === model) ?? DEFAULT_PRODUCT;
   return {
@@ -50,7 +60,7 @@ export const buildOf = ({ model, id, cycle, hours, shown = hours.length, grid = 
       frames: hours.map((h, i) => ({
         id: `f${h}`,
         validTime: time(h),
-        intervalStart: time(hours[i - 1] ?? h - 1),
+        intervalStart: time(intervalHours === undefined ? (hours[i - 1] ?? h - 1) : h - intervalHours),
         intervalEnd: time(h)
       })),
       surfaces: [{ kind: 'native', grid, layers, profiles: {} }],

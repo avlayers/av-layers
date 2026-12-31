@@ -32,7 +32,7 @@ function readerOf(stops: readonly Stop[], cells: ReadonlyMap<LiveRun, Cells>): A
     if (cellOf(run.build, place) === cellOf(run.build, latLon(stop.at))) return hour;
     const cell = cells.get(run)?.at(place, ms);
     if (!cell) return { ...hour, rough: hour.rough ?? 'nearby' };
-    const { cover, ...surface } = surfaceFrom(cell, run.build, groundIn(cell.now, run.build) ?? hour.ground);
+    const { cover, ...surface } = surfaceFrom(cell, run.build, groundIn(cell.now, run.build) ?? hour.ground, ms);
     return { ...hour, ...surface, cover: { ...hour.cover, ...cover } };
   };
   return (at, ms) => {

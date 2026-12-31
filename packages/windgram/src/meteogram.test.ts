@@ -1009,6 +1009,19 @@ describe('Meteogram', () => {
     expect(Math.abs(threeWindow1[0]![0] - x(14))).toBeLessThanOrEqual(1);
     expect(Math.abs(threeWindow1[0]![1] - x(15))).toBeLessThanOrEqual(1);
 
+    // Unread hours: with a 1 h window on a 3-hourly axis the two hours before each window are hatched, not dry; a full window leaves none.
+    const unread = (drawn: ReturnType<typeof draw>) => [...svg(drawn).querySelectorAll('.wg-mg-unread')].map(r => {
+      const left = Number(r.getAttribute('x'));
+      return [left, left + Number(r.getAttribute('width'))] as const;
+    });
+    const tail = threeHourly.map(hour => ({ ...hour, precipWindowH: 1, surface: { ...hour.surface, precipitationMmHr: 0 } }));
+    const gaps = unread(draw({ ...base, hours: tail }, { axis: threeAxis }));
+    expect(gaps).toHaveLength(threeHourly.length - 1);
+    expect(Math.abs(gaps[4]![0] - x(12))).toBeLessThanOrEqual(1);
+    expect(Math.abs(gaps[4]![1] - x(14))).toBeLessThanOrEqual(1);
+    for (const w of [undefined, 3] as const) expect(unread(draw(rainAt15(threeHourly, w), { axis: threeAxis }))).toEqual([]);
+    expect(unread(draw(rainAt15(base.hours, 3)))).toEqual([]);
+
     // 00:00 belongs to the day before: skip its bar (no sliver at the left edge) and rain axis label.
     const midnightOnly = draw(forecast(h => ({ precipitationMmHr: h === 0 ? 3 : 0 })));
     expect(barEdges(midnightOnly)).toHaveLength(0);
