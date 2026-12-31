@@ -659,7 +659,7 @@ async function checkArea() {
   await page.locator('#point-summary [data-point-action="snowglobe"]').click();
   const sgCanvas = page.locator('.v1-r3d-overlay canvas.route3d-canvas');
   const sgOpen = await sgCanvas.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false);
-  const sgConsoleReady = await page.locator('.v1-r3d-overlay .v1-r3d-console').waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false);
+  const sgConsoleReady = await page.locator('.v1-r3d-overlay .r3d-console').waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false);
   const sgState = await page.evaluate(() => {
     const canvas = document.querySelector<HTMLCanvasElement>('.v1-r3d-overlay canvas.route3d-canvas');
     const box = canvas?.getBoundingClientRect();

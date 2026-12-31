@@ -76,12 +76,15 @@ export function windAtOf(hr: Hour | null | undefined): Route3DSample['windAtAlt'
 
 /** Low cover, 0..1, from which the condensation level stands in for a cloud base the forecast lacks. */
 const LOW_COVER = 0.2;
+/** Base of the lowest cloud, m MSL. */
+const lowBaseOf = (air: Air | null, hr: Hour | null | undefined): number | null =>
+  air?.cloudBase ?? ((hr?.cover.low ?? 0) >= LOW_COVER ? (hr?.lift.base ?? null) : null);
 /** Thermal top (the planner's `top` where it has one), cloud bases and climb of an hour; null where it lacks them. */
 export function liftOf(air: Air | null, hr: Hour | null | undefined, top: number | null = null) {
   return {
     topM: top ?? air?.lift?.top ?? hr?.lift.top ?? null,
     lclM: air?.thermalCloud?.lo ?? air?.cumulus ?? null,
-    lowBaseM: air?.cloudBase ?? ((hr?.cover.low ?? 0) >= LOW_COVER ? (hr?.lift.base ?? null) : null),
+    lowBaseM: lowBaseOf(air, hr),
     climbMps: air?.lift?.climb ?? hr?.lift.climb ?? null
   };
 }
@@ -299,8 +302,8 @@ export function v2Format(): Route3DFormat {
 
 export function buildV2Theme(basemapOverride: Route3DBasemap | null, relief: Relief | null): Route3DData['theme'] {
   const inks = airspaceInks();
-  const photo = photoTiles();
   const online = feed().online && !feed().invented;
+  const photo = online ? photoTiles() : null;
   const basemap: Route3DBasemap = basemapOverride ?? (online ? 'satellite' : 'topo');
   return {
     verdict: drawn.verdict,

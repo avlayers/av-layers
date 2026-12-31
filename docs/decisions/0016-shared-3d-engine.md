@@ -27,8 +27,9 @@ units and colours into the [contract](../../packages/route3d/src/contract.ts).
   passes to MapLibre's projection and depth buffer. CesiumJS and deck.gl bring
   globe streaming and data layers that the 3D view does not use, at a larger
   download.
-- **Cost:** the 3D chunk is 248,392 B gzip in both apps. It loads on first open
-  and is left out of the service worker precache.
+- **Cost:** the 3D chunk is about 237,000 B gzip in both apps. It loads on first open;
+  the [service worker](0006-service-worker.md) then keeps it, and stores it with
+  a pack.
 - **Tiles:** heights from Mapterhorn; imagery from the app's own satellite tiles
   ([apps/tiles](../../apps/tiles/README.md)).
 - **Memory:** decoded heights share one LRU of 48 tiles × 512 KB.

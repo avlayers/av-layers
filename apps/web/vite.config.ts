@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { preact } from '@preact/preset-vite';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { webAnalytics } from '../../scripts/analytics.js';
-import { browserBundleBudget, chunkNames } from '../../scripts/browser-bundle.js';
+import { browserBundleBudget, chunkNames, compactShaders } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 import { bundledNotices } from '../../scripts/licenses.js';
 import { localTiles } from '../../scripts/local-tiles.js';
@@ -71,6 +71,7 @@ function preloadFirstLook(api: string | undefined): Plugin {
 
 export default defineConfig(({ command, mode }) => ({
   plugins: [
+    compactShaders(),
     preact(),
     fixedMetrics(fileURLToPath(new URL('../../packages/tokens/tokens.css', import.meta.url))),
     preloadFirstLook(loadEnv(mode, process.cwd(), 'AV_API_BASE')['AV_API_BASE']),
@@ -94,7 +95,7 @@ export default defineConfig(({ command, mode }) => ({
         {
           entries: [/\/packages\/route3d\/src\/index\.ts$/],
           label: '3D view',
-          limit: 260_000
+          limit: 250_000
         }
       ],
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),

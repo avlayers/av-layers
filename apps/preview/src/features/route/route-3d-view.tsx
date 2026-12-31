@@ -15,6 +15,7 @@ import {
   type Route3DCameraMode,
   type Route3DController,
   type Route3DData,
+  type Route3DImagery,
   type Route3DLandmark,
   type Route3DQuality,
   type Route3DSample,
@@ -122,6 +123,7 @@ function routeWithoutForecast(
   reference: AltitudeReference,
   basemap: Route3DBasemap,
   isOnline: boolean,
+  imagery: Route3DImagery | null,
   airspace: readonly Route3DAirspaceZone[],
   landmarks: readonly Route3DLandmark[]
 ): Route3DData {
@@ -149,7 +151,7 @@ function routeWithoutForecast(
     airspace,
     landmarks,
     lacks: route.profile ? null : isOnline ? 'No forecast' : 'Offline',
-    theme: v1Theme(isOnline, basemap)
+    theme: v1Theme(isOnline, basemap, imagery)
   });
 }
 
@@ -160,6 +162,7 @@ function buildV1Route3DData(
   reference: AltitudeReference,
   basemap: Route3DBasemap,
   isOnline: boolean,
+  imagery: Route3DImagery | null,
   showLift: boolean,
   airspace: readonly Route3DAirspaceZone[],
   landmarks: readonly Route3DLandmark[]
@@ -275,7 +278,7 @@ function buildV1Route3DData(
     landmarks,
     anchors,
     lacks: !isOnline ? 'Offline' : null,
-    theme: v1Theme(isOnline, basemap),
+    theme: v1Theme(isOnline, basemap, imagery),
     layers: { clouds: true, rain: true, wind: true, airspace: true, lift: showLift, ribbon: true, labels: true }
   };
 }
@@ -299,9 +302,8 @@ export function Route3DV1View({
   const isOnline = useComputed(() => online.value).value;
 
   const isRoute = Boolean(route && route.points.length >= 2);
-  const routeKey = isRoute ? routeKeyOf(route!.points) : '';
   /** The tiles' description arrives after the view opens. */
-  const imageryUrl = useComputed(() => satelliteImagery('base')?.url).value;
+  const imagery = useComputed(() => satelliteImagery('base')).value;
   const centerAt: GeoPoint = useMemo(() => {
     if (route && route.points.length >= 2) {
       const mid = route.points[Math.floor(route.points.length / 2)]!;
@@ -393,14 +395,17 @@ export function Route3DV1View({
     };
   }, [menu]);
 
+  /** By value: a new forecast for the same route keeps its airspace. */
+  const airspacePlaces = JSON.stringify(isRoute && route ? alongRoute(route.points) : [{ lat: centerAt.lat, lon: centerAt.lon }]);
+  /** One point's flight levels do not fit a whole route. */
+  const airspaceLevels = isRoute ? undefined : point.levels;
   useEffect(() => {
     const ctrl = new AbortController();
-    // A route's flight levels span its whole length, so no one point's levels fit them.
-    void loadV1AirspaceZones(isRoute ? alongRoute(route!.points) : [centerAt], isRoute ? undefined : point.levels, ctrl.signal).then(next => {
+    void loadV1AirspaceZones(JSON.parse(airspacePlaces) as GeoPoint[], airspaceLevels, ctrl.signal).then(next => {
       if (!ctrl.signal.aborted) setAirspace(next);
     });
     return () => ctrl.abort();
-  }, [centerAt, routeKey, point.levels, isOnline]);
+  }, [airspacePlaces, airspaceLevels, isOnline]);
 
   const units: DisplayUnits = intent.units;
   const { reference } = intent;
@@ -425,23 +430,24 @@ export function Route3DV1View({
       reference,
       basemap,
       isOnline,
+      imagery,
       liftOn: showLift,
       airspaceOn: intent.airspaceVisible || Boolean(point.airspace || point.airspaceNearby),
       glide,
       landmarks,
       airspace: airspace.zones
     });
-  }, [isRoute, centerAt, glide, point, forecast, tz, units, reference, basemap, isOnline, intent, showLift, landmarks, airspace, imageryUrl]);
+  }, [isRoute, centerAt, glide, point, forecast, tz, units, reference, basemap, isOnline, intent, showLift, landmarks, airspace, imagery]);
 
   hoursRef.current = builtPoint?.hours ?? [];
   initOptsRef.current.metres = builtPoint?.selectedMetres ?? 0;
   const data = useMemo(
     () =>
       isRoute && route
-        ? (buildV1Route3DData(route, units, reference, basemap, isOnline, showLift, airspace.zones, landmarks) ??
-          routeWithoutForecast(route, units, reference, basemap, isOnline, airspace.zones, landmarks))
+        ? (buildV1Route3DData(route, units, reference, basemap, isOnline, imagery, showLift, airspace.zones, landmarks) ??
+          routeWithoutForecast(route, units, reference, basemap, isOnline, imagery, airspace.zones, landmarks))
         : builtPoint?.data ?? null,
-    [isRoute, route, units, reference, basemap, isOnline, showLift, airspace, landmarks, builtPoint, imageryUrl]
+    [isRoute, route, units, reference, basemap, isOnline, showLift, airspace, landmarks, builtPoint, imagery]
   );
 
   const selectedPointMetres = builtPoint?.selectedMetres;

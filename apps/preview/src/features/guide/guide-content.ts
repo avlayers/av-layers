@@ -323,7 +323,7 @@ export function mapOverlayRows(units: DisplayUnits): readonly GuideRow[] {
   ];
 }
 
-export function windControlRows(units: DisplayUnits): readonly GuideRow[] {
+export function windControlRows(): readonly GuideRow[] {
   return [
     { id: 'wind-style', title: 'Trails · Barbs · Both', body: 'Switch animated wind streams and WMO barbs in Layers', detail: 'Map barbs draw monochrome with speed labels' },
     { id: 'wind-column', title: 'Wind column', body: `Drag from TOL (top of lift) down through height rungs to SFC (${SURFACE_WIND_M} m)`, detail: 'Tap AGL / MSL to switch reference; underground MSL rungs dim' },

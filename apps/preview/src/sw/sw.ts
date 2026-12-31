@@ -8,6 +8,8 @@ import { createHeldResponder, decodedResponse, readText } from '@av/packs/worker
 declare const self: ServiceWorkerGlobalScope & {
   __SHELL_PAGES: Array<{ url: string; revision: string }>;
   __SHELL_ASSETS: string;
+  /** The 3D view's files, by name in `/assets/`. */
+  __ON_OPEN: string;
   __V2_REV?: string;
 };
 
@@ -21,7 +23,21 @@ let store: Promise<PackStore> | undefined;
 const open = () => store ??= openPackStore(() => { store = undefined; }).catch(error => { store = undefined; throw error; });
 const channel = new BroadcastChannel(PACK_CHANNEL);
 const held = createHeldResponder({ store: open, caches, channel, fetch });
-channel.onmessage = held.refresh;
+channel.onmessage = () => { void held.refresh(); void holdOnOpen().catch(() => {}); };
+
+/** Files the first opening of the 3D view stores, and a pack download ahead of it. */
+const onOpen = new Set((self.__ON_OPEN ?? '').split(' ').filter(Boolean).map(file => `/assets/${file}`));
+async function storeOnOpen(request: RequestInfo): Promise<Response> {
+  const response = await fetch(request);
+  if (response.status === 200) await (await caches.open(SHELL_CACHE)).put(request, response.clone()).catch(() => {});
+  return response;
+}
+const matchOnOpen = (path: string) => caches.match(path, { cacheName: SHELL_CACHE }).catch(() => undefined);
+/** Stores the 3D view's files while the device holds a pack, so it opens offline. */
+async function holdOnOpen(): Promise<void> {
+  if (!onOpen.size || await (await open()).count('packs') === 0) return;
+  for (const path of onOpen) if (!await matchOnOpen(path)) await storeOnOpen(path);
+}
 
 const allWindows = () => self.clients.matchAll({ type: 'window', includeUncontrolled: true });
 const dropCaches = (match: (name: string) => boolean) =>
@@ -64,7 +80,7 @@ async function installShell(): Promise<void> {
 /** Old pages and lazy chunks stay available until their worker hands over. */
 async function pruneShell(): Promise<void> {
   const cache = await caches.open(SHELL_CACHE);
-  const keep = new Set(Array.from(shellKeys.values(), key => new URL(key, self.location.origin).href));
+  const keep = new Set([...shellKeys.values(), ...onOpen].map(key => new URL(key, self.location.origin).href));
   for (const request of await cache.keys()) if (!keep.has(request.url)) await cache.delete(request);
 }
 
@@ -110,7 +126,7 @@ function syncV2(strict = false): Promise<void> {
 }
 
 self.addEventListener('install', event => {
-  event.waitUntil(installShell());
+  event.waitUntil(installShell().then(() => holdOnOpen().catch(() => {})));
   if (!V2_CACHE) return;
   event.waitUntil(Promise.all([allWindows(), caches.keys()])
     .then(([windows, names]) => (names.some(n => n.startsWith(V2_PREFIX)) || windows.some(w => w.url && isV2Nav(new URL(w.url).pathname))) ? syncV2(true) : undefined));
@@ -231,6 +247,8 @@ self.addEventListener('fetch', event => {
     event.waitUntil(page.then(killSwitch, killSwitch).then(() => sync));
   } else if (shellKeys.has(url.pathname)) {
     event.respondWith(shell(request, url.pathname));
+  } else if (onOpen.has(url.pathname)) {
+    event.respondWith(matchOnOpen(url.pathname).then(hit => hit ?? storeOnOpen(url.pathname)));
   } else if (V2_CACHE && (url.pathname.startsWith('/assets/') || url.pathname === V2_MANIFEST)) {
     event.respondWith(matchV2(url.pathname + url.search).then(hit => hit ?? fetch(request)));
   }

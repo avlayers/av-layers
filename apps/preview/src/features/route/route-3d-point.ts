@@ -26,6 +26,7 @@ import {
   type Route3DBasemap,
   type Route3DData,
   type Route3DFormat,
+  type Route3DImagery,
   type Route3DLandmark,
   type Route3DSample,
   type Route3DVerdict
@@ -34,7 +35,6 @@ import type { SnowglobeGlideState } from '../../app/snowglobe-state';
 import type { AltitudeReference } from '../../layers/lift';
 import { HAZARD_WORD } from '../point/hazard-items';
 import { DEM_TILES } from '@av/packs/sources';
-import { satelliteImagery } from '../map/basemap';
 import type { SiteCatalog } from '../sites/site-catalog';
 import { shortenSiteLabel } from '../sites/site-catalog';
 import { CONDITION_COLOUR } from './route-colour';
@@ -104,7 +104,7 @@ function resolved(colour: string): string {
 }
 
 /** Verdict colours, height and satellite tiles of v1's 3D view. */
-export function v1Theme(online: boolean, basemap: Route3DBasemap): Route3DData['theme'] {
+export function v1Theme(online: boolean, basemap: Route3DBasemap, imagery: Route3DImagery | null): Route3DData['theme'] {
   return {
     ...DEFAULT_ROUTE3D_THEME,
     verdict: {
@@ -116,7 +116,7 @@ export function v1Theme(online: boolean, basemap: Route3DBasemap): Route3DData['
     online,
     basemap,
     heightTiles: DEM_TILES[0]!,
-    imagery: satelliteImagery('base')
+    imagery
   };
 }
 
@@ -205,6 +205,7 @@ export function buildV1Point3DData(opts: {
   readonly reference: AltitudeReference;
   readonly basemap: Route3DBasemap;
   readonly isOnline: boolean;
+  readonly imagery: Route3DImagery | null;
   readonly liftOn: boolean;
   readonly airspaceOn: boolean;
   readonly glide: SnowglobeGlideState | null;
@@ -298,7 +299,7 @@ export function buildV1Point3DData(opts: {
     landmarks: opts.landmarks,
     anchors,
     lacks: !opts.isOnline ? 'Offline' : windowFrames.length === 0 ? 'No forecast' : null,
-    theme: v1Theme(opts.isOnline, opts.basemap),
+    theme: v1Theme(opts.isOnline, opts.basemap, opts.imagery),
     layers: {
       clouds: true,
       rain: true,

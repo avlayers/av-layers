@@ -87,6 +87,8 @@ let viewers = 0;
 const ALL_LAYERS = { clouds: true, rain: true, wind: true, airspace: true, ribbon: true, labels: true, lift: true } as const;
 /** How long wind silk and rain keep moving after the last change, ms. */
 const AMBIENT_MS = 8_000;
+/** The view opens with the ground it has after this long, ms. */
+const COVER_WAIT_MS = 8_000;
 /** Height of a label over ground without a forecast top, m. */
 const LABEL_AGL_M = 220;
 /** A point's wind does not draw over ground this far below it, m. */
@@ -443,6 +445,7 @@ export function createRoute3DViewer(
   let lastCamEmitNow = 0;
   let disposed = false;
   let contextLost = false;
+  const openedAt = performance.now();
   let precomputeReady = false;
   let dirtyFrames = 30;
   let demSyncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1692,6 +1695,11 @@ export function createRoute3DViewer(
       markDirty(2);
       return;
     }
+    // The page still covers the view: nothing to draw until ground fills it.
+    if (!drawn && !terrain?.isCovered && now - openedAt < COVER_WAIT_MS) {
+      markDirty(2);
+      return;
+    }
     clearCloudAtCamera();
     composer.render(dtReal);
 
@@ -1709,7 +1717,7 @@ export function createRoute3DViewer(
     scene.overrideMaterial = null;
     renderer.render(overlayScene, camera);
     renderer.autoClear = prevAutoClear;
-    if (!drawn && terrain?.isCovered) {
+    if (!drawn && terrain) {
       drawn = true;
       callbacks.onDrawn?.();
     }

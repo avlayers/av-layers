@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, expect, it } from 'vitest';
-import { browserBundleBudget, bundleOverrun } from './browser-bundle.ts';
+import { browserBundleBudget, bundleOverrun, compactGlsl } from './browser-bundle.ts';
 
 const chunk = (fileName: string, imports: string[] = [], dynamicImports: string[] = [], facadeModuleId: string | null = `/src/${fileName}`, moduleIds: string[] = []) => ({
   fileName, type: 'chunk', code: `export default "${fileName}"`, imports, dynamicImports,
@@ -17,6 +17,10 @@ const fixture = {
   mode: 'fixture', build: { minify: 'esbuild' },
   env: { AV_API_BASE: 'http://127.0.0.1:8080', VITE_BUILD_REVISION: 'smoke' }
 };
+
+it('drops shader comments and indentation, and keeps directives on their own lines', () => {
+  expect(compactGlsl('/* licence */\n#define A 1 // one\n\n  float f() {\n    return a / b;\n  }\n')).toBe('\n#define A 1\nfloat f() {\nreturn a / b;\n}\n');
+});
 
 afterEach(() => {
   delete process.env.AV_BUNDLE_WARN;

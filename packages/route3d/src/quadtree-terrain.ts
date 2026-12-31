@@ -12,6 +12,8 @@ const HEIGHTS_KEPT = 48;
 const IMAGERY_Z_MAX = 17;
 /** Nodes to here cover the view; deeper ones sharpen it. */
 const COVER_Z = 12;
+/** The first cover splits this much later, for fewer tiles. */
+const COVER_SPLIT = 1.6;
 /** A failed tile is asked for again after this long, ms. */
 const RETRY_MS = 15_000;
 
@@ -208,8 +210,7 @@ export class QuadtreeTerrain {
   private pxPerRadian = 900;
   private inFlight = 0;
   private coverInFlight = 0;
-  /** A tile that covers the view has landed since the last walk, which may ask for more. */
-  private isCoverNew = true;
+  private hasCovered = false;
   /** The coarsest height tiles, held here so ground heights stay known however far the camera has flown. */
   private readonly rootHeights = new Map<string, DecodedDemTile>();
   private readonly maxConcurrentLoads = 24;
@@ -261,9 +262,7 @@ export class QuadtreeTerrain {
 
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
-        const root = this.createNode(this.minZ, tx, ty);
-        this.roots.push(root);
-        this.ensureLoaded(root);
+        this.roots.push(this.createNode(this.minZ, tx, ty));
       }
     }
   }
@@ -547,8 +546,7 @@ export class QuadtreeTerrain {
     if (node.state === 'failed' && performance.now() - node.failedAt > RETRY_MS) node.state = 'idle';
     if (node.state !== 'idle') return;
     // Reserve fetch headroom for coarse/mid tiles (z <= 12) so foreground z15 never starves wider ridges!
-    const limit = node.z <= COVER_Z ? this.maxConcurrentLoads : Math.floor(this.maxConcurrentLoads * 0.65);
-    if (this.inFlight >= limit && node.z > this.minZ) return;
+    if (this.hasCovered && node.z > this.minZ && this.inFlight >= (node.z <= COVER_Z ? this.maxConcurrentLoads : Math.floor(this.maxConcurrentLoads * 0.65))) return;
 
     node.state = 'loading';
     this.inFlight++;
@@ -559,6 +557,8 @@ export class QuadtreeTerrain {
       node.state = 'failed';
       node.failedAt = performance.now();
       this.releaseSat(node);
+      this.needsQuadWalk = true;
+      this.onTileReady?.();
       this.later(() => (this.needsQuadWalk = true));
     };
 
@@ -749,7 +749,6 @@ export class QuadtreeTerrain {
         node.mat = mat;
         node.state = 'ready';
         this.needsQuadWalk = true;
-        if (node.z <= COVER_Z) this.isCoverNew = true;
         if (this.imagery && !satTex) this.later(() => this.retrySat(node));
         this.onTileReady?.();
       })
@@ -760,9 +759,9 @@ export class QuadtreeTerrain {
       });
   }
 
-  /** Ground fills the view. Sharper tiles may still be on their way. */
+  /** Ground has filled the view once. Sharper tiles may still be on their way. */
   get isCovered(): boolean {
-    return this.coverInFlight === 0 && !this.isCoverNew;
+    return this.hasCovered;
   }
 
   /**
@@ -795,13 +794,16 @@ export class QuadtreeTerrain {
     this.lastUpdateCam.copy(cameraPos);
     this.lastUpdateFocus.copy(focus);
     this.needsQuadWalk = false;
-    this.isCoverNew = false;
     this.frameIdx++;
 
     const hideSubtree = (node: QuadNode) => {
       if (node.mesh) node.mesh.visible = false;
       if (node.children) node.children.forEach(hideSubtree);
     };
+
+    const isShowable = (node: QuadNode): boolean => node.state === 'ready' || (node.children?.every(isShowable) ?? false);
+    const isCovering = !this.hasCovered;
+    const splitPx = isCovering ? this.splitPx * COVER_SPLIT : this.splitPx;
 
     const visit = (node: QuadNode) => {
       node.lastUsedFrame = this.frameIdx;
@@ -815,7 +817,11 @@ export class QuadtreeTerrain {
           cameraPos.y * 0.65
         )
       );
-      if (node.z < this.maxZ && (node.sizeM / dist) * this.pxPerRadian > this.splitPx && this.inView(node)) {
+      const isInView = this.inView(node);
+      // Detail and the ground beside the view wait until the view is covered.
+      if (!isInView && isCovering) return;
+      const deepest = isCovering ? COVER_Z : this.maxZ;
+      if (node.z < deepest && (node.sizeM / dist) * this.pxPerRadian > splitPx && isInView) {
         if (!node.children) {
           node.children = [
             this.createNode(node.z + 1, node.x * 2, node.y * 2),
@@ -829,24 +835,34 @@ export class QuadtreeTerrain {
           const db = Math.hypot(cameraPos.x - b.centerX, cameraPos.z - b.centerZ);
           return da - db;
         });
+        // To COVER_Z every level loads at once and a split node stays unloaded; deeper, each level shows until the next.
+        const isBelowCover = node.z >= COVER_Z;
         for (const kid of sortedKids) {
           kid.lastUsedFrame = this.frameIdx;
-          this.ensureLoaded(kid);
+          if (isBelowCover) this.ensureLoaded(kid);
+          else visit(kid);
         }
-
-        if (node.children.every(k => k.state === 'ready' || k.state === 'failed')) {
+        if (node.children.every(isShowable)) {
           if (node.mesh) node.mesh.visible = false;
-          for (const kid of node.children) visit(kid);
+          if (isBelowCover) for (const kid of sortedKids) visit(kid);
           return;
         }
+        for (const kid of sortedKids) hideSubtree(kid);
+        if (node.z > this.minZ && !node.children.some(k => k.state === 'failed')) return;
       }
 
       this.ensureLoaded(node);
+      // Zoomed out before this node has loaded, its own children still show.
+      if (!node.mesh && node.children?.every(isShowable)) return;
       if (node.mesh) node.mesh.visible = true;
       if (node.children) for (const kid of node.children) hideSubtree(kid);
     };
 
     for (const root of this.roots) visit(root);
+    if (isCovering && this.coverInFlight === 0) {
+      this.hasCovered = true;
+      this.needsQuadWalk = true;
+    }
 
     if (this.frameIdx % 45 === 0) {
       const prune = (node: QuadNode) => {
