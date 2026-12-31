@@ -122,6 +122,8 @@ it('fails health on a layer that has no data, naming the layer and its frame cou
   expect(result.healthy).toBe(false);
   expect(result.findings).toEqual(['empty-layer: precip-rate has no data in 72 of 72 frames', 'empty-layer: visibility has no data in 1 of 72 frames']);
   expect(summarizeHealth([result])).toEqual({ servingFailed: true, staleModels: [] });
+  manifest.metrics = { emptyLayers: { 'precip-rate': 72 } };
+  expect((await observe(manifest, Date.parse(manifest.cycle))).findings).toEqual(['empty-layer: unreadable empty-layer counts in the manifest']);
 });
 
 it('reports an unknown model before probing', async () => {

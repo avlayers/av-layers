@@ -345,7 +345,7 @@ describe('runs with empty layers', () => {
     expect(await live()).toBe(healthy.buildId);
 
     const oneBlankHour = await publishRun(0, maskHeatFlux([2]));
-    await oneBlankHour.finalized;
+    expect((await readManifest(await oneBlankHour.finalized)).metrics.emptyLayers).toEqual({ 'usable-lift-msl': { empty: 1, frames: 2 }, 'usable-lift-agl': { empty: 1, frames: 2 } });
     expect(oneBlankHour.lift.map(summary => summary.valid > 0)).toEqual([false, true]);
     expect(await live()).toBe(oneBlankHour.buildId);
   }, 120_000);

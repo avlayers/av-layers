@@ -23,9 +23,9 @@ function forecastFindings(manifest: ClientManifestV5, now: number): string[] {
   if (coverageHours < product.monitoring.minHorizonHours) findings.push(`shrinking-horizon: less than ${product.monitoring.minHorizonHours} hours of forecast remain`);
   if (horizonHours <= 0) findings.push('exhausted-horizon: no published forecast times remain');
   if (Date.parse(manifest.expiresAt) <= now) findings.push('expired-publication: retained build expired');
-  for (const [layer, count] of Object.entries(emptyLayersSchema.parse(manifest.metrics.emptyLayers ?? {}))) {
-    findings.push(`empty-layer: ${layer} has no data in ${count.empty} of ${count.frames} frames`);
-  }
+  const empty = emptyLayersSchema.safeParse(manifest.metrics.emptyLayers ?? {});
+  if (!empty.success) findings.push('empty-layer: unreadable empty-layer counts in the manifest');
+  else for (const [layer, count] of Object.entries(empty.data)) findings.push(`empty-layer: ${layer} has no data in ${count.empty} of ${count.frames} frames`);
   return findings;
 }
 

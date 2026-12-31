@@ -181,7 +181,7 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
       active: prepared.acquisitionActive.length, capacity: result.capacity,
       packing: { nativeIndexBytes: result.surfaces.find(s => s.kind === 'native')?.layout.indexBytes ?? 0,
         fineIndexBytes: result.surfaces.find(s => s.kind === 'fine')?.layout.indexBytes ?? 0 },
-      ...(Object.keys(result.metrics.emptyLayers ?? {}).length ? { emptyLayers: result.metrics.emptyLayers } : {})
+      ...(result.metrics.emptyLayers ? { emptyLayers: result.metrics.emptyLayers } : {})
     });
     const performance = checkPerformance(completed.manifest);
     if (!performance.passed) throw new Error(`Whole-domain build exceeds performance budget: ${performance.failures.join('; ')}`);

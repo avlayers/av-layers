@@ -89,10 +89,12 @@ describe('lift layers without data', () => {
     expect(liftLayersWithoutData([])).toEqual([]);
   });
 
-  it('counts the frames of each other layer that hold no valid cell and an unavailable one', () => {
-    const rain = (counts: Partial<LayerSummary>) => ({ ...lift({ unavailable: 40 }), 'precip-rate': summary(counts), 'bl-convergence': summary({ noLift: 40 }) });
-    expect(emptyLayerFrames([rain({ unavailable: 40 }), rain({ valid: 1, unavailable: 39 }), rain({ unavailable: 40 })])).toEqual({ 'precip-rate': { empty: 2, frames: 3 } });
-    expect(emptyLayerFrames([rain({ valid: 40 }), { 'bl-convergence': summary({ noLift: 30, unavailable: 10 }) }])).toEqual({ 'bl-convergence': { empty: 1, frames: 2 } });
-    expect(emptyLayerFrames([rain({ valid: 40 }), rain({ valid: 0 })])).toEqual({});
+  it('counts the frames of each layer that hold no valid cell and an unavailable one', () => {
+    const frame = (rain: Partial<LayerSummary>, liftCounts: Partial<LayerSummary> = { valid: 10, noLift: 30 }) => ({ ...lift(liftCounts), 'precip-rate': summary(rain), 'bl-convergence': summary({ noLift: 40 }) });
+    expect(emptyLayerFrames([frame({ unavailable: 40 }), frame({ valid: 1, unavailable: 39 }), frame({ unavailable: 40 })])).toEqual({ 'precip-rate': { empty: 2, frames: 3 } });
+    expect(emptyLayerFrames([frame({ valid: 40 }, { noLift: 30, unavailable: 10 }), frame({ valid: 40 })]))
+      .toEqual({ 'usable-lift-msl': { empty: 1, frames: 2 }, 'usable-lift-agl': { empty: 1, frames: 2 } });
+    expect(emptyLayerFrames([frame({ valid: 40 }), { 'bl-convergence': summary({ noLift: 30, unavailable: 10 }) }])).toEqual({ 'bl-convergence': { empty: 1, frames: 2 } });
+    expect(emptyLayerFrames([frame({ valid: 40 }, { noLift: 40 }), frame({ valid: 0 })])).toBeUndefined();
   });
 });
