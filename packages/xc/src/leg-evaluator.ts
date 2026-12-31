@@ -268,6 +268,7 @@ export function createChainEvaluator(
 
       const subN = Math.max(1, Math.ceil(spanM / stepCapM)), ds = spanM / subN, isLand = land[cell] === 1;
       if (isLand) waterM = 0;
+      let edge = legAir ? -Infinity : Infinity;
 
       for (let s = 0; s < subN; s++) {
         if (tMs > maxArrMs) return stop();
@@ -291,7 +292,7 @@ export function createChainEvaluator(
             if (!day[fc] || blocked(fc, atGoal)) return stop();
           }
         }
-        const altEnt = altM;
+        const altEnt = altM, lo = fLo, near = fNear;
         if (wh?.[fc]) whDist += ds;
 
         const dark1 = fLo + 1 < F && !day[(fLo + 1) * cells + cell], dark2 = !dark1 && fLo + 2 < F && !day[(fLo + 2) * cells + cell];
@@ -347,8 +348,21 @@ export function createChainEvaluator(
         if (exClr < (shelfGlide ? GLIDE_CLEARANCE_M : atGoal ? 100 : 180)) return stop();
         if (shelfGlide && canTherm && exClr >= polar.minClearanceM) shelfGlide = false;
         if (exClr < minClear) minClear = exClr;
-        if (legAir?.touchesDanger(t0, t1, airGnd, Math.min(altPre, altEnt, altM), Math.max(altPre, altEnt, altM))) dngM += ds;
+        const danger = legAir?.touchesDanger(t0, t1, airGnd, Math.min(altPre, altEnt, altM), Math.max(altPre, altEnt, altM)) === true;
+        if (danger) dngM += ds;
         tMs = tNext; stepF();
+
+        // At the top of the lift a step changes nothing but the time. The next ones repeat it up to an edge of airspace, the next hour or the goal.
+        if (!canTherm || altM !== altPre || shelfGlide) continue;
+        if (legAir && edge < t0) edge = legAir.edgeIn(t0, endM / distM);
+        const until = Math.min(lo + 1 < F ? ms[lo + 1]! - 1 : lastDayMs, near + 1 < F ? 0.5 * (ms[near]! + ms[near + 1]!) : Infinity);
+        for (; s + 1 < subN && tMs + dtSec * 1000 < until; s++) {
+          const next = startM + ds * (s + 2);
+          if (next / distM >= edge || (isGoal && distM - next <= 1)) break;
+          tMs += dtSec * 1000; clSum += cl * ds;
+          if (wh?.[fc]) whDist += ds;
+          if (danger) dngM += ds;
+        }
       }
       return true;
     };

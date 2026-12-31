@@ -35,7 +35,7 @@ const pointAir = (maxAltitudeM: XcAirspaceIndex['maxAltitudeM'], more: Partial<X
   maxAltitudeM,
   traceLeg: (lat0, lon0, lat1, lon1) => {
     const at = (t: number, groundM: number) => maxAltitudeM(lat0 + (lat1 - lat0) * t, lon0 + (lon1 - lon0) * t, groundM);
-    return { maxAltitudeM: (t0, t1, groundM) => Math.min(at(0.5 * (t0 + t1), groundM), at(t1, groundM)), touchesDanger: () => false };
+    return { maxAltitudeM: (t0, t1, groundM) => Math.min(at(0.5 * (t0 + t1), groundM), at(t1, groundM)), edgeIn: t0 => t0, touchesDanger: () => false };
   },
   ...more
 });
@@ -1184,6 +1184,10 @@ describe('@av/xc space-time solver & task optimizer', () => {
           steps++;
           if (got === cap && hit === danger) equal++;
           ahead.push([got, hit]);
+          // Up to the first edge every part of the step is the same.
+          const edge = leg.edgeIn(k / n, (k + 1) / n);
+          const part = (j: number) => [leg.maxAltitudeM((k + j / 8) / n, (k + (j + 1) / 8) / n, 400), leg.touchesDanger((k + j / 8) / n, (k + (j + 1) / 8) / n, 400, 900, 1200)];
+          for (let j = 1; j < 8 && (k + (j + 1) / 8) / n < edge; j++) expect(part(j)).toEqual(part(0));
         }
         // Tracing follows the flight. Read from the end back, a leg is the same.
         const back = air.traceLeg(la0, lo0, la0 + dLa, lo0 + dLo);
@@ -1191,6 +1195,37 @@ describe('@av/xc space-time solver & task optimizer', () => {
       }
       expect(equal / steps).toBeGreaterThan(0.99);
       expect(seen).toEqual(new Set(['Infinity', 'blocked', '1646', '2866', 'danger true', 'danger false']));
+    });
+
+    it('suggests the same routes when it repeats the steps at the top of the lift as when it flies each one', () => {
+      const air = createXcAirspaceIndex(new Map([123, 124].map(x => [x * 128 + 81, decodeAirspaceMvtTile(encodeMvtTile(x, 81, [
+        { ...zones[2]!, f: '7000 ft MSL' },
+        { k: 'nogo', c: 'P', n: 'P1', f: '0 ft GND', t: '4000 ft MSL', s: -45.24, nLat: -45.16, w: 168.4, e: 168.62 },
+        { k: 'danger', c: 'D', n: 'D1', f: '0 ft GND', t: '9000 ft MSL', s: -44.9, nLat: -44.6, w: 168.3, e: 169.2 }
+      ]))])));
+      // An edge at every step leaves nothing to repeat.
+      const each: XcAirspaceIndex = { ...air, traceLeg: (...leg) => Object.assign(air.traceLeg(...leg), { edgeIn: (t0: number) => t0 }) };
+      let seed = 7;
+      const random = (lo: number, hi: number) => { seed = (seed * 48271) % 2147483647; return lo + (hi - lo) * seed / 2147483647; };
+      const seen = new Set<string>();
+      for (let day = 0; day < 8; day++) {
+        const lattice = makeSyntheticLattice({ lat0: -45, lon0: 168.75, columns: 24, rows: 24, frameCount: 7, windU: random(-4, 4), windV: random(-4, 4) }), cells = 576;
+        const gusty = new Uint8Array(lattice.hazard.length);
+        for (let f = 0; f < 7; f++) {
+          const ceiling = random(2000, 2800), climb = random(1, 2.8);
+          for (let c = 0; c < cells; c++) {
+            lattice.ceilingM[f * cells + c] = ceiling + random(-150, 150);
+            lattice.climbMps[f * cells + c] = random(0, 1) < 0.06 ? 0 : climb * random(0.7, 1.2);
+            if (random(0, 1) < 0.05) gusty[f * cells + c] = lattice.hazard[f * cells + c] = 1;
+            if (f > 4 && random(0, 1) < 0.1 * (f - 4)) lattice.daylight[f * cells + c] = 0;
+          }
+        }
+        const suggest = (airspace: XcAirspaceIndex) => suggestXcRoutes({ ...lattice, windOnlyHazard: gusty, airspace }, { lat: -45 + 0.02 * day, lon: 168.75 }, { mode: (['auto', 'flat', 'fai'] as const)[day % 3], maxEvaluations: 1500 });
+        const repeated = suggest(air);
+        expect(repeated).toEqual(suggest(each));
+        for (const r of repeated.routes) seen.add(r.mode).add(r.dangerAirspace ? 'danger' : 'clear').add(r.windAdvisory ? 'wind' : 'calm');
+      }
+      expect(seen).toEqual(new Set(['fai', 'flat', 'oar', 'open', 'danger', 'clear', 'wind', 'calm']));
     });
 
     describe('a leg through one odd-shaped no-go zone', () => {
@@ -2937,7 +2972,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
         maxAltitudeM: (_, lon) => lon >= west && lon <= east ? cap : Infinity,
         traceLeg: (_, a, _lat, b) => ({
           maxAltitudeM: (t0, t1) => Math.min(a + (b - a) * t0, a + (b - a) * t1) <= east && Math.max(a + (b - a) * t0, a + (b - a) * t1) >= west ? cap : Infinity,
-          touchesDanger: () => false
+          touchesDanger: () => false,
+          edgeIn: (t0, t1) => Math.min(...[west, east].map(at => (at - a) / (b - a)).filter(t => t >= t0 && t <= t1))
         })
       };
     };

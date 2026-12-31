@@ -35,6 +35,8 @@ type BlockingAirspace =
 
 /** The airspace along one leg. `t0` and `t1` are shares of the leg, 0 to 1. */
 export interface LegAirspace {
+  /** Where a limit or a danger area first begins or ends in `t0..t1`, else `Infinity`. */
+  edgeIn(t0: number, t1: number): number;
   maxAltitudeM(t0: number, t1: number, groundM: number): number;
   touchesDanger(t0: number, t1: number, groundM: number, altLoM: number, altHiM: number): boolean;
 }
@@ -549,6 +551,18 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
         join(c, caps, last); join(f, frees, last); join(d, dangers, last);
       };
       return {
+        edgeIn(t0: number, t1: number): number {
+          advance(t0, t1);
+          let edge = Infinity;
+          for (const spans of [caps, dangers, frees]) {
+            for (const s of spans) {
+              if (s.t0 > Math.min(edge, t1)) break;
+              const t = s.t0 >= t0 ? s.t0 : s.t1;
+              if (t >= t0 && t <= t1) edge = Math.min(edge, t);
+            }
+          }
+          return edge;
+        },
         maxAltitudeM(t0: number, t1: number, groundM: number): number {
           const g = Number.isFinite(groundM) ? groundM : 0;
           let cap = Infinity;
