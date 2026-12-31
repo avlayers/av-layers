@@ -4,6 +4,7 @@ import type { PointFrame } from '@av/client';
 import { fixture, forecastOf, merged, point } from '~tests/windgram-harness.ts';
 import { UNKNOWN_AIRSPACE, type ChartAirspace } from './airspace-limit.ts';
 import { mountChart, type Cursor, type MountedChart } from './charts.tsx';
+import { scaleOf } from '@av/charts';
 import { launchRelief } from './launch-relief.ts';
 import { createPointView } from './view.ts';
 
@@ -208,4 +209,32 @@ it('keeps the focus in the chart when a day is opened with the keyboard', () => 
   host.querySelector<HTMLElement>('.wg-day')!.focus();
   host.querySelector<HTMLElement>('.wg-day')!.click();
   expect(document.activeElement).toBe(host);
+});
+
+it.each(['windgram', 'sounding'] as const)('steps the %s up and down by 100 m to the ends of its scale, and leaves modified arrows to the browser', kind => {
+  chart.dispose();
+  chart = mountChart(kind, host, () => status, cursor, actions);
+  draw();
+  const press = (key: string, over: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...over });
+    host.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  for (const mod of ['altKey', 'ctrlKey', 'metaKey']) for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) expect(press(key, { [mod]: true })).toBe(false);
+  expect([cursor.z, actions.moved.mock.calls.length, actions.step.mock.calls.length]).toEqual([null, 0, 0]);
+  /** The heights the cursor takes, from the launch until it stops at `end`. */
+  const walk = (key: string, end: number) => {
+    const heights = [cursor.z ?? view.spot.alt];
+    while (heights.at(-1) !== end) {
+      expect(press(key)).toBe(true);
+      heights.push(cursor.z!);
+    }
+    expect(press(key)).toBe(true);
+    expect(cursor.z).toBe(end);
+    return heights.slice(1, -1).map((z, i) => z - heights[i]!);
+  };
+  const { lo, hi } = scaleOf(view), top = view.factsAt(noon)!.top!;
+  expect(lo < view.spot.alt && view.spot.alt < top && top < hi).toBe(true);
+  // Through the top of lift and the cloud without a stop, to the top of the scale and down to its bottom.
+  expect(new Set([...walk('ArrowUp', hi), ...walk('ArrowDown', lo)])).toEqual(new Set([100, -100]));
 });
