@@ -21,7 +21,8 @@ import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { writePlannedXcFile, writeXcFile } from './xc-file.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard, servesRevision } from './publication-workflow.js';
-import { ASSETS_MANIFEST_PATH, deployPair, deployApi, deployMcp, isAirspaceLive, liveWorker, mcpOrigin, PAGES_MAX_FILES, parsePagesDeployUrl, RETAINED_ASSET_RELEASES, stageRetainedAssets, tilesOrigin, withTilesSecrets, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+import { ANALYTICS_ENV } from './analytics.js';
+import { ASSETS_MANIFEST_PATH, deployPair, deployApi, deployMcp, isAirspaceLive, liveWorker, mcpOrigin, PAGES_MAX_FILES, pagesBuildEnv, parsePagesDeployUrl, RETAINED_ASSET_RELEASES, stageRetainedAssets, tilesOrigin, withTilesSecrets, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 const temp = useTempDirs();
 
@@ -1496,6 +1497,16 @@ describe('API deployment', () => {
   });
 });
 
+it('sets AV_WEB_ANALYTICS only for production Pages builds', () => {
+  const prod = pagesBuildEnv('production', 'https://api.example.com', 'rev-1', {});
+  expect(prod[ANALYTICS_ENV]).toBe('1');
+  expect(prod.AV_API_BASE).toBe('https://api.example.com');
+  expect(prod.VITE_BUILD_REVISION).toBe('rev-1');
+
+  const staging = pagesBuildEnv('staging', 'https://api-staging.example.com', 'rev-2', { [ANALYTICS_ENV]: '1' });
+  expect(staging[ANALYTICS_ENV]).toBeUndefined();
+});
+
 describe('MCP and Tiles origins and secrets staging', () => {
   it('is each environment\'s custom domain', () => {
     expect(mcpOrigin('production')).toBe('https://mcp.windmark.app');
@@ -1590,4 +1601,14 @@ describe('MCP deploy', () => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
   });
+});
+
+it('sets AV_WEB_ANALYTICS only for production Pages builds', () => {
+  const prod = pagesBuildEnv('production', 'https://api.example.com', 'rev-1', {});
+  expect(prod[ANALYTICS_ENV]).toBe('1');
+  expect(prod.AV_API_BASE).toBe('https://api.example.com');
+  expect(prod.VITE_BUILD_REVISION).toBe('rev-1');
+
+  const staging = pagesBuildEnv('staging', 'https://api-staging.example.com', 'rev-2', { [ANALYTICS_ENV]: '1' });
+  expect(staging[ANALYTICS_ENV]).toBeUndefined();
 });

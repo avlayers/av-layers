@@ -4,6 +4,7 @@ import { enrichSitesFromTiles } from './src/features/sites/site-slug-tiles';
 import { SITE_PRIOR_VERSIONS, SITE_TILES } from '@av/client/site-version';
 import { AIRSPACE_PRODUCTION_TAG_RE } from '../../packages/contracts/src/airspace';
 import preact from '@preact/preset-vite';
+import { analyticsTag, webAnalytics } from '../../scripts/analytics.js';
 import { browserBundleBudget, bundleOverrun, reportBundle } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 import { build, defaultClientConditions, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
@@ -224,10 +225,11 @@ async function launchPreviews(root: string, dist: string, policy: string): Promi
   const names = Object.fromEntries([...index.bySlug].map(([slug, site]) =>
     [slug, [site.english || site.name, [site.regionEnglish || site.region, site.country].filter(Boolean).join(', '), resolveSiteTimeZone(site.lat, site.lon).timeZone]]));
   const shell = await readFile(join(dist, 'launches.html'), 'utf8');
-  const revision = SITE_TILES.version + '-' + createHash('sha256').update(shell).digest('hex').slice(0, 16);
+  const analytics = analyticsTag();
+  const revision = SITE_TILES.version + '-' + createHash('sha256').update(shell).update(analytics).digest('hex').slice(0, 16);
   await build({
     configFile: false, root, publicDir: false, logLevel: 'warn',
-    define: { LAUNCH_HEAD: JSON.stringify({ names, revision, shell, policy }) },
+    define: { LAUNCH_HEAD: JSON.stringify({ names, revision, shell, policy, analytics }) },
     build: {
       outDir: dist, emptyOutDir: false, target: 'es2022',
       lib: { entry: resolve(root, 'launch-worker.ts'), formats: ['es'], fileName: () => '_worker.js' }
@@ -545,7 +547,7 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), fixedMetrics(TOKENS), webglFp64(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), versionRedirects(airspaceTagEnv(mode), priorAirspaceEnv()), browserBundleBudget({ entry: 74_000, firstForecast: 802_700, lazy: 274_800,
+  plugins: [preact(), fixedMetrics(TOKENS), webglFp64(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), webAnalytics(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), versionRedirects(airspaceTagEnv(mode), priorAirspaceEnv()), browserBundleBudget({ entry: 74_000, firstForecast: 802_700, lazy: 274_800,
     features: [
       { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_100, css: 2_900 },
       { entries: [/\/features\/snowglobe\/snowglobe-view\.tsx$/], label: 'Snowglobe', limit: 58_500, css: 2_800 },

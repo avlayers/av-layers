@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { preact } from '@preact/preset-vite';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { webAnalytics } from '../../scripts/analytics.js';
 import { browserBundleBudget } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 
@@ -71,6 +72,7 @@ export default defineConfig(({ command, mode }) => ({
     preact(),
     fixedMetrics(fileURLToPath(new URL('../../packages/tokens/tokens.css', import.meta.url))),
     preloadFirstLook(loadEnv(mode, process.cwd(), 'AV_API_BASE')['AV_API_BASE']),
+    webAnalytics(),
     /* slightly above the current size: enough for a fix, too little for another library */
     browserBundleBudget({
       entry: 102_300,

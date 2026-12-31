@@ -16,6 +16,7 @@ import { readProducerSourceState } from '../apps/batch/src/identity.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, r2Storage, sealShardCredentials, type ObjectStorage } from '../apps/batch/src/storage.js';
 import { confirmActivation } from './activation-confirm.js';
+import { ANALYTICS_ENV } from './analytics.js';
 import { probeCandidate } from './candidate-probe.js';
 import { assertCurrentMain, downloadForecastArtifact, isCurrentMain, servesRevision, SUPERSEDED, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
@@ -370,6 +371,18 @@ export async function stageRetainedAssets(options: {
 }
 
 /** The Pages origins a deploy verifies after publishing: the canonical pages.dev host, plus the custom domain on production. */
+export function pagesBuildEnv(
+  targetEnv: Environment,
+  apiBaseUrl: string,
+  deploymentId: string,
+  baseEnv: NodeJS.ProcessEnv = process.env
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...baseEnv, AV_API_BASE: apiBaseUrl, VITE_BUILD_REVISION: deploymentId };
+  if (targetEnv === 'production') env[ANALYTICS_ENV] = '1';
+  else delete env[ANALYTICS_ENV];
+  return env;
+}
+
 export function pagesVerificationUrls(targetEnv: Environment, pagesUrl: string): string[] {
   return targetEnv === 'production' ? [pagesUrl, PRODUCTION_PAGES_URL] : [pagesUrl];
 }
@@ -1010,7 +1023,7 @@ export async function runOperation(command: string): Promise<void> {
   deploymentMarker(deploymentId);
   await pnpm(['exec', 'vitest', 'run', '--project', 'unit', 'apps/api/test/retained-writers.test.ts', 'packages/contracts/src/descriptors.test.ts']);
   const pages = await verifyPagesProduction(cloud);
-  const buildEnv = { ...process.env, AV_API_BASE: cloud.apiBaseUrl, VITE_BUILD_REVISION: deploymentId };
+  const buildEnv = pagesBuildEnv(cloud.targetEnv, cloud.apiBaseUrl, deploymentId);
   await pnpm(['--filter', '@av/preview', 'build'], buildEnv);
   // Adds v2 (docs/swap.md).
   await pnpm(['fronts'], buildEnv);

@@ -156,6 +156,11 @@ When the live API is down or the live page has no build marker, run `deploy.yml`
 `-f repair=true` to skip pre-deploy checks against the live API and app while keeping verification
 of the new Worker and Pages.
 
+Production builds add the Cloudflare Web Analytics script (`AV_WEB_ANALYTICS=1`,
+`scripts/analytics.ts`) with `"spa": false` to `/`, `/v2/`, and named launch pages. Keep
+Cloudflare's automatic Web Analytics injection turned off for the `windmark.app` zone in the
+Cloudflare dashboard so each page load counts once.
+
 In production a fault opens an issue for the pusher, and the next good deploy closes it:
 
 | Issue | Fault |
