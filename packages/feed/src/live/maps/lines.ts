@@ -17,8 +17,10 @@ import { fieldValue, numbers, type LayerTiles } from './tiles.ts';
 const POINTS = 8;
 /** Resolution of the lines relative to the points. One line for every second hPa. */
 const REFINEMENT = 4;
-/** Resolution of the lines on denser points: two cells each, so a trace costs about what the 8 x 8 points do. */
+/** Least resolution of the lines on denser points: two cells each, so a trace costs about what the 8 x 8 points do. */
 const DENSE_REFINEMENT = 2;
+/** Cells across the trace of the 8 x 8 points: denser points never trace coarser than that. */
+const TRACE_CELLS = (POINTS - 1) * REFINEMENT;
 const STEP_HPA = 2;
 const PRESSURE = 'mslp-hpa';
 /** Field cells across the view that the pressure is read at: a few for each point, as in v1, not the finest level that the map draws. */
@@ -79,7 +81,7 @@ async function pressures(
 }
 function isobars(lattice: Lattice, at: (dot: Dot) => Pos): Lines['lines'] {
   const known = Array.from(lattice.v).filter(Number.isFinite);
-  const finer = lattice.cols > POINTS || lattice.rows > POINTS ? DENSE_REFINEMENT : REFINEMENT;
+  const finer = Math.max(DENSE_REFINEMENT, Math.ceil(TRACE_CELLS / (Math.max(lattice.cols, lattice.rows) - 1)));
   const fine = smoothed(lattice, finer);
   const lines: Lines['lines'][number][] = [];
   const highest = Math.max(...known);

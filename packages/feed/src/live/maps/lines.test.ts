@@ -134,4 +134,22 @@ describe('pressure points on wide views (#1990)', () => {
     );
     expect(rings).toHaveLength(1);
   });
+
+  it('traces points just past 8 x 8 no coarser than the old 8 x 8', async () => {
+    const [a, d] = xy(44, 0);
+    const [c, b] = xy(56, 30);
+    const MID: Box = [a, b, c, d];
+    const read = viewOf(MID).box;
+    const { cols, rows } = pressureLattice(read);
+    expect(Math.max(cols, rows)).toBeGreaterThan(8);
+    expect(Math.max(cols, rows)).toBeLessThan(15);
+    // North-south lines: one vertex for each row of trace cells, which are no longer than the old cells along the longer side.
+    const { maps } = mapSourceWith({ grid: EUROPE, layers: { 'mslp-hpa': varying((_, lon) => 1000 + lon, EUROPE) } });
+    const { lines } = valueOf(await answerOf(() => linesAt(maps, 'pressure', 0, MID, { model: null })))!;
+    expect(lines.length).toBeGreaterThan(1);
+    const oldCell = Math.max(read[2] - read[0], read[3] - read[1]) / 28;
+    for (const { points } of lines)
+      for (let n = 1; n < points.length; n++)
+        expect(Math.abs(points[n]![1] - points[n - 1]![1])).toBeLessThanOrEqual(oldCell * 1.001);
+  });
 });
