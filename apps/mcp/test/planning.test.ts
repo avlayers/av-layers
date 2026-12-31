@@ -50,7 +50,7 @@ function clearLine() {
 }
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-it.each([false, true])('keeps optimizer warnings with each proposal in tool text and structured results (include controlled %s)', async include_controlled => {
+it.each([false, true])('keeps optimizer warnings with each proposal in tool text results (include controlled %s)', async include_controlled => {
   const open = estimate.routes[0]!, triangle = [...points, { lat: 46.5, lon: 8.3 }, origin];
   const circuit = { ...open, closed: true, legShares: [0.34, 0.33, 0.33], legSpeedsKmh: [25, 26, 27], turnpoints: triangle };
   const api = client(() => Response.json({ ...estimate, controlled: include_controlled ? 'include' : undefined, routes: [
@@ -64,8 +64,8 @@ it.each([false, true])('keeps optimizer warnings with each proposal in tool text
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'suggest', arguments: { ...origin, model, start, include_controlled } } }) }));
   const body = await response.text(), { result } = JSON.parse(/^data: (.*)$/m.exec(body)?.[1] ?? body);
-  expect(result.structuredContent).toEqual(JSON.parse(result.content[0].text));
-  const tasks = result.structuredContent.tasks;
+  const parsed = JSON.parse(result.content[0].text);
+  const tasks = parsed.tasks;
   expect(tasks).toMatchObject([
     { rank: 1, mode: 'open', wind_advisory: true },
     { rank: 2, mode: 'fai', danger_airspace: true },
@@ -80,7 +80,7 @@ it.each([false, true])('keeps optimizer warnings with each proposal in tool text
   expect(tasks[1]).not.toHaveProperty('wind_advisory');
   expect(tasks[3]).not.toHaveProperty('danger_airspace');
   expect(tasks[3]).not.toHaveProperty('wind_advisory');
-  expect(result.structuredContent.not_assessed).toContain('airspace');
+  expect(parsed.not_assessed).toContain('airspace');
 });
 
 it('carries the clearance check through a pickup link, fresh pace and fixed-hour briefing', async () => {
@@ -312,8 +312,9 @@ async function callTool(handler: ReturnType<typeof createMcpHandler>, name: stri
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }));
   const body = await response.text();
-  return (JSON.parse(/^data: (.*)$/m.exec(body)?.[1] ?? body) as { result: { isError?: boolean; structuredContent?: Record<string, unknown>; content: Array<{ text: string }> } }).result;
+  return (JSON.parse(/^data: (.*)$/m.exec(body)?.[1] ?? body) as { result: { isError?: boolean; content: Array<{ text: string }> } }).result;
 }
+const parseTool = (res: { content: Array<{ text: string }> }) => JSON.parse(res.content[0]!.text) as Record<string, unknown>;
 
 it('starts three suggest calls, one route and one area call together and gets five answers', async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
@@ -342,7 +343,7 @@ it('starts three suggest calls, one route and one area call together and gets fi
   await vi.advanceTimersByTimeAsync(5_000);
   const results = await pending;
   for (const res of results) expect(res.isError).toBeFalsy();
-  expect(results.map(r => r.structuredContent?.kind)).toEqual(['proposals', 'proposals', 'proposals', 'route', 'ok']);
+  expect(results.map(r => parseTool(r).kind)).toEqual(['proposals', 'proposals', 'proposals', 'route', 'ok']);
 });
 
 it('keeps two overlapping area calls running while a route still starts', async () => {
@@ -370,14 +371,14 @@ it('keeps two overlapping area calls running while a route still starts', async 
     await twoAreasActive;
     const routeResult = await callTool(handler, 'route', { model, points, start, speed_kmh: 25, speed_basis: 'ground' });
     expect(routeResult.isError).toBeFalsy();
-    expect(routeResult.structuredContent?.kind).toBe('route');
+    expect(parseTool(routeResult).kind).toBe('route');
   } finally {
     releaseAreas();
   }
   const [res1, res2] = await Promise.all([area1, area2]);
   expect(res1.isError).toBeFalsy();
   expect(res2.isError).toBeFalsy();
-  expect([res1.structuredContent?.kind, res2.structuredContent?.kind]).toEqual(['ok', 'ok']);
+  expect([parseTool(res1).kind, parseTool(res2).kind]).toEqual(['ok', 'ok']);
 });
 
 it('gives reach without a line one lease and reach with a line two leases', async () => {
@@ -405,7 +406,7 @@ it('gives reach without a line one lease and reach with a line two leases', asyn
     // 3 leases held: reach without a line (1 lease) starts and finishes immediately.
     const mapOnly = await callTool(handler, 'reach', { ...origin, model, start });
     expect(mapOnly.isError).toBeFalsy();
-    expect(mapOnly.structuredContent?.kind).toBe('reach');
+    expect(parseTool(mapOnly).kind).toBe('reach');
     // Reach with a line (2 leases) waits while 3 leases are held.
     lined = callTool(handler, 'reach', { ...origin, model, start, speed_kmh: 25, speed_basis: 'ground' })
       .then(res => { linedDone = true; return res; });
@@ -416,7 +417,7 @@ it('gives reach without a line one lease and reach with a line two leases', asyn
   }
   const [linedResult, ...suggestResults] = await Promise.all([lined!, ...suggests]);
   expect(linedResult.isError).toBeFalsy();
-  expect(linedResult.structuredContent?.kind).toBe('reach');
+  expect(parseTool(linedResult).kind).toBe('reach');
   for (const res of suggestResults) expect(res.isError).toBeFalsy();
 });
 

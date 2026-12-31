@@ -563,7 +563,7 @@ describe('raster-free publication smoke checks', () => {
 });
 
 describe('MCP deployment', () => {
-  const town = { content: [], structuredContent: { candidates: [{ name: 'Queenstown', kind: 'town' }] } };
+  const town = { content: [{ type: 'text', text: JSON.stringify({ candidates: [{ name: 'Queenstown', kind: 'town' }] }) }] };
   const fake = (point: object, deploymentId = 'rev', lookup: object = town, find: object = { content: [] }) => vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     if (String(input).endsWith('/healthz')) return Response.json({ ok: true, deploymentId });
     const { method, params } = JSON.parse(String(init?.body)) as { method: string; params: { name: string } };
@@ -597,7 +597,7 @@ describe('MCP deployment', () => {
   it('rejects a listed resolver that cannot read the catalogue or misses the town', async () => {
     const probe = (lookup: object) => check(fake({ content: [] }, 'rev', lookup));
     await expect(probe({ isError: true, content: [{ text: 'catalogue unavailable' }] })).rejects.toThrow('resolve failed');
-    await expect(probe({ content: [], structuredContent: { candidates: [] } })).rejects.toThrow('resolve missed Queenstown');
+    await expect(probe({ content: [{ type: 'text', text: JSON.stringify({ candidates: [] }) }] })).rejects.toThrow('resolve missed Queenstown');
   });
 
   it('rejects a listed ranking that fails', async () => {

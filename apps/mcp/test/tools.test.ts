@@ -538,10 +538,11 @@ describe('server', () => {
   const handler = (refuse = false) => createMcpHandler(() => createServer({ appOrigin: 'https://windmark.app', now: () => now,
     gate: async work => refuse ? { refused: 'allowance used up' } : { value: await work(client()) } }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
 
-  it('lists read-only tools to a 2025-era client without a handshake', async () => {
+  it('lists read-only tools without output schemas to a 2025-era client without a handshake', async () => {
     const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })));
     expect(result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(['area', 'catalog', 'column', 'compare', 'find', 'point', 'reach', 'resolve', 'route', 'suggest']);
     expect(result.tools.every((tool: { annotations: { readOnlyHint: boolean } }) => tool.annotations.readOnlyHint)).toBe(true);
+    expect(result.tools.every((tool: { outputSchema?: unknown }) => tool.outputSchema === undefined)).toBe(true);
   });
 
   it('fits instructions, lead safety rules and tool descriptions inside client limits (#1972)', async () => {
@@ -578,7 +579,7 @@ describe('server', () => {
       const response = await read(await handler().fetch(rpc(body, modern ? {
         'mcp-protocol-version': version, 'mcp-method': 'tools/call', 'mcp-name': name, accept: 'application/json'
       } : {})));
-      expect(response, JSON.stringify(response)).toMatchObject({ result: { structuredContent: { kind: 'not_mapped', model: 'gfs' } } });
+      expect(JSON.parse(response.result.content[0].text), JSON.stringify(response)).toMatchObject({ kind: 'not_mapped', model: 'gfs' });
     }
   });
 
@@ -592,14 +593,13 @@ describe('server', () => {
     }
   });
 
-  it('sends the same visibility warning in both forms of the comparison', async ({ onTestFinished }) => {
+  it('sends the visibility warning in the comparison answer', async ({ onTestFinished }) => {
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('offline')));
     onTestFinished(() => { vi.unstubAllGlobals(); });
     const api = client([], build, frame => { if (frame.layers.visibility) frame.layers.visibility.value = 200; });
     const server = createMcpHandler(() => createServer({ ...options, appOrigin: 'https://test.invalid', gate: async work => ({ value: await work(api) }) }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
     const { result } = await read(await server.fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'compare', arguments: place } })));
-    expect(result.structuredContent.days[0].models).toContainEqual(expect.objectContaining({ model: 'gfs', min_visibility_m: 200, low_visibility_hours: expect.arrayContaining(['12:00']) }));
-    expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
+    expect(JSON.parse(result.content[0].text).days[0].models).toContainEqual(expect.objectContaining({ model: 'gfs', min_visibility_m: 200, low_visibility_hours: expect.arrayContaining(['12:00']) }));
   });
 
   describe('resolve', () => {
@@ -618,13 +618,12 @@ describe('server', () => {
         ledger: { reserve: async () => ({ hold: 'call' }), settle }, waitUntil: () => {} });
       const metered = createMcpHandler(() => createServer({ ...options, gate: work => gate(() => work(client(calls))) }));
       const { result } = await read(await metered.fetch(lookup({ name: 'Queenstown', country: 'nz' })));
-      expect(result.structuredContent).toMatchObject({ candidates: [
+      expect(JSON.parse(result.content[0].text)).toMatchObject({ candidates: [
         { name: 'Queenstown', kind: 'town', region: 'Otago', country: 'NZ', lat: -45.02267, lon: 168.72508 },
         { name: 'Queenstown - Crown Terrace', kind: 'launch', region: 'Otago', country: 'NZ', lat: -44.9806, lon: 168.861, altitude_msl_m: 600, wind_directions: { good: ['W'], possible: ['SW', 'NW'] } }
       ], truncated: false, similar: false, attribution: expect.stringMatching(/ParaglidingEarth.*CC BY-SA 3.0.*OpenStreetMap.*ODbL.*Natural Earth/) });
       const empty = (await read(await metered.fetch(lookup({ name: 'NeverNeverLandZZ' })))).result;
-      expect(empty.structuredContent).toMatchObject({ candidates: [], truncated: false, similar: false });
-      expect(JSON.parse(empty.content[0].text)).toEqual(empty.structuredContent);
+      expect(JSON.parse(empty.content[0].text)).toMatchObject({ candidates: [], truncated: false, similar: false });
       expect(get.mock.calls.filter(([url]) => url === options.appOrigin + path)).toEqual([[options.appOrigin + path, { signal: expect.any(AbortSignal), redirect: 'manual' }]]);
       expect(calls).toEqual([]);
       expect(settle).toHaveBeenCalledTimes(2);
@@ -637,9 +636,8 @@ describe('server', () => {
     ])('carries the restriction of %s through name and radius lookups', async (name, restriction) => {
       vi.stubGlobal('fetch', files);
       const { result } = await read(await handler().fetch(lookup({ name })));
-      const site = result.structuredContent.candidates[0];
+      const site = JSON.parse(result.content[0].text).candidates[0];
       expect(site).toMatchObject({ name, restriction, wind_directions: 'not_available' });
-      expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
       const near = await resolveNear(options.appOrigin, { lat: site.lat, lon: site.lon, radius_km: 1 }, options.signal);
       expect(near.candidates[0]).toMatchObject({ ...site, distance_km: 0 });
       vi.stubGlobal('fetch', (url: string) => url.endsWith(path) ? files(url) : new Response(null, { status: 503 }));
@@ -649,7 +647,7 @@ describe('server', () => {
 
     it('filters before capping launches and towns, folds accents, and leaves unknown areas absent', async () => {
       vi.stubGlobal('fetch', vi.fn(files));
-      const find = async (name: string, country?: string) => (await read(await handler().fetch(lookup({ name, country })))).result.structuredContent;
+      const find = async (name: string, country?: string) => JSON.parse((await read(await handler().fetch(lookup({ name, country })))).result.content[0].text);
       const broad = await find('Mont');
       expect(broad.truncated).toBe(true);
       expect(broad.candidates).toHaveLength(8);
@@ -706,9 +704,9 @@ describe('server', () => {
         expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('catalogue is unavailable') }] });
       }
       const forecast = await read(await server.fetch(rpc({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'point', arguments: { ...place, model: 'gfs', days: 1 } } })));
-      expect(forecast.result.structuredContent.days[0].kind).toBe('map');
+      expect(JSON.parse(forecast.result.content[0].text).days[0].kind).toBe('map');
       const { result } = await read(await server.fetch(lookup({ name: 'Queenstown' })));
-      expect(result.structuredContent.candidates).toHaveLength(2);
+      expect(JSON.parse(result.content[0].text).candidates).toHaveLength(2);
       expect(get.mock.calls.filter(([url]) => url.endsWith('/index.json'))).toHaveLength(6);
     });
 
@@ -741,7 +739,7 @@ describe('server', () => {
     it('lists the launches near a point, nearest first, and the nearest one beyond an empty radius', async () => {
       vi.stubGlobal('fetch', vi.fn(files));
       const { result } = await read(await handler().fetch(lookup({ lat: 46.65, lon: 7.65, radius_km: 50 })));
-      const near = result.structuredContent;
+      const near = JSON.parse(result.content[0].text);
       expect(near).toMatchObject({ radius_km: 50, launches_in_radius: expect.any(Number), truncated: true, candidates: expect.any(Array) });
       expect(near.launches_in_radius).toBeGreaterThan(8);
       expect(near.candidates).toHaveLength(8);
@@ -768,7 +766,7 @@ describe('server', () => {
     it('keeps 8 named candidates with heights and directions small', async () => {
       vi.stubGlobal('fetch', vi.fn(files));
       const { result } = await read(await handler().fetch(lookup({ name: 'Mont' })));
-      expect(result.structuredContent.candidates).toHaveLength(8);
+      expect(JSON.parse(result.content[0].text).candidates).toHaveLength(8);
       expect(result.content[0].text.length).toBeLessThan(2500);
     });
 
@@ -781,11 +779,12 @@ describe('server', () => {
     });
   });
 
-  it('answers a call with structured content, and a spent allowance as a tool error', async () => {
+  it('answers a call as text without structured content, and a spent allowance as a tool error', async () => {
     const call = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'point', arguments: { ...place, model: 'gfs', date: '2026-10-30', days: 1 } } };
     const { result } = await read(await handler().fetch(rpc(call)));
     expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
-    expect(result.structuredContent.days[0].kind).toBe('map');
+    expect(result.structuredContent).toBeUndefined();
+    expect(JSON.parse(result.content[0].text).days[0].kind).toBe('map');
     const refused = await read(await handler(true).fetch(rpc(call)));
     expect(refused.result).toMatchObject({ isError: true, content: [{ text: 'allowance used up' }] });
   });
@@ -794,7 +793,7 @@ describe('server', () => {
     const call = { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'point', arguments: { ...place, model: 'gfs', date: '2026-10-30', days: 7, detail: 'hours' } } };
     const { result } = await read(await handler().fetch(rpc(call)));
     // Bounded per listed hour, so summer days with more hourly-map days stay in proportion.
-    const hours = result.structuredContent.days.reduce((sum: number, day: { hours?: unknown[] }) => sum + (day.hours?.length ?? 0), 0);
+    const hours = JSON.parse(result.content[0].text).days.reduce((sum: number, day: { hours?: unknown[] }) => sum + (day.hours?.length ?? 0), 0);
     expect(result.content[0].text.length / hours).toBeLessThan(650);
     expect(result.content[0].text).not.toContain('null');
   });
