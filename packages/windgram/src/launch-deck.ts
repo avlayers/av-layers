@@ -13,7 +13,7 @@ import { localDateKey, type PublishedForecastHour } from './internal-meteo.ts';
 import { meteogramKeyMarkup, renderMeteogram, type Meteogram } from './meteogram.ts';
 import { elementFactory, heightSwitch } from './panel-dom.ts';
 import { pickRepresentativeFrameInDay, type DayHour } from './point-calendar.ts';
-import { preparePointData, type PointWindgramInput } from './point-data.ts';
+import { nextBoundaryFrame, preparePointData, type PointWindgramInput } from './point-data.ts';
 import {
   DEFAULT_MULTI_DAY_SPAN,
   resolveInitialWindowStartKey,
@@ -362,8 +362,9 @@ export function mountLaunchDeck(
       const hours = span.flatMap(day => day.hours);
       const frames = hours.map(hour => data.loaded.get(hour.id));
       const loading = Boolean(opts.loading) && frames.includes(undefined);
+      const cachedFrames = [...frames, nextBoundaryFrame(data, windowDays)];
       const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${unitKey}|${theme}|${data.siteTerrainKey}|${loading}`;
-      if (meteogramState?.key !== key || !sameFrames(meteogramState.frames, frames)) {
+      if (meteogramState?.key !== key || !sameFrames(meteogramState.frames, cachedFrames)) {
         const drawn = renderMeteogram({
           hours: data.forecast.hours,
           loading,
@@ -376,7 +377,7 @@ export function mountLaunchDeck(
         });
         hosts.meteogram.innerHTML = drawn.svg;
         const drawnHours = new Set(drawn.hours);
-        meteogramState = { drawn, key, hours: hours.filter(hour => drawnHours.has(hour.validAt)), frames };
+        meteogramState = { drawn, key, hours: hours.filter(hour => drawnHours.has(hour.validAt)), frames: cachedFrames };
       }
       showMeteogramCursor(selectedValidAt);
       if (selectedValidAt && hosts.meteogram === owner.activeElement) {

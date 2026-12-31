@@ -242,12 +242,13 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   // stretch before midnight.
   const rainBars: { lo: number; hi: number; p: number }[] = [];
   const pushRain = (start: number, end: number, p: number | null) => {
-    if (p === null || p < RAIN_MIN_MM || end <= t0 || start >= t1) return;
-    rainBars.push({ lo: Math.max(t0, start), hi: Math.min(t1, end), p });
+    const rate = finiteScalar(p);
+    if (rate === null || rate < RAIN_MIN_MM || end <= t0 || start >= t1) return;
+    rainBars.push({ lo: Math.max(t0, start), hi: Math.min(t1, end), p: rate });
   };
   for (const h of ready) {
     const w = h.hour.precipWindowH;
-    const [start, end] = w === 0 ? [h.a, h.b] : [h.ms - (w != null && w > 0 ? w * HOUR_MS : h.rainStep), h.ms];
+    const [start, end] = w === 0 ? [h.a, h.b] : [h.ms - (w != null && Number.isFinite(w) && w > 0 ? w * HOUR_MS : h.rainStep), h.ms];
     pushRain(start, end, h.hour.surface.precipitationMmHr);
   }
   if (afterMidnight && afterMidnight.hour.precipWindowH !== 0) {
@@ -255,7 +256,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const w = afterMidnight.hour.precipWindowH;
     const gap = afterMidnight.ms - lastHour.ms;
     const fallback = gap > 0 && gap <= 3 * HOUR_MS && gap <= 1.5 * Math.max(lastHour.rainStep, HOUR_MS) ? gap : lastHour.rainStep;
-    const start = afterMidnight.ms - (w != null && w > 0 ? w * HOUR_MS : fallback);
+    const start = afterMidnight.ms - (w != null && Number.isFinite(w) && w > 0 ? w * HOUR_MS : fallback);
     pushRain(start, afterMidnight.ms, afterMidnight.hour.surface.precipitationMmHr);
   }
   const rain = (mm: number) => convertQuantity(mm, 'rainRate', system)!;

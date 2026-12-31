@@ -992,5 +992,30 @@ describe('Meteogram', () => {
     expect(nextThree).toHaveLength(1);
     expect(Math.abs(nextThree[0]![0] - x(21))).toBeLessThanOrEqual(1);
     expect(Math.abs(nextThree[0]![1] - x24)).toBeLessThanOrEqual(1);
+
+    // Non-finite precipitation never emits NaN geometry or poisons valid rain bars on other hours.
+    const nanOnly = draw(forecast(h => ({ precipitationMmHr: h === 12 ? Number.NaN : h === 13 ? Number.POSITIVE_INFINITY : 0 })));
+    expect(barEdges(nanOnly)).toHaveLength(0);
+    expect(svg(nanOnly).querySelector('.wg-mg-rain-label')).toBeNull();
+    const nanWithRain = draw(forecast(h => ({ precipitationMmHr: h === 12 ? Number.NaN : h === 15 ? 2 : 0 })));
+    const nanRainRects = [...svg(nanWithRain).querySelectorAll('.wg-mg-rain')];
+    expect(nanRainRects).toHaveLength(1);
+    expect(Number.isFinite(Number(nanRainRects[0]!.getAttribute('y')))).toBe(true);
+    expect(Number.isFinite(Number(nanRainRects[0]!.getAttribute('height')))).toBe(true);
+
+    // Instantaneous precipWindowH: 0 stays centred on the valid time [h.a, h.b].
+    const instant = barEdges(draw(rainAt15(base.hours, 0)));
+    expect(instant).toHaveLength(1);
+    const halfHourPx = (x(15) - x(14)) / 2;
+    expect(Math.abs(instant[0]![0] - (x(15) - halfHourPx))).toBeLessThanOrEqual(1);
+    expect(Math.abs(instant[0]![1] - (x(15) + halfHourPx))).toBeLessThanOrEqual(1);
+
+    // Post-midnight gap (00:00 unloaded, 03:00 loaded): 03:00's 1 h window does not spill into the current day.
+    const next03: PublishedForecastHour = {
+      ...nextMidnight,
+      validAt: new Date(Date.parse(base.hours[23]!.validAt) + 4 * 3_600_000).toISOString(),
+      precipWindowH: undefined,
+    };
+    expect(barEdges(draw({ ...dryDay, hours: [...dryDay.hours, next03] }))).toHaveLength(0);
   });
 });
