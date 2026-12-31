@@ -26,6 +26,17 @@ import type { PinnedBuild } from '@av/client';
 import { attachNativeProfiles, createV5Fixture, finePoint, NOW } from './v5-fixture';
 import { apiRequest, fetchApi, gate, limiter, MemoryCache, storeManifest, waitContext, workerEnv } from './api-env';
 
+// `extraSteps` lengthens the next solves without changing their answers.
+const solver = vi.hoisted(() => ({ extraSteps: 0 }));
+vi.mock('@av/xc', async load => {
+  const actual = await load<typeof import('@av/xc')>();
+  const suggest: typeof actual.suggestXcRoutes = (lattice, origin, options) => {
+    for (let i = 0; i < solver.extraSteps; i++) options?.checkpoint?.();
+    return actual.suggestXcRoutes(lattice, origin, options);
+  };
+  return { ...actual, suggestXcRoutes: suggest };
+});
+
 const writerPath = '../../archive/src/xc-file.js';
 type Range = { offset: number; length: number };
 type Store = {
@@ -1216,6 +1227,74 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       timerSpy.mockRestore();
       perfSpy.mockRestore();
     }
+  });
+
+  it('builds four estimates at a time, refusing more with a retryable 503 while other reads and cached answers go on', async () => {
+    const { f } = makeFixtureWithMapData(), held = gate(), bucket = estimateBucket(f);
+    let hold = false;
+    const slow = { ...bucket, async get(key: string, opts?: { range?: Range }) { if (hold && key.includes('map-data/')) await held.released; return bucket.get(key, opts); } };
+    vi.stubGlobal('caches', { default: new MemoryCache() });
+    const env = workerEnv(slow, { AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' });
+    const run = `/v1/models/${f.manifest.model}/runs/${f.buildId}`;
+    const estimate = (lon: number) => fetchApi(f.app, `${run}/route-estimate?lat=9&lon=${lon}`, env);
+    try {
+      expect((await estimate(0)).status).toBe(200);
+      hold = true;
+      const refused: Response[] = [];
+      const burst = Array.from({ length: 12 }, (_, i) => estimate(20 + i * 10).then(res => { if (res.status !== 200) refused.push(res); return res.status; }));
+      await vi.waitFor(() => { expect(refused).toHaveLength(8); });
+      for (const res of refused) {
+        expect([res.status, res.headers.get('retry-after'), res.headers.get('x-av-r2-reads')]).toEqual([503, '1', '0']);
+        expect(await res.json()).toMatchObject({ title: 'resource-limit' });
+      }
+      expect((await estimate(0)).headers.get('x-av-response-cache')).toBe('hit');
+      expect((await fetchApi(f.app, `${run}/sample?lat=${finePoint(2, 2).lat}&lon=${finePoint(2, 2).lon}`, env)).status).toBe(200);
+      held.release();
+      expect((await Promise.all(burst)).filter(status => status === 200)).toHaveLength(4);
+      expect((await estimate(-20)).status).toBe(200);
+    } finally {
+      held.release();
+      vi.setSystemTime(NOW);
+      vi.unstubAllGlobals();
+    }
+    expect(inFlightAllocationBytes()).toBe(0);
+  });
+
+  it('gives a place and its memory back when its estimate never ends', async () => {
+    const { f } = makeFixtureWithMapData(), held = gate(), bucket = estimateBucket(f);
+    let hold = true, refused = 0;
+    const slow = { ...bucket, async get(key: string, opts?: { range?: Range }) { if (hold && key.includes('map-data/')) await held.released; return bucket.get(key, opts); } };
+    const env = workerEnv(slow, { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' });
+    const estimate = (app: typeof f, bindings: typeof env, lon: number) => fetchApi(app.app, `/v1/models/${app.manifest.model}/runs/${app.buildId}/route-estimate?lat=9&lon=${lon}`, bindings);
+    const stuck = Array.from({ length: 5 }, (_, i) => estimate(f, env, i * 10).then(res => { if (res.status === 503) refused++; }));
+    const { f: other } = makeFixtureWithMapData(), free = workerEnv(estimateBucket(other), { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' });
+    try {
+      await vi.waitFor(() => { expect(refused).toBe(1); });
+      expect((await estimate(other, free, 0)).status).toBe(503);
+      expect(inFlightAllocationBytes()).toBeGreaterThan(0);
+      vi.setSystemTime(NOW + 60_000);
+      expect((await estimate(other, free, 0)).status).toBe(200);
+      expect(inFlightAllocationBytes()).toBe(0);
+    } finally {
+      hold = false;
+      held.release();
+      await Promise.all(stuck);
+      vi.setSystemTime(NOW);
+    }
+    expect(inFlightAllocationBytes()).toBe(0);
+  });
+
+  it('answers the longest measured solve and ends a longer one', async () => {
+    const { f } = makeFixtureWithMapData();
+    const env = workerEnv(estimateBucket(f), { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' });
+    const solve = async (steps: number) => {
+      solver.extraSteps = steps;
+      try { return (await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`, env)).status; }
+      finally { solver.extraSteps = 0; }
+    };
+    expect(await solve(32_000)).toBe(200);
+    expect(await solve(40_001)).toBe(503);
+    expect(inFlightAllocationBytes()).toBe(0);
   });
 
   it('matches bare-date ?time=YYYY-MM-DD on 12Z Day-0 eastern-longitude runs and rejects truly out-of-horizon bare dates', async () => {

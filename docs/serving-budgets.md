@@ -30,6 +30,10 @@ The [replay](research/worker-memory.md) measured a small working set.
 - **Rate limit per address:** 429, on every route for forecast data, also when the Worker's
   cache answers. Catalog, manifests and ridge tiles have none. The Worker settings hold the
   numbers.
+- **Route estimates:** an isolate builds `MAX_ESTIMATES` at a time and answers more with 503.
+  Their lattices hold at most half of the storage read pool, and a solve gives its memory back
+  before the next request runs. This keeps memory for other reads. `MAX_SOLVE_STEPS` ends a long solve, because no timer
+  fires during computation. `limits.cpu_ms` in the Worker settings backs it for every route.
 - **Large answers:** JSON stops at 1 MiB. Profiles come in pages; `maxProfileFrames` gives
   their size.
 - **Suggested tasks** read the [compact XC inputs](operations.md#xc-file), then the
@@ -71,6 +75,15 @@ Every answer carries its cost:
 | `Server-Timing` | Milliseconds for admission, R2 and the whole; for suggested tasks also each step and the copy they read |
 
 The clock of a Worker advances only on I/O, so measure decoding locally.
+
+Route estimates in Node 22 on an M-series Mac, 30 December 2026. `Live` solves 15 places in nine
+models from production runs; `long day` puts strong lift and up to 24 daylight hours over the same
+terrain:
+
+| | Solves | Steps, most | CPU ms, p95 / most | Lattice + solver MB, most |
+| --- | ---: | ---: | ---: | ---: |
+| Live | 675 | 19,165 | 191 / 406 | 2.4 + 2.7 |
+| Long day | 480 | 31,817 | 2,178 / 2,209 | 6.1 + 5.7 |
 
 `AV_REQUEST_METRICS=true` logs the same counters per route. `AV_RESPONSE_CACHE=off` turns
 off the response cache and keeps those of the isolate.

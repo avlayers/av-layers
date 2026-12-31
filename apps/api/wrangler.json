@@ -5,6 +5,7 @@
   "compatibility_flags": ["enable_request_signal"],
   "upload_source_maps": true,
   "cache": { "enabled": true },
+  "limits": { "cpu_ms": 15000 },
   "r2_buckets": [
     {
       "binding": "BUCKET",
