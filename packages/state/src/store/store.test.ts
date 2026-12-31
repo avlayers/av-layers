@@ -49,7 +49,8 @@ describe('stored data', () => {
       words: true,
       theme: 'slate',
       model: 'gfs',
-      wing: { ratio: 10, speed: 12, sink: 0.2, goalHeight: 150 }
+      wing: { ratio: 10, speed: 12, sink: 0.2, goalHeight: 150 },
+      xc: { shape: 'triangle', window: 'hour', polar: 'pg-comp', hatches: false, start: 'hour' }
     };
     const limits = { ...LOOSE, gust: kmh(23) };
     const map = { layer: 'climb', wind: true, marks: true, speeds: true, height: { kind: 'sea', metres: 2000 } };

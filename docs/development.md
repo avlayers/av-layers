@@ -54,7 +54,7 @@ A WRF model [reads the store of an av-wrf run](../apps/batch/src/wrf-zarr/README
 | --- | --- |
 | `pnpm verify` | Lint, types, unused code, generated docs, builds, unit and integration tests |
 | `pnpm verify:web` | v2 alone: its build, tests and browser checks |
-| `pnpm test` | Unit tests. Takes path filters. `pnpm test:web` runs those of v2 |
+| `pnpm test` | Unit tests. Takes path filters. `pnpm test:web` runs those of v2; its page tests need it, because `vitest related` skips their setup |
 | `pnpm test:integration` | The API in a local `workerd`, and slow builds |
 | `pnpm smoke:wind --fixture` | Trails, barbs, heights and units on the map |
 | `pnpm smoke:lift-map` | Lift colours on the GPU and the CPU |
