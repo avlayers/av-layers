@@ -147,8 +147,8 @@
   .sh-wind-rung { position: absolute; right: 11px; bottom: calc(8px + var(--at) * (100% - 16px)); width: 5px; height: 1px; background: var(--av-text-faint); }
   .sh-wind-rung[data-major] { width: 6px; background: var(--av-text-muted); }
   .sh-wind-rung[data-below] { opacity: .42; }
-  /* Room for a four-character label (`3.3k`): a 6 px major tick and a 1 px gap. */
-  .sh-wind-rung > span { position: absolute; right: 7px; top: -6px; font-style: normal; font-weight: 650; line-height: 12px; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
+  /* Room for a four-character label (`3.3k`): a 6 px major tick, a 1 px gap, and tracking that fits the widest fallback face (DejaVu Sans). */
+  .sh-wind-rung > span { position: absolute; right: 7px; top: -6px; font-style: normal; font-weight: 650; line-height: 12px; letter-spacing: -.03em; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
   .sh-wind-thumb {
     position: absolute; right: 1.5px; bottom: calc(var(--at) * (100% - 16px)); width: 16px; height: 16px; border-radius: 50%;
     border: 3px solid var(--av-accent-on); background: var(--av-accent); box-shadow: var(--av-shadow-raised), 0 0 0 1px var(--av-accent);

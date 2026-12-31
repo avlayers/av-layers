@@ -151,6 +151,13 @@ async function setUnits(page: Page, units: 'metric' | 'imperial'): Promise<void>
   await closeSheet(page);
 }
 
+/** Picks AGL or MSL on the wind column's reference chip. */
+async function setReference(page: Page, reference: 'agl' | 'msl'): Promise<void> {
+  const want = reference.toUpperCase();
+  if (await page.locator('.sh-ref > span[aria-hidden]').textContent() !== want) await page.locator('.sh-ref').click();
+  await page.waitForFunction(text => document.querySelector('.sh-ref > span[aria-hidden]')?.textContent === text, want);
+}
+
 const windReady = (page: Page, timeoutMs: number) => page.waitForFunction(() => document.querySelector('.sh-wind')?.getAttribute('data-status') === 'ready', undefined, { timeout: timeoutMs });
 
 const pointOpen = (page: Page): Promise<boolean> => page.evaluate(() => !(document.querySelector('#point-summary') as HTMLElement | null)?.hidden);
@@ -434,82 +441,86 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions, shar
       assert(Buffer.compare(beforePixels, afterPixels) !== 0, 'Rendered WebGL map pixels did not update on time change');
     });
 
-    await run('320, 390 and 1200 px keep the wind column, right column, Field dock and Clock clear', async () => {
-      for (const width of [320, 390, 1200]) {
-        await page.setViewportSize({ width, height: viewportHeight(width) });
-        await settleFrames(page);
-        const layout = await page.evaluate(() => {
-          // A named function in this callback is rewritten to call __name, which the page does not define.
-          const targets = [
-            ['column', '.sh-wind-col'],
-            ['trigger', '#toggle-wind'],
-            ['rail', '#right-rail'],
-            ['dock', '#field-dock'],
-            ['clock', '#clock'],
-            ['tape', '#clock [role="slider"]']
-          ] as const;
-          const boxes = { column: null, trigger: null, rail: null, dock: null, clock: null, tape: null } as Record<(typeof targets)[number][0], Rect | null>;
-          for (const [name, selector] of targets) {
-            const el = document.querySelector(selector);
-            if (!el) continue;
-            const style = getComputedStyle(el);
-            if (style.display === 'none' || style.visibility === 'hidden') continue;
-            const r = el.getBoundingClientRect();
-            if (r.width <= 0) continue;
-            boxes[name] = { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
-          }
-          const windBackings: Array<{ width: number; height: number }> = [];
-          let mapBacking: { width: number; height: number } | null = null;
-          for (const canvas of Array.from(document.querySelectorAll<HTMLCanvasElement>('#map canvas'))) {
-            if (canvas.classList.contains('maplibregl-canvas')) {
-              mapBacking = { width: canvas.width, height: canvas.height };
-              continue;
+    await run('320, 390 and 1200 px keep the wind column, right column, Field dock and Clock clear, in m AGL and ft MSL', async () => {
+      // Feet and MSL make the longest rung labels (`3.3k`, `9.8k`).
+      for (const pass of ['m AGL', 'ft MSL'] as const) {
+        if (pass === 'ft MSL') { await setUnits(page, 'imperial'); await setReference(page, 'msl'); }
+        for (const width of [320, 390, 1200]) {
+          await page.setViewportSize({ width, height: viewportHeight(width) });
+          await settleFrames(page);
+          const layout = await page.evaluate(() => {
+            // A named function in this callback is rewritten to call __name, which the page does not define.
+            const targets = [
+              ['column', '.sh-wind-col'],
+              ['trigger', '#toggle-wind'],
+              ['rail', '#right-rail'],
+              ['dock', '#field-dock'],
+              ['clock', '#clock'],
+              ['tape', '#clock [role="slider"]']
+            ] as const;
+            const boxes = { column: null, trigger: null, rail: null, dock: null, clock: null, tape: null } as Record<(typeof targets)[number][0], Rect | null>;
+            for (const [name, selector] of targets) {
+              const el = document.querySelector(selector);
+              if (!el) continue;
+              const style = getComputedStyle(el);
+              if (style.display === 'none' || style.visibility === 'hidden') continue;
+              const r = el.getBoundingClientRect();
+              if (r.width <= 0) continue;
+              boxes[name] = { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
             }
-            if (canvas.getContext('2d')) windBackings.push({ width: canvas.width, height: canvas.height });
+            const windBackings: Array<{ width: number; height: number }> = [];
+            let mapBacking: { width: number; height: number } | null = null;
+            for (const canvas of Array.from(document.querySelectorAll<HTMLCanvasElement>('#map canvas'))) {
+              if (canvas.classList.contains('maplibregl-canvas')) {
+                mapBacking = { width: canvas.width, height: canvas.height };
+                continue;
+              }
+              if (canvas.getContext('2d')) windBackings.push({ width: canvas.width, height: canvas.height });
+            }
+            return {
+              innerWidth: window.innerWidth,
+              innerHeight: window.innerHeight,
+              appTop: document.querySelector('#app')?.getBoundingClientRect().top,
+              documentWidth: document.documentElement.scrollWidth,
+              bodyWidth: document.body.scrollWidth,
+              // A rung's label must fit inside the ladder, whatever the units.
+              clippedRungs: Array.from(document.querySelectorAll<HTMLElement>('.sh-wind-rung > span')).filter(label => {
+                const track = label.closest('.sh-wind-track')!.getBoundingClientRect(), box = label.getBoundingClientRect();
+                return track.height > 0 && box.left < track.left - 0.5;
+              }).map(label => label.textContent ?? ''),
+              ...boxes,
+              hasStatusDom: Boolean(document.querySelector('#frame-status')),
+              windBackings,
+              mapBacking
+            };
+          });
+          assert(layout.documentWidth <= layout.innerWidth + 1, `${width}px ${pass} page has horizontal overflow`);
+          assert(layout.bodyWidth <= layout.innerWidth + 1, `${width}px ${pass} body has horizontal overflow`);
+          assert(layout.appTop === 0, `${width}px ${pass} app starts at ${layout.appTop}px`);
+          assert(layout.column !== null && layout.trigger !== null, `${width}px ${pass} wind column or #toggle-wind is missing`);
+          assert(layout.dock !== null && layout.clock !== null && layout.tape !== null && layout.rail !== null, `${width}px ${pass} Field dock, Clock or right column is missing`);
+          assert(layout.tape.height >= 34, `${width}px ${pass} Clock tape is ${layout.tape.height}px tall`);
+          const sized = layout.windBackings.filter(backing => backing.width > 100 && backing.height > 100);
+          const parked = layout.windBackings.filter(backing => backing.width === 1 && backing.height === 1);
+          const mapDrawsWind = sized.length === 0 && (layout.mapBacking?.width ?? 0) > 100 && (layout.mapBacking?.height ?? 0) > 100;
+          assert((sized.length > 0 || mapDrawsWind) && sized.length + parked.length === layout.windBackings.length, `${width}px ${pass} wind canvas backing is ${layout.windBackings.map(backing => `${backing.width}x${backing.height}`).join(', ')}`);
+          for (const [name, rect] of [['wind column', layout.column], ['Field dock', layout.dock], ['Clock', layout.clock], ['right column', layout.rail]] as const) {
+            assert(rect.left >= -0.5 && rect.right <= layout.innerWidth + 0.5, `${width}px ${pass} ${name} crosses the viewport edge`);
+            assert(rect.top >= -0.5 && rect.bottom <= layout.innerHeight + 0.5, `${width}px ${pass} ${name} crosses the vertical viewport edge`);
           }
-          return {
-            innerWidth: window.innerWidth,
-            innerHeight: window.innerHeight,
-            appTop: document.querySelector('#app')?.getBoundingClientRect().top,
-            documentWidth: document.documentElement.scrollWidth,
-            bodyWidth: document.body.scrollWidth,
-            // A rung's label must fit inside the ladder, whatever the units.
-            clippedRungs: Array.from(document.querySelectorAll<HTMLElement>('.sh-wind-rung > span')).filter(label => {
-              const track = label.closest('.sh-wind-track')!.getBoundingClientRect(), box = label.getBoundingClientRect();
-              return track.height > 0 && box.left < track.left - 0.5;
-            }).map(label => label.textContent ?? ''),
-            ...boxes,
-            hasStatusDom: Boolean(document.querySelector('#frame-status')),
-            windBackings,
-            mapBacking
-          };
-        });
-        assert(layout.documentWidth <= layout.innerWidth + 1, `${width}px page has horizontal overflow`);
-        assert(layout.bodyWidth <= layout.innerWidth + 1, `${width}px body has horizontal overflow`);
-        assert(layout.appTop === 0, `${width}px app starts at ${layout.appTop}px`);
-        assert(layout.column !== null && layout.trigger !== null, `${width}px wind column or #toggle-wind is missing`);
-        assert(layout.dock !== null && layout.clock !== null && layout.tape !== null && layout.rail !== null, `${width}px Field dock, Clock or right column is missing`);
-        assert(layout.tape.height >= 34, `${width}px Clock tape is ${layout.tape.height}px tall`);
-        const sized = layout.windBackings.filter(backing => backing.width > 100 && backing.height > 100);
-        const parked = layout.windBackings.filter(backing => backing.width === 1 && backing.height === 1);
-        const mapDrawsWind = sized.length === 0 && (layout.mapBacking?.width ?? 0) > 100 && (layout.mapBacking?.height ?? 0) > 100;
-        assert((sized.length > 0 || mapDrawsWind) && sized.length + parked.length === layout.windBackings.length, `${width}px wind canvas backing is ${layout.windBackings.map(backing => `${backing.width}x${backing.height}`).join(', ')}`);
-        for (const [name, rect] of [['wind column', layout.column], ['Field dock', layout.dock], ['Clock', layout.clock], ['right column', layout.rail]] as const) {
-          assert(rect.left >= -0.5 && rect.right <= layout.innerWidth + 0.5, `${width}px ${name} crosses the viewport edge`);
-          assert(rect.top >= -0.5 && rect.bottom <= layout.innerHeight + 0.5, `${width}px ${name} crosses the vertical viewport edge`);
+          assert(!intersects(layout.column, layout.clock), `${width}px ${pass} wind column overlaps the Clock`);
+          assert(!intersects(layout.column, layout.rail), `${width}px ${pass} wind column overlaps the right column`);
+          assert(!intersects(layout.column, layout.dock), `${width}px ${pass} wind column overlaps the Field dock`);
+          assert(!intersects(layout.rail, layout.clock), `${width}px ${pass} right column overlaps the Clock`);
+          assert(!intersects(layout.dock, layout.clock), `${width}px ${pass} Field dock overlaps the Clock`);
+          // The map keeps its room: the Field dock and Clock together take no more than this.
+          const stackCap = width >= 761 ? 160 : 200, stack = layout.innerHeight - layout.dock.top;
+          assert(stack <= stackCap, `${width}px ${pass} bottom stack is ${stack}px tall, cap ${stackCap}`);
+          assert(layout.clippedRungs.length === 0, `${width}px ${pass} wind ladder labels are clipped: ${layout.clippedRungs.join(', ')}`);
+          assert(layout.hasStatusDom, `${width}px ${pass} forecast status region is missing`);
+          const clockFloor = width >= 761 ? 560 : width - 40;
+          assert(layout.clock.width >= clockFloor, `${width}px ${pass} Clock width is ${layout.clock.width}`);
         }
-        assert(!intersects(layout.column, layout.clock), `${width}px wind column overlaps the Clock`);
-        assert(!intersects(layout.column, layout.rail), `${width}px wind column overlaps the right column`);
-        assert(!intersects(layout.column, layout.dock), `${width}px wind column overlaps the Field dock`);
-        assert(!intersects(layout.rail, layout.clock), `${width}px right column overlaps the Clock`);
-        assert(!intersects(layout.dock, layout.clock), `${width}px Field dock overlaps the Clock`);
-        // The map keeps its room: the Field dock and Clock together take no more than this.
-        const stackCap = width >= 761 ? 160 : 200, stack = layout.innerHeight - layout.dock.top;
-        assert(stack <= stackCap, `${width}px bottom stack is ${stack}px tall, cap ${stackCap}`);
-        assert(layout.clippedRungs.length === 0, `${width}px wind ladder labels are clipped: ${layout.clippedRungs.join(', ')}`);
-        assert(layout.hasStatusDom, `${width}px forecast status region is missing`);
-        const clockFloor = width >= 761 ? 560 : width - 40;
-        assert(layout.clock.width >= clockFloor, `${width}px Clock width is ${layout.clock.width}`);
       }
 
       // Open the Field's key at 1200 px and verify the opacity slider inside it is accessible and bounded.
