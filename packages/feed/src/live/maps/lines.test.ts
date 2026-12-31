@@ -5,7 +5,8 @@ import { latLon, metresPerUnit, xy, type Box } from '@av/pilot';
 import { answerOf, evenly, mapSourceWith, varying } from '../../../test/mapsource.ts';
 import { unserved, valueOf } from '../../reading.ts';
 import { viewOf } from '../view.ts';
-import { linesAt, pressureLattice } from './lines.ts';
+import { linesAt } from './lines.ts';
+import { pressureLattice } from './pressure.ts';
 
 beforeEach(() => {
   vi.useFakeTimers();
