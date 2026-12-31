@@ -17,7 +17,7 @@ import {
 } from '@av/pilot';
 import { isStormy, isWet, NO_DATA, rises } from '@av/air';
 import { clamp, minBy, mix } from '@av/air/math';
-import type { IconName } from '@av/tokens/icons';
+import type { SignName } from './design.ts';
 import { dayHours, firstHour } from './time.ts';
 
 /** What an hour offers to a pilot at a place, whatever the launch is like. */
@@ -35,7 +35,7 @@ export interface Bar extends Offer {
   readonly verdict: Verdict;
   readonly soft: boolean;
   /** Icon and name of the reason. */
-  readonly sign: IconName | null;
+  readonly sign: SignName | null;
   readonly name: string;
   /** Loading. Shown without a verdict, but with its hill if that is known; an hour without data is dotted. */
   readonly soon?: true;

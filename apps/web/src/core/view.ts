@@ -1,6 +1,6 @@
 /** The part of the land on the screen: of the flat map, or of the 3D view while that covers the map. */
 import type { Box, Pos } from '@av/pilot';
-import { isDarkMap, S } from './state.ts';
+import { S } from './state.ts';
 
 /** An area, and the distance between two places in it at which the colours and the storms are read, world units. */
 export interface Area {
@@ -33,8 +33,8 @@ export const isMapCovered = (): boolean => seen.relief !== null;
 /** Also when it is about to return to an earlier section. */
 export const isMapMoving = (): boolean => S.returnsTo !== null || (now()?.isMoving ?? false);
 export const viewScale = (): number => now()?.scale ?? S.map.k;
-export const isViewDark = (): boolean => now()?.isDark ?? isDarkMap();
-export const isSurfaceDark = (): boolean => now()?.isSurfaceDark ?? now()?.isDark ?? isDarkMap();
+/** How dark the land on the screen is; null before it is drawn. */
+export const viewShade = (): Pick<Seen, 'isDark' | 'isSurfaceDark'> | null => now();
 export const viewNorth = (): number => now()?.north ?? 0;
 export const isInView = (at: Pos): boolean => now()?.has(at) ?? false;
 /** Half of the assumed extent before the map is drawn, world units. */

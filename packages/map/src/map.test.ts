@@ -1,19 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { gridRelief, metresPerUnit, routeLine, WORLD, xy, type Pos } from '@av/pilot';
+import { gridRelief, metresPerUnit, routeLine, WORLD, xy, type Pos, type View } from '@av/pilot';
 import {
   clampView,
   edges,
   fitView,
-  scaleOf,
   toScreen,
   toWorld,
   viewBounds,
   WHOLE_WORLD,
   zoomAt,
-  zoomOf,
   type Range,
-  type Size,
-  type View
+  type Size
 } from './camera.ts';
 import { paintGrid, placesOver, sampleGrid } from './colours.ts';
 import { placeLabel, placeMarks, type MarkRequest } from './marks.ts';
@@ -37,7 +34,6 @@ describe.each<[string, Size]>([
     const [x, y] = toWorld(view, size, px, py);
     expect([x, y]).toEqual([expect.closeTo(196_050, 6), expect.closeTo(130_900, 6)]);
     expect(toScreen(view, size, view.x, view.y)).toEqual([right / 2, floor / 2]);
-    expect(zoomOf(scaleOf(9.4))).toBeCloseTo(9.4, 9);
   });
   it('keeps the place under the fingers during a zoom', () => {
     const view: View = { x: 196_000, y: 131_000, k: 2 };

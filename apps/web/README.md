@@ -27,7 +27,8 @@ or blank. [`@av/pilot`](../../packages/pilot/README.md) turns them into calls.
 The launches in view and their calls load first, and the land waits for them. Panes and
 pages load on first use, or before it once the app is idle.
 
-A folder imports only from the layers below it, which lint checks.
+A folder imports only from the layers below it, which lint checks. `core` at the
+bottom is the logic, without any design. `dom` measures and touches the page.
 
 ## Style
 

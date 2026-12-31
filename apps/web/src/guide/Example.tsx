@@ -6,7 +6,7 @@ import { asSlider, circle, drawing } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
 import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
-import { slider } from '../core/touch.ts';
+import { slider } from '../dom/touch.ts';
 import { AirValues } from '../launch/reading.tsx';
 import { timeLine } from '../paint/sheet.ts';
 import { dayOf } from './skies/library.ts';

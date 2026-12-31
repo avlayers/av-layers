@@ -1,8 +1,8 @@
 /** The land drawn by MapLibre. The stage has the camera and the input. */
 import { Map as LibreMap, setWorkerUrl } from 'maplibre-gl';
-import { latLon, WORLD, xy } from '@av/pilot';
+import { latLon, WORLD, xy, zoomOf, type View } from '@av/pilot';
 import type { LandTheme } from '@av/tokens';
-import { viewBounds, WHOLE_WORLD, zoomOf, type Size, type View } from './camera.ts';
+import { viewBounds, WHOLE_WORLD, type Size } from './camera.ts';
 import type { Name } from './names.ts';
 import type { Credit, Ground, Photo } from './stage.ts';
 import { landStyle } from './style.ts';

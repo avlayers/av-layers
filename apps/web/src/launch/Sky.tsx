@@ -14,7 +14,7 @@ import { beforeDraw } from '../core/run.ts';
 import { isWide, paneWidth } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf, DAYS, hourOf, wholeHour } from '../core/time.ts';
-import { explain, slider, type Touch } from '../core/touch.ts';
+import { explain, slider, type Touch } from '../dom/touch.ts';
 import { picture } from '../paint/picture.ts';
 import { airOf, placeOf } from '../paint/place.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';

@@ -17,12 +17,12 @@ import {
   type Pos,
   type Settled,
   type Spot,
+  type Verdict,
   isBare
 } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { Cache } from '@av/air/cache';
 import { by } from '@av/air/math';
-import type { MarkKind } from '@av/ui';
 import { airspaceAt, airspaceBetween } from './airspace.ts';
 import { fullHour } from './clock.ts';
 import { chosen, dataVersion, feed } from './feed.ts';
@@ -42,7 +42,7 @@ const NO_LAUNCH: Assessment = { call: { ...NO_CALL, reason: 'start-unchecked' },
 const CLOSED: Assessment = { call: { ...NO_CALL, reason: 'closed', verdict: 'no', soft: false }, facts: null };
 const isClosed = (spot: Spot): boolean => spot.aloft === undefined && spot.closed === true;
 const IS_LOADING: Assessment = { call: WAITING, facts: null };
-export const markOf = ({ verdict, waiting }: Settled): MarkKind => (waiting ? 'wait' : verdict);
+export const markOf = ({ verdict, waiting }: Settled): Verdict | 'wait' => (waiting ? 'wait' : verdict);
 /** Order of launches by what their marks show: the verdict, a complete one first, the climb rate, the top of the lift. Those without a forecast are last. */
 export const bestFirst = by<{ readonly assessment: Assessment }>(
   ({ assessment }) => Number(assessment.facts === null),

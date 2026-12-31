@@ -15,10 +15,10 @@ import {
   type Wing
 } from '@av/pilot';
 import { clamp } from '@av/air/math';
-import type { LandName } from '@av/tokens';
 import { readSchedule } from '@av/versions/schedule';
 import { GLIDE_DEFAULT_POLAR, parseGlidePolar } from '@av/versions';
-import { landFrom, windUnit, xcPolar, xcShape, xcWindow } from '../choices.ts';
+import { themeFrom, windUnit, xcPolar, xcShape, xcWindow } from '../choices.ts';
+import type { Theme } from '../design.ts';
 import { placeName } from '../placename.ts';
 import {
   NEW_MAP,
@@ -70,7 +70,7 @@ export interface Linked {
   readonly glide: LinkedGlide | null;
   readonly layer: LayerId | null;
   readonly xc: Partial<Omit<XcState, 'start'>> | null;
-  readonly theme: LandName | null;
+  readonly theme: Theme | null;
   readonly map: Readonly<Partial<Record<Overlay | 'flow' | 'marks', boolean>>>;
   readonly height: WindHeight | null;
   readonly above: boolean | null;
@@ -225,7 +225,7 @@ export function readLink(search: string): Linked {
     glide: route ? null : glideIn(query),
     layer: layerIn(query, camera),
     xc: xcIn(query),
-    theme: query.get('sat') ? 'sat' : landFrom(query.get('theme'), null),
+    theme: query.get('sat') ? 'sat' : themeFrom(query.get('theme'), null),
     map: mapIn(query),
     height,
     above: height && 'metres' in height ? height.kind === 'ground' : above,

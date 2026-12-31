@@ -3,9 +3,10 @@ import { IMPERIAL, METRIC, UNITS, type Units } from '@av/pilot';
 import { land, landNames } from '@av/tokens';
 import { Segments } from '@av/ui';
 import { act, define } from '../../core/run.ts';
-import { isDarkPage, S } from '../../core/state.ts';
+import { S } from '../../core/state.ts';
 import { choose } from '../../core/store/borrowed.ts';
 import { Row } from './Row.tsx';
+import { isDarkPage } from '../../paint/look.ts';
 
 const NAMES: Readonly<Record<keyof Units, string>> = {
   wind: 'Wind',

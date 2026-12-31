@@ -1,5 +1,5 @@
 /** Commands of the 3D view. */
-import type { View } from '@av/map';
+import type { View } from '@av/pilot';
 import { render } from '../core/frames.ts';
 import { closeRelief, putOverPanes } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';

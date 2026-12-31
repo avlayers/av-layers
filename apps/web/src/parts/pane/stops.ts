@@ -6,7 +6,7 @@
 import { clamp } from '@av/air/math';
 import { heights } from '@av/tokens';
 import { foldPages } from '../../core/navigation.ts';
-import { findPresent } from '../../core/present.ts';
+import { findPresent } from '../../dom/present.ts';
 import {
   BIG,
   frame,
@@ -17,13 +17,13 @@ import {
   isShort,
   isWide,
   listWidth,
-  paneWidth,
-  safeTop
+  paneWidth
 } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { PICTURE_H, SCALE_H } from '../../paint/sheet.ts';
 import { paneView, type PaneView } from '../panes.ts';
 import { covered, leavesNoMap, NOTHING, type Cover } from './cover.ts';
+import { safeTop } from '../../dom/measure.ts';
 
 /** Height of the head of a launch, of its tabs and of the values above a chart, px. */
 const { head: HEAD, hit: TABS, values: VALUES } = heights;

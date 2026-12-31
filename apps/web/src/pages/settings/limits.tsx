@@ -8,7 +8,7 @@ import { render } from '../../core/frames.ts';
 import { limitsNow, limitsOf } from '../../core/limits.ts';
 import { define, named } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
-import { slider } from '../../core/touch.ts';
+import { slider } from '../../dom/touch.ts';
 
 const LIMITS = {
   wind: { icon: 'sock', name: 'Max wind' },

@@ -1,6 +1,6 @@
 /**
  * ESLint rule for imports (docs/decisions/0014-two-front-ends.md). In v2 a file imports only from its own folder or package and from lower
- * layers. A package that any front end can use imports no look and no UI framework, and does not read the settings of a build.
+ * layers. The logic of v2 and a package that any front end can use import no look and no UI framework, and do not read the settings of a build.
  */
 import { posix, relative, resolve, sep } from 'node:path';
 
@@ -8,6 +8,7 @@ type Layers = readonly (readonly string[])[];
 /** Folders of apps/web/src, lowest layer first. The files beside them are the highest layer. */
 const WEB_FOLDERS: Layers = [
   ['core'],
+  ['dom'],
   ['paint'],
   ['parts'],
   ['map'],
@@ -53,8 +54,11 @@ function placeError(file: string): string | null {
   const isMissing = home.layers === WEB_FOLDERS && levelOf(home) < 0;
   return isMissing ? `Add ${home.name} to WEB_FOLDERS in scripts/lint-layers.ts.` : null;
 }
-/** Whether a file is in a package that any front end can use. */
-const isShared = (file: string): boolean => file.startsWith('packages/') && !LOOK_PACKAGES.includes(homeOf(file).name);
+/** The logic of v2, which has to work without its design too. */
+const LOGIC = 'apps/web/src/core/';
+/** Whether a file is in a package that any front end can use, or in the logic of v2. */
+const isShared = (file: string): boolean =>
+  file.startsWith(LOGIC) || (file.startsWith('packages/') && !LOOK_PACKAGES.includes(homeOf(file).name));
 /** What is wrong with an import of a look in a file, or null. */
 function lookError(file: string, source: string): string | null {
   if (!isShared(file) || !isLook(source)) return null;

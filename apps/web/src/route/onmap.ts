@@ -12,7 +12,6 @@ import { render } from '../core/frames.ts';
 import { selectTurn } from '../core/routes.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { isSurfaceDark } from '../core/view.ts';
 import { nameAround } from '../map/near.ts';
 import { dragWing, wingMark } from '../map/ride.ts';
 import { tool, type Extra } from '../map/tools.ts';
@@ -29,6 +28,7 @@ import {
   snapped,
   xcSpot
 } from './commands.ts';
+import { isSurfaceDark } from '../paint/look.ts';
 import { selectedPlace, reasonAt, routeNow, timeAt, turnTime, wingNow } from './flight.ts';
 import { ride } from './wing.ts';
 

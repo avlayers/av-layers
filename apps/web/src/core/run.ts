@@ -1,7 +1,7 @@
 /** Commands, as `name:argument`. Markup, keyboard shortcuts, links and tests use the same ones. */
 import type { Pos } from '@av/pilot';
-import type { IconName } from '@av/tokens/icons';
 import { render } from './frames.ts';
+import type { SignName } from './design.ts';
 import { S, type Message, type State } from './state.ts';
 
 type Command = (arg: string) => void;
@@ -105,7 +105,7 @@ function loadThenAct(name: string, text: string): void {
 /** Duration of a message, ms; longer with an undo button. */
 const DURATION_MS = { plain: 2200, undo: 5000 };
 /** `undo` is the command of its undo button. */
-export function toast(icon: IconName, words: string, undo?: string): void {
+export function toast(icon: SignName, words: string, undo?: string): void {
   const message: Message = { icon, words, undo };
   S.message = message;
   render();

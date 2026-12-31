@@ -1,5 +1,5 @@
 /** Sliders, and drawings with an explanation for each position. */
-import { splitCommand } from './run.ts';
+import { splitCommand } from '../core/run.ts';
 
 export interface Touch {
   readonly el: HTMLElement;

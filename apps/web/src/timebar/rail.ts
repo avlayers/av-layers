@@ -13,7 +13,7 @@ import { animate, isStill, stopAnimation } from '../core/motion.ts';
 import { inPane, isPaneBeside } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf, DAYS, firstHour, heldToDay, hourAtOffset, hourOf, offsetOf } from '../core/time.ts';
-import type { Touch } from '../core/touch.ts';
+import type { Touch } from '../dom/touch.ts';
 import { hillAt } from '../paint/hills.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { markerArt } from './art.ts';

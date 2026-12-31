@@ -3,9 +3,10 @@ import { landPicture, sampleGrid } from '@av/map';
 import type { World } from '@av/map/relief';
 import { metresPerUnit, type Box } from '@av/pilot';
 import { land, landUnderLayer, plainLand, type LandTheme } from '@av/tokens';
-import { landNow, S, shownLayer } from '../core/state.ts';
+import { S, shownLayer } from '../core/state.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { hatchLost, lostParts } from './lost.ts';
+import { landNow } from '../paint/look.ts';
 
 /** A picture of the ground from the map, if it offers one; the sample does. */
 const pictureOf = (box: Box, size: number): HTMLCanvasElement | null => mapStage()?.land?.picture?.(box, size) ?? null;

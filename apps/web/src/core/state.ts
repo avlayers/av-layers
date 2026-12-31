@@ -1,6 +1,5 @@
 /** The state of the app: one plain object. The screen is drawn from it, and commands change it. */
 import type { FieldId, Run, WindHeight, XcEstimate, XcMode, XcOptions, XcPolar, XcShape, XcWindow } from '@av/feed';
-import type { View } from '@av/map';
 import {
   DEFAULT_LIMITS,
   DEFAULT_ROUTE_SPEED,
@@ -14,11 +13,11 @@ import {
   type Spot,
   type Units,
   type ValueRange,
+  type View,
   type Wing
 } from '@av/pilot';
 import { MINUTE_MS } from '@av/air/math';
-import { land, landUnderLayer, plainLand, type LandName, type LandTheme } from '@av/tokens';
-import type { IconName } from '@av/tokens/icons';
+import type { SignName, Theme } from './design.ts';
 
 export type Pane = 'launch' | 'board' | 'glide' | 'route' | 'zone' | 'frame';
 /** Pages of a launch, in the order of its tabs. */
@@ -216,7 +215,7 @@ export interface Opener {
 }
 /** A toast: an icon and, for screen readers, words. */
 export interface Message {
-  readonly icon: IconName;
+  readonly icon: SignName;
   readonly words: string;
   /** Command that undoes the change. */
   readonly undo?: string | undefined;
@@ -315,7 +314,7 @@ export interface State {
   words: boolean;
   hasNoLetterKeys: boolean;
   still: boolean;
-  theme: LandName;
+  theme: Theme;
   /** Null selects the best model for the place. */
   model: string | null;
   saved: readonly Spot[];
@@ -430,7 +429,7 @@ const initial = (): State => ({
   words: false,
   hasNoLetterKeys: false,
   still: false,
-  theme: plainLand,
+  theme: 'stone',
   model: null,
   saved: [],
   me: null,
@@ -467,10 +466,6 @@ export function reset(change: Partial<State> = {}): void {
 /** The layer on the map, or null. */
 export const shownLayer = (): Exclude<LayerId, 'call'> | null =>
   S.map.hidesLayer || S.map.layer === 'call' ? null : S.map.layer;
-export const landNow = (): LandTheme => (shownLayer() ? landUnderLayer : land)[S.theme];
-/** Whether the pages of the app are dark, and whether the land on the map is. */
-export const isDarkPage = (): boolean => land[S.theme].pages === 'dark';
-export const isDarkMap = (): boolean => landNow().isDark;
 /** The place with an open pane. */
 export const openPlace = ({ pane, site }: State): Spot | null => (pane === 'launch' ? site : null);
 /** The open page of the launch, null while its first one or another pane is open. */

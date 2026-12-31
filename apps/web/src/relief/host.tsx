@@ -10,7 +10,7 @@ import { closeRelief, leaveSections } from '../core/navigation.ts';
 import { act, toast } from '../core/run.ts';
 import { frame, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { isViewDark, setView } from '../core/view.ts';
+import { setView } from '../core/view.ts';
 import { coversOf } from '../map/covers.ts';
 import { updateLaunches } from '../map/launches.ts';
 import { mapStage } from '../map/MapView.tsx';
@@ -23,6 +23,7 @@ import { areaOf } from './ground.ts';
 import { Labels } from './labels/Labels.tsx';
 import { isLandDark } from './land.ts';
 import { isInFlight, openView } from './open.ts';
+import { isViewDark } from '../paint/look.ts';
 import { sceneNow } from './scene.ts';
 
 /** The picture continues this far under the round corners of the pane, and has this least height, px. */

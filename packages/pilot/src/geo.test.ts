@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { bearing, distance, doMeet, inRing, latLon, metresPerUnit, pointName, step, WORLD, xy } from './geo.ts';
+import {
+  bearing,
+  distance,
+  doMeet,
+  inRing,
+  latLon,
+  metresPerUnit,
+  pointName,
+  scaleOf,
+  step,
+  WORLD,
+  xy,
+  zoomOf
+} from './geo.ts';
 
 describe('world units', () => {
   it('convert to degrees and back', () => {
@@ -14,6 +27,7 @@ describe('world units', () => {
       expect(back.lon).toBeCloseTo(lon, 9);
     }
     expect(xy(0, 0)).toEqual([WORLD / 2, WORLD / 2]);
+    expect(zoomOf(scaleOf(9.4))).toBeCloseTo(9.4, 9);
   });
   it('have the right distances', () => {
     /* Innsbruck to Munich, 99.6 km on the great circle */

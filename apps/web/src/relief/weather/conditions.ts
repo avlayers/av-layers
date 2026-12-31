@@ -5,7 +5,7 @@ import { isCeiling, isStormy, isWet, stormCloud, type Air } from '@av/air';
 import { by } from '@av/air/math';
 import { solarPosition } from '@av/solar';
 import { msOf } from '../../core/clock.ts';
-import { isDarkPage } from '../../core/state.ts';
+import { isDarkPage } from '../../paint/look.ts';
 
 /** Higher inversions do not matter for the valley, m. */
 const LOW_INVERSION = 3600;

@@ -15,6 +15,7 @@ export {
   metresPerUnit,
   nearestOn,
   pointName,
+  scaleOf,
   squareAround,
   step,
   validPosition,
@@ -22,9 +23,11 @@ export {
   UNITS_PER_DEGREE,
   xNear,
   xy,
+  zoomOf,
   type Box,
   type LatLon,
-  type Pos
+  type Pos,
+  type View
 } from './geo.ts';
 export {
   isRestrictive,
