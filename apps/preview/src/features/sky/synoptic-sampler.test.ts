@@ -367,10 +367,20 @@ describe('SynopticSampler pressure field', () => {
     expect(field!.mslp[0]).toBe(1000);
   });
 
-  it('reads no pressure where the field has no chunk, as offline', async () => {
+  it('falls back to samples where the field read fails, as offline where packs leave it out', async () => {
     const { build, calls, load, subject } = setup(true);
     load.mockRejectedValue(new TypeError('Failed to fetch'));
-    expect(await subject.load(build, build.manifest.frames[0]!.id, { west: 44, south: 39.8, east: 45.2, north: 40.8 }, { needClouds: false, needMslp: true })).toBeNull();
-    expect(calls).toHaveLength(0);
+    const field = await subject.load(build, build.manifest.frames[0]!.id, { west: 44, south: 39.8, east: 45.2, north: 40.8 }, { needClouds: false, needMslp: true });
+    expect(calls.map(call => call.layers)).toEqual([['mslp-hpa']]);
+    expect(field!.mslp[0]).toBe(1000);
+  });
+
+  it('asks samples for pressure with the clouds of a build without a cover field, in one request', async () => {
+    const { build, calls, load, subject } = setup(true);
+    if (!build.manifest.layers.includes('cloud-cover-total')) build.manifest.layers.push('cloud-cover-total');
+    await subject.load(build, build.manifest.frames[0]!.id, { west: 44, south: 39.8, east: 45.2, north: 40.8 }, { needClouds: true, needMslp: true });
+    expect(load).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.layers).toContain('mslp-hpa');
   });
 });

@@ -1,6 +1,6 @@
 import { DAY_MS, MINUTE_MS } from '@av/contracts/time';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { ApiClient, fieldValue, ForecastCapacityError, mosaicTexelAt, normalizePoint, type FieldMapSource, type PinnedBuild, type RequestPriority } from '@av/client';
+import { ApiClient, ForecastCapacityError, normalizePoint, sampleFieldMosaic, type FieldMapSource, type PinnedBuild, type RequestPriority } from '@av/client';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
@@ -37,6 +37,7 @@ interface SynopticChannelNeed {
 }
 
 // Single 48-point batch (8x6) fits inside MAX_SAMPLE_POINTS=64 and packs 2–5 frames per HTTP request.
+// Pressure alone comes from its map-data field where the build publishes one.
 const SAMPLE_COLS = 8;
 const SAMPLE_ROWS = 6;
 /** Texels across the box when pressure comes from its map-data field: eight between neighbouring points. */
@@ -403,7 +404,8 @@ export class SynopticSampler {
     }
 
     try {
-      const pressure = spec.fetchMslp && this.fields ? await this.pressureField(build, frames, box, points, signal, priority) : null;
+      // With clouds, the build has no cover field to read (`coarse`), so one `/samples` request carries both.
+      const pressure = spec.fetchMslp && !spec.fetchClouds && this.fields ? await this.pressureField(build, frames, box, points, signal, priority) : null;
       if (spec.fetchMslp && !pressure) layers.push('mslp-hpa');
       const res = layers.length ? await this.api.samples(build, { points, frames, layers, signal, priority }) : { points: [] };
       if (signal.aborted) return [];
@@ -484,7 +486,7 @@ export class SynopticSampler {
     }
   }
 
-  /** Pressure (hPa, NaN unknown) at `points` for each of `frames`, read from the map-data field; null where the build has none. */
+  /** Pressure (hPa, NaN unknown) at `points` for each of `frames`, read from the map-data field; null where the build has none or a read fails. */
   private async pressureField(
     build: PinnedBuild,
     frames: readonly string[],
@@ -501,13 +503,11 @@ export class SynopticSampler {
     try {
       const out: Float32Array[] = [];
       for (const settled of mosaics) {
-        if (settled.status === 'rejected') throw settled.reason;
+        if (signal.aborted) throw signal.reason;
+        // Offline (packs leave the field out), out of preparation room, or any other failure: `/samples`, as before.
+        if (settled.status === 'rejected' || settled.value === 'unavailable') return null;
         const mosaic = settled.value;
-        if (mosaic === 'unavailable') return null;
-        out.push(Float32Array.from(points, ({ lat, lon }) => {
-          const texel = mosaicTexelAt(mosaic, grid, geometry, lat, lon);
-          return (texel < 0 ? null : fieldValue(mosaic, texel)) ?? Number.NaN;
-        }));
+        out.push(Float32Array.from(points, ({ lat, lon }) => sampleFieldMosaic(mosaic, grid, geometry, lat, lon) ?? Number.NaN));
       }
       return out;
     } finally {

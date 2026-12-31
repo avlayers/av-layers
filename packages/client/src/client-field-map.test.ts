@@ -92,6 +92,16 @@ it('reads a scalar field at native cells and at a coarser level, with its own en
   fineView.release(); coarse.release(); cells.release();
 });
 
+it('keeps the hysteresis of a layer whose load a later load of another layer overtakes', async () => {
+  const fixture = mapData(), source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  const rain = source.load(view(fixture, 'precip-rate', [0, 0, 128, 64], 1e6));
+  const other = source.load(view(fixture, 'thermal-velocity', [0, 0, 128, 64], 1e6));
+  const [mosaic] = await Promise.all([rain, other]);
+  if (mosaic === 'unavailable') throw new Error('unavailable');
+  expect((source as unknown as { previousStride: Map<string, number> }).previousStride.get(`${fixture.pinned.manifest.buildId}|precip-rate`)).toBe(mosaic.stride);
+  mosaic.release();
+});
+
 it('gives unavailable for a layer the build does not publish as a field, and says so once on the first frame', async () => {
   const onFieldMissing = vi.fn(), fixture = mapData(), source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl, onFieldMissing });
   for (let i = 0; i < 2; i++) expect(await source.load(view(fixture, 'thermal-velocity', [1, 1, 100, 30], 50_000))).toBe('unavailable');
