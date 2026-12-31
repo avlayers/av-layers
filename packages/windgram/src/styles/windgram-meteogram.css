@@ -69,6 +69,7 @@
   .windgram .wg-mg-freezing { stroke: var(--mg-cold); stroke-width: 1; stroke-dasharray: 4 3; opacity: 0.7; }
   .windgram .wg-mg-rain { fill: var(--mg-rain); fill-opacity: 0.75; }
   .windgram .wg-mg-cloud { fill: var(--mg-cloud); }
+  .windgram .wg-mg-model-ground { fill: #6f8a6c; fill-opacity: 0.55; }
   .windgram .wg-mg-cloud-stop { stop-color: var(--mg-cloud); }
   .windgram .wg-mg-cloud-stop.is-cumulus { stop-color: var(--mg-cumulus); }
   .windgram .wg-mg-cloud-stop.is-cirrus { stop-color: var(--mg-cirrus); }

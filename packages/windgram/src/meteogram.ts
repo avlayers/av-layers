@@ -316,7 +316,8 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
 
   // Clouds at their heights, hour by hour, as the profile's moist layers shade them, softened so the hours run together.
   for (const y of [cloudY[0] - gap / 2, cloudY[1] + gap / 2]) parts.push(`<path class="wg-mg-sep" d="M${L} ${y}H${W - R}"/>`);
-  const grounds = ready.flatMap(h => { const g = effectiveHourGroundM(h.hour); return g === null ? [] : [g]; });
+  // The floor is the lowest ground the hours stand on: the model's, or the place's where that is lower.
+  const grounds = ready.flatMap(h => [h.hour.modelTerrainM, effectiveHourGroundM(h.hour)].filter((g): g is number => g !== null && Number.isFinite(g)));
   const floorM = grounds.length ? Math.min(...grounds) : 0;
   // The model's low cover the profile's layers below 2 km over the ground leave out.
   const missedLow = (h: Ready) => {
@@ -327,13 +328,16 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const topM = Math.max(...ready.flatMap(h => h.layers.map(l => l.topM)), floorM);
   const ceilM = Math.max(floorM + 6000, Math.min(floorM + 12000, topM + 500)), span = ceilM - floorM;
   const fallbackM = { 0: [ceilM - span * 0.12, ceilM - span * 0.04], 2: [floorM + 800, floorM + 1400] } as const;
-  const cy = (m: number) => cloudY[1] - (Math.min(ceilM, Math.max(floorM, m)) - floorM) / (ceilM - floorM) * cloudH;
-  const tickM = [500, 1000, 2000, 3000].find(t => t * cloudH / (ceilM - floorM) >= 14) ?? 3000;
-  // Preserve the axis's rounded conversion when a tick falls exactly on a step.
-  const tickFeetPerMetre = 3.28084;
-  const tick = baseUnitSystem(system) === 'imperial' ? [2000, 5000, 10000].find(t => t / tickFeetPerMetre >= tickM)! / tickFeetPerMetre : tickM;
+  // Heights by pressure level, as Windy's meteogram: the standard levels evenly spaced, so the low air where fog and
+  // stratus sit gets room. Levels sit at fixed standard-atmosphere heights, so the axis doesn't move from hour to hour.
+  const level = levelIndex(floorM), levelSpan = Math.max(1e-6, levelIndex(ceilM) - level);
+  const cy = (m: number) => cloudY[1] - (levelIndex(Math.min(ceilM, Math.max(floorM, m))) - level) / levelSpan * cloudH;
+  // Ticks every 500 m (1,000 ft), each kept 14 px from the last drawn.
+  const tick = baseUnitSystem(system) === 'imperial' ? 1000 / 3.28084 : 500;
+  let lastTickY = Infinity;
   for (let m = Math.ceil(floorM / tick) * tick; m < ceilM; m += tick) {
-    if (m <= floorM) continue;
+    if (m <= floorM || lastTickY - cy(m) < 14) continue;
+    lastTickY = cy(m);
     parts.push(`<path class="wg-grid wg-mg-grid" d="M${L} ${fmt(cy(m))}H${W - R}"/>`);
     if (cy(m) > cloudY[0] + 18 && cy(m) < cloudY[1] - 4) parts.push(label(L - 3, cy(m) + 3, roundedElevationLabel(m, system), 'end'));
   }
@@ -446,6 +450,18 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     // One light blur over every cell (one group, so a deck never thins where the data's step changes) softens the edges.
     `<filter id="${soft}" filterUnits="userSpaceOnUse" x="${L - 10}" y="${fmt(cloudY[0] - 10)}" width="${plotW + 20}" height="${cloudH + 20}"><feGaussianBlur stdDeviation="${fmt(Math.min(3, Math.max(1, HOUR_MS * pxPerMs * 0.2)))} 1"/></filter>`,
     `<g clip-path="url(#${cloudClip})"><g filter="url(#${soft})">${puffs.join('')}</g></g>`);
+  // The model's ground, filled to the floor, where it stands above the floor: no forecast air below it. The place's own
+  // ground is a wedge on the height axis, as the Windgram's launch.
+  const modelGround = ready.filter(h => h.hour.modelTerrainM !== null && Number.isFinite(h.hour.modelTerrainM));
+  if (modelGround.some(h => cy(h.hour.modelTerrainM!) < cloudY[1] - 1)) {
+    const edge = modelGround.map(h => `L${fmt(x(h.a))} ${fmt(cy(h.hour.modelTerrainM!))}L${fmt(x(h.b))} ${fmt(cy(h.hour.modelTerrainM!))}`).join('');
+    parts.push(`<path class="wg-mg-model-ground" clip-path="url(#${cloudClip})" d="M${fmt(x(modelGround[0]!.a))} ${fmt(cloudY[1])}${edge}L${fmt(x(modelGround.at(-1)!.b))} ${fmt(cloudY[1])}Z"><title>Model ground</title></path>`);
+  }
+  const placeM = ready.find(h => h.hour.fineTerrainM !== null)?.hour.fineTerrainM ?? null;
+  if (placeM !== null && placeM < ceilM) {
+    const y = cy(placeM);
+    parts.push(`<path class="wg-launch" d="M${fmt(L - 7)} ${fmt(y - 4.5)}L${fmt(L + 1)} ${fmt(y)}L${fmt(L - 7)} ${fmt(y + 4.5)}Z"><title>Ground here</title></path>`);
+  }
   // The freezing level over the clouds, named 0° at its end.
   const fl = series(h => { const m = freezingLevelM(h.hour); return m === null || m > ceilM ? null : m; }, m => Math.min(cy(m), cloudY[1] - 1));
   if (fl.some(p => p !== null)) {
@@ -697,6 +713,16 @@ function slotSky(slot: readonly Hour[]): Sky | null {
   return classifySlotSky(slot.map(sampleOf));
 }
 
+/** Standard-atmosphere heights of the standard pressure levels from 1000 hPa up, m. */
+const LEVEL_HEIGHTS_M = [111, 540, 762, 988, 1457, 1949, 3012, 4206, 5574, 7185, 9164, 10363, 11784, 13608];
+/** A height's place on an axis of evenly spaced standard levels: 0 at 1000 hPa, 1 at 950 hPa, and so on. Below 1000 hPa
+ * and above the last level it runs on at the nearest step's rate. */
+export function levelIndex(m: number): number {
+  const h = LEVEL_HEIGHTS_M, n = h.length;
+  const i = m <= h[1]! ? 0 : m >= h[n - 2]! ? n - 2 : h.findIndex((z, k) => k > 0 && m < z) - 1;
+  return i + (m - h[i]!) / (h[i + 1]! - h[i]!);
+}
+
 /** A weather symbol centred at (cx, cy): sun or moon, cirrus, layered cloud decks, drops, crystals or a bolt. */
 function symbol(sky: Sky, day: boolean, cx: number, cy: number, scale: number): string {
   return `<g class="wg-mg-symbol" data-sky="${sky}" fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(${fmt(cx)} ${fmt(cy)}) scale(${fmt(scale * 0.88)})"><title>${escape(SKY_LABELS[sky])}</title>${skySymbolMarkup(sky, !day)}</g>`;
@@ -719,6 +745,7 @@ export function meteogramKeyMarkup(semantics: SiteForecast['semantics'], system:
       chip('<rect class="wg-mg-rain" x="6" y="1" width="10" height="10"/>', `${rain}, ${unitLabel('rainRate', system)}`),
       chip('<rect class="wg-mg-cloud" fill-opacity="0.7" x="1" y="3" width="20" height="6" rx="3"/>', 'Cloud by height'),
       chip('<path class="wg-mg-freezing-level" d="M1 6H21"/>', 'Freezing level'),
+      chip('<path class="wg-mg-model-ground" d="M1 12V7L8 5L14 6L21 4V12Z"/>', 'Model ground'),
     ]),
     keyGroup(windTitle(system), [
       chip('<path class="wg-mg-wind" d="M1 6H21"/>', 'Wind 10 m'),

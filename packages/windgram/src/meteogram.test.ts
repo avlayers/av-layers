@@ -658,7 +658,7 @@ describe('Meteogram', () => {
     const lowerLayers = analyzeHourCloudLayers(withCappedMidBelow[13]!, hourSampling(withCappedMidBelow[13]!)).layers;
     expect(lowerLayers.some(l => l.kind === 'stratiform')).toBe(false);
     expect(shapeAt13(withCappedMidBelow).y1).toBeCloseTo(shapeAt13(dryUpperCu).y1, 2);
-    expect(shapeAt13(withUncappedMidBelow).y1).toBeGreaterThan(shapeAt13(dryUpperCu).y1 + 5);
+    expect(shapeAt13(withUncappedMidBelow).y1).toBeGreaterThan(shapeAt13(dryUpperCu).y1 + 2);
   });
 
   it('caps a high-band stratiform layer at cloudCoverHighPercent (ICON sigma 0.4 * Ps over sea level)', () => {
