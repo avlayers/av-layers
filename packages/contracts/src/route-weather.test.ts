@@ -33,10 +33,11 @@ it('keeps the published GFS layout at 72 map frames and fits 103 in five windows
     const count = columns * rows * windows, perPart = tilesPerPart * windows, ref = { bytes: 1, sha256: 'a'.repeat(64) };
     const shards = Array.from({ length: parts }, (_, i) => ({ ...ref, bytes: Math.min(perPart, count - i * perPart) }));
     const bytes = encodeRouteWeatherIndex(m, base.mapData!, shards, Array.from({ length: count }, () => ref)).byteLength;
-    return [windows, tilesPerPart, parts, bytes <= ROUTE_INDEX_LIMIT];
+    return [windows, tilesPerPart, parts, bytes];
   };
-  expect(size(72)).toEqual([3, 32, 130, true]);
-  expect(size(103)).toEqual([5, 25, 166, true]);
+  expect(size(72)).toEqual([3, 32, 130, 454_668]);
+  expect(size(103)).toEqual([5, 25, 166, 755_132]);
+  expect(755_132).toBeLessThanOrEqual(ROUTE_INDEX_LIMIT);
 });
 
 it('addresses every GFS record across part boundaries and binds the window to the published source', () => {
