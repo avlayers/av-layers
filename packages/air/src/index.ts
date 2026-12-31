@@ -16,7 +16,7 @@ export { climbAt, climbIn, dryTopOf, mixedUpTo, type Mixed } from './climb.ts';
 export {
   airAt,
   areOneCloud,
-  groundTemp,
+  groundAir,
   isSparseWind,
   isTower,
   jump,

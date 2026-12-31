@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { hour, levelsAt } from '../../test/make.ts';
-import { groundTemp } from './ground.ts';
+import { dateOf, raw } from '../../test/skies.ts';
+import { readServed } from '../../test/served.ts';
+import { airAt } from './column.ts';
+import { groundAir } from './ground.ts';
 
-/** Air that cools 6 °C per km from 20 °C at sea level. */
+/** Air that cools 6 °C per km from 20 °C at sea level, its dew point 0 °C. */
 const AIR = levelsAt(...[500, 1500, 2500, 3500].map(z => [z, 20 - 0.006 * z, 0] as const));
-/** Over a ground of the model at 1,000 m with 15 °C. */
-const at = (z: number, temp: number | null = 15): number | null =>
-  groundTemp(hour(13, { ground: 1000, temp, levels: AIR }), z);
+/** Over a ground of the model at 1,000 m with 15 °C and a dew point of 5 °C. */
+const air = (z: number, temp: number | null = 15, dew: number | null = 5) =>
+  groundAir(hour(13, { ground: 1000, temp, dew, levels: AIR }), z);
+const at = (z: number, temp: number | null = 15): number | null => air(z, temp).temp;
 
 describe('the temperature at the ground of a launch', () => {
   it('is that of the forecast at its own ground', () => {
@@ -17,9 +21,53 @@ describe('the temperature at the ground of a launch', () => {
     expect(at(2100)).toBeCloseTo(15 - 6.6, 6);
     expect(at(600)).toBeCloseTo(15 + 3.9, 1);
   });
-  it('is that of the forecast far below its ground, and without a profile', () => {
-    expect(at(-1)).toBe(15);
-    expect(groundTemp(hour(13, { ground: 1000, temp: 15, levels: [] }), 1400)).toBe(15);
+  it('is that of the forecast without a profile, and unknown far below its ground', () => {
+    expect(groundAir(hour(13, { ground: 1000, temp: 15, levels: [] }), 1400).temp).toBe(15);
     expect(at(1400, null)).toBeNull();
+    expect(air(-1)).toEqual({ temp: null, dew: null });
+    expect(air(0).temp).toBeCloseTo(15 + 9.8, 1);
+  });
+});
+
+describe('the dew point at the ground of a launch', () => {
+  it('is that of the forecast at its own ground', () => {
+    expect(air(1000).dew).toBeCloseTo(5, 1);
+  });
+  it('keeps its mixing ratio below that ground, rising about 1.8 °C a kilometre', () => {
+    const rise = air(600).dew! - 5;
+    expect(rise).toBeGreaterThan(0.6);
+    expect(rise).toBeLessThan(0.8);
+    expect(air(0).dew! - 5).toBeCloseTo(1.8, 0);
+  });
+  it("is never above the temperature, and unknown without the forecast's", () => {
+    const wet = levelsAt([1500, 9, 10], [2500, 3, 4]);
+    const above = groundAir(hour(13, { ground: 1000, temp: 12, dew: 12, levels: wet }), 1500);
+    expect(above.dew).toBe(above.temp);
+    expect(air(600, 15, null).dew).toBeNull();
+  });
+  it("stays the forecast's with the temperature where too few levels move it", () => {
+    expect(groundAir(hour(5, { ground: 1000, temp: 6, dew: 5, levels: [] }), 400)).toEqual({ temp: 6, dew: 5 });
+  });
+});
+
+describe('the air at a valley launch on recorded days', () => {
+  it.each(['wanaka', 'mystic'])("%s has a dew point at every daylight hour, a little above the model's", id => {
+    const day = raw(id);
+    // The launch of the recorded day: its fine terrain.
+    const site = new Map(
+      day.hours.map(served => [Date.parse(served.validAt), (served as { fineTerrainM?: number }).fineTerrainM!])
+    );
+    const hours = readServed(day, dateOf(day)).filter(one => one.hour >= 9 && one.hour <= 18);
+    expect(hours.length).toBeGreaterThan(5);
+    for (const one of hours) {
+      const z = site.get(one.validAt)!;
+      const { temp, dew } = groundAir(one, z);
+      expect(one.ground - z, id).toBeGreaterThan(250);
+      // The profile has no dew point this far below its ground.
+      expect(airAt(one, z)?.dew ?? null).toBeNull();
+      expect(dew! - one.dew!).toBeGreaterThan(0.4);
+      expect(dew! - one.dew!).toBeLessThan(0.9);
+      expect(dew!).toBeLessThanOrEqual(temp!);
+    }
   });
 });
