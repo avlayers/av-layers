@@ -1,7 +1,10 @@
 /** XC days start at 03:00 solar time. The map passes its zone's central longitude. */
 import { HOUR_MS, DAY_MS } from './time.js';
 const ROLLOVER = 3, ZONES = 24;
-/** Solar hours at civil noon near the date line: from Adak in summer (UTC-9 in zone -12) to Kiritimati (UTC+14 in zone -10). */
+/**
+ * Solar hours at noon on the clock that keep its side of the date line. Adak's own clock has 9 in summer,
+ * and Kiritimati by New Zealand's clock has 14 in winter. Uninhabited St Matthew Island has 8.
+ */
 const CLOCK_NOON = [9, 14] as const;
 const offset = (lonDeg: number) => (lonDeg / 15 - ROLLOVER) * HOUR_MS;
 
