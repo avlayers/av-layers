@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { DEFAULT_MODEL, getProduct, mapFrameCount } from '@av/contracts/models';
 import { renderedFrames, type ManifestV5 } from '@av/contracts';
 import type { ApiClientMetric } from '@av/client';
-import { probeApi, type ProbeReading } from './smoke-api.js';
+import { mcpOrigin, probeApi, probeMcp, type ProbeReading } from './smoke-api.js';
 import { monitoringEnvironment, selectWorkflowModels } from './workflow-models.js';
 
 function forecastFindings(manifest: ManifestV5, now: number): string[] {
@@ -62,24 +62,46 @@ export async function monitor(baseUrl: string, model = DEFAULT_MODEL, signal?: A
 
 const MODEL_TIMEOUT_MS = 5 * 60_000;
 
-async function main(baseUrl: string): Promise<void> {
-  // `all` checks every model enrolled for TARGET_ENV; a named model is checked even when unenrolled.
-  const models = selectWorkflowModels({ selection: process.env.MODEL ?? DEFAULT_MODEL, kind: 'health', environment: monitoringEnvironment() });
+/** Check live MCP serving and spend allowance via /healthz and one point call. */
+export async function monitorMcp(origin: string, signal?: AbortSignal, options?: { fetchImpl?: typeof fetch; retries?: number }) {
+  const baseUrl = origin.replace(/\/+$/, ''), findings: string[] = [], warnings: string[] = [], checkedAt = new Date().toISOString();
+  try {
+    await probeMcp({ origin: baseUrl, signal, fetchImpl: options?.fetchImpl, retries: options?.retries });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    findings.push(signal?.aborted ? `timeout: no result in ${MODEL_TIMEOUT_MS / 60_000} min` : message.startsWith('allowance-spent:') ? message : `mcp-serving: ${message}`);
+  }
+  return { version: 1, checkedAt, baseUrl, model: 'mcp', healthy: findings.length === 0, findings, warnings, runbook: 'docs/operations.md#check-a-failure' };
+}
+
+async function record(name: string, result: { healthy: boolean; warnings: string[] }): Promise<void> {
+  await writeFile(`output/health/${name}.json`, JSON.stringify(result, null, 2));
+  console.log(JSON.stringify(result));
+  // A GitHub Actions annotation keeps a warning visible on the run summary while the job stays green.
+  for (const warning of result.warnings) console.log(`::warning title=${name}::${warning}`);
+  if (!result.healthy) process.exitCode = 1;
+}
+
+async function main(baseUrl?: string): Promise<void> {
+  const environment = monitoringEnvironment(), selection = process.env.MODEL ?? DEFAULT_MODEL;
   await mkdir('output/health', { recursive: true });
-  for (let index = 0; index < models.length; index += 2) await Promise.all(models.slice(index, index + 2).map(async ({ model }) => {
-    // Two probes keep eight five-minute deadlines inside the job's 30-minute budget.
-    const result = await monitor(baseUrl.replace(/\/+$/, ''), model, AbortSignal.timeout(MODEL_TIMEOUT_MS));
-    await writeFile(`output/health/${model}.json`, JSON.stringify(result, null, 2));
-    console.log(JSON.stringify(result));
-    // A GitHub Actions annotation keeps a warning visible on the run summary while the job stays green.
-    for (const warning of result.warnings) console.log(`::warning title=${model}::${warning}`);
-    if (!result.healthy) process.exitCode = 1;
-  }));
+  if (selection !== 'mcp') {
+    // `all` checks every model enrolled for TARGET_ENV; a named model is checked even when unenrolled.
+    const models = selectWorkflowModels({ selection, kind: 'health', environment });
+    for (let index = 0; index < models.length; index += 2) await Promise.all(models.slice(index, index + 2).map(async ({ model }) => {
+      // Two probes keep eight five-minute deadlines inside the job's 30-minute budget.
+      await record(model, await monitor(baseUrl!.replace(/\/+$/, ''), model, AbortSignal.timeout(MODEL_TIMEOUT_MS)));
+    }));
+  }
+  if (selection === 'all' || selection === 'mcp' || !process.env.MODEL || Boolean(process.env.MCP_BASE_URL)) {
+    const origin = (process.env.MCP_BASE_URL || mcpOrigin(environment)).replace(/\/+$/, '');
+    await record('mcp', await monitorMcp(origin, AbortSignal.timeout(MODEL_TIMEOUT_MS)));
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const baseUrl = process.env.API_BASE_URL;
-  if (!baseUrl) { console.error('API_BASE_URL is required'); process.exitCode = 2; }
+  if (!baseUrl && process.env.MODEL !== 'mcp') { console.error('API_BASE_URL is required'); process.exitCode = 2; }
   // #232 found a handle that kept the process alive after the last model; none is named yet, so exit once the reports are written.
   else await main(baseUrl).then(() => process.exit(), error => { console.error(error); process.exit(1); });
 }

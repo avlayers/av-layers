@@ -19,7 +19,7 @@ import { confirmActivation } from './activation-confirm.js';
 import { probeCandidate } from './candidate-probe.js';
 import { assertCurrentMain, downloadForecastArtifact, isCurrentMain, servesRevision, SUPERSEDED, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
-import { apiHealth, availableModels, readResponseBytes, retryProbe, verifyApiDeployment, verifyMcpDeployment, verifyPublishedForecast, verifyWorkerReadiness, type RetryOptions } from './smoke-api.js';
+import { apiHealth, availableModels, mcpOrigin, readResponseBytes, retryProbe, verifyApiDeployment, verifyMcpDeployment, verifyPublishedForecast, verifyWorkerReadiness, type RetryOptions } from './smoke-api.js';
 import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
 
 export type WranglerConfig = Record<Environment, { name: string; bucket: string }>;
@@ -113,12 +113,10 @@ export async function verifyPagesProduction(env: CiEnvironment, fetchImpl: typeo
 }
 
 const PRODUCTION_PAGES_URL = 'https://www.windmark.app';
-/** `apps/mcp/wrangler.json` and `apps/tiles/wrangler.json` route each environment to its custom domain. */
-const MCP_URLS: Record<Environment, string> = { production: 'https://mcp.windmark.app', staging: 'https://mcp-staging.windmark.app' };
+/** `apps/tiles/wrangler.json` routes each environment to its custom domain. */
 const TILES_URLS: Record<Environment, string> = { production: 'https://tiles.windmark.app', staging: 'https://tiles-staging.windmark.app' };
 
-/** Where the MCP Worker answers. */
-export function mcpOrigin(targetEnv: Environment): string { return MCP_URLS[targetEnv]; }
+export { mcpOrigin };
 /** Where the satellite tile Worker answers. */
 export function tilesOrigin(targetEnv: Environment): string { return TILES_URLS[targetEnv]; }
 

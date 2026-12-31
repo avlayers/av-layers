@@ -3,7 +3,7 @@ import { DEFAULT_PRODUCT, PRODUCTS, getProduct, mapFrameCount } from '@av/contra
 import { type ProductDefinition, type ManifestV5 } from '@av/contracts';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { assertUsefulHorizon } from '../apps/batch/src/publication.js';
-import { monitor } from './monitor-health.js';
+import { monitor, monitorMcp } from './monitor-health.js';
 import * as serving from './smoke-api.js';
 
 const HOUR = 3600000;
@@ -139,4 +139,24 @@ it('warns without failing when a build drops the configured outlook frames', asy
   const regional = getProduct('icon-eu')!;
   expect(regional.frameHours.length).toBe(mapFrameCount(regional));
   expect((await observe({ ...fixture(regional), mapFrameCount: regional.frameHours.length }, now)).warnings).toEqual([]);
+});
+
+it('monitors MCP via /healthz and point, reporting a spent allowance as a finding', async () => {
+  const stub = (point: object): typeof fetch => async input => {
+    if (String(input).endsWith('/healthz')) return Response.json({ ok: true, deploymentId: 'rev' });
+    return Response.json({ jsonrpc: '2.0', id: 1, result: point });
+  };
+  expect(await monitorMcp('https://mcp.example', undefined, { fetchImpl: stub({ content: [{ type: 'text', text: '{}' }] }), retries: 0 }))
+    .toMatchObject({ healthy: true, model: 'mcp', findings: [] });
+  const spent = await monitorMcp('https://mcp.example', undefined, {
+    fetchImpl: stub({ isError: true, content: [{ type: 'text', text: "Today's free AV Layers assistant allowance is used up. It resets at 00:00 UTC" }] }),
+    retries: 0
+  });
+  expect(spent).toMatchObject({ healthy: false, model: 'mcp' });
+  expect(text(spent)).toContain('allowance-spent:');
+  const timedOut = await monitorMcp('https://mcp.example', AbortSignal.abort(new DOMException('', 'TimeoutError')), {
+    fetchImpl: async (_input, init) => { init?.signal?.throwIfAborted(); return Response.json({ ok: true, deploymentId: null }); },
+    retries: 0
+  });
+  expect(timedOut).toMatchObject({ healthy: false, findings: ['timeout: no result in 5 min'] });
 });

@@ -13,11 +13,11 @@ Launch pages, airspace and icons are shared. **Settings → Version** opens the 
 other app. The choice is not stored: `/` opens `FRONT`. The address of an app that is not in
 the deploy redirects to `/` with its query.
 
-While v1 is in front, the tests, budgets and build of v2 hold up no merge and no deploy. They
-run beside each pull request, and so does a check of v2 on production's forecasts. If v2 does
-not build, the site deploys without it and
-[opens an issue](operations.md#deploy-the-api-and-clients). Lint, types and unused code cover
-the whole repository, so those errors in v2 do stop a deploy.
+CI runs the tests, budgets and build of v2 through
+[web.yml](../.github/workflows/web.yml), so failures in v2 stop merges and deploys.
+[Live checks](../.github/workflows/web-live.yml) run v2 on production's forecasts beside each
+pull request without gating merges. If v2 does not build during a deploy, the site ships v1
+without it and [opens an issue](operations.md#deploy-the-api-and-clients).
 
 ## Home screen
 
@@ -98,19 +98,8 @@ has the same links on a phone and a desktop, and the steps for each question of 
 
 ## The swap
 
-Set `FRONT` to `'v2'`. So that a deploy waits for the tests of v2, change their
-[workflow](../.github/workflows/web.yml): replace the trigger `pull_request` with
-`workflow_call`, and set the concurrency group to
-`web-${{ github.workflow }}-${{ github.ref }}`, so that no other caller of CI can displace the
-check of a deploy. Then call it from CI:
-
-```yaml
-  web:
-    uses: ./.github/workflows/web.yml
-```
-
-Merge. The deploy moves v1 to `/v1/`, puts v2 at `/`, and checks the new page before and after
-the release. An installed v1 receives v2 as an update.
+Set `FRONT` to `'v2'` and merge. The deploy moves v1 to `/v1/`, puts v2 at `/`, and checks the
+new page before and after the release. An installed v1 receives v2 as an update.
 
 To undo the swap, revert the commit and merge. Links, places and saved areas stay valid in both
 directions.

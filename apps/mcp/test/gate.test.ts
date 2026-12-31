@@ -90,6 +90,32 @@ describe('spendGate', () => {
     now = at + 60_001;
     expect(await gate('a')(async () => 'ok')).toEqual({ value: 'ok' });
   });
+
+  it('logs each ledger refusal with its kind and tool, omits caller addresses, and skips remembered refusals', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      let release = () => {};
+      const { calls, gate, settled } = setup(), running = new Promise<void>(resolve => { release = resolve; });
+      const first = gate('203.0.113.7')(() => running.then(() => 'ok'), undefined, 'point');
+      const second = gate('203.0.113.7')(() => running.then(() => 'ok'), undefined, 'point');
+      expect(await gate('203.0.113.7')(async () => 'ok', undefined, 'find')).toHaveProperty('refused');
+      // Remembered refusal does not ask the ledger or log again.
+      expect(await gate('203.0.113.7')(async () => 'ok', undefined, 'find')).toHaveProperty('refused');
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith('MCP spend refused', { kind: 'caller', tool: 'find' });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('203.0.113.7');
+      calls.settle.mockRejectedValueOnce(new Error('storage busy'));
+      release();
+      await Promise.all([first, second]);
+      await settled();
+      expect(err).toHaveBeenCalledWith('MCP ledger settle failed', { units: 0, error: 'Error: storage busy' });
+      expect(JSON.stringify(err.mock.calls)).not.toContain('203.0.113.7');
+    } finally {
+      warn.mockRestore();
+      err.mockRestore();
+    }
+  });
 });
 
 describe('admit', () => {
@@ -204,6 +230,24 @@ describe('upstreamClient', () => {
     await call('reach', { lat: 46.4, lon: 8.1, start: '2026-12-18T11:00Z', speed_kmh: 25, speed_basis: 'still_air' });
     await call('reach', { lat: 46.4, lon: 8.1 });
     expect(held).toEqual([SEARCH_UNITS, ROUTE_UNITS, ROUTE_UNITS, undefined]);
+  });
+
+  it('logs the tool name on failure without any caller address', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const handler = createMcpHandler(() => createServer({ appOrigin: 'https://windmark.app', now: () => at, gate: async () => { throw new Error('upstream down'); } }),
+        { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0, logger: { warn: () => {}, debug: () => {} } });
+      const response = await handler.fetch(new Request('https://mcp.test/mcp', {
+        method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'point', arguments: { lat: 46.4, lon: 8.1 } } })
+      }));
+      const body = await response.text();
+      const payload = JSON.parse(/^data: (.*)$/m.exec(body)?.[1] ?? body);
+      expect(payload).toMatchObject({ result: { isError: true } });
+      expect(err).toHaveBeenCalledWith('MCP tool failed', { tool: 'point', error: 'Error: upstream down' });
+    } finally {
+      err.mockRestore();
+    }
   });
 
   it('retries a lost binding once as the caller, counting both requests', async () => {
