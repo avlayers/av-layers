@@ -1,8 +1,6 @@
 import { PACKS_KEY } from '@av/versions';
 import { readStored } from '../../platform/storage';
 
-export { SHELL_CACHE_PARTS } from './pack-shell';
-
 /** Set while the device holds a pack, so a visit without one never loads the packs chunk. */
 export function hasPacks(): boolean {
   return readStored(PACKS_KEY) === '1';

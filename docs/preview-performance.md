@@ -20,6 +20,11 @@ fails above it. `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints what
 weighs. A cap moves in a pull request of its own that gives the reason and the measured
 bytes.
 
+The map, Launches and v2 builds [inline fixed numeric design tokens](../scripts/fixed-metrics.ts)
+from each app’s token sheet, including in lazy CSS. Keep these values in CSS.
+A value that changes with context or that JavaScript reads belongs in a scoped
+rule. An override or a literal runtime reference fails the build.
+
 ## Render quality and trace marks
 
 Automated browsers draw fewer wind particles. `?renderQuality=full` turns that off, and both
