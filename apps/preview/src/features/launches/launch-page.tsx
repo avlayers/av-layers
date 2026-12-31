@@ -753,7 +753,9 @@ export function LaunchPage({
       onViewModeChange: setSpan,
       onRequestFullHorizon: () => { if (build === interactiveBuild.current) loadFullHorizon(); },
       onVisibleDaysChange: setVisibleDays,
-      onSoundingAvailable: setHasSounding
+      onSoundingAvailable: setHasSounding,
+      above: reference === 'agl',
+      onAboveChange: (above: boolean) => setReference(above ? 'agl' : 'msl')
     } as const;
     if (!deckRef.current) {
       deckRef.current = mountLaunchDeck({
@@ -768,7 +770,7 @@ export function LaunchPage({
     } else {
       deckRef.current.refresh(series, opts);
     }
-  }, [airspace, build, expired, frameId, hillReady, loadFullHorizon, selectFrame, series, seriesLoading, site, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
+  }, [airspace, build, expired, frameId, hillReady, loadFullHorizon, reference, selectFrame, series, seriesLoading, site, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
 
   // Dispose deck when build, expiry, or coordinates change
   useEffect(() => () => {

@@ -56,6 +56,29 @@ describe('mountLaunchDeck', () => {
     expect([hosts.windgram, hosts.meteogram, hosts.sounding].map(host => host.childElementCount)).toEqual([0, 0, 0]);
   });
 
+  it('counts heights from the switch the page owns and hands it a tap on the scale', async () => {
+    const hosts = createHosts();
+    const { build, sample, profile } = fixture([14, 15, 16]);
+    const frames = merged({ sample, profile }), onAboveChange = vi.fn();
+    const options = { point, frameId: 'f015', unitSystem: 'metric', theme: 'paper', viewMode: '1d', totalFrames: frames.length, onFrame: vi.fn(), onAboveChange, launch: { name: 'Ridge', altitude: 1000, wind: 0b10 } } as const;
+    const datum = () => [hosts.windgram, hosts.sounding].map(host => host.querySelector('.values small')!.textContent);
+    const deck = mountLaunchDeck(hosts, { frames }, build, { ...options, above: true });
+    expect(datum()).toEqual(['m AGL', 'm AGL']);
+    deck.refresh({ frames }, { ...options, above: false });
+    expect(datum()).toEqual(['m MSL', 'm MSL']);
+    const scale = hosts.windgram.querySelector('[data-act="above"]')!;
+    for (const type of ['pointerdown', 'pointerup']) scale.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, pointerType: 'mouse' }));
+    expect(onAboveChange).toHaveBeenCalledWith(true);
+    expect(datum()).toEqual(['m AGL', 'm AGL']);
+    // A tow field keeps heights above the field on its flat scale, whatever the page's switch, and says so.
+    deck.dispose();
+    const groundAlong = (points: readonly unknown[]) => Promise.resolve(new Float32Array(points.length).fill(1000));
+    const tow = mountLaunchDeck(hosts, { frames }, build, { ...options, above: false, launch: { name: 'Tow', altitude: 1000 }, groundAlong });
+    await vi.waitFor(() => expect(datum()).toEqual(['m AGL', 'm AGL']));
+    expect(hosts.windgram.querySelector('[data-act="above"]')).toBeNull();
+    tow.dispose();
+  });
+
   it('requests full horizon in 1d mode when the active day only holds partial map frames', async () => {
     const hosts = createHosts();
     const full = fixture([10, 11, 12, 16, 19]);
