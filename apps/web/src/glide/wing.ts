@@ -13,11 +13,15 @@ export const wingOn = (line: Glide): ReturnType<typeof glidingAt> =>
 /** Its height above the ground, m. At the start it is the one that is set there, and not the one over the ground of the picture. */
 export const heightOf = ({ metres, z, ground }: ReturnType<typeof wingOn>): number =>
   metres ? Math.max(0, z - ground) : S.glide.startHeight;
-const lineNow = (): Glide | null => glideNow()?.line ?? null;
+const lineNow = (): Glide | null => {
+  const line = glideNow()?.line;
+  return line?.hasWind ? line : null;
+};
 export function moveWing(metres: number): void {
-  S.glide.along = metres;
   const line = lineNow();
-  followWing(line ? wingOn(line).at : undefined);
+  if (!line) return;
+  S.glide.along = metres;
+  followWing(wingOn(line).at);
 }
 /** The attributes of the side view for the keyboard and screen readers. */
 export function asWing(line: Glide) {
