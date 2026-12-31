@@ -1,5 +1,5 @@
 /** Routes, limits of airspace and the storage are the same in v1 and v2. */
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { decodeLine, distance, encodeLine, encodePoints, IMPERIAL, latLon, lengthOf, METRIC, xy } from '@av/pilot';
 import { taskFile, waypoints, xctrackCode, xctrackLink } from '@av/client/route/tasks';
 import { firstPlace, reset, S } from '@av/state';
@@ -12,9 +12,6 @@ import { ceilingHighM, limitKey, type AirspaceLimit } from '../../../../packages
 import { readStoredView } from '../../../preview/src/features/navigation/stored-view';
 import { createSavedPlaces } from '../../../preview/src/features/sites/saved-places';
 import { readSavedUnitPreferences, writeUnitPreferences } from '../../../preview/src/platform/units';
-
-/* the files of a worker share the state */
-afterAll(() => reset());
 
 const NAMED = [
   { lat: 47.1451, lon: 11.3078, name: 'Kreuzjoch (Schlick 2000)' },
