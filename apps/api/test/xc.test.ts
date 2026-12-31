@@ -24,7 +24,7 @@ import { routeWeather } from '../src/xc-weather';
 import { fetchRouteEstimate, fetchXcTile } from '@av/client/xc';
 import type { PinnedBuild } from '@av/client';
 import { attachNativeProfiles, createV5Fixture, finePoint, NOW } from './v5-fixture';
-import { apiRequest, fetchApi, gate, limiter, MemoryCache, storeManifest, waitContext, workerEnv } from './api-env';
+import { apiRequest, fetchApi, gate, limiter, MemoryCache, storeManifest, storeMapData, waitContext, workerEnv } from './api-env';
 
 // `steps` lengthens the next solves to that many without changing their answers. `heldBytes` is what the last one had reserved.
 const solver = vi.hoisted(() => ({ steps: 0, heldBytes: 0 }));
@@ -172,10 +172,7 @@ function makeFixtureWithMapData(opts?: { readonly nativeWidth?: number; readonly
     return { id: fr.id, sha256: sha(descBytes), bytes: descBytes.length };
   });
 
-  const rootBytes = encJson({ version: 1, model: f.manifest.model, buildId: f.buildId, frames: frameRefs });
-  const mapDataRef = { sha256: sha(rootBytes), bytes: rootBytes.length };
-  f.objects.set(`${prefix}/map-data.json`, rootBytes);
-  f.shardSha.set(`${prefix}/map-data.json`, mapDataRef.sha256);
+  const mapDataRef = storeMapData(f, frameRefs);
   const ptrKey = `catalog/${f.manifest.model}/latest.json`;
   const ptr = JSON.parse(new TextDecoder().decode(f.objects.get(ptrKey)!)) as { retained: Array<Record<string, unknown>> };
   ptr.retained[0]!.mapData = mapDataRef;
@@ -1830,10 +1827,7 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
         f.shardSha.set(`${dir}.json`, sha(descBytes));
         return { id: fr.id, sha256: sha(descBytes), bytes: descBytes.byteLength };
       });
-      const rootBytes = encJson({ version: 1, model: f.manifest.model, buildId: f.buildId, frames: frameRefs });
-      const mapDataRef = { sha256: sha(rootBytes), bytes: rootBytes.byteLength };
-      f.objects.set(`${prefix}/map-data.json`, rootBytes);
-      f.shardSha.set(`${prefix}/map-data.json`, mapDataRef.sha256);
+      const mapDataRef = storeMapData(f, frameRefs);
       if (includeManifestMapData) f.manifest.mapData = mapDataRef; else delete f.manifest.mapData;
       storeManifest(f);
 

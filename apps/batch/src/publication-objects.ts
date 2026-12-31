@@ -44,7 +44,7 @@ async function windObjects(root: string, manifest: ManifestV5, remote?: { store:
   const rootBytes = await readDescriptorBytes(root, rootKey, WIND_ROOT_LIMIT, manifest.mapData.bytes, remote);
   if (rootBytes.byteLength !== manifest.mapData.bytes || sha256(rootBytes) !== manifest.mapData.sha256) throw new Error('Wind root digest mismatch');
   const { frames, layout, grids } = parseWindRoot(rootBytes, manifest), objects: ForecastObject[] = [];
-  const layoutBytes = layout && layout !== 'heterogeneous'
+  const layoutBytes = layout !== 'heterogeneous'
     ? await readDescriptorBytes(root, `${prefix}/map-data/layout.json`, WIND_FRAME_LIMIT, layout.bytes, remote)
     : undefined;
   objects.push(...windLayoutObjects(prefix, layout, layoutBytes));

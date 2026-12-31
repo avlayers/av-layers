@@ -952,7 +952,7 @@ export function parseWindRoot(bytes: Uint8Array, manifest: Pick<ManifestV5, 'mod
 
 /** Layout object key and receipt when the root names a shared layout; otherwise empty. */
 export function windLayoutObjects(prefix: string, layout: ReturnType<typeof parseWindRoot>['layout'], bytes?: Uint8Array): WindObject[] {
-  if (!layout || layout === 'heterogeneous') return [];
+  if (layout === 'heterogeneous') return [];
   if (!bytes || bytes.length !== layout.bytes || sha256(bytes) !== layout.sha256) throw new Error('Wind layout digest mismatch');
   return [{ key: `${prefix}/map-data/layout.json`, sha256: layout.sha256, bytes: layout.bytes, contentType: 'application/json' }];
 }
@@ -979,7 +979,7 @@ export async function localWindData(root: string, manifest: ManifestV5, signal?:
   if (!rootBytes) return null;
   const { frames, layout, grids } = parseWindRoot(rootBytes, manifest), objects: WindObject[] = [];
   const layoutKey = `${prefix}/map-data/layout.json`;
-  const layoutBytes = layout && layout !== 'heterogeneous'
+  const layoutBytes = layout !== 'heterogeneous'
     ? await readLocalFile(resolve(root, layoutKey), WIND_FRAME_LIMIT, layout.bytes)
     : undefined;
   objects.push(...windLayoutObjects(prefix, layout, layoutBytes));

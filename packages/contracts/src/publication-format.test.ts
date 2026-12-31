@@ -16,5 +16,5 @@ it('pins the stored formats behind the manifest-format capability', async () => 
   // A stored-format change moves this digest. Update it, and rename MANIFEST_FORMAT_CAPABILITY too when an API deployed before
   // the change would misread a build written after it (or the reverse); a build only publishes to an API that lists its name.
   expect({ capability: MANIFEST_FORMAT_CAPABILITY, digest: await sha256Hex(new TextEncoder().encode(JSON.stringify(stored))) })
-    .toEqual({ capability: 'manifest-format-4', digest: '17141cebc98f6cf2c5b4d693009128ceaa5db42abf758319824c0ce57c93f349' });
+    .toEqual({ capability: 'manifest-format-4', digest: '50f0fedfb707f485a65382cf96a555a342efb1b6317839b33c584c48f3ef0181' });
 });

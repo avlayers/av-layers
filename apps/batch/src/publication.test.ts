@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_PROVENANCE_BYTES, RETENTION_DAYS, TERRAIN_CLEARANCE_METHOD, canonicalGridJson, createWholeDomainDescriptors, createRecipeIdentity, terrainColumnMethodForProduct, type ManifestV5, type ModelPointer } from '@av/contracts';
-import { WIND_FINE_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, windLayout } from '@av/contracts/wind-data';
+import { WIND_FINE_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, parseWindFrame, windFrameLayout, windLayout } from '@av/contracts/wind-data';
 import { getProduct } from '@av/contracts/models';
 import { PREPARED_TERRAIN_CELL_BYTES, PREPARED_TERRAIN_METHOD } from './terrain/sparse.js';
 import { workflowAuthority } from './authority.js';
@@ -940,7 +940,8 @@ it('rejects independent digest and byte-length mapData conflicts on publish and 
     const descRef = await writeWind(`${dir}.json`, desc);
     frameRefs.push({ id: frame.id, ...descRef });
   }
-  const mapRoot = Buffer.from(JSON.stringify({ version: 1, model: 'gfs', buildId: id, frames: frameRefs }));
+  const layout = await writeWind(`${prefix}/map-data/layout.json`, Buffer.from(JSON.stringify(windFrameLayout(parseWindFrame(await readFile(localPath(root, `${prefix}/map-data/${frameRefs[0]!.id}.json`)))))));
+  const mapRoot = Buffer.from(JSON.stringify({ version: 1, model: 'gfs', buildId: id, frames: frameRefs, layout }));
   const mapDataRef = await writeWind(`${prefix}/map-data.json`, mapRoot);
 
   const fineDesc = createWholeDomainDescriptors({ ...product, grid, layers: INDEXED_PRODUCT.layers });

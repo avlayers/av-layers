@@ -3,7 +3,7 @@
 Builds written by an older commit, with the answers that its API gave. They check that the
 Worker and client of today still read them.
 
-GFS, ICON and HRDPS at `176ec6da` cover the previous terrain clearance and lift map data. The
+GFS, ICON and HRDPS at `4d701601` carry star v19 and terrain column v4. The
 [index](index.json) ties each fixture to its commit, size, SHA-256 and method IDs.
 
 ## Recapture a revision

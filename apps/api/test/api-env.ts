@@ -1,6 +1,7 @@
 /** Fake Worker bindings, requests and R2 objects for API tests. Every call returns fresh objects. */
 import { createHash } from 'node:crypto';
 import { vi } from 'vitest';
+import { parseWindFrame, windFrameLayout } from '@av/contracts/wind-data';
 import type { createApp } from '../src/index';
 import type { RequestMetrics } from '../src/resources';
 
@@ -21,6 +22,17 @@ export const storeManifest = ({ objects, manifest }: { objects: Map<string, Uint
   objects.set(`builds/${manifest.model}/${manifest.buildId}/manifest.json`, encodeJson(manifest));
 
 type Published = { objects: Map<string, Uint8Array>; shardSha: Map<string, string>; manifest: { model: string; buildId: string; cycle: string; expiresAt: string } };
+/** Stores a build's map-data root over its stored frames, with the layout they share; returns the root's reference. */
+export function storeMapData({ objects, shardSha, manifest: { model, buildId } }: Pick<Published, 'objects' | 'shardSha'> & { manifest: { model: string; buildId: string } }, frames: { id: string; sha256: string; bytes: number }[]) {
+  const prefix = `builds/${model}/${buildId}`;
+  const put = (key: string, bytes: Uint8Array) => {
+    const sha256 = sha256Hex(bytes);
+    objects.set(key, bytes); shardSha.set(key, sha256);
+    return { sha256, bytes: bytes.byteLength };
+  };
+  const layout = put(`${prefix}/map-data/layout.json`, encodeJson(windFrameLayout(parseWindFrame(objects.get(`${prefix}/map-data/${frames[0]!.id}.json`)!))));
+  return put(`${prefix}/map-data.json`, encodeJson({ version: 1, model, buildId, frames, layout }));
+}
 /** Copies `earlier` builds' objects into `target` and points its catalog at all of them, in order, with `target` latest. */
 export function retainBuilds(target: Published, earlier: Published[]) {
   for (const fixture of earlier) {

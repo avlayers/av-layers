@@ -9,7 +9,7 @@ import {
   FIELD_TILE_SIZE, fieldKind, fieldLevelOffsets, fieldStrides, LIFT_OVERVIEW_CELL_BYTES,
   liftOverviewLayout, liftOverviewStrides, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD,
   overviewStrides, PRECIP_STORM_SHIFT, toBytePlanes, WIND_FINE_CELL_BYTES,
-  WIND_OVERVIEW_MODES, windLayout, windOverviewLayout
+  WIND_OVERVIEW_MODES, parseWindFrame, windFrameLayout, windLayout, windOverviewLayout
 } from '@av/contracts/wind-data';
 import {
   decodeXcKm, decodeXcTile, parseXcFile, XC_DETAIL_ZOOM, XC_FRAME_DAYLIGHT, XC_FRAME_HAZARD,
@@ -248,7 +248,9 @@ function buildSyntheticStore(opts: {
     return { id: fr.id, sha256: sha(descBytes), bytes: descBytes.length };
   });
 
-  const rootBytes = encJson({ version: 1, model, buildId, frames: frameRefs });
+  const layoutBytes = encJson(windFrameLayout(parseWindFrame(objects.get(`${prefix}/map-data/${frameRefs[0]!.id}.json`)!)));
+  objects.set(`${prefix}/map-data/layout.json`, layoutBytes);
+  const rootBytes = encJson({ version: 1, model, buildId, frames: frameRefs, layout: { sha256: sha(layoutBytes), bytes: layoutBytes.length } });
   const mapDataRef = { sha256: sha(rootBytes), bytes: rootBytes.length };
   objects.set(`${prefix}/map-data.json`, rootBytes);
 

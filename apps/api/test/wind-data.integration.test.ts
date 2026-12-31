@@ -107,43 +107,23 @@ it('serves one checksum-free layout for a build whose frames share it', async ()
   await expect(frameLayout(store.bucket, local.manifest, { ...entry(), mapData: undefined }, ctx, signal)).rejects.toMatchObject({ status: 409 });
 });
 
-it('returns 404 for heterogeneous layouts and falls back when layout is absent', async () => {
-  const store = bucket();
+it('returns 404 for heterogeneous layouts', async () => {
   const rootKey = numeric.objects.find(object => object.key.endsWith('/map-data.json'))!.key;
-  const root = JSON.parse(new TextDecoder().decode(await readFile(join(local.root, rootKey)))) as { layout?: unknown; frames: unknown[] };
+  const root = JSON.parse(new TextDecoder().decode(await readFile(join(local.root, rootKey)))) as { frames: unknown[] };
   const objects = numeric.objects.filter(object => !object.key.endsWith('/map-data/layout.json') && !object.key.endsWith('/map-data.json'));
-  const encode = async (value: unknown) => {
-    const bytes = new TextEncoder().encode(JSON.stringify(value));
-    const { createHash } = await import('node:crypto');
-    return { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), body: bytes };
+  const body = new TextEncoder().encode(JSON.stringify({ ...root, layout: 'heterogeneous' }));
+  const { createHash } = await import('node:crypto');
+  const mapData = { bytes: body.length, sha256: createHash('sha256').update(body).digest('hex') };
+  const get = async (key: string, options?: { range?: { offset: number; length: number } }) => {
+    if (key === rootKey) return { size: mapData.bytes, customMetadata: { sha256: mapData.sha256 }, body: bodyOf(body) };
+    const ref = objects.find(object => object.key === key);
+    if (!ref) return null;
+    const file = await readFile(join(local.root, key));
+    const range = options?.range, bytes = Uint8Array.from(range ? file.subarray(range.offset, range.offset + range.length) : file);
+    return { size: file.length, ...(range ? { range } : {}), customMetadata: { sha256: ref.sha256 }, body: bodyOf(bytes) };
   };
-  const heterogenous = await encode({ ...root, layout: 'heterogeneous' });
-  const legacy = await encode((({ layout: _omit, ...rest }) => rest)(root));
-  const withMapData = (payload: { bytes: number; sha256: string }) => ({
-    entry: { ...entry(), mapData: { bytes: payload.bytes, sha256: payload.sha256 } },
-    manifest: { ...local.manifest, mapData: { bytes: payload.bytes, sha256: payload.sha256 } }
-  });
-  const serve = (payload: { bytes: number; sha256: string; body: Uint8Array }, includeLayout = true) => {
-    const refs = [...objects, { key: rootKey, bytes: payload.bytes, sha256: payload.sha256 },
-      ...(includeLayout ? numeric.objects.filter(object => object.key.endsWith('/map-data/layout.json')) : [])];
-    const get = async (key: string, options?: { range?: { offset: number; length: number } }) => {
-      if (key === rootKey) return { size: payload.bytes, customMetadata: { sha256: payload.sha256 }, body: bodyOf(payload.body) };
-      const ref = refs.find(object => object.key === key);
-      if (!ref) return null;
-      const file = await readFile(join(local.root, key));
-      const range = options?.range, bytes = Uint8Array.from(range ? file.subarray(range.offset, range.offset + range.length) : file);
-      return { size: file.length, ...(range ? { range } : {}), customMetadata: { sha256: ref.sha256 }, body: bodyOf(bytes) };
-    };
-    return { get } as unknown as R2Bucket;
-  };
-  const hetero = withMapData(heterogenous);
-  await expect(frameLayout(serve(heterogenous), hetero.manifest, hetero.entry, ctx, signal))
+  await expect(frameLayout({ get } as unknown as R2Bucket, { ...local.manifest, mapData }, { ...entry(), mapData }, ctx, signal))
     .rejects.toMatchObject({ status: 404, code: 'unknown-resource' });
-  const legacyCase = withMapData(legacy);
-  const legacyLayout = frameLayoutSchema.parse(JSON.parse(new TextDecoder().decode(
-    await frameLayout(serve(legacy, false), legacyCase.manifest, legacyCase.entry, ctx, signal))));
-  expect(legacyLayout).toEqual(frameLayoutSchema.parse(JSON.parse(new TextDecoder().decode(
-    await frameLayout(store.bucket, local.manifest, entry(), ctx, signal)))));
 });
 
 it('rechecks frame order when the layout reuses a root parsed for a frame', async () => {
