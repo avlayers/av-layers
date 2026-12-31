@@ -122,9 +122,11 @@ it('holds its ground and flight line in high mountains without lift', () => {
   const groundAt = ([east]: Pos): number => 3450 + (850 * (east - START[0])) / (points[1]![0] - START[0]);
   const flown = flyRoute(points, 13, options, country(over(lift(null, null)), groundAt));
   const svg = routeProfile(flown, { points, relief: { at: (...at) => groundAt(at) }, zones: [] }, W);
+  const h = Number(/height="([\d.]+)"/.exec(svg)![1]);
+  /* the points in the picture: the ground closes below it, left of x = 0 */
   const ys = [...svg.matchAll(/class="(?:ground|route-line)" d="([^"]+)"/g)].flatMap(([, d]) =>
-    [...d!.matchAll(/[ML]-?[\d.]+ (-?[\d.]+)/g)].map(([, y]) => Number(y))
+    [...d!.matchAll(/[ML]([\d.]+) (-?[\d.]+)/g)].map(([, , y]) => Number(y))
   );
-  expect(ys.length).toBeGreaterThan(20);
-  expect(ys.filter(y => y < 0 || y > 132 + 3)).toEqual([]);
+  expect(ys.length).toBeGreaterThan(100);
+  expect(ys.filter(y => y < 0 || y > h)).toEqual([]);
 });

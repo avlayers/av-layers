@@ -67,17 +67,13 @@ function groundUnder(points: readonly Pos[], relief: Relief, metres: number): re
     });
   });
 }
-/** The picture reaches at least this high, and this far over the highest lift, ground or flight line, m. */
+/** The picture reaches at least this high, and this far over the highest lift or ground, m. The flight line stays below that: it climbs under the lift and glides at most 300 m over the ground. */
 const CEILING = { min: 3300, over: 420 };
 const CELLAR = 90;
 function paperOf(flight: Flight, points: readonly Pos[], relief: Relief, w: number, h: number): Paper {
-  const { stretches, metres, way } = flight;
+  const { stretches, metres } = flight;
   const under = groundUnder(points, relief, metres);
-  const highest = Math.max(
-    ...stretches.map(({ top }) => top ?? 0),
-    ...under.map(({ ground }) => ground),
-    ...way.map(([, z]) => z)
-  );
+  const highest = Math.max(...stretches.map(({ top }) => top ?? 0), ...under.map(({ ground }) => ground));
   const hi = Math.max(CEILING.min, highest + CEILING.over);
   const lo = Math.min(...under.map(({ ground }) => ground)) - CELLAR;
   const wide = lineIn(w);
