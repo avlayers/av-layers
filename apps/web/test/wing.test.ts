@@ -145,7 +145,7 @@ describe('the wing', () => {
     expect([S.play, S.route.along > metres / 2, S.t]).toEqual([true, true, NOON]);
     await pass(14_000, 200);
     expect([S.play, S.route.along, S.t]).toEqual([false, metres, NOON]);
-    expect(textOf('[data-id=wing] span')).toBe(format().clock(hourOf(landsAt(routeNow()!))));
+    expect(textOf('[data-id=wing] span')).toBe(format().clock(hourOf(landsAt(routeNow()!)!)));
     await go('play');
     expect([S.play, S.route.along < metres / 10]).toEqual([true, true]);
     finger(profile()).down(100, 560).to(140, 562).to(middle, 562).up();

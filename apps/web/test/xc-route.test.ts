@@ -162,7 +162,7 @@ describe('XC route finder in Route pane', () => {
     resize(DESKTOP);
     await open('route', 'route-page:xc', 'route-xc:fai');
     const orig = routeRun()!;
-    const schedLand = landsAt(routeNow()!);
+    const schedLand = landsAt(routeNow()!)!;
     const link = () => writeLink(S, clockNow(), { run: routeRun() });
     const hasSched = () => link().includes('routeSchedule=');
     const pressed = () => find('[data-act="route-xc:fai"]').getAttribute('aria-pressed');
@@ -193,7 +193,7 @@ describe('XC route finder in Route pane', () => {
     expect(landsAt(routeNow()!)).toBeCloseTo(schedLand, 2);
 
     await runTo({ ...orig, buildId: 'replacement' });
-    const plainLand = landsAt(routeNow()!);
+    const plainLand = landsAt(routeNow()!)!;
     expect(Math.abs(plainLand - schedLand)).toBeGreaterThan(0.02);
 
     S.model = null;
@@ -207,10 +207,10 @@ describe('XC route finder in Route pane', () => {
     use(feed);
     S.model = 'gfs';
     await settle();
-    const gfsLand = landsAt(routeNow()!);
+    const gfsLand = landsAt(routeNow()!)!;
     eq([!routeSpeedNow().schedule, hasSched(), pressed(), gfsLand !== schedLand], [true, false, 'false', true]);
     await go('route-turn', 'route-turn');
-    eq([S.route.scheduledRun, Math.abs(landsAt(routeNow()!) - gfsLand) < 0.01], [null, true]);
+    eq([S.route.scheduledRun, Math.abs(landsAt(routeNow()!)! - gfsLand) < 0.01], [null, true]);
   });
 
   it('gates Pickup ETA on verified XC schedule and never rebinds malformed provenance', async () => {
@@ -295,7 +295,7 @@ describe('XC route finder in Route pane', () => {
     resize(DESKTOP);
     await open('route', 'route-page:xc', 'route-xc:fai');
     const orig = routeRun()!;
-    const schedLand = landsAt(routeNow()!);
+    const sched = landsAt(routeNow()!)!;
     const sent = writeLink(S, clockNow(), { run: orig });
     const coldLoad = async () => {
       await open();
@@ -314,7 +314,7 @@ describe('XC route finder in Route pane', () => {
       use(feed);
       await settle();
       await pass(300);
-      eq([location.search.includes('routeSchedule='), Math.abs(landsAt(routeNow()!) - schedLand) < 0.01], [true, true]);
+      eq([location.search.includes('routeSchedule='), Math.abs(landsAt(routeNow()!)! - sched) < 0.01], [true, true]);
 
       const own = await coldLoad();
       await runTo({ ...orig, buildId: 'replacement' });
@@ -339,7 +339,7 @@ describe('XC route finder in Route pane', () => {
     const mid = latLon(between(pts[0]!, pts[1]!, 0.5));
     const box = { ...DESKTOP, below: 0 };
     const view = fitView(pts, box, WHOLE_WORLD);
-    const dur = landsAt(routeNow()!) - S.t;
+    const dur = landsAt(routeNow()!)! - S.t;
     const inBox = pts.every(p => toScreen(view, box, ...p)[0] > 20 && toScreen(view, box, ...p)[0] < DESKTOP.w - 20);
     eq([pts.length, x1 - x0 < 300, Math.abs(mid.lon) > 179.95, view.k > 1, inBox], [3, true, true, true, true]);
     eq([lengthOf(pts) > 17_500 && lengthOf(pts) < 19_000, dur > 0.5 && dur < 2], [true, true]);

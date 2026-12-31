@@ -9,7 +9,7 @@ import { useBeat } from '../parts/hooks.ts';
 import { WindValue } from '../parts/Values.tsx';
 import { ZoneAt } from '../parts/ZoneAt.tsx';
 import { Climb } from './cells.tsx';
-import { metresNow, reasonAt, reliefOf, warningsOn, zonesOf } from './flight.ts';
+import { metresNow, reasonAt, reliefOf, timeAt, warningsOn, zonesOf } from './flight.ts';
 
 type Place = ReturnType<typeof passingAt>;
 interface PlaceProps {
@@ -32,16 +32,24 @@ function Reason({ place: { at, stretch, z }, ground }: PlaceProps) {
   );
 }
 /** The values at the wing. What has no room is left out from the end, so a warning comes early. */
-function AtPlace({ place, metres }: { readonly place: Place; readonly metres: number }) {
+function AtPlace({
+  place,
+  metres,
+  time
+}: {
+  readonly place: Place;
+  readonly metres: number;
+  readonly time: number | null;
+}) {
   const { clock, distance, height, rise, units } = format();
-  const { at, stretch, t, z } = place;
+  const { at, stretch, z } = place;
   const { air, wind, verdict } = stretch;
   const ground = valueOf(reliefOf(S.route.points))?.at(...at) ?? null;
   const climb = air && z !== null ? climbAt(air.lift, z) : 0;
   const reason = <Reason place={place} ground={ground} />;
   return (
     <>
-      <b>{clock(t)}</b>
+      <b>{time === null ? '–' : clock(time)}</b>
       <span>{distance(metres)}</span>
       {z !== null && (
         <span>
@@ -67,10 +75,15 @@ function Warnings({ flown, of }: { readonly flown: Flight; readonly of: ReturnTy
     const { reason, verdict } = part;
     const metres = reasonAt(flown, part);
     const name = wayReason(part);
-    const time = clock(passingAt(flown, metres).t);
+    const at = timeAt(flown, metres);
+    const time = at === null ? '–' : clock(at);
     const act = `route-at:${Math.round(metres)}`;
     return (
-      <button key={name} data-act={act} aria-label={`${name}, ${time}, ${distance(metres)}`}>
+      <button
+        key={name}
+        data-act={act}
+        aria-label={at === null ? `${name}, ${distance(metres)}` : `${name}, ${time}, ${distance(metres)}`}
+      >
         <Sign icon={REASONS[reason!].icon} name={name} verdict={isWarning(verdict) ? verdict : undefined} />
         <span>{time}</span>
       </button>
@@ -87,7 +100,7 @@ export function RouteValues({ flown }: { readonly flown: Flight }) {
         {warnings.length ? (
           <Warnings flown={flown} of={warnings} />
         ) : (
-          <AtPlace place={passingAt(flown, metres ?? 0)} metres={metres ?? 0} />
+          <AtPlace place={passingAt(flown, metres ?? 0)} metres={metres ?? 0} time={timeAt(flown, metres ?? 0)} />
         )}
       </div>
     </div>

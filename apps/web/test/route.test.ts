@@ -23,6 +23,7 @@ import { lastHour } from '../src/core/time.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { briefCall } from '../src/route/brief.ts';
 import { flight, landsAt, reasonAt, routeNow, verdictAlong } from '../src/route/flight.ts';
+import { routeShot } from '../src/share/shot/route.ts';
 import {
   barNow,
   changed,
@@ -38,6 +39,7 @@ import {
   setLine,
   settle,
   textOf,
+  textsOf,
   use,
   withHours
 } from './app.ts';
@@ -252,14 +254,14 @@ describe('the pages', () => {
     const inTens = (t: number): string => timeText(Math.round(t * 6) / 6);
     use(changed({ along: () => LOADING }));
     await open('route', 'route-load:rofan');
-    /* slow enough that the wind changes the result */
-    S.route.speed = 3;
+    /* slow enough that the wind changes the result without stalling */
+    S.route.speed = 5;
     await go('show:pickup');
     const byLength = NOON + lengthOf(line()) / S.route.speed / 3600;
     expect(time()).toBe(inTens(byLength));
     use(feed);
     await settle();
-    const landing = landsAt(routeNow()!);
+    const landing = landsAt(routeNow()!)!;
     expect([time(), time() === inTens(byLength)]).toEqual([inTens(landing), false]);
     const minutes = [...textOf('.pickup-when')!.matchAll(/(\d+):(\d+)/g)].map(
       ([, h, min]) => Number(h) * 60 + Number(min)
@@ -338,6 +340,61 @@ it('has the wind at a landing from above the ground there, not the one at 10 m',
     eachHour(hour => ({ ...calm(hour), levels: calm(hour).levels.map(level => ({ ...level, ...blow(45, 60) })) }))
   );
   expect(reason).toMatch(/^(wind|aloft)/);
+});
+
+it('withholds landing and post-stall times when headwind stops the wing', async () => {
+  use(calmWeek({ from: 45, speed: 25 }));
+  await open('open:elfer');
+  const start = S.site!.at;
+  const tp1 = step(start, 225, 2500);
+  const tp2 = step(tp1, 45, 3000);
+  await go('route', setLine(start, tp1, tp2, step(tp2, 135, 2500)), 'route-page:legs');
+  S.t = 13;
+  S.route.speed = kmh(20);
+  const HHMM = /^\d{2}:\d{2}$/;
+  const inspect = async (speed: number, overGround = false) => {
+    use(calmWeek({ from: 45, speed }));
+    Object.assign(S.route, { overGround, along: null, selected: null });
+    render();
+    await settle();
+    const head = textOf('.head small')!;
+    const legs = textsOf('.leg time');
+    const goal = textOf('[data-id="turn-3"] span');
+    const warns = textsOf('.values button span');
+    const shot = routeShot()!.text;
+    await go(`route-at:${Math.round(routeNow()!.metres * 0.6)}`);
+    const wing = [
+      textOf('.values b'),
+      find('.route-side[role=slider]').getAttribute('aria-valuetext'),
+      nameOf('[data-id=wing]')
+    ];
+    S.route.along = null;
+    await go('show:pickup');
+    const pickup = [textOf('.pickup-when'), has('[data-act="send-driver"]')];
+    await go('back');
+    return { head, legs, goal, warns, shot, wing, pickup };
+  };
+  const m = (re: RegExp) => expect.stringMatching(re);
+  const s = await inspect(25);
+  expect([s.head, s.legs[0], s.legs.slice(1), s.goal]).toEqual([m(/\b13:00–(?!\d)/), m(HHMM), ['–', '–'], undefined]);
+  expect([s.warns.includes('–'), s.shot.includes('13:00,'), /13:00–\d{2}:\d{2}/.test(s.shot)]).toEqual([
+    true,
+    true,
+    false
+  ]);
+  expect([s.wing, s.pickup]).toEqual([
+    ['–', m(/, –$/), 'Position, –'],
+    ['Arrival unavailable', false]
+  ]);
+  for (const r of [await inspect(12), await inspect(25, true)]) {
+    expect([r.head, r.goal, r.shot]).toEqual([m(/\b13:00–\d{2}:\d{2}\b/), m(HHMM), m(/13:00–\d{2}:\d{2}/)]);
+    expect([r.legs.every(t => HHMM.test(t)), r.wing[0], r.wing[2]]).toEqual([
+      true,
+      m(HHMM),
+      m(/^Position, \d{2}:\d{2}$/)
+    ]);
+    expect([r.pickup[0] !== 'Arrival unavailable', r.pickup[1]]).toEqual([true, true]);
+  }
 });
 
 it('sends the launch height to the instrument even when relief disagrees', async () => {

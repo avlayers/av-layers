@@ -218,7 +218,21 @@ export function warningsOn({ worst, stretches }: Flight): readonly RoutePart[] {
   const all = parts.filter(({ reason }) => reason !== null);
   return all.filter((part, i) => all.findIndex(one => wayReason(one) === wayReason(part)) === i);
 }
+/** Sums of the same lengths in another order differ by less than this, m. */
+const SAME_M = 1e-3;
+/** Time at a distance from the start, h; null past a headwind stall. */
+export function timeAt(flown: Flight, metres: number): number | null {
+  if (flown.stalledAt !== null && metres > flown.stalledAt + SAME_M) return null;
+  return passingAt(flown, metres).t;
+}
+/** Time at turnpoint `i`, h; null past a headwind stall. */
+export function turnTime(flown: Flight, i: number): number | null {
+  if (!i) return flown.times[0]!;
+  const end = flown.stretches.findLast(({ leg }) => leg === i);
+  if (flown.stalledAt !== null && end && end.metres + end.length > flown.stalledAt + SAME_M) return null;
+  return flown.times[i] ?? null;
+}
 /** The name of the speed that is set. */
 export const speedName = (): string => (routeSpeedNow().overGround ? 'Average ground speed' : 'Average speed');
-/** Time of the landing. */
-export const landsAt = ({ times }: Flight): number => times.at(-1)!;
+/** Time of the landing; null if wind stops the wing on the way. */
+export const landsAt = ({ times, stalledAt }: Flight): number | null => (stalledAt === null ? times.at(-1)! : null);
