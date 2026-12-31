@@ -3,7 +3,10 @@
  * in packages/sky/sky.css, and the Windgram and the Sounding in packages/charts/charts.css. Shared pictures carry a copy of this layer.
  */
 @layer drawing {
-  .hill,
+  /* the hill carries the numbers of the hours, so it takes the darker fill under text */
+  .hill {
+    fill: var(--lift-chip);
+  }
   .thumb-lift {
     fill: var(--lift);
   }

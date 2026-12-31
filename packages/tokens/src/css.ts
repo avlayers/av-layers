@@ -67,6 +67,7 @@ const lift = LIFT_STEPS.map(step =>
     {
       lift: wm(`lift-${step}`),
       'on-lift': wm(`on-lift-${step}`),
+      'lift-chip': wm(`lift-chip-${step}`),
       'lift-text': wm(`lift-text-${step}`)
     },
     '--'

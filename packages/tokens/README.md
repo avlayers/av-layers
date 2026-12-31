@@ -24,7 +24,9 @@ test fails if the stylesheet is out of date, or if text has a contrast below 4.5
 on its surface.
 
 `data-look` switches the look of the page or of a part of it. `data-verdict` and
-`data-lift` colour an element by its call or its climb rate.
+`data-lift` colour an element by its call or its climb rate. Text on a climb
+colour stands on `--lift-chip`, which is darker than `--lift` where white text
+needs it.
 
 To add a colour, give it a value for the light and the dark look. To add a map
 style, add it to `LANDS` and to
