@@ -284,6 +284,9 @@ export function reserveOptionalAllocation(bytes: number): (() => void) | undefin
 /** A permit for a route estimate's lattice, held while its weather and airspace load. ICON-EU at 67° N with 24 daylight hours needs the most, about 9 MB. */
 export const reserveLatticeAllocation = allocationShare(MAX_IN_FLIGHT_READ_BYTES / 2);
 
+/** The Cache API of the data centre, absent outside a Worker. */
+export const edgeCache = (): Cache | undefined => typeof caches === 'undefined' ? undefined : (caches as CacheStorage & { default?: Cache }).default;
+
 /** A Cache API lookup slower than this is a miss: a stalled cache must not hold a request past the client's timeout. */
 export const CACHE_MATCH_TIMEOUT_MS = 1000;
 /** `cache.match(request)`, as undefined when it rejects or outlasts `CACHE_MATCH_TIMEOUT_MS`; a late hit's body is discarded. */

@@ -1209,23 +1209,21 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     expect(inFlightAllocationBytes()).toBe(0);
   });
 
-  it('returns a finished route when the deadline comes due on the turn after the solve', async () => {
-    const { f } = makeFixtureWithMapData(), native = globalThis.setTimeout, held: (() => void)[] = [];
-    const perfSpy = vi.spyOn(performance, 'now').mockReturnValue(0);
-    // The deadline timer is held, then runs just ahead of the first zero-delay turn, as when the Worker clock catches up.
-    const timerSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number, ...rest: []) => {
-      if (ms === 12_000) { held.push(run); return native(() => {}, 0); }
-      if (ms === 0) for (const due of held.splice(0)) native(due, 0);
-      return native(run, ms, ...rest);
-    }) as typeof setTimeout);
+  // The deadline falls due during the longer solve.
+  it.each([[5_000, 5_000], [13_000, 12_000]])('returns the route of a %i ms solve and reports %i ms', async (solve, reported) => {
+    const { f } = makeFixtureWithMapData();
+    // A Worker clock: it stands still until the lookup after the solve, then every timer fires at its own time.
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'], now: NOW });
+    vi.stubGlobal('caches', { default: {
+      async match(request: Request) { if (request.url.includes('/route-estimate')) await vi.advanceTimersByTimeAsync(solve); }
+    } });
     try {
       const res = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`,
         workerEnv(estimateBucket(f), { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' }));
       expect(res.status).toBe(200);
-      expect(held).toEqual([]);
+      expect(res.headers.get('server-timing')).toContain(`solve;dur=${reported}.00`);
     } finally {
-      timerSpy.mockRestore();
-      perfSpy.mockRestore();
+      vi.unstubAllGlobals();
     }
   });
 
