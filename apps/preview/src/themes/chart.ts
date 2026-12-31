@@ -4,8 +4,6 @@ export const chartChrome = { id: 'chart', label: 'Chart-Crisp Topo', ...DAYLIGHT
 
 export const chartLift = {
   remap: true,
-  liftMode: 'stepped-contour',
-  liftContourStepM: 500,
   liftStops: [
     { at: 0, r: 248, g: 231, b: 180, a: 34 },
     { at: 500, r: 244, g: 199, b: 112, a: 108 },

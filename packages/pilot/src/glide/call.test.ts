@@ -44,6 +44,11 @@ it('is in limits in calm air over a plain, and a no without a path', () => {
   expect(say({ to: eastOf(400) })).toBe('no too-low');
   expect(callOf({ to: KREUZJOCH })).toMatchObject({ verdict: 'no', reason: 'too-low', zone: null });
 });
+it('is a no below the wanted height at the goal, and marginal less than 100 m over it', () => {
+  const { arrivalHeight } = glideTo(map, GOAL)!;
+  const over = (metres: number): string => say({ goalHeight: arrivalHeight - metres });
+  expect([-1, 1, 99, 101].map(over)).toEqual(['no too-low', 'care just', 'care just', 'ok']);
+});
 it('is never better than the call of the start', () => {
   const from = (start: Settled): string => say({ start });
   expect(from({ verdict: 'care', reason: 'gust', soft: false })).toBe('care gust');
@@ -62,7 +67,9 @@ describe('the weather', () => {
     ['ok? gust-unchecked', { gust: null }],
     ['ok? storm-unchecked', { risks: null }],
     ['ok? outlook', { rough: 'outlook' }],
-    ['unknown missing', { rain: null }]
+    ['unknown missing', { rain: null }],
+    ['care sight', { sight: 3000 }],
+    ['no sight', { sight: 1200 }]
   ])('at the goal counts as at the start: %s', (words, change) => {
     expect(say({ over: onlyThere({ ...CALM, ...change }) })).toBe(words);
   });

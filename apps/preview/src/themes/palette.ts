@@ -42,11 +42,7 @@ export function themeLiftLegendColors(theme: MapTheme, edges: readonly number[] 
   for (let i = 0; i < count; i++) {
     const lo = edges[i] ?? 0;
     const hi = edges[i + 1] ?? (lo + 300);
-    const mid = (lo + hi) * 0.5;
-    const sampleAt = opt.liftMode === 'stepped-contour' && opt.liftContourStepM > 0
-      ? Math.floor(mid / opt.liftContourStepM) * opt.liftContourStepM + opt.liftContourStepM * 0.5
-      : mid;
-    sampleStops(stops, sampleAt, pixel, 0);
+    sampleStops(stops, (lo + hi) * 0.5, pixel, 0);
     colors.push(rgbaCss(pixel[0]!, pixel[1]!, pixel[2]!, Math.max(96, pixel[3]!)));
   }
   return colors;

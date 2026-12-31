@@ -43,14 +43,31 @@ const good: Edit = ({ layers }) => {
 const and = (edit: Edit): Edit => (frame, launch) => { good(frame, launch); edit(frame, launch); };
 const utcHour = (frame: PointFrame) => new Date(frame.validTime).getUTCHours();
 
+/** A template frame, frozen through, so an edit that reaches past what `own` copies throws instead of leaking into the next launch (a typed array, which cannot be frozen, would throw here). */
+const frozen = <T,>(value: T): T => { if (value && typeof value === 'object') { for (const item of Object.values(value)) frozen(item); Object.freeze(value); } return value; };
+/** A launch's own copy of a template frame: the parts edits change (its cells, profile levels and derived values). Far cheaper than structuredClone over a 99-day call. */
+const own = ({ layers, profile, derived, ...frame }: PointFrame): PointFrame => ({ ...frame,
+  layers: Object.fromEntries(Object.entries(layers).map(([id, cell]) => [id, cell && { ...cell }])),
+  profile: profile && { ...profile, levels: profile.levels.map(level => ({ ...level })) },
+  ...derived ? { derived: { ...derived } } : {} }) as PointFrame;
 /** The sample and profile fixtures are uniform. Load them once per run before editing the weather of each launch. */
 const templates = new WeakMap<PinnedBuild, Promise<readonly PointFrame[]>>();
-function template(run: PinnedBuild) {
+/** Encoded launch tiles by edit, run and members. */
+const tiles = new WeakMap<Edit, WeakMap<PinnedBuild, Map<string, Uint8Array>>>();
+/** Each day run's shift from the fixture's run: its template is the fixture's, moved. */
+const shifts = new WeakMap<PinnedBuild, number>();
+function template(run: PinnedBuild): Promise<readonly PointFrame[]> {
   let frames = templates.get(run);
+  const shift = shifts.get(run);
+  if (!frames && shift !== undefined) {
+    const moved = (time: string) => new Date(Date.parse(time) + shift).toISOString();
+    frames = template(build).then(base => base.map(({ validTime, intervalStart, intervalEnd, ...frame }) => frozen({ ...frame, validTime: moved(validTime), intervalStart: moved(intervalStart), intervalEnd: moved(intervalEnd) } as PointFrame)));
+    templates.set(run, frames);
+  }
   if (!frames) {
     const source = new LaunchClient({ baseUrl: 'https://api.test', now: () => now,
       fetchImpl: async input => Response.json(fixturePointFetch(run, String(input))) });
-    frames = source.pointSeries(run, place, { terrain: false, visibility: true }).load('forecast', signal).then(result => result.frames);
+    frames = source.pointSeries(run, place, { terrain: false, visibility: true }).load('forecast', signal).then(result => result.frames.map(frozen));
     templates.set(run, frames);
   }
   return frames;
@@ -92,7 +109,12 @@ function api(edit: Edit, { runs = [build], kept, complete, without = [], gone = 
       const { launches } = await nearbyLaunches(options.appOrigin, place, 20, undefined, signal);
       const members = launches.filter(launch => { const { x, y } = launchTileAt(launch.lat, launch.lon); return x === Number(tile[1]) && y === Number(tile[2]) && !leaveOut(run, launch); });
       if (!members.length) return json({ title: 'no-launches' }, 404);
-      return new Response(tileOf(run, members, await template(run)) as Uint8Array<ArrayBuffer>);
+      // A run's tile under one edit is the same on every call: the 99-day tests read each many times over.
+      const byRun = tiles.get(edit) ?? tiles.set(edit, new WeakMap()).get(edit)!, held = byRun.get(run) ?? byRun.set(run, new Map()).get(run)!;
+      const key = members.map(launch => `${launch.lat},${launch.lon},${unrated(run, launch)}`).join(';');
+      let body = held.get(key);
+      if (!body) held.set(key, body = tileOf(run, members, await template(run)));
+      return new Response(body as Uint8Array<ArrayBuffer>);
     }
     if (/\/(sample|profile)$/.test(url.pathname)) {
       const body = fixturePointFetch(run, url.href) as { frames: PointFrame[] }, at = { lat: Number(url.searchParams.get('lat')), lon: Number(url.searchParams.get('lon')) };
@@ -105,7 +127,7 @@ function api(edit: Edit, { runs = [build], kept, complete, without = [], gone = 
   } });
   function tileOf(run: PinnedBuild, launches: readonly NearLaunch[], source: readonly PointFrame[]) {
     const frames = launches.map(launch => {
-      const read = structuredClone(source);
+      const read = source.map(own);
       read.forEach(frame => edit(frame, launch));
       if (unrated(run, launch)) for (const { layers } of read) if (layers['star-rating']) Object.assign(layers['star-rating'], { value: null, status: 'outside-domain' });
       return read;
@@ -132,9 +154,18 @@ function dayRuns(first: string, count: number): PinnedBuild[] {
   return Array.from({ length: count }, (_, i) => {
     const shift = Date.parse(`${first}T00:00:00Z`) + i * 86_400_000 - Date.parse('2026-10-30T00:00:00Z'), moved = (time: string) => new Date(Date.parse(time) + shift).toISOString();
     const made = moved(build.manifest.createdAt), run = copy({ buildId: `${made.slice(0, 10).replaceAll('-', '')}T000001Z-00000000-0000-4000-8000-000000000000`, createdAt: made, cycle: moved(build.manifest.cycle) });
-    return { ...run, manifest: { ...run.manifest, frames: run.manifest.frames.map(frame => ({ ...frame, validTime: moved(frame.validTime), intervalStart: moved(frame.intervalStart), intervalEnd: moved(frame.intervalEnd) })) } };
+    const day = { ...run, manifest: { ...run.manifest, frames: run.manifest.frames.map(frame => ({ ...frame, validTime: moved(frame.validTime), intervalStart: moved(frame.intervalStart), intervalEnd: moved(frame.intervalEnd) })) } };
+    shifts.set(day, shift);
+    return day;
   }).reverse();
 }
+
+it('gives a day run the template its own point fetch would give', async () => {
+  for (const day of dayRuns('2026-07-24', 2)) {
+    const source = new LaunchClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => Response.json(fixturePointFetch(day, String(input))) });
+    expect(await template(day)).toEqual((await source.pointSeries(day, place, { terrain: false, visibility: true }).load('forecast', signal)).frames);
+  }
+});
 
 beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(readFileSync(new URL(`../../preview/public${new URL(url).pathname}`, import.meta.url))))); });
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -656,6 +687,17 @@ it('tests the wind 750 m up where the launch stands clear of the model\'s ground
   const level = await pointAt(good, { limits: { max_wind_kmh: 18.1 }, launch_altitude_msl_m: 1500 });
   expect(reasonsOf(level)).not.toContain('wind-aloft-over-your-wind');
   expect(level.day.windows).toHaveLength(1);
+});
+
+it('calls a hazard hour unchecked only when an input was not read', async () => {
+  // 57.6 km/h gusts at 16:00 local; then the same hour with its rain unread.
+  const gusts = and(frame => { if (utcHour(frame) === 15 && frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 16; });
+  const hourAt = async (edit: Edit) => (await pointAt(edit)).day.hours!.find(hour => hour.local_time === '16:00') as { reasons?: string[]; missing_checks: string[] };
+  expect(await hourAt(gusts)).toMatchObject({ checked: 'warning', hazards: ['gusts'], missing_checks: [], reasons: ['gusts', 'gusts-over-launch-limit'] });
+  const dry = and((frame, launch) => { gusts(frame, launch); if (utcHour(frame) === 15 && frame.layers['precip-rate']) Object.assign(frame.layers['precip-rate'], { value: null, status: 'unavailable' }); });
+  const unread = await hourAt(dry);
+  expect(unread.missing_checks).toContain('rain');
+  expect(unread.reasons).toEqual(['gusts', 'gusts-over-launch-limit', 'unchecked']);
 });
 
 it('keeps to the asked hours, and still says what comes after them', async () => {

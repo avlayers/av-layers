@@ -1039,7 +1039,7 @@ it('retains configured fine and native masks within the cache budget', async () 
   expect(coldReads).toBe(fixtures.length * 2);
   for (const item of fixtures) (await resolveSparseCoverage(bucket, item.surface, undefined, item.descriptor.bounds)).release();
   expect(reads).toBe(coldReads);
-  // All 20 configured fine and native masks stay resident at ~15.0 MiB within the 22 MiB coverage budget.
+  // All 20 configured fine and native masks stay resident at ~15.0 MiB within the 19.375 MiB coverage budget.
   expect(coverageMemory(bucket).cachedBytes).toBeLessThanOrEqual(16 * 1024 * 1024);
   expect(coverageMemory(bucket).cachedBytes).toBeLessThanOrEqual(ISOLATE_CACHE_BUDGETS.coverage);
   expect(coverageMemory(bucket).leasedBytes).toBe(0);

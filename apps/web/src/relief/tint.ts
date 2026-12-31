@@ -8,7 +8,7 @@ import { S, shownLayer } from '@av/state';
 import { mapStyle } from '@av/tokens';
 import { createColours, type Drawn } from '../map/colours.ts';
 import { layerAt, xcHour } from '../map/fields.ts';
-import { lostIn, summitsIn } from '../map/nodata.ts';
+import { lostIn } from '../map/nodata.ts';
 import { areaOf, type Part } from './ground.ts';
 import { isLandDark } from './land.ts';
 import { hatchLost, lostParts } from './lost.ts';
@@ -24,14 +24,10 @@ const coloursOn: Readonly<Record<Part, ReturnType<typeof createColours>>> = {
 const lostOn = new Cache<Part, readonly Rect[]>(2);
 const hazardOn = new Cache<Part, readonly Rect[]>(2);
 const NO_HAZARD: readonly Rect[] = [];
-function lostOver(world: World, part: Part, colours: Drawn | null): readonly Rect[] {
+function lostOver(world: World, part: Part): readonly Rect[] {
   const area = areaOf(world, part);
   const lost = lostIn(area);
-  return lostOn.of(part, () => [...lostParts(area.box, lost.at), ...summitsIn(colours)], [
-    ...area.box,
-    ...lost.fields,
-    colours?.grid
-  ]);
+  return lostOn.of(part, () => lostParts(area.box, lost.at), [...area.box, ...lost.fields]);
 }
 function hazardOver(world: World, part: Part): readonly Rect[] {
   if (shownLayer() !== 'xc' || !S.xc.hatches) {
@@ -57,7 +53,7 @@ export function tintOver(world: World, redraw: () => void): Tint {
     return layer && coloursOn[part](layer, { area, needed: area.box, sampled: area.box, isDark, redraw });
   };
   const overlays = { fine: colours('fine'), wide: colours('wide') };
-  const lost = { fine: lostOver(world, 'fine', overlays.fine), wide: lostOver(world, 'wide', overlays.wide) };
+  const lost = { fine: lostOver(world, 'fine'), wide: lostOver(world, 'wide') };
   const hazard = { fine: hazardOver(world, 'fine'), wide: hazardOver(world, 'wide') };
   const size = SIZE[reach ? 'reach' : 'colours'];
   return {

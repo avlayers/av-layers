@@ -16,7 +16,7 @@ import {
 } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import { chosen, feed, fullHour, glideWing, hourAt, hourOver, S } from '@av/state';
-import { AROUND, glideStart, reliefAround } from './start.ts';
+import { glideStart, goFar, radiusOf, reachesOut, reliefAround } from './start.ts';
 
 /** The end of the glide that is dragged. */
 type End = 'start' | 'goal';
@@ -58,14 +58,30 @@ function searched(start: GlideStart): GlideMap | null {
     wind !== null,
     isRough
   ].join();
-  return maps.of(key, () => glideMap(start), [relief, wind]);
+  return farther(
+    maps.of(key, () => glideMap(start), [relief, wind]),
+    start,
+    searched
+  );
+}
+/** A search that ended at the edge of the ground around its start, made again over the ground beyond. Null while that loads. */
+function farther(
+  map: GlideMap | null,
+  start: GlideStart,
+  search: (start: GlideStart) => GlideMap | null
+): GlideMap | null {
+  if (!map || !reachesOut(map)) return map;
+  goFar(start.at);
+  const relief = valueOf(reliefAround(start.at));
+  /* without the ground beyond, the edge stays a wall */
+  return relief && (relief === start.relief ? map : search({ ...start, relief }));
 }
 const overStart = new Cache<'hour', AreaWind>(1);
 /** The wind of the open hour over the whole area, or the one over the start while that is loading or missing. */
 function windNow({ at, alt }: GlideStart): AreaWind | null {
   if (S.glide.still) return null;
   const has = (w: AreaWind | null | undefined): w is AreaWind => !!w?.at(at[0], at[1], alt);
-  const area = valueOf(feed().winds(fullHour(S.t), boxAround(at, AROUND), chosen()));
+  const area = valueOf(feed().winds(fullHour(S.t), boxAround(at, radiusOf(at)), chosen()));
   if (has(area)) return area;
   const hour = hourAt(latLon(at), S.t);
   const start = hour && overStart.of('hour', () => windFromColumns(() => hour), [hour]);
@@ -105,7 +121,8 @@ export function lineAt(goal: Pos, t: number, air: Along): Glide | null {
     const wind = S.glide.still ? null : windFromColumns(at => hourOver(air, at, t));
     /* this wind is that on the straight line, so no way around it is better */
     const isWorthwhile = (): boolean => wind !== null && isInRange(calm, goal, wind);
-    return bestGlide(calm, goal, wind, () => (isWorthwhile() ? glideMap({ ...calm, wind, isRough }) : null));
+    const search = (start: GlideStart): GlideMap | null => farther(glideMap(start), start, search);
+    return bestGlide(calm, goal, wind, () => (isWorthwhile() ? search({ ...calm, wind, isRough }) : null));
   };
   return paths.of([keyOf(goal), t, S.glide.still, isRough].join('|'), make, [calm, air]);
 }

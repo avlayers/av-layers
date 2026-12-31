@@ -1,6 +1,6 @@
 import { DAY_MS, HOUR_MS } from '@av/contracts/time';
 import { KPH_PER_MPS } from '@av/contracts/units';
-import { gustWindowExcessKmh } from '@av/soaring';
+import { gustWindowExcessKmh, lerpAnchors } from '@av/soaring';
 import { STAR_GUST_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
 import * as z from 'zod';
 
@@ -100,18 +100,6 @@ interface RunIfsGustCoeffSweepOptions {
 
 function clamp01(value: number): number {
   return value <= 0 ? 0 : value >= 1 ? 1 : value;
-}
-
-function lerpAnchors(x: number, anchors: readonly (readonly [number, number])[]): number {
-  if (x <= anchors[0]![0]) return anchors[0]![1];
-  for (let i = 1; i < anchors.length; i++) {
-    const [x0, y0] = anchors[i - 1]!;
-    const [x1, y1] = anchors[i]!;
-    if (x <= x1) {
-      return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
-    }
-  }
-  return anchors[anchors.length - 1]![1];
 }
 
 function round(value: number, decimals = 4): number {

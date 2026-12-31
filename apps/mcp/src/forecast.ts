@@ -11,8 +11,9 @@ import { PRODUCTS } from '@av/contracts/models';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { isDark, type Light } from '@av/pilot';
 import { askedDates, FULL_DAYS, keptList, MORNING, pastDays, pastDaysFit, pastFits, pastLists, pastModel, reachOf, runMonths } from './history.ts';
-import { applied, cause, daylightHourOpen, daylightOver, daysRanked, dayWindows, hourOf, judgeHour, localTime, reading, round, lowVisibility, MELLOW, NOT_ASSESSED, rulesOf, WINDOWS, withReason, type Goal, type Hour, type Rules } from './hours.ts';
+import { applied, cause, daylightHourOpen, daylightOver, daysRanked, dayWindows, hourOf, judgeHour, localTime, reading, round, lowVisibility, MELLOW, NO_STARS, NOT_ASSESSED, rulesOf, WINDOWS, withReason, type Goal, type Hour, type Rules } from './hours.ts';
 import { launchByDeadline, directions, distanceKm, LAUNCH_TILE_READS, launchAt, nearbyLaunches, launchName, nearRow, SAME_PLACE_KM, siteAt, type LaunchAt, type NearLaunch } from './launches.ts';
+import { LINES_PER_HOUR } from './area.ts';
 import { overnightRain } from './rain.ts';
 import { AFTERNOON, AskError, appLink, autoPicker, basis, covers, pinnedBuild, today, weekday, type Api, type Options, type Place } from './runs.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
@@ -221,7 +222,7 @@ export async function pointForecast(api: Api | PointApi, request: PointRequest, 
       return [tail ? withReason(hour, { id: 'unchecked', kind: 'unchecked' }) : hour];
     });
     const windows = dayWindows(judged, { rules, uncertain, mapped, cutMs: light.daylight(lastMapped + HOUR_MS) ? lastMapped : null });
-    const reasons = new Map(judged.map(hour => [hour.validTime, [...new Set(hour.reasons.map(({ id }) => id))]]));
+    const reasons = new Map(judged.map(hour => [hour.validTime, [...new Set(hour.reasons.map(({ id }) => id).filter(id => id !== NO_STARS))]]));
     const withHours = (request.detail ?? (count === 1 || request.include_night ? 'hours' : 'day')) === 'hours';
     const listing = (index: number) => { const ids = reasons.get(frames[index]!.validTime); return { ...read(index), ...(ids?.length ? { reasons: ids } : {}) }; };
     const hours = listed.map(read), night = request.include_night ? indices.filter(index => !listed.includes(index)).map(read) : null;
@@ -318,7 +319,7 @@ const GLOSSARY = {
   bl_convergence_mps: 'Boundary-layer vertical motion from convergence in m/s, positive up and negative down. The daily max is the highest signed value. All max fields use available hours still ahead or in progress. Missing readings are unknown. Measured zeros are retained.',
   visibility_m: `Shown under ${SURFACE_VISIBILITY_BANDS_M.reduced / 1000} km; under ${SURFACE_VISIBILITY_BANDS_M.veryLow} m is fog, or heavy rain or snow.`,
   storm_bolts: 'area: the map\'s storm bolts in the circle. none only when every hour ahead was read in full with no bolt: say "no storm bolts in the model", never "no storms". not_known: part of the circle or the day was not read. Read skill with it.',
-  convergence_lines: 'area: the map\'s Convergence lines (experimental), lines of rising air in the model traced at levels_mps; on grids up to 12 km and in daylight only. not_evaluated: most of the circle is stable, shallow or showery air, where the model judges no convergence; not_known: not read. Neither is "no lines".',
+  convergence_lines: `area: the map's Convergence lines (experimental), lines of rising air in the model traced at levels_mps; on grids up to 12 km and in daylight only. An hour lists its ${LINES_PER_HOUR} nearest; more_lines counts the rest. not_evaluated: most of the circle is stable, shallow or showery air, where the model judges no convergence; not_known: not read. Neither is "no lines".`,
   read_share: 'area: share of the circle read that hour; below 1, the rest (unread or outside the model, see coverage_share) is unknown.',
   coverage_share: 'area: share of the circle inside the model; the rest is unknown.',
   ring_resolution_km: 'area: cells this wide make rings and distances under it uncertain by about one cell.',

@@ -464,6 +464,23 @@ it('uses native kilometres on projected and rotated fields', async () => {
   }
 });
 
+it('lists three convergence lines an hour and counts the ones it leaves out', async () => {
+  // Three parallel ridges of thin-line strength around the place at 14:00: the tracer draws a line along each side, six in all.
+  // Further out, a patch with a bold core: the core is told on the patch, not counted apart.
+  const { x: centre, y: middle } = cellOf(place.lat, place.lon), across = [-12, 0, 12].map(dx => centre + dx);
+  const patch = (x: number, y: number, half: number) => Math.abs(x - centre - 24) <= half && Math.abs(y - middle) <= half;
+  const at = async (mps: number) => {
+    const answer = await areaForecast(api(build(), { convergence: (x, y, h) => ({ mps: h !== 12 ? 0 : patch(x, y, 2) ? 2 * mps : across.some(ridge => Math.abs(x - ridge) <= 1) || patch(x, y, 8) ? mps : 0 }) }).client,
+      ask({ radius_km: 40, parts: ['convergence'], detail: 'hours' }), options());
+    if (answer.kind !== 'ok') throw new Error(answer.kind);
+    return answer.convergence as { levels_mps: { thin: number; bold: number }; hours: { local_time: string; lines: unknown; more_lines?: number }[] };
+  };
+  const { levels_mps: { thin, bold } } = await at(0), { hours } = await at((thin + bold) / 2);
+  expect(hours.find(row => row.local_time === '14:00')).toMatchObject({ lines: [{ bold: false }, { bold: false }, { bold: false }], more_lines: 4 });
+  // An hour with no more lines than it lists has no count.
+  expect(hours.filter(row => 'more_lines' in row)).toHaveLength(1);
+});
+
 it('traces a convergence line through the circle and reads no-lift cells as not evaluated', async () => {
   const line = cellOf(place.lat, place.lon + 0.1);
   const weather: Weather = { convergence: (x, y, h) => Math.abs(x - line.x) <= 1 && h === 12 ? { mps: 3 } : { mps: 0, status: x < line.x - 20 ? STATUS_NO_LIFT : STATUS_VALID } };

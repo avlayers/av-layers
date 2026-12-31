@@ -5,18 +5,20 @@ import {
 import { runBounded, type XcFrameMeta } from '@av/xc';
 import { ensureLive } from './http';
 import { fail } from './problem';
-import { binaryRead, countCacheHit, getR2Object, readBoundedStream, readObjectBytes, readVerifiedRange, reserveOptionalAllocation, type WaitContext } from './resources';
+import { binaryRead, ByteCache, countCacheHit, getR2Object, ISOLATE_CACHE_BUDGETS, perBucket, readBoundedStream, readObjectBytes, readVerifiedRange, reserveOptionalAllocation, type WaitContext } from './resources';
 import { ABSENT_MS } from './tile-file';
-import { windObjects } from './wind-data';
 
 type Entry = StoredModelPointer['retained'][number];
 const invalid = (): never => fail(503, 'publication-invalid', 'Invalid route weather');
 export class PrunedRouteWeather extends Error {}
 
-/** The directory is published last, outside the locked build. Cache its verified bytes with the other map objects. */
+const indexes = new WeakMap<R2Bucket, ByteCache<string, Uint8Array>>();
+const routeIndexes = (bucket: R2Bucket) => perBucket(indexes, bucket, () => new ByteCache(16, ISOLATE_CACHE_BUDGETS.routeIndexes));
+
+/** The directory is published last, outside the locked build. Cache its verified bytes apart from the map objects, which it would crowd out. */
 async function directory(bucket: R2Bucket, key: string, id: string, m: ManifestV5, entry: Entry, ctx: WaitContext, signal: AbortSignal) {
   const map = entry.mapData!;
-  const cache = windObjects(bucket);
+  const cache = routeIndexes(bucket);
   let bytes = cache.get(id);
   if (bytes) countCacheHit(ctx);
   else {
@@ -134,7 +136,7 @@ export function routeWeather(bucket: R2Bucket, m: ManifestV5, entry: Entry, fram
       });
       ensureLive(entry.expiresAt);
       if (pruned) {
-        windObjects(bucket).set(id, new Uint8Array(0), 64, Date.now() + ABSENT_MS);
+        routeIndexes(bucket).set(id, new Uint8Array(0), 64, Date.now() + ABSENT_MS);
         throw new PrunedRouteWeather();
       }
       if (ctx.metrics && end === frames.length) ctx.metrics.routeWeather = true;

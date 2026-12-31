@@ -465,6 +465,8 @@ function rainPart(read: FieldRead | null, field: Missing, circle: Lattice | null
 }
 
 interface Line { bold: boolean; extent_km: number; axis: string; nearest_km: number; direction_from_place: string; ends?: number[][]; centre?: number[]; cut_at_edge?: true; bold_core_km?: number; near: number; box: [number, number, number, number] }
+/** Lines an hour lists, nearest first: it bounds the answer; `longest_bold` covers them all. */
+export const LINES_PER_HOUR = 3;
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
 /**
@@ -521,7 +523,8 @@ function convergencePart(read: FieldRead | null, field: Missing, circle: Lattice
     if (verdict === 'none') checkedClear = true;
     if ((verdict === 'lines' || verdict === 'none') && evaluated < LINE_COVERAGE.partialBelow) partly.push(hour);
     if (verdict === 'lines') found.push(hour); else if (verdict === 'not_evaluated') unevaluated.push(hour); else if (verdict === 'not_known') unknown.push(hour);
-    rows.push({ local_time: hour.label, evaluated_share: evaluated, lines: verdict === 'lines' ? shown.slice(0, 3).map(({ near: _, box: __, ...line }) => line) : verdict });
+    rows.push({ local_time: hour.label, evaluated_share: evaluated, lines: verdict === 'lines' ? shown.slice(0, LINES_PER_HOUR).map(({ near: _, box: __, ...line }) => line) : verdict,
+      ...shown.length > LINES_PER_HOUR ? { more_lines: shown.length - LINES_PER_HOUR } : {} });
   }
   return {
     available: true as const,

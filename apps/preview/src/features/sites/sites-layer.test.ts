@@ -167,6 +167,24 @@ describe('SitesChannel', () => {
     }
   });
 
+  it('draws a first tile of 100 launches without looking any up, all kept as tile launches (#2088)', async () => {
+    const map = fakeMap();
+    const names = Array.from({ length: 100 }, (_, i) => `Launch ${i}`);
+    const body = { pge: { name: names, lat: names.map((_, i) => i ? 10 : 4_600_000), lon: names.map((_, i) => i ? 10 : 700_000) } };
+    const catalog = new SiteCatalog(url => Promise.resolve(Number(/(\d+)\.json$/.exec(url)![1]) === tileKey(46, 7) ? body : {}));
+    const launchAt = vi.spyOn(catalog, 'launchAt');
+    const channel = new SitesChannel(map as unknown as Map, view(), catalog);
+    await settle();
+    expect(launchAt).not.toHaveBeenCalled();
+    expect(map.sources['av-sites']!.data.features).toHaveLength(100);
+    // Unstarring a starred tile launch keeps it on the map: it counts as coming from a tile.
+    channel.setSaved([{ name: 'Launch 99', lat: 46.0099, lon: 7.0099 }]);
+    channel.setSaved([]);
+    expect(map.sources['av-sites']!.updateData).toHaveBeenLastCalledWith({
+      update: [{ id: 99, removeAllProperties: true, addOrUpdateProperties: [{ key: 'n', value: 'Launch 99' }] }]
+    });
+  });
+
   it('draws the tiles around a rested view as dots and truncated names', async () => {
     const { map } = await rested();
     expect(map.layers['av-sites-dot']).toMatchObject({ minzoom: 6, maxzoom: 11 });

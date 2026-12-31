@@ -17,7 +17,7 @@ import type { GridField } from '@av/records/sampler';
 import type { NormalizedFrame } from './inputs.js';
 import type { DepthBranch, StarModel } from '@av/soaring';
 import type { TerrainReference } from './terrain-reference.js';
-import { createNativeColumnScratch, readNativeColumn } from './column-input.js';
+import { createNativeColumnScratch, readCell, readNativeColumn } from './column-input.js';
 import { prepareNativeFields } from './native-fields.js';
 
 
@@ -171,9 +171,6 @@ export function deriveFrame(
   const native = nativeLayers.length ? prepareNativeFields(frame, mask, nativeLayers, options?.nativeCoverage, options?.starModel, options?.terrainReference, precipitation?.storm, options?.cloudBits) : undefined;
   if (native) Object.assign(result, native.fields);
 
-  const read = (values: Float32Array, missing: Uint8Array, i: number): number =>
-    missing[i] ? NaN : values[i];
-
   const totalLevels = frame.pressurePa !== undefined ? frame.pressurePa.length : frame.pressureLevelsHpa.length;
   const column = createNativeColumnScratch(totalLevels);
 
@@ -186,11 +183,11 @@ export function deriveFrame(
     if (!getBit(mask.output, index) && !getBit(mask.halo, index)) {
       throw new Error('Acquisition returned inactive index');
     }
-    const terrain = read(frame.terrainM, frame.missing.terrain, i);
+    const terrain = readCell(frame.terrainM, frame.missing.terrain, i);
     const daylight = isDaylight(index);
     const cloudSupport = native?.write(i, daylight, daylight && isSunUp(index)) ?? 0;
     if (precipitation) {
-      const rain = read(frame.precipitationMmPerHour!, frame.missing.precipitation!, i);
+      const rain = readCell(frame.precipitationMmPerHour!, frame.missing.precipitation!, i);
       const rainStatus = precipitationRateStatus(rain);
       if (options?.scalarRejections && Number.isFinite(rain) && rainStatus === STATUS_UNAVAILABLE && getBit(mask.output, index)) {
         options.scalarRejections['precip-rate'] = (options.scalarRejections['precip-rate'] ?? 0) + 1;

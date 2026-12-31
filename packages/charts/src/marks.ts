@@ -112,13 +112,21 @@ const areaOf = (left: number, right: number, y: number): Area => [
   right + TEXT.around,
   y + TEXT.around
 ];
+/** The name of a day, with its mark where both fit before the climb rate, the mark alone where only it does. */
+function nameOf(paper: Paper, camera: Camera, day: number, best: Best | null): string {
+  const name = paper.view.dayText(day);
+  const mark = paper.view.dayMark?.(day);
+  const chip = best && chipOf(paper, camera, best);
+  const room = (chip ? chip.x - chip.half : camera.wide) - 2 * NAME.beside;
+  return (mark && [`${name} · ${mark}`, mark].find(text => shapes.widthOf(text, 'sm') <= room)) || name;
+}
 /** The areas of the names and of the highest tops of some days. */
 export const textsOn = (paper: Paper, camera: Camera, days: readonly number[]): readonly Area[] =>
   days.flatMap(day => {
     const left = camera.leftOf(day);
     const start = left + NAME.beside;
-    const name = areaOf(start, start + shapes.widthOf(paper.view.dayText(day), 'sm'), NAME.y);
     const best = bestOf(paper.view, day);
+    const name = areaOf(start, start + shapes.widthOf(nameOf(paper, camera, day, best), 'sm'), NAME.y);
     if (!best) return [name];
     const { half, x, y } = topOf(paper, camera, best);
     const chip = chipOf(paper, camera, best);
@@ -140,7 +148,7 @@ function dayBeside(paper: Paper, camera: Camera, day: number): string {
       half: view.format.halfFeather
     }
   );
-  const name = words('day-name', NAME.beside, NAME.y, paper.view.dayText(day), { size: 'sm' });
+  const name = words('day-name', NAME.beside, NAME.y, nameOf(paper, camera, day, best), { size: 'sm' });
   const half = shapes.widthOf('12', 'xs') / 2;
   const isNarrow = within(3) - within(0) < 2 * half + FEW.gap;
   const hours = inDay(view, isNarrow ? FEW.hours : HOURS)

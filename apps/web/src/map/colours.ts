@@ -122,6 +122,7 @@ export function createColours() {
 }
 const coloursOfMap = createColours();
 let last: Drawn | null = null;
+/** The colours drawn last. @internal */
 export const drawnColours = (): Drawn | null => last;
 export function drawColours(stage: Stage, id: Colour): void {
   const needed = stage.bounds();

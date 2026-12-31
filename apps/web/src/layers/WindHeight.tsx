@@ -2,7 +2,7 @@
 import type { WindHeight as Height } from '@av/feed';
 import { f } from '@av/air/math';
 import { asSlider, drawing, path, placed, words } from '@av/sky/svg';
-import { format, frame, isLandscape, S, shownLayer } from '@av/state';
+import { format, frame, isLandscape, isWindShown, S } from '@av/state';
 import { Svg } from '@av/ui';
 import { wing } from '@av/charts';
 import { belowButtons } from '../map/camera.ts';
@@ -54,9 +54,9 @@ function column(h: number, line: number): string {
   );
 }
 export function WindHeight() {
-  const { wind, height } = S.map;
+  const { height } = S.map;
   const h = columnHeight();
-  if ((!wind && shownLayer() !== 'speed') || S.full || h === null || windReading().state === 'blank') return null;
+  if (!isWindShown() || S.full || h === null || windReading().state === 'blank') return null;
   const { from, to } = RANGE[reference()];
   const now = { surface: from, top: to };
   const line = positionOf(height, h);

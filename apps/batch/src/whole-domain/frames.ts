@@ -9,7 +9,7 @@ import { createNormalizedFrameTarget, type ForecastProvider, type ForecastRun } 
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import { BUILD_BUDGETS } from '../capacity.js';
 import { failureReason } from '../failure.js';
-import { summarizeFields } from '../summary.js';
+import { summarizeFields, type FrameSummary } from '../summary.js';
 import { localPath } from '../local-file.js';
 import { forecastFrame, type BuildStamp, type ForecastInputs, type FrameBuildOptions } from '../frame-build.js';
 import { planWholeDomainCapacity, wholeDomainCapacityInput, type WholeDomainCapacity } from './capacity.js';
@@ -38,7 +38,7 @@ export interface WholeDomainFrameResult extends ForecastRun {
   surfaces: WholeDomainSurfaceResult[];
   capacity: WholeDomainCapacity;
   metrics: {
-    frames: Record<string, Record<string, unknown>>;
+    frames: Record<string, FrameSummary>;
     phasesMs: { acquireMs: number; deriveMs: number; packMs: number; renderMs: number };
     renderer: Record<string, unknown>;
     acquisition: Record<string, unknown>;
@@ -152,7 +152,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     const workingMask = { ...mask, halo: workingHalo };
     const diagnosticCells = mask.grid.width * mask.grid.height;
     const diagnostics = mapFrames ? { ceilingMslM: new Float32Array(new SharedArrayBuffer(diagnosticCells * 4)), buoyancyM2S3: new Float32Array(new SharedArrayBuffer(diagnosticCells * 4)), branch: new Uint8Array(new SharedArrayBuffer(diagnosticCells)) } : undefined;
-    const frames: ManifestV5['frames'] = [], receipts: WholeDomainFrameResult['receipts'] = [], summaries: Record<string, Record<string, unknown>> = {};
+    const frames: ManifestV5['frames'] = [], receipts: WholeDomainFrameResult['receipts'] = [], summaries: Record<string, FrameSummary> = {};
     const fineCells = prepared.fine.mask.coverage.offsets[prepared.fine.mask.coverage.blockIds.length]!;
     const fineOutput = mapFrames ? Object.fromEntries((['usable-lift-msl', 'usable-lift-agl'] as const).map(layer => [layer, {
       values: new Float32Array(new SharedArrayBuffer(fineCells * Float32Array.BYTES_PER_ELEMENT)),
@@ -210,7 +210,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
         await options.onNumericFrame(frame, id, { msl, agl }, prepared, terrainData!, signal, nativeFields);
       }
       const deriveFineWallMs = Date.now() - tFine;
-      summaries[id] = summarizeFields(nativeFields, mask, outputIndices, frameLayers, scalarRejections);
+      const summary = summarizeFields(nativeFields, mask, outputIndices, frameLayers, scalarRejections);
       deriveMs += Date.now() - tDerive;
       const tPack = Date.now(); phase = 'pack';
       for (let index = 0; index < prepared.nativeSurfaceLayers.length; index++) {
@@ -231,7 +231,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       }
       const packWriteWallMs = Date.now() - tPack;
       packMs += packWriteWallMs;
-      summaries[id].timings = { acquireWaitWallMs, acquireTotalWorkMs, deriveNativeWallMs, deriveFineWallMs, packWriteWallMs };
+      summaries[id] = { ...summary, timings: { acquireWaitWallMs, acquireTotalWorkMs, deriveNativeWallMs, deriveFineWallMs, packWriteWallMs } };
       completedFrames++;
       phase = 'write-progress';
       await journal('progress', { state: 'rendered-frame', buildId, hour, completedFrames, elapsedMs: Date.now() - started,

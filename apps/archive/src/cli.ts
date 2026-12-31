@@ -13,7 +13,7 @@ import { runIfsGustCoeffSweep, type GustStudySample } from './gust-study.js';
 import { loadLaunchCoordinates } from './launches.js';
 import { drainLedger, ledgerSegmentSchema, resolveAsOf, type LedgerSegment } from './ledger.js';
 import { joinAsIssuedStationForecast, type ForecastDescriptorsSnapshot, type MatchupInput } from './matchup.js';
-import { benchmarkProfileReads, decodeProfilesZst, extractBuildProfiles, forEachArchivedProfilesPart, parseProfileArchiveManifest } from './profiles.js';
+import { decodeProfilesZst, extractBuildProfiles, forEachArchivedProfilesPart, parseProfileArchiveManifest } from './profiles.js';
 import { createR2ArchiveStore, createR2ReadOnlyStore } from './r2-store.js';
 import {
   compilePublicDomainRoster,
@@ -22,7 +22,6 @@ import {
   uploadPublicDomainStationRoster,
   type StationEpochInput
 } from './roster.js';
-import { buildVerificationEligibilityMatrix, generateHoldoutSplits, type GenerateHoldoutSplitsOptions } from './splits.js';
 import { archiveStationObservations, readArchivedObservations, type RawStationObservation, type StationObsFetchSource } from './station-obs.js';
 import { listedObjects, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
@@ -295,7 +294,6 @@ const ARCHIVE_COMMANDS = {
   'archive-grid': { required: ['archive', 'live', 'env', 'model', 'build'] },
   'restore-grid': { required: ['archive', 'env', 'model', 'build', 'lat', 'lon'] },
   'extract-profiles': { required: ['archive', 'live', 'roster', 'env', 'model', 'build'], optional: ['read-mode'] },
-  'benchmark-profiles': { required: ['live', 'roster', 'env', 'model', 'build'] },
   'run-cycle': {
     required: ['live', 'archive', 'env'],
     optional: [
@@ -309,8 +307,6 @@ const ARCHIVE_COMMANDS = {
       'summary-path'
     ]
   },
-  'eligibility-matrix': { required: [], optional: ['models'] },
-  'generate-splits': { required: ['input'] },
   'inspect-profiles': { required: ['archive'], optional: ['manifest', 'profiles'] },
   inspect: { required: ['archive', 'points'] }
 } as const satisfies Record<string, CommandSpec>;
@@ -585,35 +581,10 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
     console.log(JSON.stringify(report, null, 2));
     return;
   }
-  if (command === 'eligibility-matrix') {
-    const models = values.models ? values.models.split(',').map(m => m.trim()).filter(Boolean) : undefined;
-    console.log(JSON.stringify(buildVerificationEligibilityMatrix(models), null, 2));
-    return;
-  }
-  if (command === 'generate-splits') {
-    const input = JSON.parse((await readFile(requiredOption(values, 'input'))).toString('utf8')) as GenerateHoldoutSplitsOptions;
-    console.log(JSON.stringify(generateHoldoutSplits(input), null, 2));
-    return;
-  }
   if (command === 'load-launches') {
     const raw = JSON.parse((await readFile(requiredOption(values, 'input'))).toString('utf8'));
     const compiled = loadLaunchCoordinates(raw);
     console.log(JSON.stringify({ totalPins: compiled.totalPins, uniqueCoordinates: compiled.uniqueCoordinates.length, pge: compiled.bySource.pge.length, osm: compiled.bySource.osm.length }, null, 2));
-    return;
-  }
-  if (command === 'benchmark-profiles') {
-    const liveStore = openReadStore(requiredOption(values, 'live'));
-    const rosterBytes = await readFile(requiredOption(values, 'roster'));
-    const roster = JSON.parse(rosterBytes.toString('utf8'));
-    const report = await benchmarkProfileReads({
-      liveStore,
-      environment: requiredOption(values, 'env') as Environment,
-      model: requiredOption(values, 'model') as ModelId,
-      buildId: requiredOption(values, 'build'),
-      roster,
-      rosterHash: sha256Hex(rosterBytes)
-    });
-    console.log(JSON.stringify(report, null, 2));
     return;
   }
   if (command === 'compile-roster') {

@@ -72,14 +72,14 @@ export function createPointCharts(
     const { data, loading, units, launch = null, airspace = [], days } = input;
     view = viewOf({
       loaded: data.loaded, isSettled, loading, hours: data.forecast.hours, units, launch, relief, airspace,
-      above: cursor.above, bestDay: data.bestDayKey, shown: [days[0]!, days.at(-1)!],
+      above: cursor.above, bestDay: data.bestDayKey, changes: new Map([...data.outlookChanges].map(([day, { figures }]) => [day, figures])), shown: [days[0]!, days.at(-1)!],
     });
   };
   const dayLabel = (day: number) => {
     const key = view!.dateKey(day), { outlookDays, outlookChanges, bestDayKey } = input!.data, outlook = outlookDays.get(key);
     if (outlook === undefined) return `${formatShortDayLabel(key)}${key === bestDayKey ? ', best day' : ''}`;
     const change = outlookChanges.get(key);
-    return `${outlookDayName(key, outlook)}${change ? `, ${change}` : ''}`;
+    return `${outlookDayName(key, outlook)}${change ? `, ${change.was}` : ''}`;
   };
   const frameOf = ([w, h]: readonly [number, number]) => {
     const { days, selected, theme } = input!;

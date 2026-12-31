@@ -4,8 +4,6 @@ export const stoneChrome = { id: 'stone', label: 'Daylight Stone', ...DAYLIGHT }
 
 export const stoneLift = {
   remap: true,
-  liftMode: 'smooth',
-  liftContourStepM: 0,
   liftStops: [
     { at: 0, r: 245, g: 222, b: 174, a: 18 },
     { at: 300, r: 243, g: 206, b: 132, a: 58 },
