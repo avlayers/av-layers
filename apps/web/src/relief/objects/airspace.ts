@@ -50,32 +50,59 @@ interface Shape {
   readonly edges: readonly Edge[];
 }
 type Ends = ReturnType<typeof endsAt>;
-/** Along a border in short pieces, with the ends of the wall at each. */
-const wallAlong = (border: readonly Pos[], zone: Airspace, world: World): readonly Ends[] =>
-  border.flatMap((from, i): readonly Ends[] => {
-    const to = border[i + 1];
-    if (!to) return [endsAt(from, zone, world)];
-    const pieces = Math.max(1, Math.round(Math.hypot(to[0] - from[0], to[1] - from[1]) / PIECE));
-    return Array.from({ length: pieces }, (_, n) =>
-      endsAt([mix(from[0], to[0], n / pieces), mix(from[1], to[1], n / pieces)], zone, world)
-    );
-  });
+/** Along a border segment in short pieces, with the ends of the wall at each. */
+const wallAlong = (from: Pos, to: Pos, zone: Airspace, world: World): readonly Ends[] => {
+  const pieces = Math.max(1, Math.round(Math.hypot(to[0] - from[0], to[1] - from[1]) / PIECE));
+  return Array.from({ length: pieces + 1 }, (_, n) =>
+    endsAt([mix(from[0], to[0], n / pieces), mix(from[1], to[1], n / pieces)], zone, world)
+  );
+};
+/** Clips a segment to the square of half-side `FINE` around `mid`. */
+function clip(a: Pos, b: Pos, mid: Pos): readonly [Pos, Pos] | null {
+  if (a[0] === b[0] && a[1] === b[1]) return null;
+  let t0 = 0;
+  let t1 = 1;
+  for (let k = 0; k < 2; k++) {
+    const d = b[k]! - a[k]!;
+    const lo = mid[k]! - FINE - a[k]!;
+    const hi = mid[k]! + FINE - a[k]!;
+    if (!d) {
+      if (lo > 0 || hi < 0) return null;
+    } else {
+      const u = lo / d;
+      const v = hi / d;
+      t0 = Math.max(t0, d > 0 ? u : v);
+      t1 = Math.min(t1, d > 0 ? v : u);
+    }
+  }
+  if (t0 >= t1) return null;
+  const at = (t: number): Pos => [mix(a[0], b[0], t), mix(a[1], b[1], t)];
+  return [t0 ? at(t0) : a, t1 < 1 ? at(t1) : b];
+}
 function shapeOf(zone: Airspace, world: World, isOpen: boolean): Shape {
   const { area } = inksOf(zone, isOpen);
   const areas: Corners = [];
   const edges: Edge[] = [];
   const [x, y] = world.middle;
   const isNear = (at: Pos): boolean => Math.abs(at[0] - x) <= FINE && Math.abs(at[1] - y) <= FINE;
-  for (const border of bordersOf(zone).filter(points => points.some(isNear))) {
-    const wall = wallAlong(border, zone, world);
-    wall.forEach((now, i) => {
-      const before = wall[i - 1];
-      if (!before || (before.isEmpty && now.isEmpty)) return;
-      quad(areas, [before.foot, now.foot, before.top, now.top], area);
-      edges.push([before.foot, now.foot]);
-      if (!before.isCut) edges.push([before.top, now.top]);
-    });
+  for (const border of bordersOf(zone)) {
+    let hit = false;
+    for (let i = 0; i < border.length - 1; i++) {
+      const part = clip(border[i]!, border[i + 1]!, world.middle);
+      if (!part) continue;
+      hit = true;
+      const wall = wallAlong(part[0], part[1], zone, world);
+      wall.forEach((now, j) => {
+        const before = wall[j - 1];
+        if (!before || (before.isEmpty && now.isEmpty)) return;
+        quad(areas, [before.foot, now.foot, before.top, now.top], area);
+        edges.push([before.foot, now.foot]);
+        if (!before.isCut) edges.push([before.top, now.top]);
+      });
+    }
+    if (!hit) continue;
     for (const corner of border) {
+      if (!isNear(corner)) continue;
       const { foot, top, isEmpty } = endsAt(corner, zone, world);
       if (!isEmpty) edges.push([foot, top]);
     }
