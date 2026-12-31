@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { MODEL_IDS } from '@av/contracts/models';
 import { parseRouteWeatherIndex, routeWeatherKey, routeWeatherLayout, routeWeatherPrefix } from '@av/contracts/route-weather';
 import { seriesPrefix } from '@av/contracts/wind-series';
-import { xcFileKey } from '@av/contracts/xc-file';
+import { XC_TILE_BYTES, xcFileKey } from '@av/contracts/xc-file';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { MemoryStorage } from '~tests/memory-storage.js';
 import type * as BuildReader from '../apps/archive/src/build-reader.js';
@@ -16,7 +16,7 @@ import { writeWindSeries } from '../apps/batch/src/wind-series.js';
 import { downloadForecastControlReceipts } from './forecast-control.js';
 import { writePlannedXcFile, writeXcFile } from './xc-file.js';
 
-const reach = { bytes: Uint8Array.of(7, 8, 9), tiles: 2, detailTiles: 1, frames: 24, largestTile: 3 };
+const reach = { bytes: Uint8Array.of(7, 8, 9), tiles: 2, detailTiles: 1, frames: 24, largestTile: 3, largestTileId: '5/16/11' };
 
 vi.mock('node:fs/promises', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
@@ -464,4 +464,59 @@ it('writeXcFile matches shared retention on newly written backfill, rollback, ne
   rollback.set(xcFileKey('gfs', A), Uint8Array.of(9));
   expect(await writeXcFile(rollback, 'gfs', { buildId: A })).toMatchObject({ status: 'present', buildId: A, deleted: 4 });
   expect(survivors(rollback, routeWeatherPrefix('gfs', ''), 'index.bin', '0.bin')).toEqual([A, C]);
+});
+
+it('warns when a tile steps down or passes 75% of XC_TILE_BYTES while writing both XC and route weather (#1944)', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    // Stepped-down tile emits ::warning:: and still writes both XC reach and route-weather index.
+    const stepped = routeCopy('rrfs');
+    const steppedBytes = Math.floor(XC_TILE_BYTES * 0.72);
+    vi.mocked(buildXcFile).mockImplementationOnce(async (...args) => {
+      await readXcLattice(...args);
+      return {
+        ...reach,
+        largestTile: steppedBytes,
+        largestTileId: '5/6/13',
+        steppedTiles: [{ tile: '5/6/13', columns: 96, rows: 96, bytes: steppedBytes }]
+      };
+    });
+    expect(await writeXcFile(stepped.store, 'rrfs', { allowNoAirspace: true })).toMatchObject({
+      status: 'written',
+      largestTile: steppedBytes,
+      largestTileId: '5/6/13',
+      steppedTiles: [{ tile: '5/6/13', columns: 96, rows: 96, bytes: steppedBytes }],
+      routeWeather: { objects: 2 }
+    });
+    expect(stepped.store.bytes(xcFileKey('rrfs', latest))).toBeDefined();
+    expect(stepped.store.bytes(stepped.index)).toBeDefined();
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/^::warning::XC tile 5\/6\/13 .* stepped down to 96x96 \(1509949 B, 72% of 2097152 B\)$/));
+
+    // Unstepped tile past 75% of XC_TILE_BYTES emits ::warning:: with tile and size.
+    log.mockClear();
+    vi.mocked(readBuildManifest).mockReset();
+    const nearCap = routeCopy('icon-eu');
+    const nearBytes = Math.floor(XC_TILE_BYTES * 0.8);
+    vi.mocked(buildXcFile).mockImplementationOnce(async (...args) => {
+      await readXcLattice(...args);
+      return { ...reach, largestTile: nearBytes, largestTileId: '5/16/11' };
+    });
+    expect(await writeXcFile(nearCap.store, 'icon-eu', { allowNoAirspace: true })).toMatchObject({
+      status: 'written',
+      largestTile: nearBytes,
+      routeWeather: { objects: 2 }
+    });
+    expect(nearCap.store.bytes(xcFileKey('icon-eu', latest))).toBeDefined();
+    expect(nearCap.store.bytes(nearCap.index)).toBeDefined();
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/^::warning::XC tile 5\/16\/11 .* is 1677721 B \(80% of 2097152 B\)$/));
+
+    // Tile at or below 75% without step-down stays silent.
+    log.mockClear();
+    vi.mocked(readBuildManifest).mockReset();
+    const quiet = routeCopy('gfs');
+    expect(await writeXcFile(quiet.store, 'gfs', { allowNoAirspace: true })).toMatchObject({ status: 'written', routeWeather: { objects: 2 } });
+    expect(log).not.toHaveBeenCalledWith(expect.stringMatching(/^::warning::/));
+  } finally {
+    log.mockRestore();
+  }
 });
