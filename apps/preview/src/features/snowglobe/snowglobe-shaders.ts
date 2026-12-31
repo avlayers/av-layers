@@ -2,6 +2,7 @@
 
 import { CLIMB_THRESHOLDS } from '@av/contracts/units';
 import { GLIDE_CLEARANCE_M } from '@av/soaring/glide';
+import { LCL_FLOOR_MSL_M, LOCAL_LIFT_MASK_MIN, MIN_CLIMB_MPS } from './snowglobe-thresholds';
 
 const HORIZON_SKY_GLSL = `
 vec3 horizonSkyColor(vec3 dir, vec3 sun, float sunElDeg) {
@@ -146,7 +147,7 @@ void main() {
 
   if (uShowLift > 0.5) {
     vec4 liftCell = texture(uLiftTex, uv);
-    if (liftCell.g > 0.45 && liftCell.b > 0.02) {
+    if (liftCell.g > ${LOCAL_LIFT_MASK_MIN.toFixed(2)} && liftCell.b > ${MIN_CLIMB_MPS.toFixed(2)}) {
       float diffM = vElevM - liftCell.r, luma = dot(lit, vec3(0.299, 0.587, 0.114));
       lit = mix(lit, mix(vec3(luma), vec3(0.44, 0.54, 0.68), 0.22), smoothstep(0.0, 130.0, diffM) * 0.22);
       float shoreCore = 1.0 - smoothstep(0.0, max(fwidth(diffM), 2.4) * 1.25, abs(diffM));
@@ -354,7 +355,7 @@ vec2 sampleCloudField(vec3 worldPos) {
   if (cg.r <= 0.012) return vec2(0.0);
 
   float lclMsl = texture(uLiftTex, uv).a, cuBaseClip = 1.0;
-  if (cg.g > 0.25 && cg.g < 0.60 && lclMsl > 40.0) {
+  if (cg.g > 0.25 && cg.g < 0.60 && lclMsl > ${LCL_FLOOR_MSL_M.toFixed(1)}) {
     if (altM < lclMsl - 8.0) return vec2(0.0);
     cuBaseClip = smoothstep(lclMsl - 8.0, lclMsl + 18.0, altM);
   }
@@ -419,7 +420,7 @@ void main() {
           float shadowAcc = sampleCloudField(pos + sun * 130.0).x * 0.85 + sampleCloudField(pos + sun * 310.0).x
             + sampleCloudField(pos + sun * 640.0).x * 1.05 + sampleCloudField(pos + sun * 1100.0).x * 0.95;
           float directLight = clamp(exp(-shadowAcc * 1.35) * (1.0 - 0.45 * exp(-d * 3.4)) * phase, 0.0, 1.35);
-          float texLclM = texture(uLiftTex, uv).a, effLclM = texLclM > 40.0 ? texLclM : uLclM;
+          float texLclM = texture(uLiftTex, uv).a, effLclM = texLclM > ${LCL_FLOOR_MSL_M.toFixed(1)} ? texLclM : uLclM;
           float flatBellyMask = effLclM > 60.0 ? (1.0 - smoothstep(14.0, 175.0, altM - effLclM)) : 0.0;
           vec3 darkBelly = regime > 0.52 ? odBaseShade : mix(cuBaseShade, cuFlatBelly, flatBellyMask);
           sampleCol = mix(darkBelly, sunLitTop, clamp(directLight * (0.90 - flatBellyMask * 0.42) + altFrac * 0.22, 0.0, 1.08));

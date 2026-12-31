@@ -5,7 +5,7 @@
 // The climb dome lives in `windgram-climb.ts`; cloud layers and sky cover in `windgram-clouds.ts`.
 
 import { WEATHER_DISPLAY } from '@av/contracts/weather';
-import { ISA, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
+import { ISA, ZERO_CELSIUS_K } from '@av/thermodynamics/constants';
 import { windFromComponents } from '@av/soaring';
 import {
   geometricWFromOmegaMps,
@@ -38,7 +38,7 @@ const WAVE_MIN_LAPSE_C_PER_1000FT = -2.45;
 const WAVE_MIN_WIND_KT = 12;
 const ABOVE_CONVECTION_M = 20;
 const MIN_TEMPERATURE_K = 50, MIN_PRESSURE_HPA = 10;
-const ISA_SEA_LEVEL_C = ISA.seaLevelK - THERMODYNAMIC_CONSTANTS.kelvinOffset;
+const ISA_SEA_LEVEL_C = ISA.seaLevelK - ZERO_CELSIUS_K;
 
 /**
  * Hydrostatic conversion from pressure vertical velocity ω (Pa/s, negative = ascent)
@@ -52,7 +52,7 @@ export function omegaToVerticalVelocityMps(
 ): number | null {
   if (omegaPaS === null || !Number.isFinite(omegaPaS)) return null;
   const tempC = temperatureC !== null && Number.isFinite(temperatureC) ? temperatureC : ISA_SEA_LEVEL_C - ISA.lapseKPerM * altitudeM;
-  if (!(tempC + THERMODYNAMIC_CONSTANTS.kelvinOffset > MIN_TEMPERATURE_K)) return null;
+  if (!(tempC + ZERO_CELSIUS_K > MIN_TEMPERATURE_K)) return null;
   const pHpa = pressureHpa !== null && Number.isFinite(pressureHpa) && pressureHpa > MIN_PRESSURE_HPA
     ? pressureHpa
     : ISA.seaLevelHpa * Math.pow(1 - (ISA.lapseKPerM * clamp(altitudeM, 0, ISA.tropopauseM)) / ISA.seaLevelK, ISA.pressureExponent);

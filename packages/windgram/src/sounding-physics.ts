@@ -4,13 +4,16 @@
 
 import {
   boltonLclHeightMetersAgl, dewPointFromMixingRatioC, mixingRatioFromDewPointKgKg, saturationMixingRatioGPerKg, saturationVaporPressureHpa,
-  THERMODYNAMIC_CONSTANTS as C, virtualTemperatureK,
+  virtualTemperatureK,
 } from '@av/thermodynamics';
+import {
+  DRY_AIR_CP as CP, DRY_AIR_GAS_CONSTANT as RD, DRY_LAPSE_RATE_K_PER_M as DRY_LAPSE, GRAVITY_MPS2 as G,
+  LATENT_HEAT_VAPORIZATION as L, WATER_DRY_AIR_MOLAR_MASS_RATIO as EPS, ZERO_CELSIUS_K as K,
+} from '@av/thermodynamics/constants';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 
-const K = C.kelvinOffset, G = C.gravityMps2, RD = C.dryAirGasConstantJkgK, L = C.latentHeatVaporizationJkg, EPS = C.waterDryAirMolarMassRatio;
 /** column.ts's dry lapse, K/m. */
-export const DRY_LAPSE = C.dryLapseRateKperM;
+export { DRY_LAPSE };
 /** `TERRAIN_COLUMN_PARAMETERS.maximumBelowGroundExtrapolationM`: deeper floors take clearance lift, with no parcel. */
 export const MAX_BELOW_GROUND_M = 1000;
 /** Parcel ascent step, m. */
@@ -19,7 +22,7 @@ export const STEP_M = 25;
 /** Pseudo-adiabatic lapse rate, K/m, of saturated air at `tempC` and `pressureHpa`. */
 export function saturatedLapseKPerM(tempC: number, pressureHpa: number): number {
   const tk = tempC + K, rs = saturationMixingRatioGPerKg(pressureHpa, tempC) / 1000;
-  return G * (1 + L * rs / (RD * tk)) / (C.dryAirHeatCapacityJkgK + L * L * rs * EPS / (RD * tk * tk));
+  return G * (1 + L * rs / (RD * tk)) / (CP + L * L * rs * EPS / (RD * tk * tk));
 }
 
 interface Level { readonly z: number; readonly t: number; readonly p: number | null }

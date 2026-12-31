@@ -8,13 +8,10 @@ import { solarPosition } from '@av/solar';
 import { THERMODYNAMIC_CONSTANTS, effectiveCloudHumidityPercent } from '@av/thermodynamics';
 import { online } from '../../platform/network';
 import { FIELD_TEX_SIDE, localToLatLon, SNOWGLOBE_RADIUS_M, type SnowglobeTerrain } from './snowglobe-tiles';
+import { BASIN_LIFT_MASK, LCL_FLOOR_MSL_M, LOCAL_LIFT_MASK_MIN, MIN_CLIMB_MPS } from './snowglobe-thresholds';
 
-// 3D display rules from #1560 and #1582. Local point samples require more
-// interpolated lift support than the basin center and route markers.
-export const BASIN_LIFT_MASK = 0.4, LOCAL_LIFT_MASK_MIN = 0.45;
-export const MIN_CLIMB_MPS = 0.02;
 // These floors apply to absolute LCL values. Drawing cumulus requires a higher base.
-const LCL_FLOOR_MSL_M = 40, CU_FLOOR_MSL_M = 80, LCL_MASK_MIN = 0.5;
+const CU_FLOOR_MSL_M = 80, LCL_MASK_MIN = 0.5;
 const LIFT_SAMPLE_SIDE = 8;
 export const WIND_GRID_SIDE = 4;
 /** 3D volumetric cloud `RG8` texture dimensions (`64 x 64 x 48`, `R = density`, `G = regime`). */

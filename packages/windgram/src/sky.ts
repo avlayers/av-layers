@@ -4,9 +4,9 @@
  */
 import { MELTING_LAYER, WEATHER_DISPLAY } from '@av/contracts/weather';
 import { STORM_BOLT_RAIN_MM_H } from '@av/soaring/parameters';
-import { ISA } from '@av/thermodynamics/constants';
+import { DRY_AIR_CP as CP, ISA, LATENT_HEAT_VAPORIZATION as LV, WATER_DRY_AIR_MOLAR_MASS_RATIO as EPS } from '@av/thermodynamics/constants';
 import { CLOUD_SUPPORT_MASK, SKY_COVER_TIERS } from '@av/contracts/layers';
-import { effectiveCloudHumidityPercent, saturationVaporPressureHpa, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
+import { effectiveCloudHumidityPercent, saturationVaporPressureHpa } from '@av/thermodynamics';
 
 export const RAIN_MIN_MM = WEATHER_DISPLAY.rainMinMmH;
 const LIGHT_RAIN_MAX_MM = 0.5;
@@ -36,11 +36,6 @@ const SLOT_SNOW_C = -5, SLOT_SLEET_C = 1.5, SLOT_RAIN_C = 12;
 const PARTIAL_SLOT_PERCENT = 40, OVERCAST_SLOT_PERCENT = 90;
 const SNOW_C = 1, SLEET_C = 1.8, MIN_SURFACE_PRESSURE_HPA = 250;
 
-const {
-  waterDryAirMolarMassRatio: EPS,
-  latentHeatVaporizationJkg: LV,
-  dryAirHeatCapacityJkgK: CP,
-} = THERMODYNAMIC_CONSTANTS;
 const PSYCHRO_FACTOR = (LV * EPS) / CP;
 
 export const SKY_LABELS = {

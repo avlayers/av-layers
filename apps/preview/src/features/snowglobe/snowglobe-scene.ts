@@ -12,7 +12,8 @@ import {
   STABLE_MAX_MPS, TOO_STRONG_GUST_MPS, TOO_STRONG_MPS, WAKE_DROP_M, WAKE_MAX_M
 } from '../ridge/ridge-rules';
 import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, launchFit, STRONG_MPS } from '../sites/launch-fit';
-import { BASIN_LIFT_MASK, bilerpGrid, LOCAL_LIFT_MASK_MIN, MIN_CLIMB_MPS, WIND_GRID_SIDE, type SnowglobeFrameData, type SpatialWindGrid, type VerticalWindLevel } from './snowglobe-data';
+import { BASIN_LIFT_MASK, LOCAL_LIFT_MASK_MIN, MIN_CLIMB_MPS } from './snowglobe-thresholds';
+import { bilerpGrid, WIND_GRID_SIDE, type SnowglobeFrameData, type SpatialWindGrid, type VerticalWindLevel } from './snowglobe-data';
 import {
   FIELD_TEX_SIDE, latLonToLocal, localToLatLon, SNOWGLOBE_EXAG, SNOWGLOBE_RADIUS_M,
   type SnowglobeAirspaceRing, type SnowglobeAirspaceVolume, type SnowglobeLaunchPoi, type SnowglobeTerrain
