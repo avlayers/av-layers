@@ -612,8 +612,8 @@ it('renders instability advisory cue and never unqualified good for zero-rain CA
   const rating = finishStarRating(rateStarColumn({
     daylight: true, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 2800, thermalVelocityMps: wStar,
     effectiveCloudLimitM: 2800, surfaceLclM: 1800, mixedLayerLclM: 1800, saturatedLayerM: 0, thermalTopRhPercent: 60,
-    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
-    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 900, lowCloudPercent: 20
+    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, windProfileMissing: false, capeJkg: 900, lowCloudPercent: 20
   }, model), 0, 0);
   expect(rating).toMatchObject({ status: 'valid', factor: 'storms' });
 
@@ -751,8 +751,8 @@ it('renders warn-tier rain and wind/gust star-cap advisories with cockpit badges
   const baseColumn = {
     daylight: true, terrainM: 350, reliefM: 0, ridgeM: 350, thermalTopM: 2200, thermalVelocityMps: wStar,
     effectiveCloudLimitM: 2200, surfaceLclM: 2100, mixedLayerLclM: 2600, saturatedLayerM: 0, thermalTopRhPercent: 55,
-    surfacePressureHpa: 970, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
-    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 10
+    surfacePressureHpa: 970, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 10
   };
   const cell = (value: number | null, status: 'valid' | 'hazard' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
   const toSample = (rating: ReturnType<typeof finishStarRating>, liftMslM = 1254, precipMmHr = 0) => routeSampleValues({ layers: {

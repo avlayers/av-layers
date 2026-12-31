@@ -55,8 +55,8 @@ it('reads a route sample: lift, net climb, cloud base only under cumulus, BL win
   const gale = finishStarRating(rateStarColumn({
     daylight: true, terrainM: 100, reliefM: 0, ridgeM: 100, thermalTopM: 2100, thermalVelocityMps: 2.5,
     effectiveCloudLimitM: 2100, surfaceLclM: 2100, mixedLayerLclM: 2400, saturatedLayerM: 175, thermalTopRhPercent: 60,
-    surfacePressureHpa: 1000, wind10mMps: 3, gust10mMps: 5, blMeanWindMps: 4, crestWindMps: 16, lowWindMps: 4,
-    nearWindMps: 0, clearWindMps: 16, clearHazardWindMps: 16, windProfileMissing: true, capeJkg: 100, lowCloudPercent: 100
+    surfacePressureHpa: 1000, wind10mMps: 3, gust10mMps: 5, blMeanWindMps: 4, lowWindMps: 4,
+    nearWindMps: 0, clearWindMps: 16, windProfileMissing: true, capeJkg: 100, lowCloudPercent: 100
   }, model), 0, 0);
   expect(gale).toMatchObject({ status: 'hazard', factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING | STAR_CHECK_LOW_CLOUD });
   expect(routeSampleValues({ layers: { 'usable-lift-msl': cell(1900), 'star-rating': cell(0, 0, 'hazard'), 'star-rating-reason': cell(starReasonCode(gale)!) } } as never, build))
@@ -289,8 +289,8 @@ it('exposes lowCloud from star-rating factor without fabricating a cloud base (#
   const stratus = finishStarRating(rateStarColumn({
     daylight: true, terrainM: 350, reliefM: 0, ridgeM: 350, thermalTopM: 2600, thermalVelocityMps: wStar,
     effectiveCloudLimitM: 2600, surfaceLclM: 2600, mixedLayerLclM: 2800, saturatedLayerM: 262, thermalTopRhPercent: 45,
-    surfacePressureHpa: 975, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
-    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 100
+    surfacePressureHpa: 975, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 100
   }, model), 0, 0);
   expect(stratus).toMatchObject({ status: 'valid', stars: 1, factor: 'low-cloud' });
   const stratusSample = routeSampleValues({ layers: {
@@ -325,8 +325,8 @@ it('retains RouteSampleValues.lowCloud across lower or tying caps and round-trip
   const baseInput = {
     daylight: true, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 3500, thermalVelocityMps: 2.6,
     effectiveCloudLimitM: 2500, surfaceLclM: 3100, mixedLayerLclM: 3800, saturatedLayerM: 975, thermalTopRhPercent: 60,
-    surfacePressureHpa: 950, wind10mMps: 10 / 3.6, gust10mMps: 15 / 3.6, blMeanWindMps: 10 / 3.6, crestWindMps: 0,
-    lowWindMps: 0, nearWindMps: 0, clearWindMps: 10 / 3.6, clearHazardWindMps: 10 / 3.6, capeJkg: 150, lowCloudPercent: 95
+    surfacePressureHpa: 950, wind10mMps: 10 / 3.6, gust10mMps: 15 / 3.6, blMeanWindMps: 10 / 3.6,
+    lowWindMps: 0, nearWindMps: 0, clearWindMps: 10 / 3.6, capeJkg: 150, lowCloudPercent: 95
   };
 
   // Lowering climb (w* = 1.1 m/s -> climb 1½★), dry depth (650 m AGL -> height 1½★), adding 0.6 mm/h rain or 38 km/h gusts
@@ -419,8 +419,8 @@ it('propagates storm-risk and unstable advisories on RouteSampleValues while kee
   const dryCap = finishStarRating(rateStarColumn({
     daylight: true, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 2800, thermalVelocityMps: wStar,
     effectiveCloudLimitM: 2800, surfaceLclM: 1800, mixedLayerLclM: 1800, saturatedLayerM: 0, thermalTopRhPercent: 60,
-    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
-    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 900, lowCloudPercent: 20
+    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, windProfileMissing: false, capeJkg: 900, lowCloudPercent: 20
   }, model), 0, 0);
   expect(dryCap).toMatchObject({ status: 'valid', factor: 'storms' });
   const drySample = routeSampleValues({ layers: {
@@ -433,8 +433,8 @@ it('propagates storm-risk and unstable advisories on RouteSampleValues while kee
   const wetStorm = finishStarRating(rateStarColumn({
     daylight: true, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 2800, thermalVelocityMps: wStar,
     effectiveCloudLimitM: 2800, surfaceLclM: 1800, mixedLayerLclM: 1800, saturatedLayerM: 0, thermalTopRhPercent: 88,
-    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
-    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 1300, lowCloudPercent: 20
+    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, windProfileMissing: false, capeJkg: 1300, lowCloudPercent: 20
   }, model), 0.5, 0);
   expect(wetStorm).toMatchObject({ status: 'hazard', factor: 'storm' });
   const wetSample = routeSampleValues({ layers: {
@@ -474,8 +474,8 @@ it('exposes night from star-rating factor while preserving positive lift fields 
   const baseColumn = {
     daylight: false, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 2500, thermalVelocityMps: wStar,
     effectiveCloudLimitM: 2500, surfaceLclM: 2500, mixedLayerLclM: 2700, saturatedLayerM: 0, thermalTopRhPercent: 45,
-    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
-    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 10
+    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 10
   };
 
   // Final daylight flux interval ending after sunset: factor === 'night' with positive w* still marks night: true.
@@ -595,8 +595,8 @@ it('exposes non-hazard rain, wind/gust star caps (<= 2★), and spreading-out ov
   const baseInput = {
     daylight: true, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 2800, thermalVelocityMps: wStar,
     effectiveCloudLimitM: 2800, surfaceLclM: 2600, mixedLayerLclM: 3100, saturatedLayerM: 0, thermalTopRhPercent: 55,
-    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
-    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 10
+    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 10
   };
   const fromRating = (rating: ReturnType<typeof finishStarRating>, precipMmHr = 0, targetBuild = build) => routeSampleValues({ layers: {
     'usable-lift-msl': cell(2600), 'usable-lift-agl': cell(2100), 'thermal-velocity': cell(wStar),

@@ -575,7 +575,7 @@ it('agrees with assessHour on night hazards from star-rating v12', async () => {
       daylight: false, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 500, thermalVelocityMps: 0,
       effectiveCloudLimitM: 500, surfaceLclM: 1200, mixedLayerLclM: 1200, saturatedLayerM: null,
       thermalTopRhPercent: 60, surfacePressureHpa: 950, wind10mMps: 3, gust10mMps: gustMps,
-      blMeanWindMps: 3, crestWindMps: 0, lowWindMps, nearWindMps: 0, clearWindMps: 0, clearHazardWindMps: 0,
+      blMeanWindMps: 3, lowWindMps, nearWindMps: 0, clearWindMps: 0,
       capeJkg: 0, lowCloudPercent: 0
     }, model), rainMmHr, 0);
     return frame(id, {
