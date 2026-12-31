@@ -4,6 +4,7 @@ import { clamp } from '@av/air/math';
 import {
   assign,
   define,
+  DRAWINGS,
   feed,
   middle,
   named,
@@ -59,10 +60,10 @@ define({
     const key = named(OVERLAYS, id);
     map[key] = !map[key];
   },
-  /** Toggles the moving lines or the barbs, of which the wind always has one, the values, or the highest and lowest value. */
+  /** The wind always has trails, barbs or both. */
   drawn(name) {
     const { map } = S;
-    const id = named(['flow', 'marks', 'numbers', 'peaks'], name);
+    const id = named(DRAWINGS, name);
     map[id] = !map[id];
     if (id === 'flow') map.marks ||= !map.flow;
     if (id === 'marks') map.flow ||= !map.marks;

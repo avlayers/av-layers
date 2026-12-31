@@ -1,5 +1,6 @@
 /** The marks of the launches on the map, and the picker of what else is on it. */
 import { expect, it } from 'vitest';
+import { Room } from '@av/map';
 import { blank, LOADING, mapReading, ready, valueOf } from '@av/feed';
 import { bareSpot, latLon, NO_CALL, type Spot } from '@av/pilot';
 import type { Hour } from '@av/air';
@@ -22,6 +23,7 @@ import {
   open,
   resize,
   settle,
+  tap,
   textOf,
   textsOf,
   use
@@ -54,13 +56,28 @@ it('keeps the rows of the layer picker in place, whatever is on the map', async 
   await settle();
   const all = options();
   await go('over:wind');
-  expect([all.slice(0, 2), options().slice(0, 2)]).toEqual([
-    ['Trails', 'Barbs'],
-    ['Trails off', 'Barbs off']
+  expect([all.slice(0, 3), options().slice(0, 3)]).toEqual([
+    ['Trails', 'Barbs', 'Speeds off'],
+    ['Trails off', 'Barbs off', 'Speeds off']
   ]);
   await go('layer:call');
-  expect(options().slice(2, 4)).toEqual(['Values off', 'Min/max off']);
+  expect(options().slice(3, 5)).toEqual(['Values off', 'Min/max off']);
   expect(options().length).toBe(all.length);
+});
+it('remembers speeds with barbs and keeps the layer values separate', async () => {
+  const speeds = '[data-act="drawn:speeds"]';
+  const button = () => find<HTMLButtonElement>(speeds);
+  await open('layers', 'over:wind', 'drawn:marks');
+  expect(button().getAttribute('aria-pressed')).toBe('false');
+  await tap(speeds);
+  expect(S.map).toMatchObject({ flow: true, marks: true, speeds: true, numbers: false });
+  await go('drawn:marks');
+  expect([button().disabled, button().getAttribute('aria-pressed')]).toEqual([true, 'false']);
+  await go('drawn:flow', 'unit:wind,mph');
+  expect([button().disabled, button().getAttribute('aria-pressed')]).toEqual([false, 'true']);
+  expect(button().getAttribute('aria-label')).toContain('mph');
+  await go('over:wind');
+  expect(button().disabled).toBe(true);
 });
 it('gives the ring back to the launch of the pilot when it is on the map again, and a small pan moves no ring', async () => {
   await open('open:elfer', 'close');
@@ -207,12 +224,13 @@ it('draws small signs in ascending safety order, with outer halos for soft/unkno
   });
   const { c, ink } = recordingCanvas();
   /* Distinct cells in reverse safety order: no, care, ok, unknown */
-  drawSmallLaunches(c, [
-    mark('no', 10, 10, 'no'),
-    mark('care', 30, 10, 'care'),
-    mark('ok', 50, 10, 'ok'),
-    mark('unk', 70, 10, 'unknown')
-  ]);
+  const room = new Room();
+  drawSmallLaunches(
+    c,
+    [mark('no', 10, 10, 'no'), mark('care', 30, 10, 'care'), mark('ok', 50, 10, 'ok'), mark('unk', 70, 10, 'unknown')],
+    room
+  );
+  expect(room.fits([9, 9, 11, 11])).toBe(false);
   const verdicts = ink.filter(entry => entry.color !== drawn.halo);
   expect(verdicts.map(entry => [entry.color, entry.kind, entry.points.length])).toEqual([
     [drawn.verdict.unknown, 'stroke', 1],

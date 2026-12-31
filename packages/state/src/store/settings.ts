@@ -3,7 +3,7 @@ import { windHeight, type WindHeight } from '@av/feed';
 import { DEFAULT_LIMITS, GLIDE_RANGES, LIMIT_RANGES, WING_RANGES, type Limits } from '@av/pilot';
 import { themeFrom, xcPolar, xcShape, xcWindow } from '../choices.ts';
 import { isLayer } from '../link/index.ts';
-import { assign, OPACITY, OVERLAYS, S, type GlideSettings, type State } from '../state.ts';
+import { assign, DRAWINGS, OPACITY, OVERLAYS, S, type GlideSettings, type State } from '../state.ts';
 import { ownValue } from './borrowed.ts';
 import { each, flag, within, type Reader } from './readers.ts';
 import { fieldsIn, fieldsOf, type Entry } from './storage.ts';
@@ -44,7 +44,7 @@ const mapReader = each<Omit<Map, 'x' | 'y' | 'k' | 'hidesLayer'>>({
   layer: (value, now) => (typeof value === 'string' && isLayer(value) ? value : now),
   opacity: within(OPACITY),
   height,
-  ...flags(['flow', 'marks', 'numbers', 'peaks', ...OVERLAYS])
+  ...flags([...DRAWINGS, ...OVERLAYS])
 });
 
 type Settings = Readonly<Record<string, unknown>>;

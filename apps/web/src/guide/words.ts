@@ -297,6 +297,7 @@ export const HATCHED: Entry = ['No data, or wind altitude below the ground'];
 export const XC_HAZARD: Entry = ['XC hazard: strong wind, gusts, rain, storm or low cloud'];
 export const MEETING: Entry = ['Winds meet near the ground: rising air', 'Not with GFS'];
 export const WIND = {
+  speeds: 'Wind speed at each barb',
   numbers: 'Value at that point',
   peaks: 'Maximum and minimum in view'
 } as const;
