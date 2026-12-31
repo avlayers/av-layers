@@ -1,4 +1,4 @@
-/** Ridge lift from the shared slope, shelter and wind rules. Method and validation: docs/research/ridge-lift.md. */
+/** Ridge lift from the shared slope and shelter rules, with v2 speed limits. Method and validation: docs/research/ridge-lift.md. */
 import { UPPER_WIND_AGL_M } from '@av/soaring/parameters';
 import { STABLE_MASK, STABLE_NONE, STABLE_SHIFT, STABLE_STRONG, STABLE_UNKNOWN } from '@av/contracts/wind-data';
 import { daylightInBox, isDark, latLon, metresPerUnit, type Box } from '@av/pilot';
@@ -10,11 +10,10 @@ import {
   LEE_MAX_M,
   LEE_MIN_MPS,
   RELIEF_MIN_M,
+  RIDGE_V2_LIMITS_MPS,
   RIDGE_WIND_SHARE,
   RIX_K,
-  STABLE_MAX_MPS,
-  TOO_STRONG_GUST_MPS,
-  TOO_STRONG_MPS
+  STABLE_MAX_MPS
 } from '@av/soaring/ridge';
 import { RIDGE, type Choice, type Field } from '../../../feed.ts';
 import { blank, lackOf, missing, ready, unserved, worstLack, type Blank, type Reading } from '../../../reading.ts';
@@ -60,9 +59,9 @@ export function climbAt(
   if (!face) return undefined;
   if (face === 'flat') return 0;
   const speed = Math.hypot(...wind);
-  if (face.relief < RELIEF_MIN_M || speed >= TOO_STRONG_MPS) return 0;
+  if (face.relief < RELIEF_MIN_M || speed >= RIDGE_V2_LIMITS_MPS.wind) return 0;
   if (gust === null) return undefined;
-  if (gust >= TOO_STRONG_GUST_MPS || speed <= STABLE_MAX_MPS[stability ?? STABLE_NONE]!) return 0;
+  if (gust >= RIDGE_V2_LIMITS_MPS.gust || speed <= STABLE_MAX_MPS[stability ?? STABLE_NONE]!) return 0;
   const own = updraft(face, wind);
   /* the mean is less than twice as much */
   if (2 * own <= RIDGE.sink) return 0;
