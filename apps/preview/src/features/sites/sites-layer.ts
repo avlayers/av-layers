@@ -283,7 +283,8 @@ export class SitesChannel implements MapChannel {
       const id = this.idOf(site);
       if (seen.has(id)) continue;
       seen.add(id);
-      if (this.catalog.hasLoadedTile(tileKey(site.lat, site.lon)) && this.catalog.launchAt(site)) this.fromTile.add(id);
+      // applyTileSites already marked every launch of an arrived tile; look up only the rest (saved places).
+      if (!this.fromTile.has(id) && this.catalog.hasLoadedTile(tileKey(site.lat, site.lon)) && this.catalog.launchAt(site)) this.fromTile.add(id);
       out.push(this.feature(site, id));
     }
     return out;
