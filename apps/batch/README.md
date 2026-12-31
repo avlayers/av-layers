@@ -30,6 +30,7 @@ flowchart LR
   terrain[Prepare or validate terrain] --> plan[Resolve cycle and frame groups]
   plan --> shards[Build frame groups]
   shards --> publish[Verify receipts and publish]
+  shards --> xc[Write XC files]
   publish --> api[Verify live API]
 ```
 

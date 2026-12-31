@@ -47,6 +47,7 @@ export const OPERATION_ENV = {
   'forecast-terrain': [...publisher, 'TERRAIN_CATALOG_REF'],
   'forecast-plan': [...publisher, 'TERRAIN_CATALOG_REF', 'CLOUDFLARE_API_TOKEN', 'API_BASE_URL', 'FORECAST_SHARD_CREDENTIAL_KEY', 'CYCLE', 'ALLOW_SAME_CYCLE', 'AV_NUMERIC_WIND'],
   'forecast-shard': ['TARGET_ENV', 'MODEL', 'CLOUDFLARE_ACCOUNT_ID', 'FORECAST_SHARD_CREDENTIAL_KEY', 'SHARD_ID', 'RETAIN_FULL_ARTIFACTS'],
+  'forecast-xc': [...publisher],
   forecast: [...publisher, 'API_BASE_URL', 'RESUME_RUN_ID', 'ALLOW_SAME_CYCLE', ...run],
   'forecast-series': [...publisher, 'SERIES_BUILD_ID'],
   'launch-file': [...publisher, 'SERIES_BUILD_ID'],

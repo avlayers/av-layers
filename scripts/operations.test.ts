@@ -96,10 +96,10 @@ it('accepts explicit operations without ceremonial confirmation and rejects ambi
 });
 
 it('admits explicit forecast commands and bounded worker identities', () => {
-  for (const command of ['forecast-terrain', 'forecast-plan', 'forecast', 'forecast-series']) expect(() => validateOperationInputs(command, inputs)).not.toThrow();
+  for (const command of ['forecast-terrain', 'forecast-plan', 'forecast-xc', 'forecast', 'forecast-series']) expect(() => validateOperationInputs(command, inputs)).not.toThrow();
   for (const SHARD_ID of ['0', '1', '11', '12', String(MAX_FORECAST_SHARDS - 1)]) expect(() => validateOperationInputs('forecast-shard', { ...inputs, SHARD_ID })).not.toThrow();
   for (const SHARD_ID of ['', '-1', String(MAX_FORECAST_SHARDS), '0.5', '01', '1; command']) expect(() => validateOperationInputs('forecast-shard', { ...inputs, SHARD_ID })).toThrow('SHARD_ID');
-  for (const command of ['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast-series']) expect(() => validateOperationInputs(command, { ...inputs, RESUME_RUN_ID: '123' })).toThrow('Only forecast accepts');
+  for (const command of ['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast-xc', 'forecast-series']) expect(() => validateOperationInputs(command, { ...inputs, RESUME_RUN_ID: '123' })).toThrow('Only forecast accepts');
 });
 
 it('treats an empty input as absent and admits only true or false for flags', () => {
@@ -276,7 +276,7 @@ it('admits the series workflow and keeps the forecast publisher gate on forecast
   expect(() => seriesWorkflowAuthority(workflow)).toThrow('forecast-series');
 });
 
-it.each(['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast', 'forecast-series', 'launch-file', 'xc-file'])('requires workflow authority, not current main, before new %s work', async command => {
+it.each(['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast-xc', 'forecast', 'forecast-series', 'launch-file', 'xc-file'])('requires workflow authority, not current main, before new %s work', async command => {
   stubEnv({ ...inputs, ...workflow, RESUME_RUN_ID: undefined, GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/deploy.yml@refs/heads/main' });
   vi.mocked(assertCurrentMain).mockClear();
   try {

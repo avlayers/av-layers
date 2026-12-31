@@ -98,8 +98,12 @@ To withdraw a run from the history:
 The Open and Closed-circuit reach over the whole model, for every daylight hour and four
 wings, around the newest [airspace](#airspace-data).
 
-The same job writes compact inputs for suggested tasks to `route-weather/v3/` and drains older
-`route-weather/v2/` and `route-weather/v1/` copies during retention. If it reports
+The forecast run writes it in a job of its own while the build publishes, so that it is there
+when the build goes live. Publication never waits for that job and passes if it fails: the job
+after publication writes what is missing, and prunes.
+
+Both jobs also write compact inputs for suggested tasks to `route-weather/v3/`, and the later one
+drains older `route-weather/v2/` and `route-weather/v1/` copies. If a job reports
 `unsupported layout` or `unsupported inputs`, it wrote no copy: check the model's grid,
 horizon, fields and terrain. `AV_ROUTE_WEATHER` lists the models whose copies the API reads,
 `*` for all. Clear it to go back to the slower readers. After a wrong answer, also raise the

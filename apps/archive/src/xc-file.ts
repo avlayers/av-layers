@@ -3,8 +3,9 @@ import { deflateRawSync } from 'node:zlib';
 import pMap from 'p-map';
 import {
   boundsOverlap, normalizeLon, parseBoundedJson, renderedFrames, sameObjectRef,
-  type ForecastSurfaceV5, type GeographicBounds, type ManifestV5
+  type GeographicBounds, type ManifestV5
 } from '@av/contracts';
+import type { RouteWeatherManifest } from '@av/contracts/route-weather';
 import { assertWindFrameLayout, parseWindFrame, WIND_INDEX_ENTRIES, windDataSchema, type WindFrame } from '@av/contracts/wind-data';
 import {
   encodeXcBearing, encodeXcFile, encodeXcKm, encodeXcTile, XC_CELL_COVERED, XC_CELL_LAND,
@@ -52,11 +53,13 @@ function equal32(a: Uint8Array, b: Uint8Array, bOff: number): boolean {
 }
 
 type RouteFrameSink = Parameters<typeof captureRouteFrames>[0];
+/** The manifest fields both XC products read. */
+export type XcManifest = RouteWeatherManifest & Pick<ManifestV5, 'descriptors'>;
 
 /** Both XC products use the same verified descriptors, shards and indexed partial reads. */
 export async function readXcLattice(
   store: BuildStore,
-  manifest: ManifestV5,
+  manifest: XcManifest,
   mapDataRef: { readonly bytes: number; readonly sha256: string },
   signal?: AbortSignal,
   airspace?: XcAirspaceIndex,
@@ -78,8 +81,8 @@ export async function readXcLattice(
     throw new Error(`Map data frames differ from rendered manifest frames for ${manifest.model}/${manifest.buildId}`);
   }
 
-  const native = manifest.surfaces.find((s): s is ForecastSurfaceV5 => s.kind === 'native') ?? manifest.surfaces[0]!;
-  const fine = manifest.surfaces.find((s): s is ForecastSurfaceV5 => s.kind === 'fine') ?? native;
+  const native = manifest.surfaces.find(s => s.kind === 'native') ?? manifest.surfaces[0]!;
+  const fine = manifest.surfaces.find(s => s.kind === 'fine') ?? native;
   const frameRefs = new Map(root.frames.map(r => [r.id, r]));
   const frames: XcFrameMeta[] = expectedFrames.map(m => ({
     id: m.id,
@@ -186,7 +189,7 @@ export async function readXcLattice(
 /** Solve reach for all four polars, then pool hazards and unavailability over each overview and detail footprint. */
 export async function buildXcFile(
   store: BuildStore,
-  manifest: ManifestV5,
+  manifest: XcManifest,
   mapDataRef: { readonly bytes: number; readonly sha256: string },
   signal?: AbortSignal,
   airspace?: XcAirspaceIndex,

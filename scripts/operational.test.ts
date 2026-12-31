@@ -165,7 +165,7 @@ describe('declarative workflows', () => {
   it('scopes publication credentials to the selected environment and to the steps that use them', () => {
     const jobs = record(workflow('forecast-model.yml').jobs);
     const stepSecret = (job: unknown, run: string) => record(steps(job).find(step => step.run === run)!.env).R2_SECRET_ACCESS_KEY;
-    for (const [name, run] of [['prepare', 'pnpm operations forecast-terrain'], ['prepare', 'pnpm operations forecast-plan'], ['build-publish', 'pnpm operations forecast']]) {
+    for (const [name, run] of [['prepare', 'pnpm operations forecast-terrain'], ['prepare', 'pnpm operations forecast-plan'], ['xc', 'pnpm operations forecast-xc'], ['build-publish', 'pnpm operations forecast']]) {
       expect(record(jobs[name]).environment).toBe('${{ inputs.environment }}');
       expect(stepSecret(jobs[name], run)).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
     }
@@ -182,6 +182,20 @@ describe('declarative workflows', () => {
       const scopes = [file.env, ...Object.values(record(file.jobs)).map(job => record(job).env)];
       for (const env of scopes) for (const [key, value] of Object.entries(env ? record(env) : {})) expect(String(value), `${name} ${key}`).not.toMatch(/secrets\s*[.[]/);
     }
+  });
+
+  it('writes the XC files beside publication, which never waits for them, under the lock of the writer that prunes', () => {
+    const jobs = record(workflow('forecast-model.yml').jobs), xc = record(jobs.xc);
+    expect(xc).toMatchObject({ needs: ['prepare', 'shard'], 'continue-on-error': true });
+    expect(record(jobs['build-publish']).needs).toEqual(['prepare', 'shard']);
+    const lock = (value: string, environment: string, model: string) => value.replace(environment, 'E').replace(model, 'M');
+    const copy = record(record(workflow('forecast-series.yml').jobs).copy);
+    expect(xc.concurrency).toEqual({ group: 'xc-file-${{ inputs.environment }}-${{ inputs.model }}', 'cancel-in-progress': false });
+    expect(lock(String(record(copy.concurrency).group).replace('${{ matrix.writer.command }}', 'xc-file'), '${{ matrix.build.environment }}', '${{ matrix.build.model }}'))
+      .toBe(lock(String(record(xc.concurrency).group), '${{ inputs.environment }}', '${{ inputs.model }}'));
+    expect(steps(xc)[0]).toMatchObject({ with: { ref: '${{ needs.prepare.outputs.revision }}', 'persist-credentials': false } });
+    expect(steps(xc).findIndex(step => String(step.run).includes('airspace-release.ts fetch')))
+      .toBeLessThan(steps(xc).findIndex(step => step.run === 'pnpm operations forecast-xc'));
   });
 
   it('copies a committed build from its own workflow, off the forecast lock', () => {

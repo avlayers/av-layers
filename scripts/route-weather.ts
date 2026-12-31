@@ -3,8 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { renderedFrames, type ManifestV5, type StoredModelPointer } from '@av/contracts';
-import { encodeRouteWeatherIndex, legacyRouteWeatherPrefixes, routeRecordIndex, routeWeatherKey, routeWeatherLayout, routeWeatherPrefix } from '@av/contracts/route-weather';
+import { renderedFrames, type StoredModelPointer } from '@av/contracts';
+import { encodeRouteWeatherIndex, legacyRouteWeatherPrefixes, routeRecordIndex, routeWeatherKey, routeWeatherLayout, routeWeatherPrefix, type RouteWeatherManifest } from '@av/contracts/route-weather';
 import { runConcurrent } from '../apps/batch/src/concurrent.js';
 import { writeImmutable } from '../apps/batch/src/immutable-upload.js';
 import { pruneIndexedCopies } from '../apps/batch/src/indexed-copy-retention.js';
@@ -20,7 +20,7 @@ export async function needsRouteWeather(store: ObjectStorage, model: string, bui
 
 /** Stage one shard per file in forecast order, then pack its time windows in the reader's range order. */
 export async function stageRouteWeather(
-  store: ObjectStorage, manifest: ManifestV5, mapData: { bytes: number; sha256: string }, signal?: AbortSignal
+  store: ObjectStorage, manifest: RouteWeatherManifest, mapData: { bytes: number; sha256: string }, signal?: AbortSignal
 ) {
   const layout = routeWeatherLayout(manifest);
   if (!layout) return;
