@@ -130,10 +130,10 @@ export function v1Theme(online: boolean, basemap: Route3DBasemap, imagery: Route
 export const windOf = (mps: number | null, fromDeg: number | null): readonly [number, number] | null =>
   mps !== null && fromDeg !== null ? windVectorFrom(mps, fromDeg) : null;
 
-/** The ceiling and cloud base the route strip draws (`pilotCeiling`, support-gated cloud base). */
 /** Low cover from which the condensation level stands in for a cloud base the forecast lacks. */
 const LOW_COVER_PERCENT = 20;
 
+/** The ceiling and cloud base the route strip draws (`pilotCeiling`, support-gated cloud base). */
 export function liftOf(v: RouteSampleValues | null): Pick<Route3DSample, 'topM' | 'lclM' | 'lowBaseM' | 'climbMps'> {
   const lclM = v?.cloudBaseM ?? null;
   return {
@@ -308,7 +308,6 @@ export function buildV1Point3DData(opts: {
     turnpoints: [
       {
         id: 'point-center',
-        index: 0,
         name: name || 'Launch',
         lat: at.lat,
         lon: at.lon,

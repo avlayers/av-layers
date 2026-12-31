@@ -57,7 +57,6 @@ export interface Route3DSample {
 
 export interface Route3DTurnpoint {
   readonly id: string;
-  readonly index: number;
   readonly name: string;
   readonly lat: number;
   readonly lon: number;
@@ -85,7 +84,7 @@ export interface Route3DLandmark {
   readonly id: string;
   readonly name: string;
   readonly sub: string;
-  readonly kind: 'peak' | 'launch' | 'valley' | 'lake' | 'town';
+  readonly kind: 'peak' | 'launch' | 'town';
   readonly lat: number;
   readonly lon: number;
   readonly elevM: number;
@@ -250,8 +249,10 @@ export interface Route3DCallbacks {
   readonly onLandmarkClick?: (landmark: Route3DLandmark) => void;
   readonly onTerrainTap?: (lat: number, lon: number) => void;
   readonly onError?: (reason: string) => void;
-  /** Once, after the first frame that draws every terrain tile in view. */
+  /** Once, after the first frame: ground fills the view, or its tiles took too long. */
   readonly onDrawn?: () => void;
+  /** False where no ground could be drawn, and true once some is. */
+  readonly onGround?: (hasGround: boolean) => void;
 }
 
 export interface Route3DJumpTarget {

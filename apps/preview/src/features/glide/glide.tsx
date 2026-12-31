@@ -399,15 +399,9 @@ export function installGlide(options: GlideHost, initial: Launch) {
     options.on3D?.([
       at,
       ground,
-      settings.value,
-      mode.value,
-      target.value,
       hit,
       pt => { if (pt) return pick(pt); release(); return true; },
       p => moveLaunch(p, true),
-      r => { settings.value = { ...settings.peek(), ratio: r }; options.changed?.(); },
-      frame.value ?? null,
-      busy,
       area ?? null,
       daySeries.value
     ]);

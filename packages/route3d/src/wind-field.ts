@@ -32,9 +32,6 @@ interface WindSeed {
 
 export interface WindSilkSystem {
   readonly group: THREE.Group;
-  readonly mesh: THREE.Mesh;
-  readonly geo: THREE.BufferGeometry;
-  readonly mat: THREE.ShaderMaterial;
   markDemUpdated(): void;
   update(
     animTimeS: number,
@@ -48,7 +45,6 @@ export interface WindSilkSystem {
 }
 
 interface SurfaceBadgeSlot {
-  readonly seedIdx: number;
   readonly sprite: THREE.Sprite;
   readonly mat: THREE.SpriteMaterial;
   active: boolean;
@@ -199,7 +195,7 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
     sprite.visible = false;
     sprite.renderOrder = 9;
     group.add(sprite);
-    const slot: SurfaceBadgeSlot = { seedIdx: i, sprite, mat: sMat, active: false, x: 0, y: 0, z: 0 };
+    const slot: SurfaceBadgeSlot = { sprite, mat: sMat, active: false, x: 0, y: 0, z: 0 };
     badgeBySeed.set(i, slot);
     surfaceBadges.push(slot);
   }
@@ -223,9 +219,6 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
 
   return {
     group,
-    mesh,
-    geo,
-    mat,
     markDemUpdated() {
       demVersion++;
     },

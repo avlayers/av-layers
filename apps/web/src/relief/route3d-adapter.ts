@@ -175,7 +175,6 @@ function buildTurnpoints(points: readonly Pos[], flown: Flight, relief: Relief |
     const shortName = rawName.length > 22 ? `${rawName.slice(0, 21)}…` : rawName;
     return {
       id: `tp-${idx}`,
-      index: idx,
       name: shortName || fallbackTurnName(idx, points.length),
       lat: ll.lat,
       lon: ll.lon,
@@ -341,7 +340,6 @@ function groundOf(
       const metres = lengthOf(points.slice(0, idx + 1));
       return {
         id: `tp-${idx}`,
-        index: idx,
         name: nameOfTurn(pt) || fallbackTurnName(idx, points.length),
         lat: ll.lat,
         lon: ll.lon,

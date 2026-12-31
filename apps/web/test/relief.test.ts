@@ -108,10 +108,10 @@ describe('route 3D fly-along & glide handoff', () => {
     await open('route', 'route-load:stubai', 'relief');
     expect(route3dStub.data?.mode).toBe('route');
     expect(has('.r3d-console')).toBe(true);
-    expect(S.play && openView().wing !== null).toBe(false);
+    expect(S.play).toBe(false);
 
     await tap('.r3d-play');
-    expect([S.play, route3dStub.playing, openView().wing !== null]).toEqual([true, true, true]);
+    expect([S.play, route3dStub.playing]).toEqual([true, true]);
 
     await tap('.r3d-speed');
     expect(find('.r3d-speed').textContent).toBe('64×');
@@ -129,9 +129,17 @@ describe('route 3D fly-along & glide handoff', () => {
   });
 
   it('passes glide path and draped ground overlay in Glide 3D mode without NaN elevations', async () => {
-    await open('open:elfer', 'glide-from', 'relief');
-    expect(route3dStub.data?.mode).toBe('point');
-    expect(route3dStub.data?.landmarks.every(lm => Number.isFinite(lm.elevM))).toBe(true);
+    await open('open:elfer', 'glide');
+    const [x, y] = S.site!.at;
+    await go(`tap:${x + 3},${y + 3}`, 'relief');
+    const { mode, landmarks, glidePath, groundOverlay } = route3dStub.data!;
+    expect(mode).toBe('point');
+    expect(landmarks.every(lm => Number.isFinite(lm.elevM))).toBe(true);
+    expect(glidePath!.length).toBeGreaterThan(1);
+    expect(glidePath!.every(at => Number.isFinite(at.altM) && Number.isFinite(at.groundM))).toBe(true);
+    const [west, south, east, north] = groundOverlay!.bounds;
+    const { lat, lon } = glidePath![0]!;
+    expect([west < lon, lon < east, south < lat, lat < north]).toEqual([true, true, true, true]);
     await go('relief');
     expect(S.relief).toBeNull();
   });

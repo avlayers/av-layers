@@ -86,6 +86,8 @@ const CLOUD_CLEAR_M = 250;
 const SIGHT_STEPS = [0.2, 0.4, 0.6, 0.8] as const;
 /** Share of a cloud that stays drawn around a pilot standing in it. */
 const IN_CLOUD_SHARE = 0.3;
+/** The camera stays above the cloud until the ground under it is this far below the base, m. */
+const OVER_CLOUD_HOLD_M = 400;
 /** Sine of the lowest sun the scene is lit with, 8° up. The atmosphere tables band the haze under a lower one. */
 const DUSK_SIN = Math.sin(8 * RAD);
 /** Viewers alive; the last to close frees the shared lift geometry. */
@@ -109,7 +111,7 @@ interface LabelAnchor {
   readonly id: string;
   readonly title: string;
   readonly sub: string;
-  readonly kind: 'start' | 'tp' | 'goal' | 'peak' | 'launch' | 'valley' | 'lake' | 'town';
+  readonly kind: 'start' | 'tp' | 'goal' | 'peak' | 'launch' | 'town';
   readonly metres: number | null;
   readonly landmark: Route3DLandmark | null;
   readonly pos: THREE.Vector3;
@@ -220,7 +222,7 @@ export function createRoute3DViewer(
   renderer.setPixelRatio(pixelRatioOf(initQuality));
   renderer.setSize(initW, initH);
   renderer.toneMapping = THREE.NoToneMapping;
-  // Balanced Takram daylight exposure (~6.8 with 0.62 albedoScale gives velvety deep alpine sky, bright clouds & rich terrain!)
+  // Paired with the aerial perspective's albedo scale of 0.62.
   renderer.toneMappingExposure = 6.8;
   renderer.domElement.className = 'route3d-canvas';
   renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;';
@@ -231,9 +233,9 @@ export function createRoute3DViewer(
   labelLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2;';
   container.appendChild(labelLayer);
 
-  // Main scene contains ONLY terrain -> NormalPass & AerialPerspectiveEffect NEVER cast fake shadows from ribbons/curtains!
+  // Terrain only: anything else here would cast shadows and take the atmosphere's haze.
   const scene = new THREE.Scene();
-  // Dedicated post-tonemap overlayScene renders depth-tested against terrain in exact true Windmark colors!
+  // Drawn after tone mapping, so the apps' colours stay exact.
   const overlayScene = new THREE.Scene();
   const depthOnlyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true });
   const camera = new THREE.PerspectiveCamera(52, initW / initH, 12, 290_000);
@@ -289,8 +291,7 @@ export function createRoute3DViewer(
   clouds.shadow.cascadeCount = initQuality === 'low' ? 1 : 2;
   clouds.shadow.mapSize.set(512, 512);
   clouds.shadow.maxFar = 72_000;
-  // Realistic alpine cloud shadow transmittance: preserves natural sky-lit diffuse shade (~35-48% ground brightness)
-  // under fair-weather cumulus instead of pitch-black ink!
+  // Ground under fair-weather cumulus keeps 35–48% of its brightness.
   clouds.shadow.minTransmittance = 0.24;
   clouds.shadow.opticalDepthTailScale = 0.18;
   clouds.shadow.maxIterationCount = 24;
@@ -306,7 +307,7 @@ export function createRoute3DViewer(
   clouds.stbnTexture = stbn;
   Object.assign(clouds, atmoTextures);
 
-  // All 4 layers use coverageFilterWidth = 0.46 (< 1 - clouds.coverage = 0.50) -> GUARANTEED 0.0% phantom cloud leakage at 0% forecast!
+  // Every layer's coverageFilterWidth stays below 1 - clouds.coverage (0.5), or cloud shows at 0% cover.
   clouds.cloudLayers.set([
     new CloudLayer({
       channel: 'r',
@@ -351,7 +352,7 @@ export function createRoute3DViewer(
     })
   ]);
 
-  // 3. AerialPerspectiveEffect + AGX Tone Mapping + Dithering (zero sky gradient banding!)
+  // Dithering keeps the sky from banding.
   const normalPass = new NormalPass(scene, camera);
 
   const aerial = new AerialPerspectiveEffect(camera, {
@@ -459,6 +460,7 @@ export function createRoute3DViewer(
   let disposed = false;
   let contextLost = false;
   const openedAt = performance.now();
+  let hadGround = true;
   let precomputeReady = false;
   let dirtyFrames = 30;
   let demSyncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -652,6 +654,7 @@ export function createRoute3DViewer(
       clouds.localWeatherOffset.copy(spatialWeather.baseOffset);
       if (camInit) toLocalInto(heldLat, heldLon, camTarget.y / TERRAIN_EXAG, camTarget);
       camInit = false;
+      eyeLift = null;
       focusOverride = null;
     }
     // The ground rebuilds only when it moves or its tiles change: a new day, hour or glide keeps every loaded tile.
@@ -1095,8 +1098,11 @@ export function createRoute3DViewer(
   /**
    * The camera's height for a wanted `eyeY`: under the clouds that cover the place, over the ground, and high enough to
    * see `target` past the ridges between. Where the ground at the camera is already in the cloud it goes above the tops.
+   * What it adds to `eyeY` eases, so ground and cloud passing under the camera never make it jump.
    */
-  const clearEyeY = (eyeX: number, eyeY: number, eyeZ: number, target: THREE.Vector3, s: Route3DSample, gndM: number, isUnderCloud: boolean): number => {
+  let eyeLift: number | null = null;
+  let isOverCloud = false;
+  const clearEyeY = (eyeX: number, eyeY: number, eyeZ: number, target: THREE.Vector3, s: Route3DSample, gndM: number, isUnderCloud: boolean, dtS: number): number => {
     const groundY = (x: number, z: number) => (terrain ? terrain.sampleElevationM(...localToLatLon(x, z)) * TERRAIN_EXAG : -Infinity);
     const floorY = groundY(eyeX, eyeZ) + 150;
     let y = eyeY;
@@ -1105,14 +1111,21 @@ export function createRoute3DViewer(
       const deckY = isLow ? s.lowBaseM! * TERRAIN_EXAG : (s.cloudMid ?? 0) >= 0.35 ? midDeckY(s, gndM, s.lowBaseM) - CLOUD_CLEAR_M : Infinity;
       const capY = Math.max((gndM + 380) * TERRAIN_EXAG, deckY - 160);
       const low = clouds.cloudLayers[0]!;
-      if (capY > floorY) y = Math.min(y, capY);
+      isOverCloud = floorY > capY - (isOverCloud ? OVER_CLOUD_HOLD_M : 0);
+      if (!isOverCloud) y = Math.min(y, capY);
       else if (isLow) y = Math.max(y, Math.min(y + 3000, low.altitude + low.height + CLOUD_CLEAR_M));
     }
     for (const f of SIGHT_STEPS) {
       const ridgeY = groundY(eyeX + (target.x - eyeX) * f, eyeZ + (target.z - eyeZ) * f) + 60;
       y = Math.max(y, Math.min(y + 2500, (ridgeY - target.y * f) / (1 - f)));
     }
-    return Math.max(y, floorY);
+    const lift = Math.max(y, floorY) - eyeY;
+    if (eyeLift === null || viewState.reducedMotion || Math.abs(lift - eyeLift) < 1) eyeLift = lift;
+    else {
+      eyeLift += (lift - eyeLift) * (1 - Math.exp(-2.4 * dtS));
+      markDirty(2);
+    }
+    return Math.max(eyeY + eyeLift, floorY);
   };
 
   const syncAtmosphere = (s: Route3DSample, gndM: number, cloudsOn: boolean, isRoute: boolean) => {
@@ -1122,7 +1135,6 @@ export function createRoute3DViewer(
     plainCover = cloudsOn ? Math.max(s.cloudLow ?? 0, s.cloudMid ?? 0) * THREE.MathUtils.clamp(sunLocal.y * 3 + 0.3, 0, 0.9) : 0;
     const fogDens = fogOf(s);
     const cape = s.cape ?? 0;
-    // Locked at 0.50 with layer coverageFilterWidth = 0.46 -> exact CDF sky cover & 0.0% phantom cloud leakage!
     clouds.coverage = 0.5;
     spatialWeather.worldVelocityToUv(s.windU ?? 0, s.windV ?? 0, 0.00012, clouds.localWeatherVelocity);
 
@@ -1190,7 +1202,7 @@ export function createRoute3DViewer(
     pAttr.needsUpdate = true;
   };
 
-  /** Lockstep 60–120Hz label projection with 320ms hysteresis and zero per-frame array allocations. */
+  /** Places the labels; one that would overlap holds its place for 320 ms first. */
   const projectLabels = (showNonTp: boolean, minDistM: number, now: number) => {
     const pad = viewState.padding;
     placedLabelBuf.length = 0;
@@ -1277,7 +1289,7 @@ export function createRoute3DViewer(
     animTimeS += dtReal;
 
     if (data && isPointMode && data.samples.length > 0) {
-      // Point / Launch 3D Basin Mode: full-day 4D sun/cloud/fog/wind evolution!
+      // One place through its day.
       if (viewState.playing && data.totalMetres > 0) {
         // Sweep the flying day at ~1.5–4 hours per 10s scaled by speedX
         const rate = (viewState.speedX / 32) * (data.totalMetres / 18);
@@ -1424,7 +1436,7 @@ export function createRoute3DViewer(
         eyeX = camTarget.x - Math.sin(yawR) * horiz;
         eyeZ = camTarget.z + Math.cos(yawR) * horiz;
         eyeY = Math.min(Math.max(7800, camTarget.y + 4500), camTarget.y + Math.sin(pitchR) * camDistM);
-        eyeY = clearEyeY(eyeX, eyeY, eyeZ, camTarget, s, gnd, viewState.cameraMode !== 'free');
+        eyeY = clearEyeY(eyeX, eyeY, eyeZ, camTarget, s, gnd, viewState.cameraMode !== 'free', dtReal);
       }
       camera.position.set(eyeX, eyeY, eyeZ);
       camera.lookAt(lookTarget);
@@ -1572,7 +1584,6 @@ export function createRoute3DViewer(
         let desiredDist = 2500;
 
         if (viewState.cameraMode === 'overview') {
-          // Stay cleanly inside the bright blue lower troposphere even on 100+ mi XC routes!
           toLocalInto(
             aheadPt.centerlineLat,
             aheadPt.centerlineLon,
@@ -1599,7 +1610,7 @@ export function createRoute3DViewer(
           desiredPitch = 5.5;
           desiredDist = 880;
         } else if (viewState.cameraMode === 'stand') {
-          // Stand directly on the slope/turnpoint looking out down-course!
+          // On the ground, looking down the course.
           tmpDesiredTarget.copy(tmpAheadPos);
           desiredYaw = pt.courseDeg;
           desiredPitch = 2;
@@ -1649,18 +1660,17 @@ export function createRoute3DViewer(
         const horiz = Math.cos(pitchR) * camDistM;
         eyeX = camTarget.x - Math.sin(yawR) * horiz;
         eyeZ = camTarget.z + Math.cos(yawR) * horiz;
-        // Hard troposphere ceiling: NEVER climb into stratosphere black sky!
+        // Higher up the sky turns black.
         const maxTropoY = Math.max(7800, gliderPos.y + 4400);
         eyeY = Math.min(maxTropoY, camTarget.y + Math.sin(pitchR) * camDistM);
 
-        eyeY = clearEyeY(eyeX, eyeY, eyeZ, camTarget, pt.sample, pt.groundM, viewState.cameraMode === 'chase');
+        eyeY = clearEyeY(eyeX, eyeY, eyeZ, camTarget, pt.sample, pt.groundM, viewState.cameraMode === 'chase', dtReal);
       }
 
       camera.position.set(eyeX, eyeY, eyeZ);
       camera.lookAt(lookTarget);
       camera.updateMatrixWorld();
 
-      // Stream Quadtree Multi-LOD DEM + z14 Satellite tiles (~6 Hz)
       if (terrain && now - lastQuadNow >= 150) {
         lastQuadNow = now;
         terrain.update(camera, lookTarget, pxPerRadian());
@@ -1668,7 +1678,6 @@ export function createRoute3DViewer(
 
       projectLabels(data.layers.labels, 240, now);
 
-      // World-anchored, GPU-animated terrain-following surface wind sampling true local valley/ridge wind!
       if (windSilk && data.layers.wind) {
         windSilk.update(
           viewState.reducedMotion ? 0 : animTimeS,
@@ -1704,7 +1713,6 @@ export function createRoute3DViewer(
         });
       }
 
-      // Blazing HDR Ribbon Lightning (visible = false when off -> zero shadow silhouettes!)
       const stormAt = data.layers.rain && storms.length > 0 ? storms[Math.floor(Math.random() * storms.length)]! : null;
       if (stormAt && !viewState.reducedMotion && animTimeS >= nextLightningS) {
         const topP = toLocal(stormAt.lat, stormAt.lon, Math.max(stormAt.groundM + 950, (stormAt.lowBaseM ?? 0) + 200));
@@ -1770,8 +1778,7 @@ export function createRoute3DViewer(
       }
     }
 
-    // 1. Render Takram physical sky + sunlit z15 terrain + volumetric clouds + AgX tonemapping
-    // NEVER mutate renderer.autoClear while PrecomputedTexturesGenerator is yielding across frames!
+    // Leave renderer.autoClear alone while the atmosphere is preparing between frames.
     const isLate = now - openedAt >= COVER_WAIT_MS;
     const isPlain = viewState.quality === 'off' || atmosphereFailed || (!precomputeReady && (drawn || isLate));
     if (!isPlain && !precomputeReady) {
@@ -1797,7 +1804,7 @@ export function createRoute3DViewer(
       composer.render(dtReal);
     }
 
-    // 2. Render crisp true-color overlays depth-occluded by terrain ridges (ZERO fake shadows on terrain!)
+    // Overlays, hidden behind the terrain's ridges.
     windArrowsVisual?.updateForCamera(camera);
     windSilk?.updateForCamera(camera, isPointMode ? 1100 : 0);
     liftEnvelopeVisual?.updateForCamera(camera);
@@ -1818,6 +1825,10 @@ export function createRoute3DViewer(
     if (!drawn && terrain) {
       drawn = true;
       callbacks.onDrawn?.();
+    }
+    if (terrain && terrain.hasGround !== hadGround) {
+      hadGround = terrain.hasGround;
+      callbacks.onGround?.(hadGround);
     }
   };
 
@@ -1877,7 +1888,7 @@ export function createRoute3DViewer(
         const s = interpolateSample(data.samples, viewState.metres);
         callbacks.onMetresChange?.(viewState.metres, s.timeMs);
         lastWxRefreshT = -Infinity;
-    lastSunMs = -Infinity;
+        lastSunMs = -Infinity;
         if (target.mode) {
           viewState.cameraMode = target.mode;
           focusOverride = null;

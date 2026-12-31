@@ -110,7 +110,7 @@ function createDynamicTolCircleMaterial(color: THREE.Color, opacity: number): TH
   });
 }
 
-/** Shared pooled TOL circle material keyed by `(hex, opacity)` -> ZERO shader recompilations across route rebuilds! */
+/** One material per colour and opacity, so rebuilding a route compiles no shader. */
 function getPooledTolCircleMaterial(hex: string, opacity: number): THREE.ShaderMaterial {
   const key = `${hex}|${opacity.toFixed(2)}`;
   let mat = pooledTolMaterials.get(key);
@@ -417,7 +417,6 @@ export function buildPointColumnVisual(lat: number, lon: number, toLocal: ToLoca
   return {
     group,
     update(s, groundM) {
-      // Skip redundant GPU buffer uploads when paused at the exact same hour & ground elevation!
       const key = `${s.timeMs}|${Math.round(groundM)}|${s.topM === null ? '' : Math.round(s.topM)}`;
       if (key === lastKey) return;
       lastKey = key;

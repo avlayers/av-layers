@@ -304,7 +304,7 @@ export class QuadtreeTerrain {
     }
   }
 
-  /** Lazily synthesizes a 128×128 hypsometric topo texture for a tile ONLY when Topo mode or fallback needs it! */
+  /** The tile's topo picture, drawn from its heights. */
   private buildTopoTextureFor(node: QuadNode, dem: DecodedDemTile | null): THREE.CanvasTexture {
     const TSIZE = 128;
     const { u0: subU0, v0: subV0, span: subSpan } = within(node.z, node.x, node.y, demZOf(node.z));
@@ -392,7 +392,7 @@ export class QuadtreeTerrain {
     this.roots.forEach(apply);
   }
 
-  /** Drapes a geo-referenced canvas (e.g. V2 glide reach shading & contours) directly onto the 3D terrain mesh! */
+  /** Drapes the host's canvas over the terrain. */
   setGroundOverlay(overlay: Route3DGroundOverlay | null | undefined): void {
     const nextKey = overlay?.key ?? '';
     if (nextKey === this.overlayKey) return;
@@ -545,7 +545,7 @@ export class QuadtreeTerrain {
   }
 
   sampleElevationM(lat: number, lon: number): number {
-    // O(1) fast path: 95% of consecutive streamline / terrain queries hit the same z12 DEM tile!
+    // Most queries hit the same tile as the one before.
     if (this.lastDemTile && this.lastDemZ === DEM_Z_MAX) {
       const fx = lonToTileX(lon, DEM_Z_MAX);
       const fy = latToTileY(lat, DEM_Z_MAX);
@@ -623,7 +623,7 @@ export class QuadtreeTerrain {
   private ensureLoaded(node: QuadNode): void {
     if (this.disposed) return;
     if (node.state !== 'idle') return;
-    // Reserve fetch headroom for coarse/mid tiles (z <= 12) so foreground z15 never starves wider ridges!
+    // Tiles to COVER_Z keep a third of the loads, so near detail never holds up the ridges beyond.
     if (this.hasCovered && node.z > this.minZ && this.inFlight >= (node.z <= COVER_Z ? this.maxConcurrentLoads : Math.floor(this.maxConcurrentLoads * 0.65))) return;
 
     node.state = 'loading';
@@ -692,7 +692,7 @@ export class QuadtreeTerrain {
       if (dem && u >= 0 && u <= 1 && v >= 0 && v <= 1) {
         return this.sampleFromDemTile(dem, subU0 + u * subSpan, subV0 + v * subSpan);
       }
-      // Fall back to parent/neighbor DEM tile in cache so tile borders have seamless normals & zero cliff seams!
+      // Past the tile's edge its neighbour's heights keep the seam closed.
       return this.sampleElevationM(lat, lon);
     };
 
@@ -738,7 +738,6 @@ export class QuadtreeTerrain {
       }
     }
 
-    // Lazy topo synthesis: skip 16k-pixel CPU generation completely while in Satellite mode!
     const topoTex = this.useTopo || !satTex ? this.buildTopoTextureFor(node, dem) : null;
 
     const indices: number[] = [];
@@ -788,7 +787,7 @@ export class QuadtreeTerrain {
     geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     geo.setIndex(indices);
 
-    // Unlit albedo shader outputting linear RGB into Takram AerialPerspectiveEffect + live GPU-draped reach overlay!
+    // Unlit linear colour: the aerial perspective lights it.
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uMap: { value: null },
@@ -860,6 +859,11 @@ export class QuadtreeTerrain {
     node.state = 'ready';
     this.needsQuadWalk = true;
     this.onChange(true);
+  }
+
+  /** Any ground is drawn. */
+  get hasGround(): boolean {
+    return this.group.children.length > 0;
   }
 
   /** Ground has filled the view once. Sharper tiles may still be on their way. */

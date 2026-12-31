@@ -480,7 +480,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       scrubFrame = requestAnimationFrame(() => {
         scrubFrame = 0;
         const p = points.value, ready = complete.peek();
-        editor.setCursor(scrubAt === null || p.length < 2 ? null : pointAlong(p, ready?.cumulative ?? cumulativeM(p), scrubAt));
+        if (!snowglobeOpen.peek()) editor.setCursor(scrubAt === null || p.length < 2 ? null : pointAlong(p, ready?.cumulative ?? cumulativeM(p), scrubAt));
         if (scrubAt !== null) followArrival(scrubAt, scenarioFrame);
       });
     },

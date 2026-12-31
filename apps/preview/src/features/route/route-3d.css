@@ -70,10 +70,6 @@
     inset: 0;
   }
 
-  .v1-r3d-mono {
-    font-variant-numeric: tabular-nums;
-  }
-
   .v1-r3d-overlay .r3d-pin {
     position: absolute;
     top: 0;

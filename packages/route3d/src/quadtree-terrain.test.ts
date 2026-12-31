@@ -137,3 +137,60 @@ it('stops waiting for a height tile that never arrives', async () => {
   terrain.dispose();
   vi.useRealTimers();
 });
+
+it('gives up a stalled picture, asks again, and frees each picture once with the last tile that shows it', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('navigator', { onLine: true });
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+    const late = new AbortController();
+    setTimeout(() => late.abort(), ms);
+    return late.signal;
+  });
+  let isStalled = true;
+  const pictures: { readonly url: string; readonly close: () => void }[] = [];
+  const asked = vi.fn((url: string, { signal }: { readonly signal: AbortSignal }) => {
+    if (url.includes('heights')) return Promise.resolve(new Response(null, { status: 404 }));
+    if (!isStalled) return Promise.resolve(new Response(url));
+    return new Promise<Response>((_, reject) => signal.addEventListener('abort', () => reject(new Error('late'))));
+  });
+  vi.stubGlobal('fetch', asked);
+  vi.stubGlobal('createImageBitmap', async (blob: Blob) => {
+    const picture = { url: await blob.text(), close: vi.fn() };
+    pictures.push(picture);
+    return picture;
+  });
+  const terrain = new QuadtreeTerrain({
+    originLat: 47,
+    originLon: 11,
+    routeSpanM: 32_000,
+    online: true,
+    useTopo: false,
+    heightTiles: 'https://heights.test/{z}/{x}/{y}',
+    imagery: { url: 'https://pictures.test/{z}/{x}/{y}', size: 512, deepest: 17 },
+    splitPx: 700,
+    fallbackElevation: () => () => 1000
+  });
+  const camera = new THREE.PerspectiveCamera(75, 1, 10, 300_000);
+  camera.position.set(0, 3000, 0);
+  camera.lookAt(5000, 1000, 5000);
+  camera.updateMatrixWorld();
+  const run = async (ms: number) => {
+    for (let at = 0; at < ms; at += 1000) {
+      terrain.update(camera, new THREE.Vector3(5000, 1000, 5000), 600);
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+  };
+  await run(40_000);
+  expect([terrain.hasGround, pictures.length]).toEqual([false, 0]);
+  isStalled = false;
+  await run(120_000);
+  expect(terrain.hasGround).toBe(true);
+  expect(pictures.length).toBeGreaterThan(1);
+  expect(new Set(pictures.map(({ url }) => url)).size).toBe(pictures.length);
+  expect(pictures.filter(({ close }) => vi.mocked(close).mock.calls.length > 0)).toEqual([]);
+  terrain.dispose();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(pictures.map(({ close }) => vi.mocked(close).mock.calls.length)).toEqual(pictures.map(() => 1));
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+}, 30_000);

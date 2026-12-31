@@ -4,7 +4,6 @@ import { clearanceM, DEPARTURE, glidePath, moveLoss, sinkMs, type Settings, type
 import { arrivalPixel, lowM } from './glide-scale';
 import { lonNear, METRES_PER_DEGREE, mercY, EARTH_RADIUS_M } from '../map/mercator';
 import { sampleWind, type WindField } from './glide-wind';
-import type { GlideMode } from './glide-settings';
 import { BASE_STEP_M, type GlideTerrain } from './glide-terrain';
 
 type Reach = ReturnType<typeof solveGlide>;
@@ -14,11 +13,9 @@ export type { Settings };
 export type Launch = GeoPoint & { name?: string };
 
 export type Glide3DPayload = readonly [
-  at: Launch, ground: number | null, cfg: Settings, mode: GlideMode,
-  to: GeoPoint | null, hit: { readonly missing: string; readonly flight: Pick<GlideFlight, 'arrival' | 'distance' | 'path'> | null } | null,
+  at: Launch, ground: number | null, hit: { readonly flight: Pick<GlideFlight, 'path'> | null } | null,
   pick: (pt: GeoPoint | null) => unknown, moveLaunch: (pt: Launch) => void,
-  setRatio: (ratio: number) => void, frameId?: string | null, pending?: boolean,
-  area?: ReturnType<typeof footprint> | null, /** The launch's day; undefined while it loads. */ series?: PointSeries | null
+  area: ReturnType<typeof footprint> | null, /** The launch's day; undefined while it loads. */ series: PointSeries | null | undefined
 ];
 
 /** Tally the same cells the map paints. */

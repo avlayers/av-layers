@@ -149,7 +149,6 @@ function routeWithoutForecast(
     format: v1Format(units, reference),
     turnpoints: route.points.map((pt, idx) => ({
       id: `v1-tp-${idx}`,
-      index: idx,
       name: pt.name || (idx === 0 ? 'Launch' : idx === route.points.length - 1 ? 'Goal' : `TP ${idx}`),
       lat: pt.lat,
       lon: pt.lon,
@@ -253,7 +252,6 @@ function buildV1Route3DData(
     const nearest = samples.reduce((best, s) => (Math.abs(s.metres - m) < Math.abs(best.metres - m) ? s : best), samples[0]!);
     return {
       id: `v1-tp-${idx}`,
-      index: idx,
       name: pt.name || (idx === 0 ? 'Launch' : idx === route.points.length - 1 ? 'Goal' : `TP ${idx}`),
       lat: pt.lat,
       lon: pt.lon,
@@ -363,6 +361,7 @@ export function Route3DV1View({
   const [basemap, setBasemap] = useState<Route3DBasemap>('satellite');
   const [showLift, setShowLift] = useState(true);
   const [activeAnchor, setActiveAnchor] = useState('overview');
+  const [hasGround, setHasGround] = useState(true);
   const [menu, setMenu] = useState<Route3DMenu>(null);
   const [telemetry, setTelemetry] = useState<Route3DTelemetry | null>(null);
   const [footPx, setFootPx] = useState(0);
@@ -522,7 +521,8 @@ export function Route3DV1View({
             commandsRef.current?.hint('3D unavailable', 'warn');
             onCloseRef.current();
           },
-          onDrawn: () => setDrawn(true)
+          onDrawn: () => setDrawn(true),
+          onGround: setHasGround
         });
         if (!ctrl.works3d) return;
         ctrlRef.current = ctrl;
@@ -570,7 +570,7 @@ export function Route3DV1View({
     }
   }, [ready, data, dataSig]);
 
-  const lacks = data?.lacks ?? (airspace.isComplete ? null : 'No airspace data');
+  const lacks = hasGround ? (data?.lacks ?? (airspace.isComplete ? null : 'No airspace data')) : LACKS.terrain;
   const hasPlayback = !isRoute || data?.mode === 'route';
   const model = forecast.expired ? null : (forecast.build?.manifest.model ?? null);
   const pickMode = (mode: Route3DCameraMode) => {

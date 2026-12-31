@@ -3,21 +3,17 @@ import type { GeoPoint, PointSeries } from '@av/client';
 import type { Turnpoint } from '@av/client/route/model';
 import type { RouteProfile } from '../features/route/route-profile';
 import type { footprint, Glide3DPayload, Launch } from '../features/glide/glide-view';
-import type { GlideMode } from '../features/glide/glide-settings';
 import { glideOpen } from './exclusive-panels';
 import { offlineFixture } from './services';
 
 interface SnowglobeGlideSample {
-  readonly lon: number; readonly lat: number; readonly altitude: number; readonly ground: number; readonly distance: number;
+  readonly lon: number; readonly lat: number; readonly altitude: number; readonly ground: number;
 }
 
 export interface SnowglobeGlideState {
   readonly from: GeoPoint & { readonly name?: string };
   readonly groundM: number | null;
-  readonly mode: GlideMode;
-  readonly to: GeoPoint | null;
   readonly path: readonly SnowglobeGlideSample[];
-  readonly frameId?: string | null;
   /** The reach as the 2D map paints it. */
   readonly reach?: Pick<ReturnType<typeof footprint>, 'image' | 'corners'> | null;
   /** The launch's day; undefined while it loads. */
@@ -201,16 +197,14 @@ function handleGlide3D(payload?: Glide3DPayload | null): void {
     snowglobeOpen.value = true;
     return;
   }
-  const [at, ground, , mode, to, hit, pick, moveLaunch, , frameId = null, , area, series] = payload;
+  const [at, ground, hit, pick, moveLaunch, area, series] = payload;
   const flight = hit?.flight ?? null;
   const validGround = ground !== null && Number.isFinite(ground) ? ground : null;
   const snap: SnowglobeGlideState = {
     from: { lat: at.lat, lon: at.lon, ...(at.name ? { name: at.name } : {}) },
     groundM: validGround,
-    mode,
-    to: to ?? null,
-    path: flight ? flight.path.map(p => ({ lon: p.xy[0]!, lat: p.xy[1]!, altitude: p.altitude, ground: p.ground, distance: p.distance })) : [],
-    frameId, pick, moveLaunch, reach: area ?? null, series
+    path: flight ? flight.path.map(p => ({ lon: p.xy[0]!, lat: p.xy[1]!, altitude: p.altitude, ground: p.ground })) : [],
+    pick, moveLaunch, reach: area, series
   };
   latestGlideSnapshot = snap;
   if (snowglobeOpen.peek()) snowglobeGlide.value = snap;

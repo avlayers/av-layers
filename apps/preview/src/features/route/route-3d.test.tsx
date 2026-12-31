@@ -4,7 +4,7 @@ import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PointFrame, PointSeries } from '@av/client';
 import type { Route3DCallbacks, Route3DController, Route3DData, Route3DViewState } from '@av/route3d/contract';
-import { resetSnowglobeState, snowglobeRoute } from '../../app/snowglobe-state';
+import { closeSnowglobe, resetSnowglobeState, snowglobe3D, snowglobeGlide, snowglobeRoute } from '../../app/snowglobe-state';
 import { createPreviewStore } from '../../stores/app-store';
 import { createStartup } from '../../app/startup';
 import { buildV1Point3DData } from './route-3d-point';
@@ -193,6 +193,39 @@ describe('V1 shared @av/route3d view & adapter', () => {
       { groundM: 900, speedMps: 13, verdict: 'no', reason: 'storm' }
     ]);
     expect(mockViewer.lastData!.samples[0]!.verdict).not.toBe('no');
+  });
+
+  it('opens Glide with its own day, its reach over the right ground, and its launch height', () => {
+    const at = { lat: 46.71, lon: 7.77 };
+    const pen = { putImageData: vi.fn() };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(pen as never);
+    const image = { width: 4, height: 4 } as ImageData;
+    const series: PointSeries = { layers: [], frames: [makePointFrame('f1', '2026-07-01T10:00:00Z', 2, 0, 12, 0)] };
+    const hit = { flight: { path: [{ xy: [7.77, 46.71], altitude: 1400, ground: 1350, distance: 0 }] } };
+    const corners = [[7.6, 46.8], [7.9, 46.8], [7.9, 46.6], [7.6, 46.6]];
+    snowglobe3D!([at, 1350, hit, () => true, () => {}, { image, corners }, series] as never);
+    snowglobe3D!(null);
+    const glide = snowglobeGlide.peek();
+    closeSnowglobe();
+    const { data, hours } = buildV1Point3DData({
+      at, name: 'Launch', elevationM: 900, series: glide!.series ?? null, build: null, selectedFrameId: 'f1', validMs: null, timeZone: 'Europe/Zurich',
+      units: 'metric', reference: 'msl', basemap: 'satellite', isOnline: true, imagery: null, liftOn: true, airspaceOn: false, glide, landmarks: [], airspace: []
+    });
+    expect(hours).toHaveLength(1);
+    expect(data.samples[0]!.groundM).toBe(1350);
+    expect(data.glidePath).toEqual([{ lat: 46.71, lon: 7.77, altM: 1400, groundM: 1350 }]);
+    expect(data.groundOverlay!.bounds).toEqual([7.6, 46.6, 7.9, 46.8]);
+    expect(pen.putImageData).toHaveBeenCalledWith(image, 0, 0);
+  });
+
+  it('names missing ground over any other lack', async () => {
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    render(<Route3DV1View store={store} onClose={() => {}} />, host);
+    await vi.waitFor(() => expect(host.querySelector('.r3d-console')).not.toBeNull());
+    act(() => mockViewer.lastCallbacks!.onGround!(false));
+    expect(host.querySelector('.v1-r3d-lack')?.textContent).toBe('No terrain data');
+    act(() => mockViewer.lastCallbacks!.onGround!(true));
+    expect(host.querySelector('.v1-r3d-lack')?.textContent).not.toBe('No terrain data');
   });
 
   it('draws no forecast without frames and says so', () => {

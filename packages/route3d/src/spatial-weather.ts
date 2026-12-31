@@ -122,10 +122,8 @@ function rankNormalize(src: Float32Array): Float32Array {
 }
 
 /**
- * Exact empirical-CDF calibrated cloud weather mapper:
- * `rank` is uniform in [0..1] (empirical percentile of the Worley/Value field), so `rank > 1 - cov`
- * covers EXACTLY `cov * 100%` of horizontal sky area & ground shadow area after Takram's
- * `sampleWeather` (C=0.50, W=0.46) and `sampleMedia` (shapeAmount=0.85) erosion!
+ * Weather value of a texel for a cover of 0..1. `rank` is its percentile in the noise, so `cov` of the sky stays cloudy
+ * after the cloud shader's erosion (coverage 0.5, filter width 0.46, shapeAmount 0.85).
  */
 function shapeChannel(rank: number, cov: number): number {
   if (cov <= 0.015) return 0;
@@ -348,7 +346,7 @@ export class SpatialWeatherMapper {
       const k0 = Math.min(N - 2, Math.max(0, Math.floor(f)));
       const ft = f - k0;
 
-      // Feather outer 20% border smoothly to route mean so tile wrap boundaries have ZERO visible seams!
+      // The outer 20% fades to the route's mean, where the tile repeats.
       const w = this.edgeWeight[idx]!;
       const low = meanLow + (lowArr[k0]! + (lowArr[k0 + 1]! - lowArr[k0]!) * ft - meanLow) * w;
       const mid = meanMid + (midArr[k0]! + (midArr[k0 + 1]! - midArr[k0]!) * ft - meanMid) * w;

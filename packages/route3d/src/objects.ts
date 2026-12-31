@@ -89,7 +89,7 @@ export function buildGliderMesh(): THREE.Group {
   return group;
 }
 
-/** Verdict-coloured camera-fading flight ribbon + subtle soft-fading AGL veil (zero cast shadow!). */
+/** The flight path in its verdict colours, with a veil down to the ground. */
 export function buildFlightRibbonGroup(
   track: BuiltTrack,
   toLocal: ToLocalFn,
@@ -241,7 +241,7 @@ export function buildFlightRibbonGroup(
   return group;
 }
 
-/** Translucent 3D airspace walls + crisp boundary outlines using host class colours. */
+/** Airspace walls and outlines in the host's class colours. */
 export function buildAirspaceGroup(
   zones: readonly Route3DAirspaceZone[],
   toLocal: ToLocalFn,

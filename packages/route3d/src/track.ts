@@ -17,7 +17,6 @@ interface TrackPoint {
   readonly centerlineLon: number;
   readonly altM: number;
   readonly groundM: number;
-  readonly aglM: number;
   readonly headingDeg: number;
   readonly courseDeg: number;
   readonly rollDeg: number;
@@ -233,7 +232,7 @@ export function buildFlightTrack(
   const dwellS = Math.max(0, Math.min(rawDurS * 0.35, launchDwellS));
   const mPerDegLonAt = (lat: number) => EQUATOR_M_PER_DEGREE * Math.max(0.2, Math.cos(lat * RAD));
 
-  // If the planner provided the exact sawtooth `way` (V2 `flown.way`), follow EVERY climb & glide faithfully!
+  // The planner's own climbs and glides, where it has them.
   if (way && way.length >= 2) {
     const { segs, thermals } = buildWaySegments(way, samples, totalMetres, airspeedMps);
     const rawSegDur = segs.reduce((acc, sg) => acc + sg.durS, 0);
@@ -272,7 +271,6 @@ export function buildFlightTrack(
             centerlineLon: first.lon,
             altM,
             groundM: first.groundM,
-            aglM: Math.max(0, altM - first.groundM),
             headingDeg,
             courseDeg: cDeg,
             rollDeg: 24 * env,
@@ -354,7 +352,6 @@ export function buildFlightTrack(
             centerlineLon: s.lon,
             altM,
             groundM: s.groundM,
-            aglM: Math.max(0, altM - s.groundM),
             headingDeg,
             courseDeg,
             rollDeg,
@@ -386,7 +383,6 @@ export function buildFlightTrack(
         centerlineLon: last.lon,
         altM: lastAlt,
         groundM: last.groundM,
-        aglM: Math.max(0, lastAlt - last.groundM),
         headingDeg: prevPt?.headingDeg ?? 0,
         courseDeg: prevPt?.courseDeg ?? 0,
         rollDeg: 0,
@@ -485,7 +481,6 @@ export function buildFlightTrack(
       centerlineLon: s.lon,
       altM,
       groundM: s.groundM,
-      aglM: Math.max(0, altM - s.groundM),
       headingDeg,
       courseDeg,
       rollDeg,
@@ -579,7 +574,6 @@ function blendTrackPoint(a: TrackPoint, b: TrackPoint, t: number): TrackPoint {
     centerlineLon: mix(a.centerlineLon, b.centerlineLon, t),
     altM: mix(a.altM, b.altM, t),
     groundM: mix(a.groundM, b.groundM, t),
-    aglM: mix(a.aglM, b.aglM, t),
     headingDeg: lerpAngleDeg(a.headingDeg, b.headingDeg, t),
     courseDeg: lerpAngleDeg(a.courseDeg, b.courseDeg, t),
     rollDeg: mix(a.rollDeg, b.rollDeg, t),

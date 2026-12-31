@@ -158,9 +158,6 @@ function resolveAnchorCenter(open: OpenView): {
     if (start) {
       return { at: start.at, name: start.spot?.name || 'Glide start', elevM: start.ground, spot: start.spot };
     }
-    if (open.points.length > 0) {
-      return { at: open.points[0]!, name: open.spot?.name || 'Glide', elevM: open.spot?.alt ?? 600, spot: open.spot };
-    }
   }
   if (open.spot) {
     return { at: open.spot.at, name: open.spot.name || 'Launch', elevM: open.spot.alt, spot: open.spot };
@@ -292,7 +289,6 @@ export function buildV2Point3DData(open: OpenView, basemapOverride: Route3DBasem
       turnpoints: [
         {
           id: 'launch-0',
-          index: 0,
           name: center.name,
           lat: ll.lat,
           lon: ll.lon,
