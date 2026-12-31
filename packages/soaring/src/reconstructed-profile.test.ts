@@ -142,7 +142,7 @@ it('ramps an entering donor in from its bound, so the ceiling moves with the ter
   expect([workspace.byteLength, deriveLift({ ...low, levels: [low.levels[0]!, low.levels[0]!] }, 2).status,
     workspace.admit(0, { ...low, levels: [low.levels[0]!, low.levels[0]!] }, 2), workspace.admit(0, low, 4), workspace.admit(1, high, 4),
     workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, 0, 1000), workspace.groundEnvironmentWeight(0, 0.5),
-    workspace.groundEnvironmentWeight(1, 0.5)]).toEqual([2 * (4 * 16 + 36) + 4 * (4 + 12) * 58 + 4, 'unavailable', false, true, true, true, 1, 0]);
+    workspace.groundEnvironmentWeight(1, 0.5)]).toEqual([2 * (4 * 16 + 36) + 4 * (4 + 12) * 42 + 132, 'unavailable', false, true, true, true, 1, 0]);
   const solve = (surfaceTemperatureC: number) => workspace.solve({ surfaceTemperatureC, surfacePressureHpa: 900,
     humidity: { specificHumidityKgKg: 0.005 }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 });
   // The warm high donor enters at 1000 m with no weight, so the parcel crosses inside its ramp, not at its bound.
@@ -243,7 +243,7 @@ it('shares quad knot rows without adding inactive donor knots', () => {
   const reused = make(), sort = vi.spyOn(Float64Array.prototype, 'sort');
   try {
     expect(sets.map(set => run(reused, set))).toEqual(expected);
-    expect(sort).toHaveBeenCalledTimes(1);
+    expect(sort).not.toHaveBeenCalled();
   } finally {
     sort.mockRestore();
   }
@@ -271,4 +271,37 @@ it('follows the curved blend through the bridge closely enough to keep low ceili
     const reference = deriveLift({ ...surface, terrainM: 150, surfaceEnvironmentTemperatureC: blend(150), levels: dense }, dense.length);
     expect(Math.abs(workspace.solve(surface).depthM! - reference.depthM!)).toBeLessThan(40);
   }
+});
+
+it('rejects invalid surface inputs before the non-positive flux shortcut and handles subset reuse across flux regimes', () => {
+  const inputs = [
+    { ...donor(), terrainM: 0, levels: knots([500, 17], [1000, 14], [1500, 11], [2000, 8]) },
+    { ...donor(), terrainM: 200, levels: knots([700, 16], [1200, 13], [1700, 10], [2200, 7]) }
+  ];
+  const workspace = new ReconstructedProfileWorkspace(2, 4);
+  expect(workspace.admit(0, inputs[0]!, 4) && workspace.admit(1, inputs[1]!, 4)).toBe(true);
+  const slots = Uint32Array.of(0, 1), weights = Float64Array.of(0.5, 0.5);
+  expect(workspace.reconstruct(slots, weights, 0, 2, 100, 1000)).toBe(true);
+  // Invalid humidity / supersaturation still returns unavailable even when flux <= 0.
+  expect(workspace.solve({ surfaceTemperatureC: 20, surfacePressureHpa: 900,
+    humidity: { specificHumidityKgKg: 0.5 }, sensibleHeatFluxWm2: -50, latentHeatFluxWm2: 0 }).status).toBe('unavailable');
+  // Non-positive flux returns non-convective without needing knots.
+  expect(workspace.solve({ surfaceTemperatureC: 20, surfacePressureHpa: 900,
+    humidity: { specificHumidityKgKg: 0.004 }, sensibleHeatFluxWm2: -50, latentHeatFluxWm2: 0 })).toEqual({
+    status: 'no-lift', usableDepthM: 0, branch: 'non-convective', depthM: 0, thermalVelocityMps: 0
+  });
+  // Surface-stable returns surface-stable without needing knots.
+  expect(workspace.solve({ surfaceTemperatureC: workspace.environmentAtGroundC - 2, surfacePressureHpa: 900,
+    humidity: { specificHumidityKgKg: 0.004 }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 })).toEqual({
+    status: 'no-lift', usableDepthM: 0, branch: 'surface-stable', depthM: 0, thermalVelocityMps: 0
+  });
+  // Subsequent positive-flux solve on a subset then full set produces consistent parcel crossings.
+  expect(workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 100, 1000)).toBe(true);
+  const sub = workspace.solve({ surfaceTemperatureC: workspace.environmentAtGroundC + 2, surfacePressureHpa: 900,
+    humidity: { specificHumidityKgKg: 0.004 }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 });
+  expect(sub.branch).toBe('parcel-crossing');
+  expect(workspace.reconstruct(slots, weights, 0, 2, 100, 1000)).toBe(true);
+  const full = workspace.solve({ surfaceTemperatureC: workspace.environmentAtGroundC + 2, surfacePressureHpa: 900,
+    humidity: { specificHumidityKgKg: 0.004 }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 });
+  expect(full.branch).toBe('parcel-crossing');
 });

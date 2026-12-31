@@ -105,67 +105,34 @@ function dewPointMixingRatioKgKg(dewPointC: number, pressureHpa: number): number
   return Number.isFinite(ratio) ? ratio : null;
 }
 
-export function deriveLift(input: ColumnInput, levelCount: number): LiftResult {
-  return deriveLiftInternal(input, levelCount);
-}
+const UNAVAILABLE_LIFT: LiftResult = {
+  status: 'unavailable',
+  usableDepthM: null,
+  branch: 'unavailable',
+  depthM: null,
+  thermalVelocityMps: null
+};
 
-function deriveLiftInternal(
-  input: ColumnInput,
-  levelCount: number,
-  reconstructed?: { heights: Float64Array; temperatures: Float64Array },
-  synthetic = false
-): LiftResult {
-  const {
-    terrainM,
-    surfaceTemperatureC: t,
-    surfacePressureHpa: p,
-    sensibleHeatFluxWm2: sh,
-    latentHeatFluxWm2: lh,
-    levels
-  } = input;
-  const unavailable = (): LiftResult => ({
-    status: 'unavailable',
-    usableDepthM: null,
-    branch: 'unavailable',
-    depthM: null,
-    thermalVelocityMps: null
-  });
+const NON_CONVECTIVE_LIFT: LiftResult = {
+  status: 'no-lift',
+  usableDepthM: 0,
+  branch: 'non-convective',
+  depthM: 0,
+  thermalVelocityMps: 0
+};
+
+function validateSurfaceMixingRatio(input: Omit<ColumnInput, 'levels'>): number | null {
+  const { terrainM, surfaceTemperatureC: t, surfacePressureHpa: p, sensibleHeatFluxWm2: sh, latentHeatFluxWm2: lh } = input;
   if (
-    !Array.isArray(levels) ||
-    !Number.isSafeInteger(levelCount) ||
-    levelCount < 0 ||
-    levelCount > (reconstructed ? reconstructed.heights.length : levels.length)
-  ) {
-    throw new RangeError('Invalid active profile level count');
-  }
-  if (
-    ![terrainM, t, p, sh, lh].every(Number.isFinite) ||
-    t < MIN_SURFACE_TEMPERATURE ||
-    t > MAX_SURFACE_TEMPERATURE ||
-    p < MIN_SURFACE_PRESSURE ||
-    p > MAX_SURFACE_PRESSURE ||
+    !Number.isFinite(terrainM) || !Number.isFinite(t) || !Number.isFinite(p) ||
+    !Number.isFinite(sh) || !Number.isFinite(lh) ||
+    t < MIN_SURFACE_TEMPERATURE || t > MAX_SURFACE_TEMPERATURE ||
+    p < MIN_SURFACE_PRESSURE || p > MAX_SURFACE_PRESSURE ||
     (input.surfaceEnvironmentTemperatureC !== undefined &&
-      (!Number.isFinite(input.surfaceEnvironmentTemperatureC) || input.surfaceEnvironmentTemperatureC <= -KELVIN_OFFSET))
+      (!Number.isFinite(input.surfaceEnvironmentTemperatureC) || input.surfaceEnvironmentTemperatureC <= -KELVIN_OFFSET)) ||
+    !input.humidity
   ) {
-    return unavailable();
-  }
-  if (!levelCount) return unavailable();
-  if (!input.humidity) return unavailable();
-  let previousHeight = terrainM;
-  for (let i = 0; i < levelCount; i++) {
-    const height = reconstructed ? reconstructed.heights[i]! : levels[i]!.heightM;
-    const temperature = reconstructed ? reconstructed.temperatures[i]! : levels[i]!.temperatureC;
-    if (
-      !Number.isFinite(height) ||
-      !Number.isFinite(temperature) ||
-      (synthetic ? temperature <= -KELVIN_OFFSET :
-        temperature < MIN_PROFILE_TEMPERATURE || temperature > MAX_PROFILE_TEMPERATURE) ||
-      (height < previousHeight || (height === previousHeight && (!synthetic || i === 0))) ||
-      (!synthetic && height - previousHeight > MAX_PROFILE_GAP)
-    ) {
-      return unavailable();
-    }
-    previousHeight = height;
+    return null;
   }
   let r: number | null;
   if ('specificHumidityKgKg' in input.humidity) {
@@ -174,24 +141,46 @@ function deriveLiftInternal(
   } else {
     r = dewPointMixingRatioKgKg(input.humidity.dewPointC, p);
   }
-  if (
-    r === null ||
-    (p * r) / (EPSILON + r) > saturationVaporPressureHpa(t) * (1 + SATURATION_RELATIVE_TOLERANCE)
-  ) {
-    return unavailable();
+  if (r === null || (p * r) / (EPSILON + r) > saturationVaporPressureHpa(t) * (1 + SATURATION_RELATIVE_TOLERANCE)) {
+    return null;
+  }
+  return r;
+}
+
+export function deriveLift(input: ColumnInput, levelCount: number): LiftResult {
+  const {
+    terrainM,
+    surfaceTemperatureC: t,
+    surfacePressureHpa: p,
+    sensibleHeatFluxWm2: sh,
+    latentHeatFluxWm2: lh,
+    levels
+  } = input;
+  if (!Array.isArray(levels) || !Number.isSafeInteger(levelCount) || levelCount < 0 || levelCount > levels.length) {
+    throw new RangeError('Invalid active profile level count');
+  }
+  if (!levelCount) return { ...UNAVAILABLE_LIFT };
+  const r = validateSurfaceMixingRatio(input);
+  if (r === null) return { ...UNAVAILABLE_LIFT };
+  let previousHeight = terrainM;
+  for (let i = 0; i < levelCount; i++) {
+    const height = levels[i]!.heightM;
+    const temperature = levels[i]!.temperatureC;
+    if (
+      !Number.isFinite(height) ||
+      !Number.isFinite(temperature) ||
+      temperature < MIN_PROFILE_TEMPERATURE || temperature > MAX_PROFILE_TEMPERATURE ||
+      height <= previousHeight ||
+      height - previousHeight > MAX_PROFILE_GAP
+    ) {
+      return { ...UNAVAILABLE_LIFT };
+    }
+    previousHeight = height;
   }
   const tk = t + KELVIN_OFFSET, tv = virtualTemperatureK(tk, r), virtualFlux = virtualHeatFluxKmPerS(tk, r, p, sh, lh);
-  if (virtualFlux <= 0) {
-    return {
-      status: 'no-lift',
-      usableDepthM: 0,
-      branch: 'non-convective',
-      depthM: 0,
-      thermalVelocityMps: 0
-    };
-  }
+  if (virtualFlux <= 0) return { ...NON_CONVECTIVE_LIFT };
 
-  let depth = (reconstructed ? reconstructed.heights[levelCount - 1]! : levels[levelCount - 1]!.heightM) - terrainM;
+  let depth = levels[levelCount - 1]!.heightM - terrainM;
   let branch: Exclude<DepthBranch, 'unavailable' | 'non-convective'> = 'profile-top';
   const groundEnvironment = input.surfaceEnvironmentTemperatureC;
   const groundExcess = groundEnvironment === undefined ? undefined : t - groundEnvironment;
@@ -202,8 +191,8 @@ function deriveLiftInternal(
     branch = 'surface-stable';
   }
   for (let i = 0; branch !== 'surface-stable' && i < levelCount; i++) {
-    const levelHeight = reconstructed ? reconstructed.heights[i]! : levels[i]!.heightM;
-    const levelTemperature = reconstructed ? reconstructed.temperatures[i]! : levels[i]!.temperatureC;
+    const levelHeight = levels[i]!.heightM;
+    const levelTemperature = levels[i]!.temperatureC;
     const height = levelHeight - terrainM;
     const parcelTemperature = t - DRY_LAPSE_RATE * height;
     const excess = parcelTemperature - levelTemperature;
@@ -212,9 +201,8 @@ function deriveLiftInternal(
       continue;
     }
     if (i === 0) {
-      const lapse = levelCount > 1 && (reconstructed ? reconstructed.heights[1]! : levels[1]!.heightM) > levelHeight
-        ? (levelTemperature - (reconstructed ? reconstructed.temperatures[1]! : levels[1]!.temperatureC)) /
-          ((reconstructed ? reconstructed.heights[1]! : levels[1]!.heightM) - levelHeight)
+      const lapse = levelCount > 1 && levels[1]!.heightM > levelHeight
+        ? (levelTemperature - levels[1]!.temperatureC) / (levels[1]!.heightM - levelHeight)
         : DRY_LAPSE_RATE;
       const surfaceExcess = groundExcess ?? t - (levelTemperature + Math.max(0, Math.min(DRY_LAPSE_RATE, lapse)) * height);
       if (surfaceExcess <= eps) {
@@ -225,10 +213,8 @@ function deriveLiftInternal(
         branch = 'parcel-crossing';
       }
     } else {
-      const prevHeight = (reconstructed ? reconstructed.heights[i - 1]! : levels[i - 1]!.heightM) - terrainM;
-      const prevExcess =
-        t - DRY_LAPSE_RATE * prevHeight -
-        (reconstructed ? reconstructed.temperatures[i - 1]! : levels[i - 1]!.temperatureC);
+      const prevHeight = levels[i - 1]!.heightM - terrainM;
+      const prevExcess = t - DRY_LAPSE_RATE * prevHeight - levels[i - 1]!.temperatureC;
       depth =
         prevHeight +
         ((height - prevHeight) * Math.max(0, prevExcess)) / (Math.max(0, prevExcess) - excess);
@@ -261,18 +247,27 @@ export class ReconstructedProfileWorkspace {
   readonly #knotSupport: Uint8Array;
   readonly #knotOrigin: Uint8Array;
   readonly #knotIndices: Uint8Array;
-  readonly #profile: { heights: Float64Array; temperatures: Float64Array };
+  readonly #knotSlots: Int32Array;
+  readonly #activeSlots: Uint32Array;
+  readonly #activeWeights: Float64Array;
+  readonly #cursors: Int32Array;
+  readonly #mergeEnd: Int32Array;
+  readonly #mergeHeight: Float64Array;
   readonly #maxLevels: number;
-  #count = 0;
+  #ready = false;
   #ground = NaN;
+  #top = NaN;
   #groundEnvironment = NaN;
   #surfaceGroundEnvironment = NaN;
   #referenceGround = NaN;
   #groundWeightSum = 0;
+  #groundAtBound = false;
+  #bridgeBound = NaN;
   #bridgeUsed = false;
   #maximumBelowGroundDepth = NaN;
   #failure: 'unsupportedHeight' | 'belowGroundBridgeExceeded' | null = null;
-  #knotSlots: number[] = [];
+  #activeCount = 0;
+  #knotSlotCount = 0;
   #knotBridge = NaN;
   #knotCount = 0;
 
@@ -292,12 +287,18 @@ export class ReconstructedProfileWorkspace {
     this.#knotSupport = new Uint8Array(this.#knots.length);
     this.#knotOrigin = new Uint8Array(this.#knots.length);
     this.#knotIndices = new Uint8Array(4);
-    this.#profile = { heights: new Float64Array(this.#knots.length), temperatures: new Float64Array(this.#knots.length) };
+    this.#knotSlots = new Int32Array(4);
+    this.#activeSlots = new Uint32Array(4);
+    this.#activeWeights = new Float64Array(4);
+    this.#cursors = new Int32Array(4);
+    this.#mergeEnd = new Int32Array(4);
+    this.#mergeHeight = new Float64Array(4);
     this.byteLength = this.#heights.byteLength + this.#temperatures.byteLength + this.#grounds.byteLength +
       this.#groundEnvironments.byteLength + this.#lowestLapses.byteLength + this.#surfaceExcesses.byteLength +
       this.#counts.byteLength + this.#knots.byteLength + this.#knotTemperatures.byteLength + this.#knotSupport.byteLength +
-      this.#knotOrigin.byteLength + this.#knotIndices.byteLength +
-      this.#profile.heights.byteLength + this.#profile.temperatures.byteLength;
+      this.#knotOrigin.byteLength + this.#knotIndices.byteLength + this.#knotSlots.byteLength +
+      this.#activeSlots.byteLength + this.#activeWeights.byteLength + this.#cursors.byteLength +
+      this.#mergeEnd.byteLength + this.#mergeHeight.byteLength;
   }
 
   get referenceTerrainM(): number { return this.#referenceGround; }
@@ -308,16 +309,14 @@ export class ReconstructedProfileWorkspace {
   groundEnvironmentWeight(slot: number, weight: number): number {
     return taperedWeight(weight, bridgeTaper(this.#ground, this.#grounds[slot]!, this.#bridgeBound), this.#groundAtBound) / this.#groundWeightSum;
   }
-  #groundAtBound = false;
-  #bridgeBound = NaN;
   get bridgeUsed(): boolean { return this.#bridgeUsed; }
   get maximumBelowGroundDepthM(): number { return this.#maximumBelowGroundDepth; }
   get failure(): 'unsupportedHeight' | 'belowGroundBridgeExceeded' | null { return this.#failure; }
 
   reset(): void {
     this.#counts.fill(0);
-    this.#knotSlots = [];
-    this.#count = 0;
+    this.#knotSlotCount = 0;
+    this.#ready = false;
     this.#maximumBelowGroundDepth = NaN;
   }
 
@@ -325,9 +324,9 @@ export class ReconstructedProfileWorkspace {
     if (!Number.isSafeInteger(slot) || slot < 0 || slot >= this.#counts.length || !Number.isSafeInteger(count) || count < 0 || count > this.#maxLevels) {
       throw new RangeError('Invalid donor slot or level count');
     }
-    this.#count = 0;
+    this.#ready = false;
     this.#counts[slot] = 0;
-    this.#knotSlots = [];
+    this.#knotSlotCount = 0;
     const levels = input.levels;
     if (!Array.isArray(levels) || count > levels.length) throw new RangeError('Invalid active profile level count');
     const base = slot * this.#maxLevels;
@@ -336,8 +335,20 @@ export class ReconstructedProfileWorkspace {
       this.#heights[base + i] = level.heightM;
       this.#temperatures[base + i] = level.temperatureC;
     }
-    const profile = { heights: this.#heights.subarray(base, base + count), temperatures: this.#temperatures.subarray(base, base + count) };
-    if (deriveLiftInternal(input, count, profile).status === 'unavailable') return false;
+    if (!count || validateSurfaceMixingRatio(input) === null) return false;
+    let previousHeight = input.terrainM;
+    for (let i = 0; i < count; i++) {
+      const height = this.#heights[base + i]!;
+      const temperature = this.#temperatures[base + i]!;
+      if (
+        !Number.isFinite(height) || !Number.isFinite(temperature) ||
+        temperature < MIN_PROFILE_TEMPERATURE || temperature > MAX_PROFILE_TEMPERATURE ||
+        height <= previousHeight || height - previousHeight > MAX_PROFILE_GAP
+      ) {
+        return false;
+      }
+      previousHeight = height;
+    }
     this.#grounds[slot] = input.terrainM;
     const lapse = count > 1 ? Math.max(0, Math.min(DRY_LAPSE_RATE,
       (this.#temperatures[base]! - this.#temperatures[base + 1]!) / (this.#heights[base + 1]! - this.#heights[base]!))) : DRY_LAPSE_RATE;
@@ -360,9 +371,76 @@ export class ReconstructedProfileWorkspace {
     return this.#temperatures[base + j - 1]! + (height - lower) / (upper - lower) * (this.#temperatures[base + j]! - this.#temperatures[base + j - 1]!);
   }
 
+  #donorKnotHeight(slot: number, ground: number, bridgeM: number, index: number): number {
+    if (index < BRIDGE_SPANS) return ground - bridgeM * (BRIDGE_SPANS - index) / BRIDGE_SPANS;
+    if (index === BRIDGE_SPANS) return ground;
+    return this.#heights[slot * this.#maxLevels + index - BRIDGE_SPANS - 1]!;
+  }
+
+  #ensureKnots(): number {
+    const count = this.#activeCount, bridgeM = this.#bridgeBound;
+    let cached = this.#knotBridge === bridgeM && this.#knotSlotCount >= count;
+    let activeMask = 0;
+    if (cached) {
+      for (let i = 0; i < count; i++) {
+        const slot = this.#activeSlots[i]!;
+        let position = -1;
+        for (let p = 0; p < this.#knotSlotCount; p++) {
+          if (this.#knotSlots[p] === slot) { position = p; break; }
+        }
+        if (position < 0) { cached = false; break; }
+        this.#knotIndices[i] = position;
+        activeMask |= 1 << position;
+      }
+    }
+    if (cached) return activeMask;
+    this.#knotBridge = bridgeM;
+    this.#knotSlotCount = count;
+    const start = bridgeM === 0 ? BRIDGE_SPANS : 0;
+    for (let i = 0; i < count; i++) {
+      const slot = this.#activeSlots[i]!;
+      this.#knotSlots[i] = slot;
+      this.#knotIndices[i] = i;
+      this.#cursors[i] = start;
+      this.#mergeEnd[i] = BRIDGE_SPANS + 1 + this.#counts[slot]!;
+      this.#mergeHeight[i] = this.#donorKnotHeight(slot, this.#grounds[slot]!, bridgeM, start);
+    }
+    let k = 0;
+    for (;;) {
+      let minHeight = Infinity;
+      for (let i = 0; i < count; i++) {
+        if (this.#cursors[i]! < this.#mergeEnd[i]! && this.#mergeHeight[i]! < minHeight) {
+          minHeight = this.#mergeHeight[i]!;
+        }
+      }
+      if (minHeight === Infinity) break;
+      let origin = 0;
+      for (let i = 0; i < count; i++) {
+        let pos = this.#cursors[i]!;
+        const end = this.#mergeEnd[i]!;
+        if (pos < end && this.#mergeHeight[i] === minHeight) {
+          origin |= 1 << i;
+          const slot = this.#activeSlots[i]!, ground = this.#grounds[slot]!;
+          do {
+            pos++;
+            if (pos >= end) break;
+            this.#mergeHeight[i] = this.#donorKnotHeight(slot, ground, bridgeM, pos);
+          } while (this.#mergeHeight[i] === minHeight);
+          this.#cursors[i] = pos;
+        }
+      }
+      this.#knots[k] = minHeight;
+      this.#knotOrigin[k] = origin;
+      this.#knotSupport[k] = 0;
+      k++;
+    }
+    this.#knotCount = k;
+    return (1 << count) - 1;
+  }
+
   reconstruct(slots: Uint32Array, weights: Float64Array, offset: number, count: number,
     terrainM: number, bridgeM: number): boolean {
-    this.#count = 0;
+    this.#ready = false;
     this.#failure = null;
     this.#bridgeUsed = false;
     this.#maximumBelowGroundDepth = NaN;
@@ -370,125 +448,181 @@ export class ReconstructedProfileWorkspace {
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(count) || count < 1 || count > 4 ||
         offset + count > slots.length || offset + count > weights.length || !Number.isFinite(terrainM) ||
         !Number.isFinite(bridgeM) || bridgeM < 0 || bridgeM > MAX_BRIDGE_M) return false;
-    let top = Infinity, h0 = 0, weightSum = 0;
+    let top = Infinity, h0 = 0, weightSum = 0, maximumDepth = 0;
     for (let i = 0; i < count; i++) {
       const slot = slots[offset + i]!, weight = weights[offset + i]!, n = this.#counts[slot] ?? 0;
       if (!n || !Number.isFinite(weight) || weight <= 0) return false;
+      const ground = this.#grounds[slot]!;
       weightSum += weight;
-      h0 += weight * this.#grounds[slot]!;
+      h0 += weight * ground;
       top = Math.min(top, this.#heights[slot * this.#maxLevels + n - 1]!);
-    }
-    let maximumDepth = 0;
-    for (let i = 0; i < count; i++) {
-      maximumDepth = Math.max(maximumDepth, this.#grounds[slots[offset + i]!]! - terrainM);
+      maximumDepth = Math.max(maximumDepth, ground - terrainM);
     }
     this.#maximumBelowGroundDepth = maximumDepth;
     if (Math.abs(weightSum - 1) > DONOR_WEIGHT_TOLERANCE || terrainM >= top) {
       this.#failure = 'unsupportedHeight';
       return false;
     }
-    const environment = (height: number, dampBelowGround = false, atBound = false): number => {
+    const environment = (dampBelowGround: boolean, atBound = false): number => {
       let value = 0, supportedWeight = 0;
       for (let i = 0; i < count; i++) {
         const slot = slots[offset + i]!, ground = this.#grounds[slot]!;
-        const weight = taperedWeight(weights[offset + i]!, bridgeTaper(height, ground, bridgeM), atBound);
+        const weight = taperedWeight(weights[offset + i]!, bridgeTaper(terrainM, ground, bridgeM), atBound);
         if (!(weight > 0)) continue;
-        if (height > this.#heights[slot * this.#maxLevels + this.#counts[slot]! - 1]!) { this.#failure = 'unsupportedHeight'; return NaN; }
-        const dz = ground - height;
-        if (height < ground) this.#bridgeUsed = true;
-        const temperature = this.#donorTemperatureC(slot, height, dampBelowGround && bridgeM > 0 ? dz / (1 + dz / (0.5 * bridgeM)) : dz);
+        if (terrainM > this.#heights[slot * this.#maxLevels + this.#counts[slot]! - 1]!) { this.#failure = 'unsupportedHeight'; return NaN; }
+        const dz = ground - terrainM;
+        if (terrainM < ground) this.#bridgeUsed = true;
+        const temperature = this.#donorTemperatureC(slot, terrainM, dampBelowGround && bridgeM > 0 ? dz / (1 + dz / (0.5 * bridgeM)) : dz);
         value += weight * temperature;
         supportedWeight += weight;
       }
-      if (supportedWeight === 0) return atBound ? (this.#failure = 'belowGroundBridgeExceeded', NaN) : environment(height, dampBelowGround, true);
+      if (supportedWeight === 0) return atBound ? (this.#failure = 'belowGroundBridgeExceeded', NaN) : environment(dampBelowGround, true);
       value /= supportedWeight;
-      if (height === terrainM) { this.#groundWeightSum = supportedWeight; this.#groundAtBound = atBound; }
+      this.#groundWeightSum = supportedWeight;
+      this.#groundAtBound = atBound;
       if (!Number.isFinite(value) || value <= -KELVIN_OFFSET) { this.#failure = 'unsupportedHeight'; return NaN; }
       return value;
     };
-    const groundEnvironment = environment(terrainM);
+    const groundEnvironment = environment(false);
     if (!Number.isFinite(groundEnvironment)) return false;
-    const surfaceGroundEnvironment = environment(terrainM, true);
-    let cached = this.#knotBridge === bridgeM;
-    let activeMask = 0;
+    const surfaceGroundEnvironment = environment(true);
     for (let i = 0; i < count; i++) {
-      const position = this.#knotSlots.indexOf(slots[offset + i]!);
-      if (position < 0) { cached = false; break; }
-      this.#knotIndices[i] = position;
-      activeMask |= 1 << position;
+      this.#activeSlots[i] = slots[offset + i]!;
+      this.#activeWeights[i] = weights[offset + i]!;
     }
-    if (!cached) {
-      this.#knotSlots = [];
-      this.#knotBridge = bridgeM;
-      this.#knotCount = 0;
-      for (let i = 0; i < count; i++) {
-        const slot = slots[offset + i]!, base = slot * this.#maxLevels, n = this.#counts[slot]!;
-        const ground = this.#grounds[slot]!;
-        this.#knotSlots.push(slot);
-        for (let s = BRIDGE_SPANS; s > 0; s--) this.#knots[this.#knotCount++] = ground - bridgeM * s / BRIDGE_SPANS;
-        this.#knots[this.#knotCount++] = ground;
-        for (let j = 0; j < n; j++) this.#knots[this.#knotCount++] = this.#heights[base + j]!;
-      }
-      this.#knots.subarray(0, this.#knotCount).sort();
-      for (let k = 0; k < this.#knotCount; k++) {
-        const height = this.#knots[k]!;
-        let support = 0, origin = 0;
-        for (let i = 0; i < count; i++) {
-          const slot = slots[offset + i]!, base = slot * this.#maxLevels, n = this.#counts[slot]!, ground = this.#grounds[slot]!;
-          if (height === ground) origin |= 1 << i;
-          for (let s = BRIDGE_SPANS; s > 0; s--) if (height === ground - bridgeM * s / BRIDGE_SPANS) origin |= 1 << i;
-          for (let j = 0; j < n; j++) if (height === this.#heights[base + j]!) origin |= 1 << i;
-          if (height < ground - bridgeM || height > this.#heights[base + n - 1]!) continue;
-          this.#knotTemperatures[k * 4 + i] = this.#donorTemperatureC(slot, height, ground - height);
-          support |= 1 << i;
-        }
-        this.#knotSupport[k] = support;
-        this.#knotOrigin[k] = origin;
-      }
-      activeMask = (1 << count) - 1;
-      for (let i = 0; i < count; i++) this.#knotIndices[i] = i;
-    }
-    const knotEnvironment = (k: number): number => {
-      const height = this.#knots[k]!, support = this.#knotSupport[k]!;
-      let value = 0, supportedWeight = 0;
-      for (let i = 0; i < count; i++) {
-        const ground = this.#grounds[slots[offset + i]!]!;
-        const position = this.#knotIndices[i]!, weight = taperedWeight(weights[offset + i]!, bridgeTaper(height, ground, bridgeM), false);
-        if (!(support & (1 << position)) || !(weight > 0)) continue;
-        if (height < ground) this.#bridgeUsed = true;
-        value += weight * this.#knotTemperatures[k * 4 + position]!;
-        supportedWeight += weight;
-      }
-      // Every knot above a supported ground has a donor inside its taper.
-      if (supportedWeight === 0) { this.#failure = 'belowGroundBridgeExceeded'; return NaN; }
-      value /= supportedWeight;
-      if (!Number.isFinite(value) || value <= -KELVIN_OFFSET) { this.#failure = 'unsupportedHeight'; return NaN; }
-      return value;
-    };
-    let previous = terrainM;
-    for (let i = 0; i < this.#knotCount; i++) {
-      const height = this.#knots[i]!;
-      if (!(this.#knotOrigin[i]! & activeMask)) continue;
-      if (height <= terrainM || height > top) continue;
-      if (height === previous) continue;
-      const temperature = knotEnvironment(i);
-      if (!Number.isFinite(temperature)) { this.#count = 0; return false; }
-      this.#profile.heights[this.#count] = height;
-      this.#profile.temperatures[this.#count++] = temperature;
-      previous = height;
-    }
-    if (!this.#count) { this.#failure = 'unsupportedHeight'; return false; }
+    this.#activeCount = count;
     this.#ground = terrainM;
+    this.#top = top;
     this.#bridgeBound = bridgeM;
     this.#referenceGround = h0;
     this.#groundEnvironment = groundEnvironment;
     this.#surfaceGroundEnvironment = surfaceGroundEnvironment;
+    this.#ready = true;
     return true;
   }
 
   solve(input: Omit<ColumnInput, 'levels' | 'surfaceEnvironmentTemperatureC' | 'terrainM'>): LiftResult {
-    if (!this.#count) throw new Error('No reconstructed profile');
-    return deriveLiftInternal({ ...input, terrainM: this.#ground,
-      surfaceEnvironmentTemperatureC: this.#groundEnvironment, levels: [] }, this.#count, this.#profile, true);
+    if (!this.#ready) throw new Error('No reconstructed profile');
+    const terrainM = this.#ground;
+    const groundEnvironment = this.#groundEnvironment;
+    const t = input.surfaceTemperatureC;
+    const p = input.surfacePressureHpa;
+    const sh = input.sensibleHeatFluxWm2;
+    const lh = input.latentHeatFluxWm2;
+    const r = validateSurfaceMixingRatio({ ...input, terrainM, surfaceEnvironmentTemperatureC: groundEnvironment });
+    if (r === null) return { ...UNAVAILABLE_LIFT };
+    const tk = t + KELVIN_OFFSET, tv = virtualTemperatureK(tk, r), virtualFlux = virtualHeatFluxKmPerS(tk, r, p, sh, lh);
+    if (virtualFlux <= 0) return { ...NON_CONVECTIVE_LIFT };
+
+    const groundExcess = t - groundEnvironment;
+    const groundTolerance = parcelExcessTolerance(tk, t, groundEnvironment, terrainM, terrainM);
+    if (groundExcess < -groundTolerance) {
+      return { status: 'no-lift', usableDepthM: 0, branch: 'surface-stable', depthM: 0, thermalVelocityMps: 0 };
+    }
+
+    const activeMask = this.#ensureKnots();
+    const count = this.#activeCount, bridgeM = this.#bridgeBound, top = this.#top;
+    for (let i = 0; i < count; i++) this.#cursors[i] = 1;
+    let lo = 0, hi = this.#knotCount;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.#knots[mid]! <= terrainM) lo = mid + 1; else hi = mid;
+    }
+
+    let depth = 0, lastHeight = 0, prevHeight = 0, prevExcess = 0, visited = 0;
+    let branch: Exclude<DepthBranch, 'unavailable' | 'non-convective'> = 'profile-top';
+    for (let k = lo; k < this.#knotCount; k++) {
+      const levelHeight = this.#knots[k]!;
+      if (!(this.#knotOrigin[k]! & activeMask)) continue;
+      if (levelHeight > top) break;
+      let support = this.#knotSupport[k]!;
+      let value = 0, supportedWeight = 0;
+      for (let i = 0; i < count; i++) {
+        const slot = this.#activeSlots[i]!, ground = this.#grounds[slot]!;
+        let weight: number;
+        if (levelHeight >= ground) {
+          weight = this.#activeWeights[i]!;
+        } else if (levelHeight <= ground - bridgeM) {
+          continue;
+        } else {
+          weight = this.#activeWeights[i]! * (1 - (ground - levelHeight) / bridgeM);
+          if (!(weight > 0)) continue;
+        }
+        const position = this.#knotIndices[i]!;
+        const computedBit = 16 << position;
+        const supportBit = 1 << position;
+        let donorTemp: number;
+        if (support & computedBit) {
+          if (!(support & supportBit)) continue;
+          donorTemp = this.#knotTemperatures[k * 4 + position]!;
+        } else {
+          const base = slot * this.#maxLevels, n = this.#counts[slot]!;
+          support |= computedBit;
+          if (levelHeight < ground - bridgeM || levelHeight > this.#heights[base + n - 1]!) {
+            this.#knotSupport[k] = support;
+            continue;
+          }
+          const first = this.#heights[base]!, t0 = this.#temperatures[base]!, lapse = this.#lowestLapses[slot]!;
+          if (levelHeight < ground) {
+            donorTemp = t0 + lapse * (first - ground) + DRY_LAPSE_RATE * (ground - levelHeight);
+          } else if (levelHeight <= first) {
+            donorTemp = t0 + lapse * (first - levelHeight);
+          } else {
+            let j = this.#cursors[i]!;
+            while (j < n && this.#heights[base + j]! < levelHeight) j++;
+            this.#cursors[i] = j;
+            const lower = this.#heights[base + j - 1]!, upper = this.#heights[base + j]!;
+            donorTemp = this.#temperatures[base + j - 1]! + (levelHeight - lower) / (upper - lower) * (this.#temperatures[base + j]! - this.#temperatures[base + j - 1]!);
+          }
+          this.#knotTemperatures[k * 4 + position] = donorTemp;
+          support |= supportBit;
+          this.#knotSupport[k] = support;
+        }
+        if (levelHeight < ground) this.#bridgeUsed = true;
+        value += weight * donorTemp;
+        supportedWeight += weight;
+      }
+      if (supportedWeight === 0) return { ...UNAVAILABLE_LIFT };
+      const levelTemperature = value / supportedWeight;
+      if (!Number.isFinite(levelTemperature) || levelTemperature <= -KELVIN_OFFSET) return { ...UNAVAILABLE_LIFT };
+
+      const height = levelHeight - terrainM;
+      const parcelTemperature = t - DRY_LAPSE_RATE * height;
+      const excess = parcelTemperature - levelTemperature;
+      const eps = parcelExcessTolerance(tk, parcelTemperature, levelTemperature, terrainM, levelHeight);
+      if (excess < -eps) {
+        if (visited === 0) {
+          if (groundExcess <= eps) {
+            depth = 0;
+            branch = 'surface-stable';
+          } else {
+            depth = height * groundExcess / (groundExcess - excess);
+            branch = 'parcel-crossing';
+          }
+        } else {
+          const prevPos = Math.max(0, prevExcess);
+          depth = prevHeight + ((height - prevHeight) * prevPos) / (prevPos - excess);
+          branch = 'parcel-crossing';
+        }
+        break;
+      }
+      prevHeight = height;
+      prevExcess = excess;
+      lastHeight = height;
+      visited++;
+    }
+    if (branch === 'profile-top') {
+      if (visited === 0) return { ...UNAVAILABLE_LIFT };
+      depth = lastHeight;
+    }
+    const velocity = Math.cbrt((G * depth * virtualFlux) / tv);
+    const usable = usableLiftDepthM(depth, velocity);
+    return {
+      status: usable === null ? 'no-lift' : 'valid',
+      usableDepthM: usable ?? 0,
+      branch,
+      depthM: depth,
+      thermalVelocityMps: velocity
+    };
   }
 }
