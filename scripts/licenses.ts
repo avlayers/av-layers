@@ -16,6 +16,34 @@ const BASE_NOTICES = fileURLToPath(new URL('../THIRD_PARTY_NOTICES.txt', import.
 const MAPLIBRE_MAPS = ['dist/maplibre-gl.mjs.map', 'dist/maplibre-gl-worker.mjs.map'] as const;
 const SEPARATOR = `\n\n${'='.repeat(72)}\n\n`;
 
+/**
+ * Licence texts for npm scopes whose packages ship no LICENSE file, copied from the upstream repository.
+ * `@takram`: github.com/takram-design-engineering/three-geospatial/blob/main/LICENSE
+ */
+const UPSTREAM_LICENCES: Readonly<Record<string, string>> = {
+  '@takram': `The MIT License (MIT)
+
+Copyright (c) 2024 Shota Matsuda
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.`
+};
+
 /** Extracts external npm package names referenced in a source map's `sources` list. @internal */
 export function packagesFromSourceMap(mapPath: string): readonly string[] {
   const { sources = [] } = JSON.parse(readFileSync(mapPath, 'utf8')) as { sources?: readonly string[] };
@@ -79,7 +107,7 @@ function readmeLicenseText(pkgDir: string): string | null {
 
 function formatDependency(dep: Dependency, pkgDirs: ReadonlyMap<string, string>): string {
   const key = `${dep.name}@${dep.version}`;
-  let text = dep.licenseText?.trim() ?? '';
+  let text = dep.licenseText?.trim() || (UPSTREAM_LICENCES[dep.name?.split('/')[0] ?? ''] ?? '');
   if (!text) {
     const dir = pkgDirs.get(key);
     if (dir) text = readmeLicenseText(dir) ?? '';

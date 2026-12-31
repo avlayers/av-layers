@@ -582,7 +582,7 @@ export default defineConfig(({ mode }) => {
     features: [
       { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_800, css: 2_900 },
       { entries: [/\/packages\/route3d\/src\/index\.ts$/], label: '3D view', limit: 260_000 },
-      { entries: [/\/features\/airspace\/airspace-inspector\.tsx$/], label: 'Airspace inspector', limit: 12_000, css: 1_200 },
+      { entries: [/\/features\/airspace\/airspace-inspector\.tsx$/], label: 'Airspace inspector', limit: 6_000, css: 1_200 },
       { entries: [/\/features\/route\/wave-transect\.tsx$/], label: 'Wave transect', limit: 6_500 },
       { entries: [/\/features\/ridge\/ridge-install\.ts$/], label: 'Ridge', limit: 5_100 },
       { entries: [/\/features\/xc\/xc-install\.tsx$/, /\/features\/route\/route-suggestions\.tsx$/], label: 'XC reach', limit: 9_600 },

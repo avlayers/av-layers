@@ -682,23 +682,23 @@ importers:
         specifier: workspace:*
         version: link:../contracts
       '@takram/three-atmosphere':
-        specifier: ^0.19.1
+        specifier: 0.19.1
         version: 0.19.1(@react-three/fiber@9.8.2(@types/react@19.3.4)(react@19.3.1)(three@0.172.0))(postprocessing@6.39.6(three@0.172.0))(react@19.3.1)(three@0.172.0)
       '@takram/three-clouds':
-        specifier: ^0.7.6
+        specifier: 0.7.6
         version: 0.7.6(@react-three/fiber@9.8.2(@types/react@19.3.4)(react@19.3.1)(three@0.172.0))(postprocessing@6.39.6(three@0.172.0))(react@19.3.1)(three@0.172.0)
       '@takram/three-geospatial':
-        specifier: ^0.9.1
+        specifier: 0.9.1
         version: 0.9.1(@react-three/fiber@9.8.2(@types/react@19.3.4)(react@19.3.1)(three@0.172.0))(react@19.3.1)(three@0.172.0)
       postprocessing:
-        specifier: ^6.39.6
+        specifier: 6.39.6
         version: 6.39.6(three@0.172.0)
       three:
-        specifier: ^0.172.0
+        specifier: 0.172.0
         version: 0.172.0
     devDependencies:
       '@types/three':
-        specifier: ^0.172.0
+        specifier: 0.172.0
         version: 0.172.0
 
   packages/sample:
