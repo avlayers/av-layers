@@ -1,15 +1,31 @@
 import { parseSpotSlug } from './src/features/sites/site-slug';
 
+interface LaunchPreload {
+  readonly scripts: readonly string[];
+  readonly styles: readonly string[];
+  readonly catalog?: string;
+}
+
 declare const LAUNCH_HEAD: {
   shell: string;
   policy: string;
   revision: string;
   analytics?: string;
+  preload?: LaunchPreload;
   names: Record<string, [name: string, region: string, timeZone: string]>;
 };
 
 function escape(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+}
+
+function preloadTags(preload: LaunchPreload | undefined): string {
+  if (!preload) return '';
+  return [
+    ...preload.scripts.map(href => `<link rel="modulepreload" href="${escape(href)}" crossorigin>`),
+    ...preload.styles.map(href => `<link rel="preload" as="style" href="${escape(href)}" crossorigin>`),
+    ...(preload.catalog ? [`<link rel="preload" as="fetch" href="${escape(preload.catalog)}" crossorigin>`] : [])
+  ].join('\n');
 }
 
 function segment(path: string): string {
@@ -41,7 +57,7 @@ function localTime(hour: Date, timeZone: string): string {
 /** Pages Function for launch details. The static directory and the offline shell keep their own routes. */
 export default {
   fetch(request: Request): Response {
-    const { shell, names, policy, revision, analytics } = LAUNCH_HEAD;
+    const { shell, names, policy, revision, analytics, preload } = LAUNCH_HEAD;
     const headers = new Headers({
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Security-Policy': policy,
@@ -55,9 +71,11 @@ export default {
     }
     const url = new URL(request.url), slug = segment(url.pathname);
     const html = (body: string, status = 200) => new Response(request.method === 'HEAD' ? null : body, { status, headers });
+    const links = preloadTags(preload);
     if (parseSpotSlug(slug)) {
       headers.set('X-Robots-Tag', 'noindex');
-      return html(shell.replace('</head>', '<meta name="robots" content="noindex"></head>'));
+      const head = [links, '<meta name="robots" content="noindex">'].filter(Boolean).join('\n');
+      return html(shell.replace('</head>', () => `${head}\n</head>`));
     }
     if (!Object.hasOwn(names, slug)) {
       headers.set('X-Robots-Tag', 'noindex');
@@ -89,7 +107,8 @@ export default {
       ...(analytics ? [analytics] : [])
     ];
     // Only a public launch may load the visit script. The cached shell also serves private links.
-    return html(shell.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '')
-      .replace(/<meta name="description"[^>]*>/, '').replace(/<title>.*?<\/title>/, () => tags.join('\n')));
+    const body = shell.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '')
+      .replace(/<meta name="description"[^>]*>/, '').replace(/<title>.*?<\/title>/, () => tags.join('\n'));
+    return html(links ? body.replace('</head>', () => `${links}\n</head>`) : body);
   }
 };
