@@ -78,6 +78,8 @@ interface CompareDaysOptions {
   /** The point's IANA time zone, which sets the local days and flying hours. */
   readonly timeZone: string;
   readonly selectedMs?: number;
+  /** Reads only the hour at `selectedMs` on each day, where it falls outside daylight, from `pinned` and `builds` alone; each ready row's days are then null. */
+  readonly selectedOnly?: boolean;
   readonly signal: AbortSignal;
   /** The caller's own pinned builds, such as the map's, reused while live so the comparison matches them. */
   readonly pinned?: readonly PinnedBuild[];
@@ -132,6 +134,7 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
     const live = (build: PinnedBuild) => build.manifest.model === row.model && build.expiresAtMs > now();
     // Without a catalog nothing says a build is stale, so any live one serves.
     const reused = options.pinned?.find(live) ?? options.builds?.find(build => live(build) && (latestBuildId === undefined || build.manifest.buildId === latestBuildId));
+    if (!reused && options.selectedOnly) return { ...base, state: 'unavailable' };
     const build = reused ?? await api.latest(row.model, { signal });
     if (!withinGeographicBounds(point.lat, point.lon, build.manifest.descriptors.bounds)) return { ...base, state: 'outside' };
     const layers = COMPARE_LAYERS.filter(layer => build.manifest.layers.includes(layer));
@@ -141,7 +144,8 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
       const date = dates.find(d => d.start <= ms && ms < d.end);
       if (!date) return [];
       const daylight = date.daylight(ms);
-      return daylight || ms === date.selected ? [{ frame, day: date.day, daylight }] : [];
+      const read = options.selectedOnly ? !daylight && ms === date.selected : daylight || ms === date.selected;
+      return read ? [{ frame, day: date.day, daylight }] : [];
     });
     const days: Record<string, ModelDayPeak | null> = Object.fromEntries(options.days.map(day => [day, null]));
     const hourSamples: Record<string, ModelHourSample> = {};

@@ -345,6 +345,7 @@ export function LaunchPage({
 
   const deckRef = useRef<LaunchDeckController | null>(null);
   const compareRef = useRef<ModelComparison | null>(null);
+  const [modelsNear, setModelsNear] = useState(typeof IntersectionObserver !== 'function');
   const seriesCtrlRef = useRef<PointSeriesController | null>(null);
   const loadGenRef = useRef(0);
   const fullHorizonLoaded = useRef(false);
@@ -785,10 +786,21 @@ export function LaunchPage({
     };
   }, [discover, now, selectModel]);
 
+  // The table sits below the charts: it loads once its panel nears the screen.
   useEffect(() => {
-    if (!modelsHost.current || siteLat === null || siteLon === null || !visibleDays?.length || expired) return;
+    const panel = modelsHost.current?.parentElement;
+    if (modelsNear || !panel) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setModelsNear(true);
+    }, { rootMargin: '0px 0px 50% 0px' });
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [modelsNear, visibleDays]);
+
+  useEffect(() => {
+    if (!modelsNear || !modelsHost.current || siteLat === null || siteLon === null || !visibleDays?.length || expired) return;
     compareRef.current?.show(modelsHost.current, visibleDays, timeZone);
-  }, [expired, siteLat, siteLon, timeZone, visibleDays]);
+  }, [expired, modelsNear, siteLat, siteLon, timeZone, visibleDays]);
 
   // Derived point card summary values for the selected hour
   const selectedFrame = frameId ? series?.frames.find(f => f.id === frameId) : undefined;

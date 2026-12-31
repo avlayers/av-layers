@@ -3,10 +3,13 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { assessHour, ForecastClient, type HourAssessment, type ModelDaysRow, type ModelHourSample, type PinnedBuild } from '@av/client';
 import { starHour } from '~tests/hour-fixture';
 
-const calls: { onRows?: (rows: readonly ModelDaysRow[]) => void }[] = [];
+type CompareOptions = { onRows?: (rows: readonly ModelDaysRow[]) => void; selectedMs?: number; selectedOnly?: boolean };
+const calls: CompareOptions[] = [];
+/** What the next calls resolve with. */
+const reads: ModelDaysRow[][] = [];
 vi.mock('@av/client', async original => ({
   ...await original<typeof import('@av/client')>(),
-  compareModelDays: vi.fn(async (_api: unknown, options: { onRows?: (rows: readonly ModelDaysRow[]) => void }) => { calls.push(options); })
+  compareModelDays: vi.fn(async (_api: unknown, options: CompareOptions) => { calls.push(options); return reads.shift() ?? []; })
 }));
 const { createModelComparison } = await import('./model-compare');
 
@@ -15,7 +18,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: 0 });
   host = document.createElement('div');
 });
-afterEach(() => { vi.useRealTimers(); calls.length = 0; });
+afterEach(() => { vi.useRealTimers(); calls.length = 0; reads.length = 0; });
 
 const row = (model: string) => host.querySelector(`tr[data-model="${model}"]`)!;
 const cell = (model: string) => row(model).querySelector<HTMLElement>('td.model-compare-day')!;
@@ -68,13 +71,15 @@ const ready = (
     forcingModel?: string;
     forcingCycle?: string;
     hours?: Record<string, ModelHourSample>;
+    /** Valid times of the run's frames. */
+    frames?: readonly string[];
     peakOverrides?: Partial<{ liftTopMslM: number | null; windSpeedMps: number | null; windDirectionDeg: number | null; noLift: boolean }>;
   }
 ): ModelDaysRow => ({
   model, label: model, spacingM: 7000, state: 'ready',
   build: {
     manifest: {
-      model, buildId: model,
+      model, buildId: model, frames: (extra?.frames ?? []).map(validTime => ({ id: validTime, validTime })),
       cycle: extra?.cycle ?? '2026-12-13T00:00:00Z',
       source: {
         ...(extra?.forcingModel ? { forcingModel: extra.forcingModel } : {}),
@@ -221,6 +226,38 @@ it('defaults to Selected Hour across day and night, toggles to Daily Peak with 0
   expect(modeBtn('hour').disabled).toBe(false);
   expect(cell('icon-eu').textContent).toBe('—');
 
+  comparison.close();
+});
+
+it('keeps the rows through evening steps and reads the last night hour once, after the scrub rests (#2092)', async () => {
+  const at = (hour: number) => `${DAY}T${String(hour).padStart(2, '0')}:00:00.000Z`;
+  const frames = [13, 17, 18, 19, 20, 21].map(at), clean = cleanAssessment();
+  let selectedIso = at(13);
+  const comparison = show({ selectedValidTime: () => selectedIso });
+  const daylight = (model: 'gfs' | 'icon-eu') => ready(model, 2, 600 * MIN, clean, { frames, hours: { [at(13)]: hourSample(at(13), 2, 4, clean) } });
+  calls[0]!.onRows!([daylight('gfs'), daylight('icon-eu')]);
+  for (const hour of [17, 18, 19, 20, 21]) {
+    selectedIso = at(hour);
+    comparison.refresh();
+    vi.advanceTimersByTime(100);
+    expect(row('gfs').getAttribute('data-state')).toBe('ready');
+  }
+  expect(cell('gfs').textContent).toBe('…');
+  expect(calls).toHaveLength(1);
+  const night = (model: 'gfs' | 'icon-eu') => ({ ...daylight(model), days: { [DAY]: null }, hours: { [at(21)]: hourSample(at(21), 0, 7) } });
+  reads.push([night('gfs'), night('icon-eu')]);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(calls).toHaveLength(2);
+  expect(calls[1]).toMatchObject({ selectedOnly: true, selectedMs: Date.parse(at(21)) });
+  expect(cell('gfs').textContent).toMatch(/W 25\s/);
+  // Back to an hour read already: no request.
+  selectedIso = at(13);
+  comparison.refresh();
+  selectedIso = at(21);
+  comparison.refresh();
+  vi.advanceTimersByTime(1000);
+  expect(calls).toHaveLength(2);
+  expect(cell('gfs').textContent).toMatch(/W 25\s/);
   comparison.close();
 });
 
