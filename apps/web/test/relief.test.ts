@@ -146,9 +146,23 @@ describe('route 3D fly-along & glide handoff', () => {
       const at = samples.find(s => Math.abs(s.metres - metres) < 1)!;
       expect([at.lat, at.lon]).toEqual([expect.closeTo(lat, 4), expect.closeTo(lon, 4)]);
     }
+    route3dController()!.setState({ cameraMode: 'free' });
     S.route.along = turnpoints[1]!.metres;
     await settle();
     expect(route3dStub.metres).toBeCloseTo(turnpoints[1]!.metres, 0);
+    expect(route3dStub.mode).toBe('chase');
+  });
+
+  it('reads the height of a circling wing as it climbs', async () => {
+    await open('route', 'route-load:stubai', 'relief');
+    const at = { metres: 0, timeMs: 0, groundM: 1000, groundSpeedMps: 10, headingDeg: 0, courseDeg: 0, varioMps: 2 };
+    const still = { glideRatio: null, windSpeedMps: 3, windFromDeg: 180, verdict: 'ok' as const };
+    const strip = async (altM: number) => {
+      route3dStub.callbacks!.onTelemetry!({ ...at, ...still, altM, aglM: altM - 1000, phase: 'thermal' });
+      await settle();
+      return find('.r3d-strip').textContent;
+    };
+    expect(await strip(1500)).not.toBe(await strip(2500));
   });
 
   it('passes glide path and draped ground overlay in Glide 3D mode without NaN elevations', async () => {
