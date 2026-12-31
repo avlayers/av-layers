@@ -431,13 +431,13 @@ it('sets wind and Field to unavailable with a Reload notice when webglcontextres
   mocks.windPublish?.status('ready');
   mocks.windPublish?.displayed(true);
   expect(app.store.view.wind.value.status).toBe('ready');
-  expect(overlayStatus(app.store.view).frameStatus).toContain('Full detail');
+  expect(overlayStatus(app.store.view)).toContain('Full detail');
 
   map.fire('webglcontextrestored');
   expect(reload).not.toHaveBeenCalled();
   expect(app.store.view.wind.value).toMatchObject({ status: 'unavailable', displayed: false });
   expect(app.store.view.overlay.value).toMatchObject({ displayed: null, replacementFailed: true });
-  expect(overlayStatus(app.store.view).frameStatus).toBe('Forecast unavailable · No forecast shown');
+  expect(overlayStatus(app.store.view)).toBe('Forecast unavailable · No forecast shown');
   expect(app.store.view.notices.value.gpuLost).toBe(true);
 
   // Subsequent overlay/wind updates cannot overwrite the unavailable state until reload.
@@ -863,6 +863,74 @@ describe('keeps the place the pilot picked while a run loads', () => {
     test.requests.at(-1)!.resolve({ build: next, frame: next.manifest.frames[0] });
     await until(() => expect(test.app.store.view.forecast.value.build).toBe(next));
     expect(mocks.point!.current).toBeNull();
+  });
+});
+
+describe('shows a model switch as busy, with its name', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  /** A GFS app on screen whose next latest-run reads wait. */
+  const onGfs = async () => {
+    const reads: { model: string; resolve: (build: unknown) => void }[] = [];
+    vi.spyOn(ApiClient.prototype, 'latest').mockImplementation(model => new Promise(resolve => reads.push({ model, resolve: resolve as never })));
+    const test = await harness(false, '?model=gfs&wind=0&lat=40&lon=-100&z=6', false);
+    reads.shift()!.resolve(test.build);
+    await until(() => expect(test.app.store.view.forecast.value.build).toBe(test.build));
+    return { ...test, reads };
+  };
+  const toasts = (app: ReturnType<typeof createPreviewApp>) => {
+    const win = new Window(), prevDoc = globalThis.document;
+    globalThis.document = win.document as unknown as Document;
+    const host = document.createElement('div');
+    try {
+      render(h(Toasts, { store: app.store, commands: app.commands }), host);
+      const at = (id: string) => host.querySelector<HTMLElement>(`#${id}`)!;
+      return { role: at('model-switch').getAttribute('role'), tone: at('model-switch').dataset.tone, text: at('model-switch').hidden ? '' : at('model-switch').textContent?.trim(), tileError: !at('tile-error').hidden, basemap: at('basemap-down').hidden ? '' : at('basemap-down').textContent?.trim() };
+    } finally { render(null, host); globalThis.document = prevDoc; void win.happyDOM.close(); }
+  };
+
+  it('names the model loading in a busy status toast and keeps the basemap notice', async () => {
+    const test = await onGfs();
+    test.app.store.writer.notices({ basemapDown: true });
+    void test.app.commands.selectModel('icon' as never);
+    expect(toasts(test.app)).toEqual({ role: 'status', tone: 'busy', text: 'Loading ICON…', tileError: false, basemap: 'Map tiles unavailable' });
+    await until(() => expect(test.reads).toHaveLength(1));
+    test.reads.shift()!.resolve(liveBuild({ model: 'icon' }));
+    await until(() => expect(test.app.store.view.forecast.value.build?.manifest.model).toBe('icon'));
+    expect(toasts(test.app).text).toBe('');
+  });
+
+  it('shows Auto as busy while the model on screen stays, until Auto settles', async () => {
+    const test = await onGfs();
+    void test.app.commands.selectModel('auto' as never);
+    await until(() => expect(toasts(test.app).text).toBe('Loading Auto…'));
+    expect(test.app.store.view.forecast.value.pendingModel).toBeNull();
+    const next = liveBuild({ model: 'icon' });
+    await until(() => expect(test.requests).not.toHaveLength(0));
+    test.requests.at(-1)!.resolve({ build: next, frame: next.manifest.frames[0] });
+    await until(() => expect(test.app.store.view.forecast.value.build).toBe(next));
+    expect(toasts(test.app).text).toBe('');
+  });
+
+  it.each(['icon', 'auto'])('goes back to the model on screen, without a read, when it is chosen while %s loads', async model => {
+    const test = await onGfs();
+    void test.app.commands.selectModel(model as never);
+    await until(() => expect(toasts(test.app).text).not.toBe(''));
+    await test.app.commands.selectModel('gfs' as never);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect([test.reads.length, test.app.store.view.forecast.value.build, toasts(test.app).text]).toEqual([model === 'icon' ? 1 : 0, test.build, '']);
+  });
+
+  it('ends on the second model chosen during a load', async () => {
+    const test = await onGfs();
+    void test.app.commands.selectModel('icon' as never);
+    void test.app.commands.selectModel('rrfs' as never);
+    await until(() => expect(test.reads.map(read => read.model)).toEqual(['icon', 'rrfs']));
+    expect(toasts(test.app).text).toBe('Loading RRFS…');
+    test.reads[1]!.resolve(liveBuild({ model: 'rrfs' }));
+    test.reads[0]!.resolve(liveBuild({ model: 'icon' }));
+    await until(() => expect(test.app.store.view.forecast.value.build?.manifest.model).toBe('rrfs'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect([test.app.store.view.intent.value.model, test.app.store.view.forecast.value.build?.manifest.model, toasts(test.app).text]).toEqual(['rrfs', 'rrfs', '']);
   });
 });
 
@@ -1321,7 +1389,7 @@ it('keeps sky on the hour the Field shows, including a reveal inside select, and
   expect(mocks.windShow).toHaveBeenLastCalledWith({ build: test.build, frame: f1.id });
   expect(mocks.liftSelect).not.toHaveBeenCalled();
   expect(test.app.store.view.notices.value.error).toBe('');
-  expect(overlayStatus(test.app.store.view).frameStatus).toBe('Field hidden');
+  expect(overlayStatus(test.app.store.view)).toBe('Field hidden');
 
   // Shown again before f1 loads, the Field still draws f0: every layer follows it, then the Field asks for f1.
   for (const show of [() => test.app.commands.toggleWeatherLayer('lift'), () => test.app.commands.selectLayer('lift')]) {

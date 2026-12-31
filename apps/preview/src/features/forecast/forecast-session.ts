@@ -298,6 +298,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     const time = Date.parse(intent().requestedTime ?? '');
     const layers = intent().reference === 'agl' ? [...LIFT_LAYERS] : [...LIFT_LAYERS].reverse();
     if (!build && !quiet) { writer.notices({ freshness: 'Finding a forecast for this location…', error: '' }); writer.forecast({ resolving: true }); }
+    // A switch to Auto keeps the model on screen, so it shows as busy without `pendingModel`, which would blank its readings.
+    if (staging) writer.forecast({ autoSwitching: true });
     // No run answered and one failed in transit: that reads as no network, not as no coverage here.
     let reached = false, lost = false, requestError: unknown;
     const failedRequest = (error: unknown): never => { requestError = error; throw error; };
@@ -395,7 +397,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         // Keep a winning read cancellable through suspend or a pan until the map takes over.
         if (descriptor && !request.signal.aborted) void descriptor.then(() => { if (autoAbort === request) autoAbort = null; });
         else autoAbort = null;
-        writer.forecast({ resolving: false });
+        writer.forecast({ resolving: false, autoSwitching: false });
       }
     }
   }
@@ -417,8 +419,14 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       if (chosen) hooks.onUrl('push');
       return await loadAuto();
     }
+    const switching = pendingModel !== null || autoAbort !== null;
     if (model !== AUTO_MODEL_ID) autoAbort?.abort();
     loadAbort?.abort();
+    // Back to the model on screen while another loads: cancelling that load is all it takes.
+    if (!resolved && switching && build && !expired && !intent().requestedRun && model === intent().model && model === build.manifest.model) {
+      loadAbort = null; setPending(null);
+      return true;
+    }
     if (resolved) {
       hooks.stopTimer(); disposeExpiry();
       loadAbort = null;
