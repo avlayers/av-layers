@@ -506,10 +506,10 @@ it('holds the hourly map only where a GFS map goes on into the outlook (#1546)',
     expect((await syncPack(env, pack.id, live)).whole).toBe(true);
     expect(net.seen.some(url => url.includes('/data/f072'))).toBe(true);
     for (const frame of outlook) expect(net.seen.some(url => url.includes(`/data/${frame.id}`))).toBe(false);
-    // Held whole: the next sync fetches no frame again, and no route day past the hourly map.
+    // Held whole: the next sync reads nothing of the run again (no re-plan), and no route day past the hourly map.
     const again = network({ buildId: LONG, cycle, routePacks: true });
     expect((await syncPack({ ...env, fetch: again.fetchImpl }, pack.id, live)).whole).toBe(true);
-    expect(again.seen.filter(url => url.includes('/data/f'))).toEqual([]);
+    expect(again.seen.filter(url => url.includes(`/runs/${LONG}/`))).toEqual([]);
     // The day the hourly map ends in stays whole; none after it.
     expect(net.seen.filter(url => /route-pack.*day=([4-9])/.test(url))).toEqual([]);
     await deletePack(env, pack.id);

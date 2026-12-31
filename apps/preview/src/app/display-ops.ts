@@ -145,7 +145,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
 
     updatePreparation() {
       const current = ctx.build(), raster = view.overlay.value;
-      const allFrames = current && !ctx.forecast().expired ? renderedFrames(current.manifest) : [];
+      const allFrames = current && !ctx.forecast().expired ? drawableFrames(current) : [];
       const target = live.ridgeTargets ?? state.targetFrames;
       const frames = target.length ? allFrames.filter(frame => target.includes(frame.id)) : allFrames;
       const compatible = raster.requested?.build === current && raster.requested?.layer === ctx.layer();

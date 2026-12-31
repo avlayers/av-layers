@@ -1,7 +1,6 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { windFromComponents, type PinnedBuild, type PreparationBudget } from '@av/client';
+import { drawableFrames, windFromComponents, type PinnedBuild, type PreparationBudget } from '@av/client';
 import type { WindDataCache } from '@av/client/wind';
-import { renderedFrames } from '@av/contracts/publication';
 import type { LiftSurface } from '../channels/lift-surface';
 import { WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import { translateWindHeight, type WindHeight, type WindReference, type WindStyle } from '../features/wind/wind-model';
@@ -85,7 +84,7 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
   const overlay = new WindOverlay(options.map, { budget: options.budget, relieve: bytes => { relieve(bytes); } });
   const readyAtHeight = (): Set<string> => new Set([...session.ready].filter(([, heights]) => heights.has(intent().windHeight)).map(([frame]) => frame));
   const wanted = () => Boolean(build()?.manifest.mapData) && intent().windVisible;
-  const targetFrames = (current: PinnedBuild): readonly string[] => session.horizonFrames ?? renderedFrames(current.manifest).map(frame => frame.id);
+  const targetFrames = (current: PinnedBuild): readonly string[] => session.horizonFrames ?? drawableFrames(current).map(frame => frame.id);
   const allReady = (): boolean => {
     const current = build();
     if (!current?.manifest.mapData || !intent().windVisible) return true;

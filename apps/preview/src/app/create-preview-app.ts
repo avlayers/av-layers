@@ -422,7 +422,7 @@ export function createPreviewApp(options: {
       preferredIndices = indices;
       const current = ctx.build(), selected = ctx.selectedFrame();
       if (!current || !selected) return;
-      const frames = renderedFrames(current.manifest).map(frame => frame.id);
+      const frames = drawableFrames(current).map(frame => frame.id);
       const constrained = constrainedNetwork(), bounded = offWifi();
       const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []), constrained, bounded);
       state.targetFrames = constrained || bounded ? intent.frames.slice(0, intent.near) : intent.frames;

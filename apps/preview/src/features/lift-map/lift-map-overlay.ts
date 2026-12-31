@@ -1,9 +1,8 @@
-import { ForecastCapacityError, seamInsertBefore, type MosaicBox, type PinnedBuild, type PreparationBudget, type SeriesWarmTarget } from '@av/client';
+import { drawableFrames, ForecastCapacityError, seamInsertBefore, type MosaicBox, type PinnedBuild, type PreparationBudget, type SeriesWarmTarget } from '@av/client';
 import { WindCapacityError, isTransientNumericError } from '@av/client/wind';
 import { prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_UNAVAILABLE, type LayerId } from '@av/contracts/layers';
 import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
-import { renderedFrames } from '@av/contracts/publication';
 import type { Map } from 'maplibre-gl';
 import type { ChannelView } from '../../channels/channel';
 import type { LiftSurface } from '../../channels/lift-surface';
@@ -102,7 +101,7 @@ interface Family { kind: NumericMapKind; group: string; layer: LayerId }
 /** The nearest of `size` cells to grid coordinate `value`. */
 const clampCell = (value: number, size: number): number => Math.min(size - 1, Math.max(0, Math.round(value)));
 const normalize = (lon: number) => lon - 360 * Math.floor((lon + 180) / 360);
-const mapFrames = (build: PinnedBuild) => renderedFrames(build.manifest).map(frame => frame.id);
+const mapFrames = (build: PinnedBuild) => drawableFrames(build).map(frame => frame.id);
 
 /** Rounds `value` down (`up` false) or up to a multiple of the largest power of two at or under `span / 16`. */
 function snap(value: number, span: number, up: boolean): number {
