@@ -104,7 +104,6 @@ export function getTolHeightTexture(label: string, strokeHex: string): THREE.Can
 
 export interface WindBadgeEntry {
   readonly sprite: THREE.Sprite;
-  readonly mat: THREE.SpriteMaterial;
   readonly levelIndex: number;
   stepM: number;
 }
@@ -129,16 +128,20 @@ export function badgeWorldH(camera: THREE.PerspectiveCamera, dist: number, px: n
   return (px * 2 * dist * Math.tan((camera.fov * Math.PI) / 360)) / viewportPx;
 }
 
-/** The material of a wind badge, whose depth is nearer than its place, so a slope beside it does not cut the label. */
-export function windBadgeMaterial(map: THREE.Texture | null = null): THREE.SpriteMaterial {
-  const mat = new THREE.SpriteMaterial({ map, transparent: true, depthTest: true, depthWrite: false, opacity: 0.92 });
+/** A wind badge that sits on its arrow. Its depth is nearer than its place, so the slope beside it does not cut the label. */
+export function buildWindBadge(map: THREE.Texture | null = null): THREE.Sprite {
+  const mat = new THREE.SpriteMaterial({ map, transparent: true, depthTest: true, depthWrite: false });
   mat.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader.replace(
       '#include <logdepthbuf_vertex>',
-      'gl_Position = projectionMatrix * vec4(mvPosition.xyz * 0.85, 1.0);\n#include <logdepthbuf_vertex>'
+      'gl_Position = projectionMatrix * vec4(mvPosition.xyz * 0.87, 1.0);\n#include <logdepthbuf_vertex>'
     );
   };
-  return mat;
+  const sprite = new THREE.Sprite(mat);
+  sprite.center.set(0.5, 0);
+  sprite.renderOrder = 10;
+  sprite.visible = false;
+  return sprite;
 }
 
 /** Sizes a wind badge, `h` m tall in the world, to its label. */
@@ -178,7 +181,7 @@ export function updateWindBadgesForCamera(
     e.sprite.visible = true;
     scaleWindBadge(e.sprite, badgeWorldH(camera, dist, WIND_BADGE_PX));
     const fade = dist <= fadeStartM ? 1 : Math.max(0, 1 - (dist - fadeStartM) / (maxDistM - fadeStartM));
-    e.mat.opacity = 0.92 * fade;
+    e.sprite.material.opacity = 0.92 * fade;
   }
 }
 

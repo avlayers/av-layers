@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import { KPH_PER_MPS } from '@av/contracts/units';
 import {
   badgeWorldH,
+  buildWindBadge,
   getWindSpeedTexture,
   overlayColor,
   TERRAIN_EXAG,
   scaleWindBadge,
   updateWindBadgesForCamera,
-  windBadgeMaterial,
   WIND_BADGE_PX,
   type WindBadgeEntry
 } from './badges.ts';
@@ -445,7 +445,7 @@ export function pushWindArrowQuads(
   colourOf: (mps: number) => string
 ): PlacedWindArrow | null {
   const spd = Math.hypot(u, v);
-  if (spd < 0.6) return null;
+  if (!spd) return null;
   const dx = u / spd;
   const dz = -v / spd;
   const px = -dz;
@@ -531,8 +531,8 @@ export function buildRouteWindArrows(
     mastPts.push(pFoot.x, pFoot.y, pFoot.z, pTop.x, pTop.y, pTop.z);
 
     let levelIdx = 0;
-    for (let z = footM + 140; z <= ceilingM; z += stepM) {
-      // The lowest arrow is the wind and gust at the ground.
+    // The lowest arrow is the wind and gust at the ground.
+    for (let z = s.groundWind ? footM : footM + 140; z <= ceilingM; z += stepM) {
       const ground = levelIdx === 0 ? s.groundWind : null;
       const wind = ground ?? sampleWindAtAltitude(s, z);
       const p = toLocal(s.lat, s.lon, z);
@@ -540,13 +540,11 @@ export function buildRouteWindArrows(
       if (placed) {
         const tex = getWindSpeedTexture(format, placed.spdMps, ground ? s.gustMps : null);
         if (tex) {
-          const mat = windBadgeMaterial(tex);
-          const sprite = new THREE.Sprite(mat);
+          const sprite = buildWindBadge(tex);
           sprite.position.set(placed.midX, placed.midY, placed.midZ);
-          sprite.renderOrder = 10;
           sprite.userData['active'] = true;
           group.add(sprite);
-          badges.push({ sprite, mat, levelIndex: levelIdx, stepM });
+          badges.push({ sprite, levelIndex: levelIdx, stepM });
         }
       }
       levelIdx++;

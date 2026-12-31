@@ -1,9 +1,11 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { MARGINAL_CLIMB_MPS } from '@av/contracts/units';
 import { WEATHER_DISPLAY } from '@av/contracts/weather';
 import { liftColorHexFor, windLabel } from './badges.ts';
 import { dataKey, DEFAULT_ROUTE3D_THEME, type Route3DData, type Route3DSample } from './contract.ts';
 import { buildFlightTrack, elapsedForMetres, hasLightning, interpolateSample, interpolateTrackByTime, isWet, sampleWindAtAltitude, glideRatioOf, planClimbMps } from './track.ts';
+import { buildRouteWindArrows } from './wind-field.ts';
 
 const START_MS = Date.UTC(2026, 6, 1, 10);
 /** 0.09° of latitude is about 10 km. */
@@ -208,6 +210,15 @@ describe('windLabel', () => {
     expect(windLabel(format, 25.4, 25)).toBe('25');
     expect(windLabel(format, 24.6, 24.8)).toBe('25');
     expect(windLabel(format, 25, null)).toBe('25');
+  });
+});
+
+describe('buildRouteWindArrows', () => {
+  it('draws a light ground wind lowest, near the ground', () => {
+    const samples = [0, 1000].map(metres => ({ ...known, metres, groundWind: [0.5, 0] as const, windAtAlt: () => [0, 3] as const }));
+    const { group } = buildRouteWindArrows(samples, [], 1000, (_lat, _lon, altM) => new THREE.Vector3(0, altM, 0), data([]).format);
+    const arrows = group.children.find(child => child instanceof THREE.Mesh)!.geometry.getAttribute('position');
+    expect([arrows.getY(0), arrows.getX(8) > 0, arrows.getZ(8)]).toEqual([known.groundM + 80, true, 0]);
   });
 });
 
