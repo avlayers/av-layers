@@ -4606,6 +4606,51 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(openM[(F - 2) * cells + c]).toBeLessThanOrEqual(fromBaseM[F - 2]! * (1 - share) + 1);
   });
 
+  it('counts SFC and AGL airspace floors from the lowest ground, and all else from the cell ground (#1987)', () => {
+    const at = [46, 7] as const, leg = [45.95, 6.95, 46.05, 7.05] as const;
+    const box = (f: string, t: string, k = 'nogo') => ({ ...limitBox(45.9, 46.1, 6.9, 7.1, f, k), t });
+    // Mean ground 1,500 m, lowest 600 m: a floor 300 m above ground caps at 600 + 300 - 30 m.
+    const agl = boxAir([box('300 m GND', '195 FL STD')]);
+    expect(agl.maxAltitudeM(...at, 1500, 600)).toBe(870);
+    expect(agl.maxAltitudeM(...at, 1500)).toBe(1770);
+    expect(agl.traceLeg(...leg).maxAltitudeM(0, 1, 1500, 600)).toBe(870);
+    expect(agl.blockingCeiling(...at, 1500, 600)).toEqual({ kind: 'ceiling', floorM: 300, datum: 'AGL' });
+    // A control zone from 1,000 m MSL holds the 1,500 m ground at the surface, and its gliding sector SFC-3,000 m opens it.
+    const ctl = boxAir([box('1000 m MSL', '195 FL STD', 'ctl'), box('0 m GND', '3000 m MSL', 'notice')]);
+    expect(ctl.maxAltitudeM(...at, 1500, 600)).toBe(2970);
+    expect(ctl.traceLeg(...leg).maxAltitudeM(0, 1, 1500, 600)).toBe(2970);
+    // A danger area SFC-600 m AGL keeps the cell ground (ADR 0015): it still marks a flight at 2,080 m.
+    const danger = boxAir([box('0 m GND', '600 m GND', 'danger')]);
+    expect(danger.touchesDanger(...at, 1500, 2080)).toBe(true);
+    expect(danger.traceLeg(...leg).touchesDanger(0, 1, 1500, 2080, 2080)).toBe(true);
+  });
+
+  it('blanks a cell under an AGL floor over its lowest ground on the map and in the finder, and a launch of known height climbs out from it (#1987)', () => {
+    const base = makeSyntheticLattice({ columns: 11, rows: 11, windU: 1, windV: 0, climbMps: 1.8, ceilingM: 2600 });
+    const cells = base.columns * base.rows, F = base.frames.length, c = (cells - 1) / 2, polar = XC_POLAR_PRESETS['pg-sport'];
+    base.groundM.fill(1500);
+    base.crestM.fill(1500);
+    const lattice = (low: number): XcLattice => {
+      const lowGroundM = base.groundM.slice();
+      lowGroundM[c] = low;
+      return {
+        ...base, lowGroundM, airspace: boxAir([limitBox(44, 47, 4, 8, '600 m GND')]),
+        hazardMask: new Uint8Array(F * cells), windOnlyHazard: new Uint8Array(F * cells), windLayerQ: new Uint8Array(F * cells), windTermQ: new Uint8Array(F * cells)
+      };
+    };
+    const origin = { lat: base.lats[c]!, lon: base.lons[c]! };
+    // Over the 1,500 m ground the cap is 2,070 m; over a 600 m valley in the same cell it is 1,170 m, below the crest.
+    expect(solveXcOpenGrid(lattice(1500), polar).dayPeakOpenM[c]).toBeGreaterThan(0);
+    expect(suggestXcRoutes(lattice(1500), origin, { polar: 'pg-sport' }).routes.length).toBeGreaterThan(0);
+    expect(solveXcOpenGrid(lattice(600), polar).dayPeakOpenM[c]).toBe(0);
+    const blocked = suggestXcRoutes(lattice(600), origin, { polar: 'pg-sport' });
+    expect(blocked.routes).toHaveLength(0);
+    expect(blocked.summary.unflyableDetail).toEqual({ cause: 'airspace-ceiling', scope: 'start', ceilingM: 600, ceilingDatum: 'AGL' });
+    // A launch of known height counts its own climb-out from its own ground; legs over the cell still count from its lowest.
+    expect(resolveOriginAir(lattice(600), polar, c, origin.lat, origin.lon, 1500).airMax).toBe(2070);
+    expect(resolveOriginAir(lattice(600), polar, c, origin.lat, origin.lon, null).airMax).toBe(1170);
+  });
+
   it('ends the map and the finder at the same sunset in uniform weather, hourly and 3-hourly (#2075, #2322)', () => {
     const C = 60, cells = C * C, k = 3, dxM = 4300 * k, dyM = 4450 * k, sport = XC_POLAR_PRESETS['pg-sport'];
     const lats = new Float64Array(cells), lons = new Float64Array(cells);

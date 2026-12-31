@@ -131,7 +131,7 @@ export function buildCandidateGraph(
 
   for (let cell = 0; cell < cells; cell++) {
     if (!cov[cell] || !land[cell]) continue;
-    const airMax = air ? air.maxAltitudeM(lats[cell]!, lons[cell]!, Number.isFinite(gM[cell]!) ? gM[cell]! : crM[cell]!) : Infinity;
+    const airMax = air ? air.maxAltitudeM(lats[cell]!, lons[cell]!, Number.isFinite(gM[cell]!) ? gM[cell]! : crM[cell]!, L.lowGroundM?.[cell]) : Infinity;
     const en = eFld[cell] = cellEnergy(cell, airMax);
     if (cell === origLoc.cell || en <= MIN_ENERGY) continue;
     const pt = { lat: lats[cell]!, lon: lonNear(lons[cell]!, 0) }, rawD = distanceM(originTp, pt);
@@ -186,7 +186,7 @@ export function buildCandidateGraph(
     const adjCol = Math.abs(dfx) > CHECK_NEIGHBOR_CELLS ? colOf(endCol + Math.sign(dfx)) : endCol;
     const adjRow = Math.abs(dfy) > CHECK_NEIGHBOR_CELLS ? Math.max(0, Math.min(R - 1, endRow + Math.sign(dfy))) : endRow;
     if (!safeAdj(endRow * C + adjCol, endCell) || !safeAdj(adjRow * C + endCol, endCell) || !safeAdj(adjRow * C + adjCol, endCell)) return null;
-    const subAir = air ? air.maxAltitudeM(lat, lon, Number.isFinite(gM[endCell]!) ? gM[endCell]! : crM[endCell]!) : Infinity;
+    const subAir = air ? air.maxAltitudeM(lat, lon, Number.isFinite(gM[endCell]!) ? gM[endCell]! : crM[endCell]!, L.lowGroundM?.[endCell]) : Infinity;
     const en = air ? cellEnergy(endCell, subAir) : eFld[endCell]!;
     if (en <= MIN_ENERGY) return null;
     const tp: XcTurnpoint = { lat: round5(lat), lon: round5(lonNear(lon, 0)), groundM: Math.round(gM[endCell]!) };

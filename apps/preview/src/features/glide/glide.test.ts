@@ -1,6 +1,6 @@
 import { waitFor } from '~tests/wait-for.js';
 import { signal } from '@preact/signals';
-import type { PinnedBuild } from '@av/client';
+import type { PinnedBuild, PointSeries } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
 import { Window } from 'happy-dom';
 import { expect, it, vi } from 'vitest';
@@ -648,6 +648,39 @@ it('writes replace on settled moves, queues plan while pending, and cancels queu
     // Explicitly restoring the default-polar Forecast link must reset those picks.
     glide.open(movedLaunch, undefined, undefined, { mode: 'Forecast', settings: { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0, minArrival: 0 } });
     expect(glide.viewState()).toMatchObject({ mode: 'Forecast', settings: { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0, minArrival: 0 } });
+  } finally {
+    controller.abort();
+    await win.happyDOM.close();
+  }
+});
+
+it('renders once per step of the launch\'s day load (#2393)', async () => {
+  const win = new Window(), controller = new AbortController();
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('MutationObserver', win.MutationObserver);
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => run(0));
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  try {
+    const root = document.createElement('div'), on3D = vi.fn();
+    let progress: ((series: PointSeries) => void) | undefined;
+    const load = vi.fn((_span: string, _signal: AbortSignal, { onProgress }: { onProgress?: (series: PointSeries) => void }) => { progress = onProgress; return new Promise<PointSeries>(() => {}); });
+    const series = vi.fn(() => ({ loader: { load, dispose: vi.fn() }, release: vi.fn() }));
+    const source = vi.fn(() => ({ load: () => new Promise(() => {}), dispose: vi.fn() }) as unknown as WindDataSource);
+    const at = { name: 'Ridge', lat: 46, lon: 6 };
+    const glide = installGlide({
+      root, map: previewMap(root) as never, signal: controller.signal, enabled: signal(true), peeking: signal(false),
+      units: signal('metric'), build: signal({ manifest: { mapData: true, frames: [{ id: 'a' }] } } as unknown as PinnedBuild),
+      frame: signal('a'), resolving: signal(false), groundTile: async () => null, source, series, on3D, forecast: vi.fn(), close: vi.fn()
+    }, at);
+    glide.open(at);
+    await waitFor(() => expect(progress).toBeDefined());
+    for (const step of [1, 2]) {
+      const before = on3D.mock.calls.length, day = { layers: [], frames: [], step } as unknown as PointSeries;
+      progress!(day);
+      expect(on3D.mock.calls.length - before).toBe(1);
+      expect(on3D.mock.lastCall![0].at(-1)).toBe(day);
+    }
   } finally {
     controller.abort();
     await win.happyDOM.close();

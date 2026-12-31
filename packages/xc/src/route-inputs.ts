@@ -1,5 +1,5 @@
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { InvalidRouteWeather, ROUTE_CELL_BYTES, ROUTE_POOLED_BYTES } from '@av/contracts/route-weather';
+import { InvalidRouteWeather, ROUTE_CELL_BYTES, ROUTE_POOLED_BYTES, type RouteWeatherVersion } from '@av/contracts/route-weather';
 import { decodeLift, encodeLift, FIELD_ENCODINGS, overviewMode, OVERVIEW_TERRAIN_ENCODING, STAR_HAZARD_MAX, STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, WIND_LIFT_MODE, WIND_SPEED_SCALE } from '@av/contracts/wind-data';
 
 // Cell layout for route weather. Version the prefix before changing field order, scale or offset.
@@ -14,7 +14,8 @@ if (!Number.isInteger(WIND_500M_AGL_MODE) || WIND_500M_AGL_MODE < 0 || WIND_500M
   throw new Error(`Unsupported 500 m AGL overview wind mode: ${WIND_500M_AGL_MODE}`);
 }
 export type RouteField = (typeof ROUTE_FIELDS)[number];
-export type Lift = readonly [msl: number, agl: number, status: number, maxGround: number, missing: boolean];
+/** `minGround`, the cell's lowest fine ground, is NaN where the source holds none (route weather `v3`). */
+export type Lift = readonly [msl: number, agl: number, status: number, maxGround: number, missing: boolean, minGround?: number];
 export type Wind = readonly [u: number, v: number, status: number];
 export interface RouteScalar {
   readonly scale: number;
@@ -55,15 +56,30 @@ function writeWind(view: DataView, at: number, [u, v, status]: Wind) {
   view.setUint8(at + 4, status);
 }
 
+// `v4` stores the crest and the lowest ground as whole metres in Int16, `NO_GROUND` where the crest is missing.
+const NO_GROUND = -32768;
+const groundCode = (m: number) => {
+  if (!(m > NO_GROUND && m <= 32767) || !Number.isInteger(m)) throw new RangeError('Route ground out of range');
+  return m;
+};
+
 export function writeRouteCell(
-  view: DataView, cell: number, [msl, agl, status, maxGround, missing]: Lift,
-  mid: Wind, top: Wind, cellBytes: number, edge: boolean
+  view: DataView, cell: number, [msl, agl, status, maxGround, missing, minGround = NaN]: Lift,
+  mid: Wind, top: Wind, cellBytes: number, edge: boolean, version: RouteWeatherVersion = 'v3'
 ) {
   const pos = cell * cellBytes;
   view.setUint8(pos, PRESENT | status | (missing ? MISSING : 0) | (edge ? EDGE : 0));
   view.setUint16(pos + 1, encodeLift(msl), true);
   view.setUint16(pos + 3, encodeLift(agl), true);
-  view.setFloat32(pos + 5, maxGround, true);
+  if (version === 'v3') view.setFloat32(pos + 5, maxGround, true);
+  else if (maxGround === -Infinity) { view.setInt16(pos + 5, NO_GROUND, true); view.setInt16(pos + 7, NO_GROUND, true); }
+  else {
+    // The lowest ground never lies above the cell's own ground or crest.
+    const known = status === STATUS_VALID || status === STATUS_NO_LIFT;
+    const low = Math.min(Number.isFinite(minGround) ? Math.round(minGround) : maxGround, maxGround, known ? msl - agl : Infinity);
+    view.setInt16(pos + 5, groundCode(maxGround), true);
+    view.setInt16(pos + 7, groundCode(low), true);
+  }
   writeWind(view, pos + cellBytes - 10, mid);
   writeWind(view, pos + cellBytes - 5, top);
 }
@@ -122,7 +138,7 @@ function pooledInputs(view: DataView) {
   return { terrain, fields };
 }
 
-export function routeInputs(bytes: Uint8Array, cellBytes = ROUTE_CELL_BYTES) {
+export function routeInputs(bytes: Uint8Array, cellBytes = ROUTE_CELL_BYTES, version: RouteWeatherVersion = 'v3') {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   const scalar = (index: number, { scale, offset }: { scale: number; offset: number }): RouteScalar => ({
     scale, offset, code(cell) {
@@ -141,13 +157,16 @@ export function routeInputs(bytes: Uint8Array, cellBytes = ROUTE_CELL_BYTES) {
       if (!flags) return;
       const status = flags & STATUS_MASK, missing = Boolean(flags & MISSING);
       const msl = decodeLift(view.getUint16(pos + 1, true)), agl = decodeLift(view.getUint16(pos + 3, true));
-      const crest = view.getFloat32(pos + 5, true);
+      const v4 = version === 'v4', crest = v4 ? view.getInt16(pos + 5, true) : view.getFloat32(pos + 5, true);
+      const low = v4 ? view.getInt16(pos + 7, true) : NaN;
       if ((flags & ~(STATUS_MASK | MISSING | (cellBytes === ROUTE_POOLED_BYTES ? EDGE : 0))) !== PRESENT || (status === STATUS_UNAVAILABLE && !missing)
         || ((status === STATUS_VALID || status === STATUS_NO_LIFT) && crest < msl - agl)
-        || (!(missing && crest === -Infinity) && (!Number.isInteger(crest) || Math.abs(crest) > 65535))) {
+        || (!(missing && crest === -Infinity) && (!Number.isInteger(crest) || Math.abs(crest) > 65535))
+        || (v4 && (crest === NO_GROUND ? low !== NO_GROUND || !missing : low === NO_GROUND || low > crest))) {
         throw new InvalidRouteWeather('Bad route lift');
       }
-      return [msl, agl, status, crest, missing];
+      if (v4 && crest === NO_GROUND) return [msl, agl, status, -Infinity, missing, NaN];
+      return [msl, agl, status, crest, missing, low];
     },
     wind(cell: number, mode: number): Wind {
       const off = mode === WIND_LIFT_MODE ? 5 : mode === WIND_500M_AGL_MODE ? 10 : 0;

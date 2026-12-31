@@ -194,7 +194,7 @@ export function suggestXcRoutes(
   const elig = dayFrames.filter(f => f >= minF);
   if (!elig.length) return reply('no-daylight', [], undefined, { cause: 'no-daylight' });
   if (oAirMax < reqAlt) {
-    const blk = workLattice.airspace?.blockingCeiling(oLat, oLon, lGnd);
+    const blk = workLattice.airspace?.blockingCeiling(oLat, oLon, lGnd, originAir.airLow);
     const boundedCeil = (m: number, datum: 'MSL' | 'AGL'): UnflyableDetail => {
       const cm = Math.round(m);
       return cm >= MIN_CEILING_M && cm <= MAX_CEILING_M
@@ -352,7 +352,7 @@ export function suggestXcRoutes(
         let rAir = 0, rAirSurface = false;
         for (const idx of ringCells) {
           const gRef = Number.isFinite(workLattice.groundM[idx]!) ? workLattice.groundM[idx]! : crestM[idx]!;
-          const cap = workLattice.airspace.maxAltitudeM(workLattice.lats[idx]!, workLattice.lons[idx]!, gRef);
+          const cap = workLattice.airspace.maxAltitudeM(workLattice.lats[idx]!, workLattice.lons[idx]!, gRef, workLattice.lowGroundM?.[idx]);
           if (cap < crestM[idx]! + polar.minClearanceM) {
             rAir++;
             if (cap === -Infinity) rAirSurface = true;

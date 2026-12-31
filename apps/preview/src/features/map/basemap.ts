@@ -512,7 +512,7 @@ function buildOverlayLayers(t: BasemapTokens): LayerSpecification[] {
       'line-color': t.roadMajor,
       'line-width': majorWidth
     }, { join: 'miter' }),
-    lineLayer('admin_sub', 'boundary', ['all', ['>=', ['get', 'admin_level'], 3], ['<=', ['get', 'admin_level'], 6], ['!=', ['get', 'maritime'], 1]], {
+    lineLayer('admin_sub', 'boundary', ['all', ['has', 'admin_level'], ['>=', ['get', 'admin_level'], 3], ['<=', ['get', 'admin_level'], 6], ['!=', ['get', 'maritime'], 1]], {
       'line-color': t.borderMinor,
       'line-dasharray': [3, 1, 1, 1],
       'line-width': expWidth(1.4, 4, 0.4, 5, 1, 12, 1.8)

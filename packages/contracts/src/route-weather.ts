@@ -34,7 +34,13 @@ export function routeGrid(grid: Grid, targetStepM = ROUTE_STEP_M) {
   };
 }
 
-export const routeWeatherPrefix = (model: string, buildId: string): string => `route-weather/v3/${model}/${buildId}`;
+/**
+ * `v4` packs each cell's lowest ground next to its crest (#1987). Readers take both while `v3` copies are live; writers
+ * stay on `v3` until every reader takes `v4`.
+ */
+export type RouteWeatherVersion = 'v3' | 'v4';
+export const routeWeatherPrefix = (model: string, buildId: string, version: RouteWeatherVersion = 'v3'): string =>
+  `route-weather/${version}/${model}/${buildId}`;
 /** Previous route-weather prefixes, exported solely for transitional pruning and storage tallying until v1 and v2 empty. */
 export const legacyRouteWeatherPrefixes = (model: string, buildId = ''): readonly [string, string] => [
   `route-weather/v2/${model}/${buildId}`,
@@ -72,11 +78,11 @@ export function routeRecordIndex(layout: { spatial: boolean; windows: number }, 
 }
 
 // Recreate the prefix from the admitted manifest. No dimensions, offsets or keys come from untrusted JSON.
-function directory(m: RouteWeatherManifest, map: Ref) {
+function directory(m: RouteWeatherManifest, map: Ref, version: RouteWeatherVersion) {
   const layout = routeWeatherLayout(m);
   if (!layout || (m.mapData && !sameObjectRef(m.mapData, map))) throw new Error('Route weather identity mismatch');
   const header = new TextEncoder().encode(JSON.stringify([
-    'route-weather/v3', m.model, m.buildId, map.bytes, map.sha256, m.expiresAt,
+    `route-weather/${version}`, m.model, m.buildId, map.bytes, map.sha256, m.expiresAt,
     m.surfaces.map(s => [s.kind, s.gridHash, s.grid.width, s.grid.height]),
     renderedFrames(m).map(f => [f.id, f.validTime]),
     ...(layout.spatial ? [['spatial', layout.stride, layout.cellBytes, layout.tile, layout.hours, layout.tilesPerPart]] : [])
@@ -88,8 +94,10 @@ function directory(m: RouteWeatherManifest, map: Ref) {
 }
 
 /** The index lists all part references then all record references in file order. */
-export function encodeRouteWeatherIndex(m: RouteWeatherManifest, map: Ref, parts: readonly Ref[], records: readonly Ref[]): Uint8Array {
-  const expected = directory(m, map);
+export function encodeRouteWeatherIndex(
+  m: RouteWeatherManifest, map: Ref, parts: readonly Ref[], records: readonly Ref[], version: RouteWeatherVersion = 'v3'
+): Uint8Array {
+  const expected = directory(m, map, version);
   if (parts.length !== expected.parts || records.length !== expected.records) throw new RangeError('Incomplete route weather');
   const out = new Uint8Array(expected.length), view = new DataView(out.buffer);
   out.set(expected.header);
@@ -102,12 +110,12 @@ export function encodeRouteWeatherIndex(m: RouteWeatherManifest, map: Ref, parts
     for (let i = 0; i < 32; i++) out[at + 4 + i] = parseInt(ref.sha256.slice(i * 2, i * 2 + 2), 16);
     at += REF_BYTES;
   }
-  parseRouteWeatherIndex(out, m, map);
+  parseRouteWeatherIndex(out, m, map, version);
   return out;
 }
 
-export function parseRouteWeatherIndex(bytes: Uint8Array, m: RouteWeatherManifest, map: Ref) {
-  const layout = directory(m, map);
+export function parseRouteWeatherIndex(bytes: Uint8Array, m: RouteWeatherManifest, map: Ref, version: RouteWeatherVersion = 'v3') {
+  const layout = directory(m, map, version);
   const { header, length, records, windows, parts, columns, rows, tilesPerPart, maxRecord } = layout;
   if (bytes.length !== length || header.some((v, i) => bytes[i] !== v)) throw new Error('Wrong route weather index');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

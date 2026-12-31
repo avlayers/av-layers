@@ -10,7 +10,7 @@ import {
   SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED
 } from '@av/contracts/layers';
 import type { ManifestV5 } from '@av/contracts/publication';
-import { InvalidRouteWeather, ROUTE_STEP_M, routeGrid } from '@av/contracts/route-weather';
+import { InvalidRouteWeather, ROUTE_STEP_M, routeGrid, type RouteWeatherVersion } from '@av/contracts/route-weather';
 import { KPH_PER_MPS, cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
 import {
   CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_HILLS_RELIEF_M, CLOUD_LAND, CLOUD_LAND_MIN_M, CLOUD_MAYBE, CLOUD_SPREADS,
@@ -83,6 +83,8 @@ export interface XcLattice {
   readonly lats: Float64Array;
   readonly lons: Float64Array;
   readonly groundM: Float32Array;
+  /** The cell's lowest fine ground, at most `groundM`: SFC and AGL airspace floors count from it (#1987). Absent: `groundM`. */
+  readonly lowGroundM?: Float32Array;
   readonly crestM: Float32Array;
   readonly covered: Uint8Array;
   readonly land: Uint8Array;
@@ -123,6 +125,9 @@ export const wrapDx = (d: number, C: number, wrap: boolean): number =>
 
 export const oct8 = (dx: number, dy: number): number =>
   Math.round(Math.atan2(dy, dx) / (Math.PI * 0.25)) & 7;
+
+/** Reads each selected frame of a route-weather copy, in order; `version` names the copy's layout (default `v3`). */
+export type RouteWindowReader = ((frame: number) => Promise<Uint8Array>) & { readonly version?: RouteWeatherVersion };
 
 export interface LatticeLocation {
   readonly cell: number;
@@ -301,7 +306,7 @@ interface BuildMapDataXcLatticeOptions {
   readonly onWindow?: (grid: Pick<XcLattice, 'lats' | 'lons'>) => void;
   readonly capture?: RouteFrameCapture;
   /** Read each selected frame once in order. XC columns may wrap at the antimeridian. */
-  readonly readRouteWindow?: (xs: Int32Array, ys: Int32Array) => Promise<((frame: number) => Promise<Uint8Array>) | undefined>;
+  readonly readRouteWindow?: (xs: Int32Array, ys: Int32Array) => Promise<RouteWindowReader | undefined>;
   readonly onAllocateBytes?: (bytes: number) => (() => void) | void;
   readonly signal?: AbortSignal;
 }
@@ -680,7 +685,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
 
   const full = !opts.window;
   const cells = C * R, active = Math.min(F, opts.frameConcurrency ?? 4);
-  const rel = opts.onAllocateBytes?.(cells * (51 + 2 * active + F * (full ? 24 : 25)) + (C + R) * (20 + 12 * active) + 4 * (R + Math.min(C, 120) * Math.min(R, 60)));
+  const rel = opts.onAllocateBytes?.(cells * (55 + 2 * active + F * (full ? 24 : 25)) + (C + R) * (20 + 12 * active) + 4 * (R + Math.min(C, 120) * Math.min(R, 60)));
   try {
     const mkAxis = (n: number, base: number, mod: number, lim: number) => {
       const a0 = new Int32Array(n), a1 = new Int32Array(n), ac = new Float64Array(n);
@@ -710,7 +715,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
     const dyM = R > 1 ? Math.max(500, distanceM(ptM, { lat: lats[mI + (midR + 1 < R ? C : -C)]!, lon: lons[mI + (midR + 1 < R ? C : -C)]! })) : tStep;
     const rowInvDx = computeRowInvDx(C, R, lats, lons, dxM), nFC = F * cells;
 
-    const groundM = new Float32Array(cells).fill(NaN), crestM = new Float32Array(cells).fill(-Infinity);
+    const groundM = new Float32Array(cells).fill(NaN), crestM = new Float32Array(cells).fill(-Infinity), lowGroundM = new Float32Array(cells).fill(Infinity);
     const covered = new Uint8Array(cells), land = new Uint8Array(cells);
     const ceilingM = new Float32Array(nFC).fill(NaN), climbMps = new Float32Array(nFC);
     const windU = new Float32Array(nFC), windV = new Float32Array(nFC);
@@ -726,7 +731,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
 
     const baseLattice: XcLattice = {
       model, buildId, localSolarDate, columns: C, rows: R, dxM, dyM, rowInvDx, wrapLongitude: wrap, frames,
-      lats, lons, groundM, crestM, covered, land, ceilingM, climbMps, windU, windV,
+      lats, lons, groundM, lowGroundM, crestM, covered, land, ceilingM, climbMps, windU, windV,
       hazard, ...(hazardMask ? { hazardMask } : {}), windOnlyHazard, windLayerQ, windTermQ, severeHazard, severeUnavailable, unavailable, daylight, projectToLattice, windowClipped,
       ...(opts.airspace ? { airspace: opts.airspace } : {}),
       ...(opts.horizonMs !== undefined ? { horizonMs: opts.horizonMs } : {})
@@ -740,7 +745,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       metricBasis = { dFxEast, dFyEast, dFxNorth, dFyNorth };
     } else metricBasis = getLatticeMetricBasis(baseLattice);
 
-    if (!F) { groundM.fill(0); crestM.fill(0); return { ...baseLattice, metricBasis }; }
+    if (!F) { groundM.fill(0); lowGroundM.fill(0); crestM.fill(0); return { ...baseLattice, metricBasis }; }
 
     fillLatticeDaylight(baseLattice, natG, xcS, colNx, rowNy);
 
@@ -749,7 +754,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
     const decode = async (frIdx: number) => {
       const bytes = await read!(frIdx);
       if (bytes.length !== cells * cellBytes) throw new InvalidRouteWeather('Incomplete route weather window');
-      return routeInputs(bytes, cellBytes);
+      return routeInputs(bytes, cellBytes, read!.version);
     };
     let initIn = read ? await decode(0) : undefined;
     const f0Desc = read ? undefined : await provider.readFrame(frames[0]!.id, signal);
@@ -937,11 +942,12 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           const cell = r * C + c, fc = fOff + cell, nx0 = colNx0[c]!, nx1 = colNx1[c]!, nx = colNx[c]!;
           const lift = inputs.lift(cell, c, r);
           if (!lift) continue;
-          const [mslVal, cAgl, cLiftSt, maxFineG, missing] = lift;
+          const [mslVal, cAgl, cLiftSt, maxFineG, missing, minFineG = NaN] = lift;
           if (!Number.isFinite(lGnd0[cell]!) && isKnown(cLiftSt)) lGnd0[cell] = mslVal - cAgl;
           const aglVal = cLiftSt === STATUS_VALID ? cAgl : 0, mslSt = missing ? STATUS_UNAVAILABLE : cLiftSt;
           archive?.write?.(cell, lift, nx, ny, c, r);
           if (maxFineG > crestM[cell]!) crestM[cell] = maxFineG;
+          if (minFineG < lowGroundM[cell]!) lowGroundM[cell] = minFineG;
           const cCrest = Number.isFinite(crestM[cell]!) ? crestM[cell]! : Number.isFinite(sGnd[cell]!) ? sGnd[cell]! : 0;
 
           const pf = (fld: typeof lR, k?: 'wstar' | 'lcl') => poolFootprint(fld, cell, nx0, nx1, ny0, ny1, nx, ny, k, k === 'lcl' && xcS > 1 ? staticTerr : undefined, k === 'lcl' ? wR : undefined);
@@ -1065,9 +1071,10 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
     await runBounded(frames.map((fr, f) => ({ fr, f })), read ? 1 : opts.frameConcurrency ?? 4, signal, ({ fr, f }, fSig) => (prev = readFrame(fr, f, fSig, prev)));
 
     for (let i = 0; i < cells; i++) {
-      if (!covered[i]) { groundM[i] = crestM[i] = 0; continue; }
+      if (!covered[i]) { groundM[i] = lowGroundM[i] = crestM[i] = 0; continue; }
       const gC = Number.isFinite(sGnd[i]!) ? sGnd[i]! : Number.isFinite(lGnd0[i]!) ? lGnd0[i]! : 0;
       groundM[i] = gC;
+      lowGroundM[i] = Math.min(gC, lowGroundM[i]!);
       if (!Number.isFinite(crestM[i]!) || crestM[i]! < gC) crestM[i] = gC;
       if (opts.landMask) {
         const r = (i / C) | 0;
