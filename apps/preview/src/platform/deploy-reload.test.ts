@@ -59,6 +59,17 @@ describe('reloadOnDeploy', () => {
     expect(order).toEqual(['writeUrl', 'reload']);
   });
 
+  it('still reloads if beforeReload throws', async () => {
+    const beforeReload = vi.fn(() => { throw new DOMException('SecurityError'); });
+    reloadOnDeploy(ac.signal, () => false, beforeReload);
+
+    window.dispatchEvent(new Event('vite:preloadError'));
+    await flush();
+
+    expect(beforeReload).toHaveBeenCalledTimes(1);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it('does not reload a second time within 60 s, and reloads again once the gap passes', async () => {
     reloadOnDeploy(ac.signal, () => false);
 
@@ -180,6 +191,15 @@ describe('reloadOnDeploy', () => {
     });
     reloadOnDeploy(ac.signal, () => false);
 
+    window.dispatchEvent(new Event('vite:preloadError'));
+    await flush();
+    expect(reload).not.toHaveBeenCalled();
+
+    // Read-only / quota-exceeded storage: getItem succeeds, setItem throws — must not reload.
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => null,
+      setItem: () => { throw new Error('QuotaExceededError'); }
+    });
     window.dispatchEvent(new Event('vite:preloadError'));
     await flush();
     expect(reload).not.toHaveBeenCalled();

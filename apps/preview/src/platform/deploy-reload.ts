@@ -23,7 +23,7 @@ export function reloadOnDeploy(signal: AbortSignal, busy: () => boolean, beforeR
         const served = html && revision(new DOMParser().parseFromString(html, 'text/html'));
         if (!served || signal.aborted || navigator.onLine === false || busy() || recentlyReloaded()) return;
         sessionStorage.setItem(RELOADED_KEY, String(Date.now()));
-        beforeReload?.();
+        try { beforeReload?.(); } catch { /* best-effort URL write */ }
         location.reload();
       })
       .catch(() => { /* no signal, or blocked storage: the feature's own retry stays */ })
