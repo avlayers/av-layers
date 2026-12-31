@@ -1,8 +1,8 @@
 /** Light, layers of cloud and lines on the slopes of the 3D view at one moment. */
 import { MAX_LAYERS, type Conditions, type Layer } from '@av/map/relief';
 import type { LatLon } from '@av/pilot';
-import { isCeiling, isStormy, isWet, stormCloud, type Air } from '@av/sky';
-import { by } from '@av/sky/math';
+import { isCeiling, isStormy, isWet, stormCloud, type Air } from '@av/air';
+import { by } from '@av/air/math';
 import { solarPosition } from '@av/solar';
 import { msOf } from '../../core/clock.ts';
 import { isDarkPage } from '../../core/state.ts';

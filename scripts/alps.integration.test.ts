@@ -7,7 +7,7 @@ import { call, DEFAULT_LIMITS, facts, latLon, limitsOver, xy, type Pos } from '@
 import { hourFrom } from '../packages/feed/src/live/air.ts';
 import { madeAnew, questionsTo } from '../packages/feed/test/same.ts';
 import { LOOSE, STRICT } from '../packages/pilot/test/limits.ts';
-import { readServedHour, type Served } from '../packages/sky/test/served.ts';
+import { readServedHour, type Served } from '../packages/air/test/served.ts';
 import { createPointForecast } from '../packages/windgram/src/from-av-profile.ts';
 import { CHOICE, ELFER, known, openAlps, settled, VIEW, whole, type Alps } from './fixtures/alps-feed.js';
 

@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { ApiClient, type PinnedBuild } from '@av/client';
 import { LAYERS, type LayerId } from '@av/contracts/layers';
 import type { LatLon } from '@av/pilot';
-import type { Hour } from '@av/sky';
+import type { Hour } from '@av/air';
 import { buildOf, CYCLE, firstHours, frameOf, HOUR, NOW, PLACE, valid } from '../../test/served.ts';
 import { until } from '../../test/until.ts';
 import { clockAt } from '../clock.ts';

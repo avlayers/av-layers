@@ -3,8 +3,9 @@
  * highest top of the lift, the wind at midday, and a few hours on the ground.
  */
 import type { Spot } from '@av/pilot';
-import { paintWind, rises, shapes } from '@av/sky';
-import { by, clamp, minBy } from '@av/sky/math';
+import { paintWind, shapes } from '@av/sky';
+import { rises } from '@av/air';
+import { by, clamp, minBy } from '@av/air/math';
 import { placed, words } from '@av/sky/svg';
 import { assess } from '../../core/assessment.ts';
 import { dayText } from '../../core/clock.ts';

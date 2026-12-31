@@ -1,7 +1,7 @@
 /** The trend of a day: better or worse than in the previous model run. Calculated in the background, one day at a time. */
 import { hasFailed, lackOf } from '@av/feed';
 import type { Spot } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 import type { Bar } from './bar.ts';
 import { launchBars } from './bars.ts';
 import { clockNow, msOf } from './clock.ts';

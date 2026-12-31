@@ -1,7 +1,7 @@
 /** The hours of a route on the time bar: the verdict of a start at each hour, and the mean lift along the way. */
 import { LOADING } from '@av/feed';
 import { latLon } from '@av/pilot';
-import { mean } from '@av/sky/math';
+import { mean } from '@av/air/math';
 import { factsAt } from '../core/assessment.ts';
 import { barFrom, NO_BAR, offerOf, type Bar } from '../core/bar.ts';
 import { provideBars } from '../core/bars.ts';

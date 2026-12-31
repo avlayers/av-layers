@@ -1,6 +1,7 @@
 /** Example days. */
 import { valueOf } from '@av/feed';
-import { topicOf, WORDS, type Found } from '@av/sky';
+import { topicOf, WORDS } from '@av/sky';
+import type { Found } from '@av/air';
 import { Example } from '../Example.tsx';
 import { Line } from '../parts.tsx';
 import { dayOf, skies } from '../skies/library.ts';

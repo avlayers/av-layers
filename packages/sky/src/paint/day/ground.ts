@@ -1,5 +1,5 @@
 /** The ground of the model, where it is above the lower edge of the sheet. A launch can be higher or lower. */
-import { f } from '../../math.ts';
+import { f } from '@av/air/math';
 import { path } from '../../svg.ts';
 import type { Paper } from './paper.ts';
 

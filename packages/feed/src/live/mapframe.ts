@@ -1,7 +1,7 @@
 /** Shared map frame and viewport run resolution, independent of map tile readers so XC loads without `tilereaders.ts`. */
 import type { LayerId } from '@av/contracts/layers';
 import { latLon, type Box, type LatLon } from '@av/pilot';
-import { mix } from '@av/sky/math';
+import { mix } from '@av/air/math';
 import type { Clock } from '../clock.ts';
 import type { Choice } from '../feed.ts';
 import { blank, lackOf, mapReading, ready, unserved, valueOf, type Reading } from '../reading.ts';

@@ -6,6 +6,7 @@
 !/packages
 /packages/*
 !/packages/tokens
+!/packages/air
 !/packages/sky
 !/packages/pilot
 !/packages/feed

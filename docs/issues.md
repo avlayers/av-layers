@@ -52,14 +52,14 @@ A triaged issue has one priority, one kind, one or two areas, and at most one re
 
 | Label | Meaning |
 |---|---|
-| `ready:llm` | Fits one pull request. Dependencies are closed and deployed, and the issue is checked against `main` and has every section [below](#description-structure) |
+| `ready:llm` | One PR can start now. The issue is checked against its base and has every section [below](#description-structure). See [parallel work in av-layers](#parallel-work-in-av-layers). |
 | `needs:owner-decision` | Waits for a call on product, cost, licence or access |
 | `needs:design` | Waits for renders, a layout or an architecture |
 | `needs:data-study` | Waits for observations, flight logs or a benchmark |
 
-An issue has no gate while it waits only for another pull request or deploy, or while it is an
-umbrella over decided work. A decision, render or study goes into the issue before `ready:llm`
-does.
+An umbrella over decided work has no gate. Leave the gate empty if work cannot start
+until another PR lands or deploys. Record any required decision, render or study before
+applying `ready:llm`.
 
 ### Area (one or two)
 
@@ -86,7 +86,7 @@ A `ready:llm` issue has these sections. One that a user sees also names the role
 
 ```markdown
 ## Problem
-Symptom, reproduction or observation, the `main` SHA it was seen at, `file:line` anchors,
+Symptom, reproduction or observation, the base SHA (`main` or a pinned parent PR), `file:line` anchors,
 and the intent lines (docs/review.md#stages).
 
 ## Scope
@@ -99,39 +99,56 @@ Invariants, tests to keep, budgets, pitfalls, and review depth and lenses.
 The tests and commands that close the issue.
 
 ## Dependencies
-Depends on `avlayers/<repo>#<n>` (leave out when there are none).
+For each dependency, link `avlayers/<repo>#<n>`, say what waits (start, merge or
+activation) and how to tell when it can proceed. Omit this section if independent.
 ```
 
 ## Workflow
 
 **Triage.** An issue without a priority is new. Reproduce it, add priority, area and kind, then
-either complete it for `ready:llm` or add the `needs:` label.
+apply the [readiness gate](#readiness-gate-at-most-one) that fits.
 
 **Claim.** An agent takes only `ready:llm` issues that nobody is assigned to and that have no linked
 pull request. Before it edits code, it:
 
 1. looks for an active worker in the comments and in open pull requests that mention `#<n>`
-2. checks that every dependency is closed and deployed, and that the SHA and anchors still hold
-   on `HEAD`
+2. verifies dependencies, the base SHA and anchors on `HEAD`. Outside `av-layers`, wait
+   for upstream issues to close and deploy unless either order is safe
 3. assigns itself (`gh issue edit <n> --add-assignee @me`), comments with its branch and session
    ID, and reads the comments again. If an earlier claim is active, it takes another issue. It
    removes its own assignment only if that claim is from another account.
 
-**Demote.** On an open dependency, a missing decision, design or measurement, or more than one pull
-request of work: stop, comment with the blocker or the options, take off `ready:llm`, add the
+**Demote.** If a dependency blocks starting, a decision, design or measurement is missing,
+or the issue needs multiple PRs, comment with the blocker or options, remove `ready:llm`, add the
 `needs:` label if one fits, and unassign. Unlink a pull request that closes unmerged, else
 `-linked:pr` hides the issue. If `main` already has the fix, comment with its SHA and close.
 Without the permission for any of this, comment and tell a maintainer.
 
 **Split.** One issue and one pull request per concern and per repository. An umbrella ticks its boxes
-as they merge. Work in another repository gets `ready:llm` once its upstream is deployed, or at once
-if either order is safe. After an upstream issue is deployed, search for
+as they merge. After an upstream PR opens, merges or deploys, search for
 `"avlayers/<repo>#<n>" in:body` and promote what it unblocks.
-
-**In parallel.** Give concurrent workers separate files, usually separate areas or repositories.
 
 **Link.** `Closes #<n>` or `Closes avlayers/<repo>#<n>`. For a part, `Part of` instead. The target
 repository sets the title and the checks.
+
+### Parallel work in av-layers
+
+- **Independent.** Target `main`. Give workers separate files where possible. A shared
+  umbrella, lockfile or documentation page alone does not require a stack.
+- **Needs code.** Prefer a small compatible change that both PRs can use. If one PR
+  needs another's code now, pin the parent PR and SHA in the issue. Use a
+  [GitHub stack](https://docs.github.com/en/pull-requests/get-started/stacked-prs-quickstart)
+  in this repository, usually two or three PRs. One agent owns restacking. Review
+  and test each diff, land from the bottom and recheck any changed layer. If the parent
+  stalls, move independent work back onto `main`.
+- **Needs a deployment.** Build against fixtures when the contract is known. If both
+  versions work, land the compatible part now. Hold the dependent change until the
+  live service runs the upstream revision and passes the named check. A push to
+  `main` starts a [production deploy](operations.md), so split activation out when needed.
+- **Needs a decision or evidence.** Keep the affected issue gated. Split out any
+  independent work and give it its own acceptance checks.
+
+Use the [merge queue](development.md#merge-queue) for eligible PRs.
 
 ## Queries
 

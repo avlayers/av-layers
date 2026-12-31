@@ -1,6 +1,6 @@
 /** A small compass: the directions a launch works in, and the wind. */
-import { f, towards, type Wind } from '../../math.ts';
-import { isLight } from '../../rules.ts';
+import { f, towards, type Wind } from '@av/air/math';
+import { isLight } from '@av/air';
 import { circle, path, placed } from '../../svg.ts';
 import type { Failed } from './scene.ts';
 

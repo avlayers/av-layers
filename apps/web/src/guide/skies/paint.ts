@@ -1,7 +1,7 @@
 /** Example skies as pictures, and the hour and height at a place in one. */
 import { paintDay, paintWind, type Frame } from '@av/sky';
-import { Cache } from '@av/sky/cache';
-import { clamp } from '@av/sky/math';
+import { Cache } from '@av/air/cache';
+import { clamp } from '@av/air/math';
 import { rect } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
 import { strainNow } from '../../core/limits.ts';

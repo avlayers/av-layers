@@ -1,6 +1,6 @@
 /** The verdict of a check, and of several checks together. */
-import { verdictOf, type Rough } from '@av/sky';
-import { KMH, minBy } from '@av/sky/math';
+import { verdictOf, type Rough } from '@av/air';
+import { KMH, minBy } from '@av/air/math';
 import type { Limits } from '../limits.ts';
 import { REASONS, type Reason } from './reasons.ts';
 

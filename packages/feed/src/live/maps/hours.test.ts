@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { peakNetClimbMps } from '@av/contracts/units';
 import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
 import { call, facts, latLon, type Call, type Spot } from '@av/pilot';
-import { windAt, type Hour, type Level } from '@av/sky';
+import { windAt, type Hour, type Level } from '@av/air';
 import { LOOSE } from '../../../../pilot/test/limits.ts';
 import { CLEAR, noon, slope } from '../../../../pilot/test/noon.ts';
 import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsource.ts';

@@ -1,5 +1,5 @@
 /** Curves through points. */
-import { clamp, f } from '../math.ts';
+import { clamp, f } from '@av/air/math';
 
 /** A point in px. */
 export type Pt = readonly [x: number, y: number];

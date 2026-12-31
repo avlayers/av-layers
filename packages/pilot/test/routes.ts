@@ -1,5 +1,5 @@
 /** Routes over level ground: one in the Stubai valley and back, and one to the east. */
-import { read, type Hour } from '@av/sky';
+import { read, type Hour } from '@av/air';
 import type { Settled } from '../src/call/index.ts';
 import type { Country } from '../src/country.ts';
 import type { AirAt } from '../src/facts.ts';

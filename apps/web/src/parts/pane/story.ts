@@ -1,5 +1,5 @@
 /** At full height the pages of a launch are one long page, and its tabs scroll to their sections. */
-import { easeInOut, mix } from '@av/sky/math';
+import { easeInOut, mix } from '@av/air/math';
 import { durations } from '@av/tokens';
 import { render } from '../../core/frames.ts';
 import { animate } from '../../core/motion.ts';

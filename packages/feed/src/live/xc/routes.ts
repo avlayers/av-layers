@@ -5,7 +5,7 @@ import { lonNear } from '@av/contracts/longitude';
 import { renderedFrames } from '@av/contracts/publication';
 import { xcEstimateStart, type RouteEstimateResponse } from '@av/contracts/xc-route';
 import { lengthOf, routeLine, type LatLon } from '@av/pilot';
-import { perObject } from '@av/sky/cache';
+import { perObject } from '@av/air/cache';
 import type { Clock } from '../../clock.ts';
 import type { Choice, Standing, XcEstimate, XcPolar, XcUnflyableDetail, XcWindow } from '../../feed.ts';
 import { blank, unserved, type Blank, type Reading } from '../../reading.ts';

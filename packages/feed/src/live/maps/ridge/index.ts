@@ -8,7 +8,7 @@ import {
   STABLE_UNKNOWN
 } from '@av/contracts/wind-data';
 import { daylightInBox, isDark, kmh, latLon, metresPerUnit, type Box } from '@av/pilot';
-import { clamp } from '@av/sky/math';
+import { clamp } from '@av/air/math';
 import { RIDGE, type Choice, type Field } from '../../../feed.ts';
 import { blank, lackOf, missing, ready, unserved, worstLack, type Blank, type Reading } from '../../../reading.ts';
 import type { Hold } from '../retained.ts';

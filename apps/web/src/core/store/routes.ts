@@ -1,7 +1,7 @@
 /** Routes: the open one and its speed, in the format of v1, and the saved ones. */
 import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_MODE_KEY, ROUTE_SPEED_KEY } from '@av/versions';
 import { decodeLine, encodePoints, isWithin, kmh, ROUTE_SPEEDS, toKmh } from '@av/pilot';
-import { perObject } from '@av/sky/cache';
+import { perObject } from '@av/air/cache';
 import { ownSpeed, S, type SavedRoute } from '../state.ts';
 import { ownValue } from './borrowed.ts';
 import { fieldsOf, Rows, type Entry } from './storage.ts';

@@ -1,6 +1,6 @@
 /** Rain, snow and ice. */
-import { f } from '../math.ts';
-import { RULES } from '../rules.ts';
+import { f } from '@av/air/math';
+import { RULES } from '@av/air';
 import { path } from '../svg.ts';
 
 /** Between the drops of a streak, px. */

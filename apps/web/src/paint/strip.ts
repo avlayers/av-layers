@@ -1,6 +1,6 @@
 /** A day as a still picture, with the hours of the time bar, for lists and shared pictures. */
 import type { Reading } from '@av/feed';
-import { clamp, mix } from '@av/sky/math';
+import { clamp, mix } from '@av/air/math';
 import { drawing } from '@av/sky/svg';
 import { drawnScale } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';

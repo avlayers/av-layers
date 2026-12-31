@@ -1,7 +1,7 @@
 /** Wind barbs on a canvas. */
 import type { Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { RAD } from '@av/sky/math';
+import { RAD } from '@av/air/math';
 import type { Stroke } from '@av/tokens';
 import { strokeOn } from './pen.ts';
 

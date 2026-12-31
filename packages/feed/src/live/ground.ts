@@ -1,8 +1,8 @@
 /** Terrain heights, from the same tiles as the shading of the map. */
 import { decodeTerrarium, TERRAIN_TILE_SIZE } from '@av/client/terrain';
 import { metresPerUnit, WORLD, type Box, type Relief } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
-import { mix4 } from '@av/sky/math';
+import { Cache } from '@av/air/cache';
+import { mix4 } from '@av/air/math';
 import { blank, joined, LOADING, mapReading, valueOf, type Reading } from '../reading.ts';
 import { tilesUnder, type Block } from './block.ts';
 import { isMissedTerrain, NoResponse } from './network.ts';

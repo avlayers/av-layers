@@ -21,13 +21,14 @@ Adopted:
 | Bounded concurrent maps | `p-map` 7 | `mapBounded` in the API: frame and series packs, frame layouts, point ranges, `route-packs`. The API aborts remaining reads on failure. The archive uses it for compaction discovery and shard ranges |
 | Fixed concurrency shared by many callers | `p-limit` 7 | MeteoSwiss object reads and STAC lookups per session |
 | Unused files, exports and dependencies | `knip` | `pnpm knip`, part of `pnpm verify` |
+| Fixed CSS sizes and weights | PostCSS 8 and `postcss-value-parser` 4 | [Build both apps](../../scripts/fixed-metrics.ts) with numeric root tokens inlined across stylesheets |
 | Screenshot parity | `pixelmatch`, `pngjs` | `pnpm visual-check` |
 | Filled bands on the windgram's uneven time axis | `d3-contour` | `@av/windgram` |
 | Airspace geometry: validity, inset label lines, largest inscribed circle | `jsts` 2 | The airspace build |
 | Airspace vector tiles: clip, simplify, encode | `@maplibre/geojson-vt`, `@maplibre/vt-pbf` (MapLibre's own) | The airspace build |
 | Airspace vector tiles: decode for the charts | `@mapbox/vector-tile`, `pbf` (MapLibre's own) | v1's charts (lazy); build tests |
 | IndexedDB transactions for held builds and offline packs | `idb` 8 | v1's packs and service worker |
-| Service-worker shell precaching | `workbox-core`, `workbox-precaching` 7 | v1's service worker ([0006](0006-service-worker.md)) |
+| Service-worker shell precaching | Browser Cache API | Both fronts and Launches ([0006](0006-service-worker.md)) |
 | Claude API calls for the MCP question set | `@anthropic-ai/sdk` | The evaluation in `@av/mcp` (dev only) |
 
 Kept, with the gap that blocks the library:

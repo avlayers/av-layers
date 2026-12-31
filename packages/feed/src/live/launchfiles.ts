@@ -6,9 +6,9 @@
 import { launchTileIndex, launchTileRow, type LaunchHour, type PointFrame } from '@av/client';
 import { LAUNCH_FILE_WIND_AGL_M, launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import type { LatLon } from '@av/pilot';
-import { isCeiling, type Hour } from '@av/sky';
-import { perObject } from '@av/sky/cache';
-import { MINUTE_MS, vector } from '@av/sky/math';
+import { isCeiling, type Hour } from '@av/air';
+import { perObject } from '@av/air/cache';
+import { MINUTE_MS, vector } from '@av/air/math';
 import type { Clock } from '../clock.ts';
 import type { Choice, Week } from '../feed.ts';
 import { ready, valueOf, type Reading } from '../reading.ts';

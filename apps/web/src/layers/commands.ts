@@ -1,6 +1,6 @@
 /** Commands for layers, overlays, the wind, map styles and models. */
 import { valueOf, XC_POLARS_LIST } from '@av/feed';
-import { clamp } from '@av/sky/math';
+import { clamp } from '@av/air/math';
 import { land, plainLand } from '@av/tokens';
 import { feed } from '../core/feed.ts';
 import { define, named } from '../core/run.ts';

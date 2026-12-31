@@ -1,9 +1,6 @@
 /** Wind barbs at chosen hours or places, and heights, in the colours of their verdicts. */
-import type { Day } from '../../day/index.ts';
-import type { Place } from '../../hour.ts';
-import { windAt, type Air } from '../../read/index.ts';
+import { verdictOf, windAt, type Air, type Day, type Place } from '@av/air';
 import { barb } from '../../shapes/index.ts';
-import { verdictOf } from '../../strain.ts';
 import type { Column, Frame } from './paper.ts';
 
 interface Rows {

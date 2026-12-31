@@ -1,5 +1,5 @@
 /** Round heights as lines across a side view of a glide or a route, with their numbers at the left edge. */
-import { f } from '@av/sky/math';
+import { f } from '@av/air/math';
 import { path, words } from '@av/sky/svg';
 import { format } from '../core/format.ts';
 import { ticksOn } from './ticks.ts';

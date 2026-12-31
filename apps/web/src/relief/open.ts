@@ -1,7 +1,7 @@
 /** What the 3D view shows: the open launch, glide or route, or else the launches on the map. */
 import type { Vec3 } from '@av/map/relief';
 import { bearing, flownSteps, meanHeight, type Flight, type Pos, type Spot, type Verdict } from '@av/pilot';
-import { clamp, mix } from '@av/sky/math';
+import { clamp, mix } from '@av/air/math';
 import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';

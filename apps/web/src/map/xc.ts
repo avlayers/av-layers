@@ -11,7 +11,7 @@ import {
   type Stage,
   type ValueGrid
 } from '@av/map';
-import { perObject } from '@av/sky/cache';
+import { perObject } from '@av/air/cache';
 import { drawn, type MapStyle } from '@av/tokens';
 import { S } from '../core/state.ts';
 import { sampleStep } from './fields.ts';

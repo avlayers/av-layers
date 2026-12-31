@@ -3,7 +3,7 @@
  * both versions share them. An entry is written only if it changed in this window, so windows do not overwrite each other.
  */
 import { validPosition, xy } from '@av/pilot';
-import { DAY_MS, MINUTE_MS } from '@av/sky/math';
+import { DAY_MS, MINUTE_MS } from '@av/air/math';
 import { FIX_KEY, VIEW_KEY, WIPE_KEY } from '@av/versions';
 import { scaleOfZoom, viewParts } from '../link/index.ts';
 import { S } from '../state.ts';

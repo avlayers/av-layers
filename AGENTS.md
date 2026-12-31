@@ -35,10 +35,19 @@ tests, commands, comments, config, and UI.
   leaves them unreached. A comment records an obligation the code cannot state.
 - Preserve public contracts and forecast behavior during structural edits.
   Validate with the [root checks](README.md#development-checks).
-- Issue titles, priority/readiness/area/kind labels, and task templates live in
-  the [issue convention](docs/issues.md). Pick only unassigned `ready:llm`
-  issues with no linked PR, verify dependencies and anchors, and demote when
-  blocked.
+
+## Parallel work and merging
+
+- Follow the [issue workflow](docs/issues.md#workflow). Claim only unassigned
+  `ready:llm` issues with no linked PR. Name exactly what must wait for each
+  dependency and keep independent work moving.
+- Branch from current `main` in a separate worktree. Use a short
+  [stack](docs/issues.md#parallel-work-in-av-layers) only when a change needs
+  code from an open PR. Check and review each layer against its own base.
+- When authorized to merge, put reviewed work in the
+  [merge queue](docs/development.md#merge-queue). Keep release holds out of
+  the queue. Follow the PR through merge, fix any failure and requeue it.
+  Never bypass checks or jump the queue.
 
 ## Pilot workflows
 

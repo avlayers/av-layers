@@ -1,5 +1,5 @@
 /** The checks of a stretch: those for any pilot in the air, and those for progress along a route. */
-import { rises, type Wind } from '@av/sky';
+import { rises, type Wind } from '@av/air';
 import type { AirZone, Heights } from '../airspace.ts';
 import { airChecks, goalChecks } from '../call/checks.ts';
 import { airCall } from '../call/index.ts';

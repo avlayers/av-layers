@@ -1,8 +1,8 @@
 /** The hours of one place through the week. */
 import { choiceKey, covers, reaches, type Areas, type Choice, type Week } from '@av/feed';
 import { xy, type LatLon } from '@av/pilot';
-import type { Hour } from '@av/sky';
-import { Cache } from '@av/sky/cache';
+import type { Hour } from '@av/air';
+import { Cache } from '@av/air/cache';
 import { sampleHour } from '../hours.ts';
 import { dayOf, type Version } from '../weather/days.ts';
 import type { Weather } from '../weather/index.ts';

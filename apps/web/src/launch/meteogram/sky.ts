@@ -1,7 +1,8 @@
 /** Cloud above launch, visibility, and rain and storms. */
 import { checkOf, isWarning, REASONS, type CheckId } from '@av/pilot';
-import { isWet, shapes } from '@av/sky';
-import { clamp, f } from '@av/sky/math';
+import { isWet } from '@av/air';
+import { shapes } from '@av/sky';
+import { clamp, f } from '@av/air/math';
 import { group, path, rect } from '@av/sky/svg';
 import { iconAt } from '@av/ui';
 import type { Assessment } from '../../core/assessment.ts';

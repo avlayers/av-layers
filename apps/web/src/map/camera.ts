@@ -12,7 +12,7 @@ import {
   type View
 } from '@av/map';
 import { WORLD, xNear, type Pos } from '@av/pilot';
-import { clamp, easeInOut, mix } from '@av/sky/math';
+import { clamp, easeInOut, mix } from '@av/air/math';
 import { durations, heights } from '@av/tokens';
 import { render } from '../core/frames.ts';
 import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';

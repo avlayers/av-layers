@@ -3,7 +3,7 @@
  * content, and some of them also rest with their head only, or without their open page. The list has half of the screen whatever is in it, so its
  * tabs stay in place.
  */
-import { clamp } from '@av/sky/math';
+import { clamp } from '@av/air/math';
 import { heights } from '@av/tokens';
 import { foldPages } from '../../core/navigation.ts';
 import { findPresent } from '../../core/present.ts';

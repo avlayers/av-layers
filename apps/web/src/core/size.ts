@@ -1,6 +1,6 @@
 /** The size of the app, and the layout that follows from it. */
-import { Cache } from '@av/sky/cache';
-import { clamp } from '@av/sky/math';
+import { Cache } from '@av/air/cache';
+import { clamp } from '@av/air/math';
 import { heights } from '@av/tokens';
 import { render } from './frames.ts';
 import { S, type Pane } from './state.ts';

@@ -2,7 +2,7 @@
 import type { PinnedBuild } from '@av/client';
 import { nearestSampleCell, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import type { LatLon } from '@av/pilot';
-import { perObject } from '@av/sky/cache';
+import { perObject } from '@av/air/cache';
 
 const gridOf = ({ manifest }: PinnedBuild, kind: 'native' | 'fine'): Grid | undefined =>
   manifest.surfaces.find(surface => surface.kind === kind)?.grid;

@@ -1,5 +1,5 @@
 /** The checks of a call. Each one is a hazard, judged for a pilot at launch and for one in the air. */
-import type { Wind } from '@av/sky';
+import type { Wind } from '@av/air';
 import type { AirZone, Heights } from '../airspace.ts';
 import { windOnGround, type AirAt, type Facts, type Spot } from '../facts.ts';
 import type { Limits } from '../limits.ts';

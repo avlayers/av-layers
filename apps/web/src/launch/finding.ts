@@ -1,6 +1,7 @@
 /** What is in the air at a position, and how strong it is. */
 import type { Spot } from '@av/pilot';
-import { climbAt, featuresAt, topicOf, WORDS, type Day, type Found, type Topic } from '@av/sky';
+import { climbAt, featuresAt, type Day, type Found } from '@av/air';
+import { topicOf, WORDS, type Topic } from '@av/sky';
 import { format } from '../core/format.ts';
 import { airOfDay } from '../paint/place.ts';
 

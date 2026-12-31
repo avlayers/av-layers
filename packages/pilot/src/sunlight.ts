@@ -2,7 +2,7 @@
  * Sunlight on the terrain at a moment, including the shadows of mountains. One pass over the grid from the sunny side, fast enough to run
  * while the time is dragged.
  */
-import { RAD, smoothstep, towards } from '@av/sky/math';
+import { RAD, smoothstep, towards } from '@av/air/math';
 import type { Ground } from './glide/search.ts';
 
 /** Full sun. */

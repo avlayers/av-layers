@@ -2,7 +2,7 @@
 import { valueOf } from '@av/feed';
 import { isSummit, isTown, type Name } from '@av/map';
 import { distance, latLon, xNear, type Pos } from '@av/pilot';
-import { minBy } from '@av/sky/math';
+import { minBy } from '@av/air/math';
 import { launchOfTurnpoint } from '../core/placeat.ts';
 import { mapStage } from './MapView.tsx';
 

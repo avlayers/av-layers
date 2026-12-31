@@ -1,6 +1,6 @@
 /** Lift and cumulus over a view: for the marks, and for the layers with the top of the lift, climb rates and the cloud base. */
 import { CLOUD_CUMULUS, CLOUD_SPREADS, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
-import type { Hour } from '@av/sky';
+import type { Hour } from '@av/air';
 import { usable } from '../air.ts';
 import type { Hold } from './retained.ts';
 import type { MapSource, MapView, Optional } from './source.ts';

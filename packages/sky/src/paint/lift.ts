@@ -1,8 +1,8 @@
 /** Lift below the line of its tops, over the hours of a day or along a route: the climb rate by height in bands of colour. */
 import { liftFrom, liftStep, scales } from '@av/tokens';
-import { climbIn, type Mixed } from '../climb.ts';
+import { climbIn, type Mixed } from '@av/air';
+import { f, mix } from '@av/air/math';
 import { area } from '../contour.ts';
-import { f, mix } from '../math.ts';
 import { clipShape, group, path } from '../svg.ts';
 
 /** The mixed air at a position in the picture, null where nothing climbs. */
