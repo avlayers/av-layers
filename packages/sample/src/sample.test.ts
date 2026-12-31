@@ -63,6 +63,20 @@ it('has the same wind over an area as at each of its places', () => {
     expect(Math.hypot(east - u!, north - v!), `${z} m`).toBeLessThan(1.5);
   }
 });
+it('has the wind at the surface at the top of the lift where there is no lift', () => {
+  const { ms } = feed.clock(launches[0]!);
+  const isAtSurface = (t: number): readonly boolean[] => {
+    const [top, surface] = (['top', 'surface'] as const).map(kind =>
+      valueOf(feed.wind({ kind }, ms(t), EVERYWHERE, { model: null }, 0))!
+    );
+    return launches.map(({ at, name }) => {
+      const isLow = top!.isAtSurface!(...at);
+      expect(top!.at(...at)?.join() === surface!.at(...at)?.join(), `${name} at ${t}`).toBe(isLow);
+      return isLow;
+    });
+  };
+  expect([5, 13].map(t => new Set(isAtSurface(t)))).toEqual([new Set([true]), new Set([false])]);
+});
 it('has less lift at a ridge than the wind that causes it', () => {
   const { ms } = feed.clock(launches[0]!);
   let strongest = 0;

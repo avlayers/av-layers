@@ -44,17 +44,25 @@ const XC_SCALES = [scales.xcMetresLight, scales.xcMetresDark, scales.xcMilesLigh
 /** A scale in shares of a value, for this value. */
 const upTo = (value: number, scale: Scale): Scale => ({ ...scale, steps: scale.steps.map(share => share * value) });
 /** The speeds from which a wind on the map is a care, and a no: at launch for the surface, else in the air. */
-function boundsOf(what: 'wind' | 'gust'): readonly [care: number, no: number] {
-  const isAloft = what === 'wind' && S.map.height.kind !== 'surface';
+function boundsOf(
+  what: 'wind' | 'gust',
+  isAtSurface = S.map.height.kind === 'surface'
+): readonly [care: number, no: number] {
+  const isAloft = what === 'wind' && !isAtSurface;
   return isAloft ? aloftBounds(limitsNow()) : launchBounds(limitsNow(), what);
 }
 /** The verdict of a wind on the map. */
-export const verdictOnMap = (speed: number): Verdict => verdictOf(strainIn(speed, boundsOf('wind')));
-/** A scale of wind: blue up to a care, then the colours of a care and of a no. */
-function windColours(what: 'wind' | 'gust'): Scale {
-  const [care, no] = boundsOf(what);
-  const { steps, colors } = upTo(care, scales[what]);
-  return { steps: [...steps, care, no], colors: [...colors, overLimit.care, overLimit.no] };
+export const verdictOnMap = (speed: number, isAtSurface: boolean): Verdict =>
+  verdictOf(strainIn(speed, boundsOf('wind', isAtSurface)));
+/** A scale of wind: blue up to a care, then the colours of a care and of a no. The blue is always that of the legend. */
+export function windColours(what: 'wind' | 'gust', isAtSurface?: boolean): Scale {
+  const { steps, colors } = upTo(boundsOf(what)[0], scales[what]);
+  const [care, no] = boundsOf(what, isAtSurface);
+  const blues = steps.filter(step => step < care).length;
+  return {
+    steps: [...steps.slice(0, blues), care, no],
+    colors: [...colors.slice(0, blues), overLimit.care, overLimit.no]
+  };
 }
 /** A scale in round numbers of the unit in use. */
 const byHeight = (metres: Scale, feet: Scale) => (): Scale => (format().units.height === 'ft' ? feet : metres);

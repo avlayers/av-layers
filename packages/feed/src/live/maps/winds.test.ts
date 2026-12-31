@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LiftMosaic } from '@av/client';
 import { STATUS_NO_LIFT, STATUS_UNAVAILABLE } from '@av/contracts/layers';
 import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT, WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import type { Box } from '@av/pilot';
@@ -52,8 +53,14 @@ describe('the wind on the map', () => {
     expect(await at(height, { ground, lift: high, layers: cloudsFrom(5400) })).toBeUndefined();
   });
   it('at the top of the lift is the one at the surface without lift, and not known if the lift is not', async () => {
-    const over = (status: number) => at({ kind: 'top' }, { ground: 1200, lift: evenLift(1200, 0, status) });
-    expect([await over(STATUS_NO_LIFT), await over(STATUS_UNAVAILABLE)]).toEqual([[1, 0], undefined]);
+    const over = async (lift: LiftMosaic) => {
+      const { maps } = mapSourceWith({ wind: slanted, ground: 1200, lift });
+      const field = valueOf(await answerOf(() => windAtHeight(maps, { kind: 'top' }, 0, BOX, CHOICE, 0)))!;
+      return [field.at(X, Y), field.isAtSurface!(X, Y)];
+    };
+    expect(await over(evenLift(1200, 0, STATUS_NO_LIFT))).toEqual([[1, 0], true]);
+    expect(await over(evenLift(1200, 0, STATUS_UNAVAILABLE))).toEqual([undefined, false]);
+    expect(await over(evenLift(2400, 1200))).toEqual([[33, 0], false]);
   });
   it('is loaded at both served heights around it', async () => {
     const { maps, loadHeight } = mapSourceWith({ wind: slanted });

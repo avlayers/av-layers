@@ -179,7 +179,7 @@ export interface XcEstimate extends FromRun {
   /** Routes that go elsewhere and rank close behind the best of their type, best first. */
   readonly alternatives?: readonly XcTask[] | undefined;
 }
-/** Height of the wind on the map: at the surface, at the top of the lift (at the surface without lift), or in metres above the sea or the ground. */
+/** Height of the wind on the map: at the surface, at the top of the lift, or in metres above the sea or the ground. */
 export type WindHeight =
   | { readonly kind: 'surface' }
   | { readonly kind: 'top' }
@@ -194,6 +194,8 @@ export const windHeight = (kind: keyof typeof WIND_TOP, metres: number): WindHei
 export interface WindField extends FromRun {
   /** m/s to the east and to the north. Null below the ground, undefined where the model has no value. */
   at(x: number, y: number): readonly [number, number] | null | undefined;
+  /** At the top of the lift: true where there is no lift, so the wind is the one at the surface. */
+  readonly isAtSurface?: (x: number, y: number) => boolean;
 }
 export interface Airspace extends AirZone {
   /** Unique, also for zones with the same name. */

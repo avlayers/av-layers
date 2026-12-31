@@ -2,12 +2,12 @@
 import type { Spot } from '@av/pilot';
 import { isStormy, UNKNOWN } from '@av/air';
 import { drawing, words } from '@av/sky/svg';
-import { S, shownLayer, type Assessment } from '@av/state';
+import { shownLayer, type Assessment } from '@av/state';
 import { textReader } from '../../map/fields.ts';
 import { LAYERS, type Colour } from '../../map/layers.ts';
 import { skySheet } from '../../paint/sheet.ts';
 import { isMapHidden } from '../../parts/pane/index.ts';
-import { baseThumb, capeThumb, coverThumb, gustThumb, sightThumb, speedFromFacts, speedThumb } from './air.ts';
+import { baseThumb, capeThumb, coverThumb, gustThumb, sightThumb, speedThumb, windFor } from './air.ts';
 import { climbThumb, ridgeThumb, starsThumb, topThumb, verticalThumb, xcThumb } from './lift.ts';
 import type { Draw } from './pieces.ts';
 
@@ -39,8 +39,7 @@ function thumbValue(id: Colour, assessment: Assessment, spot: Spot): string | nu
   const { at, format, step } = LAYERS[id];
   if (at) return at(assessment, spot);
   if (id === 'speed') {
-    if (!isMapHidden() && (S.map.wind || shownLayer() === 'speed')) return textReader(id)(assessment, spot);
-    const speed = speedFromFacts(assessment.facts);
+    const { speed } = windFor(assessment, spot);
     return speed === null ? null : step(speed);
   }
   if (!isMapHidden() && shownLayer() === id) return textReader(id)(assessment, spot);

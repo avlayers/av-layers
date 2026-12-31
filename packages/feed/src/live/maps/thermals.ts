@@ -1,6 +1,6 @@
 /** Lift and cumulus over a view: for the marks, and for the layers with the top of the lift, climb rates and the cloud base. */
 import { CLOUD_CUMULUS, CLOUD_SPREADS, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
-import type { Hour } from '@av/air';
+import { topOf, type Hour } from '@av/air';
 import { usable } from '../air.ts';
 import type { Hold } from './retained.ts';
 import type { MapSource, MapView, Optional } from './source.ts';
@@ -46,9 +46,7 @@ export const liftFrom =
     const { top, depth } = inClearAir;
     return { ...lift, base, cloudTop: null, clouds, ground: top === null || depth === null ? null : top - depth };
   };
-/** The top for the map: null without lift, undefined if it is not known. */
-export const topOf = ({ top, climb }: Lift): number | null | undefined => top ?? (climb === 0 ? null : undefined);
-/** The same height above the ground. */
+/** The top of the lift above the ground: null without lift, undefined if it is not known. */
 export function riseOf(lift: Rising): number | null | undefined {
   const top = topOf(lift);
   if (top == null) return top;

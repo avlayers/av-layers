@@ -13,7 +13,7 @@ import {
   type XcDay
 } from '@av/feed';
 import { gridStep, type Stage } from '@av/map';
-import type { Spot } from '@av/pilot';
+import type { Facts, Pos, Spot } from '@av/pilot';
 import { Cache, perObject } from '@av/air/cache';
 import { clamp, DAY_MS, mix } from '@av/air/math';
 import {
@@ -107,11 +107,14 @@ const speedOf = perObject((wind: WindAt): ValueAt => (x, y) => {
   const blow = wind(x, y);
   return blow && Math.hypot(...blow);
 });
-const speedField = perObject(({ at, from }: WindField): Field => ({ at: speedOf(at), from }));
+type AtSurface = Pick<WindField, 'isAtSurface'>;
+/** The field of a layer. That of the wind speed also tells where it is the wind at the surface. */
+export type LayerField = Field & AtSurface;
+const speedField = perObject(({ at, ...rest }: WindField): LayerField => ({ ...rest, at: speedOf(at) }));
 /** A field of the feed, XC reach, or the wind speed. */
 type Values = 'speed' | 'xc' | FieldId;
 /** Values at a full hour. The top of the lift is above the ground while altitudes are AGL. */
-export function layerAt(id: Values, t: number, area = viewArea()): Reading<Field> {
+export function layerAt(id: Values, t: number, area = viewArea()): Reading<LayerField> {
   if (id === 'speed') return mapReading(windField(t, area), speedField);
   if (id === 'xc')
     return fields.of(`xc|${xcKey()}|${t}|${keyOf(area)}`, () =>
@@ -135,8 +138,11 @@ export const linesReading = (id: LineId, t = mapHour()): Reading<Lines> =>
 
 /** Steps between two hours. */
 const STEPS = 50;
-type Hourly<V> = (hour: number) => Reading<{ readonly at: At<V> }>;
-/** The values at the current moment, between those of two hours. Where one of them has none, the nearest hour counts, as in the colours. */
+type Hourly<V> = (hour: number) => Reading<{ readonly at: At<V> } & AtSurface>;
+/**
+ * The values at the current moment, between those of two hours. Where one of them has none, or only one is the wind at the surface, the nearest
+ * hour counts, as in the colours.
+ */
 function atMoment<K, V>(cache: Cache<K, At<V>>, key: K, read: Hourly<V>, blend: (a: V, b: V, share: number) => V) {
   const t = mapMoment();
   const hour = Math.floor(t);
@@ -148,7 +154,8 @@ function atMoment<K, V>(cache: Cache<K, At<V>>, key: K, read: Hourly<V>, blend: 
     const now = from.at(x, y);
     if (!to) return now;
     const next = to.at(x, y);
-    if (now == null || next == null) return share < 0.5 ? now : next;
+    const isApart = from.isAtSurface?.(x, y) !== to.isAtSurface?.(x, y);
+    if (now == null || next == null || isApart) return share < 0.5 ? now : next;
     return blend(now, next, share);
   };
   return cache.of(key, () => between, [from, to, share]);
@@ -170,13 +177,32 @@ export function valueReader(id: Colour): ValueAt | null {
   const wind = windNow();
   return wind && speedOf(wind);
 }
+/** The speed of the wind of the map at a place, m/s, and whether it is the one at the surface. */
+export interface MapWind {
+  readonly speed: number | null;
+  readonly isAtSurface: boolean;
+}
+/** The wind of the map at launches. At the surface they have their own, because that of the map is 10 m above the ground of the model. */
+export function launchWinds(): (facts: Facts | null, at: Pos) => MapWind {
+  const read = valueReader('speed');
+  const isSurface = S.map.height.kind === 'surface';
+  const { isAtSurface = () => isSurface } = valueOf(windReading(nearestHour(mapMoment()))) ?? {};
+  return (facts, at) => {
+    const isOwn = isAtSurface(...at);
+    return { speed: (isOwn ? facts?.wind?.speed : read?.(...at)) ?? null, isAtSurface: isOwn };
+  };
+}
 /** The value of a layer at a launch, as text: from its own forecast if the layer has one there, else from the map. */
 export function textReader(id: Colour): (assessment: Assessment, spot: Spot) => string | null {
   const { at, step, format: fmt = step } = LAYERS[id];
   if (at) return at;
-  /* the wind at a launch is not the one 10 m above the ground of the model */
-  if (id === 'speed' && S.map.height.kind === 'surface')
-    return ({ facts }) => (facts?.wind ? step(facts.wind.speed) : null);
+  if (id === 'speed') {
+    const read = launchWinds();
+    return ({ facts }, { at: pos }) => {
+      const { speed } = read(facts, pos);
+      return speed === null ? null : step(speed);
+    };
+  }
   const xc = id === 'xc' ? valueOf(layerAt('xc', xcHour())) : null;
   const read = id === 'xc' ? xc?.at : valueReader(id);
   return (_, { at: pos }) => {

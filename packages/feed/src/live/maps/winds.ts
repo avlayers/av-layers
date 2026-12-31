@@ -2,8 +2,9 @@
 import type { WindDataSource } from '@av/client/wind';
 import { STATUS_NO_LIFT } from '@av/contracts/layers';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
-import { latLon, windFromColumns, type AreaWind, type Box } from '@av/pilot';
-import type { Level } from '@av/air';
+import { latLon, windFromColumns, type AreaWind, type Box, type LatLon } from '@av/pilot';
+import { topOf, type Level } from '@av/air';
+import { Cache } from '@av/air/cache';
 import { mix } from '@av/air/math';
 import type { Choice, WindField, WindHeight } from '../../feed.ts';
 import { blank, isBlank, type Blank, type Reading } from '../../reading.ts';
@@ -11,7 +12,7 @@ import { nativeGrid } from '../cells.ts';
 import { mayAverage } from './level.ts';
 import type { Hold } from './retained.ts';
 import type { MapSource, MapView } from './source.ts';
-import { loadLift, topOf } from './thermals.ts';
+import { loadLift, type LiftAt } from './thermals.ts';
 
 export type Wind = readonly [east: number, north: number];
 /** Null below the ground, undefined where the model has no value. */
@@ -114,13 +115,12 @@ function mixed(below: MaybeWind, above: MaybeWind, share: number): MaybeWind {
   if (below && above) return between(below, above, share);
   return share > 0.5 ? above : below;
 }
-type WindAt = WindField['at'];
 type Load = (
   maps: MapSource,
   mapView: MapView,
   isAveraged: boolean,
   how: readonly [AbortSignal, Hold]
-) => Promise<WindAt | Blank>;
+) => Promise<Omit<WindField, 'from'> | Blank>;
 const loadAt =
   ({ low, high, share }: Heights, datum: Datum): Load =>
   async (maps, mapView, isAveraged, [signal, hold]) => {
@@ -129,9 +129,11 @@ const loadAt =
     if (high !== null) await source.loadHeight(high, signal, false, datum);
     const below = windReader(source, low, datum);
     const above = high === null ? null : windReader(source, high, datum);
-    return (x, y) => {
-      const { lat, lon } = latLon([x, y]);
-      return above ? mixed(below(lat, lon), above(lat, lon), share) : below(lat, lon);
+    return {
+      at(x, y) {
+        const { lat, lon } = latLon([x, y]);
+        return above ? mixed(below(lat, lon), above(lat, lon), share) : below(lat, lon);
+      }
     };
   };
 /**
@@ -145,18 +147,25 @@ const loadAtTop: Load = async (maps, mapView, isAveraged, [signal, hold]) => {
   ]);
   if (!source) return blank('failed');
   await source.loadHeight('lift', signal, false);
-  return (x, y) => {
-    const { lat, lon } = latLon([x, y]);
-    const at = (height: Height | 'lift'): MaybeWind => windOver(source, lat, lon, height) ?? undefined;
-    const lift = liftAt(lat, lon);
-    const top = topOf(lift);
-    if (top === undefined) return undefined;
-    if (top === null) return at('surface');
-    if (top !== lift.base) return at('lift');
-    const ground = source.groundAt(lat, lon);
-    if (ground === null || top - ground > HIGHEST) return undefined;
-    const { low, high, share } = heightsFor(top - ground, WIND_HEIGHTS);
-    return high === null ? at(low) : mixed(at(low), at(high), share);
+  /* the wind at a place and its level are read together */
+  const last = new Cache<'last', ReturnType<LiftAt>>(1);
+  const liftOver = ({ lat, lon }: LatLon) => last.of('last', () => liftAt(lat, lon), [lat, lon]);
+  return {
+    at(x, y) {
+      const place = latLon([x, y]);
+      const { lat, lon } = place;
+      const at = (height: Height | 'lift'): MaybeWind => windOver(source, lat, lon, height) ?? undefined;
+      const lift = liftOver(place);
+      const top = topOf(lift);
+      if (top === undefined) return undefined;
+      if (top === null) return at('surface');
+      if (top !== lift.base) return at('lift');
+      const ground = source.groundAt(lat, lon);
+      if (ground === null || top - ground > HIGHEST) return undefined;
+      const { low, high, share } = heightsFor(top - ground, WIND_HEIGHTS);
+      return high === null ? at(low) : mixed(at(low), at(high), share);
+    },
+    isAtSurface: (x, y) => topOf(liftOver(latLon([x, y]))) === null
   };
 };
 function loadOf(height: WindHeight): { readonly what: string; readonly load: Load } {
@@ -188,8 +197,8 @@ export function windAtHeight(
     view,
     what: isAveraged ? `${what}/mean` : what,
     load: async (signal, hold) => {
-      const at = await load(maps, seen.value, isAveraged, [signal, hold]);
-      return isBlank(at) ? at : { at, from: frame.run };
+      const wind = await load(maps, seen.value, isAveraged, [signal, hold]);
+      return isBlank(wind) ? wind : { ...wind, from: frame.run };
     },
     max: MAX_CACHED,
     repeat: () => windAtHeight(maps, height, ms, box, choice, step)

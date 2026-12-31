@@ -2,13 +2,14 @@
  * The coloured layer. It is sampled on a grid, on the flat map one larger than the view, and painted once. While time is scrubbed, two hours
  * are blended.
  */
-import { valueOf, type Field } from '@av/feed';
+import { valueOf } from '@av/feed';
 import { isCovering, paintGrid, placesOver, sampleGrid, type Places, type Stage, type ValueGrid } from '@av/map';
 import type { Box } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import { dayOf, S, viewArea, type Area } from '@av/state';
-import { heightKey, layerAt, scalesOf, xcHour, xcKey } from './fields.ts';
-import { toned, type Colour } from './layers.ts';
+import type { Scale } from '@av/tokens';
+import { heightKey, layerAt, scalesOf, xcHour, xcKey, type LayerField } from './fields.ts';
+import { toned, windColours, type Colour } from './layers.ts';
 import { createStay } from './stay.ts';
 import { mapMoment } from './tools.ts';
 
@@ -18,12 +19,17 @@ const MARGIN = 110;
 /** Steps between two hours. */
 const BLENDS = 24;
 
+/** The samples of a field. */
+interface Sampling {
+  readonly grid: ValueGrid;
+  /** The values by scale: that of the legend, and at the top of the lift also the one for wind at the surface. Their colours do not mix. */
+  readonly parts: readonly Float32Array[];
+}
 /** The samples on the map. The hour and the view can be older than the requested ones. */
-interface Sampled {
+interface Sampled extends Sampling {
   /** Layer, height and model. */
   readonly kind: string;
   readonly hour: number;
-  readonly grid: ValueGrid;
 }
 /** A picture and the area of the map it covers. Each picture is another object. */
 export interface Drawn {
@@ -48,23 +54,36 @@ interface Canvas {
 /** The samples of fields at some places, in the units of the colour scale. */
 interface Samples {
   readonly places: Places;
-  of(id: Colour, field: Field): ValueGrid;
+  of(id: Colour, field: LayerField): Sampling;
 }
 function samplesAt(places: Places): Samples {
-  const grids = new WeakMap<Field, ValueGrid>();
-  const read = (id: Colour, field: Field): ValueGrid =>
-    sampleGrid((x, y) => {
+  const samplings = new WeakMap<LayerField, Sampling>();
+  const read = (id: Colour, field: LayerField): Sampling => {
+    const { isAtSurface } = field;
+    const levels: boolean[] = [];
+    const grid = sampleGrid((x, y) => {
+      if (isAtSurface) levels.push(isAtSurface(x, y));
       const value = field.at(x, y);
       return value == null ? null : toned(id, value);
     }, places);
+    const partAt = (isLow: boolean) => grid.v.map((value, n) => (levels[n] === isLow ? value : NaN));
+    return { grid, parts: isAtSurface ? [partAt(false), partAt(true)] : [grid.v] };
+  };
   return {
     places,
     of(id, field) {
-      const grid = grids.get(field) ?? read(id, field);
-      grids.set(field, grid);
-      return grid;
+      const sampling = samplings.get(field) ?? read(id, field);
+      samplings.set(field, sampling);
+      return sampling;
     }
   };
+}
+type Painted = ReturnType<typeof paintGrid>;
+/** Adds the pixels of another part, which are where the first one has none. */
+function joined(all: Painted, part: Painted): Painted {
+  const [to, from] = [new Uint32Array(all.pixels.buffer), new Uint32Array(part.pixels.buffer)];
+  for (let n = 0; n < from.length; n++) to[n]! |= from[n]!;
+  return all;
 }
 /** Keeps the samples of every hour, as long as they cover the view, and the last picture. */
 export function createColours() {
@@ -84,21 +103,33 @@ export function createColours() {
     stay.end();
     return false;
   }
-  function paint(id: Colour, { hour, grid }: Sampled, next: ValueGrid | null, share: number, isDark?: boolean): Drawn {
-    const { up: scale, down: below } = scalesOf(id, isDark);
-    const make = (): Drawn => {
-      const { w, h, pixels } = paintGrid(grid, SIZE, {
+  function paint(
+    id: Colour,
+    { hour, grid, parts }: Sampled,
+    next: Sampling | null,
+    share: number,
+    isDark?: boolean
+  ): Drawn {
+    const { up, down: below } = scalesOf(id, isDark);
+    const scales = parts.length > 1 ? [up, windColours('wind', true)] : [up];
+    const paintPart = (scale: Scale, n: number): Painted => {
+      const then = next?.parts[n];
+      return paintGrid({ ...grid, v: parts[n]! }, SIZE, {
         scale,
         ...(below && { below }),
-        ...(next && { next: { v: next.v, share } })
+        ...(then && { next: { v: then, share } })
       });
+    };
+    const make = (): Drawn => {
+      const { w, h, pixels } = scales.map(paintPart).reduce(joined);
       picture ??= document.createElement('canvas');
       if (picture.width !== w || picture.height !== h) Object.assign(picture, { width: w, height: h });
       picture.getContext('2d')!.putImageData(new ImageData(pixels, w, h), 0, 0);
       const pixel = grid.step / SIZE;
       return { at: next ? hour + share : hour, grid, picture, x: grid.x0, y: grid.y0, w: w * pixel, h: h * pixel };
     };
-    return drawings.of('last', make, [grid, next, next && share, scale.steps.join(), scale.colors.join()]);
+    const looks = scales.flatMap(({ steps, colors }) => [steps.join(), colors.join()]);
+    return drawings.of('last', make, [grid, next, next && share, ...looks]);
   }
   /** The colours of a layer at the current time; null without values. */
   return (id: Colour, canvas: Canvas): Drawn | null => {
@@ -109,7 +140,7 @@ export function createColours() {
     const kind = `${isXc ? `xc|${xcKey()}` : `${id}|${S.above}|${heightKey()}`}|${S.model}`;
     const reading = layerAt(id, hour, canvas.area);
     const field = valueOf(reading);
-    if (field) shown = { kind, hour, grid: samplesOn(canvas).of(id, field) };
+    if (field) shown = { kind, hour, ...samplesOn(canvas).of(id, field) };
     else if (reading.state === 'blank' || shown?.kind !== kind) shown = null;
     if (!shown || isOutdated(shown.hour, hour, canvas.redraw)) {
       stay.end();
