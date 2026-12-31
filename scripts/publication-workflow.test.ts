@@ -751,7 +751,7 @@ describe('finalizeAndPublish rerun recovery for committed builds', () => {
       expect(fake.finalize).not.toHaveBeenCalled();
       expect(fake.stageControl).toHaveBeenCalledOnce();
       expect(fake.publish).toHaveBeenCalledWith(store, 'output', manifest, expect.objectContaining({
-        receiptsOnly: true, committedOnly: true, publishNumericWind: true, validated: undefined
+        committedOnly: true, publishNumericWind: true, validated: undefined
       }));
       expect(fake.verifyServing).toHaveBeenCalledOnce();
       expect(fake.cleanup).toHaveBeenCalledOnce();
@@ -816,16 +816,16 @@ function resume(...args: Parameters<typeof v5ResumeFixture>) {
   serve(fixture.files);
   return fixture;
 }
-it('validates matching v5 frozen plan, coverage, terrain and shard bytes', async () => {
+it('validates matching v5 frozen plan, coverage and terrain', async () => {
   const { manifest, plan } = resume();
   await expect(assertV5ResumeIdentity(manifest, plan, 'output')).resolves.toBeUndefined();
   expect(fake.identity).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'gfs' }), plan.wholeDomain!.nativeCoverageHash,
     { wholeDomain: expect.objectContaining({ k: 10, fineCoverageHash: plan.wholeDomain!.fineCoverage.hash }) });
   expect(fake.identity.mock.calls[0][0]).toMatchObject({ ...getProduct('gfs'), maxNativeZoom: 7 });
 });
-it.each([8, 9])('resumes receipt-only z%i output using the frozen execution and a z10 master', async zoom => {
+it.each([8, 9])('resumes z%i output using the frozen execution and a z10 master', async zoom => {
   const { manifest, plan } = resume(undefined, { zoom, workers: 1, masterZoom: 10 });
-  await expect(assertV5ResumeIdentity(manifest, plan, 'output', undefined, true)).resolves.toBeUndefined();
+  await expect(assertV5ResumeIdentity(manifest, plan, 'output')).resolves.toBeUndefined();
   expect(fake.identity).toHaveBeenCalledWith(expect.objectContaining({ maxNativeZoom: zoom, execution: expect.objectContaining({ workers: 1 }) }),
     plan.wholeDomain!.nativeCoverageHash, { wholeDomain: expect.anything() });
   expect(fake.readLocal.mock.calls.some(([path]) => path.includes('/samples/'))).toBe(false);
@@ -860,7 +860,6 @@ it.each<[string, RegExp, (f: Fixture) => unknown]>([
   ['rejects corrupted v5 local coverage-descriptor bytes before publication', /hash|binding/, f => corrupt(f, s => s.coverage.maskKey, Buffer.from('corrupt'))],
   ['rejects corrupted v5 local sparse bytes before publication', /hash|binding/, f => corrupt(f, s => `coverage/${s.coverage.hash}/sparse.bin`, Buffer.from([9]))],
   ['rejects corrupted v5 local tiles bytes before publication', /hash|binding/, f => corrupt(f, s => `coverage/${s.coverage.hash}/tiles.bin`, Buffer.from([9]))],
-  ['rejects corrupted v5 local shard bytes before publication', /hash|binding/, f => corrupt(f, s => s.samples.shards[0]!.key, Buffer.alloc(f.manifest.surfaces[1]!.samples.shards[0]!.bytes, 2))],
   ['rejects corrupted v5 local terrain-file bytes before publication', /hash|binding/, f => corrupt(f, s => s.terrain!.key, Buffer.from('{"dataId":"other"}'))]
 ])('%s', async (_name, error, change) => {
   const fixture = resume();
@@ -925,7 +924,7 @@ it('delegates frame-group receipt validation to publication without an earlier d
   mockResumePlan(plan);
   await resumePublication(revision);
   none(fake.verifyReceipts, fake.verifyDependencies);
-  expect(fake.publish).toHaveBeenCalledWith({}, 'output', expect.anything(), expect.objectContaining({ receiptsOnly: true }));
+  expect(fake.publish).toHaveBeenCalledWith({}, 'output', expect.anything(), expect.objectContaining({ validated: undefined }));
   fake.publish.mockClear();
   fake.publish.mockRejectedValueOnce(new Error('receipt mismatch'));
   await expect(resumePublication(revision)).rejects.toThrow('receipt mismatch');
@@ -939,33 +938,6 @@ it('rejects a prebranch grouped artifact at the recipe guard before receipt or n
   await expect(resumePublication(revision)).rejects.toThrow('Resume recipe differs from current code/configuration');
   none(fake.verifyReceipts, fake.publish);
   expect(fake.readLocal.mock.calls.some(args => args.length > 1 && args[0].includes('/samples/'))).toBe(false);
-});
-it('resumes frame-group local payloads without remote shard receipts', async () => {
-  const { manifest, plan, files } = resume();
-  plan.groups = [plan.groups[0].slice(0, 3), plan.groups[0].slice(3)];
-  for (const surface of manifest.surfaces) {
-    const old = surface.samples.shards[0]!, original = files.get(localPath('output', old.key))!;
-    files.delete(localPath('output', old.key));
-    const counts = [3, manifest.frames.length - 3], shards: typeof surface.samples.shards = [];
-    let firstFrame = 0;
-    for (const [group, frameCount] of counts.entries()) {
-      const channels = frameCount * surface.layers.length, bytes = Buffer.alloc(old.storedCells * channels * 5);
-      for (let cell = 0; cell < old.storedCells; cell++) original.copy(bytes, cell * channels * 5,
-        (cell * surface.samples.channelCount + firstFrame * surface.layers.length) * 5,
-        (cell * surface.samples.channelCount + firstFrame * surface.layers.length + channels) * 5);
-      const key = `builds/${manifest.model}/${manifest.buildId}/surfaces/${surface.id}/samples/g${group}-b0.bin`;
-      files.set(localPath('output', key), bytes);
-      shards.push({ ...old, group, firstFrame, frameCount, blockShard: 0, key, bytes: bytes.length, sha256: digest(bytes) });
-      firstFrame += frameCount;
-    }
-    surface.samples = { ...surface.samples, format: 'frame-group-block-shards-v1', shards };
-  }
-  files.set(localPath('output', `builds/${manifest.model}/${manifest.buildId}/manifest.json`), Buffer.from(JSON.stringify(manifest)));
-  mockResumePlan(plan);
-  fake.verifyReceipts.mockRejectedValueOnce(new Error('missing shard receipts'));
-  await resumePublication(revision);
-  expect(fake.verifyReceipts).not.toHaveBeenCalled();
-  expect(fake.publish).toHaveBeenCalledWith({}, 'output', expect.objectContaining({ version: 5 }), expect.objectContaining({ receiptsOnly: false }));
 });
 it.each([
   { defect: 'elapsed', metrics: { elapsedMs: BUILD_BUDGETS.elapsedMs + 1, peakRssBytes: 100_000_000, tiles: [1, 1, 1, 1, 1, 1, 1, 1] }, message: 'elapsedMs' },

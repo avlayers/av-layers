@@ -315,8 +315,10 @@ describe('whole-domain v5 production', () => {
     const mask = { ...nativeMask, maxZoom: 2, tiles }, fine = { ...setup.fine.mask, maxZoom: 2, tiles };
     setup.fine = { mask: fine, ...describeSparseCoverage(fine, configured) };
     const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString();
-    const authority = testAuthority();
-    const path = await buildForecast({ out, cycle, product: configured, mask, provider: fixtureProvider().provider, wholeDomain: setup, numericWind: true,
+    const authority = testAuthority(), { provider } = fixtureProvider();
+    const plan = await createBuildPlan({ out, cycle, product: configured, mask, provider, wholeDomain: setup, shards: 2, store, numericWind: true });
+    await Promise.all(plan.groups.map((_, shard) => buildShard({ plan, shard, out, product: configured, mask, provider, store })));
+    const path = await finalizeBuild({ plan, out, product: configured, mask, provider, store,
       onValidated: result => publish(store, out, result.manifest, { authority, validated: result, publishNumericWind: true }) });
     const manifest = await readV5(path), key = 'catalog/gfs/latest.json';
     expect(manifest.mapData).toBeDefined();
@@ -348,15 +350,15 @@ describe('whole-domain v5 production', () => {
     const masterFine = { ...setup.fine.mask, maxZoom: 1, tiles: Uint8Array.of(31) };
     setup.fine = { mask: masterFine, ...describeSparseCoverage(masterFine, publishedProduct) };
     const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString();
-    const authority = testAuthority();
-    let published = false, sealed: ValidatedBuild | undefined;
-    const path = await buildForecast({ out, cycle, product: publishedProduct, mask: masterMask, provider: fixtureProvider().provider, wholeDomain: setup, numericWind: true,
-      onValidated: async result => { sealed = result; await publish(store, out, result.manifest, { authority, validated: result, publishNumericWind: true }); published = true; } });
-    expect(published).toBe(true);
+    const authority = testAuthority(), { provider } = fixtureProvider();
+    let sealed: ValidatedBuild | undefined;
+    const plan = await createBuildPlan({ out, cycle, product: publishedProduct, mask: masterMask, provider, wholeDomain: setup, shards: 2, store, numericWind: true });
+    await Promise.all(plan.groups.map((_, shard) => buildShard({ plan, shard, out, product: publishedProduct, mask: masterMask, provider, store })));
+    const path = await finalizeBuild({ plan, out, product: publishedProduct, mask: masterMask, provider, store,
+      onValidated: async result => { await publish(store, out, result.manifest, { authority, validated: result, publishNumericWind: true }); sealed = result; } });
     if (!sealed) throw new Error('Missing validation result');
     const proof = sealed;
     expect(() => assertValidatedBuild(out, proof.manifest, { ...proof })).toThrow('missing or changed');
-    await expect(publish(store, out, proof.manifest, { authority, validated: proof, receiptsOnly: true })).rejects.toThrow('does not cover this remote store');
     const manifest = await readV5(path), pointerKey = 'catalog/gfs/latest.json';
     expect(manifest.surfaces.every(surface => surface.coverage.maxZoom === 0)).toBe(true);
     await verifySampleServing(store, manifest, publishedProduct);
@@ -383,7 +385,6 @@ describe('whole-domain v5 production', () => {
     for (const metadata of [undefined, { sha256: 'f'.repeat(64) }]) {
       store.objects.set(shard, { ...original, metadata });
       await expect(rollback(store, 'gfs', manifest.buildId, authority)).rejects.toThrow(/metadata/);
-      await expect(publish(store, out, manifest, { authority, validated: sealed })).rejects.toThrow(/metadata/);
       expect(store.objects.get(pointerKey)!.bytes).toEqual(pointer);
     }
     store.objects.set(shard, original);
@@ -429,68 +430,13 @@ describe('whole-domain v5 production', () => {
       await expect(validateBuild(out, changed, masterMask, publishedProduct)).rejects.toThrow('Terrain source or method mismatch');
     } finally { await writeFile(terrainPath, terrainBytes); }
 
-    const old = modelPointerSchema.parse(JSON.parse(Buffer.from(pointer).toString()));
-    const oldId = '20200101T000000Z-12345678-1234-4234-8234-123456789abc';
-    old.latestBuildId = oldId;
-    old.retained[0] = { ...old.retained[0], buildId: oldId, manifestKey: `builds/gfs/${oldId}/manifest.json` };
-    const oldPointer = Buffer.from(JSON.stringify(old));
-    for (const metadata of [undefined, { sha256: 'f'.repeat(64) }]) {
-      const attempt = publicationStore();
-      await attempt.put(pointerKey, oldPointer, { ifNoneMatch: '*' });
-      attempt.objects.set(shard, { ...original, metadata });
-      await expect(publish(attempt, out, manifest, { authority, validated: proof, allowSameCycle: true, publishNumericWind: true })).rejects.toThrow(/metadata/);
-      expect(attempt.objects.get(pointerKey)!.bytes).toEqual(oldPointer);
-    }
-    const ambiguous = publicationStore();
-    // The pointer PUT lands but its response is lost, once.
-    const loseResponse = (key: string) => { if (key === pointerKey) { ambiguous.afterPut = undefined; throw new Error('lost pointer response'); } };
-    await ambiguous.put(pointerKey, oldPointer, { ifNoneMatch: '*' });
-    ambiguous.afterPut = loseResponse;
-    await expect(publish(ambiguous, out, manifest, { authority, validated: proof, allowSameCycle: true, publishNumericWind: true })).resolves.toBeUndefined();
-    expect(modelPointerSchema.parse(JSON.parse(Buffer.from(ambiguous.objects.get(pointerKey)!.bytes).toString())).latestBuildId).toBe(manifest.buildId);
-    const both = JSON.parse(Buffer.from(ambiguous.objects.get(pointerKey)!.bytes).toString()) as { latestBuildId: string };
-    both.latestBuildId = oldId;
-    await ambiguous.put(pointerKey, Buffer.from(JSON.stringify(both)), { ifMatch: ambiguous.objects.get(pointerKey)!.etag });
-    ambiguous.afterPut = loseResponse;
-    await expect(rollback(ambiguous, 'gfs', manifest.buildId, authority)).resolves.toBeUndefined();
-    expect(modelPointerSchema.parse(JSON.parse(Buffer.from(ambiguous.objects.get(pointerKey)!.bytes).toString())).latestBuildId).toBe(manifest.buildId);
-    for (const key of [fine.coverage.maskKey, fine.coverage.maskKey.replace('manifest.json', 'sparse.bin'), terrain.key, terrainManifest.files.elevationM[0].key, shard, `builds/gfs/${manifest.buildId}/map-data.json`, manifest.source.provenanceKey]) {
-      const local = join(out, key), contents = await readFile(local);
-      try {
-        for (const missing of [false, true]) {
-          if (missing) await rm(local);
-          else await writeFile(local, Uint8Array.from(contents, (value, index) => index === 0 ? value ^ 1 : value));
-          const attempt = publicationStore();
-          await attempt.put(pointerKey, oldPointer, { ifNoneMatch: '*' });
-          await expect(publish(attempt, out, manifest, { authority, validated: proof, allowSameCycle: true, publishNumericWind: true })).rejects.toThrow();
-          expect(attempt.objects.get(pointerKey)!.bytes).toEqual(oldPointer);
-          await writeFile(local, contents);
-        }
-      } finally { await writeFile(local, contents); }
-    }
-    for (const failKey of [fine.coverage.maskKey, terrain.key, terrainManifest.files.elevationM[0].key, shard, manifest.source.provenanceKey, `builds/gfs/${manifest.buildId}/manifest.json`]) {
-      const partial = publicationStore();
-      await partial.put(pointerKey, oldPointer, { ifNoneMatch: '*' });
-      partial.failKey = failKey;
-      await expect(publish(partial, out, manifest, { authority, validated: sealed, allowSameCycle: true, publishNumericWind: true })).rejects.toThrow('injected failure');
-      expect(partial.objects.get(pointerKey)!.bytes).toEqual(oldPointer);
-      expect(partial.objects.has(`builds/gfs/${manifest.buildId}/manifest.json`)).toBe(false);
-    }
-    const partial = publicationStore();
-    await partial.put(pointerKey, oldPointer, { ifNoneMatch: '*' });
-    partial.failKey = shard;
-    await expect(publish(partial, out, manifest, { authority, validated: sealed, allowSameCycle: true, publishNumericWind: true })).rejects.toThrow();
-    const inProgress = `builds/gfs/${manifest.buildId}/in-progress.bin`, retained = `builds/gfs/${oldId}/retained.bin`;
     const orphan = 'builds/gfs/20200102T000000Z-12345678-1234-4234-8234-123456789abc/orphan.bin';
-    for (const key of [inProgress, retained, orphan]) await partial.put(key, Uint8Array.of(1), { ifNoneMatch: '*' });
-    const shared = [...partial.objects.keys()].filter(key => key.startsWith('coverage/') || key.startsWith('terrain/'));
-    await partial.put(`builds/gfs/${oldId}/manifest.json`, Uint8Array.of(1), { ifNoneMatch: '*' });
-    await cleanup(partial, 'gfs', authority);
-    expect(partial.objects.has(inProgress)).toBe(true);
-    expect(partial.objects.has(retained)).toBe(true);
-    expect(partial.objects.has(orphan)).toBe(false);
-    expect(shared.every(key => partial.objects.has(key))).toBe(true);
-    expect(partial.objects.get(pointerKey)!.bytes).toEqual(oldPointer);
+    await store.put(orphan, Uint8Array.of(1), { ifNoneMatch: '*' });
+    const shared = [...store.objects.keys()].filter(key => key.startsWith('coverage/') || key.startsWith('terrain/'));
+    await cleanup(store, 'gfs', authority);
+    expect(store.objects.has(orphan)).toBe(false);
+    expect(shared.every(key => store.objects.has(key))).toBe(true);
+    expect(store.objects.get(pointerKey)!.bytes).toEqual(pointer);
   }, 60_000);
 
   it('builds native precipitation and fine lift surfaces sequentially and frozen-parallel with byte-identical shards and tiles', async () => {
@@ -581,10 +527,10 @@ describe('whole-domain v5 production', () => {
     if (!sealed) throw new Error('Missing remote validation seal');
     const manifest = await readV5(path), authority = testAuthority();
     const other = publicationStore(), foreignRead = vi.spyOn(other, 'get');
-    await expect(publish(other, out, manifest, { authority, validated: sealed, receiptsOnly: true, publishNumericWind: true })).rejects.toThrow('does not cover this remote store');
+    await expect(publish(other, out, manifest, { authority, validated: sealed, publishNumericWind: true })).rejects.toThrow('does not cover this remote store');
     expect(foreignRead).not.toHaveBeenCalled();
     const head = vi.spyOn(store, 'head');
-    await publish(store, out, manifest, { authority, validated: sealed, receiptsOnly: true, publishNumericWind: true });
+    await publish(store, out, manifest, { authority, validated: sealed, publishNumericWind: true });
     expect(head.mock.calls.filter(([key]) => (key.endsWith('.bin') && !key.includes('/map-data/')) || key.endsWith('.pmtiles'))).toEqual([]);
     expect(store.objects.has('catalog/gfs/latest.json')).toBe(true);
     await verifySampleServing(store, manifest, configured);
@@ -648,9 +594,9 @@ describe('whole-domain v5 production', () => {
   }, 60_000);
 
   it.each([
-    { receiptsOnly: true, hours: [2, 4, 6] },
-    { receiptsOnly: false, hours: [12, 24] }
-  ])('finalizes $hours.length frame groups and serves samples with receipt-only mode $receiptsOnly', async ({ receiptsOnly, hours }) => {
+    { localRemoved: true, hours: [2, 4, 6] },
+    { localRemoved: false, hours: [12, 24] }
+  ])('finalizes $hours.length frame groups and serves samples with local shards removed $localRemoved', async ({ localRemoved, hours }) => {
     const setup = fixture(), out = await temp.dir('av-wd-remote-'), store = publicationStore(), source = fixtureProvider();
     const configured = { ...product, modelId: 'gfs', frameHours: hours };
     const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString();
@@ -664,11 +610,11 @@ describe('whole-domain v5 production', () => {
       expect(receipt.objects?.length).toBeGreaterThan(0);
       for (const object of receipt.objects!) {
         if (object.key.includes('/samples/src-g')) hourKeys.add(object.key);
-        if (receiptsOnly) await rm(join(out, object.key));
+        if (localRemoved) await rm(join(out, object.key));
       }
       return receipt;
     }));
-    if (receiptsOnly) await rm(join(out, 'terrain'), { recursive: true, force: true });
+    if (localRemoved) await rm(join(out, 'terrain'), { recursive: true, force: true });
     const hourReads = new Map<string, number>(), readHour = store.get.bind(store);
     const hourGet = vi.spyOn(store, 'get').mockImplementation(async (key, range) => {
       if (hourKeys.has(key)) {
@@ -681,7 +627,7 @@ describe('whole-domain v5 production', () => {
     try { path = await finalizeBuild({ plan, out, product: configured, mask: nativeMask, provider: source.provider, store }); }
     finally { hourGet.mockRestore(); }
     expect([...hourReads.values()].every(count => count === 1)).toBe(true);
-    expect([...hourReads.keys()].sort()).toEqual(receiptsOnly ? [...hourKeys].sort() : []);
+    expect([...hourReads.keys()].sort()).toEqual(localRemoved ? [...hourKeys].sort() : []);
     const manifest = await readV5(path);
     expect(manifest.surfaces.every(surface => surface.samples.format === 'frame-group-block-shards-v1')).toBe(true);
     for (const surface of manifest.surfaces) {

@@ -312,7 +312,7 @@ it('verifies a committed build rerun end-to-end from a plan-only workspace witho
   const objects = await verifyBuildReceipts(out, manifest, store, undefined, inputs);
   const validated = await validateBuild(out, manifest, inputs.mask, inputs.product, { store, objects });
   await publish(store, out, manifest, {
-    authority, validated, receiptsOnly: true, committedOnly: true, publishNumericWind: true,
+    authority, validated, committedOnly: true, publishNumericWind: true,
     now: () => Date.parse(plan.deadlineAt) + 60_000, onActivation
   });
   expect(onActivation).toHaveBeenCalledWith({ epoch: 1, activation: expect.objectContaining({ seq: 1, buildId: plan.buildId }) });
@@ -328,7 +328,7 @@ it('verifies a committed build rerun end-to-end from a plan-only workspace witho
   }));
   store.objects.set(pointerKey, { bytes: newerPointer, etag: 'advanced', lastModified: new Date() });
   await expect(publish(store, out, manifest, {
-    authority, validated, receiptsOnly: true, committedOnly: true, publishNumericWind: true,
+    authority, validated, committedOnly: true, publishNumericWind: true,
     now: () => Date.parse(plan.deadlineAt) + 60_000
   })).rejects.toThrow('Recovery requires the committed latest build');
 }, 60_000);
