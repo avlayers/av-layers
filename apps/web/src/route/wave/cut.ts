@@ -4,7 +4,7 @@ import { bearing, latLon, step, type Pos } from '@av/pilot';
 import { windAt, type Wind } from '@av/air';
 import { fullHour } from '../../core/clock.ts';
 import { chosen, feed } from '../../core/feed.ts';
-import { hourAt, weekOf } from '../../core/forecast.ts';
+import { hourAt, runAt, weekOf } from '../../core/forecast.ts';
 import { mapHour } from '../../map/tools.ts';
 
 export interface Wave {
@@ -12,6 +12,8 @@ export interface Wave {
   /** Wind direction, degrees. The left end of the cut is upwind. */
   readonly from: number;
   readonly columns: readonly AirColumn[];
+  /** The model of the cut, where the hours of the place are from another one. */
+  readonly other: string | null;
 }
 /** Length of the cut, and the height of the wind it follows, m. */
 const LENGTH = 26_000;
@@ -28,10 +30,11 @@ export function waveThrough(at: Pos): Reading<Wave> {
   if (!wind) return blank('outside');
   const start = step(at, wind.from, LENGTH / 2);
   const end = step(at, wind.from + 180, LENGTH / 2);
-  return mapReading(feed().cut(start, end, fullHour(mapHour()), chosen()), columns => ({
+  return mapReading(feed().cut(start, end, fullHour(mapHour()), chosen()), ({ run, columns }) => ({
     at,
     from: bearing(at, start),
-    columns
+    columns,
+    other: run.model === runAt(latLon(at), mapHour())?.model ? null : run.name
   }));
 }
 

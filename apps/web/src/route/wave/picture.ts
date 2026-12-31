@@ -42,10 +42,10 @@ function toneOf(rise: number): readonly [way: Way, step: number] {
   const way = rise > 0 ? 'rising' : 'sinking';
   return [way, Math.round(clamp(Math.abs(rise) / FULL[way]) * STEPS)];
 }
-const isUnknown = ({ rise }: AirColumn): boolean => rise.every(one => one === null);
-/** Known to be calm at every level: a missing value can hide a wave. */
+/** A missing value can hide a wave, so one is enough. */
+const isUnknown = ({ rise }: AirColumn): boolean => !rise.length || rise.includes(null);
 const isCalm = (columns: readonly AirColumn[]): boolean =>
-  columns.every(({ rise }) => rise.length > 0 && rise.every(one => one !== null && toneOf(one)[1] === 0));
+  columns.every(column => !isUnknown(column) && column.rise.every(one => toneOf(one ?? 0)[1] === 0));
 /** Tiles of a cut, a path for each step of rising and of sinking air, blurred into one picture, and hatching where the air is unknown. */
 function airArt({ wave: { columns }, wide, x }: Paper): string {
   const tall = (H - 4) / ROWS;
@@ -103,7 +103,9 @@ const calmText = ({ wave: { columns }, wide, y }: Paper): string =>
 /** Heights with a wind, m. */
 const WINDS = [3000, 4000, 5000, 6000];
 /** North is up in their arrows, as on the page of the sky: only one of them blows exactly along the cut. */
-function windArt({ wave: { at }, y }: Paper): string {
+function windArt({ wave: { at, other }, wide, y }: Paper): string {
+  /* the winds of one model do not explain the wave of another one */
+  if (other !== null) return words('label', GUTTER + wide - 6, 18, other, { size: 'xs', anchor: 'end' });
   /* far above any launch */
   return WINDS.map(z => {
     const wind = windNear(at, z);

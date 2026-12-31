@@ -83,7 +83,8 @@ it('has the air of every column from the ground up', async () => {
   });
   const at = sections(FINE);
   const columns = await until(() => valueOf(at(14)) ?? Promise.reject(new Error('loading')));
-  expect(columns).toEqual([
+  expect(columns).toMatchObject({ run: { model: 'icon-ch1' } });
+  expect(columns.columns).toEqual([
     { metres: 0, ground: 600, z: [900, 3000], rise: [-0.5, 1.5], along: [5, 20], humidity: [70, 40] }
   ]);
 });
@@ -94,6 +95,14 @@ it('is from the next fine run where the finest one has no vertical wind', async 
     expect(fetchTransect).toHaveBeenCalled();
   });
   expect(fetchTransect.mock.calls.map(([, build]) => (build as PinnedBuild).manifest.buildId)).toEqual(['rrfs']);
+});
+it('is also from a run that ends with the finest one', async () => {
+  const at = sections([NO_RISE, buildOf({ model: 'rrfs', id: 'short', cycle: CYCLE, hours: firstHours(48) })]);
+  await until(() => {
+    at(14);
+    expect(fetchTransect).toHaveBeenCalled();
+  });
+  expect((fetchTransect.mock.calls[0] as [unknown, PinnedBuild])[1].manifest.buildId).toBe('short');
 });
 it('is blank without vertical wind, and does not replace a model the pilot chose', async () => {
   const [alone, chosen] = [sections([NO_RISE]), sections([NO_RISE, RRFS], { model: 'hrdps' })];

@@ -9,20 +9,20 @@ import {
   mapReading,
   ready,
   unserved,
-  type AirColumn,
+  type AirCut,
   type Airspace,
   type Choice,
   type Feed,
   type Reading,
   type Week
 } from '@av/feed';
-import { xy, type LatLon } from '@av/pilot';
+import { xy, type LatLon, type Pos, type Relief } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import { createAreas } from '../areas.ts';
 import { reliefFrom, type SampleAssets } from '../ground.ts';
 import { AIRSPACE } from '../region.ts';
 import { waveCut } from '../wave.ts';
-import type { Version } from '../weather/days.ts';
+import { dayOf, type Version } from '../weather/days.ts';
 import { Weather } from '../weather/index.ts';
 import { terrainOf } from '../weather/terrain.ts';
 import { createLaunchHours } from './launches.ts';
@@ -30,7 +30,7 @@ import { createLines } from './lines.ts';
 import { createMaps } from './maps.ts';
 import { Outside, type Conditions } from './outside.ts';
 import { createPlaces } from './places.ts';
-import { createRuns } from './runs.ts';
+import { createRuns, type Runs } from './runs.ts';
 import { createWeeks } from './weeks.ts';
 import { createSampleXc } from './xc.ts';
 
@@ -61,6 +61,17 @@ const zonesWith = (hours: Airspace['hours']): readonly Airspace[] =>
   }));
 const ZONES = { known: zonesWith(ready('H24')), unserved: zonesWith(unserved('airspace-hours')) };
 
+/** Cuts through the wave, each the same object until the next change of the weather. */
+function createCuts(relief: Relief, runs: Runs) {
+  const cuts = new Cache<string, AirCut>(MAX_CUTS);
+  const over = (air: Weather, from: Pos, to: Pos, t: number, choice: Choice): AirCut =>
+    cuts.of([t, choiceKey(choice), ...from, ...to].join('|'), () => ({
+      run: runs.on(dayOf(t), choice)!,
+      columns: waveCut(air, relief, from, to, t)
+    }));
+  return { over, clear: () => cuts.clear() };
+}
+
 export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: SampleOptions): SampleFeed {
   const outside = new Outside(now, conditions);
   const { clock } = outside;
@@ -80,7 +91,7 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
   const xc = createSampleXc(outside, runs, maps);
   const places = createPlaces(outside, relief, assets.map);
   const { clear: forgetHours, ...hours } = createLaunchHours({ outside, maps, places, weeks });
-  const cuts = new Cache<string, readonly AirColumn[]>(MAX_CUTS);
+  const cuts = createCuts(relief, runs);
   const lines = createLines(outside, weeks);
   const forget = (): void => {
     weeks.clear();
@@ -116,8 +127,7 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
       const t = clock.t(ms);
       const over = maps.over(t, choice);
       if (over.state === 'ready' && outside.gaps) return unserved('wave');
-      const key = [t, choiceKey(choice), ...from, ...to].join('|');
-      return mapReading(over, air => cuts.of(key, () => waveCut(air, relief, from, to, t)));
+      return mapReading(over, air => cuts.over(air, from, to, t, choice));
     },
 
     ...hours,

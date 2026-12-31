@@ -243,6 +243,12 @@ export interface AirColumn {
   readonly humidity: readonly (number | null)[];
 }
 
+/** The columns along a line, and the run they are from: not always that of the hours there. */
+export interface AirCut {
+  readonly run: Pick<Run, 'model' | 'name'>;
+  readonly columns: readonly AirColumn[];
+}
+
 /** A place with its height, if known. A launch is assessed at its own height. */
 export type Standing = LatLon & Partial<Pick<Spot, 'alt'>>;
 
@@ -271,8 +277,8 @@ export interface Feed {
   day(place: LatLon, choice: Choice, ms: number): Reading<Week>;
   /** `first` is the current moment. The answer is ready with its day; the others follow. */
   along(points: readonly Pos[], choice: Choice, first: number): Reading<Along>;
-  /** One moment along a straight line. Only grids of 3.5 km or finer resolve a mountain wave. */
-  cut(from: Pos, to: Pos, ms: number, choice: Choice): Reading<readonly AirColumn[]>;
+  /** One moment along a straight line. Only grids of 3.5 km or finer resolve a mountain wave, and HRDPS has no vertical wind. */
+  cut(from: Pos, to: Pos, ms: number, choice: Choice): Reading<AirCut>;
 
   launches(view: Box): Reading<readonly Spot[]>;
   /**

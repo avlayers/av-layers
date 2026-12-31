@@ -283,7 +283,22 @@ describe('the pages', () => {
     ]);
     const [low, ...others] = still.columns[0]!.rise;
     const holed = { ...still, columns: [{ ...still.columns[0]!, rise: [null, ...others] }, ...still.columns.slice(1)] };
-    expect([low, wavePicture(holed, 360).includes('No wave')]).toEqual([0.05, false]);
+    expect([low, ...seen(wavePicture(holed, 360)).slice(0, 2)]).toEqual([0.05, false, true]);
+  });
+  it('name the model of a wave that is not that of the winds, and leave these out', async () => {
+    const winds = async (model: string): Promise<readonly unknown[]> => {
+      const cut: Feed['cut'] = (...how) =>
+        mapReading(fullFeed.cut(...how), ({ run, columns }) => ({ run: { ...run, model, name: 'Other' }, columns }));
+      use(changed({ cut }, fullFeed));
+      await open('route', 'route-load:stubai');
+      const svg = wavePicture(valueOf(waveThrough(line()[0]!))!, 360);
+      return [svg.includes('wind-arrow'), svg.includes('>Other<')];
+    };
+    const own = valueOf(fullFeed.runs(latLon(line()[0]!)))![0]!.model;
+    expect([await winds(own), await winds('rrfs-other')]).toEqual([
+      [true, false],
+      [false, true]
+    ]);
   });
   it('say that there is no wave data where no model has a vertical wind', async () => {
     use(changed({ cut: () => unserved('wave') }));
