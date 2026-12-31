@@ -32,8 +32,11 @@ The [replay](research/worker-memory.md) measured a small working set.
   numbers.
 - **Route estimates:** an isolate builds `MAX_ESTIMATES` at a time and answers more with 503.
   Their lattices hold at most half of the storage read pool, and a solve gives its memory back
-  before the next request runs. This keeps memory for other reads. `MAX_SOLVE_STEPS` ends a long solve, because no timer
-  fires during computation. `limits.cpu_ms` in the Worker settings backs it for every route.
+  before the next request runs. This keeps memory for other reads. `ESTIMATE_RATE_LIMITER`
+  counts the new estimates of one Cloudflare location together and answers 429 past its limit.
+  Cached estimates and every other route still answer. `MAX_SOLVE_STEPS` ends a long solve,
+  because no timer fires during computation. `limits.cpu_ms` in the Worker settings backs it
+  for every route.
 - **Large answers:** JSON stops at 1 MiB. Profiles come in pages; `maxProfileFrames` gives
   their size.
 - **Suggested tasks** read the [compact XC inputs](operations.md#xc-file), then the

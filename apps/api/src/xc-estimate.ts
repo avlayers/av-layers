@@ -20,7 +20,7 @@ import {
 import { cached, canonicalRequest, finish, mapCacheRepresentation, taggedJson } from './http';
 import { fail } from './problem';
 import { requireMapData } from './publication';
-import { ByteCache, ISOLATE_CACHE_BUDGETS, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, readBoundedStream, reserveAllocation, reserveLatticeAllocation, ResourceLimitError, type WaitContext } from './resources';
+import { ByteCache, ISOLATE_CACHE_BUDGETS, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, readBoundedStream, reserveAllocation, reserveLatticeAllocation, ResourceLimitError, waitFor, type WaitContext } from './resources';
 import { PrunedRouteWeather, routeWeather } from './xc-weather';
 import { estimateSeries } from './xc-series';
 import { windFrame, windSpanRanges, windSpans } from './wind-data';
@@ -124,6 +124,19 @@ function enterEstimate(): EstimatePlace {
   return place;
 }
 
+type EstimateLimiter = { limit(options: { key: string }): Promise<{ success: boolean }> };
+/** Counts every new estimate of a Cloudflare location under one key. A limiter fault lets the estimate through. */
+async function chargeEstimate(total: EstimateLimiter, signal: AbortSignal): Promise<void> {
+  let allowed = { success: true };
+  try {
+    allowed = await waitFor(total.limit({ key: 'all' }), signal);
+  } catch (error) {
+    signal.throwIfAborted();
+    console.error('Estimate rate limiter failed', String(error));
+  }
+  if (!allowed.success) fail(429, 'rate-limit-exceeded', 'Route estimate rate exceeded');
+}
+
 type Entry = StoredModelPointer['retained'][number];
 
 function numParam(url: URL, key: string, min: number, max: number): number {
@@ -189,7 +202,8 @@ export async function serveRouteEstimate(
   entry: Entry,
   url: URL,
   airspaceUrl?: string,
-  copies: { series?: boolean; weather?: boolean } = {}
+  copies: { series?: boolean; weather?: boolean } = {},
+  total?: EstimateLimiter
 ): Promise<Response> {
   const rawLat = numParam(url, 'lat', -90, 90), rawLon = numParam(url, 'lon', -180, 180);
   const lat = cleanCoord(rawLat, 4);
@@ -336,6 +350,7 @@ export async function serveRouteEstimate(
     let place: EstimatePlace | undefined;
     try {
       const held = place = enterEstimate();
+      if (total) await chargeEstimate(total, execSignal);
       let coverage: Promise<AirspaceLoadResult> | undefined;
       const build = (compact: boolean) => buildMapDataXcLattice({
         model: m.model,

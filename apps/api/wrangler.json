@@ -28,6 +28,14 @@
         "limit": 200000,
         "period": 10
       }
+    },
+    {
+      "name": "ESTIMATE_RATE_LIMITER",
+      "namespace_id": "78190307",
+      "simple": {
+        "limit": 100,
+        "period": 10
+      }
     }
   ],
   "env": {
@@ -53,6 +61,14 @@
           "namespace_id": "78190305",
           "simple": {
             "limit": 200000,
+            "period": 10
+          }
+        },
+        {
+          "name": "ESTIMATE_RATE_LIMITER",
+          "namespace_id": "78190308",
+          "simple": {
+            "limit": 100,
             "period": 10
           }
         }
@@ -92,6 +108,14 @@
           "namespace_id": "78190306",
           "simple": {
             "limit": 200000,
+            "period": 10
+          }
+        },
+        {
+          "name": "ESTIMATE_RATE_LIMITER",
+          "namespace_id": "78190309",
+          "simple": {
+            "limit": 100,
             "period": 10
           }
         }

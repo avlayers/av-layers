@@ -1260,6 +1260,51 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     expect(inFlightAllocationBytes()).toBe(0);
   });
 
+  it('counts new estimates of all callers together and still serves cached ones past the limit', async () => {
+    const { f } = makeFixtureWithMapData(), total = limiter(), samples = limiter();
+    vi.stubGlobal('caches', { default: new MemoryCache() });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const env = workerEnv(estimateBucket(f), { AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off', SAMPLE_RATE_LIMITER: samples, ESTIMATE_RATE_LIMITER: total });
+    const run = `/v1/models/${f.manifest.model}/runs/${f.buildId}`;
+    const estimate = (lon: number, ip: string) => fetchApi(f.app, `${run}/route-estimate?lat=9&lon=${lon}`, env, { ip });
+    try {
+      expect((await estimate(0, '192.0.2.1')).status).toBe(200);
+      expect((await estimate(0, '192.0.2.2')).headers.get('x-av-response-cache')).toBe('hit');
+      expect((await estimate(20, '2001:db8::1')).status).toBe(200);
+      expect(total.limit.mock.calls).toEqual([[{ key: 'all' }], [{ key: 'all' }]]);
+      expect(samples.limit.mock.calls.map(([{ key }]) => key)).toEqual(['192.0.2.1', '192.0.2.2', '2001:db8::1']);
+
+      total.limit.mockResolvedValue({ success: false });
+      const refused = await estimate(40, '192.0.2.3');
+      expect([refused.status, refused.headers.get('retry-after')]).toEqual([429, '10']);
+      expect(await refused.json()).toMatchObject({ title: 'rate-limit-exceeded' });
+      expect((await estimate(0, '192.0.2.3')).status).toBe(200);
+      expect((await fetchApi(f.app, `${run}/sample?lat=${finePoint(2, 2).lat}&lon=${finePoint(2, 2).lon}`, env)).status).toBe(200);
+
+      total.limit.mockRejectedValue(new Error('limiter fault'));
+      expect((await estimate(60, '192.0.2.3')).status).toBe(200);
+      expect(logged).toHaveBeenCalledWith('Estimate rate limiter failed', 'Error: limiter fault');
+    } finally {
+      logged.mockRestore();
+      vi.unstubAllGlobals();
+    }
+    expect(inFlightAllocationBytes()).toBe(0);
+  });
+
+  it('gives a place back when the caller leaves during the location count', async () => {
+    const { f } = makeFixtureWithMapData(), total = limiter(), left = new AbortController();
+    const env = workerEnv(estimateBucket(f), { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off', ESTIMATE_RATE_LIMITER: total });
+    const estimate = (lon: number, init?: RequestInit) => fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=${lon}`, env, { init });
+    total.limit.mockImplementation(() => new Promise(() => {}));
+    const stalled = Array.from({ length: 4 }, (_, i) => estimate(i * 10, { signal: left.signal }).catch(() => undefined));
+    await vi.waitFor(() => { expect(total.limit).toHaveBeenCalledTimes(4); });
+    expect((await estimate(50)).status).toBe(503);
+    left.abort();
+    await Promise.all(stalled);
+    total.limit.mockResolvedValue({ success: true });
+    expect((await estimate(50)).status).toBe(200);
+  });
+
   it('gives a place and its memory back when its estimate never ends', async () => {
     const { f } = makeFixtureWithMapData(), held = gate(), bucket = estimateBucket(f);
     let hold = true, refused = 0;
