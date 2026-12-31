@@ -2,6 +2,7 @@
 import { UPPER_WIND_AGL_M } from '@av/soaring/parameters';
 import { STABLE_MASK, STABLE_NONE, STABLE_SHIFT, STABLE_STRONG, STABLE_UNKNOWN } from '@av/contracts/wind-data';
 import { daylightInBox, isDark, latLon, metresPerUnit, type Box } from '@av/pilot';
+import { Cache, perObject } from '@av/air/cache';
 import { clamp } from '@av/air/math';
 import {
   CLIFF_SLOPE,
@@ -110,6 +111,8 @@ function withUpwind([x0, y0, x1, y1]: Box, air: AirAt): Box {
   return [x0 - more.west, y0 - more.north, x1 + more.east, y1 + more.south];
 }
 
+const fieldsOf = perObject((_: MapSource) => new Cache<string, Field>(2));
+
 export function ridgeAt(maps: MapSource, slopesOver: SlopesOver, ms: number, box: Box, choice: Choice): Reading<Field> {
   const seen = maps.viewAt(box, ms, choice);
   if (seen.state !== 'ready') return seen;
@@ -129,13 +132,20 @@ export function ridgeAt(maps: MapSource, slopesOver: SlopesOver, ms: number, box
   if (upwind.state === 'loading') return upwind;
   /* a view with too many tiles upwind has gaps at that side */
   const slopes = upwind.state === 'ready' ? upwind : inView;
-  const light = daylightInBox(view.box, frame.at);
-  const at: Field['at'] = (x, y) => {
-    if (light === 'dark' || slopes.value.at(x, y) === 'flat') return 0;
-    const place = latLon([x, y]);
-    if (light === 'mixed' && isDark(place, frame.at)) return 0;
-    const meets = air.value(place.lat, place.lon);
-    return meets ? climbAt(slopes.value, x, y, meets) : undefined;
-  };
-  return ready({ at, from: frame.run }, worstLack([lackOf(slopes), lackOf(air)]));
+  const field = fieldsOf(maps).of(
+    `${frame.name}|${frame.at}|${view.key}`,
+    () => {
+      const light = daylightInBox(view.box, frame.at);
+      const at: Field['at'] = (x, y) => {
+        if (light === 'dark' || slopes.value.at(x, y) === 'flat') return 0;
+        const place = latLon([x, y]);
+        if (light === 'mixed' && isDark(place, frame.at)) return 0;
+        const meets = air.value(place.lat, place.lon);
+        return meets ? climbAt(slopes.value, x, y, meets) : undefined;
+      };
+      return { at, from: frame.run };
+    },
+    [air.value, slopes.value]
+  );
+  return ready(field, worstLack([lackOf(slopes), lackOf(air)]));
 }
