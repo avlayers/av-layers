@@ -2,10 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { blank } from '@av/feed';
-import { watch } from '../src/core/run.ts';
-import { S } from '../src/core/state.ts';
-import { ownValue } from '../src/core/store/borrowed.ts';
-import { borrowSettings } from '../src/core/store/index.ts';
+import { S, watch } from '@av/state';
+import { borrowSettings, ownValue } from '@av/state/store';
 import { KEYS } from '../src/pages/more/Keys.tsx';
 import { SCREENS } from './screens.ts';
 import {

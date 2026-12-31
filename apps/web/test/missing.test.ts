@@ -4,15 +4,20 @@ import { blank, clockAt, LOADING, mapReading, ready, valueOf, waitingFeed, type 
 import { bareSpot, kmh, lengthOf, type Spot } from '@av/pilot';
 import { valleyOf, type Hour } from '@av/air';
 import { HOUR_MS } from '@av/air/math';
+import {
+  assess,
+  barsOf,
+  dayBars,
+  dayHours,
+  dayVerdictText,
+  hourAt,
+  invalidate,
+  launchBars,
+  S,
+  viewBars
+} from '@av/state';
 import { fromRun } from '../../../packages/feed/src/standin.ts';
 import { noon, QUIET } from '../../../packages/pilot/test/noon.ts';
-import { assess } from '../src/core/assessment.ts';
-import { barsOf, dayVerdictText } from '../src/core/bar.ts';
-import { dayBars, launchBars, viewBars } from '../src/core/bars.ts';
-import { invalidate } from '../src/core/feed.ts';
-import { hourAt } from '../src/core/forecast.ts';
-import { S } from '../src/core/state.ts';
-import { dayHours } from '../src/core/time.ts';
 import { glideNow } from '../src/glide/model.ts';
 import { reachPaint } from '../src/glide/reach/index.ts';
 import { launchesInView } from '../src/map/launches.ts';
@@ -20,28 +25,12 @@ import { mapStage } from '../src/map/MapView.tsx';
 import { momentOf, windBetween } from '../src/paint/moment.ts';
 import { placeOf } from '../src/paint/place.ts';
 import { launchShot } from '../src/share/shot/index.ts';
-import {
-  changed,
-  eachHour,
-  feed,
-  find,
-  findAll,
-  go,
-  has,
-  headMark,
-  meteogramRows,
-  namesOf,
-  NOON,
-  open,
-  settle,
-  textOf,
-  textsOf,
-  use,
-  withHours
-} from './app.ts';
+import * as app from './app.ts';
 import { inkOn } from './pens.ts';
 import { calm, calmWeek, STORM, type Weather } from './weather.ts';
 
+const { changed, eachHour, feed, find, findAll, go, has, headMark, meteogramRows, namesOf, NOON } = app;
+const { open, settle, textOf, textsOf, use, withHours } = app;
 const change = async (doors: Partial<Feed>): Promise<void> => {
   use(changed(doors));
   await settle();

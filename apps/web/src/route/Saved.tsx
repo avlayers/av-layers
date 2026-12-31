@@ -2,11 +2,8 @@
 import { boxOf, lengthOf, WAITING, type Pos, type Settled } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { circle, drawing, path } from '@av/sky/svg';
+import { CLEARANCE, format, isSameLine, keptRoute, markOf, S, type SavedRoute } from '@av/state';
 import { Icon, IconButton, Mark, Svg } from '@av/ui';
-import { markOf } from '../core/assessment.ts';
-import { format } from '../core/format.ts';
-import { CLEARANCE, isSameLine, keptRoute } from '../core/routes.ts';
-import { S, type SavedRoute } from '../core/state.ts';
 import { useLoadedRows } from '../parts/loadedRows.ts';
 import { briefCall } from './brief.ts';
 import { verdictAlong } from './flight.ts';

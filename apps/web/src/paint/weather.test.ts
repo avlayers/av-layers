@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { NO_BAR, type Bar } from '../core/bar.ts';
+import { NO_BAR, type Bar } from '@av/state';
 import { weather } from './weather.ts';
 
 it('has rain for a wet hour, and bolts as well for a storm', () => {

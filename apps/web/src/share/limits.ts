@@ -1,6 +1,5 @@
 /** The current limits in words, for people who do not have the app. */
-import { format } from '../core/format.ts';
-import { limitsNow } from '../core/limits.ts';
+import { format, limitsNow } from '@av/state';
 
 export function limitsText(): string {
   const { wind, units } = format();

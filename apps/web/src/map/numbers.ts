@@ -15,9 +15,8 @@ import {
 } from '@av/map';
 import { Cache } from '@av/air/cache';
 import { clamp, polar, towards } from '@av/air/math';
+import { format, S, shownLayer } from '@av/state';
 import { drawn, type MapStyle } from '@av/tokens';
-import { format } from '../core/format.ts';
-import { S, shownLayer } from '../core/state.ts';
 import { isFlying } from './camera.ts';
 import { heightKey, scalesOf, valueReader, windNow, xcKey } from './fields.ts';
 import { LAYERS } from './layers.ts';

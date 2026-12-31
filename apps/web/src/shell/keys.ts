@@ -1,11 +1,7 @@
 /**
  * Keyboard shortcuts, loaded after the first draw. `docs/swap.md` names those that v1 uses for something else, `pages/more/Keys.tsx` lists all.
  */
-import { drawNow, render } from '../core/frames.ts';
-import { unfoldPages } from '../core/navigation.ts';
-import { act, define } from '../core/run.ts';
-import { inPane, isPaneFull, isWide } from '../core/size.ts';
-import { assign, isIn3d, S } from '../core/state.ts';
+import { act, assign, define, drawNow, inPane, isIn3d, isPaneFull, isWide, render, S, unfoldPages } from '@av/state';
 import { sliderOf } from '../dom/touch.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { paneView } from '../parts/panes.ts';

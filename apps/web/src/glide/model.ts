@@ -18,15 +18,25 @@ import {
 } from '@av/pilot';
 import { windAt, type Wind } from '@av/air';
 import { Cache } from '@av/air/cache';
-import { knownZones, type KnownZones } from '../core/airspace.ts';
-import { airCallAt, assess } from '../core/assessment.ts';
-import { fullHour } from '../core/clock.ts';
-import { countryOf, hourOver } from '../core/country.ts';
-import { chosen, dataVersion, feed } from '../core/feed.ts';
-import { hourAt } from '../core/forecast.ts';
-import { callWithout, isOffline } from '../core/lack.ts';
-import { limitsKey, limitsNow } from '../core/limits.ts';
-import { glideWing, S } from '../core/state.ts';
+import {
+  airCallAt,
+  assess,
+  callWithout,
+  chosen,
+  countryOf,
+  dataVersion,
+  feed,
+  fullHour,
+  glideWing,
+  hourAt,
+  hourOver,
+  isOffline,
+  knownZones,
+  limitsKey,
+  limitsNow,
+  S,
+  type KnownZones
+} from '@av/state';
 import { glideGoal, isDragged, lineAt, lineTo, reachNow } from './search.ts';
 import { AROUND, glideStart, reliefAround, type Start } from './start.ts';
 

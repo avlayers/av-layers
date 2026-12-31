@@ -6,9 +6,9 @@ import { RIDGE } from '@av/feed';
 import { ALOFT, CLEARANCE, FAR_OVER, HARD_LIMITS, OFF_SECTOR, SIGHT, type Reason } from '@av/pilot';
 import { BASE_ERROR, CHECKED, WORDS, type shapes, type Topic } from '@av/sky';
 import { RULES as R } from '@av/air';
+import { MIN_CHANGE } from '@av/state';
 import { slopeLines } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
-import { MIN_CHANGE } from '../core/trend.ts';
 import type { Colour } from '../map/layers.ts';
 import type { View } from './skies/paint.ts';
 

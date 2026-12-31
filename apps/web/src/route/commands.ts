@@ -23,26 +23,43 @@ import {
   type Spot
 } from '@av/pilot';
 import { clamp, minBy, stepped } from '@av/air/math';
-import { feed } from '../core/feed.ts';
-import { stableOrigin } from '../core/forecast.ts';
-import { format } from '../core/format.ts';
-import { closeRelief, hasRouteBelow, timeOf } from '../core/navigation.ts';
-import { isSamePlace, launchOfTurnpoint } from '../core/placeat.ts';
-import { isSameLine, keepRoute, keptRoute, openRoute, selectTurn, showLine } from '../core/routes.ts';
-import { act, beforeDraw, define, named, positionIn, toast } from '../core/run.ts';
-import { isWide } from '../core/size.ts';
 import {
+  act,
   assign,
-  NO_SCHEDULE,
+  beforeDraw,
+  closeRelief,
+  define,
+  feed,
+  format,
+  hasRouteBelow,
+  isInView,
+  isMapMoving,
+  isSameLine,
+  isSamePlace,
+  isWide,
+  keepRoute,
+  keptRoute,
+  launchOfTurnpoint,
   middle,
+  named,
+  NO_SCHEDULE,
+  openRoute,
   ownSpeed,
+  positionIn,
   ROUTE_PAGES,
   S,
+  selectTurn,
+  showLine,
+  stableOrigin,
+  timeOf,
+  toast,
+  viewBox,
+  viewScale,
+  wholeBox,
   type Extent,
   type RouteStep,
   type SavedRoute
-} from '../core/state.ts';
-import { isInView, isMapMoving, viewBox, viewScale, wholeBox } from '../core/view.ts';
+} from '@av/state';
 import { flyTo, inSight, isFlying } from '../map/camera.ts';
 import { launchesInView, readLaunches } from '../map/launches.ts';
 import { nameOfLine } from '../map/near.ts';

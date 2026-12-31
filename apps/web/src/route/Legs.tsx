@@ -1,9 +1,8 @@
 /** The legs of a route: length, wind along the leg, climb rate and arrival time. */
 import { distance, isWarning, lengthOf, passingAt, REASONS, settle, type Flight } from '@av/pilot';
 import { mean } from '@av/air/math';
+import { format, S } from '@av/state';
 import { Icon, Mark } from '@av/ui';
-import { format } from '../core/format.ts';
-import { S } from '../core/state.ts';
 import { Climb, Push } from './cells.tsx';
 import { climbOn, metresNow, reasonAt, turnTime } from './flight.ts';
 

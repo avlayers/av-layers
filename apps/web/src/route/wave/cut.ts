@@ -2,9 +2,7 @@
 import { blank, LOADING, mapReading, type AirColumn, type Reading } from '@av/feed';
 import { bearing, latLon, step, type Pos } from '@av/pilot';
 import { windAt, type Wind } from '@av/air';
-import { fullHour } from '../../core/clock.ts';
-import { chosen, feed } from '../../core/feed.ts';
-import { hourAt, runAt, weekOf } from '../../core/forecast.ts';
+import { chosen, feed, fullHour, hourAt, runAt, weekOf } from '@av/state';
 import { mapHour } from '../../map/tools.ts';
 
 export interface Wave {

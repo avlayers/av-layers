@@ -3,8 +3,7 @@ import { checkOf, directionCheck, isWarning, quantity, type CheckId } from '@av/
 import { RULES, UNKNOWN } from '@av/air';
 import { shapes } from '@av/sky';
 import { rect } from '@av/sky/svg';
-import { format } from '../../core/format.ts';
-import { limitsNow, verdictAtLaunch } from '../../core/limits.ts';
+import { format, limitsNow, verdictAtLaunch } from '@av/state';
 import { barsRow } from './bars.ts';
 import { hourBoxes, hourNumbers, middleOf, verdictAt, type Day, type MakeRow } from './row.ts';
 import { LINE, NOT_KNOWN, signOf, type Value } from './value.ts';

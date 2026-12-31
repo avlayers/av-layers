@@ -3,9 +3,9 @@ import type { ComponentChildren } from 'preact';
 import { fillQuantities } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { drawing } from '@av/sky/svg';
+import { format } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
-import { format } from '../core/format.ts';
 import type { Entry } from './words.ts';
 
 /** A text in the units of the pilot, with each number and its unit on one line. */

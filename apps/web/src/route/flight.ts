@@ -22,19 +22,31 @@ import {
 } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import { minBy } from '@av/air/math';
-import { knownZones } from '../core/airspace.ts';
-import { assessAt } from '../core/assessment.ts';
-import { fullHour, msOf } from '../core/clock.ts';
-import { countryOf } from '../core/country.ts';
-import { chosen, dataVersion, feed } from '../core/feed.ts';
-import { runAt, stableOrigin } from '../core/forecast.ts';
-import { callWithout, isOffline } from '../core/lack.ts';
-import { limitsKey, limitsNow } from '../core/limits.ts';
-import { activeSchedule, lineKey, unscheduledSpeed, type ScheduledRoute } from '../core/routes.ts';
-import { timeOf } from '../core/navigation.ts';
-import { S } from '../core/state.ts';
-import { dayOf, weatherTime } from '../core/time.ts';
-import { launchOfTurnpoint } from '../core/placeat.ts';
+import {
+  activeSchedule,
+  assessAt,
+  callWithout,
+  chosen,
+  countryOf,
+  dataVersion,
+  dayOf,
+  feed,
+  fullHour,
+  isOffline,
+  knownZones,
+  launchOfTurnpoint,
+  limitsKey,
+  limitsNow,
+  lineKey,
+  msOf,
+  runAt,
+  S,
+  stableOrigin,
+  timeOf,
+  unscheduledSpeed,
+  weatherTime,
+  type ScheduledRoute
+} from '@av/state';
 import { slopeAt } from '../places/slope.ts';
 
 /** The start of the open route. */

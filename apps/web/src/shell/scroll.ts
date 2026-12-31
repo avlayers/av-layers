@@ -1,7 +1,7 @@
 /** A page is scrolled as it was left when the one opened from it closes. */
 import type { RefObject } from 'preact';
 import { useLayoutEffect } from 'preact/hooks';
-import { S } from '../core/state.ts';
+import { S } from '@av/state';
 
 /** Scroll positions of the pages below the open one, from the first, px. */
 let left: readonly number[] = [];

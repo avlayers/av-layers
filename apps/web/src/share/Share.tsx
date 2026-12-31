@@ -1,10 +1,8 @@
 /** The share page: a picture, a link, and a page for the driver. */
 import { useEffect, useState } from 'preact/hooks';
+import { act, dataVersion, define, S, toast } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, spoken, Svg, Word } from '@av/ui';
-import { dataVersion } from '../core/feed.ts';
-import { act, define, toast } from '../core/run.ts';
-import { S } from '../core/state.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { hasShareSheet, linkTo, sendLink, sendPicture } from './send.ts';
 import { pngOf, shotNow, type Shot } from './shot/index.ts';

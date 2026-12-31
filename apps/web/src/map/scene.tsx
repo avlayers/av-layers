@@ -14,13 +14,8 @@ import {
   type Stage
 } from '@av/map';
 import { xNear, type Pos } from '@av/pilot';
+import { endDraw, format, isMapCovered, isWide, lazyUntilLoaded, loaded, S, setView, shownLayer } from '@av/state';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
-import { endDraw } from '../core/feed.ts';
-import { format } from '../core/format.ts';
-import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
-import { isWide } from '../core/size.ts';
-import { S, shownLayer } from '../core/state.ts';
-import { isMapCovered, setView } from '../core/view.ts';
 import { keepFocus } from '../parts/keepFocus.ts';
 import { barHeight, isMapHidden } from '../parts/pane/index.ts';
 import { lookAhead } from './ahead.ts';

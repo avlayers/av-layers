@@ -1,8 +1,7 @@
 /** Installing the app: a button if the browser offers it, else the steps in its menu. */
+import { canSaveAreas, define } from '@av/state';
 import { Button, Icon } from '@av/ui';
-import { canSaveAreas } from '../../core/feed.ts';
 import { canInstall, install } from '../../dom/install.ts';
-import { define } from '../../core/run.ts';
 import { PageHead } from '../../parts/Head.tsx';
 
 const Then = () => <Icon id="next" size="sm" bold />;

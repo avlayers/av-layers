@@ -1,10 +1,7 @@
 /** At full height the pages of a launch are one long page, and its tabs scroll to their sections. */
 import { easeInOut, mix } from '@av/air/math';
+import { animate, LAUNCH_PAGES, named, render, S, type LaunchPage } from '@av/state';
 import { durations } from '@av/tokens';
-import { render } from '../../core/frames.ts';
-import { animate } from '../../core/motion.ts';
-import { named } from '../../core/run.ts';
-import { LAUNCH_PAGES, S, type LaunchPage } from '../../core/state.ts';
 import { isMoving } from './motion.ts';
 import { findIn } from './stops.ts';
 

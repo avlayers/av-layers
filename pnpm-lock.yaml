@@ -451,6 +451,9 @@ importers:
       '@av/solar':
         specifier: workspace:*
         version: link:../../packages/solar
+      '@av/state':
+        specifier: workspace:*
+        version: link:../../packages/state
       '@av/tokens':
         specifier: workspace:*
         version: link:../../packages/tokens
@@ -705,6 +708,24 @@ importers:
         version: link:../thermodynamics
 
   packages/solar: {}
+
+  packages/state:
+    dependencies:
+      '@av/air':
+        specifier: workspace:*
+        version: link:../air
+      '@av/feed':
+        specifier: workspace:*
+        version: link:../feed
+      '@av/pilot':
+        specifier: workspace:*
+        version: link:../pilot
+      '@av/solar':
+        specifier: workspace:*
+        version: link:../solar
+      '@av/versions':
+        specifier: workspace:*
+        version: link:../versions
 
   packages/thermodynamics: {}
 

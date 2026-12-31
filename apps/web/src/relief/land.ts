@@ -2,8 +2,8 @@
 import { landPicture, sampleGrid } from '@av/map';
 import type { World } from '@av/map/relief';
 import { metresPerUnit, type Box } from '@av/pilot';
+import { S, shownLayer } from '@av/state';
 import { land, landUnderLayer, plainLand, type LandTheme } from '@av/tokens';
-import { S, shownLayer } from '../core/state.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { hatchLost, lostParts } from './lost.ts';
 import { landNow } from '../paint/look.ts';

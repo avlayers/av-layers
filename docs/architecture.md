@@ -51,6 +51,7 @@ package works under any front end, and [lint](../scripts/lint-layers.ts) keeps i
 | [air](../packages/air/README.md) | Lift, clouds and wind of an hour, and the rules that find them |
 | [pilot](../packages/pilot/README.md) | Verdicts against a pilot's limits, glides and routes |
 | [feed](../packages/feed/README.md) | Everything the app shows, behind one interface |
+| [state](../packages/state/README.md) | What the app is doing: commands, navigation, time, links, settings and verdicts |
 | [tokens](../packages/tokens/README.md) | Colours, sizes, fonts, scales and icons |
 | [sky](../packages/sky/README.md) | Drawings of the air |
 | [map](../packages/map/README.md) | Map, gestures and 3D view |

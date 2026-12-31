@@ -1,7 +1,6 @@
 /** The keyboard shortcuts (shell/keys.ts). */
+import { define, S } from '@av/state';
 import { Icon, Switch } from '@av/ui';
-import { define } from '../../core/run.ts';
-import { S } from '../../core/state.ts';
 import { PageHead } from '../../parts/Head.tsx';
 
 export const KEYS: readonly { readonly keys: readonly string[]; readonly does: string }[] = [

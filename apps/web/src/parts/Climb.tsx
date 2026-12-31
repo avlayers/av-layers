@@ -1,8 +1,8 @@
 /** The lift of an hour in the colour of its climb rate, as in the windgram. */
 import { isGrounded, type Facts, type Spot } from '@av/pilot';
 import { rises } from '@av/air';
+import { format, heightText } from '@av/state';
 import { liftStep } from '@av/tokens';
-import { format, heightText } from '../core/format.ts';
 
 /** A climb rate on its colour. */
 export const ClimbRate = ({ climb }: { readonly climb: number }) => (

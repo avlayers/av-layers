@@ -1,7 +1,7 @@
 /** Marks with a command: launches with their verdict, and the other marks of the flat map. */
 import { callText, type Spot } from '@av/pilot';
+import { assessNow, markOf } from '@av/state';
 import { markSvg } from '@av/ui';
-import { assessNow, markOf } from '../../core/assessment.ts';
 import { launchesInView, TAB_STOPS, type Shown } from '../../map/launches.ts';
 import { standingMarks } from '../../map/standing.ts';
 import { openTool, opening } from '../../map/tools.ts';

@@ -4,7 +4,7 @@ import { shapes } from '@av/sky';
 import { windAt } from '@av/air';
 import { clamp, f, mix } from '@av/air/math';
 import { circle, group, path } from '@av/sky/svg';
-import { S, shownLayer } from '../../core/state.ts';
+import { S, shownLayer } from '@av/state';
 import { valueReader } from '../../map/fields.ts';
 import { verdictOnMap } from '../../map/layers.ts';
 import { isMapHidden } from '../../parts/pane/index.ts';

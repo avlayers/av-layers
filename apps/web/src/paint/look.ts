@@ -1,8 +1,6 @@
 /** The look of the open theme. */
+import { S, shownLayer, viewShade, type Theme } from '@av/state';
 import { land, landUnderLayer, type LandTheme } from '@av/tokens';
-import type { Theme } from '../core/design.ts';
-import { S, shownLayer } from '../core/state.ts';
-import { viewShade } from '../core/view.ts';
 
 const styles = (): Readonly<Record<Theme, LandTheme>> => (shownLayer() ? landUnderLayer : land);
 export const landNow = (): LandTheme => styles()[S.theme];

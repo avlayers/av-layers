@@ -1,6 +1,5 @@
 /** Pictures to share. The recipient may not know the symbols, so they have the verdict, the reason, the place and the time in words. */
-import { stillLoading } from '../../core/assessment.ts';
-import { S } from '../../core/state.ts';
+import { S, stillLoading } from '@av/state';
 import type { Shot } from './card.ts';
 import { launchShot } from './launch.ts';
 

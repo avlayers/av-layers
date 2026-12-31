@@ -3,10 +3,8 @@ import { bordersOf, valueOf, type Airspace } from '@av/feed';
 import { strokeOn, trace, type Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
 import { perObject } from '@av/air/cache';
+import { S, shownLayer, viewBox, viewFeed } from '@av/state';
 import { drawn, mapStyle, type MapStyle } from '@av/tokens';
-import { viewFeed } from '../core/feed.ts';
-import { S, shownLayer } from '../core/state.ts';
-import { viewBox } from '../core/view.ts';
 import { linesReading } from './fields.ts';
 import { isDarkMap } from '../paint/look.ts';
 

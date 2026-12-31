@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { clockAt, LOADING } from '@av/feed';
 import { xy } from '@av/pilot';
-import { S } from '../src/core/state.ts';
+import { S } from '@av/state';
 import { tellMissed } from '../src/places/follow.ts';
 import { linkTo } from '../src/share/send.ts';
 import { changed, find, go, has, open, pass, settle, textOf, use } from './app.ts';

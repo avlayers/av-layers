@@ -6,11 +6,10 @@ import { isWarning } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f } from '@av/air/math';
 import { group, path, rect, words } from '@av/sky/svg';
+import { firstHour, type Bar, type Bars } from '@av/state';
 import { iconSizes, drawnScale, liftStep, type DrawnSize } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
-import type { Bar, Bars } from '../core/bar.ts';
-import { firstHour } from '../core/time.ts';
 import { runsOf, type Run } from './runs.ts';
 
 export const isHill = ({ height }: Bar): boolean => height > 0.001;

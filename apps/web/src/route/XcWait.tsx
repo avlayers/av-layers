@@ -1,6 +1,6 @@
 /** In place of the XC finder and of its list: the search, or no signal for it. */
+import { feed } from '@av/state';
 import { Blank, Loading } from '@av/ui';
-import { feed } from '../core/feed.ts';
 
 export const XcWait = ({ online = feed().online }: { readonly online?: boolean }) =>
   online ? (

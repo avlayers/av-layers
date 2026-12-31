@@ -3,15 +3,23 @@ import { valueOf } from '@av/feed';
 import { distance, isWarning, latLon, lengthOf, NO_CALL, rainCall, REASONS, type Pos } from '@av/pilot';
 import { HOUR_MS } from '@av/air/math';
 import { drawing } from '@av/sky/svg';
+import {
+  act,
+  beforeDraw,
+  clockNow,
+  dayOf,
+  define,
+  format,
+  lastHour,
+  missedMoment,
+  openPage,
+  pickupPlan,
+  S,
+  timeText,
+  weekOf
+} from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Button, Icon, Sign, Svg } from '@av/ui';
-import { clockNow, missedMoment, timeText } from '../core/clock.ts';
-import { weekOf } from '../core/forecast.ts';
-import { format } from '../core/format.ts';
-import { openPage } from '../core/navigation.ts';
-import { act, beforeDraw, define } from '../core/run.ts';
-import { pickupPlan, S } from '../core/state.ts';
-import { dayOf, lastHour } from '../core/time.ts';
 import { glideNow } from '../glide/model.ts';
 import { glideGround } from '../glide/start.ts';
 import { miniMap } from '../map/mini.ts';

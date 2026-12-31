@@ -3,14 +3,21 @@ import type { ComponentType } from 'preact';
 import { valueOf } from '@av/feed';
 import { lengthOf, type Flight } from '@av/pilot';
 import { faiOverlay } from '@av/pilot/fai';
+import {
+  CLEARANCE,
+  feed,
+  format,
+  isWide,
+  keptRoute,
+  lazyUntilLoaded,
+  loaded,
+  ROUTE_PAGES,
+  S,
+  selectTurn,
+  stableOrigin,
+  type RoutePage
+} from '@av/state';
 import { Fab, IconButton, Sign, Svg } from '@av/ui';
-import { feed } from '../core/feed.ts';
-import { stableOrigin } from '../core/forecast.ts';
-import { format } from '../core/format.ts';
-import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
-import { CLEARANCE, keptRoute, selectTurn } from '../core/routes.ts';
-import { isWide } from '../core/size.ts';
-import { ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
 import { nameAround, nameOfTurn } from '../map/near.ts';
 import { Head, judged } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';

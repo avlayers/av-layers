@@ -2,7 +2,7 @@
 import type { Spot } from '@av/pilot';
 import { climbAt, featuresAt, type Day, type Found } from '@av/air';
 import { topicOf, WORDS, type Topic } from '@av/sky';
-import { format } from '../core/format.ts';
+import { format } from '@av/state';
 import { airOfDay } from '../paint/place.ts';
 
 export interface Finding {

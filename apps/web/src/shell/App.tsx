@@ -1,12 +1,21 @@
 /** The root component. It is drawn again after every change of the state. */
 import { useEffect } from 'preact/hooks';
+import {
+  BIG,
+  isLandscape,
+  isLoadingCommand,
+  isShort,
+  isStill,
+  isWide,
+  lazyUntilLoaded,
+  listWidth,
+  loaded,
+  paneWidth,
+  S,
+  type Message
+} from '@av/state';
 import { land } from '@av/tokens';
 import { Icon, Loading } from '@av/ui';
-import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
-import { isStill } from '../core/motion.ts';
-import { isLoadingCommand } from '../core/run.ts';
-import { BIG, isLandscape, isShort, isWide, listWidth, paneWidth } from '../core/size.ts';
-import { S, type Message } from '../core/state.ts';
 import { MapView } from '../map/MapView.tsx';
 import { ReliefView } from '../parts/doors.tsx';
 import { Cover } from './Cover.tsx';

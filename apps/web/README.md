@@ -17,9 +17,9 @@ server. `?full` fills in the data that no server supplies yet. `?net=off`,
 
 ## How it works
 
-The state is one plain object, `S`. Commands, written `name:argument`, change it, and
-every frame draws the page from it. Markup, keyboard shortcuts, links and tests use
-the same commands.
+The state is one plain object, `S` of [`@av/state`](../../packages/state/README.md).
+Commands, written `name:argument`, change it, and every frame draws the page from it.
+Markup, keyboard shortcuts, links and tests use the same commands.
 
 Data come from the [feed](../../packages/feed/README.md) as readings: ready, loading
 or blank. [`@av/pilot`](../../packages/pilot/README.md) turns them into calls.
@@ -27,8 +27,8 @@ or blank. [`@av/pilot`](../../packages/pilot/README.md) turns them into calls.
 The launches in view and their calls load first, and the land waits for them. Panes and
 pages load on first use, or before it once the app is idle.
 
-A folder imports only from the layers below it, which lint checks. `core` at the
-bottom is the logic, without any design. `dom` measures and touches the page.
+A folder imports only from the layers below it, which lint checks. `dom` at
+the bottom measures and touches the page.
 
 ## Style
 

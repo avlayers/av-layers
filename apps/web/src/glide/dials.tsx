@@ -2,12 +2,9 @@
 import { compact, GLIDE_RANGES, WING_RANGES, type ValueRange } from '@av/pilot';
 import { clamp, stepped } from '@av/air/math';
 import { asSlider } from '@av/sky/svg';
+import { define, format, glideWing, named, render, S, type GlideSettings } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Word } from '@av/ui';
-import { format } from '../core/format.ts';
-import { render } from '../core/frames.ts';
-import { define, named } from '../core/run.ts';
-import { glideWing, S, type GlideSettings } from '../core/state.ts';
 import { DIAL_PX, inSteps, slider } from '../dom/touch.ts';
 import { glideStart } from './start.ts';
 

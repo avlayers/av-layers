@@ -1,8 +1,7 @@
 /** The search results for the typed text. */
 import { lackOf, mapReading, ready, valueOf, type Found, type Reading } from '@av/feed';
 import { distance, latLon, placeId, xy, type LatLon, type Pos, type Spot } from '@av/pilot';
-import { feed } from '../../core/feed.ts';
-import { positionNow, S } from '../../core/state.ts';
+import { feed, positionNow, S } from '@av/state';
 
 /** The command for a place: `go-town:47.2,11.4,Innsbruck`. */
 export const goTo = (kind: Found['kind'], { lat, lon }: LatLon, name = ''): string =>

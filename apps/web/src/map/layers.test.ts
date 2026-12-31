@@ -1,11 +1,9 @@
 import { beforeEach, expect, it } from 'vitest';
 import { DEFAULT_LIMITS, IMPERIAL, kmh, METRIC, windVerdict, type Spot, type Verdict } from '@av/pilot';
 import { verdictOf } from '@av/air';
+import { limitsNow, reset, S, strainNow, type Assessment } from '@av/state';
 import { overLimit, stepOf } from '@av/tokens';
 import { LOOSE, STRICT } from '../../../../packages/pilot/test/limits.ts';
-import type { Assessment } from '../core/assessment.ts';
-import { limitsNow, strainNow } from '../core/limits.ts';
-import { reset, S } from '../core/state.ts';
 import { LAYERS } from './layers.ts';
 
 beforeEach(() => {

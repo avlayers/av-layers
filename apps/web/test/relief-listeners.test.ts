@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { frame } from '../src/core/size.ts';
+import { frame } from '@av/state';
 import { cover, NOTHING } from '../src/parts/pane/cover.ts';
 import { reliefView } from '../src/relief/host.tsx';
 import { go, open } from './app.ts';

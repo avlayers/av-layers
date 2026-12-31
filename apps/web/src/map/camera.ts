@@ -2,11 +2,20 @@
 import { edges, fitView, freeAt, NO_INSETS, toScreen, WHOLE_WORLD, type Insets, type Range, type Size } from '@av/map';
 import { WORLD, xNear, type Pos, type View } from '@av/pilot';
 import { clamp, easeInOut, mix } from '@av/air/math';
+import {
+  animate,
+  assign,
+  frame,
+  isAnimating,
+  isPaneBeside,
+  isStill,
+  render,
+  S,
+  shownLayer,
+  stopAnimation,
+  type Extent
+} from '@av/state';
 import { durations, heights } from '@av/tokens';
-import { render } from '../core/frames.ts';
-import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
-import { frame, isPaneBeside } from '../core/size.ts';
-import { assign, S, shownLayer, type Extent } from '../core/state.ts';
 import { safeTop } from '../dom/measure.ts';
 import { hasLegend, hidesMap, rests } from '../parts/pane/index.ts';
 import { openTool } from './tools.ts';

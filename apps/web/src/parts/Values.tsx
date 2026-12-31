@@ -2,8 +2,8 @@
 import { NO_GUSTS, UNKNOWN, type Wind } from '@av/air';
 import { shapes } from '@av/sky';
 import { drawing } from '@av/sky/svg';
+import { format } from '@av/state';
 import { Svg } from '@av/ui';
-import { format } from '../core/format.ts';
 
 const ARROW = { width: 20, height: 20, view: [-10, -10, 20, 20] } as const;
 interface WindProps {

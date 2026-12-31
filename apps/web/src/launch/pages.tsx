@@ -2,9 +2,8 @@
 import type { ComponentType } from 'preact';
 import { useRef } from 'preact/hooks';
 import type { Spot } from '@av/pilot';
+import { isLandscape, LAUNCH_PAGES, S, type LaunchPage } from '@av/state';
 import { IconButton, Svg } from '@av/ui';
-import { isLandscape } from '../core/size.ts';
-import { LAUNCH_PAGES, S, type LaunchPage } from '../core/state.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { dayHeight, isDeep, tallHeight } from '../parts/pane/index.ts';
 import { meteogram } from './meteogram/index.ts';

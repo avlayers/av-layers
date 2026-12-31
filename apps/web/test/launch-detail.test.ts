@@ -2,14 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, valueOf, type Feed } from '@av/feed';
 import { windAt, type Hour, type Level } from '@av/air';
+import { assess, detailVersion, invalidate, S } from '@av/state';
 import { fromRun } from '../../../packages/feed/src/standin.ts';
 import type { Column } from '../../../packages/feed/src/live/maps/column.ts';
 import { hourAt as mapHourAt, type Readers } from '../../../packages/feed/src/live/maps/hours.ts';
 import { blow, noon } from '../../../packages/pilot/test/noon.ts';
-import { assess } from '../src/core/assessment.ts';
-import { invalidate } from '../src/core/feed.ts';
-import { detailVersion } from '../src/core/forecast.ts';
-import { S } from '../src/core/state.ts';
 import {
   barNow,
   changed,

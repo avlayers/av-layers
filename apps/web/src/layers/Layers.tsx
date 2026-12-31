@@ -1,18 +1,29 @@
 /** The layer picker: one coloured layer, any number of overlays, and the map style. */
 import { blank, worstLack, type MapItem, type Reading } from '@av/feed';
 import { mix } from '@av/air/math';
+import {
+  chosen,
+  forecastPlace,
+  fullHour,
+  middle,
+  msOf,
+  OPACITY,
+  OVERLAYS,
+  render,
+  runAt,
+  S,
+  viewArea,
+  viewFeed,
+  whyMissing,
+  XC_SHAPES,
+  XC_WINDOWS,
+  XC_WING_OPTIONS,
+  type Lack,
+  type Overlay
+} from '@av/state';
 import { land, type LandName } from '@av/tokens';
 import { Icon, Segments, Slider, spoken, Svg, Toggle } from '@av/ui';
-import { forecastPlace } from '../core/bars.ts';
-import { fullHour, msOf } from '../core/clock.ts';
-import { chosen, viewFeed } from '../core/feed.ts';
-import { runAt } from '../core/forecast.ts';
-import { render } from '../core/frames.ts';
-import { whyMissing, type Lack } from '../core/lack.ts';
-import { middle, OPACITY, OVERLAYS, S, type Overlay } from '../core/state.ts';
 import { slider } from '../dom/touch.ts';
-import { viewArea } from '../core/view.ts';
-import { XC_SHAPES, XC_WING_OPTIONS, XC_WINDOWS } from '../core/xc-wings.ts';
 import { layerReading, windArea, xcDayAt, xcHour } from '../map/fields.ts';
 import { isTooWide } from '../map/launches.ts';
 import { COLOURS, LAYERS, type Colour } from '../map/layers.ts';

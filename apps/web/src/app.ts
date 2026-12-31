@@ -2,16 +2,20 @@
 import { h, render as renderInto } from 'preact';
 import type { Feed } from '@av/feed';
 import type { Ground } from '@av/map';
+import {
+  beat,
+  beginDraw,
+  connect,
+  isSavingData,
+  onTrend,
+  runBeforeDraw,
+  S,
+  setDraw,
+  startHour,
+  syncClock
+} from '@av/state';
 import type { LandTheme } from '@av/tokens';
-import { syncClock } from './core/clock.ts';
-import { startHour } from './core/first.ts';
-import { beat, setDraw } from './core/frames.ts';
 import './dom/install.ts';
-import { beginDraw, connect } from './core/feed.ts';
-import { isSavingData } from './core/net.ts';
-import { runBeforeDraw } from './core/run.ts';
-import { S } from './core/state.ts';
-import { onTrend } from './core/trend.ts';
 import { watchSize } from './dom/measure.ts';
 import './layers/commands.ts';
 import { measureCovers } from './map/covers.ts';

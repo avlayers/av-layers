@@ -1,8 +1,7 @@
 /** The example skies: test days of v1, some of them recorded, and cases that those do not have. They load with the first visit to the guide. */
 import { blank, LOADING, ready, type Reading } from '@av/feed';
 import { readDay, type Day, type Place } from '@av/air';
-import { render } from '../../core/frames.ts';
-import { watch } from '../../core/run.ts';
+import { render, watch } from '@av/state';
 import { openHour, type Sky } from './packed.ts';
 import file from './skies.json?url';
 

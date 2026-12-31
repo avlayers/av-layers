@@ -1,9 +1,8 @@
 /** Offline, the map outside of the saved areas is shaded. */
 import { BESIDE, reaches, valueOf, type Extent } from '@av/feed';
 import { trace, type Stage } from '@av/map';
+import { feed, msOf } from '@av/state';
 import type { MapStyle } from '@av/tokens';
-import { msOf } from '../core/clock.ts';
-import { feed } from '../core/feed.ts';
 import { mapHour } from './tools.ts';
 
 /** Drawn at half the resolution. */

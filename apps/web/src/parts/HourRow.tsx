@@ -2,10 +2,8 @@
 import type { ComponentChildren } from 'preact';
 import { useId } from 'preact/hooks';
 import { ready, type Reading } from '@av/feed';
+import { barsOf, hourOf, S, type Bars } from '@av/state';
 import { Svg } from '@av/ui';
-import { barsOf, type Bars } from '../core/bar.ts';
-import { S } from '../core/state.ts';
-import { hourOf } from '../core/time.ts';
 import { hoursOn } from '../paint/chart.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { dayStrip } from '../paint/strip.ts';

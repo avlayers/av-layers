@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOADING, ready, valueOf, type Extent } from '@av/feed';
 import type { Box } from '@av/pilot';
+import { S } from '@av/state';
+import type { Store } from '@av/state/store';
 import { WIPE_KEY } from '@av/versions';
-import { S } from '../src/core/state.ts';
-import type { Store } from '../src/core/store/index.ts';
 import { writeBack } from '../src/shell/writeback.ts';
 import {
   changed,

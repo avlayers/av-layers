@@ -3,13 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, mapReading, ready, XC_POLARS_LIST } from '@av/feed';
 import { fitView, toScreen, WHOLE_WORLD } from '@av/map';
 import { bareSpot, between, boxOf, distance, latLon, lengthOf, passingAt, WORLD, xy } from '@av/pilot';
-import { barsName, forecastPlace, representative } from '../src/core/bars.ts';
-import { clockNow, msOf } from '../src/core/clock.ts';
-import { routeRun } from '../src/core/forecast.ts';
-import { readLink, writeLink } from '../src/core/link/index.ts';
-import { activeSchedule, keptRoute } from '../src/core/routes.ts';
-import { S } from '../src/core/state.ts';
-import { XC_WING_OPTIONS } from '../src/core/xc-wings.ts';
+import * as state from '@av/state';
+import { readLink, writeLink } from '@av/state/link';
 import { follow } from '../src/places/follow.ts';
 import { briefCall } from '../src/route/brief.ts';
 import { inViewRoute } from '../src/route/commands.ts';
@@ -19,6 +14,8 @@ import { writeBack } from '../src/shell/writeback.ts';
 import { crossingFeed, mismatchRuns, UNFLYABLE_CASES, unflyableEstimate, withRun } from './xc-crossing.ts';
 import * as app from './app.ts';
 
+const { activeSchedule, barsName, clockNow, forecastPlace, keptRoute, msOf, representative } = state;
+const { routeRun, S, XC_WING_OPTIONS } = state;
 const { changed, DESKTOP, feed, find, go, has, NOON, open, pass, PHONE, resize, root, settle, textOf, textsOf, use } =
   app;
 const runTo = async (...args: Parameters<typeof withRun>) => {

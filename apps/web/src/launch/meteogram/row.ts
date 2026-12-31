@@ -2,10 +2,9 @@
 import type { CheckId, Spot, Verdict } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { circle, rect, words } from '@av/sky/svg';
+import { NOTHING_THERE, type Assessment } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt } from '@av/ui';
-import type { Assessment } from '../../core/assessment.ts';
-import { NOTHING_THERE } from '../../core/lack.ts';
 import { failed, type Hours } from '../../paint/chart.ts';
 import { dots } from '../../paint/hills.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';

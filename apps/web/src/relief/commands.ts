@@ -1,9 +1,6 @@
 /** Commands of the 3D view. */
 import type { View } from '@av/pilot';
-import { render } from '../core/frames.ts';
-import { closeRelief, putOverPanes } from '../core/navigation.ts';
-import { act, define } from '../core/run.ts';
-import { assign, isIn3d, S } from '../core/state.ts';
+import { act, assign, closeRelief, define, isIn3d, putOverPanes, render, S } from '@av/state';
 import { showAgain } from '../map/camera.ts';
 import { startOverMap } from './aim.ts';
 import { followNow, loadGround, middleNow, reliefView, returnFocus, startOver } from './host.tsx';

@@ -3,7 +3,7 @@ import { valueOf } from '@av/feed';
 import { isSummit, isTown, type Name } from '@av/map';
 import { distance, latLon, xNear, type Pos } from '@av/pilot';
 import { minBy } from '@av/air/math';
-import { launchOfTurnpoint } from '../core/placeat.ts';
+import { launchOfTurnpoint } from '@av/state';
 import { mapStage } from './MapView.tsx';
 
 const SUMMIT_M = 600;

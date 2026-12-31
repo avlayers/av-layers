@@ -1,10 +1,8 @@
 /** The left column of the wide layout: launches with their week. */
+import { BIG, dayOf, S } from '@av/state';
 import { Fab } from '@av/ui';
 import { DayNames, Foot, Names, useList } from '../../board/parts.tsx';
 import { WeekRow } from '../../board/WeekRow.tsx';
-import { BIG } from '../../core/size.ts';
-import { S } from '../../core/state.ts';
-import { dayOf } from '../../core/time.ts';
 
 /** Width of a week in the list, px. */
 const WEEK_W = BIG.list - 8;

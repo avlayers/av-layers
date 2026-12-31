@@ -2,7 +2,7 @@
 import { isWarning, type Verdict } from '@av/pilot';
 import { NO_GUSTS, type Wind } from '@av/air';
 import { shapes } from '@av/sky';
-import { format } from '../core/format.ts';
+import { format } from '@av/state';
 
 const ARROW = 15;
 /** Null is not known, undefined has no text. */

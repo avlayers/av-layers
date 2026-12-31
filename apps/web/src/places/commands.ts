@@ -1,12 +1,19 @@
 /** Commands for places. */
 import type { Pos, Spot } from '@av/pilot';
-import { representative } from '../core/bars.ts';
-import { feed } from '../core/feed.ts';
-import { foldPages, unfoldPages } from '../core/navigation.ts';
-import { act, define, positionIn, toast } from '../core/run.ts';
-import { isLandscape } from '../core/size.ts';
-import { openPlace, S } from '../core/state.ts';
-import { isInView } from '../core/view.ts';
+import {
+  act,
+  define,
+  feed,
+  foldPages,
+  isInView,
+  isLandscape,
+  openPlace,
+  positionIn,
+  representative,
+  S,
+  toast,
+  unfoldPages
+} from '@av/state';
 import { flyTo, lookAt } from '../map/camera.ts';
 import { offerBelow } from '../map/tools.ts';
 import { paneView } from '../parts/panes.ts';

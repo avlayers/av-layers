@@ -5,12 +5,22 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Spot } from '@av/pilot';
+import {
+  define,
+  foldPages,
+  isLandscape,
+  isPaneBeside,
+  isWide,
+  LAUNCH_PAGES,
+  launchPage,
+  named,
+  paneWidth,
+  S,
+  SPANS,
+  stillLoading,
+  type LaunchPage
+} from '@av/state';
 import { IconButton } from '@av/ui';
-import { stillLoading } from '../core/assessment.ts';
-import { foldPages } from '../core/navigation.ts';
-import { define, named } from '../core/run.ts';
-import { isLandscape, isPaneBeside, isWide, paneWidth } from '../core/size.ts';
-import { LAUNCH_PAGES, launchPage, S, SPANS, type LaunchPage } from '../core/state.ts';
 import { Nothing } from '../parts/Nothing.tsx';
 import { isDeep, scrollTo, showPage } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';

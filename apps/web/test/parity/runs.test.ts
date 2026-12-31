@@ -5,14 +5,11 @@ import { expect, it } from 'vitest';
 import { formatRunAge, lateRun, runCycle, type PinnedBuild } from '@av/client';
 import { clockAt, ready, waitingFeed, type Week } from '@av/feed';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
+import { connect, reset, runText, syncClock } from '@av/state';
 import { isNewer } from '../../../../packages/feed/src/live/runs/newer.ts';
 import { runFrom } from '../../../../packages/feed/src/live/runs/run.ts';
 import { formatModelResolutionKm } from '../../../preview/src/features/controls/topbar-model';
 import { laterBuild } from '../../../preview/src/features/forecast/run-update';
-import { syncClock } from '../../src/core/clock.ts';
-import { connect } from '../../src/core/feed.ts';
-import { runText } from '../../src/core/forecast.ts';
-import { reset } from '../../src/core/state.ts';
 import { Signal } from '../../src/shell/Signal.tsx';
 
 const CYCLES = ['2026-12-24T18:00:00.000Z', '2026-12-25T00:00:00.000Z'];

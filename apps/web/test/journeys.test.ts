@@ -1,9 +1,7 @@
 /** Makes every tap of the journeys, and writes them with what is on the screen then into docs/journeys.md. `-u` updates the file. */
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { momentText, msOf } from '../src/core/clock.ts';
-import { inPane, type InPane } from '../src/core/size.ts';
-import { FULL_PAGES, LAUNCH_PAGES, NEW_MAP, ROUTE_PAGES, S } from '../src/core/state.ts';
+import { FULL_PAGES, inPane, LAUNCH_PAGES, momentText, msOf, NEW_MAP, ROUTE_PAGES, S, type InPane } from '@av/state';
 import { find, findAll, fullFeed, go, open, settle, textOf, use } from './app.ts';
 import { JOURNEYS, type Step } from './journeys.ts';
 

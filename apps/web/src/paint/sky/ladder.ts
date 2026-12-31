@@ -2,9 +2,8 @@
 import { isLifting } from '@av/pilot';
 import type { Wind } from '@av/air';
 import { placed, widthOf, words } from '@av/sky/svg';
+import { format, heightText, verdictAloft, verdictAtLaunch } from '@av/state';
 import { liftStep } from '@av/tokens';
-import { format, heightText } from '../../core/format.ts';
-import { verdictAloft, verdictAtLaunch } from '../../core/limits.ts';
 import { windBetween, type Moment } from '../moment.ts';
 import { windChip } from '../windchip.ts';
 import { wing } from '../wing.ts';

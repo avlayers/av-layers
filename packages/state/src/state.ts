@@ -222,7 +222,7 @@ export interface Message {
 }
 
 export interface State {
-  /** The current time in hours of the app's clock (core/time.ts). */
+  /** The current time in hours of the app's clock (time.ts). */
   t: number;
   /** The time is being dragged. */
   scrub: boolean;

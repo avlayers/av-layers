@@ -1,10 +1,7 @@
 /** The settings: limits, units and appearance, links to the other pages, and the version of the app. */
+import { define, feed, isWide, S, type FullPage } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Switch } from '@av/ui';
-import { feed } from '../../core/feed.ts';
-import { define } from '../../core/run.ts';
-import { isWide } from '../../core/size.ts';
-import { S, type FullPage } from '../../core/state.ts';
 import { PageHead } from '../../parts/Head.tsx';
 import { nameOfPage } from '../../parts/panes.ts';
 import { linkTo, sendLink } from '../../share/send.ts';

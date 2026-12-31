@@ -2,8 +2,7 @@
 import type { Subject } from '@av/map/relief';
 import { bearing, boxOf, distance, metresPerUnit, type Pos, type Spot } from '@av/pilot';
 import { clamp, mix } from '@av/air/math';
-import { frame } from '../core/size.ts';
-import { S } from '../core/state.ts';
+import { frame, S } from '@av/state';
 import { openView, type OpenView } from './open.ts';
 
 type Aim = Omit<Subject, 'id'>;

@@ -3,8 +3,7 @@ import { pointName, quantity, type Spot } from '@av/pilot';
 import { isLight, RULES, sideOf } from '@av/air';
 import type { PartName } from '@av/sky';
 import { minBy } from '@av/air/math';
-import { assess } from '../core/assessment.ts';
-import { format, heightText } from '../core/format.ts';
+import { assess, format, heightText } from '@av/state';
 
 const SIDES = { front: 'headwind', side: 'crosswind', behind: 'tailwind' } as const;
 /** What a drawn height is. */

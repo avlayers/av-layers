@@ -4,9 +4,8 @@ import { area as fill, FINE, line, quad, type Corners, type FrameContext, type V
 import { areasOf, limitsOver, type Pos } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import { mix } from '@av/air/math';
+import { feed, S } from '@av/state';
 import { objects3d } from '@av/tokens';
-import { feed } from '../../core/feed.ts';
-import { S } from '../../core/state.ts';
 import { airspaceInks } from '../../map/lines.ts';
 import { cutNow, zoneIn } from '../../zone/cut.ts';
 import { inked, type SceneObjects } from './shared.ts';

@@ -1,10 +1,6 @@
 /** The forecast models that cover this place, with their hours on the open day. */
+import { dayOf, feed, forecastPlace, middle, modelBars, noonOf, runAt, S } from '@av/state';
 import { Blank } from '@av/ui';
-import { forecastPlace, modelBars } from '../core/bars.ts';
-import { feed } from '../core/feed.ts';
-import { runAt } from '../core/forecast.ts';
-import { middle, S } from '../core/state.ts';
-import { dayOf, noonOf } from '../core/time.ts';
 import { ModelRows } from '../parts/ModelRows.tsx';
 
 export function Models({ w }: { readonly w: number }) {

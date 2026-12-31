@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { expect, it } from 'vitest';
 import type { GlideMap } from '@av/pilot';
+import { S } from '@av/state';
 import { rgb, scales } from '@av/tokens';
 import { furnish, imagesOn } from '../../../test/pens.ts';
-import { S } from '../../core/state.ts';
 import { linesOf, pictureOf } from './picture.ts';
 
 furnish({ w: 390, h: 844 });

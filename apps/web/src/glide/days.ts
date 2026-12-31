@@ -1,12 +1,7 @@
 /** The hours of a glide on the time bar: its verdict, and the lift at its start. */
 import { LOADING, missing } from '@av/feed';
 import { latLon } from '@av/pilot';
-import { factsAt } from '../core/assessment.ts';
-import { barOf, NO_BAR, type Bar } from '../core/bar.ts';
-import { provideBars } from '../core/bars.ts';
-import { flightBars } from '../core/flightbars.ts';
-import { S } from '../core/state.ts';
-import { dayOf } from '../core/time.ts';
+import { barOf, dayOf, factsAt, flightBars, NO_BAR, provideBars, S, type Bar } from '@av/state';
 import { glideAt, glideKey, glideNow } from './model.ts';
 import { isDragged } from './search.ts';
 import { glideGround, glideStart } from './start.ts';

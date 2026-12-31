@@ -1,13 +1,9 @@
 /** The app with live data: stored settings first, then the link, then the view. Changes are stored from then on. */
 import { loadWithRetry, waitingFeed } from '@av/feed';
+import { act, connect, feed, firstPlace, isCommand, render, S, startHour } from '@av/state';
+import { readLink } from '@av/state/link';
+import { borrowSettings, countVisit, isFirstVisit, localStore, restore } from '@av/state/store';
 import { start } from './app.ts';
-import { connect, feed } from './core/feed.ts';
-import { firstPlace, startHour } from './core/first.ts';
-import { render } from './core/frames.ts';
-import { readLink } from './core/link/index.ts';
-import { act, isCommand } from './core/run.ts';
-import { S } from './core/state.ts';
-import { borrowSettings, countVisit, isFirstVisit, localStore, restore } from './core/store/index.ts';
 import { follow, tellMissed } from './places/follow.ts';
 import { firstLook, preloadLand } from './shell/firstlook.ts';
 import { reloadOnDeploy } from './shell/fresh.ts';

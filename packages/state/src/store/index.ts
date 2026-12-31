@@ -14,7 +14,9 @@ import { SETTINGS, settingsNow } from './settings.ts';
 import { fieldsIn, read, write, type Entry, type Store } from './storage.ts';
 import { defaultUnits, UNIT_ENTRIES, useDefaultUnits } from './units.ts';
 
-export { localStore, type Store } from './storage.ts';
+export { choose, ownValue } from './borrowed.ts';
+export { PLACES } from './places.ts';
+export { localStore, read, write, type Store } from './storage.ts';
 
 const VIEW: Entry = {
   key: VIEW_KEY,

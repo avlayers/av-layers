@@ -1,10 +1,8 @@
 /** The models of this place with their last run, and the data sources of the app. */
 import { daysOf, valueOf, type Run } from '@av/feed';
 import type { Credit } from '@av/map';
+import { feed, middle, momentText } from '@av/state';
 import { Icon } from '@av/ui';
-import { momentText } from '../../core/clock.ts';
-import { feed } from '../../core/feed.ts';
-import { middle } from '../../core/state.ts';
 import { mapStage } from '../../map/MapView.tsx';
 import { PageHead } from '../../parts/Head.tsx';
 import { LinkLine } from '../Line.tsx';

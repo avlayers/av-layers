@@ -1,7 +1,6 @@
 /** The models behind the numbers, and their accuracy. */
 import { daysOf, valueOf } from '@av/feed';
-import { feed } from '../../core/feed.ts';
-import { middle } from '../../core/state.ts';
+import { feed, middle } from '@av/state';
 import { Line, Sign, Text } from '../parts.tsx';
 import { ACCURACY, CLOUDY, NOT_FORECAST } from '../words.ts';
 

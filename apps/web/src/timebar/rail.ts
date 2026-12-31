@@ -1,18 +1,37 @@
 /** The scrolling row of days in the time bar, and the marker on it: dragged, scrolling on at an edge, or animated to the current time. */
 import { TAP_PX } from '@av/map';
 import { clamp, mix } from '@av/air/math';
+import {
+  animate,
+  barsName,
+  beat,
+  bestOf,
+  dayHours,
+  dayLabel,
+  dayOf,
+  DAYS,
+  dayText,
+  firstBarDay,
+  firstHour,
+  format,
+  heldToDay,
+  hourAtOffset,
+  hourOf,
+  inPane,
+  isPaneBeside,
+  isStill,
+  nextFrame,
+  offsetOf,
+  openBar,
+  S,
+  scrubTo,
+  shownHour,
+  stopAnimation,
+  type Bar,
+  type Bars
+} from '@av/state';
 import { durations } from '@av/tokens';
 import { markSvg } from '@av/ui';
-import { bestOf, type Bar, type Bars } from '../core/bar.ts';
-import { barsName, openBar } from '../core/bars.ts';
-import { dayLabel, dayText } from '../core/clock.ts';
-import { firstBarDay, scrubTo, shownHour } from '../core/clockwork.ts';
-import { format } from '../core/format.ts';
-import { beat, nextFrame } from '../core/frames.ts';
-import { animate, isStill, stopAnimation } from '../core/motion.ts';
-import { inPane, isPaneBeside } from '../core/size.ts';
-import { S } from '../core/state.ts';
-import { dayHours, dayOf, DAYS, firstHour, heldToDay, hourAtOffset, hourOf, offsetOf } from '../core/time.ts';
 import type { Touch } from '../dom/touch.ts';
 import { hillAt } from '../paint/hills.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';

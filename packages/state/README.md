@@ -1,0 +1,35 @@
+# `@av/state`
+
+What the [web app](../../apps/web/README.md) is doing, without how it looks: the open
+place, pane, time and settings, the commands that change them, and the forecast and
+verdict of what is open.
+
+```ts
+import { act, assessNow, beginDraw, connect, define, endDraw, runBeforeDraw, S, setDraw, syncClock } from '@av/state';
+
+setDraw(() => {
+  beginDraw();
+  syncClock();
+  runBeforeDraw();
+  if (S.site) paint(S.site.name, assessNow(S.site).call.verdict);
+  endDraw();
+});
+connect(feed); // of @av/feed
+define({ words: () => void (S.words = !S.words) });
+act('words'); // the command of data-act="words"; draws in the next frame
+```
+
+- `S` is one plain object. Change it in a command, or call `render()` afterwards.
+- Read forecasts between `beginDraw()` and `endDraw()`: the feed drops what a draw did
+  not ask for. `syncClock()` sets the time zone and the daylight of the open place, and
+  `runBeforeDraw()` clears what was kept for the last draw.
+- `@av/state/link` reads and writes the address, `@av/state/store` the local storage. Both
+  use the formats of v1.
+- The app measures the page: `frame` and `setKeyboard` get the size, `setView` the part of
+  the map on the screen.
+
+[main.ts](../../apps/web/src/main.ts) has the order of a start: `restore` the settings,
+`connect` a feed, set the time, then follow the link.
+
+`Theme` and the `icon` of a `Message` or a `Bar` are names only. A table typed by them, as
+in [look.ts](../../apps/web/src/paint/look.ts), makes the compiler ask for what is missing.

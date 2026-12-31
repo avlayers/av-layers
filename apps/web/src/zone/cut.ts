@@ -3,8 +3,7 @@ import { LOADING, ready, whole, type Airspace, type Reading } from '@av/feed';
 import { boxAround, isUnder, limitsOver, step, type Box, type Pos, type Relief } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import { by } from '@av/air/math';
-import { dataVersion, feed } from '../core/feed.ts';
-import { S } from '../core/state.ts';
+import { dataVersion, feed, S } from '@av/state';
 import { middleOf, piecesIn, type Along, type Piece } from '../paint/zones.ts';
 
 /** Half the length of the cut, m, the number of its pieces, and the resolution of the ground, m. */

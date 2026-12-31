@@ -1,8 +1,7 @@
 /** The wing on the profile, and the values at its place in the line above. */
 import type { Flight } from '@av/pilot';
 import { asSlider } from '@av/sky/svg';
-import { format } from '../core/format.ts';
-import { assign, S } from '../core/state.ts';
+import { assign, format, S } from '@av/state';
 import { followWing, rides } from '../map/ride.ts';
 import { metresNow, routeNow, timeAt, wingNow } from './flight.ts';
 import { metresUnder } from './profile.ts';

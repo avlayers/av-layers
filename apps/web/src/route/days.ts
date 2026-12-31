@@ -2,12 +2,7 @@
 import { LOADING } from '@av/feed';
 import { latLon } from '@av/pilot';
 import { mean } from '@av/air/math';
-import { factsAt } from '../core/assessment.ts';
-import { barFrom, NO_BAR, offerOf, type Bar } from '../core/bar.ts';
-import { provideBars } from '../core/bars.ts';
-import { flightBars } from '../core/flightbars.ts';
-import { stableOrigin } from '../core/forecast.ts';
-import { S } from '../core/state.ts';
+import { barFrom, factsAt, flightBars, NO_BAR, offerOf, provideBars, S, stableOrigin, type Bar } from '@av/state';
 import { inViewRoute } from './commands.ts';
 import { awaited, climbOn, flight, flightKey, selectedPlace } from './flight.ts';
 

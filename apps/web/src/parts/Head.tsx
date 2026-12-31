@@ -2,11 +2,8 @@
 import type { ComponentChildren } from 'preact';
 import { callText, isWarning, nameOf, REASONS, VERDICTS, type Settled } from '@av/pilot';
 import { emsOf } from '@av/sky/svg';
+import { isWide, markOf, reasonWithValue, S } from '@av/state';
 import { Icon, IconButton, Mark, Sign, type MarkKind } from '@av/ui';
-import { markOf } from '../core/assessment.ts';
-import { reasonWithValue } from '../core/reasons.ts';
-import { isWide } from '../core/size.ts';
-import { S } from '../core/state.ts';
 import { nameOfPage } from './panes.ts';
 
 interface HeadProps {

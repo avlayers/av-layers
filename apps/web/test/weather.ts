@@ -2,8 +2,8 @@
 import type { Feed } from '@av/feed';
 import { kmh } from '@av/pilot';
 import type { Hour } from '@av/air';
+import { S } from '@av/state';
 import { blow, QUIET } from '../../../packages/pilot/test/noon.ts';
-import { S } from '../src/core/state.ts';
 import { routeNow } from '../src/route/flight.ts';
 import { eachHour, go, open, setLine, use } from './app.ts';
 

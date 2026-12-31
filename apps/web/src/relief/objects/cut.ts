@@ -2,8 +2,8 @@
 import { line, type Corners, type FrameContext, type Vec3 } from '@av/map/relief';
 import { step } from '@av/pilot';
 import { mix } from '@av/air/math';
+import { S } from '@av/state';
 import { objects3d } from '@av/tokens';
-import { S } from '../../core/state.ts';
 import { HALF } from '../../zone/cut.ts';
 import { inked, type SceneObjects } from './shared.ts';
 

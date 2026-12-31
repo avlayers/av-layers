@@ -1,13 +1,9 @@
 /** The limits of the pilot, as sliders. */
 import { DEFAULT_LIMITS, LIMIT_COLOURS, LIMIT_IDS, LIMIT_RANGES, type LimitId, type Limits } from '@av/pilot';
 import { clamp, mix, stepped } from '@av/air/math';
+import { define, format, limitsNow, limitsOf, named, render, S } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Slider } from '@av/ui';
-import { format } from '../../core/format.ts';
-import { render } from '../../core/frames.ts';
-import { limitsNow, limitsOf } from '../../core/limits.ts';
-import { define, named } from '../../core/run.ts';
-import { S } from '../../core/state.ts';
 import { slider } from '../../dom/touch.ts';
 
 const LIMITS = {

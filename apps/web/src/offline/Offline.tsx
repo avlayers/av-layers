@@ -1,12 +1,8 @@
 /** The areas that are saved for offline use, with their age and size. */
 import { valueOf, type Areas, type SavedArea } from '@av/feed';
 import { circle, drawing, placed } from '@av/sky/svg';
+import { clockNow, dayLabel, dayOf, define, feed, format } from '@av/state';
 import { Blank, Icon, IconButton, Svg } from '@av/ui';
-import { clockNow, dayLabel } from '../core/clock.ts';
-import { feed } from '../core/feed.ts';
-import { format } from '../core/format.ts';
-import { define } from '../core/run.ts';
-import { dayOf } from '../core/time.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { megabytes, sizeText } from './size.ts';
 import { Thumb } from './Thumb.tsx';

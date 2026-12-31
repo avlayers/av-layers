@@ -1,8 +1,5 @@
 /** The address for questions, and the email that reports a problem. */
-import { forecastPlace } from '../core/bars.ts';
-import { momentText, msOf } from '../core/clock.ts';
-import { runAt } from '../core/forecast.ts';
-import { middle, S } from '../core/state.ts';
+import { forecastPlace, middle, momentText, msOf, runAt, S } from '@av/state';
 
 export const CONTACT = 'contact@windmark.app';
 

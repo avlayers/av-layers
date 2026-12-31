@@ -1,13 +1,8 @@
 /** The map on the page, and its input. */
 import { useEffect, useRef } from 'preact/hooks';
 import { Stage, type Ground, type Photo } from '@av/map';
+import { act, dayOf, define, isStill, leaveSections, onBeat, positionIn, render, S, shownLayer } from '@av/state';
 import type { LandTheme } from '@av/tokens';
-import { onBeat, render } from '../core/frames.ts';
-import { isStill } from '../core/motion.ts';
-import { leaveSections } from '../core/navigation.ts';
-import { act, define, positionIn } from '../core/run.ts';
-import { S, shownLayer } from '../core/state.ts';
-import { dayOf } from '../core/time.ts';
 import { covered, leavesNoMap, onCover, type Cover } from '../parts/pane/index.ts';
 import { handOver, setScreen } from './camera.ts';
 import { xcKey } from './fields.ts';

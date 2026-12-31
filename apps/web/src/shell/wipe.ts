@@ -1,9 +1,7 @@
 /** Deletes all data of v1 and v2 on this device and reloads. */
+import { define } from '@av/state';
+import { PLACES, stopSaving, write } from '@av/state/store';
 import { WIPE_KEY } from '@av/versions';
-import { define } from '../core/run.ts';
-import { stopSaving } from '../core/store/index.ts';
-import { PLACES } from '../core/store/places.ts';
-import { write } from '../core/store/storage.ts';
 
 /** The caches with the files of the app itself. They stay, so that v1 still opens offline if it is open in another window. */
 const APP_FILES = 'av-shell';
