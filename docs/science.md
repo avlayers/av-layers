@@ -79,16 +79,20 @@ Background: [TopoSCALE](https://doi.org/10.5194/gmd-7-387-2014) and a
 ## Temperature at launch
 
 [`groundAir`](../packages/air/src/read/ground.ts) moves the 2 m temperature from the model's ground
-to launch along the free air, and dry adiabatically where launch is lower. The dew point is the
-profile's at or above the model's ground; below it, the model's 2 m dew point at constant mixing
-ratio, which dry descent keeps ([Stull, Practical Meteorology, eq. 4.4](https://www.eoas.ubc.ca/books/Practical_Meteorology/mse3/Ch04-Moist.pdf#page=9)),
-about 1.8 °C warmer per km. More than 1,000 m below the model's ground both are unknown, and the
-trigger temperature keeps its distance from the model's value. The Windgram's bottom row and the
-values line at launch show them.
+to launch along the free air. Where launch is lower, it follows the lapse of the model's lowest
+300 m, from none (isothermal) to dry adiabatic. In a valley's cold pool, which a coarse model does
+not resolve, this tends to read warm over ICON-EU; GFS's own 2 m value can run colder. Against
+METARs at Alpine valley stations 300 to 1,000 m below the model's ground, it was 1.5 to 3 °C closer
+than the dry adiabat by night and by day, over two midwinter days only (#2372).
+The dew point is the profile's at or above the model's ground; below it, the model's 2 m dew point
+at constant mixing ratio ([Stull, Practical Meteorology, eq. 4.4](https://www.eoas.ubc.ca/books/Practical_Meteorology/mse3/Ch04-Moist.pdf#page=9)),
+about 1.8 °C warmer per km. More than 1,000 m below the model's ground both are unknown. The
+Windgram's bottom row, the values line at launch and v1's Meteogram curves show them; the
+Meteogram's weather symbols and freezing level stay on the model's own 2 m values.
 
-The Sounding's trigger temperature is at the same height. Thermals then rise dry adiabatically to
-250 m above launch ([`triggerOf`](../packages/sky/src/paint/column.ts)). It shows at hours without
-lift.
+The Sounding's trigger temperature is at the same height. Thermals rise dry adiabatically from
+launch to 250 m above it ([`triggerOf`](../packages/sky/src/paint/column.ts)). It shows at hours
+without lift, only above the temperature at launch, and not where that is unknown.
 
 ## Terrain clearance
 

@@ -7,15 +7,23 @@ import { airAt } from './column.ts';
 /** The lift of the forecast does not start farther below its ground, m. */
 const DEEPEST_M = 1000;
 const NO_AIR = { temp: null, dew: null } as const;
+/** The column of an hour that the air at a launch is read from. */
+type GroundColumn = Pick<Hour, 'ground' | 'temp' | 'dew' | 'u' | 'v' | 'levels'>;
+/** Below its ground the forecast's air keeps the lapse of its lowest this many metres, m. */
+const LOWEST_M = 300;
 
 /**
  * Temperature and dew point 2 m above ground at a height. The temperature is that of the forecast, moved from its own
- * ground along the free air, and dry adiabatic below it. The dew point is the profile's at or above that ground, and
- * below it the forecast's at constant mixing ratio, which dry descent keeps (Stull, Practical Meteorology, eq. 4.4);
- * never above the temperature. With too few levels the temperature is the forecast's, and below its ground the dew
- * point too. Both are null more than 1,000 m below that ground.
+ * ground along the free air, and below it along the lapse of its lowest 300 m, between none and dry adiabatic. In a
+ * valley's cold pool this tends to read warm over ICON-EU; GFS's own 2 m value can run colder. The dew point is the
+ * profile's at or above that ground, and below it the forecast's at constant mixing ratio, which air keeps unless it
+ * condenses (Stull, Practical Meteorology, eq. 4.4); never above the temperature. With too few levels the temperature
+ * is the forecast's, and below its ground the dew point too. Both are null more than 1,000 m below that ground.
  */
-export function groundAir(hour: Hour, z: number): { readonly temp: number | null; readonly dew: number | null } {
+export function groundAir(
+  hour: GroundColumn,
+  z: number
+): { readonly temp: number | null; readonly dew: number | null } {
   const { ground, temp, dew, levels } = hour;
   if (ground - z > DEEPEST_M) return NO_AIR;
   const known = levels.flatMap(({ z: height, temp: warm }) =>
@@ -31,7 +39,7 @@ export function groundAir(hour: Hour, z: number): { readonly temp: number | null
   const falls = clamp((first.warm - second.warm) / (second.z - first.z), 0, DRY);
   const atGround = first.warm + falls * (first.z - ground);
   const free = (): number => {
-    if (z < ground) return atGround + DRY * (ground - z);
+    if (z < ground) return atGround + lowest(hour, temp) * (ground - z);
     if (z <= first.z) return first.warm + falls * (first.z - z);
     const above = known.findIndex(level => level.z >= z);
     if (above < 0) return atGround;
@@ -40,6 +48,11 @@ export function groundAir(hour: Hour, z: number): { readonly temp: number | null
   };
   const warm = free() + temp - atGround;
   return { temp: warm, dew: moist === null ? null : Math.min(warm, moist) };
+}
+/** The lapse from the forecast's 2 m `temp` up its lowest 300 m, none to dry adiabatic, K/m; dry if it ends lower. */
+function lowest(hour: GroundColumn, temp: number): number {
+  const top = airAt(hour, hour.ground + LOWEST_M)?.temp;
+  return top === undefined ? DRY : clamp((temp - top) / (LOWEST_M - 2), 0, DRY);
 }
 /**
  * The dew point of air that keeps its mixing ratio changes by this much per metre of height, K/m (Stull, Practical

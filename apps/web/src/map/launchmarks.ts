@@ -92,7 +92,7 @@ const PRIORITY: Readonly<Record<SmallKind, number>> = { unknown: 0, ok: 1, care:
 /** Cell size for deduplicating overlapping small signs, px. */
 const CELL = 5;
 
-/** Traces a small verdict sign centred on `(x, y)`: circle, triangle, or rounded square, matching `@av/ui`. */
+/** Traces a small verdict sign centred on `(x, y)`: circle, triangle, or rounded square, distinct without colour at 8 px. */
 function traceVerdict(c: CanvasRenderingContext2D, kind: SmallKind, x: number, y: number): void {
   c.beginPath();
   if (kind === 'ok') c.arc(x, y, 4, 0, Math.PI * 2);

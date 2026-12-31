@@ -38,6 +38,8 @@ const AREA_CALLS = 4, AREA_WAIT_MS = 2_000, AREA_LEASE_MS = AREA_MS + 1_000, ARE
 // #1574. A negative line result requires coverage of half the circle. Flag partial reads separately.
 const LINE_COVERAGE = { minimum: 0.5, partialBelow: 0.8 } as const;
 const LINE_CLOSURE_M = 1000, LINE_EDGE_CELLS = 1.5, HERE_KM = 2.5;
+/** A ridge whose outline closes inside the box is a line once it runs about this many times longer than it is wide, else a patch. */
+const LINE_MIN_ASPECT = 3;
 const RINGS_KM = [10, 25, 50, 100];
 /** Rain shares count cells at ≥ 0.1 mm/h (drawn) and ≥ 1 mm/h (the star rule's wet hours). */
 const WET_MMH = WEATHER_DISPLAY.rainMinMmH, HEAVY_MMH = STAR_RATING_PARAMETERS.rainHazardMmPerHour;
@@ -512,12 +514,28 @@ function ridges(mosaic: FieldMosaic, grid: Grid, geometry: GridGeometry, spacing
   return [...found.values()];
 }
 
-/** Whether `line` closes on itself: a patch, not a line with ends. */
+/** Whether `line` closes on itself. */
 const isRing = (line: [number, number][]) => distanceM({ lat: line[0]![1], lon: line[0]![0] }, { lat: line.at(-1)![1], lon: line.at(-1)![0] }) < LINE_CLOSURE_M;
 
 /**
- * A ridge's axis and its two tips: the main direction of its outline's points, and the points farthest along it either way. One
- * outline can fold back on itself (a ridge ending inside the box is a U whose two ends sit side by side), so its own ends say neither.
+ * Whether a ridge `length` from tip to tip (`spine`, in east-scaled degrees) is a line: length² over the area its largest outline
+ * encloses reaches `LINE_MIN_ASPECT`. That ratio is a rectangle's length over width and a disc's 4/π; a ragged edge barely moves it.
+ */
+function elongated(rings: [number, number][][], length: number) {
+  const k = Math.cos(rings[0]![0]![1] * Math.PI / 180);
+  let area = 0;
+  for (const ring of rings) {
+    let twice = 0;
+    ring.forEach(([lon, lat], i) => { const [lon2, lat2] = ring[(i + 1) % ring.length]!; twice += (lon * lat2 - lon2 * lat) * k; });
+    area = Math.max(area, Math.abs(twice) / 2);
+  }
+  return length * length >= LINE_MIN_ASPECT * area;
+}
+
+/**
+ * A ridge's axis and its two tips: the main direction of its outline's points, and the points farthest along it either way, `length`
+ * apart. One outline can fold back on itself (a ridge ending inside the box is a U whose two ends sit side by side), so its own ends
+ * say neither.
  */
 function spine(points: [number, number][]) {
   const n = points.length, lon0 = points.reduce((sum, p) => sum + p[0], 0) / n, lat0 = points.reduce((sum, p) => sum + p[1], 0) / n, k = Math.cos(lat0 * Math.PI / 180);
@@ -526,7 +544,7 @@ function spine(points: [number, number][]) {
   // Radians anticlockwise from east of the points' principal axis.
   const angle = Math.atan2(2 * xy, xx - yy) / 2, along = ([lon, lat]: [number, number]) => (lon - lon0) * k * Math.cos(angle) + (lat - lat0) * Math.sin(angle);
   const ends = points.reduce(([lo, hi], p) => [along(p) < along(lo) ? p : lo, along(p) > along(hi) ? p : hi], [points[0]!, points[0]!]);
-  return { axis: AXES[Math.floor((((90 - angle * 180 / Math.PI) % 180 + 180) % 180 + OCTANT_DEG / 2) / OCTANT_DEG) % AXES.length]!, ends };
+  return { length: along(ends[1]!) - along(ends[0]!), axis: AXES[Math.floor((((90 - angle * 180 / Math.PI) % 180 + 180) % 180 + OCTANT_DEG / 2) / OCTANT_DEG) % AXES.length]!, ends };
 }
 
 /** Lines an hour lists, nearest first: it bounds the answer; `longest_bold` covers them all. */
@@ -556,7 +574,8 @@ function convergencePart(read: FieldRead | null, field: Missing, circle: Lattice
     }
     const evaluated = share(valid, circle.count);
     const traced = frame ? ridges(frame.mosaic, grid, geometry, spacingM, place.lon).map(({ bold, members, region, host }): Line => {
-      const points = members.flat(), closed = members.every(isRing), { axis, ends } = spine(points);
+      // A ridge wholly inside the box closes on itself: a long one is a line, a blob or a round ring a patch.
+      const points = members.flat(), { axis, ends, length } = spine(points), patch = members.every(isRing) && !elongated(members, length);
       const distances = points.map(([lon, lat]) => distanceM(place, { lat, lon }) / 1000);
       const near = Math.min(...distances), at = points[distances.indexOf(near)]!;
       const lons = points.map(point => point[0]), lats = points.map(point => point[1]);
@@ -566,9 +585,9 @@ function convergencePart(read: FieldRead | null, field: Missing, circle: Lattice
       });
       return {
         bold, extent_km: Math.round(extentM(points) / 1000),
-        axis: closed ? 'patch' : axis,
+        axis: patch ? 'patch' : axis,
         nearest_km: floorTo(near, 2), direction_from_place: near < 1 ? 'here' : COMPASS[sector(bearingDeg(place, { lat: at[1], lon: at[0] }))]!,
-        ...closed ? { centre: [round2((Math.min(...lats) + Math.max(...lats)) / 2), round2(normalizeLon((Math.min(...lons) + Math.max(...lons)) / 2))] } : { ends: ends.map(([lon, lat]) => [round2(lat), round2(normalizeLon(lon))]) },
+        ...patch ? { centre: [round2((Math.min(...lats) + Math.max(...lats)) / 2), round2(normalizeLon((Math.min(...lons) + Math.max(...lons)) / 2))] } : { ends: ends.map(([lon, lat]) => [round2(lat), round2(normalizeLon(lon))]) },
         ...edge ? { cut_at_edge: true as const } : {}, near, region, host
       };
     }).filter(line => line.near <= radiusKm) : [];

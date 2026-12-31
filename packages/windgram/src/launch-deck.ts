@@ -227,7 +227,7 @@ export function mountLaunchDeck(
       const frames = hours.map(hour => data.loaded.get(hour.id));
       const loading = Boolean(opts.loading) && frames.includes(undefined);
       const cachedFrames = [...frames, nextBoundaryFrame(data, windowDays)];
-      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${unitKey}|${theme}|${data.siteTerrainKey}|${loading}`;
+      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${unitKey}|${theme}|${data.siteTerrainKey}|${loading}|${opts.launch?.altitude}`;
       if (meteogramState?.key !== key || !sameFrames(meteogramState.frames, cachedFrames)) {
         const drawn = renderMeteogram({
           hours: data.forecast.hours,
@@ -238,6 +238,7 @@ export function mountLaunchDeck(
           frame: validAt => data.loaded.get(data.frameIdByValidTime.get(validAt) ?? ''),
           build, idPrefix: `${idPrefix}-mg`,
           capeFactor: data.forecast.semantics.capeFactor,
+          siteM: opts.launch?.altitude ?? null,
         });
         hosts.meteogram.innerHTML = drawn.svg;
         const drawnHours = new Set(drawn.hours);

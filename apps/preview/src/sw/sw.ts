@@ -24,7 +24,11 @@ let store: Promise<PackStore> | undefined;
 const open = () => store ??= openPackStore(() => { store = undefined; }).catch(error => { store = undefined; throw error; });
 const channel = new BroadcastChannel(PACK_CHANNEL);
 const held = createHeldResponder({ store: open, caches, channel, fetch });
-channel.onmessage = () => { void held.refresh(); void holdOnOpen().catch(() => {}); };
+// Only a change in how many packs the device holds can change what `holdOnOpen` stores.
+channel.onmessage = () => {
+  void held.refresh();
+  void open().then(db => db.count('packs')).then(count => { if (count !== packs) void holdOnOpen(); }, () => {});
+};
 
 const assetsIn = (files?: string) => (files ?? '').split(' ').filter(Boolean).map(file => `/assets/${file}`);
 /** Files the first opening of a 3D view stores; `ahead` are the front app's, stored with a pack. */
@@ -35,11 +39,17 @@ async function storeOnOpen(request: RequestInfo): Promise<Response> {
   return response;
 }
 const matchOnOpen = (path: string) => caches.match(path, { cacheName: SHELL_CACHE }).catch(() => undefined);
-/** Stores the 3D view's files while the device holds a pack, so it opens offline. */
-async function holdOnOpen(): Promise<void> {
-  if (off || !ahead.length || await (await open()).count('packs') === 0) return;
-  for (const path of ahead) if (!await matchOnOpen(path)) await storeOnOpen(path);
-}
+let holding: Promise<void> | undefined, packs = 0;
+/**
+ * Stores the 3D view's files while the device holds a pack, so it opens offline. Install never waits on it, so a
+ * release is ready without them. A hidden takeover does (activation drops the old ones), and so do a page load and
+ * a pack message that changes the count of packs `packs` last stored for.
+ */
+const holdOnOpen = (): Promise<void> => holding ??= (async () => {
+  const count = off || !ahead.length ? 0 : await (await open()).count('packs');
+  for (const path of count ? ahead : []) if (!await matchOnOpen(path) && (await storeOnOpen(path)).status !== 200) return;
+  packs = count;
+})().catch(() => {}).finally(() => { holding = undefined; });
 
 const allWindows = () => self.clients.matchAll({ type: 'window', includeUncontrolled: true });
 const dropCaches = (match: (name: string) => boolean) =>
@@ -128,7 +138,7 @@ function syncV2(strict = false): Promise<void> {
 }
 
 self.addEventListener('install', event => {
-  event.waitUntil(installShell().then(() => holdOnOpen().catch(() => {})));
+  event.waitUntil(installShell());
   if (!V2_CACHE) return;
   event.waitUntil(Promise.all([allWindows(), caches.keys()])
     .then(([windows, names]) => (names.some(n => n.startsWith(V2_PREFIX)) || windows.some(w => w.url && isV2Nav(new URL(w.url).pathname))) ? syncV2(true) : undefined));
@@ -150,6 +160,9 @@ self.addEventListener('message', event => {
   if (event.data !== 'skip-waiting') return;
   const sender = (event.source as Client | null)?.id;
   event.waitUntil(allWindows()
+    // While every window is hidden the pilot sees no wait, and the old 3D files stay until this worker activates.
+    .then(windows => windows.every(client => client.visibilityState === 'hidden') ? holdOnOpen() : undefined)
+    .then(allWindows)
     .then(windows => windows.every(client => client.id === sender || client.visibilityState === 'hidden') ? self.skipWaiting() : event.ports[0]?.postMessage(false)));
 });
 
@@ -246,7 +259,7 @@ self.addEventListener('fetch', event => {
       : v2 ? (V2_CACHE ? matchV2(V2_SHELL).then(hit => hit ?? (sync = syncV2(), fetch(request))) : shell(request, V2_SHELL))
       : shell(request);
     event.respondWith(page);
-    event.waitUntil(page.then(killSwitch, killSwitch).then(() => sync));
+    event.waitUntil(page.then(killSwitch, killSwitch).then(() => sync).then(holdOnOpen));
   } else if (shellKeys.has(url.pathname)) {
     event.respondWith(shell(request, url.pathname));
   } else if (onOpen.has(url.pathname)) {
