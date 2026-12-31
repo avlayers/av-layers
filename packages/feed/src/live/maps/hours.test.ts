@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { peakNetClimbMps } from '@av/contracts/units';
 import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
 import { call, facts, latLon, type Call, type Spot } from '@av/pilot';
 import { windAt, type Hour, type Level } from '@av/air';
@@ -8,7 +9,6 @@ import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsour
 import type { Standing } from '../../feed.ts';
 import { blank, LOADING, ready, valueOf, type Reading } from '../../reading.ts';
 import { standIn } from '../../standin.ts';
-import { climbOf } from '../air.ts';
 import { nativeGrid } from '../cells.ts';
 import type { Column } from './column.ts';
 import type { Columns } from './columns.ts';
@@ -106,7 +106,7 @@ describe('the hours of a view', () => {
     const hour = valueOf(await answered())!(PLACE)!;
     expect(hour).toMatchObject({ ground: 1200, u: 4, rain: 1, cover: { all: null, low: 0.3 } });
     expect(hour.lift).toMatchObject({ top: 2100, base: 2100, clouds: 'cumulus' });
-    expect(hour.lift.climb).toBeCloseTo(climbOf(2), 0);
+    expect(hour.lift.climb).toBeCloseTo(peakNetClimbMps(2)!, 0);
     const heights = [1220, 1300, 1450, 1700, 2200, 2700, 3200, 4200];
     expect(hour.levels.map(({ z, u }) => [z, u])).toEqual(heights.map(z => [z, 9]));
   });

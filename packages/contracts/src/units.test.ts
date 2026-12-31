@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, usableLiftDepthM } from '@av/soaring/velocity';
 import {
-  cappedPeakNetClimbMps, climbBandForNet, displayedGustSpeed, displayedWindSpeed, formatPrecipitation, gustStandsOut, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, quantizedBarbSpeed, shownClearanceM, thermalVelocityForNetClimb, updraftClimbBand
+  cappedPeakNetClimbMps, climbBandForNet, displayedGustSpeed, displayedWindSpeed, formatPrecipitation, gustStandsOut, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, quantizedBarbSpeed, shownClearanceM, thermalVelocityForNetClimb
 } from './units.ts';
 
 it('distinguishes dry from a trace smaller than the displayed unit', () => {
@@ -30,11 +30,6 @@ it('rejects invalid speeds and conversion overflow', () => {
     expect(displayedWindSpeed(speed, 'metric')).toBeNull();
     expect(displayedGustSpeed(speed, 'metric')).toBeNull();
   }
-});
-
-it('bands w* by the peak net climb the Windgram can draw from it', () => {
-  expect(updraftClimbBand(1.5)?.label).toBe('Moderate');
-  expect([updraftClimbBand(SINK_RATE_MPS / LENSCHOW_F_MAX), updraftClimbBand(null)]).toEqual([null, null]);
 });
 
 it('gives the peak net climb of w*, none at or below zero, and maps net climb back to w*', () => {

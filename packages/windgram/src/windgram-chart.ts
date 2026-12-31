@@ -112,7 +112,7 @@ export function renderWindgramSvg(
     `</defs>`,
     // The altitude axis in one group, which a panning host pins at its left edge (point-windgram.ts).
     `<g data-wg-axis=""><rect class="wg-frame" width="${fmt(view.width)}" height="${fmt(view.height)}" rx="6" fill="var(--wg-frame)"/>` +
-      heightAxisHeader(view.left - 8, system, true) + heightAxisLabels(view, system) +
+      heightAxisHeader(view.left - 8, system) + heightAxisLabels(view, system) +
       text(view.left - 8, view.bottom + 28, `Gnd ${unitLabel('temperature', system)}`, 'text-anchor="end" class="wg-axis-unit"') + '</g>',
     `<g clip-path="url(#${id}-plot)"><rect class="wg-plot" x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}" fill="var(--wg-plot)"/>`,
   ];

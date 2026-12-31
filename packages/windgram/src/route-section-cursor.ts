@@ -1,11 +1,12 @@
 // The route section's cursor: the Windgram's crosshair and tile, stepping column to column and snapping to the
-// levels a pilot reads (ground, top of lift, cloud base, condensation level, cloud top), never below the ground.
+// levels a pilot reads (ground, top of lift, dry top, cloud base, condensation level, cloud top), never below the ground.
 
+import { pilotCeiling } from '@av/contracts/units';
 import { windFromComponents } from '@av/soaring';
 import type { TileReading, WindgramCloudLayerSummary } from './scene-types.ts';
 import { cursorParts, paintCursor, type CalloutHorizontalSide } from './windgram-callout-placement.ts';
 import { tile2x2Renderer } from './windgram-callout-tile.ts';
-import { estimateThermalClimbAtHeight } from './windgram-climb.ts';
+import { estimateThermalClimbAtHeight, type resolveConvectiveEnvelope } from './windgram-climb.ts';
 import { skyCoverageCode } from './windgram-clouds.ts';
 import { formatQuantity, mpsToKnots } from './windgram-format.ts';
 import { TOL_SNAP_PX } from './windgram-hit-test.ts';
@@ -14,7 +15,7 @@ import { isCaution, isNoGo, UNKNOWN_TAG, zoneName } from './airspace-limit.ts';
 import { airspaceRows, FL_FLOOR_NOTE, routeBoxAt, routeBoxRect, routeZonesAt } from './windgram-airspace.ts';
 
 /** A level the cursor snaps to. */
-type RouteSnap = 'ground' | 'tol' | 'base' | 'lcl' | 'top';
+type RouteSnap = 'ground' | 'tol' | 'dry' | 'base' | 'lcl' | 'top';
 
 /** Where the cursor sits: a column, a height (m MSL) and the level it snapped to. */
 interface RoutePick {
@@ -38,7 +39,7 @@ export interface RouteCursor {
 }
 
 /** Labels for the snapped levels, in the tile's header. */
-const SNAP_LABEL: Record<Exclude<RouteSnap, 'tol'>, string> = { ground: 'Ground', base: 'Cu base', lcl: 'Cond. level', top: 'Cloud top' };
+const SNAP_LABEL: Record<Exclude<RouteSnap, 'tol'>, string> = { ground: 'Ground', dry: 'Dry top', base: 'Cu base', lcl: 'Cond. level', top: 'Cloud top' };
 const ROUND_M = 2;
 const NO_WIND = { speedKt: null, directionDeg: null };
 
@@ -51,10 +52,12 @@ function levels(column: RouteSectionColumn, layout: RouteSectionLayout): { snap:
   const out: { snap: RouteSnap; m: number }[] = known ? [{ snap: 'ground', m: ground }] : [];
   if (column.pending || !column.covered) return out;
   const add = (snap: RouteSnap, m: number | null) => { if (m !== null && m > ground + 20 && m <= layout.scale.topM) out.push({ snap, m }); };
-  add('tol', column.liftMslM);
+  const ceiling = pilotCeiling(column.liftMslM, column.cloudBaseM);
+  add('tol', ceiling?.m ?? null);
+  // Cloud base that sets the ceiling is the top of lift. The dry top stays a separate level above it.
+  if (ceiling?.cloudBase) add('dry', column.liftMslM);
   if (column.cloudBaseM !== null) {
-    // Lift capped at the base reads as the top of lift.
-    if (column.liftMslM === null || Math.abs(column.cloudBaseM - column.liftMslM) > 30) add('base', column.cloudBaseM);
+    if (!ceiling?.cloudBase && (column.liftMslM === null || Math.abs(column.cloudBaseM - column.liftMslM) > 30)) add('base', column.cloudBaseM);
     if (column.thermalTopM !== null && column.thermalTopM > column.cloudBaseM + 100) add('top', column.thermalTopM);
   } else add('lcl', column.lclM);
   return out.sort((a, b) => a.m - b.m);
@@ -81,10 +84,21 @@ function windAt(input: RouteSectionInput, column: RouteSectionColumn, heightM: n
   return { speedKt: mpsToKnots(wind.speedMps!), directionDeg: wind.directionDeg };
 }
 
+/**
+ * A column's climb dome as the Windgram draws it: from the route's terrain up to the pilot ceiling, shaped by the dry depth.
+ * `climbMps` counts from the model's ground, so the two peaks match where that is the terrain drawn.
+ */
+export const ceilingM = (column: RouteSectionColumn): number | null => pilotCeiling(column.liftMslM, column.cloudBaseM)?.m ?? null;
+
+export const domeInputs = (column: RouteSectionColumn): Parameters<typeof resolveConvectiveEnvelope> => [
+  Number.isFinite(column.groundM) ? column.groundM : null, ceilingM(column),
+  column.thermalTopM, column.lclM, column.wStarMps, { dryUsableTopM: column.liftMslM }
+];
+
 function routeClimb(column: RouteSectionColumn, heightM: number) {
   const ground = Number.isFinite(column.groundM) ? column.groundM : null;
   const heightAglM = ground === null ? null : Math.max(0, heightM - ground);
-  const climb = estimateThermalClimbAtHeight(heightM, ground, column.liftMslM, column.thermalTopM, column.lclM, column.wStarMps);
+  const climb = estimateThermalClimbAtHeight(heightM, ...domeInputs(column));
   // On the ground there is no climb to read. The tile then shows the column's peak.
   if (heightAglM !== null && heightAglM < 1) climb.estimatedClimbMps = null;
   return { heightAglM, modelTerrainM: ground, ...climb };
@@ -139,7 +153,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     zones.set(index, found);
     return found;
   };
-  const ceilingSamples = columns.map(column => ({ x: x(column.atM), ceilingY: column.liftMslM === null ? null : y(column.liftMslM) }));
+  const ceilingSamples = columns.map(column => { const top = ceilingM(column); return { x: x(column.atM), ceilingY: top === null ? null : y(top) }; });
   let side: CalloutHorizontalSide = 'right';
 
   const groundOf = (column: RouteSectionColumn) => Number.isFinite(column.groundM) ? column.groundM : scale.floorM;
@@ -188,7 +202,6 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     const column = columns[p.index]!, agl = p.heightM - column.groundM;
     if (!Number.isFinite(agl)) return '';
     const height = `${formatQuantity(Math.max(0, agl), 'elevation', undefined, system)} AGL`;
-    if (p.snap === 'tol' && column.cloudBaseM !== null && column.liftMslM !== null && column.cloudBaseM < column.liftMslM) return `Dry top ${height}`;
     return p.snap === 'ground' ? SNAP_LABEL.ground : p.snap && p.snap !== 'tol' ? `${SNAP_LABEL[p.snap]} ${height}` : height;
   };
 
@@ -211,7 +224,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     const hot = outline(p);
     side = paintCursor(parts, {
       x: x(column.atM), y: y(p.heightM), top: scale.top, bottom: scale.bottom, left: layout.left, right: layout.right,
-      tolY: p.snap !== 'tol' && column.liftMslM !== null && !column.pending ? y(column.liftMslM) : null,
+      tolY: p.snap !== 'tol' && ceilingM(column) !== null && !column.pending ? y(ceilingM(column)!) : null,
       paintCallout: maxHeight => {
         const size = tile.paint({
           aglText: header(p), mslText: `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`, useTol: p.snap === 'tol',
@@ -238,7 +251,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
       .map(zone => zone.flFloor ? `${zoneName(zone.tag)}, ${FL_FLOOR_NOTE}` : zoneName(zone.tag));
     // AGL counts from the highest ground in the column's stretch: said in full, as the tile has no room for it.
     const said = header(p).replace(/ AGL$/, ' above the highest ground');
-    return [reached(input, column.atM) ? timeOf(column) : 'Not reached', p.snap === 'tol' && !(column.cloudBaseM !== null && column.liftMslM !== null && column.cloudBaseM < column.liftMslM) ? `Top of lift ${said}`.trim() : said, `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`,
+    return [reached(input, column.atM) ? timeOf(column) : 'Not reached', p.snap === 'tol' ? `Top of lift ${said}`.trim() : said, `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`,
       climb ? `Climb ${formatQuantity(climb, 'lift', 1, system)}` : null, ...airspace].filter(Boolean).join(', ');
   };
 

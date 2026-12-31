@@ -1,8 +1,8 @@
 // The route cross-section: the Windgram's climb dome, top of lift, clouds, sky cover and barbs along a route's
-// distance, with the Windgram's rows (times and Lift w* above, distance and ground temperature below) and its cursor.
+// distance, with the Windgram's rows (times and Peak net above, distance and ground temperature below) and its cursor.
 
 import { baseUnitSystem, isHazard, type RouteSampleValues } from '@av/client';
-import { METRES_PER_MILE, shownClearanceM, updraftClimbBand } from '@av/contracts/units';
+import { climbBandForNet, METRES_PER_MILE, shownClearanceM } from '@av/contracts/units';
 import { climbDomePaths, resolveConvectiveEnvelope } from './windgram-climb.ts';
 import { cloudGlyph, skyCoverSpanSvg } from './windgram-cloud-svg.ts';
 import { appendSkyCoverSpan, CU_TOP_REACH_M, HIGH_ONLY_LOW_CLOUD_PERCENT, skyCoverTier, type SkyCoverSpan } from './windgram-clouds.ts';
@@ -17,7 +17,7 @@ import { barbGeometry } from './wind-barb.ts';
 import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import './styles/windgram-chart.css';
 import './styles/windgram-callout-tile.css';
-import { createRouteCursor, reached, type RouteCursor } from './route-section-cursor.ts';
+import { ceilingM, createRouteCursor, domeInputs, reached, type RouteCursor } from './route-section-cursor.ts';
 import { routeAirspaceMarkup, type RouteAirspace } from './windgram-airspace.ts';
 
 export type { RouteAirspace } from './windgram-airspace.ts';
@@ -69,7 +69,7 @@ export interface RouteSectionInput {
   readonly idPrefix?: string;
 }
 
-/** Plot margins, as the Windgram lays them out: heights and the row names left, times and Lift w* above, distance and ground temperature below. */
+/** Plot margins, as the Windgram lays them out: heights and the row names left, times and Peak net above, distance and ground temperature below. */
 const ROUTE_SECTION_MARGIN = { left: 54, right: 8, top: 46, bottom: 33 } as const;
 /** Height of the strip marking airspace that failed to load, px. */
 const UNKNOWN_BAND = 8;
@@ -175,7 +175,7 @@ function windRows(winds: readonly RouteSectionWind[], layout: RouteSectionLayout
   return out;
 }
 
-/** Positions for the time, Lift and ground rows: every turnpoint, then columns between them at label spacing. */
+/** Positions for the time, Peak net and ground rows: every turnpoint, then columns between them at label spacing. */
 function labelSlots(input: RouteSectionInput, layout: RouteSectionLayout): { x: number; atM: number; time: string; column: RouteSectionColumn | null }[] {
   const { x, left, right } = layout, kept: { x: number; atM: number; time: string; column: RouteSectionColumn | null }[] = [];
   // A reached turnpoint reads only reached columns.
@@ -272,8 +272,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   const unknownAirspace = (input.airspaceUnknown ?? []).map(([fromM, toM]) => `<rect x="${fmt(x(fromM))}" y="${fmt(scale.bottom - UNKNOWN_BAND)}" width="${fmt(Math.max(2, x(toM) - x(fromM)))}" height="${UNKNOWN_BAND}" class="route-section-airspace-unknown" fill="url(#${idPrefix}-airspace-unknown)"/>`).join('');
 
   // The climb dome, in the Windgram's bands.
-  const envelopes = columns.map(column => Number.isFinite(column.groundM)
-    ? resolveConvectiveEnvelope(column.groundM, column.liftMslM, column.thermalTopM, column.lclM, column.wStarMps) : null);
+  const envelopes = columns.map(column => resolveConvectiveEnvelope(...domeInputs(column)));
   const xs = columns.map(column => x(column.atM)), step = xs.length > 1 ? (xs.at(-1)! - xs[0]!) / (xs.length - 1) : plotW;
   const xAt = (t: number) => t <= 0 ? xs[0]! + t * step : t >= xs.length - 1 ? xs.at(-1)! + (t - xs.length + 1) * step : xs[Math.floor(t)]! + (t - Math.floor(t)) * (xs[Math.ceil(t)]! - xs[Math.floor(t)]!);
   if (columns.length) for (const band of climbDomePaths(envelopes, xAt, scale, left, right)) parts.push(`<path d="${escape(band.path)}" class="${band.className}"/>`);
@@ -291,8 +290,9 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   let tolSolid = '', tolDashed = '';
   for (let i = 1; i < columns.length; i++) {
     const a = columns[i - 1]!, b = columns[i]!;
-    if (a.liftMslM === null || a.pending || b.liftMslM === null || b.pending) continue;
-    const seg = `M${fmt(x(a.atM))} ${fmt(y(a.liftMslM))}L${fmt(x(b.atM))} ${fmt(y(b.liftMslM))}`;
+    const topA = ceilingM(a), topB = ceilingM(b);
+    if (topA === null || a.pending || topB === null || b.pending) continue;
+    const seg = `M${fmt(x(a.atM))} ${fmt(y(topA))}L${fmt(x(b.atM))} ${fmt(y(topB))}`;
     if (a.lowCloud || b.lowCloud) tolDashed += seg; else tolSolid += seg;
   }
   if (tolSolid) parts.push(tolPathMarkup(tolSolid, WINDGRAM_PRESENTATION.strokes.lift));
@@ -351,13 +351,13 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
 
   if (input.winds?.length) parts.push(...windRows(input.winds, layout, input.southern));
   else {
-    // Until the winds by height arrive: boundary-layer wind, one barb per column at barb spacing, halfway up the lift.
+    // Until the winds by height arrive: boundary-layer wind, one barb per column at barb spacing, halfway up to the ceiling.
     let lastBarb = -Infinity;
     columns.forEach(column => {
       const at = Math.min(right - BARB_INSET, Math.max(left + BARB_INSET, x(column.atM)));
       if (column.windMps === null || column.windFromDeg === null || column.pending || at - lastBarb < BARB_SPACING || !column.covered || !reached(input, column.atM)) return;
       lastBarb = at;
-      const floor = Number.isFinite(column.groundM) ? column.groundM : scale.floorM, top = column.liftMslM ?? floor + 600;
+      const floor = Number.isFinite(column.groundM) ? column.groundM : scale.floorM, top = ceilingM(column) ?? floor + 600;
       const speedKt = mpsToKnots(column.windMps), geometry = barbGeometry(speedKt, column.windFromDeg, BARB_STAFF, input.southern);
       parts.push(`<g transform="translate(${fmt(at)} ${fmt(Math.min(y(floor) - 10, y((floor + Math.max(floor, top)) / 2)))})" class="wg-barb-native ${windBarbTierClass(speedKt)}">${barbShapeMarkup(geometry)}</g>`);
     });
@@ -392,14 +392,14 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     const label = roundedElevationLabel(heightM, system);
     parts.push(`<path d="M${left - 5} ${fmt(at)}h5" class="wg-tick" stroke="#fff" stroke-width="1"/>`, text(left - 8, at + 4, label, `text-anchor="end" class="wg-axis-feet"${Number(label.replace(/[^\d.-]/g, '')) % 1000 === 0 ? ' data-major=""' : ''}`));
   }
-  // The Windgram's header and footer rows: time and Lift w* above, distance and ground temperature below.
+  // The Windgram's header and footer rows: time and Peak net above, distance and ground temperature below.
   const headerX = left - 8;
   parts.push(heightAxisHeader(headerX, system), text(headerX, scale.bottom + 14, unit, 'text-anchor="end" class="wg-axis-unit"'),
     text(headerX, scale.bottom + 28, `Gnd ${unitLabel('temperature', system)}`, 'text-anchor="end" class="wg-axis-unit"'));
   for (const slot of labelSlots(input, layout)) {
-    const column = slot.column, lift = column?.pending ? '…' : column?.wStarMps == null ? '—' : compactLift(convertQuantity(column.wStarMps, 'lift', system)!, system);
+    const column = slot.column, lift = column?.pending ? '…' : column?.climbMps == null ? '—' : compactLift(convertQuantity(column.climbMps, 'lift', system)!, system);
     const temp = column?.pending ? '…' : column?.surfaceTempC == null ? '—' : `${Math.round(convertQuantity(column.surfaceTempC, 'temperature', system)!)}°`;
-    const chip = chips ? liftChipMarkup(slot.x, 31, updraftClimbBand(column?.wStarMps ?? null), lift) : null;
+    const chip = chips ? liftChipMarkup(slot.x, 31, climbBandForNet(column?.climbMps ?? null), lift) : null;
     parts.push(text(slot.x, 15, slot.time, 'text-anchor="middle" class="wg-hour wg-hour-top"'), chip?.markup ?? '', text(slot.x, 31, lift, `text-anchor="middle" class="wg-lift"${chip ? ` data-ink="${chip.ink}"` : ''}`),
       text(slot.x, scale.bottom + 28, temp, 'text-anchor="middle" class="wg-surface-temp"'));
   }

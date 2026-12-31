@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
+import { peakNetClimbMps } from '@av/contracts/units';
 import { CLOUD_CUMULUS, CLOUD_SPREADS } from '@av/contracts/wind-data';
-import { climbOf } from '../air.ts';
 import { liftFrom, type Thermals } from './thermals.ts';
 
 /** Lift up to 2,900 m over a ground at 1,500 m, with cumulus from 2,700 m. */
@@ -13,14 +13,20 @@ const SERVED: Thermals = {
 const lift = (more: Partial<Thermals> = {}) => liftFrom({ ...SERVED, ...more })(47, 11);
 
 it('ends at the base of cumulus', () => {
-  expect(lift()).toMatchObject({ top: 2700, climb: climbOf(1.4), base: 2700, cloudTop: null, clouds: 'cumulus' });
+  expect(lift()).toMatchObject({
+    top: 2700,
+    climb: peakNetClimbMps(1.4),
+    base: 2700,
+    cloudTop: null,
+    clouds: 'cumulus'
+  });
   expect(lift({ dry: () => ({ top: 2600, depth: 1100, isNone: false }) }).top).toBe(2600);
   expect([lift({ tier: () => 0 }).top, lift({ base: () => null }).top]).toEqual([2900, 2900]);
 });
 it('is weaker under a low cloud base', () => {
   const low = lift({ base: () => 1700 });
   expect(low.top).toBe(1700);
-  expect(low.climb).toBeLessThan(climbOf(1.4) - 0.2);
+  expect(low.climb).toBeLessThan(peakNetClimbMps(1.4)! - 0.2);
 });
 it('has the type of cloud from the API', () => {
   const kinds = [0, CLOUD_CUMULUS, CLOUD_SPREADS, null].map(tier => lift({ tier: () => tier }).clouds);

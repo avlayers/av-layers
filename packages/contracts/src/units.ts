@@ -193,10 +193,6 @@ export function climbBandForNet(netMps: number | null): (typeof CLIMB_BANDS)[num
   return netMps !== null && netMps > 0 ? CLIMB_BANDS.find(band => netMps < band.maxMps) ?? null : null;
 }
 
-/** The band of the peak net climb the Windgram can draw from a convective velocity w*, or null when that climb is not above zero. */
-export const updraftClimbBand = (thermalVelocityMps: number | null): (typeof CLIMB_BANDS)[number] | null =>
-  climbBandForNet(peakNetClimbMps(thermalVelocityMps));
-
 /** Cloud base, m MSL: the surface LCL where the column's support bits say it makes cumulus, spreads out or is cloud-capped; else null. */
 export const cloudBaseM = (lclMslM: number | null, support: number): number | null => support & CLOUD_SUPPORT_MASK ? lclMslM : null;
 

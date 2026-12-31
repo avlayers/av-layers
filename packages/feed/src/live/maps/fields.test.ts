@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { FieldMosaic } from '@av/client';
 import { STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
+import { peakNetClimbMps } from '@av/contracts/units';
 import {
   CLOUD_CUMULUS,
   CLOUD_TIER_SHIFT,
@@ -12,7 +13,6 @@ import type { Box } from '@av/pilot';
 import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsource.ts';
 import type { FieldId } from '../../feed.ts';
 import { blank, unserved, valueOf } from '../../reading.ts';
-import { climbOf } from '../air.ts';
 import { fieldAt, RECIPES } from './fields.ts';
 
 beforeEach(() => {
@@ -47,9 +47,9 @@ it('has lift up to the base of cumulus', async () => {
   expect([await top(CLOUD_CUMULUS), await top(CLOUD_CUMULUS - 1)]).toEqual([2100, 2900]);
   /* above the ground at 1,500 m */
   expect(await read('rise', thermals(CLOUD_CUMULUS))).toBe(600);
-  expect(await read('climb', thermals(CLOUD_CUMULUS - 1))).toBeCloseTo(climbOf(2));
+  expect(await read('climb', thermals(CLOUD_CUMULUS - 1))).toBeCloseTo(peakNetClimbMps(2)!);
   const low = { ...thermals(CLOUD_CUMULUS), 'surface-lcl-msl': evenly(1650, CLOUD_CUMULUS << CLOUD_TIER_SHIFT) };
-  expect(await read('climb', low)).toBeLessThan(climbOf(2) - 0.5);
+  expect(await read('climb', low)).toBeLessThan(peakNetClimbMps(2)! - 0.5);
 });
 it('fails without the cloud base, and does not show lift above it', async () => {
   const failed = { ...thermals(CLOUD_CUMULUS), 'surface-lcl-msl': new Error('503') };

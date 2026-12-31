@@ -316,7 +316,7 @@ const GROUNDING: ReadonlySet<string> = new Set(['tailwind', 'light-tailwind', 'w
 const ending = ({ reasons }: JudgedHour) => reasons.find(({ id }) => !GROUNDING.has(id))?.id;
 
 /**
- * The hours a flight from the window `from`-`until` could stay up, whatever the wind does at launch meanwhile. At 1 star a climb only matches the sink: a day scores by what is above that.
+ * The hours a flight from the window `from`-`until` could stay up, whatever the wind does at launch meanwhile. A day scores by its stars above 1.
  * Good hours count once the pilot can reach them: from the window or the hour after it, then over one weak hour at a time.
  */
 function xcRun(hours: readonly JudgedHour[], from: number, until: number, cutMs: number | null | undefined) {

@@ -10,13 +10,11 @@ import { cloudBandTops, lowCloudBandTop, type LayerId } from '@av/contracts/laye
 import { cappedPeakNetClimbMps } from '@av/contracts/units';
 import { air, mixedUpTo, type Hour, type Level } from '@av/air';
 import { clamp } from '@av/air/math';
-import { LENSCHOW_F_MAX, shearedLift, SINK_RATE_MPS, usableLiftTopM } from '@av/soaring';
+import { shearedLift, SINK_RATE_MPS, usableLiftTopM } from '@av/soaring';
 import { MIXED_LAYER_CAPE_FACTOR } from '@av/soaring/parameters';
 import { sideOf, type Pair } from './frames.ts';
 import { checksIn } from './risks.ts';
 
-/** Net climb rate in a thermal, minus the sink rate of the glider. @internal */
-export const climbOf = (velocity: number): number => Math.max(0, velocity * LENSCHOW_F_MAX - SINK_RATE_MPS);
 const ALMOST_M = 25;
 
 type Served = NonNullable<PointFrame['profile']>['levels'][number];

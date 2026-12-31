@@ -1,4 +1,4 @@
-/** The climb rate in thermals by height: the updraft of mixed air (Lenschow and Stephens, 1980) minus the sink rate of the glider. */
+/** The climb rate in thermals by height: the updraft of mixed air minus the sink rate of the glider. */
 import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, usableLiftDepthM } from '@av/soaring/velocity';
 
 /** The air that the sun mixes from the ground up. */
