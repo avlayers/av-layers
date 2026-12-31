@@ -17,6 +17,7 @@ export const WIND_GRID_SIDE = 4;
 /** 3D volumetric cloud `RG8` texture dimensions (`64 x 64 x 48`, `R = density`, `G = regime`). */
 export const CLOUD_VOL_XZ = 64;
 export const CLOUD_VOL_Y = 48;
+const EMPTY_CLOUD_VOLUME = new Uint8Array(0);
 const DEG_TO_RAD = Math.PI / 180;
 
 export type ForecastApiSeam = Pick<ApiClient, 'samples' | 'profile'> & Partial<Pick<ApiClient, 'pointSeries'>>;
@@ -240,7 +241,8 @@ export function buildSnowglobeFrameData(
   batch: MultiPointSampleResponse | null,
   pointFrame: PointFrame | undefined,
   spatialWind: SpatialWindGrid | null,
-  profileAtCenter = false
+  profileAtCenter = false,
+  includeClouds = true
 ): SnowglobeFrameData {
   const N8 = LIFT_SAMPLE_SIDE * LIFT_SAMPLE_SIDE;
   const lift8 = new Float32Array(N8), dryLift8 = new Float32Array(N8), mask8 = new Float32Array(N8);
@@ -340,281 +342,287 @@ export function buildSnowglobeFrameData(
   const { levels, gaps: profileGaps, modelTerrainM: profileTerrainM, surfacePressureHpa } = extractLevels(pointFrame);
   const centerGridTemp = spatialWind ? bilerpGrid(spatialWind.tempC, WIND_GRID_SIDE, 0.5, 0.5) : NaN;
   const profileSfcTempC = fbTempC ?? (profileAtCenter && Number.isFinite(centerGridTemp) ? centerGridTemp : null);
-  const elevRange = Math.max(200, terrain.maxElevM - terrain.minElevM);
 
-  const lowBandTopM = Math.max(terrain.minElevM + 1_600, terrain.centerElevM + 1_200);
-  let lowMoistAltM = terrain.minElevM + 620, bestLowRh = 0;
-  let midPeakAltM = Math.max(terrain.maxElevM + 1350, 3100), bestMidRh = 0, bestHighRh = 0;
-  for (const lv of levels) {
-    if (lv.heightM >= terrain.minElevM + 160 && lv.heightM < lowBandTopM) {
-      if (lv.rh > bestLowRh) { bestLowRh = lv.rh; lowMoistAltM = lv.heightM; }
-    } else if (lv.heightM >= lowBandTopM && lv.heightM <= terrain.maxElevM + 4_200) {
-      if (lv.rh > bestMidRh) { bestMidRh = lv.rh; midPeakAltM = lv.heightM; }
-    } else if (lv.heightM > terrain.maxElevM + 4_200 && lv.rh > bestHighRh) bestHighRh = lv.rh;
-  }
-  const hasMidLayer = spatialWind ? spatialWind.hasMidLayer : rawFbMid !== null;
-  const hasHighLayer = spatialWind ? spatialWind.hasHighLayer : rawFbHigh !== null;
-  const profileLowFallback = !hasLowLayer && bestLowRh >= LOW_MID_RH_PERCENT ? Math.min(0.92, (bestLowRh - 72) / 26) : 0;
-  const profileMidFallback = !hasMidLayer && bestMidRh >= LOW_MID_RH_PERCENT ? Math.min(0.88, (bestMidRh - 72) / 26) : 0;
-  const profileHighFallback = !hasHighLayer && bestHighRh >= HIGH_RH_PERCENT ? Math.min(0.82, (bestHighRh - 70) / 28) : 0;
+  let cloudVolume: Uint8Array = EMPTY_CLOUD_VOLUME;
+  let cloudMinAltM = 0, cloudMaxAltM = 0, hasClouds = false;
 
-  let lowestActiveM = Infinity, highestActiveM = -Infinity;
-  const lowPointVis = pointVisibilityM !== null && pointVisibilityM < FOG_VISIBILITY_M;
-  const stratusBase = (lclM: number, groundM: number): number => lclM > LCL_FLOOR_MSL_M
-    ? Math.max(groundM + 220, Math.min(groundM + 1700, lclM))
-    : (bestLowRh >= LOW_MID_RH_PERCENT ? Math.max(groundM + 240, lowMoistAltM - 140) : groundM + 650);
+  if (includeClouds) {
+    const elevRange = Math.max(200, terrain.maxElevM - terrain.minElevM);
 
-  for (let i = 0; i < N8; i++) {
-    const u01 = (i % LIFT_SAMPLE_SIDE) / (LIFT_SAMPLE_SIDE - 1), v01 = Math.floor(i / LIFT_SAMPLE_SIDE) / (LIFT_SAMPLE_SIDE - 1);
-    const cellGndM = terrain.elevAt((u01 * 2 - 1) * SNOWGLOBE_RADIUS_M, (v01 * 2 - 1) * SNOWGLOBE_RADIUS_M);
-    const locTotal = spatialWind ? bilerpGrid(spatialWind.coverTotal, WIND_GRID_SIDE, u01, v01) : fbCoverTotal;
-    const capTotal = locTotal > 0 ? locTotal : 1;
-    const locLow = hasLowLayer ? coverLow8[i]! : Math.min(capTotal, profileLowFallback);
-    const locRawLcl = rawLclMask8[i]! > LCL_MASK_MIN ? rawLcl8[i]! : 0, locSupLcl = supCloudMask8[i]! > LCL_MASK_MIN ? supportedLcl8[i]! : 0;
-    const sup = support8[i]!;
-    const locMid = hasMidLayer ? (spatialWind ? bilerpGrid(spatialWind.coverMid, WIND_GRID_SIDE, u01, v01) : fbCoverMid) : Math.min(capTotal, profileMidFallback);
-    const locHigh = hasHighLayer ? (spatialWind ? bilerpGrid(spatialWind.coverHigh, WIND_GRID_SIDE, u01, v01) : fbCoverHigh) : Math.min(capTotal, profileHighFallback);
-    const locT = spatialWind ? bilerpGrid(spatialWind.tempC, WIND_GRID_SIDE, u01, v01) : fbTempC;
-    const locTd = spatialWind ? bilerpGrid(spatialWind.dewC, WIND_GRID_SIDE, u01, v01) : fbDewC;
-    const dSpread = locT !== null && locTd !== null && Number.isFinite(locT) && Number.isFinite(locTd) ? Math.max(0, locT - locTd) : 99;
-
-    const hasFog = (dSpread <= FOG_SPREAD_C && (locLow >= FOG_LOW_COVER || lowPointVis)) || fogDeck(locLow, locRawLcl, cellGndM);
-    if (hasFog) {
-      // Allow extra headroom here. The rendered fog lid uses smaller offsets.
-      const fTop = fogTopUsesLcl(locRawLcl, cellGndM) ? Math.max(terrain.minElevM + 180, locRawLcl + 120) : terrain.minElevM + 320;
-      lowestActiveM = Math.min(lowestActiveM, terrain.minElevM);
-      highestActiveM = Math.max(highestActiveM, fTop + 90);
+    const lowBandTopM = Math.max(terrain.minElevM + 1_600, terrain.centerElevM + 1_200);
+    let lowMoistAltM = terrain.minElevM + 620, bestLowRh = 0;
+    let midPeakAltM = Math.max(terrain.maxElevM + 1350, 3100), bestMidRh = 0, bestHighRh = 0;
+    for (const lv of levels) {
+      if (lv.heightM >= terrain.minElevM + 160 && lv.heightM < lowBandTopM) {
+        if (lv.rh > bestLowRh) { bestLowRh = lv.rh; lowMoistAltM = lv.heightM; }
+      } else if (lv.heightM >= lowBandTopM && lv.heightM <= terrain.maxElevM + 4_200) {
+        if (lv.rh > bestMidRh) { bestMidRh = lv.rh; midPeakAltM = lv.heightM; }
+      } else if (lv.heightM > terrain.maxElevM + 4_200 && lv.rh > bestHighRh) bestHighRh = lv.rh;
     }
-    const hasCu = (sup & CLOUD_SUPPORT_MASK) !== 0 && locSupLcl > CU_FLOOR_MSL_M;
-    if (hasCu) {
-      lowestActiveM = Math.min(lowestActiveM, locSupLcl - 70);
-      highestActiveM = Math.max(highestActiveM, locSupLcl + ((sup & SUPPORT_OVERDEVELOPED) !== 0 ? 1850 : 650 + locLow * 950) * 1.25 + 90);
-    } else if (!hasFog && locLow >= STRATUS_COVER) {
-      const sBase = stratusBase(locRawLcl, cellGndM);
-      lowestActiveM = Math.min(lowestActiveM, sBase - 50);
-      highestActiveM = Math.max(highestActiveM, sBase + 340 + locLow * 420);
+    const hasMidLayer = spatialWind ? spatialWind.hasMidLayer : rawFbMid !== null;
+    const hasHighLayer = spatialWind ? spatialWind.hasHighLayer : rawFbHigh !== null;
+    const profileLowFallback = !hasLowLayer && bestLowRh >= LOW_MID_RH_PERCENT ? Math.min(0.92, (bestLowRh - 72) / 26) : 0;
+    const profileMidFallback = !hasMidLayer && bestMidRh >= LOW_MID_RH_PERCENT ? Math.min(0.88, (bestMidRh - 72) / 26) : 0;
+    const profileHighFallback = !hasHighLayer && bestHighRh >= HIGH_RH_PERCENT ? Math.min(0.82, (bestHighRh - 70) / 28) : 0;
+
+    let lowestActiveM = Infinity, highestActiveM = -Infinity;
+    const lowPointVis = pointVisibilityM !== null && pointVisibilityM < FOG_VISIBILITY_M;
+    const stratusBase = (lclM: number, groundM: number): number => lclM > LCL_FLOOR_MSL_M
+      ? Math.max(groundM + 220, Math.min(groundM + 1700, lclM))
+      : (bestLowRh >= LOW_MID_RH_PERCENT ? Math.max(groundM + 240, lowMoistAltM - 140) : groundM + 650);
+
+    for (let i = 0; i < N8; i++) {
+      const u01 = (i % LIFT_SAMPLE_SIDE) / (LIFT_SAMPLE_SIDE - 1), v01 = Math.floor(i / LIFT_SAMPLE_SIDE) / (LIFT_SAMPLE_SIDE - 1);
+      const cellGndM = terrain.elevAt((u01 * 2 - 1) * SNOWGLOBE_RADIUS_M, (v01 * 2 - 1) * SNOWGLOBE_RADIUS_M);
+      const locTotal = spatialWind ? bilerpGrid(spatialWind.coverTotal, WIND_GRID_SIDE, u01, v01) : fbCoverTotal;
+      const capTotal = locTotal > 0 ? locTotal : 1;
+      const locLow = hasLowLayer ? coverLow8[i]! : Math.min(capTotal, profileLowFallback);
+      const locRawLcl = rawLclMask8[i]! > LCL_MASK_MIN ? rawLcl8[i]! : 0, locSupLcl = supCloudMask8[i]! > LCL_MASK_MIN ? supportedLcl8[i]! : 0;
+      const sup = support8[i]!;
+      const locMid = hasMidLayer ? (spatialWind ? bilerpGrid(spatialWind.coverMid, WIND_GRID_SIDE, u01, v01) : fbCoverMid) : Math.min(capTotal, profileMidFallback);
+      const locHigh = hasHighLayer ? (spatialWind ? bilerpGrid(spatialWind.coverHigh, WIND_GRID_SIDE, u01, v01) : fbCoverHigh) : Math.min(capTotal, profileHighFallback);
+      const locT = spatialWind ? bilerpGrid(spatialWind.tempC, WIND_GRID_SIDE, u01, v01) : fbTempC;
+      const locTd = spatialWind ? bilerpGrid(spatialWind.dewC, WIND_GRID_SIDE, u01, v01) : fbDewC;
+      const dSpread = locT !== null && locTd !== null && Number.isFinite(locT) && Number.isFinite(locTd) ? Math.max(0, locT - locTd) : 99;
+
+      const hasFog = (dSpread <= FOG_SPREAD_C && (locLow >= FOG_LOW_COVER || lowPointVis)) || fogDeck(locLow, locRawLcl, cellGndM);
+      if (hasFog) {
+        // Allow extra headroom here. The rendered fog lid uses smaller offsets.
+        const fTop = fogTopUsesLcl(locRawLcl, cellGndM) ? Math.max(terrain.minElevM + 180, locRawLcl + 120) : terrain.minElevM + 320;
+        lowestActiveM = Math.min(lowestActiveM, terrain.minElevM);
+        highestActiveM = Math.max(highestActiveM, fTop + 90);
+      }
+      const hasCu = (sup & CLOUD_SUPPORT_MASK) !== 0 && locSupLcl > CU_FLOOR_MSL_M;
+      if (hasCu) {
+        lowestActiveM = Math.min(lowestActiveM, locSupLcl - 70);
+        highestActiveM = Math.max(highestActiveM, locSupLcl + ((sup & SUPPORT_OVERDEVELOPED) !== 0 ? 1850 : 650 + locLow * 950) * 1.25 + 90);
+      } else if (!hasFog && locLow >= STRATUS_COVER) {
+        const sBase = stratusBase(locRawLcl, cellGndM);
+        lowestActiveM = Math.min(lowestActiveM, sBase - 50);
+        highestActiveM = Math.max(highestActiveM, sBase + 340 + locLow * 420);
+      }
+      if (locMid >= MID_HIGH_COVER) { lowestActiveM = Math.min(lowestActiveM, midPeakAltM - 300); highestActiveM = Math.max(highestActiveM, midPeakAltM + 480); }
+      if (locHigh >= MID_HIGH_COVER) {
+        const cirTop = Math.max(highestActiveM > 0 ? highestActiveM + 750 : 0, terrain.maxElevM + 3400);
+        lowestActiveM = Math.min(lowestActiveM, cirTop - 420); highestActiveM = Math.max(highestActiveM, cirTop);
+      }
     }
-    if (locMid >= MID_HIGH_COVER) { lowestActiveM = Math.min(lowestActiveM, midPeakAltM - 300); highestActiveM = Math.max(highestActiveM, midPeakAltM + 480); }
-    if (locHigh >= MID_HIGH_COVER) {
-      const cirTop = Math.max(highestActiveM > 0 ? highestActiveM + 750 : 0, terrain.maxElevM + 3400);
-      lowestActiveM = Math.min(lowestActiveM, cirTop - 420); highestActiveM = Math.max(highestActiveM, cirTop);
-    }
-  }
 
-  const cloudMinAltM = Number.isFinite(lowestActiveM) ? Math.max(0, lowestActiveM - 25) : Math.max(0, terrain.minElevM);
-  const cloudMaxAltM = Number.isFinite(highestActiveM)
-    ? Math.max(cloudMinAltM + 580, Math.min(terrain.maxElevM + 5200, highestActiveM + 90))
-    : Math.max(cloudMinAltM + 800, maxLiftM + 600);
+    cloudMinAltM = Number.isFinite(lowestActiveM) ? Math.max(0, lowestActiveM - 25) : Math.max(0, terrain.minElevM);
+    cloudMaxAltM = Number.isFinite(highestActiveM)
+      ? Math.max(cloudMinAltM + 580, Math.min(terrain.maxElevM + 5200, highestActiveM + 90))
+      : Math.max(cloudMinAltM + 800, maxLiftM + 600);
 
-  const [upperU, upperV] = windAtHeight(levels, cloudMaxAltM - 200);
-  const upperSpd = Math.hypot(upperU, upperV);
-  const cirDirX = upperSpd > 0.05 ? upperU / upperSpd : 0.866, cirDirZ = upperSpd > 0.05 ? upperV / upperSpd : 0.5;
-  const sliceStepM = Math.max(1, cloudMaxAltM - cloudMinAltM) / (CLOUD_VOL_Y - 1), halfSliceM = sliceStepM * 0.5;
-  const slabOverlap = (vLo: number, vHi: number, lLo: number, lHi: number): readonly [number, number] | null => {
-    const oLo = Math.max(vLo, lLo), oHi = Math.min(vHi, lHi);
-    return oHi > oLo ? [Math.min(1, (oHi - oLo) / Math.max(1, Math.min(sliceStepM, lHi - lLo))), (oLo + oHi) * 0.5] : null;
-  };
-  const totalVoxels = CLOUD_VOL_XZ * CLOUD_VOL_XZ * CLOUD_VOL_Y;
-  const cloudVolume = new Uint8Array(totalVoxels * 2);
-  for (let i = 1; i < cloudVolume.length; i += 2) cloudVolume[i] = 97;
-  let nonZeroVoxels = 0;
+    const [upperU, upperV] = windAtHeight(levels, cloudMaxAltM - 200);
+    const upperSpd = Math.hypot(upperU, upperV);
+    const cirDirX = upperSpd > 0.05 ? upperU / upperSpd : 0.866, cirDirZ = upperSpd > 0.05 ? upperV / upperSpd : 0.5;
+    const sliceStepM = Math.max(1, cloudMaxAltM - cloudMinAltM) / (CLOUD_VOL_Y - 1), halfSliceM = sliceStepM * 0.5;
+    const slabOverlap = (vLo: number, vHi: number, lLo: number, lHi: number): readonly [number, number] | null => {
+      const oLo = Math.max(vLo, lLo), oHi = Math.min(vHi, lHi);
+      return oHi > oLo ? [Math.min(1, (oHi - oLo) / Math.max(1, Math.min(sliceStepM, lHi - lLo))), (oLo + oHi) * 0.5] : null;
+    };
+    const totalVoxels = CLOUD_VOL_XZ * CLOUD_VOL_XZ * CLOUD_VOL_Y;
+    cloudVolume = new Uint8Array(totalVoxels * 2);
+    for (let i = 1; i < cloudVolume.length; i += 2) cloudVolume[i] = 97;
+    let nonZeroVoxels = 0;
 
-  for (let iz = 0; iz < CLOUD_VOL_XZ; iz++) {
-    const v01 = iz / (CLOUD_VOL_XZ - 1), northM = (v01 * 2 - 1) * SNOWGLOBE_RADIUS_M;
-    for (let ix = 0; ix < CLOUD_VOL_XZ; ix++) {
-      const u01 = ix / (CLOUD_VOL_XZ - 1), eastM = (u01 * 2 - 1) * SNOWGLOBE_RADIUS_M;
-      const radial = Math.hypot(eastM, northM) / SNOWGLOBE_RADIUS_M;
-      if (radial > 0.97) continue;
+    for (let iz = 0; iz < CLOUD_VOL_XZ; iz++) {
+      const v01 = iz / (CLOUD_VOL_XZ - 1), northM = (v01 * 2 - 1) * SNOWGLOBE_RADIUS_M;
+      for (let ix = 0; ix < CLOUD_VOL_XZ; ix++) {
+        const u01 = ix / (CLOUD_VOL_XZ - 1), eastM = (u01 * 2 - 1) * SNOWGLOBE_RADIUS_M;
+        const radial = Math.hypot(eastM, northM) / SNOWGLOBE_RADIUS_M;
+        if (radial > 0.97) continue;
 
-      const groundM = terrain.elevAt(eastM, northM);
-      const ridgeBias = Math.max(0, Math.min(1, (groundM - terrain.minElevM) / elevRange));
-      const rawMask = bilerpGrid(rawLclMask8, LIFT_SAMPLE_SIDE, u01, v01), supMask = bilerpGrid(supCloudMask8, LIFT_SAMPLE_SIDE, u01, v01);
-      const localRawLclM = rawMask >= LCL_MASK_MIN ? bilerpGrid(rawLcl8, LIFT_SAMPLE_SIDE, u01, v01) : 0;
-      const localSupLclM = supMask >= LCL_MASK_MIN ? bilerpGrid(supportedLcl8, LIFT_SAMPLE_SIDE, u01, v01) : 0;
-      const localTotal = spatialWind ? bilerpGrid(spatialWind.coverTotal, WIND_GRID_SIDE, u01, v01) : fbCoverTotal;
-      const capTotal = localTotal > 0 ? localTotal : 1;
-      const localLow = hasLowLayer ? bilerpGrid(coverLow8, LIFT_SAMPLE_SIDE, u01, v01) : Math.min(capTotal, profileLowFallback);
-      const localClimb = bilerpGrid(climb8, LIFT_SAMPLE_SIDE, u01, v01);
-      const localMid = hasMidLayer ? (spatialWind ? bilerpGrid(spatialWind.coverMid, WIND_GRID_SIDE, u01, v01) : fbCoverMid) : Math.min(capTotal, profileMidFallback);
-      const localHigh = hasHighLayer ? (spatialWind ? bilerpGrid(spatialWind.coverHigh, WIND_GRID_SIDE, u01, v01) : fbCoverHigh) : Math.min(capTotal, profileHighFallback);
-      const localT = spatialWind ? bilerpGrid(spatialWind.tempC, WIND_GRID_SIDE, u01, v01) : fbTempC;
-      const localTd = spatialWind ? bilerpGrid(spatialWind.dewC, WIND_GRID_SIDE, u01, v01) : fbDewC;
-      const dewSpread = localT !== null && localTd !== null && Number.isFinite(localT) && Number.isFinite(localTd) ? Math.max(0, locTdSpread(localT, localTd)) : 99;
+        const groundM = terrain.elevAt(eastM, northM);
+        const ridgeBias = Math.max(0, Math.min(1, (groundM - terrain.minElevM) / elevRange));
+        const rawMask = bilerpGrid(rawLclMask8, LIFT_SAMPLE_SIDE, u01, v01), supMask = bilerpGrid(supCloudMask8, LIFT_SAMPLE_SIDE, u01, v01);
+        const localRawLclM = rawMask >= LCL_MASK_MIN ? bilerpGrid(rawLcl8, LIFT_SAMPLE_SIDE, u01, v01) : 0;
+        const localSupLclM = supMask >= LCL_MASK_MIN ? bilerpGrid(supportedLcl8, LIFT_SAMPLE_SIDE, u01, v01) : 0;
+        const localTotal = spatialWind ? bilerpGrid(spatialWind.coverTotal, WIND_GRID_SIDE, u01, v01) : fbCoverTotal;
+        const capTotal = localTotal > 0 ? localTotal : 1;
+        const localLow = hasLowLayer ? bilerpGrid(coverLow8, LIFT_SAMPLE_SIDE, u01, v01) : Math.min(capTotal, profileLowFallback);
+        const localClimb = bilerpGrid(climb8, LIFT_SAMPLE_SIDE, u01, v01);
+        const localMid = hasMidLayer ? (spatialWind ? bilerpGrid(spatialWind.coverMid, WIND_GRID_SIDE, u01, v01) : fbCoverMid) : Math.min(capTotal, profileMidFallback);
+        const localHigh = hasHighLayer ? (spatialWind ? bilerpGrid(spatialWind.coverHigh, WIND_GRID_SIDE, u01, v01) : fbCoverHigh) : Math.min(capTotal, profileHighFallback);
+        const localT = spatialWind ? bilerpGrid(spatialWind.tempC, WIND_GRID_SIDE, u01, v01) : fbTempC;
+        const localTd = spatialWind ? bilerpGrid(spatialWind.dewC, WIND_GRID_SIDE, u01, v01) : fbDewC;
+        const dewSpread = localT !== null && localTd !== null && Number.isFinite(localT) && Number.isFinite(localTd) ? Math.max(0, locTdSpread(localT, localTd)) : 99;
 
-      const nearX = Math.min(LIFT_SAMPLE_SIDE - 1, Math.round(u01 * (LIFT_SAMPLE_SIDE - 1)));
-      const nearY = Math.min(LIFT_SAMPLE_SIDE - 1, Math.round(v01 * (LIFT_SAMPLE_SIDE - 1)));
-      const isOd = (support8[nearY * LIFT_SAMPLE_SIDE + nearX]! & SUPPORT_OVERDEVELOPED) !== 0;
+        const nearX = Math.min(LIFT_SAMPLE_SIDE - 1, Math.round(u01 * (LIFT_SAMPLE_SIDE - 1)));
+        const nearY = Math.min(LIFT_SAMPLE_SIDE - 1, Math.round(v01 * (LIFT_SAMPLE_SIDE - 1)));
+        const isOd = (support8[nearY * LIFT_SAMPLE_SIDE + nearX]! & SUPPORT_OVERDEVELOPED) !== 0;
 
-      const visCorrob = lowPointVis && dewSpread <= FOG_SPREAD_C ? Math.max(0.45, Math.min(0.92, 1 - (pointVisibilityM ?? FOG_VISIBILITY_M) / 2200)) : 0;
-      const spreadFog = dewSpread <= FOG_SPREAD_C && localLow >= FOG_LOW_COVER ? Math.min(0.95, (1 - dewSpread / 2.3) * Math.max(0.55, localLow * 1.15)) : 0;
-      const lowDeckFog = fogDeck(localLow, localRawLclM, groundM) ? Math.min(0.92, localLow) : 0;
-      const fogStrength = Math.max(visCorrob, spreadFog, lowDeckFog);
-      const fogTopM = fogTopUsesLcl(localRawLclM, groundM) ? Math.max(terrain.minElevM + 180, localRawLclM + 115) : terrain.minElevM + 310;
-      const fogLidM = fogTopM + (valueNoise2(u01 * 6.5 + 3.2, v01 * 6.5 + 8.1, 3) - 0.5) * 48;
-      let fogColFactor = 0;
-      if (fogStrength > 0.10 && groundM < fogLidM - 14) {
-        const patchNoise = fbm2(u01 * 4.2 + 1.1, v01 * 4.2 + 2.7, 11);
-        const patchMask = fogStrength >= 0.44 ? 0.82 + 0.18 * patchNoise : Math.max(0, Math.min(1, (patchNoise - (0.58 - fogStrength * 0.72)) * 3.4));
-        fogColFactor = fogStrength * patchMask * 1.28;
-      }
-
-      const cuActive = supMask >= LCL_MASK_MIN && localSupLclM > CU_FLOOR_MSL_M;
-      const cuBaseM = cuActive ? localSupLclM : groundM + 4000;
-      const cuCover = cuActive ? Math.min(0.95, Math.max(localLow, isOd ? 0.66 : 0.34)) : 0;
-      const footRadius = Math.min(0.76, 0.24 + 0.50 * Math.pow(cuCover, 0.58) + ridgeBias * 0.07 + Math.min(0.08, localClimb * 0.025));
-      const cluster = cuActive ? cumulusClusterField(u01 * 8.8 + 1.4, v01 * 8.8 + 2.9, footRadius) : { envelope: 0, turretScale: 0.65 };
-      const cellEnv = Math.max(cluster.envelope, cuCover > 0.84 ? ((cuCover - 0.84) / 0.16) * 0.62 : 0);
-      const cuTopM = cuActive ? cuBaseM + (isOd ? 1550 : 620 + cuCover * 720) * cluster.turretScale : 0;
-      const cuColActive = cuActive && cuCover > 0.03 && cellEnv > 0.04 && cuTopM > groundM;
-      const cuBillow = cuColActive ? fbm2(u01 * 10.5 + 2.1, v01 * 10.5 + 4.7, 23) : 0;
-
-      const stratusActive = !cuActive && fogStrength <= 0.12 && localLow >= STRATUS_COVER;
-      const stratusBaseM = stratusBase(localRawLclM, groundM);
-      const stratusTopM = stratusActive ? stratusBaseM + 260 + localLow * 420 : 0;
-      let stratusColFactor = 0;
-      if (stratusActive) {
-        const sheet = fbm2(u01 * 6.4 + 3.7, v01 * 6.4 + 5.1, 37), sThresh = Math.max(0.08, 0.66 - localLow * 0.54);
-        if (sheet > sThresh) stratusColFactor = ((sheet - sThresh) / (1 - sThresh)) * (0.72 + localLow * 0.36);
-      }
-      const lowCloudTopM = cuActive ? cuTopM : stratusTopM;
-
-      const midDistinct = localMid >= MID_HIGH_COVER && (!cuActive || Math.abs(midPeakAltM - cuBaseM) > 650) && (!stratusActive || midPeakAltM > stratusTopM + 260);
-      const midBaseM = lowCloudTopM > 0 ? Math.max(lowCloudTopM + 260, midPeakAltM - 210) : midPeakAltM - 210;
-      const midTopM = midBaseM + 340 + localMid * 260;
-      let midColFactor = 0;
-      if (midDistinct) {
-        const mack = fbm2(u01 * 8.2 + 9.4, v01 * 8.2 + 6.1, 53), mThresh = 0.72 - localMid * 0.46;
-        if (mack > mThresh) midColFactor = ((mack - mThresh) / (1 - mThresh)) * 0.88;
-      }
-
-      const cirrusActive = localHigh >= MID_HIGH_COVER && cloudMaxAltM > lowCloudTopM + 380, cirrusBaseM = cloudMaxAltM - 300;
-      let cirrusColFactor = 0;
-      if (cirrusActive) {
-        const along = u01 * cirDirX + v01 * cirDirZ, across = -u01 * cirDirZ + v01 * cirDirX;
-        const streak = fbm2(along * 2.8 + 4.1, across * 11.5 + 1.9, 71), cThresh = 0.70 - localHigh * 0.38;
-        if (streak > cThresh) cirrusColFactor = ((streak - cThresh) / (1 - cThresh)) * 0.64;
-      }
-
-      if (fogColFactor <= 0.01 && !cuColActive && stratusColFactor <= 0.01 && midColFactor <= 0.01 && cirrusColFactor <= 0.01) continue;
-      const rimFade = radial > 0.82 ? Math.max(0, (0.97 - radial) / 0.15) : 1;
-
-      for (let iy = 0; iy < CLOUD_VOL_Y; iy++) {
-        const altM = cloudMinAltM + iy * sliceStepM, vLo = altM - halfSliceM, vHi = altM + halfSliceM;
-        if (vHi <= groundM) continue;
-        let bestD = 0, bestRegime = 0.38;
-
-        if (fogColFactor > 0.01) {
-          const hit = slabOverlap(vLo, vHi, groundM, fogLidM);
-          if (hit) {
-            const dFog = Math.min(1, fogColFactor * Math.max(0.25, Math.min(1, (fogLidM - hit[1]) / 68)) * hit[0]);
-            if (dFog > bestD) { bestD = dFog; bestRegime = 0.08; }
-          }
+        const visCorrob = lowPointVis && dewSpread <= FOG_SPREAD_C ? Math.max(0.45, Math.min(0.92, 1 - (pointVisibilityM ?? FOG_VISIBILITY_M) / 2200)) : 0;
+        const spreadFog = dewSpread <= FOG_SPREAD_C && localLow >= FOG_LOW_COVER ? Math.min(0.95, (1 - dewSpread / 2.3) * Math.max(0.55, localLow * 1.15)) : 0;
+        const lowDeckFog = fogDeck(localLow, localRawLclM, groundM) ? Math.min(0.92, localLow) : 0;
+        const fogStrength = Math.max(visCorrob, spreadFog, lowDeckFog);
+        const fogTopM = fogTopUsesLcl(localRawLclM, groundM) ? Math.max(terrain.minElevM + 180, localRawLclM + 115) : terrain.minElevM + 310;
+        const fogLidM = fogTopM + (valueNoise2(u01 * 6.5 + 3.2, v01 * 6.5 + 8.1, 3) - 0.5) * 48;
+        let fogColFactor = 0;
+        if (fogStrength > 0.10 && groundM < fogLidM - 14) {
+          const patchNoise = fbm2(u01 * 4.2 + 1.1, v01 * 4.2 + 2.7, 11);
+          const patchMask = fogStrength >= 0.44 ? 0.82 + 0.18 * patchNoise : Math.max(0, Math.min(1, (patchNoise - (0.58 - fogStrength * 0.72)) * 3.4));
+          fogColFactor = fogStrength * patchMask * 1.28;
         }
-        if (cuColActive) {
-          const hit = slabOverlap(vLo, vHi, Math.max(groundM, cuBaseM - 6), cuTopM);
-          if (hit) {
-            const [ov, midAltM] = hit;
-            const hNorm = Math.max(0, Math.min(1, (midAltM - cuBaseM) / Math.max(110, cuTopM - cuBaseM)));
-            const flatBase = Math.max(0.35, Math.min(1, (midAltM - (cuBaseM - 12)) / 28));
-            const taper = Math.max(0.22, 1 - hNorm * (isOd ? 0.44 : 0.58));
-            const billow = Math.max(0, Math.min(1, cuBillow * (0.88 + 0.24 * Math.sin(hNorm * 7.5 + cuBillow * 6.28))));
-            const coreDensity = cellEnv * taper * (0.62 + 0.56 * billow);
-            if (coreDensity > 0.24) {
-              const dCu = Math.min(1, ((coreDensity - 0.24) / 0.52) * flatBase * Math.max(0.25, Math.min(1, (1 - hNorm) / 0.20)) * 1.22 * ov);
-              if (dCu > bestD) { bestD = dCu; bestRegime = isOd ? 0.55 : 0.38; }
+
+        const cuActive = supMask >= LCL_MASK_MIN && localSupLclM > CU_FLOOR_MSL_M;
+        const cuBaseM = cuActive ? localSupLclM : groundM + 4000;
+        const cuCover = cuActive ? Math.min(0.95, Math.max(localLow, isOd ? 0.66 : 0.34)) : 0;
+        const footRadius = Math.min(0.76, 0.24 + 0.50 * Math.pow(cuCover, 0.58) + ridgeBias * 0.07 + Math.min(0.08, localClimb * 0.025));
+        const cluster = cuActive ? cumulusClusterField(u01 * 8.8 + 1.4, v01 * 8.8 + 2.9, footRadius) : { envelope: 0, turretScale: 0.65 };
+        const cellEnv = Math.max(cluster.envelope, cuCover > 0.84 ? ((cuCover - 0.84) / 0.16) * 0.62 : 0);
+        const cuTopM = cuActive ? cuBaseM + (isOd ? 1550 : 620 + cuCover * 720) * cluster.turretScale : 0;
+        const cuColActive = cuActive && cuCover > 0.03 && cellEnv > 0.04 && cuTopM > groundM;
+        const cuBillow = cuColActive ? fbm2(u01 * 10.5 + 2.1, v01 * 10.5 + 4.7, 23) : 0;
+
+        const stratusActive = !cuActive && fogStrength <= 0.12 && localLow >= STRATUS_COVER;
+        const stratusBaseM = stratusBase(localRawLclM, groundM);
+        const stratusTopM = stratusActive ? stratusBaseM + 260 + localLow * 420 : 0;
+        let stratusColFactor = 0;
+        if (stratusActive) {
+          const sheet = fbm2(u01 * 6.4 + 3.7, v01 * 6.4 + 5.1, 37), sThresh = Math.max(0.08, 0.66 - localLow * 0.54);
+          if (sheet > sThresh) stratusColFactor = ((sheet - sThresh) / (1 - sThresh)) * (0.72 + localLow * 0.36);
+        }
+        const lowCloudTopM = cuActive ? cuTopM : stratusTopM;
+
+        const midDistinct = localMid >= MID_HIGH_COVER && (!cuActive || Math.abs(midPeakAltM - cuBaseM) > 650) && (!stratusActive || midPeakAltM > stratusTopM + 260);
+        const midBaseM = lowCloudTopM > 0 ? Math.max(lowCloudTopM + 260, midPeakAltM - 210) : midPeakAltM - 210;
+        const midTopM = midBaseM + 340 + localMid * 260;
+        let midColFactor = 0;
+        if (midDistinct) {
+          const mack = fbm2(u01 * 8.2 + 9.4, v01 * 8.2 + 6.1, 53), mThresh = 0.72 - localMid * 0.46;
+          if (mack > mThresh) midColFactor = ((mack - mThresh) / (1 - mThresh)) * 0.88;
+        }
+
+        const cirrusActive = localHigh >= MID_HIGH_COVER && cloudMaxAltM > lowCloudTopM + 380, cirrusBaseM = cloudMaxAltM - 300;
+        let cirrusColFactor = 0;
+        if (cirrusActive) {
+          const along = u01 * cirDirX + v01 * cirDirZ, across = -u01 * cirDirZ + v01 * cirDirX;
+          const streak = fbm2(along * 2.8 + 4.1, across * 11.5 + 1.9, 71), cThresh = 0.70 - localHigh * 0.38;
+          if (streak > cThresh) cirrusColFactor = ((streak - cThresh) / (1 - cThresh)) * 0.64;
+        }
+
+        if (fogColFactor <= 0.01 && !cuColActive && stratusColFactor <= 0.01 && midColFactor <= 0.01 && cirrusColFactor <= 0.01) continue;
+        const rimFade = radial > 0.82 ? Math.max(0, (0.97 - radial) / 0.15) : 1;
+
+        for (let iy = 0; iy < CLOUD_VOL_Y; iy++) {
+          const altM = cloudMinAltM + iy * sliceStepM, vLo = altM - halfSliceM, vHi = altM + halfSliceM;
+          if (vHi <= groundM) continue;
+          let bestD = 0, bestRegime = 0.38;
+
+          if (fogColFactor > 0.01) {
+            const hit = slabOverlap(vLo, vHi, groundM, fogLidM);
+            if (hit) {
+              const dFog = Math.min(1, fogColFactor * Math.max(0.25, Math.min(1, (fogLidM - hit[1]) / 68)) * hit[0]);
+              if (dFog > bestD) { bestD = dFog; bestRegime = 0.08; }
             }
           }
-        } else if (stratusColFactor > 0.01) {
-          const hit = slabOverlap(vLo, vHi, Math.max(groundM, stratusBaseM), stratusTopM);
-          if (hit) {
-            const sh = Math.max(0, Math.min(1, (hit[1] - stratusBaseM) / Math.max(90, stratusTopM - stratusBaseM)));
-            const dSt = Math.min(1, stratusColFactor * Math.max(0.35, Math.sin(sh * Math.PI)) * hit[0]);
-            if (dSt > bestD) { bestD = dSt; bestRegime = 0.66; }
+          if (cuColActive) {
+            const hit = slabOverlap(vLo, vHi, Math.max(groundM, cuBaseM - 6), cuTopM);
+            if (hit) {
+              const [ov, midAltM] = hit;
+              const hNorm = Math.max(0, Math.min(1, (midAltM - cuBaseM) / Math.max(110, cuTopM - cuBaseM)));
+              const flatBase = Math.max(0.35, Math.min(1, (midAltM - (cuBaseM - 12)) / 28));
+              const taper = Math.max(0.22, 1 - hNorm * (isOd ? 0.44 : 0.58));
+              const billow = Math.max(0, Math.min(1, cuBillow * (0.88 + 0.24 * Math.sin(hNorm * 7.5 + cuBillow * 6.28))));
+              const coreDensity = cellEnv * taper * (0.62 + 0.56 * billow);
+              if (coreDensity > 0.24) {
+                const dCu = Math.min(1, ((coreDensity - 0.24) / 0.52) * flatBase * Math.max(0.25, Math.min(1, (1 - hNorm) / 0.20)) * 1.22 * ov);
+                if (dCu > bestD) { bestD = dCu; bestRegime = isOd ? 0.55 : 0.38; }
+              }
+            }
+          } else if (stratusColFactor > 0.01) {
+            const hit = slabOverlap(vLo, vHi, Math.max(groundM, stratusBaseM), stratusTopM);
+            if (hit) {
+              const sh = Math.max(0, Math.min(1, (hit[1] - stratusBaseM) / Math.max(90, stratusTopM - stratusBaseM)));
+              const dSt = Math.min(1, stratusColFactor * Math.max(0.35, Math.sin(sh * Math.PI)) * hit[0]);
+              if (dSt > bestD) { bestD = dSt; bestRegime = 0.66; }
+            }
           }
-        }
-        if (midColFactor > 0.01) {
-          const hit = slabOverlap(vLo, vHi, Math.max(groundM, midBaseM), midTopM);
-          if (hit) {
-            const mh = Math.max(0, Math.min(1, (hit[1] - midBaseM) / Math.max(80, midTopM - midBaseM)));
-            const dMid = Math.min(1, midColFactor * Math.max(0.35, Math.sin(mh * Math.PI)) * hit[0]);
-            if (dMid > bestD) { bestD = dMid; bestRegime = 0.74; }
+          if (midColFactor > 0.01) {
+            const hit = slabOverlap(vLo, vHi, Math.max(groundM, midBaseM), midTopM);
+            if (hit) {
+              const mh = Math.max(0, Math.min(1, (hit[1] - midBaseM) / Math.max(80, midTopM - midBaseM)));
+              const dMid = Math.min(1, midColFactor * Math.max(0.35, Math.sin(mh * Math.PI)) * hit[0]);
+              if (dMid > bestD) { bestD = dMid; bestRegime = 0.74; }
+            }
           }
-        }
-        if (cirrusColFactor > 0.01) {
-          const hit = slabOverlap(vLo, vHi, Math.max(groundM, cirrusBaseM), cloudMaxAltM);
-          if (hit) {
-            const ch = Math.max(0, Math.min(1, (hit[1] - cirrusBaseM) / Math.max(60, cloudMaxAltM - cirrusBaseM)));
-            const dCir = Math.min(1, cirrusColFactor * Math.max(0.4, Math.sin(ch * Math.PI)) * hit[0]);
-            if (dCir > bestD) { bestD = dCir; bestRegime = 0.94; }
+          if (cirrusColFactor > 0.01) {
+            const hit = slabOverlap(vLo, vHi, Math.max(groundM, cirrusBaseM), cloudMaxAltM);
+            if (hit) {
+              const ch = Math.max(0, Math.min(1, (hit[1] - cirrusBaseM) / Math.max(60, cloudMaxAltM - cirrusBaseM)));
+              const dCir = Math.min(1, cirrusColFactor * Math.max(0.4, Math.sin(ch * Math.PI)) * hit[0]);
+              if (dCir > bestD) { bestD = dCir; bestRegime = 0.94; }
+            }
           }
-        }
 
-        bestD *= rimFade;
-        if (bestD > 0.018) {
-          const voxelOffset = (ix + iz * CLOUD_VOL_XZ + iy * CLOUD_VOL_XZ * CLOUD_VOL_XZ) * 2;
-          cloudVolume[voxelOffset] = Math.max(1, Math.min(255, Math.round(Math.min(1, bestD) * 255)));
-          cloudVolume[voxelOffset + 1] = Math.round(bestRegime * 255);
-          nonZeroVoxels++;
+          bestD *= rimFade;
+          if (bestD > 0.018) {
+            const voxelOffset = (ix + iz * CLOUD_VOL_XZ + iy * CLOUD_VOL_XZ * CLOUD_VOL_XZ) * 2;
+            cloudVolume[voxelOffset] = Math.max(1, Math.min(255, Math.round(Math.min(1, bestD) * 255)));
+            cloudVolume[voxelOffset + 1] = Math.round(bestRegime * 255);
+            nonZeroVoxels++;
+          }
         }
       }
     }
-  }
 
-  // Skip smoothing and display for isolated specks.
-  const hasClouds = nonZeroVoxels > 16;
-  if (nonZeroVoxels > 0) {
-    const sliceStride = CLOUD_VOL_XZ * CLOUD_VOL_XZ;
-    const hasRegime = new Uint8Array(totalVoxels);
-    for (let v = 0; v < totalVoxels; v++) if (cloudVolume[v * 2]! > 0) hasRegime[v] = 1;
-    const gScratch = new Uint8Array(CLOUD_VOL_XZ), hScratch = new Uint8Array(CLOUD_VOL_XZ);
-    const dilateAxis = (outerA: number, stepA: number, outerB: number, stepB: number, len: number, stride: number) => {
-      for (let a = 0; a < outerA; a++) {
-        for (let b = 0; b < outerB; b++) {
-          const base = a * stepA + b * stepB;
-          for (let k = 0; k < len; k++) {
-            const v = base + k * stride;
-            if (hasRegime[v]) { gScratch[k] = cloudVolume[v * 2 + 1]!; hScratch[k] = 1; continue; }
-            const lOk = k > 0 && hasRegime[v - stride] === 1, rOk = k + 1 < len && hasRegime[v + stride] === 1;
-            if (!lOk && !rOk) { hScratch[k] = 0; continue; }
-            const pickL = lOk && (!rOk || cloudVolume[(v - stride) * 2]! >= cloudVolume[(v + stride) * 2]!);
-            gScratch[k] = cloudVolume[(pickL ? v - stride : v + stride) * 2 + 1]!;
-            hScratch[k] = 1;
+    // Skip smoothing and display for isolated specks.
+    hasClouds = nonZeroVoxels > 16;
+    if (nonZeroVoxels > 0) {
+      const sliceStride = CLOUD_VOL_XZ * CLOUD_VOL_XZ;
+      const hasRegime = new Uint8Array(totalVoxels);
+      for (let v = 0; v < totalVoxels; v++) if (cloudVolume[v * 2]! > 0) hasRegime[v] = 1;
+      const gScratch = new Uint8Array(CLOUD_VOL_XZ), hScratch = new Uint8Array(CLOUD_VOL_XZ);
+      const dilateAxis = (outerA: number, stepA: number, outerB: number, stepB: number, len: number, stride: number) => {
+        for (let a = 0; a < outerA; a++) {
+          for (let b = 0; b < outerB; b++) {
+            const base = a * stepA + b * stepB;
+            for (let k = 0; k < len; k++) {
+              const v = base + k * stride;
+              if (hasRegime[v]) { gScratch[k] = cloudVolume[v * 2 + 1]!; hScratch[k] = 1; continue; }
+              const lOk = k > 0 && hasRegime[v - stride] === 1, rOk = k + 1 < len && hasRegime[v + stride] === 1;
+              if (!lOk && !rOk) { hScratch[k] = 0; continue; }
+              const pickL = lOk && (!rOk || cloudVolume[(v - stride) * 2]! >= cloudVolume[(v + stride) * 2]!);
+              gScratch[k] = cloudVolume[(pickL ? v - stride : v + stride) * 2 + 1]!;
+              hScratch[k] = 1;
+            }
+            for (let k = 0; k < len; k++) if (hScratch[k]) { const v = base + k * stride; cloudVolume[v * 2 + 1] = gScratch[k]!; hasRegime[v] = 1; }
           }
-          for (let k = 0; k < len; k++) if (hScratch[k]) { const v = base + k * stride; cloudVolume[v * 2 + 1] = gScratch[k]!; hasRegime[v] = 1; }
         }
-      }
-    };
-    const dilateX = () => dilateAxis(CLOUD_VOL_Y, sliceStride, CLOUD_VOL_XZ, CLOUD_VOL_XZ, CLOUD_VOL_XZ, 1);
-    const dilateZ = () => dilateAxis(CLOUD_VOL_Y, sliceStride, CLOUD_VOL_XZ, 1, CLOUD_VOL_XZ, CLOUD_VOL_XZ);
-    const dilateY = () => dilateAxis(CLOUD_VOL_XZ, CLOUD_VOL_XZ, CLOUD_VOL_XZ, 1, CLOUD_VOL_Y, sliceStride);
-    const rowScratch = new Uint8Array(CLOUD_VOL_XZ);
-    dilateX();
-    if (hasClouds) {
-      for (let iy = 0; iy < CLOUD_VOL_Y; iy++) {
-        const yBase = iy * sliceStride;
-        for (let iz = 0; iz < CLOUD_VOL_XZ; iz++) {
-          const zBase = yBase + iz * CLOUD_VOL_XZ;
-          for (let ix = 0; ix < CLOUD_VOL_XZ; ix++) {
-            rowScratch[ix] = (cloudVolume[(zBase + Math.max(0, ix - 1)) * 2]! + (cloudVolume[(zBase + ix) * 2]! << 1) + cloudVolume[(zBase + Math.min(CLOUD_VOL_XZ - 1, ix + 1)) * 2]! + 2) >> 2;
-          }
-          for (let ix = 0; ix < CLOUD_VOL_XZ; ix++) cloudVolume[(zBase + ix) * 2] = rowScratch[ix]!;
-        }
-      }
-    }
-    dilateZ();
-    if (hasClouds) {
-      for (let iy = 0; iy < CLOUD_VOL_Y; iy++) {
-        const yBase = iy * sliceStride;
-        for (let ix = 0; ix < CLOUD_VOL_XZ; ix++) {
+      };
+      const dilateX = () => dilateAxis(CLOUD_VOL_Y, sliceStride, CLOUD_VOL_XZ, CLOUD_VOL_XZ, CLOUD_VOL_XZ, 1);
+      const dilateZ = () => dilateAxis(CLOUD_VOL_Y, sliceStride, CLOUD_VOL_XZ, 1, CLOUD_VOL_XZ, CLOUD_VOL_XZ);
+      const dilateY = () => dilateAxis(CLOUD_VOL_XZ, CLOUD_VOL_XZ, CLOUD_VOL_XZ, 1, CLOUD_VOL_Y, sliceStride);
+      const rowScratch = new Uint8Array(CLOUD_VOL_XZ);
+      dilateX();
+      if (hasClouds) {
+        for (let iy = 0; iy < CLOUD_VOL_Y; iy++) {
+          const yBase = iy * sliceStride;
           for (let iz = 0; iz < CLOUD_VOL_XZ; iz++) {
-            rowScratch[iz] = (cloudVolume[(yBase + Math.max(0, iz - 1) * CLOUD_VOL_XZ + ix) * 2]! + (cloudVolume[(yBase + iz * CLOUD_VOL_XZ + ix) * 2]! << 1) + cloudVolume[(yBase + Math.min(CLOUD_VOL_XZ - 1, iz + 1) * CLOUD_VOL_XZ + ix) * 2]! + 2) >> 2;
+            const zBase = yBase + iz * CLOUD_VOL_XZ;
+            for (let ix = 0; ix < CLOUD_VOL_XZ; ix++) {
+              rowScratch[ix] = (cloudVolume[(zBase + Math.max(0, ix - 1)) * 2]! + (cloudVolume[(zBase + ix) * 2]! << 1) + cloudVolume[(zBase + Math.min(CLOUD_VOL_XZ - 1, ix + 1)) * 2]! + 2) >> 2;
+            }
+            for (let ix = 0; ix < CLOUD_VOL_XZ; ix++) cloudVolume[(zBase + ix) * 2] = rowScratch[ix]!;
           }
-          for (let iz = 0; iz < CLOUD_VOL_XZ; iz++) cloudVolume[(yBase + iz * CLOUD_VOL_XZ + ix) * 2] = rowScratch[iz]!;
         }
       }
-      dilateX(); dilateZ();
+      dilateZ();
+      if (hasClouds) {
+        for (let iy = 0; iy < CLOUD_VOL_Y; iy++) {
+          const yBase = iy * sliceStride;
+          for (let ix = 0; ix < CLOUD_VOL_XZ; ix++) {
+            for (let iz = 0; iz < CLOUD_VOL_XZ; iz++) {
+              rowScratch[iz] = (cloudVolume[(yBase + Math.max(0, iz - 1) * CLOUD_VOL_XZ + ix) * 2]! + (cloudVolume[(yBase + iz * CLOUD_VOL_XZ + ix) * 2]! << 1) + cloudVolume[(yBase + Math.min(CLOUD_VOL_XZ - 1, iz + 1) * CLOUD_VOL_XZ + ix) * 2]! + 2) >> 2;
+            }
+            for (let iz = 0; iz < CLOUD_VOL_XZ; iz++) cloudVolume[(yBase + iz * CLOUD_VOL_XZ + ix) * 2] = rowScratch[iz]!;
+          }
+        }
+        dilateX(); dilateZ();
+      }
+      dilateY();
     }
-    dilateY();
   }
 
   const hasCenterLift = bilerpGrid(mask8, LIFT_SAMPLE_SIDE, 0.5, 0.5) > BASIN_LIFT_MASK;
