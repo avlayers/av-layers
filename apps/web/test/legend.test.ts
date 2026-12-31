@@ -1,4 +1,4 @@
-/** Labels on the colour scales of a phone. */
+/** The legend: labels on the colour scales of a phone, and the run it names. */
 import { h, render } from 'preact';
 import { expect, it } from 'vitest';
 import { LOADING, type Feed } from '@av/feed';
@@ -52,10 +52,15 @@ it('names the run only of the model and layer whose values it shows', async () =
   loads((_, ms) => ms > now);
   await go('later:1');
   expect([textOf('.key-source'), nameOf('.key')]).toEqual([run, expect.stringContaining(run)]);
+  /* The empty row keeps the height of the legend. */
+  const isEmpty = (why: string): void =>
+    expect([textOf('.key-source'), nameOf('.key')], why).toEqual(['', expect.not.stringContaining(' run ')]);
+  use(changed({ field: (id, ...how) => (id === 'base' ? LOADING : feed.field(id, ...how)) }));
+  await go('layer:base');
+  isEmpty('another layer');
+  await go('layer:climb');
+  expect(textOf('.key-source')).toBe(run);
   loads(model => model === 'icon-eu');
-  for (const act of ['model:icon-eu', 'layer:base']) {
-    await go(act);
-    /* The empty row keeps the height of the legend. */
-    expect([textOf('.key-source'), nameOf('.key')], act).toEqual(['', expect.not.stringContaining(' run ')]);
-  }
+  await go('model:icon-eu');
+  isEmpty('another model');
 });

@@ -1,6 +1,6 @@
 /** The legend of the layer on the map. A tap opens the layer picker, a swipe the next layer. A model that the pilot has chosen is named. */
 import { useRef } from 'preact/hooks';
-import { lackOf, valueOf } from '@av/feed';
+import { lackOf, valueOf, type Run } from '@av/feed';
 import { isDark } from '@av/pilot';
 import { clamp } from '@av/air/math';
 import { widthOf } from '@av/sky/svg';
@@ -63,13 +63,13 @@ function xcSummary(approx: boolean | undefined, fromName: string | undefined, ok
   ] as const;
 }
 /** The run of the values, with the model and layer they belong to. */
-type Source = { current: readonly [of: string, run: string] | null };
+type Source = { current: readonly [owner: string, run: string] | null };
 /** The run stays while another hour loads and goes with another model or layer. */
-function runOf(id: Colour, source: Source, from: Parameters<typeof runText>[0] | undefined, missing: unknown) {
-  const of = S.model + id;
-  if (from) source.current = [of, runText(from)];
-  if (missing) source.current = null;
-  return source.current?.[0] === of ? source.current[1] : null;
+function runOf(id: Colour, source: Source, from: Run | undefined, isMissing: boolean) {
+  const owner = S.model + id;
+  if (from) source.current = [owner, runText(from)];
+  if (isMissing) source.current = null;
+  return source.current?.[0] === owner ? source.current[1] : null;
 }
 function keyMeta(id: Colour, source: Source) {
   const { name, short = name, unit, isBeta } = LAYERS[id];
@@ -79,7 +79,7 @@ function keyMeta(id: Colour, source: Source) {
   const field = valueOf(reading);
   const from = field?.from;
   /* While values load the row of a chosen model's run stays empty, so the legend does not jump. */
-  const run = runOf(id, source, from, missing) ?? (lack?.state === 'loading' ? '' : null);
+  const run = runOf(id, source, from, !!missing) ?? (lack?.state === 'loading' ? '' : null);
   const unitText = unit();
   const xc = id === 'xc' ? xcSummary(field?.approximate, from?.name, !missing) : null;
   const footer = xc ? xc[1] || null : S.model && run;
