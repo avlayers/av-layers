@@ -3,7 +3,7 @@ import type { AirColumn } from '@av/feed';
 import { pointName } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f, minBy, mix } from '@av/air/math';
-import { blur, circle, drawing, group, path, placed, rect, words } from '@av/sky/svg';
+import { blur, circle, drawing, group, hatching, path, placed, rect, words } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
 import { verdictAloft } from '../../core/limits.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
@@ -42,16 +42,20 @@ function toneOf(rise: number): readonly [way: Way, step: number] {
   const way = rise > 0 ? 'rising' : 'sinking';
   return [way, Math.round(clamp(Math.abs(rise) / FULL[way]) * STEPS)];
 }
+const isUnknown = ({ rise }: AirColumn): boolean => rise.every(one => one === null);
+/** Known to be calm at every level: a missing value can hide a wave. */
 const isCalm = (columns: readonly AirColumn[]): boolean =>
-  columns.every(({ rise }) => rise.every(one => toneOf(one ?? 0)[1] === 0));
-/** Tiles of a cut, a path for each step of rising and of sinking air, blurred into one picture. */
+  columns.every(({ rise }) => rise.length > 0 && rise.every(one => one !== null && toneOf(one)[1] === 0));
+/** Tiles of a cut, a path for each step of rising and of sinking air, blurred into one picture, and hatching where the air is unknown. */
 function airArt({ wave: { columns }, wide, x }: Paper): string {
   const tall = (H - 4) / ROWS;
   const middle = (i: number): number => (x(columns[i - 1]!.metres) + x(columns[i]!.metres)) / 2;
   const tiles = { rising: Array<string>(STEPS + 1).fill(''), sinking: Array<string>(STEPS + 1).fill('') };
+  let gaps = '';
   columns.forEach((column, i) => {
     const left = i ? middle(i) : GUTTER;
     const right = i < columns.length - 1 ? middle(i + 1) : GUTTER + wide;
+    if (isUnknown(column)) gaps += `M${f(left)} 0H${f(right)}V${H}H${f(left)}z`;
     for (let row = 0; row < ROWS; row++) {
       const rise = riseAt(column, HIGH - ((row + 0.5) * (HIGH - LOW)) / ROWS) ?? 0;
       const [way, step] = toneOf(rise);
@@ -66,7 +70,8 @@ function airArt({ wave: { columns }, wide, x }: Paper): string {
   return (
     rect('chart-sky', box) +
     blur('wave-blur', wide / columns.length, 3) +
-    group('', rect('', box) + air.join(''), { filter: 'wave-blur' })
+    group('', rect('', box) + air.join(''), { filter: 'wave-blur' }) +
+    (gaps && hatching('wave-gap', 7) + path('', gaps, { fill: 'wave-gap' }))
   );
 }
 const lensArt = ({ wave, x, y }: Paper): string =>

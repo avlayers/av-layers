@@ -12,7 +12,7 @@ export type GapId =
   | 'airspace-hours'
   /** A map layer that neither the finest model nor one with cells up to twice as large has. Visibility can be from any model. */
   | 'layer'
-  /** Mountain wave where no model with a grid of 3.5 km or finer runs. */
+  /** Mountain wave where no model with a grid of 3.5 km or finer has a vertical wind. HRDPS has none. */
   | 'wave'
   /** Convergence lines from grids wider than 12 km, such as GFS. */
   | 'meeting'

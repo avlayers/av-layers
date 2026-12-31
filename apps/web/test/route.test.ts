@@ -1,6 +1,6 @@
 /** Routes: the weather at every place on the way at the hour it is reached. */
 import { describe, expect, it, vi } from 'vitest';
-import { blank, LOADING, mapReading, ready, valueOf, type Feed } from '@av/feed';
+import { blank, LOADING, mapReading, ready, unserved, valueOf, type Feed } from '@av/feed';
 import {
   distance,
   isDark,
@@ -265,6 +265,30 @@ describe('the pages', () => {
     expect(turned).toEqual([3000, 4000, 5000, 6000].map(z => expect.closeTo(windNear(wave.at, z)!.from + 180, 0)));
     const still = { ...wave, columns: wave.columns.map(column => ({ ...column, rise: column.rise.map(() => 0.05) })) };
     expect([svg, wavePicture(still, 360)].map(one => one.includes('No wave'))).toEqual([false, true]);
+    /* back-flow near the ground is a rotor, whatever is known of the vertical wind */
+    const back = still.columns.map((column, i) =>
+      i === 4 ? { ...column, along: column.along.map(() => -2) } : column
+    );
+    const without = (gone: (i: number) => boolean): string =>
+      wavePicture(
+        { ...still, columns: back.map((one, i) => (gone(i) ? { ...one, rise: one.rise.map(() => null) } : one)) },
+        360
+      );
+    const seen = (one: string): readonly boolean[] =>
+      ['No wave', 'class="hatch"', 'Rotor'].map(sign => one.includes(sign));
+    expect([without(() => false), without(i => i < 3), without(() => true)].map(seen)).toEqual([
+      [true, false, true],
+      [false, true, true],
+      [false, true, true]
+    ]);
+    const [low, ...others] = still.columns[0]!.rise;
+    const holed = { ...still, columns: [{ ...still.columns[0]!, rise: [null, ...others] }, ...still.columns.slice(1)] };
+    expect([low, wavePicture(holed, 360).includes('No wave')]).toEqual([0.05, false]);
+  });
+  it('say that there is no wave data where no model has a vertical wind', async () => {
+    use(changed({ cut: () => unserved('wave') }));
+    await open('route', 'route-load:stubai', 'route-page:wave');
+    expect(textOf('.wave-blank')).toBe('No wave data');
   });
   it('tell the driver the time by the length of the route, then the calculated one, with room on both sides', async () => {
     const time = (): string => textOf('.pickup-when b')!;

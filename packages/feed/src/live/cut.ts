@@ -1,10 +1,10 @@
-/** A vertical section along a line, from a model that is fine enough for mountain waves. */
+/** A vertical section along a line, from a model that is fine enough for mountain waves and has a vertical wind. */
 import { distance, latLon, type LatLon, type Pos } from '@av/pilot';
 import type { Clock } from '../clock.ts';
 import type { AirColumn, Choice } from '../feed.ts';
-import { unserved, type Reading } from '../reading.ts';
+import { lackOf, unserved, type Blank, type Reading } from '../reading.ts';
 import { DELAY_MS, type RequestCache } from './requests.ts';
-import { nameOf, runsWith, type Runs } from './runs/index.ts';
+import { nameOf, runsWith, type LiveRun, type Runs } from './runs/index.ts';
 
 type Transect = typeof import('@av/client/transect');
 type Column = Awaited<ReturnType<Transect['fetchTransect']>>['columns'][number];
@@ -19,6 +19,7 @@ const WAVE_KM = 3.5;
 /** Shortest line, m. */
 const SHORTEST_M = 1000;
 const COLUMNS = 48;
+const showsWaves = ({ gridKm, build }: LiveRun): boolean => gridKm <= WAVE_KM && build.manifest.layers.includes('bl-w');
 
 /** Values from the ground up. */
 function columnFrom({ distanceM, terrainM, z, w, uAlong, rh }: Column): AirColumn {
@@ -44,14 +45,19 @@ export function sectionBetween(
   const place = latLon(from);
   const chain = runs.chain(place, choice);
   if (chain.state !== 'ready') return chain;
-  const at = runsWith(chain.value, ms, clockOf(place)).find(({ run }) => run.gridKm <= WAVE_KM);
-  if (!at || distance(from, to) < SHORTEST_M) return unserved('wave');
+  if (distance(from, to) < SHORTEST_M) return unserved('wave');
+  const all = runsWith(chain.value, ms, clockOf(place));
+  /* a model that the pilot chose is not replaced by another one */
+  const isChosen = all[0]?.run.model === choice.model;
+  const at = (isChosen ? all.slice(0, 1) : all).find(({ run }) => showsWaves(run));
+  if (!at) return (!isChosen && lackOf(chain)) || unserved('wave');
   const points = [place, latLon(to)];
-  const load = async (signal: AbortSignal): Promise<readonly AirColumn[]> => {
+  const load = async (signal: AbortSignal): Promise<readonly AirColumn[] | Blank> => {
     const { fetchTransect } = await import('@av/client/transect');
     const frame = at.moment.now.id;
     const { columns } = await fetchTransect(server, at.run.build, { points, frame, columns: COLUMNS, signal });
-    return columns.map(columnFrom);
+    const cut = columns.map(columnFrom);
+    return cut.some(({ rise }) => rise.some(one => one !== null)) ? cut : unserved('wave');
   };
   return requests.read(
     'cut',
