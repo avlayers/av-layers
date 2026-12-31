@@ -272,7 +272,7 @@ function Options(p: Route3DConsoleProps) {
 
 /** Free width, px, that holds the controls beside the readout: of a route, and of a place with its hours. */
 const ROOMY = 700;
-const ROOMY_HOURS = 860;
+const ROOMY_HOURS = 900;
 /** The pilot's last fold of the controls, for the next 3D view. */
 let lastOpen: boolean | null = null;
 
