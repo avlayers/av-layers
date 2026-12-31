@@ -77,7 +77,7 @@ export function extentM(line: [number, number][]): number {
  */
 const BORDERLINE_CELLS = 2, BORDERLINE_MAX = 64, WINDOW_PAD = 3;
 
-/** The stored value of `mosaic` that draws the line at `level` (m/s at 3 km) on a grid of `spacingM`. */
+/** The stored value of `mosaic` that draws the line at `level`, in swatch units (`CONVERGENCE_LINE_LEVELS`), on a grid of `spacingM`. */
 export const lineValue = (mosaic: Pick<FieldMosaic, 'scale' | 'offset'>, spacingM: number, level: number): number => level * (mosaic.scale * convergenceScale(spacingM)) + mosaic.offset;
 
 /** Whether lines can be traced on `grid`: grids coarser than `CONVERGENCE_LINE_MAX_SPACING_M` smear them out. */

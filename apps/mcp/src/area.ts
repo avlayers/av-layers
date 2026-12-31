@@ -463,21 +463,21 @@ interface Line { bold: boolean; extent_km: number; axis: string; nearest_km: num
  */
 function regions(mosaic: FieldMosaic, geometry: GridGeometry, at: number) {
   const { width: w, height: h, values, flags, stride, originX, originY } = mosaic, root = new Int32Array(w * h).fill(-1);
+  const valid = (i: number) => (flags[i]! & STATUS_MASK) === STATUS_VALID;
   const find = (i: number) => { while (root[i] !== i) i = root[i] = root[root[i]!]!; return i; };
   const join = (a: number, b: number) => { root[find(a)] = find(b); };
-  for (let i = 0; i < w * h; i++) if ((flags[i]! & STATUS_MASK) === STATUS_VALID && values[i]! >= at) root[i] = i;
+  for (let i = 0; i < w * h; i++) if (valid(i) && values[i]! >= at) root[i] = i;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x;
     if (root[i]! < 0) continue;
     if (x + 1 < w && root[i + 1]! >= 0) join(i, i + 1);
     if (y + 1 < h && root[i + w]! >= 0) join(i, i + w);
   }
-  // Diagonal corners alone at or above the level, with the cell's mean too: the tracer's saddle keeps them joined.
-  const valid = (i: number) => (flags[i]! & STATUS_MASK) === STATUS_VALID, high = (a: number, b: number, c: number, d: number) => valid(c) && valid(d) && 0.25 * (values[a]! + values[b]! + values[c]! + values[d]!) >= at;
+  // Diagonal corners alone at or above the level join where the cell's mean is too, as the tracer's saddle rule (`SADDLES` in client-contours.ts) keeps them.
+  const high = (i00: number, i10: number, i01: number, i11: number) => valid(i00) && valid(i10) && valid(i01) && valid(i11) && 0.25 * (values[i00]! + values[i10]! + values[i11]! + values[i01]!) >= at;
   for (let y = 0; y + 1 < h; y++) for (let x = 0; x + 1 < w; x++) {
     const i00 = y * w + x, i10 = i00 + 1, i01 = i00 + w, i11 = i01 + 1, a = root[i00]! >= 0, b = root[i10]! >= 0, c = root[i01]! >= 0, d = root[i11]! >= 0;
-    if (a && d && !b && !c && high(i00, i11, i10, i01)) join(i00, i11);
-    else if (b && c && !a && !d && high(i10, i01, i00, i11)) join(i10, i01);
+    if (a === d && b === c && a !== b && high(i00, i10, i01, i11)) join(a ? i00 : i10, a ? i11 : i01);
   }
   return (lat: number, lon: number): number => {
     const point = geometry.geographicToGrid(lat, normalizeLon(lon));
@@ -512,6 +512,15 @@ function ridges(mosaic: FieldMosaic, grid: Grid, geometry: GridGeometry, spacing
   return [...found.values()];
 }
 
+/** Whether `line` closes on itself: a patch, not a line with ends. */
+const isRing = (line: [number, number][]) => distanceM({ lat: line[0]![1], lon: line[0]![0] }, { lat: line.at(-1)![1], lon: line.at(-1)![0] }) < LINE_CLOSURE_M;
+
+/** The member that names a ridge's axis and ends: its longest open one, or its longest ring when all are rings. */
+function longestOpen(members: [number, number][][]) {
+  const open = members.filter(line => !isRing(line));
+  return (open.length ? open : members).reduce((a, b) => extentM(b) > extentM(a) ? b : a);
+}
+
 /** Lines an hour lists, nearest first: it bounds the answer; `longest_bold` covers them all. */
 export const LINES_PER_HOUR = 3;
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -539,10 +548,10 @@ function convergencePart(read: FieldRead | null, field: Missing, circle: Lattice
     }
     const evaluated = share(valid, circle.count);
     const traced = frame ? ridges(frame.mosaic, grid, geometry, spacingM, place.lon).map(({ bold, members, region, host }): Line => {
-      const main = members.length > 1 ? members.map(line => ({ line, extent: extentM(line) })).reduce((a, b) => b.extent > a.extent ? b : a).line : members[0]!, points = members.length > 1 ? members.flat() : main;
+      const main = longestOpen(members), points = members.flat();
       const distances = points.map(([lon, lat]) => distanceM(place, { lat, lon }) / 1000);
       const near = Math.min(...distances), at = points[distances.indexOf(near)]!, start = main[0]!, end = main.at(-1)!;
-      const closed = distanceM({ lat: start[1], lon: start[0] }, { lat: end[1], lon: end[0] }) < LINE_CLOSURE_M;
+      const closed = isRing(main);
       const lons = main.map(point => point[0]), lats = main.map(point => point[1]);
       const edge = points.some(([lon, lat]) => {
         const point = geometry.geographicToGrid(lat, normalizeLon(lon)), { mosaic } = frame;

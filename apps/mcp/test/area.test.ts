@@ -495,6 +495,18 @@ it('keeps two ridges one cell apart as two lines', async () => {
   expect(row).not.toHaveProperty('more_lines');
 });
 
+it('keeps a diagonal ridge one cell wide as one line where the tracer joins its corners', async () => {
+  // Cells touch only at corners: the tracer's saddle joins them when the cell's mean reaches the level, and so must the count.
+  const { x: centre, y: middle } = cellOf(place.lat, place.lon), row = async (mps: number) => {
+    const answer = await areaForecast(api(build(), { convergence: (x, y, h) => ({ mps: h === 12 && x - centre === y - middle ? mps : 0 }) }).client,
+      ask({ radius_km: 30, parts: ['convergence'], detail: 'hours' }), options());
+    if (answer.kind !== 'ok') throw new Error(answer.kind);
+    return (answer.convergence as { levels_mps: { thin: number }; hours: { local_time: string; lines: unknown }[] });
+  };
+  const { levels_mps: { thin } } = await row(0), { hours } = await row(4.2 * thin);
+  expect(hours.find(item => item.local_time === '14:00')!.lines).toEqual([expect.objectContaining({ axis: 'SE-NW' })]);
+});
+
 it('traces a convergence line through the circle and reads no-lift cells as not evaluated', async () => {
   const line = cellOf(place.lat, place.lon + 0.1);
   const weather: Weather = { convergence: (x, y, h) => Math.abs(x - line.x) <= 1 && h === 12 ? { mps: 3 } : { mps: 0, status: x < line.x - 20 ? STATUS_NO_LIFT : STATUS_VALID } };
