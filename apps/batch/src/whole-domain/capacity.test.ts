@@ -19,7 +19,8 @@ describe('forecastShardGroups', () => {
       expect(mapGroups.flat()).toHaveLength(map);
       const sizes = mapGroups.map(group => group.length);
       expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
-      expect(groups.slice(mapGroups.length).every(group => group.length <= (product.tailFramesPerShard ?? Infinity))).toBe(true);
+      const tail = groups.slice(mapGroups.length);
+      expect(tail.every((group, i) => i === tail.length - 1 ? group.length <= product.tailFramesPerShard! : group.length === product.tailFramesPerShard)).toBe(true);
     }
   });
 
@@ -77,8 +78,9 @@ describe('forecastShardGroups', () => {
     { end: 3, tail: 2, shards: 6, groups: [[1], [2], [3], [6, 9], [12, 15], [18]] },
     { end: 6, tail: 4, shards: 3, groups: [[1, 2], [3, 6], [9, 12, 15, 18]] },
     { end: 6, tail: 3, shards: 2, groups: [[1, 2], [3, 6]] },
-    { end: 2, tail: 4, shards: 3, groups: [[1, 2], [3, 6, 9, 12], [15, 18]] }
-  ])('partitions partial and full tails after hour $end', ({ end, tail, shards, groups }) => {
+    { end: 2, tail: 4, shards: 3, groups: [[1, 2], [3, 6, 9, 12], [15, 18]] },
+    { end: 2, tail: 2, shards: 2, groups: [[3, 6], [9]] }
+  ])('partitions partial and full tails after hour $end, with or without map hours', ({ end, tail, shards, groups }) => {
     const frameHours = groups.flat();
     const configured = { frameHours, mapEndHour: end, tailFramesPerShard: tail, execution: { ...twoRate.execution, shards } };
     expect(forecastShardGroups(configured)).toEqual(groups);
