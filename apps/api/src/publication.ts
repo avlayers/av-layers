@@ -1,5 +1,4 @@
 import { runPath } from '@av/contracts/paths';
-import { getProduct } from '@av/contracts/models';
 import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sameObjectRef, sha256Hex, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 import { validateId, ensureLive } from './http';
@@ -117,8 +116,8 @@ export async function manifest(
   model: ModelId,
   build: string,
   entry: Awaited<ReturnType<typeof admit>>,
-  ctx?: WaitContext,
-  product: ProductDefinition | undefined = getProduct(model),
+  ctx: WaitContext | undefined,
+  product: ProductDefinition | undefined,
   waiterSignal?: AbortSignal, probeDigest?: string
 ): Promise<ManifestV5> {
   waiterSignal?.throwIfAborted();

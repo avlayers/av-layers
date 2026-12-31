@@ -55,7 +55,8 @@ The [replay](research/worker-memory.md) measured a small working set.
 ## Bundles
 
 The build of each Worker fails above its size budget. The API's also fails when classic
-zod gets in: import contract schemas from `@av/contracts/zod`.
+zod gets in: import contract schemas from `@av/contracts/zod`. It reads models from the generated
+[products](../apps/api/src/products.ts), since `@av/contracts/models` carries every ingest setting.
 
 ## Browser
 
