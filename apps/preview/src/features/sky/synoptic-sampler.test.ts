@@ -406,7 +406,7 @@ describe('SynopticSampler dense pressure from the field (#1990)', () => {
       buildId: build.manifest.buildId, frame, layer, stride: 1, originX: 0, originY: 0, width: grid.width, height: grid.height, scale: 10, offset: 0,
       values, flags: new Uint8Array(values.length).fill(STATUS_VALID), bytes: 0, release: () => {}
     }));
-    const samples = samplesApi(() => ({ 'mslp-hpa': { value: 1012 } }));
+    const samples = samplesApi(() => ({ 'mslp-hpa': { value: 1012 }, 'cloud-cover-total': { value: 50 } }));
     const field = (await new SynopticSampler(samples as never, { load } as never).load(build, build.manifest.frames[0]!.id, view, { needClouds: false, needMslp: true }))!;
     const { mslpCols: cols, mslpRows: rows } = field;
     expect(samples.samples).not.toHaveBeenCalled();
@@ -419,5 +419,15 @@ describe('SynopticSampler dense pressure from the field (#1990)', () => {
     // The old points, 8 x 6 over the same box, never read below 1008.
     const old = Array.from({ length: 48 }, (_, n) => pressure({ lat: box.north - Math.floor(n / 8) / 5 * (box.north - box.south), lon: box.west + (n % 8) / 7 * (box.east - box.west) }));
     expect(Math.min(...old)).toBeGreaterThan(1008);
+    // Warming with clouds can ask only `/samples`: an hour with dense pressure keeps it.
+    if (!build.manifest.layers.includes('cloud-cover-total')) build.manifest.layers.push('cloud-cover-total');
+    const sampler = new SynopticSampler(samples as never, { load } as never), [f0, f1] = build.manifest.frames.map(item => item.id);
+    await sampler.load(build, f1!, view, { needClouds: false, needMslp: true });
+    sampler.preferFrames([f0!, f1!]);
+    sampler.warmHorizon(build, f0!, view, { needClouds: true, needMslp: true });
+    await vi.waitFor(() => expect(samples.samples).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const warmed = sampler.findCached(build, f1!, view, { needClouds: true, needMslp: true })!;
+    expect([warmed.mslpCols, warmed.mslpRows, warmed.hasClouds]).toEqual([cols, rows, true]);
   });
 });

@@ -1,5 +1,5 @@
 /** Isobars and convergence lines. */
-import { gridSpacingM } from '@av/contracts/geometry';
+import { distanceM, gridSpacingM } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_MAX_SPACING_M, CONVERGENCE_SWATCH_TOP, convergenceTopMps } from '@av/contracts/layers';
 import { isobarLattice } from '@av/client/contours';
 import { distance, latLon, metresPerUnit, xy, type Box, type Pos } from '@av/pilot';
@@ -17,17 +17,20 @@ import { fieldValue, numbers, type LayerTiles } from './tiles.ts';
 const POINTS = 8;
 /** Resolution of the lines relative to the points. One line for every second hPa. */
 const REFINEMENT = 4;
+/** Resolution of the lines on denser points: two cells each, so a trace costs about what the 8 x 8 points do. */
+const DENSE_REFINEMENT = 2;
 const STEP_HPA = 2;
 const PRESSURE = 'mslp-hpa';
 /** Field cells across the view that the pressure is read at: a few for each point, as in v1, not the finest level that the map draws. */
 const PRESSURE_TEXELS = 64;
 const round4 = (v: number): number => Math.round(v * 1e4) / 1e4;
 
-/** Columns and rows of pressure points over `box`, measured where the map scale is largest: the row nearest the equator. */
+/** Columns and rows of pressure points over `box`: its width along the row nearest the equator, its height in latitude. */
 export function pressureLattice([x0, y0, x1, y1]: Box): { cols: number; rows: number } {
   const equator = xy(0, 0)[1];
   const perUnit = metresPerUnit(Math.min(Math.max(equator, Math.min(y0, y1)), Math.max(y0, y1)));
-  return isobarLattice(Math.abs(x1 - x0) * perUnit, Math.abs(y1 - y0) * perUnit, { cols: POINTS, rows: POINTS });
+  const heightM = distanceM(latLon([x0, y0]), latLon([x0, y1]));
+  return isobarLattice(Math.abs(x1 - x0) * perUnit, heightM, { cols: POINTS, rows: POINTS });
 }
 
 /** A regular grid of points over `box`, `cols` by `rows`. */
@@ -76,12 +79,13 @@ async function pressures(
 }
 function isobars(lattice: Lattice, at: (dot: Dot) => Pos): Lines['lines'] {
   const known = Array.from(lattice.v).filter(Number.isFinite);
-  const fine = smoothed(lattice, REFINEMENT);
+  const finer = lattice.cols > POINTS || lattice.rows > POINTS ? DENSE_REFINEMENT : REFINEMENT;
+  const fine = smoothed(lattice, finer);
   const lines: Lines['lines'][number][] = [];
   const highest = Math.max(...known);
   for (let value = Math.ceil(Math.min(...known) / STEP_HPA) * STEP_HPA; value <= highest; value += STEP_HPA)
     for (const line of isolines(fine, value))
-      if (line.length > 3) lines.push({ value, points: line.map(([i, j]) => at([i / REFINEMENT, j / REFINEMENT])) });
+      if (line.length > 3) lines.push({ value, points: line.map(([i, j]) => at([i / finer, j / finer])) });
   return lines;
 }
 

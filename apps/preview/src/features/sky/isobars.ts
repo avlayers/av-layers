@@ -26,10 +26,10 @@ export interface IsobarGeoJson {
   };
 }
 
-/** Least size of the grid the lines are traced on; it grows to four cells per pressure point. */
+/** Least size of the grid the lines are traced on, as for the 8 x 6 points; denser points get two cells each, so a trace costs about the same. */
 const FINE_COLS_MIN = 49;
 const FINE_ROWS_MIN = 33;
-const FINE_PER_POINT = 4;
+const FINE_PER_POINT = 2;
 
 function clampIndex(i: number, max: number): number {
   return i < 0 ? 0 : i > max ? max : i;
