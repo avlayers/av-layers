@@ -49,7 +49,8 @@ problem** in v2, or write to [contact@windmark.app](mailto:contact@windmark.app)
 report from v1 is public and has the place in its link, so check it before you post.
 
 A forecast for a point sends its coordinates to the forecast API, and the page of a launch
-that is not in the catalogue has them in its address. Visits are counted with Cloudflare Web
+that is not in the catalogue has them in its address. Map tiles come from OpenFreeMap and
+Mapterhorn, which see the area on the map. The page address holds the open view. Visits are counted with Cloudflare Web
 Analytics, and browser errors are counted with release, browser family, message and script
 frames (stripped of coordinates and paths), except on those pages. There are no cookies.
 
