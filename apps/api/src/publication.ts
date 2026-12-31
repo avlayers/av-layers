@@ -13,6 +13,8 @@ const MEMBERSHIP_REFRESH_MS = 1_000;
 type PointerEntry = { pointer: ModelPointer; fetchedAt: number } | { problem: Problem };
 const pointerCache = new WeakMap<R2Bucket, ByteCache<ModelId, PointerEntry>>();
 const pointerReads = new WeakMap<R2Bucket, MaterializedReads<ModelPointer>>();
+// A refresh waits up to MEMBERSHIP_REFRESH_MS, so it holds its own places.
+const pointerRefreshes = new WeakMap<R2Bucket, MaterializedReads<ModelPointer>>();
 const pointerStates = new WeakMap<ModelPointer | Problem, { until: number; identity: string }>();
 const manifestCache = new WeakMap<R2Bucket, ByteCache<string, ManifestV5>>();
 /** Parsed build manifests, live and kept (`history:` keys), under one budget. */
@@ -43,8 +45,8 @@ export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false,
     if ('problem' in cached) throw cached.problem;
     return cached.pointer;
   }
-  const reads = perBucket(pointerReads, bucket, () => new MaterializedReads());
-  return reads.run(refresh ? `${model}:refresh` : model, async signal => {
+  const reads = perBucket(refresh ? pointerRefreshes : pointerReads, bucket, () => new MaterializedReads());
+  return reads.run(model, async signal => {
     const delay = cached && 'fetchedAt' in cached ? Math.max(0, cached.fetchedAt + MEMBERSHIP_REFRESH_MS - Date.now()) : 0;
     if (refresh && delay) await new Promise<void>((resolve, reject) => {
       const abort = () => { clearTimeout(timer); reject(signal.reason); };
