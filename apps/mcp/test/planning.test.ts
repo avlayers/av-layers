@@ -419,3 +419,29 @@ it('gives reach without a line one lease and reach with a line two leases', asyn
   expect(linedResult.structuredContent?.kind).toBe('reach');
   for (const res of suggestResults) expect(res.isError).toBeFalsy();
 });
+
+it('returns AreaBusyError when a planning call waits past its slot wait budget', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  let releaseAll = () => {};
+  const hold = new Promise<void>(resolve => { releaseAll = resolve; });
+  const api = new LaunchClient({ baseUrl: 'https://api.test', now: options.now, fetchImpl: async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/latest')) return Response.json(fixtureLatest(build.manifest));
+    await hold;
+    return Response.json(estimate);
+  } });
+  const handler = createMcpHandler(() => createServer({ ...options, gate: async work => ({ value: await work(api) }) }));
+
+  const saturated = Array.from({ length: 4 }, () => callTool(handler, 'suggest', { ...origin, model, start }));
+  try {
+    await vi.advanceTimersByTimeAsync(50);
+    const fifth = callTool(handler, 'suggest', { ...origin, model, start });
+    await vi.advanceTimersByTimeAsync(18_100);
+    const res = await fifth;
+    expect(res.isError).toBe(true);
+    expect(res.content[0]?.text).toBe('Too many map reads at once. Try again in a few seconds');
+  } finally {
+    releaseAll();
+  }
+  await Promise.all(saturated);
+});

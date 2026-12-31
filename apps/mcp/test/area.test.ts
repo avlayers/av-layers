@@ -722,11 +722,14 @@ it('prevents a stream of single-lease calls from starving a waiting two-lease ca
   const backfill = slot(signal, async () => { order.push('backfill'); await hold(); });
   const queued = slot(signal, async () => { order.push('queued'); });
 
-  // Advance past AREA_WAIT_MS (2 s) while 3 slots remain held: `queued` times out at 2 s, `route` stays waiting.
+  // While 4 leases are held, `queued` stays behind `route`.
   await vi.advanceTimersByTimeAsync(1_000);
   expect(order).toEqual(['backfill']);
-  // Free the backfill slot and one of the first 3 so 2 leases are free: `route` starts ahead of `queued`.
+  // Free only the backfill slot (3 leases held, 1 idle): `queued` must NOT bypass `route` a second time.
   releases[3]!();
+  await vi.advanceTimersByTimeAsync(50);
+  expect(order).toEqual(['backfill']);
+  // Free one of the first 3 so 2 leases are free: `route` starts ahead of `queued`, then `queued` follows once `route` completes.
   releases[0]!();
   await vi.advanceTimersByTimeAsync(50);
   expect(order).toEqual(['backfill', 'route', 'queued']);

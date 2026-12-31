@@ -141,11 +141,12 @@ export function createServer(deps: ToolDeps): McpServer {
   };
 
   // Route and lined-reach calls may hold up to MAX_PACK_BYTES (16 MiB) of packs, so two leases cap them at two per isolate.
-  const PLANNING_MS = 20_000, ROUTE_LEASES = 2;
-  const planning = (signal: AbortSignal, pinnedRun: boolean, work: (api: LaunchClient, options: Options) => Promise<object>, units?: number, leases = 1) => {
-    const options = { appOrigin: deps.appOrigin, now: deps.now, signal: AbortSignal.any([signal, AbortSignal.timeout(PLANNING_MS)]) };
-    return run(api => slot(options.signal, () => work(api, options), { leases, waitMs: PLANNING_MS }), pinnedRun, units);
-  };
+  const PLANNING_MS = 20_000, PLANNING_WAIT_MS = PLANNING_MS - 2_000, ROUTE_LEASES = 2;
+  const planning = (signal: AbortSignal, pinnedRun: boolean, work: (api: LaunchClient, options: Options) => Promise<object>, units?: number, leases = 1) =>
+    run(api => {
+      const options = { appOrigin: deps.appOrigin, now: deps.now, signal: AbortSignal.any([signal, AbortSignal.timeout(PLANNING_MS)]) };
+      return slot(options.signal, () => work(api, options), { leases, waitMs: PLANNING_WAIT_MS });
+    }, pinnedRun, units);
 
   server.registerTool('catalog', {
     title: 'Models, runs and words',

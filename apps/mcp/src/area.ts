@@ -77,6 +77,7 @@ interface SlotOptions {
 
 /** Holds `leases` of `AREA_CALLS` self-expiring leases for `work`, waiting in FIFO order up to `waitMs` (or until `signal` aborts). */
 export async function slot<T>(signal: AbortSignal, work: () => Promise<T>, { leases: need = 1, waitMs = AREA_WAIT_MS }: SlotOptions = {}): Promise<T> {
+  if (!Number.isInteger(need) || need < 1 || need > AREA_CALLS) throw new RangeError('Invalid slot lease count');
   signal.throwIfAborted();
   const startMs = Date.now(), deadline = startMs + waitMs;
   let nowMs = startMs, waited = 0;
