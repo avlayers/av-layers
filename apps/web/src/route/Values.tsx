@@ -1,14 +1,15 @@
 /** The line of values above the side view of a route: at the selected place, or without one what decides the verdict. */
 import { valueOf } from '@av/feed';
-import { isWarning, nameOf, passingAt, REASONS, wayReason, type Flight } from '@av/pilot';
+import { isRoughAt, isWarning, nameOf, passingAt, REASONS, wayReason, type Flight } from '@av/pilot';
 import { climbAt } from '@av/air';
 import { format, S } from '@av/state';
 import { Sign } from '@av/ui';
+import { RoughTime } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
 import { WindValue } from '../parts/Values.tsx';
 import { ZoneAt } from '../parts/ZoneAt.tsx';
 import { Climb } from './cells.tsx';
-import { metresNow, reasonAt, reliefOf, timeAt, warningsOn, zonesOf } from './flight.ts';
+import { metresNow, reasonAt, reliefOf, roughText, timeAt, warningsOn, zonesOf } from './flight.ts';
 
 type Place = ReturnType<typeof passingAt>;
 interface PlaceProps {
@@ -34,11 +35,13 @@ function Reason({ place: { at, stretch, z }, ground }: PlaceProps) {
 function AtPlace({
   place,
   metres,
-  time
+  time,
+  rough
 }: {
   readonly place: Place;
   readonly metres: number;
   readonly time: number | null;
+  readonly rough: boolean;
 }) {
   const { clock, distance, height, rise, units } = format();
   const { at, stretch, z } = place;
@@ -48,7 +51,7 @@ function AtPlace({
   const reason = <Reason place={place} ground={ground} />;
   return (
     <>
-      <b>{time === null ? '–' : clock(time)}</b>
+      <b>{time === null ? '–' : <RoughTime text={clock(time)} rough={rough} />}</b>
       <span>{distance(metres)}</span>
       {z !== null && (
         <span>
@@ -75,15 +78,20 @@ function Warnings({ flown, of }: { readonly flown: Flight; readonly of: ReturnTy
     const metres = reasonAt(flown, part);
     const name = wayReason(part);
     const at = timeAt(flown, metres);
-    const time = at === null ? '–' : clock(at);
+    const rough = at !== null && isRoughAt(flown, metres);
+    const clockTime = at === null ? '–' : clock(at);
     return (
       <button
         key={name}
         data-act={`route-at:${Math.round(metres)}`}
-        aria-label={at === null ? `${name}, ${distance(metres)}` : `${name}, ${time}, ${distance(metres)}`}
+        aria-label={
+          at === null
+            ? `${name}, ${distance(metres)}`
+            : `${name}, ${roughText(clockTime, rough, true)}, ${distance(metres)}`
+        }
       >
         <Sign icon={REASONS[reason!].icon} name={name} verdict={isWarning(verdict) ? verdict : undefined} />
-        <span>{time}</span>
+        <span>{roughText(clockTime, rough)}</span>
       </button>
     );
   });
@@ -92,13 +100,15 @@ export function RouteValues({ flown }: { readonly flown: Flight }) {
   useBeat();
   const metres = metresNow();
   const warnings = metres === null ? warningsOn(flown) : [];
+  const at = metres ?? 0;
+  const time = timeAt(flown, at);
   return (
     <div class="values" role="group" aria-label="Values on the route">
       <div>
         {warnings.length ? (
           <Warnings flown={flown} of={warnings} />
         ) : (
-          <AtPlace place={passingAt(flown, metres ?? 0)} metres={metres ?? 0} time={timeAt(flown, metres ?? 0)} />
+          <AtPlace place={passingAt(flown, at)} metres={at} time={time} rough={time !== null && isRoughAt(flown, at)} />
         )}
       </div>
     </div>

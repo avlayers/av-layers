@@ -255,7 +255,7 @@ describe('the pages', () => {
     S.route.speed = 5;
     await go('show:pickup');
     const byLength = NOON + lengthOf(line()) / S.route.speed / 3600;
-    expect(time()).toBe(inTens(byLength));
+    expect(time()).toBe(`≈about ${inTens(byLength)}`);
     use(feed);
     await settle();
     const landing = landsAt(routeNow()!)!;

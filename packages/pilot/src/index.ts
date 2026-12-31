@@ -136,6 +136,7 @@ export type { Country } from './country.ts';
 export {
   flyRoute,
   isHeadwind,
+  isRoughAt,
   LOW,
   meanHeight,
   passingAt,

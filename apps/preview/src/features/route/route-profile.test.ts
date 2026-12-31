@@ -2,7 +2,8 @@
 import { h, render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clockText, type RouteProfile } from './route-profile';
+import { roughArrival } from '@av/contracts/route-limits';
+import { arrivalCoverage, clockText, type RouteProfile } from './route-profile';
 
 const routeSectionPromise = import('@av/windgram/route-section');
 
@@ -323,4 +324,15 @@ describe('RouteProfileChart section load retry and cleanup', () => {
       unmount();
     }
   });
+});
+
+it('marks rough arrivals up to half a 60 km route and withholds past half', () => {
+  const check = (unforecastM: number) => {
+    const cov = arrivalCoverage({ ...sampleProfile(), cumulative: [0, 60_000], unforecastM }, false, 60_000);
+    return { unknownEnd: cov.unknownEnd, rough: !cov.unknownEnd && roughArrival(cov.unforecast, 60_000) };
+  };
+  expect(check(2900)).toEqual({ unknownEnd: false, rough: false });
+  expect(check(3100)).toEqual({ unknownEnd: false, rough: true });
+  expect(check(30_000)).toEqual({ unknownEnd: false, rough: true });
+  expect(check(30_100)).toEqual({ unknownEnd: true, rough: false });
 });

@@ -689,7 +689,3 @@ export function unforecastM(samples: readonly RouteSample[], values: readonly (R
   return sampleSpans(samples.map(sample => sample.atM), lengthM).reduce((sum, [start, end], i) =>
     Number.isFinite(samples[i]!.etaMs) && (!samples[i]!.frame || values[i]?.windMps == null) ? sum + end - start : sum, 0);
 }
-
-const ROUGH_SHARE = 0.05, ROUGH_MIN_M = 2000, ROUGH_MAX_M = 10_000;
-/** Whether `unforecastM` of a route `lengthM` long is enough to mark its arrival as rough: 2 km, or 5 % of it up to 10 km. */
-export const roughArrival = (unforecast: number, lengthM: number): boolean => unforecast > 0 && unforecast >= Math.max(ROUGH_MIN_M, Math.min(ROUGH_SHARE * lengthM, ROUGH_MAX_M));

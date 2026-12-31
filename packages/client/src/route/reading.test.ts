@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { METRES_PER_DEGREE } from '@av/contracts/geometry';
 import { PER_FRAME, RouteForecast } from './forecast.ts';
-import { clearedGround, condition, conditionRuns, crux, groundOver, groundArrivalRangeMs, groundSpeedMps, hazardRuns, integrateRoute, legSpeed, legWinds, roughArrival, unforecastM, verdict as routeVerdict, type GroundLine, type LegWind } from './reading.ts';
+import { roughArrival } from '@av/contracts/route-limits';
+import { clearedGround, condition, conditionRuns, crux, groundOver, groundArrivalRangeMs, groundSpeedMps, hazardRuns, integrateRoute, legSpeed, legWinds, unforecastM, verdict as routeVerdict, type GroundLine, type LegWind } from './reading.ts';
 import { applyHazardSpans, type RouteHazardSpan } from './hazards.ts';
 import { cumulativeM, flightMs, planSamples, type RouteFrame, type RouteSample } from './model.ts';
 
