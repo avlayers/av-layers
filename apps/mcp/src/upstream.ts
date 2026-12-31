@@ -7,9 +7,15 @@ import { SERIES_INDEX_LIMIT, windSeriesLayoutSchema, type WindSeriesLayout } fro
 
 /** Most API requests one tool call may make; past this the call stops. A 7-day `point` on one model makes a few, Auto adds a catalog and each covering model's latest; a past call plans its days and tiles to fit it (`pastFits`). */
 export const MAX_UPSTREAM_REQUESTS = 200;
-// The optimizer runs once per call, including a cold search.
-const ESTIMATE_UNITS = 1000;
-export const PLANNING_UNITS = MAX_UPSTREAM_REQUESTS + ESTIMATE_UNITS;
+const ROUTE_PACK_UNITS = 8;
+// Worst-case `/route-estimate` price at $2/M units: 768 R2 reads (`apps/api/src/xc-estimate.ts`) plus 15 s CPU (`apps/api/wrangler.json`).
+const ESTIMATE_UNITS = 290;
+// Fixed CPU allowance added to `x-av-r2-reads` when a `/route-estimate` answer reports its reads.
+const ESTIMATE_CPU_UNITS = 4;
+/** Reservation for `suggest`: normal reads plus one worst-case `/route-estimate`. */
+export const SEARCH_UNITS = MAX_UPSTREAM_REQUESTS + ESTIMATE_UNITS;
+/** Reservation for `route` and timed `reach`: covers up to 16 MiB of route packs (`route.ts`) at 8 units each. */
+export const ROUTE_UNITS = 1000;
 
 export class UpstreamLimitError extends Error {
   constructor() { super(`A tool call may make at most ${MAX_UPSTREAM_REQUESTS} forecast requests`); }
@@ -140,12 +146,23 @@ function charge(meter: Meter, cost: number) {
   meter.units += cost;
 }
 
-/** Charge live and frozen API reads before starting the fetch. */
+function r2Reads(response: Response): number | null {
+  const raw = response.headers.get('x-av-r2-reads');
+  return raw !== null && /^\d+$/.test(raw) ? Number(raw) : null;
+}
+
+/** Charge live and frozen API reads before starting the fetch, settling task searches by `x-av-r2-reads`. */
 export function meteredForecast(meter: Meter, send: (request: Request) => Promise<Response>): typeof fetch {
   return async (input, init) => {
     const request = new Request(input, init), path = new URL(request.url).pathname;
-    charge(meter, path.endsWith('/route-estimate') ? ESTIMATE_UNITS : path.endsWith('/route-pack') ? 8 : 1);
-    return send(request);
+    const estimate = path.endsWith('/route-estimate');
+    charge(meter, estimate ? ESTIMATE_UNITS : path.endsWith('/route-pack') ? ROUTE_PACK_UNITS : 1);
+    const response = await send(request);
+    if (estimate && !meter.closed) {
+      const reads = r2Reads(response);
+      if (reads !== null) meter.units -= ESTIMATE_UNITS - Math.min(ESTIMATE_UNITS, ESTIMATE_CPU_UNITS + reads);
+    }
+    return response;
   };
 }
 

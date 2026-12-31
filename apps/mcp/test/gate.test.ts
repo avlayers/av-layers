@@ -1,8 +1,10 @@
+import { createMcpHandler } from '@modelcontextprotocol/server';
 import { describe, expect, it, vi } from 'vitest';
 import { Ledger } from '../src/budget.ts';
 import { LedgerUnavailableError, spendGate } from '../src/gate.ts';
 import { admit, callerKey, CORS } from '../src/http.ts';
-import { PLANNING_UNITS, upstreamClient } from '../src/upstream.ts';
+import { createServer } from '../src/server.ts';
+import { ROUTE_UNITS, SEARCH_UNITS, upstreamClient } from '../src/upstream.ts';
 import { memory } from './memory-storage.ts';
 
 const at = Date.parse('2026-12-18T10:00:00Z');
@@ -143,20 +145,65 @@ describe('admit', () => {
 describe('upstreamClient', () => {
   it('weights the solver and packs, tracking HTTP attempts independently', async () => {
     const api = { fetch: vi.fn(async () => Response.json({})) } as unknown as Fetcher;
-    const meter = { units: 0, closed: false, attempts: 0, held: PLANNING_UNITS };
+    const meter = { units: 0, closed: false, attempts: 0, held: SEARCH_UNITS };
     const get = upstreamClient(api, '203.0.113.7', meter).xcOptions.fetchImpl!;
     for (const path of ['route-estimate', 'route-pack', 'latest']) await get('https://api.internal/' + path + '?x=1');
-    expect(meter).toMatchObject({ units: 1009, attempts: 3 });
+    expect(meter).toMatchObject({ units: 299, attempts: 3 });
     await expect(get('https://api.internal/route-estimate')).rejects.toThrow();
     meter.attempts = 200;
     await expect(get('https://api.internal/latest')).rejects.toThrow();
     expect(api.fetch).toHaveBeenCalledTimes(3);
   });
 
+  it('settles a task search by x-av-r2-reads and keeps the reservation without it', async () => {
+    let release!: () => void;
+    const inflight = new Promise<void>(resolve => { release = resolve; });
+    const responses = [
+      new Response('{}', { headers: { 'x-av-r2-reads': '21' } }),
+      new Response('busy', { status: 503, headers: { 'x-av-r2-reads': '0' } }),
+      new Response('{}', { headers: { 'x-av-r2-reads': '768' } }),
+      new Response('{}')
+    ];
+    const api = { fetch: vi.fn(async () => {
+      const next = responses.shift()!;
+      if (responses.length === 3) await inflight;
+      return next;
+    }) } as unknown as Fetcher;
+    const meter = { units: 0, closed: false, attempts: 0, held: ROUTE_UNITS };
+    const get = upstreamClient(api, '203.0.113.7', meter).xcOptions.fetchImpl!;
+    const pending = get('https://api.internal/route-estimate?mode=auto');
+    expect(meter.units).toBe(290);
+    release();
+    await pending;
+    expect(meter.units).toBeLessThan(30);
+    expect(meter.units).toBe(25);
+    await get('https://api.internal/route-estimate?mode=auto');
+    expect(meter.units).toBe(29);
+    await get('https://api.internal/route-estimate?mode=auto');
+    expect(meter.units).toBe(319);
+    await get('https://api.internal/route-estimate?mode=auto');
+    expect(meter.units).toBe(609);
+  });
+
   it('leaves room for a cheap call when a large reservation fails', async () => {
     const { gate } = setup();
-    expect(await gate('a')(async () => 'heavy', PLANNING_UNITS)).toHaveProperty('refused');
+    expect(await gate('a')(async () => 'heavy', ROUTE_UNITS)).toHaveProperty('refused');
     expect(await gate('a')(async () => 'ok')).toEqual({ value: 'ok' });
+  });
+
+  it('reserves search units for suggest and route units for route and timed reach', async () => {
+    const held: (number | undefined)[] = [];
+    const handler = createMcpHandler(() => createServer({ appOrigin: 'https://windmark.app', now: () => at, gate: async (_work, units) => { held.push(units); return { refused: 'stop' }; } }),
+      { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0, logger: { warn: () => {}, debug: () => {} } });
+    const call = (name: string, args: object) => handler.fetch(new Request('https://mcp.test/mcp', {
+      method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })
+    }));
+    await call('suggest', { lat: 46.4, lon: 8.1 });
+    await call('route', { points: [{ lat: 46.4, lon: 8.1 }, { lat: 46.6, lon: 8.2 }] });
+    await call('reach', { lat: 46.4, lon: 8.1, start: '2026-12-18T11:00Z', speed_kmh: 25, speed_basis: 'still_air' });
+    await call('reach', { lat: 46.4, lon: 8.1 });
+    expect(held).toEqual([SEARCH_UNITS, ROUTE_UNITS, ROUTE_UNITS, undefined]);
   });
 
   it('retries a lost binding once as the caller, counting both requests', async () => {
