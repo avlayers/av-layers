@@ -1,7 +1,7 @@
 import './styles/index.css';
 import './features/launches/launches.css';
 
-import { browserTimeZone, createForecastFetch, setNumberLanguage, type UnitPreferences } from '@av/client';
+import { browserTimeZone, setNumberLanguage, type UnitPreferences } from '@av/client';
 import { installClientErrorReporter } from '@av/client/error-report';
 import type { WindgramTheme } from '@av/windgram';
 import { render, type ComponentType } from 'preact';
@@ -46,8 +46,7 @@ const SITE_FETCH_TIMEOUT_MS = 8_000;
 
 const fetchJson = async (url: string): Promise<unknown> => {
   const res = await fetch(url, { signal: AbortSignal.timeout(SITE_FETCH_TIMEOUT_MS) });
-  const type = res.headers?.get('content-type');
-  if (!res.ok || (type && !/json/i.test(type))) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 };
 
@@ -57,11 +56,14 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   const [wgTheme, setWgThemeState] = useState<WindgramTheme>(() => resolveRouteWgTheme(route.wgTheme));
   const [units, setUnitsState] = useState<UnitPreferences>(() => resolveRouteUnits(route.units));
 
-  const [LaunchPageComp, setLaunchPageComp] = useState<ComponentType<LaunchPageProps> | null>(null);
+  const [launchPage, setLaunchPage] = useState<{
+    readonly Page: ComponentType<LaunchPageProps>;
+    readonly createFetch: typeof import('./features/launches/launch-page').createForecastFetch;
+  } | null>(null);
   const [opening, setOpening] = useState<{ slug: string; lookup: ReturnType<LaunchCatalog['resolveSlug']> } | null>(null);
   const [chunkFailed, setChunkFailed] = useState(false);
   const [chunkAttempt, setChunkAttempt] = useState(0);
-  const scheduler = useMemo(() => route.kind === 'launch' ? createForecastFetch() : null, [route.kind]);
+  const scheduler = useMemo(() => route.kind === 'launch' && launchPage ? launchPage.createFetch() : null, [launchPage, route.kind]);
   useEffect(() => () => scheduler?.dispose(), [scheduler]);
   const catalog = useMemo(() => new LaunchCatalog(fetchJson), []);
   const savedPlaces = useMemo(() => createSavedPlaces(safeStorage()), []);
@@ -86,23 +88,23 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
 
   const slug = route.spot ? null : route.slug;
   useEffect(() => {
-    setOpening(!LaunchPageComp && slug && navigator.onLine && !hasPacks() && !catalog.worldLoaded
+    setOpening(!launchPage && slug && navigator.onLine && !hasPacks() && !catalog.worldLoaded
       ? { slug, lookup: catalog.resolveSlug(slug) } : null);
-  }, [LaunchPageComp, catalog, slug]);
+  }, [launchPage, catalog, slug]);
 
   useEffect(() => {
-    if (route.kind !== 'launch' || LaunchPageComp) return;
+    if (route.kind !== 'launch' || launchPage) return;
     let active = true;
     setChunkFailed(false);
     import('./features/launches/launch-page').then(
-      mod => { if (active) setLaunchPageComp(() => mod.LaunchPage); },
+      mod => { if (active) setLaunchPage({ Page: mod.LaunchPage, createFetch: mod.createForecastFetch }); },
       error => {
         errorReporter?.report('chunk', error);
         if (active) setChunkFailed(true);
       }
     );
     return () => { active = false; };
-  }, [LaunchPageComp, chunkAttempt, route.kind]);
+  }, [launchPage, chunkAttempt, route.kind]);
 
   useLayoutEffect(() => {
     const dark = themeChrome(theme).darkChrome;
@@ -205,7 +207,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
         </main>
       );
     }
-    if (!LaunchPageComp) {
+    if (!launchPage) {
       return (
         <>
           <nav class="launch-sticky-bar glass" aria-label="Launch controls">
@@ -219,6 +221,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
         </>
       );
     }
+    const LaunchPageComp = launchPage.Page;
     return (
       <LaunchPageComp
         key={route.slug ?? ''}

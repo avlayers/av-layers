@@ -1,5 +1,4 @@
-import { hasSiteTile } from '@av/client/site-inventory';
-import { paraglidingExcludedName, siteTileAt } from '@av/client/sites';
+import { paraglidingExcludedName } from '@av/client/sites';
 import { SITE_TILES } from '@av/client/site-version';
 import { SiteCatalog, type Site } from './site-catalog';
 import { catalogSlugIndex, slugFile, type SlugRow } from './site-slug';
@@ -8,10 +7,9 @@ const RESOLVED = new WeakSet<Site>();
 
 /** Named links start with one shard. A cached or pre-shard deployment can still serve the world index. */
 export class LaunchCatalog extends SiteCatalog {
-  /** Whether `site` already carries its tile's directions (from a shard row, a loaded tile, or an empty square). */
+  /** Whether `site` came from a slug shard row carrying its tile's directions. */
   hasDirections(site: Site): boolean {
-    const key = siteTileAt(site.lat, site.lon);
-    return RESOLVED.has(site) || this.hasLoadedTile(key) || !hasSiteTile(key);
+    return RESOLVED.has(site);
   }
 
   async resolveSlug(raw: string): Promise<Site | null | undefined> {
@@ -41,7 +39,6 @@ export class LaunchCatalog extends SiteCatalog {
       }
       await this.loadWorld();
     }
-    const found = catalogSlugIndex(this)?.find(slug);
-    return found && this.hasLoadedTile(siteTileAt(found.lat, found.lon)) ? this.launchAt(found) ?? found : found;
+    return catalogSlugIndex(this)?.find(slug);
   }
 }

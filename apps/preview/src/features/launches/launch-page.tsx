@@ -69,6 +69,8 @@ import { firstVisitTime } from '../timeline/arrival-hour';
 import { DisplaySettingsPopover } from './display-settings';
 import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, syncBrowserPath, type LaunchRoute } from './launch-route';
 
+export { createForecastFetch } from '@av/client';
+
 export interface LaunchPageProps {
   readonly route: LaunchRoute;
   readonly apiBaseUrl: string;
@@ -609,8 +611,11 @@ export function LaunchPage({
           if (!fallback) setSiteLookup({ kind: launch === null ? 'missing' : 'error' });
           return;
         }
-        found = mergeSaved(fallback, launch);
-        needsTile = !fallback && !catalog.hasDirections(launch);
+        const key = tileKey(launch.lat, launch.lon);
+        const loaded = catalog.hasLoadedTile(key);
+        const resolved = loaded ? catalog.launchAt(launch) ?? launch : launch;
+        found = mergeSaved(fallback, resolved);
+        needsTile = !fallback && hasSiteTile(key) && !catalog.hasDirections(launch) && !loaded;
       }
       setSiteLookup({ kind: 'ready', site: found });
       setDirectionsUnknown(needsTile);
