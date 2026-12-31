@@ -1816,12 +1816,9 @@ export function createRoute3DViewer(
     // Leave renderer.autoClear alone while the atmosphere is preparing between frames.
     const isLate = now - openedAt >= COVER_WAIT_MS;
     const isPlain = viewState.quality === 'off' || atmosphereFailed || (!precomputeReady && (drawn || isLate));
-    if (!isPlain && !precomputeReady) {
-      markDirty(2);
-      return;
-    }
-    // The page still covers the view: nothing to draw until ground fills it.
-    if (!drawn && !terrain?.isCovered && !isLate) {
+    // The page still covers the view: nothing to draw until ground fills it. The first frame starts at rest on that ground.
+    if ((!isPlain && !precomputeReady) || (!drawn && !terrain?.isCovered && !isLate)) {
+      camInit = false;
       markDirty(2);
       return;
     }

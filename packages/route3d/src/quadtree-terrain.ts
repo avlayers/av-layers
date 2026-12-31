@@ -258,7 +258,6 @@ export class QuadtreeTerrain {
   /** Counts height tiles as the ground takes them. */
   heightEpoch = 0;
   private readonly openedAt = performance.now();
-  private readonly maxConcurrentLoads = 24;
   private useTopo: boolean;
   private disposed = false;
   private overlayKey = '';
@@ -628,8 +627,8 @@ export class QuadtreeTerrain {
   private ensureLoaded(node: QuadNode): void {
     if (this.disposed) return;
     if (node.state !== 'idle') return;
-    // Tiles to COVER_Z keep a third of the loads, so near detail never holds up the ridges beyond.
-    if (this.hasCovered && node.z > this.minZ && this.inFlight >= (node.z <= COVER_Z ? this.maxConcurrentLoads : Math.floor(this.maxConcurrentLoads * 0.65))) return;
+    // Near detail waits for the ridges beyond.
+    if (this.hasCovered && node.z > this.minZ && this.inFlight >= (node.z <= COVER_Z ? 24 : this.coverInFlight ? 0 : 12)) return;
 
     node.state = 'loading';
     this.inFlight++;
@@ -930,7 +929,9 @@ export class QuadtreeTerrain {
       // The ground beside the view waits for the ground in it.
       if (!isInView && (isCovering || (node.z === this.minZ && node.state === 'idle' && this.inFlight > 5))) return;
       const deepest = isCovering ? COVER_Z : this.maxZ;
-      const isSplit = node.z < deepest && (node.sizeM / dist) * this.pxPerRadian > this.splitPx && isInView;
+      // After the first cover, ground that comes into view shows whole before it splits.
+      const canSplit = isCovering || node.children !== null || node.state === 'ready' || node.state === 'failed';
+      const isSplit = canSplit && node.z < deepest && (node.sizeM / dist) * this.pxPerRadian > this.splitPx && isInView;
       if (isSplit) {
         if (!node.children) {
           node.children = [
@@ -966,7 +967,7 @@ export class QuadtreeTerrain {
       }
       if (node.mesh) node.mesh.visible = true;
       // A split node is about to give way to its children, unless one failed.
-      if (node.isBlurred && node.mesh && !isCovering && (!isSplit || node.children!.some(k => k.state === 'failed'))) {
+      if (node.isBlurred && node.mesh && !this.coverInFlight && !isCovering && (!isSplit || node.children!.some(k => k.state === 'failed'))) {
         node.isBlurred = false;
         this.retrySat(node);
       }
