@@ -571,11 +571,19 @@ describe('service worker /v2/ offline lifecycle', () => {
 
   it('FRONT=v1 with V2: does not download V2 on V1-only install, populates atomically on /v2/ navigation, skips V1-precached assets, and serves lazy chunks offline', async () => {
     let offline = false;
+    const BOOT_KEY = '/boot-error.js?__WB_REVISION__=boot1';
     const harness = await bootWorker(v2Server({
       offline: () => offline,
       redirectShellTo: `${ORIGIN}/v2/`,
-      manifestUrls: [...V2_URLS, OLD_CHUNK]
+      manifestUrls: [...V2_URLS, '/boot-error.js', OLD_CHUNK]
     }), {
+      pages: [{ url: '/index.html', revision: 'rev-old' }, LAUNCH_PAGE, { url: '/boot-error.js', revision: 'boot1' }],
+      shell: new Map([
+        [OLD_KEY, new Response(OLD_SHELL)],
+        [LAUNCH_KEY, new Response('saved-launch-shell')],
+        [BOOT_KEY, new Response('/* boot */')],
+        [OLD_CHUNK, new Response('console.log("old-chunk");')]
+      ]),
       v2Rev: V2_REV,
       windows: [{ id: 'v1-tab', visibilityState: 'visible', url: `${ORIGIN}/` }]
     });
@@ -605,6 +613,7 @@ describe('service worker /v2/ offline lifecycle', () => {
       expect(await (await nav.response!).text()).toBe(V2_SHELL);
     }
     expect(await (await harness.dispatchFetch(new Request(`${ORIGIN}/v2/manifest.webmanifest`)).response!).text()).toBe(V2_MANIFEST);
+    expect(await (await harness.dispatchFetch(new Request(`${ORIGIN}/boot-error.js`)).response!).text()).toBe('/* boot */');
     expect(await (await harness.dispatchFetch(new Request(`${ORIGIN}/assets/w-entry.js`)).response!).text()).toBe(V2_ENTRY);
     expect(await (await harness.dispatchFetch(new Request(`${ORIGIN}/assets/w-lazy.js`)).response!).text()).toBe(V2_LAZY);
     // Asset request with unexpected query string must not silently match unqueried cache entry.

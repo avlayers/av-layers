@@ -362,7 +362,7 @@ export async function buildWorker(
   options: WorkerOptions = {}
 ): Promise<void> {
   const revised = async (file: string) => ({ url: `/${file}`, revision: createHash('sha256').update(await readFile(join(dist, file))).digest('hex').slice(0, 16) });
-  const pages = ['index.html', 'launches.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', ...(options.pages ?? [])];
+  const pages = ['index.html', 'launches.html', 'manifest.webmanifest', 'boot-error.js', 'icons/icon-192.png', 'icons/icon-512.png', ...(options.pages ?? [])];
   const precache = await Promise.all(pages.map(revised));
   const sortedFiles = [...files].sort();
   const assets = sortedFiles.map(file => `/${file}`);

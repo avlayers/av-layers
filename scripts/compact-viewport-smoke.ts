@@ -203,6 +203,25 @@ async function readSnapshot(page: Page): Promise<CompactViewportSnapshot> {
   });
 }
 
+async function assertLayersTitlesWhole(page: Page, tag: string, timeoutMs: number): Promise<void> {
+  await page.locator('#layers-open').tap();
+  await page.locator('#layers-sheet').waitFor({ state: 'visible', timeout: timeoutMs });
+  await settleFrames(page);
+  const layersOpen = await readSnapshot(page);
+  assertNoHorizontalOverflow(layersOpen, `${tag} Layers sheet open`);
+  const titles = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#layers-sheet .layers-tile-title')].map(el => ({
+    text: el.textContent?.trim() ?? '',
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth
+  })));
+  assert(titles.length > 0, `${tag} Layers sheet: no .layers-tile-title found`);
+  const clipped = titles.filter(t => t.scrollWidth > t.clientWidth).map(t => `${t.text} (${t.scrollWidth}>${t.clientWidth})`);
+  assert(clipped.length === 0, `${tag} Layers sheet clipped titles: ${clipped.join(', ')}`);
+  await page.keyboard.press('Escape');
+  await page.locator('#layers-sheet').waitFor({ state: 'hidden', timeout: timeoutMs });
+  await settleFrames(page);
+}
+
 function buildRouteUrl(baseUrl: string): string {
   const url = new URL(baseUrl);
   url.searchParams.set('route', encodeRoute(COMPACT_ROUTE_POINTS));
@@ -250,6 +269,9 @@ async function verifyViewport(browser: Browser, baseUrl: string, viewport: { wid
     assert(chipPad.hit, `${tag} map load: the centre of .ck-chip hit ${chipPad.target}`);
     assert(chipPad.pad, `${tag} map load: day target misses its 44 px span`);
     assert(chipPad.clear, `${tag} map load: hour tape misses the top edge of the day target`);
+
+    // 1b. Layers sheet open state: every layer tile title reads in full beside the Experimental badge (#2020).
+    await assertLayersTitlesWhole(page, tag, timeoutMs);
 
     // 2. PointCard open state: tap map center away from right rail/dock.
     const mapBox = await page.locator('#map').boundingBox();
@@ -408,6 +430,7 @@ async function verifyLargeText(browser: Browser, baseUrl: string, viewport: { wi
     assertNoHorizontalOverflow(map, `${tag} map load`);
     const idle = await coveredTopControls(page, TOP_CONTROLS);
     assert(idle.length === 0, `${tag} map load: ${idle.join(', ')}`);
+    if (viewport.width === 360) await assertLayersTitlesWhole(page, tag, timeoutMs);
     const mapBox = await page.locator('#map').boundingBox();
     assert(mapBox !== null, `${tag}: #map has no layout box`);
     // A tap while the map still loads opens nothing: tap again until the place opens.

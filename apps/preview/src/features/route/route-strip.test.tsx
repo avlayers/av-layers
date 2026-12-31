@@ -1022,6 +1022,10 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
 
     // stepHours > 1 suppresses minute-precise ETAs in summary head and avoids duplicate ≈ across midnight in Ground mode.
     expect(coarseClockText(startMs + 2 * 3_600_000 + 16 * 60_000, 'UTC', startMs)).toBe('≈14h');
+    // Non-whole-hour zones round in local time rather than UTC (13:59 IST -> ≈14h, 13:14 NPT -> ≈13h, 23:45 IST -> Wed ≈00h).
+    expect(coarseClockText(Date.parse('2026-12-08T08:29:00Z'), 'Asia/Kolkata', Date.parse('2026-12-08T06:30:00Z'))).toBe('≈14h');
+    expect(coarseClockText(Date.parse('2026-12-08T07:29:00Z'), 'Asia/Kathmandu', Date.parse('2026-12-08T06:15:00Z'))).toBe('≈13h');
+    expect(coarseClockText(Date.parse('2026-12-08T18:15:00Z'), 'Asia/Kolkata', Date.parse('2026-12-08T06:30:00Z'))).toBe('Wed ≈00h');
     const lateStart = Date.parse('2026-12-08T22:00:00Z');
     const midnightGroundHtml = renderToString(<RouteStrip
       points={points} profile={{ ...profile, startMs: lateStart, speedMode: 'ground' }} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} current taskBlocked={false} loading={false}

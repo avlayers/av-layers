@@ -151,7 +151,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   let preparing: WindPreparation | null = null, upgrade: WindUpgrade | null = null;
   let upgradeBlocked: { resource: 'numeric' | 'preparation'; bytes: number } | null = null;
   const narrowPlans = new Set<string>(), trace = new SelectionTrace();
-  const isCapacity = (error: unknown) => error instanceof WindCapacityError || (error instanceof Error && ('code' in error && error.code === 'capacity' || error instanceof RangeError && /byte budget/.test(error.message)));
+  const isCapacity = (error: unknown) => error instanceof WindCapacityError || (error instanceof Error && ('code' in error && (error.code === 'capacity' || error.code === 'queue-full') || error instanceof RangeError && /byte budget/.test(error.message)));
   const sharedBytes = () => options.budget?.used ?? options.cache.allocatedBytes;
   const admissionBlocked = () => numericBlocked || acquisitionBlocked;
   const blocked = () => admissionBlocked() || preparationBlocked;

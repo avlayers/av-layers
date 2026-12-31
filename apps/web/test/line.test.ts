@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { blank, type Feed } from '@av/feed';
 import { HOLD_MS } from '@av/map';
-import { encodePoints, type Pos } from '@av/pilot';
+import { encodePoints, step, type Pos } from '@av/pilot';
 import { S } from '@av/state';
 import { nameAround } from '../src/map/near.ts';
 import { pull } from '../src/route/commands.ts';
@@ -25,6 +25,7 @@ import {
   use
 } from './app.ts';
 import { finger } from './hand.ts';
+import { calmWeek } from './weather.ts';
 
 const line = (): readonly Pos[] => S.route.points;
 describe('the line', () => {
@@ -188,5 +189,16 @@ describe('the line', () => {
       await tap(star);
       expect([has(`${star}[aria-pressed=false]`), S.routes.length]).toEqual([true, kept]);
     }
+  });
+  it('shows one distance in the head of a 3 x 50 km closed FAI triangle', async () => {
+    use(calmWeek());
+    await open('open:elfer');
+    const a = S.site!.at;
+    const b = step(a, 0, 50_000);
+    const c = step(b, 120, 50_000);
+    await go('route', setLine(a, b, c, a));
+    expect(textOf('.head h1')).toBe('150 km');
+    expect(textOf('.head small')).toMatch(/\bFAI \d+ pt\b/);
+    expect(textOf('.head small')).not.toMatch(/\bFAI \d+ km\b/);
   });
 });

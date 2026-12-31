@@ -5,7 +5,7 @@ import { distance, GLIDE_RANGES, IMPERIAL, kmh, METRIC, toKmh, WING_RANGES, xy, 
 import { glideWing, NEW_GLIDE, reset, S } from '@av/state';
 import { readLink, writeLink } from '@av/state/link';
 import { GLIDE_DEFAULT_POLAR, GLIDE_POLAR_RANGES } from '@av/versions';
-import { encodeRoute } from '../../../../packages/client/src/route/model.ts';
+import { decodeRoute, encodeRoute } from '../../../../packages/client/src/route/model.ts';
 import { previewQuery, previewUrl } from '../../../preview/src/features/navigation/url-state';
 import { follow } from '../../src/places/follow.ts';
 
@@ -37,9 +37,9 @@ describe('a link from v1 in v2', () => {
   it('opens the same route', () => {
     const { route } = v2({ route: encodeRoute(TURNS), routeAt: HOUR, routeSpeed: 27, routeSpeedMode: 'ground' });
     expect(route).toMatchObject({ start: Date.parse(HOUR), speed: kmh(27), overGround: true });
-    route!.points.forEach((at, i) => {
-      expect(distance(at, xy(TURNS[i]!.lat, TURNS[i]!.lon))).toBeLessThan(1.5);
-    });
+    route!.points.forEach((at, i) => expect(distance(at, xy(TURNS[i]!.lat, TURNS[i]!.lon))).toBeLessThan(1.5));
+    const long = encodeRoute([0, 4.495].map(lon => ({ lat: 0, lon })));
+    expect([decodeRoute(long)?.length, v2({ route: long }).route?.points.length]).toEqual([2, 2]);
   });
   it('reads the default wing when v1 omits its polar', () => {
     const settings = { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0, minArrival: 0 };

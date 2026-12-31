@@ -1,13 +1,17 @@
-import { expect, it } from 'vitest';
+import { beforeEach, expect, it } from 'vitest';
 import type { WindHeight } from '@av/feed';
 import { S } from '@av/state';
 import { slope } from '../../../../packages/pilot/test/noon.ts';
 import { heightBeside, turnHeights } from './height.ts';
+import { positionOf } from './heightslider.ts';
 
 const SURFACE: WindHeight = { kind: 'surface' };
 const TOP: WindHeight = { kind: 'top' };
 const sea = (metres: number): WindHeight => ({ kind: 'sea', metres });
 const ground = (metres: number): WindHeight => ({ kind: 'ground', metres });
+beforeEach(() => {
+  S.above = false;
+});
 it('steps from the surface to the top of the lift, and back', () => {
   /** The heights from one end to the other. */
   const all = (from: WindHeight, by: 1 | -1): readonly WindHeight[] => {
@@ -18,15 +22,27 @@ it('steps from the surface to the top of the lift, and back', () => {
   const up = all(SURFACE, 1);
   expect([up.slice(0, 3), up.slice(-2)]).toEqual([
     [SURFACE, sea(800), sea(900)],
-    [sea(3800), TOP]
+    [sea(5500), TOP]
   ]);
   expect(all(TOP, -1)).toEqual([...up].reverse());
   S.above = true;
   const above = all(SURFACE, 1);
   expect([above.slice(0, 2), above.slice(-2)]).toEqual([
     [SURFACE, ground(50)],
-    [ground(3000), TOP]
+    [ground(4000), TOP]
   ]);
+});
+it('keeps a high MSL link altitude when stepping down or up', () => {
+  expect([heightBeside(sea(5000), -1), heightBeside(sea(5000), 1)]).toEqual([sea(4900), sea(5100)]);
+});
+it('gives 800 to 3800 m MSL most of the slider travel with 100 m steps reachable', () => {
+  const high = 236;
+  const span = positionOf(sea(800), high) - positionOf(sea(5500), high);
+  const usual = positionOf(sea(800), high) - positionOf(sea(3800), high);
+  expect(usual / span).toBeGreaterThan(0.75);
+  for (let m = 1000; m < 3000; m += 100) {
+    expect(positionOf(sea(m), high) - positionOf(sea(m + 100), high)).toBeGreaterThan(2);
+  }
 });
 it('stays at the same wind over the open place when the reference changes', () => {
   Object.assign(S, { pane: 'launch', site: slope({ alt: 1000 }) });

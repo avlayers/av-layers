@@ -187,7 +187,7 @@ export type WindHeight =
 /** Height of the wind at the surface above the ground, m. */
 export const SURFACE_M = 10;
 /** Greatest height with wind over the whole map, m. */
-const WIND_TOP = { sea: 5500, ground: 4000 };
+export const WIND_TOP = { sea: 5500, ground: 4000 } as const;
 /** A height in metres above the sea or the ground; null out of range. */
 export const windHeight = (kind: keyof typeof WIND_TOP, metres: number): WindHeight | null =>
   metres > 0 && metres <= WIND_TOP[kind] ? { kind, metres } : null;

@@ -29,6 +29,7 @@ export {
   daysOf,
   RIDGE,
   SURFACE_M,
+  WIND_TOP,
   windHeight,
   XC_MAX_KM,
   XC_MODES_LIST,

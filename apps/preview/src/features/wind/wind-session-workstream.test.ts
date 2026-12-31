@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { renderedFrames } from '@av/contracts/publication';
-import { createPreparationBudget, type PinnedBuild, type PreparationBudget, type PreparationLease } from '@av/client';
+import { createPreparationBudget, ForecastCapacityError, type PinnedBuild, type PreparationBudget, type PreparationLease } from '@av/client';
 import { WindCapacityError, type WindPreparedGrid } from '@av/client/wind';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import type { WindHeight } from './wind-model';
@@ -1171,4 +1171,16 @@ it('resumes useful preparation after a real cache release while the admitted win
   expect(wind.numericUsed).toBe(wind.numericLimit);
   f.session.destroy(); f.cache.evictUnreferenced();
   expect(wind.numericUsed).toBe(0);
+});
+
+it('treats a full request queue as capacity pressure rather than a failed hour', async () => {
+  wind.deferred = true;
+  const f = harness();
+  f.session.update();
+  await run(0);
+  wind.sources[0]!.reject!(new ForecastCapacityError('queue-full', 'Forecast request queue is full'));
+  await run(0);
+  expect(f.session.failed.size).toBe(0);
+  expect(f.session.preparation.limited).toBe(true);
+  f.session.destroy();
 });

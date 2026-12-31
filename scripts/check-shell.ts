@@ -8,6 +8,81 @@ import { coveredPoint, pageApiOrigin, readResponseBytes } from './smoke-api.js';
 const BUILD_MARKER_RE = /name="build-deployment" content="([^"]+)"/;
 // The Clock's tape, or the timeline of the shell before it: the still-live shell a deploy checks can be either until the Clock's first deploy is the one being replaced. v2 has a time bar (docs/swap.md).
 const TIME_BAR_SELECTOR = '.ck-track, .ct-track, [data-shell="ready"] .timebar, [data-shell="ready"] .weekline';
+const ENTRY_MODULE_RE = /<script\b[^>]*\btype=["']module["'][^>]*\bsrc=["']([^"']+)["']|<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*\btype=["']module["']/i;
+const BLOCKED_THIRD_PARTY = 'https://static.cloudflareinsights.com/beacon.min.js/blocked';
+
+export interface EntryLoadTarget {
+  readonly path: string;
+  readonly ready: string;
+}
+
+/**
+ * Verifies each page shows a Reload button within 5 s when its entry module returns 404,
+ * and shows none when the entry works while a third-party script is blocked.
+ */
+export async function checkEntryLoadFailure(
+  openPageForCheck: () => Promise<Page>,
+  origin: string,
+  targets: readonly EntryLoadTarget[]
+): Promise<void> {
+  const base = origin.replace(/\/+$/, '');
+  for (const { path, ready } of targets) {
+    const url = `${base}${path}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
+    const html = await res.text();
+    const match = ENTRY_MODULE_RE.exec(html);
+    const src = match?.[1] ?? match?.[2];
+    if (!src) throw new Error(`Missing module entry script on ${path}`);
+    const entryUrl = new URL(src, url).href;
+
+    const failed = await openPageForCheck();
+    try {
+      await failed.route(entryUrl, route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' }));
+      await failed.goto(url, { waitUntil: 'domcontentloaded' });
+      await failed.getByRole('button', { name: 'Reload' }).waitFor({ state: 'visible', timeout: 5_000 });
+    } finally {
+      await failed.close();
+    }
+
+    const blocked = await openPageForCheck();
+    const notes: string[] = [];
+    blocked.on('pageerror', err => notes.push(`pageerror: ${err}`));
+    blocked.on('console', msg => { if (msg.type() === 'error') notes.push(`console: ${msg.text()}`); });
+    try {
+      await blocked.route('https://static.cloudflareinsights.com/**', route => route.abort());
+      await blocked.route('https://cloudflareinsights.com/**', route => route.abort());
+      if (!html.includes('cloudflareinsights.com')) {
+        await blocked.addInitScript(`(() => {
+          const inject = () => {
+            if (!document.head) return false;
+            const s = document.createElement('script');
+            s.defer = true;
+            s.src = ${JSON.stringify(BLOCKED_THIRD_PARTY)};
+            document.head.append(s);
+            return true;
+          };
+          if (!inject()) {
+            new MutationObserver((_, observer) => {
+              if (inject()) observer.disconnect();
+            }).observe(document, { childList: true, subtree: true });
+          }
+        })();`);
+      }
+      await blocked.goto(url, { waitUntil: 'domcontentloaded' });
+      try {
+        await blocked.locator(ready).first().waitFor({ timeout: 30_000 });
+      } catch (err) {
+        throw new Error(`${(err as Error).message}${notes.length ? `\n${notes.join('\n')}` : ''}`);
+      }
+      if (await blocked.getByRole('button', { name: 'Reload' }).count()) {
+        throw new Error(`Unexpected Reload button on ${path} when third-party script was blocked`);
+      }
+    } finally {
+      await blocked.close();
+    }
+  }
+}
 
 export interface CheckShellOptions {
   /** Also open `/v2/` and verify its API reads and time bar. */
@@ -76,6 +151,15 @@ export async function checkShell(origin: string, api: string, revision: string, 
       const v2Page = await browser.newPage({ serviceWorkers: 'block' });
       try { await checkMap(v2Page, '/v2/'); }
       finally { await v2Page.close(); }
+    }
+    if (local) {
+      const mapQuery = `?lat=${lat}&lon=${lon}&z=7&model=${model}&layer=thermal-velocity`;
+      const launchPath = `/launches/@${lat},${lon}?model=${model}&run=${run}`;
+      await checkEntryLoadFailure(() => browser.newPage({ serviceWorkers: 'block' }), origin, [
+        { path: `/${mapQuery}`, ready: TIME_BAR_SELECTOR },
+        { path: launchPath, ready: '.launch-chart-host.av-windgram-host svg' },
+        ...(options?.v2 ? [{ path: `/v2/${mapQuery}`, ready: TIME_BAR_SELECTOR }] : [])
+      ]);
     }
   } finally { await Promise.all([browser.close(), server?.close()]); }
 }

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ForecastCapacityError } from '@av/client';
 import { RequestCache } from './requests.ts';
 
 let requests: RequestCache;
@@ -53,7 +54,7 @@ describe('RequestCache.dispose', () => {
 
   it('clears the FULL_MS pause timer immediately when disposed during queue-full backoff', async () => {
     const unsent = vi.fn(async () => {
-      throw new Error('queue is full');
+      throw new ForecastCapacityError('queue-full', 'Forecast request queue is full');
     });
     requests.read('a', 'k', unsent);
     await Promise.resolve();
