@@ -1581,7 +1581,7 @@ describe('route planner parent warnings and known hazards across pack failures (
       forecast: () => store.view.forecast.peek(),
       intent: () => store.view.intent.peek(),
       selectedFrame: () => store.view.forecast.peek().selectedFrame,
-      state: { routeRun: false, urlReady: true, pendingSite: null, arriving: false, outlook: null },
+      state: { routeRun: false, urlReady: true, pending: null, outlook: null },
       services: { api: { routePack: () => new Promise(() => {}) }, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } }
     } as unknown as PreviewContext;
     const ops = {} as PreviewOps;
@@ -1658,7 +1658,7 @@ describe('route planner parent warnings and known hazards across pack failures (
       forecast: () => store.view.forecast.peek(),
       intent: () => store.view.intent.peek(),
       selectedFrame: () => store.view.forecast.peek().selectedFrame,
-      state: { routeRun: false, urlReady: true, pendingSite: null, arriving: false, outlook: null },
+      state: { routeRun: false, urlReady: true, pending: null, outlook: null },
       services: { api: { routePack: () => new Promise(() => {}) }, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } }
     } as unknown as PreviewContext;
     const ops = {} as PreviewOps;

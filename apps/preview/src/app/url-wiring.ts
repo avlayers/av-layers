@@ -26,16 +26,14 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
   const { writer } = ctx.store, { live, history, state } = ctx;
   let opening: { site: GeoPoint; promise: Promise<void> } | null = null;
   let openingGlide: { pending: GlideUrlState; promise: Promise<void> } | null = null;
-  function clearPendingSite(): void {
-    state.pendingSite = null; state.pendingPointView = null; state.arriving = false;
-  }
   // Startup uses the same site object for the reserved card and the pending request.
-  const reserved = (site: GeoPoint) => state.pendingSite === site && ctx.store.view.point.peek().at === site;
+  const reserved = (site: GeoPoint) => state.pending?.site === site && ctx.store.view.point.peek().at === site;
   function currentView(): PreviewViewState {
     if (packsOpen.peek()) return { kind: 'packs' };
     const glideView = live.glide?.viewState?.();
     if (glideView) return glideView;
-    if (state.pendingGlide) return { kind: 'glide', ...state.pendingGlide };
+    const pending = state.pending;
+    if (pending?.glide) return { kind: 'glide', ...pending.glide };
     const route = live.route?.encoded();
     if (route) return { kind: 'route', encoded: route };
     const at = live.point?.at ? live.point.at() : (live.point?.site() ?? null);
@@ -52,11 +50,11 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         ...(!expanded && pt.windOpen ? { windOpen: true } : {})
       };
     }
-    if (state.pendingSite && reserved(state.pendingSite)) {
-      const pv = state.pendingPointView;
+    if (pending?.site && reserved(pending.site)) {
+      const pv = pending.view;
       return {
         kind: 'point',
-        at: state.pendingSite,
+        at: pending.site,
         mode: pv?.mode ?? 'card',
         ...(pv?.chart ? { chart: pv.chart } : {}),
         ...(pv?.full ? { full: true } : {}),
@@ -83,7 +81,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
     const routeEncoded = live.route?.encoded() ?? null;
     const run = routeEncoded && (!outlook || forShare) ? current?.manifest.buildId ?? cur.requestedRun : (outlook && forShare ? null : cur.requestedRun);
     const view = currentView();
-    const pointSite = view.kind === 'point' ? view.at : live.point?.site() ?? (state.arriving ? null : state.pendingSite);
+    const pointSite = view.kind === 'point' ? view.at : live.point?.site() ?? (state.pending?.arriving ? null : state.pending?.site ?? null);
     const pointExpanded = view.kind === 'point' && view.mode !== 'card';
     const glide: GlideUrlState | null = view.kind === 'glide'
       ? { from: view.from, ...(view.to ? { to: view.to } : {}), ...(view.mode ? { mode: view.mode } : {}), ...(view.settings ? { settings: view.settings } : {}) }
@@ -100,7 +98,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       cloudsVisible: !cloudsPrecluded(cur) && cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly, airspaceVisible: cur.airspaceVisible && AIRSPACE_TAG !== '', satelliteVisible: cur.satelliteActive, satelliteSeason: cur.satelliteSeason,
       windVisible: cur.windVisible,
       // A search pick sets arriving: the camera replace leaves site= out so siteChanged can push it and Back closes it.
-      // A shared link's pendingSite (arriving false) stays in every replace until the point opens.
+      // A shared link's pending site (arriving false) stays in every replace until the point opens.
       windStyle: cur.windStyle, windHeight: cur.windHeight,
       site: pointSite,
       view: pointExpanded ? (view.chart ?? 'windgram') : null,
@@ -114,12 +112,12 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
   }
   async function openSite(site: GeoPoint): Promise<void> {
     await live.camera?.zoneReady;
-    if (ctx.aborted() || state.pendingSite !== site || !live.point || !ctx.build() || ctx.forecast().pendingModel || ctx.forecast().expired) return;
-    const view = state.pendingPointView;
+    const pending = state.pending;
+    if (ctx.aborted() || pending?.site !== site || !live.point || !ctx.build() || ctx.forecast().pendingModel || ctx.forecast().expired) return;
+    const { view, arriving: push } = pending;
     ops.syncTimeZone(site);
     // A site that lands while downloading is dropped: the download view opens no forecast over itself.
-    if (packsOpen.peek()) { clearPendingSite(); return; }
-    const push = state.arriving;
+    if (packsOpen.peek()) { state.pending = null; return; }
     if (push) pinShownHour(ctx);
     if (view?.span && view.span !== ctx.intent().pointViewMode) {
       writer.intent({ pointViewMode: view.span, ...(view.span === '3d' ? { pointHorizon: 'forecast' } : {}) });
@@ -127,8 +125,8 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
     if (reserved(site) && ctx.store.view.point.peek().failed) writer.point({ busy: true, failed: false });
     await new Promise<void>(resolve => {
       void live.point!.open(site, view?.mode ?? 'card', () => {
-        if (state.pendingSite !== site) return resolve();
-        clearPendingSite();
+        if (state.pending?.site !== site) return resolve();
+        state.pending = null;
         if (view?.mode && view.mode !== 'card' && view.chart && view.chart !== 'windgram') live.point?.expand(view.chart);
         const fullBtn = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('#point-card-full') : null;
         if (view?.full && fullBtn?.checkVisibility?.() !== false) writer.point({ full: true });
@@ -140,10 +138,10 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
   }
   return {
     openPendingSite() {
-      const site = state.pendingSite;
+      const site = state.pending?.site;
       if (!site) return Promise.resolve();
       if (ctx.forecast().expired && ctx.store.view.point.value.open && !live.point?.at()) {
-        clearPendingSite();
+        state.pending = null;
         live.point?.close();
         return Promise.resolve();
       }
@@ -157,12 +155,12 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
     },
 
     openPendingGlide() {
-      const pending = state.pendingGlide;
-      if (!pending || !live.openGlide || !live.map || !ctx.forecast().mapReady || ctx.aborted() || packsOpen.peek() || live.route?.encoded() || state.pendingSite) return Promise.resolve();
+      const pending = state.pending?.glide;
+      if (!pending || !live.openGlide || !live.map || !ctx.forecast().mapReady || ctx.aborted() || packsOpen.peek() || live.route?.encoded()) return Promise.resolve();
       if (openingGlide?.pending === pending) return openingGlide.promise;
       const promise = live.openGlide(pending.from, pending.to ?? undefined, restoredGlide(pending))
         .finally(() => {
-          if (state.pendingGlide === pending) state.pendingGlide = null;
+          if (state.pending?.glide === pending) state.pending = null;
           if (openingGlide?.promise === promise) openingGlide = null;
         });
       openingGlide = { pending, promise };
@@ -225,7 +223,8 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         if (outlook) urlState.model ??= outlook.from;
         const display = resolveDisplay(urlState, ctx.startup.preferences), cur = ctx.intent(), current = ctx.build();
         const keepForecast = avView !== null;
-        state.pendingGlide = null;
+        // The glide goes now; a pending site stays until the point below is settled.
+        if (state.pending?.glide) state.pending = null;
         const targetKind = avView?.kind ?? (urlState.route ? 'route' : urlState.site ? 'point' : urlState.glide ? 'glide' : 'map');
         const targetRoute = avView?.kind === 'route' ? avView.encoded : (!avView ? urlState.route : null);
         const targetPoint = avView?.kind === 'point' ? avView.at : (!avView ? urlState.site : null);
@@ -275,7 +274,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         if (targetKind !== 'packs' && packsOpen.peek()) live.packs?.escape();
         if (!targetRoute) live.route?.restore(null, false);
 
-        if (!shownAt && state.pendingSite && live.point?.isOpen()) live.point.close();
+        if (!shownAt && state.pending?.site && live.point?.isOpen()) live.point.close();
         if (targetPoint) {
           if (keepingSamePoint) {
             if (targetPointMode === 'card') {
@@ -292,22 +291,24 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
               if (!targetPointFull) live.point?.setFullPushed?.(false);
               writer.point({ full: targetPointFull });
             }
-            clearPendingSite();
+            state.pending = null;
           } else {
             if (shownAt && !samePoint(shownAt, targetPoint)) live.point?.close();
-            state.pendingSite = targetPoint;
-            state.pendingPointView = {
-              mode: targetPointMode,
-              ...(targetPointChart ? { chart: targetPointChart } : {}),
-              full: targetPointFull,
-              ...(targetPointSpan ? { span: targetPointSpan } : {}),
-              ...(targetPointWindOpen ? { windOpen: true } : {})
+            state.pending = {
+              site: targetPoint,
+              view: {
+                mode: targetPointMode,
+                ...(targetPointChart ? { chart: targetPointChart } : {}),
+                full: targetPointFull,
+                ...(targetPointSpan ? { span: targetPointSpan } : {}),
+                ...(targetPointWindOpen ? { windOpen: true } : {})
+              },
+              arriving: false
             };
-            state.arriving = false;
           }
         } else {
           if (shownAt && (avView !== null || !outlook || shownSite !== null)) live.point?.close();
-          clearPendingSite();
+          state.pending = null;
         }
 
         if (urlState.camera) live.map?.jumpTo(urlState.camera, { previewHistory: true });

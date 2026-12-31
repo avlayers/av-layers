@@ -171,7 +171,7 @@ it.each(['gfs', 'auto'])('keeps the PointCard entry under Glide so Back steps Gl
   const ctx = {
     store, startup, history, live, lifecycle,
     services: { windCache: {}, forecastScheduler: { request: () => Promise.resolve() }, preparationBudget: {} },
-    state: { pendingSite: null, pendingPointView: null, arriving: false, urlReady: true, outlook: null },
+    state: { pending: null, urlReady: true, outlook: null },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
@@ -242,7 +242,7 @@ it('hands off Glide to Route with routeSpeedMode set to air (#939)', () => {
     store, startup, lifecycle,
     live: { route: { restore, suspend: () => undefined } },
     services: { windCache: {}, forecastScheduler: { request: () => Promise.resolve() }, preparationBudget: {} },
-    state: { pendingSite: null, pendingPointView: null, arriving: false, urlReady: true, outlook: null },
+    state: { pending: null, urlReady: true, outlook: null },
     aborted: () => false
   } as unknown as PreviewContext;
   const root = { querySelector: () => null } as unknown as HTMLElement;
