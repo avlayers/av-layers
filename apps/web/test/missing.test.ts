@@ -171,7 +171,9 @@ describe('an hour that is not known', () => {
       use(withHours((hour, { t }) => (t % 24 < 15 ? hour && calm(hour) : hour && more && calm(hour, more))));
       await open('open:elfer', 'page:meteogram');
       const rows = find('[data-section=meteogram] svg').innerHTML.split('class="row-line"');
-      return rows.slice(0, 3).map(row => row.split('class="unknown-hours"').length - 1);
+      return ['Wind at launch', 'Cloud', 'Rain'].map(
+        name => (rows.find(row => row.includes(`data-hold="${name}`)) ?? '').split('class="unknown-hours"').length - 1
+      );
     };
     expect(await hatchedIn({})).toEqual([0, 0, 0]);
     expect(await hatchedIn({ rain: null })).toEqual([0, 0, later]);
