@@ -11,7 +11,7 @@ import type { PreparationBudget } from './client-preparation-budget.ts';
 import { createPreparationBudget } from './client-preparation-budget.ts';
 import { createForecastRequestScheduler } from './client-request-scheduler.ts';
 import { LiftMapSource } from './client-lift-map.ts';
-import { WindTransport } from './client-wind-transport.ts';
+import { isTransientNumericError, WindTransport } from './client-wind-transport.ts';
 import { bytesResponse, deferred, fakeFetch, jsonResponse } from '~tests/client-fetch.ts';
 
 const TERRAIN_SAMPLE_SPEC = { supportsNoLift: false, noLiftSampleValue: null, supportsLiftFlags: false, zeroOnNoLiftInterpolation: false } as const;
@@ -2394,6 +2394,23 @@ it('re-runs a demoted wind request after transient failures spent every retry', 
   expect(await transport.read(url, 'wind', [], { controller: new AbortController() } as never)).toBe(12);
   expect(readOnce).toHaveBeenCalledTimes(4);
   expect(cache.failureRemaining(url)).toBe(0);
+});
+
+it('retries a Safari Load failed map read and ends in a transient numeric error when all attempts fail', async () => {
+  const cache = new WindDataCache(), url = 'https://api.test/wind/safari';
+  const transport = new WindTransport(cache, undefined, { retries: 2, retryMinTimeoutMs: 0 });
+  const entry = transport.hold(cache.take(url, 16, Date.now() + 60000));
+  const pending = { controller: new AbortController(), handles: new Set(), revoke: new Map(), wake: new Set<() => void>(), entries: [entry] };
+  const readOnce = vi.spyOn(transport as never as { readOnce: () => Promise<number> }, 'readOnce')
+    .mockRejectedValueOnce(new TypeError('Load failed'))
+    .mockResolvedValueOnce(16);
+  expect(await transport.read(url, 'wind', [entry], pending as never)).toBe(16);
+  expect(readOnce).toHaveBeenCalledTimes(2);
+
+  readOnce.mockReset().mockRejectedValue(new TypeError('Load failed'));
+  const error = await transport.read(url, 'wind', [entry], pending as never).catch((caught: unknown) => caught);
+  expect(readOnce).toHaveBeenCalledTimes(3);
+  expect(isTransientNumericError(error)).toBe(true);
 });
 
 it('cools a failed URL down only for a foreground owner, and a foreground join wakes a parked background fill', async () => {
