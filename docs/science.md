@@ -258,7 +258,8 @@ height so continuous ridges block while isolated corner spires drop out.
   suggestions, and before the last forecast frame where the run ends in daylight. It glides over
   up to 15 km of water. The map starts after the climb from the ground to cloud base and ends its
   final glide by sunset where the glide starts, as a suggested route does.
-  **Closed** is the longest equilateral triangle, begun at a corner or halfway along a side.
+  **Closed** is the longest equilateral triangle, begun at a corner or halfway along a side; on the
+  map each leg is at most half the Open reach from the same launch.
 - **Steep flanks:** a launch at least 300 m below its cell's crest with 350 m of legal airspace
   above launch and a covered neighbour crest within 150 m of launch height climbs out and returns
   through the valley-facing open hemisphere while keeping the back-wall crest blocked.
