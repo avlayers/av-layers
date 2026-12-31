@@ -1,6 +1,7 @@
 /** Imperative mount, session state, host-event bindings, and command handlers for V2's `@av/route3d` stage. */
 import { xy } from '@av/pilot';
 import {
+  dataKey,
   ROUTE3D_SPEEDS,
   type Route3DBasemap,
   type Route3DCameraMode,
@@ -61,11 +62,6 @@ function buildActiveData(basemap: Route3DBasemap | null, showLift: boolean): Bui
   }
   const pt = buildV2Point3DData(open, basemap);
   return { isPoint: true, data: pt.data, hours: pt.hours, selectedMetres: pt.selectedMetres };
-}
-
-function dataSignature(d: Route3DData | null): string {
-  if (!d) return '';
-  return `${d.mode}|${d.routeKey}|${d.startMs}|${d.endMs}|${Math.round(d.totalMetres)}|${d.theme.basemap}|${d.theme.isDark}|${d.windUnit ?? ''}|${d.heightUnit ?? ''}|${d.heightRef ?? ''}|${d.layers.wind}|${d.layers.lift ?? true}|${d.layers.airspace}|${d.airspace.length}|${d.landmarks.length}|${d.glidePath?.length ?? 0}|${d.groundOverlay?.key ?? ''}|${d.lacks ?? ''}`;
 }
 
 const R3D: ReliefSessionState = {
@@ -175,7 +171,7 @@ export function prepareRoute3DView(): ReliefSessionState {
     ctrl?.setState({ playing: false, cameraMode: 'overview', metres: active.selectedMetres });
   }
   prevIsPoint = active.isPoint;
-  const sig = dataSignature(active.data);
+  const sig = active.data ? dataKey(active.data) : '';
   if (active.data && ctrl && sig !== lastDataSig) {
     lastDataSig = sig;
     ctrl.updateData(active.data);
@@ -202,7 +198,7 @@ function initMountedViewer(next: Route3DController): void {
   hours = initial.hours;
   prevIsPoint = initial.isPoint;
   if (initial.data) {
-    lastDataSig = dataSignature(initial.data);
+    lastDataSig = dataKey(initial.data);
     next.updateData(initial.data);
   }
   const mode = initialCameraMode(initial.isPoint);

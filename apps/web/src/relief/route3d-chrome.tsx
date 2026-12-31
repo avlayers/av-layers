@@ -69,7 +69,7 @@ function TelemetryStrip({
             <small>AGL</small>
           </span>
         )}
-        {wide && (
+        {wide && telemetry.windSpeedMps !== null && telemetry.windFromDeg !== null && (
           <span title="Wind aloft">
             <small>{pointName(telemetry.windFromDeg)}</small>
             {fmt.wind(telemetry.windSpeedMps)}

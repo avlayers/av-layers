@@ -1,14 +1,6 @@
-/** Shared scale colors, unit formatting (from `@av/contracts/units`), and cached high-DPI 3D sprite badges. */
+/** Climb colours (`@av/contracts/units`) and cached high-DPI 3D sprite badges. */
 import * as THREE from 'three';
-import {
-  CLIMB_BANDS,
-  climbBandForNet,
-  KNOTS_PER_MPS,
-  KPH_PER_MPS,
-  METRES_PER_FOOT,
-  MPH_PER_MPS,
-  WIND_SPEED_KNOT_THRESHOLDS
-} from '@av/contracts/units';
+import { climbBandForNet, MARGINAL_CLIMB_MPS } from '@av/contracts/units';
 
 export const TERRAIN_EXAG = 1.15;
 
@@ -16,52 +8,9 @@ export function overlayColor(hexOrColor: string | number | THREE.Color): THREE.C
   return new THREE.Color(hexOrColor);
 }
 
-/** Official Windmark climb-rate palette from `@av/contracts/units` (`CLIMB_BANDS`). */
-export function liftColorHexFor(climbMps: number): string {
-  const band = climbBandForNet(climbMps);
-  return band ? band.color : CLIMB_BANDS[0].color;
-}
-
-export function liftColorFor(climbMps: number): THREE.Color {
-  return overlayColor(liftColorHexFor(climbMps));
-}
-
-/** Wind speed color ramp anchored on `@av/contracts/units` WMO knot thresholds. */
-export function windColorHexForMps(mps: number): string {
-  const kt = mps * KNOTS_PER_MPS;
-  if (kt >= WIND_SPEED_KNOT_THRESHOLDS.yellowMaxKt) return '#f87171';
-  if (kt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt) return '#fbbf24';
-  if (kt >= WIND_SPEED_KNOT_THRESHOLDS.greenMaxKt * 0.55) return '#34d399';
-  return '#7dd3fc';
-}
-
-export function windColorForMps(mps: number): THREE.Color {
-  return overlayColor(windColorHexForMps(mps));
-}
-
-export function formatWindValue(mps: number, windUnit?: string | null): string {
-  const u = (windUnit ?? 'km/h').toLowerCase();
-  if (u.includes('mph')) return String(Math.round(mps * MPH_PER_MPS));
-  if (u.includes('kt') || u.includes('kn')) return String(Math.round(mps * KNOTS_PER_MPS));
-  if (u.includes('m/s') || u === 'ms') return mps >= 10 ? String(Math.round(mps)) : mps.toFixed(1);
-  return String(Math.round(mps * KPH_PER_MPS));
-}
-
-export function formatTolHeight(
-  topM: number,
-  groundM: number,
-  heightUnit?: 'ft' | 'm' | null,
-  heightRef?: 'agl' | 'msl' | null
-): string {
-  const isAgl = heightRef === 'agl';
-  const rawM = isAgl ? Math.max(0, topM - groundM) : topM;
-  const prefix = isAgl ? '+' : '';
-  if (heightUnit === 'ft') {
-    const ft = Math.round(rawM / METRES_PER_FOOT / 50) * 50;
-    return `${prefix}${ft} ft`;
-  }
-  const m = Math.round(rawM / 50) * 50;
-  return `${prefix}${m} m`;
+/** Climb band colour (`CLIMB_BANDS`); null without a climb a glider can use. */
+export function liftColorHexFor(climbMps: number | null): string | null {
+  return climbMps !== null && climbMps >= MARGINAL_CLIMB_MPS ? (climbBandForNet(climbMps)?.color ?? null) : null;
 }
 
 function drawRoundedPill(

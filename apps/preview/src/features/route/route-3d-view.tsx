@@ -4,9 +4,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import type { DisplayUnits, GeoPoint } from '@av/client';
 import { cumulativeM, etaAt } from '@av/client/route/model';
 import { condition } from '@av/client/route/reading';
-import { windSpeedUnitLabel } from '@av/contracts/units';
 import { DEM_TILES } from '@av/packs/sources';
 import {
+  dataKey,
   DEFAULT_ROUTE3D_THEME,
   ROUTE3D_SPEEDS,
   type Route3DAirspaceZone,
@@ -35,11 +35,15 @@ import { CONDITION_COLOUR } from './route-colour';
 import { V1FlightConsole } from './route-3d-console';
 import {
   buildV1Point3DData,
+  liftOf,
   loadV1AirspaceZones,
   mapV1Condition,
   nearbyLaunchLandmarks,
+  v1Format,
+  windOf,
   windVectorFrom
 } from './route-3d-point';
+import type { RouteWind } from './route-winds';
 import { clockText } from './route-profile';
 import './route-3d.css';
 
@@ -69,16 +73,40 @@ function Credit3D({ data, at, model }: { readonly data: Route3DData | null; read
   );
 }
 
+interface V1Layers {
+  readonly clouds: boolean;
+  readonly rain: boolean;
+  readonly wind: boolean;
+  readonly airspace: boolean;
+}
+
+/** Wind at a height from the route's multi-height winds (`RouteWind`) over one sample: nearest level below, null above. */
+function windAtFrom(levels: readonly RouteWind[]): Route3DSample['windAtAlt'] {
+  if (levels.length === 0) return null;
+  const vectors = levels.map(w => [w.heightM, ...windVectorFrom(w.mps, w.fromDeg)] as const);
+  return altM => {
+    if (altM > vectors.at(-1)![0]) return null;
+    const hi = vectors.findIndex(([h]) => h >= altM);
+    if (hi <= 0) return [vectors[0]![1], vectors[0]![2]];
+    const [h0, u0, v0] = vectors[hi - 1]!;
+    const [h1, u1, v1] = vectors[hi]!;
+    const t = (altM - h0) / Math.max(1, h1 - h0);
+    return [u0 + (u1 - u0) * t, v0 + (v1 - v0) * t];
+  };
+}
+
+/** The route profile in `@av/route3d` terms; null until the profile has loaded. */
 function buildV1Route3DData(
   route: SnowglobeRouteState,
   basemap: Route3DBasemap,
   isOnline: boolean,
   showLift: boolean,
   airspace: readonly Route3DAirspaceZone[],
-  landmarks: readonly Route3DLandmark[]
+  landmarks: readonly Route3DLandmark[],
+  layers: V1Layers
 ): Route3DData | null {
-  if (route.points.length < 2) return null;
   const profile = route.profile ?? null;
+  if (route.points.length < 2 || !profile || profile.samples.length === 0) return null;
   const cum = route.cumulative ?? cumulativeM(route.points);
   const totalMetres = Math.max(1, cum.at(-1) ?? 1);
   const startMs = route.startMs ?? Date.now();
@@ -86,92 +114,47 @@ function buildV1Route3DData(
   const units: DisplayUnits = route.units ?? 'metric';
   const speedMps = Math.max(1, route.speedMps);
 
-  const samples: Route3DSample[] = [];
-  if (profile && profile.samples.length > 0) {
-    for (let i = 0; i < profile.samples.length; i++) {
-      const sp = profile.samples[i]!;
-      const v = profile.values[i] ?? null;
-      const gnd = Number.isFinite(profile.groundMid[i]) ? profile.groundMid[i]! : (profile.ground[i] ?? 500);
-      const topM = v?.thermalTopM ?? v?.liftMslM ?? gnd + 650;
-      const lclM = v?.cloudBaseM ?? v?.lclM ?? topM + 250;
-      const altM = Math.max(gnd + 90, Math.min(lclM - 60, v?.liftMslM ?? topM));
-      const spd = v?.windMps ?? 0;
-      const [windU, windV] = windVectorFrom(spd, v?.windFromDeg);
-      const lowFrac = v?.lowCloudPercent !== null && v?.lowCloudPercent !== undefined ? v.lowCloudPercent / 100 : (v?.lowCloud ? 0.75 : 0);
-      const totFrac = v?.cloudCoverPercent !== null && v?.cloudCoverPercent !== undefined ? v.cloudCoverPercent / 100 : lowFrac;
-      const cond = v ? condition(v, gnd) : 'none';
-
-      samples.push({
-        lat: sp.lat,
-        lon: sp.lon,
-        metres: sp.atM,
-        timeMs: sp.etaMs,
-        groundM: gnd,
-        altM,
-        topM,
-        lclM,
-        climbMps: v?.climbMps ?? v?.wStarMps ?? 0,
-        windU,
-        windV,
-        surfaceWindU: windU,
-        surfaceWindV: windV,
-        gustMps: spd * 1.25,
-        waveW: 0,
-        cloudLow: lowFrac,
-        cloudMid: Math.max(0, (totFrac - lowFrac) * 0.5),
-        cloudHigh: Math.max(0, totFrac - lowFrac) * 0.5,
-        cloudTotal: totFrac,
-        cape: (v?.stormLevel ?? 0) >= 2 ? 1200 : v?.advisories.includes('unstable') ? 750 : 0,
-        precipRate: v?.precipMmHr ?? 0,
-        stormLevel: v?.stormLevel ?? 0,
-        fogTopM: null,
-        visibilityM: null,
-        tempC: v?.surfaceTempC ?? null,
-        dewpointC: v?.dewPointC ?? null,
-        verdict: mapV1Condition(cond),
-        reason: v?.hazard ?? v?.weatherCap ?? null
-      });
-    }
-  } else {
-    for (let i = 0; i < route.points.length; i++) {
-      const p = route.points[i]!;
-      const m = cum[i] ?? 0;
-      const eta = startMs + (m / speedMps) * 1000;
-      samples.push({
-        lat: p.lat,
-        lon: p.lon,
-        metres: m,
-        timeMs: eta,
-        groundM: 600,
-        altM: 1400,
-        topM: 1800,
-        lclM: 2100,
-        climbMps: 1.5,
-        windU: 0,
-        windV: 0,
-        surfaceWindU: 0,
-        surfaceWindV: 0,
-        gustMps: 0,
-        waveW: 0,
-        cloudLow: 0.25,
-        cloudMid: 0,
-        cloudHigh: 0,
-        cloudTotal: 0.25,
-        cape: 0,
-        precipRate: 0,
-        stormLevel: 0,
-        fogTopM: null,
-        visibilityM: null,
-        tempC: null,
-        dewpointC: null,
-        verdict: 'unknown'
-      });
-    }
+  const windsAt = new Map<number, RouteWind[]>();
+  for (const w of profile.winds ?? []) {
+    const list = windsAt.get(w.atM);
+    if (list) list.push(w);
+    else windsAt.set(w.atM, [w]);
   }
+  for (const list of windsAt.values()) list.sort((a, b) => a.heightM - b.heightM);
+
+  const samples: Route3DSample[] = profile.samples.map((sp, i) => {
+    const v = profile.values[i] ?? null;
+    const gnd = Number.isFinite(profile.groundMid[i]) ? profile.groundMid[i]! : (profile.ground[i] ?? 500);
+    const lift = liftOf(v);
+    const wind = v ? windOf(v.windMps, v.windFromDeg) : null;
+    return {
+      lat: sp.lat,
+      lon: sp.lon,
+      metres: sp.atM,
+      timeMs: sp.etaMs,
+      groundM: gnd,
+      altM: Math.max(gnd + 90, Math.min((lift.lclM ?? Infinity) - 60, v?.liftMslM ?? lift.topM ?? gnd + 90)),
+      windAtAlt: windAtFrom(windsAt.get(sp.atM) ?? []),
+      ...lift,
+      windU: wind?.[0] ?? null,
+      windV: wind?.[1] ?? null,
+      waveW: 0,
+      cloudLow: v?.lowCloudPercent != null ? v.lowCloudPercent / 100 : null,
+      cloudMid: null,
+      cloudHigh: null,
+      cape: null,
+      precipRate: v?.precipMmHr ?? null,
+      stormLevel: v ? (v.stormLevel ?? 0) : null,
+      fogTopM: null,
+      visibilityM: null,
+      verdict: mapV1Condition(v ? condition(v, gnd) : 'none'),
+      reason: v?.hazard ?? v?.weatherCap ?? null
+    };
+  });
 
   const turnpoints: Route3DTurnpoint[] = route.points.map((pt, idx) => {
     const m = cum[idx] ?? 0;
-    const rawEta = profile ? etaAt(profile.samples, m) : null;
+    const rawEta = etaAt(profile.samples, m);
     const eta = rawEta ?? startMs + (m / speedMps) * 1000;
     const nearest = samples.reduce((best, s) => (Math.abs(s.metres - m) < Math.abs(best.metres - m) ? s : best), samples[0]!);
     return {
@@ -224,9 +207,7 @@ function buildV1Route3DData(
     startMs,
     endMs: samples.at(-1)?.timeMs ?? startMs + 3_600_000,
     airspeedMps: speedMps,
-    windUnit: windSpeedUnitLabel(units),
-    heightUnit: units === 'imperial' ? 'ft' : 'm',
-    heightRef: 'msl',
+    format: v1Format(units),
     turnpoints,
     samples,
     airspace,
@@ -246,15 +227,7 @@ function buildV1Route3DData(
       heightTiles: DEM_TILES[0]!,
       imagery: satelliteImagery('base')
     },
-    layers: {
-      clouds: true,
-      rain: true,
-      wind: true,
-      lift: showLift,
-      airspace: true,
-      ribbon: true,
-      labels: true
-    }
+    layers: { ...layers, lift: showLift, ribbon: true, labels: true }
   };
 }
 
@@ -369,9 +342,9 @@ export function Route3DV1View({
       units,
       basemap,
       isOnline,
-      cloudsOn: intent.cloudsVisible || true,
-      rainOn: intent.rainVisible || true,
-      windOn: intent.windVisible || true,
+      cloudsOn: intent.cloudsVisible,
+      rainOn: intent.rainVisible,
+      windOn: intent.windVisible,
       liftOn: showLift,
       airspaceOn: intent.airspaceVisible || Boolean(point.airspace || point.airspaceNearby),
       glide,
@@ -382,9 +355,18 @@ export function Route3DV1View({
 
   hoursRef.current = builtPoint?.hours ?? [];
   initOptsRef.current.metres = builtPoint?.selectedMetres ?? 0;
+  const { cloudsVisible, rainVisible, windVisible, airspaceVisible } = intent;
   const data = useMemo(
-    () => (isRoute && route ? buildV1Route3DData(route, basemap, isOnline, showLift, airspaceZones, landmarks) : builtPoint?.data ?? null),
-    [isRoute, route, basemap, isOnline, showLift, airspaceZones, landmarks, builtPoint]
+    () =>
+      isRoute && route
+        ? buildV1Route3DData(route, basemap, isOnline, showLift, airspaceZones, landmarks, {
+            clouds: cloudsVisible,
+            rain: rainVisible,
+            wind: windVisible,
+            airspace: airspaceVisible
+          })
+        : builtPoint?.data ?? null,
+    [isRoute, route, basemap, isOnline, showLift, airspaceZones, landmarks, builtPoint, cloudsVisible, rainVisible, windVisible, airspaceVisible]
   );
 
   const selectedPointMetres = builtPoint?.selectedMetres;
@@ -453,9 +435,7 @@ export function Route3DV1View({
     };
   }, []);
 
-  const dataSig = data
-    ? `${data.mode}|${data.routeKey}|${data.samples.length}|${data.airspace.length}|${data.landmarks.length}|${data.layers.lift ?? true}|${data.theme.basemap}|${data.theme.online}|${data.startMs}`
-    : '';
+  const dataSig = useMemo(() => (data ? dataKey(data) : ''), [data]);
   useEffect(() => {
     if (ready && data && ctrlRef.current && dataSig !== lastDataSigRef.current) {
       lastDataSigRef.current = dataSig;

@@ -103,7 +103,7 @@ describe('V1 shared @av/route3d view & adapter', () => {
     window.dispatchEvent(new Event('online'));
   });
 
-  it('extracts multi-altitude windAtAlt, 10 m surface wind, and offline lacks in buildV1Point3DData', () => {
+  it('extracts multi-altitude windAtAlt, forecast cloud bands, and offline lacks in buildV1Point3DData', () => {
     const f1 = makePointFrame('f1', '2026-07-01T10:00:00Z', 2, 0, 12, 0);
     const f2 = makePointFrame('f2', '2026-07-01T12:00:00Z', 3, 1, 14, 2);
     const series: PointSeries = { layers: [], frames: [f1, f2] };
@@ -134,10 +134,38 @@ describe('V1 shared @av/route3d view & adapter', () => {
     expect(built.selectedMetres).toBe(100);
     expect(built.data.lacks).toBe('Offline');
     const s0 = built.data.samples[0]!;
-    expect(s0.surfaceWindU).toBeCloseTo(2, 1);
+    expect(s0.cloudLow).toBeCloseTo(0.25);
+    expect(s0.cloudMid).toBeNull();
+    expect(s0.cape).toBeNull();
     expect(s0.windAtAlt).toBeTypeOf('function');
-    const [uHigh] = s0.windAtAlt!(2500);
-    expect(uHigh).toBeGreaterThan(10);
+    expect(s0.windAtAlt!(2500)?.[0]).toBeGreaterThan(10);
+  });
+
+  it('draws no forecast without frames and says so', () => {
+    const built = buildV1Point3DData({
+      at: { lat: 46, lon: 8 },
+      name: '',
+      elevationM: 900,
+      series: null,
+      build: null,
+      selectedFrameId: null,
+      validMs: null,
+      timeZone: 'UTC',
+      units: 'metric',
+      basemap: 'satellite',
+      isOnline: true,
+      cloudsOn: true,
+      rainOn: true,
+      windOn: true,
+      liftOn: true,
+      airspaceOn: false,
+      glide: null,
+      landmarks: [],
+      airspace: []
+    });
+    expect(built.data.lacks).toBe('No forecast');
+    expect(built.data.samples).toHaveLength(1);
+    expect(built.data.samples[0]).toMatchObject({ topM: null, lclM: null, climbMps: null, windU: null, cloudLow: null, precipRate: null });
   });
 
   it('renders V1 unified Flight Console in Route mode with Stops, Display options, speeds, and clean disposal', async () => {
@@ -150,6 +178,19 @@ describe('V1 shared @av/route3d view & adapter', () => {
       ],
       speedMps: 11,
       startMs: Date.parse('2026-07-01T11:00:00Z'),
+      profile: {
+        samples: [
+          { lat: -44.827, lon: 168.832, atM: 0, etaMs: Date.parse('2026-07-01T11:00:00Z') },
+          { lat: -44.71, lon: 168.89, atM: 13_500, etaMs: Date.parse('2026-07-01T11:30:00Z') }
+        ],
+        values: [null, null],
+        ground: new Float32Array([1200, 900]),
+        groundMid: new Float32Array([1200, 900]),
+        winds: [
+          { atM: 0, heightM: 1500, fromDeg: 270, mps: 5 },
+          { atM: 0, heightM: 2500, fromDeg: 270, mps: 9 }
+        ]
+      } as never,
       timeZone: 'Pacific/Auckland',
       units: 'metric'
     };
@@ -161,6 +202,10 @@ describe('V1 shared @av/route3d view & adapter', () => {
 
     expect(mockViewer.lastData?.mode).toBe('route');
     expect(mockViewer.lastData?.airspeedMps).toBe(11);
+    const launch = mockViewer.lastData!.samples[0]!;
+    expect(launch.topM).toBeNull();
+    expect(launch.windAtAlt?.(2000)?.[0]).toBeCloseTo(7);
+    expect(launch.windAtAlt?.(3000)).toBeNull();
     expect(host.querySelector('.v1-r3d-rail')).toBeNull();
 
     // Playback + speed cycle (32× -> 64× -> 128×)

@@ -62,12 +62,14 @@ import {
   type WindSilkSystem
 } from './objects.ts';
 import { QuadtreeTerrain } from './quadtree-terrain.ts';
-import { SpatialWeatherMapper } from './spatial-weather.ts';
+import { fogOf, SpatialWeatherMapper } from './spatial-weather.ts';
 import {
   buildFlightTrack,
   elapsedForMetres,
+  hasLightning,
   interpolateSample,
   interpolateTrackByTime,
+  isWet,
   sampleWindAtAltitude,
   type BuiltTrack
 } from './track.ts';
@@ -75,6 +77,10 @@ import {
 const RAD = THREE.MathUtils.DEG2RAD;
 /** How long wind silk and rain keep moving after the last change, ms. */
 const AMBIENT_MS = 8_000;
+
+/** Deterministic 0..1 from two integers, so rain does not move between rebuilds. */
+const hash01 = (a: number, b: number): number => ((Math.imul(a * 374_761_393 + b * 668_265_263, 1_274_126_177) >>> 0) % 10_000) / 10_000;
+const windFromDeg = (u: number, v: number): number => (Math.atan2(-u, -v) / RAD + 360) % 360;
 
 interface LabelAnchor {
   readonly id: string;
@@ -601,11 +607,11 @@ export function createRoute3DViewer(
 
     if (isPointMode) {
       const tp = tps[0]!;
-      pointColumn = buildPointColumnVisual(tp.lat, tp.lon, toLocal, next.windUnit, next.heightUnit, next.heightRef);
+      pointColumn = buildPointColumnVisual(tp.lat, tp.lon, toLocal, next.format);
       overlayRoot.add(pointColumn.group);
       const sNow = interpolateSample(next.samples, viewState.metres);
       if (next.layers.lift !== false && next.landmarks.length > 0) {
-        nearbyCirclesVisual = buildNearbyPeakCircles(next.landmarks, sNow, toLocal, next.heightUnit, next.heightRef);
+        nearbyCirclesVisual = buildNearbyPeakCircles(next.landmarks, sNow, toLocal, next.format);
         overlayRoot.add(nearbyCirclesVisual.group);
       }
       if (next.glidePath && next.glidePath.length >= 2) {
@@ -624,13 +630,12 @@ export function createRoute3DViewer(
         next.landmarks,
         next.totalMetres,
         toLocal,
-        next.heightUnit,
-        next.heightRef
+        next.format
       );
       liftEnvelopeVisual.group.visible = next.layers.lift ?? true;
       overlayRoot.add(liftEnvelopeVisual.group);
 
-      windArrowsVisual = buildRouteWindArrows(next.samples, tps, next.totalMetres, toLocal, next.windUnit);
+      windArrowsVisual = buildRouteWindArrows(next.samples, tps, next.totalMetres, toLocal, next.format);
       windArrowsVisual.group.visible = next.layers.wind;
       overlayRoot.add(windArrowsVisual.group);
 
@@ -648,7 +653,7 @@ export function createRoute3DViewer(
     overlayRoot.add(airspaceGroup);
 
     // World-anchored terrain-following surface wind (speed-colored + sparse terrain speed readouts!)
-    windSilk = buildWindSilkSystem(next.windUnit);
+    windSilk = buildWindSilkSystem(next.format);
     windSilk.group.visible = next.layers.wind;
     overlayRoot.add(windSilk.group);
 
@@ -663,13 +668,14 @@ export function createRoute3DViewer(
       }
     }
 
-    // Rain curtains where samples have precipitation
+    // Rain curtains at wet stations; point mode keeps one curtain and draws it only in wet hours.
     rainAnchors = [];
-    for (const s of next.samples) {
-      if (s.precipRate < 0.04) continue;
+    const wet = next.samples.filter(isWet);
+    for (const s of isPointMode ? wet.slice(0, 1) : wet) {
       for (let d = 0; d < 28; d++) {
-        const p = toLocal(s.lat + (Math.random() - 0.5) * 0.04, s.lon + (Math.random() - 0.5) * 0.05, s.groundM);
-        rainAnchors.push({ metres: s.metres, x: p.x, z: p.z, groundY: p.y, phase: Math.random() });
+        const k = Math.round(s.metres);
+        const p = toLocal(s.lat + (hash01(k, d) - 0.5) * 0.04, s.lon + (hash01(d, k) - 0.5) * 0.05, s.groundM);
+        rainAnchors.push({ metres: s.metres, x: p.x, z: p.z, groundY: p.y, phase: hash01(k + d, 7) });
       }
     }
     if (rainAnchors.length > 0) {
@@ -690,7 +696,7 @@ export function createRoute3DViewer(
     const anchors: LabelAnchor[] = [];
     tps.forEach((tp, idx) => {
       const s = interpolateSample(next.samples, isPointMode ? viewState.metres : tp.metres);
-      const topAlt = isPointMode ? Math.max(tp.groundM + 220, s.topM + 100) : Math.max(tp.groundM + 580, s.altM + 200);
+      const topAlt = isPointMode ? Math.max(tp.groundM + 220, (s.topM ?? 0) + 100) : Math.max(tp.groundM + 580, s.altM + 200);
       const isStart = idx === 0;
       const isGoal = !isPointMode && idx === tps.length - 1;
       anchors.push({
@@ -887,52 +893,62 @@ export function createRoute3DViewer(
   const syncAtmosphere = (s: Route3DSample, gndM: number, cloudsOn: boolean, isRoute: boolean) => {
     clouds.skipRendering = !cloudsOn;
     if (!isRoute) spatialWeather.paintUniform(s);
-    const spreadC = s.tempC !== null && s.dewpointC !== null ? Math.max(0, s.tempC - s.dewpointC) : 9;
-    const lclAgl = s.lclM - gndM;
-    const fogDens = Math.min(
-      1,
-      Math.max(
-        s.fogTopM !== null ? 0.85 : 0,
-        spreadC <= 3.2 ? (3.2 - spreadC) / 2.4 : 0,
-        s.cloudLow >= 0.6 && lclAgl <= 650 ? ((s.cloudLow - 0.55) / 0.45) * Math.max(0, 1 - lclAgl / 750) : 0
-      )
-    );
+    const fogDens = fogOf(s);
+    const cape = s.cape ?? 0;
     // Locked at 0.50 with layer coverageFilterWidth = 0.46 -> exact CDF sky cover & 0.0% phantom cloud leakage!
     clouds.coverage = 0.5;
-    clouds.localWeatherVelocity.set(s.windU * 0.00012, -s.windV * 0.00012);
+    clouds.localWeatherVelocity.set((s.windU ?? 0) * 0.00012, -(s.windV ?? 0) * 0.00012);
 
+    // A layer whose height the forecast lacks keeps its last height; its cover is already zero or forecast.
     const layerCu = clouds.cloudLayers[0];
-    if (layerCu) {
+    if (layerCu && s.lclM !== null) {
       layerCu.altitude = Math.max(850, s.lclM * TERRAIN_EXAG + (isRoute ? 140 : 120));
-      layerCu.height = Math.max(850, Math.min(4400, (s.topM - s.lclM + 850) * TERRAIN_EXAG + s.cape * 1.35));
-      layerCu.densityScale = Math.max(0.05, 0.09 + s.cloudLow * 0.11 + (s.cape >= 800 ? 0.05 : 0));
+      layerCu.height = Math.max(850, Math.min(4400, ((s.topM ?? s.lclM) - s.lclM + 850) * TERRAIN_EXAG + cape * 1.35));
+      layerCu.densityScale = Math.max(0.05, 0.09 + (s.cloudLow ?? 0) * 0.11 + (cape >= 800 ? 0.05 : 0));
     }
     const layerMid = clouds.cloudLayers[1];
     if (layerMid) {
-      const isWave = isRoute && s.waveW >= 0.55;
-      layerMid.altitude = isWave
-        ? Math.max(2600, (s.topM + 600) * TERRAIN_EXAG)
-        : Math.max(isRoute ? 3500 : 3400, (s.lclM + 1400) * TERRAIN_EXAG);
+      const isWave = isRoute && s.waveW >= 0.55 && s.topM !== null;
+      if (isWave) layerMid.altitude = Math.max(2600, (s.topM! + 600) * TERRAIN_EXAG);
+      else if (s.lclM !== null) layerMid.altitude = Math.max(isRoute ? 3500 : 3400, (s.lclM + 1400) * TERRAIN_EXAG);
       layerMid.height = isWave ? 520 : 800;
-      layerMid.densityScale = Math.max(0.008, s.cloudMid * 0.1 + (isWave ? 0.12 : 0));
+      layerMid.densityScale = Math.max(0.008, (s.cloudMid ?? 0) * 0.1 + (isWave ? 0.12 : 0));
     }
     const layerHi = clouds.cloudLayers[2];
     if (layerHi) {
-      layerHi.densityScale = Math.max(0.0002, s.cloudHigh * 0.0014 + (isRoute && s.cape >= 900 ? 0.0012 : 0));
+      layerHi.densityScale = Math.max(0.0002, (s.cloudHigh ?? 0) * 0.0014 + (isRoute && cape >= 900 ? 0.0012 : 0));
     }
     const layerFog = clouds.cloudLayers[3];
     if (layerFog) {
       layerFog.altitude = Math.max(50, (gndM - 80) * TERRAIN_EXAG);
-      layerFog.height = fogDens > 0.08 ? 380 + fogDens * 360 : 50;
+      layerFog.height = s.fogTopM !== null ? Math.max(160, (s.fogTopM - gndM + 80) * TERRAIN_EXAG) : 50;
       layerFog.densityScale = fogDens * 0.055;
     }
 
     const visKm = s.visibilityM !== null ? s.visibilityM / 1000 : 32;
-    const hazeFactor = Math.max(
-      0.08,
-      Math.min(1.4, (1 - Math.min(1, spreadC / 16)) * 0.6 + (1 - Math.min(1, visKm / 36)) * 0.55 + s.precipRate * 0.65)
-    );
+    const hazeFactor = Math.max(0.08, Math.min(1.4, (1 - Math.min(1, visKm / 36)) * 0.55 + (s.precipRate ?? 0) * 0.65));
     clouds.clouds.hazeDensityScale = 0.000006 * hazeFactor;
+  };
+
+  /** Streams rain curtains; `at` gives the station over each anchor, or null where it is dry. */
+  const drawRain = (at: (metres: number) => Route3DSample | null) => {
+    if (!rainLines) return;
+    const pAttr = rainLines.geometry.getAttribute('position') as THREE.BufferAttribute;
+    let drawn = 0;
+    for (const ra of rainAnchors) {
+      const s = at(ra.metres);
+      if (!s) continue;
+      const topY = Math.max(s.groundM + 350, s.lclM ?? 0) * TERRAIN_EXAG;
+      const span = Math.max(150, topY - ra.groundY);
+      const f = (ra.phase + animTimeS * 0.55) % 1;
+      const yt = topY - f * span;
+      const yb = Math.max(ra.groundY, yt - 180);
+      pAttr.setXYZ(drawn * 2, ra.x, yt, ra.z);
+      pAttr.setXYZ(drawn * 2 + 1, ra.x + (s.windU ?? 0) * 8, yb, ra.z - (s.windV ?? 0) * 8);
+      drawn++;
+    }
+    rainLines.geometry.setDrawRange(0, drawn * 2);
+    pAttr.needsUpdate = true;
   };
 
   /** Lockstep 60–120Hz label projection with 320ms hysteresis and zero per-frame array allocations. */
@@ -1026,24 +1042,24 @@ export function createRoute3DViewer(
 
       const s = interpolateSample(data.samples, viewState.metres);
       const gnd = terrain ? terrain.sampleElevationM(originLat, originLon) : s.groundM;
-      const theme = data.theme;
-      pointColumn?.update(s, gnd, theme.verdict[s.verdict]);
+      pointColumn?.update(s, gnd);
 
       if (now - lastTelemetryNow >= 160) {
         lastTelemetryNow = now;
-        const windSpd = Math.hypot(s.windU, s.windV);
-        const windFrom = (Math.atan2(-s.windU, -s.windV) / RAD + 360) % 360;
+        const hasWind = s.windU !== null && s.windV !== null;
+        const windFrom = hasWind ? windFromDeg(s.windU!, s.windV!) : null;
+        const altM = s.topM ?? gnd;
         tell({
           timeMs: s.timeMs,
           metres: viewState.metres,
-          altM: s.topM,
+          altM,
           groundM: gnd,
-          aglM: Math.max(0, s.topM - gnd),
+          aglM: Math.max(0, altM - gnd),
           groundSpeedMps: 0,
-          headingDeg: windFrom,
-          courseDeg: windFrom,
-          varioMps: s.climbMps,
-          windSpeedMps: windSpd,
+          headingDeg: windFrom ?? 0,
+          courseDeg: windFrom ?? 0,
+          varioMps: s.climbMps ?? 0,
+          windSpeedMps: hasWind ? Math.hypot(s.windU!, s.windV!) : null,
           windFromDeg: windFrom,
           phase: 'point',
           verdict: s.verdict
@@ -1058,7 +1074,7 @@ export function createRoute3DViewer(
       }
 
       // Point / Glide mode camera: Orbit around launch (or frame glide path), Stand on launch, or Aloft (at lift top!)
-      const windDownDeg = (Math.atan2(s.windU, s.windV) / RAD + 360) % 360;
+      const windDownDeg = (Math.atan2(s.windU ?? 0, s.windV ?? 0) / RAD + 360) % 360;
       const gp = data.glidePath && data.glidePath.length >= 2 ? data.glidePath : null;
       const glideEnd = gp ? gp.at(-1)! : null;
       const glideStartPt = gp ? gp[0]! : null;
@@ -1104,7 +1120,7 @@ export function createRoute3DViewer(
 
         if (viewState.cameraMode === 'chase' || viewState.cameraMode === 'cockpit') {
           // Aloft: view from top of lift looking out across the basin (or down the glide)
-          tmpDesiredTarget.set(0, Math.max(gnd + 350, s.topM) * TERRAIN_EXAG, 0);
+          tmpDesiredTarget.set(0, Math.max(gnd + 350, s.topM ?? 0) * TERRAIN_EXAG, 0);
           desiredDist = 2800;
           desiredPitch = 9;
           if (glideCourseDeg !== null) desiredYaw = glideCourseDeg;
@@ -1150,7 +1166,7 @@ export function createRoute3DViewer(
         eyeZ = camTarget.z + Math.cos(yawR) * horiz;
         eyeY = Math.min(Math.max(7800, camTarget.y + 4500), camTarget.y + Math.sin(pitchR) * camDistM);
         // Keep Point/Glide Orbit cleanly VFR below cloudbase so clouds never park directly on the lens!
-        if (viewState.cameraMode !== 'free' && (s.cloudLow >= 0.2 || s.cloudMid >= 0.35)) {
+        if (viewState.cameraMode !== 'free' && s.lclM !== null && ((s.cloudLow ?? 0) >= 0.2 || (s.cloudMid ?? 0) >= 0.35)) {
           const vfrCeilingY = Math.max((gnd + 380) * TERRAIN_EXAG, s.lclM * TERRAIN_EXAG - 160);
           if (eyeY > vfrCeilingY) eyeY = vfrCeilingY;
         }
@@ -1179,11 +1195,12 @@ export function createRoute3DViewer(
             const [lat, lon] = localToLatLon(x, z);
             return terrain.sampleElevationM(lat, lon);
           },
-          (_x, _z, localGndM, aglM) => {
-            const [wu, wv] = sampleWindAtAltitude(s, localGndM + Math.min(aglM, 40));
-            return { u: wu, v: wv, gust: s.gustMps };
-          }
+          (_x, _z, localGndM, aglM) => sampleWindAtAltitude(s, localGndM + Math.min(aglM, 40))
         );
+      }
+      if (rainLines) {
+        rainLines.visible = data.layers.rain && isWet(s);
+        if (rainLines.visible) drawRain(() => s);
       }
     } else if (data && track && track.points.length > 0) {
       if (viewState.playing) {
@@ -1206,8 +1223,7 @@ export function createRoute3DViewer(
 
       if (now - lastTelemetryNow >= 120) {
         lastTelemetryNow = now;
-        const windSpd = Math.hypot(pt.windU, pt.windV);
-        const windFrom = (Math.atan2(-pt.windU, -pt.windV) / RAD + 360) % 360;
+        const hasWind = pt.windU !== null && pt.windV !== null;
         tell({
           timeMs: pt.timeMs,
           metres: pt.metres,
@@ -1218,8 +1234,8 @@ export function createRoute3DViewer(
           headingDeg: pt.headingDeg,
           courseDeg: pt.courseDeg,
           varioMps: pt.varioMps,
-          windSpeedMps: windSpd,
-          windFromDeg: windFrom,
+          windSpeedMps: hasWind ? Math.hypot(pt.windU!, pt.windV!) : null,
+          windFromDeg: hasWind ? windFromDeg(pt.windU!, pt.windV!) : null,
           phase: pt.phase,
           verdict: pt.verdict
         });
@@ -1372,9 +1388,10 @@ export function createRoute3DViewer(
         const maxTropoY = Math.max(7800, gliderPos.y + 4400);
         eyeY = Math.min(maxTropoY, camTarget.y + Math.sin(pitchR) * camDistM);
 
-        const hasLowCeiling = pt.sample.cloudLow >= 0.35 || pt.sample.cloudMid >= 0.45 || pt.sample.cape >= 800;
-        if (viewState.cameraMode !== 'overview' && viewState.cameraMode !== 'free' && hasLowCeiling) {
-          const vfrCeilingY = Math.max(gliderPos.y + 185, pt.sample.lclM * TERRAIN_EXAG - 80);
+        const sky = pt.sample;
+        const hasLowCeiling = (sky.cloudLow ?? 0) >= 0.35 || (sky.cloudMid ?? 0) >= 0.45 || (sky.cape ?? 0) >= 800;
+        if (viewState.cameraMode !== 'overview' && viewState.cameraMode !== 'free' && hasLowCeiling && sky.lclM !== null) {
+          const vfrCeilingY = Math.max(gliderPos.y + 185, sky.lclM * TERRAIN_EXAG - 80);
           if (eyeY > vfrCeilingY) eyeY = vfrCeilingY;
         }
         if (terrain) {
@@ -1417,35 +1434,26 @@ export function createRoute3DViewer(
                 bestS = entry.sample;
               }
             }
-            const [wu, wv] = sampleWindAtAltitude(bestS, localGndM + Math.min(aglM, 40));
-            return { u: wu, v: wv, gust: bestS.gustMps };
+            return sampleWindAtAltitude(bestS, localGndM + Math.min(aglM, 40));
           }
         );
       }
 
       // Rain streaks
-      if (rainLines && data.layers.rain && rainAnchors.length > 0) {
-        const pAttr = rainLines.geometry.getAttribute('position') as THREE.BufferAttribute;
-        for (let i = 0; i < rainAnchors.length; i++) {
-          const ra = rainAnchors[i]!;
-          const s = interpolateSample(data.samples, ra.metres);
-          const topY = Math.max(s.groundM + 350, s.lclM) * TERRAIN_EXAG;
-          const span = Math.max(150, topY - ra.groundY);
-          const f = (ra.phase + animTimeS * 0.55) % 1;
-          const yt = topY - f * span;
-          const yb = Math.max(ra.groundY, yt - 180);
-          pAttr.setXYZ(i * 2, ra.x, yt, ra.z);
-          pAttr.setXYZ(i * 2 + 1, ra.x + s.windU * 8, yb, ra.z - s.windV * 8);
-        }
-        pAttr.needsUpdate = true;
+      if (rainLines && data.layers.rain) {
+        const { samples } = data;
+        drawRain(m => {
+          const s = interpolateSample(samples, m);
+          return isWet(s) ? s : null;
+        });
       }
 
       // Blazing HDR Ribbon Lightning (visible = false when off -> zero shadow silhouettes!)
-      const stormActive = (data.layers.rain || data.layers.clouds) && (pt.sample.cape >= 650 || pt.sample.stormLevel >= 1);
+      const stormActive = (data.layers.rain || data.layers.clouds) && hasLightning(pt.sample);
       if (stormActive && !viewState.reducedMotion && animTimeS >= nextLightningS) {
         const aheadS = Math.min(track.totalDurationS, viewState.elapsedS + 140 + Math.random() * 440);
         const tPt = interpolateTrackByTime(track, aheadS);
-        const topP = toLocal(tPt.centerlineLat, tPt.centerlineLon, Math.max(tPt.groundM + 950, tPt.sample.lclM + 200));
+        const topP = toLocal(tPt.centerlineLat, tPt.centerlineLon, Math.max(tPt.groundM + 950, (tPt.sample.lclM ?? 0) + 200));
         const botP = toLocal(tPt.centerlineLat, tPt.centerlineLon, tPt.groundM);
         const perpR = (tPt.courseDeg + 90) * RAD;
         const side = (Math.random() - 0.5) * 3400;
@@ -1496,7 +1504,7 @@ export function createRoute3DViewer(
           cx = nx; cy = ny; cz = nz;
         }
         pAttr.needsUpdate = true;
-        lightningIntensity = Math.min(1, 0.65 + Math.max(0, pt.sample.cape - 650) / 1100);
+        lightningIntensity = Math.min(1, 0.65 + ((pt.sample.stormLevel ?? 1) - 1) * 0.175);
         nextLightningS = animTimeS + 2.4 + Math.random() * 3.6;
       }
       if (lightningIntensity > 0.03) {

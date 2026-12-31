@@ -180,7 +180,7 @@ function TelemetryStrip({
 }) {
   const windUnit = windSpeedUnitLabel(units);
   const gs = displayedWindSpeed(telemetry.groundSpeedMps, units) ?? 0;
-  const wind = displayedWindSpeed(telemetry.windSpeedMps, units) ?? 0;
+  const wind = telemetry.windSpeedMps === null ? null : displayedWindSpeed(telemetry.windSpeedMps, units);
 
   return (
     <div class="v1-r3d-strip v1-r3d-mono" data-live={playing ? '' : undefined} aria-label="Flight telemetry">
@@ -205,7 +205,7 @@ function TelemetryStrip({
             <small>AGL</small>
           </span>
         )}
-        {wide && (
+        {wide && wind !== null && telemetry.windFromDeg !== null && (
           <span title="Wind aloft">
             <small>{compassPoint(telemetry.windFromDeg)}</small>
             {wind}

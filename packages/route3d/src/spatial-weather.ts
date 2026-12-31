@@ -6,6 +6,16 @@ import { interpolateSample } from './track.ts';
 
 const TEX_SIZE = 256;
 
+/** Forecast fog density, 0..1: present only where the forecast has fog. */
+export const fogOf = (s: Route3DSample): number => (s.fogTopM !== null ? 0.85 : 0);
+
+/** Low, mid, high cover and fog density, 0..1; missing cover draws no cloud. */
+function coverOf(s: Route3DSample): readonly [number, number, number, number] {
+  const wave = s.waveW >= 0.75 ? Math.min(0.45, s.waveW * 0.35) : 0;
+  const clamp = (v: number) => THREE.MathUtils.clamp(v, 0, 1);
+  return [clamp(s.cloudLow ?? 0), clamp(Math.max(s.cloudMid ?? 0, wave)), clamp(s.cloudHigh ?? 0), fogOf(s)];
+}
+
 /** Exact port of Takram's `getCubeSphereUv` from `@takram/three-clouds`. */
 function getCubeSphereUv(pos: THREE.Vector3): readonly [number, number] {
   const n = pos.clone().normalize();
@@ -275,24 +285,11 @@ export class SpatialWeatherMapper {
     const fogArr = new Float32Array(N);
 
     for (let k = 0; k < N; k++) {
-      const s = interpolateSample(samples, (k / (N - 1)) * total);
-      const hasBands = s.cloudLow > 0 || s.cloudMid > 0 || s.cloudHigh > 0;
-      // Keep forecast horizontal cloud cover % honest (CAPE builds vertical tower height, never inflates % cover!)
-      const baseLow = hasBands ? s.cloudLow : s.cloudTotal * 0.72;
-      lowArr[k] = THREE.MathUtils.clamp(baseLow, 0, 1);
-      midArr[k] = THREE.MathUtils.clamp(Math.max(s.cloudMid, s.waveW >= 0.75 ? Math.min(0.45, s.waveW * 0.35) : 0), 0, 1);
-      hiArr[k] = THREE.MathUtils.clamp(s.cloudHigh, 0, 1);
-
-      const spreadC = s.tempC !== null && s.dewpointC !== null ? Math.max(0, s.tempC - s.dewpointC) : 9;
-      const lclAgl = s.lclM - s.groundM;
-      fogArr[k] = Math.min(
-        1,
-        Math.max(
-          s.fogTopM !== null ? 0.85 : 0,
-          spreadC <= 3.2 ? (3.2 - spreadC) / 2.4 : 0,
-          s.cloudLow >= 0.6 && lclAgl <= 650 ? ((s.cloudLow - 0.55) / 0.45) * Math.max(0, 1 - lclAgl / 750) : 0
-        )
-      );
+      const [low, mid, hi, fog] = coverOf(interpolateSample(samples, (k / (N - 1)) * total));
+      lowArr[k] = low;
+      midArr[k] = mid;
+      hiArr[k] = hi;
+      fogArr[k] = fog;
     }
 
     let sumLow = 0;
@@ -335,21 +332,7 @@ export class SpatialWeatherMapper {
   /** Repaints uniform/cellular weather for a single point basin at one moment in time (< 2ms CPU). */
   paintUniform(s: Route3DSample): void {
     this.repeat = 75;
-    const hasBands = s.cloudLow > 0 || s.cloudMid > 0 || s.cloudHigh > 0;
-    const baseLow = hasBands ? s.cloudLow : s.cloudTotal * 0.72;
-    const low = Math.min(1, Math.max(0, baseLow));
-    const mid = Math.min(1, Math.max(s.cloudMid, s.waveW >= 0.75 ? Math.min(0.45, s.waveW * 0.35) : 0));
-    const hi = Math.min(1, Math.max(0, s.cloudHigh));
-    const spreadC = s.tempC !== null && s.dewpointC !== null ? Math.max(0, s.tempC - s.dewpointC) : 9;
-    const lclAgl = s.lclM - s.groundM;
-    const fog = Math.min(
-      1,
-      Math.max(
-        s.fogTopM !== null ? 0.85 : 0,
-        spreadC <= 3.2 ? (3.2 - spreadC) / 2.4 : 0,
-        s.cloudLow >= 0.6 && lclAgl <= 650 ? ((s.cloudLow - 0.55) / 0.45) * Math.max(0, 1 - lclAgl / 750) : 0
-      )
-    );
+    const [low, mid, hi, fog] = coverOf(s);
 
     const totalPx = TEX_SIZE * TEX_SIZE;
     for (let idx = 0; idx < totalPx; idx++) {

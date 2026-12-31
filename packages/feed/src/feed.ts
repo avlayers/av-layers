@@ -184,7 +184,7 @@ export type WindHeight =
   | { readonly kind: 'surface' }
   | { readonly kind: 'top' }
   | { readonly kind: 'sea' | 'ground'; readonly metres: number };
-/** Height of the wind at the surface above the ground, m. */
+/** Height of the wind at the surface above the ground, m. @internal `@av/sample` reads it. */
 export const SURFACE_M = 10;
 /** Greatest height with wind over the whole map, m. */
 export const WIND_TOP = { sea: 5500, ground: 4000 } as const;
