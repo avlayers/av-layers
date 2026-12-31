@@ -62,8 +62,6 @@ function* scatter(places: Places): Generator<Place> {
       two: cellRandom(i, j, 4)
     };
 }
-const inPlaces = ({ x0, y0, step, cols, rows }: Places, x: number, y: number): boolean =>
-  x >= x0 && y >= y0 && x <= x0 + (cols - 1) * step && y <= y0 + (rows - 1) * step;
 const inScreen = ({ size: { w, h } }: Stage, px: number, py: number): boolean =>
   px >= -NEEDED && py >= -NEEDED && px <= w + NEEDED && py <= h + NEEDED;
 
@@ -207,11 +205,13 @@ const stormSigns = createSigns(sampleStep, (places, storm, prev): readonly Storm
     if (level >= RULES.stormDry) found.push({ x, y, level, order: cellRandom(i, j, 5) });
   }
   const gap = (STORM_GAP / SAMPLES) * places.step;
-  const kept: StormSign[] = prev ? prev.filter(({ x, y }) => inPlaces(places, x, y)) : [];
+  const prevKeys = prev?.length ? new Set(prev.map(({ x, y }) => `${x},${y}`)) : null;
+  const kept: StormSign[] = [];
   const isFar = (x: number, y: number) => kept.every(one => Math.hypot(one.x - x, one.y - y) > gap);
   for (const one of found.sort(
     by(
       ({ level }) => -level,
+      ({ x, y }) => (prevKeys?.has(`${x},${y}`) ? 0 : 1),
       ({ order }) => order
     )
   ))

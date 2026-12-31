@@ -4,6 +4,7 @@ import { mapReading, ready, type Field } from '@av/feed';
 import { Stage, WHOLE_WORLD } from '@av/map';
 import { kmh, xy } from '@av/pilot';
 import { perObject } from '@av/air/cache';
+import { RULES } from '@av/air';
 import { S } from '@av/state';
 import { drawn } from '@av/tokens';
 import { mapStage } from '../src/map/MapView.tsx';
@@ -139,6 +140,49 @@ describe('weather signs during a drag', () => {
         prev = next;
       }
       expect(changes).toBe(0);
+    } finally {
+      range.mockRestore();
+    }
+  });
+  it('replaces a carried-over dry-lightning fringe when a severe storm core enters on a drag', async () => {
+    await open();
+    const stage = mapStage()!;
+    const { x: cx, y: cy, k } = stage.view;
+    const right = stage.bounds()[2];
+    const fringe = right + 150 / k;
+    const core = right + 205 / k;
+    const half = 20 / k;
+    const storm = ready<Field>({
+      at: (x, y) => {
+        if (Math.abs(y - cy) > half) return 0;
+        if (Math.abs(x - core) <= half) return RULES.stormOver;
+        if (Math.abs(x - fringe) <= half) return RULES.stormDry;
+        return 0;
+      },
+      from: FROM
+    });
+    const dry = ready<Field>({ at: () => 0, from: FROM });
+    use(
+      changed({
+        field: (id, ...how) => {
+          if (id === 'storm') return storm;
+          if (id === 'rain') return dry;
+          return feed.field(id, ...how);
+        }
+      })
+    );
+    Object.assign(S.map, { x: cx, y: cy, k, rain: true, launches: false });
+    await settle();
+    const range = vi.spyOn(stage, 'range', 'get').mockReturnValue(WHOLE_WORLD);
+    try {
+      for (let n = 0; n < 100; n++) {
+        stage.drag(-3, 0);
+        stage.draw('all');
+      }
+      const severe = inkOn(stage.sheet('lines').canvas).filter(
+        ({ kind, color }) => kind === 'fill' && color === drawn.storm.severe
+      );
+      expect(severe.length).toBeGreaterThan(0);
     } finally {
       range.mockRestore();
     }
