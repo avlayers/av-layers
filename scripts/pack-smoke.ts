@@ -1,6 +1,6 @@
 // Service worker smoke check against a production build of the preview on the synthetic fixture.
 // Usage: node --import tsx scripts/pack-smoke.ts [--chrome /path/to/chrome] [--group shell|area]
-// Checks: the route planner opens; a Wi-Fi tab without a pack registers the worker after its first forecast, opens on its
+// Checks: the route planner opens; a Wi-Fi tab without a pack registers the worker after its first forecast and comes under its control, opens on its
 // shell across a deploy without a reload, and runs the deploy on the next fresh open or reload; a framed area downloads, basemap included, and draws with the network cut;
 // offline, terrain finer than it holds reads as missing, a saved launch inside it opens its point card and Windgram, and a route inside it downloads as .xctsk with the held ground heights; and
 // `/sw-off.json` deletes what is stored and stops a saved launch from downloading. The basemap, font and terrain hosts are
@@ -423,6 +423,7 @@ async function checkShell() {
     Object.defineProperty(navigator, 'connection', { configurable: true, value: { type: 'wifi' } });
     const container = navigator.serviceWorker, register = container.register.bind(container);
     container.register = (...args) => { performance.mark('smoke:register'); return register(...args); };
+    container.addEventListener('controllerchange', () => performance.mark('smoke:control'), { once: true });
   });
   let loads = 0, tabPage = await tab.newPage();
   const open = async (between?: () => Promise<void>) => {
@@ -435,8 +436,24 @@ async function checkShell() {
     return presentedAt(tabPage);
   };
   await open();
-  check('a browser tab without a pack registers the worker after its first forecast', await controlled(tabPage).then(() => tabPage.evaluate(() =>
-    performance.getEntriesByName('smoke:register')[0]!.startTime >= performance.getEntriesByName('av:presented')[0]!.startTime), () => false));
+  const taken = await controlled(tabPage).then(() => true, () => false);
+  // The app registers after its first Field picture, coarse or detail, or its first wind draw; each follows its upload.
+  // `av:presented` waits for Field detail, so it can land after a correct registration.
+  const marks = await tabPage.evaluate(() => {
+    const entries = performance.getEntriesByType('mark') as PerformanceMark[];
+    const field = entries.find(entry => entry.name === 'av:requested')?.detail?.layer;
+    const [register, picture, presented, control] = [
+      entries.find(entry => entry.name === 'smoke:register'),
+      entries.find(entry => entry.name === 'av:uploaded' && (entry.detail?.layer === field || entry.detail?.layer === 'wind')),
+      entries.find(entry => entry.name === 'av:presented'),
+      entries.find(entry => entry.name === 'smoke:control')
+    ].map(entry => entry ? Math.round(entry.startTime) : null);
+    return { register: register ?? null, picture: picture ?? null, presented: presented ?? null, control: control ?? null };
+  });
+  const { register, picture, control } = marks;
+  check('a browser tab without a pack registers the worker after its first forecast', register !== null && picture !== null && register >= picture, JSON.stringify(marks));
+  check('a browser tab without a pack takes control within 30 s of its first forecast', taken,
+    register !== null && control !== null ? `${control - register} ms after registering` : JSON.stringify(marks));
   const warm = await open();
   loads = 0;
   // Publish between visits so the old tab cannot announce the update.
