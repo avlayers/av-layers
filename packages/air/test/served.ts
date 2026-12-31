@@ -1,4 +1,4 @@
-/** Converts a recorded day of v1 (`SiteForecast` in @av/windgram) to `Hour[]`, for tests only. */
+/** Converts a recorded day (`SiteForecast` in @av/windgram) to `Hour[]`, for tests only. */
 import { shearedLift } from '@av/soaring';
 import { mixedUpTo } from '../src/climb.ts';
 import type { Hour, Level, Storm } from '../src/hour.ts';

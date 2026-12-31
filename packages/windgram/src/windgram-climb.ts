@@ -9,10 +9,9 @@ import {
 } from '@av/soaring';
 import { CLIMB_BANDS } from '@av/contracts/units';
 import type { PublishedForecastHour } from './internal-meteo.ts';
-import { clamp, finiteScalar } from './windgram-format.ts';
+import { clamp } from './windgram-format.ts';
 import { contourGridIsobands } from './windgram-isobands.ts';
 import { heightToY, type WindgramScale } from './windgram-vertical.ts';
-import { hourX } from './windgram-time-axis.ts';
 
 /** Resolves effective surface terrain elevation from persistent fine DEM or model ground. */
 export function effectiveHourGroundM(
@@ -47,15 +46,6 @@ export function effectiveHourUsableLiftTopM(
   const status = hour.mapLift.msl?.status;
   if (status && status !== 'unavailable') return null;
   return hour.nativeUsableLiftTopM ?? null;
-}
-
-/** True when an hour's displayed ceiling comes from native-column fallback rather than fine map lift. */
-export function isHourNativeLiftFallback(
-  hour: Pick<PublishedForecastHour, 'mapLift' | 'nativeUsableLiftTopM'>,
-  viewUsableLiftTopM?: number | null,
-): boolean {
-  const mapTop = viewUsableLiftTopM !== undefined ? viewUsableLiftTopM : hour.mapLift.mslM;
-  return mapTop === null && effectiveHourUsableLiftTopM(hour, viewUsableLiftTopM) !== null;
 }
 
 /** Resolves the Lenschow convective mixed-layer envelope for one forecast hour. */
@@ -132,45 +122,6 @@ export function estimateThermalClimbAtHeight(
   const zeta = clamp((zM - env.groundM) / env.convectiveDepthM, 0, 1);
   const netClimb = Math.max(0, env.thermalVelocityMps * lenschowNormalizedUpdraft(zeta) - SINK_RATE_MPS);
   return { estimatedClimbMps: netClimb, peakClimbMps: env.peakClimbMps };
-}
-
-/**
- * Generates smooth marching-square isoband SVG paths for the Lenschow net-climb dome,
- * using fine `usableLiftTopM` when available and continuing with `nativeUsableLiftTopM`
- * on forecast days beyond `mapFrameCount`.
- */
-export function buildClimbDomeFieldPaths(args: {
-  sourceHours: readonly PublishedForecastHour[];
-  viewHours: readonly { x: number; usableLiftTopM: number | null }[];
-  scale: WindgramScale;
-  columnWidth: number;
-  leftBound: number;
-  rightBound: number;
-}): { className: string; path: string }[] {
-  const { sourceHours, viewHours, scale, columnWidth, leftBound, rightBound } = args;
-  const n = viewHours.length;
-  if (n === 0) return [];
-
-  const envelopes = viewHours.map((vh, i) => {
-    const src = sourceHours[i];
-    if (!src) return null;
-    const groundM = effectiveHourGroundM(src);
-    const effectiveTopM = effectiveHourUsableLiftTopM(src, vh.usableLiftTopM);
-    return resolveConvectiveEnvelope(
-      groundM,
-      effectiveTopM,
-      src.thermalTopM ?? null,
-      src.effectiveCloudLimitM ?? null,
-      finiteScalar(src.thermalVelocityMps),
-      {
-        modelTerrainM: src.modelTerrainM,
-        isNativeFallback: isHourNativeLiftFallback(src, vh.usableLiftTopM),
-        dryUsableTopM: src.mapLift.mslM,
-      },
-    );
-  });
-
-  return climbDomePaths(envelopes, t => hourX(viewHours, t, columnWidth), scale, leftBound, rightBound);
 }
 
 const CLIMB_CELL_PX = 3.5;

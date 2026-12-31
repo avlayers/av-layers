@@ -2,12 +2,10 @@
 import { callText, directionCheck, isWarning, limitsOver, signed, type CheckId, type Spot } from '@av/pilot';
 import { paintField, paintNow, shapes, type NowFrame } from '@av/sky';
 import { drawing, rect, words } from '@av/sky/svg';
-import { airspaceAt, format, heightText, strainNow, verdictAtLaunch, type Assessment } from '@av/state';
+import { airspaceAt, format, heightText, isAbove, strainNow, verdictAtLaunch, type Assessment } from '@av/state';
 import { iconAt } from '@av/ui';
+import { PICTURE_H, wing, zoneChip, zoneWords } from '@av/charts';
 import { airOf, placeOf } from './place.ts';
-import { PICTURE_H } from './sheet.ts';
-import { wing } from './wing.ts';
-import { zoneChip, zoneWords } from './zones.ts';
 
 interface PictureStyle {
   /** For two pictures of one place on a page. */
@@ -23,7 +21,7 @@ function closedAirspace(spot: Spot, w: number, h: number): string {
   const zone = airspaceAt(spot);
   if (!zone) return '';
   const room = limitsOver(zone, spot.alt);
-  const text = zoneWords(zone, room, true, spot);
+  const text = zoneWords(format(), zone, room, true, isAbove(spot));
   const wide = shapes.widthOf(text, 'md') + 34;
   const [x, y] = [w / 2 - wide / 2, h - 29];
   const is = { zone: zone.kind };
@@ -31,7 +29,7 @@ function closedAirspace(spot: Spot, w: number, h: number): string {
     rect('zone-plate', { x, y, width: wide, height: 23, round: 7 }, is) +
     iconAt('air', x + 15, y + 11.5, 'sm') +
     words('on-zone', x + 27, y + 16.5, text, { size: 'md' });
-  return zoneChip(zone, room, true, art);
+  return zoneChip(format(), zone, room, true, art);
 }
 
 type Marks = NowFrame['marks'];

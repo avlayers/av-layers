@@ -4,9 +4,7 @@ import { fixtureProfileBuild } from '~tests/client-point-fixture.ts';
 import { createPointForecast } from './from-av-profile.ts';
 import { localDateKey } from './internal-meteo.ts';
 import { renderMeteogram } from './meteogram.ts';
-import { readWindgram } from './windgram-inspector.ts';
 import { daylightForDate } from './windgram-time-axis.ts';
-import { buildWindgramView } from './windgram-view.ts';
 
 function buildForModel(model: string): PinnedBuild {
   const base = fixtureProfileBuild({ frameHours: [12] });
@@ -77,24 +75,12 @@ describe('createPointForecast cloud-band wiring', () => {
     expect(hour!.surface.cloudCoverMidPercent).toBeNull();
     expect(hour!.surface.cloudCoverHighPercent).toBeNull();
   });
-
-  it('propagates belowGroundBridgeExceeded from /profile derived metadata when present and omits it when absent', () => {
-    const build = buildForModel('gfs');
-    const [scheduled] = build.manifest.frames;
-    const toForecast = createPointForecast(build, { lat: 45.9, lon: 6.8 }, { timeZone: 'UTC' });
-    const withFlag = { id: scheduled!.id, validTime: scheduled!.validTime, layers: {}, derived: { belowGroundBridgeExceeded: true } } as unknown as PointFrame;
-    const [exceeded] = toForecast([scheduled!], new Map([[scheduled!.id, withFlag]])).hours;
-    expect(exceeded!.belowGroundBridgeExceeded).toBe(true);
-    const withoutFlag = { id: scheduled!.id, validTime: scheduled!.validTime, layers: {}, derived: {} } as unknown as PointFrame;
-    const [retained] = toForecast([scheduled!], new Map([[scheduled!.id, withoutFlag]])).hours;
-    expect(retained!.belowGroundBridgeExceeded).toBeUndefined();
-  });
 });
 
 describe('createPointForecast 10 m surface wind derivation', () => {
   const valid = (value: number) => ({ status: 'valid' as const, value, support: 0, interpolated: true, surfaceId: 'gfs-native' });
 
-  it('agrees across PointCard, Windgram, and Meteogram on an opposing-vector reversal (V = +2.36 m/s vs northerly donor)', () => {
+  it('agrees between PointCard and Meteogram on an opposing-vector reversal (V = +2.36 m/s vs northerly donor)', () => {
     const build = buildForModel('gfs');
     const [scheduled] = build.manifest.frames;
     const opposingFrame = {
@@ -123,7 +109,7 @@ describe('createPointForecast 10 m surface wind derivation', () => {
     expect(card.windFromDeg).toBeCloseTo(180, 6);
     expect(card.windMps).toBeCloseTo(2.36, 6);
 
-    // SiteForecast + Windgram
+    // SiteForecast
     const site = createPointForecast(build, { lat: 47.0, lon: 11.0 }, { timeZone: 'UTC' })(
       [scheduled!],
       new Map([[scheduled!.id, opposingFrame]]),
@@ -133,18 +119,6 @@ describe('createPointForecast 10 m surface wind derivation', () => {
     expect(hour!.surface.windSpeedMps).toBeCloseTo(card.windMps!, 6);
 
     const dayKey = localDateKey(scheduled!.validTime, 'UTC');
-    const view = buildWindgramView(site, {
-      timeZone: 'UTC',
-      unitSystem: 'metric',
-      hours: { timeZone: 'UTC', dateKey: dayKey },
-      heightRange: 'soaring',
-      widthPx: 420,
-    });
-    const reading = readWindgram(view, 0, 1010);
-    expect(reading.surfaceWindDirectionDeg).toBeCloseTo(card.windFromDeg!, 6);
-    expect(reading.surfaceWindSpeedMps).toBeCloseTo(card.windMps!, 6);
-    const surfaceBarb = view.barbs.find(barb => barb.surface);
-    expect(surfaceBarb?.directionDeg).toBeCloseTo(card.windFromDeg!, 6);
 
     // Meteogram
     const meteogram = renderMeteogram({

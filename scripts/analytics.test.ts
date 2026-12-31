@@ -37,7 +37,6 @@ describe('webAnalytics', () => {
       token: '1b3cd216d04c4981a557e4906ef725e2',
       spa: false
     });
-    expect(runPlugin(env, '/app', '/app/windgram-fixtures.html')).toEqual([]);
     expect(runPlugin(env, '/app', '/app/launches.html')).toEqual([]);
   });
 

@@ -236,6 +236,7 @@ export function sunriseSunsetInRange(
 
 /**
  * Relative clear-sky top-of-atmosphere horizontal solar flux factor (0..~1.03).
+ * @internal
  */
 export const solarFluxFactor = (latDeg: number, lonDeg: number, ms: number): number => {
   const pos = solarPosition(latDeg, lonDeg, ms);

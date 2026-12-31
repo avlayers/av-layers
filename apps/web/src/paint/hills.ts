@@ -5,11 +5,12 @@
 import { isWarning } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f } from '@av/air/math';
-import { group, path, rect, words } from '@av/sky/svg';
+import { group, path } from '@av/sky/svg';
 import { firstHour, type Bar, type Bars } from '@av/state';
-import { iconSizes, drawnScale, liftStep, type DrawnSize } from '@av/tokens';
+import { iconSizes, liftStep, type DrawnSize } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
+import { hourNumber } from '@av/charts';
 import { runsOf, type Run } from './runs.ts';
 
 export const isHill = ({ height }: Bar): boolean => height > 0.001;
@@ -154,15 +155,8 @@ interface NumbersStyle {
   readonly now?: number | undefined;
 }
 export function hourNumbers(numbers: readonly HourNumber[], { y, size, now }: NumbersStyle): string {
-  const high = drawnScale[size];
   return numbers
-    .map(({ hour, x, bar }) => {
-      const isNow = hour === now;
-      const chip = { x: x - high, y: y - high - 1, width: high * 2, height: high + 5, round: 5 };
-      const look = isNow ? { now: true } : bar && groundOf(bar);
-      const number = words('hour-number', x, y, String(hour), { size, anchor: 'middle', ...look });
-      return (isNow ? rect('time-chip', chip) : '') + number;
-    })
+    .map(({ hour, x, bar }) => hourNumber(hour, x, { y, size, isNow: hour === now, look: bar && groundOf(bar) }))
     .join('');
 }
 /** The numbers of all hours of a day, each `w` px wide. */

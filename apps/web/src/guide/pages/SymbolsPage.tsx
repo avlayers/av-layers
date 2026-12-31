@@ -5,7 +5,7 @@ import { rose, shapes } from '@av/sky';
 import { path } from '@av/sky/svg';
 import { format } from '@av/state';
 import { Icon, markSvg, Svg, type MarkKind } from '@av/ui';
-import { wing } from '../../paint/wing.ts';
+import { soundingSample, wing } from '@av/charts';
 import { ClimbRate } from '../../parts/Climb.tsx';
 import { flownPath } from '../../route/way.ts';
 import { Art, Line, Sign, Text } from '../parts.tsx';
@@ -64,9 +64,6 @@ const TimeBar = () => (
   </>
 );
 
-const Curve = ({ name }: { readonly name: 'temperature' | 'dew' }) => (
-  <Art w={34} h={10} of={path(`curve ${name}`, 'M2 5H32')} />
-);
 /** Good from the north-east to the south-east. */
 const EASTERLY = [0, 2, 2, 2, 0, 0, 0, 0];
 const CLIMBS = flownPath([
@@ -96,8 +93,8 @@ const SIGNS: Readonly<Record<NumberId, ComponentType>> = {
   along: () => <b class="guide-number">−3</b>,
   models: () => <Sign id="models" />,
   runs: () => <Sign id="history" />,
-  temperature: () => <Curve name="temperature" />,
-  dew: () => <Curve name="dew" />,
+  temperature: () => <Svg of={soundingSample('temperature')} />,
+  dew: () => <Svg of={soundingSample('dew')} />,
   trigger: () => <Sign id="thermo" />
 };
 export const SymbolsPage = () => (

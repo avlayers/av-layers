@@ -7,6 +7,8 @@ import type { GroundStretch } from '@av/client/route/reading';
 
 /** Decoded tiles kept between edits; each is 512 KB. Dropped with `releaseGround`. */
 const MAX_TILES = 8;
+/** Any zoom may show the ground of a long route. */
+const ROUTE_LIMIT = { tiles: MAX_TILES, coarsest: 0 };
 /** Consecutive 404 fetches allowed per tile before treating it as absent until `releaseGround`. */
 const MAX_MISSING_ATTEMPTS = 2;
 /** Bounded negative cache of 404 attempt counts, separate from `tiles` so missing tiles never evict decoded ones. */
@@ -18,10 +20,10 @@ const TERRAIN_WAIT_MS = 3000;
 
 /**
  * Ground height (m MSL, NaN where unknown) at each point, from Terrarium tiles at the finest zoom a pack holds
- * that needs at most `MAX_TILES` tiles.
+ * within `limit`.
  */
-export async function groundAlong(points: readonly { lat: number; lon: number }[], signal: AbortSignal): Promise<Float32Array> {
-  const pixels = groundPixels(points);
+export async function groundAlong(points: readonly { lat: number; lon: number }[], signal: AbortSignal, limit = ROUTE_LIMIT): Promise<Float32Array> {
+  const pixels = groundPixels(points, limit);
   const keys = [...new Set(pixels.map(p => p.key))];
   const decoded = new Map(await Promise.all(keys.map(async key => [key, await groundTile(key, signal)] as const)));
   const out = new Float32Array(points.length).fill(Number.NaN);
@@ -29,13 +31,12 @@ export async function groundAlong(points: readonly { lat: number; lon: number }[
   return out;
 }
 
-/** Each point's terrain pixel, at the finest zoom whose pixels fall in at most `MAX_TILES` tiles. */
-export function groundPixels(points: readonly { lat: number; lon: number }[]): { key: string; x: number; y: number }[] {
-  let zoom = DEM_PACK_ZOOM;
-  let pixels = points.map(point => pixelAt(point, zoom));
-  while (zoom > 0 && new Set(pixels.map(p => p.key)).size > MAX_TILES) {
-    zoom -= 1;
-    pixels = points.map(point => pixelAt(point, zoom));
+/** Each point's terrain pixel, at the finest zoom with at most `limit.tiles` tiles. Where that is below `limit.coarsest`, at the finest of all. */
+export function groundPixels(points: readonly { lat: number; lon: number }[], limit = ROUTE_LIMIT): { key: string; x: number; y: number }[] {
+  const at = (zoom: number) => points.map(point => pixelAt(point, zoom)), finest = at(DEM_PACK_ZOOM);
+  let pixels = finest;
+  for (let zoom = DEM_PACK_ZOOM; new Set(pixels.map(p => p.key)).size > limit.tiles; pixels = at(zoom)) {
+    if (--zoom < limit.coarsest) return finest;
   }
   return pixels;
 }

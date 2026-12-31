@@ -3,7 +3,16 @@
  * `aria-label` the name for a long press and for the mouse at rest, and `data-type` the command that gets the text of a field. A tap on
  * `data-hold` without a command shows the name at once.
  */
-import { actText, beforeDraw, drawNow, isLoadingCommand, isWide, render } from '@av/state';
+import {
+  actText,
+  beforeDraw,
+  drawNow,
+  isLoadingCommand,
+  isWide,
+  render,
+  type Command,
+  type CommandName
+} from '@av/state';
 import { sliderOf } from '../../dom/touch.ts';
 import { onStoryScroll } from '../../parts/pane/index.ts';
 import { isOnMap, isStray, rememberTap } from './doubletap.ts';
@@ -12,6 +21,19 @@ import { endHold, hideSoon, hover, leaveHold, moveHold, showName, showPart, star
 import { PaneGesture, scrollerOf } from './panegesture.ts';
 import { SlideGesture } from './slidegesture.ts';
 import { WaitGesture } from './waitgesture.ts';
+
+/** The attributes that carry a command: of a tap, of a tap on a mark of the map, of a button that the finger drags, and of a field, whose text follows. */
+declare module 'preact' {
+  // eslint-disable-next-line @typescript-eslint/no-namespace -- Preact declares its attributes in one
+  namespace JSX {
+    interface HTMLAttributes {
+      'data-act'?: Command | undefined;
+      'data-mark'?: Command | '' | undefined;
+      'data-key-act'?: Command | undefined;
+      'data-type'?: CommandName | undefined;
+    }
+  }
+}
 
 let gesture: Gesture | null = null;
 /** The last touch was a drag, or the stray half of a double tap. The click after it is ignored, even if it is late. */

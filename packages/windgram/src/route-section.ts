@@ -9,18 +9,19 @@ import { appendSkyCoverSpan, CU_TOP_REACH_M, HIGH_ONLY_LOW_CLOUD_PERCENT, skyCov
 import { compactLift, convertQuantity, elevationTickMeters, formatQuantity, mpsToKnots, roundedElevationLabel, svgNumber as fmt, unitLabel, type DisplayUnits } from './windgram-format.ts';
 import { barbShapeMarkup } from './windgram-glyphs.ts';
 import { escapeMarkup as escape, heightAxisHeader, liftChipMarkup, missingDataPattern, svgText as text, tolPathMarkup } from './windgram-markup.ts';
-import { WINDGRAM_PRESENTATION } from './windgram-presentation.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
 import { heightToY, yToHeight, type WindgramScale } from './windgram-vertical.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
 import { barbGeometry } from './wind-barb.ts';
-import { tile2x2Renderer } from './windgram-callout-tile.ts';
+import { tileMarkup } from './route-tile.ts';
 import './styles/windgram-chart.css';
-import './styles/windgram-callout-tile.css';
+import './styles/route-section.css';
 import { createRouteCursor, reached, type RouteCursor } from './route-section-cursor.ts';
 import { routeAirspaceMarkup, type RouteAirspace } from './windgram-airspace.ts';
 
 export type { RouteAirspace } from './windgram-airspace.ts';
+
+const LIFT_STROKE_PX = 1.5;
 
 /** One forecast column along the route: the route's values at the time a pilot gets there. */
 export type RouteSectionColumn = RouteSampleValues & {
@@ -295,7 +296,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     const seg = `M${fmt(x(a.atM))} ${fmt(y(a.liftMslM))}L${fmt(x(b.atM))} ${fmt(y(b.liftMslM))}`;
     if (a.lowCloud || b.lowCloud) tolDashed += seg; else tolSolid += seg;
   }
-  if (tolSolid) parts.push(tolPathMarkup(tolSolid, WINDGRAM_PRESENTATION.strokes.lift));
+  if (tolSolid) parts.push(tolPathMarkup(tolSolid, LIFT_STROKE_PX));
   if (tolDashed) parts.push(`<path d="${tolDashed}" fill="none" class="route-section-tol-low-cloud"/>`);
 
   // Rain falls from the cloud (or the sky strip) to the ground; the terrain drawn next hides what lands in it.
@@ -417,6 +418,6 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     parts.push(`<g transform="translate(${fmt(Math.min(right - 7, Math.max(left + 7, at)))} ${scale.top})">${mark}</g>`);
   });
   parts.push(`<rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}" fill="none" stroke="var(--wg-edge)" stroke-width="1"/>`);
-  parts.push(tile2x2Renderer.renderSvg(), '</svg>');
+  parts.push(tileMarkup(), '</svg>');
   return parts.join('');
 }

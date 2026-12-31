@@ -42,6 +42,8 @@ pnpm speed:web     # first forecast and drawing times of both
 - Deleting device data in v2 clears both.
 - Parity tests hold v2 to the functions of v1, and every value of an hour to its charts.
 
+Both draw the Windgram and the Sounding with [`@av/charts`](../packages/charts/README.md).
+
 The [review of both](https://github.com/avlayers/av-layers/tree/30eb8fc09b0fb61b99c671893cbfe76885850a1d/docs/research/web-1542)
 has the same links on a phone and a desktop, and the steps for each question of a pilot.
 
@@ -89,6 +91,8 @@ has the same links on a phone and a desktop, and the steps for each question of 
 - [ ] A week of use on an iPhone and an Android phone: 3D view, dragging the time over
       several days, the installed app
       ([#1583](https://github.com/avlayers/av-layers/issues/1583)).
+- [ ] The Meteogram. The owner prefers v1's
+      ([#2130](https://github.com/avlayers/av-layers/issues/2130)).
 - [ ] The missing data, `GapId` in [`@av/feed`](../packages/feed/README.md), that v2 needs on
       its first day.
 - [ ] One name for the installed app and link previews. The manifest and the preview image

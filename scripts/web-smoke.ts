@@ -424,7 +424,7 @@ try {
     await checkEntryLoadFailure(() => bootContext.newPage(), baseUrl, [
       { path: `/?${PLACE}`, ready: V1 },
       { path: `/v2/?${PLACE}`, ready: V2 },
-      { path: '/launches/@47.1200,11.3300', ready: '.launch-chart-host.av-windgram-host svg' }
+      { path: '/launches/@47.1200,11.3300', ready: '.launch-wg-panel .launch-chart-host svg' }
     ]);
     check(true, 'entry 404 shows Reload and blocked third-party script shows none on /, /v2/, and launches');
   } finally {

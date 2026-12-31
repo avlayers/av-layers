@@ -94,6 +94,8 @@ export interface Hour {
     readonly thermals?: number;
     /** The wind tears the thermals. Without it the shear between the levels decides. */
     readonly torn?: boolean;
+    /** The app shows this top and climb elsewhere too: drawn as they are, whatever the clouds, a storm or the strength of the climb. */
+    readonly isGiven?: true;
   };
   readonly levels: readonly Level[];
 }

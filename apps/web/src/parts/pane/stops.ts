@@ -4,6 +4,8 @@
  * tabs stay in place.
  */
 import { clamp } from '@av/air/math';
+import { heights } from '@av/tokens';
+import { PICTURE_H, SCALE_H } from '@av/charts';
 import {
   BIG,
   foldPages,
@@ -18,9 +20,7 @@ import {
   paneWidth,
   S
 } from '@av/state';
-import { heights } from '@av/tokens';
 import { findPresent } from '../../dom/present.ts';
-import { PICTURE_H, SCALE_H } from '../../paint/sheet.ts';
 import { paneView, type PaneView } from '../panes.ts';
 import { covered, leavesNoMap, NOTHING, type Cover } from './cover.ts';
 import { safeTop } from '../../dom/measure.ts';

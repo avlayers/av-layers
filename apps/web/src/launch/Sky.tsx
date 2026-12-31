@@ -1,11 +1,13 @@
 /** The sky of a launch: an hour, the day by height, or three days. It zooms with the height of the pane. */
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { Spot } from '@av/pilot';
-import { assess, S, shownT, wholeHour } from '@av/state';
+import { callText, type Spot } from '@av/pilot';
+import { nowGeo } from '@av/sky';
+import { assess, cursorOver, dayLabel, dayOf, format, S, shownT, wholeHour } from '@av/state';
 import { IconButton, Svg, Toggle } from '@av/ui';
-import { picture } from '../paint/picture.ts';
-import { GUTTER } from '../paint/sheet.ts';
-import { sky, type Strip } from '../paint/sky/index.ts';
+import { GUTTER, PICTURE_H, sky, type Strip } from '@av/charts';
+import { picture, pictureArt } from '../paint/picture.ts';
+import { airOf, placeOf } from '../paint/place.ts';
+import { viewOf } from '../paint/view.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { pictureHeight, unrolled } from '../parts/pane/index.ts';
 import { ValuesAt } from './reading.tsx';
@@ -26,6 +28,14 @@ function actionOf() {
     return { 'data-slide': 'turn', 'data-act': `page:${S.lastPage}`, role: 'button', tabIndex: 0 } as const;
   return { 'data-slide': 'sky', 'data-gutter': GUTTER, role: 'group' } as const;
 }
+/** The picture of the hour, in the drawing that opens into the days. */
+const hourPicture = (spot: Spot, whole: number, w: number) => ({
+  geo: nowGeo(placeOf(spot), airOf(spot, whole), w, PICTURE_H),
+  art: () => pictureArt(spot, whole, assess(spot, whole), { w, h: PICTURE_H, id: `o${spot.id}` })
+});
+/** The name of the drawing with its hour and verdict. */
+const labelAt = (label: string, spot: Spot, whole: number): string =>
+  `${label} ${dayLabel(dayOf(whole)).long}, ${format().clock(whole)}: ${callText(assess(spot, whole).call)}`;
 export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   useBeat();
   const el = useRef<HTMLDivElement>(null);
@@ -35,12 +45,21 @@ export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   const whole = wholeHour(t);
   const art = isClosed()
     ? { still: picture(spot, whole, assess(spot, whole), { w, h: low }), now: '', label: null, strip: null }
-    : sky(spot, { open, t, w, h, ...daysInPicture() });
+    : sky(viewOf(spot), {
+        open,
+        t,
+        z: cursorOver(spot),
+        w,
+        h,
+        ...daysInPicture(),
+        picture: () => hourPicture(spot, whole, w)
+      });
   useLayoutEffect(() => {
     moveDays(el.current!, art.strip);
     if (!art.label) return;
+    const label = labelAt(art.label, spot, whole);
     const svg = el.current!.querySelector('.sky-art');
-    if (svg && svg.getAttribute('aria-label') !== art.label) svg.setAttribute('aria-label', art.label);
+    if (svg && svg.getAttribute('aria-label') !== label) svg.setAttribute('aria-label', label);
   });
   return (
     <>

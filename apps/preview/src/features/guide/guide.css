@@ -288,41 +288,6 @@
 
   .gd-key-state p { margin: 0; }
 
-  /* Wind barb feather strip matched to active chart theme. */
-  .wg-barb-scale {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 84px), 1fr));
-    gap: 8px;
-  }
-
-  .wg-barb-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    padding: 8px 6px;
-    border-radius: 12px;
-    background: var(--av-surface-subtle);
-    box-shadow: inset 0 0 0 1px var(--av-border-subtle);
-  }
-
-  .windgram.wg-barb-svg {
-    display: block;
-    width: 44px;
-    height: 34px;
-    border-radius: 8px;
-    background: var(--wg-plot);
-    box-shadow: inset 0 0 0 1px var(--av-swatch-edge);
-    touch-action: auto;
-  }
-
-  .wg-barb-label {
-    font-size: var(--av-type-1);
-    font-weight: 650;
-    color: var(--av-text-strong);
-    font-variant-numeric: tabular-nums;
-  }
-
   /* Launch marker, WindRose, and point symbol visuals. */
   .gd-land-badge {
     display: grid;
@@ -654,53 +619,13 @@
     padding: 0 14px 14px;
   }
 
-  .gd-example-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 12px;
-  }
-
-  .gd-example-meta .gd-note { flex: 1 1 220px; }
-
-  .gd-height-switch {
-    display: inline-flex;
-    flex: none;
-    padding: 2px;
-    border-radius: var(--av-radius-pill);
-    background: var(--av-surface-popover);
-    box-shadow: inset 0 0 0 1px var(--av-border-subtle);
-  }
-
-  .gd-height-switch button {
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: var(--av-radius-pill);
-    background: transparent;
-    color: var(--av-text-soft);
-    font-size: var(--av-type-1);
-    font-weight: 650;
-    cursor: pointer;
-  }
-
-  .gd-height-switch button[aria-pressed="true"] {
-    background: var(--av-accent);
-    color: var(--av-accent-on);
-  }
-
   .gd-example-chart {
+    --av-wg-touch-action: pan-y;
     width: 100%;
     border-radius: 10px;
     overflow: hidden;
-    background: var(--av-surface-popover);
     box-shadow: 0 0 0 1px var(--av-swatch-edge);
   }
-
-  .gd-example-chart svg { display: block; width: 100%; height: auto; }
-  .gd-example-chart > .windgram { touch-action: pan-y; }
 
   .gd-state {
     display: flex;
@@ -715,17 +640,7 @@
 
   .gd-state p { margin: 0; }
 
-  .gd-offline-note {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0;
-    color: var(--av-text-muted);
-    font-size: var(--av-type-2);
-    font-weight: 600;
-  }
-
-  .gd-retry-btn, .gd-gallery-link, .gd-shortcuts-btn {
+  .gd-retry-btn, .gd-shortcuts-btn {
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -744,7 +659,7 @@
   }
 
   @media (hover: hover) {
-    .gd-retry-btn:hover, .gd-gallery-link:hover, .gd-shortcuts-btn:hover { background: var(--av-surface-hover); }
+    .gd-retry-btn:hover, .gd-shortcuts-btn:hover { background: var(--av-surface-hover); }
   }
 
   /* Controls tab. */
@@ -771,17 +686,17 @@
 
   @media (forced-colors: active) {
     .gd-sheet, .gd-example-card, .gd-key, .gd-key-state, .gd-key .windgram, .gd-key .key-stop span:first-child,
-    .wg-barb-item, .wg-barb-svg, .gd-model-row, .gd-sky-cell, .gd-land-badge, .gd-star-sample, .gd-chip-sample,
-    .gd-bar-track, .gd-height-switch, .gd-example-chart, .gd-badge-icon, .gd-glyph-chip, .gd-cloud-swatch, .gd-clock-mini, .gd-ramp {
+    .gd-model-row, .gd-sky-cell, .gd-land-badge, .gd-star-sample, .gd-chip-sample,
+    .gd-bar-track, .gd-example-chart, .gd-badge-icon, .gd-glyph-chip, .gd-cloud-swatch, .gd-clock-mini, .gd-ramp {
       border: 1px solid currentColor;
     }
 
-    .gd-tab[aria-selected="true"], .gd-height-switch button[aria-pressed="true"] {
+    .gd-tab[aria-selected="true"] {
       outline: 2px solid Highlight;
       outline-offset: -2px;
     }
 
-    .gd-tab[aria-selected="true"]:focus-visible, .gd-height-switch button[aria-pressed="true"]:focus-visible {
+    .gd-tab[aria-selected="true"]:focus-visible {
       outline-offset: 2px;
     }
 
@@ -790,7 +705,7 @@
       forced-color-adjust: none;
     }
 
-    .gd-ramp, .gd-cloud-veil, .gd-clock-mini i, .gd-hatch-row .mini-chip i, .gd-key .key-stop span:first-child, .gd-key .windgram, .wg-barb-svg {
+    .gd-ramp, .gd-cloud-veil, .gd-clock-mini i, .gd-hatch-row .mini-chip i, .gd-key .key-stop span:first-child, .gd-key .windgram {
       forced-color-adjust: none;
     }
   }

@@ -4,8 +4,8 @@ import { useId } from 'preact/hooks';
 import { ready, type Reading } from '@av/feed';
 import { barsOf, hourOf, S, type Bars, type Command } from '@av/state';
 import { Svg } from '@av/ui';
+import { EDGE, GUTTER } from '@av/charts';
 import { hoursOn } from '../paint/chart.ts';
-import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { dayStrip } from '../paint/strip.ts';
 
 interface HourRowProps {

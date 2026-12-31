@@ -65,22 +65,22 @@ describe('airspace query', () => {
     for (const [key, bytes] of tiles(legacy.areas, legacy.labels)) served.set(key, bytes);
     // Lovers Leap: legacy NZC776 CFZ is dropped, leaving only NZA742 CTA C.
     expect(await airspaceAt(-44.721, 168.439)).toEqual([
-      { tag: 'NZA742 QUEENSTOWN CTA C 6500ft', kind: 'ctl', cls: 'C', floor: { m: expect.closeTo(1981.2, 3), text: '6500' }, ceiling: { m: expect.closeTo(2895.6, 3), text: '9500' } }
+      { tag: 'NZA742 QUEENSTOWN CTA C 6500ft', name: 'NZA742 QUEENSTOWN CTA', kind: 'ctl', cls: 'C', floor: { m: expect.closeTo(1981.2, 3), text: '6500' }, ceiling: { m: expect.closeTo(2895.6, 3), text: '9500' } }
     ]);
     // Legacy NZB978 MBZ is reclassified to Class G RMZ.
     expect(await airspaceAt(-44.72, 169.25)).toEqual([
-      { tag: 'RMZ NZB978 WANAKA MBZ G SFC–4500ft', kind: 'radio', cls: 'G', equipment: 'RMZ', floor: null, ceiling: { m: expect.closeTo(1371.6, 3), text: '4500' } }
+      { tag: 'RMZ NZB978 WANAKA MBZ G SFC–4500ft', name: 'NZB978 WANAKA MBZ', kind: 'radio', cls: 'G', equipment: 'RMZ', floor: null, ceiling: { m: expect.closeTo(1371.6, 3), text: '4500' } }
     ]);
   });
 
   it('lists the airspace over a point lowest first, flight levels on pressure, holes left out', async () => {
     expect(await airspaceAt(45.93, 6.1)).toEqual([
-      { tag: 'CTR ANNECY D SFC–4000ft', kind: 'ctl', cls: 'D', floor: null, ceiling: { m: 1219.2, text: '4000' } },
-      { tag: 'TMA ANNECY C FL65', kind: 'ctl', cls: 'C', floor: { m: expect.closeTo(1400, 0), fl: 65, text: 'FL65' }, ceiling: { m: expect.closeTo(4110, 0), fl: 115, text: 'FL115' } }
+      { tag: 'CTR ANNECY D SFC–4000ft', name: 'ANNECY CTR', kind: 'ctl', cls: 'D', floor: null, ceiling: { m: 1219.2, text: '4000' } },
+      { tag: 'TMA ANNECY C FL65', name: 'ANNECY TMA', kind: 'ctl', cls: 'C', floor: { m: expect.closeTo(1400, 0), fl: 65, text: 'FL65' }, ceiling: { m: expect.closeTo(4110, 0), fl: 115, text: 'FL115' } }
     ]);
     expect((await airspaceAt(45.9, 6.1)).map(zone => zone.tag)).toEqual(['TMA ANNECY C FL65']);
     expect(await airspaceAt(45.9, 6.4)).toEqual([
-      { tag: 'R 99 500ft AGL', kind: 'nogo', cls: '', floor: { m: 152.4, agl: true, text: '500 AGL' }, ceiling: { m: 304.8, agl: true, text: '1000 AGL' } }
+      { tag: 'R 99 500ft AGL', name: 'R 99', kind: 'nogo', cls: '', floor: { m: 152.4, agl: true, text: '500 AGL' }, ceiling: { m: 304.8, agl: true, text: '1000 AGL' } }
     ]);
     expect(await airspaceAt(40, 6.1)).toEqual([]);
   });

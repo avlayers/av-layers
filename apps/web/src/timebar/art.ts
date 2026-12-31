@@ -4,9 +4,9 @@ import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
 import { dayOf, format, hourOf, nowT, offsetOf, type Bars } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch } from '@av/ui';
+import { wing } from '@av/charts';
 import { barNumbers, hills, NUMBERS, signs, verdicts, type Row } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
-import { wing } from '../paint/wing.ts';
 import { FLOOR, HIGH, LINE, small, TAB_FLOOR, TAB_H, tall } from './measures.ts';
 
 /** A day without data: an id for its hatching, and the sign for why. */

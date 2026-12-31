@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, usableLiftDepthM } from '@av/soaring/velocity';
 import {
-  cappedPeakNetClimbMps, climbBandForNet, displayedGustSpeed, displayedWindSpeed, formatPrecipitation, gustStandsOut, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, quantizedBarbSpeed, shownClearanceM, thermalVelocityForNetClimb, updraftClimbBand
+  cappedPeakNetClimbMps, climbBandForNet, displayedGustSpeed, displayedWindSpeed, formatPrecipitation, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, quantizedBarbSpeed, shownClearanceM, thermalVelocityForNetClimb, updraftClimbBand
 } from './units.ts';
 
 it('distinguishes dry from a trace smaller than the displayed unit', () => {
@@ -43,11 +43,6 @@ it('gives the peak net climb of w*, none at or below zero, and maps net climb ba
   expect([peakNetClimbMps(SINK_RATE_MPS / LENSCHOW_F_MAX), peakNetClimbMps(0.3), peakNetClimbMps(null), peakNetClimbMps(NaN)]).toEqual([null, null, null, null]);
   expect(peakNetClimbMps(thermalVelocityForNetClimb(2.5))).toBeCloseTo(2.5, 9);
   expect([climbBandForNet(0.84)?.label, climbBandForNet(2.5)?.label, climbBandForNet(0), climbBandForNet(null)]).toEqual(['Light', 'Good', null, null]);
-});
-
-it('calls a gust out 5 kt over the wind, 4 kt from yellow-tier gusts up', () => {
-  expect([[10, 14], [10, 15], [13, 16.9], [13, 17.5], [10, null], [null, 20]].map(([wind, gust]) => gustStandsOut(wind ?? null, gust ?? null)))
-    .toEqual([false, true, false, true, false, false]);
 });
 
 it('clips peak net climb to the accessible subcloud LCL envelope', () => {

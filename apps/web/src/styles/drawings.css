@@ -1,32 +1,15 @@
 /*
- * The look of the charts, bars and cuts. src/paint, src/launch, src/timebar and others draw their geometry; the pictures of the sky are in
- * packages/sky/sky.css. Shared pictures carry a copy of this layer.
+ * The look of the meteogram, bars and cuts. src/paint, src/launch, src/timebar and others draw their geometry; the pictures of the sky are
+ * in packages/sky/sky.css, and the Windgram and the Sounding in packages/charts/charts.css. Shared pictures carry a copy of this layer.
  */
 @layer drawing {
-  /* ---- above and below the weather of a day ---- */
-  .climb-chip,
   .hill,
   .thumb-lift {
     fill: var(--lift);
   }
-  .climb-number {
-    fill: var(--on-lift);
-    font-weight: var(--wm-weight-strong);
-  }
-  .cover {
-    fill: var(--wm-storm-top);
-    fill-opacity: calc(0.75 * var(--share));
-  }
-  .ground-number,
-  .on-zone {
-    fill: var(--wm-on-strong);
-    font-weight: var(--wm-weight-strong);
-  }
 
   /* ---- text and lines that several drawings use ---- */
   .label,
-  .hour-number,
-  .day-name,
   .compass-north {
     fill: var(--wm-ink-soft);
   }
@@ -51,62 +34,22 @@
     stroke-dasharray: 2 4;
     stroke-width: 1.6;
   }
-  .launch-line {
-    stroke: var(--wm-ink);
-    stroke-dasharray: 0.5 5.5;
-    stroke-width: 1.7;
-  }
-  .touch {
-    fill: none;
-    pointer-events: all;
-  }
-  [data-grip] {
-    cursor: grab;
-    pointer-events: auto;
-  }
-  .shown {
-    opacity: var(--shown);
-  }
 
   /* ---- current time ---- */
   .time-band {
     fill: var(--wm-time);
     fill-opacity: 0.13;
   }
-  .time-line {
-    stroke: var(--wm-time);
-    stroke-linecap: butt;
-    stroke-width: 2.2;
-  }
-  .time-line.halo {
-    stroke: var(--wm-on-strong);
-    stroke-opacity: 0.85;
-    stroke-width: 5;
-  }
-  .cursor {
-    fill: var(--wm-on-strong);
-    stroke: var(--wm-time);
-    stroke-width: 3;
-  }
-  .cursor-line {
-    stroke: var(--wm-time);
-    stroke-width: 1.6;
-  }
-  .time-dot,
-  .time-chip {
+  .time-dot {
     fill: var(--wm-time);
     stroke: var(--wm-on-strong);
     stroke-width: 1.8;
   }
-  .hour-number[data-on='pale'] {
+  .strip .hour-number[data-on='pale'] {
     fill: var(--wm-ink);
   }
-  .hour-number[data-on='hill'] {
+  .strip .hour-number[data-on='hill'] {
     fill: var(--on-lift);
-  }
-  .hour-number[data-now] {
-    fill: var(--wm-on-time);
-    font-weight: var(--wm-weight-heavy);
   }
   /* hidden below the time line, where the head shows the same reason */
   .strip .sign {
@@ -190,38 +133,7 @@
   .shot-text {
     fill: var(--wm-ink);
   }
-  .day-name:is([data-open], [data-weekend]) {
-    fill: var(--wm-ink);
-  }
-  .day-name[data-open] {
-    font-weight: var(--wm-weight-heavy);
-  }
 
-  /* ---- the sky of a day, and of days beside each other ---- */
-  .night {
-    fill: var(--wm-night);
-  }
-  .day-break {
-    fill: var(--wm-paper);
-  }
-  .moon {
-    fill: var(--wm-moon);
-  }
-  .far-ahead {
-    fill: var(--wm-sky-low);
-    fill-opacity: calc(0.05 * var(--ahead));
-  }
-
-  /* ---- airspace ---- */
-  .zone-plate {
-    fill: var(--zone);
-    stroke: var(--wm-on-strong);
-    stroke-width: 1.5;
-  }
-  .zone-chip {
-    color: var(--wm-on-strong);
-    pointer-events: auto;
-  }
   .airspace-cut,
   .zone-cut {
     fill: var(--zone);
@@ -236,29 +148,9 @@
     stroke-width: 2.6;
   }
 
-  /* ---- a wing ---- */
-  .wing-halo,
   .thumb-road {
     stroke: var(--wm-on-strong);
     stroke-width: 4;
-  }
-  .wing-lines {
-    stroke: var(--wm-outline);
-    stroke-width: 1;
-  }
-  .wing-canopy {
-    fill: var(--wm-time);
-    stroke: var(--wm-outline);
-    stroke-width: 1;
-  }
-  .wing[data-faint] .wing-canopy {
-    fill: var(--wm-cloud-shade);
-  }
-  .wing-pilot {
-    fill: var(--wm-outline);
-  }
-  .wing-pilot.halo {
-    fill: var(--wm-on-strong);
   }
 
   /* ---- meteogram ---- */
@@ -524,9 +416,6 @@
     stroke-width: 3;
   }
 
-  .wind-sign {
-    --wind: currentcolor;
-  }
   /* ---- pictures of the layers and overlays ---- */
   .layer-thumb {
     width: 100%;

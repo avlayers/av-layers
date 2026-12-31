@@ -3,7 +3,7 @@ import type { Airspace } from '@av/feed';
 import { isRestrictive, isUnder, limitsOver, type Pos } from '@av/pilot';
 import { minBy } from '@av/air/math';
 import { format, placeText } from '@av/state';
-import { zoneWords } from '../paint/zones.ts';
+import { zoneWords } from '@av/charts';
 
 interface ZoneAtProps {
   readonly at: Pos;
@@ -31,7 +31,8 @@ export function ZoneAt({ at, z, ground, zones, isWarning = false }: ZoneAtProps)
   return (
     <em data-verdict={isWarning || inside > 0 ? 'care' : undefined}>
       <button data-act={`zone:${zone.id};${placeText(at)}`} data-hold={zone.name}>
-        {zoneWords(zone, limits, limits[0] <= ground)}, {format().rise(Math.abs(inside))} {inside > 0 ? 'inside' : side}
+        {zoneWords(format(), zone, limits, limits[0] <= ground)}, {format().rise(Math.abs(inside))}{' '}
+        {inside > 0 ? 'inside' : side}
       </button>
     </em>
   );

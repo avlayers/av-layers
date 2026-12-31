@@ -48,7 +48,7 @@ const KEPT = ROUTES.map(({ id, name, pts }) => ({ id, name, points: pts.map(([la
 /** A map with launches only. It is drawn in every step, so tests add what they need. */
 const PLAIN = { layer: 'call', wind: false, rain: false, meeting: false } as const;
 /** The only file that a screen requests by itself. */
-const SKIES = 'apps/web/src/guide/skies/skies.json';
+const SKIES = 'packages/charts/skies.json';
 
 vi.useFakeTimers({
   toFake: [

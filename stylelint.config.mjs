@@ -39,7 +39,7 @@ export default {
     }
   },
   overrides: [
-    { files: ['apps/web/src/**/*.css', 'packages/{sky,ui}/**/*.css'], rules: {
+    { files: ['apps/web/src/**/*.css', 'packages/{sky,ui,charts}/**/*.css'], rules: {
       'declaration-property-value-allowed-list': { ...COLOURS, ...TOKENS },
       'declaration-property-value-disallowed-list': LITERALS
     } },
@@ -47,7 +47,7 @@ export default {
     { files: ['packages/windgram/src/styles/*.css'], rules: {
       'declaration-property-value-allowed-list': null, 'color-no-hex': null, 'color-named': null, 'selector-class-pattern': null, 'declaration-property-unit-disallowed-list': null
     } },
-    { files: ['**/styles/tokens.css', 'packages/tokens/tokens.css'], rules: { 'declaration-property-value-allowed-list': null, 'color-no-hex': null, 'color-named': null, 'function-disallowed-list': null, 'selector-disallowed-list': null, 'selector-max-id': null } },
+    { files: ['**/styles/tokens.css', 'packages/{tokens,charts}/tokens.css'], rules: { 'declaration-property-value-allowed-list': null, 'color-no-hex': null, 'color-named': null, 'function-disallowed-list': null, 'selector-disallowed-list': null, 'selector-max-id': null } },
     { files: ['**/styles/base.css', 'packages/windgram/src/styles/windgram-panel.css'], rules: { 'declaration-no-important': null } },
     { files: ['**/features/map/maplibre.css'], rules: { 'declaration-property-value-allowed-list': null, 'color-no-hex': null, 'function-disallowed-list': null, 'media-feature-name-allowed-list': null } }
   ]

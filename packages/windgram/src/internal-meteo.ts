@@ -1,23 +1,16 @@
 import type { CloudBandTops } from '@av/contracts/layers';
 import { localMs, zoneDateKey, type PointFrame, type pointMapLift } from '@av/client';
-import type { WindgramReading } from './scene-types.ts';
-import { METRES_PER_THOUSAND_FEET } from './windgram-format.ts';
 
 export interface FieldNode {
   readonly altitudeM: number;
   readonly value: number;
 }
 
+/** An hour's column, lowest first; a NaN value marks a gap. */
 export interface HourSampling {
-  readonly validAt: string;
   readonly temperatureC: readonly FieldNode[];
-  readonly dewPointC: readonly FieldNode[];
-  readonly lapseCPer1000Ft: readonly FieldNode[];
-  readonly relativeHumidityPercent: readonly FieldNode[];
-  readonly cloudHumidityPercent?: readonly FieldNode[];
-  readonly windU: readonly FieldNode[];
-  readonly windV: readonly FieldNode[];
-  readonly verticalVelocityPaS: readonly FieldNode[];
+  /** Over ice where the air is cold enough, %. */
+  readonly cloudHumidityPercent: readonly FieldNode[];
 }
 
 export interface PublishedForecastHour {
@@ -56,18 +49,14 @@ export interface PublishedForecastHour {
   readonly mixedLayerLclM?: number | null;
   readonly effectiveCloudLimitM: number | null;
   readonly cuPotentialM?: number | null;
-  readonly buoyancyShearRatio?: number | null;
   readonly overdeveloped?: boolean | null;
   readonly cloudCapped?: boolean | null;
   /** Native thermal-velocity `CLOUD_SUPPORT_MASK` bits from the point frame, when present. */
   readonly cloudSupport?: number;
-  readonly layerWind: WindgramReading['publishedLayerWind'];
-  /** A point-only frame past the build's map (GFS 7-day outlook): the hover tile rounds, and lift chips hide. */
+  /** A point-only frame past the build's map (GFS 7-day outlook): its values are rounded. */
   readonly outlook?: boolean;
   /** Precipitation time support in hours: interval span for interval-mean (e.g. 1 or 3), 0 for valid-time, null/absent when unknown. */
   readonly precipWindowH?: number | null;
-  /** True when the fine DEM lies >1,000 m below donor terrain and lift reverts to donor clearance. */
-  readonly belowGroundBridgeExceeded?: boolean;
   /** The map's bolt at the point (`boltLevel`: 1, 2 or 3); null or absent without one. */
   readonly stormLevel?: number | null;
 }
@@ -81,23 +70,12 @@ export interface SiteForecast {
     readonly isUtcFallback?: boolean;
   };
   readonly semantics: {
-    readonly capeLabel?: string;
     /** Multiplies source CAPE before comparing against surface-based instability thresholds (1.5 for mixed-layer CAPE, 1 otherwise). */
     readonly capeFactor?: number;
     readonly gust: 'hourMax' | 'instant' | null;
     readonly precipitation: 'instantRate' | 'windowMeanRate' | null;
   };
   readonly hours: readonly PublishedForecastHour[];
-}
-
-/** Environmental temperature gradient in °C per 1,000 ft between two level samples. */
-export function lapseRateCPer1000Ft(
-  lower: { readonly heightM: number; readonly temperatureC: number },
-  upper: { readonly heightM: number; readonly temperatureC: number }
-): number | null {
-  const dz = upper.heightM - lower.heightM;
-  if (!(dz > 0) || !Number.isFinite(lower.temperatureC) || !Number.isFinite(upper.temperatureC)) return null;
-  return ((upper.temperatureC - lower.temperatureC) / dz) * METRES_PER_THOUSAND_FEET;
 }
 
 /** Format an ISO timestamp as YYYY-MM-DD in the given IANA timeZone. */

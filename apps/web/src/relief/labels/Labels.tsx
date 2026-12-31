@@ -7,7 +7,7 @@ import { by } from '@av/air/math';
 import { drawing } from '@av/sky/svg';
 import { isOnline } from '@av/state';
 import { Svg } from '@av/ui';
-import { wing } from '../../paint/wing.ts';
+import { wing } from '@av/charts';
 import type { HeightMark } from '../objects/index.ts';
 import { isInFlight, type OpenView } from '../open.ts';
 import type { Weather } from '../weather/index.ts';

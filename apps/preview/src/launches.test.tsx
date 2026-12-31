@@ -64,7 +64,6 @@ vi.mock('@av/windgram/launch-deck', () => ({
       dispose: mocks.deckDispose,
       stepHour: () => {},
       selectDay: () => {},
-      snapToTol: () => {}
     };
   }
 }));

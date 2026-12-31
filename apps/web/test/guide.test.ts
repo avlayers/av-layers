@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { fillQuantities, IMPERIAL, METRIC, type Units } from '@av/pilot';
 import { SURFACE_VISIBILITY_BANDS_M } from '@av/soaring';
-import { WORDS, type Topic } from '@av/sky';
+import { NAMES, WORDS, type Topic } from '@av/sky';
 import { S } from '@av/state';
 import { written } from '../src/guide/parts.tsx';
 import { LAYER, SKY_TOPICS } from '../src/guide/words.ts';
@@ -36,7 +36,7 @@ it('opens every example of the sky at its topic', async () => {
   await open('guide:windgram');
   for (const topic of topics) {
     await go(`guide-topic:${topic}`);
-    expect(textOf('.guide-card[data-open] .guide-read'), topic).toContain(WORDS[topic].name);
+    expect(textOf('.guide-card[data-open] .guide-read'), topic).toContain(NAMES[topic]);
   }
 });
 it('has all quantities in the units of the pilot', async () => {
