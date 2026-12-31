@@ -75,8 +75,6 @@ export interface BuildPlan {
   readonly pointFrames: number;
   readonly spans: readonly PackSpan[];
   readonly latest: Response;
-  /** Raw chunk bytes of the whole run. */
-  readonly rawBytes: number;
 }
 
 type ApiDeps = Pick<PackDownloadDeps, 'api' | 'fetch' | 'now' | 'busyMs'>;
@@ -197,8 +195,7 @@ export function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>
     build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(shown.at(-1)!.validTime), held: false, ...(route.routeDays ? { routeDays: route.routeDays } : {}) },
     manifest, root, frames, rendered, pointFrames: manifest.frames.length, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
     documents: [frameLayoutPath(root), ...frames.map(frame => framePath(root, frame))],
-    extras: route.reads,
-    rawBytes: tiles.reduce((sum, tile) => sum + tile.bytes, 0) * frames.length
+    extras: route.reads
   };
 }
 

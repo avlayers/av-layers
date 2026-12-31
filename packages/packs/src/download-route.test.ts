@@ -17,9 +17,10 @@ import { VECTOR_TILEJSON_URL } from './sources';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './download';
 import { createEstimator } from './estimate';
 import { routePackBounds } from './ids';
+import { heldFrames, servedRuns } from './inventory';
 import { hasValidRoutePack, ROUTE_STORED_RATIO, routePackUrls } from './route';
 import { createPacks } from './session';
-import { buildCache, heldBuilds, openPackStore, PackQuotaError, packWhole, type PackStore } from './store';
+import { buildCache, heldBuilds, openPackStore, PackQuotaError, packWhole, storedTiles, type PackStore } from './store';
 
 
 const network = createPackNetwork(VECTOR_TILEJSON_URL);
@@ -643,6 +644,10 @@ it('downloads route and area packs crossing the antimeridian with route-pack blo
     for (const { block, day } of expectedReads) {
       expect(routeCache.has(`${root}/route-pack?block=${block[0]},${block[1]}&day=${day}&version=2`)).toBe(true);
     }
+    // A point added to a held area costs the fallback per held frame: the session has no profile levels at hand.
+    const held = await Promise.all(servedRuns(routePack, packs.state().packs, NOW).map(run => heldFrames(routeCaches, API, run)));
+    expect(held.flat().length).toBeGreaterThan(0);
+    expect(await packs.pointSize(routePack, { lat: route[0]!.lat + 0.01, lon: route[0]!.lon })).toBe(held.flat().length * 9_200);
   } finally {
     packs.dispose();
   }
@@ -737,6 +742,16 @@ it('estimates incremental weather deltas (tiles, route extras, points, headroom)
   const synced = await syncPack(deps(network({ buildId: A, routePacks: true }).fetchImpl, caches), pack.id, live);
   expect(fresh.builds).toHaveLength(1);
   expect(synced.builds[0]).toMatchObject({ ...fresh.builds[0], held: true });
+  // Each chunk class at its measured ratio (offline-pack-sizing.md), and points at the fallback for a run without profile levels.
+  const ratio: Record<string, number> = { fine: 0.3, wind: 0.75, lift: 0.25, field: 0.2, overview: 0.55 };
+  const tiles = packTiles(layoutOf(manifestOf(A)), gridsOf(manifestOf(A)), BOUNDS), frames = new Set([...await storedTiles(db, A)].map(key => key.split('/')[0])).size;
+  expect(new Set(tiles.map(tile => tile.kind.split('-')[0])).size).toBeGreaterThan(2);
+  expect(fresh.tiles).toBeCloseTo(frames * tiles.reduce((sum, tile) => sum + tile.bytes * ratio[tile.kind.split('-')[0]!]!, 0), 3);
+  expect(fresh.points).toBe(manifestOf(A).frames.length * 9_200);
+  // A launch's native wind detail is the one class still missing once the area is held.
+  const wind = packTiles(layoutOf(manifestOf(A)), gridsOf(manifestOf(A)), BOUNDS, { detail: [BOUNDS] }).filter(tile => tile.kind === 'wind');
+  expect(wind.length).toBeGreaterThan(0);
+  expect((await estimate({ bounds: BOUNDS, detail: [BOUNDS] }, live)).tiles).toBeCloseTo(frames * wind.reduce((sum, tile) => sum + tile.bytes, 0) * 0.75, 3);
 
   // Without cached XC tiles, only the uncached XC estimate remains; once XC tiles are cached, delta drops to 0.
   const afterSync = await estimate({ bounds: BOUNDS, detail: [], points: [pointA] }, live);
@@ -756,6 +771,19 @@ it('estimates incremental weather deltas (tiles, route extras, points, headroom)
   expect(withNewPoint.xc).toBe(0);
   expect(withNewPoint.weather).toBe(fresh.points);
   expect(withNewPoint.headroom).toBe(fresh.points);
+});
+
+it('estimates a point forecast by the levels of its profile', async () => {
+  const C = '20261030T000000Z-5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a', manifest = manifestOf(C);
+  const native = manifest.surfaces.find(surface => surface.kind === 'native')!;
+  // One profile group over every frame, keyed as the run's own shards are.
+  const { format, blockSize, recordBytes } = fixtureProfileBuild({ profileLevels: 40 }).manifest.surfaces.find(surface => surface.kind === 'native')!.profiles!;
+  const { blockCount, storedCells } = native.samples, prefix = native.samples.shards[0]!.key.split('/surfaces/')[0];
+  const shard = { firstBlock: 0, blockCount, storedCells, bytes: storedCells * manifest.frames.length * recordBytes, key: `${prefix}/surfaces/${native.id}/profiles/g0-b0.bin`, sha256: sha };
+  native.profiles = { format, blockSize, levelCount: 40, recordBytes, coverageHash: native.coverage.hash, blockCount, storedCells, groups: [{ firstFrame: 0, frameCount: manifest.frames.length, shards: [shard] }] };
+  manifest.tool = { ...manifest.tool, profileDewpointReference: 'liquid-vapor-pressure' };
+  const estimate = createEstimator({ api: API, fetch: network({ buildId: C }).fetchImpl, caches: cacheStorage(), store: db, now: () => NOW });
+  expect((await estimate({ bounds: BOUNDS, detail: [], points: [{ lat: 45.5, lon: 6.5 }] }, live)).points).toBe(manifest.frames.length * (2_600 + 170 * 40));
 });
 
 /** GFS 72 h fixture covering blocks 90,45 and 91,45 with equal-length 24-frame day 1 (f003..f026) and day 2 (f027..f050). */

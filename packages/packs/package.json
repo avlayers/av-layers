@@ -13,6 +13,7 @@
     "./reply": "./src/reply.ts",
     "./route": "./src/route.ts",
     "./session": "./src/session.ts",
+    "./sizing": "./src/sizing.ts",
     "./sources": "./src/sources.ts",
     "./store": "./src/store.ts",
     "./worker": "./src/worker.ts"
