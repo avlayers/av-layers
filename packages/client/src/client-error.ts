@@ -13,7 +13,7 @@ import {
 const MAX_REPORTS_PER_VIEW = 3;
 const PRODUCTION_SAMPLE_RATE = 0.25;
 const OWN_ASSET_PATH = /^\/(?:v2\/)?assets\/([A-Za-z0-9._-]+)$/;
-const STACK_ASSET_FRAME = /(?:https?:\/\/([^/\s)'"]+))?\/(?:v2\/)?assets\/([A-Za-z0-9._-]+\.(?:m?js|ts|tsx))(?::(\d+)(?::(\d+))?)?/i;
+const STACK_ASSET_FRAME = /(?:^|[\s(@])(?:https?:\/\/([^/\s)'"]+))?\/(?:v2\/)?assets\/([A-Za-z0-9._-]+\.(?:m?js|ts|tsx))(?::(\d+)(?::(\d+))?)?(?=[\s)]|$)/i;
 const HTTP_URL = /https?:\/\/[^\s)'"<>]+/gi;
 const OTHER_URL = /\b(?:blob|file|data|chrome-extension|moz-extension|safari-web-extension|webkit-masked-url):[^\s)'"<>]*/gi;
 const COORD_PAIR = /-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}/g;
@@ -82,47 +82,43 @@ function sanitizeHttpUrl(raw: string, ownHost: string | null): string {
   }
 }
 
+function hostOf(origin?: string): string | null {
+  if (!origin) return null;
+  try { return new URL(origin).host; } catch { return null; }
+}
+
 /**
  * @internal Strips coordinates, page paths, query strings and hashes from error text.
  * URLs are cut to their host, plus `/assets/<file>` for our own bundle files.
  */
 export function sanitizeErrorMessage(raw: string, ownOrigin?: string): string {
-  let ownHost: string | null = null;
-  if (ownOrigin) {
-    try { ownHost = new URL(ownOrigin).host; } catch { /* ignore */ }
-  }
-  const cleaned = raw
+  const ownHost = hostOf(ownOrigin);
+  return raw
     .replace(HTTP_URL, match => sanitizeHttpUrl(match, ownHost))
-    .replace(OTHER_URL, match => `${match.slice(0, match.indexOf(':') + 1)}`)
-    .replace(/\/launches\/@[^\s)'"<>]*/gi, '/launches/@')
+    .replace(OTHER_URL, match => match.slice(0, match.indexOf(':') + 1))
+    .replace(/\/launches\/(?:@|%40)[^\s)'"<>]*/gi, '/launches/@')
     .replace(/\?[^\s)'"<>]*/g, '')
     .replace(/#[^\s)'"<>]*/g, '')
     .replace(COORD_PAIR, '[coord]')
     .replace(/\s+/g, ' ')
-    .trim();
-  return cleaned.slice(0, CLIENT_ERROR_MAX_MESSAGE);
+    .trim()
+    .slice(0, CLIENT_ERROR_MAX_MESSAGE);
 }
 
 /** @internal Keeps only stack frames pointing to our own `/assets/` files, stripped to host/file:line:col. */
 export function sanitizeErrorStack(stack: string | undefined, ownOrigin?: string): string | undefined {
   if (!stack) return undefined;
-  let ownHost: string | null = null;
-  if (ownOrigin) {
-    try { ownHost = new URL(ownOrigin).host; } catch { /* ignore */ }
-  }
+  const ownHost = hostOf(ownOrigin);
   const frames: string[] = [];
   for (const line of stack.split('\n')) {
     const match = STACK_ASSET_FRAME.exec(line);
     if (!match) continue;
     const [, host, file, ln, col] = match;
-    if (host && ownHost && host !== ownHost) continue;
-    const prefix = host ? `${host}/assets/` : '/assets/';
-    const pos = ln ? `:${ln}${col ? `:${col}` : ''}` : '';
-    frames.push(`${prefix}${file}${pos}`);
+    if (ownHost && host !== ownHost) continue;
+    frames.push(`${host ? `${host}/assets/` : '/assets/'}${file}${ln ? `:${ln}${col ? `:${col}` : ''}` : ''}`);
     if (frames.length >= CLIENT_ERROR_MAX_FRAMES) break;
   }
-  if (!frames.length) return undefined;
-  return frames.join('\n').slice(0, CLIENT_ERROR_MAX_STACK);
+  return frames.length ? frames.join('\n').slice(0, CLIENT_ERROR_MAX_STACK) : undefined;
 }
 
 function extractErrorDetails(error: unknown, ownOrigin?: string): { message?: string; stack?: string } {
@@ -192,36 +188,19 @@ export function installClientErrorReporter(options: ClientErrorReporterOptions):
     }
   };
 
-  const report = (kind: ClientErrorKind, error?: unknown): boolean => {
-    if (sentCount >= MAX_REPORTS_PER_VIEW || seenKinds.has(kind)) return false;
-    if (isPrivateLaunchPath(target.location?.pathname ?? '')) return false;
+  const report = (kind: ClientErrorKind, error?: unknown, fallbackStack?: string): boolean => {
+    if (sentCount >= MAX_REPORTS_PER_VIEW || seenKinds.has(kind) || isPrivateLaunchPath(target.location?.pathname ?? '')) return false;
     seenKinds.add(kind);
     sentCount++;
     const details = kind === 'webgl' ? {} : extractErrorDetails(error, ownOrigin);
-    const payload: ClientErrorReport = {
-      kind,
-      app: options.app,
-      revision,
-      browser,
-      ...details
-    };
-    return send(payload);
+    const stack = details.stack ?? (fallbackStack ? sanitizeErrorStack(fallbackStack, ownOrigin) : undefined);
+    return send({ kind, app: options.app, revision, browser, ...details, ...(stack ? { stack } : {}) });
   };
 
   const onError = (event: ErrorEvent) => {
-    const err = event.error ?? (event.message ? new Error(event.message) : undefined);
-    const kind: ClientErrorKind = isChunkError(err) ? 'chunk' : 'error';
-    if (err instanceof Error && !err.stack && event.filename) {
-      const synthetic = `${event.filename}:${event.lineno || 0}:${event.colno || 0}`;
-      const details = extractErrorDetails(err, ownOrigin);
-      const stack = sanitizeErrorStack(synthetic, ownOrigin);
-      if (sentCount >= MAX_REPORTS_PER_VIEW || seenKinds.has(kind) || isPrivateLaunchPath(target.location?.pathname ?? '')) return;
-      seenKinds.add(kind);
-      sentCount++;
-      send({ kind, app: options.app, revision, browser, ...details, ...(stack ? { stack } : {}) });
-      return;
-    }
-    report(kind, err);
+    const source = event.error ?? event.message;
+    const fallback = event.filename ? `${event.filename}:${event.lineno || 0}:${event.colno || 0}` : undefined;
+    report(isChunkError(source) ? 'chunk' : 'error', source, fallback);
   };
 
   const onRejection = (event: PromiseRejectionEvent) => {

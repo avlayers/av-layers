@@ -72,6 +72,30 @@ describe('POST /v1/events/client-error', () => {
     expect(writeDataPoint).not.toHaveBeenCalled();
   });
 
+  it('rejects oversized streamed bodies without Content-Length with 413', async () => {
+    const writeDataPoint = vi.fn();
+    const env = workerEnv({}, {
+      CLIENT_ERROR_RATE_LIMITER: limiter(true),
+      CLIENT_ERRORS: { writeDataPoint } as unknown as AnalyticsEngineDataset
+    });
+    const chunk = new TextEncoder().encode('a'.repeat(1024));
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(chunk);
+        controller.enqueue(chunk);
+        controller.enqueue(chunk);
+        controller.close();
+      }
+    });
+
+    const response = await fetchApi(app, CLIENT_ERROR_PATH, env, {
+      init: { method: 'POST', body: stream, duplex: 'half' } as RequestInit
+    });
+
+    expect(response.status).toBe(413);
+    expect(writeDataPoint).not.toHaveBeenCalled();
+  });
+
   it('rejects unknown fields, bad schemas, and query parameters with 400', async () => {
     const writeDataPoint = vi.fn();
     const env = workerEnv({}, {

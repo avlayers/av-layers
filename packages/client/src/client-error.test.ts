@@ -51,6 +51,11 @@ describe('client error sanitization', () => {
       origin
     )).toBe('Bad point at [coord] on /launches/@');
 
+    expect(sanitizeErrorMessage(
+      'Encoded launch /launches/%4045.8142,6.2040?model=gfs',
+      origin
+    )).toBe('Encoded launch /launches/@');
+
     expect(sanitizeErrorMessage('x'.repeat(CLIENT_ERROR_MAX_MESSAGE + 50), origin)).toHaveLength(CLIENT_ERROR_MAX_MESSAGE);
   });
 
@@ -59,7 +64,10 @@ describe('client error sanitization', () => {
       'TypeError: Cannot read properties of undefined',
       '    at render (https://www.windmark.app/assets/m-abc123.js:12:34)',
       '    at Object.run (https://evil.example/assets/evil.js:1:2)',
-      '    at chrome-extension://abcdef/content.js:9:10',
+      '    at Object.sub (https://evil.example/sub/assets/evil.js:1:2)',
+      '    at chrome-extension://abcdef/assets/content.js:9:10',
+      '    at file:///Users/alice/assets/secret.js:1:2',
+      '    at /assets/unqualified.js:3:4',
       '    at load (https://www.windmark.app/v2/assets/w-xyz789.js:99:4)',
       '    at https://www.windmark.app/launches/@45.8,6.2:1:1'
     ].join('\n');
@@ -198,5 +206,35 @@ describe('installClientErrorReporter', () => {
     expect(dropped.report('error', new Error('boom'))).toBe(false);
     expect(fetchImpl).not.toHaveBeenCalled();
     dropped.dispose();
+  });
+
+  it('uses event.filename when ErrorEvent has no error object', () => {
+    document.head.innerHTML = '<meta name="build-deployment" content="rev99" />';
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
+    const reporter = installClientErrorReporter({
+      app: 'preview',
+      apiBaseUrl: 'https://api.windmark.app',
+      sampleRate: 1,
+      userAgent: 'Mozilla/5.0 Gecko/20100101 Firefox/126.0',
+      fetchImpl
+    });
+
+    window.dispatchEvent(new ErrorEvent('error', {
+      message: 'ReferenceError: x is not defined',
+      filename: `${window.location.origin}/assets/m-entry.js`,
+      lineno: 42,
+      colno: 7
+    }));
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]![1]?.body))).toEqual({
+      kind: 'error',
+      app: 'preview',
+      revision: 'rev99',
+      browser: 'firefox',
+      message: 'ReferenceError: x is not defined',
+      stack: `${window.location.host}/assets/m-entry.js:42:7`
+    });
+    reporter.dispose();
   });
 });
