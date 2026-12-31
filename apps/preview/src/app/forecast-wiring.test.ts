@@ -108,9 +108,7 @@ function setupColdSite(search: string) {
       forecastScheduler: { setForegroundPending() {} }
     },
     state: {
-      pendingSite: startup.query.site,
-      pendingPointView: null,
-      arriving: false,
+      pending: startup.query.site ? { site: startup.query.site, view: null, arriving: false } : null,
       urlReady: false,
       outlook: null,
       selectingOverlay: false,
@@ -202,7 +200,7 @@ describe('cold ?site= forecast wiring', () => {
     expect(openStates).not.toContain(false);
     expect(test.store.view.point.value.open).toBe(true);
     expect(test.point.at()).toEqual({ lat: 46.696, lon: 7.807 });
-    expect(test.ctx.state.pendingSite).toBeNull();
+    expect(test.ctx.state.pending).toBeNull();
   });
 
   it('closes the reserved glance sheet and clears busy when loadAuto throws with no active build', async () => {

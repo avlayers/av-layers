@@ -47,7 +47,7 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
     hooks: {
       onLoading(model) {
         live.wind?.session.clear();
-        if (!(state.pendingSite && !live.point?.at())) live.point?.loading(model);
+        if (!(state.pending?.site && !live.point?.at())) live.point?.loading(model);
         writer.notices({ horizon: '', error: '', freshness: 'Loading latest run…', runAge: '' });
         ops.updateTimeUi();
       },
