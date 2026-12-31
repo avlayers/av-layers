@@ -9,9 +9,9 @@ const GROUND = 500;
 const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
 const RESOLVING: StarModel = { ...PARAMETERISED, convectionResolving: true };
 
-/** Winds in km/h: `wair` clear of the terrain where the pilot climbs, `climb` higher up to the thermal top, `near` at ridge level. */
+/** Winds in km/h: `wair` clear of the terrain where the pilot climbs, `near` at ridge level. */
 interface Case { w: number; h: number; cuPot: number; odPot?: number; rhTop?: number; wair?: number; w10?: number; g10?: number | null;
-  wlow?: number; climb?: number; near?: number; crest?: number; relief?: number; ridge?: number; cape?: number | null; low?: number; daylight?: boolean }
+  wlow?: number; near?: number; relief?: number; ridge?: number; cape?: number | null; low?: number; daylight?: boolean }
 /** A column whose usable height is `h` above model ground: the cloud limit sits there under a deep dry top. */
 function input(c: Case): StarRatingInput {
   const top = GROUND + 3000;
@@ -21,8 +21,8 @@ function input(c: Case): StarRatingInput {
     surfaceLclM: top - c.cuPot, mixedLayerLclM: top - (c.odPot ?? -300), saturatedLayerM: null,
     thermalTopRhPercent: c.rhTop ?? 60, surfacePressureHpa: 950,
     wind10mMps: kmh(c.w10 ?? 10), gust10mMps: c.g10 === null ? null : kmh(c.g10 ?? 18), blMeanWindMps: kmh(c.wair ?? 12),
-    crestWindMps: kmh(c.crest ?? 0), lowWindMps: kmh(c.wlow ?? 0), nearWindMps: c.near === undefined ? 0 : kmh(c.near),
-    clearWindMps: kmh(c.wair ?? 12), clearHazardWindMps: kmh(Math.max(c.wair ?? 12, c.climb ?? 0)), capeJkg: c.cape === undefined ? 150 : c.cape, lowCloudPercent: c.low ?? 10
+    lowWindMps: kmh(c.wlow ?? 0), nearWindMps: c.near === undefined ? 0 : kmh(c.near),
+    clearWindMps: kmh(c.wair ?? 12), capeJkg: c.cape === undefined ? 150 : c.cape, lowCloudPercent: c.low ?? 10
   };
 }
 const rate = (c: Case, rain: number | null = 0, model = PARAMETERISED, near: 0 | 1 | 2 = 0) =>
@@ -121,7 +121,7 @@ describe('star rating worked examples', () => {
     ]);
     // Paired 45 km/h column hazard without triggering 50 km/h single-band low hazard when wlow=45 in mountain relief or via column check:
     expect(rate({ ...day, wlow: 45, wair: 45 }).status).toBe('hazard');
-    expect(finishStarRating(rateStarColumn({ ...input({ ...day, wlow: 45, wair: 45 }), lowWindMps: kmh(45), clearWindMps: kmh(45), clearHazardWindMps: kmh(45) }, PARAMETERISED), 0, 0).status).toBe('hazard');
+    expect(finishStarRating(rateStarColumn({ ...input({ ...day, wlow: 45, wair: 45 }), lowWindMps: kmh(45), clearWindMps: kmh(45) }, PARAMETERISED), 0, 0).status).toBe('hazard');
   });
   it('rates strong wind near the ground', () => {
     expect([rate({ w: 2.4, h: 1500, cuPot: 400, wair: 22, wlow: 40 }), rate({ w: 0, h: 0, cuPot: -400, wlow: 50 })])
@@ -136,10 +136,6 @@ describe('star rating worked examples', () => {
     expect([rate({ ...day, g10: 50 }), rate({ ...day, g10: null })])
       .toMatchObject([{ status: 'hazard', factor: 'gusts' }, { status: 'valid', stars: 3, factor: 'hazard-data-missing' }]);
     expect(rate(day).stars).toBeGreaterThan(3);
-  });
-  it('caps wind where the pilot climbs and keeps the hazard up to the thermal top', () => {
-    const day = { w: 3, h: 2200, cuPot: 300 };
-    expect([rate({ ...day, climb: 30 }), rate({ ...day, climb: 50 })]).toMatchObject([{ stars: rate(day).stars }, { status: 'hazard', factor: 'wind-aloft' }]);
   });
   it('tapers gust excess and convective allowance out linearly by 36 km/h raw gust across all supports (#870)', () => {
     for (const gustWindowH of [0, 1, 3]) {
@@ -222,7 +218,7 @@ describe('star rating states', () => {
   it('after sunset inside a daylight interval keeps hazards and is otherwise night', () => {
     const dusk = (c: Case, rain: number | null = 0, bolt = false) => finishStarRating(rateStarColumn(input(c), PARAMETERISED, false), rain, 0, bolt);
     expect(dusk({ w: 3.4, h: 2400, cuPot: 400 })).toEqual({ status: 'valid', stars: 0, factor: 'night', flags: 0, checks: 0 });
-    expect(dusk({ w: 3.4, h: 2400, cuPot: 400, climb: 80 })).toMatchObject({ status: 'hazard', factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT });
+    expect(dusk({ w: 3.4, h: 2400, cuPot: 400, wair: 80 })).toMatchObject({ status: 'hazard', factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT });
     expect(dusk({ w: 3.4, h: 2400, cuPot: 400 }, 0, true)).toMatchObject({ status: 'hazard', factor: 'storm' });
     expect(dusk({ w: 0, h: 0, cuPot: -400 }, 5)).toMatchObject({ status: 'hazard', factor: 'rain' });
     // The storm ring keeps its flag; an unrated column stays unavailable.
@@ -249,36 +245,32 @@ describe('star rating states', () => {
     expect(rainHazard(rateStarColumn(input({ w: 3, h: 2000, cuPot: 400 }), PARAMETERISED), null)).toBeNull();
   });
   it('caps an unknown wind band at 3 stars with its check bit, and reads an empty band as calm', () => {
-    const missing = finishStarRating(rateStarColumn({ ...input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15 }), clearHazardWindMps: null }, PARAMETERISED), 0, 0);
+    const missing = finishStarRating(rateStarColumn({ ...input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15 }), clearWindMps: null }, PARAMETERISED), 0, 0);
     expect(missing).toMatchObject({ stars: 3, factor: 'hazard-data-missing', checks: STAR_CHECK_WIND_PROFILE_MISSING });
     expect(rate({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15, near: 0 })).toMatchObject({ stars: 5, checks: 0 });
-    // Crest wind only counts in relief.
-    expect(finishStarRating(rateStarColumn({ ...input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15 }), crestWindMps: null }, PARAMETERISED), 0, 0).checks).toBe(0);
-    expect(finishStarRating(rateStarColumn({ ...input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15, relief: 2000 }), crestWindMps: null }, PARAMETERISED), 0, 0).checks)
-      .toBe(STAR_CHECK_WIND_PROFILE_MISSING);
   });
   it('incomplete wind band preserves proven in-column gale hazard', () => {
     const base = input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15 });
     // Proven 16 m/s (57.6 km/h) gale inside an incomplete band stays a wind-aloft hazard even with a sub-3★ low-cloud cap.
     const gale = finishStarRating(rateStarColumn({
-      ...base, clearWindMps: 16, clearHazardWindMps: 16, lowCloudPercent: 100, saturatedLayerM: GROUND + 75, windProfileMissing: true
+      ...base, clearWindMps: 16, lowCloudPercent: 100, saturatedLayerM: GROUND + 75, windProfileMissing: true
     }, PARAMETERISED), 0, 0);
     expect(gale).toMatchObject({ status: 'hazard', stars: 0, factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING | STAR_CHECK_LOW_CLOUD });
     // Observed moderate wind below the gale threshold still applies its wind cap alongside the missing-profile check.
     const breezy = finishStarRating(rateStarColumn({
-      ...input({ w: 1.5, h: 2400, cuPot: 400, g10: 15 }), clearWindMps: 9, clearHazardWindMps: 9, windProfileMissing: true
+      ...input({ w: 1.5, h: 2400, cuPot: 400, g10: 15 }), clearWindMps: 9, windProfileMissing: true
     }, PARAMETERISED), 0, 0);
     expect(breezy.status).toBe('valid');
     expect(breezy.stars).toBeLessThan(3);
     expect(breezy).toMatchObject({ factor: 'wind-aloft', checks: STAR_CHECK_WIND_PROFILE_MISSING });
     // Control: incomplete band with light 4 m/s winds stays valid, <= 3★, and emits wind-profile-missing.
     const control = finishStarRating(rateStarColumn({
-      ...base, lowWindMps: 4, nearWindMps: 4, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: true
+      ...base, lowWindMps: 4, nearWindMps: 4, clearWindMps: 4, windProfileMissing: true
     }, PARAMETERISED), 0, 0);
     expect(control).toMatchObject({ status: 'valid', stars: 3, factor: 'hazard-data-missing', checks: STAR_CHECK_WIND_PROFILE_MISSING });
     // True 0 m/s calm with complete bands stays complete.
     const calm = finishStarRating(rateStarColumn({
-      ...base, lowWindMps: 0, nearWindMps: 0, clearWindMps: 0, clearHazardWindMps: 0, windProfileMissing: false
+      ...base, lowWindMps: 0, nearWindMps: 0, clearWindMps: 0, windProfileMissing: false
     }, PARAMETERISED), 0, 0);
     expect(calm).toMatchObject({ status: 'valid', stars: 5, checks: 0 });
   });

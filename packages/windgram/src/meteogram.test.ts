@@ -260,8 +260,8 @@ describe('Meteogram', () => {
         daylight: true, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 3500, thermalVelocityMps: 2.4,
         effectiveCloudLimitM: 2500, surfaceLclM: 3100, mixedLayerLclM: 3800, saturatedLayerM: null,
         thermalTopRhPercent: 60, surfacePressureHpa: 950, wind10mMps: 10 / 3.6, gust10mMps: gustKmh / 3.6,
-        blMeanWindMps: 12 / 3.6, crestWindMps: 0, lowWindMps: 0, nearWindMps: 0, clearWindMps: 12 / 3.6,
-        clearHazardWindMps: 12 / 3.6, capeJkg: 1000, lowCloudPercent: 10
+        blMeanWindMps: 12 / 3.6, lowWindMps: 0, nearWindMps: 0, clearWindMps: 12 / 3.6,
+        capeJkg: 1000, lowCloudPercent: 10
       };
       return finishStarRating(rateStarColumn(colInput, model), rainMmHr, 0, stormBolt(rainMmHr, 1000, model));
     };

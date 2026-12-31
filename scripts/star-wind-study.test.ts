@@ -83,7 +83,7 @@ it('separates low-wind, 10 m surface gale and paired-column triggers and keeps s
   expect(run().noPair.blocked).toEqual({ gusts: 1 });
 });
 
-it('bounds near-terrain wind and excludes the 1000 m crest at 44.75째 S, 169.75째 E on 22 Dec 2026 00 UTC', () => {
+it('bounds near-terrain wind below the 1000 m crest at 44.75째 S, 169.75째 E on 22 Dec 2026 00 UTC', () => {
   // WRF-NZ f012, published vectors bracketing 500 m, TOL, ridge + 500 m and 1,000 m.
   const levels = [
     [1880, 7.07, 3.25], [1973, 7.83, 4.57], [2073, 8.69, 6.06],
@@ -94,6 +94,5 @@ it('bounds near-terrain wind and excludes the 1000 m crest at 44.75째 S, 169.75�
   const read = () => starInput({}, 0, native, levels.length, diagnostic, { ridgeM: 1611, reliefM: 871 }, true);
   const v19 = trialWind('v19', model, true, read);
   expect(v19.candidate.nearWindMps! * 3.6).toBeCloseTo(31.76);
-  expect(v19.candidate.crestWindMps).toBe(0);
   expect(v19.column.checks & STAR_CHECK_WIND_ALOFT).toBe(0);
 });

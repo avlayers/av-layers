@@ -237,7 +237,6 @@ export function starInput(frame: Pick<NormalizedFrame, 'auxSurface'>, i: number,
   const near = strongest(lowTop, nearCeiling);
   const clearBase = nearCeiling === clearance ? near.end : boundary(clearance);
   const clear = usable !== null && usable > clearance ? strongest(clearBase, usable) : { speed: 0, complete: true, end: clearBase };
-  const crestIncluded = Number.isFinite(ground) && ground + STAR_WIND_BANDS.crestHeightM <= nearCeiling;
   const inversionCeilingM = Math.max(lowTop.height, nearCeiling);
   return {
     daylight, terrainM: number(ground), reliefM: terrain.reliefM, ridgeM,
@@ -246,10 +245,9 @@ export function starInput(frame: Pick<NormalizedFrame, 'auxSurface'>, i: number,
     thermalTopRhPercent: diagnostic.thermalTopRhPercent, surfacePressureHpa: input.surfacePressureHpa ?? null,
     wind10mMps: speed(input.wind10mU, input.wind10mV), gust10mMps: aux('wind-gust-10m', 'gust10mMps'),
     blMeanWindMps: speed(diagnostic.blMeanWindU, diagnostic.blMeanWindV),
-    crestWindMps: crestIncluded ? bracketWindSpeed(input, ground + STAR_WIND_BANDS.crestHeightM, count) : 0, lowWindMps: low,
-    nearWindMps: near.speed,
-    // Both cap and hazard stop at the usable top (never above TOL).
-    clearWindMps: clear.speed, clearHazardWindMps: clear.speed,
+    lowWindMps: low, nearWindMps: near.speed,
+    // Clear wind stops at the usable top (never above TOL).
+    clearWindMps: clear.speed,
     windProfileMissing: !lowTop.complete || !near.complete || !clear.complete,
     subInversionWindMps: () => cappingInversionWindMps(input, count, inversionCeilingM, ridgeM, usable),
     clearWindReachM: thresholdMps => nativeColumnWindReach(input, clearance, thresholdMps, count),

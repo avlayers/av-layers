@@ -36,10 +36,9 @@ function served() {
     ...{ thermalTopM: top, thermalVelocityMps: between(1.2, 3.5), thermalTopRhPercent: between(40, 90) },
     ...{ effectiveCloudLimitM: ground + between(700, 3000), surfaceLclM: top - between(-500, 500) },
     ...{ mixedLayerLclM: top - between(-500, 300), saturatedLayerM: null, surfacePressureHpa: 950 },
-    ...{ wind10mMps: kmh(15), gust10mMps: gust, blMeanWindMps: kmh(20), crestWindMps: kmh(25), nearWindMps: kmh(25) },
+    ...{ wind10mMps: kmh(15), gust10mMps: gust, blMeanWindMps: kmh(20), nearWindMps: kmh(25) },
     lowWindMps: hasGap && maybe(0.3, true, false) ? null : kmh(25 * strong),
     clearWindMps: hasGap ? null : kmh(30 * strong),
-    clearHazardWindMps: hasGap ? null : kmh(35 * strong),
     ...{ capeJkg: cape, lowCloudPercent: between(0, 70) }
   } as Parameters<typeof rateStarColumn>[0];
   const model = { convectionResolving, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
