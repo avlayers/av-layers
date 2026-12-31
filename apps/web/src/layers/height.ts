@@ -1,8 +1,7 @@
 /** The altitudes of the wind on the map: the surface, steps above the ground or above the sea, and the top of the lift. */
 import { valueOf, type WindHeight } from '@av/feed';
 import { clamp } from '@av/air/math';
-import { placeNow } from '../core/bars.ts';
-import { S } from '../core/state.ts';
+import { placeNow, S } from '@av/state';
 
 /** The altitudes of the slider between its two ends, m. With a `power` below 1 the lowest ones have more room. */
 export const RANGE = {

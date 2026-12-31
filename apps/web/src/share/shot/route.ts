@@ -2,11 +2,7 @@
 import { valueOf } from '@av/feed';
 import { latLon, wayReason } from '@av/pilot';
 import { drawing } from '@av/sky/svg';
-import { timeText } from '../../core/clock.ts';
-import { runAt } from '../../core/forecast.ts';
-import { format } from '../../core/format.ts';
-import { CLEARANCE, keptRoute } from '../../core/routes.ts';
-import { S } from '../../core/state.ts';
+import { CLEARANCE, format, keptRoute, runAt, S, timeText } from '@av/state';
 import { miniLine } from '../../map/mini.ts';
 import { nameOfLine } from '../../map/near.ts';
 import { landsAt, reliefOf, routeNow, speedName, speedNow, zonesOf } from '../../route/flight.ts';

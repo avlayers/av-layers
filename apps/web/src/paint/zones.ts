@@ -12,7 +12,7 @@ import {
 } from '@av/pilot';
 import { clamp, f, minBy } from '@av/air/math';
 import { group, path, rect, widthOf, words } from '@av/sky/svg';
-import { format, isAbove } from '../core/format.ts';
+import { format, isAbove } from '@av/state';
 
 /** A limit as on aviation charts. */
 export const limitText = ({ level }: Pick<Bound, 'level'>, metres: number): string =>

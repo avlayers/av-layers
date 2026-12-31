@@ -2,14 +2,24 @@
 import { lackOf, valueOf, type Reading, type Run } from '@av/feed';
 import { REASONS } from '@av/pilot';
 import { HOUR_MS } from '@av/air/math';
+import {
+  clockNow,
+  dayOf,
+  dayText,
+  extentAt,
+  feed,
+  forecastPlace,
+  fullHour,
+  hourOf,
+  momentText,
+  msOf,
+  nowT,
+  S,
+  shownLayer,
+  weekOf
+} from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Loading } from '@av/ui';
-import { forecastPlace } from '../core/bars.ts';
-import { clockNow, dayText, fullHour, momentText, msOf, nowT } from '../core/clock.ts';
-import { feed } from '../core/feed.ts';
-import { extentAt, weekOf } from '../core/forecast.ts';
-import { S, shownLayer } from '../core/state.ts';
-import { dayOf, hourOf } from '../core/time.ts';
 import { layerReading } from '../map/fields.ts';
 import { isScreenLoading } from '../map/loading.ts';
 import { drawnOverlays, OVERLAY_INFO, overlayLack } from '../map/overlays.ts';

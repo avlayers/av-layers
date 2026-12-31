@@ -3,7 +3,7 @@ import { valueOf, type Airspace } from '@av/feed';
 import type { Heights } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { rect, words } from '@av/sky/svg';
-import { zonesOver } from '../../core/airspace.ts';
+import { zonesOver } from '@av/state';
 import { GUTTER } from '../sheet.ts';
 import { limitsAround, zoneChip, zoneWords } from '../zones.ts';
 import type { Paper } from './paper.ts';

@@ -2,8 +2,8 @@
 import { strokeOn, textWidth, trace, writeOn, type Room, type Stage } from '@av/map';
 import type { Glide, GlideMap } from '@av/pilot';
 import { minBy } from '@av/air/math';
+import { shownLayer } from '@av/state';
 import { drawn, type Stroke } from '@av/tokens';
-import { shownLayer } from '../../core/state.ts';
 import { glideNow, lowPlace } from '../model.ts';
 import { hasRangeWind, reachNow } from '../search.ts';
 import { linesOf, pictureOf } from './picture.ts';

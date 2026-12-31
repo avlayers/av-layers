@@ -2,9 +2,8 @@
 import { valueOf } from '@av/feed';
 import { strokeOn, type MapDrag, type Stage } from '@av/map';
 import { bearing, step, type Pos } from '@av/pilot';
+import { render, S } from '@av/state';
 import { drawn } from '@av/tokens';
-import { render } from '../core/frames.ts';
-import { S } from '../core/state.ts';
 import { airspaceInks, shapeOf } from '../map/lines.ts';
 import { tool } from '../map/tools.ts';
 import { turnTo } from './commands.ts';

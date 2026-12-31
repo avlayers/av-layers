@@ -2,10 +2,9 @@
 import type { Run } from '@av/feed';
 import { nameOf, VERDICTS, verdictText, type Settled, type Verdict } from '@av/pilot';
 import { clipShape, drawing, group, placed, rect, widthOf, words } from '@av/sky/svg';
+import { clockNow, feed, timeText } from '@av/state';
 import type { DrawnSize } from '@av/tokens';
 import { markSvg } from '@av/ui';
-import { clockNow, timeText } from '../../core/clock.ts';
-import { feed } from '../../core/feed.ts';
 
 export const SHOT_W = 362;
 /** Free space at both sides, px. */

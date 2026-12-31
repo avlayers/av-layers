@@ -5,11 +5,9 @@ import { TASK_FORMATS } from '@av/client/route/model';
 import { taskFile, waypoints, xctrackCode, xctrackLink, type Waypoint } from '@av/client/route/tasks';
 import { latLon } from '@av/pilot';
 import { drawing, path } from '@av/sky/svg';
+import { act, define, launchOfTurnpoint, named, S, toast } from '@av/state';
 import { Icon, Svg } from '@av/ui';
 import { saveFile } from '../dom/files.ts';
-import { act, define, named, toast } from '../core/run.ts';
-import { S } from '../core/state.ts';
-import { launchOfTurnpoint } from '../core/placeat.ts';
 import { reliefOf } from './flight.ts';
 
 function turnpoints(): readonly Waypoint[] {

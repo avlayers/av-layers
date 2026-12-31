@@ -1,9 +1,6 @@
 /** The panes: their heights, the way back from one to another, and one that fails. */
 import { describe, expect, it, vi } from 'vitest';
-import { endScrub, scrubTo, shownT, startScrub } from '../src/core/clockwork.ts';
-import { drawNow, onBeat, render } from '../src/core/frames.ts';
-import { inPane } from '../src/core/size.ts';
-import { S } from '../src/core/state.ts';
+import { drawNow, endScrub, inPane, onBeat, render, S, scrubTo, shownT, startScrub } from '@av/state';
 import { stops } from '../src/parts/pane/stops.ts';
 import { changed, DESKTOP, feed, find, findAll, go, has, nameOf, open, pass, resize, settle, use } from './app.ts';
 

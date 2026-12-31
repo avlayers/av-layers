@@ -114,7 +114,7 @@ export const asSlider = ({ label, now, range: [from, to], text }: SliderValue) =
     'aria-valuemax': to,
     ...(text === undefined ? {} : { 'aria-valuetext': text })
   }) as const;
-/** A part that is dragged, or moved with the arrow keys. `slide` names its slider (apps/web/src/core/touch.ts). */
+/** A part that is dragged, or moved with the arrow keys. `slide` names its slider (apps/web/src/dom/touch.ts). */
 export function control(name: string, content: string, value: SliderValue, data: Data): string {
   const slider = Object.entries(asSlider(value)).map(([key, is]) => ` ${key}="${escapeText(String(is))}"`);
   return `<g${attributes(name, data)}${slider.join('')}>${content}</g>`;

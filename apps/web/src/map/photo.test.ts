@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { waitingFeed } from '@av/feed';
-import { reset } from '../core/state.ts';
+import { reset } from '@av/state';
 
 const TILES = 'https://tiles.test/v1/satellite/{mode}/{z}/{x}/{y}';
 
@@ -13,7 +13,7 @@ async function siteWith(...answers: readonly (object | null)[]) {
   vi.stubGlobal('fetch', fetched);
   const photo = await import('./photo.ts');
   /* the module has its own copy of the state */
-  const state = (await import('../core/state.ts')).S;
+  const state = (await import('@av/state')).S;
   Object.assign(state, { theme: 'sat' });
   return { ...photo, state, fetched };
 }
@@ -33,7 +33,7 @@ it('satellite pictures are a map style only with a tile server, or on the sample
   const styles = async (tiles: string, isInvented: boolean) => {
     vi.resetModules();
     vi.stubEnv('VITE_SATELLITE_TILES', tiles);
-    const { connect } = await import('../core/feed.ts');
+    const { connect } = await import('@av/state');
     connect({ ...waitingFeed(), ...(isInvented && { invented: true }) });
     return (await import('./photo.ts')).mapStyles().includes('sat');
   };

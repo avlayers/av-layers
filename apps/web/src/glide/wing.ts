@@ -1,8 +1,7 @@
 /** The wing on the side view of a glide, and on the map. */
 import { glidingAt, type Glide } from '@av/pilot';
 import { asSlider } from '@av/sky/svg';
-import { format } from '../core/format.ts';
-import { S } from '../core/state.ts';
+import { format, S } from '@av/state';
 import { followWing, rides } from '../map/ride.ts';
 import { glideNow } from './model.ts';
 import { metresUnder } from './profile.ts';

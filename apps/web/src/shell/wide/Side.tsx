@@ -1,7 +1,5 @@
 /** The column of the wide layout: the open launch, glide, route or airspace. */
-import { stillLoading } from '../../core/assessment.ts';
-import { isPaneFull, paneWidth } from '../../core/size.ts';
-import { launchPage, S } from '../../core/state.ts';
+import { isPaneFull, launchPage, paneWidth, S, stillLoading } from '@av/state';
 import { LoadingPlace } from '../../launch/LoadingPlace.tsx';
 import { pageTabs } from '../../launch/pages.tsx';
 import { PICTURE_H } from '../../paint/sheet.ts';

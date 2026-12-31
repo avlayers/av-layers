@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { ready } from '@av/feed';
 import { METRIC } from '@av/pilot';
-import { S } from '../src/core/state.ts';
+import { S } from '@av/state';
 import { UNFLYABLE_CASES, UNFLYABLE_DETAIL_CASES, unflyableEstimate } from './xc-crossing.ts';
 import * as app from './app.ts';
 

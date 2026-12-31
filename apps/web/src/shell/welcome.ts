@@ -1,6 +1,5 @@
 /** On the first visits the buttons over the map show their names for a few seconds, or until the first touch. */
-import { render } from '../core/frames.ts';
-import { NEW_MAP, S } from '../core/state.ts';
+import { NEW_MAP, render, S } from '@av/state';
 
 const VISITS = 3;
 const LASTS_MS = 5200;

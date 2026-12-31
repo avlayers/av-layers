@@ -11,9 +11,7 @@ import {
   type Relief,
   type Spot
 } from '@av/pilot';
-import { feed } from '../core/feed.ts';
-import { S } from '../core/state.ts';
-import { launchAt } from '../core/placeat.ts';
+import { feed, launchAt, S } from '@av/state';
 import { slopeAt } from '../places/slope.ts';
 
 /** Radius of the ground that is loaded around the start, m. */

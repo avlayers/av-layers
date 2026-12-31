@@ -4,11 +4,9 @@
  * tabs stay in place.
  */
 import { clamp } from '@av/air/math';
-import { heights } from '@av/tokens';
-import { foldPages } from '../../core/navigation.ts';
-import { findPresent } from '../../dom/present.ts';
 import {
   BIG,
+  foldPages,
   frame,
   inPane,
   isLandscape,
@@ -17,9 +15,11 @@ import {
   isShort,
   isWide,
   listWidth,
-  paneWidth
-} from '../../core/size.ts';
-import { S } from '../../core/state.ts';
+  paneWidth,
+  S
+} from '@av/state';
+import { heights } from '@av/tokens';
+import { findPresent } from '../../dom/present.ts';
 import { PICTURE_H, SCALE_H } from '../../paint/sheet.ts';
 import { paneView, type PaneView } from '../panes.ts';
 import { covered, leavesNoMap, NOTHING, type Cover } from './cover.ts';

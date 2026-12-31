@@ -2,11 +2,8 @@
 import { callText, directionCheck, isWarning, limitsOver, signed, type CheckId, type Spot } from '@av/pilot';
 import { paintField, paintNow, shapes, type NowFrame } from '@av/sky';
 import { drawing, rect, words } from '@av/sky/svg';
+import { airspaceAt, format, heightText, strainNow, verdictAtLaunch, type Assessment } from '@av/state';
 import { iconAt } from '@av/ui';
-import { airspaceAt } from '../core/airspace.ts';
-import type { Assessment } from '../core/assessment.ts';
-import { format, heightText } from '../core/format.ts';
-import { strainNow, verdictAtLaunch } from '../core/limits.ts';
 import { airOf, placeOf } from './place.ts';
 import { PICTURE_H } from './sheet.ts';
 import { wing } from './wing.ts';

@@ -2,11 +2,8 @@
 import type { WindHeight as Height } from '@av/feed';
 import { clamp, f } from '@av/air/math';
 import { asSlider, drawing, path, placed, words } from '@av/sky/svg';
+import { format, frame, isLandscape, render, S, shownLayer } from '@av/state';
 import { Svg } from '@av/ui';
-import { format } from '../core/format.ts';
-import { render } from '../core/frames.ts';
-import { frame, isLandscape } from '../core/size.ts';
-import { S, shownLayer } from '../core/state.ts';
 import { slider } from '../dom/touch.ts';
 import { belowButtons } from '../map/camera.ts';
 import { windReading } from '../map/fields.ts';

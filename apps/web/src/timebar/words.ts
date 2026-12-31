@@ -1,12 +1,20 @@
 /** The time bars in words: for screen readers, a long press and the mouse at rest. */
-import { barsOf, barText, dayVerdictText, NO_BAR, type Bar } from '../core/bar.ts';
-import { dayBars } from '../core/bars.ts';
-import { dayLabel } from '../core/clock.ts';
-import { format } from '../core/format.ts';
-import { whyMissing } from '../core/lack.ts';
-import { S } from '../core/state.ts';
-import { barHour, dayOf, hourIndex } from '../core/time.ts';
-import { trendOf } from '../core/trend.ts';
+import {
+  barHour,
+  barsOf,
+  barText,
+  dayBars,
+  dayLabel,
+  dayOf,
+  dayVerdictText,
+  format,
+  hourIndex,
+  NO_BAR,
+  S,
+  trendOf,
+  whyMissing,
+  type Bar
+} from '@av/state';
 import { LAYERS } from '../map/layers.ts';
 
 function nameOf(day: number): string {

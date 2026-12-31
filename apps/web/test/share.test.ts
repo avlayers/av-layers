@@ -2,11 +2,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { blank, clockAt, LOADING, mapReading, ready, type Reading } from '@av/feed';
 import { bareSpot, encodePoints, isBare, kmh, latLon, UNITS, xy, type Limits, type Spot } from '@av/pilot';
+import { clockNow, dayLabel, glideWing, limitsNow, nowT, S, verdictAtLaunch } from '@av/state';
+import { writeLink } from '@av/state/link';
 import { LOOSE, STRICT } from '../../../packages/pilot/test/limits.ts';
-import { clockNow, dayLabel, nowT } from '../src/core/clock.ts';
-import { limitsNow, verdictAtLaunch } from '../src/core/limits.ts';
-import { writeLink } from '../src/core/link/index.ts';
-import { glideWing, S } from '../src/core/state.ts';
 import { tellMissed } from '../src/places/follow.ts';
 import { linkTo, sendLink } from '../src/share/send.ts';
 import { glideShot } from '../src/share/shot/glide.ts';

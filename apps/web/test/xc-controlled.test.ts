@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LOADING, mapReading, type XcTask } from '@av/feed';
-import { clockNow } from '../src/core/clock.ts';
-import { routeRun } from '../src/core/forecast.ts';
-import { readLink, writeLink } from '../src/core/link/index.ts';
-import { S } from '../src/core/state.ts';
+import { clockNow, routeRun, S } from '@av/state';
+import { readLink, writeLink } from '@av/state/link';
 import { follow } from '../src/places/follow.ts';
 import { routeShot } from '../src/share/shot/route.ts';
 import { changed, DESKTOP, feed, find, go, has, open, resize, settle, textOf, use } from './app.ts';

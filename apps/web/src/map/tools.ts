@@ -1,11 +1,8 @@
 /** What a pane adds to the map: marks, drawings, its time, and its own handling of taps and drags. */
 import type { MapDrag, Room, Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
+import { isWide, nearestHour, S, shownT, type Pane } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
-import { shownT } from '../core/clockwork.ts';
-import { isWide } from '../core/size.ts';
-import { S, type Pane } from '../core/state.ts';
-import { nearestHour } from '../core/time.ts';
 
 /** A mark other than a launch: your position, a turnpoint, a goal. */
 export interface Extra {

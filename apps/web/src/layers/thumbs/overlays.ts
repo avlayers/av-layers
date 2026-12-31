@@ -2,9 +2,8 @@
 import { isCalm } from '@av/air';
 import { shapes } from '@av/sky';
 import { drawing, path, placed } from '@av/sky/svg';
+import type { Assessment, Overlay } from '@av/state';
 import { markAt } from '@av/ui';
-import type { Assessment } from '../../core/assessment.ts';
-import type { Overlay } from '../../core/state.ts';
 import { line } from './pieces.ts';
 
 const SIZE = 48;

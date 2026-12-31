@@ -1,10 +1,7 @@
 /** Taps, drags, second fingers and the mouse. */
 import { describe, expect, it, vi } from 'vitest';
 import { HOLD_MS } from '@av/map';
-import { shownT } from '../src/core/clockwork.ts';
-import { define, defineLazy, toast, watch } from '../src/core/run.ts';
-import { S } from '../src/core/state.ts';
-import { dayOf, hourOf } from '../src/core/time.ts';
+import { dayOf, define, defineLazy, hourOf, S, shownT, toast, watch } from '@av/state';
 import { slider } from '../src/dom/touch.ts';
 import { heightAt } from '../src/paint/sky/index.ts';
 import { rests } from '../src/parts/pane/index.ts';

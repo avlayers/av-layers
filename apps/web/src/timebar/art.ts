@@ -1,12 +1,9 @@
 /** Drawings of the time bar: the hours of a day, a day as a tab, and the marker of the current time. */
 import { clamp, f } from '@av/air/math';
 import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
+import { dayOf, format, hourOf, nowT, offsetOf, type Bars } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch } from '@av/ui';
-import type { Bars } from '../core/bar.ts';
-import { nowT } from '../core/clock.ts';
-import { format } from '../core/format.ts';
-import { dayOf, hourOf, offsetOf } from '../core/time.ts';
 import { barNumbers, hills, NUMBERS, signs, verdicts, type Row } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';

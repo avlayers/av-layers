@@ -3,7 +3,7 @@ import { h, render } from 'preact';
 import { expect, it } from 'vitest';
 import { IMPERIAL, METRIC } from '@av/pilot';
 import { widthOf } from '@av/sky/svg';
-import { S } from '../src/core/state.ts';
+import { S } from '@av/state';
 import { Key } from '../src/layers/Key.tsx';
 import { COLOURS } from '../src/map/layers.ts';
 import { open, resize, textOf } from './app.ts';

@@ -1,27 +1,45 @@
 /** The time bar of a wide screen: all seven days in one row. */
 import { clamp, f } from '@av/air/math';
 import { asSlider, drawing, path, placed, rect, widthOf, words } from '@av/sky/svg';
-import type { IconName } from '@av/tokens/icons';
-import { blankAt, hatch, Svg } from '@av/ui';
-import { barsOf, GLIDE_DOWN, liftIn, noBars, type Bars } from '../core/bar.ts';
-import { dayBars, openBar, passingT } from '../core/bars.ts';
-import { clockNow, dayLabel, dayText, nowT } from '../core/clock.ts';
 import {
+  barsOf,
+  clockNow,
+  dayBars,
+  dayHours,
+  dayLabel,
+  dayOf,
+  DAYS,
+  dayText,
   endScrub,
   firstBarDay,
+  firstHour,
+  GLIDE_DOWN,
   holdDays,
+  hourAtOffset,
+  hourOf,
+  lastHour,
+  liftIn,
   moveHours,
+  noBars,
+  nowT,
+  offsetOf,
+  openBar,
+  passingT,
   pickDay,
+  S,
   scrubTo,
   shownT,
   startScrub,
-  stopPlay
-} from '../core/clockwork.ts';
-import { whyMissing, type Lack } from '../core/lack.ts';
-import { S } from '../core/state.ts';
-import { dayHours, dayOf, DAYS, firstHour, hourAtOffset, hourOf, lastHour, offsetOf } from '../core/time.ts';
+  stopPlay,
+  trendOf,
+  whyMissing,
+  type Bars,
+  type Lack,
+  type Trend
+} from '@av/state';
+import type { IconName } from '@av/tokens/icons';
+import { blankAt, hatch, Svg } from '@av/ui';
 import { explain, slider, type Touch } from '../dom/touch.ts';
-import { trendOf, type Trend } from '../core/trend.ts';
 import { hillAt, hills, hourNumbers, NUMBERS, signs, verdicts, type Tall } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';

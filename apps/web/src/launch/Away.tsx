@@ -1,8 +1,7 @@
 /** The button back to the open place, with an arrow to it, while the place is outside of the picture. */
 import { bearing, type Pos } from '@av/pilot';
+import { isIn3d, isInView, S, viewNorth } from '@av/state';
 import { Fab, Icon } from '@av/ui';
-import { isIn3d, S } from '../core/state.ts';
-import { isInView, viewNorth } from '../core/view.ts';
 import { inSight } from '../map/camera.ts';
 
 /** Whether a place is in the picture, or will be when the pane has its next height. */

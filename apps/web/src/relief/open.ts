@@ -2,9 +2,7 @@
 import type { Vec3 } from '@av/map/relief';
 import { bearing, flownSteps, meanHeight, type Flight, type Pos, type Spot, type Verdict } from '@av/pilot';
 import { clamp, mix } from '@av/air/math';
-import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
-import { isWide } from '../core/size.ts';
-import { S } from '../core/state.ts';
+import { isWide, lazyUntilLoaded, loaded, S } from '@av/state';
 
 /** A place on a flight path: its position, its height and the ground there, m above the sea, and its distance from the start, m. */
 export interface FlightPoint {

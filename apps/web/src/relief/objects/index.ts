@@ -1,6 +1,6 @@
 /** The objects in the 3D view: wind and lift over a launch, airspace and its side view, the flight path, and rain. */
 import type { FrameContext } from '@av/map/relief';
-import { S } from '../../core/state.ts';
+import { S } from '@av/state';
 import { showsLaunches, type OpenView } from '../open.ts';
 import type { Weather } from '../weather/index.ts';
 import { airspace } from './airspace.ts';

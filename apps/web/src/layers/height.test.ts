@@ -1,7 +1,7 @@
 import { beforeEach, expect, it } from 'vitest';
 import type { WindHeight } from '@av/feed';
+import { reset, S } from '@av/state';
 import { slope } from '../../../../packages/pilot/test/noon.ts';
-import { reset, S } from '../core/state.ts';
 import { heightBeside, turnHeights } from './height.ts';
 
 const SURFACE: WindHeight = { kind: 'surface' };

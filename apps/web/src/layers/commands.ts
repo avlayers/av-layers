@@ -1,11 +1,21 @@
 /** Commands for layers, overlays, the wind, map styles and models. */
 import { valueOf, XC_POLARS_LIST } from '@av/feed';
 import { clamp } from '@av/air/math';
+import {
+  assign,
+  define,
+  feed,
+  middle,
+  named,
+  OPACITY,
+  OVERLAYS,
+  S,
+  XC_SHAPES,
+  XC_WINDOWS,
+  type LayerId
+} from '@av/state';
+import { choose } from '@av/state/store';
 import { land, plainLand } from '@av/tokens';
-import { feed } from '../core/feed.ts';
-import { define, named } from '../core/run.ts';
-import { assign, middle, OPACITY, OVERLAYS, S, XC_SHAPES, XC_WINDOWS, type LayerId } from '../core/state.ts';
-import { choose } from '../core/store/borrowed.ts';
 import { COLOURS, type Colour } from '../map/layers.ts';
 import { mapStyles } from '../map/photo.ts';
 import { turnHeights } from './height.ts';

@@ -1,10 +1,8 @@
 /** The glide on the map: its reach, its start and its goal. */
 import type { MapDrag } from '@av/map';
 import type { Pos } from '@av/pilot';
+import { assign, format, render, S } from '@av/state';
 import { iconSvg } from '@av/ui';
-import { format } from '../core/format.ts';
-import { render } from '../core/frames.ts';
-import { assign, S } from '../core/state.ts';
 import { dragWing, wingMark } from '../map/ride.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { glideNow } from './model.ts';

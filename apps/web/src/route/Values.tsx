@@ -2,9 +2,8 @@
 import { valueOf } from '@av/feed';
 import { isWarning, nameOf, passingAt, REASONS, wayReason, type Flight } from '@av/pilot';
 import { climbAt } from '@av/air';
+import { format, S } from '@av/state';
 import { Sign } from '@av/ui';
-import { format } from '../core/format.ts';
-import { S } from '../core/state.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { WindValue } from '../parts/Values.tsx';
 import { ZoneAt } from '../parts/ZoneAt.tsx';

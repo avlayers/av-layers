@@ -1,8 +1,7 @@
 /** Every screen: each button has a name, each tap a command, and no value is broken. On a phone, and side by side without any data. */
 import { expect, it } from 'vitest';
 import { LOADING } from '@av/feed';
-import { connect } from '../src/core/feed.ts';
-import { S } from '../src/core/state.ts';
+import { connect, S } from '@av/state';
 import { changed, DESKTOP, find, fullFeed, open, resize, root, textsOf } from './app.ts';
 import { faults } from './faults.ts';
 import { SCREENS } from './screens.ts';

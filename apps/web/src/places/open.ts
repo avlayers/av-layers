@@ -1,13 +1,23 @@
 /** Opens and closes places. */
 import { valueOf } from '@av/feed';
 import { isBare, latLon, xy, type LatLon, type Pos, type Spot } from '@av/pilot';
-import { feed } from '../core/feed.ts';
-import { closeAll, closePane, openPane, type Opening } from '../core/navigation.ts';
-import { launchAt, requestedPlace } from '../core/placeat.ts';
-import { act } from '../core/run.ts';
-import { inPane } from '../core/size.ts';
-import { assign, isIn3d, launchPage, S, type RequestedPlace } from '../core/state.ts';
-import { isInView } from '../core/view.ts';
+import {
+  act,
+  assign,
+  closeAll,
+  closePane,
+  feed,
+  inPane,
+  isIn3d,
+  isInView,
+  launchAt,
+  launchPage,
+  openPane,
+  requestedPlace,
+  S,
+  type Opening,
+  type RequestedPlace
+} from '@av/state';
 import { flyTo, inSight } from '../map/camera.ts';
 import { nameAround } from '../map/near.ts';
 import { mapHour } from '../map/tools.ts';

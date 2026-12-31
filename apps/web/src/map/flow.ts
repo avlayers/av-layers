@@ -1,8 +1,7 @@
 /** Wind on the map as moving trails. */
 import { Flow, type Stage } from '@av/map';
+import { isStill, S } from '@av/state';
 import type { MapStyle } from '@av/tokens';
-import { isStill } from '../core/motion.ts';
-import { S } from '../core/state.ts';
 import { isMapHidden } from '../parts/pane/index.ts';
 import { windNow, windReading } from './fields.ts';
 import { createStay } from './stay.ts';

@@ -2,7 +2,7 @@
 import type { ComponentType } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { lackOf } from '@av/feed';
-import { GUIDE_PAGES, S, type GuidePage } from '../core/state.ts';
+import { GUIDE_PAGES, S, type GuidePage } from '@av/state';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { Tabs } from '../parts/Tabs.tsx';

@@ -1,6 +1,6 @@
 /** A touch on the pane: horizontal movements change the time, vertical ones move the pane or scroll, and no movement is a tap. */
 import { TAP_PX } from '@av/map';
-import { inPane, isPaneBeside } from '../../core/size.ts';
+import { inPane, isPaneBeside } from '@av/state';
 import { sliderOf } from '../../dom/touch.ts';
 import { drag, drop, grab } from '../../parts/pane/index.ts';
 import type { Gesture } from './gesture.ts';

@@ -3,9 +3,7 @@
  * `aria-label` the name for a long press and for the mouse at rest, and `data-type` the command that gets the text of a field. A tap on
  * `data-hold` without a command shows the name at once.
  */
-import { drawNow, render } from '../../core/frames.ts';
-import { act, beforeDraw, isLoadingCommand } from '../../core/run.ts';
-import { isWide } from '../../core/size.ts';
+import { act, beforeDraw, drawNow, isLoadingCommand, isWide, render } from '@av/state';
 import { sliderOf } from '../../dom/touch.ts';
 import { onStoryScroll } from '../../parts/pane/index.ts';
 import { isOnMap, isStray, rememberTap } from './doubletap.ts';

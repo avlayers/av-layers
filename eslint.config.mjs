@@ -76,7 +76,7 @@ const NOT_FROM_PACKAGES = ['**/apps/**', '**/scripts/**'];
 const STATE_WRITES = {
   selector:
     'CallExpression[callee.object.name="Object"][callee.property.name="assign"]:matches([arguments.0.name="S"], [arguments.0.object.name="S"])',
-  message: 'Use assign() from core/state.ts, which checks the types.'
+  message: 'Use assign() of @av/state, which checks the types.'
 };
 
 export default tseslint.config(
@@ -140,6 +140,11 @@ export default tseslint.config(
     files: ['packages/{air,sky,pilot,feed,sample}/src/**/*.ts'],
     ignores: ['**/*.test.ts', 'packages/sky/src/svg.ts'],
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...STYLE_RULES] }
+  },
+  {
+    files: ['packages/state/src/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, HTML_SINKS, ...COPY_RULES, ...STYLE_RULES, STATE_WRITES] }
   },
   { files: V2, rules: READABLE },
   { files: ['**/*.test.ts'], rules: { 'max-lines-per-function': 'off' } },

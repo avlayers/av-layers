@@ -1,9 +1,17 @@
 /** Loads the next hour of the map in advance, on the side time was last moved to. */
 import { hasFailed } from '@av/feed';
-import { isSavingData } from '../core/net.ts';
-import { S, shownLayer } from '../core/state.ts';
-import { barHour, dayOf, firstHour, lastHour, weekDays } from '../core/time.ts';
-import { isMapMoving, viewBox } from '../core/view.ts';
+import {
+  barHour,
+  dayOf,
+  firstHour,
+  isMapMoving,
+  isSavingData,
+  lastHour,
+  S,
+  shownLayer,
+  viewBox,
+  weekDays
+} from '@av/state';
 import { heightKey, xcKey } from './fields.ts';
 import { isScreenLoading, readMap } from './loading.ts';
 import { drawnOverlays } from './overlays.ts';

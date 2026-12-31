@@ -1,14 +1,8 @@
 /** Writes the view to the address and to the storage once it rests, and reads what other windows have stored. */
+import { beforeDraw, clockNow, invalidate, isMapMoving, render, reset, routeRun, S, toast, watch } from '@av/state';
+import { writeLink } from '@av/state/link';
+import { save, stopSaving, syncWindows, type Store } from '@av/state/store';
 import { WIPE_KEY } from '@av/versions';
-import { clockNow } from '../core/clock.ts';
-import { invalidate } from '../core/feed.ts';
-import { routeRun } from '../core/forecast.ts';
-import { render } from '../core/frames.ts';
-import { writeLink } from '../core/link/index.ts';
-import { beforeDraw, toast, watch } from '../core/run.ts';
-import { reset, S } from '../core/state.ts';
-import { save, stopSaving, syncWindows, type Store } from '../core/store/index.ts';
-import { isMapMoving } from '../core/view.ts';
 
 const REST_MS = 260;
 export function writeBack(root: HTMLElement, store: Store | null): void {

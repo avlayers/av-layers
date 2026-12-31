@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { waitingFeed } from '@av/feed';
 import { read } from '@av/air';
+import { connect } from '@av/state';
 import { noon, slope } from '../../../../../packages/pilot/test/noon.ts';
-import { connect } from '../../core/feed.ts';
 import { conditionsOf } from './conditions.ts';
 
 /* the clock is that of a feed */

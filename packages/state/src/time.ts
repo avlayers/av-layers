@@ -9,7 +9,7 @@ let hours = hoursFrom(6, 20);
 export const dayHours = (): readonly number[] => hours;
 export const firstHour = (): number => hours[0]!;
 export const lastHour = (): number => hours.at(-1)!;
-/** Set by the clock (core/clock.ts). Returns whether they changed. */
+/** Set by the clock (clock.ts). Returns whether they changed. */
 export function setDayHours(first: number, last: number): boolean {
   if (first === firstHour() && last === lastHour()) return false;
   hours = hoursFrom(first, last);

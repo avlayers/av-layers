@@ -1,11 +1,9 @@
 /** The marks of the launches in view. One launch is chosen: its mark has a ring, its name and the value of the layer. The others are signs. */
 import { placeMarks, textWidth, type PlacedMark, type Room, type Stage } from '@av/map';
 import { callText, xNear, type Call, type Spot } from '@av/pilot';
+import { markOf, openPlace, representative, S, shownLayer } from '@av/state';
 import { drawn, markFonts } from '@av/tokens';
 import type { MarkKind } from '@av/ui';
-import { markOf } from '../core/assessment.ts';
-import { representative } from '../core/bars.ts';
-import { openPlace, S, shownLayer } from '../core/state.ts';
 import { textReader } from './fields.ts';
 import type { Shown } from './launches.ts';
 import { isXcHazard, LAYERS, NOTHING, noteOf, withUnit } from './layers.ts';

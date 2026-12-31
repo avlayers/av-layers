@@ -1,8 +1,5 @@
 /** Commands of the guide. */
-import { isStill } from '../core/motion.ts';
-import { openPage } from '../core/navigation.ts';
-import { define, named } from '../core/run.ts';
-import { GUIDE_PAGES, S } from '../core/state.ts';
+import { define, GUIDE_PAGES, isStill, named, openPage, S } from '@av/state';
 
 /** The next draw is over after this time, ms. */
 const DRAWN_MS = 40;

@@ -1,9 +1,6 @@
 /** The register of panes and full pages. Each loads on first use. */
 import type { ComponentType } from 'preact';
-import { lazy, loaded, type Lazy } from '../core/lazy.ts';
-import { act } from '../core/run.ts';
-import { inPane, type InPane } from '../core/size.ts';
-import { S, type FullPage, type RoutePage } from '../core/state.ts';
+import { act, inPane, lazy, loaded, S, type FullPage, type InPane, type Lazy, type RoutePage } from '@av/state';
 
 export interface PaneView {
   readonly Body: ComponentType<{ readonly w: number }>;

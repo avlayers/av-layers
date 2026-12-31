@@ -1,9 +1,6 @@
 /** Marks beside the launches on every map: your position, a selected place, and the centre while its forecast stands for a view without launches. */
+import { assessNow, markOf, momentText, openPlace, positionNow, representative, S } from '@av/state';
 import { markSvg } from '@av/ui';
-import { assessNow, markOf } from '../core/assessment.ts';
-import { representative } from '../core/bars.ts';
-import { momentText } from '../core/clock.ts';
-import { positionNow, openPlace, S } from '../core/state.ts';
 import { opening, type Extra } from './tools.ts';
 
 export function standingMarks(): readonly Extra[] {

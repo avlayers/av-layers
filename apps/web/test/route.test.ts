@@ -14,12 +14,9 @@ import {
   IMPERIAL,
   type Settled
 } from '@av/pilot';
+import { beat, clockNow, drawNow, lastHour, msOf, render, S, timeText } from '@av/state';
 import { blow, noon } from '../../../packages/pilot/test/noon.ts';
-import { clockNow, msOf, timeText } from '../src/core/clock.ts';
 import * as files from '../src/dom/files.ts';
-import { beat, drawNow, render } from '../src/core/frames.ts';
-import { S } from '../src/core/state.ts';
-import { lastHour } from '../src/core/time.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { briefCall } from '../src/route/brief.ts';
 import { flight, landsAt, reasonAt, routeNow, selectedPlace, timeAt, verdictAlong } from '../src/route/flight.ts';

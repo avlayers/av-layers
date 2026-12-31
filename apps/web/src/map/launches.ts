@@ -2,11 +2,7 @@
 import { known, ready, valueOf, type Reading } from '@av/feed';
 import type { Box, Pos, Spot } from '@av/pilot';
 import { by } from '@av/air/math';
-import { assessPin, bestFirst, type Assessment } from '../core/assessment.ts';
-import { viewFeed } from '../core/feed.ts';
-import { launchHoursReading } from '../core/launchhours.ts';
-import { S } from '../core/state.ts';
-import { viewBox, viewScale } from '../core/view.ts';
+import { assessPin, bestFirst, launchHoursReading, S, viewBox, viewFeed, viewScale, type Assessment } from '@av/state';
 import { mapHour } from './tools.ts';
 
 /** Launches are shown from this scale on, px per unit. */

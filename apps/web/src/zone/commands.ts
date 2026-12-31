@@ -1,10 +1,7 @@
 /** Commands of the airspace page. */
 import { valueOf } from '@av/feed';
 import { compass } from '@av/air/math';
-import { render } from '../core/frames.ts';
-import { openPane } from '../core/navigation.ts';
-import { define, positionIn } from '../core/run.ts';
-import { S } from '../core/state.ts';
+import { define, openPane, positionIn, render, S } from '@av/state';
 import { slider } from '../dom/touch.ts';
 import { cutNow, zoneIn } from './cut.ts';
 

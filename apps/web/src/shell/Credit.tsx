@@ -1,8 +1,6 @@
 import { metresPerUnit } from '@av/pilot';
 import { f } from '@av/air/math';
-import { feed } from '../core/feed.ts';
-import { format } from '../core/format.ts';
-import { isIn3d, S } from '../core/state.ts';
+import { feed, format, isIn3d, S } from '@av/state';
 import { photoCredits } from '../map/photo.ts';
 import { isViewDark } from '../paint/look.ts';
 

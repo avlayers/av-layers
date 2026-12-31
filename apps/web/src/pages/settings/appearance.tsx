@@ -1,10 +1,9 @@
 /** Units, the reference of heights, and the light or dark look. */
 import { IMPERIAL, METRIC, UNITS, type Units } from '@av/pilot';
+import { act, define, S } from '@av/state';
+import { choose } from '@av/state/store';
 import { land, landNames } from '@av/tokens';
 import { Segments } from '@av/ui';
-import { act, define } from '../../core/run.ts';
-import { S } from '../../core/state.ts';
-import { choose } from '../../core/store/borrowed.ts';
 import { Row } from './Row.tsx';
 import { isDarkPage } from '../../paint/look.ts';
 

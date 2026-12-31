@@ -3,7 +3,7 @@ import { isSummit } from '@av/map';
 import { distance, type Pos } from '@av/pilot';
 import { by } from '@av/air/math';
 import { widthOf } from '@av/sky/svg';
-import { format } from '../../core/format.ts';
+import { format } from '@av/state';
 import { mapStage } from '../../map/MapView.tsx';
 import type { LabelSheet } from './sheet.tsx';
 

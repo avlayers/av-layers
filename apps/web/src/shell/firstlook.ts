@@ -4,13 +4,7 @@
  */
 import { valueOf } from '@av/feed';
 import { isOnlyNamed } from '@av/pilot';
-import { assessNow } from '../core/assessment.ts';
-import { hold } from '../core/feed.ts';
-import { nextFrame } from '../core/frames.ts';
-import { beforeDraw } from '../core/run.ts';
-import { siteNow } from '../core/placeat.ts';
-import { S, shownLayer } from '../core/state.ts';
-import { isMapCovered, viewBox } from '../core/view.ts';
+import { assessNow, beforeDraw, hold, isMapCovered, nextFrame, S, shownLayer, siteNow, viewBox } from '@av/state';
 import { layerReading } from '../map/fields.ts';
 import { launchesInView, readLaunches } from '../map/launches.ts';
 import { hidesMap, isMapHidden } from '../parts/pane/index.ts';

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { bareSpot, DEFAULT_LIMITS, encodePoints, IMPERIAL, kmh, METRIC, toKmh, xy } from '@av/pilot';
-import { LOOSE, STRICT } from '../../../../../packages/pilot/test/limits.ts';
+import { LOOSE, STRICT } from '../../../pilot/test/limits.ts';
 import { UNNAMED } from '../placename.ts';
 import { reset, S } from '../state.ts';
 import { choose } from './borrowed.ts';

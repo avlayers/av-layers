@@ -1,7 +1,6 @@
 /** Measures the page: its size, the notch, the keyboard and the size of its texts. */
 import { Cache } from '@av/air/cache';
-import { render } from '../core/frames.ts';
-import { frame, setKeyboard } from '../core/size.ts';
+import { frame, render, setKeyboard } from '@av/state';
 
 /** A keyboard covers at least this height, px. */
 const KEYBOARD = 120;

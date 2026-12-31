@@ -3,14 +3,20 @@ import { render as renderInto } from 'preact';
 import type { Covers } from '@av/map';
 import { groundAround, ReliefView, type PictureSize, type Sight, type World } from '@av/map/relief';
 import type { Box, Pos, Relief } from '@av/pilot';
-import { endDraw, feed } from '../core/feed.ts';
-import { render } from '../core/frames.ts';
-import { isStill } from '../core/motion.ts';
-import { closeRelief, leaveSections } from '../core/navigation.ts';
-import { act, toast } from '../core/run.ts';
-import { frame, isWide } from '../core/size.ts';
-import { S } from '../core/state.ts';
-import { setView } from '../core/view.ts';
+import {
+  act,
+  closeRelief,
+  endDraw,
+  feed,
+  frame,
+  isStill,
+  isWide,
+  leaveSections,
+  render,
+  S,
+  setView,
+  toast
+} from '@av/state';
 import { coversOf } from '../map/covers.ts';
 import { updateLaunches } from '../map/launches.ts';
 import { mapStage } from '../map/MapView.tsx';

@@ -1,12 +1,17 @@
 /** The page of a shared link: the picture, the limits it was checked against, and the way into the app. */
 import type { Spot } from '@av/pilot';
+import {
+  define,
+  launchPage,
+  missedMoment,
+  missedText,
+  momentText,
+  openPane,
+  S,
+  siteNow,
+  stillLoading
+} from '@av/state';
 import { Button, Icon, Svg } from '@av/ui';
-import { stillLoading } from '../core/assessment.ts';
-import { missedMoment, missedText, momentText } from '../core/clock.ts';
-import { openPane } from '../core/navigation.ts';
-import { siteNow } from '../core/placeat.ts';
-import { define } from '../core/run.ts';
-import { launchPage, S } from '../core/state.ts';
 import { flyTo } from '../map/camera.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';

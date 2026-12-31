@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clockAt } from '@av/feed';
 import { distance, kmh, LIMIT_RANGES, xy, type Spot } from '@av/pilot';
-import { STRICT } from '../../../../../packages/pilot/test/limits.ts';
+import { STRICT } from '../../../pilot/test/limits.ts';
 import { reset, S, type State } from '../state.ts';
 import { exactHour, roundedHour } from '../time.ts';
 import { readLink, writeLink } from './index.ts';

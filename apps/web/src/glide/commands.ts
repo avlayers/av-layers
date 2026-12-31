@@ -1,10 +1,18 @@
 /** Commands of the glide pane. */
 import { valueOf } from '@av/feed';
 import { GLIDE_HEIGHTS_M, isReached, latLon, routeLine, type GlideMap, type Pos, type Spot } from '@av/pilot';
-import { openPane } from '../core/navigation.ts';
-import { completeAt, isSamePlace, launchAt } from '../core/placeat.ts';
-import { act, define, positionIn } from '../core/run.ts';
-import { NEW_GLIDE, openPlace, S } from '../core/state.ts';
+import {
+  act,
+  completeAt,
+  define,
+  isSamePlace,
+  launchAt,
+  NEW_GLIDE,
+  openPane,
+  openPlace,
+  positionIn,
+  S
+} from '@av/state';
 import { requestPlace } from '../places/open.ts';
 import { glideGoal, reachNow } from './search.ts';
 import { glideStart } from './start.ts';

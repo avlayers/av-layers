@@ -2,8 +2,7 @@
 import { compact, signed } from '@av/pilot';
 import { f } from '@av/air/math';
 import { path, rect, words } from '@av/sky/svg';
-import { format } from '../../core/format.ts';
-import { S } from '../../core/state.ts';
+import { format, S } from '@av/state';
 import { GUTTER } from '../sheet.ts';
 import { ticksOn } from '../ticks.ts';
 import type { Paper } from './paper.ts';

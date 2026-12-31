@@ -2,8 +2,7 @@
 import { lackOf, type Airspace } from '@av/feed';
 import { checkOf, limitsOver, REASONS } from '@av/pilot';
 import { rect, words } from '@av/sky/svg';
-import { airspaceAt, zonesOver } from '../../core/airspace.ts';
-import { whyMissing } from '../../core/lack.ts';
+import { airspaceAt, whyMissing, zonesOver } from '@av/state';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { zoneChip, zoneWords } from '../../paint/zones.ts';
 import { blankRow, failedRow, HIGH, type Day, type MakeRow, type Row } from './row.ts';

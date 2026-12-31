@@ -13,9 +13,8 @@ import {
   type ValueGrid
 } from '@av/map';
 import { Cache } from '@av/air/cache';
+import { S, shownLayer, viewArea, type Area } from '@av/state';
 import { drawn } from '@av/tokens';
-import { S, shownLayer } from '../core/state.ts';
-import { viewArea, type Area } from '../core/view.ts';
 import { drawnColours, type Drawn } from './colours.ts';
 import { layerAt, xcHour } from './fields.ts';
 import { mapHour } from './tools.ts';

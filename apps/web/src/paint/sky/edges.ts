@@ -2,8 +2,8 @@
 import { shapes } from '@av/sky';
 import type { Air } from '@av/air';
 import { rect, words } from '@av/sky/svg';
+import { format } from '@av/state';
 import { liftStep } from '@av/tokens';
-import { format } from '../../core/format.ts';
 import { spread } from '../texts.ts';
 
 /** The rows above the weather, px from the top, and the space beside the text of a chip. */

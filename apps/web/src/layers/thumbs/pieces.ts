@@ -1,7 +1,7 @@
 /** Parts of the pictures of the layers. Each is 60 wide and 40 high. */
 import type { Spot } from '@av/pilot';
 import { path, type Data } from '@av/sky/svg';
-import type { Assessment } from '../../core/assessment.ts';
+import type { Assessment } from '@av/state';
 
 export type Draw = (assessment: Assessment, spot: Spot) => string;
 

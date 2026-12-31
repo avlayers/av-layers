@@ -1,9 +1,5 @@
 /** The back button of the device closes panes and pages before it leaves the app. While one is open, the history has one entry for it. */
-import { render } from '../core/frames.ts';
-import { foldPages, isReliefLast } from '../core/navigation.ts';
-import { act, define } from '../core/run.ts';
-import { isWide } from '../core/size.ts';
-import { isIn3d, S } from '../core/state.ts';
+import { act, define, foldPages, isIn3d, isReliefLast, isWide, render, S } from '@av/state';
 import { paneView } from '../parts/panes.ts';
 
 define({

@@ -4,11 +4,21 @@ import { checkOf, FAR_OVER, isWarning, type Call, type CheckId, type Verdict } f
 import { shapes } from '@av/sky';
 import { f } from '@av/air/math';
 import { drawing, path, rect, words } from '@av/sky/svg';
+import {
+  barHour,
+  dayHours,
+  dayOf,
+  endScrub,
+  hourAtOffset,
+  hourIndex,
+  hourOf,
+  offsetOf,
+  S,
+  scrubTo,
+  startScrub
+} from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
-import { endScrub, scrubTo, startScrub } from '../core/clockwork.ts';
-import { S } from '../core/state.ts';
-import { barHour, dayHours, dayOf, hourAtOffset, hourIndex, hourOf, offsetOf } from '../core/time.ts';
 import { slider, type Slider, type Touch } from '../dom/touch.ts';
 import { hourNumbers } from './hills.ts';
 import { runsOf, type Run } from './runs.ts';

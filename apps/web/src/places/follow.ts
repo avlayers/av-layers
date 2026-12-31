@@ -1,12 +1,27 @@
 /** Applies a link to the state. Settings that the link does not contain are kept. */
 import { latLon, toKmh, xy, type LatLon } from '@av/pilot';
+import {
+  assign,
+  isSameLine,
+  keepRoute,
+  keptRoute,
+  missedMoment,
+  missedText,
+  NEW_MAP,
+  NO_SCHEDULE,
+  openPage,
+  openPane,
+  openRoute,
+  ownSpeed,
+  pickupPlan,
+  S,
+  scheduled,
+  showMoment,
+  toast,
+  type GlideSettings
+} from '@av/state';
+import type { Linked } from '@av/state/link';
 import { formatGlidePolar } from '@av/versions';
-import { missedMoment, missedText, showMoment } from '../core/clock.ts';
-import type { Linked } from '../core/link/index.ts';
-import { openPage, openPane } from '../core/navigation.ts';
-import { isSameLine, keepRoute, keptRoute, openRoute, scheduled } from '../core/routes.ts';
-import { toast } from '../core/run.ts';
-import { assign, NEW_MAP, NO_SCHEDULE, ownSpeed, pickupPlan, S, type GlideSettings } from '../core/state.ts';
 import { PLACE_SCALE, requestPlace } from './open.ts';
 
 function followMap({ camera, theme, model, layer, xc, height, above, map }: Linked): void {

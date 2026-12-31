@@ -2,8 +2,8 @@
 import { drawBarb, spread, type Stage } from '@av/map';
 import { latLon } from '@av/pilot';
 import { polar } from '@av/air/math';
+import { format } from '@av/state';
 import type { MapStyle } from '@av/tokens';
-import { format } from '../core/format.ts';
 import { windNow } from './fields.ts';
 
 /** Between two marks, or two numbers, px. */

@@ -2,10 +2,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { blank, mapReading, preparing, ready, XC_POLARS_LIST, type Field, type XcEstimate } from '@av/feed';
 import { xy } from '@av/pilot';
-import { clockNow, msOf } from '../src/core/clock.ts';
-import { S } from '../src/core/state.ts';
-import { restore, save } from '../src/core/store/index.ts';
-import { XC_WING_NAMES, XC_WING_OPTIONS } from '../src/core/xc-wings.ts';
+import { clockNow, msOf, S, XC_WING_NAMES, XC_WING_OPTIONS } from '@av/state';
+import { restore, save } from '@av/state/store';
 import { scalesOf, xcHour } from '../src/map/fields.ts';
 import { COLOURS } from '../src/map/layers.ts';
 import { tintOver } from '../src/relief/tint.ts';

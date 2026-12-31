@@ -4,7 +4,7 @@ import type { LatLon } from '@av/pilot';
 import { isCeiling, isStormy, isWet, stormCloud, type Air } from '@av/air';
 import { by } from '@av/air/math';
 import { solarPosition } from '@av/solar';
-import { msOf } from '../../core/clock.ts';
+import { msOf } from '@av/state';
 import { isDarkPage } from '../../paint/look.ts';
 
 /** Higher inversions do not matter for the valley, m. */

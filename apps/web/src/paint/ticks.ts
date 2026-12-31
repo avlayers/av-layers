@@ -1,5 +1,5 @@
 /** Round heights across a picture, so far apart that their numbers have room. */
-import { format } from '../core/format.ts';
+import { format } from '@av/state';
 
 /** Least distance between two numbers, px. */
 const APART = 26;

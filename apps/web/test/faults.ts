@@ -1,5 +1,5 @@
 /** Errors in the markup of a screen. */
-import { isCommand } from '../src/core/run.ts';
+import { isCommand } from '@av/state';
 
 /** The text around an element, to find it. */
 const around = (text: string, at: number): string => text.slice(Math.max(0, at - 60), at + 30);

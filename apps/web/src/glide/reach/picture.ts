@@ -5,8 +5,8 @@
 import type { GlideMap, Units } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import { clamp, FOOT } from '@av/air/math';
+import { S } from '@av/state';
 import { drawn, rgb, scales, stepOf, type Scale } from '@av/tokens';
-import { S } from '../../core/state.ts';
 import { lineAt, longLines, shapeOf, valueAt, type Piece, type Shape } from './shape.ts';
 
 type HeightUnit = Units['height'];

@@ -15,11 +15,9 @@ import {
 import groundUrl from '@av/sample/ground.png?url';
 import mapUrl from '@av/sample/map.json?url';
 import valleyUrl from '@av/sample/valley.json?url';
+import { act, isCommand, render, reset, S } from '@av/state';
+import { readLink } from '@av/state/link';
 import { start } from './app.ts';
-import { render } from './core/frames.ts';
-import { act, isCommand } from './core/run.ts';
-import { readLink } from './core/link/index.ts';
-import { reset, S } from './core/state.ts';
 import { follow } from './places/follow.ts';
 import './styles/index.css';
 

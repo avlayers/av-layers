@@ -1,14 +1,8 @@
 /** The wide layout: its buttons, a pane over the map, and the list of launches. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NO_DATA } from '@av/air';
+import { act, barsName, beat, bestFirst, dayOf, isAnimating, S } from '@av/state';
 import { rows } from '../src/board/rows.ts';
-import { bestFirst } from '../src/core/assessment.ts';
-import { barsName } from '../src/core/bars.ts';
-import { beat } from '../src/core/frames.ts';
-import { isAnimating } from '../src/core/motion.ts';
-import { act } from '../src/core/run.ts';
-import { S } from '../src/core/state.ts';
-import { dayOf } from '../src/core/time.ts';
 import { inSight } from '../src/map/camera.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';

@@ -1,12 +1,20 @@
 /** Movement of the pane: a spring, the drag with its resistance past the ends, and the sky that opens with its height. */
 import { clamp, mix } from '@av/air/math';
+import {
+  act,
+  beat,
+  define,
+  isLandscape,
+  isPaneBeside,
+  isStill,
+  isWide,
+  nextFrame,
+  paneWidth,
+  render,
+  S,
+  unfoldPages
+} from '@av/state';
 import { follow, rest, Speed, Spring } from '@av/ui';
-import { beat, nextFrame, render } from '../../core/frames.ts';
-import { isStill } from '../../core/motion.ts';
-import { unfoldPages } from '../../core/navigation.ts';
-import { act, define } from '../../core/run.ts';
-import { isLandscape, isPaneBeside, isWide, paneWidth } from '../../core/size.ts';
-import { S } from '../../core/state.ts';
 import { cover, NOTHING } from './cover.ts';
 import {
   coverBeside,

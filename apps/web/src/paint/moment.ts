@@ -2,7 +2,7 @@
 import { facts, type Spot } from '@av/pilot';
 import { RULES, windAt, type Storm, type Wind } from '@av/air';
 import { mix, polar, vector } from '@av/air/math';
-import { hourAt } from '../core/forecast.ts';
+import { hourAt } from '@av/state';
 
 export interface Moment {
   readonly wind: Wind | null;

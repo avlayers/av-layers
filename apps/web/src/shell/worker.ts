@@ -2,9 +2,9 @@
  * The service worker at `/`, which serves `/` and `/v2/` offline (docs/decisions/0006-service-worker.md). A new version is installed beside the old
  * one. It waits until the page is reloaded, or in an installed app until that is hidden.
  */
+import { isOnWifi, isSavingData } from '@av/state';
+import { localStore, read } from '@av/state/store';
 import { PACKS_KEY } from '@av/versions';
-import { localStore, read } from '../core/store/storage.ts';
-import { isOnWifi, isSavingData } from '../core/net.ts';
 import { reloadIfServed } from './reload.ts';
 
 /** Set by v1 if the device stores forecasts. */

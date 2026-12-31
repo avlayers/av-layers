@@ -4,14 +4,9 @@ import { NO_DATA } from '@av/air';
 import { rose } from '@av/sky';
 import { drawing, words } from '@av/sky/svg';
 import { sunriseSunsetInRange } from '@av/solar';
+import { assess, clockNow, dayOf, format, momentText, runAt, S } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
-import { assess } from '../core/assessment.ts';
-import { clockNow, momentText } from '../core/clock.ts';
-import { runAt } from '../core/forecast.ts';
-import { format } from '../core/format.ts';
-import { S } from '../core/state.ts';
-import { dayOf } from '../core/time.ts';
 import { directions } from '../places/elsewhere.ts';
 import { Tile } from './Tile.tsx';
 

@@ -25,20 +25,36 @@ import {
   type Settled
 } from '@av/pilot';
 import { clamp, MINUTE_MS, minBy } from '@av/air/math';
+import {
+  activeSchedule,
+  assign,
+  chosen,
+  CLEARANCE,
+  clockNow,
+  dayOf,
+  define,
+  exactHour,
+  feed,
+  format,
+  isOnBar,
+  isSameLine,
+  isSavingData,
+  isWide,
+  keptRoute,
+  msOf,
+  named,
+  NO_SCHEDULE,
+  ownSpeed,
+  routeRun,
+  S,
+  scheduled,
+  showLine,
+  toast,
+  XC_WING_OPTIONS
+} from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Blank, Icon, Mark, Segments, Svg, Toggle } from '@av/ui';
 import { useEffect, useRef } from 'preact/hooks';
-import { clockNow, msOf } from '../core/clock.ts';
-import { chosen, feed } from '../core/feed.ts';
-import { routeRun } from '../core/forecast.ts';
-import { format } from '../core/format.ts';
-import { isSavingData } from '../core/net.ts';
-import { activeSchedule, CLEARANCE, isSameLine, keptRoute, scheduled, showLine } from '../core/routes.ts';
-import { define, named, toast } from '../core/run.ts';
-import { isWide } from '../core/size.ts';
-import { assign, NO_SCHEDULE, ownSpeed, S } from '../core/state.ts';
-import { dayOf, exactHour, isOnBar } from '../core/time.ts';
-import { XC_WING_OPTIONS } from '../core/xc-wings.ts';
 import { useLoadedRows } from '../parts/loadedRows.ts';
 import { beginTask, xcOrigin, type NamedStanding } from './commands.ts';
 import { verdictAlong, verdictOffered } from './flight.ts';

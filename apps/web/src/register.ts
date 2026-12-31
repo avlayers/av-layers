@@ -1,5 +1,5 @@
 /** The parts that load on first use, each from its own bundle. */
-import { defineLazy, defineRest } from './core/run.ts';
+import { defineLazy, defineRest } from '@av/state';
 import type { MorePage } from './pages/more/index.ts';
 import { registerRelief } from './parts/doors.tsx';
 import { fillAll, registerPages, registerPanes } from './parts/panes.ts';

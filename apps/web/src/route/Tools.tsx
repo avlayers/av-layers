@@ -1,9 +1,7 @@
 /** Tools for the route, or for the selected place on it. */
+import { format, render, S } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, spoken, Word } from '@av/ui';
-import { format } from '../core/format.ts';
-import { render } from '../core/frames.ts';
-import { S } from '../core/state.ts';
 import { DIAL_PX, inSteps, slider } from '../dom/touch.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { changeSpeed, hasSelection } from './commands.ts';

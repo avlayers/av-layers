@@ -2,11 +2,8 @@
 import type { Photo } from '@av/map';
 import { latLon, zoomOf } from '@av/pilot';
 import { MINUTE_MS } from '@av/air/math';
+import { feed, render, S, viewBox } from '@av/state';
 import { land, landNames, type LandName } from '@av/tokens';
-import { feed } from '../core/feed.ts';
-import { render } from '../core/frames.ts';
-import { S } from '../core/state.ts';
-import { viewBox } from '../core/view.ts';
 import { creditsIn, type Source } from './credits.ts';
 
 interface Meta {
