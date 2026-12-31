@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { isCrossed, isUnder, limitsOver, meetsGround } from './airspace.ts';
+import { isCrossed, isPassed, isUnder, limitsOn, limitsOver, meetsGround } from './airspace.ts';
 import type { Pos } from './geo.ts';
 import { areasOf } from './zoneparts.ts';
 
@@ -88,4 +88,18 @@ it('affects a launch if it starts close to the ground', () => {
   expect([meetsGround(zone(0, 300), 1800), meetsGround(zone(150, 300), 1800)]).toEqual([true, true]);
   expect(meetsGround(zone(160, 300), 1800)).toBe(false);
   expect(meetsGround({ ...zone(0, 0), ceiling: { metres: 1700, overGround: false } }, 1800)).toBe(false);
+});
+it('keeps conservative check limits for flight-level zones', () => {
+  const flZone = {
+    name: 'LTA 3 ALPES',
+    kind: 'ctl' as const,
+    floor: { metres: 3080, overGround: false, level: 125 },
+    ceiling: { metres: 6740, overGround: false, level: 195 },
+    rings: [square(0, 10)]
+  };
+  expect(limitsOn(flZone, [500, 1000])).toEqual([3080, 6740]);
+  expect(isPassed(flZone, { from: [-1, 5], to: [11, 5], ground: [500, 500], heights: [2900, 3100] })).toBe(true);
+  expect(isPassed(flZone, { from: [-1, 5], to: [11, 5], ground: [500, 500], heights: [2900, 3050] })).toBe(false);
+  expect(meetsGround(flZone, 3000)).toBe(true);
+  expect(meetsGround(flZone, 2800)).toBe(false);
 });

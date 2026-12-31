@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { unserved, type Airspace } from '@av/feed';
-import { airspaceAlong, type Along } from './zones.ts';
+import { limitsOver, meetsGround, type Bound, type Spot } from '@av/pilot';
+import { wordsOf } from '../map/zonenames.ts';
+import { airspaceAlong, limitText, zoneChip, zoneWords, type Along } from './zones.ts';
 
 const paper = { w: 400, h: 200, x: (metres: number) => metres / 25, y: (z: number) => 200 - z / 20 };
 /** A line to the east, 10 km long, 1 px between two places. */
@@ -50,4 +52,95 @@ it('a name beside its airspace covers no other one, and is there once', () => {
     rings: [...zone(100, 106, 0, 1).rings, ...zone(200, 212, 0, 1).rings]
   };
   expect(namesOf(twice)).toEqual([{ id: 'one', middle: 206, bottom: 50 }]);
+});
+
+const towField: Spot = {
+  id: 'tow',
+  name: 'Tow',
+  area: 'Alps',
+  lat: 45.9,
+  lon: 6.1,
+  at: [200, 0],
+  alt: 500,
+  sectors: [],
+  guessed: false,
+  flat: true,
+  kind: 'launch',
+  faces: null,
+  closed: false
+};
+const bounded = (floor: Bound, ceiling: Bound, cls = 'D', name = 'LTA 3 ALPES'): Airspace => ({
+  ...zone(100, 300, floor.metres, ceiling.metres, 'fl'),
+  name,
+  cls,
+  floor,
+  ceiling
+});
+
+it('writes flight levels as published, without MSL, while keeping conservative check limits', () => {
+  const flZone = bounded(
+    { metres: 3080, overGround: false, level: 125 },
+    { metres: 6740, overGround: false, level: 195 }
+  );
+  const groundToFl = bounded(
+    { metres: 0, overGround: true },
+    { metres: 6740, overGround: false, level: 195 },
+    'TMZ',
+    'TMZ BASSANO'
+  );
+  const room = limitsOver(flZone, 500);
+
+  expect(limitText(flZone.floor, room[0])).toBe('FL 125');
+  expect(limitText(flZone.ceiling, room[1])).toBe('FL 195');
+  expect(wordsOf(flZone)).toBe('D FL 125');
+  expect(wordsOf(groundToFl)).toBe('TMZ to FL 195');
+  expect(zoneWords(flZone, room, false)).toBe('D FL 125');
+  expect(zoneWords(flZone, room, false, towField)).toBe('D FL 125');
+  expect(zoneWords(flZone, room, true)).toBe('D to FL 195');
+  expect(zoneWords(flZone, room, true, towField)).toBe('D to FL 195');
+  expect(zoneWords(groundToFl, limitsOver(groundToFl, 500), true, towField)).toBe('TMZ to FL 195');
+
+  const floorChip = zoneChip(flZone, room, false, '');
+  const ceilingChip = zoneChip(flZone, room, true, '');
+  expect(floorChip).toContain('data-hold="LTA 3 ALPES, from FL 125"');
+  expect(floorChip).not.toContain('3080');
+  expect(floorChip).not.toContain('MSL');
+  expect(ceilingChip).toContain('data-hold="LTA 3 ALPES, GND–FL 195"');
+  expect(ceilingChip).not.toContain('6740');
+  expect(ceilingChip).not.toContain('MSL');
+
+  const tallPaper = { w: 400, h: 400, x: (metres: number) => metres / 25, y: (z: number) => 400 - z / 20 };
+  const [flCut] = airspaceAlong(line, [flZone], tallPaper).names;
+  expect(flCut!.art).toContain('>D FL 125<');
+  expect(flCut!.art).not.toContain('3080');
+  const [gndCut] = airspaceAlong(line, [groundToFl], tallPaper).names;
+  expect(gndCut!.art).toContain('>TMZ to FL 195<');
+  expect(gndCut!.art).not.toContain('6740');
+
+  /* conservative check limits stay unchanged */
+  expect(limitsOver(flZone, 500)).toEqual([3080, 6740]);
+  expect(meetsGround(flZone, 3000)).toBe(true);
+  expect(meetsGround(flZone, 2800)).toBe(false);
+});
+
+it('keeps feet MSL and AGL zone labels unchanged', () => {
+  const mslZone = bounded({ metres: 2895.6, overGround: false }, { metres: 5943.6, overGround: false }, 'D', 'Kobarid');
+  const aglZone = bounded({ metres: 304.8, overGround: true }, { metres: 914.4, overGround: true }, 'D', 'Agl');
+  const gndToAgl = bounded({ metres: 0, overGround: true }, { metres: 304.8, overGround: true }, 'D', 'GndAgl');
+  const mslRoom = limitsOver(mslZone, 500);
+  const aglRoom = limitsOver(aglZone, 500);
+
+  expect(limitText(mslZone.floor, mslRoom[0])).toBe('2900');
+  expect(wordsOf(mslZone)).toBe('D 2900');
+  expect(wordsOf(aglZone)).toBe('D 300 AGL');
+  expect(wordsOf(gndToAgl)).toBe('D to 300 AGL');
+  expect(zoneWords(mslZone, mslRoom, false)).toBe('D 2900');
+  expect(zoneWords(mslZone, mslRoom, false, towField)).toBe('D 2900 MSL');
+  expect(zoneWords(mslZone, mslRoom, true)).toBe('D to 5940');
+  expect(zoneWords(mslZone, mslRoom, true, towField)).toBe('D to 5940 MSL');
+  expect(zoneWords(aglZone, aglRoom, false)).toBe('D 800');
+  expect(zoneWords(aglZone, aglRoom, false, towField)).toBe('D 800 MSL');
+
+  expect(zoneChip(mslZone, mslRoom, false, '')).toContain('data-hold="Kobarid, from 2900 m MSL"');
+  expect(zoneChip(mslZone, mslRoom, true, '')).toContain('data-hold="Kobarid, GND–5940 m MSL"');
 });
