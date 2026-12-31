@@ -30,22 +30,27 @@ export function ownTexts<T extends { readonly hour: Hour }>(
 }
 
 /**
- * Which of the hours `apart` from each other have a text in a row: every one, or if there is no room every second or third one of the clock,
- * so that rows line up, and always the hour `now` without the neighbours that it would touch.
+ * Which of some hours have a text in a row: that of the hour `now`, then those that the row of hours has too, then those of frames several hours
+ * apart, each with room for the widest text to the ones before.
  */
 export function onClock(
-  { own, apart }: ReturnType<typeof ownTexts>,
+  own: readonly { readonly hour: Hour }[],
   texts: readonly (string | null)[],
   hourWide: number,
   now?: number
 ): readonly boolean[] {
-  const every = everyIn(texts, hourWide * apart);
-  const at =
-    now === undefined ? -1 : own.findIndex(({ hour }, i) => hour.hour === Math.round(now) && texts[i] !== null);
-  const count = (i: number): number => (apart === 1 ? own[i]!.hour.hour : i);
-  return texts.map(
-    (text, i) => text !== null && (i === at || (count(i) % every === 0 && (at < 0 || Math.abs(i - at) >= every)))
-  );
+  const every = everyIn(texts, hourWide);
+  const hours = own.map(({ hour }) => hour.hour);
+  const shown = new Set<number>();
+  const show = (isMeant: (hour: number, i: number) => boolean): void =>
+    hours.forEach((hour, i) => {
+      const hasRoom = [...shown].every(other => Math.abs(hours[other]! - hour) >= every);
+      if (texts[i] !== null && hasRoom && isMeant(hour, i)) shown.add(i);
+    });
+  if (now !== undefined) show(hour => hour === Math.round(now));
+  show(hour => hour % every === 0);
+  show((hour, i) => (hours[i + 1] ?? Infinity) - hour > 1 && hour - (hours[i - 1] ?? -Infinity) > 1);
+  return texts.map((_, i) => shown.has(i));
 }
 
 /** The wind and its gusts as they are written: several days ahead in coarse steps and in one of eight directions. */

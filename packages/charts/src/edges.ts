@@ -18,11 +18,10 @@ interface Hours {
 }
 /** The greatest climb rate as a number on the colour of its band. */
 export function climbRow(format: Format, { airs, x, now }: Hours): string {
-  const row = ownTexts(airs);
-  const { own, apart } = row;
+  const { own, apart } = ownTexts(airs);
   const texts = own.map(({ hour, lift }) => (lift ? climbText(format, lift.climb, hour) : null));
   const wide = x(apart) - x(0);
-  const shown = onClock(row, texts, x(1) - x(0), now);
+  const shown = onClock(own, texts, x(1) - x(0), now);
   return own
     .map(({ hour, lift }, i) => (lift && shown[i] ? climbChip(x(hour.hour), texts[i]!, lift.climb, wide) : ''))
     .join('');
@@ -55,10 +54,9 @@ export const groundNumber = (x: number, h: number, text: string): string =>
   words('ground-number', x, h - 4, text, { size: 'xs', anchor: 'middle' });
 /** At ground `z` m above the sea. */
 export function warmthRow(format: Format, h: number, z: number, { airs, x, now }: Hours): string {
-  const row = ownTexts(airs);
-  const { own } = row;
+  const { own } = ownTexts(airs);
   const temps = own.map(({ hour }) => groundTemp(hour, z));
   const texts = temps.map(temp => (temp === null ? null : format.degrees(temp)));
-  const shown = onClock(row, texts, x(1) - x(0), now);
+  const shown = onClock(own, texts, x(1) - x(0), now);
   return own.map(({ hour }, i) => (shown[i] ? groundNumber(x(hour.hour), h, texts[i]!) : '')).join('');
 }

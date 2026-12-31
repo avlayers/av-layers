@@ -49,3 +49,14 @@ it('has the climb rate of the current hour, and else those of the hours that hav
   expect(hours(13)).toEqual([10, 13]);
   expect(hours(12)).toEqual([10, 12, 14]);
 });
+it('has the climb rates of a day that goes from every hour to every third one', () => {
+  const airs = [6, 7, 8, 11, 14, 17].map(h => read({ ...hour(h), lift: { ...hour(h).lift, top: 2000, climb: 1 } }));
+  const hours = (now: number, wide: number) =>
+    [...climbRow(format, { airs, x: h => h * wide, now }).matchAll(/x="([\d.]+)"[^>]*>[^<]+<\/text>/g)].map(([, x]) =>
+      Math.round(Number(x) / wide)
+    );
+  for (const now of [8, 11, 14, 17]) expect(hours(now, 18), String(now)).toEqual([6, 8, 11, 14, 17]);
+  /* room for one in three hours */
+  expect(hours(11, 11)).toEqual([6, 11, 14, 17]);
+  expect(hours(8, 11)).toEqual([8, 11, 14, 17]);
+});
