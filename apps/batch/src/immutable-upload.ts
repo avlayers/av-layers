@@ -9,6 +9,10 @@ const MAX_RECEIPT_HEAD_OPERATIONS = 16;
 const MAX_UPLOAD_OPERATIONS = 4;
 // Resends after 1, 2, 4, 8 and 8 s.
 const CONFLICT_RETRIES = 5;
+// A `createFirst` write sends one conditional PUT and is proved by the ETag it returns. Above this size, or once a store
+// has refused one (a resumed shard meets mostly existing objects), the HEAD comes first so no body is sent in vain.
+const CREATE_FIRST_MAX_BYTES = 8 * 1024 * 1024;
+const refusedCreate = new WeakSet<object>();
 
 /** SHA-256 of a remote object, read in 4 MiB ranges pinned to `head.etag`. */
 export async function hashRemoteObject(store: Pick<ObjectStorage, 'get'>, key: string, head: { size: number; etag: string }, signal?: AbortSignal): Promise<string> {
@@ -82,10 +86,12 @@ export async function verifyPrefixReceipts(
 /**
  * Writes `bytes` once under an immutable key and returns its receipt. `expectedSha256` rejects changed local bytes
  * before any request. A retry proves every byte of an existing object and never overwrites it;
- * `requireDigestMetadata` also requires its `sha256` metadata.
+ * `requireDigestMetadata` also requires its `sha256` metadata. `createFirst`, for objects that are new on a normal run,
+ * sends the PUT first (see CREATE_FIRST_MAX_BYTES): R2 refuses a body whose Content-MD5 differs, so a returned MD5 ETag
+ * proves the stored bytes.
  */
 export async function writeImmutable(store: Pick<ObjectStorage, 'get' | 'head' | 'put'>, key: string, bytes: Uint8Array, options: {
-  contentType: string; signal?: AbortSignal; expectedSha256?: string; requireDigestMetadata?: boolean;
+  contentType: string; signal?: AbortSignal; expectedSha256?: string; requireDigestMetadata?: boolean; createFirst?: boolean;
 }): Promise<ObjectReceipt> {
   const { contentType, signal, expectedSha256, requireDigestMetadata = false } = options;
   signal?.throwIfAborted();
@@ -101,19 +107,26 @@ export async function writeImmutable(store: Pick<ObjectStorage, 'get' | 'head' |
     if (await hashRemoteObject(store, key, head, signal) !== sha) throw new Error(`Immutable object hash mismatch: ${key}`);
     return { key, bytes: head.size, sha256: sha, etag: head.etag };
   };
-  const existing = await proveExisting();
-  if (existing) return existing;
+  const createFirst = options.createFirst === true && bytes.byteLength <= CREATE_FIRST_MAX_BYTES && !refusedCreate.has(store);
+  if (!createFirst) {
+    const existing = await proveExisting();
+    if (existing) return existing;
+  }
   signal?.throwIfAborted();
+  let returnedEtag: string | void;
   // R2 can answer a conditional create with 409 (under the builds/ lock) or 412 while HEAD still finds no object, e.g.
   // while another write of the key commits. If-None-Match: * never overwrites, so wait and send it again.
   for (let attempt = 0; ; attempt++) {
-    try { await store.put(key, bytes, { ifNoneMatch: '*', signal }, contentType, md5.toString('base64'), { sha256: sha }); break; }
+    try { returnedEtag = await store.put(key, bytes, { ifNoneMatch: '*', signal }, contentType, md5.toString('base64'), { sha256: sha }); break; }
     catch (error) {
       // A timeout or abort can follow a successful create. Reconcile before deciding whether to retry.
+      const status = (error as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode, refused = status === 409 || status === 412;
       const existing = await proveExisting();
-      if (existing) return existing;
-      const status = (error as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode;
-      if (status !== 409 && status !== 412) throw error;
+      if (existing) {
+        if (createFirst && refused) refusedCreate.add(store);
+        return existing;
+      }
+      if (!refused) throw error;
       if (attempt === CONFLICT_RETRIES) throw new Error(`Immutable PUT conflict (HTTP ${status}) with no object: ${key}`, { cause: error });
       // The ray id and body let Cloudflare trace a 409 that no XML error explains.
       const { $response, $responseBodyText } = error as { $response?: { headers?: Record<string, string> }; $responseBodyText?: string };
@@ -122,7 +135,12 @@ export async function writeImmutable(store: Pick<ObjectStorage, 'get' | 'head' |
     }
   }
   signal?.throwIfAborted();
-  const head = await store.head(key, signal), etag = `"${md5.toString('hex')}"`;
+  const etag = `"${md5.toString('hex')}"`;
+  if (createFirst && returnedEtag !== undefined) {
+    if (returnedEtag !== etag) throw new Error(`R2 single-PUT MD5 ETag mismatch: ${key}`);
+    return { key, bytes: bytes.byteLength, sha256: sha, etag };
+  }
+  const head = await store.head(key, signal);
   if (!head || head.size !== bytes.byteLength || head.etag !== etag) throw new Error(`R2 single-PUT MD5 ETag or size mismatch: ${key}`);
   if (requireDigestMetadata && head.metadata?.sha256 !== sha) throw new Error(`Immutable object digest metadata mismatch: ${key}`);
   const length = Math.min(bytes.byteLength, 32), tail = await store.get(key, { offset: bytes.byteLength - length, length }, length, signal);

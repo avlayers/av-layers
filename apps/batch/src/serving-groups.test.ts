@@ -37,8 +37,9 @@ class Store extends MemoryStorage {
   override async head(key: string) { const item = await super.head(key); return item ? { ...item, metadata: this.metadata.get(key) } : null; }
   override async put(key: string, bytes: Uint8Array, condition: { ifMatch?: string; ifNoneMatch?: '*' }, _type?: string, _md5?: string, metadata?: Record<string, string>) {
     this.buffers.push(bytes.buffer);
-    await super.put(key, bytes, condition);
+    const etag = await super.put(key, bytes, condition);
     if (metadata) this.metadata.set(key, metadata);
+    return etag;
   }
 }
 function packed(firstFrame: number, frameCount: number) {
@@ -192,7 +193,8 @@ it('cleans staged files after a later failure and retries immutable completed ou
   input.store.set(key, original);
   const before = input.store.buffers.length;
   await expect(writeServingGroups(input)).resolves.toMatchObject({ shards: expect.arrayContaining([expect.objectContaining({ firstFrame: 24, frameCount: 16 })]) });
-  expect(input.store.buffers.length - before).toBe(1);
+  // One refused create-first PUT, then the HEAD comes first and only the missing shard is sent.
+  expect(input.store.buffers.length - before).toBe(2);
 });
 it('uploads with one reusable buffer per lane, preserves order and exact bytes, and reserves every lane', async () => {
   disk.shardBytes = 75 * 1024;
