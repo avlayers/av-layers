@@ -151,8 +151,8 @@ it('the call is stricter for a student than for a cross-country pilot', () => {
   expect(say(windy, { limits: LOOSE })).toBe('ok');
 });
 it('the day ends with the daylight at the place', () => {
-  const evening = (hour: number) => facts(noon({ at: Date.UTC(2026, 2, 24, hour) }), slope()).dark;
-  expect([evening(17), evening(19)]).toEqual([false, true]);
+  const evening = (hour: number) => facts(noon({ at: Date.UTC(2026, 2, 24, hour) }), slope()).light;
+  expect([evening(17), evening(18), evening(19)]).toEqual(['day', 'dusk', 'dark']);
 });
 it('finds every run of hours, and the longest one, the first of two equal ones', () => {
   const verdicts = { o: 'ok', c: 'care', n: 'no' } as const;

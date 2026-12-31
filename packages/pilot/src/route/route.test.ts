@@ -63,7 +63,8 @@ describe('checks of a stretch', () => {
     ['care low-top', over(lift(GROUND + 300, 2))],
     ['no low-top', over(lift(GROUND + 50, 2))],
     ['no low-top', over(lift(GROUND - 200, 2))],
-    ['no dark', over(noon({ speed: 0 }), { dark: true })]
+    ['care dusk', over(noon({ speed: 0 }), { light: 'dusk' })],
+    ['no dark', over(noon({ speed: 0 }), { light: 'dark' })]
   ])('%s', (said, air) => {
     expect(say(air)).toBe(said);
   });

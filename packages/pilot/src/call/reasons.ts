@@ -5,6 +5,7 @@ export const REASONS = {
   missing: { icon: 'help', name: 'No forecast' },
   offline: { icon: 'nosignal', name: 'No signal' },
   dark: { icon: 'moon', name: 'Night' },
+  dusk: { icon: 'moon', name: 'Dusk' },
   storm: { icon: 'storm', name: 'Thunderstorm' },
   'storm-near': { icon: 'storm', name: 'Storms nearby' },
   'storm-grow': { icon: 'storm', name: 'Storm risk' },

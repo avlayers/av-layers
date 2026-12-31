@@ -73,8 +73,10 @@ describe('the weather', () => {
       (_at, minutes) =>
         air(minutes > minute ? noon({ speed: 0, rain: 3 }) : CALM);
     expect([6, 8].map(minute => say({ over: rainFrom(minute) }))).toEqual(['no rain', 'ok']);
-    const dusk: AirOver = (_at, minutes) => ({ ...air(CALM), dark: minutes > 6 });
-    expect(say({ over: dusk })).toBe('no dark');
+    const night: AirOver = (_at, minutes) => ({ ...air(CALM), light: minutes > 6 ? 'dark' : 'day' });
+    expect(say({ over: night })).toBe('no dark');
+    const dusk: AirOver = (_at, minutes) => ({ ...air(CALM), light: minutes > 6 ? 'dusk' : 'day' });
+    expect(say({ over: dusk })).toBe('care dusk');
   });
   it('is missing where the forecast is missing', () => {
     expect(say({ over: null })).toBe('unknown missing');

@@ -31,7 +31,7 @@ const THUMBS: Readonly<Record<Colour, Draw>> = {
 
 function lightOf({ facts }: Assessment): 'storm' | 'dusk' | null {
   if (isStormy(facts?.storm)) return 'storm';
-  return facts?.dark ? 'dusk' : null;
+  return facts && facts.light !== 'day' ? 'dusk' : null;
 }
 /** Pictures that need no number (also keeps XC free of eager tile downloads in the picker). */
 const PLAIN: ReadonlySet<Colour> = new Set(['stars', 'ridge', 'vertical', 'xc']);

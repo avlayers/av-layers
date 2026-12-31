@@ -2,9 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { read, windAt, type Hour } from '@av/air';
 import { SURFACE_VISIBILITY_BANDS_M } from '@av/soaring';
-import { solarPosition } from '@av/solar';
+import { DEFAULT_HORIZON_DEG, solarPosition } from '@av/solar';
 import { blow, field, GROUND, judge, noon, say, slope } from '../../test/noon.ts';
-import { facts, isDark, isLifting, windOnGround } from '../facts.ts';
+import { facts, isDark, isLifting, lightAt, TWILIGHT_DEG, windOnGround } from '../facts.ts';
 import { checkOf, SIGHT } from './index.ts';
 
 const cloudy = (change: Partial<Hour['cover']>): Hour['cover'] => ({ all: 0, low: 0, mid: 0, high: 0, ...change });
@@ -114,12 +114,30 @@ it('visibility near the ground, m', () => {
     'ok'
   ]);
 });
-it('daylight until the sun is 6° below the horizon', () => {
+it('in limits until sunset, dusk in civil twilight to -6°, dark after it, mirrored at dawn', () => {
   const place = slope();
-  const evening = Date.UTC(2026, 2, 24, 17);
-  const minutes = Array.from({ length: 180 }, (_, i) => evening + i * 60_000);
-  const first = minutes.find(at => isDark(place, at))!;
-  expect(solarPosition(place.lat, place.lon, first).elevationDeg).toBeCloseTo(-6, 0);
+  const evening = Array.from({ length: 180 }, (_, i) => Date.UTC(2026, 2, 24, 17) + i * 60_000);
+  const firstDusk = evening.find(at => lightAt(place, at) === 'dusk')!;
+  const firstDark = evening.find(at => isDark(place, at))!;
+  expect(solarPosition(place.lat, place.lon, firstDusk).elevationDeg).toBeCloseTo(DEFAULT_HORIZON_DEG, 0);
+  expect(solarPosition(place.lat, place.lon, firstDark).elevationDeg).toBeCloseTo(TWILIGHT_DEG, 0);
+  expect([firstDusk - 60_000, firstDusk, firstDark - 60_000, firstDark].map(at => say(noon({ at })))).toEqual([
+    'ok',
+    'care dusk',
+    'care dusk',
+    'no dark'
+  ]);
+  const morning = Array.from({ length: 180 }, (_, i) => Date.UTC(2026, 2, 24, 4) + i * 60_000);
+  const firstDawn = morning.find(at => lightAt(place, at) === 'dusk')!;
+  const firstDay = morning.find(at => lightAt(place, at) === 'day')!;
+  expect(solarPosition(place.lat, place.lon, firstDawn).elevationDeg).toBeCloseTo(TWILIGHT_DEG, 0);
+  expect(solarPosition(place.lat, place.lon, firstDay).elevationDeg).toBeCloseTo(DEFAULT_HORIZON_DEG, 0);
+  expect([firstDawn - 60_000, firstDawn, firstDay - 60_000, firstDay].map(at => say(noon({ at })))).toEqual([
+    'no dark',
+    'care dusk',
+    'care dusk',
+    'ok'
+  ]);
 });
 
 describe('values of an hour at a launch', () => {
