@@ -37,10 +37,8 @@ export function createSuccession(
   };
   /** Changes to the newer run of a list, if it has one. After a second failure in a row the run is marked as outdated. */
   async function renewRun(held: LiveRun, entry: CatalogModelEntry | undefined): Promise<void> {
-    if (held.isWithdrawn()) {
-      requests.forget('run', held.id);
-      return;
-    }
+    /* the next read forgets it (catalogue.ts checked()), and a withdrawal starts a draw; by now the screen may hold its replacement */
+    if (held.isWithdrawn()) return;
     const isDue = held.isStored || (entry?.available && isNewer(versionOf(entry), versionIn(held)));
     try {
       if (isDue) await switchRun(held);

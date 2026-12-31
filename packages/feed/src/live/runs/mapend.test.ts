@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiClient, PinnedBuild } from '@av/client';
-import type { CatalogModelEntry } from '@av/contracts/publication';
 import { buildOf, CYCLE, firstHours, HOUR, NO_STORAGE, NOW, PLACE } from '../../../test/served.ts';
+import { rowOf } from '../../../test/runs.ts';
 import { until } from '../../../test/until.ts';
 import { clockAt } from '../../clock.ts';
 import type { Choice } from '../../feed.ts';
@@ -10,22 +10,8 @@ import { createFrameResolver } from '../mapframe.ts';
 import { RequestCache } from '../requests.ts';
 import { createRuns } from './index.ts';
 
-const SPACING: Readonly<Record<string, number>> = { hrdps: 2500, rrfs: 3000, 'icon-eu': 7000, gfs: 25_000 };
-const rowOf = (build: PinnedBuild): CatalogModelEntry => {
-  const { model, cycle, buildId, expiresAt } = build.manifest;
-  return {
-    model,
-    cycle,
-    latestBuildId: buildId,
-    expiresAt,
-    available: true,
-    bounds: [-180, -90, 180, 90],
-    nominalDxMeters: SPACING[model]!
-  };
-};
-
 function server(...builds: PinnedBuild[]) {
-  const rows = builds.map(rowOf);
+  const rows = builds.map(build => rowOf(build));
   const api = {
     catalog: vi.fn(async () => rows),
     latest: vi.fn(async (model: string) => {
