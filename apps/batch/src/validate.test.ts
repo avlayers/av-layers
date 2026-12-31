@@ -94,6 +94,12 @@ describe('build provenance validation', () => {
     await expect(validateBuild(root, manifest, mask, product)).rejects.toBeInstanceOf(SyntaxError);
   });
 
+  it('rejects a build that lacks a configured frame', async () => {
+    const { root, manifest, mask, product } = await fixture();
+    const longer = { ...product, frameHours: [...product.frameHours, product.frameHours.at(-1)! + 1] };
+    await expect(validateBuild(root, manifest, mask, longer)).rejects.toThrow('Incomplete frame set');
+  });
+
   it('admits valid sidecar provenance and continues to artifact validation', async () => {
     const { root, manifest, mask, product } = await fixture();
     await expect(validateBuild(root, manifest, mask, product)).rejects.toMatchObject({ code: 'ENOENT', path: join(root, manifest.surfaces[0]!.coverage.maskKey) });
