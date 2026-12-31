@@ -12,6 +12,7 @@ const V1 = {
   'THIRD_PARTY_NOTICES.txt': 'notices of v1',
   _redirects: '/launches/ /launches 301\n',
   'manifest.webmanifest': '{"id":"/","name":"AV Layers","start_url":"/","scope":"/","display":"standalone"}',
+  'boot-error.js': '/* boot-error */',
   'assets/index-a1.js': 'import("./m-c3.js")',
   'assets/m-c3.js': '',
   'assets/l-b2.js': 'import"./l-d4.js"',
@@ -81,6 +82,7 @@ describe('v1 in front', () => {
     expect(manifest.urls).toEqual([
       '/v2/index.html',
       '/v2/manifest.webmanifest',
+      '/boot-error.js',
       '/assets/index-f6.css',
       '/assets/maplibre-gl-worker-h8.js',
       '/assets/skies-i9.json',

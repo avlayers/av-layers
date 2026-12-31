@@ -55,6 +55,8 @@ const versionsWith = (front: Front): readonly AppVersion[] =>
 
 /** Files that `/v2/` needs offline when v2 is at `/`. */
 const V2_PAGES = ['v2/index.html', 'v2/manifest.webmanifest'] as const;
+/** Shared classic script that offers Reload when the entry module fails to load. */
+const BOOT_SCRIPT = 'boot-error.js';
 /** Bundled package notices for v2, kept outside `assets/` so neither precache list pulls it in. */
 const V2_NOTICES = 'v2/THIRD_PARTY_NOTICES.txt';
 
@@ -110,9 +112,9 @@ async function checkSite(site: string): Promise<void> {
 /** Writes `/v2/precache.json` and returns its short revision hash. */
 async function writeV2Precache(site: string): Promise<string> {
   const assets = [...(await assetsOf(site, 'v2/index.html'))].sort();
-  const urls = ['/v2/index.html', '/v2/manifest.webmanifest', ...assets.map(file => `/${file}`)];
+  const urls = ['/v2/index.html', '/v2/manifest.webmanifest', `/${BOOT_SCRIPT}`, ...assets.map(file => `/${file}`)];
   const hash = createHash('sha256');
-  for (const page of V2_PAGES) hash.update(await readFile(join(site, page)));
+  for (const page of [...V2_PAGES, BOOT_SCRIPT]) hash.update(await readFile(join(site, page)));
   for (const file of assets) hash.update(file).update('\n');
   const revision = hash.digest('hex').slice(0, 8);
   await writeFile(join(site, 'v2/precache.json'), JSON.stringify({ revision, urls }));
