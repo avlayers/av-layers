@@ -1329,7 +1329,8 @@ describe('ApiClient.routePack', () => {
       ['unclipped south edge', southEdge, 1, encodeDayPack(build, southEdge, day1, {}, { columns: 16, rows: 16 })],
       ['out-of-range high day', block, layout.days.length, encodeDayPack(build, block, day1)],
       ['out-of-range negative day', block, -1, encodeDayPack(build, block, day1)],
-      ['network v1 for v2 request', block, 1, encodeDayPack(build, block, day1, {}, { version: 1 })]
+      ['version 1 from the network', block, 1, encodeDayPack(build, block, day1, {}, { version: 1 })],
+      ['version 1 from the device', block, 1, encodeDayPack(build, block, day1, {}, { version: 1 }), { 'x-av-device': '1' }]
     ];
     for (const [label, askedBlock, askedDay, body, headers] of cases) {
       const fetchImpl = vi.fn<typeof fetch>(async () => new Response(body, { headers }));
@@ -1343,7 +1344,7 @@ describe('ApiClient.routePack', () => {
     expect(await edgeApi.routePack(build, southEdge, 1)).toMatchObject({ block: southEdge, columns: 16, rows: 1, frames: day1 });
   });
 
-  it('validates day rollover across local midnight tied to the grid, supports v1 negotiation and device fallback, and preserves cancellation', async () => {
+  it('validates day rollover across local midnight tied to the grid, asks for version 2 only, and preserves cancellation', async () => {
     // Non-wrapping regional grid centred at 15°E (+1h solar offset): 03:00 local solar is 02:00 UTC.
     const regional = fixturePointBuild({
       frameHours: Array.from({ length: 30 }, (_, i) => i + 22),
@@ -1362,23 +1363,12 @@ describe('ApiClient.routePack', () => {
     const badSplit = apiWith(async () => new Response(encodeDayPack(regional, edgeBlock, ['f022', 'f023'])), { now: () => Date.parse(regional.manifest.createdAt) });
     await expect(badSplit.routePack(regional, edgeBlock, 0)).rejects.toBeInstanceOf(InvalidApiResponseError);
 
-    // Supported unversioned v1 negotiation admits valid v1 and still rejects wrong-day v1.
-    let wrongV1 = true;
-    const negFetch = vi.fn<typeof fetch>(async input => String(input).endsWith('&version=2')
-      ? Response.json({ title: 'invalid-query', detail: 'Unknown query parameter: version' }, { status: 400 })
-      : new Response(encodeDayPack(regional, edgeBlock, wrongV1 ? layout.days[1]! : layout.days[0]!, {}, { version: 1 })));
-    const negApi = apiWith(negFetch, { now: () => Date.parse(regional.manifest.createdAt), retryDelayMs: 0 });
-    await expect(negApi.routePack(regional, edgeBlock, 0)).rejects.toBeInstanceOf(InvalidApiResponseError);
-    wrongV1 = false;
-    expect(await negApi.routePack(regional, edgeBlock, 0)).toMatchObject({ version: 1, columns: 5, rows: 11, frames: layout.days[0] });
-
-    // Identified held-device v1 pack is accepted when matching, rejected when wrong day.
-    const heldOk = apiWith(async () => new Response(encodeDayPack(regional, edgeBlock, layout.days[0]!, {}, { version: 1 }), { headers: { 'x-av-device': '1' } }),
-      { now: () => Date.parse(regional.manifest.createdAt) });
-    expect((await heldOk.routePack(regional, edgeBlock, 0)).version).toBe(1);
-    const heldWrongDay = apiWith(async () => new Response(encodeDayPack(regional, edgeBlock, layout.days[1]!, {}, { version: 1 }), { headers: { 'x-av-device': '1' } }),
-      { now: () => Date.parse(regional.manifest.createdAt) });
-    await expect(heldWrongDay.routePack(regional, edgeBlock, 0)).rejects.toBeInstanceOf(InvalidApiResponseError);
+    // An API that refuses the version is an error, not a request for another version.
+    const refusing = vi.fn<typeof fetch>(async () => Response.json({ title: 'invalid-query', detail: 'Unknown query parameter: version' }, { status: 400 }));
+    await expect(apiWith(refusing, { now: () => Date.parse(regional.manifest.createdAt), retryDelayMs: 0 }).routePack(regional, edgeBlock, 0)).rejects.toMatchObject({ status: 400 });
+    expect(refusing).toHaveBeenCalledTimes(1);
+    expect(await apiWith(async () => new Response(encodeDayPack(regional, edgeBlock, layout.days[0]!)), { now: () => Date.parse(regional.manifest.createdAt) })
+      .routePack(regional, edgeBlock, 0)).toMatchObject({ version: 2, columns: 5, rows: 11, frames: layout.days[0] });
 
     // Transport cancellation stays intact.
     const cancelApi = apiWith(async (_url, init) => untilAbort(init), { now: () => Date.parse(regional.manifest.createdAt) });
