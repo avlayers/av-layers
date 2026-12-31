@@ -887,4 +887,54 @@ describe('Option A launch-fit, map mark, and PointCard WindRose agreement (#465)
       vi.useRealTimers();
     }
   });
+
+  it('re-writes every stored fit and hazard on style.load even when layers are already present', async () => {
+    vi.useFakeTimers();
+    const map = fakeMap(), key = {};
+    const samples = vi.fn((_build, request) => Promise.resolve({
+      points: request.points.map((_point: unknown, index: number) => ({
+        index,
+        sample: {
+          frames: [{
+            id: 'f1',
+            layers: index === 0
+              ? { ...clearLayers, 'wind-gust-10m': validLayer(20 / 3.6) }
+              : { ...clearLayers, 'precip-rate': validLayer(5), 'wind-gust-10m': validLayer(20 / 3.6) }
+          }]
+        }
+      }))
+    }));
+    const wind = (): LaunchWind => ({
+      key, buildId: 'b1', frame: 'f1', validMs: Date.parse(build.manifest.frames[0]!.validTime),
+      sample: () => ({ mps: 15 / 3.6, fromDeg: 180 })
+    });
+    const channel = new SitesChannel(
+      map as unknown as Map,
+      view({ windVisible: true }),
+      new SiteCatalog(async url => Number(/(\d+)\.json$/.exec(url)![1]) === tileKey(46, 7) ? tile(['Clear Launch', 'Rainy Launch'], 46, 7, [southSite.wind, southSite.wind]) : {}),
+      24, () => {}, wind,
+      { api: { samples } as never, current: () => ({ build, frame: 'f1' }) }
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(601);
+      expect(map.layers['av-sites-dot']).toBeDefined();
+      expect(map.states[0]).toBe(FIT_ON);
+      expect(map.hazards[0]).toBe('clear');
+      expect(map.hazards[1]).toBe('hazard');
+
+      // Simulate MapLibre rebuilding style after WebGL context restore: layers remain, feature state is emptied.
+      for (const id of Object.keys(map.states)) delete map.states[Number(id)];
+      for (const id of Object.keys(map.hazards)) delete map.hazards[Number(id)];
+      expect(map.states[0]).toBeUndefined();
+      expect(map.hazards[1]).toBeUndefined();
+
+      map.fire('style.load');
+      expect(map.states[0]).toBe(FIT_ON);
+      expect(map.hazards[0]).toBe('clear');
+      expect(map.hazards[1]).toBe('hazard');
+    } finally {
+      channel.destroy();
+      vi.useRealTimers();
+    }
+  });
 });
