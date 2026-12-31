@@ -1,7 +1,7 @@
 /** Where and when the open route or glide lands, and the commands of the page for the driver. */
 import { roughArrival } from '@av/contracts/route-limits';
 import { distance, lengthOf, type Pos } from '@av/pilot';
-import { act, beforeDraw, define, missedMoment, openPage, pickupPlan, S, timeText } from '@av/state';
+import { act, beforeDraw, define, isLoadingCommand, missedMoment, openPage, pickupPlan, S, timeText } from '@av/state';
 import { glideNow } from '../glide/model.ts';
 import { nameOfTurn } from '../map/near.ts';
 import { landsAt, roughText, routeNow, routeSpeedNow } from '../route/flight.ts';
@@ -61,9 +61,10 @@ export function endNow(): End | null {
 export const inTens = (t: number, round = Math.round): number => round(t * 6) / 6;
 /** The landing for this page is chosen in the glide: its code is loading, or it is open. */
 let choosing: 'soon' | 'now' | null = null;
-/* the page opens again with the landing */
+/* the page opens again with the landing; a glide that failed to load or was left on the way is forgotten */
 beforeDraw(() => {
   if (S.pane === 'glide' && choosing) choosing = 'now';
+  if (choosing === 'soon' && !isLoadingCommand()) choosing = null;
   if (choosing !== 'now') return;
   const isChosen = glideEnd() !== null;
   if (S.pane !== 'glide' || isChosen) choosing = null;
