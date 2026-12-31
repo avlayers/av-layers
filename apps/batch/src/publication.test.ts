@@ -1064,16 +1064,14 @@ describe('concurrent rollback verification', () => {
     return { root, manifest, store };
   }
 
-  it('bounds concurrent provenance, shard, and artifact verification during rollback', async () => {
+  it('bounds concurrent provenance and shard verification during rollback', async () => {
     const { manifest, store } = await largePublished(12, 6);
     const get = store.get.bind(store), head = store.head.bind(store);
     let provActive = 0, provPeak = 0, provStarted = 0;
     let shardActive = 0, shardPeak = 0, shardStarted = 0;
-    let artActive = 0, artPeak = 0, artStarted = 0;
-    let releaseProv!: () => void, releaseShard!: () => void, releaseArt!: () => void;
+    let releaseProv!: () => void, releaseShard!: () => void;
     const provGate = new Promise<void>(resolve => { releaseProv = resolve; });
     const shardGate = new Promise<void>(resolve => { releaseShard = resolve; });
-    const artGate = new Promise<void>(resolve => { releaseArt = resolve; });
 
     store.get = async (key, range, maxBytes, signal) => {
       if (key.includes('/provenance/f')) {
@@ -1089,11 +1087,6 @@ describe('concurrent rollback verification', () => {
         try { await shardGate; return await head(key); }
         finally { shardActive--; }
       }
-      if (key.endsWith('.pmtiles')) {
-        artActive++; artPeak = Math.max(artPeak, artActive); artStarted++;
-        try { await artGate; return await head(key); }
-        finally { artActive--; }
-      }
       return head(key);
     };
 
@@ -1106,20 +1099,14 @@ describe('concurrent rollback verification', () => {
     expect(shardPeak).toBe(4);
     releaseShard();
 
-    await waitFor(() => expect(artStarted).toBe(8));
-    expect(artPeak).toBe(8);
-    releaseArt();
-
     await run;
     expect(provStarted).toBe(manifest.frames.length);
     expect(shardStarted).toBe(manifest.surfaces[0]!.samples.shards.length);
-    expect(artStarted).toBe(manifest.artifacts.length);
     expect(provPeak).toBe(8);
     expect(shardPeak).toBe(4);
-    expect(artPeak).toBe(8);
   });
 
-  it.each(['corrupt-shard', 'missing-artifact', 'corrupt-provenance'] as const)('fails fast without admitting remaining work on %s', async defect => {
+  it.each(['corrupt-shard', 'corrupt-provenance'] as const)('fails fast without admitting remaining work on %s', async defect => {
     const { manifest, store } = await largePublished(12, 6);
     const before = store.objects.get(POINTER)!.bytes.slice();
     const get = store.get.bind(store), head = store.head.bind(store);
@@ -1131,16 +1118,6 @@ describe('concurrent rollback verification', () => {
       store.objects.get(target)!.bytes[0] ^= 1;
       store.head = async key => {
         if (key.includes('/samples/')) {
-          started++;
-          if (key !== target) await gate;
-        }
-        return head(key);
-      };
-    } else if (defect === 'missing-artifact') {
-      const target = manifest.artifacts[0]!.tilesKey;
-      store.objects.delete(target);
-      store.head = async key => {
-        if (key.endsWith('.pmtiles')) {
           started++;
           if (key !== target) await gate;
         }
@@ -1159,9 +1136,7 @@ describe('concurrent rollback verification', () => {
     }
 
     const expectedLimit = defect === 'corrupt-shard' ? 4 : 8;
-    const expectedError = defect === 'corrupt-shard' ? 'Remote object corrupt'
-      : defect === 'missing-artifact' ? 'Remote object missing or invalid size or metadata'
-        : 'Rollback provenance missing or corrupt';
+    const expectedError = defect === 'corrupt-shard' ? 'Remote object corrupt' : 'Rollback provenance missing or corrupt';
     const work = rollback(store, 'gfs', id, authority, now).catch(error => error).finally(() => { settled = true; });
     await waitFor(() => expect(started).toBe(expectedLimit));
     expect(settled).toBe(false);
@@ -1171,8 +1146,8 @@ describe('concurrent rollback verification', () => {
     expect(store.objects.get(POINTER)!.bytes).toEqual(before);
   });
 
-  it('propagates abort during concurrent provenance, shard, and artifact verification without writing pointer', async () => {
-    for (const stage of ['provenance', 'shard', 'artifact'] as const) {
+  it('propagates abort during concurrent provenance and shard verification without writing pointer', async () => {
+    for (const stage of ['provenance', 'shard'] as const) {
       const { store } = await largePublished(12, 6);
       const before = store.objects.get(POINTER)!.bytes.slice();
       const controller = new AbortController();
@@ -1188,9 +1163,8 @@ describe('concurrent rollback verification', () => {
           return get(key, range, maxBytes, signal);
         };
       } else {
-        const match = stage === 'shard' ? (key: string) => key.includes('/samples/') : (key: string) => key.endsWith('.pmtiles');
         (store as ObjectStorage).head = async (key, signal) => {
-          if (match(key)) {
+          if (key.includes('/samples/')) {
             started++;
             controller.abort(new Error(`abort ${stage}`));
             signal?.throwIfAborted();
@@ -1205,7 +1179,7 @@ describe('concurrent rollback verification', () => {
     }
   });
 
-  it.each(['corrupt-shard', 'missing-artifact', 'corrupt-provenance'] as const)(
+  it.each(['corrupt-shard', 'corrupt-provenance'] as const)(
     'aborts sibling in-flight reads promptly on %s while rethrowing the root cause',
     async defect => {
       const { manifest, store } = await largePublished(12, 6);
@@ -1228,16 +1202,6 @@ describe('concurrent rollback verification', () => {
           }
           return head(key);
         };
-      } else if (defect === 'missing-artifact') {
-        const target = manifest.artifacts[0]!.tilesKey;
-        store.objects.delete(target);
-        (store as ObjectStorage).head = async (key, signal) => {
-          if (key.endsWith('.pmtiles')) {
-            started++;
-            if (key !== target) return waitAbort(signal);
-          }
-          return head(key);
-        };
       } else {
         const target = `builds/gfs/${id}/provenance/${manifest.frames[0]!.id}.json`;
         store.objects.get(target)!.bytes[0] ^= 1;
@@ -1251,9 +1215,7 @@ describe('concurrent rollback verification', () => {
       }
 
       const expectedLimit = defect === 'corrupt-shard' ? 4 : 8;
-      const expectedError = defect === 'corrupt-shard' ? 'Remote object corrupt'
-        : defect === 'missing-artifact' ? 'Remote object missing or invalid size or metadata'
-          : 'Rollback provenance missing or corrupt';
+      const expectedError = defect === 'corrupt-shard' ? 'Remote object corrupt' : 'Rollback provenance missing or corrupt';
       await expect(rollback(store, 'gfs', id, authority, now)).rejects.toThrow(expectedError);
       expect(started).toBe(expectedLimit);
       expect(siblingAborts).toBe(expectedLimit - 1);

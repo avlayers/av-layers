@@ -39,8 +39,8 @@ export interface WholeDomainFrameResult extends ForecastRun {
   capacity: WholeDomainCapacity;
   metrics: {
     frames: Record<string, FrameSummary>;
-    phasesMs: { acquireMs: number; deriveMs: number; packMs: number; renderMs: number };
-    renderer: Record<string, unknown>;
+    phasesMs: { acquireMs: number; deriveMs: number; packMs: number };
+    packFinishWallMs: number;
     acquisition: Record<string, unknown>;
     elapsedMs: number;
     peakRssBytes: number;
@@ -235,7 +235,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       completedFrames++;
       phase = 'write-progress';
       await journal('progress', { state: 'rendered-frame', buildId, hour, completedFrames, elapsedMs: Date.now() - started,
-        phasesMs: { acquireMs, deriveMs, packMs, renderMs: 0 }, peakRssBytes: process.resourceUsage().maxRSS * 1024 });
+        phasesMs: { acquireMs, deriveMs, packMs }, peakRssBytes: process.resourceUsage().maxRSS * 1024 });
     }
     frameHour = null; phase = 'finalize-pack';
     const tPack = Date.now();
@@ -259,8 +259,8 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     }
     packMs += Date.now() - tPack;
     return { cycle, forcingCycle: session.forcingCycle, forcingModel: session.forcingModel, frames, receipts, surfaces, capacity, metrics: {
-      frames: summaries, phasesMs: { acquireMs, deriveMs, packMs, renderMs: 0 },
-      renderer: { native: { tiles: 0 }, fine: { tiles: 0 }, packFinishWallMs }, acquisition: acquisition.stats,
+      frames: summaries, phasesMs: { acquireMs, deriveMs, packMs },
+      packFinishWallMs, acquisition: acquisition.stats,
       elapsedMs: Date.now() - started, peakRssBytes: process.resourceUsage().maxRSS * 1024
     } };
   } catch (caught) {

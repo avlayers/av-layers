@@ -227,7 +227,6 @@ describe('whole-domain parallel receipt integrity', () => {
     ['provenance-duplicate', receipt => { receipt.provenance.push(structuredClone(receipt.provenance[0]!)); }, /provenance/],
     ['provenance-hour', receipt => { receipt.provenance[0]!.hour += 1; }, /provenance/],
     ['provenance-key', receipt => { receipt.provenance[0]!.key = 'builds/other/provenance/f002.json'; }, /provenance/],
-    ['artifact-extra', receipt => { receipt.artifacts.push({ layer: 'usable-lift-msl', frame: 'f002', tilesKey: 'builds/tampered/tampered/x.pmtiles', tilesSha256: 'a'.repeat(64) }); }, /artifacts/],
     ['metric-frames', receipt => { receipt.metrics.frames = { f999: Object.values(receipt.metrics.frames)[0]! }; }, /metric frames/],
     ['metric-summary', receipt => { Object.values(receipt.metrics.frames)[0]!['usable-lift-msl']!.valid = -1; }, /usable-lift-msl/],
     ['surface-missing', receipt => { receipt.surfaces.pop(); }, /surface set/],
