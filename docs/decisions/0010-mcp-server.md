@@ -26,8 +26,11 @@ anyone can spend the owner's Cloudflare bill.
 
 - The API bundle, its routes and its rate limits are unchanged.
 - Each tool call costs two Durable Object calls besides its API reads.
-- Cloudflare has no hard spend cap, so the account also needs a billing alert
-  and [rate limits](../../apps/mcp/README.md#spend-cap).
+- Cloudflare Workers has a monthly spend limit (alert-only or blocking) for
+  Workers requests and CPU, excluding R2 and Durable Objects. The account uses
+  alert-only mode alongside an account billing alert and
+  [rate limits](../../apps/mcp/README.md#spend-cap); see the
+  [runbook](../runbook.md#a-cloudflare-spend-alert-arrives).
 - Answers use model ground; terrain-corrected heights wait for a server DEM
   decoder.
 

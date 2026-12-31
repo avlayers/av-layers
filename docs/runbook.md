@@ -141,6 +141,28 @@ The next newer cycle publishes over it, so if code caused the fault, revert that
 build the withdrawn cycle again after the fix, [start a new build](#a-model-is-stale-or-missing)
 with `-f cycle=CYCLE -f allow-same-cycle=true`. Without the flag the run skips and stays green.
 
+## A Cloudflare spend alert arrives
+
+Two alerts email the owner at 80% and 100% of the threshold: the Workers spend alert
+(configured in alert-only mode via the `cf` CLI `--action notification`, as the dashboard form
+saves a blocking limit; see
+[Cloudflare spend management](https://developers.cloudflare.com/billing/manage/spend-management/cli/))
+and the account-wide budget alert (**Manage Account → Billing → Billable Usage**, which covers all
+usage-based products). Keep Workers spend management in alert-only mode; blocking mode cuts off
+every Worker with error 1103 and removes the forecast for every pilot at once.
+
+1. Open the Cloudflare dashboard to identify the Worker and route driving usage.
+2. Switch off features in this order until usage drops. Each change takes effect after a deploy:
+   1. **Satellite imagery:** delete `VITE_SATELLITE_TILES` from the `production` GitHub
+      environment variables and run `deploy.yml` (`environment=production`). To switch back on,
+      restore `VITE_SATELLITE_TILES` and run `deploy.yml`.
+   2. **MCP:** set `AV_MCP_MONTHLY_UNITS` and `AV_MCP_DAILY_UNITS` in
+      `apps/mcp/wrangler.json` (`env.production.vars`) to `1334` — the minimum `config()` accepts
+      ([`apps/mcp/src/config.ts`](../apps/mcp/src/config.ts); `0` returns 503 and fails the deploy
+      check) — and deploy. To switch back on, revert the commit and deploy.
+   3. **Task search:** lower `limit` on `ESTIMATE_RATE_LIMITER` in `apps/api/wrangler.json`
+      (`env.production.ratelimits`) and deploy. To switch back on, revert the commit and deploy.
+
 ## Launch weeks
 
 For a few days around an announcement, merge only fixes.
