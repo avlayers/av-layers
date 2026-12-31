@@ -112,7 +112,7 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     name: 'Fog',
     see: 'White from the surface',
     means: 'Landing obscured, launch possibly clear',
-    how: `Saturated layer from {height ${R.fogMin}} depth, or visibility below {distance ${R.fogSight}}`
+    how: `Saturated layer from {height ${R.fogMin}} depth under low cloud over ${R.coverBroken * 100}%, up to {height ${R.fogDeep}}, or visibility below {distance ${R.fogSight}}. Shallow valley fog is often missed`
   },
   'high-cloud': {
     name: 'High cloud',

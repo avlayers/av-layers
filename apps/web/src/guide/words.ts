@@ -92,7 +92,7 @@ export const CHART_LINES: readonly (readonly [name: string, title: string, ...en
   ['freezing-level', WORDS.freeze.name, '{temperature 0}'],
   ['isotherm', 'Isotherms', 'Equal temperature']
 ];
-export type ChartRow = 'climb' | 'torn' | 'suck' | 'cover' | 'ground' | 'humid' | 'barb';
+export type ChartRow = 'climb' | 'torn' | 'suck' | 'cover' | 'ground' | 'model' | 'humid' | 'barb';
 export const CHART_ROWS: readonly (readonly [id: ChartRow, title: string, ...entry: Entry])[] = [
   ['climb', 'Strongest climb', 'For each hour'],
   ['torn', WORDS.shear.name, WORDS.shear.means],
@@ -104,6 +104,12 @@ export const CHART_ROWS: readonly (readonly [id: ChartRow, title: string, ...ent
   ],
   ['cover', 'Cloud cover', 'Dark: overcast'],
   ['ground', 'Ground temperature', '{height 2} above the ground'],
+  [
+    'model',
+    'Model ground',
+    'The smoothed terrain of the model. Real peaks and valleys can be higher or lower',
+    'Fog found on it is drawn down to the valley'
+  ],
   ['humid', 'Humid air', `Relative humidity from ${R.humid * 100}%`],
   ['barb', 'Wind', `Amber from {wind ${ALOFT.care}}, red from {wind ${ALOFT.no}}`]
 ];
