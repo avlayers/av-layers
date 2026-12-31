@@ -6,11 +6,11 @@ import { call, checkOf, DEFAULT_LIMITS, facts, type LatLon, type Spot } from '@a
 import { read, RULES, strongestWind, windAt, type Fit, type Hour } from '@av/air';
 import { STAR_CHECK_GUSTS, STAR_CHECK_WIND_ALOFT, starReasonCode } from '@av/soaring';
 import { slope } from '../../../pilot/test/noon.ts';
-import { buildOf, CYCLE, firstHours, HOUR, NOW } from '../../test/served.ts';
+import { buildOf, CYCLE, firstHours, frameOf, HOUR, NOW, valid } from '../../test/served.ts';
 import { GROUND, LAUNCHES, tileOf, type TileSetup } from '../../test/launch-tile.ts';
 import { until } from '../../test/until.ts';
 import { clockAt } from '../clock.ts';
-import { LOADING, ready, valueOf } from '../reading.ts';
+import { blank, LOADING, ready, valueOf } from '../reading.ts';
 import { standIn } from '../standin.ts';
 import type { DayOf } from './days.ts';
 import { createLaunchFiles } from './launchfiles.ts';
@@ -22,7 +22,7 @@ const VIENNA = clockAt('Europe/Vienna', NOW);
 const runOf = (model: string, hours: number): LiveRun =>
   runFrom(buildOf({ model, id: model, cycle: CYCLE, hours: firstHours(hours) }), () => NOW);
 /** A fine run for a day, and a coarse one for the week. */
-const [FINE, COARSE] = [runOf('icon-eu', 36), runOf('gfs', 150)];
+const [FINE, HRDPS, COARSE] = [runOf('icon-eu', 36), runOf('hrdps', 48), runOf('gfs', 150)];
 const NOON = CYCLE + 11 * HOUR;
 const [LAUNCH] = LAUNCHES as [LatLon];
 const FAR = { lat: 47.1, lon: 14 };
@@ -53,7 +53,7 @@ let setup: TileSetup = {};
 /** Runs without a file. */
 let late: readonly LiveRun[] = [];
 const launchTile = vi.fn(async (build: LiveRun['build']): Promise<LaunchTile | null | undefined> => {
-  const run = [FINE, COARSE].find(one => one.build === build)!;
+  const run = [FINE, HRDPS, COARSE].find(one => one.build === build)!;
   return late.includes(run) ? null : tileOf(run, LAUNCHES, setup);
 });
 const whole = vi.fn(() => LOADING);
@@ -64,10 +64,10 @@ beforeEach(() => {
   setup = {};
   for (const calls of [launchTile, whole, wholeDay]) calls.mockClear();
 });
-function start(requests = new RequestCache()) {
-  const runs = { chain: () => ready([FINE, COARSE]), leaveOut: vi.fn() } as unknown as Runs;
+function start(requests = new RequestCache(), chain = [FINE, COARSE], dayOf: DayOf = wholeDay) {
+  const runs = { chain: () => ready(chain), leaveOut: vi.fn() } as unknown as Runs;
   const weeks = { week: whole };
-  return createLaunchFiles({ api: { launchTile }, requests, runs, clockOf: () => VIENNA, weeks, wholeDay });
+  return createLaunchFiles({ api: { launchTile }, requests, runs, clockOf: () => VIENNA, weeks, wholeDay: dayOf });
 }
 const BEST = { model: null };
 
@@ -362,6 +362,24 @@ it('has no height of a closed layer, so a list has the whole forecast of its day
     [false, false],
     [true, false]
   ]);
+});
+
+it('asks wholeDay for a run without cloud-cover-low and skips launch tiles for map marks', async () => {
+  const page = vi.fn<DayOf>((_run, _place, ids) =>
+    ready(new Map(ids.map(id => [id, frameOf(id, { 'cloud-cover-low': undefined, 'cloud-cover-total': valid(40) })])))
+  );
+  const files = start(new RequestCache(), [HRDPS, COARSE], page);
+  expect(files.hoursAt({ places: LAUNCHES, ms: NOON, choice: BEST, repeat() {} })).toEqual(LAUNCHES.map(() => null));
+  expect(launchTile).not.toHaveBeenCalled();
+  const spot = eastSpot(GROUND);
+  const judge = (hour: Hour) => call(facts(hour, spot), spot, DEFAULT_LIMITS, { airspace: null });
+  const noon = (one: ReturnType<typeof start>) =>
+    until(() => valueOf(one.week(LAUNCH, LAUNCHES, BEST, NOON))?.at(NOON) ?? expect.fail());
+  const hour = await noon(files);
+  expect(page).toHaveBeenCalledWith(HRDPS, LAUNCH, expect.any(Array), expect.any(Function), false);
+  expect([hour.cover.all, hour.cover.low, judge(hour).verdict]).toEqual([0.4, null, 'ok']);
+  const missing = await noon(start(new RequestCache(), [HRDPS, COARSE], () => blank('failed')));
+  expect(judge(missing)).toMatchObject({ verdict: 'unknown', reason: 'missing' });
 });
 describe('the map', () => {
   const asked = (places: readonly LatLon[]) => ({ places, ms: NOON, choice: BEST, repeat() {} });

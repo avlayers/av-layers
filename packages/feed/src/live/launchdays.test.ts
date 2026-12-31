@@ -15,7 +15,7 @@ it('decodes the requested frames once through midnight and shares them with the 
   const build = buildOf({ model: 'icon-eu', id: 'file', cycle: CYCLE, hours });
   const run = runFrom(build, () => NOW);
   const runs = { chain: () => ready([run]) } as unknown as Runs;
-  const layers = ['wind-10m-u', 'wind-gust-10m', 'precip-rate'] as const;
+  const layers = ['wind-10m-u', 'wind-gust-10m', 'precip-rate', 'cloud-cover-low'] as const;
   const tile: LaunchTile = {
     ...{ model: 'icon-eu', buildId: 'file', sites: 'sites', pge: 1, osm: 0, layers },
     frames: build.manifest.frames.map(({ id }) => id),
@@ -24,7 +24,9 @@ it('decodes the requested frames once through midnight and shares them with the 
     groundM: Float32Array.of(1000),
     aloftMps: new Float32Array(hours.length),
     aloftFromDeg: new Float32Array(hours.length),
-    values: layers.map(() => Float32Array.from(hours)),
+    values: layers.map(layer =>
+      layer === 'cloud-cover-low' ? new Float32Array(hours.length) : Float32Array.from(hours)
+    ),
     states: layers.map(() => new Uint8Array(hours.length)),
     marks: layers.map(() => new Uint8Array(hours.length).fill(LAUNCH_READ))
   };

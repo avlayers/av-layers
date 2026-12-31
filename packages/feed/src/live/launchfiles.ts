@@ -49,11 +49,11 @@ function withAir({ frame: served, aloft }: LaunchHour, ground: number): PointFra
   return { ...frame, profile } as PointFrame;
 }
 
-/** Spreading cumulus or a closed layer of low cloud. Its height decides the verdict of a launch, and the file does not have it. */
-function hasLowCloud(frame: PointFrame | undefined): boolean {
+/** Spreading cumulus, a closed layer of low cloud, or no low cover: only the whole forecast gives a verdict. */
+function needsWhole(frame: PointFrame | undefined): boolean {
   if (!frame) return false;
   const cover = valueIn(frame, 'cloud-cover-low');
-  return frame.derived?.overdeveloped === true || (cover !== null && isCeiling(shareOf(cover)));
+  return frame.derived?.overdeveloped === true || cover === null || isCeiling(shareOf(cover));
 }
 
 const NO_FRAMES: DayFrames = new Map();
@@ -119,7 +119,7 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
           rows.set(i, row);
         }
         if (!fallback) return ready(row);
-        const whole = ids.some(id => hasLowCloud(row.get(id))) ? fallback(run, place, ids, repeat, refreshing) : null;
+        const whole = ids.some(id => needsWhole(row.get(id))) ? fallback(run, place, ids, repeat, refreshing) : null;
         if (whole && whole.state !== 'blank') return whole;
         /* Cached weeks keep only decoded frames, so tiles can be evicted. */
         if (row.frames.size < tile.frames.length) tile.frames.forEach(row.get);
@@ -140,8 +140,9 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
         const chain = runs.chain(place, choice);
         if (chain.state !== 'ready') return chain;
         const [first] = runsWith(chain.value, ms, clockOf(place));
-        const tile = first && tileFor(first.run, place, repeat);
-        if (!tile || tile.state === 'blank') return null;
+        if (!first?.run.build.manifest.layers.includes('cloud-cover-low')) return null;
+        const tile = tileFor(first.run, place, repeat);
+        if (tile.state === 'blank') return null;
         if (tile.state === 'ready' && (!tile.value || launchTileIndex(tile.value, place, 'last') === undefined))
           return null;
         return forMarks.hour(place, choice, ms);
