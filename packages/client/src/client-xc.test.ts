@@ -231,6 +231,23 @@ it('counts the estimate deadline from when the scheduler sends it', async () => 
   }
 });
 
+it('counts the estimate retry limit from when the scheduler sends it', async () => {
+  let clock = NOW;
+  const tile = streamResponse();
+  const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(tile.response)
+    .mockResolvedValueOnce(new Response(null, { status: 503, headers: { 'Retry-After': '0' } }))
+    .mockResolvedValueOnce(new Response(null, { status: 404 }));
+  const scheduler = createForecastRequestScheduler({ fetchImpl, maxActive: 1 });
+  const head = scheduler.request({ url: 'https://test/tile', priority: 'background', kind: 'raster', maxResponseBytes: 1024 });
+  const pending = fetchRouteEstimate({ baseUrl: 'https://test', fetchImpl, request: scheduler.request, now: () => clock }, mockBuild, { lat: 1, lon: 2, priority: 'foreground' });
+  // 13 s in the queue, past the 12 s retry limit counted from the call.
+  clock += 13_000;
+  await (await head.response).body!.cancel();
+  await expect(pending).rejects.toMatchObject({ status: 404 });
+  expect(fetchImpl).toHaveBeenCalledTimes(3);
+  scheduler.dispose();
+});
+
 it('keeps the original XC deadline through the retry wait', async () => {
   const fetchImpl = vi.fn(async () => new Response(null, { status: 503, headers: { 'Retry-After': '3' } }));
   const pending = fetchRouteEstimate({

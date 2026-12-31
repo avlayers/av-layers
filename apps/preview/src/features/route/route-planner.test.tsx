@@ -1711,7 +1711,8 @@ describe('XC route suggestions', () => {
     const map = { ...mockMap(root), getCenter: () => ({ lat: 45, lng: 8 }) };
     let respond!: (r: Response) => void;
     const pending = new Promise<Response>(resolve => { respond = resolve; });
-    // Every estimate goes in the foreground: the first one asked after a Suggest press waits for `respond`.
+    // Every estimate goes in the foreground: the first one asked after a press of Suggest (the bar's
+    // `.route-suggest-btn`, or the strip's button before the bar loads) waits for `respond`.
     const asked: ForecastRequestSpec[] = [];
     let pressed = false;
     host.addEventListener('click', event => { if ((event.target as Element).closest?.('.route-suggest-btn, [title="Suggest XC route"]')) pressed = true; }, true);

@@ -119,7 +119,12 @@ it('sends a foreground estimate before queued speculative tiles and says when it
   await estimate.response;
   expect([estimate.started, onStart.mock.calls.length]).toEqual([true, 1]);
   expect(fetchImpl.mock.calls[1]![0]).toBe(url('route-estimate'));
-  await teardown(scheduler, head, estimate, ...tiles);
+  // A throwing callback fails its own request and frees the slot.
+  const broken = scheduler.request(spec('broken', { onStart: () => { throw new Error('onStart'); } }));
+  await expect(broken.response).rejects.toThrow('onStart');
+  await scheduler.request(spec('after')).response;
+  expect(fetchImpl).toHaveBeenLastCalledWith(url('after'), expect.anything());
+  await teardown(scheduler, head, estimate, broken, ...tiles);
 });
 
 it('releases slots after fetch and body failures', async () => {

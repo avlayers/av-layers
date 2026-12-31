@@ -29,7 +29,7 @@ export interface ForecastRequestSpec {
   initialReserveBytes?: number;
   init?: RequestInit;
   responseLease?: { budget: PreparationBudget; lease: PreparationLease };
-  /** Runs once, when the request leaves the queue for the network. */
+  /** Runs once, when the request leaves the queue for the network. A transport that wraps `request` passes it on. */
   onStart?: () => void;
 }
 
@@ -234,9 +234,9 @@ function createScheduler(options: SchedulerOptions) {
       live.add(controller);
       if (!foreground) { backgroundActive++; backgroundHeld = true; }
       charge(taskReserve);
-      spec?.onStart?.();
       void (async () => {
         try {
+          spec?.onStart?.();
           const request = { ...init, signal: controller.signal };
           if (spec || init?.priority === 'low') request.priority = foreground ? 'high' : 'low';
           const fetched = await fetchImpl(input, request);
