@@ -1,14 +1,10 @@
-import { beforeEach, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { DEFAULT_LIMITS, IMPERIAL, kmh, METRIC, UNITS, windVerdict, type Spot, type Verdict } from '@av/pilot';
 import { verdictOf } from '@av/air';
-import { format, limitsNow, reset, S, strainNow, type Assessment } from '@av/state';
+import { format, limitsNow, S, strainNow, type Assessment } from '@av/state';
 import { overLimit, stepOf } from '@av/tokens';
 import { LOOSE, STRICT } from '../../../../packages/pilot/test/limits.ts';
 import { LAYERS } from './layers.ts';
-
-beforeEach(() => {
-  reset();
-});
 
 const PEOPLE = [STRICT, DEFAULT_LIMITS, LOOSE, { ...LOOSE, wind: kmh(36), gust: kmh(44) }];
 const SPEEDS = Array.from({ length: 1700 }, (_, i) => 2 + i * 0.013);
