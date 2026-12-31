@@ -34,6 +34,7 @@ import { Glyph } from '../../ui/glyphs';
 import { V1FlightConsole, v1Readout } from './route-3d-console';
 import {
   buildV1Point3DData,
+  fraction,
   hazardWord,
   liftOf,
   loadV1AirspaceZones,
@@ -74,13 +75,6 @@ function Credit3D({ data, at, model }: { readonly data: Route3DData | null; read
   );
 }
 
-interface V1Layers {
-  readonly clouds: boolean;
-  readonly rain: boolean;
-  readonly wind: boolean;
-  readonly airspace: boolean;
-}
-
 /** Wind at a height from the route's multi-height winds (`RouteWind`) over one sample: nearest level below, null above. */
 function windAtFrom(levels: readonly RouteWind[]): Route3DSample['windAtAlt'] {
   if (levels.length === 0) return null;
@@ -96,7 +90,16 @@ function windAtFrom(levels: readonly RouteWind[]): Route3DSample['windAtAlt'] {
   };
 }
 
-/** The route profile in `@av/route3d` terms; null until the profile has loaded. */
+/** The ground nearest to index `i` that has loaded; null until any has. */
+function groundNearest(profile: NonNullable<SnowglobeRouteState['profile']>, i: number): number | null {
+  const { groundMid, ground } = profile;
+  for (let d = 0; d < groundMid.length; d++)
+    for (const at of [i - d, i + d])
+      for (const m of [groundMid[at], ground[at]]) if (m !== undefined && Number.isFinite(m)) return m;
+  return null;
+}
+
+/** The route profile in `@av/route3d` terms; null until the profile and its ground have loaded. */
 function buildV1Route3DData(
   route: SnowglobeRouteState,
   units: DisplayUnits,
@@ -105,11 +108,10 @@ function buildV1Route3DData(
   isOnline: boolean,
   showLift: boolean,
   airspace: readonly Route3DAirspaceZone[],
-  landmarks: readonly Route3DLandmark[],
-  layers: V1Layers
+  landmarks: readonly Route3DLandmark[]
 ): Route3DData | null {
   const profile = route.profile ?? null;
-  if (route.points.length < 2 || !profile || profile.samples.length === 0) return null;
+  if (route.points.length < 2 || !profile || profile.samples.length === 0 || groundNearest(profile, 0) === null) return null;
   const cum = route.cumulative ?? cumulativeM(route.points);
   const totalMetres = Math.max(1, cum.at(-1) ?? 1);
   const startMs = route.startMs ?? Date.now();
@@ -126,7 +128,7 @@ function buildV1Route3DData(
 
   const samples: Route3DSample[] = profile.samples.map((sp, i) => {
     const v = profile.values[i] ?? null;
-    const gnd = Number.isFinite(profile.groundMid[i]) ? profile.groundMid[i]! : (profile.ground[i] ?? 500);
+    const gnd = groundNearest(profile, i)!;
     const lift = liftOf(v);
     const wind = v ? windOf(v.windMps, v.windFromDeg) : null;
     return {
@@ -141,8 +143,9 @@ function buildV1Route3DData(
       windU: wind?.[0] ?? null,
       windV: wind?.[1] ?? null,
       waveW: 0,
-      cloudLow: v?.lowCloudPercent != null ? v.lowCloudPercent / 100 : null,
-      cloudMid: null,
+      cloudLow: fraction(v?.lowCloudPercent ?? null),
+      // Route packs carry low and total cover: the rest of the total draws as one layer above the low cloud.
+      cloudMid: v?.cloudCoverPercent != null ? Math.max(0, v.cloudCoverPercent - (v.lowCloudPercent ?? 0)) / 100 : null,
       cloudHigh: null,
       cape: null,
       precipRate: v?.precipMmHr ?? null,
@@ -217,7 +220,7 @@ function buildV1Route3DData(
     anchors,
     lacks: !isOnline ? 'Offline' : null,
     theme: v1Theme(isOnline, basemap),
-    layers: { ...layers, lift: showLift, ribbon: true, labels: true }
+    layers: { clouds: true, rain: true, wind: true, airspace: true, lift: showLift, ribbon: true, labels: true }
   };
 }
 
@@ -299,7 +302,7 @@ export function Route3DV1View({
   const lastDataSigRef = useRef('');
 
   // Keep V1's bottom #clock-foot live and unobstructed in Point/Glide mode
-  useLayoutEffect(() => {
+  useEffect(() => {
     const clockFoot = document.getElementById('clock-foot');
     const measure = () => {
       const h = clockFoot ? Math.round(clockFoot.getBoundingClientRect().height) : 0;
@@ -315,7 +318,8 @@ export function Route3DV1View({
     };
   }, [isRoute]);
 
-  useEffect(() => {
+  // Before paint, so an Escape right after opening closes the popover and keeps the view.
+  useLayoutEffect(() => {
     if (!menu) return;
     const host = hostRef.current?.parentElement;
     const close = () => setMenu(null);
@@ -361,9 +365,6 @@ export function Route3DV1View({
       reference,
       basemap,
       isOnline,
-      cloudsOn: intent.cloudsVisible,
-      rainOn: intent.rainVisible,
-      windOn: intent.windVisible,
       liftOn: showLift,
       airspaceOn: intent.airspaceVisible || Boolean(point.airspace || point.airspaceNearby),
       glide,
@@ -374,18 +375,12 @@ export function Route3DV1View({
 
   hoursRef.current = builtPoint?.hours ?? [];
   initOptsRef.current.metres = builtPoint?.selectedMetres ?? 0;
-  const { cloudsVisible, rainVisible, windVisible, airspaceVisible } = intent;
   const data = useMemo(
     () =>
       isRoute && route
-        ? buildV1Route3DData(route, units, reference, basemap, isOnline, showLift, airspaceZones, landmarks, {
-            clouds: cloudsVisible,
-            rain: rainVisible,
-            wind: windVisible,
-            airspace: airspaceVisible
-          })
+        ? buildV1Route3DData(route, units, reference, basemap, isOnline, showLift, airspaceZones, landmarks)
         : builtPoint?.data ?? null,
-    [isRoute, route, units, reference, basemap, isOnline, showLift, airspaceZones, landmarks, builtPoint, cloudsVisible, rainVisible, windVisible, airspaceVisible]
+    [isRoute, route, units, reference, basemap, isOnline, showLift, airspaceZones, landmarks, builtPoint]
   );
 
   const selectedPointMetres = builtPoint?.selectedMetres;

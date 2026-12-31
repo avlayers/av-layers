@@ -190,7 +190,7 @@ describe('weather gates', () => {
     expect(hasLightning(gap)).toBe(false);
   });
 
-  it('colours lift only from the climb minimum', () => {
+  it('names a lift colour only from the climb minimum', () => {
     expect(liftColorHexFor(null)).toBeNull();
     expect(liftColorHexFor(MARGINAL_CLIMB_MPS - 0.01)).toBeNull();
     expect(liftColorHexFor(2)).toMatch(/^#/);

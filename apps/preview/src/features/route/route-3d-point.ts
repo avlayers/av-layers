@@ -124,7 +124,7 @@ export const windOf = (mps: number | null, fromDeg: number | null): readonly [nu
 
 /** The ceiling and cloud base the route strip draws (`pilotCeiling`, support-gated cloud base). */
 export function liftOf(v: RouteSampleValues | null): Pick<Route3DSample, 'topM' | 'lclM' | 'climbMps'> {
-  return { topM: v ? (pilotCeiling(v.liftMslM, v.cloudBaseM)?.m ?? null) : null, lclM: v?.cloudBaseM ?? null, climbMps: v?.climbMps ?? null };
+  return { topM: v ? (pilotCeiling(v.liftMslM, v.cloudBaseM)?.m ?? null) : null, lclM: v?.cloudBaseM ?? v?.lclM ?? null, climbMps: v?.climbMps ?? null };
 }
 
 /** Fog where visibility falls in the map's lowest band without rain; v1 has no fog top, so it sits at the ground. */
@@ -133,7 +133,7 @@ const fogTopOf = (visibilityM: number | null, precipMmHr: number | null, groundM
     ? groundM
     : null;
 
-const fraction = (percent: number | null): number | null => (percent === null ? null : percent / 100);
+export const fraction = (percent: number | null): number | null => (percent === null ? null : percent / 100);
 
 function sampleFromPointFrame(
   at: GeoPoint,
@@ -193,9 +193,6 @@ export function buildV1Point3DData(opts: {
   readonly reference: AltitudeReference;
   readonly basemap: Route3DBasemap;
   readonly isOnline: boolean;
-  readonly cloudsOn: boolean;
-  readonly rainOn: boolean;
-  readonly windOn: boolean;
   readonly liftOn: boolean;
   readonly airspaceOn: boolean;
   readonly glide: SnowglobeGlideState | null;
@@ -311,9 +308,9 @@ export function buildV1Point3DData(opts: {
     lacks: !opts.isOnline ? 'Offline' : windowFrames.length === 0 ? 'No forecast' : null,
     theme: v1Theme(opts.isOnline, opts.basemap),
     layers: {
-      clouds: opts.cloudsOn,
-      rain: opts.rainOn,
-      wind: opts.windOn,
+      clouds: true,
+      rain: true,
+      wind: true,
       lift: opts.liftOn,
       airspace: opts.airspaceOn,
       ribbon: true,

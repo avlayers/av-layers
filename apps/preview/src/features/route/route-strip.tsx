@@ -276,7 +276,9 @@ export function RouteStrip(props: StripProps) {
     timeZone: props.timeZone,
     units
   }), [props.points, props.speedKmh, fresh, checking, actions.scrub, props.timeZone, units]);
-  useEffect(() => { syncRouteSnowglobe(globeSpec); }, [globeSpec]);
+  // An open 3D view keeps the last route while the forecast is checked again.
+  const hasRoute = props.points.length > 1;
+  useEffect(() => { if (globeSpec || !hasRoute) syncRouteSnowglobe(globeSpec); }, [globeSpec, hasRoute]);
   useEffect(() => () => syncRouteSnowglobe(null), []);
   useEffect(() => {
     const el = stripRef.current;
@@ -373,7 +375,7 @@ export function RouteStrip(props: StripProps) {
         <span class="route-tools">
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} data-highlight={props.firstRun && !props.adding ? '' : undefined} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
           <button type="button" class="route-tool route-wide" aria-label={drawLabel} title={drawLabel} aria-pressed={props.drawing} onClick={actions.draw}><Glyph id={drawGlyph} width={drawSize} height={drawSize} /></button>
-          {!offlineFixture && <button type="button" class="route-tool" aria-label="3D view" title="3D view" disabled={!globeSpec} onClick={() => { if (globeSpec) openRouteSnowglobe(globeSpec); }}><Glyph id="snowglobe" width={19} height={19} /></button>}
+          {!offlineFixture && <button type="button" class="route-tool route-3d" aria-label="3D view" title="3D view" disabled={!globeSpec} onClick={() => { if (globeSpec) openRouteSnowglobe(globeSpec); }}>3D</button>}
           <Download start={start && `${start} ${tzAbbr}`} distance={length !== null ? distanceText(length, units) : ''} points={props.points} taskHeights={props.taskHeights} actions={actions} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>

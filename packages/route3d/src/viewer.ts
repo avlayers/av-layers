@@ -77,6 +77,10 @@ import {
 } from './track.ts';
 
 const RAD = THREE.MathUtils.DEG2RAD;
+/** Distance outside a cloud layer over which it returns to full density, m. */
+const CLOUD_CLEAR_M = 250;
+/** Sine of the lowest sun the scene is lit with, 2° up. */
+const DUSK_SIN = Math.sin(2 * RAD);
 /** Viewers alive; the last to close frees the shared lift geometry. */
 let viewers = 0;
 /** Overlays rebuild for content changes; layer toggles only show or hide them. */
@@ -929,6 +933,8 @@ export function createRoute3DViewer(
 
   const sunDirEcef = new THREE.Vector3();
   const moonDirEcef = new THREE.Vector3();
+  const upEcef = new THREE.Vector3();
+  let cloudDensity: readonly number[] = [];
   const projVec = new THREE.Vector3();
   const tmpGliderPos = new THREE.Vector3();
   const tmpDesiredTarget = new THREE.Vector3();
@@ -940,11 +946,21 @@ export function createRoute3DViewer(
   const simDate = new Date(0);
   const placedLabelBuf: number[] = [];
 
+  /** Holds the sun at dusk after it sets, on its own bearing, so terrain and route stay readable at night. */
+  const keepDusk = (sun: THREE.Vector3) => {
+    upEcef.setFromMatrixColumn(clouds.worldToECEFMatrix, 1).normalize();
+    const height = sun.dot(upEcef);
+    if (height >= DUSK_SIN) return;
+    sun.addScaledVector(upEcef, -height).normalize();
+    sun.multiplyScalar(Math.sqrt(1 - DUSK_SIN ** 2)).addScaledVector(upEcef, DUSK_SIN);
+  };
+
   const syncSunAndMoon = (timeMs: number) => {
     if (Math.abs(timeMs - lastSunMs) < 15_000) return;
     lastSunMs = timeMs;
     simDate.setTime(timeMs);
     getSunDirectionECEF(simDate, sunDirEcef);
+    keepDusk(sunDirEcef);
     getMoonDirectionECEF(simDate, moonDirEcef);
     clouds.sunDirection.copy(sunDirEcef);
     aerial.sunDirection.copy(sunDirEcef);
@@ -960,7 +976,8 @@ export function createRoute3DViewer(
     clouds.coverage = 0.5;
     spatialWeather.worldVelocityToUv(s.windU ?? 0, s.windV ?? 0, 0.00012, clouds.localWeatherVelocity);
 
-    // A layer whose height the forecast lacks keeps its last height; its cover is already zero or forecast.
+    // A layer whose height the forecast lacks keeps its last height. On a route the painted cover places the cloud, so a
+    // clear station under the glider leaves the overcast ahead at full density.
     const layerCu = clouds.cloudLayers[0];
     if (layerCu && s.lclM !== null) {
       layerCu.altitude = Math.max(850, s.lclM * TERRAIN_EXAG + (isRoute ? 140 : 120));
@@ -969,15 +986,15 @@ export function createRoute3DViewer(
     }
     const layerMid = clouds.cloudLayers[1];
     if (layerMid) {
-      const isWave = isRoute && s.waveW >= 0.55 && s.topM !== null;
-      if (isWave) layerMid.altitude = Math.max(2600, (s.topM! + 600) * TERRAIN_EXAG);
+      const isWave = isRoute && s.waveW >= 0.55;
+      if (isWave && s.topM !== null) layerMid.altitude = Math.max(2600, (s.topM + 600) * TERRAIN_EXAG);
       else if (s.lclM !== null) layerMid.altitude = Math.max(isRoute ? 3500 : 3400, (s.lclM + 1400) * TERRAIN_EXAG);
       layerMid.height = isWave ? 520 : 800;
-      layerMid.densityScale = Math.max(0.008, (s.cloudMid ?? 0) * 0.1 + (isWave ? 0.12 : 0));
+      layerMid.densityScale = Math.max(0.008, (isRoute ? 1 : (s.cloudMid ?? 0)) * 0.1 + (isWave ? 0.12 : 0));
     }
     const layerHi = clouds.cloudLayers[2];
     if (layerHi) {
-      layerHi.densityScale = Math.max(0.0002, (s.cloudHigh ?? 0) * 0.0014 + (isRoute && cape >= 900 ? 0.0012 : 0));
+      layerHi.densityScale = Math.max(0.0002, (isRoute ? 1 : (s.cloudHigh ?? 0)) * 0.0014 + (isRoute && cape >= 900 ? 0.0012 : 0));
     }
     const layerFog = clouds.cloudLayers[3];
     if (layerFog) {
@@ -989,6 +1006,15 @@ export function createRoute3DViewer(
     const visKm = s.visibilityM !== null ? s.visibilityM / 1000 : 32;
     const hazeFactor = Math.max(0.08, Math.min(1.4, (1 - Math.min(1, visKm / 36)) * 0.55 + (s.precipRate ?? 0) * 0.65));
     clouds.clouds.hazeDensityScale = 0.000006 * hazeFactor;
+    cloudDensity = clouds.cloudLayers.map(layer => layer.densityScale);
+  };
+
+  /** Clears a cloud layer while the camera is inside it, so following the glider into cloud still shows the ground. */
+  const clearCloudAtCamera = () => {
+    clouds.cloudLayers.forEach((layer, i) => {
+      const outsideM = Math.max(layer.altitude - camera.position.y, camera.position.y - layer.altitude - layer.height);
+      layer.densityScale = (cloudDensity[i] ?? layer.densityScale) * THREE.MathUtils.smoothstep(outsideM, 0, CLOUD_CLEAR_M);
+    });
   };
 
   /** Streams rain curtains; `at` gives the station over each anchor, or null where it is dry. */
@@ -1206,7 +1232,7 @@ export function createRoute3DViewer(
           desiredYaw = glideCourseDeg !== null ? glideCourseDeg : (windDownDeg + 180) % 360;
         }
 
-        if (!camInit || viewState.reducedMotion) {
+        if (!camInit || !Number.isFinite(camTarget.y + camDistM) || viewState.reducedMotion) {
           camTarget.copy(tmpDesiredTarget);
           camYawDeg = desiredYaw;
           camPitchDeg = desiredPitch;
@@ -1428,7 +1454,7 @@ export function createRoute3DViewer(
           desiredDist = 420;
         }
 
-        if (!camInit || viewState.reducedMotion) {
+        if (!camInit || !Number.isFinite(camTarget.y + camDistM) || viewState.reducedMotion) {
           camTarget.copy(tmpDesiredTarget);
           camYawDeg = desiredYaw;
           camPitchDeg = desiredPitch;
@@ -1608,6 +1634,7 @@ export function createRoute3DViewer(
       markDirty(2);
       return;
     }
+    clearCloudAtCamera();
     composer.render(dtReal);
 
     // 2. Render crisp true-color overlays depth-occluded by terrain ridges (ZERO fake shadows on terrain!)

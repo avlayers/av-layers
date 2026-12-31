@@ -69,6 +69,9 @@ const TOL_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
+/** A forecast top without a usable climb. */
+const NO_CLIMB_HEX = '#cbd5e1';
+
 let sharedCircleGeo: THREE.PlaneGeometry | null = null;
 const pooledTolMaterials = new Map<string, THREE.ShaderMaterial>();
 
@@ -123,7 +126,7 @@ export interface LiftEnvelopeVisual {
 /**
  * Full-route Top-of-Lift visualization (Launch → Turnpoints → Goal & nearby peaks/launches):
  * Active-character horizontal TOL circles + rim altitude badges + hairline stems + dashed TOL ceiling rail,
- * drawn only where the forecast has a top and a usable climb.
+ * drawn only where the forecast has a top, grey where its climb is too weak to use.
  */
 export function buildLiftEnvelopeGroup(
   samples: readonly Route3DSample[],
@@ -144,8 +147,8 @@ export function buildLiftEnvelopeGroup(
   let prev: { readonly p: THREE.Vector3; readonly col: THREE.Color } | null = null;
   for (let i = 0; i <= steps; i++) {
     const s = interpolateSample(samples, (i / steps) * totalMetres);
-    const hex = liftColorHexFor(s.climbMps);
-    const next = hex && s.topM !== null ? { p: toLocal(s.lat, s.lon, Math.max(s.groundM + 80, s.topM)), col: overlayColor(hex) } : null;
+    const hex = liftColorHexFor(s.climbMps) ?? NO_CLIMB_HEX;
+    const next = s.topM !== null && s.topM > s.groundM + 100 ? { p: toLocal(s.lat, s.lon, Math.max(s.groundM + 80, s.topM)), col: overlayColor(hex) } : null;
     if (prev && next) {
       railPts.push(prev.p.x, prev.p.y, prev.p.z, next.p.x, next.p.y, next.p.z);
       railCol.push(prev.col.r, prev.col.g, prev.col.b, next.col.r, next.col.g, next.col.b);
@@ -177,8 +180,8 @@ export function buildLiftEnvelopeGroup(
     opacity: number,
     priority: number
   ) => {
-    const hex = liftColorHexFor(climbMps);
-    if (!hex || topM === null || topM <= groundM + 100) return;
+    const hex = liftColorHexFor(climbMps) ?? NO_CLIMB_HEX;
+    if (topM === null || topM <= groundM + 100) return;
     const base = toLocal(lat, lon, groundM);
     const topY = topM * TERRAIN_EXAG;
     if (placed.some(p => Math.hypot(p.x - base.x, p.z - base.z) < 1400 && Math.abs(p.y - topY) < 420)) return;
@@ -288,8 +291,8 @@ export function buildNearbyPeakCircles(
     if (lm.kind !== 'peak' && lm.kind !== 'launch') continue;
     const topM = lm.topM ?? fallbackSample.topM;
     const climbMps = lm.climbMps ?? fallbackSample.climbMps;
-    const hex = liftColorHexFor(climbMps);
-    if (!hex || topM === null || topM <= lm.elevM + 140) continue;
+    const hex = liftColorHexFor(climbMps) ?? NO_CLIMB_HEX;
+    if (topM === null || topM <= lm.elevM + 140) continue;
     const base = toLocal(lm.lat, lm.lon, lm.elevM);
     if (placed.some(p => Math.hypot(p.x - base.x, p.z - base.z) < 1600)) continue;
     placed.push({ x: base.x, z: base.z });
@@ -338,7 +341,7 @@ export interface PointColumnVisual {
   updateForCamera(camera: THREE.PerspectiveCamera): void;
 }
 
-/** Vertical sounding mast with stacked altitude wind arrows, a TOL circle where lift is usable, and a cloud base ring. */
+/** Vertical sounding mast with stacked altitude wind arrows, a TOL circle where the forecast has a top, and a cloud base ring. */
 export function buildPointColumnVisual(lat: number, lon: number, toLocal: ToLocalFn, format: Route3DFormat): PointColumnVisual {
   const group = new THREE.Group();
   const base = toLocal(lat, lon, 0);
@@ -413,8 +416,8 @@ export function buildPointColumnVisual(lat: number, lon: number, toLocal: ToLoca
 
       const gY = groundM * TERRAIN_EXAG;
       const lclY = s.lclM === null ? null : s.lclM * TERRAIN_EXAG;
-      const liftHex = liftColorHexFor(s.climbMps);
-      const topM = liftHex && s.topM !== null && s.topM > groundM + 120 / TERRAIN_EXAG ? s.topM : null;
+      const liftHex = liftColorHexFor(s.climbMps) ?? NO_CLIMB_HEX;
+      const topM = s.topM !== null && s.topM > groundM + 120 / TERRAIN_EXAG ? s.topM : null;
 
       const mastTopM = Math.max(groundM + 1100, (s.topM ?? groundM) + 350);
       const pos = mastGeo.getAttribute('position') as THREE.BufferAttribute;
@@ -425,7 +428,7 @@ export function buildPointColumnVisual(lat: number, lon: number, toLocal: ToLoca
       pin.position.y = gY + 55;
 
       tolCircle.visible = topM !== null;
-      if (liftHex && topM !== null) {
+      if (topM !== null) {
         const topY = topM * TERRAIN_EXAG;
         const rad = 285 + Math.min(125, Math.max(0, s.climbMps ?? 0) * 45);
         tolCircle.scale.set(rad, 1, rad);
