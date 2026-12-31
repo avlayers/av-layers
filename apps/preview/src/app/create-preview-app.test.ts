@@ -71,6 +71,14 @@ vi.mock('../features/sky/sky-composite', () => ({ SkyComposite: class {
   retry() { mocks.skyRetry(); }
   update(view: unknown) { mocks.skyUpdate(view); } preferFrames = skyPrefer; relievePressure() { return false; } clear() { mocks.liftClear(); } destroy() {}
 } }));
+const starsRetry = vi.hoisted(() => vi.fn());
+vi.mock('./clock-stars', async original => {
+  const actual = await original<typeof import('./clock-stars')>();
+  return { ...actual, createClockStars: (options: Parameters<typeof actual.createClockStars>[0]) => {
+    const stars = actual.createClockStars(options);
+    return { ...stars, retry(once?: boolean) { starsRetry(once); stars.retry(once); } };
+  } };
+});
 vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
   // A launch at 42.5001, -98.2502 that snaps clicks within 0.01° at z8 and above.
   snap(at: { lat: number; lon: number }, zoom: number) { return zoom >= 8 && Math.abs(at.lat - 42.5) < 0.01 ? { lat: 42.5001, lon: -98.2502 } : null; }
@@ -1732,6 +1740,18 @@ it('retries once on the next live 2xx API response, ignoring device cache and av
     await vi.advanceTimersByTimeAsync(60_000);
     expect(mocks.liftRetry).toHaveBeenCalledTimes(1);
   } finally { vi.useRealTimers(); }
+});
+
+it('asks the Clock stars again when the link returns and on a live API answer (#2003)', async () => {
+  const { createServices } = await import('./services');
+  const services = createServices();
+  await harness(false, undefined, true, { services });
+  starsRetry.mockClear();
+  window.dispatchEvent(new Event('online'));
+  expect(starsRetry).toHaveBeenCalledWith(undefined);
+  vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 200 }));
+  await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+  expect(starsRetry).toHaveBeenLastCalledWith(true);
 });
 
 it('skips automatic retries while hidden, offline, disposed, or when the failure is not retryable', async () => {

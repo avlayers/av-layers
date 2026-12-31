@@ -31,6 +31,8 @@ const EMPTY: ReadonlyMap<string, PointHourStars> = new Map();
 
 export function createClockStars(options: ClockStarsOptions): {
   refresh(): void; moved(): void; settled(): void;
+  /** Asks again for the map centre's stars after a failed read, and repaints; `once` looks at each failed read once and repaints only when it asks. */
+  retry(once?: boolean): void;
   /** The previous run's stars for the open point's Windgram; none (and nothing loaded) off GFS with outlook days. */
   previous(): Promise<PreviousStarsSource | undefined> | undefined;
   /** Where the painted marks were read, if the Clock shows any: a marked chip opens its Windgram there. */
@@ -39,7 +41,7 @@ export function createClockStars(options: ClockStarsOptions): {
   const cache = new Map<string, ReadonlyMap<string, PointHourStars>>();
   const cautionCache = new Map<string, ReadonlyMap<string, CautionId>>();
   let applied: unknown[] = [], timer: ReturnType<typeof setTimeout> | null = null;
-  let request: { key: string; controller: AbortController } | null = null, failed: string | null = null;
+  let request: { key: string; controller: AbortController } | null = null, failed: string | null = null, retried: string | null = null;
   let lastHours: readonly PointHour[] | null = null, moving = false;
   let pointMemo: { hours: readonly PointHour[]; stars: ReadonlyMap<string, PointHourStars>; storms: ReadonlySet<string>; cautions: ReadonlyMap<string, CautionId> } | null = null;
   let previous: Previous | undefined, importing: Promise<Previous | undefined> | undefined, sampled: GeoPoint | undefined;
@@ -134,7 +136,7 @@ export function createClockStars(options: ClockStarsOptions): {
         }
         lruSet(cautionCache, want.key, cautions, CACHE_POINTS);
       }
-      failed = null;
+      failed = retried = null;
     } catch {
       if (!controller.signal.aborted) failed = want.key;
     } finally {
@@ -160,7 +162,17 @@ export function createClockStars(options: ClockStarsOptions): {
       moving = true;
       if (options.pointHours() === null && !waiting) { cancel(); previous?.cancel(); refresh(); }
     },
-    settled() { moving = false; refresh(); schedule(); }
+    settled() { moving = false; refresh(); schedule(); },
+    retry(once = false) {
+      // A live answer calls this often: it looks at each failed read once, as target() reads layout for the centre.
+      if (once && (failed === null || retried === failed)) return;
+      retried = once ? failed : null;
+      const again = failed !== null && !moving && !request && options.pointHours() === null && target()?.key === failed;
+      if (!again && once) return;
+      if (again) failed = null;
+      refresh();
+      if (again) schedule();
+    }
   };
 }
 

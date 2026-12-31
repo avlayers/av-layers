@@ -883,6 +883,7 @@ export function createPreviewApp(options: {
         windRetriedKey = windKey;
         if (!wind.session.retry() || (!wasReady && view.wind.peek().status === 'ready')) windRetriedKey = null;
       }
+      clockStars.retry(true);
     });
     signal.addEventListener('abort', () => { clearRetryTimer(); stopApiRetry(); }, { once: true });
     const retry = (): void => {
@@ -906,8 +907,8 @@ export function createPreviewApp(options: {
         ensureSatelliteMeta(updateCredits);
         if (view.notices.peek().satelliteFailed && map.getSource?.(SATELLITE_SOURCE_ID)) map.refreshTiles?.(SATELLITE_SOURCE_ID);
       }
-      // The previous run's stars, which are read at a paint.
-      clockStars.refresh();
+      // The Clock's stars that failed to load, and the previous run's, which are read at a paint.
+      clockStars.retry();
     };
     document.addEventListener('visibilitychange', () => { ops.updateFreshness(); retry(); }, { signal });
     window.addEventListener('online', retry, { signal });
