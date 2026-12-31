@@ -228,10 +228,16 @@ describe('a mark on the map', () => {
     const NE10 = blow(45, 10);
     const windOf = ({ u, v }: { readonly u: number; readonly v: number }): Wind => [u, v];
 
-    function detailHour(ground: number, aloftAt750: { readonly u: number; readonly v: number }): Hour {
+    function detailHour(
+      ground: number,
+      aloftAt750: { readonly u: number; readonly v: number },
+      bracketing = NE10
+    ): Hour {
       const base = noon({ from: 45, speed: 10, ground });
       const levels = WIND_HEIGHTS.slice(0, -1).map(h => {
-        const w = h === 750 ? aloftAt750 : NE10;
+        let w = NE10;
+        if (h === 750) w = aloftAt750;
+        else if (h === 500 || h === 1000) w = bracketing;
         return level(ground + h, w.u, w.v);
       });
       return { ...base, levels };
@@ -249,7 +255,7 @@ describe('a mark on the map', () => {
         wind: height => wind(height),
         layers: {
           'precip-rate': evenly(0),
-          'wind-gust-10m': evenly(Math.round(NE10.u === 0 ? 0 : Math.hypot(NE10.u, NE10.v) * 1.3 * 100) / 100),
+          'wind-gust-10m': evenly(4),
           'cloud-cover-total': evenly(0),
           'cloud-cover-low': evenly(0),
           'thermal-velocity': evenly(2),
@@ -265,13 +271,21 @@ describe('a mark on the map', () => {
 
     it('matches the launch page for both 24 km/h (lee veto) and 18 km/h (ok) at +750 m', async () => {
       const spot = slope({ lat: PLACE.lat, lon: PLACE.lon, alt: 1000 });
-      for (const [speedKmh, expected] of [
-        [24, { verdict: 'no', reason: 'lee' }],
-        [18, { verdict: 'ok', soft: false }]
+      const sw24 = blow(225, 24);
+      const sw18 = blow(225, 18);
+      for (const [at750, bracketing, expected] of [
+        /* 24 km/h at +750 m bracketed by NE 10: omitting +750 m interpolates NE 10 (ok) instead of no lee */
+        [sw24, NE10, { verdict: 'no', reason: 'lee' }],
+        /* 18 km/h at +750 m bracketed by SW 24: omitting +750 m interpolates SW 24 (no lee) instead of ok */
+        [sw18, sw24, { verdict: 'ok', soft: false }]
       ] as const) {
-        const sw = blow(225, speedKmh);
-        const detail = detailHour(1000, sw);
-        const mark = await markHour(1000, height => windOf(height === 750 ? sw : NE10), columnOf(detail), spot);
+        const detail = detailHour(1000, at750, bracketing);
+        const windAtHeight = (height: number | 'surface' | 'lift'): Wind => {
+          if (height === 750) return windOf(at750);
+          if (height === 500 || height === 1000) return windOf(bracketing);
+          return windOf(NE10);
+        };
+        const mark = await markHour(1000, windAtHeight, columnOf(detail), spot);
         expect(mark.levels.map(({ z }) => z)).toContain(1750);
         expect(callOf(detail, spot)).toMatchObject(expected);
         expect(callOf(mark, spot)).toMatchObject(expected);

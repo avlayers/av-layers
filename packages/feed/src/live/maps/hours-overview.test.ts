@@ -149,27 +149,6 @@ function overviewFixture({
   const fetchImpl: typeof fetch = async input => {
     const url = String(input);
     requestsLog.push({ url, bytes: 0 });
-    if (url.includes('/pack?')) {
-      const spans = new URL(url).searchParams.get('spans')!.split(',');
-      const parts: Uint8Array[] = [];
-      for (const span of spans) {
-        const [kind, range] = span.split(':');
-        const [lo, hi = lo] = range!.split('-').map(Number);
-        for (let id = lo!; id <= hi!; id++) {
-          parts.push(
-            kind === `field-${OVERVIEW_TERRAIN_FIELD}` ? terrainChunk() : chunkForMode(Math.floor(id / ovLayout.tiles))
-          );
-        }
-      }
-      const body = new Uint8Array(parts.reduce((sum, p) => sum + p.byteLength, 0));
-      let offset = 0;
-      for (const p of parts) {
-        body.set(p, offset);
-        offset += p.byteLength;
-      }
-      requestsLog[requestsLog.length - 1] = { url, bytes: body.byteLength };
-      return bytesReply(body);
-    }
     const frameMatch = /\/data\/(f\d+)$/.exec(url);
     if (frameMatch) {
       const body = new TextEncoder().encode(JSON.stringify(descriptorFor(frameMatch[1]!)));
