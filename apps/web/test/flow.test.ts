@@ -13,21 +13,21 @@ type Pt = readonly [number, number];
 const inWind = (east: number, north: number): Feed =>
   changed({ wind: () => ready({ at: () => [east, north], from: FROM }) });
 
-const inBoxes = ([x, y]: Pt, boxes: readonly Box[]): boolean =>
-  boxes.some(([bx, by, bw, bh]) => x >= bx && x <= bx + bw && y >= by && y <= by + bh);
+const inBox = ([x, y]: Pt, [bx, by, bw, bh]: Box): boolean => x >= bx && x <= bx + bw && y >= by && y <= by + bh;
 
 it('keeps still trails in place while the map moves, and fills only the new strip at rest', async () => {
   const rawStill = Flow.prototype.still;
-  let activeClip: Box[] | null = null;
+  let activeClip: readonly [Box, Box] | null = null;
   let pendingRects: Box[] = [];
-  const restClips: Box[][] = [];
+  const restClips: (readonly [Box, Box])[] = [];
   let painted: Pt[] = [];
+  const inStrip = (pt: Pt, [outer, inner]: readonly [Box, Box]): boolean => inBox(pt, outer) && !inBox(pt, inner);
   const still = vi.spyOn(Flow.prototype, 'still').mockImplementation(function (this: Flow, ctx) {
     rawStill.call(this, ctx);
     const last = inkOn(mapStage()!.sheet('flow').canvas).at(-1)?.points ?? [];
     if (activeClip) {
-      painted = painted.filter(pt => !inBoxes(pt, activeClip!));
-      painted.push(...last.filter(pt => inBoxes(pt, activeClip!)));
+      painted = painted.filter(pt => !inStrip(pt, activeClip!));
+      painted.push(...last.filter(pt => inStrip(pt, activeClip!)));
       activeClip = null;
     } else {
       painted = last.slice();
@@ -50,8 +50,9 @@ it('keeps still trails in place while the map moves, and fills only the new stri
       rect(rx: number, ry: number, rw: number, rh: number) {
         pendingRects.push([rx, ry, rw, rh]);
       },
-      clip() {
-        activeClip = pendingRects.slice();
+      clip(rule?: CanvasFillRule) {
+        expect(rule).toBe('evenodd');
+        activeClip = [pendingRects[0]!, pendingRects[1]!];
         pendingRects = [];
         restClips.push(activeClip);
       },
@@ -70,7 +71,12 @@ it('keeps still trails in place while the map moves, and fills only the new stri
     await pass(150);
 
     expect(still.mock.calls.length).toBeLessThanOrEqual(2);
-    expect(restClips).toEqual([[[0, 0, expect.closeTo(30, 5), h]]]);
+    expect(restClips).toEqual([
+      [
+        [0, 0, w, h],
+        [expect.closeTo(30, 5), 0, expect.closeTo(w - 30, 5), h]
+      ]
+    ]);
     const expected = before.map(([x, y]): Pt => [x + 30, y]).filter(([x, y]) => x >= 0 && x <= w && y >= 0 && y <= h);
     const inPlace = expected.filter(([ex, ey]) => painted.some(([px, py]) => Math.hypot(px - ex, py - ey) <= 2));
     expect(inPlace.length / expected.length).toBeGreaterThanOrEqual(0.95);

@@ -19,11 +19,8 @@ interface Seen {
   readonly x: number;
   readonly y: number;
   readonly k: number;
-  readonly wind: WindAt | null;
   readonly key: string;
 }
-/** Identifies the displayed wind by height, moment, model and data version. */
-const windKey = (): string => `${heightKey()}|${mapMoment()}|${S.model ?? ''}|${dataVersion()}`;
 let flow: Flow | null = null;
 /** Size and style the trails were made for. */
 let made = '';
@@ -57,7 +54,6 @@ function stop(): void {
   frame = 0;
   flow = null;
   seen = null;
-  kept = null;
   made = '';
 }
 function flowFor(stage: Stage, style: MapStyle): Flow {
@@ -69,12 +65,19 @@ function flowFor(stage: Stage, style: MapStyle): Flow {
   if (flow && key === made) return flow;
   made = key;
   seen = null;
-  kept = null;
   stage.clear('flow');
   stage.sheet('flow').canvas.toggleAttribute('data-behind', isBehind);
   return new Flow(w, h, look);
 }
-function shift(stage: Stage, trails: Flow, dx: number, dy: number): void {
+/** Moves the trails with the map, or clears them after a zoom. Returns whether the map moved. */
+function follow(stage: Stage, trails: Flow, { x, y, k }: Seen): boolean {
+  if (!seen) return true;
+  if (seen.k !== k) {
+    stage.clear('flow');
+    return true;
+  }
+  const [dx, dy] = [x - seen.x, y - seen.y];
+  if (Math.hypot(dx, dy) <= STILL) return false;
   const { w, h } = stage.size;
   const c = stage.sheet('flow');
   trails.shift(dx, dy);
@@ -82,10 +85,8 @@ function shift(stage: Stage, trails: Flow, dx: number, dy: number): void {
   c.globalCompositeOperation = 'copy';
   c.drawImage(c.canvas, dx, dy, w, h);
   c.restore();
-  if (kept) {
-    const [x0, y0, x1, y1] = kept;
-    kept = [clamp(x0 + dx, 0, w), clamp(y0 + dy, 0, h), clamp(x1 + dx, 0, w), clamp(y1 + dy, 0, h)];
-  }
+  if (kept) kept = kept.map((v, i) => clamp(v + (i & 1 ? dy : dx), 0, i & 1 ? h : w)) as unknown as Rect;
+  return true;
 }
 /** The wind on a grid of the screen, where down is south. */
 function gridOf(stage: Stage, wind: WindAt) {
@@ -101,46 +102,24 @@ function gridOf(stage: Stage, wind: WindAt) {
   }
   return { nx, ny, gap: CELL, u, v };
 }
-/** Moves the trails with the map, or clears them after a zoom. Returns whether the map moved. */
-function follow(stage: Stage, trails: Flow, { x, y, k }: Seen): boolean {
-  if (!seen) return true;
-  if (seen.k !== k) {
-    kept = null;
-    stage.clear('flow');
-    return true;
-  }
-  const [dx, dy] = [x - seen.x, y - seen.y];
-  if (Math.hypot(dx, dy) <= STILL) return false;
-  shift(stage, trails, dx, dy);
-  return true;
-}
-/** Fills only the strips outside the kept rectangle, leaving shifted trails in place. */
-function fillStrips(c: CanvasRenderingContext2D, trails: Flow, w: number, h: number, [x0, y0, x1, y1]: Rect): void {
-  if (x0 >= x1 || y0 >= y1) {
-    trails.still(c);
-    return;
-  }
-  c.save();
-  c.beginPath();
-  if (y0 > 0) c.rect(0, 0, w, y0);
-  if (y1 < h) c.rect(0, y1, w, h - y1);
-  if (x0 > 0) c.rect(0, y0, x0, y1 - y0);
-  if (x1 < w) c.rect(x1, y0, w - x1, y1 - y0);
-  c.clip();
-  trails.still(c);
-  c.restore();
-}
-function drawStill(stage: Stage, trails: Flow, wind: WindAt, isNewWind: boolean): void {
+/** Draws the reduced-motion picture: full on wind/zoom/size/style changes, or only newly exposed strips at rest. */
+function drawStill(stage: Stage, trails: Flow, wind: WindAt, full: boolean): void {
   const { w, h } = stage.size;
-  const isFull = !kept || isNewWind;
-  if (!isFull) {
-    const [x0, y0, x1, y1] = kept!;
-    if (stage.busy || (x0 === 0 && y0 === 0 && x1 === w && y1 === h)) return;
-  }
+  const box = full ? null : kept;
+  const [bw, bh] = box ? [box[2] - box[0], box[3] - box[1]] : [0, 0];
+  if (box && (stage.busy || (bw === w && bh === h))) return;
   trails.setGrid(gridOf(stage, wind));
   const c = stage.sheet('flow');
-  if (isFull) trails.still(c);
-  else fillStrips(c, trails, w, h, kept!);
+  const clip = bw > 0 && bh > 0;
+  if (clip) {
+    c.save();
+    c.beginPath();
+    c.rect(0, 0, w, h);
+    c.rect(box![0], box![1], bw, bh);
+    c.clip('evenodd');
+  }
+  trails.still(c);
+  if (clip) c.restore();
   kept = [0, 0, w, h];
 }
 export function drawFlow(stage: Stage, style: MapStyle): void {
@@ -152,17 +131,20 @@ export function drawFlow(stage: Stage, style: MapStyle): void {
   }
   flow = flowFor(stage, style);
   const [x, y] = stage.at(0, 0);
-  const now: Seen = { x, y, k: stage.view.k, wind, key: wind ? windKey() : '' };
+  const now: Seen = {
+    x,
+    y,
+    k: stage.view.k,
+    key: wind ? [heightKey(), mapMoment(), S.model, dataVersion()].join() : ''
+  };
   const isMoved = follow(stage, flow, now);
+  const isNew = seen?.key !== now.key;
   if (isStill()) {
-    if (wind) drawStill(stage, flow, wind, seen?.key !== now.key);
+    if (wind) drawStill(stage, flow, wind, isNew || seen?.k !== now.k);
   } else {
-    if (wind && (isMoved || seen?.wind !== wind || kept !== null)) flow.setGrid(gridOf(stage, wind));
+    if (wind && (isMoved || isNew || kept)) flow.setGrid(gridOf(stage, wind));
     kept = null;
-    if (!isCovered() && !frame) {
-      const c = stage.sheet('flow');
-      frame = requestAnimationFrame(at => tick(c, at));
-    }
+    if (!isCovered() && !frame) frame = requestAnimationFrame(at => tick(stage.sheet('flow'), at));
   }
   if (wind) stay.end();
   seen = now;
