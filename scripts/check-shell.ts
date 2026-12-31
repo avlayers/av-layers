@@ -157,7 +157,7 @@ export async function checkShell(origin: string, api: string, revision: string, 
       const launchPath = `/launches/@${lat},${lon}?model=${model}&run=${run}`;
       await checkEntryLoadFailure(() => browser.newPage({ serviceWorkers: 'block' }), origin, [
         { path: `/${mapQuery}`, ready: TIME_BAR_SELECTOR },
-        { path: launchPath, ready: '.launch-chart-host.av-windgram-host svg' },
+        { path: launchPath, ready: '.launch-wg-panel .launch-chart-host svg' },
         ...(options?.v2 ? [{ path: `/v2/${mapQuery}`, ready: TIME_BAR_SELECTOR }] : [])
       ]);
     }
