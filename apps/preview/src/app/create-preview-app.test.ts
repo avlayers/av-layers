@@ -15,7 +15,7 @@ import { resetNumericDevice } from '../features/forecast/forecast-model';
 import { MAP_MAX_ZOOM } from '../features/navigation/query-model';
 import { PRESENTED_WAIT_MS } from '../platform/trace';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), overlayDestroy: vi.fn(), windOverlayUpdate: vi.fn(), schedulerDispose: vi.fn(), windClear: vi.fn(), liftClear: vi.fn(), locationReset: vi.fn(), locationPrime: vi.fn(), skySelect: vi.fn(), skyPrepare: vi.fn(), skyRetry: vi.fn(), skyUpdate: vi.fn(), liftSelect: vi.fn(), liftRetry: vi.fn(), liftRetryable: false, liftUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as import('../features/lift-map/lift-map-overlay').LiftMapOverlayOptions | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windRetry: vi.fn(() => false), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), overlayDestroy: vi.fn(), windOverlayUpdate: vi.fn(), schedulerDispose: vi.fn(), windClear: vi.fn(), liftClear: vi.fn(), locationReset: vi.fn(), locationPrime: vi.fn(), skySelect: vi.fn(), skyPrepare: vi.fn(), skyRetry: vi.fn(), skyUpdate: vi.fn(), liftSelect: vi.fn(), liftRetry: vi.fn(), liftRetryable: false, liftUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as import('../features/lift-map/lift-map-overlay').LiftMapOverlayOptions | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -100,7 +100,7 @@ vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({
 const sampleCentre = vi.fn(() => ({ lat: map.center.lat + 0.1, lon: map.center.lng }));
 vi.mock('../features/lift-map/map-reticle', () => ({ installMapReticle: () => ({ refresh: refreshReticle, hold() {}, destroy() {}, pick: () => mocks.reticleAim }), visibleCentre: () => sampleCentre() }));
 vi.mock('../features/wind/wind-overlay', () => ({ WindOverlay: class { displayMemory = { canvasBytes: 0, glBytes: 0, limited: false }; update(view: unknown) { mocks.windOverlayUpdate(view); } setOptions() {} clear() {} destroy() { mocks.overlayDestroy(); } } }));
-vi.mock('../features/wind/wind-session', () => ({ createWindSession: (options: { publish: { displayed(displayed: boolean): void; pointWind(): void } }) => { mocks.windPublish = options.publish; return { ready: new Map(), preparation: { limited: false }, resident: false, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update: mocks.updateWind, reconcile: mocks.reconcileWind, preferFrames: mocks.windPrefer, playbackChanged() {}, heightChanged() {}, showHour: mocks.windShow, canShow: () => mocks.windReady }; } }));
+vi.mock('../features/wind/wind-session', () => ({ createWindSession: (options: { publish: { displayed(displayed: boolean): void; pointWind(): void } }) => { mocks.windPublish = options.publish; return { ready: new Map(), preparation: { limited: false }, resident: false, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update: mocks.updateWind, reconcile: mocks.reconcileWind, retry: mocks.windRetry, preferFrames: mocks.windPrefer, playbackChanged() {}, heightChanged() {}, showHour: mocks.windShow, canShow: () => mocks.windReady }; } }));
 vi.mock('../features/install/install-offer', () => ({ startInstallOffer: mocks.startInstallOffer }));
 vi.mock('../features/packs/pack-flag', async original => ({ ...await original<typeof import('../features/packs/pack-flag')>(), packsSupported: () => mocks.packsSupported }));
 vi.mock('../features/packs/pack-panel', () => ({ createPackSession: () => { mocks.packSessionCreated(); return { toggle() {}, escape: () => false, sync: mocks.packSync, retitle() {}, retry: async () => {}, resume() {} }; } }));
@@ -206,7 +206,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   mocks.point = null; mocks.pointOptions = null; mocks.windInstalled = null; mocks.windStaged = null; mocks.windPublish = null; cancelled = null;
   mocks.windMemory.mockClear(); mocks.windHorizonRemaining.mockClear();
   mocks.windDestroy.mockReset(); mocks.overlayDestroy.mockReset(); mocks.windOverlayUpdate.mockReset(); mocks.schedulerDispose.mockReset();
-  mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.liftClear.mockReset(); mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.skyRetry.mockReset(); mocks.skyUpdate.mockReset(); mocks.liftSelect.mockReset(); mocks.liftRetry.mockReset(); mocks.liftRetryable = false; mocks.liftUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftDevice = false; resetNumericDevice(); mocks.liftState = null; mocks.reticleAim = null; mocks.locationReset.mockReset();
+  mocks.windClear.mockReset(); mocks.windRetry.mockReset().mockReturnValue(false); mocks.windShow.mockReset(); mocks.windReady = true; mocks.liftClear.mockReset(); mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.skyRetry.mockReset(); mocks.skyUpdate.mockReset(); mocks.liftSelect.mockReset(); mocks.liftRetry.mockReset(); mocks.liftRetryable = false; mocks.liftUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftDevice = false; resetNumericDevice(); mocks.liftState = null; mocks.reticleAim = null; mocks.locationReset.mockReset();
   mocks.startInstallOffer.mockReset(); mocks.packsSupported = startup?.packsSupported ?? false; mocks.packSync.mockReset(); mocks.packSessionCreated.mockReset();
   mocks.estimateFacing = () => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10);
   mocks.launchHidden = false; mocks.worldLoad = null; mocks.worldLands = false;
@@ -1736,6 +1736,63 @@ it('skips automatic retries while hidden, offline, disposed, or when the failure
   } finally {
     vi.stubGlobal('navigator', { onLine: true });
     vi.useRealTimers();
+  }
+});
+
+it('retries wind on online, visibilitychange, and once per failed hour on live API success', async () => {
+  const { createServices } = await import('./services');
+  try {
+    const services = createServices();
+    const clearWindFailures = vi.spyOn(services.windCache, 'clearFailures');
+    const test = await harness(true, '?model=auto&wind=1&lat=40&lon=-100&z=6', false, { services });
+    test.requests[0]!.resolve({ build: test.build, frame: test.frames[0] });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Online event clears windCache failures and retries wind.
+    mocks.windRetry.mockReturnValue(true);
+    window.dispatchEvent(new Event('online'));
+    expect(clearWindFailures).toHaveBeenCalledTimes(1);
+    expect(mocks.windRetry).toHaveBeenCalledTimes(1);
+
+    // Live 2xx API response retries wind once for this failed hour even when the Field is not failed.
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    expect(clearWindFailures).toHaveBeenCalledTimes(2);
+    expect(mocks.windRetry).toHaveBeenCalledTimes(2);
+
+    // A second live 2xx API response on the same failed hour does not retry wind again.
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    expect(mocks.windRetry).toHaveBeenCalledTimes(2);
+
+    // Switching to another hour resets the once-per-hour API retry guard.
+    test.app.commands.selectFrame(1, 'push');
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    expect(mocks.windRetry).toHaveBeenCalledTimes(3);
+
+    // Hidden tab and offline state suppress both visibility/online and API-success wind retries.
+    (document as { visibilityState: string }).visibilityState = 'hidden';
+    window.dispatchEvent(new Event('online'));
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    expect(mocks.windRetry).toHaveBeenCalledTimes(3);
+
+    (document as { visibilityState: string }).visibilityState = 'visible';
+    vi.stubGlobal('navigator', { onLine: false });
+    document.dispatchEvent(new Event('visibilitychange'));
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    expect(mocks.windRetry).toHaveBeenCalledTimes(3);
+
+    // Returning online allows visibilitychange to retry wind again.
+    vi.stubGlobal('navigator', { onLine: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(mocks.windRetry).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.stubGlobal('navigator', { onLine: true });
   }
 });
 

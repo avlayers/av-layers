@@ -516,6 +516,92 @@ describe('wind warming recovery', () => {
     test.session.update();
     await until(() => expect(wind.loads.filter(frame => frame === test.framesA[1]!.id).length).toBeGreaterThanOrEqual(2));
   });
+
+  it('retries after four failures and reaches ready once the connection recovers', async () => {
+    vi.useFakeTimers();
+    try {
+      const test = harness();
+      const frame = test.framesA[0]!.id;
+      wind.status = 'unavailable';
+      test.setDisplayed({ build: test.buildA, frame });
+      test.session.update();
+      await vi.advanceTimersByTimeAsync(100_000);
+      expect(test.session.failed.get(frame)).toEqual({ attempts: 4, retryAt: null });
+      expect(wind.loads.filter(f => f === frame)).toHaveLength(4);
+      expect(test.statuses.at(-1)).toBe('unavailable');
+
+      // Exhausted failures stay quiet until recovery.
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(wind.loads.filter(f => f === frame)).toHaveLength(4);
+
+      // Recovery via retry() clears failures, loads again, and installs ready.
+      wind.status = 'ready';
+      expect(test.session.retry()).toBe(true);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(wind.loads.filter(f => f === frame)).toHaveLength(5);
+      expect(test.session.failed.size).toBe(0);
+      expect(test.statuses.at(-1)).toBe('ready');
+
+      // No-op when nothing failed.
+      expect(test.session.retry()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps four attempts 30 s apart per recovery when retries keep failing', async () => {
+    vi.useFakeTimers();
+    try {
+      const test = harness();
+      const frame = test.framesA[0]!.id;
+      wind.status = 'unavailable';
+      test.setDisplayed({ build: test.buildA, frame });
+      test.session.update();
+      await vi.advanceTimersByTimeAsync(100_000);
+      expect(wind.loads.filter(f => f === frame)).toHaveLength(4);
+
+      expect(test.session.retry()).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(wind.loads.filter(f => f === frame)).toHaveLength(5);
+      expect(test.session.failed.get(frame)?.attempts).toBe(1);
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(wind.loads.filter(f => f === frame)).toHaveLength(5);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wind.loads.filter(f => f === frame)).toHaveLength(6);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(wind.loads.filter(f => f === frame)).toHaveLength(8);
+      expect(test.session.failed.get(frame)).toEqual({ attempts: 4, retryAt: null });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retry() clears a failed display and a failed wind-aloft load', async () => {
+    const test = harness(5);
+    const frame = test.framesA[0]!.id;
+    wind.overview = true;
+    test.setDisplayed({ build: test.buildA, frame });
+    test.install.mockImplementationOnce(() => { throw new Error('webgl lost'); });
+    test.session.update();
+    await until(() => expect(test.statuses.at(-1)).toBe('unavailable'));
+
+    expect(test.session.retry()).toBe(true);
+    await until(() => expect(test.statuses.at(-1)).toBe('ready'));
+
+    const source = wind.sources.find(s => s.frame === frame)!;
+    source.loadHeight.mockRejectedValue(new Error('503'));
+    test.setZoom(6);
+    test.session.update();
+    await until(() => expect(source.loadHeight).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const callsAfterFail = source.loadHeight.mock.calls.length;
+    test.session.reconcile();
+    expect(source.loadHeight).toHaveBeenCalledTimes(callsAfterFail);
+
+    source.loadHeight.mockResolvedValue(undefined);
+    expect(test.session.retry()).toBe(true);
+    expect(source.loadHeight).toHaveBeenCalledTimes(callsAfterFail + 1);
+  });
 });
 
 it('installs the prepared lattice in the same operation as the fallback field', async () => {

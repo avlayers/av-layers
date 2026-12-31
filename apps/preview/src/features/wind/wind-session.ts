@@ -85,6 +85,8 @@ export interface WindSession {
   update(): void;
   reconcile(): void;
   clear(): void;
+  /** Retries failed frames, a failed display, or failed wind-aloft loading; returns true when any failure was cleared. */
+  retry(): boolean;
   heightChanged(previous: WindHeight, previousReference?: WindReference): void;
   /** Shows `target`'s wind, or none when its field is not ready. */
   showHour(target: { build: PinnedBuild; frame: string }): void;
@@ -838,6 +840,18 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   });
   return {
     update, reconcile, clear: reset,
+    retry() {
+      if (destroyed || !active()) return false;
+      let cleared = failures.size > 0 || displayFailure !== null;
+      failures.clear();
+      displayFailure = null;
+      for (const job of jobs.values()) if (job.aloftFailed) { job.aloftFailed = false; cleared = true; }
+      for (const job of parked.values()) if (job.aloftFailed) { job.aloftFailed = false; cleared = true; }
+      if (!cleared) return false;
+      if (timer !== null) { clearTimeout(timer); timer = null; }
+      pump();
+      return true;
+    },
     heightChanged(previous, previousReference) {
       const s = state(), ref = refOf(s), prevRef = previousReference ?? ref;
       if (slotKey(previous, prevRef) === slotKey(s.height, ref) || destroyed) return;
