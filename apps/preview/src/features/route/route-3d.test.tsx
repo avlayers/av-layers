@@ -168,7 +168,7 @@ describe('V1 shared @av/route3d view & adapter', () => {
     expect(built.data.samples[0]).toMatchObject({ topM: null, lclM: null, climbMps: null, windU: null, cloudLow: null, precipRate: null });
   });
 
-  it('waits for ground heights, then draws wind and cloud whatever the 2D map shows', async () => {
+  it('shows the bare ground first, then wind and cloud whatever the 2D map shows, and drops them when the forecast goes', async () => {
     const { initial } = createStartup('', null, false);
     const store = createPreviewStore({ ...initial, intent: { ...initial.intent, windVisible: false, cloudsVisible: false, rainVisible: false } });
     const at = Date.parse('2026-07-01T11:00:00Z');
@@ -192,15 +192,20 @@ describe('V1 shared @av/route3d view & adapter', () => {
     snowglobeRoute.value = route(NaN);
     render(<Route3DV1View store={store} onClose={vi.fn()} />, host);
     await vi.waitFor(() => expect(mockViewer.statePatches.length).toBeGreaterThan(0));
-    expect(mockViewer.lastData).toBeNull();
+    await vi.waitFor(() => expect(mockViewer.lastData).toMatchObject({ mode: 'point', lacks: null, layers: { ribbon: false } }));
+    expect(mockViewer.lastData!.turnpoints).toHaveLength(2);
 
     act(() => { snowglobeRoute.value = route(1200); });
-    await vi.waitFor(() => expect(mockViewer.lastData).not.toBeNull());
+    await vi.waitFor(() => expect(mockViewer.lastData!.mode).toBe('route'));
     const { samples, layers } = mockViewer.lastData!;
     expect(layers).toMatchObject({ wind: true, clouds: true, rain: true });
     expect(samples.map(({ groundM }) => groundM)).toEqual([1200, 1200]);
-    expect(samples[0]).toMatchObject({ cloudLow: 0.2, cloudMid: 0.7 });
+    expect(samples[0]).toMatchObject({ cloudLow: 0.2, cloudMid: null, cloudHigh: 0.7 });
     expect(mockViewer.lastData).toMatchObject({ reachM: 8000, turnpoints: [{ clockLabel: '11:00' }, { clockLabel: '—' }] });
+
+    act(() => { snowglobeRoute.value = { ...route(1200), profile: null }; });
+    await vi.waitFor(() => expect(mockViewer.lastData).toMatchObject({ mode: 'point', lacks: 'No forecast', layers: { ribbon: false } }));
+    expect(host.querySelector('.r3d-play')).toBeNull();
   });
 
   it('renders V1 unified Flight Console in Route mode with Stops, Display options, speeds, and clean disposal', async () => {
@@ -230,8 +235,7 @@ describe('V1 shared @av/route3d view & adapter', () => {
           { atM: 0, heightM: 2500, fromDeg: 270, mps: 9 }
         ]
       } as never,
-      timeZone: 'Pacific/Auckland',
-      units: 'metric'
+      timeZone: 'Pacific/Auckland'
     };
 
     render(<Route3DV1View store={store} onClose={onClose} />, host);

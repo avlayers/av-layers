@@ -33,8 +33,8 @@ of stylesheets for months.
 - MapLibre draws the land and Preact the page. Four parts are custom:
   - `Stage` draws layers, wind and marks on canvases above the land, so a change
     of the map theme does not redraw them.
-  - `ReliefView` draws the 3D view, because the terrain of MapLibre has no
-    volumes for cloud, lift and airspace.
+  - [@av/route3d](../../packages/route3d/README.md) draws the 3D view, because
+    the terrain of MapLibre has no volumes for cloud, lift and airspace.
   - `RequestCache` loads data, because map answers arrive in parts, need an
     explicit release, and are not requested for hours that a drag passes.
   - `define` and `act` give commands a name, shared by markup, keyboard

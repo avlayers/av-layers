@@ -13,7 +13,7 @@ export const fogOf = (s: Route3DSample): number => (s.fogTopM !== null ? 0.85 : 
 function coverOf(s: Route3DSample): readonly [number, number, number, number] {
   const wave = s.waveW >= 0.75 ? Math.min(0.45, s.waveW * 0.35) : 0;
   const clamp = (v: number) => THREE.MathUtils.clamp(v, 0, 1);
-  return [clamp(s.cloudLow ?? 0), clamp(Math.max(s.cloudMid ?? 0, wave)), clamp(s.cloudHigh ?? 0), fogOf(s)];
+  return [s.lowBaseM === null ? 0 : clamp(s.cloudLow ?? 0), clamp(Math.max(s.cloudMid ?? 0, wave)), clamp(s.cloudHigh ?? 0), fogOf(s)];
 }
 
 type CubeFace = 'px' | 'nx' | 'py' | 'ny' | 'pz' | 'nz';

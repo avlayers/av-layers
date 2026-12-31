@@ -13,12 +13,14 @@ import {
 } from '@av/client';
 import { condition } from '@av/client/route/reading';
 import { distanceM, EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
+import type { AirspaceLimit } from '@av/contracts/airspace';
 import type { LayerId } from '@av/contracts/layers';
 import { displayedWindSpeed, KNOTS_PER_MPS, pilotCeiling, windBarbSpeedColor } from '@av/contracts/units';
 import { WEATHER_DISPLAY } from '@av/contracts/weather';
 import { isDark } from '@av/pilot';
 import {
   DEFAULT_ROUTE3D_THEME,
+  emptySample,
   type Route3DAirspaceZone,
   type Route3DAnchor,
   type Route3DBasemap,
@@ -123,8 +125,17 @@ export const windOf = (mps: number | null, fromDeg: number | null): readonly [nu
   mps !== null && fromDeg !== null ? windVectorFrom(mps, fromDeg) : null;
 
 /** The ceiling and cloud base the route strip draws (`pilotCeiling`, support-gated cloud base). */
-export function liftOf(v: RouteSampleValues | null): Pick<Route3DSample, 'topM' | 'lclM' | 'climbMps'> {
-  return { topM: v ? (pilotCeiling(v.liftMslM, v.cloudBaseM)?.m ?? null) : null, lclM: v?.cloudBaseM ?? v?.lclM ?? null, climbMps: v?.climbMps ?? null };
+/** Low cover from which the condensation level stands in for a cloud base the forecast lacks. */
+const LOW_COVER_PERCENT = 20;
+
+export function liftOf(v: RouteSampleValues | null): Pick<Route3DSample, 'topM' | 'lclM' | 'lowBaseM' | 'climbMps'> {
+  const lclM = v?.cloudBaseM ?? null;
+  return {
+    topM: v ? (pilotCeiling(v.liftMslM, v.cloudBaseM)?.m ?? null) : null,
+    lclM,
+    lowBaseM: lclM ?? ((v?.lowCloudPercent ?? 0) >= LOW_COVER_PERCENT ? (v?.lclM ?? null) : null),
+    climbMps: v?.climbMps ?? null
+  };
 }
 
 /** Fog where visibility falls in the map's lowest band without rain; v1 has no fog top, so it sits at the ground. */
@@ -166,6 +177,7 @@ function sampleFromPointFrame(
     ...lift,
     windU: wind?.[0] ?? null,
     windV: wind?.[1] ?? null,
+    gustMps: read('wind-gust-10m'),
     waveW: 0,
     cloudLow: fraction(v.lowCloudPercent),
     cloudMid: fraction(read('cloud-cover-mid')),
@@ -223,27 +235,7 @@ export function buildV1Point3DData(opts: {
     });
   });
   if (samples.length === 0) {
-    samples.push({
-      lat: at.lat,
-      lon: at.lon,
-      metres: 0,
-      timeMs: anchorMs,
-      groundM,
-      altM: groundM,
-      ...liftOf(null),
-      windU: null,
-      windV: null,
-      waveW: 0,
-      cloudLow: null,
-      cloudMid: null,
-      cloudHigh: null,
-      cape: null,
-      precipRate: null,
-      stormLevel: null,
-      fogTopM: null,
-      visibilityM: null,
-      verdict: 'unknown'
-    });
+    samples.push(emptySample(at.lat, at.lon, groundM, anchorMs));
   }
 
   const totalMetres = Math.max(100, (samples.length - 1) * 100);
@@ -341,7 +333,7 @@ export function nearbyLaunchLandmarks(
       lm: {
         id: `v1-site-${s.lat.toFixed(4)}-${s.lon.toFixed(4)}`,
         name: shortenSiteLabel(name),
-        sub: formatAltitude(elev, units),
+        sub: s.altitude == null ? '' : formatAltitude(s.altitude, units),
         kind: 'launch',
         lat: s.lat,
         lon: s.lon,
@@ -354,71 +346,67 @@ export function nearbyLaunchLandmarks(
   return out.slice(0, 14).map(x => x.lm);
 }
 
-/** Loads OpenAIP 3D airspace walls around `at` directly from V1's `airspace-query` module. */
+/** Airspace drawn around each place, m. */
+const AIRSPACE_AROUND_M = 25_000;
+
+/** Airspace walls around the places `along` a route, or around one. `isComplete` is false when a tile failed. */
 export async function loadV1AirspaceZones(
-  at: GeoPoint,
-  centerElevM: number,
+  along: readonly GeoPoint[],
   levels: readonly { readonly pressureHpa: number | null; readonly heightM: number | null }[] | undefined,
   signal: AbortSignal
-): Promise<readonly Route3DAirspaceZone[]> {
+): Promise<{ readonly zones: readonly Route3DAirspaceZone[]; readonly isComplete: boolean }> {
   const aq = await import('../airspace/airspace-query').catch(() => null);
-  if (!aq || signal.aborted) return [];
-  const mPerUnit = aq.metresPerTileUnit(at.lat);
-  if (!(mPerUnit > 0)) return [];
-  const rM = 16_000;
-  const around = await aq.tilesAround(at.lat, at.lon, rM).catch(() => []);
-  if (signal.aborted || !around.length) return [];
-
-  const cosLat = Math.max(0.2, Math.cos(at.lat * RAD));
+  if (!aq || signal.aborted) return { zones: [], isComplete: false };
+  const heightOf = (lim: AirspaceLimit, isCeiling: boolean): number => {
+    if (lim.u === 'UNL') return Infinity;
+    if (lim.u !== 'FL') return aq.limitMetres(lim);
+    return (levels?.length ? aq.flightLevelM(levels, lim.v) : null) ?? (isCeiling ? aq.ceilingHighM(lim, 0) : aq.floorLowM(lim));
+  };
+  const isAgl = (lim: AirspaceLimit): boolean => lim.u !== 'UNL' && lim.u !== 'FL' && lim.d === 'GND';
   const byId = new Map<string, { zone: Omit<Route3DAirspaceZone, 'rings'>; rings: Array<Array<readonly [number, number]>> }>();
+  const seen = new Set<unknown>();
+  let isComplete = true;
 
-  for (const { cx, cy, parts } of around) {
-    if (!parts) continue;
-    for (const part of parts) {
-      const { props, rings } = part;
-      const k = props.k;
-      if (k === 'notice') continue;
-      let entry = byId.get(props.id);
-      if (!entry) {
-        const { floor, ceiling } = aq.limits(props);
-        const floorAgl = !aq.isSurface(floor) && floor.u !== 'UNL' && floor.u !== 'FL' && floor.d === 'GND';
-        const resolveAlt = (lim: typeof floor, isCeil: boolean): number => {
-          if (lim.u === 'UNL') return 4800;
-          if (!isCeil && aq.isSurface(floor)) return 0;
-          if (lim.u === 'FL') {
-            return (levels?.length ? aq.flightLevelM(levels, lim.v) : null) ?? (isCeil ? aq.ceilingHighM(lim, 0) : aq.floorLowM(lim));
-          }
-          return aq.limitMetres(lim);
-        };
-        const floorM = resolveAlt(floor, false);
-        const ceilingM = Math.max(floorM + 120, resolveAlt(ceiling, true));
-        entry = {
-          zone: {
-            id: props.id,
-            name: aq.tagText(props.s || props.n, props.c, floor, ceiling).trim() || props.n || props.c,
-            kind: k,
-            floorM,
-            ceilingM: floorAgl ? centerElevM + ceilingM : ceilingM,
-            floorAgl
-          },
-          rings: []
-        };
-        byId.set(props.id, entry);
-      }
-      for (const ring of rings) {
-        if (ring.length < 3) continue;
-        const pts: Array<readonly [number, number]> = [];
-        for (const pt of ring) {
-          const eM = (pt.x - cx) * mPerUnit;
-          const nM = (cy - pt.y) * mPerUnit;
-          const lon = at.lon + eM / (EQUATOR_M_PER_DEGREE * cosLat);
-          const lat = at.lat + nM / EQUATOR_M_PER_DEGREE;
-          pts.push([lon, lat] as const);
+  for (const at of along) {
+    const mPerUnit = aq.metresPerTileUnit(at.lat);
+    if (!(mPerUnit > 0)) continue;
+    const around = await aq.tilesAround(at.lat, at.lon, AIRSPACE_AROUND_M);
+    if (signal.aborted) return { zones: [], isComplete: false };
+    const reach = AIRSPACE_AROUND_M / mPerUnit;
+    const mPerDegLon = EQUATOR_M_PER_DEGREE * Math.max(0.2, Math.cos(at.lat * RAD));
+    for (const { cx, cy, parts } of around) {
+      if (!parts) isComplete = false;
+      for (const part of parts ?? []) {
+        const { props, rings, box } = part;
+        if (props.k === 'notice' || seen.has(part)) continue;
+        if (cx + reach < box[0] || cx - reach > box[2] || cy + reach < box[1] || cy - reach > box[3]) continue;
+        seen.add(part);
+        let entry = byId.get(props.id);
+        if (!entry) {
+          const { floor, ceiling } = aq.limits(props);
+          const isSurface = aq.isSurface(floor);
+          entry = {
+            zone: {
+              id: props.id,
+              name: aq.tagText(props.s || props.n, props.c, floor, ceiling).trim() || props.n || props.c,
+              kind: props.k,
+              floorM: isSurface ? 0 : heightOf(floor, false),
+              ceilingM: heightOf(ceiling, true),
+              floorAgl: !isSurface && isAgl(floor),
+              ceilingAgl: isAgl(ceiling)
+            },
+            rings: []
+          };
+          byId.set(props.id, entry);
         }
-        entry.rings.push(pts);
+        for (const ring of rings) {
+          if (ring.length < 3) continue;
+          entry.rings.push(
+            ring.map(pt => [at.lon + ((pt.x - cx) * mPerUnit) / mPerDegLon, at.lat + ((cy - pt.y) * mPerUnit) / EQUATOR_M_PER_DEGREE] as const)
+          );
+        }
       }
     }
   }
-
-  return [...byId.values()].map(e => ({ ...e.zone, rings: e.rings }));
+  return { zones: [...byId.values()].map(e => ({ ...e.zone, rings: e.rings })), isComplete };
 }

@@ -25,7 +25,8 @@ function readout(t: Route3DTelemetry): Route3DReadout {
     altUnit: fmt.units.height,
     agl: fmt.height(t.aglM),
     wind: t.windSpeedMps === null ? null : fmt.wind(t.windSpeedMps),
-    windFrom: t.windFromDeg === null ? null : pointName(t.windFromDeg)
+    windFrom: t.windFromDeg === null ? null : pointName(t.windFromDeg),
+    gust: t.gustMps == null ? null : fmt.wind(t.gustMps)
   };
 }
 

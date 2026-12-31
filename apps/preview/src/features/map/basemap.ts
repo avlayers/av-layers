@@ -155,6 +155,7 @@ export function resolveSatelliteMode(
 /** The satellite tiles the 2D map draws in `mode`, so another view reads the same cached tiles; null until the server has answered. */
 export function satelliteImagery(mode: SatelliteTileMode, tilesUrl = SATELLITE_TILES): { url: string; size: 256 | 512; deepest: number } | null {
   if (!tilesUrl) return null;
+  void metaStore().revision.value;
   const meta = getMeta(tilesUrl);
   if (!meta) {
     void ensureSatelliteMeta(undefined, tilesUrl);

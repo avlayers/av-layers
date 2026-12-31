@@ -13,7 +13,7 @@ import {
   type WindBadgeEntry
 } from './badges.ts';
 import type { Route3DFormat, Route3DLandmark, Route3DSample, Route3DTurnpoint } from './contract.ts';
-import { interpolateSample, sampleWindAtAltitude, type ThermalColumnSpec } from './track.ts';
+import { hasLightning, interpolateSample, sampleWindAtAltitude, type ThermalColumnSpec } from './track.ts';
 import { pushWindArrowQuads, type ToLocalFn } from './wind-field.ts';
 
 const TOL_VERTEX_SHADER = /* glsl */ `
@@ -243,18 +243,8 @@ export function buildLiftEnvelopeGroup(
 
   for (const lm of landmarks) {
     if (lm.kind !== 'peak' && lm.kind !== 'launch') continue;
-    let bestS = samples[0]!;
-    let bestD2 = Infinity;
-    for (const s of samples) {
-      const d2 = (s.lat - lm.lat) ** 2 + (s.lon - lm.lon) ** 2;
-      if (d2 < bestD2) {
-        bestD2 = d2;
-        bestS = s;
-      }
-    }
-    if (bestD2 > 0.022) continue;
-    const topM = lm.topM ?? bestS.topM;
-    const climbMps = lm.climbMps ?? bestS.climbMps;
+    const topM = lm.topM ?? null;
+    const climbMps = lm.climbMps ?? null;
     if (topM === null || topM <= lm.elevM + 140) continue;
     addCircle(lm.lat, lm.lon, lm.elevM, topM, climbMps, lm.kind === 'launch' ? 320 : 280, 0.76, lm.kind === 'launch' ? 70 : 50);
   }
@@ -277,10 +267,21 @@ export function buildLiftEnvelopeGroup(
   };
 }
 
+/** Height of a storm mark over its station, m. */
+export const STORM_AGL_M = 900;
+/** A bolt over a station with a forecast thunderstorm, the same size at any distance. */
+export function buildStormMark(): THREE.Sprite {
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: getWindSpeedTexture('⚡', '#facc15'), transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false })
+  );
+  sprite.scale.set(0.09, 0.045, 1);
+  sprite.renderOrder = 12;
+  return sprite;
+}
+
 /** Subtle horizontal active-character TOL circles + rim height badges over nearby launches & peaks in basin mode. */
 export function buildNearbyPeakCircles(
   landmarks: readonly Route3DLandmark[],
-  fallbackSample: Route3DSample,
   toLocal: ToLocalFn,
   format: Route3DFormat
 ): LiftEnvelopeVisual {
@@ -293,8 +294,8 @@ export function buildNearbyPeakCircles(
 
   for (const lm of landmarks) {
     if (lm.kind !== 'peak' && lm.kind !== 'launch') continue;
-    const topM = lm.topM ?? fallbackSample.topM;
-    const climbMps = lm.climbMps ?? fallbackSample.climbMps;
+    const topM = lm.topM ?? null;
+    const climbMps = lm.climbMps ?? null;
     const hex = liftColorHexFor(climbMps) ?? NO_CLIMB_HEX;
     if (topM === null || topM <= lm.elevM + 140) continue;
     const base = toLocal(lm.lat, lm.lon, lm.elevM);
@@ -405,6 +406,9 @@ export function buildPointColumnVisual(lat: number, lon: number, toLocal: ToLoca
     badges.push({ sprite, mat, levelIndex: i, stepM: 420 });
   }
 
+  const storm = buildStormMark();
+  group.add(storm);
+
   const pin = new THREE.Mesh(new THREE.OctahedronGeometry(44, 0), new THREE.MeshBasicMaterial({ color: overlayColor(0xf97316) }));
   group.add(pin);
 
@@ -430,6 +434,8 @@ export function buildPointColumnVisual(lat: number, lon: number, toLocal: ToLoca
       pos.needsUpdate = true;
 
       pin.position.y = gY + 55;
+      storm.visible = hasLightning(s);
+      storm.position.y = gY + STORM_AGL_M;
 
       tolCircle.visible = topM !== null;
       if (topM !== null) {

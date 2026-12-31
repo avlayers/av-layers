@@ -23,13 +23,17 @@ export interface Route3DSample {
   readonly windAtAlt?: ((altM: number) => readonly [number, number] | null) | null;
   /** Usable thermal top, m MSL. */
   readonly topM: number | null;
-  /** Cumulus base, m MSL. */
+  /** Cumulus base, m MSL; null without cumulus. */
   readonly lclM: number | null;
+  /** Base of the lowest cloud, m MSL. Low cover without one draws no cloud. */
+  readonly lowBaseM: number | null;
   /** Thermal climb rate, m/s. */
   readonly climbMps: number | null;
   /** Wind at flying altitude: u east, v north, m/s. */
   readonly windU: number | null;
   readonly windV: number | null;
+  /** Gust at the ground, m/s. */
+  readonly gustMps?: number | null;
   /** Vertical wave/convergence motion, m/s (positive = lift). */
   readonly waveW: number;
   /** Fractional cloud cover by band, 0..1. */
@@ -70,6 +74,7 @@ export interface Route3DAirspaceZone {
   readonly floorM: number;
   readonly ceilingM: number;
   readonly floorAgl: boolean;
+  readonly ceilingAgl: boolean;
   /** Outer rings as `[lon, lat]` pairs in degrees. */
   readonly rings: readonly (readonly (readonly [lon: number, lat: number])[])[];
 }
@@ -109,7 +114,6 @@ export interface Route3DImagery {
 
 /** Host-supplied palette and tile/offline sources (keeps `@av/route3d` free of app look tokens). */
 interface Route3DTheme {
-  readonly isDark: boolean;
   readonly verdict: Readonly<Record<Route3DVerdict, string>>;
   readonly airspace: Readonly<Record<Route3DAirspaceKind, string>>;
   /** Terrarium height tiles, 512 px, `{z}/{x}/{y}` template: the URL the host's 2D map reads, so the HTTP cache answers. */
@@ -227,6 +231,7 @@ export interface Route3DTelemetry {
   readonly varioMps: number;
   readonly windSpeedMps: number | null;
   readonly windFromDeg: number | null;
+  readonly gustMps?: number | null;
   readonly phase: 'dwell' | 'thermal' | 'glide' | 'wave' | 'approach' | 'point';
   readonly verdict: Route3DVerdict;
 }
@@ -284,7 +289,6 @@ export function varioToneOf(mps: number): Route3DVarioTone {
 }
 
 export const DEFAULT_ROUTE3D_THEME: Omit<Route3DTheme, 'heightTiles' | 'imagery'> = {
-  isDark: false,
   verdict: {
     ok: '#22c55e',
     care: '#f59e0b',
@@ -301,6 +305,47 @@ export const DEFAULT_ROUTE3D_THEME: Omit<Route3DTheme, 'heightTiles' | 'imagery'
   online: true,
   basemap: 'satellite'
 };
+
+/** A station the forecast has nothing for. */
+export function emptySample(lat: number, lon: number, groundM: number, timeMs: number): Route3DSample {
+  return {
+    lat, lon, groundM, timeMs,
+    metres: 0,
+    altM: groundM,
+    topM: null,
+    lclM: null,
+    lowBaseM: null,
+    climbMps: null,
+    windU: null,
+    windV: null,
+    waveW: 0,
+    cloudLow: null,
+    cloudMid: null,
+    cloudHigh: null,
+    cape: null,
+    precipRate: null,
+    stormLevel: null,
+    fogTopM: null,
+    visibilityM: null,
+    verdict: 'unknown'
+  };
+}
+
+/** The ground, turnpoints and airspace of a route that has no forecast, or none yet. */
+export function routeGround(
+  d: Pick<Route3DData, 'routeKey' | 'totalMetres' | 'startMs' | 'format' | 'turnpoints' | 'airspace' | 'landmarks' | 'theme' | 'lacks'>
+): Route3DData {
+  const mid = d.turnpoints[Math.floor(d.turnpoints.length / 2)]!;
+  return {
+    ...d,
+    mode: 'point',
+    routeKey: `${d.routeKey}:ground`,
+    endMs: d.startMs,
+    samples: [emptySample(mid.lat, mid.lon, mid.groundM, d.startMs)],
+    anchors: [],
+    layers: { clouds: false, rain: false, wind: false, airspace: true, ribbon: false, labels: true }
+  };
+}
 
 /** Content key of `data`: hosts call `updateData` only when it changes, so forecast arrival and model switches redraw. */
 export function dataKey(d: Route3DData): string {
@@ -337,8 +382,8 @@ export function dataKey(d: Route3DData): string {
   for (const v of [d.mode, d.routeKey, d.lacks, d.format.key, d.glideColor, d.groundOverlay?.key]) str(v);
   for (const v of [d.totalMetres, d.startMs, d.endMs, d.launchDwellS, d.airspeedMps, d.sinkMps, d.reachM ?? null]) num(v);
   for (const s of d.samples) {
-    for (const v of [s.lat, s.lon, s.metres, s.timeMs, s.groundM, s.altM, s.speedMps, s.topM, s.lclM, s.climbMps]) num(v);
-    for (const v of [s.windU, s.windV, s.waveW, s.cloudLow, s.cloudMid, s.cloudHigh, s.cape, s.precipRate]) num(v);
+    for (const v of [s.lat, s.lon, s.metres, s.timeMs, s.groundM, s.altM, s.speedMps, s.topM, s.lclM, s.lowBaseM, s.climbMps]) num(v);
+    for (const v of [s.windU, s.windV, s.gustMps, s.waveW, s.cloudLow, s.cloudMid, s.cloudHigh, s.cape, s.precipRate]) num(v);
     for (const v of [s.stormLevel, s.fogTopM, s.visibilityM]) num(v);
     const aloft = s.windAtAlt?.(s.altM);
     num(aloft?.[0]);

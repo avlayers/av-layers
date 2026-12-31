@@ -18,18 +18,18 @@ import {
   type Relief
 } from '@av/pilot';
 import { drawn, stepOf } from '@av/tokens';
-import type {
-  Route3DAirspaceZone,
-  Route3DAnchor,
-  Route3DBasemap,
-  Route3DData,
-  Route3DFormat,
-  Route3DLandmark,
-  Route3DSample,
-  Route3DTurnpoint
+import {
+  routeGround,
+  type Route3DAirspaceZone,
+  type Route3DAnchor,
+  type Route3DBasemap,
+  type Route3DData,
+  type Route3DFormat,
+  type Route3DLandmark,
+  type Route3DSample,
+  type Route3DTurnpoint
 } from '@av/route3d/contract';
 import { feed, format, msOf, S } from '@av/state';
-import { isDarkPage } from '../paint/look.ts';
 import { LAYERS } from '../map/layers.ts';
 import { launchesInView } from '../map/launches.ts';
 import { airspaceInks } from '../map/lines.ts';
@@ -48,6 +48,7 @@ export function toAirspaceZones(zones: readonly Airspace[]): readonly Route3DAir
     floorM: zone.floor.metres,
     ceilingM: zone.ceiling.metres,
     floorAgl: zone.floor.overGround,
+    ceilingAgl: zone.ceiling.overGround,
     rings: bordersOf(zone).map(border =>
       border.map(pt => {
         const ll = latLon(pt);
@@ -73,11 +74,14 @@ export function windAtOf(hr: Hour | null | undefined): Route3DSample['windAtAlt'
     : null;
 }
 
-/** Thermal top (the planner's `top` where it has one), cloud base and climb of an hour; null where it lacks them. */
+/** Low cover, 0..1, from which the condensation level stands in for a cloud base the forecast lacks. */
+const LOW_COVER = 0.2;
+/** Thermal top (the planner's `top` where it has one), cloud bases and climb of an hour; null where it lacks them. */
 export function liftOf(air: Air | null, hr: Hour | null | undefined, top: number | null = null) {
   return {
     topM: top ?? air?.lift?.top ?? hr?.lift.top ?? null,
-    lclM: air?.thermalCloud?.lo ?? hr?.lift.base ?? null,
+    lclM: air?.thermalCloud?.lo ?? air?.cumulus ?? null,
+    lowBaseM: air?.cloudBase ?? ((hr?.cover.low ?? 0) >= LOW_COVER ? (hr?.lift.base ?? null) : null),
     climbMps: air?.lift?.climb ?? hr?.lift.climb ?? null
   };
 }
@@ -145,6 +149,9 @@ function fallbackTurnName(idx: number, total: number): string {
   if (idx === total - 1) return 'Goal';
   return `TP ${idx}`;
 }
+
+const routeKeyOf = (points: readonly Pos[]): string =>
+  points.map(p => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(';');
 
 function anchorKindFor(idx: number, total: number): Route3DAnchor['kind'] {
   if (idx === 0) return 'start';
@@ -296,7 +303,6 @@ export function buildV2Theme(basemapOverride: Route3DBasemap | null, relief: Rel
   const online = feed().online && !feed().invented;
   const basemap: Route3DBasemap = basemapOverride ?? (online ? 'satellite' : 'topo');
   return {
-    isDark: isDarkPage(),
     verdict: drawn.verdict,
     airspace: {
       ctl: inks.ctl.color,
@@ -313,13 +319,51 @@ export function buildV2Theme(basemapOverride: Route3DBasemap | null, relief: Rel
   };
 }
 
+/** A route before its forecast, or without one: its ground and turnpoints. */
+function groundOf(
+  points: readonly Pos[],
+  relief: Relief | null,
+  airspace: readonly Route3DAirspaceZone[],
+  basemapOverride: Route3DBasemap | null
+): Route3DData {
+  const fmt = format();
+  return routeGround({
+    routeKey: routeKeyOf(points),
+    totalMetres: lengthOf(points),
+    startMs: msOf(S.t),
+    format: v2Format(),
+    turnpoints: points.map((pt, idx) => {
+      const ll = latLon(pt);
+      const metres = lengthOf(points.slice(0, idx + 1));
+      return {
+        id: `tp-${idx}`,
+        index: idx,
+        name: nameOfTurn(pt) || fallbackTurnName(idx, points.length),
+        lat: ll.lat,
+        lon: ll.lon,
+        metres,
+        timeMs: msOf(S.t),
+        groundM: relief?.at(...pt) ?? 0,
+        verdict: 'unknown',
+        clockLabel: '',
+        distLabel: idx === 0 ? 'Launch' : fmt.distance(metres)
+      };
+    }),
+    airspace,
+    landmarks: [],
+    lacks: (feed().online ? REASONS.missing : REASONS.offline).name,
+    theme: buildV2Theme(basemapOverride, relief)
+  });
+}
+
 export function buildV2Route3DData(basemapOverride: Route3DBasemap | null, showLift = true): Route3DData | null {
   const points = S.route.points;
   const flown = routeNow();
-  if (points.length < 2 || !flown || flown.stretches.length === 0) return null;
+  if (points.length < 2) return null;
 
   const relief = valueOf(reliefOf(points)) ?? null;
   const { zones } = zonesOf(points);
+  if (!flown || flown.stretches.length === 0) return groundOf(points, relief, toAirspaceZones(zones), basemapOverride);
   const turnpoints = buildTurnpoints(points, flown, relief);
   const samples = buildSamples(flown);
   const anchors = buildAnchors(turnpoints, flown);
@@ -329,7 +373,7 @@ export function buildV2Route3DData(basemapOverride: Route3DBasemap | null, showL
 
   return {
     mode: 'route',
-    routeKey: points.map(p => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(';'),
+    routeKey: routeKeyOf(points),
     totalMetres: flown.metres,
     startMs: msOf(flown.times[0]!),
     endMs: msOf(flown.times.at(-1)!),

@@ -1,15 +1,11 @@
 import { effect, signal } from '@preact/signals';
-import type { DisplayUnits, GeoPoint } from '@av/client';
-import type { SpeedSpan, Turnpoint } from '@av/client/route/model';
+import type { GeoPoint } from '@av/client';
+import type { Turnpoint } from '@av/client/route/model';
 import type { RouteProfile } from '../features/route/route-profile';
 import type { Glide3DPayload, Launch } from '../features/glide/glide-view';
 import type { GlideMode } from '../features/glide/glide-settings';
-import type { Settings as GlideSettings } from '../features/glide/glide-model';
 import { glideOpen } from './exclusive-panels';
 import { offlineFixture } from './services';
-
-/** Half-width of the 3D Snowglobe launch basin in metres (30 km across). */
-export const SNOWGLOBE_RADIUS_M = 15_000;
 
 interface SnowglobeGlideSample {
   readonly lon: number; readonly lat: number; readonly altitude: number; readonly ground: number; readonly distance: number;
@@ -18,20 +14,12 @@ interface SnowglobeGlideSample {
 export interface SnowglobeGlideState {
   readonly from: GeoPoint & { readonly name?: string };
   readonly groundM: number | null;
-  readonly startM: number | null;
-  readonly ratio: number;
-  readonly settings: GlideSettings;
   readonly mode: GlideMode;
   readonly to: GeoPoint | null;
-  readonly arrivalM: number | null;
-  readonly distanceM: number | null;
-  readonly missing: string | null;
   readonly path: readonly SnowglobeGlideSample[];
   readonly frameId?: string | null;
-  readonly pending?: boolean;
   readonly pick?: (at: GeoPoint | null) => unknown;
   readonly moveLaunch?: (at: Launch) => void;
-  readonly setRatio?: (ratio: number) => void;
 }
 
 export interface SnowglobeRouteState {
@@ -39,15 +27,11 @@ export interface SnowglobeRouteState {
   readonly cumulative?: readonly number[];
   readonly startMs?: number;
   readonly speedMps: number;
-  readonly legSpeedMps?: readonly (number | null)[];
-  readonly speedSpans?: readonly SpeedSpan[];
-  readonly blockedAtM?: number | null;
   /** Moves the profile's cursor, and the map's hour to `timeMs`. */
   readonly scrub?: (atM: number | null, timeMs?: number | null) => void;
   /** Optional full V1 route profile for the shared `@av/route3d` explorer. */
   readonly profile?: RouteProfile | null;
   readonly timeZone?: string;
-  readonly units?: DisplayUnits;
 }
 
 /** Whether `search` opens the 3D view (`3d=1`). */
@@ -211,22 +195,16 @@ function handleGlide3D(payload?: Glide3DPayload | null): void {
     snowglobeOpen.value = true;
     return;
   }
-  const [at, ground, cfg, mode, to, hit, pick, moveLaunch, setRatio, frameId = null, pending = false] = payload;
+  const [at, ground, , mode, to, hit, pick, moveLaunch, , frameId = null] = payload;
   const flight = hit?.flight ?? null;
   const validGround = ground !== null && Number.isFinite(ground) ? ground : null;
   const snap: SnowglobeGlideState = {
     from: { lat: at.lat, lon: at.lon, ...(at.name ? { name: at.name } : {}) },
     groundM: validGround,
-    startM: validGround !== null ? validGround + cfg.extraM : null,
-    ratio: cfg.ratio,
-    settings: cfg,
     mode,
     to: to ?? null,
-    arrivalM: flight ? flight.arrival : null,
-    distanceM: flight ? flight.distance : null,
-    missing: flight ? null : (hit?.missing ?? null),
     path: flight ? flight.path.map(p => ({ lon: p.xy[0]!, lat: p.xy[1]!, altitude: p.altitude, ground: p.ground, distance: p.distance })) : [],
-    frameId, pending, pick, moveLaunch, setRatio
+    frameId, pick, moveLaunch
   };
   latestGlideSnapshot = snap;
   if (snowglobeOpen.peek()) snowglobeGlide.value = snap;

@@ -74,14 +74,14 @@ export const isWet = (s: Route3DSample): boolean => s.precipRate !== null && s.p
 /** Lightning draws from the forecast storm level alone. */
 export const hasLightning = (s: Route3DSample): boolean => (s.stormLevel ?? 0) >= 1;
 
-/** Forecast wind at `altM`, m/s, or null where the forecast has none. */
+/** Forecast wind at `altM`, m/s; null where the forecast has no winds aloft. */
 export function sampleWindAtAltitude(s: Route3DSample, altM: number): readonly [number, number] | null {
-  if (s.windAtAlt) return s.windAtAlt(altM);
-  return s.windU !== null && s.windV !== null ? [s.windU, s.windV] : null;
+  return s.windAtAlt?.(altM) ?? null;
 }
 
-/** Wind that moves the simulated glider; still air where the forecast has none. */
-const flownWind = (s: Route3DSample, altM: number): readonly [number, number] => sampleWindAtAltitude(s, altM) ?? STILL;
+/** Wind at the glider: aloft where the forecast has it, else the station's own; null for neither. */
+const flownWind = (s: Route3DSample, altM: number): readonly [number, number] | null =>
+  sampleWindAtAltitude(s, altM) ?? (s.windU !== null && s.windV !== null ? [s.windU, s.windV] : null);
 
 /** The sample at `metres`: known values blend between stations, gaps stay null. */
 export function interpolateSample(samples: readonly Route3DSample[], metres: number): Route3DSample {
@@ -123,10 +123,12 @@ export function interpolateSample(samples: readonly Route3DSample[], metres: num
     windAtAlt,
     topM: blend(a.topM, b.topM, t),
     lclM: blend(a.lclM, b.lclM, t),
+    lowBaseM: blend(a.lowBaseM, b.lowBaseM, t),
     climbMps: blend(a.climbMps, b.climbMps, t),
     windU: blend(a.windU, b.windU, t),
     windV: blend(a.windV, b.windV, t),
     waveW: mix(a.waveW, b.waveW, t),
+    gustMps: blend(a.gustMps ?? null, b.gustMps ?? null, t),
     cloudLow: blend(a.cloudLow, b.cloudLow, t),
     cloudMid: blend(a.cloudMid, b.cloudMid, t),
     cloudHigh: blend(a.cloudHigh, b.cloudHigh, t),
@@ -201,7 +203,7 @@ function buildWaySegments(
       const a = interpolateSample(samples, m0);
       const b = interpolateSample(samples, Math.min(totalMetres, m1));
       const cDeg = bearingDeg(a.lat, a.lon, b.lat, b.lon);
-      const [wu, wv] = flownWind(s, (z0 + z1) * 0.5);
+      const [wu, wv] = flownWind(s, (z0 + z1) * 0.5) ?? STILL;
       const { gsMps } = windTriangle(airspeedMps, cDeg, wu, wv);
       const durS = Math.max(4, dm / Math.max(1.5, gsMps));
       segs.push({ m0, z0, m1, z1, isClimb: false, durS });
@@ -250,7 +252,7 @@ export function buildFlightTrack(
           const f = i / dwellSteps;
           const eS = f * dwellS;
           const altM = mix(zStart, zTop, Math.pow(f, 0.85));
-          const wind = sampleWindAtAltitude(first, altM);
+          const wind = flownWind(first, altM);
           const [wu, wv] = wind ?? STILL;
           const env = Math.sin(Math.min(1, f * 5) * Math.PI * 0.5) * Math.sin(Math.min(1, (1 - f) * 5) * Math.PI * 0.5);
           const radiusM = 110 * env;
@@ -306,7 +308,7 @@ export function buildFlightTrack(
           const s = interpolateSample(samples, m);
           const altM = Math.max(s.groundM + 25, mix(seg.z0, seg.z1, f));
           const eS = elapsedS + f * segDur;
-          const wind = sampleWindAtAltitude(s, altM);
+          const wind = flownWind(s, altM);
           const [wu, wv] = wind ?? STILL;
 
           let lat = s.lat;
@@ -372,7 +374,7 @@ export function buildFlightTrack(
       // Final goal arrival point
       const lastSeg = segs.at(-1)!;
       const lastAlt = Math.max(last.groundM + 20, lastSeg.z1);
-      const lastWind = sampleWindAtAltitude(last, lastAlt);
+      const lastWind = flownWind(last, lastAlt);
       const prevPt = points.at(-1);
       points.push({
         elapsedS,
@@ -431,7 +433,7 @@ export function buildFlightTrack(
     let lat = s.lat;
     let lon = s.lon;
     let altM = Math.max(s.groundM + 25, s.altM);
-    const wind = sampleWindAtAltitude(s, altM);
+    const wind = flownWind(s, altM);
     const [wu, wv] = wind ?? STILL;
     let headingDeg = courseDeg;
     let rollDeg = 0;

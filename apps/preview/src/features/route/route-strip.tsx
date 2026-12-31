@@ -270,14 +270,10 @@ export function RouteStrip(props: StripProps) {
     cumulative: fresh?.cumulative,
     startMs: fresh?.startMs,
     speedMps: fresh?.speedMps ?? props.speedKmh / KPH_PER_MPS,
-    legSpeedMps: fresh?.legSpeedMps,
-    speedSpans: fresh?.speedSpans,
-    blockedAtM: fresh?.blockedAtM ?? null,
     scrub: actions.fly,
     profile: fresh,
-    timeZone: props.timeZone,
-    units
-  }), [props.points, props.speedKmh, fresh, checking, actions.fly, props.timeZone, units]);
+    timeZone: props.timeZone
+  }), [props.points, props.speedKmh, fresh, checking, actions.fly, props.timeZone]);
   // An open 3D view keeps the last route while the forecast is checked again.
   const hasRoute = props.points.length > 1;
   useEffect(() => { if (globeSpec || !hasRoute) syncRouteSnowglobe(globeSpec); }, [globeSpec, hasRoute]);

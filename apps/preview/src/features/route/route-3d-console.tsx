@@ -33,7 +33,8 @@ export function v1Readout(units: DisplayUnits, timeZone: string, startMs?: numbe
       altUnit,
       agl: split(formatAltitude(t.aglM, units))[0],
       wind: t.windSpeedMps === null ? null : String(displayedWindSpeed(t.windSpeedMps, units) ?? ''),
-      windFrom: t.windFromDeg === null ? null : compassPoint(t.windFromDeg)
+      windFrom: t.windFromDeg === null ? null : compassPoint(t.windFromDeg),
+      gust: t.gustMps == null ? null : String(displayedWindSpeed(t.gustMps, units) ?? '')
     };
   };
 }

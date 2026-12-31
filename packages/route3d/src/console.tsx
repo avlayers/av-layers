@@ -26,6 +26,7 @@ export interface Route3DReadout {
   readonly agl: string;
   readonly wind: string | null;
   readonly windFrom: string | null;
+  readonly gust: string | null;
 }
 
 /** One label for each camera mode, in both apps. */
@@ -38,6 +39,45 @@ const MODE_LABEL: Readonly<Record<Route3DCameraMode, string>> = {
 };
 const ROUTE_MODES: readonly Route3DCameraMode[] = ['overview', 'chase', 'cockpit'];
 const POINT_MODES: readonly Route3DCameraMode[] = ['overview', 'stand', 'chase'];
+
+/** A place's hour: its warning, wind and gust, climb and top of lift. */
+function PlaceStrip({ t, text, icon }: { readonly t: Route3DTelemetry; readonly text: Route3DReadout; readonly icon: Route3DConsoleProps['icon'] }) {
+  return (
+    <div class="r3d-strip r3d-mono" aria-label="Forecast">
+      <span class="r3d-clock">
+        {(t.verdict === 'no' || t.verdict === 'care') && (
+          <i class="r3d-warn" data-tone={t.verdict}>
+            {icon('warn')}
+          </i>
+        )}
+        <b>{text.clock}</b>
+      </span>
+      <span class="r3d-metrics">
+        {text.wind !== null && (
+          <span title="Wind">
+            <small>{text.windFrom}</small>
+            <b>{text.wind}</b>
+            {text.gust !== null && <small>G</small>}
+            {text.gust !== null && <b>{text.gust}</b>}
+            <small>{text.speedUnit}</small>
+          </span>
+        )}
+        {t.aglM > 0 && (
+          <span class="r3d-vario" data-vario={varioToneOf(t.varioMps)} title="Climb">
+            <b>{text.vario}</b>
+            <small>{text.varioUnit}</small>
+          </span>
+        )}
+        {t.aglM > 0 && (
+          <span title="Top of lift">
+            <b>{text.alt}</b>
+            <small>{text.altUnit}</small>
+          </span>
+        )}
+      </span>
+    </div>
+  );
+}
 
 interface Route3DConsoleProps {
   readonly isPoint: boolean;
@@ -89,7 +129,7 @@ export function dismissMenuOn(root: HTMLElement, isOpen: () => boolean, close: (
 
 /** Least sink that makes a glide, m/s, and the highest ratio shown. */
 const MIN_SINK_MPS = 0.1;
-const MAX_GLIDE = 99;
+const MAX_GLIDE = 40;
 /** Distance over the ground for each metre of height lost; null in level flight or a climb. */
 export function glideRatio({ groundSpeedMps, varioMps }: Pick<Route3DTelemetry, 'groundSpeedMps' | 'varioMps'>): number | null {
   if (varioMps > -MIN_SINK_MPS) return null;
@@ -305,6 +345,7 @@ export function Route3DConsole(p: Route3DConsoleProps) {
       {p.menu === 'options' && <Options {...p} />}
       <div class="r3d-console" data-live={on(p.playing)}>
         {!p.isPoint && p.telemetry && <Strip t={p.telemetry} text={p.readout(p.telemetry)} wide={p.width >= 480} playing={p.playing} />}
+        {p.isPoint && p.telemetry && <PlaceStrip t={p.telemetry} text={p.readout(p.telemetry)} icon={p.icon} />}
         {p.isPoint && stops.length > 1 && <Hours hours={stops} metres={p.metres} />}
         <Bar {...p} hasStops={hasStops} alerts={alerts} />
       </div>

@@ -257,6 +257,7 @@ export function buildAirspaceGroup(
     const wallPos: number[] = [];
     const wallIdx: number[] = [];
     const edgePts: number[] = [];
+    let isAboveGround = false;
 
     for (const ring of zone.rings) {
       if (ring.length < 3) continue;
@@ -265,7 +266,8 @@ export function buildAirspaceGroup(
         const [lon, lat] = ring[i]!;
         const gnd = sampleElevM(lat, lon);
         const low = Math.max(gnd, zone.floorAgl ? gnd + zone.floorM : zone.floorM);
-        const high = Math.min(MAX_ALT, Math.max(low + 60, zone.ceilingM));
+        const high = Math.max(low, Math.min(MAX_ALT, zone.ceilingAgl ? gnd + zone.ceilingM : zone.ceilingM));
+        if (high > low) isAboveGround = true;
         const pLo = toLocal(lat, lon, low);
         const pHi = toLocal(lat, lon, high);
         wallPos.push(pLo.x, pLo.y, pLo.z, pHi.x, pHi.y, pHi.z);
@@ -281,6 +283,7 @@ export function buildAirspaceGroup(
       }
     }
 
+    if (!isAboveGround) continue;
     if (wallIdx.length > 0) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(wallPos, 3));

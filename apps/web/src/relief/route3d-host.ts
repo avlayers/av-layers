@@ -59,9 +59,8 @@ function initialCameraMode(isPoint: boolean): Route3DCameraMode {
 
 function buildActiveData(basemap: Route3DBasemap | null, showLift: boolean): BuiltActive {
   const open = openView();
-  if (open.kind === 'route') {
-    return { isPoint: false, data: buildV2Route3DData(basemap, showLift), hours: [], selectedMetres: metresNow() ?? 0 };
-  }
+  const route = open.kind === 'route' ? buildV2Route3DData(basemap, showLift) : null;
+  if (route) return { isPoint: false, data: route, hours: [], selectedMetres: metresNow() ?? 0 };
   const pt = buildV2Point3DData(open, basemap);
   return { isPoint: true, data: pt.data, hours: pt.hours, selectedMetres: pt.selectedMetres };
 }

@@ -75,6 +75,13 @@
     background: var(--r3d-ink-soft);
     opacity: 0.45;
   }
+  .r3d-warn {
+    display: inline-flex;
+    color: var(--r3d-care);
+  }
+  .r3d-warn[data-tone='no'] {
+    color: var(--r3d-no);
+  }
   .r3d-live[data-on] {
     background: var(--r3d-time);
     opacity: 1;

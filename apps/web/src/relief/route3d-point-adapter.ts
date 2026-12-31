@@ -129,6 +129,7 @@ function sampleForHour({ lat, lon, groundM, t, metres, hr, verdict }: HourSample
     ...lift,
     windU: hr?.u ?? null,
     windV: hr?.v ?? null,
+    gustMps: hr?.gust ?? null,
     windAtAlt: windAtOf(hr),
     ...skyOf(hr, air),
     verdict
