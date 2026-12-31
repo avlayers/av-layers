@@ -418,17 +418,15 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (index >= 0) ops.selectIndex(index, mode);
     },
     updateRun() {
+      // A second tap while the run loads must not replace the first one's hold.
+      if (ctx.store.view.notices.peek().newRunState === 'loading') return;
       history.cancelRestore();
       state.routeRun = false;
-      // Loading a run closes the point card; reopen it at the same place so the windgram stays in view,
-      // and give focus a visible home because the notice holding the Update button hides.
-      const point = live.point?.feature.current?.point, before = ctx.build(), shown = live.point?.shownAs() ?? 'card';
-      const keepWind = Boolean(ctx.store.view.point.value.windOpen);
-      live.point?.hold(null);
-      void ctx.forecastSession.updateRun().then(async () => {
-        if (point && live.point && ctx.build() !== before) {
-          await live.point.open(point, shown, keepWind ? () => { writer.point({ windOpen: true }); } : undefined);
-        }
+      // The open point waits through the new run as a model switch's does, and the hold ends with the Update, Auto's too.
+      // Focus gets a visible home because the notice holding the Update button hides.
+      const release = live.point?.hold(ctx.intent().model);
+      void ctx.forecastSession.updateRun().finally(release).then(async () => {
+        await live.point?.settled();
         if (document.activeElement === document.body || document.activeElement?.closest('[hidden]')) focusPointOr(live.map?.getCanvas());
       }).catch(() => {});
     },
