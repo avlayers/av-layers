@@ -1,7 +1,6 @@
 import { HOUR_MS } from '@av/contracts/time';
-import { sunriseSunsetInRange } from '@av/solar';
 import { localTimeFromMs } from './day-scale';
-import { localMs, nextDay } from '@av/client';
+import { localMs, nextDay, siteDay } from '@av/client';
 
 /** The hour a site pick moves to: 13:00 local, when thermals usually peak. */
 export const ARRIVAL_HOUR = 13;
@@ -18,7 +17,7 @@ export function firstVisitTime(lat: number, lon: number, timeZone: string, nowMs
   const today = localTimeFromMs(nowMs, timeZone)?.day;
   if (!today) return null;
   const tomorrow = nextDay(today), arrival = (day: string) => localMs(day, ARRIVAL_HOUR * 60, timeZone);
-  const sun = sunriseSunsetInRange(lat, lon, localMs(today, 0, timeZone), localMs(tomorrow, 0, timeZone));
+  const { sun } = siteDay(today, timeZone, { lat, lon });
   const target = sun && nowMs > sun.sunset - 2.5 * HOUR_MS ? arrival(tomorrow) : nowMs < arrival(today) ? arrival(today) : null;
   return target === null ? null : new Date(Math.round(target / HOUR_MS) * HOUR_MS).toISOString().replace('.000Z', 'Z');
 }

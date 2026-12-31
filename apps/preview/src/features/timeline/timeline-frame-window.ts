@@ -1,6 +1,5 @@
 import { MINUTE_MS } from '@av/contracts/time';
-import { sunriseSunsetInRange } from '@av/solar';
-import { localMs, nextDay, zoneDateKey } from '@av/client';
+import { siteDay, zoneDateKey } from '@av/client';
 import { localDayGroups, localTimeFromMs, type DayGroup } from './day-scale';
 import type { TimelineFrame } from './timeline-model';
 import type { OutlookLabel } from './timeline-outlook';
@@ -142,8 +141,7 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
       const key = `${latitude.toFixed(2)},${longitude.toFixed(2)},${day},${timeZone}`;
       const cached = lightCache.get(key);
       if (cached !== undefined) return cached;
-      const start = localMs(day, 0, timeZone), end = localMs(nextDay(day), 0, timeZone);
-      const span = sunriseSunsetInRange(latitude, longitude, start, end);
+      const { start, end, sun: span } = siteDay(day, timeZone, { lat: latitude, lon: longitude });
       // A day that is light (or dark) from midnight to midnight has no night to fold.
       const light = span && span.sunset > span.sunrise + 30 * MINUTE_MS && (span.sunrise > start + MINUTE_MS || span.sunset < end - MINUTE_MS)
         ? { sunrise: Math.max(start, span.sunrise), sunset: Math.min(end, span.sunset) } : null;
