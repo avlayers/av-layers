@@ -4,7 +4,7 @@ import { KPH_PER_MPS } from '@av/contracts/units';
 import { heightAt, sky, windBetween } from '@av/charts';
 import { hourFrom } from '@av/feed/hour';
 import { REAL_DAYS } from '../../air/test/skies.ts';
-import { fixtureProfileBuild, outlookPointBuild } from '~tests/client-point-fixture.ts';
+import { fixtureProfileBuild, hourlyOutlookPointBuild, outlookPointBuild } from '~tests/client-point-fixture.ts';
 import { add, fixture, forecastOf, frameOf, merged, point, recorded } from '~tests/windgram-harness.ts';
 import { UNKNOWN_AIRSPACE, type ChartAirspace } from './airspace-limit.ts';
 import { createPointView, launchVerdict, type ChartLaunch } from './view.ts';
@@ -83,6 +83,15 @@ it('keeps the hours of the clock on the day it changes', () => {
   const [day] = [view.dayNumber('2026-11-01')], hourOf = (i: number) => view.timeOf(build.manifest.frames[i]!.validTime) - day * 24;
   expect([hourOf(3), hourOf(4)]).toEqual([10, 14]);
   expect([view.frameAt(day * 24 + 10), view.frameAt(day * 24 + 14)]).toEqual(['f063', 'f067']);
+});
+
+it('draws the days past the hourly map as outlook when the map goes on into them (#1546)', () => {
+  const build = hourlyOutlookPointBuild();
+  build.manifest.mapFrameCount = 103;
+  const hour = recorded('alice-springs').forecast.hours.find(({ thermalVelocityMps }) => (thermalVelocityMps ?? 0) > 2)!;
+  const view = viewer(build, build.manifest.frames.map(frame => frameOf(hour, frame)))();
+  const at = (index: number) => view.snap(view.timeOf(build.manifest.frames[index]!.validTime));
+  expect([at(30), at(90)].map(t => view.hourAt(t)!.rough)).toEqual([null, 'outlook']);
 });
 
 it('rounds the climb and the top of an outlook day coarsely with ~, and that of a map day not, with the wind at launch of the card', () => {

@@ -247,6 +247,11 @@ export function hourlyTail(hours: readonly number[]): readonly [lastHourly: numb
   return i > 0 ? [hours[i - 1]!, hours[i]! - hours[i - 1]!] : undefined;
 }
 
+/** The last hour of `product`'s hourly map: its map end, or the end of its hourly prefix (`hourlyTail`) where that comes first. */
+export function hourlyMapEndHour(product: Pick<ProductDefinition, 'frameHours' | 'mapEndHour'>): number {
+  return Math.min(product.mapEndHour ?? Math.max(...product.frameHours), hourlyTail(product.frameHours)?.[0] ?? Infinity);
+}
+
 /** Map rasters and fine samples use the selected forecast prefix. */
 export function mapFrameCount(product: Pick<ProductDefinition, 'frameHours' | 'mapEndHour'>): number {
   const end = product.mapEndHour;

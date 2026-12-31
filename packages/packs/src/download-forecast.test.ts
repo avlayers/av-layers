@@ -496,7 +496,7 @@ it('holds the hourly map only where a GFS map goes on into the outlook (#1546)',
     intervalStart: new Date(cycleMs + (hour - stepHours) * 3_600_000).toISOString(),
     intervalEnd: new Date(cycleMs + hour * 3_600_000).toISOString()
   });
-  const hourly = Array.from({ length: 72 }, (_, i) => frameAt(i + 1, 1)), outlook = [75, 78, 81].map(hour => frameAt(hour, 3));
+  const hourly = Array.from({ length: 72 }, (_, i) => frameAt(i + 1, 1)), outlook = Array.from({ length: 11 }, (_, i) => frameAt(75 + i * 3, 3));
   manifests.set(LONG, fixtureManifestV5({ buildId: LONG, cycle, expiresAt: '2026-11-02T00:00:00.000Z', mapData: { sha256: sha, bytes: 100 },
     frames: [...hourly, ...outlook], mapFrameCount: hourly.length + outlook.length }));
   try {
@@ -506,6 +506,12 @@ it('holds the hourly map only where a GFS map goes on into the outlook (#1546)',
     expect((await syncPack(env, pack.id, live)).whole).toBe(true);
     expect(net.seen.some(url => url.includes('/data/f072'))).toBe(true);
     for (const frame of outlook) expect(net.seen.some(url => url.includes(`/data/${frame.id}`))).toBe(false);
+    // Held whole: the next sync fetches no frame again, and no route day past the hourly map.
+    const again = network({ buildId: LONG, cycle, routePacks: true });
+    expect((await syncPack({ ...env, fetch: again.fetchImpl }, pack.id, live)).whole).toBe(true);
+    expect(again.seen.filter(url => url.includes('/data/f'))).toEqual([]);
+    // The day the hourly map ends in stays whole; none after it.
+    expect(net.seen.filter(url => /route-pack.*day=([4-9])/.test(url))).toEqual([]);
     await deletePack(env, pack.id);
   } finally {
     manifests.delete(LONG);

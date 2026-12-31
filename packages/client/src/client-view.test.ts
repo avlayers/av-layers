@@ -233,6 +233,9 @@ it('records liquid-equivalent precip interval length and marks 3h GFS outlook fr
     layers: { 'precip-rate': cell(3.0) },
   };
   expect(pointCardValues(shower72to75, build)).toMatchObject({ precipWindowH: 3, precipOutlook: true });
+  // Still the outlook's on a map through day 7 (#1546).
+  const mapped = fixtureBuild({ frames: [f072, f075], mapFrameCount: 2 });
+  expect(pointCardValues(shower72to75, { ...mapped, manifest: { ...mapped.manifest, model: 'gfs', cycle: iso(0) } })).toMatchObject({ precipOutlook: true });
   // Instantaneous support reports 0; missing precip value reports null.
   build.manifest.descriptors.layers['precip-rate'].timeSupport = 'valid-time';
   expect(pointCardValues(shower72to75, build).precipWindowH).toBe(0);

@@ -1,7 +1,7 @@
 import { DAY_MS, HOUR_MS } from '@av/contracts/time';
 import { localMs, nextDay } from '@av/client';
 import { HISTORY_FIRST_MONTH } from '@av/contracts/history';
-import { hourlyTail, PRODUCTS } from '@av/contracts/models';
+import { hourlyMapEndHour, PRODUCTS } from '@av/contracts/models';
 import type { ModelId } from '@av/contracts/publication';
 import { AFTERNOON, AskError, covers, type Place } from './runs.ts';
 import { MAX_UPSTREAM_REQUESTS, type KeptBuild, type KeptRuns, type LaunchClient } from './upstream.ts';
@@ -94,12 +94,8 @@ export function runMonths(dates: readonly string[], horizonHours: number): strin
   return months;
 }
 
-/** The last hour of a model's hourly map: its map end, or before it the end of its hourly prefix (`hourlyTail`). */
-export const hourlyMapEnd = (product: (typeof PRODUCTS)[number]): number =>
-  Math.min(product.mapEndHour ?? Math.max(...product.frameHours), hourlyTail(product.frameHours)?.[0] ?? Infinity);
-
 /** How far a model's runs can speak for a day: its whole horizon as an early look (`issued`), its hourly map for an ordinary day. */
-export const reachOf = (product: (typeof PRODUCTS)[number], issued: boolean): number => issued ? Math.max(...product.frameHours) : hourlyMapEnd(product);
+export const reachOf = (product: (typeof PRODUCTS)[number], issued: boolean): number => issued ? Math.max(...product.frameHours) : hourlyMapEndHour(product);
 
 /** `model`'s kept runs of `months` as one list, or null when one could not be read: the days are then unread. A month cut short ends the list there. */
 export async function keptList(api: Pick<LaunchClient, 'keptRuns'>, model: string, months: readonly string[], signal: AbortSignal): Promise<KeptRuns | null> {

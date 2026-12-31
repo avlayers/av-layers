@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID, formatBuildFreshness, hourlyFrameCount, formatRunAge, formatZoneTime, runCycle, mapForecastHorizonNotice, syncCoverageSeam, type DisplayUnits, type GeoPoint, type PinnedBuild } from '@av/client';
+import { AUTO_MODEL_ID, drawableFrames, formatBuildFreshness, hourlyFrameCount, formatRunAge, formatZoneTime, runCycle, mapForecastHorizonNotice, syncCoverageSeam, type DisplayUnits, type GeoPoint, type PinnedBuild } from '@av/client';
 import { toUnitPreferences } from '../platform/units';
 import { RIDGE_VISIBLE_ZOOM } from '../features/ridge/ridge-release';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
@@ -185,7 +185,8 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     },
 
     updateTimeUi() {
-      const current = ctx.build(), frames = current ? renderedFrames(current.manifest) : [];
+      // Offline from a pack, the map's days past the hourly map it holds stay outlook chips that open the Windgram.
+      const current = ctx.build(), frames = current ? drawableFrames(current) : [];
       // Online, with no pinned run (`run=`), the Clock ends in a link chip on the day after its last covered afternoon.
       // In Auto it opens the next model Auto ranks there (Alps: ICON-CH1, ICON-CH2, then GFS). Otherwise another model's
       // Clock links GFS's outlook where GFS can answer: its latitude band holds the open point (else the map centre),

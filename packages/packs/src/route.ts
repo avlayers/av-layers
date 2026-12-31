@@ -151,7 +151,7 @@ function planRouteBlocks(root: string, manifest: ReturnType<typeof projectClient
     const frames = renderedFrames(manifest), held = hourlyFrameCount(manifest), host = selectHostFrame(frames, now), hostIndex = host ? frames.indexOf(host) : -1;
     const active: Array<{ day: number; count: number; remaining: number; firstMs: number; lastMs: number; storedBytes: number }> = [];
     routePackDays(frames, grid).forEach(([first, count], day) => {
-      // Days of the outlook past the hourly map stay out, as in the map's pack (`heldFrames`).
+      // Days of the outlook past the hourly map stay out, as in the map's pack (`packFrames`).
       if (first >= held) return;
       const hasHost = hostIndex >= first && hostIndex < first + count;
       const lastMs = Date.parse(frames[first + count - 1]!.validTime);

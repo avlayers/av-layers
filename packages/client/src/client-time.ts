@@ -2,6 +2,7 @@ import { DAY_MS, HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { normalizeLon } from '@av/contracts/geometry';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { isForcingCycle, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
+import type { PinnedBuild } from './client-types.ts';
 
 export interface FrameLike {
   id: string;
@@ -197,6 +198,12 @@ export function hourlyFrameCount(manifest: Pick<ManifestV5, 'model' | 'cycle' | 
   if (!tail) return frames.length;
   const end = Date.parse(manifest.cycle) + tail[0] * HOUR_MS, index = frames.findIndex(frame => Date.parse(frame.validTime) > end);
   return index < 0 ? frames.length : index;
+}
+
+/** The map frames `build` can draw: all of them online; from an offline pack, only the hourly map packs hold. */
+export function drawableFrames(build: Pick<PinnedBuild, 'manifest' | 'fromDevice'>): ManifestV5['frames'] {
+  const frames = renderedFrames(build.manifest);
+  return build.fromDevice ? frames.slice(0, hourlyFrameCount(build.manifest)) : frames;
 }
 
 function modelTail(model: string): readonly [number, number] | undefined {

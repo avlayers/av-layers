@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getProduct } from '@av/contracts/models';
-import { formatPlaceTime, formatRunAge, hourlyFrameCount, runCycle, formatViewerTime, localMs, mapForecastHorizonNotice, buildAgeMs, longitudeOffsetHours, placeDateKey, selectHostFrame, watchBuildExpiry } from './index';
+import { drawableFrames, formatPlaceTime, formatRunAge, hourlyFrameCount, runCycle, formatViewerTime, localMs, mapForecastHorizonNotice, buildAgeMs, longitudeOffsetHours, placeDateKey, selectHostFrame, watchBuildExpiry } from './index';
 
 afterEach(() => vi.useRealTimers());
 
@@ -162,4 +162,15 @@ describe('hourlyFrameCount', () => {
     expect(hourlyFrameCount(manifest('gfs', 48))).toBe(48);
     expect(hourlyFrameCount(manifest('icon-eu'))).toBe(getProduct('icon-eu')!.frameHours.length);
   });
+});
+
+it('draws only the hourly map a pack holds when a long map comes from the device (#1546)', () => {
+  const cycle = '2026-12-09T12:00:00.000Z';
+  const frames = getProduct('gfs')!.frameHours.map(hour => {
+    const at = new Date(Date.parse(cycle) + hour * 3_600_000).toISOString();
+    return { id: `f${hour}`, validTime: at, intervalStart: at, intervalEnd: at };
+  });
+  const manifest = { model: 'gfs', cycle, frames, mapFrameCount: 103 } as unknown as Parameters<typeof drawableFrames>[0]['manifest'];
+  expect(drawableFrames({ manifest })).toHaveLength(103);
+  expect(drawableFrames({ manifest, fromDevice: true })).toHaveLength(72);
 });

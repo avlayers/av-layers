@@ -1,9 +1,10 @@
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '@av/client';
 import { historyKeys, historyRuns } from '@av/contracts/history';
-import { daysWithRuns, hourlyMapEnd, keptList, PAST_DAYS, pastDays as days, pastDaysFit, pastFits, pastLists, pastModel, reachOf, runMonths } from '../src/history.ts';
-import { PRODUCTS } from '@av/contracts/models';
-import { covers } from '../src/runs.ts';
+import { daysWithRuns, keptList, PAST_DAYS, pastDays as days, pastDaysFit, pastFits, pastLists, pastModel, reachOf, runMonths } from '../src/history.ts';
+import { hourlyMapEndHour, PRODUCTS } from '@av/contracts/models';
+import { hourlyOutlookPointBuild } from '~tests/client-point-fixture.ts';
+import { covers, dayFrames } from '../src/runs.ts';
 import { nearRow } from '../src/launches.ts';
 import type { KeptBuild, KeptRuns, LaunchClient } from '../src/upstream.ts';
 
@@ -403,7 +404,7 @@ it('counts a run only as far as it is hourly: a week-long model\'s run of four d
   const gfs = PRODUCTS.find(product => product.modelId === 'gfs')!, old = { buildId: 'o', created: '2026-12-16T05:00:00Z' }, list = { from: '', complete: true, runs: [old] };
   expect(reachOf(gfs, false)).toBe(72);
   // A map through day 7 is hourly only to 72 h (#1546).
-  expect(hourlyMapEnd({ ...gfs, mapEndHour: 165 })).toBe(72);
+  expect(hourlyMapEndHour({ ...gfs, mapEndHour: 165 })).toBe(72);
   expect(reachOf(gfs, true)).toBe(168);
   expect(daysWithRuns(list, ['2026-12-20'], zurich, reachOf(gfs, false))).toBe(0);
   // As an early look issued four days before, it has.
@@ -417,4 +418,15 @@ it('chooses among the models it could list when the widest one could not be', as
   const lists = await pastLists({ keptRuns } as unknown as LaunchClient, place, ['2027-01-30'], 'UTC', 0, signal);
   if (covering.length > 1) expect(pastModel(lists, [{ lat: -40, lon: 100 }]).model).not.toBe('gfs');
   expect(() => pastModel(lists, [{ lat: -40, lon: 100 }])).not.toThrow();
+});
+
+it('sorts a run\'s days past its hourly map as outlook when its map goes on into them (#1546)', () => {
+  const kinds = (mapFrameCount: number) => {
+    const build = hourlyOutlookPointBuild();
+    build.manifest.mapFrameCount = mapFrameCount;
+    const days = [...new Set(build.manifest.frames.map(frame => frame.validTime.slice(0, 10)))];
+    return days.map(day => dayFrames(build, day, 'UTC')?.kind ?? null);
+  };
+  expect(kinds(103)).toEqual(kinds(72));
+  expect(kinds(72)).toContain('outlook');
 });

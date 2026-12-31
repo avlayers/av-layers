@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type { PointFrame } from '@av/client';
 import { STAR_FLAG_STORM } from '@av/soaring';
-import { fixtureProfileBuild, outlookPointBuild } from '~tests/client-point-fixture.ts';
+import { fixtureProfileBuild, hourlyOutlookPointBuild, outlookPointBuild } from '~tests/client-point-fixture.ts';
 import { fixture, merged, point, siteTerrain } from '~tests/windgram-harness.ts';
 import * as profiles from './from-av-profile.ts';
 import { createPointDataSource, preparePointData } from './point-data.ts';
@@ -146,4 +146,25 @@ it('probes once per mount and reuses the calendar across scrub, frame and terrai
   } finally {
     factory.mockRestore();
   }
+});
+
+it('ranks only the hourly days when the map goes on into the outlook (#1546)', () => {
+  const derive = (mapFrameCount: number) => {
+    const build = hourlyOutlookPointBuild();
+    build.manifest.mapFrameCount = mapFrameCount;
+    const frames = build.manifest.frames, hourly = frames.slice(0, 72);
+    const toForecast = ((shown: typeof frames) => ({
+      site: { timeZone: 'UTC' },
+      hours: shown.map(({ validTime }) => ({ validAt: validTime, mapLift: { mslM: 2000 }, modelTerrainM: 0, thermalVelocityMps: 2, surface: { windSpeedMps: 3 }, levels: [] }))
+    })) as unknown as ReturnType<typeof profiles.createPointForecast>;
+    // The 3-hourly days rate as well as the best hourly day: equal weather must not hand them the best day.
+    const frame = (id: string, value: number) => ({ id, layers: { 'star-rating': { status: 'valid', value }, 'star-rating-reason': VALID_REASON } }) as unknown as PointFrame;
+    const best = hourly[30]!.validTime.slice(0, 10);
+    const rated = frames.map(({ id, validTime }, i) => frame(id, i >= 72 || validTime.startsWith(best) ? 4 : 2));
+    return createPointDataSource(build, toForecast, () => true, () => 2)({ frames: rated, siteTerrain: undefined }, { totalFrames: frames.length });
+  };
+  const before = derive(72), after = derive(103);
+  expect(after.bestDayKey).toBe(before.bestDayKey);
+  expect([...after.outlookDays]).toEqual([...before.outlookDays]);
+  expect(after.outlookDays.size).toBeGreaterThan(2);
 });
