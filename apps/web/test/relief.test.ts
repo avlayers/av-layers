@@ -324,14 +324,12 @@ describe('has', () => {
     await go('layer:call');
     expect(paint()).toEqual([true, 1]);
   });
-  it('hatching on the mountains above the altitude of the wind, also on small ones', async () => {
+  it('hatching where the wind has no value, but not on the ground above its altitude', async () => {
     const [{ at }, level] = [spotById('elfer')!, { at: () => 1000 }];
-    /* one sample of the colours is on it, two hours after noon */
-    const [x, y] = at.map(own => Math.round(own / 8) * 8 + 4) as [number, number];
-    const isOver = (px: number, py: number, ms: number): boolean =>
-      ms > clockNow().ms(NOON + 1) && Math.max(Math.abs(px - x), Math.abs(py - y)) < 2.5;
-    use(changed({ wind: (_, ms) => ready({ at: (px, py) => (isOver(px, py, ms) ? null : [5, 0]), from: FROM }) }));
-    await open('layer:speed');
+    /* east of the launch, two hours after noon */
+    const isOff = (px: number, ms: number): boolean => ms > clockNow().ms(NOON + 1) && px > at[0];
+    let lack: null | undefined = null;
+    use(changed({ wind: (_, ms) => ready({ at: px => (isOff(px, ms) ? lack : [5, 0]), from: FROM }) }));
     const world = new World(at, level, level);
     const isHatchedAt = async (t: number): Promise<boolean> => {
       S.t = t;
@@ -339,7 +337,13 @@ describe('has', () => {
       const picture = tintOver(world, () => {}).paint('fine') as HTMLCanvasElement;
       return inkOn(picture).some(({ color }) => color === drawn.noData.color);
     };
-    expect([await isHatchedAt(NOON), await isHatchedAt(NOON + 2)]).toEqual([false, true]);
+    for (const acts of [['layer:speed'], ['layer:climb', 'over:wind']]) {
+      lack = null;
+      await open(...acts);
+      expect([await isHatchedAt(NOON), await isHatchedAt(NOON + 2)], acts.join()).toEqual([false, false]);
+      lack = undefined;
+      expect([await isHatchedAt(NOON), await isHatchedAt(NOON + 2)], acts.join()).toEqual([false, true]);
+    }
   });
   it('no switches without an effect', async () => {
     const isOff = (act: string): boolean => find(`.layers [data-act="${act}"]`).hasAttribute('disabled');

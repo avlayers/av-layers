@@ -466,6 +466,8 @@ export function reset(change: Partial<State> = {}): void {
 /** The layer on the map, or null. */
 export const shownLayer = (): Exclude<LayerId, 'call'> | null =>
   S.map.hidesLayer || S.map.layer === 'call' ? null : S.map.layer;
+/** Whether the map shows the wind: drawn, or as its colours. */
+export const isWindShown = (): boolean => S.map.wind || shownLayer() === 'speed';
 /** The place with an open pane. */
 export const openPlace = ({ pane, site }: State): Spot | null => (pane === 'launch' ? site : null);
 /** The open page of the launch, null while its first one or another pane is open. */
