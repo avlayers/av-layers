@@ -382,7 +382,7 @@ function createPointWindgram(
     activeRoom = room;
     if (!isKept) { charts.windgram(width, height); isChartDrawn = true; }
     if (!showCompare && !showMeteogram && keySignature !== nextKeySig) {
-      keyCard.innerHTML = showSounding ? soundingKeyMarkup(units, theme) : windgramKeyMarkup(units, theme);
+      keyCard.innerHTML = showSounding ? soundingKeyMarkup(units, theme) : windgramKeyMarkup(units, theme, southernHemisphere);
       keySummary.ariaLabel = `${showSounding ? 'Sounding' : 'Windgram'} key`;
       keySignature = nextKeySig;
     }

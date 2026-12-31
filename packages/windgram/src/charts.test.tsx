@@ -192,3 +192,20 @@ it('tells unknown lift from none at launch, and a storm at every height', () => 
   expect(read(storm)).toContain('Thunderstorm');
   expect(status.textContent).toContain('Thunderstorm');
 });
+
+it('speaks the lift and what the heights count from, and draws the climb of the selected hour', () => {
+  draw();
+  expect(status.textContent).toMatch(/^\W*Fri 30 12:00, Top of lift [\d,]+ m, climb [\d.]+ m\/s, [\d,]+ m MSL, Wind \? km\/h, /);
+  for (const t of [noon, noon + 1]) {
+    draw({ t });
+    const { climb } = view.hourAt(t)!.lift, chips = [...drawing().querySelectorAll('.climb-number')].map(text => text.textContent);
+    expect(chips).toContain(view.format.climb(climb!));
+  }
+});
+
+it('keeps the focus in the chart when a day is opened with the keyboard', () => {
+  draw({ shown: { from: day, span: 2 } });
+  host.querySelector<HTMLElement>('.wg-day')!.focus();
+  host.querySelector<HTMLElement>('.wg-day')!.click();
+  expect(document.activeElement).toBe(host);
+});

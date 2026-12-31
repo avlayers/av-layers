@@ -8,6 +8,8 @@ export interface Reader {
   readonly format: Format;
   /** The height that the numbers count from, m above the sea; null for the sea. */
   readonly from: number | null;
+  /** What the heights count from, beside their unit: `MSL`. */
+  readonly datum?: string;
   /** Wind in the air against the limits. */
   readonly strain: Strain;
   /** Wind at launch against the limits, m/s. Unknown gusts are null. */

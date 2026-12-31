@@ -957,7 +957,7 @@
 
   .launch-snd-panel :is(.launch-chart-skeleton, .launch-chart-host:empty) {
     aspect-ratio: 1 / .62;
-    min-height: 280px;
+    min-height: 340px;
     max-height: 440px;
   }
 

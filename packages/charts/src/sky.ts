@@ -128,7 +128,7 @@ function lineOfNow(
     openedAt(open),
     (shown.span === 1 ? ofDay() + roofChips(paper, roofs) : '') +
       (isIn ? lineAt(paper, x, [...texts, ...roofs.map(({ chip }) => chip)]) : '') +
-      (shown.span === 1 && !before ? dayRows(paper, camera, day) + (isIn ? values() : '') : '') +
+      (shown.span === 1 && !before ? dayRows(paper, camera, { day, hour }) + (isIn ? values() : '') : '') +
       hillSigns(paper, moment.wind) +
       (isIn ? cursor(paper, x, z) : '')
   );

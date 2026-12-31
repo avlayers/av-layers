@@ -1,7 +1,7 @@
 // The keys of the Windgram and the Sounding in the layer Key's form (host ui/key.css): titled groups of chips with the samples of @av/charts.
 
 import type { DisplayUnits } from '@av/client';
-import { barbSamples, CHART_CLOUDS, CHART_LINES, CHART_ROWS, CLIMB_RATE, climbSteps, cloudSample, lineSample, rowSample, SOUNDING_ROWS, soundingSample, type Entry } from '@av/charts';
+import { barbSamples, CHART_CLOUDS, CHART_LINES, CHART_ROWS, CLIMB_RATE, climbSteps, cloudSample, lineSample, rowSample, SOUNDING_ROWS, soundingSample, WEATHER, weatherSample, windLimits, type Entry } from '@av/charts';
 import { fillQuantities, type Format } from '@av/pilot';
 import { keyGroup } from './key-markup.ts';
 import { formatFor } from './view.ts';
@@ -15,13 +15,13 @@ const chip = ({ units }: Format, sample: string, name: string, entry: readonly (
 };
 const rows = (format: Format, of: readonly (readonly [id: string, name: string, ...entry: Entry])[], sample: (id: never) => string) =>
   of.map(([id, name, ...entry]) => chip(format, sample(id as never), name, entry));
-const barbs = (format: Format) =>
-  keyGroup(`Wind (${format.units.wind})`, barbSamples(format).map(({ art, text }) => chip(format, art, text)));
+const winds = (format: Format, samples: readonly { readonly art: string; readonly text: string }[]) =>
+  keyGroup(`Wind (${format.units.wind})`, samples.map(({ art, text }) => chip(format, art, text)));
 /** The charts of a theme other than Paper are dark. */
 const legend = (theme: WindgramTheme, groups: readonly string[]) =>
   `<div class="windgram-legend" data-look="${theme === 'paper' ? 'light' : 'dark'}">${groups.join('')}</div>`;
 
-export function windgramKeyMarkup(units: DisplayUnits, theme: WindgramTheme): string {
+export function windgramKeyMarkup(units: DisplayUnits, theme: WindgramTheme, south: boolean): string {
   const { format } = formatFor(units);
   const steps = climbSteps(format).map(({ step, text }) =>
     `<div class="key-stop" role="listitem" data-lift="${step}"><span style="--swatch-bg:var(--lift)"></span><span>${escape(text)}</span></div>`);
@@ -31,11 +31,12 @@ export function windgramKeyMarkup(units: DisplayUnits, theme: WindgramTheme): st
     keyGroup('Lines', rows(format, CHART_LINES, lineSample)),
     keyGroup('Marks', rows(format, CHART_ROWS, id => rowSample(id, format))),
     keyGroup('Clouds', CHART_CLOUDS.map((cloud, i) => chip(format, cloudSample(cloud, i), cloud.name))),
-    barbs(format),
+    keyGroup('Weather', WEATHER.map(([name, art]) => chip(format, weatherSample(art), name))),
+    winds(format, [...barbSamples(format, south), ...windLimits(format)]),
   ]);
 }
 
 export function soundingKeyMarkup(units: DisplayUnits, theme: WindgramTheme): string {
   const { format } = formatFor(units);
-  return legend(theme, [keyGroup('Air', rows(format, SOUNDING_ROWS, soundingSample)), barbs(format)]);
+  return legend(theme, [keyGroup('Air', rows(format, SOUNDING_ROWS, soundingSample)), winds(format, windLimits(format))]);
 }

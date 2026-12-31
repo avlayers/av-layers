@@ -3,7 +3,7 @@
 import { render } from 'preact';
 import { useMemo } from 'preact/hooks';
 import { clamp } from '@av/air/math';
-import { AirValues, cameraAt, EDGE, GUTTER, hourRow, scaleOf, SCALE_H, sky, sounding, touchedAt, type Shown } from '@av/charts';
+import { AirValues, cameraAt, climbText, EDGE, GUTTER, heightText, hourRow, scaleOf, SCALE_H, sky, sounding, touchedAt, type Shown } from '@av/charts';
 import { dayOf, heldTo, hourOf, isInDay, nearestHour, noonOf } from '@av/feed';
 import { heights } from '@av/tokens';
 import { Svg } from '@av/ui';
@@ -94,7 +94,11 @@ function Chart({ kind, frame, t, z, pointed, note, openDay }: {
       {isWindgram && isOneDay && <Svg of={hourRow(view.hours, isDrawn(frame, t) ? hourOf(t) : null, w)} />}
       {isWindgram && !isOneDay && Array.from({ length: shown.span }, (_, i) => shown.from + i).filter(day => view.days.includes(day)).map(day =>
         <button key={day} type="button" class="wg-day" aria-label={dayLabel?.(day) ?? view.dayText(day)} style={{ left: `${camera.leftOf(day)}px`, width: `${camera.wide}px` }}
-          onClick={() => openDay?.(day)} />)}
+          onClick={event => {
+            // The button goes with its day.
+            event.currentTarget.closest<HTMLElement>('[role=group]')?.focus({ preventScroll: true });
+            openDay?.(day);
+          }} />)}
     </div>
   </>;
 }
@@ -126,8 +130,10 @@ export function mountChart(kind: Kind, host: HTMLElement, statusNow: () => HTMLE
     host.dataset.look = frame.dark ? 'dark' : 'light';
     render(<Chart kind={kind} frame={frame} t={timeIn(frame)} z={cursor.z ?? frame.view.spot.alt} pointed={pointed} note={note} openDay={actions.openDay} />, host);
     if (pointed || drag?.moved) return;
-    const t = timeIn(frame), values = [...host.querySelectorAll('.values > div > *, .values > em')].map(part => part.textContent!.trim());
-    const said = [`${frame.view.dayText(dayOf(t))} ${frame.view.clockText(t)}`, ...values].join(', ');
+    const t = timeIn(frame), values = [...host.querySelectorAll('.values > div > *, .values > em')].map(part => part.textContent!.replace(/\s+/g, ' ').trim());
+    const { view } = frame, facts = view.factsAt(t), { climb: unit, height } = view.format.units;
+    const lift = facts?.top == null || !facts.climb ? [] : [`Top of lift ${heightText(view, facts.top)} ${height}, climb ${climbText(view.format, facts.climb, facts.hour)} ${unit}`];
+    const said = [`${view.dayText(dayOf(t))} ${view.clockText(t)}`, ...lift, ...values].join(', ');
     const status = statusNow();
     if (status && status.textContent !== said) status.textContent = said;
   };

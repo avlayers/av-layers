@@ -9,6 +9,7 @@ import {
 } from '@av/client';
 import { localDateKey } from './internal-meteo.ts';
 import { meteogramKeyMarkup, renderMeteogram, type Meteogram } from './meteogram.ts';
+import { clamp } from '@av/air/math';
 import { createPointCharts, windgramHeight, type PointGround } from './point-charts.ts';
 import { pickRepresentativeFrameInDay, type DayHour } from './point-calendar.ts';
 import { nextBoundaryFrame, preparePointData, type PointWindgramInput } from './point-data.ts';
@@ -55,6 +56,8 @@ export interface LaunchDeckController {
   dispose(): void;
 }
 
+/** The least and the greatest height of the Sounding, px, as launches.css reserves it. */
+const SOUNDING_H = [340, 440] as const;
 let nextDeckId = 0;
 /** Mounts synchronized Windgram, Meteogram and Skew-T Sounding charts into `hosts` for one pinned build. */
 export function mountLaunchDeck(
@@ -203,7 +206,7 @@ export function mountLaunchDeck(
       wgWidth = hosts.windgram.clientWidth;
       charts.update({ ...opts, data, loading: Boolean(opts.loading), units, days: windowDays, selected: selectedValidAt });
       charts.windgram(width, windgramHeight(width));
-      setKey(hosts.windgramKey, `${unitKey}|${theme}`, () => windgramKeyMarkup(units, theme));
+      setKey(hosts.windgramKey, `${unitKey}|${theme}`, () => windgramKeyMarkup(units, theme, southern));
     }
 
     // 2. Meteogram
@@ -246,7 +249,7 @@ export function mountLaunchDeck(
     if (!hasSounding) return;
     const width = hostWidth(hosts.sounding, 620);
     sndWidth = hosts.sounding.clientWidth;
-    charts.sounding(width, Math.max(280, Math.min(440, Math.round(width * 0.62))));
+    charts.sounding(width, clamp(Math.round(width * 0.62), ...SOUNDING_H));
     setKey(hosts.soundingKey, `${unitKey}|${theme}`, () => soundingKeyMarkup(units, theme));
   };
 

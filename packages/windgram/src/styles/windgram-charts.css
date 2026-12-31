@@ -12,4 +12,6 @@
   .wg-drawing > .sky-now { position: absolute; inset: 0; pointer-events: none; }
   .wg-drawing [data-grip] { touch-action: none; }
   .wg-day { position: absolute; top: 0; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+  /* The samples of the keys are on the sky of their chart. */
+  .windgram-legend .mini-chip > svg { flex: none; border-radius: 4px; background: var(--wm-sky-low); color: var(--wm-ink); }
 }

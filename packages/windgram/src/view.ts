@@ -84,7 +84,7 @@ function asOnCard(lift: Hour['lift'], frame: PointFrame, build: PinnedBuild, gro
   const isCloudy = lift.clouds === 'cumulus' || lift.clouds === 'spread', { base = null, cloudTop = null } = lift;
   const raised = isCloudy && top !== null && base !== null ? Math.max(0, top - base) : 0;
   return {
-    ...lift, top, climb: climbMps ?? (lift.climb === null ? null : 0),
+    ...lift, isGiven: true, top, climb: climbMps ?? (lift.climb === null ? null : 0),
     ...(raised && base !== null ? { base: base + raised, cloudTop: cloudTop === null ? null : cloudTop + raised } : {}),
   };
 }
@@ -177,9 +177,10 @@ export function createPointView(build: PinnedBuild, point: GeoPoint, timeZone: s
       const t = timeOf(validAt), date = clock.date(Math.floor(t / 24));
       return date >= shown[0] && date <= shown[1] && hours.includes(((t % 24) + 24) % 24);
     });
+    const from = above || isTowField(spot) ? spot.alt : null;
     return {
       spot, place: ofPlace, hours, days, format, strain, hourAt, airOn, timeOf,
-      from: above || isTowField(spot) ? spot.alt : null,
+      from, datum: from === null ? 'MSL' : 'AGL',
       atLaunch: launchVerdict,
       zones: zonesFor(airspace, drawn),
       isAirspaceUnknown: airspace.some(zone => zone.unknown),

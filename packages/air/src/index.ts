@@ -23,6 +23,7 @@ export {
   read,
   stormCloud,
   strongestWind,
+  isInAir,
   windAt,
   type Air,
   type Deck,

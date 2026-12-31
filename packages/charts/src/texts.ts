@@ -5,10 +5,13 @@ import { shapes } from '@av/sky';
 
 /** Least free space between two texts, px. */
 const GAP = 8;
+function everyIn(texts: readonly (string | null)[], hourWide: number): number {
+  const widest = Math.max(0, ...texts.map(text => (text ? shapes.widthOf(text, 'xs') : 0)));
+  return Math.max(1, Math.ceil((widest + GAP) / hourWide));
+}
 /** Which texts are shown: all of them, or if there is no room every second or third one, with that of the hour `main` among them. */
 export function spread(texts: readonly (string | null)[], hourWide: number, main = -1): readonly boolean[] {
-  const widest = Math.max(0, ...texts.map(text => (text ? shapes.widthOf(text, 'xs') : 0)));
-  const every = Math.max(1, Math.ceil((widest + GAP) / hourWide));
+  const every = everyIn(texts, hourWide);
   const first = (main < 0 ? texts.findIndex(text => text !== null) : main) % every;
   return texts.map((text, i) => text !== null && i % every === first);
 }
@@ -24,6 +27,25 @@ export function ownTexts<T extends { readonly hour: Hour }>(
   });
   const gaps = own.slice(1).map(({ hour }, i) => hour.hour - own[i]!.hour.hour);
   return { own, apart: Math.max(1, Math.min(airs.length, ...gaps)) };
+}
+
+/**
+ * Which of the hours `apart` from each other have a text in a row: every one, or if there is no room every second or third one of the clock,
+ * so that rows line up, and always the hour `now` without the neighbours that it would touch.
+ */
+export function onClock(
+  { own, apart }: ReturnType<typeof ownTexts>,
+  texts: readonly (string | null)[],
+  hourWide: number,
+  now?: number
+): readonly boolean[] {
+  const every = everyIn(texts, hourWide * apart);
+  const at =
+    now === undefined ? -1 : own.findIndex(({ hour }, i) => hour.hour === Math.round(now) && texts[i] !== null);
+  const count = (i: number): number => (apart === 1 ? own[i]!.hour.hour : i);
+  return texts.map(
+    (text, i) => text !== null && (i === at || (count(i) % every === 0 && (at < 0 || Math.abs(i - at) >= every)))
+  );
 }
 
 /** The wind and its gusts as they are written: several days ahead in coarse steps and in one of eight directions. */

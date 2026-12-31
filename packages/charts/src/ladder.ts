@@ -1,9 +1,9 @@
 /** The wind by height as a column of chips, and beside the time line also the top of the lift. */
-import { isLifting } from '@av/pilot';
-import { verdictOf, type Wind } from '@av/air';
+import { isInAir, verdictOf, type Wind } from '@av/air';
+import { clamp } from '@av/air/math';
 import { placed, widthOf, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
-import { windBetween, type Moment } from './moment.ts';
+import { hasLift, windBetween, type Moment } from './moment.ts';
 import { windHeights, type Paper } from './paper.ts';
 import { climbText, writtenWind } from './texts.ts';
 import { heightText } from './view.ts';
@@ -26,24 +26,29 @@ interface Margin {
 const ROWS: Margin = { top: 38, bottom: 24 };
 /** Least distance of a chip from the one of the launch, px. */
 const FROM_LAUNCH = 23;
-export function winds(paper: Paper, { x, side, t, now }: Line, margin: Margin): string {
-  const { view, spot, scale, h, y } = paper;
-  const chip = (z: number, wind: Wind | null, gust?: number | null): string => {
-    const at = y(z);
-    if (!wind || at < margin.top || at > h - margin.bottom) return '';
+/** `wingAt` is the height of a wing on the line, px, beside which a chip moves aside. */
+export function winds(paper: Paper, { x, side, t, now }: Line, margin: Margin, wingAt = -Infinity): string {
+  const { view, spot, h, y } = paper;
+  const within = (at: number): boolean => at >= margin.top && at <= h - margin.bottom;
+  const atLaunch = clamp(y(spot.alt), margin.top, h - margin.bottom);
+  const chip = (at: number, wind: Wind | null, gust?: number | null): string => {
+    if (!wind) return '';
     const verdict = gust === undefined ? verdictOf(view.strain(wind.speed)) : view.atLaunch(wind.speed, gust);
-    return windChip(view.format, x, at, side, { ...writtenWind(view.format, wind, gust, now), verdict });
+    const aside = Math.abs(at - wingAt) < WING.high ? WING.aside : 0;
+    return windChip(view.format, x + side * aside, at, side, { ...writtenWind(view.format, wind, gust, now), verdict });
   };
-  const isFree = (z: number): boolean => scale.flat || Math.abs(y(z) - y(spot.alt)) > FROM_LAUNCH;
+  const isShown = (z: number): boolean => isInAir(now, z) && within(y(z)) && Math.abs(y(z) - atLaunch) > FROM_LAUNCH;
   const chips = windHeights(paper)
-    .filter(isFree)
-    .map(z => ({ z, art: chip(z, windBetween(view, z, t)) }));
-  if (!scale.flat) chips.push({ z: spot.alt, art: chip(spot.alt, now.wind, now.gust) });
+    .filter(isShown)
+    .map(z => ({ z, art: chip(y(z), windBetween(view, z, t)) }));
+  chips.push({ z: spot.alt, art: chip(atLaunch, now.wind, now.gust) });
   return chips
     .sort((a, b) => a.z - b.z)
     .map(({ art }) => art)
     .join('');
 }
+/** Half the height of a wing with the room of a chip, and its width beside the line, px. */
+const WING = { high: 18, aside: 9 };
 /** Distance of the numbers of the lift from the time line, px. */
 const BESIDE = 17;
 /** The room of these numbers above and below the top of the lift, and that of a barb around its place, px. */
@@ -56,7 +61,7 @@ export function isInLift(
   { x, side, now }: Omit<Line, 't'>,
   at: readonly [number, number]
 ): boolean {
-  if (!isLifting(now)) return false;
+  if (!hasLift(now)) return false;
   const away = (x - at[0]) * side;
   const down = at[1] - y(now.top);
   const wide = BESIDE + widthOf(heightText(view, now.top), 'base');
@@ -65,7 +70,7 @@ export function isInLift(
 /** The cloud base has a number if it is this far below the top of the lift, px. */
 const OWN_BASE = 31;
 function lift({ view, scale, y }: Paper, { x, side, now }: Line): string {
-  if (!isLifting(now)) return '';
+  if (!hasLift(now)) return '';
   const { climb, top, base } = now;
   const at = y(top);
   const anchor = side > 0 ? ({ anchor: 'end' } as const) : {};
@@ -81,4 +86,5 @@ function lift({ view, scale, y }: Paper, { x, side, now }: Line): string {
     (hasBase ? words('number', x - side * 10, y(base) + 13, heightText(view, base), { ...anchor, size: 'sm' }) : '')
   );
 }
-export const ladder = (paper: Paper, line: Line): string => winds(paper, line, ROWS) + lift(paper, line);
+export const ladder = (paper: Paper, line: Line): string =>
+  winds(paper, line, ROWS, hasLift(line.now) ? paper.y(line.now.top) - 5 : undefined) + lift(paper, line);

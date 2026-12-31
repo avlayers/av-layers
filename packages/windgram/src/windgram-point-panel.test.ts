@@ -63,7 +63,7 @@ describe('Point windgram panel', () => {
     expect(above()).toBeNull();
     render({ name: 'Ridge', altitude: 1000, wind: 0b10 });
     expect(above()).not.toBeNull();
-    expect(root.querySelector('.values b')!.textContent).toBe('1000 m');
+    expect(root.querySelector('.values b')!.textContent).toBe('1000 m MSL');
     disposePointWindgram(root);
   });
 
@@ -127,7 +127,7 @@ describe('Point windgram panel', () => {
       root.innerHTML = markup;
       return root;
     };
-    const metric = key(windgramKeyMarkup('metric', 'navy')), mixed = key(windgramKeyMarkup({ system: 'metric', wind: 'mph' }, 'paper'));
+    const metric = key(windgramKeyMarkup('metric', 'navy', false)), mixed = key(windgramKeyMarkup({ system: 'metric', wind: 'mph' }, 'paper', true));
     expect([...metric.querySelectorAll('[role=listitem]')].map(step => step.textContent)).toEqual(['0', '0.8', '1.5', '2.5', '3.5', '4.5']);
     expect(metric.textContent).toContain('Climb (m/s)');
     expect(metric.textContent).toContain('Wind (km/h)');
@@ -157,7 +157,7 @@ describe('Point windgram panel', () => {
     expect(host.querySelector('.values time')!.textContent).toBe('22:00');
     expect(host.querySelector('.time-line')).toBeNull();
     expect(readout()).toContain('22:00');
-    expect(readout()).toContain('11 (33) km/h');
+    expect(readout()).toContain('Wind from E 11 gusts (33) km/h');
     press('ArrowRight');
     expect(stepped).toEqual([]);
     press('ArrowLeft');

@@ -19,7 +19,7 @@ export async function paintKey(host: HTMLElement, kind: 'windgram' | 'sounding' 
   if (kind === 'meteogram') {
     const { meteogramKeyMarkup } = await import('./meteogram.ts');
     host.innerHTML = meteogramKeyMarkup({ precipitation: null, gust: null }, units, southern, theme);
-  } else host.innerHTML = kind === 'windgram' ? windgramKeyMarkup(units, theme) : soundingKeyMarkup(units, theme);
+  } else host.innerHTML = kind === 'windgram' ? windgramKeyMarkup(units, theme, southern) : soundingKeyMarkup(units, theme);
 }
 
 /** The hours of an example that have a forecast. */
@@ -38,7 +38,7 @@ function skyView(sky: Sky, units: DisplayUnits): ChartView {
   const ground = day.airs[0]!.hour.ground;
   const airAt = (t: number) => read(hourAt(t) ?? noHour(sky.at, t, ground));
   return {
-    spot, place, format, strain, hours, hourAt, airAt, days: [0], zones: [], from: null, atLaunch: launchVerdict, lack: LACK,
+    spot, place, format, strain, hours, hourAt, airAt, days: [0], zones: [], from: null, datum: 'MSL', atLaunch: launchVerdict, lack: LACK,
     snap: t => nearestIn(at, t),
     clockText: format.clock,
     airOn: () => day,

@@ -83,7 +83,7 @@ it('has one number for a gust in every view: rounded up, and over the limit if t
     'Wind at launch 12, gusts 37 km/h, headwind'
   ]);
   await go('page:windgram');
-  expect(textOf('[data-section=windgram] .values [data-verdict=care]')).toBe('12 (37) km/h');
+  expect(textOf('[data-section=windgram] .values [data-verdict=care]')).toBe('Wind from NE 12 gusts (37) km/h');
   expect(textsOf('[data-section=windgram] .sky .on-plate')).toContain('1237');
   await go('page:meteogram');
   expect(meteogramRows()).toMatchObject({ 'Wind at launch, km/h': '12, gusts 37, marginal' });

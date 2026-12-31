@@ -50,7 +50,7 @@ describe('mountLaunchDeck', () => {
     });
     expect([hosts.windgram, hosts.sounding].map(host => host.dataset.look)).toEqual(['dark', 'dark']);
     expect(hosts.meteogram.querySelector('svg')?.getAttribute('data-wg-theme')).toBe('navy');
-    expect(hosts.windgram.querySelector('.values small')!.textContent).toBe('ft');
+    expect(hosts.windgram.querySelector('.values small')!.textContent).toBe('ft MSL');
 
     deck.dispose();
     expect([hosts.windgram, hosts.meteogram, hosts.sounding].map(host => host.childElementCount)).toEqual([0, 0, 0]);

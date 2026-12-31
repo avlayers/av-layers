@@ -13,13 +13,19 @@ interface WindProps {
   readonly gust?: number | null | undefined;
   readonly verdict?: string | undefined;
 }
-export function WindValue({ format: { units, wind: speed, gust: gustText }, wind, gust, verdict }: WindProps) {
+export function WindValue({ format: { units, wind: speed, gust: gustText, from }, wind, gust, verdict }: WindProps) {
   const gusts = gust === null ? NO_GUSTS : gust !== undefined && `(${gustText(gust)})`;
   return (
     <span data-verdict={verdict}>
+      <span class="sr-only">{wind ? `Wind from ${from(wind.from)} ` : 'Wind '}</span>
       {wind && <Svg of={drawing('wind-sign', ARROW, shapes.arrow(0, 0, wind, 0.8))} />}
       {wind ? speed(wind.speed) : UNKNOWN}
-      {wind && gusts && ` ${gusts}`} <small>{units.wind}</small>
+      {wind && gusts && (
+        <>
+          <span class="sr-only"> gusts</span> {gusts}
+        </>
+      )}{' '}
+      <small>{units.wind}</small>
     </span>
   );
 }

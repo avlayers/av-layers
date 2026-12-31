@@ -20,7 +20,7 @@ interface AirProps {
 }
 /** The air at an hour and a height: wind, temperature, dew point, and what is there. */
 export function AirValues({ reader, day, hour, z, ground, topic }: AirProps) {
-  const { format, strain, atLaunch } = reader;
+  const { format, strain, atLaunch, datum } = reader;
   const air = nearestAir(day, hour);
   const free = probe(air, z);
   const temp = ground ? groundTemp(air.hour, z) : free.temp;
@@ -38,7 +38,7 @@ export function AirValues({ reader, day, hour, z, ground, topic }: AirProps) {
   return (
     <>
       <b>
-        {heightText(reader, z)} <small>{units.height}</small>
+        {heightText(reader, z)} <small>{datum ? `${units.height} ${datum}` : units.height}</small>
       </b>
       <WindValue
         format={format}
@@ -46,6 +46,8 @@ export function AirValues({ reader, day, hour, z, ground, topic }: AirProps) {
         gust={written ? written.gust : gust}
         verdict={verdict === 'ok' ? undefined : verdict}
       />
+      {/* what has no room is left out from the end */}
+      {more && <More {...more} />}
       {temp !== null && (
         <span>
           <span class="sr-only">Temperature and dew point </span>
@@ -60,7 +62,6 @@ export function AirValues({ reader, day, hour, z, ground, topic }: AirProps) {
           {lift}
         </span>
       )}
-      {more && <More {...more} />}
     </>
   );
 }

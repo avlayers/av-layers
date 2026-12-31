@@ -3,11 +3,11 @@
  * highest top of the lift, the wind at midday, and a few hours on the ground.
  */
 import { paintWind, shapes } from '@av/sky';
-import { rises, type Rough } from '@av/air';
+import type { Rough } from '@av/air';
 import { by, clamp, minBy } from '@av/air/math';
 import { placed, words } from '@av/sky/svg';
 import type { Camera, Shot } from './camera.ts';
-import { climbChip, climbRow, coverRow, GROUND_ROW, groundNumber, warmthRow } from './edges.ts';
+import { CHIP, climbChip, climbRow, coverRow, GROUND_ROW, groundNumber, warmthRow } from './edges.ts';
 import { isInLift } from './ladder.ts';
 import { momentOf } from './moment.ts';
 import { hourStep, windHeights, type Paper } from './paper.ts';
@@ -55,8 +55,8 @@ export function dayWinds(paper: Paper, camera: Camera, { day, hour }: Pick<Shot,
   );
 }
 /** Clouds and climb rates above the hours of a day, and temperatures below them. */
-export function dayRows({ view, spot, h }: Paper, { xOf }: Camera, day: number): string {
-  const about = { airs: view.airOn(day).airs, x: xOf(day) };
+export function dayRows({ view, spot, h }: Paper, { xOf }: Camera, { day, hour }: Pick<Shot, 'day' | 'hour'>): string {
+  const about = { airs: view.airOn(day).airs, x: xOf(day), now: hour };
   return coverRow(about) + warmthRow(view.format, h, spot.alt, about) + climbRow(view.format, about);
 }
 
@@ -72,12 +72,14 @@ interface Best {
 function bestOf({ hours, factsAt }: View, day: number): Best | null {
   const lifts = hours.flatMap((hour): readonly Best[] => {
     const facts = factsAt(day * 24 + hour);
-    if (!facts || facts.top === null || !rises(facts.climb)) return [];
+    if (!facts || facts.top === null || !facts.climb) return [];
     return [{ hour, top: facts.top, climb: facts.climb, rough: facts.hour.rough }];
   });
   const highest = minBy(lifts, ({ top }) => -top);
   return highest && { ...highest, climb: Math.max(...lifts.map(({ climb }) => climb)) };
 }
+/** The hours with a number where three hours have no room for one, and the least space between two numbers, px. */
+const FEW = { hours: [9, 15], gap: 6 };
 /** The hours with a number on three days, and those with wind: on a wide day, px, before and after midday too. */
 const HOURS = [9, 12, 15, 18];
 const WINDY = { wide: 200, hours: [MIDDAY - 3, MIDDAY, MIDDAY + 3] };
@@ -96,6 +98,12 @@ function topOf(paper: Paper, { within, wide }: Camera, best: Best) {
   const half = shapes.widthOf(text, 'sm') / 2;
   return { text, half, x: clamp(within(best.hour), half, wide - half), y: topAt(paper, best) };
 }
+/** The greatest climb rate in the corner of the day. */
+function chipOf({ view }: Paper, { wide }: Camera, best: Best) {
+  const climb = climbText(view.format, best.climb, best);
+  const half = shapes.widthOf(climb, 'xs') / 2 + CHIP.beside;
+  return { climb, half, x: wide - NAME.beside - half - 1 };
+}
 /** Height of a text above its baseline, and the free space around it, px. */
 const TEXT = { high: 11, around: 3 };
 const areaOf = (left: number, right: number, y: number): Area => [
@@ -113,7 +121,9 @@ export const textsOn = (paper: Paper, camera: Camera, days: readonly number[]): 
     const best = bestOf(paper.view, day);
     if (!best) return [name];
     const { half, x, y } = topOf(paper, camera, best);
-    return [name, areaOf(left + x - half, left + x + half, y)];
+    const chip = chipOf(paper, camera, best);
+    const top = areaOf(left + x - half, left + x + half, y);
+    return [name, top, [left + chip.x - chip.half, 0, left + chip.x + chip.half, CHIP.y + CHIP.height + 1]];
   });
 function dayBeside(paper: Paper, camera: Camera, day: number): string {
   const { view, y } = paper;
@@ -131,12 +141,15 @@ function dayBeside(paper: Paper, camera: Camera, day: number): string {
     }
   );
   const name = words('day-name', NAME.beside, NAME.y, paper.view.dayText(day), { size: 'sm' });
-  const hours = inDay(view, HOURS)
+  const half = shapes.widthOf('12', 'xs') / 2;
+  const isNarrow = within(3) - within(0) < 2 * half + FEW.gap;
+  const hours = inDay(view, isNarrow ? FEW.hours : HOURS)
+    .filter(hour => within(hour) + half <= wide)
     .map(hour => groundNumber(within(hour), paper.h, String(hour)))
     .join('');
   if (!best) return winds + name + hours;
-  const climb = climbText(view.format, best.climb, best);
-  const chip = climbChip(wide - NAME.beside - shapes.widthOf(climb, 'xs') / 2 - 4, climb, best.climb, wide);
+  const { climb, x: chipX } = chipOf(paper, camera, best);
+  const chip = climbChip(chipX, climb, best.climb, wide);
   const { text, x, y: base } = topOf(paper, camera, best);
   return winds + name + hours + chip + words('number', x, base, text, { size: 'sm', anchor: 'middle' });
 }

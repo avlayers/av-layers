@@ -1,6 +1,6 @@
 /** The air between two hours, interpolated, for smooth scrubbing. Pictures of weather only show full hours. */
 import { facts } from '@av/pilot';
-import { RULES, windAt, type Rough, type Storm, type Wind } from '@av/air';
+import { isStormy, rises, RULES, windAt, type Rough, type Storm, type Wind } from '@av/air';
 import { mix, polar, vector } from '@av/air/math';
 import type { Forecast } from './view.ts';
 
@@ -13,6 +13,10 @@ export interface Moment {
   /** The lowest cloud. */
   readonly base: number | null;
   readonly storm: Storm;
+  /** The lift is that of the app (`Hour.lift.isGiven`). */
+  readonly isGiven: boolean;
+  /** The ground of the forecast. */
+  readonly ground: number;
   readonly rough: Rough | null;
 }
 interface Between<T> {
@@ -61,6 +65,11 @@ export function momentOf(forecast: Forecast, t: number): Moment {
     top: blend(known, ({ top }) => top ?? spot.alt) ?? spot.alt,
     base: blend(known, ({ air }) => air.cloudBase),
     storm: known.nearest?.storm ?? 0,
+    isGiven: known.nearest?.hour.lift.isGiven ?? false,
+    ground: known.nearest?.hour.ground ?? -Infinity,
     rough: known.nearest?.hour.rough ?? null
   };
 }
+/** Whether the lift of a moment is drawn on the time line. */
+export const hasLift = ({ climb, storm, isGiven }: Moment): boolean =>
+  (isGiven ? climb > 0 : rises(climb)) && !isStormy(storm);

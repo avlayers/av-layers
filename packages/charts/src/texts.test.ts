@@ -35,3 +35,17 @@ it('writes one climb rate for a frame several days ahead, not one for each of it
   ]);
   expect(chips(null)).toHaveLength(6);
 });
+it('has the climb rate of the current hour, and else those of the hours that have a number below', () => {
+  const airs = [9, 10, 11, 12, 13, 14, 15].map(h =>
+    read({ ...hour(h), lift: { ...hour(h).lift, top: 2000, climb: h / 10 } })
+  );
+  const hours = (now?: number) =>
+    [
+      ...climbRow(format, { airs, x: h => h * 18, ...(now !== undefined && { now }) }).matchAll(
+        /x="([\d.]+)"[^>]*>[^<]+<\/text>/g
+      )
+    ].map(([, x]) => Number(x) / 18);
+  expect(hours()).toEqual([10, 12, 14]);
+  expect(hours(13)).toEqual([10, 13]);
+  expect(hours(12)).toEqual([10, 12, 14]);
+});

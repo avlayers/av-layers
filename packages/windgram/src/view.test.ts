@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest';
 import { pointCardValues, type PinnedBuild, type PointFrame } from '@av/client';
 import { KPH_PER_MPS } from '@av/contracts/units';
-import { sky } from '@av/charts';
+import { heightAt, sky } from '@av/charts';
 import { REAL_DAYS } from '../../air/test/skies.ts';
 import { fixtureProfileBuild, outlookPointBuild } from '~tests/client-point-fixture.ts';
 import { add, fixture, forecastOf, frameOf, merged, point, recorded } from '~tests/windgram-harness.ts';
 import { UNKNOWN_AIRSPACE, type ChartAirspace } from './airspace-limit.ts';
-import { createPointView, launchVerdict } from './view.ts';
+import { createPointView, launchVerdict, type ChartLaunch } from './view.ts';
 
 type ViewInput = Parameters<ReturnType<typeof createPointView>>[0];
 const TIME_ZONE = 'America/New_York';
@@ -30,10 +30,13 @@ it.each(REAL_DAYS)('has the card\'s top of lift, climb and wind at every hour of
   const build = { ...base, manifest: { ...base.manifest, model: recorded(id).forecast.model } } as PinnedBuild;
   const frames = hours.map((hour, i) => frameOf(hour, build.manifest.frames[i]!)), view = viewer(build, frames)();
   for (const frame of frames) {
-    const t = view.timeOf(frame.validTime), { lift } = view.hourAt(t)!, card = pointCardValues(frame, build);
+    const t = view.timeOf(frame.validTime), { lift } = view.hourAt(t)!, card = pointCardValues(frame, build), shown = view.factsAt(t)!;
     // Null where the card has none. The recorded cloud bases are rounded to a metre.
     if (card.liftMslM === null) expect(lift.top, frame.id).toBeNull();
     else expect(Math.abs(lift.top! - card.liftMslM), frame.id).toBeLessThanOrEqual(1);
+    // The drawn top is that of the card too: no cloud layer, storm or weak climb changes it.
+    expect(shown.top, frame.id).toBe(card.climbMps === null ? null : lift.top);
+    if (card.climbMps !== null && view.hours.includes(t) && !shown.storm) expect(drawn(view, t, 0).texts, frame.id).toContain(view.format.heightFrom(lift.top!, view.from));
     // Where the card has no climb, the charts tell none, 0, from unknown, null.
     if (card.climbMps === null) expect(lift.climb, frame.id).toBe(frame.layers['thermal-velocity']!.value === null && !card.noLift ? null : 0);
     else expect(lift.climb, frame.id).toBeCloseTo(card.climbMps, 2);
@@ -205,4 +208,33 @@ it('writes the time of the forecast where the clock is at a half or three quarte
       expect(view.frameAt(t)).toBe(frame.id);
     });
   }
+});
+
+it('draws the ceiling of the card under a closed layer of cloud, and a climb too weak for v2', () => {
+  const { build, sample, profile } = fixture([14, 15, 16]), frames = merged({ sample, profile });
+  // Saturated air from 300 m above the ground on.
+  for (const frame of frames) frame.profile = { ...frame.profile!, levels: frame.profile!.levels.map(level => ({ ...level, dewPointC: level.temperatureC })) };
+  for (const frame of frames) add(frame, { 'cloud-cover-low': 100, 'cloud-cover-total': 100, 'thermal-velocity': 0.65 });
+  const view = viewer(build, frames)(), t = view.timeOf(frames[1]!.validTime), card = pointCardValues(frames[1]!, build);
+  const { air, top, climb } = view.factsAt(t)!;
+  expect(air.decks.some(({ lo, cover }) => cover > 0.9 && lo < card.liftMslM!)).toBe(true);
+  expect(card.climbMps).toBeLessThan(0.35);
+  expect([top, climb]).toEqual([card.liftMslM, card.climbMps]);
+});
+
+it('draws no wind below the ground of the model, and that on the ground also on level ground', () => {
+  const { build, sample, profile } = fixture([14, 15, 16]), frames = merged({ sample, profile });
+  for (const frame of frames) add(frame, { 'wind-10m-u': -3, 'wind-10m-v': 0, 'wind-gust-10m': 11 });
+  const chips = (launch: ChartLaunch | null) => {
+    const view = viewer(build, frames)({ launch }), t = view.timeOf(frames[1]!.validTime), { now } = sky(view, { t, z: view.spot.alt, w: 390, h: 340, open: 1, shown: { from: 0, span: 1 }, change: null });
+    const paper = [...now.matchAll(/translate\(([\d.]+),? ([\d.]+)\)[^>]*><path class="wind-arrow/g)].map(([, , y]) => Number(y));
+    return { heights: paper.map(y => heightAt(view, y, 340)), now };
+  };
+  // The model's ground is at 1,500 m, the valley and the launch are 500 m lower.
+  const low = chips({ name: 'Low', altitude: 1000, wind: 0b10 });
+  const aloft = low.heights.filter(z => Math.abs(z - 1000) > 60);
+  expect(aloft.length).toBeGreaterThan(0);
+  expect(Math.min(...aloft)).toBeGreaterThan(1440);
+  // 10.8 km/h, gusts 39.6.
+  for (const { now } of [low, chips(null)]) expect(now).toMatch(/>11<.*>40</);
 });

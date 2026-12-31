@@ -1,12 +1,13 @@
 /** What the marks of the charts mean, each with a sample of the mark. Quantities are in SI units, such as `{height 300}`, for `fillQuantities`. */
 import { ALOFT, type Format } from '@av/pilot';
-import { RULES as R } from '@av/air';
+import { RULES as R, type Zone } from '@av/air';
 import { NAMES, shapes, SHEARED } from '@av/sky';
-import { dots, drawing, path, rect, words } from '@av/sky/svg';
+import { dots, drawing, hatching, path, rect, words } from '@av/sky/svg';
 import { liftStep, scales } from '@av/tokens';
 import { chartIcons } from '@av/tokens/icons';
 import { artAt } from '@av/ui';
 import { CHIP, climbChip } from './edges.ts';
+import { windChip } from './windchip.ts';
 
 /** What a mark means, and details in small type. */
 export type Entry = readonly [text: string, how?: string];
@@ -45,8 +46,8 @@ export const SOUNDING_ROWS: readonly (readonly [id: SoundingRow, title: string, 
   [
     'trigger',
     'Trigger temperature',
-    'Valley temperature for thermals above launch',
-    'Dry adiabat through the warmest layer up to launch'
+    'At launch, for thermals well above it',
+    'Dry adiabat through the warmest layer up to there'
   ]
 ];
 /** The looks of the clouds, from hour to hour. */
@@ -71,8 +72,12 @@ const BARBS = [0, 1, 2, 3, 10, 13] as const;
 /* ---- the samples ---- */
 const sample = (w: number, h: number, art: string, [x, y]: readonly [number, number] = [0, 0]): string =>
   drawing('', { width: w, height: h, view: [x, y, w, h] }, art);
-export const lineSample = (name: string): string =>
-  sample(40, 14, path(name, 'M2 7H38', name === 'inversion' ? { strength: 1 } : {}));
+/** The top of the lift has the colour of the lift below it. */
+const LIFTED: readonly string[] = ['lift-edge', 'dry-top'];
+export function lineSample(name: string): string {
+  const lift = LIFTED.includes(name) ? rect('climb-chip', { y: 7, width: 40, height: 7 }, { lift: liftStep(0) }) : '';
+  return sample(40, 14, lift + path(name, 'M2 7H38', name === 'inversion' ? { strength: 1 } : {}));
+}
 const STRONG = { speed: 9, from: 250 };
 const ROWS: Readonly<Record<ChartRow, (format: Format) => string>> = {
   climb: format => climbChip(20, format.climb(2.6), 2.6, 40),
@@ -86,6 +91,8 @@ const ROWS: Readonly<Record<ChartRow, (format: Format) => string>> = {
   barb: format => shapes.barb(28, 7, STRONG, { half: format.halfFeather })
 };
 const ROW_H = 20;
+/** An airspace over the place, with its floor. */
+const zone = (kind: Zone['kind']): string => shapes.zoneArt(kind, { x: 0, width: 40, top: 0, foot: 15, edge: 'foot' });
 export const rowSample = (id: ChartRow, format: Format): string =>
   sample(40, ROW_H, ROWS[id](format), [0, id === 'climb' ? CHIP.y - (ROW_H - CHIP.height) / 2 : 0]);
 export const soundingSample = (id: SoundingRow): string =>
@@ -102,9 +109,34 @@ export function cloudSample({ look, cover, isLayer }: CloudSample, i: number): s
 /** The steps of the climb rate from weak to strong: the attribute for their colour, and where they begin. */
 export const climbSteps = (format: Format) =>
   scales.climb.steps.map((from, i) => ({ step: liftStep(from), text: i ? format.climb(from) : '0' }));
-/** Barbs with their speeds. */
-export const barbSamples = ({ wind, halfFeather: half }: Format) =>
+/** Barbs with their speeds, on the southern half of the world with the feathers on the other side. */
+export const barbSamples = ({ wind, halfFeather: half }: Format, south = false) =>
   BARBS.map(count => ({
-    art: sample(44, 44, shapes.barb(11, 8, { from: 300, speed: count * half }, { size: 27, half }), [-22, -22]),
+    art: sample(44, 44, shapes.barb(11, 8, { from: 300, speed: count * half }, { size: 27, half, south }), [-22, -22]),
     text: count ? wind(count * half) : `<${wind(half / 2)}`
   }));
+/** The colours of the wind in the air, each with the speed from which it holds. */
+export const windLimits = (format: Format) =>
+  (['care', 'no'] as const).map(verdict => {
+    const chip = windChip(format, -6, 12, 1, { wind: { speed: ALOFT[verdict], from: 250 }, verdict });
+    return { art: sample(48, 24, chip), text: 'or more' };
+  });
+const FALLING = { rate: 2, melt: null, gap: 9 } as const;
+/** The weather, the airspace and the launch in the charts. */
+export const WEATHER: readonly (readonly [name: string, art: string])[] = [
+  [NAMES.rain, shapes.fall(0, 40, 0, ROW_H, { ...FALLING, kind: 'rain' })],
+  [NAMES.snow, shapes.fall(0, 40, 0, ROW_H, { ...FALLING, kind: 'snow' })],
+  [NAMES.fog, shapes.fog(shapes.flat(0, 40, 9), ROW_H, 'key-fog')],
+  [NAMES.storm, shapes.bolt(20, 10, 1)],
+  [NAMES.dry, shapes.bolt(20, 10, 1, true)],
+  [NAMES.icing, shapes.flake(12, 10, 5.2) + shapes.flake(28, 10, 5.2)],
+  [NAMES.wave, shapes.waves(-3, 50, 0, ROW_H, 1)],
+  [NAMES.sink, shapes.sinking(0, 40, -2, ROW_H + 4, 1)],
+  ['Controlled airspace', zone('ctl')],
+  ['No-go', zone('nogo')],
+  ['Danger area', zone('danger')],
+  ['TMZ, RMZ', zone('radio')],
+  ['Launch', path('launch-line', 'M0 10H40')],
+  [NAMES.missing, hatching('key-gap', 8) + rect('', { width: 40, height: ROW_H }, { fill: 'key-gap' })]
+];
+export const weatherSample = (art: string): string => sample(40, ROW_H, art);

@@ -396,7 +396,7 @@ it('gusts that no model has are not calm', async () => {
   expect(assess(S.site!, NOON).call).toMatchObject({ verdict: 'ok', soft: true });
   /* above the windgram, and beside the launch in it */
   const beside = textsOf('[data-section=windgram] .on-plate').filter(text => text.includes('?'));
-  expect([textOf('.values > div'), beside]).toEqual([expect.stringContaining('12 (?) km/h'), ['12(?)']]);
+  expect([textOf('.values > div'), beside]).toEqual([expect.stringContaining('12 gusts (?) km/h'), ['12(?)']]);
   use(eachHour(hour => calm(hour, { speed: 12, gust: kmh(60) })));
   await settle();
   expect(assess(S.site!, NOON).call.verdict).toBe('no');

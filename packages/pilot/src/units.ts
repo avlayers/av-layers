@@ -1,5 +1,6 @@
 /** Numbers in the units of the pilot. Every quantity has its own unit. */
 import {
+  compassPoint,
   FAHRENHEIT_PER_CELSIUS,
   FREEZING_F,
   METRES_PER_MILE as MILE,
@@ -145,6 +146,8 @@ export function formatter(units: Units) {
     /** Heights above a tow field for an axis, m. */
     lowTicks: LOW_HEIGHTS[units.height].map(value => (feet ? value / FT : value)),
     wind,
+    /** Where a wind comes from, in words of the compass: `NNW`. */
+    from: (bearing: number): string => compassPoint(bearing, 16),
     /** Rounded up like `displayedGustSpeed`, so it never reads below the forecast one. */
     gust,
     climb,

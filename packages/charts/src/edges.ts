@@ -4,7 +4,7 @@ import { shapes } from '@av/sky';
 import { groundTemp, type Air } from '@av/air';
 import { rect, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
-import { climbText, ownTexts, spread } from './texts.ts';
+import { climbText, onClock, ownTexts } from './texts.ts';
 
 /** The rows above the weather, px from the top, and the space beside the text of a chip. */
 const COVER = { y: 0, height: 4 };
@@ -13,13 +13,16 @@ export const CHIP = { y: 7, height: 15, beside: 3 };
 interface Hours {
   readonly airs: readonly Air[];
   readonly x: (hour: number) => number;
+  /** The current hour, whose texts are always shown, if there is one. */
+  readonly now?: number;
 }
 /** The greatest climb rate as a number on the colour of its band. */
-export function climbRow(format: Format, { airs, x }: Hours): string {
-  const { own, apart } = ownTexts(airs);
+export function climbRow(format: Format, { airs, x, now }: Hours): string {
+  const row = ownTexts(airs);
+  const { own, apart } = row;
   const texts = own.map(({ hour, lift }) => (lift ? climbText(format, lift.climb, hour) : null));
   const wide = x(apart) - x(0);
-  const shown = spread(texts, wide);
+  const shown = onClock(row, texts, x(1) - x(0), now);
   return own
     .map(({ hour, lift }, i) => (lift && shown[i] ? climbChip(x(hour.hour), texts[i]!, lift.climb, wide) : ''))
     .join('');
@@ -35,7 +38,7 @@ export function climbChip(x: number, text: string, climb: number, room: number):
   );
 }
 /** Total cloud cover, darker for more. */
-export function coverRow({ airs, x }: Hours): string {
+export function coverRow({ airs, x }: Pick<Hours, 'airs' | 'x'>): string {
   const half = (x(1) - x(0)) / 2;
   return airs
     .map(({ hour }) => {
@@ -51,10 +54,11 @@ export const GROUND_ROW = 15;
 export const groundNumber = (x: number, h: number, text: string): string =>
   words('ground-number', x, h - 4, text, { size: 'xs', anchor: 'middle' });
 /** At ground `z` m above the sea. */
-export function warmthRow(format: Format, h: number, z: number, { airs, x }: Hours): string {
-  const { own, apart } = ownTexts(airs);
+export function warmthRow(format: Format, h: number, z: number, { airs, x, now }: Hours): string {
+  const row = ownTexts(airs);
+  const { own } = row;
   const temps = own.map(({ hour }) => groundTemp(hour, z));
   const texts = temps.map(temp => (temp === null ? null : format.degrees(temp)));
-  const shown = spread(texts, x(apart) - x(0));
+  const shown = onClock(row, texts, x(1) - x(0), now);
   return own.map(({ hour }, i) => (shown[i] ? groundNumber(x(hour.hour), h, texts[i]!) : '')).join('');
 }
