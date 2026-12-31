@@ -1277,11 +1277,11 @@ describe('@av/xc space-time solver & task optimizer', () => {
         expect(steps).toEqual([0, 0, 1, 1, 1, 1, 1, 0, 0, 0].map(Boolean));
       });
 
-      it('ends at each edge of a zone with 100 edges', () => {
-        const at = (r: number, i: number): [number, number] => [4000 + r * Math.cos(i * Math.PI / 50), 4000 + r * Math.sin(i * Math.PI / 50)];
-        const ring = Array.from({ length: 100 }, (_, i) => at(2000, i).map(Math.round)).flat();
+      it.each([40, 100])('ends at each edge of a zone with %i edges', n => {
+        const at = (r: number, i: number): [number, number] => [4000 + r * Math.cos(i * 2 * Math.PI / n), 4000 + r * Math.sin(i * 2 * Math.PI / n)];
+        const ring = Array.from({ length: n }, (_, i) => at(2000, i).map(Math.round)).flat();
         // From the centre through the middle of each edge, a little past half way and a little short of it.
-        for (let i = 0; i < 100; i++) {
+        for (let i = 0; i < n; i++) {
           for (const [r, last] of [[3940, 6], [4070, 5]] as const) {
             expect(blocked([ring], [4000, 4000], at(r, i + 0.5)), `edge ${i}`).toEqual(Array.from({ length: 10 }, (_, k) => k < last));
           }

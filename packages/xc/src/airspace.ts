@@ -10,7 +10,7 @@ const TILES = 1 << AIRSPACE_TILE_ZOOM, BUF_M = 30, RAD = Math.PI / 180;
 type ZoneKind = 'nogo' | 'ctl' | 'free' | 'danger';
 
 interface ParsedLimit { readonly mode: 0 | 1 | 2 | 3; readonly m: number; readonly fl?: number; }
-/** A closed ring, and the box of every 16 edges (`x0, y0, x1, y1`), so that a test reads only the edges near it. */
+/** A closed ring, and on a long one the box of every 16 edges (`x0, y0, x1, y1`), so that a test reads only the edges near it. */
 interface AirspaceRing { readonly pts: Int32Array; readonly boxes: Int32Array; }
 interface AirspacePoly {
   readonly kind: ZoneKind;
@@ -109,10 +109,10 @@ function malformed(): never { throw new Error('Invalid airspace tile'); }
 
 /** Values in `pts` that one box covers: 16 edges, each ending at a point of its own. */
 const BOX_PTS = 32;
-/** Shared by the rings too short to skip an edge of. The box of their polygon serves them. */
+/** One box for every ring of up to 64 edges. Boxes of their own cost memory there and save no time. */
 const ANYWHERE = Int32Array.of(-(2 ** 31), -(2 ** 31), 2 ** 31 - 1, 2 ** 31 - 1);
 export function airspaceRing(pts: Int32Array): AirspaceRing {
-  if (pts.length <= BOX_PTS) return { pts, boxes: ANYWHERE };
+  if (pts.length <= 4 * BOX_PTS) return { pts, boxes: ANYWHERE };
   const n = pts.length, boxes = new Int32Array(Math.ceil(n / BOX_PTS) * 4);
   for (let i = 0, b = 0; i < n; b += 4) {
     const from = i ? i - 2 : n - 2, end = Math.min(n, i + BOX_PTS);
@@ -285,7 +285,7 @@ function containsPt(p: AirspacePoly, px: number, py: number): boolean {
     for (let b = 0, n = pts.length; b < boxes.length; b += 4) {
       // Only an edge that spans `py` to the right of the point counts. The extra unit is for rounding.
       if (boxes[b + 1]! > py || boxes[b + 3]! <= py || boxes[b + 2]! + 1 < px) continue;
-      for (let i = b * (BOX_PTS / 4), end = Math.min(n, i + BOX_PTS), j = i ? i - 2 : n - 2; i < end; j = i, i += 2) {
+      for (let i = b * (BOX_PTS / 4), end = b + 4 < boxes.length ? i + BOX_PTS : n, j = i ? i - 2 : n - 2; i < end; j = i, i += 2) {
         const ax = pts[i]!, ay = pts[i + 1]!, bx = pts[j]!, by = pts[j + 1]!;
         if ((ay > py) !== (by > py) && px < ((bx - ax) * (py - ay)) / (by - ay) + ax) inside = !inside;
       }
@@ -335,7 +335,7 @@ function pushSegPolyTs(p: AirspacePoly, ax: number, ay: number, bx: number, by: 
   for (const { pts, boxes } of p.rings) {
     for (let b = 0, n = pts.length; b < boxes.length; b += 4) {
       if (x1 < boxes[b]! || y1 < boxes[b + 1]! || x0 > boxes[b + 2]! || y0 > boxes[b + 3]!) continue;
-      for (let i = b * (BOX_PTS / 4), end = Math.min(n, i + BOX_PTS), j = i ? i - 2 : n - 2; i < end; j = i, i += 2) {
+      for (let i = b * (BOX_PTS / 4), end = b + 4 < boxes.length ? i + BOX_PTS : n, j = i ? i - 2 : n - 2; i < end; j = i, i += 2) {
         const cx = pts[i]!, cy = pts[i + 1]!, dx = pts[j]!, dy = pts[j + 1]!;
         if (!segsIntersect(ax, ay, bx, by, cx, cy, dx, dy)) continue;
         const rdx = dx - cx, rdy = dy - cy, den = sdx * rdy - sdy * rdx;
