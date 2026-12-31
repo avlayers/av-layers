@@ -515,10 +515,18 @@ function ridges(mosaic: FieldMosaic, grid: Grid, geometry: GridGeometry, spacing
 /** Whether `line` closes on itself: a patch, not a line with ends. */
 const isRing = (line: [number, number][]) => distanceM({ lat: line[0]![1], lon: line[0]![0] }, { lat: line.at(-1)![1], lon: line.at(-1)![0] }) < LINE_CLOSURE_M;
 
-/** The member that names a ridge's axis and ends: its longest open one, or its longest ring when all are rings. */
-function longestOpen(members: [number, number][][]) {
-  const open = members.filter(line => !isRing(line));
-  return (open.length ? open : members).reduce((a, b) => extentM(b) > extentM(a) ? b : a);
+/**
+ * A ridge's axis and its two tips: the main direction of its outline's points, and the points farthest along it either way. One
+ * outline can fold back on itself (a ridge ending inside the box is a U whose two ends sit side by side), so its own ends say neither.
+ */
+function spine(points: [number, number][]) {
+  const n = points.length, lon0 = points.reduce((sum, p) => sum + p[0], 0) / n, lat0 = points.reduce((sum, p) => sum + p[1], 0) / n, k = Math.cos(lat0 * Math.PI / 180);
+  let xx = 0, yy = 0, xy = 0;
+  for (const [lon, lat] of points) { const x = (lon - lon0) * k, y = lat - lat0; xx += x * x; yy += y * y; xy += x * y; }
+  // Radians anticlockwise from east of the points' principal axis.
+  const angle = Math.atan2(2 * xy, xx - yy) / 2, along = ([lon, lat]: [number, number]) => (lon - lon0) * k * Math.cos(angle) + (lat - lat0) * Math.sin(angle);
+  const ends = points.reduce(([lo, hi], p) => [along(p) < along(lo) ? p : lo, along(p) > along(hi) ? p : hi], [points[0]!, points[0]!]);
+  return { axis: AXES[Math.floor((((90 - angle * 180 / Math.PI) % 180 + 180) % 180 + OCTANT_DEG / 2) / OCTANT_DEG) % AXES.length]!, ends };
 }
 
 /** Lines an hour lists, nearest first: it bounds the answer; `longest_bold` covers them all. */
@@ -548,20 +556,19 @@ function convergencePart(read: FieldRead | null, field: Missing, circle: Lattice
     }
     const evaluated = share(valid, circle.count);
     const traced = frame ? ridges(frame.mosaic, grid, geometry, spacingM, place.lon).map(({ bold, members, region, host }): Line => {
-      const main = longestOpen(members), points = members.flat();
+      const points = members.flat(), closed = members.every(isRing), { axis, ends } = spine(points);
       const distances = points.map(([lon, lat]) => distanceM(place, { lat, lon }) / 1000);
-      const near = Math.min(...distances), at = points[distances.indexOf(near)]!, start = main[0]!, end = main.at(-1)!;
-      const closed = isRing(main);
-      const lons = main.map(point => point[0]), lats = main.map(point => point[1]);
+      const near = Math.min(...distances), at = points[distances.indexOf(near)]!;
+      const lons = points.map(point => point[0]), lats = points.map(point => point[1]);
       const edge = points.some(([lon, lat]) => {
         const point = geometry.geographicToGrid(lat, normalizeLon(lon)), { mosaic } = frame;
         return !point || point.x - mosaic.originX < LINE_EDGE_CELLS || point.y - mosaic.originY < LINE_EDGE_CELLS || mosaic.originX + mosaic.width - 1 - point.x < LINE_EDGE_CELLS || mosaic.originY + mosaic.height - 1 - point.y < LINE_EDGE_CELLS;
       });
       return {
         bold, extent_km: Math.round(extentM(points) / 1000),
-        axis: closed ? 'patch' : AXES[Math.floor((bearingDeg({ lat: start[1], lon: start[0] }, { lat: end[1], lon: end[0] }) + OCTANT_DEG / 2) / OCTANT_DEG) % AXES.length]!,
+        axis: closed ? 'patch' : axis,
         nearest_km: floorTo(near, 2), direction_from_place: near < 1 ? 'here' : COMPASS[sector(bearingDeg(place, { lat: at[1], lon: at[0] }))]!,
-        ...closed ? { centre: [round2((Math.min(...lats) + Math.max(...lats)) / 2), round2(normalizeLon((Math.min(...lons) + Math.max(...lons)) / 2))] } : { ends: [[round2(start[1]), round2(normalizeLon(start[0]))], [round2(end[1]), round2(normalizeLon(end[0]))]] },
+        ...closed ? { centre: [round2((Math.min(...lats) + Math.max(...lats)) / 2), round2(normalizeLon((Math.min(...lons) + Math.max(...lons)) / 2))] } : { ends: ends.map(([lon, lat]) => [round2(lat), round2(normalizeLon(lon))]) },
         ...edge ? { cut_at_edge: true as const } : {}, near, region, host
       };
     }).filter(line => line.near <= radiusKm) : [];
