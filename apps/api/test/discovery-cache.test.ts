@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { PRODUCTS } from '@av/contracts/models';
 import { createApp } from '../src/index';
 import { reserveAllocation } from '../src/resources';
 import { MemoryCache, apiRequest, encodeJson, narrowBounds, waitContext, workerEnv } from './api-env';
@@ -448,4 +449,43 @@ it('exposes rolledBackFrom on /v1/catalog and /v1/models/:model/latest until a n
   expect(latestPublished.pointer).toMatchObject({ latestBuildId: buildD });
   expect(latestPublished.pointer).not.toHaveProperty('rolledBackFrom');
   expect(latestPublished.pointer).not.toHaveProperty('activation');
+});
+
+/** Every configured model published in one bucket no request has read yet. */
+function allModels() {
+  const fixture = createV5Fixture(), models = PRODUCTS.map(product => product.modelId);
+  const products = Object.fromEntries(models.map(modelId => {
+    const model = createV5Fixture({ product: { ...fixture.product, modelId } });
+    for (const [key, value] of model.objects) fixture.objects.set(key, value);
+    return [modelId, model.product];
+  }));
+  return { fixture, models, app: createApp({ products }) };
+}
+const pointerReads = (fixture: Fixture, model: string) => fixture.get.mock.calls.filter(([key]) => key === `catalog/${model}/latest.json`).length;
+
+it('answers a burst of catalogs on a new isolate from one read of each pointer and manifest', async () => {
+  const { fixture, models, app } = allModels();
+  const burst = await Promise.all(Array.from({ length: 60 }, () => call(fixture, '/v1/catalog', { app })));
+  expect(burst.map(response => response.status)).toEqual(Array(60).fill(200));
+  expect((await burst[59]!.json() as { models: { available: boolean }[] }).models.map(row => row.available)).toEqual(models.map(() => true));
+  expect(fixture.get).toHaveBeenCalledTimes(models.length * 2);
+});
+
+it('keeps catalog and latest reads apart from requests waiting on a membership refresh', async () => {
+  const { fixture, app } = allModels(), gone = '/v1/models/gfs/runs/20261031T000000Z-00000000-0000-0000-0000-000000000009';
+  expect((await call(fixture, '/v1/catalog', { app })).status).toBe(200);
+  vi.setSystemTime(NOW + 14_500);
+  expect((await call(fixture, gone, { app })).status).toBe(404);
+  const reads = pointerReads(fixture, 'gfs');
+  // Every pointer but the refreshed one has expired, and its next refresh waits another 500 ms.
+  vi.setSystemTime(NOW + 15_000);
+  const waiting = Array.from({ length: 1100 }, () => call(fixture, gone, { app }));
+  await new Promise(resolve => setTimeout(resolve, 100));
+  expect(pointerReads(fixture, 'gfs')).toBe(reads);
+  const [catalog, latest] = await Promise.all([call(fixture, '/v1/catalog', { app }), call(fixture, '/v1/models/icon-eu/latest', { app })]);
+  expect([catalog.status, latest.status]).toEqual([200, 200]);
+  expect(pointerReads(fixture, 'gfs')).toBe(reads);
+  const statuses = (await Promise.all(waiting)).map(response => response.status);
+  expect(statuses.filter(status => status === 404)).toHaveLength(1024);
+  expect(pointerReads(fixture, 'gfs')).toBe(reads + 1);
 });

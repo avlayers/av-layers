@@ -1,4 +1,4 @@
-import { CELL_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, PAGED_SPARSE_BLOCK_BYTES, PAGED_SPARSE_PAGE_BLOCKS, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, createSparseCoverage, decodePagedSparsePage, lookupPagedSparseBlock, pagedBlockExtent, pagedSparsePageIndex, parsePagedSparseRoot, sha256Hex, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type PagedSparseRoot, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
+import { CELL_BYTES, DEFAULT_REQUEST_TIMEOUT_MS, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, PAGED_SPARSE_BLOCK_BYTES, PAGED_SPARSE_PAGE_BLOCKS, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, createSparseCoverage, decodePagedSparsePage, lookupPagedSparseBlock, pagedBlockExtent, pagedSparsePageIndex, parsePagedSparseRoot, sha256Hex, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type PagedSparseRoot, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
 import { SAMPLE_SHARD_TARGET_BYTES, prepareShardedSamplePackLayout, sampleGroups, type SampleGroup, type ShardedSamplePackLayout } from '@av/records/sample-pack';
 import { planSample } from '@av/contracts/sample-reduction';
 import { countCacheHit, ByteCache, ISOLATE_CACHE_BUDGETS, MaterializedReads, ObjectSizeError, ResourceLimitError, perBucket, readVerifiedObject, parseBoundedJson, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
@@ -273,7 +273,8 @@ export async function openPointCoverage(bucket: R2Bucket, surface: ForecastSurfa
   waiterSignal?.throwIfAborted();
   if (pagedReference && !sparseCoverageResident(bucket, surface.coverage.hash)) {
     try {
-      const reads = perBucket(pagedFlights, bucket, () => new MaterializedReads<ResolvedSparseCoverage | null>(2));
+      // Each waiter reserves its own copy's bytes when the read ends.
+      const reads = perBucket(pagedFlights, bucket, () => new MaterializedReads<ResolvedSparseCoverage | null>(2, DEFAULT_REQUEST_TIMEOUT_MS, 32));
       const key = `${pagedReference.sha256}:${surface.samples.shards[0]!.key}:${kind}:${points.map(point => `${point.lat},${point.lon}`).join(';')}`;
       const paged = await reads.run(key, signal => loadPagedPointCoverage(bucket, surface, points, ctx, bounds, signal, kind, pagedReference), ctx, waiterSignal);
       if (paged) {
