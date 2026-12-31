@@ -65,7 +65,7 @@ function xcSummary(approx: boolean | undefined, fromName: string | undefined, ok
 /** The run of the values, with the model and layer they belong to. */
 type Source = { current: readonly [owner: string, run: string] | null };
 /** The run stays while another hour loads and goes with another model or layer. */
-function runOf(id: Colour, source: Source, from: Run | undefined, isMissing: boolean) {
+function runOf(id: Colour, source: Source, from: Pick<Run, 'name' | 'forced'> | undefined, isMissing: boolean) {
   const owner = S.model + id;
   if (from) source.current = [owner, runText(from)];
   if (isMissing) source.current = null;
