@@ -5,6 +5,7 @@ import {
   createForecastRequestScheduler,
   createPreparationBudget,
   launchTilePath,
+  MAX_REQUEST_MS,
   readLaunchTile,
   WindDataCache,
   type ForecastRequestSpec,
@@ -16,8 +17,6 @@ import type { LaunchTile } from '@av/contracts/launch-file';
 const MB = 1024 * 1024;
 /** Simultaneous requests, as many as the client allows. The first look at a map has about 50 small ones. */
 const AT_ONCE = 32;
-/** Timeout of a request, including its time in the queue, ms. One that gets no bytes ends earlier (timeout.ts). */
-const LONGEST_MS = 120_000;
 interface Room {
   readonly all: number;
   /** The part of it for tiles. An hour of a wide view with two models takes 4 MB in 400 tiles. */
@@ -63,7 +62,7 @@ export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: Serv
   const { fetch: fetchImpl } = requests;
   const cache = new WindDataCache(room.tiles, undefined, budget);
   return {
-    api: new ForecastClient({ baseUrl, fetchImpl, budget, now, requestTimeoutMs: LONGEST_MS }),
+    api: new ForecastClient({ baseUrl, fetchImpl, budget, now, requestTimeoutMs: MAX_REQUEST_MS }),
     /** For single requests. */
     source: { baseUrl, fetchImpl, now },
     /** For XC tiles and route estimates: preserves caller foreground/background priority and shares the budget. */
@@ -71,7 +70,7 @@ export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: Serv
       baseUrl,
       budget,
       now,
-      requestTimeoutMs: LONGEST_MS,
+      requestTimeoutMs: MAX_REQUEST_MS,
       request: (spec: ForecastRequestSpec) => requests.request(spec),
       evictCache: () => {
         cache.evictUnreferenced();

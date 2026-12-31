@@ -4,7 +4,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import { parseFrameLayout, validFrameSpan, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
 import { windSeriesLayoutSchema, type WindSeriesLayout } from '@av/contracts/wind-series';
 import { seriesMatchesFrames, seriesRequest, seriesWindows, type SeriesRun } from '@av/client/series';
-import { selectHostFrame } from '@av/client';
+import { createStallTimeout, selectHostFrame } from '@av/client';
 import { latestPointer, rollbackDecisions, type Rollback } from '@av/client/rollback';
 import { batchFrameSpans, PACK_SPANS, packModels, packSpan, packSpans, packTiles, spanBytes, type CatalogEntry, type PackSpan } from '@av/client/pack-plan';
 import { retryDelayMs, waitForRetry } from '@av/client/retry';
@@ -246,26 +246,19 @@ const pause = (deps: ApiDeps, scale: number, signal: AbortSignal, retryAfter: st
 };
 
 /** A request that brings no byte for this long has stalled. */
-const STALL_MS = 30_000;
+const PACK_STALL_MS = 30_000;
+const timedFetch = new WeakMap<ApiDeps, typeof fetch>();
 /**
- * `fetch` that fails once the answer or its body stalls for `STALL_MS`: on a weak signal a request can hang for good,
+ * `fetch` that fails once the answer or its body stalls for `PACK_STALL_MS`: on a weak signal a request can hang for good,
  * and its download with it. A slow answer that keeps arriving is never cut.
  */
-async function reach(deps: ApiDeps, url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
-  const stop = new AbortController(), end = () => stop.abort(signal.reason), stalled = () => stop.abort(new DOMException('Request stalled', 'TimeoutError'));
-  let timer = setTimeout(stalled, STALL_MS);
-  const done = () => { clearTimeout(timer); signal.removeEventListener('abort', end); };
-  signal.addEventListener('abort', end);
-  if (signal.aborted) end();
-  try {
-    const { fetch } = deps, response = await fetch(url, { ...init, signal: stop.signal });
-    if (!response.body) { done(); return response; }
-    // Each chunk of the body puts the stall off. The pipe settles when the body ends, fails or is cancelled, which ends
-    // the watch; the floor's browsers lack a transformer `cancel` hook.
-    const watch = new TransformStream<Uint8Array, Uint8Array>({ transform(chunk, controller) { clearTimeout(timer); timer = setTimeout(stalled, STALL_MS); controller.enqueue(chunk); } });
-    response.body.pipeTo(watch.writable).then(done, done);
-    return Object.defineProperty(new Response(watch.readable, response), 'url', { value: response.url });
-  } catch (error) { done(); throw error; }
+function reach(deps: ApiDeps, url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
+  let load = timedFetch.get(deps);
+  if (!load) {
+    load = createStallTimeout({ stallMs: PACK_STALL_MS, maxMs: Infinity })(deps.fetch);
+    timedFetch.set(deps, load);
+  }
+  return load(url, { ...init, signal });
 }
 
 /** Fetches from the API past the worker, asking again while it answers that it is busy. */

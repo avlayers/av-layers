@@ -19,7 +19,7 @@ import { RequestCache } from './requests.ts';
 import { createRuns } from './runs/index.ts';
 import { connectServer } from './server.ts';
 import type { createTileReaders, TileReaders } from './tilereaders.ts';
-import { createStallTimeout } from './timeout.ts';
+import { createStallTimeout } from '@av/client';
 import { createWeeks } from './weeks.ts';
 import type { createXcReaders, XcReaders } from './xc/index.ts';
 
