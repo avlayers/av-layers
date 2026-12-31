@@ -386,6 +386,30 @@ it('leaves a pack whose launch forecast failed short of whole, and fetches only 
   expect(again.seen.some(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url))).toBe(false);
 });
 
+it('leaves a saved area short of whole when a launch added later fails on the run it already holds', async () => {
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), caches = cacheStorage();
+  expect((await syncPack(deps(network({ buildId: A }).fetchImpl, caches), pack.id, live)).whole).toBe(true);
+  const launch = { lat: 45.5, lon: 6.5 };
+  await db.put('packs', { ...(await db.get('packs', pack.id))!, points: [launch], added: [launch] });
+  const failed = network({ buildId: A, status: url => url.includes('/sample?') ? 503 : undefined });
+  await syncPack(deps(failed.fetchImpl, caches), pack.id, live);
+  expect(failed.seen.some(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url))).toBe(false);
+  expect(await db.get('packs', pack.id)).toMatchObject({ whole: false, builds: [{ buildId: A, held: true }] });
+});
+
+it('refuses a span answer that arrives short, and holds nothing of the run', async () => {
+  const net = network({ buildId: A });
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await net.fetchImpl(input, init), url = String(input);
+    if (!response.ok || !/\/data\/[^/]+\/(?:pack\?|[a-z0-9-]+\/\d)/.test(url)) return response;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return Object.defineProperty(new Response(bytes.slice(0, bytes.length - 1), response), 'url', { value: url });
+  }) as typeof fetch;
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await expect(syncPack(deps(fetchImpl), pack.id, live)).rejects.toThrow('Short pack');
+  expect((await db.get('packs', pack.id))?.builds.some(build => build.held)).toBe(false);
+});
+
 it('fails a download whose request stalls, and never cuts an answer that keeps arriving', async () => {
   // One span's request never answers: without a limit the download would hang for good.
   const never = network({ buildId: A }), stuck = (async (input: RequestInfo | URL, init?: RequestInit) => String(input).includes('/pack?')
