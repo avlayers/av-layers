@@ -3,7 +3,8 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { encodeBoundedJson, getProvenanceReference, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, type ProductDefinition } from '@av/contracts';
+import { encodeBoundedJson, getProvenanceReference, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, type CoverageMask, type ProductDefinition } from '@av/contracts';
+import type { ForecastProvider } from './provider.js';
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import { CYCLE, fixtureProvider, mask, product, publicationStore, readManifest } from '../parallel-fixtures.js';
 import { useTempDirs } from '~tests/temp-dirs.js';
@@ -17,6 +18,25 @@ import { sha256 } from './local-file.js';
 import * as identity from './identity.js';
 
 const temp = useTempDirs();
+
+/** While set, `gfs` resolves to the fixture build, so `publish` loads its inputs the way production does. */
+const registered = vi.hoisted(() => ({ inputs: undefined as undefined | { product: ProductDefinition; provider: ForecastProvider; mask: CoverageMask; fine: Awaited<ReturnType<typeof syntheticWholeDomain>>['fine'] } }));
+vi.mock('@av/contracts/models', async importOriginal => {
+  const actual = await importOriginal<typeof import('@av/contracts/models')>();
+  return { ...actual, getProduct: (id: string) => id === 'gfs' && registered.inputs ? registered.inputs.product : actual.getProduct(id) };
+});
+vi.mock('./providers.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('./providers.js')>();
+  return { ...actual, getForecastProvider: (...args: Parameters<typeof actual.getForecastProvider>) => registered.inputs?.provider ?? actual.getForecastProvider(...args) };
+});
+vi.mock('./coverage.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('./coverage.js')>();
+  return { ...actual, loadCoverage: async (...args: Parameters<typeof actual.loadCoverage>) => registered.inputs?.mask ?? actual.loadCoverage(...args) };
+});
+vi.mock('./whole-domain/coverage.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('./whole-domain/coverage.js')>();
+  return { ...actual, loadBundledFineCoverage: async (...args: Parameters<typeof actual.loadBundledFineCoverage>) => registered.inputs?.fine ?? actual.loadBundledFineCoverage(...args) };
+});
 
 // Force multiple serving shards on the small grid to exercise the HEAD limit.
 vi.mock('@av/records/sample-pack', async importOriginal => {
@@ -34,7 +54,7 @@ async function buildReceiptFixture() {
   const inputs = { out: sealedRoot, product: configured, mask, provider: fixtureProvider().provider, store: publicationStore() };
   const plan = await createBuildPlan({ ...inputs, cycle: CYCLE, wholeDomain, shards: 2, numericWind: true });
   for (let shard = 0; shard < plan.groups.length; shard++) await buildShard({ ...inputs, plan, shard });
-  return { inputs, plan, manifest: await readManifest(await finalizeBuild({ ...inputs, plan })) };
+  return { inputs, plan, fine: wholeDomain.fine, manifest: await readManifest(await finalizeBuild({ ...inputs, plan })) };
 }
 let receiptFixture: Awaited<ReturnType<typeof buildReceiptFixture>>;
 beforeAll(async () => { receiptFixture = await buildReceiptFixture(); }, 60_000);
@@ -272,7 +292,7 @@ it('propagates an ETag mismatch when stored manifest changes between head and ge
 }, 60_000);
 
 it('verifies a committed build rerun end-to-end from a plan-only workspace without serving-receipts.json', async () => {
-  const { inputs, plan, manifest } = receiptFixture;
+  const { inputs, plan, manifest, fine } = receiptFixture;
   const manifestKey = `builds/${plan.model}/${plan.buildId}/manifest.json`;
   const provenance = getProvenanceReference(manifest);
   const manifestBytes = encodeBoundedJson(manifest, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS);
@@ -307,16 +327,22 @@ it('verifies a committed build rerun end-to-end from a plan-only workspace witho
     GITHUB_SHA: plan.recipe.sourceRevision, GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main',
     GITHUB_RUN_ID: '2', TARGET_ENV: 'staging', MODEL: plan.model
   });
-  const onActivation = vi.fn();
+  const onActivation = vi.fn(), recovery = { authority, committedOnly: true, publishNumericWind: true, now: () => Date.parse(plan.deadlineAt) + 60_000 };
   const putSpy = vi.spyOn(store, 'put');
+  registered.inputs = { ...inputs, fine };
+  try {
+    // Finalize recovery and resume pass no seal: publish verifies the receipts and the build itself.
+    await publish(store, out, manifest, { ...recovery, onActivation });
+    expect(onActivation).toHaveBeenCalledWith({ epoch: 1, activation: expect.objectContaining({ seq: 1, buildId: plan.buildId }) });
+    const frame = JSON.parse(restoredProvenance.toString()).frames[0].key as string, original = store.objects.get(frame)!;
+    store.objects.set(frame, { ...original, etag: '"tampered"' });
+    await expect(publish(store, out, manifest, recovery)).rejects.toThrow(frame);
+    store.objects.set(frame, original);
+  } finally { registered.inputs = undefined; }
+  expect(putSpy).not.toHaveBeenCalled();
+  expect(store.objects.get(pointerKey)!.bytes).toEqual(pointerBody);
   const objects = await verifyBuildReceipts(out, manifest, store, undefined, inputs);
   const validated = await validateBuild(out, manifest, inputs.mask, inputs.product, { store, objects });
-  await publish(store, out, manifest, {
-    authority, validated, receiptsOnly: true, committedOnly: true, publishNumericWind: true,
-    now: () => Date.parse(plan.deadlineAt) + 60_000, onActivation
-  });
-  expect(onActivation).toHaveBeenCalledWith({ epoch: 1, activation: expect.objectContaining({ seq: 1, buildId: plan.buildId }) });
-  expect(putSpy).not.toHaveBeenCalled();
   // Pointer advancing before publish() rejects committed-only recovery cleanly.
   const newerId = '20261105T000000Z-00000000-0000-4000-8000-000000000001';
   const newerPointer = Buffer.from(JSON.stringify({
@@ -328,7 +354,7 @@ it('verifies a committed build rerun end-to-end from a plan-only workspace witho
   }));
   store.objects.set(pointerKey, { bytes: newerPointer, etag: 'advanced', lastModified: new Date() });
   await expect(publish(store, out, manifest, {
-    authority, validated, receiptsOnly: true, committedOnly: true, publishNumericWind: true,
+    authority, validated, committedOnly: true, publishNumericWind: true,
     now: () => Date.parse(plan.deadlineAt) + 60_000
   })).rejects.toThrow('Recovery requires the committed latest build');
 }, 60_000);
