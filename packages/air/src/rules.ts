@@ -39,6 +39,8 @@ export const RULES = {
   baseMargin: 25,
   /** Cover of more than a few clouds, two eighths. */
   coverFew: 0.25,
+  /** Thermals that end this close below the condensation level still have cumulus, m. (av) */
+  cumulusReach: 25,
   coverBroken: 0.5,
   coverFull: 0.85,
   /** Cover from which the cloud of a layer is grey. (new) */
