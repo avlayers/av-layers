@@ -25,12 +25,15 @@ export const ROUTE_CONTROLLED_KEY = 'av.route.controlled';
  */
 export const routeRecord = (line: string, controlled: boolean): string => (controlled ? '1' : '0') + line;
 
-/** Legacy records were bare lines. If access to their separate warning fails, ask for a clearance check. */
+/** Legacy records were bare lines. A failed second write can leave either half newer. Keep any warning until an explicit save. */
 export function storedRoute(text: string | null, store?: Pick<Storage, 'getItem'> | null) {
   if (!text) return null;
   if (text[0] === '1' || text[0] === '0') return { line: text.slice(1), controlled: text[0] === '1' };
-  try { return { line: text, controlled: store?.getItem(ROUTE_CONTROLLED_KEY) === text }; }
-  catch { return { line: text, controlled: true }; }
+  try {
+    return { line: text, controlled: store?.getItem(ROUTE_CONTROLLED_KEY) != null };
+  } catch {
+    return { line: text, controlled: true };
+  }
 }
 
 /** Old shells can still reopen an ordinary line unless their separate warning would give it the wrong meaning. */

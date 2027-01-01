@@ -77,6 +77,19 @@ it('keeps the committed route when a window saves mid-drag', () => {
   expect(entries.get(ROUTE_KEY)).toBe(routeRecord(text, true));
 });
 
+it.each([ROUTE_KEY, ROUTE_CONTROLLED_KEY])('keeps the warning after only %s fit in a legacy save', first => {
+  const longer = encodePoints([...line, xy(47.2, 11.2)]);
+  const { store, entries, open } = phone(ROUTE_KEY.length + ROUTE_CONTROLLED_KEY.length + text.length + longer.length);
+  entries.set(ROUTE_KEY, text);
+  entries.set(ROUTE_CONTROLLED_KEY, text);
+  store.setItem(first, longer);
+  const other = first === ROUTE_KEY ? ROUTE_CONTROLLED_KEY : ROUTE_KEY;
+  expect(() => store.setItem(other, longer)).toThrow('quota');
+  open();
+  expect(S.route.controlled).toBe('include');
+  expect(encodePoints(S.route.points)).toBe(entries.get(ROUTE_KEY));
+});
+
 it('asks for a check if the legacy warning cannot be read', () => {
   const { store, entries, open } = phone();
   entries.set(ROUTE_KEY, text);
