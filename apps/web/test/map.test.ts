@@ -364,7 +364,7 @@ it('is shaded without a signal, except for the saved areas that reach the hour',
   const area = { ...areas.list[0]!, share: 1, made: clockNow().ms(0), days: 2 };
   /** Whether it is shaded, and whether an area is cut out of the shade. */
   const shadeAt = (online: boolean, t: number): readonly boolean[] => {
-    use(changed({ online, areas: () => ready({ ...areas, list: [area] }) }));
+    use(changed({ online, savesAreas: true, areas: () => ready({ ...areas, list: [area] }) }));
     S.t = t;
     for (const mock of [at, drawImage]) mock.mockClear();
     drawShade(stage, mapStyle.light);

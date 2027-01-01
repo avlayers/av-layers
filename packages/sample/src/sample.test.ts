@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { RIDGE, unserved, valueOf } from '@av/feed';
 import { call, DEFAULT_LIMITS, facts, kmh, type Box, type Verdict } from '@av/pilot';
-import { madeAnew, questionsTo } from '../../feed/test/same.ts';
+import { madeAnew, promisesUnservedAreas, questionsTo } from '../../feed/test/same.ts';
 import { sampleAssets } from './assets.ts';
 import { createSampleFeed } from './feed/index.ts';
 import { ORIGIN } from './ground.ts';
@@ -21,6 +21,15 @@ it('has the same object as its answer until the data change', () => {
   for (const gaps of [false, true]) {
     feed.set({ gaps });
     expect(madeAnew(questionsTo(feed, { place: { lat: 47.1, lon: 11.3 }, spot: spot!, ms })), `${gaps}`).toEqual([]);
+  }
+  feed.set({ gaps: false });
+});
+
+it('saves areas only without gaps, as the live feed does not yet', () => {
+  for (const gaps of [false, true]) {
+    feed.set({ gaps });
+    expect(feed.savesAreas, `${gaps}`).toBe(!gaps);
+    expect(promisesUnservedAreas(feed), `${gaps}`).toBe(false);
   }
   feed.set({ gaps: false });
 });

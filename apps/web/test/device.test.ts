@@ -126,7 +126,7 @@ describe('an area for offline use', () => {
     const keep = (_name: string, extent: Extent): void => {
       if ('box' in extent) boxes.push(extent.box);
     };
-    use(changed({ areas: () => ready({ ...valueOf(fullFeed.areas())!, keep }) }));
+    use(changed({ savesAreas: true, areas: () => ready({ ...valueOf(fullFeed.areas())!, keep }) }));
     await open('frame');
     const { x, y, k } = S.map;
     await go('area-keep');
@@ -141,7 +141,7 @@ describe('an area for offline use', () => {
       ...all.list[0]!,
       ...{ id, share: 1, stopped: false, made: feed.clock({ lat: 47, lon: 11 }).ms(13 - hours) }
     });
-    use(changed({ areas: () => ready({ ...all, list: [area('new', 2), area('old', 24)] }) }));
+    use(changed({ savesAreas: true, areas: () => ready({ ...all, list: [area('new', 2), area('old', 24)] }) }));
     await open('show:offline');
     const marks = findAll('.line[data-size=tall] small > span').map(one => one.hasAttribute('data-old'));
     expect(marks).toEqual([false, true]);

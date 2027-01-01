@@ -57,6 +57,7 @@ const heightTile = (z: number, x: number, y: number): string =>
 
 /** Data that no server supplies yet. A new server replaces its row here. */
 const UNSERVED = {
+  savesAreas: false,
   areas: () => unserved('areas')
 } satisfies Partial<Feed>;
 

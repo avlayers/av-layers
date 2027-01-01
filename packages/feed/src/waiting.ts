@@ -10,6 +10,7 @@ export const waitingFeed = (): Feed => ({
   endDraw() {},
   retry() {},
   online: true,
+  savesAreas: true,
   clock: () => deviceClock(Date.now(), LOADING),
   runs: wait,
   week: wait,
