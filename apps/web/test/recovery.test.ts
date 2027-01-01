@@ -1,10 +1,11 @@
 /** Late or rejected work must not leave a misleading forecast, position or confirmation. */
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { restore } from '@av/state/store';
-import { LOADING } from '@av/feed';
+import { LOADING, ready } from '@av/feed';
 import { writeLink } from '@av/state/link';
-import { distance, xy } from '@av/pilot';
+import { distance, placeId, xy } from '@av/pilot';
 import { actText, clockNow, momentText, msOf, S } from '@av/state';
+import { glideNow } from '../src/glide/model.ts';
 import { reportLink } from '../src/pages/settings/report.ts';
 import * as texts from '../src/share/text/index.ts';
 import { launchText } from '../src/share/text/launch.ts';
@@ -12,6 +13,7 @@ import { routeText } from '../src/share/text/route.ts';
 import { linkTo } from '../src/share/send.ts';
 import { writeBack } from '../src/shell/writeback.ts';
 import { changed, DESKTOP, feed, resize, find, go, open, pass, press, root, said, settle, tap, use } from './app.ts';
+import { calmWeek } from './weather.ts';
 
 it('leaves no pending save or storage listener on the next page', async () => {
   await open('open:elfer');
@@ -61,6 +63,23 @@ it.each([false, true])('settles a pending launch height without replacing an edi
   await settle();
   expect(S.glide.startHeight).toBe(height);
   expect(new URLSearchParams(writeLink(S, clockNow())).get('glidePolar')?.split(',')[2]).toBe(String(height));
+});
+
+it.each([true, false])('uses the selected launch closure on reopening Glide (same launch=%s)', async same => {
+  const wind = calmWeek();
+  use(wind);
+  await open('open:elfer', 'glide', 'tap:195912,129480', 'dial:startHeight,3', 'leave');
+  const { goal, startHeight } = S.glide;
+  const original = S.site!;
+  const { lon } = original;
+  const lat = original.lat + (same ? 0 : 0.0001);
+  const site = placeId({ lat, lon });
+  const closed = { ...original, lat, at: xy(lat, lon), id: same ? original.id : site, closed: true };
+  use(changed({ launches: () => ready(same ? [closed] : [original, closed]) }, wind));
+  await go(`?site=${site}`, 'glide');
+  expect(glideNow()).toMatchObject({ start: { spot: { closed: true } }, reason: 'closed', verdict: 'no' });
+  expect(new URLSearchParams(writeLink(S, clockNow())).get('glide')).toBe(site);
+  expect([S.glide.goal, S.glide.startHeight]).toEqual(same ? [goal, startHeight] : [null, 10]);
 });
 
 function locate() {

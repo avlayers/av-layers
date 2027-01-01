@@ -1,13 +1,21 @@
 /** Commands of the glide pane. */
 import { valueOf } from '@av/feed';
-import { GLIDE_HEIGHTS_M, isBare, isReached, latLon, routeLine, type GlideMap, type Pos, type Spot } from '@av/pilot';
+import {
+  GLIDE_HEIGHTS_M,
+  isBare,
+  isReached,
+  latLon,
+  placeId,
+  routeLine,
+  type GlideMap,
+  type Pos,
+  type Spot
+} from '@av/pilot';
 import {
   act,
   beforeDraw,
   define,
   feed,
-  flightOrigin,
-  isSamePlace,
   launchAt,
   NEW_GLIDE,
   openPane,
@@ -26,9 +34,13 @@ function heightAt(spot: Spot | null): number {
   if (!spot) return GLIDE_HEIGHTS_M.pin;
   return spot.flat ? GLIDE_HEIGHTS_M.winch : GLIDE_HEIGHTS_M.slope;
 }
+type Origin = NonNullable<typeof S.glide.from>;
+/** Use the link coordinates. Neighbouring launches can have different restrictions. */
+const startId = ({ at, spot }: Origin): string => placeId(spot ?? latLon(at));
 /** A listed height can precede the terrain that distinguishes a tow field from a slope. */
-function fromPlace(at: Pos): NonNullable<typeof S.glide.from> {
-  const selected = selectedPlace(S) && isSamePlace(flightOrigin(), at);
+function fromPlace(at: Pos): Origin {
+  const place = selectedPlace(S);
+  const selected = place && placeId(place) === placeId(latLon(at));
   const spot = selected ? S.site : valueOf(launchAt(at));
   const pending = spot && isBare(spot) ? spot : selected && S.requested;
   if (pending) return { at, spot, pending };
@@ -37,10 +49,11 @@ function fromPlace(at: Pos): NonNullable<typeof S.glide.from> {
 /** Keep the goal and height on reopening a glide. A route supplies its own height and arrival instant. */
 function openGlide(at: Pos, height?: number, arrivalMs?: number): void {
   const last = S.glide.wing ? NEW_GLIDE : S.glide;
-  const again = last.from && isSamePlace(last.from.at, at);
   const from = height === undefined ? fromPlace(at) : { at, spot: null };
+  const again = last.from && startId(last.from) === startId(from);
   openPane('glide', arrivalMs === undefined ? {} : { arrival: { place: latLon(at), ms: arrivalMs } });
-  if (again && height === undefined) S.glide = { ...last, still: false };
+  if (again && height === undefined && !last.from?.pending)
+    S.glide = { ...last, from: { at, spot: from.spot }, still: false };
   else {
     const startHeight = height ?? (from.pending ? GLIDE_HEIGHTS_M.slope : heightAt(from.spot));
     S.glide = { ...last, from, startHeight, goal: again ? last.goal : null, along: null, still: false };
