@@ -1,5 +1,6 @@
 import type { LayerId } from '@av/contracts/layers';
-import { LIFT_LAYERS, type PinnedBuild } from '@av/client';
+import { AUTO_MODEL_ID, LIFT_LAYERS, type PinnedBuild } from '@av/client';
+import type { PreviewView } from '../../stores/app-store';
 import type { ModelId } from '@av/contracts/publication';
 import type { AltitudeReference } from '../../layers/registry';
 import { fieldOf } from '../controls/field-overlays';
@@ -13,6 +14,13 @@ export const visibleCustomLayer = (layer: LayerId | null): LayerId | null =>
 
 export const restoredCustomLayer = (build: PinnedBuild | null, requested: LayerId | null, changingModel: boolean): LayerId | null =>
   changingModel ? requested : validatedCustomLayer(build, requested);
+
+export type ForecastSelection = Pick<PreviewView['forecast']['value'], 'build' | 'selectedFrame' | 'expired' | 'pendingModel' | 'autoSwitching'>;
+
+/** The latest model request can differ from the committed model while its picture stays on screen. */
+export function requestedModel(committed: ModelId, forecast: Pick<ForecastSelection, 'pendingModel' | 'autoSwitching'>): ModelId {
+  return forecast.pendingModel ?? (forecast.autoSwitching ? AUTO_MODEL_ID : committed);
+}
 
 export const resumeModelFor = (pending: ModelId | null, requested: ModelId): ModelId | null =>
   pending ?? (requested === 'auto' ? requested : null);

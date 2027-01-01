@@ -252,12 +252,11 @@ export function createDisplayOps(ctx: PreviewContext, replaceUrl: () => void): D
       if (!fromTimeline) live.timeline?.cancelGesture();
       const previous = frames.findIndex(item => item.id === ctx.selectedFrame());
       if (previous >= 0 && previous !== index) state.scrubDirection = index > previous ? 1 : -1;
-      if (ctx.intent().model === AUTO_MODEL_ID && ctx.intent().requestedTime !== frame.validTime) ctx.forecastSession.cancelAuto();
       ctx.forecastSession.commitFrame(frame.id, frame.validTime);
       ops.updateTimeUi(); live.point?.feature.followMapFrame(frame.id); ops.updateOverlay(); live.point?.feature.syncSelection();
       if (mode !== 'none') {
         replaceUrl();
-        if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
+        void ctx.forecastSession.loadAuto();
       }
     },
 
@@ -267,7 +266,7 @@ export function createDisplayOps(ctx: PreviewContext, replaceUrl: () => void): D
       const index = current ? drawableFrames(current).findIndex(frame => frame.id === id) : -1;
       if (index >= 0) { ops.selectIndex(index, 'replace'); return; }
       if (cancelled?.changed) replaceUrl();
-      if (cancelled?.changed && ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
+      if (cancelled?.changed) void ctx.forecastSession.loadAuto();
     },
 
     syncTimeZone(point) {

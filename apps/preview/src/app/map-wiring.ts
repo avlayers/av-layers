@@ -3,6 +3,7 @@ import { heldAreas, packsOpen, packsProgress } from './pack-wiring';
 import { routeOpen } from './route-wiring';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint } from '@av/client';
 import { normalizeLon, withinGeographicBounds } from '@av/contracts/geometry';
+import { requestedModel } from '../features/forecast/forecast-model';
 import { emptyOverlay } from '../stores/app-store';
 import { basemapEvent, basemapHealth, basemapReconnect, SATELLITE_SOURCE_ID } from '../features/map/basemap';
 import { hasPackWorker } from '../features/packs/pack-flag';
@@ -38,6 +39,8 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   showMapFailure: (error: unknown) => void, snap: (at: GeoPoint, zoom: number) => GeoPoint | null,
   reticlePick: (point: { x: number; y: number }) => GeoPoint | null, held: () => boolean): void {
   const { writer } = ctx.store, { live, state, history } = ctx;
+
+  const followsView = () => requestedModel(ctx.intent().model, ctx.forecast()) === AUTO_MODEL_ID;
 
   function syncMapClock(settled: boolean): void {
     const camera = live.camera;
@@ -110,7 +113,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     const pointCamera = hasTag(event, 'pointCamera'), spotCamera = hasTag(event, 'spotCamera');
     if (!pointCamera) point.cancelEase();
     if (!spotCamera) { spotAutoTarget = null; endSpotCamera(map, false); }
-    if (ctx.intent().model === AUTO_MODEL_ID && !hasTag(event, 'previewHistory') && !hasTag(event, 'terrainCamera') && !pointCamera) {
+    if (followsView() && !hasTag(event, 'previewHistory') && !hasTag(event, 'terrainCamera') && !pointCamera) {
       if (spotCamera) {
         const pending = spotCameraTarget(map);
         if (pending && pending !== spotAutoTarget && !history.restoring()) {
@@ -132,9 +135,9 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     syncMapClock(true); point.syncPosition(); ops.updateScale();
     const pointCameraMove = hasTag(event, 'pointCamera') || hasTag(event, 'terrainCamera') || (turning && held());
     turning = false;
-    if (ctx.intent().model === AUTO_MODEL_ID && (pointCameraMove || spotSettled)) ops.updateWind();
+    if (followsView() && (pointCameraMove || spotSettled)) ops.updateWind();
     if (ctx.build() && !ctx.forecast().expired) ops.updateTimeUi();
-    if (ctx.intent().model === AUTO_MODEL_ID && !history.restoring() && !pointCameraMove && !spotSettled) {
+    if (followsView() && !history.restoring() && !pointCameraMove && !spotSettled) {
       const run = (latestAuto = {});
       void Promise.resolve(ctx.forecastSession.loadAuto()).finally(() => {
         if (latestAuto === run && state.pending?.site && ctx.build() && !ctx.forecast().pendingModel) void ops.openPendingSite();
@@ -147,7 +150,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   // Wind keeps its field through a gesture and loads the new view as the camera pauses.
   // Registered after `moveend` clears `spotCamera` so staging `jumpTo` skips `updateWind` while final arrival runs it once.
   ctx.lifecycle.signal.addEventListener('abort', onSettle(map, () => {
-    if (ctx.intent().model !== AUTO_MODEL_ID && !spotCameraTarget(map)) ops.updateWind();
+    if (!followsView() && !spotCameraTarget(map)) ops.updateWind();
   }), { once: true });
   // A lost GPU context drops deck.gl's GL objects (Field and wind); MapLibre rebuilds only its own layers.
   // A reload rebuilds everything and the URL brings the view back. It runs online, or offline when the service

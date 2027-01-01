@@ -9,7 +9,7 @@ import { withinGeographicBounds } from '@av/contracts/geometry';
 import { regionBounds } from '../features/controls/topbar-model';
 import { fixture } from './services';
 import { liftLayerFor } from '../layers/registry';
-import { validatedCustomLayer } from '../features/forecast/forecast-model';
+import { requestedModel, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { capSatelliteOpacities, opacityKey } from '../stores/layer-opacity';
 import { satelliteActive } from '../features/map/basemap';
 import { online } from '../platform/network';
@@ -122,7 +122,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     afterIntent?.();
     // Select first, so a Field shown again loads the new layer, not the one it hid with.
     ops.updateOverlay(); ops.syncChannels(); ops.updateTimeUi(); ops.writeUrl(mode);
-    if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
+    void ctx.forecastSession.loadAuto();
   };
 
   const commands: PreviewCommands = {
@@ -153,7 +153,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     autoAfterJump(at) {
       // The model loading decides (under the outlook view, the one it returns to). An earlier jump's Auto still loading resolves again for this view.
       if (!autoJump) {
-        const model = state.outlook?.from ?? ctx.forecast().pendingModel ?? ctx.intent().model, bounds = model === AUTO_MODEL_ID || fixture ? undefined : regionBounds(model), { lat, lon } = normalizePoint(at.lat, at.lon);
+        const model = state.outlook?.from ?? requestedModel(ctx.intent().model, ctx.forecast()), bounds = model === AUTO_MODEL_ID || fixture ? undefined : regionBounds(model), { lat, lon } = normalizePoint(at.lat, at.lon);
         if (!bounds || withinGeographicBounds(lat, lon, bounds)) return false;
       }
       const jump = autoJump = {};
@@ -536,7 +536,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       // Under Auto the move loads the build for the new view, and the site opens when that settles.
       const currentZoom = spotCameraTarget(map)?.zoom ?? map.getZoom();
       moveToSpot(map, { lat: at.lat, lon: at.lon, zoom: site.place ? SITE_ZOOM : Math.max(currentZoom, SITE_ZOOM) });
-      if (!commands.autoAfterJump(at) && openCard && ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
+      if (!commands.autoAfterJump(at) && openCard && requestedModel(ctx.intent().model, ctx.forecast()) !== AUTO_MODEL_ID) ops.openPendingSite();
     },
     pickPoint(at, siteName) {
       if (!live.map || ctx.mapFailed() || !live.point) return;
@@ -549,7 +549,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const curBuild = ctx.build();
       const inCurrentBounds = Boolean(curBuild && withinGeographicBounds(pt.lat, pt.lon, curBuild.manifest.descriptors.bounds));
       const pendingView = keepWind ? { mode: 'card' as const, windOpen: true } : null;
-      if (ctx.intent().model === AUTO_MODEL_ID && (!inCurrentBounds || ctx.forecast().resolving)) {
+      if (requestedModel(ctx.intent().model, ctx.forecast()) === AUTO_MODEL_ID && (!inCurrentBounds || ctx.forecast().resolving)) {
         live.point.close();
         state.pending = { site: named, view: pendingView, arriving: false };
         live.map.jumpTo({ center: [pt.lon, pt.lat] });

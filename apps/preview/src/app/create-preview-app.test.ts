@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { effect } from '@preact/signals';
 import { h, render } from 'preact';
 import { Window } from 'happy-dom';
+import { deferred } from '~tests/client-fetch';
 import { fixtureBuild, rasterFreeBuild } from '~tests/forecast-fixture';
 import { ApiClient, type PreparationBudget } from '@av/client';
 import type { ClockOptions } from '../features/timeline/timeline-types';
@@ -983,6 +984,54 @@ describe('shows a model switch as busy, with its name', () => {
       return { role: at('model-switch').getAttribute('role'), tone: at('model-switch').dataset.tone, text: at('model-switch').hidden ? '' : at('model-switch').textContent?.trim(), tileError: !at('tile-error').hidden, basemap: at('basemap-down').hidden ? '' : at('basemap-down').textContent?.trim() };
     } finally { render(null, host); globalThis.document = prevDoc; void win.happyDOM.close(); }
   };
+
+  it('does not let a camera move start Auto over an explicit pending model', async () => {
+    const test = await harness();
+    const manual = deferred<ReturnType<typeof liveBuild>>();
+    const latest = vi.spyOn(ApiClient.prototype, 'latest').mockReturnValue(manual.promise);
+    const choosing = test.app.commands.selectModel('gfs');
+    map.center = { lat: 41, lng: -99 };
+    map.fire('movestart');
+    map.fire('moveend');
+    const alternate = liveBuild({ model: 'rrfs', buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000111' });
+    test.requests[1]?.resolve({ build: alternate, frame: alternate.manifest.frames[0] });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const next = liveBuild({ model: 'gfs' });
+    manual.resolve(next);
+    await choosing;
+    expect(test.requests).toHaveLength(1);
+    expect(latest.mock.calls[0]![1]?.signal?.aborted).toBe(false);
+    expect(test.app.store.view.forecast.value.build).toBe(next);
+    expect(test.app.store.view.intent.value.model).toBe('gfs');
+    expect(new URLSearchParams(test.location.search).get('model')).toBe('gfs');
+  });
+
+  it.each(['old first', 'old last'] as const)('retargets a pending Auto switch to the new hour (%s)', async order => {
+    const { app, frames, build, requests, location } = await onGfs();
+    const { view } = app.store, selected = frames[1]!;
+    app.commands.selectFrame(0, 'replace');
+    const choosing = app.commands.selectModel('auto');
+    await until(() => expect(requests).toHaveLength(1));
+    const stale = () => requests[0]!.resolve({ build, frame: frames[0] });
+    const snapshots: (string | null)[][] = [];
+    const stop = effect(() => { snapshots.push([view.forecast.value.selectedFrame, view.intent.value.requestedTime]); });
+    try {
+      app.commands.selectFrame(1, 'replace');
+      if (order === 'old first') stale();
+      await until(() => expect(requests).toHaveLength(2));
+      expect(requests[0]!.signal.aborted).toBe(true);
+      expect(mocks.resolveAutoBuild).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ validTimeMs: Date.parse(selected.validTime) }));
+      requests[1]!.resolve({ build, frame: selected });
+      if (order === 'old last') { await until(() => expect(view.intent.value.model).toBe('auto')); stale(); }
+      await choosing;
+      expect(view.intent.value.model).toBe('auto');
+      expect(view.forecast.value.selectedFrame).toBe(selected.id);
+      expect(view.intent.value.requestedTime).toBe(selected.validTime);
+      expect(new URLSearchParams(location.search).get('t')).toBe(selected.validTime);
+      expect(mocks.liftSelect).toHaveBeenLastCalledWith(build, expect.anything(), selected.id);
+      expect(snapshots.every(([frame, time]) => frames.find(item => item.id === frame)?.validTime === time)).toBe(true);
+    } finally { stop(); }
+  });
 
   it('names the model loading in a busy status toast and keeps the basemap notice', async () => {
     const test = await onGfs();

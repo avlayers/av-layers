@@ -1,5 +1,5 @@
 import { computed, effect, untracked } from '@preact/signals';
-import { AUTO_MODEL_ID, drawableFrames, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type GeoPoint, type PinnedBuild } from '@av/client';
+import { drawableFrames, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type GeoPoint, type PinnedBuild } from '@av/client';
 import { WIPE_KEY } from '@av/versions';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
@@ -447,7 +447,7 @@ export function createPreviewApp(options: {
         if (!store.view.point.value.open) reticle?.hold();
       },
       onIntent: index => {
-        if (ctx.intent().model === AUTO_MODEL_ID) ctx.forecastSession.cancelAuto();
+        ctx.forecastSession.cancelAuto('clock');
         live.glide?.previewHour(index);
         ops.prepareFrameIndex(index);
       },

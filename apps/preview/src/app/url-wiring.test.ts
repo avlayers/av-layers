@@ -65,7 +65,7 @@ function setup(shown: GeoPoint | null = null, center = site) {
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
-    forecastSession: { load, commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
+    forecastSession: { load, loadAuto: vi.fn(), commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
   } as unknown as PreviewContext;
   const ops = withDisplay(ctx);
   return { build, store, zone, forecast, history, point, load, writes, location, ops, startup, commands: createCommands(ctx, ops) };
@@ -541,7 +541,7 @@ it('keeps current requestedTime, model, layer and reference when popping to an a
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
-    forecastSession: { load, commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
+    forecastSession: { load, loadAuto: vi.fn(), commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
   } as unknown as PreviewContext;
   const ops = withDisplay(ctx);
 
