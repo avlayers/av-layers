@@ -1,3 +1,4 @@
+import { deferred } from '~tests/client-fetch';
 import { waitFor } from '~tests/wait-for.js';
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -104,6 +105,44 @@ it.each(['open', 'new'])('pauses only requested areas for a peer (%s) when cance
     await reloaded.sync(saved, true, launchPack(launch));
     expect(fetch).toHaveBeenCalledTimes(2);
   } finally { reloaded.dispose(); db.close(); }
+});
+
+it.each(['standalone launch', 'map launch', 'one pack', 'all packs'])('applies a stop and retry in tap order across a lock (%s)', async mode => {
+  const stored = new Map<string, string | null>();
+  const settings = { read: (key: string) => stored.get(key) ?? null, write: (key: string, value: string | null) => { stored.set(key, value); } };
+  const { caches } = fakeCaches([]);
+  const fetch = vi.fn(async () => { throw new Error('offline'); });
+  const env = { api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', caches, fetch, settings };
+  const saved = { launches: [launch], recent: [], route: null };
+  const detail = { site: launch, slug: 'verbier', version: 'test' };
+  const id = launchPack(launch);
+  for (const stopLast of [true, false]) {
+    const registering = deferred(), release = deferred(), waiting = deferred();
+    const map = createPacks({ ...env, worker: async () => { registering.resolve(); await release.promise; } });
+    const request = async (_name: string, _options: unknown, work: () => Promise<void>) => {
+      waiting.resolve();
+      await release.promise;
+      await work();
+    };
+    const options = { ...env, locks: { request } as Pick<LockManager, 'request'> };
+    const areas = mode === 'standalone launch' ? null : createPacks(options);
+    const peer = areas ?? createLaunchPacks(options);
+    try {
+      const first = map.sync(saved, true);
+      await registering.promise;
+      if (!stopLast) map.cancel();
+      const queued = areas && mode !== 'map launch'
+        ? areas.sync(saved, true, mode === 'one pack' ? id : undefined)
+        : peer.launch(detail, true);
+      await waiting.promise;
+      if (stopLast) map.cancel();
+      release.resolve();
+      await Promise.all([first, queued]);
+      expect(fetch).toHaveBeenCalledTimes(stopLast ? 0 : 1);
+      await peer.launch(detail, false);
+      expect(fetch).toHaveBeenCalledTimes(stopLast ? 0 : 2);
+    } finally { release.resolve(); map.dispose(); peer.dispose(); }
+  }
 });
 
 it('merges independent pauses without locks and resumes only the requested launch across tabs', async () => {

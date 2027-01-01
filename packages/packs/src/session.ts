@@ -186,16 +186,8 @@ function areaSession(env: Environment) {
     return { changed, removed };
   }
 
-  async function refresh(db: PackStore, signal: AbortSignal, targets: Set<string>, saved?: SavedPlan, explicit = false, only?: string): Promise<void> {
+  async function refresh(db: PackStore, signal: AbortSignal, targets: Set<string>, saved?: SavedPlan, only?: string): Promise<void> {
     if (signal.aborted) return;
-    if (explicit) {
-      if (only) unpause(only);
-      else {
-        const ids = await db.getAllKeys('packs');
-        if (signal.aborted) return;
-        for (const id of new Set([...ids, ...targets])) unpause(id);
-      }
-    }
     if (saved) await follow(db, saved, true);
     if (signal.aborted) return;
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
@@ -228,15 +220,19 @@ function areaSession(env: Environment) {
   function transfer(explicit: boolean, only?: string, saved?: SavedPlan, area?: Parameters<typeof createPack>[1]) {
     // A queued download follows the latest saved places.
     if (saved) wanted = saved;
-    return serial(async (signal, targets) => {
+    const targets = new Set(only ? [only] : state().packs.map(pack => pack.id));
+    if (!only && wanted) for (const id of wanted.areas.keys()) targets.add(id);
+    // Resume at the tap. An explicit job can wait behind a newer stop in another tab.
+    if (explicit) for (const id of targets) unpause(id);
+    return serial(async signal => {
       const db = await open();
-      if (await switchedOff(db) || signal.aborted) return;
+      if (await switchedOff(db) || signal.aborted || (only && paused(only))) return;
       if (area) await createPack(db, area, (env.now ?? Date.now)());
       if (signal.aborted) return;
       patch({ failed: null });
       if (area && !saved) { void requestPersistence(); await worker(true); }
-      await refresh(db, signal, targets, saved && wanted, explicit, only);
-    }, explicit, only, () => wanted ? wanted.areas.keys() : []);
+      await refresh(db, signal, targets, saved && wanted, only);
+    }, explicit, targets);
   }
 
   const estimate = createEstimator({ ...env, store: open });
@@ -385,7 +381,7 @@ export function createPacks(env: Environment): Packs {
         } catch (error) {
           if (!signal.aborted) patch({ failed: error instanceof PackQuotaError || storageFull(error) ? 'full' : 'network' });
         } finally { await sweepPackStore(db, env.caches, (env.now ?? Date.now)()); }
-      }, true, id);
+      }, true, new Set([id]));
     }
   };
 }
@@ -399,11 +395,10 @@ export function createLaunchPacks(env: Environment): Pick<Packs, 'state' | 'subs
     launch(detail, explicit) {
       const { site } = detail, id = launchPack(site);
       if (!inRange(site)) return Promise.resolve();
+      if (explicit) unpause(id);
       return serial(async (signal, targets) => {
         const db = await open();
-        if (await switchedOff(db) || signal.aborted) return;
-        if (explicit) unpause(id);
-        else if (paused(id)) return;
+        if (await switchedOff(db) || signal.aborted || paused(id)) return;
         await createPack(db, { ...launchArea(site), launch: detail, points: [{ lat: site.lat, lon: site.lon }] }, (env.now ?? Date.now)());
         if (signal.aborted) return;
         patch({ failed: null });
@@ -418,7 +413,7 @@ export function createLaunchPacks(env: Environment): Pick<Packs, 'state' | 'subs
           targets.delete(id);
         }
         await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
-      }, explicit, id);
+      }, explicit, new Set([id]));
     },
     cancel,
     remove,
@@ -544,10 +539,8 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
   };
 
   /** Runs `work` after the work before it, in this tab and in others; `explicit` keeps the screen on meanwhile. */
-  const serial = (work: (signal: AbortSignal, targets: Set<string>) => Promise<void>, explicit: boolean, only?: string, extraTargets?: () => Iterable<string>): Promise<void> => {
+  const serial = (work: (signal: AbortSignal, targets: Set<string>) => Promise<void>, explicit: boolean, targets: Set<string>): Promise<void> => {
     const controller = new AbortController(), { signal } = controller;
-    const targets = new Set(only ? [only] : state().packs.map(pack => pack.id));
-    if (!only && extraTargets) for (const id of extraTargets()) targets.add(id);
     jobs.set(controller, { explicit, targets });
     patch({ busy: true });
     return queue = queue.catch(() => {}).then(async () => {
