@@ -6,7 +6,7 @@ import { MINUTE_MS } from '@av/air/math';
 import { launchPack } from '@av/packs/ids';
 import { iosBrowserTab, keepToasted } from '@av/packs/keep';
 import { autoDownload, readPolicy } from '@av/packs/policy';
-import type { Packs, SavedPlaces } from '@av/packs/session';
+import { inRange, type Packs, type SavedPlaces } from '@av/packs/session';
 import { packWhole, servedBuilds } from '@av/packs/store';
 import { PACKS_KEY } from '@av/versions';
 import type { OfflineHost } from './index.ts';
@@ -20,8 +20,7 @@ export const KEEP_TEXT = 'Add to Home Screen, download there';
 
 /** The areas that follow saved places, in the order that picks them, and their names. */
 function followed({ launches, route }: SavedPlaces): { readonly ids: string; readonly names: string } {
-  /* the session drops a launch near a pole, as `inRange` in `@av/packs/session` */
-  const kept = launches.filter(({ lat }) => Math.abs(lat) < 84);
+  const kept = launches.filter(inRange);
   return { ids: JSON.stringify([kept.map(launchPack), route]), names: kept.map(({ name }) => name).join('\n') };
 }
 

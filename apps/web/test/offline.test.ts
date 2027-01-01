@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, ready, valueOf, type Areas, type Extent, type Reading, type SavedArea } from '@av/feed';
 import { createSampleFeed } from '@av/sample';
 import type { Box } from '@av/pilot';
-import { clockNow, S } from '@av/state';
+import { act, clockNow, S } from '@av/state';
 import { mapStyle } from '@av/tokens';
 import { PACKS_KEY } from '@av/versions';
 import { drawShade } from '../src/map/shade.ts';
@@ -200,6 +200,16 @@ describe('the map without a signal', () => {
 });
 
 describe('a starred launch', () => {
+  it('starts the engine of the areas on a first star', async () => {
+    const areas = vi.fn(() => ready(all));
+    use(changed({ savesAreas: true, areas }, fullFeed));
+    S.saved = [];
+    await open('open:kreuzjoch');
+    areas.mockClear();
+    /* before the star's label draws, which reads the areas too */
+    act('save');
+    expect(areas).toHaveBeenCalled();
+  });
   it('says it is saved for offline use only when its area is whole', async () => {
     const label = async (status: SavedArea['status'] | null) => {
       use(withAreas({ forLaunch: () => (status ? { ...byId('stubai'), status } : null) }));
