@@ -108,6 +108,31 @@ describe('V1 shared @av/route3d view & adapter', () => {
     window.dispatchEvent(new Event('online'));
   });
 
+  it('waits for the selected frame and never labels a mesh fallback as terrain', () => {
+    const earlier = makePointFrame('f1', '2026-07-01T11:00:00Z', 2, 0, 12, 0);
+    const noon = makePointFrame('f2', '2026-07-01T12:00:00Z', 6, 0, 12, 0);
+    const point = {
+      at: { lat: 46, lon: 8 }, name: 'Pin', elevationM: null, series: { layers: [], frames: [earlier] }, build: null,
+      selectedFrameId: 'f2', validMs: Date.parse(noon.validTime), timeZone: 'UTC', units: 'metric', reference: 'agl', basemap: 'satellite',
+      isOnline: true, imagery: null, liftOn: true, airspaceOn: false, glide: null, landmarks: [], airspace: []
+    } as const;
+    const waiting = buildV1Point3DData({ ...point, isLoading: true });
+    expect(waiting.data.lacks).toBe('Loading forecast');
+    expect(waiting.data.samples).toMatchObject([{ timeMs: point.validMs, windU: null, verdict: 'unknown' }]);
+    expect(waiting.hours).toEqual([]);
+    expect(buildV1Point3DData({ ...point, selectedFrameId: 'f1' }).data.lacks).toBe('No forecast');
+    const ready = { ...point, series: { layers: [], frames: [earlier, noon] } };
+    const { data, selectedMetres } = buildV1Point3DData(ready);
+    expect(selectedMetres).toBe(100);
+    expect(data.samples[1]).toMatchObject({ windU: expect.closeTo(6), topM: null, verdict: 'unknown' });
+    expect(data.anchors[0]?.sub).toBe('');
+    expect(data.turnpoints[0]?.distLabel).toBe('');
+    const sea = buildV1Point3DData({ ...ready, elevationM: 0, selectedFrameId: null });
+    expect(sea.selectedMetres).toBe(100);
+    expect(sea.data.turnpoints[0]?.distLabel).toContain('0');
+    expect(sea.data.samples[1]?.topM).toBe(2400);
+  });
+
   it('extracts multi-altitude windAtAlt, forecast cloud bands, and offline lacks in buildV1Point3DData', () => {
     const f1 = makePointFrame('f1', '2026-07-01T00:00:00Z', 2, 0, 12, 0);
     const f2 = makePointFrame('f2', '2026-07-01T02:00:00Z', 3, 1, 14, 2);

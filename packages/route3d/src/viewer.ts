@@ -1,7 +1,7 @@
-import { pointTelemetry, reportChanges, windFromDeg } from './telemetry.ts';
 /** Master framework-agnostic 3D Route Explorer & Fly-Along Viewer (`@av/route3d`). */
 import { EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
 import * as THREE from 'three';
+import { pointTelemetry, reportChanges, windFromDeg } from './telemetry.ts';
 import {
   EffectComposer,
   EffectPass,
@@ -1330,7 +1330,7 @@ export function createRoute3DViewer(
 
       if (now - lastTelemetryNow >= 160) {
         lastTelemetryNow = now;
-        tell(pointTelemetry(s, viewState.metres, gnd));
+        tell(pointTelemetry(s, viewState.metres));
       }
 
       syncSunAndMoon(s.timeMs);

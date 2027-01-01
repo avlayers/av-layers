@@ -447,17 +447,18 @@ export function Route3DV1View({
   const builtPoint = useMemo(() => {
     if (isRoute) return null;
     const isPointHere = !glide || (!!point.at && distanceM(point.at, glide.from) < 1);
-    const series = glide?.series ?? (isPointHere ? point.series : null) ?? null;
+    const sameBuild = !point.seriesBuild || point.seriesBuild.manifest.buildId === forecast.build?.manifest.buildId;
+    const series = forecast.expired ? null : glide?.series ?? (isPointHere && sameBuild ? point.series : null) ?? null;
     const frame = forecast.build?.manifest.frames.find(f => f.id === forecast.selectedFrame);
     return buildV1Point3DData({
       at: centerAt,
       name: glide?.from.name || point.location || 'Launch',
-      elevationM: point.elevationM ?? null,
+      elevationM: isPointHere ? point.elevationM ?? null : null,
       series,
-      isLoading: !series && (forecast.resolving || (glide ? glide.series === undefined : point.busy)),
+      isLoading: forecast.resolving || (glide ? glide.series === undefined : point.busy),
       build: forecast.expired ? null : forecast.build,
       selectedFrameId: forecast.selectedFrame,
-      validMs: frame ? Date.parse(frame.validTime) : (point.validMs ?? null),
+      validMs: frame ? Date.parse(frame.validTime) : isPointHere && sameBuild ? point.validMs ?? null : null,
       timeZone: tz,
       units,
       reference,
@@ -657,7 +658,7 @@ export function Route3DV1View({
           anchors={data?.anchors ?? []}
           activeAnchor={activeAnchor === 'overview' && cameraMode !== 'overview' ? '' : activeAnchor}
           metres={builtPoint?.selectedMetres ?? 0}
-          telemetry={telemetry}
+          telemetry={builtPoint && !builtPoint.hours.length ? null : telemetry}
           readout={v1Readout(units, tz, reference, data?.startMs)}
           playing={playing}
           speedX={speedX}

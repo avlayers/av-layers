@@ -2,8 +2,8 @@ import type { Route3DCallbacks, Route3DSample, Route3DTelemetry } from './contra
 
 export const windFromDeg = (u: number, v: number): number => (Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360;
 
-export function pointTelemetry(s: Route3DSample, metres: number, groundM: number): Route3DTelemetry {
-  const { windU, windV } = s;
+export function pointTelemetry(s: Route3DSample, metres: number): Route3DTelemetry {
+  const { groundM, windU, windV } = s;
   const hasWind = windU !== null && windV !== null;
   const windFrom = hasWind ? windFromDeg(windU, windV) : null;
   const altM = s.topM ?? groundM;

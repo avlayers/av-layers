@@ -442,7 +442,7 @@ export function buildPointColumnVisual(lat: number, lon: number, toLocal: ToLoca
         tolCircle.position.y = topY;
         (tolCircleMat.uniforms['uColor']!.value as THREE.Color).set(liftHex);
 
-        tolBadgeMat.map = getTolHeightTexture(format.top(Math.round(topM / LABEL_STEP_M) * LABEL_STEP_M, groundM), liftHex);
+        tolBadgeMat.map = getTolHeightTexture(format.top(Math.round(topM / LABEL_STEP_M) * LABEL_STEP_M, s.groundM), liftHex);
         tolBadgeEntry.anchorY = topY;
         tolBadgeEntry.radiusM = rad;
       }

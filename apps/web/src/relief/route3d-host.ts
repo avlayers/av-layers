@@ -199,16 +199,15 @@ export function syncRoute3DView(active: BuiltActive): void {
 function initMountedViewer(next: Route3DController): void {
   ctrl = next;
   setRoute3DController(next);
-  const initial = R3D;
-  if (initial.data) {
-    lastDataSig = dataKey(initial.data);
-    next.updateData(initial.data);
+  if (R3D.data) {
+    lastDataSig = dataKey(R3D.data);
+    next.updateData(R3D.data);
   }
-  const mode = initialCameraMode(initial.isPoint);
+  const mode = initialCameraMode(R3D.isPoint);
   R3D.cameraMode = mode;
-  R3D.playing = !initial.isPoint && S.play;
+  R3D.playing = !R3D.isPoint && S.play;
   next.setState({
-    metres: initial.selectedMetres,
+    metres: R3D.selectedMetres,
     playing: R3D.playing,
     speedX: R3D.speedX,
     cameraMode: mode,
@@ -219,9 +218,7 @@ function initMountedViewer(next: Route3DController): void {
   render();
 }
 
-/** Mounts `@av/route3d` into `host`, covers the flat map, and returns its teardown function. */
-export function mountRoute3DHost(host: HTMLDivElement): () => void {
-  let alive = true;
+function resetSession(): void {
   Object.assign(R3D, {
     ready: false,
     hasGround: true,
@@ -240,7 +237,12 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
   lastDataSig = '';
   prevIsPoint = null;
   northRef.current = 0;
+}
 
+/** Mounts `@av/route3d` into `host`, covers the flat map, and returns its teardown function. */
+export function mountRoute3DHost(host: HTMLDivElement): () => void {
+  let alive = true;
+  resetSession();
   setReliefMenuCloser(closeMenu);
   const stopDismiss = dismissMenuOn(host, () => R3D.menu !== null, closeMenu);
   const uncover = coverFlatMap(northRef);

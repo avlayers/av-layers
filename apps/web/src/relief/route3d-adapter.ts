@@ -1,11 +1,12 @@
-import { perObject } from '@av/air/cache';
 /** Maps Windmark v2's live Flight, Airspace, Relief, Launches, and Map Names into `@av/route3d`'s `Route3DData`. */
 import { windAt, type Air, type Hour } from '@av/air';
+import { perObject } from '@av/air/cache';
 import { vector } from '@av/air/math';
 import { bordersOf, HEIGHT_TILES, valueOf, type Airspace } from '@av/feed';
 import { isSummit } from '@av/map';
 import {
   distance,
+  isOnlyNamed,
   latLon,
   lengthOf,
   meanHeight,
@@ -279,12 +280,12 @@ export function buildLaunchLandmarks(mid: Pos, maxSpanM: number, hasTops: boolea
     out.push({
       id: `launch-${spot.id}`,
       name: spot.name,
-      sub: `${fmt.height(spot.alt)} ${fmt.units.height}`,
+      sub: isOnlyNamed(spot) ? '' : `${fmt.height(spot.alt)} ${fmt.units.height}`,
       kind: 'launch',
       lat: ll.lat,
       lon: ll.lon,
       elevM: spot.alt,
-      topM: hasTops ? (assessment.facts?.top ?? null) : null,
+      topM: hasTops && !(S.above && isOnlyNamed(spot)) ? (assessment.facts?.top ?? null) : null,
       climbMps: assessment.facts?.climb ?? null,
       verdict: assessment.call.verdict,
       priority: 72

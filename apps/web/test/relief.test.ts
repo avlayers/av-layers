@@ -1,5 +1,6 @@
 /** The unified V2 3D view (`@av/route3d`): lifecycle, camera/compass/stand controls, route playback, and glide handoff. */
 import { describe, expect, it } from 'vitest';
+import { LOADING, ready } from '@av/feed';
 import { xy } from '@av/pilot';
 import { assessAt, S } from '@av/state';
 import { mapStage } from '../src/map/MapView.tsx';
@@ -12,6 +13,18 @@ const compass = (): number =>
   Number(/rotate\((-?\d+)/.exec(find('[data-act=north] g').getAttribute('transform') ?? '')?.[1] ?? 0);
 
 describe('opens and closes', () => {
+  it('omits an unknown map elevation and AGL lift until the ground loads, including at sea level', async () => {
+    use(changed({ relief: () => LOADING }));
+    await open();
+    S.above = true;
+    await go('relief');
+    expect(route3dStub.data?.turnpoints[0]?.distLabel).toBe('');
+    expect(route3dStub.data?.samples.every(s => s.topM === null)).toBe(true);
+    use(changed({ relief: () => ready({ at: () => 0 }) }));
+    await settle();
+    expect(route3dStub.data?.turnpoints[0]?.distLabel).toContain('0');
+  });
+
   it('ends the full feed draw even when the 3D data is unchanged', async () => {
     const calls: string[] = [];
     use(changed({ beginDraw: () => calls.push('begin'), endDraw: () => calls.push('end') }));

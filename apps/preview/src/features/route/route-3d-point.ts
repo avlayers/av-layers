@@ -160,10 +160,12 @@ function sampleFromPointFrame(
   at: GeoPoint,
   frame: PointFrame,
   build: PinnedBuild | null,
-  groundM: number,
+  elevationM: number | null,
+  reference: AltitudeReference,
   metres: number
 ): Route3DSample {
   const v = routeSampleValues(frame, build);
+  const groundM = elevationM ?? 0;
   const read = (id: LayerId): number | null => (frame.layers[id]?.status === 'valid' ? frame.layers[id].value : null);
   const lift = liftOf(v);
   // The card's 10 m wind and gust.
@@ -183,11 +185,12 @@ function sampleFromPointFrame(
     windProfile: profile ? [profile.modelTerrainM, ...profile.levels.flatMap(l => [l.heightM, l.uWindMps, l.vWindMps])] : [],
     windAtAlt: profile
       ? (targetAltM: number) => {
-          const w = sampleFrameWindAtMsl(frame, targetAltM, groundM);
+          const w = sampleFrameWindAtMsl(frame, targetAltM, elevationM);
           return w ? windOf(w.mps, w.fromDeg) : null;
         }
       : null,
     ...lift,
+    topM: elevationM === null && reference === 'agl' ? null : lift.topM,
     windU: wind?.[0] ?? null,
     windV: wind?.[1] ?? null,
     gustMps: card.gustMps,
@@ -200,7 +203,7 @@ function sampleFromPointFrame(
     stormLevel: read('storm-level'),
     fogTopM: fogTopOf(visibilityM, v.precipMmHr, groundM),
     visibilityM,
-    verdict: mapV1Condition(condition(v, groundM)),
+    verdict: mapV1Condition(condition(v, elevationM ?? Number.NaN)),
     reason: v.hazard ?? v.weatherCap ?? null
   };
 }
@@ -242,11 +245,17 @@ export function buildV1Point3DData(opts: {
   readonly airspace: readonly Route3DAirspaceZone[];
 }): BuiltV1PointData {
   const { at, name, series, build, selectedFrameId, timeZone, units, glide } = opts;
-  const groundM = glide?.groundM ?? opts.elevationM ?? 650;
+  const elevationM = glide?.groundM ?? opts.elevationM;
+  const groundM = elevationM ?? 0; // Mesh placement only.
+  const height = elevationM === null ? '' : formatAltitude(elevationM, units);
 
   const allFrames = series?.frames ?? [];
-  const anchorMs = opts.validMs ?? (allFrames[0] ? Date.parse(allFrames[0].validTime) : Date.now());
-  const selected = allFrames.find(f => f.id === selectedFrameId) ?? allFrames[0];
+  // A partial series can contain yesterday's first hour before the requested one arrives.
+  const selected = allFrames.find(f =>
+    (selectedFrameId === null || f.id === selectedFrameId) &&
+    (opts.validMs === null || Date.parse(f.validTime) === opts.validMs)
+  );
+  const anchorMs = opts.validMs ?? (selected ? Date.parse(selected.validTime) : Date.now());
   const windowFrames = selected ? daylightFrames(allFrames, selected, at, timeZone) : [];
 
   const samples: Route3DSample[] = [];
@@ -254,7 +263,7 @@ export function buildV1Point3DData(opts: {
 
   windowFrames.forEach((frame, idx) => {
     const m = idx * HOUR_METRES;
-    const sample = sampleFromPointFrame(at, frame, build, groundM, m);
+    const sample = sampleFromPointFrame(at, frame, build, elevationM, opts.reference, m);
     samples.push(sample);
     hours.push({
       frameId: frame.id,
@@ -269,7 +278,7 @@ export function buildV1Point3DData(opts: {
   }
 
   const totalMetres = Math.max(1, samples.length - 1) * HOUR_METRES;
-  const matchedHour = selectedFrameId ? hours.find(h => h.frameId === selectedFrameId) : null;
+  const matchedHour = hours.find(h => h.frameId === selected?.id);
   const selectedMetres = matchedHour?.metres ?? 0;
 
   const anchors: Route3DAnchor[] = [
@@ -277,7 +286,7 @@ export function buildV1Point3DData(opts: {
       id: 'overview',
       kind: 'overview',
       label: name || 'Launch',
-      sub: formatAltitude(groundM, units),
+      sub: height,
       metres: selectedMetres,
       tone: matchedHour?.verdict ?? samples[0]!.verdict
     }
@@ -318,7 +327,7 @@ export function buildV1Point3DData(opts: {
         groundM,
         verdict: matchedHour?.verdict ?? samples[0]!.verdict,
         clockLabel: clockText(anchorMs, timeZone, anchorMs),
-        distLabel: formatAltitude(groundM, units)
+        distLabel: height
       }
     ],
     samples,
@@ -327,7 +336,7 @@ export function buildV1Point3DData(opts: {
     airspace: opts.airspace,
     landmarks: opts.landmarks,
     anchors,
-    lacks: !opts.isOnline ? 'Offline' : windowFrames.length === 0 ? (opts.isLoading ? null : 'No forecast') : (samples[selectedMetres / HOUR_METRES] ?? samples[0]!).cloudLow === null ? NO_CLOUD : null,
+    lacks: !opts.isOnline ? 'Offline' : windowFrames.length === 0 ? (opts.isLoading ? 'Loading forecast' : 'No forecast') : (samples[selectedMetres / HOUR_METRES] ?? samples[0]!).cloudLow === null ? NO_CLOUD : null,
     theme: v1Theme(opts.isOnline, opts.basemap, opts.imagery),
     layers: {
       clouds: true,
