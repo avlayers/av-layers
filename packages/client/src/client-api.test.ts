@@ -69,8 +69,7 @@ describe('ApiClient.latest', () => {
     const payload = latestPayload();
     payload.manifest!.expiresAt = '2026-11-06T00:00:00.000Z';
     payload.pointer.retained[0]!.expiresAt = payload.manifest!.expiresAt;
-    payload.freshness = { ageSeconds: 90000, expiresAt: payload.manifest!.expiresAt, cycle: created,
-      latestValidTime: frames.at(-1)!.validTime, horizonExhausted: true, horizonRemainingSeconds: 0 };
+    payload.freshness = { expiresAt: payload.manifest!.expiresAt, cycle: created, latestValidTime: frames.at(-1)!.validTime, horizonExhausted: true };
     const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: async () => jsonResponse(payload),
       now: () => Date.parse('2026-10-31T06:00:00Z') });
     const build = await client.latest('gfs');

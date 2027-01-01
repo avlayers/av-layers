@@ -51,7 +51,8 @@ const publicationShape = {
 };
 
 export const modelPointerSchema = z.object({ ...pointerFields(retainedBuildSchema), ...rollbackFields }).check(z.refine(hasLatestBuild, { message: 'latest build must be retained' }));
-// Per-second ages are optional so the API can drop them and answer a warm `latest` or catalog with 304 (roadmap #401).
+// The API sends no per-second ages, so a run's `latest` and catalog keep one ETag and revalidate with 304 (#2508).
+// The keys stay optional, not removed, so the published OpenAPI contract is unchanged.
 const freshnessSchema = z.object({
   ageSeconds: z.optional(z.number()),
   expiresAt: z.string(),
@@ -375,20 +376,17 @@ export function getProvenanceReference(
 }
 
 export function computeFreshness(
-  manifest: Pick<ManifestV5, 'createdAt' | 'cycle' | 'expiresAt' | 'frames'> & { mapFrameCount?: number },
+  manifest: Pick<ManifestV5, 'cycle' | 'expiresAt' | 'frames'> & { mapFrameCount?: number },
   nowMs = Date.now()
-): Required<FreshnessSummary> {
+): Required<Omit<FreshnessSummary, 'ageSeconds' | 'cycleAgeSeconds' | 'horizonRemainingSeconds'>> {
   const validTimes = renderedFrames(manifest).map(f => Date.parse(f.validTime)).filter(Number.isFinite);
   const earliestMs = validTimes.length > 0 ? Math.min(...validTimes) : Date.parse(manifest.cycle);
   const latestMs = validTimes.length > 0 ? Math.max(...validTimes) : Date.parse(manifest.cycle);
   return {
-    ageSeconds: Math.max(0, Math.floor((nowMs - Date.parse(manifest.createdAt)) / 1000)),
     expiresAt: manifest.expiresAt,
     cycle: manifest.cycle,
-    cycleAgeSeconds: Math.max(0, Math.floor((nowMs - Date.parse(manifest.cycle)) / 1000)),
     earliestValidTime: new Date(earliestMs).toISOString(),
     latestValidTime: new Date(latestMs).toISOString(),
-    horizonRemainingSeconds: Math.max(0, Math.floor((latestMs - nowMs) / 1000)),
     horizonExhausted: latestMs <= nowMs
   };
 }

@@ -61,14 +61,9 @@ async function routePaths(apiUrl: string, model: string): Promise<string[]> {
   return paths;
 }
 
-/** Wall-clock fields that legitimately differ between two runs seconds apart. */
-const CLOCK_FIELDS = new Set(['ageSeconds', 'cycleAgeSeconds', 'horizonRemainingSeconds']);
 function stable(body: Uint8Array, type: string | null, origin: string): Uint8Array {
   if (!type?.includes('json')) return body;
-  try {
-    const text = new TextDecoder().decode(body).replaceAll(origin, 'ORIGIN');
-    return new TextEncoder().encode(JSON.stringify(JSON.parse(text), (key, value) => CLOCK_FIELDS.has(key) ? 0 : value));
-  } catch { return body; }
+  return new TextEncoder().encode(new TextDecoder().decode(body).replaceAll(origin, 'ORIGIN'));
 }
 
 async function main(): Promise<void> {
