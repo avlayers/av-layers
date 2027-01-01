@@ -143,3 +143,13 @@ it('treats /xc/ x-av-miss and stored lost responses as 404 device misses without
   expect(isOnline()).toBe(true);
   expect(missedTiles()).toBe(0);
 });
+it('throws on a launch tile neither the phone nor the server has, without counting it against the connection', async () => {
+  const { ask, isOnline, setStored, missedTiles } = connect();
+  setStored('b', true);
+  const tile = `${RUN}/launches/8/133/90`;
+  for (const answer of [NOWHERE, NOWHERE, NOWHERE, SILENCE]) expect(await ask(answer, tile)).toBeInstanceOf(NoResponse);
+  expect(isOnline()).toBe(true);
+  expect(missedTiles()).toBe(0);
+  for (let i = 0; i < 3; i++) await ask(NOWHERE, `${RUN}/points`);
+  expect(isOnline()).toBe(false);
+});

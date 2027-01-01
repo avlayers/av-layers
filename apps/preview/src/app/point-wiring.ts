@@ -50,8 +50,6 @@ interface PointWiringOptions {
   readonly selectModel: (model: ModelId) => void;
   /** The launch or saved place at this point, with whether it is saved. */
   readonly siteAt: (point: Coords, session: number) => { readonly site: Site | null; readonly saved: boolean };
-  /** Loads the search index, which holds launch elevations the map's site tiles leave out. */
-  readonly loadSites?: () => Promise<void>;
   /** The open point became, or stopped being, a linked launch or saved place. */
   readonly siteChanged: () => void;
   /** The open point's view changed (opened, expanded, collapsed, full-screen exited, or closed); returns whether a history entry was pushed. */
@@ -65,9 +63,6 @@ interface PointWiringOptions {
   /** Transient status hint shown when the lazy point chunk fails to load. */
   readonly hint?: (text: string) => void;
 }
-
-/** The card waits this long for a launch's altitude before showing the grid's height above ground. */
-const ALTITUDE_WAIT_MS = 1500;
 
 /** How a point shows: the card, the Windgram over the card, or the Windgram alone (F), which Escape closes. */
 type PointOpenView = 'card' | 'expanded' | 'windgram';
@@ -141,40 +136,28 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   const dropSpotWait = (): void => { cancelSpotWait?.(); cancelSpotWait = null; };
   let coords: Coords | null = null;
   let site: string | null = null, linked: Coords | null = null, saved = false;
-  let spot: Site | null = null, elevationAsked: Coords | null = null, session = 0, clockAt: Coords | null = null;
+  let spot: Site | null = null, spotAt: Coords | null = null, session = 0, clockAt: Coords | null = null;
   let activeChart: PointPanelView = 'windgram';
-  /** The point whose launch altitude is asked for and neither settled nor past `ALTITUDE_WAIT_MS`. */
-  let asking: Coords | null = null;
   /** Once the store shows the point open (or closed), so the clock's repaint reads the point it follows. */
   const pinClock = (): void => { if (coords !== clockAt) { clockAt = coords; options.pointMoved(coords); } };
   /**
-   * Reads the site at the open point and reports a change of the linked site. A launch opened from a link or the map
-   * has no elevation until the search index loads; the Windgram then redraws with its launch tick.
+   * Reads the site at the open point and reports a change of the linked site. A launch's altitude comes with its tile;
+   * a tile landing after the point opened redraws the Windgram with its launch tick.
    */
   const syncSite = (notify = true): void => {
     const resolved = coords ? options.siteAt(coords, session) : { site: null, saved: false };
+    const arrived = spotAt === coords && spot?.altitude === undefined;
     spot = resolved.site;
+    spotAt = coords;
     saved = resolved.saved;
     site = spot?.name ?? null;
-    const at = coords;
-    if (at && spot && !spot.own && spot.altitude === undefined && options.loadSites && elevationAsked !== at) {
-      elevationAsked = asking = at;
-      const settled = (): void => {
-        if (asking === at) asking = null;
-        if (coords !== at || options.destroyed()) return;
-        relabel(view.intent.value.units);
-        if (spot?.altitude !== undefined) feature.syncViewMode?.();
-      };
-      // The grid's figure stands in once the wait is up; an altitude landing later still relabels.
-      const timer = setTimeout(settled, ALTITUDE_WAIT_MS);
-      void options.loadSites().then(settled, settled).finally(() => clearTimeout(timer));
-    }
+    if (arrived && coords && spot?.altitude !== undefined && view.point.value.open) feature.syncViewMode?.();
     const next = spot ? { lat: spot.lat, lon: spot.lon } : null;
     if (next === linked || samePoint(next, linked)) return;
     linked = next;
     if (notify) options.siteChanged();
   };
-  const siteView = () => spot && { lat: spot.lat, lon: spot.lon, altitude: spot.altitude, wind: spot.wind, windEstimated: spot.windEstimated, ref: spot.ref, ...(spot.own ? { own: true as const } : {}), ...(asking && asking === coords ? { altitudePending: true as const } : {}) };
+  const siteView = () => spot && { lat: spot.lat, lon: spot.lon, altitude: spot.altitude, wind: spot.wind, windEstimated: spot.windEstimated, ref: spot.ref, ...(spot.own ? { own: true as const } : {}) };
   let elevation: Elevation = { metres: null, reference: null };
   /** The Windgram was opened without a card under it, so going back closes the point. */
   let direct = false;

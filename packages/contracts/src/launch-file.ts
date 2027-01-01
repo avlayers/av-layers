@@ -124,7 +124,7 @@ export async function decodeLaunchTile(stored: Uint8Array, signal?: AbortSignal)
   const launches = header.pge + header.osm, hours = launches * header.frames.length;
   let at = 0;
   const planes = (cells: number) => { const array = fromBytePlanes(raw.subarray(at, at + cells * 4), 4); at += cells * 4; return array.buffer as ArrayBuffer; };
-  const bytes = () => { const array = raw.subarray(at, at + hours); at += hours; return array; };
+  const bytes = () => { const array = raw.slice(at, at + hours); at += hours; return array; };
   return {
     ...header,
     latE5: new Int32Array(planes(launches)), lonE5: new Int32Array(planes(launches)), groundM: new Float32Array(planes(launches)),

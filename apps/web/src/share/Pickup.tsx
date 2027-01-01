@@ -9,15 +9,17 @@ import { nameOfTurn } from '../map/near.ts';
 import { PageHead, RoughTime } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { directions } from '../places/elsewhere.ts';
-import { endNow, inTens, type Arrival, type End } from './landing.ts';
+import { endNow, inTens, type Arrival, type End, zoneLabel } from './landing.ts';
 import { weatherNote, type Note } from './landingweather.ts';
 import { paneIcons } from '@av/tokens/pane-icons';
 
 /** The driver arrives this much before the landing and waits this much after it, h. */
 const EARLY = 0.35;
 const LATE = 0.5;
-const When = ({ t, source, rough = false }: Arrival) => {
+const When = (end: Arrival) => {
+  const { t, source, rough = false } = end;
   const { clock } = format();
+  const zone = zoneLabel(end);
   const [from, to] = [inTens(t - EARLY, Math.floor), inTens(t + LATE, Math.ceil)];
   return (
     <p class="pickup-when" data-hold={source}>
@@ -25,6 +27,7 @@ const When = ({ t, source, rough = false }: Arrival) => {
         <RoughTime text={timeText(inTens(t))} rough={rough} />
       </b>{' '}
       {clock(from)}–{clock(to)}
+      {zone && ` ${zone}`}
     </p>
   );
 };

@@ -357,25 +357,18 @@ it('heads a named launch with catalogue MSL and keeps three lines, the clearance
   expect(states.map(lines)).toEqual([3, 3, 3, 3, 3, 3]);
 });
 
-it('waits with – for a launch altitude still being read, then shows the height over the launch or over the grid', () => {
+it('shows the height over the launch, or over the grid for a launch of unknown altitude', () => {
   const store = createPreviewStore(createStartup('', null).initial), site = { lat: 45.85, lon: 6.22 };
-  store.writer.point({ open: true, location: 'Planfait', elevationM: 867, site: { ...site, altitudePending: true },
+  store.writer.point({ open: true, location: 'Planfait', elevationM: 867, site: { ...site, altitude: 960 },
     card: { ...values, liftMslM: 983, liftAglM: 116, cloudBase: false, noLift: false, stars: null, climbMps: 1 } });
   const figure = () => renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />).match(/class="ceiling-button"[^>]*><span>(.*?)<\/span><\/span>/)![1];
-  expect(figure()).toBe('– <span class="point-ref">Launch');
-  store.writer.point({ site: { ...site, altitude: 960 } });
   expect(figure()).toBe('23 m <span class="point-ref">↑ Launch');
-  // No altitude after the read settled (catalogue gap, failed or offline load): the grid's figure.
+  // No altitude in the catalogue: the grid's figure, and the cloud's dry top over the grid.
   store.writer.point({ site });
   expect(figure()).toBe('116 m <span class="point-ref">AGL');
-  // While it waits the cloud's title names no dry top: the grid's AGL one would sit beside the –.
-  store.writer.point({ site: { ...site, altitudePending: true }, card: { ...store.view.point.value.card!, cloudBase: true, dryTopMslM: 1210, dryTopAglM: 343 } });
-  expect(renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />)).toContain('title="Cloud base"');
-  store.writer.point({ site });
+  store.writer.point({ card: { ...store.view.point.value.card!, cloudBase: true, dryTopMslM: 1210, dryTopAglM: 343 } });
   expect(renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />)).toContain('title="Cloud base, dry top 343 m AGL"');
   store.writer.point({ card: { ...store.view.point.value.card!, cloudBase: false } });
-  // MSL never waits.
-  store.writer.point({ site: { ...site, altitudePending: true } });
   store.writer.intent({ reference: 'msl' });
   expect(figure()).toBe('983 m <span class="point-ref">MSL');
 });
@@ -607,8 +600,8 @@ it('marks a point standing on the model\'s ground as approximate and measures no
   store.writer.point({ elevationModel: false });
   expect(card()).not.toContain('≈');
   expect(card()).toContain('219 m <span class="point-ref">AGL');
-  // A launch whose height is still loading stands on the model's ground meanwhile.
-  store.writer.point({ location: 'Ben Lomond', elevationModel: true, site: { lat: -45, lon: 168.6, altitudePending: true } });
+  // A launch of unknown height stands on the model's ground.
+  store.writer.point({ location: 'Ben Lomond', elevationModel: true, site: { lat: -45, lon: 168.6 } });
   expect(card()).toContain('Ground ');
   expect(card()).toContain('≈1,213 m');
   // A launch with its catalogue height, though the ground came from the model.
@@ -701,11 +694,9 @@ it('keeps the ground height under the launch name or selected hour', () => {
   expect(host.querySelector('.point-summary-head > .point-summary-elev')).toBeNull();
 
   const site = { lat: -44.633, lon: 168.896 };
-  for (const state of [{ ...site, altitudePending: true }, site] as const) {
-    store.writer.point({ site: state });
-    render(<PointCard store={store} commands={commands} />, host);
-    expect(title.querySelector('.point-summary-elev')?.textContent).toBe('Ground 1,260 m MSL');
-  }
+  store.writer.point({ site });
+  render(<PointCard store={store} commands={commands} />, host);
+  expect(title.querySelector('.point-summary-elev')?.textContent).toBe('Ground 1,260 m MSL');
   store.writer.point({ site: { ...site, altitude: 1960 } });
   render(<PointCard store={store} commands={commands} />, host);
   expect(title.querySelector('.point-summary-elev')?.textContent).toBe('1,960 m MSL');

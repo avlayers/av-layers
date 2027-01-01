@@ -46,6 +46,8 @@ interface LinkedRoute {
   readonly speed: number | null;
   readonly overGround: boolean;
   readonly schedule: ReturnType<typeof readSchedule<XcPolar>>;
+  /** The arrival that the sender stated, epoch ms. */
+  readonly arrival: number | null;
 }
 interface LinkedGlide {
   readonly from: LatLon;
@@ -133,6 +135,7 @@ function routeIn(query: URLSearchParams): LinkedRoute | null {
     speed,
     overGround,
     schedule,
+    arrival: msIn(query.get('routeArrive')),
     controlled: query.get('routeControlled') === '1' ? 'include' : undefined
   };
 }
