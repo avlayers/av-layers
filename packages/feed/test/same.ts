@@ -9,6 +9,8 @@ type Method = Exclude<
   | 'subscribe'
   | 'beginDraw'
   | 'endDraw'
+  | 'ahead'
+  | 'aheadLost'
   | 'retry'
   | 'online'
   | 'clock'

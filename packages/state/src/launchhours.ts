@@ -9,8 +9,8 @@ import { beforeDraw } from './run.ts';
 import { viewArea } from './view.ts';
 
 type Hours = ReadonlyMap<string, Hour | null>;
-/** The hour on the map, the next one, which loads in advance, and those before them. */
-const HELD = 4;
+/** The hour on the map, those that load in advance (map/ahead.ts in the web app), and some before them. */
+const HELD = 32;
 const answers = new Cache<string, Reading<Hours>>(HELD);
 /* the feed is asked again in every draw, so it knows which data are visible */
 beforeDraw(() => answers.clear());

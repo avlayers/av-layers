@@ -41,12 +41,12 @@ export interface MapSourceOptions {
 
 const isFull = (error: unknown): boolean =>
   error instanceof WindCapacityError || (error instanceof ForecastCapacityError && error.code === 'capacity');
-/** When the memory is full, answers that are not visible are removed. Another load can have removed them already. */
-async function withRoom<T>(requests: RequestCache, load: () => Promise<T>): Promise<T> {
+/** When the memory is full, answers that are not visible are removed for a visible one. Another load can have removed them already. */
+async function withRoom<T>(requests: RequestCache, isVisible: boolean, load: () => Promise<T>): Promise<T> {
   try {
     return await load();
   } catch (error) {
-    if (!isFull(error)) throw error;
+    if (!isFull(error) || !isVisible) throw error;
     requests.clearHidden(EVICTABLE_KINDS);
     return load();
   }
@@ -55,7 +55,7 @@ async function withRoom<T>(requests: RequestCache, load: () => Promise<T>): Prom
 async function loadAnswer<T>(
   { requests, source, missedTiles }: Pick<MapSourceOptions, 'requests' | 'source' | 'missedTiles'>,
   { frame: { run, moment }, load }: Pick<MapRequest<T>, 'frame' | 'load'>,
-  ...[signal, publish, before]: Parameters<Load<Retained<T>>>
+  ...[signal, publish, before, isVisible]: Parameters<Load<Retained<T>>>
 ): Promise<Retained<T> | Blank> {
   /* the request cache decides when a failed tile is requested again */
   for (const { id } of [moment.now, moment.next]) source.cache.clearFailuresFor(run.build.manifest.buildId, id);
@@ -70,9 +70,9 @@ async function loadAnswer<T>(
       return null;
     }
   };
-  const answer = await withRoom(requests, () => {
+  const answer = await withRoom(requests, isVisible, () => {
     failure = null;
-    return loadRetained(hold => load(signal, hold, optional));
+    return loadRetained(hold => load(signal, hold, optional), isVisible);
   });
   if (missedTiles() !== missed) failure ??= new NoResponse('Tiles are missing on the phone');
   if (!isBlank(answer)) before?.release();
