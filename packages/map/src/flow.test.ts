@@ -66,3 +66,38 @@ it('draws the same still picture every time', () => {
   };
   expect(still()).toEqual(still());
 });
+
+it('reuses exiting tips in both exposed strips with the local wind on the first step', () => {
+  const flow = new Flow(300, 300, LOOK);
+  const { c, lines } = pen();
+  flow.setGrid(grid(5, 0));
+  flow.step(c, 20);
+  const before = lines.splice(0);
+  flow.shift(-120, 90);
+  flow.setGrid(grid(0, -2));
+  flow.step(c, 20);
+  expect(lines.some(([x]) => x! >= 180)).toBe(true);
+  expect(lines.some(([, y]) => y! < 90)).toBe(true);
+  for (const [x, y, endX, endY] of lines) {
+    expect(endX).toBeCloseTo(x!, 5);
+    expect(endY).toBeCloseTo(y! - 0.32, 5);
+  }
+  const kept = before.find(([, , x, y]) => x! > 120 && y! < 210)!;
+  expect(lines.some(([x, y]) => x === kept[2]! - 120 && y === kept[3]! + 90)).toBe(true);
+});
+
+it('waits for the moved grid and leaves unknown and calm ground empty', () => {
+  const flow = new Flow(300, 300, LOOK);
+  const { c, lines } = pen();
+  flow.setGrid(grid(-4, 0));
+  flow.shift(150, 0);
+  flow.step(c, 20);
+  expect(lines).toHaveLength(0);
+  flow.setGrid(grid(0.1, 0));
+  flow.step(c, 20);
+  expect(lines).toHaveLength(0);
+  flow.setGrid(grid(3, 0, 5));
+  flow.step(c, 20);
+  expect(lines.length).toBeGreaterThan(0);
+  expect(lines.every(([x]) => x! >= 150)).toBe(true);
+});

@@ -64,6 +64,8 @@ const WIDTHS = [
 /** Frames in a still picture, and the length of one, ms. */
 const STILL = { frames: 46, ms: 1000 / 60 };
 
+const wrap = (position: number, size: number): number => position - Math.floor(position / size) * size;
+
 interface Trail {
   x: number;
   y: number;
@@ -100,11 +102,12 @@ export class Flow {
     const [x, y] = [this.random() * this.w, this.random() * this.h];
     return { x, y, age: 0, life: LIFE.min + this.random() * LIFE.more, right: 0, down: 0, speed: 0 };
   }
-  /** After a move of the map. */
+  /** Reuse departing tips on the incoming edge. Their next stroke needs the moved grid. */
   shift(dx: number, dy: number): void {
+    this.grid = null;
     for (const trail of this.trails) {
-      trail.x += dx;
-      trail.y += dy;
+      trail.x = wrap(trail.x + dx, this.w);
+      trail.y = wrap(trail.y + dy, this.h);
     }
   }
   private advance(grid: WindGrid, trail: Trail, seconds: number): void {
