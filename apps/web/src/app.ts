@@ -4,8 +4,8 @@ import type { Feed } from '@av/feed';
 import type { Ground } from '@av/map';
 import {
   beat,
-  beginDraw,
   connect,
+  drawScreen,
   isSavingData,
   onTrend,
   runBeforeDraw,
@@ -21,6 +21,7 @@ import './layers/commands.ts';
 import { measureCovers } from './map/covers.ts';
 import { keepInSight } from './map/camera.ts';
 import { mapStage, setGround, syncMap } from './map/stage.ts';
+import { prepareViews } from './parts/panes.ts';
 import { settle } from './parts/pane/index.ts';
 import './places/commands.ts';
 import { completeSaved, updatePlace } from './places/open.ts';
@@ -33,12 +34,12 @@ import { keepTip } from './shell/input/tip.ts';
 import { fadeOutMissing, partsNow } from './shell/leaving.ts';
 import './shell/pages.ts';
 
-function drawApp(root: HTMLElement): void {
-  beginDraw();
+function drawApp(root: HTMLElement, finish: () => void): void {
   updatePlace();
   syncClock();
   completeSaved();
   runBeforeDraw();
+  prepareViews();
   const before = partsNow(root);
   const follow = followFocus(root);
   renderInto(h(App, {}), root);
@@ -51,10 +52,10 @@ function drawApp(root: HTMLElement): void {
   keepInSight();
   const map = root.querySelector<HTMLElement>('.map');
   if (map) measureCovers(map);
-  syncMap();
   keepBack();
   /* browser tests wait for this */
   root.dataset['shell'] = 'ready';
+  syncMap(finish);
 }
 /** Longest wait, ms, because a slow phone is never idle while it draws the wind. Safari has no idle callback. */
 const IDLE_MS = 1200;
@@ -78,7 +79,8 @@ export function start({ root, feed, ground, begin, settled = Promise.resolve() }
   watchSize(root);
   S.t = startHour(false);
   begin?.();
-  setDraw(() => drawApp(root));
+  const draw = (finish: () => void) => drawApp(root, finish);
+  setDraw(() => drawScreen(draw));
   onTrend(() => beat('page'));
   listen(root);
   listenBack();

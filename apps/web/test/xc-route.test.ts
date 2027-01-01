@@ -1,5 +1,6 @@
 /** XC route finder in the Route pane: tasks, schedule/polar persistence, Pickup ETA, and drag isolation. */
-import { describe, expect, it, vi } from 'vitest';
+import { pull } from '../src/route/commands.ts';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { blank, LOADING, mapReading, ready, XC_POLARS_LIST } from '@av/feed';
 import { fitView, toScreen, WHOLE_WORLD } from '@av/map';
 import { bareSpot, between, boxOf, distance, latLon, lengthOf, passingAt, WORLD, xy } from '@av/pilot';
@@ -9,13 +10,13 @@ import { follow } from '../src/places/follow.ts';
 import { briefCall } from '../src/route/brief.ts';
 import { inViewRoute } from '../src/route/selection.ts';
 import { landsAt, routeNow, routeSpeedNow, selectedPlace, speedName, speedNow } from '../src/route/flight.ts';
-import { routeShot } from '../src/share/shot/route.ts';
+import { routeText } from '../src/share/text/route.ts';
 import { writeBack } from '../src/shell/writeback.ts';
 import { crossingFeed, mismatchRuns, UNFLYABLE_CASES, unflyableEstimate, withRun } from './xc-crossing.ts';
 import * as app from './app.ts';
 
 const { activeSchedule, barsName, clockNow, forecastPlace, keptRoute, msOf, representative } = state;
-const { routeRun, S, XC_WING_OPTIONS } = state;
+const { cancelRouteDrag, routeRun, S, XC_WING_OPTIONS } = state;
 const { changed, DESKTOP, feed, find, go, has, NOON, open, pass, PHONE, resize, root, settle, textOf, textsOf, use } =
   app;
 const runTo = async (...args: Parameters<typeof withRun>) => {
@@ -84,7 +85,7 @@ describe('XC route finder in Route pane', () => {
     eq([activeSchedule(S.route, msOf(S.t), undefined, S.model), routeSpeedNow()], [null, { ...own0, schedule: null }]);
     expect(speedNow()).toBeCloseTo(own0.speed, 3);
     eq([speedName(), /routeMode=ground|routeSchedule=/.test(out)], ['Average speed', false]);
-    expect(routeShot()?.svg).toContain('Average speed ');
+    expect(routeText()).toContain('Average speed ');
 
     follow(parsed);
     expect(S.route.scheduledPolar).toBe('pg-sport');
@@ -277,18 +278,17 @@ describe('XC route finder in Route pane', () => {
     use(changed({ week: weekSpy, xcRoutes: xcSpy }));
     await go('route-page:xc', 'route-xc:fai');
     const prev = S.route.points;
-    S.route.history = [...S.route.history, { ...S.route, points: prev }];
-    Object.assign(S.route, { points: [xy(47.65, 11.85), ...prev.slice(1)], isDragged: true });
+    pull([xy(47.65, 11.85), ...prev.slice(1)]);
     probe();
     await settle();
     const near = (cs: readonly (readonly unknown[])[]) =>
       cs.some(([p]) => Math.abs((p as { lat: number }).lat - 47.65) < 0.05);
     eq([near(weekSpy.mock.calls), near(xcSpy.mock.calls)], [false, false]);
-    S.route.isDragged = false;
+    cancelRouteDrag();
   });
 
   it('preserves pending provenance past the 260 ms writeback delay on cold load, then writes back only verified schedules', async () => {
-    writeBack(root, null);
+    onTestFinished(writeBack(root, null));
     resize(DESKTOP);
     await open('route', 'route-page:xc', 'route-xc:fai');
     const orig = routeRun()!;

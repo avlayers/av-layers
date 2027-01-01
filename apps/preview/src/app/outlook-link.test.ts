@@ -87,7 +87,7 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame
   } as unknown as PreviewContext;
   const session = createForecastSession({
-    api: { rollbacks: new RollbackHistory(), latest, catalog: async () => [], run: vi.fn() } as never, writer: store.writer, intent: ctx.intent,
+    api: { rollbacks: new RollbackHistory(), latest, catalog: async () => [], run: vi.fn() } as never, writer: store.writer, intent: ctx.intent, forecast: ctx.forecast,
     center: () => ZURICH, mapFailed: () => false, aborted: () => false, now: () => NOW,
     hooks: {
       onLoading: model => live.point.loading(model),

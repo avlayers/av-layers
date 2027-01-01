@@ -1,13 +1,14 @@
 /** The back button of the device closes panes and pages before it leaves the app. While one is open, the history has one entry for it. */
-import { act, define, foldPages, isIn3d, isReliefLast, isWide, render, S } from '@av/state';
+import { act, cancelRouteDrag, define, foldPages, isIn3d, isReliefLast, isWide, render, S } from '@av/state';
 import { paneView } from '../parts/panes.ts';
 import { closeReliefMenu } from '../relief/menu.ts';
 
 define({
   /** Closes what opened last. In the wide layout a launch always shows a page. */
   back() {
-    if (S.naming) return act('named');
+    cancelRouteDrag();
     if (S.full) return act('shut');
+    if (S.naming) return act('named');
     if (S.isPicking) return act('layers');
     if (closeReliefMenu()) return;
     if (paneView(S.pane)?.deselect?.()) return;

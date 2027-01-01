@@ -20,7 +20,7 @@ import {
 import { glideNow } from '../glide/model.ts';
 import { nameOfTurn } from '../map/near.ts';
 import { landsAt, roughText, routeNow, routeSpeedNow, verdictAlong } from '../route/flight.ts';
-import { linkTo, sendLink } from './send.ts';
+import { exportStatus, linkTo, sendLink } from './send.ts';
 
 export interface Arrival {
   readonly at: Pos;
@@ -84,8 +84,15 @@ export function endNow(): End | null {
     return { at, t: null };
   }
   const arrival = statedArrival();
-  if (arrival !== null)
-    return { at: S.route.points.at(-1)!, t: S.t + (arrival - linked!.ms) / HOUR_MS, source: 'Landing, as sent' };
+  if (arrival !== null) {
+    const status = exportStatus();
+    return {
+      at: S.route.points.at(-1)!,
+      t: S.t + (arrival - linked!.ms) / HOUR_MS,
+      source: 'Landing, as sent',
+      isWaiting: status === 'pending' || status === 'unavailable'
+    };
+  }
   return routeEnd() ?? glideEnd();
 }
 
@@ -119,9 +126,8 @@ define({
     const zone = zoneLabel(end);
     const time = roughText(timeText(inTens(end.t)), !!end.rough) + (zone && ` ${zone}`);
     const mark = end.source === NO_WIND ? ', without wind' : '';
-    return sendLink(
-      linkTo({ toDriver: true, arrival: statedArrival() }),
-      `Pickup at ${nameOfTurn(end.at)}, ${time}${mark}`
-    );
+    const url = linkTo({ toDriver: true, arrival: statedArrival() });
+    if (!url) return;
+    return sendLink(url, `Pickup at ${nameOfTurn(end.at)}, ${time}${mark}`);
   }
 });

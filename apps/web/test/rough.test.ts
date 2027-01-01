@@ -5,7 +5,7 @@ import { distance, step, type Pos } from '@av/pilot';
 import { render, S } from '@av/state';
 import { noon } from '../../../packages/pilot/test/noon.ts';
 import { routeNow } from '../src/route/flight.ts';
-import { routeShot } from '../src/share/shot/route.ts';
+import { routeText } from '../src/share/text/route.ts';
 import { changed, go, nameOf, open, setLine, settle, textOf, textsOf, use } from './app.ts';
 import { calm, calmWeek } from './weather.ts';
 
@@ -56,7 +56,7 @@ it('marks rough arrivals on missing wind across legs, map labels, route head, pi
     await settle();
     const tp2Label = textOf('[data-id="turn-2"] span');
     const tp2Name = nameOf('[data-id="turn-2"]');
-    const shotText = routeShot()!.text;
+    const shotText = routeText()!;
     await go('show:pickup');
     const pickupHidden = [...document.querySelectorAll('.pickup-when b [aria-hidden="true"]')].map(
       el => el.textContent

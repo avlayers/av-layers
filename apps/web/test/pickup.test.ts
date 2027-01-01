@@ -11,7 +11,7 @@ import { calmWeek } from './weather.ts';
 
 describe('a pickup link', () => {
   const way = () => find('.pickup a').getAttribute('href');
-  const pickupLink = () => new URL(linkTo({ toDriver: true })).search;
+  const pickupLink = () => new URL(linkTo({ toDriver: true })!).search;
   const unavailable = () => {
     expect(textOf('.pickup-when')).toBe('Arrival unavailable');
     expect(has('.pickup-note, [data-act="send-driver"]')).toBe(false);

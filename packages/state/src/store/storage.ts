@@ -117,7 +117,11 @@ export interface Entry {
   /** The text for the current state; null to remove the entry. */
   write(): string | null;
   /** Reads a stored text into the state. Values that are missing or not valid are skipped. */
-  read(text: string | null): void;
+  read(text: string | null, store?: Store | null): void;
+  /** A legacy field replaced by this entry. Only remove it after the replacement was saved. */
+  readonly obsoleteKey?: string;
+  /** Choose a backward-compatible encoding at write time, independently of local change detection. */
+  forStorage?(text: string, store: Store | null): string;
   merge?(before: string | null, own: string | null, latest: string | null): string;
   /** All windows share the entry, so another one can change it. */
   readonly isShared?: true;

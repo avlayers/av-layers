@@ -191,14 +191,8 @@ interface Land {
   readonly relief: Relief;
   readonly zones: readonly Airspace[];
 }
-interface Look {
-  /** Distance of the wing from the start, m. When omitted, only the static profile is drawn. */
-  readonly along?: number;
-  /** The height at the start can be dragged. */
-  readonly hasHandle?: boolean;
-}
 /** Everything but the wing. */
-function sceneArt(paper: Paper, zones: readonly Airspace[], hasHandle: boolean): string {
+function sceneArt(paper: Paper, zones: readonly Airspace[]): string {
   const { line } = paper;
   const { contact, hasWind } = line;
   const { areas, names } = airspaceAlong(line.steps, zones, paper);
@@ -210,7 +204,7 @@ function sceneArt(paper: Paper, zones: readonly Airspace[], hasHandle: boolean):
     directArt(paper),
     groundArt(paper),
     lineArt(paper),
-    hasHandle ? handleArt(paper) : '',
+    handleArt(paper),
     hasWind && contact ? '' : flagArt(paper),
     heightLines(paper),
     ...names.map(({ art }) => art),
@@ -224,14 +218,14 @@ interface Scene {
 }
 const framed = (line: Glide, w: number, h: number, art: string): string =>
   drawing('', { width: w, height: h, label: `Glide profile${line.hasWind ? `: ${arrivalText(line)}` : ''}` }, art);
-/** The last views. They stay the same while the wing moves. One on the page and one to share have different sizes. */
-const scenes = new Cache<string, Scene>(2);
-const sceneOf = (line: Glide, { start, relief, zones }: Land, w: number, h: number, hasHandle: boolean): Scene =>
+/** The last view. It stays the same while the wing moves. */
+const scenes = new Cache<string, Scene>(1);
+const sceneOf = (line: Glide, { start, relief, zones }: Land, w: number, h: number): Scene =>
   scenes.of(
-    `${w}|${h}|${hasHandle}`,
+    `${w}|${h}`,
     () => {
       const paper = paperOf(line, start, relief, w, h);
-      const art = sceneArt(paper, zones, hasHandle);
+      const art = sceneArt(paper, zones);
       return { paper, art, svg: framed(line, w, h, art) };
     },
     [
@@ -253,17 +247,8 @@ const sceneOf = (line: Glide, { start, relief, zones }: Land, w: number, h: numb
       S.model
     ]
   );
-export function glideProfile(
-  line: Glide,
-  land: Land,
-  w: number,
-  h: number,
-  { along, hasHandle = true }: Look = {}
-): string {
-  const scene = sceneOf(line, land, w, h, hasHandle);
-  if (along === undefined) return scene.svg;
-  return framed(line, w, h, scene.art + wingArt(scene.paper, along));
-}
+/** Everything but the wing, which `glideWingArt` draws over it. */
+export const glideProfile = (line: Glide, land: Land, w: number, h: number): string => sceneOf(line, land, w, h).svg;
 /** The wing for the same picture, `along` m from the start. */
 export const glideWingArt = (line: Glide, land: Land, along: number, w: number, h: number): string =>
-  drawing('wing-over', { width: w, height: h }, wingArt(sceneOf(line, land, w, h, true).paper, along));
+  drawing('wing-over', { width: w, height: h }, wingArt(sceneOf(line, land, w, h).paper, along));

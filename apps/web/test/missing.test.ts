@@ -24,7 +24,7 @@ import { reachPaint } from '../src/glide/reach/index.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/stage.ts';
 import { placeOf } from '../src/paint/place.ts';
-import { launchShot } from '../src/share/shot/index.ts';
+import { launchText } from '../src/share/text/launch.ts';
 import { forecastOf } from '../src/paint/forecast.ts';
 import { inkOn } from './pens.ts';
 import { calm, calmWeek, STORM, type Weather } from './weather.ts';
@@ -128,18 +128,14 @@ describe('while data are loading', () => {
     };
     expect([await dayWith(() => LOADING), await dayWith(() => blank('outside'))]).toEqual(['Loading', 'No data']);
   });
-  it('pictures and links wait, and nothing is called missing', async () => {
-    const LINK = '?site=47.09860,11.32430&sent=2026-08-12T18:00Z';
-    const isWaiting = (): boolean => has(':is(.picture-wait, .shot[data-wait])');
-    for (const acts of [['open:elfer', 'show:share'], [LINK]]) {
-      use(changed({ week: () => LOADING }));
-      await open(...acts);
-      const words = document.body.textContent;
-      expect([isWaiting(), /No data|No forecast|Not known/.test(words)], acts.join()).toEqual([true, false]);
-      use(feed);
-      await settle();
-      expect(isWaiting()).toBe(false);
-    }
+  it('a shared link waits, and nothing is called missing', async () => {
+    const isWaiting = (): boolean => has('.picture-wait');
+    use(changed({ week: () => LOADING }));
+    await open('?site=47.09860,11.32430&sent=2026-08-12T18:00Z');
+    expect([isWaiting(), /No data|No forecast|Not known/.test(document.body.textContent)]).toEqual([true, false]);
+    use(feed);
+    await settle();
+    expect(isWaiting()).toBe(false);
   });
   it('the list of launches is not empty', async () => {
     for (const [launches, isEmpty] of [
@@ -239,7 +235,7 @@ describe('an hour that is not known', () => {
     const said = async (more: Weather): Promise<readonly (string | undefined)[]> => {
       use(eachHour(hour => calm(hour, more)));
       await open('open:elfer');
-      const [, message] = /13:00: ([^.]*)\./.exec(launchShot(S.site!, S.t).text) ?? [];
+      const [, message] = /13:00: ([^.]*)\./.exec(launchText(S.site!, S.t)) ?? [];
       return [dayVerdictText(launchBars(S.site!, 0)), message];
     };
     const [day] = await said({});

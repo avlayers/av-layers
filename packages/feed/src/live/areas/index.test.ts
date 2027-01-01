@@ -1,11 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
+import { deferred } from '~tests/client-fetch';
+import { ApiClient } from '@av/client';
+import type { Decisions } from '@av/client/rollback';
+import * as parent from '@av/packs/parent';
 import type { Packs, PacksState } from '@av/packs/session';
 import { POLICY_KEY } from '@av/versions';
 import { latLon } from '@av/pilot';
 import { valueOf } from '../../reading.ts';
 import { createLiveFeed } from '../index.ts';
 import { hostOf, idle, NOW, session, V1 } from '../../../test/areas.ts';
-import { createLiveAreas, type OfflineHost } from './index.ts';
+import { createLiveAreas, mergeWithdrawals, type OfflineHost } from './index.ts';
+
+const HOUR = 3_600_000;
 
 const areasOf = (packs: Packs, host: OfflineHost) =>
   createLiveAreas({
@@ -159,6 +165,23 @@ describe('offline areas from @av/packs', () => {
     areas.read().choose('any');
     expect([settings.get(POLICY_KEY), areas.read().policy]).toEqual(['any', 'any']);
   });
+});
+
+it.each([false, true])('applies late withdrawals only while live (disposed: %s)', async disposed => {
+  const client = new ApiClient({ baseUrl: 'https://example.test' });
+  const life = new AbortController();
+  const held = deferred<ReturnType<Decisions['values']>>();
+  const read = vi.spyOn(parent, 'readWithdrawals').mockReturnValueOnce(held.promise);
+  try {
+    const check = mergeWithdrawals(client, () => NOW, life.signal);
+    if (disposed) life.abort();
+    const decisions: Decisions = new Map([['a', ['a', NOW + HOUR]]]);
+    held.resolve(decisions.values());
+    await check;
+    expect(client.isWithdrawn('gfs', 'a')).toBe(!disposed);
+  } finally {
+    read.mockRestore();
+  }
 });
 
 describe('the engine chunk', () => {

@@ -11,6 +11,7 @@ import {
   OVERLAYS,
   runsAtMiddle,
   S,
+  toggleLayers,
   XC_SHAPES,
   XC_WINDOWS,
   type LayerId
@@ -47,8 +48,7 @@ const setXc = (patch: Partial<typeof S.xc>, key: string): void => {
 /** The last map style without pictures. */
 let drawnLand = plainLand;
 define({
-  /** Opens and closes the picker. */
-  layers: () => assign(S, { isPicking: !S.isPicking, more: null }),
+  layers: toggleLayers,
   layer: id => show(named([...COLOURS, 'call'], id)),
   'next-layer'(by) {
     /* without a layer it starts at the first or the last one */

@@ -73,9 +73,13 @@ export function createRuns(
     const stop = api.onWithdrawal(() => requests.notify());
     signal.addEventListener('abort', stop, { once: true });
   }
-  const catalogue = createCatalogue(api, requests, now, storage);
-  const { listed, run } = catalogue;
-  const renew = createSuccession(catalogue, api, requests, signal);
+  const catalogue = createCatalogue(api, requests, now, storage, signal);
+  const { listed, run, checkDevice } = catalogue;
+  const renewRuns = createSuccession(catalogue, api, requests, signal);
+  const renew = async (): Promise<boolean> => {
+    if (checkDevice) await checkDevice();
+    return renewRuns();
+  };
   const reach = createReach(api, requests, isMoving);
   const known = new Cache<string, Reading<readonly ModelId[]>>(MAX_PLACES);
   const models = (place: LatLon): Reading<readonly ModelId[]> => {
@@ -131,6 +135,6 @@ export function createRuns(
     const tail = lack?.state !== 'loading' ? withLongestMap(pool, later, [first, ...later]) : later;
     return ready([first, ...tail], lack);
   };
-  return { over, chain, renew, leaveOut: reach.leaveOut };
+  return { over, chain, renew, checkDevice, leaveOut: reach.leaveOut };
 }
 export type Runs = ReturnType<typeof createRuns>;

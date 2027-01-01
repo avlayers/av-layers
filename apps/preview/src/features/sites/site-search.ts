@@ -1,3 +1,4 @@
+import { coordinateText, decimalDegrees } from '@av/client/coordinates';
 import { baseUnitSystem, formatAltitude, formatNumber, type DisplayUnits, type GeoPoint } from '@av/client';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, METRES_PER_MILE } from '@av/contracts/units';
 import { spotKey } from './saved-places';
@@ -55,7 +56,7 @@ const validPoint = (lat: number, lon: number): GeoPoint | null =>
 
 /** Parses decimal, cardinal N/S/E/W, DMS, `geo:`, or map URLs (Google, Apple, OSM, Windy, AV Layers), or null. */
 export function parsePoint(query: string): GeoPoint | null {
-  const s = query.trim();
+  const s = coordinateText(query.trim());
   if (!s) return null;
   const pair = /(?:^|[?&#])(?:site|ll|coordinate|q|query)=([+-]?\d{1,2}(?:\.\d+)?)(?:,|%2C)(?:\s|%20|\+)*([+-]?\d{1,3}(?:\.\d+)?)(?=[&#\s]|$)/i.exec(s)
     ?? /!3d([+-]?\d{1,2}(?:\.\d+)?)!4d([+-]?\d{1,3}(?:\.\d+)?)(?=[!/?&#\s]|$)/.exec(s)
@@ -84,12 +85,7 @@ export function parsePoint(query: string): GeoPoint | null {
   const h1 = h1a ?? h1b, h2 = h2a ?? h2b;
   if ((h1a && h1b) || (h2a && h2b) || Boolean(h1) !== Boolean(h2)) return null;
   if ((h1 && /^[+-]/.test(d1!)) || (h2 && /^[+-]/.test(d2!))) return null;
-  const toDeg = (d: string, m: string, sec: string | undefined, hemi: string | undefined) => {
-    const min = Number(m), ss = sec ? Number(sec) : 0;
-    if (min >= 60 || ss >= 60 || (sec && m.includes('.'))) return Number.NaN;
-    return (Math.abs(Number(d)) + min / 60 + ss / 3600) * (hemi ? (/^[sw]$/i.test(hemi) ? -1 : 1) : (d.startsWith('-') ? -1 : 1));
-  };
-  return validPoint(toDeg(d1!, m1!, s1, h1), toDeg(d2!, m2!, s2, h2));
+  return validPoint(decimalDegrees(d1!, m1!, s1, h1), decimalDegrees(d2!, m2!, s2, h2));
 }
 
 const nearestFirst = (a: SiteHit, b: SiteHit) => a.distanceM - b.distanceM;

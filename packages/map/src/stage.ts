@@ -16,7 +16,7 @@ import {
   type Range,
   type Size
 } from './camera.ts';
-import { Gestures, type Drag, type Point } from './gestures.ts';
+import { Gestures, type Drag, type Point, type TapGuard } from './gestures.ts';
 import type { Name } from './names.ts';
 
 /** The tiles of satellite pictures: their address, their size in px, and the deepest zoom that has any. */
@@ -54,6 +54,8 @@ export type Parts = 'all' | 'labels';
 /** Something on the map that can be dragged. */
 export type MapDrag = Drag<Pos>;
 interface MapHandlers {
+  /** Capture the view that should receive a delayed tap. */
+  tapGuard?(): TapGuard;
   /** A tap on the map. */
   tap(at: Pos): void;
   /** A tap on a mark, or Enter. */
@@ -101,6 +103,7 @@ export class Stage {
   /** The land has changed since its last drawing. */
   private hasNewLand = false;
   private frame = 0;
+  private afterFrame: (() => void) | undefined;
   /** What the next frame has to draw. */
   private parts: Parts = 'labels';
   private glide = 0;
@@ -134,6 +137,7 @@ export class Stage {
           this.zoom(by, ...middle);
         },
         zoom: (by, at) => this.zoom(by, ...(at ?? [])),
+        ...(handlers.tapGuard && { tapGuard: handlers.tapGuard }),
         tap: at => handlers.tap(at),
         pressMark: mark => handlers.pressMark(mark),
         doubleTap: at => this.zoom(DOUBLE_TAP_ZOOM, ...at),
@@ -242,14 +246,22 @@ export class Stage {
     if (!is) this.redraw();
   }
 
-  redraw(): void {
+  /** Repeated requests share one frame and its completion, even when drawing is skipped. */
+  redraw(finish?: () => void): void {
+    if (finish) this.afterFrame = finish;
     this.request('all');
   }
   private request(parts: Parts): void {
     if (parts === 'all') this.parts = parts;
     this.frame ||= requestAnimationFrame(() => {
       this.frame = 0;
-      this.draw(this.parts);
+      const finish = this.afterFrame;
+      this.afterFrame = undefined;
+      try {
+        this.draw(this.parts);
+      } finally {
+        finish?.();
+      }
     });
   }
   draw(asked: Parts = 'all'): void {

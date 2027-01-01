@@ -1,5 +1,5 @@
+import { reportPanel } from '../../app/exclusive-panels';
 // @vitest-environment happy-dom
-import { routeAside } from '../../app/route-wiring';
 import { waitFor } from '~tests/wait-for.js';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { options, render, type VNode } from 'preact';
@@ -429,10 +429,10 @@ it('puts Sounding and Meteogram as named icons under Windgram; a long press name
   const icons = [...actions.querySelectorAll<HTMLButtonElement>('.point-action-icons > button')];
   expect(icons.map(icon => [icon.dataset.pointAction, icon.getAttribute('aria-label'), icon.textContent])).toEqual([['sounding', 'Sounding (Skew-T)', ''], ['meteogram', 'Meteogram', '']]);
   expect(actions.querySelector('[data-point-action="route"]')!.textContent).toBe('Route');
-  routeAside.value = true;
+  reportPanel('aside', true);
   render(<PointCard view={store.view} commands={{ ...cardCommands, hint, pointAction }} />, host);
   expect(actions.querySelector('[data-point-action="route"]')!.textContent).toBe('Add');
-  routeAside.value = false;
+  reportPanel('aside', false);
   const meteogram = icons[1]!;
   meteogram.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
   vi.advanceTimersByTime(500);

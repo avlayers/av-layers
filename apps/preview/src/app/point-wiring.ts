@@ -60,6 +60,7 @@ interface PointWiringOptions {
   readonly previous?: PointSessionOptions['previous'];
   /** The Windgram collapsed to its card, or the point closed: a temporary GFS view ends here. */
   readonly onWindgramExit?: () => void;
+  readonly requestPanel?: () => () => boolean;
   /** Transient status hint shown when the lazy point chunk fails to load. */
   readonly hint?: (text: string) => void;
 }
@@ -96,7 +97,7 @@ export interface PointWiring {
   collapse(): void;
   /** Opens or closes the day-wind ribbon for the active point, syncing anchor and camera clearance. */
   toggleWind?(open?: boolean): void;
-  /** Disconnects the desktop card anchor observer on suspend or disposal. */
+  /** Disconnects the desktop card anchor observer when the page is disposed. */
   clearAnchor?(): void;
   /** One level back: a full-screen Windgram to its card size, the Windgram to the card, day wind to the card, the card (or a Windgram opened directly) to closed. */
   back(): void;
@@ -419,7 +420,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   function shownAs(): PointOpenView {
     return !view.point.value.expanded ? 'card' : direct ? 'windgram' : 'expanded';
   }
-  function open(point: Coords, mode: PointOpenView = 'card', opened?: () => void, openOptions?: { readonly push?: boolean }): Promise<void> {
+  function open(point: Coords, mode: PointOpenView = 'card', opened?: () => void, openOptions?: { readonly push?: boolean }, accept?: () => boolean): Promise<void> {
     // A hold not waiting yet follows the point picked; picking another ends a waiting hold or a shared site's reservation.
     if (held && !held.waiting) held.point = point;
     else if (held || (!coords && view.point.value.open && view.point.value.at !== point)) wiring.close();
@@ -429,7 +430,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     writer.point(mode === 'card' ? { expanded: false, full: false } : { expanded: true, windOpen: false });
     // Show the target while the card loads. A committed card and its marker move together.
     if (!view.point.value.open && options.build()) marker.show(point);
-    return feature.open(point, opened).finally(() => {
+    return feature.open(point, opened, accept).finally(() => {
       if (feature.current || feature.pending) return;
       if (!view.point.value.open) marker.clear();
       nextPush = true; direct = was.direct;
@@ -469,7 +470,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     setFullPushed: pushed => { fullPushed = pushed; },
     at: () => coords && view.point.value.open ? { ...coords, ...(site ? { name: site } : {}), ...(spot?.altitude !== undefined ? { altitude: spot.altitude } : {}) } : null,
     syncPosition() { marker.sync(); anchor.sync(); },
-    open, shownAs,
+    open: (at, mode, opened, opts) => open(at, mode, opened, opts, options.requestPanel?.()), shownAs,
     activeView: () => comparing ? 'models' : (wanted ?? activeChart),
     back() {
       const pt = view.point.value;

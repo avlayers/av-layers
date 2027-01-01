@@ -71,6 +71,7 @@ interface LiveParts {
   glide?: ReturnType<typeof import('./glide-wiring').createGlideWiring>;
   openGlide?: (at: GeoPoint & { readonly name?: string }, destination?: GeoPoint, options?: GlideOpenOptions) => Promise<void>;
   clearAside?: () => void;
+  cancelPanel?: () => boolean;
   /** Starts the terrain fallback timer once the first forecast is requested, or reveals terrain at once when none can load. */
   armTerrain?: (now?: boolean) => void;
   packs: PackWiring | null;

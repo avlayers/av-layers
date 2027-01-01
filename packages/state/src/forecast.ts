@@ -129,12 +129,13 @@ export function runAt(place: LatLon, t: number, choice: Choice = chosen()): Run 
 }
 /** Route origin frozen to the pre-drag position while turnpoint 0 is being dragged. */
 export const stableOrigin = (points: readonly Pos[]): Pos | undefined =>
-  S.route.isDragged && points === S.route.points ? (S.route.history.at(-1)?.points[0] ?? points[0]) : points[0];
+  points === S.route.points ? (S.route.beforeDrag?.points[0] ?? points[0]) : points[0];
 /** The active run at the route start only when a scheduled route is open in the Route pane (frozen during drags). */
 export const routeRun = (): Run | null | undefined => {
   const first = stableOrigin(S.route.points);
   if (S.pane !== 'route' || S.route.points.length < 2 || !S.route.scheduledRun || !first) return null;
-  return known(weekOf(latLon(first)))?.run(fullHour(S.t));
+  const week = known(weekOf(latLon(first)));
+  return week && week.run(fullHour(S.t));
 };
 /** A run in words: `ICON-EU run 08:00`. */
 export const runText = ({ name, forced }: Pick<Run, 'name' | 'forced'>): string => `${name} run ${momentText(forced)}`;

@@ -1,3 +1,4 @@
+import { setSingleKeysEnabled } from '../controls/single-keys';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { Window } from 'happy-dom';
@@ -94,6 +95,23 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
       host
     );
   }
+
+  it.each([true, false])('respects the single-key preference for slash (enabled=%s)', async enabled => {
+    vi.stubGlobal('localStorage', win.localStorage);
+    try {
+      setSingleKeysEnabled(enabled);
+      mountDirectory(makeCatalog(makeSites(1, 'FR', ['Savoie'])));
+      await flush();
+      const link = host.querySelector<HTMLAnchorElement>('.launch-card-link')!;
+      const field = host.querySelector<HTMLInputElement>('.launches-search')!;
+      link.focus();
+      const key = new win.KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true });
+      link.dispatchEvent(key as unknown as Event);
+      expect(key.defaultPrevented).toBe(enabled);
+      expect(document.activeElement).toBe(enabled ? field : link);
+      expect(field.getAttribute('aria-keyshortcuts')).toBe(enabled ? '/' : null);
+    } finally { vi.unstubAllGlobals(); }
+  });
 
   it('keeps an unmapped hour for a new site and withholds map links on the way', async () => {
     win.history.replaceState(null, '', '?model=gfs&run=pinned&t=2026-12-26T06:00Z&map=off');

@@ -51,7 +51,6 @@ export const icons = {
   play: '<path d="M7.5 5l11 7-11 7z"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/>',
   lock: '<path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>',
-  camera: '<path d="M4 7.5h4l1.5-2.5h5L16 7.5h4v11H4z"/><circle cx="12" cy="13" r="3.2"/>',
   file: '<path d="M6 3.5h8l4 4v13H6zM14 3.5V8h4"/>',
   eye: '<path d="M2 12c3-5 6.5-7 10-7s7 2 10 7c-3 5-6.5 7-10 7s-7-2-10-7z"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/>',
   slope:

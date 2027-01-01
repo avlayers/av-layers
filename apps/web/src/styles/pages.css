@@ -220,10 +220,6 @@
     width: 100%;
     height: auto;
   }
-  .shot[data-wait] {
-    min-height: 330px;
-    background: var(--wm-tile);
-  }
   .shot-bar {
     background: var(--wm-paper);
   }
@@ -235,6 +231,10 @@
     max-width: 420px;
     margin: 0 auto;
     padding: var(--wm-space-2xl) 0;
+  }
+  .share-maps {
+    max-width: 420px;
+    margin: 0 auto;
   }
   .share-options .button {
     display: grid;

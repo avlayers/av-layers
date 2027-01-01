@@ -272,7 +272,7 @@ it('sweeps a displaced launch only after its replacement finishes with a live he
     for (const pack of packs.state().packs) await db.put('packs', {
       ...pack, ...ready, ...(pack.id === launchPack(oldest) ? { siteVersion: 'old', airspaceTag: 'old' } : {})
     });
-    await markPoint(db, build.buildId, oldest);
+    for (const site of launches.slice(1)) await markPoint(db, build.buildId, site);
     await packs.sync(saved);
     expect(sync).toHaveBeenCalledTimes(8);
     expect(packs.state().failed).toBe('network');
@@ -295,15 +295,16 @@ it('sweeps a displaced launch only after its replacement finishes with a live he
     expect(await hasPoint(db, build.buildId, oldest)).toBe(true);
 
     // A completed transfer with missing chunks is still partial.
-    for (const whole of [false, true]) {
+    for (const [whole, marked] of [[false, false], [true, false], [true, true]] as const) {
       sync.mockImplementationOnce(async () => {
         const replacement = { ...(await db.get('packs', id))!, ...ready, whole };
         await db.put('packs', replacement);
+        if (marked) await markPoint(db, build.buildId, launches[0]!);
         return replacement;
       });
       await packs.sync(saved, true, id);
-      expect(packs.state().packs).toHaveLength(whole ? 8 : 9);
-      expect(await hasPoint(db, build.buildId, oldest)).toBe(!whole);
+      expect(packs.state().packs).toHaveLength(marked ? 8 : 9);
+      expect(await hasPoint(db, build.buildId, oldest)).toBe(!marked);
     }
   } finally { sync.mockRestore(); db.close(); packs.dispose(); }
 });
@@ -319,6 +320,7 @@ it('bounds displaced packs to eight and preserves a launch re-created by another
     for (const pack of packs.state().packs) await db.put('packs', {
       ...pack, whole: true, builds: [build], siteVersion: 'old', airspaceTag: 'old'
     });
+    for (const site of launches.slice(-8)) await markPoint(db, build.buildId, site);
     await packs.retitle({ ...saved, launches: launches.slice(2) });
     await packs.retitle(saved);
     expect(packs.state().packs).toHaveLength(16);

@@ -42,7 +42,7 @@ function run(root: HTMLElement): void {
       memory,
       landAfter: settled,
       /* areas are drawn offline by the worker */
-      offline: 'serviceWorker' in navigator ? async () => (await import('./shell/offline.ts')).host : undefined,
+      offline: 'serviceWorker' in navigator ? () => import('./shell/offline.ts').then(m => m.host) : undefined,
       isMoving: isMapMoving,
       /* a route kept in v1 has its area, which keepsPacks() reads */
       tracksAreas: () => keepsPacks() || S.saved.length > 0
@@ -66,7 +66,7 @@ function run(root: HTMLElement): void {
     },
     async ground(look) {
       await settled;
-      return (await loadWithRetry(async () => (await import('./map/land.ts')).land))(look);
+      return (await loadWithRetry(() => import('./map/land.ts').then(m => m.land)))(look);
     },
     settled
   });

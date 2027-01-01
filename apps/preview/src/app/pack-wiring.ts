@@ -1,3 +1,4 @@
+import { packsOpen, reportPanel } from './exclusive-panels';
 import { MINUTE_MS } from '@av/contracts/time';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { signal, type ReadonlySignal } from '@preact/signals';
@@ -20,7 +21,7 @@ export { launchPack, ROUTE_PACK, routePackBounds };
 export interface PackState { readonly status: PackStatus; readonly percent?: number; readonly route?: string }
 
 /** For the Settings button's mark and per-pack controls: open state, running progress (0–1), failure, whole flag, and per-pack states. */
-export const packsOpen = signal(false), packsProgress = signal<number | null>(null), packsFailed = signal(false), packsHeld = signal(false);
+export const packsProgress = signal<number | null>(null), packsFailed = signal(false), packsHeld = signal(false);
 export const packStates = signal<ReadonlyMap<string, PackState>>(new Map());
 /** Models with a live run held on the device, updated by the packs chunk once loaded. */
 export const heldModels = signal<ReadonlySet<ModelId>>(new Set());
@@ -133,6 +134,7 @@ export interface PackWiring extends Pick<PackSession, 'escape' | 'retitle'> {
  */
 export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progress'> & {
   readonly load: () => Promise<PackPanelModule>;
+  readonly requestPanel?: () => () => boolean;
   readonly signal: AbortSignal;
   /** Resolves once the first forecast is visible, or after the startup fallback timeout. */
   readonly whenReady?: (signal: AbortSignal) => Promise<void>;
@@ -151,7 +153,7 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
     ...deps,
     opened: open => {
       const was = packsOpen.peek();
-      packsOpen.value = open;
+      reportPanel('packs', open);
       deps.root.toggleAttribute('data-packs', open);
       if (open !== was) deps.onOpenChange?.(open);
     },
@@ -225,7 +227,11 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   deps.signal.addEventListener('abort', onNetworkChange(reconnect), { once: true });
   deps.signal.addEventListener('abort', () => { clearTimeout(timer); packStates.value = new Map(); heldModels.value = new Set(); heldAreas.value = []; }, { once: true });
   return {
-    toggle: () => { armKeep(); return ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => { if (!deps.signal.aborted) deps.hint('Couldn\'t load downloads'); }); },
+    toggle() {
+      const accept = deps.requestPanel?.() ?? (() => !deps.signal.aborted);
+      armKeep();
+      return ready().then(packs => { if (accept()) packs.toggle(); }, () => { if (accept()) deps.hint("Couldn't load downloads"); });
+    },
     escape: () => session?.escape() ?? false,
     // On a metered link or offline, a star only lists its pack and an unstar drops and sweeps it locally without starting a download.
     saved: () => {

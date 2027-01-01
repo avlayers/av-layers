@@ -1,5 +1,6 @@
+import { reportPanel } from './exclusive-panels';
 import { expect, it, vi } from 'vitest';
-import { createRouteWiring, routeAside, routeOpen } from './route-wiring';
+import { createRouteWiring } from './route-wiring';
 import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_RECENT_KEY } from '@av/versions';
 
 import { zoneDateKey } from '@av/client';
@@ -11,7 +12,6 @@ import { createCommands, pointCoordsText } from './command-handlers';
 import type { PreviewContext } from './context';
 import { createDisplayOps, type PreviewOps } from './display-ops';
 import { installMapWiring } from './map-wiring';
-import { packsOpen } from './pack-wiring';
 import { createStartup } from './startup';
 import { createUrlWiring } from './url-wiring';
 import { onSpotCameraSettle, spotCameraTarget } from '../features/map/spot-camera';
@@ -334,18 +334,18 @@ it('clearLocationData keeps a route opening from a link and one set aside before
   vi.stubGlobal('localStorage', test.storage);
   test.ctx.live.route = idleRoute(test.ctx, test.ops);
   try {
-    for (const open of [routeOpen, routeAside]) {
+    for (const panel of ['route', 'aside'] as const) {
       test.storage.setItem(ROUTE_KEY, 'route-a');
       test.storage.setItem(ROUTE_RECENT_KEY, JSON.stringify(['route-b 1']));
-      open.value = true;
+      reportPanel(panel, true);
       test.commands.clearLocationData();
-      open.value = false;
+      reportPanel(panel, false);
       expect([test.storage.getItem(ROUTE_KEY), test.storage.getItem(ROUTE_RECENT_KEY)]).toEqual(['route-a', null]);
     }
     test.commands.clearLocationData();
     expect(test.storage.getItem(ROUTE_KEY)).toBeNull();
   } finally {
-    routeOpen.value = routeAside.value = false;
+    reportPanel('route', false); reportPanel('aside', false);
     vi.unstubAllGlobals();
   }
 });
@@ -487,14 +487,14 @@ it('openSite frames broad places without opening PointCard, while coordinates ju
   // Offline download view (packsOpen): frames the point without opening PointCard.
   openPending.mockClear();
   test.pointClose.mockClear();
-  packsOpen.value = true;
+  reportPanel('packs', true);
   try {
     test.commands.openSite({ name: '', lat: 46.5, lon: 7.9 });
     expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [7.9, 46.5], zoom: 11 });
     expect(test.pointClose).not.toHaveBeenCalled();
     expect(openPending).not.toHaveBeenCalled();
   } finally {
-    packsOpen.value = false;
+    reportPanel('packs', false);
   }
 });
 
@@ -833,10 +833,10 @@ it('toggleRoute starts at the open point, and brings back a route set aside behi
   test.commands.toggleRoute();
   expect(fromPoint).toHaveBeenCalledExactlyOnceWith(at);
   expect(toggle).not.toHaveBeenCalled();
-  routeAside.value = true;
+  reportPanel('aside', true);
   test.commands.toggleRoute();
   expect(toggle).toHaveBeenCalledOnce();
-  routeAside.value = false;
+  reportPanel('aside', false);
 });
 
 it('keeps Clouds allowed over Ridge or hidden Cloud cover and clamps clouds=0 when Cloud cover draws again', () => {

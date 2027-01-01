@@ -1,0 +1,130 @@
+/** A shared XC route and the address bar use the same verified schedule. */
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { blank, LOADING } from '@av/feed';
+import { clockNow, msOf, routeRun, S } from '@av/state';
+import { readLink, writeLink } from '@av/state/link';
+import { landsAt, routeNow, routeSpeedNow } from '../src/route/flight.ts';
+import { writeBack } from '../src/shell/writeback.ts';
+import { changed, feed, find, go, has, open, pass, root, settle, tap, use } from './app.ts';
+import { withRun } from './xc-crossing.ts';
+
+const COPY = '[aria-label="Copy link"]';
+const SEND = '[aria-label="Send link and forecast"]';
+const copy = () => find<HTMLButtonElement>(COPY);
+beforeAll(() => writeBack(root, null));
+afterEach(() => history.replaceState(null, '', '/'));
+
+async function scheduledRoute() {
+  await open('route', 'route-page:xc', 'route-xc:fai');
+  const run = routeRun()!;
+  const sent = writeLink(S, clockNow(), { run });
+  const arrival = landsAt(routeNow()!);
+  expect(sent).toContain('routeSchedule=');
+  history.replaceState(null, '', sent);
+  use(changed({ week: () => LOADING }));
+  await open(sent);
+  return { sent, run, arrival };
+}
+it('waits before offering a cold schedule, then opens the link with the same arrival', async () => {
+  const writeText = vi.fn(async (_url: string) => {});
+  const share = vi.fn(async (_data: ShareData) => {});
+  vi.stubGlobal('navigator', { clipboard: { writeText }, share });
+  const { sent, arrival } = await scheduledRoute();
+  await go('show:share');
+  await pass(500);
+  expect(location.search).toBe(sent);
+  expect(copy().disabled).toBe(true);
+  copy().click();
+  find(SEND).click();
+  expect(writeText).not.toHaveBeenCalled();
+  expect(share).not.toHaveBeenCalled();
+  expect(has('[aria-label="Checking XC schedule"]')).toBe(true);
+  const pickup = find('[data-act="show:pickup"]');
+  pickup.focus();
+  use(feed);
+  await settle();
+  await pass(500);
+  expect(document.activeElement).toBe(pickup);
+  expect(copy().disabled).toBe(false);
+  await tap(COPY);
+  await tap(SEND);
+  const url = writeText.mock.calls[0]![0];
+  expect(share.mock.calls[0]![0].url).toBe(url);
+  const query = new URL(url).search;
+  expect(query).toContain('routeSchedule=');
+  expect(readLink(query).route).toEqual(readLink(location.search).route);
+  await open(query);
+  expect(landsAt(routeNow()!)).toBeCloseTo(arrival!, 2);
+});
+it('offers a labelled fallback on failed checks and restores the schedule after retry', async () => {
+  const writeText = vi.fn(async (_url: string) => {});
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  await scheduledRoute();
+  await go('show:share');
+  await pass(400);
+  const retry = vi.fn(() => use(feed));
+  use(changed({ week: () => blank('failed'), retry }));
+  await settle();
+  await pass(400);
+  expect(routeRun()).toBeNull();
+  expect(location.search).not.toContain('routeSchedule=');
+  await tap('[aria-label="Copy link without XC schedule"]');
+  expect(writeText.mock.calls[0]![0]).not.toContain('routeSchedule=');
+  await tap('[aria-label="Retry XC schedule"]');
+  expect(retry).toHaveBeenCalledOnce();
+  await pass(500);
+  expect(location.search).toContain('routeSchedule=');
+  await tap(COPY);
+  expect(writeText.mock.calls.at(-1)![0]).toContain('routeSchedule=');
+});
+it('tracks departure edits despite a terminal blank and never verifies a replaced build', async () => {
+  const { run } = await scheduledRoute();
+  use(changed({ week: () => blank('failed') }));
+  await go('later:1');
+  await pass(800);
+  expect(readLink(location.search).route?.start).toBe(msOf(S.t));
+  expect(location.search).not.toContain('routeSchedule=');
+  use(withRun({ ...run, buildId: 'replacement' }));
+  await go('later:-1', 'show:share');
+  await pass(500);
+  expect(location.search).not.toContain('routeSchedule=');
+  expect(has('[aria-label="Copy link without XC schedule"]')).toBe(true);
+});
+it('routes Settings sharing through schedule verification', async () => {
+  const share = vi.fn(async (_data: ShareData) => {});
+  vi.stubGlobal('navigator', { share });
+  await scheduledRoute();
+  await go('show:settings', 'send-view');
+  expect(share).not.toHaveBeenCalled();
+  expect(S.full).toBe('share');
+  expect(copy().disabled).toBe(true);
+});
+it('waits before forwarding a driver link with a stated arrival and a cold XC schedule', async () => {
+  const share = vi.fn(async (_data: ShareData) => {});
+  vi.stubGlobal('navigator', { share });
+  const { sent } = await scheduledRoute();
+  await open(`${sent}&driver=1&routeArrive=2026-08-13T15:41Z`);
+  const send = () => find<HTMLButtonElement>('[data-act="send-driver"]');
+  expect(send().disabled).toBe(true);
+  await go('send-driver');
+  expect(share).not.toHaveBeenCalled();
+  use(feed);
+  await settle();
+  expect(send().disabled).toBe(false);
+  await go('send-driver');
+  expect(share.mock.calls[0]![0].url).toContain('routeSchedule=');
+});
+
+it('withholds an outdated schedule even when the last available run has the same build ID', async () => {
+  const { run } = await scheduledRoute();
+  use(withRun({ ...run, isBehind: true }));
+  await go('show:share');
+  await pass(500);
+  expect(routeSpeedNow().schedule).toBeNull();
+  expect(location.search).not.toContain('routeSchedule=');
+  expect(has('[aria-label="Copy link without XC schedule"]')).toBe(true);
+  use(withRun({ ...run, isStored: true }));
+  await settle();
+  await pass(500);
+  expect(location.search).toContain('routeSchedule=');
+});

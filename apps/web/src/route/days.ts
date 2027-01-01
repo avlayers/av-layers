@@ -23,7 +23,7 @@ const days = flightBars({
   keyOf: () => flightKey(S.route.points),
   barAt,
   awaited: () => (flight(S.route.points, S.t) ? null : (awaited(S.route.points) ?? LOADING)),
-  isDragged: () => S.route.isDragged
+  isDragged: () => S.route.beforeDrag !== null
 });
 provideBars('route', {
   bars: days.on,

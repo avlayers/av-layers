@@ -76,7 +76,8 @@ export const opening = (at: Pos, otherwise: Command = `here:${placeText(at)}`): 
   openTool()?.tap ? `tap:${placeText(at)}` : otherwise;
 
 /** What a tap on the map or on a mark does. On a phone the layer picker covers the pane that would show it, so the first tap only closes it. */
-export const tapFor = <T extends string>(command: T): T | Command => (S.isPicking && !isWide() ? 'layers' : command);
+export const pickerCoversTool = (): boolean => S.isPicking && !isWide();
+export const tapFor = <T extends string>(command: T): T | Command => (pickerCoversTool() ? 'layers' : command);
 
 const ownTime = (): number | null => openTool()?.time?.() ?? null;
 /** The time bar travels past the last and first hours as it rolls into morning. The map stays within them. */

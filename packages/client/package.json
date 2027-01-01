@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./launch-fit": "./src/client-launch-fit.ts",
+    "./coordinates": "./src/coordinates.ts",
     "./sites": "./src/client-sites.ts",
     "./site-inventory": "./src/site-inventory.ts",
     "./site-version": "./src/site-version.ts",
@@ -22,6 +23,7 @@
     "./contours": "./src/client-contours.ts",
     "./convergence-lines": "./src/client-convergence-lines.ts",
     "./route/*": "./src/route/*.ts",
+    "./xc-tile": "./src/xc-tile.ts",
     "./xc-sample": "./src/xc-sample.ts",
     "./xc": "./src/client-xc.ts",
     "./error-report": "./src/client-error.ts"

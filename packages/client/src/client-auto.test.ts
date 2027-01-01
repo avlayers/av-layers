@@ -3,7 +3,7 @@ import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
 import { ApiClient, isGlobeView, lateRun, rankCatalogModels, resolveAutoBuild, selectAutoFrame } from './index.js';
 import { REGION_A_BOUNDS, REGION_B_POINT, REGION_B_BOUNDS, REGION_A_POINT, autoBuild, autoCatalogRow, autoTime } from '~tests/auto-forecast-fixtures.js';
 import { fixtureBuild, fixtureLatest, rasterFreeBuild } from '~tests/forecast-fixture.js';
-import { fixturePointSample } from '~tests/client-point-fixture.js';
+import { fixturePointBuild, fixturePointSample } from '~tests/client-point-fixture.js';
 
 const selectBestCatalogModel = (options: Parameters<typeof rankCatalogModels>[0]) => rankCatalogModels(options)[0]?.model.model ?? null;
 
@@ -16,6 +16,24 @@ const models = [autoCatalogRow(global.manifest, 27_800), autoCatalogRow(regional
   autoCatalogRow(fine.manifest, 1000), autoCatalogRow(nz.manifest, 3000)];
 
 afterEach(() => { vi.useRealTimers(); });
+
+it.each([true, false])('keeps Auto on a drawable map hour for both fresh and held builds (fromDevice=%s)', async fromDevice => {
+  const build = { ...fixturePointBuild({ frameHours: [71, 72, 75], mapFrameCount: 3 }), fromDevice };
+  const { manifest } = build;
+  const api = {
+    catalog: async () => [{ ...autoCatalogRow(manifest, 25_000), latestBuildId: manifest.buildId }],
+    latest: async () => build,
+    sample: async () => { throw new TypeError('offline'); }
+  };
+  const options = {
+    layers: ['usable-lift-agl'], field: 'sfc-temp-c', lat: 47.3, lon: 11.4, bounds: [5, 44, 13, 48],
+    validTimeMs: Date.parse(manifest.frames[2]!.validTime), now: () => Date.parse(manifest.cycle), signal: new AbortController().signal
+  } as const;
+  for (const holding of [false, true]) {
+    const result = await resolveAutoBuild(api, { ...options, ...(holding ? { currentBuild: build } : {}) });
+    expect(result?.frame.id).toBe(fromDevice ? 'f072' : 'f075');
+  }
+});
 
 it('ranks live coverage by spacing within both advertised time bounds', () => {
   const select = (point: typeof REGION_A_POINT, hour: number, rows = models) => selectBestCatalogModel({ ...point, models: rows,

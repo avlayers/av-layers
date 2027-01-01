@@ -1,18 +1,21 @@
-/** The share page: a picture, a link, and a page for the driver. */
+/** The share page: a link with the forecast in words, the place in a maps app, and a page for the driver. */
 import { useEffect, useState } from 'preact/hooks';
-import { dataVersion, S, type Command } from '@av/state/view';
+import { latLon, type LatLon } from '@av/pilot';
+import { dataVersion, keptRoute, S, type Command } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { paneIcons } from '@av/tokens/pane-icons';
-import { Icon, Loading, spoken, Svg, Word } from '@av/ui';
+import { Icon, Loading, spoken, Word } from '@av/ui';
 import { PageHead } from '../parts/Head.tsx';
-import { copyLink, hasShareSheet, linkTo, sendLink, sendPicture } from './send.ts';
-import { shotNow, type Shot } from './shot/index.ts';
+import { InMaps } from '../places/InMaps.tsx';
+import { hasShareSheet, shareForecast, viewLink } from './send.ts';
+import { textNow } from './text/index.ts';
 
 type OptionProps = {
   readonly icon: IconRef;
   readonly word: string;
   readonly label: string;
   readonly isMain?: boolean;
+  readonly disabled?: boolean;
 } & ({ readonly 'data-act': Command } | { readonly onClick: () => void });
 const Option = ({ icon, word, label, isMain, ...action }: OptionProps) => (
   <button class="button" {...action} aria-label={spoken(word, label)} data-tone={isMain ? 'strong' : undefined}>
@@ -21,75 +24,84 @@ const Option = ({ icon, word, label, isMain, ...action }: OptionProps) => (
   </button>
 );
 
-const sharedLink = (): string => linkTo({ sent: Date.now() });
-
-/** Share exactly what is shown. A feed refresh clears the picture without replacing the focused button. */
-function ShareBody() {
-  const version = dataVersion();
-  const [preview, setPreview] = useState<{ version: number; shot: Shot | null | undefined }>();
-  const [attempt, retry] = useState(0);
-  const shot = preview?.version === version ? preview.shot : undefined;
-  useEffect(() => {
-    let isCurrent = true;
-    const ready = (made: Shot | null | undefined): void => {
-      if (isCurrent) setPreview({ version, shot: made });
-    };
-    void shotNow().then(ready, () => ready(null));
-    return () => {
-      isCurrent = false;
-    };
-  }, [version, attempt]);
-  const canSend = hasShareSheet();
-  return (
-    <>
-      {shot === null ? (
-        <div class="shot">
-          <button
-            class="button"
-            data-act="retry"
-            onClick={() => {
-              setPreview(undefined);
-              retry(attempt + 1);
-            }}
-          >
-            Preview unavailable. Retry
-          </button>
-        </div>
-      ) : (
-        <div class="shot" data-wait={shot ? undefined : ''}>
-          {shot ? <Svg of={shot.svg} /> : <Loading label="Preparing preview" />}
-        </div>
-      )}
-      <div class="share-options">
-        {canSend && (
-          <Option
-            onClick={() => void sendLink(sharedLink(), shot?.text)}
-            icon={paneIcons.message}
-            word="Send"
-            label="Send link and forecast"
-            isMain
-          />
-        )}
-        <Option
-          onClick={() => copyLink(sharedLink())}
-          icon={paneIcons.link}
-          word="Link"
-          label="Copy link"
-          isMain={!canSend}
-        />
-        <Option onClick={() => void sendPicture(shot)} icon="camera" word="Image" label="Send image" />
-        <Option data-act="show:pickup" icon={paneIcons.car} word="Pickup" label="Pickup: place and time" />
-      </div>
-    </>
-  );
+/** Where the view starts: the start of the route or glide, or the open launch or place. Null without one. */
+function startOfView(): { readonly at: LatLon; readonly name: string } | null {
+  if (S.pane === 'route') {
+    const { points } = S.route;
+    return points[0] ? { at: latLon(points[0]), name: keptRoute(points)?.name ?? '' } : null;
+  }
+  if (S.pane === 'glide') {
+    const { from } = S.glide;
+    return from ? { at: from.spot ?? latLon(from.at), name: from.spot?.name ?? '' } : null;
+  }
+  return S.site && { at: S.site, name: S.site.name };
 }
+
+/**
+ * The words are ready before a tap, because a share sheet opens only during one. A feed refresh drops them without replacing the
+ * focused button; a late answer for an older view is ignored.
+ */
+function useForecastText(url: string | null, version: number) {
+  const [told, setTold] = useState<{ url: string; version: number; text: string | null | undefined }>();
+  useEffect(() => {
+    if (!url) return;
+    let current = true;
+    const ready = (text: string | null | undefined): void => {
+      if (current) setTold({ url, version, text });
+    };
+    void textNow(() => current && dataVersion() === version).then(ready, () => ready(null));
+    return () => {
+      current = false;
+    };
+  }, [url, version]);
+  return told?.version === version && told.url === url ? told.text : undefined;
+}
+
 export function Share() {
-  const key = [S.pane, S.site?.id, S.t, linkTo({})].join('|');
+  const { url, kind } = viewLink({ sent: 'preview' });
+  const text = useForecastText(url, dataVersion());
+  const unscheduled = kind === 'unavailable';
+  const canSend = hasShareSheet();
+  const start = startOfView();
   return (
     <>
       <PageHead />
       <div class="share" data-scroll>
-        <ShareBody key={key} />
+        {!url && <Loading label="Checking XC schedule" />}
+        {unscheduled && (
+          <div class="forecast-status" role="status">
+            <p>Sharing without XC schedule</p>
+            <button data-act="retry" aria-label="Retry XC schedule">
+              Retry
+            </button>
+          </div>
+        )}
+        <div class="share-options">
+          {canSend && (
+            <Option
+              onClick={() => url && shareForecast(url, 'send', text ?? undefined)}
+              disabled={!url}
+              icon={paneIcons.message}
+              word="Send"
+              label={unscheduled ? 'Send without XC schedule' : 'Send link and forecast'}
+              isMain
+            />
+          )}
+          <Option
+            onClick={() => url && shareForecast(url, 'copy')}
+            disabled={!url}
+            icon={paneIcons.link}
+            word="Link"
+            label={unscheduled ? 'Copy link without XC schedule' : 'Copy link'}
+            isMain={!canSend}
+          />
+          <Option data-act="show:pickup" icon={paneIcons.car} word="Pickup" label="Pickup: place and time" />
+        </div>
+        {start && (
+          <div class="share-maps">
+            <InMaps {...start} />
+          </div>
+        )}
       </div>
     </>
   );

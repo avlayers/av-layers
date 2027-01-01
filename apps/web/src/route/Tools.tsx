@@ -1,10 +1,11 @@
 /** Tools for the route, or for the selected place on it. */
+import type { Flight } from '@av/pilot';
 import { format, isIn3d, isWide, S, type Command } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { Icon, spoken, Word } from '@av/ui';
 import { useBeat } from '../parts/hooks.ts';
 import { hasSelection } from './selection.ts';
-import { routeSpeedNow } from './flight.ts';
+import { routeSpeedNow, selectedTools } from './flight.ts';
 import { paneIcons } from '@av/tokens/pane-icons';
 
 interface ToolProps {
@@ -38,19 +39,36 @@ function SpeedButton() {
     </button>
   );
 }
-const PlaceTools = () => (
+interface PlaceProps {
+  readonly canGlide: boolean;
+  readonly canForecast: boolean;
+  readonly canDelete: boolean;
+  readonly canUndo: boolean;
+}
+export const PlaceTools = ({ canGlide, canForecast, canDelete, canUndo }: PlaceProps) => (
   <div class="route-tools">
-    <Tool act="route-glide" icon="slope" label="Glide from here" word="Glide" />
-    <Tool act="route-here" icon="lift" label="Forecast here" word="Forecast" />
-    {S.route.selected !== null && <Tool act="route-drop" icon="trash" label="Delete turnpoint" word="Delete" />}
-    {S.route.along !== null && S.route.history.length > 0 && <Tool act="route-undo" icon="undo" label="Undo" />}
+    <Tool act="route-glide" icon="slope" label="Glide from here" word="Glide" disabled={!canGlide} />
+    <Tool act="route-here" icon="lift" label="Forecast here" word="Forecast" disabled={!canForecast} />
+    {canDelete && <Tool act="route-drop" icon="trash" label="Delete turnpoint" word="Delete" />}
+    {canUndo && <Tool act="route-undo" icon="undo" label="Undo" />}
     <Tool act="route-pick:" icon={paneIcons.check} label="Done" />
   </div>
 );
-export function Tools() {
+export function Tools({ flown }: { readonly flown: Flight | null }) {
   useBeat();
   if (isIn3d() && !isWide()) return null;
-  if (hasSelection()) return isIn3d() && S.play ? null : <PlaceTools />;
+  if (hasSelection()) {
+    if (isIn3d() && S.play) return null;
+    const { forecast, glide } = selectedTools(flown);
+    return (
+      <PlaceTools
+        canForecast={!!forecast}
+        canGlide={!!glide}
+        canDelete={S.route.selected !== null}
+        canUndo={S.route.along !== null && S.route.history.length > 0}
+      />
+    );
+  }
   return (
     <div class="route-tools">
       <Tool act="route-speed:-1" icon={paneIcons.minus} label="Slower" />

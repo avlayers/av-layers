@@ -29,6 +29,37 @@ const focus = (query: string): void => find(query).focus();
 const focused = (): Element | null => document.activeElement;
 
 describe('the focus', () => {
+  it('routes the first Enter to search over a pending rename', async () => {
+    await open('here:195999,129510', 'save');
+    await tap('[data-act="show:search"]');
+    expect(focused()).toBe(find('[data-type=search]'));
+    await go('search:Elfer');
+    await press('Enter');
+    expect([S.full, S.site?.id]).toEqual([null, 'elfer']);
+  });
+  it('returns from search to the pending rename on Escape', async () => {
+    await open('here:195999,129510', 'save', 'show:search');
+    await press('Escape');
+    expect([S.full, !!S.naming]).toEqual([null, true]);
+    expect(focused()).toBe(find('[data-type=name]'));
+  });
+  it('keeps Undo out of the tab order until the dialog closes', async () => {
+    await open('route', 'route-load:stubai', 'route-forget:stubai', 'show:share');
+    expect(has('button.toast')).toBe(false);
+    expect(textOf('[role=status] .toast')).toContain('Route removed');
+    await pass(5200, 200);
+    await go('shut');
+    await tap('button.toast');
+    expect(has('button.toast')).toBe(false);
+  });
+  it('treats F as a map tap when Layers covers the route', async () => {
+    await open('route', 'route-load:stubai', 'route-page:xc', 'layers');
+    const points = S.route.points;
+    expect(S.isPicking).toBe(true);
+    await press('f');
+    expect(S.isPicking).toBe(false);
+    expect(S.route.points).toBe(points);
+  });
   it('stays on a full page, and returns to its opener', async () => {
     await open('open:elfer');
     focus('[data-act="show:share"]');

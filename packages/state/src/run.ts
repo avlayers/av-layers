@@ -3,7 +3,8 @@ import type { Pos } from '@av/pilot';
 import type { ArgumentOf, Command, CommandName } from './commands.ts';
 import { render } from './frames.ts';
 import type { SignName } from './design.ts';
-import { S, type Message, type State } from './state.ts';
+import { stillHere } from './navigation.ts';
+import { S } from './state.ts';
 
 type Run = (arg: string) => void;
 const commands = new Map<string, Run>();
@@ -21,11 +22,6 @@ export function defineLazy(names: readonly CommandName[], load: Load): void {
 }
 /** @internal */
 export const lazyCommands = (): ReadonlyMap<string, Load> => parts;
-let loadAll: Load | null = null;
-/** Loads every part, for commands without an entry of their own. */
-export function defineRest(load: Load): void {
-  loadAll = load;
-}
 /** Splits `name:argument`. */
 export function splitCommand(text: string): readonly [name: string, arg: string] {
   const at = text.indexOf(':');
@@ -47,8 +43,9 @@ export const isCommand = (text: string): boolean => commands.has(splitCommand(te
 
 const tasks = new Set<() => void>();
 /** Runs a task before every draw. */
-export function beforeDraw(task: () => void): void {
+export function beforeDraw(task: () => void): () => void {
   tasks.add(task);
+  return () => tasks.delete(task);
 }
 export const runBeforeDraw = (): void => {
   for (const task of tasks) task();
@@ -63,36 +60,38 @@ export function watch(listener: Watcher): () => void {
 }
 
 /** The command whose part is loading. A newer one that has to load too takes its place. */
-let pending: string | null = null;
+let pending: { text: Command; current: () => boolean } | null = null;
 /** Whether this command waits for its part, or any at all. */
-export const isLoadingCommand = (text = pending): boolean => pending !== null && pending === text;
+export const isLoadingCommand = (text?: string): boolean =>
+  !!pending && (!text || pending.text === text) && pending.current();
 /** Runs a command that the page has as text. */
 export const actText = (text: string): void => act(text as Command);
-export function act(text: Command): void {
+/** A caller can bind a delayed command to a selection within the current view. */
+export function act(text: Command, stillSelected?: () => boolean): void {
   const [name, arg] = splitCommand(text);
   const command = commands.get(name);
   if (!command) {
-    loadThenAct(name, text);
+    loadThenAct(name, text, stillSelected);
     return;
   }
+  if (name === 'back' || pending?.text === text) pending = null;
   command(arg);
+  if (pending && !pending.current()) pending = null;
   for (const listener of watchers) listener(name, arg);
   render();
 }
-/** Whether the pilot has gone on from a pane, page or launch to another one. */
-const isLeft = ({ pane, full, site }: Pick<State, 'pane' | 'full' | 'site'>): boolean =>
-  S.pane !== pane || S.full !== full || (site !== null && S.site?.id !== site.id);
 /** Runs a command once its part has loaded, unless what it was meant for is not open any more. */
-function loadThenAct(name: string, text: Command): void {
-  const load = parts.get(name) ?? loadAll;
+function loadThenAct(name: string, text: Command, stillSelected?: () => boolean): void {
+  const load = parts.get(name);
   if (!load) throw new Error(`Unknown command ${name}`);
-  pending = text;
+  const here = stillHere();
+  const request = { text, current: stillSelected ? () => here() && stillSelected() : here };
+  pending = request;
   render();
-  const { pane, full, site } = S;
   const finish = (run: () => void) => (): void => {
-    if (pending !== text) return;
+    if (pending !== request) return;
     pending = null;
-    if (!isLeft({ pane, full, site })) run();
+    if (request.current()) run();
     render();
   };
   load().then(
@@ -105,21 +104,12 @@ function loadThenAct(name: string, text: Command): void {
 }
 
 /* ---- messages ---- */
-/** Duration of a message, ms; longer with an undo button. */
-const DURATION_MS = { plain: 2200, undo: 5000 };
 /** `undo` is the command of its undo button. */
 export function toast(icon: SignName, words: string, undo?: Command): void {
-  const message: Message = { icon, words, undo };
-  S.message = message;
+  S.message = { icon, words, undo };
   render();
-  setTimeout(
-    () => {
-      if (S.message !== message) return;
-      S.message = null;
-      render();
-    },
-    undo ? DURATION_MS.undo : DURATION_MS.plain
-  );
 }
 /** A part of the app could not be loaded. */
-export const toastNotLoaded = (): void => toast('off', 'Not loaded');
+export const toastNotLoaded = (): void => {
+  if (!S.message?.undo) toast('off', 'Not loaded');
+};

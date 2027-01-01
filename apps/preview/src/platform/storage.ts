@@ -15,12 +15,16 @@ export function readStored(key: string): string | null {
 }
 
 /** Stores `value` under `key`; null removes it. */
-export function writeStored(key: string, value: string | null): void {
+export function writeStored(key: string, value: string | null): boolean {
   try {
     const storage = safeStorage();
-    if (value === null) storage?.removeItem?.(key);
-    else storage?.setItem(key, value);
-  } catch { /* this page only */ }
+    if (!storage) return false;
+    if (value === null) {
+      if (!storage.removeItem) return false;
+      storage.removeItem(key);
+    } else storage.setItem(key, value);
+    return true;
+  } catch { return false; }
 }
 
 /** A clear action must not claim success when a blocked browser left the key behind. */

@@ -10,7 +10,7 @@ export const KEYS: readonly { readonly keys: readonly string[]; readonly does: s
   { keys: ['PgUp', 'PgDn'], does: 'Day' },
   { keys: ['N'], does: 'Now' },
   { keys: ['/'], does: 'Search' },
-  { keys: ['F'], does: 'Forecast at the centre of the map' },
+  { keys: ['F'], does: 'Tap map centre (forecast or active tool)' },
   { keys: ['B'], does: 'Launches' },
   { keys: ['Enter', 'C'], does: 'All charts of the launch' },
   { keys: ['G'], does: 'Glide' },

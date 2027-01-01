@@ -1,13 +1,12 @@
 /** Writes the link to the current view. */
-import type { Clock, Run } from '@av/feed';
+import type { Clock } from '@av/feed';
 import { encodePoints, latLon, METRIC, placeId, toKmh, type LatLon } from '@av/pilot';
 import { formatGlidePolar } from '@av/versions';
 import { encodeSchedule } from '@av/versions/schedule';
-import { HOUR_MS } from '@av/air/math';
 import { limitsOf, limitUnit } from '../limits.ts';
-import { activeSchedule, unscheduledSpeed } from '../routes.ts';
+import { checkSchedule, unscheduledSpeed, type RunCheck } from '../routes.ts';
 import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
-import { nearestHour } from '../time.ts';
+import { forecastHourMs } from '../time.ts';
 import { layerName, OVERLAY_NAMES, windStyleName } from './names.ts';
 import { viewParts } from './zoom.ts';
 
@@ -15,9 +14,6 @@ import { viewParts } from './zoom.ts';
 type Parts = Readonly<Record<string, string | undefined>>;
 const timeText = (ms: number): string => new Date(ms).toISOString().replace('.000Z', 'Z');
 const minuteText = (ms: number): string => `${new Date(ms).toISOString().slice(0, 16)}Z`;
-/** The nearest full UTC hour, the later one at half past in time zones with half hours. Forecasts have full UTC hours. */
-const hourText = (clock: Clock, t: number): string =>
-  timeText(Math.round(clock.ms(nearestHour(t)) / HOUR_MS) * HOUR_MS);
 const rounded = (value: number): string => String(Math.round(value * 100) / 100);
 const kmhText = (metresPerSecond: number): string => rounded(toKmh(metresPerSecond));
 const flag = (is: boolean): string | undefined => (is ? '1' : undefined);
@@ -52,11 +48,17 @@ function windParts({ map }: State): Parts {
     wheight: 'metres' in height ? String(height.metres) : { top: 'lift', surface: 'surface' }[height.kind]
   };
 }
-function routeParts(state: State, clock: Clock, run?: Pick<Run, 'model' | 'cycle' | 'buildId'> | null): Parts | null {
+type Check = ReturnType<typeof checkSchedule>;
+export function routeExport(state: State, clock: Clock, run: Sending['run']): Check {
+  const { pane, route, t, model } = state;
+  if (pane === 'route' && route.beforeDrag) return { kind: 'pending', schedule: null };
+  if (pane !== 'route' || !route.scheduledRun || route.points.length < 2) return { kind: 'ordinary', schedule: null };
+  return checkSchedule(route, clock.ms(t), run, model);
+}
+function routeParts(state: State, clock: Clock, schedule: Check['schedule']): Parts | null {
   const { route, t } = state;
   if (state.pane !== 'route' || route.points.length < 2) return null;
   const startMs = clock.ms(t);
-  const schedule = activeSchedule(route, startMs, run, state.model);
   const { speed, overGround } = unscheduledSpeed(route);
   return {
     routeAt: timeText(startMs),
@@ -96,36 +98,53 @@ function placeParts(state: State): Parts {
   };
 }
 /** A shared link has the limits of the sender. The address keeps them for a reader without own limits, so that they survive a reload. */
-function limitParts(state: State, sent: number | undefined): Parts {
-  if (sent === undefined && (state.hasLimits || !state.senderLimits)) return {};
+function limitParts(state: State, shared: boolean): Parts {
+  if (!shared && (state.hasLimits || !state.senderLimits)) return {};
   const { wind, gust } = limitsOf(state);
   const unit = limitUnit(state);
   return {
     /* Rounding the converted limit can move a warning boundary by a whole mph. */
     limits: `${toKmh(wind)},${toKmh(gust)}`,
-    limitUnit: unit === METRIC.wind ? undefined : unit,
-    sent: sent === undefined ? undefined : minuteText(sent)
+    limitUnit: unit === METRIC.wind ? undefined : unit
   };
 }
 
 export interface Sending {
-  /** The time of a shared forecast, epoch ms. */
-  readonly sent?: number;
+  /** Epoch ms. A preview captures the sender's limits and gets its timestamp on Copy or Send. */
+  readonly sent?: number | 'preview';
   /** Opens the page for the driver. */
   readonly toDriver?: boolean;
   /** The arrival that the driver was told, epoch ms, on a driver link. read.ts reads it. */
   readonly arrival?: number | null;
   /** Active forecast run at the route start, used to check whether an XC schedule is still fresh. */
-  readonly run?: Pick<Run, 'model' | 'cycle' | 'buildId'> | null;
+  readonly run?: RunCheck | null;
 }
-export function writeLink(state: State, clock: Clock, { sent, toDriver = false, run, arrival }: Sending = {}): string {
+/** No address change or explicit export can silently drop an XC schedule under review. */
+export function prepareLink(state: State, clock: Clock, how: Sending) {
+  const { kind, schedule } = routeExport(state, clock, how.run);
+  const query = kind === 'pending' ? null : serialize(state, clock, how, schedule);
+  return { kind, query };
+}
+/** @internal Fixture links explicitly discard an unverified schedule. The app uses prepareLink and handles pending. */
+export function writeLink(state: State, clock: Clock, how: Sending = {}): string {
+  const { query } = prepareLink(state, clock, { ...how, run: how.run ?? null });
+  if (query === null) throw new Error('Cannot encode a route mid-edit');
+  return query;
+}
+export const stampLink = (url: string, sent: number): string => `${url}&sent=${minuteText(sent)}`;
+function serialize(
+  state: State,
+  clock: Clock,
+  { sent, toDriver = false, arrival }: Sending,
+  schedule: Check['schedule']
+): string {
   const parts: Parts = {
     ...viewParts(state.map),
-    t: hourText(clock, state.t),
+    t: timeText(forecastHourMs(clock, state.t)),
     ...mapParts(state),
     ...windParts(state),
-    ...(routeParts(state, clock, run) ?? glideParts(state) ?? placeParts(state)),
-    ...limitParts(state, sent),
+    ...(routeParts(state, clock, schedule) ?? glideParts(state) ?? placeParts(state)),
+    ...limitParts(state, sent !== undefined),
     driver: flag(toDriver),
     routeArrive: arrival == null ? undefined : minuteText(arrival)
   };
@@ -133,5 +152,6 @@ export function writeLink(state: State, clock: Clock, { sent, toDriver = false, 
     Object.entries(parts).flatMap(([name, value]) => (value === undefined ? [] : [[name, value]]))
   );
   /* commas and colons are valid in a query, and the link is easier to read */
-  return `?${query.toString().replace(/%2C/g, ',').replace(/%3A/g, ':')}`;
+  const link = `?${query.toString().replace(/%2C/g, ',').replace(/%3A/g, ':')}`;
+  return typeof sent === 'number' ? stampLink(link, sent) : link;
 }

@@ -1,23 +1,78 @@
-/** Undo steps and the route notification that refers to the latest step. */
-import { assign, S, type RouteStep } from '@av/state';
+/** Undo steps and the notification that refers to the latest step. */
+import { assign, isSameLine, S, type RouteStep } from '@av/state';
 
 const MAX_UNDO = 30;
-/** The undo of a message about a route. */
 export const UNDO = 'route-undo';
-/** Stores the current route for undo. A message that offers to undo the step before it goes. */
-export function remember(extra?: Pick<RouteStep, 'removed' | 't'>): void {
-  if (S.message?.undo === UNDO) S.message = null;
-  const { selected: _s, drawing: _d, isDragged: _i, includeControlled: _ic, history, ...base } = S.route;
-  S.route.history = [...history, { ...base, ...extra }].slice(-MAX_UNDO);
+
+export function lineNow() {
+  const { points, along, given, controlled } = S.route;
+  return { points, along, given, controlled };
 }
-/** Takes the last step back. */
-export function restore(): RouteStep | undefined {
-  const { history } = S.route;
-  const before = history.at(-1);
-  if (before) {
-    const { removed: _r, t, ...base } = before;
-    assign(S.route, { ...base, history: history.slice(0, -1), selected: null });
-    if (t !== undefined) S.t = t;
+function timingNow() {
+  const {
+    speed,
+    overGround,
+    own,
+    legSpeeds,
+    launchDwellS,
+    scheduledStartMs,
+    scheduledRun,
+    scheduledPolar,
+    suggestedMode
+  } = S.route;
+  return {
+    speed,
+    overGround,
+    own,
+    legSpeeds,
+    launchDwellS,
+    scheduledStartMs,
+    scheduledRun,
+    scheduledPolar,
+    suggestedMode
+  };
+}
+function push(step: RouteStep): void {
+  if (S.message?.undo === UNDO) S.message = null;
+  S.route.history = [...S.route.history, step].slice(-MAX_UNDO);
+}
+export function rememberLine(change: 'line' | 'plan' | 'task'): void {
+  push({
+    kind: 'line',
+    line: lineNow(),
+    ...(change !== 'line' && { timing: timingNow() }),
+    ...(change === 'task' && { t: S.t })
+  });
+}
+export function rememberTiming(): void {
+  push({ kind: 'timing', timing: timingNow() });
+}
+export function removeSaved(id: string): boolean {
+  const index = S.routes.findIndex(one => one.id === id);
+  if (index === -1) return false;
+  push({ kind: 'removal', removed: S.routes[index]!, index });
+  S.routes = S.routes.toSpliced(index, 1);
+  return true;
+}
+/** Only a line edit can require the camera to move. */
+export function restore(): RouteStep['kind'] | undefined {
+  const { history, beforeDrag } = S.route;
+  const step = history.at(-1);
+  if (!step || beforeDrag) return;
+  if (S.message?.undo === UNDO) S.message = null;
+  S.route.history = history.slice(0, -1);
+  if (step.kind === 'removal') {
+    const { removed, index } = step;
+    const exists = S.routes.some(
+      r => r.id === removed.id || (r.controlled === removed.controlled && isSameLine(r.points, removed.points))
+    );
+    if (!exists) S.routes = S.routes.toSpliced(index, 0, removed);
+  } else {
+    if (step.timing) assign(S.route, step.timing);
+    if (step.kind === 'line') {
+      assign(S.route, { ...step.line, selected: null });
+      if (step.t !== undefined) S.t = step.t;
+    }
   }
-  return before;
+  return step.kind;
 }

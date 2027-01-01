@@ -91,7 +91,7 @@ function keepMoment(before: Clock, after: Clock): void {
   S.t = dayOf(t) * 24 + heldToDay(hourOf(t));
   if (isLinked) S.linked = { ...linked, t: S.t };
   S.paneHistory = S.paneHistory.map(opener =>
-    opener.t === null ? opener : { ...opener, t: moved(opener.t, before, after) }
+    opener.t === null || opener.departure ? opener : { ...opener, t: moved(opener.t, before, after) }
   );
 }
 

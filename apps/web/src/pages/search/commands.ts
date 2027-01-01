@@ -43,9 +43,9 @@ define({
   /** The typed position, or the first result. */
   'go-first'() {
     const at = placeIn(S.query);
+    if (at) return act(goTo('spot', at));
     const first = valueOf(foundNow())?.[0];
-    if (at) act(goTo('spot', at));
-    else if (first) act(first.act);
+    if (first) act(first.act);
   },
   'go-launch'(text) {
     const { lat, lon, at, name } = goalIn(text);

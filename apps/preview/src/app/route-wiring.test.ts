@@ -1,7 +1,8 @@
+import { routeOpen } from './exclusive-panels';
 import { expect, it, vi } from 'vitest';
 import type { RoutePlannerModule, RouteWiring } from '../features/route/route-types';
 import type { PreviewContext } from './context';
-import { createRouteWiring, routeOpen } from './route-wiring';
+import { createRouteWiring } from './route-wiring';
 
 const encoded = '_p~iF~ps|U_ulLnnqC';
 const link = { routeControlled: true, routeAt: '2026-12-19T02:00:00.000Z', routeSpeed: 20, routeSpeedMode: 'air' as const, validTime: '2026-12-19T03:00:00.000Z' };

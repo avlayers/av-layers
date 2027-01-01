@@ -7,9 +7,9 @@ import { writeLink } from '@av/state/link';
 import { LOOSE, STRICT } from '../../../packages/pilot/test/limits.ts';
 import { tellMissed } from '../src/places/follow.ts';
 import { linkTo } from '../src/share/send.ts';
-import { glideShot } from '../src/share/shot/glide.ts';
-import { launchShot } from '../src/share/shot/launch.ts';
-import { routeShot } from '../src/share/shot/route.ts';
+import { glideText } from '../src/share/text/glide.ts';
+import { launchText } from '../src/share/text/launch.ts';
+import { routeText } from '../src/share/text/route.ts';
 import {
   changed,
   feed,
@@ -312,7 +312,7 @@ describe('a shared forecast', () => {
     ] as const) {
       await open(...acts);
       S.limits = STRICT;
-      const link = new URL(linkTo({ sent: Date.now() })).search;
+      const link = new URL(linkTo({ sent: Date.now() })!).search;
       await open(link);
       expect([S.pane, S.full, limits()]).toEqual([pane, null, STRICT]);
     }
@@ -367,38 +367,24 @@ describe('the driver', () => {
   });
 });
 
-describe('a shared picture', () => {
-  it('says in words what it shows and what it was checked against', async () => {
+describe('the forecast in words', () => {
+  it('says what the view shows and what it was checked against', async () => {
     const one = await elfer();
-    expect(launchShot(one, S.t).text).toMatch(
+    expect(launchText(one, S.t)).toMatch(
       /^Elfer, Thu 13, 13:00: In limits\. In limits [\d–, ]+\. Limits: wind 25, gusts 32 km\/h\.$/
     );
     use(calmWeek(STORM));
     await open('open:elfer', 'glide', 'tap:195912,129480');
-    expect(glideShot()!.text).toMatch(/^Elfer, Thu 13, 13:00: No-go, Thunderstorm\. [\d.]+ km, arrival/);
+    expect(glideText()!).toMatch(/^Elfer, Thu 13, 13:00: No-go, Thunderstorm\. [\d.]+ km, arrival/);
     await open('route', 'route-load:stubai');
-    expect(routeShot()!.text).toMatch(
+    expect(routeText()!).toMatch(
       /^Stubai and back, Thu 13, 13:00–\d\d:\d\d, 24\.6 km: No-go, Thunderstorm\. Average speed 20 km\/h\. Limits: wind/
     );
   });
-  it('has units and no handles, and no height without a wind', async () => {
+  it('has no height without a wind', async () => {
     await open('open:elfer', 'glide', 'tap:195912,129480');
-    expect(glideShot()!.svg).not.toContain('role="slider"');
-    expect(launchShot(S.site!, S.t).svg).toMatch(/>[\d,]+ m</);
     use(withHours(() => null));
     await settle();
-    expect(glideShot()!.text).toMatch(/13:00: No forecast\. [\d.]+ km\. Glide ratio/);
-  });
-  it('reports a toast cleanly when sending an image fails', async () => {
-    await open('open:elfer', 'show:share');
-    const spy = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
-      throw new Error('raster failed');
-    });
-    try {
-      await tap('[aria-label="Send image"]');
-      expect(said).toContainEqual(expect.objectContaining({ icon: 'camera', words: 'Image could not be saved' }));
-    } finally {
-      spy.mockRestore();
-    }
+    expect(glideText()!).toMatch(/13:00: No forecast\. [\d.]+ km\. Glide ratio/);
   });
 });

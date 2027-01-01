@@ -14,6 +14,7 @@ import {
   positionIn,
   S
 } from '@av/state';
+import { flyTo } from '../map/camera.ts';
 import { requestPlace } from '../places/open.ts';
 import { glideGoal, reachNow } from './search.ts';
 import { glideStart } from './start.ts';
@@ -29,8 +30,8 @@ interface Start {
   readonly spot: Spot | null;
   /** m above the ground. */
   readonly height: number;
-  /** The time there, if it is not the open one. */
-  readonly t?: number;
+  /** UTC forecast at arrival from a route. */
+  readonly arrivalMs?: number;
 }
 /** Whether the last glide was from this start. The settings of a link end with its glide. */
 function isAgain(at: Pos): boolean {
@@ -38,10 +39,10 @@ function isAgain(at: Pos): boolean {
   return from !== null && !wing && isSamePlace(from.at, at);
 }
 /** Opens the range from a start, with the goal of the last glide from there. The pane below keeps its own glide. */
-function openGlide({ at, spot, height, t }: Start): void {
+function openGlide({ at, spot, height, arrivalMs }: Start): void {
   const { glide } = S;
   const goal = isAgain(at) ? glide.goal : null;
-  openPane('glide', { t });
+  openPane('glide', arrivalMs === undefined ? {} : { arrival: { place: latLon(at), ms: arrivalMs } });
   const last = glide.wing ? NEW_GLIDE : glide;
   S.glide = { ...last, from: { at, spot }, startHeight: height, goal, along: null, still: false };
   S.extent = { points: () => edgeOf(reachNow()), pad: 26, max: 2.6 };
@@ -73,15 +74,20 @@ function edgeOf(map: GlideMap | null): readonly Pos[] | null {
 
 /** Length of a new route without a goal, world units to the north. */
 const NORTH = 40;
+/** Scale of the map at the start of a glide from a route, px per unit. */
+const AT_GLIDE = 1.5;
 define({
-  /** `x,y`: from a launch or a place. `x,y;height;t`: from a place on the open route, m above the ground, at the time there. */
+  /** `x,y`: from a launch or a place. `x,y;height;arrivalMs`: from a place on the open route, m above the ground, at the time there. */
   'glide-from'(text) {
-    const [place = '', height, t] = text.split(';');
+    const [place = '', height, arrivalMs] = text.split(';');
     const raw = positionIn(place);
     if (!raw) return;
     const at = routeLine([raw])[0]!;
     if (height === undefined) openAt(at);
-    else openGlide({ at, spot: null, height: Number(height), t: Number(t) });
+    else {
+      openGlide({ at, spot: null, height: Number(height), arrivalMs: Number(arrivalMs) });
+      flyTo(at, AT_GLIDE);
+    }
   },
   /** The forecast at the goal itself, also with a launch close to it. */
   'glide-goal'() {

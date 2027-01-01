@@ -1,10 +1,9 @@
 /** Commands of the settings. The limits have a slider (limitslider.ts). */
 import { IMPERIAL, METRIC, UNITS, type Units } from '@av/pilot';
-import { act, clockNow, define, routeRun, S } from '@av/state';
-import { writeLink } from '@av/state/link';
+import { act, define, S, toast } from '@av/state';
 import { choose } from '@av/state/store';
 import { land, landNames } from '@av/tokens';
-import { linkTo, sendLink } from '../../share/send.ts';
+import { linkTo, sendLink, viewLink } from '../../share/send.ts';
 
 const lastOf: Record<Units['height'], Units> = { m: METRIC, ft: IMPERIAL };
 define({
@@ -27,8 +26,16 @@ define({
     if (land[S.theme].pages !== value) S.theme = landNames.find(id => land[id].pages === value) ?? S.theme;
     choose('theme');
   },
-  version: path => location.assign(`${path}${writeLink(S, clockNow(), { run: routeRun() })}`),
-  'send-view': () => sendLink(linkTo({})),
+  version(path) {
+    const { query } = viewLink({});
+    if (query === null) return toast('route', 'Checking XC schedule');
+    location.assign(`${path}${query}`);
+  },
+  'send-view'() {
+    const url = linkTo({});
+    if (!url) return act('show:share');
+    return sendLink(url);
+  },
   words() {
     S.words = !S.words;
   }
