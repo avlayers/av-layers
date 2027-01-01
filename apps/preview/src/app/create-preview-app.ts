@@ -1,5 +1,6 @@
 import { computed, effect, untracked } from '@preact/signals';
 import { AUTO_MODEL_ID, drawableFrames, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type GeoPoint, type PinnedBuild } from '@av/client';
+import { RECENT_SITES, withSite } from '@av/packs/places';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
@@ -34,7 +35,6 @@ import { onNetworkChange, online } from '../platform/network';
 import { PRESENTED_WAIT_MS } from '../platform/trace';
 import type { PreviewStore } from '../stores/app-store';
 import { createCommands } from './command-handlers';
-import { RECENT_SITES, withSite } from '@av/packs/places';
 import { createPreviewContext } from './context';
 import type { FirstVisitArea } from './first-visit';
 import { createDisplayOps, installDerivedViews, type PreviewOps } from './display-ops';

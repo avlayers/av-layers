@@ -19,7 +19,7 @@ const ORDER: readonly PackStatus[] = ['active', 'waiting', 'stopped', 'whole'];
 export const listOrder = (packs: readonly Pack[], status: (pack: Pack) => PackStatus): Pack[] =>
   [...packs].sort((a, b) => ORDER.indexOf(status(a)) - ORDER.indexOf(status(b)) || b.createdAt - a.createdAt);
 
-/** The pack a frame was downloaded as, by its id, with the frame joined as its key. */
+/** The frame the last press of Download took (its bounds joined), and the pack it made. */
 export interface Kept { readonly frame: string; readonly id: string }
 /**
  * What already covers `frame`: the pack it was downloaded as (`kept`), or a covering area that downloads or never held a

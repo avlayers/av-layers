@@ -210,7 +210,6 @@ export function StorageStatus({ usage, quota, persisted, failed }: Pick<PacksSta
 
 /** What a download of the frame takes: the map, and the forecasts over it. */
 type Size = Awaited<ReturnType<Packs['estimate']>>;
-/** The frame the last press of Download took, and the pack it made. */
 
 const pointName = (deps: PackSessionDeps, point: PackPoint) => deps.launch(point, 1)?.name ?? pointKey(point);
 const THROUGH_CACHE_MAX = 32;

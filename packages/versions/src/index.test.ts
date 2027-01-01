@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatGlidePolar, GLIDE_DEFAULT_POLAR, isDefaultGlidePolar, loadVersions, parseGlidePolar } from './index.ts';
+import { formatGlidePolar, GLIDE_DEFAULT_POLAR, isDefaultGlidePolar, loadVersions, parseGlidePolar, SHELL_CACHE, SHELL_PREFIX } from './index.ts';
 
 const answer = (reply: () => Promise<Response>) => vi.stubGlobal('fetch', vi.fn(reply));
 afterEach(() => vi.unstubAllGlobals());
@@ -69,4 +69,8 @@ describe('glidePolar contract', () => {
     expect(isDefaultGlidePolar([8, 36.01, 10, 0, 0])).toBe(false);
     expect(isDefaultGlidePolar([8, 36, 2500, 0, 0])).toBe(false);
   });
+});
+
+it('names the shell cache under the prefix a wipe keeps', () => {
+  expect(SHELL_CACHE.startsWith(SHELL_PREFIX)).toBe(true);
 });
