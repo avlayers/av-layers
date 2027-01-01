@@ -31,7 +31,11 @@ it('for gusts is never below the one for wind, and one takes the other along onl
   hand.to(50, 10).up();
   await settle();
   expect(inKmh(S.limits)).toEqual([20, 25]);
-  const [wind, gust] = (await drag('gust', -40)).limits;
+  const held = await drag('gust', -40);
+  /* a slider held down keeps its edit, and the link with it, from later files */
+  held.hand.up();
+  await settle();
+  const [wind, gust] = held.limits;
   expect([gust < 20, wind]).toEqual([true, gust]);
 });
 

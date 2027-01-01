@@ -317,6 +317,8 @@ export async function open(...acts: readonly string[]): Promise<void> {
   stopPlay();
   endScrub();
   reset({ t: NOON, routes: KEPT, still: true });
+  /* the back button's entry that an earlier file left unwound: the history of a first visit has none */
+  dispatchEvent(new PopStateEvent('popstate'));
   Object.assign(S.map, PLAIN);
   said.length = 0;
   await settle();
