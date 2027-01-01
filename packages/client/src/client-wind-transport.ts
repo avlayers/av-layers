@@ -12,6 +12,8 @@ export interface WindTransportOptions {
   fetchImpl?: typeof fetch;
   request?: (spec: ForecastRequestSpec & { init?: RequestInit }) => ForecastRequestHandle;
   coalesceSpans?: boolean;
+  /** Combine the eligible rows of one online map layer on servers that support frame packs. */
+  packRows?: boolean;
   /** Transient failures retry with p-retry backoff: `retryMinTimeoutMs`, then ×4, jittered ×1–2. */
   retries?: number;
   retryMinTimeoutMs?: number;
@@ -36,6 +38,15 @@ class WindTransientError extends Error {
 /** Whether a numeric load failed on the network (offline, 429/502/503/504, timeout, cooldown) and may succeed later. */
 export function isTransientNumericError(error: unknown): boolean {
   return error instanceof WindTransientError || (error instanceof DOMException && error.name === 'TimeoutError');
+}
+
+function waitFor<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+    void promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
 }
 
 const pendingForeground = (pending: PendingBytes): boolean => pending.entries.some(entry => [...entry.owners].some(owner => owner.foreground));
@@ -98,18 +109,11 @@ export class WindTransport implements WindOwner {
   async wait(pending: PendingBytes, signal: AbortSignal): Promise<WindReadResult> {
     // A foreground owner joining a background fill promotes its requests and wakes one parked on the background budget.
     if (this.foreground) { for (const handle of pending.handles) handle.promote(); for (const wake of [...pending.wake]) wake(); }
-    signal.throwIfAborted();
-    let abort!: () => void;
-    const cancelled = new Promise<never>((_, reject) => {
-      abort = () => reject(signal.reason);
-      signal.addEventListener('abort', abort, { once: true });
-      if (signal.aborted) abort();
-    });
-    try { return await Promise.race([pending.promise, cancelled]); }
+    try { return await waitFor(pending.promise, signal); }
     catch (error) {
       if (signal.aborted && pending.entries.every(entry => !entry.references)) await pending.promise.catch(() => {});
       throw error;
-    } finally { signal.removeEventListener('abort', abort); }
+    }
   }
 
   /** Stream `url` into `targets` in order, retrying transient failures and demotions. */
@@ -150,7 +154,7 @@ export class WindTransport implements WindOwner {
    * while at least one chunk loads: a view at the edge of what a device holds draws the rest.
    * `cost` is a `horizonScan` of `root` taken in the caller's current synchronous pass.
    */
-  async fetchChunks(root: string, expiresAtMs: number, rawTasks: WindChunkTask[], signal: AbortSignal, decode: (kind: string, bytes: Uint8Array) => PackedWindChunk | DataView, allowMissing = false, pack = false, cost = this.cache.horizonScan(root)): Promise<Array<WindChunkTask & { decoded: PackedWindChunk | DataView }>> {
+  async fetchChunks(root: string, expiresAtMs: number, rawTasks: WindChunkTask[], signal: AbortSignal, decode: (kind: string, bytes: Uint8Array) => PackedWindChunk | DataView, allowMissing = false, pack: false | 'rows' | 'stack' = false, cost = this.cache.horizonScan(root)): Promise<Array<WindChunkTask & { decoded: PackedWindChunk | DataView }>> {
     const admission = cost(rawTasks, 1);
     if (admission.resource) throw new WindCapacityError(undefined, admission.resource);
     const coalesce = (this.options.coalesceSpans ?? !this.options.fetchImpl) && !this.cache.spansUnsupported;
@@ -173,10 +177,10 @@ export class WindTransport implements WindOwner {
       if (typeof used !== 'number') throw new Error('Numeric chunk missing');
       if (used !== expected) throw new Error('Numeric chunk length mismatch');
     };
-    // A vertical stack shares one read across its uncached spans. Each chunk keeps its own cache key.
-    const packed = pack && coalesce && batches.length > 1 && batches.length <= WIND_PACK_MAX_SPANS
+    // A stack or a map layer can share one read across its uncached spans. Each chunk keeps its own cache key.
+    const packed = (pack === 'stack' || (pack && this.options.packRows)) && coalesce && batches.length > 1 && batches.length <= WIND_PACK_MAX_SPANS
       && batches.reduce((sum, batch) => sum + batch[0]!.bytes * batch.length, 0) <= WIND_PACK_MAX_BYTES;
-    const lanes: Promise<unknown>[] = Array.from({ length: pack ? 3 : this.foreground ? FOREGROUND_LANES : BACKGROUND_LANES }, () => Promise.resolve());
+    const lanes: Promise<unknown>[] = Array.from({ length: pack === 'stack' ? 3 : this.foreground ? FOREGROUND_LANES : BACKGROUND_LANES }, () => Promise.resolve());
     let failure: unknown;
     let index = 0;
     const start = (batch: typeof tasks, singles = false) => {
@@ -184,21 +188,18 @@ export class WindTransport implements WindOwner {
       const previous = lanes[lane]!;
       const pending = this.cache.start(entries, async owner => {
         try {
-          await new Promise<void>((resolve, reject) => {
-            const abort = () => { owner.controller.signal.removeEventListener('abort', abort); reject(owner.controller.signal.reason); };
-            owner.controller.signal.addEventListener('abort', abort, { once: true });
-            if (owner.controller.signal.aborted) abort();
-            previous.then(() => { owner.controller.signal.removeEventListener('abort', abort); resolve(); }, error => { owner.controller.signal.removeEventListener('abort', abort); reject(error); });
-          });
+          await waitFor(previous, owner.controller.signal);
         } catch (error) { owner.controller.signal.throwIfAborted(); failure ??= error; }
         owner.controller.signal.throwIfAborted();
         owner.queued = false;
         if (failure !== undefined && entries.every(entry => entry.references <= (this.held.has(entry) ? 1 : 0))) throw failure;
         try {
           let used: WindReadResult = 'retry-single';
-          if (packed) {
+          if (packed && !singles) {
             const spans = batches.map(span => frameSpan(span[0]!.kind, span[0]!.tile, span.at(-1)!.tile));
             used = await this.read(framePackPath(root, spans), 'application/octet-stream', entries, owner);
+            // A server may support spans but not packs. Every reader re-plans its own rows on the normal lanes.
+            if (pack === 'rows' && (used === 'unsupported-span' || used === 'retry-single')) return 'retry-single';
           } else if (!singles && batch.length > 1 && !this.cache.spansUnsupported) {
             used = await this.read(frameChunkPath(root, first.kind, first.tile, batch.at(-1)!.tile), 'application/octet-stream', entries, owner);
             if (used === 'unsupported-span') this.cache.recordSpanResult(false);
@@ -228,7 +229,7 @@ export class WindTransport implements WindOwner {
     const pending = fills(tasks);
     const borrow = async (fill: PendingBytes) => {
       const split = (fill.split ??= new AbortController()).signal;
-      try { await this.wait(fill, AbortSignal.any([signal, split])); }
+      try { if (await this.wait(fill, AbortSignal.any([signal, split])) === 'retry-single') return 'retry-single'; }
       catch (error) {
         // Failed spans and their single-tile retries belong to the originating reader.
         signal.throwIfAborted();
@@ -245,8 +246,14 @@ export class WindTransport implements WindOwner {
       }
       if (!allowMissing && fill.entries.some(entry => entry.missing && this.held.has(entry))) throw new Error('Numeric chunk missing');
     };
-    try { await Promise.all([...pending].map(item => item.entries[0]!.cache === this.cache ? this.wait(item, signal) : borrow(item))); }
-    catch (error) {
+    try {
+      const results = await Promise.all([...pending].map(item => item.entries[0]!.cache === this.cache ? this.wait(item, signal) : borrow(item)));
+      if (results.includes('retry-single')) {
+        signal.throwIfAborted();
+        for (const { entry } of tasks) this.release(entry);
+        return this.fetchChunks(root, expiresAtMs, rawTasks, signal, decode, allowMissing);
+      }
+    } catch (error) {
       for (const { entry } of tasks) this.release(entry);
       const drained = new Set<PendingBytes>();
       for (;;) {

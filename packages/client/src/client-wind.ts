@@ -581,7 +581,7 @@ export class WindDataSource {
         return chunk;
       };
       // Native detail needs every chunk, so a view past what the device holds falls back to the overview, which draws what it has.
-      for (const chunk of await this.transport.fetchChunks(root, build.expiresAtMs, tasks, baseSignal, decode, !!targetOverview, false, cost)) {
+      for (const chunk of await this.transport.fetchChunks(root, build.expiresAtMs, tasks, baseSignal, decode, !!targetOverview, !!targetOverview && !build.fromDevice && 'rows', cost)) {
         if (chunk.kind === 'wind') wind.set(chunk.tile, chunk.decoded as PackedWindChunk);
         else if (targetOverview) targetOverview.modes.get(Math.floor(chunk.tile / targetOverview.tileCount))!.set(chunk.tile % targetOverview.tileCount, chunk.decoded as DataView);
         else fineData.set(chunk.tile, chunk.decoded as DataView);
@@ -887,7 +887,7 @@ export class WindDataSource {
     const stop = this.transport.onPromote(() => reader.setPriority('foreground'));
     try {
       const chunks = await reader.fetchChunks(overview.root, current.build.expiresAtMs, tasks,
-        AbortSignal.any([controller.signal, signal]), (kind, bytes) => validateChunk(kind, bytes, current.tileSize, 0, true), true, !current.build.fromDevice);
+        AbortSignal.any([controller.signal, signal]), (kind, bytes) => validateChunk(kind, bytes, current.tileSize, 0, true), true, !current.build.fromDevice && 'stack');
       signal.throwIfAborted();
       if (this.current !== current) return;
       reader.transferTo(this.transport);
