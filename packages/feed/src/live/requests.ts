@@ -158,8 +158,10 @@ export class RequestCache {
     this.#completeAt = this.#drawnAt;
     const now = this.#clock();
     for (const { entries, max } of this.#kinds.values())
-      for (const [key, entry] of [...entries])
-        if (!this.#isNeeded(entry) && isDropped(entry, entries.size > max, this.#pass, now)) this.#remove(entries, key);
+      for (const [key, entry] of [...entries]) {
+        const trim = entries.size > max && entry.besideAt !== this.#drawnAt;
+        if (!this.#isNeeded(entry) && isDropped(entry, trim, this.#pass, now)) this.#remove(entries, key);
+      }
     this.#after?.forEach(check => check());
     this.#after = undefined;
   }
@@ -201,9 +203,13 @@ export class RequestCache {
     });
   }
   /** The latest answer whose key starts with this text, to show until the exact one has loaded. */
-  latestLike<T>(name: string, start: string): { readonly value: T } | null {
-    const found = this.held<T>(name).findLast(([key]) => key.startsWith(start));
-    return found ? { value: found[1] } : null;
+  latestLike<T>(name: string, start: string, keep = false): { readonly value: T } | null {
+    let found: Entry | undefined;
+    for (const [key, entry] of this.#entriesOf(name))
+      if (entry.reading.state === 'ready' && key.startsWith(start)) found = entry;
+    if (found?.reading.state !== 'ready') return null;
+    if (keep && this.isVisible) found.besideAt = this.#drawnAt;
+    return { value: found.reading.value as T };
   }
   /** Runs `read` without starting, retrying, or recording any requests. Uncached entries return loading (or offline). */
   peek<T>(read: () => T, isOnline = this.#isOnline()): T {

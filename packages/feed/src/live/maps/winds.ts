@@ -209,6 +209,7 @@ export function windAtHeight(
     kind: 'wind',
     frame,
     view,
+    keepNeighbour: true,
     what: isAveraged ? `${what}/mean` : what,
     load: async (signal, hold) => {
       const loaded = await load(maps, seen.value, isAveraged, [signal, hold]);
