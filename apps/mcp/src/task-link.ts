@@ -8,6 +8,7 @@ import { isXcPolar, XC_POLARS, type XcPolarId } from '@av/contracts/layers';
 import { decodeLine, encodePoints } from '@av/pilot';
 import { scheduleKmh, encodeSchedule, readSchedule } from '@av/versions/schedule';
 import { MODEL_IDS } from '@av/contracts/models';
+import { utcMinute } from './hours.ts';
 import { iso, mapLink, TIMESTAMP, type Selection } from './plan.ts';
 import { AskError, type Options } from './runs.ts';
 
@@ -50,8 +51,8 @@ export function taskLink(options: Options, build: PinnedBuild, valid: string, po
   return url.href;
 }
 
-// V2 opens the latest forecast and checks the schedule's identity before using its timings.
-export function driverLink(appUrl: string, build: PinnedBuild) {
+// V2 opens the latest forecast and checks the schedule's identity before using its timings. It shows the arrival stated here until the plan changes.
+export function driverLink(appUrl: string, build: PinnedBuild, arrivalMs: number) {
   const url = new URL(appUrl), params = url.searchParams;
   const { route, routeLegSpeeds, routeLaunchDwellS, routeAt, routeSpeed } = routeParams(params);
   const line = route && decodeLine(route);
@@ -66,6 +67,7 @@ export function driverLink(appUrl: string, build: PinnedBuild) {
   }
   for (const key of ['run', 'routeLegs', 'routeDwell', 'routeFit', 'xcWing']) params.delete(key);
   url.pathname = '/v2/';
+  params.set('routeArrive', utcMinute(arrivalMs));
   params.set('driver', '1');
   return { driver_url: url.href, driver_forecast: 'latest' as const };
 }

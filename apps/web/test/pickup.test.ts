@@ -135,6 +135,36 @@ describe('a pickup link', () => {
       expect(textOf('.pickup-when')).toBe(shown);
     }
   );
+  it('shows the arrival that a driver link states until the departure changes', async () => {
+    const share = vi.fn(async (_data: ShareData) => {});
+    vi.stubGlobal('navigator', { share });
+    const sentArrival = async () => {
+      await go('send-driver');
+      return new URL(share.mock.calls.at(-1)![0].url!).searchParams.get('routeArrive');
+    };
+    await open('route', 'route-load:stubai', 'show:pickup');
+    const own = textOf('.pickup-when b');
+    await open(`${pickupLink()}&routeArrive=2026-08-13T15:41Z`);
+    expect([textOf('.pickup-when b'), find('.pickup-when').dataset['hold']]).toEqual([
+      'Thu 13, 17:40',
+      'Landing, as sent'
+    ]);
+    expect(await sentArrival()).toBe('2026-08-13T15:41Z');
+    await go('later:1', 'later:-1');
+    expect([textOf('.pickup-when b'), await sentArrival()]).toEqual([own, null]);
+    await open(`${pickupLink()}&routeArrive=2026-08-13T11:00Z`);
+    expect(textOf('.pickup-when b')).toBe(own);
+  });
+  it('keeps a stated arrival while the time zone of the departure loads', async () => {
+    await open('route', 'route-load:stubai', 'route-ground');
+    const link = `${pickupLink()}&routeArrive=2026-08-13T15:41Z`;
+    const now = Date.UTC(2026, 7, 13, 8);
+    use(changed({ clock: () => clockAt('Asia/Tokyo', now) }));
+    await open(link);
+    use(changed({ clock: () => clockAt('Europe/Vienna', now) }));
+    await settle();
+    expect(textOf('.pickup-when b')).toBe('Thu 13, 17:40');
+  });
   it('allows a different plan at the same clock time', async () => {
     await open('route', 'route-load:stubai');
     await open(pickupLink().replaceAll('08-13T', '08-12T'));

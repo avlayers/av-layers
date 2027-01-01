@@ -16,6 +16,7 @@ import { launchAt } from '../src/launches.ts';
 import { instant } from '../src/runs.ts';
 import { task } from '../src/task.ts';
 import { taskInput } from '../src/task-link.ts';
+import { readLink as readV2Link } from '../../../packages/state/src/link/read.ts';
 import { reach, suggest } from '../src/xc.ts';
 import { LaunchClient } from '../src/upstream.ts';
 
@@ -138,6 +139,8 @@ it('hands an actual optimizer departure and scheduled ground speeds to the plann
   const driver = new URL(picked.pickup.driver_url!);
   expect(driver.searchParams.has('run')).toBe(false);
   expect(taskInput({ url: driver.href }, options.appOrigin)).toMatchObject({ legSpeeds: [25.25], dwellS: 300 });
+  /* v2's driver page shows the arrival of this answer, not one of its own */
+  expect(readV2Link(driver.search).route?.arrival).toBe(Date.parse(picked.pickup.arrival_utc));
 });
 
 it('skips the optimizer when the only frame on the next civil day precedes the solar day', async () => {
