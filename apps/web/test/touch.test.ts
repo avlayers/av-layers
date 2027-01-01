@@ -354,6 +354,32 @@ describe('a tap', () => {
     for (const probe of findAll('[data-slide^=probe-test]')) probe.remove();
     expect(heard).toEqual(['a down', 'a 30', 'a up', 'b down', 'b tap']);
   });
+  it('does not carry a drag into the next button that handles its own pointerdown', async () => {
+    await open('show:settings');
+    const limit = find('[data-slide="limit:wind"]');
+    vi.spyOn(limit, 'clientWidth', 'get').mockReturnValue(360);
+    finger(limit).down(20, 120).to(80, 120).up();
+    const pin = document.createElement('button');
+    const clicked = vi.fn();
+    pin.addEventListener('pointerdown', event => event.stopPropagation());
+    pin.addEventListener('click', clicked);
+    root.append(pin);
+    finger(pin).down(220, 350).up();
+    pin.remove();
+    expect(clicked).toHaveBeenCalledOnce();
+  });
+  it('does not activate a local Share button on release after its tip', async () => {
+    const share = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { share });
+    await open('open:elfer', 'show:share');
+    const send = find('[aria-label="Send link and forecast"]');
+    const hold = finger(send).down(100, 240);
+    await pass(1.2 * HOLD_MS);
+    hold.up();
+    expect(share).not.toHaveBeenCalled();
+    send.click(); // Keyboard activation has no pointer sequence.
+    expect(share).toHaveBeenCalledOnce();
+  });
   it('is not the end of a long press on the map, which has brought a pane under the finger', async () => {
     await open();
     const map = finger(find('[data-map]')).down(200, 600);
