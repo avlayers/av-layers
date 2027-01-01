@@ -165,6 +165,7 @@
     line-height: 1.45;
   }
 
+  .forecast-status,
   .manual-copy {
     width: min(24rem, 90%);
     margin: auto;
@@ -179,6 +180,13 @@
     font: inherit;
     user-select: text;
   }
+  .forecast-status > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--wm-space-md);
+    margin-top: var(--wm-space-lg);
+  }
+  .forecast-status button,
   .manual-copy button {
     min-height: var(--wm-hit);
     padding: 0 var(--wm-space-lg);

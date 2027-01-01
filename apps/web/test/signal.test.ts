@@ -32,6 +32,11 @@ const GOAL = 'tap:195912,129480';
 
 describe('the status chip', () => {
   const chip = (): string | null => nameOf('.signal button');
+  const inspect = async (): Promise<void> => {
+    await tap('.signal button');
+    await import('../src/shell/Details.tsx');
+    await settle();
+  };
   /** Only some layers of the map return this. */
   const layersAre = (ids: readonly string[], answer: Reading<never>): Partial<Feed> => ({
     field: (id, ...how) => (ids.includes(id) ? answer : feed.field(id, ...how))
@@ -130,8 +135,10 @@ describe('the status chip', () => {
       runs: place => mapReading(feed.runs(place), runs => runs.map(run => ({ ...run, start: first }))),
       week: (...how) => mapReading(feed.week(...how), ({ at, run }) => ({ at: from(at), run: from(run) }))
     });
-    expect([textOf('.signal'), chip()]).toEqual(['08:00–', 'Forecast starts 08:00. Now']);
-    await tap('.signal button');
+    expect([textOf('.signal'), chip()]).toEqual(['08:00–', 'Forecast starts 08:00. Details']);
+    await inspect();
+    expect(S.t).toBe(7);
+    await tap('dialog[open] [data-act=now]');
     expect(chip()).toBeNull();
   });
   it('uses the active start when an earlier model is listed but missing from the week', async () => {
@@ -144,7 +151,7 @@ describe('the status chip', () => {
         run: ms => (ms < start ? null : source.run(ms))
       }));
     await change({ week, ...layersAre(['storm'], blank('failed')) });
-    expect(chip()).toBe('Forecast starts 14:00. Missing on the map: rain. Now');
+    expect(chip()).toBe('Forecast starts 14:00. Missing on the map: rain. Details');
     await change({ week: (...how) => ready(valueOf(week(...how))!, blank('failed')) });
     expect(chip()).toBe('Forecast not loaded. Retry');
     S.t = 14;
@@ -156,13 +163,43 @@ describe('the status chip', () => {
     await change({ clock: at => ({ ...feed.clock(at), lack: blank('failed') }) });
     expect(chip()).toBe('Time zone not loaded. Times in the time zone of the device. Retry');
   });
-  it('names another model than the selected one, and a tap returns to the best model', async () => {
+  it('shows missing coverage, model substitution and age together', async () => {
+    await open('over:airspace');
+    S.model = 'arome';
+    await change({
+      ...runIs({ name: 'GFS', model: 'gfs', late: true }, blank('failed')),
+      airspace: () => blank('failed')
+    });
+    await inspect();
+    const details = textOf('dialog[open]');
+    for (const reason of [
+      'Part of the forecast missing',
+      'Showing GFS',
+      'Selected model',
+      'New forecast late',
+      'airspace',
+      'Best model',
+      'Retry'
+    ])
+      expect(details).toContain(reason);
+    await tap('dialog[open] button');
+    expect([S.model, S.t]).toEqual(['arome', NOON]);
+  });
+  it('pairs a missing time zone with the lack of a signal', async () => {
+    await open();
+    await change({ online: false, clock: at => ({ ...feed.clock(at), lack: blank('failed') }) });
+    expect(chip()).toContain('Time zone not loaded');
+    expect(chip()).toContain('No signal');
+  });
+  it('reports model substitution without changing the selection before confirmation', async () => {
     await open();
     S.model = 'arome';
     await change(runIs({ name: 'GFS', model: 'gfs' }));
-    const label = 'Selected model has no forecast here at this time. Showing GFS. Best model';
+    const label = 'Selected model has no forecast here at this time. Showing GFS. Details';
     expect([textOf('.signal'), chip()]).toEqual(['GFS', label]);
-    await tap('.signal button');
+    await inspect();
+    expect(S.model).toBe('arome');
+    await tap('dialog[open] [data-act="model:"]');
     expect([S.model, chip()]).toEqual([null, null]);
     await change(runIs({ name: 'GFS' }, blank('failed')));
     expect(textOf('.signal')).toBe('GFS');
