@@ -11,7 +11,7 @@ import { starReasonCode } from '@av/soaring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_RECENT_KEY } from '@av/versions';
-import { offlineRoute, setOfflineRoute } from '../../app/pack-wiring';
+import { offlineRoute, packStates, ROUTE_PACK, setOfflineRoute } from '../../app/pack-wiring';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
 import { mockMap, viewBounds } from '~tests/route-map-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
@@ -506,6 +506,38 @@ describe('Recent routes (#2014)', () => {
     return { session, elsewhere, home, look, edit, tearDown };
   }
   afterEach(() => { win.localStorage.clear(); vi.unstubAllGlobals(); });
+
+  it('shows Downloaded only for the selected route and keeps a failed storage write unchecked', async () => {
+    const { session } = recentSession();
+    vi.stubEnv('PROD', true);
+    vi.stubGlobal('indexedDB', {});
+    vi.stubGlobal('caches', {});
+    Object.defineProperty(win.navigator, 'serviceWorker', { value: { controller: {} } });
+    const pack = (route: string) => { packStates.value = new Map([[ROUTE_PACK, { status: 'whole', route }]]); };
+    const toggle = () => root.querySelector<HTMLButtonElement>('#route-offline')!;
+    const downloaded = () => toggle().querySelector('[aria-label="Downloaded"]');
+    try {
+      setOfflineRoute(line(0));
+      session.restore(line(0), false);
+      pack(line(0));
+      await vi.waitFor(() => expect(downloaded()).toBeTruthy());
+      pack(line(1));
+      await vi.waitFor(() => expect(downloaded()).toBeNull());
+      session.restore(line(1), false);
+      await vi.waitFor(() => expect(toggle().getAttribute('aria-checked')).toBe('false'));
+      const write = vi.spyOn(win.localStorage, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+      toggle().click();
+      await Promise.resolve();
+      expect(write).toHaveBeenCalled();
+      expect(toggle().getAttribute('aria-checked')).toBe('false');
+      expect(downloaded()).toBeNull();
+      write.mockRestore();
+    } finally {
+      session.restore(null, false);
+      vi.unstubAllEnvs();
+      packStates.value = new Map();
+    }
+  });
 
   it('keeps five planned routes through five looks elsewhere, and one entry for a route edited around point cards', () => {
     const { session, elsewhere, home, look, edit, tearDown } = recentSession();

@@ -141,6 +141,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     void zoneLoaded.value;
     return (tp && host.zoneAt?.(tp.lat, tp.lon)) ?? { timeZone: view.forecast.value.timeZone, fallback: view.forecast.value.timeZoneFallback ?? false };
   };
+  const routeKey = computed(() => encodeRoute(points.value));
   const routeZone = computed(() => zoneFor(points.value[0]));
   const timeZone = computed(() => routeZone.value.timeZone);
   const unitSystem = computed<DisplayUnits>(() => view.intent.value.units);
@@ -895,7 +896,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   }, () => {});
 
   const Strip = () => {
-    const offline = routeOffline.value, intent = view.intent.value, Xc = fai.value;
+    const offline = routeOffline.value === routeKey.value, intent = view.intent.value, Xc = fai.value;
+    const pack = offline ? packStates.value.get(ROUTE_PACK) : null;
     return (
       <>
         <RouteStrip
@@ -913,7 +915,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
           mode={waveAvailable.value ? mode.value : 'xc'} waveAvailable={waveAvailable.value}
           wave={waveAvailable.value ? { build: build.value, frameId: frame.value ?? start.value, baseUrl: apiBaseUrl } : undefined}
           offline={offline} offlineSupported={packsSupported()} packable={routePackBounds(points.value) !== null}
-          offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null} failed={failed.value}
+          offlinePack={pack?.route === routeKey.value ? pack : null} failed={failed.value}
           fromDevice={!!build.value?.fromDevice} offlineRouteDays={offlineRouteDays.value} stepHours={stepHours.value}
         />
         {Xc ? <Xc /> : null}
@@ -1119,7 +1121,8 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       setOffline: on => {
         const shown = planner?.points() ?? points;
         if (on && !routePackBounds(shown)) return;
-        setOfflineRoute(on ? encodeRoute(shown) : null); routeOffline.value = on; deps.routeOffline?.(on);
+        if (!setOfflineRoute(on ? encodeRoute(shown) : null)) return deps.hint('Couldn\'t save offline choice');
+        deps.routeOffline?.(on);
       },
       retryOffline: () => deps.retryPacks?.(),
       closed: () => { close(true); ops.writeUrl('replace'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); }
@@ -1153,7 +1156,8 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
   function remember(points: readonly Turnpoint[], edited = false): void {
     const before = encodedNow, stored = readStored(ROUTE_KEY), kept = offlineRoute();
     encodedNow = encodeRoute(points);
-    if (placed.has(encodedNow)) { routeOffline.value = kept === encodedNow; return; }
+    routeOffline.value = kept;
+    if (placed.has(encodedNow)) return;
     if (stored && stored !== encodedNow && !(edited && before === stored)) {
       addRecent(stored, readStored(ROUTE_CONTROLLED_KEY) === stored);
       wrote = null;
@@ -1162,11 +1166,10 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     writeStored(ROUTE_KEY, encodedNow);
     const next = offlineAfter(kept, before, encodedNow, edited, routePackBounds(points) !== null);
     if (next !== kept) {
-      setOfflineRoute(next);
+      if (!setOfflineRoute(next)) return deps.hint('Couldn\'t save offline choice');
       // The pack goes with a route past one pack, and follows one edited within it.
       if (next === null) deps.routeOffline?.(false); else scheduleRouteSync();
     }
-    routeOffline.value = next === encodedNow;
   }
 
   function rememberWarning(): void {

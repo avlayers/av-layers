@@ -24,7 +24,7 @@ import { covering, fallbackCycle, formatCycle, listOrder, MAX_TIMER_MS, nextExpi
 import { hasRoom } from '@av/packs/sizing';
 import { hasPacks } from './pack-flag';
 import { followsSaved, type PackEstimate, type Packs, type PacksState, type SavedPlaces } from '@av/packs/session';
-import { decodeRoute } from '@av/client/route/model';
+import { decodeRoute, encodeRoute } from '@av/client/route/model';
 import { canDetectWifi, online } from '../../platform/network';
 import './packs.css';
 import { lonNear, METRES_PER_DEGREE } from '../map/mercator';
@@ -486,9 +486,10 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     const now = Date.now(), served = servedBuilds(held, now), states = new Map<string, PackState>();
     for (const pack of held) {
       const status = statusOf(pack, state, now, served);
+      const route = pack.line ? { route: encodeRoute(pack.line) } : {};
       states.set(pack.id, status === 'active'
-        ? { status, percent: active!.total ? Math.floor(active!.done / active!.total * 100) : 0 }
-        : { status });
+        ? { ...route, status, percent: active!.total ? Math.floor(active!.done / active!.total * 100) : 0 }
+        : { ...route, status });
     }
     const models = workerReady ? new Set(selectHeldBuilds(held, now).latest.keys()) as ReadonlySet<ModelId> : new Set<ModelId>();
     const areas = workerReady ? heldBoxes(held, now, undefined, served) : [];

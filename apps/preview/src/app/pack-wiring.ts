@@ -17,7 +17,7 @@ import { PRESENTED_WAIT_MS, whenPresented } from '../platform/trace';
 
 export { launchPack, ROUTE_PACK, routePackBounds };
 
-export interface PackState { readonly status: PackStatus; readonly percent?: number }
+export interface PackState { readonly status: PackStatus; readonly percent?: number; readonly route?: string }
 
 /** For the Settings button's mark and per-pack controls: open state, running progress (0–1), failure, whole flag, and per-pack states. */
 export const packsOpen = signal(false), packsProgress = signal<number | null>(null), packsFailed = signal(false), packsHeld = signal(false);
@@ -30,7 +30,13 @@ export const heldAreas = signal<readonly GeographicBounds[]>([]);
 /** The route kept offline (`keptRoute`). */
 export const offlineRoute = (): string | null => keptRoute(readStored, writeStored);
 export const routeOfflineEnabled = (): boolean => offlineRoute() !== null;
-export const setOfflineRoute = (route: string | null): void => { writeStored(ROUTE_OFFLINE_KEY, route); };
+/** Persisted selection. A held pack with the same id can still contain another route. */
+export const routeOffline = signal<string | null>(null);
+export function setOfflineRoute(route: string | null): boolean {
+  writeStored(ROUTE_OFFLINE_KEY, route);
+  routeOffline.value = offlineRoute();
+  return routeOffline.peek() === route;
+}
 /**
  * The route kept offline after the route on screen went from `before` to `after`: it follows the pilot's `edited` changes of
  * that route, and goes when one leaves it past one pack. A link, Back, Clear or a recent route leave it where it is.
@@ -39,14 +45,12 @@ export function offlineAfter(kept: string | null, before: string | null, after: 
   if (!edited || kept === null || kept !== before || after === kept) return kept;
   return packable ? after : null;
 }
-/** Whether the route on screen is the one kept offline: the planner's switch. */
-export const routeOffline = signal(false);
 
 function sameStates(a: ReadonlyMap<string, PackState>, b: ReadonlyMap<string, PackState>): boolean {
   if (a.size !== b.size) return false;
   for (const [id, entry] of b) {
     const prev = a.get(id);
-    if (!prev || prev.status !== entry.status || prev.percent !== entry.percent) return false;
+    if (!prev || prev.status !== entry.status || prev.percent !== entry.percent || prev.route !== entry.route) return false;
   }
   return true;
 }
@@ -128,7 +132,10 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   const armKeep = () => {
     if (!keepWarned && !hasPacks() && packStates.peek().size === 0) keepArmed = true;
   };
-  const ready = (): Promise<PackSession> => loading ??= deps.load().then(module => session = module.createPackSession({
+  window.addEventListener('storage', event => {
+    if (event.key === ROUTE_OFFLINE_KEY || event.key === null) routeOffline.value = offlineRoute();
+  }, { signal: deps.signal });
+  const sessionDeps: PackSessionDeps = {
     ...deps,
     opened: open => {
       const was = packsOpen.peek();
@@ -149,7 +156,11 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
         keepArmed = false;
       }
     }
-  }), (error: unknown) => { loading = null; throw error; });
+  };
+  const ready = (): Promise<PackSession> => loading ??= deps.load().then(module => {
+    deps.signal.throwIfAborted();
+    return session = module.createPackSession(sessionDeps);
+  }, (error: unknown) => { loading = null; throw error; });
   const tracked = () => hasPacks() || deps.launches().saved.length > 0 || routeOfflineEnabled();
   const follows = () => tracked() && automatic();
   // How many syncs this wiring started and has not finished. A check from the timer or the network leaves a running one alone:
@@ -198,7 +209,7 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   deps.signal.addEventListener('abort', onNetworkChange(reconnect), { once: true });
   deps.signal.addEventListener('abort', () => { clearTimeout(timer); packStates.value = new Map(); heldModels.value = new Set(); heldAreas.value = []; }, { once: true });
   return {
-    toggle: () => { armKeep(); return ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')); },
+    toggle: () => { armKeep(); return ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => { if (!deps.signal.aborted) deps.hint('Couldn\'t load downloads'); }); },
     escape: () => session?.escape() ?? false,
     // On a metered link or offline, a star only lists its pack and an unstar drops and sweeps it locally without starting a download.
     saved: () => {
