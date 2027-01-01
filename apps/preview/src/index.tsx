@@ -50,7 +50,7 @@ async function start(root: HTMLElement): Promise<void> {
   if (await observeWorker()) return;
   const params = new URLSearchParams(location.search);
   // A route link opens the planner at start: its chunk downloads beside the app's.
-  const loadRoutePlanner = () => import('./features/route/route-session');
+  const loadRoutePlanner = () => import('./features/route/route-session').then(({ createRouteSession }) => ({ createRouteSession }));
   let routePlanner = params.has('route') ? loadRoutePlanner() : null;
   routePlanner?.catch(() => undefined);
   // Safari 17.4's AbortSignal.any is on the first-forecast path: without it the forecast would read as unreachable.

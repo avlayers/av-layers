@@ -13,7 +13,7 @@ import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { bandSwatches, starSwatch } from '../../layers/bands';
 import { PointCard } from '../point/point-card';
-import { cardCommands } from '../point/point-card-fixture';
+import { cardCommands } from '../../../test/point-card';
 import { assessedHourPresentation } from '../point/point-widgets';
 import type { Site } from '../sites/site-catalog';
 import { LaunchCatalog } from '../sites/launch-catalog';

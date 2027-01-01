@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'preact';
-import type { PointCard } from './point-card';
+import type { PointCard } from '../src/features/point/point-card';
 
 export const cardCommands = {
   pointAction() {},

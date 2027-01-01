@@ -13,7 +13,7 @@ import { createDismissStack } from '../../app/dismiss-stack';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PointCard, SaveStar } from './point-card';
-import { cardCommands } from './point-card-fixture';
+import { cardCommands } from '../../../test/point-card';
 import { AirspaceBox, assessedHourPresentation, DayStrip, gustWindowLabel, hazardCue, roseLabel, Verdict, verdictItems, WindRose } from './point-widgets';
 import { hazardItems } from './hazard-items';
 import { windSwatch } from './tier-colours';

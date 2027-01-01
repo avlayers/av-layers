@@ -32,7 +32,7 @@ export default {
     },
     'apps/preview': { paths: paths('../../'),
       entry: ['src/index.tsx!', 'src/launches.tsx!', 'launch-worker.ts!', 'src/sw/sw.ts!', 'lift-map-check.ts!'],
-      project: ['src/**/*.{ts,tsx}!', '*.ts!']
+      project: ['src/**/*.{ts,tsx}!', '*.ts!', 'test/**/*.ts']
     },
     // `demo.ts` and `@av/sample` are for tests, the demo and screenshots. The deployed app does not contain them.
     'apps/web': { paths: paths('../../'), entry: ['src/main.ts!', 'src/demo.ts', 'test/**/*.test.ts'], project: ['src/**/*.{ts,tsx}!', '!src/demo.ts!', 'test/**/*.ts'] },
