@@ -321,6 +321,8 @@ it('the back button closes pages and panes one after another', async () => {
   expect([added.mock.calls.length, left.mock.calls.length]).toEqual([3, 0]);
   await go('open:elfer', 'close');
   expect(left).toHaveBeenCalledTimes(1);
+  // Complete the mocked history.back(). Its popstate acknowledges the close.
+  expect(await back()).toEqual([null, null, null]);
 });
 it('every button of the map and of a pane has its name with labels on', async () => {
   const names = (): readonly string[] => textsOf(':is(.fab, .icon-button, .route-tools button) .word');
