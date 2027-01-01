@@ -17,6 +17,18 @@ import { createUrlWiring } from './url-wiring';
 const site = { lat: 46, lon: 7 };
 const deferred = () => { let resolve!: () => void; return { promise: new Promise<void>(done => { resolve = done; }), resolve: () => resolve() }; };
 
+function withDisplay(ctx: PreviewContext): PreviewOps {
+  const display = createDisplayOps(ctx, () => url.writeUrl('replace'));
+  display.syncChannels = () => {};
+  display.syncTimeZone = () => {};
+  display.updateTimeUi = () => {};
+  display.updateOverlay = () => {};
+  display.updateScale = () => {};
+  display.inView = () => true;
+  const url = createUrlWiring(ctx, display);
+  return { ...display, ...url };
+}
+
 function setup(shown: GeoPoint | null = null, center = site) {
   const build = fixtureBuild(), zone = deferred(), forecast = deferred();
   const location = { search: `?model=gfs&t=${build.manifest.frames[0]!.validTime}&site=46,7&run=new-run` };
@@ -27,7 +39,6 @@ function setup(shown: GeoPoint | null = null, center = site) {
   const writes: { mode: string; search: string }[] = [];
   const write = (mode: string, url: string) => { location.search = new URL(url, 'https://preview.test').search; writes.push({ mode, search: location.search }); };
   const history = createHistoryController({ pathname: () => '/', search: () => location.search, push: url => write('push', url), replace: url => write('replace', url), go() {} }, false);
-  const ops = {} as PreviewOps;
   const point = {
     at: () => shown,
     site: () => shown,
@@ -56,8 +67,7 @@ function setup(shown: GeoPoint | null = null, center = site) {
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
     forecastSession: { load, commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
   } as unknown as PreviewContext;
-  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
-  ops.selectIndex = createDisplayOps(ctx, ops).selectIndex;
+  const ops = withDisplay(ctx);
   return { build, store, zone, forecast, history, point, load, writes, location, ops, startup, commands: createCommands(ctx, ops) };
 }
 
@@ -191,8 +201,7 @@ it('preserves Auto and unpinned live runs across route history entries without r
     intent: () => test.store.view.intent.value, selectedFrame: () => test.store.view.forecast.value.selectedFrame,
     forecastSession: { load: test.load, loadAuto, commitFrame: (selectedFrame: string, requestedTime: string) => { test.store.writer.forecast({ selectedFrame }); test.store.writer.intent({ requestedTime }); } }
   } as unknown as PreviewContext;
-  const ops = Object.assign({ syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true } as unknown as PreviewOps);
-  Object.assign(ops, createUrlWiring(ctx, ops));
+  const ops = withDisplay(ctx);
 
   await ops.applyHistory();
   expect(test.load).not.toHaveBeenCalled();
@@ -227,8 +236,7 @@ it.each([null, 'metric', 'imperial'])('carries only explicit units (%s) through 
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
     forecastSession: { load: test.load, commitFrame() {} }
   } as unknown as PreviewContext;
-  const ops = {} as PreviewOps;
-  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+  const ops = withDisplay(ctx);
 
   store.writer.point({ site });
   const checkLinks = (expected: string | null) => {
@@ -238,11 +246,9 @@ it.each([null, 'metric', 'imperial'])('carries only explicit units (%s) through 
   };
   ops.writeUrl('replace');
   checkLinks(units);
-  ops.updateScale = vi.fn();
-  const display = createDisplayOps(ctx, ops);
-  display.setUnits('metric');
+  ops.setUnits('metric');
   checkLinks(units && 'metric');
-  display.setUnits('imperial');
+  ops.setUnits('imperial');
   checkLinks(units && 'imperial');
 });
 
@@ -264,7 +270,6 @@ it('keeps the evaluated UTC instant when opening a launch before manual scrubbin
   store.writer.forecast({ build: gfs, selectedFrame: 'f0', mapReady: true, timeZone: 'UTC' });
   const write = (url: string) => { location.search = new URL(url, 'https://preview.test').search; };
   const history = createHistoryController({ pathname: () => '/', search: () => location.search, push: write, replace: write }, false);
-  const ops = {} as PreviewOps;
   let shown: GeoPoint | null = null;
   const point = {
     site: () => shown,
@@ -302,8 +307,7 @@ it('keeps the evaluated UTC instant when opening a launch before manual scrubbin
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
     forecastSession: { load, loadAuto: vi.fn(), cancelAuto: vi.fn(), commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
   } as unknown as PreviewContext;
-  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
-  ops.selectIndex = createDisplayOps(ctx, ops).selectIndex;
+  const ops = withDisplay(ctx);
   const commands = createCommands(ctx, ops);
 
   // Before any manual timeline scrub, requestedTime is unset and the map is evaluated at 06:00Z.
@@ -341,7 +345,6 @@ it('freezes the evaluated UTC instant before Auto resolves on openSite and keeps
   const writes: { mode: string; search: string }[] = [];
   const write = (mode: string, url: string) => { location.search = new URL(url, 'https://preview.test').search; writes.push({ mode, search: location.search }); };
   const history = createHistoryController({ pathname: () => '/', search: () => location.search, push: url => write('push', url), replace: url => write('replace', url) }, false);
-  const ops = {} as PreviewOps;
   let shown: GeoPoint | null = null;
   let requestedOnJump: string | null = null;
   const point = {
@@ -378,8 +381,7 @@ it('freezes the evaluated UTC instant before Auto resolves on openSite and keeps
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
     forecastSession: { load, loadAuto: vi.fn(), cancelAuto: vi.fn(), commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
   } as unknown as PreviewContext;
-  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
-  ops.selectIndex = createDisplayOps(ctx, ops).selectIndex;
+  const ops = withDisplay(ctx);
   const commands = createCommands(ctx, ops);
 
   commands.openSite({ name: 'Early launch', lat: site.lat, lon: site.lon });
@@ -465,8 +467,7 @@ it('steps cleanly through structured view states on Browser Back (Full -> Windgr
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
     forecastSession: { load: vi.fn(), commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
   } as unknown as PreviewContext;
-  const ops = {} as PreviewOps;
-  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+  const ops = withDisplay(ctx);
 
   // Start in full-screen Windgram for an arbitrary non-launch point.
   shownAt = arbitrary;
@@ -542,8 +543,7 @@ it('keeps current requestedTime, model, layer and reference when popping to an a
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
     forecastSession: { load, commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
   } as unknown as PreviewContext;
-  const ops = {} as PreviewOps;
-  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+  const ops = withDisplay(ctx);
 
   // Popping to an entry WITH avView keeps current time, model, layer and reference and writes them back to the URL.
   await ops.applyHistory();
@@ -601,7 +601,6 @@ it('writes the pending spotCamera destination into the pushed URL entry at frame
   const writes: { mode: string; search: string }[] = [];
   const write = (mode: string, url: string) => { location.search = new URL(url, 'https://preview.test').search; writes.push({ mode, search: location.search }); };
   const history = createHistoryController({ pathname: () => '/', search: () => location.search, push: url => write('push', url), replace: url => write('replace', url) }, false);
-  const ops = {} as PreviewOps;
   let shown: GeoPoint | null = null;
   const point = {
     site: () => shown,
@@ -624,7 +623,7 @@ it('writes the pending spotCamera destination into the pushed URL entry at frame
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
     forecastSession: { load: vi.fn(), commitFrame() {} }
   } as unknown as PreviewContext;
-  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+  const ops = withDisplay(ctx);
   const commands = createCommands(ctx, ops);
 
   // Camera is still at (46, 7, z=10) mid-flight, but the pushed URL entry records destination (45.86, 6.19, z=11).
@@ -664,7 +663,6 @@ it('builds share URLs with Auto hour stamped, fixed run preserved, and GFS outlo
   const startup = createStartup(location.search, null, false), store = createPreviewStore(startup.initial);
   store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id, mapReady: true });
   const history = createHistoryController({ pathname: () => '/', search: () => location.search, push() {}, replace() {} }, false);
-  const ops = {} as PreviewOps;
   const map = { getCenter: () => ({ lat: 45.8, lng: 6.2 }), getZoom: () => 11 };
   const ctx = {
     store, startup, history,
@@ -675,7 +673,7 @@ it('builds share URLs with Auto hour stamped, fixed run preserved, and GFS outlo
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
     forecastSession: { load: vi.fn(), commitFrame() {} }
   } as unknown as PreviewContext;
-  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+  const ops = withDisplay(ctx);
 
   const autoShare = new URL(ops.shareUrl!()!);
   expect(autoShare.searchParams.get('t')).toBe(t0);
@@ -702,7 +700,6 @@ it('restores cold URLs with glide settings', async () => {
   const history = createHistoryController({ pathname: () => '/', search: () => location.search, state: () => null, push() {}, replace() {} }, false);
   const openGlide = vi.fn(async () => {});
   const jumpTo = vi.fn();
-  const ops = {} as PreviewOps;
   const ctx = {
     store, startup, history,
     live: {
@@ -717,7 +714,7 @@ it('restores cold URLs with glide settings', async () => {
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
     forecastSession: { load: vi.fn(), loadAuto: vi.fn(), commitFrame() {} }
   } as unknown as PreviewContext;
-  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+  const ops = withDisplay(ctx);
 
   await ops.applyHistory();
   expect(jumpTo).toHaveBeenCalledWith({ center: [6.2, 45.8], zoom: 11 }, { previewHistory: true });

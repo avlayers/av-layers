@@ -56,7 +56,6 @@ function setupFieldSwitch() {
 
   const skyUpdates: ChannelView[] = [];
   const windControlStates: unknown[] = [];
-  const ops = {} as PreviewOps;
 
   const windSet = vi.fn((state: Parameters<WindWiring['set']>[0], commit: boolean | 'defer' = true) => {
     const fixedWindHeight = typeof state.height === 'number' ? state.height : store.view.intent.value.fixedWindHeight;
@@ -97,16 +96,12 @@ function setupFieldSwitch() {
     forecastSession: { load: vi.fn(async () => true), loadAuto: vi.fn(), outlook: vi.fn(() => false), autoNext: vi.fn(() => null) }
   } as unknown as PreviewContext;
 
-  const displayOps = createDisplayOps(ctx, ops);
-  const syncChannels = vi.fn(() => displayOps.syncChannels());
+  const display = createDisplayOps(ctx, () => ops.writeUrl('replace'));
+  const syncChannels = vi.spyOn(display, 'syncChannels');
   const focusRegion = vi.fn();
   const inView = vi.fn(() => true);
-  Object.assign(ops, displayOps, createUrlWiring(ctx, ops), {
-    updateOverlay: vi.fn(),
-    syncChannels,
-    focusRegion,
-    inView
-  });
+  display.updateOverlay = vi.fn();
+  const ops: PreviewOps = { ...display, ...createUrlWiring(ctx, display), focusRegion, inView };
 
   return {
     ctx, ops, store, startup, storage, writes, location, skyUpdates, windSet, windControlStates, syncChannels, focusRegion, inView, cancelRestore, mapZoomIn, mapZoomOut, mapJumpTo, pointClose, pointOpen, locationClear,
@@ -683,7 +678,7 @@ it('openSite starts Auto resolution at frame 0, skips duplicate loadAuto on spot
   test.ctx.live.camera = { zoneReady: Promise.resolve(), sync: () => ({ changed: false, center }) } as never;
   test.ctx.live.timeline = { cancelGesture: vi.fn(), setMapCenter: vi.fn(), setTimeZone: vi.fn() } as never;
   (test.ctx as { lifecycle?: AbortController }).lifecycle = lifecycle;
-  test.ctx.forecastSession = { load: vi.fn(async () => true), loadAuto, cancelAuto } as never;
+  Object.assign(test.ctx.forecastSession, { load: vi.fn(async () => true), loadAuto, cancelAuto });
   test.ops.updateScale = vi.fn();
   test.ops.updateWind = vi.fn();
   test.ops.updateTimeUi = vi.fn();

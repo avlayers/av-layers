@@ -79,7 +79,6 @@ function setupColdSite(search: string, build: PinnedBuild = fixtureBuild({
   const sample = vi.fn(async () => ({ frames: [] }));
   const api = { rollbacks: new RollbackHistory(), latest, run, catalog, sample } as unknown as ApiClient;
 
-  const ops = {} as PreviewOps;
   const live = {
     point: null as unknown as ReturnType<typeof createPointWiring>,
     map: {
@@ -127,10 +126,11 @@ function setupColdSite(search: string, build: PinnedBuild = fixtureBuild({
     intent: () => store.view.intent.value,
     selectedFrame: () => store.view.forecast.value.selectedFrame,
     layer: () => null,
-    forecastSession: null as unknown as ReturnType<typeof createForecastWiring>
+    get forecastSession() { return session; }
   } as unknown as PreviewContext;
 
-  Object.assign(ops, createDisplayOps(ctx, ops), createUrlWiring(ctx, ops));
+  const display = createDisplayOps(ctx, () => ops.writeUrl('replace'));
+  const ops: PreviewOps = { ...display, ...createUrlWiring(ctx, display) };
 
   const body = { replaceChildren() {}, tabIndex: 0, focus() {} };
   const root = {
@@ -162,7 +162,7 @@ function setupColdSite(search: string, build: PinnedBuild = fixtureBuild({
     pointMoved: () => {}
   });
 
-  const session = ctx.forecastSession = createForecastWiring(ctx, ops);
+  const session = createForecastWiring(ctx, ops);
   onTestFinished(() => {
     session.dispose();
     point.feature.dispose();

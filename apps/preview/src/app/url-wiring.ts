@@ -7,7 +7,7 @@ import { GLIDE_DEFAULT_SETTINGS, DEFAULT_GLIDE_MODE } from '../features/glide/gl
 import { previewUrl, type GlideUrlState, type PointChartView } from '../features/navigation/url-state';
 import { formatShareText, shareLink, type ShareSubject } from '../features/navigation/share-link';
 import { OUTLOOK_MODEL, type PreviewContext } from './context';
-import { pinShownHour, type PreviewOps } from './display-ops';
+import { pinShownHour, type PreviewOps, type UrlOps } from './display-ops';
 import { resolveDisplay } from './startup';
 import { opacityKey } from '../stores/layer-opacity';
 import { cloudsPrecluded, convergenceLayer, fieldOf } from '../features/controls/field-overlays';
@@ -22,7 +22,9 @@ function restoredGlide({ mode, settings }: GlideUrlState) {
 }
 
 /** Writes the view into the URL and restores it on back/forward, with the same precedence as startup for all but the Layers and Settings choices. */
-export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<PreviewOps, 'writeUrl' | 'shareUrl' | 'shareView' | 'applyHistory' | 'openPendingSite' | 'openPendingGlide'> {
+export function createUrlWiring(
+  ctx: PreviewContext, ops: Pick<PreviewOps, 'syncTimeZone' | 'showHint' | 'syncChannels' | 'updateTimeUi' | 'updateOverlay'>
+): UrlOps {
   const { writer } = ctx.store, { live, history, state } = ctx;
   let opening: { site: GeoPoint; promise: Promise<void> } | null = null;
   let openingGlide: { pending: GlideUrlState; promise: Promise<void> } | null = null;
@@ -147,7 +149,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
     });
     if (!ctx.aborted() && reserved(site)) writer.point({ busy: false, failed: true });
   }
-  return {
+  const urls: UrlOps = {
     openPendingSite() {
       const site = state.pending?.site;
       if (!site) return Promise.resolve();
@@ -186,7 +188,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
     },
 
     shareView(options) {
-      const url = ops.shareUrl?.({ routeFit: options?.routeFit }) ?? (typeof window !== 'undefined' ? window.location.href : '');
+      const url = urls.shareUrl?.({ routeFit: options?.routeFit }) ?? (typeof window !== 'undefined' ? window.location.href : '');
       if (!url) return;
       const view = currentView();
       const shownIso = (view.kind === 'route' ? live.route?.briefing()?.routeAt : null) ?? shareTime(view);
@@ -353,12 +355,13 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         }
       } finally {
         // Only a restore still in charge, with a build shown, rewrites its entry; a drag or a newer entry took over otherwise.
-        await ops.openPendingSite();
+        await urls.openPendingSite();
         const own = history.restoring() && history.revision() === change && ctx.build() !== null;
         history.endRestore(change);
         // The entry then carries the Layers and Settings choices the view kept, so a reload or a shared link shows what is on screen.
-        if (own) ops.writeUrl('replace');
+        if (own) urls.writeUrl('replace');
       }
     }
   };
+  return urls;
 }

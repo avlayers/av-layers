@@ -97,11 +97,13 @@ export function createPreviewApp(options: {
   /** Where a bare first visit opens (`first-visit.tsx`). */
   firstVisit?: FirstVisitArea | null;
 } = {}): PreviewApp {
-  const ctx = createPreviewContext(options.services, options.firstVisit);
+  // The session notifies the display. Only event handlers read back the session or write the URL.
+  const ctx = createPreviewContext(() => session, options.services, options.firstVisit);
   const { store, live, state, services, startup } = ctx, { writer, view } = store;
-  const ops = {} as PreviewOps;
-  Object.assign(ops, createDisplayOps(ctx, ops), createUrlWiring(ctx, ops));
-  ctx.forecastSession = createForecastWiring(ctx, ops, options.handoff ?? null);
+  const display = createDisplayOps(ctx, () => url.writeUrl('replace'));
+  const url = createUrlWiring(ctx, display);
+  const ops: PreviewOps = { ...display, ...url };
+  const session = createForecastWiring(ctx, ops, options.handoff ?? null);
   const commands = createCommands(ctx, ops);
   const page = createPageLifecycle(ctx, ops);
 

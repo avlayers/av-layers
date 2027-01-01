@@ -77,17 +77,16 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10,
   const series = new PointSeriesController({ pointSeries: loader });
   const latest = vi.fn((model: ModelId) => model === 'gfs' ? gfsLatest.promise : Promise.resolve(iconEu));
   let gfsLatest = deferred<PinnedBuild>();
-  const ops = {} as PreviewOps;
   const state = { urlReady: true, pending: null, routeRun: false, outlook: null } as unknown as PreviewContext['state'];
   const live = { point: null as unknown as ReturnType<typeof createPointWiring>, map: { getCenter: () => ({ lat: ZURICH.lat, lng: ZURICH.lon }), getZoom: () => zoom, jumpTo() {} }, camera: { zoneReady: Promise.resolve() }, sites: null, timeline: null,
     route: route ? { encoded: () => '_p~iF~ps|U', briefing: () => ({}) } : null };
   const ctx = {
-    store, startup, history, live, state,
+    store, startup, history, live, state, get forecastSession() { return session; },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame
   } as unknown as PreviewContext;
-  ctx.forecastSession = createForecastSession({
+  const session = createForecastSession({
     api: { rollbacks: new RollbackHistory(), latest, catalog: async () => [], run: vi.fn() } as never, writer: store.writer, intent: ctx.intent,
     center: () => ZURICH, mapFailed: () => false, aborted: () => false, now: () => NOW,
     hooks: {
@@ -100,9 +99,10 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10,
     }
   });
   // The Windgram's hour taps take the app's own path: `selectFrameById`, then `selectIndex`, which commits the hour and writes the URL.
-  const display = createDisplayOps(ctx, ops);
-  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true, focusRegion() {}, clearForecast() {},
-    selectIndex: display.selectIndex, selectFrameById: display.selectFrameById }, createUrlWiring(ctx, ops));
+  const display = createDisplayOps(ctx, () => ops.writeUrl('replace'));
+  display.updateTimeUi = display.updateOverlay = () => {};
+  display.syncChannels = display.syncTimeZone = () => {};
+  const ops: PreviewOps = { ...display, ...createUrlWiring(ctx, display), inView: () => true, focusRegion() {}, clearForecast() {} };
   const commands = createCommands(ctx, ops);
   const hint = vi.spyOn(commands, 'hint');
   const body = { replaceChildren() {}, tabIndex: 0, focus() {} };

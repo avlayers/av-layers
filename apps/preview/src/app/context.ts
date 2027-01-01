@@ -81,11 +81,10 @@ interface LiveParts {
   channels: MapChannel[];
 }
 
-/**
- * Shared state of one preview app. The wiring modules in this folder each take the context and
- * the shared `ops` table, and call each other only through `ops`, so none of them owns another.
- */
-export function createPreviewContext(given?: Services, first: FirstVisitArea | null = null) {
+/** Shared state of one preview app. */
+export function createPreviewContext(
+  getSession: () => ReturnType<typeof createForecastSession>, given?: Services, first: FirstVisitArea | null = null
+) {
   const storage = safeStorage();
   setNumberLanguage(navigator.language);
   const startup = createStartup(window.location.search, storage, undefined, { first, language: navigator.language });
@@ -131,8 +130,7 @@ export function createPreviewContext(given?: Services, first: FirstVisitArea | n
   const build = (): PinnedBuild | null => forecast().build;
   return {
     startup, savedPlaces, store, history, services, live, state, lifecycle,
-    /** Set once by `createForecastWiring`, before anything can call it. */
-    forecastSession: null as unknown as ReturnType<typeof createForecastSession>,
+    get forecastSession() { return getSession(); },
     intent, forecast, build,
     selectedFrame: () => forecast().selectedFrame,
     mapFailed: () => forecast().mapFailed,
