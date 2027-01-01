@@ -42,6 +42,7 @@ import {
 import { readLink } from '@av/state/link';
 import { start } from '../src/app.ts';
 import { handOver } from '../src/map/camera.ts';
+import { forgetColours } from '../src/map/colours.ts';
 import { follow } from '../src/places/follow.ts';
 import { warmUp } from '../src/register.ts';
 import { furnish } from './pens.ts';
@@ -314,6 +315,8 @@ export async function open(...acts: readonly string[]): Promise<void> {
     disposed: false
   });
   handOver();
+  /* samples of an earlier file can cover this view, and tests count reads */
+  forgetColours();
   stopPlay();
   endScrub();
   reset({ t: NOON, routes: KEPT, still: true });

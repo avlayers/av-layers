@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadWithRetry } from '@av/feed';
 import { MINUTE_MS } from '@av/air/math';
-import { pass, root } from './app.ts';
+import { pass } from './app.ts';
 
 const { happyDOM } = globalThis as unknown as { readonly happyDOM: { setURL(url: string): void } };
 const HOME = location.href;
@@ -228,9 +228,11 @@ it('a page without one of its parts is reloaded when the device is online again 
 
 it('a browser that is too old says so, instead of loading for ever', async () => {
   const page = Object.assign(document.createElement('div'), { id: 'app' });
+  /* the page keeps more than its root in the body, such as the text of a long press */
+  const kept = [...document.body.childNodes];
   document.body.replaceChildren(page);
   vi.stubGlobal('AbortSignal', class {});
   await freshly('../src/main.ts');
-  document.body.replaceChildren(root);
+  document.body.replaceChildren(...kept);
   expect(page.textContent).toBe('Browser too old');
 });
