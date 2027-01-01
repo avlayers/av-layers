@@ -6,7 +6,7 @@ import { clockNow, dayLabel, glideWing, limitsNow, nowT, S, verdictAtLaunch } fr
 import { writeLink } from '@av/state/link';
 import { LOOSE, STRICT } from '../../../packages/pilot/test/limits.ts';
 import { tellMissed } from '../src/places/follow.ts';
-import { linkTo, sendLink } from '../src/share/send.ts';
+import { linkTo } from '../src/share/send.ts';
 import { glideShot } from '../src/share/shot/glide.ts';
 import { launchShot } from '../src/share/shot/launch.ts';
 import { routeShot } from '../src/share/shot/route.ts';
@@ -367,13 +367,6 @@ describe('the driver', () => {
   });
 });
 
-it('sends a link without its words if they cannot be made', async () => {
-  const share = vi.fn(async () => {});
-  vi.stubGlobal('navigator', { share });
-  const url = 'https://windmark.app/';
-  await sendLink(url, () => Promise.reject(new Error('part not loaded')));
-  expect(share).toHaveBeenCalledWith({ title: 'Windmark', text: 'Windmark', url });
-});
 describe('a shared picture', () => {
   it('says in words what it shows and what it was checked against', async () => {
     const one = await elfer();
@@ -402,7 +395,7 @@ describe('a shared picture', () => {
       throw new Error('raster failed');
     });
     try {
-      await go('send-picture');
+      await tap('[aria-label="Send image"]');
       expect(said).toContainEqual(expect.objectContaining({ icon: 'camera', words: 'Image could not be saved' }));
     } finally {
       spy.mockRestore();

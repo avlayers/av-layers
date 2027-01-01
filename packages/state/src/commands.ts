@@ -168,9 +168,6 @@ interface Arguments {
   wipe: null;
 
   /* sharing */
-  send: null;
-  'send-link': null;
-  'send-picture': null;
   'send-view': null;
   'send-driver': null;
   'shared-open': null;

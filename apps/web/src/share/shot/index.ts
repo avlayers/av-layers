@@ -5,7 +5,6 @@ import { launchShot } from './launch.ts';
 
 export { SHOT_W, type Shot } from './card.ts';
 export { launchShot } from './launch.ts';
-export { pngOf } from './png.ts';
 
 /** The open launch, glide or route. As for a known feed value, undefined while loading, null when unavailable. */
 export async function shotNow(): Promise<Shot | null | undefined> {

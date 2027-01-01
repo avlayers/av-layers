@@ -121,7 +121,7 @@ define({
     const mark = end.source === NO_WIND ? ', without wind' : '';
     return sendLink(
       linkTo({ toDriver: true, arrival: statedArrival() }),
-      async () => `Pickup at ${nameOfTurn(end.at)}, ${time}${mark}`
+      `Pickup at ${nameOfTurn(end.at)}, ${time}${mark}`
     );
   }
 });
