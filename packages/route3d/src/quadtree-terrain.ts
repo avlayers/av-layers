@@ -471,12 +471,6 @@ export class QuadtreeTerrain {
     return formatTileUrl(this.demTemplate, z, x, y);
   }
 
-  /** The kept height tile at zoom `z` over the finest tile `tx`, `ty`. */
-  private demAt(z: number, tx: number, ty: number): DecodedDemTile | undefined {
-    const url = this.demUrl(z, tx >> (DEM_Z_MAX - z), ty >> (DEM_Z_MAX - z));
-    return heights.get(url) ?? this.rootHeights.get(url);
-  }
-
   private demUrlOf(node: QuadNode): string {
     const at = within(node.z, node.x, node.y, demZOf(node.z));
     return this.demUrl(at.z, at.x, at.y);
@@ -561,15 +555,17 @@ export class QuadtreeTerrain {
     const ty = Math.floor(fy);
     const last = this.lastDem;
     if (tx !== last.tx || ty !== last.ty || last.kept !== heightsKept) {
-      const z = DEM_ZOOMS.find(z => this.demAt(z, tx, ty)) ?? DEM_Z_MAX;
-      this.lastDem = { tx, ty, kept: heightsKept, z, dem: this.demAt(z, tx, ty) ?? null };
+      // Tile coordinates halve with each zoom out.
+      const held = (z: number) => {
+        const url = this.demUrl(z, tx >> (DEM_Z_MAX - z), ty >> (DEM_Z_MAX - z));
+        return heights.get(url) ?? this.rootHeights.get(url);
+      };
+      const z = DEM_ZOOMS.find(held) ?? DEM_Z_MAX;
+      this.lastDem = { tx, ty, kept: heightsKept, z, dem: held(z) ?? null };
     }
     const { z, dem } = this.lastDem;
-    if (dem) {
-      // Tile coordinates halve with each zoom out.
-      const [x, y] = [fx / 2 ** (DEM_Z_MAX - z), fy / 2 ** (DEM_Z_MAX - z)];
-      return this.sampleFromDemTile(dem, x - Math.floor(x), y - Math.floor(y));
-    }
+    // A held tile's coordinates are not negative.
+    if (dem) return this.sampleFromDemTile(dem, (fx / 2 ** (DEM_Z_MAX - z)) % 1, (fy / 2 ** (DEM_Z_MAX - z)) % 1);
     const fb = this.fallbackElevation()?.(lat, lon);
     return fb !== null && fb !== undefined && Number.isFinite(fb) ? Math.max(0, fb) : 500;
   }
