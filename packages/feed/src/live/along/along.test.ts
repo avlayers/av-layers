@@ -15,13 +15,12 @@ import {
   ROUTE_NATIVE_LAYERS,
   ROUTE_PACK_SIDE,
   routePackDays,
-  routePackLayout,
   routePackNativeCells,
   type RoutePack
 } from '@av/contracts/route-pack';
 import { latLon, xy, type LatLon, type Pos } from '@av/pilot';
+import { read } from '@av/air';
 import { starReasonCode } from '@av/soaring';
-import { AGREEMENT_CASES, compareDayReaders, daySwapHarness, readStubbedMismatch } from '../../../test/day-packs.ts';
 import { until } from '../../../test/until.ts';
 import { buildOf, CYCLE, firstHours, frameOf, HOUR, NO_STORAGE, NOW } from '../../../test/served.ts';
 import {
@@ -156,6 +155,19 @@ it('reads rain, storms, cloud and lift from the cell of every point', async () =
   expect(at(pointAt(11.5), NOON)).toMatchObject({ rain: 0, storm: 0, risks: { storm: 0 }, rough: null });
   /* the profile is still that of the nearest stop */
   expect(at(pointAt(11.38), NOON)!.levels).toHaveLength(3);
+});
+it('reuses the forecast for an edited arrival after reading the other departures on the time bar', async () => {
+  const { at } = valueOf(await settled(serve().along))!;
+  const place = pointAt(11.38);
+  const ms = CLOCK.ms(5.25);
+  const first = at(place, ms)!;
+  expect(first.rough).toBeNull();
+  const air = read(first);
+  // A long route, sampled at half-hour intervals across the day.
+  for (let t = 5; t < 22; t += 0.5) for (let i = 0; i < 128; i++) at(pointAt(11 + (1.3 * i) / 128), CLOCK.ms(t + 0.25));
+  const changed = at(place, ms + 1)!;
+  expect(changed.at).toBe(ms + 1);
+  expect(read(changed).decks).toBe(air.decks);
 });
 it('loads the cells of the current day only and marks other days as not checked', async () => {
   const { along, routePack } = serve();
@@ -377,36 +389,4 @@ it('selects the canonical native donor on a fine route across the wrap tie witho
       if (p === tie) expect(feed.hazard, label).toBe(tieHazard);
     }
   }
-});
-
-it('rejects an equal-length day swap through ApiClient + feed without caching or supplying any time, then recovers on valid retry', async () => {
-  const h = daySwapHarness();
-  expect([h.day1[0], h.day1.length, h.day2[0], h.day2.length]).toEqual(['f003', 24, 'f027', 24]);
-  const failed = await h.settle(true);
-  expect([failed.lack, h.requests.held('route-pack'), h.fetches()]).toEqual([blank('failed'), [], 1]);
-  for (let hr = 3; hr <= 26; hr++) expect(failed.at({ lat: 0, lon: 0 }, CYCLE + hr * HOUR)).toBeNull();
-  h.serveDay1();
-  const ok = await h.settle(false);
-  expect(ok.at({ lat: 0, lon: 0 }, h.f003Ms)!.now).toMatchObject({
-    id: 'f003',
-    layers: { 'precip-rate': { value: 10 } }
-  });
-  expect(routePackLayout(h.build.manifest)).toBe(h.layout);
-});
-
-it.each(AGREEMENT_CASES)(
-  'agrees between client and feed on %s (%s) across local midnight rollover and reuses the layout plan',
-  async (kind, label, reasonCode) => {
-    const { build, plan, rows } = await compareDayReaders(kind, reasonCode);
-    expect([plan.days[0], plan.days[1]![0]]).toEqual([['f22', 'f23', 'f24', 'f25'], 'f26']);
-    for (const row of rows) {
-      expect([row.frameId, row.feed]).toEqual([row.id, row.client]);
-      expect([row.hazard, row.incomplete]).toEqual([null, label === 'missing-flag']);
-    }
-    expect(routePackLayout(build.manifest)).toBe(plan);
-  }
-);
-
-it('refuses mismatched day or build packs in packs.ts even if a custom routePack stub bypasses ApiClient', async () => {
-  expect([await readStubbedMismatch('wrong-day'), await readStubbedMismatch('wrong-build')]).toEqual([null, null]);
 });

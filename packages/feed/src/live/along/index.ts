@@ -27,8 +27,8 @@ const nearby = perObject((hour: Hour): Hour => (hour.rough ? hour : { ...hour, r
 function readerOf(stops: readonly Stop[], cells: ReadonlyMap<LiveRun, Cells>): Along['at'] {
   // Keep a few hundred kilometres of recent samples as departure times and speeds change.
   const made = new Cache<string, Hour>(256);
-  // About 100 positions across a day of departures. Weeks and speed edits share the same bound.
-  const surfaces = new Cache<string, Hour>(2048);
+  // Keep nearby samples with their profile. Reading the next departure must not evict earlier hours.
+  const surfaces = perObject((_profile: Hour) => new Cache<string, Hour>(16));
   const withSurface = (stop: Stop, place: LatLon, ms: number, hour: Hour): Hour => {
     const run = stop.week!.run(ms);
     if (!run) return hour;
@@ -38,15 +38,19 @@ function readerOf(stops: readonly Stop[], cells: ReadonlyMap<LiveRun, Cells>): A
     const { cover, ...surface } = surfaceFrom(cell, run.build, groundIn(cell.now, run.build) ?? hour.ground, ms);
     return { ...hour, ...surface, cover: { ...hour.cover, ...cover } };
   };
+  const sample = perObject((at: Pos) => ({
+    key: at.join(),
+    place: latLon(at),
+    stop: minBy(stops, one => distance(one.at, [xNear(at[0], one.at[0]), at[1]]))!
+  }));
   return (at, ms) => {
-    const key = at.join();
+    const { key, place, stop } = sample(at);
     return made.of(`${key}|${ms}`, () => {
-      const stop = minBy(stops, one => distance(one.at, [xNear(at[0], one.at[0]), at[1]]))!;
       const hour = stop.week && stop.week.at(ms);
       if (!hour) return hour;
       const profile = weatherOf(hour);
-      const make = () => withSurface(stop, latLon(at), ms, profile);
-      const base = surfaces.of(`${key}|${profile.at}`, make, [profile]);
+      const make = () => withSurface(stop, place, ms, profile);
+      const base = surfaces(profile).of(key, make);
       return base === profile ? hour : atTime(base, ms, hour.hour);
     });
   };
