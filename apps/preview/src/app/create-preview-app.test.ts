@@ -755,7 +755,9 @@ it('opens the Sounding from the card once the loading Windgram can show it, and 
   button.click.mockClear(); button.disabled = true;
   mocks.pointOptions!.publish.busy(true);
   test.app.commands.pointAction('sounding');
+  expect(new URLSearchParams(test.location.search).get('view')).toBe('sounding');
   mocks.pointOptions!.publish.busy(false);
+  expect(new URLSearchParams(test.location.search).get('view')).toBe('windgram');
   button.disabled = false;
   mocks.pointOptions!.publish.busy(false);
   expect(button.click).not.toHaveBeenCalled();

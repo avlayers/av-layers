@@ -222,6 +222,7 @@ function PlaceSheet({ store, commands, onLayers, onSnowglobe }: { store: Preview
   const ribbonWanted = Boolean(open && windOpen && !expanded && !failed && !outside);
   const quickRibbonWanted = Boolean(open && expanded && quickWind && !failed && !outside);
   const onRibbonFail = useCallback(() => {
+    setQuickWind(false);
     commands.togglePointWind?.(false);
     commands.hint("Couldn't load: try again");
   }, [commands]);

@@ -433,6 +433,7 @@ export function createPreviewApp(options: {
       live.ridge?.preferFrames();
       ops.updatePreparation();
     };
+    const outlookFailed = () => { if (!ctx.aborted()) commands.hint("Couldn't load outlook. Try again"); };
     live.timeline = createClock(root.querySelector<HTMLElement>('#clock')!, {
       timeZone: ctx.forecast().timeZone,
       ...(camera.followsPlace() && Number.isFinite(camera.home.lat) && Number.isFinite(camera.home.lng) ? { latitude: camera.home.lat, longitude: camera.home.lng } : {}),
@@ -447,8 +448,8 @@ export function createPreviewApp(options: {
         ops.prepareFrameIndex(index);
       },
       // A marked chip opens where the Clock read its mark, so its Windgram shows the same change.
-      onOutlookDay: (day, marked) => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day, marked ? clockStars.sampled() : undefined)).catch(() => {}); },
-      onLinkDay: (day, link) => { void import('../features/lazy').then(lazy => (link.outlook ? lazy.openLinkDay : lazy.openNextDay)(ctx, commands, day)).catch(() => {}); },
+      onOutlookDay: (day, marked) => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day, marked ? clockStars.sampled() : undefined)).catch(outlookFailed); },
+      onLinkDay: (day, link) => { void import('../features/lazy').then(lazy => (link.outlook ? lazy.openLinkDay : lazy.openNextDay)(ctx, commands, day)).catch(outlookFailed); },
       // The hours the Clock shows, so their pictures are prepared first.
       preview: {
         prefer(indices) { applyPreferred(indices); }

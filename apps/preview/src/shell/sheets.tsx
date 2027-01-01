@@ -228,7 +228,13 @@ export function SettingsSheet({ store, commands, versions, onClose, onGuide, onH
         if (!details.open) return;
         // Its rows grow below the scrolled sheet: bring them into view once drawn.
         const reveal = () => requestAnimationFrame(() => details.scrollIntoView({ block: 'nearest' }));
-        if (about) reveal(); else void import('../features/controls/about').then(({ About, reportView }) => { setAbout({ About, reportView }); reveal(); }, () => {});
+        if (about) reveal(); else void import('../features/controls/about').then(({ About, reportView }) => {
+          if (details.isConnected) { setAbout({ About, reportView }); reveal(); }
+        }, () => {
+          if (!details.isConnected || !details.open) return;
+          details.open = false;
+          commands.hint("Couldn't load About. Try again");
+        });
       }}>
         <summary class="more-row">{rowLabel('About', 'model')}</summary>
         {about ? <about.About view={() => about.reportView(store.view)} onClearLocation={commands.clearLocationData} /> : null}

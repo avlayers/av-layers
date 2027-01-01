@@ -272,7 +272,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     card.toggleAttribute('data-wait', Boolean(px));
   };
   const forget = (notify = true): void => {
-    stopComparing(); wanted = null; held = null; keepHeight(null);
+    stopComparing(); wanted = null; activeChart = 'windgram'; held = null; keepHeight(null);
     writer.point({ parent: null });
     dropSpotWait();
     ease = null; coords = null; airspace = null; airspaceRead++; elevation = { metres: null, reference: null }; session++;
@@ -369,6 +369,12 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     return !!active && !!root.querySelector(selector)?.contains(active);
   };
   const viewButton = (id: 'models' | 'windgram' | ChartView) => root.querySelector<HTMLButtonElement>(`#windgram-bar [data-point-view="${id}"], #point-body [data-point-view="${id}"]`);
+  const dropUnavailable = () => {
+    if (!wanted) return;
+    wanted = null;
+    // The renderer kept the previous chart. Replace the pending intent in the URL, too.
+    if (view.point.value.expanded) options.viewChanged?.('replace');
+  };
   /** Shows the view asked for once the Windgram can: its button waits for the panel's chart (and the Sounding's, an hour of the day with levels). */
   const showWantedView = (): void => {
     if (!wanted) return;
@@ -376,7 +382,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     if (!view.point.value.expanded) wanted = null;
     else if (button && !button.disabled && !button.closest<HTMLElement>('.av-windgram-bar')?.hidden) { wanted = null; if (button.ariaPressed !== 'true') button.click(); }
     // Loaded with no levels for the day: the Windgram stays. With no panel yet, the expand decides.
-    else if (button && !view.point.value.busy) wanted = null;
+    else if (button && !view.point.value.busy) dropUnavailable();
   };
   /** With no view named, the panel keeps the view it shows (a day pick, F). */
   const expand = (show?: PointPanelView): void => {
@@ -392,7 +398,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     if (show === 'windgram' && windgram && windgram.ariaPressed !== 'true') windgram.click();
     if (show !== undefined) {
       wanted = show === 'sounding' || show === 'meteogram' ? show : null;
-      activeChart = show;
+      if (!wanted) activeChart = show;
     }
     const wasExpanded = view.point.value.expanded ?? false;
     writer.point({ expanded: true, windOpen: false });
@@ -403,7 +409,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       if (show === 'models' && drawn && !comparing && view.point.value.expanded) viewButton('models')?.click();
       showWantedView();
       // Loaded and still no panel: the Windgram failed, so nothing waits for it.
-      if (!viewButton('windgram') && !view.point.value.busy) wanted = null;
+      if (!viewButton('windgram') && !view.point.value.busy) dropUnavailable();
       if (focusFollows) setTimeout(() => { if (view.point.value.expanded) root.querySelector<HTMLElement>('#point-body')?.focus(); }, 0);
       if (ease) easeAfterLayout(ease);
     });

@@ -13,6 +13,7 @@ import { otherRowLayers } from '../features/controls/field-overlays';
 import { layerOptions } from '../features/forecast/forecast-model';
 import { reticleParts } from '../features/lift-map/map-reticle';
 import { createPreviewStore, emptyOverlay, type PreviewIntent } from '../stores/app-store';
+import * as lazy from '../platform/import-with-styles';
 import { App } from './app';
 import { ClockRamp, FieldDock } from './field-dock';
 import { hoverHtml } from './hover';
@@ -849,6 +850,24 @@ describe('App', () => {
     const html = page();
     for (const id of ['map', 'topbar', 'right-rail', 'map-controls', 'map-dock', 'field-dock', 'clock', 'clock-foot', 'frame-status', 'route-host', 'packs-host', 'settings-open', 'forecast-here'])
       expect(html, id).toContain(`id="${id}"`);
+  });
+
+  it('releases the expanded Hourly wind button on rejection and retries on the next click', async () => {
+    const load = lazy.importWithStyles;
+    const ribbon = vi.fn(async () => { throw new Error('offline'); });
+    const spy = vi.spyOn(lazy, 'importWithStyles').mockImplementation((fn, scope) => scope === 'point-wind-ribbon' ? ribbon() : load(fn, scope));
+    try {
+      const w = world(), commands = { ...w.as, pointElsewhere: () => null };
+      w.store.writer.point({ open: true, expanded: true });
+      act(() => render(<App store={w.store} commands={commands} />, host));
+      await vi.dynamicImportSettled();
+      const quick = host.querySelector<HTMLButtonElement>('.sh-quick-btn[aria-label="Hourly wind"]')!;
+      for (let i = 1; i <= 2; i++) {
+        await act(async () => { quick.click(); });
+        await vi.waitFor(() => expect(w.commands.hint).toHaveBeenCalledTimes(i));
+        expect(quick.getAttribute('aria-pressed')).toBe('false');
+      }
+    } finally { spy.mockRestore(); }
   });
 
   it('switches the Place sheet on a tap of its grip, and resists short brushes while closing on a deliberate pull', async () => {
