@@ -525,7 +525,7 @@ export async function restoreGridSample(options: RestoreGridSampleOptions): Prom
       blockIds: coverage.blockIds
     });
 
-    const mask: SparseCoverageMask = { grid: surface.grid, bounds: covDesc.bounds, coverage, tiles: new Uint8Array(0), maxZoom: covDesc.maxZoom };
+    const mask: SparseCoverageMask = { grid: surface.grid, bounds: covDesc.bounds, coverage, maxZoom: covDesc.maxZoom };
     const covered = samplingCovered(mask, lat, lon);
     const plan = covered ? planSample(surface.grid, lat, lon) : null;
 

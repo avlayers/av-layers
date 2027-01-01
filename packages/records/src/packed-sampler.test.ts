@@ -7,7 +7,7 @@ import { denseCoverage } from '~tests/science-fixtures.js';
 function fixture() {
   const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 20, height: 4, lon0: -180, lat0: 3, dx: 18, dy: -1, wrapLongitude: true };
   const { output, halo } = denseCoverage(20, 4, true, [[0, 1], [19, 1], [16, 2], [17, 2]]);
-  const mask: CoverageMask = { grid, output, halo, tiles: Uint8Array.of(1), maxZoom: 0 };
+  const mask: CoverageMask = { grid, output, halo, maxZoom: 0 };
   const coverage = sparseCoverageFromDense({ ...grid, gridHash: 'a'.repeat(64), output: mask.output, halo: mask.halo });
   const dense = { values: Float32Array.from({ length: 80 }, (_, i) => i * 0.13), flags: new Uint8Array(80) };
   dense.flags[19 + 20] = STATUS_UNAVAILABLE; dense.flags[16 + 40] = STATUS_NO_LIFT | SUPPORT_PROFILE_TOP;
@@ -16,7 +16,7 @@ function fixture() {
     const cell = sparseCoverageLookup(coverage, x, y);
     if (cell) { packed.values[cell.offset] = dense.values[y * grid.width + x]; packed.flags[cell.offset] = dense.flags[y * grid.width + x]; }
   }
-  const sparse: SparseSamplingMask = { grid, tiles: mask.tiles, maxZoom: 0, coverage };
+  const sparse: SparseSamplingMask = { grid, maxZoom: 0, coverage };
   return { grid, mask, sparse, dense, packed };
 }
 

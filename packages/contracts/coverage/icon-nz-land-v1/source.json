@@ -94,7 +94,6 @@
     "excludedPrecedence": "An output cell is cleared if its nearest-cell footprint intersects the filled raw ADM0 footprint of RUS, CHN, ATA, GRL or any country whose CONTINENT attribute is Africa, even when that removes a buffer strip outside the excluded polygon.",
     "inlandLakes": "Interior rings of admitted country polygons are filled before buffering, so inland lakes and enclosed water remain included.",
     "cellFootprint": "Regular-grid nearest-cell rectangle: longitude center +/-0.0625deg, latitude center +/-0.0625deg, clipped to bounds [166, -48, 179, -34].",
-    "tileRule": "A z0-10 XYZ bit is set iff the tile's exact EPSG:4326 Web-Mercator lon/lat bounding box intersects at least one active cell footprint; tile centers are not tested.",
     "outputDomain": "union of admitted nearest-cell footprints clipped to the coverage bounds"
   },
   "grid": {
@@ -114,8 +113,7 @@
   },
   "files": {
     "output": "output.bin",
-    "halo": "halo.bin",
-    "tiles": "tiles.bin"
+    "halo": "halo.bin"
   },
   "output": {
     "file": "output.bin",
@@ -141,70 +139,6 @@
       "haloOverheadRatio": 0.120206
     },
     "sha256": "e1ee314d1d57659bd0cab47cb07289655f3bf610bdd6e8005dd3bda3bcc6b878"
-  },
-  "tiles": {
-    "file": "tiles.bin",
-    "encoding": "bitpacked-lsb0",
-    "zooms": [
-      0,
-      1,
-      2,
-      3,
-      4,
-      5,
-      6,
-      7,
-      8,
-      9,
-      10
-    ],
-    "offsets": {
-      "0": 0,
-      "1": 1,
-      "2": 5,
-      "3": 21,
-      "4": 85,
-      "5": 341,
-      "6": 1365,
-      "7": 5461,
-      "8": 21845,
-      "9": 87381,
-      "10": 349525
-    },
-    "tileCounts": {
-      "0": 1,
-      "1": 4,
-      "2": 16,
-      "3": 64,
-      "4": 256,
-      "5": 1024,
-      "6": 4096,
-      "7": 16384,
-      "8": 65536,
-      "9": 262144,
-      "10": 1048576
-    },
-    "totalBits": 1398101,
-    "bytes": 174763,
-    "countsByZoom": {
-      "0": 1,
-      "1": 1,
-      "2": 1,
-      "3": 2,
-      "4": 2,
-      "5": 3,
-      "6": 9,
-      "7": 21,
-      "8": 65,
-      "9": 214,
-      "10": 759
-    },
-    "activeZ5Tiles": [
-      "5/30/20",
-      "5/31/19",
-      "5/31/20"
-    ],
-    "sha256": "cde2bacb626229a7c0715dbffcbeb5d76b3c701f89dd38906d175a4477803c1e"
   },
   "approximation": {
     "cellDiagonalDegrees": 0.176777,
@@ -398,12 +332,7 @@
         "expected": true,
         "observed": true
       }
-    ],
-    "xyzTileProbe": {
-      "tile": "2/3/2",
-      "expected": true,
-      "observed": true
-    }
+    ]
   },
   "regional": {},
   "regeneration": {
@@ -425,5 +354,8 @@
     },
     "command": "uv run --python 3.12 --with shapely==2.1.2 --with pyproj==3.7.2 --with pyshp==2.3.1 python scripts/masks/build_masks.py --config packages/contracts/config/models.json --model icon --output packages/contracts/coverage/icon-nz-land-v1",
     "scheduledBuildGIS": false
-  }
+  },
+  "edits": [
+    "#2113: tiles.bin and every tile entry removed by script after this build; output, halo and sparse bytes are unchanged."
+  ]
 }

@@ -2,8 +2,8 @@ import { geographicToGrid, snapGridCoordinate, withinGeographicBounds, type Geog
 import { getBit } from './bits.js';
 import { sparseCoverageLookup, type SparseCoverage } from './sparse-coverage.js';
 
-export interface CoverageMask { grid: Grid; bounds?: GeographicBounds; output: Uint8Array; halo: Uint8Array; tiles: Uint8Array; maxZoom: number }
-export interface SparseCoverageMask { grid: Grid; bounds?: GeographicBounds; coverage: SparseCoverage; tiles: Uint8Array; maxZoom: number }
+export interface CoverageMask { grid: Grid; bounds?: GeographicBounds; output: Uint8Array; halo: Uint8Array; maxZoom: number }
+export interface SparseCoverageMask { grid: Grid; bounds?: GeographicBounds; coverage: SparseCoverage; maxZoom: number }
 
 function coveredCoordinate(mask: CoverageMask | SparseCoverageMask, x: number, y: number): boolean {
   const { grid } = mask;

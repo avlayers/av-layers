@@ -5,7 +5,7 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { getProduct, type ModelDefinition } from '@av/contracts/models';
-import { MANIFEST_FORMAT_CAPABILITY, encodeBoundedJson, getProvenanceReference, readerDigest, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
+import { MANIFEST_FORMAT_CAPABILITY, encodeBoundedJson, getProvenanceReference, readerDigest, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
 import { buildIdentity } from '../apps/batch/src/identity.js';
 import { localPath, readLocalFile, sha256 } from '../apps/batch/src/local-file.js';
 import { checkPerformance, MAX_FORECAST_RECEIPT_ENTRIES } from '../apps/batch/src/capacity.js';
@@ -543,14 +543,12 @@ export async function assertV5ResumeIdentity(manifest: ManifestV5, plan: BuildPl
         || !sameJsonValue(descriptor.bounds, manifest.descriptors.bounds)
         || descriptor.maxZoom < current.coverage.maxZoom
         || (current.kind === 'fine' && descriptor.maxZoom !== frozen.fineCoverage.maxZoom)) throw new Error('Resume coverage descriptor binding mismatch');
-    const { sparse: sparseFile, tiles: tilesFile } = descriptor.files;
+    const { sparse: sparseFile } = descriptor.files;
     const prefix = dirname(current.coverage.maskKey);
     const sparse = await readLocalFile(localPath(root, `${prefix}/sparse.bin`), MAX_SPARSE_COVERAGE_BYTES, sparseFile.bytes);
     if (sha256(sparse) !== sparseFile.sha256) throw new Error('Resume sparse coverage hash mismatch');
     const coverage = decodeSparseCoverage(new Uint8Array(sparse.buffer, sparse.byteOffset, sparse.byteLength), current.gridHash);
     if (coverage.width !== current.grid.width || coverage.height !== current.grid.height || coverage.blockIds.length !== current.samples.blockCount) throw new Error('Resume sparse coverage layout mismatch');
-    const tiles = await readLocalFile(localPath(root, `${prefix}/tiles.bin`), MAX_COVERAGE_BITSET_BYTES, tilesFile.bytes);
-    if (sha256(tiles) !== tilesFile.sha256) throw new Error('Resume tile coverage hash mismatch');
     if (current.terrain) {
       const terrainBytes = await readLocalFile(localPath(root, current.terrain.key), 16 * 1024);
       if (sha256(terrainBytes) !== current.terrain.sha256) throw new Error('Resume terrain descriptor hash mismatch');

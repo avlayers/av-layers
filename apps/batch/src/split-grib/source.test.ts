@@ -322,7 +322,7 @@ describe('DWD ICON-EU native adapter', () => {
     // Derive the lift-only ICON-EU frame and verify per-column pressure screening works
     const maskBytes = Math.ceil((profile.grid.width * profile.grid.height) / 8);
     const mask: CoverageMask = { grid: profile.grid, bounds: profile.model.bounds, output: new Uint8Array(maskBytes), halo: new Uint8Array(maskBytes),
-      tiles: Uint8Array.of(1), maxZoom: 0 };
+      maxZoom: 0 };
     setBit(mask.output, 0);
     setBit(mask.halo, 1);
     const fields = deriveFrame(frame4, mask, { layers: profile.model.layers, daylightOnly: false });

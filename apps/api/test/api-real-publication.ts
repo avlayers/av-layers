@@ -49,7 +49,7 @@ async function realSurface(product: ProductDefinition, kind: 'fine' | 'native', 
     ...(terrain ? { terrain } : {})
   };
   const objects = new Map<string, unknown>([[`coverage/${coverageHash}/manifest.json`, description.bytes],
-    [`coverage/${coverageHash}/sparse.bin`, encodeSparseCoverage(mask.coverage)], [`coverage/${coverageHash}/tiles.bin`, mask.tiles]]);
+    [`coverage/${coverageHash}/sparse.bin`, encodeSparseCoverage(mask.coverage)]]);
   return { surface, objects, samplePoint: coveredPoint(mask, layout), shardInfo: new Map(shards.map(({ key, bytes, sha256 }) => [key, { bytes, sha256 }])) };
 }
 

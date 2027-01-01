@@ -68,7 +68,7 @@ async function fixture(): Promise<{ root: string; manifest: ManifestV5 }> {
   const layers = ['precip-rate'] as const, grid = { kind: 'regular-latlon' as const, width: 3, height: 1, earthRadiusM: 6371229,
     lat0: 0, lon0: 0, dx: 1, dy: -1, wrapLongitude: false };
   const product = { ...INDEXED_PRODUCT, grid, layers: [...layers] };
-  const coverage = await writeNativeCoverage(root, { grid, bounds: product.bounds, output: Uint8Array.of(7), halo: Uint8Array.of(0), tiles: Uint8Array.of(1), maxZoom: 0 }, product);
+  const coverage = await writeNativeCoverage(root, { grid, bounds: product.bounds, output: Uint8Array.of(7), halo: Uint8Array.of(0), maxZoom: 0 }, product);
   const { gridHash } = coverage.descriptor, samplesKey = `${prefix}/surfaces/native/samples/g0-b0.bin`;
   // The smallest tiled native build. Publication checks archives against the manifest's own descriptors,
   // so drawing precip-rate with the lift palette stands in for any layer published as image tiles.
@@ -118,6 +118,20 @@ async function published() {
   const { root, manifest } = await fixture(), store = await uploaded(root);
   await publish(store, root, manifest, at);
   return { root, manifest, store };
+}
+
+/** Rewrites the published build as one made before #2113, whose coverage descriptor is version 2 and names tiles.bin. */
+async function withTileBits(store: MemoryStorage, manifest: ManifestV5): Promise<void> {
+  const surface = manifest.surfaces[0], old = `coverage/${surface.coverage.hash}`, tiles = Uint8Array.of(1);
+  const descriptor = JSON.parse(Buffer.from(store.objects.get(surface.coverage.maskKey)!.bytes).toString());
+  const bytes = Buffer.from(JSON.stringify({ ...descriptor, version: 2, files: { ...descriptor.files, tiles: { bytes: tiles.length, sha256: sha256(tiles) } } }));
+  const hash = sha256(bytes), prefix = `coverage/${hash}`;
+  for (const [key, data] of [[`${prefix}/manifest.json`, bytes], [`${prefix}/sparse.bin`, store.objects.get(`${old}/sparse.bin`)!.bytes], [`${prefix}/tiles.bin`, tiles]] as const) {
+    await writeImmutable(store, key, data, { contentType: key.endsWith('.json') ? 'application/json' : 'application/octet-stream' });
+  }
+  Object.assign(surface.coverage, { hash, maskKey: `${prefix}/manifest.json` });
+  surface.samples.coverageHash = hash;
+  store.objects.get(MANIFEST)!.bytes = Buffer.from(JSON.stringify(manifest));
 }
 
 describe('immutable publication', () => {
@@ -405,10 +419,19 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     await rollback(store, 'gfs', id, authority, now);
     expect(storedPointer(store).latestBuildId).toBe(id);
     expect(get.mock.calls.some(([key]) => key.endsWith('/provenance.json'))).toBe(true);
-    expect(get.mock.calls.some(([key, range]) => key.endsWith('/tiles.bin') && !!range)).toBe(true);
+    expect(get.mock.calls.some(([key]) => key.endsWith('/tiles.bin'))).toBe(false);
+  });
+  it('rolls back to a retained build whose coverage descriptor still names tiles.bin', async () => {
+    const { manifest, store } = await published();
+    await withTileBits(store, manifest);
+    const get = vi.spyOn(store, 'get');
+    await rollback(store, 'gfs', id, authority, now);
+    expect(storedPointer(store).latestBuildId).toBe(id);
+    expect(get.mock.calls.some(([key]) => key === `coverage/${manifest.surfaces[0].coverage.hash}/tiles.bin`)).toBe(true);
   });
   it.each(['missing descriptor', 'corrupt descriptor', 'missing sparse', 'corrupt sparse', 'missing tiles', 'corrupt tiles'])('preserves latest when rollback coverage has %s', async defect => {
     const { manifest, store } = await published();
+    if (defect.endsWith('tiles')) await withTileBits(store, manifest);
     const name = defect.split(' ')[1], key = name === 'descriptor' ? manifest.surfaces[0].coverage.maskKey : `coverage/${manifest.surfaces[0].coverage.hash}/${name}.bin`;
     if (defect.startsWith('missing')) store.objects.delete(key);
     else store.objects.get(key)!.bytes[0] ^= 1;
@@ -705,7 +728,7 @@ it('cancels rollback verification before any pointer write', async () => {
   const { root, manifest } = await fixture(), store = await uploaded(root), controller = new AbortController();
   await publish(store, root, manifest, at);
   const before = store.objects.get(POINTER)!.bytes.slice(), get = store.get.bind(store), outcomes: string[] = [];
-  store.get = async (...args) => { const result = await get(...args); if (args[0].endsWith('/tiles.bin')) controller.abort(new Error('cancel verification')); return result; };
+  store.get = async (...args) => { const result = await get(...args); if (args[0].endsWith('/sparse.bin')) controller.abort(new Error('cancel verification')); return result; };
   const put = vi.spyOn(store, 'put');
   await expect(rollback(store, 'gfs', id, authority, now, { signal: controller.signal, onPointerOutcome: outcome => outcomes.push(outcome) })).rejects.toThrow('cancel verification');
   expect(put).not.toHaveBeenCalled(); expect(outcomes).toEqual([]);
@@ -882,7 +905,7 @@ it('rejects independent digest and byte-length mapData conflicts on publish and 
   const { root, manifest: base } = await fixture();
   const product = getProduct('gfs')!;
   const native = base.surfaces[0]!, grid = native.grid;
-  const fineCoverage = await writeNativeCoverage(root, { grid, bounds: product.bounds, output: Uint8Array.of(7), halo: Uint8Array.of(0), tiles: Uint8Array.of(1), maxZoom: 0 }, { ...product, coverageId: product.coverageId, grid });
+  const fineCoverage = await writeNativeCoverage(root, { grid, bounds: product.bounds, output: Uint8Array.of(7), halo: Uint8Array.of(0), maxZoom: 0 }, { ...product, coverageId: product.coverageId, grid });
   const prefix = `builds/gfs/${id}`;
   const fineLayers = ['usable-lift-msl'] as const;
   const fineSamplesKey = `${prefix}/surfaces/fine/samples/g0-b0.bin`;
@@ -1019,7 +1042,7 @@ describe('concurrent rollback verification', () => {
     const layers = ['precip-rate'] as const, grid = { kind: 'regular-latlon' as const, width: 3, height: 1, earthRadiusM: 6371229,
       lat0: 0, lon0: 0, dx: 1, dy: -1, wrapLongitude: false };
     const product = { ...INDEXED_PRODUCT, grid, layers: [...layers] };
-    const coverage = await writeNativeCoverage(root, { grid, bounds: product.bounds, output: Uint8Array.of(7), halo: Uint8Array.of(0), tiles: Uint8Array.of(1), maxZoom: 0 }, product);
+    const coverage = await writeNativeCoverage(root, { grid, bounds: product.bounds, output: Uint8Array.of(7), halo: Uint8Array.of(0), maxZoom: 0 }, product);
     const { gridHash } = coverage.descriptor;
     const current = createWholeDomainDescriptors({ ...product, layers: INDEXED_PRODUCT.layers });
     const { delivery: _delivery, ...rain } = current.layers['precip-rate']!;

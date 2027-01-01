@@ -88,7 +88,7 @@ export function wholeDomainCapacityInput(product: ProductDefinition, provider: P
   return {
     product, plan: geometry.plan, nativeBlocks, nativeActive: geometry.acquisitionActive.length,
     fine, columns: geometry.columns,
-    nativeMaskBytes: dense.output.byteLength + dense.halo.byteLength + dense.tiles.byteLength,
+    nativeMaskBytes: dense.output.byteLength + dense.halo.byteLength,
     terrainBytes: geometry.terrain?.arrayBytes ?? fine.coverage.offsets[fine.coverage.blockIds.length]! * PREPARED_TERRAIN_CELL_BYTES,
     ...(geometry.terrainReference ? { precomputedTerrainReference: true } : {}),
     maxLevels: provider.maxLevels, retainedGeometryFields: provider.retainedGeometryFields ?? 0,
@@ -158,7 +158,7 @@ function planCapacity(input: WholeDomainCapacityInput) {
   const nativeCells = input.plan.native.width * input.plan.native.height;
   const nativeFields = nativeCells * (mapFrames ? denseLayers.length : denseNativeLayers) * CELL_BYTES;
   const fineFields = mapFrames ? fineActive * TERRAIN_COLUMN_METHOD.outputs.length * CELL_BYTES : 0;
-  const coverageBytes = (mask: SparseCoverageMask) => mask.tiles.byteLength + mask.coverage.blockIds.byteLength + mask.coverage.offsets.byteLength + mask.coverage.output.byteLength + mask.coverage.halo.byteLength;
+  const coverageBytes = (mask: SparseCoverageMask) => mask.coverage.blockIds.byteLength + mask.coverage.offsets.byteLength + mask.coverage.output.byteLength + mask.coverage.halo.byteLength;
   const fineMaskBytes = coverageBytes(fine);
   const profileLayout = profiled ? prepareShardedSamplePackLayout(input.plan.native, input.nativeBlocks, input.groupFrames ?? frames, MAX_V5_SHARD_BYTES, profileRecordBytes(maxLevels)) : null;
   const profileBytes = (profileLayout?.storedCells ?? 0) * frames * profileRecordBytes(maxLevels);

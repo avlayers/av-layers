@@ -75,7 +75,7 @@ async function previewDependencies(outputRoot: string, manifest: ManifestV5): Pr
       const { descriptor, mask } = await readSparseCoverage(outputRoot, surface.coverage.hash), prefix = `coverage/${surface.coverage.hash}`;
       invariant(surface.coverage.maskKey === `${prefix}/manifest.json`, `Surface coverage path differs: ${surface.coverage.maskKey}`);
       dependencies.push({ key: surface.coverage.maskKey, sha256: surface.coverage.hash, contentType: 'application/json' });
-      for (const name of ['sparse', 'tiles'] as const) dependencies.push({ key: `${prefix}/${name}.bin`, sha256: descriptor.files[name].sha256, contentType: 'application/octet-stream' });
+      dependencies.push({ key: `${prefix}/sparse.bin`, sha256: descriptor.files.sparse.sha256, contentType: 'application/octet-stream' });
       const paged = await encodePagedSparseCoverage(mask.coverage, descriptor.grid, surface.coverage.hash, descriptor.files.sparse.sha256);
       const pagedPrefix = `${prefix}/paged-v1`;
       dependencies.push({ key: `${pagedPrefix}/root.json`, sha256: sha256(paged.rootBytes), contentType: 'application/json' });

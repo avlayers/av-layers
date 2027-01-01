@@ -45,7 +45,7 @@ function boundaryFrame() {
   const active = Uint32Array.of(0, 16, 32, 48), frame = normalizedFixtureFrame(grid, active, '2026-06-21T00:00:00Z', 12, 1);
   const values = (value: number) => new Float32Array(active.length).fill(value);
   const aux = (value: number): AuxField => ({ values: values(value), missing: new Uint8Array(active.length) });
-  const mask: CoverageMask = { grid, output: new Uint8Array(8), halo: new Uint8Array(8), tiles: Uint8Array.of(1), maxZoom: 0 };
+  const mask: CoverageMask = { grid, output: new Uint8Array(8), halo: new Uint8Array(8), maxZoom: 0 };
   for (const index of active) setBit(mask.output, index);
   const coverage = sparseCoverageFromDense({ ...grid, gridHash: 'a'.repeat(64), output: mask.output, halo: mask.halo });
   frame.temp2mK.fill(298.15);
@@ -160,7 +160,7 @@ describe('weather source selection', () => {
     const nativeGrid: Grid = { kind: 'regular-latlon', width: 2, height: 2, earthRadiusM: 6371229, lon0: 0, lat0: 40, dx: 0.1, dy: -0.1, wrapLongitude: false };
     const plan = planWholeDomainGrid(nativeGrid, 2);
     const active = Uint32Array.of(0, 1, 2, 3);
-    const mask: CoverageMask = { grid: nativeGrid, output: new Uint8Array(1), halo: new Uint8Array(1), tiles: Uint8Array.of(1), maxZoom: 0 };
+    const mask: CoverageMask = { grid: nativeGrid, output: new Uint8Array(1), halo: new Uint8Array(1), maxZoom: 0 };
     for (const index of active) setBit(mask.output, index);
     const frame = normalizedFixtureFrame(nativeGrid, active, '2026-06-21T00:00:00Z', 12, 1);
     const values = (value: number) => new Float32Array(active.length).fill(value);
@@ -180,7 +180,7 @@ describe('weather source selection', () => {
     frame.auxLevels = { rhPercent: [20, 20, 20].map(aux) };
     const hash = (grid: Grid) => createHash('sha256').update(canonicalGridJson(grid)).digest('hex');
     const fineCells = plan.fine.width * plan.fine.height;
-    const fineMask: CoverageMask = { grid: plan.fine, output: new Uint8Array(Math.ceil(fineCells / 8)), halo: new Uint8Array(Math.ceil(fineCells / 8)), tiles: Uint8Array.of(1), maxZoom: 0 };
+    const fineMask: CoverageMask = { grid: plan.fine, output: new Uint8Array(Math.ceil(fineCells / 8)), halo: new Uint8Array(Math.ceil(fineCells / 8)), maxZoom: 0 };
     for (let index = 0; index < fineCells; index++) setBit(fineMask.output, index);
     const coverage = sparseCoverageFromDense({ ...plan.fine, gridHash: hash(plan.fine), output: fineMask.output, halo: fineMask.halo });
     const count = coverage.offsets[coverage.blockIds.length]!;

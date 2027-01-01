@@ -200,7 +200,6 @@ function denseMask(grid: Grid, maxZoom: number, active: (x: number, y: number) =
     grid,
     bounds,
     maxZoom,
-    tiles: new Uint8Array(Math.ceil((4 ** (maxZoom + 1) - 1) / 3 / 8)),
     coverage: sparseCoverageFromDense({
       width: grid.width,
       height: grid.height,
@@ -225,19 +224,16 @@ function buildSurfaceFixture(
   attachProfiles: boolean
 ) {
   const mask = denseMask(grid, product.maxNativeZoom, active, product.bounds);
-  mask.tiles[0] = 1;
   const desc = describeSparseCoverage(mask, product);
   const coveragePrefix = `coverage/${desc.hash}`;
   const gridHash = sha(new TextEncoder().encode(canonicalGridJson(grid)));
   const objects = new Map<string, Uint8Array>([
     [`${coveragePrefix}/manifest.json`, desc.bytes],
-    [`${coveragePrefix}/sparse.bin`, desc.sparseBytes],
-    [`${coveragePrefix}/tiles.bin`, mask.tiles]
+    [`${coveragePrefix}/sparse.bin`, desc.sparseBytes]
   ]);
   const shardSha = new Map<string, string>([
     [`${coveragePrefix}/manifest.json`, desc.hash],
-    [`${coveragePrefix}/sparse.bin`, sha(desc.sparseBytes)],
-    [`${coveragePrefix}/tiles.bin`, sha(mask.tiles)]
+    [`${coveragePrefix}/sparse.bin`, sha(desc.sparseBytes)]
   ]);
 
   const groups: Array<{ key: string; sha: string; bytes: Uint8Array; layout: ShardedSamplePackLayout; firstFrame: number; frames: number }> = [];

@@ -7,7 +7,7 @@ import { emptyLayerFrames, liftLayersWithoutData, summarizeFields, type LayerSum
 
 describe('per-frame scientific summaries', () => {
   it('counts output statuses and support and summarizes valid values only', () => {
-    const mask: CoverageMask = { grid: { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 5, height: 1, lon0: 0, lat0: 0, dx: 1, dy: -1, wrapLongitude: false }, output: new Uint8Array([15]), halo: new Uint8Array([16]), tiles: new Uint8Array(1), maxZoom: 0 };
+    const mask: CoverageMask = { grid: { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 5, height: 1, lon0: 0, lat0: 0, dx: 1, dy: -1, wrapLongitude: false }, output: new Uint8Array([15]), halo: new Uint8Array([16]), maxZoom: 0 };
     const lift: GridField = { values: new Float32Array([100, 300, 999, NaN, 5000]), flags: new Uint8Array([STATUS_VALID | SUPPORT_PARCEL_CROSSING, STATUS_VALID | SUPPORT_PROFILE_TOP, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_OUTSIDE]) };
     const rain: GridField = { values: new Float32Array([0, 2, NaN, NaN, 99]), flags: new Uint8Array([STATUS_VALID, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_UNAVAILABLE, STATUS_OUTSIDE]) };
     const fields: Partial<Record<LayerId, GridField>> = { 'usable-lift-msl': lift, 'usable-lift-agl': lift, 'precip-rate': rain };
@@ -23,7 +23,7 @@ describe('per-frame scientific summaries', () => {
 describe('packed field summaries', () => {
   const mask: CoverageMask = {
     grid: { kind: 'regular-latlon', earthRadiusM: 6371229, width: 8, height: 1, lon0: 0, lat0: 0, dx: 1, dy: -1, wrapLongitude: false },
-    output: Uint8Array.of(0b01111010), halo: Uint8Array.of(0b00000101), tiles: Uint8Array.of(1), maxZoom: 0
+    output: Uint8Array.of(0b01111010), halo: Uint8Array.of(0b00000101), maxZoom: 0
   };
   // Only 1, 3, 4, 5 and 6 are outputs. Reading a halo as a valid sample would throw.
   const dense: GridField = {
