@@ -50,7 +50,7 @@ interface Options { from?: ModelId; site?: boolean; outside?: boolean; zoom?: nu
 
 function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10, route = false }: Options = {}) {
   auto.build = iconEu; auto.calls = 0; windgram.frames.length = 0; windgram.onFrame = null;
-  const location = { search: `?model=${from}&lat=${ZURICH.lat}&lon=${ZURICH.lon}&z=10` };
+  const location = new URL(`https://preview.test/?model=${from}&lat=${ZURICH.lat}&lon=${ZURICH.lon}&z=10`);
   let historyState: unknown = { avView: { kind: 'map' } };
   const writes: string[] = [];
   vi.stubGlobal('window', { location, history: { get state() { return historyState; } } });
@@ -196,8 +196,29 @@ describe('the regional link to the GFS outlook', () => {
     t.resolveGfs();
     await t.settleUntil(Promise.all([pending, picked]));
     expect(t.wiring.at()).toEqual(action === 'another point' ? ZURICH : action === 'model' ? SITE : null);
+    if (action === 'close' || action === 'Back') {
+      expect(t.url('site')).toBeNull();
+      const share = t.ops.shareUrl?.();
+      expect(share).toBeTruthy();
+      expect(new URL(share!).searchParams.has('site')).toBe(false);
+    }
     expect(t.store.view.point.value.expanded).toBe(false);
     expect([t.model(), t.shown(), t.urlModel(), t.state.outlook]).toEqual(['icon-eu', 'icon-eu', 'icon-eu', null]);
+  });
+
+  it('keeps the collapsed card in the URL when leaving a pending GFS switch', async () => {
+    const t = setup({ from: 'icon-eu' });
+    await t.start();
+    await t.settleUntil(t.wiring.open(SITE, 'expanded', undefined, { push: false }));
+    expect(t.url('view')).toBe('windgram');
+    const pending = openLinkDay(t.ctx, t.commands, MONDAY);
+    await t.flush();
+    t.commands.collapsePoint();
+    t.resolveGfs();
+    await t.settleUntil(pending);
+    expect(t.store.view.point.value).toMatchObject({ open: true, expanded: false });
+    expect(t.url('site')).toBe('47.30000,8.60000');
+    expect(t.url('view')).toBeNull();
   });
 
   it('keeps the first point picked while the map waits for GFS', async () => {

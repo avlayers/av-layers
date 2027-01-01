@@ -344,7 +344,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (ease) easeAfterLayout(ease);
         syncAirspace();
       },
-      close: () => { forget(false); direct = false; cardPushed = false; expandedPushed = false; fullPushed = false; writer.point({ open: false, busy: false, at: null, expanded: false, full: false, windOpen: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, outside: false, hours: [], airspace: null, airspaceNearby: false, levels: undefined, elevationM: null, elevationModel: false, series: null, seriesBuild: null }); pinClock(); options.viewChanged?.('replace'); },
+      close: () => { forget(false); direct = false; cardPushed = false; expandedPushed = false; fullPushed = false; writer.point({ open: false, busy: false, at: null, expanded: false, full: false, windOpen: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, outside: false, hours: [], airspace: null, airspaceNearby: false, levels: undefined, elevationM: null, elevationModel: false, series: null, seriesBuild: null }); pinClock(); },
       card: ({ values, validMs, failed, outside, hours, airspace, levels, series, seriesBuild }) => writer.point({ card: values, validMs, failed, outside: outside ?? false, hours, airspace, levels, series: series ?? null, seriesBuild: seriesBuild ?? null }),
       status: text => writer.point({ status: text }),
       busy: busy => {
@@ -409,8 +409,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     for (const open of root.querySelectorAll<HTMLDetailsElement>('#point-card details[open], #windgram-bar details[open]')) open.open = false;
     writer.point({ expanded: false, full: false });
     feature.collapse();
-    options.viewChanged?.('replace');
     options.onPointIntent?.('exit');
+    options.viewChanged?.('replace');
     // The card shows once the store renders.
     if (focusFollows) setTimeout(() => root.querySelector<HTMLElement>('#point-summary')?.focus(), 0);
   };
@@ -485,7 +485,9 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       feature.close();
       // Focus inside the closed card would fall to the page; the map takes it, so keys keep working.
       if (wasOpen && doc && active && (active === doc.body || active.closest?.('#point-card, #point-summary, #point-wind-ribbon, #windgram-bar, .day-views'))) doc.querySelector<HTMLElement>('#map .maplibregl-canvas')?.focus({ preventScroll: true });
+      // End a staged outlook switch before writing. Pending models suppress URL updates.
       if (wasOpen) options.onPointIntent?.('exit');
+      options.viewChanged?.('replace');
     },
     cancelEase() { dropSpotWait(); ease = null; },
     closeModels() { if (comparing) stopComparing(); },
