@@ -38,6 +38,11 @@ export function createUrlWiring(
     if (pending?.glide) return { kind: 'glide', ...pending.glide };
     const route = live.route?.encoded();
     if (route) return { kind: 'route', encoded: route };
+    // The point publishes its coordinates before openSite restores the chart, full screen and ribbon.
+    // A replace in that gap must preserve the entry's view and its Back steps.
+    if (pending?.site && reserved(pending.site)) {
+      return { kind: 'point', at: pending.site, mode: 'card', ...pending.view };
+    }
     const at = live.point?.at ? live.point.at() : (live.point?.site() ?? null);
     if (at) {
       const mode = live.point?.shownAs ? live.point.shownAs() : 'card';
@@ -50,18 +55,6 @@ export function createUrlWiring(
         ...(expanded ? { chart: live.point?.activeView ? live.point.activeView() : 'windgram', span: ctx.intent().pointViewMode } : {}),
         ...(expanded && pt.full ? { full: true } : {}),
         ...(!expanded && pt.windOpen ? { windOpen: true } : {})
-      };
-    }
-    if (pending?.site && reserved(pending.site)) {
-      const pv = pending.view;
-      return {
-        kind: 'point',
-        at: pending.site,
-        mode: pv?.mode ?? 'card',
-        ...(pv?.chart ? { chart: pv.chart } : {}),
-        ...(pv?.full ? { full: true } : {}),
-        ...(pv?.span ? { span: pv.span } : {}),
-        ...(pv?.windOpen ? { windOpen: true } : {})
       };
     }
     return { kind: 'map' };
@@ -135,15 +128,18 @@ export function createUrlWiring(
       void live.point!.open(site, view?.mode ?? 'card', () => {
         if (state.pending?.site !== site) return resolve();
         state.pending = null;
+        if (view?.full) {
+          const button = typeof document !== 'undefined' ? document.querySelector('#point-card-full') : null;
+          if (button?.checkVisibility?.() === false) urls.writeUrl('replace');
+          else writer.point({ full: true });
+        }
+        if (view?.windOpen) writer.point({ windOpen: true });
         if (view?.chart) {
           const time = Date.parse(ctx.intent().requestedTime ?? '');
           const frame = ctx.build()?.manifest.frames.find(f => Date.parse(f.validTime) === time);
           if (frame && frame.id !== ctx.selectedFrame()) void live.point?.feature.showFrame(frame.id);
           if (view.chart !== 'windgram') live.point?.expand(view.chart);
         }
-        const fullBtn = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('#point-card-full') : null;
-        if (view?.full && fullBtn?.checkVisibility?.() !== false) writer.point({ full: true });
-        if (view?.windOpen) writer.point({ windOpen: true });
         resolve();
       }, { push }).then(resolve, resolve);
     });

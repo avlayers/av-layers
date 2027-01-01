@@ -313,6 +313,22 @@ describe('point wiring history', () => {
     expect(stack).toHaveLength(4);
     expect(pushed('full')).toBe(true);
 
+    // Reload starts with a reserved card and the existing browser entry.
+    const reload = createStartup(location.search, null, false);
+    const restore = history.beginRestore();
+    point.close();
+    history.endRestore(restore);
+    store.writer.point(reload.initial.point);
+    ctx.state.pending = {
+      site: reload.query.site!, arriving: false,
+      view: { mode: 'expanded', chart: reload.query.view!, full: reload.query.full, span: reload.query.span! }
+    };
+    await ops.openPendingSite();
+    expect(stack).toHaveLength(4);
+    expect(store.view.point.value.full).toBe(true);
+    expect(new URLSearchParams(location.search).get('full')).toBe('1');
+    expect(pushed('full')).toBe(true);
+
     commands.collapsePoint();
     expect(go).toHaveBeenCalledWith(-2);
     expect(back).not.toHaveBeenCalled();
@@ -539,6 +555,7 @@ describe('point wiring history', () => {
     await ops.openPendingSite();
     expect(store.view.point.value.open).toBe(true);
     expect(store.view.point.value.windOpen).toBe(true);
+    expect(new URLSearchParams(location.search).get('ribbon')).toBe('1');
 
     // First Escape/back() closes day wind and restores focus to .point-rose-btn while keeping card open
     commands.backPoint();
