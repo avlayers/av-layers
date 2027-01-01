@@ -249,6 +249,9 @@ export class WindDataCache {
 
   get failedResources(): number { return this.failures.size; }
 
+  /** Any existing entry, including an in-flight tile that can split a new span. */
+  has(url: string): boolean { return this.byUrl.has(url); }
+
   hasReady(url: string, limit: number, now = Date.now()): boolean {
     return !!this.peekReady(url, limit, now);
   }
