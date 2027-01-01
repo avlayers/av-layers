@@ -135,21 +135,25 @@ describe('the line', () => {
     expect(S.route.points).toBe(points);
     expect(S.isPicking).toBe(true);
   });
-  it.each([false, true])('interrupts a held turn when Layers opens, already moved: %s', async moved => {
-    await open('route', 'route-load:stubai');
-    const { points, history } = S.route;
-    const hand = finger(mark('turn-1')).down(120, 100);
-    if (moved) {
-      hand.to(160, 150);
+  describe.each(['Layers', '3D'])('when %s covers the map', cover => {
+    it.each(['held', 'dragged', 'held until return'])('interrupts a turnpoint press (%s)', async phase => {
+      await open('route', 'route-load:stubai');
+      const { points, history } = S.route;
+      const hand = finger(mark('turn-1')).down(120, 100);
+      if (phase === 'dragged') {
+        hand.to(160, 150);
+        await settle();
+        expect(line()).not.toEqual(points);
+      }
+      const key = cover === '3D' ? '3' : 'l';
+      await press(key);
+      expect(cover === '3D' ? S.relief : S.isPicking).toBeTruthy();
+      expect(S.route.beforeDrag).toBeNull();
+      if (phase === 'held until return') await press(key);
+      hand.to(180, 140).up();
       await settle();
-      expect(line()).not.toEqual(points);
-    }
-    await press('l');
-    expect(S.isPicking).toBe(true);
-    expect(S.route.beforeDrag).toBeNull();
-    hand.to(180, 140).up();
-    await settle();
-    expect(S.route).toMatchObject({ points, history, beforeDrag: null });
+      expect(S.route).toMatchObject({ points, history, beforeDrag: null });
+    });
   });
   it('discards an interrupted edit before Back clears the selected turn', async () => {
     use(calmWeek());
