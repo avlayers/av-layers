@@ -27,6 +27,7 @@ import {
   showSection,
   format,
   hasRouteBelow,
+  inPane,
   isSameLine,
   isSamePlace,
   isWide,
@@ -81,6 +82,7 @@ const isSameUnder = (u: NonNullable<typeof routeUnder>): boolean =>
   S.requested === null &&
   S.paneHistory.length === u.depth;
 beforeDraw(() => {
+  if (S.route.beforeDrag && inPane() !== 'route') cancelRouteDrag();
   if (S.pane === 'route') {
     const top = S.paneHistory.at(-1);
     routeUnder = top

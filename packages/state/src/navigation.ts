@@ -100,9 +100,9 @@ const openerFor = (pane: Pane) => S.paneHistory.findLast(opener => opener.pane =
 function show(pane: Pane | null, paneHistory: readonly Opener[], at: number): void {
   cancelRouteDrag();
   showMap();
-  /* Back and reopening Route both return to the original departure. */
+  /* Only the original line keeps its departure under an arrival forecast. */
   const departure = pane === 'route' && openerFor(pane)?.departure;
-  if (departure) {
+  if (departure && departure.points === S.route.points) {
     at = feed().clock(departure.place).t(departure.ms);
     S.linked = departure.linked;
   }
@@ -133,7 +133,10 @@ const section = (): Opener['view'] => {
 };
 /** A computed arrival uses the destination clock. Keep departure on its own clock. */
 function openerOf(pane: Pane, { t, arrival }: Opening): Opener {
-  const departure = pane === 'route' && arrival ? { ms: msOf(S.t), place: clockPlace(), linked: S.linked } : undefined;
+  const departure =
+    pane === 'route' && arrival
+      ? { ms: msOf(S.t), place: clockPlace(), linked: S.linked, points: S.route.points }
+      : undefined;
   return {
     pane,
     shown: shownNow(),

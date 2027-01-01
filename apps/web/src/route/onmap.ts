@@ -3,7 +3,7 @@ import { valueOf } from '@av/feed';
 import { trace, type MapDrag, type Stage } from '@av/map';
 import { between, isRoughAt, passingAt, simplified, wayReason, xNear, type Pos } from '@av/pilot';
 import { faiOverlay } from '@av/pilot/fai';
-import { cancelRouteDrag, format, isWide, placeText, render, representative, S, selectTurn } from '@av/state';
+import { cancelRouteDrag, format, inPane, isWide, placeText, render, representative, S, selectTurn } from '@av/state';
 import { drawn } from '@av/tokens';
 import { FAI_DASHES, faiPalette } from '@av/tokens/fai';
 import { iconSvg, markSvg } from '@av/ui';
@@ -29,7 +29,7 @@ const BUMP = 14;
 function drag(lineTo: (at: Pos) => readonly Pos[], done: () => readonly Pos[]): MapDrag {
   const { route } = S;
   let points = route.points;
-  const current = () => S.pane === 'route' && !S.full && S.route === route && route.points === points;
+  const current = () => inPane() === 'route' && !S.full && S.route === route && route.points === points;
   return {
     move(to) {
       if (!current()) return;

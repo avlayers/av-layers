@@ -30,6 +30,17 @@ function calmRoute(clock: Feed['clock'], stamps: number[] = []) {
 const lisbon = xy(41.91, -8.7);
 const madrid = xy(42.46, -8.72);
 const button = (name: string) => `[data-act="${name}"]`;
+it('starts a new route at the hour shown in the turnpoint forecast', async () => {
+  use(calmWeek());
+  await open('route', 'route-load:stubai', 'route-ground', 'route-pick:1');
+  const departure = msOf(S.t);
+  await tap(button('route-here'));
+  const arrival = msOf(S.t);
+  expect(arrival).toBeGreaterThan(departure);
+  await go('page:info');
+  await tap(button('route-from'));
+  expect([S.pane, S.route.points.length, msOf(S.t)]).toEqual(['route', 1, arrival]);
+});
 describe.each(['route-here', 'route-glide'])('%s', command => {
   it.each([
     ['Europe/Lisbon', 'Europe/Madrid'],
