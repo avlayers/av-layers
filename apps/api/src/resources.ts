@@ -280,8 +280,9 @@ function allocationShare(limit: number): (bytes: number) => () => void {
 
 // Optional cache fills hold their permit until the Cache API settles, which a stalled cache can delay indefinitely.
 const optionalFill = allocationShare(MAX_IN_FLIGHT_READ_BYTES / 4);
-/** A permit from the shared pool for an optional cache fill, or undefined (skip the fill) when fills hold their share or the pool is full. */
-export function reserveOptionalAllocation(bytes: number): (() => void) | undefined {
+/** A permit from the shared pool for optional cache fills and early wind ranges. Skip the optimization when full. */
+export function reserveOptionalAllocation(bytes: number, headroom = 0): (() => void) | undefined {
+  if (reservedReadBytes + bytes + headroom > MAX_IN_FLIGHT_READ_BYTES) return;
   try { return optionalFill(bytes); } catch { return; }
 }
 /** A permit for a route estimate's lattice, held while its weather and airspace load. ICON-EU at 67° N with 24 daylight hours needs the most, about 9 MB. */
@@ -567,7 +568,7 @@ export function perBucket<T>(map: WeakMap<R2Bucket, T>, bucket: R2Bucket, create
 const binaryReads = new WeakMap<R2Bucket, MaterializedReads<Uint8Array>>();
 export const MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST = 8;
 export const MAX_BINARY_READ_CONCURRENCY = 32;
-const MAX_BINARY_READ_WAITERS = 192;
+export const MAX_BINARY_READ_WAITERS = 192;
 const MAX_BINARY_READ_QUEUED = 128;
 export function binaryRead(bucket: R2Bucket, key: string, load: (signal: AbortSignal) => Promise<Uint8Array>, ctx: WaitContext, waiterSignal?: AbortSignal): Promise<Uint8Array> {
   const reads = perBucket(binaryReads, bucket, () => new MaterializedReads(MAX_BINARY_READ_CONCURRENCY, DEFAULT_REQUEST_TIMEOUT_MS, MAX_BINARY_READ_WAITERS, MAX_BINARY_READ_QUEUED));
