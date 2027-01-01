@@ -1,15 +1,37 @@
-import { paraglidingExcludedName } from '@av/client/sites';
+import { hasSiteTile } from '@av/client/site-inventory';
+import { paraglidingExcludedName, siteTileAt } from '@av/client/sites';
 import { SITE_TILES } from '@av/client/site-version';
 import { SiteCatalog, type Site } from './site-catalog';
 import { catalogSlugIndex, slugFile, type SlugRow } from './site-slug';
 
-const RESOLVED = new WeakSet<Site>();
+export interface LaunchDetails {
+  readonly kind: 'ready';
+  readonly site: Site;
+  readonly directions: 'pending' | 'empty' | 'known';
+}
+
+/** The directory and legacy shards leave the sectors out. Only an unresolved row at the
+ * same launch may borrow saved directions until its tile arrives. */
+export function launchDetails(catalog: LaunchCatalog, current: Site, saved?: Site | null): LaunchDetails {
+  const key = siteTileAt(current.lat, current.lon);
+  const excluded = paraglidingExcludedName(current.name);
+  const pending = !current.wind && !excluded && !catalog.hasDirections(current) && hasSiteTile(key) && !catalog.hasLoadedTile(key);
+  let site = current;
+  if (saved && saved.lat === current.lat && saved.lon === current.lon) {
+    const { own: _, wind, windEstimated, ...metadata } = saved;
+    const prior = pending && !current.wind && wind ? { wind, ...(windEstimated ? { windEstimated } : {}) } : {};
+    site = { ...metadata, ...prior, ...current };
+  }
+  return { kind: 'ready', site, directions: pending ? 'pending' : site.wind ? 'known' : 'empty' };
+}
 
 /** Named links start with one shard. A cached or pre-shard deployment can still serve the world index. */
 export class LaunchCatalog extends SiteCatalog {
+  private readonly resolved = new WeakSet<Site>();
+
   /** Whether `site` came from a slug shard row carrying its tile's directions. */
   hasDirections(site: Site): boolean {
-    return RESOLVED.has(site);
+    return this.resolved.has(site);
   }
 
   async resolveSlug(raw: string): Promise<Site | null | undefined> {
@@ -41,7 +63,7 @@ export class LaunchCatalog extends SiteCatalog {
           ...(sectors && est ? { windEstimated: true as const } : {}),
           ...(ref! > 0 ? { ref } : {})
         };
-        if (hasWind) RESOLVED.add(site);
+        if (hasWind) this.resolved.add(site);
         return site;
       }
     }
