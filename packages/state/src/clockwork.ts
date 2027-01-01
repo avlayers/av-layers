@@ -1,4 +1,4 @@
-/** The current time: smooth movement to a new hour, scrubbing, playing, and the days on the time bars. */
+/** The current time: scrubbing, playing, and the days on the time bars. */
 import { isInDay, type Reading } from '@av/feed';
 import { clamp } from '@av/air/math';
 import { nowT } from './clock.ts';
@@ -8,11 +8,6 @@ import { beforeDraw, define } from './run.ts';
 import { isWindShown, S, type Pane } from './state.ts';
 import { dayHours, dayOf, DAYS, firstDay, firstHour, heldToDay, hourOf, lastHour, wholeHour } from './time.ts';
 
-/** Time constant of the movement to a new time, ms. */
-const EASE_MS = 62;
-/** A movement ends at this distance from its goal, and is skipped for greater distances than the other, h. */
-const REACHED = 0.012;
-const FAR = 9;
 const HOURS_PER_SECOND = 2.2;
 /** The map allows five seconds for data at first look. Give each hour the same time. */
 const PLAY_WAIT_MS = 5000;
@@ -21,43 +16,11 @@ const FRAME_MS = 60;
 
 /** The time on the screen while it moves; null while it is `S.t`. */
 let shown: number | null = null;
-let goal = 0;
-let isMoving = false;
 /** The time on the screen, between hours while it moves. */
 export const shownT = (): number => shown ?? S.t;
 /** The same as an hour of the day. */
 export const shownHour = (): number => hourOf(shownT());
 const frameMs = (now: number, before: number): number => clamp(now - before, 0, FRAME_MS);
-
-function move(before: number): void {
-  nextFrame(now => {
-    if (S.play || shown === null) {
-      isMoving = false;
-      return;
-    }
-    const rest = goal - shown;
-    const isAtGoal = Math.abs(rest) < REACHED;
-    shown = isAtGoal ? goal : shown + rest * (1 - Math.exp(-frameMs(now, before) / EASE_MS));
-    if (isAtGoal) {
-      isMoving = false;
-      if (!S.scrub) shown = null;
-    } else move(now);
-    beat();
-  });
-}
-/** Moves the time on the screen to `t`. */
-function toward(t: number): void {
-  const from = shownT();
-  if (isStill()) {
-    shown = null;
-    return;
-  }
-  shown = Math.abs(from - t) > FAR || dayOf(from) !== dayOf(t) ? t : from;
-  goal = t;
-  if (isMoving) return;
-  isMoving = true;
-  move(performance.now());
-}
 
 /* ---- playing ---- */
 /** What plays: the hours, or something in the open pane. */
@@ -134,10 +97,7 @@ function roll(is: Film, id: number, before: number): void {
   nextFrame(now => {
     if (id !== run) return;
     if (is === filmNow() && is.step(frameMs(now, before) / 1000)) roll(is, id, now);
-    else {
-      stopPlay();
-      render();
-    }
+    else stopPlay();
   });
 }
 function startPlay(): void {
@@ -151,7 +111,8 @@ export function stopPlay(): void {
   if (!S.play) return;
   S.play = false;
   run++;
-  toward(S.t);
+  shown = null;
+  render();
 }
 
 /* ---- scrubbing ---- */
@@ -167,15 +128,15 @@ export function scrubTo(day: number, hour: number): void {
   const held = heldToDay(hour);
   const steps = stepsPerHour();
   const t = midnight + heldToDay(Math.round(held * steps) / steps);
-  toward(midnight + held);
+  shown = isStill() ? null : midnight + held;
   if (t !== S.t) {
     S.t = t;
     render();
-  }
+  } else beat();
 }
 export function endScrub(): void {
   S.scrub = false;
-  toward(S.t);
+  shown = null;
   render();
 }
 

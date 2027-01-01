@@ -107,6 +107,22 @@ describe('a pane', () => {
       leaving.remove();
     }
   });
+  it('tracks the pointer and stops at the selected hour on release', async () => {
+    resize(DESKTOP);
+    await open('open:elfer');
+    S.still = false;
+    S.t = 11;
+    startScrub();
+    scrubTo(0, 15.3);
+    expect([shownT(), S.t]).toEqual([15.3, 15]);
+    scrubTo(0, 14.8);
+    expect([shownT(), S.t]).toEqual([14.8, 15]);
+    endScrub();
+    expect(shownT()).toBe(15);
+    S.t = 12;
+    await pass(100);
+    expect(shownT()).toBe(12);
+  });
   it('draws nothing while a finger rests in a drag of the time', async () => {
     await open('open:elfer');
     S.still = false;
