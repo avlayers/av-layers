@@ -109,7 +109,9 @@ function within(z: number, x: number, y: number, atZ: number): Within {
   return { z: z - shift, x: tx, y: ty, u0: (x - (tx << shift)) * span, v0: (y - (ty << shift)) * span, span };
 }
 /** The height tile of a node, shared by its neighbours. To zoom 14 it is finer than the mesh. The flat map reads zoom 10 too. */
-const demZOf = (z: number): number => (z > 13 ? DEM_Z_MAX : z > 10 ? 10 : z > 9 ? 8 : 6);
+const demZOf = (z: number): number => (z > 13 ? DEM_Z_MAX : z > 10 ? 10 : 6);
+/** Those zooms, finest first. */
+const DEM_ZOOMS = [DEM_Z_MAX, 10, 6];
 
 interface SharedTexture {
   readonly key: string;
@@ -550,7 +552,7 @@ export class QuadtreeTerrain {
         return this.sampleFromDemTile(this.lastDemTile, fx - tx, fy - ty);
       }
     }
-    for (let z = DEM_Z_MAX; z >= demZOf(this.minZ); z--) {
+    for (const z of DEM_ZOOMS) {
       const fx = lonToTileX(lon, z);
       const fy = latToTileY(lat, z);
       const tx = Math.floor(fx);
@@ -698,10 +700,10 @@ export class QuadtreeTerrain {
     const uvs = new Float32Array((innerVerts + skirtVerts) * 2);
 
     const elevAt = (u: number, v: number, lat: number, lon: number): number => {
-      if (dem && u >= 0 && u <= 1 && v >= 0 && v <= 1) {
-        return this.sampleFromDemTile(dem, subU0 + u * subSpan, subV0 + v * subSpan);
-      }
-      // Past the tile's edge its neighbour's heights keep the seam closed.
+      const du = subU0 + u * subSpan;
+      const dv = subV0 + v * subSpan;
+      if (dem && du >= 0 && du <= 1 && dv >= 0 && dv <= 1) return this.sampleFromDemTile(dem, du, dv);
+      // Past the height tile's edge its neighbour's heights keep the seam closed.
       return this.sampleElevationM(lat, lon);
     };
 
@@ -792,7 +794,8 @@ export class QuadtreeTerrain {
     geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     geo.setIndex(indices);
 
-    // Unlit linear colour: the aerial perspective lights it.
+    // Unlit linear colour: the aerial perspective lights it, and the sun does where the ground is drawn without it (uSun.w).
+    // Imagery's dark ravines are lifted, so slopes lit by the sky alone never crush to black.
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uMap: { value: null },
@@ -830,7 +833,6 @@ export class QuadtreeTerrain {
         varying vec3 vWorldPos;
         void main() {
           vec4 base = texture2D(uMap, vUv);
-          // Gently lift pre-baked dark satellite ravine shadows so real Takram sky-only slopes never crush to pitch black
           if (uIsTopo < 0.5) {
             base.rgb = max(base.rgb, base.rgb * 0.72 + vec3(0.028, 0.032, 0.038));
           }
@@ -844,7 +846,6 @@ export class QuadtreeTerrain {
               base.rgb = mix(base.rgb, ovCol.rgb, ovCol.a);
             }
           }
-          // Drawn straight to the page, without the atmosphere, the sun shades the ground here.
           if (uSun.w > 0.5) base.rgb *= 0.6 + 0.7 * max(0.0, dot(normalize(vNormalW), uSun.xyz));
           gl_FragColor = vec4(base.rgb, 1.0);
           #include <colorspace_fragment>

@@ -398,6 +398,8 @@ export function createRoute3DViewer(
   let isPointMode = false;
   let terrain: QuadtreeTerrain | null = null;
   let drawn = false;
+  /** Frames drawn behind the page's cover, so shaders compile while the ground loads: one without ground, one with. */
+  let warmed = 0;
   let terrainKey = '';
   let overlayKey = '';
   /** Counts height-tile arrivals so the wingtip trails re-drape only when the ground changed. */
@@ -1811,12 +1813,16 @@ export function createRoute3DViewer(
     // Leave renderer.autoClear alone while the atmosphere is preparing between frames.
     const isLate = now - openedAt >= COVER_WAIT_MS;
     const isPlain = viewState.quality === 'off' || atmosphereFailed || (!precomputeReady && (drawn || isLate));
-    // The page still covers the view: nothing to draw until ground fills it. The first frame starts at rest on that ground.
-    if ((!isPlain && !precomputeReady) || (!drawn && !terrain?.isCovered && !isLate)) {
+    // The page still covers the view until ground fills it. The first frame it shows starts at rest on that ground.
+    const isUnready = !isPlain && !precomputeReady;
+    const isHidden = isUnready || (!drawn && !terrain?.isCovered && !isLate);
+    if (isHidden) {
       camInit = viewState.cameraMode === 'free';
       eyeLift = null;
       markDirty(2);
-      return;
+      const warm = terrain?.group.children.some(c => c.visible) ? 2 : 1;
+      if (isUnready || warmed >= warm) return;
+      warmed = warm;
     }
     terrain?.sun.value.copy(sunLocal).setW(isPlain ? 1 : 0);
     // The atmosphere may be preparing between frames, with its own render target set.
@@ -1829,6 +1835,7 @@ export function createRoute3DViewer(
       scene.background = null;
     } else {
       clearCloudAtCamera();
+      spatialWeather.draw();
       composer.render(dtReal);
     }
 
@@ -1850,7 +1857,7 @@ export function createRoute3DViewer(
     renderer.render(overlayScene, camera);
     renderer.autoClear = prevAutoClear;
     renderer.setRenderTarget(target);
-    if (!drawn && terrain) {
+    if (!drawn && !isHidden && terrain) {
       drawn = true;
       callbacks.onDrawn?.();
     }

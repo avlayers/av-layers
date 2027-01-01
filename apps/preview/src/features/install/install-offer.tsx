@@ -1,7 +1,7 @@
 import { DAY_MS, MINUTE_MS } from '@av/contracts/time';
 import { render } from 'preact';
 import { hasPacks } from '../packs/pack-flag';
-import { homeScreenBrowser } from '../packs/ios-keep';
+import { homeScreenBrowser } from '@av/packs/keep';
 import { readStored, writeStored } from '../../platform/storage';
 import { TOUCH_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';

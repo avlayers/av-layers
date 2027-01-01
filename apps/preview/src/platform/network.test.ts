@@ -1,20 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { constrainedNetwork } from './connection';
-import { autoDownload, canDetectWifi, meteredNetwork, onNetworkChange } from './network';
+import { canDetectWifi, meteredNetwork, onNetworkChange } from './network';
 
 const nav = (connection: object) => ({ connection }) as unknown as Navigator;
-
-it('only trusts an explicit Wi-Fi type by default, and honours manual and constrained links', () => {
-  for (const link of [{}, { type: 'cellular' }, { effectiveType: '4g' }]) {
-    expect(autoDownload('wifi', nav(link))).toBe(false);
-    expect(autoDownload('any', nav(link))).toBe(true);
-  }
-  const wifi = nav({ type: 'wifi' });
-  expect(autoDownload('wifi', wifi)).toBe(true);
-  expect(autoDownload('manual', wifi)).toBe(false);
-  for (const link of [{ saveData: true }, { effectiveType: '2g' }]) expect(autoDownload('any', nav(link))).toBe(false);
-  expect(autoDownload('any', { onLine: false } as Navigator)).toBe(false);
-});
 
 it('reports Wi-Fi detection only when navigator.connection.type is a known link type', () => {
   expect(canDetectWifi(undefined)).toBe(false);

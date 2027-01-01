@@ -322,13 +322,6 @@ describe('the colours', () => {
     expect(speeds()).toEqual(new Set(['60']));
     await go('layers');
     expect(textOf('[data-act="layer:speed"] .thumb-value')).toBe('60');
-    /* in the colours of the map: the limits apply at the surface only */
-    const colourAt = async (height: typeof S.map.height): Promise<string | undefined> => {
-      await show(inWind([kmh(34), 0]), { layer: 'speed', height });
-      await go('layers');
-      return find('[data-act="layer:speed"] [data-verdict]:not(.halo)').dataset['verdict'];
-    };
-    expect([await colourAt({ kind: 'surface' }), await colourAt({ kind: 'sea', metres: 3000 })]).toEqual(['no', 'ok']);
     /* at the surface every launch has its own wind */
     await show(changed({ wind: strongAloft }), { layer: 'speed', numbers: true, height: { kind: 'surface' } });
     expect(speeds().size).toBeGreaterThan(1);

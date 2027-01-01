@@ -187,12 +187,10 @@ export class SpatialWeatherMapper {
   readonly baseOffset = new THREE.Vector2();
 
   private readonly data = new Uint8Array(TEX_SIZE * TEX_SIZE * 4);
-  private readonly noiseR: Float32Array;
-  private readonly noiseG: Float32Array;
-  private readonly noiseB: Float32Array;
-  private readonly noiseA: Float32Array;
-  private readonly pixelDistM = new Float32Array(TEX_SIZE * TEX_SIZE);
-  private readonly edgeWeight: Float32Array;
+  /** The last paint asked for, until `draw` needs it. */
+  private pending: (() => void) | null = null;
+  /** Distance along the route of a texel, m. */
+  private distAlong: (du: number, dv: number) => number = () => 0;
   /** Partial derivatives d(u,v)/d(eastM, southM) locked to origin's cube-sphere face (in repeat-scaled UV per metre). */
   private velJ00 = 0;
   private velJ10 = 0;
@@ -200,12 +198,6 @@ export class SpatialWeatherMapper {
   private velJ11 = 0;
 
   constructor() {
-    const cached = getSharedWeatherNoise();
-    this.noiseR = cached.noiseR;
-    this.noiseG = cached.noiseG;
-    this.noiseB = cached.noiseB;
-    this.noiseA = cached.noiseA;
-    this.edgeWeight = cached.edgeWeight;
     this.texture = new THREE.DataTexture(this.data, TEX_SIZE, TEX_SIZE, THREE.RGBAFormat);
     this.texture.wrapS = THREE.RepeatWrapping;
     this.texture.wrapT = THREE.RepeatWrapping;
@@ -213,6 +205,12 @@ export class SpatialWeatherMapper {
     this.texture.magFilter = THREE.LinearFilter;
     this.texture.generateMipmaps = false;
     this.texture.needsUpdate = true;
+  }
+
+  /** Draws the last paint. The noise behind it takes a moment to make, so only a view with the atmosphere asks. */
+  draw(): void {
+    this.pending?.();
+    this.pending = null;
   }
 
   /** Converts meteorological wind (windU = east m/s, windV = north m/s) into cube-sphere localWeatherVelocity. */
@@ -280,36 +278,36 @@ export class SpatialWeatherMapper {
       distM: tp.metres
     }));
 
-    for (let j = 0; j < TEX_SIZE; j++) {
-      const dv = j / TEX_SIZE - 0.5;
-      for (let i = 0; i < TEX_SIZE; i++) {
-        const du = i / TEX_SIZE - 0.5;
-        const xM = (inv00 * du + inv01 * dv) * 1000;
-        const zM = (inv10 * du + inv11 * dv) * 1000;
-        let bestD2 = Infinity;
-        let bestAlongM = 0;
-        for (let s = 0; s < poly.length - 1; s++) {
-          const a = poly[s]!;
-          const b = poly[s + 1]!;
-          const dx = b.x - a.x;
-          const dz = b.z - a.z;
-          const len2 = dx * dx + dz * dz || 1;
-          const t = Math.max(0, Math.min(1, ((xM - a.x) * dx + (zM - a.z) * dz) / len2));
-          const px = a.x + dx * t;
-          const pz = a.z + dz * t;
-          const d2 = (xM - px) * (xM - px) + (zM - pz) * (zM - pz);
-          if (d2 < bestD2) {
-            bestD2 = d2;
-            bestAlongM = a.distM + (b.distM - a.distM) * t;
-          }
+    this.distAlong = (du, dv) => {
+      const xM = (inv00 * du + inv01 * dv) * 1000;
+      const zM = (inv10 * du + inv11 * dv) * 1000;
+      let bestD2 = Infinity;
+      let bestAlongM = 0;
+      for (let s = 0; s < poly.length - 1; s++) {
+        const a = poly[s]!;
+        const b = poly[s + 1]!;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const len2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((xM - a.x) * dx + (zM - a.z) * dz) / len2));
+        const px = a.x + dx * t;
+        const pz = a.z + dz * t;
+        const d2 = (xM - px) * (xM - px) + (zM - pz) * (zM - pz);
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestAlongM = a.distM + (b.distM - a.distM) * t;
         }
-        this.pixelDistM[j * TEX_SIZE + i] = bestAlongM;
       }
-    }
+      return bestAlongM;
+    };
   }
 
   paint(samples: readonly Route3DSample[], totalMetres: number): void {
-    if (samples.length === 0) return;
+    if (samples.length > 0) this.pending = () => this.drawRoute(samples, totalMetres);
+  }
+
+  private drawRoute(samples: readonly Route3DSample[], totalMetres: number): void {
+    const { noiseR, noiseG, noiseB, noiseA, edgeWeight } = getSharedWeatherNoise();
     const N = 32;
     const total = Math.max(1, totalMetres);
     const lowArr = new Float32Array(N);
@@ -342,38 +340,44 @@ export class SpatialWeatherMapper {
 
     const totalPx = TEX_SIZE * TEX_SIZE;
     for (let idx = 0; idx < totalPx; idx++) {
-      const f = (this.pixelDistM[idx]! / total) * (N - 1);
+      const alongM = this.distAlong((idx % TEX_SIZE) / TEX_SIZE - 0.5, Math.floor(idx / TEX_SIZE) / TEX_SIZE - 0.5);
+      const f = (alongM / total) * (N - 1);
       const k0 = Math.min(N - 2, Math.max(0, Math.floor(f)));
       const ft = f - k0;
 
       // The outer 20% fades to the route's mean, where the tile repeats.
-      const w = this.edgeWeight[idx]!;
+      const w = edgeWeight[idx]!;
       const low = meanLow + (lowArr[k0]! + (lowArr[k0 + 1]! - lowArr[k0]!) * ft - meanLow) * w;
       const mid = meanMid + (midArr[k0]! + (midArr[k0 + 1]! - midArr[k0]!) * ft - meanMid) * w;
       const hi = meanHi + (hiArr[k0]! + (hiArr[k0 + 1]! - hiArr[k0]!) * ft - meanHi) * w;
       const fog = meanFog + (fogArr[k0]! + (fogArr[k0 + 1]! - fogArr[k0]!) * ft - meanFog) * w;
 
       const p = idx * 4;
-      this.data[p] = Math.round(shapeChannel(this.noiseR[idx]!, low) * 255);
-      this.data[p + 1] = Math.round(shapeChannel(this.noiseG[idx]!, mid) * 255);
-      this.data[p + 2] = Math.round(shapeChannel(this.noiseB[idx]!, hi) * 255);
-      this.data[p + 3] = Math.round((fog > 0.05 ? shapeChannel(this.noiseA[idx]!, fog) : 0) * 255);
+      this.data[p] = Math.round(shapeChannel(noiseR[idx]!, low) * 255);
+      this.data[p + 1] = Math.round(shapeChannel(noiseG[idx]!, mid) * 255);
+      this.data[p + 2] = Math.round(shapeChannel(noiseB[idx]!, hi) * 255);
+      this.data[p + 3] = Math.round((fog > 0.05 ? shapeChannel(noiseA[idx]!, fog) : 0) * 255);
     }
     this.texture.needsUpdate = true;
   }
 
-  /** Repaints uniform/cellular weather for a single point basin at one moment in time (< 2ms CPU). */
+  /** Repaints uniform/cellular weather for a single point basin at one moment in time. */
   paintUniform(s: Route3DSample): void {
     this.repeat = 75;
+    this.pending = () => this.drawUniform(s);
+  }
+
+  private drawUniform(s: Route3DSample): void {
+    const { noiseR, noiseG, noiseB, noiseA } = getSharedWeatherNoise();
     const [low, mid, hi, fog] = coverOf(s);
 
     const totalPx = TEX_SIZE * TEX_SIZE;
     for (let idx = 0; idx < totalPx; idx++) {
       const p = idx * 4;
-      this.data[p] = Math.round(shapeChannel(this.noiseR[idx]!, low) * 255);
-      this.data[p + 1] = Math.round(shapeChannel(this.noiseG[idx]!, mid) * 255);
-      this.data[p + 2] = Math.round(shapeChannel(this.noiseB[idx]!, hi) * 255);
-      this.data[p + 3] = Math.round((fog > 0.05 ? shapeChannel(this.noiseA[idx]!, fog) : 0) * 255);
+      this.data[p] = Math.round(shapeChannel(noiseR[idx]!, low) * 255);
+      this.data[p + 1] = Math.round(shapeChannel(noiseG[idx]!, mid) * 255);
+      this.data[p + 2] = Math.round(shapeChannel(noiseB[idx]!, hi) * 255);
+      this.data[p + 3] = Math.round((fog > 0.05 ? shapeChannel(noiseA[idx]!, fog) : 0) * 255);
     }
     this.texture.needsUpdate = true;
   }

@@ -2,6 +2,7 @@
 export {
   NO_DATA,
   NO_GUSTS,
+  topOf,
   UNKNOWN,
   valleyOf,
   type Hour,

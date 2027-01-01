@@ -16,10 +16,12 @@ await packs.add({ name: 'Annecy', bounds: [6, 45.6, 6.5, 46.1] });
 | `worker` | `createHeldResponder`: answers of the service worker for runs the device holds |
 | `store` | Database, caches, and which run the device serves |
 | `parent`, `route`, `inventory` | What the stored areas cover: parent readings, route days, saved points |
-| `cover`, `ids` | Boxes and names of areas |
+| `cover`, `ids` | Boxes, their longest side (`MAX_SIDE_KM`), and names of areas |
 | `reply` | Headers of the worker's answers, and the channel that announces a change |
 | `sources` | Addresses of the map files, which the map and a pack share |
-| `sizing` | What a download stores per chunk class and per point-forecast frame, which `pnpm pack:size` also reads |
+| `sizing` | What a download stores per chunk class and per point-forecast frame, which `pnpm pack:size` also reads, and `hasRoom` |
+| `status`, `policy`, `places`, `keep` | What both apps decide alike: an area's status and list order, when areas update on their own, the places `sync` follows, the iOS tab warning |
+| `browser`, `off` | The page's session environment, and the `/sw-off.json` switch |
 
 An area also keeps two kinds of optional files of each run, once the API has them: XC tiles (`xc`) and the launch tiles of the
 area's launches (`launches`, fetched last, once the area is whole, for the launches its site tiles list inside its box, which for a route is the
