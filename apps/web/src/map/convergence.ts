@@ -17,19 +17,26 @@ function traceSmooth(c: CanvasRenderingContext2D, line: readonly Screen[]): void
   });
   c.lineTo(...line.at(-1)!);
 }
+/** Thin lines, then the glows of strong ones, then their cores, so no glow covers a line above it. A strong line's value is 1. */
 export function drawConvergence(stage: Stage): void {
   const lines = (S.map.meeting && valueOf(linesReading('meeting'))?.lines) || [];
   if (!lines.length) return;
   const c = stage.sheet('lines');
+  const { thin, strong, glow } = drawn.convergence;
   c.save();
   c.lineCap = 'round';
-  for (const { points } of lines) {
-    if (!points.length) continue;
-    traceSmooth(
-      c,
-      points.map(at => stage.at(...at))
-    );
-    strokeOn(c, drawn.convergence);
-  }
+  for (const [bold, stroke] of [
+    [false, thin],
+    [true, glow],
+    [true, strong]
+  ] as const)
+    for (const { points, value } of lines) {
+      if (!points.length || (value === 1) !== bold) continue;
+      traceSmooth(
+        c,
+        points.map(at => stage.at(...at))
+      );
+      strokeOn(c, stroke);
+    }
   c.restore();
 }

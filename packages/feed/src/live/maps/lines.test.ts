@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { distanceM } from '@av/contracts/geometry';
+import { distanceM, gridSpacingM, type Grid } from '@av/contracts/geometry';
+import { convergenceScale } from '@av/contracts/layers';
 import type { ApiClient } from '@av/client';
 import { latLon, metresPerUnit, xy, type Box } from '@av/pilot';
 import { answerOf, evenly, mapSourceWith, varying } from '../../../test/mapsource.ts';
 import { unserved, valueOf } from '../../reading.ts';
 import { viewOf } from '../view.ts';
-import { linesAt } from './lines.ts';
+import { linesAt, meetings } from './lines.ts';
 import { pressureLattice } from './pressure.ts';
 
 beforeEach(() => {
@@ -75,6 +76,29 @@ it('draws them up to the last place with a value', async () => {
 it('has no convergence lines on a grid that is too coarse for them', () => {
   const { maps } = mapSourceWith({ layers: { 'bl-convergence': evenly(0) } });
   expect(linesAt(maps, 'meeting', 0, BOX, { model: null })).toEqual(unserved('meeting'));
+});
+
+describe('strong convergence lines', () => {
+  /** Cells of 0.02 degrees, about 2 km, fine enough for convergence lines. */
+  const FINE: Grid = {
+    kind: 'regular-latlon',
+    ...{ lon0: 11, lat0: 47.4, dx: 0.02, dy: -0.02, width: 80, height: 40 },
+    ...{ earthRadiusM: 6_371_229, wrapLongitude: false }
+  };
+  const scale = convergenceScale(gridSpacingM(FINE));
+  /** A ridge of updraft along 47 N, `peak(lon)` shares of the top of the scale on its crest. */
+  const ridge = (peak: (lon: number) => number) => {
+    const mosaic = varying((lat, lon) => peak(lon) * scale * Math.exp(-(((lat - 47) / 0.04) ** 2)), FINE);
+    return meetings({ mosaic, grid: FINE, reduction: {} as never /* meetings reads no reduction */ });
+  };
+  it('is bold as a whole where the updraft is over the bold level for a long stretch', () => {
+    const lines = ridge(lon => (lon > 11.4 && lon < 11.8 ? 1.2 : 0.6));
+    expect(lines.map(({ value }) => value)).toEqual([1]);
+  });
+  it('is thin where the updraft is over the bold level only at a cell or two', () => {
+    const lines = ridge(lon => (Math.abs(lon - 11.6) < 0.02 ? 1.2 : 0.6));
+    expect(lines.map(({ value }) => value)).toEqual([0]);
+  });
 });
 
 describe('pressure points on wide views (#1990)', () => {

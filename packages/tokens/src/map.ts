@@ -150,7 +150,12 @@ export const drawn = {
     boltEdge: NAVY,
     boltWidth: 1.6
   },
-  convergence: { color: paint.convergence, width: 1.6, halo: fade(WHITE, 0.75), haloWidth: 4 } satisfies Stroke,
+  /** A strong line is bold, on a soft glow. */
+  convergence: {
+    thin: { color: paint.convergence, width: 2, halo: fade(WHITE, 0.8), haloWidth: 4.5 },
+    strong: { color: paint.convergence, width: 4.2, halo: WHITE, haloWidth: 8 },
+    glow: { color: fade(WHITE, 0.4), width: 12, halo: fade(WHITE, 0.22), haloWidth: 20 }
+  } satisfies Record<string, Stroke>,
   /** Airspace close to the ground is stronger, high airspace is weaker. On a coloured layer its borders have pale edges. */
   zone: {
     low: { fill: 0.15, line: 1, width: 2.2 },
