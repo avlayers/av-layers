@@ -24,6 +24,24 @@ function followed({ launches, route }: SavedPlaces): { readonly ids: string; rea
   return { ids: JSON.stringify([kept.map(launchPack), route]), names: kept.map(({ name }) => name).join('\n') };
 }
 
+// Tell the pilot once, after they ask for the first area on this device.
+function firstAreaNotice(packs: AreaPacks, host: OfflineHost) {
+  let isArmed = false;
+  packs.subscribe(({ packs: held }) => {
+    if (!isArmed || !held.length) return;
+    isArmed = false;
+    if (keepToasted(iosBrowserTab(), 0)) host.tell(KEEP_TEXT);
+  });
+  return (): void => {
+    if (host.settings.read(PACKS_KEY) !== '1' && !packs.state().packs.length) isArmed = true;
+  };
+}
+
+function isTracked(host: OfflineHost): boolean {
+  const { launches, route } = host.saved();
+  return host.settings.read(PACKS_KEY) === '1' || launches.length > 0 || route !== null;
+}
+
 interface FollowOptions {
   readonly packs: AreaPacks;
   readonly host: OfflineHost;
@@ -39,16 +57,8 @@ export function follow({ packs, host, airspaceTag, shown, now, changed }: Follow
   let passes = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last = followed(host.saved());
-  /* the first area of this device, in an iOS tab: told once, after the pilot asked for one */
-  let isArmed = false;
+  const arm = firstAreaNotice(packs, host);
   const isAuto = (): boolean => autoDownload(readPolicy(host.settings.read), host.link());
-  const isTracked = (): boolean => {
-    const { launches, route } = host.saved();
-    return host.settings.read(PACKS_KEY) === '1' || launches.length > 0 || route !== null;
-  };
-  const arm = (): void => {
-    if (host.settings.read(PACKS_KEY) !== '1' && !packs.state().packs.length) isArmed = true;
-  };
   /* a check from the timer or the link leaves a running pass alone: starting again would abort it */
   const begin = (work: () => Promise<void>): void => {
     checked = now();
@@ -69,7 +79,7 @@ export function follow({ packs, host, airspaceTag, shown, now, changed }: Follow
   };
   /* a busy check comes back until the running download ends, unless the link stops allowing it */
   function check(): boolean {
-    if (!isTracked() || !isAuto()) return false;
+    if (!isTracked(host) || !isAuto()) return false;
     if (!isQuiet()) {
       later();
       return false;
@@ -109,12 +119,7 @@ export function follow({ packs, host, airspaceTag, shown, now, changed }: Follow
   /* a star made before the engine ran lists its area at once where the link allows no download */
   if (host.saved().launches.length && !isAuto()) begin(() => packs.retitle(host.saved()));
   void shown.then(() => {
-    if (!isStopped && isTracked() && isAuto()) later();
-  });
-  packs.subscribe(({ packs: held }) => {
-    if (!isArmed || !held.length) return;
-    isArmed = false;
-    if (keepToasted(iosBrowserTab(), 0)) host.tell(KEEP_TEXT);
+    if (!isStopped && isTracked(host) && isAuto()) later();
   });
   return {
     /** Before the pilot's own Download. */
