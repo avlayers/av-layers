@@ -106,7 +106,7 @@ function marks({ paper, shot, camera, days }: Scene, { roofs }: Texts): string {
     faded([
       [smoothstep(0.35, 0.95, open), axis(paper, GUTTER) + launchLine(paper, GUTTER + 2)],
       [openedAt(open), onDays]
-    ]) + (open > 0.98 && !paper.spot.flat ? axisButton(paper, GUTTER - 3) : '')
+    ]) + (open > 0.98 && !paper.spot.flat ? axisButton(paper) : '')
   );
 }
 /**

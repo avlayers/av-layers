@@ -97,6 +97,6 @@ export function sounding(view: View, { t, z, w, h, hits }: SoundingStyle): strin
   return drawing(
     'sky-art',
     { width: w, height: h, label },
-    parts.join('') + axisButton(paper, GUTTER) + ring(GUTTER, +at, hits)
+    parts.join('') + axisButton(paper) + ring(GUTTER, +at, hits)
   );
 }

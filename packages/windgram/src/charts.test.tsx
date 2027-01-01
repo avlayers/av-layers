@@ -136,6 +136,8 @@ it.each(['windgram', 'sounding'] as const)('keeps the %s controls focused and na
     expect(hit.closest('[aria-hidden=true]')).toBeNull();
     expect([hit.getAttribute('role'), hit.getAttribute('tabindex')]).toEqual(['button', '0']);
   }
+  // The launch page probes both edges of a 44 px touch target.
+  expect(Number(scale.getAttribute('width'))).toBeGreaterThanOrEqual(44);
   expect(scale.getAttribute('aria-label')).toBe('Heights MSL');
   expect(chip.getAttribute('aria-label')).toBe(`${name}, from 2400 m MSL`);
   scale.focus();
