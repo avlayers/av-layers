@@ -337,6 +337,29 @@ async function checkSwitchOff(site: AreasSite): Promise<void> {
     await writeFile(off, before);
   }
 }
+/** What each worker of `context` sees, for a step that waits on one: its state, its registration's workers, its windows and the caches. */
+const workersOf = (context: BrowserContext): Promise<unknown[]> =>
+  Promise.all(
+    context.serviceWorkers().map(worker =>
+      worker
+        .evaluate(async () => {
+          type Window = { readonly url: string; readonly visibilityState: string };
+          const sw = self as unknown as {
+            readonly clients: { matchAll(options: object): Promise<Window[]> };
+            readonly registration: Record<'installing' | 'waiting' | 'active', { readonly state: string } | null>;
+          };
+          const { installing, waiting, active } = sw.registration;
+          const windows = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
+          return {
+            url: location.href,
+            workers: [installing?.state, waiting?.state, active?.state],
+            windows: windows.map(client => [client.url, client.visibilityState]),
+            caches: await caches.keys()
+          };
+        })
+        .catch((failure: unknown) => String(failure))
+    )
+  );
 /** Cases 12 and 13: an area through the swap, the way back, and a deploy that changes the engine, taken over while hidden. */
 async function checkDeploys(site: AreasSite, engine: string): Promise<void> {
   const { check, until } = site;
@@ -367,7 +390,9 @@ async function checkDeploys(site: AreasSite, engine: string): Promise<void> {
   await until(async () => (await page.locator('.packs-count').textContent()) === '1');
   check(true, 'an area saved in v2 stays through the swap, offline too, and through the way back');
 
-  await page.goto(`${site.baseUrl}/v2/?${site.place}`, { waitUntil: 'commit' });
+  await page.goto(`${site.baseUrl}/v2/?${site.place}`, { waitUntil: 'commit' }).catch(async (error: unknown) => {
+    throw new Error(`${String(error)} with ${JSON.stringify(await workersOf(context))}`);
+  });
   await page.locator(site.v2).waitFor();
   /* the same v2 with its engine under another name, as a rebuild makes it */
   const other = `${site.web}-b`;
