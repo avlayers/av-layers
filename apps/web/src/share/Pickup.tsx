@@ -9,7 +9,7 @@ import { nameOfTurn } from '../map/near.ts';
 import { PageHead, RoughTime } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { directions } from '../places/elsewhere.ts';
-import { endNow, inTens, type Arrival, type End, zoneOf } from './landing.ts';
+import { endNow, inTens, type Arrival, type End, zoneLabel } from './landing.ts';
 import { weatherNote, type Note } from './landingweather.ts';
 import { paneIcons } from '@av/tokens/pane-icons';
 
@@ -19,7 +19,7 @@ const LATE = 0.5;
 const When = (end: Arrival) => {
   const { t, source, rough = false } = end;
   const { clock } = format();
-  const zone = zoneOf(end);
+  const zone = zoneLabel(end);
   const [from, to] = [inTens(t - EARLY, Math.floor), inTens(t + LATE, Math.ceil)];
   return (
     <p class="pickup-when" data-hold={source}>
