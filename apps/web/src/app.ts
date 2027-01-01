@@ -25,8 +25,7 @@ import { prepareViews } from './parts/panes.ts';
 import { settle } from './parts/pane/index.ts';
 import './places/commands.ts';
 import { completeSaved, updatePlace } from './places/open.ts';
-import { warmUp } from './register.ts';
-import { listenKeys } from './shell/keys.ts';
+import { listenKeysSoon, warmUp } from './register.ts';
 import { App } from './shell/App.tsx';
 import { keepBack, listenBack } from './shell/backbutton.ts';
 import { followFocus } from './shell/focus.ts';
@@ -85,7 +84,7 @@ export function start({ root, feed, ground, begin, settled = Promise.resolve() }
   onTrend(() => beat('page'));
   listen(root);
   listenBack();
-  listenKeys(root);
+  void listenKeysSoon(root);
   void settled.then(() => {
     if (!isSavingData()) whenIdle(() => void warmUp());
   });

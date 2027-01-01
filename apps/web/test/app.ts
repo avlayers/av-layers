@@ -254,7 +254,7 @@ start({
 beforeDraw(() => {
   if (S.message && S.message !== said.at(-1)) said.push(S.message);
 });
-/* the app is idle, so the keys load */
+/* the app is idle, so it warms up */
 vi.advanceTimersByTime(1200);
 /** Commands that are not defined in the part that is loaded for them. */
 export const undefinedCommands: string[] = [];
