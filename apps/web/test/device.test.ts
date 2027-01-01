@@ -83,8 +83,10 @@ describe('the storage', () => {
     const stored: unknown[] = JSON.parse(places());
     const { launches, recent, route } = offline.saved();
     expect(launches).toEqual(stored.map(normalizePlace));
-    expect([recent.map(({ name }) => name), route]).toEqual([[S.site!.name, 'Elfer'], null]);
+    /* latest first, as the stars */
+    expect([recent.map(({ lat }) => lat), route]).toEqual([launches.map(({ lat }) => lat), null]);
     expect(localStorage.getItem(RECENT_SITES_KEY)).toContain('Elfer');
+  });
   it('keeps saving after a rejected address change', async () => {
     const blocked = vi.spyOn(history, 'replaceState').mockImplementation(() => {
       throw new DOMException('limited', 'SecurityError');

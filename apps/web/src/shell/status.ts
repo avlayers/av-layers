@@ -118,7 +118,7 @@ function areasStatus(): Status | null {
   if (!keepsPacks()) return null;
   const areas = valueOf(feed().areas());
   if (!areas || areas.busy || !areas.list.some(({ status }) => status === 'stopped')) return null;
-  return { icon: 'off', from: '', label: 'Saved area stopped', act: 'area-retry' };
+  return { icon: 'off', from: '', label: 'Saved area stopped', act: 'area-retry', action: 'Download again' };
 }
 
 export interface Lost {
@@ -160,8 +160,8 @@ export function statusNow(): DataStatus {
     if (missing) problems.push(missing);
   }
   if (run) checkRun(problems, run, lack, end);
-  /* last, and only when the forecast has nothing to say */
-  const areas = !problems.length && isOnline() ? areasStatus() : null;
+  /* last: offline, every area stops */
+  const areas = isOnline() && areasStatus();
   if (areas) problems.push(areas);
   return { waits, problems, lost: lostOverlays(!!end) };
 }
