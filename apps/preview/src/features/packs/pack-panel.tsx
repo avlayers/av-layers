@@ -16,7 +16,7 @@ import type { maplibregl } from '../map/map-controller';
 import { modelLabel } from '../controls/topbar-model';
 import { iosBrowserTab, keepNoted } from '@av/packs/keep';
 import { KeepNote } from './keep-note';
-import { inventory, MAX_EXTRA_POINTS } from '@av/packs/inventory';
+import { heldWindgrams, type ListedPack, inventory, MAX_EXTRA_POINTS } from '@av/packs/inventory';
 export { nearestHeld } from '@av/packs/inventory';
 import { pointKey, type PackPoint, type RouteDays, packAsOf, packCoverage, packMap, packRetained, packWhole, selectHeldBuilds, servedBuilds, type Pack } from '@av/packs/store';
 import { packRouteDays } from '@av/packs/route';
@@ -273,7 +273,7 @@ function FrameEstimate({ size, bounds, deps, stale, now }: { size: PackEstimate;
   );
 }
 
-function Windgrams({ packs, pack, pin, deps }: { packs: BrowserPacks; pack: Pack; pin: PackPoint; deps: PackSessionDeps }) {
+function Windgrams({ packs, pack, pin, deps }: { packs: BrowserPacks; pack: ListedPack; pin: PackPoint; deps: PackSessionDeps }) {
   const [rows, setRows] = useState<Awaited<ReturnType<typeof inventory>>>([]);
   const [size, setSize] = useState<number | null>(null);
   const [replace, setReplace] = useState('');
@@ -306,6 +306,11 @@ function Windgrams({ packs, pack, pin, deps }: { packs: BrowserPacks; pack: Pack
         return (
           <div key={pointKey(at)}>
             <strong>{name(at)}</strong>
+            {pack.queued?.includes(pointKey(at)) && models.length ? (
+              <button type="button" class="packs-name" aria-label={`Retry point ${name(at)}`} disabled={!online.value || packs.state.value.busy} onClick={() => void packs.addPoint(pack.id, at)}>
+                Retry point
+              </button>
+            ) : null}
             {fmt ? models.map(run => (
               <div key={run.buildId}>
                 <span>{modelLabel(run.model)}</span>
@@ -405,7 +410,7 @@ function Panel({ packs, tab, pin, deps, onPolicy, bounds, bytes, stale, kept, li
                 const route = routeDaysLabel(packRouteDays(pack, now, served), now);
                 return (
                   <li key={pack.id} data-picked={picked.value === pack.id ? '' : undefined}>
-                    <button type="button" class="packs-name" aria-expanded={expanded === pack.id} onClick={() => { setExpanded(expanded === pack.id ? '' : pack.id); onFly(pack); }}><span>{pack.name}<small>{facts(pack)} · {windgrams(pack.points?.length ?? 0)}</small>{route ? <small>{route.text}</small> : null}</span></button>
+                    <button type="button" class="packs-name" aria-expanded={expanded === pack.id} onClick={() => { setExpanded(expanded === pack.id ? '' : pack.id); onFly(pack); }}><span>{pack.name}<small>{facts(pack)} · {windgrams(heldWindgrams(pack))}</small>{route ? <small>{route.text}</small> : null}</span></button>
                     {/* The map, held once and kept: apart from the forecasts beside it, which are what a refresh fetches. */}
                     <span class="packs-part" data-held={packMap(pack) ? '' : undefined} data-tone={packMap(pack) || rowStatus !== 'stopped' ? undefined : 'warn'} role="img" aria-label={packMap(pack) ? 'Map downloaded' : 'Map not downloaded'}><Glyph id="terrain" width={16} height={16} /></span>
                     <RowState pack={pack} state={state} now={now} status={rowStatus} served={served} onRetry={() => onRetry(pack.id)} />

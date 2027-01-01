@@ -316,6 +316,11 @@ export async function writePoint(db: PackStore, buildId: string, route: PointRou
 
 /** Marks every point response of `point` stored, and tells whether it is: a download that stopped half way starts the point over. */
 export const markPoint = async (db: PackStore, buildId: string, point: PackPoint): Promise<void> => { await db.put('points', '', [buildId, 'done', pointKey(point), '']); };
+/** Completion marks only, without reading any sample or profile payloads. */
+export async function heldPointKeys(db: PackStore, build: string): Promise<Set<string>> {
+  const done = IDBKeyRange.bound([build, 'done', '', ''], [build, 'done', '\uffff', '']);
+  return new Set((await db.getAllKeys('points', done)).map(key => key[2]));
+}
 export const hasPoint = async (db: PackStore, buildId: string, point: PackPoint): Promise<boolean> => await db.getKey('points', [buildId, 'done', pointKey(point), '']) !== undefined;
 
 /**

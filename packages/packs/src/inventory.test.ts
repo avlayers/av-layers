@@ -1,10 +1,11 @@
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
+import { SITE_TILES } from '@av/client/site-version';
 import { NO_SETTINGS } from '~tests/pack-download-fixture';
 import { createPacks } from './session';
 import { heldFrames, inventory, nearestHeld } from './inventory';
 import { downloadPoints } from './points';
-import { buildCache, hasPoint, markPoint, openPackStore, writePoint, type Pack } from './store';
+import { buildCache, hasPoint, markPoint, openPackStore, packWhole, servedBuilds, writePoint, type Pack } from './store';
 import { fixtureBuild, fixtureLatest } from '~tests/forecast-fixture';
 import { fixturePointSample } from '~tests/client-point-fixture';
 
@@ -18,6 +19,7 @@ it('keeps additions on refresh, deduplicates five-decimal keys and preserves the
   const db = await openPackStore();
   const old = { ...area, added: [here], points: [here] };
   await db.put('packs', old);
+  await markPoint(db, run.buildId, here);
   const caches = {
     open: async () => ({ match: async () => Response.json({ manifest: { frames: [{ id: 'f001' }] } }) }),
     keys: async () => []
@@ -150,4 +152,69 @@ it('reads a complete download Ready past the map forecast, shows nothing at an h
     expect(await status(1)).toEqual([null, null, 'Partial']);
     expect(await nearestHeld({ lat: 0, lon: -179.98 }, 'gfs', 'held', 'f002', 0)).toMatchObject({ point: here });
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('rechecks a changed offline target, repairs only its Windgram and leaves the manual slots alone', async () => {
+  const db = await openPackStore();
+  const pinned = fixtureBuild(), { manifest } = pinned;
+  const api = 'https://api.test', now = Date.parse(manifest.cycle);
+  const held = { ...run, buildId: manifest.buildId, model: manifest.model, cycle: manifest.cycle, throughMs: now + 3600000 };
+  const previous = { lat: 45.2, lon: 6.1 }, point = { lat: 45, lon: 6 };
+  const pack: Pack = {
+    ...area, bounds: [5, 44, 7, 46], siteVersion: SITE_TILES.version, airspaceTag: '',
+    whole: true, map: true, builds: [held], points: [previous]
+  };
+  await db.put('packs', pack);
+  await markPoint(db, held.buildId, previous);
+  const caches = {
+    open: async () => ({
+      keys: async () => [],
+      match: async (url: string) => url.startsWith(api) ? Response.json(fixtureLatest(manifest, api)) : undefined
+    }),
+    keys: async () => []
+  } as unknown as CacheStorage;
+  vi.stubGlobal('caches', caches);
+  let online = false;
+  const fetch = vi.fn(async (url: RequestInfo | URL) => {
+    if (!online) throw new TypeError('offline');
+    return Response.json(fixturePointSample(pinned, String(url)));
+  });
+  const packs = createPacks({ api, origin: 'https://app.test', airspaceTag: '', caches, settings: NO_SETTINGS, now: () => now, fetch });
+  const listed = () => packs.state().packs[0]!;
+  const whole = () => packWhole(listed(), '', now, servedBuilds(packs.state().packs, now));
+  const status = async () => (await inventory(listed(), packs.state().packs, null, now, api))[0]?.models[0]?.status;
+  try {
+    await packs.retitle({ launches: [], recent: [previous], route: null });
+    expect(whole()).toBe(true);
+    await packs.retitle({ launches: [], recent: [point], route: null });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await status()).toBe('Queued');
+    expect(whole()).toBe(false);
+    expect(await hasPoint(db, held.buildId, previous)).toBe(false);
+    online = true;
+    await packs.addPoint(pack.id, point);
+    expect(fetch).toHaveBeenCalled();
+    expect(await hasPoint(db, held.buildId, point)).toBe(true);
+    expect(await status()).toBeNull();
+    expect(whole()).toBe(true);
+    expect(listed().points).toEqual([point]);
+    expect(listed().added).toBeUndefined();
+    fetch.mockClear();
+    await packs.addPoint(pack.id, point);
+    expect(fetch).not.toHaveBeenCalled();
+  } finally { packs.dispose(); db.close(); }
+});
+
+it('does not credit point rows to a different build if a cached manifest is wrong', async () => {
+  const db = await openPackStore();
+  const { manifest } = fixtureBuild();
+  const caches = { open: async () => ({ match: async () => Response.json(fixtureLatest(manifest)) }) } as unknown as CacheStorage;
+  const fetch = vi.fn(async () => { throw new Error('unexpected'); });
+  try {
+    expect(await downloadPoints({
+      api: 'https://api.test', store: db, caches, fetch, now: () => Date.parse(manifest.cycle)
+    }, run, [here], new AbortController().signal, () => {})).toBe(false);
+    expect(await hasPoint(db, run.buildId, here)).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+  } finally { db.close(); }
 });

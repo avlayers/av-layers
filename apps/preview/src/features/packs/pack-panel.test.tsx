@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'preact-render-to-string';
 import { signal } from '@preact/signals';
-import { Window } from 'happy-dom';
+import { Window, type HTMLButtonElement as TestButton } from 'happy-dom';
 import type { ModelId } from '@av/contracts/publication';
 import type { PackState } from '../../app/pack-wiring';
 import { heldBoxes, RowState, scrim, shade, StorageStatus, through } from './pack-panel';
@@ -172,6 +172,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.doUnmock('@av/packs/session');
+    vi.doUnmock('@av/packs/inventory');
     vi.resetModules();
   });
 
@@ -257,6 +258,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       persisted: null
     });
     const sync = vi.fn(async () => {});
+    const addPoint = vi.fn(async () => {});
     const estimate = vi.fn<Packs['estimate']>(async () => ({ map: 0, weather: 0, headroom: 0, points: [], builds: [] }));
     const dispose = vi.fn();
 
@@ -266,7 +268,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
         state: () => packsState.value,
         subscribe: listener => { packsState.subscribe(listener); },
         pointSize: vi.fn(async () => 100),
-        addPoint: vi.fn(async () => {}),
+        addPoint,
         estimate,
         add: vi.fn(async () => {}),
         launch: vi.fn(async () => {}),
@@ -346,6 +348,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       sources,
       paint,
       packsState,
+      addPoint,
       estimate,
       sync,
       dispose,
@@ -435,6 +438,38 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(env.host.querySelector('.packs-transfer')?.textContent).toContain('0 MB');
     expect(env.sync).not.toHaveBeenCalled();
+    env.fakeMap.emit('remove');
+  });
+
+  it('counts completed Windgrams and retries only the queued point after reconnect', async () => {
+    const now = Date.now(), point = { lat: 45.2, lon: 6.2 };
+    const run = { model: 'gfs', buildId: 'current', held: true, cycle: new Date(now).toISOString(), throughMs: now + 3600000 };
+    const pack = { ...makePack('area', 'Alps', [6, 45, 7, 46], [run], now), points: [point] };
+    vi.doMock('@av/packs/inventory', async original => ({
+      ...await original<typeof import('@av/packs/inventory')>(),
+      inventory: async () => [{ point, models: [{ ...run, status: 'Queued' }] }]
+    }));
+    const queued = { ...pack, whole: false, queued: ['45.2,6.2'] };
+    const env = await mountSession({ now, packs: [queued] });
+    const session = env.panelMod.createPackSession({
+      root: env.root as unknown as HTMLElement, map: env.fakeMap as never, launch: () => null, pin: () => point,
+      launches: () => ({ saved: [], recent: [] }), opened: () => {}, progress: env.progress, hint: () => {}
+    });
+    session.toggle();
+    const retry = () => env.host.querySelector<TestButton>('.packs-windgrams button');
+    expect(env.host.querySelector('.packs-list small')?.textContent).toContain('0 Windgrams');
+    env.host.querySelector<TestButton>('.packs-list button')!.click();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(retry()?.disabled).toBe(true);
+    env.dom.dispatchEvent(new env.dom.Event('online'));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(retry()?.disabled).toBe(false);
+    retry()!.click();
+    expect(env.addPoint).toHaveBeenCalledWith('area', point);
+    env.packsState.value = { ...env.packsState.value, packs: [pack] };
+    await vi.advanceTimersByTimeAsync(200);
+    expect(env.host.querySelector('.packs-list small')?.textContent).toContain('1 Windgram');
+    expect(retry()).toBeNull();
     env.fakeMap.emit('remove');
   });
 

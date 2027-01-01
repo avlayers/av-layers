@@ -2,7 +2,7 @@ import { lonNear, withinGeographicBounds, type GeographicBounds } from '@av/cont
 import { airspaceIndexUrl, estimateAssetBytes, type AssetEstimateOptions } from './assets';
 import { launchPack, ROUTE_PACK, routePackBounds } from './ids';
 import { downloadPoints } from './points';
-import { heldFrames, MAX_EXTRA_POINTS, servedRuns } from './inventory';
+import { heldFrames, MAX_EXTRA_POINTS, servedRuns, withPointCoverage, type ListedPack } from './inventory';
 import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './download';
 import { createEstimator } from './estimate';
 import { pointFrameBytes } from './sizing';
@@ -17,7 +17,7 @@ const USAGE_MS = 2_000, PROGRESS_MS = 100;
 const LOCK = 'av-packs';
 
 export interface PacksState {
-  readonly packs: readonly Pack[];
+  readonly packs: readonly ListedPack[];
   /** The pack downloading now, and how far along it is; `total` is 0 until its plan is read. */
   readonly active: { readonly id: string; readonly done: number; readonly total: number } | null;
   /** Where the running pass over several packs stands: packs finished, of how many. */
@@ -314,11 +314,13 @@ export function createPacks(env: Environment): Packs {
         const db = await open();
         if (await switchedOff(db) || signal.aborted) return;
         const pack = await db.get('packs', id);
-        if (!pack || !withinGeographicBounds(point.lat, point.lon, pack.bounds) || pack.points?.some(item => pointKey(item) === pointKey(point))) return;
+        if (!pack || !withinGeographicBounds(point.lat, point.lon, pack.bounds)) return;
+        const planned = pack.points?.some(item => pointKey(item) === pointKey(point));
         const keep = (item: PackPoint) => pointKey(item) !== replace;
         const added = (pack.added ?? []).filter(keep);
-        if (added.length >= MAX_EXTRA_POINTS || (replace && added.length === (pack.added?.length ?? 0))) return;
+        if (!planned && (added.length >= MAX_EXTRA_POINTS || (replace && added.length === (pack.added?.length ?? 0)))) return;
         const { usage, quota } = await room(), bytes = await pointSize(pack, point).catch(() => null);
+        if (planned && bytes === 0) return;
         if (bytes === null) { patch({ failed: 'network' }); return; }
         if (quota !== null && usage !== null && bytes >= quota - usage) { patch({ failed: 'full' }); return; }
         const runs = servedRuns(pack, state().packs, (env.now ?? Date.now)());
@@ -330,11 +332,14 @@ export function createPacks(env: Environment): Packs {
           for (const run of runs) {
             if (!await downloadPoints({ ...env, store: db }, run, [point], signal, () => patch({ active: { id, done: ++done, total } }))) throw new Error('Point unavailable');
           }
-          const tx = db.transaction('packs', 'readwrite'), current = await tx.store.get(id);
-          if (!signal.aborted && current && JSON.stringify(current) === JSON.stringify(pack)) {
-            await tx.store.put({ ...current, added: [...added, point], points: [...(current.points ?? []).filter(keep), point] });
+          // Repairing a planned point neither consumes a manual slot nor rewrites a plan another tab changed.
+          if (!planned) {
+            const tx = db.transaction('packs', 'readwrite'), current = await tx.store.get(id);
+            if (!signal.aborted && current && JSON.stringify(current) === JSON.stringify(pack)) {
+              await tx.store.put({ ...current, added: [...added, point], points: [...(current.points ?? []).filter(keep), point] });
+            }
+            await tx.done;
           }
-          await tx.done;
           broadcast();
           targets.delete(id);
         } catch (error) {
@@ -482,7 +487,8 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(PACK_CHANNEL) : null;
 
   async function list(): Promise<void> {
-    const packs = await readPacks(await open());
+    const db = await open();
+    const packs = await withPointCoverage(db, await readPacks(db), (env.now ?? Date.now)());
     env.settings.write(PACKS_KEY, packs.length ? '1' : null);
     patch({ packs: packs.toSorted((a, b) => b.createdAt - a.createdAt) });
     if (room) patch(await room());
@@ -493,7 +499,8 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
     const granted = await env.storage.persist().then(Boolean, () => null);
     if (granted !== null) patch({ persisted: granted });
   }
-  if (channel) channel.onmessage = () => { void list(); };
+  // The session can close its database during a background read from another tab's broadcast.
+  if (channel) channel.onmessage = () => { void list().catch(() => {}); };
 
   /** Runs `work` after the work before it, in this tab and in others; `explicit` keeps the screen on meanwhile. */
   const serial = (work: (signal: AbortSignal, targets: Set<string>) => Promise<void>, explicit: boolean, only?: string, extraTargets?: () => Iterable<string>): Promise<void> => {

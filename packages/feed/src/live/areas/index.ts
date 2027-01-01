@@ -5,6 +5,7 @@
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { browserEnvironment, packFetch } from '@av/packs/browser';
 import { readPolicy } from '@av/packs/policy';
+import { heldWindgrams, type ListedPack } from '@av/packs/inventory';
 import { ROUTE_PACK } from '@av/packs/ids';
 import { packRouteDays } from '@av/packs/route';
 import { createPacks as createAreaPacks, followsSaved, type Packs, type PacksState } from '@av/packs/session';
@@ -83,7 +84,7 @@ interface Moment {
 }
 const statusIn = (pack: Pack, m: Moment) =>
   pack === m.pending ? 'waiting' : packStatus(pack, m.state, m.at, m.served, m.serving, m.airspaceTag);
-function areaOf(pack: Pack, m: Moment): SavedArea {
+function areaOf(pack: ListedPack, m: Moment): SavedArea {
   const { at, served, serving } = m;
   const status = statusIn(pack, m);
   const held = pack.builds.filter(build => build.held);
@@ -104,7 +105,7 @@ function areaOf(pack: Pack, m: Moment): SavedArea {
     cycle: fallbackCycle(pack, m.state.packs, at, served),
     retained: packRetained(pack),
     map: packMap(pack),
-    windgrams: pack.points?.length ?? 0,
+    windgrams: heldWindgrams(pack),
     routeDays: pack.line ? { held: days?.held ?? 0, total: days?.total ?? 0 } : null,
     follows: followOf(pack)
   };

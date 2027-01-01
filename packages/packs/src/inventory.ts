@@ -1,13 +1,31 @@
 import { latestManifestPath } from '@av/contracts/paths';
 import { distanceM } from '@av/contracts/geometry';
 import { launchPack } from './ids';
-import { buildCache, hasPoint, keptUntil, matchApiCache, withPackStore, pointKey, readPacks, servedBuilds, type Pack, type PackBuild, type PackPoint, type PackStore } from './store';
+import { buildCache, hasPoint, heldPointKeys, keptUntil, packMap, matchApiCache, withPackStore, pointKey, readPacks, servedBuilds, type Pack, type PackBuild, type PackPoint, type PackStore } from './store';
 
 export const MAX_EXTRA_POINTS = 12;
 
-export function servedRuns(pack: Pack, packs: readonly Pack[], now: number) {
+const runsOf = (pack: Pack, served: ReadonlyMap<string, string>, now: number) =>
+  pack.builds.filter(build => build.held && keptUntil(build) > now && served.get(build.model) === build.buildId);
+
+export const servedRuns = (pack: Pack, packs: readonly Pack[], now: number) => runsOf(pack, servedBuilds(packs, now), now);
+
+/** A session snapshot. The stored plan is independent of which runs the device serves right now. */
+export interface ListedPack extends Pack {
+  readonly queued?: readonly string[];
+}
+export const heldWindgrams = (pack: ListedPack): number => (pack.points?.length ?? 0) - (pack.queued?.length ?? 0);
+
+/** Batch once per served build when the pack list changes, never per render or progress step. */
+export async function withPointCoverage(db: PackStore, packs: readonly Pack[], now: number): Promise<readonly ListedPack[]> {
+  if (!packs.some(pack => pack.points?.length)) return packs;
   const served = servedBuilds(packs, now);
-  return pack.builds.filter(build => build.held && keptUntil(build) > now && served.get(build.model) === build.buildId);
+  const held = new Map(await Promise.all([...served.values()].map(async id => [id, await heldPointKeys(db, id)] as const)));
+  return packs.map(pack => {
+    const runs = runsOf(pack, served, now);
+    const queued = pack.points?.map(pointKey).filter(key => !runs.length || runs.some(run => !held.get(run.buildId)?.has(key)));
+    return queued?.length ? { ...pack, queued, whole: false, map: packMap(pack) } : pack;
+  });
 }
 
 export async function heldFrames(storage: CacheStorage, api: string, build: PackBuild) {
