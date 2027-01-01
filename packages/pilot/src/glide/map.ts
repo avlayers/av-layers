@@ -103,7 +103,7 @@ export function isPastGround(map: GlideMap, [gx, gy]: Pos): boolean {
     cell,
     side
   } = map;
-  const isOut = Math.max(Math.abs(gx - x), Math.abs(gy - y)) > (side - 0.5) * cell;
+  const isOut = Math.max(Math.abs(gx - x), Math.abs(gy - y)) > side * cell;
   return isOut && map.relief.at(gx, gy) === null && reachesEdge(map.reach);
 }
 
