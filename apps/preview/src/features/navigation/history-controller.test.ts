@@ -13,8 +13,8 @@ function harness() {
 describe('history controller', () => {
   it('writes push and replace modes', () => {
     const test = harness();
-    test.history.write(state, 'push', true);
-    test.history.write({ ...state, zoom: 6 }, 'replace', true);
+    test.history.write(state, 'push');
+    test.history.write({ ...state, zoom: 6 }, 'replace');
     expect(test.push).toHaveBeenCalledTimes(1);
     expect(test.replace).toHaveBeenCalledTimes(1);
   });
@@ -22,10 +22,10 @@ describe('history controller', () => {
   it('suppresses writes while a restoration owns the generation', () => {
     const test = harness();
     const generation = test.history.beginRestore();
-    test.history.write(state, 'push', true);
+    test.history.write(state, 'push');
     expect(test.push).not.toHaveBeenCalled();
     test.history.endRestore(generation);
-    test.history.write(state, 'push', true);
+    test.history.write(state, 'push');
     expect(test.push).toHaveBeenCalledTimes(1);
   });
 
@@ -38,13 +38,11 @@ describe('history controller', () => {
     expect(test.history.restoring()).toBe(false);
   });
 
-  it('honors the caller write guard and deduplicates the current URL', () => {
+  it('deduplicates the current URL', () => {
     const test = harness();
-    test.history.write(state, 'push', false);
-    expect(test.push).not.toHaveBeenCalled();
     const url = previewUrl('/', state), search = url.slice(url.indexOf('?'));
     const same = createHistoryController({ pathname: () => '/', search: () => search, push: test.push, replace: test.replace }, false);
-    same.write(state, 'push', true);
+    same.write(state, 'push');
     expect(test.push).not.toHaveBeenCalled();
   });
 
@@ -56,10 +54,10 @@ describe('history controller', () => {
     const history = createHistoryController({
       pathname: () => '/', search: () => url.slice(1), state: () => ({ avView: { ...glide, settings } }), push, replace: vi.fn()
     }, false);
-    history.write(state, 'push', true, { ...glide, mode: 'Forecast', settings: { ...settings } });
+    history.write(state, 'push', { ...glide, mode: 'Forecast', settings: { ...settings } });
     expect(push).not.toHaveBeenCalled();
-    history.write(state, 'push', true, glide);
-    history.write(state, 'push', true, { ...glide, settings: { ...settings, minArrival: 20 } });
+    history.write(state, 'push', glide);
+    history.write(state, 'push', { ...glide, settings: { ...settings, minArrival: 20 } });
     expect(push).toHaveBeenCalledTimes(2);
     expect(readPreviewView({ avView: { ...glide, settings: { ...settings, speedKmh: NaN } } })).toEqual(glide);
   });
@@ -75,10 +73,10 @@ describe('history controller', () => {
     const windgram: PreviewViewState = { kind: 'point', at: { lat: 45.8, lon: 6.2 }, mode: 'expanded' };
     const full: PreviewViewState = { kind: 'point', at: { lat: 45.8, lon: 6.2 }, mode: 'expanded', full: true };
 
-    history.write(state, 'push', true, card);
-    history.write(state, 'push', true, card); // deduplicated
-    history.write(state, 'push', true, windgram);
-    history.write(state, 'push', true, full);
+    history.write(state, 'push', card);
+    history.write(state, 'push', card); // deduplicated
+    history.write(state, 'push', windgram);
+    history.write(state, 'push', full);
     expect(push).toHaveBeenCalledTimes(3);
     expect(history.readView()).toEqual(full);
     expect(readPreviewView({ avView: { kind: 'glide', from: { lat: 46, lon: 7, name: 'Ridge' }, to: { lat: 46.1, lon: 7.1 } } }))
@@ -120,10 +118,10 @@ describe('layer entry', () => {
     history.holdLayer();
     history.releaseLayer();
     expect(host.go).not.toHaveBeenCalled();
-    expect(history.write(state, 'push', true)).toBe(false);
+    expect(history.write(state, 'push')).toBe(false);
     history.holdLayer();
     host.replace.mockImplementationOnce(blocked);
-    expect(history.write(state, 'push', true)).toBe(false);
+    expect(history.write(state, 'push')).toBe(false);
     history.releaseLayer();
     expect(host.go).toHaveBeenCalledExactlyOnceWith(-1);
   });
@@ -146,12 +144,12 @@ describe('layer entry', () => {
   it('pops its entry on an in-app close and writes what changed in the layer onto the entry below', () => {
     const test = browser();
     test.history.holdLayer();
-    test.history.write(field, 'replace', true);
+    test.history.write(field, 'replace');
     expect(test.at().state).toEqual({ avLayer: true });
     test.history.releaseLayer();
-    expect(test.history.write(field, 'replace', true)).toBe(false); // waits for the pop
+    expect(test.history.write(field, 'replace')).toBe(false); // waits for the pop
     expect(test.host.replace).toHaveBeenCalledTimes(1);
-    test.deliver(kind => { if (kind === 'swallow') test.history.write(field, 'replace', true); });
+    test.deliver(kind => { if (kind === 'swallow') test.history.write(field, 'replace'); });
     expect(test.kinds).toEqual(['swallow']);
     expect(test.index()).toBe(0);
     expect(test.at().url).toBe(previewUrl('/', field));
@@ -162,11 +160,26 @@ describe('layer entry', () => {
     const test = browser();
     test.history.holdLayer();
     const windgram: PreviewViewState = { kind: 'point', at: { lat: 45.8, lon: 6.2 }, mode: 'expanded' };
-    expect(test.history.write(state, 'push', true, windgram)).toBe(true);
+    expect(test.history.write(state, 'push', windgram)).toBe(true);
     expect(test.entries).toHaveLength(2);
     expect(test.at().state).toEqual({ avView: windgram });
     test.history.releaseLayer();
     expect(test.host.go).not.toHaveBeenCalled();
+  });
+
+  it('keeps a card opened during a layer pop local when the browser refuses the queued write', () => {
+    const test = browser({ avView: { kind: 'map' } });
+    test.history.holdLayer();
+    test.history.releaseLayer();
+    const blocked = () => { throw new Error('rate limited'); };
+    test.host.push.mockImplementationOnce(blocked);
+    test.host.replace.mockImplementationOnce(blocked);
+    const committed = vi.fn();
+    const card: PreviewViewState = { kind: 'point', at: { lat: 46, lon: 7 }, mode: 'card' };
+    expect(test.history.write(state, 'push', card, committed)).toBe(false);
+    test.deliver();
+    expect(test.history.readView()).toEqual({ kind: 'map' });
+    expect(committed).not.toHaveBeenCalled();
   });
 
   it('runs holds, writes and traversals that arrive during a pop after it, in order', () => {
@@ -175,7 +188,7 @@ describe('layer entry', () => {
     test.history.releaseLayer();
     const card: PreviewViewState = { kind: 'point', at: { lat: 46, lon: 7 }, mode: 'card' };
     test.history.holdLayer();
-    expect(test.history.write(state, 'push', true, card)).toBe(true);
+    expect(test.history.write(state, 'push', card)).toBe(false);
     test.history.traverse(-1);
     expect(test.host.go).toHaveBeenCalledTimes(1);
     test.deliver();
@@ -191,7 +204,7 @@ describe('layer entry', () => {
       const test = browser();
       test.history.holdLayer();
       test.history.releaseLayer();
-      test.history.write(field, 'replace', true);
+      test.history.write(field, 'replace');
       expect(test.host.replace).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1000);
       expect(test.host.replace).toHaveBeenCalledTimes(1);

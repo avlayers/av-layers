@@ -336,6 +336,19 @@ describe('point wiring history', () => {
     expect(go).toHaveBeenCalledWith(-2);
     expect(back).not.toHaveBeenCalled();
     point.close();
+
+    // 9. A card opened while a layer is closing owns no Back step, even after the browser pops the layer.
+    stack.splice(1); index = 0;
+    history.holdLayer();
+    history.releaseLayer();
+    back.mockClear(); go.mockClear();
+    await point.open(LAUNCH, 'card');
+    index = 0;
+    history.popped(() => ops.writeUrl('replace'));
+    commands.closePoint();
+    expect(back).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
+    expect(store.view.point.value.open).toBe(false);
   });
 
   it('keeps day wind sticky across site taps and steps out of windOpen first on Escape/back()', async () => {

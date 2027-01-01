@@ -113,7 +113,8 @@ export type PopKind = 'layer' | 'stale' | 'swallow' | 'view';
 interface HistoryController {
   read(search: string): ReturnType<typeof previewQuery>;
   readView(): PreviewViewState | null;
-  write(state: PreviewUrlState, mode: 'push' | 'replace', allowed: boolean, view?: PreviewViewState): boolean;
+  /** True for an immediate commit. A deferred write also reports its final query to `committed`. */
+  write(state: PreviewUrlState, mode: 'push' | 'replace', view?: PreviewViewState, committed?: (search: string) => void): boolean;
   beginRestore(): number;
   endRestore(generation: number): void;
   cancelRestore(): void;
@@ -161,9 +162,10 @@ export function createHistoryController(host: HistoryHost, offline: boolean): Hi
   };
   // A reload or a restored tab with a layer's entry current: nothing is open, so the entry becomes a plain one.
   if (host.state && held(host.state())) commit('replace', here(), { ...(host.state() as object), [LAYER]: false });
-  const write: HistoryController['write'] = (state, mode, allowed, view) => {
-    if (!allowed || active !== null) return false;
-    if (later(() => { write(state, mode, allowed, view); })) return mode === 'push';
+  const write: HistoryController['write'] = (state, mode, view, committed) => {
+    if (active !== null) return false;
+    // A point opened mid-pop closes locally. Reuse a held layer entry or replace the current one.
+    if (later(() => { write(state, !armed && view?.kind === 'point' ? 'replace' : mode, view, committed); })) return false;
     const next = previewUrl(host.pathname(), state);
     const sameUrl = next === here();
     if (sameUrl && (view === undefined || sameView(currentView(), view))) return false;
@@ -173,6 +175,7 @@ export function createHistoryController(host: HistoryHost, offline: boolean): Hi
     if (!commit(armed ? 'replace' : mode, next, keep ? { ...data, [LAYER]: true } : data)) return false;
     armed = keep;
     if (view !== undefined) lastView = view;
+    committed?.(host.search());
     return true;
   };
   const controller: HistoryController = {

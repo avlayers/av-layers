@@ -210,9 +210,10 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       if (!urlState) return false;
       const current = ctx.build(), cur = ctx.intent(), outlook = state.outlook;
       const effectiveMode = outlook ? 'replace' : mode;
-      const view = currentView();
-      const wrote = history.write(urlState, effectiveMode, true, view);
-      if (wrote) ctx.startup.preferences.setView(new URLSearchParams(window.location.search), cur.model === AUTO_MODEL_ID ? current?.manifest.model ?? null : null);
+      const auto = cur.model === AUTO_MODEL_ID ? current?.manifest.model ?? null : null;
+      const wrote = history.write(urlState, effectiveMode, currentView(), search => {
+        if (!ctx.aborted()) ctx.startup.preferences.setView(new URLSearchParams(search), auto);
+      });
       return wrote && effectiveMode === 'push';
     },
 

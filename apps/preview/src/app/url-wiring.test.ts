@@ -58,9 +58,23 @@ function setup(shown: GeoPoint | null = null, center = site) {
   } as unknown as PreviewContext;
   Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
   ops.selectIndex = createDisplayOps(ctx, ops).selectIndex;
-  return { build, store, zone, forecast, history, point, load, writes, location, ops, commands: createCommands(ctx, ops) };
+  return { build, store, zone, forecast, history, point, load, writes, location, ops, startup, commands: createCommands(ctx, ops) };
 }
 
+
+it('saves only the committed camera when a point opens during a layer pop', () => {
+  const test = setup(site);
+  const save = vi.spyOn(test.startup.preferences, 'setView');
+  test.history.holdLayer();
+  test.history.releaseLayer();
+  expect(test.ops.writeUrl('push')).toBe(false);
+  expect(save).not.toHaveBeenCalled();
+  test.history.popped(() => {});
+  expect(test.writes.map(write => write.mode)).toEqual(['push', 'replace']);
+  expect(save).toHaveBeenCalledOnce();
+  expect(save.mock.calls[0]![0].get('z')).toBeTruthy();
+  expect(save.mock.calls[0]![0].toString()).toBe(new URLSearchParams(test.location.search).toString());
+});
 
 it('shares an unsaved point through a fresh browser and another hour until dismissed', async () => {
   const at = { lat: 34.25912, lon: -118.06946 }, center = { lat: 34.2208, lon: -118.065 };
