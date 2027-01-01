@@ -6,7 +6,7 @@ import type { Box } from '@av/pilot';
 import { clockNow, S } from '@av/state';
 import { mapStyle } from '@av/tokens';
 import { PACKS_KEY } from '@av/versions';
-import { drawShade } from '../src/map/shade.ts';
+import { drawShade, mask } from '../src/map/shade.ts';
 import { assets, changed, find, findAll, fullFeed, go, has, nameOf, NOON, open, sheetOf, tap, use } from './app.ts';
 
 const all = valueOf(fullFeed.areas())!;
@@ -165,16 +165,31 @@ describe('the map without a signal', () => {
     const { stage, c } = sheetOf(47);
     const at = vi.spyOn(stage, 'at');
     const drawImage = vi.fn();
-    Object.assign(c, { drawImage });
+    const fillRect = vi.fn();
+    Object.assign(c, { drawImage, fillRect });
     use(feed);
     S.t = t;
     drawShade(stage, mapStyle.light);
-    return [drawImage.mock.calls.length > 0, at.mock.calls.length > 0];
+    return [drawImage.mock.calls.length + fillRect.mock.calls.length > 0, at.mock.calls.length > 0];
   }
   const list = [byId('stubai')];
+  it('keeps the whole map shaded while the offline renderer is loading', async () => {
+    await open();
+    localStorage.setItem(PACKS_KEY, '1');
+    const loading = vi.spyOn(mask, 'prepare').mockReturnValue(null);
+    try {
+      expect(shade(withAreas({ list }, { online: false }))).toEqual([true, false]);
+      expect(loading).toHaveBeenLastCalledWith(true);
+      expect(shade(withAreas({ list }, { online: true }))).toEqual([false, false]);
+      expect(loading).toHaveBeenLastCalledWith(false);
+    } finally {
+      loading.mockRestore();
+    }
+  });
   it('is shaded outside what the device holds for the hour, once it saved areas', async () => {
     await open();
     localStorage.setItem(PACKS_KEY, '1');
+    await mask.load();
     expect([
       shade(withAreas({ list }, { savesAreas: false, online: false })),
       shade(withAreas({ list }, { online: true })),
@@ -195,6 +210,7 @@ describe('the map without a signal', () => {
     await open();
     localStorage.setItem(PACKS_KEY, '1');
     S.model = 'icon-eu';
+    await mask.load();
     expect(shade(withAreas({ list: [byId('achensee')] }, { online: false }))).toEqual([true, false]);
   });
 });

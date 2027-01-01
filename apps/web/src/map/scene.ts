@@ -29,7 +29,7 @@ import { isFlatMapVisible, isScreenLoading, playWind, weatherOverlay } from './l
 import { onDemand, overlay } from './overlay.ts';
 import { drawNoData } from './nodata.ts';
 import { isDarkMap, landNow } from '../paint/look.ts';
-import { drawShade } from './shade.ts';
+import { drawShade, mask } from './shade.ts';
 import { standingMarks } from './standing.ts';
 import { openTool, toolsBelow, type Extra } from './tools.ts';
 
@@ -199,6 +199,7 @@ export function paint(stage: Stage, parts: Parts): void {
   if (!visible) {
     xcOverlays.prepare(false);
     weatherOverlay(false);
+    mask.prepare(false);
   }
   for (const follow of drawn) follow();
 }
