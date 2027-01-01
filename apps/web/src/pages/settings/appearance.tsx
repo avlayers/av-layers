@@ -3,7 +3,7 @@ import { UNITS, type Units } from '@av/pilot';
 import { S } from '@av/state';
 import { Segments } from '@av/ui';
 import './commands.ts';
-import { Row } from '../../parts/Row.tsx';
+import { Row } from '../../parts/Line.tsx';
 import { isDarkPage } from '../../paint/look.ts';
 
 const NAMES: Readonly<Record<keyof Units, string>> = {

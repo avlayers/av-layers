@@ -16,8 +16,6 @@ export {
 } from './reading.ts';
 export {
   BESIDE,
-  boundsOf,
-  fitsSide,
   heldAt,
   reaches,
   type Areas,
@@ -27,6 +25,7 @@ export {
   type SyncPolicy,
   type Weight
 } from './areas.ts';
+export { boundsOf, fitsSide } from './bounds.ts';
 export { solarDayIndex, solarDayWindow, type XcDay } from '@av/contracts/xc-day';
 export { clockAt, dayName, hourOfDay, type Clock } from './clock.ts';
 export { lightHours } from './light.ts';

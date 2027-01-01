@@ -1,4 +1,5 @@
-/** Rows of the lists on full pages. */
+/** Rows of the lists on full pages, and settings with their name in front of them. */
+import type { ComponentChildren } from 'preact';
 import type { Command } from '@av/state';
 import type { IconRef } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
@@ -33,4 +34,16 @@ export const GoLine = ({ act, icon, name }: GoLineProps) => (
     <b>{name}</b>
     <Icon id={paneIcons.next} size="sm" />
   </button>
+);
+
+interface RowProps {
+  readonly name: string;
+  readonly children: ComponentChildren;
+}
+/** A setting with its name in front of it. */
+export const Row = ({ name, children }: RowProps) => (
+  <div class="setting">
+    <span aria-hidden="true">{name}</span>
+    {children}
+  </div>
 );

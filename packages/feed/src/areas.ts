@@ -1,7 +1,5 @@
 /** Areas that are saved for offline use: the terrain, the forecast and the airspace of an area, or along a route, for a few days. */
-import type { GeographicBounds } from '@av/contracts/geometry';
-import { latLon, nearestOn, type Box, type Pos } from '@av/pilot';
-import { MAX_SIDE_KM, sideKm } from '@av/packs/cover';
+import { nearestOn, type Box, type Pos } from '@av/pilot';
 import type { SyncPolicy } from '@av/packs/policy';
 import type { PackStatus } from '@av/packs/status';
 import { DAY_MS } from '@av/air/math';
@@ -74,16 +72,6 @@ export interface Areas {
   drop(id: string): void;
   choose(policy: SyncPolicy): void;
 }
-
-/** A box on the map as west, south, east and north degrees; east is below west over the antimeridian. */
-export function boundsOf([x0, y0, x1, y1]: Box): GeographicBounds {
-  const north = latLon([x0, y0]);
-  const south = latLon([x1, y1]);
-  return [north.lon, south.lat, south.lon, north.lat];
-}
-
-/** Whether a frame is within the longest side that downloads. A route has no such limit. */
-export const fitsSide = (extent: Extent): boolean => !('box' in extent) || sideKm(boundsOf(extent.box)) <= MAX_SIDE_KM;
 
 /** Width saved on each side of a route, units: about 6 km. */
 export const BESIDE = 95;
