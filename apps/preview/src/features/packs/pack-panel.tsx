@@ -61,7 +61,7 @@ function nextExpiry(packs: readonly Pack[], now: number): number | null {
 const megabytes = (bytes: number): string => bytes <= 0 ? '0 MB' : bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 
 /** The frame's geographic box, or null when it is wider than a pack may be. */
-function frameBounds(map: maplibregl.Map, frame: HTMLElement): GeographicBounds | null {
+export function frameBounds(map: maplibregl.Map, frame: HTMLElement): GeographicBounds | null {
   const box = frame.getBoundingClientRect(), origin = map.getContainer().getBoundingClientRect();
   const corners = ([[box.left, box.top], [box.right, box.top], [box.right, box.bottom], [box.left, box.bottom]] as const).map(([x, y]) => map.unproject([x - origin.left, y - origin.top]));
   const lons = corners.map(corner => corner.lng), lats = corners.map(corner => corner.lat);
@@ -144,7 +144,7 @@ const ready = (pack: Pack, packs: readonly Pack[], now = Date.now(), served: Rea
  * failed, or one still installing) nothing draws offline, so no area shows its check.
  */
 const shell = signal(false);
-const statusOf = (pack: Pack, state: PacksState, now = Date.now(), served: ReadonlyMap<string, string> = servedBuilds(state.packs, now)): PackStatus =>
+export const statusOf = (pack: Pack, state: PacksState, now = Date.now(), served: ReadonlyMap<string, string> = servedBuilds(state.packs, now)): PackStatus =>
   state.active?.id === pack.id ? 'active' : shell.value && ready(pack, state.packs, now, served) ? 'whole' : state.busy ? 'waiting' : 'stopped';
 /** The list's order: what is downloading, what waits, what stopped, then the newest area first. */
 const ORDER: readonly PackStatus[] = ['active', 'waiting', 'stopped', 'whole'];
