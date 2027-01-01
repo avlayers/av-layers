@@ -142,16 +142,16 @@ export const linesReading = (id: LineId, t = mapHour()): Reading<Lines> =>
 /** Steps between two hours. */
 const STEPS = 50;
 type Hourly<V> = (hour: number) => Reading<{ readonly at: At<V> } & AtSurface>;
-/**
- * The values at the current moment, between those of two hours. Where one of them has none, or only one is the wind at the surface, the nearest
- * hour counts, as in the colours.
- */
 /** The full hour before the current moment, and the share of the next one, in steps. */
 function momentOf(): { readonly hour: number; readonly share: number } {
   const t = mapMoment();
   const hour = Math.floor(t);
   return { hour, share: Math.round((t - hour) * STEPS) / STEPS };
 }
+/**
+ * The values at the current moment, between those of two hours. Where one of them has none, or only one is the wind at the surface, the nearest
+ * hour counts, as in the colours.
+ */
 function atMoment<K, V>(cache: Cache<K, At<V>>, key: K, read: Hourly<V>, blend: (a: V, b: V, share: number) => V) {
   const { hour, share } = momentOf();
   const from = valueOf(read(hour));
@@ -161,7 +161,7 @@ function atMoment<K, V>(cache: Cache<K, At<V>>, key: K, read: Hourly<V>, blend: 
     const now = from.at(x, y);
     if (!to) return now;
     const next = to.at(x, y);
-    const isApart = (from.isAtSurface?.(x, y) ?? false) !== (to.isAtSurface?.(x, y) ?? false);
+    const isApart = !from.isAtSurface?.(x, y) !== !to.isAtSurface?.(x, y);
     if (now == null || next == null || isApart) return share < 0.5 ? now : next;
     return blend(now, next, share);
   };
