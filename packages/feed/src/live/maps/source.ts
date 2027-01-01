@@ -23,6 +23,8 @@ interface MapRequest<T> {
   readonly view: View;
   /** What is read, where a kind has several, for example a layer or a height. */
   readonly what?: string;
+  /** Keep the displayed neighbour through ordinary cache trimming until this view loads. */
+  readonly keepNeighbour?: boolean;
   readonly load: (signal: AbortSignal, hold: Hold, optional: Optional) => Promise<T | Blank>;
   /** Greatest number of cached answers. */
   readonly max: number;
@@ -102,7 +104,10 @@ export function createMapSource(options: MapSourceOptions) {
         repeat,
         release: ({ release }) => release()
       });
-      const beside = own.state === 'ready' ? null : requests.latestLike<Retained<T>>(kind, `${key}|`);
+      const beside =
+        own.state === 'ready'
+          ? null
+          : requests.latestLike<Retained<T>>(kind, `${key}|`, request.keepNeighbour && own.state === 'loading');
       return mapReading(beside ? ready(beside.value, own as Reading<never>) : own, ({ value }) => value);
     },
     ...createLoaders(source)

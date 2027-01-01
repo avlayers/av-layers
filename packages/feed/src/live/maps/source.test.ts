@@ -21,7 +21,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 const BOX: Box = [195_000, 129_000, 196_000, 130_000];
-function openDoor(missedTiles?: () => number) {
+function openDoor(missedTiles?: () => number, options: { max?: number; keepNeighbour?: boolean } = {}) {
   const { maps, requests } = mapSourceWith({ missedTiles });
   const { frame } = valueOf(maps.viewAt(BOX, 0, { model: null }))!;
   type Load = (hold: Hold, optional: Optional) => Promise<string>;
@@ -33,6 +33,7 @@ function openDoor(missedTiles?: () => number) {
       view: viewOf(box),
       load: (_signal, hold, optional) => load(hold, optional),
       max: 10,
+      ...options,
       repeat: () => read(what, load, box)
     });
   return { read, requests, beginDraw: () => requests.beginDraw() };
@@ -275,6 +276,66 @@ it('returns the answer of a neighbouring view while the exact one is loading', a
   expect(mapView(at(197_000), broken)).toEqual(ready('west', LOADING));
   await vi.advanceTimersByTimeAsync(200);
   expect(mapView(at(197_000), broken)).toEqual(ready('west', blank('failed')));
+});
+describe('panning with room for one wind answer', () => {
+  const east: Box = [195_500, 129_000, 196_500, 130_000];
+  async function pan(keepNeighbour = true) {
+    const { read, requests } = openDoor(undefined, { max: 1, keepNeighbour });
+    const release = vi.fn();
+    read('noon', async hold => {
+      hold(release);
+      return 'west';
+    });
+    await vi.advanceTimersByTimeAsync(200);
+    const next = () =>
+      read(
+        'noon',
+        async () => {
+          await new Promise(done => setTimeout(done, 100));
+          return 'east';
+        },
+        east
+      );
+    requests.beginDraw();
+    return { release, requests, next };
+  }
+  it('keeps the overlap across draws until the exact view takes over', async () => {
+    const { release, requests, next } = await pan();
+    expect(next()).toEqual(ready('west', LOADING));
+    requests.endDraw();
+    await vi.advanceTimersByTimeAsync(16);
+    requests.beginDraw();
+    expect(next()).toEqual(ready('west', LOADING));
+    requests.endDraw();
+    expect(release).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    requests.beginDraw();
+    expect(next()).toEqual(ready('east'));
+    requests.endDraw();
+    expect(release).toHaveBeenCalledOnce();
+  });
+  it('can still release the overlap to make room for the exact view', async () => {
+    const { release, requests, next } = await pan();
+    next();
+    requests.endDraw();
+    expect(release).not.toHaveBeenCalled();
+    requests.clearHidden(['wind']);
+    expect(release).toHaveBeenCalledOnce();
+    expect(next()).toBe(LOADING);
+  });
+  it('trims other map answers as soon as they leave the view', async () => {
+    const { release, requests, next } = await pan(false);
+    expect(next()).toEqual(ready('west', LOADING));
+    requests.endDraw();
+    expect(release).toHaveBeenCalledOnce();
+  });
+  it('lets go of an overlap used only by look-ahead and peeks', async () => {
+    const { release, requests, next } = await pan();
+    requests.peek(next);
+    requests.ahead(next, 1);
+    requests.endDraw();
+    expect(release).toHaveBeenCalledOnce();
+  });
 });
 it('loads views one after another without skipping any', async () => {
   const { read } = openDoor();
