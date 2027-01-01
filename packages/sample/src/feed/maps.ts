@@ -19,6 +19,7 @@ import {
   type WindHeight
 } from '@av/feed';
 import { latLon, windFromColumns, xy, type AreaWind, type Pos } from '@av/pilot';
+import { rises } from '@av/air';
 import { Cache } from '@av/air/cache';
 import { KMH, mix4 } from '@av/air/math';
 import { ORIGIN } from '../ground.ts';
@@ -56,8 +57,8 @@ const smoothed =
 /** Height of the requested wind, m above the sea. */
 function heightOf(weather: Weather, height: WindHeight, x: number, y: number, t: number): number {
   if (height.kind === 'sea') return height.metres;
-  if (height.kind === 'top') return weather.top(x, y, t) - 100;
-  return weather.ground(x, y) + (height.kind === 'surface' ? SURFACE_M : height.metres);
+  if (height.kind === 'top' && rises(weather.climb(x, y, t))) return weather.top(x, y, t) - 100;
+  return weather.ground(x, y) + (height.kind === 'ground' ? height.metres : SURFACE_M);
 }
 
 /** Values on a grid of cells, calculated when they are read. */
@@ -81,6 +82,12 @@ function windAt(height: WindHeight, from: Weather, t: number): WindField['at'] {
     const [east, south] = from.wind(x, y, z, t);
     return [east / KMH, -south / KMH] as const;
   });
+}
+function windOf(height: WindHeight, from: Weather, t: number): Omit<WindField, 'from'> {
+  const at = windAt(height, from, t);
+  if (height.kind !== 'top') return { at };
+  const hasLift = gridded(FINE, (x, y) => rises(from.climb(x, y, t)));
+  return { at, isAtSurface: (x, y) => hasLift(x, y) === false };
 }
 function fieldAt(id: FieldId, from: Weather, t: number): Place<number> {
   const size = SLOPES.has(id) ? FINE : COARSE;
@@ -151,7 +158,7 @@ export function createMaps(outside: Outside, runs: Runs, weather: (version: Vers
       const key = keyOf(`${height.kind} ${'metres' in height ? height.metres : ''}`, slot, choice);
       return mapReading(over(t, choice), from =>
         winds.of(key, () => ({
-          at: windAt(height, from, slot),
+          ...windOf(height, from, slot),
           from: runs.on(dayOf(t), choice)!
         }))
       );

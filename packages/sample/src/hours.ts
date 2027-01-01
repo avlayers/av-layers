@@ -126,13 +126,13 @@ function heightsOf({ ground, day, deck }: Air): readonly number[] {
 }
 /** Least climb rate below a cumulus, m/s. */
 const UNDER_CUMULUS = 0.2;
-function liftOf({ ground, climb, cumulus, base, isRising, isStormy, top }: Air): Hour['lift'] {
+function liftOf({ climb, cumulus, base, isRising, isStormy, top }: Air): Hour['lift'] {
   const hasCumulus = cumulus > SOME_CUMULUS;
   const tall = isStormy ? 6000 : 160 + 900 * cumulus;
   const kind = cumulus > 0.55 ? 'spread' : 'cumulus';
   return {
-    top: isRising ? top : ground,
-    climb,
+    top: isRising ? top : null,
+    climb: isRising ? climb : 0,
     base,
     cloudTop: hasCumulus ? base + tall : null,
     clouds: climb >= UNDER_CUMULUS && hasCumulus ? kind : 'none'

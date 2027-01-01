@@ -130,5 +130,8 @@ export interface Place extends Slope {
   readonly back: readonly (readonly [number, number])[];
   readonly airspace?: readonly Zone[];
 }
+/** The top of usable lift: null without lift, undefined if it is not known. */
+export const topOf = ({ top, climb }: Pick<Hour['lift'], 'top' | 'climb'>): number | null | undefined =>
+  top ?? (climb === 0 ? null : undefined);
 /** The lowest ground in front of the launch, m above the sea. */
 export const valleyOf = ({ front }: Pick<Place, 'front'>): number => Math.min(...front.map(([, z]) => z));

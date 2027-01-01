@@ -216,7 +216,7 @@ export const LAYER: Readonly<Record<Colour, Entry>> = {
   vertical: ['Warm: rising. Brown: sinking', 'Grid-cell mean: convergence, terrain, wave. Thermals not resolved'],
   xc: ['Reachable XC distance from launch, open or closed triangle', 'Arrows: best open course'],
   speed: [
-    'At the altitude of the slider',
+    'At the altitude of the slider. No lift: at the surface',
     `Amber and red: at the surface by your limits, above it from {wind ${ALOFT.care}} and {wind ${ALOFT.no}}`
   ],
   gust: ['{height 10} AGL', 'Underestimated at exposed launches'],

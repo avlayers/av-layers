@@ -194,10 +194,12 @@ export const WIND_TOP = { sea: 5500, ground: 4000 } as const;
 export const windHeight = (kind: keyof typeof WIND_TOP, metres: number): WindHeight | null =>
   metres > 0 && metres <= WIND_TOP[kind] ? { kind, metres } : null;
 export interface WindField extends FromRun {
-  /** m/s to the east and to the north. Null below the ground or without lift, undefined where the model has no value. */
+  /** m/s to the east and to the north. Null below the ground, undefined where the model has no value. */
   at(x: number, y: number): readonly [number, number] | null | undefined;
   /** At heights above the sea: the wind at a place has a value above this height, m; null where the ground is not known or too high. */
   readonly floor?: (x: number, y: number) => number | null;
+  /** At the top of the lift: true where there is no lift, so the wind is the one at the surface. */
+  readonly isAtSurface?: (x: number, y: number) => boolean;
 }
 export interface Airspace extends AirZone {
   /** Unique, also for zones with the same name. */
