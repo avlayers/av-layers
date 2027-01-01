@@ -3,7 +3,7 @@ import { tooLongKm, valueOf, type AreaStatus, type Reading, type Weight } from '
 import { edges, type Stage } from '@av/map';
 import { squareAround, type Box } from '@av/pilot';
 import { clamp } from '@av/air/math';
-import { clockNow, closeAll, dayLabel, dayOf, define, feed, isOnline, openPage, openPane, S } from '@av/state';
+import { update, clockNow, closeAll, dayLabel, dayOf, define, feed, isOnline, openPage, openPane, S } from '@av/state';
 import { drawn } from '@av/tokens';
 import { mapStage } from '../map/stage.ts';
 import { townNear } from '../map/near.ts';
@@ -94,12 +94,12 @@ define({
       return;
     }
     openPane('frame');
-    S.site = null;
-    S.areaSize = FIRST;
+    update(S, { site: null });
+    update(S, { areaSize: FIRST });
   },
   'area-size'(by) {
     const max = Math.min(MAX, (mapStage()?.size.w ?? MAX) - RIM);
-    S.areaSize = clamp(S.areaSize + Number(by) * STEP, MIN, max);
+    update(S, { areaSize: clamp(S.areaSize + Number(by) * STEP, MIN, max) });
   },
   'area-keep'() {
     if (!frameNow()?.canKeep) return;

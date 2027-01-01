@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { ready } from '@av/feed';
 import { distance, step, type Pos } from '@av/pilot';
-import { render, S } from '@av/state';
+import { render, S } from '@av/state/testing';
 import { noon } from '../../../packages/pilot/test/noon.ts';
 import { routeNow } from '../src/route/flight.ts';
 import { routeText } from '../src/share/text/route.ts';

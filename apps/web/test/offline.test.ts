@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, ready, valueOf, type Areas, type Extent, type Reading, type SavedArea } from '@av/feed';
 import { createSampleFeed } from '@av/sample';
 import type { Box } from '@av/pilot';
-import { act, clockNow, S } from '@av/state';
+import { act, clockNow, S } from '@av/state/testing';
 import { mapStyle } from '@av/tokens';
 import { PACKS_KEY, POLICY_KEY } from '@av/versions';
 import { createLiveAreas } from '../../../packages/feed/src/live/areas/index.ts';

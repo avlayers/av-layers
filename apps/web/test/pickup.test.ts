@@ -3,7 +3,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { blank, clockAt, LOADING, mapReading, ready, type Feed } from '@av/feed';
 import { bareSpot, kmh, xy } from '@av/pilot';
 import * as state from '@av/state';
-import { S } from '@av/state';
+import { S } from '@av/state/testing';
 import { tellMissed } from '../src/places/follow.ts';
 import { linkTo } from '../src/share/send.ts';
 import { writeBack } from '../src/shell/writeback.ts';

@@ -23,9 +23,9 @@ function nameOf(day: number): string {
 }
 const TREND = { [-1]: '. Worse than in the last run', 0: '', 1: '. Better than in the last run' } as const;
 /** A day with its verdict and its trend. */
-export function dayWords(day: number): string {
+export function dayWords(day: number, turn = trendOf(day)): string {
   const reading = dayBars(day);
-  return `${nameOf(day)}: ${whyMissing(reading)?.name ?? dayVerdictText(barsOf(reading))}${TREND[trendOf(day)]}`;
+  return `${nameOf(day)}: ${whyMissing(reading)?.name ?? dayVerdictText(barsOf(reading))}${TREND[turn]}`;
 }
 /** An hour of a day with its verdict and its lift, or why it has none. */
 export function hourWords(day: number, hour: number): string {

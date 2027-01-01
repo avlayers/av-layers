@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import { LOADING, mapReading, unserved, valueOf, type Feed } from '@av/feed';
 import { latLon, pointName } from '@av/pilot';
-import { S } from '@av/state';
+import { S } from '@av/state/testing';
 import { waveThrough, windNear } from '../src/route/wave/cut.ts';
 import { wavePicture } from '../src/route/wave/picture.ts';
 import { changed, fullFeed, open, textOf, use } from './app.ts';

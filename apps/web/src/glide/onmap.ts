@@ -1,7 +1,7 @@
 /** The glide on the map: its reach, its start and its goal. */
 import type { MapDrag } from '@av/map';
 import type { Pos } from '@av/pilot';
-import { assign, format, render, S } from '@av/state';
+import { update, format, render, S } from '@av/state';
 import { iconSvg } from '@av/ui';
 import { dragWing, wingMark } from '../map/ride.ts';
 import { tool, type Extra } from '../map/tools.ts';
@@ -12,9 +12,9 @@ import { glideStart } from './start.ts';
 import { heightOf, ride, wingOn } from './wing.ts';
 
 function setGoal(at: Pos): void {
-  assign(S.glide, { goal: at, along: null });
+  update(S.glide, { goal: at, along: null });
   /* a reach that is still loading does not move the map any more */
-  S.extent = null;
+  update(S, { extent: null });
 }
 function release(): void {
   setDragged(null);
@@ -22,9 +22,8 @@ function release(): void {
 }
 const dragStart: MapDrag = {
   move(at) {
-    assign(S.glide, { from: { at, spot: null }, along: null });
+    update(S.glide, { from: { at, spot: null }, along: null });
     setDragged('start');
-    render();
   },
   end: release
 };
@@ -32,7 +31,6 @@ const dragGoal: MapDrag = {
   move(at) {
     setGoal(at);
     setDragged('goal');
-    render();
   },
   end: release
 };

@@ -1,7 +1,7 @@
 /** The altitudes of the wind on the map: the surface, steps above the ground or above the sea, and the top of the lift. */
 import { valueOf, WIND_TOP, type WindHeight } from '@av/feed';
 import { clamp } from '@av/air/math';
-import { beforeDraw, isWindShown, placeNow, S } from '@av/state';
+import { update, beforeDraw, isWindShown, placeNow, S } from '@av/state';
 import { windReading } from '../map/fields.ts';
 import { isMapHidden } from '../parts/pane/index.ts';
 
@@ -37,14 +37,14 @@ export function heightBeside(height: WindHeight, by: 1 | -1): WindHeight {
 }
 /** Sets the altitude. The values in the charts are at the same one again. */
 export function setHeight(height: WindHeight): void {
-  S.map.height = height;
-  S.probe = null;
+  update(S.map, { height });
+  update(S, { probe: null });
 }
 /** The altitudes before and after the last switch. */
 let turned: { readonly from: WindHeight; readonly to: WindHeight } | null = null;
 /** Switches between altitudes above the ground and above the sea. The wind on the map stays the same. A second switch undoes the first one. */
 export function turnHeights(): void {
-  S.above = !S.above;
+  update(S, { above: !S.above });
   const from = S.map.height;
   if (from.kind === 'top' || from.kind === 'surface') return;
   const ground = valueOf(placeNow())?.alt ?? 0;

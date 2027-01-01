@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { DEFAULT_LIMITS, IMPERIAL, kmh, METRIC, UNITS, windVerdict, type Spot, type Verdict } from '@av/pilot';
 import { UNKNOWN, verdictOf } from '@av/air';
-import { format, limitsNow, S, strainNow, type Assessment } from '@av/state';
+import { format, limitsNow, S, strainNow, type Assessment } from '@av/state/testing';
 import { overLimit, stepOf } from '@av/tokens';
 import { LOOSE, STRICT } from '../../../../packages/pilot/test/limits.ts';
 import { LAYERS, NOTHING } from './layers.ts';

@@ -2,7 +2,7 @@
 import { render } from 'preact';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { hasMissingParts } from '@av/feed';
-import { S, toast } from '@av/state';
+import { S, toast } from '@av/state/testing';
 import { pageView, paneView, prepareViews, reliefView } from './parts/panes.ts';
 import { pages, panes, relief } from './register.ts';
 import { part, usePart } from './parts/lazy.ts';

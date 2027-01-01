@@ -12,6 +12,7 @@ import {
   type Spot
 } from '@av/pilot';
 import {
+  update,
   act,
   beforeDraw,
   define,
@@ -53,12 +54,12 @@ function openGlide(at: Pos, height?: number, arrivalMs?: number): void {
   const again = last.from && startId(last.from) === startId(from);
   openPane('glide', arrivalMs === undefined ? {} : { arrival: { place: latLon(at), ms: arrivalMs } });
   if (again && height === undefined && !last.from?.pending)
-    S.glide = { ...last, from: { at, spot: from.spot }, still: false };
+    update(S, { glide: { ...last, from: { at, spot: from.spot }, still: false } });
   else {
     const startHeight = height ?? (from.pending ? GLIDE_HEIGHTS_M.slope : heightAt(from.spot));
-    S.glide = { ...last, from, startHeight, goal: again ? last.goal : null, along: null, still: false };
+    update(S, { glide: { ...last, from, startHeight, goal: again ? last.goal : null, along: null, still: false } });
   }
-  S.extent = { points: () => edgeOf(reachNow()), pad: 26, max: 2.6 };
+  update(S, { extent: { points: () => edgeOf(reachNow()), pad: 26, max: 2.6 } });
 }
 
 // An explicit height or a moved start ends the lookup.
@@ -71,8 +72,7 @@ beforeDraw(() => {
   // A pin can use the glide's own terrain, but must never overwrite a saved closure.
   const spot = listed.value ?? savedClosure(at) ?? valueOf(feed().spot(pending, pending.name)) ?? glideStart()?.spot;
   if (!spot) return;
-  S.glide.from = { at, spot };
-  S.glide.startHeight = heightAt(spot);
+  update(S.glide, { from: { at, spot }, startHeight: heightAt(spot) });
 });
 
 /** Every so many cells of the reach are enough for its extent. */
@@ -111,16 +111,16 @@ define({
     if (goal) requestPlace(latLon(goal));
   },
   'glide-tune'() {
-    S.glide.tuned = !S.glide.tuned;
+    update(S.glide, { tuned: !S.glide.tuned });
   },
   'glide-wind'() {
-    S.glide.still = !S.glide.still;
+    update(S.glide, { still: !S.glide.still });
   },
   /** Puts the wing at a distance from the start, m. */
   'glide-at': metres => moveWing(Number(metres)),
   /** Puts the wing back to the start. */
   'glide-rest'() {
-    S.glide.along = null;
+    update(S.glide, { along: null });
   },
   'glide-route'() {
     const start = glideStart();
@@ -132,6 +132,6 @@ define({
 /** Puts the wing back for a step back. False if it is there already. */
 export function deselect(): boolean {
   if (S.glide.along === null) return false;
-  S.glide.along = null;
+  update(S.glide, { along: null });
   return true;
 }

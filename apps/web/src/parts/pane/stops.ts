@@ -7,6 +7,7 @@ import { clamp } from '@av/air/math';
 import { heights } from '@av/tokens';
 import { PICTURE_H, SCALE_H } from '@av/charts';
 import {
+  update,
   BIG,
   foldPages,
   frame,
@@ -137,9 +138,8 @@ export function restAt(stop: number): void {
   const { folds, firstPage } = view() ?? {};
   const isBelowPage = unrolls() ? at === 1 : at === 2 && length > 3;
   if (isBelowPage) foldPages();
-  S.tall = !folds && at === (unrolls() ? 3 : 2);
-  S.folded = folds === true && at === 1 && length > 2;
-  if (stop > at) S.page ??= firstPage?.() ?? null;
+  update(S, { tall: !folds && at === (unrolls() ? 3 : 2), folded: folds === true && at === 1 && length > 2 });
+  if (stop > at && S.page === null) update(S, { page: firstPage?.() ?? null });
 }
 /** The part of the map under a pane beside it at a width, px. In the wide layout the time bar is below the map. */
 export function coverBeside(width: number): Cover {

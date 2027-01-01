@@ -2,18 +2,7 @@
 import { h, render as renderInto } from 'preact';
 import { loadWithRetry, type Feed } from '@av/feed';
 import type { Ground } from '@av/map';
-import {
-  beat,
-  connect,
-  drawScreen,
-  isSavingData,
-  onTrend,
-  runBeforeDraw,
-  S,
-  setDraw,
-  startHour,
-  syncClock
-} from '@av/state';
+import { update, connect, drawScreen, isSavingData, runBeforeDraw, S, setDraw, startHour, syncClock } from '@av/state';
 import type { LandTheme } from '@av/tokens';
 import './dom/install.ts';
 import { watchSize } from './dom/measure.ts';
@@ -35,10 +24,11 @@ import { fadeOutMissing, partsNow } from './shell/leaving.ts';
 import './shell/pages.ts';
 
 function drawApp(root: HTMLElement, finish: () => void): void {
-  updatePlace();
-  syncClock();
-  completeSaved();
-  runBeforeDraw();
+  runBeforeDraw(() => {
+    updatePlace();
+    syncClock();
+    completeSaved();
+  });
   prepareViews();
   const before = partsNow(root);
   const follow = followFocus(root);
@@ -77,11 +67,10 @@ export function start({ root, feed, ground, begin, settled = Promise.resolve() }
   connect(feed);
   setGround(ground);
   watchSize(root);
-  S.t = startHour(false);
+  update(S, { t: startHour(false) });
   begin?.();
   const draw = (finish: () => void) => drawApp(root, finish);
   setDraw(() => drawScreen(draw));
-  onTrend(() => beat('page'));
   listen(root, keys);
   listenBack();
   void loadWithRetry(keys.load);

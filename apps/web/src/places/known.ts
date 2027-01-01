@@ -3,7 +3,7 @@ import { valueOf } from '@av/feed';
 import { xNear, type Pos, type Spot } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import { minBy } from '@av/air/math';
-import { canSaveAreas, feed, S, viewScale, type RequestedPlace } from '@av/state';
+import { update, canSaveAreas, feed, S, viewScale, type RequestedPlace } from '@av/state';
 import { launchesInView } from '../map/launches.ts';
 
 /** Places that were opened, for commands with an id. */
@@ -15,8 +15,7 @@ export function register(spot: Spot): Spot {
 /** Set the pending or resolved side of the selection together. */
 export function selectPlace(place: Spot | RequestedPlace): void {
   const known = 'at' in place;
-  S.site = known ? register(place) : null;
-  S.requested = known ? null : place;
+  update(S, { site: known ? register(place) : null, requested: known ? null : place });
 }
 export const spotById = (id: string): Spot | null =>
   [S.site, ...S.saved, ...launchesInView().map(({ spot }) => spot)].find(spot => spot?.id === id) ??

@@ -1,7 +1,7 @@
 /** The panes: their heights, the way back from one to another, and one that fails. */
 import { describe, expect, it, vi } from 'vitest';
 import { xy } from '@av/pilot';
-import { act, drawNow, endScrub, inPane, onBeat, render, S, scrubTo, shownT, startScrub } from '@av/state';
+import { act, drawNow, endScrub, inPane, onBeat, render, S, scrubTo, shownT, startScrub } from '@av/state/testing';
 import { stops } from '../src/parts/pane/stops.ts';
 import { changed, DESKTOP, feed, find, findAll, go, has, nameOf, open, pass, resize, settle, tap, use } from './app.ts';
 

@@ -1,6 +1,5 @@
 /** A touch or the mouse on a slider. */
 import { TAP_PX } from '@av/map';
-import { render } from '@av/state';
 import { sliderOf, type Slider, type Touch } from '../../dom/touch.ts';
 import type { Gesture } from './gesture.ts';
 import { cancelHold, isHeld } from './hold.ts';
@@ -79,10 +78,7 @@ export class SlideGesture implements Gesture {
   end(event: PointerEvent | null): void {
     /* Only the owner lifting commits. A second pointer, page hide or back swipe interrupts the edit. */
     const commit = event?.type === 'pointerup';
-    if (!commit && this.#restore) {
-      this.#restore();
-      render();
-    }
+    if (!commit) this.#restore?.();
     const isTap = commit && !this.isDrag && !isHeld();
     this.#slider.end?.(this.#touch(event ?? this.#last), isTap);
   }

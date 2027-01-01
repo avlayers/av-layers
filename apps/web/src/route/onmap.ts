@@ -3,7 +3,7 @@ import { valueOf } from '@av/feed';
 import { trace, type MapDrag, type Stage } from '@av/map';
 import { between, isRoughAt, passingAt, simplified, wayReason, xNear, type Pos } from '@av/pilot';
 import { faiOverlay } from '@av/pilot/fai';
-import { cancelRouteDrag, format, isWide, placeText, render, representative, S, selectTurn } from '@av/state';
+import { update, cancelRouteDrag, format, isWide, placeText, render, representative, S, selectTurn } from '@av/state';
 import { drawn } from '@av/tokens';
 import { FAI_DASHES, faiPalette } from '@av/tokens/fai';
 import { iconSvg, markSvg } from '@av/ui';
@@ -112,10 +112,10 @@ tool('route', {
     }
     const hasLine = S.route.points.length > 1;
     /* on a phone a page covers a part of the map, and a tap beside it only closes it; without a line the head asks for the tap */
-    if (S.page && hasLine && !isWide()) S.page = null;
+    if (S.page && hasLine && !isWide()) update(S, { page: null });
     else if (hasSelection()) selectTurn(null);
     else {
-      if (!hasLine) S.page = null;
+      if (!hasLine) update(S, { page: null });
       addPoint(at, !hasLine && !inViewRoute());
     }
   },
@@ -135,7 +135,7 @@ tool('route', {
           return line;
         },
         () => {
-          S.route.drawing = false;
+          update(S.route, { drawing: false });
           return fromLaunch(simplified(line, BUMP / S.map.k));
         }
       );

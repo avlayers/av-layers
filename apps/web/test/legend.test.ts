@@ -5,7 +5,7 @@ import { LOADING, type Feed } from '@av/feed';
 import { IMPERIAL, METRIC } from '@av/pilot';
 import { spaces } from '@av/tokens';
 import { widthOf } from '@av/sky/svg';
-import { msOf, S } from '@av/state';
+import { msOf, S } from '@av/state/testing';
 import * as measure from '../src/dom/measure.ts';
 import { Key } from '../src/layers/Key.tsx';
 import { COLOURS, LAYERS } from '../src/map/layers.ts';

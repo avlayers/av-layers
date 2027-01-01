@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { LOADING, ready, type Feed, type WindField } from '@av/feed';
 import { kmh } from '@av/pilot';
 import { Cache } from '@av/air/cache';
-import { clockNow, S } from '@av/state';
+import { clockNow, S } from '@av/state/testing';
 import { overLimit, rgb } from '@av/tokens';
 import { drawnColours } from '../src/map/colours.ts';
 import { windNow } from '../src/map/fields.ts';

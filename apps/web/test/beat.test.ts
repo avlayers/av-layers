@@ -1,7 +1,9 @@
 /** What moves between two draws of the app: a beat shows the same as a draw. */
 import { expect, it } from 'vitest';
-import { beat, endScrub, S, scrubTo, startScrub } from '@av/state';
+import { beat, endScrub, S, scrubTo, startScrub } from '@av/state/testing';
 import { DESKTOP, find, NOON, open, pass, PHONE, resize, settle } from './app.ts';
+import { rollback } from '../src/dom/touch.ts';
+import { update } from '@av/state';
 import { SCREENS } from './screens.ts';
 
 const GLIDE = SCREENS['glide']!;
@@ -40,4 +42,18 @@ it.each([
   await settle();
   expect(moved).toBe(html());
   endScrub();
+});
+
+it('a canceled gesture publishes only its own rollback after an intervening change', async () => {
+  resize(PHONE);
+  await open(...SCREENS['map']!);
+  const original = S.t;
+  const restore = rollback(S, 't');
+  update(S, { t: original + 1, words: true });
+  await pass(85);
+  expect(find('.hours').getAttribute('aria-valuenow')).toBe(String(original + 1));
+  restore();
+  await pass(85);
+  expect(S.words).toBe(true);
+  expect(find('.hours').getAttribute('aria-valuenow')).toBe(String(original));
 });
