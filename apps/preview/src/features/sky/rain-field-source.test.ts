@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { PinnedBuild } from '@av/client';
 import type { RasterCrop } from './raster-crop';
 import { precipFieldCoversView, RainFieldSource, ratesFromMosaic } from './rain-field-source';
+import { RainLayerController } from './rain-layer';
 import { lonWindow } from './lon-window';
 import { samplePrecipMmh } from './precip-field';
 import { renderRainInnerVignetteRgba } from './rain-cuff';
@@ -19,14 +20,14 @@ const crop = {
   coordinates: [[-180, 60], [-45, 60], [-45, 0], [-180, 0]]
 } as unknown as RasterCrop;
 
-const map = { getZoom: () => 2 } as unknown as MapLibreMap;
+const map = { getZoom: () => 2, getLayer() {}, getSource() {} } as unknown as MapLibreMap;
 
 describe('RainFieldSource', () => {
   // A 1° global grid whose cell (x, y) sits at lon x − 180, lat y − 90.
   const grid = { kind: 'regular-latlon', width: 360, height: 180, lon0: -180, lat0: -90, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: true } as const;
   const rainBuild = {
     ...build,
-    manifest: { buildId: 'b1', mapData: { sha256: 'a'.repeat(64), bytes: 1 }, surfaces: [{ kind: 'native', grid, layers: ['precip-rate'], coverage: { maxZoom: 5 } }] }
+    manifest: { buildId: 'b1', layers: ['precip-rate'], mapData: { sha256: 'a'.repeat(64), bytes: 1 }, surfaces: [{ kind: 'native', grid, layers: ['precip-rate'], coverage: { maxZoom: 5 } }] }
   } as unknown as PinnedBuild;
   /** A whole-grid mosaic raining 2 mm/h west of 100° W and dry east of it, with an unavailable cell at 170° W, 30° N. */
   function mosaic() {
@@ -37,6 +38,58 @@ describe('RainFieldSource', () => {
   }
   const source = (load: (...args: never[]) => unknown, budget?: import('@av/client').PreparationBudget) =>
     new RainFieldSource(map, { fields: { load, dispose: vi.fn() } as never, ...(budget ? { budget } : {}) });
+
+  describe('RainLayerController horizon warming', () => {
+    const view = { west: -112, south: 40, east: -111, north: 41 };
+    const flush = () => new Promise(resolve => setImmediate(resolve));
+    function setup() {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      const reads: string[] = [];
+      const rain = new RainLayerController(map, true, {
+        styles: themeOption('classic'), opacity: 1, visible: true,
+        fields: { load: async ({ frame }: { frame: string }) => { reads.push(frame); return mosaic(); }, dispose() {} } as never
+      });
+      onTestFinished(() => { rain.dispose(); vi.useRealTimers(); });
+      const warm = (...frames: string[]) => rain.warmHorizon(rainBuild, 'f000', view, frames);
+      return { rain, reads, warm };
+    }
+
+    it('prepares one field per task in order, skipping hits and starting single-hour lookahead immediately', async () => {
+      const { rain, reads, warm } = setup();
+      warm('f002');
+      expect(reads).toEqual(['f002']);
+      await flush();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(rain.findCachedField(rainBuild, 'f002', view)).not.toBeNull();
+      warm('f001', 'f002', 'f003', 'f004');
+      await flush();
+      expect(reads).toEqual(['f002', 'f001']);
+      vi.advanceTimersToNextTimer();
+      await flush();
+      expect(reads).toEqual(['f002', 'f001', 'f003']);
+      vi.advanceTimersToNextTimer();
+      await flush();
+      expect(reads).toEqual(['f002', 'f001', 'f003', 'f004']);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each(['pause', 'replace', 'foreground', 'expire', 'dispose'])('checks for %s before starting the next field', async action => {
+      const { rain, reads, warm } = setup();
+      warm('f001', 'f002');
+      await flush();
+      if (action === 'pause') rain.pauseWarming();
+      if (action === 'replace') warm('f003');
+      if (action === 'foreground') {
+        const reading = rain.refresh(rainBuild, 'f003', view, { styles: themeOption('classic'), opacity: 1, visible: true }, () => null);
+        expect(reads).toEqual(['f001', 'f003']);
+        await reading;
+      }
+      if (action === 'expire') vi.setSystemTime(rainBuild.expiresAtMs);
+      if (action === 'dispose') rain.dispose();
+      await vi.runAllTimersAsync();
+      expect(reads).toEqual(action === 'replace' || action === 'foreground' ? ['f001', 'f003'] : ['f001']);
+    });
+  });
 
   it('samples the texel nearest each Mercator cell centre and leaves invalid or uncovered cells unknown', async () => {
     const { prepareGridGeometry } = await import('@av/contracts/geometry');
