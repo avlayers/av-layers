@@ -143,15 +143,23 @@ export class RainLayerController {
 
     this.pauseWarming();
     const token = this.warmToken;
+    const current = () => !this.disposed && token === this.warmToken && build.expiresAtMs > Date.now();
     const ordered = frames ?? pilotHorizonFrameOrder(build, anchorFrame);
 
     void (async () => {
+      let first = true;
       for (const frame of ordered) {
-        if (this.disposed || token !== this.warmToken || build.expiresAtMs <= Date.now()) return;
+        if (!current()) return;
         if (this.findCachedField(build, frame, raw)) continue;
+        // Cached tiles can resolve every decode in one task. Give input and paint a turn between fields.
+        if (!first) {
+          await new Promise(resolve => setTimeout(resolve, 0));
+          if (!current()) return;
+        }
+        first = false;
         const handles: CancellableLoad[] = [];
         this.activeWarmHandles = handles;
-        await source.decode(build, frame, crop, 'background', handles, () => !this.disposed && token === this.warmToken);
+        await source.decode(build, frame, crop, 'background', handles, current);
         if (this.activeWarmHandles === handles) this.activeWarmHandles = [];
       }
     })();
