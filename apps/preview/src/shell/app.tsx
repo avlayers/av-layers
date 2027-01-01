@@ -327,6 +327,10 @@ export function App({ view, commands, services, Example }: AppProps) {
   const closeViewer = useCallback(() => closeSnowglobe(), []);
   const failSnowglobe = useCallback(() => { closeViewer(); commands.hint("Couldn't load: try again"); }, [closeViewer, commands]);
   const sheets = useSheets(view, typeof sheet === 'string', fail);
+  // Escape and Back cancel the pending sheet. Pointer input stays on the page until the dialog mounts.
+  useLayoutEffect(() => {
+    if (!sheets && typeof sheet === 'string') return register(document.body, close);
+  }, [sheets, sheet, close]);
   const [Guide] = useLazyView(guideOrigin !== null, loadGuideView, failGuide);
   const [Route3DV1] = useLazyView(snowglobe, loadRoute3DV1View, failSnowglobe);
   const guideLoading = guideOrigin !== null && !Guide;

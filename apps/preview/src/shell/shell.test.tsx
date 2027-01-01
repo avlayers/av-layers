@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { options, render, type VNode } from 'preact';
 import { act } from 'preact/test-utils';
 import { renderToString } from 'preact-render-to-string';
+import { deferred } from '~tests/client-fetch';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { NORTHERN_LAMBERT } from '~tests/lambert-fixtures';
 import { createDismissStack } from '../app/dismiss-stack';
 import type { PreviewCommands } from '../app/preview-commands';
 import { firstVisitArea } from '../app/first-visit';
+import { installShortcuts } from '../app/shortcuts';
 import { createStartup } from '../app/startup';
 import { otherRowLayers } from '../features/controls/field-overlays';
 import { layerOptions } from '../features/forecast/forecast-model';
@@ -868,6 +870,31 @@ describe('App', () => {
     const html = page();
     for (const id of ['map', 'topbar', 'right-rail', 'map-controls', 'map-dock', 'field-dock', 'clock', 'clock-foot', 'frame-status', 'route-host', 'packs-host', 'settings-open', 'forecast-here'])
       expect(html, id).toContain(`id="${id}"`);
+  });
+
+  it('cancels a pending sheet on Escape without closing the place underneath', async () => {
+    const gate = deferred(), load = lazy.importWithStyles;
+    vi.spyOn(lazy, 'importWithStyles').mockImplementation((fn, scope) =>
+      scope === 'sheets' ? gate.promise.then(() => load(fn, scope)) : load(fn, scope));
+    const controller = new AbortController(), { signal } = controller;
+    const popovers = createDismissStack(document, signal), back = vi.fn();
+    const { store, appCommands } = world(), commands = { ...appCommands, pointElsewhere: () => null };
+    store.writer.point({ open: true });
+    installShortcuts({ root: host, signal, store, commands, popovers, point: { isOpen: () => true, back }, stepFrame: () => false });
+    try {
+      act(() => render(<App view={store.view} commands={commands} />, host));
+      const help = host.querySelector<HTMLButtonElement>('#help-open')!;
+      act(() => help.click());
+      expect(help.getAttribute('aria-busy')).toBe('true');
+      act(() => { help.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+      await act(async () => { gate.resolve(); await vi.dynamicImportSettled(); });
+      expect(back).not.toHaveBeenCalled();
+      expect(help.hasAttribute('aria-busy')).toBe(false);
+      expect(host.querySelector('#help-sheet')).toBeNull();
+      help.click();
+      await vi.waitFor(() => expect(host.querySelector('#help-sheet')).not.toBeNull());
+      expect(popovers.depth).toBe(1);
+    } finally { controller.abort(); }
   });
 
   it('releases the expanded Hourly wind button on rejection and retries on the next click', async () => {
