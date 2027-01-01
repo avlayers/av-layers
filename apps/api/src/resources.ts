@@ -89,6 +89,8 @@ export interface WaitContext {
   metrics?: RequestMetrics;
   responseCacheEnabled?: boolean;
   cacheOrigin?: string;
+  /** The shared pointer copies (`pointer-copy.ts`); absent where the Worker's cache is off. */
+  pointerCopy?: Fetcher;
   limitIO?<T>(read: () => Promise<T>): Promise<T>;
 }
 export function countCacheHit(ctx?: WaitContext): void { if (ctx?.metrics) ctx.metrics.cacheHits++; }

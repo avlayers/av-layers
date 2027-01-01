@@ -1,19 +1,19 @@
 import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from 'vitest';
 import { sha256Hex } from '@av/contracts';
-import { admit, manifest, pointer, pointerCacheState } from '../src/publication';
+import { admit, manifest, pointer } from '../src/publication';
 import { matchStorageBytes, storeStorageBytes } from '../src/storage-cache';
 import { verified } from '../src/wind-data';
 import { CACHE_MATCH_TIMEOUT_MS, inFlightAllocationBytes, reserveAllocation, type WaitContext } from '../src/resources';
-import { MemoryCache, narrowBounds, r2Object, requestMetrics } from './api-env';
+import { MemoryCache, narrowBounds, pointerCopies, r2Object, requestMetrics } from './api-env';
 import { NOW, createV5Fixture } from './v5-fixture';
 
 let cache: MemoryCache, cacheMatch: MockInstance<MemoryCache['match']>, cachePut: MockInstance<MemoryCache['put']>;
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); cache = new MemoryCache(); cacheMatch = vi.spyOn(cache, 'match'); cachePut = vi.spyOn(cache, 'put'); vi.stubGlobal('caches', { default: cache }); });
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
-function context(origin = 'https://api.test') {
+function context(origin = 'https://api.test', pointerCopy?: Fetcher) {
   const pending: Promise<unknown>[] = [];
-  const ctx: WaitContext = { cacheOrigin: origin, metrics: requestMetrics(), waitUntil(promise) { pending.push(promise); } };
+  const ctx: WaitContext = { cacheOrigin: origin, metrics: requestMetrics(), pointerCopy, waitUntil(promise) { pending.push(promise); } };
   return { ctx, async settle() { while (pending.length) await Promise.all(pending.splice(0)); } };
 }
 const retained = ({ manifest: { buildId, model, cycle, expiresAt } }: ReturnType<typeof createV5Fixture>) =>
@@ -23,37 +23,19 @@ const load = (fixture: ReturnType<typeof createV5Fixture>, ctx: WaitContext, pro
   manifest(fixture.bucket, fixture.manifest.model, fixture.buildId, retained(fixture), ctx, product);
 const nextBuild = '20261101T000000Z-00000000-0000-0000-0000-000000000002';
 
-it('shares validated publication bytes across cold bucket handles without extending pointer freshness', async () => {
-  const first = createV5Fixture(), owner = context();
+it('shares validated manifest bytes across cold bucket handles', async () => {
+  const first = createV5Fixture(), copies = pointerCopies(first.bucket), owner = context(undefined, copies);
   const admitted = async (fixture: typeof first, ctx: WaitContext) => {
     const entry = await admit(fixture.bucket, fixture.manifest.model, fixture.buildId, ctx);
     return manifest(fixture.bucket, fixture.manifest.model, fixture.buildId, entry, ctx, fixture.product);
   };
   await admitted(first, owner.ctx); await owner.settle();
-  expect(first.get).toHaveBeenCalledTimes(2);
-  vi.setSystemTime(NOW + 10_000);
-  const second = createV5Fixture(), visitor = context();
+  expect(first.get.mock.calls.map(([key]) => key)).toContain(retained(first).manifestKey);
+  vi.setSystemTime(NOW + 5_000);
+  const second = createV5Fixture(), visitor = context(undefined, copies);
   expect(await admitted(second, visitor.ctx)).toEqual(first.manifest); await visitor.settle();
   expect(second.get).not.toHaveBeenCalled();
   expect(visitor.ctx.metrics).toMatchObject({ r2Reads: 0, cacheHits: 2 });
-  expect(pointerCacheState(await pointer(second.bucket, second.manifest.model))).toMatchObject({ until: NOW + 15_000 });
-  vi.setSystemTime(NOW + 15_000);
-  await pointer(second.bucket, second.manifest.model, false, visitor.ctx); await visitor.settle();
-  expect(second.get).toHaveBeenCalledTimes(1);
-  expect(pointerCacheState(await pointer(second.bucket, second.manifest.model))).toMatchObject({ until: NOW + 30_000 });
-});
-
-it('bypasses shared pointer bytes for membership refresh and keeps API origins separate', async () => {
-  const old = createV5Fixture(), first = context();
-  await pointer(old.bucket, old.manifest.model, false, first.ctx); await first.settle();
-  vi.setSystemTime(NOW + 2000);
-  const next = createV5Fixture({ buildId: nextBuild }), second = context();
-  const entry = await admit(next.bucket, next.manifest.model, next.buildId, second.ctx); await second.settle();
-  expect(entry.buildId).toBe(nextBuild);
-  expect(next.get).toHaveBeenCalledTimes(1);
-  const separate = createV5Fixture(), staging = context('https://staging.test');
-  expect((await pointer(separate.bucket, separate.manifest.model, false, staging.ctx)).latestBuildId).toBe(separate.buildId);
-  await staging.settle(); expect(separate.get).toHaveBeenCalledTimes(1);
 });
 
 it('rechecks retained membership and deployed product compatibility before using a shared manifest', async () => {
@@ -134,13 +116,13 @@ it('honors cancellation and absolute expiry while consuming shared cache bytes',
 it('reads storage when a shared cache lookup stalls, and discards the late hit', async () => {
   vi.useFakeTimers(); vi.setSystemTime(NOW);
   const owner = context(), first = createV5Fixture();
-  await pointer(first.bucket, first.manifest.model, false, owner.ctx); await owner.settle();
+  await load(first, owner.ctx); await owner.settle();
   let release!: () => void, cancelled = false;
   cacheMatch.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(new Response(new ReadableStream({ cancel() { cancelled = true; } }))); }));
   const fixture = createV5Fixture(), visitor = context();
-  const pending = pointer(fixture.bucket, fixture.manifest.model, false, visitor.ctx);
+  const pending = load(fixture, visitor.ctx);
   await vi.advanceTimersByTimeAsync(CACHE_MATCH_TIMEOUT_MS);
-  expect((await pending).latestBuildId).toBe(fixture.buildId);
+  expect(await pending).toEqual(fixture.manifest);
   expect(fixture.get).toHaveBeenCalledTimes(1);
   expect(visitor.ctx.metrics).toMatchObject({ cacheMatchTimeouts: 1 });
   release(); await vi.advanceTimersByTimeAsync(0); await visitor.settle();

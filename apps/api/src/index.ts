@@ -677,7 +677,9 @@ return {
         }
       }) };
     }
-    const observed = { waitUntil: (promise: Promise<unknown>) => ctx.waitUntil(promise), metrics, cacheOrigin: url.origin, responseCacheEnabled: env.AV_RESPONSE_CACHE !== 'off' };
+    const responseCacheEnabled = env.AV_RESPONSE_CACHE !== 'off';
+    const pointerCopy = responseCacheEnabled ? (ctx as { exports?: { PointerCopy?: Fetcher } }).exports?.PointerCopy : undefined;
+    const observed = { waitUntil: (promise: Promise<unknown>) => ctx.waitUntil(promise), metrics, cacheOrigin: url.origin, responseCacheEnabled, pointerCopy };
     let result: Response;
     try { result = boundResponse(finish(request, await app.fetch(req, env, observed as unknown as Parameters<typeof app.fetch>[2]))); }
     catch (error) {
@@ -689,4 +691,5 @@ return {
 };
 
 }
+export { PointerCopy } from './pointer-copy';
 export default createApp();

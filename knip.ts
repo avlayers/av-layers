@@ -18,11 +18,12 @@ export default {
   workspaces: {
     '.': {
       paths: paths(''),
-      entry: [...(production ? ['scripts/*.{ts,mjs}!'] : STUDIES), 'scripts/masks/check_fine_masks.ts!'],
+      // tests/cloudflare-workers.ts: the `cloudflare:workers` alias in vitest.config.ts
+      entry: [...(production ? ['scripts/*.{ts,mjs}!'] : STUDIES), 'scripts/masks/check_fine_masks.ts!', 'tests/cloudflare-workers.ts'],
       project: ['scripts/*.{ts,mjs}!', 'scripts/masks/*.ts!', 'scripts/fixtures/**/*.ts', 'tests/**/*.ts'],
       ignoreDependencies: ['@av/solar']
     },
-    'apps/api': { paths: paths('../../'), entry: ['test/**/*.ts'], project: ['src/**/*.ts!', 'test/**/*.ts'] },
+    'apps/api': { paths: paths('../../'), entry: ['test/**/*.ts'], project: ['src/**/*.ts!', 'test/**/*.ts'], ignoreDependencies: ['cloudflare'] },
     'apps/mcp': { paths: paths('../../'), entry: ['test/**/*.ts', 'eval/eval.ts'], project: ['src/**/*.ts!', 'test/**/*.ts', 'eval/**/*.ts'], ignoreDependencies: ['cloudflare', 'wrangler'] }, // wrangler: scripts/worker-build.ts
     'apps/tiles': { paths: paths('../../'), entry: ['test/**/*.ts'], project: ['src/**/*.ts!', 'test/**/*.ts'] },
     'apps/archive': { paths: paths('../../'), entry: [...(production ? ['src/cli.ts!'] : []), 'src/**/*.test.ts'], project: ['src/**/*.ts!'] },

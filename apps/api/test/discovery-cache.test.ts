@@ -289,7 +289,7 @@ it('keeps healthy catalog models listed when one model hits the catalog request 
     return read(key, options);
   });
   const pending = call(fixture, '/v1/catalog', { app });
-  while (cache.internal.size < 2 || rrfsCalls < 2) await new Promise(resolve => setImmediate(resolve));
+  while (cache.internal.size < 1 || rrfsCalls < 2) await new Promise(resolve => setImmediate(resolve));
   await vi.advanceTimersByTimeAsync(15_000);
   releaseHang();
   const response = await pending;
