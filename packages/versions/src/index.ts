@@ -80,10 +80,21 @@ export function formatGlidePolar(polar: GlidePolarTuple): string {
   return polar.map((value, i) => String(roundPolar(value, i))).join(',');
 }
 
-/** Empty without a connection, and where a page is served in place of the list, as in a development server. */
-export const loadVersions = (): Promise<readonly AppVersion[]> =>
-  fetch(`/${VERSIONS_FILE}`)
-    .then(response => response.json() as Promise<readonly AppVersion[]>)
-    .catch(() => []);
+/** Only the local front doors published by scripts/fronts.ts. */
+function isVersion(value: unknown): value is AppVersion {
+  if (!value || typeof value !== 'object' || !('name' in value) || !('path' in value)) return false;
+  const { name, path } = value;
+  return (name === 'v1' || name === 'v2') && (path === '/' || path === `/${name}/`);
+}
+export async function loadVersions(): Promise<readonly AppVersion[]> {
+  try {
+    const response = await fetch(`/${VERSIONS_FILE}`);
+    if (!response.ok) return [];
+    const data: unknown = await response.json();
+    return Array.isArray(data) && data.every(isVersion) ? data : [];
+  } catch {
+    return [];
+  }
+}
 
 export { linkAltitudeM } from './altitude.ts';

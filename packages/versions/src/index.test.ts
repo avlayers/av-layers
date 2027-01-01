@@ -25,6 +25,11 @@ it('is empty offline and where a page is served in its place', async () => {
   for (const reply of [
     () => Promise.reject(new TypeError('Failed to fetch')),
     async () => new Response('Not found', { status: 404 }),
+    async () => Response.json({ versions: [] }),
+    async () => Response.json([null]),
+    async () => Response.json([{ name: 'v1', path: '//elsewhere.example' }]),
+    async () => Response.json([{ name: 'v2', path: '/v1/' }]),
+    async () => Response.json([{ name: 'v1', path: '/' }], { status: 500 }),
     async () => new Response('<!doctype html>')
   ]) {
     answer(reply);
