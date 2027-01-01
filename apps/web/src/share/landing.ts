@@ -27,6 +27,8 @@ export interface Arrival {
   readonly t: number;
   /** Where the time is from. */
   readonly source: string;
+  /** Original epoch ms to forward with the same driver link. */
+  readonly stated?: number;
   readonly rough?: boolean;
   /** The wind on the way is loading, so the time is one without it. */
   readonly isWaiting?: boolean;
@@ -34,12 +36,6 @@ export interface Arrival {
 export type End = Arrival | { readonly at: Pos; readonly t: null };
 const FORECAST = 'Landing, with forecast wind';
 const NO_WIND = 'Landing, without wind';
-/** The arrival that a driver link stated, epoch ms, while its line and departure are open. */
-function statedArrival(): number | null {
-  const { linked } = S;
-  const arrival = linked?.arrival;
-  return arrival && arrival > linked.ms && linked.pickup === pickupPlan() && linked.t === S.t ? arrival : null;
-}
 /** A shared XC task keeps its destination when the departure forecast cannot confirm the schedule. */
 function routeEnd(): End | null {
   const { points } = S.route;
@@ -79,19 +75,20 @@ function glideEnd(): End | null {
 /** The linked landing stays useful even when the linked day is outside the forecast. A driver link's stated arrival comes first. */
 function landing(): End | null {
   const { linked } = S;
-  if (linked?.pickup && linked.pickup === pickupPlan() && linked.t === S.t && missedMoment() !== null) {
+  if (linked?.pickup && linked.pickup === pickupPlan() && linked.t === S.t) {
     const at = S.pane === 'route' ? S.route.points.at(-1)! : S.glide.goal!;
-    return { at, t: null };
-  }
-  const arrival = statedArrival();
-  if (arrival !== null) {
-    const status = exportStatus();
-    return {
-      at: S.route.points.at(-1)!,
-      t: S.t + (arrival - linked!.ms) / HOUR_MS,
-      source: 'Landing, as sent',
-      isWaiting: status === 'pending' || status === 'unavailable'
-    };
+    if (missedMoment() !== null) return { at, t: null };
+    const { arrival } = linked;
+    if (arrival && arrival > linked.ms) {
+      const status = exportStatus();
+      return {
+        at,
+        t: S.t + (arrival - linked.ms) / HOUR_MS,
+        stated: arrival,
+        source: 'Landing, as sent',
+        isWaiting: status === 'pending' || status === 'unavailable'
+      };
+    }
   }
   return routeEnd() ?? glideEnd();
 }
@@ -132,7 +129,7 @@ define({
     const zone = zoneLabel(end);
     const time = roughText(timeText(inTens(end.t)), !!end.rough) + (zone && ` ${zone}`);
     const mark = end.source === NO_WIND ? ', without wind' : '';
-    const url = linkTo({ toDriver: true, arrival: statedArrival() });
+    const url = linkTo({ toDriver: true, arrival: end.stated ?? null });
     if (!url) return;
     return sendLink(url, `Pickup at ${nameOfTurn(end.at)}, ${time}${mark}`);
   }
