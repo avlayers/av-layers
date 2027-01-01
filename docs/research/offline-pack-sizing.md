@@ -420,6 +420,11 @@ coverage-completion and safety-layer scoring**:
   a 4 KB floor per non-empty z8 tile) when site counts are known from the
   shared site tile inventory (`#1645`), or `200_000` B per intersecting
   non-empty z8 tile as a flat fallback.
+- **Adopted** (#1694): the flat fallback, `LAUNCH_TILE_EST_BYTES` in
+  `packages/packs/src/estimate.ts`, for each z8 tile of the area under a z6 site
+  tile with launches, per model run: the estimator reads no site tiles while a
+  frame is dragged. It overstates sparse areas and understates the densest Alps
+  tile (596 KB on `icon-ch2`).
 
 ## Earlier measurements · December 2026
 

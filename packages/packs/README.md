@@ -21,6 +21,10 @@ await packs.add({ name: 'Annecy', bounds: [6, 45.6, 6.5, 46.1] });
 | `sources` | Addresses of the map files, which the map and a pack share |
 | `sizing` | What a download stores per chunk class and per point-forecast frame, which `pnpm pack:size` also reads |
 
+An area also keeps two kinds of optional files of each run, once the API has them: XC tiles (`xc`) and the launch tiles of the
+area's launches (`launches`, fetched last, from the site tiles just stored). A run is whole without them; `pendingOptional`
+marks what a later sync fetches. `syncLaunchPack`, for the launch page, fetches neither.
+
 The app passes its own origin, airspace release and storage, and chooses when to download. `worker`
 registers or removes its service worker, and `off` reads the switch that stops saved areas. [ADR 0006](../../docs/decisions/0006-service-worker.md) has the rules of the worker, and
 [pack sizes](../../docs/research/offline-pack-sizing.md) the measurements behind the lanes and estimates.

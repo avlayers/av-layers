@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeographicBounds } from '@av/contracts/geometry';
+import { launchTileAt } from '@av/contracts/launch-file';
 import { encodeRoutePack, joinRoutePacks, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_SIDE, routePackCells, routePackDays, routePackLayout, routePackNativeCells, routePackSurface, type RoutePack } from '@av/contracts/route-pack';
 import { ApiClient, InvalidApiResponseError, routePackValues } from '@av/client';
 import { packTiles } from '@av/client/pack-plan';
@@ -722,7 +723,9 @@ it('estimates incremental weather deltas (tiles, route extras, points, headroom)
   expect(fresh.route).toBeGreaterThan(0);
   expect(fresh.points).toBeGreaterThan(0);
   expect(fresh.xc).toBe(600_000);
-  expect(fresh.weather).toBe(fresh.tiles + fresh.route + fresh.points + fresh.xc);
+  expect(fresh.weather).toBe(fresh.tiles + fresh.route + fresh.points + fresh.xc + fresh.launches);
+  // Two z8 launch tiles of the area lie under a z6 site tile with launches.
+  expect(fresh.launches).toBe(400_000);
   expect(fresh.headroom).toBe(fresh.weather);
 
   // Route line packs also include route extras and points.
@@ -753,15 +756,18 @@ it('estimates incremental weather deltas (tiles, route extras, points, headroom)
   expect(wind.length).toBeGreaterThan(0);
   expect((await estimate({ bounds: BOUNDS, detail: [BOUNDS] }, live)).tiles).toBeCloseTo(frames * wind.reduce((sum, tile) => sum + tile.bytes, 0) * 0.75, 3);
 
-  // Without cached XC tiles, only the uncached XC estimate remains; once XC tiles are cached, delta drops to 0.
+  // Without cached XC and launch tiles, only their estimates remain; once they are cached, delta drops to 0.
   const afterSync = await estimate({ bounds: BOUNDS, detail: [], points: [pointA] }, live);
-  expect(afterSync).toEqual({ builds: fresh.builds, tiles: 0, route: 0, points: 0, xc: fresh.xc, weather: fresh.xc, headroom: fresh.xc });
+  const optional = fresh.xc + fresh.launches;
+  expect(afterSync).toEqual({ builds: fresh.builds, tiles: 0, route: 0, points: 0, xc: fresh.xc, launches: fresh.launches, weather: optional, headroom: optional });
 
   const buildStore = await caches.open(buildCache(A));
   await buildStore.put(`${API}/v1/models/gfs/runs/${A}/xc/0/0/0`, new Response(new Uint8Array(1)));
   await buildStore.put(`${API}/v1/models/gfs/runs/${A}/xc/5/16/11`, new Response(new Uint8Array(1)));
+  const [west, south, east, north] = BOUNDS, sw = launchTileAt(south, west), ne = launchTileAt(north, east);
+  for (let x = sw.x; x <= ne.x; x++) for (let y = ne.y; y <= sw.y; y++) await buildStore.put(`${API}/v1/models/gfs/runs/${A}/launches/8/${x}/${y}`, new Response(new Uint8Array(1)));
   const afterXcCached = await estimate({ bounds: BOUNDS, detail: [], points: [pointA] }, live);
-  expect(afterXcCached).toEqual({ builds: fresh.builds, tiles: 0, route: 0, points: 0, xc: 0, weather: 0, headroom: 0 });
+  expect(afterXcCached).toEqual({ builds: fresh.builds, tiles: 0, route: 0, points: 0, xc: 0, launches: 0, weather: 0, headroom: 0 });
 
   // Adding an uncached point reports only the incremental point delta and its headroom.
   const withNewPoint = await estimate({ bounds: BOUNDS, detail: [], points: [pointA, pointB] }, live);

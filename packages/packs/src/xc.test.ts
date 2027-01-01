@@ -111,7 +111,7 @@ it('downloads xc/0/0/0 + intersecting z5 detail tiles at <= 2 concurrency, dedup
   const synced = await syncPack(deps(fetchImpl, caches), pack.id, live);
   expect(synced.whole).toBe(true);
   expect(packWhole(synced, '', NOW)).toBe(true);
-  expect(synced.builds[0]!.pendingOptional).toBeUndefined();
+  expect(synced.builds[0]!.pendingOptional?.xc).toBeUndefined();
 
   // Overview first, then only intersecting z5 tiles, strictly <= 2 concurrent fetches.
   expect(xcSeen[0]).toBe('/xc/0/0/0');
@@ -225,7 +225,7 @@ it('stops immediately on 404 xc-not-ready and 404 no-xc, keeps whole/promotion u
   };
   const repaired = await syncPack(deps(fetch2, caches), pack.id, live);
   expect(repaired.whole).toBe(true);
-  expect(repaired.builds[0]!.pendingOptional).toBeUndefined();
+  expect(repaired.builds[0]!.pendingOptional?.xc).toBeUndefined();
   expect(net2.seen.some(u => u.includes('/data/') || u.includes('/route-pack'))).toBe(false);
   expect(net2.seen.filter(u => u.includes('/xc/'))).toEqual([
     `${API}/v1/models/gfs/runs/${A}/xc/0/0/0`,
@@ -252,7 +252,7 @@ it('stops immediately on 404 xc-not-ready and 404 no-xc, keeps whole/promotion u
   const pack2 = await createPack(db, { id: 'no-xc-pack', name: 'Alps 2', bounds: BOUNDS }, NOW);
   const noXcResult = await syncPack(deps(fetchNoXc, cachesNoXc), pack2.id, live);
   expect(noXcResult.whole).toBe(true);
-  expect(noXcResult.builds[0]!.pendingOptional).toBeUndefined();
+  expect(noXcResult.builds[0]!.pendingOptional?.xc).toBeUndefined();
   expect(noXcCalls).toEqual([`${API}/v1/models/gfs/runs/${A}/xc/0/0/0`]);
 
   // 5. Estimator dedupes XC tiles cleanly (250 KB overview + 350 KB/z5 tile -> 0 once cached).

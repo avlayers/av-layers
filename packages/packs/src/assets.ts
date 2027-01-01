@@ -63,9 +63,10 @@ export interface PackSite {
   readonly airspaceTag: string;
 }
 
-const siteUrl = (origin: string, key: number | 'index') => `${origin}/sites/${SITE_TILES.version}/${key}.json`;
+export const siteUrl = (origin: string, key: number | 'index') => `${origin}/sites/${SITE_TILES.version}/${key}.json`;
 const zoneUrl = ({ origin, airspaceTag }: PackSite, tile: readonly number[]) => `${origin}/airspace/${airspaceTag}/${tile.join('/')}.pbf`;
-const siteKeys = (bounds: GeographicBounds): number[] =>
+/** The z6 site tiles of `bounds` that hold launches. */
+export const siteKeys = (bounds: GeographicBounds): number[] =>
   tilesIn(bounds, SITE_ZOOM).map(([, x, y]) => siteTileKey(x, y)).filter(hasSiteTile);
 const airspaceTileList = (bounds: GeographicBounds, { airspaceTag }: PackSite, airspaceTiles?: ReadonlySet<number>): Array<[number, number, number]> =>
   airspaceTag ? tilesIn(bounds, AIRSPACE_ZOOM).filter(([, x, y]) => !airspaceTiles || airspaceTiles.has(airspaceTileKey(x, y))) : [];
