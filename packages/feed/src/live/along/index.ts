@@ -21,30 +21,35 @@ interface Stop {
   readonly at: Pos;
   readonly week: LiveWeek | null;
 }
+/** All points without a surface reading use the same nearby column. */
+const nearby = perObject((hour: Hour): Hour => (hour.rough ? hour : { ...hour, rough: 'nearby' }));
 /** The weather at any point: the nearest profile, with the surface weather of the cell of the point. */
 function readerOf(stops: readonly Stop[], cells: ReadonlyMap<LiveRun, Cells>): Along['at'] {
   // Keep a few hundred kilometres of recent samples as departure times and speeds change.
   const made = new Cache<string, Hour>(256);
-  // Arrival times move across a fixed line. Reuse each cell only within the same profile and interval.
-  const surfaces = perObject((_profile: Hour) => new Cache<string, Hour>(16));
+  // About 100 positions across a day of departures. Weeks and speed edits share the same bound.
+  const surfaces = new Cache<string, Hour>(2048);
   const withSurface = (stop: Stop, place: LatLon, ms: number, hour: Hour): Hour => {
     const run = stop.week!.run(ms);
     if (!run) return hour;
     if (cellOf(run.build, place) === cellOf(run.build, latLon(stop.at))) return hour;
     const cell = cells.get(run)?.at(place, ms);
-    if (!cell) return { ...hour, rough: hour.rough ?? 'nearby' };
+    if (!cell) return nearby(hour);
     const { cover, ...surface } = surfaceFrom(cell, run.build, groundIn(cell.now, run.build) ?? hour.ground, ms);
     return { ...hour, ...surface, cover: { ...hour.cover, ...cover } };
   };
-  return (at, ms) =>
-    made.of(`${at.join()}|${ms}`, () => {
+  return (at, ms) => {
+    const key = at.join();
+    return made.of(`${key}|${ms}`, () => {
       const stop = minBy(stops, one => distance(one.at, [xNear(at[0], one.at[0]), at[1]]))!;
       const hour = stop.week && stop.week.at(ms);
       if (!hour) return hour;
       const profile = weatherOf(hour);
-      const base = surfaces(profile).of(at.join(), () => withSurface(stop, latLon(at), ms, profile));
+      const make = () => withSurface(stop, latLon(at), ms, profile);
+      const base = surfaces.of(`${key}|${profile.at}`, make, [profile]);
       return base === profile ? hour : atTime(base, ms, hour.hour);
     });
+  };
 }
 
 interface AlongOptions {
