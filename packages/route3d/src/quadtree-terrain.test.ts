@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { QuadtreeTerrain } from './quadtree-terrain.ts';
 
+// Any height tile that answers reads 1000 m plus its row, so a wrong tile or place in it shows.
+vi.mock('@av/client/terrain', async own => ({
+  ...(await own<typeof import('@av/client/terrain')>()),
+  decodeTerrarium: async () => Int16Array.from({ length: 512 * 512 }, (_, i) => 1000 + Math.floor(i / 512))
+}));
+
 /** The part of a node that says what it shows. */
 interface Node {
   readonly state: string;
@@ -347,4 +353,26 @@ it.each([
   }
   expect(terrain.isCovered).toBe(true);
   terrain.dispose();
+});
+
+it('reads a height tile that another view brought, where the fallback stood in before', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  vi.stubGlobal('fetch', async (url: string) => new Response(url.endsWith('/6/33/22') ? 'heights' : null, { status: url.endsWith('/6/33/22') ? 200 : 404 }));
+  const open = () =>
+    new QuadtreeTerrain({
+      originLat: 47, originLon: 11, routeSpanM: 32_000, exaggeration: 1, maxAnisotropy: 1, online: true, useTopo: true,
+      heightTiles: 'https://arrive.test/{z}/{x}/{y}', splitPx: 1e9, fallbackElevation: () => () => 1000
+    });
+  const [idle, loading] = [open(), open()];
+  expect(idle.sampleElevationM(47, 11)).toBe(1000);
+  const camera = new THREE.PerspectiveCamera(52, 1, 10, 300_000);
+  camera.position.set(0, 4000, 6000);
+  camera.lookAt(0, 1000, 0);
+  loading.update(camera, 865);
+  // 47° N is at y 22.89 in zoom 6 tiles, row 0.89 × 511 of 6/33/22, between rows 456 and 457.
+  const row = ((1 - Math.log(Math.tan(Math.PI / 4 + (47 * Math.PI) / 360)) / Math.PI) / 2) * 64 - 22;
+  await vi.waitFor(() => expect(loading.sampleElevationM(47, 11)).toBeCloseTo(1000 + row * 511, 3));
+  expect(idle.sampleElevationM(47, 11)).toBe(loading.sampleElevationM(47, 11));
+  idle.dispose();
+  loading.dispose();
 });
