@@ -2,7 +2,7 @@
 import { loadWithRetry, waitingFeed } from '@av/feed';
 import { act, connect, feed, firstPlace, isCommand, isMapMoving, render, S, startHour } from '@av/state';
 import { readLink } from '@av/state/link';
-import { borrowSettings, countVisit, isFirstVisit, localStore, restore } from '@av/state/store';
+import { borrowSettings, countVisit, isFirstVisit, keepsPacks, localStore, restore } from '@av/state/store';
 import { start } from './app.ts';
 import { follow, tellMissed } from './places/follow.ts';
 import { firstLook, preloadLand } from './shell/firstlook.ts';
@@ -42,7 +42,9 @@ function run(root: HTMLElement): void {
       memory,
       landAfter: settled,
       offline: async () => (await import('./shell/offline.ts')).host,
-      isMoving: isMapMoving
+      isMoving: isMapMoving,
+      /* a route kept in v1 has its area, which keepsPacks() reads */
+      tracksAreas: () => keepsPacks() || S.saved.length > 0
     })
   );
   const store = localStore();

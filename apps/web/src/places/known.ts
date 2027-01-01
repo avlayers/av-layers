@@ -1,8 +1,9 @@
 /** Finds places by id, or by a touch on the map. */
+import { valueOf } from '@av/feed';
 import { xNear, type Pos, type Spot } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import { minBy } from '@av/air/math';
-import { S, viewScale } from '@av/state';
+import { canSaveAreas, feed, S, viewScale } from '@av/state';
 import { launchesInView } from '../map/launches.ts';
 
 /** Places that were opened, for commands with an id. */
@@ -17,6 +18,10 @@ export const spotById = (id: string): Spot | null =>
   null;
 
 export const isSaved = ({ id }: Spot): boolean => S.saved.some(one => one.id === id);
+
+/** A saved launch, and whether its area is whole offline. */
+export const savedLabel = (spot: Spot): string =>
+  canSaveAreas() && valueOf(feed().areas())?.forLaunch(spot.at)?.status === 'whole' ? 'Saved for offline use' : 'Saved';
 
 /** A touch this close to a launch selects it, px. */
 const TOUCH_PX = 23;

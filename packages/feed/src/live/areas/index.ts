@@ -4,12 +4,19 @@
  */
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { browserEnvironment, packFetch } from '@av/packs/browser';
+import { iosBrowserTab } from '@av/packs/keep';
 import { readPolicy } from '@av/packs/policy';
 import { ROUTE_PACK } from '@av/packs/ids';
 import { packRouteDays } from '@av/packs/route';
-import { createPacks as createAreaPacks, followsSaved, type Packs, type PacksState } from '@av/packs/session';
+import {
+  createPacks as createAreaPacks,
+  followsSaved,
+  type Packs,
+  type PacksState,
+  type SavedPlaces
+} from '@av/packs/session';
 import { hasRoom } from '@av/packs/sizing';
-import { covering, fallbackCycle, listOrder, packStatus, type Kept } from '@av/packs/status';
+import { covering, fallbackCycle, listOrder, MAX_TIMER_MS, nextExpiry, packStatus, type Kept } from '@av/packs/status';
 import { keptUntil, packAsOf, packCoverage, packMap, packRetained, servedBuilds, type Pack } from '@av/packs/store';
 import { POLICY_KEY } from '@av/versions';
 import { MINUTE_MS } from '@av/air/math';
@@ -17,6 +24,7 @@ import { xy, type Box, type Pos } from '@av/pilot';
 import type { Areas, Extent, SavedArea, Weight } from '../../areas.ts';
 import { boundsOf } from '../../bounds.ts';
 import { blank, LOADING, ready, type Reading } from '../../reading.ts';
+import { follow } from './follow.ts';
 
 /** What the app gives the engine: its service worker, its settings and its link. */
 export interface OfflineHost {
@@ -33,6 +41,14 @@ export interface OfflineHost {
   holdReloads(busy: boolean): void;
   /** Takes what stops every download and closes the database, which a wipe awaits before it deletes them. */
   stopWith(stop: () => Promise<void>): void;
+  /** The starred launches, the launches opened lately and the kept route, shaped as v1 passes them: any difference deletes its areas. */
+  saved(): SavedPlaces;
+  /** What the page knows of its link, for `autoDownload`. */
+  link(): { readonly offline: boolean; readonly constrained: boolean; readonly wifi: boolean };
+  /** Calls `link` when the policy or the link changes, `front` when the page comes back to the front, `saved` when the stars change. */
+  watch(on: { link(): void; front(): void; saved(): void }): () => void;
+  /** Tells the pilot one short line. */
+  tell(text: string): void;
 }
 interface AreaOptions {
   readonly api: string;
@@ -42,6 +58,8 @@ interface AreaOptions {
   readonly foreground: () => boolean;
   readonly isOnline: () => boolean;
   readonly onChange: () => void;
+  /** Resolves once the first forecast is on screen. */
+  readonly shown: Promise<void>;
   readonly now?: () => number;
   /** The session to read, for tests. */
   readonly packs?: Packs;
@@ -125,6 +143,7 @@ function areasIn(m: Moment, kept: Kept | null, host: OfflineHost): Omit<Areas, '
     busy: state.busy || pending !== null,
     policy: readPolicy(host.settings.read),
     knowsWifi: host.knowsWifi,
+    inTab: iosBrowserTab(),
     covering: extent =>
       'box' in extent
         ? (covering(held, boundsOf(extent.box), kept, at, served, serving, airspaceTag)?.status ?? null)
@@ -231,7 +250,7 @@ function createKeeping(packs: Packs, now: () => number, changed: () => void) {
       drop(id);
       changed();
     },
-    keep(name: string, extent: Extent): void {
+    keep(name: string, extent: Extent, saved: SavedPlaces): void {
       if (!('box' in extent)) return;
       const bounds = boundsOf(extent.box);
       const id = crypto.randomUUID();
@@ -243,11 +262,33 @@ function createKeeping(packs: Packs, now: () => number, changed: () => void) {
         if (waiting.has(id)) drop(id);
         changed();
       };
-      /* no saved places before the scheduler passes them: an empty list would delete the launch packs of v1 */
-      void packs.add({ id, name, bounds }).then(settled, settled);
+      void packs.add({ id, name, bounds }, saved).then(settled, settled);
       changed();
     }
   };
+}
+
+/** Reads the areas again when a run they hold ends, which turns them old. */
+function watchExpiry(packs: Packs, now: () => number, changed: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timed: PacksState['packs'] | null = null;
+  const seen = (list: PacksState['packs']): void => {
+    if (list === timed) return;
+    timed = list;
+    clearTimeout(timer);
+    const at = now();
+    const next = nextExpiry(list, at);
+    if (next === null) return;
+    timer = setTimeout(
+      () => {
+        timed = null;
+        seen(packs.state().packs);
+        changed();
+      },
+      Math.min(Math.max(1, next - at), MAX_TIMER_MS)
+    );
+  };
+  return { seen, stop: () => clearTimeout(timer) };
 }
 
 /** Stops every download, waits for the running one to end, and closes the database. */
@@ -258,18 +299,21 @@ async function stopAll(packs: Packs): Promise<void> {
   packs.dispose();
 }
 
-/** What a pilot does to the areas. Nothing passes saved places before the scheduler does (C3). */
+/** What a pilot does to the areas. */
 function commandsOf(
   packs: Packs,
   keeping: ReturnType<typeof createKeeping>,
   host: OfflineHost,
-  changed: () => void
+  { asked, changed }: { readonly asked: () => void; readonly changed: () => void }
 ): Commands {
   return {
-    keep: keeping.keep,
-    refresh: id => void packs.sync(undefined, true, id).catch(() => {}),
+    keep(name, extent) {
+      asked();
+      keeping.keep(name, extent, host.saved());
+    },
+    refresh: id => void packs.sync(host.saved(), true, id).catch(() => {}),
     stop: () => packs.cancel(),
-    retry: () => void packs.sync(undefined, true).catch(() => {}),
+    retry: () => void packs.sync(host.saved(), true).catch(() => {}),
     drop(id) {
       if (!followsSaved({ id })) keeping.drop(id);
     },
@@ -288,6 +332,7 @@ export function createLiveAreas({
   foreground,
   isOnline,
   onChange,
+  shown,
   now = Date.now,
   packs: given
 }: AreaOptions) {
@@ -307,24 +352,20 @@ export function createLiveAreas({
   const packs =
     given ??
     createAreaPacks(
-      browserEnvironment({
-        api,
-        airspaceTag,
-        fetch: packFetch(foreground),
-        settings: host.settings,
-        worker: host.worker,
-        changed: servingChanged
-      })
+      browserEnvironment({ api, airspaceTag, fetch: packFetch(foreground), ...host, changed: servingChanged })
     );
   const keeping = createKeeping(packs, now, changed);
+  const expiry = watchExpiry(packs, now, changed);
   const weights = createWeights(packs, isOnline, changed);
   packs.subscribe(state => {
     keeping.listed(state);
     host.holdReloads(state.busy);
     weights.seen(state);
+    expiry.seen(state.packs);
     changed();
   });
-  const commands = commandsOf(packs, keeping, host, changed);
+  const follower = follow({ packs, host, airspaceTag, shown, now });
+  const commands = commandsOf(packs, keeping, host, { asked: follower.asked, changed });
   function read(): Areas {
     const at = now();
     if (made && Math.floor(at / MINUTE_MS) === madeIn) return made;
@@ -351,6 +392,8 @@ export function createLiveAreas({
   return {
     read,
     dispose(): void {
+      follower.stop();
+      expiry.stop();
       weights.forget();
       host.holdReloads(false);
       host.watchServing(null);

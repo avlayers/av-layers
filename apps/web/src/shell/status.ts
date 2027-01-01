@@ -21,6 +21,7 @@ import {
   type Command,
   type Overlay
 } from '@av/state';
+import { keepsPacks } from '@av/state/store';
 import type { IconName } from '@av/tokens/icons';
 import { layerReading } from '../map/fields.ts';
 import { isScreenLoading } from '../map/loading.ts';
@@ -112,6 +113,14 @@ function xcStatus(): Status | null {
   return null;
 }
 
+/** A saved area stopped short while nothing downloads. Read on a device that keeps areas only, so no other page loads their engine. */
+function areasStatus(): Status | null {
+  if (!keepsPacks()) return null;
+  const areas = valueOf(feed().areas());
+  if (!areas || areas.busy || !areas.list.some(({ status }) => status === 'stopped')) return null;
+  return { icon: 'off', from: '', label: 'Saved area stopped', act: 'show:offline', action: 'Offline areas' };
+}
+
 export interface Lost {
   readonly id: Overlay;
   readonly icon: IconName;
@@ -151,5 +160,8 @@ export function statusNow(): DataStatus {
     if (missing) problems.push(missing);
   }
   if (run) checkRun(problems, run, lack, end);
+  /* last, and only when the forecast has nothing to say */
+  const areas = !problems.length && isOnline() ? areasStatus() : null;
+  if (areas) problems.push(areas);
   return { waits, problems, lost: lostOverlays(!!end) };
 }

@@ -2,9 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOADING } from '@av/feed';
 import { act, S } from '@av/state';
+import { normalizePlace } from '@av/packs/places';
 import { readLink } from '@av/state/link';
 import { borrowSettings, restore, type Store } from '@av/state/store';
-import { WIPE_KEY } from '@av/versions';
+import { RECENT_SITES_KEY, WIPE_KEY } from '@av/versions';
 import { follow } from '../src/places/follow.ts';
 import { host as offline } from '../src/shell/offline.ts';
 import { writeBack } from '../src/shell/writeback.ts';
@@ -74,6 +75,16 @@ describe('the storage', () => {
     await settle();
     expect(S.saved.map(({ name }) => name)).toEqual(['Theirs']);
   });
+  it('gives offline areas the stars as v1 reads them, and the launches opened lately', async () => {
+    const stop = offline.watch({ link: () => {}, front: () => {}, saved: () => {} });
+    await go('open:elfer', 'save', 'close', 'open:kreuzjoch', 'save');
+    await pass(REST_MS);
+    stop();
+    const stored: unknown[] = JSON.parse(places());
+    const { launches, recent, route } = offline.saved();
+    expect(launches).toEqual(stored.map(normalizePlace));
+    expect([recent.map(({ name }) => name), route]).toEqual([[S.site!.name, 'Elfer'], null]);
+    expect(localStorage.getItem(RECENT_SITES_KEY)).toContain('Elfer');
   it('keeps saving after a rejected address change', async () => {
     const blocked = vi.spyOn(history, 'replaceState').mockImplementation(() => {
       throw new DOMException('limited', 'SecurityError');

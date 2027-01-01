@@ -198,3 +198,41 @@ describe('the map without a signal', () => {
     expect(shade(withAreas({ list: [byId('achensee')] }, { online: false }))).toEqual([true, false]);
   });
 });
+
+describe('a starred launch', () => {
+  it('says it is saved for offline use only when its area is whole', async () => {
+    const label = async (status: SavedArea['status'] | null) => {
+      use(withAreas({ forLaunch: () => (status ? { ...byId('stubai'), status } : null) }));
+      await open('open:elfer', 'save');
+      return nameOf('[data-act=save]');
+    };
+    expect([await label('whole'), await label('active'), await label('stopped'), await label(null)]).toEqual([
+      'Saved for offline use',
+      'Saved',
+      'Saved',
+      'Saved'
+    ]);
+  });
+});
+
+describe('the status line', () => {
+  const stopped = { ...byId('stubai'), status: 'stopped' } as const;
+  it('tells of an area that stopped short while nothing downloads, after every forecast status', async () => {
+    localStorage.setItem(PACKS_KEY, '1');
+    use(withAreas({ list: [stopped], busy: false }));
+    await open();
+    expect(find('.signal button').dataset.act).toBe('show:offline');
+    use(withAreas({ list: [stopped], busy: true }));
+    await open();
+    expect(document.querySelector('.signal')).toBeNull();
+    use(withAreas({ list: [stopped], busy: false }, { online: false }));
+    await open();
+    expect(find('.signal button').dataset.act).not.toBe('show:offline');
+  });
+  it('reads no areas on a device that keeps none', async () => {
+    const areas = vi.fn(() => ready({ ...all, list: [stopped], busy: false }));
+    use(changed({ savesAreas: true, areas }, fullFeed));
+    await open();
+    expect([areas.mock.calls.length, document.querySelector('.signal')]).toEqual([0, null]);
+  });
+});
