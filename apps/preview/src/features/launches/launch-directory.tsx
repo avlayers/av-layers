@@ -1,3 +1,4 @@
+import { singleKeysEnabled } from '../controls/single-keys';
 import { AUTO_MODEL_ID, formatAltitude, formatNumber, type DisplayUnits, type UnitPreferences } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -107,7 +108,7 @@ export function LaunchDirectory({
   // Focus search on `/`
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.key !== '/' || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.defaultPrevented || event.key !== '/' || !singleKeysEnabled() || event.altKey || event.ctrlKey || event.metaKey) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       event.preventDefault();
@@ -381,7 +382,7 @@ export function LaunchDirectory({
               type="search"
               class="launches-search"
               aria-label="Search launches"
-              aria-keyshortcuts="/"
+              aria-keyshortcuts={singleKeysEnabled() ? '/' : undefined}
               placeholder="Search launch, town or region"
               value={query}
               onInput={event => setQuery((event.currentTarget as HTMLInputElement).value)}

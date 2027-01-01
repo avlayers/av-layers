@@ -4,15 +4,16 @@ import {
   act,
   closeRelief,
   inPane,
-  lazy,
-  loaded,
+  render,
   S,
+  stillHere,
+  toastNotLoaded,
   type Command,
   type FullPage,
   type InPane,
-  type Lazy,
   type RoutePage
 } from '@av/state';
+import type { Part } from './lazy.ts';
 
 export interface PaneView {
   readonly Body: ComponentType<{ readonly w: number }>;
@@ -38,47 +39,41 @@ interface ReliefParts {
   readonly Relief: ComponentType;
   readonly Compass: ComponentType;
 }
-let relief: Lazy<ReliefParts> | null = null;
-/** The 3D view loads on first use. */
-export const registerRelief = (load: () => Promise<ReliefParts>): void => {
-  relief = lazy(load);
-};
-export const reliefView = (): ReliefParts | null => S.relief && relief && loaded(relief, closeRelief);
+export interface Views {
+  readonly panes: Readonly<Record<InPane, Part<PaneView>>>;
+  readonly pages: Readonly<Record<FullPage, Part<ComponentType> & { readonly name: string }>>;
+  readonly relief: Part<ReliefParts>;
+}
+let registry: Views;
+export function registerViews(views: Views): void {
+  registry = views;
+}
+export const nameOfPage = (id: FullPage): string | undefined => registry?.pages[id].name;
+export const reliefView = (): ReliefParts | null => S.relief && registry.relief.value;
+export const paneView = (name: InPane | null): PaneView | null => name && registry.panes[name].value;
+export const pageView = (name: FullPage | null): ComponentType | null => name && registry.pages[name].value;
 
-interface PagePart {
-  /** For screen readers. */
-  readonly name: string;
-  readonly load: () => Promise<ComponentType>;
-}
-const panes = new Map<InPane, Lazy<PaneView>>();
-const pages = new Map<FullPage, Lazy<ComponentType> & PagePart>();
-export function registerPanes(parts: Readonly<Record<InPane, () => Promise<PaneView>>>): void {
-  for (const [name, load] of Object.entries(parts)) panes.set(name as InPane, lazy(load));
-}
-export function registerPages(parts: Readonly<Record<FullPage, PagePart>>): void {
-  for (const [id, { name, load }] of Object.entries(parts)) pages.set(id as FullPage, { ...lazy(load), name });
-}
-export const nameOfPage = (id: FullPage): string | undefined => pages.get(id)?.name;
-/** Null while it loads. If loading fails the pane closes. */
-export function paneView(name: InPane | null): PaneView | null {
-  const part = name && panes.get(name);
-  if (!part) return null;
-  return loaded(part, () => {
-    if (inPane() === name) act('leave');
+const opening = new Set<Part<unknown>>();
+function prepare(view: Part<unknown>, close: () => void): void {
+  if (view.value || opening.has(view)) return;
+  opening.add(view);
+  const current = stillHere();
+  const finish = () => {
+    opening.delete(view);
+    render();
+  };
+  view.load().then(finish, () => {
+    finish();
+    if (!current()) return;
+    close();
+    toastNotLoaded();
   });
 }
-export function pageView(name: FullPage | null): ComponentType | null {
-  const part = name && pages.get(name);
-  if (!part) return null;
-  return loaded(part, () => {
-    if (S.full === name) act('shut');
-  });
-}
-async function fill<T>(part: Lazy<T>): Promise<void> {
-  part.value ??= await part.load().catch(() => null);
-}
-/** Loads every pane and page. */
-export async function fillAll(): Promise<void> {
-  for (const part of panes.values()) await fill(part);
-  for (const part of pages.values()) await fill(part);
+/** The app starts the imports before render. Layout, Back and JSX only read the resulting descriptors. */
+export function prepareViews(): void {
+  const { panes, pages, relief } = registry;
+  const pane = inPane();
+  if (S.full) prepare(pages[S.full], () => act('shut'));
+  else if (pane) prepare(panes[pane], () => act('leave'));
+  if (S.relief) prepare(relief, closeRelief);
 }

@@ -609,7 +609,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
   /** Where each held run's files live, for the optional syncs. */
   const runsHeld = new Map<string, { readonly model: string; readonly root: string; readonly manifest: Run['manifest'] }>();
   /** Rewrites the pack's runs in one transaction, unless another tab deleted or moved the pack meanwhile; `patch` records how far the area is filled. */
-  const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'airspaceTag' | 'airspaceFormat' | 'siteVersion' | 'syncedAt' | 'checkedAt'> = {}) => {
+  const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'pointTopUp' | 'map' | 'airspaceTag' | 'airspaceFormat' | 'siteVersion' | 'syncedAt' | 'checkedAt'> = {}) => {
     const tx = deps.store.transaction(['packs', 'meta'], 'readwrite'), store = tx.objectStore('packs');
     const [current, text] = await Promise.all([store.get(id), tx.objectStore('meta').get('withdrawn')]);
     signal.throwIfAborted();
@@ -687,6 +687,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     // The basemap downloads beside the forecasts: its failure waits until they are stored, and theirs stops it.
     const beside = new AbortController();
     let pointsMissed = false, stale = false, unpromoted = false;
+    let pointTopUp: boolean | undefined;
     const basemap = assets?.basemap(step, AbortSignal.any([signal, beside.signal])).then(() => undefined, (error: unknown) => error);
     const checkedPoints = new Set<string>();
     const hasFallback = (builds: readonly PackBuild[], model: string, excludeBuildId: string, at: number): boolean =>
@@ -760,7 +761,10 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
       stale = Boolean(first.moved) && (unpromoted || pack.builds.some(build => kept(build) && !takes(build) && build.held && keptUntil(build) > now()));
       await save(current => current.filter(kept).map(markRetained), { moved: stale });
       // The launches' forecasts, for every remaining held run the pack holds: a launch saved since the last sync joins here. Only a model's latest run can leave the pack short.
-      for (const build of pack.builds) if (build.held && points.length && !checkedPoints.has(build.buildId)) pointsMissed = !(await fetchPoints(build)) && wanted.some(entry => entry.latestBuildId === build.buildId) || pointsMissed;
+      for (const build of pack.builds) {
+        if (!build.held || !points.length || checkedPoints.has(build.buildId)) continue;
+        if (!await fetchPoints(build) && wanted.some(entry => entry.latestBuildId === build.buildId)) pointTopUp = true;
+      }
       while (pointSteps-- > 0) step();
       if (!assets) throw basemapFailure;
       const failure = await basemap;
@@ -781,7 +785,8 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     const incomplete = unpromoted || [...latestByModel.values()].some(build => buildMissing(build));
     const hasRetained = [...latestByModel.values()].some(build => Boolean(build.retained));
     await save(current => current, {
-      whole: !pointsMissed && !stale && !incomplete,
+      whole: !pointsMissed && !pointTopUp && !stale && !incomplete,
+      pointTopUp,
       map: true,
       airspaceTag: deps.airspaceTag,
       airspaceFormat: deps.airspaceTag ? TILE_FORMAT : undefined,

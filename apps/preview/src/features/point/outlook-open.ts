@@ -1,6 +1,5 @@
-import { AUTO_MODEL_ID, normalizePoint, zoneClock, type GeoPoint } from '@av/client';
+import { AUTO_MODEL_ID, drawableFrames, normalizePoint, zoneClock, type GeoPoint } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
-import { renderedFrames } from '@av/contracts/publication';
 import { OUTLOOK_MODEL, type OutlookView, type PreviewContext } from '../../app/context';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { Site } from '../sites/site-catalog';
@@ -32,7 +31,7 @@ export async function openDay(ctx: PreviewContext, commands: PreviewCommands, da
   // Zoomed out with no place near the centre, the centre means nothing: ask for a place instead.
   if (!at) { commands.hint(`Pick a place first, then ${new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' })} ${Number(day.slice(8))}`); return; }
   // Picked in the place's own zone, the one its Windgram draws days in.
-  const timeZone = resolveSiteTimeZone(at.lat, at.lon).timeZone, frames = build.manifest.frames, mapCount = renderedFrames(build.manifest).length;
+  const timeZone = resolveSiteTimeZone(at.lat, at.lon).timeZone, frames = build.manifest.frames, mapCount = drawableFrames(build).length;
   const indices = frames.flatMap((frame, index) => zoneClock(Date.parse(frame.validTime), timeZone)?.day === day ? [index] : []);
   const outlook = indices.filter(index => index >= mapCount);
   const id = frames[nearestFrameIndexForDay(frames, outlook.length ? outlook : indices, timeZone, ARRIVAL_HOUR, 0)]?.id;
@@ -95,7 +94,7 @@ export async function openLinkDay(ctx: PreviewContext, commands: PreviewCommands
 export async function openNextDay(ctx: PreviewContext, commands: PreviewCommands, day: string): Promise<void> {
   const build = ctx.build(), frame = ctx.selectedFrame();
   if (!build || pressing) return;
-  const at = linkMs(day, Date.parse(renderedFrames(build.manifest).at(-1)!.validTime), ctx.forecast().timeZone);
+  const at = linkMs(day, Date.parse(drawableFrames(build).at(-1)!.validTime), ctx.forecast().timeZone);
   const next = ctx.forecastSession.autoNext(at), target = new Date(at).toISOString();
   ctx.history.cancelRestore();
   ctx.store.writer.intent({ requestedTime: target });

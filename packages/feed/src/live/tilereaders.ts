@@ -1,4 +1,4 @@
-/** The code that reads map tiles. It loads after the first draw. */
+/** Readers for map tiles in the first forecast. */
 import { createAirspace } from './airspace/index.ts';
 import { createMaps } from './maps/index.ts';
 

@@ -1,10 +1,9 @@
 /** The route on the map: its line in the colours of its verdicts, turnpoints to drag, and drawing by hand. */
 import { valueOf } from '@av/feed';
-import { remember } from './history.ts';
 import { trace, type MapDrag, type Stage } from '@av/map';
 import { between, isRoughAt, passingAt, simplified, wayReason, xNear, type Pos } from '@av/pilot';
 import { faiOverlay } from '@av/pilot/fai';
-import { format, isWide, placeText, render, representative, S, selectTurn } from '@av/state';
+import { cancelRouteDrag, format, isWide, placeText, render, representative, S, selectTurn } from '@av/state';
 import { drawn } from '@av/tokens';
 import { FAI_DASHES, faiPalette } from '@av/tokens/fai';
 import { iconSvg, markSvg } from '@av/ui';
@@ -28,17 +27,24 @@ const APART = 6;
 const BUMP = 14;
 /** A drag that changes the line, as one step for undo. */
 function drag(lineTo: (at: Pos) => readonly Pos[], done: () => readonly Pos[]): MapDrag {
+  const { route } = S;
+  let points = route.points;
+  const ownsLine = () => S.route === route && route.points === points;
   return {
     move(to) {
-      if (!S.route.isDragged) remember();
-      S.route.isDragged = true;
+      if (!ownsLine()) return;
       pull(lineTo(to));
+      points = route.points;
       render();
     },
     end() {
-      if (!S.route.isDragged) return;
-      S.route.isDragged = false;
+      if (!ownsLine() || !route.beforeDrag) return;
       settle(done());
+      render();
+    },
+    cancel() {
+      if (!ownsLine()) return;
+      cancelRouteDrag();
       render();
     }
   };

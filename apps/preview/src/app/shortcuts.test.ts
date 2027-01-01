@@ -29,12 +29,13 @@ it('opens the point forecast at the map center with F or the button, and Escape 
   let open = false, full = false;
   const commands = { forecastAtCenter: vi.fn(() => { open = true; doc.activeElement = body; }) } as unknown as PreviewCommands;
   const controller = new AbortController();
-  const search = Object.assign(new Element(), { click: vi.fn() });
-  const root = Object.assign(new EventTarget(), { querySelector: (selector: string) => selector === '#point-body' ? body : selector === '#site-search-open' ? search : null });
+  const shell = { openSearch: vi.fn(), openHelp: vi.fn() };
+  const root = Object.assign(new EventTarget(), { querySelector: (selector: string) => selector === '#point-body' ? body : null });
   installShortcuts({
+    shell,
     root: root as unknown as HTMLElement, signal: controller.signal,
     store: { view: { intent: { value: {} }, wind: { value: { supported: false } } } } as unknown as PreviewStore, commands,
-    popovers: { closeTop: () => false, pressOutside: () => false, open: [] },
+    popovers: { closeTop: () => false, open: [] },
     point: { isOpen: () => open, back: () => { if (full) full = false; else open = false; }, isFull: () => full },
     stepFrame: () => false,
     route: { escape: () => false, key: event => event.key === 'Delete' }
@@ -49,7 +50,9 @@ it('opens the point forecast at the map center with F or the button, and Escape 
   expect(key('Delete').defaultPrevented).toBe(true);
   expect(key('Backspace').defaultPrevented).toBe(false);
   expect(key('/').defaultPrevented).toBe(true);
-  expect(search.click).toHaveBeenCalledOnce();
+  expect(shell.openSearch).toHaveBeenCalledOnce();
+  expect(key('?').defaultPrevented).toBe(true);
+  expect(shell.openHelp).toHaveBeenCalledOnce();
   expect(key('f').defaultPrevented).toBe(true);
   key('f', body, true);
   expect(commands.forecastAtCenter).toHaveBeenCalledOnce();
@@ -96,7 +99,7 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
     root: root as unknown as HTMLElement, signal: controller.signal,
     store: { view: { intent: { value: intent }, forecast: { value: { layers } }, wind: { value: { supported: true } } } } as unknown as PreviewStore,
     commands: commands as unknown as PreviewCommands,
-    popovers: { closeTop: () => false, pressOutside: () => false, open: [] },
+    popovers: { closeTop: () => false, open: [] },
     point: { isOpen: () => false, back() {} },
     stepFrame: () => true, stepDay: vi.fn(() => true), hint, singleKeys: () => singleKeys,
     zoom: { in: zoomIn, out: zoomOut, owns: target => (target as unknown) === canvas }
@@ -227,7 +230,7 @@ it('claims ←/→ before MapLibre on the map canvas, keeps Shift+arrows and +/-
       store: { view: { intent: { value: {} }, wind: { value: { supported: false } }, point: { value: pointState }, forecast: { value: forecastState } } } as unknown as PreviewStore,
       commands: { pointAction, toggleRoute } as unknown as PreviewCommands,
       route: { key: routeKey, escape: () => false },
-      popovers: { closeTop: () => false, pressOutside: () => false, get open() { return openPopovers; } },
+      popovers: { closeTop: () => false, get open() { return openPopovers; } },
       point: { isOpen: () => pointState.open, back() {} },
       stepFrame,
       singleKeys: () => singleKeys,

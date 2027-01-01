@@ -1,6 +1,7 @@
+import type { RefObject } from 'preact';
 import type { DisplayUnits, GeoPoint } from '@av/client';
 import { windSpeedUnitLabel } from '@av/contracts/units';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { register } from '../../app/dismiss-stack';
 import { Glyph } from '../../ui/glyphs';
 import { FIT_CROSS, FIT_OFF, FIT_ON, LAUNCH_GREEN, LAUNCH_INK, siteMarksVersion } from './launch-fit';
@@ -8,6 +9,7 @@ import { defaultName } from './saved-places';
 import { formatAway, formatPlace, formatSurfaceWind, type SearchMarks, type SiteHit, type SiteResultGroup } from './site-search';
 
 interface SiteSearchProps {
+  readonly openRef?: RefObject<() => void>;
   readonly units: DisplayUnits;
   readonly disabled: boolean;
   /** Starts loading the world's launches; resolves when a search may find more than before, false when they failed to load. */
@@ -34,7 +36,7 @@ const coords = (hit: SiteHit) => `${hit.lat.toFixed(4)}°, ${hit.lon.toFixed(4)}
  * next opening, selected. Before typing, the last row lists the launches nearest the user. Each launch shows the
  * map's wing with the map's green mark, or faded when off, for the hour on screen, and the first group holding a mark names that hour.
  */
-export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLocate, onOpen }: SiteSearchProps) {
+export function SiteSearch({ openRef, units, disabled, onPrepare, onFind, onMarks, onLocate, onOpen }: SiteSearchProps) {
   const [open, setOpen] = useState(false), [query, setQuery] = useState(''), [active, setActive] = useState<string | null>(null), [loaded, setLoaded] = useState(0);
   const [pressed, setPressed] = useState<readonly SiteResultGroup[] | null>(null);
   const [loading, setLoading] = useState(0), [failed, setFailed] = useState(false), [mine, setMine] = useState<GeoPoint | 'asked' | 'none' | null>(null);
@@ -46,6 +48,13 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
     const done = (ok: boolean) => { setLoading(count => count - 1); setLoaded(count => count + 1); setFailed(!ok); };
     void onPrepare().then(done, () => done(false));
   };
+  const show = () => {
+    if (disabled) return;
+    if (open) { input.current?.focus(); return; }
+    prepare();
+    setOpen(true);
+  };
+  useImperativeHandle(openRef ?? null, () => show);
   const close = (refocus: boolean) => { setOpen(false); setPressed(null); setActive(null); setMine(null); asked.current++; if (refocus) opener.current?.focus(); };
   const locate = () => {
     if (mine === 'asked') return;
@@ -118,7 +127,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
     <div id="site-search" class="site-search" ref={box}>
       <button
         id="site-search-open" class="site-search-open rail-button glass" ref={opener} type="button" aria-label="Search launches, towns, or coordinates" aria-keyshortcuts="/" aria-expanded={open} disabled={disabled}
-        onPointerEnter={prepare} onFocus={prepare} onClick={() => { prepare(); if (open) close(false); else setOpen(true); }}
+        onPointerEnter={prepare} onFocus={prepare} onClick={open ? () => close(false) : show}
       >
         <Glyph id="search" width={18} height={18} />
       </button>

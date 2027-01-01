@@ -1,9 +1,9 @@
+import { glideOpen } from './exclusive-panels';
 import { effect, signal } from '@preact/signals';
 import type { GeoPoint, PointSeries } from '@av/client';
 import type { Turnpoint } from '@av/client/route/model';
 import type { RouteProfile } from '../features/route/route-profile';
 import type { footprint, Glide3DPayload, Launch } from '../features/glide/glide-view';
-import { glideOpen } from './exclusive-panels';
 import { offlineFixture } from './services';
 
 interface SnowglobeGlideSample {

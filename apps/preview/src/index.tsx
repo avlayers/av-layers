@@ -74,13 +74,13 @@ async function start(root: HTMLElement): Promise<void> {
     routePlanner: () => { const early = routePlanner; routePlanner = null; return early ?? loadRoutePlanner(); }
   });
   activeApp = app;
-  const unmount = mountApp(app, root);
+  const shell = mountApp(app, root);
   if (import.meta.hot) import.meta.hot.dispose(() => {
     app.dispose();
     activeApp = null;
-    unmount();
+    shell.unmount();
   });
-  app.start(root);
+  app.start(root, shell);
   if (params.has('perf')) void import('./platform/perf-readout').then(({ installPerfReadout }) => installPerfReadout(root));
 }
 

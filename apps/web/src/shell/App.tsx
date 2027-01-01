@@ -7,35 +7,37 @@ import {
   isShort,
   isStill,
   isWide,
-  lazyUntilLoaded,
   listWidth,
-  loaded,
   paneWidth,
   S,
   type Message
 } from '@av/state/view';
+import { part, usePart } from '../parts/lazy.ts';
 import { land } from '@av/tokens';
 import { Icon, Loading } from '@av/ui';
 import { MapView } from '../map/MapView.tsx';
 import { ReliefView } from '../parts/doors.tsx';
 import { Cover } from './Cover.tsx';
+import { useMessage } from './message.ts';
 import { Phone } from './Phone.tsx';
 import { isDarkPage } from '../paint/look.ts';
 
 /** The wide layout is loaded only on wide screens. */
-const wide = lazyUntilLoaded(async () => (await import('./wide/Wide.tsx')).Wide);
+const wide = part(() => import('./wide/Wide.tsx').then(m => m.Wide));
 function WideLayout() {
-  const Wide = loaded(wide);
+  const Wide = usePart(wide);
   return Wide && <Wide />;
 }
-function Toast({ of: { icon, words, undo } }: { readonly of: Message }) {
+function Toast({ of }: { readonly of: Message }) {
+  const { icon, words, undo } = of;
+  useMessage(of, !!undo && !!S.full);
   const text = (
     <>
       <Icon id={icon} />
       {words}
     </>
   );
-  if (!undo) return <div class="toast">{text}</div>;
+  if (!undo || S.full) return <div class="toast">{text}</div>;
   return (
     <button class="toast" data-act={undo} aria-label={`${words}. Undo`}>
       {text}

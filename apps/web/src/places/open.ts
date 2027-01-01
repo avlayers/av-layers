@@ -29,14 +29,15 @@ export const PLACE_SCALE = 1.3;
 const FAR = 0.6;
 
 /** Opens the pane of a place on the open page. Over a route it has its own time, the hour of the map, and the route keeps its start. */
-function openLaunch({ page = launchPage(S), t }: Opening): void {
+function openLaunch({ page = launchPage(S), t, arrival }: Opening): void {
   const isOverRoute = S.pane === 'route';
   const tall = S.tall && page !== null;
   /* the next launch is read at the height that was touched in the charts of this one */
   const probe = S.pane === 'launch' ? S.probe : null;
   endNaming();
   if (t !== undefined && !isOverRoute) S.t = t;
-  openPane('launch', isOverRoute ? { page, t: t ?? mapHour() } : { page });
+  if (arrival) openPane('launch', { page, arrival });
+  else openPane('launch', isOverRoute ? { page, t: t ?? mapHour() } : { page });
   assign(S, { tall, probe });
 }
 export function openSpot(spot: Spot, opening: Opening = {}): void {

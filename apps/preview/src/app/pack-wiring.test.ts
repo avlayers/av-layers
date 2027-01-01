@@ -244,7 +244,7 @@ describe('createPackWiring startup gating', () => {
       for (const pack of packs.state().packs) await db.put('packs', {
         ...pack, whole: true, siteVersion: SITE_TILES.version, airspaceTag: AIRSPACE_TAG, builds: [build]
       });
-      await markPoint(db, build.buildId, oldest);
+      for (const site of saved) await markPoint(db, build.buildId, site);
       saved.unshift({ lat: 39, lon: 7, name: 'New' });
       env.wiring.saved();
       await waitFor(() => expect(packs.state().packs).toHaveLength(9));

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { bareSpot, DEFAULT_LIMITS, encodePoints, IMPERIAL, kmh, METRIC, toKmh, xy } from '@av/pilot';
+import { storedRoute } from '@av/versions';
 import { LOOSE, STRICT } from '../../../pilot/test/limits.ts';
 import { UNNAMED } from '../placename.ts';
 import { reset, S } from '../state.ts';
@@ -270,7 +271,7 @@ describe('settings from a link', () => {
     S.route.includeControlled = 'include';
     S.routes = [{ id: 'a', name: 'XC', points: KEPT, controlled: 'include' }];
     save(store);
-    expect(own.get('av.route.controlled')).toBe(encodePoints(KEPT));
+    expect(storedRoute(own.get('av.route.v1')!, store)).toEqual({ line: encodePoints(KEPT), controlled: true });
     borrowSettings(() => {
       S.route.controlled = undefined;
     });

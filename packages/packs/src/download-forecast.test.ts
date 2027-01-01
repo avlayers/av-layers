@@ -9,8 +9,9 @@ import { routePackReads } from '../../client/src/client-route';
 import { renderedFrames } from '@av/contracts/publication';
 import { fixturePointSample } from '~tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
-import { A, API, B, BOUNDS, cacheStorage, createPackNetwork, gridsOf, layoutOf, live, manifestOf, manifests, NOW, sha } from '~tests/pack-download-fixture';
+import { A, API, B, BOUNDS, cacheStorage, createPackNetwork, gridsOf, layoutOf, live, manifestOf, manifests, NO_SETTINGS, NOW, sha } from '~tests/pack-download-fixture';
 import { fromPack } from './parent';
+import { createPacks } from './session';
 import { createHeldResponder } from './worker';
 import * as staticAssets from './assets';
 import { VECTOR_TILEJSON_URL } from './sources';
@@ -386,15 +387,35 @@ it('leaves a pack whose launch forecast failed short of whole, and fetches only 
   expect(again.seen.some(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url))).toBe(false);
 });
 
-it('leaves a saved area short of whole when a launch added later fails on the run it already holds', async () => {
-  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), caches = cacheStorage();
-  expect((await syncPack(deps(network({ buildId: A }).fetchImpl, caches), pack.id, live)).whole).toBe(true);
-  const launch = { lat: 45.5, lon: 6.5 };
-  await db.put('packs', { ...(await db.get('packs', pack.id))!, points: [launch], added: [launch] });
-  const failed = network({ buildId: A, status: url => url.includes('/sample?') ? 503 : undefined });
-  await syncPack(deps(failed.fetchImpl, caches), pack.id, live);
-  expect(failed.seen.some(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url))).toBe(false);
-  expect(await db.get('packs', pack.id)).toMatchObject({ whole: false, builds: [{ buildId: A, held: true }] });
+it.each(['point', 'area', 'retained', 'fallback'])('repairs a launch added to a held run (%s)', async retry => {
+  const id = 'alps', launch = { lat: 45.5, lon: 6.5 };
+  let unavailable = true;
+  const { seen, fetchImpl } = network({ buildId: A, status: url => unavailable && url.includes('/sample?') ? 503 : undefined });
+  const next = retry === 'fallback' ? network({ buildId: B, cycle: '2026-10-30T06:00:00.000Z', status: url => url.includes('/lift-') ? 404 : undefined })
+    : retry === 'retained' ? network({ buildId: A, catalog: [{ model: 'gfs', available: false }] }) : null;
+  const packs = createPacks({ api: API, origin: 'https://app.test', airspaceTag: '', caches: cacheStorage(), settings: NO_SETTINGS, now: () => NOW,
+    fetch: (input, init) => !unavailable && next && !String(input).includes(A) ? next.fetchImpl(input, init) : fetchImpl(input, init) });
+  try {
+    await packs.add({ id, name: 'Alps', bounds: BOUNDS });
+    expect((await db.get('packs', id))?.whole).toBe(true);
+    seen.length = 0;
+    await packs.sync({ launches: [], recent: [launch], route: null }, true);
+    expect(seen.some(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url))).toBe(false);
+    expect(await db.get('packs', id)).toMatchObject({ whole: false, pointTopUp: true, builds: [{ buildId: A, held: true }] });
+    unavailable = false;
+    seen.length = 0;
+    if (retry === 'point') await packs.addPoint(id, launch);
+    else await packs.sync(undefined, true, id);
+    expect(await hasPoint(db, A, launch)).toBe(true);
+    const repaired = (await db.get('packs', id))!;
+    expect(packWhole(repaired, '', NOW)).toBe(retry !== 'fallback');
+    expect(repaired.pointTopUp).toBeUndefined();
+    expect((await heldBuilds(db, NOW)).latest.get('gfs')?.buildId).toBe(A);
+    expect(packRetained(repaired)).toBe(retry === 'retained');
+    if (retry === 'fallback') expect(repaired.builds[1]).toMatchObject({ buildId: B, held: false });
+    expect(repaired.builds[0]?.missing).toBeUndefined();
+    expect((next?.seen ?? seen).some(url => url.endsWith('/catalog'))).toBe(retry !== 'point');
+  } finally { packs.dispose(); }
 });
 
 it('refuses a span answer that arrives short, and holds nothing of the run', async () => {

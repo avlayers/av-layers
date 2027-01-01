@@ -1,11 +1,11 @@
+import { routeAside, glideOpen } from '../../app/exclusive-panels';
 import { decodeRoute, encodeRoute, pointAlong, type Turnpoint } from '@av/client/route/model';
-import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_RECENT_KEY } from '@av/versions';
+import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_RECENT_KEY, compatibleRoute, routeRecord, storedRoute } from '@av/versions';
 import type { Map } from 'maplibre-gl';
-import { glideOpen } from '../../app/exclusive-panels';
 import { offlineAfter, offlineRoute, routePackBounds, setOfflineRoute } from '../../app/pack-wiring';
-import { clearStoredRoutes, routeAside } from '../../app/route-wiring';
+import { clearStoredRoutes } from '../../app/route-wiring';
 import { apiBaseUrl } from '../../app/services';
-import { readStored, writeStored } from '../../platform/storage';
+import { readStored, safeStorage, writeStored } from '../../platform/storage';
 import { distanceM } from '../map/mercator';
 import { createRoutePlanner, type PlannerEdits, type RoutePlanner } from './route-planner';
 import { withRecent } from './route-recent';
@@ -130,15 +130,13 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
    * untouched. A stored route it replaces other than by an edit joins ⋯; the route kept offline follows `offlineAfter`.
    */
   function remember(points: readonly Turnpoint[], edited = false): void {
-    const before = encodedNow, stored = readStored(ROUTE_KEY), kept = offlineRoute();
+    const before = encodedNow, stored = storedRoute(readStored(ROUTE_KEY), safeStorage()), kept = offlineRoute();
     encodedNow = encodeRoute(points);
-    if (placed.has(encodedNow)) return;
-    if (stored && stored !== encodedNow && !(edited && before === stored)) {
-      addRecent(stored, readStored(ROUTE_CONTROLLED_KEY) === stored);
+    if (!saveRoute()) return;
+    if (stored && stored.line !== encodedNow && !(edited && before === stored.line)) {
+      addRecent(stored.line, stored.controlled);
       wrote = null;
     }
-    rememberWarning();
-    writeStored(ROUTE_KEY, encodedNow);
     const next = offlineAfter(kept, before, encodedNow, edited, routePackBounds(points) !== null);
     if (next !== kept && setOfflineRoute(next, deps.hint)) {
       // The pack goes with a route past one pack, and follows one edited within it.
@@ -146,8 +144,15 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     }
   }
 
-  function rememberWarning(): void {
-    if (encodedNow && !placed.has(encodedNow)) writeStored(ROUTE_CONTROLLED_KEY, planner?.routeControlled ? encodedNow : null);
+  function saveRoute(): boolean {
+    if (!encodedNow || placed.has(encodedNow)) return false;
+    const record = routeRecord(encodedNow, !!planner?.routeControlled);
+    if (!writeStored(ROUTE_KEY, compatibleRoute(record, safeStorage()))) {
+      deps.hint("Couldn't save route");
+      return false;
+    }
+    writeStored(ROUTE_CONTROLLED_KEY, null);
+    return true;
   }
 
   function addRecent(encoded: string, controlled: boolean, replaces: string | null = null): void {
@@ -183,11 +188,12 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       // The last route comes back only where the map already shows it: the button never moves the map.
       const map = ctx.live.map, kept = readStored(ROUTE_KEY);
       const resume = !kept || kept === closed?.stored ? closed : null;
-      const last = resume?.points ?? (kept ? decodeRoute(kept) : null);
+      const stored = storedRoute(kept, safeStorage());
+      const last = resume?.points ?? (stored ? decodeRoute(stored.line) : null);
       const shown = map && last && inView(map, last) ? last : null;
       const briefing = shown && resume
         ? resume.requestedTime === ctx.intent().requestedTime ? resume.briefing : { ...resume.briefing, routeAt: null }
-        : shown && kept && readStored(ROUTE_CONTROLLED_KEY) === kept ? { routeControlled: true } : undefined;
+        : shown && stored?.controlled ? { routeControlled: true } : undefined;
       open(shown, { orDefault: true, push: true, briefing });
     },
     fromPoint(at, adds = false) {
@@ -236,7 +242,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       const push = !!pushIfCurrent;
       if (encoded === encodedNow && planner) {
         planner.restoreBriefing(briefing);
-        rememberWarning();
+        saveRoute();
         return;
       }
       // Back records the route; the page's teardown does not.

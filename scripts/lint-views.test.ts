@@ -26,7 +26,13 @@ it.each([
   expect(await problems(code, 'apps/web/src/launch/commands.ts')).not.toContain('no-restricted-imports');
 });
 
-it.each(['Object.assign(map, { layer: null });', "Reflect.set(map, 'layer', null);"])('keeps %s out of views', async code => {
+it.each([
+  'Object.assign(map, { layer: null });',
+  "Object['assign'](map, { layer: null });",
+  'const set = Object.assign; set(map, { layer: null });',
+  'const { assign } = Object; assign(map, { layer: null });',
+  "Reflect.set(map, 'layer', null);"
+])('keeps %s out of views', async code => {
   expect(await problems(code)).toEqual(['no-restricted-properties']);
   expect(await problems(code, 'apps/web/src/launch/commands.ts')).toEqual([]);
 });
@@ -44,6 +50,9 @@ it.each(["void fetch('/v1/catalog');", "localStorage.setItem('a', 'b');", "sessi
 it.each([
   "import { isOnline, S } from '@av/state/view'; export const t = isOnline() ? S.t : 0;",
   'export const B = () => <button onClick={() => undefined} />;',
+  'export const copy = (base: object) => ({ ...base, day: 2 });',
+  'export const A = () => <span>Clear the route to start over from this place</span>;',
+  "export const A = () => <span>{'Clear the route to start over from this place'}</span>;",
   'let n = 0; n++; n = 2; export { n };',
   'const next = [0, 1]; next[0] = 2;',
   'last.current = 1;',

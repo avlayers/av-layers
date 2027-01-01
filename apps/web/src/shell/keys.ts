@@ -17,6 +17,7 @@ import {
   type Command
 } from '@av/state';
 import { sliderOf } from '../dom/touch.ts';
+import { pickerCoversTool, tapFor } from '../map/tools.ts';
 import { mapStage } from '../map/stage.ts';
 import { paneView } from '../parts/panes.ts';
 
@@ -44,7 +45,7 @@ const STEPS: Commands = {
 const KEYS: Commands = {
   n: 'now',
   '/': 'show:search',
-  f: () => (isIn3d() ? 'relief-tap' : `tap:${S.map.x},${S.map.y}`),
+  f: () => tapFor(isIn3d() ? 'relief-tap' : `tap:${S.map.x},${S.map.y}`),
   b: 'board',
   g: 'glide',
   x: 'route',
@@ -110,17 +111,17 @@ const command = (text: Command) => (): void => {
   act(text);
 };
 const isPress = (key: string): boolean => key === 'Enter' || key === ' ';
-function whileTyping({ key }: KeyboardEvent): Action {
+function whileTyping(key: string, target: Element): Action {
   if (key === 'Escape') return command('back');
   if (key !== 'Enter') return null;
-  if (S.naming) return command('named');
-  return S.full === 'search' ? command('go-first') : null;
+  if (target.matches('[data-type=search]')) return command('go-first');
+  return target.matches('[data-type=name]') ? command('named') : null;
 }
 /** In the search the arrow keys move between the field and the results. */
 function amongResults(key: string, focus: Element): Action {
   const by = { ArrowDown: 1, ArrowUp: -1 }[key];
   if (S.full !== 'search' || !by) return null;
-  const stops = [...document.querySelectorAll<HTMLElement>('.page :is([data-type=search], .line)')];
+  const stops = [...document.querySelectorAll<HTMLElement>('.page:not([data-leaving]) :is([data-type=search], .line)')];
   const next = stops[stops.indexOf(focus as HTMLElement) + by];
   return next ? () => next.focus() : null;
 }
@@ -175,8 +176,11 @@ function nameOf({ key, code, shiftKey }: KeyboardEvent): string {
 }
 /** Undo. With Shift it means redo, which there is not. */
 function withControl({ key, shiftKey }: KeyboardEvent): Action {
-  const undo = S.full ? undefined : paneView(S.pane)?.undo;
+  const undo = S.full || pickerCoversTool() ? undefined : paneView(S.pane)?.undo;
   return key === 'z' && !shiftKey && undo ? command(undo) : null;
+}
+function onControl(key: string, target: Element): Action {
+  return amongResults(key, target) ?? onChoice(key, target) ?? onSlider(key, target) ?? onDrawing(key, target);
 }
 function actionOf(event: KeyboardEvent, root: HTMLElement): Action {
   if (event.isComposing || event.defaultPrevented) return null;
@@ -184,14 +188,13 @@ function actionOf(event: KeyboardEvent, root: HTMLElement): Action {
   const key = nameOf(event);
   const { target } = event;
   if (!(target instanceof Element)) return null;
-  if (target.matches('input,textarea')) return amongResults(key, target) ?? whileTyping(event);
-  if (metaKey || ctrlKey) return withControl(event);
   const isInside = root.contains(target);
+  if (target.matches('input,textarea'))
+    return isInside && !target.closest('[inert]') ? (amongResults(key, target) ?? whileTyping(key, target)) : null;
+  if (metaKey || ctrlKey) return withControl(event);
   if (altKey || (!isInside && target !== document.body)) return null;
   if (key === 'Escape') return command('back');
-  const own = isInside
-    ? (amongResults(key, target) ?? onChoice(key, target) ?? onSlider(key, target) ?? onDrawing(key, target))
-    : null;
+  const own = isInside ? onControl(key, target) : null;
   if (own || (isInside && isPressed(key, target))) return own;
   return isShortcut(key) ? shortcut(key, repeat) : null;
 }

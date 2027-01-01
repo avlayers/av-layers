@@ -263,8 +263,9 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       track(held.packs);
       await reload().catch(() => {});
     }
-    const id = model && rows[0]?.latestBuildId, decision = id && pending.get(id);
-    return decision && decision[4] !== id;
+    // The edge can still name a displaced run after the withdrawal left the write queue.
+    const id = model && rows[0]?.latestBuildId, decision = id && decisions.get(id);
+    return decision && decision[1] > at && decision[4] !== id;
   }
 
   /**

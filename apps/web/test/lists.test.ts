@@ -172,6 +172,14 @@ it('checks saved routes from map data when their rows are in view', async () => 
 describe('the search', () => {
   const names = (): readonly string[] => textsOf('.page .line > b');
   const NEARBY: Found = { kind: 'launch', name: 'Nearby', area: '', place: { lat: 47.12, lon: 11.32 } };
+  it.each([-1, 1])('ranks saved pins across the date line from side %i', async side => {
+    const pin = (name: string, lon: number) => bareSpot({ id: name, name, area: '', kind: 'pin', lat: 0, lon });
+    S.me = { at: xy(0, side * 179.99), ms: Date.now() };
+    S.saved = [pin('Further', side * 179), pin('Nearest', -side * 179.99)];
+    await go('show:search');
+    expect(names().slice(0, 2)).toEqual(['Nearest', 'Further']);
+    expect(textOf('.page .line > span')).toMatch(/^2.*km$/);
+  });
   it('has distances only from the position of the pilot', async () => {
     const results: readonly Found[] = [{ kind: 'town', name: 'Neustift', area: '', place: { lat: 47.11, lon: 11.31 } }];
     use(changed({ find: () => ready(results) }));

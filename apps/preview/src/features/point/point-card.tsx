@@ -1,3 +1,4 @@
+import { routeAside } from '../../app/exclusive-panels';
 import { online } from '../../platform/network';
 import { hasPacks } from '../packs/pack-flag';
 import { baseUnitSystem, type DisplayUnits, type GeoPoint, formatAltitude, formatClimbRate, outsideCoverageLabel, zoneDateKey } from '@av/client';
@@ -16,7 +17,6 @@ import { LONG_PRESS_MS } from '../../shell/gesture-tokens';
 import { positionTip, TermTip } from '../../ui/term-tip';
 import type { AirspaceInspectorProps } from '../airspace/airspace-inspector';
 import { ParentCheck } from './parent-check';
-import { routeAside } from '../../app/route-wiring';
 import { POINT_ACTIONS, ADD_TO_ROUTE, type PointActionId } from './point-actions';
 import { RIDGE_EXPERIMENTAL_LABEL, RIDGE_EXPERIMENTAL_NOTE } from '../ridge/ridge-status';
 import { climbSwatch } from './tier-colours';

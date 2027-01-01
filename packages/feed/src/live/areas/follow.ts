@@ -6,7 +6,7 @@ import { MINUTE_MS } from '@av/air/math';
 import { launchPack } from '@av/packs/ids';
 import { iosBrowserTab, keepToasted } from '@av/packs/keep';
 import { autoDownload, readPolicy } from '@av/packs/policy';
-import { inRange, type Packs, type SavedPlaces } from '@av/packs/session';
+import { inRange, type AreaPacks, type SavedPlaces } from '@av/packs/session';
 import { packWhole, servedBuilds } from '@av/packs/store';
 import { PACKS_KEY } from '@av/versions';
 import type { OfflineHost } from './index.ts';
@@ -25,7 +25,7 @@ function followed({ launches, route }: SavedPlaces): { readonly ids: string; rea
 }
 
 interface FollowOptions {
-  readonly packs: Packs;
+  readonly packs: AreaPacks;
   readonly host: OfflineHost;
   readonly airspaceTag: string;
   /** Resolves once the first forecast is on screen. */

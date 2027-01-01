@@ -162,6 +162,8 @@ describe('searchSites', () => {
     expect(parsePoint('geo:45.8142,6.2470?z=14')).toEqual({ lat: 45.8142, lon: 6.247 });
     expect(parsePoint('geo:45.8142,6.2470,1240;u=35')).toEqual({ lat: 45.8142, lon: 6.247 });
     expect(parsePoint('geo:45.8142,6.2470,1240?z=14')).toEqual({ lat: 45.8142, lon: 6.247 });
+    expect(parsePoint('−33.4500, −70.6500')).toEqual({ lat: -33.45, lon: -70.65 });
+    expect(parsePoint("−0°27' −70°39'")).toEqual({ lat: -0.45, lon: -70.65 });
     // Invalid / out-of-range
     expect(parsePoint('91, 7')).toBeNull();
     expect(parsePoint('-91, 7')).toBeNull();

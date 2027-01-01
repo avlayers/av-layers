@@ -12,6 +12,7 @@ import {
   positionIn,
   render,
   S,
+  sameView,
   shownLayer
 } from '@av/state';
 import type { LandTheme } from '@av/tokens';
@@ -21,7 +22,7 @@ import { xcKey } from './fields.ts';
 import { landNow } from '../paint/look.ts';
 import { photoNow } from './photo.ts';
 import { paint, publishView } from './scene.ts';
-import { mapHour, openTool, tapFor } from './tools.ts';
+import { mapHour, openTool, pickerCoversTool, tapFor } from './tools.ts';
 
 type CreateGround = (look: LandTheme) => Promise<Ground>;
 let createGround: CreateGround | null = null;
@@ -53,12 +54,33 @@ function create(): Stage {
   const made = new Stage(
     S.map,
     {
+      tapGuard() {
+        const current = sameView();
+        // Only the latest forecast opens. Tools need every edit in order.
+        return superseded => current() && !S.route.beforeDrag && (!superseded || S.naming || !!openTool()?.tap);
+      },
       tap: at => act(tapFor(`tap:${placeText(at)}`)),
       longPress: at => act(`here:${placeText(at)}`),
       pressMark({ dataset: { mark } }) {
         if (mark) actText(tapFor(mark));
       },
-      startDrag: (mark, at) => openTool()?.take?.(mark?.dataset['id'] ?? null, at) ?? null,
+      startDrag(mark, at) {
+        if (pickerCoversTool() || S.full || S.relief) return null;
+        const drag = openTool()?.take?.(mark?.dataset['id'] ?? null, at);
+        if (!drag) return null;
+        // Pointer capture survives a switch away from the flat map.
+        const current = sameView();
+        return {
+          ...drag,
+          move(to) {
+            if (current()) drag.move(to);
+          },
+          end() {
+            if (current() || !drag.cancel) drag.end?.();
+            else drag.cancel();
+          }
+        };
+      },
       moved() {
         handOver();
         leaveSections();
@@ -88,8 +110,8 @@ let shown: { readonly land: LandTheme; readonly photo: Photo | null } | null = n
 /** When this changes, the coloured layer cross-fades. */
 let shownColours = '';
 /** Runs after every render of the page. */
-export function syncMap(): void {
-  if (!stage) return;
+export function syncMap(finish: () => void): void {
+  if (!stage) return finish();
   const photo = photoNow();
   const land = landNow();
   if (land !== shown?.land || photo !== shown.photo) {
@@ -100,7 +122,7 @@ export function syncMap(): void {
   const now = [layer, layer === 'xc' ? xcKey() : '', S.model, dayOf(mapHour())].join();
   if (shownColours && now !== shownColours && !S.scrub && !S.play) stage.crossFade('colours');
   shownColours = now;
-  stage.redraw();
+  stage.redraw(finish);
 }
 
 /** Attach the document's live map when the map host mounts. */

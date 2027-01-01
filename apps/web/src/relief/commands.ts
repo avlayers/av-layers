@@ -1,6 +1,18 @@
 /** Commands of the V2 3D view (`@av/route3d`). */
 import type { View } from '@av/pilot';
-import { act, assign, closeRelief, define, isIn3d, placeText, putOverPanes, render, S, stopPlay } from '@av/state';
+import {
+  act,
+  assign,
+  cancelRouteDrag,
+  closeRelief,
+  define,
+  isIn3d,
+  placeText,
+  putOverPanes,
+  render,
+  S,
+  stopPlay
+} from '@av/state';
 import type { Route3DBasemap, Route3DCameraMode, Route3DQuality } from '@av/route3d/contract';
 import { openView } from './open.ts';
 import { showAgain } from '../map/camera.ts';
@@ -20,6 +32,7 @@ import {
 let section: View | null = null;
 
 function enter(): void {
+  cancelRouteDrag();
   const { x, y, k } = S.map;
   section = { x, y, k };
   startOver([S.map.x, S.map.y]);

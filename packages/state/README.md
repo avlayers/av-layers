@@ -5,15 +5,14 @@ place, pane, time and settings, the commands that change them, and the forecast 
 verdict of what is open.
 
 ```ts
-import { act, assessNow, beginDraw, connect, define, endDraw, runBeforeDraw, S, setDraw, syncClock } from '@av/state';
+import { act, assessNow, connect, define, drawScreen, runBeforeDraw, S, setDraw, syncClock } from '@av/state';
 
-setDraw(() => {
-  beginDraw();
+setDraw(() => drawScreen(finish => {
   syncClock();
   runBeforeDraw();
   if (S.site) paint(S.site.name, assessNow(S.site).call.verdict);
-  endDraw();
-});
+  finish();
+}));
 connect(feed); // of @av/feed
 define({ words: () => void (S.words = !S.words) });
 act('words'); // the command of data-act="words"; draws in the next frame
@@ -26,8 +25,10 @@ act('words'); // the command of data-act="words"; draws in the next frame
   A command requests a draw. Other writers call `render()` afterwards.
 - [commands.ts](src/commands.ts) lists every command with its argument. Add a new one there,
   then `define` it.
-- Read forecasts between `beginDraw()` and `endDraw()`: the feed drops what a draw did
-  not ask for. `syncClock()` sets the time zone and the daylight of the open place, and
+- Read forecasts inside `drawScreen`. The page hands its finish callback to the map.
+  Updates sharing a frame keep all visible requests until the map draws or skips it.
+  A resize or animation alone cannot release the page's requests.
+  `syncClock()` sets the time zone and the daylight of the open place, and
   `runBeforeDraw()` clears what was kept for the last draw.
 - `@av/state/link` reads and writes the address, `@av/state/store` the local storage. Both
   use the formats of v1. `@av/state/link/write` is the writer alone, for a dynamic import:

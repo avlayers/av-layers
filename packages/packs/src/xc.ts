@@ -1,6 +1,6 @@
 import { boundsOverlap } from '@av/contracts/geometry';
 import { xcTileBounds } from '@av/contracts/xc-file';
-import { decodeValidatedXcTile } from '@av/client/xc';
+import { decodeValidatedXcTile } from '@av/client/xc-tile';
 import type { OptionalSync } from './optional';
 import { pool } from './pool';
 

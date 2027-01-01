@@ -2,7 +2,7 @@ import { AUTO_MODEL_ID, drawableFrames, formatBuildFreshness, hourlyFrameCount, 
 import { toUnitPreferences } from '../platform/units';
 import { RIDGE_VISIBLE_ZOOM } from '../features/ridge/ridge-release';
 import { isobarsFar } from '../features/sky/isobars';
-import { renderedFrames, type ModelId } from '@av/contracts/publication';
+import type { ModelId } from '@av/contracts/publication';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { drawable, layerOptions, numericAvailable, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { cloudsPrecluded } from '../features/controls/field-overlays';
@@ -241,33 +241,32 @@ export function createDisplayOps(ctx: PreviewContext, replaceUrl: () => void): D
 
     prepareFrameIndex(index) {
       const current = ctx.build();
-      const frame = current && ctx.forecast().mapReady && !ctx.forecast().expired ? renderedFrames(current.manifest)[index] : undefined;
+      const frame = current && ctx.forecast().mapReady && !ctx.forecast().expired ? drawableFrames(current)[index] : undefined;
       if (frame) ops.prepareFrame(frame.id);
     },
 
     selectIndex(index, mode, fromTimeline = false) {
-      const current = ctx.build(), frames = current ? renderedFrames(current.manifest) : [], frame = frames[index];
+      const current = ctx.build(), frames = current ? drawableFrames(current) : [], frame = frames[index];
       if (!frame) return;
       if (fromTimeline || mode !== 'none') ctx.history.cancelRestore();
       if (!fromTimeline) live.timeline?.cancelGesture();
       const previous = frames.findIndex(item => item.id === ctx.selectedFrame());
       if (previous >= 0 && previous !== index) state.scrubDirection = index > previous ? 1 : -1;
-      if (ctx.intent().model === AUTO_MODEL_ID && ctx.intent().requestedTime !== frame.validTime) ctx.forecastSession.cancelAuto();
       ctx.forecastSession.commitFrame(frame.id, frame.validTime);
       ops.updateTimeUi(); live.point?.feature.followMapFrame(frame.id); ops.updateOverlay(); live.point?.feature.syncSelection();
       if (mode !== 'none') {
         replaceUrl();
-        if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
+        void ctx.forecastSession.loadAuto();
       }
     },
 
     selectFrameById(id) {
       const cancelled = live.timeline?.cancelGesture();
       const current = ctx.build();
-      const index = current ? renderedFrames(current.manifest).findIndex(frame => frame.id === id) : -1;
+      const index = current ? drawableFrames(current).findIndex(frame => frame.id === id) : -1;
       if (index >= 0) { ops.selectIndex(index, 'replace'); return; }
       if (cancelled?.changed) replaceUrl();
-      if (cancelled?.changed && ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
+      if (cancelled?.changed) void ctx.forecastSession.loadAuto();
     },
 
     syncTimeZone(point) {

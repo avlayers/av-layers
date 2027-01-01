@@ -2,6 +2,7 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { sceneGaps } from '@av/route3d/console';
 import { Loading } from '@av/ui';
+import { useGlideParts } from './open.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { free3DGeometry } from './bridge.ts';
 import { FlightConsole } from './route3d-chrome.tsx';
@@ -37,6 +38,7 @@ function Dock({ s, width }: { readonly s: Session; readonly width: number }) {
 
 export function Route3DStage() {
   const hostRef = useRef<HTMLDivElement>(null);
+  useGlideParts();
   const s = prepareRoute3DView();
   const geo = free3DGeometry(s.layout);
   const lacks = sceneGaps(s.data, s.groundStatus);

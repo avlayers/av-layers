@@ -15,13 +15,19 @@ const TYPING = 'input,select,textarea,[contenteditable],[contenteditable] *,[rol
 const INTERACTIVE = 'button,summary,a[href],[role="button"],[role="link"],[role="option"],[role="menuitem"],[role="tab"],[role="switch"],[role="dialog"],details[open]';
 const OPACITY_STEP = 0.1;
 
+export interface ShellActions {
+  openHelp(): void;
+  openSearch(): void;
+}
+
 interface ShortcutOptions {
+  readonly shell?: ShellActions;
   readonly root: HTMLElement;
   readonly signal: AbortSignal;
   readonly store: PreviewStore;
   readonly commands: PreviewCommands;
   /** Open popovers; Escape and a press outside close the top one. */
-  readonly popovers: Pick<DismissStack, 'closeTop' | 'pressOutside' | 'open'>;
+  readonly popovers: Pick<DismissStack, 'closeTop' | 'open'>;
   /** `back` goes one level: full screen to the Windgram, the Windgram to the card, the card to closed. */
   readonly point: { isOpen(): boolean; back(): void; isFull?(): boolean };
   /** Steps the selected frame by ±1, or returns false when no live build is shown. */
@@ -49,7 +55,7 @@ function letterOf(event: KeyboardEvent): string | null {
 }
 
 /**
- * Keyboard shortcuts and outside-press dismissal; the `?` sheet (`shell/help.tsx`) names every key. Escape closes
+ * Keyboard shortcuts; the `?` sheet (`shell/help.tsx`) names every key. Escape closes
  * the top popover, then goes back one level on the point. Single-character keys (fields, layers, units, opacity, peek, search,
  * themes, the point view) can be turned off from the `?` sheet; Escape, the arrows (hours) and Page
  * Up/Down (days) always work. A key whose target this view lacks says why. Closing a point opened
@@ -77,17 +83,16 @@ export function installShortcuts(options: ShortcutOptions): void {
     if (!popover) return;
     popover.open = !popover.open;
     // The list takes focus on its choice, so the arrow keys start there.
-    if (popover.open) (popover.querySelector<HTMLElement>('[aria-pressed="true"], button, input') ?? popover.querySelector<HTMLElement>('summary'))?.focus();
+    if (popover.open) {
+      const selected = popover.querySelector<HTMLElement>('[aria-pressed="true"]:not(:disabled)');
+      (selected ?? popover.querySelector<HTMLElement>('button:enabled, input:enabled') ?? popover.querySelector<HTMLElement>('summary'))?.focus();
+    }
   };
   /** Single-character shortcuts; true when the key was one. */
   const character = (event: KeyboardEvent): boolean => {
     const key = event.key, letter = letterOf(event), cur = intent();
-    if (key === '/') {
-      const input = root.querySelector<HTMLElement>('#site-search-panel input');
-      if (input) input.focus(); else root.querySelector<HTMLElement>('#site-search-open')?.click();
-      return true;
-    }
-    if (key === '?') { root.querySelector<HTMLElement>('#help-open')?.click(); return true; }
+    if (key === '/') { options.shell?.openSearch(); return true; }
+    if (key === '?') { options.shell?.openHelp(); return true; }
     // The map canvas handles + and - itself while it has focus.
     if ((key === '+' || key === '=' || key === '-') && !ownsTarget(event.target)) {
       if (key === '-') zoom?.out(); else zoom?.in();
@@ -215,5 +220,4 @@ export function installShortcuts(options: ShortcutOptions): void {
   });
   on('keyup', event => { if (event.code === 'Space') endSpacePeek(); });
   window.addEventListener('blur', endSpacePeek, listen);
-  on('pointerdown', event => { popovers.pressOutside(event.target); }, true);
 }

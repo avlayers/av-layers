@@ -1,4 +1,4 @@
-/** Late or rejected work must not leave a misleading picture, position or confirmation. */
+/** Late or rejected work must not leave a misleading forecast, position or confirmation. */
 import { expect, it, vi } from 'vitest';
 import { xy } from '@av/pilot';
 import { actText, momentText, msOf, S } from '@av/state';
@@ -7,7 +7,22 @@ import * as texts from '../src/share/text/index.ts';
 import { launchText } from '../src/share/text/launch.ts';
 import { routeText } from '../src/share/text/route.ts';
 import { linkTo } from '../src/share/send.ts';
-import { changed, find, go, open, press, said, settle, tap, use } from './app.ts';
+import { writeBack } from '../src/shell/writeback.ts';
+import { changed, find, go, open, pass, press, root, said, settle, tap, use } from './app.ts';
+
+it('leaves no pending save or storage listener on the next page', async () => {
+  await open('open:elfer');
+  const getItem = vi.fn(() => null);
+  const stop = writeBack(root, { getItem, setItem: vi.fn(), removeItem: vi.fn() });
+  actText('save');
+  stop();
+  dispatchEvent(new StorageEvent('storage', { key: 'wm.pilot.v1' }));
+  dispatchEvent(new Event('pagehide'));
+  await go('later:1');
+  root.dispatchEvent(new Event('wheel'));
+  await pass(500);
+  expect(getItem).not.toHaveBeenCalled();
+});
 
 function locate() {
   const requests: { ok: PositionCallback; fail: PositionErrorCallback }[] = [];
@@ -125,6 +140,58 @@ it.each(['time', 'feed'])('never sends the words of an older view after a %s cha
   await settle();
   await tap('[aria-label="Send link and forecast"]');
   expect(share.mock.calls.at(-1)?.[0]).toMatchObject({ text: launchText(S.site!, S.t) });
+});
+function delayedWrite() {
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<void>((_, fail) => {
+    reject = fail;
+  });
+  return { promise, reject };
+}
+it('does not replace a newer clipboard value with a late share fallback', async () => {
+  const pending = delayedWrite();
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal('navigator', { share: () => pending.promise, clipboard: { writeText } });
+  await open('open:elfer', 'show:share');
+  await tap('[aria-label="Send link and forecast"]');
+  await tap('[aria-label="Copy link"]');
+  pending.reject(new Error('denied'));
+  await settle();
+  expect(writeText).toHaveBeenCalledTimes(1);
+});
+it('drops a rejected clipboard write after leaving the original place', async () => {
+  const pending = delayedWrite();
+  vi.stubGlobal('navigator', { clipboard: { writeText: () => pending.promise } });
+  await open('open:elfer', 'show:share');
+  await tap('[aria-label="Copy link"]');
+  await go('shut', 'open:kreuzjoch');
+  pending.reject(new Error('denied'));
+  await settle();
+  expect(S.site?.id).toBe('kreuzjoch');
+  expect(document.querySelector('dialog[open]')).toBeNull();
+});
+it('does not prompt after leaving and reopening Export while a copy is pending', async () => {
+  const pending = delayedWrite();
+  const writeText = vi.fn(() => pending.promise);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  await open('route', 'route-load:stubai', 'route-page:send', 'route-copy');
+  expect(writeText).toHaveBeenCalledOnce();
+  await go('route-page:saved', 'route-page:send');
+  pending.reject(new Error('denied'));
+  await settle();
+  expect(document.querySelector('dialog[open]')).toBeNull();
+});
+it('does not reopen manual copy for an older request on the same page', async () => {
+  const pending = delayedWrite();
+  const writeText = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValueOnce(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  await open('open:elfer', 'show:share');
+  await tap('[aria-label="Copy link"]');
+  await tap('[aria-label="Copy link"]');
+  pending.reject(new Error('denied'));
+  await settle();
+  expect(writeText).toHaveBeenCalledTimes(2);
+  expect(document.querySelector('dialog[open]')).toBeNull();
 });
 it.each([
   undefined,

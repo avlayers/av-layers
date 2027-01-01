@@ -39,6 +39,7 @@ export async function downloadPoints(deps: { api: string; store: PackStore; cach
     }
   });
   const pinned = await api.latest(build.model as ModelId, { signal });
+  if (pinned.manifest.buildId !== build.buildId) return false;
   for (const point of points) {
     signal.throwIfAborted();
     if (!(await hasPoint(deps.store, build.buildId, point))) {
