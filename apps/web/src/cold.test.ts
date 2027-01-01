@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
+vi.hoisted(() => vi.resetModules());
 import { waitingFeed } from '@av/feed';
 import { S, act, connect, defineLazy, lazyCommands, isCommand, isLoadingCommand } from '@av/state';
 import './register.ts';

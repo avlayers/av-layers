@@ -83,6 +83,17 @@ describe('the line', () => {
     await go('route-undo');
     expect(S.routes).toEqual(saved);
   });
+  it('guards the hidden route against drag and Undo while Layers covers it', async () => {
+    await open('route', 'route-load:stubai', 'layers');
+    const { points, history } = S.route;
+    expect(history.length).toBeGreaterThan(0);
+    finger(mark('turn-1')).down(100, 100).to(160, 150).up();
+    await settle();
+    expect(S.route.points).toBe(points);
+    await press('z', { ctrlKey: true });
+    expect(S.route.points).toBe(points);
+    expect(S.isPicking).toBe(true);
+  });
   it('discards an interrupted edit before Back clears the selected turn', async () => {
     use(calmWeek());
     await open('route', 'route-load:stubai', 'route-pick:1');

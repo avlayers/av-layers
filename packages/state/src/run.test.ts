@@ -31,6 +31,7 @@ it('runs a command after its part has loaded', async () => {
 });
 it.each([
   ['pane', { pane: 'route' }],
+  ['3D view', { relief: 'open' }],
   ['page', { full: 'settings' }],
   ['launch', { site: launch('other') }]
 ] as const)('drops a command for a %s that is not open any more', async (_, change) => {
@@ -88,4 +89,24 @@ it.each(['back', 'layers'] as const)('cancels on %s even before the pane opens',
   expect(run.isLoadingCommand()).toBe(false);
   await settled();
   expect(route).not.toHaveBeenCalled();
+});
+
+it.each(['selection', 'line'])('drops a pending Glide when the route %s changes', async change => {
+  const glide = vi.fn();
+  state.S.pane = 'route';
+  state.S.route.selected = 0;
+  state.S.route.points = [
+    [1, 1],
+    [2, 2]
+  ];
+  run.defineLazy(['glide-from'], async () => run.define({ 'glide-from': glide }));
+  run.act('glide-from:1,1');
+  if (change === 'selection') state.S.route.selected = 1;
+  else
+    state.S.route.points = [
+      [3, 3],
+      [2, 2]
+    ];
+  await settled();
+  expect(glide).not.toHaveBeenCalled();
 });

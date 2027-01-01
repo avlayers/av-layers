@@ -2,6 +2,7 @@
 import {
   act,
   define,
+  showSection,
   foldPages,
   inPane,
   isPaneBeside,
@@ -21,7 +22,7 @@ export function readSection(page: LaunchPage): void {
 define({
   /** Follow a scroll without moving the pane or jumping to the start of the section. */
   'section-read'(page) {
-    S.page = page;
+    showSection(page);
   },
   /** Opens a page of the launch, or without a name the current hour. The tab of the open page opens all pages. */
   page(name) {
@@ -31,11 +32,11 @@ define({
     }
     const page = named(LAUNCH_PAGES, name);
     if (S.pane === 'launch' && S.page === page && !isPaneBeside()) S.tall = true;
-    S.page = page;
+    showSection(page);
   },
   /** The number of days in the windgram. */
   span(days) {
     S.span = SPANS.find(count => count === Number(days)) ?? 1;
-    if (!isWide()) S.page = 'windgram';
+    if (!isWide()) showSection('windgram');
   }
 });

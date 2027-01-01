@@ -28,16 +28,24 @@ let visit = 0;
 /** Test a completion against its original visit, including leaving and reopening the same place. */
 export function stillHere(): () => boolean {
   const start = visit;
-  const { pane, page, full, isPicking, site } = S;
+  const { pane, page, full, isPicking, site, relief } = S;
+  const { points, selected } = S.route;
   return () =>
     visit === start &&
     S.pane === pane &&
     S.page === page &&
     S.full === full &&
     S.isPicking === isPicking &&
+    S.relief === relief &&
+    S.route.points === points &&
+    S.route.selected === selected &&
     (!site || S.site?.id === site.id);
 }
 
+export function showSection(page: typeof S.page): void {
+  if (page !== S.page) visit++;
+  S.page = page;
+}
 export function openPage(page: FullPage): void {
   if (S.full === page) return;
   visit++;
@@ -115,6 +123,7 @@ export function putOverPanes(): void {
 export const isReliefLast = (): boolean => isIn3d() && !(S.pane && S.isOverRelief);
 /** Closes the 3D view at once. */
 export const closeRelief = (): void => {
+  if (S.relief) visit++;
   assign(S, { relief: null, fromLaunch: false, looksAt: null });
 };
 
@@ -161,9 +170,12 @@ export function openPane(pane: Pane, opening: Opening = {}): void {
   assign(S, { page: opening.page ?? null, isOverRelief: isIn3d() });
 }
 /** Closes the page of the pane. A launch then shows the picture of the hour only, and with `unfoldPages` its page again. */
-export const foldPages = (): void => assign(S, { lastPage: launchPage(S) ?? S.lastPage, page: null, tall: false });
+export function foldPages(): void {
+  assign(S, { lastPage: launchPage(S) ?? S.lastPage, tall: false });
+  showSection(null);
+}
 export function unfoldPages(): void {
-  S.page ??= S.lastPage;
+  if (!S.page) showSection(S.lastPage);
 }
 /** The time of a pane, expressed on the active clock for feed lookups. */
 export function timeOf(pane: Pane): number {

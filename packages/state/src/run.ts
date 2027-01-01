@@ -4,7 +4,7 @@ import type { ArgumentOf, Command, CommandName } from './commands.ts';
 import { render } from './frames.ts';
 import type { SignName } from './design.ts';
 import { stillHere } from './navigation.ts';
-import { S, type Message } from './state.ts';
+import { S } from './state.ts';
 
 type Run = (arg: string) => void;
 const commands = new Map<string, Run>();
@@ -101,21 +101,10 @@ function loadThenAct(name: string, text: Command): void {
 }
 
 /* ---- messages ---- */
-/** Duration of a message, ms; longer with an undo button. */
-const DURATION_MS = { plain: 2200, undo: 5000 };
 /** `undo` is the command of its undo button. */
 export function toast(icon: SignName, words: string, undo?: Command): void {
-  const message: Message = { icon, words, undo };
-  S.message = message;
+  S.message = { icon, words, undo };
   render();
-  setTimeout(
-    () => {
-      if (S.message !== message) return;
-      S.message = null;
-      render();
-    },
-    undo ? DURATION_MS.undo : DURATION_MS.plain
-  );
 }
 /** A part of the app could not be loaded. */
 export const toastNotLoaded = (): void => {

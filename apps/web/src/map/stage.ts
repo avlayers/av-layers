@@ -21,7 +21,7 @@ import { xcKey } from './fields.ts';
 import { landNow } from '../paint/look.ts';
 import { photoNow } from './photo.ts';
 import { paint, publishView } from './scene.ts';
-import { mapHour, openTool, tapFor } from './tools.ts';
+import { mapHour, openTool, pickerCoversTool, tapFor } from './tools.ts';
 
 type CreateGround = (look: LandTheme) => Promise<Ground>;
 let createGround: CreateGround | null = null;
@@ -58,7 +58,8 @@ function create(): Stage {
       pressMark({ dataset: { mark } }) {
         if (mark) actText(tapFor(mark));
       },
-      startDrag: (mark, at) => openTool()?.take?.(mark?.dataset['id'] ?? null, at) ?? null,
+      startDrag: (mark, at) =>
+        pickerCoversTool() ? null : (openTool()?.take?.(mark?.dataset['id'] ?? null, at) ?? null),
       moved() {
         handOver();
         leaveSections();

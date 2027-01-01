@@ -18,6 +18,7 @@ import { Icon, Loading } from '@av/ui';
 import { MapView } from '../map/MapView.tsx';
 import { ReliefView } from '../parts/doors.tsx';
 import { Cover } from './Cover.tsx';
+import { useMessage } from './message.ts';
 import { Phone } from './Phone.tsx';
 import { isDarkPage } from '../paint/look.ts';
 
@@ -27,7 +28,9 @@ function WideLayout() {
   const Wide = usePart(wide);
   return Wide && <Wide />;
 }
-function Toast({ of: { icon, words, undo } }: { readonly of: Message }) {
+function Toast({ of }: { readonly of: Message }) {
+  const { icon, words, undo } = of;
+  useMessage(of, !!undo && !!S.full);
   const text = (
     <>
       <Icon id={icon} />

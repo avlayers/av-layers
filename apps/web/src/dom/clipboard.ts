@@ -28,9 +28,8 @@ let latest = 0;
 export function beginCopy(): () => boolean {
   const id = ++latest;
   const current = stillHere();
-  const { points } = S.route;
   const { t } = S;
-  return () => id === latest && current() && S.t === t && S.route.points === points;
+  return () => id === latest && current() && S.t === t;
 }
 
 const copy =

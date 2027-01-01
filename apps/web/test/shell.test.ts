@@ -47,6 +47,7 @@ describe('the focus', () => {
     await open('route', 'route-load:stubai', 'route-forget:stubai', 'show:share');
     expect(has('button.toast')).toBe(false);
     expect(textOf('[role=status] .toast')).toContain('Route removed');
+    await pass(5200, 200);
     await go('shut');
     await tap('button.toast');
     expect(has('button.toast')).toBe(false);

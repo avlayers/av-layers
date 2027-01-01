@@ -172,6 +172,22 @@ describe('opens and closes', () => {
     });
   });
 
+  it('dismisses Layers on a 3D tap before allowing route edits', async () => {
+    await open('route', 'route-load:stubai', 'relief', 'layers');
+    const points = S.route.points;
+    expect(S.isPicking).toBe(true);
+    route3dStub.callbacks!.onTerrainTap!(47.3, 11.2);
+    await settle();
+    expect(S.isPicking).toBe(false);
+    expect(S.route.points).toBe(points);
+    await go('layers');
+    const mark = route3dStub.data!.landmarks.find(({ kind }) => kind === 'launch')!;
+    route3dStub.callbacks!.onLandmarkClick!(mark);
+    await settle();
+    expect(S.isPicking).toBe(false);
+    expect(S.route.points).toBe(points);
+  });
+
   it('opens a launch tapped in 3D', async () => {
     await open('open:elfer', 'relief');
     const other = route3dStub.data!.landmarks.find(({ kind, id }) => kind === 'launch' && id !== 'launch-elfer')!;

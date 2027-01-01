@@ -17,7 +17,7 @@ import {
   type Command
 } from '@av/state';
 import { sliderOf } from '../dom/touch.ts';
-import { tapFor } from '../map/tools.ts';
+import { pickerCoversTool, tapFor } from '../map/tools.ts';
 import { mapStage } from '../map/stage.ts';
 import { paneView } from '../parts/panes.ts';
 
@@ -176,8 +176,11 @@ function nameOf({ key, code, shiftKey }: KeyboardEvent): string {
 }
 /** Undo. With Shift it means redo, which there is not. */
 function withControl({ key, shiftKey }: KeyboardEvent): Action {
-  const undo = S.full ? undefined : paneView(S.pane)?.undo;
+  const undo = S.full || pickerCoversTool() ? undefined : paneView(S.pane)?.undo;
   return key === 'z' && !shiftKey && undo ? command(undo) : null;
+}
+function onControl(key: string, target: Element): Action {
+  return amongResults(key, target) ?? onChoice(key, target) ?? onSlider(key, target) ?? onDrawing(key, target);
 }
 function actionOf(event: KeyboardEvent, root: HTMLElement): Action {
   if (event.isComposing || event.defaultPrevented) return null;
@@ -191,9 +194,7 @@ function actionOf(event: KeyboardEvent, root: HTMLElement): Action {
   if (metaKey || ctrlKey) return withControl(event);
   if (altKey || (!isInside && target !== document.body)) return null;
   if (key === 'Escape') return command('back');
-  const own = isInside
-    ? (amongResults(key, target) ?? onChoice(key, target) ?? onSlider(key, target) ?? onDrawing(key, target))
-    : null;
+  const own = isInside ? onControl(key, target) : null;
   if (own || (isInside && isPressed(key, target))) return own;
   return isShortcut(key) ? shortcut(key, repeat) : null;
 }

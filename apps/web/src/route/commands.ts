@@ -24,6 +24,7 @@ import {
   cancelRouteDrag,
   closeRelief,
   define,
+  showSection,
   format,
   hasRouteBelow,
   isSameLine,
@@ -237,13 +238,13 @@ define({
     else {
       replaceRoute([start], true);
       S.route.given = true;
-      S.page = 'xc';
+      showSection('xc');
     }
   },
   'route-page'(id) {
     const next = !id || S.page === id ? null : named(ROUTE_PAGES, id);
     if (next === 'xc' && S.page !== 'xc') resetOffScreenRoute();
-    S.page = next;
+    showSection(next);
   },
   'route-set': line =>
     replaceRoute(
@@ -259,7 +260,7 @@ define({
     const { page } = S;
     replaceRoute(route.points, true, route.controlled);
     /* the wide layout has room for the list too, so the next one is a click away */
-    if (isWide()) S.page = page;
+    if (isWide()) showSection(page);
   },
   'route-keep'() {
     const { points } = S.route;
@@ -284,7 +285,7 @@ define({
   'route-clear'() {
     applyLine([], true);
     selectTurn(null);
-    S.page = null;
+    showSection(null);
   },
   'route-ground'() {
     S.route.overGround = !detachNow().overGround;
@@ -293,7 +294,7 @@ define({
   'route-pick'(index) {
     const isSame = index === '' || S.route.selected === Number(index);
     selectTurn(isSame ? null : Number(index));
-    if (!isSame) S.page = null;
+    if (!isSame) showSection(null);
   },
   /** Adds a turnpoint in the middle of a leg. */
   'route-bend'(leg) {

@@ -54,6 +54,7 @@ export {
   putOverPanes,
   showMap,
   stillHere,
+  showSection,
   timeOf,
   unfoldPages,
   type Opening

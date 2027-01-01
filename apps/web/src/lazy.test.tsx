@@ -7,6 +7,7 @@ import { pageView, paneView, prepareViews, reliefView } from './parts/panes.ts';
 import { pages, panes, relief } from './register.ts';
 import { part, usePart } from './parts/lazy.ts';
 
+vi.hoisted(() => vi.resetModules());
 const host = document.createElement('div');
 beforeEach(() => {
   vi.useFakeTimers();

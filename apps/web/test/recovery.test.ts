@@ -192,6 +192,17 @@ it('drops a rejected clipboard write after leaving the original place', async ()
   expect(S.site?.id).toBe('kreuzjoch');
   expect(document.querySelector('dialog[open]')).toBeNull();
 });
+it('does not prompt after leaving and reopening Export while a copy is pending', async () => {
+  const pending = delayedWrite();
+  const writeText = vi.fn(() => pending.promise);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  await open('route', 'route-load:stubai', 'route-page:send', 'route-copy');
+  expect(writeText).toHaveBeenCalledOnce();
+  await go('route-page:saved', 'route-page:send');
+  pending.reject(new Error('denied'));
+  await settle();
+  expect(document.querySelector('dialog[open]')).toBeNull();
+});
 it('does not reopen manual copy for an older request on the same page', async () => {
   const pending = delayedWrite();
   const writeText = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValueOnce(undefined);
