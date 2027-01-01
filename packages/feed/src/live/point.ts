@@ -2,7 +2,7 @@
 import {
   hasNativeProfiles,
   pointLiftExpectation,
-  pointSeriesSelection,
+  pointSelection,
   type ApiClient,
   type FrameSample,
   type PinnedBuild,
@@ -29,10 +29,9 @@ interface Layers {
 }
 export const layersOf = perObject((build: PinnedBuild): Layers => {
   const { layers: lift, frames: sampled } = pointLiftExpectation(build);
-  const own = pointSeriesSelection(build).layers.filter(layer => !lift.includes(layer));
   const native = build.manifest.surfaces.find(({ kind }) => kind === 'native')?.layers ?? [];
   return {
-    cell: native.includes('visibility') ? [...own, 'visibility' as const] : own,
+    cell: pointSelection(build, true).layers.filter(layer => !lift.includes(layer)),
     place: lift.length ? [...lift, ...AT_PLACE.filter(layer => native.includes(layer))] : [],
     sampled
   };
@@ -46,7 +45,7 @@ interface Asked extends LatLon {
 export async function loadCell(
   api: Pick<ApiClient, 'profile' | 'sample'>,
   build: PinnedBuild,
-  asked: Asked
+  asked: Asked & { readonly terrain?: 'model' }
 ): Promise<readonly PointFrame[]> {
   const wanted = { ...asked, layers: layersOf(build).cell };
   const { frames } = await (hasNativeProfiles(build) ? api.profile(build, wanted) : api.sample(build, wanted));

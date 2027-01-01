@@ -38,7 +38,8 @@ curl -fsS --get \
   every layer unless `frame` and `layers` say otherwise. Keep points × frames ×
   layers within `descriptors.maxSampleValues` of the manifest.
 - **`/profile`** gives the air above the nearest covered cell of the model, and
-  names that cell in `cell`.
+  names that cell in `cell`. Set `terrain=model` to skip the fine terrain read
+  for `derived.belowGroundBridgeExceeded`. All other fields stay the same.
 - **`/transect`** cuts through the air along `points` at one frame.
 - **`/provenance`** names the upstream files behind a build or a frame.
 - **`/launches`**, **`/xc`** and **`/series`** are written after the build goes

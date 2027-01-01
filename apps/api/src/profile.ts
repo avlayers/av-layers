@@ -174,8 +174,12 @@ export async function serveProfile(
   const estimated = estimateProfileResponseBytes(frames.length, profiles.levelCount, layers.length);
   if (estimated > MAX_POINT_RESPONSE_BYTES) fail(429, 'sample-limit', 'Select fewer profile frames or layers');
   const mapData = optionalMapData(m, entry);
+  // A model cell has no use for the bridge from a specific point's fine terrain.
+  const modelOnly = url.searchParams.get('terrain') === 'model';
+  const terrain = (signal: AbortSignal, concurrency?: number) =>
+    modelOnly ? null : readPointFineTerrainM(bucket, m, entry, lat, lon, ctx, signal, concurrency);
   const frameKey = frames.map(frame => frame.id).join(','), layerKey = layers.join(',');
-  return cached(canonicalRequest(request, url, { lat: String(lat), lon: String(lon), frame: frameKey, layers: layerKey }), m.expiresAt, ctx, async () => {
+  return cached(canonicalRequest(request, url, { lat: String(lat), lon: String(lon), frame: frameKey, layers: layerKey, ...(modelOnly && { terrain: 'model' }) }), m.expiresAt, ctx, async () => {
     const releases: (() => void)[] = [reserveAllocation(estimated)];
     try {
       const lease = await openPointCoverage(bucket, surface, [{ lat, lon }], ctx, m.descriptors.bounds, request.signal, 'profile', m.tool.pagedCoverage?.[surface.coverage.hash]);
@@ -197,7 +201,7 @@ export async function serveProfile(
         if (hit) {
           countCacheHit(ctx);
           donorFrames = hit;
-          fineTerrainM = await readPointFineTerrainM(bucket, m, entry, lat, lon, ctx, request.signal);
+          fineTerrainM = await terrain(request.signal);
         } else {
           const failed = new AbortController(), signal = AbortSignal.any([request.signal, failed.signal]);
           const loadDonor = async (): Promise<readonly CachedDonorFrame[]> => {
@@ -215,7 +219,7 @@ export async function serveProfile(
                 }
               }
             }
-            const loaded = await readDonorFrames(bucket, ctx, signal, m, surface, coverage, frames, layers, donorPlan(donor), Boolean(mapData));
+            const loaded = await readDonorFrames(bucket, ctx, signal, m, surface, coverage, frames, layers, donorPlan(donor), !modelOnly && Boolean(mapData));
             const bytes = new TextEncoder().encode(JSON.stringify(loaded));
             cache.set(donorKey, bytes, bytes.byteLength, until);
             if (storageKey && bytes.byteLength <= MAX_POINT_RESPONSE_BYTES) {
@@ -223,7 +227,7 @@ export async function serveProfile(
             }
             return loaded;
           };
-          const pending = [loadDonor(), readPointFineTerrainM(bucket, m, entry, lat, lon, ctx, signal, 1)] as const;
+          const pending = [loadDonor(), terrain(signal, 1)] as const;
           try {
             [donorFrames, fineTerrainM] = await Promise.all(pending);
           } catch (error) {
