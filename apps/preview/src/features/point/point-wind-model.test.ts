@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pointCardValues, sampleFrameWindAtMsl, zoneDateKey, type PointFrame, type PointSeries, type PointTerrain } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
+import { fixturePointBuild } from '~tests/client-point-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import {
   buildAmbientHorizonSeries,
@@ -477,6 +478,15 @@ describe('day-wind ribbon model', () => {
     // Valley TOL samples directly at usable-lift-msl = 1400 m MSL (between 1150 and 1800 m), never overshooting by modelGround - fineGround
     expect(valleyTol.cells[0]!.skyStatus).toBe('valid');
     expect(valleyTol.cells[0]!.skyText).toBe('44');
+  });
+
+  it.each([true, false])('keeps ribbon picks on drawable hours (fromDevice=%s)', fromDevice => {
+    const build = { ...fixturePointBuild({ frameHours: [71, 72, 75], mapFrameCount: 3 }), fromDevice };
+    const series = buildPointWindRibbonSeries({
+      build, series: null, dayKey: zoneDateKey(Date.parse(build.manifest.frames[1]!.validTime), 'Pacific/Auckland'),
+      timeZone: 'Pacific/Auckland', windHeight: 'surface', reference: 'agl', units: 'metric'
+    });
+    expect(series?.cells.map(cell => cell.id)).toEqual(fromDevice ? ['f071', 'f072'] : ['f071', 'f072', 'f075']);
   });
 
   it('expands high-latitude daylight contiguously within renderedFrames and thins dense or fractional-timezone hour labels', () => {

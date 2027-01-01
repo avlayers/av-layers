@@ -1,7 +1,7 @@
 import { boundsOverlap, boundsOverlapFraction, locateSampleCell, withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import type { LayerId } from '@av/contracts/layers';
 import { DEFAULT_MODEL, MODEL_OPTIONS, VISIBILITY_MODELS } from '@av/contracts/model-options';
-import { renderedFrames, type CatalogModelEntry } from '@av/contracts/publication';
+import type { CatalogModelEntry } from '@av/contracts/publication';
 import type { ApiClient } from './client-api.js';
 import { drawableFrames, lateRun, selectHostFrame, type FrameLike } from './client-time.js';
 import type { GeoPoint, PinnedBuild } from './client-types.js';
@@ -340,7 +340,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
         if (!match) continue;
         const [centerMatch, viewportMatch, fallbackMatch] = match;
         const layer = field && build.manifest.layers.includes(field) ? field : liftLayer(build);
-        const frames = renderedFrames(build.manifest);
+        const frames = drawableFrames(build);
         if (validTimeMs === undefined && frames.every(frame => Date.parse(frame.validTime) < now)) continue;
         if (!clampTime && validTimeMs === undefined && !(globe && model === DEFAULT_MODEL) && frames.every(frame => Date.parse(frame.validTime) > now)) {
           deferredFutureOnly.add(key);
