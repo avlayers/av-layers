@@ -33,25 +33,31 @@ export const coverageDescriptorSchema = z.object({
 }));
 export type CoverageDescriptor = z.infer<typeof coverageDescriptorSchema>;
 export { MAX_SPARSE_COVERAGE_BYTES };
-export const sparseCoverageDescriptorSchema = z.strictObject({
-  version: z.literal(2), id: z.string().check(z.minLength(1), z.maxLength(128)), grid: gridSchema,
+const sparseFile = z.strictObject({ bytes: z.number().check(z.int(), z.gte(SPARSE_HEADER_BYTES), z.lte(MAX_SPARSE_COVERAGE_BYTES)), sha256: z.string().check(z.regex(/^[a-f0-9]{64}$/)) });
+const sparseDescriptorFields = {
+  id: z.string().check(z.minLength(1), z.maxLength(128)), grid: gridSchema,
   gridHash: z.string().check(z.regex(/^[a-f0-9]{64}$/)),
   bounds: z.tuple([z.number(), z.number().check(z.gte(-90), z.lte(90)), z.number(), z.number().check(z.gte(-90), z.lte(90))]),
   policy: z.string().check(z.minLength(1), z.maxLength(4096)), maxZoom: z.number().check(z.int(), z.gte(0), z.lte(MAX_NATIVE_ZOOM)),
   supportHaloCells: z.literal(1),
-  sampleLayout: z.strictObject({ format: z.literal('cell-major-block-shards-v1'), blockSize: z.literal(SAMPLE_BLOCK_SIZE) }),
-  files: z.strictObject({
-    sparse: z.strictObject({ bytes: z.number().check(z.int(), z.gte(SPARSE_HEADER_BYTES), z.lte(MAX_SPARSE_COVERAGE_BYTES)), sha256: z.string().check(z.regex(/^[a-f0-9]{64}$/)) }),
-    tiles: blob
-  })
-}).check(z.superRefine((value, context) => {
+  sampleLayout: z.strictObject({ format: z.literal('cell-major-block-shards-v1'), blockSize: z.literal(SAMPLE_BLOCK_SIZE) })
+};
+const sparseDescriptorChecks = z.superRefine((value: { bounds: readonly [number, number, number, number]; maxZoom: number; files: { sparse: { bytes: number }; tiles?: { bytes: number } } }, context) => {
   const [west, south, east, north] = value.bounds;
   const tileBytes = Math.ceil(((4 ** (value.maxZoom + 1) - 1) / 3) / 8);
-  if (west < -180 || west > 180 || east < -180 || east > 180 || west === east || south >= north || value.files.tiles.bytes !== tileBytes || (value.files.sparse.bytes - SPARSE_HEADER_BYTES) % SPARSE_BLOCK_BYTES !== 0) {
+  if (west < -180 || west > 180 || east < -180 || east > 180 || west === east || south >= north || (value.files.tiles && value.files.tiles.bytes !== tileBytes) || (value.files.sparse.bytes - SPARSE_HEADER_BYTES) % SPARSE_BLOCK_BYTES !== 0) {
     context.addIssue({ code: 'custom', message: 'Invalid sparse coverage dimensions or bounds' });
   }
-}));
+});
+/** The descriptor builds write: version 2 still names `tiles.bin`, the old raster map's tile bitset (#2113). */
+export const sparseCoverageDescriptorSchema = z.strictObject({ version: z.literal(2), ...sparseDescriptorFields, files: z.strictObject({ sparse: sparseFile, tiles: blob }) }).check(sparseDescriptorChecks);
+/** Any retained build's descriptor: version 2, or version 3 without `tiles`. */
+export const publishedSparseCoverageDescriptorSchema = z.discriminatedUnion('version', [
+  sparseCoverageDescriptorSchema,
+  z.strictObject({ version: z.literal(3), ...sparseDescriptorFields, files: z.strictObject({ sparse: sparseFile }) }).check(sparseDescriptorChecks)
+]);
 export type SparseCoverageDescriptor = z.infer<typeof sparseCoverageDescriptorSchema>;
+export type PublishedSparseCoverageDescriptor = z.infer<typeof publishedSparseCoverageDescriptorSchema>;
 export const canonicalGridJson = (grid: Grid): string => JSON.stringify(gridSchema.parse(grid));
 export const coveragePrefix = (hash: string): string => {
   if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('Invalid coverage hash');
@@ -131,18 +137,4 @@ export function coverageIndices(mask: CoverageMask): { output: Uint32Array; acti
     if (isOut || getBit(mask.halo, i)) act.push(i);
   }
   return { output: Uint32Array.from(out), active: Uint32Array.from(act) };
-}
-export function isTileCovered(mask: Pick<CoverageMask, 'tiles' | 'maxZoom'>, z: number, x: number, y: number): boolean {
-  if (!Number.isInteger(z) || z < 0 || z > mask.maxZoom || z > 24 || !Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z) return false;
-  return getBit(mask.tiles, (4 ** z - 1) / 3 + y * 2 ** z + x);
-}
-/** @internal Enumerate retained archive tiles for publication fixtures. */
-export function expectedTiles(mask: Pick<CoverageMask, 'tiles' | 'maxZoom'>, z: number): { z: number; x: number; y: number }[] {
-  if (!Number.isInteger(z) || z < 0 || z > mask.maxZoom || z > 24) return [];
-  const span = 2 ** z, total = span * span, result: { z: number; x: number; y: number }[] = [];
-  for (let i = 0; i < total; i++) {
-    const x = i % span, y = (i - x) / span;
-    if (isTileCovered(mask, z, x, y)) result.push({ z, x, y });
-  }
-  return result;
 }

@@ -1,6 +1,6 @@
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { getProduct } from '@av/contracts/models';
-import { assertSparseCoverageHalo, canonicalGridJson, sparseCoverageDescriptorSchema, decodeSparseCoverage, sameGrid, sameObjectRef, coveragePrefix, encodeBoundedJson, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_POINTER_ACTIVATIONS, MAX_POINTER_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseBoundedJson, renderedFrames, renderedLayers, getProvenanceReference, manifestV5Schema, MAX_RETAINED_BUILDS, RETENTION_DAYS, modelIdSchema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, type ManifestV5, type ModelId, type PointerActivation, type StoredModelPointer } from '@av/contracts';
+import { assertSparseCoverageHalo, canonicalGridJson, publishedSparseCoverageDescriptorSchema, decodeSparseCoverage, sameGrid, sameObjectRef, coveragePrefix, encodeBoundedJson, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_POINTER_ACTIVATIONS, MAX_POINTER_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseBoundedJson, renderedFrames, renderedLayers, getProvenanceReference, manifestV5Schema, MAX_RETAINED_BUILDS, RETENTION_DAYS, modelIdSchema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, type ManifestV5, type ModelId, type PointerActivation, type StoredModelPointer } from '@av/contracts';
 import { WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, parseFrameLayout, type FrameLayout } from '@av/contracts/wind-data';
 import type { ObjectStorage } from './storage.js';
 import { assertTerrainManifestBinding, assertValidatedBuild, packedGroupLayout, packedGroups, validateBuild, validatedRemoteObjects, type ValidatedBuild } from './validate.js';
@@ -237,13 +237,13 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
   for (const surface of manifest.surfaces) {
     const object = await store.get(surface.coverage.maskKey, undefined, MAX_COVERAGE_DESCRIPTOR_BYTES, signal);
     if (!object || sha256(object.bytes) !== surface.coverage.hash || surface.coverage.maskKey !== `coverage/${surface.coverage.hash}/manifest.json`) throw new Error('Rollback sparse coverage missing or corrupt');
-    const descriptor = sparseCoverageDescriptorSchema.parse(parseBoundedJson(object.bytes));
+    const descriptor = publishedSparseCoverageDescriptorSchema.parse(parseBoundedJson(object.bytes));
     if (descriptor.id !== surface.coverage.id || descriptor.maxZoom < surface.coverage.maxZoom || descriptor.gridHash !== surface.gridHash || sha256(Buffer.from(canonicalGridJson(descriptor.grid))) !== descriptor.gridHash || !sameGrid(descriptor.grid, surface.grid)) throw new Error('Rollback sparse coverage binding mismatch');
     const prefix = coveragePrefix(surface.coverage.hash), sparseKey = `${prefix}/sparse.bin`;
     const sparse = await store.get(sparseKey, undefined, MAX_SPARSE_COVERAGE_BYTES, signal);
     signal?.throwIfAborted();
     if (!sparse || sparse.bytes.length !== descriptor.files.sparse.bytes || sha256(sparse.bytes) !== descriptor.files.sparse.sha256) throw new Error(`Rollback coverage missing or corrupt: ${sparseKey}`);
-    await verifyRemoteHash(store, `${prefix}/tiles.bin`, descriptor.files.tiles.sha256, MAX_COVERAGE_BITSET_BYTES, descriptor.files.tiles.bytes, signal);
+    if (descriptor.version === 2) await verifyRemoteHash(store, `${prefix}/tiles.bin`, descriptor.files.tiles.sha256, MAX_COVERAGE_BITSET_BYTES, descriptor.files.tiles.bytes, signal);
     const coverage = decodeSparseCoverage(sparse.bytes, descriptor.gridHash);
     if (coverage.width !== surface.grid.width || coverage.height !== surface.grid.height || coverage.wrapLongitude !== surface.grid.wrapLongitude) throw new Error('Rollback sparse grid mismatch');
     assertSparseCoverageHalo(coverage);

@@ -6,7 +6,7 @@ import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCom
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { CELL_BYTES, TERRAIN_CLEARANCE_METHOD, createWholeDomainDescriptors, createRecipeIdentity, getBit, isCovered, setBit, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, terrainColumnMethodForProduct, validateSampleFlags, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { CELL_BYTES, TERRAIN_CLEARANCE_METHOD, createWholeDomainDescriptors, createRecipeIdentity, getBit, isCovered, setBit, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, terrainColumnMethodForProduct, validateSampleCell, LAYERS, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { PREPARED_TERRAIN_CELL_BYTES, PREPARED_TERRAIN_METHOD } from './terrain/sparse.js';
 import { FIELD_CHUNK_BYTES, FIELD_ENCODINGS, WIND_FINE_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, windFrameLayout, windLayout } from '@av/contracts/wind-data';
 import { prepareShardedSamplePackLayout } from '@av/records/sample-pack';
@@ -158,7 +158,11 @@ describe('packed sample and concurrent archive validation', () => {
     await writeFile(path, packCells(field));
     const bytes = await readFile(path);
     expect(bytes.length).toBe(width * height * CELL_BYTES);
-    expect(() => validateSampleFlags(bytes, width * height * CELL_BYTES, 'precip-rate', mask, path)).not.toThrow();
+    const checkCells = () => {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      for (let i = 0; i < width * height; i++) validateSampleCell(view, i * CELL_BYTES, LAYERS['precip-rate'], path, getBit(mask.output, i) || getBit(mask.halo, i));
+    };
+    expect(checkCells).not.toThrow();
     const restored = unpackCells(bytes), lat = INDEXED_GRID.lat0 + Math.floor(output / width) * INDEXED_GRID.dy, lon = INDEXED_GRID.lon0 + (output % width) * INDEXED_GRID.dx;
     expect(isCovered(mask, lat, lon + 0.1)).toBe(true);
     const sample = sampleGrid(INDEXED_GRID, restored, lat, lon + 0.1, 'precip-rate', mask);
@@ -167,10 +171,10 @@ describe('packed sample and concurrent archive validation', () => {
     expect(isCovered(mask, lat, lon + 0.25)).toBe(false);
     expect(sampleGrid(INDEXED_GRID, restored, lat, lon + 0.25, 'precip-rate', mask).status).toBe(STATUS_OUTSIDE);
     bytes[outside * CELL_BYTES + 4] = STATUS_VALID;
-    expect(() => validateSampleFlags(bytes, width * height * CELL_BYTES, 'precip-rate', mask, path)).toThrow('Sample coverage mismatch');
+    expect(checkCells).toThrow('Sample coverage mismatch');
     bytes[outside * CELL_BYTES + 4] = STATUS_OUTSIDE;
     bytes[output * CELL_BYTES + 4] = STATUS_OUTSIDE;
-    expect(() => validateSampleFlags(bytes, width * height * CELL_BYTES, 'precip-rate', mask, path)).toThrow('Sample coverage mismatch');
+    expect(checkCells).toThrow('Sample coverage mismatch');
     expect([mask.output, mask.halo, mask.tiles].map(sha256)).toEqual(hashes);
     expect(describeCoverage(mask, INDEXED_PRODUCT).hash).toBe(coverageHash);
   });

@@ -18,7 +18,7 @@ import {
 import { getProduct } from '@av/contracts/models';
 import { packedCellsFromRange, planShardedPackedSample, prepareShardedSamplePackLayout, SAMPLE_SHARD_TARGET_BYTES } from '@av/records/sample-pack';
 import { planSample, publishedReduction, sampleCells } from '@av/contracts/sample-reduction';
-import { readBuildCandidate } from './build-reader.js';
+import { readBuildCandidate, readSurfaceMask } from './build-reader.js';
 import { archiveBuildGrid, gridArchiveKey, planarTransposeCells, planarUntransposeCells, restoreGridSample } from './grids.js';
 import { createMemoryArchiveStore, sha256Hex } from './storage.js';
 
@@ -28,7 +28,7 @@ function writeCell(buf: Uint8Array, offset: number, value: number, status = STAT
   view.setUint8(4, status);
 }
 
-function buildSyntheticRegionalGridFixture() {
+function buildSyntheticRegionalGridFixture(coverageVersion: 2 | 3 = 2) {
   const live = createMemoryArchiveStore();
   const product = getProduct('wrf-va-1km')!;
   const grid: Grid = {
@@ -65,7 +65,7 @@ function buildSyntheticRegionalGridFixture() {
   const tilesBin = new Uint8Array(3);
   const bounds: [number, number, number, number] = [-79, 38.25, -78.25, 39];
   const covDesc = {
-    version: 2,
+    version: coverageVersion,
     id: 'wrf-test-cov',
     grid,
     gridHash: gHash,
@@ -76,14 +76,14 @@ function buildSyntheticRegionalGridFixture() {
     sampleLayout: { format: 'cell-major-block-shards-v1', blockSize: SAMPLE_BLOCK_SIZE },
     files: {
       sparse: { bytes: sparseBin.byteLength, sha256: sha256Hex(sparseBin) },
-      tiles: { bytes: tilesBin.byteLength, sha256: sha256Hex(tilesBin) }
+      ...(coverageVersion === 2 ? { tiles: { bytes: tilesBin.byteLength, sha256: sha256Hex(tilesBin) } } : {})
     }
   };
   const covDescFixedBytes = encodeBoundedJson(covDesc, MAX_MANIFEST_BYTES);
   const actualCovHash = sha256Hex(covDescFixedBytes);
   live.raw.set(`coverage/${actualCovHash}/manifest.json`, { bytes: covDescFixedBytes, etag: 'cov-m' });
   live.raw.set(`coverage/${actualCovHash}/sparse.bin`, { bytes: sparseBin, etag: 'cov-s' });
-  live.raw.set(`coverage/${actualCovHash}/tiles.bin`, { bytes: tilesBin, etag: 'cov-t' });
+  if (coverageVersion === 2) live.raw.set(`coverage/${actualCovHash}/tiles.bin`, { bytes: tilesBin, etag: 'cov-t' });
 
   // Prepared terrain assets for fine surface.
   const elevArr = new Float32Array(16);
@@ -234,6 +234,17 @@ describe('standalone regional full-grid archive & clean-room restore', () => {
     await expect(archiveBuildGrid({ ...candidate!.source, archiveStore, environment: 'production', buildId: request.buildId }))
       .rejects.toThrow('Archive candidate changed');
     expect(archiveStore.raw.size).toBe(0);
+  });
+
+  it('reads, archives and restores a build whose coverage descriptor has no tile bitset', async () => {
+    const { live, buildId, manifest, sparseCov } = buildSyntheticRegionalGridFixture(3);
+    expect((await readSurfaceMask(live, manifest.surfaces[0]!)).coverage).toEqual(sparseCov);
+    const archive = createMemoryArchiveStore();
+    const gridManifest = await archiveBuildGrid({ liveStore: live, archiveStore: archive, environment: 'production', model: 'wrf-va-1km', buildId });
+    expect(gridManifest.coverage[0]).not.toHaveProperty('tiles');
+    expect([...archive.raw.keys()].some(key => key.endsWith('/tiles.bin'))).toBe(false);
+    const restored = await restoreGridSample({ archiveStore: archive, environment: 'production', model: 'wrf-va-1km', buildId, lat: 38.65, lon: -78.63 });
+    expect(restored.frames['f001']!['usable-lift-agl']!.status).toBe('valid');
   });
 
   it('archives complete grid bundle and reproduces arbitrary off-roster coordinates from a disposable copy', async () => {

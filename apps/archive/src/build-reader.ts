@@ -2,7 +2,7 @@ import pMap from 'p-map';
 import {
   assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, decodeSparseCoverage, getProvenanceReference, manifestV5Schema, MAX_COVERAGE_DESCRIPTOR_BYTES,
   MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES,
-  parseBoundedJson, parseFrameProvenance, parseProvenance, sameGrid, sparseCoverageDescriptorSchema,
+  parseBoundedJson, parseFrameProvenance, parseProvenance, sameGrid, publishedSparseCoverageDescriptorSchema,
   type ForecastSurfaceV5, type ManifestV5, type ModelId, type SparseCoverageMask
 } from '@av/contracts';
 import { sha256Hex, type ArchiveReadStore } from './storage.js';
@@ -82,7 +82,7 @@ export async function readBuildProvenance(store: BuildStore, manifest: ManifestV
 export async function readSurfaceMask(store: BuildStore, surface: ForecastSurfaceV5, signal?: AbortSignal): Promise<SparseCoverageMask> {
   const { maskKey, hash } = surface.coverage, object = await store.get(maskKey, undefined, MAX_COVERAGE_DESCRIPTOR_BYTES, signal);
   if (!object || sha256Hex(object.bytes) !== hash) throw new Error(`Coverage descriptor missing or corrupt: ${maskKey}`);
-  const descriptor = sparseCoverageDescriptorSchema.parse(parseBoundedJson(object.bytes)), { grid, gridHash, bounds, maxZoom, files } = descriptor;
+  const descriptor = publishedSparseCoverageDescriptorSchema.parse(parseBoundedJson(object.bytes)), { grid, gridHash, bounds, maxZoom, files } = descriptor;
   if (gridHash !== surface.gridHash || !sameGrid(grid, surface.grid)) throw new Error(`Coverage descriptor grid mismatch: ${maskKey}`);
   const sparseKey = maskKey.replace(/\/manifest\.json$/, '/sparse.bin'), sparse = await store.get(sparseKey, undefined, MAX_SPARSE_COVERAGE_BYTES, signal);
   if (!sparse || sparse.bytes.byteLength !== files.sparse.bytes || sha256Hex(sparse.bytes) !== files.sparse.sha256) throw new Error(`Sparse coverage missing or corrupt: ${sparseKey}`);

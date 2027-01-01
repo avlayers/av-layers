@@ -12,12 +12,17 @@ const regular: Grid = gridSchema.parse({ kind: 'regular-latlon', width: 3, heigh
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now); vi.stubGlobal('caches', { default: { match: async () => undefined, put: async () => undefined } }); });
 afterEach(() => { vi.useRealTimers(); });
 
-function sparseBlobFixture() {
+function sparseBlobFixture(version: 2 | 3 = 2) {
   const gridHash = sha256Hex(canonicalGridJson(regular));
   const coverage = sparseCoverageFromDense({ width: 3, height: 3, wrapLongitude: false, gridHash, output: Uint8Array.of(16, 0), halo: Uint8Array.of(239, 1) });
   const mask = { grid: regular, coverage, maxZoom: 0, tiles: Uint8Array.of(1) }, description = describeSparseCoverage(mask, INDEXED_PRODUCT);
+  if (version === 3) {
+    const { tiles: _, ...files } = description.descriptor.files;
+    description.bytes = encodeJson({ ...description.descriptor, version, files });
+    description.hash = sha256Hex(description.bytes);
+  }
   const prefix = `coverage/${description.hash}`;
-  const objects = new Map<string, Uint8Array>([[`${prefix}/manifest.json`, description.bytes], [`${prefix}/sparse.bin`, description.sparseBytes], [`${prefix}/tiles.bin`, mask.tiles]]);
+  const objects = new Map<string, Uint8Array>([[`${prefix}/manifest.json`, description.bytes], [`${prefix}/sparse.bin`, description.sparseBytes], ...(version === 2 ? [[`${prefix}/tiles.bin`, mask.tiles] as const] : [])]);
   const surface: ForecastSurfaceV5 = {
     id: 'fine', kind: 'fine', grid: regular, gridHash, coverage: { id: description.descriptor.id, hash: description.hash, maskKey: `${prefix}/manifest.json`, maxZoom: 0, gridHash }, layers: ['usable-lift-msl'],
     samples: { format: 'frame-group-block-shards-v1', blockSize: 16, channelOrder: 'frame-then-layer', channelCount: 1, blockCount: 1, storedCells: 9, coverageHash: description.hash, shards: [{ group: 0, firstFrame: 0, frameCount: 1, blockShard: 0, firstBlock: 0, blockCount: 1, storedCells: 9, bytes: 45, key: 'unused', sha256: 'a'.repeat(64) }] }
@@ -87,6 +92,13 @@ it('rejects inconsistent frame groups before caching them or loading the mask', 
   const lease = await resolveSparseCoverage(bucket, surface);
   expect(lease.coverage.groups[0]!.shards).toHaveLength(1);
   lease.release();
+});
+
+it('serves coverage whose descriptor has no tile bitset', async () => {
+  const { coverage, surface, bucket } = sparseBlobFixture(3);
+  const result = await resolveSparseCoverage(bucket, surface);
+  expect(result.coverage.mask.coverage).toEqual(coverage);
+  result.release();
 });
 
 it('lazily verifies sparse coverage and binds its canonical sample layout', async () => {

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { fixtureBuild, rasterFreeBuild } from '~tests/forecast-fixture';
-import { LIFT_RENDER_STYLE, LIFT_STEP_RENDER_STYLE, PALETTES } from '@av/contracts/layers';
+import { PALETTES } from '@av/contracts/layers';
 import { displayedGustSpeed, KPH_PER_MPS } from '@av/contracts/units';
 import { STAR_GUST_ANCHORS } from '@av/soaring/parameters';
 import { THEME_OPTIONS } from '../../themes/registry';
@@ -140,7 +140,7 @@ it('labels both dry-top references and keeps the no-lift key aligned with each t
 
 it('keys Lift from the inputs the map paints: ground colours only for MSL on a theme that keeps the published palette', () => {
   const styled = (style: string) => { const build = fixtureBuild(); Object.assign(build.manifest.tool, { liftRenderStyle: style }); return build; };
-  const builds = { step: styled(LIFT_STEP_RENDER_STYLE), linear: styled(LIFT_RENDER_STYLE), unstyled: fixtureBuild(), rasterFree: rasterFreeBuild() };
+  const builds = { step: styled('terrain-msl-step-v1'), linear: styled('terrain-msl-linear-rgb-v1'), unstyled: fixtureBuild(), rasterFree: rasterFreeBuild() };
   expect(builds.rasterFree.templates).toEqual({});
   expect(builds.rasterFree.manifest.tool).not.toHaveProperty('liftRenderStyle');
   for (const theme of THEME_OPTIONS) for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {

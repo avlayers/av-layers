@@ -1,5 +1,5 @@
 import { DAY_MS, HOUR_MS } from '@av/contracts/time';
-import { SAMPLE_BLOCK_CELLS_WITH_HALO, SAMPLE_BLOCK_MASK_BYTES, SPARSE_HEADER_BYTES, SPARSE_INDEX_BYTES, SPARSE_BLOCK_BYTES, CELL_BYTES, DEFAULT_REQUEST_TIMEOUT_MS, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, PAGED_SPARSE_BLOCK_BYTES, PAGED_SPARSE_PAGE_BLOCKS, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, createSparseCoverage, decodePagedSparsePage, lookupPagedSparseBlock, pagedBlockExtent, pagedSparsePageIndex, parsePagedSparseRoot, sha256Hex, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type PagedSparseRoot, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
+import { SAMPLE_BLOCK_CELLS_WITH_HALO, SAMPLE_BLOCK_MASK_BYTES, SPARSE_HEADER_BYTES, SPARSE_INDEX_BYTES, SPARSE_BLOCK_BYTES, CELL_BYTES, DEFAULT_REQUEST_TIMEOUT_MS, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, PAGED_SPARSE_BLOCK_BYTES, PAGED_SPARSE_PAGE_BLOCKS, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, createSparseCoverage, decodePagedSparsePage, lookupPagedSparseBlock, pagedBlockExtent, pagedSparsePageIndex, parsePagedSparseRoot, sha256Hex, publishedSparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type PagedSparseRoot, type PublishedSparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
 import { SAMPLE_SHARD_TARGET_BYTES, prepareShardedSamplePackLayout, sampleGroups, type SampleGroup, type ShardedSamplePackLayout } from '@av/records/sample-pack';
 import { planSample } from '@av/contracts/sample-reduction';
 import { countCacheHit, ByteCache, ISOLATE_CACHE_BUDGETS, MaterializedReads, ObjectSizeError, ResourceLimitError, perBucket, readVerifiedObject, parseBoundedJson, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
@@ -7,7 +7,7 @@ import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 
 export class CoverageError extends Error {}
 export interface ResolvedSparseCoverage {
-  descriptor: SparseCoverageDescriptor;
+  descriptor: PublishedSparseCoverageDescriptor;
   mask: SparseCoverageMask;
   layouts: ReadonlyMap<number, ShardedSamplePackLayout>;
   profileLayouts: ReadonlyMap<string, ShardedSamplePackLayout>;
@@ -64,7 +64,7 @@ async function readVerifiedBlob(bucket: R2Bucket, key: string, digest: string, l
   return bytes;
 }
 
-function assertSurfaceCoverage(descriptor: SparseCoverageDescriptor, surface: ForecastSurfaceV5, bounds?: readonly number[]): void {
+function assertSurfaceCoverage(descriptor: PublishedSparseCoverageDescriptor, surface: ForecastSurfaceV5, bounds?: readonly number[]): void {
   if (descriptor.id !== surface.coverage.id || descriptor.maxZoom < surface.coverage.maxZoom || descriptor.gridHash !== surface.gridHash
       || descriptor.gridHash !== surface.coverage.gridHash || !sameGrid(descriptor.grid, surface.grid)
       || (bounds && JSON.stringify(descriptor.bounds) !== JSON.stringify(bounds))) throw new CoverageError('Coverage geometry disagrees with publication');
@@ -219,19 +219,19 @@ function popcountByte(value: number): number {
   return (value + (value >>> 4)) & 0x0f;
 }
 
-async function loadSparseDescriptor(bucket: R2Bucket, surface: ForecastSurfaceV5, bounds: readonly number[] | undefined, ctx: WaitContext | undefined, signal: AbortSignal): Promise<SparseCoverageDescriptor> {
+async function loadSparseDescriptor(bucket: R2Bucket, surface: ForecastSurfaceV5, bounds: readonly number[] | undefined, ctx: WaitContext | undefined, signal: AbortSignal): Promise<PublishedSparseCoverageDescriptor> {
   const { hash, maskKey } = surface.coverage, prefix = coveragePrefix(hash);
   if (maskKey !== `${prefix}/manifest.json`) throw new CoverageError('Invalid coverage descriptor key');
   const bytes = await readVerifiedBlob(bucket, maskKey, hash, MAX_COVERAGE_DESCRIPTOR_BYTES, ctx, signal, 'Coverage descriptor');
-  let descriptor: SparseCoverageDescriptor;
-  try { descriptor = sparseCoverageDescriptorSchema.parse(parseBoundedJson(bytes)); }
+  let descriptor: PublishedSparseCoverageDescriptor;
+  try { descriptor = publishedSparseCoverageDescriptorSchema.parse(parseBoundedJson(bytes)); }
   catch { throw new CoverageError('Invalid sparse coverage descriptor'); }
   if (await sha256Hex(new TextEncoder().encode(canonicalGridJson(descriptor.grid))) !== descriptor.gridHash) throw new CoverageError('Sparse coverage grid hash mismatch');
   assertSurfaceCoverage(descriptor, surface, bounds);
   return descriptor;
 }
 
-function assertPagedBinding(root: PagedSparseRoot, surface: ForecastSurfaceV5, descriptor: SparseCoverageDescriptor): void {
+function assertPagedBinding(root: PagedSparseRoot, surface: ForecastSurfaceV5, descriptor: PublishedSparseCoverageDescriptor): void {
   const blocks = (descriptor.files.sparse.bytes - SPARSE_HEADER_BYTES) / PAGED_SPARSE_BLOCK_BYTES;
   if (root.coverageHash !== surface.coverage.hash || root.gridHash !== descriptor.gridHash || root.gridHash !== surface.gridHash
     || root.sparseSha256 !== descriptor.files.sparse.sha256 || root.blockCount !== blocks || root.blockCount !== surface.samples.blockCount
