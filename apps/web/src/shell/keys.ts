@@ -105,10 +105,7 @@ function peek(on: boolean): void {
 }
 
 /** Null leaves the key to the browser. */
-type Action = (() => void) | null;
-const command = (text: Command) => (): void => {
-  act(text);
-};
+type Action = Command | (() => void) | null;
 const isPress = (key: string): boolean => key === 'Enter' || key === ' ';
 /** In the search the arrow keys move between the field and the results. */
 function amongResults(key: string, focus: Element): Action {
@@ -151,7 +148,7 @@ function shortcut(key: string, isRepeat: boolean): Action {
   const does = STEPS[key] ?? KEYS[key] ?? KEYS[key.toLowerCase()];
   if (does === undefined) return null;
   if (isRepeat && !(key in STEPS)) return nothing;
-  return command(typeof does === 'string' ? does : does());
+  return typeof does === 'string' ? does : does();
 }
 /** Buttons and links handle Enter and Space themselves; a slider ignores them. */
 const isPressed = (key: string, focus: Element): boolean => isPress(key) && focus.matches('button,a,[role=slider]');
@@ -170,7 +167,7 @@ function nameOf({ key, code, shiftKey }: KeyboardEvent): string {
 /** Undo. With Shift it means redo, which there is not. */
 function withControl({ key, shiftKey }: KeyboardEvent): Action {
   const undo = S.full || pickerCoversTool() ? undefined : paneView(S.pane)?.undo;
-  return key === 'z' && !shiftKey && undo ? command(undo) : null;
+  return key === 'z' && !shiftKey && undo ? undo : null;
 }
 function onControl(key: string, target: Element): Action {
   return amongResults(key, target) ?? onChoice(key, target) ?? onSlider(key, target) ?? onDrawing(key, target);
