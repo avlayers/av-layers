@@ -2,8 +2,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { parseAst } from 'vite';
 import { afterEach, expect, it } from 'vitest';
-import { browserBundleBudget, bundleOverrun, compactGlsl } from './browser-bundle.ts';
+import { browserBundleBudget, bundleOverrun, compactGlsl, compactShaders } from './browser-bundle.ts';
 
 const chunk = (fileName: string, imports: string[] = [], dynamicImports: string[] = [], facadeModuleId: string | null = `/src/${fileName}`, moduleIds: string[] = []) => ({
   fileName, type: 'chunk', code: `export default "${fileName}"`, imports, dynamicImports,
@@ -20,6 +21,17 @@ const fixture = {
 
 it('drops shader comments and indentation, and keeps directives on their own lines', () => {
   expect(compactGlsl('/* licence */\n#define A 1 // one\n\n  float f() {\n    return a / b;\n  }\n')).toBe('\n#define A 1\nfloat f() {\nreturn a / b;\n}\n');
+});
+
+it('compacts embedded GLSL without editing other strings or moving directives', () => {
+  const { transform } = compactShaders();
+  if (typeof transform !== 'function') throw new Error('Missing shader transform');
+  const run = (code: string, file: string) => transform.call({ parse: parseAst } as unknown as ThisParameterType<typeof transform>, code, file);
+  const literal = 'const a="float x;\\n\\t#define X 2", b="name\\n\\tvalue"';
+  expect(run(literal, '/node_modules/three/build/three.module.js')).toMatchObject({ code: literal.replace('\\t#define', '#define') });
+  const template = 'const a=`float x; // x\n   #define X 2\n`';
+  expect(run(template, '/packages/route3d/src/wind-field.ts')).toMatchObject({ code: 'const a=`float x;\n#define X 2\n`' });
+  expect(run(template, '/other.ts')).toBeNull();
 });
 
 afterEach(() => {

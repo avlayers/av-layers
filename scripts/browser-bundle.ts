@@ -189,10 +189,10 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
   };
 }
 
-const SHADER_LIBRARY = /\/node_modules\/@takram\/three-[^/]+\/build\/[^/]+\.js$/;
+const SHADER_TEMPLATES = /\/(?:node_modules\/@takram\/three-[^/]+\/build\/[^/]+\.js|packages\/route3d\/src\/[^/]+\.ts)$/;
 const THREE = /\/node_modules\/three\/build\/three\.module\.js$/;
 const GLSL = /\b(?:uniform|vec[234]|float|#include|#define)\b/;
-/** Drops the comments and indentation of the 3D view's library shaders. Their licences are in the notices file. @public (Vite config) */
+/** Drops the comments and indentation of the 3D view's shaders. Library licences are in the notices file. @public (Vite config) */
 export function compactShaders(): Plugin {
   return {
     name: 'compact-shaders',
@@ -200,7 +200,7 @@ export function compactShaders(): Plugin {
     transform(code, id) {
       const path = id.replaceAll('\\', '/');
       const three = THREE.test(path);
-      if (!three && !SHADER_LIBRARY.test(path)) return null;
+      if (!three && !SHADER_TEMPLATES.test(path)) return null;
       const edits: [start: number, end: number, text: string][] = [];
       const walk = (node: unknown): void => {
         if (Array.isArray(node)) { node.forEach(walk); return; }
