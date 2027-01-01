@@ -38,14 +38,13 @@ import { drawFlow } from './flow.ts';
 import { drawSmallLaunches, placeLaunches } from './launchmarks.ts';
 import { updateLaunches, type Shown } from './launches.ts';
 import { drawAirspace, drawConvergence } from './lines.ts';
-import { playWind } from './loading.ts';
+import { playWind, weatherOverlay } from './loading.ts';
 import { Marks, type PlacedExtra } from './Marks.tsx';
 import { drawNoData } from './nodata.ts';
 import { isDarkMap, landNow } from '../paint/look.ts';
 import { drawShade } from './shade.ts';
 import { standingMarks } from './standing.ts';
 import { mapHour, openTool, toolsBelow, type Extra } from './tools.ts';
-import { drawClouds, drawRain } from './weather.ts';
 
 /** Room for a mark other than a launch, and how far outside the screen it is still drawn, px. */
 const EXTRA = 16;
@@ -79,8 +78,9 @@ function paintSheets(stage: Stage): void {
   for (const tool of [...toolsBelow(), openTool()]) tool?.under?.(stage);
   drawConvergence(stage);
   const t = mapHour();
-  if (S.map.cloud) drawClouds(stage, fieldAt('cover', t));
-  if (S.map.rain) drawRain(stage, fieldAt('rain', t), fieldAt('storm', t));
+  const weather = weatherOverlay();
+  if (S.map.cloud) weather?.drawClouds(stage, fieldAt('cover', t));
+  if (S.map.rain) weather?.drawRain(stage, fieldAt('rain', t), fieldAt('storm', t));
   drawFlow(stage, onColours);
   if (xcField) loaded(xcOverlays)?.drawXcArrows(stage, xcField);
   drawingsIf(hasBarbs() && !barbsOnTop())?.drawBarbs(stage, 'lines', onColours);
