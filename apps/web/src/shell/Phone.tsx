@@ -6,7 +6,7 @@ import { Key } from '../layers/Key.tsx';
 import { WindHeight } from '../layers/WindHeight.tsx';
 import { Starts } from '../map/starts.tsx';
 import { LayersButton, ReliefButton, ReliefTools, WayOut } from '../parts/doors.tsx';
-import { attachPane, buttonRows, hasLegend, hidesMap, isMapHidden } from '../parts/pane/index.ts';
+import { attachPane, buttonRows, hasLegend, hidesMap } from '../parts/pane/index.ts';
 import { paneView, type PaneView } from '../parts/panes.ts';
 import { Safe } from '../parts/Safe.tsx';
 import { Waiting } from '../parts/Waiting.tsx';
@@ -21,12 +21,6 @@ interface Layout {
   readonly view: PaneView | null;
   readonly rows: number;
   readonly in3d: boolean;
-}
-/** The values at the centre of the map: not while a place, a route or a glide reads its own point. */
-function CentreValues({ pane, in3d }: Layout) {
-  if ((pane && pane !== 'layers' && pane !== 'board') || in3d || isMapHidden()) return null;
-  const Centre = centreView();
-  return Centre && <Centre />;
 }
 /**
  * The buttons are at the same places in every pane: the way out and the search at the top, the 3D view and the layers above the pane. On a map
@@ -121,10 +115,11 @@ function Panel(layout: Layout) {
 export function Phone() {
   const pane = inPane();
   const layout = { pane, view: paneView(pane), rows: buttonRows(), in3d: isIn3d() };
+  const Centre = centreView();
   return (
     <>
       <Signal />
-      <CentreValues {...layout} />
+      {Centre && <Centre />}
       <Corners {...layout} />
       <WindHeight />
       <div class="low">
