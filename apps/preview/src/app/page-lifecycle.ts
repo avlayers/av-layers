@@ -41,8 +41,9 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
     if (state.destroyed) return;
     state.destroyed = true;
     live.point?.cancelEase();
+    // Abort listeners close the route and remove its channel before we collect the remaining channels.
+    cleanup([() => ctx.forecastSession.dispose(), () => ctx.lifecycle.abort()]);
     cleanup([
-      () => ctx.forecastSession.dispose(), () => ctx.lifecycle.abort(),
       () => live.timeline?.destroy(), () => live.locationController?.dispose(),
       () => live.point?.clearAnchor?.(), () => live.point?.marker.dispose(), () => live.point?.feature.dispose(), () => services.pointSeries.dispose(),
       () => live.wind?.session.destroy(), services.clearCaches,

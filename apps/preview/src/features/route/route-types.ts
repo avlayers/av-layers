@@ -2,7 +2,6 @@ import type { XcPolarId, XcWindowMode } from '@av/contracts/layers';
 import type { RouteWinds } from './route-winds';
 import type { ApiClient, ForecastRequestHandle, ForecastRequestSpec } from '@av/client';
 import type { Map } from 'maplibre-gl';
-import type { MapChannel } from '../../channels/channel';
 import type { PreviewContext } from '../../app/context';
 import type { PreviewOps } from '../../app/display-ops';
 import type { PreviewView } from '../../stores/app-store';
@@ -77,22 +76,6 @@ export interface RouteBriefing {
   readonly routeScheduleBuildId?: string | null;
 }
 
-export interface RoutePlanner extends MapChannel {
-  briefing(): RouteBriefing;
-  restoreBriefing(briefing: RouteBriefing): void;
-  readonly points: () => readonly Turnpoint[];
-  /** Appends a turnpoint (the point card's Route). */
-  add(point: Turnpoint): void;
-  /** Replaces the route from a link or Back: clears undo and leaves the URL to the caller. */
-  replace(points: readonly Turnpoint[]): void;
-  /** An edit one Undo takes back. */
-  edit(points: readonly Turnpoint[]): void;
-  /** Escape: cancels a drag or stroke, then clears the selection; false when neither applied. */
-  escape(): boolean;
-  /** Ctrl+Z (Cmd+Z) undoes; Delete or Backspace removes the selected turnpoint. False when the key is not the planner's. */
-  key(event: KeyboardEvent): boolean;
-}
-
 type At = { readonly lat: number; readonly lon: number; readonly name?: string; readonly altitude?: number };
 
 /** The route in the startup bundle: the Route button, **X**, the point card, links and Back reach the planner through it. */
@@ -138,7 +121,7 @@ export interface RouteSessionDeps {
   readonly share?: RouteHost['share'];
 }
 
-/** The planner chunk ([route-planner.tsx](route-planner.tsx)), loaded on first use. */
+/** The route session ([route-session.ts](route-session.ts)), loaded on first use. */
 export interface RoutePlannerModule {
   /** The planner's session: opens and closes it, and keeps the URL and the saved route in step. */
   createRouteSession(ctx: PreviewContext, ops: Pick<PreviewOps, 'writeUrl'>, deps: RouteSessionDeps): RouteWiring;

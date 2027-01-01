@@ -477,6 +477,33 @@ it('writes the wind height to the URL when the wind column sets it', async () =>
   expect(new URLSearchParams(test.location.search).get('wheight')).toBe('2000');
 });
 
+it('destroys the route channel once when its session closes during page disposal', async () => {
+  const channel = { update() {}, clear() {}, destroy: vi.fn() };
+  const opened = vi.fn();
+  const { app } = await harness(false, undefined, true, {
+    routePlanner: async () => ({
+      createRouteSession({ live }) {
+        return {
+          toggle() { live.channels.push(channel); opened(); },
+          restore(encoded) {
+            if (encoded !== null) return;
+            live.channels.splice(live.channels.indexOf(channel), 1);
+            channel.destroy();
+          },
+          fromPoint() {}, forget: () => true, escape: () => false, key: () => false,
+          encoded: () => null, briefing: () => ({}), suspend: () => undefined
+        };
+      }
+    })
+  });
+  app.commands.toggleRoute();
+  await until(() => expect(opened).toHaveBeenCalledOnce());
+  app.dispose();
+  expect(channel.destroy).toHaveBeenCalledOnce();
+  expect(mocks.overlayDestroy).toHaveBeenCalledOnce();
+  expect(map.remove).toHaveBeenCalledOnce();
+});
+
 it('finishes application cleanup when wind destruction fails', async () => {
   const test = await harness(), error = new Error('Lost graphics context');
   const report = vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -35,8 +35,9 @@ import * as routeExport from './route-export';
 import * as routeGround from './route-ground';
 import * as routeParents from '@av/client/route/parent';
 import { integrateRoute } from '@av/client/route/reading';
-import { createRouteSession } from './route-planner';
-import type { RouteHost, RoutePlanner } from './route-types';
+import type { RoutePlanner } from './route-planner';
+import { createRouteSession } from './route-session';
+import type { RouteHost } from './route-types';
 
 // Any dependency on the Field renderer would prevent Route controls and estimates from loading.
 vi.mock('../xc/xc-field', () => { throw new Error('XC Field imported by Route'); });
@@ -398,6 +399,32 @@ it.each([
     host.querySelector<HTMLButtonElement>('[aria-label="Faster"]')!.click();
     expect(session.briefing().routeSpeed).toBe(faster);
     await waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('false'));
+  } finally {
+    session.restore(null, false);
+  }
+});
+
+it('restores a different link in the open planner, replacing both the briefing and the Undo history', async () => {
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const writeUrl = vi.fn(), opened = vi.fn();
+  const session = createRouteSession(routeContext(store, mockMap(root)), { writeUrl }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened
+  });
+  const undo = () => host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!;
+  try {
+    session.restore(encodeRoute(northbound), false);
+    session.fromPoint({ lat: 41, lon: 44.7 }, true);
+    await waitFor(() => expect(undo().disabled).toBe(false));
+    writeUrl.mockClear();
+    const next = encodeRoute([...northbound].reverse());
+    const briefing = { routeAt: '2026-03-30T12:15:00.000Z', routeSpeed: 55, routeSpeedMode: 'ground' as const };
+    session.restore(next, false, briefing);
+    expect(session.encoded()).toBe(next);
+    expect(session.briefing()).toEqual(briefing);
+    await waitFor(() => expect(undo().disabled).toBe(true));
+    expect(opened).toHaveBeenCalledExactlyOnceWith(true);
+    expect(writeUrl).not.toHaveBeenCalled();
   } finally {
     session.restore(null, false);
   }
@@ -1969,7 +1996,7 @@ describe('XC route suggestions', () => {
       selectFrame, openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
     });
     session.fromPoint({ lat: 45, lon: 8, name: 'A', altitude: 0 });
-    const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+    const planner = ctx.live.channels[0] as RoutePlanner;
     const button = (selector: string) => host.querySelector<HTMLButtonElement>(selector)!;
     const settled = (km: number) => waitFor(() => {
       expect(button('.route-suggest-pill[data-mode=open]')?.textContent).toContain(`${km} km`);
@@ -2461,7 +2488,7 @@ describe('XC route suggestions', () => {
       expect(selectFrame).toHaveBeenLastCalledWith('h15');
 
       // Moving launch to B and failing B's estimate clears A's stale suggestion immediately
-      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      const planner = ctx.live.channels[0] as RoutePlanner;
       planner.edit([B, { lat: 45, lon: 10.1 }]);
       await new Promise(resolve => setTimeout(resolve, 30));
       expect(host.querySelector('.route-suggest-pill[data-mode=open]')).toBeNull();
@@ -2579,7 +2606,7 @@ describe('XC route suggestions', () => {
       expect(session.briefing().routeLaunchDwellS).toBe(1800);
       expect(session.briefing().routeScheduleBuildId).toBe(initial.manifest.buildId);
       const schedule = session.briefing();
-      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      const planner = ctx.live.channels[0] as RoutePlanner;
       planner.edit([A, TP1]);
       expect(session.briefing().routeScheduleBuildId).toBeUndefined();
       await waitFor(() => expect(host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')?.disabled).toBe(false));
@@ -2822,7 +2849,7 @@ describe('XC route suggestions', () => {
 
     try {
       session.fromPoint({ lat: 45, lon: 8, name: 'Annecy', altitude: 600 });
-      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      const planner = ctx.live.channels[0] as RoutePlanner;
       const button = (sel: string) => host.querySelector<HTMLButtonElement>(sel)!;
       await waitFor(() => expect(button('.route-suggest-pill[data-mode=open]')?.textContent).toContain('111 km'));
       const alpsPts = planner.points();
@@ -3095,7 +3122,7 @@ describe('XC route suggestions', () => {
       const pickedWing = store.view.intent.peek().xcPolar ?? 'pg-sport';
       const pickedArrival = host.querySelector('.route-times')?.textContent ?? '';
 
-      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      const planner = ctx.live.channels[0] as RoutePlanner;
       groundSpy.mockClear();
       planner.edit([...planner.points(), { lat: 45.2, lon: 8.3 }]);
       await waitFor(() => {
@@ -3158,7 +3185,7 @@ describe('XC route suggestions', () => {
 
     try {
       session.restore(encodeRoute([A, B]), false, { routeAt: '2026-03-30T10:00:00.000Z', routeSpeed: 20, routeSpeedMode: 'air' });
-      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      const planner = ctx.live.channels[0] as RoutePlanner;
       groundSpy.mockClear();
       planner.edit([A, B, C]);
       await waitFor(() => {
