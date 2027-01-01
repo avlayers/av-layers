@@ -8,7 +8,7 @@ import {
   XC_HAZ_GUST, XC_HAZ_LOW_CLOUD, XC_HAZ_RAIN, XC_HAZ_STORM, XC_HAZ_WIND_ALOFT, XC_SEVERE_STORM,
   type GridMetricBasis, type XcLattice
 } from './lattice.ts';
-import { SPAN_EPSILON_M, MIN_CRUISE_CLIMB_MPS, cellSunsetMs, MIN_THERMAL_MPS, SEVERE_WIND_KMH, SHORE_DIAGONALS, WIND_STEP_MPS, waterRangeM } from './flight.ts';
+import { SPAN_EPSILON_M, MIN_CRUISE_CLIMB_MPS, DRIFT_CAP_M, capDrift, cellSunsetMs, MIN_THERMAL_MPS, SEVERE_WIND_KMH, SHORE_DIAGONALS, WIND_STEP_MPS, waterRangeM } from './flight.ts';
 import { aloftWindCeilingMps, effectiveXcAirspeedMps, maxTerminalGustMps, wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
 
 const RAD = Math.PI / 180;
@@ -486,6 +486,27 @@ export function solveXcOpenGrid(
     const nextM = f + 1 < F && flyS >= frameDtSec[f]! && dayIds[fc] === dayIds[fc + cells] ? nextFromBaseM : 0;
     return fromBaseM + Math.min(1, climbS / flyS) * (nextM - fromBaseM);
   };
+  /**
+   * Open reach from a launch with the climb's drift (capped, as in the finder): reach along the heading that gains most
+   * from it, plus the drift along that heading. Sets `driftBestM` to that heading. Only a launch with reach gains any.
+   */
+  let driftBestM = -1;
+  const driftReachM = (f: number, cell: number, base: number, openM0: number, nextFromBaseM: number): number => {
+    const fc = f * cells + cell;
+    const upS = Math.min(climbSec(fc, cell), flightSec(f, cell));
+    const [kE, kN] = capDrift(lattice.windU[fc]! * upS, lattice.windV[fc]! * upS, DRIFT_CAP_M);
+    let best = openM0;
+    driftBestM = -1;
+    if (!(openM0 > 0) || (!kE && !kN)) return best;
+    best = -Infinity;
+    for (let m = 0; m < DIRS; m++) {
+      const d = dpNext[base + m]!;
+      if (!(d > 0)) continue;
+      const reach = launchReachM(f, cell, d, nextFromBaseM) + kE * DIR_UX[m]! + kN * DIR_UY[m]!;
+      if (reach > best) { best = reach; driftBestM = m; }
+    }
+    return Math.max(0, best);
+  };
   const normLons = Float64Array.from({ length: cells }, (_, i) => lonNear(lons[i]!, 0));
   const dayIds = new Int32Array(F * cells), vAirField = new Float32Array(F * cells);
   let maxVa = 0.1, maxWSq = 0, hasGap = false, minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
@@ -537,12 +558,14 @@ export function solveXcOpenGrid(
       let maxD = 0, bestM = -1;
       for (let m = 0; m < DIRS; m++) { const d = dpNext[base + m]!; if (d > maxD) { maxD = d; bestM = m; } }
       baseM[cell] = maxD;
-      const openD = launchReachM(f, cell, maxD, nextBaseM);
+      const openU = launchReachM(f, cell, maxD, nextBaseM), openD = driftReachM(f, cell, base, openU, nextBaseM);
+      if (driftBestM >= 0) bestM = driftBestM;
       openM[fc] = openD;
       if (bestM >= 0 && openD >= 1000) bearingDeg[fc] = Math.round((bestM * 360) / DIRS) % 360;
       if (openD > dayPeakOpenM[cell]!) { dayPeakOpenM[cell] = openD; bestStartFrameIdx[cell] = f; bestDayBearingDeg[cell] = bearingDeg[fc]!; }
       if (evalTri) {
-        const triM = evalTri(ctx, f, cell, openD, climbSec(fc, cell));
+        // The triangle keeps today's cap unless the drift shortens Open.
+        const triM = evalTri(ctx, f, cell, Math.min(openU, openD), climbSec(fc, cell));
         triangleM[fc] = triM;
         if (triM > dayPeakTriangleM[cell]!) dayPeakTriangleM[cell] = triM;
       }
