@@ -33,14 +33,21 @@ it.each([
   await go('open:elfer', 'save', 'page:info');
   expect([find(TILE).dataset['act'], nameOf(TILE)]).toEqual([act, name]);
 });
-it('keeps Download off without a link, and shows nothing without an area or where the app saves none', async () => {
-  withLaunch({ status: 'stopped' }, { online: false });
+it.each([
+  ['stopped', { status: 'stopped' }],
+  ['whole', {}]
+] as const)("keeps a %s launch's tile off without a link", async (_, to) => {
+  withLaunch(to, { online: false });
   await go('open:elfer', 'save', 'page:info');
   expect(find<HTMLButtonElement>(TILE).disabled).toBe(true);
+});
+it('shows no tile for a star without an area', async () => {
   withLaunch(null);
-  await go('page:info');
+  await go('open:elfer', 'save', 'page:info');
   expect(has(TILE)).toBe(false);
+});
+it('shows no tile where the app saves no areas', async () => {
   withLaunch({}, { savesAreas: false });
-  await go('page:info');
+  await go('open:elfer', 'save', 'page:info');
   expect(has(TILE)).toBe(false);
 });

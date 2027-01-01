@@ -74,19 +74,20 @@ function OfflineTile({ spot }: { readonly spot: Spot }) {
   const area = launchArea(spot);
   if (!area) return null;
   const { id, status, progress } = area;
+  const isOff = !isOnline();
   if (status === 'whole')
     return (
-      <Tile icon={paneIcons.check} label="Offline" name="Saved for offline use, update" act={`area-refresh:${id}`} />
+      <Tile
+        icon={paneIcons.check}
+        label="Offline"
+        name="Saved for offline use, update"
+        act={`area-refresh:${id}`}
+        disabled={isOff}
+      />
     );
   if (status === 'stopped')
     return (
-      <Tile
-        icon="save"
-        label="Download"
-        name="Download for offline use"
-        act={`area-refresh:${id}`}
-        disabled={!isOnline()}
-      />
+      <Tile icon="save" label="Download" name="Download for offline use" act={`area-refresh:${id}`} disabled={isOff} />
     );
   const label = status === 'active' ? `${Math.floor((progress ?? 0) * 100)}%` : 'Waiting';
   return <Tile icon={status === 'active' ? 'close' : 'clock'} label={label} name="Stop downloads" act="area-stop" />;

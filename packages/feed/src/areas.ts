@@ -60,7 +60,7 @@ export interface Areas {
   weigh(extent: Extent): Reading<Weight>;
   /** What already covers a frame: a pending download, a covering area that downloads or never held a run, or whole areas together. */
   covering(extent: Extent): AreaStatus | null;
-  /** The area that follows a starred launch. */
+  /** The area that follows a starred launch: of those around it, the one centred nearest (`aroundLaunch`). */
   forLaunch(at: Pos): SavedArea | null;
   /** Lists the new area at once. */
   keep(name: string, extent: Extent): void;

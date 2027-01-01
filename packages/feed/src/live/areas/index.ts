@@ -15,10 +15,10 @@ import { createAreaPacks, followsSaved, type AreaPacks, type PacksState, type Sa
 import { hasRoom } from '@av/packs/sizing';
 import { covering, fallbackCycle, listOrder, MAX_TIMER_MS, nextExpiry, packStatus, type Kept } from '@av/packs/status';
 import { keptUntil, packAsOf, packCoverage, packMap, packRetained, servedBuilds, type Pack } from '@av/packs/store';
-import { MINUTE_MS, minBy } from '@av/air/math';
+import { MINUTE_MS } from '@av/air/math';
 import { xy, type Box, type Pos } from '@av/pilot';
 import type { Areas, Extent, SavedArea, Weight } from '../../areas.ts';
-import { boundsOf } from '../../bounds.ts';
+import { aroundLaunch, boundsOf } from '../../bounds.ts';
 import { blank, LOADING, ready, type Reading } from '../../reading.ts';
 import { follow } from './follow.ts';
 
@@ -121,7 +121,6 @@ function areaOf(pack: ListedPack, m: Moment): SavedArea {
     follows: followOf(pack)
   };
 }
-const inside = ([x0, y0, x1, y1]: Box, [x, y]: Pos): boolean => x >= x0 && x <= x1 && y >= y0 && y <= y1;
 
 /** The list, the storage and what covers a frame, at one moment. */
 function areasIn(m: Moment, kept: Kept | null, host: OfflineHost): Omit<Areas, 'weigh' | keyof Commands> {
@@ -144,15 +143,11 @@ function areasIn(m: Moment, kept: Kept | null, host: OfflineHost): Omit<Areas, '
       'box' in extent
         ? (covering(held, boundsOf(extent.box), kept, at, served, serving, airspaceTag)?.status ?? null)
         : null,
-    /* the area centred closest: the areas of launches a few km apart overlap */
     forLaunch(point) {
-      const away = (pack: Pack): number => {
-        const [x0, y0, x1, y1] = boxOf(pack.bounds);
-        return Math.hypot((x0 + x1) / 2 - point[0], (y0 + y1) / 2 - point[1]);
-      };
-      const pack = minBy(
-        stored.filter(one => followOf(one) === 'launch' && inside(boxOf(one.bounds), point)),
-        away
+      const pack = aroundLaunch(
+        stored.filter(one => followOf(one) === 'launch'),
+        one => boxOf(one.bounds),
+        point
       );
       return pack ? areaOf(pack, m) : null;
     }

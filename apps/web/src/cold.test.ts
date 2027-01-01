@@ -26,6 +26,17 @@ it('retries a stopped area from the status line before opening Offline', async (
   areas().stop();
 });
 
+it("downloads a launch's area from its page before opening Offline", async () => {
+  const feed = createSampleFeed({ assets: sampleAssets() });
+  connect(feed);
+  const elfer = () => valueOf(feed.areas())!.list.find(({ id }) => id === 'elfer')!;
+  expect(['area-refresh', 'area-stop'].map(name => lazyCommands().has(name))).toEqual([true, true]);
+  act('area-refresh:elfer');
+  await vi.dynamicImportSettled();
+  expect(elfer().status).not.toBe('whole');
+  valueOf(feed.areas())!.stop();
+});
+
 it('does not start a route at a replacement pin while both places are loading', async () => {
   connect(waitingFeed());
   S.still = true;
