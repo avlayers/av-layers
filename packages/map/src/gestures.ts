@@ -7,6 +7,8 @@ export type Point = readonly [x: number, y: number];
 export interface Drag<T> {
   move(target: T): void;
   end?(): void;
+  /** Editable objects can discard a preview if the browser interrupts the gesture. */
+  cancel?(): void;
 }
 interface GestureHandlers<T> {
   /** The place at a position, or null where a tap has no effect. */
@@ -263,18 +265,22 @@ export class Gestures<T> {
     const others = this.touches.size;
     if (others === 0) this.boxFrame = null;
     /* on a busy page the end of a long press can come before its timer */
-    if (this.holding && event.timeStamp - this.holding.since >= HOLD_MS) this.holding.press();
+    if (event.type === 'pointerup' && this.holding && event.timeStamp - this.holding.since >= HOLD_MS)
+      this.holding.press();
     this.holding = null;
     if (others > 1) this.pinch();
     else if (others === 1) {
       this.mode = 'pan';
       this.trail = [];
-    } else if (!this.isStill || this.hasStoppedMotion) this.finish();
+    } else if (!this.isStill || this.hasStoppedMotion) this.finish(event.type === 'pointerup');
     else if (event.type === 'pointerup') this.endTap(at);
   }
-  private finish(): void {
-    if (this.mode === 'object') this.dragged?.end?.();
-    else this.handlers.release(this.mode === 'pan' ? this.velocity : [0, 0]);
+  private finish(commit: boolean): void {
+    if (this.mode !== 'object') return this.handlers.release(this.mode === 'pan' ? this.velocity : [0, 0]);
+    const drag = this.dragged;
+    this.dragged = null;
+    if (!commit && drag?.cancel) drag.cancel();
+    else drag?.end?.();
   }
   /** A touch that did not move. */
   private endTap(at: Point): void {

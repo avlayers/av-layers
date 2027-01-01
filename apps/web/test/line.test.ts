@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { blank, type Feed } from '@av/feed';
 import { HOLD_MS } from '@av/map';
 import { encodePoints, step, type Pos } from '@av/pilot';
-import { S } from '@av/state';
+import { cancelRouteDrag, S } from '@av/state';
 import { nameAround } from '../src/map/near.ts';
 import { pull } from '../src/route/commands.ts';
 import {
@@ -24,7 +24,7 @@ import {
   textsOf,
   use
 } from './app.ts';
-import { finger } from './hand.ts';
+import { finger, pointer } from './hand.ts';
 import { calmWeek } from './weather.ts';
 
 const line = (): readonly Pos[] => S.route.points;
@@ -56,6 +56,59 @@ describe('the line', () => {
     await go(...Array<string>(4).fill('route-undo'));
     expect(line()).toEqual([]);
   });
+
+  it('undoes a saved deletion in place without rewinding later flight edits', async () => {
+    await open('route', setLine(A, B), 'route-keep', 'route-load:stubai');
+    const saved = S.routes;
+    await tap('[data-act="route-forget:stubai"]');
+    await tap('[data-act="route-speed:1"]');
+    await tap('[data-act="route-ground"]');
+    await go('route-pick:1', 'later:1');
+    const { speed, overGround, selected } = S.route;
+    const departure = S.t;
+    await tap('[role=status] [data-act=route-undo]');
+    expect(S.routes).toEqual(saved);
+    expect(S.route).toMatchObject({ speed, overGround, selected });
+    expect(S.t).toBe(departure);
+  });
+  it.each(['id', 'line'])('keeps a concurrent restoration by %s', async collision => {
+    await open('route', 'route-load:stubai');
+    const route = S.routes.find(r => r.id === 'stubai')!;
+    await go('route-forget:stubai');
+    const saved = [
+      { ...route, name: 'Newer', ...(collision === 'line' ? { id: 'new' } : { points: [A, B] }) },
+      ...S.routes
+    ];
+    S.routes = saved;
+    await go('route-undo');
+    expect(S.routes).toEqual(saved);
+  });
+  it.each(['pointercancel', 'lostpointercapture', 'back', 'pointerup'])(
+    'ends a turnpoint edit once on %s',
+    async end => {
+      use(calmWeek());
+      await open('route', 'route-page:xc', 'xc-controlled', 'route-xc:fai');
+      const { points, history, controlled, scheduledRun } = S.route;
+      expect(controlled).toBe('include');
+      expect(scheduledRun).toBeTruthy();
+      const map = find('[data-map]');
+      finger(mark('turn-1')).down(100, 100).to(160, 150);
+      await settle();
+      expect(line()).not.toEqual(points);
+      if (end === 'back') await go('back');
+      else pointer(map, end, 160, 150);
+      pointer(map, 'lostpointercapture', 160, 150);
+      pointer(map, 'pointerup', 160, 150);
+      await settle();
+      if (end === 'pointerup') {
+        expect(line()).not.toEqual(points);
+        expect(S.route.history.length).toBe(history.length + 1);
+        expect(S.route.scheduledRun).toBeNull();
+        await go('route-undo');
+      }
+      expect(S.route).toMatchObject({ points, history, controlled, scheduledRun });
+    }
+  );
   it('has the name of a turnpoint that is held, until it is dragged', async () => {
     await open(...DRAWN);
     const hand = finger(mark('turn-1')).down(100, 200);
@@ -132,13 +185,13 @@ describe('the line', () => {
     await open(...DRAWN);
     const hand = finger(mark('turn-1')).down(100, 100).to(130, 140);
     await settle();
-    expect(S.route.isDragged).toBe(true);
+    expect(S.route.beforeDrag !== null).toBe(true);
     const historyDepth = S.route.history.length;
     await go('route-undo');
-    expect([S.route.isDragged, S.route.history.length]).toEqual([true, historyDepth]);
+    expect([S.route.beforeDrag !== null, S.route.history.length]).toEqual([true, historyDepth]);
     hand.to(160, 150).up();
     await settle();
-    expect(S.route.isDragged).toBe(false);
+    expect(S.route.beforeDrag !== null).toBe(false);
     await go('route-undo');
     expect(line()).toEqual([A, B, C]);
 
@@ -146,6 +199,8 @@ describe('the line', () => {
     S.route.history = [];
     expect(() => pull([A, C])).not.toThrow();
     expect(line()).toEqual([A, C]);
+    cancelRouteDrag();
+    expect(line()).toEqual([A, B, C]);
   });
   it('is drawn by hand, and a tap ends drawing', async () => {
     await open('route', 'route-draw');

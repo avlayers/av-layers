@@ -22,6 +22,7 @@ import {
   act,
   assign,
   beforeDraw,
+  cancelRouteDrag,
   closeRelief,
   define,
   format,
@@ -46,7 +47,6 @@ import {
   timeOf,
   toast,
   type Extent,
-  type RouteStep,
   type SavedRoute
 } from '@av/state';
 import { DIAL_PX, inSteps, rollback, slider } from '../dom/touch.ts';
@@ -57,7 +57,7 @@ import { hidesMap } from '../parts/pane/index.ts';
 import { requestPlace } from '../places/open.ts';
 import { hasSelection, inViewRoute, isOnScreenLine } from './selection.ts';
 import { forgetDays } from './days.ts';
-import { remember, restore, UNDO } from './history.ts';
+import { lineNow, rememberLine, rememberTiming, removeSaved, restore, UNDO } from './history.ts';
 import { reliefOf, routeSpeedNow, selectedPlace, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
 
@@ -110,7 +110,7 @@ beforeDraw(() => {
 
 /* ---- the line ---- */
 /** Replaces the line `from`. The wing goes to the nearest place on the new one. */
-function lay(points: readonly Pos[], { points: prev, along }: Pick<RouteStep, 'points' | 'along'>): void {
+function lay(points: readonly Pos[], { points: prev, along }: Pick<typeof S.route, 'points' | 'along'>): void {
   const wing =
     along !== null && points.length > 1 ? metresTo(points, placeOn(prev, along), { metres: along, within: 0 }) : null;
   assign(S.route, { points, controlled: undefined, along: wing, given: S.route.given && points.length === 1 });
@@ -122,7 +122,8 @@ function checkSendable(line: readonly Pos[]): boolean {
 }
 export function beginTask(points: readonly Pos[]): boolean {
   if (!checkSendable(points)) return false;
-  remember({ t: S.t });
+  cancelRouteDrag();
+  rememberLine('task');
   forgetDays();
   return true;
 }
@@ -130,7 +131,7 @@ const hasLinked = (): boolean => !!(S.route.legSpeeds || S.route.suggestedMode);
 function detachNow() {
   const { speed, overGround } = routeSpeedNow();
   if (hasLinked()) {
-    remember();
+    rememberTiming();
     assign(S.route, { speed, overGround, ...NO_SCHEDULE });
   }
   return { speed, overGround };
@@ -139,11 +140,12 @@ const worldShift = (a: readonly Pos[], b: readonly Pos[]): number =>
   a[0] && b[0] ? xNear(b[0][0], a[0][0]) - b[0][0] : 0;
 function applyLine(points: readonly Pos[], clear?: boolean, controlled?: SavedRoute['controlled']): 0 | 1 | 2 {
   const line = withoutRepeats(points);
+  cancelRouteDrag();
   if (!checkSendable(line)) return 0;
   const diff = (clear && controlled !== S.route.controlled) || !isSameLine(line, S.route.points);
   const dirty = S.route.own !== null || hasLinked();
   if (diff || (clear && dirty)) {
-    remember();
+    rememberLine(dirty ? 'plan' : 'line');
     if (clear || dirty) assign(S.route, { ...ownSpeed(S), own: null, ...NO_SCHEDULE });
     S.map.x += worldShift(line, points);
     lay(line, S.route);
@@ -154,13 +156,13 @@ function applyLine(points: readonly Pos[], clear?: boolean, controlled?: SavedRo
 /** Shows a line while it is dragged, keeping it in the drag's world copy until `settle`. */
 export function pull(points: readonly Pos[]): void {
   const line = withoutRepeats(points);
+  S.route.beforeDrag ??= lineNow();
   const shift = worldShift(points, line);
-  lay(shift ? line.map(([x, y]): Pos => [x + shift, y]) : line, S.route.history.at(-1) ?? S.route);
+  lay(shift ? line.map(([x, y]): Pos => [x + shift, y]) : line, S.route.beforeDrag);
 }
-/** Ends a drag that began with `remember`: one step for undo. */
+/** Reapply the final line to the committed route as one ordinary edit. */
 export function settle(points: readonly Pos[]): void {
-  restore();
-  applyLine(points);
+  if (applyLine(points)) S.route.selected = null;
 }
 /** A tap this close to a launch selects the launch, m; less on a closer map. */
 const SNAP_M = 700;
@@ -266,11 +268,7 @@ define({
     if (points.length > 1) keepRoute(points, nameOfLine(points));
   },
   'route-forget'(id) {
-    const route = savedById(id);
-    if (!route) return;
-    remember({ removed: route });
-    S.routes = S.routes.filter(one => one !== route);
-    toast('trash', 'Route removed', UNDO);
+    if (removeSaved(id)) toast('trash', 'Route removed', UNDO);
   },
   /** The pencil needs the flat map. */
   'route-draw'() {
@@ -278,15 +276,7 @@ define({
     if (S.route.drawing) closeRelief();
   },
   'route-undo'() {
-    if (S.route.isDragged) return;
-    if (S.message?.undo === UNDO) S.message = null;
-    const { removed } = restore() ?? {};
-    if (removed) {
-      const exists = S.routes.some(
-        r => r.id === removed.id || (r.controlled === removed.controlled && isSameLine(r.points, removed.points))
-      );
-      if (!exists) S.routes = [removed, ...S.routes];
-    } else if (!S.route.points.every(inSight)) showLine();
+    if (restore() === 'line' && !S.route.points.every(inSight)) showLine();
   },
   'route-loop'() {
     const { points } = S.route;

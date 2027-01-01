@@ -152,19 +152,17 @@ export interface RouteState {
   drawing: boolean;
   /** The route has only its start, which was chosen: the next tap on the map sets the goal. */
   given: boolean;
-  /** The line or a turnpoint is being dragged. */
-  isDragged: boolean;
+  /** The committed line during a drag preview. */
+  beforeDrag: RouteLine | null;
   /** Earlier versions for undo, newest last. */
   history: readonly RouteStep[];
 }
-type RouteInteraction = 'selected' | 'drawing' | 'isDragged' | 'includeControlled' | 'history';
-/** Undo stores the line, its chosen start and its schedule. Interaction state stays in the pane. */
-export interface RouteStep extends Readonly<Omit<RouteState, RouteInteraction>> {
-  /** Restored only when the step changed time (e.g. applying a suggested XC task). */
-  readonly t?: number;
-  /** The saved route that this step deleted. */
-  readonly removed?: SavedRoute;
-}
+type RouteLine = Readonly<Pick<RouteState, 'points' | 'controlled' | 'along' | 'given'>>;
+type Timing = Readonly<Pick<RouteState, 'speed' | 'overGround' | 'own' | keyof typeof NO_SCHEDULE>>;
+export type RouteStep =
+  | { readonly kind: 'line'; readonly line: RouteLine; readonly timing?: Timing; readonly t?: number }
+  | { readonly kind: 'timing'; readonly timing: Timing }
+  | { readonly kind: 'removal'; readonly removed: SavedRoute; readonly index: number };
 /** What the map shows of a pane that opens: points, the space around them, px, and the greatest scale, px per unit. */
 export interface Extent {
   /** Null while they are loading. */
@@ -409,7 +407,7 @@ const initial = (): State => ({
     along: null,
     drawing: false,
     given: false,
-    isDragged: false,
+    beforeDrag: null,
     history: []
   },
   routes: [],
@@ -460,6 +458,12 @@ export const ownSpeed = ({ route }: State): Pick<RouteState, 'speed' | 'overGrou
 /** The settings of the open glide. */
 export const glideWing = ({ glide, wing }: State): GlideSettings => glide.wing ?? wing;
 
+/** Discard only the preview. A cancelled edit never enters undo history. */
+export function cancelRouteDrag(): void {
+  const { beforeDrag } = S.route;
+  if (beforeDrag) assign(S.route, { ...beforeDrag, beforeDrag: null });
+}
+
 /** A new line or glide goal replaces the plan from a driver link. */
 export function pickupPlan(): readonly Pos[] | Pos | null {
   if (S.pane === 'route') return S.route.points;
@@ -470,7 +474,7 @@ export const middle = (): LatLon => S.requested ?? openPlace(S) ?? latLon([S.map
 /** The place whose time zone the clock shows: the start of the open route or glide, or else `middle()`. */
 export function clockPlace(): LatLon {
   if (S.pane === 'route') {
-    const start = S.route.isDragged ? (S.route.history.at(-1)?.points[0] ?? S.route.points[0]) : S.route.points[0];
+    const start = S.route.beforeDrag?.points[0] ?? S.route.points[0];
     if (start) return latLon(start);
   }
   if (S.pane === 'glide' && S.glide.from) return S.glide.from.spot ?? latLon(S.glide.from.at);

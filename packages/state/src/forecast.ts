@@ -129,7 +129,7 @@ export function runAt(place: LatLon, t: number, choice: Choice = chosen()): Run 
 }
 /** Route origin frozen to the pre-drag position while turnpoint 0 is being dragged. */
 export const stableOrigin = (points: readonly Pos[]): Pos | undefined =>
-  S.route.isDragged && points === S.route.points ? (S.route.history.at(-1)?.points[0] ?? points[0]) : points[0];
+  points === S.route.points ? (S.route.beforeDrag?.points[0] ?? points[0]) : points[0];
 /** The active run at the route start only when a scheduled route is open in the Route pane (frozen during drags). */
 export const routeRun = (): Run | null | undefined => {
   const first = stableOrigin(S.route.points);

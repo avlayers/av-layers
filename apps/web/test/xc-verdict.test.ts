@@ -1,4 +1,5 @@
 /** The marks in the list of XC routes: the verdict that each route has once it is open. */
+import { pull } from '../src/route/commands.ts';
 import { expect, it, vi } from 'vitest';
 import { blank, LOADING, mapReading, ready, unserved, valueOf, type Airspace, type Feed, type Reading } from '@av/feed';
 import { clamp } from '@av/air/math';
@@ -229,11 +230,7 @@ it('keep the verdict of the launch while the start of the open route is dragged'
   expect(new Set(listed())).toEqual(new Set(['no']));
   const { points } = S.route;
   const [[x, y], ...rest] = points as readonly [Pos, ...Pos[]];
-  Object.assign(S.route, {
-    isDragged: true,
-    history: [{ points: points.map(at => [...at]), name: '' }],
-    points: [[x + 5, y], ...rest]
-  });
+  pull([[x + 5, y], ...rest]);
   await settle();
   expect(new Set(listed().slice(1))).toEqual(new Set(['no']));
 });

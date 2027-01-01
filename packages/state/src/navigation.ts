@@ -8,6 +8,7 @@ import { completeAt, launchOfTurnpoint } from './placeat.ts';
 import { isWide } from './size.ts';
 import {
   assign,
+  cancelRouteDrag,
   isIn3d,
   launchPage,
   S,
@@ -21,6 +22,7 @@ import { wholeHour } from './time.ts';
 
 export function openPage(page: FullPage): void {
   if (S.full === page) return;
+  cancelRouteDrag();
   S.fullHistory = S.full ? [...S.fullHistory, S.full] : [];
   S.full = page;
 }
@@ -66,6 +68,7 @@ function remember(launch: Spot): void {
 }
 /** Shows a pane in its initial state, or none. */
 function show(pane: Pane | null, paneHistory: readonly Opener[], at: number): void {
+  cancelRouteDrag();
   showMap();
   const launch = ownLaunch();
   if (launch) remember(launch);

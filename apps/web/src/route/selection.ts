@@ -37,7 +37,12 @@ export const isOnScreenLine = (points: readonly Pos[]): boolean =>
 /** A chosen start stays the one of the open route while the pilot looks for the goal off the screen. */
 export const inViewRoute = (): boolean =>
   S.route.points.length > 0 &&
-  !!(S.extent || S.route.isDragged || (S.route.given && S.pane === 'route') || isOnScreenLine(S.route.points));
+  !!(
+    S.extent ||
+    S.route.beforeDrag !== null ||
+    (S.route.given && S.pane === 'route') ||
+    isOnScreenLine(S.route.points)
+  );
 
 export function xcSpot(): Reading<Spot | null> {
   if (inViewRoute()) return launchOfTurnpoint(stableOrigin(S.route.points)!);

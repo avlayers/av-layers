@@ -92,6 +92,7 @@ export {
 export { frame, isPaneBeside, setKeyboard } from './size.ts';
 export {
   assign,
+  cancelRouteDrag,
   DRAWINGS,
   FULL_PAGES,
   glideWing,

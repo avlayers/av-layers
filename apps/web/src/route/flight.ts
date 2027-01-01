@@ -69,9 +69,9 @@ export const reliefOf = (points: readonly Pos[], grid = GROUND_CELL): Reading<Re
  */
 function airOf(points: readonly Pos[], offered: number | null = null): Reading<Along> {
   if (offered !== null) return feed().along(points, chosen(), fullHour(offered), true);
-  const { isDragged, history } = S.route;
-  const line = isDragged && points === S.route.points ? history.at(-1)!.points : points;
-  if (isDragged && line.length < 2) return LOADING;
+  const { beforeDrag } = S.route;
+  const line = beforeDrag && points === S.route.points ? beforeDrag.points : points;
+  if (beforeDrag && line.length < 2) return LOADING;
   return feed().along(line, chosen(), fullHour(startNow()));
 }
 /** The data of a line that is still missing; null once it is complete. */
@@ -81,9 +81,9 @@ export const zonesOf = (points: readonly Pos[]) => knownZones(airspaceOf(points)
 
 /** The verdict of the launch or the slope where a line starts. Undefined while it is loading. */
 function startCall(at: Pos, t: number, relief: Relief): Settled | undefined {
-  const { isDragged, history } = S.route;
+  const { beforeDrag } = S.route;
   /* a start that is dragged passes many places, each with its own forecast */
-  if (isDragged && at === S.route.points[0] && at !== history.at(-1)?.points[0]) return openCall('start-unchecked');
+  if (beforeDrag && at === S.route.points[0] && at !== beforeDrag.points[0]) return openCall('start-unchecked');
   const launch = launchOfTurnpoint(at);
   if (launch.state === 'loading') return undefined;
   const place = valueOf(launch) ?? slopeAt(at, relief);
@@ -104,7 +104,7 @@ export const flightKey = (points: readonly Pos[], r: ScheduledRoute = S.route, o
     ...[r.speed, w.speed, ...(r.own ? [r.own.speed] : []), ...(r.legSpeeds ?? [])].map(f2),
     r.overGround,
     r.own?.overGround,
-    r === S.route && S.route.isDragged,
+    r === S.route && S.route.beforeDrag !== null,
     r.launchDwellS,
     r.scheduledStartMs,
     sr && `${sr.model}:${sr.cycle}:${sr.buildId ?? ''}`,

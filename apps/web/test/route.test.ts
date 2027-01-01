@@ -1,4 +1,5 @@
 /** Routes: the weather at every place on the way at the hour it is reached. */
+import { pull } from '../src/route/commands.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, mapReading, ready, type Feed } from '@av/feed';
 import {
@@ -107,7 +108,7 @@ describe('the verdict', () => {
     const { points } = S.route;
     const [start, ...rest] = points;
     const moved: Pos = [start![0] + 9, start![1]];
-    Object.assign(S.route, { isDragged: true, history: [{ points, name: '' }], points: [moved, ...rest] });
+    pull([moved, ...rest]);
     await settle();
     expect(routeNow()).toMatchObject(UNCHECKED);
   });

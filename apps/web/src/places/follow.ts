@@ -2,6 +2,7 @@
 import { latLon, toKmh, xy, type LatLon } from '@av/pilot';
 import {
   assign,
+  cancelRouteDrag,
   isSameLine,
   keepRoute,
   keptRoute,
@@ -46,6 +47,7 @@ const isNear = (a: number, b: number): boolean => Math.abs(a - b) < 0.05;
 /** The name of an own route that a link has replaced before it was saved. */
 const REPLACED = 'Unnamed route';
 function followRoute({ points, ...linked }: NonNullable<Linked['route']>): void {
+  cancelRouteDrag();
   const { points: before } = S.route;
   if (before.length > 1 && !isSameLine(before, points) && !keptRoute(before)) keepRoute(before, REPLACED);
   const own = ownSpeed(S);
