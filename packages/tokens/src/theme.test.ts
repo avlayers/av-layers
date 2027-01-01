@@ -4,7 +4,7 @@ import { rgb } from './color.ts';
 import { tokensCss } from './css.ts';
 import { icons } from './icons.ts';
 import { paneIcons } from './pane-icons.ts';
-import { land, landNames } from './land.ts';
+import { land, landNames, landUnderLayer } from './land.ts';
 import { scales, type Scale } from './scales.ts';
 import { dark, light, type ColorName } from './theme.ts';
 
@@ -98,4 +98,8 @@ it('has no colours in icons', () => {
 it('knows of every style of the land whether it is dark', () => {
   const seen = landNames.map(name => [name, luminance(land[name].heights[1]![1]) < 0.2]);
   expect(landNames.map(name => [name, land[name].isDark])).toEqual(seen);
+});
+it('keeps the colours and canvas styles of a style under a layer', () => {
+  for (const name of landNames)
+    expect([landUnderLayer[name].top, landUnderLayer[name].ink], name).toEqual([land[name].top, land[name].ink]);
 });

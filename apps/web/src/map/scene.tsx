@@ -49,9 +49,7 @@ const drawingsIf = (isWanted: boolean) => (isWanted ? loaded(onDemand) : null);
 
 /** Styles for what is on the land, and for what is on the coloured layer. */
 function stylesNow(): { readonly onLand: MapStyle; readonly onColours: MapStyle } {
-  const own = landNow().ink;
-  if (own) return { onLand: own, onColours: own };
-  const onLand = isDarkMap() ? mapStyle.dark : mapStyle.light;
+  const onLand = landNow().ink ?? (isDarkMap() ? mapStyle.dark : mapStyle.light);
   return { onLand, onColours: shownLayer() ? mapStyle.dark : onLand };
 }
 function paintSheets(stage: Stage): void {

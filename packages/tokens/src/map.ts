@@ -1,6 +1,6 @@
 /**
  * Colours, line widths in px and fonts for the canvases of the map, which cannot use stylesheets.
- * `light` is for pale land, `dark` for dark land, satellite pictures and coloured layers.
+ * `light` is for pale land, `dark` for dark land, satellite pictures and wind over coloured layers, `classicStyle` for the classic style.
  */
 import { fade } from './color.ts';
 import { fontFamily, drawnScale, weights, type DrawnSize } from './sizes.ts';
@@ -111,7 +111,7 @@ export const mapStyle = {
     } satisfies Hatching
   }
 } as const;
-/** Of the classic style, also over its colours: black names on white, as on the classic soaring maps. */
+/** Of the classic style: black names on white, as on the classic soaring maps, also over a layer. */
 export const classicStyle = {
   ...mapStyle.light,
   names: lettering(BLACK, fade(WHITE, 0.92), '#0a5a00'),

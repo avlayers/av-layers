@@ -33,7 +33,7 @@ export interface LandTheme {
   readonly swatch: string;
   /** Colours of the top of the lift on it, in place of the usual ones. */
   readonly top?: Scale;
-  /** The canvas styles on it and on its colours, in place of the light or dark ones. */
+  /** The canvas styles on it, in place of the light or dark ones. Wind over a layer keeps the dark ones. */
   readonly ink?: MapStyle;
 }
 
