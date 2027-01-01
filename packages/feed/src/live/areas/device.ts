@@ -6,10 +6,12 @@ import { waitMs } from '../../retry.ts';
 
 /** A blocked registry gets at most one retry interval before the network can answer. */
 const DISCOVERY_MS = 1000;
+/** A marked device may need to load the area module as well as open its registry. */
+const DEVICE_WAIT_MS = 2000;
 
 export function watchWithdrawals(api: ApiClient, now: () => number, isListStored: () => boolean, signal?: AbortSignal) {
   if (!signal || !('indexedDB' in globalThis)) return;
-  const read = async (): Promise<void> => {
+  const merge = async (): Promise<void> => {
     try {
       const { mergeWithdrawals } = await import('./index.ts');
       await mergeWithdrawals(api, now, signal);
@@ -17,6 +19,7 @@ export function watchWithdrawals(api: ApiClient, now: () => number, isListStored
       /* Blocked storage must not prevent reading the live catalogue. */
     }
   };
+  const read = () => Promise.race([merge(), waitMs(DEVICE_WAIT_MS)]);
   // The list and latest pointer can have different sources. A stored response or a
   // broadcast is evidence of packs even when localStorage hit its quota.
   let snapshot: Promise<void> | undefined;

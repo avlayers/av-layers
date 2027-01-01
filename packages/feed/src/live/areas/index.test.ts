@@ -168,27 +168,21 @@ describe('offline areas from @av/packs', () => {
 });
 
 it.each([false, true])(
-  'bounds a stalled device check and applies late withdrawals only while live (disposed: %s)',
+  'applies late withdrawals only while live (disposed: %s)',
   async disposed => {
     const client = new ApiClient({ baseUrl: 'https://example.test' });
-    const deadline = new AbortController();
     const life = new AbortController();
     const held = deferred<ReturnType<Decisions['values']>>();
     const read = vi.spyOn(parent, 'readWithdrawals').mockReturnValueOnce(held.promise);
-    const timer = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
     try {
       const check = mergeWithdrawals(client, () => NOW, life.signal);
-      deadline.abort();
-      await expect(check).rejects.toBe(deadline.signal.reason);
       if (disposed) life.abort();
       const decisions: Decisions = new Map([['a', ['a', NOW + HOUR]]]);
       held.resolve(decisions.values());
-      await held.promise;
-      await Promise.resolve();
+      await check;
       expect(client.isWithdrawn('gfs', 'a')).toBe(!disposed);
     } finally {
       read.mockRestore();
-      timer.mockRestore();
     }
   }
 );

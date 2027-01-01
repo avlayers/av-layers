@@ -11,13 +11,7 @@ import { readPolicy } from '@av/packs/policy';
 import { heldWindgrams, type ListedPack } from '@av/packs/inventory';
 import { ROUTE_PACK } from '@av/packs/ids';
 import { packRouteDays } from '@av/packs/route';
-import {
-  createAreaPacks,
-  followsSaved,
-  type AreaPacks,
-  type PacksState,
-  type SavedPlaces
-} from '@av/packs/session';
+import { createAreaPacks, followsSaved, type AreaPacks, type PacksState, type SavedPlaces } from '@av/packs/session';
 import { hasRoom } from '@av/packs/sizing';
 import { covering, fallbackCycle, listOrder, MAX_TIMER_MS, nextExpiry, packStatus, type Kept } from '@av/packs/status';
 import { keptUntil, packAsOf, packCoverage, packMap, packRetained, servedBuilds, type Pack } from '@av/packs/store';
@@ -167,18 +161,13 @@ const until = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
   ]);
 
 // Retry a transient failure once. A stalled database can still invalidate a run after the page stops waiting.
-const DEVICE_WAIT_MS = 2000;
 export async function mergeWithdrawals(api: ApiClient, now: () => number, signal: AbortSignal) {
   const read = () => {
     signal.throwIfAborted();
     return readWithdrawals();
   };
-  const check = read()
-    .catch(read)
-    .then(decisions => {
-      if (!signal.aborted) api.rollbacks.merge(decisions, now());
-    });
-  await until(check, AbortSignal.timeout(DEVICE_WAIT_MS));
+  const decisions = await read().catch(read);
+  if (!signal.aborted) api.rollbacks.merge(decisions, now());
 }
 
 /**
