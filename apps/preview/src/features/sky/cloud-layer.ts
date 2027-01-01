@@ -151,7 +151,7 @@ async function paintInSlices(work: Generator<void>, { signal, expiresAtMs }: Cov
   }
 }
 
-/** Encodes low boundary-layer cloud cover and upper cirrus into an RGBA viewport buffer. */
+/** Synchronous reference for byte comparisons with sliced cloud paints. @internal */
 export function renderSmoothCloudRgba(...args: Parameters<typeof cloudRows>): void {
   finish(cloudRows(...args));
 }
@@ -287,6 +287,7 @@ type CloudContourGeoJson = {
   }>;
 };
 
+/** Synchronous reference for contour and coverage tests. @internal */
 export function buildCloudContourGeoJson(field: SynopticField | CloudCover, texels?: CoverTexels): CloudContourGeoJson {
   return finish(contourRows(field, texels));
 }
