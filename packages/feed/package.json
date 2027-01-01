@@ -14,6 +14,7 @@
     "@av/air": "workspace:*",
     "@av/client": "workspace:*",
     "@av/contracts": "workspace:*",
+    "@av/packs": "workspace:*",
     "@av/pilot": "workspace:*",
     "@av/soaring": "workspace:*",
     "@av/thermodynamics": "workspace:*",

@@ -80,7 +80,7 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
   const weather = (version: Version): Weather =>
     tellings.of(version, () => new Weather(terrain, assets.valleys, version));
 
-  const phone = createAreas(clock.ms(0), () => {
+  const phone = createAreas(clock.ms(0), outside, () => {
     if (outside.net === 'off') forget();
     outside.tell();
   });

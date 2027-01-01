@@ -599,7 +599,7 @@
   .story[data-fades] > .over {
     animation: fade-in var(--wm-motion-move) ease-out;
   }
-  .app[data-still] :is(.page, .over, .key-colours, .loading > i) {
+  .app[data-still] :is(.page, .over, .key-colours, .loading > i, .progress-track) {
     animation: none;
   }
   @keyframes page-in {
