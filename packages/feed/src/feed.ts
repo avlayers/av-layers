@@ -271,6 +271,13 @@ export interface Feed {
   /** Call them before and after every draw of the whole screen. A request that a complete draw has not read is cancelled. */
   beginDraw(): void;
   endDraw(): void;
+  /**
+   * Reads answers ahead of the screen, for `pass` of loading ahead: after what the screen needs, in the memory that is left, and without
+   * waiting after a failure. They are kept during the pass and for 30 s after it.
+   */
+  ahead<T>(read: () => T, pass: number): T;
+  /** Complete answers read ahead that were removed since: all of them, and those removed to make room for the screen. */
+  readonly aheadLost: { readonly any: number; readonly room: number };
   /** Forgets failed requests, so they are sent again. */
   retry(): void;
   /** Whether the last request got an answer. */

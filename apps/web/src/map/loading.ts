@@ -15,7 +15,7 @@ export function readMap(t?: number): readonly Reading<unknown>[] {
   if (!layer || (layer === 'xc' && t !== undefined)) return overlays;
   return [layerAt(layer, layer === 'xc' ? xcHour() : at), ...overlays];
 }
-const isLoading = (reading: Reading<unknown>): boolean => lackOf(reading)?.state === 'loading';
+export const isLoading = (reading: Reading<unknown>): boolean => lackOf(reading)?.state === 'loading';
 /** The map, or the forecast of the place whose hours the time bar has. */
 export function isScreenLoading(): boolean {
   const place = forecastPlace();

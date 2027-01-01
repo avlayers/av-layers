@@ -63,6 +63,18 @@ export interface LiveFeed extends Feed {
 const heightTile = (z: number, x: number, y: number): string =>
   HEIGHT_TILES.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
 
+/** What draws and reads ahead tell the requests. */
+const drawsOf = (
+  requests: RequestCache
+): Pick<Feed, 'subscribe' | 'beginDraw' | 'endDraw' | 'ahead' | 'aheadLost'> => ({
+  subscribe: listener => requests.subscribe(listener),
+  beginDraw: () => requests.beginDraw(),
+  endDraw: () => requests.endDraw(),
+  ahead: (read, pass) => requests.ahead(read, pass),
+  get aheadLost() {
+    return requests.aheadLost;
+  }
+});
 /** The code for map tiles, which the first draw does not need. */
 function laterReaders(
   options: Parameters<typeof createTileReaders>[0],
@@ -273,9 +285,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
   });
   const renewal = createRenewal({ now, renew: runs.renew });
   return {
-    subscribe: listener => requests.subscribe(listener),
-    beginDraw: () => requests.beginDraw(),
-    endDraw: () => requests.endDraw(),
+    ...drawsOf(requests),
     retry: () => {
       network.tryAgain();
       requests.retry();

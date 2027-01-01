@@ -125,12 +125,26 @@ describe('a saved area', () => {
 describe('the feed before the live one has loaded', () => {
   it('returns loading for everything, uses the clock of the device, and is not a sample', () => {
     const feed = waitingFeed();
-    const { subscribe, beginDraw, endDraw, retry, online, clock, finds, savesAreas, invented, ...doors } = feed;
+    const {
+      subscribe,
+      beginDraw,
+      endDraw,
+      ahead,
+      aheadLost,
+      retry,
+      online,
+      clock,
+      finds,
+      savesAreas,
+      invented,
+      ...doors
+    } = feed;
     const ask = Object.values(doors) as unknown as readonly (() => unknown)[];
     expect(ask.map(source => source())).toEqual(ask.map(() => LOADING));
     expect(clock({ lat: 0, lon: 0 }).zone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
     expect([online, finds, savesAreas, invented]).toEqual([true, ['launch'], true, undefined]);
     expect([subscribe(() => {})(), beginDraw(), endDraw(), retry()]).toEqual(Array(4).fill(undefined));
+    expect([ahead(() => 1, 0), aheadLost]).toEqual([1, { any: 0, room: 0 }]);
   });
 });
 describe('XC polar presets parity', () => {

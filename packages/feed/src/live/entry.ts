@@ -1,0 +1,112 @@
+/** One cached answer of a `RequestCache`, and what loading ahead keeps of it. */
+import { LOADING, ready, type Blank, type Reading } from '../reading.ts';
+import { Limiter } from './limiter.ts';
+
+/**
+ * Returns a value, or a blank with the reason. `publish` publishes a partial result while the rest is loading. `before` is the partial
+ * result of an earlier attempt that failed: the load continues from it, or releases it once it has a better one.
+ */
+export type Load<T> = (
+  signal: AbortSignal,
+  publish: (value: T) => void,
+  before: T | null,
+  /** False for a load started by `ahead`: it waits behind what is on the screen, and makes no room for itself. */
+  isVisible: boolean
+) => Promise<T | Blank>;
+export interface ReadOptions<T> {
+  /** Greatest number of cached answers of this kind. Visible ones are always kept. */
+  readonly max?: number;
+  /** Greatest number of simultaneous requests of this kind. */
+  readonly atOnce?: number;
+  /** A successful `undefined` means still pending. Recheck after this many ms, only on the next online read. */
+  readonly refreshPendingAfter?: number;
+  /** Releases the resources of an answer when it is removed. */
+  readonly release?: (value: T) => void;
+  /**
+   * Delay before the request, ms, if an earlier draw has asked for another answer of this kind less than this ago. It is not sent if nobody
+   * needs it any more, so scrubbing loads only the first and the last hour.
+   */
+  readonly wait?: number;
+  /** Reads the same data from a newer run, which has another key. */
+  readonly repeat?: () => unknown;
+}
+export interface Entry {
+  /** The latest version of the request. */
+  load: Load<unknown>;
+  options: ReadOptions<unknown>;
+  readonly controller: AbortController;
+  reading: Reading<unknown>;
+  /** Time of the last read, ms. */
+  lastRead: number;
+  /** The running request. */
+  running: Promise<void> | null;
+  /** Number of failures in a row. */
+  failures: number;
+  /** Time of the next retry or refresh, ms. Infinity for a final answer. */
+  retryAt: number;
+  /** Time and pass of the last read by `ahead`. */
+  keptAt: number;
+  keptPass: number;
+  /** Its running load was started by `ahead`. */
+  isAhead: boolean;
+  /** The pass of `ahead` in which it failed: that pass does not start it again. */
+  failedPass: number;
+}
+export const unread = (): Omit<Entry, 'load' | 'options'> => ({
+  lastRead: -Infinity,
+  controller: new AbortController(),
+  reading: LOADING,
+  running: null,
+  failures: 0,
+  retryAt: Infinity,
+  keptAt: -Infinity,
+  keptPass: -1,
+  isAhead: false,
+  failedPass: NaN
+});
+export const isDue = (held: Entry | undefined, now: number, online: () => boolean): boolean =>
+  !held || (now >= held.retryAt && (held.failures > 0 || online()));
+/** Pending data can have a usable fallback, so leave prefetch and the failure timer alone. */
+export const refreshAt = (value: unknown, options: ReadOptions<unknown>, clock: () => number): number =>
+  value === undefined && options.refreshPendingAfter ? clock() + options.refreshPendingAfter : Infinity;
+
+export interface Kind {
+  /** Ordered by the last read. */
+  readonly entries: Map<string, Entry>;
+  readonly max: number;
+  readonly limiter: Limiter | null;
+  /** The last draw with new requests that can wait: its time, ms, and whether it came soon after the one before. */
+  lastAsked: { readonly at: number; readonly isSoon: boolean };
+}
+
+const MAX = 40;
+export const kindOf = ({ max = MAX, atOnce }: ReadOptions<unknown>): Kind => ({
+  entries: new Map<string, Entry>(),
+  max,
+  limiter: atOnce ? new Limiter(atOnce) : null,
+  lastAsked: { at: -Infinity, isSoon: false }
+});
+
+/** An answer loaded ahead is kept this long after its last pass, ms. */
+const KEEP_MS = 30_000;
+/** Whether the end of a draw removes an answer that it did not read: a running load, or an answer over the greatest number, unless `ahead` keeps it. */
+export const isDropped = (entry: Entry, isOver: boolean, pass: number, now: number): boolean =>
+  entry.keptPass !== pass && (entry.running !== null || (isOver && now - entry.keptAt >= KEEP_MS));
+/** A complete answer that was loaded ahead. */
+export const wasAhead = (entry: Entry): boolean =>
+  entry.keptAt > -Infinity && !entry.running && entry.reading.state === 'ready';
+/** The screen does not wait for a load that was started ahead of it: it starts again in front, with the tiles that have arrived. */
+export function inFront(held: Entry): Entry {
+  if (!held.running || !held.isAhead) return held;
+  held.controller.abort();
+  return { ...unread(), load: held.load, options: held.options, reading: held.reading, retryAt: 0 };
+}
+/** What shows while a load runs. A failure is shown as that of the new load only on the screen, for a load of the screen. */
+export function beginLoad(entry: Entry, isAhead: boolean): void {
+  if ((entry.isAhead || isAhead) && entry.failures) {
+    entry.failures = 0;
+    if (entry.reading.state !== 'ready') entry.reading = LOADING;
+  }
+  if (!entry.failures && entry.reading.state === 'ready') entry.reading = ready(entry.reading.value, LOADING);
+  entry.isAhead = isAhead;
+}

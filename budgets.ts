@@ -13,7 +13,7 @@ export const budgets = {
     mapWorker: 152_000,
     features: {
       Glide: { js: 16_800, css: 2_900 },
-      '3D view': { js: 250_000, css: 2_800 },
+      '3D view': { js: 250_200, css: 2_800 },
       'Airspace inspector': { js: 6_000, css: 1_200 },
       'Wave transect': { js: 6_500 },
       Ridge: { js: 5_100 },

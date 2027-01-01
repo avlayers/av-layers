@@ -266,6 +266,8 @@ function Options(p: Route3DConsoleProps) {
 /** Free width, px, that holds the controls beside the readout: of a route, and of a place with its hours. */
 const ROOMY = 700;
 const ROOMY_HOURS = 900;
+/** Free width, px, below which the controls' row fits only "TPs" (v2 needs 339 for "Turnpoints"). */
+const TURNPOINTS_WORD = 360;
 /** The pilot's last fold of the controls, for the next 3D view. */
 let lastOpen: boolean | null = null;
 
@@ -300,8 +302,8 @@ function Controls(p: Route3DConsoleProps & { readonly stops: readonly Route3DAnc
         ))}
       </div>
       {!p.isPoint && p.stops.length > 0 && (
-        <button type="button" class="r3d-btn" {...menuButton(p.menu, 'turnpoints')}>
-          Turnpoints
+        <button type="button" class="r3d-btn" {...menuButton(p.menu, 'turnpoints')} aria-label="Turnpoints">
+          {p.width < TURNPOINTS_WORD ? 'TPs' : 'Turnpoints'}
         </button>
       )}
       <button type="button" class="r3d-btn r3d-icon" {...menuButton(p.menu, 'options')} aria-label="3D display">

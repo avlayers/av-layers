@@ -24,6 +24,9 @@ function reductionOf({ manifest }: PinnedBuild, layer: LayerId): ReductionSpec |
   return spec && manifest.layers.includes(layer) ? publishedReduction(layer, spec) : null;
 }
 type WindRequest = Parameters<WindDataSource['load']>[0];
+/** What is loaded ahead of the screen waits behind it, and in the memory that is left for it. */
+const priorityOf = ({ isVisible = true }: Hold): 'foreground' | 'background' =>
+  isVisible ? 'foreground' : 'background';
 interface WindUse {
   /** Averages of neighbouring cells are enough. The tiles with all heights of the exact winds are the largest files of the map. */
   readonly isAveraged?: boolean;
@@ -34,8 +37,15 @@ interface WindHeights extends WindUse {
   /** Also the height of the ground, for `groundAt`. */
   readonly withGround?: boolean;
 }
-export function createLoaders({ baseUrl, cache, budget, fetchImpl, request }: TileServer) {
-  const server = { cache, ...(budget && { budget }), ...(fetchImpl && { fetchImpl }), ...(request && { request }) };
+export function createLoaders({ baseUrl, cache, budget, fetchImpl, request, coalesceSpans }: TileServer) {
+  const server = {
+    cache,
+    ...(budget && { budget }),
+    ...(fetchImpl && { fetchImpl }),
+    ...(request && { request }),
+    /* neighbouring tiles of a field come in one request */
+    ...(coalesceSpans !== undefined && { coalesceSpans })
+  };
   const fields = new FieldMapSource({ baseUrl, ...server });
   const lifts = new LiftMapSource({ baseUrl, ...server });
   /** Winds at one height. Others can be loaded from the result. */
@@ -45,7 +55,7 @@ export function createLoaders({ baseUrl, cache, budget, fetchImpl, request }: Ti
     signal: AbortSignal,
     hold: Hold
   ): Promise<WindDataSource | null> {
-    const made = new WindDataSource(baseUrl, { ...server, coalesceSpans: true, priority: 'foreground' });
+    const made = new WindDataSource(baseUrl, { ...server, coalesceSpans: true, priority: priorityOf(hold) });
     hold(() => made.dispose());
     const { build, isStored } = frame.run;
     /* areas on the phone have averages only */
@@ -64,7 +74,7 @@ export function createLoaders({ baseUrl, cache, budget, fetchImpl, request }: Ti
       if (!grid || !reduction) return null;
       const { id } = sideOf(layer, frame.moment, build);
       const where = { frame: id, bounds, metresPerPixel: metresPerPixel(grid) };
-      const mosaic = held(await fields.load({ build, layer, ...where, priority: 'foreground', signal }), hold);
+      const mosaic = held(await fields.load({ build, layer, ...where, priority: priorityOf(hold), signal }), hold);
       return mosaic && { mosaic, grid, reduction };
     },
     /** The top of the lift. */
@@ -81,7 +91,7 @@ export function createLoaders({ baseUrl, cache, budget, fetchImpl, request }: Ti
       ];
       if (!grid || !top || !depth) return null;
       const where = { frame: frame.moment.now.id, bounds, metresPerPixel: metresPerPixel(grid) };
-      const mosaic = held(await lifts.load({ build, ...where, priority: 'foreground', signal }), hold);
+      const mosaic = held(await lifts.load({ build, ...where, priority: priorityOf(hold), signal }), hold);
       return mosaic && { mosaic, grid, top, depth };
     },
     winds,

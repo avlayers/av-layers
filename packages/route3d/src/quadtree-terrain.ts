@@ -55,6 +55,8 @@ interface DecodedDemTile {
 
 /** Decoded heights by tile URL, least recently used first. Shared by every terrain so a reopened view reads memory. */
 const heights = new Map<string, DecodedDemTile>();
+/** Counts height tiles kept, so a remembered lookup knows when a finer tile may have come. */
+let heightsKept = 0;
 const heightsLoading = new Map<string, Promise<DecodedDemTile | null>>();
 /** URLs of height and imagery tiles the server answered 404 for: never asked again. */
 const absent = new Set<string>();
@@ -67,7 +69,7 @@ async function fetchTile(url: string, signal?: AbortSignal): Promise<Blob | null
   return res.ok ? res.blob() : null;
 }
 function keepHeights(url: string, tile: DecodedDemTile): void {
-  heights.delete(url);
+  if (!heights.delete(url)) heightsKept++;
   heights.set(url, tile);
   if (heights.size > HEIGHTS_KEPT) heights.delete(heights.keys().next().value!);
 }
@@ -240,11 +242,8 @@ export class QuadtreeTerrain {
     }
   };
 
-  // Spatial-locality DEM tile cache (O(1) fast path for consecutive elevation queries!)
-  private lastDemZ = -1;
-  private lastDemTx = -1;
-  private lastDemTy = -1;
-  private lastDemTile: DecodedDemTile | null = null;
+  /** The height tile, or none, under the last finest tile asked about: most queries fall in the same one. */
+  private lastDem = { tx: -1, ty: -1, kept: -1, z: DEM_Z_MAX, dem: null as DecodedDemTile | null };
   private lastUpdateCam = new THREE.Vector3(Number.NaN, 0, 0);
   private needsQuadWalk = true;
 
@@ -550,31 +549,23 @@ export class QuadtreeTerrain {
   }
 
   sampleElevationM(lat: number, lon: number): number {
-    // Most queries hit the same tile as the one before.
-    if (this.lastDemTile && this.lastDemZ === DEM_Z_MAX) {
-      const fx = lonToTileX(lon, DEM_Z_MAX);
-      const fy = latToTileY(lat, DEM_Z_MAX);
-      const tx = Math.floor(fx);
-      const ty = Math.floor(fy);
-      if (tx === this.lastDemTx && ty === this.lastDemTy) {
-        return this.sampleFromDemTile(this.lastDemTile, fx - tx, fy - ty);
-      }
+    const fx = lonToTileX(lon, DEM_Z_MAX);
+    const fy = latToTileY(lat, DEM_Z_MAX);
+    const tx = Math.floor(fx);
+    const ty = Math.floor(fy);
+    const last = this.lastDem;
+    if (tx !== last.tx || ty !== last.ty || last.kept !== heightsKept) {
+      // Tile coordinates halve with each zoom out.
+      const held = (z: number) => {
+        const url = this.demUrl(z, tx >> (DEM_Z_MAX - z), ty >> (DEM_Z_MAX - z));
+        return heights.get(url) ?? this.rootHeights.get(url);
+      };
+      const z = DEM_ZOOMS.find(held) ?? DEM_Z_MAX;
+      this.lastDem = { tx, ty, kept: heightsKept, z, dem: held(z) ?? null };
     }
-    for (const z of DEM_ZOOMS) {
-      const fx = lonToTileX(lon, z);
-      const fy = latToTileY(lat, z);
-      const tx = Math.floor(fx);
-      const ty = Math.floor(fy);
-      const url = this.demUrl(z, tx, ty);
-      const dem = heights.get(url) ?? this.rootHeights.get(url);
-      if (dem) {
-        this.lastDemZ = z;
-        this.lastDemTx = tx;
-        this.lastDemTy = ty;
-        this.lastDemTile = dem;
-        return this.sampleFromDemTile(dem, fx - tx, fy - ty);
-      }
-    }
+    const { z, dem } = this.lastDem;
+    // A held tile's coordinates are not negative.
+    if (dem) return this.sampleFromDemTile(dem, (fx / 2 ** (DEM_Z_MAX - z)) % 1, (fy / 2 ** (DEM_Z_MAX - z)) % 1);
     const fb = this.fallbackElevation()?.(lat, lon);
     return fb !== null && fb !== undefined && Number.isFinite(fb) ? Math.max(0, fb) : 500;
   }
@@ -696,7 +687,11 @@ export class QuadtreeTerrain {
   /** Draws a node from its heights, or the host's where `dem` is null, in place of what it drew before. */
   private build(node: QuadNode, dem: DecodedDemTile | null, satTex: THREE.Texture | null): void {
     const { u0: subU0, v0: subV0, span: subSpan } = within(node.z, node.x, node.y, demZOf(node.z));
-    if (dem && node.z === this.minZ) this.rootHeights.set(this.demUrlOf(node), dem);
+    const rootUrl = dem && node.z === this.minZ ? this.demUrlOf(node) : null;
+    if (rootUrl && this.rootHeights.get(rootUrl) !== dem) {
+      this.rootHeights.set(rootUrl, dem!);
+      heightsKept++;
+    }
     if (dem && node.z <= COVER_Z) this.heightEpoch++;
 
     const segs = node.z >= 14 ? 20 : 24;

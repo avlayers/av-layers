@@ -4,10 +4,16 @@ import type { Feed } from './feed.ts';
 import { LOADING } from './reading.ts';
 
 const wait = () => LOADING;
-export const waitingFeed = (): Feed => ({
-  subscribe: () => () => {},
+/** Of a feed that loads nothing: draws and reads ahead are plain reads. */
+export const LOADS_NOTHING: Pick<Feed, 'beginDraw' | 'endDraw' | 'ahead' | 'aheadLost'> = {
   beginDraw() {},
   endDraw() {},
+  ahead: read => read(),
+  aheadLost: { any: 0, room: 0 }
+};
+export const waitingFeed = (): Feed => ({
+  subscribe: () => () => {},
+  ...LOADS_NOTHING,
   retry() {},
   online: true,
   savesAreas: true,

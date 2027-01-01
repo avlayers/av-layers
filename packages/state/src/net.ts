@@ -4,7 +4,8 @@ interface Connection {
   readonly saveData?: boolean;
   readonly effectiveType?: string;
 }
-const connection = (): Connection => (navigator as Navigator & { readonly connection?: Connection }).connection ?? {};
+export const connection = (): Connection =>
+  (navigator as Navigator & { readonly connection?: Connection }).connection ?? {};
 /** A slow connection or data saver: only requested data load. */
 export const isSavingData = (): boolean => {
   const { saveData = false, effectiveType = '' } = connection();
