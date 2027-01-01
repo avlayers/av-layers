@@ -22,7 +22,7 @@ import { noon, QUIET } from '../../../packages/pilot/test/noon.ts';
 import { glideNow } from '../src/glide/model.ts';
 import { reachPaint } from '../src/glide/reach/index.ts';
 import { launchesInView } from '../src/map/launches.ts';
-import { mapStage } from '../src/map/MapView.tsx';
+import { mapStage } from '../src/map/stage.ts';
 import { placeOf } from '../src/paint/place.ts';
 import { launchShot } from '../src/share/shot/index.ts';
 import { forecastOf } from '../src/paint/forecast.ts';

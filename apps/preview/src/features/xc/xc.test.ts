@@ -20,12 +20,11 @@ import { toUnitPreferences } from '../../platform/units';
 import { DEFAULT_THEME } from '../../themes/registry';
 import { HATCH_WASH, hatchLine } from '../lift-map/lift-colour';
 import { invMercY, lonNear, mercY } from '../map/mercator';
-import { fieldChoice } from '../../shell/field-dock';
+import { fieldChoice, fieldSelection } from '../../shell/field-dock';
 import { rgbInk } from '../point/tier-colours';
 import { installXcField } from './xc-field';
 import { createPreviewStore } from '../../stores/app-store';
 import { createStartup } from '../../app/startup';
-import type { PreviewCommands } from '../../app/preview-commands';
 import { routeSuggestions } from '../route/route-suggestions';
 import { xcKey, xcLegend } from './xc-install';
 import { sampleXcRgba, XC_MIN_KM, xcHtml, xcStatusFor, type XcDisplay } from './xc-status';
@@ -56,7 +55,7 @@ describe('XC reach Field & status formatting', () => {
     const setXcPolar = vi.fn(), onPolar = vi.fn();
     const host = document.createElement('div');
     render([
-      h(xcKey(intent).Ctrl, { intent, commands: { setXcPolar } as unknown as PreviewCommands }),
+      h(xcKey(intent).Ctrl, { intent, commands: { setXcPolar, setXcShape: vi.fn(), setXcWindow: vi.fn() } }),
       h(routeSuggestions.XcWingRow, { onPolar })
     ], host);
     const [key, route] = host.querySelectorAll('[role="group"][aria-label="Wing"]');
@@ -601,17 +600,12 @@ describe('XC reach Field & status formatting', () => {
 
   it('renders offline from fromDevice builds, enables XC in field-dock, and degrades to offline/coarse on device-miss', async () => {
     const offlineBuild = { ...makeBuild('20261227T060000Z-00000000-0000-0000-0000-000000000099'), fromDevice: true } as PinnedBuild;
-    const mockStore = {
-      view: {
-        intent: signal({ model: 'gfs', reference: 'agl', terrainWave: false, units: metricUnits, theme: 'light', satelliteActive: false, ridge: false, xcDistance: false, requestedLayer: 'lift' }),
-        forecast: signal({ build: offlineBuild, layers: [] }),
-        notices: signal({ ridgeFar: false, ridgeFailed: false, xcFailed: false })
-      }
-    };
-    const mockCmds = { selectXcDistance: vi.fn(), selectLayer: vi.fn(), selectRidge: vi.fn(), prepareLayer: vi.fn(), hint: vi.fn() };
-    expect(fieldChoice(mockStore as never, mockCmds as never, 'xc-distance', '').has).toBe(true);
-    mockStore.view.notices.value = { ridgeFar: false, ridgeFailed: false, xcFailed: 'offline' as never };
-    expect(fieldChoice(mockStore as never, mockCmds as never, 'xc-distance', '').has).toBe(false);
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build: offlineBuild, layers: [] });
+    const commands = { selectXcDistance: vi.fn(), selectLayer: vi.fn(), selectRidge: vi.fn(), prepareLayer: vi.fn(), hint: vi.fn() };
+    expect(fieldChoice(fieldSelection(store.view), commands, 'xc-distance', '').has).toBe(true);
+    store.writer.notices({ xcFailed: 'offline' });
+    expect(fieldChoice(fieldSelection(store.view), commands, 'xc-distance', '').has).toBe(false);
 
     const detailAddr = (16 << 8) | 11;
     const mkBytes = (z: number, x: number, y: number, km: number, detailTiles?: number[]) => {

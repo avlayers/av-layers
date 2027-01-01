@@ -42,7 +42,7 @@ describe('HourLoupe', () => {
         card: { windFromDeg: 270, windMps: 5, gustMps: 8, launchGustKmh: null, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null }
       });
 
-      act(() => render(<HourLoupe store={store} />, host));
+      act(() => render(<HourLoupe view={store.view} />, host));
       expect(host.querySelector('.hour-loupe')).toBeNull();
       expect(tracker.count('HourLoupe')).toBe(1);
       expect(tracker.count('HourLoupeBody')).toBe(0);
@@ -84,7 +84,7 @@ describe('HourLoupe', () => {
     document.body.append(clock);
 
     try {
-      act(() => render(<HourLoupe store={store} />, host));
+      act(() => render(<HourLoupe view={store.view} />, host));
       expect(host.querySelector('.hour-loupe')).toBeNull();
 
       act(() => {

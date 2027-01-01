@@ -8,13 +8,16 @@ import { fixtureBuild } from '~tests/forecast-fixture';
 import { NORTHERN_LAMBERT } from '~tests/lambert-fixtures';
 import type { LayerId } from '@av/contracts/layers';
 import type { PinnedBuild } from '@av/client';
-import type { PreviewCommands } from '../../app/preview-commands';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore, emptyOverlay, type PreviewIntent } from '../../stores/app-store';
 import { opacityKey } from '../../stores/layer-opacity';
 import { spectrumGradientCss } from './legend-model';
 import { LayerKey } from './layer-key';
 
+const commands = {
+  setXcShape: vi.fn(), setXcWindow: vi.fn(), setXcPolar: vi.fn(), setAscentOnly: vi.fn(), selectLayer: vi.fn(),
+  beginOpacityGesture: vi.fn(), setOpacity: vi.fn(), resetOpacityGesture: vi.fn(), hint: vi.fn()
+};
 const customSpies = vi.hoisted(() => ({ ridgeCalls: 0, xcCalls: 0 }));
 
 vi.mock('../ridge/ridge-key', async original => {
@@ -56,7 +59,7 @@ describe('LayerKey', () => {
     store.writer.forecast({ build, selectedFrame: frameId });
     store.writer.overlay({ ...emptyOverlay, displayed: { build, layer, frame: frameId } });
     store.writer.intent(intent);
-    return renderToString(<LayerKey store={store} commands={{} as PreviewCommands} />);
+    return renderToString(<LayerKey view={store.view} commands={commands} />);
   }
 
   it('holds the ramp, opacity and no ascent switch for Lift, and no AGL | MSL of its own', () => {
@@ -186,7 +189,7 @@ describe('LayerKey', () => {
     const store = createPreviewStore(createStartup('', null, false).initial);
     store.writer.forecast({ build: fixtureBuild(), selectedFrame: fixtureBuild().manifest.frames[0]!.id });
     store.writer.intent({ isobarsVisible: true });
-    const key = () => /id="legend-isobars"[^>]*>.*?<\/strong>([^<]*)<\/div>/.exec(renderToString(<LayerKey store={store} commands={{} as PreviewCommands} />))?.[1]?.trim();
+    const key = () => /id="legend-isobars"[^>]*>.*?<\/strong>([^<]*)<\/div>/.exec(renderToString(<LayerKey view={store.view} commands={commands} />))?.[1]?.trim();
     expect(key()).toBe('2 hPa, bold 4');
     store.writer.notices({ isobarsFar: true });
     expect(key()).toBe('4 hPa, bold 8');
@@ -200,13 +203,13 @@ describe('LayerKey', () => {
     store.writer.intent({ cloudsVisible: true, rainVisible: true });
     store.writer.notices({ skyStatus: { clouds: 'ready', rain: 'unavailable', coarseClouds: true } });
 
-    const cloudsHtml = renderToString(<LayerKey store={store} commands={{} as PreviewCommands} overlay="clouds" />);
+    const cloudsHtml = renderToString(<LayerKey view={store.view} commands={commands} overlay="clouds" />);
     expect(cloudsHtml).toContain('>Cloud · coarse</p>');
     expect(cloudsHtml).toContain(`${SKY_COVER_TIERS.broken}% BKN`);
     expect(cloudsHtml).not.toContain('legend-field-note');
     expect(cloudsHtml).not.toContain('Storm');
 
-    const rainHtml = renderToString(<LayerKey store={store} commands={{} as PreviewCommands} overlay="rain" note="Precip and storms unavailable here" />);
+    const rainHtml = renderToString(<LayerKey view={store.view} commands={commands} overlay="rain" note="Precip and storms unavailable here" />);
     expect(rainHtml).toContain('id="legend-field-note">Precip and storms unavailable here</p>');
     expect(rainHtml).toContain('Storm, model lightning');
     expect(rainHtml).not.toContain('Total cover');
@@ -246,7 +249,7 @@ describe('LayerKey custom legend lifecycle', () => {
 
     host = document.createElement('div');
     document.body.appendChild(host);
-    render(<LayerKey store={store} commands={{} as PreviewCommands} />, host);
+    render(<LayerKey view={store.view} commands={commands} />, host);
     await vi.waitFor(() => {
       expect(customSpies.xcCalls).toBe(1);
       expect(host!.textContent).toContain('XC reach');
@@ -265,6 +268,8 @@ describe('LayerKey custom legend lifecycle', () => {
 
     // Changing an actual XC legend input DOES re-run xcKey.
     store.writer.intent({ xcShape: 'triangle' });
+    await Promise.resolve();
+    expect(host.textContent).toContain('XC reach · Triangle');
     await vi.waitFor(() => {
       expect(customSpies.xcCalls).toBe(2);
       expect(host!.textContent).toContain('Triangle');

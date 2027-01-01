@@ -1,7 +1,8 @@
 import type { Map } from 'maplibre-gl';
 import { lonNear } from '../map/mercator';
 import { moveToSpot, spotCameraTarget } from '../map/spot-camera';
-import { apart, fixOf, formatFixAge, JUST_NOW_MS, onScreen, type Fix, type FixStore } from './last-fix';
+import { agoText, JUST_NOW_MS } from '../../ui/age';
+import { apart, fixOf, onScreen, type Fix, type FixStore } from './last-fix';
 
 /** A fresh network fix: it refreshes the stored last known fix, which answers a tap at once. */
 const COARSE: PositionOptions = { enableHighAccuracy: false, maximumAge: 0, timeout: 5_000 };
@@ -35,7 +36,7 @@ interface LocationController {
   /** Forget revoked fixes. Only returning pilots refresh an allowed fix in the background. */
   prime(refresh: boolean): void;
   /** Erases the stored fix and any companion saved location state, stopping in-flight lookups. */
-  clear(): void;
+  clear(): boolean;
   reset(): void;
   dispose(): void;
 }
@@ -120,7 +121,7 @@ export function createLocationController(options: LocationControllerOptions): Lo
     a.timer = null;
     if (attempt === a) attempt = null;
   };
-  const lastKnownLabel = (fix: Fix): string => `Last known location · ${formatFixAge(fix, now())}`;
+  const lastKnownLabel = (fix: Fix): string => `Last known location · ${agoText(fix.atMs, now())}`;
   /** Every jump goes here, whatever set it off. A stored fix goes unnamed unless the device fails to correct it, as map apps do. */
   const jump = (a: Attempt, at: Point, stored: Fix | null = null): void => {
     a.jumped = true;
@@ -140,8 +141,16 @@ export function createLocationController(options: LocationControllerOptions): Lo
 
   const pointOf = (fix: Fix): Point => [fix.lon, fix.lat];
   /** Asks the device once and stores what it answers; a denial also erases the stored fix. */
+  let generation = 0;
+  const expired = (request: number) => request !== generation || options.isAborted();
   function ask(precise: boolean, success: PositionCallback, failure: PositionErrorCallback): void {
-    navigator.geolocation.getCurrentPosition(position => { fixes.remember(fixOf(position)); success(position); }, error => {
+    const started = generation;
+    navigator.geolocation.getCurrentPosition(position => {
+      if (expired(started)) return;
+      fixes.remember(fixOf(position));
+      success(position);
+    }, error => {
+      if (expired(started)) return;
       if (error.code === 1) fixes.forget();
       failure(error);
     }, precise ? PRECISE : COARSE);
@@ -252,15 +261,17 @@ export function createLocationController(options: LocationControllerOptions): Lo
     },
     prime(refresh) {
       if (!navigator.geolocation || !navigator.permissions) return;
+      const started = generation;
       navigator.permissions.query({ name: 'geolocation' }).then(status => {
+        if (expired(started)) return;
         // Once location is no longer allowed, the stored fix goes too: no jump before the browser asks.
         if (status.state !== 'granted') fixes.forget();
-        if (!refresh || status.state !== 'granted' || coarseWaiting || options.isAborted()) return;
+        if (!refresh || status.state !== 'granted' || coarseWaiting) return;
         askCoarse(() => {}, () => {});
       }).catch(() => { /* no permission state: the first tap asks */ });
     },
-    clear() { forget(); fixes.forget(); publish.busy(false); show(''); options.onClear?.(); },
+    clear() { ++generation; forget(); const erased = fixes.forget(); publish.busy(false); show(''); options.onClear?.(); return erased; },
     reset() { forget(); publish.busy(false); show(''); },
-    dispose: forget
+    dispose() { ++generation; forget(); }
   };
 }

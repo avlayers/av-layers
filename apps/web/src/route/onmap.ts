@@ -1,5 +1,6 @@
 /** The route on the map: its line in the colours of its verdicts, turnpoints to drag, and drawing by hand. */
 import { valueOf } from '@av/feed';
+import { remember } from './history.ts';
 import { trace, type MapDrag, type Stage } from '@av/map';
 import { between, isRoughAt, passingAt, simplified, wayReason, xNear, type Pos } from '@av/pilot';
 import { faiOverlay } from '@av/pilot/fai';
@@ -11,18 +12,8 @@ import { nameAround } from '../map/near.ts';
 import { dragWing, wingMark } from '../map/ride.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { runsOf } from '../paint/runs.ts';
-import {
-  addPlace,
-  addPoint,
-  fromLaunch,
-  hasSelection,
-  inViewRoute,
-  pull,
-  remember,
-  settle,
-  snapped,
-  xcSpot
-} from './commands.ts';
+import { addPlace, addPoint, fromLaunch, pull, settle, snapped } from './commands.ts';
+import { hasSelection, inViewRoute, xcSpot } from './selection.ts';
 import { isSurfaceDark } from '../paint/look.ts';
 import { selectedPlace, reasonAt, roughText, routeNow, timeAt, turnTime, wingNow } from './flight.ts';
 import { ride } from './wing.ts';

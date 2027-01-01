@@ -124,6 +124,40 @@ describe('SkyComposite selection identity', () => {
     expect(release).toHaveBeenCalledTimes(3);
   });
 
+  it('starts a cloud batch immediately only for a new hour on the same settled view', async () => {
+    const listen = vi.spyOn(map, 'on'), moving = vi.spyOn(map, 'isMoving'), bounds = vi.spyOn(map, 'getBounds');
+    const paint = vi.spyOn(clouds, 'paint');
+    onTestFinished(() => { listen.mockRestore(); moving.mockRestore(); bounds.mockRestore(); paint.mockRestore(); vi.useRealTimers(); });
+    const load = vi.fn().mockResolvedValue({ stride: 1, flags: new Uint8Array([252]), release() {} });
+    const { sky } = create({ clouds: true, isobars: false, load });
+    const handler = (type: string) => listen.mock.calls.find(([name]) => name === type)![1] as (event: never) => void;
+    const select = async (frame: string, hourStep: boolean, run = numeric) => {
+      paint.mockClear();
+      sky.select(run, frame);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(paint).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything(), expect.anything(), true, expect.objectContaining({ hourStep }));
+    };
+    vi.useFakeTimers();
+    await select('f1', false);
+    await select('f2', true);
+    handler('movestart')({} as never);
+    moving.mockReturnValue(true);
+    await select('f3', false);
+    moving.mockReturnValue(false);
+    const previous = map.getBounds();
+    bounds.mockReturnValue({ ...previous, getWest: () => 41 } as typeof previous);
+    handler('moveend')({} as never);
+    // Auto can reselect the shown hour before the move timer.
+    await select('f3', false);
+    await select('f4', false);
+    await vi.advanceTimersByTimeAsync(40);
+    expect(paint).toHaveBeenCalledOnce();
+    bounds.mockReturnValue(previous);
+    await select('f5', false);
+    await select('f6', false, { ...numeric });
+    sky.clear();
+  });
+
   it('reads cover only when shown, independently of pressure, and releases it on hide', async () => {
     const release = vi.fn();
     const load = vi.fn().mockResolvedValue({ stride: 1, flags: new Uint8Array([252]), release });

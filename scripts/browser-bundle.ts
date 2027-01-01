@@ -11,13 +11,19 @@ const serverModules = [
   /\/packages\/forecast\/src\/(?:frame|refinement|terrain-column|science)\.ts/
 ];
 
+/** MapLibre GL's modules, which each app's `manualChunks` puts in a chunk of their own. @public (Vite config) */
+export const MAPLIBRE = /\/node_modules\/maplibre-gl\//;
 /** The 3D view's chunk prefix. It loads on first open, so the precache leaves it out. */
 export const ON_OPEN = '3d-';
 /** `chunkFileNames` that puts the 3D view's dynamic entry under `ON_OPEN` and the rest under `prefix`. @public (Vite config) */
 export const chunkNames = (prefix: string) => (chunk: { facadeModuleId: string | null }): string =>
   chunk.facadeModuleId?.replaceAll('\\', '/').endsWith('/packages/route3d/src/index.ts') ? `assets/${ON_OPEN}[hash].js` : `assets/${prefix}-[hash].js`;
 
-interface FeatureBudget { entries: readonly RegExp[]; label: string; limit: number; css?: number }
+interface FeatureBudget {
+  entries: readonly RegExp[]; label: string; limit: number; css?: number;
+  /** Modules that must load with the feature's own chunks, not from a shared one. */
+  holds?: readonly RegExp[];
+}
 
 interface BundleLimits {
   /** Entry chunk and its static imports. */
@@ -43,17 +49,19 @@ type BrowserBuild = 'map' | 'launches' | 'web';
 type BuildModules<B extends BrowserBuild> = {
   /** The dynamic entries of each feature that `budgets.ts` caps. */
   features: Record<keyof (typeof budgets)[B]['features'], readonly RegExp[]>;
+  /** Modules that must load with a feature's own chunks. */
+  holds?: Partial<Record<keyof (typeof budgets)[B]['features'], readonly RegExp[]>>;
   firstForecastModules?: RegExp;
 } & ((typeof budgets)[B] extends { mapWorker: number } ? { mapWorker: RegExp } : { mapWorker?: never });
 
 /** {@link browserBundleBudget} with the caps of one build in `budgets.ts`. @public (Vite config) */
 export function bundleBudget<B extends BrowserBuild>(build: B, modules: BuildModules<B>): Plugin {
-  const budget: (typeof budgets)[BrowserBuild] = budgets[build], entries: Partial<Record<string, readonly RegExp[]>> = modules.features;
+  const budget: (typeof budgets)[BrowserBuild] = budgets[build], entries: Partial<Record<string, readonly RegExp[]>> = modules.features, holds: Partial<Record<string, readonly RegExp[]>> = modules.holds ?? {};
   const file: RegExp | undefined = modules.mapWorker;
   return browserBundleBudget({
     ...budget.js, css: budget.css, firstForecastModules: modules.firstForecastModules,
     worker: 'mapWorker' in budget ? { file: file ?? /$^/, limit: budget.mapWorker } : undefined,
-    features: Object.entries(budget.features).map(([label, f]: [string, { js: number; css?: number }]) => ({ label, entries: entries[label] ?? [/$^/], limit: f.js, css: f.css }))
+    features: Object.entries(budget.features).map(([label, f]: [string, { js: number; css?: number }]) => ({ label, entries: entries[label] ?? [/$^/], limit: f.js, css: f.css, holds: holds[label] }))
   });
 }
 
@@ -87,7 +95,7 @@ export function bundleOverrun(context: { error(message: string): never; warn?(me
   appendFileSync(summary, `\n> [!WARNING]\n> ${message}\n\n`);
 }
 
-/** gzip budgets for a browser bundle's JS and CSS; the entry may not reach MapLibre GL. Vite configs use {@link bundleBudget}. */
+/** gzip budgets for a browser bundle's JS and CSS; the entry may not reach MapLibre GL, and MapLibre's chunk imports nothing. Vite configs use {@link bundleBudget}. */
 export function browserBundleBudget(limits: BundleLimits): Plugin {
   let measureBytes = true;
   return {
@@ -124,17 +132,26 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
         if (!matches.length) this.error(`${label} missing dynamic entry ${pattern}`);
         return matches.map(c => c.fileName);
       })));
+      featureList.forEach(({ holds = [], label }, i) => {
+        const held = chunks.filter(c => featureRoots[i]!.has(c.fileName)).flatMap(c => c.moduleIds.map(id => id.replaceAll('\\', '/')));
+        for (const pattern of holds) if (!held.some(id => pattern.test(id))) this.error(`${label} chunks miss ${pattern}`);
+      });
       let entryBytes = 0, firstBytes = 0, lazyBytes = 0;
       const featureBytes = featureList.map(() => 0);
       const css = { entry: new Set<string>(), firstForecast: new Set<string>(), lazy: new Set<string>(), features: featureList.map(() => new Set<string>()) };
       for (const output of chunks) {
+        // A chunk's file name hashes its code and its imports' names, so an app change would rename an importing MapLibre chunk.
+        const ids = output.moduleIds.map(id => id.replaceAll('\\', '/'));
+        if (ids.some(id => MAPLIBRE.test(id)) && (output.imports.length || output.dynamicImports.length || ids.some(id => !MAPLIBRE.test(id)))) {
+          this.error(`MapLibre chunk ${output.fileName} must hold only MapLibre and import nothing, so deploys keep its name`);
+        }
         for (const [id, module] of Object.entries(output.modules)) {
           if (!module.renderedLength) continue;
           const path = id.replaceAll('\\', '/');
           if (id.includes('browser-external') || serverModules.some(pattern => pattern.test(path))) {
             this.error(`Browser chunk ${output.fileName} emits server module ${id}`);
           }
-          if (entry.has(output.fileName) && path.includes('/maplibre-gl/')) this.error(`Entry chunk ${output.fileName} includes ${id}`);
+          if (entry.has(output.fileName) && MAPLIBRE.test(path)) this.error(`Entry chunk ${output.fileName} includes ${id}`);
         }
         for (const id of [...output.imports, ...output.dynamicImports]) {
           if (isBuiltin(id)) this.error(`Browser chunk ${output.fileName} imports Node module ${id}`);
@@ -189,21 +206,30 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
   };
 }
 
-const SHADER_LIBRARY = /\/node_modules\/@takram\/three-[^/]+\/build\/[^/]+\.js$/;
+const SHADER_TEMPLATES = /\/(?:node_modules\/@takram\/three-[^/]+\/build\/[^/]+\.js|packages\/route3d\/src\/[^/]+\.ts)$/;
+const THREE = /\/node_modules\/three\/build\/three\.module\.js$/;
 const GLSL = /\b(?:uniform|vec[234]|float|#include|#define)\b/;
-/** Drops the comments and indentation of the 3D view's library shaders. Their licences are in the notices file. @public (Vite config) */
+/** Drops the comments and indentation of the 3D view's shaders. Library licences are in the notices file. @public (Vite config) */
 export function compactShaders(): Plugin {
   return {
     name: 'compact-shaders',
     apply: 'build',
     transform(code, id) {
-      if (!SHADER_LIBRARY.test(id.replaceAll('\\', '/'))) return null;
+      const path = id.replaceAll('\\', '/');
+      const three = THREE.test(path);
+      if (!three && !SHADER_TEMPLATES.test(path)) return null;
       const edits: [start: number, end: number, text: string][] = [];
       const walk = (node: unknown): void => {
         if (Array.isArray(node)) { node.forEach(walk); return; }
         if (!node || typeof node !== 'object') return;
         const { type, start, end } = node as { type?: string; start: number; end: number };
-        if (type === 'TemplateElement') {
+        // Three ships its shader chunks as string literals. Preserve every line and directive.
+        if (three && type === 'Literal' && 'value' in node && typeof node.value === 'string') {
+          const text = node.value;
+          if (text.includes('\n\t') && GLSL.test(text)) edits.push([start, end, JSON.stringify(text.replace(/\n\t+/g, '\n'))]);
+          return;
+        }
+        if (!three && type === 'TemplateElement') {
           const text = code.slice(start, end);
           if (GLSL.test(text)) edits.push([start, end, compactGlsl(text)]);
           return;

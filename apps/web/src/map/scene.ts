@@ -1,5 +1,5 @@
 /** One frame of the map, from the bottom up. The open pane adds to it with its tool (tools.ts). */
-import { render as renderInto } from 'preact';
+import { createElement, render as renderInto } from 'preact';
 import { valueOf } from '@av/feed';
 import {
   edges,
@@ -17,7 +17,6 @@ import { xNear, type Pos } from '@av/pilot';
 import {
   endDraw,
   format,
-  isMapCovered,
   isSavingData,
   isWide,
   lazy,
@@ -31,23 +30,21 @@ import {
 } from '@av/state';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { keepFocus } from '../parts/keepFocus.ts';
-import { barHeight, isMapHidden } from '../parts/pane/index.ts';
+import { barHeight } from '../parts/pane/index.ts';
 import { isFlying } from './camera.ts';
 import { drawColours } from './colours.ts';
 import { coversNow } from './covers.ts';
-import { fieldAt, layerAt, sampleStep, xcHour } from './fields.ts';
-import { drawFlow } from './flow.ts';
+import { layerAt, sampleStep, xcHour } from './fields.ts';
 import { drawSmallLaunches, placeLaunches } from './launchmarks.ts';
 import { updateLaunches, type Shown } from './launches.ts';
 import { drawAirspace, drawConvergence } from './lines.ts';
 import { Marks, type PlacedExtra } from './Marks.tsx';
-import { isScreenLoading, playWind } from './loading.ts';
+import { isFlatMapVisible, isScreenLoading, playWind, weatherOverlay } from './loading.ts';
 import { drawNoData } from './nodata.ts';
 import { isDarkMap, landNow } from '../paint/look.ts';
 import { drawShade } from './shade.ts';
 import { standingMarks } from './standing.ts';
-import { mapHour, openTool, toolsBelow, type Extra } from './tools.ts';
-import { drawClouds, drawRain } from './weather.ts';
+import { openTool, toolsBelow, type Extra } from './tools.ts';
 
 /** Room for a mark other than a launch, and how far outside the screen it is still drawn, px. */
 const EXTRA = 16;
@@ -97,10 +94,7 @@ function paintSheets(stage: Stage): void {
   drawAirspace(stage);
   for (const tool of [...toolsBelow(), openTool()]) tool?.under?.(stage);
   drawConvergence(stage);
-  const t = mapHour();
-  if (S.map.cloud) drawClouds(stage, fieldAt('cover', t));
-  if (S.map.rain) drawRain(stage, fieldAt('rain', t), fieldAt('storm', t));
-  drawFlow(stage, onColours);
+  weatherOverlay()?.(stage, onColours);
   if (xcField) loaded(xcOverlays)?.drawXcArrows(stage, xcField);
   drawingsIf(hasBarbs() && !barbsOnTop())?.drawBarbs(stage, 'lines', onColours);
   drawShade(stage, onLand);
@@ -178,7 +172,7 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
   const buttons = launches.filter(({ placed }) => placed.form !== 'small');
   const small = launches.filter(({ placed }) => placed.form === 'small');
   const others = placeExtras(stage, room, standingMarks());
-  const marks = <Marks launches={buttons} extras={[...others, ...added]} />;
+  const marks = createElement(Marks, { launches: buttons, extras: [...others, ...added] });
   keepFocus(() => renderInto(marks, stage.marks));
 
   stage.clear('top');
@@ -196,15 +190,25 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
   drawingsIf(S.map.numbers || !!barbs)?.drawNumbers(stage, room, styles, barbs);
   for (const one of [...toolsBelow(), tool]) one?.over?.(stage, top, room);
 }
+const drawn = new Set<() => void>();
+/** Calls back after each drawing of the map, as it pans or zooms too. Returns a function that stops it. */
+export function onDrawn(follow: () => void): () => void {
+  drawn.add(follow);
+  return () => drawn.delete(follow);
+}
 export function paint(stage: Stage, parts: Parts): void {
-  if (!isMapCovered() && !isMapHidden()) {
-    drawAll(
-      stage,
-      parts,
-      updateLaunches(at => isOn(stage, at))
-    );
-    if (!paceHours(playWind)) lookAhead();
+  try {
+    if (isFlatMapVisible()) {
+      drawAll(
+        stage,
+        parts,
+        updateLaunches(at => isOn(stage, at))
+      );
+      if (!paceHours(playWind)) lookAhead();
+    }
+  } finally {
+    /* The full map paint follows the page, including the 3D stage when it covers the map. */
+    if (parts === 'all') endDraw();
   }
-  /* the 3D view is drawn after the map */
-  if (parts === 'all' && S.relief !== 'open') endDraw();
+  for (const follow of drawn) follow();
 }

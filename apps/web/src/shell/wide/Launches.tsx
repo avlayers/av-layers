@@ -1,5 +1,5 @@
 /** The left column of the wide layout: launches with their week. */
-import { BIG, dayOf, S } from '@av/state';
+import { BIG, dayOf, S } from '@av/state/view';
 import { Fab } from '@av/ui';
 import { DayNames, Foot, Names, useList } from '../../board/parts.tsx';
 import { WeekRow } from '../../board/WeekRow.tsx';

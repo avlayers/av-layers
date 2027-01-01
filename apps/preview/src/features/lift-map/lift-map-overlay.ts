@@ -549,7 +549,9 @@ export class LiftMapOverlay implements LiftSurface {
     const point = geometry.geographicToGrid(lat, normalize(lon)), { mosaic } = drawn, { stride } = mosaic;
     // Area averages cannot supply a point ceiling, even when this level fills the settled view.
     if (isLiftLayer(layer) && stride > 1) return null;
-    if (!point) return outside;
+    // Projections extend past the grid, so its edges bound the coverage: half a cell beyond the outer nodes, or the last whole block a pooled level draws.
+    const edge = (cells: number) => Math.ceil(cells / stride) * stride - 0.5;
+    if (!point || point.y < -0.5 || point.y > edge(grid.height) || (!grid.wrapLongitude && (point.x < -0.5 || point.x > edge(grid.width)))) return outside;
     // Texel coordinates as `mosaicCrop` builds them: texel k spans k … k + 1.
     const node = (value: number) => stride === 1 ? value : (value - (stride - 1) / 2) / stride;
     let x = node(point.x) - mosaic.originX + 0.5;
@@ -558,7 +560,8 @@ export class LiftMapOverlay implements LiftSurface {
       const levelWidth = stride === 1 ? grid.width : Math.ceil(grid.width / stride);
       x = ((x % levelWidth) + levelWidth) % levelWidth;
     }
-    if (!(x >= 0 && y >= 0 && x <= mosaic.width && y <= mosaic.height)) return outside;
+    // Inside the grid but past the loaded crop (a pan ahead of the next one): not drawn yet, so unknown, not outside.
+    if (!(x >= 0 && y >= 0 && x <= mosaic.width && y <= mosaic.height)) return null;
     const picture = kind.picture(mosaic, layer, grid, this.theme, this.ascentOnly), sample = this.sample;
     if (!sampleTexel(picture, x, y, sample)) return { ...base, value: null, status: sample.status === STATUS_UNAVAILABLE ? 'unavailable' : 'outside' };
     if (picture.cloud) {
@@ -935,8 +938,7 @@ export class LiftMapOverlay implements LiftSurface {
   /** The mosaic source when it can take a series fill. The selected hour never calls this. */
   private seriesSource(): SeriesWarmTarget | null {
     const source = this.family?.kind.source;
-    // The kind type names load and warm. The series methods are on the same mosaic object.
-    return source && 'seriesTasks' in source ? source as unknown as SeriesWarmTarget : null;
+    return source && 'seriesTasks' in source ? source : null;
   }
 
   /** Loads the series warmer on its own and fills chunk cache for `frames`. Failures leave the frame path. */

@@ -15,7 +15,7 @@ import {
   S,
   stableOrigin,
   type RoutePage
-} from '@av/state';
+} from '@av/state/view';
 import { Fab, IconButton, Sign, Svg } from '@av/ui';
 import { nameAround, nameOfTurn } from '../map/near.ts';
 import { Head, judged, RoughTime } from '../parts/Head.tsx';
@@ -24,7 +24,8 @@ import { NoPicture } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
 import { GOAL_HINT, TapHint } from '../parts/TapHint.tsx';
-import { deselect, inViewRoute, xcSpot } from './commands.ts';
+import { deselect } from './commands.ts';
+import { inViewRoute, xcSpot } from './selection.ts';
 import { awaited, landsAt, metresNow, reliefOf, routeNow, verdictAlong, zonesOf } from './flight.ts';
 import { Legs } from './Legs.tsx';
 import './onmap.ts';
@@ -66,13 +67,10 @@ const HIGH = 220;
 function Section({
   of,
   open,
-  flown,
-  w
-}: {
+  ...props
+}: PageProps & {
   readonly of: readonly { readonly id: RoutePage; readonly name: string; readonly label?: string }[];
   readonly open: RoutePage | '';
-  readonly flown?: Flight | null;
-  readonly w?: number;
 }) {
   const Body = open && PAGES[open].Body;
   return (
@@ -80,7 +78,7 @@ function Section({
       <Tabs of={of} open={open} act={id => `route-page:${id}`} />
       {Body && (
         <section key={open} class="over">
-          <Body flown={flown!} w={w!} />
+          <Body {...props} />
         </section>
       )}
     </>
@@ -104,7 +102,7 @@ function Picture({ flown, w }: PageProps) {
   );
 }
 /** Before there is a route: find an XC task, draw one, or open a saved one. */
-function NoLine() {
+function NoLine({ w }: Pick<PageProps, 'w'>) {
   const { points, drawing, history } = S.route;
   const open = S.page === 'xc' || S.page === 'saved' ? S.page : '';
   const inView = inViewRoute();
@@ -132,7 +130,7 @@ function NoLine() {
         <IconButton act="route-draw" icon={paneIcons.edit} label="Freehand" pressed={drawing} />
         {history.length > 0 && <IconButton act="route-undo" icon="undo" label="Undo" />}
       </Head>
-      <Section of={NO_LINE_TABS} open={open} />
+      <Section of={NO_LINE_TABS} open={open} w={w} flown={null} />
     </>
   );
 }
@@ -200,7 +198,7 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
   );
 }
 function Route({ w }: { readonly w: number }) {
-  if (!hasLine()) return <NoLine />;
+  if (!hasLine()) return <NoLine w={w} />;
   const flown = routeNow();
   const wide = isWide();
   /* the wide layout has room for a page and the tools */

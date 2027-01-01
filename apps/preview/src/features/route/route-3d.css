@@ -102,7 +102,8 @@
   .v1-r3d-top {
     position: absolute;
     top: max(12px, env(safe-area-inset-top));
-    left: 12px;
+    right: max(12px, env(safe-area-inset-right));
+    left: max(12px, env(safe-area-inset-left));
     z-index: 5;
     display: flex;
     align-items: center;
@@ -114,10 +115,11 @@
     pointer-events: auto;
     display: inline-flex;
     align-items: center;
-    height: 30px;
-    padding: 0 11px;
+    min-height: 30px;
+    padding: 5px 11px;
+    text-wrap: balance;
     border: 1px solid color-mix(in srgb, var(--av-text-inverse) 20%, transparent);
-    border-radius: var(--av-radius-pill);
+    border-radius: var(--r3d-radius-lg);
     background: var(--av-surface-inverse);
     backdrop-filter: blur(12px);
     color: var(--av-text-inverse);

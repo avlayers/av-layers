@@ -1,11 +1,9 @@
 import { computed, effect, untracked } from '@preact/signals';
 import { AUTO_MODEL_ID, drawableFrames, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type GeoPoint, type PinnedBuild } from '@av/client';
-import { RECENT_SITES, withSite } from '@av/packs/places';
+import { WIPE_KEY } from '@av/versions';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
-import { createFixStore } from '../features/location/last-fix';
-import { safeStorage } from '../features/navigation/stored-view';
 import { createLocationController } from '../features/location/location-controller';
 import { BasemapChannel, ensureSatelliteMeta, resolveSatelliteMode, SATELLITE_SOURCE_ID, satelliteActive, satelliteCreditsForView, showTerrain } from '../features/map/basemap';
 import { closeCredits, createMap, createMapCamera, maplibregl, setModelCredit } from '../features/map/map-controller';
@@ -45,7 +43,7 @@ import { fieldOf, otherRowLayers } from '../features/controls/field-overlays';
 import { LiftRouter, type FallbackScope } from './lift-router';
 import { PresentationClock, type ShownHour } from './presentation-clock';
 import { installMapWiring } from './map-wiring';
-import { installExclusivePanels } from './exclusive-panels';
+import { glideOpen, installExclusivePanels } from './exclusive-panels';
 import { packsOpen, packsProgress, createPackWiring } from './pack-wiring';
 import { createDismissStack } from './dismiss-stack';
 import { layerDepth, layerPop } from './layer-history';
@@ -99,11 +97,13 @@ export function createPreviewApp(options: {
   /** Where a bare first visit opens (`first-visit.tsx`). */
   firstVisit?: FirstVisitArea | null;
 } = {}): PreviewApp {
-  const ctx = createPreviewContext(options.services, options.firstVisit);
+  // The session notifies the display. Only event handlers read back the session or write the URL.
+  const ctx = createPreviewContext(() => session, options.services, options.firstVisit);
   const { store, live, state, services, startup } = ctx, { writer, view } = store;
-  const ops = {} as PreviewOps;
-  Object.assign(ops, createDisplayOps(ctx, ops), createUrlWiring(ctx, ops));
-  ctx.forecastSession = createForecastWiring(ctx, ops, options.handoff ?? null);
+  const display = createDisplayOps(ctx, () => url.writeUrl('replace'));
+  const url = createUrlWiring(ctx, display);
+  const ops: PreviewOps = { ...display, ...url };
+  const session = createForecastWiring(ctx, ops, options.handoff ?? null);
   const commands = createCommands(ctx, ops);
   const page = createPageLifecycle(ctx, ops);
 
@@ -332,7 +332,8 @@ export function createPreviewApp(options: {
     /** The wind drawn on the map at the wind column's height, or null while it is hidden or not ready for the shown hour. */
     const windAt = (lat: number, lon: number) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null;
     readout = installMapReadout(map, {
-      read: readShown, enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking,
+      // As the reticle: nothing while the next model loads or the run has expired, so no wind of the last one reads here.
+      read: readShown, enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking && ctx.forecast().pendingModel === null && !ctx.forecast().expired && ctx.build() !== null,
       html: (reading, lat, lon) => hoverHtml(reticleParts(reading, windAt(lat, lon), ctx.intent().windHeight, ctx.intent().units, hazards, ctx.intent().reference), ctx.intent().units, { map, lat, lon })
     });
     const catalog = live.sites = offlineFixture ? null : new SiteCatalog(url => fetch(url, {
@@ -406,7 +407,9 @@ export function createPreviewApp(options: {
     } satisfies MapChannel;
     const airspaceChannel = AIRSPACE_TAG ? new AirspaceChannel(map, airspaceFailed => writer.notices({ airspaceFailed })) : null;
     const shownValidTime = () => ctx.build()?.manifest.frames.find(f => f.id === ctx.selectedFrame())?.validTime ?? ctx.intent().requestedTime;
-    live.channels = [new BasemapChannel(map, ctx.intent().theme, { online: () => online.peek(), validTime: shownValidTime }), overlay, convergence, cloudLines, ridgeChannel, xcChannel, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(airspaceChannel ? [airspaceChannel] : [])];
+    // Units, reference and theme changes repaint both readings: the reticle can rest on screen with the map still.
+    const readings: MapChannel = { update: view => { readout?.update(view); reticle?.refresh(); }, clear: () => readout?.clear(), destroy: () => readout?.destroy() };
+    live.channels = [new BasemapChannel(map, ctx.intent().theme, { online: () => online.peek(), validTime: shownValidTime }), overlay, convergence, cloudLines, ridgeChannel, xcChannel, live.sky, wind.overlay, readings, ...(sites ? [sites] : []), ...(airspaceChannel ? [airspaceChannel] : [])];
     ops.syncChannels();
     ctx.lifecycle.signal.addEventListener('abort', effect(() => {
       const next = satelliteActive(view.intent.value, online.value);
@@ -434,6 +437,7 @@ export function createPreviewApp(options: {
       live.ridge?.preferFrames();
       ops.updatePreparation();
     };
+    const outlookFailed = () => { if (!ctx.aborted()) commands.hint("Couldn't load outlook. Try again"); };
     live.timeline = createClock(root.querySelector<HTMLElement>('#clock')!, {
       timeZone: ctx.forecast().timeZone,
       ...(camera.followsPlace() && Number.isFinite(camera.home.lat) && Number.isFinite(camera.home.lng) ? { latitude: camera.home.lat, longitude: camera.home.lng } : {}),
@@ -448,8 +452,8 @@ export function createPreviewApp(options: {
         ops.prepareFrameIndex(index);
       },
       // A marked chip opens where the Clock read its mark, so its Windgram shows the same change.
-      onOutlookDay: (day, marked) => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day, marked ? clockStars.sampled() : undefined)).catch(() => {}); },
-      onLinkDay: (day, link) => { void import('../features/lazy').then(lazy => (link.outlook ? lazy.openLinkDay : lazy.openNextDay)(ctx, commands, day)).catch(() => {}); },
+      onOutlookDay: (day, marked) => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day, marked ? clockStars.sampled() : undefined)).catch(outlookFailed); },
+      onLinkDay: (day, link) => { void import('../features/lazy').then(lazy => (link.outlook ? lazy.openLinkDay : lazy.openNextDay)(ctx, commands, day)).catch(outlookFailed); },
       // The hours the Clock shows, so their pictures are prepared first.
       preview: {
         prefer(indices) { applyPreferred(indices); }
@@ -511,7 +515,10 @@ export function createPreviewApp(options: {
       siteAt: (at, session) => {
         const launch = catalog?.launchAt(at) ?? null;
         const saved = ctx.savedPlaces.at(at);
-        if (launch?.name) return { site: launch, saved: saved !== null };
+        if (launch?.name) {
+          startup.preferences.rememberSite(session, launch);
+          return { site: launch, saved: saved !== null };
+        }
         if (saved) {
           ensureFacing(saved, session);
           // A catalog row with an empty name must not replace the saved title.
@@ -526,16 +533,9 @@ export function createPreviewApp(options: {
       },
       siteChanged: () => {
         ops.writeUrl('replace');
-        const at = live.point?.site(), site = at && catalog?.launchAt(at);
-        if (site?.name) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
         sites?.refit();
       },
-      viewChanged: mode => {
-        const pushed = ops.writeUrl(mode);
-        const at = live.point?.site(), site = at && catalog?.launchAt(at);
-        if (site?.name) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
-        return pushed;
-      },
+      viewChanged: mode => ops.writeUrl(mode),
       pointMoved: at => ops.syncTimeZone(at ?? undefined),
       destroyed: () => state.destroyed
     });
@@ -549,7 +549,7 @@ export function createPreviewApp(options: {
       },
       isAborted: ctx.aborted,
       isMapFailed: ctx.mapFailed,
-      fixes: createFixStore(safeStorage()),
+      fixes: startup.fixes,
       onJump: commands.autoAfterJump
     });
     live.locationController.prime(!startup.firstVisit);
@@ -691,7 +691,7 @@ export function createPreviewApp(options: {
     let savedReady = false, packKey = '', packNames = '';
     window.addEventListener('storage', event => {
       ctx.savedPlaces.reload(event);
-      if (event.key === null) {
+      if (event.key === null || event.key === WIPE_KEY) {
         page.disposePermanently();
         window.location.replace(window.location.pathname);
       }
@@ -727,7 +727,6 @@ export function createPreviewApp(options: {
       { close: () => state.pending?.site ? commands.closePoint() : point.close() },
       live.route,
       live.packs && { close: () => void live.packs?.escape() },
-      () => ops.writeUrl('replace'),
       signal,
       { close: () => live.glide?.dismiss() }
     );
@@ -780,8 +779,19 @@ export function createPreviewApp(options: {
       reference: () => ctx.intent().reference,
       units: () => ctx.intent().units,
       enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking && ctx.forecast().pendingModel === null && !ctx.forecast().expired && ctx.build() !== null,
+      stays: () => !store.view.point.value.open && !routeOpen.peek() && !glideOpen.peek(),
       bounds: visibleBounds
     });
+    // A point, route or glide reads its own place: the resting reticle gives way to it, and comes back at the centre when it closes.
+    const reading = computed(() => store.view.point.value.open || routeOpen.value || glideOpen.value);
+    let wasReading = reading.peek();
+    signal.addEventListener('abort', reading.subscribe(open => {
+      if (open === wasReading) return;
+      wasReading = open;
+      // A handoff (a point closing for a glide or route) closes and opens in one task: rest only if nothing took over.
+      if (open) reticle?.hide();
+      else queueMicrotask(() => { if (!reading.peek()) reticle?.hold(); });
+    }), { once: true });
     commands.showReticle = () => { if (!store.view.point.value.open) reticle?.hold(); };
     signal.addEventListener('abort', () => reticle?.destroy(), { once: true });
     const clockStars = createClockStars({

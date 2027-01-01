@@ -13,6 +13,7 @@ import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { bandSwatches, starSwatch } from '../../layers/bands';
 import { PointCard } from '../point/point-card';
+import { cardCommands } from '../../../test/point-card';
 import { assessedHourPresentation } from '../point/point-widgets';
 import type { Site } from '../sites/site-catalog';
 import { LaunchCatalog } from '../sites/launch-catalog';
@@ -458,6 +459,26 @@ describe('LaunchPage build expiry', () => {
     const rose = host.querySelector('.launch-summary .point-rose')!;
     expect(rose.hasAttribute('data-lee')).toBe(lee);
     expect(rose.querySelector('.rose-num')?.textContent).toBe('11');
+  });
+
+  it('honors the single-character preference for launch span while retaining hour keys', async () => {
+    vi.stubGlobal('localStorage', win.localStorage);
+    win.localStorage.setItem('preview-single-keys', '0');
+    mocks.latest.mockResolvedValueOnce(makeBuild(run00, BASE_TIME_MS + 60_000));
+    mountPage({ route: makeRoute({ span: '1d' }) });
+    await flushEffects(8);
+    const press = (key: string) => win.document.dispatchEvent(new win.KeyboardEvent('keydown', { key }));
+    const one = host.querySelector<HTMLButtonElement>('.launch-seg-btn[aria-pressed="true"]')!;
+    expect(host.querySelector('[aria-keyshortcuts="3"]')).toBeNull();
+    press('3');
+    press('ArrowRight');
+    await flushEffects();
+    expect(one.getAttribute('aria-pressed')).toBe('true');
+    expect(mocks.deckStep).toHaveBeenCalledWith(1);
+    win.localStorage.setItem('preview-single-keys', '1');
+    press('3');
+    await flushEffects();
+    expect(host.querySelector('[aria-keyshortcuts="3"]')?.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('switches altitude on the page and its map link without reloading the forecast', async () => {
@@ -1380,6 +1401,30 @@ describe('LaunchPage model switching', () => {
     expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
   });
 
+  it.each(['expiry', 'superseded'])('holds A through late B validation and discards the losing series on %s', async reason => {
+    const a = makeBuild();
+    const b = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 60_000, 'icon-eu');
+    const pending = deferred<never[]>();
+    let clock = BASE_TIME_MS;
+    mocks.latest.mockResolvedValueOnce(a).mockResolvedValueOnce(b).mockRejectedValueOnce(new Error('unavailable'));
+    mountPage({ now: () => clock });
+    await flushEffects();
+    const original = { model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 } as const;
+    expectCommittedView(original);
+    mocks.seriesDispose.mockClear();
+    mocks.deviceWithdrawals.mockReturnValueOnce(pending.promise);
+    switchModel('icon-eu');
+    await flushEffects();
+    expect(mocks.seriesLoad.mock.calls.at(-1)?.[0]).toBe(b);
+    expect(mocks.seriesDispose).not.toHaveBeenCalled();
+    if (reason === 'expiry') clock += 61_000;
+    else { switchModel('icon'); await flushEffects(); }
+    pending.resolve([]);
+    await flushEffects();
+    expect(mocks.seriesDispose).toHaveBeenCalledOnce();
+    expectCommittedView(original);
+  });
+
   it('A -> B -> C: aborts B, ignores late B response, and commits C atomically', async () => {
     const buildA = makeBuild();
     const buildB = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');
@@ -1476,6 +1521,28 @@ describe('LaunchPage model switching', () => {
 
     expect(host.querySelector('[role="alert"]')).toBeNull();
     expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
+  });
+
+  it('resumes an interrupted day after the new manifest fails and ignores late progress from the discarded loader', async () => {
+    const build = makeBuild(), series = makeSeries(build, METRICS.gfs);
+    const old = deferred<void>();
+    mocks.latest.mockResolvedValueOnce(build).mockRejectedValueOnce(new Error('unavailable'));
+    mocks.seriesLoad.mockImplementationOnce(async (_build, _frame, callbacks) => {
+      const partial = { ...series, frames: series.frames.slice(0, 1) };
+      callbacks.onProgress(partial, series.frames.length, true);
+      await old.promise;
+      callbacks.onProgress(partial, series.frames.length, false);
+    });
+    mountPage({ route: makeRoute({ span: '1d' }) });
+    await flushEffects();
+    switchModel('icon-eu');
+    await flushEffects();
+    old.resolve();
+    await flushEffects();
+    expect(modelSelect().value).toBe('gfs');
+    expect(mocks.seriesLoad.mock.calls.map(([b, , , horizon]) => [b.manifest.model, horizon])).toEqual([['gfs', 'day'], ['gfs', 'day']]);
+    expect(mocks.deckRefresh.mock.lastCall?.[0].frames).toHaveLength(series.frames.length);
+    expect(mocks.deckRefresh.mock.lastCall?.[1].loading).toBe(false);
   });
 
   it('1d -> A -> B (fail) -> 3d: restores full-horizon loading for reverted A without committing under B', async () => {
@@ -1842,7 +1909,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
       const frame = frames(build).find(item => item.validTime === initial.intent.requestedTime)!;
       store.writer.forecast({ build, selectedFrame: frame.id });
       store.writer.point({ open: true, location: site.name, site: query.site ?? site, validMs: Date.parse(frame.validTime), card: pointCardValues(frame, build) });
-      render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, cardHost);
+      render(<PointCard view={store.view} commands={cardCommands} />, cardHost);
       const name = cardHost.querySelector<HTMLAnchorElement>('a.point-place-edit')!;
       expect(name.getAttribute('aria-label')).toBe(`${site.name}, open launch page`);
       expect(name.target).toBe('_blank');
@@ -1964,7 +2031,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
       site: { lat: SITE.lat, lon: SITE.lon, altitude: SITE.altitude, wind: SITE.wind, windEstimated: SITE.windEstimated },
       card: values
     });
-    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, cardHost);
+    render(<PointCard view={store.view} commands={cardCommands} />, cardHost);
 
     const launchSummary = host.querySelector<HTMLElement>('.launch-summary')!;
     const launchSurface = readSurface(launchSummary);

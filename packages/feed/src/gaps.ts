@@ -16,7 +16,7 @@ export type GapId =
   | 'wave'
   /** Convergence lines from grids wider than 12 km, such as GFS. */
   | 'meeting'
-  /** Offline areas. `@av/packs` saves and serves them; v2 has no controls for them yet. */
+  /** Offline areas: this browser or build cannot save them. */
   | 'areas'
   /** Forecasts older than the stored runs. */
   | 'archive';

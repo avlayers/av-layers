@@ -1,33 +1,37 @@
 /** The layout on a phone: the map with its buttons, one pane, and the time bar. */
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { inPane, isIn3d, isInvented, paneWidth, S } from '@av/state';
+import { inPane, isIn3d, paneWidth, S, type InPane } from '@av/state/view';
 import { Fab } from '@av/ui';
 import { Key } from '../layers/Key.tsx';
 import { WindHeight } from '../layers/WindHeight.tsx';
 import { Starts } from '../map/starts.tsx';
 import { LayersButton, ReliefButton, ReliefTools, WayOut } from '../parts/doors.tsx';
-import { attachPane, buttonRows, hasLegend } from '../parts/pane/index.ts';
+import { attachPane, buttonRows, hasLegend, hidesMap } from '../parts/pane/index.ts';
 import { paneView, type PaneView } from '../parts/panes.ts';
 import { Safe } from '../parts/Safe.tsx';
 import { Waiting } from '../parts/Waiting.tsx';
 import { TimeBar } from '../timebar/TimeBar.tsx';
 import { Credit } from '../map/Credit.tsx';
+import { centreView } from '../map/middle.ts';
 import { Signal } from './Signal.tsx';
 import { SettingsButton } from './SettingsButton.tsx';
 
-type View = PaneView | null;
+interface Layout {
+  readonly pane: InPane | null;
+  readonly view: PaneView | null;
+  readonly rows: number;
+  readonly in3d: boolean;
+}
 /**
  * The buttons are at the same places in every pane: the way out and the search at the top, the 3D view and the layers above the pane. On a map
  * without room for all of them the layers come first, then the search and the 3D view. Without a pane there are three more.
  */
 const ROWS = { search: 2, relief: 3, own: 4, all: 6 };
-const Corners = ({ view }: { readonly view: View }) => {
-  const rows = buttonRows();
-  const in3d = isIn3d();
+function Corners({ pane, view, rows, in3d }: Layout) {
   return (
     <>
       <div class="corner" data-side="left">
-        {inPane() || S.relief ? <WayOut /> : <SettingsButton word="Settings" />}
+        {pane || S.relief ? <WayOut /> : <SettingsButton word="Settings" />}
       </div>
       {!view?.isAlone && in3d && (
         <div class="corner" data-side="right">
@@ -43,11 +47,15 @@ const Corners = ({ view }: { readonly view: View }) => {
       )}
     </>
   );
-};
-function Floats({ view }: { readonly view: View }) {
-  const pane = inPane();
-  const rows = buttonRows();
-  if (view?.isAlone || isIn3d() || rows < 1) return null;
+}
+function Floats({ pane, view, rows, in3d }: Layout) {
+  if (view?.isAlone || in3d || hidesMap()) return null;
+  if (rows < 1)
+    return (
+      <div class="floats">
+        <Credit />
+      </div>
+    );
   return (
     <div class="floats">
       <div data-side="left">
@@ -64,20 +72,19 @@ function Floats({ view }: { readonly view: View }) {
         <LayersButton />
       </div>
       {hasLegend() && <Key />}
-      {(!pane || isInvented()) && <Credit />}
+      <Credit />
     </div>
   );
 }
 /** What a tap on the handle of the pane does. */
-function grabName(view: View): string {
+function grabName({ pane, view }: Layout): string {
   const { page, tall, folded } = S;
   if (view?.folds) return folded ? 'Expand' : 'Collapse';
-  if (inPane() === 'layers') return 'Close';
-  return tall || (S.pane === 'launch' && page) ? 'Collapse' : 'Close';
+  if (pane === 'layers') return 'Close';
+  return tall || (pane === 'launch' && page) ? 'Collapse' : 'Close';
 }
-function Panel() {
-  const pane = inPane();
-  const view = paneView(pane);
+function Panel(layout: Layout) {
+  const { pane, view, in3d } = layout;
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     attachPane(body.current);
@@ -86,7 +93,13 @@ function Panel() {
   return (
     <div class="panel">
       {pane && !view?.isAlone && (
-        <button class="grab" data-pane data-act="lower" aria-label={grabName(view)}>
+        <button
+          class="grab"
+          data-pane
+          data-act="lower"
+          aria-expanded={view?.folds ? !S.folded : undefined}
+          aria-label={grabName(layout)}
+        >
           <i />
         </button>
       )}
@@ -95,20 +108,23 @@ function Panel() {
           <Safe>{view ? <view.Body w={paneWidth()} /> : pane && <Waiting />}</Safe>
         </div>
       </div>
-      <Safe>{!view?.isAlone && !isIn3d() && <TimeBar />}</Safe>
+      <Safe>{!view?.isAlone && !in3d && <TimeBar />}</Safe>
     </div>
   );
 }
 export function Phone() {
-  const view = paneView(inPane());
+  const pane = inPane();
+  const layout = { pane, view: paneView(pane), rows: buttonRows(), in3d: isIn3d() };
+  const Centre = centreView();
   return (
     <>
       <Signal />
-      <Corners view={view} />
+      {Centre && <Centre />}
+      <Corners {...layout} />
       <WindHeight />
       <div class="low">
-        <Floats view={view} />
-        <Panel />
+        <Floats {...layout} />
+        <Panel {...layout} />
       </div>
     </>
   );

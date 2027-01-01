@@ -56,7 +56,6 @@ function setupFieldSwitch() {
 
   const skyUpdates: ChannelView[] = [];
   const windControlStates: unknown[] = [];
-  const ops = {} as PreviewOps;
 
   const windSet = vi.fn((state: Parameters<WindWiring['set']>[0], commit: boolean | 'defer' = true) => {
     const fixedWindHeight = typeof state.height === 'number' ? state.height : store.view.intent.value.fixedWindHeight;
@@ -74,7 +73,7 @@ function setupFieldSwitch() {
     if (commit === true) ops.writeUrl('replace');
   });
 
-  const mapZoomIn = vi.fn(), mapZoomOut = vi.fn(), mapJumpTo = vi.fn(), locationClear = vi.fn();
+  const mapZoomIn = vi.fn(), mapZoomOut = vi.fn(), mapJumpTo = vi.fn(), locationClear = vi.fn(() => true);
   const pointClose = vi.fn(), pointOpen = vi.fn(async (_at, _mode, done?: () => void) => { done?.(); });
   const ctx = {
     store, startup, history,
@@ -97,16 +96,12 @@ function setupFieldSwitch() {
     forecastSession: { load: vi.fn(async () => true), loadAuto: vi.fn(), outlook: vi.fn(() => false), autoNext: vi.fn(() => null) }
   } as unknown as PreviewContext;
 
-  const displayOps = createDisplayOps(ctx, ops);
-  const syncChannels = vi.fn(() => displayOps.syncChannels());
+  const display = createDisplayOps(ctx, () => ops.writeUrl('replace'));
+  const syncChannels = vi.spyOn(display, 'syncChannels');
   const focusRegion = vi.fn();
   const inView = vi.fn(() => true);
-  Object.assign(ops, displayOps, createUrlWiring(ctx, ops), {
-    updateOverlay: vi.fn(),
-    syncChannels,
-    focusRegion,
-    inView
-  });
+  display.updateOverlay = vi.fn();
+  const ops: PreviewOps = { ...display, ...createUrlWiring(ctx, display), focusRegion, inView };
 
   return {
     ctx, ops, store, startup, storage, writes, location, skyUpdates, windSet, windControlStates, syncChannels, focusRegion, inView, cancelRestore, mapZoomIn, mapZoomOut, mapJumpTo, pointClose, pointOpen, locationClear,
@@ -308,6 +303,30 @@ it('clearLocationData clears saved location, camera, recent places and routes wi
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('suppresses late site resolution until the next point visit and reports incomplete clears', () => {
+  const test = setupFieldSwitch();
+  vi.stubGlobal('localStorage', test.storage);
+  const site = { name: 'Annecy', lat: 45.86, lon: 6.21 };
+  const prefs = test.startup.preferences;
+  try {
+    test.commands.clearLocationData();
+    prefs.rememberSite(1, site);
+    expect(prefs.recentSites()).toEqual([]);
+    prefs.rememberSite(2, site);
+    expect(prefs.recentSites()).toEqual([site]);
+    const remove = test.storage.removeItem;
+    test.storage.removeItem = key => {
+      if (key === 'preview-recent-sites') throw new Error('blocked');
+      remove(key);
+    };
+    test.storage.setItem(ROUTE_RECENT_KEY, 'old');
+    test.commands.clearLocationData();
+    expect(test.store.view.notices.value.hint).toBe('Couldn\'t clear all location data');
+    expect(test.storage.getItem(ROUTE_RECENT_KEY)).toBeNull();
+    expect(prefs.recentSites()).toEqual([site]);
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it('clearLocationData keeps a route opening from a link and one set aside before the planner loads', () => {
@@ -607,14 +626,16 @@ it('closes and collapses a pushed card by stepping through history, so a pop und
   const test = setupFieldSwitch();
   const traverse = vi.spyOn(test.ctx.history, 'traverse').mockImplementation(() => {});
   const point = test.ctx.live.point as unknown as Record<string, unknown>;
-  Object.assign(point, { cardPushed: () => true, expandedPushed: () => true, fullPushed: () => true });
+  const collapse = vi.fn();
+  Object.assign(point, { collapse, cardPushed: () => true, expandedPushed: () => true, fullPushed: () => true });
   test.commands.closePoint!();
-  expect(traverse).toHaveBeenLastCalledWith(-3);
+  expect(traverse).toHaveBeenLastCalledWith(-3, test.pointClose);
   test.commands.collapsePoint!();
-  expect(traverse).toHaveBeenLastCalledWith(-2);
+  expect(traverse).toHaveBeenLastCalledWith(-2, collapse);
   Object.assign(point, { expandedPushed: () => false });
   test.commands.closePoint!();
-  expect(traverse).toHaveBeenLastCalledWith(-1);
+  expect(traverse).toHaveBeenLastCalledWith(-1, test.pointClose);
+  expect(collapse).not.toHaveBeenCalled();
   expect(test.pointClose).not.toHaveBeenCalled();
 });
 
@@ -657,7 +678,7 @@ it('openSite starts Auto resolution at frame 0, skips duplicate loadAuto on spot
   test.ctx.live.camera = { zoneReady: Promise.resolve(), sync: () => ({ changed: false, center }) } as never;
   test.ctx.live.timeline = { cancelGesture: vi.fn(), setMapCenter: vi.fn(), setTimeZone: vi.fn() } as never;
   (test.ctx as { lifecycle?: AbortController }).lifecycle = lifecycle;
-  test.ctx.forecastSession = { load: vi.fn(async () => true), loadAuto, cancelAuto } as never;
+  Object.assign(test.ctx.forecastSession, { load: vi.fn(async () => true), loadAuto, cancelAuto });
   test.ops.updateScale = vi.fn();
   test.ops.updateWind = vi.fn();
   test.ops.updateTimeUi = vi.fn();

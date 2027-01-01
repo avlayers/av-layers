@@ -44,6 +44,16 @@ const unheard = async (): Promise<never> => {
 };
 
 describe('requests', () => {
+  it('say whether an answer that the last draw read still loads, which offline areas wait for', async () => {
+    const shown = byHand<number>();
+    draw(() => requests.read('a', 'shown', shown.load));
+    await settle();
+    expect(requests.isLoadingVisible()).toBe(true);
+    shown.calls[0]!.done(1);
+    await settle();
+    draw(() => requests.read('a', 'shown', shown.load));
+    expect(requests.isLoadingVisible()).toBe(false);
+  });
   it('are sent once and notify every subscriber', async () => {
     const load = vi.fn(async () => 7);
     expect(requests.read('a', 'k', load)).toBe(LOADING);

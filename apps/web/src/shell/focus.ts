@@ -70,6 +70,10 @@ function paneNow(): string {
 function focusInPane(root: HTMLElement, before: Target, lastPane: string): void {
   const hadNone = before.el === document.body;
   /* in the wide layout the lists stay beside the pane and keep the focus */
+  if (pane && before.el.closest('[inert]')) {
+    focusOn(root.querySelector('.head [aria-expanded=false],.grab[aria-expanded=false]') ?? paneStart(root));
+    return;
+  }
   if (pane && pane !== lastPane && (hadNone || !isWide())) {
     focusOn(paneStart(root));
     return;

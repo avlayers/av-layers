@@ -88,6 +88,9 @@ has the same links on a phone and a desktop, and the steps for each question of 
 
 ## Not in v2
 
+- Of v1's offline areas: adding a Windgram point to an area, the outlines and corner marks of
+  areas on the map, the hints of the models an area holds in the list of models, and the 3D
+  view inside an area.
 - The Convergence Field. v2 has its lines and the vertical velocity, which a link to the
   Field opens.
 - Satellite pictures of a season. v2 has the cloud-free ones.
@@ -100,9 +103,13 @@ has the same links on a phone and a desktop, and the steps for each question of 
 
 ## Before the swap
 
-- [ ] Downloads in v2 ([#1696](https://github.com/avlayers/av-layers/issues/1696)): the
-      controls, over [`@av/packs`](../packages/packs/README.md). Until then v2 only reads areas
-      saved in v1.
+- [ ] Downloads in v2 ([#1696](https://github.com/avlayers/av-layers/issues/1696)) over
+      [`@av/packs`](../packages/packs/README.md): v2 saves areas and keeps them up to date,
+      with starred launches, like v1.
+- [ ] Keeping a route offline from v2's planner
+      ([#2522](https://github.com/avlayers/av-layers/issues/2522)). Until then v2 keeps and
+      refreshes the route that v1 kept, and cannot keep or drop one.
+- [ ] Download on v2's launch page ([#2523](https://github.com/avlayers/av-layers/issues/2523)).
 - [ ] A week of use on an iPhone and an Android phone: 3D view, dragging the time over
       several days, the installed app
       ([#1583](https://github.com/avlayers/av-layers/issues/1583)).

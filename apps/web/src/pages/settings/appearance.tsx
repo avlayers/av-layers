@@ -1,6 +1,6 @@
 /** Units, the reference of heights, and the light or dark look. */
 import { UNITS, type Units } from '@av/pilot';
-import { S } from '@av/state';
+import { S } from '@av/state/view';
 import { Segments } from '@av/ui';
 import './commands.ts';
 import { Row } from '../../parts/Line.tsx';

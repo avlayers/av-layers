@@ -16,7 +16,7 @@ export const waitingFeed = (): Feed => ({
   ...LOADS_NOTHING,
   retry() {},
   online: true,
-  savesAreas: true,
+  savesAreas: false,
   clock: () => deviceClock(Date.now(), LOADING),
   runs: wait,
   week: wait,

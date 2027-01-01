@@ -683,12 +683,15 @@ async function checkArea() {
     return {
       width: Math.round(box?.width ?? 0),
       height: Math.round(box?.height ?? 0),
-      // Without any ground the badge reads "No terrain data".
-      lack: document.querySelector('.v1-r3d-overlay .v1-r3d-lack')?.textContent
+      focused: document.activeElement?.matches('.v1-r3d-close'),
+      covered: document.getElementById('map')?.inert,
+      // Airspace coverage has a separate notice after the terrain or forecast status.
+      lack: document.querySelector('.v1-r3d-overlay .v1-r3d-lack')?.textContent?.split(' · ')[0]
     };
   });
   await page.locator('.v1-r3d-overlay .v1-r3d-close').click();
   const sgClosed = await page.locator('.v1-r3d-overlay').waitFor({ state: 'detached', timeout: 10_000 }).then(() => true, () => false);
+  check('3D puts focus on Close and covers the map until exit', !!sgState.focused && !!sgState.covered && await page.locator('#map').evaluate(el => !el.hasAttribute('inert')), JSON.stringify(sgState));
   check('3D view renders offline via shared engine and closes cleanly', sgOpen && sgConsoleReady && sgState.width > 100 && sgState.height > 100 && sgState.lack === 'Offline' && sgClosed, JSON.stringify({ sgOpen, sgConsoleReady, sgClosed, ...sgState }));
   await page.locator('#point-summary [data-point-action="windgram"]').first().click().catch(() => {});
   const windgram = await page.locator('#point-body .av-point-series').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);

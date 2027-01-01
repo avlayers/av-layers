@@ -148,7 +148,7 @@ describe('GuideView dialog', () => {
     const onClose = vi.fn(() => render(null, host));
     const onBack = vi.fn();
     const onHelp = vi.fn();
-    act(() => render(<GuideView store={store} onClose={onClose} onBack={onBack} onHelp={onHelp} backLabel={opts?.backLabel} />, host));
+    act(() => render(<GuideView view={store.view} onClose={onClose} onBack={onBack} onHelp={onHelp} backLabel={opts?.backLabel} />, host));
     return { store, onClose, onBack, onHelp };
   }
 
@@ -393,7 +393,7 @@ describe('GuideView dialog', () => {
     }) as typeof orig);
 
     const store = freshStoreMod.createPreviewStore(freshStartup.createStartup('', null, false).initial);
-    act(() => render(<FreshGuideView store={store} onClose={vi.fn()} onBack={vi.fn()} onHelp={vi.fn()} />, host));
+    act(() => render(<FreshGuideView view={store.view} onClose={vi.fn()} onBack={vi.fn()} onHelp={vi.fn()} />, host));
     await vi.waitFor(() => {
       const retries = host.querySelectorAll<HTMLButtonElement>('.gd-retry-btn');
       expect(retries).toHaveLength(1);

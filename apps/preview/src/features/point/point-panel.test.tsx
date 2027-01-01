@@ -2,7 +2,6 @@ import { render } from 'preact';
 import { Window } from 'happy-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { PinnedBuild } from '@av/client';
-import type { PreviewCommands } from '../../app/preview-commands';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PointPanel } from './point-panel';
@@ -32,9 +31,9 @@ describe('PointPanel', () => {
       const commands = {
         collapsePoint, closePoint, shareView, togglePointFull: vi.fn(), toggleSaved: vi.fn(),
         retryPacks: vi.fn(), selectReference: vi.fn(), refreshPointDiagnostics: vi.fn()
-      } as unknown as PreviewCommands;
+      };
 
-      render(<PointPanel store={store} commands={commands} />, host);
+      render(<PointPanel view={store.view} commands={commands} />, host);
 
       const settings = host.querySelector<HTMLDetailsElement>('#point-card > #point-settings')!;
       settings.querySelector<HTMLDetailsElement>('#point-build-details')!.open = true;
@@ -84,25 +83,25 @@ describe('PointPanel', () => {
       const commands = {
         collapsePoint: vi.fn(), closePoint: vi.fn(), togglePointFull: vi.fn(), toggleSaved: vi.fn(),
         retryPacks: vi.fn(), selectReference: vi.fn(), refreshPointDiagnostics: vi.fn()
-      } as unknown as PreviewCommands;
+      };
 
-      render(<PointPanel store={store} commands={commands} />, host);
+      render(<PointPanel view={store.view} commands={commands} />, host);
       expect(host.querySelector('.point-info-model')).toBeNull();
 
       store.writer.point({ full: true });
-      render(<PointPanel store={store} commands={commands} />, host);
+      render(<PointPanel view={store.view} commands={commands} />, host);
       expect(host.querySelector('#point-info-trigger .point-info-coords')?.textContent).toBe('45.81°N 6.25°E');
       expect(host.querySelector('#point-info-trigger .point-info-model')?.textContent).toBe('ICON-EU · 06Z');
 
       // Regional WRF names its forcing run cycle rather than its spin-up build cycle.
       store.writer.point({ seriesBuild: sampleBuild('wrf-va-1km', '2026-12-18T12:00:00Z', '2026-12-18T06:00:00Z') });
-      render(<PointPanel store={store} commands={commands} />, host);
+      render(<PointPanel view={store.view} commands={commands} />, host);
       expect(host.querySelector('#point-info-trigger .point-info-model')?.textContent).toBe('WRF-NOVA · 06Z');
 
       // Without a live build, no model label renders.
       store.writer.forecast({ build: iconEu, expired: true });
       store.writer.point({ seriesBuild: null });
-      render(<PointPanel store={store} commands={commands} />, host);
+      render(<PointPanel view={store.view} commands={commands} />, host);
       expect(host.querySelector('.point-info-model')).toBeNull();
     } finally {
       render(null, host);

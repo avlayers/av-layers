@@ -24,6 +24,7 @@ interface Arguments {
   charts: null;
   whole: null;
   page: LaunchPage | '';
+  'section-read': LaunchPage;
   span: Span;
   guide: GuidePage | `${GuidePage},${string}`;
   'guide-topic': string;
@@ -170,9 +171,6 @@ interface Arguments {
   wipe: null;
 
   /* sharing */
-  send: null;
-  'send-link': null;
-  'send-picture': null;
   'send-view': null;
   'send-driver': null;
   'shared-open': null;

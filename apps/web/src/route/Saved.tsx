@@ -1,8 +1,8 @@
 /** The saved routes, and the open one while it is not saved. */
-import { boxOf, lengthOf, WAITING, type Pos, type Settled } from '@av/pilot';
+import { boxOf, callText, lengthOf, WAITING, type Pos, type Settled } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { circle, drawing, path } from '@av/sky/svg';
-import { CLEARANCE, format, isSameLine, keptRoute, markOf, S, type SavedRoute } from '@av/state';
+import { CLEARANCE, format, isSameLine, keptRoute, markOf, S, type SavedRoute } from '@av/state/view';
 import { Icon, IconButton, Mark, Svg } from '@av/ui';
 import { useLoadedRows } from '../parts/loadedRows.ts';
 import { briefCall } from './brief.ts';
@@ -44,7 +44,7 @@ function SavedRow({ route: { id, name, points, controlled }, isLoaded }: SavedRo
   const call = isLoaded ? callOf(points, isHere) : WAITING;
   return (
     <div class="route-row" data-here={isHere ? '' : undefined}>
-      <button data-act={`route-load:${id}`} aria-label={`${title}, ${length}`}>
+      <button data-act={`route-load:${id}`} aria-label={`${title}, ${length}, ${callText(call)}`}>
         <Svg of={thumb(points)} />
         <b>{title}</b>
         <span>

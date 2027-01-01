@@ -144,6 +144,21 @@ describe('the service worker', () => {
     await show(true);
     expect(reload).toHaveBeenCalledOnce();
   });
+  it('waits while an offline area downloads', async () => {
+    const { holdReloads } = await import('../src/shell/reload.ts');
+    const { keepWorker, change } = await page('old');
+    await keepWorker();
+    now = MINUTE_MS;
+    await show(false);
+    await change();
+    holdReloads(true);
+    await show(true);
+    expect(reload).not.toHaveBeenCalled();
+    holdReloads(false);
+    await show(false);
+    await show(true);
+    expect(reload).toHaveBeenCalledOnce();
+  });
   it('waits in a tab of the browser, and while the page is being left', async () => {
     const left = await page('old');
     await left.keepWorker();
@@ -198,6 +213,14 @@ describe('a file that is missing after a deploy', () => {
   beforeEach(async () => {
     document.head.innerHTML = '<meta name="build-deployment" content="old">';
     (await freshly<Fresh>('../src/shell/fresh.ts')).reloadOnDeploy();
+  });
+  it('waits while an offline area downloads', async () => {
+    const { holdReloads } = await import('../src/shell/reload.ts');
+    answer = () => pageOf('new');
+    holdReloads(true);
+    expect(await reloads()).toBe(0);
+    holdReloads(false);
+    expect(await reloads()).toBe(1);
   });
   it('reloads the page once if the site has another version', async () => {
     answer = () => pageOf('old');

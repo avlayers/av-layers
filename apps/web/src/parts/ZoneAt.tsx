@@ -2,7 +2,7 @@
 import type { Airspace } from '@av/feed';
 import { isRestrictive, isUnder, limitsOver, type Pos } from '@av/pilot';
 import { minBy } from '@av/air/math';
-import { format, placeText } from '@av/state';
+import { format, placeText } from '@av/state/view';
 import { zoneWords } from '@av/charts';
 
 interface ZoneAtProps {

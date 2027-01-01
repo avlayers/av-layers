@@ -1,5 +1,5 @@
 /** The assessment of a launch: the values of one hour, and the call for the limits of the pilot. */
-import { choiceKey, known, LOADING, type Choice, type Reading, type Week } from '@av/feed';
+import { choiceKey, known, lackOf, LOADING, type Choice, type Reading, type Week } from '@av/feed';
 import {
   airCall,
   airOver,
@@ -23,7 +23,7 @@ import {
 import type { Hour } from '@av/air';
 import { Cache } from '@av/air/cache';
 import { by } from '@av/air/math';
-import { airspaceAt, airspaceBetween } from './airspace.ts';
+import { airspaceAt, airspaceBetween, zonesOver } from './airspace.ts';
 import { fullHour } from './clock.ts';
 import { chosen, dataVersion, feed, isOnline } from './feed.ts';
 import { hasWeek, hourAt, hourAtMs, loadedHourAt, weekOf } from './forecast.ts';
@@ -36,6 +36,8 @@ import { dayHours, dayOf } from './time.ts';
 export interface Assessment {
   readonly call: Call;
   readonly facts: Facts | null;
+  /** Re-register a pending tile when this result is reused in a later draw. */
+  readonly keepPending?: () => void;
 }
 /** Of a launch whose height is not known. */
 const NO_LAUNCH: Assessment = { call: { ...NO_CALL, reason: 'start-unchecked' }, facts: null };
@@ -55,18 +57,21 @@ export const bestFirst = by<{ readonly assessment: Assessment }>(
 const assessments = new Cache<string, Assessment>(4000);
 /** A launch whose ground has loaded is another one than before. */
 const idOf = (spot: Spot): string => [spot.id, spot.alt, spot.aloft ?? '', isBare(spot) ? 'bare' : ''].join('|');
-/** At the launch, or around the wing over a place. */
-const airspaceOf = (spot: Spot) =>
-  spot.aloft === undefined ? airspaceAt(spot) : airspaceBetween(spot.at, spot.alt, [spot.aloft, spot.aloft]);
 function assessmentOf(spot: Spot, hour: Hour): Assessment {
   const values = facts(hour, spot);
-  return { facts: values, call: call(values, spot, limitsNow(), { airspace: airspaceOf(spot) }) };
+  const zones = zonesOver(spot.at);
+  const airspace =
+    spot.aloft === undefined
+      ? airspaceAt(spot, zones)
+      : airspaceBetween(spot.at, spot.alt, [spot.aloft, spot.aloft], zones);
+  const assessment = { facts: values, call: call(values, spot, limitsNow(), { airspace }) };
+  return lackOf(zones) ? { ...assessment, keepPending: () => zonesOver(spot.at) } : assessment;
 }
 /** The assessment without an hour. While the hour is loading, the airspace of the launch loads too, not after it. */
 function withoutHour(spot: Spot, hour: null | undefined, hasSignal: boolean): Assessment {
   if (isClosed(spot)) return CLOSED;
   if (hour === null) return { call: callWithout(hasSignal), facts: null };
-  airspaceOf(spot);
+  zonesOver(spot.at);
   return IS_LOADING;
 }
 /** The assessment from the forecast of the launch. */
@@ -74,7 +79,10 @@ export function assessAt(spot: Spot, ms: number, choice: Choice = chosen()): Ass
   if (isOnlyNamed(spot)) return isClosed(spot) ? CLOSED : NO_LAUNCH;
   const key = [idOf(spot), ms, choiceKey(choice), limitsKey(), dataVersion()].join('|');
   const cached = assessments.get(key);
-  if (cached) return cached;
+  if (cached) {
+    cached.keepPending?.();
+    return cached;
+  }
   const hour = hourAtMs(spot, ms, choice);
   if (!hour) return withoutHour(spot, hour, !isOffline(weekOf(spot, choice, ms)));
   return assessments.put(key, assessmentOf(spot, hour));
@@ -86,7 +94,9 @@ export function assessHour(spot: Spot, hour: Hour | null | undefined): Assessmen
   if (isOnlyNamed(spot)) return isClosed(spot) ? CLOSED : NO_LAUNCH;
   if (!hour) return withoutHour(spot, hour, isOnline());
   const key = ['map', idOf(spot), hour.at, limitsKey()].join('|');
-  return assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion()]);
+  const result = assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion()]);
+  result.keepPending?.();
+  return result;
 }
 /** The assessment of a launch in view from map data. */
 export const assessSeen = (spot: Spot, t: number): Assessment => assessHour(spot, launchHour(spot, t));

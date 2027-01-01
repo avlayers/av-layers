@@ -23,8 +23,9 @@ function setup(onDepth?: (depth: number) => void) {
     Object.defineProperty(event, 'target', { value: item });
     doc.dispatchEvent(event);
   };
-  const click = (target: unknown) => {
+  const click = (target: unknown, detail = 1) => {
     const event = new Event('click', { cancelable: true });
+    Object.defineProperty(event, 'detail', { value: detail });
     Object.defineProperty(event, 'target', { value: target });
     const stop = vi.spyOn(event, 'stopPropagation');
     doc.dispatchEvent(event);
@@ -32,6 +33,21 @@ function setup(onDepth?: (depth: number) => void) {
   };
   return { stack, toggle, click };
 }
+
+it('distinguishes a thumb switch committing during an outside press from a key after a drag', () => {
+  const { stack, toggle, click } = setup();
+  const menu = details(), tab = details().inner;
+  toggle(menu, true);
+  expect(stack.pressOutside(tab as never)).toBe(true);
+  // Thumb switches dispatch button.click() on release, before the native click.
+  expect(click(tab, 0).swallowed).toBe(true);
+  stack.suppressNextClick();
+  expect(click(tab, 0).swallowed).toBe(false);
+  expect(click(tab).swallowed).toBe(true);
+  stack.suppressNextClick();
+  stack.pressOutside(tab as never);
+  expect(click(tab).swallowed).toBe(false);
+});
 
 it('closes the most recent popover first, and returns focus to its summary only from inside it', () => {
   const { stack, toggle } = setup();

@@ -26,11 +26,19 @@ let entry: Entry = 'none';
 /** Call it after every draw. */
 export function keepBack(): void {
   if (entry === 'none' && isOpen()) {
-    entry = 'open';
-    history.pushState(OPEN, '');
+    try {
+      history.pushState(OPEN, '');
+      entry = 'open';
+    } catch {
+      /* A rate-limited push leaves no entry for the close button to unwind. */
+    }
   } else if (entry === 'open' && !isOpen()) {
     entry = 'leaving';
-    history.back();
+    try {
+      history.back();
+    } catch {
+      entry = 'open';
+    }
   }
 }
 export function listenBack(): void {

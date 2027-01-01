@@ -1,6 +1,7 @@
 /** Answers read ahead of the screen (`RequestCache.ahead`). */
 import { beforeEach, expect, it, vi } from 'vitest';
 import { LOADING, ready } from '../reading.ts';
+import { createLiveFeed } from './index.ts';
 import { RequestCache, type Load } from './requests.ts';
 
 let requests: RequestCache;
@@ -35,7 +36,7 @@ function byHand() {
   }[] = [];
   const load: Load<number> = (signal, publish, _before, isVisible) =>
     new Promise((done, fail) => {
-      calls.push({ done, fail: () => fail(new Error('500')), publish, signal, isVisible });
+      calls.push({ done, fail: () => fail(new Error('500')), publish, signal, isVisible: isVisible() });
     });
   return { calls, load };
 }
@@ -56,6 +57,92 @@ it('loads behind the screen, without its pause, draws only whole answers, and ke
   expect(told).toHaveBeenCalledTimes(1);
   expect(requests.ahead(() => requests.read('field', 'h1', load), 1)).toEqual(ready(5));
 });
+it('keeps the next hour loading when Play stops and only look-ahead reads it', async () => {
+  const { calls, load } = byHand();
+  const read = () => requests.read('wind', 'next', load);
+  draw(read);
+  await settle();
+  now = 16;
+  draw(() => requests.ahead(read, 1));
+  expect(calls[0]!.signal.aborted).toBe(false);
+
+  now = 320;
+  draw(() => requests.ahead(read, 1));
+  await settle();
+  expect(calls).toHaveLength(1);
+  calls[0]!.done(7);
+  await settle();
+  expect(draw(read)).toEqual(ready(7));
+});
+
+it('drops work handed to look-ahead on the next pass and keeps the visible answer out of its losses', async () => {
+  const { calls, load } = byHand();
+  const next = () => requests.read('wind', 'next', load);
+  const shown = () => requests.read('wind', 'shown', async () => 1);
+  draw(next);
+  await settle();
+  now = 16;
+  draw(() => {
+    shown();
+    requests.ahead(() => [next(), shown()], 1);
+  });
+  await settle();
+  expect(calls[0]!.signal.aborted).toBe(false);
+  now = 32;
+  draw(() => requests.ahead(() => null, 2));
+  expect(calls[0]!.signal.aborted).toBe(true);
+  requests.clearHidden(['wind']);
+  expect(requests.aheadLost).toEqual({ any: 0, room: 0 });
+});
+
+it('reclaims a running load when Play resumes, and cancels it if the map then goes away', async () => {
+  const { calls, load } = byHand();
+  const next = () => requests.read('wind', 'next', load);
+  draw(next);
+  await settle();
+  now = 16;
+  draw(() => requests.ahead(next, 1));
+  now = 32;
+  draw(next);
+  await settle();
+  expect(calls).toHaveLength(1);
+  expect(calls[0]!.signal.aborted).toBe(false);
+  now = 48;
+  draw(() => null);
+  expect(calls[0]!.signal.aborted).toBe(true);
+});
+
+it('retries a failed handoff only when the screen asks for it or a new pass begins', async () => {
+  const { calls, load } = byHand();
+  const next = () => requests.read('wind', 'next', load);
+  draw(next);
+  await settle();
+  now = 16;
+  draw(() => requests.ahead(next, 1));
+  calls[0]!.fail();
+  await settle();
+  now = 32;
+  expect(draw(() => requests.ahead(next, 1)).state).toBe('blank');
+  await settle();
+  expect(calls).toHaveLength(1);
+  expect(draw(next)).toEqual(LOADING);
+  await settle();
+  expect(calls.map(call => call.isVisible)).toEqual([true, true]);
+});
+
+it('starts a delayed request in the background if only look-ahead still wants it', async () => {
+  const { calls, load } = byHand();
+  const next = () => requests.read('wind', 'next', load, { wait: 90 });
+  draw(() => requests.read('wind', 'shown', async () => 1, { wait: 90 }));
+  await settle();
+  now = 16;
+  draw(next);
+  now = 32;
+  draw(() => requests.ahead(next, 1));
+  await vi.advanceTimersByTimeAsync(100);
+  expect(calls.map(call => call.isVisible)).toEqual([false]);
+});
+
 it('cancels what still loads for an earlier pass, and trims complete answers only 30 s after their last pass', async () => {
   const { calls, load } = byHand();
   requests.ahead(() => requests.read('field', 'h1', load, { max: 1 }), 1);
@@ -90,6 +177,30 @@ it('is not repeated for a newer run, and counts what the screen takes for its ro
   expect(calls).toHaveLength(1);
   requests.clearHidden(['field']);
   expect(requests.aheadLost).toEqual({ any: 1, room: 1 });
+});
+it('reports fresh eviction counts through the live feed and preserves the previous draw’s snapshot', async () => {
+  const begin = vi.spyOn(RequestCache.prototype, 'beginDraw');
+  const live = createLiveFeed({ api: 'https://example.test' });
+  try {
+    live.beginDraw();
+    const cache = begin.mock.contexts[0] as RequestCache;
+    const before = live.aheadLost;
+    live.ahead(() => cache.read('field', 'h1', async () => 1), 1);
+    live.endDraw();
+    await settle();
+    cache.clearHidden(['field']);
+    const afterPressure = live.aheadLost;
+    live.ahead(() => cache.read('field', 'h2', async () => 2), 2);
+    await settle();
+    cache.forget('field', 'h2');
+    expect([before, afterPressure, live.aheadLost]).toEqual([
+      { any: 0, room: 0 },
+      { any: 1, room: 1 },
+      { any: 2, room: 1 }
+    ]);
+  } finally {
+    live.dispose();
+  }
 });
 it('tries a failed answer again in the next pass, or after a retry', async () => {
   const { calls, load } = byHand();

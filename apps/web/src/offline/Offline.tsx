@@ -3,7 +3,7 @@ import { useRef, useState } from 'preact/hooks';
 import type { Areas, SavedArea, SyncPolicy } from '@av/feed';
 import { iosBrowserTab } from '@av/packs/keep';
 import { circle, drawing, placed } from '@av/sky/svg';
-import { clockNow, dayLabel, dayOf, format } from '@av/state';
+import { clockNow, dayLabel, dayOf, format } from '@av/state/view';
 import { Blank, Button, Icon, IconButton, Loading, Segments, Sign, Svg, Word } from '@av/ui';
 import { PageHead } from '../parts/Head.tsx';
 import { GoLine, Row } from '../parts/Line.tsx';
@@ -52,7 +52,8 @@ function Details(area: SavedArea) {
       {count && <span>{count}</span>}
       {status === 'stopped' && <span data-care="">Stopped</span>}
       <Age {...area} />
-      {!map && (
+      {/* a download stores the map last */}
+      {!map && (status === 'whole' || status === 'stopped') && (
         <span data-care="">
           <Icon id="layers" size="xs" />
           No map
@@ -91,7 +92,6 @@ function Controls(area: SavedArea) {
       ) : (
         <State {...area} />
       )}
-      {/* eslint-disable-next-line av/views -- asks again within this row, which no command needs to know */}
       <button class="icon-button" type="button" aria-label={isAsked ? 'Keep' : 'Delete'} onClick={() => ask(!isAsked)}>
         <Icon id={isAsked ? 'undo' : 'trash'} size="md" />
         <Word is={isAsked ? 'Keep' : 'Delete'} />

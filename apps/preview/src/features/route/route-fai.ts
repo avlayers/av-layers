@@ -111,8 +111,8 @@ export function createFaiMapOverlay(): FaiMapOverlay {
       lastScore = built.score;
       map.addSource(FAI_SOURCE, { type: 'geojson', data: built.collection });
       const before = map.getLayer(beforeId) ? beforeId : undefined;
-      const secFilter = ['==', ['get', 'kind'], 'fai-sector'] as unknown as FilterSpecification;
-      const slotColor = ['match', ['get', 'slot'], 'red', c.red, 'green', c.green, c.blue] as unknown as ExpressionSpecification;
+      const secFilter: FilterSpecification = ['==', ['get', 'kind'], 'fai-sector'];
+      const slotColor: ExpressionSpecification = ['match', ['get', 'slot'], 'red', c.red, 'green', c.green, c.blue];
       const layout = { 'line-cap': 'round', 'line-join': 'round' } as const;
       // MapLibre multiplies line-dasharray units by each layer's line-width; scale wider halo dashes so stroke and halo stay phase-locked.
       const scaleDash = (d: readonly [number, number], ratio: number): [number, number] => [d[0] * ratio, d[1] * ratio];

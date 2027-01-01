@@ -168,6 +168,10 @@ export class Stage {
   get range(): Range {
     return this.ground?.range ?? WHOLE_WORLD;
   }
+  /** Whether a retained picture needs repainting, even at the same size. */
+  isBlank(name: Sheet): boolean {
+    return this.blank.has(name);
+  }
   /** A canvas to draw on. Call it only if there is something to draw. */
   sheet(name: Sheet): CanvasRenderingContext2D {
     const c = this.sheets[name];
@@ -255,7 +259,7 @@ export class Stage {
     if (parts === 'all' || this.hasNewLand) this.ground?.draw(this.view, this.size);
     this.hasNewLand = false;
     this.paint(this, parts);
-    for (const name of SHEETS) this.sheets[name].canvas.hidden = this.blank.has(name);
+    for (const name of SHEETS) this.sheets[name].canvas.hidden = this.isBlank(name);
   }
   /** Keeps the view in its range. Returns whether that has moved the map. */
   private clamp(): boolean {

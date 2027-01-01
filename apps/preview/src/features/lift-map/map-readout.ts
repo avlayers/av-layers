@@ -2,7 +2,7 @@ import { shownStars } from '@av/soaring';
 import { baseUnitSystem, formatAltitude, formatClimbRate, formatNumber, stormWord, type ApiClient, type DisplayUnits } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
 import { METRES_PER_FOOT, peakNetClimbMps } from '@av/contracts/units';
-import type { Map, MapMouseEvent } from 'maplibre-gl';
+import type { LngLat, Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { formatVisibility } from '../../layers/visibility';
 import { fieldButton } from '../../layers/channels';
@@ -21,6 +21,8 @@ const STATUS_TEXT = { 'no-lift': 'no usable lift', unavailable: 'unavailable', o
 const OFFSET_PX = 14;
 /** How far from the edge the readout is measured at every move: more than equal-length words can differ by. */
 const EDGE_SLACK_PX = 24;
+/** How far, in px, the camera may carry the picked ground from under the mouse before it is picked again. */
+const PICK_SLACK_PX = 2;
 
 /**
  * One reading as its value in display units, or why there is none; a coarse value reads `≈` and a block's peak `≤`, an up/down field signs
@@ -119,8 +121,8 @@ function formatValue(value: number, unit: string, units: DisplayUnits, digits: n
 interface MapReadoutOptions {
   read(lat: number, lon: number): MapReading | null;
   enabled(): boolean;
-  /** The readout's markup. */
-  html(readout: MapReading, lat: number, lon: number): string;
+  /** The readout's markup, with or without a Field reading; empty hides it. */
+  html(readout: MapReading | null, lat: number, lon: number): string;
 }
 
 /** The readout as a map channel: display changes repaint it, and `refresh` repaints it when the picture under a still pointer changes. */
@@ -128,8 +130,9 @@ export interface MapReadout extends MapChannel { refresh(): void }
 
 /**
  * A readout of the value the map draws under a hovering mouse, read from the data already on screen
- * and repainted at most once per animation frame when the pointer moves or the picture under it
- * changes. Touch has the centre reticle instead (`map-reticle.ts`).
+ * and repainted at most once per animation frame when the pointer moves, the camera moves under it or the picture under it
+ * changes. A drag or a wheel zoom keeps the ground under the mouse, so it keeps reading that point as the map moves.
+ * Touch has the centre reticle instead (`map-reticle.ts`).
  */
 export function installMapReadout(map: Map, options: MapReadoutOptions): MapReadout {
   const container = map.getContainer(), element = document.createElement('div');
@@ -137,28 +140,36 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
   element.setAttribute('aria-hidden', 'true');
   element.hidden = true;
   container.append(element);
-  // Where the mouse hovers, or null while it does not.
-  let pointer: { at: MapMouseEvent['lngLat'] | null; x: number; y: number } | null = null, frame = 0, shown = '', size = { width: 0, height: 0 };
+  // Where the mouse hovers, or null while it does not. `at` is the ground it picked there, kept while the camera carries it along.
+  let pointer: { at: LngLat | null | undefined; x: number; y: number } | null = null, frame = 0, shown = '', size = { width: 0, height: 0 }, stale = true;
+  // The map's size, read while layout is clean: at the first paint and after a resize, never on a camera frame.
+  let mapSize: { width: number; height: number } | null = null;
   // A touch screen has no hover until a mouse moves: a tap that a sheet's scrim took still reaches the map as a mouse move.
   let mouse = !globalThis.matchMedia?.('(hover: none)').matches;
   const hide = () => { pointer = null; element.hidden = true; };
   const paint = () => {
     frame = 0;
     if (!pointer || !options.enabled()) { element.hidden = true; return; }
-    const { lat, lng } = pointer.at ??= map.unproject([pointer.x, pointer.y]);
-    const readout = options.read(lat, lng);
-    if (!readout) { element.hidden = true; return; }
-    const html = options.html(readout, lat, lng);
+    const moving = map.isMoving();
+    // Picking the ground under terrain reads the GPU, so the last pick stands while the camera still holds it under the mouse.
+    if (pointer.at) {
+      const held = map.project(pointer.at);
+      if (Math.abs(held.x - pointer.x) > PICK_SLACK_PX || Math.abs(held.y - pointer.y) > PICK_SLACK_PX) pointer.at = null;
+    }
+    // Above the horizon of a tilted map there is no ground.
+    const at = pointer.at ??= map.unproject([pointer.x, pointer.y]);
+    const html = at ? options.html(options.read(at.lat, at.lng), at.lat, at.lng) : '';
+    if (!html) { element.hidden = true; return; }
     // Written only when what it says changes. Measured when that is longer or shorter (figures are tabular, so equal lengths take all but equal room),
     // and always near the right and bottom edges, where the exact size places it: elsewhere a move only follows the pointer and reads no layout.
-    // The map's own size is read before the write, while layout is clean.
-    const mapWidth = container.clientWidth, mapHeight = container.clientHeight;
+    // While the camera moves nothing is measured, so a pan reads no layout; the next still frame measures what changed.
+    const { width: mapWidth, height: mapHeight } = mapSize ??= { width: container.clientWidth, height: container.clientHeight };
     const nearEdge = pointer.x + OFFSET_PX + size.width + EDGE_SLACK_PX > mapWidth || pointer.y + OFFSET_PX + size.height + EDGE_SLACK_PX > mapHeight;
     // No width yet: it was last measured while a card hid it.
-    const resized = html.length !== shown.length || element.hidden || nearEdge || !size.width;
+    if (html.length !== shown.length || element.hidden || nearEdge || !size.width) stale = true;
     if (html !== shown) element.innerHTML = shown = html;
     element.hidden = false;
-    if (resized) size = { width: element.offsetWidth, height: element.offsetHeight };
+    if (stale && (!moving || !size.width)) { size = { width: element.offsetWidth, height: element.offsetHeight }; stale = false; }
     const { width, height } = size;
     // Flip to the pointer's other side near the right and bottom edges, which clip.
     // Leave the right rail clear when the whole chip fits to the left of the pointer.
@@ -169,25 +180,38 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
   };
   const schedule = () => { if (pointer) frame ||= requestAnimationFrame(paint); };
   // MapLibre's mousemove carries a MouseEvent with no pointer type, and a tap emulates one; pointer events say which device moved.
-  const onPointer = (event: PointerEvent) => { mouse = event.pointerType === 'mouse'; if (!mouse) hide(); };
+  const onPointer = (event: PointerEvent) => {
+    mouse = event.pointerType === 'mouse';
+    if (!mouse) hide();
+    // MapLibre suppresses mousemove during a drag. Keep the canvas coordinates for the next camera frame.
+    else if (event.buttons && event.target === map.getCanvas()) {
+      pointer = { at: pointer?.at, x: event.offsetX, y: event.offsetY };
+    }
+  };
   // Finer terrain can move the ground under a stationary mouse. Pick once after a burst of tiles.
   const onTile = (event: { sourceId?: string; tile?: unknown }) => {
     if (!pointer || !event.tile || !event.sourceId || event.sourceId !== map.getTerrain()?.source) return;
     pointer.at = null;
     schedule();
   };
+  // Mid-move, the event's ground may be the last frame's: keep the last pick and let the paint check it.
   const onMove = (event: MapMouseEvent) => {
-    if (!mouse || map.isMoving()) return;
-    pointer = { at: event.lngLat, x: event.point.x, y: event.point.y };
+    if (!mouse) return;
+    pointer = { at: map.isMoving() ? pointer?.at : event.lngLat, x: event.point.x, y: event.point.y };
     schedule();
   };
+  // The camera ends where its last frame drew: pick the ground afresh once, and measure what the move left unmeasured.
+  const onMoveEnd = () => { if (pointer) { pointer.at = null; schedule(); } };
+  const onResize = () => { mapSize = null; schedule(); };
   const canvas = map.getCanvasContainer();
   canvas.addEventListener('pointerdown', onPointer, { passive: true });
   canvas.addEventListener('pointermove', onPointer, { passive: true });
   map.on('sourcedata', onTile);
   map.on('mousemove', onMove);
   map.on('mouseout', hide);
-  map.on('movestart', hide);
+  map.on('move', schedule);
+  map.on('moveend', onMoveEnd);
+  map.on('resize', onResize);
   return {
     update: (_view: ChannelView) => schedule(),
     refresh: schedule,
@@ -195,7 +219,7 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
     destroy() {
       canvas.removeEventListener('pointerdown', onPointer); canvas.removeEventListener('pointermove', onPointer);
       map.off('sourcedata', onTile);
-      map.off('mousemove', onMove); map.off('mouseout', hide); map.off('movestart', hide);
+      map.off('mousemove', onMove); map.off('mouseout', hide); map.off('move', schedule); map.off('moveend', onMoveEnd); map.off('resize', onResize);
       if (frame) cancelAnimationFrame(frame);
       element.remove();
     }

@@ -2,6 +2,7 @@
 import type { ComponentType } from 'preact';
 import {
   act,
+  closeRelief,
   inPane,
   lazy,
   loaded,
@@ -33,6 +34,17 @@ export interface PaneView {
   /** A step back ends the selection first. False if nothing is selected. */
   readonly deselect?: () => boolean;
 }
+interface ReliefParts {
+  readonly Relief: ComponentType;
+  readonly Compass: ComponentType;
+}
+let relief: Lazy<ReliefParts> | null = null;
+/** The 3D view loads on first use. */
+export const registerRelief = (load: () => Promise<ReliefParts>): void => {
+  relief = lazy(load);
+};
+export const reliefView = (): ReliefParts | null => S.relief && relief && loaded(relief, closeRelief);
+
 interface PagePart {
   /** For screen readers. */
   readonly name: string;

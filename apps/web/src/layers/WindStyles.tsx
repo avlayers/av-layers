@@ -1,5 +1,5 @@
 /** Switches for the style of the wind and for values on the map. */
-import { format, isIn3d, S, shownLayer, type ArgumentOf } from '@av/state';
+import { format, isIn3d, S, shownLayer, type ArgumentOf } from '@av/state/view';
 import { Toggle } from '@av/ui';
 
 interface OptionProps {

@@ -1,6 +1,6 @@
 /** The feed with live data: the forecast API, the files of the site, and the height tiles. */
 import type { Feed, WindHeight } from '../feed.ts';
-import { blank, lackOf, LOADING, unserved, type Reading } from '../reading.ts';
+import { blank, lackOf, LOADING, ready, unserved, type Reading } from '../reading.ts';
 import { clearMissingPart, loadWithRetry, markMissingPart } from '../retry.ts';
 import { HEIGHT_TILES } from '../terrain.ts';
 import { createAlong } from './along/index.ts';
@@ -22,6 +22,9 @@ import type { createTileReaders, TileReaders } from './tilereaders.ts';
 import { createStallTimeout } from '@av/client';
 import { createWeeks } from './weeks.ts';
 import type { createXcReaders, XcReaders } from './xc/index.ts';
+import type { createLiveAreas, OfflineHost } from './areas/index.ts';
+
+type XcModule = typeof import('./xc/index.ts');
 
 interface LiveOptions {
   /** Address of the forecast API. */
@@ -41,9 +44,16 @@ interface LiveOptions {
   readonly landAfter?: Promise<unknown>;
   /** Greatest number of cells of the model for which the marks are read like pages. Tests of the tiles set it to 0. */
   readonly fewCells?: number;
+  /** Whether the map moves. Checks of which models have a place wait until it stops. */
+  readonly isMoving?: () => boolean;
   /** Override for loading the lazy XC readers chunk (used by tests). */
   readonly loadXc?: () => Promise<typeof import('./xc/index.ts')>;
+  /** The app's part of offline areas. Without it the feed saves none. */
+  readonly offline?: () => Promise<OfflineHost>;
+  /** Override for loading the offline areas chunk (used by tests). */
+  readonly loadAreas?: () => Promise<{ readonly createLiveAreas: typeof createLiveAreas }>;
 }
+export type { OfflineHost };
 export interface LiveFeed extends Feed {
   /** Resolves once the time zones have loaded. Until then all places have the time zone of the device. */
   readonly zoned: Promise<void>;
@@ -54,24 +64,6 @@ export interface LiveFeed extends Feed {
 
 const heightTile = (z: number, x: number, y: number): string =>
   HEIGHT_TILES.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
-
-/** What draws and reads ahead tell the requests. */
-const drawsOf = (
-  requests: RequestCache
-): Pick<Feed, 'subscribe' | 'beginDraw' | 'endDraw' | 'ahead' | 'aheadLost'> => ({
-  subscribe: listener => requests.subscribe(listener),
-  beginDraw: () => requests.beginDraw(),
-  endDraw: () => requests.endDraw(),
-  ahead: (read, pass) => requests.ahead(read, pass),
-  get aheadLost() {
-    return requests.aheadLost;
-  }
-});
-/** Data that no server supplies yet. A new server replaces its row here. */
-const UNSERVED = {
-  savesAreas: false,
-  areas: () => unserved('areas')
-} satisfies Partial<Feed>;
 
 /** The code for map tiles, which the first draw does not need. */
 function laterReaders(
@@ -91,48 +83,106 @@ function laterReaders(
   return () => readers;
 }
 
-/** The code for XC tiles and route suggestions, loaded only on first XC use. */
-function laterXc(
-  options: Parameters<typeof createXcReaders>[0],
-  onChange: () => void,
-  load: () => Promise<typeof import('./xc/index.ts')> = () => import('./xc/index.ts')
-) {
-  let readers: XcReaders | null = null;
+/**
+ * Code loaded on first use and then made, unless the feed is gone by then: its value, or why it is missing. A failed load
+ * is tried again on the next read online, or on `retry`.
+ */
+function later<M, T>(load: () => Promise<M>, make: (loaded: M) => T, isOnline: () => boolean, onChange: () => void) {
+  let value: T | null = null;
   let state: '' | 'loading' | 'failed' | 'offline' = '';
   let disposed = false;
-  const token = Symbol('xc');
+  const token = Symbol('later');
   return {
-    read: (): XcReaders | 'loading' | 'failed' | 'offline' => {
-      if (readers) return readers;
-      if (state === 'offline' && options.isOnline()) state = '';
+    read: (): T | 'loading' | 'failed' | 'offline' => {
+      if (value) return value;
+      if (state === 'offline' && isOnline()) state = '';
       if (!state && !disposed) {
         state = 'loading';
-        void load().then(
-          ({ createXcReaders }) => {
+        /* a throw while it is made reads as a failed load */
+        void load()
+          .then(loaded => {
             if (disposed) return;
+            value = make(loaded);
             clearMissingPart(token);
-            readers = createXcReaders(options);
             onChange();
-          },
-          () => {
+          })
+          .catch(() => {
             if (disposed) return;
             markMissingPart(token);
-            state = options.isOnline() ? 'failed' : 'offline';
+            state = isOnline() ? 'failed' : 'offline';
             onChange();
-          }
-        );
+          });
       }
       return state || 'loading';
     },
     retry: () => {
-      if (!disposed && !readers && state && state !== 'loading') {
+      if (!disposed && !value && state && state !== 'loading') {
         state = '';
         onChange();
       }
     },
+    peek: (): T | null => value,
     dispose: () => {
       disposed = true;
       clearMissingPart(token);
+    }
+  };
+}
+type Later<T> = ReturnType<typeof later<unknown, T>>;
+
+/** Offline areas, from the engine chunk and the app's host, both loaded on the first read. Without a host the feed saves none. */
+function laterAreas(opts: LiveOptions, requests: RequestCache, isOnline: () => boolean, onChange: () => void) {
+  const { offline, loadAreas = () => import('./areas/index.ts') } = opts;
+  const engine =
+    offline &&
+    later(
+      () => Promise.all([loadAreas(), offline()]),
+      ([{ createLiveAreas }, host]) =>
+        createLiveAreas({
+          api: opts.api,
+          airspaceTag: opts.airspace ?? '',
+          host,
+          foreground: () => requests.isLoadingVisible(),
+          isOnline,
+          onChange
+        }),
+      isOnline,
+      onChange
+    );
+  return {
+    feed: {
+      /* C3 turns this on with the scheduler, which keeps the areas of starred launches */
+      savesAreas: false,
+      areas: () => (engine ? fromLater(engine.read(), made => ready(made.read())) : unserved('areas'))
+    } satisfies Partial<Feed>,
+    retry: () => engine && engine.retry(),
+    dispose(): void {
+      if (!engine) return;
+      engine.dispose();
+      engine.peek()?.dispose();
+    }
+  };
+}
+/** The code for XC tiles and route suggestions, loaded only on first XC use. */
+function laterXc(options: Parameters<typeof createXcReaders>[0], onChange: () => void, load?: () => Promise<XcModule>) {
+  const loaded = load ?? (() => import('./xc/index.ts'));
+  return later(loaded, xc => xc.createXcReaders(options), options.isOnline, onChange);
+}
+
+/** The parts that load on first use: XC, and offline areas. */
+function laterParts(opts: LiveOptions, xcOptions: Parameters<typeof createXcReaders>[0], onChange: () => void) {
+  const xc = laterXc(xcOptions, onChange, opts.loadXc);
+  const areas = laterAreas(opts, xcOptions.requests, xcOptions.isOnline, onChange);
+  return {
+    readXc: xc.read,
+    feed: areas.feed,
+    retry(): void {
+      xc.retry();
+      areas.retry();
+    },
+    dispose(): void {
+      xc.dispose();
+      areas.dispose();
     }
   };
 }
@@ -152,20 +202,20 @@ function peekMap(
   return r.maps.field(what, ms, view, choice, step);
 }
 
-function fromXc<T>(r: ReturnType<ReturnType<typeof laterXc>['read']>, fn: (v: XcReaders) => Reading<T>): Reading<T> {
-  if (typeof r !== 'string') return fn(r);
+function fromLater<V extends object, T>(r: V | 'loading' | 'failed' | 'offline', fn: (v: V) => Reading<T>): Reading<T> {
+  if (typeof r === 'object') return fn(r);
   return r === 'loading' ? LOADING : blank(r);
 }
 function mapReaders(
   readers: ReturnType<typeof laterReaders>,
-  readXc: ReturnType<typeof laterXc>['read'],
+  readXc: Later<XcReaders>['read'],
   requests: RequestCache,
   isOnline: () => boolean
 ): Pick<LiveFeed, 'field' | 'xc' | 'xcRoutes' | 'wind' | 'winds' | 'lines' | 'airspace' | 'layerLack'> {
   return {
     field: (id, ms, view, choice, step) => readers()?.maps.field(id, ms, view, choice, step) ?? LOADING,
-    xc: (options, ms, view, choice, day) => fromXc(readXc(), r => r.xc(options, ms, view, choice, day)),
-    xcRoutes: (...args) => (isOnline() ? fromXc(readXc(), r => r.xcRoutes(...args)) : blank('offline')),
+    xc: (options, ms, view, choice, day) => fromLater(readXc(), r => r.xc(options, ms, view, choice, day)),
+    xcRoutes: (...args) => (isOnline() ? fromLater(readXc(), r => r.xcRoutes(...args)) : blank('offline')),
     wind: (height, ms, view, choice, step) => readers()?.maps.wind(height, ms, view, choice, step) ?? LOADING,
     winds: (ms, view, choice) => readers()?.maps.winds(ms, view, choice) ?? LOADING,
     lines: (id, ms, view, choice) => readers()?.maps.lines(id, ms, view, choice) ?? LOADING,
@@ -190,19 +240,14 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
   const server = connectServer({ baseUrl: base, fetchImpl: load, now, memory });
   const { api } = server;
   const requests = new RequestCache(network.isOnline);
-  const runs = createRuns(api, requests, now, network, signal);
+  const runs = createRuns(api, requests, now, network, signal, opts.isMoving);
   const clocks = new Clocks(now);
   const clockOf = clocks.at.bind(clocks);
   const relief = createGround(requests, ground, readHeights, load);
   const wholeDay = createDays(api, requests, runs.leaveOut);
   const weeks = createWeeks({ requests, runs, dayOf: wholeDay, clockOf });
-  const places = createPlaces({
-    requests,
-    base: files,
-    fetchImpl: load,
-    relief,
-    landAfter: opts.landAfter ?? Promise.resolve()
-  });
+  const landAfter = opts.landAfter ?? Promise.resolve();
+  const places = createPlaces({ requests, base: files, fetchImpl: load, relief, landAfter });
   const maps = {
     api,
     requests,
@@ -213,7 +258,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
     fetchFile: load
   };
   const readers = laterReaders({ maps, airspace: { requests, base: files, release, fetchImpl: load } }, notify, signal);
-  const xc = laterXc({ server: server.xc, requests, runs, clockOf, isOnline: network.isOnline }, notify, opts.loadXc);
+  const parts = laterParts(opts, { server: server.xc, requests, runs, clockOf, isOnline: network.isOnline }, notify);
   const launches = createLaunchHours(places, {
     maps: () => readers()?.maps ?? null,
     files: createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDay }),
@@ -221,11 +266,17 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
   });
   const renewal = createRenewal({ now, renew: runs.renew });
   return {
-    ...drawsOf(requests),
+    subscribe: listener => requests.subscribe(listener),
+    beginDraw: () => requests.beginDraw(),
+    endDraw: () => requests.endDraw(),
+    ahead: (read, pass) => requests.ahead(read, pass),
+    get aheadLost() {
+      return requests.aheadLost;
+    },
     retry: () => {
       network.tryAgain();
       requests.retry();
-      xc.retry();
+      parts.retry();
       renewal.renewNow();
     },
     get online() {
@@ -243,13 +294,13 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
     find: places.find,
     finds: ['launch', 'town'],
     relief,
-    ...mapReaders(readers, xc.read, requests, network.isOnline),
-    ...UNSERVED,
+    ...mapReaders(readers, parts.readXc, requests, network.isOnline),
+    ...parts.feed,
     zoned: clocks.load(async () => (await import('@av/client/timezone')).mapClockTimeZone, notify, signal),
     renew: renewal.renewIfDue,
     dispose: () => {
       lifecycle.abort();
-      xc.dispose();
+      parts.dispose();
       renewal.stop();
       requests.dispose();
       readers()?.maps.dispose();

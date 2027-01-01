@@ -5,36 +5,27 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Spot } from '@av/pilot';
-import { isLandscape, LAUNCH_PAGES, launchPage, paneWidth, S, stillLoading, type LaunchPage } from '@av/state';
+import { isLandscape, LAUNCH_PAGES, launchPage, S, stillLoading, type LaunchPage } from '@av/state/view';
 import { IconButton } from '@av/ui';
 import { Nothing } from '../parts/Nothing.tsx';
-import { isDeep, showPage } from '../parts/pane/index.ts';
+import { isDeep } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
 import { Away } from './Away.tsx';
-import './commands.ts';
-import { FromHead, FromHere, LaunchHead, SaveButton, ShareButton } from './LaunchHead.tsx';
+import { readSection } from './commands.ts';
+import { useStory } from './story.ts';
+import { FromHead, FromHere, LaunchHead, Naming, SaveButton, ShareButton } from './LaunchHead.tsx';
 import { LoadingPlace } from './LoadingPlace.tsx';
 import { Page, pageTabs } from './pages.tsx';
 import { paneIcons } from '@av/tokens/pane-icons';
 
 /** The next step of the pane. In landscape it has one height, with all pages. */
-function StepButton() {
-  const isLast = isLandscape() ? S.page !== null : S.tall;
-  const higher = S.page ? 'All charts' : pageTabs.find(({ id }) => id === S.lastPage)!.name;
-  const [label, word] = isLast ? ['Collapse', 'Less'] : [higher, 'Charts'];
-  return <IconButton act="step" icon={isLast ? paneIcons.down : paneIcons.up} label={label} word={word} bold />;
+function StepButton({ collapse, higher }: { readonly collapse: boolean; readonly higher: string }) {
+  const [label, word] = collapse ? ['Collapse', 'Less'] : [higher, 'Charts'];
+  return <IconButton act="step" icon={collapse ? paneIcons.down : paneIcons.up} label={label} word={word} bold />;
 }
 /** Least width of the pane for the last button, px. */
 const ROOMY = 350;
-const PhoneHead = ({ spot }: { readonly spot: Spot }) => (
-  <LaunchHead spot={spot} act={`page:${S.page ? '' : S.lastPage}`}>
-    <SaveButton spot={spot} />
-    <FromHead />
-    <ShareButton />
-    {paneWidth() >= ROOMY && <StepButton />}
-  </LaunchHead>
-);
 interface PagesProps {
   readonly spot: Spot;
   readonly w: number;
@@ -45,9 +36,12 @@ const [FIRST, ...OTHERS] = LAUNCH_PAGES;
 function useFade(open: LaunchPage, deep: boolean): boolean {
   const last = useRef({ open, deep, fades: false });
   const { current } = last;
-  if (current.open !== open || current.deep !== deep)
-    last.current = { open, deep, fades: current.open === FIRST && !current.deep };
-  return last.current.fades;
+  const fades =
+    current.open === open && current.deep === deep ? current.fades : current.open === FIRST && !current.deep;
+  useLayoutEffect(() => {
+    last.current = { open, deep, fades };
+  }, [open, deep, fades]);
+  return fades;
 }
 /**
  * At half height the open page covers the day. On the full screen the view starts at the open page, and the pages below it are added one per
@@ -58,12 +52,10 @@ function Pages({ spot, w, open }: PagesProps) {
   const fades = useFade(open, deep);
   const [added, setAdded] = useState(0);
   const count = Math.max(added, LAUNCH_PAGES.indexOf(open));
-  const openId = useRef(open);
-  openId.current = open;
+  const story = useStory(open, deep, added, readSection);
   useLayoutEffect(() => {
-    if (deep) showPage(openId.current);
-    else setAdded(0);
-  }, [deep, added]);
+    if (!deep) setAdded(0);
+  }, [deep]);
   useEffect(() => {
     if (deep && added < OTHERS.length) setAdded(count + 1);
   }, [deep, added, count]);
@@ -71,11 +63,12 @@ function Pages({ spot, w, open }: PagesProps) {
   return (
     <div
       class="story"
+      {...story}
       data-deep={deep ? '' : undefined}
       data-scroll={deep ? '' : undefined}
       data-fades={fades ? '' : undefined}
     >
-      <Page id={FIRST} spot={spot} w={w} />
+      <Page id={FIRST} inert={!deep && open !== FIRST} spot={spot} w={w} />
       {shown.map(id => (
         <Page key={id} id={id} isOver={!deep} spot={spot} w={w} />
       ))}
@@ -83,8 +76,8 @@ function Pages({ spot, w, open }: PagesProps) {
   );
 }
 /** Info needs only the selected place. The other pages need weather. */
-function Story(props: PagesProps) {
-  const wait = stillLoading(props.spot, S.page !== null);
+function Story({ expanded, ...props }: PagesProps & { readonly expanded: boolean }) {
+  const wait = stillLoading(props.spot, expanded);
   if (!wait) return <Pages {...props} />;
   if (props.open !== 'info') return <Nothing of={wait} />;
   return (
@@ -94,16 +87,23 @@ function Story(props: PagesProps) {
   );
 }
 function Launch({ w }: { readonly w: number }) {
-  const spot = S.site;
+  const { site: spot, naming, tall, lastPage } = S;
   if (!spot) return <LoadingPlace />;
-  if (S.naming) return <PhoneHead spot={spot} />;
-  const open = launchPage(S) ?? FIRST;
+  if (naming) return <Naming spot={spot} />;
+  const page = launchPage(S);
+  const open = page ?? FIRST;
+  const collapse = isLandscape() ? page !== null : tall;
+  const higher = page ? 'All charts' : pageTabs.find(({ id }) => id === lastPage)!.name;
   return (
     <>
-      <PhoneHead spot={spot} />
-      {/* hidden until a page is open */}
-      <Tabs of={pageTabs} open={open} act={id => `page:${id}`} inert={!S.page} />
-      <Story spot={spot} w={w} open={open} />
+      <LaunchHead spot={spot} act={`page:${page ? '' : lastPage}`}>
+        <SaveButton spot={spot} />
+        <FromHead w={w} />
+        <ShareButton />
+        {w >= ROOMY && <StepButton collapse={collapse} higher={higher} />}
+      </LaunchHead>
+      <Tabs of={pageTabs} open={open} act={id => `page:${id}`} inert={!page} />
+      <Story spot={spot} w={w} open={open} expanded={page !== null} />
     </>
   );
 }

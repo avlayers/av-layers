@@ -624,6 +624,9 @@ importers:
       '@av/thermodynamics':
         specifier: workspace:*
         version: link:../thermodynamics
+      '@av/versions':
+        specifier: workspace:*
+        version: link:../versions
       '@mapbox/vector-tile':
         specifier: 3.0.0
         version: 3.0.0

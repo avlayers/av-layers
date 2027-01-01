@@ -139,6 +139,88 @@ describe('two windows', () => {
     expect((json(PLACES) as { name: string }[]).map(({ name }) => name)).toEqual(['Mine', 'Theirs']);
     expect(syncWindows(store)).toBe(false);
   });
+  it('combine dirty additions with remote renames and deletions, preserving future fields', () => {
+    const a = { name: 'A', lat: 45, lon: 11 };
+    const b = { ...a, name: 'B', lat: 46 };
+    const c = { ...a, name: 'C', lat: 47 };
+    const { store, json } = phoneWith({ [PLACES]: JSON.stringify([a, b, c]) });
+    open(store);
+    S.saved = [pin('Mine', 48), ...S.saved.slice(1)];
+    const other = [{ ...b, name: 'Renamed', future: 2 }, { ...b, lat: 49, name: 'New' }, { unknown: true }];
+    elsewhere(store, PLACES, [a, ...other]);
+    expect(syncWindows(store)).toBe(false);
+    expect(save(store)).toBe(true);
+    expect(json(PLACES)).toEqual([{ name: 'Mine', lat: 48, lon: 11, own: true }, ...other]);
+    expect(S.saved.map(spot => spot.name)).toEqual(['Mine', 'Renamed', 'New']);
+    expect(syncWindows(store)).toBe(false);
+  });
+  it('use the launch adopted by v1 and respect a later deletion during a rename', () => {
+    const launch = { name: 'Launch', lat: 47, lon: 11 };
+    const { store, json } = phoneWith({ [PLACES]: JSON.stringify([{ ...launch, own: true }]) });
+    open(store);
+    expect(S.saved[0]?.kind).toBe('pin');
+    elsewhere(store, PLACES, [launch]);
+    expect(syncWindows(store)).toBe(true);
+    expect(S.saved[0]?.kind).toBe('launch');
+    S.saved = [{ ...S.saved[0]!, name: 'Mine' }];
+    elsewhere(store, PLACES, []);
+    expect(save(store)).toBe(true);
+    expect([json(PLACES), S.saved]).toEqual([[], []]);
+  });
+  it('keep a newer wind setting when renaming the same place', () => {
+    const a = { name: 'A', lat: 47, lon: 11, own: true, wind: 300 };
+    const { store, json } = phoneWith({ [PLACES]: JSON.stringify([a]) });
+    open(store);
+    S.saved = [pin('Mine')];
+    elsewhere(store, PLACES, [{ ...a, wind: 762 }]);
+    expect(save(store)).toBe(true);
+    expect(json(PLACES)).toEqual([{ ...a, name: 'Mine', wind: 762 }]);
+  });
+  it('never interpret a failed read as a removal', () => {
+    const { store } = phoneWith({ [PLACES]: JSON.stringify([{ name: 'A', lat: 47, lon: 11 }]) });
+    open(store);
+    const blocked = {
+      ...store,
+      getItem() {
+        throw new Error('blocked');
+      }
+    };
+    expect(syncWindows(blocked)).toBe(false);
+    expect(S.saved[0]?.name).toBe('A');
+    S.saved = [pin('Mine')];
+    expect(save(blocked)).toBe(false);
+    expect(save(store)).toBe(true);
+  });
+  it('retain both saved routes on retry after a failed concurrent write', () => {
+    const { store, json } = phoneWith();
+    open(store);
+    const points = [xy(47, 11), xy(47.1, 11.1)];
+    S.routes = [{ name: 'Mine', id: 'a', points, controlled: undefined }];
+    const other = { name: 'New', id: 'b', route: encodePoints(points) };
+    elsewhere(store, ROUTES, [other]);
+    expect(
+      save({
+        ...store,
+        setItem() {
+          throw new Error('full');
+        }
+      })
+    ).toBe(false);
+    expect(S.routes).toHaveLength(1);
+    expect(save(store)).toBe(true);
+    expect(json(ROUTES)).toEqual([{ ...other, name: 'Mine', id: 'a' }, other]);
+    expect(S.routes.map(route => route.id)).toEqual(['a', 'b']);
+  });
+  it('preserve each window’s changes to different pilot settings', () => {
+    const { store, json } = phoneWith();
+    open(store);
+    S.hasNoLetterKeys = true;
+    const other = { words: true, limits: STRICT, hasLimits: true };
+    elsewhere(store, PILOT, other);
+    expect(save(store)).toBe(true);
+    expect(json(PILOT)).toEqual({ ...other, hasNoLetterKeys: true });
+    expect([S.words, S.limits, S.hasLimits]).toEqual([true, STRICT, true]);
+  });
   it('share limits but not the map', () => {
     const { store, json } = phoneWith();
     open(store);

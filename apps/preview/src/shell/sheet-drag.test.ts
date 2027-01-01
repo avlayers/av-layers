@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
+import { createDismissStack } from '../app/dismiss-stack';
 import { attachSheetDrag } from './sheet-drag';
 
 describe('attachSheetDrag', () => {
   let win: Window, doc: Document, sheet: HTMLElement, grip: HTMLElement, scroller: HTMLElement;
 
+  let controller: AbortController, stack: ReturnType<typeof createDismissStack>;
   const fire = (target: EventTarget, type: string, clientY: number, opts: Partial<PointerEvent> = {}) => {
     const event = new win.Event(type, { bubbles: true, cancelable: true });
     Object.assign(event, { clientX: 0, clientY, pointerId: 1, isPrimary: true, button: 0, pointerType: 'touch', ...opts });
@@ -14,6 +16,8 @@ describe('attachSheetDrag', () => {
   beforeEach(() => {
     win = new Window();
     doc = win.document as unknown as Document;
+    controller = new AbortController();
+    stack = createDismissStack(doc, controller.signal);
     sheet = doc.createElement('section');
     grip = doc.createElement('button');
     grip.className = 'sh-grip';
@@ -26,6 +30,7 @@ describe('attachSheetDrag', () => {
   });
 
   afterEach(() => {
+    controller.abort();
     win.close();
   });
 
@@ -101,6 +106,23 @@ describe('attachSheetDrag', () => {
     fire(grip, 'pointerup', 420);
     expect(onStep).not.toHaveBeenCalled();
     offDisabled();
+  });
+
+  it('keeps keyboard clicks after dragging and leaves the next click alone after pointer cancellation', () => {
+    const pressed = vi.fn();
+    grip.addEventListener('click', pressed);
+    const off = attachSheetDrag(sheet, {
+      handleSelector: '.sh-grip', canStepUp: () => true, canStepDown: () => true, onStep: vi.fn()
+    });
+    for (const end of ['pointerup', 'pointercancel']) {
+      stack.pressOutside(grip);
+      fire(grip, 'pointerdown', 320);
+      fire(grip, 'pointermove', 236);
+      fire(grip, end, 236);
+      fire(grip, 'click', 236, { detail: end === 'pointerup' ? 0 : 1 });
+    }
+    expect(pressed).toHaveBeenCalledTimes(2);
+    off();
   });
 
   it('steps upward on a mouse drag from peek and swallows the trailing synthetic click on the grip button', () => {

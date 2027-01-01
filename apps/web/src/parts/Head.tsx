@@ -2,7 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import { callText, isWarning, nameOf, REASONS, VERDICTS, type Settled } from '@av/pilot';
 import { emsOf } from '@av/sky/svg';
-import { isWide, markOf, reasonWithValue, S, type Command } from '@av/state';
+import { isWide, markOf, reasonWithValue, S, type Command } from '@av/state/view';
 import { Icon, IconButton, Mark, Sign, type MarkKind } from '@av/ui';
 import { nameOfPage } from './panes.ts';
 
@@ -79,7 +79,12 @@ export function Head({ mark, soft = false, title, tools, sub, why, children, ...
         </span>
       )}
       {act ? (
-        <button class="title" data-act={act} aria-label={[name, verdictLabel].filter(Boolean).join(', ')}>
+        <button
+          class="title"
+          data-act={act}
+          aria-expanded={act.startsWith('page:') ? !!S.page : undefined}
+          aria-label={[name, verdictLabel].filter(Boolean).join(', ')}
+        >
           {inside}
         </button>
       ) : (

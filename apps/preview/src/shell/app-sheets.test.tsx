@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { render } from 'preact';
+import { act } from 'preact/test-utils';
+import { loadVersions, versionsWith, type AppVersion } from '@av/versions';
 import { waitFor } from '~tests/wait-for.js';
 import { deferred } from '~tests/client-fetch';
 import { fixtureBuild } from '~tests/forecast-fixture';
@@ -8,6 +10,8 @@ import type { PreviewCommands } from '../app/preview-commands';
 import { createStartup } from '../app/startup';
 import { layerOptions } from '../features/forecast/forecast-model';
 import { createPreviewStore } from '../stores/app-store';
+
+vi.mock(import('@av/versions'), async original => ({ ...await original(), loadVersions: vi.fn(async () => []) }));
 
 let host: HTMLElement;
 beforeEach(() => { vi.resetModules(); host = document.createElement('div'); document.body.append(host); });
@@ -22,7 +26,7 @@ async function mount(sheets: () => Record<string, unknown> | Promise<never>) {
   const store = createPreviewStore(createStartup('', null, false).initial);
   store.writer.forecast({ build, layers: layerOptions(build), selectedFrame: build.manifest.frames[0]!.id! });
   const commands = { hint: vi.fn(), pointElsewhere: () => null };
-  render(<App store={store} commands={commands as unknown as PreviewCommands} />, host);
+  render(<App view={store.view} commands={commands as unknown as PreviewCommands} />, host);
   const button = (id: string) => host.querySelector<HTMLButtonElement>(`#${id}`)!;
   return { store, commands, button };
 }
@@ -45,6 +49,25 @@ it('opens each sheet from its button once the code is in, and Help closes on its
   expect(button('help-open').getAttribute('aria-expanded')).toBe('true');
   button('help-open').click();
   await waitFor(() => expect(open()).toBeUndefined());
+});
+
+it('ignores an older deployment response when Settings reopens', async () => {
+  const earlier = deferred<readonly AppVersion[]>();
+  vi.mocked(loadVersions).mockClear().mockReturnValueOnce(earlier.promise).mockResolvedValueOnce(versionsWith('v2'));
+  const { button } = await mount(() => ({
+    ...settings(),
+    SettingsSheet: ({ versions }: { versions: readonly AppVersion[] }) => <section data-front={versions.find(v => v.path === '/')?.name} />,
+    HelpSheet: () => <section data-sheet="help" />
+  }));
+  button('settings-open').click();
+  await waitFor(() => expect(loadVersions).toHaveBeenCalledOnce());
+  button('help-open').click();
+  await waitFor(() => expect(host.querySelector('[data-sheet="help"]')).not.toBeNull());
+  button('settings-open').click();
+  const front = () => host.querySelector<HTMLElement>('[data-front]')?.dataset.front;
+  await waitFor(() => expect(front()).toBe('v2'));
+  await act(async () => { earlier.resolve(versionsWith('v1')); await earlier.promise; });
+  expect(front()).toBe('v2');
 });
 
 it('reports each failed tap and waits for all failed stylesheets on retry', async () => {
