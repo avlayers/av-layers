@@ -1,7 +1,20 @@
 /** Where and when the open route or glide lands, and the commands of the page for the driver. */
 import { roughArrival } from '@av/contracts/route-limits';
-import { distance, lengthOf, type Pos } from '@av/pilot';
-import { act, beforeDraw, define, isLoadingCommand, missedMoment, openPage, pickupPlan, S, timeText } from '@av/state';
+import { aheadOf } from '@av/feed';
+import { distance, latLon, lengthOf, type Pos } from '@av/pilot';
+import {
+  act,
+  beforeDraw,
+  clockNow,
+  define,
+  feed,
+  isLoadingCommand,
+  missedMoment,
+  openPage,
+  pickupPlan,
+  S,
+  timeText
+} from '@av/state';
 import { glideNow } from '../glide/model.ts';
 import { nameOfTurn } from '../map/near.ts';
 import { landsAt, roughText, routeNow, routeSpeedNow, verdictAlong } from '../route/flight.ts';
@@ -67,6 +80,17 @@ export function endNow(): End | null {
 
 /** A time in steps of ten minutes. */
 export const inTens = (t: number, round = Math.round): number => round(t * 6) / 6;
+/** The arrival on the clock of the departure, with its short zone name if the clock at the landing then shows another hour. */
+export function arrivalText({ at, t }: Arrival): string {
+  const text = timeText(inTens(t));
+  const [start, landing] = [clockNow(), feed().clock(latLon(at))];
+  const ms = start.ms(inTens(t));
+  if (start.lack || landing.lack || aheadOf(ms, start.zone) === aheadOf(ms, landing.zone)) return text;
+  const name = new Intl.DateTimeFormat('en-US', { timeZone: start.zone, timeZoneName: 'short' })
+    .formatToParts(ms)
+    .find(({ type }) => type === 'timeZoneName')?.value;
+  return name ? `${text} ${name}` : text;
+}
 /** The landing for this page is chosen in the glide: its code is loading, or it is open. */
 let choosing: 'soon' | 'now' | null = null;
 /* the page opens again with the landing; a glide that failed to load or was left on the way is forgotten */
@@ -86,7 +110,7 @@ define({
   'send-driver'() {
     const end = endNow();
     if (!end || end.t === null || end.isWaiting) return;
-    const time = roughText(timeText(inTens(end.t)), !!end.rough);
+    const time = roughText(arrivalText(end), !!end.rough);
     const mark = end.source === NO_WIND ? ', without wind' : '';
     return sendLink(linkTo({ toDriver: true }), async () => `Pickup at ${nameOfTurn(end.at)}, ${time}${mark}`);
   }
