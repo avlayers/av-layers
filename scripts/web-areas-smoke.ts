@@ -30,6 +30,7 @@ interface AreasSite {
   /** Builds the tree `v1b`, with v1 in front, from another v2 build. */
   readonly prepareOther: (web: string) => Promise<void>;
   readonly until: (isReached: () => boolean | Promise<boolean>) => Promise<void>;
+  readonly updateWorker: (page: Page) => Promise<void>;
   /** Reloads until `ready` shows, as after a deploy. */
   readonly reloadUntil: (page: Page, ready: string) => Promise<number>;
   readonly check: (isOk: unknown, what: string) => void;
@@ -347,52 +348,55 @@ async function checkDeploys(site: AreasSite, engine: string): Promise<void> {
   await until(async () => (await wholeRows(page)) === 1);
 
   await site.deploy('v2');
-  const swapped = await site.openTab(context, `/?${site.place}`, `${site.v1}, ${site.v2}`);
-  await site.reloadUntil(swapped.page, site.v2);
+  // A second visible client must veto takeover. Keep the area through both changes in one installed tab.
+  await site.updateWorker(page);
+  await page.goto(`${site.baseUrl}/?${site.place}`, { waitUntil: 'commit' });
+  await page.locator(`${site.v1}, ${site.v2}`).first().waitFor();
+  await site.reloadUntil(page, site.v2);
   await context.setOffline(true);
-  await swapped.page.reload();
-  await swapped.page.locator(site.v2).waitFor();
-  await openOffline(swapped.page);
-  await until(async () => (await wholeRows(swapped.page)) === 1);
+  await page.reload();
+  await page.locator(site.v2).waitFor();
+  await openOffline(page);
+  await until(async () => (await wholeRows(page)) === 1);
   await context.setOffline(false);
   await site.deploy('v1');
-  /* the open app finds the way back, then a reload opens it */
-  await swapped.page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.update());
-  await until(() => swapped.page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting));
-  await site.reloadUntil(swapped.page, site.v1);
-  const back = swapped;
-  await back.page.locator('#settings-open').click();
-  await back.page.locator('#packs-button').click();
-  await until(async () => (await back.page.locator('.packs-count').textContent()) === '1');
+  await site.updateWorker(page);
+  await site.reloadUntil(page, site.v1);
+  await page.locator('#settings-open').click();
+  await page.locator('#packs-button').click();
+  await until(async () => (await page.locator('.packs-count').textContent()) === '1');
   check(true, 'an area saved in v2 stays through the swap, offline too, and through the way back');
-  await back.page.close();
 
+  await page.goto(`${site.baseUrl}/v2/?${site.place}`, { waitUntil: 'commit' });
+  await page.locator(site.v2).waitFor();
   /* the same v2 with its engine under another name, as a rebuild makes it */
   const other = `${site.web}-b`;
   await cp(site.web, other, { recursive: true });
   await renameWithImporters(other, engine.replace('assets/', ''));
   await site.prepareOther(other);
+  /* the new worker stores its copy on install; only its activation drops the old one */
+  const copied = (tab: Page, chunk: string): Promise<boolean> =>
+    tab.evaluate(async name => {
+      const v2 = (await caches.keys()).filter(key => key.startsWith('av-v2-'));
+      return v2.length === 1 && !!(await caches.match(`/${name}`, { cacheName: v2[0] }));
+    }, chunk);
+  await until(() => copied(page, engine));
   await site.deploy('v1b');
   const renamed = await engineChunk(join(site.site));
   await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.update());
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  /* the new worker stores its copy on install; only its activation drops the old one */
-  const copied = (): Promise<boolean> =>
-    page.evaluate(async name => {
-      const v2 = (await caches.keys()).filter(key => key.startsWith('av-v2-'));
-      return v2.length === 1 && !!(await (await caches.open(v2[0]!)).match(`/${name}`));
-    }, renamed);
-  await until(copied);
+  await until(() => copied(page, renamed));
   await context.setOffline(true);
+  await page.close();
   const fresh = await site.openTab(context, `/v2/?${site.place}`, site.v2);
   await openOffline(fresh.page);
   await until(async () => (await wholeRows(fresh.page)) === 1);
-  await context.setOffline(false);
   check(
-    renamed !== engine && (await copied()),
+    renamed !== engine && (await copied(fresh.page, renamed)),
     'after a deploy that changes the engine and a takeover while hidden, v2 opens offline and lists the area'
   );
   await site.deploy('v1');
