@@ -8,6 +8,7 @@ import {
   type Route3DBasemap,
   type Route3DCameraMode,
   type Route3DData,
+  type Route3DGround,
   type Route3DQuality,
   type Route3DTelemetry
 } from './contract.ts';
@@ -16,12 +17,12 @@ export type Route3DMenu = 'turnpoints' | 'alerts' | 'options' | null;
 export type Route3DIcon = 'play' | 'pause' | 'settings' | 'warn';
 
 /** Walls wait for terrain. Without it the viewer omits zones with limits above the ground. */
-export function sceneGaps(data: Route3DData | null, ground: boolean | null, coverage = data?.airspaceLack): string {
-  const terrain = ground === false ? 'No terrain data' : null;
+export function sceneGaps(data: Route3DData | null, ground: Route3DGround, coverage = data?.airspaceLack): string {
+  const terrain = ground === 'absent' ? 'No terrain data' : null;
   const zones = data?.layers.airspace && data.airspace;
   let air = zones ? coverage : null;
-  if (zones && ground === null && zones.length) air = 'Loading airspace';
-  if (zones && ground === false && zones.some(z => z.floorAgl || z.ceilingAgl)) air = 'Partial airspace';
+  if (zones && ground === 'loading' && zones.length) air = 'Loading airspace';
+  if (zones && (ground === 'partial' || (ground === 'absent' && zones.some(z => z.floorAgl || z.ceilingAgl)))) air = 'Partial airspace';
   return [terrain, data?.lacks !== terrain && data?.lacks, air].filter(Boolean).join(' · ');
 }
 

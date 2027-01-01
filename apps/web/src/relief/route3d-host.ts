@@ -7,6 +7,7 @@ import {
   type Route3DCameraMode,
   type Route3DController,
   type Route3DData,
+  type Route3DGround,
   defaultQuality,
   type Route3DQuality,
   type Route3DTelemetry
@@ -26,8 +27,7 @@ import { buildV2Point3DData, clearReachOverlayCache } from './route3d-point-adap
 
 interface ReliefSessionState {
   ready: boolean;
-  /** Null until the ground in view is sharp or has had its time. */
-  hasGround: boolean | null;
+  groundStatus: Route3DGround;
   playing: boolean;
   speedX: number;
   cameraMode: Route3DCameraMode;
@@ -60,13 +60,13 @@ function buildActiveData(basemap: Route3DBasemap | null, showLift: boolean): Bui
   const open = openView();
   const route = open.kind === 'route' ? buildV2Route3DData(basemap, showLift) : null;
   if (route) return { isPoint: false, data: route, hours: [], selectedMetres: metresNow() ?? 0 };
-  const pt = buildV2Point3DData(open, basemap, R3D.hasGround !== null);
+  const pt = buildV2Point3DData(open, basemap, R3D.groundStatus !== 'loading');
   return { isPoint: true, data: pt.data, hours: pt.hours, selectedMetres: pt.selectedMetres };
 }
 
 const R3D: ReliefSessionState = {
   ready: false,
-  hasGround: null,
+  groundStatus: 'loading',
   playing: false,
   speedX: 32,
   cameraMode: 'overview',
@@ -237,7 +237,7 @@ function initMountedViewer(next: Route3DController): void {
 function resetSession(): void {
   Object.assign(R3D, {
     ready: false,
-    hasGround: null,
+    groundStatus: 'loading',
     playing: openView().kind === 'route' && S.play,
     speedX: 32,
     cameraMode: 'overview' as Route3DCameraMode,
@@ -296,8 +296,8 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
           R3D.ready = true;
           render();
         },
-        onGround(hasGround) {
-          R3D.hasGround = hasGround;
+        onGround(groundStatus) {
+          R3D.groundStatus = groundStatus;
           render();
         }
       });

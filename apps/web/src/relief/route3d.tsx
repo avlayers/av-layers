@@ -37,7 +37,7 @@ export function Route3DStage() {
   const hostRef = useRef<HTMLDivElement>(null);
   const s = prepareRoute3DView();
   const geo = free3DGeometry(s.layout);
-  const lacks = sceneGaps(s.data, s.hasGround);
+  const lacks = sceneGaps(s.data, s.groundStatus);
 
   useLayoutEffect(() => {
     const host = hostRef.current;

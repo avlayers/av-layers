@@ -294,9 +294,9 @@ describe('V1 shared @av/route3d view & adapter', () => {
     act(() => store.writer.point({ at: { lat: 48, lon: 9 } }));
     await vi.waitFor(() => expect(gap()).toContain('No airspace data'));
     expect(gap()).toContain('No forecast');
-    act(() => mockViewer.lastCallbacks!.onGround!(false));
+    act(() => mockViewer.lastCallbacks!.onGround!('absent'));
     expect(gap()).toBe('No terrain data · No forecast · No airspace data');
-    act(() => mockViewer.lastCallbacks!.onGround!(true));
+    act(() => mockViewer.lastCallbacks!.onGround!('ready'));
     expect(gap()).toBe('No forecast · No airspace data');
     await act(async () => { finish(); await previous; });
     expect(gap()).toContain('No airspace data');
@@ -339,9 +339,9 @@ describe('V1 shared @av/route3d view & adapter', () => {
     const store = createPreviewStore(createStartup('', null, false).initial);
     render(<Route3DV1View store={store} onClose={() => {}} />, host);
     await vi.waitFor(() => expect(host.querySelector('.r3d-console')).not.toBeNull());
-    act(() => mockViewer.lastCallbacks!.onGround!(false));
+    act(() => mockViewer.lastCallbacks!.onGround!('absent'));
     expect(host.querySelector('.v1-r3d-lack')?.textContent).toBe('No terrain data · No forecast');
-    act(() => mockViewer.lastCallbacks!.onGround!(true));
+    act(() => mockViewer.lastCallbacks!.onGround!('ready'));
     expect(host.querySelector('.v1-r3d-lack')?.textContent).toBe('No forecast');
   });
 

@@ -252,6 +252,9 @@ export interface Route3DTelemetry {
   readonly verdict: Route3DVerdict;
 }
 
+/** Partial when ground is drawn but missing beneath some ground-relative airspace. */
+export type Route3DGround = 'loading' | 'absent' | 'partial' | 'ready';
+
 export interface Route3DCallbacks {
   readonly onMetresChange?: (metres: number, timeMs: number | null) => void;
   readonly onTelemetry?: (snapshot: Route3DTelemetry) => void;
@@ -263,8 +266,8 @@ export interface Route3DCallbacks {
   readonly onError?: (reason: string) => void;
   /** Once, after the first frame: ground fills the view, sharp round the place, or its tiles took too long. */
   readonly onDrawn?: () => void;
-  /** Whether ground is drawn after the tiles settle. Null when a new location starts loading. */
-  readonly onGround?: (hasGround: boolean | null) => void;
+  /** Coverage for the current location, reset when the viewer moves. */
+  readonly onGround?: (ground: Route3DGround) => void;
 }
 
 export interface Route3DJumpTarget {

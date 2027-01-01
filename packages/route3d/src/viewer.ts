@@ -38,6 +38,7 @@ import {
   type Route3DCameraMode,
   type Route3DController,
   type Route3DData,
+  type Route3DGround,
   type Route3DJumpTarget,
   type Route3DLandmark,
   type Route3DQuality,
@@ -469,7 +470,8 @@ export function createRoute3DViewer(
   let disposed = false;
   let contextLost = false;
   const openedAt = performance.now();
-  let hadGround: boolean | null = null;
+  let groundStatus: Route3DGround = 'loading';
+  let partialAirspace = false;
   let precomputeReady = false;
   let dirtyFrames = 30;
   let demSyncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -622,7 +624,9 @@ export function createRoute3DViewer(
     }
     airspaceEpoch = terrain.heightEpoch;
     const ground = terrain;
-    airspaceGroup = buildAirspaceGroup(data.airspace, toLocal, ground.isBare ? null : (lat, lon) => ground.sampleElevationM(lat, lon), data.theme.airspace);
+    const walls = buildAirspaceGroup(data.airspace, toLocal, (lat, lon) => ground.isBare ? null : ground.knownElevationM(lat, lon), data.theme.airspace);
+    airspaceGroup = walls.group;
+    partialAirspace = walls.partial;
     airspaceGroup.visible = data.layers.airspace;
     overlayRoot.add(airspaceGroup);
   };
@@ -668,8 +672,8 @@ export function createRoute3DViewer(
     const isNewImagery = !!theme.imagery && !!terrain?.imageryUrl && theme.imagery.url !== terrain.imageryUrl;
     if (groundKey !== terrainKey || !terrain || isNewImagery) {
       terrainKey = groundKey;
-      if (hadGround !== null) callbacks.onGround?.(null);
-      hadGround = null;
+      if (groundStatus !== 'loading') callbacks.onGround?.('loading');
+      groundStatus = 'loading';
       terrain?.dispose();
       while (terrainRoot.children.length) terrainRoot.remove(terrainRoot.children[0]!);
       terrain = new QuadtreeTerrain({
@@ -1798,7 +1802,7 @@ export function createRoute3DViewer(
       warmed = warm;
     }
     // On first coverage, draw the walls in the same frame that clears the loading notice.
-    if (terrain?.isCovered && hadGround !== !terrain.isBare) buildAirspace();
+    if (terrain?.isCovered && (groundStatus === 'loading' || (groundStatus === 'absent') !== terrain.isBare)) buildAirspace();
     terrain?.sun.value.copy(sunLocal).setW(isPlain ? 1 : 0);
     // The atmosphere may be preparing between frames, with its own render target set.
     const target = renderer.getRenderTarget();
@@ -1837,9 +1841,12 @@ export function createRoute3DViewer(
       renderer.domElement.style.visibility = '';
       callbacks.onDrawn?.();
     }
-    if (terrain?.isCovered && hadGround !== !terrain.isBare) {
-      hadGround = !terrain.isBare;
-      callbacks.onGround?.(hadGround);
+    if (terrain?.isCovered) {
+      const status = terrain.isBare ? 'absent' : partialAirspace ? 'partial' : 'ready';
+      if (groundStatus !== status) {
+        groundStatus = status;
+        callbacks.onGround?.(status);
+      }
     }
   };
 

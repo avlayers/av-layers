@@ -18,6 +18,7 @@ import {
   type Route3DCameraMode,
   type Route3DController,
   type Route3DData,
+  type Route3DGround,
   type Route3DImagery,
   type Route3DLandmark,
   type Route3DQuality,
@@ -398,7 +399,7 @@ export function Route3DV1View({
   const [basemap, setBasemap] = useState<Route3DBasemap>('satellite');
   const [showLift, setShowLift] = useState(true);
   const [activeAnchor, setActiveAnchor] = useState('overview');
-  const [hasGround, setHasGround] = useState<boolean | null>(null);
+  const [groundStatus, setGroundStatus] = useState<Route3DGround>('loading');
   const [menu, setMenu] = useState<Route3DMenu>(null);
   const [telemetry, setTelemetry] = useState<Route3DTelemetry | null>(null);
   const [footPx, setFootPx] = useState(0);
@@ -568,7 +569,7 @@ export function Route3DV1View({
             onCloseRef.current();
           },
           onDrawn: () => setDrawn(true),
-          onGround: setHasGround
+          onGround: setGroundStatus
         });
         if (!ctrl.works3d) return;
         ctrlRef.current = ctrl;
@@ -625,7 +626,7 @@ export function Route3DV1View({
   }, [ready, data, dataSig]);
 
   const airGap = !result ? 'Loading airspace' : result.isComplete ? null : result.zones.length ? 'Partial airspace' : 'No airspace data';
-  const lacks = sceneGaps(data, hasGround, airGap);
+  const lacks = sceneGaps(data, groundStatus, airGap);
   const model = forecast.expired ? null : (forecast.build?.manifest.model ?? null);
   const pickMode = (mode: Route3DCameraMode) => {
     setCameraMode(mode);

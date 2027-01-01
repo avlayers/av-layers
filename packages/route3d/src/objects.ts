@@ -245,14 +245,14 @@ export function buildFlightRibbonGroup(
 export function buildAirspaceGroup(
   zones: readonly Route3DAirspaceZone[],
   toLocal: ToLocalFn,
-  sampleElevM: ((lat: number, lon: number) => number) | null,
+  sampleElevM: (lat: number, lon: number) => number | null,
   palette: Readonly<Record<Route3DAirspaceKind, string>>
-): THREE.Group {
+) {
   const group = new THREE.Group();
+  let partial = false;
   const MAX_ALT = 4800;
 
   for (const zone of zones) {
-    if (!sampleElevM && (zone.floorAgl || zone.ceilingAgl)) continue;
     if (!zone.floorAgl && zone.floorM >= MAX_ALT) continue;
     const wallCol = new THREE.Color(palette[zone.kind] ?? '#3b82f6');
     const edgeCol = overlayColor(palette[zone.kind] ?? '#3b82f6');
@@ -263,10 +263,15 @@ export function buildAirspaceGroup(
 
     for (const ring of zone.rings) {
       if (ring.length < 3) continue;
-      const vBase = wallPos.length / 3;
-      for (let i = 0; i < ring.length; i++) {
-        const [lon, lat] = ring[i]!;
-        const gnd = sampleElevM?.(lat, lon) ?? zone.floorM;
+      let connected = false;
+      for (const [lon, lat] of ring) {
+        const elevation = sampleElevM(lat, lon);
+        if (elevation === null && (zone.floorAgl || zone.ceilingAgl)) {
+          partial = true;
+          connected = false;
+          continue;
+        }
+        const gnd = elevation ?? zone.floorM;
         const low = Math.max(gnd, zone.floorAgl ? gnd + zone.floorM : zone.floorM);
         const high = Math.max(low, Math.min(MAX_ALT, zone.ceilingAgl ? gnd + zone.ceilingM : zone.ceilingM));
         if (high > low) isAboveGround = true;
@@ -274,14 +279,15 @@ export function buildAirspaceGroup(
         const pHi = toLocal(lat, lon, high);
         wallPos.push(pLo.x, pLo.y, pLo.z, pHi.x, pHi.y, pHi.z);
 
-        if (i > 0) {
-          const b = vBase + (i - 1) * 2;
+        if (connected) {
+          const b = wallPos.length / 3 - 4;
           wallIdx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
           edgePts.push(
             wallPos[b * 3]!, wallPos[b * 3 + 1]!, wallPos[b * 3 + 2]!, pLo.x, pLo.y, pLo.z,
             wallPos[(b + 1) * 3]!, wallPos[(b + 1) * 3 + 1]!, wallPos[(b + 1) * 3 + 2]!, pHi.x, pHi.y, pHi.z
           );
         }
+        connected = true;
       }
     }
 
@@ -310,7 +316,7 @@ export function buildAirspaceGroup(
     }
   }
 
-  return group;
+  return { group, partial };
 }
 
 export function buildTurnpointGroup(
