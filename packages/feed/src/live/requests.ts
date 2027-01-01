@@ -186,7 +186,7 @@ export class RequestCache {
     if (!admitted) return LOADING;
     /* all launches of a wide view read the same runs in one draw */
     if (found?.lastRead === now && !found.failures && visible) return found.reading as Reading<T>;
-    const held = found && visible ? inFront(found) : found;
+    const held = found && visible ? inFront(found, admitted.keepOnRead ? now : undefined) : found;
     /* the reads of `prefetch` and `ahead` do not count, because their answers are not visible */
     const entry: Entry = Object.assign(held ?? unread(), {
       load: load as Load<unknown>,
