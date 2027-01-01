@@ -894,20 +894,31 @@ async function pnpm(args: string[], env: NodeJS.ProcessEnv = process.env, captur
  * A push deploy of production that main has moved past still releases unless production already serves this commit or
  * a later one; then it ends green. deploy.yml's concurrency runs one deploy at a time and the newest push after it, so
  * a newer commit that fails its checks no longer strands this one, and production never moves back. A manual or
- * staging deploy of an old commit still fails.
+ * staging deploy of an old commit still fails. Production serves the later of the API's commit and the site's, which a
+ * release that leaves the API as it was moves alone.
  */
 async function superseded(): Promise<boolean> {
   if (await isCurrentMain()) return false;
   if (process.env.GITHUB_EVENT_NAME !== 'push' || process.env.TARGET_ENV !== 'production') throw new Error(SUPERSEDED);
-  const health = await apiHealth(new URL(validateCiEnvironment(process.env).apiBaseUrl), { retries: 2 });
-  const served = /^([a-f0-9]{40})-/.exec(health.deploymentId ?? '')?.[1];
-  if (!served) throw new Error('Deployment: /healthz names no served commit, so a deploy that main moved past cannot tell if it is still needed');
-  if (!await servesRevision(served)) return false;
+  const cloud = validateCiEnvironment(process.env);
+  const health = await apiHealth(new URL(cloud.apiBaseUrl), { retries: 2 });
+  const api = commitOf(health.deploymentId);
+  if (!api) throw new Error('Deployment: /healthz names no served commit, so a deploy that main moved past cannot tell if it is still needed');
+  let served: string | undefined = await servesRevision(api) ? api : undefined;
+  if (!served) {
+    const site = commitOf(await readPriorPage(pagesOrigin(cloud.pagesProjectName), cloud.apiBaseUrl).then(page => page.revision, () => undefined));
+    if (site && site !== api && await servesRevision(site)) served = site;
+  }
+  if (!served) return false;
   const note = `Deploy skipped: production already serves ${served}, which includes this commit`;
   console.log(`::notice::${note}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${note}\n`);
   return true;
 }
+/** The commit of a deployment ID (`{sha}-{run}-{attempt}`). */
+const commitOf = (deploymentId?: string): string | undefined => /^([a-f0-9]{40})-/.exec(deploymentId ?? '')?.[1];
+/** The site's canonical origin, which carries the release marker of every environment. */
+const pagesOrigin = (project: string): string => `https://${project}.pages.dev`;
 
 function rollbackCheck(store: ObjectStorage, authority: PublicationAuthority) {
   const { model, environment } = authority;
