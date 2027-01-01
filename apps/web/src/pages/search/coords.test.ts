@@ -58,6 +58,8 @@ describe('coordinates in the search', () => {
     expect(at('grün -45.5, 11.5'.normalize('NFD'))).toEqual({ lat: -45.5, lon: 11.5 });
   });
   it('support south and west', () => {
+    expect(at('−33.4500, −70.6500')).toEqual({ lat: -33.45, lon: -70.65 });
+    expect(at("−0°27' −70°39'")).toEqual({ lat: -0.45, lon: -70.65 });
     expect(at('33.45° S, 70.65° W')).toEqual({ lat: -33.45, lon: -70.65 });
     expect(at('-33.45, -70.65')).toEqual({ lat: -33.45, lon: -70.65 });
     expect(at("33°27'S 70°39'W")).toEqual({ lat: -33.45, lon: -70.65 });
@@ -69,6 +71,10 @@ describe('coordinates in the search', () => {
     expect(at("-45°30'S 11°30'E")).toEqual({ lat: -45.5, lon: 11.5 });
   });
   it.each([
+    "47°60'N 11°24'E",
+    "47°16'N 11°24'99''E",
+    "47°16.5'10''N 11°24'E",
+    '−45.5N, 11.5E',
     'Elfer',
     'Zinnen 2 3',
     'Startplatz 12',

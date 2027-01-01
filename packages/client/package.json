@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./launch-fit": "./src/client-launch-fit.ts",
+    "./coordinates": "./src/coordinates.ts",
     "./sites": "./src/client-sites.ts",
     "./site-inventory": "./src/site-inventory.ts",
     "./site-version": "./src/site-version.ts",
