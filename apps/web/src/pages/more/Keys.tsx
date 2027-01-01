@@ -1,5 +1,5 @@
 /** The keyboard shortcuts (shell/keys.ts). */
-import { S } from '@av/state';
+import { S } from '@av/state/view';
 import { Icon, Switch } from '@av/ui';
 import { PageHead } from '../../parts/Head.tsx';
 import './commands.ts';

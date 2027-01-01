@@ -189,21 +189,30 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
   };
 }
 
-const SHADER_LIBRARY = /\/node_modules\/@takram\/three-[^/]+\/build\/[^/]+\.js$/;
+const SHADER_TEMPLATES = /\/(?:node_modules\/@takram\/three-[^/]+\/build\/[^/]+\.js|packages\/route3d\/src\/[^/]+\.ts)$/;
+const THREE = /\/node_modules\/three\/build\/three\.module\.js$/;
 const GLSL = /\b(?:uniform|vec[234]|float|#include|#define)\b/;
-/** Drops the comments and indentation of the 3D view's library shaders. Their licences are in the notices file. @public (Vite config) */
+/** Drops the comments and indentation of the 3D view's shaders. Library licences are in the notices file. @public (Vite config) */
 export function compactShaders(): Plugin {
   return {
     name: 'compact-shaders',
     apply: 'build',
     transform(code, id) {
-      if (!SHADER_LIBRARY.test(id.replaceAll('\\', '/'))) return null;
+      const path = id.replaceAll('\\', '/');
+      const three = THREE.test(path);
+      if (!three && !SHADER_TEMPLATES.test(path)) return null;
       const edits: [start: number, end: number, text: string][] = [];
       const walk = (node: unknown): void => {
         if (Array.isArray(node)) { node.forEach(walk); return; }
         if (!node || typeof node !== 'object') return;
         const { type, start, end } = node as { type?: string; start: number; end: number };
-        if (type === 'TemplateElement') {
+        // Three ships its shader chunks as string literals. Preserve every line and directive.
+        if (three && type === 'Literal' && 'value' in node && typeof node.value === 'string') {
+          const text = node.value;
+          if (text.includes('\n\t') && GLSL.test(text)) edits.push([start, end, JSON.stringify(text.replace(/\n\t+/g, '\n'))]);
+          return;
+        }
+        if (!three && type === 'TemplateElement') {
           const text = code.slice(start, end);
           if (GLSL.test(text)) edits.push([start, end, compactGlsl(text)]);
           return;

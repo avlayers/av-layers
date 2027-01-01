@@ -28,7 +28,7 @@ import {
   type Bars,
   type Lack,
   type Trend
-} from '@av/state';
+} from '@av/state/view';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch, Svg } from '@av/ui';
 import { hillAt, hills, hourNumbers, NUMBERS, signs, verdicts, type Tall } from '../paint/hills.ts';

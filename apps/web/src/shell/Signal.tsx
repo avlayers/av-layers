@@ -1,41 +1,52 @@
-/** Status chip over the map: offline, saved data, failed requests, a substitute model, or an outdated run. */
+/** The first problem sets the chip's icon. All problems are available in words. */
+import { useState } from 'preact/hooks';
+import { S } from '@av/state/view';
 import { Icon, Loading } from '@av/ui';
 import { statusNow, type Lost, type Status } from './status.ts';
+import { Details } from './Details.tsx';
 
-/** Steps closer, for an overlay that a view of this size does not have. */
-const CLOSER = 'zoom:3';
 interface ChipProps {
-  readonly of: Status;
+  readonly problems: readonly Status[];
   readonly lost: readonly Lost[];
 }
-function Chip({ of: { icon, from, label, act, action = 'Retry' }, lost }: ChipProps) {
-  if (!label && !lost.length) return null;
+function Chip({ problems, lost }: ChipProps) {
+  const [open, show] = useState(false);
   const names = lost.flatMap(({ name, hint }) => (hint ? [] : [name]));
   const hints = lost.map(item => item.hint);
-  const isHint = !label && !names.length;
+  const isHint = !problems.length && !names.length;
   const missing = names.length ? `Missing on the map: ${names.join(', ')}` : '';
-  const wrong = [label, missing, ...hints].filter(Boolean).join('. ');
+  const wrong = [...problems.map(p => p.label), missing, ...hints].filter(Boolean).join('. ');
+  const { icon, from } = problems[0] ?? { icon: 'off' };
+  const inspect = problems.length + lost.length > 1 || !!problems[0]?.act;
+  // Keep the chip clear of the map controls. Details names every missing overlay.
+  const overlay = lost.find(item => item.id === 'airspace') ?? lost[0];
+  const close = () => show(false);
+  const action = inspect ? 'Details' : 'Retry';
+  const command = isHint ? 'zoom:3' : (`retry:${wrong}` as const);
   return (
-    <div class="signal" role="status" data-late={icon === 'clock' ? '' : undefined}>
-      <button
-        data-act={isHint ? CLOSER : (act ?? `retry:${wrong}`)}
-        aria-label={isHint ? wrong : `${wrong}. ${action}`}
-      >
-        <Icon id={isHint ? 'plus' : icon} size="sm" />
-        {from}
-        {lost.map(overlay => (
-          <Icon key={overlay.name} id={overlay.icon} size="sm" />
-        ))}
-      </button>
-    </div>
+    <>
+      <div class="signal" role="status" data-late={icon === 'clock' ? '' : undefined}>
+        <button
+          data-act={inspect ? undefined : command}
+          onClick={inspect ? () => show(true) : undefined}
+          aria-haspopup={inspect ? 'dialog' : undefined}
+          aria-label={isHint ? wrong : `${wrong}. ${action}`}
+        >
+          <Icon id={isHint ? 'plus' : icon} size="sm" />
+          {from}
+          {overlay && <Icon id={overlay.icon} size="sm" />}
+        </button>
+      </div>
+      {open && <Details problems={problems} wrong={wrong} close={close} />}
+    </>
   );
 }
 export function Signal() {
-  const { waits, status, lost } = statusNow();
+  const { waits, problems, lost } = statusNow();
   return (
     <>
       {waits && <Loading label="Loading the forecast" />}
-      <Chip of={status} lost={lost} />
+      {!!(problems.length || lost.length) && <Chip key={S.full} problems={problems} lost={lost} />}
     </>
   );
 }

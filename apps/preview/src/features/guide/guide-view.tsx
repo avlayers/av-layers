@@ -8,7 +8,7 @@ import { register, trapModalFocus } from '../../app/dismiss-stack';
 import { importWithStyles } from '../../platform/import-with-styles';
 import { TOUCH_MEDIA } from '../../platform/layout';
 import { online } from '../../platform/network';
-import type { PreviewStore } from '../../stores/app-store';
+import type { PreviewView } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { formatModelResolutionKm, modelRegionSubtitle } from '../controls/topbar-model';
 import { effectiveMapTheme } from '../map/basemap';
@@ -44,7 +44,7 @@ import {
 import './guide.css';
 
 interface GuideProps {
-  readonly store: PreviewStore;
+  readonly view: Pick<PreviewView, 'intent' | 'forecast'>;
   readonly onClose: () => void;
   readonly onBack: () => void;
   readonly onHelp: () => void;
@@ -417,7 +417,7 @@ function ControlsTab({ onHelp }: { readonly onHelp: () => void }) {
 }
 
 /** Lazy-loaded V1 Guide dialog accessible from Settings or Help, mirroring V2's 6-tab visual guide. */
-export function GuideView({ store, onClose, onBack, onHelp, backLabel = 'Settings' }: GuideProps) {
+export function GuideView({ view, onClose, onBack, onHelp, backLabel = 'Settings' }: GuideProps) {
   const [tab, setTab] = useState<GuideTab>('windgram');
   const sheetRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -425,10 +425,10 @@ export function GuideView({ store, onClose, onBack, onHelp, backLabel = 'Setting
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  const units = useComputed(() => store.view.intent.value.units).value;
-  const wgTheme = useComputed(() => store.view.intent.value.windgramTheme).value;
-  const mapTheme = useComputed(() => effectiveMapTheme(store.view.intent.value.theme, store.view.intent.value.satelliteActive)).value;
-  const southern = useComputed(() => (store.view.forecast.value.mapCenter?.lat ?? 45) < 0).value;
+  const units = useComputed(() => view.intent.value.units).value;
+  const wgTheme = useComputed(() => view.intent.value.windgramTheme).value;
+  const mapTheme = useComputed(() => effectiveMapTheme(view.intent.value.theme, view.intent.value.satelliteActive)).value;
+  const southern = useComputed(() => (view.forecast.value.mapCenter?.lat ?? 45) < 0).value;
 
   useEffect(() => {
     const el = sheetRef.current;

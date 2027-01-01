@@ -5,7 +5,7 @@ import { act, barsName, beat, bestFirst, dayOf, isAnimating, S } from '@av/state
 import { rows } from '../src/board/rows.ts';
 import { inSight } from '../src/map/camera.ts';
 import { launchesInView } from '../src/map/launches.ts';
-import { mapStage } from '../src/map/MapView.tsx';
+import { mapStage } from '../src/map/stage.ts';
 import { shotNow } from '../src/share/shot/index.ts';
 import { pointer } from './hand.ts';
 import {

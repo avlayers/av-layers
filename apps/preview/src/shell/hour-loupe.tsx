@@ -6,12 +6,14 @@ import { pointHourFrame, PointSky } from '../features/point/point-weather';
 import { surfaceReadout } from '../features/point/point-wind-model';
 import { cardWeekday, cardHour } from '../features/point/point-widgets';
 import { starFigure } from '../layers/bands';
-import type { PreviewStore } from '../stores/app-store';
+import type { PreviewView } from '../stores/app-store';
 import { STRIP_LINGER_MS } from './gesture-tokens';
 import './hour-loupe.css';
 
+type LoupeView = Pick<PreviewView, 'point' | 'intent' | 'forecast'>;
+
 /** Surface conditions while scrubbing the clock or hourly wind strip. */
-export function HourLoupe({ store }: { readonly store: PreviewStore }) {
+export function HourLoupe({ view }: { readonly view: LoupeView }) {
   const [source, setSource] = useState<'clock' | 'ribbon' | null>(null);
   const [closing, setClosing] = useState(false);
   const activePointer = useRef<number | null>(null);
@@ -51,14 +53,14 @@ export function HourLoupe({ store }: { readonly store: PreviewStore }) {
   }, []);
 
   if (!source) return null;
-  return <HourLoupeBody store={store} source={source} closing={closing} />;
+  return <HourLoupeBody view={view} source={source} closing={closing} />;
 }
 
-function HourLoupeBody({ store, source, closing }: { readonly store: PreviewStore; readonly source: 'clock' | 'ribbon'; readonly closing: boolean }) {
-  const point = store.view.point.value;
-  const forecast = store.view.forecast.value;
+function HourLoupeBody({ view, source, closing }: { readonly view: LoupeView; readonly source: 'clock' | 'ribbon'; readonly closing: boolean }) {
+  const point = view.point.value;
+  const forecast = view.forecast.value;
   const timeZone = forecast.timeZone;
-  const units = useComputed(() => store.view.intent.value.units).value;
+  const units = useComputed(() => view.intent.value.units).value;
   const sameSeries = !forecast.expired && forecast.pendingModel == null &&
     (!forecast.build || !point.seriesBuild || point.seriesBuild.manifest.buildId === forecast.build.manifest.buildId);
 

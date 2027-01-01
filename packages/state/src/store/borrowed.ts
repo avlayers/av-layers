@@ -1,11 +1,12 @@
-/** Settings that a link sets. They are not stored: the storage keeps the value from before the link until the pilot chooses another one. */
+/** A link applies for this visit. Storage keeps the pilot's own settings until they choose another one. */
 type Values = Readonly<Record<string, unknown>>;
 interface Borrowed {
-  /** Before the link, and from it. */
-  readonly own: unknown;
+  /** The pilot's preference can change in another tab. */
+  own: unknown;
   readonly link: unknown;
 }
 const borrowed = new Map<string, Borrowed>();
+export const clearBorrowed = (): void => borrowed.clear();
 const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 /** `change` applies a link. `now` returns the current values by name. */
 export function borrow(now: () => Values, change: () => void): void {
@@ -18,6 +19,14 @@ export function borrow(now: () => Values, change: () => void): void {
 export const choose = (name: string): void => {
   borrowed.delete(name);
 };
+/** A change in another window updates the stored preference underneath an active link. */
+export function receive<T>(name: string, current: T, stored: T | undefined): T {
+  if (stored === undefined) return current;
+  const one = borrowed.get(name);
+  if (!one) return stored;
+  one.own = stored;
+  return current;
+}
 /** The value to store. A value that has changed since the link is the choice of the pilot from then on. */
 export function ownValue<T>(name: string, value: T): T {
   const one = borrowed.get(name);

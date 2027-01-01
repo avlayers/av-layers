@@ -2,7 +2,7 @@ import { homeOf } from '@av/versions/homes';
 import { localMs, nextDay, zoneDateKey } from '@av/client';
 import { effect } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
-import type { PreviewStore } from '../stores/app-store';
+import type { PreviewView } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
 import './first-visit.css';
 
@@ -15,19 +15,19 @@ export function firstVisitArea(zone: string) {
   const { lat, lon, name } = area;
   return {
     ...area,
-    Example({ store }: { store: PreviewStore }) {
+    Example({ view }: { readonly view: Pick<PreviewView, 'forecast' | 'point'> }) {
       const [closed, close] = useState(false);
       useEffect(() => {
         if (closed) return;
         return effect(() => {
-          const center = store.view.forecast.value.mapCenter;
-          if (store.view.point.value.open || center && (Math.abs(center.lat - lat) > 1e-5 || Math.abs(center.lng - lon) > 1e-5)) close(true);
+          const center = view.forecast.value.mapCenter;
+          if (view.point.value.open || center && (Math.abs(center.lat - lat) > 1e-5 || Math.abs(center.lng - lon) > 1e-5)) close(true);
         });
-      }, [store, closed]);
+      }, [view, closed]);
       if (closed) return null;
       return (
         <button class="example-area rail-button glass" type="button" title="Dismiss example" aria-label="Dismiss example" aria-describedby="example-label" onClick={() => close(true)}>
-          <span id="example-label">Example · {name}<Tomorrow store={store} /></span>
+          <span id="example-label">Example · {name}<Tomorrow forecast={view.forecast} /></span>
           <Glyph id="close" width={12} height={12} />
         </button>
       );
@@ -36,8 +36,8 @@ export function firstVisitArea(zone: string) {
 }
 
 /** The actual frame can differ from the requested arrival. */
-function Tomorrow({ store }: { store: PreviewStore }) {
-  const { build, selectedFrame, timeZone } = store.view.forecast.value;
+function Tomorrow({ forecast }: { readonly forecast: PreviewView['forecast'] }) {
+  const { build, selectedFrame, timeZone } = forecast.value;
   const valid = build?.manifest.frames.find(frame => frame.id === selectedFrame)?.validTime;
   const [, refresh] = useState(0);
   const tomorrow = nextDay(zoneDateKey(Date.now(), timeZone));

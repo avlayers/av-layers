@@ -1,4 +1,5 @@
-import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
+import { HOUR_MS } from '@av/contracts/time';
+import { agoText } from '../../ui/age';
 import { computed, effect, signal, type Signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { render } from 'preact';
@@ -24,7 +25,7 @@ import { covering, fallbackCycle, formatCycle, listOrder, MAX_TIMER_MS, nextExpi
 import { hasRoom } from '@av/packs/sizing';
 import { hasPacks } from './pack-flag';
 import { followsSaved, type PackEstimate, type Packs, type PacksState, type SavedPlaces } from '@av/packs/session';
-import { decodeRoute } from '@av/client/route/model';
+import { decodeRoute, encodeRoute } from '@av/client/route/model';
 import { canDetectWifi, online } from '../../platform/network';
 import './packs.css';
 import { lonNear, METRES_PER_DEGREE } from '../map/mercator';
@@ -82,12 +83,6 @@ const placeName = (bounds: GeographicBounds, launch: PackSessionDeps['launch']):
   return name ?? `${Math.abs(lat).toFixed(1)}°${lat < 0 ? 'S' : 'N'} ${Math.abs(lon).toFixed(1)}°${lon < 0 ? 'W' : 'E'}`;
 };
 
-/** `just now`, `12 min ago`, `3 h ago`, `2 d ago`. */
-export function agoText(at: number, now: number): string {
-  const minutes = Math.max(0, now - at) / MINUTE_MS;
-  return minutes < 1 ? 'just now' : `${minutes < 60 ? `${Math.floor(minutes)} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`} ago`;
-}
-
 /** How old what a pack holds is, whether its last forecast hour has passed, and whether any held run was retained. */
 const age = (pack: Pack, now: number): { text: string; past: boolean; retained: boolean; cycle: string | null } | null => {
   const at = packAsOf(pack);
@@ -121,7 +116,8 @@ const ready = (pack: Pack, packs: readonly Pack[], now = Date.now(), served: Rea
 const shell = signal(false);
 export const statusOf = (pack: Pack, state: PacksState, now = Date.now(), served: ReadonlyMap<string, string> = servedBuilds(state.packs, now)): PackStatus =>
   packStatus(pack, state, now, served, shell.value, AIRSPACE_TAG);
-const percent = (active: NonNullable<PacksState['active']>): string => `${active.total ? Math.floor(active.done / active.total * 100) : 0}%`;
+const percentDone = (active: NonNullable<PacksState['active']>) => active.total ? Math.floor(active.done / active.total * 100) : 0;
+const percent = (active: NonNullable<PacksState['active']>) => `${percentDone(active)}%`;
 
 /** Delete takes two presses on the same spot: the first arms it for `ARMED_MS`. */
 function DeleteButton({ name, onDelete }: { name: string; onDelete(): void }) {
@@ -486,9 +482,11 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     const now = Date.now(), served = servedBuilds(held, now), states = new Map<string, PackState>();
     for (const pack of held) {
       const status = statusOf(pack, state, now, served);
-      states.set(pack.id, status === 'active'
-        ? { status, percent: active!.total ? Math.floor(active!.done / active!.total * 100) : 0 }
-        : { status });
+      states.set(pack.id, {
+        status,
+        ...(pack.line && { route: encodeRoute(pack.line) }),
+        ...(status === 'active' && { percent: percentDone(active!) })
+      });
     }
     const models = workerReady ? new Set(selectHeldBuilds(held, now).latest.keys()) as ReadonlySet<ModelId> : new Set<ModelId>();
     const areas = workerReady ? heldBoxes(held, now, undefined, served) : [];

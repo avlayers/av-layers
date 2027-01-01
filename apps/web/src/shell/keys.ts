@@ -1,5 +1,5 @@
 /**
- * Keyboard shortcuts, loaded after the first draw. `docs/swap.md` names those that v1 uses for something else, `pages/more/Keys.tsx` lists all.
+ * Keyboard shortcuts, loaded alongside the shell. `docs/swap.md` names those that v1 uses for something else, `pages/more/Keys.tsx` lists all.
  */
 import {
   act,
@@ -17,7 +17,7 @@ import {
   type Command
 } from '@av/state';
 import { sliderOf } from '../dom/touch.ts';
-import { mapStage } from '../map/MapView.tsx';
+import { mapStage } from '../map/stage.ts';
 import { paneView } from '../parts/panes.ts';
 
 /** Zoom and movement of the map with one key, the movement in px. */
@@ -110,8 +110,7 @@ const command = (text: Command) => (): void => {
   act(text);
 };
 const isPress = (key: string): boolean => key === 'Enter' || key === ' ';
-function whileTyping({ key, isComposing }: KeyboardEvent): Action {
-  if (isComposing) return null;
+function whileTyping({ key }: KeyboardEvent): Action {
   if (key === 'Escape') return command('back');
   if (key !== 'Enter') return null;
   if (S.naming) return command('named');
@@ -124,6 +123,21 @@ function amongResults(key: string, focus: Element): Action {
   const stops = [...document.querySelectorAll<HTMLElement>('.page :is([data-type=search], .line)')];
   const next = stops[stops.indexOf(focus as HTMLElement) + by];
   return next ? () => next.focus() : null;
+}
+function onChoice(key: string, target: Element): Action {
+  const radio = target.matches('[role=radio]');
+  if (!radio && !target.matches('[role=tab]')) return null;
+  const by = (radio && { ArrowDown: 1, ArrowUp: -1 }[key]) || { ArrowRight: 1, ArrowLeft: -1 }[key];
+  if (!by && key !== 'Home' && key !== 'End') return null;
+  const options = [...target.parentElement!.querySelectorAll<HTMLElement>('[role=tab],[role=radio]')];
+  const edge = key === 'Home' ? 0 : options.length - 1;
+  const next = options[by ? (options.indexOf(target as HTMLElement) + by + options.length) % options.length : edge];
+  if (!next) return null;
+  return () => {
+    next.focus();
+    const text = next.dataset['act'] ?? next.dataset['keyAct'];
+    if (text && !next.matches('[aria-checked=true],[aria-selected=true]')) actText(text);
+  };
 }
 /** Arrow keys move the focused slider. */
 const ARROWS: Readonly<Record<string, 1 | -1>> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
@@ -165,15 +179,19 @@ function withControl({ key, shiftKey }: KeyboardEvent): Action {
   return key === 'z' && !shiftKey && undo ? command(undo) : null;
 }
 function actionOf(event: KeyboardEvent, root: HTMLElement): Action {
+  if (event.isComposing || event.defaultPrevented) return null;
   const { repeat, altKey, metaKey, ctrlKey } = event;
   const key = nameOf(event);
-  const target = event.target as Element;
+  const { target } = event;
+  if (!(target instanceof Element)) return null;
   if (target.matches('input,textarea')) return amongResults(key, target) ?? whileTyping(event);
   if (metaKey || ctrlKey) return withControl(event);
   const isInside = root.contains(target);
   if (altKey || (!isInside && target !== document.body)) return null;
   if (key === 'Escape') return command('back');
-  const own = isInside ? (amongResults(key, target) ?? onSlider(key, target) ?? onDrawing(key, target)) : null;
+  const own = isInside
+    ? (amongResults(key, target) ?? onChoice(key, target) ?? onSlider(key, target) ?? onDrawing(key, target))
+    : null;
   if (own || (isInside && isPressed(key, target))) return own;
   return isShortcut(key) ? shortcut(key, repeat) : null;
 }

@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { valueOf } from '@av/feed';
 import type { Pos } from '@av/pilot';
 import { polar } from '@av/air/math';
-import { clockNow, format, isWindShown, S, shownLayer } from '@av/state';
+import { clockNow, format, isWindShown, S, shownLayer } from '@av/state/view';
 import { Mark } from '@av/ui';
 import { WindValue } from '@av/charts';
 import { layerAt, valueReader, windNow, xcHour } from './fields.ts';

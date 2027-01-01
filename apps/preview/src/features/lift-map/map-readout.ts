@@ -180,7 +180,14 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
   };
   const schedule = () => { if (pointer) frame ||= requestAnimationFrame(paint); };
   // MapLibre's mousemove carries a MouseEvent with no pointer type, and a tap emulates one; pointer events say which device moved.
-  const onPointer = (event: PointerEvent) => { mouse = event.pointerType === 'mouse'; if (!mouse) hide(); };
+  const onPointer = (event: PointerEvent) => {
+    mouse = event.pointerType === 'mouse';
+    if (!mouse) hide();
+    // MapLibre suppresses mousemove during a drag. Keep the canvas coordinates for the next camera frame.
+    else if (event.buttons && event.target === map.getCanvas()) {
+      pointer = { at: pointer?.at, x: event.offsetX, y: event.offsetY };
+    }
+  };
   // Finer terrain can move the ground under a stationary mouse. Pick once after a burst of tiles.
   const onTile = (event: { sourceId?: string; tile?: unknown }) => {
     if (!pointer || !event.tile || !event.sourceId || event.sourceId !== map.getTerrain()?.source) return;

@@ -217,7 +217,7 @@ it('claims ←/→ before MapLibre on the map canvas, keeps Shift+arrows and +/-
 
     const stepFrame = vi.fn(() => true);
     const zoomIn = vi.fn(), zoomOut = vi.fn();
-    const pointAction = vi.fn();
+    const pointAction = vi.fn(), toggleRoute = vi.fn(), routeKey = vi.fn(() => false);
     const pointState = { open: true, expanded: false };
     const forecastState = { expired: false, pendingModel: null as string | null };
     let singleKeys = true;
@@ -225,7 +225,8 @@ it('claims ←/→ before MapLibre on the map canvas, keeps Shift+arrows and +/-
     installShortcuts({
       root: root as unknown as HTMLElement, signal: controller.signal,
       store: { view: { intent: { value: {} }, wind: { value: { supported: false } }, point: { value: pointState }, forecast: { value: forecastState } } } as unknown as PreviewStore,
-      commands: { pointAction } as unknown as PreviewCommands,
+      commands: { pointAction, toggleRoute } as unknown as PreviewCommands,
+      route: { key: routeKey, escape: () => false },
       popovers: { closeTop: () => false, pressOutside: () => false, get open() { return openPopovers; } },
       point: { isOpen: () => pointState.open, back() {} },
       stepFrame,
@@ -238,6 +239,16 @@ it('claims ←/→ before MapLibre on the map canvas, keeps Shift+arrows and +/-
       target.dispatchEvent(event);
       return event;
     };
+
+    const sheet = win.document.createElement('section');
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('aria-modal', 'true');
+    root.append(sheet);
+    for (const key of ['ArrowRight', 'Delete', 'x']) expect(press(sheet, key).defaultPrevented).toBe(false);
+    expect(stepFrame).not.toHaveBeenCalled();
+    expect(routeKey).not.toHaveBeenCalled();
+    expect(toggleRoute).not.toHaveBeenCalled();
+    sheet.remove();
 
     // ← and → on the map canvas step the hour once and never reach MapLibre's pan handler.
     expect(press(canvas, 'ArrowRight').defaultPrevented).toBe(true);

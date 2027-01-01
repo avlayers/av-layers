@@ -1,6 +1,6 @@
 /** What the list of launches has on the pane of a phone and beside the map: its rows, and what is above and below them. */
 import { LOADING } from '@av/feed';
-import { dayLabel, dayOf, DAYS, isWide, S, weekDays } from '@av/state';
+import { dayLabel, dayOf, DAYS, isWide, S, weekDays } from '@av/state/view';
 import { Button, Toggle } from '@av/ui';
 import { useLoadedRows } from '../parts/loadedRows.ts';
 import { Nothing } from '../parts/Nothing.tsx';

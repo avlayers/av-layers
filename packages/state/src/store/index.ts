@@ -7,11 +7,11 @@ import { DAY_MS, MINUTE_MS } from '@av/air/math';
 import { FIX_KEY, PACKS_KEY, VIEW_KEY, WIPE_KEY } from '@av/versions';
 import { scaleOfZoom, viewParts } from '../link/index.ts';
 import { S } from '../state.ts';
-import { borrow } from './borrowed.ts';
+import { borrow, clearBorrowed } from './borrowed.ts';
 import { PLACES } from './places.ts';
 import { ROUTES, routesNow } from './routes.ts';
 import { SETTINGS, settingsNow } from './settings.ts';
-import { fieldsIn, localStore, read, write, type Entry, type Store } from './storage.ts';
+import { fieldsIn, localStore, read, tryRead, write, type Entry, type Store } from './storage.ts';
 import { defaultUnits, UNIT_ENTRIES, useDefaultUnits } from './units.ts';
 
 export { choose, ownValue } from './borrowed.ts';
@@ -63,8 +63,11 @@ interface Device {
   readonly now: number;
 }
 let wipe: string | null = null;
-/** Reads all entries into the state. Values that are not valid are left out. */
+let isStopped = false;
+/** Starts a new page's storage session. Values that are not valid are left out. */
 export function restore(store: Store | null, { language, zone, now }: Device): void {
+  isStopped = false;
+  clearBorrowed();
   wipe = read(store, WIPE_KEY);
   useDefaultUnits(defaultUnits(language, zone));
   const texts = ENTRIES.map(({ key }) => read(store, key));
@@ -78,36 +81,55 @@ export function restore(store: Store | null, { language, zone, now }: Device): v
 export const borrowSettings = (change: () => void): void =>
   borrow(() => ({ ...settingsNow(), ...routesNow() }), change);
 
-let isStopped = false;
+/** A failed read cannot be treated as a deletion. Leave the edit pending for a later retry. */
+function textToStore(store: Store | null, entry: Entry, last: Synced | undefined, own: string | null) {
+  if (!entry.merge || !last || !store) return own;
+  const latest = tryRead(store, entry.key);
+  if (latest === undefined) return undefined;
+  return latest === last.stored ? own : entry.merge(last.own, own, latest);
+}
 /** Writes the changes of this window, also those that could not be stored before. Returns false once for each user data that is not stored. */
-export function save(store: Store | null): boolean {
-  if (isStopped || read(store, WIPE_KEY) !== wipe) return true;
+export function save(store: Store | null, onMerge?: () => void): boolean {
+  const marker = tryRead(store, WIPE_KEY);
+  if (isStopped || (marker !== undefined && marker !== wipe)) return true;
   let isSafe = true;
+  let merged = false;
   for (const entry of ENTRIES) {
     const { key, isUserData } = entry;
     const own = entry.write();
-    if (own === synced.get(key)?.own) continue;
-    if (write(store, key, own)) {
-      synced.set(key, { stored: own, own });
+    const last = synced.get(key);
+    if (own === last?.own) continue;
+    const text = marker === undefined ? undefined : textToStore(store, entry, last, own);
+    if (text !== undefined && write(store, key, text)) {
+      if (text !== own) {
+        entry.read(text);
+        merged = true;
+      }
+      synced.set(key, { stored: text, own: text === own ? own : entry.write() });
       lost.delete(key);
     } else if (isUserData && lost.get(key) !== own) {
       lost.set(key, own);
       isSafe = false;
     }
   }
+  if (merged) onMerge?.();
   return isSafe;
 }
 /** Reads the changes of other windows, except for entries that also changed in this window. Returns whether there were any. */
 export function syncWindows(store: Store | null): boolean {
-  const current = (entry: Entry) => ({ entry, stored: read(store, entry.key) });
-  const differs = ({ entry, stored }: ReturnType<typeof current>) => stored !== synced.get(entry.key)?.stored;
+  if (!store) return false;
+  const current = (entry: Entry) => {
+    const stored = tryRead(store, entry.key);
+    return stored === undefined ? [] : [{ entry, stored }];
+  };
+  const differs = ({ entry, stored }: ReturnType<typeof current>[number]) => stored !== synced.get(entry.key)?.stored;
   const changed = ENTRIES.filter(entry => entry.isShared && !UNIT_ENTRIES.includes(entry) && !isChanged(entry))
-    .map(current)
+    .flatMap(current)
     .filter(differs);
   /* The unit overrides and the v2 mirror describe one selection. Compare them with the same snapshot. */
   if (!UNIT_ENTRIES.some(isChanged)) {
-    const units = UNIT_ENTRIES.map(current);
-    if (units.some(differs)) changed.push(...units);
+    const units = UNIT_ENTRIES.flatMap(current);
+    if (units.length === UNIT_ENTRIES.length && units.some(differs)) changed.push(...units);
   }
   for (const { entry, stored } of changed) entry.read(stored);
   for (const { entry, stored } of changed) synced.set(entry.key, { stored, own: entry.write() });

@@ -57,6 +57,7 @@ export const ROUTES: readonly Entry[] = [
     key: 'wm.routes.v1',
     isShared: true,
     isUserData: true,
+    merge: saved.merge(route => route.id),
     write: () => saved.write(S.routes.map(({ points, ...row }) => ({ ...row, route: encoded(points) }))),
     read(text) {
       S.routes = saved.read(text);

@@ -1,3 +1,4 @@
+import { singleKeysEnabled } from '../controls/single-keys';
 import { MINUTE_MS } from '@av/contracts/time';
 import '../point/point-widgets.css';
 import '../../ui/key.css';
@@ -40,7 +41,8 @@ import type { AltitudeReference } from '../../layers/registry';
 import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
 import { TermTip } from '../../ui/term-tip';
-import { expiryMs, modelDisplayName, type ForecastBuildCandidate } from '../forecast/forecast-controller';
+import { stageLaunchSeries } from './launch-series';
+import { expiryMs, modelDisplayName, type ForecastBuildCandidate, type PreparedBuild } from '../forecast/forecast-controller';
 import { useForecastController } from '../forecast/use-forecast-controller';
 import { ParentCheck } from '../point/parent-check';
 import { airspaceAt, UNKNOWN_AIRSPACE } from '../airspace/airspace-query';
@@ -153,15 +155,6 @@ async function resolvePointHorizonBuild(
 
 function hasMapFrame(build: PinnedBuild | null, frameId: string | null) {
   return !!build && !!frameId && renderedFrames(build.manifest).some(frame => frame.id === frameId);
-}
-
-/** Both surfaces can return data at the other's mask edge. */
-function outsideDomain(series: PointSeries) {
-  return series.frames.length > 0 && series.frames.every(frame => {
-    const layers = Object.values(frame.layers);
-    return (layers.length > 0 || !!frame.profile) && (!frame.profile || frame.profile.status === 'outside-domain')
-      && layers.every(layer => layer.status === 'outside-domain');
-  });
 }
 
 function shouldHandleNav(event: MouseEvent): boolean {
@@ -380,8 +373,8 @@ export function LaunchPage({
     setSeriesState(snap);
   };
 
-  // 3. Stream full horizon for the active committed controller
-  const loadFullHorizon = useMemo(() => (expectedGen = loadGenRef.current) => {
+  // 3. Extend the committed stream, or resume its day after an interrupted switch.
+  const loadHorizon = useMemo(() => (horizon: 'day' | 'forecast' = 'forecast', expectedGen = loadGenRef.current) => {
     const { build: b, seriesState: s, point: pt, expired: isExp, frameId: fid } = live.current;
     if (!b || !s || s.buildId !== b.manifest.buildId || !pt || isExp || fullHorizonLoaded.current || loadGenRef.current !== expectedGen) return;
     let ctrl = seriesCtrlRef.current;
@@ -392,8 +385,8 @@ export function LaunchPage({
     }
     const activeCtrl = ctrl, buildId = b.manifest.buildId;
     const ok = () => loadGenRef.current === expectedGen && seriesCtrlRef.current === activeCtrl;
-    fullHorizonLoaded.current = true;
-    void activeCtrl.load('forecast', fid ?? activeCtrl.frameId, {
+    fullHorizonLoaded.current = horizon === 'forecast';
+    void activeCtrl.load(horizon, fid ?? activeCtrl.frameId, {
       onLoading: () => { if (ok()) setSeriesBusy(buildId, true); },
       onProgress: (next, total, loading) => { if (ok()) setSeriesSnap(buildId, next, total, loading); },
       onError: msg => { if (ok()) { setSeriesError(msg); setSeriesBusy(buildId, false); } }
@@ -408,46 +401,33 @@ export function LaunchPage({
     if (clear) { setSeriesState(null); setSeriesError(null); }
   }, []);
 
-  const prepareBuild = (candidate: ForecastBuildCandidate, signal: AbortSignal): Promise<'ok' | 'outside' | { readonly error: string | null }> => {
+  const prepareBuild = (candidate: ForecastBuildCandidate, signal: AbortSignal): Promise<PreparedBuild> => {
     const pt = live.current.point, buildId = candidate.build.manifest.buildId;
     if (!pt || !candidate.frameId) return Promise.resolve({ error: null });
     const horizon = hasMapFrame(candidate.build, candidate.frameId) ? 'day' : 'forecast';
     const ctrl = new PointSeriesController(seriesApi);
     ctrl.open(candidate.build, pt);
-    return new Promise(resolve => {
-      let settled = false, gen = -1, uncovered = false;
-      const done = (res: 'ok' | 'outside' | { readonly error: string | null }) => { if (!settled) { settled = true; resolve(res); } };
-      const ok = () => (gen < 0 ? !signal.aborted : loadGenRef.current === gen && seriesCtrlRef.current === ctrl);
-      const onAbort = () => { if (gen < 0) ctrl.dispose(); done({ error: null }); };
-      if (signal.aborted) { onAbort(); return; }
-      signal.addEventListener('abort', onAbort, { once: true });
-      void ctrl.load(horizon, candidate.frameId, {
-        onLoading: () => { if (ok() && gen >= 0) setSeriesBusy(buildId, true); },
-        onProgress: (next, total, loading) => {
-          if (!ok()) return;
-          if (gen < 0 && outsideDomain(next)) { uncovered = !loading; return; }
-          const first = gen < 0;
-          if (first) {
-            gen = ++loadGenRef.current;
-            seriesCtrlRef.current?.dispose();
-            seriesCtrlRef.current = ctrl;
-            fullHorizonLoaded.current = horizon === 'forecast';
-            setSeriesError(null);
-            Object.assign(live.current, { build: candidate.build, frameId: candidate.frameId, expired: false });
-          }
+    return stageLaunchSeries(ctrl, horizon, candidate.frameId, signal, () => {
+      const gen = ++loadGenRef.current;
+      seriesCtrlRef.current?.dispose();
+      seriesCtrlRef.current = ctrl;
+      fullHorizonLoaded.current = horizon === 'forecast';
+      setSeriesError(null);
+      Object.assign(live.current, { build: candidate.build, frameId: candidate.frameId, expired: false });
+      const current = () => loadGenRef.current === gen && seriesCtrlRef.current === ctrl;
+      return {
+        onProgress(next, total, loading) {
+          if (!current()) return;
           setSeriesSnap(buildId, next, total, loading);
-          if (first) done('ok');
-          if (!loading && live.current.span === '3d') loadFullHorizon(gen);
+          if (!loading && live.current.span === '3d') loadHorizon('forecast', gen);
         },
-        onError: msg => {
-          if (!ok()) return;
-          if (gen < 0) { ctrl.dispose(); done({ error: msg }); }
-          else { if (horizon === 'forecast') fullHorizonLoaded.current = false; setSeriesError(msg); setSeriesBusy(buildId, false); }
+        onError(msg) {
+          if (!current()) return;
+          if (horizon === 'forecast') fullHorizonLoaded.current = false;
+          setSeriesError(msg);
+          setSeriesBusy(buildId, false);
         }
-      }).then(() => {
-        signal.removeEventListener('abort', onAbort);
-        if (!settled) { if (!signal.aborted && gen < 0) ctrl.dispose(); done(!signal.aborted && gen < 0 && uncovered ? 'outside' : { error: null }); }
-      });
+      };
     });
   };
 
@@ -519,7 +499,7 @@ export function LaunchPage({
     if (seriesError !== null) {
       setSeriesError(null);
       fullHorizonLoaded.current = false;
-      loadFullHorizon();
+      loadHorizon();
     } else if (!expired && build && switchError?.replacing === build.manifest.buildId) {
       void updateRun(build);
     } else {
@@ -571,6 +551,7 @@ export function LaunchPage({
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       if (event.key === 'ArrowLeft') { event.preventDefault(); if (interactiveBuild.current) deckRef.current?.stepHour(-1); }
       else if (event.key === 'ArrowRight') { event.preventDefault(); if (interactiveBuild.current) deckRef.current?.stepHour(1); }
+      else if (!singleKeysEnabled()) return;
       else if (event.key === '1') setSpan('1d');
       else if (event.key === '3') setSpan('3d');
     };
@@ -721,10 +702,13 @@ export function LaunchPage({
     seriesCtrlRef.current?.followMapFrame(frameId);
   }, [frameId]);
 
-  // Trigger full horizon if user switches to 3d after day loaded
+  // A model switch stops any unfinished stream. If it fails, the retained snapshot
+  // still needs its remaining frames, even when the pilot stayed on the one-day chart.
   useEffect(() => {
-    if (span === '3d' && series && !seriesLoading && !isSwitching && !expired && seriesError === null) loadFullHorizon();
-  }, [expired, isSwitching, loadFullHorizon, series, seriesError, seriesLoading, span]);
+    if (!series || seriesLoading || isSwitching || expired || seriesError !== null) return;
+    if (span === '3d') loadHorizon();
+    else if (switchError && !seriesCtrlRef.current) loadHorizon(hasMapFrame(build, frameId) ? 'day' : 'forecast');
+  }, [build, expired, frameId, isSwitching, loadHorizon, series, seriesError, seriesLoading, span, switchError]);
 
   // The hill's terrain tiles (130-480 kB) wait until the forecast has loaded and the page idles; Save-Data skips them.
   const [hillReady, setHillReady] = useState(false);
@@ -750,7 +734,7 @@ export function LaunchPage({
       viewMode: span,
       onFrame: selectFrame,
       onViewModeChange: setSpan,
-      onRequestFullHorizon: () => { if (build === interactiveBuild.current) loadFullHorizon(); },
+      onRequestFullHorizon: () => { if (build === interactiveBuild.current) loadHorizon(); },
       onVisibleDaysChange: setVisibleDays,
       onSoundingAvailable: setHasSounding,
       above: reference === 'agl',
@@ -769,7 +753,7 @@ export function LaunchPage({
     } else {
       deckRef.current.refresh(series, opts);
     }
-  }, [airspace, build, expired, frameId, hillReady, loadFullHorizon, reference, selectFrame, series, seriesLoading, site, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
+  }, [airspace, build, expired, frameId, hillReady, loadHorizon, reference, selectFrame, series, seriesLoading, site, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
 
   // Dispose deck when build, expiry, or coordinates change
   useEffect(() => () => {
@@ -1194,7 +1178,7 @@ export function LaunchPage({
               <div class="launch-seg" role="group" aria-label="Forecast span">
                 {(['1d', '3d'] as const).map(value => (
                   <button key={value} type="button" class="launch-seg-btn" aria-pressed={span === value}
-                    aria-keyshortcuts={value[0]} onClick={() => setSpan(value)}>{value}</button>
+                    aria-keyshortcuts={singleKeysEnabled() ? value[0] : undefined} onClick={() => setSpan(value)}>{value}</button>
                 ))}
               </div>
             </div>

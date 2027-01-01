@@ -2,7 +2,17 @@
 import { read, type Hour } from '@av/air';
 import { vector } from '@av/air/math';
 import { valueOf } from '@av/feed';
-import { boxAround, GROUND_CELL, latLon, REASONS, type GlideMap, type Pos, type Relief, type Spot } from '@av/pilot';
+import {
+  boxAround,
+  GROUND_CELL,
+  isOnlyNamed,
+  latLon,
+  REASONS,
+  type GlideMap,
+  type Pos,
+  type Relief,
+  type Spot
+} from '@av/pilot';
 import { drawn } from '@av/tokens';
 import type {
   Route3DAnchor,
@@ -14,7 +24,7 @@ import type {
   Route3DSample
 } from '@av/route3d/contract';
 import { HOUR_METRES } from '@av/route3d/contract';
-import { assess, dayHours, dayOf, feed, format, hourAt, knownZones, msOf, S, wholeHour } from '@av/state';
+import { assess, dayHours, dayOf, feed, format, hourAt, msOf, S, wholeHour } from '@av/state';
 import { glideNow, lowPlace } from '../glide/model.ts';
 import { reachPaint } from '../glide/reach/index.ts';
 import { linesOf, pictureOf } from '../glide/reach/picture.ts';
@@ -27,7 +37,7 @@ import {
   lacksCloud,
   liftOf,
   skyOf,
-  toAirspaceZones,
+  sceneAirspace,
   v2Format,
   windAtOf
 } from './route3d-adapter.ts';
@@ -41,7 +51,7 @@ interface V2Point3DBuilt {
 interface HourSampleInput {
   readonly lat: number;
   readonly lon: number;
-  readonly groundM: number;
+  readonly elevationM: number | null;
   readonly t: number;
   readonly metres: number;
   readonly hr: Hour | null | undefined;
@@ -99,9 +109,10 @@ function buildGlideGroundOverlay(open: OpenView): Route3DGroundOverlay | null {
   return cachedReachOverlay;
 }
 
-function sampleForHour({ lat, lon, groundM, t, metres, hr, call }: HourSampleInput): Route3DSample {
+function sampleForHour({ lat, lon, elevationM, t, metres, hr, call }: HourSampleInput): Route3DSample {
   const air = hr ? read(hr) : null;
   const lift = liftOf(air, hr);
+  const groundM = elevationM ?? 0;
   // The wind at launch, as its pane shows it, and elsewhere the wind at 10 m.
   const facts = call?.facts ?? null;
   const [windU, windV] = facts?.wind ? vector(facts.wind) : [hr?.u ?? null, hr?.v ?? null];
@@ -113,10 +124,11 @@ function sampleForHour({ lat, lon, groundM, t, metres, hr, call }: HourSampleInp
     groundM,
     altM: Math.max(groundM + 100, lift.topM ?? groundM),
     ...lift,
+    topM: elevationM === null && S.above ? null : lift.topM,
     windU,
     windV,
     gustMps: facts ? facts.gust : (hr?.gust ?? null),
-    windAtAlt: windAtOf(hr),
+    ...windAtOf(hr),
     ...skyOf(hr, air),
     verdict: call?.call.verdict ?? 'unknown'
   };
@@ -133,7 +145,7 @@ function lackAt(place: { readonly lat: number; readonly lon: number; readonly id
 function resolveAnchorCenter(open: OpenView): {
   readonly at: Pos;
   readonly name: string;
-  readonly elevM: number;
+  readonly elevM: number | null;
   readonly spot: Spot | null;
 } {
   if (open.kind === 'glide') {
@@ -143,10 +155,15 @@ function resolveAnchorCenter(open: OpenView): {
     }
   }
   if (open.spot) {
-    return { at: open.spot.at, name: open.spot.name || 'Launch', elevM: open.spot.alt, spot: open.spot };
+    return {
+      at: open.spot.at,
+      name: open.spot.name || 'Launch',
+      elevM: isOnlyNamed(open.spot) ? null : open.spot.alt,
+      spot: open.spot
+    };
   }
   const mapAt: Pos = S.looksAt ?? [S.map.x, S.map.y];
-  return { at: mapAt, name: 'Map view', elevM: 600, spot: null };
+  return { at: mapAt, name: 'Map view', elevM: null, spot: null };
 }
 
 function buildDayAnchors(
@@ -213,7 +230,7 @@ function buildGlideMeta(
 function buildDaySeries(
   place: { readonly lat: number; readonly lon: number; readonly id?: string },
   spot: Spot | null,
-  groundM: number
+  elevationM: number | null
 ) {
   const day = dayOf(S.t);
   const allHours = dayHours();
@@ -229,7 +246,7 @@ function buildDaySeries(
     const metres = i * HOUR_METRES;
     const hr = hourAt(place, t);
     samples.push(
-      sampleForHour({ lat: place.lat, lon: place.lon, groundM, t, metres, hr, call: spot ? assess(spot, t) : null })
+      sampleForHour({ lat: place.lat, lon: place.lon, elevationM, t, metres, hr, call: spot ? assess(spot, t) : null })
     );
     hours.push({ t, metres });
     const diff = Math.abs(t - nowHour);
@@ -241,6 +258,11 @@ function buildDaySeries(
   return { samples, hours, totalMetres, selectedMetres };
 }
 
+function pinHeight(elevationM: number | null): string {
+  const fmt = format();
+  return elevationM === null ? '' : `${fmt.height(elevationM)} ${fmt.units.height}`;
+}
+
 export function buildV2Point3DData(
   open: OpenView,
   basemapOverride: Route3DBasemap | null,
@@ -249,15 +271,15 @@ export function buildV2Point3DData(
   const center = resolveAnchorCenter(open);
   const ll = latLon(center.at);
   const radius = radiusOf(center.at);
-  // A launch knows its own height, so its ground loads once the 3D ground is sharp, which needs the network more.
-  const needsRelief = isSharp || open.kind === 'glide' || !center.spot;
-  const relief: Relief | null = needsRelief
-    ? (valueOf(feed().relief(boxAround(center.at, radius), GROUND_CELL)) ?? null)
-    : null;
-  const groundM = relief?.at(...center.at) ?? center.elevM;
-  const { zones } = knownZones(feed().airspace(boxAround(center.at, radius)));
+  const box = boxAround(center.at, radius);
+  // A launch with a known height can defer the ground until the 3D terrain is sharp.
+  const needsRelief = isSharp || open.kind === 'glide' || center.elevM === null;
+  const relief = needsRelief ? valueOf(feed().relief(box, GROUND_CELL)) : null;
+  const elevationM = relief?.at(...center.at) ?? center.elevM;
+  const groundM = elevationM ?? 0; // Mesh placement only.
+  const airspace = feed().airspace(box);
   const place = center.spot ? { lat: ll.lat, lon: ll.lon, id: center.spot.id } : ll;
-  const { samples, hours, totalMetres, selectedMetres } = buildDaySeries(place, center.spot, groundM);
+  const { samples, hours, totalMetres, selectedMetres } = buildDaySeries(place, center.spot, elevationM);
   const fmt = format();
   const { glidePath, glideColor, cruxMark } = buildGlideMeta(open, relief, groundM);
   const groundOverlay = buildGlideGroundOverlay(open);
@@ -289,17 +311,17 @@ export function buildV2Point3DData(
           groundM,
           verdict: samples[0]?.verdict ?? 'unknown',
           clockLabel: fmt.clock(S.t),
-          distLabel: `${fmt.height(groundM)} ${fmt.units.height}`
+          distLabel: pinHeight(elevationM)
         }
       ],
       samples,
       glidePath,
       glideColor,
       groundOverlay,
-      airspace: toAirspaceZones(zones),
+      ...sceneAirspace(airspace),
+      lacks: lackAt(place),
       landmarks,
       anchors: buildDayAnchors(samples, hours, open.kind === 'glide' ? 'Glide' : 'Orbit'),
-      lacks: lackAt(place),
       theme: buildV2Theme(basemapOverride, relief),
       layers: {
         clouds: true,

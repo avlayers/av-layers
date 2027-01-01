@@ -87,7 +87,7 @@ export const keptRoute = (line: readonly Pos[]): SavedRoute | undefined =>
   S.routes.find(({ points, controlled }) => controlled === S.route.controlled && isSameLine(points, line));
 /** Adds a line to the saved routes. */
 export function keepRoute(points: readonly Pos[], name: string): void {
-  S.routes = [{ id: `r${Date.now().toString(36)}`, name, points, controlled: S.route.controlled }, ...S.routes];
+  S.routes = [{ id: crypto.randomUUID(), name, points, controlled: S.route.controlled }, ...S.routes];
 }
 
 /** The map shows the whole line. */

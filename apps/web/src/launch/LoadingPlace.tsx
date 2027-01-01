@@ -1,6 +1,6 @@
 /** The pane for a position whose ground is still loading. */
 import { xy } from '@av/pilot';
-import { S, siteNow } from '@av/state';
+import { S, siteNow } from '@av/state/view';
 import { nameAround } from '../map/near.ts';
 import { Head } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';

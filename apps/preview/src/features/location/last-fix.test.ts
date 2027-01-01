@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createFixStore, formatFixAge, MAX_FIX_AGE_MS, type Fix } from './last-fix';
+import { createFixStore, MAX_FIX_AGE_MS, type Fix } from './last-fix';
 
 function storage(initial?: string) {
   const items = new Map<string, string>(initial ? [['av.fix.v1', initial]] : []);
@@ -61,13 +61,6 @@ describe('last fix', () => {
     expect(store.last()?.lon).toBe(10);
     store.remember(at(3_000, 500, 8));
     expect(store.last()?.lon).toBe(8);
-  });
-
-  it('formats fix ages tersely', () => {
-    const base = 10_000_000;
-    const ages = [20_000, 60_000, 59 * 60_000 + 59_000, 3_600_000, 23 * 3_600_000, 48 * 3_600_000]
-      .map(age => formatFixAge(at(base - age), base));
-    expect(ages).toEqual(['just now', '1 min ago', '59 min ago', '1 h ago', '23 h ago', '2 d ago']);
   });
 
   it('keeps working in memory when storage throws', () => {

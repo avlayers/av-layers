@@ -5,7 +5,7 @@ import { xy, type Pos } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { airspaceAt, assess, S } from '@av/state';
 import { blow } from '../../../packages/pilot/test/noon.ts';
-import { mapStage } from '../src/map/MapView.tsx';
+import { mapStage } from '../src/map/stage.ts';
 import { finger } from './hand.ts';
 import { inkOn } from './pens.ts';
 import { calm, calmWeek, STORM } from './weather.ts';

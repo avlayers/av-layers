@@ -8,11 +8,11 @@ import { fieldNotes, legendModel, spectrumGradientCss, visibilitySwatches } from
 import { xcSolarNight } from '../features/controls/notices-model';
 import { controlsDisabled, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { climbGradient, RIDGE_EXPERIMENTAL_LABEL, ridgeStatusFor } from '../features/ridge/ridge-status';
-import { xcGradient, xcStatusFor, type XcFailureState } from '../features/xc/xc-status';
+import { xcGradient, xcStatusFor } from '../features/xc/xc-status';
 import { effectiveMapTheme } from '../features/map/basemap';
 import { fieldButton, WEATHER_CHANNELS } from '../layers/channels';
 import { liftLayerFor } from '../layers/registry';
-import type { PreviewIntent, PreviewStore } from '../stores/app-store';
+import type { PreviewIntent, PreviewView } from '../stores/app-store';
 import { useSelect } from '../stores/use-select';
 import { Glyph } from '../ui/glyphs';
 import { LONG_PRESS_MS } from './gesture-tokens';
@@ -21,11 +21,32 @@ type Choice = Field | 'ridge' | 'xc-distance';
 /** A press this long on a Field names it instead of choosing it. */
 const PRESS_MS = LONG_PRESS_MS;
 
-type RampSnap = Pick<PreviewIntent, 'model' | 'reference' | 'terrainWave' | 'units' | 'theme'> & Pick<PreviewStore['view']['forecast']['value'], 'build' | 'layers'>;
-type ChoiceSnap = RampSnap & Pick<PreviewIntent, 'ridge' | 'xcDistance' | 'requestedLayer'> & { readonly ridgeFar?: boolean; readonly ridgeFailed?: boolean; readonly xcFailed?: XcFailureState };
+export type FieldView = Pick<PreviewView, 'intent' | 'forecast' | 'notices' | 'overlay'>;
+export type FieldCommands = Pick<PreviewCommands, 'prepareLayer' | 'selectLayer' | 'selectRidge' | 'selectXcDistance' | 'hint'>;
+type DockCommands = FieldCommands & Pick<PreviewCommands, 'prepareWeatherChannel' | 'toggleWeatherLayer'>;
+
+export const specialField = (intent: Pick<PreviewIntent, 'ridge' | 'xcDistance'>) =>
+  intent.ridge ? 'ridge' : intent.xcDistance ? 'xc-distance' : null;
+
+/** The dock, Layers and the Clock show one selection, even while Ridge keeps the scalar layer underneath. */
+export function fieldSelection(view: FieldView) {
+  const intent = view.intent.value, forecast = view.forecast.value, notices = view.notices.value;
+  const selected: Choice | null = specialField(intent) ?? fieldOf(intent.requestedLayer);
+  return {
+    selected, model: intent.model, reference: intent.reference, terrainWave: intent.terrainWave, units: intent.units,
+    theme: effectiveMapTheme(intent.theme, intent.satelliteActive),
+    ridge: intent.ridge, xcDistance: intent.xcDistance, requestedLayer: intent.requestedLayer,
+    liftVisible: intent.liftVisible, peeking: intent.peeking, build: forecast.build, layers: forecast.layers,
+    ridgeFar: notices.ridgeFar, ridgeFailed: notices.ridgeFailed, xcFailed: notices.xcFailed,
+    cloudNote: intent.liftVisible && view.overlay.value.displayed?.layer === 'surface-lcl-msl' ? notices.cloudNote : ''
+  };
+}
+type Selection = ReturnType<typeof fieldSelection>;
 
 /** A Field's colour ramp as a CSS gradient, or null where the model in view lacks the Field. Convergence draws as its Terrain and wave switch says, where the build has that layer. */
-function fieldRampFor(snap: RampSnap, field: 'lift' | LayerId): string | null {
+function fieldRampFor(snap: Selection, field: 'lift' | LayerId | 'ridge' | 'xc-distance'): string | null {
+  if (field === 'ridge') return climbGradient;
+  if (field === 'xc-distance') return xcGradient;
   if (field === 'visibility' && snap.model === AUTO_MODEL_ID && !fixture) {
     return spectrumGradientCss(visibilitySwatches(snap.theme).map(color => ({ color, label: '' })));
   }
@@ -54,9 +75,9 @@ export function useFieldIntent() {
   };
 }
 
-function fieldChoiceFor(snap: ChoiceSnap, commands: PreviewCommands, field: Choice, missing: string) {
+export function fieldChoice(snap: Selection, commands: FieldCommands, field: Choice, missing: string) {
   const record = fieldButton(field);
-  const selected = field === (snap.ridge ? 'ridge' : snap.xcDistance ? 'xc-distance' : fieldOf(snap.requestedLayer ?? null));
+  const selected = field === snap.selected;
   const status = field === 'ridge' ? ridgeStatusFor(snap.ridge, snap.ridgeFar, snap.ridgeFailed)
     : field === 'xc-distance' ? xcStatusFor(Boolean(snap.xcDistance), snap.xcFailed) : null;
   const fatalXc = snap.xcFailed === 'not-ready' || snap.xcFailed === 'failed' || snap.xcFailed === 'offline';
@@ -64,7 +85,7 @@ function fieldChoiceFor(snap: ChoiceSnap, commands: PreviewCommands, field: Choi
   const has = field === 'ridge' ? !status
     : field === 'xc-distance' ? Boolean(snap.build) && !fixture && !fatalXc
     : autoVisibility || snap.layers.some(option => option.id === field);
-  const fill = field === 'ridge' ? climbGradient : field === 'xc-distance' ? xcGradient : fieldRampFor(snap, field);
+  const fill = fieldRampFor(snap, field);
   const note = status ?? (selected && !has && missing ? missing : undefined);
   const prepare = field !== 'ridge' && field !== 'xc-distance' && has ? () => commands.prepareLayer(field) : undefined;
   const choose = () => {
@@ -76,30 +97,15 @@ function fieldChoiceFor(snap: ChoiceSnap, commands: PreviewCommands, field: Choi
   return { record, selected, has, note, fill, prepare, choose };
 }
 
-/** Both pickers select Ridge independently of the scalar Field retained underneath it. */
-export function fieldChoice(store: PreviewStore, commands: PreviewCommands, field: Choice, missing: string) {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
-  return fieldChoiceFor({
-    model: intent.model, reference: intent.reference, terrainWave: intent.terrainWave, units: intent.units, theme: effectiveMapTheme(intent.theme, intent.satelliteActive),
-    ridge: intent.ridge, xcDistance: intent.xcDistance, requestedLayer: intent.requestedLayer, build: forecast.build, layers: forecast.layers,
-    ridgeFar: notices.ridgeFar, ridgeFailed: notices.ridgeFailed, xcFailed: notices.xcFailed
-  }, commands, field, missing);
-}
-
-/** The chosen Field's ramp along the Clock's top edge, low to high; faint while the Field is hidden or draws nothing in view. */
-export function ClockRamp({ store }: { store: PreviewStore }) {
+/** The chosen Field's ramp along the Clock's top edge, low to high and faint while hidden or unavailable. */
+export function ClockRamp({ view }: { view: FieldView }) {
   const snap = useSelect(() => {
-    const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
-    const cloudNote = store.view.overlay.value.displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
-    const xcMuted = Boolean(intent.xcDistance) && (Boolean(xcStatusFor(true, notices.xcFailed)) || (intent.xcWindow !== 'hour' && xcSolarNight(forecast)));
-    return {
-      model: intent.model, reference: intent.reference, terrainWave: intent.terrainWave, units: intent.units, theme: effectiveMapTheme(intent.theme, intent.satelliteActive),
-      ridge: intent.ridge, xcDistance: intent.xcDistance, requestedLayer: intent.requestedLayer, liftVisible: intent.liftVisible, peeking: intent.peeking,
-      build: forecast.build, layers: forecast.layers,
-      ridgeFar: notices.ridgeFar, ridgeFailed: notices.ridgeFailed, xcMuted, cloudNote
-    };
+    const selection = fieldSelection(view);
+    const xcMuted = selection.xcDistance && (Boolean(xcStatusFor(true, selection.xcFailed))
+      || (view.intent.value.xcWindow !== 'hour' && xcSolarNight(view.forecast.value)));
+    return { ...selection, xcMuted };
   });
-  const fill = snap.ridge ? climbGradient : snap.xcDistance ? xcGradient : fieldRampFor(snap, snap.requestedLayer ?? 'lift');
+  const fill = fieldRampFor(snap, specialField(snap) ?? snap.requestedLayer ?? 'lift');
   return <i class="sh-clock-ramp" data-muted={snap.liftVisible && !snap.peeking && !(snap.ridge ? ridgeStatusFor(snap.ridge, snap.ridgeFar, snap.ridgeFailed) : snap.xcDistance ? snap.xcMuted : snap.cloudNote) ? undefined : ''} style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />;
 }
 
@@ -108,23 +114,19 @@ export function ClockRamp({ store }: { store: PreviewStore }) {
  * A Field or overlay the model in view lacks is dimmed, and hatched once chosen. The chosen Field's button opens its key;
  * Clouds and Precip toggle on any tap but one on an active overlay's caret corner, which opens its key.
  */
-export function FieldDock({ store, commands, loading = null, onLayers, onKey }: { store: PreviewStore; commands: PreviewCommands; loading?: 'layers' | 'key' | 'clouds' | 'rain' | null; onLayers: () => void; onKey: (overlay?: 'clouds' | 'rain') => void }) {
+export function FieldDock({ view, commands, loading = null, onLayers, onKey }: { view: FieldView; commands: DockCommands; loading?: 'layers' | 'key' | 'clouds' | 'rain' | null; onLayers: () => void; onKey: (overlay?: 'clouds' | 'rain') => void }) {
   const snap = useSelect(() => {
-    const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
-    const cloudNote = store.view.overlay.value.displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
+    const intent = view.intent.value, forecast = view.forecast.value, sky = view.notices.value.skyStatus;
     return {
-      build: forecast.build, layers: forecast.layers, expired: forecast.expired, mapFailed: forecast.mapFailed,
-      pendingModel: forecast.pendingModel, resolving: forecast.resolving,
-      model: intent.model, reference: intent.reference, requestedLayer: intent.requestedLayer, customLayer: intent.customLayer,
-      units: intent.units, theme: effectiveMapTheme(intent.theme, intent.satelliteActive), liftVisible: intent.liftVisible, ridge: intent.ridge, xcDistance: intent.xcDistance, xcWindow: intent.xcWindow,
-      cloudsVisible: intent.cloudsVisible, rainVisible: intent.rainVisible, terrainWave: intent.terrainWave, peeking: intent.peeking,
-      skyClouds: notices.skyStatus.clouds, skyRain: notices.skyStatus.rain, cloudNote,
-      ridgeFar: notices.ridgeFar, ridgeFailed: notices.ridgeFailed, xcFailed: notices.xcFailed
+      ...fieldSelection(view), expired: forecast.expired, mapFailed: forecast.mapFailed,
+      pendingModel: forecast.pendingModel, resolving: forecast.resolving, customLayer: intent.customLayer,
+      xcWindow: intent.xcWindow, cloudsVisible: intent.cloudsVisible, rainVisible: intent.rainVisible,
+      skyClouds: sky.clouds, skyRain: sky.rain
     };
   });
   const notes = fieldNotes(snap, snap.build, fixture, snap.resolving), disabled = controlsDisabled(snap);
-  const shown: Choice | null = snap.ridge ? null : snap.xcDistance ? 'xc-distance' : fieldOf(snap.requestedLayer ?? null);
-  const expert = shown && !ROW_FIELDS.some(field => field === shown) ? fieldChoiceFor(snap, commands, shown, notes.field) : null;
+  const shown = snap.selected;
+  const expert = shown && shown !== 'ridge' && !ROW_FIELDS.some(field => field === shown) ? fieldChoice(snap, commands, shown, notes.field) : null;
   const why = (expert && (expert.note ?? snap.cloudNote)) || undefined;
   const fields = useFieldIntent();
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; key: Choice | 'clouds' | 'rain'; shown: boolean } | null>(null);
@@ -162,7 +164,7 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
           const held = press.current; press.current = null;
           if (held?.shown && held.key === key) return;
           // An on/off switch keeps its one tap; only its caret corner opens the key (the Field key keeps the legend for keyboards).
-          if (active && (event.target as Element).closest('.sh-key-hit')) onKey(key); else commands.toggleWeatherLayer(key);
+          if (active && event.target instanceof Element && event.target.closest('.sh-key-hit')) onKey(key); else commands.toggleWeatherLayer(key);
         }}>
         <Glyph id={channel.glyph} width={22} height={22} />
         {active ? <i class="sh-key-hit" title="Key" aria-hidden="true" /> : null}
@@ -174,7 +176,7 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
     <div id="field-dock" class="sh-dock" role="group" aria-label="Forecast field and overlays">
       <div id="layer-picker" class="sh-fields" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
-          const { has, selected, record, fill, note, prepare, choose } = fieldChoiceFor(snap, commands, field, notes.field);
+          const { has, selected, record, fill, note, prepare, choose } = fieldChoice(snap, commands, field, notes.field);
           const tip = field === 'lift' ? `${record.title} · ${record.detail(snap.build)}` : field === 'ridge' && note ? note : record.experimental ? `${record.title} · ${RIDGE_EXPERIMENTAL_LABEL}` : record.title;
           const action = field === 'ridge' ? 'key' : 'key and opacity';
           return (
@@ -202,7 +204,7 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
         aria-label={expert ? `Layers · ${expert.record.title}` : 'Layers'} aria-description={why}
         title={why ?? (snap.xcDistance && !snap.ridge && snap.xcWindow !== 'hour' ? 'Layers · XC reach (Day peak)' : 'Layers')}
         aria-pressed={expert ? true : undefined} aria-busy={loading === 'layers' || expert && loading === 'key' || undefined}
-        onClick={event => { if (expert && (event.target as Element).closest('.sh-key-hit')) onKey(); else onLayers(); }}>
+        onClick={event => { if (expert && event.target instanceof Element && event.target.closest('.sh-key-hit')) onKey(); else onLayers(); }}>
         <Glyph id="field" width={22} height={22} />
         {expert ? <span class="sh-ramp" style={expert.fill ? { '--swatch-bg': expert.fill } : undefined} aria-hidden="true" /> : null}
         {expert ? <i class="sh-key-hit" title="Key" aria-hidden="true" /> : null}

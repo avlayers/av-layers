@@ -1,12 +1,16 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
+import { versionsWith } from '@av/versions';
 import { renderToString } from 'preact-render-to-string';
 import { createStartup } from '../app/startup';
-import type { PreviewCommands } from '../app/preview-commands';
 import { createPreviewStore } from '../stores/app-store';
 import { About, type ReportView } from '../features/controls/about';
 import { SettingsSheet } from './sheets';
+
+const settingsCommands = () => ({
+  setUnits: vi.fn(), setTheme: vi.fn(), setWindgramTheme: vi.fn(), togglePacks: vi.fn(), clearLocationData: vi.fn(), hint: vi.fn()
+});
 
 const release = vi.hoisted(() => ({ tag: '' }));
 vi.mock('../features/airspace/airspace-release', () => ({
@@ -101,7 +105,7 @@ describe('About', () => {
   it('reads the active forecast at the press, including after the point closes', async () => {
     window.history.replaceState(null, '', '/?lat=45.8140&lon=6.2470&site=Home&route=abcd');
     const store = createPreviewStore(createStartup('', null, false).initial);
-    render(<SettingsSheet store={store} commands={{} as PreviewCommands} versions={[]} onClose={() => undefined} onGuide={() => undefined} onHelp={() => undefined} />, host);
+    render(<SettingsSheet view={store.view} commands={settingsCommands()} versions={[]} onClose={() => undefined} onGuide={() => undefined} onHelp={() => undefined} />, host);
     host.querySelector<HTMLDetailsElement>('.more-about')!.open = true;
     const report = await vi.waitFor(() => {
       const anchor = host.querySelector<HTMLAnchorElement>('.about-links a');
@@ -120,10 +124,10 @@ describe('About', () => {
 
   it('lists the versions of the deploy, and opens this view in another one', () => {
     window.history.replaceState(null, '', '/?lat=45.8140&lon=6.2470');
-    const versions = [{ name: 'v1', path: '/' }, { name: 'v2', path: '/v2/' }];
+    const versions = versionsWith('v1');
     const assign = vi.spyOn(location, 'assign').mockImplementation(() => {});
     const store = createPreviewStore(createStartup('', null, false).initial);
-    render(<SettingsSheet store={store} commands={{} as PreviewCommands} versions={versions} onClose={() => undefined} onGuide={() => undefined} onHelp={() => undefined} />, host);
+    render(<SettingsSheet view={store.view} commands={settingsCommands()} versions={versions} onClose={() => undefined} onGuide={() => undefined} onHelp={() => undefined} />, host);
     const buttons = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Version"] button')];
     expect(buttons.map(button => [button.textContent, button.getAttribute('aria-pressed')])).toEqual([['v1', 'true'], ['v2', 'false']]);
     buttons[1]!.click();

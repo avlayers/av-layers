@@ -2,7 +2,7 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { callText, type Spot } from '@av/pilot';
 import { nowGeo } from '@av/sky';
-import { assess, cursorOver, dayLabel, dayOf, format, S, shownT, wholeHour } from '@av/state';
+import { assess, cursorOver, dayLabel, dayOf, format, S, shownT, wholeHour } from '@av/state/view';
 import { IconButton, Svg, Toggle } from '@av/ui';
 import { GUTTER, PICTURE_H, sky, type Strip } from '@av/charts';
 import { picture, pictureArt } from '../paint/picture.ts';

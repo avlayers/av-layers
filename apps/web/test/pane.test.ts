@@ -1,9 +1,9 @@
 /** The panes: their heights, the way back from one to another, and one that fails. */
 import { describe, expect, it, vi } from 'vitest';
 import { xy } from '@av/pilot';
-import { drawNow, endScrub, inPane, onBeat, render, S, scrubTo, shownT, startScrub } from '@av/state';
+import { act, drawNow, endScrub, inPane, onBeat, render, S, scrubTo, shownT, startScrub } from '@av/state';
 import { stops } from '../src/parts/pane/stops.ts';
-import { changed, DESKTOP, feed, find, findAll, go, has, nameOf, open, pass, resize, settle, use } from './app.ts';
+import { changed, DESKTOP, feed, find, findAll, go, has, nameOf, open, pass, resize, settle, tap, use } from './app.ts';
 
 describe('a pane', () => {
   it('rests higher at each stop, also on half a screen', async () => {
@@ -56,6 +56,57 @@ describe('a pane', () => {
       await go('step');
     }
   });
+  it('keeps a tab tapped during expansion at its start as the rest of the charts mount', async () => {
+    await open('open:elfer', 'page:windgram');
+    act('step');
+    await vi.waitFor(() => expect(has('[data-section=meteogram]')).toBe(true), { interval: 10 });
+    const story = find('.story[data-scroll]');
+    Object.defineProperties(story, {
+      scrollHeight: { get: () => (has('[data-section=info]') ? 3000 : 1000) },
+      clientHeight: { value: 750 }
+    });
+    Object.defineProperty(find('[data-section=meteogram]'), 'offsetTop', { value: 500 });
+    expect(story.scrollHeight).toBe(1000);
+    await go('page:meteogram');
+    expect(story.scrollTop).toBe(500);
+  });
+  it('tracks the section being read in landscape without snapping back, and lets a tab return to its start', async () => {
+    // Start on the last page so every section is mounted before assigning its measured position.
+    await open('open:elfer', 'page:info');
+    resize({ w: 844, h: 390 });
+    await settle();
+    const story = find('.story[data-scroll]');
+    Object.defineProperties(story, { scrollHeight: { value: 3000 }, clientHeight: { value: 400 } });
+    findAll('.story > [data-section]').forEach((part, i) =>
+      Object.defineProperty(part, 'offsetTop', { value: 500 * i })
+    );
+    story.scrollTop = 1100;
+    story.dispatchEvent(new Event('scroll'));
+    await settle();
+    expect(S.page).toBe('sounding');
+    expect(story.scrollTop).toBe(1100);
+    await tap('[data-act="page:sounding"]');
+    expect(story.scrollTop).toBe(1000);
+    await tap('[data-act="page:models"]');
+    expect([S.page, story.scrollTop]).toEqual(['models', 1500]);
+    // The next deliberate scroll counts even if it comes immediately after a tap.
+    story.scrollTop = 100;
+    story.dispatchEvent(new Event('scroll'));
+    expect(S.page).toBe('windgram');
+  });
+  it('ignores a scroll from a departing panel while the next launch is open', async () => {
+    await open('open:elfer', 'page:sounding', 'step');
+    const story = find('.story');
+    const leaving = story.cloneNode(true) as HTMLElement;
+    leaving.dataset['leaving'] = '';
+    story.after(leaving);
+    try {
+      leaving.dispatchEvent(new Event('scroll'));
+      expect(S.page).toBe('sounding');
+    } finally {
+      leaving.remove();
+    }
+  });
   it('draws nothing while a finger rests in a drag of the time', async () => {
     await open('open:elfer');
     S.still = false;
@@ -82,6 +133,36 @@ describe('a pane', () => {
     };
     expect([await startAtHalfPast(), await startAtHalfPast('layers', 'layers')]).toEqual([13.5, 13.5]);
     expect([await startAtHalfPast('open:elfer'), await startAtHalfPast('close')]).toEqual([14, 14]);
+  });
+  it('keeps a failed page closed to unrelated draws, allows Retry, and keeps Back available', async () => {
+    const complaints = vi.mocked(console.error);
+    let broken = true;
+    use(
+      changed({
+        areas(...args) {
+          if (broken) throw new Error('broken on purpose');
+          return feed.areas(...args);
+        }
+      })
+    );
+    await open('show:offline');
+    for (let i = 0; i < 100; i++) {
+      render();
+      drawNow();
+    }
+    await settle();
+    expect(complaints).toHaveBeenCalledTimes(1);
+    await tap('.page .nothing button');
+    expect(complaints).toHaveBeenCalledTimes(2);
+    broken = false;
+    await tap('.page .nothing button');
+    expect(has('.page .nothing')).toBe(false);
+    broken = true;
+    await settle();
+    expect(has('.page .nothing')).toBe(true);
+    await tap('.page-head [data-act="shut"]');
+    expect(S.full).toBeNull();
+    complaints.mockClear();
   });
   it('that fails leaves the rest of the app, and is tried again', async () => {
     const complaints = vi.mocked(console.error);

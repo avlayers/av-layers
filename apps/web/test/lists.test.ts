@@ -161,6 +161,7 @@ it('checks saved routes from map data when their rows are in view', async () => 
   await go('route', 'route-page:saved');
   const marks = (query = ''): number => findAll(`.route-row .mark${query}`).length;
   const waiting = marks('[data-verdict=wait]');
+  expect(has('.route-row button[aria-label$="Loading"] .mark[data-verdict=wait]')).toBe(true);
   expect([marks(), waiting > 0, waiting < 20]).toEqual([30, true, true]);
   /* the weather between the points that are read is not known */
   expect(marks('[data-soft]:not([data-verdict=wait])') + marks('[data-verdict=no]')).toBe(30 - waiting);
@@ -203,6 +204,7 @@ describe('the search', () => {
     await go('show:search');
     const asked = new Set(hoursAt.mock.calls.flatMap(([own]) => own.map(({ lat }) => lat)));
     expect(results.map(({ place }) => asked.has(place.lat))).toEqual([true, false, false]);
+    expect(find('.page .line .mark').getAttribute('aria-label')).toBeTruthy();
     expect(findAll('.page .line').map(line => line.querySelector('.mark') !== null)).toEqual([true, false, false]);
   });
   it('has the saved places before the launches around, each once, also without a signal', async () => {

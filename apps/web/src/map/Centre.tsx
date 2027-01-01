@@ -1,7 +1,7 @@
 /** On a phone, the values of the map at the centre of its free part, where a ring marks it: they follow the map as it pans and zooms. */
 import { useEffect, useState } from 'preact/hooks';
-import { mapStage } from './MapView.tsx';
-import { onDrawn } from './scene.tsx';
+import { mapStage } from './stage.ts';
+import { onDrawn } from './scene.ts';
 import { valuesAt } from './values.tsx';
 
 /** Room the values take below the ring, px. */

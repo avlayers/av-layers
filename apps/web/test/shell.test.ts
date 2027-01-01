@@ -288,6 +288,19 @@ it('every command in the list is defined', () => {
   expect(names.length).toBeGreaterThan(100);
   expect(names.filter(name => !isCommand(name))).toEqual([]);
 });
+it('never leaves the app on pane close after a rejected history entry', async () => {
+  await open();
+  await pass(100);
+  const push = vi.spyOn(history, 'pushState').mockImplementation(() => {
+    throw new DOMException('limited', 'SecurityError');
+  });
+  const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+  await go('open:elfer', 'close');
+  expect(push).toHaveBeenCalled();
+  expect(back).not.toHaveBeenCalled();
+  push.mockRestore();
+  back.mockRestore();
+});
 it('the back button closes pages and panes one after another', async () => {
   await open();
   await pass(100);
@@ -308,6 +321,8 @@ it('the back button closes pages and panes one after another', async () => {
   expect([added.mock.calls.length, left.mock.calls.length]).toEqual([3, 0]);
   await go('open:elfer', 'close');
   expect(left).toHaveBeenCalledTimes(1);
+  // Complete the mocked history.back(). Its popstate acknowledges the close.
+  expect(await back()).toEqual([null, null, null]);
 });
 it('every button of the map and of a pane has its name with labels on', async () => {
   const names = (): readonly string[] => textsOf(':is(.fab, .icon-button, .route-tools button) .word');
@@ -326,6 +341,11 @@ it('a message has words, and an undo button if possible', async () => {
   expect(nameOf('[role=status] button')).toMatch(/removed/);
   await tap('[role=status] button');
   expect(S.routes).toHaveLength(count);
+  expect(has('[role=status] button')).toBe(false);
+  await go('route-forget:stubai', 'route-keep');
+  await press('z', { ctrlKey: true });
+  expect(S.routes).toHaveLength(count);
+  expect(has('[role=status] button')).toBe(false);
   await go('open:elfer', 'save');
   expect(textOf('[role=status]')).toBe('Saved');
 });

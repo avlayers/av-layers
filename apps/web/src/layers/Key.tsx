@@ -4,7 +4,7 @@ import { lackOf, valueOf, type Run } from '@av/feed';
 import { isDark } from '@av/pilot';
 import { clamp } from '@av/air/math';
 import { widthOf } from '@av/sky/svg';
-import { frame, isIn3d, middle, msOf, runText, S, shownLayer, whyMissing, XC_WING_NAMES } from '@av/state';
+import { frame, isIn3d, middle, msOf, runText, S, shownLayer, whyMissing, XC_WING_NAMES } from '@av/state/view';
 import { colorAt, drawn, spaces, type Scale } from '@av/tokens';
 import { Icon } from '@av/ui';
 import { textScale } from '../dom/measure.ts';

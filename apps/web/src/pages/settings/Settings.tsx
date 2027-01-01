@@ -1,5 +1,5 @@
 /** The settings: limits, units and appearance, links to the other pages, and the version of the app. */
-import { isInvented, isWide, S, type FullPage } from '@av/state';
+import { canSaveAreas, isInvented, isWide, S, type FullPage } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { Switch } from '@av/ui';
 import { PageHead } from '../../parts/Head.tsx';
@@ -19,7 +19,7 @@ const PageLine = ({ id, icon }: { readonly id: FullPage; readonly icon: IconRef 
 const Pages = () => (
   <section>
     <PageLine id="guide" icon="help" />
-    <PageLine id="offline" icon="save" />
+    {canSaveAreas() && <PageLine id="offline" icon="save" />}
     <GoLine act="send-view" icon={paneIcons.share} name="Share this view" />
     <PageLine id="sources" icon="models" />
     <LinkLine href={reportLink()} icon={paneIcons.message} name="Report a problem" small={CONTACT} />

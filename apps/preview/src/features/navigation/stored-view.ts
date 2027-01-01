@@ -1,7 +1,7 @@
 import { VIEW_KEY } from '@av/versions';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { ModelId } from '@av/contracts/publication';
-import { safeStorage, type StorageLike } from '../../platform/storage';
+import { removeStored, safeStorage, type StorageLike } from '../../platform/storage';
 import { queryCamera, queryModel } from './query-model';
 
 export { safeStorage, type StorageLike };
@@ -40,6 +40,6 @@ export function storeView(storage: StorageLike | null, params: URLSearchParams, 
 }
 
 /** Removes the saved camera so the next bare open does not resume there. */
-export function clearStoredView(storage: StorageLike | null): void {
-  try { storage?.removeItem?.(VIEW_KEY); } catch { /* ignore */ }
+export function clearStoredView(storage: StorageLike | null): boolean {
+  return removeStored(storage, VIEW_KEY);
 }

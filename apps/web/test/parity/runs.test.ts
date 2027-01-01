@@ -94,6 +94,6 @@ it('shows a nested run by its forcing cycle and age, matching @av/client', () =>
     expect(runText(run)).toBe(`${run.name} run ${expectedHour}:00`);
     const html = renderToString(h(Signal, {}));
     expect(html).toContain(`>${expectedAgeText}</button>`);
-    expect(html).toContain(`aria-label="No signal. Forecast from ${expectedHour}:00. Retry"`);
+    expect(html).toContain(`aria-label="No signal. Forecast from ${expectedHour}:00.`);
   }
 });

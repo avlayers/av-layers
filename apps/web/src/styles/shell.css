@@ -1,8 +1,20 @@
 @layer app {
-  /* colours carry the verdicts and the scales, so they stay in a contrast theme of the system */
   .app-root {
     height: 100%;
-    forced-color-adjust: none;
+  }
+  @media (forced-colors: active) {
+    /* Preserve the scales and the shapes of verdicts, leaving the controls in system colours. */
+    svg:is(.chart, .sky-art, .sky-now, .strip, .mark) {
+      forced-color-adjust: none;
+    }
+    .app button:is([aria-selected='true'], [aria-checked='true'], [aria-pressed='true']) {
+      outline: 2px solid currentcolor;
+      outline-offset: -2px;
+    }
+    .app :is(button, a, input, [tabindex='0']):focus-visible {
+      outline: 3px dashed Highlight;
+      outline-offset: -3px;
+    }
   }
   .app {
     position: relative;
@@ -121,8 +133,12 @@
     text-shadow: none;
   }
   /* the names of the buttons beside them need the room */
-  [data-hello] .floats > :is(.credit, .key) {
+  [data-hello] .floats > .key {
     display: none;
+  }
+  [data-hello] .floats > .credit {
+    bottom: 70px;
+    left: var(--wm-rim);
   }
   .direction {
     transform: rotate(var(--turn));
@@ -286,7 +302,8 @@
     order: 2;
     margin-left: 0;
   }
-  .app[data-landscape] .floats > .key ~ .credit {
+  .app[data-landscape] .floats > .credit {
+    bottom: 70px;
     right: calc(var(--wm-space-lg) + var(--in));
     left: auto;
   }

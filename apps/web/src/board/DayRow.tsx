@@ -3,7 +3,7 @@ import type { Reading } from '@av/feed';
 import { callText, REASONS, type Spot } from '@av/pilot';
 import { HOUR_MS } from '@av/air/math';
 import { widthOf } from '@av/sky/svg';
-import { dayHours, hoursThere, markOf, msOf, S, type Bars } from '@av/state';
+import { dayHours, hoursThere, markOf, msOf, S, type Bars } from '@av/state/view';
 import { Mark, Svg } from '@av/ui';
 import { textScale } from '../dom/measure.ts';
 import { dayStrip } from '../paint/strip.ts';

@@ -3,6 +3,7 @@ import { TAP_PX } from '@av/map';
 import { clamp } from '@av/air/math';
 import {
   DAYS,
+  S,
   endScrub,
   firstBarDay,
   holdDays,
@@ -14,7 +15,7 @@ import {
   startScrub,
   stopPlay
 } from '@av/state';
-import { explain, slider, type Touch } from '../dom/touch.ts';
+import { explain, rollback, slider, type Touch } from '../dom/touch.ts';
 import { Rail } from './rail.ts';
 import { dayWords } from './words.ts';
 
@@ -33,6 +34,7 @@ explainOn('bar', (rail, share) => rail.wordsAt(share));
 explainOn('days', (_, share) => dayWords(firstBarDay() + Math.floor(clamp(share, 0, 0.999) * DAYS)));
 
 slider('bar', {
+  snapshot: () => rollback(S, 't'),
   sideways: true,
   start(touch) {
     startScrub();
@@ -47,6 +49,7 @@ slider('bar', {
 });
 
 slider('days', {
+  snapshot: () => rollback(S, 't'),
   start(touch) {
     stopPlay();
     holdDays(true);

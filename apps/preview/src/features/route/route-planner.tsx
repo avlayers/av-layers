@@ -2,40 +2,36 @@ import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
 import { scheduleKmh } from '@av/versions/schedule';
 import { batch, computed, effect, signal } from '@preact/signals';
 import { render } from 'preact';
-import { frameStepMs, hasNativeProfiles, outlineMeetsView, type DisplayUnits, type PinnedBuild, type RouteSampleValues } from '@av/client';
+import { frameStepMs, hasNativeProfiles, type DisplayUnits, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { DEFAULT_XC_POLAR, type XcPolarId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import type { RouteEstimateResponse, SuggestedXcRoute, XcRouteMode, XcWindowMode } from '@av/contracts/xc-route';
 import { solarPosition } from '@av/solar';
-import type { Map } from 'maplibre-gl';
+import type { MapChannel } from '../../channels/channel';
 import { barbImage, createRouteEditor, windMarkPlacement } from './route-editor';
 import { RouteForecast } from '@av/client/route/forecast';
 import { MIN_LEG_SPEED_MPS } from '@av/contracts/route-limits';
-import { cumulativeM, decodeRoute, distanceAt, etaAt, exactLaunchAltitude, nearestFrame, DEFAULT_SPEED_KMH, MIN_SPEED_KMH, MAX_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, pointAlong, unwrapped, type SpeedMode, type Turnpoint } from '@av/client/route/model';
-import { withRecent } from './route-recent';
+import { cumulativeM, distanceAt, etaAt, exactLaunchAltitude, nearestFrame, DEFAULT_SPEED_KMH, MIN_SPEED_KMH, MAX_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, pointAlong, type SpeedMode, type Turnpoint } from '@av/client/route/model';
+import { fitRoute, inView } from './route-viewport';
 import { departure, flightScore, planFlight, profileStart, readFlight, startHours } from '@av/client/route/hours';
 import { evaluateSensitivity } from '@av/client/route/sensitivity';
 import { applyHazardSpans } from '@av/client/route/hazards';
 import { condition, clearedGround, conditionRuns, groundNear, hazardRuns, legWinds, warnedParentByFrame } from '@av/client/route/reading';
 import { CONDITION_COLOUR, segmentColour } from './route-colour';
-import { RouteWinds } from './route-winds';
-import { offlineAfter, offlineRoute, packStates, ROUTE_PACK, routeOffline, routeOfflineEnabled, routePackBounds, setOfflineRoute } from '../../app/pack-wiring';
-import { clearStoredRoutes, routeAside } from '../../app/route-wiring';
-import { glideOpen } from '../../app/exclusive-panels';
+import { routeDownload, routePackBounds } from '../../app/pack-wiring';
 import { packsSupported } from '../packs/pack-flag';
 import { apiBaseUrl, offlineFixture } from '../../app/services';
 import { groundAlong, groundEnvelope, releaseGround, type GroundEnvelope } from './route-ground';
-import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_MODE_KEY, ROUTE_RECENT_KEY, ROUTE_SPEED_KEY } from '@av/versions';
+import { ROUTE_MODE_KEY, ROUTE_SPEED_KEY } from '@av/versions';
 import { KPH_PER_MPS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { knownHazard } from './route-verdict';
 import { RouteStrip, type RouteActions, type RouteMode, type Sheet } from './route-strip';
 import { arrivalCoverage, loadSection, type RouteProfile } from './route-profile';
-import type { RouteBriefing, RouteHost, RoutePlanner, RoutePlannerModule } from './route-types';
+import type { RouteBriefing, RouteHost } from './route-types';
 import './route.css';
 import { traceRoute as mark } from '../../platform/trace';
 import { readStored, writeStored } from '../../platform/storage';
-import { distanceM } from '../map/mercator';
-import { snowglobeOpen } from '../../app/snowglobe-state';
+import { openRouteSnowglobe, snowglobeOpen, syncRouteSnowglobe, type SnowglobeRouteState } from '../../app/snowglobe-state';
 import { effectiveMapTheme } from '../map/basemap';
 import { online } from '../../platform/network';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
@@ -44,19 +40,12 @@ import { AIRSPACE_TAG } from '../airspace/airspace-release';
 const WIND_STEP_M = 250, WIND_ABOVE_M = 1000;
 const EDITED_KEY = 'av.route.edited', SHEET_KEY = 'av.route.sheet', STEPS = 50;
 const GROUND_SAMPLES = 200;
-/** The opening line and the point card's first leg stay this short however far out the map is. */
-const FIRST_LEG_MAX_M = 100_000;
-/** A view narrower than this opens the planner zoomed out to about the wider width. */
-const MIN_VIEW_M = 15_000, OPEN_VIEW_M = 40_000;
-/** A recent route takes the name of a launch this close to its start. */
-const RECENT_NAME_M = 3000;
-
-const readSpeed = (): number => { const value = Number(readStored(ROUTE_SPEED_KEY)); return value >= MIN_SPEED_KMH && value <= MAX_SPEED_KMH ? value : DEFAULT_SPEED_KMH; };
-const readSpeedMode = (): SpeedMode => readStored(ROUTE_MODE_KEY) === 'ground' ? 'ground' : 'air';
-
-const readRecent = (): string[] => {
-  try { const value: unknown = JSON.parse(readStored(ROUTE_RECENT_KEY) ?? '[]'); return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []; } catch { return []; }
-};
+/** A linked speed applies only to the line it came with. */
+function speedOf({ routeSpeed, routeSpeedMode }: RouteBriefing): readonly [number, SpeedMode] {
+  if (routeSpeed != null) return [routeSpeed, routeSpeedMode ?? 'air'];
+  const value = Number(readStored(ROUTE_SPEED_KEY));
+  return [value >= MIN_SPEED_KMH && value <= MAX_SPEED_KMH ? value : DEFAULT_SPEED_KMH, readStored(ROUTE_MODE_KEY) === 'ground' ? 'ground' : 'air'];
+}
 
 const readSheet = (): Sheet => { const value = readStored(SHEET_KEY); return value === 'peek' || value === 'full' ? value : 'half'; };
 /** A leg wind under this shows no arrow. */
@@ -79,28 +68,50 @@ interface UndoSnapshot {
   readonly pick: { mode: XcRouteMode | null; source: string; applied: string | null } | null;
 }
 
-interface Edits {
-  undo: UndoSnapshot[];
-  sheet: Sheet;
-  firstRun?: boolean;
+/** Retained by the session when a point or glide temporarily replaces the planner. */
+export interface PlannerEdits {
+  readonly undo: readonly UndoSnapshot[];
+  readonly sheet: Sheet;
+  readonly firstRun: boolean;
+}
+
+export interface RoutePlanner extends MapChannel {
+  readonly routeControlled: boolean;
+  edits(): PlannerEdits;
+  /** Place the initial line once the route strip has taken its share of the map. */
+  seed(line: readonly Turnpoint[], launched: readonly Turnpoint[] | null): void;
+  briefing(): RouteBriefing;
+  /** A link or Back can also replace the route, resetting Undo in the same update. */
+  restoreBriefing(briefing: RouteBriefing, replacement?: readonly Turnpoint[]): void;
+  readonly points: () => readonly Turnpoint[];
+  /** Appends a turnpoint (the point card's Route). */
+  add(point: Turnpoint): void;
+  /** An edit one Undo takes back. */
+  edit(points: readonly Turnpoint[]): void;
+  /** Escape: cancels a drag or stroke, then clears the selection; false when neither applied. */
+  escape(): boolean;
+  /** Ctrl+Z (Cmd+Z) undoes; Delete or Backspace removes the selected turnpoint. False when the key is not the planner's. */
+  key(event: KeyboardEvent): boolean;
 }
 
 const originCoordKey = (pt?: Turnpoint) => pt ? `${pt.lat},${pt.lon}|${pt.launchAltM ?? ''}` : '';
-const sitePoint = (s: { readonly lat: number; readonly lon: number; readonly name?: string | null; readonly altitude?: number | null }): Turnpoint => ({
-  lat: s.lat, lon: s.lon,
-  ...(s.name ? { name: s.name } : {}),
-  ...(s.altitude != null && Number.isFinite(s.altitude) ? { launchAltM: s.altitude } : {})
-});
 const parseSchedule = (pts: readonly Turnpoint[], b: RouteBriefing, fallbackRun: string | null) => {
   const legs = b.routeSpeedMode === 'ground' && b.routeLegSpeeds?.length === pts.length - 1 ? b.routeLegSpeeds.map(v => Math.max(MIN_LEG_SPEED_MPS, v / KPH_PER_MPS)) : null;
   const dwell = b.routeSpeedMode === 'ground' && (b.routeLaunchDwellS ?? 0) > 0 ? Math.round(b.routeLaunchDwellS!) : 0;
   return legs || dwell ? { legs, dwell, buildId: b.routeScheduleBuildId ?? (b.run !== undefined ? b.run : fallbackRun) } : null;
 };
 
-/** Opens the planner on `points` (at least two), drawing the route on the map and its strip into `host.root`. */
-function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fresh = false, briefing: RouteBriefing = {}, edits?: Edits, autoSuggestOnOpen = false): RoutePlanner & { readonly routeControlled: boolean; edits(): Edits; seed(line: readonly Turnpoint[], launched: readonly Turnpoint[] | null): void } {
-  const { view } = host.store;
-  const points = signal<readonly Turnpoint[]>(initial), previewPoints = signal<readonly Turnpoint[] | null>(null), xcOpen = signal(false), speedKmh = signal(briefing.routeSpeed ?? readSpeed()), speedMode = signal<SpeedMode>(briefing.routeSpeed != null ? (briefing.routeSpeedMode ?? 'air') : readSpeedMode());
+/** Draw one open route on the map and render its strip into `host.root`. */
+export function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], { fresh, briefing, edits, autoSuggest }: {
+  readonly fresh: boolean;
+  readonly briefing: RouteBriefing;
+  readonly edits?: PlannerEdits;
+  readonly autoSuggest: boolean;
+}): RoutePlanner {
+  const { view } = host;
+  const points = signal<readonly Turnpoint[]>(initial), previewPoints = signal<readonly Turnpoint[] | null>(null), xcOpen = signal(false);
+  const [initialSpeed, initialMode] = speedOf(briefing);
+  const speedKmh = signal(initialSpeed), speedMode = signal(initialMode);
   // The search option belongs to this planner. Only the warning follows the chosen route.
   const controlled = signal<RouteEstimateResponse['controlled']>(undefined), routeControlled = signal(!!briefing.routeControlled);
   const schedule = signal(parseSchedule(initial, briefing, view.intent.peek().requestedRun ?? null));
@@ -109,7 +120,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const ready = signal(!fresh);
   const settled = signal<{ key: string; result: RouteEstimateResponse } | null>(null);
   const suggesting = signal(false), pick = signal<UndoSnapshot['pick']>(null);
-  const suggestEnabled = signal(autoSuggestOnOpen), suggestTrigger = signal(0);
+  const suggestEnabled = signal(autoSuggest), suggestTrigger = signal(0);
   const reseedOrigin = signal<Turnpoint | null>(null);
   let pendingAutoApply = false;
   const cancelReseed = () => { pendingAutoApply = false; reseedOrigin.value = null; };
@@ -128,7 +139,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   // A new route opens as the slim bar, leaving the map to the line; the grip brings up the profile.
   const sheet = signal<Sheet>(edits?.sheet ?? (fresh ? 'peek' : readSheet()));
   void loadSection().catch(() => {});
-  const undo = edits?.undo ?? [], canUndo = signal(undo.length > 0);
+  const undo = edits?.undo.slice() ?? [], canUndo = signal(undo.length > 0);
   let forecast = new RouteForecast(host.api);
   // Narrow reads: a pan rewrites the forecast state's map centre, which must not reload the profile.
   const build = computed(() => view.forecast.value.expired ? null : view.forecast.value.build), frame = computed(() => view.forecast.value.selectedFrame);
@@ -141,12 +152,13 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     void zoneLoaded.value;
     return (tp && host.zoneAt?.(tp.lat, tp.lon)) ?? { timeZone: view.forecast.value.timeZone, fallback: view.forecast.value.timeZoneFallback ?? false };
   };
+  const routeKey = computed(() => encodeRoute(points.value));
   const routeZone = computed(() => zoneFor(points.value[0]));
   const timeZone = computed(() => routeZone.value.timeZone);
   const unitSystem = computed<DisplayUnits>(() => view.intent.value.units);
   const xcPolar = computed(() => view.intent.value.xcPolar ?? DEFAULT_XC_POLAR);
   const xcStart = computed<XcWindowMode>(() => view.intent.value.xcStart ?? 'day');
-  const estimateCache = new globalThis.Map<string, RouteEstimateResponse>();
+  const estimateCache = new Map<string, RouteEstimateResponse>();
   const runFrames = computed(() => {
     const pinned = build.value;
     return pinned ? renderedFrames(pinned.manifest).flatMap(item => item.id ? [{ id: item.id, validMs: Date.parse(item.validTime), stepMs: frameStepMs(pinned.manifest, item) }] : []) : [];
@@ -393,7 +405,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         canUndo.value = undo.length > 0;
         if (last.speedKmh !== undefined) speedFor = speedKmh.value = last.speedKmh;
         if (last.speedMode !== undefined) speedMode.value = last.speedMode;
-        if (last.xcPolar && last.xcPolar !== xcPolar.peek()) host.store.writer.intent({ xcPolar: last.xcPolar });
+        if (last.xcPolar && last.xcPolar !== xcPolar.peek()) host.setXc({ xcPolar: last.xcPolar }, 'undo');
         schedule.value = last.schedule;
         routeControlled.value = last.routeControlled;
         pick.value = last.pick;
@@ -449,14 +461,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     polar(id: XcPolarId) {
       cancelReseed();
       if (id === xcPolar.peek()) return;
-      batch(() => { clearSchedule(); suggestEnabled.value = true; host.store.writer.intent({ xcPolar: id }); });
-      host.saveXc?.({ xcPolar: id });
+      batch(() => { clearSchedule(); suggestEnabled.value = true; host.setXc({ xcPolar: id }); });
     },
     xcStart(next: XcWindowMode) {
       cancelReseed();
       if (next === xcStart.peek()) return;
-      batch(() => { clearSchedule(); suggestEnabled.value = true; host.store.writer.intent({ xcStart: next }); });
-      host.saveXc?.({ xcStart: next });
+      batch(() => { clearSchedule(); suggestEnabled.value = true; host.setXc({ xcStart: next }); });
     },
     toggleControlled() {
       cancelReseed();
@@ -484,14 +494,13 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         if (scrubAt !== null) followArrival(scrubAt, scenarioFrame);
       });
     },
-    fly(atM, timeMs) { actions.scrub(atM, timeMs === undefined ? undefined : timeMs === null ? null : nearestFrame(runFrames.peek(), timeMs)); },
     close() { host.closed(); },
     retry() { if (!loading.peek()) retries.value++; },
     hint: host.hint,
     shareUrl: host.shareUrl,
     share: host.share,
-    setOffline(on: boolean) { host.setOffline?.(on); },
-    retryOffline() { host.retryOffline?.(); },
+    setOffline: host.setOffline,
+    retryOffline: host.retryOffline,
     // The new start's own frame: the cursor stays off until the pilot scrubs.
     startAt(id: string) {
       cancelReseed();
@@ -586,7 +595,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     editor.setReading(features);
   });
   const winds = signal<RouteProfile['winds']>();
-  const chart = computed(() => profile.value && winds.value ? { ...profile.value, winds: winds.value } : profile.value);
+  const chart = computed(() => {
+    const p = profile.value;
+    if (!p || p.points !== points.value) return null;
+    return winds.value ? { ...p, winds: winds.value } : p;
+  });
   // Edits and hour taps read at once; speed steps wait a moment for the next press.
   let speedFor = speedKmh.peek();
   const stopFollow = effect(() => {
@@ -636,6 +649,23 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     if (!slowed) run();
     return () => { clearTimeout(timer); controller.abort(); };
   });
+
+  // A running 3D view keeps its last complete route during a recheck.
+  const globe = computed<SnowglobeRouteState | null>(() => {
+    if (offlineFixture || loading.value) return null;
+    const line = points.value, p = chart.value;
+    if (line.length < 2 || p?.pending || (!p && profile.value)) return null;
+    return {
+      points: line, cumulative: p?.cumulative, startMs: p?.startMs, speedMps: p?.speedMps ?? speedKmh.value / KPH_PER_MPS,
+      profile: p, timeZone: timeZone.value, failed: failed.value,
+      scrub: (atM, timeMs) => actions.scrub(atM, timeMs == null ? timeMs : nearestFrame(runFrames.peek(), timeMs))
+    };
+  });
+  const stopGlobe = effect(() => { if (globe.value) syncRouteSnowglobe(globe.value); });
+  const open3D = () => {
+    const route = globe.peek();
+    if (route) openRouteSnowglobe(route);
+  };
 
   const stopWinds = effect(() => {
     const p = complete.value;
@@ -781,7 +811,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
 
   async function readWarnings(made: RouteProfile, build: PinnedBuild, signal: AbortSignal) {
     const { readParent } = await import('@av/client/route/parent');
-    const times = new globalThis.Map(build.manifest.frames.map(frame => [frame.id, Date.parse(frame.validTime)]));
+    const times = new Map(build.manifest.frames.map(frame => [frame.id, Date.parse(frame.validTime)]));
     const points = made.samples.map(({ lat, lon, frame, etaMs }) =>
       ({ lat, lon, validMs: frame && Number.isFinite(etaMs) ? times.get(frame) ?? NaN : NaN }));
     const show = (parent: NonNullable<RouteProfile['parent']>) => {
@@ -895,13 +925,14 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   }, () => {});
 
   const Strip = () => {
-    const offline = routeOffline.value, intent = view.intent.value, Xc = fai.value;
+    const intent = view.intent.value, Xc = fai.value;
     return (
       <>
         <RouteStrip
-          points={points.value} profile={chart.value} verdict={score.value?.shown ?? null} current={!!profile.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} speedMode={activeSchedule.value.mode} sheet={sheet.value}
+          points={points.value} profile={chart.value} verdict={score.value?.shown ?? null} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} speedMode={activeSchedule.value.mode} sheet={sheet.value}
           units={unitSystem.value} theme={intent.windgramTheme} airspace={AIRSPACE_TAG !== '' && intent.airspaceVisible} timeZone={timeZone.value} timeZoneFallback={routeZone.value.fallback}
           drawing={drawing.value} adding={adding.value} firstRun={firstRun.value} canUndo={canUndo.value} actions={actions}
+          on3D={offlineFixture ? undefined : globe.value && open3D}
           controlled={!!controlled.value} routeControlled={routeControlled.value}
           xc={suggestions.value} estimate={estimate.value} suggesting={suggesting.value}
           suggestedMode={pick.value?.applied === queryKey.value ? pick.value?.mode : null} xcPolar={xcPolar.value} xcStart={xcStart.value}
@@ -912,8 +943,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
           outOfHorizon={flown.value && !flown.value.covered ? flown.value : null}
           mode={waveAvailable.value ? mode.value : 'xc'} waveAvailable={waveAvailable.value}
           wave={waveAvailable.value ? { build: build.value, frameId: frame.value ?? start.value, baseUrl: apiBaseUrl } : undefined}
-          offline={offline} offlineSupported={packsSupported()} packable={routePackBounds(points.value) !== null}
-          offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null} failed={failed.value}
+          {...routeDownload(routeKey.value)} offlineSupported={packsSupported()} packable={routePackBounds(points.value) !== null} failed={failed.value}
           fromDevice={!!build.value?.fromDevice} offlineRouteDays={offlineRouteDays.value} stepHours={stepHours.value}
         />
         {Xc ? <Xc /> : null}
@@ -968,17 +998,22 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         ...(sched.buildId && (hasLegs || dwellS > 0) ? { routeScheduleBuildId: sched.buildId } : {})
       };
     },
-    restoreBriefing(briefing) {
-      cancelReseed();
-      shownMs = msOf(frame.peek()); shownBuild = build.peek()?.manifest.buildId; shownRequested = briefing.validTime ?? view.intent.peek().requestedTime;
+    restoreBriefing(briefing, replacement) {
       batch(() => {
+        if (replacement) {
+          while (editor.cancel()) { /* end a gesture and any drawing or add mode behind it */ }
+          resetPoints(replacement, true);
+          followedMs = null;
+        } else cancelReseed();
+        shownMs = msOf(frame.peek()); shownBuild = build.peek()?.manifest.buildId; shownRequested = briefing.validTime ?? view.intent.peek().requestedTime;
         controlled.value = undefined;
         pick.value = null;
         routeControlled.value = !!briefing.routeControlled;
-        if (briefing.routeAt) startMs.value = Date.parse(briefing.routeAt);
-        if (briefing.routeSpeed != null) {
-          speedFor = speedKmh.value = briefing.routeSpeed;
-          speedMode.value = briefing.routeSpeedMode ?? 'air';
+        if (replacement || briefing.routeAt) startMs.value = briefing.routeAt ? Date.parse(briefing.routeAt) : shownMs;
+        if (replacement || briefing.routeSpeed != null) {
+          const [speed, mode] = speedOf(briefing);
+          speedFor = speedKmh.value = speed;
+          speedMode.value = mode;
         }
         schedule.value = parseSchedule(points.peek(), briefing, view.intent.peek().requestedRun ?? null);
       });
@@ -987,7 +1022,6 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       if (points.value.length >= MAX_TURNPOINTS) { full(); return; }
       commit([...points.value, point]);
     },
-    replace(next) { resetPoints(next, true); },
     edit: next => commit(next),
     escape() {
       if (editor.cancel()) return true;
@@ -1011,6 +1045,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     destroy() {
       disposed = true;
       cancelAnimationFrame(scrubFrame);
+      stopGlobe(); syncRouteSnowglobe(null);
       stopEditor(); stopReading(); stopFollow(); stopProfile(); stopWinds(); stopHours(); stopSuggest(); stopStripHeight(); stopNetwork();
       document.removeEventListener('visibilitychange', shown);
       host.map.off('moveend', onMoveEnd);
@@ -1025,268 +1060,6 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
 /** A profile's ground fields from its envelope read. */
 const grounds = ({ high, low, mid, turnpoints, approach }: GroundEnvelope) => ({ approach, ground: high, groundLow: low, groundMid: mid, turnpointGround: Array.from(turnpoints) });
 
-/** The opening route: across the map left free by the top bar and the strip, a fifth of its width each side of its centre. */
-function defaultLine(map: Map, scale = 1): Turnpoint[] {
-  const free = freeArea(map), at = viewPoint(map, scale), y = (free.top + free.bottom) / 2, w = free.right - free.left;
-  const a = at(free.left + w * 0.3, y);
-  return [a, shortened(a, at(free.left + w * 0.7, y))];
-}
-
-/** The map point at container pixel (`x`, `y`) once the map has zoomed out about its centre by `scale`. */
-function viewPoint(map: Map, scale: number): (x: number, y: number) => Turnpoint {
-  const box = map.getContainer().getBoundingClientRect(), cx = box.width / 2, cy = box.height / 2;
-  return (x, y) => { const p = map.unproject([cx + (x - cx) * scale, cy + (y - cy) * scale]).wrap(); return { lat: p.lat, lon: p.lng }; };
-}
-
-/**
- * `line` moved to start on the known launch nearest the middle of the free map, with its first leg kept and
- * turned to point back across the view; null when no launch is that close.
- */
-function atLaunch(map: Map, line: readonly Turnpoint[], launch: (at: Turnpoint, radiusM: number) => (Turnpoint & { readonly altitude?: number }) | null, scale = 1): Turnpoint[] | null {
-  const free = freeArea(map), at = viewPoint(map, scale);
-  const mx = (free.left + free.right) / 2, my = (free.top + free.bottom) / 2, reach = Math.min(free.right - free.left, free.bottom - free.top) * 0.4;
-  const middle = at(mx, my), radiusM = distanceM(middle, at(mx + reach, my));
-  const site = radiusM > 0 ? launch(middle, radiusM) : null;
-  if (!site) return null;
-  const [a, b] = [line[0]!, line[1]!], toward = site.lon > middle.lon ? -1 : 1, dLon = Math.abs(b.lon - a.lon) * toward;
-  return [sitePoint(site), shortened(site, { lat: site.lat + (b.lat - a.lat), lon: site.lon + dLon })];
-}
-
-/** `to`, or the point toward it at most `FIRST_LEG_MAX_M` from `from`, so a zoomed-out map opens a short leg. */
-function shortened(from: Turnpoint, to: Turnpoint): Turnpoint {
-  const length = distanceM(from, to);
-  if (length <= FIRST_LEG_MAX_M) return to;
-  const { lat, lon } = pointAlong([from, to], [0, length], FIRST_LEG_MAX_M);
-  return { lat, lon };
-}
-
-/**
- * The planner's session: opens it from the Route button, **X**, the point card or a `route=` link, keeps the URL
- * and the saved route in step, and removes its layers, caches and strip when it closes.
- */
-export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx, ops, deps) => {
-  let planner: ReturnType<typeof createRoutePlanner> | null = null, encodedNow: string | null = null, syncQueued = false;
-  let suspended: { encoded: string; points: readonly Turnpoint[]; edits: Edits; briefing: RouteBriefing } | null = null;
-  // The recipient can resume a shared briefing without adopting its speed as a personal preset.
-  let closed: { stored: string | null; points: readonly Turnpoint[]; requestedTime: string | null; briefing: RouteBriefing } | null = null;
-  // Lines the planner placed itself (the Route button's line, on a launch or not, and Clear's): untouched, they are not stored.
-  const placed = new Set<string>();
-  // The Recent entry the route on screen wrote when last closed: its edits replace it there.
-  let wrote: string | null = null;
-  // Stops refitting a route opened from a link: an edit, another route or closing ends it.
-  let settling = () => {};
-  const scheduleRouteSync = () => {
-    if (syncQueued) return;
-    syncQueued = true;
-    queueMicrotask(() => {
-      syncQueued = false;
-      // The argument is the screen lock. An edit continues the download the switch started, and keeps the screen on for it.
-      if (!ctx.aborted() && routeOfflineEnabled()) deps.routeOffline?.(false);
-    });
-  };
-
-  /**
-   * Opens on `given`, or on the default line when it is null and `orDefault`; otherwise stays closed.
-   * The default line is placed once the strip exists, so it sits clear of it.
-   */
-  function open(given: readonly Turnpoint[] | null, { fit, orDefault, briefing = {}, edits, push, autoSuggest }: {
-    fit?: boolean; orDefault?: boolean; briefing?: RouteBriefing; edits?: Edits; push?: boolean; autoSuggest?: boolean
-  }): ReturnType<typeof createRoutePlanner> | null {
-    const map = ctx.live.map, host = deps.root.querySelector<HTMLElement>('#route-host');
-    if (!map || !host || planner || ctx.aborted() || (!given && !orDefault)) return null;
-    suspended = null;
-    closed = null;
-    const points = given ?? defaultLine(map);
-    if (!given) placed.add(encodeRoute(points));
-    planner = createRoutePlanner({
-      map, root: host, store: ctx.store, api: ctx.services.api, request: ctx.services.mapSource?.request,
-      snap: deps.snap, launch: deps.launch, hint: deps.hint,
-      launchName: at => ctx.live.sites?.launchAt(at)?.name,
-      zoneAt: ctx.live.camera ? (lat, lon) => ctx.live.camera!.zoneAt(lat, lon) : undefined,
-      zoneReady: ctx.live.camera?.zoneReady,
-      winds: new RouteWinds(apiBaseUrl, ctx.services.windCache, ctx.services.forecastScheduler.fetch),
-      fresh: () => { const line = defaultLine(map), shown = atLaunch(map, line, deps.launch) ?? line; placed.add(encodeRoute(shown)); return shown; },
-      changed: (edited = true) => { settling(); remember(planner?.points() ?? points, edited); ops.writeUrl('replace'); },
-      saveXc: patch => { ctx.startup.preferences?.setFields({ ...ctx.startup.preferences.fields(), ...patch }); ops.writeUrl('replace'); },
-      selectFrame: deps.selectFrame, openPoint: deps.openPoint, openGlide: deps.openGlide, closePoint: deps.closePoint, jumped: deps.jumped,
-      shareUrl: deps.shareUrl, share: deps.share,
-      recent: () => readRecent().flatMap(item => {
-        const [encoded = '', ms, warned] = item.split(' '), route = decodeRoute(encoded);
-        if (!route || encoded === encodedNow) return [];
-        const savedMs = Number(ms);
-        return [{ points: route, routeControlled: warned === '1', name: deps.launch(route[0]!, RECENT_NAME_M)?.name ?? null, savedMs: Number.isFinite(savedMs) && ms ? savedMs : null }];
-      }),
-      setOffline: on => {
-        const shown = planner?.points() ?? points;
-        if (on && !routePackBounds(shown)) return;
-        setOfflineRoute(on ? encodeRoute(shown) : null); routeOffline.value = on; deps.routeOffline?.(on);
-      },
-      retryOffline: () => deps.retryPacks?.(),
-      closed: () => { close(true); ops.writeUrl('replace'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); }
-    }, points, !given, briefing, edits, autoSuggest ?? !given);
-    remember(points);
-    ctx.live.channels.push(planner);
-    planner.update(ctx.intent());
-    deps.opened(true);
-    // Push before seeding or fitBounds, whose changed/moveend callbacks replace the current history entry.
-    if (push) ops.writeUrl('push');
-    if (!given) {
-      // Zoomed in on a hill, there's no room for a cross-country line: the map steps out, and the line is placed
-      // where it lands once the ease ends, so it grows in place with the map.
-      const [left, right] = [0, map.getContainer().clientWidth].map(x => map.unproject([x, 0])), widthM = distanceM({ lat: left!.lat, lon: left!.lng }, { lat: right!.lat, lon: right!.lng });
-      const scale = widthM > 0 && widthM < MIN_VIEW_M ? OPEN_VIEW_M / widthM : 1;
-      if (scale > 1) map.easeTo({ zoom: map.getZoom() - Math.log2(scale), bearing: 0, pitch: 0, duration: 450 });
-      const line = defaultLine(map, scale), launched = atLaunch(map, line, deps.launch, scale);
-      for (const shown of [line, launched]) if (shown) placed.add(encodeRoute(shown));
-      remember(line);
-      // On a launch where one is in view: one Undo puts the plain line back.
-      planner.seed(line, launched);
-    }
-    if (given && fit) settling = fitSettled(map, points, host, !!push);
-    return planner;
-  }
-
-  /**
-   * The route on screen is the one the URL carries and the Route button reopens, unless the planner placed it and it is
-   * untouched. A stored route it replaces other than by an edit joins ⋯; the route kept offline follows `offlineAfter`.
-   */
-  function remember(points: readonly Turnpoint[], edited = false): void {
-    const before = encodedNow, stored = readStored(ROUTE_KEY), kept = offlineRoute();
-    encodedNow = encodeRoute(points);
-    if (placed.has(encodedNow)) { routeOffline.value = kept === encodedNow; return; }
-    if (stored && stored !== encodedNow && !(edited && before === stored)) {
-      addRecent(stored, readStored(ROUTE_CONTROLLED_KEY) === stored);
-      wrote = null;
-    }
-    rememberWarning();
-    writeStored(ROUTE_KEY, encodedNow);
-    const next = offlineAfter(kept, before, encodedNow, edited, routePackBounds(points) !== null);
-    if (next !== kept) {
-      setOfflineRoute(next);
-      // The pack goes with a route past one pack, and follows one edited within it.
-      if (next === null) deps.routeOffline?.(false); else scheduleRouteSync();
-    }
-    routeOffline.value = next === encodedNow;
-  }
-
-  function rememberWarning(): void {
-    if (encodedNow && !placed.has(encodedNow)) writeStored(ROUTE_CONTROLLED_KEY, planner?.routeControlled ? encodedNow : null);
-  }
-
-  function addRecent(encoded: string, controlled: boolean, replaces: string | null = null): void {
-    writeStored(ROUTE_RECENT_KEY, JSON.stringify(withRecent(readRecent(), encoded, Date.now(), controlled, replaces)));
-  }
-
-  /** `record`: the route on screen joins the recent ones in ⋯; one set aside stays stored until a route replaces it. */
-  function close(unpin = false, record = unpin): void {
-    settling();
-    if (!planner) return;
-    const own = encodedNow !== null && !placed.has(encodedNow) ? encodedNow : null;
-    if (unpin && own) closed = { stored: readStored(ROUTE_KEY), points: planner.points(), requestedTime: ctx.intent().requestedTime, briefing: planner.briefing() };
-    if (record && own) { addRecent(own, planner.routeControlled, wrote); wrote = own; }
-    ctx.live.channels.splice(ctx.live.channels.indexOf(planner), 1);
-    planner.destroy();
-    planner = null; encodedNow = null;
-    if (unpin && ctx.state.routeRun) {
-      ctx.state.routeRun = false;
-      if (ctx.intent().requestedRun !== null) ctx.store.writer.intent({ requestedRun: null });
-    }
-    deps.opened(false);
-  }
-
-  return {
-    toggle() {
-      if (planner) { close(true); ops.writeUrl('replace'); return; }
-      // A route set aside behind the card comes back, in sight.
-      if (suspended && routeAside.peek()) {
-        const { points, briefing, edits } = suspended;
-        open(points, { fit: true, briefing, edits, push: true });
-        return;
-      }
-      // The last route comes back only where the map already shows it: the button never moves the map.
-      const map = ctx.live.map, kept = readStored(ROUTE_KEY);
-      const resume = !kept || kept === closed?.stored ? closed : null;
-      const last = resume?.points ?? (kept ? decodeRoute(kept) : null);
-      const shown = map && last && inView(map, last) ? last : null;
-      const briefing = shown && resume
-        ? resume.requestedTime === ctx.intent().requestedTime ? resume.briefing : { ...resume.briefing, routeAt: null }
-        : shown && kept && readStored(ROUTE_CONTROLLED_KEY) === kept ? { routeControlled: true } : undefined;
-      open(shown, { orDefault: true, push: true, briefing });
-    },
-    fromPoint(at, adds = false) {
-      const map = ctx.live.map;
-      if (!map) return;
-      const point = sitePoint(at);
-      // The card said Add: the route takes the point wherever it is.
-      if (planner && (adds || inView(map, planner.points()))) { planner.add(point); return; }
-      if (!planner && suspended && (adds || inView(map, suspended.points))) {
-        const draft = suspended;
-        const restored = open(draft.points, { briefing: draft.briefing, edits: draft.edits, push: false });
-        restored?.add(point);
-        return;
-      }
-      // A route off screen (the map moved to another place) gives way to a new one here.
-      if (planner) close();
-      const start = map.project([point.lon, point.lat]), end = map.unproject([start.x + map.getContainer().clientWidth * 0.2, start.y]).wrap();
-      // The profile can cover the goal: the map then makes room, at most at this zoom.
-      open([point, shortened(point, { lat: end.lat, lon: end.lng })], { fit: true, push: true, autoSuggest: true });
-    },
-    forget() {
-      // Glide suspends the route without setting it aside: its Back brings the route back.
-      const keep = !!planner || (suspended !== null && (routeAside.peek() || glideOpen.peek()));
-      clearStoredRoutes(keep);
-      if (!keep) { closed = suspended = null; wrote = null; }
-    },
-    escape: () => planner?.escape() ?? false,
-    key: event => planner?.key(event) ?? false,
-    encoded: () => encodedNow,
-    briefing: () => planner?.briefing() ?? {},
-    suspend(push = true) {
-      if (!planner || !encodedNow) return;
-      const draft = { encoded: encodedNow, points: planner.points(), edits: planner.edits(), briefing: planner.briefing() };
-      suspended = draft;
-      close();
-      if (push) ops.writeUrl('push');
-      return () => {
-        // Back or another route may already have taken over.
-        if (suspended !== draft || ctx.aborted()) return;
-        open(draft.points, { fit: true, briefing: draft.briefing, edits: draft.edits, push: false });
-        ops.writeUrl('replace');
-      };
-    },
-    restore(encoded, fit, briefing = {}, pushIfCurrent) {
-      if (pushIfCurrent && !pushIfCurrent()) return;
-      const push = !!pushIfCurrent;
-      if (encoded === encodedNow && planner) {
-        planner.restoreBriefing(briefing);
-        rememberWarning();
-        return;
-      }
-      // Back records the route; the page's teardown does not.
-      if (encoded === null) { close(false, !ctx.aborted()); return; }
-      if (encoded === suspended?.encoded) {
-        const mergedBriefing: RouteBriefing = {
-          ...suspended.briefing,
-          routeControlled: briefing.routeControlled,
-          ...(briefing.routeSpeed != null && { routeSpeedMode: 'air', routeLegSpeeds: null, routeLaunchDwellS: null, routeScheduleBuildId: null }),
-          ...briefing
-        };
-        open(suspended.points, { fit, briefing: mergedBriefing, edits: suspended.edits, push });
-        return;
-      }
-      const points = decodeRoute(encoded);
-      if (!planner) { open(points, { fit, briefing, push }); return; }
-      if (points) { settling(); batch(() => { planner!.replace(points); planner!.restoreBriefing(briefing); }); remember(points); }
-    }
-  };
-};
-
-/** Whether any part of the drawn route is on screen, on any world copy. */
-function inView(map: Map, points: readonly Turnpoint[]): boolean {
-  const b = map.getBounds();
-  return outlineMeetsView([unwrapped(points)], { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() });
-}
-
 /** Keeps `--route-strip-height` on the app, so the map tools and the wind column stand just above the sheet (`shell.css`). */
 function publishStripHeight(root: HTMLElement): () => void {
   const strip = root.querySelector<HTMLElement>('.route-strip'), app = root.closest<HTMLElement>('.app');
@@ -1294,73 +1067,4 @@ function publishStripHeight(root: HTMLElement): () => void {
   const observer = new ResizeObserver(() => app.style.setProperty('--route-strip-height', `${Math.round(strip.getBoundingClientRect().height)}px`));
   observer.observe(strip);
   return () => { observer.disconnect(); app.style.removeProperty('--route-strip-height'); };
-}
-
-/** How long a route opened from a link keeps refitting while the strip fills in. */
-const SETTLE_MS = 4000;
-
-function routePad(map: Map) {
-  const box = map.getContainer().getBoundingClientRect(), f = freeArea(map);
-  return { box, top: f.top + 40, left: f.left + 40, bottom: Math.max(60, box.height - f.bottom + 24), right: Math.max(72, box.width - f.right + 40) };
-}
-
-/** Whether every turnpoint of `points` already sits inside the padded free area. */
-function inFreeArea(map: Map, points: readonly Turnpoint[]): boolean {
-  if (!inView(map, points)) return false;
-  const { box, left, top, right: padR, bottom: padB } = routePad(map);
-  const right = box.width - padR, bottom = box.height - padB;
-  return left < right && top < bottom && points.every(point => {
-    const p = map.project([point.lon, point.lat]);
-    return p.x >= left && p.x <= right && p.y >= top && p.y <= bottom;
-  });
-}
-
-/**
- * Fits the route now and again each time the strip changes height in the next few seconds (hour chips and the
- * profile arrive after the first fit), until the pilot moves the map or `stop` runs.
- */
-function fitSettled(map: Map, points: readonly Turnpoint[], host: HTMLElement, handoff = false): () => void {
-  const maxZoom = handoff ? map.getZoom() : 12;
-  const ensure = () => { if (!handoff || !inFreeArea(map, points)) fitRoute(map, points, maxZoom); };
-  ensure();
-  if (typeof ResizeObserver !== 'function') return () => {};
-  let height = host.getBoundingClientRect().height;
-  const observer = new ResizeObserver(() => {
-    const next = host.getBoundingClientRect().height;
-    if (Math.abs(next - height) < 1) return;
-    height = next; ensure();
-  });
-  const stop = () => { observer.disconnect(); clearTimeout(timer); map.off('movestart', moved); };
-  const moved = (event: { originalEvent?: unknown }) => { if (event.originalEvent) stop(); };
-  const timer = setTimeout(stop, SETTLE_MS);
-  observer.observe(host);
-  map.on('movestart', moved);
-  return stop;
-}
-
-/** Fits the route between the top bar, right rail and strip. */
-function fitRoute(map: Map, points: readonly Turnpoint[], maxZoom = 12): void {
-  if (points.length < 2) return;
-  const lats = points.map(p => p.lat), lons = unwrapped(points).map(p => p.lon);
-  const { top, bottom, left, right } = routePad(map);
-  map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], {
-    padding: { top, bottom, left, right }, maxZoom, duration: 0
-  });
-}
-
-/**
- * The map left to the route, in container pixels: below the top bar, left of the right rail, and beside the strip
- * where it is a side panel (a phone on its side) or above it where it runs along the bottom.
- */
-function freeArea(map: Map): { left: number; top: number; right: number; bottom: number } {
-  const box = map.getContainer().getBoundingClientRect(), doc = map.getContainer().ownerDocument;
-  const bar = doc.querySelector('#topbar')?.getBoundingClientRect(), strip = doc.querySelector('#route-strip')?.getBoundingClientRect();
-  const top = bar && bar.height > 0 ? Math.max(0, bar.bottom - box.top) : 0;
-  let right = box.width;
-  for (const selector of ['#right-rail', '.sh-wind']) {
-    const rail = doc.querySelector(selector)?.getBoundingClientRect();
-    if (rail && rail.width > 0 && rail.left > box.left + box.width * 0.5) right = Math.min(right, rail.left - box.left);
-  }
-  if (strip && strip.top - box.top < box.height * 0.3 && strip.right < box.left + box.width * 0.6) return { left: strip.right - box.left, top, right, bottom: box.height };
-  return { left: 0, top, right, bottom: Math.min(box.height, Math.max(top + 120, (strip?.top ?? box.top + box.height * 0.6) - box.top)) };
 }

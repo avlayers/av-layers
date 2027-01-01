@@ -5,7 +5,7 @@ import { Window } from 'happy-dom';
 import { fixtureBuild, rasterFreeBuild } from '~tests/forecast-fixture';
 import { ApiClient, type PreparationBudget } from '@av/client';
 import type { ClockOptions } from '../features/timeline/timeline-types';
-import type { PointSessionOptions } from '../features/point/point-session';
+import type { PointSession, PointSessionOptions } from '../features/point/point-session';
 import type { SkyStatus } from '../features/sky/sky-composite';
 import { emptyOverlay } from '../stores/app-store';
 import { overlayStatus } from '../features/controls/notices-model';
@@ -16,6 +16,7 @@ import { resetNumericDevice } from '../features/forecast/forecast-model';
 import { MAP_MAX_ZOOM } from '../features/navigation/query-model';
 import { PRESENTED_WAIT_MS } from '../platform/trace';
 
+const showPanel = vi.hoisted(() => vi.fn<PointSession['showPanel']>());
 const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windRetry: vi.fn(() => false), windRetryable: false, windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { status(status: 'loading' | 'ready' | 'unavailable' | 'below-terrain'): void; displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), overlayDestroy: vi.fn(), windOverlayUpdate: vi.fn(), schedulerDispose: vi.fn(), windClear: vi.fn(), liftClear: vi.fn(), locationReset: vi.fn(), locationPrime: vi.fn(), skySelect: vi.fn(), skyPrepare: vi.fn(), skyRetry: vi.fn(), skyUpdate: vi.fn(), liftSelect: vi.fn(), liftRetry: vi.fn(), liftRetryable: false, liftUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, launchAltitude: 1950 as number | undefined, tileLanded: null as (() => void) | null, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as import('../features/lift-map/lift-map-overlay').LiftMapOverlayOptions | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
 
 vi.mock('@av/client', async importOriginal => {
@@ -46,7 +47,7 @@ vi.mock('../features/lazy', () => ({
       updateSelection() {}, followMapFrame(frame: string | null) { session.frameId = frame; },
       formatWindTime(validMs: number) { return new Date(validMs).toISOString(); },
       renderBuildDetails() {},
-      async loadRange() {}, async expand() {}, collapse() {}, suspend() {}, dispose() {},
+      async loadRange() {}, async expand() {}, showPanel, collapse() {}, suspend() {}, dispose() {},
       syncViewMode() { mocks.windgramRedraws++; }
     };
     mocks.point = session;
@@ -216,6 +217,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   const frames = build.manifest.frames;
   const requests: { resolve: (result: unknown) => void; reject: (error: unknown) => void; signal: AbortSignal }[] = [];
   mocks.resolveAutoBuild.mockReset().mockImplementation((_api, options: { signal: AbortSignal }) => new Promise((resolve, reject) => requests.push({ resolve, reject, signal: options.signal })));
+  showPanel.mockReset();
   mocks.point = null; mocks.pointOptions = null; mocks.windInstalled = null; mocks.windStaged = null; mocks.windPublish = null; cancelled = null;
   mocks.windMemory.mockClear(); mocks.windHorizonRemaining.mockClear();
   mocks.windDestroy.mockReset(); mocks.overlayDestroy.mockReset(); mocks.windOverlayUpdate.mockReset(); mocks.schedulerDispose.mockReset();
@@ -334,7 +336,7 @@ it('links the WebGL2 failure toast to /launches on bare opens and /launches/@lat
     const host = document.createElement('div');
     document.body.appendChild(host);
     try {
-      render(h(Toasts, { store: app.store, commands: app.commands }), host);
+      render(h(Toasts, { view: app.store.view, commands: app.commands }), host);
       const toast = host.querySelector<HTMLElement>('#error');
       const link = toast?.querySelector<HTMLAnchorElement>('a') ?? null;
       link?.focus();
@@ -473,6 +475,33 @@ it('writes the wind height to the URL when the wind column sets it', async () =>
   test.app.commands.setWind({ style: 'hybrid', visible: true, paused: false, height: 2000 });
   expect(test.app.store.view.intent.value.windHeight).toBe(2000);
   expect(new URLSearchParams(test.location.search).get('wheight')).toBe('2000');
+});
+
+it('destroys the route channel once when its session closes during page disposal', async () => {
+  const channel = { update() {}, clear() {}, destroy: vi.fn() };
+  const opened = vi.fn();
+  const { app } = await harness(false, undefined, true, {
+    routePlanner: async () => ({
+      createRouteSession({ live }) {
+        return {
+          toggle() { live.channels.push(channel); opened(); },
+          restore(encoded) {
+            if (encoded !== null) return;
+            live.channels.splice(live.channels.indexOf(channel), 1);
+            channel.destroy();
+          },
+          fromPoint() {}, forget: () => true, escape: () => false, key: () => false,
+          encoded: () => null, briefing: () => ({}), suspend: () => undefined
+        };
+      }
+    })
+  });
+  app.commands.toggleRoute();
+  await until(() => expect(opened).toHaveBeenCalledOnce());
+  app.dispose();
+  expect(channel.destroy).toHaveBeenCalledOnce();
+  expect(mocks.overlayDestroy).toHaveBeenCalledOnce();
+  expect(map.remove).toHaveBeenCalledOnce();
 });
 
 it('finishes application cleanup when wind destruction fails', async () => {
@@ -700,65 +729,77 @@ it('keeps the point, as it shows, across a switch to a model that covers it', as
 
 it('opens the Meteogram from the card, keeps it across a model switch, keeps it across a day view, and leaves it for the Windgram action', async () => {
   const test = await harness();
-  const at = (view: string) => `#windgram-bar [data-point-view="${view}"], #point-body [data-point-view="${view}"]`;
-  const bar = { hidden: false }, button = (pressed = 'false') => ({ disabled: false, ariaPressed: pressed, closest: () => bar, click: vi.fn() });
-  const meteogram = button(), windgram = button('true');
-  test.hosts.set(at('meteogram'), meteogram);
-  test.hosts.set(at('windgram'), windgram);
+  showPanel.mockImplementation(view => { mocks.pointOptions!.onPanelViewChange?.(view); return true; });
   mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
   test.app.commands.pointAction('meteogram');
-  await until(() => expect(meteogram.click).toHaveBeenCalledTimes(1));
+  await until(() => expect(showPanel).toHaveBeenCalledWith('meteogram'));
   // The next model's panel opens on the Meteogram again once it draws.
-  meteogram.ariaPressed = 'true';
   const next = liveBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001' });
   test.app.commands.selectModel('auto' as never);
   test.requests.at(-1)!.resolve({ build: next, frame: next.manifest.frames[0] });
   await until(() => expect(mocks.point!.current).toEqual({ build: next, point: { lat: 40, lon: -100 } }));
-  meteogram.ariaPressed = 'false';
+  mocks.pointOptions!.onPanelViewChange?.('windgram');
   mocks.pointOptions!.publish.busy(false);
-  expect(meteogram.click).toHaveBeenCalledTimes(2);
-  // A day view keeps the Meteogram; the Windgram action leaves it.
-  windgram.ariaPressed = 'false';
-  meteogram.ariaPressed = 'true';
-  test.app.store.writer.point({ expanded: false });
+  expect(showPanel.mock.calls).toEqual([['meteogram'], ['meteogram']]);
+  // A day view keeps the Meteogram. The Windgram action leaves it.
+  map.fire('click', { lngLat: { lat: 41, lng: -99 } });
+  expect(test.app.store.view.point.value.expanded).toBe(false);
   test.app.commands.setPointViewMode!(test.app.store.view.intent.value.pointViewMode);
   expect(test.app.store.view.point.value.expanded).toBe(true);
   await Promise.resolve();
-  expect([windgram.click.mock.calls.length, meteogram.click.mock.calls.length]).toEqual([0, 2]);
+  expect(showPanel).toHaveBeenCalledTimes(2);
+  expect(new URLSearchParams(test.location.search).get('view')).toBe('meteogram');
   test.app.commands.pointAction('windgram');
-  expect(windgram.click).toHaveBeenCalledTimes(1);
+  expect(showPanel).toHaveBeenLastCalledWith('windgram');
+  expect(new URLSearchParams(test.location.search).get('view')).toBe('windgram');
 });
 
 it('opens the Sounding from the card once the loading Windgram can show it, and leaves the Windgram on a day without levels', async () => {
   const test = await harness();
-  const at = '#windgram-bar [data-point-view="sounding"], #point-body [data-point-view="sounding"]';
-  const bar = { hidden: true }, button = { disabled: false, ariaPressed: 'false', closest: () => bar, click: vi.fn() };
+  const view = () => new URLSearchParams(test.location.search).get('view');
   mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
   mocks.pointOptions!.publish.busy(true);
   test.app.commands.pointAction('sounding');
   expect(test.app.store.view.point.value.expanded).toBe(true);
-  await Promise.resolve();
-  // No panel yet, even once the data is in, then a panel whose chart waits for data: the request waits too.
+  await until(() => expect(showPanel).toHaveBeenCalledWith('sounding'));
+  // Data can arrive before mounting, or while a chart waits for enough data.
   mocks.pointOptions!.publish.busy(false);
+  expect(view()).toBe('sounding');
+  showPanel.mockReturnValue(false);
   mocks.pointOptions!.publish.busy(true);
-  test.hosts.set(at, button);
-  mocks.pointOptions!.publish.busy(true);
-  expect(button.click).not.toHaveBeenCalled();
-  bar.hidden = false;
+  expect(view()).toBe('sounding');
+  showPanel.mockImplementation(next => { mocks.pointOptions!.onPanelViewChange?.(next); return true; });
   mocks.pointOptions!.publish.busy(false);
-  expect(button.click).toHaveBeenCalledTimes(1);
+  expect(view()).toBe('sounding');
+  showPanel.mockClear();
   mocks.pointOptions!.publish.busy(false);
-  expect(button.click).toHaveBeenCalledTimes(1);
+  expect(showPanel).not.toHaveBeenCalled();
 
-  // A day without levels keeps its button off: once loaded, the request ends on the Windgram.
+  // Once loaded, a day without levels ends the request on the Windgram.
   test.app.commands.pointAction('windgram');
-  button.click.mockClear(); button.disabled = true;
+  showPanel.mockReturnValue(false);
   mocks.pointOptions!.publish.busy(true);
   test.app.commands.pointAction('sounding');
+  expect(view()).toBe('sounding');
   mocks.pointOptions!.publish.busy(false);
-  button.disabled = false;
+  expect(view()).toBe('windgram');
+  showPanel.mockClear().mockReturnValue(true);
   mocks.pointOptions!.publish.busy(false);
-  expect(button.click).not.toHaveBeenCalled();
+  expect(showPanel).not.toHaveBeenCalled();
+});
+
+it('does not reopen Models when a newer Windgram action overtakes the expansion', async () => {
+  const test = await harness();
+  mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
+  test.app.commands.pointAction('models');
+  expect(mocks.pointOptions!.compare?.isOpen()).toBe(true);
+  test.app.commands.pointAction('windgram');
+  expect(mocks.pointOptions!.compare?.isOpen()).toBe(false);
+  test.app.commands.pointAction('meteogram');
+  showPanel.mockImplementation(view => { mocks.pointOptions!.onPanelViewChange?.(view); return true; });
+  await until(() => expect(showPanel).toHaveBeenCalledWith('meteogram'));
+  expect(showPanel).not.toHaveBeenCalledWith('models');
+  expect(new URLSearchParams(test.location.search).get('view')).toBe('meteogram');
 });
 
 it('closes the point when the new model leaves it out, and when the pilot closes it while the model loads', async () => {
@@ -902,7 +943,7 @@ describe('shows a model switch as busy, with its name', () => {
     globalThis.document = win.document as unknown as Document;
     const host = document.createElement('div');
     try {
-      render(h(Toasts, { store: app.store, commands: app.commands }), host);
+      render(h(Toasts, { view: app.store.view, commands: app.commands }), host);
       const at = (id: string) => host.querySelector<HTMLElement>(`#${id}`)!;
       return { role: at('model-switch').getAttribute('role'), tone: at('model-switch').dataset.tone, text: at('model-switch').hidden ? '' : at('model-switch').textContent?.trim(), tileError: !at('tile-error').hidden, basemap: at('basemap-down').hidden ? '' : at('basemap-down').textContent?.trim() };
     } finally { render(null, host); globalThis.document = prevDoc; void win.happyDOM.close(); }
@@ -1558,7 +1599,7 @@ it.each(['map', 'route'])('records the launch picked from the %s while a restore
   const options: Parameters<typeof createPreviewApp>[0] = source === 'route' ? { routePlanner: async () => ({
     createRouteSession(_ctx, _ops, deps) {
       openRoutePoint = deps.openPoint;
-      return { toggle: () => deps.opened(true), fromPoint() {}, forget() {}, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), suspend() { deps.opened(false); return undefined; }, restore: encoded => deps.opened(encoded !== null) };
+      return { toggle: () => deps.opened(true), fromPoint() {}, forget() { return true; }, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), suspend() { deps.opened(false); return undefined; }, restore: encoded => deps.opened(encoded !== null) };
     }
   }) } : undefined;
   const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, options);
@@ -1672,7 +1713,7 @@ it('triggers startup pack auto-sync and install offer on a route deep link', asy
     const restored = vi.fn();
     await harness(true, '?model=auto&field=0&wind=1&route=????', false, {
       routePlanner: async () => ({
-        createRouteSession: () => ({ toggle() {}, fromPoint() {}, forget() {}, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), suspend: () => undefined, restore: restored })
+        createRouteSession: () => ({ toggle() {}, fromPoint() {}, forget() { return true; }, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), suspend: () => undefined, restore: restored })
       })
     }, { installHost: true, packsSupported: true, stored: { 'av.route.offline': '????', 'av.packs.network': 'any' } });
     await vi.advanceTimersByTimeAsync(0);

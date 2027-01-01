@@ -1,7 +1,7 @@
 /** The search for launches, towns, summits and coordinates. Without text it lists the saved places and the nearest launches. */
 import { lackOf } from '@av/feed';
 import { REASONS } from '@av/pilot';
-import { isOnline, isWide, positionNow, S } from '@av/state';
+import { isOnline, isWide, positionNow, S } from '@av/state/view';
 import { Blank, Button, Icon, IconButton, Loading } from '@av/ui';
 import './commands.ts';
 import { placeIn } from './coords.ts';

@@ -14,7 +14,7 @@ import {
   S,
   verdictAtLaunch,
   type Assessment
-} from '@av/state';
+} from '@av/state/view';
 import { Blank, Svg } from '@av/ui';
 import { EDGE, GUTTER, scaleOf } from '@av/charts';
 import { viewOf } from '../paint/view.ts';

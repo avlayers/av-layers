@@ -16,7 +16,7 @@ import {
   passingT,
   S,
   trendOf
-} from '@av/state';
+} from '@av/state/view';
 import { Svg } from '@av/ui';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { passingArt } from './art.ts';
@@ -62,6 +62,7 @@ function DayTab({ rail, i }: RailProps & { readonly i: number }) {
     <button
       role="tab"
       aria-selected={i === open}
+      tabIndex={i === open ? 0 : -1}
       data-weekend={dayLabel(day).isWeekend ? '' : undefined}
       data-key-act={`day:${day}`}
       aria-label={dayWords(day)}

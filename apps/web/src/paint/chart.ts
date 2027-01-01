@@ -20,7 +20,7 @@ import {
 import type { IconRef } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
 import { EDGE, GUTTER, hourRow } from '@av/charts';
-import { slider, type Slider, type Touch } from '../dom/touch.ts';
+import { rollback, slider, type Slider, type Touch } from '../dom/touch.ts';
 import { runsOf, type Run } from './runs.ts';
 
 /** Where the hours are on a chart `w` px wide: the width of one, the middle of one, and the middle of the one with an index. */
@@ -153,6 +153,7 @@ export function pill(x: number, y: number, side: 1 | -1, text: string, style: Pi
 const hourUnder = (x: number, w: number): number => hourAtOffset((x * w - GUTTER) / hoursOn(w).wide);
 const pick = ({ x, arg }: Touch): void => scrubTo(dayOf(S.t), hourUnder(x, Number(arg)));
 const scrub: Slider = {
+  snapshot: () => rollback(S, 't'),
   sideways: true,
   start(touch) {
     startScrub();

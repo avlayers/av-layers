@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { ready, type Feed, type Field, type FieldId } from '@av/feed';
 import { S } from '@av/state';
-import { mapStage } from '../src/map/MapView.tsx';
+import { mapStage } from '../src/map/stage.ts';
 import { changed, DESKTOP, feed, FROM, go, open, pass, PHONE, resize, settle, textOf, use } from './app.ts';
 
 const withFields = (fields: Partial<Record<FieldId, Field['at']>>): Feed =>

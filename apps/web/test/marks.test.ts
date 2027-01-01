@@ -9,7 +9,7 @@ import { drawn } from '@av/tokens';
 import { recordingCanvas } from '../../../packages/map/test/canvas.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { drawSmallLaunches, type LaunchMark } from '../src/map/launchmarks.ts';
-import { mapStage } from '../src/map/MapView.tsx';
+import { mapStage } from '../src/map/stage.ts';
 import { spotById } from '../src/places/known.ts';
 import {
   changed,

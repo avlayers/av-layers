@@ -1,11 +1,9 @@
 import { computed, effect, untracked } from '@preact/signals';
 import { AUTO_MODEL_ID, drawableFrames, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type GeoPoint, type PinnedBuild } from '@av/client';
-import { RECENT_SITES, withSite } from '@av/packs/places';
+import { WIPE_KEY } from '@av/versions';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
-import { createFixStore } from '../features/location/last-fix';
-import { safeStorage } from '../features/navigation/stored-view';
 import { createLocationController } from '../features/location/location-controller';
 import { BasemapChannel, ensureSatelliteMeta, resolveSatelliteMode, SATELLITE_SOURCE_ID, satelliteActive, satelliteCreditsForView, showTerrain } from '../features/map/basemap';
 import { closeCredits, createMap, createMapCamera, maplibregl, setModelCredit } from '../features/map/map-controller';
@@ -99,11 +97,13 @@ export function createPreviewApp(options: {
   /** Where a bare first visit opens (`first-visit.tsx`). */
   firstVisit?: FirstVisitArea | null;
 } = {}): PreviewApp {
-  const ctx = createPreviewContext(options.services, options.firstVisit);
+  // The session notifies the display. Only event handlers read back the session or write the URL.
+  const ctx = createPreviewContext(() => session, options.services, options.firstVisit);
   const { store, live, state, services, startup } = ctx, { writer, view } = store;
-  const ops = {} as PreviewOps;
-  Object.assign(ops, createDisplayOps(ctx, ops), createUrlWiring(ctx, ops));
-  ctx.forecastSession = createForecastWiring(ctx, ops, options.handoff ?? null);
+  const display = createDisplayOps(ctx, () => url.writeUrl('replace'));
+  const url = createUrlWiring(ctx, display);
+  const ops: PreviewOps = { ...display, ...url };
+  const session = createForecastWiring(ctx, ops, options.handoff ?? null);
   const commands = createCommands(ctx, ops);
   const page = createPageLifecycle(ctx, ops);
 
@@ -437,6 +437,7 @@ export function createPreviewApp(options: {
       live.ridge?.preferFrames();
       ops.updatePreparation();
     };
+    const outlookFailed = () => { if (!ctx.aborted()) commands.hint("Couldn't load outlook. Try again"); };
     live.timeline = createClock(root.querySelector<HTMLElement>('#clock')!, {
       timeZone: ctx.forecast().timeZone,
       ...(camera.followsPlace() && Number.isFinite(camera.home.lat) && Number.isFinite(camera.home.lng) ? { latitude: camera.home.lat, longitude: camera.home.lng } : {}),
@@ -451,8 +452,8 @@ export function createPreviewApp(options: {
         ops.prepareFrameIndex(index);
       },
       // A marked chip opens where the Clock read its mark, so its Windgram shows the same change.
-      onOutlookDay: (day, marked) => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day, marked ? clockStars.sampled() : undefined)).catch(() => {}); },
-      onLinkDay: (day, link) => { void import('../features/lazy').then(lazy => (link.outlook ? lazy.openLinkDay : lazy.openNextDay)(ctx, commands, day)).catch(() => {}); },
+      onOutlookDay: (day, marked) => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day, marked ? clockStars.sampled() : undefined)).catch(outlookFailed); },
+      onLinkDay: (day, link) => { void import('../features/lazy').then(lazy => (link.outlook ? lazy.openLinkDay : lazy.openNextDay)(ctx, commands, day)).catch(outlookFailed); },
       // The hours the Clock shows, so their pictures are prepared first.
       preview: {
         prefer(indices) { applyPreferred(indices); }
@@ -514,7 +515,10 @@ export function createPreviewApp(options: {
       siteAt: (at, session) => {
         const launch = catalog?.launchAt(at) ?? null;
         const saved = ctx.savedPlaces.at(at);
-        if (launch?.name) return { site: launch, saved: saved !== null };
+        if (launch?.name) {
+          startup.preferences.rememberSite(session, launch);
+          return { site: launch, saved: saved !== null };
+        }
         if (saved) {
           ensureFacing(saved, session);
           // A catalog row with an empty name must not replace the saved title.
@@ -529,16 +533,9 @@ export function createPreviewApp(options: {
       },
       siteChanged: () => {
         ops.writeUrl('replace');
-        const at = live.point?.site(), site = at && catalog?.launchAt(at);
-        if (site?.name) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
         sites?.refit();
       },
-      viewChanged: mode => {
-        const pushed = ops.writeUrl(mode);
-        const at = live.point?.site(), site = at && catalog?.launchAt(at);
-        if (site?.name) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
-        return pushed;
-      },
+      viewChanged: mode => ops.writeUrl(mode),
       pointMoved: at => ops.syncTimeZone(at ?? undefined),
       destroyed: () => state.destroyed
     });
@@ -552,7 +549,7 @@ export function createPreviewApp(options: {
       },
       isAborted: ctx.aborted,
       isMapFailed: ctx.mapFailed,
-      fixes: createFixStore(safeStorage()),
+      fixes: startup.fixes,
       onJump: commands.autoAfterJump
     });
     live.locationController.prime(!startup.firstVisit);
@@ -694,7 +691,7 @@ export function createPreviewApp(options: {
     let savedReady = false, packKey = '', packNames = '';
     window.addEventListener('storage', event => {
       ctx.savedPlaces.reload(event);
-      if (event.key === null) {
+      if (event.key === null || event.key === WIPE_KEY) {
         page.disposePermanently();
         window.location.replace(window.location.pathname);
       }
@@ -730,7 +727,6 @@ export function createPreviewApp(options: {
       { close: () => state.pending?.site ? commands.closePoint() : point.close() },
       live.route,
       live.packs && { close: () => void live.packs?.escape() },
-      () => ops.writeUrl('replace'),
       signal,
       { close: () => live.glide?.dismiss() }
     );

@@ -8,7 +8,7 @@ import { readLink } from '@av/state/link';
 import { glideStart } from '../src/glide/start.ts';
 import { lookAhead, nextHour } from '../src/map/ahead.ts';
 import { isTooWide, launchesInView } from '../src/map/launches.ts';
-import { mapStage } from '../src/map/MapView.tsx';
+import { mapStage } from '../src/map/stage.ts';
 import { hidesMap, isMapHidden } from '../src/parts/pane/index.ts';
 import { follow as followLink } from '../src/places/follow.ts';
 import { requestPlace } from '../src/places/open.ts';

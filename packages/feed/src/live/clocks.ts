@@ -10,7 +10,7 @@ type ZoneOf = (lat: number, lon: number) => string;
 
 export class Clocks {
   private readonly now: () => number;
-  /** Time zones by place, rounded to about a kilometre. */
+  /** Exact positions can straddle a civil border even within one map cell. */
   private readonly zones = new Cache<string, string>(500);
   private readonly clocks = new Cache<string, Clock>(20);
   private zoneOf: ZoneOf | null = null;
@@ -42,7 +42,7 @@ export class Clocks {
     const now = this.now();
     const minute = Math.floor(now / MINUTE_MS);
     if (!zoneOf) return this.clocks.of('', () => deviceClock(now, lack), [minute, lack]);
-    const zone = this.zones.of(`${lat.toFixed(2)},${lon.toFixed(2)}`, () => zoneOf(lat, lon));
+    const zone = this.zones.of(`${lat},${lon}`, () => zoneOf(lat, lon));
     return this.clocks.of(zone, () => clockAt(zone, now), [minute]);
   }
 }

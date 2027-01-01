@@ -113,7 +113,8 @@ export type PopKind = 'layer' | 'stale' | 'swallow' | 'view';
 interface HistoryController {
   read(search: string): ReturnType<typeof previewQuery>;
   readView(): PreviewViewState | null;
-  write(state: PreviewUrlState, mode: 'push' | 'replace', allowed: boolean, view?: PreviewViewState): boolean;
+  /** True for an immediate commit. A deferred write also reports its final query to `committed`. */
+  write(state: PreviewUrlState, mode: 'push' | 'replace', view?: PreviewViewState, committed?: (search: string) => void): boolean;
   beginRestore(): number;
   endRestore(generation: number): void;
   cancelRestore(): void;
@@ -123,8 +124,8 @@ interface HistoryController {
   holdLayer(): void;
   /** Drops that entry once the last layer has closed in the app. */
   releaseLayer(): void;
-  /** In-app Back or Forward by `delta` entries, stepping over a held layer entry. */
-  traverse(delta: number): void;
+  /** Step over a held layer entry. If the browser refuses the traversal, finish locally. */
+  traverse(delta: number, fallback?: () => void): void;
   /** Classifies a popstate for `handle`, then runs the work that waited for it. */
   popped(handle: (kind: PopKind) => void): void;
 }
@@ -149,26 +150,40 @@ export function createHistoryController(host: HistoryHost, offline: boolean): Hi
     clearTimeout(timer);
     while (!popping && queue.length) queue.shift()!();
   };
+  const later = (work: () => void) => { if (popping) { queue.push(work); return true; } return false; };
+  // Browsers can rate-limit writes. Only a committed entry can own a Back step.
+  const commit = (mode: 'push' | 'replace', url: string, data: unknown): boolean => {
+    try { host[mode](url, data); return true; } catch { return false; }
+  };
+  const go = (delta: number): boolean => {
+    if (!host.go) return false;
+    try { host.go(delta); return true; } catch { return false; }
+  };
+  // A reload or a blocked pop leaves the layer's entry current with nothing open.
+  const clearLayer = () => {
+    const state = host.state?.();
+    if (held(state)) commit('replace', here(), { ...(state as object), [LAYER]: false });
+  };
+  clearLayer();
   const pop = () => {
     popping = true;
     timer = setTimeout(settle, POP_WAIT_MS);
-    host.go?.(-1);
+    if (!go(-1)) { clearLayer(); settle(); }
   };
-  const later = (work: () => void) => { if (popping) { queue.push(work); return true; } return false; };
-  // A reload or a restored tab with a layer's entry current: nothing is open, so the entry becomes a plain one.
-  if (host.state && held(host.state())) host.replace(here(), { ...(host.state() as object), [LAYER]: false });
-  const write: HistoryController['write'] = (state, mode, allowed, view) => {
-    if (!allowed || active !== null) return false;
-    if (later(() => { write(state, mode, allowed, view); })) return mode === 'push';
+  const write: HistoryController['write'] = (state, mode, view, committed) => {
+    if (active !== null) return false;
+    // A point opened mid-pop closes locally. Reuse a held layer entry or replace the current one.
+    if (later(() => { write(state, !armed && view?.kind === 'point' ? 'replace' : mode, view, committed); })) return false;
     const next = previewUrl(host.pathname(), state);
     const sameUrl = next === here();
     if (sameUrl && (view === undefined || sameView(currentView(), view))) return false;
     const data = view !== undefined ? { avView: view } : undefined;
-    if (view !== undefined) lastView = view;
     // While a layer holds the entry, a replace keeps it held, and a push (a view opened from the layer) takes the entry over.
-    if (armed && mode === 'replace') host.replace(next, { ...data, [LAYER]: true });
-    else if (armed) { armed = false; host.replace(next, data); }
-    else (mode === 'push' ? host.push : host.replace)(next, data);
+    const keep = armed && mode === 'replace';
+    if (!commit(armed ? 'replace' : mode, next, keep ? { ...data, [LAYER]: true } : data)) return false;
+    armed = keep;
+    if (view !== undefined) lastView = view;
+    committed?.(host.search());
     return true;
   };
   const controller: HistoryController = {
@@ -182,20 +197,20 @@ export function createHistoryController(host: HistoryHost, offline: boolean): Hi
     revision() { return revision; },
     holdLayer() {
       if (armed || later(() => controller.holdLayer())) return;
-      armed = true;
-      host.push(here(), { ...(host.state?.() as object | null), [LAYER]: true });
+      armed = commit('push', here(), { ...(host.state?.() as object | null), [LAYER]: true });
     },
     releaseLayer() {
       if (later(() => controller.releaseLayer()) || !armed) return;
       armed = false;
       if (onEntry()) pop();
     },
-    traverse(delta) {
-      if (later(() => controller.traverse(delta))) return;
+    traverse(delta, fallback) {
+      if (later(() => controller.traverse(delta, fallback))) return;
       // From a held entry, one more step back passes it; the layer stays open without one.
+      const wasArmed = armed;
       const by = armed && delta < 0 && onEntry() ? delta - 1 : delta;
       armed = false;
-      host.go?.(by);
+      if (!go(by)) { armed = wasArmed; fallback?.(); }
     },
     popped(handle) {
       if (popping) { popping = false; clearTimeout(timer); handle('swallow'); settle(); return; }

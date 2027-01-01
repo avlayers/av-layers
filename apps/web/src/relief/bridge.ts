@@ -2,7 +2,7 @@
 import type { Pos } from '@av/pilot';
 import type { Route3DController } from '@av/route3d/contract';
 import { closeRelief, frame, isWide, leaveSections, S, setView, toast } from '@av/state';
-import { mapStage } from '../map/MapView.tsx';
+import { mapStage } from '../map/stage.ts';
 import { isDarkMap } from '../paint/look.ts';
 import { covered, type Cover } from '../parts/pane/index.ts';
 
