@@ -4,6 +4,7 @@
  * screen leaves. A failure ends it until the map or the hour changes.
  */
 import { hasFailed, valueOf, type Reading } from '@av/feed';
+import { zoomOf } from '@av/pilot';
 import {
   barHour,
   dayOf,
@@ -43,6 +44,9 @@ interface Reach {
 export const FREE_REACH: Reach = { forward: 6, back: 3, days: 6 };
 /** On a link that can cost data. */
 const METERED_REACH: Reach = { forward: 2, back: 1, days: 1 };
+/** Further out than this the map reads many times more tiles an hour, so only the next hour loads ahead (#2505). */
+const WIDE_ZOOM = 10;
+const NEXT_REACH: Reach = { forward: 1, back: 0, days: 0 };
 /** Hours that load at once, beyond the next one. */
 const AT_ONCE = { free: 2, metered: 1 };
 /** Time and the map are still this long before more than the next hour loads, ms. */
@@ -104,7 +108,10 @@ let lost = { any: 0, room: 0 };
 let share = 1;
 let grownIn = 0;
 
-const reachNow = (): Reach => (isMeteredLink() ? METERED_REACH : FREE_REACH);
+function reachNow(): Reach {
+  if (zoomOf(S.map.k) < WIDE_ZOOM) return NEXT_REACH;
+  return isMeteredLink() ? METERED_REACH : FREE_REACH;
+}
 const sameValues = (a: readonly unknown[], b: readonly unknown[]): boolean =>
   a.length === b.length && a.every((value, i) => value === b[i]);
 const readAhead = (t: number): readonly Reading<unknown>[] => viewFeed().ahead(() => readMap(t), pass);
@@ -157,7 +164,7 @@ function stop(): void {
 }
 function walk(t: number, isSettled: boolean): void {
   const reach = reachNow();
-  const most = reach === METERED_REACH ? AT_ONCE.metered : AT_ONCE.free;
+  const most = reach === FREE_REACH ? AT_ONCE.free : AT_ONCE.metered;
   const used: Record<Queue, number> = { forward: 0, back: 0, days: 0 };
   const seen: Record<Queue, number> = { forward: 0, back: 0, days: 0 };
   const loading: number[] = [];

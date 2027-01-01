@@ -76,6 +76,7 @@ export {
   firstBarDay,
   holdDays,
   moveHours,
+  paceHours,
   pickDay,
   scrubTo,
   shownHour,

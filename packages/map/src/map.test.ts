@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { routeLine, WORLD, xy, type Pos, type View } from '@av/pilot';
 import {
   clampView,
@@ -331,6 +331,19 @@ describe('a coloured picture', () => {
       [0, 0, 0, 0],
       [0, 0, 0, 0]
     ]);
+  });
+  it('reads only new and unanswered places after a move at the same step, with the values of a fresh grid (#2089)', () => {
+    const at = vi.fn((x: number, y: number) => (x === 192 ? null : x + y / 1000));
+    const before = sampleGrid((x, y) => (x === 160 ? undefined : at(x, y)), placesOver([0, 0, 320, 160], 32));
+    at.mockClear();
+    const places = placesOver([96, -64, 416, 96], 32);
+    const moved = sampleGrid(at, places, before);
+    /* 3 new columns over 6 rows, 2 new rows over the 8 old columns, and the unanswered column in the 4 old rows */
+    expect(at).toHaveBeenCalledTimes(3 * 6 + 2 * 8 + 4);
+    expect(moved).toEqual(sampleGrid(at, places));
+    expect(sampleGrid(at, placesOver([0, 0, 320, 160], 16), before).v).toEqual(
+      sampleGrid(at, placesOver([0, 0, 320, 160], 16)).v
+    );
   });
   it('blends with the next hour', () => {
     const grid = sampleGrid(() => 1.5, placesOver([0, 0, 64, 64], 32));

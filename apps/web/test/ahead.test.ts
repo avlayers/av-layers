@@ -1,6 +1,7 @@
 /** The hours of the map that load in advance (map/ahead.ts). */
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, type Feed } from '@av/feed';
+import { scaleOf } from '@av/pilot';
 import { clockNow, S } from '@av/state';
 import { FREE_REACH, hoursAround, SETTLE_MS } from '../src/map/ahead.ts';
 import { changed, feed, NOON, open, pass, settle, use } from './app.ts';
@@ -8,7 +9,8 @@ import { changed, feed, NOON, open, pass, settle, use } from './app.ts';
 /** The hours at which the field of the layer is read, in the clock of the app, while `loads` holds each hour it returns loading for. */
 async function asked(
   loads: (t: number) => boolean,
-  fails: (t: number) => boolean = () => false
+  fails: (t: number) => boolean = () => false,
+  zoom = 11
 ): Promise<() => number[]> {
   const hours = new Set<number>();
   const field: Feed['field'] = (id, ms, ...how) => {
@@ -20,6 +22,7 @@ async function asked(
   };
   await open('layer:climb');
   use(changed({ field }));
+  S.map = { ...S.map, k: scaleOf(zoom) };
   S.t = NOON;
   await settle();
   S.t = NOON - 1;
@@ -78,6 +81,12 @@ describe('the hours ahead', () => {
     } finally {
       Reflect.deleteProperty(navigator, 'connection');
     }
+  });
+  it('are only the next hour far out', async () => {
+    const hours = await asked(() => true, undefined, 9);
+    await pass(SETTLE_MS);
+    await settle();
+    expect(hours()).toEqual([NOON + 1]);
   });
   it('do not load when saving data', async () => {
     Object.assign(navigator, { connection: { saveData: true } });

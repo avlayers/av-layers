@@ -23,6 +23,7 @@ import {
   lazy,
   lazyUntilLoaded,
   loaded,
+  paceHours,
   render,
   S,
   setView,
@@ -40,7 +41,7 @@ import { drawSmallLaunches, placeLaunches } from './launchmarks.ts';
 import { updateLaunches, type Shown } from './launches.ts';
 import { drawAirspace, drawConvergence } from './lines.ts';
 import { Marks, type PlacedExtra } from './Marks.tsx';
-import { isScreenLoading } from './loading.ts';
+import { isScreenLoading, playWind } from './loading.ts';
 import { drawNoData } from './nodata.ts';
 import { isDarkMap, landNow } from '../paint/look.ts';
 import { drawShade } from './shade.ts';
@@ -202,7 +203,7 @@ export function paint(stage: Stage, parts: Parts): void {
       parts,
       updateLaunches(at => isOn(stage, at))
     );
-    lookAhead();
+    if (!paceHours(playWind)) lookAhead();
   }
   /* the 3D view is drawn after the map */
   if (parts === 'all' && S.relief !== 'open') endDraw();

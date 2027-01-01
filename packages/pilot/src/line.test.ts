@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { KREUZJOCH, NEDER } from '../test/zones.ts';
 import { between, boxOf, distance, latLon, lengthOf, WORLD, xNear, xy, type Pos } from './geo.ts';
-import { isSendable, MAX_LENGTH_M, MAX_POINTS, metresTo, placeOn, routeLine, stopsOn, withoutRepeats } from './line.ts';
+import { isSendable, MAX_LENGTH_M, MAX_POINTS, routeLine, withoutRepeats } from './line.ts';
+import { metresTo, placeOn, stopsOn } from './positions.ts';
 import { lineInBox, simplified } from './drawing.ts';
 import { decodeLine, encodeLine, encodePoints } from './polyline.ts';
 
