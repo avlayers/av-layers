@@ -19,7 +19,6 @@ import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { keepFocus } from '../parts/keepFocus.ts';
 import { barHeight } from '../parts/pane/index.ts';
 import { isFlying } from './camera.ts';
-import { drawColours } from './colours.ts';
 import { coversNow } from './covers.ts';
 import { layerAt, sampleStep, xcHour } from './fields.ts';
 import { drawSmallLaunches, placeLaunches } from './launchmarks.ts';
@@ -73,7 +72,8 @@ function paintSheets(stage: Stage): void {
   const { onLand, onColours } = stylesNow();
   stage.el.style.setProperty('--fade', String(S.map.opacity));
   stage.clear('colours');
-  if (layer) drawColours(stage, layer);
+  const weather = weatherOverlay(true);
+  if (layer) weather?.drawColours(stage, layer);
 
   stage.clear('lines');
   drawNoData(stage);
@@ -83,7 +83,7 @@ function paintSheets(stage: Stage): void {
   drawAirspace(stage);
   for (const tool of [...toolsBelow(), openTool()]) tool?.under?.(stage);
   drawConvergence(stage);
-  weatherOverlay(true)?.(stage, onColours);
+  weather?.drawWeather(stage, onColours);
   if (xcField) xc?.drawXcArrows(stage, xcField);
   drawingsIf(hasBarbs() && !barbsOnTop())?.drawBarbs(stage, 'lines', onColours);
   drawShade(stage, onLand);

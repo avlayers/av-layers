@@ -35,73 +35,17 @@ export const pages: Views['pages'] = {
 };
 registerViews({ panes, pages, relief });
 
-defineLazy(['page', 'span', 'section-read'], panes.launch.load);
+/* Only commands available before their view opens need a loader. View-local commands arrive with the feature itself. */
+defineLazy(['page', 'span'], panes.launch.load);
 defineLazy(['board', 'list', 'list-week', 'cell'], panes.board.load);
-defineLazy(
-  ['glide-from', 'glide-goal', 'glide-tune', 'glide-wind', 'glide-at', 'glide-rest', 'glide-route', 'dial'],
-  panes.glide.load
-);
-defineLazy(
-  [
-    'route',
-    'route-set',
-    'route-load',
-    'route-from',
-    'route-page',
-    'route-keep',
-    'route-forget',
-    'route-draw',
-    'route-undo',
-    'route-loop',
-    'route-turn',
-    'route-clear',
-    'route-ground',
-    'route-speed',
-    'route-pick',
-    'route-bend',
-    'route-drop',
-    'route-glide',
-    'route-at',
-    'route-here',
-    'route-file',
-    'route-copy'
-  ],
-  panes.route.load
-);
-defineLazy(['route-xc', 'xc-controlled'], () => Promise.all([panes.route.load(), xcFinder.load()]));
-defineLazy(['zone', 'zone-pick', 'zone-next'], panes.zone.load);
-defineLazy(['frame', 'area-size', 'area-keep'], panes.frame.load);
-defineLazy(
-  [
-    'relief',
-    'stand',
-    'north',
-    'relief-aim',
-    'relief-zoom',
-    'relief-step',
-    'relief-tap',
-    'relief-play',
-    'relief-speed',
-    'relief-mode',
-    'relief-anchor',
-    'relief-menu',
-    'relief-lift',
-    'relief-basemap',
-    'relief-quality'
-  ],
-  relief.load
-);
-defineLazy(
-  ['units', 'words', 'unit', 'heights', 'shade', 'version', 'send-view', 'default-limits'],
-  pages.settings.view.load
-);
-defineLazy(['guide', 'guide-topic'], pages.guide.view.load);
-defineLazy(['install', 'single-keys'], pages.keys.view.load);
-defineLazy(['area-refresh', 'area-stop', 'area-retry', 'area-drop', 'area-policy'], pages.offline.view.load);
-defineLazy(['search', 'go-first', 'go-spot', 'go-town', 'go-launch', 'go-summit', 'find-near'], pages.search.view.load);
-defineLazy(['shared-open'], pages.shared.view.load);
-defineLazy(['choose-landing', 'send-driver'], pages.pickup.view.load);
-defineLazy(['copy-link', 'copy-gps'], () => import('./dom/clipboard.ts'));
+defineLazy(['glide-from'], panes.glide.load);
+defineLazy(['route', 'route-set', 'route-load', 'route-from'], panes.route.load);
+defineLazy(['route-xc'], () => Promise.all([panes.route.load(), xcFinder.load()]));
+defineLazy(['zone'], panes.zone.load);
+defineLazy(['frame'], panes.frame.load);
+defineLazy(['relief', 'stand', 'north', 'relief-aim', 'relief-zoom', 'relief-step', 'relief-tap'], relief.load);
+defineLazy(['units', 'words'], pages.settings.view.load);
+defineLazy(['guide'], pages.guide.view.load);
 defineLazy(['wipe'], () => import('./shell/wipe.ts'));
 
 /** Loads one after the other while the app is idle, so they open at once and work offline. */

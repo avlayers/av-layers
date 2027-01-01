@@ -1,4 +1,5 @@
-/** Clouds, rain and storms on the map, as signs over any layer. */
+/** The coloured layer and weather overlays share the first forecast download. */
+export { drawColours } from './colours.ts';
 import { valueOf, type Field, type Reading } from '@av/feed';
 import { gridStep, isCovering, placesOver, strokeOn, type Places, type Stage } from '@av/map';
 import { isStormy, isWet, RULES } from '@av/air';
