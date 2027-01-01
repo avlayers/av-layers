@@ -904,6 +904,39 @@ it.each(['numeric', 'preparation'] as const)('continues the coarse horizon after
   held.release();
 });
 
+it.each(['return', 'pressure'])('releases distant parked hours first on a detail miss, then handles %s', async next => {
+  wind.overview = true;
+  const { f } = await settled(false);
+  const previous = f.session.installed!.source;
+  const neighbour = wind.sources.find(source => source.frame === 'f1')!;
+  const distant = wind.sources.find(source => source.frame === 'f2')!;
+  f.session.preferFrames(['f0', 'f1']);
+  f.setBounds([46, 40, 47, 41]); f.session.update();
+  await run(200);
+  const shown = f.session.installed!.source;
+  expect(shown).not.toBe(previous);
+  const miss = async () => {
+    const upgrade = wind.sources.find(source => source.request?.finerThan && !source.request.signal.aborted && !source.settled)!;
+    upgrade.reject!(new WindCapacityError(undefined, 'numeric'));
+    await run(200);
+    expect(f.session.installed?.source).toBe(shown);
+  };
+  await miss();
+  expect(distant.disposed).toBe(1);
+  expect(neighbour.disposed).toBe(0);
+  if (next === 'return') {
+    f.setBounds([44, 40, 45, 41]); f.session.update();
+    expect(f.session.installed?.source).toBe(previous);
+    expect(loads('f1')).toBe(2);
+  } else {
+    await miss();
+    expect(neighbour.disposed).toBe(1);
+    const attempts = wind.sources.length;
+    await miss();
+    expect(wind.sources).toHaveLength(attempts);
+  }
+});
+
 it.each(['time', 'view', 'build', 'height'] as const)('cancels an upgrade on %s change and ignores its late failure', async change => {
   wind.overview = wind.deferred = true;
   const f = horizon(); f.session.update(); wind.sources[0]!.resolve!('ready');

@@ -685,10 +685,12 @@ export function createWindSession(options: WindSessionOptions): WindSession {
           if (upgrade === attempt) upgrade = null;
           if (!adopted) { source.dispose(); scheduleWarm(); }
           if (failure) {
-            // Parked jobs from the previous view can pin cache bytes and block detail admission: drop them and retry once.
-            let dropped = false;
-            for (const [key, stale] of [...parked]) if (stale !== installed) { parked.delete(key); dispose(stale); dropped = true; }
-            if (dropped) {
+            // A pan back reuses the previous view's tiles. Release distant hours first, then the rest if detail still cannot fit.
+            const idle = [...parked].filter(([, stale]) => stale !== installed);
+            if (idle.length) {
+              const near = new Set(allowedFrames());
+              const distant = idle.filter(([frame]) => !near.has(frame));
+              for (const [frame, stale] of distant.length ? distant : idle) { parked.delete(frame); dispose(stale); }
               options.cache.evictUnreferenced?.();
               upgradeKey = ''; upgradeBlocked = null;
               schedule();
