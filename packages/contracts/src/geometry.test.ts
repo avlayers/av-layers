@@ -123,7 +123,7 @@ describe('native spherical grid geometry', () => {
     expect(geographicToGrid(INDEXED_GRID, 10.125, 179.875)).toEqual({ x: 1439.5, y: 319.5 });
     expect(geographicToGrid(INDEXED_GRID, 90, 180)).toEqual({ x: 0, y: -0 });
     const mask: CoverageMask = { grid: { ...INDEXED_GRID, width: 2, height: 2, lon0: 0, lat0: 71, dx: 1, dy: -1, wrapLongitude: false },
-      output: Uint8Array.of(15), halo: Uint8Array.of(0), tiles: Uint8Array.of(1), maxZoom: 0 };
+      output: Uint8Array.of(15), halo: Uint8Array.of(0), maxZoom: 0 };
     expect([isCovered(mask, 70.5, 0.5), isCovered({ ...mask, bounds: [-180, -55, 180, 65] }, 70.5, 0.5)]).toEqual([true, false]);
     const dateline = [170, -10, -170, 10] as const;
     expect([withinGeographicBounds(0, 179, dateline), withinGeographicBounds(0, -179, dateline), withinGeographicBounds(0, 0, dateline),

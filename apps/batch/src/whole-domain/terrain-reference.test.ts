@@ -73,7 +73,7 @@ async function fixture() {
     for (let i = 0; i < cells; i++) setBit(output, i);
     return { output, halo: new Uint8Array(output.length) };
   };
-  const mask: CoverageMask = { grid: native, bounds: product.bounds, maxZoom: 0, tiles: Uint8Array.of(1), ...dense(native.width * native.height) };
+  const mask: CoverageMask = { grid: native, bounds: product.bounds, maxZoom: 0, ...dense(native.width * native.height) };
   const fineMask = {
     grid: plan.fine,
     bounds: product.bounds,

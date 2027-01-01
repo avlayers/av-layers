@@ -28,7 +28,7 @@ const cellCount = product.grid.width * product.grid.height;
 export const mask: CoverageMask = {
   grid: product.grid, bounds: product.bounds, maxZoom: 0,
   output: new Uint8Array(Math.ceil(cellCount / 8)),
-  halo: new Uint8Array(Math.ceil(cellCount / 8)), tiles: Uint8Array.of(1)
+  halo: new Uint8Array(Math.ceil(cellCount / 8))
 };
 for (let index = 0; index < cellCount - 1; index++) setBit(mask.output, index);
 setBit(mask.halo, cellCount - 1);

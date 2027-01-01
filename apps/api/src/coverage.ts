@@ -140,7 +140,7 @@ export async function resolveSparseCoverage(bucket: R2Bucket, surface: ForecastS
         const coverage = decodeSparseCoverage(sparse, descriptor.gridHash);
         if (coverage.width !== descriptor.grid.width || coverage.height !== descriptor.grid.height || coverage.wrapLongitude !== descriptor.grid.wrapLongitude || !coverage.blockIds.length) throw new CoverageError('Sparse coverage grid mismatch');
         assertSparseCoverageHalo(coverage);
-        const mask: SparseCoverageMask = { grid: descriptor.grid, bounds: descriptor.bounds, maxZoom: descriptor.maxZoom, coverage, tiles: new Uint8Array(0) };
+        const mask: SparseCoverageMask = { grid: descriptor.grid, bounds: descriptor.bounds, maxZoom: descriptor.maxZoom, coverage };
         const layouts = new Map(channelCounts.map(count => [count, prepareShardedSamplePackLayout(mask.grid, coverage.blockIds, count)]));
         const result: ResolvedSparseCoverage = { descriptor, mask, layouts, profileLayouts: new Map(), groups: [] };
         const actual = sparseRetainedBytes(result);
@@ -343,7 +343,7 @@ async function loadPagedPointCoverage(bucket: R2Bucket, surface: ForecastSurface
     }
     return {
       descriptor, groups, layouts, profileLayouts,
-      mask: { grid: descriptor.grid, bounds: descriptor.bounds, maxZoom: descriptor.maxZoom, coverage, tiles: new Uint8Array(0) }
+      mask: { grid: descriptor.grid, bounds: descriptor.bounds, maxZoom: descriptor.maxZoom, coverage }
     };
   } finally { release(); }
 }

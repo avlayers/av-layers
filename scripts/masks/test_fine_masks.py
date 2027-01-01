@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 import hashlib
 import json
-import math
 import os
 import struct
 import subprocess
@@ -14,18 +13,12 @@ import build_fine_masks as fine_masks
 import build_masks
 from argparse import Namespace
 from pyproj import Transformer
-from shapely import segmentize
-from tile_pyramid import build_tiles, max_native_zoom
 from shapely.geometry import box
 from shapely.ops import unary_union
 from shapely.ops import transform
 
 
-def tile_lat(y, n):
-    return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / n))))
-
-
-def reference(grid, bounds, admitted, excluded, zoom):
+def reference(grid, bounds, admitted, excluded):
     width, height = grid['width'], grid['height']
     west, south, east, north = bounds
     output = set()
@@ -53,18 +46,7 @@ def reference(grid, bounds, admitted, excluded, zoom):
                     xx %= width
                 if 0 <= xx < width and 0 <= yy < height and (xx, yy) not in output:
                     halo.add((xx, yy))
-    tile_bits = bytearray(sum(4 ** z for z in range(zoom + 1)))
-    all_parts = [part for parts in footprints.values() for part in parts]
-    offset = 0
-    for z in range(zoom + 1):
-        n = 2 ** z
-        for y in range(n):
-            for x in range(n):
-                tile = box(-180 + x * 360 / n, tile_lat(y + 1, n),
-                           -180 + (x + 1) * 360 / n, tile_lat(y, n))
-                tile_bits[offset + y * n + x] = any(part.intersects(tile) for part in all_parts)
-        offset += n * n
-    return output, halo, build_masks.pack_bits(tile_bits)
+    return output, halo
 
 
 def unpack(data):
@@ -96,7 +78,6 @@ def check_typescript(settings, k, result):
         directory.mkdir(parents=True)
         (directory / 'manifest.json').write_bytes(descriptor)
         (directory / 'sparse.bin').write_bytes(result['sparseBytes'])
-        (directory / 'tiles.bin').write_bytes(result['tilesBytes'])
         subprocess.run(['node', '--import', 'tsx', 'scripts/masks/check_fine_masks.ts', tmp, digest], check=True)
 
 
@@ -138,26 +119,22 @@ class FineMasksTest(unittest.TestCase):
         self.assertEqual(halo, expected_halo)
         check_typescript(settings, 2, result)
 
-    def test_projected_tiles_clip_curved_source_footprint(self):
+    def test_projected_native_hierarchy_covers_every_cell(self):
         settings = self.projected_settings(step=30000)
         bounds = tuple(settings['coverage'][key] for key in ('west', 'south', 'east', 'north'))
         result = self.projected_hierarchy(settings, [box(*bounds)], [], k=1)
         self.assertEqual(len(unpack(result['sparseBytes'])[0]), 33 * 20)
-        grid = settings['grid']
-        rectangle = box(grid['x0M'] - 15000, grid['y0M'] - 15000,
-                        grid['x0M'] + 32.5 * 30000, grid['y0M'] + 19.5 * 30000)
-        reference = transform(self.projected_inverse(), segmentize(rectangle, 1000))
-        zoom, missed_corners = 8, 0
-        n, offset = 1 << zoom, sum(4**z for z in range(zoom))
-        for y in range(n):
-            for x in range(n):
-                tile = box(-180 + x * 360 / n, tile_lat(y + 1, n), -180 + (x + 1) * 360 / n, tile_lat(y, n))
-                expected = reference.intersects(tile)
-                index = offset + y * n + x
-                self.assertEqual(bool(result['tilesBytes'][index >> 3] & (1 << (index & 7))), expected)
-                missed_corners += box(*reference.bounds).intersects(tile) and not expected
-        self.assertGreater(missed_corners, 0)
         check_typescript(settings, 1, result)
+
+    def test_maximum_native_zoom_comes_from_wire_contract(self):
+        settings = self.projected_settings()
+        for zoom in (-1, build_masks.max_native_zoom() + 1, 1.5):
+            settings['coverage']['maxNativeZoom'] = zoom
+            with self.assertRaisesRegex(ValueError, 'Invalid maximum native zoom'):
+                fine_masks.build_hierarchy(settings, 1, None)
+        settings['coverage']['maxNativeZoom'] = build_masks.max_native_zoom()
+        bounds = tuple(settings['coverage'][key] for key in ('west', 'south', 'east', 'north'))
+        check_typescript(settings, 1, self.projected_hierarchy(settings, [box(*bounds)], [], k=1))
 
     def test_projected_native_dense_view_checks_actual_footprint(self):
         settings = self.projected_settings()
@@ -212,15 +189,10 @@ class FineMasksTest(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, 'Unknown model'):
                     build_masks.model_settings(path, model)
 
-    def test_tile_pyramid_bounds_come_from_wire_contract(self):
-        for zoom in (-1, max_native_zoom() + 1, 1.5, True):
-            with self.assertRaises(ValueError):
-                build_tiles({}, {}, (), zoom)
-
-    def run_case(self, grid, bounds, admitted, excluded, k=1, zoom=3, strict=None, included=None):
+    def run_case(self, grid, bounds, admitted, excluded, k=1, strict=None, included=None):
         settings = {'modelId': 'test', 'coverageDir': 'coverage/test', 'grid': grid,
                     'coverage': {'id': 'test', 'description': 'test', 'west': bounds[0], 'south': bounds[1],
-                                 'east': bounds[2], 'north': bounds[3], 'maxNativeZoom': zoom,
+                                 'east': bounds[2], 'north': bounds[3], 'maxNativeZoom': 3,
                                  'seaBufferMeters': 0, 'excludedA3': [], 'excludedContinents': []}}
         admitted_union = unary_union(admitted)
         excluded = build_masks.Exclusions(unary_union(excluded), None if strict is None else unary_union(strict),
@@ -233,17 +205,10 @@ class FineMasksTest(unittest.TestCase):
              patch.object(build_masks, 'load_features', return_value=(admitted, excluded, [], [])), \
              patch.object(build_masks, 'build_tile_geometry', side_effect=tile):
             result = fine_masks.build_hierarchy(settings, k, None)
-        expected_out, expected_halo, expected_tiles = reference(result['fine'], bounds, admitted_union, excluded, 3)
+        expected_out, expected_halo = reference(result['fine'], bounds, admitted_union, excluded)
         actual_out, actual_halo = unpack(result['sparseBytes'])
         self.assertEqual(actual_out, expected_out)
         self.assertEqual(actual_halo, expected_halo)
-        if zoom == 3:
-            self.assertEqual(result['tilesBytes'], expected_tiles)
-        else:
-            prefix = bytearray(result['tilesBytes'][:len(expected_tiles)])
-            prefix[-1] &= (1 << (sum(4 ** z for z in range(4)) % 8)) - 1
-            self.assertEqual(prefix, expected_tiles)
-            self.assertTrue(any(result['tilesBytes'][len(expected_tiles):]))
         self.assertTrue(actual_out)
         check_typescript(settings, k, result)
         return actual_out, actual_halo
@@ -295,15 +260,10 @@ class FineMasksTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             fine_masks.fine_grid(grid, 1)
 
-    def test_subdivision_and_tile_boundaries(self):
+    def test_subdivision_boundaries(self):
         grid = {'kind': 'regular-latlon', 'width': 21, 'height': 21, 'earthRadiusM': 6371229,
                 'lon0': -10, 'lat0': 10, 'dx': 1, 'dy': -1, 'wrapLongitude': False}
         self.run_case(grid, (-10, -10, 10, 10), [box(-0.1, -0.1, 0.1, 0.1)], [], k=2)
-
-    def test_zoom_ten_preserves_cells_and_prior_tiles(self):
-        grid = {'kind': 'regular-latlon', 'width': 3, 'height': 3, 'earthRadiusM': 6371229,
-                'lon0': 0, 'lat0': 1, 'dx': 0.5, 'dy': -0.5, 'wrapLongitude': False}
-        self.run_case(grid, (0, 0, 1, 1), [box(0.1, 0.1, 0.9, 0.9)], [], zoom=10)
 
     @unittest.skipUnless(os.environ.get('FINE_MASK_REAL_SOURCE'), 'set FINE_MASK_REAL_SOURCE for pinned source smoke')
     def test_pinned_source_smoke(self):
@@ -324,9 +284,8 @@ class FineMasksTest(unittest.TestCase):
                     geom = build_masks.build_tile_geometry(admitted, lon, lat, 32, 40, 50000, -8, 0, False)
                     if geom is not None:
                         tiles.append(geom)
-            out, halo, tile_bits = reference(result['fine'], bounds, unary_union(tiles), excluded, 3)
+            out, halo = reference(result['fine'], bounds, unary_union(tiles), excluded)
             self.assertEqual(unpack(result['sparseBytes']), (out, halo))
-            self.assertEqual(result['tilesBytes'], tile_bits)
             self.assertGreater(len(out), 0)
             self.assertEqual(result['source']['sha256'], build_masks.SOURCE_SHA256)
             check_typescript(settings, 1, result)

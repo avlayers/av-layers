@@ -9,7 +9,7 @@ describe('frame derivation', () => {
   function fixture(hour = 12): { input: IsobaricFrame; mask: CoverageMask; index: number } {
     const index = 360 * INDEXED_GRID.width + 720;
     const bits = Math.ceil(INDEXED_GRID.width * INDEXED_GRID.height / 8);
-    const mask: CoverageMask = { grid: INDEXED_GRID, output: new Uint8Array(bits), halo: new Uint8Array(bits), tiles: new Uint8Array(1), maxZoom: 0 };
+    const mask: CoverageMask = { grid: INDEXED_GRID, output: new Uint8Array(bits), halo: new Uint8Array(bits), maxZoom: 0 };
     setBit(mask.output, index); setBit(mask.halo, index + 1);
     const values = (v: number) => new Float32Array([v, v]);
     const missing = () => new Uint8Array(2);

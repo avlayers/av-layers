@@ -95,10 +95,6 @@
     "sparse": {
       "bytes": 318660,
       "sha256": "f8d95ddc45eba35f8617dda1c1881887eb7a6fbc6e2af09349cf75e66000fd4e"
-    },
-    "tiles": {
-      "bytes": 174763,
-      "sha256": "a7d2fd374b994a88fea29a45bc4d30ae9d8ed90c5e77a2d675b8f0fe98a2e8de"
     }
   },
   "generator": {
@@ -107,7 +103,6 @@
     "policySha256": "59ea53b47bdc63e0d1dad93bc20bf9e41c37cd981b477aed47f1f65e042187c0",
     "python": "3.12.3",
     "geometrySha256": "c17143a8e894061f23b5025aff68756352ca347eafabcc7b587e8c818802990e",
-    "tilesSha256": "49b028ecd3c84aa40ef2b83271128ba2309f7643e42dceb61c8353ab69f42736",
     "geos": "3.13.1",
     "proj": "9.5.1",
     "packages": {
@@ -121,5 +116,8 @@
       "--k",
       "1"
     ]
-  }
+  },
+  "edits": [
+    "#2113: tiles.bin and every tile entry removed by script after this build; output, halo and sparse bytes are unchanged."
+  ]
 }

@@ -203,7 +203,7 @@ async function coverageDependencies(coverage: WholeDomainPrepared['native']): Pr
   const paged = await encodePagedSparseCoverage(coverage.mask.coverage, coverage.mask.grid, coverage.hash, coverage.descriptor.files.sparse.sha256);
   return [
     { key: `${prefix}/manifest.json`, bytes: coverage.bytes.length, sha256: coverage.hash },
-    ...(['sparse', 'tiles'] as const).map(name => ({ key: `${prefix}/${name}.bin`, ...coverage.descriptor.files[name] })),
+    { key: `${prefix}/sparse.bin`, ...coverage.descriptor.files.sparse },
     { key: `${prefix}/paged-v1/root.json`, bytes: paged.rootBytes.length, sha256: sha256(paged.rootBytes) },
     ...paged.root.pages.map((page, index) => ({ key: `${prefix}/paged-v1/p${index}.bin`, bytes: page.bytes, sha256: page.sha256 }))
   ];
@@ -353,7 +353,7 @@ async function admitPlan(plan: BuildPlan, inputs: ForecastInputs & Pick<BuildOpt
   if (!resume && now >= Date.parse(plan.deadlineAt)) throw new Error('Forecast plan exceeds elapsed-time budget; start a new build');
   const prepared = await loadFrozenWholeDomain({ product, frozen: plan.wholeDomain, out: resolve(inputs.out), maxLevels: provider.maxLevels, signal: inputs.signal });
   if (plan.coverageHash !== prepared.native.hash || mask.maxZoom !== prepared.nativeMask.maxZoom
-      || (['output', 'halo', 'tiles'] as const).some(name => {
+      || (['output', 'halo'] as const).some(name => {
         const bytes = mask[name];
         return !Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).equals(prepared.nativeMask[name]);
       })) throw new Error('Forecast plan coverage changed');
@@ -398,7 +398,7 @@ async function uploadShardFiles(root: string, store: ObjectStorage, files: reado
 }
 
 const PLAN_DEPENDENCY_KEY = [
-  /^coverage\/[a-f0-9]{64}\/(manifest\.json|sparse\.bin|tiles\.bin|paged-v1\/(root\.json|p\d+\.bin))$/,
+  /^coverage\/[a-f0-9]{64}\/(manifest\.json|sparse\.bin|paged-v1\/(root\.json|p\d+\.bin))$/,
   /^terrain\/prepared\/(?:reference\/)?[a-f0-9]{64}\/[a-z0-9.-]+$/
 ];
 

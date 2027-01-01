@@ -89,7 +89,7 @@ export async function readSurfaceMask(store: BuildStore, surface: ForecastSurfac
   const coverage = decodeSparseCoverage(sparse.bytes, surface.gridHash), binding = { grid, gridHash, coverageHash: hash, blockIds: coverage.blockIds };
   assertSampleLayoutBindingV5(surface, binding);
   if (surface.profiles) assertProfileLayoutBindingV5(surface, binding);
-  return { grid: surface.grid, bounds, coverage, tiles: new Uint8Array(0), maxZoom };
+  return { grid: surface.grid, bounds, coverage, maxZoom };
 }
 
 /** Joins byte ranges at most `maxGapBytes` apart into spans of at most `maxSpanBytes`. */

@@ -34,7 +34,7 @@ interface WholeDomainFrozenPlan {
 
 function sharedFineCoverage(fine: WholeDomainCoverage): WholeDomainCoverage {
   const coverage = fine.mask.coverage;
-  return { ...fine, mask: { ...fine.mask, tiles: toShared(fine.mask.tiles), coverage: { ...coverage,
+  return { ...fine, mask: { ...fine.mask, coverage: { ...coverage,
     blockIds: toShared(coverage.blockIds), offsets: toShared(coverage.offsets), output: toShared(coverage.output), halo: toShared(coverage.halo) } } };
 }
 
@@ -112,7 +112,7 @@ function assemblePrepared(plan: WholeDomainPrepared['plan'], nativeMask: Coverag
 }
 
 export function denseCoverageMask(mask: SparseCoverageMask): CoverageMask {
-  return { grid: mask.grid, bounds: mask.bounds, output: dense(mask, 'output'), halo: dense(mask, 'halo'), tiles: mask.tiles, maxZoom: mask.maxZoom };
+  return { grid: mask.grid, bounds: mask.bounds, output: dense(mask, 'output'), halo: dense(mask, 'halo'), maxZoom: mask.maxZoom };
 }
 function dense(mask: SparseCoverageMask, name: 'output' | 'halo'): Uint8Array {
   const coverage = mask.coverage, cells = coverage.width * coverage.height, bits = new Uint8Array(Math.ceil(cells / 8)), size = SAMPLE_BLOCK_SIZE, columns = Math.ceil(coverage.width / size), blockBytes = size * size / 8;

@@ -28,7 +28,7 @@
       "surfaces": [
         {
           "kind": "native",
-          "coverage": "9e4c8d89d112ea6b1abbc715fb255cf9a8d6219985f7720ada73680cc5f690f0",
+          "coverage": "883fff827fa386e19bce4f6aea7d2aae42fb246000ed6bd12165fed24279511d",
           "samples": [
             "f5c76b931e34b4a1471d3064eb0134454821b98227849452fc22090252cd43a0"
           ],
@@ -38,7 +38,7 @@
         },
         {
           "kind": "fine",
-          "coverage": "c70e5c64deaf00d05beb7bbd229441e69bd48e25b185b24d9041d61853a4c95d",
+          "coverage": "b23c691f535db7b5a05f14ca0dc2a8154bd4c37c0e0779b78b59500534f60174",
           "samples": [
             "a1cbf640412cb5e19857524ad9176f4f088f8d7c247db5e86be393c5dcf0326f"
           ]
@@ -77,7 +77,7 @@
       "surfaces": [
         {
           "kind": "native",
-          "coverage": "153882d455a315a541544fd0eac617750dea4c6bf187bf40a5b985c8b241dbc9",
+          "coverage": "5b79a77164b6388efcadee690675a5e02f040efe38927b2a8a46f1afa6754c01",
           "samples": [
             "50c61399fb1abdbd3021459c4cc1369eef5b90529a74311fdbe26e988b9bc214"
           ],
@@ -87,7 +87,7 @@
         },
         {
           "kind": "fine",
-          "coverage": "a2b9a55c1bffbe2d29c19e9478e5890584c9a0978de7cb864a49fd6bdf1737d4",
+          "coverage": "4f35548bf8eb537ac0182ac63ed6ba235cf3f314e4528a673674be1794563e8d",
           "samples": [
             "1562c2fec398fea57729017e918a391d4339fb4feabf45ad5f3b27d504428718"
           ]
@@ -126,7 +126,7 @@
       "surfaces": [
         {
           "kind": "native",
-          "coverage": "944288be21af0946bb4e3c8c3e30064f61f26d18c4eb0ef324649ac175009c76",
+          "coverage": "e0c2fcefa49c71b82adcc5f26a7c0b4dff35ce47dbc34c8c99c50bbcc2a7e994",
           "samples": [
             "41f12c207bb9a50855260affbba0149b49f07438b62e0fe410a919413f482d56"
           ],
@@ -136,7 +136,7 @@
         },
         {
           "kind": "fine",
-          "coverage": "ed908587eb8badb72410e7f66f43c16fbf176411907d0088e29214b1a0b6b6ef",
+          "coverage": "140b1349f33e74e00af6fe6ea8570d591cbc369d42de411808b4ff3d3f5a9c34",
           "samples": [
             "56607ebfe661e362f7b9caf3aac4e08c38082bb23f2f0cffeac5494b7f71cbdd"
           ]

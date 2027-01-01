@@ -40,7 +40,7 @@ async function fixture() {
     for (let index = 0; index < cells; index++) setBit(output, index);
     return { output, halo: new Uint8Array(output.length) };
   };
-  const mask: CoverageMask = { grid: native, bounds: product.bounds, maxZoom: 0, tiles: Uint8Array.of(1), ...dense(6) };
+  const mask: CoverageMask = { grid: native, bounds: product.bounds, maxZoom: 0, ...dense(6) };
   const fineMask = { grid, bounds: product.bounds, maxZoom: 0, tiles: Uint8Array.of(1),
     coverage: sparseCoverageFromDense({ ...grid, gridHash: sha256(canonicalGridJson(grid)), ...dense(grid.width * grid.height) }) };
   const fine = { mask: fineMask, ...describeSparseCoverage(fineMask, product) };
