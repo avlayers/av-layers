@@ -1392,6 +1392,28 @@ describe('LaunchPage model switching', () => {
     expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
   });
 
+  it('resumes an interrupted day after the new manifest fails and ignores late progress from the discarded loader', async () => {
+    const build = makeBuild(), series = makeSeries(build, METRICS.gfs);
+    const old = deferred<void>();
+    mocks.latest.mockResolvedValueOnce(build).mockRejectedValueOnce(new Error('unavailable'));
+    mocks.seriesLoad.mockImplementationOnce(async (_build, _frame, callbacks) => {
+      const partial = { ...series, frames: series.frames.slice(0, 1) };
+      callbacks.onProgress(partial, series.frames.length, true);
+      await old.promise;
+      callbacks.onProgress(partial, series.frames.length, false);
+    });
+    mountPage({ route: makeRoute({ span: '1d' }) });
+    await flushEffects();
+    switchModel('icon-eu');
+    await flushEffects();
+    old.resolve();
+    await flushEffects();
+    expect(modelSelect().value).toBe('gfs');
+    expect(mocks.seriesLoad.mock.calls.map(([b, , , horizon]) => [b.manifest.model, horizon])).toEqual([['gfs', 'day'], ['gfs', 'day']]);
+    expect(mocks.deckRefresh.mock.lastCall?.[0].frames).toHaveLength(series.frames.length);
+    expect(mocks.deckRefresh.mock.lastCall?.[1].loading).toBe(false);
+  });
+
   it('1d -> A -> B (fail) -> 3d: restores full-horizon loading for reverted A without committing under B', async () => {
     const buildA = makeBuild();
     const buildB = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');

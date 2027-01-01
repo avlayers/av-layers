@@ -372,8 +372,8 @@ export function LaunchPage({
     setSeriesState(snap);
   };
 
-  // 3. Stream full horizon for the active committed controller
-  const loadFullHorizon = useMemo(() => (expectedGen = loadGenRef.current) => {
+  // 3. Extend the committed stream, or resume its day after an interrupted switch.
+  const loadHorizon = useMemo(() => (horizon: 'day' | 'forecast' = 'forecast', expectedGen = loadGenRef.current) => {
     const { build: b, seriesState: s, point: pt, expired: isExp, frameId: fid } = live.current;
     if (!b || !s || s.buildId !== b.manifest.buildId || !pt || isExp || fullHorizonLoaded.current || loadGenRef.current !== expectedGen) return;
     let ctrl = seriesCtrlRef.current;
@@ -384,8 +384,8 @@ export function LaunchPage({
     }
     const activeCtrl = ctrl, buildId = b.manifest.buildId;
     const ok = () => loadGenRef.current === expectedGen && seriesCtrlRef.current === activeCtrl;
-    fullHorizonLoaded.current = true;
-    void activeCtrl.load('forecast', fid ?? activeCtrl.frameId, {
+    fullHorizonLoaded.current = horizon === 'forecast';
+    void activeCtrl.load(horizon, fid ?? activeCtrl.frameId, {
       onLoading: () => { if (ok()) setSeriesBusy(buildId, true); },
       onProgress: (next, total, loading) => { if (ok()) setSeriesSnap(buildId, next, total, loading); },
       onError: msg => { if (ok()) { setSeriesError(msg); setSeriesBusy(buildId, false); } }
@@ -418,7 +418,7 @@ export function LaunchPage({
         onProgress(next, total, loading) {
           if (!current()) return;
           setSeriesSnap(buildId, next, total, loading);
-          if (!loading && live.current.span === '3d') loadFullHorizon(gen);
+          if (!loading && live.current.span === '3d') loadHorizon('forecast', gen);
         },
         onError(msg) {
           if (!current()) return;
@@ -498,7 +498,7 @@ export function LaunchPage({
     if (seriesError !== null) {
       setSeriesError(null);
       fullHorizonLoaded.current = false;
-      loadFullHorizon();
+      loadHorizon();
     } else if (!expired && build && switchError?.replacing === build.manifest.buildId) {
       void updateRun(build);
     } else {
@@ -701,10 +701,13 @@ export function LaunchPage({
     seriesCtrlRef.current?.followMapFrame(frameId);
   }, [frameId]);
 
-  // Trigger full horizon if user switches to 3d after day loaded
+  // A model switch stops any unfinished stream. If it fails, the retained snapshot
+  // still needs its remaining frames, even when the pilot stayed on the one-day chart.
   useEffect(() => {
-    if (span === '3d' && series && !seriesLoading && !isSwitching && !expired && seriesError === null) loadFullHorizon();
-  }, [expired, isSwitching, loadFullHorizon, series, seriesError, seriesLoading, span]);
+    if (!series || seriesLoading || isSwitching || expired || seriesError !== null) return;
+    if (span === '3d') loadHorizon();
+    else if (switchError && !seriesCtrlRef.current) loadHorizon(hasMapFrame(build, frameId) ? 'day' : 'forecast');
+  }, [build, expired, frameId, isSwitching, loadHorizon, series, seriesError, seriesLoading, span, switchError]);
 
   // The hill's terrain tiles (130-480 kB) wait until the forecast has loaded and the page idles; Save-Data skips them.
   const [hillReady, setHillReady] = useState(false);
@@ -730,7 +733,7 @@ export function LaunchPage({
       viewMode: span,
       onFrame: selectFrame,
       onViewModeChange: setSpan,
-      onRequestFullHorizon: () => { if (build === interactiveBuild.current) loadFullHorizon(); },
+      onRequestFullHorizon: () => { if (build === interactiveBuild.current) loadHorizon(); },
       onVisibleDaysChange: setVisibleDays,
       onSoundingAvailable: setHasSounding,
       above: reference === 'agl',
@@ -749,7 +752,7 @@ export function LaunchPage({
     } else {
       deckRef.current.refresh(series, opts);
     }
-  }, [airspace, build, expired, frameId, hillReady, loadFullHorizon, reference, selectFrame, series, seriesLoading, site, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
+  }, [airspace, build, expired, frameId, hillReady, loadHorizon, reference, selectFrame, series, seriesLoading, site, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
 
   // Dispose deck when build, expiry, or coordinates change
   useEffect(() => () => {
