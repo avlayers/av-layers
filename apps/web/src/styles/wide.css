@@ -16,13 +16,19 @@
   .wide > * {
     pointer-events: auto;
   }
-  /* the values below the mouse */
-  /* placed by transform alone, so following the mouse through a pan lays nothing out */
+  /* the values below the mouse, placed by transform alone, so following the mouse through a pan lays nothing out */
   .wide > .pointed {
     position: absolute;
     top: 0;
     left: 0;
     z-index: var(--wm-z-buttons);
+    transform: translate(var(--x), var(--y)) translate(-50%, calc(-100% - 14px));
+  }
+  .wide > .pointed[data-side='below'] {
+    transform: translate(var(--x), var(--y)) translate(-50%, 24px);
+  }
+  /* the values of the map at a point: under the mouse, or at the centre on a phone (map.css) */
+  .pointed {
     display: flex;
     align-items: center;
     gap: var(--wm-space-md);
@@ -36,10 +42,6 @@
     box-shadow: var(--wm-shadow-mark);
     pointer-events: none;
     white-space: nowrap;
-    transform: translate(var(--x), var(--y)) translate(-50%, calc(-100% - 14px));
-  }
-  .pointed[data-side='below'] {
-    transform: translate(var(--x), var(--y)) translate(-50%, 24px);
   }
   .pointed > span {
     display: flex;

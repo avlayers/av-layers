@@ -6,16 +6,24 @@ import { Key } from '../layers/Key.tsx';
 import { WindHeight } from '../layers/WindHeight.tsx';
 import { Starts } from '../map/starts.tsx';
 import { LayersButton, ReliefButton, ReliefTools, WayOut } from '../parts/doors.tsx';
-import { attachPane, buttonRows, hasLegend } from '../parts/pane/index.ts';
+import { attachPane, buttonRows, hasLegend, isMapHidden } from '../parts/pane/index.ts';
 import { paneView, type PaneView } from '../parts/panes.ts';
 import { Safe } from '../parts/Safe.tsx';
 import { Waiting } from '../parts/Waiting.tsx';
 import { TimeBar } from '../timebar/TimeBar.tsx';
 import { Credit } from '../map/Credit.tsx';
+import { centreView } from '../map/middle.ts';
 import { Signal } from './Signal.tsx';
 import { SettingsButton } from './SettingsButton.tsx';
 
 type View = PaneView | null;
+/** The values at the centre of the map: not while a place, a route or a glide reads its own point. */
+function CentreValues() {
+  const pane = inPane();
+  if ((pane && pane !== 'layers' && pane !== 'board') || isIn3d() || isMapHidden()) return null;
+  const Centre = centreView();
+  return Centre && <Centre />;
+}
 /**
  * The buttons are at the same places in every pane: the way out and the search at the top, the 3D view and the layers above the pane. On a map
  * without room for all of them the layers come first, then the search and the 3D view. Without a pane there are three more.
@@ -104,6 +112,7 @@ export function Phone() {
   return (
     <>
       <Signal />
+      <CentreValues />
       <Corners view={view} />
       <WindHeight />
       <div class="low">

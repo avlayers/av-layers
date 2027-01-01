@@ -223,6 +223,7 @@ describe('the colours', () => {
     expect(drawnColours()!.at).toBe(NOON + 0.5);
   });
   it('read each hour once, whatever else loads', async () => {
+    resize(DESKTOP); /* without a phone's values at the centre, which read a point */
     let reads = 0;
     const counted = perObject((field: Field) => ({
       ...field,
