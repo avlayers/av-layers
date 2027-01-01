@@ -600,6 +600,11 @@ export class WindDataSource {
       if (admits(coreWinds, coreFines)) { box = core; winds = coreWinds; fines = coreFines; coreNarrowed = true; }
     }
     if ((!overviewOnly || !descriptor.overview?.length) && winds && fines && admits(winds, fines)) {
+      // Preserve admission and the pan margin. On a linear grid the furthest bilinear donor is one cell away.
+      if (core && !coreNarrowed && !build.fromDevice && height === 'surface' && native.grid.kind === 'regular-latlon'
+        && !native.grid.wrapLongitude && bounds[0] < bounds[2] && bounds[0] > -180 && bounds[2] < 180) {
+        winds = tilesForBounds(native.grid, bounds, descriptor.tileSize, 1, windMask) ?? winds;
+      }
       const detailTasks = [...winds.map(tile => ({ kind: 'wind', tile, bytes: windBytes })), ...fines.map(tile => ({ kind: 'fine', tile, bytes: fineBytes }))];
       this.horizonResources = { root, tasks: detailTasks };
       try {

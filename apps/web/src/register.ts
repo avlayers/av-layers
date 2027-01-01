@@ -48,6 +48,7 @@ defineLazy(['relief', 'stand', 'north', 'relief-aim', 'relief-zoom', 'relief-ste
 defineLazy(['zoom', 'drag', 'charts', 'whole'], keys);
 defineLazy(['units', 'words'], settings);
 defineLazy(['guide'], guide);
+defineLazy(['wipe'], () => import('./shell/wipe.ts'));
 defineRest(() => Promise.all([fillAll(), relief()]));
 
 /** The shortcuts. A failed load is tried again, and stays missing for the reload at the next online event. */

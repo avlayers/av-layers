@@ -2,6 +2,7 @@ import { appendRouteParams, routeParams } from '@av/client/route/link';
 import { LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import type { GeoPoint, UnitSystem } from '@av/client';
+import { normalizeLon } from '@av/contracts/geometry';
 import { formatGlidePolar, isDefaultGlidePolar, parseGlidePolar, type GlidePolarTuple } from '@av/versions';
 import type { GlideMode, GlideSettings } from '../glide/glide-settings';
 import { appendLinkedUnits, parseLinkedUnits, type LinkedUnits } from '../../platform/units';
@@ -48,6 +49,13 @@ function parseWindHeight(value: string | null, reference: AltitudeReference = 'a
   if (value === 'surface' || value === 'lift') return value;
   const n = finiteParam(value), stops: readonly number[] = reference === 'msl' ? WIND_MSL_HEIGHTS : WIND_HEIGHTS;
   return n !== null && n > 0 ? stops.reduce((best, stop) => Math.abs(stop - n) < Math.abs(best - n) ? stop : best) : null;
+}
+
+const SITE_DECIMALS = 5;
+
+/** An unsnapped map point samples the same location as its shared link. */
+export function freePin({ lat, lon }: GeoPoint): GeoPoint {
+  return { lat: Number(lat.toFixed(SITE_DECIMALS)), lon: Number(normalizeLon(lon).toFixed(SITE_DECIMALS)) };
 }
 
 /** "45.81400,6.24700" as a point. */
@@ -227,7 +235,7 @@ export function previewUrl(pathname: string, state: Partial<XcSettings> & {
       if (!isDefaultGlidePolar(polar)) set('glidePolar', formatGlidePolar(polar));
     }
   }
-  const site = activeSite ? `&site=${activeSite.lat.toFixed(5)},${activeSite.lon.toFixed(5)}` : '';
+  const site = activeSite ? `&site=${activeSite.lat.toFixed(SITE_DECIMALS)},${activeSite.lon.toFixed(SITE_DECIMALS)}` : '';
   const glide = activeGlide
     ? `&glide=${activeGlide.from.lat.toFixed(5)},${activeGlide.from.lon.toFixed(5)}${activeGlide.to ? `&glideTo=${activeGlide.to.lat.toFixed(5)},${activeGlide.to.lon.toFixed(5)}` : ''}`
     : '';

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createStartup, resolveDisplay } from '../../app/startup';
 import { MAP_MAX_ZOOM } from './query-model';
-import { previewQuery, previewUrl } from './url-state';
+import { freePin, previewQuery, previewUrl } from './url-state';
 
 const deepLink = '?model=auto&ref=agl&opacity=0.5&lat=35.6323&lon=46.1730&z=4.68&units=imperial';
 
@@ -11,6 +11,20 @@ describe('previewQuery', () => {
     expect(state).toMatchObject({ model: 'auto', reference: 'agl', opacity: 0.5, units: { system: 'imperial' }, camera: { center: [46.173, 35.6323], zoom: 4.68 } });
     expect(previewQuery('?lat=45.8&lon=6.2&z=22', false).camera).toEqual({ center: [6.2, 45.8], zoom: MAP_MAX_ZOOM });
     expect(previewQuery('?lat=45.8&lon=6.2&z=-4', false).camera).toEqual({ center: [6.2, 45.8], zoom: 0 });
+  });
+
+  it.each([
+    [-44.689272290481554, 168.974748620882, -44.68927, 168.97475],
+    [47.115004, 0.799996, 47.115, 0.8],
+    [47.114996, 0.799994, 47.115, 0.79999],
+    [0, 179.999999, 0, 180],
+    [0, 180.000001, 0, -180],
+    [0, -180.000001, 0, 180]
+  ])('samples the linked pin at %s, %s', (lat, lon, expectedLat, expectedLon) => {
+    const site = freePin({ lat, lon });
+    expect(site).toEqual({ lat: expectedLat, lon: expectedLon });
+    const url = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 0, lon: 0, zoom: 9, site });
+    expect(previewQuery(url.slice(url.indexOf('?')), false).site).toEqual(site);
   });
 
   it('drops invalid and unknown values', () => {
