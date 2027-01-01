@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { QuadtreeTerrain } from './quadtree-terrain.ts';
 
+vi.mock('@av/client/terrain', async own => ({
+  ...(await own<typeof import('@av/client/terrain')>()),
+  decodeTerrarium: async () => new Int16Array(512 * 512).fill(2000)
+}));
+
 /** The part of a node that says what it shows. */
 interface Node {
   readonly state: string;
@@ -347,4 +352,24 @@ it.each([
   }
   expect(terrain.isCovered).toBe(true);
   terrain.dispose();
+});
+
+it('reads a height tile that another view brought, where the fallback stood in before', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  vi.stubGlobal('fetch', async (url: string) => new Response(url.endsWith('/6/33/22') ? 'heights' : null, { status: url.endsWith('/6/33/22') ? 200 : 404 }));
+  const open = () =>
+    new QuadtreeTerrain({
+      originLat: 47, originLon: 11, routeSpanM: 32_000, exaggeration: 1, maxAnisotropy: 1, online: true, useTopo: true,
+      heightTiles: 'https://arrive.test/{z}/{x}/{y}', splitPx: 1e9, fallbackElevation: () => () => 1000
+    });
+  const [idle, loading] = [open(), open()];
+  expect(idle.sampleElevationM(47, 11)).toBe(1000);
+  const camera = new THREE.PerspectiveCamera(52, 1, 10, 300_000);
+  camera.position.set(0, 4000, 6000);
+  camera.lookAt(0, 1000, 0);
+  loading.update(camera, 865);
+  await vi.waitFor(() => expect(loading.sampleElevationM(47, 11)).toBe(2000));
+  expect(idle.sampleElevationM(47, 11)).toBe(2000);
+  idle.dispose();
+  loading.dispose();
 });
