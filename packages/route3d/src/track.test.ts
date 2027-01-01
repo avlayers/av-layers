@@ -16,6 +16,7 @@ import {
   playEndS,
   speedsAt
 } from './track.ts';
+import { pointTelemetry, reportChanges } from './telemetry.ts';
 import { buildRouteWindArrows } from './wind-field.ts';
 
 const START_MS = Date.UTC(2026, 6, 1, 10);
@@ -288,7 +289,38 @@ describe('buildRouteWindArrows', () => {
   });
 });
 
+it('reports new warnings, gusts, wind and terrain at a stationary point once each', () => {
+  const readings: ReturnType<typeof pointTelemetry>[] = [];
+  const tell = reportChanges(t => readings.push(t));
+  const point = { ...sample(0, [2, 0]), gustMps: 5 };
+  const initial = pointTelemetry(point, 0, 600);
+  tell(initial);
+  tell({ ...initial });
+  tell({ ...initial, verdict: 'no' });
+  tell({ ...initial, verdict: 'no', gustMps: 11 });
+  const fresh = { ...point, verdict: 'no', gustMps: 11, windU: 6 } as const;
+  tell(pointTelemetry(fresh, 0, 600));
+  tell(pointTelemetry(fresh, 0, 620));
+  tell(pointTelemetry(fresh, 0, 620));
+  expect(readings).toHaveLength(5);
+  expect(readings.at(-1)).toMatchObject({ verdict: 'no', gustMps: 11, windSpeedMps: 6, aglM: 1580 });
+});
+
 describe('dataKey', () => {
+  it('tracks moved vertices, height references and changes above the sampled altitude', () => {
+    const zone = {
+      id: 'a', name: 'Airspace', kind: 'ctl', floorM: 100, ceilingM: 1000, floorAgl: false, ceilingAgl: false,
+      rings: [[[8, 46], [9, 47], [8, 47]]]
+    } as const;
+    const scene = { ...data([known]), airspace: [zone] };
+    const key = dataKey(scene);
+    expect(dataKey({ ...scene, airspace: [{ ...zone, rings: [[[8, 46], [9, 47], [8.00001, 47]]] }] })).not.toBe(key);
+    expect(dataKey({ ...scene, airspace: [{ ...zone, floorAgl: true }] })).not.toBe(key);
+    expect(dataKey({ ...scene, airspace: [{ ...zone, ceilingAgl: true }] })).not.toBe(key);
+    const wind = (u: number) => dataKey(data([{ ...known, windAtAlt: () => [1, 1], windProfile: [3000, u, 2] }]));
+    expect(wind(4)).not.toBe(wind(5));
+  });
+
   it('changes when forecast values arrive and holds for equal data', () => {
     const empty = dataKey(data([known, gap]));
     expect(dataKey(data([known, gap]))).toBe(empty);

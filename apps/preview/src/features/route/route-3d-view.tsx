@@ -85,10 +85,10 @@ function Credit3D({ data, at, model }: { readonly data: Route3DData | null; read
 }
 
 /** Wind at a height from the route's multi-height winds (`RouteWind`) over one sample: nearest level below, null above. */
-function windAtFrom(levels: readonly RouteWind[]): Route3DSample['windAtAlt'] {
-  if (levels.length === 0) return null;
+function windAtFrom(levels: readonly RouteWind[]): Pick<Route3DSample, 'windProfile' | 'windAtAlt'> {
+  if (levels.length === 0) return {};
   const vectors = levels.map(w => [w.heightM, ...windVectorFrom(w.mps, w.fromDeg)] as const);
-  return altM => {
+  const windAtAlt: Route3DSample['windAtAlt'] = altM => {
     if (altM > vectors.at(-1)![0]) return null;
     const hi = vectors.findIndex(([h]) => h >= altM);
     if (hi <= 0) return [vectors[0]![1], vectors[0]![2]];
@@ -97,6 +97,7 @@ function windAtFrom(levels: readonly RouteWind[]): Route3DSample['windAtAlt'] {
     const t = (altM - h0) / Math.max(1, h1 - h0);
     return [u0 + (u1 - u0) * t, v0 + (v1 - v0) * t];
   };
+  return { windAtAlt, windProfile: vectors.flat() };
 }
 
 /** The ground (m MSL) nearest `atM` that has loaded; null until any has. */
@@ -226,7 +227,7 @@ function buildV1Route3DData(
       groundM: gnd,
       speedMps: groundSpeedAt(profile, sp.atM),
       altM: Math.max(gnd + 90, Math.min((lift.lclM ?? Infinity) - 60, v?.liftMslM ?? lift.topM ?? gnd + 90)),
-      windAtAlt: windAtFrom(windsAt.get(sp.atM) ?? []),
+      ...windAtFrom(windsAt.get(sp.atM) ?? []),
       ...lift,
       windU: wind?.[0] ?? null,
       windV: wind?.[1] ?? null,

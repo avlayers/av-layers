@@ -116,7 +116,7 @@ function sampleForHour({ lat, lon, groundM, t, metres, hr, call }: HourSampleInp
     windU,
     windV,
     gustMps: facts ? facts.gust : (hr?.gust ?? null),
-    windAtAlt: windAtOf(hr),
+    ...windAtOf(hr),
     ...skyOf(hr, air),
     verdict: call?.call.verdict ?? 'unknown'
   };

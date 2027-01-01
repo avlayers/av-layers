@@ -170,7 +170,7 @@ function sampleFromPointFrame(
   const card = pointCardValues(frame, build ?? undefined);
   const wind = windOf(card.windMps, card.windFromDeg);
   const visibilityM = read('visibility');
-  const hasProfile = frame.profile?.status === 'valid' && frame.profile.levels.length > 0;
+  const profile = frame.profile?.status === 'valid' && frame.profile.levels.length > 0 ? frame.profile : null;
   const validMs = Date.parse(frame.validTime);
 
   return {
@@ -180,7 +180,8 @@ function sampleFromPointFrame(
     timeMs: Number.isFinite(validMs) ? validMs : Date.now(),
     groundM,
     altM: Math.max(groundM + 80, v.liftMslM ?? lift.topM ?? groundM),
-    windAtAlt: hasProfile
+    windProfile: profile ? [profile.modelTerrainM, ...profile.levels.flatMap(l => [l.heightM, l.uWindMps, l.vWindMps])] : [],
+    windAtAlt: profile
       ? (targetAltM: number) => {
           const w = sampleFrameWindAtMsl(frame, targetAltM, groundM);
           return w ? windOf(w.mps, w.fromDeg) : null;

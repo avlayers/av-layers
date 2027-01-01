@@ -1,3 +1,4 @@
+import { pointTelemetry, reportChanges, windFromDeg } from './telemetry.ts';
 /** Master framework-agnostic 3D Route Explorer & Fly-Along Viewer (`@av/route3d`). */
 import { EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
 import * as THREE from 'three';
@@ -41,7 +42,6 @@ import {
   type Route3DLandmark,
   type Route3DQuality,
   type Route3DSample,
-  type Route3DTelemetry,
   type Route3DViewState
 } from './contract.ts';
 import {
@@ -112,7 +112,6 @@ const STORM_MARK_STEP_M = 6_000;
 
 /** Deterministic 0..1 from two integers, so rain does not move between rebuilds. */
 const hash01 = (a: number, b: number): number => ((Math.imul(a * 374_761_393 + b * 668_265_263, 1_274_126_177) >>> 0) % 10_000) / 10_000;
-const windFromDeg = (u: number, v: number): number => (Math.atan2(-u, -v) / RAD + 360) % 360;
 
 interface LabelAnchor {
   readonly id: string;
@@ -496,16 +495,9 @@ export function createRoute3DViewer(
     drawAtLeast(frames);
     ambientUntil = performance.now() + AMBIENT_MS;
   };
-  let lastTelemetryKey = '';
   /** The clock at `metres`; none past the place where headwind stops the wing. */
   const clockAt = (metres: number, timeMs: number): number | null => (reaches(metres, data?.reachM) && !(data?.untimed && metres > 1) ? timeMs : null);
-  /** Tells the host only what changed, so a resting view never redraws the app. */
-  const tell = (t: Route3DTelemetry) => {
-    const key = `${t.timeMs}|${Math.round(t.metres)}|${Math.round(t.altM)}|${Math.round(t.groundM)}|${t.varioMps}|${t.groundSpeedMps}|${Math.round(t.headingDeg)}`;
-    if (key === lastTelemetryKey) return;
-    lastTelemetryKey = key;
-    callbacks.onTelemetry?.(t);
-  };
+  const tell = reportChanges(callbacks.onTelemetry);
 
   /** Prepares the atmosphere once a quality needs it. The plain view stands in until then, or if it fails. */
   let isPreparing = false;
@@ -1338,26 +1330,7 @@ export function createRoute3DViewer(
 
       if (now - lastTelemetryNow >= 160) {
         lastTelemetryNow = now;
-        const hasWind = s.windU !== null && s.windV !== null;
-        const windFrom = hasWind ? windFromDeg(s.windU!, s.windV!) : null;
-        const altM = s.topM ?? gnd;
-        tell({
-          timeMs: s.timeMs,
-          metres: viewState.metres,
-          altM,
-          groundM: s.groundM,
-          aglM: Math.max(0, altM - gnd),
-          groundSpeedMps: 0,
-          headingDeg: windFrom ?? 0,
-          courseDeg: windFrom ?? 0,
-          varioMps: s.climbMps,
-          glideRatio: null,
-          windSpeedMps: hasWind ? Math.hypot(s.windU!, s.windV!) : null,
-          windFromDeg: windFrom,
-          gustMps: s.gustMps ?? null,
-          phase: 'point',
-          verdict: s.verdict
-        });
+        tell(pointTelemetry(s, viewState.metres, gnd));
       }
 
       syncSunAndMoon(s.timeMs);
@@ -1876,6 +1849,7 @@ export function createRoute3DViewer(
       const geometryChanged = next.routeKey !== activeRouteKey;
       activeRouteKey = next.routeKey;
       data = next;
+      lastTelemetryNow = -Infinity;
       rebuildSceneForData(next, geometryChanged);
     },
 

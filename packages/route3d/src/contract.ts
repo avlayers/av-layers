@@ -23,6 +23,8 @@ export interface Route3DSample {
   readonly speedMps?: number;
   /** Wind `(altM) => [uEast, vNorth]` m/s at a height; null where the forecast has none there. */
   readonly windAtAlt?: ((altM: number) => readonly [number, number] | null) | null;
+  /** Inputs of windAtAlt so a change away from the selected altitude redraws the field. */
+  readonly windProfile?: readonly (number | null)[];
   /** Usable thermal top, m MSL. */
   readonly topM: number | null;
   /** Cumulus base, m MSL; null without cumulus. */
@@ -375,6 +377,23 @@ export function routeGround(
   };
 }
 
+/** The two hosts retain immutable borders across draws. Hash degrees at centimetre precision. */
+const ringKeys = new WeakMap<Route3DAirspaceZone['rings'], number>();
+function ringsKey(rings: Route3DAirspaceZone['rings']): number {
+  const held = ringKeys.get(rings);
+  if (held !== undefined) return held;
+  let key = rings.length;
+  for (const ring of rings) {
+    key = Math.imul(key ^ ring.length, 0x01000193);
+    for (const [lon, lat] of ring) {
+      key = Math.imul(key ^ Math.round(lon * 1e7), 0x01000193);
+      key = Math.imul(key ^ Math.round(lat * 1e7), 0x01000193);
+    }
+  }
+  ringKeys.set(rings, key);
+  return key;
+}
+
 /** Content key of `data`: hosts call `updateData` only when it changes, so forecast arrival and model switches redraw. */
 export function dataKey(d: Route3DData): string {
   let h = 0x811c9dc5;
@@ -413,6 +432,7 @@ export function dataKey(d: Route3DData): string {
     for (const v of [s.lat, s.lon, s.metres, s.timeMs, s.groundM, s.altM, s.speedMps, s.topM, s.lclM, s.lowBaseM, s.climbMps]) num(v);
     for (const v of [s.windU, s.windV, s.groundWind?.[0], s.groundWind?.[1], s.gustMps, s.waveW, s.cloudLow, s.cloudMid, s.cloudHigh, s.cape, s.precipRate]) num(v);
     for (const v of [s.stormLevel, s.fogTopM, s.visibilityM]) num(v);
+    if (s.windProfile) for (const v of s.windProfile) num(v);
     const aloft = s.windAtAlt?.(s.altM);
     num(aloft?.[0]);
     num(aloft?.[1]);
@@ -432,7 +452,11 @@ export function dataKey(d: Route3DData): string {
     for (const v of [l.id, l.name, l.sub, l.kind, l.verdict]) str(v);
   }
   for (const z of d.airspace) {
-    for (const v of [z.floorM, z.ceilingM, z.rings.length, z.rings[0]?.length]) num(v);
+    num(z.floorM);
+    num(z.ceilingM);
+    word(+z.floorAgl);
+    word(+z.ceilingAgl);
+    word(ringsKey(z.rings));
     for (const v of [z.id, z.name, z.kind]) str(v);
   }
   for (const [m, z] of d.way ?? []) {

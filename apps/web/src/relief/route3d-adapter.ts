@@ -1,3 +1,4 @@
+import { perObject } from '@av/air/cache';
 /** Maps Windmark v2's live Flight, Airspace, Relief, Launches, and Map Names into `@av/route3d`'s `Route3DData`. */
 import { windAt, type Air, type Hour } from '@av/air';
 import { vector } from '@av/air/math';
@@ -41,22 +42,24 @@ import { reasonAt, reliefOf, routeNow, timeAt, turnTime, warningsOn, zonesOf } f
 
 type Stretch = Flight['stretches'][number];
 
+const zoneOf = perObject((zone: Airspace): Route3DAirspaceZone => ({
+  id: zone.id,
+  name: zone.name,
+  kind: zone.kind,
+  floorM: zone.floor.metres,
+  ceilingM: zone.ceiling.metres,
+  floorAgl: zone.floor.overGround,
+  ceilingAgl: zone.ceiling.overGround,
+  rings: bordersOf(zone).map(border =>
+    border.map(pt => {
+      const ll = latLon(pt);
+      return [ll.lon, ll.lat] as const;
+    })
+  )
+}));
+
 export function toAirspaceZones(zones: readonly Airspace[]): readonly Route3DAirspaceZone[] {
-  return zones.map(zone => ({
-    id: zone.id,
-    name: zone.name,
-    kind: zone.kind,
-    floorM: zone.floor.metres,
-    ceilingM: zone.ceiling.metres,
-    floorAgl: zone.floor.overGround,
-    ceilingAgl: zone.ceiling.overGround,
-    rings: bordersOf(zone).map(border =>
-      border.map(pt => {
-        const ll = latLon(pt);
-        return [ll.lon, ll.lat] as const;
-      })
-    )
-  }));
+  return zones.map(zoneOf);
 }
 
 function windComponents(st: Stretch): readonly [number, number] | null {
@@ -66,13 +69,16 @@ function windComponents(st: Stretch): readonly [number, number] | null {
 }
 
 /** Wind of an hour at a height, or null where it has none there. */
-export function windAtOf(hr: Hour | null | undefined): Route3DSample['windAtAlt'] {
-  return hr
-    ? (altM: number) => {
-        const w = windAt(hr, altM);
-        return w ? [w.u, w.v] : null;
-      }
-    : null;
+const profileOf = perObject((hr: Hour): Pick<Route3DSample, 'windProfile' | 'windAtAlt'> => ({
+  windProfile: [hr.ground, hr.u, hr.v, ...hr.levels.flatMap(({ z, u, v }) => [z, u, v])],
+  windAtAlt: altM => {
+    const w = windAt(hr, altM);
+    return w ? [w.u, w.v] : null;
+  }
+}));
+
+export function windAtOf(hr: Hour | null | undefined) {
+  return hr ? profileOf(hr) : {};
 }
 
 /** Low cover, 0..1, from which the condensation level stands in for a cloud base the forecast lacks. */
@@ -122,7 +128,7 @@ function sampleFromStretch(flown: Flight, st: Stretch, fallbackGround: number): 
     timeMs: msOf(passingAt(flown, st.metres + st.length * 0.5).t),
     groundM,
     speedMps: st.speed,
-    windAtAlt: windAtOf(hr),
+    ...windAtOf(hr),
     groundWind: hr && hr.u !== null && hr.v !== null ? [hr.u, hr.v] : null,
     gustMps: hr?.gust ?? null,
     altM: st.heights ? meanHeight(st.heights) : Math.max(groundM + 120, st.top ?? groundM + 400),
