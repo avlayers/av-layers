@@ -172,16 +172,16 @@ export const drawn = {
     way: { color: paint['plan-edge'], width: 4, halo: WHITE, haloWidth: 7 },
     short: paint.no,
     dash: [7, 7],
-    edge: { color: paint.plan, width: 2.6, halo: WHITE, haloWidth: 5.6 },
+    /** The edge of the reach: thin and dark as in v1, as blue there would read as a high arrival on its colours. */
+    edge: { color: fade(NAVY, 0.8), width: 1.6, halo: 'transparent', haloWidth: 0 },
     /** The lowest place on the way. */
     low: { plain: WHITE, care: paint.care, no: paint.no, rim: NAVY, width: 2.4 }
   },
-  /** The range of a glide: opacity of its colours, its shadow on the land around it, and lines of height. */
+  /** The range of a glide: its shadow on the land around it, and lines of height. Its colours are in arrival.ts. */
   reach: {
-    opacity: 0.52,
     shadow: { color: NAVY, opacity: 0.55, metres: 2800 },
-    line: { color: paint.plan, width: 1.3, halo: fade(WHITE, 0.6), haloWidth: 3 },
-    number: { font: font('strong', 'xs'), color: paint['plan-edge'], halo: PALE, haloWidth: 3.4 }
+    line: { color: fade(NAVY, 0.6), width: 1, halo: fade(WHITE, 0.35), haloWidth: 2.4 },
+    number: { font: font('strong', 'xs'), color: NAVY, halo: PALE, haloWidth: 3.4 }
   },
   cut: { color: NAVY, width: 3, halo: PALE, haloWidth: 7, paper: WHITE, rim: 2.5, dot: 6.5 },
   frame: { color: paint.plan, width: 4, corner: 8, veil: fade(NAVY, 0.42) }

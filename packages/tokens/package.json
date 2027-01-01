@@ -9,6 +9,7 @@
   ],
   "exports": {
     ".": "./src/index.ts",
+    "./arrival": "./src/arrival.ts",
     "./classic": "./src/classic.ts",
     "./fai": "./src/fai.ts",
     "./icons": "./src/icons.ts",

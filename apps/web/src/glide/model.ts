@@ -93,6 +93,7 @@ export function glideAt(t: number): Judged | null {
     const call = air.state === 'loading' ? WAITING : settle([ownCall, callWithout(!isOffline(air))]);
     return { ...call, ...NOWHERE, goal, line: lineTo(goal) };
   }
+  if (isBeyond(goal, { t, air: along })) return { ...settle([ownCall, BEYOND]), ...NOWHERE, goal, line: null };
   const country = countryOf(relief, along);
   const input = {
     airAt: (at: Pos, minutes: number) => country.airAt(at, t + minutes / 60),

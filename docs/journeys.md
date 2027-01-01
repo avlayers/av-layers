@@ -358,7 +358,7 @@ flowchart LR
 |---|---|---|---|
 | Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
 | Glide | Map › Launch › Glide |  |  |
-| Swipe over the legend | Map › Launch › Glide | The range over the next layer, and its scale | layer climb |
+| Swipe over the legend | Map › Launch › Glide | The layer around the range, and its scale; inside it the arrival colours | layer climb |
 
 3 taps, 2 taps back: Launch, Map.
 
@@ -370,7 +370,7 @@ flowchart LR
 | Glide | Map › Launch › Glide |  |  |
 | Layers | Map › Launch › Glide › Layers | The range stays on the map |  |
 | Cloud base | Map › Launch › Glide › Layers |  | layer base |
-| Back | Map › Launch › Glide | The glide as it was, over the new layer |  |
+| Back | Map › Launch › Glide | The glide as it was; the new layer around it |  |
 
 5 taps, 2 taps back: Launch, Map.
 

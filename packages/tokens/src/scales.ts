@@ -107,7 +107,7 @@ export const scales = {
   gust: { steps: [0.3, 0.5, 0.7, 0.85], colors: WITHIN },
   /** Haze: difference between the visibility and 10 km, m. */
   haze: { steps: [0, 2000, 5000, 8500], colors: ['#b4c0ce', '#8796a9', '#5c6d83', '#394a60'] },
-  /** Height above the ground on a glide, in round numbers of each unit. */
+  /** Height above the ground on a glide, in round numbers of each unit: its lines of height. Its colours are in arrival.ts. */
   reachMetres: { steps: [0, 100, 300, 600, 1000], colors: REACH },
   reachFeet: { steps: [0, 300, 1000, 2000, 3000], colors: REACH }
 } as const satisfies Record<string, Scale>;

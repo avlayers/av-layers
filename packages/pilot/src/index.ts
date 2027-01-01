@@ -122,6 +122,7 @@ export {
   isInRange,
   isLow,
   isPastGround,
+  leavesGround,
   isReached,
   reach,
   reachesPast,

@@ -1,12 +1,13 @@
 /**
- * The reach as a picture: blue, darker for more height above the ground, or clear over a coloured layer. Its shadow falls on the land around
- * it, so farther out the colours of a layer are as on its scale. Lines join places of the same height.
+ * The reach as a picture: red where a glide arrives low, through orange, yellow and green to blue high above the ground, as in v1. Its
+ * shadow falls on the land around it. Lines join places of the same height.
  */
 import type { GlideMap, Units } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import { clamp, FOOT } from '@av/air/math';
 import { S } from '@av/state';
-import { drawn, rgb, scales, stepOf, type Scale } from '@av/tokens';
+import { drawn, rgb, scales, type Scale } from '@av/tokens';
+import { ARRIVAL_TOP_M, arrivalRamp } from '@av/tokens/arrival';
 import { lineAt, longLines, shapeOf, valueAt, type Piece, type Shape } from './shape.ts';
 
 type HeightUnit = Units['height'];
@@ -16,23 +17,25 @@ const METRES: Readonly<Record<HeightUnit, number>> = { m: 1, ft: FOOT };
 
 /** Pixels for a cell. */
 const FINE = 3;
-const { opacity, shadow } = drawn.reach;
+const { shadow } = drawn.reach;
 type Ink = readonly [red: number, green: number, blue: number, opacity: number];
 const SHADOW = rgb(shadow.color);
+const RAMP = arrivalRamp();
 /** The colour at a place, in cells. `wide`: how far the shadow falls, in cells. */
-function inkAt({ n, inside, heights, away }: Shape, unit: HeightUnit, isClear: boolean, wide: number) {
-  const inks = SCALES[unit].colors.map((color): Ink => [...rgb(color), isClear ? 0 : opacity]);
+function inkAt({ n, inside, heights, away }: Shape, wide: number) {
   return (x: number, y: number): Ink => {
-    if (valueAt(inside, n, x, y) >= 0.5)
-      return inks[Math.max(0, stepOf(SCALES[unit], valueAt(heights, n, x, y) / METRES[unit]) - 1)]!;
+    if (valueAt(inside, n, x, y) >= 0.5) {
+      const at = Math.round(clamp(valueAt(heights, n, x, y), 0, ARRIVAL_TOP_M)) * 4;
+      return [RAMP[at]!, RAMP[at + 1]!, RAMP[at + 2]!, RAMP[at + 3]! / 255];
+    }
     const share = clamp(1 - valueAt(away, n, x, y) / wide);
     return [...SHADOW, shadow.opacity * share ** 2];
   };
 }
-function paint(shape: Shape, unit: HeightUnit, isClear: boolean, wide: number): HTMLCanvasElement {
+function paint(shape: Shape, wide: number): HTMLCanvasElement {
   const { n, away } = shape;
   const size = n * FINE;
-  const ink = inkAt(shape, unit, isClear, wide);
+  const ink = inkAt(shape, wide);
   const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
   const pen = canvas.getContext('2d')!;
   const image = pen.createImageData(size, size);
@@ -51,12 +54,9 @@ function paint(shape: Shape, unit: HeightUnit, isClear: boolean, wide: number): 
 }
 const shapes = new Cache<'', Shape>(1);
 const shapeNow = (map: GlideMap): Shape => shapes.of('', () => shapeOf(map), [map]);
-const pictures = new Cache<string, HTMLCanvasElement>(4);
-export function pictureOf(map: GlideMap, isClear: boolean): HTMLCanvasElement {
-  const unit = S.units.height;
-  const make = (): HTMLCanvasElement => paint(shapeNow(map), unit, isClear, shadow.metres / map.reach.ground.cell);
-  return pictures.of(`${unit} ${isClear}`, make, [map]);
-}
+const pictures = new Cache<'', HTMLCanvasElement>(1);
+export const pictureOf = (map: GlideMap): HTMLCanvasElement =>
+  pictures.of('', () => paint(shapeNow(map), shadow.metres / map.reach.ground.cell), [map]);
 
 function pathOf(pieces: readonly Piece[]): Path2D {
   const path = new Path2D();
