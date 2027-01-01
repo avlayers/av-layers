@@ -40,7 +40,7 @@ interface SeriesWarmRequest {
 
 type Kind = WindSeriesLayout['kinds'][number];
 export type SeriesRun = ReturnType<typeof seriesWindows>[number] & { first: number; last: number };
-type Run = SeriesRun & { planeBytes: number };
+type Run = SeriesRun & { planeBytes: number; endsWindow?: boolean };
 
 /**
  * Fills the shared chunk cache from plane-major series windows within one request deadline.
@@ -62,9 +62,7 @@ export async function warmSeriesWindow(request: SeriesWarmRequest): Promise<void
     if (!tasks?.length) return;
     const layout = await seriesLayout(source, build, key, signal);
     if (!layout) return;
-    const batches = packRuns(layout, tasks, frames, source, build), remaining = new Map<string, number>();
-    for (const batch of batches) for (const run of batch) remaining.set(`${run.kind}:${run.window}`, (remaining.get(`${run.kind}:${run.window}`) ?? 0) + 1);
-    for (const batch of batches) {
+    for (const batch of packRuns(layout, tasks, frames, source, build)) {
       signal.throwIfAborted();
       const body = await readPack(source, build, batch, signal);
       if (!body) return;
@@ -73,11 +71,7 @@ export async function warmSeriesWindow(request: SeriesWarmRequest): Promise<void
         if (!seedPack(source, build, batch, body.bytes)) return;
       } finally { body.release(); }
       const ready: string[] = [];
-      for (const run of batch) {
-        const key = `${run.kind}:${run.window}`, left = remaining.get(key)! - 1;
-        remaining.set(key, left);
-        if (left === 0) ready.push(...run.take);
-      }
+      for (const run of batch) if (run.endsWindow) ready.push(...run.take);
       if (ready.length) request.onProgress?.(ready);
     }
   } catch { /* the hour loads from its own frame */ }
@@ -163,6 +157,8 @@ function packRuns(layout: WindSeriesLayout, tasks: readonly { kind: string; tile
         if (run && tile === run.last + 1 && tile - run.first < WIND_INDEX_ENTRIES && (tile - run.first + 1) * run.cellBytes <= WIND_PACK_MAX_BYTES) run.last = tile;
         else runs.push(run = { ...window, first: tile, last: tile, planeBytes });
       }
+      // Batches keep run order, even when one window spans multiple requests.
+      if (run) run.endsWindow = true;
     }
   }
   const batches: Run[][] = [];

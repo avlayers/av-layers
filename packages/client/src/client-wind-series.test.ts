@@ -78,6 +78,22 @@ it('checks held chunks once per requested hour and decodes the short final windo
   expect(progress).toHaveBeenCalledWith(['f0', 'f1', 'f4']);
 });
 
+it.each([200, 503])('reports a partly cached window only after its last pack succeeds (%i)', async status => {
+  resetSeriesWarmCache();
+  const frames = ['f0', 'f1'], chunkBytes = 150_000, progress: string[][] = [];
+  const source = target(async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/series')) return jsonResponse({ frames, kinds: [{ kind: 'fine', chunkBytes, window: 2, chunks: 3 }] });
+    if (url.searchParams.get('runs') === 'fine:0:2' && status !== 200) return new Response(null, { status });
+    return bytesResponse(new Uint8Array(2 * chunkBytes));
+  });
+  source.seriesTasks = async () => [0, 1, 2].map(tile => ({ kind: 'fine', tile, bytes: chunkBytes }));
+  source.hasChunk = (_build, _frame, _kind, tile) => tile === 1;
+  await warmSeriesWindow({ source, build: build(), frames, bounds, metresPerPixel: 1000, onProgress: ids => progress.push([...ids]) });
+  expect(source.seeded.size).toBe(status === 200 ? 4 : 2);
+  expect(progress).toEqual(status === 200 ? [frames] : []);
+});
+
 it('bounds decoded series queries, inclusive ranges and bytes at the Worker limits', () => {
   const [window] = seriesWindows(['a', 'b'], { kind: 'fine', window: 2, chunkBytes: 512, chunks: 513 }, new Set(['b']));
   const one = { ...window!, first: 0, last: 0 };
