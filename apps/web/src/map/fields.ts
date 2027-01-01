@@ -125,10 +125,13 @@ export function layerAt(id: Values, t: number, area = viewArea()): Reading<Layer
 /** The scale of `vertical` stays the one of the last field while another hour loads, m/s. */
 let strongest = 1;
 /** The colours of a layer, and those for values below zero. */
-export function scalesOf(id: Colour, isDark = isSurfaceDark()): { readonly up: Scale; readonly down: Scale | null } {
+export function scalesOf(
+  id: Colour,
+  isDark = isSurfaceDark()
+): { readonly up: Scale; readonly down: Scale | null; readonly surface: Scale | null } {
   strongest = valueOf(layerReading(id))?.strongest ?? strongest;
-  const { scale, below } = LAYERS[id];
-  return { up: scale(strongest, isDark), down: below?.(strongest) ?? null };
+  const { scale, below, atSurface } = LAYERS[id];
+  return { up: scale(strongest, isDark), down: below?.(strongest) ?? null, surface: atSurface?.() ?? null };
 }
 /** The values of a layer at the current time, or why it has none. */
 export const layerReading = (id: Colour): Reading<Field> => layerAt(id, id === 'xc' ? xcHour() : mapHour());
@@ -143,10 +146,14 @@ type Hourly<V> = (hour: number) => Reading<{ readonly at: At<V> } & AtSurface>;
  * The values at the current moment, between those of two hours. Where one of them has none, or only one is the wind at the surface, the nearest
  * hour counts, as in the colours.
  */
-function atMoment<K, V>(cache: Cache<K, At<V>>, key: K, read: Hourly<V>, blend: (a: V, b: V, share: number) => V) {
+/** The full hour before the current moment, and the share of the next one, in steps. */
+function momentOf(): { readonly hour: number; readonly share: number } {
   const t = mapMoment();
   const hour = Math.floor(t);
-  const share = Math.round((t - hour) * STEPS) / STEPS;
+  return { hour, share: Math.round((t - hour) * STEPS) / STEPS };
+}
+function atMoment<K, V>(cache: Cache<K, At<V>>, key: K, read: Hourly<V>, blend: (a: V, b: V, share: number) => V) {
+  const { hour, share } = momentOf();
   const from = valueOf(read(hour));
   if (!from) return null;
   const to = share ? valueOf(read(hour + 1)) : null;
@@ -154,7 +161,7 @@ function atMoment<K, V>(cache: Cache<K, At<V>>, key: K, read: Hourly<V>, blend: 
     const now = from.at(x, y);
     if (!to) return now;
     const next = to.at(x, y);
-    const isApart = from.isAtSurface?.(x, y) !== to.isAtSurface?.(x, y);
+    const isApart = (from.isAtSurface?.(x, y) ?? false) !== (to.isAtSurface?.(x, y) ?? false);
     if (now == null || next == null || isApart) return share < 0.5 ? now : next;
     return blend(now, next, share);
   };
@@ -186,9 +193,9 @@ export interface MapWind {
 export function launchWinds(): (facts: Facts | null, at: Pos) => MapWind {
   const read = valueReader('speed');
   const isSurface = S.map.height.kind === 'surface';
-  const t = mapMoment();
-  /* while the nearest hour loads the map has the one before it */
-  const wind = valueOf(windReading(nearestHour(t))) ?? valueOf(windReading(Math.floor(t)));
+  const { hour, share } = momentOf();
+  /* the hour whose level counts between two, as in atMoment; while the next one loads the map has the one before it */
+  const wind = (share < 0.5 ? null : valueOf(windReading(hour + 1))) ?? valueOf(windReading(hour));
   const isAtSurface = wind?.isAtSurface ?? (() => isSurface);
   return (facts, at) => {
     const isOwn = isAtSurface(...at);

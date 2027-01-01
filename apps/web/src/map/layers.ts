@@ -16,6 +16,8 @@ interface LayerInfo {
   readonly scale: (strongest: number, isDark?: boolean) => Scale;
   /** For values below zero. */
   readonly below?: (strongest: number) => Scale;
+  /** Where the field has the wind at the surface, at the top of the lift without lift. */
+  readonly atSurface?: () => Scale;
   readonly unit: () => string;
   /** Text of a threshold in the key, and of a value on the map if it differs. */
   readonly step: (v: number) => string;
@@ -55,7 +57,7 @@ function boundsOf(
 export const verdictOnMap = (speed: number, isAtSurface: boolean): Verdict =>
   verdictOf(strainIn(speed, boundsOf('wind', isAtSurface)));
 /** A scale of wind: blue up to a care, then the colours of a care and of a no. The blue is always that of the legend. */
-export function windColours(what: 'wind' | 'gust', isAtSurface?: boolean): Scale {
+function windColours(what: 'wind' | 'gust', isAtSurface?: boolean): Scale {
   const { steps, colors } = upTo(boundsOf(what)[0], scales[what]);
   const [care, no] = boundsOf(what, isAtSurface);
   const blues = steps.filter(step => step < care).length;
@@ -149,6 +151,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     name: 'Wind speed',
     lows: true,
     scale: () => windColours('wind'),
+    atSurface: () => windColours('wind', true),
     unit: () => format().units.wind,
     step: v => format().wind(v)
   },

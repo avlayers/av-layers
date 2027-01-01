@@ -57,6 +57,17 @@ describe('at the launches', () => {
     await settle();
     expect(speeds()).toEqual(['12']);
   });
+  it('follows the hour of the map, also just before the half hour', async () => {
+    const source = blowing({ low: 60, high: 60, isLow: (_, ms) => ms > clockNow().ms(NOON) }, calmWeek({ speed: 12 }));
+    await show(source, { numbers: true });
+    const speedsAt = async (t: number) => {
+      S.t = t;
+      await settle();
+      return speeds();
+    };
+    /* the map steps in fiftieths of an hour: 0.495 is its half */
+    expect([await speedsAt(NOON + 0.48), await speedsAt(NOON + 0.495)]).toEqual([['60'], ['12']]);
+  });
 });
 it('has the limits at launch in its picture where there is no lift', async () => {
   const verdictAt = async (height: typeof S.map.height, isLow: boolean): Promise<string | undefined> => {

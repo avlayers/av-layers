@@ -9,7 +9,7 @@ import { Cache } from '@av/air/cache';
 import { dayOf, S, viewArea, type Area } from '@av/state';
 import type { Scale } from '@av/tokens';
 import { heightKey, layerAt, scalesOf, xcHour, xcKey, type LayerField } from './fields.ts';
-import { toned, windColours, type Colour } from './layers.ts';
+import { toned, type Colour } from './layers.ts';
 import { createStay } from './stay.ts';
 import { mapMoment } from './tools.ts';
 
@@ -110,8 +110,8 @@ function createColours() {
     share: number,
     isDark?: boolean
   ): Drawn {
-    const { up, down: below } = scalesOf(id, isDark);
-    const scales = parts.length > 1 ? [up, windColours('wind', true)] : [up];
+    const { up, down: below, surface } = scalesOf(id, isDark);
+    const scales = surface && parts[1] ? [up, surface] : [up];
     const paintPart = (scale: Scale, n: number): Painted => {
       const then = next?.parts[n];
       return paintGrid({ ...grid, v: parts[n]! }, SIZE, {
