@@ -484,49 +484,56 @@ it('aborts in-flight and queued STAC prefetches immediately when a frame fails w
       ? fieldBytes(source.specs.PS!, selected, values(selected), { stampHour: 9 })
       : bytes
   });
-  const startedHour3Objects = new Set<string>();
-  let abortedInFlight = 0;
-  let blockedBeforePs = 0;
-  let psFetched = false;
-  let blockSlowHour3 = true;
+  const hour3Reads: string[] = [], heldSearches: (() => void)[] = [];
+  let holding = true, psSearched = false, psRead = false, readsBeforePs = 0, abortedInFlight = 0;
   let onSiblingInFlight = () => {};
   const siblingInFlight = new Promise<void>(resolve => { onSiblingInFlight = resolve; });
   const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
     const url = new URL(String(input));
-    const match = /^\/nwp\/icon-test-202611130600-3-([a-z0-9_]+)-ctrl\.grib2$/.exec(url.pathname);
-    if (match) {
-      const field = match[1]!.toUpperCase();
-      startedHour3Objects.add(field);
-      if (blockSlowHour3) {
-        if (field === 'PS') {
-          psFetched = true;
-          // Wait until a sibling holds the other object slot so PS's failure deterministically aborts an in-flight read.
-          await siblingInFlight;
-        } else if (psFetched || blockedBeforePs === 0) {
-          // Hold at most one slot before PS arrives so PS can never be starved behind STAC_OBJECT_CONCURRENCY = 2.
-          if (!psFetched) blockedBeforePs += 1;
-          onSiblingInFlight();
-          return await new Promise<Response>((_resolve, reject) => {
-            const onAbort = () => { abortedInFlight += 1; reject(init!.signal!.reason); };
-            if (init!.signal!.aborted) { onAbort(); return; }
-            init!.signal!.addEventListener('abort', onAbort, { once: true });
-          });
-        }
-      }
+    if (url.href === `${stac.endpoint}/search` && !psRead) {
+      // Until PS's read starts, hold T_2M's search, and every other search after PS's, so objects queue behind PS's read.
+      // T_2M has no companion hour, so holding it takes one lookup slot and PS's search always gets another.
+      const field = String((JSON.parse(String(init!.body)) as Record<string, unknown>)['forecast:variable']);
+      if (field === 'PS') psSearched = true;
+      else if (psSearched || field === 'T_2M') await new Promise<void>(release => { heldSearches.push(release); });
+    }
+    const object = /^\/nwp\/icon-test-202611130600-3-([a-z0-9_]+)-ctrl\.grib2$/.exec(url.pathname)?.[1]?.toUpperCase();
+    if (object && !hour3Reads.includes(object)) hour3Reads.push(object);
+    if (object === 'PS' && !psRead) {
+      psRead = true;
+      readsBeforePs = hour3Reads.length - 1;
+      for (const release of heldSearches.splice(0)) release();
+      // PS's failure lands while the next read holds the other slot.
+      await siblingInFlight;
+    } else if (holding && object && object !== 'PS' && psRead && hour3Reads.indexOf(object) > readsBeforePs) {
+      onSiblingInFlight();
+      return await new Promise<Response>((_resolve, reject) => {
+        const onAbort = () => { abortedInFlight += 1; reject(init!.signal!.reason); };
+        if (init!.signal!.aborted) { onAbort(); return; }
+        init!.signal!.addEventListener('abort', onAbort, { once: true });
+      });
     }
     return await baseFetch(input, init);
   });
 
   const session = temp.closeLater(await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir, fetchImpl }));
   await expect(session.acquire(3)).rejects.toThrow(/reference time mismatch/);
-  expect(abortedInFlight).toBeGreaterThan(0);
-  // Queued p-limit callbacks bailed out before fetching; not every hour-3 object was fetched.
-  expect(startedHour3Objects.size).toBeLessThan(13);
+  // Reads started after PS's are aborted mid-flight: one per read slot, none from the queue.
+  const readsAfterPs = hour3Reads.length - readsBeforePs - 1;
+  expect(abortedInFlight).toBe(readsAfterPs);
+  expect(readsAfterPs).toBeGreaterThanOrEqual(1);
+  expect(readsAfterPs).toBeLessThanOrEqual(2);
   const cachedFiles = await readdir(join(cacheDir, 'objects'));
   expect(cachedFiles.some(name => name.endsWith('.tmp'))).toBe(false);
 
-  // Subsequent frame on the same session succeeds cleanly and reuses already-staged constants/searches.
-  blockSlowHour3 = false;
+  // No queued prefetch resumes once the frame's reads settle.
+  const readsAtFailure = hour3Reads.length;
+  await Promise.allSettled(fetchImpl.mock.results.map(result => result.value));
+  await new Promise(resolve => setImmediate(resolve));
+  expect(hour3Reads.length).toBe(readsAtFailure);
+  holding = false;
+
+  // Subsequent frame on the same session succeeds cleanly and reuses already-staged constants.
   const staticReadsBefore = fetchImpl.mock.calls.filter(([url]) => new URL(String(url)).pathname.startsWith('/static/')).length;
   const frame4 = await session.acquire(4);
   expect([...frame4.tempK[0]!]).toEqual([273, 275, 274, 272]);
