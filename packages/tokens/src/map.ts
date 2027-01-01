@@ -176,9 +176,8 @@ export const drawn = {
     /** The lowest place on the way. */
     low: { plain: WHITE, care: paint.care, no: paint.no, rim: NAVY, width: 2.4 }
   },
-  /** The range of a glide: opacity of its colours, its shadow on the land around it, and lines of height. */
+  /** The range of a glide: its shadow on the land around it, and lines of height. Its colours are in arrival.ts. */
   reach: {
-    opacity: 0.52,
     shadow: { color: NAVY, opacity: 0.55, metres: 2800 },
     line: { color: paint.plan, width: 1.3, halo: fade(WHITE, 0.6), haloWidth: 3 },
     number: { font: font('strong', 'xs'), color: paint['plan-edge'], halo: PALE, haloWidth: 3.4 }
