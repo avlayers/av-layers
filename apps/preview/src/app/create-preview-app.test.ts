@@ -59,9 +59,10 @@ vi.mock('../features/lazy', () => ({
 }));
 const marker = vi.hoisted(() => ({ show: vi.fn(), sync: vi.fn(), clear: vi.fn(), dispose: vi.fn() }));
 vi.mock('../features/point/point-marker', () => ({ createPointMarker: () => marker }));
+const focusRegion = vi.hoisted(() => vi.fn());
 vi.mock('../features/map/map-controller', () => ({
   createMap: () => { if (mocks.mapError) throw mocks.mapError; return map; }, closeCredits: () => {}, setModelCredit: () => {},
-  createMapCamera: () => ({ home: { lat: 40, lng: -100 }, followsPlace: () => false, sync: () => ({ center: map.getCenter(), changed: false }), offsetMinutes: () => 0, scale: () => ({ width: 1, text: '' }), focusRegion() {} }),
+  createMapCamera: () => ({ home: { lat: 40, lng: -100 }, followsPlace: () => false, sync: () => ({ center: map.getCenter(), changed: false }), offsetMinutes: () => 0, scale: () => ({ width: 1, text: '' }), focusRegion }),
   maplibregl: { GPUInitializationError: class extends Error {} }
 }));
 vi.mock('../features/lift-map/lift-map-overlay', () => ({ LiftMapOverlay: class { constructor(_map: unknown, kinds: { source: unknown }[], onState: (state: OverlayState) => void, options: typeof mocks.liftOptions) { mocks.liftState = onState; mocks.liftKinds = kinds; mocks.liftOptions = options; } get deviceUnavailable() { return mocks.liftDevice; } get retryable() { return mocks.liftRetryable; } draws(layer: string) { return layer.startsWith('usable-lift'); } groupFor(layer: string) { return layer.startsWith('usable-lift') ? 'lift' : null; } unavailable(build: { manifest: { mapData?: unknown } }) { return mocks.liftUnavailable || !build.manifest.mapData; } hold() {} retry() { mocks.liftRetry(); } select(...args: unknown[]) { mocks.liftSelect(...args); } update(view: unknown) { mocks.liftUpdate(view); } isPrepared() { return false; } prepare() {} preferPreviewFrames() {} drawPreview() { return 'pending'; } refresh() {} setOpacity() {} setTheme() {} relievePressure() { return false; } clear() { mocks.liftClear(); } destroy() {} } }));
@@ -1049,6 +1050,24 @@ describe('shows a model switch as busy, with its name', () => {
     expect(view.forecast.value).toMatchObject({ selectedFrame: selected.id, autoSwitching: null, pendingModel: null });
     expect(new URLSearchParams(location.search).get('t')).toBe(selected.validTime);
     expect(new URLSearchParams(location.search).get('model')).toBe(model);
+  });
+
+  it.each(['region', 'launch', 'town'])('honours the latest camera choice when a regional model arrives (%s)', async choice => {
+    const { app, reads, location } = await onGfs();
+    mocks.publishPointOpen = true;
+    focusRegion.mockClear();
+    const choosing = app.commands.selectModel('icon-eu');
+    const at = { lat: 45.8, lon: 6.2 };
+    if (choice !== 'region') app.commands.openSite({ ...at, name: 'Annecy', ...(choice === 'town' ? { place: true as const } : {}) });
+    reads[0]!.resolve(liveBuild({ model: 'icon-eu' }));
+    await choosing;
+    expect(app.store.view.intent.value.model).toBe('icon-eu');
+    expect(focusRegion).toHaveBeenCalledTimes(choice === 'region' ? 1 : 0);
+    if (choice === 'region') return;
+    if (choice === 'launch') await until(() => expect(mocks.point?.current).toMatchObject({ point: at }));
+    const query = new URLSearchParams(location.search);
+    expect([query.get('lat'), query.get('lon'), query.get('z')]).toEqual(['45.8000', '6.2000', '11']);
+    expect(query.get('site')).toBe(choice === 'launch' ? '45.80000,6.20000' : null);
   });
 
   it.each(['Auto miss', 'RRFS failure', 'RRFS cancellation'])('opens a searched launch on the retained forecast after %s', async outcome => {

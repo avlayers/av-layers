@@ -143,9 +143,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       // Auto's hold lasts until a build ends it, since a map move restarts its resolve; a switch that settles with Auto not taken ends it.
       const switched = await ctx.forecastSession.load(model, undefined, !temporary).finally(() => { if (model !== AUTO_MODEL_ID || ctx.intent().model !== AUTO_MODEL_ID) release?.(); });
       const committed = switched === true || (switched === undefined && ctx.intent().model === model);
-      if (aside) {
+      if (aside && state.pending === aside) {
+        state.pending = committed ? null : aside.aside;
         if (committed) ops.focusRegion(model);
-        else if (state.pending === aside) state.pending = aside.aside;
       }
       await live.point?.settled();
     },
