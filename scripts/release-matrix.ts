@@ -14,6 +14,8 @@ import { publishedVariant } from '../apps/api/src/published-variant.js';
 const STORM_FALLBACKS = 'no-storm-level fallbacks: @av/windgram meteogram and point-windgram, preview site-hazards and star-hazards';
 /** Runs started from the merge of route weather `v4` (#1987) on write `v4`; earlier ones wrote `v3`. A rerun keeps its run's revision. */
 const ROUTE_WEATHER_V4_FROM = '20261231T224106Z';
+/** Builds after icon-ch1's 20270101T082228Z, the last run started before #2113 step 2 merged (08:12Z), write coverage descriptor v3; earlier ones v2. */
+const COVERAGE_V3_FROM = '20270101T082229Z';
 type Capability = { id: string; code: string } & (
   | { device: true; uses: (build: Reading) => boolean }
   | { device: false; uses: (build: Classified) => boolean });
@@ -26,7 +28,9 @@ const CAPABILITIES: readonly Capability[] = [
     uses: b => b.star !== undefined && Number(b.star.slice(1)) < 19 },
   { id: 'no storm level', code: STORM_FALLBACKS, device: true, uses: b => !b.stormLevel },
   { id: 'route weather v3', code: "apps/api/src/xc-weather.ts copy('v3'), packages/xc/src/route-inputs.ts v3 cells, legacyRouteWeatherPrefixes", device: false,
-    uses: b => b.buildId < ROUTE_WEATHER_V4_FROM }
+    uses: b => b.buildId < ROUTE_WEATHER_V4_FROM },
+  { id: 'coverage descriptor v2', code: 'packages/contracts/src/coverage.ts publishedSparseCoverageDescriptorSchema version 2 (API, rollback, archive copy, terrain reuse)', device: false,
+    uses: b => b.buildId < COVERAGE_V3_FROM }
 ];
 
 /** What device code reads of a build: its star method version (`v19`) and whether it has a storm level. */
