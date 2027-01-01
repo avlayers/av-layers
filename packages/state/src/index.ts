@@ -64,7 +64,7 @@ export {
 } from './navigation.ts';
 export { isMeteredLink } from './metered.ts';
 export { isOnWifi } from './net.ts';
-export { completeAt, launchOfTurnpoint, requestedPlace, TURNPOINT_M } from './placeat.ts';
+export { launchOfTurnpoint, requestedPlace, TURNPOINT_M } from './placeat.ts';
 export { UNNAMED } from './placename.ts';
 export {
   activeSchedule,
