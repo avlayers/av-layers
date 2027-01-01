@@ -49,7 +49,7 @@ function windParts({ map }: State): Parts {
   };
 }
 type Check = ReturnType<typeof checkSchedule>;
-export function routeExport(state: State, clock: Clock, run: Sending['run']): Check {
+export function planExport(state: State, clock: Clock, run: Sending['run']): Check {
   const { pane, route, t, model } = state;
   if ((pane === 'route' && route.beforeDrag) || (pane === 'glide' && state.glide.from?.pending))
     return { kind: 'pending', schedule: null };
@@ -122,14 +122,14 @@ export interface Sending {
 }
 /** No address change or explicit export can silently drop an XC schedule under review. */
 export function prepareLink(state: State, clock: Clock, how: Sending) {
-  const { kind, schedule } = routeExport(state, clock, how.run);
+  const { kind, schedule } = planExport(state, clock, how.run);
   const query = kind === 'pending' ? null : serialize(state, clock, how, schedule);
   return { kind, query };
 }
 /** @internal Fixture links explicitly discard an unverified schedule. The app uses prepareLink and handles pending. */
 export function writeLink(state: State, clock: Clock, how: Sending = {}): string {
   const { query } = prepareLink(state, clock, { ...how, run: how.run ?? null });
-  if (query === null) throw new Error('Cannot encode a route mid-edit');
+  if (query === null) throw new Error('Cannot encode a pending plan');
   return query;
 }
 export const stampLink = (url: string, sent: number): string => `${url}&sent=${minuteText(sent)}`;

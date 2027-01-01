@@ -3,7 +3,7 @@ import { IMPERIAL, METRIC, UNITS, type Units } from '@av/pilot';
 import { act, define, S, toast } from '@av/state';
 import { choose } from '@av/state/store';
 import { land, landNames } from '@av/tokens';
-import { linkTo, sendLink, viewLink } from '../../share/send.ts';
+import { linkTo, pendingLabel, sendLink, viewLink } from '../../share/send.ts';
 
 const lastOf: Record<Units['height'], Units> = { m: METRIC, ft: IMPERIAL };
 define({
@@ -28,7 +28,7 @@ define({
   },
   version(path) {
     const { query } = viewLink({});
-    if (query === null) return toast('route', 'Checking XC schedule');
+    if (query === null) return toast('route', pendingLabel());
     location.assign(`${path}${query}`);
   },
   'send-view'() {

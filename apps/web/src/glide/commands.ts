@@ -51,8 +51,7 @@ function openGlide({ at, spot, height, arrivalMs }: Start): void {
 }
 /** From the open place, a launch, or a position over any other place. */
 function openAt(at: Pos): void {
-  const { glide } = S;
-  const { requested } = S;
+  const { glide, requested } = S;
   const site = openPlace(S);
   const spot = site && isSamePlace(site.at, at) ? site : completeAt(at);
   const isSame = isAgain(at);

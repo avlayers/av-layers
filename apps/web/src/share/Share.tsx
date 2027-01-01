@@ -7,7 +7,7 @@ import { paneIcons } from '@av/tokens/pane-icons';
 import { Icon, Loading, spoken, Word } from '@av/ui';
 import { PageHead } from '../parts/Head.tsx';
 import { InMaps } from '../places/InMaps.tsx';
-import { hasShareSheet, shareForecast, viewLink } from './send.ts';
+import { hasShareSheet, pendingLabel, shareForecast, viewLink } from './send.ts';
 import { textNow } from './text/index.ts';
 
 type OptionProps = {
@@ -67,7 +67,7 @@ export function Share() {
     <>
       <PageHead />
       <div class="share" data-scroll>
-        {!url && <Loading label="Checking XC schedule" />}
+        {!url && <Loading label={pendingLabel()} />}
         {unscheduled && (
           <div class="forecast-status" role="status">
             <p>Sharing without XC schedule</p>
