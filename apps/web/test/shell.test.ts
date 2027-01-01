@@ -326,6 +326,11 @@ it('a message has words, and an undo button if possible', async () => {
   expect(nameOf('[role=status] button')).toMatch(/removed/);
   await tap('[role=status] button');
   expect(S.routes).toHaveLength(count);
+  expect(has('[role=status] button')).toBe(false);
+  await go('route-forget:stubai', 'route-keep');
+  await press('z', { ctrlKey: true });
+  expect(S.routes).toHaveLength(count);
+  expect(has('[role=status] button')).toBe(false);
   await go('open:elfer', 'save');
   expect(textOf('[role=status]')).toBe('Saved');
 });

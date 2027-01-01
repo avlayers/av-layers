@@ -359,9 +359,14 @@ define({
   },
   'route-undo'() {
     if (S.route.isDragged) return;
+    if (S.message?.undo === UNDO) S.message = null;
     const { removed } = restore() ?? {};
-    if (removed) S.routes = [removed, ...S.routes];
-    else if (!S.route.points.every(inSight)) showLine();
+    if (removed) {
+      const exists = S.routes.some(
+        r => r.id === removed.id || (r.controlled === removed.controlled && isSameLine(r.points, removed.points))
+      );
+      if (!exists) S.routes = [removed, ...S.routes];
+    } else if (!S.route.points.every(inSight)) showLine();
   },
   'route-loop'() {
     const { points } = S.route;

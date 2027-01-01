@@ -98,7 +98,8 @@ describe('the wing', () => {
       expect.stringContaining(`${wayReason(worst!)}, `),
       expect.stringMatching(/^Gusts over limit, \d\d:\d\d, \d/)
     ]);
-    await go(findAll('.values button')[1]!.dataset['act']!);
+    findAll('.values button .sign')[1]!.click();
+    await settle();
     expect([worst!.reason, wingNow()!.stretch.reason]).toEqual(['airspace', 'gust']);
   });
   it('is as high as it gets in the airspace that the route is warned of', async () => {

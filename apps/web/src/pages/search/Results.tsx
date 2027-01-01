@@ -1,6 +1,6 @@
 /** Search results. Nearby launches show their verdict for the hour of the map, at which they open. */
 import { valueOf, type Found } from '@av/feed';
-import { WAITING, xy, type Spot } from '@av/pilot';
+import { callText, WAITING, xy, type Spot } from '@av/pilot';
 import { assessAll, format, launchAt, markOf, positionNow, timeText, type Assessment } from '@av/state';
 import type { IconRef } from '@av/tokens/icons';
 import { Icon, Mark } from '@av/ui';
@@ -42,7 +42,7 @@ function LaunchLine({ item, assessment }: LaunchLineProps) {
   const call = assessment?.call ?? WAITING;
   return (
     <button class="line" data-act={item.act}>
-      <Mark kind={markOf(call)} soft={call.soft} />
+      <Mark kind={markOf(call)} soft={call.soft} label={callText(call)} />
       <Name item={item} />
       <span>
         <Away item={item} />
