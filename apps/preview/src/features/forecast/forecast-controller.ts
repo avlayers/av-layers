@@ -399,9 +399,8 @@ export function createForecastController(options: ForecastControllerOptions): Fo
     const ac = lifecycleAbort = new AbortController(), opt = { signal: ac.signal };
     const onResume = () => {
       if (destroyed || isHidden()) return;
-      if (state.kind === 'expired' && state.reason === 'expired' && !state.run && !loadAbort) {
-        void load({ model: state.model, run: null });
-      }
+      // A live run that expired while its reload failed tries again, repeating what Retry would.
+      if (state.kind === 'expired' && state.reason === 'expired' && !state.run && !loadAbort) void retry();
       void checkNewRun(true);
     };
     const onOnline = () => {

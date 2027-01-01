@@ -611,7 +611,7 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
     ctrl.dispose();
   });
 
-  it.each(['online', 'visibilitychange'] as const)('reloads an expired live run on %s after an offline expiry without retry()', async event => {
+  it.each(['online', 'visibilitychange'] as const)('reloads an expired live run by itself on %s after an offline expiry', async event => {
     let clock = BASE_MS;
     let hidden = false;
     const target = new EventTarget();
@@ -672,6 +672,54 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
     await vi.advanceTimersByTimeAsync(61_000);
     expect(ctrl.getState()).toMatchObject({ kind: 'ready', model: 'gfs', build: fresh, switchError: null });
     expect(latest.mock.calls.map(([m]) => m)).toEqual(['gfs', 'icon-eu', 'gfs']);
+
+    ctrl.dispose();
+  });
+
+  it('leaves an expired pinned run expired when the link returns', async () => {
+    let clock = BASE_MS;
+    const target = new EventTarget();
+    const { api, latest, run } = createMockApi();
+    const pinned = makeBuild('gfs', '20261030T000000Z-pinned', { expiresAtMs: BASE_MS + 30_000 });
+    run.mockResolvedValue(pinned);
+    const ctrl = createForecastController({ api, now: () => clock, lifecycle: { targets: [target], isHidden: () => false } });
+    ctrl.setPolling(true);
+    expect(await ctrl.load({ model: 'gfs', run: pinned.manifest.buildId })).toBe(true);
+    clock = BASE_MS + 31_000;
+    await vi.advanceTimersByTimeAsync(31_000);
+
+    for (const event of ['online', 'visibilitychange', 'pageshow']) target.dispatchEvent(new Event(event));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctrl.getState()).toMatchObject({ kind: 'expired', reason: 'expired', run: pinned.manifest.buildId });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(latest).not.toHaveBeenCalled();
+
+    ctrl.dispose();
+  });
+
+  it('repeats a switch that failed after the expiry when the link returns', async () => {
+    let clock = BASE_MS;
+    const target = new EventTarget();
+    const { api, latest } = createMockApi();
+    const initial = makeBuild('gfs', '20261030T000000Z-gfs-1', { expiresAtMs: BASE_MS + 60_000 });
+    const icon = makeBuild('icon-eu', '20261030T060000Z-icon-eu-1', { cycle: '2026-10-30T06:00:00Z', expiresAtMs: BASE_MS + 3_600_000 });
+    latest
+      .mockResolvedValueOnce(initial)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(icon);
+
+    const ctrl = createForecastController({ api, now: () => clock, lifecycle: { targets: [target], isHidden: () => false } });
+    ctrl.setPolling(true);
+    expect(await ctrl.load({ model: 'gfs', run: null })).toBe(true);
+    clock = BASE_MS + 61_000;
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(await ctrl.load({ model: 'icon-eu', run: null })).toBe(false);
+    expect(ctrl.getState()).toMatchObject({ kind: 'expired', model: 'gfs', switchError: { model: 'icon-eu' } });
+
+    target.dispatchEvent(new Event('online'));
+    await waitFor(() => expect(ctrl.getState()).toMatchObject({ kind: 'ready', model: 'icon-eu', build: icon }));
+    expect(latest.mock.calls.map(([m]) => m)).toEqual(['gfs', 'gfs', 'icon-eu', 'icon-eu']);
 
     ctrl.dispose();
   });
