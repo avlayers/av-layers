@@ -7,7 +7,9 @@ import { drawnOverlays, OVERLAY_INFO } from './overlays.ts';
 import { mapHour } from './tools.ts';
 
 /** Preloaded alongside the live feed, needed when either weather overlay is shown. */
-const weather = lazyUntilLoaded(() => import('./weather.ts'));
+const weather = lazyUntilLoaded(() =>
+  import('./weather.ts').then(({ drawClouds, drawRain }) => ({ drawClouds, drawRain }))
+);
 export const weatherOverlay = () => (S.map.rain || S.map.cloud ? loaded(weather) : null);
 
 /** The data of the layer and of the overlays. Reading them loads them. */
@@ -24,7 +26,10 @@ const isLoading = (reading: Reading<unknown>): boolean => lackOf(reading)?.state
 export function isScreenLoading(): boolean {
   const place = forecastPlace();
   return (
-    !place || isLoading(weekOf(place)) || readMap().some(isLoading) || ((S.map.rain || S.map.cloud) && !weather.value)
+    !place ||
+    isLoading(weekOf(place)) ||
+    readMap().some(isLoading) ||
+    (!isMapHidden() && (S.map.rain || S.map.cloud) && !weather.value)
   );
 }
 
