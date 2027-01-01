@@ -151,13 +151,9 @@ interface NumbersStyle {
   /** Their baseline, px. */
   readonly y: number;
   readonly size: DrawnSize;
-  /** The current hour, which is on a chip. */
-  readonly now?: number | undefined;
 }
-export function hourNumbers(numbers: readonly HourNumber[], { y, size, now }: NumbersStyle): string {
-  return numbers
-    .map(({ hour, x, bar }) => hourNumber(hour, x, { y, size, isNow: hour === now, look: bar && groundOf(bar) }))
-    .join('');
+export function hourNumbers(numbers: readonly HourNumber[], { y, size }: NumbersStyle): string {
+  return numbers.map(({ hour, x, bar }) => hourNumber(hour, x, { y, size, look: bar && groundOf(bar) })).join('');
 }
 /** The numbers of all hours of a day, each `w` px wide. */
 export const barNumbers = (bars: Bars, w: number, style: NumbersStyle): string =>

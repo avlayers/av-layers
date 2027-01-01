@@ -3,7 +3,7 @@ import { LOADING, mapReading, type XcTask } from '@av/feed';
 import { clockNow, routeRun, S } from '@av/state';
 import { readLink, writeLink } from '@av/state/link';
 import { follow } from '../src/places/follow.ts';
-import { routeShot } from '../src/share/shot/route.ts';
+import { routeText } from '../src/share/text/route.ts';
 import { changed, DESKTOP, feed, find, go, has, open, resize, settle, textOf, use } from './app.ts';
 
 describe('XC suggestions including controlled airspace', () => {
@@ -43,7 +43,7 @@ describe('XC suggestions including controlled airspace', () => {
     expect(S.page).toBeNull();
     expect(textOf('.head small')).toMatch(/^Check clearance/);
     expect(find('.head .title').getAttribute('aria-label')).toContain('Check clearance');
-    expect(routeShot()?.svg).toContain('Check clearance');
+    expect(routeText()).toContain('Check clearance');
     await go('route-speed:1', 'route-keep');
     const saved = S.routes[0]!;
     const link = writeLink(S, clockNow());

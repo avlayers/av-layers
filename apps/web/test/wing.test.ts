@@ -12,7 +12,7 @@ import { mapHour } from '../src/map/tools.ts';
 import { landsAt, routeNow, wingNow } from '../src/route/flight.ts';
 import { metresUnder } from '../src/route/profile.ts';
 import { waveThrough } from '../src/route/wave/cut.ts';
-import { shotNow } from '../src/share/shot/index.ts';
+import { textNow } from '../src/share/text/index.ts';
 import {
   changed,
   eachHour,
@@ -74,7 +74,7 @@ describe('the wing', () => {
       const { call } = assessNow(S.site!);
       expect(S.site!.aloft).toBe(z);
       expect(readLink(writeLink(S, clockNow())).aloft).toBe(Math.round(z!));
-      expect((await shotNow())!.text).toContain(format().height(z!));
+      expect((await textNow())!).toContain(format().height(z!));
       await go('back', `here:${at.join()}`);
       verdicts.push([call.verdict, assessNow(S.site!).call.verdict]);
       await go('back', 'route-pick:');
