@@ -3,7 +3,7 @@ import { valueOf } from '@av/feed';
 import { isBare, latLon, xy, type LatLon, type Pos, type Spot } from '@av/pilot';
 import {
   act,
-  assign,
+  update,
   closeAll,
   closePane,
   feed,
@@ -35,10 +35,10 @@ function openLaunch({ page = launchPage(S), t, arrival }: Opening): void {
   /* the next launch is read at the height that was touched in the charts of this one */
   const probe = S.pane === 'launch' ? S.probe : null;
   endNaming();
-  if (t !== undefined && !isOverRoute) S.t = t;
+  if (t !== undefined && !isOverRoute) update(S, { t });
   if (arrival) openPane('launch', { page, arrival });
   else openPane('launch', isOverRoute ? { page, t: t ?? mapHour() } : { page });
-  assign(S, { tall, probe });
+  update(S, { tall, probe });
 }
 export function openSpot(spot: Spot, opening: Opening = {}): void {
   if (isBare(spot)) {
@@ -62,7 +62,7 @@ interface Request extends Opening {
 export function requestPlace({ lat, lon }: LatLon, { name, aloft, ...opening }: Request = {}): void {
   openLaunch(opening);
   selectPlace({ lat, lon, ...(name ? { name } : {}), ...(aloft === undefined ? {} : { aloft }) });
-  S.probe = aloft ?? null;
+  update(S, { probe: aloft ?? null });
   const at = xy(lat, lon);
   if (!inSight(at)) flyTo(at, S.map.k);
   updatePlace();
@@ -96,7 +96,7 @@ export function updatePlace(): void {
 /** Adds the ground and the wind directions to saved places, which are stored with name and position only. Only their list needs them. */
 export function completeSaved(): void {
   if (S.pane !== 'board' && !S.hasList) return;
-  if (S.saved.some(isBare)) S.saved = S.saved.map(place => (isBare(place) ? completed(place) : place));
+  if (S.saved.some(isBare)) update(S, { saved: S.saved.map(place => (isBare(place) ? completed(place) : place)) });
 }
 /** Keeps the saved name and position, also if the launch is not in the list any more. */
 function completed(place: Spot): Spot {
@@ -116,6 +116,6 @@ export function close(): void {
 /** One step back: from the layer picker over a pane, to the pane below, or to the map. */
 export function leave(): void {
   endNaming();
-  if (inPane() === 'layers') S.isPicking = false;
+  if (inPane() === 'layers') update(S, { isPicking: false });
   else closePane();
 }

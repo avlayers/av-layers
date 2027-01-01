@@ -2,7 +2,7 @@
 import { beforeEach, expect, it } from 'vitest';
 import { clockAt, waitingFeed } from '@av/feed';
 import { xy } from '@av/pilot';
-import { clockNow, connect, fullHour, missedMoment, reset, S, showMoment, syncClock } from '@av/state';
+import { clockNow, connect, fullHour, missedMoment, reset, S, showMoment, syncClock } from '@av/state/testing';
 import { readLink, writeLink } from '@av/state/link';
 import { momentIn } from '../../../../packages/feed/src/live/frames.ts';
 import { buildOf, firstHours } from '../../../../packages/feed/test/served.ts';

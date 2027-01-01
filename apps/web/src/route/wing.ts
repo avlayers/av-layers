@@ -1,14 +1,14 @@
 /** The wing on the profile, and the values at its place in the line above. */
 import type { Flight } from '@av/pilot';
 import { asSlider } from '@av/sky/svg';
-import { assign, format, S } from '@av/state';
+import { beat, format, S, update } from '@av/state';
 import { followWing, rides } from '../map/ride.ts';
 import { metresNow, routeNow, timeAt, wingNow } from './flight.ts';
 import { metresUnder } from './profile.ts';
 
 /** Moves the wing. The map follows it. */
 export function moveWing(metres: number): void {
-  assign(S.route, { along: metres, selected: null });
+  update(S.route, { along: metres, selected: null }, beat);
   followWing(wingNow()?.at);
 }
 /** Without a selected place the wing rests at the start, because the time bar has the time of the start. */

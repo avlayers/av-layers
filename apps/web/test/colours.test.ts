@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, type Reading } from '@av/feed';
 import { perObject } from '@av/air/cache';
-import { clockNow, endScrub, invalidate, S, scrubTo, startScrub } from '@av/state';
+import { clockNow, endScrub, invalidate, S, scrubTo, startScrub } from '@av/state/testing';
 import { drawnColours } from '../src/map/colours.ts';
 import { valueReader, windNow } from '../src/map/fields.ts';
 import { mapStage } from '../src/map/stage.ts';

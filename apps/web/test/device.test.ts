@@ -1,7 +1,7 @@
 /** What the device stores: places and settings, and that all of it can be deleted. */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOADING } from '@av/feed';
-import { act, S } from '@av/state';
+import { act, S } from '@av/state/testing';
 import { normalizePlace } from '@av/packs/places';
 import { readLink } from '@av/state/link';
 import { borrowSettings, restore, type Store } from '@av/state/store';

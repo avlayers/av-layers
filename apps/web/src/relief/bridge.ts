@@ -1,7 +1,7 @@
 /** Lightweight bridge between V2's app shell and `@av/route3d` (no legacy 3D engine imports). */
 import type { Pos } from '@av/pilot';
 import type { Route3DController } from '@av/route3d/contract';
-import { closeRelief, frame, isWide, leaveSections, S, setView, toast } from '@av/state';
+import { update, closeRelief, frame, isWide, leaveSections, S, setView, toast } from '@av/state';
 import { mapStage } from '../map/stage.ts';
 import { isDarkMap } from '../paint/look.ts';
 import { covered, type Cover } from '../parts/pane/index.ts';
@@ -103,7 +103,7 @@ function aside(): number {
 
 /** Moves the flat map to the place that the 3D camera looks at. */
 export function followNow(): void {
-  [S.map.x, S.map.y] = [middle[0] + aside(), middle[1]];
+  update(S.map, { x: middle[0] + aside(), y: middle[1] });
 }
 
 /** Moves keyboard focus from an active 3D pin back to the 3D toggle button when closing. */

@@ -3,6 +3,7 @@ import { h, render as renderInto } from 'preact';
 import { loadWithRetry, type Feed } from '@av/feed';
 import type { Ground } from '@av/map';
 import {
+  update,
   beat,
   connect,
   drawScreen,
@@ -35,10 +36,11 @@ import { fadeOutMissing, partsNow } from './shell/leaving.ts';
 import './shell/pages.ts';
 
 function drawApp(root: HTMLElement, finish: () => void): void {
-  updatePlace();
-  syncClock();
-  completeSaved();
-  runBeforeDraw();
+  runBeforeDraw(() => {
+    updatePlace();
+    syncClock();
+    completeSaved();
+  });
   prepareViews();
   const before = partsNow(root);
   const follow = followFocus(root);
@@ -77,7 +79,7 @@ export function start({ root, feed, ground, begin, settled = Promise.resolve() }
   connect(feed);
   setGround(ground);
   watchSize(root);
-  S.t = startHour(false);
+  update(S, { t: startHour(false) });
   begin?.();
   const draw = (finish: () => void) => drawApp(root, finish);
   setDraw(() => drawScreen(draw));

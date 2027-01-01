@@ -1,4 +1,5 @@
 /** The time bar: the hours of one day, and below them the days as tabs. Hours and days can be dragged. */
+import { useMemo } from 'preact/hooks';
 import { clamp, f } from '@av/air/math';
 import { asSlider, drawing } from '@av/sky/svg';
 import {
@@ -58,21 +59,29 @@ function DayTab({ rail, i }: RailProps & { readonly i: number }) {
   const { open, pages } = rail;
   const day = firstBarDay() + i;
   const turn = trendOf(day);
-  return (
-    <button
-      role="tab"
-      aria-selected={i === open}
-      tabIndex={i === open ? 0 : -1}
-      data-weekend={dayLabel(day).isWeekend ? '' : undefined}
-      data-key-act={`day:${day}`}
-      aria-label={dayWords(day)}
-    >
-      <Svg of={pages.tab(i)} />
-      <b>
-        {dayText(day)}
-        {turn !== 0 && <i data-turn={turn > 0 ? 'up' : 'down'} />}
-      </b>
-    </button>
+  const current = i === open;
+  const weekend = dayLabel(day).isWeekend;
+  const label = dayWords(day);
+  const name = dayText(day);
+  const art = pages.tab(i);
+  return useMemo(
+    () => (
+      <button
+        role="tab"
+        aria-selected={current}
+        tabIndex={current ? 0 : -1}
+        data-weekend={weekend ? '' : undefined}
+        data-key-act={`day:${day}`}
+        aria-label={label}
+      >
+        <Svg of={art} />
+        <b>
+          {name}
+          {turn !== 0 && <i data-turn={turn > 0 ? 'up' : 'down'} />}
+        </b>
+      </button>
+    ),
+    [day, turn, current, weekend, label, name, art]
   );
 }
 function Days({ rail, name }: RailProps & { readonly name: Name }) {

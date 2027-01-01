@@ -4,7 +4,7 @@ import { LOADING, ready, valueOf } from '@av/feed';
 import { isInBox, latLon, type Box, type Spot } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import * as state from '@av/state';
-import { invalidate, S, viewBox } from '@av/state';
+import { invalidate, S, viewBox } from '@av/state/testing';
 import { launchesInView } from '../src/map/launches.ts';
 import { changed, DESKTOP, feed, find, NOON, open, pass, resize, saveData, settle, use } from './app.ts';
 import { pointer } from './hand.ts';

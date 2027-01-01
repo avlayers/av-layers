@@ -1,7 +1,7 @@
 /** The layer picker: zero eager fetches for unselected layers/overlays while preserving availability badges and thumbnails. */
 import { describe, expect, it, vi } from 'vitest';
 import { blank, preparing, unserved, type Feed } from '@av/feed';
-import { fullHour, S, viewArea } from '@av/state';
+import { fullHour, S, viewArea } from '@av/state/testing';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { windArea } from '../src/map/fields.ts';
 import { overlayLack } from '../src/map/overlays.ts';

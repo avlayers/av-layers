@@ -5,6 +5,7 @@ import { blank, LOADING, mapReading, ready, XC_POLARS_LIST } from '@av/feed';
 import { fitView, toScreen, WHOLE_WORLD } from '@av/map';
 import { bareSpot, between, boxOf, distance, latLon, lengthOf, passingAt, WORLD, xy } from '@av/pilot';
 import * as state from '@av/state';
+import { S } from '@av/state/testing';
 import { readLink, writeLink } from '@av/state/link';
 import { follow } from '../src/places/follow.ts';
 import { briefCall } from '../src/route/brief.ts';
@@ -16,7 +17,7 @@ import { crossingFeed, mismatchRuns, UNFLYABLE_CASES, unflyableEstimate, withRun
 import * as app from './app.ts';
 
 const { activeSchedule, barsName, clockNow, forecastPlace, keptRoute, msOf, representative } = state;
-const { cancelRouteDrag, routeRun, S, XC_WING_OPTIONS } = state;
+const { cancelRouteDrag, routeRun, XC_WING_OPTIONS } = state;
 const { changed, DESKTOP, feed, find, go, has, NOON, open, pass, PHONE, resize, root, settle, textOf, textsOf, use } =
   app;
 const runTo = async (...args: Parameters<typeof withRun>) => {

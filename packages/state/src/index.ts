@@ -1,4 +1,4 @@
-/** Application code can use the readers as well as commands and the writable state. */
+/** Controllers read the same state as views and publish changes through update. */
 export * from './read.ts';
 export { airspaceAt, knownZones, type KnownZones } from './airspace.ts';
 export { airCallAt, assessAt, assessDay, assessHour, assessPin, assessSeen, bestFirst, factsAt } from './assessment.ts';
@@ -92,11 +92,11 @@ export {
   splitCommand,
   toast,
   toastNotLoaded,
+  update,
   watch
 } from './run.ts';
 export { frame, isPaneBeside, setKeyboard } from './size.ts';
 export {
-  assign,
   cancelRouteDrag,
   DRAWINGS,
   FULL_PAGES,
@@ -107,7 +107,6 @@ export {
   ownSpeed,
   pickupPlan,
   reset,
-  S,
   SPANS,
   type Extent,
   type GlideSettings,

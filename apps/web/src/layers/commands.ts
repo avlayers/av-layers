@@ -3,7 +3,7 @@ import { XC_POLARS_LIST } from '@av/feed';
 import { clamp } from '@av/air/math';
 import {
   act,
-  assign,
+  update,
   define,
   DRAWINGS,
   named,
@@ -29,20 +29,19 @@ const next = <T>(ring: readonly T[], from: T, by: number): T =>
 
 /** Sets the opacity of the colours, in steps of 0.05. */
 export const fadeTo = (share: number): void => {
-  S.map.opacity = Math.round(clamp(share, ...OPACITY) * 20) / 20;
+  update(S.map, { opacity: Math.round(clamp(share, ...OPACITY) * 20) / 20 });
 };
 /** The last coloured layer, for the shortcut that toggles it. */
 let before: Colour = 'top';
 function show(id: LayerId): void {
   const { map } = S;
   if (map.layer !== 'call') before = map.layer;
-  map.layer = map.layer === id && !map.hidesLayer ? 'call' : id;
-  map.hidesLayer = false;
+  update(map, { layer: map.layer === id && !map.hidesLayer ? 'call' : id, hidesLayer: false });
   /* the speed layer shows with the moving lines */
-  if (map.layer === 'speed' && !map.wind) assign(map, { wind: true, flow: true });
+  if (map.layer === 'speed' && !map.wind) update(map, { wind: true, flow: true });
 }
 const setXc = (patch: Partial<typeof S.xc>, key: string): void => {
-  S.xc = { ...S.xc, ...patch };
+  update(S, { xc: { ...S.xc, ...patch } });
   choose(key);
 };
 /** The last map style without pictures. */
@@ -59,24 +58,26 @@ define({
   over(id) {
     const { map } = S;
     const key = named(OVERLAYS, id);
-    map[key] = !map[key];
+    update(map, { [key]: !map[key] });
   },
   /** The wind always has trails, barbs or both. */
   drawn(name) {
     const { map } = S;
     const id = named(DRAWINGS, name);
-    map[id] = !map[id];
-    if (id === 'flow') map.marks ||= !map.flow;
-    if (id === 'marks') map.flow ||= !map.marks;
+    update(map, { [id]: !map[id] });
+    if (!map.flow && !map.marks) {
+      if (id === 'flow') update(map, { marks: true });
+      if (id === 'marks') update(map, { flow: true });
+    }
   },
   bare() {
-    S.map.hidesLayer = !S.map.hidesLayer;
+    update(S.map, { hidesLayer: !S.map.hidesLayer });
   },
   above: turnHeights,
   fade: by => fadeTo(S.map.opacity + Number(by)),
   theme(id) {
     const isStep = id === '+' || id === '-';
-    S.theme = isStep ? next(mapStyles(), S.theme, id === '+' ? 1 : -1) : named(mapStyles(), id);
+    update(S, { theme: isStep ? next(mapStyles(), S.theme, id === '+' ? 1 : -1) : named(mapStyles(), id) });
     choose('theme');
   },
   /** Satellite pictures, and back to the last map style. */
@@ -84,23 +85,23 @@ define({
     const { theme } = S;
     const photo = mapStyles().find(id => land[id].photo);
     if (!photo) return;
-    S.theme = theme === photo ? drawnLand : photo;
+    update(S, { theme: theme === photo ? drawnLand : photo });
     if (theme !== photo) drawnLand = theme;
     choose('theme');
   },
   /** Unfolds the models or the map styles in the picker, or folds them. */
   more(name) {
     const id = named(['models', 'land'], name);
-    S.more = S.more === id ? null : id;
+    update(S, { more: S.more === id ? null : id });
   },
   /** Without an id the best model for every hour. */
   model(id) {
-    S.model = id || null;
+    update(S, { model: id || null });
     choose('model');
   },
   /** Selects the next model of the place, and after the last one the best model. */
   'next-model'() {
-    S.model = next([null, ...runsAtMiddle().map(({ model }) => model)], S.model, 1);
+    update(S, { model: next([null, ...runsAtMiddle().map(({ model }) => model)], S.model, 1) });
     choose('model');
   },
   'xc-shape': v => setXc({ shape: named(XC_SHAPES, v) }, 'xcShape'),

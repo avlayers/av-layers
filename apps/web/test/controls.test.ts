@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { cursorOver, dayOf, S } from '@av/state';
+import { cursorOver, dayOf, S } from '@av/state/testing';
 import { find, findAll, go, open, press, settle } from './app.ts';
 
 const stops = (group: string) => findAll(group + ' button').filter(button => button.tabIndex === 0);

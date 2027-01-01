@@ -4,7 +4,7 @@ import { WORLD, xNear, type Pos, type View } from '@av/pilot';
 import { clamp, easeInOut, mix } from '@av/air/math';
 import {
   animate,
-  assign,
+  update,
   frame,
   isAnimating,
   isPaneBeside,
@@ -103,8 +103,7 @@ function move({ x, y, k }: View, ms: number): void {
   /* the 3D view covers the map and has a camera of its own */
   if (isStill() || S.relief) {
     stopAnimation('camera');
-    Object.assign(view, { x, y, k });
-    render();
+    update(view, { x, y, k });
     return;
   }
   /* zoom out a little on a long way */
@@ -114,10 +113,15 @@ function move({ x, y, k }: View, ms: number): void {
     'camera',
     ms + 160 * Math.min(2, far),
     u => {
-      view.x = mix(from.x, x, u);
-      view.y = mix(from.y, y, u);
-      view.k = from.k * (k / from.k) ** u * Math.exp(-rise * Math.sin(Math.PI * u));
-      screen.redraw();
+      update(
+        view,
+        {
+          x: mix(from.x, x, u),
+          y: mix(from.y, y, u),
+          k: from.k * (k / from.k) ** u * Math.exp(-rise * Math.sin(Math.PI * u))
+        },
+        () => screen.redraw()
+      );
     },
     render,
     easeInOut
@@ -130,7 +134,7 @@ export function flyTo([x, y]: Pos, k = S.map.k): void {
 }
 /** Moves the map to a place that is not open, and the 3D view as well. The list beside it and the time bar go there too. */
 export function lookAt(at: Pos, k: number): void {
-  assign(S, { lastSite: null, ...(S.relief && { looksAt: at, fromLaunch: false }) });
+  update(S, { lastSite: null, ...(S.relief && { looksAt: at, fromLaunch: false }) });
   flyTo(at, k);
   isOwn = false;
 }
@@ -142,8 +146,7 @@ function fitTo(points: readonly Pos[], { pad, max }: Pick<Extent, 'pad' | 'max'>
   const { y, k } = S.map;
   if (Math.hypot(to.x - x, to.y - y) * to.k < 2 && Math.abs(to.k / k - 1) < 0.01) {
     if (x !== S.map.x) {
-      S.map.x = to.x;
-      render();
+      update(S.map, { x: to.x });
     }
     return;
   }
@@ -227,7 +230,7 @@ function makeRoom(now: Shown, before: Shown, places: readonly Pos[]): void {
 function goBack(): void {
   const { returnsTo: to } = S;
   if (!to) return;
-  S.returnsTo = null;
+  update(S, { returnsTo: null });
   /* the flat map follows the camera of the 3D view */
   if (S.relief) return;
   if (!to.isLeft || !kept().every(at => isFree(at, NO_INSETS))) move(to, durations.fit);

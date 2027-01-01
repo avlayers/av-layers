@@ -1,4 +1,5 @@
 /** The time bar of a wide screen: all seven days in one row. */
+import { useRef } from 'preact/hooks';
 import { clamp, f } from '@av/air/math';
 import { asSlider, drawing, path, placed, rect, widthOf, words } from '@av/sky/svg';
 import {
@@ -77,86 +78,88 @@ const numbersArt = (bars: Bars, x: number, hour: number): string =>
     { y: FLOOR - 4, size: 'xs' }
   );
 
-function daysArt(days: readonly DayView[], w: number, first: number, open: number): string {
+function dayArt({ bars, why, turn }: DayView, i: number, w: number, day: number, isOpen: boolean): string {
   const { day: dayW, hour, left } = measuresOf(w);
   const now = nowT();
-  return days
-    .map(({ bars, why, turn }, i) => {
-      const x = left(i);
-      const day = first + i;
-      const isOpen = day === open;
-      const row = { x0: x, w: hour, floor: FLOOR, tall };
-      const card = isOpen ? rect('day-card', { x: x - 3, y: -4, width: dayW + 6, height: HIGH + 8, round: 9 }) : '';
-      const box = { x, y: TOP + 1, width: dayW, height: 28 };
-      const empty = (icon: IconName): string => (isOpen ? blankAt(`week-${i}`, box, icon) : hatch(`week-${i}`, box));
-      const hours = why
-        ? empty(why.icon)
-        : weather(bars, x, hour, TOP - 2, FLOOR) + hills(bars, row) + verdicts(bars, row, LINE);
-      const over = offsetOf(clamp(hourOf(now), firstHour() - 0.5, lastHour() + 0.5)) * hour;
-      /* all reasons and the hours only for the open day */
-      const known = isOpen
-        ? signs(bars, row, { foot: NUMBERS }) + numbersArt(bars, x, hour)
-        : signs(bars, row, { isBrief: true });
-      const more = why ? '' : known;
-      const past = { x, y: TOP - 3, width: over, height: FLOOR - TOP + 3 };
-      const gone = day === dayOf(now) ? goneArt(past, isOpen ? 'card' : 'bar') : '';
-      return card + nameArt(x, day, isOpen, turn) + hours + more + gone;
-    })
-    .join('');
+  const x = left(i);
+  const row = { x0: x, w: hour, floor: FLOOR, tall };
+  const card = isOpen ? rect('day-card', { x: x - 3, y: -4, width: dayW + 6, height: HIGH + 8, round: 9 }) : '';
+  const box = { x, y: TOP + 1, width: dayW, height: 28 };
+  const empty = (icon: IconName): string => (isOpen ? blankAt(`week-${i}`, box, icon) : hatch(`week-${i}`, box));
+  const hours = why
+    ? empty(why.icon)
+    : weather(bars, x, hour, TOP - 2, FLOOR) + hills(bars, row) + verdicts(bars, row, LINE);
+  const over = offsetOf(clamp(hourOf(now), firstHour() - 0.5, lastHour() + 0.5)) * hour;
+  /* all reasons and the hours only for the open day */
+  const known = isOpen
+    ? signs(bars, row, { foot: NUMBERS }) + numbersArt(bars, x, hour)
+    : signs(bars, row, { isBrief: true });
+  const more = why ? '' : known;
+  const past = { x, y: TOP - 3, width: over, height: FLOOR - TOP + 3 };
+  const gone = day === dayOf(now) ? goneArt(past, isOpen ? 'card' : 'bar') : '';
+  return card + nameArt(x, day, isOpen, turn) + hours + more + gone;
 }
 
+interface Painted extends DayView {
+  /** Only the selected day has numbers, including an empty string if none fit. */
+  readonly numbers: string | null;
+  readonly art: string;
+}
 interface CachedWeek {
   readonly w: number;
   readonly first: number;
-  readonly open: number;
-  readonly numbers: string;
   readonly now: number;
   readonly date: string;
   readonly hours: readonly number[];
-  readonly days: readonly DayView[];
+  readonly days: readonly Painted[];
   readonly art: string;
 }
-const sameDays = (a: readonly DayView[], b: readonly DayView[]): boolean =>
-  a.length === b.length &&
-  a.every((day, i) => day.turn === b[i]!.turn && day.why?.icon === b[i]!.why?.icon && same(day.bars, b[i]!.bars));
-/** The days, drawn again only when one of them changes. While the hour changes mostly the marker moves alone. */
-let drawn: CachedWeek | null = null;
-function daysNow(w: number, first: number, open: number): { readonly days: readonly DayView[]; readonly art: string } {
-  const days = Array.from({ length: DAYS }, (_, i): DayView => {
-    const reading = dayBars(first + i);
-    return { bars: barsOf(reading), why: whyMissing(reading), turn: trendOf(first + i) };
-  });
-  const numbers = numbered(measuresOf(w).hour).join();
+
+/** Read every day on every draw so the feed keeps it live. Repaint only the days whose visible inputs changed. */
+function useDays(w: number, first: number, open: number) {
+  const cache = useRef<CachedWeek | null>(null);
   const now = nowStep();
   const date = clockNow().date(first);
   const hours = dayHours();
-  if (
-    drawn?.w === w &&
-    drawn.first === first &&
-    drawn.open === open &&
-    drawn.numbers === numbers &&
-    drawn.now === now &&
-    drawn.date === date &&
-    drawn.hours === hours &&
-    sameDays(drawn.days, days)
-  )
-    return { days, art: drawn.art };
-  const art = drawing('strip', { width: w, height: HIGH }, daysArt(days, w, first, open));
-  drawn = { w, first, open, numbers, now, date, hours, days, art };
-  return { days, art };
+  const old = cache.current;
+  const held =
+    old?.w === w && old.first === first && old.date === date && old.hours === hours && old.now === now ? old : null;
+  const numbers = numbered(measuresOf(w).hour).join();
+  const live: Bars[] = [];
+  const days = Array.from({ length: DAYS }, (_, i): Painted => {
+    const day = first + i;
+    const reading = dayBars(day);
+    const view = { bars: barsOf(reading), why: whyMissing(reading), turn: trendOf(day) };
+    live.push(view.bars);
+    const labels = day === open ? numbers : null;
+    const last = held?.days[i];
+    const reuse =
+      last &&
+      last.numbers === labels &&
+      last.turn === view.turn &&
+      last.why?.icon === view.why?.icon &&
+      same(last.bars, view.bars);
+    return reuse ? last : { ...view, numbers: labels, art: dayArt(view, i, w, day, day === open) };
+  });
+  const art =
+    held && days.every((d, i) => d === held.days[i])
+      ? held.art
+      : drawing('strip', { width: w, height: HIGH }, days.map(day => day.art).join(''));
+  cache.current = { w, first, now, date, hours, days, art };
+  return { days: live, art };
 }
 export function WeekLine() {
   useBeat();
   const [ref, w] = useWidth<HTMLDivElement>(1180);
   const open = dayOf(S.t);
   const first = firstBarDay();
-  const { days, art } = daysNow(w, first, open);
+  const { days, art } = useDays(w, first, open);
   const { hour, left } = measuresOf(w);
   const pageOf = (at: number): number => clamp(dayOf(at) - first, 0, DAYS - 1);
   const xAt = (at: number): number => left(pageOf(at)) + offsetOf(hourOf(at)) * hour;
   const t = shownT();
   const x = xAt(t);
-  const hill = hillAt(days[pageOf(t)]!.bars, offsetOf(hourOf(t)), tall);
+  const hill = hillAt(days[pageOf(t)]!, offsetOf(hourOf(t)), tall);
   const passing = passingT();
   const markers =
     placed({ x }, markerArt(hourOf(S.t), { hill, floor: FLOOR })) +
@@ -173,7 +176,7 @@ export function WeekLine() {
           label: 'Day and hour',
           now: (open - first) * 24 + hourOf(S.t),
           range: [firstHour(), (DAYS - 1) * 24 + lastHour()],
-          text: openWords(openBar(days[open - first]?.bars ?? noBars()))
+          text: openWords(openBar(days[open - first] ?? noBars()))
         })}
         style={{ '--marker': f(x) }}
       >

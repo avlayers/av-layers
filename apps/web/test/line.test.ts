@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { blank, type Feed } from '@av/feed';
 import { HOLD_MS } from '@av/map';
 import { encodePoints, step, type Pos } from '@av/pilot';
-import { cancelRouteDrag, S } from '@av/state';
+import { cancelRouteDrag, S } from '@av/state/testing';
 import { nameAround } from '../src/map/near.ts';
 import { pull } from '../src/route/commands.ts';
 import {

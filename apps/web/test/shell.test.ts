@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { blank } from '@av/feed';
-import { isCommand, S, watch } from '@av/state';
+import { isCommand, S, watch } from '@av/state/testing';
 import { borrowSettings, ownValue } from '@av/state/store';
 import { KEYS } from '../src/pages/more/Keys.tsx';
 import { SCREENS } from './screens.ts';

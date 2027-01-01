@@ -4,7 +4,7 @@ import { restore } from '@av/state/store';
 import { LOADING, ready } from '@av/feed';
 import { writeLink } from '@av/state/link';
 import { distance, placeId, xy } from '@av/pilot';
-import { actText, clockNow, momentText, msOf, S } from '@av/state';
+import { actText, clockNow, momentText, msOf, S } from '@av/state/testing';
 import { glideNow } from '../src/glide/model.ts';
 import { reportLink } from '../src/pages/settings/report.ts';
 import * as texts from '../src/share/text/index.ts';

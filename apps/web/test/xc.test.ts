@@ -1,7 +1,7 @@
 /** XC reach layer, picker options, and legend/status/pointer/launch-marks. */
 import { describe, expect, it, vi } from 'vitest';
 import { blank, mapReading, preparing, ready, XC_POLARS_LIST, type Field, type XcEstimate } from '@av/feed';
-import { clockNow, msOf, S, XC_WING_NAMES, XC_WING_OPTIONS } from '@av/state';
+import { clockNow, msOf, S, XC_WING_NAMES, XC_WING_OPTIONS } from '@av/state/testing';
 import { scalesOf, xcHour } from '../src/map/fields.ts';
 import { COLOURS } from '../src/map/layers.ts';
 import { changed, feed, find, go, has, open, settle, textOf, use } from './app.ts';

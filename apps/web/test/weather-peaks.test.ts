@@ -5,7 +5,7 @@ import { Stage, WHOLE_WORLD } from '@av/map';
 import { kmh, xy } from '@av/pilot';
 import { perObject } from '@av/air/cache';
 import { RULES } from '@av/air';
-import { S } from '@av/state';
+import { S } from '@av/state/testing';
 import { drawn } from '@av/tokens';
 import { mapStage } from '../src/map/stage.ts';
 import { drawClouds, drawRain } from '../src/map/weather.ts';

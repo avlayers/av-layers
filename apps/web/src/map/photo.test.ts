@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { waitingFeed } from '@av/feed';
-import { reset } from '@av/state';
+import { reset } from '@av/state/testing';
 
 const TILES = 'https://tiles.test/v1/satellite/{mode}/{z}/{x}/{y}';
 
@@ -13,7 +13,7 @@ async function siteWith(...answers: readonly (object | null)[]) {
   vi.stubGlobal('fetch', fetched);
   const photo = await import('./photo.ts');
   /* the module has its own copy of the state */
-  const state = (await import('@av/state')).S;
+  const state = (await import('@av/state/testing')).S;
   Object.assign(state, { theme: 'sat' });
   return { ...photo, state, fetched };
 }

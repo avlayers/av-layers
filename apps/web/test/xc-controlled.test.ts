@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LOADING, mapReading, type XcTask } from '@av/feed';
-import { clockNow, routeRun, S } from '@av/state';
+import { clockNow, routeRun, S } from '@av/state/testing';
 import { readLink, writeLink } from '@av/state/link';
 import { follow } from '../src/places/follow.ts';
 import { routeText } from '../src/share/text/route.ts';

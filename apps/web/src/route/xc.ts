@@ -15,7 +15,7 @@ import { bearing, distance, NO_CALL, pointName, ROUTE_SPEEDS, routeLine, WAITING
 import { clamp, MINUTE_MS, minBy } from '@av/air/math';
 import {
   activeSchedule,
-  assign,
+  update,
   beforeDraw,
   chosen,
   clockNow,
@@ -121,7 +121,7 @@ function applyTask(estimate: XcEstimate, task: XcTask): void {
   if (!beginTask(points)) return;
   const { points: prev, suggestedMode } = cur;
   const isLost = prev.length > 1 && !suggestedMode && !keptRoute(prev) && !isSameLine(points, prev);
-  assign(cur, {
+  update(cur, {
     ...route,
     along: null,
     selected: null,
@@ -130,16 +130,16 @@ function applyTask(estimate: XcEstimate, task: XcTask): void {
     controlled: estimate.controlled,
     suggestedMode: task.mode
   });
-  S.t = start;
+  update(S, { t: start });
   if (query) query.departure = task.startMs;
   showLine();
   if (isLost) toast('route', 'Route replaced', 'route-undo');
-  if (!isWide()) S.page = null;
+  if (!isWide()) update(S, { page: null });
 }
 
 define({
   'xc-controlled'() {
-    S.route.includeControlled = S.route.includeControlled ? undefined : 'include';
+    update(S.route, { includeControlled: S.route.includeControlled ? undefined : 'include' });
   },
   'route-xc'(raw) {
     const [mode, rank = '0'] = raw.split('.');

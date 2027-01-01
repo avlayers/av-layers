@@ -1,7 +1,7 @@
 /** The altitude of the wind on the map over high ground. */
 import { expect, it } from 'vitest';
 import { ready, type Feed, type WindHeight } from '@av/feed';
-import { S } from '@av/state';
+import { S } from '@av/state/testing';
 import { heightBeside } from '../src/layers/height.ts';
 import { changed, FROM, go, nameOf, open, settle, tap, textOf, textsOf, use } from './app.ts';
 
