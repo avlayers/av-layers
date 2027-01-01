@@ -1,7 +1,7 @@
 /** The page for the driver: its landing, chosen in a glide, and kept while the linked departure is outside the forecast. */
 import { describe, expect, it, vi } from 'vitest';
-import { blank, clockAt, LOADING, type Feed } from '@av/feed';
-import { xy } from '@av/pilot';
+import { blank, clockAt, LOADING, ready, type Feed } from '@av/feed';
+import { kmh, xy } from '@av/pilot';
 import * as state from '@av/state';
 import { S } from '@av/state';
 import { tellMissed } from '../src/places/follow.ts';
@@ -190,6 +190,38 @@ describe('a pickup link', () => {
       expect.stringMatching(/:\d0, without wind$/)
     ]);
   });
+  it.each(['missing', 'waiting', 'known', 'still'])(
+    'reports the wind used along a glide to the driver (%s)',
+    async mode => {
+      const share = vi.fn(async (_data: ShareData) => {});
+      vi.stubGlobal('navigator', { share });
+      const wind = calmWeek({ from: 270, speed: 25, gust: kmh(25) });
+      use(
+        mode === 'known' || mode === 'still'
+          ? wind
+          : changed({ along: () => (mode === 'waiting' ? LOADING : ready({ at: () => null })) }, wind)
+      );
+      await open('open:elfer', 'glide', 'tap:195912,129480', 'glide-tune');
+      if (mode === 'still') await go('glide-wind');
+      await go('show:pickup', 'send-driver');
+      if (mode === 'missing') {
+        unavailable();
+        expect(way()).toBeTruthy();
+        expect(share).not.toHaveBeenCalled();
+        return;
+      }
+      if (mode === 'waiting') {
+        expect(has('[data-act=send-driver]:disabled')).toBe(true);
+        expect(share).not.toHaveBeenCalled();
+        return;
+      }
+      const known = mode === 'known';
+      expect(find('.pickup-when').dataset['hold']).toBe(
+        known ? 'Landing, with forecast wind' : 'Landing, without wind'
+      );
+      expect(share.mock.calls[0]![0].text?.endsWith(', without wind')).toBe(!known);
+    }
+  );
   describe('with a landing chosen in a glide whose code loads', () => {
     /** Choose a landing runs `name` instead of the glide: a part that runs the glide once `part` has loaded. */
     const choose = async (name: string, part: () => Promise<void>): Promise<void> => {

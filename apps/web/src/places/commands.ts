@@ -1,9 +1,10 @@
 /** Commands for places. */
-import type { Pos, Spot } from '@av/pilot';
+import type { Spot } from '@av/pilot';
 import {
   act,
   define,
   feed,
+  flightOrigin,
   foldPages,
   isInView,
   isLandscape,
@@ -12,6 +13,7 @@ import {
   positionIn,
   positionNow,
   representative,
+  stillHere,
   S,
   toast,
   unfoldPages
@@ -45,11 +47,9 @@ function save(spot: Spot): void {
   else toast('star', 'Saved');
 }
 
-/** The open place, else the launch with the ring; without a launch in view the middle of the map. */
-const startOfGlide = (): Pos => (openPlace(S) ?? representative())?.at ?? [S.map.x, S.map.y];
 define({
   /** The start is that of the tap, also if the code of the glide has to load first. */
-  glide: () => act(`glide-from:${placeText(startOfGlide())}`),
+  glide: () => act(`glide-from:${placeText(flightOrigin(representative))}`),
   open(id) {
     const spot = spotById(id);
     if (spot) openSpot(spot);
@@ -105,12 +105,13 @@ define({
   near() {
     showPosition();
     const camera = cameraVersion();
-    const { pane, site, full, relief } = S;
+    const here = stillHere();
     locate(() => {
-      if (camera === cameraVersion() && pane === S.pane && site === S.site && full === S.full && relief === S.relief)
-        showPosition();
+      if (camera === cameraVersion() && here()) act('near-fix');
     });
   },
+  /* The fix can arrive after the original command's view has been saved. */
+  'near-fix': showPosition,
   /** Loads again what has failed, and says what that was. */
   retry(what) {
     retryFailedParts();

@@ -74,14 +74,14 @@ export class SlideGesture implements Gesture {
     this.slider.move(touch);
     return this;
   }
-  cancel(): void {
-    this.restore?.();
-    render();
-  }
   end(event: PointerEvent | null): void {
-    /* Android cancels the touch when it becomes a back swipe */
-    if (event?.type === 'pointercancel') this.cancel();
-    const isTap = event?.type === 'pointerup' && !this.isDrag && !isHeld();
+    /* Only the owner lifting commits. A second pointer, page hide or back swipe interrupts the edit. */
+    const commit = event?.type === 'pointerup';
+    if (!commit && this.restore) {
+      this.restore();
+      render();
+    }
+    const isTap = commit && !this.isDrag && !isHeld();
     this.slider.end?.(this.touch(event ?? this.last), isTap);
   }
 }

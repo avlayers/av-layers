@@ -68,11 +68,12 @@ function routeEnd(): End | null {
 function glideEnd(): End | null {
   const now = S.pane === 'glide' ? glideNow() : null;
   if (!now?.goal || !now.line?.ok) return null;
-  const hasWind = !S.glide.still && now.wind !== null;
+  /* A partial wind profile can contain both forecast and missing legs. Keep the destination. */
+  if (!now.line.hasWind) return { at: now.goal, t: null };
   return {
     at: now.goal,
     t: S.t + now.line.minutes / 60,
-    source: hasWind ? FORECAST : NO_WIND,
+    source: S.glide.still ? NO_WIND : FORECAST,
     isWaiting: !!now.waiting
   };
 }

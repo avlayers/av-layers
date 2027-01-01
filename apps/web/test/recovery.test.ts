@@ -1,14 +1,17 @@
 /** Late or rejected work must not leave a misleading forecast, position or confirmation. */
-import { expect, it, vi } from 'vitest';
-import { xy } from '@av/pilot';
-import { actText, momentText, msOf, S } from '@av/state';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import { restore } from '@av/state/store';
+import { LOADING } from '@av/feed';
+import { writeLink } from '@av/state/link';
+import { distance, xy } from '@av/pilot';
+import { actText, clockNow, momentText, msOf, S } from '@av/state';
 import { reportLink } from '../src/pages/settings/report.ts';
 import * as texts from '../src/share/text/index.ts';
 import { launchText } from '../src/share/text/launch.ts';
 import { routeText } from '../src/share/text/route.ts';
 import { linkTo } from '../src/share/send.ts';
 import { writeBack } from '../src/shell/writeback.ts';
-import { changed, find, go, open, pass, press, root, said, settle, tap, use } from './app.ts';
+import { changed, DESKTOP, feed, resize, find, go, open, pass, press, root, said, settle, tap, use } from './app.ts';
 
 it('leaves no pending save or storage listener on the next page', async () => {
   await open('open:elfer');
@@ -24,6 +27,26 @@ it('leaves no pending save or storage listener on the next page', async () => {
   expect(getItem).not.toHaveBeenCalled();
 });
 
+it.each(['button', 'keyboard', 'route'].flatMap(via => [true, false].map(pending => ({ via, pending }))))(
+  'uses the selected pin via $via, pending=$pending',
+  async ({ via, pending }) => {
+    const at = xy(47.10724, 11.20593);
+    if (pending) use(changed({ spot: () => LOADING }));
+    resize(DESKTOP);
+    await open('?lat=47.10&lon=11.30&z=11&site=47.10724,11.20593');
+    expect(!!S.requested).toBe(pending);
+    if (via === 'keyboard') await press('g');
+    else if (via === 'route') await go('route');
+    else await tap('[data-act=glide]');
+    const start = () => (via === 'route' ? S.route.points[0] : S.glide.from?.at);
+    expect(distance(start()!, at)).toBeLessThan(1);
+    use(feed);
+    await settle();
+    expect(distance(start()!, at)).toBeLessThan(1);
+    if (via !== 'route') expect(new URLSearchParams(writeLink(S, clockNow())).get('glide')).toContain('11.2059');
+  }
+);
+
 function locate() {
   const requests: { ok: PositionCallback; fail: PositionErrorCallback }[] = [];
   const geolocation = {
@@ -37,6 +60,24 @@ function locate() {
 const fix = (latitude: number, longitude: number) =>
   ({ coords: { latitude, longitude }, timestamp: Date.now() }) as GeolocationPosition;
 const centre = () => [S.map.x, S.map.y];
+it.each([0, 1000])('keeps an accepted GPS fix in the address and saved view after %i ms', async delay => {
+  const requests = locate();
+  await open();
+  localStorage.clear();
+  onTestFinished(() => localStorage.clear());
+  restore(localStorage, { language: 'de-AT', zone: 'Europe/Vienna', now: 0 });
+  onTestFinished(writeBack(root, localStorage));
+  await tap('[data-act=near]');
+  await pass(delay);
+  requests[0]!.ok(fix(47.3, 11.47));
+  await pass(2000);
+  expect(centre()).toEqual(xy(47.3, 11.47));
+  const query = new URLSearchParams(location.search);
+  expect([query.get('lat'), query.get('lon')]).toEqual(['47.3000', '11.4700']);
+  await open();
+  restore(localStorage, { language: 'de-AT', zone: 'Europe/Vienna', now: 0 });
+  expect(centre()).toEqual(xy(47.3, 11.47));
+});
 it('ignores yesterday’s fix and does not take back the map after a pan', async () => {
   const requests = locate();
   await open();

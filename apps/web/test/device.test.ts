@@ -97,7 +97,13 @@ describe('the storage', () => {
     expect(places()).toContain('47.0986');
     blocked.mockRestore();
   });
-  it.each(['pointercancel', 'pagehide'])('never stores a pending slider edit before %s', async end => {
+  it.each([
+    ['pointercancel', false],
+    ['pagehide', false],
+    ['owner first', true],
+    ['other first', true],
+    ['pagehide', true]
+  ] as const)('rolls back the slider after %s, second finger=%s', async (end, two) => {
     await go('show:settings');
     const el = find('[data-slide="limit:wind"]');
     vi.spyOn(el, 'clientWidth', 'get').mockReturnValue(360);
@@ -106,11 +112,15 @@ describe('the storage', () => {
     const initial = saved();
     pointer(el, 'pointerdown', 18, 120);
     pointer(el, 'pointermove', 68, 121);
-    await pass(REST_MS);
     expect(S.limits.wind).not.toBe(before);
+    const other = { pointerId: 2, pointerType: 'touch' };
+    if (two) pointer(root, 'pointerdown', 10, 445, other);
+    await pass(REST_MS);
     const during = saved();
-    if (end === 'pagehide') dispatchEvent(new Event(end));
-    else pointer(el, end, 68, 121);
+    if (end === 'other first') pointer(root, 'pointercancel', 10, 445, other);
+    if (end === 'pagehide') dispatchEvent(new Event('pagehide'));
+    else pointer(el, 'pointercancel', 68, 121);
+    if (end === 'owner first') pointer(root, 'pointercancel', 10, 445, other);
     await pass(REST_MS);
     expect(S.limits.wind).toBe(before);
     expect([during, saved()]).toEqual([initial, initial]);

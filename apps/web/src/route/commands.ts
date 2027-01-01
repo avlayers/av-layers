@@ -11,7 +11,6 @@ import {
   ROUTE_SPEEDS,
   withoutRepeats,
   xNear,
-  xy,
   type Pos,
   type Spot
 } from '@av/pilot';
@@ -32,7 +31,7 @@ import {
   isWide,
   keepRoute,
   keptRoute,
-  middle,
+  flightOrigin,
   named,
   NO_SCHEDULE,
   openRoute,
@@ -231,9 +230,7 @@ define({
     }
   },
   'route-from'() {
-    /* the open place, also while its forecast is loading */
-    const { lat, lon } = middle();
-    const start = xy(lat, lon);
+    const start = flightOrigin();
     if (S.route.points.length > 1 && isSamePlace(S.route.points[0]!, start)) openRoute();
     else {
       replaceRoute([start], true);

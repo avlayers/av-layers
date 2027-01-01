@@ -176,10 +176,7 @@ export function listen(root: HTMLElement): void {
   addEventListener(
     'pagehide',
     () => {
-      if (gesture instanceof SlideGesture) {
-        gesture.cancel();
-        finish(null);
-      }
+      if (isSliding()) finish(null);
     },
     true
   );

@@ -5,7 +5,7 @@ import { formatGlidePolar } from '@av/versions';
 import { encodeSchedule } from '@av/versions/schedule';
 import { limitsOf, limitUnit } from '../limits.ts';
 import { checkSchedule, unscheduledSpeed, type RunCheck } from '../routes.ts';
-import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
+import { glideWing, launchPage, selectedPlace, NEW_MAP, OVERLAYS, type State } from '../state.ts';
 import { forecastHourMs } from '../time.ts';
 import { layerName, OVERLAY_NAMES, windStyleName } from './names.ts';
 import { viewParts } from './zoom.ts';
@@ -84,7 +84,7 @@ function glideParts(state: State): Parts | null {
   );
 }
 function placeParts(state: State): Parts {
-  const place = state.site ?? state.requested;
+  const place = selectedPlace(state);
   if (!place || state.pane !== 'launch') return {};
   const page = launchPage(state);
   return {
