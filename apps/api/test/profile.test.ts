@@ -1055,8 +1055,7 @@ async function replayProfile(f: Fixture, env: ReturnType<typeof workerEnv>, quer
   expect(data.cell).not.toBeNull();
   expect(bytes.byteLength).toBeLessThanOrEqual(contracts.MAX_POINT_RESPONSE_BYTES);
   expect(inFlightAllocationBytes()).toBe(0);
-  // The shared copy reads the pointer in its own invocation.
-  const reads = f.get.mock.calls.filter(([key]) => !copies || !String(key).startsWith('catalog/')).length, rangesRead = ranges(f);
+  const reads = f.get.mock.calls.length, rangesRead = ranges(f);
   const rangeBytes = rangesRead.reduce((sum, [, options]) => sum + options!.range!.length, 0);
   expect(response.headers.get('x-av-r2-reads')).toBe(String(reads));
   expect(new Set(rangesRead.map(([key]) => key)).size).toBe(rangesRead.length);
@@ -1091,7 +1090,9 @@ it('replays cold, warm and donor GFS profile pages (every shard layout under AV_
       const results = [];
       for (let i = 0; i <= trials; i++) {
         vi.stubGlobal('caches', { default: new MemoryCache() });
-        const env = workerEnv({ get: f.get }), exact = 'lat=9&lon=-112.5' + query, copies = pointerCopies({ get: f.get } as unknown as R2Bucket);
+        const env = workerEnv({ get: f.get }), exact = 'lat=9&lon=-112.5' + query, copies = pointerCopies(
+          // The shared copy reads in its own invocation, past f.get.
+          { get: (...args: Parameters<typeof f.get>) => f.get.getMockImplementation()!(...args) } as unknown as R2Bucket);
         const cold = await replayProfile(f, env, exact, copies), warm = await replayProfile(f, env, exact, copies);
         const donor = await replayProfile(f, workerEnv({ get: f.get }), 'lat=9&lon=-112.499' + query, copies);
         expect(cold.hit).toBe(false);

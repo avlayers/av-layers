@@ -24,6 +24,7 @@ const load = (fixture: ReturnType<typeof createV5Fixture>, ctx: WaitContext, pro
 const nextBuild = '20261101T000000Z-00000000-0000-0000-0000-000000000002';
 
 it('shares validated manifest bytes across cold bucket handles', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] }); vi.setSystemTime(NOW); // no R2 hedge
   const first = createV5Fixture(), copies = pointerCopies(first.bucket), owner = context(undefined, copies);
   const admitted = async (fixture: typeof first, ctx: WaitContext) => {
     const entry = await admit(fixture.bucket, fixture.manifest.model, fixture.buildId, ctx);

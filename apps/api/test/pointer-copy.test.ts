@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { pointerCopyResponse } from '../src/pointer-copy';
+import { pointerCopyResponse, sharedPointer } from '../src/pointer-copy';
 import { admit, pointer, pointerCacheState } from '../src/publication';
 import { storedBytesHeaders } from '../src/storage-cache';
-import { requestMetrics, pointerCopies, type MemoryCache } from './api-env';
+import { apiRequest, pointerCopies, requestMetrics, waitContext, workerEnv, type MemoryCache } from './api-env';
 import { NOW, createV5Fixture } from './v5-fixture';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] }); vi.setSystemTime(NOW); vi.stubGlobal('caches', { default: undefined as unknown as MemoryCache }); });
@@ -97,7 +97,7 @@ it('discards a late R2 read when the copy answers first', async () => {
   const fixture = createV5Fixture(), read = fixture.get.getMockImplementation()!, held = new Promise<void>(resolve => { release = resolve; });
   let cancelled = false;
   fixture.get.mockImplementation(async (key, options) => {
-    const object = await read(key, options);
+    const object = (await read(key, options))!;
     await held;
     return { ...object, body: new ReadableStream({ cancel() { cancelled = true; } }) };
   });
@@ -121,4 +121,26 @@ it('reads R2 for a membership refresh past the shared copy, and without a loopba
   const direct = createV5Fixture();
   await pointer(direct.bucket, 'gfs', false, context());
   expect(pointerReads(direct)).toBe(1);
+});
+
+it('stops when the caller aborts, though the loopback ignores it', async () => {
+  const { copies } = copiesAnswering(() => new Promise<Response>(() => {}));
+  const controller = new AbortController(), direct = vi.fn(async () => 'r2');
+  const pending = sharedPointer(copies, 'gfs', direct, controller.signal, () => {});
+  const settled = expect(pending).rejects.toBe('gone');
+  await vi.advanceTimersByTimeAsync(10);
+  controller.abort('gone');
+  await settled;
+  await vi.advanceTimersByTimeAsync(100);
+  expect(direct).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('skips the shared copy with AV_RESPONSE_CACHE=off', async () => {
+  const fixture = createV5Fixture(), copies = pointerCopies(fixture.bucket), owners = waitContext(copies);
+  const answer = await fixture.app.fetch(apiRequest('/v1/models/gfs/latest'), workerEnv(fixture.bucket, { AV_RESPONSE_CACHE: 'off' }), owners.ctx);
+  expect(answer.status).toBe(200);
+  await owners.settle();
+  expect(copies.fetch).not.toHaveBeenCalled();
+  expect(pointerReads(fixture)).toBe(1);
 });
