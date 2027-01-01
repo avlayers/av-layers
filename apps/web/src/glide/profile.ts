@@ -15,7 +15,7 @@ import { isStormy } from '@av/air';
 import { shapes } from '@av/sky';
 import { Cache } from '@av/air/cache';
 import { clamp, f } from '@av/air/math';
-import { control, drawing, path, placed, rect } from '@av/sky/svg';
+import { asSlider, drawing, path, placed, type Hits } from '@av/sky/svg';
 import { assess, dataVersion, format, fullHour, glideWing, S } from '@av/state';
 import { markAt } from '@av/ui';
 import { skySheet, wing } from '@av/charts';
@@ -134,19 +134,19 @@ function lineArt({ line: { hasWind }, start: { spot }, air, first, x, y }: Paper
   );
 }
 /** The handle for the height at the start. */
-function handleArt({ first, end, h, y }: Paper): string {
+function handleArt({ first, end, h, y }: Paper, hits: Hits): string {
   const at = clamp(y(first.z), 26, h - 20);
   const arrows = `M9 ${f(at - 6)}l6 -6 6 6M9 ${f(at + 6)}l6 6 6 -6`;
   const drop = Math.round(Math.max(400, first.z - end.ground));
-  const area = rect('touch', { width: LEFT - 24, height: h });
-  const value = {
+
+  const value = asSlider({
     label: 'Start height',
     now: Math.round(S.glide.startHeight),
     range: GLIDE_RANGES.start,
     text: format().altitude(first.z)
-  };
-  const is = { slide: 'glide-start', drop: String(drop) };
-  return control('grip', area + path('handle halo', arrows) + path('handle', arrows), value, is);
+  });
+  hits.push({ slide: 'glide-start', value, drop, box: { width: LEFT - 24, height: h } });
+  return path('handle halo', arrows) + path('handle', arrows);
 }
 /** The wing on the path, with a line down to the ground. */
 function wingArt({ line, x, y }: Paper, along: number): string {
@@ -192,7 +192,7 @@ interface Land {
   readonly zones: readonly Airspace[];
 }
 /** Everything but the wing. */
-function sceneArt(paper: Paper, zones: readonly Airspace[]): string {
+function sceneArt(paper: Paper, zones: readonly Airspace[], hits: Hits): string {
   const { line } = paper;
   const { contact, hasWind } = line;
   const { areas, names } = airspaceAlong(line.steps, zones, paper);
@@ -204,29 +204,36 @@ function sceneArt(paper: Paper, zones: readonly Airspace[]): string {
     directArt(paper),
     groundArt(paper),
     lineArt(paper),
-    handleArt(paper),
+    handleArt(paper, hits),
     hasWind && contact ? '' : flagArt(paper),
     heightLines(paper),
-    ...names.map(({ art }) => art),
+    ...names.map(({ art, hit }) => {
+      hits.push(hit);
+      return art;
+    }),
     ...end
   ].join('');
 }
 interface Scene {
-  readonly paper: Paper;
-  readonly art: string;
+  readonly hits: Hits;
+  wing(along: number): string;
   readonly svg: string;
 }
 const framed = (line: Glide, w: number, h: number, art: string): string =>
   drawing('', { width: w, height: h, label: `Glide profile${line.hasWind ? `: ${arrivalText(line)}` : ''}` }, art);
 /** The last view. It stays the same while the wing moves. */
 const scenes = new Cache<string, Scene>(1);
-const sceneOf = (line: Glide, { start, relief, zones }: Land, w: number, h: number): Scene =>
+export const glideProfile = (line: Glide, { start, relief, zones }: Land, w: number, h: number): Scene =>
   scenes.of(
     `${w}|${h}`,
     () => {
       const paper = paperOf(line, start, relief, w, h);
-      const art = sceneArt(paper, zones);
-      return { paper, art, svg: framed(line, w, h, art) };
+      const hits: Hits = [];
+      return {
+        hits,
+        svg: framed(line, w, h, sceneArt(paper, zones, hits)),
+        wing: along => drawing('wing-over', { width: w, height: h }, wingArt(paper, along))
+      };
     },
     [
       line,
@@ -247,8 +254,3 @@ const sceneOf = (line: Glide, { start, relief, zones }: Land, w: number, h: numb
       S.model
     ]
   );
-/** Everything but the wing, which `glideWingArt` draws over it. */
-export const glideProfile = (line: Glide, land: Land, w: number, h: number): string => sceneOf(line, land, w, h).svg;
-/** The wing for the same picture, `along` m from the start. */
-export const glideWingArt = (line: Glide, land: Land, along: number, w: number, h: number): string =>
-  drawing('wing-over', { width: w, height: h }, wingArt(sceneOf(line, land, w, h).paper, along));

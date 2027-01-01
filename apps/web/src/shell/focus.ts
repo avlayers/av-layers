@@ -20,12 +20,13 @@ let pane = '';
 let field: HTMLInputElement | null = null;
 
 /** What identifies a control: its command, its slider or its mark. */
-const NAMES = { act: 'data-act', slide: 'data-slide', mark: 'data-mark' } as const;
+const NAMES = ['data-act', 'data-slide', 'data-mark'];
 function targetOf(el: Element): Target {
-  const { dataset } = el as Control;
-  const name = (Object.keys(NAMES) as (keyof typeof NAMES)[]).find(key => dataset[key]);
-  if (!name) return { el, selector: null };
-  return { el, selector: `[${NAMES[name]}="${dataset[name]!.replace(/["\\]/g, '\\$&')}"]` };
+  for (const name of NAMES) {
+    const value = el.getAttribute(name);
+    if (value) return { el, selector: `[${name}="${CSS.escape(value)}"]` };
+  }
+  return { el, selector: null };
 }
 const findAgain = (root: HTMLElement, target: Target | null): Element | null => {
   if (!target || target.el.isConnected) return target?.el ?? null;

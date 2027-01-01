@@ -2,6 +2,7 @@
 import { isTowField, type Spot } from '@av/pilot';
 import { read, valleyOf, type Hour } from '@av/air';
 import { clamp } from '@av/air/math';
+import type { Hits } from '@av/sky/svg';
 import type { View } from './view.ts';
 
 /** Free space below the lowest and above the highest height, for the rows of edges.ts, px. */
@@ -30,6 +31,7 @@ interface Scale {
   readonly flat: boolean;
 }
 export interface Paper {
+  readonly hits?: Hits;
   readonly view: View;
   readonly spot: Spot;
   readonly scale: Scale;
@@ -47,12 +49,13 @@ export function scaleOf({ spot, place, days, hourAt }: View): Scale {
   const cold = hours.map(hour => (read(hour).freezingLevel ?? 0) + OVER_FREEZING).filter(z => z <= limit);
   return { lo, hi: Math.ceil(Math.max(highest, ...cold) / 100) * 100, flat: isTowField(spot) };
 }
-export function paperOf(view: View, w: number, h: number): Paper {
+export function paperOf(view: View, w: number, h: number, hits?: Hits): Paper {
   const scale = scaleOf(view);
   const { lo, hi, flat } = scale;
   const room = h - FOOT - HEAD;
   return {
     view,
+    hits,
     spot: view.spot,
     scale,
     w,

@@ -3,7 +3,7 @@ import type { Airspace } from '@av/feed';
 import { isRestrictive, isUnder, limitsOver, type Pos } from '@av/pilot';
 import { zoneWords } from '@av/charts';
 import { clamp, f, minBy } from '@av/air/math';
-import { group, path, rect, widthOf, words } from '@av/sky/svg';
+import { path, widthOf, words, type Hit } from '@av/sky/svg';
 import { format, placeText, type Command } from '@av/state';
 
 /** A place on a line: metres from its start, and the ground there, m above the sea. */
@@ -92,6 +92,7 @@ function cutsOf(zone: Airspace, line: readonly Along[], paper: Paper): readonly 
 }
 /** The name of a zone in a picture, which opens it, and the space it takes, px. */
 export interface ZoneName {
+  readonly hit: Hit;
   readonly art: string;
   readonly left: number;
   readonly right: number;
@@ -105,7 +106,8 @@ function nameAt({ zone, piece, text, wide }: Cut, middle: number, bottom: number
   const base = bottom - TEXT.high + TEXT.base;
   const act: Command = `zone:${zone.id};${placeText(middleOf(piece).at)}`;
   return {
-    art: group('tap', rect('touch', box) + words('airspace-name', middle, base, text, look), { act, hold: zone.name }),
+    hit: { box, act, key: `${act}:${piece[0]!.metres}`, label: zone.name },
+    art: words('airspace-name', middle, base, text, look),
     left: middle - wide / 2,
     right: middle + wide / 2,
     top: bottom - TEXT.high,

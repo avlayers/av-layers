@@ -7,7 +7,7 @@ import { cancelHold, isHeld } from './hold.ts';
 export class SlideGesture implements Gesture {
   readonly id: number;
   isDrag: boolean;
-  #el: HTMLElement;
+  readonly #el: HTMLElement;
   readonly #slider: Slider;
   readonly #arg: string;
   readonly #from: PointerEvent;
@@ -56,15 +56,8 @@ export class SlideGesture implements Gesture {
       clientX
     };
   }
-  /** Finds the element again if a draw has replaced it. */
-  #follow(): boolean {
-    if (this.#el.isConnected) return true;
-    const again = document.querySelector<HTMLElement>(`[data-slide="${this.#el.dataset['slide']}"]`);
-    if (again) this.#el = again;
-    return again !== null;
-  }
   move(event: PointerEvent): Gesture {
-    if (!this.#follow()) return this;
+    if (!this.#el.isConnected) return this;
     this.#last = event;
     const touch = this.#touch(event);
     if (!this.isDrag && Math.hypot(touch.dx, touch.dy) > TAP_PX) {
@@ -79,7 +72,7 @@ export class SlideGesture implements Gesture {
     /* Only the owner lifting commits. A second pointer, page hide or back swipe interrupts the edit. */
     const commit = event?.type === 'pointerup';
     if (!commit) this.#restore?.();
-    const isTap = commit && !this.isDrag && !isHeld();
+    const isTap = commit && this.#el.isConnected && !this.isDrag && !isHeld();
     this.#slider.end?.(this.#touch(event ?? this.#last), isTap);
   }
 }

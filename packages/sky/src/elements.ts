@@ -14,8 +14,6 @@ import type { Command } from '@av/state';
 export type Data = Readonly<Record<string, number | string | boolean | null | undefined>> & {
   readonly act?: Command | null | undefined;
 };
-const REFERENCES: Readonly<Record<string, string>> = { fill: 'fill', clip: 'clip-path', filter: 'filter' };
-
 const ESCAPES = [
   ['&', '&amp;'],
   ['<', '&lt;'],
@@ -28,21 +26,26 @@ export const escapeText = (text: string): string =>
 export const plainText = (safe: string): string =>
   ESCAPES.reduceRight((text, [sign, name]) => text.replaceAll(name, sign), safe);
 
+/** The fragment is also an unquoted CSS url. Keep parentheses and quotes inside it. */
+const fragment = (id: string): string =>
+  encodeURIComponent(id).replace(/['()]/g, sign => `%${sign.charCodeAt(0).toString(16)}`);
 export const rounded = (value: number): number => Math.round(value * 1000) / 1000;
 export function attributes(name: string, data: Data): string {
-  let out = name && ` class="${name}"`;
+  let out = name && ` class="${escapeText(name)}"`;
   let style = '';
   for (const [key, value] of Object.entries(data)) {
-    const reference = REFERENCES[key];
+    if (!/^[\w-]+$/.test(key)) continue;
+    const reference = key === 'clip' ? 'clip-path' : (key === 'fill' || key === 'filter') && key;
     if (typeof value === 'number') style += `--${key}:${rounded(value)};`;
-    else if (reference) out += value ? ` ${reference}="url(#${value})"` : '';
+    else if (reference) out += value ? ` ${reference}="url(#${fragment(String(value))})"` : '';
     else if (value === true) out += ` data-${key}=""`;
     else if (value) out += ` data-${key}="${escapeText(value)}"`;
   }
   return style ? `${out} style="${style}"` : out;
 }
 
-export const path = (name: string, d: string, data: Data = {}): string => `<path${attributes(name, data)} d="${d}"/>`;
+export const path = (name: string, d: string, data: Data = {}): string =>
+  `<path${attributes(name, data)} d="${escapeText(d)}"/>`;
 export const circle = (name: string, x: number, y: number, r: number, data: Data = {}): string =>
   `<circle${attributes(name, data)} cx="${f(x)}" cy="${f(y)}" r="${f(r)}"/>`;
 
@@ -115,7 +118,7 @@ export const asSlider = ({ label, now, range: [from, to], text }: SliderValue) =
     'aria-valuenow': now,
     'aria-valuemin': from,
     'aria-valuemax': to,
-    ...(text === undefined ? {} : { 'aria-valuetext': text })
+    'aria-valuetext': text
   }) as const;
 /** Moves, turns and scales a drawing. */
 export function placed({ x = 0, y = 0, turn = 0, scale = 1, side = 1 }: Shift, content: string): string {
@@ -130,13 +133,13 @@ export function placed({ x = 0, y = 0, turn = 0, scale = 1, side = 1 }: Shift, c
 /** A pattern of slanted lines. An element uses it with its id as `fill`. */
 export function hatching(id: string, gap: number): string {
   const line = path('hatch', `M0 0V${gap}`);
-  return `<defs><pattern id="${id}" width="${gap}" height="${gap}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">${line}</pattern></defs>`;
+  return `<defs><pattern id="${escapeText(id)}" width="${gap}" height="${gap}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">${line}</pattern></defs>`;
 }
 interface Sheet extends Box {
   /** By default the size of the drawing. */
   readonly view?: readonly [x: number, y: number, width: number, height: number];
   /** Read aloud. Without one the drawing is hidden from screen readers. */
-  readonly label?: string;
+  readonly label?: string | undefined;
 }
 /** A whole drawing, also inside another one. */
 export function drawing(name: string, sheet: Sheet, content: string, data: Data = {}): string {

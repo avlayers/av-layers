@@ -67,7 +67,10 @@ describe('a name', () => {
     tapOn(find('.sky [data-part=wind]'));
     expect([isTipShown(), S.page]).toEqual([true, null]);
     await pass(5000);
+    // A click retargeted to the common ancestor of a chip and the paint has no command.
     tapOn(find('.sky svg'));
+    expect(S.page).toBeNull();
+    tapOn(find('.sky g[role=button]'));
     expect([isTipShown(), S.page]).toEqual([false, 'windgram']);
     await pass(1000);
   });

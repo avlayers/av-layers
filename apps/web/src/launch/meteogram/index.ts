@@ -1,7 +1,7 @@
 /** The meteogram: the values that decide the verdict, and the air at launch, for each hour of the day. */
 import { checkOf, VERDICTS, type CheckId, type Spot } from '@av/pilot';
 import { f } from '@av/air/math';
-import { path } from '@av/sky/svg';
+import { path, type Hits } from '@av/sky/svg';
 import { assessDay, dayOf, format, S } from '@av/state';
 import { EDGE, GUTTER } from '@av/charts';
 import { chart, failed, hoursOn, nowOn, rowIcon } from '../../paint/chart.ts';
@@ -50,12 +50,12 @@ function rowText({ call }: Day['here'], { name, unit, ids, value }: OwnRow): str
   const words = [value && said(value), verdict && !isBlank && VERDICTS[verdict].toLowerCase()].filter(Boolean);
   return words.length ? `${title}: ${words.join(', ')}` : title;
 }
-export function meteogram(spot: Spot, w: number): string {
+export function meteogram(spot: Spot, w: number, hits?: Hits): string {
   const day = dayOf(S.t);
   const assessments = assessDay(spot, day);
   const { i: now, x } = nowOn(w);
   const here = assessments[now]!;
-  const input = { spot, midnight: day * 24, assessments, here, now, w, hours: hoursOn(w) };
+  const input = { spot, hits, midnight: day * 24, assessments, here, now, w, hours: hoursOn(w) };
   const rows = MAKERS.flatMap(({ make, ids }): OwnRow[] => {
     const row = make(input, ids);
     return row ? [{ ...row, ids }] : [];

@@ -36,7 +36,7 @@ export const lightRow: MakeRow = (day, ids) => {
   return failedRow(day, ids, { icon: 'moon', name: 'Daylight', value: reason ? signOf(reason) : null });
 };
 
-function chipRow({ w, spot }: Day, zone: Airspace): Row {
+function chipRow({ w, spot, hits }: Day, zone: Airspace): Row {
   const room = limitsOver(zone, spot.alt);
   const heights = zoneWords(format(), zone, room, true, isAbove(spot));
   return {
@@ -52,7 +52,7 @@ function chipRow({ w, spot }: Day, zone: Airspace): Row {
         rect('zone-plate', box, { zone: zone.kind }) +
         words('on-zone', GUTTER + 9, line, zone.name, { size: 'sm' }) +
         words('on-zone', w - EDGE - 9, line, heights, { size: 'sm', anchor: 'end' });
-      return zoneChip(format(), zone, room, true, art);
+      return zoneChip(format(), zone, room, true, art, { hits, box });
     }
   };
 }

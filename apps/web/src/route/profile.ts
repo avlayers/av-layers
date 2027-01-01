@@ -16,7 +16,7 @@ import {
 import { paintClouds, paintLift, paintWinds, shapes, type LiftColumn } from '@av/sky';
 import { Cache } from '@av/air/cache';
 import { clamp, f, minBy } from '@av/air/math';
-import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
+import { circle, drawing, path, placed, rect, words, type Hits } from '@av/sky/svg';
 import { format, NO_BAR, strainNow, wetOf } from '@av/state';
 import { hatch, markAt, noDataAt } from '@av/ui';
 import { skySheet, ticksOn, wing } from '@av/charts';
@@ -254,7 +254,7 @@ interface Land {
   readonly zones: readonly Airspace[];
 }
 /** Everything but the wing. */
-function sceneArt(paper: Paper, zones: readonly Airspace[]): string {
+function sceneArt(paper: Paper, zones: readonly Airspace[], hits: Hits): string {
   const { under, w, h, x, y } = paper;
   const own = `${Math.round(w)}-${Math.round(h)}`;
   const { areas, names } = airspaceAlong(under, zones, paper);
@@ -274,28 +274,33 @@ function sceneArt(paper: Paper, zones: readonly Airspace[]): string {
     turnpoints(paper),
     endsArt(paper),
     heightLines(paper),
-    ...names.map(({ art }) => art),
+    ...names.map(({ art, hit }) => {
+      hits.push(hit);
+      return art;
+    }),
     worstMark(paper, names)
   ].join('');
 }
 interface Scene {
-  readonly paper: Paper;
-  readonly art: string;
+  readonly hits: Hits;
+  wing(along: number | null): string;
+  readonly svg: string;
 }
-/** The last views. They stay the same while the wing moves. One on the page and one to share have different sizes. */
+/** Height of the compact profile, px. */
+const HIGH = 132;
+/** The compact and full views stay the same while the wing moves. */
 const scenes = new Cache<string, Scene>(2);
-const sceneOf = (flight: Flight, { points, relief, zones }: Land, w: number, h: number): Scene =>
+export const routeProfile = (flight: Flight, { points, relief, zones }: Land, w: number, h = HIGH): Scene =>
   scenes.of(
     `${w}|${h}`,
     () => {
       const paper = paperOf(flight, points, relief, w, h);
-      return { paper, art: sceneArt(paper, zones) };
+      const hits: Hits = [];
+      return {
+        hits,
+        svg: drawing('', { width: w, height: h, label: 'Route profile' }, sceneArt(paper, zones, hits)),
+        wing: along => drawing('wing-over', { width: w, height: h }, wingArt(paper, along))
+      };
     },
     [flight, points, relief, zones, format()]
   );
-const HIGH = 132;
-export const routeProfile = (flight: Flight, land: Land, w: number, h = HIGH): string =>
-  drawing('', { width: w, height: h, label: 'Route profile' }, sceneOf(flight, land, w, h).art);
-/** The wing for the same picture: at the start, or `along` m from it. */
-export const routeWing = (flight: Flight, land: Land, along: number | null, w: number, h = HIGH): string =>
-  drawing('wing-over', { width: w, height: h }, wingArt(sceneOf(flight, land, w, h).paper, along));

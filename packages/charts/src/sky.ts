@@ -5,7 +5,7 @@
  */
 import type { NowGeo } from '@av/sky';
 import { mix, smoothstep } from '@av/air/math';
-import { clipShape, drawing, group, placed, rect } from '@av/sky/svg';
+import { clipShape, drawing, group, placed, rect, type Hits } from '@av/sky/svg';
 import { axis, axisButton, launchLine } from './axis.ts';
 import { cameraAt, stripAt, type Camera, type Change, type Shot, type Span, type Strip } from './camera.ts';
 import { daysIn, weatherOn, type Field } from './days.ts';
@@ -23,9 +23,10 @@ import type { View } from './view.ts';
 /** The picture of the hour that opens into the days, `PICTURE_H` px high. */
 interface Picture {
   readonly geo: NowGeo;
-  art(): string;
+  art(down: number): string;
 }
 interface SkyStyle extends Omit<Shot, 'day' | 'hour'> {
+  readonly hits?: Hits;
   readonly t: number;
   /** Height of the values, m above the sea. */
   readonly z: number;
@@ -52,9 +53,9 @@ interface Scene {
   readonly field: Field;
   readonly days: readonly number[];
 }
-function sceneOf(view: View, shot: Shot, height: number, change: Change | null): Scene {
+function sceneOf(view: View, shot: Shot, height: number, change: Change | null, hits?: Hits): Scene {
   const { open, w } = shot;
-  const paper = paperOf(view, w, Math.round(mix(PICTURE_H, height, open)));
+  const paper = paperOf(view, w, Math.round(mix(PICTURE_H, height, open)), openedAt(open) ? hits : undefined);
   const camera = cameraAt(view, shot);
   const before = change && cameraAt(view, { ...shot, shown: change.before });
   const edge = smoothstep(0.4, 1, open);
@@ -77,7 +78,8 @@ function weather({ paper, shot, camera, field: { left, right }, days }: Scene): 
 }
 /** The picture of the hour fades while it opens into the days. */
 function fading({ h }: Paper, picture: Picture | undefined, open: number): string {
-  return picture && open < 0.5 ? fade(1 - smoothstep(0, 0.3, open), placed({ y: h - PICTURE_H }, picture.art())) : '';
+  const down = h - PICTURE_H;
+  return picture && open < 0.3 ? fade(1 - smoothstep(0, 0.3, open), placed({ y: down }, picture.art(down))) : '';
 }
 /** The names and numbers of three days, and the airspace, whose chips are beside them. */
 function textsIn({ paper, shot, camera, days }: Scene): {
@@ -145,10 +147,10 @@ interface SkyArt {
   /** Where the days are while others come in. */
   readonly strip: Strip | null;
 }
-export function sky(view: View, { t, z, h: height, change, picture, ...style }: SkyStyle): SkyArt {
+export function sky(view: View, { t, z, h: height, change, picture, hits, ...style }: SkyStyle): SkyArt {
   const { open, w, shown } = style;
   const day = dayOf(t);
-  const scene = sceneOf(view, { ...style, day, hour: hourOf(t) }, height, change);
+  const scene = sceneOf(view, { ...style, day, hour: hourOf(t) }, height, change, hits);
   const { paper, camera, before } = scene;
   const { h } = paper;
   const texts = open > 0.35 ? textsIn(scene) : null;

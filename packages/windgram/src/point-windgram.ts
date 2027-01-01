@@ -182,20 +182,20 @@ function createPointWindgram(
     (fit ? pixels(browser?.getComputedStyle(chartHost).maxWidth) : undefined) ?? (chartHost.clientWidth > 0 ? chartHost.clientWidth : 420);
 
   const currentPointValidTime = () => selection.frame(data, selectedFrameId)?.validTime ?? null;
+  const selectFrame = (id: string | null | undefined) => {
+    if (!disposed && id && id !== selectedFrameId) onFrame(id);
+  };
   const selectDay = (dayKey: string) => {
     if (disposed) return;
     const { partial, hours } = selection.dayHours(data, dayKey);
     if (!hours?.length) return;
     if (partial) onRequestFullHorizon?.();
-    if (disposed) return;
-    const id = pickRepresentativeFrameInDay(hours, currentPointValidTime(), site.timeZone);
-    if (id && id !== selectedFrameId) onFrame(id);
+    selectFrame(pickRepresentativeFrameInDay(hours, currentPointValidTime(), site.timeZone));
   };
 
   const step = (delta: -1 | 1) => {
     if (disposed || !data.frames.length) return;
-    const id = selection.step(data, selectedFrameId, delta);
-    if (id && id !== selectedFrameId) onFrame(id);
+    selectFrame(selection.step(data, selectedFrameId, delta));
   };
 
   const switchMode = (nextMode: PointViewMode, focusDayKey?: string) => {
@@ -213,7 +213,7 @@ function createPointWindgram(
       onViewModeChange?.(nextMode);
     }
     if (renderEpoch === epochBefore) {
-      update(selectedFrameId, units, mapFrameId, loading, explicitMapOffset);
+      update(selectedFrameId);
     }
   };
 
@@ -226,7 +226,7 @@ function createPointWindgram(
     if (previous === 'models') compare?.close();
     // Models reads the 3-day window without changing the day view the pilot keeps.
     if (view === 'models' && supportsMultiDay && data.dayKeys.length < manifestCalendar.dayKeys.length) onRequestFullHorizon?.();
-    update(selectedFrameId, units, mapFrameId, loading, explicitMapOffset);
+    update(selectedFrameId);
     return true;
   };
   windgramBtn.addEventListener('click', () => showPanel('windgram'));
@@ -239,7 +239,7 @@ function createPointWindgram(
   const charts = createPointCharts(
     { windgram: chartHost, sounding: soundingDom.chart, status: srReadout }, build, options.point, site.timeZone, isSettled,
     {
-      onFrame: id => { if (id !== selectedFrameId) onFrame(id); },
+      onFrame: selectFrame,
       step,
       openDay: dateKey => switchMode('1d', dateKey),
       showDays: () => switchMode('3d'),
@@ -442,7 +442,7 @@ function createPointWindgram(
     layer.innerHTML = meteogram.drawn.cursor(validAt, id !== undefined && !mapFrames.has(id));
   };
   // The pointer moves the cursor; a click or tap picks the hour; a mouse leaving returns to the selected hour.
-  const meteogramHourAt = (event: PointerEvent) => {
+  const meteogramHourAt = (event: MouseEvent) => {
     const svg = meteogramDom.host.firstElementChild;
     if (!(svg instanceof SVGSVGElement) || !meteogram) return null;
     const box = svg.getBoundingClientRect(), scale = box.width > 0 ? svg.viewBox.baseVal.width / box.width : 1;
@@ -455,16 +455,15 @@ function createPointWindgram(
   meteogramDom.host.addEventListener('pointerup', event => { if (event.pointerType !== 'mouse') setTimeout(restMeteogramCursor, 0); });
   meteogramDom.host.addEventListener('pointercancel', restMeteogramCursor);
   meteogramDom.host.addEventListener('click', event => {
-    const at = meteogramHourAt(event as PointerEvent), id = at === null ? undefined : meteogram?.hours.find(hour => hour.validAt === at)?.id;
-    if (id && id !== selectedFrameId) onFrame(id);
+    const at = meteogramHourAt(event);
+    if (at !== null) selectFrame(meteogram?.hours.find(hour => hour.validAt === at)?.id);
   });
   // Arrows, Home and End step through every drawn hour, night included.
   meteogramDom.host.addEventListener('keydown', event => {
     const hours = meteogram?.hours;
     if (disposed || !hours?.length || event.altKey || event.ctrlKey || event.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const id = selection.meteogram(data, selectedFrameId, hours, event.key);
-    if (id && id !== selectedFrameId) onFrame(id);
+    selectFrame(selection.meteogram(data, selectedFrameId, hours, event.key));
   });
 
   const refresh = (nextInput: PointWindgramInput, nextOptions: PointWindgramOptions) => {
@@ -493,15 +492,15 @@ function createPointWindgram(
   if (activeMode() === '3d' && data.dayKeys.length < Math.min(DEFAULT_MULTI_DAY_SPAN, manifestCalendar.dayKeys.length)) {
     onRequestFullHorizon?.();
   }
-  update(selectedFrameId, units, mapFrameId, loading);
+  update(selectedFrameId);
 
   const resize = () => {
     if (disposed || container.children[0] !== section) return;
     const fit = chartHost.closest('[data-wg-fit]') !== null;
-    if (panelView === 'sounding' && !soundingDom.host.hidden && soundingDom.host.clientWidth > 0 && soundingDom.host.clientWidth !== soundingWidth) { update(selectedFrameId, units, mapFrameId, loading); return; }
+    if (panelView === 'sounding' && !soundingDom.host.hidden && soundingDom.host.clientWidth > 0 && soundingDom.host.clientWidth !== soundingWidth) { update(selectedFrameId); return; }
     if (panelView === 'meteogram' && !meteogramDom.host.hidden && meteogramDom.host.clientWidth > 0
-      && (meteogramDom.host.clientWidth !== meteogramWidth || (fit && meteogramDom.host.clientHeight !== meteogramHeight))) { update(selectedFrameId, units, mapFrameId, loading); return; }
-    if (fit !== activeFit || (!chartHost.hidden && chartHost.clientWidth > 0 && (chartWidth(fit) !== activeWidth || chartHeight() !== activeRoom))) update(selectedFrameId, units, mapFrameId, loading);
+      && (meteogramDom.host.clientWidth !== meteogramWidth || (fit && meteogramDom.host.clientHeight !== meteogramHeight))) { update(selectedFrameId); return; }
+    if (fit !== activeFit || (!chartHost.hidden && chartHost.clientWidth > 0 && (chartWidth(fit) !== activeWidth || chartHeight() !== activeRoom))) update(selectedFrameId);
   };
   browser?.addEventListener('resize', resize);
   const observer = browser?.ResizeObserver ? new browser.ResizeObserver(resize) : null;
