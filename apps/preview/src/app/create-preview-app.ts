@@ -1,5 +1,6 @@
 import { computed, effect, untracked } from '@preact/signals';
 import { AUTO_MODEL_ID, drawableFrames, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type GeoPoint, type PinnedBuild } from '@av/client';
+import { WIPE_KEY } from '@av/versions';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
@@ -687,7 +688,7 @@ export function createPreviewApp(options: {
     let savedReady = false, packKey = '', packNames = '';
     window.addEventListener('storage', event => {
       ctx.savedPlaces.reload(event);
-      if (event.key === null) {
+      if (event.key === null || event.key === WIPE_KEY) {
         page.disposePermanently();
         window.location.replace(window.location.pathname);
       }

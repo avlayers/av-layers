@@ -387,6 +387,18 @@ describe('location controller', () => {
     expect(later.calls.slice(-2).map(call => call.options.enableHighAccuracy)).toEqual([false, true]);
   });
 
+  it('ignores late permissions and positions after clearing or leaving the page', async () => {
+    const h = createHarness(memoryStorage(), 'granted');
+    h.controller.prime(true);
+    h.controller.clear();
+    await vi.runAllTimersAsync();
+    expect(h.calls).toHaveLength(0);
+    h.controller.locate();
+    h.controller.dispose();
+    h.precise().success(fix(6, 45, 20));
+    expect(h.storage.getItem('av.fix.v1')).toBeNull();
+  });
+
   it('primes the store only when location is already allowed, and a tap meanwhile joins that request', async () => {
     const asking = createHarness(memoryStorage(), 'prompt');
     asking.controller.prime(true);
