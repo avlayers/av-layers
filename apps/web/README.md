@@ -68,19 +68,18 @@ value that looks fine, a lost place, a link that opens something else.
 
 ## Write a view
 
-A `.tsx` file only draws: it reads values and returns markup. The `.ts` files beside it
-do the rest. [Lint](../../scripts/lint-views.ts) keeps it so, except in `map/MapView` and
-`map/scene`, which hold a canvas. The [glide](src/glide/Glide.tsx) is the example:
+Follow the [frontend conventions](../../AGENTS.md#frontend-conventions).
+Keep local interactions in the component. For example,
+[Privacy](src/pages/more/Privacy.tsx) owns its confirmation step.
+Use a normal JSX handler for it. The [view checks](../../scripts/lint-views.ts)
+guard shared state writes, feed access and persistence.
 
-| File | Has |
-| --- | --- |
-| `Glide.tsx` | The markup. Gets everything from `glideNow()`, and plain settings from `S` |
-| `model.ts` | `glideNow()`: what is open, from the state and the feed |
-| `commands.ts` | `define` with what a tap does to `S` |
-| `settings.ts` | The dials: what each shows and changes, and their slider |
+For shared behavior, [Glide](src/glide/Glide.tsx) gets its values from
+`glideNow()` in `model.ts`. Its commands own shared transitions. Its dials
+and their sliders live together in `settings.ts`.
 
-- A tap names its command: `act="glide-wind"` on a button of `@av/ui`, `data-act` on a
-  plain element, and no `onClick`. A command for a new setting also needs
+- For a shared command use `act="glide-wind"` on a button of `@av/ui` or
+  `data-act` on a plain element. A new setting also needs
   [a field and a reader](../../packages/state/README.md#add-a-setting).
 - Import `./commands.ts` in the view, so both load together. In a folder with several
   bundles, such as `share`, each page has its own file of commands.

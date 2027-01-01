@@ -38,6 +38,28 @@ tests, commands, comments, config, and UI.
 - Preserve public contracts and forecast behavior during structural edits.
   Validate with the [root checks](README.md#development-checks).
 
+## Frontend conventions
+
+Use ordinary TypeScript and Preact patterns in both clients. Follow
+[the web examples](apps/web/README.md#write-a-view) for v2.
+
+- Give each fact one owner. Keep a widget's state and handlers together.
+  Lift shared state to the nearest common owner. Derive display values
+  during render. Avoid copying state between files or syncing it with effects.
+- Put a shared transition in one typed domain action. Have each input call
+  it. Keep validation and related writes together. Cancel or undo only the
+  edit that input owns.
+- Keep render pure. Use effects for external systems, with cleanup for
+  listeners, requests and timers. Ignore late results for old selections.
+  Test cancellation and out-of-order completion at the user boundary.
+- Start with native controls, browser APIs, existing components and
+  maintained libraries. Preserve focus, keyboard behavior and semantics.
+  Reserve shared commands for actions with multiple entry points or lazy loading.
+- Prefer types, standard ESLint rules and maintained plugins. A custom rule
+  needs a recurring project-specific failure, examples of valid and invalid
+  code, and a reason existing checks cannot catch it. Test the behavior
+  directly when possible. Keep style preferences in the formatter.
+
 ## Parallel work and merging
 
 - Follow the [issue workflow](docs/issues.md#workflow). Claim only unassigned

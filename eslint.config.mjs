@@ -96,7 +96,7 @@ export default tseslint.config(
   },
   {
     // Preact hooks follow React's rules; the plugin's recommended preset adds React Compiler checks that do not apply.
-    files: ['apps/{preview,web}/src/**/*.tsx', 'packages/{ui,charts,windgram}/src/**/*.tsx'],
+    files: ['apps/{preview,web}/src/**/*.{ts,tsx}', 'packages/{ui,charts,windgram,route3d}/src/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
     rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'error' }
   },

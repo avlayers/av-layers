@@ -23,7 +23,7 @@ interface ValuesProps {
 /** The values at the mouse in the chart below, else at the cursor: the current time, and the height of the last touch or of the launch. */
 export function ValuesAt({ spot, chart, read, children }: ValuesProps) {
   useBeat();
-  const mouse = useMouse(() => chart.current);
+  const mouse = useMouse(chart);
   const pointed = mouse && read(mouse, chart.current!);
   const t = wholeHour(pointed?.t ?? S.t);
   const z = pointed?.z ?? cursorOver(spot);

@@ -27,16 +27,16 @@ it.each([
   '({ t: S.t } = { t: 3 });',
   'delete S.site;',
   'Object.assign(map, { layer: null });',
-  'export const B = () => <button onClick={() => undefined} />;',
   "void fetch('/v1/catalog');",
   "localStorage.setItem('a', 'b');"
 ])('a view does not contain %s', async code => {
-  expect(await problems(VIEW, code)).toEqual([expect.stringContaining('A view only draws')]);
+  expect(await problems(VIEW, code)).toEqual([expect.stringContaining('Keep shared changes outside views')]);
   expect(await problems('apps/web/src/launch/commands.ts', code.includes('<') ? '' : code)).toEqual([]);
 });
 
 it.each([
   "import { isOnline, S } from '@av/state'; export const t = isOnline() ? S.t : 0;",
+  'export const B = () => <button onClick={() => undefined} />;',
   'let n = 0; n++; n = 2;',
   'const next = [0, 1]; next[0] = 2;',
   'last.current = 1;',

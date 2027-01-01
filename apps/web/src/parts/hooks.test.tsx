@@ -10,7 +10,7 @@ let rect: ReturnType<typeof vi.fn<() => DOMRect>>;
 let seen: (Within | null)[];
 
 function Probe({ isFree }: { readonly isFree?: (el: Element) => boolean }) {
-  const at = useMouse(() => target, isFree);
+  const at = useMouse(target, isFree);
   seen.push(at);
   return <div data-at={at ? `${at.x},${at.y}` : ''} />;
 }
@@ -150,4 +150,12 @@ it('clears hover state when the target is zero-sized or disconnected before rAF 
 
   expect(rect).not.toHaveBeenCalled();
   expect(seen).toEqual([null]);
+});
+
+it('uses the current exclusion when the widget changes', async () => {
+  await mount(() => false);
+  await mount(() => true);
+  send(target, 'pointermove', { clientX: 110, clientY: 70 });
+  await flush();
+  expect(seen).toEqual([{ x: 0.5, y: 0.5 }]);
 });

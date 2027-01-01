@@ -13,10 +13,13 @@ export interface Within {
   readonly y: number;
 }
 /** Where the mouse is in an element. Null after a press or a turn of the wheel until it moves again, and over what `isFree` leaves out. */
-export function useMouse(elementNow: () => HTMLElement | null, isFree?: (target: Element) => boolean): Within | null {
+export function useMouse(
+  element: RefObject<HTMLElement> | HTMLElement,
+  isFree?: (target: Element) => boolean
+): Within | null {
   const [at, setAt] = useState<Within | null>(null);
   useEffect(() => {
-    const el = elementNow();
+    const el = 'current' in element ? element.current : element;
     if (!el) return;
     const gone = new AbortController();
     const { signal } = gone;
@@ -64,7 +67,7 @@ export function useMouse(elementNow: () => HTMLElement | null, isFree?: (target:
       cancel();
       gone.abort();
     };
-  }, []);
+  }, [element, isFree]);
   return at;
 }
 /** Width of an element in whole px; `guess` until it is on the page. */

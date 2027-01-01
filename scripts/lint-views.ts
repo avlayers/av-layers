@@ -1,5 +1,5 @@
 /**
- * ESLint rule for the views of v2 (`apps/web/src/**\/*.tsx`): they read values and return markup. What changes the state, asks the feed or
+ * ESLint rule for the views of v2 (`apps/web/src/**\/*.tsx`): they own local interactions. What changes shared state, asks the feed or
  * handles a touch is in the `.ts` files beside them (apps/web/README.md, Write a view).
  */
 
@@ -67,7 +67,7 @@ function isOwn(node: Node, scope: Scope): boolean {
 export const views = {
   meta: { type: 'problem', schema: [] },
   create(context: Context) {
-    const report = (node: Node, message: string): void => context.report({ node, message: `A view only draws. ${message} ${RECIPE}.` });
+    const report = (node: Node, message: string): void => context.report({ node, message: `Keep shared changes outside views. ${message} ${RECIPE}.` });
     const checkNames = (node: Node): void => {
       const source = String(node.source?.value ?? '');
       const [, banned = []] = ELSEWHERE.find(([module]) => module.test(source)) ?? [];
@@ -90,7 +90,6 @@ export const views = {
       'UnaryExpression[operator="delete"]': checkChange,
       'CallExpression[callee.object.name="Object"][callee.property.name="assign"]': (node: Node) => report(node, CHANGE),
       ':matches(ArrayPattern, ObjectPattern) MemberExpression.elements, ObjectPattern > Property > MemberExpression.value': (node: Node) => report(node, CHANGE),
-      'JSXAttribute[name.name=/^on[A-Z]/]': (node: Node) => report(node, 'Name the command: act="…" on a button of @av/ui, data-act="…" on an element.'),
       'CallExpression[callee.name="fetch"], MemberExpression[object.name=/^(local|session)Storage$/]': (node: Node) =>
         report(node, 'Data come from @av/feed, and @av/state/store keeps the settings.')
     };

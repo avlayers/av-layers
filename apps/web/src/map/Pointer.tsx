@@ -41,13 +41,11 @@ function layerContent(at: Pos): ComponentChildren {
 }
 /** Closer to the upper edge than this the values are below the mouse, px. */
 const ROOM = 60;
+const isFree = (target: Element) => !target.closest('[data-mark]');
 export function Pointer() {
   useBeat();
   const stage = mapStage()!;
-  const mouse = useMouse(
-    () => stage.el,
-    target => !target.closest('[data-mark]')
-  );
+  const mouse = useMouse(stage.el, isFree);
   if (!mouse) return null;
   const x = mouse.x * stage.size.w;
   const y = mouse.y * stage.size.h;
