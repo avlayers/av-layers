@@ -6,8 +6,8 @@ import { Cache } from '@av/air/cache';
 import { S } from '@av/state';
 import { glideAt, glideNow } from '../src/glide/model.ts';
 import { glideStart } from '../src/glide/start.ts';
-import { changed, go, open, settle, use } from './app.ts';
-import { calmWeek } from './weather.ts';
+import { changed, eachHour, go, open, settle, use } from './app.ts';
+import { calm as calmHour, calmWeek } from './weather.ts';
 
 const FLAT = 1200;
 /* the same tiles give the same ground */
@@ -107,4 +107,40 @@ it('has a goal out of reach past that ground if the range ends inside it', async
   use(changed({ ...groundIn([]), along }, calm));
   await settle();
   expect(glideNow()).toMatchObject({ verdict: 'no', reason: 'too-low', line: null });
+});
+/** A goal past the ground of the largest search, west of a start 2,700 m over the ground: about 40 km in still air, 65 km in a 28 km/h tailwind. */
+async function tailwindGoal(headwindFrom: number): Promise<Judged[]> {
+  await open('open:elfer');
+  const limits = S.limits;
+  /* a strong tailwind, in which the start can still be flown */
+  S.limits = { wind: kmh(60), gust: kmh(80) };
+  try {
+    await glideWest(searchRadius(elfer()) / 1000 + 10, [], 2700);
+    const week = eachHour((hour, t) => calmHour(hour, { from: t < headwindFrom ? 90 : 270, speed: 28 }));
+    const along: Feed['along'] = ([at], choice, first) =>
+      mapReading(week.along([at!, at!], choice, first), days => ({ at: (_, ms) => days.at(at!, ms) }));
+    use(changed({ ...groundIn([]), along }, week));
+    const still = glideNow()!;
+    S.glide.still = false;
+    await settle();
+    return [still, glideNow()!, glideAt(headwindFrom)!];
+  } finally {
+    S.limits = limits;
+  }
+}
+type Judged = NonNullable<ReturnType<typeof glideAt>>;
+it('knows no verdict for a goal past that ground at an hour whose tailwind reaches it, and none in still air or a headwind', async () => {
+  const [still, tailwind, headwind] = await tailwindGoal(S.t + 3);
+  expect([still, tailwind, headwind]).toMatchObject([
+    { verdict: 'no', reason: 'too-low', line: null },
+    { verdict: 'unknown', reason: 'beyond', line: null },
+    { verdict: 'no', line: null }
+  ]);
+});
+it('has a goal out of reach past that ground if the tailwind line meets a ridge on the way', async () => {
+  ridgeKm = 30;
+  const [, tailwind] = await tailwindGoal(S.t + 3).finally(() => {
+    ridgeKm = null;
+  });
+  expect(tailwind).toMatchObject({ verdict: 'no', line: null });
 });

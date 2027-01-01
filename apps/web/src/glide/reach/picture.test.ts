@@ -2,11 +2,12 @@
 import { expect, it } from 'vitest';
 import type { GlideMap } from '@av/pilot';
 import { S } from '@av/state';
-import { rgb, scales } from '@av/tokens';
+import { ARRIVAL_TOP_M, arrivalRamp } from '@av/tokens/arrival';
 import { furnish, imagesOn } from '../../../test/pens.ts';
 import { linesOf, pictureOf } from './picture.ts';
 
 furnish({ w: 390, h: 844 });
+const RAMP = arrivalRamp();
 const GROUND = 1000;
 const N = 17;
 /** `heightAt`: m above the ground, by column; NaN where the glide does not get to. */
@@ -16,33 +17,25 @@ function reachedAt(heightAt: (column: number) => number, cell = 100): GlideMap {
   const ground = { n: N, cell, z: cells(() => 0) };
   return { ground, reach: { ground, height: cells(heightAt) } } as unknown as GlideMap;
 }
-it.each([
-  ['m', 400, scales.reachMetres.colors[2]],
-  ['ft', 400, scales.reachFeet.colors[2]],
-  ['m', 1200, scales.reachMetres.colors[4]],
-  ['ft', 1200, scales.reachFeet.colors[4]]
-] as const)('in %s a height of %i m is %s', (unit, height, color) => {
-  S.units = { ...S.units, height: unit };
-  const [{ width, data }] = imagesOn(
-    pictureOf(
-      reachedAt(() => height),
-      false
-    )
-  ) as [ImageData];
-  const middle = ((width * width - 1) / 2) * 4;
-  expect([...data.slice(middle, middle + 3)]).toEqual([...rgb(color)]);
+it.each([[0], [400], [1200], [3000]] as const)(
+  'a height of %i m has the colour and opacity of the arrival ramp',
+  height => {
+    const [{ width, data }] = imagesOn(pictureOf(reachedAt(() => height))) as [ImageData];
+    const middle = ((width * width - 1) / 2) * 4;
+    const at = Math.min(height, ARRIVAL_TOP_M) * 4;
+    expect([...data.slice(middle, middle + 4)]).toEqual([...RAMP.slice(at, at + 4)]);
+  }
+);
+it('is red where the glide arrives at the ground and blue high above it', () => {
+  const [low, high] = [0, 1000].map(m => RAMP.slice(m * 4, m * 4 + 3)) as [Uint8Array, Uint8Array];
+  expect([low[0]! > 150 && low[2]! < 80, high[2]! > 150 && high[0]! < 80]).toEqual([true, true]);
 });
-it('throws a shadow on the land beside it, and leaves the colours farther away as they are', () => {
-  const [{ width, data }] = imagesOn(
-    pictureOf(
-      reachedAt(column => (column < 6 ? 400 : NaN), 1000),
-      true
-    )
-  ) as [ImageData];
+it('throws a shadow on the land beside it, and leaves the land farther away as it is', () => {
+  const [{ width, data }] = imagesOn(pictureOf(reachedAt(column => (column < 6 ? 400 : NaN), 1000))) as [ImageData];
   const opacityAt = (column: number): number =>
     data[(Math.floor(width / 2) * width + Math.round((column * width) / N)) * 4 + 3]!;
   const [inside, near, next, far] = [3, 6.5, 7.5, 12].map(opacityAt);
-  expect([inside, far, near! > next!, next! > 0]).toEqual([0, 0, true, true]);
+  expect([inside, far, near! > next!, next! > 0]).toEqual([RAMP[400 * 4 + 3], 0, true, true]);
 });
 it('has a line where the height crosses a step of the scale', () => {
   S.units = { ...S.units, height: 'm' };

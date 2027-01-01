@@ -16,6 +16,8 @@ export function strokeOn(c: Pen, { color, width, halo, haloWidth }: Stroke, line
     [halo, haloWidth],
     [color, width]
   ] as const) {
+    /* a line width of 0 is ignored, and would keep the last one */
+    if (!wide) continue;
     c.strokeStyle = ink;
     c.lineWidth = wide;
     if (line) c.stroke(line);

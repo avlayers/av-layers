@@ -1,10 +1,9 @@
-/** Maps Windmark v2 Launch, Glide (with full 3D draped reach shading & contours!) & Map views into `@av/route3d`. */
+/** Maps Windmark v2 Launch, Glide (its reach draped on the ground in v1's colours) & Map views into `@av/route3d`. */
 import { read, type Hour } from '@av/air';
 import { vector } from '@av/air/math';
 import { valueOf } from '@av/feed';
-import { strokeOn } from '@av/map';
 import { boxAround, GROUND_CELL, latLon, REASONS, type GlideMap, type Pos, type Relief, type Spot } from '@av/pilot';
-import { drawn, type Stroke } from '@av/tokens';
+import { drawn } from '@av/tokens';
 import type {
   Route3DAnchor,
   Route3DBasemap,
@@ -51,7 +50,6 @@ interface HourSampleInput {
 }
 
 let cachedReachMap: GlideMap | null = null;
-let cachedReachUnit = '';
 let cachedReachOverlay: Route3DGroundOverlay | null = null;
 /** Numbers each painted picture, so the terrain takes every new one. */
 let reachPaints = 0;
@@ -60,15 +58,10 @@ let reachPaints = 0;
 export function clearReachOverlayCache(): void {
   if (cachedReachOverlay) Object.assign(cachedReachOverlay.canvas, { width: 0, height: 0 });
   cachedReachMap = null;
-  cachedReachUnit = '';
   cachedReachOverlay = null;
 }
 
-function scaleStroke(look: Stroke, cellPx: number): Stroke {
-  return { ...look, width: look.width / cellPx, haloWidth: look.haloWidth / cellPx };
-}
-
-/** Paints V2's exact glide reach shading, outer shadow, perimeter edge & AGL height contours for 3D terrain draping. */
+/** Paints the glide reach in v1's colours, with its shadow and a thin edge, for 3D terrain draping. */
 function buildGlideGroundOverlay(open: OpenView): Route3DGroundOverlay | null {
   if (open.kind !== 'glide') {
     clearReachOverlayCache();
@@ -77,32 +70,27 @@ function buildGlideGroundOverlay(open: OpenView): Route3DGroundOverlay | null {
   const painted = reachPaint();
   if (!painted) return null;
   const map = painted.key;
-  const unit = S.units.height;
-  if (cachedReachMap === map && cachedReachUnit === unit && cachedReachOverlay) return cachedReachOverlay;
+  if (cachedReachMap === map && cachedReachOverlay) return cachedReachOverlay;
 
   const size = 1024;
   const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
   const pen = canvas.getContext('2d')!;
   pen.imageSmoothingQuality = 'high';
-  pen.drawImage(pictureOf(map, false), 0, 0, size, size);
+  pen.drawImage(pictureOf(map), 0, 0, size, size);
 
-  const n = map.reach.ground.n;
-  const cellPx = size / n;
-  const { edge, heights } = linesOf(map);
-  pen.save();
+  const cellPx = size / map.reach.ground.n;
   pen.translate(cellPx * 0.5, cellPx * 0.5);
   pen.scale(cellPx, cellPx);
   pen.lineCap = 'round';
-  strokeOn(pen, scaleStroke(drawn.glide.edge, cellPx), edge);
-  const hStroke = scaleStroke(drawn.reach.line, cellPx);
-  for (const { path } of heights) strokeOn(pen, hStroke, path);
-  pen.restore();
+  pen.strokeStyle = drawn.glide.edge.color;
+  /* thin, as a halo or a wide line smears over slopes */
+  pen.lineWidth = drawn.glide.edge.width / cellPx;
+  pen.stroke(linesOf(map).edge);
 
   const half = (map.side + 0.5) * map.cell;
   const sw = latLon([map.at[0] - half, map.at[1] + half]);
   const ne = latLon([map.at[0] + half, map.at[1] - half]);
   cachedReachMap = map;
-  cachedReachUnit = unit;
   cachedReachOverlay = {
     key: `reach:${++reachPaints}`,
     bounds: [sw.lon, sw.lat, ne.lon, ne.lat],

@@ -2,7 +2,6 @@
 import { strokeOn, textWidth, trace, writeOn, type Room, type Stage } from '@av/map';
 import type { Glide, GlideMap } from '@av/pilot';
 import { minBy } from '@av/air/math';
-import { shownLayer } from '@av/state';
 import { drawn, type Stroke } from '@av/tokens';
 import { glideNow, lowPlace } from '../model.ts';
 import { hasRangeWind, reachNow } from '../search.ts';
@@ -73,7 +72,7 @@ function paintReach(c: CanvasRenderingContext2D, sheet: Sheet, map: GlideMap): v
   const place = placeOn(sheet, map);
   const { x, y, wide } = place;
   c.imageSmoothingQuality = 'high';
-  c.drawImage(pictureOf(map, shownLayer() !== null), x, y, wide, wide);
+  c.drawImage(pictureOf(map), x, y, wide, wide);
   inCells(c, place, () => strokeOn(c, inUnits(EDGE, place), linesOf(map).edge));
 }
 function drawHeightLines(c: CanvasRenderingContext2D, sheet: Sheet, map: GlideMap): void {

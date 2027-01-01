@@ -8,6 +8,7 @@ import {
   isInRange,
   isPastGround,
   latLon,
+  leavesGround,
   windFromColumns,
   type AreaWind,
   type Glide,
@@ -112,6 +113,9 @@ export function lineTo(goal: Pos): Glide | null {
   const line = calm && map && lines.of(keyOf(goal), () => bestGlide(calm, goal, map.wind, () => map), [calm, map]);
   return line && !hasRangeWind(map) ? { ...line, hasWind: false } : line;
 }
+/** The wind along the line at a time; null in still air. */
+const windAlong = (air: Along, t: number): AreaWind | null =>
+  S.glide.still ? null : windFromColumns(at => hourOver(air, at, t));
 const paths = new Cache<string, Glide>(200);
 /** The best path to a goal at any time, in the forecast along the line to it. */
 export function lineAt(goal: Pos, t: number, air: Along): Glide | null {
@@ -119,7 +123,7 @@ export function lineAt(goal: Pos, t: number, air: Along): Glide | null {
   if (!calm) return null;
   const isRough = calm.isRough || S.scrub;
   const make = (): Glide | null => {
-    const wind = S.glide.still ? null : windFromColumns(at => hourOver(air, at, t));
+    const wind = windAlong(air, t);
     /* this wind is that on the straight line, so no way around it is better */
     const isWorthwhile = (): boolean => wind !== null && isInRange(calm, goal, wind);
     const search = (start: GlideStart): GlideMap | null => farther(glideMap(start), start, search);
@@ -128,10 +132,17 @@ export function lineAt(goal: Pos, t: number, air: Along): Glide | null {
   return paths.of([keyOf(goal), t, S.glide.still, isRough].join('|'), make, [calm, air]);
 }
 
-/** Whether the still-air range reaches the edge of its ground and the goal lies past it: the same at every hour. */
-export function isBeyond(goal: Pos): boolean {
+/**
+ * Whether the range reaches the edge of its ground and the goal lies past it: the still-air range at every hour, or, with the forecast
+ * along the line, the straight line in the wind at `t`, which a tailwind takes farther.
+ */
+export function isBeyond(goal: Pos, inAir?: { readonly t: number; readonly air: Along }): boolean {
   const calm = calmNow();
-  return !!calm && isPastGround(calm, goal);
+  if (!calm) return false;
+  if (isPastGround(calm, goal)) return true;
+  /* a goal past the largest search is so far that the range was searched over the ground beyond */
+  const wind = inAir && windAlong(inAir.air, inAir.t);
+  return !!wind && leavesGround({ ...calm, wind }, goal);
 }
 
 /* ---- the goal ---- */

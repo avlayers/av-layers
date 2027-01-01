@@ -220,4 +220,20 @@ describe('syncPack', () => {
     const synced = await syncPack(deps(fetchImpl, caches), pack.id, live);
     expect(synced.builds[0]!.pendingOptional).toEqual({ xc: true });
   });
+
+  it('ends the progress only once the launch tiles are stored', async () => {
+    const caches = cacheStorage(), progress: number[] = [], during: number[] = [];
+    await storeSites(caches);
+    const net = network({ buildId: A, area: { bounds: AREA, detail: [] } });
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes('/launches/8/')) { during.push(progress.at(-1)!); return serve(url); }
+      return net.fetchImpl(input, init);
+    };
+    const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: AREA }, NOW);
+    await syncPack(deps(fetchImpl, caches), pack.id, live, ({ done, total }) => progress.push(done / total));
+    expect(during).toHaveLength(inside.length);
+    for (const fraction of during) expect(fraction).toBeLessThan(1);
+    expect(progress.at(-1)).toBe(1);
+  });
 });

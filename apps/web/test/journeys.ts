@@ -161,14 +161,19 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     'Thermals over the range?': [
       ELFER,
       press('Glide'),
-      move('Swipe over the legend', 'next-layer:1', 'The range over the next layer, and its scale', /^Thermals, /)
+      move(
+        'Swipe over the legend',
+        'next-layer:1',
+        'The layer around the range, and its scale; inside it the arrival colours',
+        /^Thermals, /
+      )
     ],
     'Cloud base over the range?': [
       ELFER,
       press('Glide'),
       press('Layers', 'The range stays on the map', /^Cloud base$/),
       press('Cloud base'),
-      press('Back', 'The glide as it was, over the new layer', /^Start altitude$/)
+      press('Back', 'The glide as it was; the new layer around it', /^Start altitude$/)
     ],
     'Which line, and when am I where?': [
       ...DRAW,
