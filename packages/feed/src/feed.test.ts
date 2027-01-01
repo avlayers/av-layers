@@ -11,11 +11,13 @@ import {
   XC_OVERVIEW_ZOOM,
   XC_POLAR_SPEEDS_KMH
 } from '@av/contracts/xc-file';
+import { xy, type Box } from '@av/pilot';
 import { wingFromSpeedKmh, XC_POLAR_PRESETS } from '@av/xc';
 import {
   BESIDE,
   blank,
-  covers,
+  boundsOf,
+  fitsSide,
   LOADING,
   mapReading,
   reaches,
@@ -38,37 +40,78 @@ describe('a reading', () => {
   });
 });
 describe('a saved area', () => {
-  it('covers its box, or the surroundings of its line', () => {
-    expect([covers({ box: [0, 0, 10, 10] }, [5, 5]), covers({ box: [0, 0, 10, 10] }, [11, 5])]).toEqual([true, false]);
-    const line = {
+  const DAY = 86_400_000;
+  const area = (extent: SavedArea['extent'], box: Box | null = [0, 0, 1000, 1000], models = ['gfs']): SavedArea => ({
+    id: 'a',
+    name: '',
+    extent,
+    status: 'whole',
+    progress: null,
+    heldFor: model => (box && (model === null || models.includes(model)) ? { box } : null),
+    made: 1e12,
+    until: 1e12 + 2 * DAY,
+    cycle: null,
+    retained: false,
+    map: true,
+    windgrams: 0,
+    routeDays: null,
+    follows: null
+  });
+  it('reaches the held box, or beside the line inside it, for its days', () => {
+    const box = area({ box: [0, 0, 10, 10] });
+    const line = area({
       line: [
         [0, 0],
         [1000, 0],
         [1000, 1000]
-      ] as const
-    };
+      ]
+    });
     expect([
-      covers(line, [500, BESIDE - 1]),
-      covers(line, [500, BESIDE + 1]),
-      covers(line, [1000 + BESIDE - 1, 900])
-    ]).toEqual([true, false, true]);
+      reaches(box, 'gfs', [5, 5], 1e12),
+      reaches(box, 'gfs', [1001, 5], 1e12),
+      reaches(line, 'gfs', [500, BESIDE - 1], 1e12),
+      reaches(line, 'gfs', [500, BESIDE + 1], 1e12),
+      reaches(line, 'gfs', [1000 - BESIDE + 1, 900], 1e12)
+    ]).toEqual([true, false, true, false, true]);
+    expect(
+      [1e12 - DAY, 1e12 - DAY - 1, 1e12 + 2 * DAY - 1, 1e12 + 2 * DAY].map(ms => reaches(box, null, [5, 5], ms))
+    ).toEqual([true, false, true, false]);
   });
-  it('is used only for its days, and only when it is complete', () => {
-    const area: SavedArea = {
-      id: 'a',
-      name: '',
-      extent: { box: [0, 0, 1, 1] },
-      bytes: 1,
-      made: 1e12,
-      days: 2,
-      share: 1,
-      stopped: false
+  it('reaches nothing for a model it does not hold, or without a held box', () => {
+    expect([
+      reaches(area({ box: [0, 0, 10, 10] }), 'icon-eu', [5, 5], 1e12),
+      reaches(area({ box: [0, 0, 10, 10] }, null), null, [5, 5], 1e12),
+      reaches({ ...area({ box: [0, 0, 10, 10] }), made: null }, null, [5, 5], 1e12)
+    ]).toEqual([false, false, false]);
+  });
+  it('draws the old box while a moved area refills', () => {
+    const moved = area({ box: [500, 500, 600, 600] }, [0, 0, 10, 10]);
+    expect([reaches(moved, 'gfs', [5, 5], 1e12), reaches(moved, 'gfs', [550, 550], 1e12)]).toEqual([true, false]);
+  });
+  it('has its bounds in degrees, east below west over the antimeridian', () => {
+    const [x, y] = xy(0, 180);
+    const [west, south, east, north] = boundsOf([x - 10, y - 10, x + 10, y + 10]);
+    expect([west, east]).toEqual([expect.closeTo(179.99, 2), expect.closeTo(-179.99, 2)]);
+    expect(south).toBeLessThan(0);
+    expect(north).toBeGreaterThan(0);
+    expect(fitsSide({ box: [x - 10, y - 10, x + 10, y + 10] })).toBe(true);
+  });
+  it('downloads a frame up to 250 km on its longer side, and any route', () => {
+    const frame = (degrees: number): SavedArea['extent'] => {
+      const [x0, y0] = xy(46 + degrees / 2, 11);
+      const [x1, y1] = xy(46 - degrees / 2, 11.1);
+      return { box: [x0, y0, x1, y1] };
     };
     expect([
-      reaches(area, 1e12 + 86_400_000),
-      reaches(area, 1e12 + 3 * 86_400_000),
-      reaches({ ...area, share: 0.9 }, 1e12)
-    ]).toEqual([true, false, false]);
+      fitsSide(frame(2.2)),
+      fitsSide(frame(2.3)),
+      fitsSide({
+        line: [
+          [0, 0],
+          [1e6, 0]
+        ]
+      })
+    ]).toEqual([true, false, true]);
   });
 });
 describe('the feed before the live one has loaded', () => {

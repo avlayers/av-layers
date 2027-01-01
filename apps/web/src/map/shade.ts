@@ -1,8 +1,14 @@
-/** Offline, the map outside of the saved areas is shaded. */
-import { BESIDE, reaches, valueOf, type Extent } from '@av/feed';
+/**
+ * Offline, on a device that saved areas, the map outside of what it holds for the hour is shaded: all of it until the
+ * areas are read.
+ */
+import { BESIDE, heldAt, valueOf, type Areas, type Extent } from '@av/feed';
 import { trace, type Stage } from '@av/map';
-import { feed, isOnline, msOf } from '@av/state';
+import type { Box } from '@av/pilot';
+import { feed, isOnline, msOf, S } from '@av/state';
+import { localStore, read } from '@av/state/store';
 import type { MapStyle } from '@av/tokens';
+import { PACKS_KEY } from '@av/versions';
 import { mapHour } from './tools.ts';
 
 /** Drawn at half the resolution. */
@@ -11,7 +17,7 @@ const STRENGTH = 0.62;
 const CORNER = 10;
 let sheet: HTMLCanvasElement | null = null;
 
-function cutOut(shade: CanvasRenderingContext2D, stage: Stage, extent: Extent): void {
+function cutOut(shade: CanvasRenderingContext2D, stage: Stage, extent: Extent, box: Box): void {
   shade.beginPath();
   if ('line' in extent) {
     trace(
@@ -22,15 +28,21 @@ function cutOut(shade: CanvasRenderingContext2D, stage: Stage, extent: Extent): 
     shade.stroke();
     return;
   }
-  const [x0, y0, x1, y1] = extent.box;
+  const [x0, y0, x1, y1] = box;
   const [left, top] = stage.at(x0, y0);
   const [right, bottom] = stage.at(x1, y1);
   shade.roundRect(left, top, right - left, bottom - top, CORNER);
   shade.fill();
 }
+/** Null for no shade, and an empty list for shade everywhere. Set by v1 and v2 when the device stores areas. */
+function heldAreas(): Areas['list'] | null {
+  const now = feed();
+  if (!now.savesAreas || isOnline() || read(localStore(), PACKS_KEY) !== '1') return null;
+  return valueOf(now.areas())?.list ?? [];
+}
 export function drawShade(stage: Stage, style: MapStyle): void {
-  const areas = isOnline() ? null : valueOf(feed().areas());
-  if (!areas) return;
+  const list = heldAreas();
+  if (!list) return;
   sheet ??= document.createElement('canvas');
   const { w, h } = stage.size;
   const ms = msOf(mapHour());
@@ -44,7 +56,10 @@ export function drawShade(stage: Stage, style: MapStyle): void {
   shade.globalCompositeOperation = 'destination-out';
   shade.lineCap = 'round';
   shade.lineJoin = 'round';
-  for (const area of areas.list) if (reaches(area, ms)) cutOut(shade, stage, area.extent);
+  for (const area of list) {
+    const box = heldAt(area, S.model, ms);
+    if (box) cutOut(shade, stage, area.extent, box);
+  }
   const c = stage.sheet('lines');
   c.save();
   c.globalAlpha = STRENGTH;

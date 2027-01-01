@@ -51,7 +51,9 @@
     gap: var(--wm-space-xs);
     white-space: nowrap;
   }
-  .line small [data-old] {
+  .line small :is([data-old], [data-care]),
+  .usage [data-care],
+  .sizer [data-care] {
     padding: 0 var(--wm-space-sm);
     border-radius: var(--wm-radius-sm);
     background: var(--wm-care);

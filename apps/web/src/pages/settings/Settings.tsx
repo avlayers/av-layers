@@ -5,7 +5,7 @@ import { Switch } from '@av/ui';
 import { PageHead } from '../../parts/Head.tsx';
 import { nameOfPage } from '../../parts/panes.ts';
 import { CONTACT, reportLink } from '../contact.ts';
-import { GoLine, LinkLine } from '../Line.tsx';
+import { GoLine, LinkLine } from '../../parts/Line.tsx';
 import { Appearance, UnitRows } from './appearance.tsx';
 import './commands.ts';
 import { LimitRows } from './limits.tsx';

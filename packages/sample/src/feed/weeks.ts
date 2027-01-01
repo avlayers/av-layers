@@ -1,5 +1,5 @@
 /** The hours of one place through the week. */
-import { choiceKey, covers, reaches, type Areas, type Choice, type Week } from '@av/feed';
+import { choiceKey, reaches, type Areas, type Choice, type Week } from '@av/feed';
 import { xy, type LatLon } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { Cache } from '@av/air/cache';
@@ -23,10 +23,10 @@ interface Sources {
 export function createWeeks({ outside, runs, areas, weather }: Sources) {
   const { clock } = outside;
   /** Offline only the saved areas have a forecast. */
-  const isOnPhone = (place: LatLon, t: number): boolean => {
+  const isOnPhone = (place: LatLon, t: number, { model }: Choice): boolean => {
     const at = xy(place.lat, place.lon);
     const ms = clock.ms(t);
-    return areas().list.some(area => reaches(area, ms) && covers(area.extent, at));
+    return areas().list.some(area => reaches(area, model, at, ms));
   };
   const weekAt = (place: LatLon, choice: Choice): Week => {
     const [x, y] = local(xy(place.lat, place.lon));
@@ -37,7 +37,7 @@ export function createWeeks({ outside, runs, areas, weather }: Sources) {
         const slot = slotOf(clock.t(ms));
         const day = dayOf(slot);
         const id = runs.on(day, choice) && modelOn(day, choice);
-        if (!id || (outside.net === 'off' && !isOnPhone(place, slot))) return null;
+        if (!id || (outside.net === 'off' && !isOnPhone(place, slot, choice))) return null;
         const cached = hours.get(slot);
         if (cached) return cached;
         const hour = sampleHour(weather(versionOf(id, day, choice)), {

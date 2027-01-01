@@ -411,8 +411,8 @@
     stroke-dasharray: calc(88 * var(--share)) 100;
     stroke-width: 5;
   }
-  .progress-done[data-stopped] {
-    stroke: var(--wm-care);
+  .progress[data-wait] .progress-track {
+    animation: wait var(--wm-motion-loop) infinite alternate ease-in-out;
   }
   .route-thumb {
     stroke: var(--wm-plan-text);
