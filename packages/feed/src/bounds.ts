@@ -19,7 +19,7 @@ export function tooLongKm(extent: Extent): number | null {
   return side > MAX_SIDE_KM ? Math.ceil(side) : null;
 }
 
-/** Of the boxes around a launch, the one centred nearest: the areas of launches a few km apart overlap. @internal The feeds' `forLaunch`. */
+/** Of the boxes around a launch, map units, the one centred nearest: the areas of launches a few km apart overlap. @internal The feeds' `forLaunch`. */
 export function aroundLaunch<T>(items: readonly T[], boxOf: (item: T) => Box, [x, y]: Pos): T | null {
   const away = (item: T): number => {
     const [x0, y0, x1, y1] = boxOf(item);

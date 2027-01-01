@@ -5,7 +5,7 @@ import type { Decisions } from '@av/client/rollback';
 import * as parent from '@av/packs/parent';
 import type { Packs, PacksState } from '@av/packs/session';
 import { POLICY_KEY } from '@av/versions';
-import { latLon, xy } from '@av/pilot';
+import { latLon, WORLD, xy } from '@av/pilot';
 import { valueOf } from '../../reading.ts';
 import { createLiveFeed } from '../index.ts';
 import { hostOf, idle, NOW, session, V1 } from '../../../test/areas.ts';
@@ -49,6 +49,15 @@ describe('offline areas from @av/packs', () => {
     const areas = areasOf(packs, hostOf().host).read();
     const at = (lat: number, lon: number) => areas.forLaunch(xy(lat, lon))?.id ?? null;
     expect([at(47.15, 11.35), at(47.17, 11.37), at(47.5, 11.35)]).toEqual(['site:elfer', 'site:near', null]);
+    /* a world copy of the point, or a launch over the antimeridian */
+    const [x, y] = xy(47.15, 11.35);
+    expect([areas.forLaunch([x + WORLD, y])?.id, areas.forLaunch([x + WORLD, xy(47.5, 11.35)[1]])]).toEqual([
+      'site:elfer',
+      null
+    ]);
+    const east = { ...V1[2]!, id: 'site:east', bounds: [179.95, -17.1, -179.95, -17] } as const;
+    const dateline = areasOf(session({ ...idle, packs: [east] }).packs, hostOf().host).read();
+    expect([179.99, -179.99].map(lon => dateline.forLaunch(xy(-17.05, lon))?.id)).toEqual(['site:east', 'site:east']);
   });
   it('holds nothing without a worker, and turns whole once one serves the page', () => {
     const { packs } = session();
