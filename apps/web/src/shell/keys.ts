@@ -1,5 +1,5 @@
 /**
- * Keyboard shortcuts, loaded alongside the shell. `docs/swap.md` names those that v1 uses for something else, `pages/more/Keys.tsx` lists all.
+ * Keyboard shortcuts, loaded beside the forecast. `docs/swap.md` names those that v1 uses for something else, `pages/more/Keys.tsx` lists all.
  */
 import {
   act,
