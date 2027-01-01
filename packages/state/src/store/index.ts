@@ -75,6 +75,16 @@ export function restore(store: Store | null, { language, zone, now }: Device): v
 export const borrowSettings = (change: () => void): void =>
   borrow(() => ({ ...settingsNow(), ...routesNow() }), change);
 
+/** A failed read cannot be treated as a deletion. Leave the edit pending for a later retry. */
+function textToStore(store: Store | null, entry: Entry, last: Synced | undefined, own: string | null) {
+  if (!entry.merge || !last || !store) return own;
+  try {
+    const latest = store.getItem(entry.key);
+    return latest === last.stored ? own : entry.merge(last.own, own, latest);
+  } catch {
+    return undefined;
+  }
+}
 let isStopped = false;
 /** Writes the changes of this window, also those that could not be stored before. Returns false once for each user data that is not stored. */
 export function save(store: Store | null, onMerge?: () => void): boolean {
@@ -85,15 +95,7 @@ export function save(store: Store | null, onMerge?: () => void): boolean {
     const own = entry.write();
     const last = synced.get(key);
     if (own === last?.own) continue;
-    let text: string | null | undefined = own;
-    if (entry.merge && last && store) {
-      try {
-        const latest = store.getItem(key);
-        if (latest !== last.stored) text = entry.merge(last.own, own, latest);
-      } catch {
-        text = undefined;
-      }
-    }
+    const text = textToStore(store, entry, last, own);
     if (text !== undefined && write(store, key, text)) {
       if (text !== own) {
         entry.read(text);
