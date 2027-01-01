@@ -424,7 +424,8 @@ coverage-completion and safety-layer scoring**:
   `packages/packs/src/estimate.ts`, for each z8 tile of the area under a z6 site
   tile with launches, per model run: the estimator reads no site tiles while a
   frame is dragged. It overstates sparse areas and understates the densest Alps
-  tile (596 KB on `icon-ch2`).
+  tile (596 KB on `icon-ch2`). A tile of a newer site catalogue than the
+  app's is skipped, not kept due: the next app shell stores it.
 
 ## Earlier measurements · December 2026
 

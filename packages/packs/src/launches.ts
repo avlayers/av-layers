@@ -22,7 +22,7 @@ export const syncBuildLaunches: OptionalSync = async (ctx, signal) => {
     const body = await (await assets.match(siteUrl(ctx.origin, key)))?.json().catch(() => null) as SiteIndex | null | undefined;
     if (!body) return false;
     for (const section of [body.pge, body.osm].filter(validSection)) eachRow(section, (_, lat, lon) => {
-      if (!withinGeographicBounds(lat, lon, ctx.bounds) || (ctx.modelBounds && !withinGeographicBounds(lat, lon, ctx.modelBounds))) return;
+      if (!withinGeographicBounds(lat, lon, ctx.bounds) || !withinGeographicBounds(lat, lon, ctx.modelBounds)) return;
       const { x, y } = launchTileAt(lat, lon);
       wanted.add(x << 8 | y);
     });
@@ -48,7 +48,7 @@ export const syncBuildLaunches: OptionalSync = async (ctx, signal) => {
       const { bytes } = await readBoundedBody(res, LAUNCH_TILE_BYTES, lane);
       if (!await belongs(bytes, a, ctx.manifest, lane)) return;
       lane.throwIfAborted();
-      // A full device stops the rest: the next write that needs room reports it.
+      // A full device stops the rest, and the tiles stay due.
       await ctx.cache.put(url, new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'application/octet-stream' } })).catch(later);
     } catch {
       if (signal.aborted || stop.signal.aborted) return;
@@ -62,16 +62,16 @@ export const syncBuildLaunches: OptionalSync = async (ctx, signal) => {
 };
 
 /**
- * Whether `bytes` are tile `a` of this run: its model, build and frames, and every launch inside the tile. A tile of another site
- * catalogue is whole but left unstored: the app shell names launches from its own catalogue, and the next run has it too.
- * Other mismatches throw, so the tile stays due.
+ * Whether `bytes` are tile `a` of this run, to store: its site catalogue, model, build and frames, and every launch inside the tile.
+ * A tile that decodes but does not match is left unstored and counts as done: the answer does not change within a run, and the
+ * next run, or the next app shell for a new catalogue, matches again. Bytes that do not decode throw, so the tile stays due.
  */
 async function belongs(bytes: Uint8Array, a: number, manifest: Parameters<typeof launchTileRow>[2]['manifest'], signal: AbortSignal): Promise<boolean> {
   const tile = await decodeLaunchTile(bytes, signal);
-  launchTileRow(tile, 0, { manifest });
+  try { launchTileRow(tile, 0, { manifest }); } catch { return false; }
   for (let i = 0; i < tile.latE5.length; i++) {
     const { x, y } = launchTileAt(tile.latE5[i]! / 1e5, tile.lonE5[i]! / 1e5);
-    if ((x << 8 | y) !== a) throw new Error('Launch tile holds another tile\'s launch');
+    if ((x << 8 | y) !== a) return false;
   }
   return tile.sites === SITE_TILES.version;
 }

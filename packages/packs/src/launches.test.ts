@@ -98,11 +98,17 @@ it.each([
   ['another build', { buildId: 'other' }],
   ['other frames', { frames: ['f000'] }],
   ['a launch of another tile', { stray: true }]
-])('keeps a tile of %s out of the cache and stays due', async (_, opts) => {
+])('keeps a tile of %s out of the cache without asking for it again within the run', async (_, opts) => {
   const { ctx } = await context(url => url === pathOf(inside[0]!) ? new Response(tileBytes(inside[0]!, opts)) : serve(url));
-  expect(await syncBuildLaunches(ctx, live)).toBe(false);
+  expect(await syncBuildLaunches(ctx, live)).toBe(true);
   expect(await ctx.cache.match(pathOf(inside[0]!))).toBeUndefined();
   expect(await ctx.cache.match(pathOf(inside[1]!))).toBeDefined();
+});
+
+it('keeps bytes that do not decode out of the cache and stays due', async () => {
+  const { ctx } = await context(url => url === pathOf(inside[0]!) ? new Response(Uint8Array.of(1, 2, 3)) : serve(url));
+  expect(await syncBuildLaunches(ctx, live)).toBe(false);
+  expect(await ctx.cache.match(pathOf(inside[0]!))).toBeUndefined();
 });
 
 it('leaves a tile of another site catalogue unstored without keeping the run due', async () => {
@@ -136,7 +142,8 @@ describe('syncPack', () => {
     vi.stubGlobal('CompressionStream', undefined);
     db = await openPackStore();
     vi.spyOn(assets, 'packAssets').mockReturnValue([]);
-    vi.spyOn(assets, 'packAssetUrls').mockReturnValue([]);
+    // The basemap is mocked away, but the site tiles stay listed, so pruning keeps them as it does a real basemap's.
+    vi.spyOn(assets, 'packAssetUrls').mockReturnValue(assets.siteKeys(AREA).map(key => assets.siteUrl(ORIGIN, key)));
   });
   afterEach(async () => {
     db.close();
@@ -158,8 +165,7 @@ describe('syncPack', () => {
       return net.fetchImpl(input, init);
     };
     const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: AREA }, NOW);
-    // With the basemap mocked away, each sync prunes the site tiles it did not list: store them again, as a real basemap keeps them.
-    const sync = async () => { await storeSites(caches); return syncPack(deps(fetchImpl, caches), pack.id, live); };
+    const sync = () => syncPack(deps(fetchImpl, caches), pack.id, live);
     const first = await sync();
     expect(first).toMatchObject({ whole: true, builds: [{ buildId: A, held: true, pendingOptional: { xc: true, launches: true } }] });
 
@@ -181,6 +187,23 @@ describe('syncPack', () => {
       const tile = await readLaunchTile(res, live);
       expect(tile.latE5.length).toBe(LAUNCHES.filter(point => tileOf(point) === a).length);
     }
+  });
+
+  it('keeps the area whole when the sync stops while launch tiles download', async () => {
+    const caches = cacheStorage(), stop = new AbortController();
+    await storeSites(caches);
+    const net = network({ buildId: A, area: { bounds: AREA, detail: [] } });
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes('/launches/8/')) {
+        stop.abort();
+        return Promise.reject(new DOMException('stopped', 'AbortError'));
+      }
+      return net.fetchImpl(input, init);
+    };
+    const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: AREA }, NOW);
+    await expect(syncPack(deps(fetchImpl, caches), pack.id, stop.signal)).rejects.toThrow();
+    expect(await db.get('packs', pack.id)).toMatchObject({ whole: true, map: true, builds: [{ buildId: A, held: true, pendingOptional: { launches: true } }] });
   });
 
   it('clears launch tiles first while XC stays due', async () => {

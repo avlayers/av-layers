@@ -1,9 +1,7 @@
-import { launchTileAt } from '@av/contracts/launch-file';
 import { xcTileAddr } from '@av/contracts/xc-file';
 import { launchTilePath } from '@av/client';
-import { hasSiteTile } from '@av/client/site-inventory';
-import { siteTileKey } from '@av/client/sites';
 import { packModels, type CatalogEntry } from '@av/client/pack-plan';
+import { launchTilesIn } from './assets';
 import { catalogOf, loadRun, planRun, type BuildPlan, type EstimateDeps, type Run } from './download';
 import { ROUTE_STORED_RATIO, routePackUrls, summarizeRouteDays } from './route';
 import { pointFrameBytes, storedRatio } from './sizing';
@@ -59,9 +57,7 @@ export function createEstimator(deps: EstimateDeps): (pack: EstimatePack, signal
     const [west, south, east, north] = pack.bounds;
     const nw = xcTileAddr(north, west), se = xcTileAddr(south, east);
     const x0 = nw >> 8, y0 = nw & 255, y1 = se & 255, xCount = Math.min(32, west <= east ? (se >> 8) - x0 + 1 : 32 - x0 + (se >> 8) + 1);
-    // z8 launch tiles of the area whose z6 site tile has launches: each z6 tile holds 4 x 4 of them.
-    const sw = launchTileAt(south, west), ne = launchTileAt(north, east), launchTiles: Array<[number, number]> = [];
-    for (let x = sw.x; x <= ne.x; x++) for (let y = ne.y; y <= sw.y; y++) if (hasSiteTile(siteTileKey(x >> 2, y >> 2))) launchTiles.push([x, y]);
+    const launchTiles = launchTilesIn(pack.bounds);
     let tiles = 0, route = 0, points = 0, xc = 0, launches = 0;
     for (const plan of plans) {
       const { buildId } = plan.build;
@@ -85,7 +81,7 @@ export function createEstimator(deps: EstimateDeps): (pack: EstimatePack, signal
       for (let i = 0; i < xCount; i++) for (let y = y0; y <= y1; y++) {
         if (!cachedUrls?.has(`${plan.root}/xc/5/${(x0 + i) & 31}/${y}`)) xc += XC_DETAIL_BYTES;
       }
-      for (const [x, y] of launchTiles) if (!cachedUrls?.has(launchTilePath(plan.root, x, y))) launches += LAUNCH_TILE_EST_BYTES;
+      for (const [, x, y] of launchTiles) if (!cachedUrls?.has(launchTilePath(plan.root, x, y))) launches += LAUNCH_TILE_EST_BYTES;
       const perFrame = pointFrameBytes(plan.manifest.surfaces.find(surface => surface.kind === 'native')?.profiles?.levelCount);
       for (const point of uniquePoints) {
         if (!db || !(await hasPoint(db, buildId, point))) points += plan.pointFrames * perFrame;

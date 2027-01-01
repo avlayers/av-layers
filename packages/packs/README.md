@@ -22,7 +22,8 @@ await packs.add({ name: 'Annecy', bounds: [6, 45.6, 6.5, 46.1] });
 | `sizing` | What a download stores per chunk class and per point-forecast frame, which `pnpm pack:size` also reads |
 
 An area also keeps two kinds of optional files of each run, once the API has them: XC tiles (`xc`) and the launch tiles of the
-area's launches (`launches`, fetched last, from the site tiles just stored). A run is whole without them; `pendingOptional`
+area's launches (`launches`, fetched last, once the area is whole, for the launches its site tiles list inside its box, which for a route is the
+route's bounding box). A run is whole without them; `pendingOptional`
 marks what a later sync fetches. `syncLaunchPack`, for the launch page, fetches neither.
 
 The app passes its own origin, airspace release and storage, and chooses when to download. `worker`
