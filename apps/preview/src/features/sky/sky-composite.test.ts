@@ -124,6 +124,27 @@ describe('SkyComposite selection identity', () => {
     expect(release).toHaveBeenCalledTimes(3);
   });
 
+  it('lets a pan settle before its cloud paint, and paints a Clock step at once', async () => {
+    const listen = vi.spyOn(map, 'on');
+    const moves: (boolean | undefined)[] = [];
+    const paint = vi.spyOn(clouds, 'paint').mockImplementation((...args) => {
+      moves.push(((args as unknown[])[4] as { afterMove?: boolean }).afterMove);
+      return deferred<void>().promise;
+    });
+    onTestFinished(() => { listen.mockRestore(); paint.mockRestore(); vi.useRealTimers(); });
+    const load = vi.fn().mockResolvedValue({ stride: 1, flags: new Uint8Array([252]), release: vi.fn() });
+    const { sky } = create({ clouds: true, isobars: false, load });
+    sky.select(numeric, 'f1');
+    await flush();
+    vi.useFakeTimers();
+    const handler = (type: string) => listen.mock.calls.find(([name]) => name === type)![1] as (event: never) => void;
+    handler('movestart')({} as never);
+    handler('moveend')({} as never);
+    await vi.runAllTimersAsync();
+    expect(moves).toEqual([false, true]);
+    sky.clear();
+  });
+
   it('reads cover only when shown, independently of pressure, and releases it on hide', async () => {
     const release = vi.fn();
     const load = vi.fn().mockResolvedValue({ stride: 1, flags: new Uint8Array([252]), release });

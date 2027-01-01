@@ -111,7 +111,7 @@ describe('sky bitmap PreparationBudget leasing and LRU eviction', () => {
     clock.mockImplementation(() => tick += 2);
     onTestFinished(() => clock.mockRestore());
     const request = () => ({ signal: new AbortController().signal, expiresAtMs: Date.now() + 60_000 });
-    const initial = clouds.paint(cover, styles, 1, true, request());
+    const initial = clouds.paint(cover, styles, 1, true, { ...request(), afterMove: true });
     expect(uploads.size).toBe(0);
     expect(map.getSource('av-cloud-contours')).toBeUndefined();
     await initial;
@@ -136,6 +136,30 @@ describe('sky bitmap PreparationBudget leasing and LRU eviction', () => {
     await hit;
     clouds.clear();
     expect(budget.used).toBe(0);
+  });
+
+  it('paints a Clock step in one task when it fits, and in 40 ms batches when it does not', async () => {
+    const { map, uploads } = fakeMap(), styles = themeOption('classic'), clouds = new CloudLayerController(map, true);
+    const cover: CloudCover = {
+      west: 10, east: 12, south: 46, north: 48, hasClouds: true, id: 'step',
+      layout: () => 'view|step', texel: (_lat, lon) => Math.round((lon - 10) * 50),
+      at: value => value | (63 << 16), sample(lat, lon) { return this.at(this.texel(lat, lon)); }, release() {}
+    };
+    let tick = 0, step = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => tick += step);
+    onTestFinished(() => clock.mockRestore());
+    const request = { signal: new AbortController().signal, expiresAtMs: Date.now() + 60_000 };
+    const painted = clouds.paint(cover, styles, 1, true, request);
+    // Published before the paint returns: no frame passes between the Clock step and its clouds.
+    expect(uploads.get('av-sky-clouds')).toHaveLength(1);
+    await painted;
+    step = 1;
+    const sliced = clouds.paint({ ...cover, id: 'slow' }, styles, 1, true, request);
+    expect(tick).toBeGreaterThanOrEqual(40);
+    expect(tick).toBeLessThan(44);
+    expect(uploads.get('av-sky-clouds')).toHaveLength(1);
+    await sliced;
+    expect(uploads.get('av-sky-clouds')).toHaveLength(2);
   });
 
   it('bounds cloud and rain cuff bitmap bytes through a 16-frame wet scrub, day jump, and return pans under 128 MiB budget', () => {

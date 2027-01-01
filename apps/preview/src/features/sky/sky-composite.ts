@@ -99,7 +99,7 @@ export class SkyComposite implements MapChannel {
     this.moveTimer = setTimeout(() => {
       this.moveTimer = null;
       if (this.disposed || !this.build || !this.frame || this.peeking) return;
-      this.syncActiveFrame();
+      this.syncActiveFrame(true);
     }, MOVE_SETTLE_MS);
   };
 
@@ -517,7 +517,7 @@ export class SkyComposite implements MapChannel {
     this.coarse = false;
   }
 
-  private async refreshCover(build: PinnedBuild, frame: string, raw: ReturnType<typeof rawMapViewBounds>): Promise<void> {
+  private async refreshCover(build: PinnedBuild, frame: string, raw: ReturnType<typeof rawMapViewBounds>, afterMove: boolean): Promise<void> {
     const grid = coverGrid(build);
     if (!grid) return;
     const selected = this.selection()!;
@@ -531,7 +531,7 @@ export class SkyComposite implements MapChannel {
       const field = cover ?? await this.sampler.load(build, frame, raw, { needClouds: true, needMslp: false });
       if (controller.signal.aborted) return;
       if (field?.hasClouds) {
-        await this.clouds.paint(field, this.styles, SKY_OPACITY, true, { signal: controller.signal, expiresAtMs: build.expiresAtMs });
+        await this.clouds.paint(field, this.styles, SKY_OPACITY, true, { signal: controller.signal, expiresAtMs: build.expiresAtMs, afterMove });
         if (controller.signal.aborted) return;
         this.coarse = !cover;
         this.cover = cover;
@@ -557,7 +557,7 @@ export class SkyComposite implements MapChannel {
     this.emitStatus();
   }
 
-  private syncActiveFrame(): void {
+  private syncActiveFrame(afterMove = false): void {
     const build = this.build, frame = this.frame;
     if (!build || !frame) return;
 
@@ -573,7 +573,7 @@ export class SkyComposite implements MapChannel {
       && loading.styles === this.styles && sameView(loading.raw, raw);
     if (!ready && !pending) {
       this.releaseCover();
-      if (this.loadable('clouds') && numeric) void this.refreshCover(build, frame, raw);
+      if (this.loadable('clouds') && numeric) void this.refreshCover(build, frame, raw, afterMove);
     }
     if (this.wanted('clouds') && !this.loadable('clouds')) {
       this.painted.clouds = null;
