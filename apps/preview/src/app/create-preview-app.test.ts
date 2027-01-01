@@ -16,7 +16,7 @@ import { resetNumericDevice } from '../features/forecast/forecast-model';
 import { MAP_MAX_ZOOM } from '../features/navigation/query-model';
 import { PRESENTED_WAIT_MS } from '../platform/trace';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windRetry: vi.fn(() => false), windRetryable: false, windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { status(status: 'loading' | 'ready' | 'unavailable' | 'below-terrain'): void; displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), overlayDestroy: vi.fn(), windOverlayUpdate: vi.fn(), schedulerDispose: vi.fn(), windClear: vi.fn(), liftClear: vi.fn(), locationReset: vi.fn(), locationPrime: vi.fn(), skySelect: vi.fn(), skyPrepare: vi.fn(), skyRetry: vi.fn(), skyUpdate: vi.fn(), liftSelect: vi.fn(), liftRetry: vi.fn(), liftRetryable: false, liftUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as import('../features/lift-map/lift-map-overlay').LiftMapOverlayOptions | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windRetry: vi.fn(() => false), windRetryable: false, windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { status(status: 'loading' | 'ready' | 'unavailable' | 'below-terrain'): void; displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), overlayDestroy: vi.fn(), windOverlayUpdate: vi.fn(), schedulerDispose: vi.fn(), windClear: vi.fn(), liftClear: vi.fn(), locationReset: vi.fn(), locationPrime: vi.fn(), skySelect: vi.fn(), skyPrepare: vi.fn(), skyRetry: vi.fn(), skyUpdate: vi.fn(), liftSelect: vi.fn(), liftRetry: vi.fn(), liftRetryable: false, liftUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, launchAltitude: 1950 as number | undefined, tileLanded: null as (() => void) | null, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as import('../features/lift-map/lift-map-overlay').LiftMapOverlayOptions | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -82,6 +82,7 @@ vi.mock('./clock-stars', async original => {
 });
 const sitesRetry = vi.hoisted(() => vi.fn());
 vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
+  constructor(...args: unknown[]) { mocks.tileLanded = args[4] as () => void; }
   // A launch at 42.5001, -98.2502 that snaps clicks within 0.01° at z8 and above.
   snap(at: { lat: number; lon: number }, zoom: number) { return zoom >= 8 && Math.abs(at.lat - 42.5) < 0.01 ? { lat: 42.5001, lon: -98.2502 } : null; }
   want(at: unknown) { mocks.siteWanted = at; }
@@ -92,11 +93,11 @@ vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
 vi.mock('../features/sites/site-catalog', async original => ({ ...await original<object>(), SiteCatalog: class {
   private saved: Array<{ name: string; lat: number; lon: number; own?: true; wind?: number }> = [];
   setSaved(places: Array<{ name: string; lat: number; lon: number; own?: true; wind?: number }>) { this.saved = places; }
-  // The search index adds the launch's elevation, as the real index does.
+  // The launch's tile carries its altitude.
   launchAt(at: { lat: number; lon: number }) {
     if (Math.abs(at.lat - 42.5001) >= 1e-5) return null;
     if (mocks.unnamedLaunch) return { name: '', lat: 42.5001, lon: -98.2502, wind: 6 };
-    return mocks.launchHidden ? null : { name: 'Test launch', lat: 42.5001, lon: -98.2502, wind: 6, ref: 77, ...this.worldLoaded ? { altitude: 1950 } : {} };
+    return mocks.launchHidden ? null : { name: 'Test launch', lat: 42.5001, lon: -98.2502, wind: 6, ref: 77, ...mocks.launchAltitude === undefined ? {} : { altitude: mocks.launchAltitude } };
   }
   at(at: { lat: number; lon: number }) {
     const launch = this.launchAt(at);
@@ -104,7 +105,7 @@ vi.mock('../features/sites/site-catalog', async original => ({ ...await original
     const hit = this.saved.find(p => Math.abs(p.lat - at.lat) <= 5.5e-6 && Math.abs(p.lon - at.lon) <= 5.5e-6);
     return hit ? { ...hit, ...(hit.wind ? { windEstimated: true as const } : {}) } : null;
   }
-  worldLoaded = false; named() { return []; } places() { return []; } loadWorld() { mocks.worldLoads++; if (mocks.worldLoad) return mocks.worldLoad().then(() => { this.worldLoaded = mocks.worldLands; }); this.worldLoaded = true; return Promise.resolve(); }
+  worldLoaded = false; named() { return []; } places() { return []; } loadWorld() { mocks.worldLoads++; this.worldLoaded = true; return Promise.resolve(); }
 } }));
 vi.mock('../features/sites/site-facing', () => ({ estimateFacing: () => mocks.estimateFacing() }));
 const refreshHover = vi.fn(), refreshReticle = vi.fn();
@@ -221,7 +222,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   mocks.windClear.mockReset(); mocks.windRetry.mockReset().mockReturnValue(false); mocks.windRetryable = false; mocks.windShow.mockReset(); mocks.windReady = true; mocks.liftClear.mockReset(); mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.skyRetry.mockReset(); mocks.skyUpdate.mockReset(); mocks.liftSelect.mockReset(); mocks.liftRetry.mockReset(); mocks.liftRetryable = false; mocks.liftUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftDevice = false; resetNumericDevice(); mocks.liftState = null; mocks.reticleAim = null; mocks.locationReset.mockReset();
   mocks.startInstallOffer.mockReset(); mocks.packsSupported = startup?.packsSupported ?? false; mocks.packSync.mockReset(); mocks.packSessionCreated.mockReset();
   mocks.estimateFacing = () => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10);
-  mocks.launchHidden = false; mocks.worldLoad = null; mocks.worldLands = false;
+  mocks.launchHidden = false; mocks.worldLoads = 0; mocks.launchAltitude = 1950;
   mocks.unnamedLaunch = false; mocks.beforePointSession = null; mocks.publishPointOpen = false;
   const mapError = mocks.mapError; mocks.mapError = null;
   const app = createPreviewApp(options);
@@ -1042,105 +1043,45 @@ it('opens a click near a launch at the launch and names it, and keeps the clicke
   expect(await reopen({ lngLat: { lat: 42.5, lng: -98.25 } })).toEqual({ lat: 42.5, lon: -98.25 });
 });
 
-it('loads the search index for a launch opened from the map, and redraws the Windgram with its elevation', async () => {
-  await harness();
-  mocks.worldLoads = 0; mocks.windgramRedraws = 0;
-  map.zoom = 10;
-  map.fire('click', { lngLat: { lat: 42.5, lng: -98.25 } });
-  await until(() => expect(mocks.point?.current).toBeTruthy());
-  expect(mocks.pointOptions!.getLaunch?.()?.altitude).toBeUndefined();
-  mocks.pointOptions!.publish.open((mocks.point!.current as { point: { lat: number; lon: number } }).point);
-  await until(() => expect(mocks.pointOptions!.getLaunch?.()?.altitude).toBe(1950));
-  expect([mocks.worldLoads, mocks.windgramRedraws]).toEqual([1, 1]);
-});
-
-it('marks the launch altitude pending only while the search index is read, and labels the ground the card heads', async () => {
-  const test = await harness(), site = () => test.app.store.view.point.value.site, detail = () => test.app.store.view.point.value.detailLocation;
-  const openLaunch = async () => {
-    test.app.commands.closePoint();
-    await until(() => expect(mocks.point?.current).toBeNull());
-    map.zoom = 10;
-    map.fire('click', { lngLat: { lat: 42.5, lng: -98.25 } });
-    await until(() => expect(mocks.point?.current).toBeTruthy());
-    mocks.pointOptions!.publish.open((mocks.point!.current as { point: { lat: number; lon: number } }).point);
-    mocks.pointOptions!.publish.elevation?.(1890, 'model');
-    // Read before the load's promise settles.
-    return site();
-  };
-  // Closing mid-read ends the wait with the point; the read landing later changes nothing.
-  let land!: () => void;
-  mocks.worldLoad = () => new Promise<void>(resolve => { land = resolve; });
-  expect(await openLaunch()).toMatchObject({ altitudePending: true });
-  mocks.pointOptions!.publish.close();
-  expect(site()).toBeNull();
-  land();
-  // No altitude after the read: a catalogue gap, then a failed load. The grid's ground stays, named as the model's.
-  for (const load of [() => Promise.resolve(), () => Promise.reject(new Error('offline'))]) {
-    mocks.worldLoad = load;
-    expect(await openLaunch()).toMatchObject({ altitudePending: true });
-    await until(() => expect(site()?.altitudePending).toBeUndefined());
-    expect(site()?.altitude).toBeUndefined();
-    expect(detail()).toBe('Test launch · 42.500°, -98.250° · model 1,890 m MSL');
-  }
-  // The altitude arrives: the label reads the catalogue's ground, as the card's head does.
-  mocks.worldLoad = null;
-  expect(await openLaunch()).toMatchObject({ altitudePending: true });
-  await until(() => expect(site()).toMatchObject({ altitude: 1950 }));
-  expect(site()?.altitudePending).toBeUndefined();
-  expect(detail()).toBe('Test launch · 42.500°, -98.250° · 1,950 m MSL');
-});
-
-it('ends the altitude wait after 1.5 s with the grid figure, relabels when the altitude lands late, and leaves another point alone', async () => {
+it('reads a launch\'s altitude from its tile, never the search index, and redraws the Windgram when the tile lands late', async () => {
   const test = await harness(), point = () => test.app.store.view.point.value;
-  test.app.commands.closePoint();
-  await until(() => expect(mocks.point?.current).toBeNull());
+  mocks.windgramRedraws = 0;
   map.zoom = 10;
   map.fire('click', { lngLat: { lat: 42.5, lng: -98.25 } });
   await until(() => expect(mocks.point?.current).toBeTruthy());
   const launch = (mocks.point!.current as { point: { lat: number; lon: number } }).point;
-  let land!: () => void;
-  mocks.worldLoad = () => new Promise<void>(resolve => { land = resolve; });
-  mocks.worldLands = true;
-  vi.useFakeTimers();
-  try {
-    mocks.pointOptions!.publish.open(launch);
-    mocks.pointOptions!.publish.elevation?.(1890, 'model');
-    vi.advanceTimersByTime(1499);
-    expect(point().site).toMatchObject({ altitudePending: true });
-    vi.advanceTimersByTime(1);
-    expect(point().site?.altitudePending).toBeUndefined();
-    expect(point().site?.altitude).toBeUndefined();
-    expect(point().detailLocation).toBe('Test launch · 42.500°, -98.250° · model 1,890 m MSL');
-    land();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(point().site).toMatchObject({ altitude: 1950 });
-    expect(point().detailLocation).toBe('Test launch · 42.500°, -98.250° · 1,950 m MSL');
-    expect(vi.getTimerCount()).toBe(0);
-  } finally { vi.useRealTimers(); }
+  mocks.pointOptions!.publish.open(launch);
+  mocks.pointOptions!.publish.elevation?.(1890, 'model');
+  expect(mocks.pointOptions!.getLaunch?.()?.altitude).toBe(1950);
+  expect(point().site).toMatchObject({ altitude: 1950 });
+  expect(point().detailLocation).toBe('Test launch · 42.500°, -98.250° · 1,950 m MSL');
+  expect(mocks.windgramRedraws).toBe(0);
+  // Opened from a link before its tile: the grid's ground, then the launch's once the tile is in.
+  test.app.commands.closePoint();
+  mocks.launchHidden = true;
+  mocks.pointOptions!.publish.open(launch);
+  mocks.pointOptions!.publish.elevation?.(1890, 'model');
+  expect(point()).toMatchObject({ site: null, detailLocation: '42.500°, -98.250° · model 1,890 m MSL' });
+  mocks.launchHidden = false;
+  mocks.tileLanded!();
+  expect(point().site).toMatchObject({ altitude: 1950 });
+  expect(point().detailLocation).toBe('Test launch · 42.500°, -98.250° · 1,950 m MSL');
+  mocks.tileLanded!();
+  expect([mocks.worldLoads, mocks.windgramRedraws]).toEqual([0, 1]);
 });
 
-it('keeps a point opened during another launch\'s altitude wait as it is when that wait ends', async () => {
-  const test = await harness(), point = () => test.app.store.view.point.value;
-  test.app.commands.closePoint();
-  await until(() => expect(mocks.point?.current).toBeNull());
+it('shows the grid\'s ground for a launch of unknown altitude without reading the search index', async () => {
+  const test = await harness();
+  mocks.launchAltitude = undefined;
   map.zoom = 10;
   map.fire('click', { lngLat: { lat: 42.5, lng: -98.25 } });
   await until(() => expect(mocks.point?.current).toBeTruthy());
-  let land!: () => void;
-  mocks.worldLoad = () => new Promise<void>(resolve => { land = resolve; });
-  mocks.worldLands = true;
   mocks.pointOptions!.publish.open((mocks.point!.current as { point: { lat: number; lon: number } }).point);
-  expect(point().site).toMatchObject({ altitudePending: true });
-  // Another point opens mid-wait: it is no launch, carries no wait, and the first launch's read landing leaves it alone.
-  mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
-  mocks.pointOptions!.publish.elevation?.(700, 'model');
-  const other = { site: point().site, location: point().location, detailLocation: point().detailLocation };
-  expect(other).toEqual({ site: null, location: '40.000°, -100.000°', detailLocation: '40.000°, -100.000° · model 700 m MSL' });
-  mocks.windgramRedraws = 0;
-  land();
+  mocks.pointOptions!.publish.elevation?.(1890, 'model');
+  expect(test.app.store.view.point.value.site?.altitude).toBeUndefined();
+  expect(test.app.store.view.point.value.detailLocation).toBe('Test launch · 42.500°, -98.250° · model 1,890 m MSL');
   await new Promise(resolve => setTimeout(resolve, 0));
-  expect({ site: point().site, location: point().location, detailLocation: point().detailLocation }).toEqual(other);
-  expect(mocks.windgramRedraws).toBe(0);
+  expect(mocks.worldLoads).toBe(0);
 });
 
 it('opens a searched site once Auto has settled on the new view, links it in the URL and drops the link when the point closes', async () => {
@@ -1244,9 +1185,19 @@ it('replaces a starred placeholder with the launch once the catalog knows it', a
   mocks.pointOptions!.publish.open({ lat: 42.5001, lon: -98.2502 });
   test.app.commands.toggleSaved();
   expect(test.app.store.view.point.value).toMatchObject({ saved: true, site: { own: true } });
+  expect(mocks.siteWanted).toEqual({ name: '42.500°, -98.250°', lat: 42.5001, lon: -98.2502, own: true });
   mocks.launchHidden = false;
+  mocks.tileLanded!();
   await until(() => expect(test.app.store.view.point.value).toMatchObject({ location: 'Test launch', saved: true, site: { wind: 6, ref: 77 } }));
   expect(test.app.store.view.point.value.site).not.toHaveProperty('own');
+  expect(mocks.worldLoads).toBe(0);
+});
+
+it('asks for the tile of a stored own place at start, not the search index', async () => {
+  const place = { lat: 45, lon: 6, name: 'Landing field', own: true };
+  await harness(false, undefined, true, undefined, { stored: { 'av.places.v1': JSON.stringify([place]) } });
+  expect(mocks.siteWanted).toMatchObject({ lat: 45, lon: 6 });
+  expect(mocks.worldLoads).toBe(0);
 });
 
 it('keeps a coordinate title when the catalog launch has no name', async () => {

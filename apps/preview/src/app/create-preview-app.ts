@@ -523,7 +523,6 @@ export function createPreviewApp(options: {
         }
         return { site: null, saved: false };
       },
-      loadSites: () => catalog?.loadWorld() ?? Promise.resolve(),
       siteChanged: () => {
         ops.writeUrl('replace');
         const at = live.point?.site(), site = at && catalog?.launchAt(at);
@@ -701,11 +700,8 @@ export function createPreviewApp(options: {
       untracked(() => {
         // Adopting a launch writes the list again, and this effect runs with that list.
         if (promoteSavedLaunches()) return;
-        // An own point may be a launch whose tile has not arrived. The tile and the search index both name it.
-        if (catalog && places.some(place => place.own && !catalog.launchAt(place))) {
-          for (const place of places) if (place.own && !catalog.launchAt(place)) sites?.want(place);
-          void catalog.loadWorld().then(() => { if (!ctx.aborted()) promoteSavedLaunches(); });
-        }
+        // An own point may be a launch whose tile has not arrived: the tile names it, and its arrival adopts it.
+        if (catalog) for (const place of places) if (place.own && !catalog.launchAt(place)) sites?.want(place);
         catalog?.setSaved(places);
         sites?.setSaved(places);
         if (savedReady) {

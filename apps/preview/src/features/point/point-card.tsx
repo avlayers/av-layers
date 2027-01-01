@@ -253,7 +253,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSno
 
   const saved = point.saved ?? false;
   const glide = commands.glideFromHere;
-  const canRename = Boolean(point.site?.own), launchM = point.site?.altitude, launchPending = point.site?.altitudePending;
+  const canRename = Boolean(point.site?.own), launchM = point.site?.altitude;
   const approx = modelGround(point), mslOnly = modelGround(point, true);
   const { units, reference, theme } = intent;
   const ridgeMps = store.view.ridgeMps.value;
@@ -264,7 +264,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSno
   const pack = saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null;
   const agl = reference === 'agl' && !mslOnly;
   const dryMsl = values?.dryTopMslM, dryTop = !agl ? dryMsl !== undefined && `${formatAltitude(dryMsl, units)} MSL`
-    : launchM !== undefined && dryMsl !== undefined ? aboveLaunch(dryMsl - launchM, units) : !launchPending && values?.dryTopAglM !== undefined && `${formatAltitude(values.dryTopAglM, units)} AGL`;
+    : launchM !== undefined && dryMsl !== undefined ? aboveLaunch(dryMsl - launchM, units) : values?.dryTopAglM !== undefined && `${formatAltitude(values.dryTopAglM, units)} AGL`;
   // The Windgram draws the dry top; here it is the cloud's title.
   const base = dryTop && !values?.noLift ? `Cloud base, dry top ${dryTop}` : 'Cloud base';
   const elevation = launchM ?? point.elevationM ?? null;
@@ -424,7 +424,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSno
               {values?.cloudBase
                 ? <span class="point-line-lead" title={base}><Glyph id="clouds" width={15} height={15} /><span class="sr-only">{base}</span></span>
                 : <TermTip term="tol" class="tol-badge" ariaLabel="Top of lift (TOL)"><Glyph id="tol" width={16} height={16} /></TermTip>}
-              <Ceiling id="card-terrain" values={values} launch={launchM} pending={launchPending} ground={open ? point.elevationM : null}
+              <Ceiling id="card-terrain" values={values} launch={launchM} ground={open ? point.elevationM : null}
                 units={units} reference={reference} approx={mslOnly} select={commands.selectReference} />
             </div>
             <div class="point-line">
@@ -452,9 +452,9 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSno
               <Verdict stars={stars} visibility={visibility} rough={hour.rough} cueOpen={cueOpen} onToggleCue={() => setCueAt(cueOpen ? '' : cueKey)} />
               {values?.sheared && <ShearBadge />}
               {stars?.boundaryIncomplete && !(parentKey && parentClearKey === parentKey) ? <EdgeBadge compact /> : null}
-              {point.airspace && !launchPending
+              {point.airspace
                 ? <AirspaceBox airspace={point.airspace} theme={theme} onOpen={actionsOff ? null : openInspector} />
-                : !point.airspace && point.airspaceNearby && !launchPending
+                : !point.airspace && point.airspaceNearby
                   ? <AirspaceNearbyBadge units={units} unknown={point.airspaceNearby === 'unknown'} onOpen={actionsOff ? null : openInspector} />
                   : null}
             </div>
