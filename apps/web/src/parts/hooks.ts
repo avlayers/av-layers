@@ -78,7 +78,7 @@ export function useMouse(
         ({ target }) => {
           pressFree = isFree?.(target as Element) ?? true;
         },
-        { signal }
+        { signal, capture: true }
       );
     for (const type of through ? ['pointerleave'] : ['pointerdown', 'pointerleave', 'wheel'])
       el.addEventListener(type, clear, { signal, passive: true });

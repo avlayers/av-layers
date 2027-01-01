@@ -45,7 +45,7 @@ import { fieldOf, otherRowLayers } from '../features/controls/field-overlays';
 import { LiftRouter, type FallbackScope } from './lift-router';
 import { PresentationClock, type ShownHour } from './presentation-clock';
 import { installMapWiring } from './map-wiring';
-import { installExclusivePanels } from './exclusive-panels';
+import { glideOpen, installExclusivePanels } from './exclusive-panels';
 import { packsOpen, packsProgress, createPackWiring } from './pack-wiring';
 import { createDismissStack } from './dismiss-stack';
 import { layerDepth, layerPop } from './layer-history';
@@ -783,16 +783,18 @@ export function createPreviewApp(options: {
       reference: () => ctx.intent().reference,
       units: () => ctx.intent().units,
       enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking && ctx.forecast().pendingModel === null && !ctx.forecast().expired && ctx.build() !== null,
-      stays: () => !store.view.point.value.open && !routeOpen.peek() && !live.glide?.active.peek(),
+      stays: () => !store.view.point.value.open && !routeOpen.peek() && !glideOpen.peek(),
       bounds: visibleBounds
     });
     // A point, route or glide reads its own place: the resting reticle gives way to it, and comes back at the centre when it closes.
-    const reading = computed(() => store.view.point.value.open || routeOpen.value || Boolean(live.glide?.active.value));
+    const reading = computed(() => store.view.point.value.open || routeOpen.value || glideOpen.value);
     let wasReading = reading.peek();
     signal.addEventListener('abort', reading.subscribe(open => {
       if (open === wasReading) return;
       wasReading = open;
-      untracked(() => open ? reticle?.hide() : reticle?.hold());
+      // A handoff (a point closing for a glide or route) closes and opens in one task: rest only if nothing took over.
+      if (open) reticle?.hide();
+      else queueMicrotask(() => { if (!reading.peek()) reticle?.hold(); });
     }), { once: true });
     commands.showReticle = () => { if (!store.view.point.value.open) reticle?.hold(); };
     signal.addEventListener('abort', () => reticle?.destroy(), { once: true });
