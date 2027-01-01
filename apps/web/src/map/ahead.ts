@@ -117,7 +117,7 @@ export function lookAhead(): void {
     if (dayOf(t) !== dayOf(before)) dayStep = step;
     before = t;
   }
-  if (isSavingData() || isMapMoving() || !viewFeed().online) return stop();
+  if (isSavingData() || isMapMoving()) return stop();
   const layer = shownLayer();
   const wanted = [...viewBox(), S.model, layer, layer === 'xc' ? xcKey() : '', heightKey(), ...drawnOverlays()].join();
   const screen = readMap();

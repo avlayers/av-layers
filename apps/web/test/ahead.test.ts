@@ -8,8 +8,7 @@ import { changed, feed, NOON, open, pass, settle, use } from './app.ts';
 /** The hours at which the field of the layer is read, in the clock of the app, while `loads` holds each hour it returns loading for. */
 async function asked(
   loads: (t: number) => boolean,
-  fails: (t: number) => boolean = () => false,
-  doors: Partial<Feed> = {}
+  fails: (t: number) => boolean = () => false
 ): Promise<() => number[]> {
   const hours = new Set<number>();
   const field: Feed['field'] = (id, ms, ...how) => {
@@ -20,7 +19,7 @@ async function asked(
     return loads(t) && t !== NOON && t !== NOON - 1 ? LOADING : feed.field(id, ms, ...how);
   };
   await open('layer:climb');
-  use(changed({ field, ...doors }));
+  use(changed({ field }));
   S.t = NOON;
   await settle();
   S.t = NOON - 1;
@@ -80,10 +79,15 @@ describe('the hours ahead', () => {
       Reflect.deleteProperty(navigator, 'connection');
     }
   });
-  it('do not load offline', async () => {
-    const hours = await asked(() => true, undefined, { online: false });
-    await pass(SETTLE_MS);
-    await settle();
-    expect(hours()).toEqual([]);
+  it('do not load when saving data', async () => {
+    Object.assign(navigator, { connection: { saveData: true } });
+    try {
+      const hours = await asked(() => true);
+      await pass(SETTLE_MS);
+      await settle();
+      expect(hours()).toEqual([]);
+    } finally {
+      Reflect.deleteProperty(navigator, 'connection');
+    }
   });
 });

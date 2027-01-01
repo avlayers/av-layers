@@ -101,9 +101,9 @@ export function inFront(held: Entry): Entry {
   held.controller.abort();
   return { ...unread(), load: held.load, options: held.options, reading: held.reading, retryAt: 0 };
 }
-/** What shows while a load runs. A failure from ahead is not shown as that of the new load. */
+/** What shows while a load runs. A failure is shown as that of the new load only on the screen, for a load of the screen. */
 export function beginLoad(entry: Entry, isAhead: boolean): void {
-  if (entry.isAhead && entry.failures) {
+  if ((entry.isAhead || isAhead) && entry.failures) {
     entry.failures = 0;
     if (entry.reading.state !== 'ready') entry.reading = LOADING;
   }

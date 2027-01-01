@@ -176,8 +176,9 @@ export class RequestCache {
       load: load as Load<unknown>,
       options: options as ReadOptions<unknown>
     });
-    if (isAhead) [entry.keptAt, entry.keptPass] = [this.#clock(), pass];
-    else if (!this.#prefetched) [entry.lastRead, entry.keptAt] = [now, -Infinity];
+    /* an answer on the screen, such as one that is the same at every hour, is not one ahead */
+    if (isAhead && !this.#isNeeded(entry)) [entry.keptAt, entry.keptPass] = [this.#clock(), pass];
+    else if (!isAhead && !this.#prefetched) [entry.lastRead, entry.keptAt] = [now, -Infinity];
     entries.delete(key);
     entries.set(key, entry);
     this.#prefetched?.add(entry);
@@ -185,10 +186,10 @@ export class RequestCache {
     return entry.reading as Reading<T>;
   }
 
-  /** Starts a load that is due. Ahead, a failure on the screen waits for its pause, and one ahead for the next pass. */
+  /** Starts a load that is due. A failure ahead waits for the next pass. */
   #start(kind: Kind, key: string, entry: Entry, due: boolean): void {
     const isAhead = this.#aheadPass !== null;
-    const isHeld = isAhead && entry.failures > 0 && (!entry.isAhead || entry.failedPass === this.#aheadPass);
+    const isHeld = isAhead && entry.isAhead && entry.failures > 0 && entry.failedPass === this.#aheadPass;
     if (entry.running || this.#disposed || isHeld || !due) return;
     beginLoad(entry, isAhead);
     entry.running = this.#load(kind, key, entry).finally(() => {

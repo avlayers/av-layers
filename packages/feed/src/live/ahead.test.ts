@@ -117,6 +117,28 @@ it('does not count an answer that the screen has shown as lost', async () => {
   requests.clearHidden(['field']);
   expect([requests.held('field').length, requests.aheadLost]).toEqual([0, { any: 0, room: 0 }]);
 });
+it('starts a failure of the screen ahead once its pause is over, and does not count an answer on the screen as one ahead', async () => {
+  const { calls, load } = byHand();
+  draw(() => requests.read('field', 'h1', load));
+  await settle();
+  calls[0]!.fail();
+  await settle();
+  expect(requests.ahead(() => requests.read('field', 'h1', load), 1).state).toBe('blank');
+  await settle();
+  now = 2000;
+  expect(requests.ahead(() => requests.read('field', 'h1', load), 1)).toEqual(LOADING);
+  await settle();
+  calls[1]!.done(1);
+  await settle();
+  requests.beginDraw();
+  requests.read('field', 'h1', load);
+  requests.ahead(() => requests.read('field', 'h1', load), 2);
+  requests.endDraw();
+  now = 3000;
+  draw(() => null);
+  requests.clearHidden(['field']);
+  expect([calls.map(({ isVisible }) => isVisible), requests.aheadLost]).toEqual([[true, false], { any: 0, room: 0 }]);
+});
 it('does not start a failed answer again, and the screen starts it at once', async () => {
   const { calls, load } = byHand();
   requests.ahead(() => requests.read('field', 'h1', load), 1);
