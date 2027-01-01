@@ -14,8 +14,10 @@ import type { Maps } from './maps/index.ts';
 import type { MapFrame } from './maps/source.ts';
 import type { PlaceHours, PlacesAt } from './placehours.ts';
 import type { Places } from './places/index.ts';
+import type { RequestCache } from './requests.ts';
 
 interface Sources {
+  readonly requests: RequestCache;
   /** Null until their code has loaded. */
   readonly maps: () => Maps | null;
   readonly files: LaunchFiles;
@@ -101,14 +103,21 @@ export function createLaunchHours(places: Places, sources: Sources) {
     return hours.map((reading, i) => orLast(reading, all[i]!, moment));
   };
   /** Launches with an hour, or with null if there is none. Launches that are missing here are still loading. */
-  function launchHours(view: Box, ms: number, choice: Choice, step = 0): Reading<ReadonlyMap<string, Hour | null>> {
+  function launchHours(
+    view: Box,
+    ms: number,
+    choice: Choice,
+    step = 0,
+    heldOnly = false
+  ): Reading<ReadonlyMap<string, Hour | null>> {
+    const repeat = () => launchHours(view, ms, choice, step);
+    if (heldOnly) return sources.requests.peek(repeat);
     const all = places.launches(view);
     if (all.state !== 'ready') return all;
     const [x, y] = [mix(view[0], view[2], 0.5), mix(view[1], view[3], 0.5)];
     const spots = all.value
       .filter(spot => !isOnlyNamed(spot))
       .toSorted(by(({ at }) => Math.hypot(xNear(at[0], x) - x, at[1] - y)));
-    const repeat = (): unknown => launchHours(view, ms, choice, step);
     const request = { places: spots, ms, choice, view, step, repeat };
     const answers = complete(hoursOf(sources, request), request);
     if (isEvery(answers, 'loading')) return LOADING;

@@ -260,6 +260,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
   const readers = laterReaders({ maps, airspace: { requests, base: files, release, fetchImpl: load } }, notify, signal);
   const parts = laterParts(opts, { server: server.xc, requests, runs, clockOf, isOnline: network.isOnline }, notify);
   const launches = createLaunchHours(places, {
+    requests,
     maps: () => readers()?.maps ?? null,
     files: createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDay }),
     single: createPlaceHours({ api, requests, runs, weeks, clockOf, few: fewCells })
