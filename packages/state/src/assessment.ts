@@ -1,5 +1,5 @@
 /** The assessment of a launch: the values of one hour, and the call for the limits of the pilot. */
-import { choiceKey, known, lackOf, LOADING, type Choice, type Reading, type Week } from '@av/feed';
+import { known, lackOf, LOADING, type Choice, type Reading, type Week } from '@av/feed';
 import {
   airCall,
   airOver,
@@ -77,15 +77,9 @@ function withoutHour(spot: Spot, hour: null | undefined, hasSignal: boolean): As
 /** The assessment from the forecast of the launch. */
 export function assessAt(spot: Spot, ms: number, choice: Choice = chosen()): Assessment {
   if (isOnlyNamed(spot)) return isClosed(spot) ? CLOSED : NO_LAUNCH;
-  const key = [idOf(spot), ms, choiceKey(choice), limitsKey(), dataVersion()].join('|');
-  const cached = assessments.get(key);
-  if (cached) {
-    cached.keepPending?.();
-    return cached;
-  }
   const hour = hourAtMs(spot, ms, choice);
   if (!hour) return withoutHour(spot, hour, !isOffline(weekOf(spot, choice, ms)));
-  return assessments.put(key, assessmentOf(spot, hour));
+  return withHour(spot, hour);
 }
 export const assess = (spot: Spot, t: number, choice: Choice = chosen()): Assessment =>
   assessAt(spot, fullHour(t), choice);
@@ -93,7 +87,11 @@ export const assess = (spot: Spot, t: number, choice: Choice = chosen()): Assess
 export function assessHour(spot: Spot, hour: Hour | null | undefined): Assessment {
   if (isOnlyNamed(spot)) return isClosed(spot) ? CLOSED : NO_LAUNCH;
   if (!hour) return withoutHour(spot, hour, isOnline());
-  const key = ['map', idOf(spot), hour.at, limitsKey()].join('|');
+  return withHour(spot, hour);
+}
+/** Keep requests outside the calculation cache. A ready hour can still have other days or finer runs on the way. */
+function withHour(spot: Spot, hour: Hour): Assessment {
+  const key = [idOf(spot), hour.at, limitsKey()].join('|');
   const result = assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion()]);
   result.keepPending?.();
   return result;

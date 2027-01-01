@@ -35,7 +35,7 @@ export { THEMES, type Theme } from './design.ts';
 export { connect, drawScreen, feed, hold, invalidate, viewFeed } from './feed.ts';
 export { firstPlace, startHour } from './first.ts';
 export { flightBars, isCalculating } from './flightbars.ts';
-export { detailVersion, extentAt, hourAt, loadedHourAt, routeRun, weekOf } from './forecast.ts';
+export { alongPath, detailVersion, extentAt, hourAt, loadedHourAt, routeRun, weekOf } from './forecast.ts';
 export { beat, drawNow, nextFrame, onBeat, render, setDraw } from './frames.ts';
 export { callWithout, isOffline, NOTHING_THERE } from './lack.ts';
 export { inSteps, launchHour, launchHoursIn, launchHoursReading } from './launchhours.ts';
