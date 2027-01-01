@@ -1,14 +1,9 @@
 /** Commands of the route pane. */
-import { LOADING, ready, valueOf, type Reading, type Standing } from '@av/feed';
+import { valueOf } from '@av/feed';
 import {
   between,
-  boxOf,
   distance,
-  GROUND_CELL,
-  lineInBox,
-  isOnlyNamed,
   isSendable,
-  isTowField,
   latLon,
   MAX_LENGTH_M,
   MAX_POINTS,
@@ -29,18 +24,13 @@ import {
   beforeDraw,
   closeRelief,
   define,
-  feed,
   format,
   hasRouteBelow,
-  isInView,
-  isMapMoving,
-  isOnline,
   isSameLine,
   isSamePlace,
   isWide,
   keepRoute,
   keptRoute,
-  launchOfTurnpoint,
   middle,
   named,
   NO_SCHEDULE,
@@ -53,22 +43,19 @@ import {
   S,
   selectTurn,
   showLine,
-  stableOrigin,
   timeOf,
   toast,
-  viewBox,
-  viewScale,
-  wholeBox,
   type Extent,
   type RouteStep,
   type SavedRoute
 } from '@av/state';
 import { DIAL_PX, inSteps, rollback, slider } from '../dom/touch.ts';
 import { flyTo, inSight, isFlying } from '../map/camera.ts';
-import { launchesInView, readLaunches } from '../map/launches.ts';
+import { launchesInView } from '../map/launches.ts';
 import { nameOfLine } from '../map/near.ts';
 import { hidesMap } from '../parts/pane/index.ts';
 import { requestPlace } from '../places/open.ts';
+import { hasSelection, inViewRoute, isOnScreenLine } from './selection.ts';
 import { forgetDays } from './days.ts';
 import { remember, restore, UNDO } from './history.ts';
 import { reliefOf, routeSpeedNow, selectedPlace, wingNow } from './flight.ts';
@@ -76,11 +63,6 @@ import { moveWing } from './wing.ts';
 
 /** Scale of the map at the start of a glide, px per unit. */
 const AT_GLIDE = 1.5;
-/** Greatest distance from map centre within which XC start snaps to a visible launch, px. */
-const XC_REACH_PX = 180;
-
-const isOnScreenLine = (points: readonly Pos[]): boolean => points.some(isInView) || lineInBox(points, wholeBox());
-
 type View = { readonly x: number; readonly y: number; readonly k: number };
 let settledExtent: Extent | null = null;
 let routeUnder: {
@@ -119,54 +101,12 @@ beforeDraw(() => {
     routeUnder = null;
     resumedUnder = false;
   }
-  if (S.pane !== 'route' || S.page !== 'xc') heldOrigin = null;
   if (S.pane !== 'route' || !S.extent) settledExtent = null;
   else if (!isFlying() && !hidesMap()) {
     if (S.extent === settledExtent && !isOnScreenLine(S.route.points)) S.extent = null;
     settledExtent = S.extent;
   }
 });
-
-/** A chosen start stays the one of the open route while the pilot looks for the goal off the screen. */
-export const inViewRoute = (): boolean =>
-  S.route.points.length > 0 &&
-  !!(S.extent || S.route.isDragged || (S.route.given && S.pane === 'route') || isOnScreenLine(S.route.points));
-
-export function xcSpot(): Reading<Spot | null> {
-  if (inViewRoute()) return launchOfTurnpoint(stableOrigin(S.route.points)!);
-  if (!S.map.launches) return ready(null);
-  const res = readLaunches(viewBox());
-  if (res.state === 'loading') return LOADING;
-  const distPx = ({ at }: Spot): number =>
-    isInView(at) ? Math.hypot(xNear(at[0], S.map.x) - S.map.x, at[1] - S.map.y) * viewScale() : Infinity;
-  const hit = minBy(valueOf(res) ?? [], distPx);
-  return ready(hit && distPx(hit) <= XC_REACH_PX ? hit : null);
-}
-
-export type NamedStanding = Standing & { readonly name?: string; readonly isTow?: boolean };
-let heldOrigin: NamedStanding | null = null;
-
-export function xcOrigin(): readonly [NamedStanding | null, boolean] {
-  if (!isOnline()) return [null, false];
-  const inView = inViewRoute();
-  const src = xcSpot();
-  if (!inView && isMapMoving()) {
-    return [heldOrigin && isInView(xy(heldOrigin.lat, heldOrigin.lon)) ? heldOrigin : null, false];
-  }
-  if (inView) heldOrigin = null;
-  if (src.state === 'loading') return [null, inView];
-  const spot = valueOf(src);
-  const save = (s: NamedStanding): readonly [NamedStanding, boolean] => {
-    if (!inView) heldOrigin = s;
-    return [s, inView];
-  };
-  if (spot && !isOnlyNamed(spot)) return save(isTowField(spot) ? { ...spot, isTow: true } : spot);
-  const at: Pos = spot?.at ?? (inView ? stableOrigin(S.route.points)! : [S.map.x, S.map.y]);
-  const rel = feed().relief(boxOf([at], 60), GROUND_CELL);
-  if (rel.state === 'loading') return [null, inView];
-  const alt = valueOf(rel)?.at(...at) ?? undefined;
-  return save({ ...latLon(at), ...(spot?.name && { name: spot.name }), ...(alt !== undefined && { alt }) });
-}
 
 /* ---- the line ---- */
 /** Replaces the line `from`. The wing goes to the nearest place on the new one. */
@@ -264,7 +204,6 @@ export function addPlace(at: Pos): void {
 }
 
 /* ---- the selected place ---- */
-export const hasSelection = (): boolean => S.route.selected !== null || S.route.along !== null;
 /** Ends the selection for a step back. False if there is none. */
 export function deselect(): boolean {
   if (!hasSelection()) return false;

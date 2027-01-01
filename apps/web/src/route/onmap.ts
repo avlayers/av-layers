@@ -12,17 +12,8 @@ import { nameAround } from '../map/near.ts';
 import { dragWing, wingMark } from '../map/ride.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { runsOf } from '../paint/runs.ts';
-import {
-  addPlace,
-  addPoint,
-  fromLaunch,
-  hasSelection,
-  inViewRoute,
-  pull,
-  settle,
-  snapped,
-  xcSpot
-} from './commands.ts';
+import { addPlace, addPoint, fromLaunch, pull, settle, snapped } from './commands.ts';
+import { hasSelection, inViewRoute, xcSpot } from './selection.ts';
 import { isSurfaceDark } from '../paint/look.ts';
 import { selectedPlace, reasonAt, roughText, routeNow, timeAt, turnTime, wingNow } from './flight.ts';
 import { ride } from './wing.ts';

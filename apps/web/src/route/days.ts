@@ -3,7 +3,7 @@ import { LOADING } from '@av/feed';
 import { latLon } from '@av/pilot';
 import { mean } from '@av/air/math';
 import { barFrom, factsAt, flightBars, NO_BAR, offerOf, provideBars, S, stableOrigin, type Bar } from '@av/state';
-import { inViewRoute } from './commands.ts';
+import { inViewRoute } from './selection.ts';
 import { awaited, climbOn, flight, flightKey, selectedPlace } from './flight.ts';
 
 function barAt(start: number): Bar {

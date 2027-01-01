@@ -157,19 +157,9 @@ export interface RouteState {
   /** Earlier versions for undo, newest last. */
   history: readonly RouteStep[];
 }
-export interface RouteStep {
-  readonly controlled?: XcEstimate['controlled'];
-  readonly points: readonly Pos[];
-  readonly along: number | null;
-  readonly speed: number;
-  readonly overGround: boolean;
-  readonly own: Pick<RouteState, 'speed' | 'overGround'> | null;
-  readonly legSpeeds: readonly number[] | null;
-  readonly launchDwellS: number;
-  readonly scheduledStartMs: number | null;
-  readonly scheduledRun: Pick<Run, 'model' | 'cycle' | 'buildId'> | null;
-  readonly scheduledPolar: XcPolar | null;
-  readonly suggestedMode: XcMode | null;
+type RouteInteraction = 'selected' | 'drawing' | 'isDragged' | 'includeControlled' | 'history';
+/** Undo stores the line, its chosen start and its schedule. Interaction state stays in the pane. */
+export interface RouteStep extends Readonly<Omit<RouteState, RouteInteraction>> {
   /** Restored only when the step changed time (e.g. applying a suggested XC task). */
   readonly t?: number;
   /** The saved route that this step deleted. */

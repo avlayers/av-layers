@@ -7,7 +7,7 @@ import * as state from '@av/state';
 import { readLink, writeLink } from '@av/state/link';
 import { follow } from '../src/places/follow.ts';
 import { briefCall } from '../src/route/brief.ts';
-import { inViewRoute } from '../src/route/commands.ts';
+import { inViewRoute } from '../src/route/selection.ts';
 import { landsAt, routeNow, routeSpeedNow, selectedPlace, speedName, speedNow } from '../src/route/flight.ts';
 import { routeShot } from '../src/share/shot/route.ts';
 import { writeBack } from '../src/shell/writeback.ts';

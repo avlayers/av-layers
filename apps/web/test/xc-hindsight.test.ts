@@ -1,14 +1,41 @@
 /** V2 XC lockstep parity: Day start window default, Hour override, Launch -> Route 1-tap, FAI score badge, and Danger/cues. */
 import { describe, expect, it, vi } from 'vitest';
 import { clockAt, LOADING, mapReading, ready } from '@av/feed';
-import { xy } from '@av/pilot';
-import { barsName, clockNow, keptRoute, leaveSections, middle, S } from '@av/state';
-import { inViewRoute, xcOrigin } from '../src/route/commands.ts';
+import { xy, type Pos } from '@av/pilot';
+import { act, barsName, clockNow, keptRoute, leaveSections, middle, S } from '@av/state';
+import { inViewRoute, xcOrigin } from '../src/route/selection.ts';
 import { handOver } from '../src/map/camera.ts';
 import { changed, DESKTOP, feed, find, go, open, PHONE, resize, setLine, settle, textOf, use } from './app.ts';
 import { unflyableEstimate } from './xc-crossing.ts';
 
 describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', () => {
+  it('opens the XC task on screen when the cache changes before the next draw', async () => {
+    resize(PHONE);
+    let updated = false;
+    let displayed: readonly Pos[] = [];
+    use(
+      changed({
+        xcRoutes: (...args) =>
+          mapReading(feed.xcRoutes(...args), result => {
+            const triangle = result.routes.find(task => task.mode === 'fai')!;
+            if (!updated) displayed = triangle.turnpoints.map(tp => tp.at);
+            return updated
+              ? {
+                  ...result,
+                  routes: result.routes.map(task => ({ ...task, turnpoints: [...task.turnpoints].reverse() }))
+                }
+              : result;
+          })
+      })
+    );
+    await open('route', 'route-page:xc');
+    expect(find('[data-act="route-xc:fai"]').textContent).toContain('FAI triangle');
+    expect(displayed.length).toBeGreaterThanOrEqual(4);
+    updated = true;
+    act('route-xc:fai');
+    expect(S.route.points).toEqual(displayed);
+  });
+
   it('keeps the origin and selected date when Day redraws from a noon anchor', async () => {
     const read = vi.fn(feed.xcRoutes.bind(feed));
     use(changed({ xcRoutes: read }));

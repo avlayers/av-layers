@@ -1,5 +1,6 @@
 /** The XC tasks from the start: the search, the rows of its list, and opening one as the route. */
 import {
+  LOADING,
   valueOf,
   XC_MODES_LIST,
   type Clock,
@@ -15,6 +16,7 @@ import { clamp, MINUTE_MS, minBy } from '@av/air/math';
 import {
   activeSchedule,
   assign,
+  beforeDraw,
   chosen,
   clockNow,
   dayOf,
@@ -35,17 +37,16 @@ import {
   showLine,
   toast
 } from '@av/state';
-import { beginTask, xcOrigin } from './commands.ts';
+import { beginTask } from './commands.ts';
+import { xcOrigin, type NamedStanding } from './selection.ts';
 import { verdictOffered } from './flight.ts';
 
-let aOrigin = '';
-let aMode: XcWindow | '' = '';
-let qMs = 0;
-let appMs = 0;
+// Applying a task changes the clock to its departure. Keep the search that offered it.
+let query: { origin: string; mode: XcWindow; time: number; departure?: number } | undefined;
 
 const near60s = (a: number, b: number): boolean => Math.abs(a - b) < MINUTE_MS;
 
-export function xcEstimate(origin: Standing): Reading<XcEstimate> {
+function xcEstimate(origin: Standing): Reading<XcEstimate> {
   const originKey = `${origin.lat.toFixed(4)},${origin.lon.toFixed(4)}`;
   const startMode = S.xc.start;
   const date = clockNow().date(dayOf(S.t));
@@ -56,17 +57,33 @@ export function xcEstimate(origin: Standing): Reading<XcEstimate> {
       ? Date.parse(date) + 432e5 - Math.round(origin.lon * 24e4)
       : oClock.ms(oClock.day(date) * 24 + 12);
   }
-  const sameTime =
-    aMode === startMode &&
-    (near60s(nowMs, qMs) || (startMode !== 'day' && S.route.suggestedMode !== null && near60s(nowMs, appMs)));
-  if (aOrigin !== originKey || !sameTime) {
-    qMs = nowMs;
-    appMs = 0;
-    aOrigin = originKey;
-    aMode = startMode;
+  const atDeparture =
+    startMode !== 'day' &&
+    S.route.suggestedMode !== null &&
+    query?.departure !== undefined &&
+    near60s(nowMs, query.departure);
+  if (query?.origin !== originKey || query.mode !== startMode || !(atDeparture || near60s(nowMs, query.time))) {
+    query = { origin: originKey, mode: startMode, time: nowMs };
   }
-  return feed().xcRoutes(origin, qMs, S.xc.polar, chosen(), startMode, S.route.includeControlled);
+  return feed().xcRoutes(origin, query.time, S.xc.polar, chosen(), startMode, S.route.includeControlled);
 }
+
+// A row and its action share one estimate, even when the feed changes between frames.
+let held: NamedStanding | null = null;
+function search() {
+  const [origin, inView] = xcOrigin(held);
+  if (inView || origin) held = inView ? null : origin;
+  return { origin, inView, estimate: origin ? xcEstimate(origin) : LOADING };
+}
+let shown: ReturnType<typeof search> | null = null;
+beforeDraw(() => {
+  if (S.pane === 'route' && S.page === 'xc') shown = search();
+  else {
+    shown = null;
+    held = null;
+  }
+});
+export const xcSearch = () => shown;
 
 /** The route of a task as a tap opens it, and its start. */
 function planOf(estimate: XcEstimate, task: XcTask) {
@@ -113,7 +130,7 @@ function applyTask(estimate: XcEstimate, task: XcTask): void {
     suggestedMode: task.mode
   });
   S.t = start;
-  appMs = task.startMs;
+  if (query) query.departure = task.startMs;
   showLine();
   if (isLost) toast('route', 'Route replaced', 'route-undo');
   if (!isWide()) S.page = null;
@@ -125,8 +142,7 @@ define({
   },
   'route-xc'(raw) {
     const [mode, rank = '0'] = raw.split('.');
-    const [origin] = xcOrigin();
-    const estimate = origin && valueOf(xcEstimate(origin));
+    const estimate = valueOf((shown ?? search()).estimate);
     const task = estimate && choicesOf(estimate, named(XC_MODES_LIST, mode!))[Number(rank)];
     if (estimate && task) applyTask(estimate, task);
   }
