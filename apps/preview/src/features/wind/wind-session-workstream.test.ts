@@ -413,6 +413,87 @@ it('skips a narrow plan and prunes the next wind load only when the Clock settle
   expect(wind.sources.at(-1)!.request!.signal.aborted).toBe(false);
 });
 
+async function meteredReversal() {
+  const connection = Object.assign(new EventTarget(), { type: 'cellular' });
+  vi.stubGlobal('navigator', { connection });
+  wind.deferred = true;
+  const f = harness(), a = f.frames[0]!, b = f.frames[1]!, c = f.frames[2]!, d = f.frames[3]!;
+  const select = (hour: string, warm: string) => {
+    f.state.selectedFrame = hour;
+    f.session.update();
+    f.session.preferFrames([hour, warm]);
+    return run(10);
+  };
+  f.session.preferFrames([a, b]);
+  f.session.update();
+  wind.sources[0]!.resolve!('ready');
+  await run(10);
+  wind.sources[1]!.resolve!('ready');
+  await run(10);
+  await select(b, c);
+  const first = wind.sources.at(-1)!;
+  expect(first.frame).toBe(c);
+  await run(1_550);
+  await select(a, d);
+  expect(first.request!.signal.aborted).toBe(true);
+  first.resolve!('ready');
+  const second = wind.sources.at(-1)!;
+  expect(second.frame).toBe(d);
+  await run(1_600);
+  await select(b, c);
+  expect(second.request!.signal.aborted).toBe(true);
+  second.resolve!('ready');
+  await run(10);
+  expect(loads(c)).toBe(1);
+  return { ...f, connection, select, a, b, c, d };
+}
+
+it('rests interrupted metered previews across reversals, then resumes the preferred hour', async () => {
+  const { a, b, c, d, select } = await meteredReversal();
+  for (let i = 0; i < 2; i++) {
+    await run(1_600); await select(a, d);
+    await run(1_550); await select(b, c);
+    expect([loads(c), loads(d)]).toEqual([1, 1]);
+  }
+  await run(2_000);
+  expect([loads(c), loads(d)]).toEqual([2, 1]);
+});
+
+it('selects a paused hour immediately, even while reversing', async () => {
+  const { a, c, d, select } = await meteredReversal();
+  await select(a, d);
+  expect(loads(c)).toBe(1);
+  await select(c, d);
+  expect(loads(c)).toBe(2);
+  expect(wind.sources.at(-1)!.request!.signal.aborted).toBe(false);
+});
+
+it('warms ahead when forward travel continues', async () => {
+  const { c, d, select } = await meteredReversal();
+  await select(c, d);
+  expect(loads(c)).toBe(2);
+  wind.sources.at(-1)!.resolve!('ready');
+  await run(10);
+  expect(loads(d)).toBe(2);
+});
+
+it('resumes an interrupted preview on Wi-Fi', async () => {
+  const { c, connection } = await meteredReversal();
+  connection.type = 'wifi';
+  connection.dispatchEvent(new Event('change'));
+  await run(10);
+  expect(loads(c)).toBe(2);
+});
+
+it('keeps a paused preview local to the current view', async () => {
+  const { session, setBounds, c } = await meteredReversal();
+  setBounds(ARMENIA);
+  session.update();
+  wind.sources.at(-1)!.resolve!('ready');
+  await run(10);
+  expect(loads(c)).toBe(2);
+});
+
 it('passes the actual camera as core before the optional pan halo', () => {
   const f = harness({ bounds: { west: 44, east: 45, south: 40, north: 41 } });
   f.session.update();
