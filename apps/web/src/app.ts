@@ -32,7 +32,6 @@ import { listen } from './shell/input/index.ts';
 import { keepTip } from './shell/input/tip.ts';
 import { fadeOutMissing, partsNow } from './shell/leaving.ts';
 import './shell/pages.ts';
-import './shell/wipe.ts';
 
 function drawApp(root: HTMLElement): void {
   beginDraw();
