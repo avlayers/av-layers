@@ -70,6 +70,7 @@ export {
   activeSchedule,
   keepRoute,
   lineKey,
+  positionKey,
   openRoute,
   scheduled,
   selectTurn,

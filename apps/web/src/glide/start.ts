@@ -16,7 +16,7 @@ import {
   type Spot
 } from '@av/pilot';
 import { Cache } from '@av/air/cache';
-import { feed, launchAt, S } from '@av/state';
+import { feed, launchAt, positionKey, S } from '@av/state';
 import { slopeAt } from '../places/slope.ts';
 
 /** Radius of the ground that is loaded around the start, m. */
@@ -25,11 +25,10 @@ const AROUND = 26_000;
 const FAR_CELL = 300;
 /** Starts whose range reached past the ground around them. A start stays far while it is remembered, also at another height or wind. */
 const farStarts = new Cache<string, true>(8);
-const keyOf = (at: Pos): string => at.map(v => v.toFixed(1)).join();
 /** From now on the glide from this start reads its ground, wind and airspace as far as a search goes. */
-export const goFar = (at: Pos): void => void farStarts.put(keyOf(at), true);
+export const goFar = (at: Pos): void => void farStarts.put(positionKey(at), true);
 const isFar = (at: Pos): boolean =>
-  !!farStarts.get(keyOf(at)) || (S.glide.goal !== null && distance(S.glide.goal, at) > AROUND);
+  !!farStarts.get(positionKey(at)) || (S.glide.goal !== null && distance(S.glide.goal, at) > AROUND);
 /** Whether a search ended at the edge of the ground around its start, which it did not read beyond. */
 export const reachesOut = (map: GlideMap): boolean => !isFar(map.at) && reachesPast(map, AROUND);
 /** Radius of the ground, wind and airspace of the glide, m: around the start, or as far as a search goes. */

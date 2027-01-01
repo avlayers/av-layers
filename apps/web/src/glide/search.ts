@@ -17,7 +17,7 @@ import {
   type Pos
 } from '@av/pilot';
 import { Cache } from '@av/air/cache';
-import { chosen, feed, fullHour, glideWing, hourAt, hourOver, S } from '@av/state';
+import { chosen, feed, fullHour, glideWing, hourAt, hourOver, positionKey, S } from '@av/state';
 import { glideStart, goFar, radiusOf, reachesOut, reliefAround } from './start.ts';
 
 /** The end of the glide that is dragged. */
@@ -50,8 +50,7 @@ function searched(start: GlideStart): GlideMap | null {
     isRough
   } = start;
   const key = [
-    at[0].toFixed(1),
-    at[1].toFixed(1),
+    positionKey(at),
     Math.round(alt),
     goalHeight,
     ratio,
@@ -104,13 +103,13 @@ export function reachNow(): GlideMap | null {
 }
 
 /* ---- the paths ---- */
-const keyOf = (goal: Pos): string => goal.map(v => v.toFixed(1)).join();
 const lines = new Cache<string, Glide>(200);
 /** The best path to a goal in the wind over the area. */
 export function lineTo(goal: Pos): Glide | null {
   const calm = calmNow();
   const map = reachNow();
-  const line = calm && map && lines.of(keyOf(goal), () => bestGlide(calm, goal, map.wind, () => map), [calm, map]);
+  const line =
+    calm && map && lines.of(positionKey(goal), () => bestGlide(calm, goal, map.wind, () => map), [calm, map]);
   // A launch column can sketch the range, but cannot time a pickup along the path.
   return line && (!hasRangeWind(map) || map.wind === overStart.get('hour')) ? { ...line, hasWind: false } : line;
 }
@@ -130,7 +129,7 @@ export function lineAt(goal: Pos, t: number, air: Along): Glide | null {
     const search = (start: GlideStart): GlideMap | null => farther(glideMap(start), start, search);
     return bestGlide(calm, goal, wind, () => (isWorthwhile() ? search({ ...calm, wind, isRough }) : null));
   };
-  return paths.of([keyOf(goal), t, S.glide.still, isRough].join('|'), make, [calm, air]);
+  return paths.of([positionKey(goal), t, S.glide.still, isRough].join('|'), make, [calm, air]);
 }
 
 /**
