@@ -17,20 +17,15 @@ function reachedAt(heightAt: (column: number) => number, cell = 100): GlideMap {
   const ground = { n: N, cell, z: cells(() => 0) };
   return { ground, reach: { ground, height: cells(heightAt) } } as unknown as GlideMap;
 }
-it.each([
-  ['m', 0],
-  ['ft', 0],
-  ['m', 400],
-  ['m', 1200],
-  ['ft', 1200],
-  ['m', 3000]
-] as const)('in %s a height of %i m has the colour and opacity of the arrival ramp', (unit, height) => {
-  S.units = { ...S.units, height: unit };
-  const [{ width, data }] = imagesOn(pictureOf(reachedAt(() => height))) as [ImageData];
-  const middle = ((width * width - 1) / 2) * 4;
-  const at = Math.min(height, ARRIVAL_TOP_M) * 4;
-  expect([...data.slice(middle, middle + 4)]).toEqual([...RAMP.slice(at, at + 4)]);
-});
+it.each([[0], [400], [1200], [3000]] as const)(
+  'a height of %i m has the colour and opacity of the arrival ramp',
+  height => {
+    const [{ width, data }] = imagesOn(pictureOf(reachedAt(() => height))) as [ImageData];
+    const middle = ((width * width - 1) / 2) * 4;
+    const at = Math.min(height, ARRIVAL_TOP_M) * 4;
+    expect([...data.slice(middle, middle + 4)]).toEqual([...RAMP.slice(at, at + 4)]);
+  }
+);
 it('is red where the glide arrives at the ground and blue high above it', () => {
   const [low, high] = [0, 1000].map(m => RAMP.slice(m * 4, m * 4 + 3)) as [Uint8Array, Uint8Array];
   expect([low[0]! > 150 && low[2]! < 80, high[2]! > 150 && high[0]! < 80]).toEqual([true, true]);

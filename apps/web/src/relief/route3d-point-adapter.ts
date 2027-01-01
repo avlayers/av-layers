@@ -84,7 +84,7 @@ function buildGlideGroundOverlay(open: OpenView): Route3DGroundOverlay | null {
   const cellPx = size / map.reach.ground.n;
   pen.translate(cellPx * 0.5, cellPx * 0.5);
   pen.scale(cellPx, cellPx);
-  pen.lineJoin = 'round';
+  pen.lineCap = 'round';
   pen.strokeStyle = drawn.glide.edge.color;
   pen.lineWidth = EDGE_PX / cellPx;
   pen.stroke(linesOf(map).edge);
