@@ -265,7 +265,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
     files: createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDay }),
     single: createPlaceHours({ api, requests, runs, weeks, clockOf, few: fewCells })
   });
-  const renewal = createRenewal({ now, renew: runs.renew });
+  const renewal = createRenewal({ now, renew: runs.renew, checkDevice: runs.checkDevice });
   return {
     subscribe: listener => requests.subscribe(listener),
     beginDraw: () => requests.beginDraw(),

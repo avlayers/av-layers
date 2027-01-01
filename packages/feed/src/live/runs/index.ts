@@ -12,6 +12,7 @@ import { createCatalogue, type ModelList, type Storage } from './catalogue.ts';
 import { isUnread } from './newer.ts';
 import { createReach, type Reach } from './reach.ts';
 import type { LiveRun } from './run.ts';
+import { watchWithdrawals } from './withdrawals.ts';
 import { createSuccession } from './succession.ts';
 
 export { beyondRuns, inOrder, nameOf, runsWith, type LiveRun, type RunAtMoment } from './run.ts';
@@ -75,7 +76,12 @@ export function createRuns(
   }
   const catalogue = createCatalogue(api, requests, now, storage);
   const { listed, run } = catalogue;
-  const renew = createSuccession(catalogue, api, requests, signal);
+  const checkDevice = watchWithdrawals(api, now, storage, signal);
+  const renewRuns = createSuccession(catalogue, api, requests, signal);
+  const renew = async (): Promise<boolean> => {
+    if (checkDevice) await checkDevice();
+    return renewRuns();
+  };
   const reach = createReach(api, requests, isMoving);
   const known = new Cache<string, Reading<readonly ModelId[]>>(MAX_PLACES);
   const models = (place: LatLon): Reading<readonly ModelId[]> => {
@@ -131,6 +137,6 @@ export function createRuns(
     const tail = lack?.state !== 'loading' ? withLongestMap(pool, later, [first, ...later]) : later;
     return ready([first, ...tail], lack);
   };
-  return { over, chain, renew, leaveOut: reach.leaveOut };
+  return { over, chain, renew, checkDevice, leaveOut: reach.leaveOut };
 }
 export type Runs = ReturnType<typeof createRuns>;
