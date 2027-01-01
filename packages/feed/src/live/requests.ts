@@ -143,7 +143,7 @@ export class RequestCache {
   }
   /** Peeks, prefetches and reads ahead do not mark answers visible. */
   get isVisible(): boolean {
-    return !this.#prefetched && this.#peeking === null && this.#aheadPass === null;
+    return !this.#prefetched && !this.isPeeking && this.#aheadPass === null;
   }
   /** Whether an answer that the screen read in its last draw still loads. Offline areas download after it. */
   isLoadingVisible(): boolean {
@@ -166,7 +166,7 @@ export class RequestCache {
     this.#after = undefined;
   }
   read<T>(name: string, key: string, load: Load<T>, options: ReadOptions<T> = {}): Reading<T> {
-    if (this.#peeking !== null) return this.known<T>(name, key) ?? (this.#peeking ? LOADING : blank('offline'));
+    if (this.isPeeking) return this.known<T>(name, key) ?? (this.#peeking ? LOADING : blank('offline'));
     const now = this.#readTime();
     let kind = this.#kinds.get(name);
     if (!kind) this.#kinds.set(name, (kind = kindOf(options as ReadOptions<unknown>)));
@@ -210,6 +210,9 @@ export class RequestCache {
     if (found?.reading.state !== 'ready') return null;
     if (keep && this.isVisible) found.besideAt = this.#drawnAt;
     return { value: found.reading.value as T };
+  }
+  get isPeeking(): boolean {
+    return this.#peeking !== null;
   }
   /** Runs `read` without starting, retrying, or recording any requests. Uncached entries return loading (or offline). */
   peek<T>(read: () => T, isOnline = this.#isOnline()): T {

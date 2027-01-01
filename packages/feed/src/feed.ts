@@ -298,9 +298,15 @@ export interface Feed {
   launches(view: Box): Reading<readonly Spot[]>;
   /**
    * The air at the launches in view, by id. Those without an entry are still loading. Many launches have the values of their files, or those of
-   * the map, which is read at places `step` world units apart.
+   * the map, which is read at places `step` world units apart. During a scrub `heldOnly` reads cached answers.
    */
-  launchHours(view: Box, ms: number, choice: Choice, step: number): Reading<ReadonlyMap<string, Hour | null>>;
+  launchHours(
+    view: Box,
+    ms: number,
+    choice: Choice,
+    step: number,
+    heldOnly?: boolean
+  ): Reading<ReadonlyMap<string, Hour | null>>;
   /**
    * The week of a launch in a list `among` others. Launches that are close together have it from one file, with the wind above them at one height
    * only. `first` is the moment whose day loads first.
