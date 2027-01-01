@@ -59,7 +59,7 @@ it('omits private names and the browser URL from a current problem report', asyn
 it('sends the displayed departure with its link and forecast even if the pilot moves on immediately', async () => {
   const share = vi.fn(async () => {});
   const writeText = vi.fn(async () => {});
-  vi.stubGlobal('navigator', { share, clipboard: { writeText }, userAgent: '' });
+  vi.stubGlobal('navigator', { share, clipboard: { writeText } });
   await open('route', 'route-load:stubai');
   const shown = routeText()!;
   const make = vi.spyOn(texts, 'textNow');
@@ -80,7 +80,7 @@ it.each([
   ['failed words', () => vi.spyOn(texts, 'textNow').mockRejectedValueOnce(new Error('chunk failed'))]
 ])('clears a stale forecast after %s and can still send just the link', async (_, words) => {
   const share = vi.fn(async () => {});
-  vi.stubGlobal('navigator', { share, userAgent: '' });
+  vi.stubGlobal('navigator', { share });
   await open('open:elfer', 'show:share');
   const send = find('[aria-label="Send link and forecast"]');
   send.focus();
@@ -99,7 +99,7 @@ it('copies the link when the share sheet fails to open, but leaves the clipboard
     .mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'))
     .mockRejectedValueOnce(new Error('Denied'));
   const writeText = vi.fn(async () => {});
-  vi.stubGlobal('navigator', { share, clipboard: { writeText }, userAgent: '' });
+  vi.stubGlobal('navigator', { share, clipboard: { writeText } });
   await open('open:elfer', 'show:share');
   await tap('[aria-label="Send link and forecast"]');
   expect(writeText).not.toHaveBeenCalled();
@@ -108,7 +108,7 @@ it('copies the link when the share sheet fails to open, but leaves the clipboard
 });
 it.each(['time', 'feed'])('never sends the words of an older view after a %s change', async change => {
   const share = vi.fn(async (_: ShareData) => {});
-  vi.stubGlobal('navigator', { share, userAgent: '' });
+  vi.stubGlobal('navigator', { share });
   await open('open:elfer', 'show:share');
   let release!: (value: string) => void;
   const delayed = new Promise<string>(resolve => {
