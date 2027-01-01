@@ -181,7 +181,7 @@ export const drawn = {
   reach: {
     shadow: { color: NAVY, opacity: 0.55, metres: 2800 },
     line: { color: fade(NAVY, 0.6), width: 1, halo: fade(WHITE, 0.35), haloWidth: 2.4 },
-    number: { font: font('strong', 'xs'), color: paint['plan-edge'], halo: PALE, haloWidth: 3.4 }
+    number: { font: font('strong', 'xs'), color: NAVY, halo: PALE, haloWidth: 3.4 }
   },
   cut: { color: NAVY, width: 3, halo: PALE, haloWidth: 7, paper: WHITE, rim: 2.5, dot: 6.5 },
   frame: { color: paint.plan, width: 4, corner: 8, veil: fade(NAVY, 0.42) }

@@ -61,9 +61,6 @@ export function clearReachOverlayCache(): void {
   cachedReachOverlay = null;
 }
 
-/** The edge of the reach on the ground, px of the overlay: thin, as a halo or a wide line smears over slopes. */
-const EDGE_PX = 2;
-
 /** Paints the glide reach in v1's colours, with its shadow and a thin edge, for 3D terrain draping. */
 function buildGlideGroundOverlay(open: OpenView): Route3DGroundOverlay | null {
   if (open.kind !== 'glide') {
@@ -86,7 +83,8 @@ function buildGlideGroundOverlay(open: OpenView): Route3DGroundOverlay | null {
   pen.scale(cellPx, cellPx);
   pen.lineCap = 'round';
   pen.strokeStyle = drawn.glide.edge.color;
-  pen.lineWidth = EDGE_PX / cellPx;
+  /* thin, as a halo or a wide line smears over slopes */
+  pen.lineWidth = drawn.glide.edge.width / cellPx;
   pen.stroke(linesOf(map).edge);
 
   const half = (map.side + 0.5) * map.cell;
