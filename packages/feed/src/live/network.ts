@@ -26,6 +26,8 @@ const LIST = /\/v1\/catalog$/;
 const TILE = /\/data\//;
 /** Optional XC tiles of a run. A missing tile degrades to coarse or offline without tripping the connection state. */
 const XC_TILE = /\/xc\//;
+/** Launch tiles of a run. A missing one is read again later (it throws), but says nothing about the connection: an area stores only some. */
+const LAUNCH_TILE = /\/launches\/\d+\//;
 /** The app counts as offline after this number of requests in a row without a response. */
 const MAX_LOST = 3;
 
@@ -64,7 +66,7 @@ export function connectNetwork({ fetchImpl, api, onChange }: NetworkOptions): Ne
   /** Neither the phone nor the server has an answer. */
   const miss = (url: string): Response => {
     if (XC_TILE.test(url)) return new Response(null, { status: 404, headers: { [MISS_HEADER]: '1' } });
-    count(lostInARow + 1);
+    if (!LAUNCH_TILE.test(url)) count(lostInARow + 1);
     if (!TILE.test(url)) throw new NoResponse('Not on the phone');
     missed++;
     return new Response(null, { status: 404 });
