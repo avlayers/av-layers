@@ -3,15 +3,14 @@ import { drawing } from '@av/sky/svg';
 import { latLon } from '@av/pilot';
 import { format, S, timeText } from '@av/state/view';
 import { Button, Icon, Sign, Svg } from '@av/ui';
+import { deviceNow } from '../dom/device.ts';
 import { glideNow } from '../glide/model.ts';
 import { glideGround } from '../glide/start.ts';
 import { miniMap } from '../map/mini.ts';
 import { nameOfTurn } from '../map/near.ts';
 import { PageHead, RoughTime } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
-import { deviceNow } from '../dom/device.ts';
-import { mapsApps } from '../places/elsewhere.ts';
-import { opening } from '../places/InMaps.tsx';
+import { mapsApps, opening } from '../places/elsewhere.ts';
 import { endNow, inTens, type Arrival, type End, zoneLabel } from './landing.ts';
 import { weatherNote, type Note } from './landingweather.ts';
 import { paneIcons } from '@av/tokens/pane-icons';
@@ -72,11 +71,11 @@ function Meeting(end: End) {
       </div>
       {note && <NoteLine {...note} />}
       <div class="pickup-doors">
-        {ways.map(({ app, href }, i) => (
+        {ways.map(({ app, href }) => (
           <a
             key={href}
             class="button"
-            data-tone={i === 0 ? 'plan' : undefined}
+            data-tone="plan"
             href={href}
             aria-label={app ? `Directions in ${app}` : 'Directions in the maps app'}
             {...opening(href)}

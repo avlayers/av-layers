@@ -10,10 +10,11 @@ interface MapsApp {
   readonly href: string;
 }
 /**
- * A place, or with `isDrive` driving directions to it, in the maps apps that the device can open. Android gives a `geo:`
- * link to the default maps app or asks which (RFC 5870; the label in brackets is Android's addition, so brackets in a
- * name would end it); it shows the place, with the app's own Directions. iOS opens no `geo:` link, so it gets Apple Maps
- * and Google Maps, whose link opens the app if installed. A computer gets Google Maps. 5 decimals are about 1 m.
+ * A place in the maps apps that the device can open; with `isDrive` Google Maps opens driving directions to it, and the
+ * other apps show the place with their own Directions. Android gives a `geo:` link to the default maps app or asks which
+ * (RFC 5870; the label in brackets is Android's addition, so brackets in a name would end it). iOS opens no `geo:` link,
+ * so it gets Apple Maps and Google Maps, whose link opens the app if installed. A computer gets Google Maps. 5 decimals
+ * are about 1 m.
  */
 export function mapsApps({ lat, lon }: LatLon, name: string, device: Device, isDrive = false): readonly MapsApp[] {
   const at = `${lat.toFixed(5)},${lon.toFixed(5)}`;
@@ -28,15 +29,14 @@ export function mapsApps({ lat, lon }: LatLon, name: string, device: Device, isD
   if (device === 'android') return [{ app: '', href: `geo:${at}?q=${at}${label && `(${encodeURIComponent(label)})`}` }];
   if (device === 'other') return [google];
   /*
-   * `ll` puts the pin on the point and `q` names it: https://developer.apple.com/library/archive/featuredarticles/iPhoneURLScheme_Reference/MapLinks/MapLinks.html
-   * The old `daddr` stopped routing on iOS 18.4+, which has `/directions`: https://developer.apple.com/documentation/mapkit/unified-map-urls
+   * `ll` puts the pin on the point and `q` names it, on every iOS: https://developer.apple.com/library/archive/featuredarticles/iPhoneURLScheme_Reference/MapLinks/MapLinks.html
+   * Directions stay one tap away on its place card: `/directions` needs iOS 18.4 and `daddr` is reported broken since.
    */
-  const apple = isDrive
-    ? `https://maps.apple.com/directions?destination=${at}&mode=driving`
-    : `https://maps.apple.com/?ll=${at}&q=${encodeURIComponent(label || at)}`;
-  return [{ app: 'Apple Maps', href: apple }, google];
+  return [{ app: 'Apple Maps', href: `https://maps.apple.com/?ll=${at}&q=${encodeURIComponent(label || at)}` }, google];
 }
 
+/** A web link opens outside of the installed app, where the maps app can take it; a `geo:` link in a new tab would leave an empty tab behind. */
+export const opening = (href: string) => (href.startsWith('https:') ? { target: '_blank', rel: 'noreferrer' } : {});
 /** Driving directions in Google Maps, for a page with room for one link. */
 export const directions = (at: Pos): string => mapsApps(latLon(at), '', 'other', true)[0]!.href;
 
