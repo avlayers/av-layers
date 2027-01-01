@@ -124,24 +124,39 @@ describe('SkyComposite selection identity', () => {
     expect(release).toHaveBeenCalledTimes(3);
   });
 
-  it('lets a pan settle before its cloud paint, and paints a Clock step at once', async () => {
+  it('slices a paint for a new view, and draws an hour step on the same view at once', async () => {
     const listen = vi.spyOn(map, 'on');
-    const moves: (boolean | undefined)[] = [];
+    const bounds = vi.spyOn(map, 'getBounds');
+    const views: (boolean | undefined)[] = [];
     const paint = vi.spyOn(clouds, 'paint').mockImplementation((...args) => {
-      moves.push(((args as unknown[])[4] as { afterMove?: boolean }).afterMove);
-      return deferred<void>().promise;
+      views.push(((args as unknown[])[4] as { newView?: boolean }).newView);
+      // The first hour finishes painting; later ones stay in flight.
+      return views.length === 1 ? Promise.resolve() : deferred<void>().promise;
     });
-    onTestFinished(() => { listen.mockRestore(); paint.mockRestore(); vi.useRealTimers(); });
+    onTestFinished(() => { listen.mockRestore(); bounds.mockRestore(); paint.mockRestore(); vi.useRealTimers(); });
+    const panTo = (west: number) => bounds.mockReturnValue({ getWest: () => west, getEast: () => west + 10, getSouth: () => 35, getNorth: () => 45 } as never);
     const load = vi.fn().mockResolvedValue({ stride: 1, flags: new Uint8Array([252]), release: vi.fn() });
     const { sky } = create({ clouds: true, isobars: false, load });
     sky.select(numeric, 'f1');
     await flush();
+    sky.select(numeric, 'f2');
+    await flush();
+    sky.select(numeric, 'f3');
+    await flush();
+    // Auto reselects the same hour on moveend, before the settle timer.
+    panTo(41);
+    sky.select(numeric, 'f3');
+    await flush();
+    // A Clock step before that view has clouds still slices.
+    sky.select(numeric, 'f4');
+    await flush();
     vi.useFakeTimers();
     const handler = (type: string) => listen.mock.calls.find(([name]) => name === type)![1] as (event: never) => void;
     handler('movestart')({} as never);
+    panTo(42);
     handler('moveend')({} as never);
     await vi.runAllTimersAsync();
-    expect(moves).toEqual([false, true]);
+    expect(views).toEqual([true, false, false, true, true, true]);
     sky.clear();
   });
 

@@ -48,6 +48,8 @@ export class SkyComposite implements MapChannel {
   private readonly clouds: CloudLayerController;
   private readonly fields: FieldMapSource;
   private cover: CloudCover | null = null;
+  /** The view clouds last finished painting for. */
+  private cloudView: ViewportBounds | null = null;
   private coverRequest?: { controller: AbortController; build: PinnedBuild; frame: string; raw: ViewportBounds; styles: ChannelStyles };
   private coverWarm?: AbortController;
   private preferredFrames: readonly string[] = [];
@@ -99,7 +101,7 @@ export class SkyComposite implements MapChannel {
     this.moveTimer = setTimeout(() => {
       this.moveTimer = null;
       if (this.disposed || !this.build || !this.frame || this.peeking) return;
-      this.syncActiveFrame(true);
+      this.syncActiveFrame();
     }, MOVE_SETTLE_MS);
   };
 
@@ -303,6 +305,7 @@ export class SkyComposite implements MapChannel {
     this.synopticSeq++;
     for (const channel of SKY_CHANNELS) { this.painted[channel] = null; this.covered[channel] = false; this.pending[channel] = null; this.traces[channel].clear(); }
     this.releaseCover();
+    this.cloudView = null;
     this.clouds.clear();
     this.isobars.clear();
     this.rain.clear(release);
@@ -517,7 +520,7 @@ export class SkyComposite implements MapChannel {
     this.coarse = false;
   }
 
-  private async refreshCover(build: PinnedBuild, frame: string, raw: ReturnType<typeof rawMapViewBounds>, afterMove: boolean): Promise<void> {
+  private async refreshCover(build: PinnedBuild, frame: string, raw: ReturnType<typeof rawMapViewBounds>, newView: boolean): Promise<void> {
     const grid = coverGrid(build);
     if (!grid) return;
     const selected = this.selection()!;
@@ -531,12 +534,13 @@ export class SkyComposite implements MapChannel {
       const field = cover ?? await this.sampler.load(build, frame, raw, { needClouds: true, needMslp: false });
       if (controller.signal.aborted) return;
       if (field?.hasClouds) {
-        await this.clouds.paint(field, this.styles, SKY_OPACITY, true, { signal: controller.signal, expiresAtMs: build.expiresAtMs, afterMove });
+        await this.clouds.paint(field, this.styles, SKY_OPACITY, true, { signal: controller.signal, expiresAtMs: build.expiresAtMs, newView });
         if (controller.signal.aborted) return;
         this.coarse = !cover;
         this.cover = cover;
         cover = null;
         this.painted.clouds = selected;
+        this.cloudView = raw;
         this.covered.clouds = true;
         this.pending.clouds = null;
         if (this.coarse) this.scheduleHorizonWarm({ synoptic: true, rain: false, clouds: false });
@@ -557,7 +561,7 @@ export class SkyComposite implements MapChannel {
     this.emitStatus();
   }
 
-  private syncActiveFrame(afterMove = false): void {
+  private syncActiveFrame(): void {
     const build = this.build, frame = this.frame;
     if (!build || !frame) return;
 
@@ -572,8 +576,11 @@ export class SkyComposite implements MapChannel {
     const pending = loading && !loading.controller.signal.aborted && loading.build === build && loading.frame === frame
       && loading.styles === this.styles && sameView(loading.raw, raw);
     if (!ready && !pending) {
+      // An hour step on a view clouds already showed draws at once. A new view (a pan, Auto's reselect, a first paint)
+      // slices, also while a Clock step lands during a pan's settle.
+      const newView = !(this.cloudView && sameView(this.cloudView, raw));
       this.releaseCover();
-      if (this.loadable('clouds') && numeric) void this.refreshCover(build, frame, raw, afterMove);
+      if (this.loadable('clouds') && numeric) void this.refreshCover(build, frame, raw, newView);
     }
     if (this.wanted('clouds') && !this.loadable('clouds')) {
       this.painted.clouds = null;

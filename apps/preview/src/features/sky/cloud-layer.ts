@@ -125,15 +125,9 @@ function higherTier(cell: number): boolean {
 interface CoverRequest {
   signal: AbortSignal;
   expiresAtMs: number;
-  /** A pan's settle: start in a task of its own, after the work that settled the map, and keep slices short. */
-  afterMove?: boolean;
+  /** A view the map has not shown clouds for, such as after a pan: paint in short slices. */
+  newView?: boolean;
 }
-
-/**
- * Longest batch of rows, ms. Each yield can cost a whole frame, so a Clock step paints in one task where it fits
- * below the long-task line, showing with the other layers. A pan's settle keeps the map smooth instead (#2475).
- */
-const SLICE_MS = { step: 40, move: 6 };
 
 function finish<T>(work: Generator<void, T>): T {
   for (;;) {
@@ -142,16 +136,19 @@ function finish<T>(work: Generator<void, T>): T {
   }
 }
 
-/** Give input and rendering a turn between batches of rows. A cache hit finishes on the first step. */
-async function paintInSlices(work: Generator<void>, { signal, expiresAtMs, afterMove = false }: CoverRequest): Promise<void> {
-  const slice = afterMove ? SLICE_MS.move : SLICE_MS.step;
+/**
+ * On a new view, give input and rendering a turn between batches of rows (#2475). An hour step draws straight through:
+ * each yield can cost a whole frame, and its clouds should land with the other layers. A cache hit is one step.
+ */
+async function paintInSlices(work: Generator<void>, { signal, expiresAtMs, newView = false }: CoverRequest): Promise<void> {
   let tasks: ReturnType<typeof messageTasks> | undefined;
   try {
     for (;;) {
       signal.throwIfAborted();
       if (Date.now() >= expiresAtMs) throw new Error('Expired cloud cover');
-      // After a pan, start a miss in its own task, after the work that settled the map.
-      const until = tasks || !afterMove ? performance.now() + slice : 0;
+      if (!newView) return finish(work);
+      // Start a miss in its own task, after the work that settled the map.
+      const until = tasks ? performance.now() + 6 : 0;
       do {
         if (work.next().done) return;
       } while (performance.now() < until);
