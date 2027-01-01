@@ -2,8 +2,6 @@
 import { fade } from './color.ts';
 import { paint } from './palette.ts';
 import { classicStyle, type MapStyle } from './map.ts';
-import { scales, type Scale } from './scales.ts';
-import { LIFT_COLORS } from '@av/contracts/lift-palette';
 
 /** Colours at heights in metres above sea level, blended in between. */
 type HeightRamp = readonly (readonly [height: number, color: string])[];
@@ -31,8 +29,6 @@ export interface LandTheme {
   readonly shading: number;
   /** Swatch in the picker. */
   readonly swatch: string;
-  /** Colours of the top of the lift on it, in place of the usual ones. */
-  readonly top?: Scale;
   /** The canvas styles on it, in place of the light or dark ones. Wind over a layer keeps the dark ones. */
   readonly ink?: MapStyle;
 }
@@ -111,7 +107,7 @@ const LANDS = {
     accent: '#695f50',
     swatch: '#ece0c8'
   },
-  /** The classic soaring look of v1: its relief, and the published colours of the top of the lift. */
+  /** The classic soaring look of v1: its relief and names. The top of the lift has the published colours (`./classic.ts`). */
   classic: {
     ...stone,
     heights: [
@@ -135,8 +131,8 @@ const LANDS = {
     highlight: '#fffef9',
     accent: '#4b5045',
     shading: 0.56,
-    swatch: `linear-gradient(135deg, ${LIFT_COLORS[3]} 0%, ${LIFT_COLORS[7]} 35%, ${LIFT_COLORS[9]} 68%, ${LIFT_COLORS[13]} 100%)`,
-    top: scales.classicTop,
+    /* four colours of the published top-of-lift palette */
+    swatch: 'linear-gradient(135deg, #62cbff 0%, #35cd34 35%, #fefa02 68%, #f92d2d 100%)',
     ink: classicStyle
   },
   sat: {

@@ -2,9 +2,9 @@
 import { XC_MAX_KM } from '@av/feed';
 import { MILE, aloftBounds, launchBounds, signed, strainIn, type Spot, type Verdict } from '@av/pilot';
 import { UNKNOWN, rises, RULES, verdictOf } from '@av/air';
-import { format, heightText, limitsNow, S, type Assessment, type LayerId } from '@av/state';
+import { format, heightText, lazyUntilLoaded, limitsNow, loaded, S, type Assessment, type LayerId } from '@av/state';
 import { overLimit, scales, type Scale } from '@av/tokens';
-import { isSurfaceDark, landNow } from '../paint/look.ts';
+import { isSurfaceDark } from '../paint/look.ts';
 
 interface LayerInfo {
   readonly name: string;
@@ -63,8 +63,9 @@ const textOrNull = <T>(v: T | null | undefined, textOf: (v: T) => string): strin
 
 const top = byHeight(scales.topMetres, scales.topFeet);
 const rise = byHeight(scales.riseMetres, scales.riseFeet);
-/** A map style with colours of its own for the top of the lift has them above the sea and above the ground, in either unit. */
-const topOf = (): Scale => landNow().top ?? (S.above ? rise : top)();
+const classicTop = lazyUntilLoaded(() => import('@av/tokens/classic').then(({ classicTop }) => classicTop));
+/** The classic style has the published colours above the sea and above the ground, in either unit; the usual ones until they load. */
+const topOf = (): Scale => (S.theme === 'classic' && loaded(classicTop)) || (S.above ? rise : top)();
 export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   climb: {
     name: 'Thermals',

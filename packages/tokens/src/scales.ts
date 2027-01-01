@@ -5,7 +5,6 @@ import {
   METRES_PER_FOOT as FOOT,
   METRES_PER_MILE as MILE
 } from '@av/contracts/units';
-import { LIFT_COLORS, LIFT_EDGES } from '@av/contracts/lift-palette';
 import { between, fade } from './color.ts';
 import { CLIMB, paint } from './palette.ts';
 
@@ -66,9 +65,6 @@ const XC_DARK = {
 const XC_METRES = [10_000, 35_000, 65_000, 105_000, 155_000, 220_000] as const;
 const XC_MILES = [10_000, 20 * MILE, 40 * MILE, 65 * MILE, 95 * MILE, 140 * MILE] as const;
 
-/** The published top-of-lift palette from its second edge, 300 m: its first colour is dark and would read as strong lift. */
-const CLASSIC_STEPS = LIFT_EDGES.slice(1, LIFT_COLORS.length);
-
 export const scales = {
   /** Climb rate of a glider, m/s. */
   climb: {
@@ -87,16 +83,6 @@ export const scales = {
   topFeet: shades(2000 * FOOT, 1000 * FOOT, 15, 3),
   riseMetres: shades(250, 250, 12, 6),
   riseFeet: shades(1000 * FOOT, 1000 * FOOT, 10, 5),
-  /**
-   * Top of lift on the classic style, above the sea and above the ground alike. Half opaque at full layer opacity (`drawn.layer.opacity`
-   * 0.8). Its edges are about 1000 ft apart: the numbered ones read 5k to 20k in feet.
-   */
-  classicTop: {
-    steps: CLASSIC_STEPS,
-    colors: LIFT_COLORS.slice(1),
-    opacities: CLASSIC_STEPS.map(() => 0.625),
-    numbered: [1500, 3050, 4550, 6100]
-  },
   /** Soaring rating, stars. */
   stars: { steps: [1, 2, 3, 4], colors: GOLD },
   /** Ridge lift, m/s. */

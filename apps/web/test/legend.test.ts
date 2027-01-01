@@ -8,7 +8,7 @@ import { widthOf } from '@av/sky/svg';
 import { msOf, S } from '@av/state';
 import * as measure from '../src/dom/measure.ts';
 import { Key } from '../src/layers/Key.tsx';
-import { COLOURS } from '../src/map/layers.ts';
+import { COLOURS, LAYERS } from '../src/map/layers.ts';
 import { changed, feed, go, nameOf, open, resize, textOf, use } from './app.ts';
 
 /** The numbered edges of the classic top of lift that fit, narrow and wide. */
@@ -32,6 +32,9 @@ it.each([
   expect(textOf('.key b')).toMatch(/[a-z]/);
   // Check every scale in the actual legend without repainting the map underneath.
   const legend = document.createElement('div');
+  /* the colours of the classic style load with it */
+  S.theme = 'classic';
+  await vi.waitFor(() => expect(LAYERS.top.scale(1).numbered).toEqual([1500, 3050, 4550, 6100]));
   const cases = [
     ...([...COLOURS, 'agl'] as const).map(id => ['stone', id] as const),
     ['classic', 'top'],
