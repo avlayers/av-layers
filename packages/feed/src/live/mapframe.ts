@@ -6,7 +6,7 @@ import { latLon, type Box, type LatLon } from '@av/pilot';
 import { mix } from '@av/air/math';
 import type { Clock } from '../clock.ts';
 import type { Choice } from '../feed.ts';
-import { lackOf, mapReading, ready, unserved, valueOf, type Reading } from '../reading.ts';
+import { lackOf, LOADING, mapReading, ready, unserved, valueOf, type Reading } from '../reading.ts';
 import type { Moment } from './frames.ts';
 import { beyondRuns, nameOf, runsWith, type LiveRun, type RunAtMoment, type Runs } from './runs/index.ts';
 import { viewOf, type View } from './view.ts';
@@ -65,7 +65,8 @@ export function createFrameResolver({ runs, clockOf }: ResolverOptions) {
     const candidates = runsWith(chain.value, ms, clock);
     if (!candidates.length) return beyondRuns(chain);
     const finest = candidates.find(isShown);
-    if (!finest) return unserved('map-days');
+    /* a later run may show the hour once it has loaded; a failed one keeps the gap, after which launches read their own forecasts */
+    if (!finest) return lackOf(chain)?.state === 'loading' ? LOADING : unserved('map-days');
     if (!layer || hasLayer(finest.run, layer)) return ready(frameOf(finest, ms));
     if (choice.model) return unserved('layer');
     const all = runs.over(place);
