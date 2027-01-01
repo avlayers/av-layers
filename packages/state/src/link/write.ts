@@ -51,7 +51,8 @@ function windParts({ map }: State): Parts {
 type Check = ReturnType<typeof checkSchedule>;
 export function routeExport(state: State, clock: Clock, run: Sending['run']): Check {
   const { pane, route, t, model } = state;
-  if (pane === 'route' && route.beforeDrag) return { kind: 'pending', schedule: null };
+  if ((pane === 'route' && route.beforeDrag) || (pane === 'glide' && state.glide.from?.pending))
+    return { kind: 'pending', schedule: null };
   if (pane !== 'route' || !route.scheduledRun || route.points.length < 2) return { kind: 'ordinary', schedule: null };
   return checkSchedule(route, clock.ms(t), run, model);
 }

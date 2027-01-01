@@ -190,21 +190,26 @@ describe('a pickup link', () => {
       expect.stringMatching(/:\d0, without wind$/)
     ]);
   });
-  it.each(['missing', 'waiting', 'known', 'still'])(
+  it.each(['missing', 'failed', 'waiting', 'known', 'still', 'area', 'path'])(
     'reports the wind used along a glide to the driver (%s)',
     async mode => {
       const share = vi.fn(async (_data: ShareData) => {});
       vi.stubGlobal('navigator', { share });
       const wind = calmWeek({ from: 270, speed: 25, gust: kmh(25) });
-      use(
-        mode === 'known' || mode === 'still'
-          ? wind
-          : changed({ along: () => (mode === 'waiting' ? LOADING : ready({ at: () => null })) }, wind)
-      );
+      const failed = () => blank('failed');
+      const changes: Record<string, Partial<Feed>> = {
+        path: { week: failed },
+        area: { along: failed },
+        failed: { along: failed, winds: failed },
+        waiting: { along: () => LOADING },
+        missing: { along: () => ready({ at: () => null }) }
+      };
+      use(changed(changes[mode] ?? {}, wind));
       await open('open:elfer', 'glide', 'tap:195912,129480', 'glide-tune');
+      if (mode === 'path') expect(find('[data-act=glide-wind]').getAttribute('aria-label')).toMatch(/^(Head|Tail)wind/);
       if (mode === 'still') await go('glide-wind');
       await go('show:pickup', 'send-driver');
-      if (mode === 'missing') {
+      if (mode === 'missing' || mode === 'failed') {
         unavailable();
         expect(way()).toBeTruthy();
         expect(share).not.toHaveBeenCalled();
@@ -215,7 +220,7 @@ describe('a pickup link', () => {
         expect(share).not.toHaveBeenCalled();
         return;
       }
-      const known = mode === 'known';
+      const known = mode !== 'still';
       expect(find('.pickup-when').dataset['hold']).toBe(
         known ? 'Landing, with forecast wind' : 'Landing, without wind'
       );

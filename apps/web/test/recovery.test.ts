@@ -43,9 +43,25 @@ it.each(['button', 'keyboard', 'route'].flatMap(via => [true, false].map(pending
     use(feed);
     await settle();
     expect(distance(start()!, at)).toBeLessThan(1);
-    if (via !== 'route') expect(new URLSearchParams(writeLink(S, clockNow())).get('glide')).toContain('11.2059');
+    if (via !== 'route') {
+      expect(S.glide.startHeight).toBe(10);
+      expect(new URLSearchParams(writeLink(S, clockNow())).get('glide')).toContain('11.2059');
+    }
   }
 );
+
+it.each([false, true])('settles a pending launch height without replacing an edit (edited=%s)', async edited => {
+  use(changed({ launches: () => LOADING }));
+  await open('?site=47.09860,11.32430', 'glide');
+  expect(S.glide.from).toBeTruthy();
+  if (edited) await go('dial:startHeight,3');
+  const height = edited ? S.glide.startHeight : 10;
+  if (!edited) expect(linkTo({})).toBeNull();
+  use(feed);
+  await settle();
+  expect(S.glide.startHeight).toBe(height);
+  expect(new URLSearchParams(writeLink(S, clockNow())).get('glidePolar')?.split(',')[2]).toBe(String(height));
+});
 
 function locate() {
   const requests: { ok: PositionCallback; fail: PositionErrorCallback }[] = [];

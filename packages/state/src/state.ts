@@ -100,7 +100,7 @@ export interface GlideSettings extends Wing {
 }
 interface GlideState {
   /** The start, and its launch if it is one that was open. Null before the first glide. */
-  from: { readonly at: Pos; readonly spot: Spot | null } | null;
+  from: { readonly at: Pos; readonly spot: Spot | null; readonly pending?: RequestedPlace } | null;
   goal: Pos | null;
   /** m above the ground. */
   startHeight: number;

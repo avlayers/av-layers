@@ -1,8 +1,9 @@
 /** Commands of the glide pane. */
 import { valueOf } from '@av/feed';
-import { GLIDE_HEIGHTS_M, isReached, latLon, routeLine, type GlideMap, type Pos, type Spot } from '@av/pilot';
+import { GLIDE_HEIGHTS_M, isReached, latLon, routeLine, xy, type GlideMap, type Pos, type Spot } from '@av/pilot';
 import {
   act,
+  beforeDraw,
   completeAt,
   define,
   isSamePlace,
@@ -12,6 +13,7 @@ import {
   openPlace,
   placeText,
   positionIn,
+  requestedPlace,
   S
 } from '@av/state';
 import { flyTo } from '../map/camera.ts';
@@ -50,14 +52,27 @@ function openGlide({ at, spot, height, arrivalMs }: Start): void {
 /** From the open place, a launch, or a position over any other place. */
 function openAt(at: Pos): void {
   const { glide } = S;
+  const { requested } = S;
   const site = openPlace(S);
   const spot = site && isSamePlace(site.at, at) ? site : completeAt(at);
   const isSame = isAgain(at);
-  /* also from a launch whose ground is still loading */
-  openGlide({ at, spot, height: heightAt(spot ?? valueOf(launchAt(at))) });
+  if (requested && isSamePlace(xy(requested.lat, requested.lon), at)) {
+    openGlide({ at, spot: null, height: GLIDE_HEIGHTS_M.slope });
+    S.glide.from = { at, spot: null, pending: requested };
+  } else openGlide({ at, spot, height: heightAt(spot ?? valueOf(launchAt(at))) });
   /* also with its height, but always with the wind of the forecast */
   if (isSame) S.glide = { ...glide, still: false };
 }
+
+// A selected pin can still resolve to a tow field. An explicit height or a moved start ends the lookup.
+beforeDraw(() => {
+  const { from } = S.glide;
+  if (S.pane !== 'glide' || !from?.pending) return;
+  const spot = valueOf(requestedPlace(from.pending));
+  if (!spot) return;
+  S.glide.from = { at: from.at, spot };
+  S.glide.startHeight = heightAt(spot);
+});
 
 /** Every so many cells of the reach are enough for its extent. */
 const EVERY = 7;

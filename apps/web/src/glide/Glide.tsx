@@ -26,8 +26,8 @@ const NO_WIND = 0.3;
 function windText({ line, wind }: GlideNow): { readonly value: string; readonly label: string } {
   const { wind: speed } = format();
   if (S.glide.still) return { value: '0', label: 'Still air. Tap: forecast wind' };
-  if (wind === null || (line && !line.hasWind)) return { value: UNKNOWN, label: 'No wind forecast. Tap: still air' };
-  if (!line) return { value: speed(wind), label: 'Wind at the start. Tap: still air' };
+  if (!line && wind !== null) return { value: speed(wind), label: 'Wind at the start. Tap: still air' };
+  if (!line?.hasWind) return { value: UNKNOWN, label: 'No wind forecast. Tap: still air' };
   const { tailwind } = line;
   if (Math.abs(tailwind) < NO_WIND) return { value: '0', label: 'No wind along the path. Tap: still air' };
   return { value: signed(tailwind, speed), label: `${tailwind > 0 ? 'Tailwind' : 'Headwind'}. Tap: still air` };

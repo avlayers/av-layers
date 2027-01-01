@@ -42,7 +42,7 @@ Drawings are SVG text with class names, data attributes and custom properties.
 Stylesheets give them the colours, lines and fonts of
 [`@av/tokens`](../../packages/tokens/README.md), and canvases read the same tokens in
 TypeScript. Keep CSS declarations in the stylesheet. Pass changing values
-as CSS custom properties. A named object can use
+as CSS custom properties. Lint checks inline declarations. Check named objects with
 `` satisfies Record<`--${string}`, string | number> ``. Text from users, links
 or servers goes through `escapeText`.
 

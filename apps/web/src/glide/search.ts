@@ -111,7 +111,8 @@ export function lineTo(goal: Pos): Glide | null {
   const calm = calmNow();
   const map = reachNow();
   const line = calm && map && lines.of(keyOf(goal), () => bestGlide(calm, goal, map.wind, () => map), [calm, map]);
-  return line && !hasRangeWind(map) ? { ...line, hasWind: false } : line;
+  // A launch column can sketch the range, but cannot time a pickup along the path.
+  return line && (!hasRangeWind(map) || map.wind === overStart.get('hour')) ? { ...line, hasWind: false } : line;
 }
 /** The wind along the line at a time; null in still air. */
 const windAlong = (air: Along, t: number): AreaWind | null =>
