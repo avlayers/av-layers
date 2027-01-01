@@ -182,3 +182,17 @@ it('follows through presses, drags and wheel zooms when asked, measuring the box
   await flush();
   expect(seen.at(-1)).toBeNull();
 });
+
+it('keeps none through a drag that began on a mark, where capture makes its moves look free', async () => {
+  render(<Probe isFree={el => !el.closest('[data-mark]')} through />, host);
+  await flush();
+  send(target, 'pointermove', { clientX: 110, clientY: 70 });
+  await flush();
+  send(mark, 'pointerdown', { clientX: 110, clientY: 70, buttons: 1 });
+  send(target, 'pointermove', { clientX: 130, clientY: 70, buttons: 1 });
+  await flush();
+  expect(seen.at(-1)).toBeNull();
+  send(target, 'pointermove', { clientX: 130, clientY: 70 });
+  await flush();
+  expect(seen.at(-1)).toEqual({ x: 0.6, y: 0.5 });
+});

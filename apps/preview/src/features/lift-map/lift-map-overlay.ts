@@ -549,8 +549,9 @@ export class LiftMapOverlay implements LiftSurface {
     const point = geometry.geographicToGrid(lat, normalize(lon)), { mosaic } = drawn, { stride } = mosaic;
     // Area averages cannot supply a point ceiling, even when this level fills the settled view.
     if (isLiftLayer(layer) && stride > 1) return null;
-    // Projections extend past the grid, so its edges (half a cell beyond the outer nodes) bound the coverage.
-    if (!point || point.y < -0.5 || point.y > grid.height - 0.5 || (!grid.wrapLongitude && (point.x < -0.5 || point.x > grid.width - 0.5))) return outside;
+    // Projections extend past the grid, so its edges bound the coverage: half a cell beyond the outer nodes, or the last whole block a pooled level draws.
+    const edge = (cells: number) => Math.ceil(cells / stride) * stride - 0.5;
+    if (!point || point.y < -0.5 || point.y > edge(grid.height) || (!grid.wrapLongitude && (point.x < -0.5 || point.x > edge(grid.width)))) return outside;
     // Texel coordinates as `mosaicCrop` builds them: texel k spans k … k + 1.
     const node = (value: number) => stride === 1 ? value : (value - (stride - 1) / 2) / stride;
     let x = node(point.x) - mosaic.originX + 0.5;

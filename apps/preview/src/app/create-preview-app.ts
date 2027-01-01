@@ -786,8 +786,14 @@ export function createPreviewApp(options: {
       stays: () => !store.view.point.value.open && !routeOpen.peek() && !live.glide?.active.peek(),
       bounds: visibleBounds
     });
-    // A point or route reads its own place: the resting reticle gives way until the next pan.
-    signal.addEventListener('abort', effect(() => { if (store.view.point.value.open || routeOpen.value) untracked(() => reticle?.hide()); }), { once: true });
+    // A point, route or glide reads its own place: the resting reticle gives way to it, and comes back at the centre when it closes.
+    const reading = computed(() => store.view.point.value.open || routeOpen.value || Boolean(live.glide?.active.value));
+    let wasReading = reading.peek();
+    signal.addEventListener('abort', reading.subscribe(open => {
+      if (open === wasReading) return;
+      wasReading = open;
+      untracked(() => open ? reticle?.hide() : reticle?.hold());
+    }), { once: true });
     commands.showReticle = () => { if (!store.view.point.value.open) reticle?.hold(); };
     signal.addEventListener('abort', () => reticle?.destroy(), { once: true });
     const clockStars = createClockStars({

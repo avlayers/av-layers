@@ -1,5 +1,6 @@
 /** The values of the map below the mouse: of its layer, and the wind. Shown while the map pans and zooms under it too. */
 import type { ComponentChildren } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
 import { valueOf } from '@av/feed';
 import type { Pos } from '@av/pilot';
 import { polar } from '@av/air/math';
@@ -10,6 +11,7 @@ import { useBeat, useMouse } from '../parts/hooks.ts';
 import { layerAt, valueReader, windNow, xcHour } from './fields.ts';
 import { LAYERS, withUnit, xcHazardText } from './layers.ts';
 import { mapStage } from './MapView.tsx';
+import { onDrawn } from './scene.tsx';
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 
@@ -50,6 +52,10 @@ export function Pointer() {
     target => !target.closest('[data-mark]'),
     true
   );
+  /* a thrown map, a wheel or the keys move the ground under a still mouse */
+  const [, redrawn] = useState(0);
+  const isOver = mouse !== null;
+  useEffect(() => (isOver ? onDrawn(() => redrawn(n => n + 1)) : undefined), [isOver]);
   if (!mouse) return null;
   const x = mouse.x * stage.size.w;
   const y = mouse.y * stage.size.h;

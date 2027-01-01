@@ -32,6 +32,8 @@ export function useMouse(
     // The element's box through a drag: measured at its first frame, so the frames of a pan read no layout.
     let dragBox: DOMRect | null = null;
     let dragging = false;
+    // A press that took a mark (a drag of a route point) keeps none while it holds: capture makes its moves look free.
+    let pressFree = true;
     const cancel = (): void => {
       if (frame !== null) {
         cancelAnimationFrame(frame);
@@ -60,7 +62,7 @@ export function useMouse(
       setAt(null);
     };
     const follow = ({ pointerType, buttons, target, clientX, clientY }: PointerEvent): void => {
-      if (pointerType !== 'mouse' || (buttons && !through) || !(isFree?.(target as Element) ?? true)) {
+      if (pointerType !== 'mouse' || (buttons && !(through && pressFree)) || !(isFree?.(target as Element) ?? true)) {
         clear();
         return;
       }
@@ -70,6 +72,14 @@ export function useMouse(
       if (frame === null) frame = requestAnimationFrame(flush);
     };
     el.addEventListener('pointermove', follow, { signal });
+    if (through)
+      el.addEventListener(
+        'pointerdown',
+        ({ target }) => {
+          pressFree = isFree?.(target as Element) ?? true;
+        },
+        { signal }
+      );
     for (const type of through ? ['pointerleave'] : ['pointerdown', 'pointerleave', 'wheel'])
       el.addEventListener(type, clear, { signal, passive: true });
     return () => {

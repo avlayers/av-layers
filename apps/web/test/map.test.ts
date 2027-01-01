@@ -77,7 +77,8 @@ it('has its values at the mouse in the wide layout, through presses, drags and w
     await settle();
     return textOf('.pointed');
   };
-  await show(withFields({ climb: () => 2.4 }), { layer: 'climb' });
+  let climb = 2.4;
+  await show(withFields({ climb: () => climb }), { layer: 'climb' });
   expect(await valuesAfter('pointermove')).toBe('2.4 m/s');
   expect(await valuesAfter('pointermove', find('[data-mark]'))).toBeUndefined();
   /* a press or a wheel zoom keeps the ground under the mouse, so the values stay; a drag reads where the mouse is */
@@ -89,6 +90,11 @@ it('has its values at the mouse in the wide layout, through presses, drags and w
   pointer(mapStage()!.el, 'pointerleave', 400, 300, { pointerType: 'mouse', buttons: 0 });
   await settle();
   expect(textOf('.pointed')).toBeUndefined();
+  expect(await valuesAfter('pointermove')).toBe('2.4 m/s');
+  climb = 3.1; /* a thrown map or a wheel zoom draws other ground under a still mouse */
+  mapStage()!.draw(); /* alone, with no render of the app */
+  await pass(50);
+  expect(textOf('.pointed')).toBe('3.1 m/s');
   /* a drag holds the pointer past the map's edge: nothing is read there */
   pointer(mapStage()!.el, 'pointermove', DESKTOP.w + 40, 300, { pointerType: 'mouse', buttons: 1 });
   await settle();
