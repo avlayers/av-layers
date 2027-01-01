@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { fixtureManifestV5, nativeTileDescriptors, rasterFreeManifest } from '~tests/forecast-fixture.js';
 import { encodeBoundedJson, MAX_MANIFEST_BYTES, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_PACK_FORMAT, methodDescriptorSchema, parseBoundedJson, TERRAIN_COLUMN_METHOD,
-  assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, manifestV5Schema, parseFrameProvenance, sameObjectRef, sampleResponseV5Schema, validateArtifactRecordsV5, validateSampleFlags, type ManifestV5 } from './index.js';
+  assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, manifestV5Schema, parseFrameProvenance, sameObjectRef, sampleResponseV5Schema, validateArtifactRecordsV5, validateSampleCell, LAYERS, type LayerId, type ManifestV5 } from './index.js';
 
 it('compares present object references by both digest and byte length', () => {
   const ref = { sha256: 'a'.repeat(64), bytes: 4096 };
@@ -292,11 +292,9 @@ it('admits a numeric build with empty artifacts', () => {
 });
 
 it('rejects invalid packed values and layer-incompatible support flags', () => {
-  const flags = Uint8Array.from([0, 0, 0, 0, 4, 0, 0, 0, 0, 16]);
-  expect(() => validateSampleFlags(flags, 10)).not.toThrow();
-  expect(() => validateSampleFlags(flags, 10, 'precip-rate')).toThrow(/precip-rate lift flags/);
-  expect(() => validateSampleFlags(Uint8Array.from([0, 0, 192, 127, 0]), 5)).toThrow(/non-finite sample value/);
-  expect(() => validateSampleFlags(Uint8Array.from([0, 0, 0, 0, 32]), 5)).not.toThrow();
-  expect(() => validateSampleFlags(Uint8Array.from([0, 0, 0, 0, 32]), 5, 'precip-rate')).toThrow(/lift flags/);
-  expect(() => validateSampleFlags(new Uint8Array(5), 10)).toThrow(/length/);
+  const check = (bytes: number[], layer?: LayerId) => validateSampleCell(new DataView(Uint8Array.from(bytes).buffer), 0, layer ? LAYERS[layer] : null, 'samples');
+  for (const flags of [4, 16, 32]) expect(() => check([0, 0, 0, 0, flags])).not.toThrow();
+  expect(() => check([0, 0, 0, 0, 4], 'precip-rate')).toThrow(/precip-rate lift flags/);
+  expect(() => check([0, 0, 0, 0, 32], 'precip-rate')).toThrow(/lift flags/);
+  expect(() => check([0, 0, 192, 127, 0])).toThrow(/non-finite sample value/);
 });

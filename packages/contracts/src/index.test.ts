@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getBit, setBit, coverageIndices, isCovered, isTileCovered, expectedTiles, paletteColor, paletteBinIndex, paletteBinLabel, isPaletteId, normalizeLon, computeFreshness, validateArtifactRecordsV5, modelPointerSchema, PALETTES, STATUS_NO_LIFT, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_OUTSIDE, SUPPORT_MASK, sampleStatusName, sampleStatusSchema, type CoverageMask, type LayerId } from './index.js';
+import { getBit, setBit, coverageIndices, isCovered, paletteBinLabel, isPaletteId, normalizeLon, computeFreshness, validateArtifactRecordsV5, modelPointerSchema, PALETTES, STATUS_NO_LIFT, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_OUTSIDE, sampleStatusName, sampleStatusSchema, type CoverageMask, type LayerId } from './index.js';
 import { latlon } from '~tests/science-fixtures.js';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { methodDescriptorSchema } from './method-schemas.js';
@@ -35,7 +35,6 @@ describe('contracts', () => {
     expect([[0, 180], [0, 0], [66, -180], [0, -90], [-0.5, -180]].map(([lat, lon]) => isCovered(mask, lat!, lon!))).toEqual([true, false, false, true, true]);
     const haloLeft: CoverageMask = { ...mask, output: Uint8Array.of(2), halo: Uint8Array.of(1) };
     expect(isCovered(haloLeft, 0, -90)).toBe(false);
-    expect(isTileCovered(mask, 0, 0, 0)).toBe(true); expect(isTileCovered(mask, 1, 1, 0)).toBe(true); expect(expectedTiles(mask, 1)).toEqual([{ z: 1, x: 1, y: 0 }]);
     const unionMask: CoverageMask = { grid: latlon({ width: 33, height: 2, lat0: 1 }), output: new Uint8Array(9), halo: new Uint8Array(9),
       tiles: new Uint8Array(1), maxZoom: 0 };
     for (const index of [0, 31, 32, 65]) setBit(unionMask.output, index);
@@ -44,30 +43,13 @@ describe('contracts', () => {
     expect([...indices.output]).toEqual([0, 31, 32, 65]);
     expect([...indices.active]).toEqual([0, 1, 31, 32, 64, 65]);
   });
-  it('returns specified palette endpoints, no-lift, samples-only rejection, and own-property palette checks', () => {
-    expect(paletteColor('usable-lift-msl', null, 1)).toBeNull(); expect(paletteColor('usable-lift-msl', 300, 0)).toBe('#b93b88');
-    expect(paletteColor('usable-lift-agl', 7000, 0)).toBe('#003333'); expect(() => paletteColor('precip-rate', 50, 0)).toThrow('no raster palette');
-    expect(paletteBinIndex('usable-lift-msl', 7000, STATUS_VALID, 2)).toBe(1);
+  it('labels palette bins and checks palette ids as own properties', () => {
     expect([paletteBinLabel([0, 300, 600], 2, 0), paletteBinLabel([0, 300, 600], 2, 1), paletteBinLabel([0.1, 0.5], 2, 1)])
       .toEqual(['0–300', '300–600+', '≥ 0.5']);
     expect(['lift', 'rain', 'cloud', 'constructor', 'toString'].map(id => isPaletteId(id))).toEqual([true, true, true, false, false]);
   });
-  it('makes no usable lift transparent for both layers regardless of stored terrain and support bits', () => {
+  it('makes no usable lift transparent', () => {
     expect(PALETTES.lift.noLiftColor).toBe('#00000000');
-    for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
-      for (const support of [0, 4, 8, 16, SUPPORT_MASK]) {
-        for (const value of [null, 0, -20, 5500]) expect(paletteColor(layer, value, STATUS_NO_LIFT | support)).toBeNull();
-      }
-    }
-  });
-  it('hides zero usable depth without confusing valid zero or negative absolute MSL altitude with no lift', () => {
-    expect(([['usable-lift-agl', 0], ['usable-lift-agl', -1], ['usable-lift-agl', 0.01], ['usable-lift-msl', 0], ['usable-lift-msl', -20]] as const)
-      .map(([layer, value]) => paletteColor(layer, value, STATUS_VALID))).toEqual([null, null, '#55184d', '#55184d', '#55184d']);
-  });
-  it('keeps missing and excluded values transparent and independent from physical no lift', () => {
-    for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
-      for (const status of [STATUS_UNAVAILABLE, STATUS_OUTSIDE]) expect(paletteColor(layer, 1200, status | SUPPORT_MASK)).toBeNull();
-    }
   });
   it('normalizes wrapped map longitudes into [-180, 180]', () => {
     expect([190, -190, 540, -180, 180, 0].map(lon => normalizeLon(lon))).toEqual([-170, 170, 180, -180, 180, 0]);

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { getProduct, MODEL_IDS } from '@av/contracts/models';
-import { canonicalGridJson, createSparseCoverage, decodeSparseCoverage, encodePagedSparseCoverage, readerDigest, encodeSparseCoverage, MANIFEST_FORMAT_CAPABILITY, expectedTiles, manifestV5Schema, type ManifestV5, type ModelPointer } from '@av/contracts';
+import { canonicalGridJson, createSparseCoverage, decodeSparseCoverage, encodePagedSparseCoverage, readerDigest, encodeSparseCoverage, MANIFEST_FORMAT_CAPABILITY, manifestV5Schema, type ManifestV5, type ModelPointer } from '@av/contracts';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { deferred } from '~tests/client-fetch.js';
 import { waitFor } from '~tests/wait-for.js';
@@ -1148,7 +1148,7 @@ function v5ResumeFixture(metrics?: Record<string, unknown>, execution?: { zoom: 
   };
   const native = surface('native', ['precip-rate']), fine = surface('fine', ['usable-lift-msl', 'usable-lift-agl']);
   const { file: nativeFile, ...nativeSurface } = native, { file: fineFile, ...fineSurface } = fine;
-  const counts = Array.from({ length: renderZoom + 1 }, (_, z) => expectedTiles({ tiles, maxZoom }, z).length);
+  const counts = Array.from({ length: renderZoom + 1 }, (_, z) => [1, 0, 3][z] ?? 0); // tiles.set([1, 2, 3]): bit 0 at z0, bits 9, 16 and 17 at z2
   const coveredTiles = counts.reduce((sum, count) => sum + count, 0);
   metrics = { renderer: { native: { tiles: coveredTiles * base.frames.length * native.layers.length },
     fine: { tiles: coveredTiles * base.frames.length * fine.layers.length } },

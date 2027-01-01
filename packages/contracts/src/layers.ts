@@ -1,7 +1,4 @@
 import { WEATHER_DISPLAY } from './weather.js';
-import { CELL_BYTES } from './format.js';
-import { getBit } from './bits.js';
-import type { CoverageMask } from './coverage.js';
 import type { LayerProperties, LayerSpec } from './layer-schemas.js';
 export type { LayerSpec } from './layer-schemas.js';
 
@@ -18,10 +15,6 @@ type SampleStatus = (typeof PUBLIC_SAMPLE_STATUSES)[number];
 
 export const LIFT_EDGES = [0,300,600,900,1200,1500,1850,2150,2450,2750,3050,3350,3650,3950,4250,4550,4900,5200,5500,5800,6100,6400,6700] as const;
 export const LIFT_COLORS = ['#55184d','#b93b88','#8f7fac','#62cbff','#0168ff','#00345d','#036d00','#35cd34','#9dff64','#fefa02','#cbc939','#d59b99','#d3595a','#f92d2d','#9b0900','#d87400','#ffa50b','#f1cd5d','#a6a7a9','#516565','#1c4f4f','#003333'] as const;
-/** @internal Historical step palette identifier for retained legend fixtures. */
-export const LIFT_STEP_RENDER_STYLE = 'terrain-msl-step-v1' as const;
-/** @internal Historical linear palette identifier for retained legend fixtures. */
-export const LIFT_RENDER_STYLE = 'terrain-msl-linear-rgb-v1' as const;
 export const RAIN_EDGES = [WEATHER_DISPLAY.rainMinMmH,0.5,1,2,5,10,20,50] as const;
 const RAIN_COLORS = ['#b9e5ff','#66b3ff','#2d78d2','#36a657','#f0dc43','#f09b32','#dc493c','#963f9c'] as const;
 export const PALETTE_INTERPOLATIONS = ['step', 'linear-rgb'] as const;
@@ -269,44 +262,11 @@ export function publishesNativeProfiles(layers: readonly LayerId[]): boolean {
 export function renderedLayers(layers: readonly LayerId[], descriptors?: Readonly<Record<string, Pick<LayerSpec, 'delivery'>>>): LayerId[] {
   return layers.filter(id => descriptors ? descriptors[id]?.delivery !== 'samples-only' : DEFAULT_RENDERED_SET.has(id));
 }
-function layerPalette(layer: LayerId): PaletteId {
-  const palette = LAYERS[layer].palette;
-  if (!palette) throw new RangeError(`Layer ${layer} has no raster palette`);
-  return palette;
-}
 export function paletteBinLabel(edges: readonly number[], colorCount: number, index: number): string {
   const from = edges[index], to = edges[index + 1];
   if (to === undefined) return `≥ ${from}`;
   return index === colorCount - 1 ? `${from}–${to}+` : `${from}–${to}`;
 }
-export function paletteBinIndex(layer: LayerId, value: number | null, status: number, colorCount?: number): number {
-  const code = status & STATUS_MASK;
-  if (code >= STATUS_UNAVAILABLE) return -1;
-  const spec = LAYERS[layer];
-  if ((spec.supportsNoLift && code === STATUS_NO_LIFT) || value === null || !Number.isFinite(value) || (spec.hideNonPositiveValues && value <= 0)) return -1;
-  const palette = PALETTES[layerPalette(layer)];
-  const maxBin = Math.min(colorCount ?? palette.colors.length, palette.edges.length) - 1;
-  for (let i = maxBin; i > 0; i--) if (value >= palette.edges[i]) return i;
-  return 0;
-}
-/** @internal */
-export function paletteColor(layer: LayerId, value: number | null, status: number): string | null {
-  const palette = PALETTES[layerPalette(layer)];
-  const bin = paletteBinIndex(layer, value, status, palette.colors.length);
-  return bin < 0 ? null : palette.colors[bin];
-}
-
-/** @internal */
-export function validateSampleFlags(bytes: Uint8Array, expectedLength: number, layer?: string, mask?: CoverageMask, key = 'samples'): void {
-  if (bytes.length !== expectedLength) throw new Error(`samples length ${bytes.length}, expected ${expectedLength}`);
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const spec = layer !== undefined && isLayerId(layer) ? LAYERS[layer] : null;
-  for (let offset = 0; offset < bytes.length; offset += CELL_BYTES) {
-    const index = offset / CELL_BYTES;
-    validateSampleCell(view, offset, spec, key, mask ? getBit(mask.output, index) || getBit(mask.halo, index) : undefined);
-  }
-}
-
 /** Validate one wire record; flat and block storage share the same value/flag rules. */
 export function validateSampleCell(view: DataView, offset: number, spec: LayerSpec | null, key: string, active?: boolean): void {
   const flags = view.getUint8(offset + 4), status = flags & STATUS_MASK;

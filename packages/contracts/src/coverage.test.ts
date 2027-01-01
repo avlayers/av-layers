@@ -1,7 +1,8 @@
 import { INDEXED_GRID } from '~tests/model-fixtures.js';
 import { expect, it } from 'vitest';
-import { assertSparseCoverageHalo, isCovered, setBit } from './coverage.js';
+import { assertSparseCoverageHalo, isCovered, publishedSparseCoverageDescriptorSchema, setBit, sparseCoverageDescriptorSchema } from './coverage.js';
 import { sparseCoverageFromDense } from './sparse-coverage.js';
+import { SPARSE_HEADER_BYTES } from './format.js';
 import { denseCoverage } from '~tests/science-fixtures.js';
 
 it.each([false, true])('validates exact sparse halo and preserves dense admission with wrap=%s', wrapLongitude => {
@@ -52,5 +53,16 @@ it('requires every halo-only neighbor block around output edges and corners', ()
       for (let byte = 0; byte < overlap.length; byte++) overlap[byte] |= coverage.output[byte];
       expect(() => assertSparseCoverageHalo({ ...coverage, halo: overlap })).toThrow('Invalid sparse coverage masks');
     }
+  }
+});
+
+it('reads sparse coverage descriptors with and without the tile bitset; builds still write version 2', () => {
+  const sha = 'a'.repeat(64), sparse = { bytes: SPARSE_HEADER_BYTES, sha256: sha }, tiles = { bytes: 1, sha256: sha };
+  const common = { id: 'c', grid: INDEXED_GRID, gridHash: sha, bounds: [-10, 0, 10, 20], policy: 'p', maxZoom: 0, supportHaloCells: 1, sampleLayout: { format: 'cell-major-block-shards-v1', blockSize: 16 } };
+  const v2 = { ...common, version: 2, files: { sparse, tiles } }, v3 = { ...common, version: 3, files: { sparse } };
+  expect([v2, v3].map(value => publishedSparseCoverageDescriptorSchema.safeParse(value).success)).toEqual([true, true]);
+  expect([v2, v3].map(value => sparseCoverageDescriptorSchema.safeParse(value).success)).toEqual([true, false]);
+  for (const wrong of [{ ...v2, files: { sparse } }, { ...v3, files: { sparse, tiles } }, { ...v2, files: { sparse, tiles: { ...tiles, bytes: 2 } } }, { ...v3, bounds: [10, 0, 10, 20] }]) {
+    expect(publishedSparseCoverageDescriptorSchema.safeParse(wrong).success).toBe(false);
   }
 });

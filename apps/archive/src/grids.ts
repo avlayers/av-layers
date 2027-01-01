@@ -16,7 +16,7 @@ import {
   parseBoundedJson,
   sameGrid,
   sampleStatusName,
-  sparseCoverageDescriptorSchema,
+  publishedSparseCoverageDescriptorSchema,
   type LayerId,
   type ManifestV5,
   type ModelId,
@@ -75,7 +75,7 @@ const archivedCoverageEntrySchema = z.strictObject({
   hash: sha256Schema,
   manifest: assetEntrySchema,
   sparse: assetEntrySchema,
-  tiles: assetEntrySchema
+  tiles: assetEntrySchema.optional()
 });
 
 const archivedTerrainEntrySchema = z.strictObject({
@@ -206,7 +206,7 @@ export async function archiveBuildGrid(options: ArchiveBuildGridOptions): Promis
   }
 
   // 3. Archive content-addressed coverage assets (deduplicated by coverage hash), validating binding per surface.
-  const decodedCoverageCache = new Map<string, { desc: z.infer<typeof sparseCoverageDescriptorSchema>; blockIds: Uint32Array }>();
+  const decodedCoverageCache = new Map<string, { desc: z.infer<typeof publishedSparseCoverageDescriptorSchema>; blockIds: Uint32Array }>();
   const archivedCoverage: GridArchiveManifest['coverage'][number][] = [];
   const archivedTerrain: GridArchiveManifest['terrain'][number][] = [];
   const archivedSurfaces: GridArchiveManifest['surfaces'][number][] = [];
@@ -219,19 +219,20 @@ export async function archiveBuildGrid(options: ArchiveBuildGridOptions): Promis
       if (!covDescObj || sha256Hex(covDescObj.bytes) !== covHash) {
         throw new Error(`Coverage descriptor missing or hash mismatch: ${surface.coverage.maskKey}`);
       }
-      const covDesc = sparseCoverageDescriptorSchema.parse(parseBoundedJson(covDescObj.bytes));
+      const covDesc = publishedSparseCoverageDescriptorSchema.parse(parseBoundedJson(covDescObj.bytes));
       if (covDesc.files.sparse.bytes > MAX_SPARSE_COVERAGE_BYTES) {
         throw new Error(`Coverage sparse binary exceeds size budget: ${covDesc.files.sparse.bytes}`);
       }
       const liveCovPrefix = `coverage/${covHash}`;
+      const tilesFile = covDesc.version === 2 ? covDesc.files.tiles : null;
       const [sparseObj, tilesObj] = await Promise.all([
         liveStore.get(`${liveCovPrefix}/sparse.bin`, undefined, covDesc.files.sparse.bytes, signal),
-        liveStore.get(`${liveCovPrefix}/tiles.bin`, undefined, covDesc.files.tiles.bytes, signal)
+        tilesFile && liveStore.get(`${liveCovPrefix}/tiles.bin`, undefined, tilesFile.bytes, signal)
       ]);
       if (!sparseObj || sparseObj.bytes.byteLength !== covDesc.files.sparse.bytes || sha256Hex(sparseObj.bytes) !== covDesc.files.sparse.sha256) {
         throw new Error(`Coverage sparse binary missing or corrupt: ${liveCovPrefix}/sparse.bin`);
       }
-      if (!tilesObj || tilesObj.bytes.byteLength !== covDesc.files.tiles.bytes || sha256Hex(tilesObj.bytes) !== covDesc.files.tiles.sha256) {
+      if (tilesFile && (!tilesObj || tilesObj.bytes.byteLength !== tilesFile.bytes || sha256Hex(tilesObj.bytes) !== tilesFile.sha256)) {
         throw new Error(`Coverage tiles binary missing or corrupt: ${liveCovPrefix}/tiles.bin`);
       }
       const coverage = decodeSparseCoverage(sparseObj.bytes, covDesc.gridHash);
@@ -242,14 +243,14 @@ export async function archiveBuildGrid(options: ArchiveBuildGridOptions): Promis
       const [cMan, cSparse, cTiles] = await Promise.all([
         putImmutableVerified(archiveStore, `${covPrefix}/manifest.json`, covDescObj.bytes, 'application/json', signal),
         putImmutableVerified(archiveStore, `${covPrefix}/sparse.bin`, sparseObj.bytes, 'application/octet-stream', signal),
-        putImmutableVerified(archiveStore, `${covPrefix}/tiles.bin`, tilesObj.bytes, 'application/octet-stream', signal)
+        tilesObj && putImmutableVerified(archiveStore, `${covPrefix}/tiles.bin`, tilesObj.bytes, 'application/octet-stream', signal)
       ]);
-      committedKeys.push(`${covPrefix}/manifest.json`, `${covPrefix}/sparse.bin`, `${covPrefix}/tiles.bin`);
+      committedKeys.push(`${covPrefix}/manifest.json`, `${covPrefix}/sparse.bin`, ...(cTiles ? [`${covPrefix}/tiles.bin`] : []));
       archivedCoverage.push({
         hash: covHash,
         manifest: { key: `${covPrefix}/manifest.json`, bytes: cMan.bytes, sha256: cMan.sha256 },
         sparse: { key: `${covPrefix}/sparse.bin`, bytes: cSparse.bytes, sha256: cSparse.sha256 },
-        tiles: { key: `${covPrefix}/tiles.bin`, bytes: cTiles.bytes, sha256: cTiles.sha256 }
+        ...(cTiles ? { tiles: { key: `${covPrefix}/tiles.bin`, bytes: cTiles.bytes, sha256: cTiles.sha256 } } : {})
       });
     }
 
@@ -504,7 +505,7 @@ export async function restoreGridSample(options: RestoreGridSampleOptions): Prom
     if (!covManObj || covManObj.bytes.byteLength !== covEntry.manifest.bytes || sha256Hex(covManObj.bytes) !== covHash) {
       throw new Error(`Archived coverage manifest missing or corrupt: ${covEntry.manifest.key}`);
     }
-    const covDesc = sparseCoverageDescriptorSchema.parse(parseBoundedJson(covManObj.bytes));
+    const covDesc = publishedSparseCoverageDescriptorSchema.parse(parseBoundedJson(covManObj.bytes));
     if (
       covDesc.gridHash !== surface.gridHash
       || !sameGrid(covDesc.grid, surface.grid)

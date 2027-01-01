@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { canonicalGridJson, encodeSparseCoverage, gridSchema, MAX_COVERAGE_DESCRIPTOR_BYTES, prepareGridGeometry, sameGrid, SAMPLE_BLOCK_MASK_BYTES, SAMPLE_BLOCK_SIZE, sparseCoverageDescriptorSchema, type Grid, type SparseCoverage } from '@av/contracts';
+import { canonicalGridJson, encodeSparseCoverage, gridSchema, MAX_COVERAGE_DESCRIPTOR_BYTES, prepareGridGeometry, sameGrid, SAMPLE_BLOCK_MASK_BYTES, SAMPLE_BLOCK_SIZE, publishedSparseCoverageDescriptorSchema, type Grid, type SparseCoverage } from '@av/contracts';
 import { writeImmutable } from '../immutable-upload.js';
 import { ASSET_MAX_BYTES, encodeJson, parseJson, TERRAIN_BATCH_POINTS, terrainAssetSchema, terrainCatalogSchema, type TerrainAsset, type TerrainCatalog, type TerrainStorage } from './contract.js';
 import { sha256 } from '../local-file.js';
@@ -62,7 +62,7 @@ function sparsePrefix(dataId: string, gridHashValue: string, coverageHash: strin
 }
 function identity(gridInput: Grid, coverageInput: SparseCoverage, descriptorBytes: Uint8Array) {
   const grid = gridSchema.parse(gridInput), coverage = coverageInput, hash = gridHash(grid);
-  const descriptor = parseJson(descriptorBytes, sparseCoverageDescriptorSchema, MAX_COVERAGE_DESCRIPTOR_BYTES), encoded = encodeSparseCoverage(coverage);
+  const descriptor = parseJson(descriptorBytes, publishedSparseCoverageDescriptorSchema, MAX_COVERAGE_DESCRIPTOR_BYTES), encoded = encodeSparseCoverage(coverage);
   if (coverage.width !== grid.width || coverage.height !== grid.height || coverage.wrapLongitude !== grid.wrapLongitude || coverage.gridHash !== hash
       || !sameGrid(descriptor.grid, grid) || descriptor.gridHash !== hash || descriptor.files.sparse.bytes !== encoded.length || descriptor.files.sparse.sha256 !== sha256(encoded)) throw new Error('Sparse terrain coverage grid mismatch');
   return { grid, coverage, gridHash: hash, coverageHash: sha256(descriptorBytes), sparseBytes: encoded, sparseSha256: descriptor.files.sparse.sha256, cells: coverage.offsets[coverage.blockIds.length] };
@@ -153,7 +153,7 @@ async function reuseSparseTerrain(options: SparseTerrainOptions, target: ReturnT
   const coverageKey = `coverage/${descriptor.coverageHash}/manifest.json`;
   const coverage = await options.storage.get(coverageKey, undefined, MAX_COVERAGE_DESCRIPTOR_BYTES, signal);
   if (!coverage || sha256(coverage.bytes) !== descriptor.coverageHash) throw new Error('Sparse terrain reuse coverage integrity mismatch');
-  const previous = parseJson(coverage.bytes, sparseCoverageDescriptorSchema, MAX_COVERAGE_DESCRIPTOR_BYTES);
+  const previous = parseJson(coverage.bytes, publishedSparseCoverageDescriptorSchema, MAX_COVERAGE_DESCRIPTOR_BYTES);
   if (!sameGrid(previous.grid, descriptor.grid) || previous.gridHash !== descriptor.gridHash) throw new Error('Sparse terrain reuse coverage grid mismatch');
   if (previous.files.sparse.bytes !== target.sparseBytes.length || previous.files.sparse.sha256 !== target.sparseSha256) return;
   const sparse = await options.storage.get(`coverage/${descriptor.coverageHash}/sparse.bin`, undefined, previous.files.sparse.bytes, signal);
