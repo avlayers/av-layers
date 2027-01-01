@@ -56,6 +56,22 @@ it('has the grid of the tiles, and the rule of the build for their cells', async
   const [top, depth] = [LAYERS['usable-lift-msl'], LAYERS['usable-lift-agl']];
   expect(await lift(mapView, signal, () => {})).toEqual({ ...tiles, top, depth });
 });
+it('asks neighbouring tiles of fields and lift in one request, as the server says', async () => {
+  const ranged = (source: unknown) => (source as { options: { coalesceSpans?: boolean } }).options.coalesceSpans;
+  const seen: (boolean | undefined)[] = [];
+  vi.spyOn(FieldMapSource.prototype, 'load').mockImplementation(async function (this: unknown) {
+    seen.push(ranged(this));
+    return 'unavailable';
+  });
+  vi.spyOn(LiftMapSource.prototype, 'load').mockImplementation(async function (this: unknown) {
+    seen.push(ranged(this));
+    return 'unavailable';
+  });
+  const server = createLoaders({ baseUrl: 'https://api.test', cache: new WindDataCache(), coalesceSpans: true });
+  await server.layer('cape-jkg', mapView, signal, () => {});
+  await server.lift(mapView, signal, () => {});
+  expect(seen).toEqual([true, true]);
+});
 it('has no tiles of a layer that is not in the build', async () => {
   const run = { build: { manifest: { ...build.manifest, layers: [] } } };
   const other = { ...mapView, frame: { run, moment } } as unknown as MapView;
