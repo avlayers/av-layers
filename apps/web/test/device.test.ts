@@ -351,6 +351,7 @@ describe('deleting all data', () => {
       });
       vi.stubGlobal('navigator', { ...navigator, serviceWorker: { getRegistrations: async () => [{ unregister }] } });
       localStorage.setItem('av.install', 'from v1');
+      localStorage.setItem('av.packs.paused:launch', '1');
       await open('open:elfer', 'save', 'close', 'wipe');
       await pass(REST_MS);
       expect([deleted, localStorage.getItem('av.install')]).toEqual([[], 'from v1']);
