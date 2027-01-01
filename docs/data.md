@@ -50,7 +50,8 @@ the nearest column of the model's triangular mesh.
 - `validTime`: the hour of the forecast
 - `intervalStart`, `intervalEnd`: the window of rain and heat fluxes, which ends at the hour
   ([HRDPS fluxes differ](science.md#statistical-windows))
-- `createdAt`, `ageSeconds`: when the build was made, and its age
+- `createdAt`: when the build was made. Answers carry no ages, so they stay the same through a run;
+  count them from `createdAt`, `cycle` and `freshness.latestValidTime`
 - `expiresAt`: until when it can be read, [two days](operations.md#publish-a-forecast)
 
 The map can end before the samples and profiles, at `mapFrameCount`. The hours after it come

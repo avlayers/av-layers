@@ -212,7 +212,7 @@ get(
               ptr ??= await pointer(c.env.BUCKET, model, false, c.executionCtx, signal);
               const entry = await admit(c.env.BUCKET, model, ptr.latestBuildId, c.executionCtx, ptr, signal);
               const m = await manifest(c.env.BUCKET, model, ptr.latestBuildId, entry, c.executionCtx, product, signal);
-              const freshness = computeFreshness(m), outlookFrames = m.frames.length - (m.mapFrameCount ?? m.frames.length);
+              const outlookFrames = m.frames.length - (m.mapFrameCount ?? m.frames.length);
               return { observed: ptr, row: {
                 ...catalogMetadata.get(model)!,
                 available: true,
@@ -222,8 +222,7 @@ get(
                 cycle: m.cycle,
                 expiresAt: m.expiresAt,
                 surfaces: m.surfaces.map(({ id, kind, layers, coverage }) => ({ id, kind, layers, coverage })),
-                ageSeconds: freshness.ageSeconds,
-                freshness,
+                freshness: computeFreshness(m),
                 ...(outlookFrames > 0 ? { outlookFrames } : {})
               } };
             } catch (caught) {

@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { blank, LOADING } from '@av/feed';
 import { xy } from '@av/pilot';
 import { momentText, msOf, S } from '@av/state';
-import { reportLink } from '../src/pages/contact.ts';
+import { reportLink } from '../src/pages/settings/report.ts';
 import * as shots from '../src/share/shot/index.ts';
 import { routeShot } from '../src/share/shot/route.ts';
 import { sendPicture } from '../src/share/send.ts';
