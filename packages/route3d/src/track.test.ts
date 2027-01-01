@@ -314,6 +314,8 @@ describe('dataKey', () => {
     } as const;
     const scene = { ...data([known]), airspace: [zone] };
     const key = dataKey(scene);
+    expect(dataKey({ ...scene, samples: [{ ...known, lat: known.lat + 0.00001 }] })).not.toBe(key);
+    expect(dataKey({ ...scene, airspaceLack: 'Loading airspace' })).not.toBe(key);
     expect(dataKey({ ...scene, airspace: [{ ...zone, rings: [[[8, 46], [9, 47], [8.00001, 47]]] }] })).not.toBe(key);
     expect(dataKey({ ...scene, airspace: [{ ...zone, floorAgl: true }] })).not.toBe(key);
     expect(dataKey({ ...scene, airspace: [{ ...zone, ceilingAgl: true }] })).not.toBe(key);

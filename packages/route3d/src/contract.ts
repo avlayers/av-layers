@@ -416,27 +416,21 @@ export function dataKey(d: Route3DData): string {
     for (let i = 0; i < v.length; i++) word(v.charCodeAt(i));
     word(v.length);
   };
-  const { theme, layers } = d;
-  const any = (v: unknown): void => {
-    if (typeof v === 'string') str(v);
-    else if (typeof v === 'number') num(v);
-    else if (typeof v === 'boolean') word(v ? 1 : 2);
-    else if (v && typeof v === 'object') {
-      for (const [k, x] of Object.entries(v)) {
-        str(k);
-        any(x);
-      }
-    } else word(3);
+  // The small, plain scene description can be compared by value. Stream the large numeric
+  // arrays into the key directly so a redraw never serializes the entire forecast or a canvas.
+  const { samples, airspace, way, glidePath, groundOverlay, format, ...metadata } = d;
+  str(JSON.stringify([metadata, format.key, groundOverlay?.key]));
+  const position = ({ lat, lon }: { lat: number; lon: number }) => {
+    word(Math.round(lat * 1e7));
+    word(Math.round(lon * 1e7));
   };
-  // Theme by value, tiles and imagery included; functions skip.
-  any(theme);
-  any(layers);
-  for (const v of [d.mode, d.routeKey, d.lacks, d.format.key, d.glideColor, d.groundOverlay?.key]) str(v);
-  for (const v of [d.totalMetres, d.startMs, d.endMs, d.launchDwellS, d.airspeedMps, d.planAirspeedMps, d.sinkMps, d.reachM ?? null, +!!d.untimed]) num(v);
-  for (const s of d.samples) {
-    for (const v of [s.lat, s.lon, s.metres, s.timeMs, s.groundM, s.altM, s.speedMps, s.topM, s.lclM, s.lowBaseM, s.climbMps]) num(v);
+  word(samples.length);
+  for (const s of samples) {
+    position(s);
+    for (const v of [s.metres, s.timeMs, s.groundM, s.altM, s.speedMps, s.topM, s.lclM, s.lowBaseM, s.climbMps]) num(v);
     for (const v of [s.windU, s.windV, s.groundWind?.[0], s.groundWind?.[1], s.gustMps, s.waveW, s.cloudLow, s.cloudMid, s.cloudHigh, s.cape, s.precipRate]) num(v);
     for (const v of [s.stormLevel, s.fogTopM, s.visibilityM]) num(v);
+    word(s.windProfile?.length ?? 0);
     if (s.windProfile) for (const v of s.windProfile) num(v);
     const aloft = s.windAtAlt?.(s.altM);
     num(aloft?.[0]);
@@ -444,19 +438,8 @@ export function dataKey(d: Route3DData): string {
     str(s.verdict);
     str(s.reason);
   }
-  for (const t of d.turnpoints) {
-    for (const v of [t.lat, t.lon, t.metres, t.timeMs, t.groundM]) num(v);
-    for (const v of [t.id, t.name, t.verdict, t.clockLabel, t.distLabel]) str(v);
-  }
-  for (const a of d.anchors) {
-    num(a.metres);
-    for (const v of [a.id, a.kind, a.label, a.sub, a.tone]) str(v);
-  }
-  for (const l of d.landmarks) {
-    for (const v of [l.lat, l.lon, l.elevM, l.topM, l.climbMps, l.priority]) num(v);
-    for (const v of [l.id, l.name, l.sub, l.kind, l.verdict]) str(v);
-  }
-  for (const z of d.airspace) {
+  word(airspace.length);
+  for (const z of airspace) {
     num(z.floorM);
     num(z.ceilingM);
     word(+z.floorAgl);
@@ -464,10 +447,15 @@ export function dataKey(d: Route3DData): string {
     word(ringsKey(z.rings));
     for (const v of [z.id, z.name, z.kind]) str(v);
   }
-  for (const [m, z] of d.way ?? []) {
+  word(way?.length ?? 0);
+  for (const [m, z] of way ?? []) {
     num(m);
     num(z);
   }
-  for (const g of d.glidePath ?? []) for (const v of [g.lat, g.lon, g.altM, g.groundM]) num(v);
+  for (const g of glidePath ?? []) {
+    position(g);
+    num(g.altM);
+    num(g.groundM);
+  }
   return (h >>> 0).toString(36);
 }
