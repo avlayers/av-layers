@@ -1,3 +1,5 @@
+import { FIX_KEY } from '@av/versions';
+import { removeStored, safeStorage } from '../platform/storage';
 import type { XcSettings } from '../features/xc/xc-settings';
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { packsOpen } from './pack-wiring';
@@ -440,12 +442,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     locate() { live.locationController?.locate(); },
     clearLocationData() {
-      live.locationController?.clear();
-      preferences.clearView(new URLSearchParams(window.location.search));
-      preferences.clearRecentSites();
-      // Without a map (no WebGL) there is no planner, but its keys may be stored.
-      if (live.route) live.route.forget(); else clearStoredRoutes(false);
-      commands.hint('Location data cleared');
+      // Without a map (no WebGL), fixes and routes can still be on this device.
+      const fix = live.locationController ? live.locationController.clear() : removeStored(safeStorage(), FIX_KEY);
+      const camera = preferences.clearView(new URLSearchParams(window.location.search));
+      const sites = preferences.clearRecentSites(live.point?.openSession());
+      const routes = live.route ? live.route.forget() : clearStoredRoutes(false);
+      commands.hint(fix && camera && sites && routes ? 'Location data cleared' : 'Couldn\'t clear all location data');
     },
     zoomIn() { live.map?.zoomIn(prefersReducedMotion() ? { duration: 0 } : undefined); },
     zoomOut() { live.map?.zoomOut(prefersReducedMotion() ? { duration: 0 } : undefined); },

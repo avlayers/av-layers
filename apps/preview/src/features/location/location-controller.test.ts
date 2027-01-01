@@ -375,7 +375,8 @@ describe('location controller', () => {
     later.advance(3_600_000);
     later.controller.locate();
     expect(later.messages.at(-1)).toBe('');
-    later.controller.clear();
+    expect(later.controller.clear()).toBe(true);
+    later.precise().success(fix(6, 45, 20));
     expect(onClear).toHaveBeenCalledTimes(1);
     expect(first.storage.getItem('av.fix.v1')).toBeNull();
     expect(later.messages.at(-1)).toBe('');

@@ -74,7 +74,7 @@ function setupFieldSwitch() {
     if (commit === true) ops.writeUrl('replace');
   });
 
-  const mapZoomIn = vi.fn(), mapZoomOut = vi.fn(), mapJumpTo = vi.fn(), locationClear = vi.fn();
+  const mapZoomIn = vi.fn(), mapZoomOut = vi.fn(), mapJumpTo = vi.fn(), locationClear = vi.fn(() => true);
   const pointClose = vi.fn(), pointOpen = vi.fn(async (_at, _mode, done?: () => void) => { done?.(); });
   const ctx = {
     store, startup, history,
@@ -308,6 +308,30 @@ it('clearLocationData clears saved location, camera, recent places and routes wi
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('suppresses late site resolution until the next point visit and reports incomplete clears', () => {
+  const test = setupFieldSwitch();
+  vi.stubGlobal('localStorage', test.storage);
+  const site = { name: 'Annecy', lat: 45.86, lon: 6.21 };
+  const prefs = test.startup.preferences;
+  try {
+    test.commands.clearLocationData();
+    prefs.rememberSite(1, site);
+    expect(prefs.recentSites()).toEqual([]);
+    prefs.rememberSite(2, site);
+    expect(prefs.recentSites()).toEqual([site]);
+    const remove = test.storage.removeItem;
+    test.storage.removeItem = key => {
+      if (key === 'preview-recent-sites') throw new Error('blocked');
+      remove(key);
+    };
+    test.storage.setItem(ROUTE_RECENT_KEY, 'old');
+    test.commands.clearLocationData();
+    expect(test.store.view.notices.value.hint).toBe('Couldn\'t clear all location data');
+    expect(test.storage.getItem(ROUTE_RECENT_KEY)).toBeNull();
+    expect(prefs.recentSites()).toEqual([site]);
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it('clearLocationData keeps a route opening from a link and one set aside before the planner loads', () => {

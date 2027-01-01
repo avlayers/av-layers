@@ -5,7 +5,8 @@ import type { PointViewMode, WindgramTheme } from '@av/windgram';
 import { THEME_STORAGE_KEY, DEFAULT_THEME, parseMapTheme, type MapTheme } from '../themes/registry';
 import { WG_THEME_STORAGE_KEY, DEFAULT_CHART_THEME, parseChartTheme } from '../themes/windgram';
 import type { Site } from '../features/sites/site-catalog';
-import { parseSites } from '@av/packs/places';
+import { removeStored } from '../platform/storage';
+import { RECENT_SITES, parseSites, withSite } from '@av/packs/places';
 import { RECENT_SITES_KEY } from '@av/versions';
 import { firstVisitCamera } from '../features/navigation/query-model';
 import { previewQuery } from '../features/navigation/url-state';
@@ -57,9 +58,9 @@ interface Preferences {
   /** Stores the view a URL describes, which a bare open starts on (`stored-view.ts`). */
   setView(params: URLSearchParams, auto: ModelId | null): void;
   /** Removes the stored view and, in this tab, stores none while the map stays at the camera of `params`. */
-  clearView(params: URLSearchParams): void;
-  setRecentSites(sites: readonly Site[]): void;
-  clearRecentSites(): void;
+  clearView(params: URLSearchParams): boolean;
+  rememberSite(session: number, site: Site): void;
+  clearRecentSites(session?: number): boolean;
 }
 
 type PreviewQuery = ReturnType<typeof previewQuery>;
@@ -169,7 +170,8 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   const { first = null, now = Date.now(), reducedMotion = prefersReducedMotion(), language = '', zone = browserTimeZone() } = env;
   const read = (key: string): string | null => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
   const write = (key: string, value: string): void => { try { storage?.setItem(key, value); } catch { /* ignore */ } };
-  const remove = (key: string): void => { try { storage?.removeItem?.(key); } catch { /* ignore */ } };
+  // One entry per point visit. A catalog response may arrive after Clear.
+  let recorded: number | undefined;
   // The camera Clear location data left the map at: an hour or layer change there writes the same view back.
   let clearedAt: string | null = null;
   const cameraKey = (params: URLSearchParams) => ['lat', 'lon', 'z'].map(key => params.get(key)).join(' ');
@@ -188,8 +190,12 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     setTheme(theme) { write(THEME_STORAGE_KEY, theme); },
     setWindgramTheme(theme) { write(WG_THEME_STORAGE_KEY, theme); },
     setPointViewMode(mode) { write('preview-point-view', mode); },
-    setRecentSites(sites) { write(RECENT_SITES_KEY, JSON.stringify(sites)); },
-    clearRecentSites() { remove(RECENT_SITES_KEY); },
+    rememberSite(session, site) {
+      if (recorded === session) return;
+      recorded = session;
+      write(RECENT_SITES_KEY, JSON.stringify(withSite(preferences.recentSites(), site).slice(0, RECENT_SITES)));
+    },
+    clearRecentSites(session) { recorded = session; return removeStored(storage, RECENT_SITES_KEY); },
     setWind(state, fixedHeight, fixedMslHeight, reference) { write(WIND_STORAGE_KEY, serializeWindPreferences(state, fixedHeight, fixedMslHeight, reference)); },
     setFields(fields) { write(FIELDS_STORAGE_KEY, JSON.stringify(fields)); },
     setView(params, auto) {
@@ -197,7 +203,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
       clearedAt = null;
       storeView(storage, params, auto);
     },
-    clearView(params) { clearStoredView(storage); clearedAt = cameraKey(params); }
+    clearView(params) { clearedAt = cameraKey(params); return clearStoredView(storage); }
   };
   const query = previewQuery(search, offline);
   const bare = bareOpen(new URLSearchParams(search), offline), stored = bare ? readStoredView(storage)?.camera ?? null : null;

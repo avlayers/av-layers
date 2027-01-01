@@ -35,7 +35,7 @@ interface LocationController {
   /** Forget revoked fixes. Only returning pilots refresh an allowed fix in the background. */
   prime(refresh: boolean): void;
   /** Erases the stored fix and any companion saved location state, stopping in-flight lookups. */
-  clear(): void;
+  clear(): boolean;
   reset(): void;
   dispose(): void;
 }
@@ -140,8 +140,15 @@ export function createLocationController(options: LocationControllerOptions): Lo
 
   const pointOf = (fix: Fix): Point => [fix.lon, fix.lat];
   /** Asks the device once and stores what it answers; a denial also erases the stored fix. */
+  let cleared = 0;
   function ask(precise: boolean, success: PositionCallback, failure: PositionErrorCallback): void {
-    navigator.geolocation.getCurrentPosition(position => { fixes.remember(fixOf(position)); success(position); }, error => {
+    const generation = cleared;
+    navigator.geolocation.getCurrentPosition(position => {
+      if (generation !== cleared) return;
+      fixes.remember(fixOf(position));
+      success(position);
+    }, error => {
+      if (generation !== cleared) return;
       if (error.code === 1) fixes.forget();
       failure(error);
     }, precise ? PRECISE : COARSE);
@@ -259,7 +266,7 @@ export function createLocationController(options: LocationControllerOptions): Lo
         askCoarse(() => {}, () => {});
       }).catch(() => { /* no permission state: the first tap asks */ });
     },
-    clear() { forget(); fixes.forget(); publish.busy(false); show(''); options.onClear?.(); },
+    clear() { ++cleared; forget(); const erased = fixes.forget(); publish.busy(false); show(''); options.onClear?.(); return erased; },
     reset() { forget(); publish.busy(false); show(''); },
     dispose: forget
   };

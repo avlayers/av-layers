@@ -1,7 +1,7 @@
 import { DAY_MS, MINUTE_MS } from '@av/contracts/time';
 import { EQUATOR_M_PER_DEGREE } from '@av/contracts/longitude';
 import { FIX_KEY } from '@av/versions';
-import type { StorageLike } from '../navigation/stored-view';
+import { removeStored, type StorageLike } from '../../platform/storage';
 
 /** The pilot's last known position, kept across visits so a tap jumps before the device answers, as map apps do. */
 export interface Fix {
@@ -50,15 +50,15 @@ export interface FixStore {
   last(): Fix | null;
   /** Keeps `fix` unless the held one is newer, as new and tighter, or on screen and inside a wide `fix`. */
   remember(fix: Fix): void;
-  forget(): void;
+  forget(): boolean;
 }
 
 export function createFixStore(storage: StorageLike | null, now: () => number = Date.now, maxAgeMs = MAX_FIX_AGE_MS): FixStore {
   let held: Fix | null = null;
   const expired = (fix: Fix, nowMs: number): boolean => nowMs - fix.atMs > maxAgeMs;
-  const forget = (): void => {
+  const forget = (): boolean => {
     held = null;
-    try { storage?.removeItem?.(FIX_KEY); } catch { /* blocked storage holds nothing */ }
+    return removeStored(storage, FIX_KEY);
   };
   const read = (): Fix | null => {
     const nowMs = now();

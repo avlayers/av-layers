@@ -1237,8 +1237,8 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     forget() {
       // Glide suspends the route without setting it aside: its Back brings the route back.
       const keep = !!planner || (suspended !== null && (routeAside.peek() || glideOpen.peek()));
-      clearStoredRoutes(keep);
       if (!keep) { closed = suspended = null; wrote = null; }
+      return clearStoredRoutes(keep);
     },
     escape: () => planner?.escape() ?? false,
     key: event => planner?.key(event) ?? false,

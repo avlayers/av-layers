@@ -1,6 +1,5 @@
 import { computed, effect, untracked } from '@preact/signals';
 import { AUTO_MODEL_ID, drawableFrames, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type GeoPoint, type PinnedBuild } from '@av/client';
-import { RECENT_SITES, withSite } from '@av/packs/places';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
@@ -511,7 +510,10 @@ export function createPreviewApp(options: {
       siteAt: (at, session) => {
         const launch = catalog?.launchAt(at) ?? null;
         const saved = ctx.savedPlaces.at(at);
-        if (launch?.name) return { site: launch, saved: saved !== null };
+        if (launch?.name) {
+          startup.preferences.rememberSite(session, launch);
+          return { site: launch, saved: saved !== null };
+        }
         if (saved) {
           ensureFacing(saved, session);
           // A catalog row with an empty name must not replace the saved title.
@@ -526,16 +528,9 @@ export function createPreviewApp(options: {
       },
       siteChanged: () => {
         ops.writeUrl('replace');
-        const at = live.point?.site(), site = at && catalog?.launchAt(at);
-        if (site?.name) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
         sites?.refit();
       },
-      viewChanged: mode => {
-        const pushed = ops.writeUrl(mode);
-        const at = live.point?.site(), site = at && catalog?.launchAt(at);
-        if (site?.name) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
-        return pushed;
-      },
+      viewChanged: mode => ops.writeUrl(mode),
       pointMoved: at => ops.syncTimeZone(at ?? undefined),
       destroyed: () => state.destroyed
     });
