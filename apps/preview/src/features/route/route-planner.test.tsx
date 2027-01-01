@@ -2504,6 +2504,31 @@ describe('XC route suggestions', () => {
     } finally { session.restore(null, false); }
   });
 
+  it('does not issue a late suggestion error after leaving the planner', async () => {
+    let hold = false;
+    const pending = deferred<void>();
+    vi.doMock('./route-suggestions', async () => {
+      if (hold) await pending.promise;
+      throw new Error('Lost signal');
+    });
+    const { session, button, hint } = suggestionSession();
+    try {
+      await waitFor(() => expect(button('[title="Suggest XC route"]').disabled).toBe(false));
+      hold = true;
+      button('[title="Suggest XC route"]').click();
+      await waitFor(() => expect(button('[title="Suggest XC route"]').disabled).toBe(true));
+      session.restore(null, false);
+      pending.resolve();
+      await vi.dynamicImportSettled();
+      expect(hint).not.toHaveBeenCalledWith("Couldn't suggest a route");
+    } finally {
+      pending.resolve();
+      session.restore(null, false);
+      vi.doUnmock('./route-suggestions');
+      await import('./route-suggestions');
+    }
+  });
+
   it('does not apply an invisible task when the controls fail to load', async () => {
     vi.doMock('./route-suggestions', () => { throw new Error('Lost signal'); });
     const { session, planner, request, button, hint, selectFrame } = suggestionSession();
