@@ -7,7 +7,7 @@ import { S } from '@av/state';
 import { glideAt, glideNow } from '../src/glide/model.ts';
 import { glideStart } from '../src/glide/start.ts';
 import { changed, eachHour, go, open, settle, use } from './app.ts';
-import { calm, calmWeek } from './weather.ts';
+import { calm as calmHour, calmWeek } from './weather.ts';
 
 const FLAT = 1200;
 /* the same tiles give the same ground */
@@ -116,7 +116,7 @@ async function tailwindGoal(headwindFrom: number): Promise<Judged[]> {
   S.limits = { wind: kmh(60), gust: kmh(80) };
   try {
     await glideWest(searchRadius(elfer()) / 1000 + 10, [], 2700);
-    const week = eachHour((hour, t) => calm(hour, { from: t < headwindFrom ? 90 : 270, speed: 28 }));
+    const week = eachHour((hour, t) => calmHour(hour, { from: t < headwindFrom ? 90 : 270, speed: 28 }));
     const along: Feed['along'] = ([at], choice, first) =>
       mapReading(week.along([at!, at!], choice, first), days => ({ at: (_, ms) => days.at(at!, ms) }));
     use(changed({ ...groundIn([]), along }, week));
@@ -126,7 +126,6 @@ async function tailwindGoal(headwindFrom: number): Promise<Judged[]> {
     return [still, glideNow()!, glideAt(headwindFrom)!];
   } finally {
     S.limits = limits;
-    S.glide.still = false;
   }
 }
 type Judged = NonNullable<ReturnType<typeof glideAt>>;
@@ -140,6 +139,8 @@ it('knows no verdict for a goal past that ground at an hour whose tailwind reach
 });
 it('has a goal out of reach past that ground if the tailwind line meets a ridge on the way', async () => {
   ridgeKm = 30;
-  const [, tailwind] = await tailwindGoal(S.t + 3).finally(() => (ridgeKm = null));
+  const [, tailwind] = await tailwindGoal(S.t + 3).finally(() => {
+    ridgeKm = null;
+  });
   expect(tailwind).toMatchObject({ verdict: 'no', line: null });
 });
