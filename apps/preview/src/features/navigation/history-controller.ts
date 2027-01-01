@@ -124,8 +124,8 @@ interface HistoryController {
   holdLayer(): void;
   /** Drops that entry once the last layer has closed in the app. */
   releaseLayer(): void;
-  /** In-app Back or Forward by `delta` entries, stepping over a held layer entry. */
-  traverse(delta: number): void;
+  /** Step over a held layer entry. If the browser refuses the traversal, finish locally. */
+  traverse(delta: number, fallback?: () => void): void;
   /** Classifies a popstate for `handle`, then runs the work that waited for it. */
   popped(handle: (kind: PopKind) => void): void;
 }
@@ -150,18 +150,26 @@ export function createHistoryController(host: HistoryHost, offline: boolean): Hi
     clearTimeout(timer);
     while (!popping && queue.length) queue.shift()!();
   };
-  const pop = () => {
-    popping = true;
-    timer = setTimeout(settle, POP_WAIT_MS);
-    host.go?.(-1);
-  };
   const later = (work: () => void) => { if (popping) { queue.push(work); return true; } return false; };
   // Browsers can rate-limit writes. Only a committed entry can own a Back step.
   const commit = (mode: 'push' | 'replace', url: string, data: unknown): boolean => {
     try { host[mode](url, data); return true; } catch { return false; }
   };
-  // A reload or a restored tab with a layer's entry current: nothing is open, so the entry becomes a plain one.
-  if (host.state && held(host.state())) commit('replace', here(), { ...(host.state() as object), [LAYER]: false });
+  const go = (delta: number): boolean => {
+    if (!host.go) return false;
+    try { host.go(delta); return true; } catch { return false; }
+  };
+  // A reload or a blocked pop leaves the layer's entry current with nothing open.
+  const clearLayer = () => {
+    const state = host.state?.();
+    if (held(state)) commit('replace', here(), { ...(state as object), [LAYER]: false });
+  };
+  clearLayer();
+  const pop = () => {
+    popping = true;
+    timer = setTimeout(settle, POP_WAIT_MS);
+    if (!go(-1)) { clearLayer(); settle(); }
+  };
   const write: HistoryController['write'] = (state, mode, view, committed) => {
     if (active !== null) return false;
     // A point opened mid-pop closes locally. Reuse a held layer entry or replace the current one.
@@ -196,12 +204,13 @@ export function createHistoryController(host: HistoryHost, offline: boolean): Hi
       armed = false;
       if (onEntry()) pop();
     },
-    traverse(delta) {
-      if (later(() => controller.traverse(delta))) return;
+    traverse(delta, fallback) {
+      if (later(() => controller.traverse(delta, fallback))) return;
       // From a held entry, one more step back passes it; the layer stays open without one.
+      const wasArmed = armed;
       const by = armed && delta < 0 && onEntry() ? delta - 1 : delta;
       armed = false;
-      host.go?.(by);
+      if (!go(by)) { armed = wasArmed; fallback?.(); }
     },
     popped(handle) {
       if (popping) { popping = false; clearTimeout(timer); handle('swallow'); settle(); return; }

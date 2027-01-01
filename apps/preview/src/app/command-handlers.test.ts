@@ -631,14 +631,16 @@ it('closes and collapses a pushed card by stepping through history, so a pop und
   const test = setupFieldSwitch();
   const traverse = vi.spyOn(test.ctx.history, 'traverse').mockImplementation(() => {});
   const point = test.ctx.live.point as unknown as Record<string, unknown>;
-  Object.assign(point, { cardPushed: () => true, expandedPushed: () => true, fullPushed: () => true });
+  const collapse = vi.fn();
+  Object.assign(point, { collapse, cardPushed: () => true, expandedPushed: () => true, fullPushed: () => true });
   test.commands.closePoint!();
-  expect(traverse).toHaveBeenLastCalledWith(-3);
+  expect(traverse).toHaveBeenLastCalledWith(-3, test.pointClose);
   test.commands.collapsePoint!();
-  expect(traverse).toHaveBeenLastCalledWith(-2);
+  expect(traverse).toHaveBeenLastCalledWith(-2, collapse);
   Object.assign(point, { expandedPushed: () => false });
   test.commands.closePoint!();
-  expect(traverse).toHaveBeenLastCalledWith(-1);
+  expect(traverse).toHaveBeenLastCalledWith(-1, test.pointClose);
+  expect(collapse).not.toHaveBeenCalled();
   expect(test.pointClose).not.toHaveBeenCalled();
 });
 

@@ -26,7 +26,7 @@ function setup(shown: GeoPoint | null = null, center = site) {
   store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id, mapReady: true });
   const writes: { mode: string; search: string }[] = [];
   const write = (mode: string, url: string) => { location.search = new URL(url, 'https://preview.test').search; writes.push({ mode, search: location.search }); };
-  const history = createHistoryController({ pathname: () => '/', search: () => location.search, push: url => write('push', url), replace: url => write('replace', url) }, false);
+  const history = createHistoryController({ pathname: () => '/', search: () => location.search, push: url => write('push', url), replace: url => write('replace', url), go() {} }, false);
   const ops = {} as PreviewOps;
   const point = {
     at: () => shown,

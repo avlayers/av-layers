@@ -128,6 +128,29 @@ describe('layer entry', () => {
 
   const field = { ...state, layer: 'star-rating' as const };
 
+  it('turns a layer into a plain entry without waiting when the browser refuses to pop it', () => {
+    const { history, host, at } = browser();
+    history.holdLayer();
+    host.go.mockImplementationOnce(() => { throw new DOMException('limited', 'SecurityError'); });
+    history.releaseLayer();
+    expect(at().state).toMatchObject({ avLayer: false, avView: { kind: 'point' } });
+    expect(history.write(field, 'replace')).toBe(true);
+    history.releaseLayer();
+    expect(host.go).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a local fallback with a queued traversal', () => {
+    const { history, host, deliver } = browser();
+    history.holdLayer();
+    history.releaseLayer();
+    const fallback = vi.fn();
+    host.go.mockImplementationOnce(() => { throw new DOMException('limited', 'SecurityError'); });
+    history.traverse(-1, fallback);
+    expect(fallback).not.toHaveBeenCalled();
+    deliver();
+    expect(fallback).toHaveBeenCalledOnce();
+  });
+
   it('holds one entry for any number of layers; system Back leaves it as a layer pop', () => {
     const test = browser();
     test.history.holdLayer();
