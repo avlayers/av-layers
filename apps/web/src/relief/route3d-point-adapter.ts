@@ -244,13 +244,13 @@ function buildDaySeries(
 export function buildV2Point3DData(
   open: OpenView,
   basemapOverride: Route3DBasemap | null,
-  isDrawn = true
+  isSharp = true
 ): V2Point3DBuilt {
   const center = resolveAnchorCenter(open);
   const ll = latLon(center.at);
   const radius = radiusOf(center.at);
-  // A launch knows its own height, so its ground loads after the first frame, which needs the network more.
-  const needsRelief = isDrawn || open.kind === 'glide' || !center.spot;
+  // A launch knows its own height, so its ground loads once the 3D ground is sharp, which needs the network more.
+  const needsRelief = isSharp || open.kind === 'glide' || !center.spot;
   const relief: Relief | null = needsRelief
     ? (valueOf(feed().relief(boxAround(center.at, radius), GROUND_CELL)) ?? null)
     : null;
