@@ -113,12 +113,12 @@ function xcStatus(): Status | null {
   return null;
 }
 
-/** A saved area stopped short while nothing downloads, as v1's warning: also without a worker or once its run ran out. Read on a device that keeps areas only, so no other page loads their engine. */
+/** A saved area stopped short while nothing downloads, as v1's warning: also without a worker or once its run ran out, so an expired area shows it until the 4 s check starts its update. Read on a device that keeps areas only, so no other page loads their engine. */
 function areasStatus(): Status | null {
   if (!keepsPacks()) return null;
   const areas = valueOf(feed().areas());
   if (!areas || areas.busy || !areas.list.some(({ status }) => status === 'stopped')) return null;
-  return { icon: 'off', from: '', label: 'Saved area stopped', act: 'area-retry', action: 'Download again' };
+  return { icon: 'off', from: 'Area', label: 'Saved area stopped', act: 'area-retry', action: 'Download again' };
 }
 
 export interface Lost {

@@ -7,7 +7,23 @@ import { act, clockNow, S } from '@av/state';
 import { mapStyle } from '@av/tokens';
 import { PACKS_KEY } from '@av/versions';
 import { drawShade } from '../src/map/shade.ts';
-import { assets, changed, find, findAll, fullFeed, go, has, nameOf, NOON, open, sheetOf, tap, use } from './app.ts';
+import {
+  assets,
+  changed,
+  find,
+  findAll,
+  fullFeed,
+  go,
+  has,
+  nameOf,
+  NOON,
+  open,
+  settle,
+  sheetOf,
+  tap,
+  textOf,
+  use
+} from './app.ts';
 
 const all = valueOf(fullFeed.areas())!;
 const byId = (id: string): SavedArea => all.list.find(area => area.id === id)!;
@@ -240,6 +256,16 @@ describe('the status line', () => {
     await open();
     await tap('.signal button');
     expect(document.querySelector('[data-act="area-retry"]')).toBeNull();
+  });
+  it('puts a forecast status first and lists the stopped area after it', async () => {
+    localStorage.setItem(PACKS_KEY, '1');
+    use(withAreas({ list: [stopped], busy: false }));
+    await open();
+    S.model = 'arome';
+    await settle();
+    expect(textOf('.signal')).not.toBe('Area');
+    await tap('.signal button');
+    expect(textOf('dialog[open] p')).toMatch(/^Selected model .*\. Saved area stopped$/);
   });
   it('reads no areas on a device that keeps none', async () => {
     const areas = vi.fn(() => ready({ ...all, list: [stopped], busy: false }));
