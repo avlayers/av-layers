@@ -799,7 +799,8 @@ describe('Option A launch-fit, map mark, and PointCard WindRose agreement (#465)
       descriptors: { maxSampleValues: 256, layers: { ...starLayer, 'wind-gust-10m': { timeSupport: 'valid-time' } } },
       frames: [
         { id: 'f1', validTime: '2026-12-08T12:00:00Z', intervalStart: '2026-12-08T12:00:00Z', intervalEnd: '2026-12-08T13:00:00Z' },
-        { id: 'f2', validTime: '2026-12-08T13:00:00Z', intervalStart: '2026-12-08T13:00:00Z', intervalEnd: '2026-12-08T14:00:00Z' }
+        { id: 'f2', validTime: '2026-12-08T13:00:00Z', intervalStart: '2026-12-08T13:00:00Z', intervalEnd: '2026-12-08T14:00:00Z' },
+        { id: 'f3', validTime: '2026-12-08T14:00:00Z', intervalStart: '2026-12-08T14:00:00Z', intervalEnd: '2026-12-08T15:00:00Z' }
       ]
     }
   } as unknown as PinnedBuild;
@@ -910,8 +911,8 @@ describe('Option A launch-fit, map mark, and PointCard WindRose agreement (#465)
       ui = verdicts(makeFrame(0, -14 / 3.6, 20 / 3.6), null);
       expect(ui.rose.off).toBe(true);
 
-      // 6. Missing gust: on-sector with valid aloft stays plain and the card holds no gust.
-      ground = { mps: 15 / 3.6, fromDeg: 180 }; aloft = { mps: 15 / 3.6, fromDeg: 180 }; gustMps = null; frame = 'f1';
+      // 6. A new hour without a gust stays plain even with valid aloft.
+      ground = { mps: 15 / 3.6, fromDeg: 180 }; aloft = { mps: 15 / 3.6, fromDeg: 180 }; gustMps = null; frame = 'f3';
       channel.refit();
       await vi.advanceTimersByTimeAsync(601);
       expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_PLAIN, FIT_PLAIN]);
@@ -1021,4 +1022,43 @@ describe('Option A launch-fit, map mark, and PointCard WindRose agreement (#465)
       vi.useRealTimers();
     }
   });
+});
+
+it('restores the same map and search checks on a return, refits new wind and clears a withdrawn run', async () => {
+  vi.useFakeTimers();
+  const map = fakeMap(), site = { lat: 46, lon: 7 }, build = gustBuild();
+  let frame = 'f1', direction = 180, withdrawn = false;
+  let signal!: () => void;
+  const stop = vi.fn();
+  const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({
+    index, sample: { frames: [{ id: request.frames[0], layers: { ...clearLayers,
+      'wind-gust-10m': { status: 'valid', value: request.frames[0] === 'f1' ? 5 : 15 } } }] }
+  })) }));
+  const wind = () => ({ key: {}, frame, buildId: 'b1', validMs: 0, sample: () => ({ mps: 4, fromDeg: direction }) });
+  const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(async url => bodies[Number(/(\d+)\.json$/.exec(url)![1])]), 24, () => {}, wind, {
+    api: { samples, isWithdrawn: () => withdrawn, onWithdrawal: (listener: () => void) => { signal = listener; return stop; } } as never,
+    current: () => ({ build, frame }),
+    gust: async () => gustReader(async () => new globalThis.Map([[spotKey(site), 18]]))
+  });
+  const marks = () => {
+    const search = channel.marksFor();
+    return [map.states[0], search.mark(site), map.hazards[0], search.hazard(site), search.wind(site)?.gustMps];
+  };
+  try {
+    await vi.advanceTimersByTimeAsync(601);
+    const first = marks();
+    expect(first).toEqual([FIT_ON, FIT_ON, 'clear', 'clear', 5]);
+    frame = 'f2'; channel.refit(); await vi.advanceTimersByTimeAsync(601);
+    expect(marks()).toEqual([FIT_PLAIN, FIT_PLAIN, 'hazard', 'hazard', 15]);
+    frame = 'f1'; channel.refit();
+    expect(marks()).toEqual(first);
+    frame = 'f2'; channel.refit();
+    direction = 0; frame = 'f1'; channel.refit();
+    expect(marks()).toEqual([FIT_OFF, FIT_OFF, 'clear', 'clear', 5]);
+    withdrawn = true; signal();
+    expect(marks()).toEqual([FIT_PLAIN, FIT_PLAIN, 'unknown', 'unknown', null]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(samples).toHaveBeenCalledTimes(2);
+  } finally { channel.destroy(); vi.useRealTimers(); }
+  expect(stop).toHaveBeenCalledOnce();
 });

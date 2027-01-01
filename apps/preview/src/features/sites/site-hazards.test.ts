@@ -638,3 +638,99 @@ it('agrees with assessHour on night hazards from star-rating v12', async () => {
   }
   hazards.cancel();
 });
+
+describe('returning to an hour', () => {
+  function setup() {
+    vi.useFakeTimers();
+    const samples = vi.fn(async (_build: PinnedBuild, { points, frames }: { points: GeoPoint[]; frames: string[] }) => ({
+      points: points.map((_, index) => ({ index, sample: { frames: [frame(frames[0]!, {
+        'wind-gust-10m': { status: 'valid', value: frames[0] === 'a' ? 11 : 15 }
+      })] } }))
+    }));
+    const isWithdrawn = vi.fn(() => false);
+    return { samples, isWithdrawn, hazards: new SiteHazards({ samples, isWithdrawn } as never, vi.fn()) };
+  }
+
+  it('restores the raw gust, verdict and caution synchronously and queues only new exact coordinates', async () => {
+    const { hazards, samples } = setup();
+    const near = { ...site, lat: site.lat + 0.000001 };
+    expect(spotKey(site)).toBe(spotKey(near));
+    hazards.update(build, 'a', [site]);
+    await vi.advanceTimersByTimeAsync(600);
+    hazards.update(build, 'b', [site]);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(hazards.mark(site)).toBe('hazard');
+    hazards.update(build, 'a', [{ ...site }]);
+    expect([hazards.mark(site), hazards.gust(site), hazards.caution(site)]).toEqual(['clear', 39.6, true]);
+    expect(hazards.evaluated(near)).toBe(false);
+    expect(hazards.samplesPending).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    hazards.update(build, 'a', [site, near]);
+    await vi.advanceTimersByTimeAsync(599);
+    expect(samples).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(samples.mock.calls[2]![1].points).toEqual([near]);
+    hazards.cancel();
+  });
+
+  it('discards all hours on model, run, layers, withdrawal or expiry changes', async () => {
+    const { hazards, samples, isWithdrawn } = setup();
+    const pinned = { ...build, expiresAtMs: Date.now() + 10_000 };
+    for (const change of [{ model: 'gfs' }, { buildId: 'b2' }, { layers: [...layers, 'storm-level'] }]) {
+      hazards.update(pinned, 'a', [site]); await vi.advanceTimersByTimeAsync(600);
+      expect(hazards.mark(site)).toBe('clear');
+      hazards.update({ ...pinned, manifest: { ...pinned.manifest, ...change } } as PinnedBuild, 'a', [site]);
+      expect(hazards.mark(site)).toBe('unknown');
+      hazards.update(pinned, 'a', [site]);
+      expect(hazards.evaluated(site)).toBe(false);
+    }
+    await vi.advanceTimersByTimeAsync(600);
+    isWithdrawn.mockReturnValue(true);
+    hazards.update(pinned, 'a', [site]);
+    expect([hazards.evaluated(site), hazards.samplesPending]).toEqual([false, false]);
+    isWithdrawn.mockReturnValue(false);
+    hazards.update(pinned, 'a', [site]);
+    expect(hazards.evaluated(site)).toBe(false);
+    await vi.advanceTimersByTimeAsync(600);
+    vi.setSystemTime(pinned.expiresAtMs);
+    hazards.update(pinned, 'a', [site]);
+    expect([hazards.mark(site), hazards.samplesPending]).toEqual(['unknown', false]);
+    expect(samples).toHaveBeenCalledTimes(5);
+    hazards.cancel();
+  });
+
+  it('rejects a late, superseded A even after returning to A, and never reuses a rejection', async () => {
+    const { hazards, samples } = setup();
+    let finish!: (response: ReturnType<typeof result>) => void;
+    samples.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockRejectedValueOnce(Error('offline'));
+    hazards.update(build, 'a', [site]); await vi.advanceTimersByTimeAsync(600);
+    hazards.update(build, 'b', [site]); await vi.advanceTimersByTimeAsync(600);
+    hazards.update(build, 'a', [site]); await vi.advanceTimersByTimeAsync(600);
+    finish(result(frame('a', { 'precip-rate': { status: 'valid', value: 10 } })));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hazards.mark(site)).toBe('clear');
+    hazards.update(build, 'b', [site]);
+    expect([hazards.evaluated(site), hazards.samplesPending]).toEqual([false, true]);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(hazards.mark(site)).toBe('hazard');
+    hazards.cancel();
+  });
+
+  it('shares 512 slots across hours and promotes a complete hit before eviction', async () => {
+    const { hazards } = setup();
+    const sites = Array.from({ length: 510 }, (_, i) => ({ lat: 46 + i / 10_000, lon: 7 }));
+    for (const hour of ['a', 'b']) {
+      hazards.update(build, hour, [site]); await vi.advanceTimersByTimeAsync(600);
+    }
+    hazards.update(build, 'a', [site]);
+    for (let i = 0; i < 10; i++) {
+      hazards.update(build, 'c', sites); await vi.advanceTimersByTimeAsync(600);
+    }
+    hazards.update(build, 'd', [site]); await vi.advanceTimersByTimeAsync(600);
+    hazards.update(build, 'b', [site]);
+    expect(hazards.evaluated(site)).toBe(false);
+    hazards.update(build, 'a', [site]);
+    expect(hazards.evaluated(site)).toBe(true);
+    hazards.cancel();
+  });
+});
