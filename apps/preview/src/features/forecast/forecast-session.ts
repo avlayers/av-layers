@@ -137,6 +137,13 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     settleSwitch = null;
     if (forecast().autoSwitching) writer.forecast({ autoSwitching: null });
   }
+  // A search may have moved the camera while the switch held its card and URL.
+  function keepBuild(failure?: string): boolean {
+    cancelSwitch();
+    if (failure) showHint(failure);
+    hooks.onUrl('replace');
+    return failure === undefined;
+  }
   let disposeExpiry = (): void => {}, destroyed = false;
   /** The last load could not reach the server and left no forecast; `retry` loads again. */
   let failed = false;
@@ -378,8 +385,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         return true;
       }
       if (staging && !forecast().expired && build) {
-        showHint(lost && !reached ? 'Auto unavailable — server unreachable' : 'Auto unavailable here');
-        return false;
+        return keepBuild(lost && !reached ? 'Auto unavailable — server unreachable' : 'Auto unavailable here');
       }
       if (!expired && intent().model === AUTO_MODEL_ID && build && build.expiresAtMs > options.now()) {
         hooks.onUrl('replace');
@@ -394,8 +400,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       if (request.signal.aborted) return false;
       const fetched = error === requestError;
       if (staging && !forecast().expired && build) {
-        showHint(switchFailureText(AUTO_MODEL_ID, error, fetched));
-        return false;
+        return keepBuild(switchFailureText(AUTO_MODEL_ID, error, fetched));
       }
       failed = fetched && !build && unreachable(error);
       if (!build) {
@@ -431,8 +436,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     if (!resolved && build && !expired && !intent().requestedRun && model === intent().model && model === build.manifest.model
       && (pendingModel || autoAbort || autoSwitching)) {
       // Returning to the model on screen cancels the switch without a new read.
-      cancelSwitch();
-      return true;
+      return keepBuild();
     }
     if (!resolved) finishSwitch(false);
     if (!resolved && build && !expired && model !== intent().model && (chosen || !intent().requestedRun)) {
@@ -522,8 +526,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       // A linked run that has gone opens the model's latest; the link's route and hour stay.
       if (run && isGoneRun(error)) { fallbackRunModel = model; writer.intent({ requestedRun: null }); return await load(model); }
       if (staging && build && !forecast().expired) {
-        showHint(switchFailureText(model, error, !answered));
-        return false;
+        return keepBuild(switchFailureText(model, error, !answered));
       }
       failed = !answered && unreachable(error);
       clearBuild(); reportFailure(failureText(error, !answered));

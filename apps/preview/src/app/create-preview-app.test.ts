@@ -137,6 +137,7 @@ import { resetSnowglobeState, snowglobeOpen } from './snowglobe-state';
 let timelineOptions: ClockOptions;
 let cancelled: { changed: boolean } | null;
 const clockCentre = vi.fn();
+type CameraMove = (camera: { center: [number, number]; zoom: number }, data?: object) => void;
 let map: {
   on(type: string, handler: (...args: never[]) => void): void;
   off(): void;
@@ -156,7 +157,9 @@ let map: {
   getSource(id: string): undefined;
   removeSource(id: string): void;
   getStyle(): object;
-  jumpTo(camera: { center: [number, number]; zoom: number }): void;
+  jumpTo: CameraMove;
+  flyTo?: CameraMove;
+  easeTo?: CameraMove;
   zoom: number;
   remove(): void;
   fire(type: string, event?: unknown): void;
@@ -1046,6 +1049,36 @@ describe('shows a model switch as busy, with its name', () => {
     expect(view.forecast.value).toMatchObject({ selectedFrame: selected.id, autoSwitching: null, pendingModel: null });
     expect(new URLSearchParams(location.search).get('t')).toBe(selected.validTime);
     expect(new URLSearchParams(location.search).get('model')).toBe(model);
+  });
+
+  it.each(['Auto miss', 'RRFS failure', 'RRFS cancellation'])('opens a searched launch on the retained forecast after %s', async outcome => {
+    const model = outcome === 'Auto miss' ? 'auto' : 'rrfs';
+    const { app, requests, build, location } = await onGfs();
+    mocks.publishPointOpen = true;
+    // An animated search resolves Auto at departure. Arrival skips a second probe.
+    map.flyTo = map.easeTo = map.jumpTo = ({ center, zoom }, data) => {
+      map.fire('movestart', data);
+      map.center = { lat: center[1], lng: center[0] };
+      map.zoom = zoom;
+      map.fire('moveend', data);
+    };
+    const manual = deferred<ReturnType<typeof liveBuild>>();
+    vi.spyOn(ApiClient.prototype, 'latest').mockReturnValueOnce(manual.promise);
+    const choosing = app.commands.selectModel(model);
+    if (model === 'auto') await until(() => expect(requests).toHaveLength(1));
+    app.commands.openSite({ name: 'Test launch', lat: 42.5001, lon: -98.2502 });
+    if (model === 'auto') {
+      await until(() => expect(requests).toHaveLength(2));
+      requests[1]!.resolve(null);
+      requests[0]!.resolve(null);
+    } else if (outcome === 'RRFS cancellation') {
+      await app.commands.selectModel('gfs');
+      manual.resolve(liveBuild({ model: 'rrfs' }));
+    } else manual.reject(new TypeError('Failed to fetch'));
+    await choosing;
+    await until(() => expect(app.store.view.point.value.open).toBe(true));
+    expect(mocks.point?.current).toMatchObject({ build, point: { lat: 42.5001, lon: -98.2502 } });
+    expect(new URLSearchParams(location.search).get('site')).toBe('42.50010,-98.25020');
   });
 
   const cachedPage = (name: 'pagehide' | 'pageshow') => window.dispatchEvent(Object.assign(new Event(name), { persisted: true }));
