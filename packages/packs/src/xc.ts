@@ -1,29 +1,18 @@
-import { boundsOverlap, type GeographicBounds } from '@av/contracts/geometry';
-import type { projectClientManifest } from '@av/contracts/manifest-client';
+import { boundsOverlap } from '@av/contracts/geometry';
 import { xcTileBounds } from '@av/contracts/xc-file';
 import { decodeValidatedXcTile } from '@av/client/xc';
+import type { OptionalSync } from './optional';
 import { pool } from './pool';
 
 /** Serialized to 1 lane: keeps peak transient memory to one 32 MiB raw inflate on iOS Jetsam and stays inside Worker 16 MiB response budget. */
 const XC_LANES = 1;
-
-interface XcSyncContext {
-  readonly cache: Cache;
-  readonly root: string;
-  readonly manifest: ReturnType<typeof projectClientManifest>['manifest'];
-  readonly bounds: GeographicBounds;
-  readonly ask: (url: string, signal: AbortSignal) => Promise<Response>;
-}
-
-/** Returns `true` once XC tiles are synced or confirmed absent (`no-xc`), or `false` when a later online top-up is needed. */
-export type XcSync = (context: XcSyncContext, signal: AbortSignal) => Promise<boolean>;
 
 /**
  * Best-effort sync of precomputed XC Reach tiles (`xc/0/0/0` overview and intersecting listed `xc/5/{x}/{y}` detail tiles)
  * into `buildCache(buildId)`. Serialized to 1 lane, validates every tile with `validateXcTile`, stops immediately on
  * `404 xc-not-ready` or `404 no-xc`, and never throws non-abort errors so core forecast sync and promotion stay unblocked.
  */
-export async function syncBuildXc(ctx: XcSyncContext, signal: AbortSignal): Promise<boolean> {
+export const syncBuildXc: OptionalSync = async (ctx, signal) => {
   const urlOf = (z: number, x: number, y: number) => `${ctx.root}/xc/${z}/${x}/${y}`;
   const load = async (z: number, x: number, y: number, lane: AbortSignal, cached?: Response): Promise<readonly number[] | boolean> => {
     const url = urlOf(z, x, y);
@@ -62,4 +51,4 @@ export async function syncBuildXc(ctx: XcSyncContext, signal: AbortSignal): Prom
   );
   signal.throwIfAborted();
   return done;
-}
+};

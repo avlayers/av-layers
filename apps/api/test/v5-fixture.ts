@@ -58,16 +58,15 @@ function denseMask(grid: Grid, maxZoom: number, active: (x: number, y: number) =
     }
   }
   return {
-    grid, bounds, maxZoom, tiles: new Uint8Array(Math.ceil(((4 ** (maxZoom + 1) - 1) / 3) / 8)),
+    grid, bounds, maxZoom,
     coverage: sparseCoverageFromDense({ width: grid.width, height: grid.height, wrapLongitude: grid.wrapLongitude, gridHash: hash(new TextEncoder().encode(canonicalGridJson(grid))), output, halo })
   };
 }
 
 interface SurfaceFixture { surface: ForecastSurfaceV5; mask: SparseCoverageMask; layout: ShardedSamplePackLayout; bytes: Uint8Array; objects: Map<string, Uint8Array>; shardSha: Map<string, string> }
 
-function buildSurface(product: ProductDefinition, grid: Grid, id: string, kind: 'native' | 'fine', layers: LayerId[], frameCount: number, active: (x: number, y: number) => boolean, value: (channel: number, x: number, y: number) => { value: number; flags: number }, prefix: string, masterZoom: number, coveredTile: boolean, groupFrames = frameCount): SurfaceFixture {
+function buildSurface(product: ProductDefinition, grid: Grid, id: string, kind: 'native' | 'fine', layers: LayerId[], frameCount: number, active: (x: number, y: number) => boolean, value: (channel: number, x: number, y: number) => { value: number; flags: number }, prefix: string, masterZoom: number, groupFrames = frameCount): SurfaceFixture {
   const mask = denseMask(grid, masterZoom, active, product.bounds);
-  if (coveredTile) mask.tiles[0] = 1;
   const description = describeSparseCoverage(mask, product);
   const coveragePrefix = `coverage/${description.hash}`;
   const channelCount = frameCount * layers.length, groups: { key: string; sha: string; bytes: Uint8Array; layout: ShardedSamplePackLayout; firstFrame: number; frames: number }[] = [];
@@ -106,7 +105,6 @@ function buildSurface(product: ProductDefinition, grid: Grid, id: string, kind: 
   const objects = new Map<string, Uint8Array>([
     [`${coveragePrefix}/manifest.json`, description.bytes],
     [`${coveragePrefix}/sparse.bin`, description.sparseBytes],
-    [`${coveragePrefix}/tiles.bin`, mask.tiles],
     ...groups.map(group => [group.key, group.bytes] as [string, Uint8Array])
   ]);
   return { surface, mask, layout, bytes, objects, shardSha: new Map(groups.map(group => [group.key, group.sha])) };
@@ -117,7 +115,6 @@ interface FixtureOptions {
   mapFrameCount?: number;
   framePrefix?: 'f' | 'h';
   cycleTime?: number;
-  coveredTile?: boolean;
   nativeLayers?: readonly LayerId[];
   nativeActive?: (x: number, y: number) => boolean;
   nativeValue?: (layer: LayerId, frame: number, x: number, y: number) => number | null;
@@ -126,7 +123,7 @@ interface FixtureOptions {
   sampleGroupFrames?: number;
 }
 
-export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE_GRID, bounds = BOUNDS, maxZoom = 1, renderZoom = maxZoom, buildId = '20261101T000000Z-00000000-0000-0000-0000-000000000001', frameHours = [1, 2], mapFrameCount, framePrefix = 'h', cycleTime = NOW, coveredTile = false, nativeLayers, nativeActive, nativeValue, nativeFlags, sampleGroupFrames }: FixtureOptions = {}) {
+export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE_GRID, bounds = BOUNDS, maxZoom = 1, renderZoom = maxZoom, buildId = '20261101T000000Z-00000000-0000-0000-0000-000000000001', frameHours = [1, 2], mapFrameCount, framePrefix = 'h', cycleTime = NOW, nativeLayers, nativeActive, nativeValue, nativeFlags, sampleGroupFrames }: FixtureOptions = {}) {
   const configuredNative = base.layers.filter(layer => layerSurface(layer) === 'native');
   const nativeChannels = nativeLayers ?? (configuredNative.length ? configuredNative : NATIVE_LAYERS);
   const product: ProductDefinition = { ...base, ...(nativeLayers ? { layers: [...FINE_LAYERS, ...nativeLayers] } : {}), grid, coverageId: 'native-mask', coverageDescription: 'Synthetic native surface', bounds, maxNativeZoom: renderZoom, supportHaloCells: 1, terrainSubdivisionFactor: 2 };
@@ -137,11 +134,11 @@ export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE
     const layer = channel % 2, frame = Math.floor(channel / 2);
     if (layer === 0) return x === 4 && y === 17 ? { value: 0, flags: 1 } : { value: 310.25 + frame * 10 + (y === 17 ? 10 : 0), flags: 4 };
     return x === 5 && y === 17 ? { value: 0, flags: 2 } : { value: 610.25 + frame * 10, flags: 8 };
-  }, prefix, maxZoom, coveredTile, sampleGroupFrames);
+  }, prefix, maxZoom, sampleGroupFrames);
   const native = buildSurface(product, grid, 'native', 'native', [...nativeChannels], frames.length, nativeActive ?? ((_x, y) => y >= 8 && y <= 10), (channel, x, y) => {
     const value = nativeValue ? nativeValue(nativeChannels[channel % nativeChannels.length]!, Math.floor(channel / nativeChannels.length), x, y) : 7 + channel;
     return { value: value ?? NaN, flags: nativeFlags?.(nativeChannels[channel % nativeChannels.length]!, Math.floor(channel / nativeChannels.length), x, y) ?? (value === null ? 2 : 0) };
-  }, prefix, maxZoom, coveredTile, sampleGroupFrames);
+  }, prefix, maxZoom, sampleGroupFrames);
   const layers = [...product.layers], surfaces = nativeLayers || configuredNative.length ? [fine.surface, native.surface] : [fine.surface];
   const provenance = json({
     version: 2, model, buildId, cycle,

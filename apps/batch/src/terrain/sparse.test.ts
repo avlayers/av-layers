@@ -43,9 +43,15 @@ function fixture(width = 3, height = 2, dy = -1 / height) {
 }
 
 function changedMetadata(input: ReturnType<typeof fixture>, coverage = input.coverage) {
-  const descriptor = JSON.parse(input.coverageDescriptor.toString()), sparse = encodeSparseCoverage(coverage), tiles = Uint8Array.of(1, 0, 0);
-  return { ...input, coverage, coverageDescriptor: Buffer.from(JSON.stringify({ ...descriptor, maxZoom: 2, policy: 'updated tile coverage',
-    files: { sparse: { bytes: sparse.length, sha256: sha256(sparse) }, tiles: { bytes: tiles.length, sha256: sha256(tiles) } } })) };
+  const descriptor = JSON.parse(input.coverageDescriptor.toString()), sparse = encodeSparseCoverage(coverage);
+  return { ...input, coverage, coverageDescriptor: Buffer.from(JSON.stringify({ ...descriptor, version: 3, maxZoom: 2, policy: 'updated coverage',
+    files: { sparse: { bytes: sparse.length, sha256: sha256(sparse) } } })) };
+}
+
+/** The descriptor builds wrote before #2113: version 2 also named a tile bitset. */
+function withTileBits(input: ReturnType<typeof fixture>) {
+  const descriptor = JSON.parse(input.coverageDescriptor.toString()), tiles = Uint8Array.of(1);
+  return { ...input, coverageDescriptor: Buffer.from(JSON.stringify({ ...descriptor, version: 2, files: { ...descriptor.files, tiles: { bytes: tiles.length, sha256: sha256(tiles) } } })) };
 }
 
 function seedCoverage(input: ReturnType<typeof fixture>): string {
@@ -120,8 +126,8 @@ describe('sparse terrain cache admission and progress', () => {
 });
 
 describe('sparse terrain metadata reuse', () => {
-  it('rekeys verified arrays without sampling and produces the exact cold-prepared bytes', async () => {
-    const input = fixture();
+  it.each([3, 2])('rekeys verified arrays from a version %i descriptor without sampling and produces the exact cold-prepared bytes', async version => {
+    const input = version === 2 ? withTileBits(fixture()) : fixture();
     hooks.sampleBatch = points => points.map(point => ({ elevationM: point.latitude * 123.456789 + point.longitude, source: 'dem' as const }));
     const source = await prepareSparseTerrain(input);
     seedCoverage(input);

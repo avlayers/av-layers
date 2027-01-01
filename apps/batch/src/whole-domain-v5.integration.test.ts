@@ -261,7 +261,7 @@ describe('whole-domain v5 production', () => {
   it.each(['bottom', 'lower-right', 'lower-left'] as const)('compares %s overlaps without intervening blocks', async direction => {
     const grid: RegularLatLonGrid = { kind: 'regular-latlon', width: 18, height: 18, earthRadiusM: 6371229, lon0: -180, lat0: 72, dx: 20, dy: -1, wrapLongitude: true };
     const configured: ProductDefinition = { ...product, grid, bounds: [-180, 55, 180, 72], frameHours: [2] };
-    const count = grid.width * grid.height, mask: CoverageMask = { grid, bounds: configured.bounds, maxZoom: 0, output: new Uint8Array(Math.ceil(count / 8)), halo: new Uint8Array(Math.ceil(count / 8)), tiles: Uint8Array.of(1) };
+    const count = grid.width * grid.height, mask: CoverageMask = { grid, bounds: configured.bounds, maxZoom: 0, output: new Uint8Array(Math.ceil(count / 8)), halo: new Uint8Array(Math.ceil(count / 8)) };
     for (let index = 0; index < count; index++) setBit(mask.output, index);
     const fineGrid = planWholeDomainGrid(grid, 2).fine, fineCells = fineGrid.width * fineGrid.height;
     const output = new Uint8Array(Math.ceil(fineCells / 8)), halo = new Uint8Array(output.length);
@@ -270,7 +270,7 @@ describe('whole-domain v5 production', () => {
       setBit(output, y * fineGrid.width + x);
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) setBit(halo, (y + dy) * fineGrid.width + x + dx);
     }
-    const fineMask: SparseCoverageMask = { grid: fineGrid, bounds: configured.bounds, maxZoom: 0, tiles: Uint8Array.of(1),
+    const fineMask: SparseCoverageMask = { grid: fineGrid, bounds: configured.bounds, maxZoom: 0,
       coverage: sparseCoverageFromDense({ width: fineGrid.width, height: fineGrid.height, wrapLongitude: true, gridHash: sha256(Buffer.from(canonicalGridJson(fineGrid))), output, halo }) };
     const storage = new MemoryStorage(), catalogRef = seedTerrainCatalog(storage), description = describeSparseCoverage(fineMask, configured);
     const provider = syntheticProvider(grid, { id: configured.source.configurationId, intervalHours: configured.intervalHours });
@@ -367,7 +367,7 @@ describe('whole-domain v5 production', () => {
     const pointer = store.objects.get(pointerKey)!.bytes.slice();
     const fine = surface(manifest, 'fine'), terrain = fine.terrain!;
     const terrainManifest = JSON.parse(Buffer.from(store.objects.get(terrain.key)!.bytes).toString()) as { files: { elevationM: Array<{ key: string }>; valid: Array<{ key: string }> } };
-    const dependencies = [fine.coverage.maskKey, fine.coverage.maskKey.replace('manifest.json', 'sparse.bin'), fine.coverage.maskKey.replace('manifest.json', 'tiles.bin'), terrain.key, terrainManifest.files.elevationM[0].key, terrainManifest.files.valid[0].key];
+    const dependencies = [fine.coverage.maskKey, fine.coverage.maskKey.replace('manifest.json', 'sparse.bin'), terrain.key, terrainManifest.files.elevationM[0].key, terrainManifest.files.valid[0].key];
     for (const key of dependencies) expect(gets.mock.calls.filter(([read]) => read === key)).toHaveLength(1);
     gets.mockRestore();
     const keys = [...dependencies, fine.samples.shards[0].key, `builds/gfs/${manifest.buildId}/map-data.json`];
@@ -770,7 +770,7 @@ describe('whole-domain v5 production', () => {
 
   it('acquires positive fine donors outside the public native mask without changing output support', async () => {
     const mask: CoverageMask = { grid: product.grid, bounds: product.bounds, maxZoom: 0,
-      output: new Uint8Array(Math.ceil(cells / 8)), halo: new Uint8Array(Math.ceil(cells / 8)), tiles: Uint8Array.of(1) };
+      output: new Uint8Array(Math.ceil(cells / 8)), halo: new Uint8Array(Math.ceil(cells / 8)) };
     setBit(mask.output, 0); setBit(mask.output, product.grid.width);
     const plan = planWholeDomainGrid(product.grid as RegularLatLonGrid, 2);
     const fine = fineCoverage();
@@ -1067,7 +1067,7 @@ describe('whole-domain v5 production', () => {
     const native = nativeSparseMask(nativeMask);
     const columns = { byteLength: 1000, workspaceBufferBytes: 1000, workspaceObjectBudgetBytes: 1000, outputBufferBytes: 1000 };
     const input = { product, plan, nativeBlocks: native.coverage.blockIds, nativeActive: active.length, nativeMask, fine,
-      nativeMaskBytes: nativeMask.output.byteLength + nativeMask.halo.byteLength + nativeMask.tiles.byteLength,
+      nativeMaskBytes: nativeMask.output.byteLength + nativeMask.halo.byteLength,
       frames: product.frameHours.length, nativeLayers: 1, fineLayers: 2, columns, terrainBytes: active.length * 5, maxLevels: 3, retainedGeometryFields: 0 };
     const admitted = admitWholeDomain(input);
     expect(admitted.violations).toEqual([]);

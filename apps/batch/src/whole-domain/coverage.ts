@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   assertSparseCoverageHalo, canonicalGridJson, coverageIndices, decodeSparseCoverage,
-  encodeSparseCoverage, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES,
+  encodeSparseCoverage, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES,
   parseBoundedJson, planWholeDomainGrid, SAMPLE_BLOCK_SIZE,
   sameGrid, sparseCoverageDescriptorSchema, sparseCoverageFromDense, wholeDomainDonorSupport, type CoverageMask,
   type ProductDefinition, type SparseCoverage, type SparseCoverageDescriptor, type SparseCoverageMask, type WholeDomainGrid
@@ -24,7 +24,7 @@ export async function stageFineCoverage(root: string, fine: { hash: string; byte
   const directory = join(root, 'coverage', fine.hash);
   await mkdir(directory, { recursive: true });
   const sparse = encodeSparseCoverage(fine.mask.coverage);
-  for (const [name, bytes] of [['manifest.json', fine.bytes], ['sparse.bin', sparse], ['tiles.bin', fine.mask.tiles]] as const) {
+  for (const [name, bytes] of [['manifest.json', fine.bytes], ['sparse.bin', sparse]] as const) {
     const path = join(directory, name);
     try { await writeFile(path, bytes, { flag: 'wx' }); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !(await readLocalFile(path, bytes.byteLength + 1, bytes.byteLength)).equals(Buffer.from(bytes))) throw error; }
@@ -38,7 +38,7 @@ function sparseCoverageFromMask(mask: CoverageMask): SparseCoverage {
 }
 
 export function nativeSparseMask(mask: CoverageMask): SparseCoverageMask {
-  return { grid: mask.grid, bounds: mask.bounds, maxZoom: mask.maxZoom, tiles: mask.tiles, coverage: sparseCoverageFromMask(mask) };
+  return { grid: mask.grid, bounds: mask.bounds, maxZoom: mask.maxZoom, coverage: sparseCoverageFromMask(mask) };
 }
 
 export async function writeNativeCoverage(root: string, mask: CoverageMask, product: ProductDefinition): Promise<{ mask: SparseCoverageMask; descriptor: SparseCoverageDescriptor; bytes: Uint8Array; hash: string }> {
@@ -58,12 +58,10 @@ export async function loadBundledFineCoverage(product: ProductDefinition, plan: 
   if (descriptor.gridHash !== sha256(canonicalGridJson(plan.fine)) || !sameGrid(descriptor.grid, plan.fine) || descriptor.id !== product.coverageId || JSON.stringify(descriptor.bounds) !== JSON.stringify(product.bounds) || descriptor.maxZoom < product.maxNativeZoom) throw new Error('Fine coverage does not match the configured whole-domain grid');
   const sparseBytes = await readLocalFile(`${directory}/sparse.bin`, MAX_SPARSE_COVERAGE_BYTES, descriptor.files.sparse.bytes);
   if (sparseBytes.byteLength !== descriptor.files.sparse.bytes || sha256(sparseBytes) !== descriptor.files.sparse.sha256) throw new Error('Fine sparse coverage integrity mismatch');
-  const tiles = await readLocalFile(`${directory}/tiles.bin`, MAX_COVERAGE_BITSET_BYTES, descriptor.files.tiles.bytes);
-  if (tiles.byteLength !== descriptor.files.tiles.bytes || sha256(tiles) !== descriptor.files.tiles.sha256) throw new Error('Fine tile coverage integrity mismatch');
   const coverage = decodeSparseCoverage(new Uint8Array(sparseBytes.buffer, sparseBytes.byteOffset, sparseBytes.byteLength), descriptor.gridHash);
   if (coverage.width !== plan.fine.width || coverage.height !== plan.fine.height || coverage.wrapLongitude !== plan.fine.wrapLongitude || !coverage.blockIds.length) throw new Error('Fine sparse coverage grid mismatch');
   assertSparseCoverageHalo(coverage);
-  return { mask: { grid: plan.fine, bounds: descriptor.bounds, maxZoom: descriptor.maxZoom, tiles: new Uint8Array(tiles), coverage }, descriptor, bytes, hash: sha256(bytes) };
+  return { mask: { grid: plan.fine, bounds: descriptor.bounds, maxZoom: descriptor.maxZoom, coverage }, descriptor, bytes, hash: sha256(bytes) };
 }
 
 export function* sparseActiveIndices(coverage: SparseCoverage): Generator<number> {

@@ -18,6 +18,7 @@ export { BESIDE, covers, reaches, type Areas, type Extent, type SavedArea } from
 export { solarDayIndex, solarDayWindow, type XcDay } from '@av/contracts/xc-day';
 export { clockAt, dayName, hourOfDay, type Clock } from './clock.ts';
 export { lightHours } from './light.ts';
+export { zoneNameBeside } from './zone-name.ts';
 export {
   dayOf,
   heldTo,

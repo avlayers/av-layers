@@ -15,7 +15,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_masks
 from grid_geometry import ProjectedFootprints
-from tile_pyramid import build_tiles, max_native_zoom
 
 BLOCK_SIZE = 16
 MASK_BYTES = 32
@@ -135,7 +134,7 @@ def build_hierarchy(settings, k, source):
     bounds = (coverage['west'], coverage['south'], coverage['east'], coverage['north'])
     if not (-180 <= bounds[0] < bounds[2] <= 180 and -90 <= bounds[1] < bounds[3] <= 90):
         raise ValueError('Expected non-crossing coverage bounds')
-    if not isinstance(coverage['maxNativeZoom'], int) or not 0 <= coverage['maxNativeZoom'] <= max_native_zoom():
+    if not isinstance(coverage['maxNativeZoom'], int) or not 0 <= coverage['maxNativeZoom'] <= build_masks.max_native_zoom():
         raise ValueError('Invalid maximum native zoom')
     grid_hash = hashlib.sha256(canonical_grid_json(fine).encode()).hexdigest()
     projected = ProjectedFootprints(fine, bounds) if fine['kind'] in ('lambert-conformal', 'rotated-latlon') else None
@@ -200,8 +199,7 @@ def build_hierarchy(settings, k, source):
         if 60 + len(blocks) * 72 > 256 * 1024 * 1024:
             raise ValueError('Sparse coverage exceeds byte limit')
         sparse = sparse_from_blocks(width, height, wrap, grid_hash, blocks)
-        tiles = build_tiles(output, fine, bounds, coverage['maxNativeZoom'])
-        return {'fine': fine, 'gridHash': grid_hash, 'sparseBytes': sparse, 'tilesBytes': tiles,
+        return {'fine': fine, 'gridHash': grid_hash, 'sparseBytes': sparse,
                 'activeCells': sum(sum((a | b).bit_count() for a, b in zip(out, halo)) for out, halo in blocks.values()),
                 'blockCount': len(blocks), 'source': {'dataset': build_masks.SOURCE_DATASET, 'release': build_masks.SOURCE_RELEASE,
                 'url': build_masks.SOURCE_URL, 'sha256': build_masks.SOURCE_SHA256, 'archiveBytes': build_masks.SOURCE_ARCHIVE_BYTES,
@@ -213,12 +211,11 @@ def build_hierarchy(settings, k, source):
 
 def descriptor(settings, k, result):
     coverage = settings['coverage']
-    return {'version': 2, 'id': coverage['id'], 'grid': result['fine'], 'gridHash': result['gridHash'],
+    return {'version': 3, 'id': coverage['id'], 'grid': result['fine'], 'gridHash': result['gridHash'],
             'bounds': [coverage['west'], coverage['south'], coverage['east'], coverage['north']],
             'policy': coverage['description'] + ' Fine ' + str(k) + 'x subdivision.', 'maxZoom': coverage['maxNativeZoom'],
             'supportHaloCells': 1, 'sampleLayout': {'format': 'cell-major-block-shards-v1', 'blockSize': 16},
-            'files': {name: {'bytes': len(result[key]), 'sha256': hashlib.sha256(result[key]).hexdigest()}
-                      for name, key in [('sparse', 'sparseBytes'), ('tiles', 'tilesBytes')]}}
+            'files': {'sparse': {'bytes': len(result['sparseBytes']), 'sha256': hashlib.sha256(result['sparseBytes']).hexdigest()}}}
 
 
 def main():
@@ -233,19 +230,17 @@ def main():
         raise SystemExit('Mask generation requires GEOS 3.13.1 and PROJ 9.5.1')
     settings = build_masks.model_settings(args.config, args.model)
     k = args.k if args.k is not None else settings.get('terrainSubdivisionFactor')
-    settings['coverage']['maxNativeZoom'] = max_native_zoom()
+    settings['coverage']['maxNativeZoom'] = build_masks.max_native_zoom()
     output = args.output or Path('packages/contracts') / settings['coverageDir'] / 'fine'
     result = build_hierarchy(settings, k, args.source)
     output.mkdir(parents=True, exist_ok=True)
-    for name, key in [('sparse.bin', 'sparseBytes'), ('tiles.bin', 'tilesBytes')]:
-        build_masks.write_atomic(output / name, result[key])
+    build_masks.write_atomic(output / 'sparse.bin', result['sparseBytes'])
     build_masks.write_atomic(output / 'manifest.json', json.dumps(descriptor(settings, k, result), separators=(',', ':')).encode())
     receipt = {'source': result['source'], 'grid': result['fine'], 'gridHash': result['gridHash'], 'k': k,
                'seaBufferMeters': settings['coverage']['seaBufferMeters'], 'files': descriptor(settings, k, result)['files'],
                'generator': {'path': 'scripts/masks/build_fine_masks.py', 'sha256': build_masks.sha256_file(Path(__file__)),
                              'policySha256': build_masks.sha256_file(Path(build_masks.__file__)), 'python': platform.python_version(),
                              'geometrySha256': build_masks.sha256_file(Path(__file__).with_name('grid_geometry.py')),
-                             'tilesSha256': build_masks.sha256_file(Path(__file__).with_name('tile_pyramid.py')),
                              'geos': build_masks.geos_version_string, 'proj': build_masks.proj_version_str,
                              'packages': {name: version(name) for name in ('shapely', 'pyproj', 'pyshp')},
                              'arguments': sys.argv[1:]}}

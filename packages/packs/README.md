@@ -23,6 +23,11 @@ await packs.add({ name: 'Annecy', bounds: [6, 45.6, 6.5, 46.1] });
 | `status`, `policy`, `places`, `keep` | What both apps decide alike: an area's status and list order, when areas update on their own, the places `sync` follows, the iOS tab warning |
 | `browser`, `off` | The page's session environment, and the `/sw-off.json` switch |
 
+An area also keeps two kinds of optional files of each run, once the API has them: XC tiles (`xc`) and the launch tiles of the
+area's launches (`launches`, fetched last, once the area is whole, for the launches its site tiles list inside its box, which for a route is the
+route's bounding box). A run is whole without them; `pendingOptional`
+marks what a later sync fetches. `syncLaunchPack`, for the launch page, fetches neither.
+
 The app passes its own origin, airspace release and storage, and chooses when to download. `worker`
 registers or removes its service worker, and `off` reads the switch that stops saved areas. [ADR 0006](../../docs/decisions/0006-service-worker.md) has the rules of the worker, and
 [pack sizes](../../docs/research/offline-pack-sizing.md) the measurements behind the lanes and estimates.

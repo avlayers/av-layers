@@ -16,16 +16,16 @@ export const MAX_GRID_CELLS = 4_000_000;
 const blob = z.object({ bytes: z.number().check(z.int(), z.positive(), z.lte(MAX_COVERAGE_BITSET_BYTES)), sha256: z.string().check(z.regex(/^[a-f0-9]{64}$/)) });
 /** Hash the exact UTF-8 descriptor bytes; all bitsets live beneath that content identity. */
 export const coverageDescriptorSchema = z.object({
-  version: z.literal(1), id: z.string().check(z.minLength(1), z.maxLength(128)), grid: gridSchema,
+  version: z.literal(2), id: z.string().check(z.minLength(1), z.maxLength(128)), grid: gridSchema,
   bounds: z.tuple([z.number(), z.number().check(z.gte(-90), z.lte(90)), z.number(), z.number().check(z.gte(-90), z.lte(90))]),
   policy: z.string().check(z.minLength(1), z.maxLength(4096)), maxZoom: z.number().check(z.int(), z.gte(0), z.lte(MAX_NATIVE_ZOOM)),
   supportHaloCells: z.number().check(z.int(), z.gte(0), z.lte(64)),
   sampleLayout: z.object({ format: z.literal('cell-major-blocks-v1'), blockSize: z.literal(SAMPLE_BLOCK_SIZE) }),
-  files: z.object({ output: blob, halo: blob, tiles: blob })
+  files: z.object({ output: blob, halo: blob })
 }).check(z.superRefine((value, context) => {
   const cells = value.grid.width * value.grid.height;
-  const cellBytes = Math.ceil(cells / 8), tileBytes = Math.ceil(((4 ** (value.maxZoom + 1) - 1) / 3) / 8);
-  if (!Number.isSafeInteger(cells) || cells > MAX_GRID_CELLS || value.files.output.bytes !== cellBytes || value.files.halo.bytes !== cellBytes || value.files.tiles.bytes !== tileBytes) {
+  const cellBytes = Math.ceil(cells / 8);
+  if (!Number.isSafeInteger(cells) || cells > MAX_GRID_CELLS || value.files.output.bytes !== cellBytes || value.files.halo.bytes !== cellBytes) {
     context.addIssue({ code: 'custom', message: 'Coverage bitset dimensions exceed the admitted layout or disagree with the grid' });
   }
   const [west, south, east, north] = value.bounds;
@@ -49,12 +49,12 @@ const sparseDescriptorChecks = z.superRefine((value: { bounds: readonly [number,
     context.addIssue({ code: 'custom', message: 'Invalid sparse coverage dimensions or bounds' });
   }
 });
-/** The descriptor builds write: version 2 still names `tiles.bin`, the old raster map's tile bitset (#2113). */
-export const sparseCoverageDescriptorSchema = z.strictObject({ version: z.literal(2), ...sparseDescriptorFields, files: z.strictObject({ sparse: sparseFile, tiles: blob }) }).check(sparseDescriptorChecks);
-/** Any retained build's descriptor: version 2, or version 3 without `tiles`. */
+/** The descriptor builds write. */
+export const sparseCoverageDescriptorSchema = z.strictObject({ version: z.literal(3), ...sparseDescriptorFields, files: z.strictObject({ sparse: sparseFile }) }).check(sparseDescriptorChecks);
+/** Any retained build's descriptor: version 3, or version 2, which also named `tiles.bin`, the old raster map's tile bitset (#2113). */
 export const publishedSparseCoverageDescriptorSchema = z.discriminatedUnion('version', [
-  sparseCoverageDescriptorSchema,
-  z.strictObject({ version: z.literal(3), ...sparseDescriptorFields, files: z.strictObject({ sparse: sparseFile }) }).check(sparseDescriptorChecks)
+  z.strictObject({ version: z.literal(2), ...sparseDescriptorFields, files: z.strictObject({ sparse: sparseFile, tiles: blob }) }).check(sparseDescriptorChecks),
+  sparseCoverageDescriptorSchema
 ]);
 export type SparseCoverageDescriptor = z.infer<typeof sparseCoverageDescriptorSchema>;
 export type PublishedSparseCoverageDescriptor = z.infer<typeof publishedSparseCoverageDescriptorSchema>;

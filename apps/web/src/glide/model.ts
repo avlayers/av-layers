@@ -2,6 +2,7 @@
 import { valueOf, type Airspace, type Along, type Reading } from '@av/feed';
 import {
   arrivalVerdict,
+  BEYOND,
   boxAround,
   glideCall,
   isLow,
@@ -37,7 +38,7 @@ import {
   S,
   type KnownZones
 } from '@av/state';
-import { glideGoal, isDragged, lineAt, lineTo, reachNow } from './search.ts';
+import { glideGoal, isBeyond, isDragged, lineAt, lineTo, reachNow } from './search.ts';
 import { glideStart, radiusOf, reliefAround, type Start } from './start.ts';
 
 export const lineTone = (line: Glide | null): Exclude<Verdict, 'unknown'> =>
@@ -85,6 +86,7 @@ export function glideAt(t: number): Judged | null {
   const goal = glideGoal();
   const ownCall = startCall(start, t);
   if (!goal) return { ...ownCall, ...NOWHERE, goal, line: null };
+  if (isBeyond(goal)) return { ...settle([ownCall, BEYOND]), ...NOWHERE, goal, line: null };
   const air = airTo(start, goal);
   const along = valueOf(air);
   if (!along) {

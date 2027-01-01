@@ -22,7 +22,7 @@ describe('coverage integrity', () => {
     const bundled = await readFile(new URL('../../../packages/contracts/coverage/manifest.json', import.meta.url));
     expect(bundled.equals(description.bytes)).toBe(true);
     const source = JSON.parse(await readFile(new URL('../../../packages/contracts/coverage/source.json', import.meta.url), 'utf8'));
-    for (const name of ['output', 'halo', 'tiles'] as const) expect(description.descriptor.files[name].sha256).toBe(source[name].sha256);
+    for (const name of ['output', 'halo'] as const) expect(description.descriptor.files[name].sha256).toBe(source[name].sha256);
   });
   it('rejects incompatible grids, domains and targets above the coverage ceiling', async () => {
     const mask = await indexedCoverage();
@@ -37,16 +37,16 @@ describe('coverage integrity', () => {
     for (const maxNativeZoom of [0, original.maxZoom]) {
       const configured = { ...INDEXED_PRODUCT, maxNativeZoom }, mask = await loadCoverage(configured);
       // Bitsets compare as bytes; a deep equal walks them element by element.
-      const bitsets = { output: null, halo: null, tiles: null };
+      const bitsets = { output: null, halo: null };
       expect({ ...mask, ...bitsets }).toEqual({ ...original, ...bitsets });
-      for (const name of ['output', 'halo', 'tiles'] as const) expect(Buffer.compare(mask[name], original[name])).toBe(0);
+      for (const name of ['output', 'halo'] as const) expect(Buffer.compare(mask[name], original[name])).toBe(0);
       expect(describeCoverage(mask, configured).hash).toBe(hash);
     }
   });
-  it('rejects a modified output, halo or tile bitset during v5 validation', async () => {
+  it('rejects a modified output or halo bitset during v5 validation', async () => {
     const product = getProduct('gfs')!, original = await indexedCoverage();
     const manifest = rasterFreeManifest({ layers: [...product.layers] });
-    for (const name of ['output', 'halo', 'tiles'] as const) {
+    for (const name of ['output', 'halo'] as const) {
       const changed: CoverageMask = { ...original, [name]: Uint8Array.from(original[name]) };
       changed[name][0] ^= 1;
       await expect(validateBuild('.', manifest, changed)).rejects.toThrow('Native coverage identity mismatch');
@@ -57,17 +57,14 @@ describe('coverage integrity', () => {
 it('writes and verifies sparse coverage artifacts without changing dense descriptors', async () => {
   const grid = { ...INDEXED_GRID, width: 3, height: 3, wrapLongitude: false }, gridHash = createHash('sha256').update(canonicalGridJson(grid)).digest('hex');
   const coverage = sparseCoverageFromDense({ width: 3, height: 3, wrapLongitude: false, gridHash, output: Uint8Array.of(0x10, 0), halo: Uint8Array.of(0xef, 1) });
-  const mask = { grid, coverage, tiles: Uint8Array.of(1), maxZoom: 0 };
+  const mask = { grid, coverage, maxZoom: 0 };
   const root = await temp.dir('av-sparse-coverage-');
   const description = describeSparseCoverage(mask, INDEXED_PRODUCT), hash = await writeSparseCoverage(root, mask, INDEXED_PRODUCT);
   expect(hash).toBe(description.hash);
   expect(await writeSparseCoverage(root, mask, INDEXED_PRODUCT)).toBe(hash);
   expect(await readSparseCoverage(root, hash)).toEqual({ descriptor: description.descriptor, bytes: description.bytes, mask: { ...mask, bounds: INDEXED_PRODUCT.bounds } });
-  for (const name of ['sparse', 'tiles'] as const) {
-    const path = join(root, 'coverage', hash, `${name}.bin`), data = await readFile(path), changed = Buffer.from(data);
-    changed[0] ^= 1; await writeFile(path, changed);
-    await expect(readSparseCoverage(root, hash)).rejects.toThrow(`Coverage ${name} hash mismatch`);
-    await writeFile(path, data);
-  }
+  const path = join(root, 'coverage', hash, 'sparse.bin'), data = await readFile(path), changed = Buffer.from(data);
+  changed[0] ^= 1; await writeFile(path, changed);
+  await expect(readSparseCoverage(root, hash)).rejects.toThrow('Coverage sparse hash mismatch');
   await expect(writeSparseCoverage(root, { ...mask, coverage: { ...coverage, gridHash: '0'.repeat(64) } }, INDEXED_PRODUCT)).rejects.toThrow('grid mismatch');
 });

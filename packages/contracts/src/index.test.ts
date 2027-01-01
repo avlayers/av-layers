@@ -31,12 +31,12 @@ describe('contracts', () => {
   it('uses LSB-first bitsets and output, not halo, for coverage with sampler-matched half-cell tie-breaking', () => {
     const bits = new Uint8Array(2); setBit(bits, 0); setBit(bits, 9);
     expect([...bits]).toEqual([1, 2]); expect(getBit(bits, 9)).toBe(true); setBit(bits, 9, false); expect(getBit(bits, 9)).toBe(false); expect(() => setBit(bits, 16)).toThrow();
-    const mask: CoverageMask = { grid: { kind: 'regular-latlon', earthRadiusM: 6371229, width: 2, height: 2, lon0: -180, lat0: 0, dx: 180, dy: -1, wrapLongitude: true }, output: Uint8Array.of(1), halo: Uint8Array.of(2), tiles: Uint8Array.of(5), maxZoom: 1 };
+    const mask: CoverageMask = { grid: { kind: 'regular-latlon', earthRadiusM: 6371229, width: 2, height: 2, lon0: -180, lat0: 0, dx: 180, dy: -1, wrapLongitude: true }, output: Uint8Array.of(1), halo: Uint8Array.of(2), maxZoom: 1 };
     expect([[0, 180], [0, 0], [66, -180], [0, -90], [-0.5, -180]].map(([lat, lon]) => isCovered(mask, lat!, lon!))).toEqual([true, false, false, true, true]);
     const haloLeft: CoverageMask = { ...mask, output: Uint8Array.of(2), halo: Uint8Array.of(1) };
     expect(isCovered(haloLeft, 0, -90)).toBe(false);
     const unionMask: CoverageMask = { grid: latlon({ width: 33, height: 2, lat0: 1 }), output: new Uint8Array(9), halo: new Uint8Array(9),
-      tiles: new Uint8Array(1), maxZoom: 0 };
+      maxZoom: 0 };
     for (const index of [0, 31, 32, 65]) setBit(unionMask.output, index);
     for (const index of [1, 31, 64, 71]) setBit(unionMask.halo, index);
     const indices = coverageIndices(unionMask);

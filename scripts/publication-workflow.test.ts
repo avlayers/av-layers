@@ -832,11 +832,11 @@ it.each([8, 9])('resumes z%i output using the frozen execution and a z10 master'
     plan.wholeDomain!.nativeCoverageHash, { wholeDomain: expect.anything() });
   expect(fake.readLocal.mock.calls.some(([path]) => path.includes('/samples/'))).toBe(false);
 });
-it.each(['zoom', 'tile bytes'])('rejects nonnumeric resume coverage %s despite a matching descriptor digest', async defect => {
+it.each(['zoom', 'sparse bytes'])('rejects nonnumeric resume coverage %s despite a matching descriptor digest', async defect => {
   const { manifest, plan, files } = resume(undefined, { zoom: 9, workers: 1, masterZoom: 10 });
   const descriptor = JSON.parse(files.get(localPath('output', manifest.surfaces[0].coverage.maskKey))!.toString());
   if (defect === 'zoom') descriptor.maxZoom = '10';
-  else descriptor.files.tiles.bytes = String(descriptor.files.tiles.bytes);
+  else descriptor.files.sparse.bytes = String(descriptor.files.sparse.bytes);
   const bytes = Buffer.from(JSON.stringify(descriptor)), hash = digest(bytes), key = `coverage/${hash}/manifest.json`;
   for (const surface of manifest.surfaces) {
     surface.coverage.hash = hash; surface.coverage.maskKey = key; surface.samples.coverageHash = hash;
@@ -861,7 +861,6 @@ it.each<[string, RegExp, (f: Fixture) => unknown]>([
   ['rejects altered v5 frozen recipe identity before publication', /differs|identity/, () => fake.identity.mockResolvedValueOnce({ recipe: { hash: other } })],
   ['rejects corrupted v5 local coverage-descriptor bytes before publication', /hash|binding/, f => corrupt(f, s => s.coverage.maskKey, Buffer.from('corrupt'))],
   ['rejects corrupted v5 local sparse bytes before publication', /hash|binding/, f => corrupt(f, s => `coverage/${s.coverage.hash}/sparse.bin`, Buffer.from([9]))],
-  ['rejects corrupted v5 local tiles bytes before publication', /hash|binding/, f => corrupt(f, s => `coverage/${s.coverage.hash}/tiles.bin`, Buffer.from([9]))],
   ['rejects corrupted v5 local terrain-file bytes before publication', /hash|binding/, f => corrupt(f, s => s.terrain!.key, Buffer.from('{"dataId":"other"}'))]
 ])('%s', async (_name, error, change) => {
   const fixture = resume();
@@ -1026,7 +1025,7 @@ it('verifies HRDPS paged coverage receipts through shard storage and rejects unp
   const sparse = files.get(localPath('output', `${prefix}/sparse.bin`))!;
   const paged = await encodePagedSparseCoverage(decodeSparseCoverage(sparse), fixture.surfaces[0]!.grid, plan.coverageHash, digest(sparse));
   const objects = new Map([
-    ...['manifest.json', 'sparse.bin', 'tiles.bin'].map(name => [`${prefix}/${name}`, files.get(localPath('output', `${prefix}/${name}`))!] as const),
+    ...['manifest.json', 'sparse.bin'].map(name => [`${prefix}/${name}`, files.get(localPath('output', `${prefix}/${name}`))!] as const),
     [`${prefix}/paged-v1/root.json`, Buffer.from(paged.rootBytes)],
     ...paged.pages.map((bytes, index) => [`${prefix}/paged-v1/p${index}.bin`, Buffer.from(bytes)] as const),
     [plan.wholeDomain.terrain.key, files.get(localPath('output', plan.wholeDomain.terrain.key))!],
@@ -1127,11 +1126,10 @@ function v5ResumeFixture(metrics?: Record<string, unknown>, execution?: { zoom: 
   const coverage = createSparseCoverage({ width: grid.width, height: grid.height, wrapLongitude: grid.wrapLongitude, gridHash,
     blockIds: Uint32Array.of(0, 2, 3), offsets: Uint32Array.of(0, 1, 2, 3), output, halo: new Uint8Array(output.length) });
   const maxZoom = execution?.masterZoom ?? 7, renderZoom = execution?.zoom ?? maxZoom;
-  const sparse = encodeSparseCoverage(coverage), tiles = new Uint8Array(Math.ceil(((4 ** (maxZoom + 1) - 1) / 3) / 8));
-  tiles.set([1, 2, 3]);
-  const descriptor = Buffer.from(JSON.stringify({ version: 2, id: 'fine', grid, gridHash, bounds: base.descriptors.bounds,
+  const sparse = encodeSparseCoverage(coverage);
+  const descriptor = Buffer.from(JSON.stringify({ version: 3, id: 'fine', grid, gridHash, bounds: base.descriptors.bounds,
     policy: 'fixture', maxZoom, supportHaloCells: 1, sampleLayout: { format: 'cell-major-block-shards-v1', blockSize: 16 },
-    files: { sparse: { bytes: sparse.length, sha256: digest(sparse) }, tiles: { bytes: tiles.length, sha256: digest(tiles) } } }));
+    files: { sparse: { bytes: sparse.length, sha256: digest(sparse) } } }));
   const coverageHash = digest(descriptor), maskKey = `coverage/${coverageHash}/manifest.json`, prefix = `coverage/${coverageHash}`;
   const terrainDataId = 'd'.repeat(64);
   const terrainBytes = Buffer.from(JSON.stringify({ version: 2, dataId: terrainDataId, grid, gridHash, coverageHash, layoutVersion: 1, cells: 3 }));
@@ -1148,7 +1146,7 @@ function v5ResumeFixture(metrics?: Record<string, unknown>, execution?: { zoom: 
   };
   const native = surface('native', ['precip-rate']), fine = surface('fine', ['usable-lift-msl', 'usable-lift-agl']);
   const { file: nativeFile, ...nativeSurface } = native, { file: fineFile, ...fineSurface } = fine;
-  const counts = Array.from({ length: renderZoom + 1 }, (_, z) => [1, 0, 3][z] ?? 0); // tiles.set([1, 2, 3]): bit 0 at z0, bits 9, 16 and 17 at z2
+  const counts = Array.from({ length: renderZoom + 1 }, (_, z) => [1, 0, 3][z] ?? 0);
   const coveredTiles = counts.reduce((sum, count) => sum + count, 0);
   metrics = { renderer: { native: { tiles: coveredTiles * base.frames.length * native.layers.length },
     fine: { tiles: coveredTiles * base.frames.length * fine.layers.length } },
@@ -1167,7 +1165,7 @@ function v5ResumeFixture(metrics?: Record<string, unknown>, execution?: { zoom: 
       terrain: { key: terrainKey, sha256: terrainSha, bytes: terrainBytes.length, arrayBytes: 15 } } };
   const files = new Map<string, Buffer>([
     [localPath('output', maskKey), descriptor], [localPath('output', `${prefix}/sparse.bin`), Buffer.from(sparse)],
-    [localPath('output', `${prefix}/tiles.bin`), Buffer.from(tiles)], [localPath('output', nativeSurface.samples.shards[0]!.key), nativeFile],
+    [localPath('output', nativeSurface.samples.shards[0]!.key), nativeFile],
     [localPath('output', fineSurface.samples.shards[0]!.key), fineFile], [localPath('output', terrainKey), terrainBytes],
     ...artifacts.map(artifact => [localPath('output', artifact.tilesKey), archiveBytes] as const),
     [localPath('output', `builds/${manifest.model}/${manifest.buildId}/manifest.json`), Buffer.from(JSON.stringify(manifest))],

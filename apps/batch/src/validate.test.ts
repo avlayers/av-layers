@@ -133,7 +133,7 @@ describe('packed sample and concurrent archive validation', () => {
 
   it('admits derived halo cells but rejects true outsiders and preserves public coverage', async () => {
     const mask = await loadCoverage(INDEXED_PRODUCT), coverageHash = describeCoverage(mask, INDEXED_PRODUCT).hash;
-    const hashes = [mask.output, mask.halo, mask.tiles].map(sha256);
+    const hashes = [mask.output, mask.halo].map(sha256);
     const { width, height } = INDEXED_GRID;
     let output = -1, halo = -1;
     for (let index = 100 * width; index < (height - 100) * width; index++) {
@@ -175,14 +175,14 @@ describe('packed sample and concurrent archive validation', () => {
     bytes[outside * CELL_BYTES + 4] = STATUS_OUTSIDE;
     bytes[output * CELL_BYTES + 4] = STATUS_OUTSIDE;
     expect(checkCells).toThrow('Sample coverage mismatch');
-    expect([mask.output, mask.halo, mask.tiles].map(sha256)).toEqual(hashes);
+    expect([mask.output, mask.halo].map(sha256)).toEqual(hashes);
     expect(describeCoverage(mask, INDEXED_PRODUCT).hash).toBe(coverageHash);
   });
 
   it('checks sparse records for invalid flags, coverage, length and digest', async () => {
     const root = await temp.dir('av-validate-pack-');
     const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 4, height: 3, lon0: -180, lat0: 1, dx: 90, dy: -1, wrapLongitude: false };
-    const mask: CoverageMask = { grid, output: new Uint8Array(2), halo: new Uint8Array(2), tiles: Uint8Array.of(1), maxZoom: 0 };
+    const mask: CoverageMask = { grid, output: new Uint8Array(2), halo: new Uint8Array(2), maxZoom: 0 };
     setBit(mask.output, 0); setBit(mask.halo, 3);
     const coverage = nativeSparseMask(mask).coverage;
     const layout = prepareShardedSamplePackLayout(grid, coverage.blockIds, 1);
@@ -223,7 +223,7 @@ describe('map-data single-listing verification across validateBuild and publish'
       mapEndHour: undefined,
       terrainSubdivisionFactor: 1
     };
-    const mask: CoverageMask = { grid, output: Uint8Array.of(7), halo: Uint8Array.of(0), tiles: Uint8Array.of(1), maxZoom: 0 };
+    const mask: CoverageMask = { grid, output: Uint8Array.of(7), halo: Uint8Array.of(0), maxZoom: 0 };
     const coverage = await writeNativeCoverage(root, { ...mask, bounds: product.bounds }, product);
     const cycle = '2026-10-30T00:00:00.000Z';
     const buildId = '20261030T060000Z-12345678-1234-4234-8234-123456789abc';

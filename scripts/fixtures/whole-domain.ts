@@ -7,11 +7,9 @@ import { writeSparsePreparedTerrain } from '../../apps/batch/src/terrain/sparse.
 import { nativeSparseMask } from '../../apps/batch/src/whole-domain/coverage.js';
 
 export function denseFixtureMask(product: ProductDefinition, grid: Grid): CoverageMask {
-  const cells = grid.width * grid.height, tileCount = (4 ** (product.maxNativeZoom + 1) - 1) / 3;
-  const output = new Uint8Array(Math.ceil(cells / 8)), tiles = new Uint8Array(Math.ceil(tileCount / 8));
+  const cells = grid.width * grid.height, output = new Uint8Array(Math.ceil(cells / 8));
   for (let index = 0; index < cells; index++) setBit(output, index);
-  for (let index = 0; index < tileCount; index++) setBit(tiles, index);
-  return { grid, bounds: product.bounds, output, halo: new Uint8Array(output.length), tiles, maxZoom: product.maxNativeZoom };
+  return { grid, bounds: product.bounds, output, halo: new Uint8Array(output.length), maxZoom: product.maxNativeZoom };
 }
 
 /** Stage flat fixture terrain without fetching a source catalog. */

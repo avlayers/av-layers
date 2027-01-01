@@ -330,10 +330,6 @@
     "sparse": {
       "bytes": 4686900,
       "sha256": "79e05a2e9e9f0a40ea8f9165b1353583bc502baefc0d5f30fae653482b9dab9f"
-    },
-    "tiles": {
-      "bytes": 174763,
-      "sha256": "cf26322f01aff9ba761235cf17976cd26a29e558d32731d6d5692077d2f60166"
     }
   },
   "generator": {
@@ -342,7 +338,6 @@
     "policySha256": "59ea53b47bdc63e0d1dad93bc20bf9e41c37cd981b477aed47f1f65e042187c0",
     "python": "3.12.3",
     "geometrySha256": "c17143a8e894061f23b5025aff68756352ca347eafabcc7b587e8c818802990e",
-    "tilesSha256": "49b028ecd3c84aa40ef2b83271128ba2309f7643e42dceb61c8353ab69f42736",
     "geos": "3.13.1",
     "proj": "9.5.1",
     "packages": {
@@ -356,5 +351,8 @@
       "--source",
       ".cache/ne_50m_admin_0_countries.zip"
     ]
-  }
+  },
+  "edits": [
+    "#2113: tiles.bin and every tile entry removed by script after this build; output, halo and sparse bytes are unchanged."
+  ]
 }

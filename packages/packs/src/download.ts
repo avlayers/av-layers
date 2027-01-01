@@ -12,13 +12,15 @@ import { retryDelayMs, waitForRetry } from '@av/client/retry';
 import { pool } from './pool';
 import { downloadPoints } from './points';
 import { boxRoutePackUrls, PAST_FRAME_MS, drop, hasValidRoutePack, routeKey, routePackUrls, routePackWork, type RoutePackPlanner, type RoutePackRead } from './route';
-import { syncBuildXc, type XcSync } from './xc';
+import { syncBuildXc } from './xc';
+import { syncBuildLaunches } from './launches';
+import type { OptionalSync } from './optional';
 import { isTerrain, VECTOR_TILEJSON_URL } from './sources';
 import { validateTerrarium } from '@av/client/terrain';
 import { SITE_TILES } from '@av/client/site-version';
 import { airspaceIndexUrl, packAssets, packAssetUrls, terrainUrls, vectorMaxZoom, type PackAsset, type PackSite } from './assets';
 import { DEVICE_HEADER, PACK_CHANNEL } from './reply';
-import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, keptUntil, packAssetsCurrent, packBasemap, PackQuotaError, pointKey, quota, readPacks, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, type Pack, type PackBuild, type PackBuildMissing, type PackStore } from './store';
+import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, keptUntil, packAssetsCurrent, packBasemap, PackQuotaError, pointKey, quota, readPacks, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, type Pack, type PackBuild, type PackBuildMissing, type PackOptionalPending, type PackStore } from './store';
 
 /**
  * Parallel requests to the API, beside the map's own: as many as the connection turns into throughput. It starts where
@@ -587,13 +589,25 @@ const announce = (): void => { if (typeof BroadcastChannel === 'function') { con
 /** The pack was deleted, or its area changed, while it downloaded. */
 class PackChangedError extends Error { override name = 'PackChangedError'; }
 
-async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void, planRoute: RoutePackPlanner, syncXc?: XcSync): Promise<Pack> {
+/** The optional syncs a pack runs, by the `pendingOptional` key that records one still due. */
+type OptionalSyncs = { readonly [K in keyof PackOptionalPending]?: OptionalSync };
+
+/** `build` without `key` among its optional syncs still due. */
+function withoutPending(build: PackBuild, key: keyof PackOptionalPending): PackBuild {
+  const { [key]: _done, ...rest } = build.pendingOptional ?? {};
+  const { pendingOptional: _p, ...bare } = build;
+  return Object.keys(rest).length ? { ...bare, pendingOptional: rest } : bare;
+}
+
+async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void, planRoute: RoutePackPlanner, optional: OptionalSyncs = {}): Promise<Pack> {
   const now = deps.now ?? Date.now;
   const first = await deps.store.get('packs', id);
   if (!first) throw new PackChangedError(`No pack ${id}`);
   let pack = first;
   const required = new Set<string>();
-  const pendingXc: Array<{ readonly buildId: string; readonly root: string; readonly manifest: Run['manifest'] }> = [];
+  const pendingXc = new Set<string>();
+  /** Where each held run's files live, for the optional syncs. */
+  const runsHeld = new Map<string, { readonly model: string; readonly root: string; readonly manifest: Run['manifest'] }>();
   /** Rewrites the pack's runs in one transaction, unless another tab deleted or moved the pack meanwhile; `patch` records how far the area is filled. */
   const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'airspaceTag' | 'airspaceFormat' | 'siteVersion' | 'syncedAt' | 'checkedAt'> = {}) => {
     const tx = deps.store.transaction(['packs', 'meta'], 'readwrite'), store = tx.objectStore('packs');
@@ -637,7 +651,8 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     const tx = deps.store.transaction(['packs', 'meta']);
     const [active, text] = await Promise.all([tx.objectStore('packs').get(id), tx.objectStore('meta').get('withdrawn')]);
     if (withdrawn(text).has(buildId) || !active?.builds.some(b => b.model === model && b.buildId === buildId && b.held && !buildMissing(b))) return false;
-    if (syncXc && heldBuild.pendingOptional?.xc) pendingXc.push({ buildId, root, manifest: resolved });
+    if (optional.xc && heldBuild.pendingOptional?.xc) pendingXc.add(buildId);
+    runsHeld.set(buildId, { model, root, manifest: resolved });
     required.add(buildId);
     return true;
   };
@@ -681,10 +696,18 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
         if (error instanceof PackQuotaError) throw error;
         return false;
       });
-    const runXc = (buildId: string, root: string, manifest: Run['manifest']): Promise<boolean> =>
-      syncXc ? deps.caches.open(buildCache(buildId)).then(cache => syncXc({ cache, root, manifest, bounds: pack.bounds, ask: (url, lane) => ask(deps, url, lane) }, signal)) : Promise.resolve(true);
+    const runOptional = async (key: keyof OptionalSyncs, buildId: string): Promise<boolean> => {
+      const sync = optional[key], run = runsHeld.get(buildId);
+      if (!sync) return true;
+      // A held run this sync did not check (an older one, or one it found short) waits for the next.
+      if (!run) return false;
+      const modelBounds = models.find(entry => entry.model === run.model)?.bounds;
+      return sync({ cache: await deps.caches.open(buildCache(buildId)), assets: () => deps.caches.open(ASSET_CACHE), origin: deps.origin, root: run.root,
+        manifest: run.manifest, bounds: pack.bounds, ...(modelBounds ? { modelBounds } : {}), ask: (url, lane) => ask(deps, url, lane) }, signal);
+    };
     try {
       for (const plan of plans) {
+        runsHeld.set(plan.build.buildId, { model: plan.build.model, root: plan.root, manifest: plan.manifest });
         let missing = await downloadBuild(deps, plan, signal, step, planRoute);
         const fallbackNow = hasFallback(pack.builds, plan.build.model, plan.build.buildId, now());
         if (points.length && (!missing || !fallbackNow)) {
@@ -694,8 +717,10 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
             missing = { ...missing, points: points.map(pointKey) };
           }
         }
-        const xcDone = fallbackNow && missing ? false : await runXc(plan.build.buildId, plan.root, plan.manifest);
+        const xcDone = fallbackNow && missing ? false : await runOptional('xc', plan.build.buildId);
         const staged = missing ? { ...plan.build, missing } : plan.build;
+        // Launch tiles wait for the site tiles, stored beside the forecasts: the sync fetches them last.
+        const due: PackOptionalPending = { ...(xcDone ? {} : { xc: true }), ...(optional.launches ? { launches: true } : {}) };
         // Promote once required hourly chunks and points pass; keep a complete eligible fallback active otherwise.
         await save(current => {
           if (!current.some(b => b.buildId === plan.build.buildId)) throw new PackChangedError(`Pack ${id} changed`);
@@ -710,22 +735,19 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
           required.add(plan.build.buildId);
           return [
             ...current.filter(build => build.held ? build.buildId !== plan.build.buildId : build.model !== plan.build.model),
-            { ...staged, held: true, heldAt: now(), ...(xcDone ? {} : { pendingOptional: { xc: true } }) }
+            { ...staged, held: true, heldAt: now(), ...(Object.keys(due).length ? { pendingOptional: due } : {}) }
           ];
         });
         announce();
       }
       // Best-effort top-up for held builds whose optional XC tiles were not ready on an earlier sync.
       const clearedXc = new Set<string>();
-      for (const { buildId, root, manifest } of pendingXc) if (await runXc(buildId, root, manifest)) clearedXc.add(buildId);
+      for (const buildId of pendingXc) if (await runOptional('xc', buildId)) clearedXc.add(buildId);
       // Keep the last held run when the catalog lists a model as unavailable.
       const takes = (build: PackBuild) => wanted.some(entry => entry.model === build.model), kept = (build: PackBuild) => takes(build) || !models.some(entry => entry.model === build.model && entry.available);
       const markRetained = (build: PackBuild): PackBuild => {
         let next = build;
-        if (clearedXc.has(build.buildId) && build.pendingOptional) {
-          const { pendingOptional: _p, ...rest } = build;
-          next = rest;
-        }
+        if (clearedXc.has(build.buildId)) next = withoutPending(next, 'xc');
         if (takes(next)) {
           if (!next.retained) return next;
           const { retained: _retained, ...fresh } = next;
@@ -767,8 +789,15 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
       ...(hasRetained || unpromoted ? {} : { syncedAt: checked })
     });
     await assets.prune();
-    const all = await sweepPackStore(deps.store, deps.caches, now());
-    return all.find(item => item.id === id) ?? pack;
+    const swept = (await sweepPackStore(deps.store, deps.caches, now())).find(item => item.id === id) ?? pack;
+    // Launch tiles last, once the area is whole without them: they read the site tiles just stored, nothing waits behind them, and stopping here loses nothing.
+    const cleared = new Set<string>();
+    // The area is saved whole: a failure here leaves the tiles due instead of marking the download failed.
+    const fetched = (buildId: string) => runOptional('launches', buildId).catch(() => { signal.throwIfAborted(); return false; });
+    for (const build of swept.builds) if (build.held && build.pendingOptional?.launches && await fetched(build.buildId)) cleared.add(build.buildId);
+    if (!cleared.size) return swept;
+    await save(current => current.map(build => cleared.has(build.buildId) ? withoutPending(build, 'launches') : build));
+    return pack;
   } finally { announce(); }
 }
 
@@ -777,10 +806,10 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
  * A replacement missing required chunks, route blocks or point forecasts keeps a complete fallback in service.
  */
 export function syncPack(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void = () => {}): Promise<Pack> {
-  return syncPackWith(deps, id, signal, onProgress, routePackUrls, syncBuildXc);
+  return syncPackWith(deps, id, signal, onProgress, routePackUrls, { xc: syncBuildXc, launches: syncBuildLaunches });
 }
 
-/** Standalone launch sync: uses box-only route planning and omits XC tile sync so `launches.html` drops route polyline sampling and `decodeXcTile`. */
+/** Standalone launch sync: uses box-only route planning and omits the optional syncs so `launches.html` drops route polyline sampling, `decodeXcTile` and `decodeLaunchTile`. */
 export function syncLaunchPack(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void = () => {}): Promise<Pack> {
   return syncPackWith(deps, id, signal, onProgress, boxRoutePackUrls);
 }

@@ -23,9 +23,10 @@ export interface RouteDays {
   readonly throughMs?: number;
 }
 
-/** Optional best-effort artifacts waiting for a later online top-up; never withholds `whole` or build promotion. */
-interface PackOptionalPending {
+/** Optional files of a held run still due for a later online sync, its XC tiles and the launch tiles of the area's launches; never withholds `whole` or build promotion. */
+export interface PackOptionalPending {
   readonly xc?: boolean;
+  readonly launches?: boolean;
 }
 
 /** A held run can have gaps (`missing`) when the pack has no complete fallback. */
