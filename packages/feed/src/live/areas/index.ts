@@ -2,8 +2,10 @@
  * Offline areas of the live feed, from `@av/packs`: the engine that v1 runs too, over the same database and service worker. Its own chunk,
  * loaded when a page reads areas or the withdrawals recorded by its packs.
  */
+import type { ApiClient } from '@av/client';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { browserEnvironment, packFetch } from '@av/packs/browser';
+import { readWithdrawals } from '@av/packs/parent';
 import { readPolicy } from '@av/packs/policy';
 import { heldWindgrams, type ListedPack } from '@av/packs/inventory';
 import { ROUTE_PACK } from '@av/packs/ids';
@@ -19,7 +21,11 @@ import type { Areas, Extent, SavedArea, Weight } from '../../areas.ts';
 import { boundsOf } from '../../bounds.ts';
 import { blank, LOADING, ready, type Reading } from '../../reading.ts';
 
-export { readWithdrawals } from '@av/packs/parent';
+export async function mergeWithdrawals(api: ApiClient, now: () => number, signal: AbortSignal) {
+  if (signal.aborted) return;
+  const decisions = await readWithdrawals();
+  if (!signal.aborted) api.rollbacks.merge(decisions, now());
+}
 
 /** What the app gives the engine: its service worker, its settings and its link. */
 export interface OfflineHost {

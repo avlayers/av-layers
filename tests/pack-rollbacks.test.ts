@@ -14,10 +14,25 @@ const a = FIXTURE_BUILD_ID, b = a.slice(0, -1) + '1';
 const builds = [a, b].map(buildId => fixtureLatest(fixtureManifestV5({ buildId, layers: ['sfc-temp-c'] })));
 const row = { model: 'gfs', available: true, nominalDxMeters: 25000, bounds: [-180, -90, 180, 90] };
 
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; });
+});
 
-afterEach(async () => { await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
-
-it.each(['broadcast', 'wake', 'retry', 'renewal', 'no replacement'])('withdraws a stored run in a warm feed on %s', async mode => {
+const checks = ['broadcast', 'wake', 'retry', 'renewal'];
+it.each([
+  ...checks.map(mode => ({ mode, source: 'device', replacement: true })),
+  // The list came from the network, then connectivity dropped before the latest pointer.
+  ...checks.map(mode => ({ mode, source: 'mixed', replacement: false })),
+  { mode: 'wake', source: 'device', replacement: false },
+  { mode: 'broadcast', source: 'network', replacement: false },
+  { mode: 'cold', source: 'network', replacement: false }
+])('withdraws $source runs on $mode (replacement: $replacement)', async ({ mode, source, replacement }) => {
+  let networkList = source === 'mixed', lagging = source === 'network';
+  vi.stubGlobal('localStorage', {
+    getItem: () => mode === 'cold' ? '1' : null,
+    setItem: () => { throw new DOMException('Quota', 'QuotaExceededError'); }
+  });
   let elapsed = 1000;
   const now = () => Date.parse(builds[0]!.manifest.createdAt) + elapsed;
   const db = await openPackStore();
@@ -35,7 +50,13 @@ it.each(['broadcast', 'wake', 'retry', 'renewal', 'no replacement'])('withdraws 
   const worker = createHeldResponder({
     store: async () => db, caches, now,
     ...mode === 'broadcast' ? { channel } : {},
-    fetch: async () => {
+    fetch: async request => {
+      const url = request instanceof Request ? request.url : String(request);
+      if (lagging && url.includes('/latest')) return Response.json(builds[0]);
+      if ((lagging || networkList) && url.endsWith('catalog')) {
+        networkList = false;
+        return Response.json({ models: [{ ...row, latestBuildId: a }] });
+      }
       if (!connected) throw new TypeError('offline');
       return Response.json({ models: [{ ...row, latestBuildId: b, rolledBackFrom: [a], activation: [1, 2] }] });
     }
@@ -44,7 +65,8 @@ it.each(['broadcast', 'wake', 'retry', 'renewal', 'no replacement'])('withdraws 
     const req = new Request(to, init);
     return worker.respond(req, new URL(req.url));
   };
-  const feed = createLiveFeed({ api, fetch: fetchImpl, now, offline: async () => { throw new Error('must stay lazy'); } });
+  const start = () => createLiveFeed({ api, fetch: fetchImpl, now, offline: async () => { throw new Error('must stay lazy'); } });
+  let feed = start();
   const read = () => {
     feed.beginDraw();
     const first = valueOf(feed.runs({ lat: 47.3, lon: 11.4 }))?.[0];
@@ -54,7 +76,7 @@ it.each(['broadcast', 'wake', 'retry', 'renewal', 'no replacement'])('withdraws 
   try {
     await db.put('meta', JSON.stringify({ models: [{ ...row, latestBuildId: a }] }), 'catalog');
     for (const [i, { manifest: { buildId, cycle, model } }] of builds.entries()) {
-      if (mode === 'no replacement' && i) continue;
+      if (!replacement && i) continue;
       await db.put('packs', {
         id: 'p' + i, name: 'p', bounds: [11, 47, 12, 48], detail: [], createdAt: 0, airspaceTag: '',
         builds: [{ buildId, cycle, model, throughMs: now() + 3600000, held: true, heldAt: now() - i * 20000 }]
@@ -62,14 +84,29 @@ it.each(['broadcast', 'wake', 'retry', 'renewal', 'no replacement'])('withdraws 
     }
     await worker.refresh();
     await waitFor(() => expect(read()?.buildId).toBe(a));
+    lagging = false;
     elapsed += 120000;
     connected = true;
     expect((await fetchImpl(api + '/v1/catalog')).headers.has('x-av-device')).toBe(false);
     connected = false;
+    if (mode === 'cold') {
+      // This new tab missed the broadcast. The edge still serves A on both endpoints.
+      feed.dispose();
+      lagging = true;
+      feed = start();
+      const seen = new Set<string>();
+      await waitFor(() => {
+        const result = feed.runs({ lat: 47.3, lon: 11.4 });
+        for (const run of valueOf(result) ?? []) if (run.buildId) seen.add(run.buildId);
+        expect(result.state).toBe('blank');
+      });
+      expect([...seen]).toEqual([]);
+      return;
+    }
     if (mode === 'retry') feed.retry();
     if (mode === 'renewal') elapsed += 600000;
-    if (mode !== 'broadcast' && mode !== 'retry') feed.renew();
-    if (mode === 'no replacement') {
+    if (mode === 'wake' || mode === 'renewal') feed.renew();
+    if (!replacement) {
       await waitFor(() => expect(read()?.buildId).toBeUndefined());
       feed.retry();
       await waitFor(() => expect(feed.runs({ lat: 47.3, lon: 11.4 }).state).toBe('blank'));

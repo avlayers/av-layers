@@ -6,6 +6,7 @@ import type { Network } from '../network.ts';
 import type { RequestCache } from '../requests.ts';
 import { isUnread, withLast } from './newer.ts';
 import { runFrom, type LiveRun } from './run.ts';
+import { watchWithdrawals } from '../areas/device.ts';
 
 /** The models of a server, and the time of the list, epoch ms. */
 export interface ModelList {
@@ -37,7 +38,14 @@ async function earlier(
 }
 
 export type Storage = Pick<Network, 'setStored' | 'isListStored'>;
-export function createCatalogue(api: ApiClient, requests: RequestCache, now: () => number, storage: Storage) {
+export function createCatalogue(
+  api: ApiClient,
+  requests: RequestCache,
+  now: () => number,
+  storage: Storage,
+  lifecycle?: AbortSignal
+) {
+  const checkDevice = watchWithdrawals(api, now, storage.isListStored, lifecycle);
   let override: Override = {};
   /** The server withdraws a run whose data are wrong, including copies saved on the device. */
   const from = (build: PinnedBuild, behind = false): LiveRun => {
@@ -49,6 +57,10 @@ export function createCatalogue(api: ApiClient, requests: RequestCache, now: () 
     if (run.isWithdrawn()) throw new Error('Run withdrawn');
     storage.setStored(run.build.manifest.buildId, run.isStored);
     return run;
+  };
+  const accept = async (build: PinnedBuild) => {
+    if (checkDevice) await checkDevice(build);
+    return used(from(build));
   };
   const listOf = (entries: readonly CatalogModelEntry[], before: ModelList | null): ModelList => ({
     entries: withLast(entries, before?.entries ?? [], now()),
@@ -68,7 +80,7 @@ export function createCatalogue(api: ApiClient, requests: RequestCache, now: () 
   const newest = (model: ModelId): Reading<LiveRun> =>
     override.run?.id === model
       ? ready(override.run)
-      : requests.read('run', model, async signal => used(from(await api.latest(model, { signal }))));
+      : requests.read('run', model, async signal => accept(await api.latest(model, { signal })));
   /** The catalogue may have changed since the request, including while another model is being refreshed. */
   function checked(answer: Reading<LiveRun>, name: string, key: string): Reading<LiveRun> {
     if (answer.state !== 'ready' || !answer.value.isWithdrawn()) return answer;
@@ -83,7 +95,7 @@ export function createCatalogue(api: ApiClient, requests: RequestCache, now: () 
     const key = `${build.manifest.buildId}|${before}`;
     const answer = requests.read('older', key, async signal => {
       const older = await earlier(api, model, build, before, signal);
-      return older ? used(from(older)) : unserved('archive');
+      return older ? accept(older) : unserved('archive');
     });
     return checked(answer, 'older', key);
   };
@@ -97,6 +109,6 @@ export function createCatalogue(api: ApiClient, requests: RequestCache, now: () 
       override = {};
     }
   }
-  return { listed, run, listOf, used, from, under };
+  return { listed, run, listOf, used, from, under, checkDevice };
 }
 export type Catalogue = ReturnType<typeof createCatalogue>;

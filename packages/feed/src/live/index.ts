@@ -22,6 +22,7 @@ import type { createTileReaders, TileReaders } from './tilereaders.ts';
 import { createStallTimeout } from '@av/client';
 import { createWeeks } from './weeks.ts';
 import type { createXcReaders, XcReaders } from './xc/index.ts';
+import { loadAreaEngine } from './areas/device.ts';
 import type { createLiveAreas, OfflineHost } from './areas/index.ts';
 
 type XcModule = typeof import('./xc/index.ts');
@@ -132,7 +133,7 @@ type Later<T> = ReturnType<typeof later<unknown, T>>;
 
 /** Offline areas, from the engine chunk and the app's host, both loaded on the first read. Without a host the feed saves none. */
 function laterAreas(opts: LiveOptions, requests: RequestCache, isOnline: () => boolean, onChange: () => void) {
-  const { offline, loadAreas = () => import('./areas/index.ts') } = opts;
+  const { offline, loadAreas = loadAreaEngine } = opts;
   const engine =
     offline &&
     later(

@@ -12,7 +12,6 @@ import { createCatalogue, type ModelList, type Storage } from './catalogue.ts';
 import { isUnread } from './newer.ts';
 import { createReach, type Reach } from './reach.ts';
 import type { LiveRun } from './run.ts';
-import { watchWithdrawals } from './withdrawals.ts';
 import { createSuccession } from './succession.ts';
 
 export { beyondRuns, inOrder, nameOf, runsWith, type LiveRun, type RunAtMoment } from './run.ts';
@@ -74,9 +73,8 @@ export function createRuns(
     const stop = api.onWithdrawal(() => requests.notify());
     signal.addEventListener('abort', stop, { once: true });
   }
-  const catalogue = createCatalogue(api, requests, now, storage);
-  const { listed, run } = catalogue;
-  const checkDevice = watchWithdrawals(api, now, storage, signal);
+  const catalogue = createCatalogue(api, requests, now, storage, signal);
+  const { listed, run, checkDevice } = catalogue;
   const renewRuns = createSuccession(catalogue, api, requests, signal);
   const renew = async (): Promise<boolean> => {
     if (checkDevice) await checkDevice();
