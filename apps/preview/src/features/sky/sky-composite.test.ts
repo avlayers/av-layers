@@ -84,6 +84,46 @@ describe('SkyComposite selection identity', () => {
   const grid = { kind: 'regular-latlon', width: 3, height: 3, lat0: 35, lon0: 40, dx: 5, dy: 5, wrapLongitude: false, earthRadiusM: 6371000 };
   const numeric = { ...b1, manifest: { ...b1.manifest, surfaces: [{ kind: 'native', grid }] } } as unknown as PinnedBuild;
 
+  it('drops a partially sampled pan on reversal and never promotes a superseded hour', async () => {
+    const listen = vi.spyOn(map, 'on');
+    const jobs: { signal: AbortSignal; done: Deferred<void> }[] = [];
+    const paint = vi.spyOn(clouds, 'paint').mockImplementation((...args) => {
+      const { signal } = (args as unknown[])[4] as { signal: AbortSignal };
+      const done = deferred<void>();
+      jobs.push({ signal, done });
+      return done.promise;
+    });
+    onTestFinished(() => { listen.mockRestore(); paint.mockRestore(); });
+    const release = vi.fn(), load = vi.fn().mockResolvedValue({ stride: 1, flags: new Uint8Array([252]), release });
+    const { sky, statuses } = create({ clouds: true, isobars: false, load });
+    sky.select(numeric, 'f1');
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'loading' });
+    const start = listen.mock.calls.find(([type]) => type === 'movestart')![1];
+    start({} as never);
+    expect(jobs[0]!.signal.aborted).toBe(true);
+    jobs[0]!.done.resolve();
+    await flush();
+    expect(release).toHaveBeenCalledTimes(1);
+    sky.select(numeric, 'f1');
+    await flush();
+    sky.select(numeric, 'f2');
+    await flush();
+    sky.select(numeric, 'f2');
+    await flush();
+    expect(jobs).toHaveLength(3);
+    expect(jobs[1]!.signal.aborted).toBe(true);
+    jobs[1]!.done.resolve();
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'loading' });
+    expect(release).toHaveBeenCalledTimes(2);
+    jobs[2]!.done.resolve();
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready' });
+    sky.clear();
+    expect(release).toHaveBeenCalledTimes(3);
+  });
+
   it('reads cover only when shown, independently of pressure, and releases it on hide', async () => {
     const release = vi.fn();
     const load = vi.fn().mockResolvedValue({ stride: 1, flags: new Uint8Array([252]), release });

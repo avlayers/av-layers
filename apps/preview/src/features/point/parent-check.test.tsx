@@ -1,3 +1,4 @@
+import { deferred } from '~tests/client-fetch';
 import { waitFor } from '~tests/wait-for.js';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
@@ -210,6 +211,54 @@ describe('nested parent check', () => {
     expect(latest).toHaveBeenCalledOnce();
     expect(sample).toHaveBeenCalledOnce();
     await expect(readParent(api, child, [point], AbortSignal.abort())).rejects.toHaveProperty('name', 'AbortError');
+  });
+
+  it.each(['warning', 'unknown'])('matches the direct %s badge after a delayed parent read and cancels on unmount', async state => {
+    vi.useFakeTimers();
+    const win = new Window();
+    vi.stubGlobal('document', win.document);
+    const host = document.createElement('div');
+    const finger = new AbortController();
+    const { request, latest, sample } = setup();
+    const slow = deferred<{ frames: typeof wind[] }>();
+    const mount = (drag: AbortController) =>
+      render(<ParentCheck request={{ ...request, release: drag.signal }} units="metric" />, host);
+    try {
+      mount(finger);
+      await vi.advanceTimersByTimeAsync(120);
+      expect(latest).not.toHaveBeenCalled();
+      render(null, host);
+      finger.abort();
+      await vi.advanceTimersByTimeAsync(400);
+      expect(latest).not.toHaveBeenCalled();
+
+      const next = new AbortController();
+      sample.mockReturnValueOnce(slow.promise);
+      mount(next);
+      await vi.advanceTimersByTimeAsync(120);
+      expect(latest).not.toHaveBeenCalled();
+      next.abort();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sample).toHaveBeenCalledOnce();
+      expect(host.textContent).toBe('');
+      const response = { frames: state === 'warning' ? [wind] : [] };
+      slow.resolve(response);
+      await vi.advanceTimersByTimeAsync(0);
+
+      const direct = setup();
+      direct.sample.mockResolvedValue(response);
+      const { Badge, reading } = (await compareParent(direct.request, signal))!;
+      expect(reading.state).toBe(state);
+      const control = document.createElement('div');
+      render(<Badge reading={reading} units="metric" />, control);
+      expect(host.innerHTML).toBe(control.innerHTML);
+      render(null, control);
+    } finally {
+      render(null, host);
+      await vi.advanceTimersByTimeAsync(120);
+      win.close();
+      vi.useRealTimers();
+    }
   });
 
   it('keeps ParentCheck stable with inline onClear closures and distinguishes missing parent from clear', async () => {

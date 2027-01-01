@@ -15,6 +15,7 @@
   "dependencies": {
     "@av/air": "workspace:*",
     "@av/feed": "workspace:*",
+    "@av/packs": "workspace:*",
     "@av/pilot": "workspace:*"
   },
   "devDependencies": {

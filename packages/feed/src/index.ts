@@ -14,7 +14,18 @@ export {
   worstLack,
   type Reading
 } from './reading.ts';
-export { BESIDE, covers, reaches, type Areas, type Extent, type SavedArea } from './areas.ts';
+export {
+  BESIDE,
+  heldAt,
+  reaches,
+  type Areas,
+  type AreaStatus,
+  type Extent,
+  type SavedArea,
+  type SyncPolicy,
+  type Weight
+} from './areas.ts';
+export { boundsOf, tooLongKm } from './bounds.ts';
 export { solarDayIndex, solarDayWindow, type XcDay } from '@av/contracts/xc-day';
 export { clockAt, dayName, hourOfDay, type Clock } from './clock.ts';
 export { lightHours } from './light.ts';

@@ -5,13 +5,15 @@ import { hazardItems } from './hazard-items';
 import { parentLookup, type ParentReading } from '@av/client/route/parent';
 import type { ParentRequest } from './parent-check';
 
-export async function compareParent({ api, child, point, validMs, cold, withdrawn }: ParentRequest, signal: AbortSignal, onClear?: (clear: boolean) => void, invalidate?: () => void) {
-  const parent = await parentLookup(api, child, signal, withdrawn);
-  if (!parent) { onClear?.(false); return null; }
-  const check = parent.lookup({ ...point, validMs });
+export async function compareParent({ api, child, point, validMs, cold, withdrawn }: ParentRequest, signal: AbortSignal, onClear?: (clear: boolean) => void, invalidate?: () => void, heldOnly = false) {
+  const parent = await parentLookup(api, child, signal, withdrawn, heldOnly ? 'held' : undefined);
+  const at = { ...point, validMs };
+  const check = parent?.lookup(at);
+  if (heldOnly && (!check || check.build)) return undefined;
+  if (!parent || !check) { onClear?.(false); return null; }
   let reading = check.reading;
   if (cold && !reading.assessment && globalThis.navigator?.onLine === false) {
-    const stored = await cold().then(read => read(child, [{ ...point, validMs }], [reading], signal)).catch(() => null);
+    const stored = await cold().then(read => read(child, [at], [reading], signal)).catch(() => null);
     reading = stored?.[0] ?? reading;
   } else if (check.build && api.sample) {
     const { lat, lon } = point;

@@ -460,6 +460,9 @@ importers:
       '@av/map':
         specifier: workspace:*
         version: link:../../packages/map
+      '@av/packs':
+        specifier: workspace:*
+        version: link:../../packages/packs
       '@av/pilot':
         specifier: workspace:*
         version: link:../../packages/pilot
@@ -494,9 +497,6 @@ importers:
         specifier: 0.1.3
         version: 0.1.3
     devDependencies:
-      '@av/packs':
-        specifier: workspace:*
-        version: link:../../packages/packs
       '@av/sample':
         specifier: workspace:*
         version: link:../../packages/sample
@@ -612,6 +612,9 @@ importers:
       '@av/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@av/packs':
+        specifier: workspace:*
+        version: link:../packs
       '@av/pilot':
         specifier: workspace:*
         version: link:../pilot
@@ -752,6 +755,9 @@ importers:
       '@av/feed':
         specifier: workspace:*
         version: link:../feed
+      '@av/packs':
+        specifier: workspace:*
+        version: link:../packs
       '@av/pilot':
         specifier: workspace:*
         version: link:../pilot

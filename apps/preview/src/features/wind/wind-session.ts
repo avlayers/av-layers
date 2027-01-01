@@ -62,6 +62,7 @@ interface WindSessionOptions {
 
 interface WindView { zoom: number; build: PinnedBuild; frame: string; bounds: Bounds; source: WindDataSource }
 interface WindJob extends WindView {
+  speculative: boolean;
   controller: AbortController;
   status: 'loading' | 'ready';
   heights: Set<string>;
@@ -72,6 +73,8 @@ interface WindJob extends WindView {
 interface Failure { attempts: number; retryAt: number | null }
 /** How long the pilot stays on an hour and height before its neighbouring heights warm. */
 const WARM_DWELL_MS = 600;
+/** Let a metered comparison (about 1.6 s between keys) settle before retrying a pruned neighbour. */
+const PREFETCH_REST_MS = 2_000;
 /** Maximum frames acquired/prepared in the background on Save-Data / 2G connections. */
 const CONSTRAINED_HORIZON_FRAMES = 2;
 /** Expected off-Wi-Fi window size before `preferFrames` arrives (`±6h` + selected + tomorrow), so `selected` and neighbours admit with the same horizon. */
@@ -139,6 +142,8 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   const jobs = new Map<string, WindJob>(), failures = new Map<string, Failure>();
   const parked = new Map<string, WindJob>();
   const inflight = new Set<WindJob>();
+  const interrupted = new Set<string>();
+  let resumeAfter = 0;
   let build: PinnedBuild | null = null, installed: WindJob | null = null, installedHeight: WindHeight = 'surface', installedReference: WindReference = 'agl';
   let displayFailure: { job: WindJob; key: string } | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null, timerAt = 0, preparationTimer: ReturnType<typeof setTimeout> | null = null, expiryTimer: ReturnType<typeof setTimeout> | null = null, upgradeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -365,7 +370,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       for (const job of jobs.values()) dispose(job);
       for (const job of parked.values()) dispose(job);
       cancelTimers();
-      parked.clear(); narrowPlans.clear();
+      parked.clear(); narrowPlans.clear(); interrupted.clear();
       displayFailure = null;
       jobs.clear(); failures.clear(); releaseLimit(); build = null; lastFrame = null; viewKey = '';
       syncGroundM(null);
@@ -449,7 +454,13 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       const job = jobs.get(frame);
       if (job?.status === 'loading' || !job && !failures.has(frame)) room--;
     }
-    if (kept.size) for (const [frame, job] of [...jobs]) if (job.status === 'loading' && job !== installed && !kept.has(frame)) { jobs.delete(frame); dispose(job); }
+    if (kept.size) for (const [frame, job] of [...jobs]) if (job.status === 'loading' && job !== installed && !kept.has(frame)) {
+      if (job.speculative && meteredNetwork() && !job.build.fromDevice && globalThis.navigator?.onLine !== false) {
+        interrupted.add(frame);
+        resumeAfter = Date.now() + PREFETCH_REST_MS;
+      }
+      jobs.delete(frame); dispose(job);
+    }
   }
   function prepare(job: WindJob, height: WindHeight, ref = refOf()): boolean {
     if (!usableAt(job)) return false;
@@ -609,7 +620,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (narrowPlans.has(token)) return;
     const bounds = windBounds(map, options.lowMemory), core = cameraBounds(map), controller = new AbortController();
     const source = makeSource(s.build, foreground);
-    const job: WindJob = { zoom: map.getZoom(), build: s.build, frame, bounds, controller, source, status: 'loading', heights: new Set(), done: Promise.resolve() };
+    const job: WindJob = { zoom: map.getZoom(), build: s.build, frame, bounds, controller, source, speculative: !foreground, status: 'loading', heights: new Set(), done: Promise.resolve() };
     jobs.set(frame, job); inflight.add(job);
     // Every pan restarts the background hours: offline, away from saved launches, each would ask for detail the device lacks first.
     const overview = !foreground && windDetailMissed(s.build.manifest.buildId);
@@ -674,7 +685,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
           const prepared = await source.prepareAsync(attempt.height, { signal: attempt.controller.signal, reference: attempt.reference });
           if (!relevant() || !prepared || !coversBounds(admitted, cameraBounds(map)) || !source.field(attempt.height, attempt.reference)) return;
           windBench?.prepared(prepared, started!);
-          const replacement: WindJob = { zoom: map.getZoom(), build: job.build, frame: job.frame, bounds: [...admitted] as Bounds, controller: attempt.controller, source, status: 'ready', heights: new Set([slotKey(attempt.height, attempt.reference)]), done: Promise.resolve() };
+          const replacement: WindJob = { zoom: map.getZoom(), build: job.build, frame: job.frame, bounds: [...admitted] as Bounds, controller: attempt.controller, source, speculative: false, status: 'ready', heights: new Set([slotKey(attempt.height, attempt.reference)]), done: Promise.resolve() };
           source.promote();
           jobs.set(job.frame, replacement); upgrade = null; adopted = true; upgradeBlocked = null;
           dispose(job);
@@ -705,6 +716,8 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   function pump(): void {
     if (build !== state().build || !active()) { setPending(false); return; }
     const s = state(), ref = refOf(s), frames = allowedFrames(), current = selected();
+    if (current) current.speculative = false;
+    if (interrupted.size && Date.now() >= resumeAfter) interrupted.clear();
     if (!current && s.selectedFrame) {
       const failure = failures.get(s.selectedFrame);
       if (!admissionBlocked() && (!failure || failure.retryAt !== null && failure.retryAt <= Date.now())) start(s.selectedFrame, true);
@@ -720,6 +733,8 @@ export function createWindSession(options: WindSessionOptions): WindSession {
         if (background >= limit) break;
         const failure = failures.get(frame);
         if (jobs.has(frame) || failure && (failure.retryAt === null || failure.retryAt > Date.now())) continue;
+        // Keep the single slot for the next useful hour instead of warming a more distant one.
+        if (interrupted.has(frame)) { schedule(resumeAfter - Date.now()); break; }
         start(frame, false);
         if (jobs.has(frame)) background++;
       }
@@ -751,6 +766,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     const nextView = `${map.getZoom()}:${camera.join(',')}`;
     if (viewKey && viewKey !== nextView) {
       cancelUpgrade();
+      interrupted.clear();
       failures.clear();
       if (narrowPlans.size > 32) narrowPlans.clear();
       if (![...jobs.values(), ...parked.values()].some(job => coversJob(job, camera))) releaseAdmission();
@@ -796,7 +812,10 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       }
       cancelWarm();
       const frames = renderedFrames(s.build.manifest).map(frame => frame.id), previous = lastFrame ? frames.indexOf(lastFrame) : -1, next = frames.indexOf(s.selectedFrame);
+      const priorDirection = direction;
       if (previous >= 0 && next >= 0 && previous !== next) direction = next > previous ? 1 : -1;
+      if (direction === priorDirection || Date.now() >= resumeAfter) interrupted.clear();
+      else if (interrupted.size) resumeAfter = Date.now() + PREFETCH_REST_MS;
       lastFrame = s.selectedFrame;
       if (!selected()) {
         const loading = [...jobs.values()].filter(job => job.status === 'loading');
@@ -836,6 +855,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   const unsubscribeDraw = field.onDraw?.(() => { if (installed) { publishDraw(); reconcile(); } });
   const unsubscribeNetwork = onNetworkChange(() => {
     if (destroyed) return;
+    interrupted.clear();
     if (constrainedNetwork()) { cancelWarm(); cancelUpgrade(); }
     pruneLoading();
     cancelOutOfWindowPreparation();

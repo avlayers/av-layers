@@ -13,7 +13,7 @@ import type {
   Route3DViewState
 } from '@av/route3d/contract';
 import { mapReading, valueOf, type Choice, type Feed, type Week } from '@av/feed';
-import { createSheet } from '@av/map';
+import { createSheet, Stage } from '@av/map';
 import { latLon, xy, type LatLon, type Pos } from '@av/pilot';
 import { createSampleFeed, ROUTES, sampleLand } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
@@ -171,6 +171,14 @@ Object.assign(globalThis, {
   fetch: async (url: string | URL | Request) =>
     String(url).includes('skies') ? new Response(readFileSync(SKIES)) : new Response(null, { status: 404 })
 });
+/** A map of its own around a latitude, 200 px wide and high. */
+export function sheetOf(lat: number): { readonly stage: Stage; readonly c: CanvasRenderingContext2D } {
+  const [x, y] = xy(lat, 11);
+  const hands = { tap() {}, longPress() {}, pressMark() {}, isStill: () => true };
+  const stage = new Stage({ x, y, k: 1 }, hands, () => {});
+  stage.size = { w: 200, h: 200, below: 0 };
+  return { stage, c: stage.sheet('lines') };
+}
 /* ---- the feed ---- */
 /** The sample week without the data that no server supplies yet, as in production, and with them. */
 export const feed = createSampleFeed({ assets, gaps: true });

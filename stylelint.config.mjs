@@ -20,6 +20,8 @@ const LITERALS = {
 
 export default {
   extends: ['stylelint-config-recommended'],
+  // Build output, and the 3D view's console.css, which the rules have not covered yet.
+  ignoreFiles: ['**/dist/**', '**/output/**', 'packages/route3d/**'],
   rules: {
     // Layers and state attributes order the cascade; source-order specificity is not a signal here.
     'no-descending-specificity': null,

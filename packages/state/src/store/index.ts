@@ -4,19 +4,22 @@
  */
 import { validPosition, xy } from '@av/pilot';
 import { DAY_MS, MINUTE_MS } from '@av/air/math';
-import { FIX_KEY, VIEW_KEY, WIPE_KEY } from '@av/versions';
+import { FIX_KEY, PACKS_KEY, VIEW_KEY, WIPE_KEY } from '@av/versions';
 import { scaleOfZoom, viewParts } from '../link/index.ts';
 import { S } from '../state.ts';
 import { borrow } from './borrowed.ts';
 import { PLACES } from './places.ts';
 import { ROUTES, routesNow } from './routes.ts';
 import { SETTINGS, settingsNow } from './settings.ts';
-import { fieldsIn, read, write, type Entry, type Store } from './storage.ts';
+import { fieldsIn, localStore, read, write, type Entry, type Store } from './storage.ts';
 import { defaultUnits, UNIT_ENTRIES, useDefaultUnits } from './units.ts';
 
 export { choose, ownValue } from './borrowed.ts';
 export { PLACES } from './places.ts';
-export { localStore, read, write, type Store } from './storage.ts';
+export { localStore, write, type Store } from './storage.ts';
+
+/** Whether the device stores offline areas: v1 and v2 set `PACKS_KEY` with the first one. */
+export const keepsPacks = (): boolean => read(localStore(), PACKS_KEY) === '1';
 
 const VIEW: Entry = {
   key: VIEW_KEY,

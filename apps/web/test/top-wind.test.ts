@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { LOADING, ready, type Feed, type WindField } from '@av/feed';
 import { kmh } from '@av/pilot';
+import { Cache } from '@av/air/cache';
 import { clockNow, S } from '@av/state';
 import { overLimit, rgb } from '@av/tokens';
 import { drawnColours } from '../src/map/colours.ts';
@@ -109,4 +110,21 @@ it('is that of the nearest hour between one with lift and one without, also in t
   };
   expect(await speedAt(NOON + 0.4)).toEqual([kmh(60), true]);
   expect(await speedAt(NOON + 0.6)).toEqual([kmh(5), false]);
+});
+it('keeps each side of the lift in the colours across a move past the margin (#2089)', async () => {
+  await open();
+  const edge = S.map.x;
+  const source = blowing({ low: 34, high: 34, isLow: x => x < edge });
+  /* one field for each height and hour, as a feed has for a view that covers the move */
+  const winds = new Cache<string, ReturnType<Feed['wind']>>(8);
+  await show(
+    changed(
+      { wind: (height, ms, ...rest) => winds.of(`${height.kind}|${ms}`, () => source.wind(height, ms, ...rest)) },
+      source
+    )
+  );
+  const before = coloursAcross();
+  S.map.x += 160 / S.map.k;
+  await settle();
+  expect([before.length, coloursAcross()]).toEqual([2, before]);
 });

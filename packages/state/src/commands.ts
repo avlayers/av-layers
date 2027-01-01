@@ -2,7 +2,7 @@
  * Every command of the app with its argument. The markup writes it as text, `name` or `name:argument`, and `define` gives it its code. The
  * types reject any other text.
  */
-import type { XcMode, XcPolar, XcShape, XcWindow } from '@av/feed';
+import type { SyncPolicy, XcMode, XcPolar, XcShape, XcWindow } from '@av/feed';
 import type { Pos, Units } from '@av/pilot';
 import type { Theme } from './design.ts';
 import type { Drawing, FullPage, GuidePage, LaunchPage, LayerId, Overlay, RoutePage, Span } from './state.ts';
@@ -91,7 +91,7 @@ interface Arguments {
   'relief-speed': null;
   'relief-mode': 'overview' | 'chase' | 'cockpit' | 'stand' | 'free';
   'relief-anchor': string;
-  'relief-menu': 'stops' | 'alerts' | 'options' | '';
+  'relief-menu': 'turnpoints' | 'alerts' | 'options' | '';
   'relief-lift': null;
   'relief-basemap': 'satellite' | 'topo';
   'relief-quality': 'off' | 'low' | 'medium' | 'high';
@@ -152,8 +152,10 @@ interface Arguments {
   'area-size': number;
   'area-keep': null;
   'area-refresh': string;
-  'area-stop': string;
+  'area-stop': null;
+  'area-retry': null;
   'area-drop': string;
+  'area-policy': SyncPolicy;
 
   /* settings */
   unit: `${keyof Units},${string}`;

@@ -1,14 +1,13 @@
 /** The square on the map around a new area: its size, its drawing and its commands. */
-import { valueOf, type Extent } from '@av/feed';
+import { tooLongKm, valueOf, type AreaStatus, type Reading, type Weight } from '@av/feed';
 import { edges, type Stage } from '@av/map';
-import { squareAround } from '@av/pilot';
+import { squareAround, type Box } from '@av/pilot';
 import { clamp } from '@av/air/math';
-import { clockNow, closeAll, dayLabel, dayOf, define, feed, openPage, openPane, S } from '@av/state';
+import { clockNow, closeAll, dayLabel, dayOf, define, feed, isOnline, openPage, openPane, S } from '@av/state';
 import { drawn } from '@av/tokens';
 import { mapStage } from '../map/MapView.tsx';
 import { townNear } from '../map/near.ts';
 import { tool } from '../map/tools.ts';
-import { sizeText } from './size.ts';
 
 /** Side of the square, px: least, greatest, initial, and one step. */
 const MIN = 130;
@@ -18,7 +17,7 @@ const STEP = 30;
 /** Free space beside the square, px. */
 const RIM = 20;
 
-const extentNow = (): Extent => {
+const extentNow = (): { readonly box: Box } => {
   const { x, y, k } = S.map;
   return { box: squareAround([x, y], S.areaSize / k / 2) };
 };
@@ -27,10 +26,31 @@ function nameNow(): string {
   const { x, y } = S.map;
   return townNear([x, y]) ?? dayLabel(dayOf(clockNow().now)).long;
 }
-/** Size of the download. Empty while areas cannot be saved. */
-export function weightNow(): string {
+/** The frame now: its size, why it cannot download, or what already covers it. */
+export interface FrameNow {
+  readonly weight: Reading<Weight>;
+  /** The longer side, km, past the longest that downloads. */
+  readonly tooLong: number | null;
+  readonly covered: AreaStatus | null;
+  readonly isOffline: boolean;
+  readonly canKeep: boolean;
+}
+export function frameNow(): FrameNow | null {
   const areas = valueOf(feed().areas());
-  return areas ? sizeText(areas.weigh(extentNow())) : '';
+  if (!areas) return null;
+  const extent = extentNow();
+  const weight = areas.weigh(extent);
+  const tooLong = tooLongKm(extent);
+  const covered = areas.covering(extent);
+  const isFull = weight.state === 'ready' && !weight.value.fits;
+  const isOffline = !isOnline();
+  return {
+    weight,
+    tooLong,
+    covered,
+    isOffline,
+    canKeep: !isOffline && tooLong === null && !isFull && covered === null
+  };
 }
 
 /** Length of the strong corners, px. */
@@ -82,6 +102,7 @@ define({
     S.areaSize = clamp(S.areaSize + Number(by) * STEP, MIN, max);
   },
   'area-keep'() {
+    if (!frameNow()?.canKeep) return;
     valueOf(feed().areas())?.keep(nameNow(), extentNow());
     closeAll();
     openPage('offline');

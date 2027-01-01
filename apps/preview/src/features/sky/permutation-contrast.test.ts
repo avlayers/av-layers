@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LIFT_EDGES } from '@av/contracts/layers';
 import { rainContourStrokePair } from './rain-contour-layer';
 import { MAP_THEMES, themeOption, type MapTheme } from '../../themes/registry';
-import { CloudLayerController, renderSmoothCloudRgba } from './cloud-layer';
+import { buildCloudContourGeoJson, CloudLayerController, renderSmoothCloudRgba } from './cloud-layer';
 import { IsobarLayerController } from './isobar-layer';
 import { precipFieldFromRates } from './precip-field';
 import { renderRainInnerVignetteRgba } from './rain-cuff';
@@ -120,7 +120,7 @@ describe('4-theme × multi-channel contrast & MapLibre WebGL lifecycle permutati
     const rain = new RainLayerController(fakeMap as never, false, {
       fields: { load: async () => 'unavailable', dispose() {} } as never, styles: themeOption('classic'), opacity: 0.75, visible: true
     });
-    (clouds as unknown as { paintContours: (f: SynopticField, s: unknown, v: boolean) => void }).paintContours(synoptic, themeOption('classic'), true);
+    clouds['paintContours'](synoptic.id, buildCloudContourGeoJson(synoptic), themeOption('classic'), true);
     isobars.paint(synoptic, themeOption('classic').isobar, true);
     fakeMap.addLayer({ id: 'av-rain-cuff' }, 'waterway');
     fakeMap.addLayer({ id: 'av-sky-clouds' }, 'av-rain-cuff');

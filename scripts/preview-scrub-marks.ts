@@ -21,6 +21,7 @@ interface ScrubOptions {
   readonly steps: number;
   readonly fast: number;
   readonly gestures: boolean;
+  readonly touch: boolean;
   readonly output: string;
 }
 
@@ -59,7 +60,7 @@ interface RequestTracker {
 }
 
 const KNOWN_VALUE_FLAGS = new Set(['--url', '--profile', '--steps', '--fast', '--out']);
-const KNOWN_BOOL_FLAGS = new Set(['--fixture', '--gestures']);
+const KNOWN_BOOL_FLAGS = new Set(['--fixture', '--gestures', '--touch']);
 
 /** Parses CLI arguments for `scripts/preview-scrub.ts`. */
 export function parseScrubOptions(argv: readonly string[]): ScrubOptions {
@@ -76,12 +77,15 @@ export function parseScrubOptions(argv: readonly string[]): ScrubOptions {
   const option = (name: string, fallback: string) => { const index = argv.indexOf(name); return index < 0 ? fallback : argv[index + 1]!; };
   const fixture = argv.includes('--fixture');
   const hasUrl = argv.includes('--url');
-  if (!fixture && !hasUrl) throw new Error('Usage: pnpm bench:scrub --url <preview url> | --fixture [--profile full|reduced] [--steps 4] [--fast 6] [--gestures] [--out output/preview-scrub.json]');
+  if (!fixture && !hasUrl) throw new Error('Usage: pnpm bench:scrub --url <preview url> [--touch] | --fixture [--profile full|reduced] [--steps 4] [--fast 6] [--gestures] [--out output/preview-scrub.json]');
   if (fixture && hasUrl) throw new Error('Pass either --url or --fixture, not both');
   const profileRaw = option('--profile', 'full');
   if (profileRaw !== 'full' && profileRaw !== 'reduced') throw new Error(`Invalid --profile ${profileRaw}; use full or reduced`);
   const steps = Number(option('--steps', '4')), fast = Number(option('--fast', '6'));
-  const gestures = argv.includes('--gestures');
+  const gestures = argv.includes('--gestures'), touch = argv.includes('--touch');
+  if (touch && (fixture || gestures || argv.includes('--steps') || argv.includes('--fast'))) {
+    throw new Error('--touch runs a fixed phone sequence with --url. Omit --fixture, --gestures, --steps and --fast.');
+  }
   if (!Number.isInteger(steps) || !Number.isInteger(fast) || steps < 0 || fast < 0 || steps + fast + Number(gestures) < 1) {
     throw new Error('Invalid scrub options');
   }
@@ -91,7 +95,7 @@ export function parseScrubOptions(argv: readonly string[]): ScrubOptions {
     profile: profileRaw,
     steps,
     fast,
-    gestures,
+    gestures, touch,
     output: resolve(option('--out', 'output/preview-scrub.json'))
   };
 }

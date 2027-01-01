@@ -13,6 +13,8 @@ export interface Places {
 export interface ValueGrid extends Places {
   /** NaN where there is no value. */
   readonly v: Float32Array;
+  /** 1 where the field had no answer (undefined), so a later grid reads the place again. */
+  readonly unread?: Uint8Array;
 }
 type Box = readonly [x0: number, y0: number, x1: number, y1: number];
 export const isCovering = ({ x0, y0, step, cols, rows }: Places, [left, top, right, bottom]: Box): boolean =>
@@ -29,12 +31,32 @@ export function placesOver([x0, y0, x1, y1]: Box, step: number): Places {
     rows: Math.ceil(y1 / step) - j0 + 1
   };
 }
-export function sampleGrid(at: (x: number, y: number) => number | null | undefined, places: Places): ValueGrid {
+/** The values at the places. The answers that `before` has at the same step are copied, so only new and unanswered places are read. */
+export function sampleGrid(
+  at: (x: number, y: number) => number | null | undefined,
+  places: Places,
+  before?: ValueGrid
+): ValueGrid {
   const { x0, y0, step, cols, rows } = places;
   const v = new Float32Array(cols * rows);
+  const unread = new Uint8Array(cols * rows);
+  const old = before?.step === step ? before : null;
+  /* both grids are on multiples of the step; without an old one every column is before its first */
+  const di = old ? Math.round((x0 - old.x0) / step) : -cols;
+  const dj = old ? Math.round((y0 - old.y0) / step) : 0;
   for (let j = 0, n = 0; j < rows; j++)
-    for (let i = 0; i < cols; i++, n++) v[n] = at(x0 + i * step, y0 + j * step) ?? NaN;
-  return { ...places, v };
+    for (let i = 0; i < cols; i++, n++) {
+      const bi = i + di;
+      const bj = j + dj;
+      const k = bi >= 0 && bj >= 0 && bi < old!.cols && bj < old!.rows ? bj * old!.cols + bi : -1;
+      if (k >= 0 && !old!.unread?.[k]) v[n] = old!.v[k]!;
+      else {
+        const value = at(x0 + i * step, y0 + j * step);
+        unread[n] = +(value === undefined);
+        v[n] = value ?? NaN;
+      }
+    }
+  return { ...places, v, unread };
 }
 
 interface Paint {

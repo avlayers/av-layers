@@ -55,12 +55,12 @@ describe('contracts', () => {
     expect([190, -190, 540, -180, 180, 0].map(lon => normalizeLon(lon))).toEqual([-170, 170, 180, -180, 180, 0]);
   });
   it('separates forecast horizon freshness from retention expiry', () => {
-    const freshness = computeFreshness({ createdAt: '2026-10-30T06:00:00.000Z', cycle: '2026-10-30T00:00:00.000Z', expiresAt: '2026-11-06T06:00:00.000Z',
+    const freshness = computeFreshness({ cycle: '2026-10-30T00:00:00.000Z', expiresAt: '2026-11-06T06:00:00.000Z',
       frames: [
         { id: 'f003', validTime: '2026-10-30T03:00:00.000Z', intervalStart: '2026-10-30T00:00:00.000Z', intervalEnd: '2026-10-30T03:00:00.000Z' },
         { id: 'f024', validTime: '2026-10-31T00:00:00.000Z', intervalStart: '2026-10-30T21:00:00.000Z', intervalEnd: '2026-10-31T00:00:00.000Z' }
       ] }, Date.parse('2026-10-31T03:00:00.000Z'));
-    expect([freshness.horizonExhausted, freshness.horizonRemainingSeconds, freshness.latestValidTime]).toEqual([true, 0, '2026-10-31T00:00:00.000Z']);
+    expect([freshness.horizonExhausted, freshness.latestValidTime]).toEqual([true, '2026-10-31T00:00:00.000Z']);
   });
   it('reports the map prefix as the public horizon while retaining later native frames', () => {
     const cycle = '2026-11-06T00:00:00.000Z';
@@ -69,7 +69,7 @@ describe('contracts', () => {
     const build = { cycle, createdAt: cycle, expiresAt: '2026-11-13T00:00:00.000Z', frames };
     const now = Date.parse(cycle) + 25 * 3600000;
     expect(computeFreshness({ ...build, mapFrameCount: 2 }, now)).toMatchObject({
-      latestValidTime: frames[1]!.validTime, horizonRemainingSeconds: 0, horizonExhausted: true
+      latestValidTime: frames[1]!.validTime, horizonExhausted: true
     });
     expect(computeFreshness(build, now)).toMatchObject({ latestValidTime: frames[3]!.validTime, horizonExhausted: false });
   });

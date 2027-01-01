@@ -12,7 +12,7 @@ import {
   type FieldId
 } from '@av/feed';
 import { Stage } from '@av/map';
-import { kmh, xy } from '@av/pilot';
+import { kmh } from '@av/pilot';
 import { perObject } from '@av/air/cache';
 import { compass, polar } from '@av/air/math';
 import { clockNow, invalidate, S } from '@av/state';
@@ -21,7 +21,6 @@ import { drawnColours } from '../src/map/colours.ts';
 import { valueReader, windNow } from '../src/map/fields.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';
-import { drawShade } from '../src/map/shade.ts';
 import { drawBarbs } from '../src/map/windmarks.ts';
 import { spotById } from '../src/places/known.ts';
 import {
@@ -31,7 +30,6 @@ import {
   find,
   findAll,
   FROM,
-  fullFeed,
   go,
   nameOf,
   NOON,
@@ -39,6 +37,7 @@ import {
   pass,
   resize,
   settle,
+  sheetOf,
   textOf,
   textsOf,
   use
@@ -60,15 +59,6 @@ async function show(source: Feed, map: Partial<typeof S.map>): Promise<void> {
   Object.assign(S.map, map);
   await settle();
 }
-/** A map of its own around a latitude, 200 px wide and high. */
-function sheetOf(lat: number): { readonly stage: Stage; readonly c: CanvasRenderingContext2D } {
-  const [x, y] = xy(lat, 11);
-  const hands = { tap() {}, longPress() {}, pressMark() {}, isStill: () => true };
-  const stage = new Stage({ x, y, k: 1 }, hands, () => {});
-  stage.size = { w: 200, h: 200, below: 0 };
-  return { stage, c: stage.sheet('lines') };
-}
-
 it('has its values at the mouse in the wide layout, through presses, drags and wheel zooms, but not over a mark or off the map', async () => {
   resize(DESKTOP);
   vi.spyOn(mapStage()!.el, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, DESKTOP.w, DESKTOP.h));
@@ -357,29 +347,6 @@ it('draws low airspace stronger than high airspace, in colours for the ground be
   await settle();
   expect([area('ctl', 'light'), area('ctl', 'dark')]).toEqual([drawn.zone.low.fill, undefined]);
 });
-it('is shaded without a signal, except for the saved areas that reach the hour', async () => {
-  await open();
-  const { stage, c } = sheetOf(47);
-  const at = vi.spyOn(stage, 'at');
-  const drawImage = vi.fn();
-  Object.assign(c, { drawImage });
-  const areas = valueOf(fullFeed.areas())!;
-  const area = { ...areas.list[0]!, share: 1, made: clockNow().ms(0), days: 2 };
-  /** Whether it is shaded, and whether an area is cut out of the shade. */
-  const shadeAt = (online: boolean, t: number): readonly boolean[] => {
-    use(changed({ online, savesAreas: true, areas: () => ready({ ...areas, list: [area] }) }));
-    S.t = t;
-    for (const mock of [at, drawImage]) mock.mockClear();
-    drawShade(stage, mapStyle.light);
-    return [drawImage.mock.calls.length > 0, at.mock.calls.length > 0];
-  };
-  expect([shadeAt(true, NOON), shadeAt(false, NOON), shadeAt(false, 4 * 24 + NOON)]).toEqual([
-    [false, false],
-    [true, true],
-    [true, false]
-  ]);
-});
-
 describe('the launches', () => {
   const names = (): readonly string[] => launchesInView().map(({ spot }) => spot.id);
   it('have a name with the verdict, and with the value of the layer and its unit', async () => {

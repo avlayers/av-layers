@@ -1,8 +1,10 @@
 import { expect, it } from 'vitest';
+import { touchAction } from './preview-scrub-touch.js';
 import {
   checkFinalScrubPaint,
   checkScrubSteps,
   createRequestTracker,
+  parseScrubOptions,
   scrubPaints,
   type ScrubMark
 } from './preview-scrub-marks.js';
@@ -314,4 +316,38 @@ it('fails checkFinalScrubPaint on a late wrong-frame or wrong-build paint after 
   expect(lateWrongBuildResult.ok).toBe(false);
   expect(lateWrongBuildResult.wrongBuilds).toEqual(['b-stale']);
   expect(lateWrongBuildResult.wrongFrames).toEqual(['wind:f003']);
+});
+
+it('keeps the fixed phone replay separate from the fixture and configurable key and map runs', () => {
+  const url = ['--url', 'https://example.com/', '--touch'];
+  expect(parseScrubOptions(url).touch).toBe(true);
+  expect(parseScrubOptions(['--fixture']).touch).toBe(false);
+  expect(() => parseScrubOptions(['--fixture', '--touch'])).toThrow('--url');
+  for (const flags of [['--steps', '3'], ['--fast', '1'], ['--gestures']]) {
+    expect(() => parseScrubOptions([...url, ...flags])).toThrow('fixed phone sequence');
+  }
+});
+
+it('times the last visit from selection and release, charging late aborts to their start', () => {
+  const layer = 'wind', final = { generation: 3 }, launches = { visible: 5, fitFinal: 5 };
+  const result = touchAction('forward', [
+    mark('', 1, { name: 'pointerdown' }), mark('requested', 2), mark('painted', 3, { layer }),
+    mark('requested', 4, { frame: 'f002', generation: 2 }), mark('cleared', 5, { layer }),
+    mark('', 11, { name: 'touchend' }), mark('requested', 20, final), mark('painted', 21, { layer }),
+    { ...mark('launches', 22, { ...final, buildId: 'old' }), launches },
+    mark('painted', 24, { ...final, layer }), mark('requested', 26, { generation: 4 }),
+    { ...mark('launches', 29, { generation: undefined }), launches }
+  ], [
+    { at: 3, wind: true, received: 41, failed: 'net::ERR_ABORTED' },
+    { at: 12, wind: true, received: 55, finished: 66 },
+    { at: 20, wind: false, received: 72, finished: 89 },
+    { at: 34, wind: true, received: 0 }
+  ], 0, 32);
+  expect(result).toMatchObject({
+    frame: 'f001', selectionAfterReleaseMs: 9, windClears: 1,
+    release: { wind: 13, launches: 18 }, selection: { wind: 4, launches: 9 },
+    contact: { starts: 1, aborted: 1, partialBytes: 41, completedBytes: 0 },
+    coast: { starts: 1, aborted: 0, partialBytes: 0, completedBytes: 66 },
+    api: { starts: 3, unfinished: 0, partialBytes: 41, completedBytes: 155 }
+  });
 });

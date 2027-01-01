@@ -119,7 +119,7 @@ describe('kept texel tables (#2087)', () => {
   it.each(cases)('paints and contours every hour of a $name view as without them; the second fills the table, later hours project nothing', async ({ grid, box, view }) => {
     const texels = new CoverTexels(createPreparationBudget(64 * 1024 * 1024));
     // Total and low share a mosaic box, so one table: the second hour projects each pixel and contour cell once.
-    const projections = [0, 352 * 256 + 176 * 128, 0, 0];
+    const projections = [352 * 256, 352 * 256 + 176 * 128, 0, 352 * 256];
     // The last hour arrives in another box (a shifted level): a new layout, painted plain again.
     const boxes = [box, box, box, { ...box, originX: box.originX + 1 }];
     for (const [i, shape] of boxes.entries()) {
@@ -132,6 +132,14 @@ describe('kept texel tables (#2087)', () => {
       expect(kept.some((value, j) => j % 4 === 3 && value > 0)).toBe(true);
       expect([i, calls]).toEqual([i, projections[i]]);
     }
+  });
+
+  it('projects low cloud separately when the two mosaics have different origins', async () => {
+    const { grid, box, view } = cases[2]!;
+    const load = vi.fn().mockResolvedValueOnce(mosaic(grid, box, 1))
+      .mockResolvedValueOnce(mosaic(grid, { ...box, originX: box.originX + 1 }, 2));
+    const cover = (await loadCloudCover({ load } as unknown as FieldMapSource, grid, build, 'f2', view, 352, new AbortController().signal))!;
+    expect(same(paint(cover, new CoverTexels()), paint(cover))).toBe(true);
   });
 
   it('drops its tables when the view changes, and projects each pixel without budget room', async () => {
