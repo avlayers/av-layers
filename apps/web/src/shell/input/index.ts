@@ -1,5 +1,5 @@
 /**
- * Touch and mouse input. The markup defines the actions: `data-act` is the command of a tap, `data-slide` a slider, `data-hold` or
+ * Input for local controls. The markup defines the actions: `data-act` is the command of a tap, `data-slide` a slider, `data-hold` or
  * `aria-label` the name for a long press and for the mouse at rest, and `data-type` the command that gets the text of a field. A tap on
  * `data-hold` without a command shows the name at once.
  */
@@ -160,7 +160,36 @@ function keepFromMap(event: PointerEvent): void {
   if (isOnMap(event) && isStray(event)) event.stopPropagation();
 }
 
+/* Keep the roving tab stop usable even while the shortcut module is in flight. */
+function onChoice(event: KeyboardEvent): void {
+  const { target, key, altKey, metaKey, ctrlKey, shiftKey } = event;
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    altKey ||
+    metaKey ||
+    ctrlKey ||
+    shiftKey ||
+    !(target instanceof HTMLElement)
+  )
+    return;
+  const radio = target.matches('[role=radio]');
+  if (!radio && !target.matches('[role=tab]')) return;
+  const by = (radio && { ArrowDown: 1, ArrowUp: -1 }[key]) || { ArrowRight: 1, ArrowLeft: -1 }[key];
+  if (!by && key !== 'Home' && key !== 'End') return;
+  const options = [...target.parentElement!.querySelectorAll<HTMLElement>('[role=tab],[role=radio]')];
+  const edge = key === 'Home' ? 0 : options.length - 1;
+  const next = options[by ? (options.indexOf(target) + by + options.length) % options.length : edge]!;
+  event.preventDefault();
+  next.focus();
+  if (!next.matches('[aria-checked=true],[aria-selected=true]')) {
+    actText(next.dataset['act'] ?? next.dataset['keyAct']!);
+    drawNow();
+  }
+}
+
 export function listen(root: HTMLElement): void {
+  root.addEventListener('keydown', onChoice);
   root.addEventListener('pointerdown', keepFromMap, true);
   root.addEventListener('pointerdown', down);
   root.addEventListener('pointerover', hover);

@@ -1,10 +1,10 @@
 /** The first problem sets the chip's icon. All problems are available in words. */
 import { useState } from 'preact/hooks';
-import { lazy, loaded, S } from '@av/state';
+import { S } from '@av/state';
 import { Icon, Loading } from '@av/ui';
 import { statusNow, type Lost, type Status } from './status.ts';
+import { Details } from './Details.tsx';
 
-const details = lazy(() => import('./Details.tsx').then(m => m.Details));
 interface ChipProps {
   readonly problems: readonly Status[];
   readonly lost: readonly Lost[];
@@ -19,7 +19,6 @@ function Chip({ problems, lost }: ChipProps) {
   const { icon, from } = problems[0] ?? { icon: 'off' };
   const inspect = problems.length > 1 || !!problems[0]?.act;
   const close = () => show(false);
-  const Details = open && loaded(details, close);
   const action = inspect ? 'Details' : 'Retry';
   const command = isHint ? 'zoom:3' : (`retry:${wrong}` as const);
   return (
@@ -38,7 +37,7 @@ function Chip({ problems, lost }: ChipProps) {
           ))}
         </button>
       </div>
-      {Details && <Details problems={problems} wrong={wrong} close={close} />}
+      {open && <Details problems={problems} wrong={wrong} close={close} />}
     </>
   );
 }

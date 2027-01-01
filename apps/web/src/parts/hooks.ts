@@ -61,7 +61,7 @@ export function useMouse(
       if (frame === null) frame = requestAnimationFrame(flush);
     };
     el.addEventListener('pointermove', follow, { signal });
-    for (const type of ['pointerdown', 'pointerleave', 'wheel'])
+    for (const type of ['pointerdown', 'pointerleave', 'wheel', 'keydown'])
       el.addEventListener(type, clear, { signal, passive: true });
     return () => {
       cancel();

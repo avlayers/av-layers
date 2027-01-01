@@ -91,7 +91,7 @@ it('skips getBoundingClientRect when not over a free mouse target and cancels an
   expect(seen).toEqual([]);
 });
 
-it.each(['pointerdown', 'pointerleave', 'wheel'] as const)(
+it.each(['pointerdown', 'pointerleave', 'wheel', 'keydown'] as const)(
   'cancels a pending pointermove rAF on %s so hover does not resurrect',
   async type => {
     await mount();
@@ -104,7 +104,8 @@ it.each(['pointerdown', 'pointerleave', 'wheel'] as const)(
 
     /* queue a new move, then cancel in the same frame before the rAF runs */
     send(target, 'pointermove', { clientX: 150, clientY: 90 });
-    send(target, type, { clientX: 150, clientY: 90 });
+    if (type === 'keydown') target.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+    else send(target, type, { clientX: 150, clientY: 90 });
     await flush();
 
     expect(rect).not.toHaveBeenCalled();
