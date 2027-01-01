@@ -166,7 +166,7 @@ type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'airspaceTag' | 'fe
 const PAUSED_KEY = 'av.packs.paused';
 
 /** The device's packs: the list, and the one download that runs at a time. */
-export function createPacks(env: Environment): Packs {
+function areaSession(env: Environment) {
   const base = baseSession(env, room);
   const { state, subscribe, open, paused, persist, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, channel, activeAbort, enqueue } = base;
   let measured = 0, wanted: SavedPlan | undefined;
@@ -257,20 +257,7 @@ export function createPacks(env: Environment): Packs {
       ...(airspaceTiles ? { airspaceTiles } : {})
     };
   }
-  async function pointSize(pack: Pack, point: PackPoint): Promise<number | null> {
-    const db = await open(), runs = servedRuns(pack, state().packs, (env.now ?? Date.now)());
-    if (!runs.length) return null;
-    let bytes = 0;
-    for (const run of runs) {
-      if (await hasPoint(db, run.buildId, point)) continue;
-      const frames = await heldFrames(env.caches, env.api, run);
-      if (!frames.length) return null;
-      bytes += frames.length * pointFrameBytes();
-    }
-    return bytes;
-  }
-
-  return {
+  const areas: AreaPacks = {
     state,
     subscribe,
     cancel: base.cancel,
@@ -281,7 +268,6 @@ export function createPacks(env: Environment): Packs {
       if (!inRange(site) || (!explicit && paused.has(id))) return Promise.resolve();
       return transfer(explicit, id, undefined, { ...launchArea(site), launch: detail, points: [{ lat: site.lat, lon: site.lon }] });
     },
-    pointSize,
     add(area, saved) {
       const id = area.id ?? crypto.randomUUID();
       return transfer(true, id, saved && savedPlan(saved, env.airspaceTag), { ...area, id });
@@ -310,6 +296,56 @@ export function createPacks(env: Environment): Packs {
       const { active, pass } = state(), part = active?.total ? active.done / active.total : 0;
       return !active ? null : pass ? (pass.index + part) / Math.max(1, pass.count) : part;
     },
+    async estimate(area, signal, saved) {
+      const target = 'bounds' in area ? area : { bounds: area };
+      const points = target.points ?? (saved ? pointsInBounds(target.bounds, [...saved.launches, ...saved.recent], target.line) : []);
+      const [assetOptions, forecast] = await Promise.all([
+        cachedAssets(),
+        estimate({
+          bounds: target.bounds,
+          detail: target.detail ?? [],
+          ...(target.line ? { line: target.line } : {}),
+          ...(points.length ? { points } : {})
+        }, signal)
+      ]);
+      return {
+        map: estimateAssetBytes(target.bounds, env, assetOptions),
+        weather: forecast.weather,
+        headroom: forecast.headroom,
+        points,
+        builds: forecast.builds,
+        ...(forecast.routeDays ? { routeDays: forecast.routeDays } : {})
+      };
+    }
+  };
+  return { areas, base, broadcast, room };
+}
+
+/** Area and saved-place downloads. Only the point editor needs to size and repair individual windgrams. */
+export type AreaPacks = Omit<Packs, 'pointSize' | 'addPoint'>;
+export function createAreaPacks(env: Environment): AreaPacks {
+  return areaSession(env).areas;
+}
+
+export function createPacks(env: Environment): Packs {
+  const { areas, base, broadcast, room } = areaSession(env);
+  const { state, open, serial, patch, switchedOff } = base;
+  async function pointSize(pack: Pack, point: PackPoint): Promise<number | null> {
+    const db = await open(), runs = servedRuns(pack, state().packs, (env.now ?? Date.now)());
+    if (!runs.length) return null;
+    let bytes = 0;
+    for (const run of runs) {
+      if (await hasPoint(db, run.buildId, point)) continue;
+      const frames = await heldFrames(env.caches, env.api, run);
+      if (!frames.length) return null;
+      bytes += frames.length * pointFrameBytes();
+    }
+    return bytes;
+  }
+
+  return {
+    ...areas,
+    pointSize,
     addPoint(id, point, replace) {
       return serial(async (signal, targets) => {
         const db = await open();
@@ -348,27 +384,6 @@ export function createPacks(env: Environment): Packs {
           if (!signal.aborted) patch({ failed: error instanceof PackQuotaError || storageFull(error) ? 'full' : 'network' });
         } finally { await sweepPackStore(db, env.caches, (env.now ?? Date.now)()); }
       }, true, id);
-    },
-    async estimate(area, signal, saved) {
-      const target = 'bounds' in area ? area : { bounds: area };
-      const points = target.points ?? (saved ? pointsInBounds(target.bounds, [...saved.launches, ...saved.recent], target.line) : []);
-      const [assetOptions, forecast] = await Promise.all([
-        cachedAssets(),
-        estimate({
-          bounds: target.bounds,
-          detail: target.detail ?? [],
-          ...(target.line ? { line: target.line } : {}),
-          ...(points.length ? { points } : {})
-        }, signal)
-      ]);
-      return {
-        map: estimateAssetBytes(target.bounds, env, assetOptions),
-        weather: forecast.weather,
-        headroom: forecast.headroom,
-        points,
-        builds: forecast.builds,
-        ...(forecast.routeDays ? { routeDays: forecast.routeDays } : {})
-      };
     }
   };
 }

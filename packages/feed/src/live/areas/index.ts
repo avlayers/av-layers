@@ -12,9 +12,9 @@ import { heldWindgrams, type ListedPack } from '@av/packs/inventory';
 import { ROUTE_PACK } from '@av/packs/ids';
 import { packRouteDays } from '@av/packs/route';
 import {
-  createPacks as createAreaPacks,
+  createAreaPacks,
   followsSaved,
-  type Packs,
+  type AreaPacks,
   type PacksState,
   type SavedPlaces
 } from '@av/packs/session';
@@ -65,7 +65,7 @@ interface AreaOptions {
   readonly shown: Promise<void>;
   readonly now?: () => number;
   /** The session to read, for tests. */
-  readonly packs?: Packs;
+  readonly packs?: AreaPacks;
 }
 /** Longest wait for an estimate, ms. */
 const ESTIMATE_MS = 60_000;
@@ -185,7 +185,7 @@ export async function mergeWithdrawals(api: ApiClient, now: () => number, signal
  * The size of the last frame, until the list or the storage changes, or the link comes back after a failure. A new
  * frame stops the estimate of the one before.
  */
-function createWeights(packs: Packs, host: OfflineHost, isOnline: () => boolean, changed: () => void) {
+function createWeights(packs: AreaPacks, host: OfflineHost, isOnline: () => boolean, changed: () => void) {
   let last: { key: string; size: Reading<Weight>; online: boolean; stop: AbortController } | null = null;
   /* a download reports its storage every 2 s */
   const facts = ({ packs: list, usage, quota, busy }: PacksState): readonly unknown[] =>
@@ -231,7 +231,7 @@ function createWeights(packs: Packs, host: OfflineHost, isOnline: () => boolean,
 }
 
 /** A kept frame, listed as waiting from the press until its area lists, and what covers it after. */
-function createKeeping(packs: Packs, now: () => number, changed: () => void) {
+function createKeeping(packs: AreaPacks, now: () => number, changed: () => void) {
   let pending: Pack | null = null;
   let kept: Kept | null = null;
   /** Deleted before they listed: removed once they list. */
@@ -290,7 +290,7 @@ function createKeeping(packs: Packs, now: () => number, changed: () => void) {
 }
 
 /** Reads the areas again when a run they hold ends, which turns them old. */
-function watchExpiry(packs: Packs, now: () => number, changed: () => void) {
+function watchExpiry(packs: AreaPacks, now: () => number, changed: () => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timed: PacksState['packs'] | null = null;
   const seen = (list: PacksState['packs']): void => {
@@ -313,7 +313,7 @@ function watchExpiry(packs: Packs, now: () => number, changed: () => void) {
 }
 
 /** Stops every download, waits for the running one to end, and closes the database. */
-async function stopAll(packs: Packs): Promise<void> {
+async function stopAll(packs: AreaPacks): Promise<void> {
   packs.cancel();
   const idle = new Promise<void>(done => packs.subscribe(state => !state.busy && done()));
   if (packs.state().busy) await Promise.race([idle, new Promise(done => setTimeout(done, STOP_MS))]);
@@ -322,7 +322,7 @@ async function stopAll(packs: Packs): Promise<void> {
 
 /** What a pilot does to the areas. */
 function commandsOf(
-  packs: Packs,
+  packs: AreaPacks,
   keeping: ReturnType<typeof createKeeping>,
   host: OfflineHost,
   { asked, changed }: { readonly asked: () => void; readonly changed: () => void }
