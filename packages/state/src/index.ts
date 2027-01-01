@@ -52,6 +52,7 @@ export {
   openPage,
   openPane,
   putOverPanes,
+  receivingLink,
   sameView,
   showMap,
   stillHere,

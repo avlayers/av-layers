@@ -2,6 +2,7 @@
 import type { Spot } from '@av/pilot';
 import { dayOf, dayText, missedMoment, missedText, momentText, nowT, S, siteNow, stillLoading } from '@av/state/view';
 import { Button, Icon, Svg } from '@av/ui';
+import { forecastStatus } from '../parts/forecast-status.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { InMaps } from '../places/InMaps.tsx';
@@ -51,6 +52,12 @@ export function Shared() {
   return (
     <div class="shared" data-scroll>
       <Note sent={sent.ms} />
+      {forecastStatus(spot).problems.map(({ icon, label }) => (
+        <p key={label} class="pickup-note" role="status">
+          <Icon id={icon} />
+          {label}
+        </p>
+      ))}
       <Picture spot={spot} />
       <Checked />
       <Button act="shared-open" label="Open the map" tone="strong" wide>

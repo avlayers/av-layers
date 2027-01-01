@@ -201,6 +201,24 @@ describe('the storage', () => {
     await pass(REST_MS);
     expect(location.search).toContain('routeSchedule=');
   });
+  it('keeps the sender’s link while reading Symbols and its child pages', async () => {
+    const url = '?site=47.09860,11.32430&sent=2026-08-12T18:00Z&limits=15,20';
+    history.replaceState(null, '', url);
+    S.hasLimits = true;
+    await go(url);
+    await tap('[data-act="guide:symbols"]');
+    await pass(REST_MS);
+    await go('show:sources');
+    await pass(REST_MS);
+    await go('back', 'back');
+    await pass(REST_MS);
+    expect([S.full, location.search]).toEqual(['shared', url]);
+    await open(location.search);
+    expect([S.full, S.senderLimits?.wind]).toEqual(['shared', 15 / 3.6]);
+    await go('shared-open');
+    await pass(REST_MS);
+    expect(location.search).not.toContain('sent=');
+  });
   it('leaves the address of an opened link as it is', async () => {
     const addressAfter = async (full: typeof S.full): Promise<string> => {
       history.replaceState(null, '', '?their=link');

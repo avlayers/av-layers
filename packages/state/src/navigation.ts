@@ -55,6 +55,8 @@ export function toggleLayers(): void {
   visit++;
   assign(S, { isPicking: !S.isPicking, more: null });
 }
+/** A shared address belongs to its recipient until the whole page stack is closed. */
+export const receivingLink = (): boolean => !!S.sent || S.full === 'pickup' || S.fullHistory.includes('pickup');
 export function openPage(page: FullPage): void {
   if (S.full === page) return;
   visit++;

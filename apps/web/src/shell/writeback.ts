@@ -6,6 +6,7 @@ import {
   dataVersion,
   invalidate,
   isMapMoving,
+  receivingLink,
   render,
   reset,
   routeRun,
@@ -43,7 +44,7 @@ export function writeBack(root: HTMLElement, store: Store | null): () => void {
     waiting = undefined;
     if (!save(store, refresh)) toast('save', 'Saving failed on this device');
     /* the address of an opened link stays as it is */
-    if (S.full === 'shared' || S.full === 'pickup') return;
+    if (receivingLink()) return;
     if (!links) return void loading!.then(soon);
     const { kind, query } = links.prepareLink(S, clockNow(), { run: routeRun() });
     checked = kind;
