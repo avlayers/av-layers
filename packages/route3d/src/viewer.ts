@@ -1,6 +1,7 @@
 /** Master framework-agnostic 3D Route Explorer & Fly-Along Viewer (`@av/route3d`). */
 import { EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
 import * as THREE from 'three';
+import { TerrainPointers } from './pointers.ts';
 import { pointTelemetry, reportChanges, windFromDeg } from './telemetry.ts';
 import {
   EffectComposer,
@@ -911,9 +912,8 @@ export function createRoute3DViewer(
 
   // Pointer orbit, 2-finger pan/pinch, tap-to-inspect terrain
   const dom = renderer.domElement;
-  const activePtrs = new Map<number, { x: number; y: number }>();
-  let downPos: { x: number; y: number; time: number } | null = null;
-  let movedPx = 0;
+  const pointers = new TerrainPointers();
+  const activePtrs = pointers.active;
   let lastPinchDist = 0;
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
@@ -937,27 +937,19 @@ export function createRoute3DViewer(
 
   const onPointerDown = (e: PointerEvent) => {
     dom.setPointerCapture(e.pointerId);
-    activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (activePtrs.size === 1) {
-      downPos = { x: e.clientX, y: e.clientY, time: performance.now() };
-      movedPx = 0;
-    } else if (activePtrs.size === 2) {
+    pointers.start(e);
+    if (activePtrs.size === 2) {
       const [a, b] = [...activePtrs.values()];
       lastPinchDist = Math.hypot(b!.x - a!.x, b!.y - a!.y);
     }
   };
 
   const onPointerMove = (e: PointerEvent) => {
-    const prev = activePtrs.get(e.pointerId);
-    if (!prev) return;
-    const dx = e.clientX - prev.x;
-    const dy = e.clientY - prev.y;
-    prev.x = e.clientX;
-    prev.y = e.clientY;
-    movedPx += Math.hypot(dx, dy);
-
+    const move = pointers.move(e);
+    if (!move) return;
+    const { dx, dy, dragging } = move;
     if (activePtrs.size === 1) {
-      if (movedPx > 4) detachCamera();
+      if (dragging) detachCamera();
       if (e.buttons === 2 || e.shiftKey) {
         // Right-drag / shift-drag pans across valley
         const yawR = camYawDeg * RAD;
@@ -988,14 +980,8 @@ export function createRoute3DViewer(
     }
   };
 
-  const onPointerUp = (e: PointerEvent) => {
-    activePtrs.delete(e.pointerId);
-    try {
-      dom.releasePointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
-    }
-    if (activePtrs.size === 0 && downPos && movedPx < 8 && performance.now() - downPos.time < 320 && terrain) {
+  const onPointerEnd = (e: PointerEvent) => {
+    if (pointers.finish(e) && terrain) {
       // Quick tap on terrain -> raycast lat/lon for host
       const rect = dom.getBoundingClientRect();
       ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
@@ -1006,7 +992,6 @@ export function createRoute3DViewer(
         callbacks.onTerrainTap?.(lat, lon);
       }
     }
-    if (activePtrs.size === 0) downPos = null;
   };
 
   const onWheel = (e: WheelEvent) => {
@@ -1037,8 +1022,9 @@ export function createRoute3DViewer(
 
   dom.addEventListener('pointerdown', onPointerDown);
   dom.addEventListener('pointermove', onPointerMove);
-  dom.addEventListener('pointerup', onPointerUp);
-  dom.addEventListener('pointercancel', onPointerUp);
+  dom.addEventListener('pointerup', onPointerEnd);
+  dom.addEventListener('pointercancel', onPointerEnd);
+  dom.addEventListener('lostpointercapture', onPointerEnd);
   dom.addEventListener('wheel', onWheel, { passive: false });
   const onContextMenu = (e: Event) => e.preventDefault();
   dom.addEventListener('contextmenu', onContextMenu);
@@ -1996,8 +1982,9 @@ export function createRoute3DViewer(
       cancelAnimationFrame(rafId);
       dom.removeEventListener('pointerdown', onPointerDown);
       dom.removeEventListener('pointermove', onPointerMove);
-      dom.removeEventListener('pointerup', onPointerUp);
-      dom.removeEventListener('pointercancel', onPointerUp);
+      dom.removeEventListener('pointerup', onPointerEnd);
+      dom.removeEventListener('pointercancel', onPointerEnd);
+      dom.removeEventListener('lostpointercapture', onPointerEnd);
       dom.removeEventListener('wheel', onWheel);
       dom.removeEventListener('webglcontextlost', onContextLost);
       dom.removeEventListener('webglcontextrestored', onContextRestored);
