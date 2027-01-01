@@ -1,5 +1,6 @@
 import { MINUTE_MS } from '@av/contracts/time';
 import type { ComponentChildren } from 'preact';
+import { useRef } from 'preact/hooks';
 import { baseUnitSystem, checkedHour, formatAltitude, formatNumber, LOW_WIND_DEPTH_M, surfaceVisibilityM, timeZoneOffsetMinutesAt, type DisplayUnits, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues, type PointFrame } from '@av/client';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, formatPrecipitation, METRES_PER_FOOT, windSpeedUnitLabel } from '@av/contracts/units';
 import type { CardAirspace } from '@av/windgram/airspace';
@@ -268,12 +269,18 @@ export function AirspaceNearbyBadge({ units, unknown = false, onOpen }: { units:
 }
 
 /** The selected hour's local day, 06 to 21: a cell per hour in the map's star colours. */
-export function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: readonly PointHour[]; validMs: number; timeZone: string; theme: MapTheme; onHour: (id: string, history: 'push' | 'replace') => void }) {
+export function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: readonly PointHour[]; validMs: number; timeZone: string; theme: MapTheme; onHour: (id: string, history: 'push' | 'replace', release?: AbortSignal) => void }) {
   const strip = dayStrip(hours, validMs, timeZone), swatches = bandSwatches(theme), { colors } = swatches;
+  const drag = useRef<{ pointer: number; end: AbortController }>();
+  const finish = (event: PointerEvent) => {
+    if (drag.current?.pointer !== event.pointerId) return;
+    drag.current.end.abort();
+    drag.current = undefined;
+  };
   const pick = (event: PointerEvent, history: 'push' | 'replace') => {
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const id = strip.picks[Math.min(STRIP_HOURS - 1, Math.max(0, Math.floor((event.clientX - box.left) / box.width * STRIP_HOURS)))];
-    if (id) onHour(id, history);
+    if (id) onHour(id, history, drag.current?.end.signal);
   };
   const step = (event: KeyboardEvent) => {
     if (event.key === 'Home' || event.key === 'End') {
@@ -292,8 +299,14 @@ export function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: r
   return (
     <div class="point-day" role="slider" tabIndex={0} aria-label="Hour" aria-valuemin={0} aria-valuemax={Math.max(0, strip.selectable.length - 1)}
       aria-valuenow={strip.sliderValue} aria-valuetext={cardHour(validMs, timeZone)}
-      onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pick(event, 'push'); }}
-      onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) pick(event, 'replace'); }}
+      onPointerDown={event => {
+        if (drag.current) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { pointer: event.pointerId, end: new AbortController() };
+        pick(event, 'push');
+      }}
+      onPointerMove={event => { if (drag.current?.pointer === event.pointerId && event.currentTarget.hasPointerCapture(event.pointerId)) pick(event, 'replace'); }}
+      onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}
       onKeyDown={step}>
       {strip.windows.map(([first, last]) => <span key={first} class="point-day-window" style={{ '--at': at(first), '--span': at(last - first + 1), '--swatch-bg': colors[3] }} />)}
       <span class="point-day-cells">
