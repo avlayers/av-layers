@@ -27,10 +27,12 @@ source is ready, and av-wrf [announces its own runs](extensions.md#publish-an-ex
   late files, up to 25 min from NOAA and 40 min from the other weather services. A cycle that
   is already published skips, unless you add `-f allow-same-cycle=true`. Runs of one model
   queue in each environment.
-- **Commit:** a build runs the commit that the environment serves, so that the API can read
-  it, and waits up to 20 min for a deploy in flight. A fix to the forecast therefore runs
+- **Commit:** a build runs the commit that the environment serves, the later of the API's
+  (`/healthz`) and the site's (its `build-deployment` marker), so that the API can read it. It
+  takes the API's when the site cannot be read, fails when the two cannot be ordered, and waits
+  up to 20 min for a deploy in flight. A fix to the forecast therefore runs
   once it is deployed. `-f ref=SHA` runs another commit of `main` at once. The plan's
-  summary names the commit and its source: `healthz`, `input`, or `head` when the workflow
+  summary names the commit and its source: `healthz`, `site`, `input`, or `head` when the workflow
   files differ from those served.
 - **Publication:** after every receipt checks out, the job probes the API with the new
   build, swaps the model's pointer and checks the live answer. If two fresh reads then find

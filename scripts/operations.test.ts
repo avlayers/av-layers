@@ -152,8 +152,38 @@ it.each([
     else await expect(runOperation('deploy')).rejects.toThrow('exited 1');
     expect(String(fetch.mock.calls[0]![0])).toBe(`${inputs.API_BASE_URL}/healthz`);
     expect(servesRevision).toHaveBeenCalledWith(served);
+    // Once the API's commit includes this one, the site is not read.
+    if (later) expect(fetch).toHaveBeenCalledTimes(1);
     expect(log.mock.calls.some(([line]) => String(line).startsWith(`::notice::Deploy skipped: production already serves ${served}`))).toBe(later);
     expect(vi.mocked(spawn).mock.calls.length).toBe(later ? 0 : 1);
+  } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); log.mockRestore(); vi.mocked(isCurrentMain).mockReset(); vi.mocked(servesRevision).mockReset(); }
+});
+
+it.each([
+  ['skips', 'only the site serves a later commit', 'site', true],
+  ['releases', 'the site is behind the API', 'behind', false],
+  ['releases', 'the site cannot be read', 'unreadable', false]
+])('%s a push deploy that main has moved past when %s', async (_, __, kind, skip) => {
+  stubEnv({ ...inputs, GITHUB_EVENT_NAME: 'push', TARGET_ENV: 'production' });
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {}), site = 'c'.repeat(40);
+  vi.mocked(isCurrentMain).mockReset().mockResolvedValue(false);
+  vi.mocked(servesRevision).mockReset().mockImplementation(async commit => kind === 'site' && commit === site);
+  vi.stubGlobal('fetch', vi.fn(async (url: URL | string) => String(url).endsWith('/healthz')
+    ? Response.json({ ok: true, deploymentId: `${served}-9-1` })
+    : kind === 'unreadable' ? new Response(null, { status: 503 }) : new Response(`<meta name="build-deployment" content="${site}-10-1">`)));
+  vi.mocked(spawn).mockClear();
+  // The release's first step (retained-writer admission) fails, so a deploy that went ahead stops there.
+  if (!skip) vi.mocked(spawn).mockImplementationOnce(() => {
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
+    process.nextTick(() => child.emit('close', 1));
+    return child as unknown as ReturnType<typeof spawn>;
+  });
+  try {
+    if (skip) await expect(runOperation('deploy')).resolves.toBeUndefined();
+    else await expect(runOperation('deploy')).rejects.toThrow('exited 1');
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url)).slice(0, 2)).toEqual([`${inputs.API_BASE_URL}/healthz`, `https://${inputs.PAGES_PROJECT_NAME}.pages.dev`]);
+    expect(vi.mocked(servesRevision).mock.calls.map(([commit]) => commit)).toEqual(kind === 'unreadable' ? [served] : [served, site]);
+    expect(log.mock.calls.some(([line]) => String(line).startsWith(`::notice::Deploy skipped: production already serves ${site}`))).toBe(skip);
   } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); log.mockRestore(); vi.mocked(isCurrentMain).mockReset(); vi.mocked(servesRevision).mockReset(); }
 });
 
