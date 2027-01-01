@@ -21,8 +21,8 @@ import { connectServer } from './server.ts';
 import type { createTileReaders, TileReaders } from './tilereaders.ts';
 import { createStallTimeout } from '@av/client';
 import { createWeeks } from './weeks.ts';
-import type { XcReaders } from './xc/index.ts';
-import type { OfflineHost } from './areas/index.ts';
+import type { createXcReaders, XcReaders } from './xc/index.ts';
+import type { createLiveAreas, OfflineHost } from './areas/index.ts';
 
 type XcModule = typeof import('./xc/index.ts');
 
@@ -49,7 +49,7 @@ interface LiveOptions {
   /** The app's part of offline areas. Without it the feed saves none. */
   readonly offline?: () => Promise<OfflineHost>;
   /** Override for loading the offline areas chunk (used by tests). */
-  readonly loadAreas?: () => Promise<typeof import('./areas/index.ts')>;
+  readonly loadAreas?: () => Promise<{ readonly createLiveAreas: typeof createLiveAreas }>;
 }
 export type { OfflineHost };
 export interface LiveFeed extends Feed {
@@ -163,16 +163,16 @@ function laterAreas(opts: LiveOptions, requests: RequestCache, isOnline: () => b
 }
 /** The code for XC tiles and route suggestions, loaded only on first XC use. */
 function laterXc(
-  options: Parameters<XcModule['createXcReaders']>[0],
+  options: Parameters<typeof createXcReaders>[0],
   onChange: () => void,
   load?: () => Promise<XcModule>
 ) {
   const loaded = load ?? (() => import('./xc/index.ts'));
-  return later(loaded, ({ createXcReaders }) => createXcReaders(options), options.isOnline, onChange);
+  return later(loaded, xc => xc.createXcReaders(options), options.isOnline, onChange);
 }
 
 /** The parts that load on first use: XC, and offline areas. */
-function laterParts(opts: LiveOptions, xcOptions: Parameters<XcModule['createXcReaders']>[0], onChange: () => void) {
+function laterParts(opts: LiveOptions, xcOptions: Parameters<typeof createXcReaders>[0], onChange: () => void) {
   const xc = laterXc(xcOptions, onChange, opts.loadXc);
   const areas = laterAreas(opts, xcOptions.requests, xcOptions.isOnline, onChange);
   return {

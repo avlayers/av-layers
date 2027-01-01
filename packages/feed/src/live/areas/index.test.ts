@@ -202,9 +202,10 @@ describe('offline areas from @av/packs', () => {
     const id = areas.read().list[0]!.id;
     areas.read().drop(id);
     expect([areas.read().list.some(area => area.id === id), calls.remove.mock.calls.length]).toEqual([false, 0]);
-    change({ ...idle, packs: [{ ...V1[0]!, id }, ...V1] });
+    change({ ...idle, packs: [{ ...V1[0]!, id }] });
     expect(calls.remove).toHaveBeenCalledWith(id);
     expect(areas.read().list.some(area => area.id === id)).toBe(false);
+    expect(areas.read().covering({ box: [x, y, x + 50, y + 50] })).not.toBe('whole');
     added();
     await vi.waitFor(() => expect(calls.remove).toHaveBeenCalledTimes(1));
   });

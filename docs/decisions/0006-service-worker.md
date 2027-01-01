@@ -87,7 +87,7 @@ patched `minimatch` override.
   answers for held runs. The app owns the shell, the registration and the controls.
 - v2 saves areas with the same packs, in an engine chunk of `@av/feed` that is in v2's
   precache, also on devices with v1 in front that opened v2. Each deploy that changes
-  the engine downloads it again (about 23 KB gzip). v2 registers the worker for a
+  the engine downloads it again (about 27 KB gzip). v2 registers the worker for a
   download even on a metered link, holds reloads while one runs, and its data deletion
   stops the downloads before it deletes.
 - Only the worker, the packs, and v2's registration and data deletion may access

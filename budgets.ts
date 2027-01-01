@@ -44,7 +44,7 @@ export const budgets = {
     features: {
       'XC reach': { js: 12_100 },
       '3D view': { js: 250_600, css: 1_800 },
-      'Offline areas': { js: 24_250 }
+      'Offline areas': { js: 24_300 }
     }
   },
   /** Cloudflare Workers: the raw size of each app's `dist/index.js` ([serving budgets](docs/serving-budgets.md)). */

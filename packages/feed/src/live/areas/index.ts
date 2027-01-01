@@ -112,7 +112,9 @@ const inside = ([x0, y0, x1, y1]: Box, [x, y]: Pos): boolean => x >= x0 && x <= 
 /** The list, the storage and what covers a frame, at one moment. */
 function areasIn(m: Moment, kept: Kept | null, host: OfflineHost): Omit<Areas, 'weigh' | keyof Commands> {
   const { state, at, served, serving, airspaceTag, pending } = m;
-  const stored = state.packs.filter(pack => !m.dropped.has(pack.id));
+  /* a deleted area neither lists nor covers a frame */
+  const stored = m.dropped.size ? state.packs.filter(pack => !m.dropped.has(pack.id)) : state.packs;
+  const held = stored === state.packs ? state : { ...state, packs: stored };
   const listed = pending ? [pending, ...stored] : stored;
   return {
     list: listOrder(listed, pack => statusIn(pack, m)).map(pack => areaOf(pack, m)),
@@ -125,10 +127,10 @@ function areasIn(m: Moment, kept: Kept | null, host: OfflineHost): Omit<Areas, '
     knowsWifi: host.knowsWifi,
     covering: extent =>
       'box' in extent
-        ? (covering(state, boundsOf(extent.box), kept, at, served, serving, airspaceTag)?.status ?? null)
+        ? (covering(held, boundsOf(extent.box), kept, at, served, serving, airspaceTag)?.status ?? null)
         : null,
     forLaunch(point) {
-      const pack = state.packs.find(one => followOf(one) === 'launch' && inside(boxOf(one.bounds), point));
+      const pack = stored.find(one => followOf(one) === 'launch' && inside(boxOf(one.bounds), point));
       return pack ? areaOf(pack, m) : null;
     }
   };
@@ -203,7 +205,10 @@ function createKeeping(packs: Packs, now: () => number, changed: () => void) {
     void packs
       .remove(id)
       .catch(() => {})
-      .finally(() => dropped.delete(id));
+      .finally(() => {
+        dropped.delete(id);
+        changed();
+      });
   };
   return {
     pending: () => pending,

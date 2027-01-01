@@ -1,7 +1,6 @@
 /** The app's part of offline areas, which the engine of the live feed loads with itself. */
 import type { OfflineHost } from '@av/feed/live';
 import { knowsWifi } from '@av/state';
-import { switchedOff } from '@av/packs/off';
 import { localStore, read, write } from '@av/state/store';
 import { PACKS_KEY, SHELL_CACHE } from '@av/versions';
 import { holdReloads } from './reload.ts';
@@ -16,7 +15,8 @@ const serving = (): boolean => !!container()?.controller;
 async function keepAreas(wanted: boolean): Promise<void> {
   const serviceWorker = container();
   if (!serviceWorker) return;
-  if (wanted && !(await switchedOff())) {
+  /* the engine asks only after the site's switch said yes */
+  if (wanted) {
     await serviceWorker.register('/sw.js', { scope: '/' });
     return;
   }
