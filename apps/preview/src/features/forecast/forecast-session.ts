@@ -130,7 +130,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   }
   let loadAbort: AbortController | null = null, autoAbort: AbortController | null = null;
   let chosenRequest: AbortController | null = null, resumeLoad: (() => Promise<boolean>) | null = null;
-  // The choice (and any held point) outlives individual probes aborted by panning or scrubbing.
+  // The choice (and any held point) outlives probes interrupted by panning, scrubbing or a cached navigation.
   let settleSwitch: ((committed: boolean) => void) | null = null;
   function finishSwitch(committed: boolean): void {
     settleSwitch?.(committed);
@@ -417,11 +417,35 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     }
   }
 
+  function cancelSwitch() {
+    resumeLoad = null;
+    loadAbort?.abort(); loadAbort = null;
+    autoAbort?.abort();
+    batch(() => { finishSwitch(false); setPending(null); });
+  }
+
   async function load(model: ModelId, resolved?: AutoForecastSelection, chosen = false, quiet = false): Promise<boolean> {
     if (options.mapFailed() || options.aborted() || destroyed) return false;
     resumeLoad = null;
-    const { build, pendingModel, expired, autoSwitching } = forecast();
+    const { build, expired, pendingModel, autoSwitching } = forecast();
+    if (!resolved && build && !expired && !intent().requestedRun && model === intent().model && model === build.manifest.model
+      && (pendingModel || autoAbort || autoSwitching)) {
+      // Returning to the model on screen cancels the switch without a new read.
+      cancelSwitch();
+      return true;
+    }
     if (!resolved) finishSwitch(false);
+    if (!resolved && build && !expired && model !== intent().model && (chosen || !intent().requestedRun)) {
+      return new Promise<boolean>((resolve, reject) => {
+        settleSwitch = resolve;
+        void attempt(model, undefined, chosen).catch(reject);
+      });
+    }
+    return attempt(model, resolved, chosen, quiet);
+  }
+
+  async function attempt(model: ModelId, resolved?: AutoForecastSelection, chosen = false, quiet = false): Promise<boolean> {
+    const { build, expired } = forecast();
     if (chosen || model !== fallbackRunModel) fallbackRunModel = null;
     if (model === AUTO_MODEL_ID && intent().requestedRun && !chosen) {
       loadAbort?.abort(); autoAbort?.abort(); clearBuild(); setPending(null); hooks.onCleared('Run unavailable'); return false;
@@ -430,11 +454,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       loadAbort?.abort(); loadAbort = null;
       if (intent().model !== AUTO_MODEL_ID && build && !expired) {
         // Masking readings with pendingModel would blank the manual picture.
-        return new Promise<boolean>(resolve => {
-          settleSwitch = resolve;
-          writer.forecast({ pendingModel: null, autoSwitching: chosen ? 'chosen' : 'restore' });
-          void loadAuto();
-        });
+        writer.forecast({ pendingModel: null, autoSwitching: chosen ? 'chosen' : 'restore' });
+        return loadAuto();
       }
       batch(() => {
         setPending(null);
@@ -443,14 +464,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       if (chosen) hooks.onUrl('push');
       return await loadAuto();
     }
-    const switching = pendingModel !== null || autoAbort !== null || autoSwitching;
     if (model !== AUTO_MODEL_ID) autoAbort?.abort();
     loadAbort?.abort();
-    // Back to the model on screen while another loads: cancelling that load is all it takes.
-    if (!resolved && switching && build && !expired && !intent().requestedRun && model === intent().model && model === build.manifest.model) {
-      loadAbort = null; setPending(null);
-      return true;
-    }
     if (resolved) {
       hooks.stopTimer(); disposeExpiry();
       loadAbort = null;
@@ -515,7 +530,11 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       return false;
     } finally {
       if (chosenRequest === request) chosenRequest = null;
-      if (loadAbort === request) { loadAbort = null; if (forecast().pendingModel !== null) setPending(null); }
+      if (loadAbort === request) {
+        loadAbort = null;
+        if (forecast().pendingModel !== null) setPending(null);
+        finishSwitch(false);
+      }
     }
   }
 
@@ -578,11 +597,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   }
 
   return {
-    load, loadAuto,
-    cancelSwitch() {
-      loadAbort?.abort(); autoAbort?.abort();
-      batch(() => { finishSwitch(false); setPending(null); });
-    },
+    load, loadAuto, cancelSwitch,
     cancelAuto(source) {
       // Clock intent can be a tap on the current hour, with no subsequent selection.
       // Keep a pending switch alive until commitFrame actually changes the hour.
@@ -611,15 +626,15 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       const { pendingModel, autoSwitching } = forecast();
       const chosen = autoSwitching === 'chosen' || !!chosenRequest && !chosenRequest.signal.aborted && chosenRequest === loadAbort;
       const model = chosen ? pendingModel ?? AUTO_MODEL_ID : resumeModelFor(pendingModel, requested());
-      resumeLoad = model === null ? null : () => load(model, undefined, chosen);
-      finishSwitch(false);
-      loadAbort?.abort(); autoAbort?.abort(); dropCatalog(); catalogAbort?.abort(); cachedBuilds.clear(); hooks.stopTimer();
+      resumeLoad = model === null ? null : autoSwitching ? loadAuto : () => attempt(model, undefined, chosen);
+      loadAbort?.abort(); loadAbort = null;
+      autoAbort?.abort(); dropCatalog(); catalogAbort?.abort(); cachedBuilds.clear(); hooks.stopTimer();
     },
     resume() {
       if (destroyed) return false;
       const { build, expired } = forecast();
       if (build && !expired) hooks.startTimer();
-      if (resumeLoad) { void resumeLoad(); return false; }
+      if (resumeLoad) { const restart = resumeLoad; resumeLoad = null; void restart(); }
       return ensureLive();
     },
     dispose() {

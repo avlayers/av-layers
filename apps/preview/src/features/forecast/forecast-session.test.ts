@@ -882,6 +882,21 @@ describe('staged model switches', () => {
     test.session.dispose();
   });
 
+  it('cancels Auto between pan probes without refetching the manual build on screen', async () => {
+    const test = harness(), stale = deferred<unknown>();
+    await test.session.load('gfs');
+    mocks.resolveAutoBuild.mockReset().mockReturnValueOnce(stale.promise);
+    const chosen = test.session.load('auto', undefined, true);
+    await waitFor(() => expect(mocks.resolveAutoBuild).toHaveBeenCalledOnce());
+    test.session.cancelAuto('camera');
+    stale.resolve(null);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await test.session.load('gfs', undefined, true);
+    expect(await chosen).toBe(false);
+    expect(test.latest).toHaveBeenCalledOnce();
+    test.session.dispose();
+  });
+
   it('keeps a switch to Auto when the pinned run expires during discovery', async () => {
     const test = harness(), next = test.builds[1]!;
     test.setRun(test.builds[0]!.manifest.buildId);

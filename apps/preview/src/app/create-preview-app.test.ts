@@ -1048,6 +1048,44 @@ describe('shows a model switch as busy, with its name', () => {
     expect(new URLSearchParams(location.search).get('model')).toBe(model);
   });
 
+  const cachedPage = (name: 'pagehide' | 'pageshow') => window.dispatchEvent(Object.assign(new Event(name), { persisted: true }));
+
+  it.each(['auto', 'rrfs'] as const)('keeps a point through a cached navigation while choosing %s', async model => {
+    const { app, requests, reads } = await onGfs();
+    const { view } = app.store;
+    mocks.publishPointOpen = true;
+    map.fire('click', { lngLat: { lat: 40, lng: -100 } });
+    await until(() => expect(view.point.value.open).toBe(true));
+    const choosing = app.commands.selectModel(model);
+    await until(() => expect(model === 'auto' ? requests : reads).toHaveLength(1));
+    cachedPage('pagehide');
+    if (model === 'auto') requests[0]!.resolve(null);
+    else reads[0]!.resolve(liveBuild({ model }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    cachedPage('pageshow');
+    await until(() => expect(model === 'auto' ? requests : reads).toHaveLength(2));
+    const next = liveBuild({ model: 'rrfs', buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000111' });
+    if (model === 'auto') requests[1]!.resolve({ build: next, frame: next.manifest.frames[0] });
+    else reads[1]!.resolve(next);
+    await choosing;
+    await until(() => expect(view.forecast.value.build).toBe(next));
+    expect(mocks.point?.current).toMatchObject({ build: next, point: { lat: 40, lon: -100 } });
+  });
+
+  it('repaints the retained map on cached navigation even if a restarted switch fails', async () => {
+    const { app, build } = await onGfs();
+    const { view } = app.store;
+    const switching = app.commands.selectModel('rrfs');
+    cachedPage('pagehide');
+    mocks.liftSelect.mockClear();
+    vi.spyOn(ApiClient.prototype, 'latest').mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    cachedPage('pageshow');
+    await until(() => expect(view.forecast.value.pendingModel).toBeNull());
+    expect(view.forecast.value.build).toBe(build);
+    expect(mocks.liftSelect).toHaveBeenCalledWith(build, expect.anything(), view.forecast.value.selectedFrame);
+    await switching;
+  });
+
   it('does not let a camera move start Auto over an explicit pending model', async () => {
     const test = await harness();
     const manual = deferred<ReturnType<typeof liveBuild>>();
